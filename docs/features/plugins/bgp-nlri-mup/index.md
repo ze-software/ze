@@ -1,6 +1,6 @@
 # `bgp-nlri-mup` plugin
 
-Mobile User Plane family plugin (draft-mpmz-bess-mup-safi)
+Mobile User Plane family plugin (draft-ietf-bess-mup-safi)
 
 ## At a glance
 
