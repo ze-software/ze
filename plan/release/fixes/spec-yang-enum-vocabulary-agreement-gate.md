@@ -2,14 +2,14 @@
 
 | Field | Value |
 |-------|-------|
-| Status | ready |
+| Status | in-progress |
 | Scope | config |
 | Priority | P1 |
 | Subsystem | config-cli |
 | Release reason | Shipped YANG enumerations and the Go vocabularies that parse them disagree in both directions (`environment/log/backend` omits `kmsg`, `add-path/direction` has dead arm `receive/send`, `diag` capture raw `protocol` omits `bfd`), and the existing enumeration gate misses extra Go values and all 2-value enums. These are defects in shipped config/command surfaces, so they belong before the first release. |
 | RFC gaps | - |
 | Depends | Split on 2026-11-26 from `plan/release/fixes/spec-yang-single-source-of-truth.md` per owner decision T-1 (2026-11-24: Piece F lands independently of Piece E). Siblings: Piece D `plan/release/fixes/spec-yang-command-arguments-by-leaf-name.md`, Piece E `plan/release/fixes/spec-yang-single-source-of-truth.md`. `software-version/mode` runtime enforcement is owned by `plan/release/fixes/spec-software-version-mode-implements-two-of-four.md`. |
-| Phase | - |
+| Phase | 4/4, validating the implementation and reviewing the replacement tests |
 | Handoff | - |
 | Design tier | development tier |
 | Implementation tier | development tier |
@@ -271,6 +271,7 @@ once it lands, `softver.go` can annotate its mode switch under this gate as well
 | AC-4 | `parseAddPathDirection` (`internal/component/bgp/reactor/config_capabilities.go`) against `ze-bgp-conf` `add-path/direction` and `add-path/family/direction` | The dead `"receive/send"` arm is removed; `ze-bgp-conf.yang` defines a shared `typedef add-path-direction` (`send`, `receive`, `send/receive`) used by both `add-path/direction` and `add-path/family/direction` so the two leaves cannot drift apart; the switch replaces its `gated by` marker with `// enumeration: yang ze-bgp-conf/bgp/group/peer/session/capability/add-path/direction` and agrees bidirectionally (`send`, `receive`, `send/receive`) | None |
 | AC-5 | `show capture raw action start protocol bfd`, `show capture raw` `action`, and `show capture` `protocol` against `ze-diag-cmd.yang` | `ze-diag-cmd.yang` `show/capture/raw/protocol` declares `l2tp`, `bgp`, `bfd` and `container raw` description reads `"Protocols: l2tp, bgp, bfd."`; `show/capture/protocol` declares `l2tp`, `bgp`; `capture_common.go` defines dedicated `captureRawProtocols` (`capL2TP`, `capBGP`, `capBFD`) and `captureProtocols` (`capL2TP`, `capBGP`) lookup maps annotated with `// enumeration: yang`, checked by `capture_raw.go` and `capture.go` outside their mixed command-token switches; `capture_raw.go:21` replaces `gated by TestCaptureRawActionsMatchTheModel` with `// enumeration: yang ze-diag-cmd/show/capture/raw/action` (retaining `capture_raw_yang_test.go`'s dispatch assertions); `features/core-diagnostics.md` clears the resolved BFD scope gap and passes `./le feature check` | Structured `show capture` keeps `l2tp` and `bgp` only because BFD has raw capture only (`capture_raw.go`), not structured capture (`capture.go`); `capture_common.go`'s `const` block keeps its `// enumeration: exempt (...)` for the flat plugin-names corpus |
 | AC-6 | Shipped tree under `./le arch enumeration check`, all five reactor enum tables, and `yang_enum_agreement_test.go` retirement | `./le arch enumeration check` exits 0 with zero dead `// enumeration: gated by` markers; all five reactor enum vocabularies carry `// enumeration: yang`: `peer_forward_facts.go` (`sendCommunitySuppression` -> `session/community/send`), `peer_settings.go` (`prefixReconnectNames` omitting index-0 `PrefixReconnectUnset` while `String()` returns `"unset"` for `PrefixReconnectUnset` -> `session/family/prefix/reconnect`), `config.go` (dedicated 4-const block `valEnable`..`valRefuse` split from `valTrue`/`valFalse`/`valAuto` -> `session/capability/add-path/family/mode`), `config_as_set.go` (`asSetPolicyWithdraw`/`asSetPolicyAccept` -> `session/as-set`), and `config_capabilities.go` (`parseAddPathDirection` -> `session/capability/add-path/direction`); `yang_enum_agreement_test.go` retires all five per-package YANG value-set tests and its private `yangModel`/`yangEnumValues` helpers while retaining behavioral parse/round-trip assertions | Existing `// enumeration: gated by TestX` directives in unrelated packages (76 remaining sites, homed in `plan/post-release/engineering/spec-yang-enum-gated-marker-migration.md`) stay valid until migrated |
+| AC-7 | Concurrent subsystem loggers open the kernel log after selecting `backend kmsg` | They reuse one successful open. If opening the device fails, the logger uses standard error and a later logger can retry. | The test exercises successful opening and retries with a temporary file. |
 
 ## End-to-End User Stories
 
@@ -422,7 +423,7 @@ none
 ### Critical Review Checklist
 | Check | What to verify for this spec |
 |-------|------------------------------|
-| Completeness | Every AC-1..AC-6 has an implementation at file:line and zero dead `gated by` markers remain across reactor, `slogutil.go`, and `capture_raw.go` |
+| Completeness | Every AC-1..AC-7 has an implementation and a regression check. The five reactor vocabularies, both log backend declarations and the raw capture actions have live YANG mappings. |
 | Correctness | Switch extraction reads `CaseClause.List` only (never body strings); map extraction reads `KeyValueExpr.Key` only; array/slice extraction reads elements or index-keyed `KeyValueExpr.Value`; same-package string `const` idents resolve on mapped units; `TestDiagCaptureRawProtocolAcceptsBFD` validates through `ValidateArgs` (not `commandtest.Args`) |
 | Data flow | `internal/core/slogutil` adds zero upward imports |
 | Rule: no-layering | Dead `"receive/send"` arm, hand-coded `logBackendEnvOnly` exclusion, duplicate inline `add-path` direction enum, and private `yangModel`/`yangEnumValues` boilerplate deleted |
@@ -504,7 +505,7 @@ Moved here on 2026-11-26 from `plan/release/fixes/spec-yang-single-source-of-tru
 - [ ] Required Reading carries `→ Decision:` / `→ Constraint:` checkpoints
 
 ### Goal Gates (MUST pass)
-- [ ] AC-1..AC-6 all demonstrated
+- [ ] AC-1..AC-7 all demonstrated
 - [ ] Every user story has a working path and a passing test
 - [ ] Wiring Test table complete: every row a concrete test name, none deferred
 - [ ] Targeted tests pass, run in the main checkout by the main thread: `./le test unit pkg path ./internal/le/arch/enumeration/`, `./le test unit pkg path ./internal/component/config/`, `./le test unit pkg path ./internal/component/bgp/reactor/`, `./le test unit pkg path ./internal/plugins/diag/cmd/`, `./le test functional parse`, `./le arch enumeration check`, `./le cli grammar`, and the suites `./le repo changed scope print both` reaches. No `./le verify` command

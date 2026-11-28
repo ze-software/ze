@@ -1,8 +1,9 @@
 # Packet Capture
 
-Ze captures two different things: control-plane messages it already decodes
-(BGP, L2TP), and live frames off an interface. Both write pcap with a
-stdlib-only writer, so an appliance needs no tcpdump and no libpcap.
+`show capture` displays decoded BGP and L2TP messages. `show capture raw`
+records the bytes of BGP, L2TP, or BFD control messages. `show capture interface`
+captures live frames from an interface. Both raw capture commands can export
+a pcap using the standard library, so an appliance needs no tcpdump or libpcap.
 
 <!-- source: internal/plugins/diag/cmd/capture.go -- decoded capture display -->
 <!-- source: internal/plugins/diag/cmd/capture_raw.go -- raw capture activation and export -->

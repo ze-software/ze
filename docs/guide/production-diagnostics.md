@@ -89,6 +89,20 @@ show capture raw start bgp
 show capture raw dump bgp pcap
 ```
 
+If BFD monitors the peer, you can capture its control packets separately.
+Start the capture before the next flap, then dump it while the ring is active.
+
+```
+show capture raw action start protocol bfd
+show capture raw action dump protocol bfd format pcap
+show capture raw action stop protocol bfd
+```
+
+The dump returns a base64-encoded pcap in `bfd-pcap`. If the BFD plugin is
+unavailable, the start command reports why it could not start the capture.
+<!-- source: internal/plugins/diag/yang/ze-diag-cmd.yang -- show/capture/raw -->
+<!-- source: internal/plugins/diag/cmd/capture_raw.go -- captureRawStartRefusal, captureRawDump -->
+
 **Live packet capture on the interface (replaces tcpdump):**
 
 ```

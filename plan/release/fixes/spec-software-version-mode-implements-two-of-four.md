@@ -8,7 +8,7 @@
 | Subsystem | bgp |
 | Release reason | Accepted `require` and `refuse` capability modes on `session/capability/software-version/mode` must enforce the promised RFC 5492 session outcomes instead of silently behaving as `enable` and `disable`. |
 | RFC gaps | - |
-| Depends | Owned by this spec per owner decision T-4 (2026-11-24) on `plan/release/fixes/spec-yang-single-source-of-truth.md`. Sibling `bgp/rib/adj-rib-*` half of the 2026-09-04 `unwired-feature.md` row is owned by `plan/release/fixes/spec-bgp-rib-state-subtree-has-no-producer.md`. Enum vocabulary gate sibling: `plan/release/fixes/spec-yang-enum-vocabulary-agreement-gate.md`. |
+| Depends | Owned by this spec per owner decision T-4 (2026-11-24) on `plan/release/fixes/spec-yang-single-source-of-truth.md`. Sibling `bgp/rib/adj-rib-*` half of the 2026-09-04 `unwired-feature.md` row is owned by `plan/release/fixes/spec-bgp-rib-state-subtree-has-no-producer.md`. The enum mapping check is documented in `docs/architecture/config/yang-config-design.md` under “Checking Go values against a YANG enumeration”. |
 | Phase | - |
 | Handoff | - |
 | Design tier | strongest tier |
@@ -289,7 +289,7 @@ row.
 |----------|--------|
 | What breaks if this is wrong? | Sessions with `software-version { mode require; }` or `refuse` fail to establish when valid or fail to drop when violating; a bug in `CapabilityDecl` unmarshaling breaks Stage 3 for capability plugins |
 | How is it reverted? | Single commit revert |
-| Who else touches this path? | `gr`, `hostname`, `role`, and `exabgp` plugins use `CapabilityDecl`; `spec-yang-enum-vocabulary-agreement-gate.md` adds enum mapping checks over `softver.go` |
+| Who else touches this path? | The `gr`, `hostname`, `role`, and `exabgp` plugins use `CapabilityDecl`. Once this spec implements all four modes, map the mode switch in `softver.go` to the `software-version/mode` leaf for `./le arch enumeration check`. |
 
 ## Wiring Test (MANDATORY -- NOT deferrable)
 
@@ -358,7 +358,7 @@ N-A: OPEN wire format for code 75 is already proven against FRR in `test/interop
 - `internal/component/bgp/reactor/session_negotiate.go` - populate `pluginRequired` and `pluginRefused` on `preparedOpen` in `prepareOpen`
 - `internal/component/bgp/reactor/session_handlers.go` - pass union of settings and plugin required/refused codes to `validateCapabilityModes`
 - `internal/component/bgp/reactor/peer_settings_negotiation.go` - include mode changes in `pluginDeclarationsKept`
-- `internal/component/bgp/plugins/softver/softver.go` - parse all four modes and emit `CapModeRequire` / `CapModeRefuse`
+- `internal/component/bgp/plugins/softver/softver.go` - parse all four modes and emit `CapModeRequire` / `CapModeRefuse` and map the mode switch to the YANG leaf with `// enumeration: yang <module>/<leaf-path>`
 - `internal/component/bgp/plugins/softver/yang/ze-softver.yang` - update `mode` leaf description to document enforced `require` and `refuse`
 - `docs/architecture/api/process-protocol.md` - document optional `mode` field on `CapabilityDecl` in Stage 3 `DeclareCapabilitiesInput` prose
 - `docs/architecture/behavior/peer-lifecycle.md` - update `One immutable proposal for each OPEN` to state that reloading to `require` restarts a session whose peer omitted that code

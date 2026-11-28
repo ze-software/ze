@@ -1570,6 +1570,26 @@ candidate for "delivered but never read". The signal is a heuristic, so it exits
 <!-- source: internal/component/plugin/all/config_claims_test.go -- TestConfigSchemaRootsClaimed -->
 <!-- source: internal/component/doctor/checks_config_claims.go -- checkConfigClaims -->
 
+### Checking Go values against a YANG enumeration
+
+When Go uses enum values to select handlers or settings, put
+`// enumeration: yang <module>/<leaf-path>` directly above the switch, const
+block, map, slice, or array that holds the choices. For example,
+`// enumeration: yang ze-hub-conf/environment/log/backend` ties the log
+backend choices to that leaf. The Go package can keep its own handlers
+without loading the schema.
+<!-- source: internal/core/slogutil/slogutil.go -- validBackends -->
+
+`./le arch enumeration check` compares those choices with the registered
+leaf, including enums with only two values. It reads switch cases, map keys,
+slice or array elements, and const values. A choice can be a string literal
+or a string constant from the same package. The check reports each value
+missing from Go and each extra Go value. It also reports a directive that
+names a missing leaf, points to a non-enum node, or has no Go declaration
+or switch to check.
+<!-- source: internal/le/arch/enumeration/corpus.go -- yangEnumerations -->
+<!-- source: internal/le/arch/enumeration/yang_mapping.go -- checkMappings, vocabularyExpressions -->
+
 ---
 
 ## 5. CLI Completion

@@ -6,9 +6,9 @@
 | Scope | tooling |
 | Priority | P3 |
 | Subsystem | evidence |
-| Release reason | Post-release engineering cleanup: migrates the remaining 76 `// enumeration: gated by TestX` annotations outside the reactor/`slogutil`/`diag` scope onto `// enumeration: yang <module>/<leaf-path>` and retires the transitional `gated by TestX` marker after `spec-yang-enum-vocabulary-agreement-gate.md` lands. |
+| Release reason | Post-release cleanup of the `// enumeration: gated by TestX` annotations outside the reactor, `slogutil`, and `diag`. Migrate them to `// enumeration: yang <module>/<leaf-path>` and retire the older marker. |
 | RFC gaps | - |
-| Depends | `plan/release/fixes/spec-yang-enum-vocabulary-agreement-gate.md` |
+| Depends | The bidirectional check for mapped YANG enumerations, documented in `docs/architecture/config/yang-config-design.md` under “Checking Go values against a YANG enumeration”. |
 | Phase | - |
 | Handoff | - |
 | Design tier | development tier |
@@ -19,9 +19,9 @@ Recovery after compaction: `.claude/rules/post-compaction.md`.
 
 ## Task
 
-**Problem.** After `plan/release/fixes/spec-yang-enum-vocabulary-agreement-gate.md` introduces `// enumeration: yang <module>/<leaf-path>` and migrates the reactor, `slogutil`, and `diag` (`capture_raw.go`) sites, 76 `// enumeration: gated by TestX` annotations remain across unrelated packages. `gated by TestX` checks only that a test function with that name exists, not that the test compares YANG and Go bidirectionally, and keeping both markers is a transitional hybrid (`ai/rules/no-layering.md`).
+**Problem.** The reactor, `slogutil`, and `diag` now map their Go choices to YANG enum leaves. Other packages still use `// enumeration: gated by TestX`. That marker checks only that a named test function exists. The gate cannot tell whether the test compares the Go and YANG values in both directions. The original inventory for this migration counted 76 annotations.
 
-**Goal.** Migrate the remaining 76 `// enumeration: gated by TestX` annotations onto `// enumeration: yang <module>/<leaf-path>`, retire the per-package YANG value-set boilerplate tests superseded by the gate (keeping behavioral parse/round-trip assertions), and remove `gated by TestX` support from `internal/le/arch/enumeration/`.
+**Goal.** Migrate every remaining `// enumeration: gated by TestX` annotation onto `// enumeration: yang <module>/<leaf-path>`, retire the per-package YANG value-set boilerplate tests superseded by the gate (keeping behavioral parse/round-trip assertions), and remove `gated by TestX` support from `internal/le/arch/enumeration/` (`ai/rules/no-layering.md`).
 
 ## Required Reading
 
@@ -40,7 +40,7 @@ Recovery after compaction: `.claude/rules/post-compaction.md`.
 - Existing `// enumeration: exempt (...)` annotations and flat-registry checks continue working unchanged.
 
 **Behavior to change:**
-- Replace the remaining 76 `// enumeration: gated by TestX` markers with `// enumeration: yang <module>/<leaf-path>` and delete `gated by TestX` / `KindGated` support from `internal/le/arch/enumeration/`.
+- Replace all remaining `// enumeration: gated by TestX` markers with `// enumeration: yang <module>/<leaf-path>` and delete `gated by TestX` / `KindGated` support from `internal/le/arch/enumeration/`.
 
 ## Data Flow (MANDATORY - see `ai/rules/architecture.md`)
 
