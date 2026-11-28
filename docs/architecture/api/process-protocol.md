@@ -3150,6 +3150,20 @@ beside the error; a transport failure creates no result. Nil or null whole
 results fail. An explicit count-only direct-origin or control result remains
 valid and establishes no retained candidate.
 
+The optional numeric `failure-cause` classifies `failure` for a caller that
+tracks delivery. 1 means the request was bound to one destination session
+(`destination-session`) and the engine refused it because that session had
+retired: nothing reached the session, and its Adj-RIB-Out ended with it, so
+the caller counts a definite non-delivery rather than an unknown outcome. The
+SDK returns that failure as an error answering
+`errors.Is(err, rpc.ErrTargetSessionRetired)`, with the engine's failure text
+unchanged. Zero or absent leaves the outcome unknown. A cause with no failure,
+and a value the SDK does not know, fail validation. An unbound request is never
+classified, because one retired session among its targets says nothing about
+the others.
+<!-- source: pkg/plugin/rpc/update_route_result.go -- UpdateRouteFailureCause, ErrTargetSessionRetired, validateFailureCause -->
+<!-- source: internal/component/plugin/server/dispatch_registry.go -- classifyBoundUpdateRouteFailure -->
+
 Each optional `admissions` entry identifies `family`, native `key-nlri`, concrete
 `destination` and `peer-owner`, and the retained `generation`. Outcome is numeric:
 1 retained, 2 refused, 3 failed; zero and unknown values are refused. Retained

@@ -1073,6 +1073,11 @@ module ze-plugin-engine {
             description "Command failure cause; earlier completed counts remain valid.";
             ze:help "Route command failure reason";
         }
+        leaf failure-cause {
+            type uint8 { range "0..1"; }
+            description "Classification of failure. 1: the request was bound to one destination session and the engine refused it because that session had retired, a definite non-delivery. 0 or absent: unclassified, the outcome stays unknown. Present only beside a failure.";
+            ze:help "Failure classification: 1 retired target session";
+        }
         list admissions {
             key "family key-nlri destination peer-owner";
             description "One native key and concrete authorized Peer scope per admission result.";

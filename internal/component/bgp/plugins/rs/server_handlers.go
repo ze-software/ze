@@ -188,6 +188,7 @@ func (rs *routeServer) handleOwnerRemoved(event *Event) {
 		keys = append(keys, key)
 	}
 	rs.mu.Unlock()
+	rs.dropEndedUnknownOutputs()
 	for _, key := range keys {
 		if !rs.enqueueDeparture(key, make(map[withdrawalKey]withdrawalEntry)) {
 			rs.warnLifecycle("terminal original departure was not admitted", "code", lifecycleDoctorCode, "fix", lifecycleDoctorFix, "peer-owner", key.owner, "connection-id", key.connectionID)
@@ -224,6 +225,9 @@ func (rs *routeServer) handleStateDown(key workerKey, generation uint64) {
 	peer.downGeneration = generation
 	peer.retainedFamilies = keep
 	rs.mu.Unlock()
+	// This peer as a destination: an unknown outcome toward its ended session
+	// can no longer reach it, so it stops gating every other source's work.
+	rs.dropEndedUnknownOutputs()
 	rs.withdrawalMu.Lock()
 	if txn := rs.sourcePolicy[key.owner]; txn != nil && txn.source == key {
 		delete(rs.sourcePolicy, key.owner)

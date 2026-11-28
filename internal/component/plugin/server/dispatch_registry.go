@@ -519,10 +519,29 @@ func (s *Server) opUpdateRoute(ctx context.Context, proc *process.Process, param
 	// Command failure is part of the value so earlier completed counts survive
 	// the framed transport. The SDK exposes it as an error with that same value.
 	output := extractUpdateRouteOutput(resp, err)
+	classifyBoundUpdateRouteFailure(output, input.DestinationSession, err)
 	if err := output.Validate(); err != nil {
 		return nil, err
 	}
 	return output, nil
+}
+
+// classifyBoundUpdateRouteFailure marks a retired-session refusal of a request
+// bound to one destination session, so the caller can count it as a definite
+// non-delivery on either transport. An unbound request can reach many
+// sessions, and one retired among them says nothing about the others, so its
+// failure stays unclassified. The command's error is read, never its text.
+func classifyBoundUpdateRouteFailure(output *rpc.UpdateRouteOutput, destinationSession uint64, dispatchErr error) {
+	if destinationSession == 0 {
+		return
+	}
+	if output.Failure == "" {
+		return
+	}
+	if !errors.Is(dispatchErr, rpc.ErrTargetSessionRetired) {
+		return
+	}
+	output.FailureCause = rpc.UpdateRouteFailureTargetRetired
 }
 
 // opDispatchCommand is the shared handler for dispatch-command (JSON + Direct).

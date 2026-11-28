@@ -17,10 +17,15 @@ import (
 	"github.com/ze-software/ze/internal/core/bgp/nlri/nlrisplit"
 	"github.com/ze-software/ze/internal/core/bgp/wire"
 	"github.com/ze-software/ze/internal/core/family"
+	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
 var errAdjOutProvenance = errors.New("outbound path has no valid source ownership")
-var errAdjOutSession = errors.New("outbound work belongs to a retired session")
+
+// errAdjOutSession is the plugin protocol's retired-session refusal, so the
+// update-route engine op classifies it with errors.Is and a plugin on either
+// transport recognizes it as a definite non-delivery (rpc.UpdateRouteFailureTargetRetired).
+var errAdjOutSession = rpc.ErrTargetSessionRetired
 var errRawOwnership = errors.New("raw diagnostic bytes sent; session retired because outbound ownership cannot be determined")
 
 // errAdjOutPolicy refuses received replay or recovery work whose original

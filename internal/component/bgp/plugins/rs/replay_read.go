@@ -46,7 +46,7 @@ func (rs *routeServer) relayReplayRead(ctx context.Context, destination string, 
 		if attempt == departedSourceReplayRetries {
 			break
 		}
-		if !joinedOutputError(err) {
+		if !definiteOutputError(err) {
 			break
 		}
 		if !isDepartedSourceRelayError(err) {

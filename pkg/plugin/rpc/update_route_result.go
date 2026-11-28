@@ -31,6 +31,33 @@ const (
 	RouteAdmissionSuppressedExport
 )
 
+// UpdateRouteFailureCause classifies an update-route Failure the caller can act
+// on without reading its text. Zero says nothing about delivery: the failure
+// stays an unknown outcome to every caller that tracks one.
+type UpdateRouteFailureCause uint8
+
+const (
+	UpdateRouteFailureUnspecified UpdateRouteFailureCause = iota
+	// UpdateRouteFailureTargetRetired is set only on a request bound to one
+	// destination session (DestinationSession), when the engine refused the
+	// work because that session had retired. Nothing of it reached the session,
+	// and the session's Adj-RIB-Out ended with it: a definite non-delivery.
+	UpdateRouteFailureTargetRetired
+)
+
+// ErrTargetSessionRetired is the engine's refusal of outbound work whose
+// destination session retired. It is declared once here, so the reactor that
+// refuses, the engine op that classifies the refusal, and a plugin on either
+// transport that reads it name the same value. Test it with errors.Is.
+var ErrTargetSessionRetired = errors.New("outbound work belongs to a retired session")
+
+// targetRetiredFailure keeps the engine's whole failure text while answering
+// errors.Is(err, ErrTargetSessionRetired), on the framed and direct transports.
+type targetRetiredFailure struct{ reason string }
+
+func (failure *targetRetiredFailure) Error() string { return failure.reason }
+func (failure *targetRetiredFailure) Unwrap() error { return ErrTargetSessionRetired }
+
 // RouteAdmission is raw result input at the SDK boundary. One value describes
 // one native key in one concrete authorized Peer scope. Generation identifies
 // the retained contribution; it is not an OriginReceipt or a writer revision.
@@ -107,6 +134,9 @@ func (output *UpdateRouteOutput) Validate() error {
 	if output == nil {
 		return errors.New("update-route result is missing")
 	}
+	if err := output.validateFailureCause(); err != nil {
+		return err
+	}
 	for i := range output.Admissions {
 		if err := output.Admissions[i].Validate(); err != nil {
 			return fmt.Errorf("update-route admission %d: %w", i, err)
@@ -131,13 +161,35 @@ func (output *UpdateRouteOutput) Validate() error {
 	return nil
 }
 
+// validateFailureCause refuses a cause no Failure carries and a cause this
+// SDK does not know: an unknown cause must stay an unknown outcome, never a
+// definite one.
+func (output *UpdateRouteOutput) validateFailureCause() error {
+	// Open wire enum: a newer or foreign engine can send any value.
+	switch output.FailureCause {
+	case UpdateRouteFailureUnspecified:
+		return nil
+	case UpdateRouteFailureTargetRetired:
+		if output.Failure == "" {
+			return errors.New("update-route failure cause has no failure; return the failure the engine refused the work with")
+		}
+		return nil
+	default:
+		return errors.New("update-route failure cause is unknown; the outcome stays unknown to the caller")
+	}
+}
+
 // Err preserves a real command failure while leaving partial counts, receipts
 // and warnings available to the caller. Intentional suppression is success.
+// A retired-session failure answers errors.Is(err, ErrTargetSessionRetired).
 func (output *UpdateRouteOutput) Err() error {
 	if err := output.Validate(); err != nil {
 		return err
 	}
 	if output.Failure != "" {
+		if output.FailureCause == UpdateRouteFailureTargetRetired {
+			return &targetRetiredFailure{reason: output.Failure}
+		}
 		return errors.New(output.Failure)
 	}
 	for _, admission := range output.Admissions {

@@ -1237,6 +1237,9 @@ type UpdateRouteOutput struct {
 	// Failure preserves the command's cause beside any earlier completed counts.
 	// Transport failures remain RPC errors and carry no invented receipt.
 	Failure string `json:"failure,omitempty"`
+	// FailureCause classifies Failure for a caller that tracks delivery. It is
+	// nonzero only beside a Failure, and zero leaves the outcome unknown.
+	FailureCause UpdateRouteFailureCause `json:"failure-cause,omitempty"`
 }
 
 // ForwardCachedInput is the input for ze-plugin-engine:forward-cached.

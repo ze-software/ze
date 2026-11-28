@@ -361,7 +361,8 @@ func (rs *routeServer) recoverBound(ctx context.Context, target rpc.ForwardTarge
 
 // settleDeparture reuses the existing current native inventory and immutable
 // original target set. Failed targets stay owed; a same-address successor never
-// receives the old cleanup. Ended target Sessions have no remaining output.
+// receives the old cleanup. Ended target Sessions, and those the engine refuses
+// as retired before their DOWN reaches this plugin, have no remaining output.
 func (rs *routeServer) settlePendingDown(ctx context.Context, key workerKey) error {
 	rs.mu.RLock()
 	actor := rs.peers[key]
@@ -418,11 +419,8 @@ func (rs *routeServer) settleDepartureLocked(ctx context.Context, key workerKey)
 			}
 			rs.mu.RUnlock()
 			if current {
-				if err := rs.sendDepartureRoutes(ctx, key, owed.routes, []rpc.ForwardTarget{target}); err != nil {
-					rs.mu.Lock()
-					owed.targets[target] = err
-					rs.mu.Unlock()
-					return fmt.Errorf("native target %s owner %d session %d: %w", target.Destination, target.DestinationOwner, target.DestinationSession, err)
+				if err := rs.sendDepartureTo(ctx, key, owed, target); err != nil {
+					return err
 				}
 			}
 			rs.mu.Lock()
@@ -436,6 +434,52 @@ func (rs *routeServer) settleDepartureLocked(ctx context.Context, key workerKey)
 		rs.mu.Unlock()
 	}
 	return rs.releaseEmptySource(ctx, key)
+}
+
+// sendDepartureTo sends one source's departure to one target this plugin still
+// sees live. A failure stays owed on the target and is returned. The engine can
+// retire the target session before this plugin sees its DOWN: its refusal is
+// then a definite non-delivery, because nothing reached the session and its
+// Adj-RIB-Out ended with it, so nothing stays owed and nil is returned.
+// The caller MUST hold the source actor's nativeMu.
+func (rs *routeServer) sendDepartureTo(ctx context.Context, key workerKey, owed *sourceDeparture, target rpc.ForwardTarget) error {
+	err := rs.sendDepartureRoutes(ctx, key, owed.routes, []rpc.ForwardTarget{target})
+	if err == nil {
+		return nil
+	}
+	if errors.Is(err, rpc.ErrTargetSessionRetired) {
+		return nil
+	}
+	rs.mu.Lock()
+	owed.targets[target] = err
+	rs.mu.Unlock()
+	return fmt.Errorf("native target %s owner %d session %d: %w", target.Destination, target.DestinationOwner, target.DestinationSession, err)
+}
+
+// dropEndedUnknownOutputs forgets each unknown outcome whose target session is
+// no longer live. The engine refuses every write to a retired session, so no
+// writer can still deliver to it, and a later session of the same peer has
+// another DestinationSession and so another target. Safe for concurrent use;
+// it takes outputMu and mu in turn, never one inside the other.
+func (rs *routeServer) dropEndedUnknownOutputs() {
+	rs.outputMu.Lock()
+	if len(rs.unknownOutputs) == 0 {
+		rs.outputMu.Unlock()
+		return
+	}
+	targets := make([]rpc.ForwardTarget, 0, len(rs.unknownOutputs))
+	for target := range rs.unknownOutputs {
+		targets = append(targets, target)
+	}
+	rs.outputMu.Unlock()
+	for _, target := range targets {
+		if rs.targetLive(target) {
+			continue
+		}
+		rs.outputMu.Lock()
+		delete(rs.unknownOutputs, target)
+		rs.outputMu.Unlock()
+	}
 }
 
 // beginTargetOutput enrolls an actual bound engine call before it can escape.
@@ -471,19 +515,25 @@ type relayFailureKey struct {
 	native withdrawalKey
 }
 
-// joinedOutputError is a transport receipt classification, never an inference
-// from a generic error or from the absence of CancellationUnsettledError.
-func joinedOutputError(err error) bool {
+// definiteOutputError is a typed receipt classification, never an inference
+// from a generic error, its text, or the absence of CancellationUnsettledError.
+// A joined writer, a refusal before dispatch, and the engine's refusal of a
+// retired target session each leave no output whose outcome is unknown.
+func definiteOutputError(err error) bool {
 	if err == nil {
 		return true
 	}
-	var completed *rpc.CachedWriteJoinedError
-	var refused *rpc.CachedWriteNotDispatchedError
-	return errors.As(err, &completed) || errors.As(err, &refused)
+	if _, joined := errors.AsType[*rpc.CachedWriteJoinedError](err); joined {
+		return true
+	}
+	if _, notDispatched := errors.AsType[*rpc.CachedWriteNotDispatchedError](err); notDispatched {
+		return true
+	}
+	return errors.Is(err, rpc.ErrTargetSessionRetired)
 }
 
 func (rs *routeServer) rememberUnknownOutput(targets []rpc.ForwardTarget, cause error) {
-	if joinedOutputError(cause) {
+	if definiteOutputError(cause) {
 		return
 	}
 	rs.outputMu.Lock()
@@ -496,7 +546,11 @@ func (rs *routeServer) rememberUnknownOutput(targets []rpc.ForwardTarget, cause 
 	}
 }
 
+// unknownOutputFailure answers the first unknown outcome toward a live target
+// session. An entry whose target session ended is dropped first: nothing can
+// still reach that session, and its Adj-RIB-Out ended with it.
 func (rs *routeServer) unknownOutputFailure() error {
+	rs.dropEndedUnknownOutputs()
 	rs.outputMu.Lock()
 	defer rs.outputMu.Unlock()
 	for target, cause := range rs.unknownOutputs {

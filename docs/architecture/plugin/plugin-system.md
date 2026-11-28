@@ -1241,7 +1241,23 @@ keeps its existing warning; a positive joined-failure receipt proves completion,
 not useful output success. Required replay and source-policy output failures
 remain current until their original useful work succeeds or its lifetime ends.
 <!-- source: internal/component/bgp/plugins/rs/retained_settlement.go -- settlementFailure, lifecycleStatus -->
-<!-- source: internal/component/bgp/plugins/rs/source_lifetime.go -- joinedOutputError, sourceRelayFailure, retryCurrentReplays -->
+<!-- source: internal/component/bgp/plugins/rs/source_lifetime.go -- definiteOutputError, sourceRelayFailure, retryCurrentReplays -->
+
+An unknown output is one whose delivery the plugin cannot tell: the engine
+call failed without a typed receipt. It gates settlement, source lease release
+and later source work until it resolves. Three typed answers are definite and
+never recorded as unknown: a joined writer's completion receipt, a refusal
+before dispatch, and the engine's refusal of a target session that already
+retired (`rpc.ErrTargetSessionRetired`, carried as the update-route
+`failure-cause`). The engine can retire a destination's session before the
+plugin sees that destination's DOWN, so a source's departure toward it is
+refused in that window. Nothing reached the session and its Adj-RIB-Out ended
+with it, so the departure owes that target nothing more. An unknown output whose
+target session is no longer live is dropped when that destination goes down and
+again each time settlement or source work checks for one: no writer can still deliver to a
+retired session, and a later session of the same peer is another target. The
+error text is never read to decide any of this.
+<!-- source: internal/component/bgp/plugins/rs/source_lifetime.go -- definiteOutputError, sendDepartureTo, dropEndedUnknownOutputs, unknownOutputFailure -->
 
 ## Design decisions
 
