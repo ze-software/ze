@@ -191,16 +191,20 @@ func TestRFC7947PartialMPReachDenialRetained(t *testing.T) {
 
 	// Build a minimal IPv6 MP_REACH_NLRI UPDATE carrying ORIGIN + AS_PATH + MP_REACH_NLRI.
 	mpVal := make([]byte, 0, 21+len(accNLRI)+len(denNLRI))
-	mpVal = append(mpVal, 0x00, 0x02, 0x01, 16)                                       // AFI=2 (IPv6), SAFI=1 (unicast), NHLen=16
-	mpVal = append(mpVal, 0x20, 0x01, 0x0d, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1) // NH 2001:db8::1
-	mpVal = append(mpVal, 0x00)                                                       // Reserved
+	mpVal = append(mpVal,
+		0x00, 0x02, 0x01, 16, // AFI=2 (IPv6), SAFI=1 (unicast), NHLen=16
+		0x20, 0x01, 0x0d, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, // NH 2001:db8::1
+		0x00, // Reserved
+	)
 	mpVal = append(mpVal, accNLRI...)
 	mpVal = append(mpVal, denNLRI...)
 
 	attrs := make([]byte, 0, 3+len(mpVal)+16)
-	attrs = append(attrs, 0x40, 0x01, 0x01, 0x00)                               // ORIGIN IGP
-	attrs = append(attrs, 0x40, 0x02, 0x06, 0x02, 0x01, 0x00, 0x00, 0xfd, 0xea) // AS_PATH 65002 (4-byte)
-	attrs = append(attrs, 0x80, 0x0e, byte(len(mpVal)))                         // MP_REACH_NLRI
+	attrs = append(attrs,
+		0x40, 0x01, 0x01, 0x00, // ORIGIN IGP
+		0x40, 0x02, 0x06, 0x02, 0x01, 0x00, 0x00, 0xfd, 0xea, // AS_PATH 65002 (4-byte)
+		0x80, 0x0e, byte(len(mpVal)), // MP_REACH_NLRI
+	)
 	attrs = append(attrs, mpVal...)
 
 	body := make([]byte, 0, 4+len(attrs))
