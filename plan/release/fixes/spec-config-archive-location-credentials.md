@@ -395,8 +395,8 @@ HTTP Basic auth credentials for `system archive <name>` move out of the `locatio
 
 | # | Choice | Options | Decision |
 |---|--------|---------|----------|
-| C-1 | YANG placement of archive credential leaves | (a) Flat `username` and `password` leaves directly under `list archive` (recommended — matches `list archive`'s flat layout and VyOS T6304, and allows username-only or token-only Basic auth); (b) Nested `container authentication { presence; mandatory username; mandatory password; }` (matches `container registry` and `pppoe-client`) | |
-| C-2 | Setting `username` or `password` on a `file://` archive entry | (a) Leave `username`/`password` scheme-independent and ignored on `file://` (recommended — matches `timeout`, which `file://` already ignores in `test/parse/cli-config-system-archive.ci`); (b) Refuse `username` or `password` when `location` is `file://` via an original-tree validator | |
+| C-1 | YANG placement of archive credential leaves | (a) Flat `username` and `password` leaves directly under `list archive` (recommended — matches `list archive`'s flat layout and VyOS T6304, and allows username-only or token-only Basic auth); (b) Nested `container authentication { presence; mandatory username; mandatory password; }` (matches `container registry` and `pppoe-client`) | 2026-11-28, Thomas chose separate optional username and password fields. Either field may be supplied alone. |
+| C-2 | Setting `username` or `password` on a `file://` archive entry | (a) Leave `username`/`password` scheme-independent and ignored on `file://` (recommended — matches `timeout`, which `file://` already ignores in `test/parse/cli-config-system-archive.ci`); (b) Refuse `username` or `password` when `location` is `file://` via an original-tree validator | 2026-11-28, Thomas chose to accept both fields on file destinations. File writes ignore them, as they ignore the timeout. |
 
 ## Implementation Steps
 
