@@ -3,8 +3,8 @@
 | Field | Value |
 |-------|-------|
 | Status | skeleton |
-| Priority | P0 |
-| Release reason | A mitigation exempted or ended must not leave a permanently stranded upstream blackhole. |
+| Priority | P3 |
+| Release reason | DDoS mitigation ships Experimental in the first release under the owner's scope rule, so this is post-release work. |
 | Depends | - |
 | Phase | - |
 | Updated | 2026-07-16 |

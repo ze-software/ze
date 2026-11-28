@@ -4,8 +4,8 @@
 |-------|-------|
 | Status | skeleton |
 | Scope | docs |
-| Priority | P2 |
-| Release reason | Accurate support claims: misclassified rows lower the fttx-edge release profile's figure and misstate what Ze owes |
+| Priority | P3 |
+| Release reason | The fttx-edge capabilities ship Experimental in the first release under the owner's scope rule, so this is post-release work. |
 | RFC gaps | - |
 | Depends | - |
 | Phase | - |

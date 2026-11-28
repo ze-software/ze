@@ -37,7 +37,7 @@ Written 2026-11-27 after completing Items 1 and 2 of Thomas's instruction ("You 
     5. `plan/release/fixes/spec-plugin-runner-inertness.md` (`design`) — carries `departs` rows waiting for `./le spec design approve`.
     6. `plan/release/fixes/spec-rfc5176-remaining-defect-classes.md` (`design`) — carries `departs` rows waiting for `./le spec design approve`.
     7. `plan/release/fixes/spec-ipsec-remote-access.md` (`design`) — carries `departs` rows waiting for `./le spec design approve`.
-    8. `plan/release/fixes/spec-ddos-direction-allowlist-deferred-flowspec-withdraw.md` (`skeleton`) — 3 open owner questions (A-1, A-4, A-5: leak-probe driver and `max-mitigation-duration`).
+    8. `plan/post-release/features/spec-ddos-direction-allowlist-deferred-flowspec-withdraw.md` (`skeleton`) — 3 open owner questions (A-1, A-4, A-5: leak-probe driver and `max-mitigation-duration`).
   - **Item 3 — 24 judged `0-departs` P1 release fix specs in `plan/release/fixes/` (do not start until Thomas agrees on priority/order):**
     - `ready` (1): `spec-single-owner-lifecycle.md`
     - `design` (23): `spec-anomaly-shape-limit-drops-nothing.md`, `spec-bgp-add-peer-listener-defects.md`, `spec-bgp-graceful-restart-rfc-defects-1-deferral-forwarding.md`, `spec-bgp-import-prepend-guards.md`, `spec-bgp-ls-receiver-accept-and-limit-controls.md`, `spec-bgp-mup-segment-discovery-originator-checks.md`, `spec-bgp-prefix-count-mode-metric.md`, `spec-bgp-received-update-counter-counts-wire-messages.md`, `spec-bgp-rib-state-subtree-has-no-producer.md`, `spec-bgp-rpki-ov-community-ebgp-boundary.md`, `spec-config-yang-loader-structural-checks.md`, `spec-ipsec-lifetime-volume.md`, `spec-rsvp-routing-and-interface-integration.md`, `spec-rsvpte-non-rsvp-neighbors.md`, `spec-sflow-export-rfc-defects.md`, `spec-single-owner-reload-reconcile-2-iface-reconcile.md`, `spec-single-owner-reload-reconcile.md`, `spec-srv6-bestpath-resolvability.md`, `spec-typed-identity-keys.md`, `spec-vpp-interface-in-use.md`, `spec-vpp-reply-deadline-iface-fib-static.md`, `spec-yang-enum-vocabulary-agreement-gate.md`, `spec-yang-single-source-of-truth.md`.
@@ -65,8 +65,8 @@ EDIT 1: If Thomas approves `plan/release/fixes/spec-config-archive-location-cred
 EDIT 2: If Thomas approves `plan/release/fixes/spec-login-identity-for-looking-glass-and-gnmi.md`
 - Action: Claim `plan/release/fixes/spec-login-identity-for-looking-glass-and-gnmi.md` (now unblocked by `3f90b4e3f4`) and register `"looking-glass"` and `"gnmi"` in `internal/component/config/loginservice` using `register_login_service.go` (matching the `./le go style check` `init()` rule).
 
-EDIT 3: If Thomas answers A-1/A-4/A-5 on `plan/release/fixes/spec-ddos-direction-allowlist-deferred-flowspec-withdraw.md`
-- Action: Upgrade `plan/release/fixes/spec-ddos-direction-allowlist-deferred-flowspec-withdraw.md` from `skeleton` to `design` with his answers, judge via `ze-design-judge`, and commit the judged design spec.
+EDIT 3: If Thomas answers A-1/A-4/A-5 on `plan/post-release/features/spec-ddos-direction-allowlist-deferred-flowspec-withdraw.md`
+- Action: Upgrade `plan/post-release/features/spec-ddos-direction-allowlist-deferred-flowspec-withdraw.md` from `skeleton` to `design` with his answers, judge via `ze-design-judge`, and commit the judged design spec.
 
 EDIT 4: If Thomas directs work onto Item 3 (P1 release fixes)
 - Action: Pick up to 3 specs from the 24 judged `0-departs` P1 list above (re-running `./le spec design check spec <spec>` first on each to verify digest freshness against HEAD), claim them, and implement through TDD + independent `/ze-close` Review Gate.

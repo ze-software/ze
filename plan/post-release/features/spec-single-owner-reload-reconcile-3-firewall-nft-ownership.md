@@ -4,8 +4,8 @@
 |-------|-------|
 | Status | design |
 | Scope | config |
-| Priority | P1 |
-| Release reason | After a crash or daemon restart, the nftables backend only deletes a `ze_*` table if its process-local `applied` map holds it or the new config still requests it; any Ze-owned table whose former owner is no longer configured survives in the kernel enforcing stale rules indefinitely. |
+| Priority | P3 |
+| Release reason | The firewall ships Experimental in the first release under the owner's scope rule, so this is post-release work. |
 | Depends | - |
 | Phase | - |
 | Handoff | - |

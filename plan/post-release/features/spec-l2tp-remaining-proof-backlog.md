@@ -4,8 +4,8 @@
 |-------|-------|
 | Status | skeleton |
 | Scope | tooling |
-| Priority | P2 |
-| Release reason | Remaining L2TP and PPPoE interop/CLI proof obligations homed from closed spec-finish-l2tp so zero validation work is dropped. |
+| Priority | P3 |
+| Release reason | L2TP and PPPoE ship Experimental in the first release under the owner's scope rule, so this is post-release work. |
 | RFC gaps | - |
 | Depends | - |
 | Phase | - |

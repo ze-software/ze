@@ -40,7 +40,7 @@ Family S3 of the journal backlog analysis (2026-10-23), part 2 of 3. Part 1 is `
 |---|------|---------------|----------------|--------|
 | 1 | `plan/release/fixes/spec-single-owner-reload-reconcile-1-tx-conformance.md` | Runs `config.VerifyPluginConfigMapTransition(running, newTree)` in `Server.reloadConfig` before `autoLoadForReload` (without affecting `LoadConfigForStart`); registers reload conformance fixtures on `registry.Registration` and tests apply/change/rollback/restart across `registry.All()` in `plugin/all` | config-yang, plugin-infra | design |
 | 2 | `plan/release/fixes/spec-single-owner-reload-reconcile-2-iface-reconcile.md` | Guards `reconcileOnRegistryChange` with `applyIsOwed()`; orders `resyncCarrierState` snapshots by monotonic carrier sequence; surfaces Linux `IFLA_CARRIER_CHANGES` on `InterfaceInfo`/`AddressState` so DHCPv6 `goneWhileUp` never Declines an undelivered down+up; adds unit coverage for VPP-shaped zero-lifetime registered leases | forwarding | design |
-| 3 | `plan/release/fixes/spec-single-owner-reload-reconcile-3-firewall-nft-ownership.md` | Stamps every `firewall/nft` table with Linux `NFTA_TABLE_USERDATA` (`ze:firewall:v1`) via `mdlayher/netlink`, reclaims marked orphans across restarts even with empty `b.applied`, preserves atomic in-place rule replacement, and leaves unmarked foreign tables and `ze_iface_rpf` untouched | forwarding | design |
+| 3 | `plan/post-release/features/spec-single-owner-reload-reconcile-3-firewall-nft-ownership.md` | Stamps every `firewall/nft` table with Linux `NFTA_TABLE_USERDATA` (`ze:firewall:v1`) via `mdlayher/netlink`, reclaims marked orphans across restarts even with empty `b.applied`, preserves atomic in-place rule replacement, and leaves unmarked foreign tables and `ze_iface_rpf` untouched | forwarding | design |
 | 4 | `plan/release/fixes/spec-single-owner-reload-reconcile-4-web-form-atomic-save.md` | Adds `ApplyFieldEdits` to `contract.Editor` and `cli.Editor` using cloned working-tree and sparse-change-file staging under one `draftLock`, so `EditorManager.ApplyFormEdits` leaves working tree and change file untouched on any refused field | api-surfaces, commands-cli | design |
 | 5 | `plan/post-release/features/spec-single-owner-reload-reconcile-5-isis-identity-purge.md` | Purges and floods all own ordinary and DIS pseudo-node LSPs of `oldCfg.SystemID` (ISO/IEC 10589 clause 7.3.16) before tearing down and rebuilding circuits under `newCfg.SystemID`, proven by a named FRR interop scenario | routing-protocols | design |
 
@@ -243,7 +243,7 @@ The 7 genuinely open rows moved to Children 1 to 5 (one owner each). The 2 rows 
 All remaining implementation work is carried by the five child specs:
 - `plan/release/fixes/spec-single-owner-reload-reconcile-1-tx-conformance.md`
 - `plan/release/fixes/spec-single-owner-reload-reconcile-2-iface-reconcile.md`
-- `plan/release/fixes/spec-single-owner-reload-reconcile-3-firewall-nft-ownership.md`
+- `plan/post-release/features/spec-single-owner-reload-reconcile-3-firewall-nft-ownership.md`
 - `plan/release/fixes/spec-single-owner-reload-reconcile-4-web-form-atomic-save.md`
 - `plan/post-release/features/spec-single-owner-reload-reconcile-5-isis-identity-purge.md`
 

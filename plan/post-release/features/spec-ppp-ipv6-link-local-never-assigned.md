@@ -10,8 +10,8 @@
 | Field | Value |
 |-------|-------|
 | Status | skeleton |
-| Priority | P2 |
-| Release reason | Prove live PPP link-local and RA source behavior before treating the unverified kernel premise as a defect. |
+| Priority | P3 |
+| Release reason | PPP ships Experimental in the first release under the owner's scope rule, so this is post-release work. |
 | Scope | protocol |
 | Depends | - |
 | Phase | - |

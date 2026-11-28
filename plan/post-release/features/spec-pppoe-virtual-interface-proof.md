@@ -3,8 +3,8 @@
 | Field | Value |
 |-------|-------|
 | Status | skeleton |
-| Priority | P2 |
-| Release reason | Required evidence for shipped behavior or truthful release support claims; historical work and proof debts remain distinct. |
+| Priority | P3 |
+| Release reason | PPPoE ships Experimental in the first release under the owner's scope rule, so this is post-release work. |
 | Scope | protocol |
 | Depends | - |
 | Phase | - |
