@@ -212,7 +212,7 @@ Today, Ze's Linux raw transport (`internal/plugins/rsvpte/transport_linux.go::re
 |----------|--------|
 | What breaks if this is wrong? | Direct-hop RSVP-TE LSPs could falsely mark ADSPEC broken and lose Path MTU discovery (`PathMTU` drops to `0`), or transit could drop valid PATHs if `effectivePathTTL` mishandled `Packet.TTL == 0`. |
 | How is it reverted? | Single commit revert inside `internal/plugins/rsvpte/` and `docs/architecture/rsvpte/mpls-rsvp-te.md`; no config migration, persisted state format change, or `pkg/` contract change. |
-| Who else touches this path? | `plan/release/fixes/spec-rsvp-routing-and-interface-integration.md` also lists `internal/plugins/rsvpte/engine.go` (for incoming-interface and nonlocal-forwarding checks); its edits are orthogonal to `Packet.TTL` / `updateAdspec` and merge cleanly. |
+| Who else touches this path? | `plan/post-release/features/spec-rsvp-routing-and-interface-integration.md` also lists `internal/plugins/rsvpte/engine.go` (for incoming-interface and nonlocal-forwarding checks); its edits are orthogonal to `Packet.TTL` / `updateAdspec` and merge cleanly. |
 
 ## Wiring Test (MANDATORY -- NOT deferrable)
 
@@ -450,7 +450,7 @@ none
 
 ## Known Limitations
 - Non-RSVP neighbor tracking with `LABEL_REQUEST` suppression (`RFC3209-4.2.5-1`) and routing-protocol notification of IP-encapsulating tunnels (`RFC2205-3-31`) were split out by owner decision (2026-11-24) into `plan/post-release/features/spec-rsvpte-non-rsvp-clouds.md`.
-- General non-RSVP-cloud routing/interface integration (`RFC2205-2-11`, `RFC2205-2-12`, `RFC2205-3-6`, `RFC2205-3-21`) is owned by `plan/release/fixes/spec-rsvp-routing-and-interface-integration.md`.
+- General non-RSVP-cloud routing/interface integration (`RFC2205-2-11`, `RFC2205-2-12`, `RFC2205-3-6`, `RFC2205-3-21`) is owned by `plan/post-release/features/spec-rsvp-routing-and-interface-integration.md`.
 
 ## RFC Documentation (Scope: protocol)
 

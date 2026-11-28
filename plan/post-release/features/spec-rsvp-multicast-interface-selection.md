@@ -17,7 +17,7 @@ Own the general multicast/interface-selection portion of RFC2205-3-33 that the s
 
 ## Acceptance Criteria
 
-Original criterion ids from `plan/release/fixes/spec-rsvp-routing-and-interface-integration.md` are retained for this slice only; read the full inherited design and dated evidence in its Historical source record. Where a criterion spans both slices, the ownership table below is the exact boundary.
+Original criterion ids from `plan/post-release/features/spec-rsvp-routing-and-interface-integration.md` are retained for this slice only; read the full inherited design and dated evidence in its Historical source record. Where a criterion spans both slices, the ownership table below is the exact boundary.
 
 | AC ID | Input / Condition | Expected Behavior |
 |-------|-------------------|-------------------|
@@ -33,9 +33,9 @@ The companion retains all other obligations and the complete historical source r
 
 | Original obligation | Implementation owner | Boundary |
 |---------------------|----------------------|----------|
-| RFC2205-2-11/2-12, 3-6/3-21/3-23, unicast 3-33 and 3-37/3-38/3-39/3-40/3-42 | `plan/release/fixes/spec-rsvp-routing-and-interface-integration.md` | Shipped routing/interface repairs and native proof |
+| RFC2205-2-11/2-12, 3-6/3-21/3-23, unicast 3-33 and 3-37/3-38/3-39/3-40/3-42 | `plan/post-release/features/spec-rsvp-routing-and-interface-integration.md` | Shipped routing/interface repairs and native proof |
 | RFC2205-3-33: general multicast/interface-selection extension | `plan/post-release/features/spec-rsvp-multicast-interface-selection.md` | Absent extension, with original authorization limit retained |
 
 ## Required Reading
 
-- `plan/release/fixes/spec-rsvp-routing-and-interface-integration.md`: full original source record, design, tests, decisions and evidence; apply them to this file’s owned slice only.
+- `plan/post-release/features/spec-rsvp-routing-and-interface-integration.md`: full original source record, design, tests, decisions and evidence; apply them to this file’s owned slice only.

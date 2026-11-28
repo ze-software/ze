@@ -28,7 +28,7 @@ here because their edit gates refuse an edit today for gaps of their own:
 - `plan/release/fixes/spec-bgp-refresh-reapplies-export-policy.md` owns the
   RFC4271-5.1.2-2 journal row. Refused: "Incomplete section: ### Changed-Wire
   Census ... omits a speaker" and "AC-9 states only an absence".
-- `plan/release/fixes/spec-rsvp-routing-and-interface-integration.md` owns the
+- `plan/post-release/features/spec-rsvp-routing-and-interface-integration.md` owns the
   RFC2205-3-40 journal row and the transport. Refused: "Missing required
   section: ## Existing Mechanisms ... (Status design)".
 
