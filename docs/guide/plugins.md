@@ -342,22 +342,23 @@ names both lines.
 | `system-rib:route-install` | Install or remove routes in the system RIB |
 | `cli:<command path>` | CLI command path prefixes dispatched through the engine |
 
-Plugins can register custom message types in their registration (`EventTypes` /
-declared sends and receptions). These become valid in `receive > allow`,
-`send > allow`, and `subscribe-events` RPCs.
-<!-- source: internal/component/plugin/registry/registry.go -- Registration.EventTypes -->
-<!-- source: internal/component/plugin/yang/ze-plugin-conf.yang -- grouping participant-bus -->
+A plugin declares its outgoing messages in `Sends` and the messages it accepts
+in `Receives`. Each message has a qualified name such as `bgp:update`. Stage 1
+adds new send declarations to the event registry and checks the tags of a
+message that already exists.
+<!-- source: internal/component/plugin/server/bus_catalog.go -- registerDeclaredBusSends, buildBusCatalog -->
 
-### Runtime subscriptions
+### Event subscriptions
 
-The Go SDK can subscribe at startup with `SetStartupSubscriptions` or after
-startup with `SubscribeEvents`. Each subscription carries its own namespace,
-event list, peer selector, format, and envelope preference. An empty namespace
-uses the protocol component's default namespace, normally `bgp`.
+A Go plugin lists its subscriptions in its Stage 1 `Receives` declaration.
+Each entry can restrict senders and message tags. At ready, the server
+activates the declared receives using the process’s format, encoding and
+envelope settings. A receive whose sender namespace or event type is absent
+stays dormant.
 
-The event name `"*"` expands at registration time to every event type currently
-registered in that namespace. This avoids a wildcard check on every delivered
-event. Events registered later require a new subscription.
+The wire protocol also accepts `subscribe-events` after startup. Its event
+list can contain `"*"` to select all event types currently registered in the
+requested namespace. An empty namespace selects the protocol default.
 
 By default, `OnEvent` receives the original payload string. Call
 `SetEnvelope(true)` before startup when one handler needs to distinguish events
@@ -377,7 +378,7 @@ The envelope sits inside the existing event string, so single-event and batch
 delivery use the same callback. Subscribers that do not opt in remain
 byte-compatible with earlier releases.
 
-<!-- source: pkg/plugin/sdk/sdk_callbacks.go -- SetStartupSubscriptions, SetEnvelope -->
+<!-- source: pkg/plugin/sdk/sdk_callbacks.go -- SetEventFormat, SetEnvelope -->
 <!-- source: pkg/plugin/rpc/types.go -- SubscribeEventsInput, EventEnvelope -->
 <!-- source: internal/component/plugin/server/dispatch.go -- wildcard expansion and enveloped delivery -->
 
@@ -525,12 +526,13 @@ an OPEN or a NOTIFICATION included. `bgp:update` does not imply it.
 An operator at the CLI, over SSH or through the REST API is not a plugin
 participant and is not gated by this: their authority is the one AAA checks.
 
-Counter: `ze_bgp_send_refused_total{process,type}` counts messages the bus
-filter refused. A non-zero value with no config change means a program is asking
-for a peer its compiled filter does not admit.
+The counter `ze_bus_send_refused_total{participant,message}` counts refused bus
+sends. For BGP it increments once per refused peer and the warning names that
+peer. A send command with no identified sender increments once with participant
+`unset` and reaches no peer.
 
-<!-- source: internal/component/bgp/reactor/send_permission.go -- Peer.maySend, sendPermissionDenied, ze_bgp_send_refused_total -->
-<!-- source: internal/component/bgp/reactor/reactor_api.go -- getMatchingPeersSel -->
+<!-- source: internal/component/bgp/reactor/send_permission.go -- Peer.maySend, sendPermissionDenied, sendNoSenderDenied -->
+<!-- source: internal/component/plugin/server/bus_op_gate.go -- RecordBusSendRefused -->
 
 ### Reading the delivery graph
 
@@ -1015,7 +1017,7 @@ block is required.
 The rules need no per-peer `bus` plumbing either: registered bus defaults cover
 both `bgp-rib` and `redistribute-orchestrator` automatically. A peer whose own
 `bus` block narrows delivery keeps its override. When that override excludes a
-message a plugin declared, the daemon reports it via `show doctor` and logs it
+message required by a redistribution rule, configuration validation refuses it,
 naming the peer and the endpoint.
 
 <!-- source: internal/component/plugin/server/delivery_reconcile.go -- reconcileDelivery, edgeDisagreements -->
@@ -1025,7 +1027,7 @@ naming the peer and the endpoint.
 | `import bgp` | peers deliver `bgp:update`, `bgp:state`, and `bgp:refresh` to `bgp-rib`, because the Loc-RIB is the source |
 | `destination bgp` | `redistribute-orchestrator` receives `bgp:state` and sends `bgp:update` toward peers, because that plugin puts the route on the peer's wire |
 
-<!-- source: internal/component/bgp/config/redistribute_binding.go -- wireRedistributeDelivery -->
+<!-- source: internal/component/bgp/config/bus_requirements.go -- checkRedistributionRequirements -->
 
 Reactor per-peer NEXT_HOP substitution applies: when the producer leaves
 `NextHop` zero, the reactor stamps each peer's local session address as the

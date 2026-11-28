@@ -195,7 +195,7 @@ required relationship (such as cutting `bgp-rib` from a peer when `redistribute`
 imports BGP, FlowSpec authorization, or explicit `aigp` requires it) is refused
 with the completing bus line.
 <!-- source: internal/component/plugin/server/dissemination_validate.go -- ValidateDisseminationBindings -->
-<!-- source: internal/component/bgp/config/dissemination.go -- validateDissemination -->
+<!-- source: internal/component/bgp/config/dissemination.go -- validateDisseminationOnGraph -->
 <!-- source: internal/component/bgp/config/bus_requirements.go -- validateBGPBusRequirements -->
 <!-- source: internal/component/bgp/config/peers.go -- peersAndDynamicGroups -->
 <!-- source: pkg/plugin/rpc/dissemination.go -- DisseminationDecl -->
@@ -1810,16 +1810,15 @@ The engine can render an event with a subset of the path attributes parsed,
 which costs less CPU, stores fewer parsed attributes, and leaves the wire bytes
 whole for forwarding. `ContentConfig.Attributes` carries that selection.
 
-The `content` block inside an attachment states `encoding`, `format` and
-`attribute`, and ze reads none of the three per peer. Encoding and format are
-process-wide (see "Encoding" above), and `attribute` reaches no field of
-`ProcessBinding` at all. Do not write an attachment expecting one peer's events
-to be rendered differently from another's.
+Bus filters on peers select deliveries. Event format, encoding and envelope
+are set once for the receiving process in its ready message. Configure those
+on the plugin when its events need a different representation.
+<!-- source: pkg/plugin/rpc/types.go -- ReadyInput -->
+<!-- source: internal/component/plugin/server/bus_catalog.go -- registerReceiveDeclarations -->
 <!-- source: internal/component/bgp/types/contentconfig.go -- ContentConfig -->
-<!-- source: internal/component/bgp/reactor/peer_settings.go -- ProcessBinding -->
 
 This selection is not what a policy filter reads. A plugin filter is sent the
-route fields it declared in `reads`, whatever the process binding selects
+route fields it declared in `reads`, independently of the process’s event format
 ("The Route Fields of filter-update" in `docs/plugin-development/protocol.md`).
 <!-- source: internal/component/bgp/policyview/fields_json.go -- AppendFields -->
 

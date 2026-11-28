@@ -3874,9 +3874,9 @@ struct, so a field nobody classified still counts as a change.
 | Restart | any other difference | the peer is removed and re-added, and one log line names every field that forced it. The session first reads a Cease with RFC 4486 Section 4 subcode 6 "Other Configuration Change"; a peer the configuration no longer holds reads subcode 3 "Peer De-configured" instead |
 
 `hotSwappableSettings` is the swap set, and it is a SUBTRACTION from the whole
-struct rather than a list of what matters. Five fields qualify: `ImportPolicy`,
-`ExportPolicy`, `PrefixUpdated`, `StaticRoutes` and `Description`;
-`ProcessBindings` does for a receive-only binding, and `BFD` for a non-strict
+struct rather than a list of what matters. The swap includes `ImportPolicy`,
+`ExportPolicy`, `PrefixUpdated`, `StaticRoutes`, `Description` and `AdminShutdown`.
+`Bus` also qualifies for a receive-only feed change, and `BFD` for a non-strict
 opt-in (both below). `Description` is the operator's label for the peer: no
 session and no datapath reads it, and its one reader, the peer snapshot
 `show bgp` answers from, takes it through the guarded `Peer.Description` on
@@ -3980,7 +3980,7 @@ a process attached before it starts receives it and needs no second one.
    session closed after the republish, so they drop its routes while the others
    keep them. Each attached process of a session that is still Established and
    not closing is caught up in the directions its grant covers
-   (`Session.bindingCatchUp`).
+   (`Session.feedDirectionsCatchUp`).
 
 | The grant | The session | Catch-up |
 |-----------|-------------|----------|
@@ -3997,17 +3997,16 @@ routes. A changed grant on a route-consuming process makes it drop that peer's
 routes on the down and re-learn them as the ROUTE-REFRESH re-sends them. Where
 that process forwards between peers (`bgp-rs`, `bgp-rr`), the other peers see
 the routes withdrawn and announced again; `bgp-rib` forwards nothing between
-peers, so its own purge reaches no other session. The forwarder's withdrawal
-on the down is built from what `bgp-rib` recorded as sent to each destination
-(`recoveryRoutes` reads `ribOut[destination]`), so it reaches only a
-destination where `bgp-rib` is bound with the sent direction (`receive [ update
-state refresh ] send [ update ]`). A destination without that binding keeps the
-dead route, and nothing logs it (journal row 2026-10-10 in
-`plan/journal/silent-fall-through.md`).
+peers, so its own purge reaches no other session. On source DOWN the route
+server schedules reconciliation for the departing source owner and connection.
+The RIB can return a surviving path or a withdrawal. For an unlimited
+ADD-PATH destination it reads the sent inventory for that destination owner
+and family to identify the path IDs to withdraw. An empty sent inventory
+cannot supply those IDs.
 <!-- source: internal/component/bgp/plugins/rs/server_handlers.go -- handleStateDown, handleUpWithoutReplay, sendBatchedWithdrawals -->
 <!-- source: internal/component/bgp/plugins/rib/rib_recovery.go -- recoveryRoutes -->
 
-<!-- source: internal/component/bgp/reactor/peer_derived_bindings.go -- receiveOnly, receiveBindingsDeliverable, Session.bindingCatchUp, Peer.bindProcesses, Peer.catchUpBoundProcesses, Peer.announceClosed -->
+<!-- source: internal/component/bgp/reactor/peer_derived_bindings.go -- onlyReceiveOnlyBusDiffers, busFeedDeliverable, Session.feedDirectionsCatchUp, Peer.bindProcesses, Peer.catchUpBoundProcesses, Peer.announceClosed -->
 <!-- source: internal/component/bgp/reactor/peer_settings_apply.go -- applyHotSwappableSettings -->
 
 A withdrawal is built from the ANNOUNCEMENT the peer received and then rewritten

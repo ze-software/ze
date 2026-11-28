@@ -508,7 +508,8 @@ startup dependencies in the `Dependencies` field.
 
 <!-- source: internal/component/bgp/retention/retention.go -- Namespace, EventType, Ledger -->
 <!-- source: internal/component/bgp/plugins/gr/gr.go -- emitRetention -->
-<!-- source: internal/component/bgp/plugins/rr/rr.go -- AddStartupSubscriptionsIn -->
+<!-- source: internal/component/bgp/plugins/rr/register.go -- rrBusReceives -->
+<!-- source: internal/component/bgp/plugins/rs/register.go -- rsBusReceives -->
 <!-- source: internal/core/locatororigin/snapshot.go -- SnapshotEvent, SnapshotRequest -->
 <!-- source: internal/plugins/isis/locator_origin.go -- startLocatorOrigin, publishLocatorOrigin -->
 <!-- source: internal/component/bgp/reactor/register_locator_origin.go -- subscribeLocatorOrigins, requestLocatorOriginReplay, locatorOriginGenerationCleanup -->

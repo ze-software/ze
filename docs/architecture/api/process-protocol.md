@@ -96,7 +96,7 @@ Every message is a single newline-terminated line:
 
 | Message type | Format | Example |
 |-------------|--------|---------|
-| Request | `#<id> <method> [<json>]\n` | `#1 ze-plugin-engine:ready {"subscribe":{...}}` |
+| Request | `#<id> <method> [<json>]\n` | `#1 ze-plugin-engine:ready {"encoding":"json"}` |
 | Success | `#<id> ok [<json>]\n` | `#1 ok {"peers-affected":2}` |
 | Error | `#<id> error [<json>]\n` | `#1 error {"code":"error","message":"..."}` |
 
@@ -161,15 +161,12 @@ The query-mode declaration carries these values and Claims too.
 <!-- source: internal/component/plugin/server/stage1_checks.go -- stage1Checks -->
 <!-- source: internal/component/plugin/cli/main.go -- answerQuery -->
 
-Stage 1 judges attachments from the exact configuration selected for that
-process's Configure attempt. Each protocol registers a pure resolver for its
-namespace; the scope builds immutable candidate graphs before holding its
-lifecycle lock. A new external declaration is therefore checked against the
-new grants in the same candidate, rather than the old running peer graph.
-Validation publishes no candidate and grants no delivery. A missing namespace
-resolver is a refusal. Runtime restarts outside a Configure attempt use the
-running graph.
-<!-- source: internal/component/plugin/server/dissemination_config.go -- RegisterDisseminationConfigResolver, candidateDisseminationGraphs, validateDisseminationForProcess -->
+Each Configure attempt captures the candidate’s resolved peer populations and
+central bus configuration before acquiring the lifecycle lock. When a process
+supplies its Stage 1 declaration, the server compiles the candidate graph with
+the available declarations and validates its grants. This check publishes no
+delivery. A declared namespace without a configuration resolver refuses the attempt. A restart outside a Configure attempt is checked on the running graph.
+<!-- source: internal/component/plugin/server/dissemination_config.go -- RegisterDisseminationConfigResolver, captureCandidateDissemination, validateDisseminationForProcess -->
 <!-- source: internal/component/bgp/config/dissemination_config.go -- peerSettingsFromTree, disseminationPeersFromTree -->
 
 Before the first peer starts, the BGP reactor rebuilds its configuration once
@@ -383,19 +380,20 @@ it holds, and each peer added or accepted later, is named in an error log
 | 5. Ready | Plugin to Engine | `ze-plugin-engine:ready` | `ReadyInput` |
 | Post | Engine to Plugin | `ze-plugin-callback:post-startup` | (empty) |
 
-`ReadyInput.subscribe` carries the startup subscriptions of one namespace.
-`ReadyInput.subscriptions` carries further blocks, each naming its own
-`namespace`, which the engine registers in the same step, before any event
-flows (`sdk.Plugin.AddStartupSubscriptionsIn`). `bgp-rr` and `bgp-rs` use it to
-hear `bgp-gr/retention` and `bgp-rib/validation-change` beside their `bgp`
-events, the same way internal and forked; `bgp-rib` uses it to hear
-`bgp-rib/validation-change` beside its own. Format, encoding and envelope stay
-per process, set by the first block (`ReadyInput.format` accepts `parsed`,
-`full`, `hex`, or `base64`, where `base64` delivers BGP UPDATEs as positional
-counted `upd` lines while keeping control/session events as JSON).
+Stage 1 `Receives` entries name the messages the process accepts, including
+messages from different namespaces. At Stage 5, `onReady` registers them before
+peers start. Format, encoding and envelope are process-wide options in
+`ReadyInput`. The route reflector and route server declare GR retention and
+RIB validation-change messages alongside their BGP messages. The RIB also
+receives validation changes. For BGP UPDATE delivery, `base64` format writes
+positional `upd` lines while control and session events retain their JSON form.
+
 <!-- source: internal/component/plugin/server/startup.go -- onReady -->
-<!-- source: pkg/plugin/sdk/sdk_callbacks.go -- AddStartupSubscriptionsIn -->
-<!-- source: internal/component/bgp/plugins/rib/rib_validation.go -- dispatchText -->
+<!-- source: internal/component/plugin/server/bus_catalog.go -- registerReceiveDeclarations -->
+<!-- source: internal/component/bgp/plugins/rr/register.go -- rrBusReceives -->
+<!-- source: internal/component/bgp/plugins/rib/register.go -- ribBusReceives -->
+<!-- source: internal/component/bgp/server/event_update_receipt.go -- needsQuotedEnvelopePayload -->
+<!-- source: internal/component/bgp/plugins/rs/register.go -- rsBusReceives -->
 
 A `bgp-rib/validation-change` payload is a JSON array of received paths, each
 `{"peer-address", "peer-owner", "connection-id", "family", "prefix", "path-id", "nlri"}`.
@@ -3726,23 +3724,19 @@ actual ID, not declared unencodable from the proof alone.
 
 ### Subscription Namespace
 
-`SubscribeEventsInput` carries an optional `namespace` field. Empty (the default,
-and the wire-compatible value for every pre-existing caller) resolves to the
-namespace registered by the owning protocol component (`bgp` today). A non-empty
-value subscribes to another namespace (e.g. `vpn-ipsec`) at startup; an
-unregistered namespace is logged and the subscribe block is skipped rather than
-registered as a silently-dead `NamespaceUnknown` subscription. The skip, an
-empty namespace with no default registered, and `ready` parameters that do not
-parse (which carry the startup subscriptions, so none register) are each
-recorded on the plugin's process and reported by the `plugin-subscriptions`
-doctor check under `doctor-plugin-subscription-dropped`. The SDK exposes
-this via `SetStartupSubscriptionsIn(namespace, events, peers, format)`;
-`SetStartupSubscriptions` (namespace `""`) is unchanged.
+For startup, every Stage 1 `Receives` entry has a qualified message name.
+A message whose namespace or event type is absent from the running build stays
+dormant. At runtime, the wire operation `subscribe-events` instead takes a
+`SubscribeEventsInput` with an optional namespace. An empty namespace uses the
+registered protocol default. If no default exists or an explicit namespace is
+unknown, the server skips that block and records the drop for the
+`plugin-subscriptions` doctor check.
+<!-- source: internal/component/plugin/server/bus_catalog.go -- registerReceiveDeclarations -->
 <!-- source: internal/component/plugin/server/dispatch.go -- registerSubscriptions, resolveSubscriptionNamespace -->
 
 A `"*"` event expands at registration time into the namespace's registered event
 types, for each peer selector (no wildcard branch on the per-event match path).
-Startup and runtime subscriptions register every entry in `peers` as an
+Runtime subscriptions register every entry in `peers` as an
 independent alternative: an IP address or peer name selects that peer, `"*"`
 selects all peers, and an empty list also selects all peers. A `"!value"` selector
 matches peers whose address and name both differ from `value`. Alternatives are
@@ -3824,7 +3818,7 @@ one it applied.
 
 ### Enveloped Delivery
 
-`SubscribeEventsInput.envelope` (opt-in, default false; SDK `SetEnvelope(true)`)
+The opt-in `ReadyInput.envelope` (SDK `SetEnvelope(true)`) or runtime `SubscribeEventsInput.envelope`
 wraps each delivered event string in an `EventEnvelope`:
 
 ```
@@ -4034,16 +4028,12 @@ handle never enters event JSON, StructuredEvent, SDK values or peer queries.
 <!-- source: internal/component/bgp/reactor/source_sent_observation.go -- BeginSentObservation, EndSentObservation -->
 <!-- source: internal/component/bgp/server/events.go -- onMessageSent -->
 
-Plugins subscribe to events using either:
-
-1. **Startup subscription** (recommended): included in the `ready` RPC so the engine
-   registers atomically before `SignalAPIReady`, avoiding the race between the reactor
-   sending routes and the plugin subscribing.
-   <!-- source: pkg/plugin/rpc/types.go -- ReadyInput -->
-
-2. **Runtime subscription**: via `subscribe-events` RPC in `OnStarted` callback.
-   Safe but has a small window where events could be missed.
-   <!-- source: pkg/plugin/sdk/sdk_engine.go -- SubscribeEvents -->
+A plugin declares its startup subscriptions in Stage 1 `Receives`. The engine
+registers them at ready, before the reactor starts peers. A wire client can
+also add subscriptions later with `subscribe-events`. Events already emitted
+before that registration are outside its subscription.
+<!-- source: internal/component/plugin/server/startup.go -- onReady -->
+<!-- source: internal/component/plugin/server/dispatch_registry.go -- opSubscribeEvents -->
 
 Neither plugin subscription form nor the operator's `request subscribe` can
 widen what a peer grants. The operator command can add to the process's live

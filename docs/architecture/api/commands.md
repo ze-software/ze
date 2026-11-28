@@ -1313,8 +1313,8 @@ event delivery: the plugin declared an event the peer does not grant it  peer=..
 | `rpki` | ❌ | RPKI validation result (from bgp-rpki plugin) |
 | `update-rpki` | ✅ | UPDATE merged with RPKI validation (from bgp-rpki-decorator) |
 
-Plugins may register additional event types via `Registration.EventTypes`. These are validated at runtime against the dynamic registry.
-<!-- source: internal/component/plugin/registry/registry.go -- Registration.EventTypes -->
+A plugin declares each outgoing message and its tags in `Registration.Sends`. Stage 1 registers new event types and checks tag declarations against existing types.
+<!-- source: internal/component/plugin/server/bus_catalog.go -- registerDeclaredBusSends, checkDeclaredSendTagsCompatible -->
 
 **RIB event types:**
 

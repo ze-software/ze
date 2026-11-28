@@ -28,13 +28,13 @@ A **subsystem** is a protocol component that follows the ZE API for plugin commu
 
 ### Event Subscription
 
-Plugins subscribe dynamically through `ze-plugin-engine:subscribe-events` or send
-startup subscriptions in `ze-plugin-engine:ready`. Structured event delivery
+Plugins declare their receive messages in Stage 1. The engine activates these
+subscriptions at ready. A wire client can also call `ze-plugin-engine:subscribe-events` after startup. Structured event delivery
 identifies each event by `rpc.EventKind`, including `EventKindUpdateFiltered`
 (`"update-filtered"`) for pre-policy route-server client UPDATE retention
 (RFC 7947 Section 2.1).
 <!-- source: pkg/plugin/rpc/enums.go -- EventKind, EventKindUpdateFiltered -->
-<!-- source: pkg/plugin/sdk/sdk_engine.go -- Plugin.SubscribeEvents -->
+<!-- source: internal/component/plugin/server/bus_catalog.go -- registerReceiveDeclarations -->
 <!-- source: pkg/plugin/rpc/types.go -- SubscribeEventsInput -->
 <!-- source: pkg/plugin/sdk/sdk.go -- Plugin.Run -->
 <!-- source: pkg/plugin/rpc/types.go -- ReadyInput -->
