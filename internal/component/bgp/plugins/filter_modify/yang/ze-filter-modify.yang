@@ -161,7 +161,7 @@ and keeps every other attribute unchanged.";
                                 ze:help "Preserve the received next-hop without rewriting (export only).";
                             }
                             enum auto {
-                                ze:help "RFC 4271 default: rewrite to self for ordinary eBGP, preserve for iBGP and RS clients (export only).";
+                                ze:help "On export, use self for ordinary eBGP and preserve next hop for iBGP and RS clients (RFC 4271).";
                             }
                         }
                     }

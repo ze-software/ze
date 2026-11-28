@@ -132,5 +132,6 @@ EOF_RANGE
 
 cmd=foreground:seq=3:exec=ze config validate -:stdin=redist-tag-range:exit=1
 expect=exit:code=1
-expect=stdout:contains=invalid uint32
-expect=stdout:contains=4294967296
+expect=stdout:contains=policy match redistribute-ospf-static tag: "4294967296" is outside the accepted range
+expect=stdout:contains=tag accepts a value in 0..4294967295
+expect=stdout:contains=fix: tag <0..4294967295>;

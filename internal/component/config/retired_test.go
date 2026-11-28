@@ -3,11 +3,12 @@ package config
 import (
 	"strings"
 	"testing"
+
+	"github.com/stretchr/testify/require"
 )
 
-// VALIDATES: AC-12 — a ze-native config that still spells the retired
-// `process <name>` block is refused at parse, and the refusal names the
-// keyword that replaces it.
+// VALIDATES: AC-12. Each retired way of attaching a process names its bus replacement,
+// and that replacement retains the endpoint, peer and state message in the tree.
 func TestParseRefusesRetiredProcessKeyword(t *testing.T) {
 	schema, err := YANGSchema()
 	if err != nil {
@@ -22,59 +23,84 @@ func TestParseRefusesRetiredProcessKeyword(t *testing.T) {
 	}
 }
 `
-	if _, err := NewParser(schema).Parse(retired); err == nil {
-		t.Fatal("the retired process keyword parsed; the parser must accept one spelling only")
-	} else {
-		msg := err.Error()
-		if !strings.Contains(msg, "attach process") {
-			t.Errorf("refusal does not name the replacement keyword: %s", msg)
-		}
-	}
+	_, err = NewParser(schema).Parse(retired)
+	require.ErrorContains(t, err, "unknown field in peer: process")
+	require.ErrorContains(t, err, "bus { endpoint <name> { ... } }")
+	require.ErrorContains(t, err, "bus { send { ... } receive { ... } }")
+
+	_, err = NewParser(schema).Parse(strings.Replace(retired, "process looking-glass", "attach process looking-glass", 1))
+	require.ErrorContains(t, err, "unknown field in peer: attach")
+	require.ErrorContains(t, err, "bus { send { to [ ... ]; } receive { from [ ... ]; } }")
+	require.ErrorContains(t, err, "bus { participant <path>")
 
 	current := `bgp {
-	peer peer1 {
-		attach process looking-glass {
-			receive [ state ]
+	peer peer1 {}
+}
+bus {
+	endpoint looking-glass {
+		external { run "./looking-glass"; }
+		receive {
+			allow [ bgp:state ];
+			from [ /bgp/peer/peer1 ];
 		}
+	}
+	participant /bgp/peer/peer1 {
+		send { to [ /bus/endpoint/looking-glass ]; }
 	}
 }
 `
 	tree, err := NewParser(schema).Parse(current)
-	if err != nil {
-		t.Fatalf("attach process must parse: %v", err)
-	}
+	require.NoError(t, err)
 	bgp := tree.GetContainer("bgp")
-	if bgp == nil {
-		t.Fatal("no bgp container")
-	}
-	peer := bgp.GetList("peer")["peer1"]
-	if peer == nil {
-		t.Fatal("no peer1 entry")
-	}
-	attach := peer.GetContainer("attach")
-	if attach == nil {
-		t.Fatal("no attach container under the peer")
-	}
-	if _, ok := attach.GetList("process")["looking-glass"]; !ok {
-		t.Error("the attached process is missing from the peer tree")
-	}
+	require.NotNil(t, bgp)
+	require.Contains(t, bgp.GetList("peer"), "peer1")
+	bus := tree.GetContainer("bus")
+	require.NotNil(t, bus)
+	endpoint := bus.GetList("endpoint")["looking-glass"]
+	require.NotNil(t, endpoint)
+	receive := endpoint.GetContainer("receive")
+	require.NotNil(t, receive)
+	require.Equal(t, []string{"bgp:state"}, receive.GetSlice("allow"))
+	require.Equal(t, []string{"/bgp/peer/peer1"}, receive.GetSlice("from"))
+	peer := bus.GetList("participant")["/bgp/peer/peer1"]
+	require.NotNil(t, peer)
+	send := peer.GetContainer("send")
+	require.NotNil(t, send)
+	require.Equal(t, []string{"/bus/endpoint/looking-glass"}, send.GetSlice("to"))
 }
 
 // VALIDATES: the flat spelling an operator writes is the one ze prints back,
 // so a load-and-show round trip produces no diff (ze:flatten, flatten.go).
 func TestFlattenedContainerRoundTrips(t *testing.T) {
-	schema, err := YANGSchema()
-	if err != nil {
-		t.Fatalf("YANG schema: %v", err)
-	}
-
-	input := `bgp {
-	peer peer1 {
-		attach process alpha {
-			receive [ state ]
+	// An external module can still declare ze:flatten although no shipped
+	// container currently uses it. Load the extension through the YANG converter.
+	schema := nativeLeafListSchema(t, "flatten-test", `module flatten-test {
+		yang-version 1.1; namespace "urn:ze:test:flatten"; prefix ft;
+		import ze-extensions { prefix ze; }
+		container routing {
+			list peer {
+				key "name";
+				leaf name { type string; }
+				container bind {
+					ze:flatten;
+					list target {
+						key "name";
+						leaf name { type string; }
+						leaf-list receive { type string; }
+						leaf-list send { type string; }
+					}
+				}
+			}
 		}
-		attach process beta {
-			send [ update ]
+	}`, "routing")
+
+	input := `routing {
+	peer edge {
+		bind target alpha {
+			receive [ state ];
+		}
+		bind target beta {
+			send [ update ];
 		}
 	}
 }
@@ -84,13 +110,13 @@ func TestFlattenedContainerRoundTrips(t *testing.T) {
 		t.Fatalf("parse: %v", err)
 	}
 	out := Serialize(tree, schema)
-	if !strings.Contains(out, "attach process alpha {") {
+	if !strings.Contains(out, "bind target alpha {") {
 		t.Errorf("serialized output does not carry the flat spelling:\n%s", out)
 	}
-	if !strings.Contains(out, "attach process beta {") {
-		t.Errorf("serialized output lost the second attachment:\n%s", out)
+	if !strings.Contains(out, "bind target beta {") {
+		t.Errorf("serialized output lost the second target:\n%s", out)
 	}
-	if strings.Contains(out, "attach {") {
+	if strings.Contains(out, "bind {") {
 		t.Errorf("serialized output nested the ze:flatten container:\n%s", out)
 	}
 
@@ -101,6 +127,17 @@ func TestFlattenedContainerRoundTrips(t *testing.T) {
 	if Serialize(again, schema) != out {
 		t.Error("serialize is not stable across a reparse")
 	}
+	routing := again.GetContainer("routing")
+	require.NotNil(t, routing)
+	peer := routing.GetList("peer")["edge"]
+	require.NotNil(t, peer)
+	bind := peer.GetContainer("bind")
+	require.NotNil(t, bind)
+	targets := bind.GetList("target")
+	require.Contains(t, targets, "alpha")
+	require.Contains(t, targets, "beta")
+	require.Equal(t, []string{"state"}, targets["alpha"].GetSlice("receive"))
+	require.Equal(t, []string{"update"}, targets["beta"].GetSlice("send"))
 }
 
 // TestAdminDistanceIsRetiredNotSilent covers AC-4 and AC-4b of

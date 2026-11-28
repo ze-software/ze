@@ -1,5 +1,5 @@
 // VALIDATES: the two trust leaves parse and reach the structs the managed server and
-// the managed client read -- plugin/hub/server/certificate and plugin/hub/client/ca --
+// the managed client read -- bus/hub/server/certificate and bus/hub/client/ca --
 // and the retired certificate-fingerprint leaf is refused with its replacement named
 // (spec-managed-server-hardening AC-1, spec-local-ca AC-5).
 // PREVENTS: a leaf that validates in YANG and is dropped in extraction, which leaves
@@ -87,7 +87,7 @@ func TestHubCARejectsAnUnusableName(t *testing.T) {
 	_, err := LoadConfig(bad, filepath.Join(t.TempDir(), "hub-bad.conf"), nil)
 	require.Error(t, err)
 	msg := err.Error()
-	assert.Contains(t, msg, "plugin hub client edge-01 ca: \"fleet hub/root\" is not in the accepted format\n")
+	assert.Contains(t, msg, "bus hub client edge-01 ca: \"fleet hub/root\" is not in the accepted format\n")
 	assert.Contains(t, msg, "\nca accepts Name of the pki ca entry holding the hub certificate authority root.\n")
 	// An inline pattern has no typedef name, so the placeholder is <value>.
 	assert.Contains(t, msg, "\nfix: ca <value>;")
