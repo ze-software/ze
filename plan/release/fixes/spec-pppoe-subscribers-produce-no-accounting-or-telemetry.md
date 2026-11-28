@@ -269,7 +269,7 @@ logged, doctor-reported, and counted on Prometheus rather than reported as zero.
 |----------|--------|
 | What breaks if this is wrong? | L2TP subscriber billing could lose attributes or mis-key sessions, or Prometheus dashboards scraping per-session metrics could miss sessions or see stale series. The pre-release metric rename (`ze_l2tp_session_*` -> `ze_subscriber_session_*` with `access_type` label, no compatibility alias) is intentional and approved by Thomas on 2026-11-24. |
 | How is it reverted? | Single commit revert. No config migration and no RADIUS wire-format change. |
-| Who else touches this path? | `plan/release/fixes/spec-subscriber-utilisation-has-no-operator-view.md` depends on this spec; `plan/release/fixes/spec-lifecycle-invariants.md` (D-11 / AC-20) adds RADIUS `Session-Timeout` and `Idle-Timeout` timers for PPPoE; `plan/post-release/features/spec-pppoe-vpp-dataplane.md` (AC-17) exercises VPP session handle counters through the same PPP counter path. |
+| Who else touches this path? | `plan/post-release/features/spec-subscriber-utilisation-has-no-operator-view.md` depends on this spec; `plan/release/fixes/spec-lifecycle-invariants.md` (D-11 / AC-20) adds RADIUS `Session-Timeout` and `Idle-Timeout` timers for PPPoE; `plan/post-release/features/spec-pppoe-vpp-dataplane.md` (AC-17) exercises VPP session handle counters through the same PPP counter path. |
 
 ## Wiring Test (MANDATORY -- NOT deferrable)
 
@@ -372,7 +372,7 @@ logged, doctor-reported, and counted on Prometheus rather than reported as zero.
 | YANG schema (new RPCs/config) | N-A | No operator leaf or RPC is added; accounting is already configured under `l2tp auth radius` and per-subscriber metrics stay enabled by default per Thomas's 2026-11-24 decision |
 | YANG validation constraints | N-A | No new leaf |
 | YANG custom validators | N-A | No new leaf |
-| CLI commands/flags | N-A | Operator-facing counter views are owned by `plan/release/fixes/spec-subscriber-utilisation-has-no-operator-view.md` |
+| CLI commands/flags | N-A | Operator-facing counter views are owned by `plan/post-release/features/spec-subscriber-utilisation-has-no-operator-view.md` |
 | CLI grammar (keyword before value) | N-A | No new command |
 | Editor autocomplete | N-A | No new leaf |
 | Functional test for new RPC/API | Yes | `test/pppoe/pppoe-accounting.ci` (and `netnsSelections["pppoe"]` in `internal/le/test/qemu/netns_linux.go`) |
@@ -388,7 +388,7 @@ logged, doctor-reported, and counted on Prometheus rather than reported as zero.
 |---|----------|----------|---------------|
 | 1 | New user-facing feature, or a feature's scope, evidence or level changed? | Yes | `features/` entry rendering `docs/features.md` (PPPoE subscriber accounting and telemetry) |
 | 2 | Config syntax changed? | No | No YANG config leaf added or changed |
-| 3 | CLI command added/changed? | No | Operator CLI views belong to `plan/release/fixes/spec-subscriber-utilisation-has-no-operator-view.md` |
+| 3 | CLI command added/changed? | No | Operator CLI views belong to `plan/post-release/features/spec-subscriber-utilisation-has-no-operator-view.md` |
 | 4 | API/RPC added/changed? | No | No RPC change |
 | 5 | Plugin added/changed? | Yes | `docs/guide/plugins.md` if it names `l2tp-auth-radius` event subscriptions |
 | 6 | Has a user guide page? | Yes | `docs/guide/pppoe.md` and `docs/guide/l2tp.md` |
@@ -530,7 +530,7 @@ none
 | Omit all six traffic counter attributes on failure/unavailability and step `ze_radius_acct_counters_omitted_total{access_type}` | Send zero or a synthetic sentinel | RFC 2866 §2 and §5.13 make traffic counters optional (`0-1`); L2TP already omits them and raises `doctor-radius-accounting-counters`; adding the Prometheus counter gives immediate alertability across both access types. |
 
 ## Known Limitations
-- Operator-facing counter views (`show subscriber`, per-session detail counters, web UI, gNMI) are NOT in this spec; they are owned by `plan/release/fixes/spec-subscriber-utilisation-has-no-operator-view.md`, which depends on this spec.
+- Operator-facing counter views (`show subscriber`, per-session detail counters, web UI, gNMI) are NOT in this spec; they are owned by `plan/post-release/features/spec-subscriber-utilisation-has-no-operator-view.md`, which depends on this spec.
 - RADIUS `Session-Timeout` and `Idle-Timeout` timer enforcement for PPPoE subscribers is owned by `plan/release/fixes/spec-lifecycle-invariants.md` (D-11 / AC-20); this spec ensures `subevents.SessionDownPayload.Cause` carries `TerminateCauseSessionTimeout` and `TerminateCauseIdleTimeout` through to RADIUS Stop once those timers fire.
 - The shaper keeps no dropped-byte counts (`internal/component/traffic/model.go` holds rates and burst only), so shaper drop counters are not part of this spec.
 - Per-subscriber Prometheus label cardinality remains enabled by default per Thomas's 2026-11-24 owner decision.

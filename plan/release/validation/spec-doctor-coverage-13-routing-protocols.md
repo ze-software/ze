@@ -177,7 +177,7 @@ area's packages names its doctor code (owner decision O-2 of the parent), so
 |----------|--------|
 | What breaks if this is wrong? | false or missing doctor rows; the IS-IS start fix changes start behavior on a box with a missing circuit device (the plugin keeps running) |
 | How is it reverted? | one commit per protocol phase |
-| Who else touches this path? | `plan/release/validation/spec-doctor-coverage-12-plugin-infra.md` (P0b report raise, P0a plugin-stopped codes), `plan/release/validation/spec-doctor-coverage-10-forwarding.md` (fib-kernel MPLS codes), `plan/release/fixes/spec-ospf-isis-bfd-vrrp-one-off-defects.md` (same packages) |
+| Who else touches this path? | `plan/release/validation/spec-doctor-coverage-12-plugin-infra.md` (P0b report raise, P0a plugin-stopped codes), `plan/release/validation/spec-doctor-coverage-10-forwarding.md` (fib-kernel MPLS codes), `plan/post-release/features/spec-ospf-isis-bfd-vrrp-one-off-defects.md` (same packages) |
 
 ## Wiring Test (MANDATORY -- NOT deferrable)
 
