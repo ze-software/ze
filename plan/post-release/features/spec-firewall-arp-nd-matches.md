@@ -70,7 +70,7 @@ Each row is a mechanism the historical Current Behavior below already names, rea
 | nf_tables doctor check | `internal/plugins/firewall/nft/doctor_linux.go`, `checkFirewallNftables` | Warns when nf_tables is not loaded for a kernel-backend firewall | Does not apply: the arp-family need goes through `kernelcap.MustRegister`, not a second hand-written check |
 | Table registry | `internal/component/firewall/registry.go`, `RegisterTables`, `ApplyAll`, `mergeSameNameTables` | Requires the `ze_` prefix, refuses a name another owner reserved, merges same-name tables of different owners | Does not apply: the name reservation (AC-15, AC-22) landed with `spec-firewall-existing-family-and-owner-correctness`; this spec relies on it unchanged |
 | VRRP owner filter | `internal/plugins/vrrp/ownerfilter.go`, `ownerARPReplyTerm` | The one producer of the existing ARP and ND matches today | Does not apply: its tables and terms are preserved (R-6) |
-| vpp firewall verifier | `internal/plugins/firewall/vpp/verify.go`, `Verify` | Refuses matches it has no lowering for | Does not apply: `ze:backend "kernel"` refuses the leaves at commit; the daemon-side refusal stays with `plan/release/fixes/spec-vrrp-owner-arp-rfc-defects.md` D2 |
+| vpp firewall verifier | `internal/plugins/firewall/vpp/verify.go`, `Verify` | Refuses matches it has no lowering for | Does not apply: `ze:backend "kernel"` refuses the leaves at commit; the daemon-side refusal is `plan/post-release/features/spec-firewall-vpp-apply-before-connect.md` AC-2 to AC-4 (moved from `spec-vrrp-owner-arp-rfc-defects` D2 on 2026-11-28, VPP being post-release) |
 | Table snapshot fixture | `internal/test/fixture/netfilter_fixture.go`, `registerTableSnapshot` | Registers an `nft list table` snapshot for a `.ci` to assert against | Extends: two registrations for the new functional tests |
 
 ## Historical planning record
@@ -130,7 +130,7 @@ them (the rows are in `plan/journal/`):
   → Constraint: a kernel feature need is enrolled with `kernelcap.MustRegister` from the owning package; `Probe` reads the netlink socket or procfs and MUST NOT execute a binary; Absent refuses start, reload and `ze config validate`, Unknown only warns
   → Decision: the arp-family need is enrolled by the kernel backend package (`internal/plugins/firewall/nft/`), because that package is the one that programs `NFPROTO_ARP`
 - [ ] `docs/architecture/config/yang-config-design.md` - `ze:backend` extension row
-  → Constraint: `ze:backend "kernel"` restricts a node to the kernel backend, commit validates it and completion filters on it; the vpp backend has no ARP or ND lowering (`plan/release/fixes/spec-vrrp-owner-arp-rfc-defects.md` D2), so each of the six leaves carries `ze:backend "kernel"`
+  → Constraint: `ze:backend "kernel"` restricts a node to the kernel backend, commit validates it and completion filters on it; the vpp backend has no ARP or ND lowering (`plan/post-release/features/spec-firewall-vpp-apply-before-connect.md` AC-2 to AC-4, moved from `spec-vrrp-owner-arp-rfc-defects` D2 on 2026-11-28), so each of the six leaves carries `ze:backend "kernel"`
 - [ ] `ai/patterns/config-option.md` - YANG leaf definition and naming across layers
   → Constraint: leaf names are spelled in full; no env var applies (a match is per-term data, not a tunable)
 - [ ] `ai/rules/config.md` - help text contract
@@ -173,7 +173,7 @@ them (the rows are in `plan/journal/`):
 - [ ] `internal/component/kernelcap/kernelcap.go` - `Capability` fields Subsystem, Component, Kernel, ConfigLeaf, CodeAbsent, CodeUnknown, Order, InUse, Probe; `MustRegister` from an owner's init
 - [ ] `internal/component/firewall/cmd/show.go` - `formatMatch` prints "arp operation request|reply", "arp sender address A", "nd target address A"; `matchTypeName` names each Match type
 - [ ] `internal/component/web/page_firewall.go` - `matchSummary` has no case for any ARP or ND match and prints the Go type name through its default arm
-- [ ] `internal/plugins/firewall/vpp/verify.go` - the vpp verifier's NAT match switches refuse unknown matches through their default arms; filter chains are covered by `plan/release/fixes/spec-vrrp-owner-arp-rfc-defects.md` D2
+- [ ] `internal/plugins/firewall/vpp/verify.go` - the vpp verifier's NAT match switches refuse unknown matches through their default arms; filter chains are covered by `plan/post-release/features/spec-firewall-vpp-apply-before-connect.md` AC-2 to AC-4 (moved from `spec-vrrp-owner-arp-rfc-defects` D2 on 2026-11-28)
 - [ ] `internal/component/firewall/registry.go` - `RegisterTables` requires the `ze_` prefix; `ApplyAll` concatenates every owner's tables sorted by owner and `mergeSameNameTables` joins equal name and family by concatenating chains, sets and flowtables
 - [ ] Producers calling `RegisterTables` (grep 2026-09-28) and the table names each declares as a constant: vrrp owner filter `ze_vrrp_owner_arp`, `ze_vrrp_owner_nd` (`internal/plugins/vrrp/ownerfilter.go`); vrrp accept filter `ze_vrrp` (`internal/plugins/vrrp/acceptfilter.go`); flowspec `ze_flowspec` (`internal/plugins/flowspec-firewall/state.go`); copp `ze_copp` (`internal/plugins/copp/translate.go`); policy-routes `ze_pr` (`internal/plugins/policyroute/translate.go`); ddos-local `ze_ddos-local` (`internal/plugins/ddos/local/responder.go`); gtsm `ze_gtsm` (`internal/component/gtsm/gtsm.go`); firewall-irr `ze_irr_iface` (`internal/component/firewall/plugins/irr/sets.go`) plus sets into operator tables; domain plugin sets into operator tables only (`internal/component/firewall/plugins/domain/domain.go`)
 - [ ] `internal/plugins/vrrp/ownerfilter.go` - tables `ze_vrrp_owner_arp` (family arp) and `ze_vrrp_owner_nd` (family ip6), each one base chain `output`, filter type, hook output, priority 0, policy accept; ARP term: output-interface parent, operation reply, sender VIP, drop; ND term: output-interface parent, icmpv6-type 136, target VIP, drop; owner name `vrrp-owner`
@@ -272,7 +272,7 @@ them (the rows are in `plan/journal/`):
 |----------|--------|
 | What breaks if this is wrong? | An operator arp or ip6 filter matches the wrong packets; the VRRP owner stops suppressing physical-MAC answers; a producer's registration is wrongly refused and its tables leave the kernel; a wrong kernelcap probe stops the daemon starting |
 | How is it reverted? | Single commit revert; the new leaves are additive, the arp refusals only refuse configs that misread, the reservation only refuses configs that collided |
-| Who else touches this path? | `plan/release/fixes/spec-vrrp-owner-arp-rfc-defects.md` (vpp verifier D2, owner ARP request D1), `plan/post-release/features/spec-dataplane-seams-5-copp-non-tcp.md` (ARP policing needs a non-inet family); every table producer listed in Current Behavior gains a reservation call |
+| Who else touches this path? | `plan/release/fixes/spec-vrrp-owner-arp-rfc-defects.md` (owner ARP request D1), `plan/post-release/features/spec-firewall-vpp-apply-before-connect.md` (the vpp verifier refusals, AC-2 to AC-4, moved from that spec's D2 on 2026-11-28), `plan/post-release/features/spec-dataplane-seams-5-copp-non-tcp.md` (ARP policing needs a non-inet family); every table producer listed in Current Behavior gains a reservation call |
 
 #### Wiring Test (MANDATORY -- NOT deferrable)
 
@@ -531,7 +531,7 @@ All three were decided by Thomas on 2026-09-28. None remains open.
 #### Known Limitations
 
 - VRRP's own need for the arp family (the owner ARP table) is not enrolled with kernelcap by this spec: its InUse depends on runtime addresses, not config. The appliance kernel carries the option (`gokrazy/kernel/kernel.require`).
-- The vpp backend gains no ARP or ND lowering; `ze:backend "kernel"` refuses the leaves there, and the daemon-side refusal stays with `plan/release/fixes/spec-vrrp-owner-arp-rfc-defects.md` D2.
+- The vpp backend gains no ARP or ND lowering; `ze:backend "kernel"` refuses the leaves there, and the daemon-side refusal is `plan/post-release/features/spec-firewall-vpp-apply-before-connect.md` AC-2 to AC-4 (moved from `spec-vrrp-owner-arp-rfc-defects` D2 on 2026-11-28).
 
 #### Checklist
 
