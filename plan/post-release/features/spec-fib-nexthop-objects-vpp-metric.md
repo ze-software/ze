@@ -65,7 +65,7 @@ Moved from `plan/release/fixes/spec-fib-lfa-backup-takeover.md` on 2026-11-28, b
 
 | AC ID | Input / Condition | Expected Behavior |
 |-------|-------------------|-------------------|
-| AC-10 | A route carrying `BestChangeEntry.Backup` (an OSPF LFA or TI-LFA backup) is delivered to `fib-vpp`; today `hasRichFields` and `changeToRichRoute` (`internal/plugins/fib/vpp/fibvpp.go`) and `vppRichRoute`, `addRichRouteInTable` (`internal/plugins/fib/vpp/backend.go`) ignore it with no warning | Per choice C-2, settled with Thomas at design: (a) VPP programs the backup path with its native mechanism (vendored GoVPP `fib_types` has no `FIB_API_PATH_FLAG_BACKUP`; read the VPP v26.06 source for `FibPath.Preference` first) so a primary failure swings in VPP with no steady-state load-sharing, or (b) `fib-vpp` installs the primary only and raises a warning matching the kernel's `doctor-fib-backup-not-programmed`. Tests: `TestFibVPPBackupHandling` (`internal/plugins/fib/vpp/fibvpp_test.go`), `test/vpp/vpp-fib-lfa-backup.ci` (OSPF `fast-reroute` on VPP: SPF, Loc-RIB, sysrib `Backup`, `fib-vpp`). The kernel takeover, the metric and C-1 and C-3 stay in the release spec |
+| AC-12 | A route carrying `BestChangeEntry.Backup` (an OSPF LFA or TI-LFA backup) is delivered to `fib-vpp`; today `hasRichFields` and `changeToRichRoute` (`internal/plugins/fib/vpp/fibvpp.go`) and `vppRichRoute`, `addRichRouteInTable` (`internal/plugins/fib/vpp/backend.go`) ignore it with no warning | Per choice C-2, settled with Thomas at design: (a) VPP programs the backup path with its native mechanism (vendored GoVPP `fib_types` has no `FIB_API_PATH_FLAG_BACKUP`; read the VPP v26.06 source for `FibPath.Preference` first) so a primary failure swings in VPP with no steady-state load-sharing, or (b) `fib-vpp` installs the primary only and raises a warning matching the kernel's `doctor-fib-backup-not-programmed`. Tests: `TestFibVPPBackupHandling` (`internal/plugins/fib/vpp/fibvpp_test.go`), `test/vpp/vpp-fib-lfa-backup.ci` (OSPF `fast-reroute` on VPP: SPF, Loc-RIB, sysrib `Backup`, `fib-vpp`). The kernel takeover, the metric and C-1 and C-3 stay in the release spec |
 
 ## Related
 
@@ -168,9 +168,9 @@ Moved verbatim from `spec-fib-depth` with AC-9 (2026-10-09):
 - `test/bgp/fib-vrf-table.ci` -- functional test (moved from `spec-fib-depth` with AC-9)
 - `internal/plugins/fib/kernel/nexthop_linux.go` -- Linux nexthop object management (moved verbatim from `spec-fib-depth` Files to Create, 2026-10-09)
 - `internal/plugins/fib/kernel/backend_linux.go` -- kernel nexthop objects via netlink, table, metric (split from `spec-fib-depth`, which keeps route types and MPLS)
-- `internal/plugins/fib/vpp/backend.go` -- table override (split from `spec-fib-depth`, which keeps multi-path FibPath); AC-10: carry `Backup` on `vppRichRoute`, and program it under C-2 (a)
-- `internal/plugins/fib/vpp/fibvpp.go` -- AC-10: inspect `c.Backup` in `hasRichFields` and `changeToRichRoute`, with the warning under C-2 (b)
-- `test/vpp/vpp-fib-lfa-backup.ci` -- AC-10 functional proof (moved from `plan/release/fixes/spec-fib-lfa-backup-takeover.md`)
+- `internal/plugins/fib/vpp/backend.go` -- table override (split from `spec-fib-depth`, which keeps multi-path FibPath); AC-12: carry `Backup` on `vppRichRoute`, and program it under C-2 (a)
+- `internal/plugins/fib/vpp/fibvpp.go` -- AC-12: inspect `c.Backup` in `hasRichFields` and `changeToRichRoute`, with the warning under C-2 (b)
+- `test/vpp/vpp-fib-lfa-backup.ci` -- AC-12 functional proof (moved from `plan/release/fixes/spec-fib-lfa-backup-takeover.md`)
 - `internal/plugins/fib/kernel/fibkernel_test.go`, `internal/plugins/fib/vpp/fibvpp_test.go` -- `TestKernelMetric`, `TestKernelTable`, `TestKernelNexhopGroup`, `TestVPPTable`
 - `test/plugin/fib-kernel-vpp-parity.ci`, `test/vpp/vpp-blackhole-drop.ci` -- AC-10 and AC-11, to be created
 - [rest written at design time]

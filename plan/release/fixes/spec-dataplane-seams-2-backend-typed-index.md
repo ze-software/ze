@@ -89,7 +89,7 @@ evidence rather than assuming it.
 
 ### Related Specs
 - [ ] `plan/post-release/engineering/spec-dataplane-seams-0-umbrella.md` - the parent, finding F-2
-- [ ] `plan/release/validation/spec-finish-vpp-stub.md` - related native VPP coverage work; the retired Python emulator is not an implementation prerequisite
+- [ ] `plan/post-release/features/spec-finish-vpp-stub.md` - related native VPP coverage work; the retired Python emulator is not an implementation prerequisite
 
 **Key insights:** (minimal context to resume after compaction)
 - The design is settled and is not being revisited. Only the enforcement moves.
@@ -223,7 +223,7 @@ These VPP cases now use native fixture drivers:
 and `startVPPStub` in `internal/test/fixture/misc_fixture_vpp.go` starts
 `le test vpp stub`. Design the missing backend-mismatch evidence on the
 current fixture and backend seams. If a required operation is absent, name
-that operation in `plan/release/validation/spec-finish-vpp-stub.md` before treating it as a
+that operation in `plan/post-release/features/spec-finish-vpp-stub.md` before treating it as a
 dependency. Do not restore the retired Python helper. AC-1 through AC-5
 still require proof, including no programming on a backend mismatch.
 
@@ -270,7 +270,7 @@ still require proof, including no programming on a backend mismatch.
 | 13 | Route metadata keys added/changed? | N-A | No route payload change |
 | 14 | Prometheus counters added/changed? | N-A | No counters |
 | 15 | Registered plugin, event type, send type, command, capability, or inventory changed? | N-A | No registration change |
-| 16 | Any changed source file referenced by existing doc source anchors? | Yes | Grep `docs/` for anchors on `iface/iface.go`, `iface/resolve.go`, and each migrated call site |
+| 16 | Any changed source file referenced by existing doc source anchors? | Yes | Grep `docs/` for anchors on `internal/component/iface/iface.go`, `internal/component/iface/resolve.go`, and each migrated call site |
 | 17 | Existing docs show config/CLI/API examples for this area? | Yes | Check interface-resolution examples in `docs/features/interfaces.md` |
 
 ## Implementation Steps
