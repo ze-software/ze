@@ -5,7 +5,7 @@
 | Status | design |
 | Scope | protocol |
 | Priority | P1 |
-| Release reason | Shipped BGP, RPKI, IKE, VPP, firewall and web paths answer one domain question differently depending on which copy a path reaches: an RFC 7705 migration session reads as EBGP on two rails, RPKI derives the origin AS by RFC 6811 on one rail only, and four VPP consumers can hang forever. These are defects in implemented capabilities |
+| Release reason | Shipped BGP, RPKI, IKE, VPP, firewall and web paths answer one domain question differently depending on which copy a path reaches: an RFC 7705 migration session reads as EBGP on two rails, RPKI derives the origin AS by RFC 6811 on one rail only. These are defects in implemented capabilities. Its VPP part (the unbounded govpp channels, old AC-6, and the VPP ARP/ND verifier pair of AC-10) is post-release by the owner ruling of 2026-11-28 (`ai/META-DECISIONS.md`, Goal and scope) and lives in `plan/post-release/features/spec-vpp-reply-deadline-iface-fib-static.md` (AC-11) and `plan/post-release/features/spec-firewall-vpp-apply-before-connect.md` (AC-2) |
 | Depends | - |
 | Phase | - |
 | Handoff | - |
@@ -51,10 +51,10 @@ Recovery after compaction: `.claude/rules/post-compaction.md`.
 - [ ] `internal/component/bgp/plugins/rpki/rpki.go` `originASFromParsed` (line 1150) returns the last element of a flat `[]uint32`, which cannot know the final segment type; `rpkiOriginASFromASPath` (line 1377) reads the segment type as RFC 6811 Section 2 requires. Two derivations of one fact on two rails. Still open.
 - [ ] LOCAL_PREF 100: `attribute.LocalPref(100)` literal at `internal/component/bgp/rib/commit.go` line 317 and `internal/component/bgp/reactor/peer_rib_routes.go` line 178; `localPrefDefault` constant at `internal/component/bgp/message/update_build.go` line 486; a separate byte array `localPrefDefault` at `internal/component/bgp/reactor/forward_local_pref.go` line 77. Still open.
 - [ ] `internal/plugins/trafficusage/metrics.go` `protoName` (line 46) beside `firewall.ProtocolName` (`internal/component/firewall/protocol.go` line 48). Still open.
-- [ ] govpp channels: `NewChannel` is called in `internal/plugins/iface/vpp/ifacevpp.go` line 200, `internal/plugins/static/backend_vpp_linux.go` line 36, `internal/plugins/fib/vpp/register.go` line 157 and `internal/component/ike/dataplane/vpp.go` line 81 with no `SetReplyTimeout`; only `internal/plugins/firewall/vpp/timeout_linux.go` and `internal/plugins/traffic/vpp/timeout_linux.go` set one. `vpp.Connector.NewChannel` (`internal/component/vpp/conn.go` line 93) hands out an unbounded channel. Still open.
+- govpp channels: the one bounded channel (old AC-6), its producers and its three journal rows moved on 2026-11-28 to `plan/post-release/features/spec-vpp-reply-deadline-iface-fib-static.md` (AC-11 there), because VPP is post-release (`ai/META-DECISIONS.md`, Goal and scope).
 
 **Behavior to preserve:**
-- Every answer the owner already gives where it is correct today (for example `rpkiOriginASFromASPath`, `firewall.ProtocolName`, the firewall VPP deadline).
+- Every answer the owner already gives where it is correct today (for example `rpkiOriginASFromASPath`, `firewall.ProtocolName`).
 
 **Behavior to change:**
 - Every copy answers what the owner answers, because it is deleted and its caller calls the owner.
@@ -65,7 +65,6 @@ Recovery after compaction: `.claude/rules/post-compaction.md`.
 |-----------|------------------------------------------|--------------------|-------------------------------------------------------------------|
 | RFC 6811 origin AS derivation | `internal/component/bgp/plugins/rpki/rpki.go` `rpkiOriginASFromASPath` | Reads the final segment type: an AS_SET is NONE, an empty or confederation path uses the local AS | Extends: it becomes the one owner, and `originASFromParsed` is deleted with its callers moved to it (AC-3) |
 | Canonical IP protocol name table | `internal/component/firewall/protocol.go` `ProtocolName`, `ProtocolNames` | Maps an IANA protocol number to its name from one table, with a found flag | Extends: `trafficusage` `protoName` is deleted and its caller uses the owner (AC-7) |
-| govpp reply deadline | `internal/plugins/firewall/vpp/timeout_linux.go` and `internal/plugins/traffic/vpp/timeout_linux.go` `newGovppOps` | Installs `SetReplyTimeout` on every channel those two backends build | Replaces: the bound moves into `vpp.Connector.NewChannel` (`internal/component/vpp/conn.go`), which today hands out an unbounded channel, so every consumer gets it (AC-6) |
 | LOCAL_PREF placement rule | `internal/component/bgp/reactor/forward_local_pref.go` `localPrefAllowedTo` | Owns the RFC 4271 Section 5.1.5 answer of whether LOCAL_PREF goes to a peer, for every rail | Does not apply to the value: it owns where LOCAL_PREF goes, not the default 100, which stays written in four places until AC-5 declares it once |
 | Data-plane writer selection | `internal/component/plugin/registry/registry.go` `Registration.NeedsDataPlane`, `ProgramsFIB`, `DataPlane`; `internal/component/plugin/server/startup_autoload.go` `appendDataPlaneWriter` | A producer declares it needs a data plane and the engine loads the writer the configured backend selects | Extends: AC-9 is met by declaring `NeedsDataPlane` on OSPF, IS-IS and LDP instead of naming `fib-kernel` (done by `spec-fib-depth` Phase 13) |
 
@@ -83,7 +82,6 @@ Recovery after compaction: `.claude/rules/post-compaction.md`.
 | Boundary | How | Verified |
 |----------|-----|----------|
 | Engine and plugin | Raw attribute accessor, not JSON re-decoding | No |
-| Plugin and VPP | `vpp.Connector.NewChannel` returns a bounded channel | No |
 
 ### Integration Points
 - `bestpath.go`, `rpki.go`, `nlrisplit`, `wireu.ParseNLRIs`, `family.Family.LegacyNextHop`, `firewall.ProtocolName`, `vpp.Connector`, `internal/core/sysctl`, `env.Register`.
@@ -127,22 +125,21 @@ Recovery after compaction: `.claude/rules/post-compaction.md`.
 | UPDATE from an RFC 7705 migration peer | → | IBGP owner used by `neighborAS` and the relation-tag step | `test/plugin/rib-migration-as-is-ibgp.ci` |
 | UPDATE with AS_PATH ending in an AS_SET on the structured RPKI rail | → | RFC 6811 owner | `test/plugin/rpki-origin-as-set-none.ci` |
 | MP_UNREACH labelled withdrawal with Compatibility 0x800000 | → | withdrawal framing owner | `test/encode/rfc8277-withdraw-compat.ci` |
-| VPP that accepts a request and never answers | → | bounded `vpp.Connector.NewChannel` | `TestEveryVPPChannelHasReplyDeadline` |
 
 ## Acceptance Criteria
 
 | AC ID | Input / Condition | Expected Behavior |
 |-------|-------------------|-------------------|
-| AC-1 | A new open-coded copy of an owned shape (reproduced: `PeerASN == LocalASN`, `attribute.LocalPref(100)`, `conn.NewAPIChannel` outside `internal/component/vpp`, a procfs sysctl write outside `internal/core/sysctl`, an `env.Register` of a key in a package that its reader does not import) | The static check refuses it, naming the owner to call |
+| AC-1 | A new open-coded copy of an owned shape (reproduced: `PeerASN == LocalASN`, `attribute.LocalPref(100)`, a procfs sysctl write outside `internal/core/sysctl`, an `env.Register` of a key in a package that its reader does not import) | The static check refuses it, naming the owner to call |
 | AC-2 | RFC 7705 migration session | RIB MED step and RFC 8195 relation-tag step both treat it as IBGP |
 | AC-3 | Route whose final AS_PATH segment is AS_SET, on either RPKI rail | Origin AS is NONE on both, per RFC 6811 Section 2 |
 | AC-4 | Labelled MP_UNREACH withdrawal with Compatibility 0x800000, on the RIB JSON rail, reactor prefix walk, `decodeMPNLRIs`, `nlritype.Retain` and the VPN decoder | Every path withdraws the right prefix; no framing error |
 | AC-5 | Ze adds LOCAL_PREF on any rail | One declared value; no literal 100 remains |
-| AC-6 | Every govpp channel any plugin obtains | Carries the reply deadline; a silent VPP yields an error, not a hang |
+| AC-6 | Moved 2026-11-28: VPP is post-release (`ai/META-DECISIONS.md`, Goal and scope) | The bounded govpp channel, its test `TestEveryVPPChannelHasReplyDeadline`, its analyzer shape (`conn.NewAPIChannel` outside `internal/component/vpp`), its two doc lines and its three journal rows are AC-11 of `plan/post-release/features/spec-vpp-reply-deadline-iface-fib-static.md` |
 | AC-7 | `update text` EVPN `ethernet-ad`/`ethernet-segment`; CIDR family set; legacy next-hop families; IP protocol names; rp_filter words; mrt direction words; RADIUS rate forms | Each answered by one owner; every rail accepts what config accepts |
 | AC-8 | `set <list> <key-leaf> <v>` from SSH, web terminal, CLI bar and session write-through | One resolver; all surfaces store the same tree, and the serialized form parses back |
 | AC-9 | OSPF, IS-IS or LDP with `interface backend vpp` | Loads the VPP FIB writer, not `fib-kernel`. -> Met (2026-11-11) by `spec-fib-depth` Phase 13 AC-16: OSPF, IS-IS, LDP and RSVP-TE declare `NeedsDataPlane` and name no FIB writer in `Dependencies`. Evidence: `TestNoRegistrationDependsOnAFIBWriter`, `TestLDPRegistrationNeedsDataPlane`, `TestRSVPTERegistrationNeedsDataPlane`, `TestOSPFRegistrationNeedsDataPlane`, `TestISISRegistrationNeedsDataPlane` |
-| AC-10 | Each owned pair row (blackhole gate, web rollback, TLS rotation, IKE SK failure, `SendAnnounce` admission, audit success signal, ChangeCount and diff, geodns TTL bound, link-event queue, hub CR handling, firewall ARP literal, vpp ARP/ND verifier, policy-route protocol leaf, simultaneous announce and withdraw) | Both halves call one owner and give one answer |
+| AC-10 | Each owned pair row (blackhole gate, web rollback, TLS rotation, IKE SK failure, `SendAnnounce` admission, audit success signal, ChangeCount and diff, geodns TTL bound, link-event queue, hub CR handling, firewall ARP literal, policy-route protocol leaf, simultaneous announce and withdraw; the vpp ARP/ND verifier pair moved 2026-11-28 to AC-2 of `plan/post-release/features/spec-firewall-vpp-apply-before-connect.md`, VPP being post-release) | Both halves call one owner and give one answer |
 | AC-11 | Each owned row's representative reproduction (Owned journal rows below) | No longer reproduces; the row is re-pointed to this spec and closed with its test name |
 
 ## 🧪 TDD Test Plan
@@ -154,7 +151,6 @@ Recovery after compaction: `.claude/rules/post-compaction.md`.
 | `TestNeighborASHonoursMigrationAS` | `internal/component/bgp/plugins/rib/bestpath_test.go` | AC-2 |
 | `TestOriginASBothRailsRFC6811` | `internal/component/bgp/plugins/rpki/rpki_test.go` | AC-3 |
 | `TestWithdrawFramingCompatibilityField` | `internal/core/bgp/nlri/nlrisplit/split_test.go` | AC-4 |
-| `TestEveryVPPChannelHasReplyDeadline` | `internal/component/vpp/conn_test.go` | AC-6 |
 | `TestSetListKeyOneResolver` | `internal/component/config/setpath_test.go` | AC-8 |
 
 ### Boundary Tests (numeric inputs)
@@ -182,7 +178,6 @@ Recovery after compaction: `.claude/rules/post-compaction.md`.
 - `internal/component/bgp/plugins/rpki/rpki.go` - one origin derivation
 - `internal/component/bgp/rib/commit.go`, `internal/component/bgp/reactor/peer_rib_routes.go`, `internal/component/bgp/reactor/forward_local_pref.go`, `internal/component/bgp/message/update_build.go` - one LOCAL_PREF
 - `nlrisplit`, `wireu`, `internal/component/bgp/plugins/rib`, reactor `session_prefix`, VPN decoder - one withdrawal framing
-- `internal/component/vpp/conn.go` and the four unbounded consumers - one bounded channel
 - `internal/plugins/trafficusage/metrics.go`, policy-route, mrt, vrrp, RADIUS, iface `sourceValidationValues` - delete private tables
 - `internal/plugins/ospf/register.go`, `internal/plugins/isis/register.go`, `internal/plugins/ldp/register.go` - FIB writer from backend
 - `internal/core/env` registrations named in the env rows
@@ -193,14 +188,12 @@ Recovery after compaction: `.claude/rules/post-compaction.md`.
 
 ### Documentation Update Checklist (BLOCKING)
 - [ ] `docs/architecture/route-selection.md` - IBGP owner and migration AS
-- [ ] `docs/guide/vpp.md` - reply deadline on every channel
 - [ ] `docs/architecture/config/environment.md` - registration beside the reader
 - [ ] `docs/contributing/go-conventions.md` - the fact-owner check
 - [ ] `docs/architecture/ospf/ospf-4-component-config.md` - FIB writer chosen from the backend
 - [ ] `docs/architecture/plugin/rib-storage-design.md` - CIDR family owner
 - [ ] `docs/architecture/pool-architecture.md` - one forward pool release point
 - [ ] `docs/architecture/traffic/traffic-usage.md` - protocol names from `firewall.ProtocolName`
-- [ ] `docs/research/vpp-deployment-reference.md` - reply deadline on every channel
 
 ## Implementation Steps
 1. Analyzer with the AC-1 shapes, red on today's tree; its report is the work list.
@@ -239,17 +232,13 @@ The 48 open rows this root cause owns. Each is re-pointed to this spec when it l
 | `guard-added-to-one-half-of-a-pair.md` | 2026-10-13 | web and CLI bar `set` list-key resolution differs from SSH `ensureListEntry` |
 | `guard-added-to-one-half-of-a-pair.md` | 2026-10-11 | IKE half-open initiator arms kill the SA on SK decrypt failure |
 | `guard-added-to-one-half-of-a-pair.md` | 2026-10-09 | `Session.SendAnnounce` bypasses `writeUpdateGated` next-hop admission |
-| `guard-added-to-one-half-of-a-pair.md` | 2026-08-11 | govpp reply deadline set by the firewall only |
-| `guard-added-to-one-half-of-a-pair.md` | 2026-08-23 | IKE VPP dataplane: fifth unbounded govpp consumer |
 | `guard-added-to-one-half-of-a-pair.md` | 2026-08-18 | iface resolver `onLinkEvent` keeps the old drop shape |
 | `guard-added-to-one-half-of-a-pair.md` | 2026-08-22 | web `ChangeCount` and `/config/diff` body from two producers |
 | `guard-added-to-one-half-of-a-pair.md` | 2026-08-31 | RPKI origin AS: structured rail ignores the final segment type |
 | `guard-added-to-one-half-of-a-pair.md` | 2026-08-30 | RPKI RFC 6811 origin derivation reached one rail only |
-| `guard-added-to-one-half-of-a-pair.md` | 2026-09-27 | VPP firewall verifier refuses ARP and ND matches nft lowers |
 | `guard-added-to-one-half-of-a-pair.md` | 2026-09-28 | firewall family arp: literal address match unguarded |
 | `green-that-could-not-have-been-red.md` | 2026-09-03 | `system command list` has two producers; a plugin reads the stage-4 copy |
 | `guard-added-to-one-half-of-a-pair.md` | 2026-10-11 | web commit audits on output text, discard on a success signal |
-| `guard-added-to-one-half-of-a-pair.md` | 2026-10-15 | IKE `newVPPBackend` channel without `SetReplyTimeout` |
 | `guard-enumerates-instead-of-subtracting.md` | 2026-10-21 | `mpReachLabeledNLRI` lists the labelled families again beside `nlrisplit` |
 | `plugin-list-hardcoded.md` | 2026-10-28 | completion generators hand-write root verb arms beside `Subs` |
 

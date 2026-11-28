@@ -282,6 +282,7 @@ Per the owner's requirements (2026-08-11 and 2026-11-24 Way 2 ruling):
 | AC-8 | A channel obtained from `(*Connector).NewChannel`, closed back to the pool (including after a prior caller modified its timeout or timed out), and obtained again | `(*Connector).NewChannel` calls `SetReplyTimeout(vppReplyTimeout())` again on the re-obtained channel so a recycled channel carries the configured positive deadline and never comes back unbounded or with a leaked custom timeout | None — every `NewChannel` call re-installs the deadline unconditionally |
 | AC-9 | A request VPP rejects with `api.VPPApiError` or non-zero `Retval`, OR an absent/disconnected VPP (`ErrBackendNotReady` / `errVppNotConnected`), on each of `iface/vpp`, `fib/vpp`, and `static/vpp` | Each path keeps its existing non-timeout behavior: the error does NOT match `core.ErrReplyTimeout` / `iface.ErrBackendTimeout` / `errBackendReplyTimeout`, timeout counters do NOT increment, `iface` still defers `ErrBackendNotReady` and rolls back ordinary rejections, and `static` keeps its ordinary skip reason without raising `doctor-static-vpp-timeout` | Ordinary rejections on `fib/vpp` still record the failed prefix in `show fib vpp` / `fib-vpp-route-failures` as a VPP rejection (distinct from a wedged-dataplane timeout) so RIB divergence is never silent |
 | AC-10 | A healthy VPP answering requests within the deadline under the VPP functional suite and unit recovery tests (timeout followed by healthy reply on the same backend) | All operations succeed with zero spurious timeouts, timeout counters remain unchanged on healthy calls, and a backend recovers cleanly on the next successful call after a prior timeout | None — healthy replies within `[1s, 60s]` never trip the deadline |
+| AC-11 | From `plan/release/fixes/spec-one-owner-per-domain-fact.md` AC-6, moved 2026-11-28 because VPP is post-release (`ai/META-DECISIONS.md`, Goal and scope). Every govpp channel any plugin obtains, the IKE VPP dataplane's (`internal/component/ike/dataplane/vpp.go`, `newVPPBackend`) included, beside the three paths of AC-1 | Each carries the reply deadline installed by `(*Connector).NewChannel` (AC-1, AC-8), so a silent VPP yields an error, not a hang. Test: `TestEveryVPPChannelHasReplyDeadline` (`internal/component/vpp/conn_test.go`) over every production `NewChannel` caller. When the fact-owner analyzer of `spec-one-owner-per-domain-fact` exists, it gains the shape `conn.NewAPIChannel` outside `internal/component/vpp`. Docs: `docs/guide/vpp.md` and `docs/research/vpp-deployment-reference.md` state the reply deadline on every channel | `firewall/vpp` and `traffic/vpp` keep their own per-plugin overrides (Known Limitations) |
 
 ## End-to-End User Stories
 
@@ -521,6 +522,16 @@ none
 - `firewall/vpp` (`internal/plugins/firewall/vpp/timeout_linux.go`) and `traffic/vpp` (`internal/plugins/traffic/vpp/timeout_linux.go`, landed 2026-10-15) already have their own per-plugin env vars (`ze.firewall.vpp.reply-timeout`, `ze.traffic.vpp.reply-timeout`) and `newGovppOps` constructors; they continue overriding the shared connector deadline for their own channels.
 - The GoVPP connect phase (`Connector.Connect`, `Connector.WaitConnected`) already bounds its own wait and is unchanged by this spec. An absent VPP and a wedged VPP remain distinct operational conditions.
 - VPP process supervision, alive/reconnect limits, pidfd termination, and withdrawal after crash-loop limits belong to `plan/post-release/features/spec-vpp-failure-lifecycle.md` and are outside this spec.
+
+## Owned journal rows
+
+Moved here on 2026-11-28 from `plan/release/fixes/spec-one-owner-per-domain-fact.md` with its AC-6 (AC-11 here).
+
+| Class file | Date | Surface (short) |
+|------------|------|-----------------|
+| `guard-added-to-one-half-of-a-pair.md` | 2026-08-11 | govpp reply deadline set by the firewall only |
+| `guard-added-to-one-half-of-a-pair.md` | 2026-08-23 | IKE VPP dataplane: fifth unbounded govpp consumer |
+| `guard-added-to-one-half-of-a-pair.md` | 2026-10-15 | IKE `newVPPBackend` channel without `SetReplyTimeout` |
 
 ## Review Gate
 
