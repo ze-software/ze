@@ -11,7 +11,7 @@
 | Components | internal/plugins/anomaly/detect, internal/plugins/anomaly/observe |
 | Real-path tests | test/plugin/anomaly-show.ci, test/plugin/anomaly-observe-show.ci |
 | Docs | docs/guide/anomaly.md |
-| Doc review | 2026-10-07: every source anchor resolves; ze_anomaly_incidents_total, ze_anomaly_active, ze_anomaly_tracked_entities and doctor-anomaly-detect-no-feature-source exist in internal/ |
+| Doc review | 2026-11-28: `scoreSources`, `scoreDests` and `scorePorts` maintain separate baselines. Sources and destinations use prefix cohorts, while a protocol/port is compared only with its own history. The anomaly guide now describes all three. |
 | Defect review | 2026-10-07: audit found no open immediate spec against the detector; journal rows naming a Component, not each re-verified here: closure-deletes-a-cited-document.md:10, unwired-feature.md:133 |
 | Extra criteria | supported: each journal row naming a Component re-verified as fixed or not a defect = none yet |
 

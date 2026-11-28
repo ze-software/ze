@@ -11,7 +11,7 @@
 | Components | internal/plugins/anomaly/shape |
 | Real-path tests | test/plugin/anomaly-shape-shadow.ci |
 | Docs | docs/guide/anomaly.md |
-| Doc review | 2026-10-07: every source anchor resolves; the four ze_anomaly_shape_* metrics and doctor-anomaly-shape-armed-no-firewall exist in internal/ |
+| Doc review | 2026-11-28: `actsOn` admits source incidents only. `onDetected` enforces shadow mode, allowlist and the armed-rule cap; `onOngoing` refreshes the source rule’s expiry. The guide now distinguishes destination and port reports. |
 | Defect review | 2026-10-07: audit found no open immediate spec against the shape responder; journal rows naming a Component, not each re-verified here: gate-excludes-part-of-its-population.md:71, green-that-could-not-have-been-red.md:206 |
 | Extra criteria | supported: armed mode, auto-revert, blast-radius cap and kill-switch driven end to end = test/plugin/anomaly-shape-armed.ci; supported: each journal row naming a Component re-verified as fixed or not a defect = none yet |
 

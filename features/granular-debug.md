@@ -11,7 +11,7 @@
 | Components | internal/plugins/debug, internal/component/debug, internal/core/slogutil |
 | Real-path tests | test/plugin/debug-toggle.ci |
 | Docs | docs/guide/debugging-tools.md |
-| Doc review | 2026-10-07: debug.zefs profile storage read in internal/plugins/debug/profile.go saveProfile, loadProfile, deleteProfile |
+| Doc review | 2026-11-28: The debugging guide’s named-profile examples agree with `saveProfile` and `loadProfile` in debug/profile.go. Applying a stored profile and inspecting live debug state are distinct operations. |
 | Defect review | 2026-10-07: plan/journal/unwired-feature.md (2026-09-14): set debug active name (apply) has no real-path test, unfixed |
 | Extra criteria | supported: a saved profile applied with set debug active name changes the running filter = test/plugin/debug-profile-apply.ci |
 
