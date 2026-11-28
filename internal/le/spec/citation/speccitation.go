@@ -11,7 +11,6 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
-	"sort"
 	"strconv"
 	"strings"
 	"unicode"
@@ -28,18 +27,8 @@ const (
 // specReferencePattern matches current and historical spec paths. The source
 // population is current-only, but a live spec citing an obsolete location must
 // still report the stale reference rather than silently stop matching it.
-// The alternatives are sorted longest first so the match names the full path.
-var specReferencePattern = regexp.MustCompile(specReferenceExpression())
-
-func specReferenceExpression() string {
-	dirs := specpath.HistoricalDirs()
-	sort.Slice(dirs, func(left, right int) bool { return len(dirs[left]) > len(dirs[right]) })
-	quoted := make([]string, 0, len(dirs))
-	for _, dir := range dirs {
-		quoted = append(quoted, regexp.QuoteMeta(dir))
-	}
-	return `(?:` + strings.Join(quoted, "|") + `)/spec-[a-z0-9][a-z0-9-]*\.md`
-}
+// specpath declares the expression, which the relocation rule compiles too.
+var specReferencePattern = regexp.MustCompile(specpath.ReferenceExpression())
 
 var (
 	backtickPattern   = regexp.MustCompile("`([^`]+)`")

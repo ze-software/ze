@@ -3,11 +3,14 @@
 // Related: review.go -- workingTreeSides, the two sides this gate reads
 // Related: ../spec/path/closure.go -- ClosedStems, the rename rule this gate shares
 // Related: ../spec/mechanisms/specmechanisms.go -- Problem, the judgement this gate applies
+// Related: ../spec/status/relocation.go -- Relocated, the relocation rule this gate shares with the write hooks
 
 package commit
 
 import (
 	"errors"
+	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/ze-software/ze/internal/le/commit/hunks"
@@ -24,7 +27,8 @@ import (
 // A carried spec whose text is not an
 // edit is not judged either: the text HEAD holds at the same path, or the text
 // of a spec the commit removes with its stem replaced (a rename or a move
-// between buckets, as specpath.ClosedStems reads one). A spec that predates the rule
+// between buckets, as specpath.ClosedStems reads one), or either with nothing
+// changed but where specs are filed (specTextUnedited). A spec that predates the rule
 // therefore owes the section only in the commit that next changes its text. A
 // removed spec carries no design and is judged by nobody.
 func specMechanismsRefusal(root string, paths, removed []string, selection hunks.Selection, head string) error {
@@ -41,7 +45,7 @@ func specMechanismsRefusal(root string, paths, removed []string, selection hunks
 		if !present {
 			continue
 		}
-		unedited, problem := specTextUnedited(path, text, removed, sides)
+		unedited, problem := specTextUnedited(path, text, paths, removed, sides)
 		if problem != "" {
 			return couldNotRun(errors.New("judge the Existing Mechanisms section of " + path + ": " + problem))
 		}
@@ -63,15 +67,26 @@ func specMechanismsRefusal(root string, paths, removed []string, selection hunks
 }
 
 // specTextUnedited reports whether text is a spec's committed text carried
-// unchanged: HEAD's text at path, or a removed spec's HEAD text with its stem
-// replaced by path's stem.
-func specTextUnedited(path, text string, removed []string, sides specpath.Sides) (bool, string) {
+// with no edit of its design: HEAD's text at path, or a removed spec's HEAD
+// text with its stem replaced by path's stem, or either of them with nothing
+// changed but where specs are filed (specstatus.Relocated, the rule the write
+// hooks ask too). A removed spec of the same file name is the spec moving
+// between buckets, whose Priority and Release reason rows may change with it.
+// A cited spec is filed at a path this commit carries, or at one HEAD holds
+// and this commit does not remove.
+func specTextUnedited(path, text string, paths, removed []string, sides specpath.Sides) (bool, string) {
 	before, present, problem := sides.Before(path)
 	if problem != "" {
 		return false, problem
 	}
 	if present && before == text {
 		return true, ""
+	}
+	filed := specFiled(paths, removed, sides)
+	if present {
+		if _, only := specstatus.Relocated(before, text, false, filed); only {
+			return true, ""
+		}
 	}
 	for _, source := range removed {
 		stem := specpath.Stem(source)
@@ -88,6 +103,34 @@ func specTextUnedited(path, text string, removed []string, sides specpath.Sides)
 		if strings.ReplaceAll(old, stem, specpath.Stem(path)) == text {
 			return true, ""
 		}
+		// The same file name removed from another bucket is this spec moving.
+		if filepath.Base(source) != filepath.Base(path) {
+			continue
+		}
+		if _, only := specstatus.Relocated(old, text, true, filed); only {
+			return true, ""
+		}
 	}
 	return false, ""
+}
+
+// specFiled answers, for the relocation rule, whether a spec is filed at a
+// path once this commit lands: the commit carries a text there, or HEAD holds
+// one and the commit leaves it. A path the commit removes holds nothing, and a
+// side that cannot be read confirms nothing.
+func specFiled(paths, removed []string, sides specpath.Sides) func(cited string) bool {
+	return func(cited string) bool {
+		if slices.Contains(removed, cited) {
+			return false
+		}
+		side := sides.Before
+		if slices.Contains(paths, cited) {
+			side = sides.After
+		}
+		_, held, problem := side(cited)
+		if problem != "" {
+			return false
+		}
+		return held
+	}
 }

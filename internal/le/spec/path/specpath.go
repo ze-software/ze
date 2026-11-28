@@ -15,6 +15,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 )
@@ -93,6 +94,23 @@ func HistoricalDirs() []string {
 		dirs = append(dirs, category.Dir)
 	}
 	return append(dirs, historicalProposal.Dir)
+}
+
+// ReferenceExpression answers the regular expression of a spec's path as prose
+// cites it: a recognized directory, current or historical, then the file name.
+// A live text citing an obsolete location must still match, so that the stale
+// citation is reported, or repaired, instead of going unseen. The directories
+// are sorted longest first so the match names the full path. This is the one
+// statement of what a citation of a spec is: the citation checks and the
+// relocation rule (internal/le/spec/status, Relocated) both compile it.
+func ReferenceExpression() string {
+	dirs := HistoricalDirs()
+	slices.SortFunc(dirs, func(left, right string) int { return len(right) - len(left) })
+	quoted := make([]string, 0, len(dirs))
+	for _, dir := range dirs {
+		quoted = append(quoted, regexp.QuoteMeta(dir))
+	}
+	return `(?:` + strings.Join(quoted, "|") + `)/` + namePrefix + `[a-z0-9][a-z0-9-]*` + regexp.QuoteMeta(nameSuffix)
 }
 
 // Dirs answers the bucket directories, slash-relative to the checkout root, in

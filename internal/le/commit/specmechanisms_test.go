@@ -82,3 +82,45 @@ func TestSpecMechanismsRefusalSparesAnUneditedSpec(t *testing.T) {
 		t.Fatalf("an edit of an old in-progress spec with no section was admitted: %v", err)
 	}
 }
+
+// TestSpecMechanismsRefusalSparesARelocatedSpec walks the move the write hooks
+// admit (specstatus.Relocated): an old ready spec re-filed in another bucket
+// with its Priority and Release reason rows and its own path rewritten, and
+// the spec citing it repaired, pass with no section. One more changed line is
+// an edit and is refused, and so is a citation of a path that will hold no
+// spec once the commit lands.
+// PREVENTS: a move the write hook admitted being refused at commit, and a
+// design edit landing as a move.
+func TestSpecMechanismsRefusalSparesARelocatedSpec(t *testing.T) {
+	root := newCommitRepository(t)
+	old := "plan/release/fixes/spec-widget.md"
+	moved := "plan/post-release/features/spec-widget.md"
+	citer := "plan/release/fixes/spec-citer.md"
+	body := "# Spec: widget\n\n| Field | Value |\n|---|---|\n| Status | ready |\n| Priority | P1 |\n" +
+		"| Release reason | In the first release. |\n\n## Task\n\nThis spec is " + old + ".\n"
+	citing := "# Spec: citer\n\n| Field | Value |\n|---|---|\n| Status | design |\n\n## Task\n\nAfter " + old + ".\n"
+	writeCommitFixture(t, root, old, body)
+	writeCommitFixture(t, root, citer, citing)
+	runCommitGit(t, root, "add", "--", old, citer)
+	runCommitGit(t, root, "-c", "user.email=t@t", "-c", "user.name=t", "-c", "commit.gpgsign=false", "commit", "-q", "-m", "spec baseline")
+
+	relocated := strings.Replace(body, "| Priority | P1 |", "| Priority | P3 |", 1)
+	relocated = strings.Replace(relocated, "In the first release.", "Ships Experimental, so post-release work.", 1)
+	relocated = strings.Replace(relocated, old, moved, 1)
+	writeCommitFixture(t, root, moved, relocated)
+	writeCommitFixture(t, root, citer, strings.Replace(citing, old, moved, 1))
+	if err := specMechanismsRefusal(root, []string{moved, old, citer}, []string{old}, nil, "HEAD"); err != nil {
+		t.Fatalf("a relocated spec and the citation repaired with it were refused:\n%v", err)
+	}
+
+	err := specMechanismsRefusal(root, []string{citer}, nil, nil, "HEAD")
+	if err == nil || !strings.Contains(err.Error(), "Missing required section: ## Existing Mechanisms -- "+citer) {
+		t.Fatalf("a citation of a path this commit does not carry and HEAD does not hold was admitted: %v", err)
+	}
+
+	writeCommitFixture(t, root, moved, strings.Replace(relocated, "This spec is", "This spec was", 1))
+	err = specMechanismsRefusal(root, []string{moved, old}, []string{old}, nil, "HEAD")
+	if err == nil || !strings.Contains(err.Error(), "Missing required section: ## Existing Mechanisms -- "+moved) {
+		t.Fatalf("a move that also changes a line of the design was admitted: %v", err)
+	}
+}

@@ -62,6 +62,7 @@ native owner of each hook family is listed in `.claude/hooks/README.md`.
 | design-source gate judges a historical `### Current Behavior` and refuses a check name under the `ze` file; the daemon-proof gate refuses the same name | 1 (2026-11-15) | Fixed at the source 2026-11-15 | [entry](#the-design-gate-read-a-github-check-name-as-a-producer-path-2026-11-15) |
 | `pretool-bash` identity rewrite (`updatedInput`) voided by auto mode | about 490 (three weeks to 2026-11-11) | Rewrite removed 2026-11-11; live probe passed the same day, retired | [entry](#the-bash-hook-rewrote-every-subagent-command-and-auto-mode-voided-the-call-2026-11-11) |
 | `pretool-bash` `bashSystemTmp` and `bashSubagentHeavy` read a here-document body a reader writes to a file as commands | 2 (2026-11-14, 2026-11-16) | Fixed at the source 2026-11-22 | [entry](#the-bash-hook-read-a-report-saved-through-a-here-document-as-commands-2026-11-16) |
+| spec gates of `pretool-writeedit`, `validate-spec` and the commit gate judge a moved spec, and a one-path citation repair, as a new design | 15 specs and about 20 citations (2026-11-28) | Fixed at the source 2026-11-28 | [entry](#the-spec-hooks-refused-a-spec-move-for-text-it-held-at-head-2026-11-28) |
 
 ### Renamed checks
 
@@ -2225,3 +2226,52 @@ and the cause is read from the code, not reproduced.
 `plan/journal/hook-existing-patterns-false-positive.md` holds the row, and
 its 2026-11-14 `unquotedSegments` row is the heavy-work half met earlier.
 `plan/post-release/engineering/spec-hook-le-data-arguments.md` owns both.
+
+## The spec hooks refused a spec move for text it held at HEAD (2026-11-28)
+
+**What happened.** The release specs of Experimental capabilities moved from
+`plan/release/` to `plan/post-release/features/`. A move is a Write of the
+spec's text at the new path, then a commit that carries the new file and
+removes the old one. 55 specs moved and 15 could not, and about 20 citations
+of old paths in other specs could not be repaired. The refusals, verbatim:
+`line-number citation in prose`, `Missing required section: ## Existing
+Mechanisms`, `Daemon-path changes must reference a functional test file under
+test/`, `cannot establish design source subjects` (for a producer path that no
+longer exists), the door and Design decisions read list, and `a subagent
+cannot move a spec to ready`. After a Write that did land, `validate-spec`
+reported `Design document(s) declared by this spec's own code, never named in
+it`. Every one of them judged text the spec already held at HEAD.
+
+**Why.** Each gate judged the proposed text of the file being written and
+compared it with nothing. A spec written at a new path is a new file, so it
+read as a new design, and a one-path Edit of a citing spec read as an edit of
+that spec's design. The commit gate did compare (`specTextUnedited`,
+`internal/le/commit/specmechanisms.go`), but it accepted a moved spec only
+when its text was byte for byte the removed one, and a move rewrites the
+Priority and Release reason rows.
+
+**Fix.** One rule, `Relocated` (`internal/le/spec/status/relocation.go`),
+states what a relocation may change: citations of specs, each to the bucket
+path where the same file name is filed, and, for the spec that moves, its
+Priority and Release reason rows. The pre-write gates ask it once per call
+through `relocated` (`internal/le/hookruntime/specrelocation.go`),
+`hookValidateSpec` asks it through `landedRelocation`, and the commit gate
+asks it in `specTextUnedited`. `writeLineCitation` still reads the rows the
+move rewrote. `docs/contributing/spec-workflow.md`, "Moving a spec between
+queues", holds the tables. Tests:
+`TestRelocatedAcceptsOnlyWhereSpecsAreFiled`,
+`TestRelocationOfASpecPassesThePreWriteHook`,
+`TestRelocationWithOneOtherChangedLineIsJudgedAsAnEdit`,
+`TestCiterPathEditPassesThePreWriteHook`,
+`TestCiterEditThatChangesProseIsJudgedAsAnEdit`,
+`TestValidateSpecSkipsALandedRelocation`,
+`TestSpecMechanismsRefusalSparesARelocatedSpec`.
+
+**Still refused.** A move that changes any other line is an edit, and every
+gate judges it. A spec in `in-progress` does not move this way, because
+`writeSpecWIP` refuses a new `in-progress` file. A citation written relative
+to the citing file is not recognized, so its repair is judged as an edit.
+
+**General lesson.** A gate that judges a design compares the write with what
+the repository already holds before it reads the result as new work. The
+question is what the write adds, and a file at a new path can add nothing.

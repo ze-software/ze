@@ -190,6 +190,33 @@ check does not prove that a peer cannot reach a permitted panic.
 
 <!-- source: internal/le/hookruntime/panic.go -- addedForbiddenPanic, forbiddenPanics -->
 
+### Relocation of a spec (`internal/le/hookruntime/specrelocation.go`)
+
+A write that only re-files specs edits no design, so the spec gates below
+stand aside for it. `relocated` judges the write once per hook call and every
+gate reads that answer. The rule itself is `specstatus.Relocated`, which
+`./le commit create` asks too: the written text holds the same number of lines
+as its base, and each line that differs either cites the same spec file names
+at the bucket paths where those specs are filed, or, when the spec itself
+moves, is the `Priority` or the `Release reason` row of its metadata table.
+The base is the file on disk, or, for a spec the checkout does not hold yet,
+the text HEAD holds for the same file name in exactly one other bucket.
+`docs/contributing/spec-workflow.md`, "Moving a spec between queues", holds
+the table of bases and what each gate does.
+
+| Gate | On a relocation |
+|---|---|
+| `writeLineCitation` | Reads the rewritten metadata rows only. |
+| `writeDesignEvidence`, `writeSpecDoorsRead`, `writeSpecMechanisms`, `writeSpecReady` | Stand aside. |
+| `validate-spec` (`hookValidateSpec`, after the write) | Reports nothing when the spec differs from its committed text by a relocation alone (`landedRelocation`). |
+| `writeSpecWIP` and every check that judges the path or the caller | Judge the write as before. |
+
+Any other changed line, a `Status` change included, makes the write an edit
+that every gate judges. A base git cannot read is no base.
+
+<!-- source: internal/le/hookruntime/specrelocation.go -- relocated, writeRelocation, landedRelocation, committedSpec -->
+<!-- source: internal/le/spec/status/relocation.go -- Relocated -->
+
 
 ### Spec door gate (`internal/le/hookruntime/specdoors.go`)
 

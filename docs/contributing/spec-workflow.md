@@ -88,7 +88,23 @@ it on return.
 
 `plan/templates/TEMPLATE.md` carries both sections, and `plan/templates/TEMPLATE-FIX.md` carries the compact form with both sections for narrow single-phase `plan/release/fixes/` work.
 
-<!-- source: internal/le/spec/design/documents.go -- derive, designPage, addDecisions -->
+<!-- source: internal/le/spec/design/check.go -- judgeRow, quoteProblems -->
+A fact the design rests on (what a unit, a board or an upstream program does)
+is written first as a row of the `## Facts` section of its subject's design
+page (`docs/architecture/README.md`, "Page format"), and the spec cites it as a
+`## Design documents` row: Section `Facts`, the Fact cell whole as the binding
+statement, verdict `agrees`. A requirement of a contract summary under
+`rfc/short/` is cited the same way, quoting its checklist line from the id on.
+The check judges a row added beyond the derivation like a derived one: a fact
+row's quote must equal one Fact cell of the page, a contract row's must be a
+verbatim span of its section opening with `[<ID PREFIX>-`, and a fact
+corrected or removed on its page fails the check of every spec that quoted
+it. A cited fact whose Status is `unverified` is quoted under
+`### Choices for Thomas`, since he decides whether the design rests on it. The judge
+reads those sections too, and refuses a spec that states a fact or a contract
+obligation no Facts row or summary row carries.
+
+<!-- source: internal/le/spec/design/documents.go -- derive, designPage, addPageRows -->
 <!-- source: internal/le/spec/citation/anchors.go -- BulletPaths, SpecSourceFiles -->
 <!-- source: internal/le/spec/design/specfile.go -- modifiedPages -->
 `./le spec design documents spec <path>` derives the rows the table owes:
@@ -100,7 +116,8 @@ modifies, except the guides (`docs/guide/`) and the feature pages
 (`docs/features/`); then every row of the `## Design decisions` section of each
 of those pages. Each row prints what derived it. A page a header names that
 the checkout does not hold is listed as missing, so the header gets corrected
-rather than the row dropped.
+rather than the row dropped. The rows of the `## Facts` section of those pages
+follow, each with its Status, as facts available to cite: none owes a row.
 
 A file bullet names every back-quoted path of its path list, the text before
 its description, so a bullet listing two files separated by a comma owes the
@@ -116,7 +133,7 @@ path before it is a file at the checkout root. Both readers of the bullets,
 the source files and the modified pages, take the list this way
 (`speccitation.BulletPaths`).
 
-<!-- source: internal/le/spec/design/check.go -- checkSpec, missingRows, judgeRow, quoteProblems, silentProblems, presentationProblems -->
+<!-- source: internal/le/spec/design/check.go -- checkSpec, missingRows, judgeRow, quoteProblems, silentProblems, presentationProblems, factCellProblems, contractProblems, unverifiedCitations -->
 <!-- source: internal/le/spec/design/answers.go -- answerCheck -->
 `./le spec design check spec <path>` judges the table against that derivation
 and the presentation, and prints one line per problem with its fix:
@@ -130,8 +147,13 @@ and the presentation, and prints one line per problem with its fix:
   verbatim span of the section it names (runs of blanks compare as one);
 - a `silent` row with no reason, on a page the spec modifies, or on a decision
   row;
-- a missing or empty presentation subsection, or a `departs` page that
-  `### Documents departed from` does not name;
+- a `Facts` row that is `departs` or `silent`, or whose Binding statement is
+  not one Fact cell of the page, whole;
+- a row on `rfc/short/<stem>.md` that is `silent`, or whose Binding statement
+  does not open with `[<STEM IN CAPITALS>-`;
+- a missing or empty presentation subsection, a `departs` page that
+  `### Documents departed from` does not name, or a cited fact whose Status is
+  not `verified:` that `### Choices for Thomas` does not quote;
 - no current judge approval.
 
 It exits 0 with `ready to present` when nothing is owed. Otherwise it exits 1,
@@ -356,6 +378,68 @@ Templates live under `plan/templates/`, and loose historical records under
 `plan/records/`. Named journal, learned, handover, verification-debt and
 known-failure directories retain their roles; those live obligations are not
 historical deferrals. The root README is the navigation entry point.
+
+### Moving a spec between queues
+
+A spec moves in three steps. Write its text at the new bucket path with the
+Write tool, under the same file name. Repair every file that cites the old
+path. Then make one commit that carries the new file and the repaired files
+and removes the old one (`./le commit create ... file <new> remove <old>`).
+
+A move re-files a design and edits none, so the gates that judge a design
+stand aside for it. One rule, `Relocated`, states what a relocation is, and
+the pre-write hooks, the post-write validation and the commit gate all ask
+it. The written text is compared line by line with a base text. It is a
+relocation only when both hold the same number of lines and every line that
+differs is one of these two:
+
+| Line that differs | Accepted when |
+|-------------------|---------------|
+| A line that cites specs | It differs only in spec paths, as `specpath.ReferenceExpression` matches them, and each path names the same file name as before, in a current bucket directory where that spec is filed |
+| The `Priority` row or the `Release reason` row of the metadata table | The spec itself moves, and the row names the same field on both sides |
+
+Every other difference makes the write an edit, and each gate then judges it
+as it judges any other edit: a `Status` change, a line added or removed, a
+changed word beside a path, a path written relative to the file, or a file
+name the reference expression does not match. A write that leaves a file
+where it is and changes no line re-files nothing, so it is an edit too.
+
+The base text, and what "filed" means, follow from what the asker can see:
+
+| Asker | Base text | A spec is filed at a path when |
+|-------|-----------|--------------------------------|
+| Pre-write hooks, a file on disk (`writeRelocation`) | The file as it is on disk. Only citation lines may differ | A regular file is there |
+| Pre-write hooks, a spec the checkout does not hold yet | The text HEAD holds for the same file name in exactly one other bucket directory (`committedSpec`) | A regular file is there, or the path is the spec being written |
+| Post-write validation (`landedRelocation`) | The text HEAD holds at the path. When HEAD holds none, the text of the same file name in exactly one other bucket | A regular file is there, or the path is the spec just written |
+| Commit gate (`specTextUnedited`) | The text HEAD holds at the path, or the text of a removed spec of the same file name | The commit carries a text there, or HEAD holds one and the commit does not remove it (`specFiled`) |
+
+A base that git cannot read is no base: the write is then an edit. The
+commit gate reads the commit's own population, so the commit that repairs a
+citation carries the moved spec, or follows the commit that moved it.
+
+For a recognized relocation the gates do this:
+
+| Gate | On a relocation | Why |
+|------|-----------------|-----|
+| `writeLineCitation` | Reads the rewritten metadata rows only | They are the only prose the write adds. A citation the text held before the move is not this write's |
+| `writeDesignEvidence` | Stands aside | The write names no producer the text did not name before, so there is no new source to read, and a stale producer path is not resolved again |
+| `writeSpecDoorsRead` | Stands aside | The doors and the Design decisions sections bind a design being written, and no design line changes |
+| `writeSpecMechanisms` | Stands aside | The Existing Mechanisms section, the census, the criteria and the functional-proof reference are as HEAD holds them |
+| `writeSpecReady` | Stands aside | Status cannot differ in a relocation, so a ready spec was ready at the path it leaves |
+| `hookValidateSpec` | Reports nothing | Its checks read sections, the `Status` row and source paths, none of which a relocation changes, so every finding is one the committed text draws |
+| `specMechanismsRefusal` at commit | Does not judge the spec | The same reason as `writeSpecMechanisms` |
+| `writeSpecWIP` | Still judges | A new `in-progress` file is refused, so a spec in progress does not move this way |
+| Path, scratch, owner-record and budget checks | Still judge | They judge the path and the caller, which a move does change |
+
+<!-- source: internal/le/spec/status/relocation.go -- Relocated, refiledRow, recited, refiled -->
+<!-- source: internal/le/spec/path/specpath.go -- ReferenceExpression -->
+<!-- source: internal/le/hookruntime/specrelocation.go -- relocated, writeRelocation, landedRelocation, judgeRelocation, relocationBase, committedSpec -->
+<!-- source: internal/le/hookruntime/writeedit.go -- writeLineCitation, writeDesignEvidence -->
+<!-- source: internal/le/hookruntime/specdoors.go -- writeSpecDoorsRead -->
+<!-- source: internal/le/hookruntime/specmechanisms.go -- writeSpecMechanisms -->
+<!-- source: internal/le/hookruntime/specready.go -- writeSpecReady -->
+<!-- source: internal/le/hookruntime/lifecycle.go -- hookValidateSpec -->
+<!-- source: internal/le/commit/specmechanisms.go -- specTextUnedited, specFiled -->
 
 
 ## Committed release roadmap
@@ -918,7 +1002,9 @@ lacks a data row (the template's bracketed placeholder row does not count),
 and `./le commit create` refuses a commit carrying such a spec. Both judge
 only a spec whose text changes: a spec nobody edits is never judged, and one
 carried unchanged, renamed or moved between buckets passes, so a spec written
-before the rule owes the section the next time it is edited. A `skeleton`,
+before the rule owes the section the next time it is edited. A move may
+rewrite the two re-filing rows and the paths of moved specs and still pass,
+at the hook and at the commit ("Moving a spec between queues"). A `skeleton`,
 `blocked`, `deferred` or `done` spec owes none.
 Both consumers obtain the declared Status through `MetadataStatus`, so compact
 rows such as `|Status|ready|` have the same mechanisms obligation as spaced

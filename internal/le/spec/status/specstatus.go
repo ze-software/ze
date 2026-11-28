@@ -107,11 +107,11 @@ func MetadataStatus(content string) (string, error) {
 	status := ""
 	count := 0
 	for _, row := range rows {
-		field, rest, separated := strings.Cut(strings.TrimPrefix(strings.TrimSpace(row), "|"), "|")
+		field, rest, separated := rowField(row)
 		if !separated {
 			continue
 		}
-		if strings.TrimSpace(field) != "Status" {
+		if field != "Status" {
 			continue
 		}
 		count++
@@ -183,24 +183,40 @@ var headerRE = regexp.MustCompile(`^\|\s*Field\s*\|\s*Value\s*\|`)
 // rows of the Assumptions, TDD and Interop tables further down the file are
 // never matched.
 func metaRows(content string) ([]string, bool) {
-	var rows []string
-	found := false
-	for line := range strings.SplitSeq(content, "\n") {
+	lines := strings.Split(content, "\n")
+	first, end, found := metaSpan(lines)
+	return lines[first:end], found
+}
+
+// metaSpan answers where the body rows metaRows returns sit in lines, as the
+// half-open range first to end, and whether the table was found. The range is
+// empty when it was not. The relocation rule (Relocated) reads it to tell a
+// metadata row from a row of the same shape further down the file.
+func metaSpan(lines []string) (first, end int, found bool) {
+	for index, line := range lines {
 		if strings.HasPrefix(line, "## ") {
 			break
 		}
 		if !found {
 			if headerRE.MatchString(line) {
 				found = true
+				first, end = index+1, index+1
 			}
 			continue
 		}
 		if !strings.HasPrefix(strings.TrimSpace(line), "|") {
 			break
 		}
-		rows = append(rows, line)
+		end = index + 1
 	}
-	return rows, found
+	return first, end, found
+}
+
+// rowField answers the field a metadata row names, the text after its first
+// cell, and whether the row separates the two with a `|`.
+func rowField(row string) (field, rest string, separated bool) {
+	field, rest, separated = strings.Cut(strings.TrimPrefix(strings.TrimSpace(row), "|"), "|")
+	return strings.TrimSpace(field), rest, separated
 }
 
 // metaField returns the value of one metadata field from the rows metaRows

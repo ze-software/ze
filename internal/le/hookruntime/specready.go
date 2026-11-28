@@ -28,7 +28,9 @@ const statusReadyWord = "ready"
 // ready, is never judged, so the 94 specs ready before this check stay
 // editable. It MUST check before the tool publishes. A spec is found in the
 // checkout it lies in (gatedCheckout), so a worktree's spec is judged against
-// that checkout's records and history.
+// that checkout's records and history. A ready spec written at a new bucket
+// path by a write that only re-files it (ctx.relocated) was ready at the path
+// it leaves, and a relocation never changes Status, so it is no move to ready.
 func writeSpecReady(ctx context) *verdict {
 	if !oneOf(ctx.tool, toolWrite, toolEdit, toolMultiEdit) {
 		return nil
@@ -38,6 +40,9 @@ func writeSpecReady(ctx context) *verdict {
 		return nil
 	}
 	if !specpath.IsSpec(file) {
+		return nil
+	}
+	if _, only := ctx.relocated(); only {
 		return nil
 	}
 	named := checkout.name(file)

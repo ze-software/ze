@@ -105,6 +105,12 @@ type callState struct {
 	// line without text (withoutHandedBackAdvice). The main thread's call
 	// never fills it.
 	handBack handBackState
+	// relocation holds the one judgment of whether a write call only re-files
+	// specs, made by the first check that asks (ctx.relocated,
+	// specrelocation.go) and read by every later check of the same call: the
+	// gates that judge a design and stand aside for a relocation. nil until
+	// the first check asks.
+	relocation *relocationState
 }
 
 // earlierRefused reports that a check Run ran earlier for this call refused

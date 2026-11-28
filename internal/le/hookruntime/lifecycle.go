@@ -944,6 +944,12 @@ func hookValidateSpec(ctx context, errOut io.Writer) int {
 		fmt.Fprintln(errOut, "❌ validate-spec: "+relativePath(ctx)+" could not be read -- NOTHING WAS CHECKED.\n  "+err.Error()) //nolint:errcheck // hook protocol
 		return 2
 	}
+	// A spec that differs from its committed text only in where specs are
+	// filed carries no finding this write made: each one was true of the text
+	// HEAD holds, and the write changed no line a check below reads.
+	if landedRelocation(ctx.root, relative, string(body)) {
+		return 0
+	}
 	errors, warnings := validateSpecText(ctx.root, string(body))
 	// validateSpecText already records metadata errors. Only a successfully
 	// parsed skeleton may omit the owner audit; malformed metadata may not.
