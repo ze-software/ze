@@ -3,8 +3,8 @@
 | Field | Value |
 |-------|-------|
 | Status | skeleton |
-| Priority | P2 |
-| Release reason | Reconcile the historical umbrella with shipped native IKE/XFRM evidence; optional VPP integration has separate ownership. |
+| Priority | P3 |
+| Release reason | IPsec ships Experimental in the first release under the owner's scope rule, so this is post-release work. |
 | Depends | - |
 | Phase | - |
 | Updated | 2026-05-19 |
@@ -35,7 +35,7 @@ This ownership split preserves the original obligations and evidence. Migration 
 
 | Scope | Current owner |
 |---|---|
-| Native IKE/XFRM umbrella acceptance AC-1..11 and historical child/evidence reconciliation. | `plan/release/validation/spec-ipsec-0-umbrella.md` |
+| Native IKE/XFRM umbrella acceptance AC-1..11 and historical child/evidence reconciliation. | `plan/post-release/features/spec-ipsec-0-umbrella.md` |
 | Umbrella AC-12 integration only; underlying code remains with spec-ipsec-dataplane-selector, spec-ipsec-vpp-policy-interface and spec-ipsec-vpp-dataplane-readback. | `plan/post-release/features/spec-ipsec-vpp-umbrella-integration.md` |
 
 ## Home-CPE scenarios

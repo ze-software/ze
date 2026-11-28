@@ -72,7 +72,7 @@ Section 3.3.2). This is a deliberate, documented limitation (see Known Limitatio
 - [ ] `docs/architecture/ike/ipsec-3-data-model.md` - the typed model between the YANG schema and the IKE engine
 - [ ] `docs/architecture/ike/ipsec-7-ikev2-engine.md` - the native IKEv2 state machine above the wire codec and the crypto layer
 <!-- NEVER tick [ ] to [x]. Capture insights as -> Decision: / -> Constraint: annotations. -->
-- [ ] `plan/release/validation/spec-ipsec-0-umbrella.md` -- IPsec scope, engine/dataplane split
+- [ ] `plan/post-release/features/spec-ipsec-0-umbrella.md` -- IPsec scope, engine/dataplane split
   -> Constraint: IKEv2 engine is backend-agnostic; the SA/SP installer abstraction
      (`dataplane.Dataplane`) is the only path to the kernel/VPP. ESN flag must travel through
      `dataplane.SAParams`, not via a backend-specific side channel.

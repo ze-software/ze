@@ -27,15 +27,15 @@ This ownership split preserves the original obligations and evidence. Migration 
 
 | Scope | Current owner |
 |---|---|
-| Native IKE/XFRM umbrella acceptance AC-1..11 and historical child/evidence reconciliation. | `plan/release/validation/spec-ipsec-0-umbrella.md` |
+| Native IKE/XFRM umbrella acceptance AC-1..11 and historical child/evidence reconciliation. | `plan/post-release/features/spec-ipsec-0-umbrella.md` |
 | Umbrella AC-12 integration only; underlying code remains with spec-ipsec-dataplane-selector, spec-ipsec-vpp-policy-interface and spec-ipsec-vpp-dataplane-readback. | `plan/post-release/features/spec-ipsec-vpp-umbrella-integration.md` |
 
 ## Work Not Done
 
 | Scope | Current owner |
 |---|---|
-| Native IKE/XFRM umbrella acceptance AC-1..11 and historical child/evidence reconciliation. | `plan/release/validation/spec-ipsec-0-umbrella.md` |
+| Native IKE/XFRM umbrella acceptance AC-1..11 and historical child/evidence reconciliation. | `plan/post-release/features/spec-ipsec-0-umbrella.md` |
 
 ## Provenance and retained evidence
 
-Split from `plan/release/validation/spec-ipsec-0-umbrella.md` during the approved release-organization migration. The complete original planning record, requirements, decisions, risks, implementation narrative and evidence are retained under Historical planning record in `plan/release/validation/spec-ipsec-0-umbrella.md`. This child claims no new test result or completion.
+Split from `plan/post-release/features/spec-ipsec-0-umbrella.md` during the approved release-organization migration. The complete original planning record, requirements, decisions, risks, implementation narrative and evidence are retained under Historical planning record in `plan/post-release/features/spec-ipsec-0-umbrella.md`. This child claims no new test result or completion.
