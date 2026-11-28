@@ -84,7 +84,7 @@ func TestApplyLogConfigSyslogFacility(t *testing.T) {
 // Method: a UDP listener stands in for the collector. bgp is mapped to local7
 // (23) and bgp.server is at debug; the rest stays on daemon (3) at info.
 func TestSyslogBackendFacilityAndSeverity(t *testing.T) {
-	conn, err := net.ListenPacket("udp", "127.0.0.1:0")
+	conn, err := (&net.ListenConfig{}).ListenPacket(t.Context(), "udp", "127.0.0.1:0")
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = conn.Close() })
 

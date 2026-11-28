@@ -47,6 +47,8 @@ import (
 
 const envTypeString = "string"
 
+const subsystemAttrKey = "subsystem"
+
 // envKeyBaseLevel is the environment variable that sets the base log level for
 // every subsystem. A per-subsystem key extends it with a dotted suffix.
 const envKeyBaseLevel = "ze.log"
@@ -226,7 +228,7 @@ func Logger(subsystem string) *slog.Logger {
 	handler := createHandler(lv, subsystem)
 	fh := newFilterHandler(handler)
 	filterRegistry.Store(subsystem, fh)
-	return slog.New(fh).With("subsystem", subsystem)
+	return slog.New(fh).With(subsystemAttrKey, subsystem)
 }
 
 // PluginLogger returns a logger for plugin processes.
@@ -239,7 +241,7 @@ func PluginLogger(subsystem, cliLevel string) *slog.Logger {
 		lvl, ok := parseLevel(cliLevel)
 		if ok {
 			handler := newConsoleHandler(os.Stderr, &slog.HandlerOptions{Level: lvl})
-			return slog.New(handler).With("subsystem", subsystem)
+			return slog.New(handler).With(subsystemAttrKey, subsystem)
 		}
 	}
 
@@ -247,14 +249,14 @@ func PluginLogger(subsystem, cliLevel string) *slog.Logger {
 	v := getLogEnv(subsystem)
 	if v == "" {
 		handler := newConsoleHandler(os.Stderr, &slog.HandlerOptions{Level: DefaultLevel})
-		return slog.New(handler).With("subsystem", subsystem)
+		return slog.New(handler).With(subsystemAttrKey, subsystem)
 	}
 	lvl, ok := parseLevel(v)
 	if !ok {
 		return slog.New(discardHandler{})
 	}
 	handler := newConsoleHandler(os.Stderr, &slog.HandlerOptions{Level: lvl})
-	return slog.New(handler).With("subsystem", subsystem)
+	return slog.New(handler).With(subsystemAttrKey, subsystem)
 }
 
 // LoggerWithOutput returns a logger that writes to a specific output.
@@ -265,7 +267,7 @@ func LoggerWithOutput(subsystem, level string, w io.Writer) *slog.Logger {
 		return slog.New(discardHandler{})
 	}
 	handler := slog.NewTextHandler(w, &slog.HandlerOptions{Level: lvl})
-	return slog.New(handler).With("subsystem", subsystem)
+	return slog.New(handler).With(subsystemAttrKey, subsystem)
 }
 
 // RelayLevel returns the plugin stderr relay level and whether it's enabled.

@@ -208,7 +208,7 @@ func (h severityHandler) Enabled(ctx context.Context, level slog.Level) bool {
 	return h.handlerFor(level).Enabled(ctx, level)
 }
 
-func (h severityHandler) Handle(ctx context.Context, r slog.Record) error {
+func (h severityHandler) Handle(ctx context.Context, r slog.Record) error { //nolint:gocritic // slog.Handler requires the record by value.
 	return h.handlerFor(r.Level).Handle(ctx, r)
 }
 

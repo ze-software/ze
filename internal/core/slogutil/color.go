@@ -218,7 +218,7 @@ func (p logPalette) valueStyle(key, value string, level slog.Level) string {
 		case level >= slog.LevelWarn:
 			return p.warning
 		}
-	case "subsystem", "plugin":
+	case subsystemAttrKey, "plugin":
 		return p.identity
 	case "state", "status":
 		switch strings.ToLower(value) {

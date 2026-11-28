@@ -35,16 +35,16 @@ func consoleLogPalette() logPalette {
 
 func logPaletteFor(colorfgbg string, profile colorprofile.Profile) logPalette {
 	// COLORFGBG conventionally ends with the terminal's background index.
-	separator := strings.LastIndexByte(colorfgbg, ';')
 	if profile < colorprofile.ANSI256 {
 		return ansiLogPalette
 	}
 	fallback := ansiLogPalette
 	fallback.quoted = "\x1b[38;5;216m"
-	if separator < 0 {
+	_, backgroundText, ok := strings.CutLast(colorfgbg, ";")
+	if !ok {
 		return fallback
 	}
-	backgroundIndex, err := strconv.ParseUint(colorfgbg[separator+1:], 10, 8)
+	backgroundIndex, err := strconv.ParseUint(backgroundText, 10, 8)
 	if err != nil {
 		return fallback
 	}

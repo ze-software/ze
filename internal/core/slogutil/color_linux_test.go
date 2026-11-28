@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"sync"
 	"testing"
 
 	"github.com/creack/pty"
@@ -27,15 +28,16 @@ func TestConsoleDestinationsSelectColorIndependently(t *testing.T) {
 
 	master, terminal, err := pty.Open()
 	require.NoError(t, err)
-	defer master.Close()
-	defer terminal.Close()
+	t.Cleanup(func() { assert.NoError(t, master.Close()) })
+	t.Cleanup(func() { assert.NoError(t, terminal.Close()) })
 	relayRead, relayWrite, err := os.Pipe()
 	require.NoError(t, err)
-	defer relayRead.Close()
-	defer relayWrite.Close()
+	t.Cleanup(func() { assert.NoError(t, relayRead.Close()) })
+	closeRelay := sync.OnceValue(relayWrite.Close)
+	t.Cleanup(func() { assert.NoError(t, closeRelay()) })
 	file, err := os.Create(filepath.Join(t.TempDir(), "stdout"))
 	require.NoError(t, err)
-	defer file.Close()
+	t.Cleanup(func() { assert.NoError(t, file.Close()) })
 
 	oldOut, oldErr := os.Stdout, os.Stderr
 	oldRelay := logStderrRelay.Load()
@@ -48,7 +50,7 @@ func TestConsoleDestinationsSelectColorIndependently(t *testing.T) {
 
 	logger := slog.New(createHandler(slog.LevelInfo, "test"))
 	logger.Warn("peer changed", "state", "down")
-	require.NoError(t, relayWrite.Close())
+	require.NoError(t, closeRelay())
 
 	line, err := bufio.NewReader(relayRead).ReadString('\n')
 	require.NoError(t, err)

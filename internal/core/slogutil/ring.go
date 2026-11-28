@@ -295,7 +295,7 @@ func (h *ringHandler) Handle(ctx context.Context, r slog.Record) error { //nolin
 	component := h.component
 	if component == "" {
 		r.Attrs(func(a slog.Attr) bool {
-			if a.Key == "subsystem" {
+			if a.Key == subsystemAttrKey {
 				component = a.Value.Resolve().String()
 				return false
 			}
@@ -359,7 +359,7 @@ func (h *ringHandler) WithAttrs(attrs []slog.Attr) slog.Handler {
 	component, hasComponent := h.component, h.hasComponent
 	if !hasComponent {
 		for _, attr := range attrs {
-			if attr.Key == "subsystem" {
+			if attr.Key == subsystemAttrKey {
 				component, hasComponent = attr.Value.Resolve().String(), true
 				break
 			}
