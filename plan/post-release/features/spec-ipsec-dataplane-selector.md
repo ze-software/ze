@@ -115,7 +115,7 @@ evidence; the gate it sets is:
 Land this selector only after BOTH `plan/post-release/features/spec-ipsec-vpp-policy-interface.md`
 and the real-VPP ESP proof owned by `plan/post-release/features/spec-ipsec-vpp-dual-form-proof.md`
 meet AC-4 above. That child inherits the 2026-09-05 ruling preserved in
-`plan/release/validation/spec-ipsec-esp-dual-form-receive.md`: the harness extension
+`plan/post-release/features/spec-ipsec-esp-dual-form-receive.md`: the harness extension
 and dual-form decryption measurement remain required; this selector consumes
 that evidence. The split does not relax either prerequisite, and neither did the
 brief placement of all three specs in the first release.

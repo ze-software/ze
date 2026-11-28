@@ -3,8 +3,8 @@
 | Field | Value |
 |-------|-------|
 | Status | blocked |
-| Priority | P2 |
-| Release reason | Complete shipped XFRM dual-form receive, interop and throughput evidence; preserve the owner testing pause. |
+| Priority | P3 |
+| Release reason | IPsec ships Experimental in the first release under the owner's scope rule, so this is post-release work. |
 | Scope | protocol |
 | Depends | - (VPP-only prerequisite belongs to spec-ipsec-vpp-dual-form-proof) |
 | Phase | 5/5 |

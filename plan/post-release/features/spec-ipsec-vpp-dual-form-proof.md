@@ -18,7 +18,7 @@ Status stays `blocked`: its dependency, the VPP policy-interface spec, is still 
 
 ## Task and ownership
 
-Own AC-5 split from `plan/release/validation/spec-ipsec-esp-dual-form-receive.md`,
+Own AC-5 split from `plan/post-release/features/spec-ipsec-esp-dual-form-receive.md`,
 including its VPP A-6/AC-6 assumption evidence, R-4 policy dependency, Phase 4
 VPP capability handling and real-VPP harness extension. The parent retains
 all XFRM evidence, Stories 1..3, throughput R-1, A-7 bookkeeping, durable
@@ -38,7 +38,7 @@ design.
 
 ## Required Reading
 
-- [ ] `plan/release/validation/spec-ipsec-esp-dual-form-receive.md` - the parent: AC-5's origin, the 2026-09-05 "MEASURE IT" ruling
+- [ ] `plan/post-release/features/spec-ipsec-esp-dual-form-receive.md` - the parent: AC-5's origin, the 2026-09-05 "MEASURE IT" ruling
   → Constraint: a refusal does not replace the measurement
 - [ ] `plan/post-release/features/spec-ipsec-vpp-policy-interface.md` - the dependency: AC-1..AC-5, the WAN-interface ruling, ruling 3a found unworkable and C-4 decided "B" (the VPP patch 0106)
   → Constraint: no IKE policy reaches VPP until that spec lands
@@ -60,7 +60,7 @@ design.
 | Mechanism | Where | What it does today | This spec |
 |-----------|-------|--------------------|-----------|
 | The real-VPP evidence run | `runIPsec` (`internal/le/test/deployment/vppevidencerun.go`), `scenarioRuns` (`vppevidence.go`) | Installs SAs on a real VPP and reads them back | Extends: sends both ESP forms on one inbound SA and reads the decryption counters |
-| The XFRM dual-form proof | `plan/release/validation/spec-ipsec-esp-dual-form-receive.md` | Proves both forms on XFRM | Does not apply: XFRM stays the parent's |
+| The XFRM dual-form proof | `plan/post-release/features/spec-ipsec-esp-dual-form-receive.md` | Proves both forms on XFRM | Does not apply: XFRM stays the parent's |
 
 ## Data Flow
 
