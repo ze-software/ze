@@ -3,8 +3,8 @@
 | Field | Value |
 |-------|-------|
 | Status | skeleton |
-| Priority | P2 |
-| Release reason | The existing features page still advertises unimplemented cryptographic primitives; truthful release support does not wait for adding them. |
+| Priority | P3 |
+| Release reason | IPsec ships Experimental in the first release under the owner's scope rule, so this is post-release work. |
 | Scope | protocol |
 | Depends | - |
 | Phase | - |
@@ -27,7 +27,7 @@ This ownership split preserves the original obligations and evidence. Migration 
 | Scope | Current owner |
 |---|---|
 | New transform implementation and its acceptance criteria; truthful newly earned support claims. | `plan/post-release/features/spec-ike-missing-transforms.md` |
-| Current unsupported cryptographic-primitives claim in Known Limitations; no new transform code. | `plan/release/validation/spec-ike-transform-support-claims.md` |
+| Current unsupported cryptographic-primitives claim in Known Limitations; no new transform code. | `plan/post-release/features/spec-ike-transform-support-claims.md` |
 
 ## Work Not Done
 

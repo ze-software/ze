@@ -3,8 +3,8 @@
 | Field | Value |
 |-------|-------|
 | Status | skeleton |
-| Priority | P1 |
-| Release reason | The Name-selector MUST applies to IPsec already shipped; it cannot be waived merely because multi-SPD and application override features are absent. |
+| Priority | P3 |
+| Release reason | IPsec ships Experimental in the first release under the owner's scope rule, so this is post-release work. |
 | Scope | protocol |
 | Depends | - |
 | Phase | - |
@@ -28,7 +28,7 @@ This ownership split preserves the original obligations and evidence. Migration 
 | Scope | Current owner |
 |---|---|
 | RFC4301-4.4.1-5 multi-SPD and RFC4301-4.4.1-8 absent application-principal surface; original AC-1 for those rows. | Done and closed: spec-ipsec-spd-selection; the design is `docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md` |
-| RFC4301-4.4.1.1-5 and the corresponding original AC-1 evidence; mandatory named selection only. | `plan/release/fixes/spec-ipsec-spd-name-selection.md` |
+| RFC4301-4.4.1.1-5 and the corresponding original AC-1 evidence; mandatory named selection only. | `plan/post-release/features/spec-ipsec-spd-name-selection.md` |
 
 ## Files to Modify
 

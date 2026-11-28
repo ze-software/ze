@@ -3418,4 +3418,4 @@ incoming packet never causes a DNS query.
 On a host with several addresses, the route-chosen source is also the address
 replies to an initiating peer leave from, which is not always the address the
 request reached (RFC 7296 Section 2.11; tracked by
-`plan/release/fixes/spec-rfcgate-1b-rfc7296-pilot-deferred-ike-source-address.md`).
+`plan/post-release/features/spec-rfcgate-1b-rfc7296-pilot-deferred-ike-source-address.md`).

@@ -43,13 +43,13 @@ Transform-dependent documentation updates belong here only when implementation a
 | Scope | Current owner |
 |---|---|
 | New transform implementation and its acceptance criteria; truthful newly earned support claims. | `plan/post-release/features/spec-ike-missing-transforms.md` |
-| Current unsupported cryptographic-primitives claim in Known Limitations; no new transform code. | `plan/release/validation/spec-ike-transform-support-claims.md` |
+| Current unsupported cryptographic-primitives claim in Known Limitations; no new transform code. | `plan/post-release/features/spec-ike-transform-support-claims.md` |
 
 ## Work Not Done
 
 | Scope | Current owner |
 |---|---|
-| Current unsupported cryptographic-primitives claim in Known Limitations; no new transform code. | `plan/release/validation/spec-ike-transform-support-claims.md` |
+| Current unsupported cryptographic-primitives claim in Known Limitations; no new transform code. | `plan/post-release/features/spec-ike-transform-support-claims.md` |
 
 ## Owned journal rows
 

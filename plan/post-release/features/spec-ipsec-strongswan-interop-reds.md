@@ -4,8 +4,8 @@
 |-------|-------|
 | Status | design |
 | Scope | protocol |
-| Priority | P1 |
-| Release reason | Three shipped IPsec interop scenarios are red against strongSwan in `./le test integration interop-ipsec` on Ze's own kernel, on Linux and in the Mac `docker-lab` guest; a red interop scenario on a shipped capability is a release defect until it is diagnosed and fixed. (AC-2 `mobike-initiator` moved to `plan/post-release/features/spec-ipsec-11-mobike.md` on 2026-11-23.) |
+| Priority | P3 |
+| Release reason | IPsec ships Experimental in the first release under the owner's scope rule, so this is post-release work. |
 | Depends | - |
 | Phase | - |
 | Handoff | - |
