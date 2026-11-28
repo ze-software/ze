@@ -243,8 +243,8 @@ func (values *enumConstants) object(name *ast.Ident) (types.Object, bool) {
 	values.active[name] = true
 	defer delete(values.active, name)
 	var obj types.Object
-	switch {
-	case def.value == nil:
+	switch def.value {
+	case nil:
 		datatype, ok := values.evaluate(def, def.datatype)
 		if !ok {
 			return nil, false
