@@ -4,8 +4,8 @@
 |-------|-------|
 | Status | design |
 | Scope | protocol |
-| Priority | P1 |
-| Release reason | Fixes remaining shipped defects in LDP default transport-address advertisement in Hellos, completes the owed `TestLDPInteropFRR` QEMU guest proof, and fixes two RSVP-TE native MPLS egress lab fixture defects |
+| Priority | P3 |
+| Release reason | LDP and RSVP-TE ship Experimental in the first release under the owner's scope rule, so this is post-release work. |
 | RFC gaps | - |
 | Depends | - |
 | Phase | - |

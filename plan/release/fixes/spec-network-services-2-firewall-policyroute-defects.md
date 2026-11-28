@@ -31,7 +31,7 @@ Note on "Ze always starts" (`docs/architecture/core-design.md`, 2026-11-26): the
 
 - Network services plugins (flow export, DHCP/TFTP server, authoritative DNS, `resolve ping`): remain in `plan/release/fixes/spec-network-services-one-off-defects.md`.
 - Interface, netlink monitor, DHCP client, VPP tunnels, traffic control, and kernel MPLS egress pop defects: split into `plan/release/fixes/spec-network-services-1-iface-dataplane-defects.md`.
-- LDP and RSVP-TE one-off defects: split into `plan/release/fixes/spec-network-services-3-ldp-rsvpte-defects.md`.
+- LDP and RSVP-TE one-off defects: split into `plan/post-release/features/spec-network-services-3-ldp-rsvpte-defects.md`.
 - Per-owner isolation inside `firewall.ApplyAll` across unrelated registry owners: already designed in `plan/release/fixes/spec-vrrp-owner-arp-rfc-defects.md` (Q4 (b)); AC-3 here fixes the policy-route producer defect (`interface "*"` refused at verify and isolated per `policy/route[*]` entry at start).
 - Already fixed at HEAD (retired in `plan/release/fixes/spec-network-services-one-off-defects.md`): firewall ARP literal addresses (`6da2c99b2c`), nftables NAT placement (`72d4616b2a`), and kernel `CONFIG_NF_FLOW_TABLE` (2026-10-27).
 

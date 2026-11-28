@@ -39,7 +39,7 @@ This spec owns 13 open defects across the `forwarding.md` door. Items 7 and 13 w
 
 - Network services plugins (flow export, DHCP/TFTP server, authoritative DNS, `resolve ping`): remain in `plan/release/fixes/spec-network-services-one-off-defects.md`.
 - Firewall VPP ACL 255-count wrap, policy-route `from/protocol` model test, policy-route `interface "*"` verify refusal, firewall jump-target validation, and 12 `test/firewall/firewall-*.ci` fixture expectations: split into `plan/release/fixes/spec-network-services-2-firewall-policyroute-defects.md`.
-- LDP and RSVP-TE one-off defects: split into `plan/release/fixes/spec-network-services-3-ldp-rsvpte-defects.md`.
+- LDP and RSVP-TE one-off defects: split into `plan/post-release/features/spec-network-services-3-ldp-rsvpte-defects.md`.
 - Full administrative-distance Loc-RIB arbitration for interface-learned routes (DHCP, RA, PPPoE, PPP): owned by `plan/release/fixes/spec-iface-route-arbitration.md`; AC-1 here fixes only the narrow add-side protocol-ownership guard on `netlinkBackend.AddRoute`.
 - VPP address lifetimes (AC-7 here, journal row `reconciler-claims-state-another-owner-installed` 2026-10-18): post-release by the owner's ruling of 2026-11-28 that VPP is post-release, owed by `plan/post-release/features/spec-dhcpv6-dad-on-vpp.md` AC-1. The kernel half of that row (`0fbb8b2065`, `6b5c69ec11`) has landed.
 - VPP GRE, IPIP and VXLAN tunnel create idempotency (AC-13 here, journal row `identifier-reused-after-its-owner-is-gone` 2026-08-19): post-release by the same ruling, owed by `plan/post-release/features/spec-tunnel-outer-ttl-on-the-vpp-backend.md` AC-1.
