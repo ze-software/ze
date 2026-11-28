@@ -2,7 +2,7 @@
 
 | Field | Value |
 |-------|-------|
-| Status | deferred |
+| Status | design |
 | Priority | P3 |
 | Release reason | Unsupported VPP TTL is already refused; backend support is the remaining capability extension. AC-1 (VPP GRE, IPIP and VXLAN tunnel create idempotency, a correctness defect) moved in on 2026-11-28 from `plan/release/fixes/spec-network-services-1-iface-dataplane-defects.md` AC-13, post-release by the owner's ruling of that day (voice-transcribed: "VPP is for post-release"; "we do not have the time to complete VPP before the release"; `ai/META-DECISIONS.md`, Goal and scope). It stays owed before VPP is announced as supported |
 | Scope | plugin |
@@ -28,7 +28,7 @@ tunnel.
 `internal/plugins/iface/netlink/tunnel_linux.go` writes `link.Ttl = spec.TTL`
 for each of the three kinds. On the VPP backend it does not, and the refusal for
 that case has landed. Commit `d4a3b84f21` put `ze:backend "kernel"` on the three
-leaves, so `validateBackendGate` (`internal/component/iface/register.go`) refuses
+leaves, so `validateBackendFeatures` (`internal/component/config/backend_gate.go`) refuses
 a VPP-backed tunnel that names any `ttl` value, and names the leaf path, the
 active backend, and the backends that implement it. The accepted-and-ignored
 half of the defect is therefore closed, and what remains is that the leaf does
@@ -70,11 +70,11 @@ a VPP API change and a binapi regeneration that Ze does not control.
 The operator-facing half is already closed. `d4a3b84f21` annotates the three
 `ttl` leaves `ze:backend "kernel"`, so a commit that names a `ttl` on a
 vpp-backed tunnel is refused rather than silently dropped, which is what
-`ValidateBackendFeatures` (`internal/component/config/backend_gate.go`) exists
+`validateBackendFeatures` (`internal/component/config/backend_gate.go`) exists
 for. An operator now meets a message instead of a silent no-op.
 
-That leaves this spec holding only the parity the owner declined, so it is
-parked at `deferred`. It also no longer passes the `plan/immediate/` test, since
+That left this spec holding only the parity the owner declined, so it was
+parked at `deferred` until 2026-11-28. It also no longer passes the `plan/immediate/` test, since
 no operator meets it as a bug; relocating it is the owner's re-reading to make
 (`plan/README.md`), so it stays here until then.
 
@@ -84,8 +84,10 @@ here with its journal row (`identifier-reused-after-its-owner-is-gone`,
 2026-08-19), because VPP is post-release by the owner's ruling of that day
 (`ai/META-DECISIONS.md`, Goal and scope). The owner decision of 2026-09-06
 above covers the TTL parity only: it declines no part of AC-1, which is an
-owed correctness defect on the same producer, and is not parked by this
-spec's `deferred` status. `createGRETunnel`, `createIPIPTunnel`
+owed correctness defect on the same producer. Owed work is not parked, so the
+spec's status moved from `deferred` to `design` that day: AC-1 is the work it
+now holds, owed before VPP is announced as supported, and its design is not
+yet approved. `createGRETunnel`, `createIPIPTunnel`
 (`internal/plugins/iface/vpp/tunnel.go`) and `createVxlanTunnel`
 (`internal/plugins/iface/vpp/vxlan.go`) send their VPP add message on every
 apply without checking `b.names.lookupIndex(spec.Name)`
@@ -125,6 +127,14 @@ returns the existing index.
 
 **Behavior to change:** (only what the user asked for)
 - [list, or "None - preserve all existing behavior"]
+
+## Existing Mechanisms (MANDATORY)
+
+| Mechanism | Where (file + symbol, or page + section) | What it does today | This spec (extends, replaces, or does not apply, with the reason) |
+|-----------|------------------------------------------|--------------------|-------------------------------------------------------------------|
+| The VPP backend's name map | `internal/plugins/iface/vpp/naming.go`, `nameMap.lookupIndex`, `nameMap.Remove` | Holds the forward (Ze name to VPP interface index) and reverse entries of every interface the VPP backend created | Extends: AC-1 has the GRE, IPIP and VXLAN creates call `lookupIndex` first, and their delete call `Remove` |
+| The idempotent WireGuard create | `internal/plugins/iface/vpp/wireguard.go`, `ensureWireguardInterface` | Returns the existing index when `lookupIndex` already holds the name, and creates nothing | Extends: AC-1 gives the three tunnel creates the same shape, rather than a second existence check |
+| The commit-time backend feature gate | `internal/component/config/backend_gate.go`, `validateBackendFeatures`, over the `ze:backend "kernel"` annotations of the `ttl` leaves in `internal/component/iface/yang/ze-iface-conf.yang` (`docs/architecture/core-design.md`, section 14a) | Refuses a VPP-backed tunnel config that names a `ttl`, with the leaf path and the backends that implement it | Does not apply to AC-1. It stays the answer to the TTL parity, which the owner declined on 2026-09-06 |
 
 ## Data Flow (MANDATORY - see `ai/rules/architecture.md`)
 
