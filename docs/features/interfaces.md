@@ -1869,7 +1869,7 @@ describes.
 <!-- source: internal/plugins/iface/vpp/ifacevpp.go -- CreateVLAN -->
 <!-- source: internal/component/vpp/startupconf.go -- GenerateStartupConf -->
 
-VPP is planned after the first release, which supports the kernel backend
+VPP is planned after the first release, which ships the kernel backend
 only. Before then, use the VPP backend only to try VPP, and use kernel for
 production.
 Routes, stats, counter reset, neighbour table, mirrors, and STP are the

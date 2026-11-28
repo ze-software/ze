@@ -191,7 +191,7 @@ ze traffic control show interface eth0       # Offline human-readable QoS + stat
 
 ## VPP Backend: Compatibility Matrix
 
-VPP is planned after the first release, which supports the `kernel` backend
+VPP is planned after the first release, which ships the `kernel` backend
 only. This section and the next describe the VPP backend for those who try it
 before then.
 

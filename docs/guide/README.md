@@ -61,7 +61,7 @@
 | [Self-Update](self-update.md) | Automated firmware updates | SHA-256 verified download, fleet rollout, rollback |
 | [Route Injection](route-injection.md) | Announce routes at runtime | Text, hex, base64 UPDATE commands, commit workflow |
 | [Static Routes](static-routes.md) | ECMP, BFD failover, PBR | Named tables, weighted next-hops, blackhole/reject |
-| [Firewall](firewall.md) | Packet filter and NAT | nftables and VPP backends, FlowSpec bridge |
+| [Firewall](firewall.md) | Packet filter and NAT | nftables backend (VPP planned after the first release), FlowSpec bridge |
 | [DDoS Mitigation](ddos-mitigation.md) | Detect and stop volumetric floods | Baseline detection, local nftables, FlowSpec, and cloud reporting |
 | [Anomaly Detection](anomaly.md) | Detect unusual source behaviour | Per-source baselines and shadow-first response |
 | [BFD](bfd.md) | Sub-second failure detection | RFC 5880, auth, echo mode, BGP opt-in |
@@ -71,7 +71,7 @@
 | [IPsec VPN](ipsec.md) | Site-to-site and remote-access VPN | Native IKEv2 initiator and responder, XFRM, EAP, NAT-T |
 | [Zero-Touch Provisioning](ze-install.md) | PXE bare-metal provisioning | DHCP+TFTP+HTTP image server |
 | [VPP Data Plane](vpp.md) | High-throughput forwarding, planned after the first release | Ze manages VPP lifecycle and programs its FIB directly via GoVPP |
-| [Features by Data Plane](dataplane-features.md) | What each data plane supports; the first release supports the kernel only | Each forwarding feature, on the Linux kernel and on VPP, with its limits |
+| [Features by Data Plane](dataplane-features.md) | What each data plane can do; the first release ships the kernel only | Each forwarding feature, on the Linux kernel and on VPP, with its limits |
 
 ## Operations
 

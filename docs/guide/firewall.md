@@ -1129,7 +1129,7 @@ refresh changed the addresses, and `ze_firewall_domain_group_data_age_seconds`.
 
 ## VPP Backend: Compatibility and Limits
 
-VPP is planned after the first release, which supports the `kernel` backend
+VPP is planned after the first release, which ships the `kernel` backend
 only. This section describes the VPP backend for those who try it before then.
 
 With `firewall backend vpp` (paired with `interface backend vpp`), Ze translates
