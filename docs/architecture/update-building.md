@@ -853,7 +853,7 @@ and owes nothing.
 
 A later sibling, unrelated prefix or EOR is not a completion barrier for this
 asynchronous election, including source removals admitted by marked policy
-subsets. [`request quiesce`](api/commands.md#quiesce-barrier-test-synchronization)
+subsets. [`request quiesce`](../architecture/api/commands.md#quiesce-barrier-test-synchronization)
 waits for the current session's owed decisions and pending destination-table
 writes as well as its forwarding and replay work. A local takeover that removes
 an owed record still waits for its replacement flush. The recovery worker's

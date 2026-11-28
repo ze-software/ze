@@ -496,7 +496,7 @@ derive from it. Lifecycle status is independent of placement.
 | `plan/release/fixes/` | Incorrect shipped behavior and required repairs | Yes |
 | `plan/release/validation/` | Proof of shipped behavior and release support claims | Yes |
 | `plan/release/delivery/` | Artifacts, installation, appliance boot and essential onboarding | Yes |
-| `plan/release/features/` | New capabilities the owner put in the first release | Yes |
+| `plan/release/features/` | New capabilities the owner put in the first release | Yes | <!-- doc-links: ignore (the declared release-features bucket has no directory in a checkout with no specs filed there) -->
 | `plan/post-release/features/` | Additional capabilities and absent features | No |
 | `plan/post-release/engineering/` | Release-independent refactors, tooling and optimizations | No |
 | `plan/post-release/kernel/` | Work on the Linux kernel Ze runs, and the proof routes that build and boot a patched kernel | No |

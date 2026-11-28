@@ -35,7 +35,7 @@ runtime request, see the gotcha below.
    (`rest/convert.go`) validates parameter whitespace and retains the original
    command plus a string-valued `Params` map in the domain request;
    `command.DecodePipeList` reads `pipe` strictly into `ExecuteRequest.Pipe`,
-   which `appendPipeList` (`api/invocation.go`) writes after the parameters. Construction
+   which `appendPipeList` (`internal/component/api/invocation.go`) writes after the parameters. Construction
    waits for the engine's selected typed declaration. Convenience routes
    (`GET /api/v1/peers/*`, `/rib/*`, `/system/*`)
    build a fixed command string directly (e.g. `rest/server.go`) instead of

@@ -4094,7 +4094,7 @@ Cross-component coupling follows a strict hierarchy:
 | cli | audit, command, config, plugin/server |
 | cmd (protocol-agnostic) | audit, config/yang, plugin, plugin/server |
 | config | config/loginservice, plugin, plugin/registry, command |
-| config/loginservice | none (stdlib-only leaf: login-service name registry imported by `aaa`, `api/rest`, `api/grpc`, `config`, `mcp`, `ssh`, `web`) |
+| config/loginservice | none (stdlib-only leaf: login-service name registry imported by `aaa`, `internal/component/api/rest`, `internal/component/api/grpc`, `config`, `mcp`, `ssh`, `web`) |
 | hub | everything (orchestrator) |
 | iface | config/yang, plugin, plugin/registry |
 | ike | command, config (and config/yang, config/secret, config/redistribute), firewall (the tunnel-source guard's nft table), iface, kernelcap, pki (callbacks), plugin, plugin/registry, plugin/server (CLI RPCs), vpp; publishes its live tunnels through the `internal/core/ipsecinventory` leaf and its padded path probe through the `internal/core/ikeprobe` leaf rather than being imported for either; writes the tunnel-source guard's fib rules and table routes through the `internal/core/iprule` leaf |
@@ -4172,7 +4172,7 @@ carries `loginSets` extracted from `system.authorization.login-service` and
 publishes them atomically with users and policy through
 `aaa.SetAcceptedLoginSets`. `internal/component/config/loginservice` is a
 stdlib-only leaf registry (`Register`, `MustRegister`, `Names`, `Registered`,
-`Lookup`). Each login surface (`ssh`, `web`, `api/rest`, `api/grpc`, `mcp`) registers its
+`Lookup`). Each login surface (`ssh`, `web`, `internal/component/api/rest`, `internal/component/api/grpc`, `mcp`) registers its
 own name in `register_login_service.go` at `init()`. Compiling out a surface
 removes its name from config validation and editor completion with no upward
 imports.

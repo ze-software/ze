@@ -26,7 +26,7 @@ Tracked the same way across eleven months of one repository, the shape of the cu
 
 ![Daily growth of Ze's first-party Go production code, Go tests and functional tests from December 2025 to November 2026](../../assets/blog/a-year-of-building-ze-code-growth.svg)
 
-*Daily first-party Go production lines, Go test lines and functional tests under `test/` from 19 December 2025 to 27 November 2026, excluding 232,870 temporary `gokrazy/tools/vendor` lines in April and May.*
+*Daily first-party Go production lines, Go test lines and functional tests under `test/` from 19 December 2025 to 27 November 2026, excluding 232,870 temporary lines vendored with the gokrazy tools in April and May.*
 
 That expansion went heavily into proving the code rather than piling up unchecked features. Go test code overtook Go production code in July and kept pulling ahead, sitting at roughly 2.5 million test lines against 2.1 million production lines by late November, alongside more than 300,000 lines of functional and interoperability scenarios.
 
