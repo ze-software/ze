@@ -14,7 +14,7 @@
 | Interop | bgp/bmp-frr, bgp/bmp-locrib-pmacct, bgp/bmp-statistics-pmacct |
 | RFCs | rfc7854 |
 | Docs | docs/guide/bmp.md |
-| Doc review | 2026-11-09: docs/guide/bmp.md now says a Loc-RIB End-of-RIB marker usually arrives before the routes; emitReplayRequest in internal/component/bgp/plugins/bmp/bmp_locrib.go calls closeDumpFamilies straight after ReplayRequest.Emit returns, so the description gained that sentence; txQueueLimitBytes is still 256 << 20 in txqueue.go, and the Peer Down, dual-stack receiver and panic-boundary edits touch no other claim here. Earlier, 2026-10-09: every source anchor in the Description resolves to its file and symbol; the 256 MiB bound is txQueueLimitBytes = 256 << 20 in internal/component/bgp/plugins/bmp/txqueue.go |
+| Doc review | 2026-11-28: `txQueueLimitBytes` sets the 256 MiB per-session bound. `emitReplayRequest` sends end markers on return from the request. The guide documents the separate bgp-rib event delivery and premature markers. |
 | Defect review | 2026-10-09: spec-bmp-statistics-timeout-sends-no-report closed, the statistics-timeout leaf now drives a periodic Statistics Report (internal/component/bgp/plugins/bmp/statistics.go::sendStatisticsReports); journal constant-reported-as-measured-state (Loc-RIB ORIGIN literal) taken as open |
 | Extra criteria | supported: a collector that reads slower than Ze produces leaves the producer unblocked and resets at the byte bound = test/plugin/bmp-slow-collector-reset.ci |
 

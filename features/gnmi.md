@@ -11,7 +11,7 @@
 | Components | internal/component/gnmi |
 | Real-path tests | test/plugin/gnmi-show.ci |
 | Docs | docs/guide/gnmi.md |
-| Doc review | 2026-10-07: default port 9339 in ze-gnmi-conf.yang, subtle.ConstantTimeCompare at server.go, the three named metrics in internal/component/gnmi; Get, Set and Subscribe are unproven at the daemon rather than known false |
+| Doc review | 2026-11-28: `Server.Serve` checks listener TLS, `checkAuth` checks the bearer token and `Set` rejects unauthenticated loopback writes. The guide covers startup refusals and read-only RPCs. |
 | Defect review | 2026-10-07: plan/release/fixes/spec-login-identity-for-looking-glass-and-gnmi.md is design scope (caller identity), not a defect in the stated behavior; no journal row names internal/component/gnmi |
 | Extra criteria | supported: Capabilities, Get, Set and Subscribe STREAM against a running daemon = test/plugin/gnmi-get-set-subscribe.ci; supported: gnmic drives the daemon = test/interop/gnmi-gnmic.md |
 
