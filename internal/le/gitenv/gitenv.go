@@ -22,17 +22,30 @@ import (
 // performing any optional sub-operations that require taking a lock. For
 // example, this will prevent git status from refreshing the index as a side
 // effect." (git(1), GIT_OPTIONAL_LOCKS).
-const optionalLocksOff = "GIT_OPTIONAL_LOCKS=0"
+const (
+	optionalLocksOff  = "GIT_OPTIONAL_LOCKS=0"
+	editorTrue        = "GIT_EDITOR=true"
+	terminalPromptOff = "GIT_TERMINAL_PROMPT=0"
+)
 
 const configCountKey = "GIT_CONFIG_COUNT"
 
-// ReadOnly answers base with GIT_OPTIONAL_LOCKS=0 appended, for a `git status`
-// or another query whose index refresh git(1) calls optional. It does not
-// change what the query prints. base is not modified.
-func ReadOnly(base []string) []string {
-	out := make([]string, 0, len(base)+1)
+// NonInteractive answers base with GIT_EDITOR=true and GIT_TERMINAL_PROMPT=0
+// appended, so a headless git invocation never hangs waiting for an editor or
+// a credential prompt that no terminal can answer. base is not modified.
+func NonInteractive(base []string) []string {
+	out := make([]string, 0, len(base)+2)
 	out = append(out, base...)
-	return append(out, optionalLocksOff)
+	return append(out, editorTrue, terminalPromptOff)
+}
+
+// ReadOnly answers NonInteractive(base) with GIT_OPTIONAL_LOCKS=0 appended, for
+// a `git status` or another query whose index refresh git(1) calls optional. It
+// does not change what the query prints. base is not modified.
+func ReadOnly(base []string) []string {
+	out := make([]string, 0, len(base)+3)
+	out = append(out, base...)
+	return append(out, editorTrue, terminalPromptOff, optionalLocksOff)
 }
 
 // ReadOnlyPatch answers ReadOnly(base) plus diff.autoRefreshIndex=false, for a

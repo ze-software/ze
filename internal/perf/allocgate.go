@@ -20,77 +20,9 @@ import (
 // It maps a hot-path benchmark (bare name, without the "-N" GOMAXPROCS suffix
 // go test appends) to the maximum allocs/op the gate tolerates.
 //
-// Registration over hardcoding: a new hot-path benchmark opts into the gate by
-// adding ONE entry here. The native verifier runs every selected benchmark and
-// lets this checker enforce only registered names. Ceilings are seeded from a
-// measured `-benchmem` run plus small
-// headroom (spec-fixit-perf-alloc-ci-gate, R-1); each entry records its
-// measured baseline so a future tightening is auditable.
-var AllocCeilings = map[string]int{
-	// bufmux buffer-pool Get/Return cycle -- zero-alloc pool access. Measured 0.
-	"BenchmarkBufMuxGetReturn": 0,
-	// forward-pool non-blocking TryDispatch -- zero-alloc steady state. Measured 0.
-	"BenchmarkFwdPoolTryDispatch": 0,
-	// rs-fastpath ForwardUpdatesDirect per-UPDATE path. Measured 5, +1 headroom.
-	"BenchmarkForwardDirect": 6,
-	// checkPrefixLimits per-UPDATE, default `count offered` family. Measured 0.
-	"BenchmarkCheckPrefixLimitsOffered": 0,
-	// checkPrefixLimits per-UPDATE, `count installed` family re-announcing an
-	// unchanged table. Measured 0: the steady state looks up the prefix set and
-	// inserts nothing. The set's four warm-up inserts amortize to zero only
-	// because the native verifier pins ALLOC_GATE_BENCHTIME to 300x; a shorter
-	// benchtime turns this red, which is the direction that fails closed.
-	"BenchmarkCheckPrefixLimitsInstalled": 0,
-	// checkPrefixLimits per-UPDATE, `count installed` family under churn. The
-	// ceiling is arithmetic, not a measurement with headroom: the benchmark
-	// alternates a four-prefix announce with its withdraw, so four map keys are
-	// allocated every two operations.
-	"BenchmarkCheckPrefixLimitsInstalledChurn": 2,
-	// The command-answer record path, per ROW of a streamed walk
-	// (BenchmarkRecordAnswerRows, internal/component/plugin/dispatch_test.go).
-	//
-	// This ceiling was the GOAL before it was a measurement. It is the one
-	// entry here that was registered RED. AC-1 of
-	// spec-record-answers-3-zero-alloc is zero allocations for each row, and
-	// the measurement landed a phase before the optimization. The gate can
-	// therefore never be a green that was unable to be red.
-	//
-	// It measured 1 alloc/row while a row reached the encoder as a slice of its
-	// own, and 0 since a row appends into the encoder's buffer instead
-	// (rpc.Row). The answer ENVELOPE costs 17 allocations beside it, and that
-	// count does not grow with the walk: the same answer measured 17 for 300
-	// rows and 17 for 1300 (TestWriteAnswerZeroAllocPerRow).
-	"BenchmarkRecordAnswerRows": 0,
-	// The compiled export-chain modify path, per DESTINATION PEER per UPDATE
-	// (BenchmarkFilterModifyEgress,
-	// internal/component/bgp/reactor/filter_library_test.go): LOCAL_PREF set,
-	// private-AS strip and two local-AS prepends, including the wire rebuild.
-	// A fan-out multiplies this count, which is why allocations matter here.
-	//
-	// The ceiling is retained from spec-perf-next-2-filter-delta-alloc AC-3:
-	// the former text-delta extractor benchmark measured 6 after the value-arena
-	// and parser work (docs/architecture/perf-round-3.md). The current benchmark
-	// exercises the compiled chain, not that removed parser; that historical
-	// measurement is provenance for the ceiling, not a current result.
-	"BenchmarkFilterModifyEgress": 6,
-	// The compiled export chain's read-only dispatch over an accepted UPDATE
-	// (BenchmarkFilterDispatch_ZeroAlloc,
-	// internal/component/bgp/reactor/filter_library_test.go).
-	// AC-4 of the same spec keeps this ceiling at zero across the cutover.
-	"BenchmarkFilterDispatch_ZeroAlloc": 0,
-	// The RFC 6793 ingest collapse on the four-octet fast path, per RECEIVED
-	// UPDATE from every peer (BenchmarkCollapseAS4FastPath,
-	// internal/component/bgp/wireu/rfc6793_aspath_collapse_test.go).
-	//
-	// AC-9 of spec-forwarded-as-path-obeys-rfc6793-for-every-destination is
-	// zero allocations: a NEW speaker sends neither AS4 attribute, so the
-	// collapse answers 0, the caller keeps the payload it already has and no
-	// AS_PATH is parsed. Measured 0 with no headroom, because the count is
-	// structural rather than amortized: the fast path allocates nothing at all,
-	// so a first allocation is a copy or a parse that crept onto the receive
-	// path, which is what this row exists to catch.
-	"BenchmarkCollapseAS4FastPath": 0,
-}
+// Derived from PerfSamples (samples.go) so the allocs/op ceiling gate and the
+// curated performance sample suite share one canonical population.
+var AllocCeilings = SampleAllocCeilings()
 
 // allocResult is one parsed allocs/op sample from `go test -benchmem` output.
 type allocResult struct {

@@ -64,13 +64,56 @@ func TestReadOnlyPatchKeepsTheCallersConfigPairs(t *testing.T) {
 		t.Errorf("the new count is not the last GIT_CONFIG_COUNT, so exec keeps the old one: %v", got)
 	}
 	bogus := ReadOnlyPatch([]string{"GIT_CONFIG_COUNT=many"})
-	if !slices.Equal(bogus, []string{"GIT_CONFIG_COUNT=many", optionalLocksOff}) {
+	if !slices.Equal(bogus, []string{"GIT_CONFIG_COUNT=many", editorTrue, terminalPromptOff, optionalLocksOff}) {
 		t.Errorf("a count git cannot parse was rewritten: %v", bogus)
 	}
 	base := []string{"A=1"}
 	_ = ReadOnly(base)
 	if !slices.Equal(base, []string{"A=1"}) {
 		t.Errorf("ReadOnly modified its input: %v", base)
+	}
+}
+
+// VALIDATES: NonInteractive and ReadOnly resolve GIT_EDITOR to true under real
+// git and disable terminal prompts, without mutating the caller's environment.
+// PREVENTS: a headless git command hanging indefinitely waiting for an editor
+// or credential prompt when no TTY is attached.
+func TestNonInteractiveBlocksEditorAndPrompt(t *testing.T) {
+	base := []string{"A=1"}
+	got := NonInteractive(base)
+	if !slices.Equal(base, []string{"A=1"}) {
+		t.Fatalf("NonInteractive modified its input: %v", base)
+	}
+	for _, want := range []string{editorTrue, terminalPromptOff} {
+		if !slices.Contains(got, want) {
+			t.Errorf("NonInteractive lacks %q: %v", want, got)
+		}
+	}
+
+	tree := t.TempDir()
+	for _, row := range []struct {
+		name string
+		wrap func([]string) []string
+	}{
+		{name: "NonInteractive", wrap: NonInteractive},
+		{name: "ReadOnly", wrap: ReadOnly},
+	} {
+		t.Run(row.name, func(t *testing.T) {
+			env := row.wrap(append(isolatedEnvironment(t), "GIT_EDITOR=vi"))
+			command := exec.CommandContext(t.Context(), "git", "var", "GIT_EDITOR")
+			command.Dir = tree
+			command.Env = env
+			output, err := command.Output()
+			if err != nil {
+				t.Fatalf("git var GIT_EDITOR: %v", err)
+			}
+			if editor := string(bytes.TrimSpace(output)); editor != "true" {
+				t.Fatalf("git var GIT_EDITOR = %q, want %q", editor, "true")
+			}
+			if !slices.Contains(env, terminalPromptOff) {
+				t.Fatalf("environment lacks %q: %v", terminalPromptOff, env)
+			}
+		})
 	}
 }
 

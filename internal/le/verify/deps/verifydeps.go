@@ -8,20 +8,17 @@
 package verifydeps
 
 import (
-	"bufio"
 	"bytes"
 	"context"
 	"errors"
 	"fmt"
 	"hash/fnv"
 	"io"
-	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 
 	"github.com/ze-software/ze/internal/core/textbuf"
@@ -56,14 +53,10 @@ const (
 	actionAlloc           = Area + "/" + VerbAlloc
 )
 
-// allocPackages is the population `./le verify deps alloc` benchmarks. A
-// ceiling registered in perf.AllocCeilings for a benchmark outside this list is
-// reported MISSING and fails the gate, so the two lists are added to together.
-var allocPackages = []string{
-	"./internal/component/bgp/reactor/...",
-	"./internal/component/bgp/wireu/...",
-	"./internal/component/plugin",
-}
+// allocPackages is the population `./le verify deps alloc` benchmarks,
+// derived directly from perf.PerfSamples so the ceiling registry and the
+// package list stay one single source of truth.
+var allocPackages = perf.SamplePackages()
 
 var allocBenchtimePattern = regexp.MustCompile(`^[1-9]\d*x$`)
 
@@ -107,14 +100,16 @@ type ChildReport struct {
 }
 
 // AllocationVerdict records the worst observed sample for one registered
-// benchmark and the ceiling that decided it.
+// benchmark and the ceilings that decided it.
 type AllocationVerdict struct {
-	Name        string `json:"name"`
-	AllocsPerOp int    `json:"allocs-per-op"`
-	Ceiling     int    `json:"ceiling"`
-	Missing     bool   `json:"missing,omitempty"`
-	Passed      bool   `json:"passed"`
-	Message     string `json:"message,omitempty"`
+	Name         string `json:"name"`
+	AllocsPerOp  int    `json:"allocs-per-op"`
+	Ceiling      int    `json:"ceiling"`
+	BytesPerOp   int64  `json:"bytes-per-op,omitempty"`
+	BytesCeiling int64  `json:"bytes-ceiling,omitempty"`
+	Missing      bool   `json:"missing,omitempty"`
+	Passed       bool   `json:"passed"`
+	Message      string `json:"message,omitempty"`
 }
 
 // Report is the structured answer for one stage. Children remain ordered, and
@@ -184,22 +179,24 @@ func (r Report) Text() string {
 type commandExecutor func(context.Context, CommandPlan, io.Writer) (string, ChildReport)
 
 type dependencies struct {
-	toolchain func(string) (gotoolchain.Toolchain, error)
-	execute   commandExecutor
-	module    func(string) (string, error)
-	lookPath  func(string) (string, error)
-	getenv    func(string) string
-	ceilings  func() map[string]int
+	toolchain     func(string) (gotoolchain.Toolchain, error)
+	execute       commandExecutor
+	module        func(string) (string, error)
+	lookPath      func(string) (string, error)
+	getenv        func(string) string
+	ceilings      func() map[string]int
+	bytesCeilings func() map[string]int64
 }
 
 func productionDependencies() dependencies {
 	return dependencies{
-		toolchain: gotoolchain.New,
-		module:    readModulePath,
-		execute:   executeCommand,
-		lookPath:  exec.LookPath,
-		getenv:    os.Getenv,
-		ceilings:  allocationCeilings,
+		toolchain:     gotoolchain.New,
+		module:        readModulePath,
+		execute:       executeCommand,
+		lookPath:      exec.LookPath,
+		getenv:        os.Getenv,
+		ceilings:      perf.SampleAllocCeilings,
+		bytesCeilings: perf.SampleBytesCeilings,
 	}
 }
 
@@ -412,8 +409,12 @@ func runAlloc(ctx context.Context, plan Plan, report Report, deps dependencies) 
 		return report, report.Code
 	}
 
-	gaterun.Note("Enforcing per-benchmark allocs/op ceilings (perf.AllocCeilings)...")
-	verdicts, err := allocationVerdicts(captured.String(), deps.ceilings())
+	gaterun.Note("Enforcing per-benchmark allocs/op and B/op ceilings (perf.PerfSamples)...")
+	var bytesCeilings map[string]int64
+	if deps.bytesCeilings != nil {
+		bytesCeilings = deps.bytesCeilings()
+	}
+	verdicts, err := allocationVerdictsWithBytes(captured.String(), deps.ceilings(), bytesCeilings)
 	if err != nil {
 		report.Code = 1
 		report.Error = err.Error()
@@ -921,36 +922,31 @@ func cloneSelection(selection *repochanged.Selection) *repochanged.Selection {
 	return clone
 }
 
-func allocationCeilings() map[string]int {
-	ceilings := make(map[string]int, len(perf.AllocCeilings))
-	maps.Copy(ceilings, perf.AllocCeilings)
-	return ceilings
+func allocationVerdicts(text string, ceilings map[string]int) ([]AllocationVerdict, error) {
+	return allocationVerdictsWithBytes(text, ceilings, nil)
 }
 
-func allocationVerdicts(text string, ceilings map[string]int) ([]AllocationVerdict, error) {
+func allocationVerdictsWithBytes(text string, ceilings map[string]int, bytesCeilings map[string]int64) ([]AllocationVerdict, error) {
 	if len(ceilings) == 0 {
 		return nil, errors.New("allocation ceiling registry is empty")
 	}
-	worst := make(map[string]int, len(ceilings))
-	seen := make(map[string]bool, len(ceilings))
-	scanner := bufio.NewScanner(strings.NewReader(text))
-	for scanner.Scan() {
-		fields := strings.Fields(scanner.Text())
-		if len(fields) < 2 || !strings.HasPrefix(fields[0], "Benchmark") {
-			continue
+	worstAllocs := make(map[string]int, len(ceilings))
+	seenAllocs := make(map[string]bool, len(ceilings))
+	worstBytes := make(map[string]int64, len(ceilings))
+	seenBytes := make(map[string]bool, len(ceilings))
+	for _, parsed := range perf.ParseBenchmarkOutput(text) {
+		if parsed.HasAllocs {
+			if current, present := worstAllocs[parsed.Name]; !present || parsed.AllocsPerOp > current {
+				worstAllocs[parsed.Name] = parsed.AllocsPerOp
+			}
+			seenAllocs[parsed.Name] = true
 		}
-		allocs, ok := allocsFromFields(fields)
-		if !ok {
-			continue
+		if parsed.HasBytes {
+			if current, present := worstBytes[parsed.Name]; !present || parsed.BytesPerOp > current {
+				worstBytes[parsed.Name] = parsed.BytesPerOp
+			}
+			seenBytes[parsed.Name] = true
 		}
-		name := stripProcSuffix(fields[0])
-		if current, present := worst[name]; !present || allocs > current {
-			worst[name] = allocs
-		}
-		seen[name] = true
-	}
-	if err := scanner.Err(); err != nil {
-		return nil, fmt.Errorf("parse allocation benchmark output: %w", err)
 	}
 
 	names := make([]string, 0, len(ceilings))
@@ -962,16 +958,30 @@ func allocationVerdicts(text string, ceilings map[string]int) ([]AllocationVerdi
 	var message textbuf.Buffer
 	for _, name := range names {
 		ceiling := ceilings[name]
-		verdict := AllocationVerdict{Name: name, AllocsPerOp: worst[name], Ceiling: ceiling}
+		bytesCeiling, checkBytes := bytesCeilings[name]
+		verdict := AllocationVerdict{
+			Name:         name,
+			AllocsPerOp:  worstAllocs[name],
+			Ceiling:      ceiling,
+			BytesPerOp:   worstBytes[name],
+			BytesCeiling: bytesCeiling,
+		}
 		switch {
-		case !seen[name]:
+		case !seenAllocs[name] || (checkBytes && !seenBytes[name]):
 			verdict.Missing = true
 			verdict.Message = message.Reset().Str(name).
 				Str(": absent from benchmark output (expected allocs/op <= ").Int(int64(ceiling)).
 				Str("; did the benchmark build and run?)").String()
-		case worst[name] > ceiling:
-			verdict.Message = message.Reset().Str(name).Str(": ").Int(int64(worst[name])).
+		case worstAllocs[name] > ceiling && checkBytes && worstBytes[name] > bytesCeiling:
+			verdict.Message = message.Reset().Str(name).Str(": ").Int(int64(worstAllocs[name])).
+				Str(" allocs/op exceeds ceiling ").Int(int64(ceiling)).
+				Str(" and ").Int(worstBytes[name]).Str(" B/op exceeds ceiling ").Int(bytesCeiling).String()
+		case worstAllocs[name] > ceiling:
+			verdict.Message = message.Reset().Str(name).Str(": ").Int(int64(worstAllocs[name])).
 				Str(" allocs/op exceeds ceiling ").Int(int64(ceiling)).String()
+		case checkBytes && worstBytes[name] > bytesCeiling:
+			verdict.Message = message.Reset().Str(name).Str(": ").Int(worstBytes[name]).
+				Str(" B/op exceeds ceiling ").Int(bytesCeiling).String()
 		default:
 			verdict.Passed = true
 		}
@@ -983,31 +993,6 @@ func allocationVerdicts(text string, ceilings map[string]int) ([]AllocationVerdi
 func planName(action, suffix string) string {
 	var text textbuf.Buffer
 	return text.Str(action).Byte(':').Str(suffix).String()
-}
-
-func allocsFromFields(fields []string) (int, bool) {
-	for index, field := range fields {
-		if field != "allocs/op" || index == 0 {
-			continue
-		}
-		allocs, err := strconv.Atoi(fields[index-1])
-		if err != nil {
-			return 0, false
-		}
-		return allocs, true
-	}
-	return 0, false
-}
-
-func stripProcSuffix(name string) string {
-	index := strings.LastIndexByte(name, '-')
-	if index <= 0 {
-		return name
-	}
-	if _, err := strconv.Atoi(name[index+1:]); err != nil {
-		return name
-	}
-	return name[:index]
 }
 
 // packagePattern is the go-tool pattern for every package in the module.

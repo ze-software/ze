@@ -390,15 +390,21 @@ func TestAStageThatPlannedNoCommandRefusesInsteadOfPassing(t *testing.T) {
 	}
 }
 
+func mkdirAllocPackages(t *testing.T, root string) {
+	t.Helper()
+	for _, pkg := range allocPackages {
+		relative := strings.TrimSuffix(strings.TrimPrefix(pkg, "./"), "/...")
+		mkdir(t, root, relative)
+	}
+}
+
 // VALIDATES: allocation planning preserves the exact package boundary,
 // count-based benchtime, log path, benchmark flags, and non-cgo environment.
 // PREVENTS: benchmarking plugin/server, inheriting time-based benchtime, or
 // turning an allocation measurement into a race build.
 func TestAllocPlanPreservesBenchmarkContract(t *testing.T) {
 	root := t.TempDir()
-	mkdir(t, root, "internal/component/bgp/reactor")
-	mkdir(t, root, "internal/component/bgp/wireu")
-	mkdir(t, root, "internal/component/plugin")
+	mkdirAllocPackages(t, root)
 	deps := fakeDependencies(root)
 	deps.getenv = func(key string) string {
 		if key == "ALLOC_GATE_BENCHTIME" {
@@ -417,11 +423,39 @@ func TestAllocPlanPreservesBenchmarkContract(t *testing.T) {
 	if plan.BenchmarkLog != wantLog {
 		t.Fatalf("log is %q, want %q", plan.BenchmarkLog, wantLog)
 	}
-	assertContainsSequence(t, plan.Commands[0].Command,
-		"-run", "^$", "-bench", ".", "-benchmem", "-benchtime=450x",
-		"./internal/component/bgp/reactor/...", "./internal/component/bgp/wireu/...",
-		"./internal/component/plugin")
+	for _, pkg := range plan.Packages {
+		if strings.Contains(pkg, "plugin/server") || pkg == "./internal/component/plugin/..." {
+			t.Fatalf("allocation population must not include plugin/server: %v", plan.Packages)
+		}
+	}
+	wantSeq := append([]string{"-run", "^$", "-bench", ".", "-benchmem", "-benchtime=450x"}, allocPackages...)
+	assertContainsSequence(t, plan.Commands[0].Command, wantSeq...)
 	assertOverride(t, plan.Commands[0], "CGO_ENABLED=0")
+}
+
+// VALIDATES: allocation parsing enforces B/op ceilings alongside allocs/op,
+// failing when B/op exceeds its ceiling even if allocs/op stays within ceiling.
+// PREVENTS: a silent buffer-size doubling passing the allocation gate.
+func TestAllocationVerdictsEnforceBytesCeiling(t *testing.T) {
+	output := "BenchmarkOK-4    300  10.0 ns/op   64 B/op  1 allocs/op\n" +
+		"BenchmarkBloat-4 300  10.0 ns/op  256 B/op  1 allocs/op\n"
+	verdicts, err := allocationVerdictsWithBytes(output,
+		map[string]int{"BenchmarkOK": 1, "BenchmarkBloat": 1},
+		map[string]int64{"BenchmarkOK": 64, "BenchmarkBloat": 128},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	byName := make(map[string]AllocationVerdict, len(verdicts))
+	for _, verdict := range verdicts {
+		byName[verdict.Name] = verdict
+	}
+	if !byName["BenchmarkOK"].Passed {
+		t.Errorf("BenchmarkOK should pass: %+v", byName["BenchmarkOK"])
+	}
+	if byName["BenchmarkBloat"].Passed || byName["BenchmarkBloat"].BytesPerOp != 256 {
+		t.Errorf("BenchmarkBloat should fail on B/op=256 > 128: %+v", byName["BenchmarkBloat"])
+	}
 }
 
 // VALIDATES: allocation parsing strips the processor suffix, uses the worst
@@ -461,9 +495,7 @@ func TestAllocationVerdictsEnforceBoundaryWorstAndMissing(t *testing.T) {
 // the permanent benchmark log.
 func TestAllocRunLogsAndEnforcesTheSameOutput(t *testing.T) {
 	root := t.TempDir()
-	mkdir(t, root, "internal/component/bgp/reactor")
-	mkdir(t, root, "internal/component/bgp/wireu")
-	mkdir(t, root, "internal/component/plugin")
+	mkdirAllocPackages(t, root)
 	deps := fakeDependencies(root)
 	deps.ceilings = func() map[string]int { return map[string]int{"BenchmarkHot": 0} }
 	const benchmark = "BenchmarkHot-4 300 1 allocs/op\n"

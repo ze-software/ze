@@ -118,6 +118,29 @@ var actions = leaction.New(area,
 		AnswerArgs: filterHere,
 	},
 	leaction.Action{
+		Verb:    samplesVerb,
+		Heavy:   true,
+		Writes:  true,
+		Does:    "run",
+		Summary: "run and track hot-path Go performance samples",
+		Why: "curated fast Go benchmark loops tracking allocs/op, B/op and ns/op" +
+			" across core and protocol hot paths. Bare, compiles and verifies each" +
+			" sample exists; `check` enforces allocs/op and B/op ceilings on any host;" +
+			" `record` measures timing on macOS and appends to test/perf/history/samples.ndjson;" +
+			" `report` compares recorded history and flags regressions",
+		Parameters: []leaction.Parameter{{
+			Kind: leaction.KindEnum, Value: samplesMode, Requirement: leaction.Optional,
+			Help:   "action to perform on the curated Go performance samples",
+			Values: []string{samplesModeCheck, samplesModeRecord, samplesModeReport},
+			ValueHelp: map[string]string{
+				samplesModeCheck:  "run the samples and enforce allocs/op and B/op ceilings on any host",
+				samplesModeRecord: "measure ns/op, B/op and allocs/op on macOS and append to history",
+				samplesModeReport: "show the recorded sample history trend and flag regressions",
+			},
+		}},
+		AnswerArgs: samplesHere,
+	},
+	leaction.Action{
 		Verb:    sendVerb,
 		Heavy:   true,
 		Summary: "send benchmark traffic at one DUT",

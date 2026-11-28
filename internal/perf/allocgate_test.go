@@ -44,6 +44,8 @@ goarch: amd64
 pkg: github.com/ze-software/ze/internal/component/bgp/wireu
 cpu: AMD EPYC 7351 16-Core Processor
 BenchmarkCollapseAS4FastPath-4        	     300	        24.0 ns/op	       0 B/op	       0 allocs/op
+BenchmarkNewWireUpdate-4              	     300	        12.0 ns/op	       0 B/op	       0 allocs/op
+BenchmarkWireUpdateEnsureParsed-4     	     300	        45.0 ns/op	       0 B/op	       0 allocs/op
 PASS
 ok  	github.com/ze-software/ze/internal/component/bgp/wireu	0.044s
 goos: linux
@@ -53,6 +55,46 @@ cpu: AMD EPYC 7351 16-Core Processor
 BenchmarkRecordAnswerRows-4           	     300	       310.0 ns/op	      64 B/op	       0 allocs/op
 PASS
 ok  	github.com/ze-software/ze/internal/component/plugin	0.094s
+goos: linux
+goarch: amd64
+pkg: github.com/ze-software/ze/internal/core/bgp/attribute
+cpu: AMD EPYC 7351 16-Core Processor
+BenchmarkAppendTextCommunity-4        	     300	        80.0 ns/op	       0 B/op	       0 allocs/op
+BenchmarkAppendTextAggregator-4       	     300	        70.0 ns/op	       0 B/op	       0 allocs/op
+BenchmarkAppendTextASPath-4           	     300	        90.0 ns/op	       0 B/op	       0 allocs/op
+PASS
+ok  	github.com/ze-software/ze/internal/core/bgp/attribute	0.012s
+goos: linux
+goarch: amd64
+pkg: github.com/ze-software/ze/internal/core/bgp/nlri/nlrisplit
+cpu: AMD EPYC 7351 16-Core Processor
+BenchmarkSplitCIDR/ipv4-4             	     300	      1200.0 ns/op	       0 B/op	       0 allocs/op
+BenchmarkSplitCIDR/ipv6-4             	     300	       900.0 ns/op	       0 B/op	       0 allocs/op
+PASS
+ok  	github.com/ze-software/ze/internal/core/bgp/nlri/nlrisplit	0.010s
+goos: linux
+goarch: amd64
+pkg: github.com/ze-software/ze/internal/core/textbuf
+cpu: AMD EPYC 7351 16-Core Processor
+BenchmarkBufferParseUpdLineBytes-4    	     300	       150.0 ns/op	   600.00 MB/s	       0 B/op	       0 allocs/op
+BenchmarkBufferParseUpdLineString-4   	     300	       155.0 ns/op	   580.00 MB/s	       0 B/op	       0 allocs/op
+PASS
+ok  	github.com/ze-software/ze/internal/core/textbuf	0.010s
+goos: linux
+goarch: amd64
+pkg: github.com/ze-software/ze/internal/component/bfd/packet
+cpu: AMD EPYC 7351 16-Core Processor
+BenchmarkRoundTrip-4                  	     300	        40.0 ns/op	       0 B/op	       0 allocs/op
+PASS
+ok  	github.com/ze-software/ze/internal/component/bfd/packet	0.010s
+goos: linux
+goarch: amd64
+pkg: github.com/ze-software/ze/internal/plugins/vrrp/packet
+cpu: AMD EPYC 7351 16-Core Processor
+BenchmarkDecode-4                     	     300	        65.0 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEncode-4                     	     300	        55.0 ns/op	       0 B/op	       0 allocs/op
+PASS
+ok  	github.com/ze-software/ze/internal/plugins/vrrp/packet	0.010s
 `
 
 // TestAllocGateCeiling verifies AC-1: benchmark output within every registered
@@ -141,7 +183,19 @@ func TestParseAllocsPerOp(t *testing.T) {
 		"BenchmarkFilterModifyEgress":              6,
 		"BenchmarkFilterDispatch_ZeroAlloc":        0,
 		"BenchmarkCollapseAS4FastPath":             0,
+		"BenchmarkNewWireUpdate":                   0,
+		"BenchmarkWireUpdateEnsureParsed":          0,
 		"BenchmarkRecordAnswerRows":                0,
+		"BenchmarkAppendTextCommunity":             0,
+		"BenchmarkAppendTextAggregator":            0,
+		"BenchmarkAppendTextASPath":                0,
+		"BenchmarkSplitCIDR/ipv4":                  0,
+		"BenchmarkSplitCIDR/ipv6":                  0,
+		"BenchmarkBufferParseUpdLineBytes":         0,
+		"BenchmarkBufferParseUpdLineString":        0,
+		"BenchmarkRoundTrip":                       0,
+		"BenchmarkDecode":                          0,
+		"BenchmarkEncode":                          0,
 	}
 	if len(got) != len(want) {
 		t.Fatalf("parsed %d results, want %d: %+v", len(got), len(want), got)
