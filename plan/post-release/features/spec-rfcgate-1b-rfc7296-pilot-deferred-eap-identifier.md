@@ -8,8 +8,8 @@
 | Field | Value |
 |-------|-------|
 | Status | blocked |
-| Priority | P2 |
-| Release reason | Sender delivery is recorded; receiver strictness and the superseded diagnostic require evidence-based owner disposition. |
+| Priority | P3 |
+| Release reason | IPsec, IKE and EAP ship Experimental in the first release under the owner's scope rule, so this is post-release work. |
 | Scope | protocol |
 | Depends | - |
 | Phase | - |
