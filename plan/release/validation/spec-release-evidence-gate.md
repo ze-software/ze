@@ -112,6 +112,20 @@ belongs in the capable-host rerun; source membership is no claim that it passed.
   the tests and release-distribution.
 - Keep Docker mandatory and QEMU absence explicitly reported under AC-1/AC-6.
 
+## Existing Mechanisms (MANDATORY)
+
+The producers moved since the Current Behavior list above was written: the
+clean-clone runner is `internal/le/verify/evidence/evidence.go`, the perf chain
+`internal/le/perf/bench.go` and the VM suite list
+`internal/le/test/qemu/alltests.go` (read 2026-11-28).
+
+| Mechanism | Where (file + symbol, or page + section) | What it does today | This spec (extends, replaces, or does not apply, with the reason) |
+|-----------|------------------------------------------|--------------------|---------------------------------------------------------------------|
+| Clean-clone release-candidate verification | `internal/le/verify/evidence/evidence.go`, `Runner.Run` | Refuses a missing command or a dirty tree, then runs the clean-clone verification in Docker | Does not apply as the matrix: it stays as it is, beside the matrix, and is not counted as a substitute for it |
+| Perf evidence chain | `internal/le/perf/bench.go`, `Bench.EvidenceRecord` | Measures the ze DUT, appends the committed history and fails on a regression; it is what the retired `ze-evidence-perf-record` carried | Extends: the matrix's `perf` category runs it (AC-5) |
+| Linux VM functional population | `internal/le/test/qemu/alltests.go`, `vmSuites` | The functional suites `./le test qemu all` runs in the Linux VM, `static` among them | Extends: the `qemu` category and AC-9 read their population from it |
+| The retired Make loop | `internal/le/completeness_record_test.go`, `retiredProducers`, row `ze-evidence-release-verify` | Records the Make loop that re-entered make for the release categories as retired, not ported | Replaced, not revived: `./le verify release` composes the registered category actions natively |
+
 ## Data Flow (MANDATORY)
 
 The native matrix composes existing test runners and produces release evidence.
@@ -211,8 +225,16 @@ Run in this order (fast/no-infra first, slow/heavy last):
 | 7 | functional-extra | static + traffic + vpp + l2tp-wire | Platform deps |
 | 8 | perf | `ze-evidence-perf-record` | Docker |
 | 9 | qemu | `ze-qemu-integration-test` | QEMU |
-| 10 | vpp-deployment | `./le test deployment vpp` | Docker+privileged |
-| 11 | live | `ze-live-test` | Docker+internet |
+| 10 | live | `ze-live-test` | Docker+internet |
+
+The real-VPP category `vpp-deployment` (`./le test deployment vpp`), row 10 of
+this table until 2026-11-28, is not a first-release category: VPP is
+post-release (owner, 2026-11-28, voice-transcribed: "VPP is for post-release",
+"we do not have the time to complete VPP before the release"), so no real-VPP
+evidence holds the first release. The release that ships Ze's VPP adds it back
+to this matrix and to the stable set of `spec-release-distribution.md`
+together, owed by AC-23 of
+`plan/post-release/features/spec-vpp-embedded-runtime.md`.
 
 ### Phase 1: Native matrix wiring
 
@@ -230,7 +252,7 @@ Run in this order (fast/no-infra first, slow/heavy last):
 
 | Check | What to verify |
 |-------|---------------|
-| Completeness | All 11 categories wired, help entries added |
+| Completeness | All 10 categories wired, help entries added |
 | Correctness | Each category calls the right existing target |
 | Skip logic | ZE_RELEASE_SKIP comma-separated parsing works |
 | Preflight | Docker check is mandatory, QEMU is advisory |
@@ -322,9 +344,12 @@ Additional post-wave corrections:
   (./le arch tier check, ze-iface-resolution-check, ./le plugin boundary check,
   ./le config ports check, ze-platform-vet, ./le cli grammar, ...).
 - The evidence matrix categories predate wave-added heavy suites; the re-run should
-  fold in `./le test deployment vpp-iface` (`internal/le/integration/gates.go`) and the new
+  fold in the new
   functional `.ci` (as112-dot/doh, exabgp-bridge-internal, mcp-get-sse,
-  test/traffic 020-026) via their existing category targets.
+  test/traffic 020-026) via their existing category targets. This row also
+  named `./le test deployment vpp-iface` until 2026-11-28; that real-VPP run is
+  post-release with the `vpp-deployment` category (AC-22 and AC-23 of
+  `plan/post-release/features/spec-vpp-embedded-runtime.md`).
 
 Remaining work: restore the native matrix composition without changing the
 clean-clone contract, then run it on a capable host (Docker, QEMU and required
