@@ -12,7 +12,7 @@
 | Components | internal/plugins/trafficusage |
 | Real-path tests | test/plugin/traffic-usage-config.ci, test/plugin/trafficusage-external-refuses.ci, test/parse/traffic-usage.ci, test/parse/traffic-usage-invalid.ci |
 | Docs | docs/guide/traffic-usage.md |
-| Doc review | 2026-10-07: every source anchor resolves; the five ze_traffic_usage_* metrics and doctor-traffic-usage-ebpf exist in internal/plugins/trafficusage |
+| Doc review | 2026-11-28: Compared reconcileLocked and doctorFindings in internal/plugins/trafficusage with the guide’s attach outcomes and per-interface settings. The program returns TCX_NEXT to continue the traffic-control chain. |
 | Defect review | 2026-10-07: journal green-that-could-not-have-been-red.md and helper-bypassed-by-an-open-coded-copy.md rows name trafficusage; journal rows naming a Component, not each re-verified here: green-that-could-not-have-been-red.md:178, helper-bypassed-by-an-open-coded-copy.md:17 |
 | Extra criteria | supported: each journal row naming a Component re-verified as fixed or not a defect = none yet |
 

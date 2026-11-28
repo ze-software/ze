@@ -11,7 +11,7 @@
 | Components | internal/component/config/system, internal/plugins/update-cmd, internal/plugins/update-cmd/cmd/serve.go |
 | Real-path tests | test/ui/update-serve.ci |
 | Docs | docs/guide/self-update.md |
-| Doc review | 2026-10-07: selfupdate.go carries the FNV spread; the backend files named in the anchors exist |
+| Doc review | 2026-11-28: Compared backend selection in internal/component/config/system/backend_ze_distro.go and SHA-256, hard-link staging and rollback in selfupdate.go with the update guide. |
 | Defect review | 2026-10-07: open: plan/release/fixes/spec-selfupdate-manifest-authenticity.md (manifest not signed) |
 | Extra criteria | supported: functional tests for check and download and apply and rollback = none yet; supported: gokrazy A/B update proof = none yet |
 

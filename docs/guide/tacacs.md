@@ -7,11 +7,13 @@ device.
 
 ## What it does
 
-| Function | Status | Notes |
-|----------|--------|-------|
-| Authentication | Production | PAP login followed by shell-session authorization for profile assignment. RFC 8907 sections 5 and 9. |
-| Accounting | Production | START and STOP records for every entered command, including denied and unknown commands. |
-| Authorization | Production | `authorization true` enables per-command authorization. ERROR tries configured backups before local fallback; `strict-fallback true` denies when all servers are unavailable. |
+TACACS+ AAA is experimental.
+
+| Function | Behaviour |
+|----------|-----------|
+| Authentication | PAP login followed by shell-session authorization for profile assignment (RFC 8907 sections 5 and 9). |
+| Accounting | `accounting true` enables START and STOP records for every entered command, including denied and unknown commands. |
+| Authorization | `authorization true` enables per-command authorization. ERROR tries configured backups before local fallback. With `strict-fallback true`, Ze denies authorization when all servers are unavailable. |
 
 <!-- source: internal/component/tacacs/authenticator.go -- TacacsAuthenticator.Authenticate -->
 <!-- source: internal/component/tacacs/accounting.go -- TacacsAccountant.CommandStart/Stop -->

@@ -15,7 +15,7 @@
 | Interop | bgp/vrrp-mastership-keepalived, bgp/vrrp-v2-owner-keepalived |
 | RFCs | rfc9568, rfc3768 |
 | Docs | docs/guide/vrrp.md |
-| Doc review | 2026-10-07: every source anchor in the Description resolves to its file and symbol; ze_vrrp_state and ze_vrrp_transitions_total match internal/plugins/vrrp/telemetry.go |
+| Doc review | 2026-11-28: Checked required VRID, IPv4-only version 2, and owner priority in internal/plugins/vrrp/groups.go and compared the group syntax and accept-mode behaviour with the VRRP guide and acceptfilter.go. |
 | Defect review | 2026-10-07: plan/post-release/features/spec-vrrp-owner-arp-rfc-defects.md open; journal rows naming internal/plugins/vrrp taken as open |
 
 ## Description
