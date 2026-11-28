@@ -1,4 +1,4 @@
-// Design: docs/architecture/storage/zefs.md -- durable plugin state across restart
+// Design: docs/architecture/zefs-format.md -- Runtime state through statestore
 // Related: ../../../test/fixture/storage_tree_fixture.go -- storageStateRestart drives this probe
 
 // Package fakestate registers a test-only compiled-in plugin with an explicit
