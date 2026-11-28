@@ -11,7 +11,7 @@
 | Components | cmd/ze/ze_core_pipe.go, internal/component/command/pipe.go, internal/component/command/answer_shape.go |
 | Real-path tests | test/parse/resolve-dns-help.ci, test/parse/resolve-cymru-invalid.ci, test/parse/resolve-cymru-noargs.ci, test/ui/pipe-operators.ci, test/ui/pipe-local-command.ci, test/ui/monitor-ping-pipe-resolve-log.ci |
 | Docs | docs/guide/cli.md, docs/features/pipe-operators.generated.md |
-| Doc review | 2026-10-07: every source anchor resolves (runPipe, validateDeclaredShape refuses a resolve or origin pipe over an undeclared command via ShapeForCommand, RegisterAddressFields) |
+| Doc review | 2026-11-28: Checked runPipe in cmd/ze/ze_core_pipe.go and validateDeclaredShape and ProcessStandalonePipesChecked in internal/component/command/pipe.go. Command input uses the declared address fields, while standalone input has no command schema. |
 | Defect review | 2026-10-07: audit found no open immediate spec against the resolve CLI or the pipe layer; journal rows naming a Component, not each re-verified here: blanket-mechanism-hid-missing-cases.md:9, declared-format-contradicts-payload.md:25, declared-format-contradicts-payload.md:28, documentation-shows-config-the-parser-refuses.md:18, gate-excludes-part-of-its-population.md:141, green-that-could-not-have-been-red.md:238, guard-message-teaches-the-violation.md:11, silent-fall-through.md:55, silent-fall-through.md:62 |
 | Extra criteria | supported: a positive ze resolve answer per resolver against a mock = test/plugin/resolve-cymru-answer.ci; supported: each journal row naming a Component re-verified as fixed or not a defect = none yet |
 

@@ -14,7 +14,7 @@
 | Interop | bgp/rpki-frr, bgp/rtr-stayrtr |
 | RFCs | rfc8210, rfc6811 |
 | Docs | docs/guide/rpki.md |
-| Doc review | 2026-10-07: every source anchor in the Description resolves to its file and symbol; peer > group > global resolution is what rpki-per-peer-action.ci and rpki-group-action.ci assert |
+| Doc review | 2026-11-28: Checked per-leaf action selection in rpki_config.go and cache-change calls to originTracker.revalidate and aspaTracker.revalidate in rpki.go against the guide. |
 | Defect review | 2026-10-07: plan/release/fixes/spec-rpki-invalid-accepted-and-state-policy.md open; journal origin-rail disagreement row taken as open |
 | Extra criteria | supported: blackhole-exempt exempts agreed blackhole routes through the daemon = test/plugin/rpki-blackhole-exempt.ci |
 

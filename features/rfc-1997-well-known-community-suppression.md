@@ -13,7 +13,7 @@
 | Interop | bgp/bgp-wellknown-noexport-frr |
 | RFCs | rfc1997 |
 | Docs | docs/guide/bgp-policy.md |
-| Doc review | 2026-10-07: every source anchor in the Description resolves to its file and symbol; source-payload scan and treat-as-withdraw are what wellknown-no-export-withdraw-egress.ci asserts |
+| Doc review | 2026-11-28: Checked the two callers of scanWellKnownEgress in internal/component/bgp/reactor/forward_rs.go and reactor_api_forward.go. Both pass the original received payload before destination-specific permission checks. |
 | Defect review | 2026-10-07: no plan/immediate spec or journal row found naming the well-known community gate |
 
 ## Description
