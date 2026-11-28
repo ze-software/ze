@@ -16,7 +16,7 @@ Add the original access-neutral subscriber counters, dedicated per-session traff
 
 ## Source and Evidence
 
-Split from `plan/release/fixes/spec-subscriber-utilisation-has-no-operator-view.md` under the release-scope and spec-split rules in `ai/META-DECISIONS.md`. The complete original design, decisions, evidence and implementation history are preserved under Historical Combined Specification in `plan/release/fixes/spec-subscriber-utilisation-has-no-operator-view.md`. Read that history before design; no historical claim is freshly verified by this migration. The source lifecycle is retained on the original identity; this new work item begins as a skeleton, not an inferred readiness promotion.
+Split from `plan/post-release/features/spec-subscriber-utilisation-has-no-operator-view.md` under the release-scope and spec-split rules in `ai/META-DECISIONS.md`. The complete original design, decisions, evidence and implementation history are preserved under Historical Combined Specification in `plan/post-release/features/spec-subscriber-utilisation-has-no-operator-view.md`. Read that history before design; no historical claim is freshly verified by this migration. The source lifecycle is retained on the original identity; this new work item begins as a skeleton, not an inferred readiness promotion.
 
 ## Acceptance Criteria
 
@@ -38,10 +38,10 @@ The 2026-10-22 portfolio split changes planning ownership only. Status, existing
 
 | Work | Implementation owner |
 |------|----------------------|
-| Original AC-3 and original AC-6/AC-9 restricted to the existing session-id command; former phase 3 | `plan/release/fixes/spec-subscriber-utilisation-has-no-operator-view.md` |
+| Original AC-3 and original AC-6/AC-9 restricted to the existing session-id command; former phase 3 | `plan/post-release/features/spec-subscriber-utilisation-has-no-operator-view.md` |
 | Original AC-1/AC-2/AC-4/AC-5/AC-7/AC-8/AC-10 and AC-6/AC-9 on added surfaces; former phases 1/2/4/5/6 | `plan/post-release/features/spec-subscriber-traffic-additional-views.md` |
 
-Work assigned to `plan/release/fixes/spec-subscriber-utilisation-has-no-operator-view.md` is not performed or closed by this spec. Shared mechanisms are reused, not independently reimplemented. No feature is declared complete by the release repair or validation disposition.
+Work assigned to `plan/post-release/features/spec-subscriber-utilisation-has-no-operator-view.md` is not performed or closed by this spec. Shared mechanisms are reused, not independently reimplemented. No feature is declared complete by the release repair or validation disposition.
 
 ## Implementation Ownership
 

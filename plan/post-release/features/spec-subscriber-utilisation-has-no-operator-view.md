@@ -3,8 +3,8 @@
 | Field | Value |
 |-------|-------|
 | Status | design |
-| Priority | P1 |
-| Release reason | The existing per-session command must emit the traffic counters its help promises; new views are separate. |
+| Priority | P3 |
+| Release reason | L2TP and PPPoE subscribers ship Experimental in the first release under the owner's scope rule, so this is post-release work. |
 | Scope | cli |
 | Depends | plan/release/fixes/spec-pppoe-subscribers-produce-no-accounting-or-telemetry.md |
 | Phase | - |
@@ -31,7 +31,7 @@ The 2026-10-22 portfolio split changes planning ownership only. Status, existing
 
 | Work | Implementation owner |
 |------|----------------------|
-| Original AC-3 and original AC-6/AC-9 restricted to the existing session-id command; former phase 3 | `plan/release/fixes/spec-subscriber-utilisation-has-no-operator-view.md` |
+| Original AC-3 and original AC-6/AC-9 restricted to the existing session-id command; former phase 3 | `plan/post-release/features/spec-subscriber-utilisation-has-no-operator-view.md` |
 | Original AC-1/AC-2/AC-4/AC-5/AC-7/AC-8/AC-10 and AC-6/AC-9 on added surfaces; former phases 1/2/4/5/6 | `plan/post-release/features/spec-subscriber-traffic-additional-views.md` |
 
 Work assigned to `plan/post-release/features/spec-subscriber-traffic-additional-views.md` is not performed or closed by this spec. Implementation uses the original design constraints and evidence below only for this spec's owned behavior.
@@ -318,7 +318,7 @@ PPPoE subscribers is the dependency named above. This spec is the views.
 | 13 | Route metadata keys added/changed? | No | No route metadata |
 | 14 | Prometheus counters added/changed? | No | The dependency spec owns them |
 | 15 | Registered plugin, event type, send type, command, capability, or inventory changed? | Yes | A new command registers: `docs/guide/status.md` and the command inventory |
-| 16 | Any changed source file referenced by existing doc source anchors? | Yes | DERIVED: run `./le spec citation anchors spec plan/release/fixes/spec-subscriber-utilisation-has-no-operator-view.md` |
+| 16 | Any changed source file referenced by existing doc source anchors? | Yes | DERIVED: run `./le spec citation anchors spec plan/post-release/features/spec-subscriber-utilisation-has-no-operator-view.md` |
 | 17 | Existing docs show config/CLI/API examples for this area? | Yes | `docs/guide/l2tp.md` never documented `show l2tp session traffic`, and its examples are checked against the command tree |
 
 ### Implementation Steps
