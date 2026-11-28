@@ -4,8 +4,8 @@
 |-------|-------|
 | Status | ready |
 | Scope | protocol |
-| Priority | P1 |
-| Release reason | A LAC's unverified name becomes the subscriber's authenticated identity, an IPv4-only decline disables IPv6CP for good, and proxied PAP has no proof against a real PPP client |
+| Priority | P3 |
+| Release reason | L2TP ships Experimental in the first release under the owner's scope rule, so this is post-release work. |
 | RFC gaps | - |
 | Depends | - |
 | Phase | - |
