@@ -4,8 +4,8 @@
 |-------|-------|
 | Status | design |
 | Scope | plugin |
-| Priority | P1 |
-| Release reason | Fixes remaining shipped defects in policy-route `from/protocol` YANG model test coverage, policy-route empty wildcard `interface "*"` verification, firewall self-jump/cycle/base-chain jump validation, and 12 `test/firewall/firewall-*.ci` expectation placements. Its VPP part (the VPP firewall ACL binding 255-count wrap, AC-1) is post-release by the owner ruling of 2026-11-28 (`ai/META-DECISIONS.md`, Goal and scope) and lives in `plan/post-release/features/spec-firewall-vpp-apply-before-connect.md` |
+| Priority | P3 |
+| Release reason | Firewall and policy routing ship Experimental in the first release under the owner's scope rule, so this is post-release work. |
 | RFC gaps | - |
 | Depends | - |
 | Phase | - |

@@ -28,7 +28,7 @@ This spec owns three open items (four journal rows):
 - RSVP-TE refresh-period slew ratio (`adoptedRefreshPeriod`, `plan/journal/setting-changed-faster-than-its-consumer-allows.md` 2026-09-05): already owned by `plan/release/fixes/spec-rsvp-refresh-timing.md`; duplicate ownership removed here.
 - Network services plugins (flow export, DHCP/TFTP server, authoritative DNS, `resolve ping`): remain in `plan/release/fixes/spec-network-services-one-off-defects.md`.
 - Interface, netlink monitor, DHCP client, VPP tunnels, traffic control, and kernel MPLS egress pop: split into `plan/release/fixes/spec-network-services-1-iface-dataplane-defects.md`.
-- Firewall and policy-route defects: split into `plan/release/fixes/spec-network-services-2-firewall-policyroute-defects.md`.
+- Firewall and policy-route defects: split into `plan/post-release/features/spec-network-services-2-firewall-policyroute-defects.md`.
 
 ## Required Reading
 
