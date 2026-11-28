@@ -65,6 +65,7 @@ func TestRouteServerTransparencyStopsAtOrdinaryPeer(t *testing.T) {
 	source.RSClient, client.RSClient = true, true
 	client.ExportPolicy = libraryPolicy(t, libraryTestExportTreatments, libraryTypePreserveOpaque, routepolicy.FinalAccept)
 	peers := lowLiveRouter(t, source, client, ordinary)
+	installLiveNextHop(t, source.Address)
 	attrs := lowRSAttributes()
 	prefix := []byte{24, 203, 0, 114}
 	peers[0].send(t, message.PackTo(&message.Update{PathAttributes: attrs, NLRI: prefix}, nil))

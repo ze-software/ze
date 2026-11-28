@@ -69,7 +69,7 @@
     "rid": "RFC8654-5-4",
     "polarity": "positive",
     "unit": "internal/component/bgp/reactor/rfc8654_fatal_owner_order_test.go::TestRFC8654FatalLengthHoldsRouteOwnerUntilRecoveryAdmission",
-    "unit-sha": "6be0506bb17dd2c2",
+    "unit-sha": "a9fc4309ef9c1f9a",
     "claim-sha": "25a9b7c0b4ef05bc",
     "route": "revert",
     "producer": "internal/component/bgp/reactor/relay_recovery.go::admitRecovery",

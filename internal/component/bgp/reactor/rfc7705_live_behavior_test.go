@@ -22,6 +22,10 @@ import (
 	"github.com/ze-software/ze/internal/core/bgp/attribute"
 	"github.com/ze-software/ze/internal/core/bgp/capability"
 	"github.com/ze-software/ze/internal/core/bgp/ribevents"
+	"github.com/ze-software/ze/internal/core/family"
+	"github.com/ze-software/ze/internal/core/redistevents"
+	"github.com/ze-software/ze/internal/core/rib/igpcost"
+	"github.com/ze-software/ze/internal/core/rib/locrib"
 )
 
 // lowLivePeer owns one remote connection and its bounded wire capture. Cleanup
@@ -53,6 +57,24 @@ func lowLiveSettings(address string, local, remote uint32) *PeerSettings {
 		&capability.Multiprotocol{AFI: capability.AFIIPv4, SAFI: capability.SAFIUnicast},
 	}
 	return s
+}
+
+// installLiveNextHop supplies the interior host route ordinary selection needs
+// to advertise a received IPv4 route (RFC 4271 Section 9.1.2).
+func installLiveNextHop(t *testing.T, address netip.Addr) {
+	t.Helper()
+	loc := locrib.Default()
+	if loc == nil {
+		t.Fatal("the live router has no Loc-RIB")
+	}
+	t.Cleanup(redistevents.PreserveForTest())
+	protocol := redistevents.RegisterProtocol("live-next-hop-test")
+	prefix := netip.PrefixFrom(address, 32)
+	loc.Insert(family.IPv4Unicast, prefix, locrib.Path{Source: protocol, Metric: 1})
+	t.Cleanup(func() { loc.Remove(family.IPv4Unicast, prefix, protocol, 0) })
+	if !igpcost.Resolve(loc, address).Resolved {
+		t.Fatalf("the live Loc-RIB cannot resolve NEXT_HOP %s", address)
+	}
 }
 
 // lowLiveRouter uses the same server ownership and registered plugins as the
@@ -282,6 +304,7 @@ func TestRFC7705NoPrependInstalledAndAdvertised(t *testing.T) {
 	source.LoopAllowOwnAS = 1
 	dest := acceptingLiveSettings(t, "192.0.2.2", 65000, 65000)
 	peers := lowLiveRouter(t, source, dest)
+	installLiveNextHop(t, source.Address)
 	for i, path := range [][]byte{{2, 1, 0, 0, 0xfd, 0xea}, {2, 2, 0, 0, 0xfd, 0xea, 0, 0, 0xfd, 0xf2}} {
 		prefix := []byte{24, 203, 0, byte(113 + i)}
 		attrs := []byte{0x40, 1, 1, 0, 0x40, 2, byte(len(path))}

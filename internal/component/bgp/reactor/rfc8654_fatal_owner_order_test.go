@@ -127,8 +127,9 @@ func TestRFC8654FatalLengthHoldsRouteOwnerUntilRecoveryAdmission(t *testing.T) {
 			var enterOnce, releaseOnce sync.Once
 			unblock := func() { releaseOnce.Do(func() { close(release) }) }
 
+			var recipientKey netip.AddrPort
 			peers := extendedRecoveryPeersWithGate(t, withAlternate, func(key fwdKey, items []fwdItem) {
-				if armed.Load() {
+				if armed.Load() && key.peerAddr == recipientKey {
 					for i := range items {
 						if items[i].recovery != nil {
 							enterOnce.Do(func() { close(entered) })
@@ -143,6 +144,7 @@ func TestRFC8654FatalLengthHoldsRouteOwnerUntilRecoveryAdmission(t *testing.T) {
 			// cleanup releases any paused forward worker before stopAndWait.
 			t.Cleanup(unblock)
 			source, recipient := peers[0], peers[1]
+			recipientKey = recipient.peer.Settings().PeerKey()
 			var alternate *lowLivePeer
 			if withAlternate {
 				alternate = peers[2]

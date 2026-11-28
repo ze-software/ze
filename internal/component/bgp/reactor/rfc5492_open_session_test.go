@@ -317,7 +317,7 @@ func TestUnsupportedCapabilityNotificationPreservesOpenTuples(t *testing.T) {
 // RFC 5492 Section 5: "The Data field in the NOTIFICATION message MUST list the
 // set of capabilities that causes the speaker to send the message."
 // MUTATION: using the Multiprotocol tuple builder emits code 1 instead of 69.
-// RFC requirement: RFC5492-5-1 positive -- both OPEN paths preserve the causing ADD-PATH family's original direction and repeated capability grouping, including an exact 3771-byte NOTIFICATION from a legal extended OPEN.
+// RFC requirement: RFC5492-5-1 positive -- both OPEN paths preserve the causing family's advertised direction and grouping: a 27-byte refusal from the coalesced local OPEN and a 3771-byte refusal from a peer's repeated capability tuples.
 // RFC requirement: RFC5492-5-1 negative -- exact NOTIFICATION Data excludes the noncausing family and cannot substitute Multiprotocol tuples, reverse directions or inflate repeated family entries into separate oversized capability tuples.
 func TestUnsupportedAddPathNotificationPreservesFamilyTuples(t *testing.T) {
 	for _, rail := range []string{"handleOpen", "processOpen"} {
@@ -398,6 +398,25 @@ func TestUnsupportedAddPathNotificationPreservesFamilyTuples(t *testing.T) {
 						settings.RequiredAddPathFamilies = []capability.Family{familyIPv4Unicast}
 					}
 				})
+				if !refused {
+					// Required describes the proposal that reached the wire.
+					// The local encoder coalesces repeated ADD-PATH tuples.
+					localOpen, parseErr := message.UnpackOpen(conn.written()[message.HeaderLen:sent])
+					require.NoError(t, parseErr)
+					advertised, parseErr := capability.ParseFromOptionalParams(localOpen.OptionalParams, localOpen.ExtendedParams)
+					require.NoError(t, parseErr)
+					var addPath []*capability.AddPath
+					for _, c := range advertised {
+						if ap, ok := c.(*capability.AddPath); ok {
+							addPath = append(addPath, ap)
+						}
+					}
+					require.Len(t, addPath, 1)
+					require.Equal(t, []capability.AddPathFamily{
+						{AFI: capability.AFIIPv4, SAFI: capability.SAFIUnicast, Mode: capability.AddPathSend},
+						{AFI: capability.AFIIPv6, SAFI: capability.SAFIUnicast, Mode: capability.AddPathBoth},
+					}, addPath[0].Families)
+				}
 				wire := message.PackTo(peer, nil)
 				require.LessOrEqual(t, len(wire), 4096, "legal OPEN, no Extended Message negotiation")
 				require.NotPanics(t, func() {
@@ -412,12 +431,17 @@ func TestUnsupportedAddPathNotificationPreservesFamilyTuples(t *testing.T) {
 				})
 				require.ErrorIs(t, err, ErrInvalidState)
 				require.Equal(t, fsm.StateIdle, s.State())
-				// Exact complete NOTIFICATION: length 3771 (0x0ebb), type 3,
-				// OPEN Message Error / Unsupported Capability, grouped causing TLVs.
+				// Peer-refused tuples retain their original grouping. A missing
+				// local requirement contributes its single advertised IPv4 tuple.
+				length := []byte{0x0e, 0xbb}
+				if !refused {
+					length = []byte{0x00, 0x1b}
+					selected = []byte{69, 4, 0, 1, 1, 2}
+				}
 				want := append([]byte{
 					0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
 					0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
-					0x0e, 0xbb, 3, 2, 7,
+					length[0], length[1], 3, 2, 7,
 				}, selected...)
 				require.Equal(t, want, conn.written()[sent:])
 			})

@@ -14,7 +14,7 @@
     "rid": "RFC7947-2.2-1",
     "polarity": "negative",
     "unit": "internal/component/bgp/reactor/rfc7947_consumer_test.go::TestRouteServerTransparencyStopsAtOrdinaryPeer",
-    "unit-sha": "c08f6c65b1145c8e",
+    "unit-sha": "e0ff74b775da12cd",
     "claim-sha": "a1c44330cb337c21",
     "route": "revert",
     "producer": "internal/component/bgp/reactor/forward_body.go::forwardWire",
