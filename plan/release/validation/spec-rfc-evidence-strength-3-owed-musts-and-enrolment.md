@@ -6,7 +6,7 @@
 | Priority | P2 |
 | Release reason | Required evidence for shipped behavior or truthful release support claims; historical work and proof debts remain distinct. |
 | Scope | tooling |
-| Depends | `plan/release/validation/spec-rfc-evidence-strength-0-umbrella.md` (decision D-1); `plan/release/validation/spec-rfc-requirement-reattribution.md` (29 rows); `plan/release/validation/spec-ipsec-rfc9190.md` (33 rows); `plan/proposals/spec-fixit-dns-rfc1035-conformance.md` (2 rows) |
+| Depends | `plan/release/validation/spec-rfc-evidence-strength-0-umbrella.md` (decision D-1); `plan/release/validation/spec-rfc-requirement-reattribution.md` (29 rows); `plan/post-release/features/spec-ipsec-rfc9190.md` (33 rows); `plan/proposals/spec-fixit-dns-rfc1035-conformance.md` (2 rows) |
 | Phase | - |
 | Handoff | - |
 | Updated | 2026-09-24 |
@@ -26,7 +26,7 @@ come from "Coverage by RFC" in `ai/RFC-REQUIREMENTS.md`, rendered by `renderRoll
 |------|-------------|----------------|-----------|-------------------|
 | rfc6514 | 133 | ze | out-of-scope (owner, 2026-09-01) | D-1: stays a disclosed gap unless the owner changes the ruling |
 | rfc8362 | 37 | ze | out-of-scope (owner, 2026-09-01) | D-1: same |
-| rfc9190 | 33 (26 no test, 7 one polarity) | ze | backlog | `plan/release/validation/spec-ipsec-rfc9190.md` (in-progress) |
+| rfc9190 | 33 (26 no test, 7 one polarity) | ze | backlog | `plan/post-release/features/spec-ipsec-rfc9190.md` (in-progress) |
 | rfc9582 | 22 | third-party | enrolled, out of count | `plan/release/validation/spec-rfc-requirement-reattribution.md` (skeleton) |
 | rfc7627 | 17 | third-party | backlog, superseded by RFC 9846 | this spec |
 | draft-ietf-sidrops-8210bis | 7 | ze | backlog | `plan/release/validation/spec-rfc-requirement-reattribution.md` |

@@ -144,7 +144,7 @@ owner called them later phases and the release can go out without them.
 | `plan/release/validation/spec-followup-rfc-enrollment.md` | Owns the enrolment programme. Child 3 closes the enrolment items this umbrella names and repoints that spec's rows to child 3 |
 | `plan/release/validation/spec-rfcgate-6-supported-extraction-signoff.md` | Signs first walks. Child 4 is a SECOND walk of already-signed stems and must not re-sign a stem that spec still walks |
 | `plan/release/validation/spec-rfc-requirement-reattribution.md` | Owns the rfc9582 to draft-ietf-sidrops-8210bis move. Child 3 depends on it for 29 of the 257 rows |
-| `plan/release/validation/spec-ipsec-rfc9190.md` | Owns the rfc9190 implementation behind 33 of the 257 rows |
+| `plan/post-release/features/spec-ipsec-rfc9190.md` | Owns the rfc9190 implementation behind 33 of the 257 rows |
 | `plan/proposals/spec-fixit-dns-rfc1035-conformance.md` | Owns the 2 rfc1035 rows |
 | `plan/post-release/engineering/spec-rfcgate-5-should-level.md` | Waits on MUST-level completion. Nothing here moves it |
 | `plan/post-release/engineering/spec-improve-4-conformance-fixtures.md` | File-driven protocol fixtures. Child 5 decides whether an external suite reuses that format |

@@ -3,8 +3,8 @@
 | Field | Value |
 |-------|-------|
 | Status | ready |
-| Priority | P2 |
-| Release reason | The spec explicitly retains pre-release RFC 9190 evidence after implementation; historical implementation prose is not a new feature commission. |
+| Priority | P3 |
+| Release reason | IPsec, IKE and EAP ship Experimental in the first release under the owner's scope rule, so this is post-release work. |
 | Scope | protocol |
 | Depends | - |
 | Phase | 8/8 |
