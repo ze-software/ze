@@ -35,7 +35,7 @@ func TestAGuestOnlyTestRunsInZeSystem(t *testing.T) {
 	steps.kernel = func(string) (string, error) { return "/cache/runtime/vmlinuz", nil }
 	runner := &repoRunner{tree: tree, toolchain: toolchain, prepared: true,
 		set:        testfunctional.BinarySet{Dir: set},
-		needsGuest: func(string) (bool, error) { return true, nil },
+		placeCI:    func(string) (ciPlacement, error) { return ciPlacement{guest: true}, nil },
 		guestSteps: steps}
 	seen, err := runner.run("test/policy/gated.ci")
 	if err != nil {
@@ -70,7 +70,7 @@ func TestAGuestItemRefusesWithoutARuntimeKernel(t *testing.T) {
 	steps := fakeGuestSteps(t, tree, &guestBuilds{})
 	steps.kernel = func(string) (string, error) { return "", errors.New("no kernel here") }
 	runner := &repoRunner{tree: tree, toolchain: toolchain, prepared: true,
-		needsGuest: func(string) (bool, error) { return true, nil },
+		placeCI:    func(string) (ciPlacement, error) { return ciPlacement{guest: true}, nil },
 		guestSteps: steps}
 	_, err = runner.run("test/policy/gated.ci")
 	if err == nil || !strings.Contains(err.Error(), "no kernel here") {

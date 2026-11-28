@@ -63,7 +63,7 @@ func TestRepoRunnerPreflightChecksOnlyAHostCI(t *testing.T) {
 			calls := 0
 			tree := t.TempDir()
 			runner := &repoRunner{tree: tree, guestSteps: fakeGuestSteps(t, tree, &guestBuilds{}),
-				needsGuest: func(string) (bool, error) { return tc.guest, nil },
+				placeCI: func(string) (ciPlacement, error) { return ciPlacement{guest: tc.guest}, nil },
 				hostReady: func() error {
 					calls++
 					return missing
@@ -87,9 +87,9 @@ func TestRepoRunnerPreflightChecksOnlyAHostCI(t *testing.T) {
 func TestRepoRunnerPreflightPropagatesProbeFailure(t *testing.T) {
 	uncertain := errors.New("capability probe: cannot read /proc/self/status")
 	runner := &repoRunner{
-		tree:       t.TempDir(),
-		needsGuest: func(string) (bool, error) { return false, uncertain },
-		hostReady:  func() error { t.Error("unknown capability reached host preflight"); return nil },
+		tree:      t.TempDir(),
+		placeCI:   func(string) (ciPlacement, error) { return ciPlacement{guest: false}, uncertain },
+		hostReady: func() error { t.Error("unknown capability reached host preflight"); return nil },
 	}
 	if err := runner.preflight([]string{"test/plugin/uncertain.ci"}); !errors.Is(err, uncertain) {
 		t.Fatalf("probe failure lost: %v", err)

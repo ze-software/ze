@@ -36,7 +36,6 @@ import (
 	"github.com/ze-software/ze/internal/le/setup"
 	testfunctional "github.com/ze-software/ze/internal/le/test/functional"
 	testqemu "github.com/ze-software/ze/internal/le/test/qemu"
-	testrunner "github.com/ze-software/ze/internal/test/runner"
 )
 
 // itemRunDeadline bounds one item's run. An expired deadline is an error, never
@@ -97,7 +96,7 @@ func RecordRun(tree, id string) (RunRecord, error) {
 	if err != nil {
 		return RunRecord{}, err
 	}
-	runner := &repoRunner{tree: tree, toolchain: toolchain, needsGuest: testrunner.NeedsGuest,
+	runner := &repoRunner{tree: tree, toolchain: toolchain, placeCI: placeFeatureCI(toolchain), buildVariant: testfunctional.PrepareVariant,
 		hostReady: setup.FunctionalHostPreflight}
 	defer runner.release()
 
@@ -356,9 +355,10 @@ type repoRunner struct {
 	toolchain gotoolchain.Toolchain
 	set       testfunctional.BinarySet
 	prepared  bool
-	// needsGuest is the runner's own answer to "does this host skip that .ci
-	// because its home is the QEMU guest" (runner.NeedsGuest).
-	needsGuest func(path string) (bool, error)
+	// placeCI reads host eligibility and build-tag requirements from the parsed case.
+	placeCI      func(path string) (ciPlacement, error)
+	buildVariant func(gotoolchain.Toolchain, string, string) (testfunctional.BinarySet, error)
+	variants     map[variantKey]testfunctional.BinarySet
 	// guest is the one build of the guest route this run made (guestReady),
 	// nil until then.
 	guest *guestBuild
@@ -374,10 +374,11 @@ type repoRunner struct {
 // binds the loopback addresses the preflight checks, so a Go test, an editor
 // test and a .ci whose home is the QEMU guest never consult it. When any item
 // is a .ci whose home is the guest, it then builds the guest route once
-// (guestReady), so every guest test of the run judges that one build of the
+// (guestReady), so each guest case judges the binary set prepared for its declared tags from the
 // tree and a build that fails refuses before the first item runs.
 func (r *repoRunner) preflight(items []string) error {
-	host, guest := false, false
+	var guests []ciPlacement
+	host := false
 	for _, item := range items {
 		file, _, named := strings.Cut(item, goTestSeparator)
 		if named {
@@ -386,12 +387,12 @@ func (r *repoRunner) preflight(items []string) error {
 		if path.Ext(file) != ciSuffix {
 			continue
 		}
-		inGuest, err := r.needsGuest(filepath.Join(r.tree, file))
+		plan, err := r.placeCI(filepath.Join(r.tree, file))
 		if err != nil {
 			return err
 		}
-		if inGuest {
-			guest = true
+		if plan.guest {
+			guests = append(guests, plan)
 			continue
 		}
 		host = true
@@ -401,8 +402,8 @@ func (r *repoRunner) preflight(items []string) error {
 			return err
 		}
 	}
-	if guest {
-		if _, err := r.guestReady(); err != nil {
+	for _, plan := range guests {
+		if _, _, err := r.guestSet(plan); err != nil {
 			return err
 		}
 	}
@@ -424,17 +425,22 @@ func (r *repoRunner) run(item string) (observation, error) {
 	if err := r.prepare(); err != nil {
 		return observation{}, err
 	}
+	set := r.set
 	if path.Ext(file) == ciSuffix {
-		guest, err := r.needsGuest(filepath.Join(r.tree, file))
+		plan, err := r.placeCI(filepath.Join(r.tree, file))
 		if err != nil {
 			return observation{}, err
 		}
-		if guest {
-			return r.runInGuest(file)
+		if plan.guest {
+			return r.runInGuest(file, plan)
+		}
+		set, err = r.caseSet(plan, r.set, "", "")
+		if err != nil {
+			return observation{}, err
 		}
 	}
-	argv := runner.argv(filepath.Join(r.set.Dir, testfunctional.LE))
-	return r.exec(argv, r.set.Environment(r.toolchain), itemRunDeadline)
+	argv := runner.argv(filepath.Join(set.Dir, testfunctional.LE))
+	return r.exec(argv, set.Environment(r.toolchain), itemRunDeadline)
 }
 
 // prepare builds the isolated host set once, on the first functional item.
@@ -458,8 +464,8 @@ func (r *repoRunner) prepare() error {
 // guest-le and image so the boot builds nothing from the working tree. The
 // observation is the guest runner's own output, so the test's own PASS line is
 // still what observedPass looks for.
-func (r *repoRunner) runInGuest(file string) (observation, error) {
-	build, err := r.guestReady()
+func (r *repoRunner) runInGuest(file string, plan ciPlacement) (observation, error) {
+	build, binaries, err := r.guestSet(plan)
 	if err != nil {
 		return observation{}, err
 	}
@@ -470,7 +476,7 @@ func (r *repoRunner) runInGuest(file string) (observation, error) {
 	argv := []string{filepath.Join(r.set.Dir, testfunctional.LE), "test", "qemu", "docker-lab",
 		"kernel", build.kernel, testqemu.KeywordImage, build.image, testqemu.KeywordHarness,
 		testqemu.KeywordGuestLe, le, "timeout", guestCommandTimeout,
-		"command", testqemu.OneCICommandWith(le, filepath.ToSlash(build.binaries), file)}
+		"command", testqemu.OneCICommandWith(le, filepath.ToSlash(binaries), file)}
 	seen, err := r.exec(argv, r.set.Environment(r.toolchain), guestRunDeadline)
 	if err != nil {
 		return observation{}, errors.New("the QEMU guest route (`le test qemu docker-lab`): " + err.Error())
@@ -484,6 +490,9 @@ func (r *repoRunner) runInGuest(file string) (observation, error) {
 }
 
 func (r *repoRunner) release() {
+	for _, set := range r.variants {
+		testfunctional.Release(set)
+	}
 	if r.prepared {
 		testfunctional.Release(r.set)
 	}

@@ -368,8 +368,45 @@ func Prepare(tc gotoolchain.Toolchain, label string) (BinarySet, error) {
 	if err != nil {
 		return BinarySet{}, err
 	}
+	return prepareHostSet(tc, root, remove)
+}
+
+// PrepareVariant builds the usual functional set with a case's selected tag
+// set. Each variant owns a fresh directory even in canonical or named mode.
+// A guest uses its existing le and runs the usual cross-built daemons.
+func PrepareVariant(tc gotoolchain.Toolchain, guestParent, guestArch string) (BinarySet, error) {
+	parent := guestParent
+	if guestArch == "" {
+		dir, err := scratchDir(tc.Root)
+		if err != nil {
+			return BinarySet{}, err
+		}
+		parent = dir
+	}
+	if err := os.MkdirAll(parent, 0o750); err != nil {
+		return BinarySet{}, err
+	}
+	root, err := os.MkdirTemp(parent, "feature-testbin-")
+	if err != nil {
+		return BinarySet{}, err
+	}
+	if guestArch == "" {
+		return prepareHostSet(tc, root, true)
+	}
+	binaries := filepath.Join(root, "bin")
+	if err := PrepareGuest(tc, binaries, guestArch); err != nil {
+		removeTree(root)
+		return BinarySet{}, err
+	}
+	return BinarySet{Dir: binaries, Remove: true}, nil
+}
+
+func prepareHostSet(tc gotoolchain.Toolchain, root string, remove bool) (BinarySet, error) {
 	binaries := filepath.Join(root, "bin")
 	if err := os.MkdirAll(binaries, 0o750); err != nil {
+		if remove {
+			removeTree(root)
+		}
 		return BinarySet{}, err
 	}
 

@@ -59,6 +59,23 @@ type buildTagRequirement struct {
 	state buildTagState
 }
 
+// DUTTagChanges answers the changes a build of the selected daemon needs
+// for this case. The suite still admits the built artifact by its metadata.
+func (r *Record) DUTTagChanges(current []string) (enable, disable []string) {
+	for _, requirement := range r.buildTags {
+		present := slices.Contains(current, requirement.name)
+		if requirement.state == buildTagPresent && !present {
+			enable = append(enable, requirement.name)
+		}
+		if requirement.state == buildTagAbsent && present {
+			disable = append(disable, requirement.name)
+		}
+	}
+	slices.Sort(enable)
+	slices.Sort(disable)
+	return enable, disable
+}
+
 // parseOptionNeedsBuildTag binds the declaration vocabulary to the manifest
 // above this actual CI file, rather than the runner's working directory.
 func parseOptionNeedsBuildTag(record *Record, ciFile string, kv map[string]string) error {

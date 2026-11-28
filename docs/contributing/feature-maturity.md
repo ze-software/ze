@@ -141,6 +141,14 @@ untracked but never ignored, each hashed as it is on disk; on a clean checkout
 it equals `git rev-parse HEAD:<dir>`. A record written before interop runs were
 recorded has no `interop` key and reads as no scenario run.
 
+A case with `option=needs-build-tag` runs against the normal daemon when its
+tags already match. If the case needs a tag added or omitted, feature run
+builds a separate functional binary set for those tags. Cases that need the
+same changes share a set on the same host or guest. The suite checks the built
+daemon's own tag metadata before it runs the case.
+<!-- source: internal/le/feature/recordrun_buildtags.go -- placeFeatureCI, repoRunner.caseSet, repoRunner.guestSet -->
+<!-- test: internal/le/feature/recordrun_buildtags_test.go TestFeatureRunChoosesDUTFromCaseBuildTags -->
+
 `./le feature run feature <id>` is the writer. It runs each real-path
 item through the repository's own runner, `go test -run ^Name$ -v` for a Go test
 and the runner `runnerOf` answers for a `.ci` or `.et`, over an isolated binary
@@ -159,9 +167,8 @@ kernel. A build that fails refuses the run before any item. Each such test then
 runs `le test qemu docker-lab kernel <vmlinuz> image <image> harness guest-le
 <guest le> ... command '<guest le> test qemu all test <path>'`, which runs that
 one test through the suite `test qemu all` gives its directory,
-network-namespace preparation included, and builds nothing: every guest test
-of one run judges the one build the run made, never a build of the working
-tree as other sessions left it at that test's moment. Before each boot feature
+network-namespace preparation included, and builds nothing: each guest test uses the binary set prepared for its declared tags before the
+first test ran. Before each boot feature
 run reads the le's digest again; a le that is gone or holds other bytes
 (another `le feature run` builds into the same directory) refuses the run,
 naming the path and the fix: run one `./le feature run` at a time, then run it

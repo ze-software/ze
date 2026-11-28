@@ -72,7 +72,7 @@ func TestAGuestOnlyTestRunsInTheQEMUGuest(t *testing.T) {
 	for _, guest := range []bool{true, false} {
 		tree := t.TempDir()
 		runner := &repoRunner{tree: tree, toolchain: toolchain, prepared: true, set: set,
-			needsGuest: func(string) (bool, error) { return guest, nil },
+			placeCI:    func(string) (ciPlacement, error) { return ciPlacement{guest: guest}, nil },
 			guestSteps: fakeGuestSteps(t, tree, &guestBuilds{})}
 		seen, err := runner.run("test/policy/gated.ci")
 		if err != nil {
@@ -102,7 +102,7 @@ func TestAFeatureRunBuildsTheGuestRouteOnce(t *testing.T) {
 	tree := t.TempDir()
 	counted := &guestBuilds{}
 	runner := &repoRunner{tree: tree, toolchain: repoToolchain(t), prepared: true, set: echoSet(t),
-		needsGuest: func(string) (bool, error) { return true, nil },
+		placeCI:    func(string) (ciPlacement, error) { return ciPlacement{guest: true}, nil },
 		hostReady:  func() error { t.Error("a guest-only run consulted the host preflight"); return nil },
 		guestSteps: fakeGuestSteps(t, tree, counted)}
 	items := []string{"test/policy/a.ci", "test/policy/b.ci", "test/policy/c.ci"}
@@ -139,7 +139,7 @@ func TestAFeatureRunRefusesAGuestLeReplacedSinceItsBuild(t *testing.T) {
 		t.Run(change, func(t *testing.T) {
 			tree := t.TempDir()
 			runner := &repoRunner{tree: tree, toolchain: repoToolchain(t), prepared: true, set: echoSet(t),
-				needsGuest: func(string) (bool, error) { return true, nil },
+				placeCI:    func(string) (ciPlacement, error) { return ciPlacement{guest: true}, nil },
 				guestSteps: fakeGuestSteps(t, tree, &guestBuilds{})}
 			if err := runner.preflight([]string{"test/policy/a.ci"}); err != nil {
 				t.Fatal(err)

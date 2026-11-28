@@ -6,7 +6,6 @@ package runner
 import (
 	"errors"
 	"fmt"
-	"path/filepath"
 	"slices"
 	"strings"
 
@@ -412,15 +411,15 @@ func applyNetnsLinkGate(r *Record) {
 // it too, and its only home is an unprivileged Linux host.
 // A probe failure returns an error, not a placement decision.
 func NeedsGuest(path string) (bool, error) {
-	record, err := NewEncodingTests(filepath.Dir(path)).parseAndAdd(path)
+	record, err := ParseCIFile(path)
 	if err != nil {
 		return false, err
 	}
-	if !record.NeedsLinux {
-		return false, nil
-	}
-	if len(record.LacksCaps) > 0 {
-		return false, nil
-	}
-	return record.SkipReason != "", nil
+	return record.NeedsGuest(), nil
+}
+
+// NeedsGuest reports the guest placement of a parsed record, including its
+// host capability decision. A lacks-caps case must run on an unprivileged host.
+func (record *Record) NeedsGuest() bool {
+	return record.NeedsLinux && len(record.LacksCaps) == 0 && record.SkipReason != ""
 }
