@@ -3,8 +3,8 @@
 | Field | Value |
 |-------|-------|
 | Status | design |
-| Priority | P1 |
-| Release reason | Accepted OSPF timed windows must change Router-LSA behavior for their configured duration. |
+| Priority | P3 |
+| Release reason | OSPF ships Experimental in the first release under the owner's scope rule, so this is post-release work. |
 | Scope | protocol |
 | Depends | - |
 | Phase | - |
@@ -125,7 +125,7 @@ Each row below was verified at its producer on 2026-11-26.
 
 ## Design documents
 
-Derived by `./le spec design documents spec plan/release/fixes/spec-ospf-max-metric-startup-shutdown-windows.md` on 2026-11-26 (20 design pages, 17 decision rows).
+Derived by `./le spec design documents spec plan/post-release/features/spec-ospf-max-metric-startup-shutdown-windows.md` on 2026-11-26 (20 design pages, 17 decision rows).
 
 | Document | Section | Derived from | Binding statement | Verdict | How this design stands against it |
 |----------|---------|--------------|-------------------|---------|-----------------------------------|
@@ -526,7 +526,7 @@ none
 | Startup window, refusal & doctor unit tests | Main thread runs `./le test unit pkg path ./internal/plugins/ospf/ run 'MaxMetric|ShowSummaryStartup|DoctorConfigSanity|DoctorDrainOnShutdown|OnConfigureLogsDoctorCode'` |
 | Functional tests | Main thread runs `./le test ospf` covering `ospf-max-metric-startup.ci`, `ospf-drain-on-shutdown-refused.ci`, and unchanged `ospf-show.ci` |
 | Interop scenario | Main thread runs `INTEROP_SCENARIO=ospf-max-metric-startup-frr ./le test integration interop` green, plus both discrimination reds recorded |
-| Docs & anchors | `./le spec citation anchors spec plan/release/fixes/spec-ospf-max-metric-startup-shutdown-windows.md` and `./le doc check all` clean |
+| Docs & anchors | `./le spec citation anchors spec plan/post-release/features/spec-ospf-max-metric-startup-shutdown-windows.md` and `./le doc check all` clean |
 
 ### Security Review Checklist
 
@@ -660,4 +660,4 @@ For this spec: `maxMetricActiveLocked` quotes RFC 6987 Section 2 ("router X anno
 - [ ] `/ze-review` gate clean, recorded via `internal/le/spec/review.go`
 - [ ] Any lesson routed to its governing surface under `ai/rules/planning.md`; no lesson artifact created merely for closure
 - [ ] **Commit A:** code + tests + docs + edited spec + any journal rows owed by the work
-- [ ] **Commit B:** `remove plan/release/fixes/spec-ospf-max-metric-startup-shutdown-windows.md` only, in the same `./le commit create` script (commit A preserves the spec in history)
+- [ ] **Commit B:** `remove plan/post-release/features/spec-ospf-max-metric-startup-shutdown-windows.md` only, in the same `./le commit create` script (commit A preserves the spec in history)
