@@ -127,11 +127,11 @@ Each finding should include:
 
 | Mechanism | Where (file + symbol, or page + section) | What it does today | This spec (extends, replaces, or does not apply, with the reason) |
 |-----------|------------------------------------------|--------------------|-------------------------------------------------------------------|
-| The generated composition root | `internal/component/plugin/all/all.go`, written by `./le plugin imports update` | Blank-imports every internal plugin and schema package, so each registers from its own `init()` | Extends: the inventory reads the registered set it links rather than a hand-kept list |
-| The plugin registry | `internal/component/plugin/registry/registry.go`, `Register` and `Names` | Holds every plugin's `Registration` and answers the registered names | Extends: plugin and component rows are taken from what it holds |
-| The command surface predicate | `internal/component/command/surface.go`, `AnswerSurface` | Decides which surfaces (CLI, SSH, web, REST, gRPC, MCP) offer each registered command | Extends: the per-surface command rows read it, and keep no surface list of their own |
+| The generated composition root | `internal/component/plugin/all/all.go`, written by `./le plugin imports update` | Blank-imports every internal plugin and schema package, so each registers from its own `init()` | Extends: the hand-written Release Surface Matrix is checked against the set it links |
+| The plugin registry | `internal/component/plugin/registry/registry.go`, `Register` and `Names` | Holds every plugin's `Registration` and answers the registered names | Extends: the matrix's plugin and component rows are checked against what it holds |
+| The command surface predicate | `internal/component/command/surface.go`, `AnswerSurface` | Decides which surfaces (CLI, SSH, web, REST, gRPC, MCP) offer each registered command | Extends: the matrix's per-surface command rows are checked against its answers |
 | The compile-out declaration | `feature-gates.txt` | The one list of features a build can drop, with their tags | Extends: an optional surface's row names the gate that removes it |
-| The functional suite table | `internal/le/test/functional/suites.go`, `Gating` | The suites the gating functional run executes, in order; the others run only when named | Extends: the test and evidence rows take their suite membership from it |
+| The functional suite table | `internal/le/test/functional/suites.go`, `Gating` | The suites the gating functional run executes, in order; the others run only when named | Extends: the matrix's test and evidence rows are checked against its suite membership |
 
 ## Data Flow (MANDATORY)
 

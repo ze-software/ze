@@ -28,7 +28,7 @@ tunnel.
 `internal/plugins/iface/netlink/tunnel_linux.go` writes `link.Ttl = spec.TTL`
 for each of the three kinds. On the VPP backend it does not, and the refusal for
 that case has landed. Commit `d4a3b84f21` put `ze:backend "kernel"` on the three
-leaves, so `validateBackendFeatures` (`internal/component/config/backend_gate.go`) refuses
+leaves, so the data-plane verdict `refuseDataPlaneMismatches` (`internal/component/config/dataplane_verdict.go`) refuses
 a VPP-backed tunnel that names any `ttl` value, and names the leaf path, the
 active backend, and the backends that implement it. The accepted-and-ignored
 half of the defect is therefore closed, and what remains is that the leaf does
@@ -70,8 +70,8 @@ a VPP API change and a binapi regeneration that Ze does not control.
 The operator-facing half is already closed. `d4a3b84f21` annotates the three
 `ttl` leaves `ze:backend "kernel"`, so a commit that names a `ttl` on a
 vpp-backed tunnel is refused rather than silently dropped, which is what
-`validateBackendFeatures` (`internal/component/config/backend_gate.go`) exists
-for. An operator now meets a message instead of a silent no-op.
+the walk of `ze:backend` annotations (`walkBackendFeaturesTree`,
+`internal/component/config/backend_gate.go`) exists for. An operator now meets a message instead of a silent no-op.
 
 That left this spec holding only the parity the owner declined, so it was
 parked at `deferred` until 2026-11-28. It also no longer passes the `plan/immediate/` test, since
@@ -134,7 +134,7 @@ returns the existing index.
 |-----------|------------------------------------------|--------------------|-------------------------------------------------------------------|
 | The VPP backend's name map | `internal/plugins/iface/vpp/naming.go`, `nameMap.lookupIndex`, `nameMap.Remove` | Holds the forward (Ze name to VPP interface index) and reverse entries of every interface the VPP backend created | Extends: AC-1 has the GRE, IPIP and VXLAN creates call `lookupIndex` first, and their delete call `Remove` |
 | The idempotent WireGuard create | `internal/plugins/iface/vpp/wireguard.go`, `ensureWireguardInterface` | Returns the existing index when `lookupIndex` already holds the name, and creates nothing | Extends: AC-1 gives the three tunnel creates the same shape, rather than a second existence check |
-| The commit-time backend feature gate | `internal/component/config/backend_gate.go`, `validateBackendFeatures`, over the `ze:backend "kernel"` annotations of the `ttl` leaves in `internal/component/iface/yang/ze-iface-conf.yang` (`docs/architecture/core-design.md`, section 14a) | Refuses a VPP-backed tunnel config that names a `ttl`, with the leaf path and the backends that implement it | Does not apply to AC-1. It stays the answer to the TTL parity, which the owner declined on 2026-09-06 |
+| The commit-time backend feature gate | `internal/component/config/dataplane_verdict.go`, `refuseDataPlaneMismatches` (called from `loader.go` and `plugin_verify.go`), whose `evaluateBackendFeatureWalkEntries` runs `walkBackendFeaturesTree` (`backend_gate.go`) over the `ze:backend "kernel"` annotations of the `ttl` leaves in `internal/component/iface/yang/ze-iface-conf.yang` (`docs/architecture/core-design.md`, section 14a) | Refuses a VPP-backed tunnel config that names a `ttl`, with the leaf path and the backends that implement it | Does not apply to AC-1. It stays the answer to the TTL parity, which the owner declined on 2026-09-06 |
 
 ## Data Flow (MANDATORY - see `ai/rules/architecture.md`)
 
