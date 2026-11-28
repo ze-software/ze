@@ -3,8 +3,8 @@
 | Field | Value |
 |-------|-------|
 | Status | blocked |
-| Priority | P2 |
-| Release reason | Published DNS support and inherited weak verdicts concern shipped behavior independently of unresolved zone-transfer expansion. |
+| Priority | P3 |
+| Release reason | DNS ships Experimental in the first release under the owner's scope rule, so this is post-release work. |
 | Scope | protocol |
 | Depends | - |
 | Phase | - |
@@ -46,7 +46,7 @@ This ownership split preserves the original obligations and evidence. Migration 
 |---|---|
 | Owner decision on zone-transfer applicability, WP-4/AC-11..14 if selected, aggregate enrollment AC-23..25; no permission to start. | `plan/proposals/spec-fixit-dns-rfc1035-conformance.md` |
 | WP-DNSSEC / AC-27 only; trust-anchor and unsigned-answer design remains paused. | `plan/post-release/features/spec-firewall-dnssec-membership-validation.md` |
-| Existing-behavior AC-1..10 excluding void5/7, AC-15..22, published claims AC-26, weak proof AC-28. | `plan/release/validation/spec-dns-existing-support-proof.md` |
+| Existing-behavior AC-1..10 excluding void5/7, AC-15..22, published claims AC-26, weak proof AC-28. | `plan/post-release/features/spec-dns-existing-support-proof.md` |
 
 ## Work Not Done
 

@@ -4,8 +4,8 @@
 |-------|-------|
 | Status | skeleton |
 | Scope | plugin |
-| Priority | P1 |
-| Release reason | Every policy-route edit drops all policy steering for the length of the apply, and renumbers the marks, tables and rule priorities of policies the operator did not touch: reload correctness of a shipped feature. |
+| Priority | P3 |
+| Release reason | Policy routing ships Experimental in the first release under the owner's scope rule, so this is post-release work. |
 | RFC gaps | - |
 | Depends | - |
 | Phase | - |

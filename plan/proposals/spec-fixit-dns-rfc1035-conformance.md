@@ -36,14 +36,14 @@ AC-23..25 aggregate the feature decision and the release proof child; they do no
 |---|---|
 | Owner decision on zone-transfer applicability, WP-4/AC-11..14 if selected, aggregate enrollment AC-23..25; no permission to start. | `plan/proposals/spec-fixit-dns-rfc1035-conformance.md` |
 | WP-DNSSEC / AC-27 only; trust-anchor and unsigned-answer design remains paused. | `plan/post-release/features/spec-firewall-dnssec-membership-validation.md` |
-| Existing-behavior AC-1..10 excluding void5/7, AC-15..22, published claims AC-26, weak proof AC-28. | `plan/release/validation/spec-dns-existing-support-proof.md` |
+| Existing-behavior AC-1..10 excluding void5/7, AC-15..22, published claims AC-26, weak proof AC-28. | `plan/post-release/features/spec-dns-existing-support-proof.md` |
 
 ## Work Not Done
 
 | Scope | Current owner |
 |---|---|
 | WP-DNSSEC / AC-27 only; trust-anchor and unsigned-answer design remains paused. | `plan/post-release/features/spec-firewall-dnssec-membership-validation.md` |
-| Existing-behavior AC-1..10 excluding void5/7, AC-15..22, published claims AC-26, weak proof AC-28. | `plan/release/validation/spec-dns-existing-support-proof.md` |
+| Existing-behavior AC-1..10 excluding void5/7, AC-15..22, published claims AC-26, weak proof AC-28. | `plan/post-release/features/spec-dns-existing-support-proof.md` |
 
 ## Historical planning record
 
@@ -665,7 +665,7 @@ Record the outcome in the table below. Escalate only what survives.
 | AC-25 | `./le rfc check` and `./le verify current mode full` | Both exit 0. `ai/RFC-REQUIREMENTS.md` is regenerated and committed alongside the tag changes. |
 | AC-26 | The published status row | `docs/features/rfc-status.md` no longer claims obligations with no code path, and its coverage text carries source anchors to the producing lines. |
 | AC-27 | Controlled DNSSEC answers consumed by a firewall DNS source: a valid signed answer and an otherwise equivalent answer with an invalid signature, both returned upstream as NOERROR | Ze validates the signature locally using the designed trust-anchor policy. Only the valid answer may replace accepted membership; a bogus answer follows the source-failure path and cannot install its addresses. The proof must distinguish local validation from reliance on upstream SERVFAIL. This criterion stays paused pending the owner reopening DNS work |
-| AC-28 | the `weak` R-7 verdicts of RFC1035-2.3.4-1, RFC1035-4.1.1-1, RFC1035-4.1.4-5 and RFC1035-4.2.2-1 | each verdict reaches `enforced`: a tagged test proves the quoted sentence, and an agent that did not write that test re-judges it through `./le rfc audit-stamp`. Moved here from "Blocked by" in historical `spec-rfc-verdict-fix-services` (parent P-3, 2026-09-28). Current ownership is AC-28 of `plan/release/validation/spec-dns-existing-support-proof.md`, under the same DNS pause |
+| AC-28 | the `weak` R-7 verdicts of RFC1035-2.3.4-1, RFC1035-4.1.1-1, RFC1035-4.1.4-5 and RFC1035-4.2.2-1 | each verdict reaches `enforced`: a tagged test proves the quoted sentence, and an agent that did not write that test re-judges it through `./le rfc audit-stamp`. Moved here from "Blocked by" in historical `spec-rfc-verdict-fix-services` (parent P-3, 2026-09-28). Current ownership is AC-28 of `plan/post-release/features/spec-dns-existing-support-proof.md`, under the same DNS pause |
 
 #### End-to-End User Stories
 

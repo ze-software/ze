@@ -3,8 +3,8 @@
 | Field | Value |
 |-------|-------|
 | Status | skeleton |
-| Priority | P2 |
-| Release reason | Resolve acceptance and installed-state claims without overriding the explicit deferral of P4 backend implementation. |
+| Priority | P3 |
+| Release reason | The P4 FIB backend ships Experimental in the first release under the owner's scope rule, so this is post-release work. |
 | Depends | - |
 | Phase | - |
 | Handoff | - |
@@ -33,7 +33,7 @@ The 2026-10-22 portfolio split changes planning ownership only. Status, existing
 | Work | Implementation owner |
 |------|----------------------|
 | Real P4Runtime backend, target/device/flush behavior and dependency decision, still owner-deferred | `plan/post-release/features/spec-fib-p4-leaves-reach-a-noop-backend.md` |
-| Release proof and owner disposition of accepting noop configuration and displaying installed state | `plan/release/validation/spec-fib-p4-acceptance-and-state-disposition.md` |
+| Release proof and owner disposition of accepting noop configuration and displaying installed state | `plan/post-release/features/spec-fib-p4-acceptance-and-state-disposition.md` |
 
 Work assigned to `plan/post-release/features/spec-fib-p4-leaves-reach-a-noop-backend.md` is not performed or closed by this spec. Shared mechanisms are reused, not independently reimplemented. No feature is declared complete by the release repair or validation disposition.
 

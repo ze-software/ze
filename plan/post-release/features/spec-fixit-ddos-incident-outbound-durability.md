@@ -3,8 +3,8 @@
 | Field | Value |
 |-------|-------|
 | Status | skeleton |
-| Priority | P1 |
-| Release reason | A transient open failure must not discard the entire incident lifecycle report. |
+| Priority | P3 |
+| Release reason | DDoS mitigation ships Experimental in the first release under the owner's scope rule, so this is post-release work. |
 | Scope | plugin |
 | Depends | - |
 | Phase | - |

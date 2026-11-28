@@ -18,7 +18,7 @@ unsupported ones), RFC7950-9.6.4.2-1 by
 RFC9728-3.3-1 by `plan/release/fixes/spec-mcp-protected-resource-metadata-path.md`
 and SFLOW-V5-x-11 by `plan/release/fixes/spec-bmp-sflow-export-rfc-defects.md`.
 Four RFC 1035 verdicts of an un-enrolled stem are AC-28 of
-`plan/release/validation/spec-dns-existing-support-proof.md`.
+`plan/post-release/features/spec-dns-existing-support-proof.md`.
 
 The test work exposed three product defects, each fixed failing-test-first:
 

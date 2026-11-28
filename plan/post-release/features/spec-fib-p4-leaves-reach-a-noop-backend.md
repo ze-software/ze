@@ -31,9 +31,9 @@ The 2026-10-22 portfolio split changes planning ownership only. Status, existing
 | Work | Implementation owner |
 |------|----------------------|
 | Real P4Runtime backend, target/device/flush behavior and dependency decision, still owner-deferred | `plan/post-release/features/spec-fib-p4-leaves-reach-a-noop-backend.md` |
-| Release proof and owner disposition of accepting noop configuration and displaying installed state | `plan/release/validation/spec-fib-p4-acceptance-and-state-disposition.md` |
+| Release proof and owner disposition of accepting noop configuration and displaying installed state | `plan/post-release/features/spec-fib-p4-acceptance-and-state-disposition.md` |
 
-Work assigned to `plan/release/validation/spec-fib-p4-acceptance-and-state-disposition.md` is not performed or closed by this spec. Implementation uses the original design constraints and evidence below only for this spec's owned behavior.
+Work assigned to `plan/post-release/features/spec-fib-p4-acceptance-and-state-disposition.md` is not performed or closed by this spec. Implementation uses the original design constraints and evidence below only for this spec's owned behavior.
 
 ## Historical Combined Specification
 

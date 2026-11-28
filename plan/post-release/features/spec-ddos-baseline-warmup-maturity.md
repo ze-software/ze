@@ -53,7 +53,7 @@ p99. Concretely, three things this spec should decide and then build:
    is the cheap half of this work.
 
 **Not in scope, but adjacent.** Restore-staleness is a separate defect owned by
-`plan/release/fixes/spec-fixit-ddos-baseline-restore-staleness.md`. Both changes may
+`plan/post-release/features/spec-fixit-ddos-baseline-restore-staleness.md`. Both changes may
 touch the persisted baseline, so their formats need coordination, but the
 restore-staleness repair does not depend on graduated thresholds or a maturity
 signal. This spec remains in its current bucket pending a separate release

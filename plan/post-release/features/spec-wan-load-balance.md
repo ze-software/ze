@@ -110,7 +110,7 @@ counts.
 ### Risks
 | ID | Risk | Early signal | Mitigation / fallback |
 |----|------|--------------|----------------------|
-| R-1 | `applyPolicies` today removes every ip rule before installing the new set, which conflicts with AC-4 | Traffic test during reload | The load-balance path is make-before-break from the start; the existing remove-then-add of ordinary policy routes is owned by `plan/release/fixes/spec-policyroute-reload-make-before-break.md`, which this spec depends on |
+| R-1 | `applyPolicies` today removes every ip rule before installing the new set, which conflicts with AC-4 | Traffic test during reload | The load-balance path is make-before-break from the start; the existing remove-then-add of ordinary policy routes is owned by `plan/post-release/features/spec-policyroute-reload-make-before-break.md`, which this spec depends on |
 
 ## 🧪 TDD Test Plan
 

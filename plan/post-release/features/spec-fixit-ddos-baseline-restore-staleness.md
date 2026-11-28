@@ -3,8 +3,8 @@
 | Field | Value |
 |-------|-------|
 | Status | skeleton |
-| Priority | P1 |
-| Release reason | An aged persisted baseline must not be presented as fresh and fully mature after restart. |
+| Priority | P3 |
+| Release reason | DDoS mitigation ships Experimental in the first release under the owner's scope rule, so this is post-release work. |
 | Scope | plugin |
 | Depends | - |
 | Phase | - |
@@ -123,7 +123,7 @@ number.
 |----------|--------|
 | What breaks if this is wrong? | The detector false-positives on legitimate traffic, or fails to see an attack, on the first ticks after boot |
 | How is it reverted? | Single commit revert; a version bump also invalidates stored baselines |
-| Who else touches this path? | `plan/release/fixes/spec-fixit-ddos-incident-lifecycle-on-teardown.md` touches `(*detector).Stop` |
+| Who else touches this path? | `plan/post-release/features/spec-fixit-ddos-incident-lifecycle-on-teardown.md` touches `(*detector).Stop` |
 
 ## Wiring Test (MANDATORY -- NOT deferrable)
 
@@ -209,7 +209,7 @@ number.
 | 13 | Route metadata keys added/changed? | | |
 | 14 | Prometheus counters added/changed? | | |
 | 15 | Registered plugin, event type, send type, command, capability, or inventory changed? | | |
-| 16 | Any changed source file referenced by existing doc source anchors? | | DERIVED: `./le spec citation anchors spec plan/release/fixes/spec-fixit-ddos-baseline-restore-staleness.md` |
+| 16 | Any changed source file referenced by existing doc source anchors? | | DERIVED: `./le spec citation anchors spec plan/post-release/features/spec-fixit-ddos-baseline-restore-staleness.md` |
 | 17 | Existing docs show config/CLI/API examples for this area? | | |
 
 ## Implementation Steps

@@ -3,8 +3,8 @@
 | Field | Value |
 |-------|-------|
 | Status | skeleton |
-| Priority | P1 |
-| Release reason | Detector disable and daemon stop must close the incident lifecycle they opened. |
+| Priority | P3 |
+| Release reason | DDoS mitigation ships Experimental in the first release under the owner's scope rule, so this is post-release work. |
 | Scope | plugin |
 | Depends | - |
 | Phase | - |
@@ -129,7 +129,7 @@ a router that has been off for a week.
 |----------|--------|
 | What breaks if this is wrong? | The external reporting service shows a stale open attack, or churns incidents on every config change |
 | How is it reverted? | Single commit revert |
-| Who else touches this path? | `plan/release/fixes/spec-fixit-ddos-baseline-restore-staleness.md` touches `(*detector).Stop` |
+| Who else touches this path? | `plan/post-release/features/spec-fixit-ddos-baseline-restore-staleness.md` touches `(*detector).Stop` |
 
 ## Wiring Test (MANDATORY -- NOT deferrable)
 
@@ -216,7 +216,7 @@ a router that has been off for a week.
 | 13 | Route metadata keys added/changed? | | |
 | 14 | Prometheus counters added/changed? | | |
 | 15 | Registered plugin, event type, send type, command, capability, or inventory changed? | | `docs/plugin-overview.md` |
-| 16 | Any changed source file referenced by existing doc source anchors? | | DERIVED: `./le spec citation anchors spec plan/release/fixes/spec-fixit-ddos-incident-lifecycle-on-teardown.md` |
+| 16 | Any changed source file referenced by existing doc source anchors? | | DERIVED: `./le spec citation anchors spec plan/post-release/features/spec-fixit-ddos-incident-lifecycle-on-teardown.md` |
 | 17 | Existing docs show config/CLI/API examples for this area? | | |
 
 ## Implementation Steps
