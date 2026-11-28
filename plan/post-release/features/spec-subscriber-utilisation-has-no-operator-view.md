@@ -6,7 +6,7 @@
 | Priority | P3 |
 | Release reason | L2TP and PPPoE subscribers ship Experimental in the first release under the owner's scope rule, so this is post-release work. |
 | Scope | cli |
-| Depends | plan/release/fixes/spec-pppoe-subscribers-produce-no-accounting-or-telemetry.md |
+| Depends | plan/post-release/features/spec-pppoe-subscribers-produce-no-accounting-or-telemetry.md |
 | Phase | - |
 | Handoff | - |
 | Updated | 2026-09-09 |

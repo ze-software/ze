@@ -742,7 +742,7 @@ and this record before editing; their changes can supersede this snapshot.
    recorded before the native add" is red
    (`job-pppoe-cutroute-guest-d52c06a3.log`). Remaining, each with its owner:
    - (a) PPPoE subscribers send no RADIUS accounting at all:
-     `plan/release/fixes/spec-pppoe-subscribers-produce-no-accounting-or-telemetry.md`,
+     `plan/post-release/features/spec-pppoe-subscribers-produce-no-accounting-or-telemetry.md`,
      amended 2026-11-22 to count the original unit, never a name.
    - (b) `ClaimAccountingAssignment` and `AccountingAdmission`
      (`ppp/auth_admission.go`) have no production caller, so no accounting

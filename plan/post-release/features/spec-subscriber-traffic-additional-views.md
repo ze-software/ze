@@ -5,7 +5,7 @@
 | Status | skeleton |
 | Priority | P3 |
 | Release reason | New subscriber list, per-session traffic, web and gNMI views extend existing visibility; the broken help promise is separate. |
-| Depends | plan/release/fixes/spec-pppoe-subscribers-produce-no-accounting-or-telemetry.md (inherited from the combined spec) |
+| Depends | plan/post-release/features/spec-pppoe-subscribers-produce-no-accounting-or-telemetry.md (inherited from the combined spec) |
 | Phase | - |
 | Handoff | - |
 | Updated | 2026-10-22 |

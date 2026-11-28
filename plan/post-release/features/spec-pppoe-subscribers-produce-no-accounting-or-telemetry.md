@@ -3,8 +3,8 @@
 | Field | Value |
 |-------|-------|
 | Status | design |
-| Priority | P1 |
-| Release reason | The supported subscriber access contract must produce PPPoE accounting and telemetry as well as L2TP. |
+| Priority | P3 |
+| Release reason | PPPoE subscriber access ships Experimental in the first release under the owner's scope rule, so this is post-release work. |
 | Scope | protocol |
 | RFC gaps | - |
 | Depends | - |
@@ -586,4 +586,4 @@ constraints, message ordering, and every MUST/MUST NOT.
 - [ ] `/ze-review` gate clean, recorded via `internal/le/spec/review.go`
 - [ ] Any lesson routed to its governing surface under `ai/rules/planning.md`; no lesson artifact created merely for closure
 - [ ] **Commit A:** code + tests + docs + edited spec + journal row resolution in `plan/journal/lifetime-ends-before-its-last-reader.md`
-- [ ] **Commit B:** `remove plan/release/fixes/spec-pppoe-subscribers-produce-no-accounting-or-telemetry.md` only, in the same `./le commit create` script (commit A preserves the spec in history)
+- [ ] **Commit B:** `remove plan/post-release/features/spec-pppoe-subscribers-produce-no-accounting-or-telemetry.md` only, in the same `./le commit create` script (commit A preserves the spec in history)
