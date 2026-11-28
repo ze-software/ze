@@ -47,6 +47,7 @@ gave it.
 - [ ] `docs/contributing/committing.md` - the private index and blob snapshot of a prepared commit
   -> Constraint: since `a9f2207a38` the script seeds a private index from the parent and adds the blobs `snapshotIndexEntries` took at prepare time. That is the snapshot primitive this spec reuses; it already fixed the rows listed under "Rows found already fixed".
 - [ ] `docs/architecture/testing/tracked-build-gate.md` - `repo compiles/check`, its flavors
+- [ ] `docs/architecture/testing/ci-format.md` - the release-candidate gate, the design page of `internal/le/verify/evidence/evidence.go`, whose kernel check stages a lab ze
 - [ ] `docs/architecture/testing/verify-freshness-scope.md` - certificate tree hash, `job.SnapshotTree`
 - [ ] `docs/contributing/running-commands.md` - `bin/le`, `--name`, `--update`
 - [ ] `spec-le-built-from-head` (closed; `docs/contributing/running-commands.md` carries its design) - the le slice of this spec, approved by the owner on 2026-10-25 and superseding spec-le-shared-build-launcher: le builds from a HEAD export, keyed by the git tree hash of its inputs, smoke-tested, kept in `bin/builds/<time>-<sha>/le`, dispatched by `bin/le` and `./le`
@@ -67,6 +68,21 @@ Verified at the producer on 2026-10-23.
 - [ ] `le` (root launcher) - `warn_when_stale` compares mtimes (`le_is_stale`, `committed_change_is_newer`), warns one call in sixteen, and never refuses.
 - [ ] `.github/workflows/qemu-nightly.yml` - the runtime-kernel cache key hashes `internal/appliance/kernel.version`, `gokrazy/kernel/**`, `tools/kernel-builder/**`, and omits `internal/appliance/kernelbuilder/**`, which `kernelCacheVariantFor` (`internal/appliance/cache.go`) hashes.
 - [ ] `internal/le/verify/lifecycle.go` - `git worktree add --detach <sha>`: the existing materialiser of a commit into a throwaway tree.
+
+## Existing Mechanisms (MANDATORY)
+
+Collected on 2026-11-28 from the producers named; the rows restate the decisions this spec already holds and add none. Two Current Behavior rows above predate the code read here: `warn_when_stale` is no longer in `le`, and `verification.go` no longer holds `structuralGateReds` (`verificationState` reads the certificate and charges no red). Both are re-judged when the spec is next designed.
+
+| Mechanism | Where | What it does today | This spec |
+|-----------|-------|--------------------|-----------|
+| le built from a HEAD export | `le`: `le_input_key`, `export_commit`, `build_head`, `start_candidate` | Keys le by the git tree hash of its inputs at HEAD, exports HEAD with `git archive`, compiles into `bin/builds/.staging-<pid>`, smoke-tests and renames into place; while HEAD's build runs, every call runs the newest finished build and says nothing | Extends: the first form of the snapshot builder (Required Reading decision); AC-5's "never a silent run of the old code" covers the window while HEAD builds |
+| Private-index snapshot of named paths | `internal/le/commit/snapshot.go`, `snapshotIndexEntries` | Stages the named paths in a private index under `tmp/`, so the shared index is never written, and answers their blob entries | Extends: HEAD plus named paths as a tree (Key Design Decisions, A-1) |
+| Prospective tree in commit create | `internal/le/commit/prepare.go`, `checkSourceGates` through `testweakened.ProspectiveTree` | The weakened and RFC gates judge the prospective content the commit carries | Extends: AC-3 holds every commit-create gate to the blobs the script commits |
+| Commit materialised as a worktree | `internal/le/verify/lifecycle.go`, `git worktree add --detach` | Verify of a commit runs in a detached worktree of that commit | Extends: AC-4 runs the le built from that commit there |
+| Stage executable | `internal/le/verify/dispatch/dispatch.go`, `stageExecutable` | A stage runs the image that launched the run (`/proc/self/exe` on Linux) | Changed by AC-4: the stages run the le of the commit they judge |
+| Lab binary staging | `internal/le/interoplab/zebuild.go`, `StageBinaries`, `stageBinary`; called from `internal/le/verify/evidence/evidence.go` `dockerKernel` | Cross-compiles each lab binary with `go build` in the live checkout root | Changed by AC-1: builds from a snapshot |
+| Kernel cache key | `internal/appliance/cache.go`, `kernelCacheVariantFor` | Hashes the profile fragments and manifests, the target's patches and the kernel-builder sources | Extends: AC-7 derives every other key (the nightly workflow's included) from the declared input set this way |
+| Derived-artifact rebuild in the hook | `internal/le/hookruntime/bash.go`, `preMaterializeDerived` | Rebuilds a derived artifact a command names, under a lock it waits on for half the hook timeout | Extends: AC-8 keeps writers under a lock with an atomic rename |
 
 ## Data Flow (MANDATORY - see `ai/rules/architecture.md`)
 
@@ -236,6 +252,7 @@ AC-8 holds no weakening ledger: `spec-weakening-approval-lives-in-the-commit` re
 | concurrent-session-corruption.md | 2026-09-20 | ./le rfc discriminate-record ... route revert, and the SHARED git index |
 | concurrent-session-corruption.md | 2026-10-11 | ./le test qemu docker-lab and the interop-ipsec ze cross-compile, both buil |
 | committed-tree-does-not-build.md | 2026-09-23 | Frozen RSVP tests, native staticcheck matrix part 2/6 |
+| stale-artifact-reused.md | 2026-11-28 | ./le dispatcher runs the previous build while HEAD's build stages, with no line saying so |
 | stale-artifact-reused.md | 2026-10-17 | ./le test deployment docker-l2tp-ppp-test, shared bin/le |
 | stale-artifact-reused.md | 2026-10-14 | RuntimeKernelCacheDir (internal/le/test/deployment/gokrazyimage.go), the bu |
 | stale-artifact-reused.md | 2026-10-10 | kernelbuilder host-side files, the key's return guard |
