@@ -22,8 +22,9 @@ import (
 // `connection local port` is absent (ze-bgp-conf.yang, "The default is 179").
 const zeDefaultListenPort = "179"
 
-// zeListenerCommand lists the TCP listeners in a Ze container. iproute2
-// carries ss in the ze image (test/interop/Dockerfile.ze).
+// zeListenerCommand lists the TCP listeners in a container of the ze image, a
+// Ze daemon's or the lab BMP collector's. iproute2 carries ss in the ze image
+// (test/interop/Dockerfile.ze).
 var zeListenerCommand = []string{"ss", "-ltn"}
 
 // readZeConfig parses the Ze config at path against the full schema, the one
@@ -66,13 +67,20 @@ func zeSendsBMP(tree *config.Tree) bool {
 // barrier: it dials the daemons started after it and redials on its own
 // backoff (reactor DefaultReconnectMin), so its probe only runs a command.
 func zeReadyProbe(listenPorts []string) *interoplab.ReadyProbe {
-	probe := &interoplab.ReadyProbe{Command: []string{"true"}, Timeout: 30 * time.Second, Interval: time.Second}
 	if len(listenPorts) == 0 {
-		return probe
+		return &interoplab.ReadyProbe{Command: []string{"true"}, Timeout: 30 * time.Second, Interval: time.Second}
 	}
-	probe.Command = slices.Clone(zeListenerCommand)
-	probe.Contains = make([]string, len(listenPorts))
-	for index, port := range listenPorts {
+	return listenerReadyProbe(listenPorts)
+}
+
+// listenerReadyProbe is ready once ss, run in a container of the ze image,
+// lists a TCP listener on each of ports. It reads the socket table and never
+// connects, so a listener that serves one connection, as the lab BMP collector
+// does (runBMPCollector), keeps that connection for the peer it waits for.
+func listenerReadyProbe(ports []string) *interoplab.ReadyProbe {
+	probe := &interoplab.ReadyProbe{Command: slices.Clone(zeListenerCommand), Contains: make([]string, len(ports)),
+		Timeout: 30 * time.Second, Interval: time.Second}
+	for index, port := range ports {
 		// ss pads the local address column, so ":179 " cannot match ":1790".
 		probe.Contains[index] = ":" + port + " "
 	}

@@ -317,6 +317,36 @@ const vrrpOwnerVirtualInterfaceAddress = vrrpOwnerAddress + "/32"
 // (packet.ReasonOwner).
 const vrrpOwnerDiscardField = "owner"
 
+// The lab's own BMP collector, `le test interop-bgp bmp-collector`
+// (runBMPCollector, helper.go), which a scenario gets when its ze.conf runs the
+// BMP sender and it carries no pmbmpd.conf. The collector listens on
+// bmpCollectorPort, the port bmp-frr's ze.conf dials, and rewrites
+// bmpCollectorStatusPath after every message it reads. The bmp-frr checker
+// (check_extras.go) reads that same file, so the path is declared here once.
+const (
+	bmpCollectorPort       = "11019"
+	bmpCollectorStatusPath = "/tmp/bmp-collector.json"
+)
+
+// RFC 7854 Section 4.1 message types. The collector declares them itself
+// rather than importing Ze's BMP plugin: it is the oracle Ze's sender is judged
+// by, so its reading of the wire must not come from the code under test.
+const (
+	bmpTypeRouteMonitoring  uint8 = 0
+	bmpTypeStatisticsReport uint8 = 1
+	bmpTypePeerDown         uint8 = 2
+	bmpTypePeerUp           uint8 = 3
+	bmpTypeInitiation       uint8 = 4
+	bmpTypeTermination      uint8 = 5
+	bmpTypeRouteMirroring   uint8 = 6
+)
+
+// bmpCollectorRequired is what bmp-frr requires the lab collector to have read
+// from Ze: the Initiation that opens the BMP session, the Peer Up for the FRR
+// session, and a Route Monitoring for FRR's route. The collector stops reading
+// once it holds all three, and the checker requires the kind name of each.
+var bmpCollectorRequired = []uint8{bmpTypeInitiation, bmpTypePeerUp, bmpTypeRouteMonitoring}
+
 // The pmacct BMP collector: the file its msglog writes, and the JSON tokens the
 // RFC 9069 scenario reads out of it.
 //

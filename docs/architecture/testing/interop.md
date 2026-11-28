@@ -2537,8 +2537,29 @@ A scenario whose `ze.conf` runs the BMP sender (`bgp bmp sender`) and carries
 no `pmbmpd.conf` starts `le test interop-bgp bmp-collector`. The lab reads that
 from the parsed config, so a commented-out `bmp` block starts no collector, a
 receiver-only `environment bmp` starts none either, and a `ze.conf` that cannot
-be read or parsed fails the scenario's preparation, naming the file. Announcement and
-observer process plugins use `le test interop-bgp process <scenario> <plugin>`.
+be read or parsed fails the scenario's preparation, naming the file.
+
+That collector listens on port 11019 and accepts one connection, so its
+readiness probe lists the container's listeners with `ss -ltn` rather than
+connecting: a probe connection would be the one session it takes. The lab
+starts Ze only after that probe passes, so Ze's first dial is accepted rather
+than refused into the sender's 30-second redial. After each message the
+collector rewrites `/tmp/bmp-collector.json` as `{"types": [...]}`, one entry
+per message in arrival order, each the RFC 7854 Section 4.1 name of its type
+(`route-monitoring`, `statistics-report`, `peer-down`, `peer-up`,
+`initiation`, `termination`, `route-mirroring`, or `type-<n>` for an undefined
+one), plus `error` when the read ended on one. It stops reading once it holds
+an Initiation, a Peer Up and a Route Monitoring, and exits 180 seconds after it
+started. `bmp-frr` waits up to 120 seconds for the file to hold
+`"initiation"`, `"peer-up"` and `"route-monitoring"`, quotes included, which
+covers one refused dial and the delivery after it.
+<!-- source: internal/le/interoplab/bgp/names.go -- bmpCollectorPort, bmpCollectorStatusPath, bmpCollectorRequired -->
+<!-- source: internal/le/interoplab/bgp/helper.go -- runBMPCollector, writeBMPCollectorStatus, bmpMessageKind, bmpCollectorStatusNeedles -->
+<!-- source: internal/le/interoplab/bgp/ze_ready.go -- listenerReadyProbe -->
+<!-- source: internal/le/interoplab/bgp/check_extras.go -- scenarioExtras -->
+
+Announcement and observer process plugins use
+`le test interop-bgp process <scenario> <plugin>`.
 These personalities are compiled into `le`; no interpreter or source mount
 is present in the Ze image.
 <!-- source: internal/le/interoplab/bgp/prepare.go -- sidecar startup -->

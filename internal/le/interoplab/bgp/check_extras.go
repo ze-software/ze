@@ -232,8 +232,14 @@ var scenarioExtras = map[string][]operation{
 		{kind: opWaitContains, peer: peerGoBGP, command: []string{cmdGoBGP, gobgpGlobal, gobgpRIB, "-a", "vpnv4", "-j"}, contains: []string{peerPrefixFirst, peerPrefixSecond}, timeout: 30 * time.Second},
 		{kind: opWaitContains, peer: peerGoBGP, command: []string{cmdGoBGP, gobgpGlobal, gobgpRIB, "-a", gobgpFamilyIPv4, "-j"}, contains: []string{vpnSameAFIUnicastPrefix}, timeout: 30 * time.Second},
 	},
+	// RFC 7854 Section 4.1 message types Ze's sender delivered, as the lab
+	// collector recorded them by kind name in bmpCollectorStatusPath: the
+	// Initiation, the Peer Up for FRR and a Route Monitoring
+	// (bmpCollectorRequired). The wait covers one refused dial and the delivery
+	// after it: Ze redials a collector that refused it after 30 s
+	// (reconnectMin, internal/component/bgp/plugins/bmp/sender.go).
 	"bmp-frr": {
-		{kind: opWaitContains, peer: peerBMP, command: []string{cmdCat, "/tmp/bmp-status.json"}, contains: []string{"initiation", "peer-up", "route-monitoring"}, timeout: 30 * time.Second},
+		{kind: opWaitContains, peer: peerBMP, command: []string{cmdCat, bmpCollectorStatusPath}, contains: bmpCollectorStatusNeedles(), timeout: 120 * time.Second},
 	},
 	// RFC 7854 Section 4.8, read back by a collector that is not ze. Every
 	// field the pipeline filters on is pmacct's reading of ze's bytes: the

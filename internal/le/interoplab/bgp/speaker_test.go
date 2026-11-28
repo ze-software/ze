@@ -411,10 +411,14 @@ func bmpCollectorDial(t *testing.T, address string, waitUntil time.Time) (net.Co
 }
 
 // TestBMPCollectorRecordsWireTypesAndStaysAlive proves that the collector
-// records the type of every BMP message it reads, and that it stays alive until
-// its context is canceled. Both waits below are budgeted from the run deadline
-// rather than from an iteration count: a cold process on a loaded machine needs
-// longer to open the listener and to write the status file.
+// records the type of every BMP message it reads, in arrival order and by its
+// RFC 7854 Section 4.1 kind name, in the exact bytes the bmp-frr checker cats
+// from the status file, and that it stays alive until its context is canceled.
+// The status is compared as the file on disk, not decoded into []uint8, because
+// a decode hid that json.Marshal wrote the types as base64 no checker could
+// match. Both waits below are budgeted from the run deadline rather than from
+// an iteration count: a cold process on a loaded machine needs longer to open
+// the listener and to write the status file.
 func TestBMPCollectorRecordsWireTypesAndStaysAlive(t *testing.T) {
 	var config net.ListenConfig
 	reservation, err := config.Listen(t.Context(), "tcp", "127.0.0.1:0")
@@ -440,13 +444,16 @@ func TestBMPCollectorRecordsWireTypesAndStaysAlive(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	var document struct {
-		Types []uint8 `json:"types"`
-	}
+	// Peer Up (3), Route Monitoring (0) and Initiation (4), in the order sent.
+	const want = `{"types":["peer-up","route-monitoring","initiation"]}`
+	var recorded []byte
 	statusWaitUntil := bmpCollectorWaitUntil(t)
 	for {
 		data, readErr := os.ReadFile(statusPath)
-		if readErr == nil && json.Unmarshal(data, &document) == nil && len(document.Types) == 3 {
+		if readErr == nil {
+			recorded = data
+		}
+		if string(recorded) == want {
 			break
 		}
 		if !time.Now().Before(statusWaitUntil) {
@@ -454,8 +461,64 @@ func TestBMPCollectorRecordsWireTypesAndStaysAlive(t *testing.T) {
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
-	if got := document.Types; !bytes.Equal(got, []byte{3, 0, 4}) {
-		t.Fatalf("BMP message types = %v", got)
+	if string(recorded) != want {
+		t.Fatalf("BMP collector status file = %s, want %s", recorded, want)
+	}
+	cancel()
+	if err := <-result; !errors.Is(err, context.Canceled) {
+		t.Fatalf("collector exit = %v, want context cancellation after retained status", err)
+	}
+	_ = connection.Close()
+}
+
+// VALIDATES: a BMP common header whose Message Length is shorter than the
+// 6-octet header itself (RFC 7854 Section 4.1) ends the collector's read with
+// the reason in the status file, beside the types read before it.
+// Method: send one well-formed Initiation, then a header claiming 5 octets,
+// and compare the status file on disk.
+// PREVENTS: the collector stopping on a malformed header with no record of
+// why, which leaves the checker's red naming only the kinds it lacks.
+func TestBMPCollectorRecordsAShortMessageLength(t *testing.T) {
+	var config net.ListenConfig
+	reservation, err := config.Listen(t.Context(), "tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	address := reservation.Addr().String()
+	if err := reservation.Close(); err != nil {
+		t.Fatal(err)
+	}
+	statusPath := filepath.Join(t.TempDir(), "status.json")
+	ctx, cancel := context.WithCancel(t.Context())
+	result := make(chan error, 1)
+	go func() { result <- runBMPCollector(ctx, address, statusPath) }()
+
+	connection, err := bmpCollectorDial(t, address, bmpCollectorWaitUntil(t))
+	if err != nil {
+		cancel()
+		t.Fatalf("dial collector: %v", err)
+	}
+	if _, err := connection.Write([]byte{3, 0, 0, 0, 6, 4, 3, 0, 0, 0, 5, 0}); err != nil {
+		t.Fatal(err)
+	}
+	const want = `{"error":"BMP message length 5 is shorter than its 6-octet common header","types":["initiation"]}`
+	var recorded []byte
+	statusWaitUntil := bmpCollectorWaitUntil(t)
+	for {
+		data, readErr := os.ReadFile(statusPath)
+		if readErr == nil {
+			recorded = data
+		}
+		if string(recorded) == want {
+			break
+		}
+		if !time.Now().Before(statusWaitUntil) {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if string(recorded) != want {
+		t.Fatalf("BMP collector status file = %s, want %s", recorded, want)
 	}
 	cancel()
 	if err := <-result; !errors.Is(err, context.Canceled) {

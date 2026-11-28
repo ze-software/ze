@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
@@ -34,7 +35,7 @@ func Helper(args []string) int {
 	case zeTestCommandSpeaker:
 		err = runSpeakerHelper(args[1:], os.Stdout)
 	case "bmp-collector":
-		err = runBMPCollector(context.Background(), ":11019", "/tmp/bmp-collector.json")
+		err = runBMPCollector(context.Background(), ":"+bmpCollectorPort, bmpCollectorStatusPath)
 	case "exabgp-api":
 		err = runExaBGPHelper(args[1:], os.Stdin, os.Stdout, os.Stderr)
 	case "exabgp-server":
@@ -593,6 +594,13 @@ func recursiveNumber(value any, key string) int64 {
 	return 0
 }
 
+// runBMPCollector accepts one BMP session on address and records the type of
+// every message it reads in statusPath (writeBMPCollectorStatus), until it
+// holds every bmpCollectorRequired type or the read ends. It then stays alive
+// until 180 s after its start, so the checker can still read the file from the
+// running container. It serves one connection only: a readiness probe that
+// connected would be taken as Ze's session, so the lab's probe lists the
+// listener instead (listenerReadyProbe).
 func runBMPCollector(ctx context.Context, address, statusPath string) error {
 	deadline := time.Now().Add(180 * time.Second)
 	var config net.ListenConfig
@@ -606,7 +614,7 @@ func runBMPCollector(ctx context.Context, address, statusPath string) error {
 	}
 	connection, err := listener.Accept()
 	if err != nil {
-		if writeErr := writeJSON(statusPath, map[string]any{fieldTypes: []uint8{}, fieldError: err.Error()}); writeErr != nil {
+		if writeErr := writeBMPCollectorStatus(statusPath, nil, err); writeErr != nil {
 			return writeErr
 		}
 		return waitBMPDeadline(ctx, deadline)
@@ -614,32 +622,114 @@ func runBMPCollector(ctx context.Context, address, statusPath string) error {
 	defer func() { _ = connection.Close() }()
 	_ = connection.SetDeadline(time.Now().Add(120 * time.Second))
 	types := make([]uint8, 0, 8)
+	// RFC 7854 Section 4.1 Common Header: Version (1), Message Length (4),
+	// Message Type (1).
+	//
+	//	0        1                                 5        6
+	//	+--------+--------+--------+--------+--------+--------+
+	//	|Version |          Message Length           |  Type  |
+	//	+--------+--------+--------+--------+--------+--------+
 	header := make([]byte, 6)
 	for {
 		if _, err := io.ReadFull(connection, header); err != nil {
-			if writeErr := writeJSON(statusPath, map[string]any{fieldTypes: types, fieldError: err.Error()}); writeErr != nil {
+			if writeErr := writeBMPCollectorStatus(statusPath, types, err); writeErr != nil {
 				return writeErr
 			}
 			return waitBMPDeadline(ctx, deadline)
 		}
+		// RFC 7854 Section 4.1: "Message Length (4 bytes): Length of the
+		// message in bytes (including headers, data, and encapsulated
+		// messages, if any)."
 		length := int(header[1])<<24 | int(header[2])<<16 | int(header[3])<<8 | int(header[4])
-		if length < 6 {
+		if length < len(header) {
+			var reason textbuf.Buffer
+			reason.Str("BMP message length ").Int(int64(length)).Str(" is shorter than its 6-octet common header")
+			if writeErr := writeBMPCollectorStatus(statusPath, types, errors.New(reason.String())); writeErr != nil {
+				return writeErr
+			}
 			return waitBMPDeadline(ctx, deadline)
 		}
-		if _, err := io.CopyN(io.Discard, connection, int64(length-6)); err != nil {
-			if writeErr := writeJSON(statusPath, map[string]any{fieldTypes: types, fieldError: err.Error()}); writeErr != nil {
+		if _, err := io.CopyN(io.Discard, connection, int64(length-len(header))); err != nil {
+			if writeErr := writeBMPCollectorStatus(statusPath, types, err); writeErr != nil {
 				return writeErr
 			}
 			return waitBMPDeadline(ctx, deadline)
 		}
 		types = append(types, header[5])
-		if err := writeJSON(statusPath, map[string]any{fieldTypes: types}); err != nil {
+		if err := writeBMPCollectorStatus(statusPath, types, nil); err != nil {
 			return err
 		}
-		if containsType(types, 0) && containsType(types, 3) && containsType(types, 4) {
+		if bmpCollectorHoldsRequired(types) {
 			return waitBMPDeadline(ctx, deadline)
 		}
 	}
+}
+
+// writeBMPCollectorStatus records what the collector has read so far as
+// {"types": [<kind>, ...]} in arrival order, each entry the name
+// bmpMessageKind gives the type octet, plus "error" when the read ended on
+// one. The checker reads the file with cat and matches the names, so a type
+// is never written as the raw octets, which json.Marshal encodes as base64.
+func writeBMPCollectorStatus(path string, types []uint8, failure error) error {
+	kinds := make([]string, len(types))
+	for index, messageType := range types {
+		kinds[index] = bmpMessageKind(messageType)
+	}
+	status := map[string]any{fieldTypes: kinds}
+	if failure != nil {
+		status[fieldError] = failure.Error()
+	}
+	return writeJSON(path, status)
+}
+
+// bmpMessageKind names a BMP message type octet as the collector records it:
+// the RFC 7854 Section 4.1 name of a type the RFC defines, and type-<n> for
+// any other, so an undefined type is recorded rather than dropped or read as a
+// defined one.
+func bmpMessageKind(messageType uint8) string {
+	switch messageType {
+	case bmpTypeRouteMonitoring:
+		return "route-monitoring"
+	case bmpTypeStatisticsReport:
+		return "statistics-report"
+	case bmpTypePeerDown:
+		return "peer-down"
+	case bmpTypePeerUp:
+		return "peer-up"
+	case bmpTypeInitiation:
+		return "initiation"
+	case bmpTypeTermination:
+		return "termination"
+	case bmpTypeRouteMirroring:
+		return "route-mirroring"
+	default:
+		// The type octet is read off the wire, so the set is open.
+		var kind textbuf.Buffer
+		return kind.Str("type-").Uint8(messageType).String()
+	}
+}
+
+// bmpCollectorStatusNeedles is what the bmp-frr checker looks for in the
+// collector's status file: the kind of each bmpCollectorRequired type as the
+// JSON string writeBMPCollectorStatus writes, quotes included, so each needle
+// matches one recorded kind and no other.
+func bmpCollectorStatusNeedles() []string {
+	needles := make([]string, len(bmpCollectorRequired))
+	for index, messageType := range bmpCollectorRequired {
+		needles[index] = `"` + bmpMessageKind(messageType) + `"`
+	}
+	return needles
+}
+
+// bmpCollectorHoldsRequired answers whether types holds every
+// bmpCollectorRequired type, the point at which the collector stops reading.
+func bmpCollectorHoldsRequired(types []uint8) bool {
+	for _, wanted := range bmpCollectorRequired {
+		if !slices.Contains(types, wanted) {
+			return false
+		}
+	}
+	return true
 }
 
 func waitBMPDeadline(ctx context.Context, deadline time.Time) error {
@@ -651,10 +741,6 @@ func waitBMPDeadline(ctx context.Context, deadline time.Time) error {
 	case <-wait.C:
 		return nil
 	}
-}
-
-func containsType(types []uint8, wanted uint8) bool {
-	return slices.Contains(types, wanted)
 }
 
 func writeJSON(path string, value any) error {

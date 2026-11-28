@@ -439,13 +439,16 @@ func scenarioPeers(producer, scenario, suffix string, network interoplab.Network
 	// own collector is not started for it: two collectors would be two readings
 	// of one stream, and only the third-party one is interop evidence. Any
 	// other scenario whose ze.conf runs the BMP sender gets ze's collector.
+	// That collector is ready once it listens, so Ze, started after it, is
+	// accepted at its first dial rather than refused into its 30 s redial.
 	pmacctConfig := filepath.Join(scenario, "pmbmpd.conf")
 	if regularFile(pmacctConfig) {
 		peers = append(peers, interoplab.PeerConfig{Name: peerPMACCT, Container: containerName(peerPMACCT, suffix), Image: peerPMACCT, Host: 13,
 			Mounts: []interoplab.Mount{mount(pmacctConfig, "/etc/pmacct/pmbmpd.conf")}, Command: []string{"-f", "/etc/pmacct/pmbmpd.conf"}})
 	} else if zeSendsBMP(zeConfig) {
 		peers = append(peers, interoplab.PeerConfig{Name: peerBMP, Container: containerName(peerBMP, suffix), Image: "ze", Host: 6,
-			Arguments: []string{dockerEntrypointFlag, leBinary}, Command: []string{leTestWord, "interop-bgp", "bmp-collector"}})
+			Arguments: []string{dockerEntrypointFlag, leBinary}, Command: []string{leTestWord, "interop-bgp", "bmp-collector"},
+			Ready: listenerReadyProbe([]string{bmpCollectorPort})})
 	}
 	if path := filepath.Join(scenario, "inject.msg"); regularFile(path) {
 		arguments, err := readArguments(scenario, "inject-args")
