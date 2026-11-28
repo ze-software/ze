@@ -16,11 +16,13 @@ file does not apply.
 
 ## Which machine a test runs on
 
-Every test runs on the server, never on the Mac: unit and functional tests,
-the builds a test needs, QEMU guests, labs, the interop Docker host and every
-other VM. The Mac is the machine Thomas works on, and a session that tests
-there loads it and fills its disk. A session on the Mac develops there and
-sends every run to the server. The main thread reads `./le job report` on
+Development happens on the machine the agent runs on: Thomas starts sessions
+on either one. Every test runs on the server, never on the Mac: unit and
+functional tests, the builds a test needs, QEMU guests, labs, the interop
+Docker host and every other VM. The Mac is the machine Thomas works on, and a
+session that tests there loads it and fills its disk. A session on the Mac
+develops there and sends every run to the server; a session on the server
+develops and tests there, in its shared checkout like any other session. The main thread reads `./le job report` on
 the server before it starts a run there. A test runs once, on one machine:
 the server's run is the run, and the Mac never repeats it.
 

@@ -164,8 +164,9 @@ benchmarks and perf/alloc figures.
   Ze's Go code that passes on one architecture is not repeated on the other:
   no second run is owed, asked for or started, and a spec never lists one as
   remaining work. Running the same test on both Intel and ARM spends CPU to
-  learn nothing. On Thomas's two development machines every test, VM, QEMU
-  guest and lab runs on the Linux server, never on the Mac. The one exception
+  learn nothing. On Thomas's two development machines, development happens on
+  the machine the agent runs on, and every test, VM, QEMU guest and lab runs
+  on the Linux server, never on the Mac. The one exception
   is a performance figure, which is measured on the Mac (in a Linux QEMU guest
   for a Linux-only harness), because the server's host is unknown.
 - Kernel work uses the architecture of the machine the agent is on. Never

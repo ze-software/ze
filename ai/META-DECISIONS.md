@@ -382,8 +382,9 @@ rule: it goes in the spec or commit it applies to.
   decides when each job runs. The Bash hook refuses a subagent's test, build,
   lint, formatter and heavy `./le` action, so the main thread is the only
   source of that work in its session.
-- On Thomas's two machines every test runs on the Linux server, never on the
-  Mac: unit and functional tests, builds a test needs, QEMU guests, labs, the
+- On Thomas's two machines, development happens on the machine the agent
+  runs on, the Mac or the Linux server, and every test runs on the server,
+  never on the Mac: unit and functional tests, builds a test needs, QEMU guests, labs, the
   interop Docker host and every other VM. A session on the Mac reaches the
   server through Rex. The one exception is a performance figure, which is
   measured on the Mac because its performance is known and the server's is
