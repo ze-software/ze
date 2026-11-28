@@ -178,8 +178,11 @@ and the feature tags the change reaches (`docs/contributing/running-commands.md`
 test, the component group and the functional suite for the behavior touched.
 Those runs are the evidence; no agent runs any `./le verify` command, `./le
 verify changed` included, and GitHub CI verifies the pushed commit. Every run
-happens in the main checkout, never in a worktree or a copy of the tree. The
-main thread runs every one of them. A phase agent runs none: it lists each
+happens in the main checkout, never in a worktree or a copy of the tree.
+On Thomas's two development machines, a session on the Mac runs none of
+these on the Mac: every run goes to the Linux server, in a detached worktree
+of the work's commits, and only a performance figure is measured on the Mac
+(`ai/owner/machines.md`). The main thread runs every one of them. A phase agent runs none: it lists each
 command as owed in its report and its handoff, and the main thread runs them
 when the phase agent returns, by `/ze-verify`, and sends a red back to the
 agent or to a fix agent (`ai/rules/commands.md`). The full verification is a release
@@ -292,7 +295,7 @@ start").
    - **Operator errors and doctor codes (BLOCKING):** Every refusal, error answer, `Warn`/`Error` log line and report-bus raise you added meets `ai/rules/user-facing-errors.md` (an `opererr` error with the fix on its last line, `plugin.OperatorErrorResponse` for an error answer, a declared doctor code under `code`, `Info`/`Debug` for a line reporting nothing wrong), and every doctor check you added carries `Fix` and sits at the phase whose process holds what it reads (`docs/architecture/doctor-and-health-checks.md`).
    - **Prometheus counters:** If the feature has observable state (connections, errors, rates, gauges), verify counters are defined, registered in telemetry, and listed in the spec's Integration Checklist.
    - **YANG validation:** If YANG leaves were added, verify each has maximum native constraints (`range`, `length`, `pattern`, `enumeration`). If native is insufficient, verify a custom validator with `CompleteFn` exists per `ai/patterns/config-option.md`. A leaf with `type string` and no constraint is a red flag.
-   - **Design documents (BLOCKING):** for each `## Design documents` row, read the page at the quoted sentence, then the diff. A diff that does what a decision row forbids, under an `agrees` verdict, is a BLOCKER. A `departs` row whose page and decision row the diff does not correct is a BLOCKER. A design page that `./le spec design documents` now derives for files the implementation added, and the table lacks, is an ISSUE that sends the spec back to the judge and to Thomas
+   - **Design documents (BLOCKING):** for each `## Design documents` row, read the page at the quoted sentence, then the diff. A diff that does what a decision row forbids, under an `agrees` verdict, is a BLOCKER. A `departs` row whose page and decision row the diff does not correct is a BLOCKER. A design page that `./le spec design documents` now derives for files the implementation added, and the table lacks, is an ISSUE that sends the spec back to the judge and to Thomas. A diff that contradicts a cited Facts row or contract requirement row is a BLOCKER. A fact found wrong during implementation is corrected on its page first (`docs/architecture/README.md`, "Page format"), and the spec row that cites it follows
    - Do NOT agree with the spec blindly -- challenge architectural assumptions
 8. **Fix every issue found** in the review. For each fix apply `ai/rules/completion.md`: write the root cause traced to the producing function and choose the `[source]` fix over the `[workaround]` before editing. Never make a finding disappear by weakening a test, renaming a symbol, or special-casing the failing input — that fixes where the problem shows up, not where it is.
 9. **Re-run verification:** rerun only the tests that failed, each alone, until
