@@ -222,7 +222,7 @@ Run in this order (fast/no-infra first, slow/heavy last):
 | 4 | interop | `./le test integration interop` | Docker |
 | 5 | ipsec-interop | `./le test integration interop-ipsec` | Docker+privileged |
 | 6 | l2tp-interop | `./le test deployment docker-l2tp-ppp` | Docker |
-| 7 | functional-extra | static + traffic + vpp + l2tp-wire | Platform deps |
+| 7 | functional-extra | static + traffic + l2tp-wire | Platform deps |
 | 8 | perf | `ze-evidence-perf-record` | Docker |
 | 9 | qemu | `ze-qemu-integration-test` | QEMU |
 | 10 | live | `ze-live-test` | Docker+internet |
@@ -235,6 +235,12 @@ evidence holds the first release. The release that ships Ze's VPP adds it back
 to this matrix and to the stable set of `spec-release-distribution.md`
 together, owed by AC-23 of
 `plan/post-release/features/spec-vpp-embedded-runtime.md`.
+
+The `vpp` functional suite (`./le test vpp`, the VPP stub suite of the
+`internal/le/test/functional/suites.go` table) left row 7 on the same day for
+the same reason: `functional-extra` in the first release runs `static`,
+`traffic` and `l2tp-wire` only. The same AC-23 puts the `vpp` suite back into
+`functional-extra` for the release that ships Ze's VPP.
 
 ### Phase 1: Native matrix wiring
 
