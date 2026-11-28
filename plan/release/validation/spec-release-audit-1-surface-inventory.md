@@ -102,13 +102,13 @@ Each finding should include:
 **Source files read:**
 - [ ] `cmd/ze/main.go` - dispatches YANG verbs `show`, `set`, `del`, `update`, `validate`, `monitor`, `clear`; static roots include `bgp`, `plugin`, `cli`, `config`, `init`, `passwd`, `data`, `schema`, `yang`, `interface`, `firewall`, `traffic-control`, `remote`, `resolve`, `exabgp`, `signal`, `status`, `env`, `sysctl`, `tacacs`, `l2tp`, `appliance`, `service`, `install`, `uninstall`, `completion`, `start`, `version`, `help`, `update-serve`, `--plugins`
 - [ ] `cmd/ze/*/register.go` - many roots and local aliases register metadata, including `service`, `install`, `uninstall`, `skills`, `plugin`, `completion`, `bgp`, `explain`, `resolve`, `diag`, `crashes`, `appliance`, `host`, `env`, `signal`, `doctor`, `init`, `tacacs`, `l2tp`, `sysctl`, `traffic-control`, `firewall`, `interface`, `passwd`, `exabgp`, `data`, `yang`, `schema`, `config`, `cli`
-- [ ] `cmd/ze/remote/register.go` - not present, while `cmd/ze/main.go` statically dispatches `remote`
+- [ ] `cmd/ze/main.go` - no longer dispatches a `remote` root (checked 2026-11-28), and no `remote` command package exists under `cmd/ze/`; the 2026-05-24 read found `remote` dispatched with no package registering it
 - [ ] `internal/component/plugin/all/all.go` - generated aggregate imports schemas, plugin packages, event namespaces, and RPC command packages
 - [ ] `internal/component/plugin/all/all_test.go` - expected plugin list includes `ike` and excludes `bgp-filter-remove-private-as`
 - [ ] `internal/component/ike/engine/register.go` - registers plugin name `ike`; current aggregate test did not fail on `ike`, likely because another imported command path pulls it in indirectly
 - [ ] `internal/component/plugin/server/rpc_register.go` - `RegisterRPCs` appends online command handlers for later wiring
 - [ ] `internal/le/functional/suites.go` - `./le test functional` runs encode, plugin, parse, decode, reload, ui, editor, managed, l2tp, firewall, policy, web
-- [ ] `internal/le/evidence/evidence.go` - `ze-evidence-release-verify` composes verify, chaos, fuzz, interop, ipsec-interop, l2tp-interop, functional-extra, perf, qemu, vpp-deployment, live
+- [ ] `internal/le/evidence/evidence.go` - `ze-evidence-release-verify` composed verify, chaos, fuzz, interop, ipsec-interop, l2tp-interop, functional-extra, perf, qemu, vpp-deployment, live. The first-release matrix of `spec-release-evidence-gate.md` is verify, chaos, fuzz, interop, ipsec-interop, l2tp-interop, functional-extra, perf, qemu, live: `vpp-deployment` left it on 2026-11-28 because VPP is post-release, owed back by AC-23 of `plan/post-release/features/spec-vpp-embedded-runtime.md`
 
 **Behavior to preserve:**
 - `./le verify current mode full` remains fast and stays distinct from heavyweight release evidence.
@@ -122,6 +122,16 @@ Each finding should include:
 - Each surface row must map to a later audit owner and evidence category.
 - Confirmed inventory failures must be recorded as findings with reproduction, owner, and suggested direction.
 - Later child audits must not rediscover the surface from scratch; they should start from this inventory.
+
+## Existing Mechanisms (MANDATORY)
+
+| Mechanism | Where (file + symbol, or page + section) | What it does today | This spec (extends, replaces, or does not apply, with the reason) |
+|-----------|------------------------------------------|--------------------|-------------------------------------------------------------------|
+| The generated composition root | `internal/component/plugin/all/all.go`, written by `./le plugin imports update` | Blank-imports every internal plugin and schema package, so each registers from its own `init()` | Extends: the inventory reads the registered set it links rather than a hand-kept list |
+| The plugin registry | `internal/component/plugin/registry/registry.go`, `Register` and `Names` | Holds every plugin's `Registration` and answers the registered names | Extends: plugin and component rows are taken from what it holds |
+| The command surface predicate | `internal/component/command/surface.go`, `AnswerSurface` | Decides which surfaces (CLI, SSH, web, REST, gRPC, MCP) offer each registered command | Extends: the per-surface command rows read it, and keep no surface list of their own |
+| The compile-out declaration | `feature-gates.txt` | The one list of features a build can drop, with their tags | Extends: an optional surface's row names the gate that removes it |
+| The functional suite table | `internal/le/test/functional/suites.go`, `Gating` | The suites the gating functional run executes, in order; the others run only when named | Extends: the test and evidence rows take their suite membership from it |
 
 ## Data Flow (MANDATORY)
 
@@ -234,8 +244,8 @@ Inventory data enters from code and tests:
 |---------------|--------|----------|-------------|------------------|
 | Fast gate | `./le verify current mode full` | lint, vet evidence, cached unit, race-on-changed, functional, ExaBGP | all | Needs current run before release decision |
 | Functional gate | `internal/le/functional/suites.go` | encode, plugin, parse, decode, reload, ui, editor, managed, l2tp, firewall, policy, web | all | Inventory started |
-| Extra functional | `internal/le/functional/suites.go`, `internal/le/evidence/evidence.go` | static, traffic, vpp, l2tp-wire | system-linux, plugins/RIB | Release evidence only |
-| Interop/deployment | `internal/le/integration/gates.go`, `test/interop`, `test/interop-ipsec`, `test/interop-l2tp` | BGP interop, IPsec interop, L2TP PPP Docker, VPP deployment, QEMU | BGP protocol, system-linux | Release evidence only |
+| Extra functional | `internal/le/functional/suites.go`, `internal/le/evidence/evidence.go` | static, traffic, l2tp-wire (the `vpp` suite is post-release evidence since 2026-11-28, AC-23 of `plan/post-release/features/spec-vpp-embedded-runtime.md`) | system-linux, plugins/RIB | Release evidence only |
+| Interop/deployment | `internal/le/integration/gates.go`, `test/interop`, `test/interop-ipsec`, `test/interop-l2tp` | BGP interop, IPsec interop, L2TP PPP Docker, QEMU (VPP deployment is post-release evidence since 2026-11-28, the same AC-23) | BGP protocol, system-linux | Release evidence only |
 | Fuzz | `internal/le/fuzz/actions.go` | fuzz targets for parsers/wire paths | resilience/security | Release evidence only |
 | Chaos | `internal/le/testchaos/actions.go`, `test/chaos-web` | chaos unit, functional, web | resilience/security | Release evidence only |
 | Perf | `internal/le/perfbench/actions.go`, `test/perf` | benchmark and regression history | resilience/security | Release evidence only |
