@@ -68,7 +68,7 @@ at any time, so it is normal traffic, not an error path.
 
 Two instances, one of them a disagreement between sibling functions in one file
 (`ike/engine/rekey.go`), plus `flowexport` re-stamping `startTime` on config
-reload (`flowexport/exporter.go`, `flowexport/register.go`).
+reload (`flowexport/exporter.go`, `internal/plugins/flowexport/register.go`).
 
 ### Root cause 4: two namespaces sharing one keyspace (partially landed; `discoveryIndexMax` cap, remaining consumer re-keys, and proofs open)
 
@@ -161,7 +161,7 @@ criteria.
 |---|-------------|-------------------------|
 | I-1 | A build-time guard that fails when an event topic is emitted and never subscribed | Extend Go `internal/le/doc/wiring/wiring.go` (`./le doc wiring`) and `allowlist.go` with an emit-without-subscribe predicate and Go unit test `TestEmitWithoutSubscribeIsReported`. |
 | I-2 | A vacuity-trap row for concurrency tests that never contend, and a fresh-versus-restore trigger row in the Sibling Call-Site Audit | Add the contention vacuity-trap row to `docs/architecture/testing/interop.md` and the fresh-versus-restore sibling rule to `ai/rules/points/principles/directives/your-blast-radius-is-what-you-can-reach.md` (then render via `./le ai rules update render` and `./le ai rules update condensed`). |
-| I-3 | Sub-millisecond `poll-sleep` granularity, a pinned VPP evidence image, and a `checkVPPVersion` that checks what its comment claims | VPP evidence image pin is already landed (`ze-vpp-deployment`, VPP v26.06). Remaining: microsecond `poll-sleep` in `internal/component/vpp/config.go` + `ze-vpp-conf.yang`, and version-range parsing in `internal/plugins/iface/vpp/doctor_api.go` (`checkVPPVersion`). |
+| I-3 | Sub-millisecond `poll-sleep` granularity, a pinned VPP evidence image, and a `checkVPPVersion` that checks what its comment claims | VPP evidence image pin is already landed (`ze-vpp-deployment`, VPP v26.06). The remainder (microsecond `poll-sleep` in `internal/component/vpp/config.go` + `ze-vpp-conf.yang`, and version-range parsing in `internal/plugins/iface/vpp/doctor_api.go` `checkVPPVersion`) is post-release by the owner's ruling of 2026-11-28 that VPP is post-release: former AC-13 and AC-14 are now AC-20 and AC-21 of `plan/post-release/features/spec-vpp-embedded-runtime.md`, with their tests, files and phase 7, and every other I-3 mention below (A-5, the boundary row, the checklists, the design presentation) is history, owed there and not here. |
 | I-4 | PPPoE parity the subscriber-session-model work deferred: Disconnect-Request teardown, and RADIUS Framed-Route | Framed-Route is already landed and verified with D-14. Remaining: `DisconnectHandler` in `subscriber/handler_registry.go` wired from `pppoe/subsystem.go` and called from `authradius/coa.go` (AC-15). |
 
 ## Required Reading
@@ -264,7 +264,7 @@ criteria.
 - `session_timeout.go` preserves the original `Session-Timeout` deadline across renegotiation, runs for PPPoE sessions as well as L2TP (D-11), and treats a failed `readIfaceRXBytes` as a logged read error rather than idle (D-12).
 - `authradius/coa.go` and `coa_transaction.go` pass canonical `SubscriberID` to both CoA owners, emit `subevents.SessionCoSChange` alongside `subevents.SessionRateChange`, and route PPPoE Disconnect-Request through the new `subscriber.DisconnectHandler` (I-4).
 - `ike/engine/rekey.go` sets `CreatedAt: time.Now()` and `EstablishedAt: oldSA.EstablishedAt` in both `applyIKERekeyResponse` and `respondIKERekey` (D-8).
-- `flowexport/register.go` and `exporter.go` preserve the boot `startTime` epoch across config reloads (D-9).
+- `internal/plugins/flowexport/register.go` and `exporter.go` preserve the boot `startTime` epoch across config reloads (D-9).
 - `vpp/config.go` and `ze-vpp-conf.yang` accept microsecond `poll-sleep` values (`0us..100000us`), and `iface/vpp/doctor_api.go` validates the parsed VPP version against the supported range (I-3).
 - `internal/le/doc/wiring/wiring.go` fails when an emitted EventBus topic has no subscriber unless listed in `wiringAllowlist` (I-1); `docs/architecture/testing/interop.md` and `ai/rules/points/principles/directives/your-blast-radius-is-what-you-can-reach.md` gain the I-2 rule rows.
 
@@ -495,9 +495,8 @@ Each user-facing row names the `.ci` or interop test that drives the real entry 
 | RADIUS sends a Disconnect-Request for a PPPoE session | → | `coaListener.handleDisconnect` -> `subscriber.GetDisconnectHandler()` -> `pppoe.Subsystem` PADT teardown | `test/pppoe/coa-disconnect.ci` |
 | PPPoE subscriber gets an address and Framed-Route under `redistribute pppoe` | → | `StartSubscriberRouteObserver` + `pppoe/redistribute.go` (already landed and verified) | `test/pppoe/redistribute-subscriber-route.ci` |
 | Peer sends a Configure-Request on an established session | → | `ppp/session_run.go` renegotiation latch -> `subevents.SessionParamsChanged` | `test/l2tp/renegotiation-preserves-session.ci` |
-| Operator reloads config with flow export enabled | → | `flowexport/register.go` `configure` preserving boot `startTime` | `test/plugin/flowexport-reload-epoch.ci` |
+| Operator reloads config with flow export enabled | → | `internal/plugins/flowexport/register.go` `configure` preserving boot `startTime` | `test/plugin/flowexport-reload-epoch.ci` |
 | Locally-initiated IKE SA rekey | → | `applyIKERekeyResponse` preserving `EstablishedAt`, advancing `CreatedAt` | `test/interop-ipsec/` `ipsec-rekey-uptime-strongswan` |
-| `ze doctor` on a VPP host | → | `ifacevpp.checkVPPVersion` range check (`internal/plugins/iface/vpp/doctor_api.go`) | `TestCheckVPPVersionRejectsUnsupportedRange` (tooling/doctor check) |
 | An event topic emitted and never subscribed | → | `docwiring` emit-without-subscribe predicate (`internal/le/doc/wiring/wiring.go`) | `TestEmitWithoutSubscribeIsReported` (tooling, no user entry point) |
 
 ## Acceptance Criteria
@@ -516,8 +515,6 @@ Each user-facing row names the `.ci` or interop test that drives the real entry 
 | AC-10 | The daemon reloads its configuration with NetFlow v9 flow export enabled | Exported NetFlow v9 headers report monotonically increasing `sysUpTime` on the boot epoch, and `FIRST_SWITCHED`/`LAST_SWITCHED` stay aligned to that same epoch across the reload. | A full daemon process restart starts a new boot epoch as defined by RFC 3954 Section 5.1. |
 | AC-11 | An L2TP session and a PPPoE session hold numerically equal identifier pairs | Each session reads back its own RADIUS profile metadata (`Framed-Pool`, `Filter-Id`, `Session-Timeout`, `Idle-Timeout`, `CoSProfile`) under its canonical `SubscriberID`. | Numeric `TunnelID`/`SessionID` remain permitted solely as display/diagnostic labels, never as lookup or ownership keys. |
 | AC-12 | A codebase declares an EventBus topic that is emitted in production code and subscribed nowhere | `./le doc wiring` reports the unsubscribed topic with file and symbol and exits non-zero, unless explicitly exempted in `wiringAllowlist`. | Topics intentionally emitted for external plugin processes only may be exempted in `wiringAllowlist` with a documented rationale. |
-| AC-13 | An operator configures a sub-millisecond `vpp { poll-sleep <N>us }` value (e.g. `500us`) | Config validation accepts `0us..100000us` (alongside existing `ms` values) and `GenerateStartupConf` emits `poll-sleep-usec <N>` in microseconds, while existing whole-millisecond configs emit byte-identical output. | Values outside `0..100000` microseconds remain rejected by YANG and parser validation. |
-| AC-14 | `ze doctor` runs against a VPP daemon whose reported version is outside the supported range | `checkVPPVersion` (`internal/plugins/iface/vpp/doctor_api.go`) parses the major.minor version and emits a `doctor-vpp-version` warning naming the found version, the supported range, and the remediation. | Supported VPP versions pass cleanly; an unreachable `vppctl` retains its existing non-fatal warning rather than blocking daemon startup. |
 | AC-15 | A RADIUS Disconnect-Request names a live PPPoE session | `coaListener.handleDisconnect` invokes the registered `DisconnectHandler`, `pppoe.Subsystem` sends PADT and completes session teardown with cause Admin-Reset, and Ze returns Disconnect-ACK. | Ambiguous matches (508), unknown sessions (503), and malformed requests (401/405) retain their RFC 5176 Disconnect-NAK answers. |
 | AC-16 | RADIUS supplies a `Framed-Route` for a PPPoE subscriber | **Already verified at HEAD (D-14):** the framed route is bound to the exact auth round, installed on IPCP up, announced via `redistribute pppoe`, and withdrawn on session teardown (`test/pppoe/redistribute-subscriber-route.ci`). | Invalid or unparseable `Framed-Route` strings remain ignored with a warning as on L2TP. |
 | AC-17 | A peer renegotiates LCP on an already-authenticated PPP session | The PPP session completes LCP renegotiation and enters the network phase under its existing authenticated identity, keeping total RADIUS `Access-Request` count at 1. | A brand-new session (new call/PADR) always runs full authentication. |
@@ -562,8 +559,6 @@ Each user-facing row names the `.ci` or interop test that drives the real entry 
 | `TestIKERekeyCarriesEstablishedAtAdvancesCreatedAt` | `internal/component/ike/engine/rfc7296_rekey_collision_test.go` | AC-9 on the initiator path (`applyIKERekeyResponse`) | |
 | `TestIKERekeyBothDirectionsAgreeOnTimestamps` | `internal/component/ike/engine/rfc7296_rekey_collision_test.go` | AC-9: `applyIKERekeyResponse` and `respondIKERekey` produce identical `CreatedAt`/`EstablishedAt` semantics | |
 | `TestFlowExportReloadPreservesSysUpTime` | `internal/plugins/flowexport/exporter_test.go` | AC-10 including `FIRST_SWITCHED`/`LAST_SWITCHED` continuity across reload | |
-| `TestParsePollSleepMicroseconds` | `internal/component/vpp/config_test.go` | AC-13: parses `0us..100000us` and preserves byte-identical `ms` output | |
-| `TestCheckVPPVersionRejectsUnsupportedRange` | `internal/plugins/iface/vpp/doctor_api_test.go` | AC-14: `checkVPPVersion` warns on versions below/above supported range and passes inside range | |
 | `TestEmitWithoutSubscribeIsReported` | `internal/le/doc/wiring/wiring_emit_test.go` | AC-12: reports unsubscribed emitted topics and respects `wiringAllowlist` | |
 | `TestPPPoESessionTimeoutEnforced` | `internal/component/l2tp/pppoe/subsystem_test.go` | AC-20: PPPoE `Session-Timeout` and `Idle-Timeout` fire with correct causes | |
 | `TestSessionTimeoutsKeyedOnSubscriberSession` | `internal/component/l2tp/session_timeout_test.go` | AC-20: equal numeric pairs on L2TP and PPPoE keep independent timers | |
@@ -617,8 +612,6 @@ Each user-facing row names the `.ci` or interop test that drives the real entry 
 - `internal/plugins/cos/handler.go`, `internal/plugins/cos/session_state.go`, `internal/plugins/cos/session_transaction.go` - migrate to `subevents.{SessionUp,SessionDown,SessionCoSChange}` and key `sessionStore` + CoA transactions by canonical `SubscriberID` so PPPoE gets dynamic CoS and baseline restoration (D-3, D-4, AC-18)
 - `internal/component/ike/engine/rekey.go` - set `CreatedAt: time.Now()` and `EstablishedAt: oldSA.EstablishedAt` in both `applyIKERekeyResponse` and `respondIKERekey` (D-8)
 - `internal/plugins/flowexport/exporter.go`, `internal/plugins/flowexport/register.go` - preserve boot `startTime` across config reloads (D-9)
-- `internal/component/vpp/config.go`, `internal/component/vpp/yang/ze-vpp-conf.yang` - accept microsecond `poll-sleep` (`0us..100000us`) alongside `ms` (I-3)
-- `internal/plugins/iface/vpp/doctor_api.go` - parse VPP version string and check supported major.minor range in `checkVPPVersion` (I-3, AC-14)
 - `internal/le/doc/wiring/wiring.go`, `internal/le/doc/wiring/allowlist.go` - add emit-without-subscribe EventBus topic check and reviewed exemptions (I-1)
 - `internal/test/fixture/tunnel_fixture_l2tp_ppp.go` - add mid-session LCP Configure-Request renegotiation mode (AC-19)
 - `docs/architecture/l2tp/bng-1-radius-attributes.md` - update `Decisions` for mid-session LCP renegotiation preserving auth (D-6), `(uint64, error)` idle counter reads (D-12), and canonical `SubscriberID` accounting keys (D-2)
@@ -732,7 +725,7 @@ none
 ## Implementation Steps
 
 1. **Phase: Wiring (MANDATORY FIRST)** - register the new subscriber topics and transport-generic disconnect handler, and add the failing wiring tests for open items
-   - Tests: open rows of the Wiring Test table (`pool-release-cycle.ci`, `accounting-lifecycle.ci`, `coa-rate-change.ci`, `coa-disconnect.ci`, `renegotiation-preserves-session.ci`, `flowexport-reload-epoch.ci`, `TestCheckVPPVersionRejectsUnsupportedRange`, `TestEmitWithoutSubscribeIsReported`)
+   - Tests: open rows of the Wiring Test table (`pool-release-cycle.ci`, `accounting-lifecycle.ci`, `coa-rate-change.ci`, `coa-disconnect.ci`, `renegotiation-preserves-session.ci`, `flowexport-reload-epoch.ci`, `TestEmitWithoutSubscribeIsReported`; `TestCheckVPPVersionRejectsUnsupportedRange` moved post-release with AC-14)
    - Files: `internal/component/l2tp/subscriber/events/events.go`, `internal/component/l2tp/subscriber/handler_registry.go`
    - Verify: `SessionParamsChanged`, `SessionCoSChange`, and `DisconnectHandler` exist and are discoverable, and each new wiring test fails because its consumer/handler is still unimplemented
 2. **Phase: Renegotiation harness (BEFORE any dependent phase)** - extend the Go scripted L2TP/PPP peer to send a mid-session LCP Configure-Request
@@ -755,10 +748,7 @@ none
    - Tests: `TestIKERekeyCarriesEstablishedAtAdvancesCreatedAt`, `TestIKERekeyBothDirectionsAgreeOnTimestamps`, `TestFlowExportReloadPreservesSysUpTime`, `test/plugin/flowexport-reload-epoch.ci`, `ipsec-rekey-uptime-strongswan`
    - Files: `internal/component/ike/engine/rekey.go`, `internal/plugins/flowexport/{exporter,register}.go`
    - Verify: initiator and responder IKE rekey produce identical `CreatedAt`/`EstablishedAt` semantics (A-6); NetFlow v9 `sysUpTime` stays monotonic across reload
-7. **Phase: VPP operational items (I-3)** - microsecond `poll-sleep` granularity and `checkVPPVersion` range check
-   - Tests: `TestParsePollSleepMicroseconds`, `TestCheckVPPVersionRejectsUnsupportedRange`
-   - Files: `internal/component/vpp/config.go`, `internal/component/vpp/yang/ze-vpp-conf.yang`, `internal/plugins/iface/vpp/doctor_api.go`
-   - Verify: existing whole-millisecond configs produce byte-identical `startup.conf` (A-5); out-of-range VPP versions emit `doctor-vpp-version` warning naming found version and supported range
+7. **Phase: VPP operational items (I-3)** - post-release by the owner's ruling of 2026-11-28 that VPP is post-release; moved to `plan/post-release/features/spec-vpp-embedded-runtime.md` (AC-20, AC-21). The phase number is kept so the later phases are not renumbered
 8. **Phase: Guards and rules (I-1, I-2)** - add the Go emit-without-subscribe predicate in `docwiring` and add the two rule rows at their canonical sources
    - Tests: `TestEmitWithoutSubscribeIsReported` (`internal/le/doc/wiring/wiring_emit_test.go`)
    - Files: `internal/le/doc/wiring/wiring.go`, `internal/le/doc/wiring/allowlist.go`, `docs/architecture/testing/interop.md`, `ai/rules/points/principles/directives/your-blast-radius-is-what-you-can-reach.md` (then run `./le ai rules update render` and `./le ai rules update condensed`)
@@ -883,10 +873,11 @@ from the RFC.
 - [ ] Integration Checklist marks "Doctor check" and "YANG schema" accurately
 
 ### Goal Gates (MUST pass)
-- [ ] AC-1..AC-23 all demonstrated
+- [ ] AC-1..AC-23 all demonstrated, except AC-13 and AC-14, which moved post-release on 2026-11-28 (`plan/post-release/features/spec-vpp-embedded-runtime.md` AC-20, AC-21)
 - [ ] Every user story has a working path and a passing test
 - [ ] Wiring Test table complete: every row a concrete test name, none deferred
 - [ ] The targeted tests for what changed pass, run in the main checkout by the main thread: the scoped package tests, the component groups and functional suites `./le repo changed scope print both` reaches. No agent runs any `./le verify` command: GitHub CI verifies the pushed commit, and the full verification is Thomas's release check. A red CI reports gets a fix commit
+- [ ] The scoped runs pass: `./le test unit pkg path ./internal/component/l2tp/...`, `./le test unit pkg path ./internal/plugins/cos/...`, `./le test unit pkg path ./internal/plugins/flowexport/...`, `./le test unit pkg path ./internal/component/ike/engine/...`, `./le test functional l2tp`, `./le test pppoe`, `./le test functional plugin`
 - [ ] `./le rfc check` passes with the four summaries extended
 - [ ] Feature code integrated (`internal/*`, `cmd/*`), not library-only
 - [ ] Integration and Documentation checklists answered Yes/No/N-A with evidence
