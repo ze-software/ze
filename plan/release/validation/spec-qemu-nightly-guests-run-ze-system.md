@@ -169,7 +169,7 @@ No wire changes. The move is between test routes, and no protocol, event or file
 |----------|--------|
 | What breaks if this is wrong? | A nightly lab goes red or proves less. Nothing shipped changes |
 | How is it reverted? | Revert the commit per step; the workflow is advisory |
-| Who else touches this path? | `spec-docker-hosts-run-the-ze-kernel`, `plan/post-release/engineering/spec-test-sandbox.md`, `plan/release/validation/spec-vrrp-deferred-keepalived-interop-scenarios.md` |
+| Who else touches this path? | `spec-docker-hosts-run-the-ze-kernel`, `plan/post-release/engineering/spec-test-sandbox.md`, `plan/post-release/features/spec-vrrp-deferred-keepalived-interop-scenarios.md` |
 
 ## Wiring Test (MANDATORY -- NOT deferrable)
 

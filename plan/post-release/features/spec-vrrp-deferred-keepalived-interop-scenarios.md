@@ -3,8 +3,8 @@
 | Field | Value |
 |-------|-------|
 | Status | skeleton |
-| Priority | P2 |
-| Release reason | Complete keepalived interop evidence for shipped VRRP v2 and IPv6 paths. |
+| Priority | P3 |
+| Release reason | VRRP ships Experimental in the first release under the owner's scope rule, so this is post-release work. |
 | Depends | - |
 | Phase | - |
 | Updated | 2026-07-16 |

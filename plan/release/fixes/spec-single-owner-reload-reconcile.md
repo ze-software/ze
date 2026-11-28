@@ -42,7 +42,7 @@ Family S3 of the journal backlog analysis (2026-10-23), part 2 of 3. Part 1 is `
 | 2 | `plan/release/fixes/spec-single-owner-reload-reconcile-2-iface-reconcile.md` | Guards `reconcileOnRegistryChange` with `applyIsOwed()`; orders `resyncCarrierState` snapshots by monotonic carrier sequence; surfaces Linux `IFLA_CARRIER_CHANGES` on `InterfaceInfo`/`AddressState` so DHCPv6 `goneWhileUp` never Declines an undelivered down+up; adds unit coverage for VPP-shaped zero-lifetime registered leases | forwarding | design |
 | 3 | `plan/release/fixes/spec-single-owner-reload-reconcile-3-firewall-nft-ownership.md` | Stamps every `firewall/nft` table with Linux `NFTA_TABLE_USERDATA` (`ze:firewall:v1`) via `mdlayher/netlink`, reclaims marked orphans across restarts even with empty `b.applied`, preserves atomic in-place rule replacement, and leaves unmarked foreign tables and `ze_iface_rpf` untouched | forwarding | design |
 | 4 | `plan/release/fixes/spec-single-owner-reload-reconcile-4-web-form-atomic-save.md` | Adds `ApplyFieldEdits` to `contract.Editor` and `cli.Editor` using cloned working-tree and sparse-change-file staging under one `draftLock`, so `EditorManager.ApplyFormEdits` leaves working tree and change file untouched on any refused field | api-surfaces, commands-cli | design |
-| 5 | `plan/release/fixes/spec-single-owner-reload-reconcile-5-isis-identity-purge.md` | Purges and floods all own ordinary and DIS pseudo-node LSPs of `oldCfg.SystemID` (ISO/IEC 10589 clause 7.3.16) before tearing down and rebuilding circuits under `newCfg.SystemID`, proven by a named FRR interop scenario | routing-protocols | design |
+| 5 | `plan/post-release/features/spec-single-owner-reload-reconcile-5-isis-identity-purge.md` | Purges and floods all own ordinary and DIS pseudo-node LSPs of `oldCfg.SystemID` (ISO/IEC 10589 clause 7.3.16) before tearing down and rebuilding circuits under `newCfg.SystemID`, proven by a named FRR interop scenario | routing-protocols | design |
 
 Every child also names `ai/doors/system.md` and `ai/doors/le-tooling.md`. No child edits a file another child edits; they can be implemented in any order.
 
@@ -245,7 +245,7 @@ All remaining implementation work is carried by the five child specs:
 - `plan/release/fixes/spec-single-owner-reload-reconcile-2-iface-reconcile.md`
 - `plan/release/fixes/spec-single-owner-reload-reconcile-3-firewall-nft-ownership.md`
 - `plan/release/fixes/spec-single-owner-reload-reconcile-4-web-form-atomic-save.md`
-- `plan/release/fixes/spec-single-owner-reload-reconcile-5-isis-identity-purge.md`
+- `plan/post-release/features/spec-single-owner-reload-reconcile-5-isis-identity-purge.md`
 
 ## Design documents
 

@@ -4,8 +4,8 @@
 |-------|-------|
 | Status | design |
 | Scope | protocol |
-| Priority | P1 |
-| Release reason | Each row is incorrect shipped IGP, BFD or VRRP behaviour: an RFC 8362 extended-LSA read, an ISO 10589 hello timing, a BFD state or session, a VRRP owner decision |
+| Priority | P3 |
+| Release reason | OSPF, IS-IS, BFD and VRRP ship Experimental in the first release under the owner's scope rule, so this is post-release work. |
 | Depends | - |
 | Phase | - |
 | Handoff | verify |

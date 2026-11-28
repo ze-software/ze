@@ -4,8 +4,8 @@
 |-------|-------|
 | Status | design |
 | Scope | protocol |
-| Priority | P1 |
-| Release reason | When an operator commits a new IS-IS `net` with a different System ID, Ze rebuilds its circuits and originates new LSPs under the new System ID, but never purges the LSPs it previously originated under the old System ID, leaving ghost routes in neighbors' LSDBs until MaxAge (1200 s). |
+| Priority | P3 |
+| Release reason | IS-IS ships Experimental in the first release under the owner's scope rule, so this is post-release work. |
 | Depends | - |
 | Phase | - |
 | Handoff | - |
@@ -17,9 +17,9 @@ Parent umbrella: `plan/release/fixes/spec-single-owner-reload-reconcile.md` (Fam
 
 ## Task
 
-**Root cause.** Half of journal row `unwired-feature` 2026-09-20 is already fixed at HEAD: `(*engine).reconcile` (`internal/plugins/isis/server.go:721-778`) detects `identityChanged` (`oldCfg.SystemID != newCfg.SystemID || oldCfg.Level != newCfg.Level || !slices.EqualFunc(oldCfg.NETs, newCfg.NETs, types.NET.Equal)`), updates SPF root and flooder System ID via `setConfig`, closes and reopens every desired circuit so outgoing IIHs/ISHs carry the new identity (`TestRFC3786NormalHelloIdentityReload`), and calls `e.originate()`.
+**Root cause.** Half of journal row `unwired-feature` 2026-09-20 is already fixed at HEAD: `(*engine).reconcile` (`internal/plugins/isis/server.go`) detects `identityChanged` (`oldCfg.SystemID != newCfg.SystemID || oldCfg.Level != newCfg.Level || !slices.EqualFunc(oldCfg.NETs, newCfg.NETs, types.NET.Equal)`), updates SPF root and flooder System ID via `setConfig`, closes and reopens every desired circuit so outgoing IIHs/ISHs carry the new identity (`TestRFC3786NormalHelloIdentityReload`), and calls `e.originate()`.
 
-However, `(*Originator).Originate` (`internal/plugins/isis/lsdb/origination.go:402-435`) builds `src := types.NewSourceID(node.SystemID, 0)` and only calls `purgeStaleFragmentsLocked(level, src, len(fragments))` for the NEW System ID. Every LSP fragment and DIS pseudo-node LSP this router originated under `oldCfg.SystemID` stays unpurged in the LSDB and in every neighbor's LSDB until MaxAge (default 1200 s) expires, leaving stale prefixes and transit adjacencies pointing at a vanished router.
+However, `(*Originator).Originate` (`internal/plugins/isis/lsdb/origination.go`) builds `src := types.NewSourceID(node.SystemID, 0)` and only calls `purgeStaleFragmentsLocked(level, src, len(fragments))` for the NEW System ID. Every LSP fragment and DIS pseudo-node LSP this router originated under `oldCfg.SystemID` stays unpurged in the LSDB and in every neighbor's LSDB until MaxAge (default 1200 s) expires, leaving stale prefixes and transit adjacencies pointing at a vanished router.
 
 **Goal.** When `(*engine).reconcile` detects `oldCfg.Present() && oldCfg.SystemID != newCfg.SystemID`, purge every own ordinary LSP fragment and DIS pseudo-node LSP originated under `oldCfg.SystemID` across every previously configured level (setting Remaining Lifetime to 0, re-signing if authentication is configured, arming SRM and transmitting the purge over active circuits before closing and reopening circuits under `newCfg.SystemID`, per ISO/IEC 10589 clause 7.3.16 / RFC 1142 Section 7.3.16), clear `lastOrigInput` / `pnLastInput`, and prove end-to-end neighbor purge on the wire against FRR in a named interop scenario.
 
