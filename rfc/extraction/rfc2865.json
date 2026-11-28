@@ -293,13 +293,19 @@
       "id": "5.27",
       "sites": 0,
       "disposition": "walked",
-      "reason": "Session-Timeout. Format and meaning. No obligation."
+      "reason": "Session-Timeout. Format and meaning. The description states its obligation in indicative prose ('This Attribute sets the maximum number of seconds of service to be provided to the user before termination of the session or prompt'), so the site scan sees no keyword there and RFC2865-5.27-1 is declared unsourced, as RFC2866-5.5-1 is. ze is the NAS that terminates the session (internal/component/l2tp/session_timeout.go).",
+      "unsourced-ids": [
+        "RFC2865-5.27-1"
+      ]
     },
     {
       "id": "5.28",
       "sites": 0,
       "disposition": "walked",
-      "reason": "Idle-Timeout. Format and meaning. No obligation."
+      "reason": "Idle-Timeout. Format and meaning. The description states its obligation in indicative prose ('This Attribute sets the maximum number of consecutive seconds of idle connection allowed to the user before termination of the session or prompt'), so the site scan sees no keyword there and RFC2865-5.28-1 is declared unsourced. ze is the NAS that terminates the idle session (internal/component/l2tp/session_timeout.go runIdleTimeout).",
+      "unsourced-ids": [
+        "RFC2865-5.28-1"
+      ]
     },
     {
       "id": "5.29",

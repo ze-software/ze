@@ -825,3 +825,19 @@ A later table-claimed producer cleanup attempt explicitly calls the same
 lease's private retryClose; confirmed successful cleanup stays idempotent.
 <!-- source: internal/component/l2tp/pppoe/session.go -- sessionLease.Close, sessionLease.retryClose -->
 <!-- source: internal/component/l2tp/pppoe/service_relay.go -- beginAdmissionClose -->
+
+## Facts
+
+What a real PPP peer does when LCP renegotiates on an established session,
+read at the versions the interop labs pin (`test/interop-l2tp/Dockerfile.lac`
+for pppd, `test/interop-pppoe/Dockerfile.accel` for accel-ppp).
+
+| Fact | Source | Status | Date |
+|------|--------|--------|------|
+| pppd 2.5.5 answers an LCP Configure-Request received in Opened by signalling its upper layers down, sending a fresh Configure-Request and entering Req-Sent. | https://github.com/ppp-project/ppp v2.5.5 pppd/fsm.c fsm_rconfreq | verified: read the OPENED case of fsm_rconfreq at tag v2.5.5 | 2026-11-28 |
+| When LCP leaves Opened, pppd 2.5.5 calls lowerdown and close on every network control protocol and returns to the Establish phase. | https://github.com/ppp-project/ppp v2.5.5 pppd/auth.c link_down, https://github.com/ppp-project/ppp v2.5.5 pppd/auth.c upper_layers_down | verified: read both functions at tag v2.5.5 | 2026-11-28 |
+| When LCP reaches Opened, pppd 2.5.5 authenticates itself only when the peer's Configure-Request named an Authentication-Protocol, enters the network phase at once when neither side negotiated one, and otherwise opens its network control protocols only after every negotiated authentication succeeded. | https://github.com/ppp-project/ppp v2.5.5 pppd/auth.c link_established, https://github.com/ppp-project/ppp v2.5.5 pppd/auth.c network_phase, https://github.com/ppp-project/ppp v2.5.5 pppd/auth.c auth_withpeer_success | verified: read the three functions at tag v2.5.5 | 2026-11-28 |
+| Until its phase passes Authenticate, pppd 2.5.5 discards every received packet other than LCP, LQR, PAP, CHAP and EAP. | https://github.com/ppp-project/ppp v2.5.5 pppd/main.c get_input | verified: read the phase check in get_input at tag v2.5.5 | 2026-11-28 |
+| accel-ppp 1.14.0 signals its upper layers only on the first LCP opening of a session and does nothing when LCP leaves Opened, so an LCP renegotiation keeps its authentication and IPCP running unchanged. | https://github.com/accel-ppp/accel-ppp 1.14.0 accel-pppd/ppp/ppp_lcp.c lcp_layer_up, https://github.com/accel-ppp/accel-ppp 1.14.0 accel-pppd/ppp/ppp_lcp.c lcp_layer_down | verified: read both functions at tag 1.14.0 | 2026-11-28 |
+| pppd 2.5.5 as an authenticator requests authentication again on every LCP renegotiation: the Configure-Request that restarts LCP is built from its wanted options, the Authentication-Protocol it is configured to require included, keeping each protocol it holds a secret for. | https://github.com/ppp-project/ppp v2.5.5 pppd/fsm.c fsm_sconfreq, https://github.com/ppp-project/ppp v2.5.5 pppd/lcp.c lcp_resetci, https://github.com/ppp-project/ppp v2.5.5 pppd/auth.c auth_reset | verified: fsm_sconfreq calls resetci when the state is not Req-Sent, Ack-Rcvd or Ack-Sent, which holds in the Opened case of fsm_rconfreq; lcp_resetci copies the wanted options into the options to request (`*go = *wo`) and calls auth_reset, which clears a wanted PAP, CHAP or EAP option only when no secret for it exists; read at tag v2.5.5 | 2026-11-28 |
+| Ze's PPPoE client runs authentication after an LCP opening only when the access concentrator's Configure-Request named an Authentication-Protocol. | internal/component/l2tp/pppoeclient/phases.go | verified: read the authentication-protocol guard before runClientAuth | 2026-11-28 |

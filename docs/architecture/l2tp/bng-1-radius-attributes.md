@@ -400,6 +400,12 @@ the one place that rule is written, so every text attribute obeys it.
 point, so the netmask only matters for delegated-prefix routing. That belongs
 with the IPv6 pool work, not here.
 
+## Facts
+
+| Fact | Source | Status | Date |
+|------|--------|--------|------|
+| accel-ppp 1.14.0 sends NAS-Port-Type Virtual in the RADIUS requests of a PPPoE, L2TP or PPTP session, and Ethernet only for an IPoE session. | https://github.com/accel-ppp/accel-ppp 1.14.0 accel-pppd/radius/req.c __rad_req_alloc | verified: read the `CTRL_TYPE_IPOE` branch and its else branch at tag 1.14.0 | 2026-11-28 |
+
 ## Native accounting wire proof
 
 `test/l2tp/radius-acct-wire.ci` uses real kernel PPPoL2TP, CHAP and IPCP.

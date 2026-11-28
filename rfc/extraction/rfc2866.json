@@ -121,7 +121,10 @@
       "id": "5.7",
       "sites": 0,
       "disposition": "walked",
-      "reason": "Acct-Session-Time. Defines type 46. Indicative prose, no capitalised keyword."
+      "reason": "Acct-Session-Time. Defines type 46. Indicative prose, no capitalised keyword. Its opening clause states what the value reports ('This attribute indicates how many seconds the user has received service for'), which binds ze as the NAS that measures it (authradius/acct.go buildAcctPacket), so RFC2866-5.7-1 is declared unsourced, as RFC2866-5.5-1 is. The sentence's second clause, that the attribute 'can only be present in Accounting-Request records where the Acct-Status-Type is set to Stop', is not extracted by this walk: ze also sends it in Interim-Update records (RFC 2869 Section 2.1), and that conflict is owed to the RFC extraction phase of plan/release/fixes/spec-lifecycle-invariants.md.",
+      "unsourced-ids": [
+        "RFC2866-5.7-1"
+      ]
     },
     {
       "id": "5.8",
