@@ -32,7 +32,7 @@ Status is `blocked` for that decision, rather than claiming the package is ready
 | Remaining slice | Ownership and completion condition |
 |---|---|
 | Untested obligations and stale discrimination records named on 2026-09-05 | This spec retains AC-2 and the final evidence reconciliation. Derive current ids and proof state from summaries, tags and records; do not repeat the old totals as current debt |
-| RFC 5798 functional backfill | `plan/release/validation/spec-rfc-evidence-deferred-unbootable-suite-musts.md` owns the full VRRP proof alongside BFD and DHCP. Its completion supplies evidence here; it does not remove RFC 5798 from AC-2 |
+| RFC 5798 functional backfill | `plan/post-release/features/spec-rfc-evidence-deferred-unbootable-suite-musts.md` owns the full VRRP proof alongside BFD and DHCP. Its completion supplies evidence here; it does not remove RFC 5798 from AC-2 |
 | RFC 7947 filtered Adj-RIB-In and extraction | Closed `spec-rfc7947-adj-rib-in-accepts-filtered-updates` landed this slice (`rfc/extraction/rfc7947.json`, `RFC7947-2.1-1`) |
 | RFC 5176 residual behaviour | The extraction signed on 2026-09-01. `plan/release/fixes/spec-rfc5176-remaining-defect-classes.md` owns atomic multi-change application and subscriber selector correctness; `plan/release/fixes/spec-lifecycle-invariants.md` owns applied-result reporting and PPPoE delivery. The signature does not close either |
 | Class A scope conflict | Thomas must resolve RFC 4301 and RFC 9582 explicitly before closure; all original obligations remain accounted for meanwhile |

@@ -46,7 +46,7 @@ measurement.
 | Rank | Class | Unit-only | State |
 |------|-------|-----------|-------|
 | 1 | IKE and EAP (rfc7296, rfc3748, rfc5216, rfc2759, rfc7427, rfc4301, rfc4303) | 254 | highest measured defect density; owned by `plan/pre-release/spec-rfc-evidence-deferred-ike-eap-tranche.md` |
-| 2 | Subsystems with no runnable suite (BFD 98, VRRP 80, dhcpserver 28, geodns 18, dnsserver 18) | 242 | carrier now exists for BFD, DHCP and VRRP; owned by `plan/pre-release/spec-rfc-evidence-deferred-unbootable-suite-musts.md` |
+| 2 | Subsystems with no runnable suite (BFD 98, VRRP 80, dhcpserver 28, geodns 18, dnsserver 18) | 242 | carrier now exists for BFD, DHCP and VRRP; owned by `plan/post-release/features/spec-rfc-evidence-deferred-unbootable-suite-musts.md` |
 | 3 | L2TP, PPP, PPPoE | 113 | worked as the tranche; better covered than predicted |
 | 4 | IS-IS 52, RSVP-TE 25, LDP 7 | 84 | suites exist; owned by `plan/post-release/features/spec-rfc-evidence-deferred-isis-rsvpte-ldp-tranche.md` |
 

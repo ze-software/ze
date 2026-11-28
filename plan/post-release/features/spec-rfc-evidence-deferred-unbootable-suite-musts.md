@@ -3,8 +3,8 @@
 | Field | Value |
 |-------|-------|
 | Status | design |
-| Priority | P2 |
-| Release reason | Required evidence for shipped behavior or truthful release support claims; historical work and proof debts remain distinct. |
+| Priority | P3 |
+| Release reason | BFD, VRRP, DHCP and the DNS servers ship Experimental in the first release under the owner's scope rule, so this is post-release work. |
 | Scope | tooling |
 | Depends | - |
 | Phase | - |
