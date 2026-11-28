@@ -67,7 +67,7 @@ func heldFrom(id uint32, source *Peer, received uint32) pathsLimitHeldPath {
 }
 
 func survivorOf(source *Peer, received uint32) ribevents.RecoveryRoute {
-	return ribevents.RecoveryRoute{Source: source.Settings().Address, PathID: received, AddPath: true}
+	return ribevents.RecoveryRoute{Source: source.Settings().Address, SourceOwner: source.sourceOwner, PathID: received, AddPath: true}
 }
 
 // TestPathsLimitNoBoundNoElection proves AC-7: with no peer limit there is no

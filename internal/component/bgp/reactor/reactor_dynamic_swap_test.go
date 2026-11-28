@@ -744,6 +744,8 @@ func TestDynamicStrictBFDChangeRestarts(t *testing.T) {
 	defer api.SetService(nil)
 	addr := netip.MustParseAddr("185.1.69.42")
 	r, peer := newDynamicReloadReactor(t, dynamicReloadGroup(t), addr, nil)
+	// The restart decision applies after StartPeers releases held connections.
+	r.peersStarted = true
 	establishDynamicPeer(t, r, peer)
 
 	strict := dynamicReloadGroup(t)

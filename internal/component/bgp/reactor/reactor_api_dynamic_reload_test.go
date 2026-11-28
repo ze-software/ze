@@ -286,6 +286,8 @@ func TestSetDynamicGroupsRemovesThePeerWhenTheTemplateChanges(t *testing.T) {
 	addr := netip.MustParseAddr("185.1.69.42")
 	r, _ := newDynamicReloadReactor(t, dynamicReloadGroup(t), addr, nil)
 
+	// The restart decision applies after StartPeers releases held connections.
+	r.peersStarted = true
 	changed := dynamicReloadGroup(t)
 	changed.Settings.RouterID = 0x0a0a0a0a
 	reloadDynamicGroups(t, r, changed)
