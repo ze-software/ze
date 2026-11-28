@@ -12,7 +12,7 @@
 | Components | internal/component/config/storage, cmd/ze/hub/config_source.go |
 | Real-path tests | test/plugin/data-check-tree.ci, test/plugin/data-check-history.ci |
 | Docs | docs/architecture/storage-backends.md |
-| Doc review | 2026-10-07: history.go stores each version under its sha256 digest (entryDigestPrefix) and verifies on read; anchors recoverFileCommit and promoteConfigCandidate exist |
+| Doc review | 2026-11-28: `writeVersionObject` writes a SHA-256 reference and `readVersionEntry` verifies the referenced bytes. The storage architecture describes missing or mismatched history objects as read errors. |
 | Defect review | 2026-10-07: open: plan/journal/store-serializes-in-process-only.md row 12 (writes serialize in one process only) |
 | Extra criteria | supported: a user guide page for the database/ store = none yet; supported: crash mid-publication then recovery driven by a functional test = none yet; supported: cross-process write safety or a published single-writer bound = none yet |
 

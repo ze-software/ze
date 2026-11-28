@@ -11,7 +11,7 @@
 | Components | internal/component/command/pipe.go |
 | Real-path tests | test/plugin/test-pipe-first-last.ci, test/plugin/rib-pipe-filter.ci |
 | Docs | docs/features/pipe-operators.generated.md |
-| Doc review | 2026-10-07: every source anchor resolves (pipeFirst, pipeLast, applyFirst, applyLast, collectPipeMeta) and the JSON pipe metadata field is named pipe in internal/component/command/pipe.go |
+| Doc review | 2026-11-28: The pipe catalog describes first and last as row operators. `applyFirst`, `applyLast` and `collectPipeMeta` implement the row limits and report the requested bounds. |
 | Defect review | 2026-10-07: audit found no open immediate spec against first and last; journal rows naming a Component, not each re-verified here: blanket-mechanism-hid-missing-cases.md:9, declared-format-contradicts-payload.md:25, declared-format-contradicts-payload.md:28, documentation-shows-config-the-parser-refuses.md:18, green-that-could-not-have-been-red.md:238, guard-message-teaches-the-violation.md:11, silent-fall-through.md:55 |
 | Extra criteria | supported: each journal row naming a Component re-verified as fixed or not a defect = none yet |
 

@@ -10,8 +10,8 @@
 | Level | experimental |
 | Components | internal/component/command/alias.go, pkg/plugin/rpc/types.go |
 | Real-path tests | test/plugin/plugin-pipe-alias.ci, test/plugin/plugin-pipe-alias-collision.ci, test/plugin/plugin-pipe-alias-help.ci, test/plugin/plugin-pipe-alias-namespaced.ci, test/plugin/rpki-pipe-summary.ci, test/ui/plugin-pipe-alias-completion.ci |
-| Docs | docs/features/pipe-operators.generated.md |
-| Doc review | 2026-10-07: every source anchor resolves (PipeDecl, RegisterPluginAliases, UnregisterPluginAliases, aliasBarriers, summaryAliasExpansion, pipeAliasHelp) |
+| Docs | docs/features/formatting.md, docs/features/pipe-operators.generated.md |
+| Doc review | 2026-11-28: `RegisterPluginAliases` validates expansions, `aliasBarriers` limits inheritance and `UnregisterPluginAliases` removes the owner’s declarations. The formatting guide gives built-in and plugin alias examples. |
 | Defect review | 2026-10-07: audit found no open immediate spec against pipe aliases; journal rows naming a Component, not each re-verified here: zero-value-as-valid-answer.md:32 |
 | Extra criteria | supported: each journal row naming a Component re-verified as fixed or not a defect = none yet |
 

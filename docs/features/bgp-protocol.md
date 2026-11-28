@@ -524,7 +524,7 @@ whether an enabled peer's capture directory is usable
 le test replay [--json] [--local-as N] [--peer-as N] [--router-id N] <capture-file|->
 ```
 
-<!-- source: internal/core/capture/capture.go -- the bounded JSONL writer -->
+<!-- source: internal/core/capture/writer.go -- Writer -->
 <!-- source: internal/component/bgp/reactor/capture_replay.go -- the session tee and the replay driver -->
 <!-- source: internal/test/cli/cmd_replay.go -- CmdReplay -->
 <!-- source: internal/component/bgp/config/doctor_checks.go -- doctorCheckBGPCaptureDirectory, capture directory readiness -->

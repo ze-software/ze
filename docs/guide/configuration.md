@@ -2234,7 +2234,10 @@ rib {
 }
 ```
 
-The list is empty by default, so a config that omits it programs every protocol.
+The list is empty by default, so it withholds no protocol. When the operating
+system already installs the winning route, as it does for a directly connected
+prefix, Ze leaves that entry to the operating system.
+<!-- source: internal/component/sysrib/sysrib.go -- recordOSInstalledWinner -->
 It takes protocol names, and it accepts a name only when a protocol registered
 it. A commit that names anything else is refused, and the message lists the
 names ze accepts. A protocol that registers later needs no schema edit: it is

@@ -13,7 +13,7 @@
 | Interop | bgp/bgp-addpath-readvertise-collision-frr |
 | RFCs | rfc7911 |
 | Docs | docs/guide/add-path.md |
-| Doc review | 2026-10-07: every source anchor in the Description resolves to its file and symbol; fwdPathIDTable.generate keys on the received identifier including 0 and used tracks every assigned id (internal/component/bgp/reactor/forward_path_id.go) |
+| Doc review | 2026-11-28: `fwdPathKeyFor`, `generatePath` and `releasePath` distinguish source path framing, generated identifiers and withdrawal lifetime. The ADD-PATH guide explains both source cases. |
 | Defect review | 2026-10-07: journal zero-value-as-valid-answer rows (2026-09-20) name the RIB-out and JSON surfaces not this table; judged not to touch the regeneration table |
 
 ## Description
