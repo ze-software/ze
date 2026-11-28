@@ -23,7 +23,7 @@ Spun out of `spec-fib-depth` on 2026-11-24 by owner decision so the last open ow
 OSPF fast-reroute (`fast-reroute` config) computes per-primary RFC 5286 LFA and TI-LFA backup next hops (with optional MPLS repair label stacks) in `internal/plugins/ospf/spf/lfa.go`, attaches them to `locrib.Path`, and `sysrib` forwards them on `BestChangeEntry.Backup`. Today, however, no backup path ever forwards traffic when a primary link or neighbor fails, and two observability surfaces disagree with reality:
 
 1. **Linux kernel (`fib-kernel`) has no backup takeover.** Previously `buildBackupNexthops` sent LFA backups as `RTA_MULTIPATH` members flagged `RTNH_F_LINKDOWN`, which Linux IPv4 (`fib_get_nhs`) refused with `EINVAL` for the entire route (primary included) and IPv6 silently dropped the flag on (turning the backup into a live ECMP member). `buildRichRoute` (`internal/plugins/fib/kernel/nexthop_linux.go`) now installs only the primary path(s) and `backup_report.go` raises one `doctor-fib-backup-not-programmed` warning on the report bus. Traffic recovers only when OSPF reconverges, not via precomputed local repair. Once a backup is activated on primary failure, RFC 5286 Section 4.1 (`RFC5286-x-6`, MUST) also requires bounding how long an alternate remains active.
-2. **VPP (`fib-vpp`) silently ignores `BestChangeEntry.Backup`.** `hasRichFields`, `changeToRichRoute` (`internal/plugins/fib/vpp/fibvpp.go`), `vppRichRoute`, and `addRichRouteInTable` (`internal/plugins/fib/vpp/backend.go`) neither inspect nor program `c.Backup` and raise no warning when a route carries an unprogrammed backup. Note from source: vendored GoVPP `fib_types.FibPathFlags` (`vendor/go.fd.io/govpp/binapi/fib_types/fib_types.ba.go`, VPP 25.10 bindings) exposes no `FIB_API_PATH_FLAG_BACKUP` constant; `fib_types.FibPath` carries `Preference uint8` (lower preference wins; higher preference acts as backup/fallback in VPP FIB path lists, to be verified in VPP v26.06 source at design time).
+2. **VPP (`fib-vpp`) silently ignores `BestChangeEntry.Backup`.** Post-release by the owner's ruling of 2026-11-28 that VPP is post-release: this problem, its choice C-2, AC-4 and the VPP tests, files and phase moved to `plan/post-release/features/spec-fib-nexthop-objects-vpp-metric.md` (AC-10); the record below stays as the evidence. `hasRichFields`, `changeToRichRoute` (`internal/plugins/fib/vpp/fibvpp.go`), `vppRichRoute`, and `addRichRouteInTable` (`internal/plugins/fib/vpp/backend.go`) neither inspect nor program `c.Backup` and raise no warning when a route carries an unprogrammed backup. Note from source: vendored GoVPP `fib_types.FibPathFlags` (`vendor/go.fd.io/govpp/binapi/fib_types/fib_types.ba.go`, VPP 25.10 bindings) exposes no `FIB_API_PATH_FLAG_BACKUP` constant; `fib_types.FibPath` carries `Preference uint8` (lower preference wins; higher preference acts as backup/fallback in VPP FIB path lists, to be verified in VPP v26.06 source at design time).
 3. **OSPF FRR metric overstates FIB installation.** `ze_ospf_fast_reroute_backups_installed{kind}` (`internal/plugins/ospf/spf/computer.go:276-280`, updated in `publishFRRMetrics` / `attachAreaBackups` in `internal/plugins/ospf/spf/lfa.go:131-154,225,233`) increments during SPF computation before `Installer.Apply`, so it counts SPF-computed backups even when no FIB writer programmed or activated them.
 
 The goal of this spec is to settle the design choices with Thomas and deliver real fast-reroute backup takeover on Linux, honest native programming or reporting on VPP, and an accurate `ze_ospf_fast_reroute_backups_installed` metric (or FIB-level install metric alongside an accurately named SPF-computed metric) backed by real kernel and VPP proof.
@@ -181,7 +181,6 @@ Skeleton: complete full search evidence at design time. Preliminary read shows `
 | Entry Point | → | Feature Code | Test |
 |-------------|---|--------------|------|
 | `(system-rib, best-change)` with `Backup` + primary link failure | → | `fib-kernel` backup takeover + hold-down termination | `TestFIBKernelBackupTakeoverOnLinkDown` (tentative; confirmed at design time) |
-| `(system-rib, best-change)` with `Backup` under `fib-vpp` | → | `fib-vpp` native backup programming or warning (per C-2) | `TestFibVPPBackupHandling` (tentative; confirmed at design time) |
 | OSPF `fast-reroute` SPF + FIB install | → | `ze_ospf_fast_reroute_backups_installed` / FIB backup metric (per C-3) | `TestOSPFBackupsInstalledReflectsFIBState` (tentative; confirmed at design time) |
 
 ## Acceptance Criteria
@@ -193,7 +192,7 @@ Tentative ACs pending Thomas's design choices (C-1, C-2, C-3); finalized before 
 | AC-1 | Steady state: route carrying `Backup` (plain LFA and TI-LFA with MPLS repair labels) is delivered to `fib-kernel` on a real Linux kernel | Primary path(s) are programmed and forward traffic; backup path does not receive steady-state traffic; no `EINVAL` error occurs | None: steady-state traffic must follow primary path(s) only |
 | AC-2 | Primary link or neighbor failure occurs for a protected prefix installed in `fib-kernel` | `fib-kernel` activates the precomputed backup next hop (including MPLS repair label stack for TI-LFA) in the kernel FIB without waiting for IGP SPF reconvergence, and forwards packets over the backup path | Prefixes with no valid backup remain unprotected until SPF reconvergence, because no loop-free alternate exists |
 | AC-3 | Activated backup stays in place after primary failure (`RFC5286-x-6`, §4.1) | Use of the alternate is strictly time-bounded by a hold-down / termination rule (new loop-free primary, hold-down expiry, or unrelated topology change), returning the prefix to the converged primary (or withdrawing it if unreachable) | None: an unbounded alternate violates RFC 5286 Section 4.1 MUST |
-| AC-4 | Route carrying `Backup` is delivered to `fib-vpp` | Per C-2: either VPP programs the backup path using VPP's native backup/preference mechanism so primary-down swings in VPP without steady-state load-sharing, OR `fib-vpp` installs primary only and raises an operator warning matching `doctor-fib-backup-not-programmed` | Per C-2 decision once settled |
+| AC-4 | Moved on 2026-11-28 (VPP is post-release by the owner's ruling of that day) | Owed by AC-10 of `plan/post-release/features/spec-fib-nexthop-objects-vpp-metric.md`, with C-2; the id is not renumbered | Nothing here: the kernel criteria stand without it |
 | AC-5 | OSPF `fast-reroute` is enabled and computes backups | `ze_ospf_fast_reroute_backups_installed` (or the metric pair settled in C-3) reports zero when no FIB writer has programmed/armed the backups and equals the actually programmed/armed backup count when a FIB writer has | SPF-computed backup count remains observable via `show ospf route fast-reroute` and/or a dedicated computed metric so operators can distinguish computed from FIB-programmed |
 | AC-6 | Operator visibility (`show warnings`, `docs/guide/ospf.md`, `rfc/short/rfc5286.md`) | `doctor-fib-backup-not-programmed` is raised only when installed routes hold backups the active FIB writer cannot arm/program, and cleared when backups are armed/programmed; docs and `rfc/short/rfc5286.md` match actual behavior | None: public claims and warnings must match live forwarding behavior |
 
@@ -202,7 +201,6 @@ Tentative ACs pending Thomas's design choices (C-1, C-2, C-3); finalized before 
 | # | User does | Path through system | Test proving it works |
 |---|-----------|--------------------|-----------------------|
 | 1 | Enables OSPF `fast-reroute` on Linux and brings down the primary link | OSPF SPF -> Loc-RIB -> sysrib `Backup` -> `fib-kernel` standby -> link-down takeover -> backup forwarding -> hold-down termination on convergence | `test/plugin/fib-lfa-takeover.ci` (tentative, `needs-linux`) |
-| 2 | Enables OSPF `fast-reroute` on VPP | OSPF SPF -> Loc-RIB -> sysrib `Backup` -> `fib-vpp` (native backup or explicit warning per C-2) | `test/vpp/vpp-fib-lfa-backup.ci` (tentative) |
 | 3 | Scrapes Prometheus metrics for OSPF fast-reroute | `ze_ospf_fast_reroute_*` accurately distinguishes SPF-computed vs FIB-installed backups | Unit + functional test (confirmed at design time) |
 
 ## 🧪 TDD Test Plan
@@ -211,7 +209,6 @@ Tentative ACs pending Thomas's design choices (C-1, C-2, C-3); finalized before 
 | Test | File | Validates | Status |
 |------|------|-----------|--------|
 | `TestFIBKernelBackupTakeoverOnLinkDown` | `internal/plugins/fib/kernel/backup_takeover_test.go` | Primary link-down swings affected routes to backup (plain + TI-LFA labels) and hold-down terminates backup | |
-| `TestFibVPPBackupHandling` | `internal/plugins/fib/vpp/fibvpp_test.go` | VPP backup encoding or warning lifecycle per C-2 | |
 | `TestOSPFBackupsInstalledReflectsFIBState` | `internal/plugins/ospf/spf/computer_lfa_test.go` | Metric accuracy per C-3 | |
 
 ### Boundary Tests (numeric inputs)
@@ -224,7 +221,6 @@ Tentative ACs pending Thomas's design choices (C-1, C-2, C-3); finalized before 
 | Test | Location | End-User Scenario | Status |
 |------|----------|-------------------|--------|
 | `fib-lfa-takeover` | `test/plugin/fib-lfa-takeover.ci` | Real Linux kernel (`needs-linux`): steady-state primary forwarding, link down activates backup, reconvergence/hold-down restores primary | |
-| `vpp-fib-lfa-backup` | `test/vpp/vpp-fib-lfa-backup.ci` | VPP FIB writer handling of `BestChangeEntry.Backup` per C-2 | |
 
 ### Interop Tests (Scope: protocol)
 | Scenario | Directory | Peer Daemon | What It Proves | Status |
@@ -235,8 +231,6 @@ Tentative ACs pending Thomas's design choices (C-1, C-2, C-3); finalized before 
 - `internal/plugins/fib/kernel/nexthop_linux.go` - primary/backup route programming or kernel standby support (per C-1)
 - `internal/plugins/fib/kernel/fibkernel.go` - standby backup index, failure-event takeover, RFC 5286 §4.1 hold-down/termination
 - `internal/plugins/fib/kernel/backup_report.go` - update `doctor-fib-backup-not-programmed` lifecycle to reflect actual armed/unarmed state
-- `internal/plugins/fib/vpp/fibvpp.go` - inspect `c.Backup` in `hasRichFields`, `changeToRichRoute`, and event/warning handling (per C-2)
-- `internal/plugins/fib/vpp/backend.go` - carry `Backup` on `vppRichRoute` and program VPP backup paths if C-2a
 - `internal/plugins/ospf/spf/computer.go` - `ze_ospf_fast_reroute_backups_installed` definition/accounting (per C-3)
 - `internal/plugins/ospf/spf/lfa.go` - separate SPF-computed stats from FIB-installed counts (per C-3)
 - `docs/guide/ospf.md` - update fast-reroute gap note and metrics description
@@ -246,7 +240,6 @@ Tentative ACs pending Thomas's design choices (C-1, C-2, C-3); finalized before 
 ## Files to Create
 - `internal/plugins/fib/kernel/backup_takeover_test.go` - unit tests for takeover, TI-LFA label push on failover, and hold-down termination
 - `test/plugin/fib-lfa-takeover.ci` - Linux functional test (`needs-linux`) proving data-plane failover
-- `test/vpp/vpp-fib-lfa-backup.ci` - VPP functional test proving C-2 behavior
 
 ### Integration Checklist
 | Integration Point | Applies? | File / reason |
@@ -311,7 +304,7 @@ Tentative ACs pending Thomas's design choices (C-1, C-2, C-3); finalized before 
 | # | Choice | Options | Decision |
 |---|--------|---------|----------|
 | C-1 | Linux kernel LFA/TI-LFA backup takeover mechanism | (a) Userspace standby takeover in `fib-kernel` (index `f.forwarding` by primary interface / next hop, react immediately to interface link-down and/or BFD down by replacing affected kernel routes with their precomputed `Backup` + repair labels, plus an RFC 5286 §4.1 hold-down/termination bound; works on both stock Linux and Ze's kernel); (b) Kernel patch on Ze's own kernel adding a standby/backup multipath nexthop flag (with `kernelcap` probe and warning/userspace fallback on stock Linux) | [pending Thomas] |
-| C-2 | `fib-vpp` handling of `BestChangeEntry.Backup` | (a) Program VPP native backup paths (read VPP v26.06 source first: vendored `fib_types` has no `FIB_API_PATH_FLAG_BACKUP`, so confirm whether `FibPath.Preference` or a newer VPP 26.06 path flag gives true primary/standby failover without steady-state load-sharing); (b) Install primary only in `fib-vpp` and raise an explicit backup-not-programmed warning matching `fib-kernel`, deferring VPP native backup programming | [pending Thomas] |
+| C-2 | `fib-vpp` handling of `BestChangeEntry.Backup` | (a) Program VPP native backup paths (read VPP v26.06 source first: vendored `fib_types` has no `FIB_API_PATH_FLAG_BACKUP`, so confirm whether `FibPath.Preference` or a newer VPP 26.06 path flag gives true primary/standby failover without steady-state load-sharing); (b) Install primary only in `fib-vpp` and raise an explicit backup-not-programmed warning matching `fib-kernel`, deferring VPP native backup programming | Moved on 2026-11-28 with AC-4 to `plan/post-release/features/spec-fib-nexthop-objects-vpp-metric.md` (VPP is post-release); no longer a question for this spec |
 | C-3 | `ze_ospf_fast_reroute_backups_installed` metric semantics | (a) Report actual FIB-programmed/armed backups (either by having FIB writers expose a FIB backup-armed metric and renaming/splitting OSPF's SPF gauge to `ze_ospf_fast_reroute_backups_computed`, or by feeding FIB install acknowledgements back to OSPF); (b) Keep `ze_ospf_fast_reroute_backups_installed` on OSPF only if backed by real FIB install confirmation | [pending Thomas] |
 
 ## Implementation Steps
@@ -319,7 +312,7 @@ Tentative ACs pending Thomas's design choices (C-1, C-2, C-3); finalized before 
 1. **Phase: Design resolution** -- settle C-1, C-2, and C-3 with Thomas, read VPP v26.06 FIB backup source if C-2a, run `./le spec design documents` and `./le spec design check`, obtain design judge + owner approval, and move spec to `ready`.
 2. **Phase: Wiring (MANDATORY FIRST)** -- register entry points and write failing wiring tests for `fib-kernel` takeover, `fib-vpp` backup handling, and FRR metric accounting.
 3. **Phase: Linux backup takeover + RFC 5286 §4.1 hold-down** -- implement C-1, update `doctor-fib-backup-not-programmed`, prove in unit tests and real-kernel QEMU `needs-linux` test.
-4. **Phase: VPP backup handling** -- implement C-2 and prove in unit + VPP functional / real-VPP tests.
+4. **Phase: VPP backup handling** -- post-release (owner's ruling of 2026-11-28), in `plan/post-release/features/spec-fib-nexthop-objects-vpp-metric.md` AC-10; phases 1 and 2 settle and wire only C-1 and C-3. The phase number is kept.
 5. **Phase: FRR metrics & docs** -- implement C-3, update `docs/guide/ospf.md`, `docs/architecture/ospf/ospf-ext-6-ti-lfa.md`, and `rfc/short/rfc5286.md` (+ `./le rfc record` for newly proven MUST tags).
 
 ## Owned journal rows
@@ -354,7 +347,7 @@ Tentative ACs pending Thomas's design choices (C-1, C-2, C-3); finalized before 
 - [ ] AC-1..AC-6 all demonstrated
 - [ ] Every user story has a working path and a passing test
 - [ ] Wiring Test table complete: every row a concrete test name, none deferred
-- [ ] Targeted tests pass in the main checkout: `./le test unit pkg path ./internal/plugins/fib/kernel/`, `./le test unit pkg path ./internal/plugins/fib/vpp/`, `./le test unit pkg path ./internal/plugins/ospf/spf/`, `./le test vpp`, and real-kernel QEMU proof for `test/plugin/fib-lfa-takeover.ci`
+- [ ] Targeted tests pass in the main checkout: `./le test unit pkg path ./internal/plugins/fib/kernel/`, `./le test unit pkg path ./internal/plugins/ospf/spf/`, and real-kernel QEMU proof for `test/plugin/fib-lfa-takeover.ci`
 - [ ] Feature code integrated (`internal/*`), not library-only
 - [ ] Integration and Documentation checklists answered Yes/No/N-A with evidence
 - [ ] Architectural Verification table filled, including registration over hardcoding
