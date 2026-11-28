@@ -1,10 +1,10 @@
-# Spec: ipsec-close-action-and-dpd-action-select-nothing
+# Spec: ipsec-key-exchange-ikev1-runs-ikev2
 
 | Field | Value |
 |-------|-------|
 | Status | skeleton |
-| Priority | P1 |
-| Release reason | Configured IPsec close and DPD actions must select the recovery behavior they name. |
+| Priority | P3 |
+| Release reason | IPsec ships Experimental in the first release under the owner's scope rule, so this is post-release work. |
 | Scope | protocol |
 | Depends | - |
 | Phase | - |
@@ -17,58 +17,58 @@ Recovery after compaction: `.claude/rules/post-compaction.md`.
 
 | Leaf / value | Decision |
 |--------------|----------|
-| `close-action` (`none`, `restart`) and `dead-peer-detection action` (`clear`, `restart`) | Implement `none` / `clear` (tear down SA and do not reconnect) versus `restart` (tear down and reconnect on backoff). |
-| `close-action start` | Drop the redundant `start` value from `close-action`. |
-| `dead-peer-detection action hold` and `close-action hold` | Implement `hold` (on-demand XFRM `ACQUIRE` trap policies) alongside `none`/`clear` and `restart` for both DPD and close actions (updated 2026-11-24). |
+| `ike-group { key-exchange ikev1 }` | Remove `ikev1` from the `key-exchange` enumeration and refuse it permanently. Ze supports IKEv2 only. |
 
 ## Task
 
-**What the operator is promised.** Two leaves in
-`internal/component/ike/ipsec/yang/ze-ipsec-conf.yang` promise a choice of
-recovery behavior on an `ike-group`. `leaf close-action` is an enumeration of
-`none`, `start` and `restart`, defaulting to `none`, described as "Action when
-peer closes the IKE SA." `leaf action` inside `container dead-peer-detection` is
-an enumeration of `restart`, `hold` and `clear`, defaulting to `hold`, described
-as "Action when DPD detects a dead peer." A reader takes each enumeration value
-to select a distinct behavior, because that is what an enumeration named "action"
-says.
+**What the operator is promised.**
+`internal/component/ike/ipsec/yang/ze-ipsec-conf.yang` declares `leaf
+key-exchange` on `ike-group`, an enumeration of `ikev1` and `ikev2`, defaulting
+to `ikev2`, with the description "IKE protocol version." A reader takes
+`ike-group G { key-exchange ikev1 }` to mean the peers referencing that group
+negotiate with IKEv1.
 
-**What Ze does instead.** Every value of both leaves produces one behavior.
-`parseIKEGroup` (`internal/component/ike/ipsec/config.go`) stores the close
-action in `IKEGroup.CloseAction`, and no code outside the `ipsec` package reads
-that field. `parseDPD` in the same file stores the DPD action in
-`DPDConfig.Action`, `newDPDState` (`internal/component/ike/engine/dpd.go`) copies
-it into `dpdState.action`, and its only reader is one log line in `maintainSA`
-(`internal/component/ike/engine/established.go`), which prints the value when it
-declares the peer dead. What follows that log line is the same for all three
-values: `maintainSA` calls `ps.cleanupChild` and returns `errTimeout`. A peer
-that deletes the IKE SA takes the neighboring branch, which returns
-`errSADeletedByPeer`, again for all three close-action values. Both errors land
-in the same place. `(*PeerSession).run`
-(`internal/component/ike/engine/reconcile.go`) increments `ps.connectFailures`,
-computes `reconnectDelay(ps)`, waits, and starts the next cycle. So Ze deletes
-the Child SA, ends the session, and reconnects on an exponential backoff, whether
-the operator wrote `none`, `start`, `restart`, `hold` or `clear`. The value that
-behavior matches is `restart`, in both enumerations, and neither leaf defaults to
-it. An operator who accepts the defaults is told `none` and `hold` and gets
-`restart` twice.
+**What Ze does instead.** This is not an unread leaf. The leaf is live, and one
+of its two values lies. `parseIKEGroup`
+(`internal/component/ike/ipsec/config.go`) reads `key-exchange`, refuses a value
+outside the enumeration through `parseKeyExchange`, and stores the result in
+`IKEGroup.KeyExchange` (`internal/component/ike/ipsec/types.go`). No code outside
+the `ipsec` package reads that field, and inside the package the only other
+reference is its round-trip test. The engine writes the version as a constant.
+`buildSAInitRequest` (`internal/component/ike/engine/initiator.go`) sets
+`MajorVersion: 2` in the header it builds, and so do the responder paths in
+`internal/component/ike/engine/responder.go`, the authentication path in
+`internal/component/ike/engine/auth.go`, and the error notify path in
+`internal/component/ike/engine/notify_error.go`. So `key-exchange ikev1` passes
+validation, commits, appears in `show configuration`, and the daemon puts major
+version 2 in every header it sends. The operator is told a protocol version and
+gets another one.
 
-**What closing it means.** Two leaves, one work item, because one change closes
-both: the engine gains a branch on the configured action at the two exits
-`maintainSA` already has, and both leaves are read at the same point in the same
-package. Splitting them into two specs would put two branches in one function
-from two pieces of work. The choice is the usual one, build the behaviors or
-refuse the values, and here the refusal has a shape the other gaps do not.
-Refusing the values Ze does not implement means refusing both defaults, since
-`none` and `hold` are the defaults and neither describes what Ze does. A default
-an operator never typed cannot be refused at commit without failing every
-existing config, so the refusal route also requires changing both defaults to
-`restart` first. That makes building the behaviors the smaller change of the two
-in the parts that matter, and it is the honest one, because the enumerations were
-published as a choice. The design decides what `none`, `start`, `clear` and
-`hold` each mean for Ze, and it states each meaning as an observable difference
-rather than a name, so an acceptance test can tell them apart
-(`ai/rules/interop-and-goal-validation.md`).
+**What closing it means.** The leaf-level refusal that the other gaps in this
+class reach for is wrong here, and measurement settles it: 54 files under `test/`
+set `key-exchange` on 75 lines, and every one of them names `ikev2`. A validator
+bound to the leaf would refuse the value Ze does implement and break all 54. The
+choice is a value-level refusal of `ikev1`, or an IKEv1 implementation. The
+refusal is cheap and already has its mechanism: deleting `ikev1` from the
+enumeration makes `parseKeyExchange` return not-valid for that name, and
+`parseIKEGroup` turns that into a commit error naming the group and the value, so
+no new validator is needed. Implementing IKEv1 is a second protocol engine rather
+than a flag, because IKEv1 has its own exchanges, its own header, and its own
+state machine, none of which the current engine holds. That size is why the
+decision belongs to the owner rather than to the implementer. Whichever way it
+goes, the gap the operator meets today is that one accepted enumeration value
+runs a different protocol, and a spec that only records the choice has not closed
+it (`ai/rules/completion.md`).
+
+**Prior art.** VyOS T9320 (commit 5fbfd47c8) added a deprecation warning when an
+IKE group selects IKEv1. A warning alone does not close this gap in Ze, because
+Ze's `ikev1` does not run IKEv1 at all.
+
+## Owned journal rows
+
+| Class file | Date | Surface (short) |
+|------------|------|-----------------|
+| `unwired-feature.md` | 2026-11-08 | `key-exchange ikev1` commits and the group runs IKEv2 |
 
 ## Required Reading
 

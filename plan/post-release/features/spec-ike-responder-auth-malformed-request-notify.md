@@ -3,8 +3,8 @@
 | Field | Value |
 |-------|-------|
 | Status | skeleton |
-| Priority | P1 |
-| Release reason | An authenticated IKE_AUTH request whose encrypted content does not parse ends the responder's handshake with no answer, where RFC 7296 Section 2.21.2 requires an UNSUPPORTED_CRITICAL_PAYLOAD or INVALID_SYNTAX notification. |
+| Priority | P3 |
+| Release reason | IPsec ships Experimental in the first release under the owner's scope rule, so this is post-release work. |
 | Scope | protocol |
 | RFC gaps | RFC7296-2.21.2-1 |
 | Depends | - |
