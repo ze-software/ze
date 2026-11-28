@@ -12,7 +12,7 @@
 | Components | internal/core/report |
 | Real-path tests | test/plugin/warnings-show.ci, test/plugin/warnings-filter-show.ci, test/plugin/errors-sent-show.ci, test/plugin/errors-received-show.ci, test/plugin/errors-config-abort-show.ci |
 | Docs | docs/guide/operational-reports.md |
-| Doc review | 2026-10-07: internal/core/report/report.go names show errors and the login banner as readers of the same source |
+| Doc review | 2026-11-28: `RaiseWarning` and `RaiseError` keep different issue lifecycles. `handleShowWarnings` and `handleShowErrors` expose the active warning and recent error views and their source selectors. |
 | Defect review | 2026-10-07: open: plan/release/validation/spec-finish-report-bus.md (empty-bus shutdown hang not reproduced, coverage unfinished) |
 
 ## Description

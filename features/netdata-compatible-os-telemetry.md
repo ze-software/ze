@@ -12,7 +12,7 @@
 | Components | internal/component/telemetry/collector, internal/component/telemetry/exporter |
 | Real-path tests | test/parse/telemetry-prometheus-valid.ci, test/parse/telemetry-multi-listener.ci |
 | Docs | docs/guide/monitoring.md |
-| Doc review | 2026-10-07: every source anchor resolves; the netdata prefix default is in internal/component/telemetry/exporter/yang/ze-telemetry-conf.yang; the row states no test compares names or count against a running Netdata, which is true |
+| Doc review | 2026-11-28: The exporter YANG and monitoring guide scope the `netdata` prefix to the OS collectors. The CPU, network device, conntrack and wireless collectors expose their own Linux measurements. |
 | Defect review | 2026-10-07: audit found no open immediate spec against the collectors; journal rows naming a Component, not each re-verified here: gate-excludes-part-of-its-population.md:140, published-value-drifts-from-the-behavior-it-describes.md:21, secret-echoed-to-the-client.md:4, secret-echoed-to-the-client.md:9 |
 | Extra criteria | supported: a scrape of /metrics asserted against the Netdata names = test/plugin/telemetry-netdata-scrape.ci; supported: each journal row naming a Component re-verified as fixed or not a defect = none yet |
 

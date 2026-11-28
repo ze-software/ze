@@ -15,7 +15,7 @@
 | Interop | bgp/ospf-p2p-frr, bgp/ospf-broadcast-frr, bgp/ospf-stub-nssa-frr, bgp/ospf-gr-frr, bgp/ospf-sr-frr, bgp/ospf-virtual-link-frr, bgp/ospfv3-frr, bgp/ospfv3-stub-frr |
 | RFCs | rfc2328, rfc5340, rfc3101, rfc3630, rfc5187, rfc5250, rfc5709, rfc5838, rfc7684, rfc7770 |
 | Docs | docs/guide/ospf.md |
-| Doc review | 2026-10-07: every source anchor in the Description resolves to its file and symbol; NSSA border default origination is described as the anchors name it |
+| Doc review | 2026-11-28: `applyNSSADefaults` and `wantsType7Default` decide NSSA defaults and `v6OriginateNSSADefault` produces the OSPFv3 default. The OSPF guide distinguishes v2 and v3 origination. |
 | Defect review | 2026-10-07: spec-ospf-rfc3101-nssa-defaults (closed 2026-10-08) and spec-ospf-accept-lifetime-receive-window (closed 2026-10-08); journal declared-format-contradicts-payload row taken as open |
 
 ## Description

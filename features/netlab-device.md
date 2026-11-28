@@ -12,7 +12,7 @@
 | Components | contrib/netlab, internal/le/test/netlab |
 | Real-path tests | test/plugin/netlab-lab-profile.ci |
 | Docs | docs/guide/netlab.md |
-| Doc review | 2026-10-07: the row itself records that netlab up and validate are unrun; contrib/netlab and the render-check action exist |
+| Doc review | 2026-11-28: ze.yml routes the rendered configuration to /etc/ze/ze.conf, assigns ignored paths to per-module output and disables automatic reload. The netlab action compares renders; a live lab remains separate evidence. |
 | Defect review | 2026-10-07: no open spec or journal row found naming netlab |
 | Extra criteria | supported: a live netlab up and netlab validate run = none yet |
 

@@ -11,7 +11,7 @@
 | Components | internal/component/config/password_strength.go, internal/component/config/password_hash.go, internal/plugins/passwd |
 | Real-path tests | test/parse/password-weakness-warning.ci |
 | Docs | docs/guide/authentication.md |
-| Doc review | 2026-10-07: re-read at promotion; passwordDenylist holds exactly the eight named passwords, PasswordMinLength is 8, and PasswordWeakness is called from passwd, the loader, the editor commit and set paths, and HashedPassword; matches the row |
+| Doc review | 2026-11-28: `PasswordWeakness` compares the whole value against the denylist without case sensitivity and counts Unicode characters for the eight-character threshold. The authentication guide treats both findings as advisory. |
 | Defect review | 2026-10-07: spec-password-weakness-warning closed after an independent review (2 rounds, final clean); test/parse/password-weakness-warning.ci passes, and the editor commit and load-path warnings gained unit tests; no open defect |
 
 ## Description
