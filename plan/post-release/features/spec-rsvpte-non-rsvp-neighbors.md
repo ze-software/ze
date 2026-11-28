@@ -9,8 +9,8 @@
 |-------|-------|
 | Status | design |
 | Scope | protocol |
-| Priority | P1 |
-| Release reason | Shipped RSVP-TE raw-IP transport already captures received IPv4 TTL, but the signaling engine never compares it against RSVP `Send_TTL` or notifies traffic control (`TC_Advertise` / ADSPEC Global Break bit) when a PATH traverses a non-RSVP IP router (`RFC2205-3-30`). |
+| Priority | P3 |
+| Release reason | RSVP-TE ships Experimental in the first release under the owner's scope rule, so this is post-release work. |
 | RFC gaps | RFC2205-3-30 |
 | Depends | - |
 | Phase | - |
@@ -23,7 +23,7 @@ Recovery after compaction: `.claude/rules/post-compaction.md`.
 
 | Requirements | Decision | Owning spec |
 |--------------|----------|-------------|
-| `RFC2205-3-30` (TTL vs `Send_TTL` non-RSVP hop detection and passing to traffic control) | Keep in `plan/release/fixes/` and implement for release 1. | `plan/release/fixes/spec-rsvpte-non-rsvp-neighbors.md` (this spec) |
+| `RFC2205-3-30` (TTL vs `Send_TTL` non-RSVP hop detection and passing to traffic control) | Keep in `plan/release/fixes/` and implement for release 1. | `plan/post-release/features/spec-rsvpte-non-rsvp-neighbors.md` (this spec) |
 | `RFC3209-4.2.5-1` (non-RSVP neighbor tracking and `LABEL_REQUEST` suppression) and `RFC2205-3-31` (routing-protocol IP-tunnel notification) | Split out and move both unstarted capabilities to `plan/post-release/features/`. | `plan/post-release/features/spec-rsvpte-non-rsvp-clouds.md` |
 
 ## Task
@@ -504,4 +504,4 @@ Pending implementation: `/ze-review` and `/ze-review-spec` run after implementat
 - [ ] `/ze-review` gate clean, recorded via `internal/le/spec/review.go`
 - [ ] Any lesson routed to its governing surface under `ai/rules/planning.md`; no lesson artifact created merely for closure
 - [ ] **Commit A:** code + tests + docs + edited spec + any journal rows owed by the work
-- [ ] **Commit B:** `remove plan/release/fixes/spec-rsvpte-non-rsvp-neighbors.md` only, in the same `./le commit create` script
+- [ ] **Commit B:** `remove plan/post-release/features/spec-rsvpte-non-rsvp-neighbors.md` only, in the same `./le commit create` script
