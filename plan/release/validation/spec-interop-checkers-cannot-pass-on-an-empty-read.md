@@ -180,7 +180,7 @@ Source files read on 2026-10-23:
 | `unwired-feature.md` | 2026-08-31 | `bgp-med-remove-configured-gobgp/inject.msg` starts an injector the checker never reads |
 
 ## Related specs
-- `plan/release/validation/spec-rfcgate-2-deferred-unrun-interop-trees.md` (ready) asks for the two IPsec fail-open checks to be fixed before a nightly tier is granted; its research names the retired Python handlers. This spec fixes the native successors.
+- `plan/post-release/features/spec-rfcgate-2-deferred-unrun-interop-trees.md` (ready) asks for the two IPsec fail-open checks to be fixed before a nightly tier is granted; its research names the retired Python handlers. This spec fixes the native successors.
 - `plan/release/validation/spec-interop-suite-red.md` owns the `bgp-srv6-frr` session and config defect; this spec adds the feature assertion that would have shown it.
 - `plan/release/validation/spec-feature-maturity-declared.md` lists "its checkers cannot pass vacuously" as an IPsec interop maturity criterion.
 

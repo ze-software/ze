@@ -79,7 +79,7 @@ Picking between them is a design decision about the IKE surface, not something a
 measurement settles, so this stays blocked rather than being guessed at.
 
 The missing-caller observation made on 2026-08-05 is superseded by the scheduled
-native IPsec runner above. `plan/release/validation/spec-rfcgate-2-deferred-unrun-interop-trees.md`
+native IPsec runner above. `plan/post-release/features/spec-rfcgate-2-deferred-unrun-interop-trees.md`
 retains the suite-level execution review; this pilot remains blocked on its
 independent live-SA/test-seam choice.
 

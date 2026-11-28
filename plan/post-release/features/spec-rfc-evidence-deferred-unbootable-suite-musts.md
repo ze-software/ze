@@ -90,7 +90,7 @@ is a compliance decision, not bookkeeping.
   → Constraint: an unrun carrier is refused; suite membership alone proves no requirement.
 - [ ] `internal/le/functional/suites.go` - `Gating`
   → Constraint: this owner set supplies the functional verify tier.
-- [ ] `plan/release/validation/spec-rfcgate-2-deferred-unrun-interop-trees.md` - the sibling problem for interop trees
+- [ ] `plan/post-release/features/spec-rfcgate-2-deferred-unrun-interop-trees.md` - the sibling problem for interop trees
   → Decision: its scheduled interop carriers do not replace the verify-tier proof selected here.
 - [ ] `ai/rules/rfc-compliance.md` - who decides when full proof is not reachable
   → Constraint: ask which way to fix it, never whether to skip it.

@@ -265,7 +265,7 @@ this planning reconciliation.
 | A-3 | The initiator installs a Child SA with an invented outbound SPI when the response accepted none | `established.go`, `fsm.go` and `child.go`, read 2026-08-01 | The initiator defect does not exist and phase 4 is unnecessary | Drive a response with a piggybacked notification and read the installed SPI | unvalidated |
 | A-4 | strongSwan keeps its IKE SA when its Child SA request is refused | Not yet read | The interop scenario cannot prove the capability against a peer | Read the strongSwan source for its IKE_AUTH error path | unvalidated |
 | A-5 | strongSwan retries the Child SA with a CREATE_CHILD_SA exchange after such a refusal | Not yet read | G-3 has no interop counterpart and only a Ze-to-Ze test proves it | Read the strongSwan retry policy and build the scenario | unvalidated |
-| A-6 | `test/interop-ipsec/` stays outside the automated tiers | `plan/release/validation/spec-rfcgate-2-deferred-unrun-interop-trees.md` | An interop tag becomes legal evidence | Rerun `./le rfc check` at landing time | unvalidated |
+| A-6 | `test/interop-ipsec/` stays outside the automated tiers | `plan/post-release/features/spec-rfcgate-2-deferred-unrun-interop-trees.md` | An interop tag becomes legal evidence | Rerun `./le rfc check` at landing time | unvalidated |
 | A-7 | No committed RFC row needs to change | `RFC7296-2.21.2-2` is bound in both polarities at `ai/RFC-REQUIREMENTS.md` | The spec touches a gated row and the proof ratchet applies | Rerun `./le rfc check` after the change | unvalidated |
 
 ### Risks
@@ -379,7 +379,7 @@ this one the same way.
 | `auth-piggyback` | `test/interop-ipsec/scenarios/` | strongSwan | A strongSwan peer whose Child SA Ze refuses keeps its IKE SA | |
 | `auth-piggyback-attach` | `test/interop-ipsec/scenarios/` | strongSwan | The same peer attaches a Child SA with a later CREATE_CHILD_SA exchange | |
 
-**These scenarios cannot carry an RFC tag.** `plan/release/validation/spec-rfcgate-2-deferred-unrun-interop-trees.md`
+**These scenarios cannot carry an RFC tag.** `plan/post-release/features/spec-rfcgate-2-deferred-unrun-interop-trees.md`
 owns that constraint, because no automated caller runs the tree. Write the reason into
 each scenario header, so a later reader does not add a tag. Scenario directories are
 named, never numbered, so no number has to be reserved.
