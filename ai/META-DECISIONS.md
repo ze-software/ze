@@ -382,12 +382,12 @@ rule: it goes in the spec or commit it applies to.
   decides when each job runs. The Bash hook refuses a subagent's test, build,
   lint, formatter and heavy `./le` action, so the main thread is the only
   source of that work in its session.
-- On Thomas's two machines the main thread also decides where a test runs,
-  and the Mac is not the default. The Linux server is there to run tests, and
-  a session on the Mac reaches it through Rex. A test run goes to whichever of
-  the two machines has the least CPU in use at that moment, read from
-  `./le job report` on each, and a session that has sent every run to the
-  machine it sits on has not made that choice (`ai/owner/machines.md`).
+- On Thomas's two machines every test runs on the Linux server, never on the
+  Mac: unit and functional tests, builds a test needs, QEMU guests, labs, the
+  interop Docker host and every other VM. A session on the Mac reaches the
+  server through Rex. The one exception is a performance figure, which is
+  measured on the Mac because its performance is known and the server's is
+  not (`ai/owner/machines.md`).
 - A serialized run never leaves agents idle. While a test batch, lab or record
   run blocks the main thread, every piece of work that does not need that run
   goes out to agents at once: diagnosing the run's partial logs as they appear,

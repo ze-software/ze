@@ -16,13 +16,19 @@ file does not apply.
 
 ## Which machine a test runs on
 
-Both machines are there to run tests, and the Mac is not the default. It is
-also the machine Thomas works on, and every session that tests where it sits
-loads it while the server stands idle. Before a test run, the main thread
-reads `./le job report` on both machines and sends the run to the one with
-the least CPU in use. A test runs once, on one machine: a run on the server
-replaces the run on the Mac, it is not added to it. A test that needs Linux
-goes to the server, and one that needs macOS stays on the Mac.
+Every test runs on the server, never on the Mac: unit and functional tests,
+the builds a test needs, QEMU guests, labs, the interop Docker host and every
+other VM. The Mac is the machine Thomas works on, and a session that tests
+there loads it and fills its disk. A session on the Mac develops there and
+sends every run to the server. The main thread reads `./le job report` on
+the server before it starts a run there. A test runs once, on one machine:
+the server's run is the run, and the Mac never repeats it.
+
+The one exception is a performance figure (time or throughput that is
+reported, compared or recorded). The server is a KVM guest on a host nobody
+here knows, so its figures mean nothing, and the Mac's do. A perf run, and the
+QEMU guest a Linux-only harness is measured in, runs on the Mac. Memory
+allocation figures do not depend on the host and are measured on the server.
 
 Each machine reaches the other through Rex: the Mac reaches the server as Rex
 host `rex-claude.sock`, the server reaches the Mac as Rex host `laptop`. A run
@@ -127,7 +133,8 @@ X kill ze-unit-bgp
 
 ## From the server to the Mac
 
-Use Rex host `laptop`. The server cannot open a connection to the Mac. While the
+A session on the server sends only performance runs to the Mac. Use Rex host
+`laptop`. The server cannot open a connection to the Mac. While the
 Rex app runs on the Mac and its `rex-claude` helper holds the SSH tunnel to the
 server, that tunnel carries the Mac's Rex server back as a socket on the server,
 and `rex -S laptop` reaches it. Check that it answers first:

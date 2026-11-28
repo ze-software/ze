@@ -156,16 +156,18 @@ benchmarks and perf/alloc figures.
   and throughput figures need a known host. Two allocation figures are
   compared only when the same Go toolchain and architecture produced them.
 - Running on an unknown host limits only performance figures. Every test runs on whatever
-  host the agent is on: on Linux, QEMU guests, netns runs, `caps=` and
+  host the agent is on, except on Thomas's two development machines, where
+  the next point decides: on Linux, QEMU guests, netns runs, `caps=` and
   `needs-linux` tests included. Only a test that runs only on another OS
   waits for a host of that OS.
 - A test runs once, on one machine. Go is multi-architecture, so a test of
   Ze's Go code that passes on one architecture is not repeated on the other:
   no second run is owed, asked for or started, and a spec never lists one as
   remaining work. Running the same test on both Intel and ARM spends CPU to
-  learn nothing. When more than one development machine is available, the
-  agent picks one for the run, normally the one with the least CPU in use at
-  that moment.
+  learn nothing. On Thomas's two development machines every test, VM, QEMU
+  guest and lab runs on the Linux server, never on the Mac. The one exception
+  is a performance figure, which is measured on the Mac (in a Linux QEMU guest
+  for a Linux-only harness), because the server's host is unknown.
 - Kernel work uses the architecture of the machine the agent is on. Never
   cross-compile or emulate the other architecture's kernel locally; its proof
   comes from a host that runs it natively.
