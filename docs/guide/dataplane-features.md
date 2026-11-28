@@ -11,6 +11,9 @@ gate declares its plane requirement in code; `ze config validate`, commits,
 reloads, daemon startup, and `ze doctor` (`doctor-dataplane-mismatch`) all judge
 the configuration against the declarations listed below.
 
+VPP is planned after the first release: the first release ships the Linux kernel
+data plane only.
+
 For how Ze starts and supervises VPP, see the [VPP guide](vpp.md).
 
 ## Data-Plane Selectors
@@ -106,30 +109,42 @@ annotation are not restricted by this walk.
 | `/interface/bridge/unit/ipv6/autoconf` | `interface backend` | `kernel` |
 | `/interface/bridge/unit/ipv6/delegated-prefix` | `interface backend` | `kernel` |
 | `/interface/bridge/unit/ipv6/dhcpv6` | `interface backend` | `kernel` |
+| `/interface/bridge/unit/ipv6/router-advertisement` | `interface backend` | `kernel` |
 | `/interface/bridge/unit/ipv6/rpf-check` | `interface backend` | `kernel` |
 | `/interface/bridge/unit/ipv6/vrrp` | `interface backend` | `kernel` |
+| `/interface/bridge/unit/mirror` | `interface backend` | `kernel`, `vpp` |
 | `/interface/dummy/unit/ipv4/dhcp` | `interface backend` | `kernel` |
 | `/interface/dummy/unit/ipv4/vrrp` | `interface backend` | `kernel` |
 | `/interface/dummy/unit/ipv6/accept-ra` | `interface backend` | `kernel` |
 | `/interface/dummy/unit/ipv6/autoconf` | `interface backend` | `kernel` |
 | `/interface/dummy/unit/ipv6/delegated-prefix` | `interface backend` | `kernel` |
 | `/interface/dummy/unit/ipv6/dhcpv6` | `interface backend` | `kernel` |
+| `/interface/dummy/unit/ipv6/router-advertisement` | `interface backend` | `kernel` |
 | `/interface/dummy/unit/ipv6/rpf-check` | `interface backend` | `kernel` |
 | `/interface/dummy/unit/ipv6/vrrp` | `interface backend` | `kernel` |
+| `/interface/dummy/unit/mirror` | `interface backend` | `kernel`, `vpp` |
 | `/interface/ethernet/unit/ipv4/dhcp` | `interface backend` | `kernel` |
 | `/interface/ethernet/unit/ipv4/vrrp` | `interface backend` | `kernel` |
 | `/interface/ethernet/unit/ipv6/accept-ra` | `interface backend` | `kernel` |
 | `/interface/ethernet/unit/ipv6/autoconf` | `interface backend` | `kernel` |
 | `/interface/ethernet/unit/ipv6/delegated-prefix` | `interface backend` | `kernel` |
 | `/interface/ethernet/unit/ipv6/dhcpv6` | `interface backend` | `kernel` |
+| `/interface/ethernet/unit/ipv6/router-advertisement` | `interface backend` | `kernel` |
 | `/interface/ethernet/unit/ipv6/rpf-check` | `interface backend` | `kernel` |
 | `/interface/ethernet/unit/ipv6/vrrp` | `interface backend` | `kernel` |
+| `/interface/ethernet/unit/mirror` | `interface backend` | `kernel`, `vpp` |
 | `/interface/loopback/unit/ipv4/dhcp` | `interface backend` | `kernel` |
 | `/interface/loopback/unit/ipv6/accept-ra` | `interface backend` | `kernel` |
 | `/interface/loopback/unit/ipv6/autoconf` | `interface backend` | `kernel` |
 | `/interface/loopback/unit/ipv6/delegated-prefix` | `interface backend` | `kernel` |
 | `/interface/loopback/unit/ipv6/dhcpv6` | `interface backend` | `kernel` |
+| `/interface/loopback/unit/ipv6/router-advertisement` | `interface backend` | `kernel` |
 | `/interface/loopback/unit/ipv6/rpf-check` | `interface backend` | `kernel` |
+| `/interface/loopback/unit/mirror` | `interface backend` | `kernel`, `vpp` |
+| `/interface/pppoe-client` | `interface backend` | `kernel` |
+| `/interface/pppoe-client/ipv6/accept-ra` | `interface backend` | `kernel` |
+| `/interface/pppoe-client/ipv6/autoconf` | `interface backend` | `kernel` |
+| `/interface/pppoe-client/ipv6/dhcpv6` | `interface backend` | `kernel` |
 | `/interface/tunnel` | `interface backend` | `kernel` |
 | `/interface/tunnel/encapsulation/gre` | `interface backend` | `kernel`, `vpp` |
 | `/interface/tunnel/encapsulation/gre/ttl` | `interface backend` | `kernel` |
@@ -143,7 +158,9 @@ annotation are not restricted by this walk.
 | `/interface/tunnel/unit/ipv6/autoconf` | `interface backend` | `kernel` |
 | `/interface/tunnel/unit/ipv6/delegated-prefix` | `interface backend` | `kernel` |
 | `/interface/tunnel/unit/ipv6/dhcpv6` | `interface backend` | `kernel` |
+| `/interface/tunnel/unit/ipv6/router-advertisement` | `interface backend` | `kernel` |
 | `/interface/tunnel/unit/ipv6/rpf-check` | `interface backend` | `kernel` |
+| `/interface/tunnel/unit/mirror` | `interface backend` | `kernel`, `vpp` |
 | `/interface/veth` | `interface backend` | `kernel` |
 | `/interface/veth/unit/ipv4/dhcp` | `interface backend` | `kernel` |
 | `/interface/veth/unit/ipv4/vrrp` | `interface backend` | `kernel` |
@@ -151,15 +168,28 @@ annotation are not restricted by this walk.
 | `/interface/veth/unit/ipv6/autoconf` | `interface backend` | `kernel` |
 | `/interface/veth/unit/ipv6/delegated-prefix` | `interface backend` | `kernel` |
 | `/interface/veth/unit/ipv6/dhcpv6` | `interface backend` | `kernel` |
+| `/interface/veth/unit/ipv6/router-advertisement` | `interface backend` | `kernel` |
 | `/interface/veth/unit/ipv6/rpf-check` | `interface backend` | `kernel` |
 | `/interface/veth/unit/ipv6/vrrp` | `interface backend` | `kernel` |
+| `/interface/veth/unit/mirror` | `interface backend` | `kernel`, `vpp` |
 | `/interface/wireguard` | `interface backend` | `kernel`, `vpp` |
 | `/interface/wireguard/unit/ipv4/dhcp` | `interface backend` | `kernel` |
 | `/interface/wireguard/unit/ipv6/accept-ra` | `interface backend` | `kernel` |
 | `/interface/wireguard/unit/ipv6/autoconf` | `interface backend` | `kernel` |
 | `/interface/wireguard/unit/ipv6/delegated-prefix` | `interface backend` | `kernel` |
 | `/interface/wireguard/unit/ipv6/dhcpv6` | `interface backend` | `kernel` |
+| `/interface/wireguard/unit/ipv6/router-advertisement` | `interface backend` | `kernel` |
 | `/interface/wireguard/unit/ipv6/rpf-check` | `interface backend` | `kernel` |
+| `/interface/wireguard/unit/mirror` | `interface backend` | `kernel`, `vpp` |
+| `/interface/xfrm` | `interface backend` | `kernel` |
+| `/interface/xfrm/unit/ipv4/dhcp` | `interface backend` | `kernel` |
+| `/interface/xfrm/unit/ipv6/accept-ra` | `interface backend` | `kernel` |
+| `/interface/xfrm/unit/ipv6/autoconf` | `interface backend` | `kernel` |
+| `/interface/xfrm/unit/ipv6/delegated-prefix` | `interface backend` | `kernel` |
+| `/interface/xfrm/unit/ipv6/dhcpv6` | `interface backend` | `kernel` |
+| `/interface/xfrm/unit/ipv6/router-advertisement` | `interface backend` | `kernel` |
+| `/interface/xfrm/unit/ipv6/rpf-check` | `interface backend` | `kernel` |
+| `/interface/xfrm/unit/mirror` | `interface backend` | `kernel`, `vpp` |
 | `/traffic/control/interface/qdisc/rate` | `traffic control backend` | `kernel` |
 
 ## Backend Verifier Limits
