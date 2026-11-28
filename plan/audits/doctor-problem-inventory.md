@@ -72,7 +72,7 @@ the producer; where a child refuted a claim, the row here says so and cites it.
 | 10 | forwarding | `plan/release/validation/spec-doctor-coverage-10-forwarding.md` | 106 |
 | 11 | hub-engine | `plan/release/validation/spec-doctor-coverage-11-hub-engine.md` | 34 |
 | 12 | plugin-infra | `plan/release/validation/spec-doctor-coverage-12-plugin-infra.md` | 44 |
-| 13 | routing-protocols | `plan/release/validation/spec-doctor-coverage-13-routing-protocols.md` | 81 |
+| 13 | routing-protocols | `plan/post-release/features/spec-doctor-coverage-13-routing-protocols.md` | 81 |
 | 14 | system-plugins | `plan/release/validation/spec-doctor-coverage-14-system-plugins.md` | 88 |
 | 15 | system | `plan/release/validation/spec-doctor-coverage-15-system.md` | 29 |
 

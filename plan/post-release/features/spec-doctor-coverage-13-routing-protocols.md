@@ -4,8 +4,8 @@
 |-------|-------|
 | Status | ready |
 | Scope | plugin |
-| Priority | P2 |
-| Release reason | Thomas's rule that `ze doctor` reports every problem an operator can hit, each with its cause and the command that fixes it (`ai/META-DECISIONS.md`, Goal and scope), and owner decision O-3 of `spec-doctor-coverage-1-audit-and-gate.md`: every area child is release work |
+| Priority | P3 |
+| Release reason | The routing-protocols area (BFD, LDP, RSVP-TE, OSPF, IS-IS) ships Experimental in the first release under the owner's scope rule, so this is post-release work. |
 | RFC gaps | - |
 | Depends | `spec-doctor-coverage-1-audit-and-gate` (the `runtime` phase, `Diagnostic.Fix`, the local route asking the daemon, the `recent-events` check, the doctor-coverage gate; landed in commits ce58dddf53 and fc96556110); `plan/release/validation/spec-doctor-coverage-12-plugin-infra.md` phase P0a (cross-cutting codes `doctor-plugin-stopped`, `doctor-internal-defect`, the transient-code registration, a raise carrying its fix) and phase P0b (the plugin report route phase S2 uses); `plan/release/validation/spec-doctor-coverage-10-forwarding.md` for the MPLS writer-side codes: `doctor-fib-kernel-mpls-install` and `doctor-fib-kernel-mpls-remove` (its AC-83, AC-84), the failed install or removal seen by the writer, which AC-28 and AC-43 here do not duplicate: they compare the protocol's own table with the kernel; `plan/release/validation/spec-doctor-coverage-11-hub-engine.md` adds a route field to `DoctorCheckContext` (its Required Reading), which AC-9c does not need because each owner answers from its own recorded bind result |
 | Phase | ready |
@@ -442,7 +442,7 @@ function of every site before it edits it.
 | 13 | Route metadata keys added/changed? | No | none |
 | 14 | Prometheus counters added/changed? | Yes | the owners' telemetry pages for the S3 counters |
 | 15 | Registered plugin, event type, send type, command, capability, or inventory changed? | No | no registration of those kinds |
-| 16 | Any changed source file referenced by existing doc source anchors? | Yes | derived at implementation with `./le spec citation anchors spec plan/release/validation/spec-doctor-coverage-13-routing-protocols.md` |
+| 16 | Any changed source file referenced by existing doc source anchors? | Yes | derived at implementation with `./le spec citation anchors spec plan/post-release/features/spec-doctor-coverage-13-routing-protocols.md` |
 | 17 | Existing docs show config/CLI/API examples for this area? | Yes | doctor examples in the guides are checked against the new rows |
 
 ## Implementation Steps
@@ -574,4 +574,4 @@ before the checks that read them.
 - [ ] `/ze-review` gate clean, recorded via `internal/le/spec/review.go`
 - [ ] Any lesson routed to its governing surface under `ai/rules/planning.md`
 - [ ] **Commit A:** code + tests + docs + edited spec + any journal rows owed by the work
-- [ ] **Commit B:** `remove plan/release/validation/spec-doctor-coverage-13-routing-protocols.md` only, in the same `./le commit create` script
+- [ ] **Commit B:** `remove plan/post-release/features/spec-doctor-coverage-13-routing-protocols.md` only, in the same `./le commit create` script
