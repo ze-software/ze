@@ -99,7 +99,7 @@ func registerBusTestPlugins(t *testing.T) {
 	}))
 }
 
-func makeBusTree(endpoints map[string]*Tree, participants map[string]*Tree) *Tree {
+func makeBusTree(endpoints, participants map[string]*Tree) *Tree {
 	root := NewTree()
 	bus := NewTree()
 	for name, ep := range endpoints {

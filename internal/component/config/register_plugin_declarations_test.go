@@ -53,7 +53,7 @@ func declaredRun(t *testing.T, plugins []plugin.PluginConfig, name string) strin
 // starting the program's run loop.
 func TestConfiguredPluginReaderNamesACommandWithNoDaemon(t *testing.T) {
 	offlineProcess(t)
-	run, _, runs := declaringPlugin(t, rpc.DeclareRegistrationInput{})
+	run, _, runs := declaringPlugin(t, &rpc.DeclareRegistrationInput{})
 
 	configured, err := readConfiguredPlugins(writeDeclaringConfig(t, run))
 	require.NoError(t, err)
@@ -74,7 +74,7 @@ func TestConfiguredPluginReaderNamesACommandWithNoDaemon(t *testing.T) {
 // PREVENTS: a running daemon answering every external plugin as not available.
 func TestConfiguredPluginReaderNamesARunningDaemon(t *testing.T) {
 	offlineProcess(t)
-	run, _, runs := markingPlugin(t)
+	run, runs := markingPlugin(t)
 	yang.KeepsModuleSet("the plugin server of a test")
 	require.True(t, yang.ModuleSetFixed())
 

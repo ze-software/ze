@@ -580,7 +580,7 @@ func queryExternalDeclarations(externals []plugin.PluginConfig, bestEffort bool)
 			if bestEffort {
 				continue
 			}
-			return nil, nil, nil, externalQueryRefusal(pc, queryFailureCause(q, budget))
+			return nil, nil, nil, externalQueryRefusal(pc, queryFailureCause(&q, budget))
 		}
 		if q.Refusal != nil {
 			if bestEffort {
@@ -642,7 +642,7 @@ func judgeQueriedDeclaration(pc plugin.PluginConfig, q *plugin.DeclarationQuery)
 	return nil
 }
 
-func queryFailureCause(q plugin.DeclarationQuery, budget time.Duration) string {
+func queryFailureCause(q *plugin.DeclarationQuery, budget time.Duration) string {
 	var tb textbuf.Buffer
 	switch q.Exit {
 	case plugin.QueryExitNotStarted:

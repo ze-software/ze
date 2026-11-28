@@ -33,23 +33,23 @@ func offlineProcess(t *testing.T) {
 
 // markingPlugin writes, in a directory of its own, a program that appends a
 // line to its `runs` file each time it is started, in any mode, and exits 0
-// without writing a Stage 1 declaration. It answers the program's run string,
-// the program's path and the path of the `runs` file.
-func markingPlugin(t *testing.T) (run, program, runs string) {
+// without writing a Stage 1 declaration. It answers the program's run string
+// and the path of the `runs` file.
+func markingPlugin(t *testing.T) (run, runs string) {
 	t.Helper()
 	dir := t.TempDir()
 	runs = filepath.Join(dir, "runs")
-	program = filepath.Join(dir, "plugin.sh")
+	program := filepath.Join(dir, "plugin.sh")
 	script := "#!/bin/sh\necho run >> " + runs + "\n"
 	require.NoError(t, os.WriteFile(program, []byte(script), 0o600))
-	return "sh " + program, program, runs
+	return "sh " + program, runs
 }
 
 // declaringPlugin writes a program that honors ZE_PLUGIN_MODE=declare by
 // writing one valid Stage 1 declare-registration line for decl and exiting 0
 // without touching its `runs` marker file. Any non-declare invocation appends
 // to `runs` and exits 1, proving the run loop never ran.
-func declaringPlugin(t *testing.T, decl rpc.DeclareRegistrationInput) (run, program, runs string) {
+func declaringPlugin(t *testing.T, decl *rpc.DeclareRegistrationInput) (run, program, runs string) {
 	t.Helper()
 	if decl.ProtocolVersion == 0 {
 		decl.ProtocolVersion = 1
@@ -98,7 +98,7 @@ func configDeclaring(name, run, section string) string {
 // to join a declare-mode plugin's YANG module offline.
 func TestDeclaredSchemasStartsNoDeclaredProgram(t *testing.T) {
 	offlineProcess(t)
-	run, program, runs := declaringPlugin(t, rpc.DeclareRegistrationInput{
+	run, program, runs := declaringPlugin(t, &rpc.DeclareRegistrationInput{
 		Schemas: []rpc.SchemaDecl{{
 			Module:    "acme-monitor-conf",
 			Namespace: "urn:acme:monitor",
@@ -151,7 +151,7 @@ func TestParseRefusalSaysTheSectionIsNotAvailableOffline(t *testing.T) {
 
 	t.Run("no_declaration_line", func(t *testing.T) {
 		offlineProcess(t)
-		run, _, _ := markingPlugin(t)
+		run, _ := markingPlugin(t)
 		text := configDeclaring("acme", run, "acme-monitor {\n\tinterval 5\n}\n")
 		_, _, err := SchemaWithDeclaredPlugins(ConfigSource{Text: text, Path: "ze.conf"})
 		require.Error(t, err)
@@ -196,7 +196,7 @@ func TestParseRefusalSaysTheSectionIsNotAvailableOffline(t *testing.T) {
 
 	t.Run("declared_without_schema", func(t *testing.T) {
 		offlineProcess(t)
-		run, _, runs := declaringPlugin(t, rpc.DeclareRegistrationInput{})
+		run, _, runs := declaringPlugin(t, &rpc.DeclareRegistrationInput{})
 		text := configDeclaring("acme", run, "acme-monitor {\n\tinterval 5\n}\n")
 		schema, declared, err := SchemaWithDeclaredPlugins(ConfigSource{Text: text, Path: "ze.conf"})
 		require.NoError(t, err)
@@ -276,7 +276,7 @@ func TestDeclaredSchemasNoExternalPluginRunsNothing(t *testing.T) {
 // plugin, and a daemon telling its operator to ask a running ze.
 func TestDeclaredSchemasRunsNothingOnceTheSetIsFixed(t *testing.T) {
 	offlineProcess(t)
-	run, _, runs := markingPlugin(t)
+	run, runs := markingPlugin(t)
 	yang.KeepsModuleSet("the plugin server of a test")
 	require.True(t, yang.ModuleSetFixed())
 
@@ -314,7 +314,7 @@ func TestDeclaredSchemasRunsNothingOnceTheSetIsFixed(t *testing.T) {
 // plugin it started with.
 func TestDeclaredSchemasAnswersFromThePublishedSet(t *testing.T) {
 	offlineProcess(t)
-	run, _, runs := markingPlugin(t)
+	run, runs := markingPlugin(t)
 	require.NoError(t, PublishExternalModules([]yang.ExternalModule{{
 		Plugin: "acme", Module: "acme-monitor-conf", Namespace: "urn:acme:monitor", Text: joinedMonitorModule,
 	}}))
@@ -385,7 +385,7 @@ func TestPublishedExternalModuleOwesItsMandatoryLeaf(t *testing.T) {
 // re-executing external plugins on the second read.
 func TestDeclaredSchemasSecondCallAnswersTheSame(t *testing.T) {
 	offlineProcess(t)
-	run, _, runs := declaringPlugin(t, rpc.DeclareRegistrationInput{})
+	run, _, runs := declaringPlugin(t, &rpc.DeclareRegistrationInput{})
 	source := ConfigSource{Text: configDeclaring("acme", run, ""), Path: "ze.conf"}
 
 	first, _, err := SchemaWithDeclaredPlugins(source)
@@ -409,14 +409,14 @@ func TestDeclaredSchemasSecondCallAnswersTheSame(t *testing.T) {
 // PREVENTS: the second side of a diff missing its plugin's schema.
 func TestDeclaredSchemasTakesPluginsOfEverySource(t *testing.T) {
 	offlineProcess(t)
-	monitorRun, _, monitorRuns := declaringPlugin(t, rpc.DeclareRegistrationInput{
+	monitorRun, _, monitorRuns := declaringPlugin(t, &rpc.DeclareRegistrationInput{
 		Schemas: []rpc.SchemaDecl{{
 			Module:    "acme-monitor-conf",
 			Namespace: "urn:acme:monitor",
 			YANGText:  joinedMonitorModule,
 		}},
 	})
-	shellRun, _, shellRuns := declaringPlugin(t, rpc.DeclareRegistrationInput{})
+	shellRun, _, shellRuns := declaringPlugin(t, &rpc.DeclareRegistrationInput{})
 
 	schema, declared, err := SchemaWithDeclaredPlugins(
 		ConfigSource{Text: configDeclaring("acme", monitorRun, ""), Path: "before.conf"},

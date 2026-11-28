@@ -204,10 +204,7 @@ func validateTargetListEntry(
 		return nil
 	}
 
-	if isSend {
-		return refusal2NoReceiver(line, target, messages, participants)
-	}
-	return refusal3NoSender(line, target, messages, participants)
+	return refusalNoMessagePartner(line, target, messages, participants, !isSend)
 }
 
 // resolveTargetPath checks whether target names a configured participant, a
@@ -272,30 +269,26 @@ func registeredShortNodePaths(templates []participantNodeTemplate) []string {
 	return out
 }
 
-func refusal2NoReceiver(line, target string, messages []string, participants map[string]*BusValidatedParticipant) *opererr.Error {
-	receivers := collectParticipantsHandling(messages, false, participants)
-	var problem, why, fix textbuf.Buffer
-	problem.Str(line).Str(": no participant under ").Quoted(target).Str(" registered to receive ").Str(formatMessageList(messages))
-	if len(receivers) > 0 {
-		why.Str("participants registered to receive ").Str(formatMessageList(messages)).Str(": [ ").Join(receivers, ", ").Str(" ]")
-		fix.Str("set ").Str(line).Str(" to a receiver such as ").Str(receivers[0]).Str(" or remove ").Str(target)
-	} else {
-		why.Str("no configured participant registered to receive ").Str(formatMessageList(messages))
-		fix.Str("remove ").Str(target).Str(" from ").Str(line).Str(" or configure a participant that receives ").Str(formatMessageList(messages))
+// Refusals 2 and 3 identify the missing side of the participant's rule.
+func refusalNoMessagePartner(line, target string, messages []string, participants map[string]*BusValidatedParticipant, needSender bool) *opererr.Error {
+	role, declaration, verb := "receiver", "registered to receive", "receives"
+	if needSender {
+		role, declaration, verb = "sender", "declared sending", "sends"
 	}
-	return opererr.New(problem.String(), why.String(), fix.String())
-}
-
-func refusal3NoSender(line, target string, messages []string, participants map[string]*BusValidatedParticipant) *opererr.Error {
-	senders := collectParticipantsHandling(messages, true, participants)
+	partners := collectParticipantsHandling(messages, needSender, participants)
+	list := formatMessageList(messages)
 	var problem, why, fix textbuf.Buffer
-	problem.Str(line).Str(": no participant under ").Quoted(target).Str(" declared sending ").Str(formatMessageList(messages))
-	if len(senders) > 0 {
-		why.Str("participants that declared sending ").Str(formatMessageList(messages)).Str(": [ ").Join(senders, ", ").Str(" ]")
-		fix.Str("set ").Str(line).Str(" to a sender such as ").Str(senders[0]).Str(" or remove ").Str(target)
+	problem.Str(line).Str(": no participant under ").Quoted(target).Byte(' ').Str(declaration).Byte(' ').Str(list)
+	if len(partners) > 0 {
+		why.Str("participants ")
+		if needSender {
+			why.Str("that ")
+		}
+		why.Str(declaration).Byte(' ').Str(list).Str(": [ ").Join(partners, ", ").Str(" ]")
+		fix.Str("set ").Str(line).Str(" to a ").Str(role).Str(" such as ").Str(partners[0]).Str(" or remove ").Str(target)
 	} else {
-		why.Str("no configured participant declared sending ").Str(formatMessageList(messages))
-		fix.Str("remove ").Str(target).Str(" from ").Str(line).Str(" or configure a participant that sends ").Str(formatMessageList(messages))
+		why.Str("no configured participant ").Str(declaration).Byte(' ').Str(list)
+		fix.Str("remove ").Str(target).Str(" from ").Str(line).Str(" or configure a participant that ").Str(verb).Byte(' ').Str(list)
 	}
 	return opererr.New(problem.String(), why.String(), fix.String())
 }
@@ -353,13 +346,14 @@ func validateMessageRuleTags(p *BusValidatedParticipant, msgLoc, msg string, isS
 
 		if len(tagDef.Values) > 0 {
 			for _, v := range vals {
-				if !slices.Contains(tagDef.Values, v) {
-					var problem, why, fix textbuf.Buffer
-					problem.Str(tagLine).Str(": value ").Quoted(v).Str(" is not valid for tag ").Quoted(tagName)
-					why.Str("valid values for tag ").Quoted(tagName).Str(" on ").Quoted(msg).Str(": [ ").Join(tagDef.Values, ", ").Str(" ]")
-					fix.Str("set ").Str(tagLine).Str(" value to one of [ ").Join(tagDef.Values, " ").Str(" ]")
-					return opererr.New(problem.String(), why.String(), fix.String())
+				if slices.Contains(tagDef.Values, v) {
+					continue
 				}
+				var problem, why, fix textbuf.Buffer
+				problem.Str(tagLine).Str(": value ").Quoted(v).Str(" is not valid for tag ").Quoted(tagName)
+				why.Str("valid values for tag ").Quoted(tagName).Str(" on ").Quoted(msg).Str(": [ ").Join(tagDef.Values, ", ").Str(" ]")
+				fix.Str("set ").Str(tagLine).Str(" value to one of [ ").Join(tagDef.Values, " ").Str(" ]")
+				return opererr.New(problem.String(), why.String(), fix.String())
 			}
 		}
 

@@ -538,11 +538,11 @@ func formatOriginSource(origin, source string) string {
 func formatRuleAnnotation(rule *ImpliedDirectionRule) string {
 	var parts []string
 	if rule.Dormant {
-		if rule.DormantReason != "" {
+		if rule.DormantReason == "" {
+			parts = append(parts, ImpliedOriginDormant)
+		} else {
 			var tb textbuf.Buffer
 			parts = append(parts, tb.Str("dormant (").Str(rule.DormantReason).Byte(')').String())
-		} else {
-			parts = append(parts, ImpliedOriginDormant)
 		}
 	} else if rule.Origin != "" && rule.Origin != ImpliedOriginWritten {
 		parts = append(parts, formatOriginSource(rule.Origin, rule.Source))

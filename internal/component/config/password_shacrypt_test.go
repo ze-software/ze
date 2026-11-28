@@ -21,12 +21,12 @@ const (
 )
 
 // shaCryptUserTree returns a tree holding one user whose password leaf is value.
-func shaCryptUserTree(name, value string) *Tree {
+func shaCryptUserTree(value string) *Tree {
 	tree := NewTree()
 	auth := tree.GetOrCreateContainer("system").GetOrCreateContainer("authentication")
 	entry := NewTree()
 	entry.Set("password", value)
-	auth.AddListEntry("user", name, entry)
+	auth.AddListEntry("user", "migrated", entry)
 	return tree
 }
 
@@ -39,8 +39,8 @@ func shaCryptUserTree(name, value string) *Tree {
 // user already has, and cannot get back.
 func TestCheckBcryptLeavesAcceptsSHACrypt(t *testing.T) {
 	schema := bcryptHashSchema()
-	assert.Empty(t, CheckBcryptLeaves(shaCryptUserTree("migrated", sha512CryptHash), schema), "$6$")
-	assert.Empty(t, CheckBcryptLeaves(shaCryptUserTree("migrated", sha256CryptHash), schema), "$5$")
+	assert.Empty(t, CheckBcryptLeaves(shaCryptUserTree(sha512CryptHash), schema), "$6$")
+	assert.Empty(t, CheckBcryptLeaves(shaCryptUserTree(sha256CryptHash), schema), "$5$")
 }
 
 // TestCheckBcryptLeavesWarnsMalformedSHACrypt: a value that names SHA-crypt
@@ -48,7 +48,7 @@ func TestCheckBcryptLeavesAcceptsSHACrypt(t *testing.T) {
 // names both accepted formats.
 func TestCheckBcryptLeavesWarnsMalformedSHACrypt(t *testing.T) {
 	schema := bcryptHashSchema()
-	warnings := CheckBcryptLeaves(shaCryptUserTree("migrated", sha512CryptHash[:40]), schema)
+	warnings := CheckBcryptLeaves(shaCryptUserTree(sha512CryptHash[:40]), schema)
 	require.Len(t, warnings, 1)
 	assert.Contains(t, warnings[0], "migrated")
 	assert.Contains(t, warnings[0], "SHA-crypt")
@@ -60,7 +60,7 @@ func TestCheckBcryptLeavesWarnsMalformedSHACrypt(t *testing.T) {
 // the canonical leaf is never hashed again.
 func TestApplyPasswordHashingKeepsSHACrypt(t *testing.T) {
 	schema := bcryptHashSchema()
-	tree := shaCryptUserTree("migrated", sha512CryptHash)
+	tree := shaCryptUserTree(sha512CryptHash)
 
 	hashed, err := ApplyPasswordHashing(tree, schema)
 	require.NoError(t, err)
@@ -77,7 +77,7 @@ func TestApplyPasswordHashingKeepsSHACrypt(t *testing.T) {
 // new password moves the account off SHA-crypt.
 func TestApplyPasswordHashingPlaintextStillBcrypt(t *testing.T) {
 	schema := bcryptHashSchema()
-	tree := shaCryptUserTree("migrated", sha512CryptHash)
+	tree := shaCryptUserTree(sha512CryptHash)
 	entry := tree.GetContainer("system").GetContainer("authentication").GetList("user")["migrated"]
 	entry.Set("plaintext-password", "a new passphrase")
 

@@ -24,7 +24,6 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
@@ -216,12 +215,7 @@ func walkSubtreeUnderSelector(
 		})
 		return
 	}
-	var pb textbuf.Buffer
-	pb.Byte('/').Str(relPath)
-	initSteps := containerPathSteps(relPath)
-	var mismatches []backendMismatch
-	walkBackendNode(node, data, pb.String(), initSteps, sel.active, &mismatches)
-	for _, m := range mismatches {
+	for _, m := range validateBackendFeatures(node, data, relPath, sel.active) {
 		*findings = append(*findings, backendWalkFinding{
 			selector: sel,
 			mismatch: m,
@@ -293,88 +287,14 @@ func backendMismatchRemovalPath(steps []treePathStep) string {
 	return tb.String()
 }
 
-// validateBackendFeatures walks the parsed JSON config tree under
-// componentRoot against the schema and returns one error per node whose
-// `ze:backend` annotation excludes activeBackend, unless a descendant with
-// its own annotation accepts activeBackend (narrowest-annotation-wins).
-//
-// tree MUST be the parsed config map. The walker descends into
-// tree[componentRoot] only; other roots are ignored.
-//
-// activeBackend is the backend name selected at backendLeafPath (included
-// in the error text so the user knows where to change it). An empty
-// activeBackend returns a single error asking the user to configure a
-// backend — the component layer typically rejects the empty case sooner.
-//
-// The returned slice is nil when the config conforms. Order matches
-// depth-first tree walk; sibling keys are visited in sorted order so
-// output is deterministic.
-//
-// Concurrent calls with distinct tree/errs slices are safe (schema is
-// immutable post-build, and the walker mutates no package-level state).
-// A single call is NOT re-entrant within itself: it appends to the
-// caller's errs slice via pointer; do not share errs across calls.
-func validateBackendFeatures(
-	tree map[string]any,
-	schema *Schema,
-	componentRoot string,
-	activeBackend string,
-	backendLeafPath string,
-) []error {
-	if activeBackend == "" {
-		// The callers pass the configured backend, else this OS's default, so
-		// an empty one means this host has no default: a host verdict.
-		return []error{diagnostic.HostVerdict(fmt.Errorf("backend feature gate: no backend configured at %s", backendLeafPath))}
-	}
-	if schema == nil {
-		return nil
-	}
-	if tree == nil {
-		return nil
-	}
-	// componentRoot may be a nested PathSep path (e.g. "traffic/control");
-	// resolve both the schema node and the JSON subtree by walking each segment.
-	rootNode, err := schema.Lookup(componentRoot)
-	// refuse-by-default: guards walkBackendNode -- an unknown root carries no ze:backend annotation to evaluate
-	if err != nil {
-		return nil
-	}
-	if rootNode == nil {
-		return nil
-	}
-	subtree, ok := treeAtPath(tree, componentRoot)
-	// refuse-by-default: guards walkBackendNode -- an absent component subtree carries no feature to reject
-	if !ok {
-		return nil
-	}
-
-	var pb textbuf.Buffer
-	pb.Byte('/').Str(componentRoot)
+// validateBackendFeatures collects the exclusions under one selector's root.
+// Each finding keeps the concrete path steps needed to remove the rejected node.
+func validateBackendFeatures(node Node, data any, relPath, active string) []backendMismatch {
+	var path textbuf.Buffer
+	path.Byte('/').Str(relPath)
 	var mismatches []backendMismatch
-	walkBackendNode(rootNode, subtree, pb.String(), containerPathSteps(componentRoot), activeBackend, &mismatches)
-	if len(mismatches) == 0 {
-		return nil
-	}
-	errs := make([]error, len(mismatches))
-	for i, m := range mismatches {
-		errs[i] = formatBackendError(m.path, m.active, m.supporting)
-	}
-	return errs
-}
-
-// treeAtPath walks a parsed JSON config map along a PathSep-separated path,
-// descending one map level per segment. Returns the leaf map and true when
-// every segment resolves to a nested object; false otherwise.
-func treeAtPath(tree map[string]any, path string) (map[string]any, bool) {
-	cur := tree
-	for _, seg := range SplitPath(path) {
-		next, ok := cur[seg].(map[string]any)
-		if !ok {
-			return nil, false
-		}
-		cur = next
-	}
-	return cur, true
+	walkBackendNode(node, data, path.String(), containerPathSteps(relPath), active, &mismatches)
+	return mismatches
 }
 
 // walkBackendNode walks node alongside data. Returns two flags used to

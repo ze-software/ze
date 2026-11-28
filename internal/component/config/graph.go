@@ -229,8 +229,7 @@ func collectBusBlockTargets(block plugin.BusBlock) []string {
 }
 
 func graphNodeIDForBusPath(path string) string {
-	if strings.HasPrefix(path, plugin.BusEndpointPathPrefix) {
-		name := strings.TrimPrefix(path, plugin.BusEndpointPathPrefix)
+	if name, ok := strings.CutPrefix(path, plugin.BusEndpointPathPrefix); ok {
 		if name == "" {
 			return ""
 		}
