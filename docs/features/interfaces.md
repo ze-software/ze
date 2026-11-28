@@ -1869,7 +1869,9 @@ describes.
 <!-- source: internal/plugins/iface/vpp/ifacevpp.go -- CreateVLAN -->
 <!-- source: internal/component/vpp/startupconf.go -- GenerateStartupConf -->
 
-Use the VPP backend when VPP owns the dataplane. Use kernel elsewhere.
+VPP is planned after the first release, which supports the kernel backend
+only. Before then, use the VPP backend only to try VPP, and use kernel for
+production.
 Routes, stats, counter reset, neighbour table, mirrors, and STP are the
 main gaps against feature parity.
 

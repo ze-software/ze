@@ -14,7 +14,7 @@ the kernel firewall backend lowers them to nftables kernel expressions.
 | Backend | Platform | Default | Mechanism |
 |---------|----------|---------|-----------|
 | `kernel` | Linux | yes | google/nftables netlink library |
-| `vpp` | Linux with VPP | no | GoVPP ACL classify pipeline and NAT44-ED <!-- source: internal/plugins/firewall/nft/register.go -- RegisterBackend("kernel") --> <!-- source: internal/plugins/firewall/vpp/register.go -- RegisterBackend("vpp") --> |
+| `vpp` | Linux with VPP, planned after the first release | no | GoVPP ACL classify pipeline and NAT44-ED <!-- source: internal/plugins/firewall/nft/register.go -- RegisterBackend("kernel") --> <!-- source: internal/plugins/firewall/vpp/register.go -- RegisterBackend("vpp") --> |
 
 ```
 firewall {
@@ -1128,6 +1128,9 @@ refresh changed the addresses, and `ze_firewall_domain_group_data_age_seconds`.
 <!-- source: internal/component/firewall/plugins/domain/doctor.go -- unsavedAnswerFindings -->
 
 ## VPP Backend: Compatibility and Limits
+
+VPP is planned after the first release, which supports the `kernel` backend
+only. This section describes the VPP backend for those who try it before then.
 
 With `firewall backend vpp` (paired with `interface backend vpp`), Ze translates
 filter chains to VPP ACL rules and NAT chains to VPP NAT44-ED. Any rule or

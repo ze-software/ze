@@ -197,7 +197,7 @@ The deployment container runs on a scratch base. Features that require kernel ac
 | Feature | Requirement |
 |---------|-------------|
 | Interface configuration | `--cap-add NET_ADMIN` or `--privileged` |
-| VPP data plane | Not supported in containers (use [VM Appliance](appliance.md)) |
+| VPP data plane | Not supported in containers. VPP is planned after the first release ([VPP guide](vpp.md)) |
 | L2TP tunnels | `--cap-add NET_ADMIN` + host networking |
 | nftables / firewall | `--cap-add NET_ADMIN` + `--cap-add NET_RAW` |
 | Binding port 179 | Works by default (container runs as root) |

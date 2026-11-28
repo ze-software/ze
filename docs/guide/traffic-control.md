@@ -191,6 +191,10 @@ ze traffic control show interface eth0       # Offline human-readable QoS + stat
 
 ## VPP Backend: Compatibility Matrix
 
+VPP is planned after the first release, which supports the `kernel` backend
+only. This section and the next describe the VPP backend for those who try it
+before then.
+
 The VPP backend rejects qdisc and filter types that cannot be represented
 faithfully in VPP. Rejection fires at `ze config commit` (daemon config-verify)
 with a message of the form `<type>: not supported by backend vpp`, so operators
