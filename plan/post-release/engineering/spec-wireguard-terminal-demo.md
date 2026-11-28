@@ -6,7 +6,7 @@
 | Priority | P3 |
 | Release reason | A WireGuard recording and showcase chapter are optional presentation work, not proof of the shipped tunnel. |
 | Scope | protocol \| tooling \| docs |
-| Depends | Kernel prerequisite complete (`spec-appliance-kernel-vpn-modules`); see `docs/architecture/appliance/kernel-profiles.md`. Product runtime proof remains in `plan/release/validation/spec-wireguard-runtime-proof.md`. |
+| Depends | Kernel prerequisite complete (`spec-appliance-kernel-vpn-modules`); see `docs/architecture/appliance/kernel-profiles.md`. Product runtime proof remains in `plan/post-release/features/spec-wireguard-runtime-proof.md`. |
 | Phase | - |
 | Handoff | - |
 | Updated | 2026-10-22 |
@@ -38,14 +38,14 @@ with the re-record. AC-6: `stopStartedFRR` landed in `8a1f6f5193` with no test.
 
 | Scope | Current owner |
 |---|---|
-| Original Task 1,2,4; kernel/config/interop proof and evidence-based feature documentation. | `plan/release/validation/spec-wireguard-runtime-proof.md` |
+| Original Task 1,2,4; kernel/config/interop proof and evidence-based feature documentation. | `plan/post-release/features/spec-wireguard-runtime-proof.md` |
 | Original Task 3 only; demo image, standalone recording and showcase integration. | `plan/post-release/engineering/spec-wireguard-terminal-demo.md` |
 
 ## Work Not Done
 
 | Scope | Current owner |
 |---|---|
-| Original Task 1,2,4; kernel/config/interop proof and evidence-based feature documentation. | `plan/release/validation/spec-wireguard-runtime-proof.md` |
+| Original Task 1,2,4; kernel/config/interop proof and evidence-based feature documentation. | `plan/post-release/features/spec-wireguard-runtime-proof.md` |
 
 ## Owned journal rows
 
@@ -58,4 +58,4 @@ artifact check the row is about and fixes its answer in the same package.
 
 ## Provenance and retained evidence
 
-Split from `plan/release/validation/spec-wireguard-runtime-proof.md` during the approved release-organization migration. The complete original planning record, requirements, decisions, risks, implementation narrative and evidence are retained under Historical planning record in `plan/release/validation/spec-wireguard-runtime-proof.md`. This child claims no new test result or completion.
+Split from `plan/post-release/features/spec-wireguard-runtime-proof.md` during the approved release-organization migration. The complete original planning record, requirements, decisions, risks, implementation narrative and evidence are retained under Historical planning record in `plan/post-release/features/spec-wireguard-runtime-proof.md`. This child claims no new test result or completion.

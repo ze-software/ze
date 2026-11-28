@@ -3,8 +3,8 @@
 | Field | Value |
 |-------|-------|
 | Status | skeleton |
-| Priority | P2 |
-| Release reason | WireGuard config is shipped experimentally but lacks kernel/interop traffic evidence; optional recording is split from release proof. |
+| Priority | P3 |
+| Release reason | WireGuard ships Experimental in the first release under the owner's scope rule, so this is post-release work. |
 | Scope | protocol \| tooling \| docs |
 | Depends | Kernel prerequisite complete (`spec-appliance-kernel-vpn-modules`); `docs/architecture/testing/qemu-integration.md`, “VPN facilities without module loading”. This does not prove the product configuration-commit path. |
 | Phase | - |
@@ -27,7 +27,7 @@ This ownership split preserves the original obligations and evidence. Migration 
 
 | Scope | Current owner |
 |---|---|
-| Original Task 1,2,4; kernel/config/interop proof and evidence-based feature documentation. | `plan/release/validation/spec-wireguard-runtime-proof.md` |
+| Original Task 1,2,4; kernel/config/interop proof and evidence-based feature documentation. | `plan/post-release/features/spec-wireguard-runtime-proof.md` |
 | Original Task 3 only; demo image, standalone recording and showcase integration. | `plan/post-release/engineering/spec-wireguard-terminal-demo.md` |
 
 ## Work Not Done

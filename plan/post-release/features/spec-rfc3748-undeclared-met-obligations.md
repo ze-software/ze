@@ -3,8 +3,8 @@
 | Field | Value |
 |-------|-------|
 | Status | skeleton |
-| Priority | P2 |
-| Release reason | Required evidence for shipped behavior or truthful release support claims; historical work and proof debts remain distinct. |
+| Priority | P3 |
+| Release reason | EAP ships Experimental in the first release under the owner's scope rule, so this is post-release work. |
 | Scope | protocol |
 | Depends | spec-rfcgate-6-supported-extraction-signoff |
 | Phase | - |
@@ -231,7 +231,7 @@ account for.
 | 13 | Route metadata keys added/changed? | | |
 | 14 | Prometheus counters added/changed? | | |
 | 15 | Registered plugin, event type, send type, command, capability, or inventory changed? | | |
-| 16 | Any changed source file referenced by existing doc source anchors? | | DERIVED: `./le spec citation anchors spec plan/release/validation/spec-rfc3748-undeclared-met-obligations.md` |
+| 16 | Any changed source file referenced by existing doc source anchors? | | DERIVED: `./le spec citation anchors spec plan/post-release/features/spec-rfc3748-undeclared-met-obligations.md` |
 | 17 | Existing docs show config/CLI/API examples for this area? | | |
 
 ## Implementation Steps

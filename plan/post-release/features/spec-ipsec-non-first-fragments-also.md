@@ -27,13 +27,13 @@ This ownership split preserves the original obligations and evidence. Migration 
 | Scope | Current owner |
 |---|---|
 | Optional future transmission capability; RFC4301-7.3-1 only where the current path does not already trigger it. | `plan/post-release/features/spec-ipsec-non-first-fragments-also.md` |
-| RFC4301-7.3-2 receive obligation, real-kernel 7.3-3..5 proof, and current-sender applicability/repair for 7.3-1. | `plan/release/validation/spec-ipsec-fragment-receive-and-kernel-proof.md` |
+| RFC4301-7.3-2 receive obligation, real-kernel 7.3-3..5 proof, and current-sender applicability/repair for 7.3-1. | `plan/post-release/features/spec-ipsec-fragment-receive-and-kernel-proof.md` |
 
 ## Work Not Done
 
 | Scope | Current owner |
 |---|---|
-| RFC4301-7.3-2 receive obligation, real-kernel 7.3-3..5 proof, and current-sender applicability/repair for 7.3-1. | `plan/release/validation/spec-ipsec-fragment-receive-and-kernel-proof.md` |
+| RFC4301-7.3-2 receive obligation, real-kernel 7.3-3..5 proof, and current-sender applicability/repair for 7.3-1. | `plan/post-release/features/spec-ipsec-fragment-receive-and-kernel-proof.md` |
 
 ## Historical planning record
 
