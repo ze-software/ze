@@ -4,12 +4,12 @@
 |-------|-------|
 | Status | deferred |
 | Priority | P3 |
-| Release reason | Unsupported VPP TTL is already refused; backend support is the remaining capability extension. |
+| Release reason | Unsupported VPP TTL is already refused; backend support is the remaining capability extension. AC-1 (VPP GRE, IPIP and VXLAN tunnel create idempotency, a correctness defect) moved in on 2026-11-28 from `plan/release/fixes/spec-network-services-1-iface-dataplane-defects.md` AC-13, post-release by the owner's ruling of that day (voice-transcribed: "VPP is for post-release"; "we do not have the time to complete VPP before the release"; `ai/META-DECISIONS.md`, Goal and scope). It stays owed before VPP is announced as supported |
 | Scope | plugin |
 | Depends | - |
 | Phase | - |
 | Handoff | - |
-| Updated | 2026-09-06 |
+| Updated | 2026-11-28 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
@@ -78,6 +78,23 @@ parked at `deferred`. It also no longer passes the `plan/immediate/` test, since
 no operator meets it as a bug; relocating it is the owner's re-reading to make
 (`plan/README.md`), so it stays here until then.
 
+**Moved in on 2026-11-28: VPP tunnel create idempotency (AC-1).** AC-13 of
+`plan/release/fixes/spec-network-services-1-iface-dataplane-defects.md` moved
+here with its journal row (`identifier-reused-after-its-owner-is-gone`,
+2026-08-19), because VPP is post-release by the owner's ruling of that day
+(`ai/META-DECISIONS.md`, Goal and scope). The owner decision of 2026-09-06
+above covers the TTL parity only: it declines no part of AC-1, which is an
+owed correctness defect on the same producer, and is not parked by this
+spec's `deferred` status. `createGRETunnel`, `createIPIPTunnel`
+(`internal/plugins/iface/vpp/tunnel.go`) and `createVxlanTunnel`
+(`internal/plugins/iface/vpp/vxlan.go`) send their VPP add message on every
+apply without checking `b.names.lookupIndex(spec.Name)`
+(`internal/plugins/iface/vpp/naming.go`): a repeated apply creates a second
+VPP interface, leaves a deleter aimed at the first, and a delete leaves a
+stale reverse entry in `nameMap`. `ensureWireguardInterface`
+(`internal/plugins/iface/vpp/wireguard.go`) already checks `lookupIndex` and
+returns the existing index.
+
 ## Required Reading
 
 <!-- NEVER tick [ ] to [x] -- these checkboxes are template markers, not progress.
@@ -100,6 +117,8 @@ no operator meets it as a bug; relocating it is the owner's re-reading to make
 
 **Source files read:** (must read BEFORE you write this spec)
 - [ ] `path/to/file.go` - [what it currently does]
+- [ ] `internal/plugins/iface/vpp/tunnel.go` and `vxlan.go` - (AC-1, moved in) `createGRETunnel`, `createIPIPTunnel` and `createVxlanTunnel` send VPP add messages on every apply without checking `b.names.lookupIndex(spec.Name)` and leave stale reverse entries in `nameMap` on delete, unlike `ensureWireguardInterface`.
+- [ ] `internal/plugins/iface/vpp/naming.go` - (AC-1, moved in) `nameMap.lookupIndex` and `Remove` are the existence check and the cleanup the creates and the delete do not call.
 
 **Behavior to preserve:** (unless the user explicitly said to change it)
 - [output format, function signature, or `.ci` expectation callers depend on]
@@ -145,6 +164,7 @@ no operator meets it as a bug; relocating it is the owner's re-reading to make
 6. The one vendored type with a `HopLimit` field is `tunnel_types.Tunnel`
    (`vendor/go.fd.io/govpp/binapi/tunnel_types/tunnel_types.ba.go`), and no gre
    or ipip message takes it. This is the boundary the design decision sits on.
+7. **VPP tunnel idempotency (AC-1, moved in):** Check `b.names.lookupIndex(spec.Name)` at the start of `createGRETunnel`, `createIPIPTunnel` and `createVxlanTunnel` (returning nil when already present), and make the delete call `b.names.Remove(name)` so no stale reverse entry remains in `nameMap`.
 
 ### Boundaries Crossed
 | Boundary | How | Verified |
@@ -207,7 +227,7 @@ no operator meets it as a bug; relocating it is the owner's re-reading to make
      observable behavior, never as the mechanism used to reach it. -->
 | AC ID | Input / Condition | Expected Behavior |
 |-------|-------------------|-------------------|
-| AC-1 | [what triggers the behavior] | [observable outcome] |
+| AC-1 | Moved in on 2026-11-28 from AC-13 of `plan/release/fixes/spec-network-services-1-iface-dataplane-defects.md`: GRE, IPIP and VXLAN tunnel configs are applied repeatedly and then deleted on the VPP backend | `createGRETunnel`, `createIPIPTunnel` and `createVxlanTunnel` check `b.names.lookupIndex(spec.Name)`, so repeated applies create each VPP interface exactly once; deleting one releases the index and clears its reverse entry through `b.names.Remove(name)`. A new tunnel whose name is absent from `nameMap` still gets a fresh VPP interface index with its forward and reverse entries |
 
 ## End-to-End User Stories
 
@@ -225,6 +245,7 @@ no operator meets it as a bug; relocating it is the owner's re-reading to make
 | Test | File | Validates | Status |
 |------|------|-----------|--------|
 | `TestXxx` | `internal/.../xxx_test.go` | [description] | |
+| `TestVPPTunnelCreateIdempotentAndDeleteCleansNameMap` | `internal/plugins/iface/vpp/tunnel_test.go` | AC-1: a second apply of each kind sends no add message and returns the first index; a delete leaves no reverse entry in `nameMap` | |
 
 ### Boundary Tests (numeric inputs)
 | Field | Range | Last Valid | Invalid Below | Invalid Above |
@@ -238,6 +259,7 @@ no operator meets it as a bug; relocating it is the owner's re-reading to make
 | Test | Location | End-User Scenario | Status |
 |------|----------|-------------------|--------|
 | `test-xxx` | `test/.../*.ci` | [what the user expects to happen] | |
+| `vpp-tunnel-reapply-creates-once` (planned) | `test/vpp/vpp-tunnel-reapply-creates-once.ci` | AC-1: on the VPP backend, a GRE, an IPIP and a VXLAN tunnel survive a second commit of the same config as one VPP interface each, and deleting one leaves no interface behind; a regression guard beside the existing `test/vpp/vpp-iface-create.ci` | |
 
 ### Interop Tests (Scope: protocol)
 <!-- REQUIRED when wire-visible behavior changes. See
@@ -252,6 +274,9 @@ no operator meets it as a bug; relocating it is the owner's re-reading to make
      Check each file's // Design: annotation: if the change alters behavior the
      referenced architecture doc describes, list that doc here too. -->
 - `internal/...` - [feature changes]
+- `internal/plugins/iface/vpp/tunnel.go` - AC-1: existence check in `createGRETunnel` and `createIPIPTunnel`, `nameMap` cleanup on delete
+- `internal/plugins/iface/vpp/vxlan.go` - AC-1: existence check in `createVxlanTunnel`
+- `internal/plugins/iface/vpp/naming.go` - AC-1: `lookupIndex` and `Remove` as the creates and the delete call them
 
 ## Files to Create
 - `internal/...` - [new feature file]
@@ -358,9 +383,26 @@ no operator meets it as a bug; relocating it is the owner's re-reading to make
 | Audit finds a missing AC | Back to the relevant phase and implement |
 | 3 fix attempts failed | STOP. Report all 3 approaches. Ask the user |
 
+## Design documents
+
+| Document | Section | Derived from | Binding statement | Verdict | How this design stands against it |
+|----------|---------|--------------|-------------------|---------|-----------------------------------|
+| `docs/features/interfaces.md` | Tunnel Reload Behaviour | the `// Design:` page of `internal/plugins/iface/vpp/tunnel.go` and `vxlan.go` | Tunnels whose spec is unchanged are left alone; when no previous spec is available and a tunnel of the configured kind holds the name, Ze keeps it | agrees | AC-1 gives the VPP creates the same answer: a name `nameMap` already holds is kept, not created a second time. The page describes the kernel path; whether it gains a VPP sentence is decided at design |
+| `docs/features/interfaces.md` | Design decisions | decisions of 2026-11-22 on `docs/features/interfaces.md` | `ze init` claims every discovered device by default; `ze init --confirm` takes only an explicit answer | silent | Neither AC-1 nor the TTL parity touches `ze init` |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | decision of 2026-11-23 on `docs/research/vpp-deployment-reference.md` | Form (1) adopts a live VPP on the presence of data and reconciles in the background, as the iface reconcile does; a mismatch it finds is repaired | agrees | AC-1 is what makes that background re-apply safe for tunnels: re-applying an adopted VPP's tunnels creates no second interface |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | decision of 2026-11-28 on `docs/research/vpp-deployment-reference.md` | VPP is post-release: no VPP work, test or evidence holds the first release | agrees | This spec is post-release; AC-1 moved here from a release spec for that reason |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | the other rows of 2026-11-23 and 2026-11-28 (supervision, loss declaration, restart, withdrawal, pidfd unit check, packaging, v26 patch port, appliance image, nFPM) | VPP supervision, recovery and packaging | silent | Neither AC-1 nor the TTL parity touches VPP supervision, recovery or packaging |
+
 ## Design Insights
 <!-- LIVE: write immediately when you learn something. At closure these route to
      a subsystem arch doc, a rule, or the learned summary. -->
+
+## Owned journal rows
+<!-- Every open journal row this spec will fix, one line each; `./le commit create`
+     refuses an open row no spec lists (plan/journal/README.md, "Owned rows"). -->
+| Class file | Date | Surface (short) |
+|------------|------|-----------------|
+| `identifier-reused-after-its-owner-is-gone.md` | 2026-08-19 | AC-1: vpp `createGRETunnel`, `createIPIPTunnel`, `createVxlanTunnel` create on every apply (moved in from `spec-network-services-1-iface-dataplane-defects`) |
 
 ## Key Design Decisions
 <!-- "Chose X over Y because Z." The rejected alternative is the valuable half. -->

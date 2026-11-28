@@ -62,6 +62,22 @@ Evidence gathered (2026-10-23, the refuse-by-default spec's F4 phase):
   (`internal/component/iface/resolve.go`), and how long `checkDAD` waits for an
   event before it reads "not yet known".
 
+**Moved in on 2026-11-28: VPP address lifetimes.** AC-7 of
+`plan/release/fixes/spec-network-services-1-iface-dataplane-defects.md` moved
+here with its journal row (`reconciler-claims-state-another-owner-installed`,
+2026-10-18), because VPP is post-release by the owner's ruling of that day
+(`ai/META-DECISIONS.md`, Goal and scope). It is AC-1 below; the DAD criteria
+are written at design. Both are the VPP backend's address read failing to
+report what the kernel backend reports. `reconcileOnReadyWithJournal`
+(`internal/component/iface/config_apply.go`) removes every unnamed address on
+an enabled unit unless it is learned or leased. On the kernel backend
+`learnedAddrSet` spares finite-lifetime addresses (SLAAC, DHCPv6) and unnamed
+`fe80::` link-locals (`0fbb8b2065`), and `RegisterLeasedAddresses` spares
+registered DHCPv4 and DHCPv6 leases, infinite ones included (`6b5c69ec11`).
+The VPP backend's address read (`internal/plugins/iface/vpp/query.go`) leaves
+`AddrInfo.ValidLifetime` (`internal/component/iface/iface.go`) unset, so on VPP
+a learned address reads as static and the reconcile removes it.
+
 ## Required Reading
 
 <!-- NEVER tick [ ] to [x] -- these checkboxes are template markers, not progress.
@@ -84,6 +100,8 @@ Evidence gathered (2026-10-23, the refuse-by-default spec's F4 phase):
 
 **Source files read:** (must read BEFORE you write this spec)
 - [ ] `path/to/file.go` - [what it currently does]
+- [ ] `internal/component/iface/config_apply.go` - (AC-1, moved in) `learnedAddrSet` and `RegisterLeasedAddresses` already spare kernel DHCPv4, DHCPv6, SLAAC and unnamed `fe80::` link-local addresses (`0fbb8b2065`, `6b5c69ec11`), leaving only VPP address lifetimes unreported.
+- [ ] `internal/plugins/iface/vpp/query.go` - (AC-1, moved in) the VPP address read sets no `AddrInfo.ValidLifetime`, so `reconcileOnReadyWithJournal` cannot tell a learned address from a static one on VPP.
 
 **Behavior to preserve:** (unless the user explicitly said to change it)
 - [output format, function signature, or `.ci` expectation callers depend on]
@@ -100,6 +118,7 @@ Evidence gathered (2026-10-23, the refuse-by-default spec's F4 phase):
 ### Transformation Path
 1. [Stage 1: for example "Wire parsing in internal/component/bgp/message/"]
 2. [Stage 2: ...]
+3. **VPP address lifetimes (AC-1, moved in):** Populate `AddrInfo.ValidLifetime` (and preserve leased/learned addresses via `RegisterLeasedAddresses`) in the VPP interface backend so `reconcileOnReadyWithJournal` spares learned addresses on VPP as it already does on kernel.
 
 ### Boundaries Crossed
 | Boundary | How | Verified |
@@ -163,7 +182,7 @@ Evidence gathered (2026-10-23, the refuse-by-default spec's F4 phase):
      observable behavior, never as the mechanism used to reach it. -->
 | AC ID | Input / Condition | Expected Behavior |
 |-------|-------------------|-------------------|
-| AC-1 | [what triggers the behavior] | [observable outcome] |
+| AC-1 | Moved in on 2026-11-28 from AC-7 of `plan/release/fixes/spec-network-services-1-iface-dataplane-defects.md`: VPP interface reconciliation (`reconcileOnReadyWithJournal`) runs while learned or leased addresses exist on VPP interfaces | The VPP interface backend reports `AddrInfo.ValidLifetime` and preserves learned and leased addresses, so the reconcile spares them on VPP as it already does on the kernel (`0fbb8b2065`, `6b5c69ec11`); static addresses removed from config that are neither learned nor leased are still removed |
 
 ## End-to-End User Stories
 
@@ -181,6 +200,7 @@ Evidence gathered (2026-10-23, the refuse-by-default spec's F4 phase):
 | Test | File | Validates | Status |
 |------|------|-----------|--------|
 | `TestXxx` | `internal/.../xxx_test.go` | [description] | |
+| `TestVPPLearnedAddressesSparedOnReconcile` | `internal/plugins/iface/vpp/reconcile_test.go` | AC-1: a learned and a leased address on a VPP interface survive `reconcileOnReadyWithJournal`, a config-removed static address does not | |
 
 ### Boundary Tests (numeric inputs)
 | Field | Range | Last Valid | Invalid Below | Invalid Above |
@@ -194,6 +214,7 @@ Evidence gathered (2026-10-23, the refuse-by-default spec's F4 phase):
 | Test | Location | End-User Scenario | Status |
 |------|----------|-------------------|--------|
 | `test-xxx` | `test/.../*.ci` | [what the user expects to happen] | |
+| `vpp-iface-learned-address-survives-commit` (planned) | `test/vpp/vpp-iface-learned-address-survives-commit.ci` | AC-1: on the VPP backend, an address learned by the DHCP client is still on the interface after an unrelated commit, and a static address removed from the config is gone | |
 
 ### Interop Tests (Scope: protocol)
 <!-- REQUIRED when wire-visible behavior changes. See
@@ -208,6 +229,8 @@ Evidence gathered (2026-10-23, the refuse-by-default spec's F4 phase):
      Check each file's // Design: annotation: if the change alters behavior the
      referenced architecture doc describes, list that doc here too. -->
 - `internal/...` - [feature changes]
+- `internal/plugins/iface/vpp/query.go` - AC-1: report `AddrInfo.ValidLifetime` on the VPP address read
+- `internal/component/iface/config_apply.go` - AC-1: the reconcile reads the VPP lifetimes as it reads the kernel's
 
 ## Files to Create
 - `internal/...` - [new feature file]
@@ -326,6 +349,7 @@ Evidence gathered (2026-10-23, the refuse-by-default spec's F4 phase):
 | Class file | Date | Surface (short) |
 |------------|------|-----------------|
 | `silent-fall-through.md` | 2026-10-23 | the DHCPv6 client on the VPP backend performs and reads no DAD |
+| `reconciler-claims-state-another-owner-installed.md` | 2026-10-18 | AC-1: `reconcileOnReadyWithJournal` on VPP, where no address lifetime is reported (moved in from `spec-network-services-1-iface-dataplane-defects`) |
 
 ## Key Design Decisions
 <!-- "Chose X over Y because Z." The rejected alternative is the valuable half. -->
