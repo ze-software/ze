@@ -14,7 +14,7 @@
 # PREVENTS: offline `| implied` starting external run loops, returning partial implied
 # output when a query fails, or polluting `ze config show` stdout with notices.
 
-option=timeout:value=60s
+# The three steps launch two, two and one Ze CLI processes and share a 60s serial budget.
 
 tmpfs=probe.conf:terminator=EOF_PROBE
 bus {
@@ -77,13 +77,13 @@ bgp {
 EOF_MISSING
 
 # Case 1: query-mode external endpoint appears in implied.participants; run loop never starts.
-cmd=foreground:seq=1:exec=le test fixture plugin/bus-assert-implied offline-ok probe.conf probe.started:exit=0
+cmd=foreground:seq=1:exec=le test fixture plugin/bus-assert-implied offline-ok probe.conf probe.started:exit=0:timeout=24s
 expect=stdout:contains=OK: offline-ok verified source and dump implied declarations without starting run loop
 
 # Case 2: nonexistent run binary is refused cleanly with conformance command and zero partial output.
-cmd=foreground:seq=2:exec=le test fixture plugin/bus-assert-implied offline-refusal missing.conf broken /nonexistent/ze-missing-implied-probe:exit=0
+cmd=foreground:seq=2:exec=le test fixture plugin/bus-assert-implied offline-refusal missing.conf broken /nonexistent/ze-missing-implied-probe:exit=0:timeout=24s
 expect=stdout:contains=OK: offline-refusal verified source and dump refuse unqueryable endpoint cleanly
 
 # Case 3: ze config show keeps stdout pure written config and prints implied notice to stderr.
-cmd=foreground:seq=3:exec=le test fixture plugin/bus-assert-implied config-show-notice probe.conf:exit=0
+cmd=foreground:seq=3:exec=le test fixture plugin/bus-assert-implied config-show-notice probe.conf:exit=0:timeout=12s
 expect=stdout:contains=OK: config-show-notice verified pure stdout and stderr implied notice
