@@ -50,7 +50,20 @@ everything still open.
    a feature run after passing earlier: "ZE-OBSERVER-FAIL: observer quiesce:
    quiesce failed for: plugin-event-delivery ... Plugin rs did not finish",
    after bgp.rs "original source native departure remains owed ... outbound work
-   belongs to a retired session". A diagnosis agent was running at handoff.
+   belongs to a retired session". Diagnosed (read, not yet reproduced): a Ze
+   defect in bgp-rs. When a destination client drops just before a source, the
+   departure withdrawal is refused by the engine and bgp-rs records it as an
+   unknown output that nothing ever clears (rs.unknownOutputs in
+   rs/source_lifetime.go; joinedOutputError recognises only two typed errors),
+   so settlement fails at quiesce and the stale entry gates later source work
+   until restart. Owned by AC-15 of
+   plan/release/fixes/spec-bgp-one-off-defects-2-bgp-plugins.md and journal row
+   2026-11-20 in plan/journal/definite-non-delivery-kept-as-unknown-outcome.md;
+   AC-15 needs this test added as a carrier and its fix plan amended (drop
+   entries whose target is no longer live, at session down and at settlement).
+   Measure first on Linux: ./le test bgp plugin --count 20
+   role-incoming-open-isolation-forked, and the same for
+   role-incoming-open-isolation.
 3. **Lab docker run deadline.** `docker run -d` hit its 60s bound twice on the
    idle server (bgp-med-ibgp-ordinary-post-selection-removal-gobgp,
    bgp-routes-from-bird); a rerun of the first passed. dockerRunTimeout in
