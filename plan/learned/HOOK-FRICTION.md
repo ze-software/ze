@@ -2293,7 +2293,7 @@ was still an agent reading the whole spec and writing it back with the Write
 tool, because a shell write under `plan/` is refused and `git mv` is banned.
 That cost twice the spec's size in context, invited copy mistakes, and could
 not move a spec too large for one Write at all:
-`plan/release/fixes/spec-vrrp-owner-arp-rfc-defects.md` is 330 KB, and a
+`plan/post-release/features/spec-vrrp-owner-arp-rfc-defects.md` is 330 KB, and a
 partial file is rightly judged a new design. `./le spec move spec <spec> to
 <queue dir> [priority <P0..P3>] [reason <text>]` (`internal/le/spec/move`)
 now writes the spec at the new path in process, re-points its own citations

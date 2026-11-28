@@ -44,7 +44,7 @@ This spec owns 13 open defects across the `forwarding.md` door. Items 7 and 13 w
 - VPP address lifetimes (AC-7 here, journal row `reconciler-claims-state-another-owner-installed` 2026-10-18): post-release by the owner's ruling of 2026-11-28 that VPP is post-release, owed by `plan/post-release/features/spec-dhcpv6-dad-on-vpp.md` AC-1. The kernel half of that row (`0fbb8b2065`, `6b5c69ec11`) has landed.
 - VPP GRE, IPIP and VXLAN tunnel create idempotency (AC-13 here, journal row `identifier-reused-after-its-owner-is-gone` 2026-08-19): post-release by the same ruling, owed by `plan/post-release/features/spec-tunnel-outer-ttl-on-the-vpp-backend.md` AC-1.
 - `Backend.ListLinks` (AC-6) stays here although `ifacevpp` implements it too: the `Backend` interface change has to compile on every backend, so its VPP method is shared work, not VPP work.
-- VRRP IPv6 neighbour-solicitation socket survival (`R-16` part 1): owned by `plan/release/fixes/spec-vrrp-owner-arp-rfc-defects.md`; AC-8 here owns the `plan/journal/silent-fall-through.md` (2026-10-15) row for `(*monitor).run` and follows the same `ErrorCallback` + resubscribe + dump-resync contract.
+- VRRP IPv6 neighbour-solicitation socket survival (`R-16` part 1): owned by `plan/post-release/features/spec-vrrp-owner-arp-rfc-defects.md`; AC-8 here owns the `plan/journal/silent-fall-through.md` (2026-10-15) row for `(*monitor).run` and follows the same `ErrorCallback` + resubscribe + dump-resync contract.
 
 ## Required Reading
 

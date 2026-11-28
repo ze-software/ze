@@ -261,7 +261,7 @@ For a `library` entry, read the module in the module cache:
   option takes an address other than `dev->dev_addr`.
 - **Ze meanwhile:** conformance gap. The fix is to make the solicitation
   leave the virtual-MAC macvlan, which is routing, not a kernel change:
-  `plan/release/fixes/spec-vrrp-owner-arp-rfc-defects.md`.
+  `plan/post-release/features/spec-vrrp-owner-arp-rfc-defects.md`.
 
 <!-- source: internal/plugins/vrrp/ownerfilter.go -- owner filter drops parent Neighbor Advertisements only -->
 

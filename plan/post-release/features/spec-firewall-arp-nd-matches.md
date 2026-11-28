@@ -272,7 +272,7 @@ them (the rows are in `plan/journal/`):
 |----------|--------|
 | What breaks if this is wrong? | An operator arp or ip6 filter matches the wrong packets; the VRRP owner stops suppressing physical-MAC answers; a producer's registration is wrongly refused and its tables leave the kernel; a wrong kernelcap probe stops the daemon starting |
 | How is it reverted? | Single commit revert; the new leaves are additive, the arp refusals only refuse configs that misread, the reservation only refuses configs that collided |
-| Who else touches this path? | `plan/release/fixes/spec-vrrp-owner-arp-rfc-defects.md` (owner ARP request D1), `plan/post-release/features/spec-firewall-vpp-apply-before-connect.md` (the vpp verifier refusals, AC-2 to AC-4, moved from that spec's D2 on 2026-11-28), `plan/post-release/features/spec-dataplane-seams-5-copp-non-tcp.md` (ARP policing needs a non-inet family); every table producer listed in Current Behavior gains a reservation call |
+| Who else touches this path? | `plan/post-release/features/spec-vrrp-owner-arp-rfc-defects.md` (owner ARP request D1), `plan/post-release/features/spec-firewall-vpp-apply-before-connect.md` (the vpp verifier refusals, AC-2 to AC-4, moved from that spec's D2 on 2026-11-28), `plan/post-release/features/spec-dataplane-seams-5-copp-non-tcp.md` (ARP policing needs a non-inet family); every table producer listed in Current Behavior gains a reservation call |
 
 #### Wiring Test (MANDATORY -- NOT deferrable)
 
