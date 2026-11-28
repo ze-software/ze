@@ -49,6 +49,13 @@ rule: it goes in the spec or commit it applies to.
   waits until after the first release.
 - A logic bug or misbehaviour is fixed, never put to Thomas as a question.
 - An agreed design answers the questions that follow from it.
+- VPP is post-release: there is not the time to finish it before the first
+  release. The first release ships the kernel dataplane, and no VPP work holds
+  it. A spec whose work is mostly VPP lives under `plan/post-release/`; a
+  release spec that only touches VPP code keeps its kernel work in the release
+  and defers its VPP part. No first-release surface (docs, feature
+  declarations, website, release notes, appliance image) presents VPP as a
+  supported dataplane.
 
 ## Test changes
 
@@ -310,6 +317,19 @@ rule: it goes in the spec or commit it applies to.
   design extends or replaces each. A design is never proposed from first
   principles beside a mechanism that exists. Every spec carries that analysis
   in its own section, and the spec tooling refuses a spec without it.
+- The technical knowledge a design rests on is kept where implementation and
+  later designs find it, never only in a spec, so nobody repeats the
+  research. A contract Ze must obey that someone else wrote (ONIE's NOS
+  interface, the UEFI boot variables, the GPT layout, GRUB's environment
+  block, a file system's on-disk format) gets a summary beside the RFC
+  summaries, with requirement rows and their sources: the code quotes the
+  requirement it enforces and its tests are tagged with it, as for an RFC. An
+  observed fact (a unit's firmware mode, the drivers a captured board uses,
+  what an upstream program does) is a row of the `## Facts` section of the
+  design page of its subject, with its source and whether it is verified.
+  Both are written in the design phase, when the fact is found and before
+  the spec is judged. The spec cites them, and the judge checks the spec
+  against them.
 - Run a formatter, codemod or rewrite tool only on the files you edited in this
   task, never on every dirty file, a directory glob or the whole tree.
 - Many sessions share one Docker daemon: never run a host-wide destructive
