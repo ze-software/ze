@@ -11,8 +11,8 @@ gate declares its plane requirement in code; `ze config validate`, commits,
 reloads, daemon startup, and `ze doctor` (`doctor-dataplane-mismatch`) all judge
 the configuration against the declarations listed below.
 
-VPP is planned after the first release: the first release ships the Linux kernel
-data plane only.
+VPP works, but it is not supported in the first release, which supports only the
+Linux kernel data plane.
 
 For how Ze starts and supervises VPP, see the [VPP guide](vpp.md).
 
