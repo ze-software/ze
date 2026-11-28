@@ -166,7 +166,7 @@ audit's output. Child 1 owes their creation, so the work stays visible as specs
 |-------|-------------------|-------------------|-----------------------------|
 | AC-1 | Child 1 closed | the inventory file lists every problem class of the tree with owner, state read, and check or gap; the gate refuses a commit that adds an uncovered problem site | none |
 | AC-2 | Child 2 closed | the eight home-CPE classes each report through `ze doctor` and `show doctor` with cause and fix command | none |
-| AC-3 | Every area child closed | every inventory row names the doctor check and code that reports its class, and `./le arch doctor-coverage report` lists no uncovered site; no row reads gap | a row whose state Linux cannot provide, named with evidence (`ai/META-DECISIONS.md`) |
+| AC-3 | Every area child closed | every inventory row names the doctor check and code that reports its class, and `./le arch doctor-coverage report` lists no uncovered site; no row reads gap | a row whose state Linux cannot provide, named with evidence (`ai/META-DECISIONS.md`); a site in the VPP packages, owed after the first release by `plan/post-release/features/spec-doctor-coverage-10-forwarding-vpp.md` (VPP is post-release, ruling of 2026-11-28) |
 | AC-4 | Any check in any child | states the cause in plain words and the exact fixing command on its own line, reaches every surface through the daemon, and has a test that goes red when the condition is not reported | none |
 
 ## 🧪 TDD Test Plan
