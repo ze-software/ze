@@ -381,10 +381,58 @@ historical deferrals. The root README is the navigation entry point.
 
 ### Moving a spec between queues
 
-A spec moves in three steps. Write its text at the new bucket path with the
-Write tool, under the same file name. Repair every file that cites the old
-path. Then make one commit that carries the new file and the repaired files
-and removes the old one (`./le commit create ... file <new> remove <old>`).
+A spec moves with one command and one commit:
+
+```
+./le spec move spec plan/release/fixes/spec-<name>.md to plan/post-release/features priority P3 reason "<why it belongs there>"
+```
+
+`priority` and `reason` are optional; without them the Priority and Release
+reason rows stay as written. The action writes the spec at the same file name
+in the new directory, byte for byte apart from those two rows and its
+citations, so a spec of any size moves without passing through an agent's
+context. It re-points every citation of the old path, root or relative, in
+the spec itself and in every tracked text file, in the form each was written
+in, and re-points the moved spec's relative citations of other filed specs
+so they still name them. A citation is re-pointed at another spec only when
+HEAD holds that spec, because the commit gate reads a spec as filed only
+then; a citation of a spec only the working tree holds is kept as written and
+reported. It leaves `plan/.citation-baseline` and the derived
+artifacts unrewritten, and removes each untracked derived artifact a written
+file feeds, as the post-write hook does after a Write, so the next reader
+rebuilds it. It writes nothing until every text passes `Relocated`, the
+rule below, so what it writes is a relocation to every gate, and just before
+the write it reads every citer again and refuses one that changed since, so
+an edit another session made meanwhile is never overwritten. It then prints
+the `./le commit create` line that lands the move: the new file, `remove` of
+the old one, and each citer. The old file stays until that commit removes it.
+
+Run that commit line at once. Until it lands both copies are on disk, and
+every command that lists the specs through `specpath` (`./le spec status`
+among them) refuses the tree with "spec spec-<name>.md is in two buckets". The citation check of any kept citation therefore comes after the
+commit, and the report prints it there.
+
+It refuses, naming the fix, a target that is not a queue directory
+`specpath` declares or is the spec's own, a destination that already holds a
+file, a spec whose name no citation can match, a spec HEAD does not hold or
+that has uncommitted edits (an edit it carried would be judged as a design
+edit), a citing spec in the same state (the gate judges a citing spec against
+HEAD's text too, and the commit would carry the other edit), a `priority` or
+`reason` whose row the metadata table lacks (a move may rewrite a row, never
+add one), and a reason holding a `|` or a line break or longer than 200
+characters. A fix line that asks the move again keeps the `priority` and
+`reason` the line gave. The Bash hook's refusal of a shell
+write under `plan/` reads the command text for a redirect, an in-place
+editor, `tee`, `cp`, `mv` or a script's write call, so a registered le
+action that writes there is not refused, and no hook is widened for it; the
+Bash hook reads an le line's action table only for `Heavy`, and this action
+is light. No Write or Edit hook sees the move. Of the checks the table below
+says still judge a relocation, the path check is the action's own (it writes
+only at a queue path `specpath` declares and in tracked citers), and it never
+writes a scratch or owner-record path.
+
+Moving a spec by hand, by writing its text at the new path with the Write
+tool and repairing each citer with Edit, is judged by the same rule.
 
 A move re-files a design and edits none, so the gates that judge a design
 stand aside for it. One rule, `Relocated`, states what a relocation is, and
@@ -444,7 +492,9 @@ For a recognized relocation the gates do this:
 | `writeSpecWIP` | Stands aside | Status cannot differ in a relocation, so an `in-progress` spec was in progress at the path it leaves and takes no new WIP slot, and a spec that was not cannot enter `in-progress` this way |
 | Path, scratch, owner-record and budget checks | Still judge | They judge the path and the caller, which a move does change |
 
-<!-- source: internal/le/spec/status/relocation.go -- Relocated, refiledRow, recited, refiled -->
+<!-- source: internal/le/spec/move/move.go -- Move, prepare, refuseUncommitted, citersOf -->
+<!-- source: internal/le/spec/move/recite.go -- recite, repoint -->
+<!-- source: internal/le/spec/status/relocation.go -- Relocated, refiledRow, recited, refiled, RefileRow -->
 <!-- source: internal/le/spec/path/specpath.go -- ReferenceExpression, Cited -->
 <!-- source: internal/le/spec/citation/speccitation.go -- danglingInSpec -->
 <!-- source: internal/le/hookruntime/specwip.go -- writeSpecWIP -->

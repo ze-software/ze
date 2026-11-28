@@ -209,19 +209,13 @@ func snapshotCategories(entries []treeEntry) []specpath.Category {
 	return categories
 }
 
+// priorityOrder ranks a Priority cell by the vocabulary specstatus declares,
+// and sorts a cell outside it after every ranked one.
 func priorityOrder(priority string) int {
-	switch priority {
-	case "P0":
-		return 0
-	case "P1":
-		return 1
-	case "P2":
-		return 2
-	case "P3":
-		return 3
-	default:
-		return 4
+	if rank, ranked := specstatus.PriorityRank(priority); ranked {
+		return rank
 	}
+	return len(specstatus.Priorities())
 }
 
 func itemDiagnostics(item *Item) {

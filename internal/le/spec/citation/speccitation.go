@@ -19,10 +19,12 @@ import (
 	specpath "github.com/ze-software/ze/internal/le/spec/path"
 )
 
-const (
-	baselinePath = "plan/.citation-baseline"
-	planPath     = specpath.Root
-)
+// BaselinePath is the citation baseline: the spec targets already gone that
+// the gate grandfathers. It lists targets, not citations, so le spec move
+// never rewrites it.
+const BaselinePath = "plan/.citation-baseline"
+
+const planPath = specpath.Root
 
 // specReferencePattern matches current and historical spec paths, from the
 // checkout root or relative to the citing spec. The source population is
@@ -156,14 +158,14 @@ func learnedPaths(root string) ([]string, error) {
 }
 
 func loadBaseline(repository *os.Root) ([]string, error) {
-	data, err := repository.ReadFile(filepath.FromSlash(baselinePath))
+	data, err := repository.ReadFile(filepath.FromSlash(BaselinePath))
 	if err != nil {
 		if os.IsNotExist(err) {
 			return []string{}, nil
 		}
-		return nil, fmt.Errorf("read %s: %w", baselinePath, err)
+		return nil, fmt.Errorf("read %s: %w", BaselinePath, err)
 	}
-	text, err := decodeText(data, baselinePath)
+	text, err := decodeText(data, BaselinePath)
 	if err != nil {
 		return nil, err
 	}

@@ -62,7 +62,7 @@ func (r Report) Text() string {
 		tb.Byte('\n').Int(int64(len(r.Dangling))).
 			Str(" dangling reference(s). Either fix the citing reference,").
 			Str(" or -- if the target is legitimately gone -- add it to ").
-			Str(baselinePath).
+			Str(BaselinePath).
 			Str(".\n")
 		return tb.String()
 	}

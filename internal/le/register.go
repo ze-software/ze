@@ -155,6 +155,7 @@ import (
 	_ "github.com/ze-software/ze/internal/le/spec/design"
 	_ "github.com/ze-software/ze/internal/le/spec/journal"
 	_ "github.com/ze-software/ze/internal/le/spec/model"
+	_ "github.com/ze-software/ze/internal/le/spec/move"
 	_ "github.com/ze-software/ze/internal/le/spec/release"
 	_ "github.com/ze-software/ze/internal/le/spec/review"
 	_ "github.com/ze-software/ze/internal/le/spec/roadmap"

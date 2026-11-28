@@ -20,13 +20,108 @@ var specReference = regexp.MustCompile(specpath.ReferenceExpression())
 
 // refiledFields are the metadata rows a move between buckets rewrites: where
 // the work ranks in its new queue, and why it belongs there.
-var refiledFields = [...]string{"Priority", "Release reason"}
+var refiledFields = [...]string{FieldPriority, FieldReleaseReason}
+
+// The two re-filing fields, as the metadata table names them.
+const (
+	FieldPriority      = "Priority"
+	FieldReleaseReason = "Release reason"
+)
+
+// Priority is one value of the Priority row: its name and the work it ranks.
+type Priority struct {
+	Name    string
+	Meaning string
+}
+
+// priorities is the one declaration of the Priority vocabulary, most urgent
+// first. docs/contributing/spec-workflow.md, "Spec status vocabulary",
+// describes each rank;
+// le spec move offers these values and the roadmap orders by them.
+var priorities = [...]Priority{
+	{"P0", "security, data loss or fail-open"},
+	{"P1", "routing, configuration or lifecycle correctness"},
+	{"P2", "release proof or delivery, or a release-independent proposal"},
+	{"P3", "post-release work"},
+}
+
+// Priorities answers the Priority vocabulary, most urgent first. The caller
+// owns the slice.
+func Priorities() []Priority { return slices.Clone(priorities[:]) }
+
+// PriorityRank answers the position of name in the Priority vocabulary, most
+// urgent first, and false for a name the vocabulary does not hold.
+func PriorityRank(name string) (rank int, ranked bool) {
+	for index := range priorities {
+		if priorities[index].Name == name {
+			return index, true
+		}
+	}
+	return 0, false
+}
+
+// RefileRow answers text with the value of the metadata row that names field
+// replaced by value, and false when the metadata table holds no such row. The
+// row keeps its first cell as written, so Relocated reads the same field on
+// both sides. field MUST be a re-filing field, because no other row may change
+// in a relocation, and value MUST hold no `|` and no line break; a caller that
+// passes either is a Ze defect.
+func RefileRow(text, field, value string) (string, bool) {
+	if !slices.Contains(refiledFields[:], field) {
+		panic("BUG: specstatus.RefileRow: " + field + " is not a row a relocation may rewrite")
+	}
+	if strings.ContainsAny(value, "|\r\n") {
+		panic("BUG: specstatus.RefileRow: the value would break the metadata table")
+	}
+	lines := strings.Split(text, "\n")
+	first, end, _ := metaSpan(lines)
+	for index := first; index < end; index++ {
+		named, _, separated := rowField(lines[index])
+		if !separated {
+			continue
+		}
+		if named != field {
+			continue
+		}
+		lines[index] = refiledCell(lines[index], value)
+		return strings.Join(lines, "\n"), true
+	}
+	return text, false
+}
+
+// refiledCell answers row with its value cell replaced by value: the row up to
+// and including the pipe that closes its first cell, then the value, then
+// the rest of the row from the pipe that closes the value cell, so a cell
+// after it stays as written. A row whose value cell has no closing pipe gets
+// one. A carriage return the row ended with stays. rowField has already found
+// the pipe that closes the first cell.
+func refiledCell(row, value string) string {
+	ending := ""
+	if strings.HasSuffix(row, "\r") {
+		ending = "\r"
+		row = row[:len(row)-1]
+	}
+	body := strings.TrimLeft(row, " \t")
+	lead := row[:len(row)-len(body)]
+	if strings.HasPrefix(body, "|") {
+		lead += "|"
+		body = body[1:]
+	}
+	separator := strings.IndexByte(body, '|')
+	rest := body[separator+1:]
+	closing := strings.IndexByte(rest, '|')
+	if closing < 0 {
+		return lead + body[:separator+1] + " " + value + " |" + ending
+	}
+	return lead + body[:separator+1] + " " + value + " " + rest[closing:] + ending
+}
 
 // Relocated judges whether after is before with nothing changed but where
 // specs are filed, and answers the metadata rows the change rewrote, as it
 // wrote them. It is the one statement of what a relocation may change: the
-// write hooks (internal/le/hookruntime) and the commit gate
-// (internal/le/commit) both ask it, so neither holds a copy.
+// write hooks (internal/le/hookruntime), the commit gate (internal/le/commit)
+// and le spec move (internal/le/spec/move), which holds every text it writes
+// to it, all ask it, so none holds a copy.
 //
 // The two texts hold the same number of lines, and every line that differs is
 // one of two kinds. A citation line differs only in the spec paths it cites:

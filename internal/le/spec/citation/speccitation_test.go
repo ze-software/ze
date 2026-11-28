@@ -354,7 +354,7 @@ func TestRelativeCitationIsResolvedFromTheCitingSpec(t *testing.T) {
 		t.Fatalf("Dangling = %#v, want %#v", report.Dangling, want)
 	}
 
-	files[baselinePath] = "plan/release/fixes/spec-gone.md\nplan/post-release/features/spec-b.md\n"
+	files[BaselinePath] = "plan/release/fixes/spec-gone.md\nplan/post-release/features/spec-b.md\n"
 	if report := scanCitationTree(t, files); len(report.Dangling) != 0 {
 		t.Fatalf("Dangling = %#v, want none once the resolved targets are baselined", report.Dangling)
 	}

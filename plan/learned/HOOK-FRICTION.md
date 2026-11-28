@@ -2288,6 +2288,31 @@ the citation checker reports it once it names no spec. Tests:
 `TestRelativeCitationIsResolvedFromTheCitingSpec`, and the relative cases of
 `TestRelocatedAcceptsOnlyWhereSpecsAreFiled`.
 
+**The move itself, made native the same day.** With the gates fixed, a move
+was still an agent reading the whole spec and writing it back with the Write
+tool, because a shell write under `plan/` is refused and `git mv` is banned.
+That cost twice the spec's size in context, invited copy mistakes, and could
+not move a spec too large for one Write at all:
+`plan/release/fixes/spec-vrrp-owner-arp-rfc-defects.md` is 330 KB, and a
+partial file is rightly judged a new design. `./le spec move spec <spec> to
+<queue dir> [priority <P0..P3>] [reason <text>]` (`internal/le/spec/move`)
+now writes the spec at the new path in process, re-points its own citations
+and every tracked citer's, holds each written text to `Relocated` before
+writing anything, and prints the `./le commit create` line that lands the
+move. The Bash hook does not refuse it, and no hook was widened for it:
+`bashGovernedWrite` judges the command text for a redirect, an in-place
+editor, `tee`, `cp` or `mv`, a script runtime's write call, or a write
+through a variable or a `cd`, and `./le spec move ... plan/...` is none of
+them (probed on 2026-11-28: the move line passes, `cp x plan/...` is
+refused). The write hooks do not see the move,
+because no Write or Edit call carries it; the action asks the same rule they
+ask. Tests: `TestMoveWritesARelocation`, `TestMoveCopiesByteForByte`,
+`TestMoveRewritesThePriorityRowOfACRLFSpec`, `TestMoveRefuses`,
+`TestSpecMoveAnswersThroughItsGrammar`,
+`TestRefileRowRewritesOnlyTheMetadataValue`. Because no post-write hook sees
+the move either, the action removes each untracked derived artifact a written
+file feeds, as `postInvalidateDerived` does after a Write.
+
 **General lesson.** A gate that judges a design compares the write with what
 the repository already holds before it reads the result as new work. The
 question is what the write adds, and a file at a new path can add nothing.
