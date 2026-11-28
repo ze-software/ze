@@ -27,13 +27,13 @@ This ownership split preserves the original obligations and evidence. Migration 
 | Scope | Current owner |
 |---|---|
 | All original send/negotiated-capability requirements; RFC5561-9-1 transmit half only. | `plan/post-release/features/spec-ldp-capability-advertisement.md` |
-| RFC5561-9-1 receiver half only; no capability advertisement or dynamic message sender. | `plan/release/validation/spec-ldp-dynamic-capability-receive-proof.md` |
+| RFC5561-9-1 receiver half only; no capability advertisement or dynamic message sender. | `plan/post-release/features/spec-ldp-dynamic-capability-receive-proof.md` |
 
 ## Work Not Done
 
 | Scope | Current owner |
 |---|---|
-| RFC5561-9-1 receiver half only; no capability advertisement or dynamic message sender. | `plan/release/validation/spec-ldp-dynamic-capability-receive-proof.md` |
+| RFC5561-9-1 receiver half only; no capability advertisement or dynamic message sender. | `plan/post-release/features/spec-ldp-dynamic-capability-receive-proof.md` |
 
 ## Historical planning record
 

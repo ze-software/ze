@@ -3,8 +3,8 @@
 | Field | Value |
 |-------|-------|
 | Status | skeleton |
-| Priority | P2 |
-| Release reason | Unqualified received Path Vector requirements need role/applicability evidence independently of optional configured loop-detection origination. |
+| Priority | P3 |
+| Release reason | LDP ships Experimental in the first release under the owner's scope rule, so this is post-release work. |
 | Scope | protocol |
 | Depends | - |
 | Phase | - |
@@ -28,7 +28,7 @@ This ownership split preserves the original obligations and evidence. Migration 
 | Scope | Current owner |
 |---|---|
 | Configured Loop Detection and origination: RFC5036-2.8.1-* / 2.8.2-* / 3.4.4.1-3. | `plan/post-release/features/spec-ldp-loop-detection.md` |
-| RFC5036-3.4.5.1.1-1..3 and 3.4.5.1.2-1..3 receive applicability/proof/repair; no new configuration capability. | `plan/release/validation/spec-ldp-path-vector-receive-proof.md` |
+| RFC5036-3.4.5.1.1-1..3 and 3.4.5.1.2-1..3 receive applicability/proof/repair; no new configuration capability. | `plan/post-release/features/spec-ldp-path-vector-receive-proof.md` |
 
 ## Work Not Done
 

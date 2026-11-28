@@ -34,13 +34,13 @@ This ownership split preserves the original obligations and evidence. Migration 
 | Scope | Current owner |
 |---|---|
 | Absent IPv6 LSP capability and its two reserved-field requirement rows. | `plan/post-release/features/spec-rsvpte-ipv6-lsp-tunnel.md` |
-| Current IPv4 receive safety referenced by the historical decoder finding; no IPv6 LSP implementation. | `plan/release/validation/spec-rsvpte-unsupported-ipv6-receive-proof.md` |
+| Current IPv4 receive safety referenced by the historical decoder finding; no IPv6 LSP implementation. | `plan/post-release/features/spec-rsvpte-unsupported-ipv6-receive-proof.md` |
 
 ## Work Not Done
 
 | Scope | Current owner |
 |---|---|
-| Current IPv4 receive safety referenced by the historical decoder finding; no IPv6 LSP implementation. | `plan/release/validation/spec-rsvpte-unsupported-ipv6-receive-proof.md` |
+| Current IPv4 receive safety referenced by the historical decoder finding; no IPv6 LSP implementation. | `plan/post-release/features/spec-rsvpte-unsupported-ipv6-receive-proof.md` |
 
 ## Historical planning record
 

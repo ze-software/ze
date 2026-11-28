@@ -35,13 +35,13 @@ This ownership split preserves the original obligations and evidence. Migration 
 | Scope | Current owner |
 |---|---|
 | New resource-class configuration, affinity origination and newly enabled selection conditions. | `plan/post-release/features/spec-rsvpte-resource-affinities.md` |
-| RFC3209-4.7.4-1/-2 for current received constraints and existing loose-hop expansion; no new origination/config capability. | `plan/release/fixes/spec-rsvpte-received-affinity-correctness.md` |
+| RFC3209-4.7.4-1/-2 for current received constraints and existing loose-hop expansion; no new origination/config capability. | `plan/post-release/features/spec-rsvpte-received-affinity-correctness.md` |
 
 ## Work Not Done
 
 | Scope | Current owner |
 |---|---|
-| RFC3209-4.7.4-1/-2 for current received constraints and existing loose-hop expansion; no new origination/config capability. | `plan/release/fixes/spec-rsvpte-received-affinity-correctness.md` |
+| RFC3209-4.7.4-1/-2 for current received constraints and existing loose-hop expansion; no new origination/config capability. | `plan/post-release/features/spec-rsvpte-received-affinity-correctness.md` |
 
 ## Historical planning record
 

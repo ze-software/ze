@@ -27,13 +27,13 @@ This ownership split preserves the original obligations and evidence. Migration 
 | Scope | Current owner |
 |---|---|
 | Configured Loop Detection and origination: RFC5036-2.8.1-* / 2.8.2-* / 3.4.4.1-3. | `plan/post-release/features/spec-ldp-loop-detection.md` |
-| RFC5036-3.4.5.1.1-1..3 and 3.4.5.1.2-1..3 receive applicability/proof/repair; no new configuration capability. | `plan/release/validation/spec-ldp-path-vector-receive-proof.md` |
+| RFC5036-3.4.5.1.1-1..3 and 3.4.5.1.2-1..3 receive applicability/proof/repair; no new configuration capability. | `plan/post-release/features/spec-ldp-path-vector-receive-proof.md` |
 
 ## Work Not Done
 
 | Scope | Current owner |
 |---|---|
-| RFC5036-3.4.5.1.1-1..3 and 3.4.5.1.2-1..3 receive applicability/proof/repair; no new configuration capability. | `plan/release/validation/spec-ldp-path-vector-receive-proof.md` |
+| RFC5036-3.4.5.1.1-1..3 and 3.4.5.1.2-1..3 receive applicability/proof/repair; no new configuration capability. | `plan/post-release/features/spec-ldp-path-vector-receive-proof.md` |
 
 ## Historical planning record
 

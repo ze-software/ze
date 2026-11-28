@@ -3,8 +3,8 @@
 | Field | Value |
 |-------|-------|
 | Status | skeleton |
-| Priority | P2 |
-| Release reason | The dynamic-capability unknown-TLV receive MUST is independent of optional local advertisement; the existing unknown-TLV path needs exact evidence. |
+| Priority | P3 |
+| Release reason | LDP ships Experimental in the first release under the owner's scope rule, so this is post-release work. |
 | Scope | protocol |
 | Depends | - |
 | Phase | - |
@@ -27,7 +27,7 @@ This ownership split preserves the original obligations and evidence. Migration 
 | Scope | Current owner |
 |---|---|
 | All original send/negotiated-capability requirements; RFC5561-9-1 transmit half only. | `plan/post-release/features/spec-ldp-capability-advertisement.md` |
-| RFC5561-9-1 receiver half only; no capability advertisement or dynamic message sender. | `plan/release/validation/spec-ldp-dynamic-capability-receive-proof.md` |
+| RFC5561-9-1 receiver half only; no capability advertisement or dynamic message sender. | `plan/post-release/features/spec-ldp-dynamic-capability-receive-proof.md` |
 
 ## Work Not Done
 
