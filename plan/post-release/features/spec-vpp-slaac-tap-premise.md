@@ -3,13 +3,13 @@
 | Field | Value |
 |-------|-------|
 | Status | skeleton |
-| Priority | P2 |
-| Release reason | Measure whether the existing VPP SLAAC refusal premise is accurate before changing the gate. |
+| Priority | P3 |
+| Release reason | Post-release by owner ruling of 2026-11-28 (voice-transcribed: "VPP is for post-release"; "we do not have the time to complete VPP before the release"; `ai/META-DECISIONS.md`, Goal and scope): the first release ships the kernel dataplane and does not present VPP as supported, so this VPP work no longer holds it. It stays owed before VPP is announced as supported. Earlier release reason: Measure whether the existing VPP SLAAC refusal premise is accurate before changing the gate. |
 | Scope | plugin |
 | Depends | none. `spec-fixit-vpp-slaac-no-dataplane-path` landed the gate and closed on 2026-08-29 |
 | Phase | - |
 | Handoff | - |
-| Updated | 2026-08-24 |
+| Updated | 2026-11-28 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
@@ -173,7 +173,7 @@ design phase to answer.
 |----------|--------|
 | What breaks if this is wrong? | A false negative leaves a gate refusing a configuration that works, so an operator loses IPv6 autoconfiguration on the vpp backend for no reason. A false positive removes a gate and restores the silent accept the parent spec deleted |
 | How is it reverted? | Single commit revert. The gate is one YANG annotation and five `.ci` fixtures |
-| Who else touches this path? | the closed spec `spec-fixit-vpp-slaac-no-dataplane-path` landed the gate; `plan/release/validation/spec-fixit-vpp-vlan-promiscuous.md` works the same VLAN surface; `plan/post-release/engineering/spec-dataplane-seams-4-control-packet-rx.md` owns the shared receive-path question |
+| Who else touches this path? | the closed spec `spec-fixit-vpp-slaac-no-dataplane-path` landed the gate; `plan/post-release/features/spec-fixit-vpp-vlan-promiscuous.md` works the same VLAN surface; `plan/post-release/engineering/spec-dataplane-seams-4-control-packet-rx.md` owns the shared receive-path question |
 
 ## Wiring Test (MANDATORY -- NOT deferrable)
 
@@ -273,7 +273,7 @@ and the de-numbering that landed in `9aaa03e3d`).
 | 13 | Route metadata keys added/changed? | No | |
 | 14 | Prometheus counters added/changed? | No | |
 | 15 | Registered plugin, event type, send type, command, capability, or inventory changed? | No | |
-| 16 | Any changed source file referenced by existing doc source anchors? | Yes | `internal/component/iface/yang/ze-iface-conf.yang` is anchored from `docs/features/interfaces.md`, named above. Re-derive with `./le spec citation anchors spec plan/release/validation/spec-vpp-slaac-tap-premise.md` once the file list is final |
+| 16 | Any changed source file referenced by existing doc source anchors? | Yes | `internal/component/iface/yang/ze-iface-conf.yang` is anchored from `docs/features/interfaces.md`, named above. Re-derive with `./le spec citation anchors spec plan/post-release/features/spec-vpp-slaac-tap-premise.md` once the file list is final |
 | 17 | Existing docs show config/CLI/API examples for this area? | | re-check every `autoconf` and `accept-ra` mention in `docs/` against whichever verdict this spec produces |
 
 ## Implementation Steps

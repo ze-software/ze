@@ -152,7 +152,7 @@ var retiredExceptions = [...]retiredException{
 		why: "functional describes the kind of test the spec requires, not a command spelling",
 	},
 	{
-		file:  "plan/release/fixes/spec-firewall-vpp-apply-before-connect.md",
+		file:  "plan/post-release/features/spec-firewall-vpp-apply-before-connect.md",
 		old:   "le deployment",
 		lines: []string{"(the row's `./le deployment vpp-test` is a retired name for it)"},
 		why:   "the spec identifies the old spelling quoted by its journal row beside its current replacement",

@@ -65,7 +65,7 @@ aggregation at all.
 | Bridge kind and member enslave | `bridgeEntry`, `BridgeAddPort`, Phase 2a member loop | Creates a bridge and enslaves resolved members | Extends the pattern: bond members are enslaved in the same phase on the resolved device. A shared "member of an aggregator" helper is a design question, not a second copy |
 | Selector exclusion of aggregators | `config_apply.go` `devicesWithMAC`, `aggregatingDevices`; doctor `hasLowerDevice` | A bridge or bond wearing a member's MAC never answers that MAC | Extends: already covers a bond; this spec adds the test that proves it for a bond (VyOS `ccac4ac56`) |
 | Backend capability gate | `ze:backend`, `validateBackendGate` | Refuses unsupported nodes at commit | Extends: the bond kind declares which backends implement it |
-| VPP interface-in-use check | `plan/release/fixes/spec-vpp-interface-in-use.md` | Notes "no VPP bond" as a known limitation | Extends: a VPP bond member becomes a member role there, if A-2 holds |
+| VPP interface-in-use check | `plan/post-release/features/spec-vpp-interface-in-use.md` | Notes "no VPP bond" as a known limitation | Extends: a VPP bond member becomes a member role there, if A-2 holds |
 
 ## Data Flow (MANDATORY - see `ai/rules/architecture.md`)
 

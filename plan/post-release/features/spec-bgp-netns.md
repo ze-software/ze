@@ -4,13 +4,13 @@
 |-------|-------|
 | Status | design |
 | Scope | config |
-| Priority | P1 |
-| Release reason | Default VPP LCP configuration isolates TAP mirrors in `"dataplane"` where BGP and other routing protocols cannot bind; defaulting `vpp.lcp.netns` to `""` makes VPP LCP and routing protocols work together out of the box for v1.0. |
+| Priority | P3 |
+| Release reason | Post-release by owner ruling of 2026-11-28 (voice-transcribed: "VPP is for post-release"; "we do not have the time to complete VPP before the release"; `ai/META-DECISIONS.md`, Goal and scope): the first release ships the kernel dataplane and does not present VPP as supported, so this VPP work no longer holds it. It stays owed before VPP is announced as supported. This takes the 2026-11-24 v1.0 default change (`vpp.lcp.netns` to `""`) out of the first release with the rest of VPP. Earlier release reason: Default VPP LCP configuration isolates TAP mirrors in `"dataplane"` where BGP and other routing protocols cannot bind; defaulting `vpp.lcp.netns` to `""` makes VPP LCP and routing protocols work together out of the box for v1.0. |
 | RFC gaps | - |
 | Depends | - |
 | Phase | - |
 | Handoff | - |
-| Updated | 2026-11-26 |
+| Updated | 2026-11-28 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
@@ -287,7 +287,7 @@ N/A (Scope: config). No BGP wire format, capability, FSM transition, or GoVPP bi
 | 13 | Route metadata keys added/changed? | No | None touched |
 | 14 | Prometheus counters added/changed? | No | None touched |
 | 15 | Registered plugin, event type, send type, command, capability, or inventory changed? | No | Existing `doctor-vpp-lcp-netns` code name and registration unchanged |
-| 16 | Any changed source file referenced by existing doc source anchors? | Yes | Verified via `./le spec citation anchors spec plan/release/fixes/spec-bgp-netns.md`. Updated in this spec: `docs/guide/vpp.md` and `docs/research/vpp-deployment-reference.md`. Declared `// Design:` docs unaffected: `ai/rules/repo-maintenance.md` (declared by `internal/plugins/iface/vpp/doctor.go`; defines the repo maintenance rule that discovery paths update with code and does not hardcode VPP LCP defaults) and `docs/architecture/doctor-and-health-checks.md` (declared by `internal/plugins/iface/vpp/register_doctor_codes.go`; specifies doctor check phases, severities, and `fix` formatting without enumerating `doctor-vpp-lcp-netns` or its default value) |
+| 16 | Any changed source file referenced by existing doc source anchors? | Yes | Verified via `./le spec citation anchors spec plan/post-release/features/spec-bgp-netns.md`. Updated in this spec: `docs/guide/vpp.md` and `docs/research/vpp-deployment-reference.md`. Declared `// Design:` docs unaffected: `ai/rules/repo-maintenance.md` (declared by `internal/plugins/iface/vpp/doctor.go`; defines the repo maintenance rule that discovery paths update with code and does not hardcode VPP LCP defaults) and `docs/architecture/doctor-and-health-checks.md` (declared by `internal/plugins/iface/vpp/register_doctor_codes.go`; specifies doctor check phases, severities, and `fix` formatting without enumerating `doctor-vpp-lcp-netns` or its default value) |
 | 17 | Existing docs show config/CLI/API examples for this area? | Yes | `docs/guide/vpp.md` minimal VPP config and leaf table updated to match default `""` |
 
 ## Design presentation
@@ -421,7 +421,7 @@ none
 - [ ] `/ze-review` gate clean, recorded via `./le spec review record`
 - [ ] Any lesson routed to its governing surface under `ai/rules/planning.md`; no lesson artifact created merely for closure
 - [ ] **Commit A:** code + tests + docs + edited spec + any journal rows owed by the work
-- [ ] **Commit B:** `remove plan/release/fixes/spec-bgp-netns.md` only, in the same `./le commit create` script
+- [ ] **Commit B:** `remove plan/post-release/features/spec-bgp-netns.md` only, in the same `./le commit create` script
 
 ## Review Gate
 

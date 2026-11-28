@@ -256,7 +256,7 @@ constraint found for the ACL form stands if any ACL is part of it. The VPP firew
 in one write (`docs/architecture/firewall/fw-6-firewall-vpp.md`, the merge
 paragraphs). That backend preserves ACLs it does not own and treats every ze-tagged
 index as its own on each reconcile (`discoverACLs`, `reconcileRemovals`, per
-`plan/release/fixes/spec-vpp-nat44-pool-ownership.md`). Two writers on one vector
+`plan/post-release/features/spec-vpp-nat44-pool-ownership.md`). Two writers on one vector
 therefore need one owner both share; which one, and how an IPsec ACL and the
 firewall's ACLs are ordered and tagged in that vector, would be part of the design.
 

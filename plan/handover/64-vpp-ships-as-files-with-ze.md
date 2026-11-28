@@ -1,6 +1,6 @@
 # Handover: VPP ships as files with Ze (design reopened 2026-11-28)
 
-Written from the Mac session that reopened `plan/release/delivery/spec-vpp-embedded-runtime.md`.
+Written from the Mac session that reopened `plan/post-release/features/spec-vpp-embedded-runtime.md`.
 The owner ordered the work moved to this server's main checkout. The three edited
 files were applied here by patch, byte-identical to the Mac copies, uncommitted.
 
@@ -8,7 +8,7 @@ files were applied here by patch, byte-identical to the Mac copies, uncommitted.
 
 | File | State |
 |------|-------|
-| `plan/release/delivery/spec-vpp-embedded-runtime.md` | Rewritten whole for the files-in-a-Ze-folder design. Status `design`. `./le spec design check` printed only "no judge has judged this design" on the Mac |
+| `plan/post-release/features/spec-vpp-embedded-runtime.md` | Rewritten whole for the files-in-a-Ze-folder design. Status `design`. `./le spec design check` printed only "no judge has judged this design" on the Mac |
 | `docs/research/vpp-deployment-reference.md` | One row appended to `## Design decisions`, dated 2026-11-28. The owner has not yet been shown its wording |
 | `docs/guide/vpp.md` | Sidecar bullet removed; new subsection "Where the VPP program comes from" |
 
@@ -84,7 +84,7 @@ Decisions 7, 9 and 10 (the /usr/local versioned install, the launcher, kept vers
 
 - `./le doc check all`: anchors and links after the two docs edits.
 - `./le doc consistency`: the new design-decisions row is well formed.
-- `./le spec design check spec plan/release/delivery/spec-vpp-embedded-runtime.md`: expect only the missing-judge line.
+- `./le spec design check spec plan/post-release/features/spec-vpp-embedded-runtime.md`: expect only the missing-judge line.
 
 ## New choices found on the server
 

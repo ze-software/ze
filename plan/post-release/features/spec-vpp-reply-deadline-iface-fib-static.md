@@ -3,13 +3,13 @@
 | Field | Value |
 |-------|-------|
 | Status | design |
-| Priority | P1 |
-| Release reason | Bound VPP reply waits and preserve operator-visible failure and rollback behavior. |
+| Priority | P3 |
+| Release reason | Post-release by owner ruling of 2026-11-28 (voice-transcribed: "VPP is for post-release"; "we do not have the time to complete VPP before the release"; `ai/META-DECISIONS.md`, Goal and scope): the first release ships the kernel dataplane and does not present VPP as supported, so this VPP work no longer holds it. It stays owed before VPP is announced as supported. Earlier release reason: Bound VPP reply waits and preserve operator-visible failure and rollback behavior. |
 | Scope | plugin |
 | Depends | - |
 | Phase | - |
 | Handoff | verify |
-| Updated | 2026-11-26 |
+| Updated | 2026-11-28 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
@@ -566,4 +566,4 @@ Populated during `/ze-review` and `/ze-review-spec` before closure (`plan/templa
 - [ ] `/ze-review` gate clean, recorded via `internal/le/spec/session/review.go`
 - [ ] Any lesson routed to its governing surface under `ai/rules/planning.md`; no lesson artifact created merely for closure
 - [ ] **Commit A:** code + tests + docs + edited spec + any journal rows owed by the work
-- [ ] **Commit B:** `remove plan/release/fixes/spec-vpp-reply-deadline-iface-fib-static.md` only, in the same `./le commit create` script (commit A preserves the spec in history)
+- [ ] **Commit B:** `remove plan/post-release/features/spec-vpp-reply-deadline-iface-fib-static.md` only, in the same `./le commit create` script (commit A preserves the spec in history)

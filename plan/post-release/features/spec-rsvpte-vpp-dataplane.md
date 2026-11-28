@@ -4,13 +4,13 @@
 |-------|-------|
 | Status | skeleton |
 | Scope | protocol |
-| Priority | P1 |
-| Release reason | RSVP-TE (RFC 3209, RFC 4090) is a shipped capability, and on a VPP data plane two of its parts have no form or no proof: facility-backup control contexts are refused, and transit swap forwarding is unit-tested only |
+| Priority | P3 |
+| Release reason | Post-release by owner ruling of 2026-11-28 (voice-transcribed: "VPP is for post-release"; "we do not have the time to complete VPP before the release"; `ai/META-DECISIONS.md`, Goal and scope): the first release ships the kernel dataplane and does not present VPP as supported, so this VPP work no longer holds it. It stays owed before VPP is announced as supported. Earlier release reason: RSVP-TE (RFC 3209, RFC 4090) is a shipped capability, and on a VPP data plane two of its parts have no form or no proof: facility-backup control contexts are refused, and transit swap forwarding is unit-tested only |
 | RFC gaps | - |
 | Depends | `spec-fib-depth` (Phase 13) |
 | Phase | - |
 | Handoff | - |
-| Updated | 2026-11-11 |
+| Updated | 2026-11-28 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 

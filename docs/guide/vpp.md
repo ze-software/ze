@@ -204,7 +204,7 @@ with Ze: the appliance image build places it in the image, the Ze
 package installs it in a Ze folder beside `ze`, and Ze finds it by scanning
 that folder
 (`docs/research/vpp-deployment-reference.md`, "Design decisions"). That is not
-built yet; `plan/release/delivery/spec-vpp-embedded-runtime.md` owns it.
+built yet; `plan/post-release/features/spec-vpp-embedded-runtime.md` owns it.
 
 Binding changes only the configured PCI device. Ze uses its `driver_override`
 and the driver's exact-address `bind` file, without adding a vendor/device-wide

@@ -4,8 +4,8 @@
 |-------|-------|
 | Status | design |
 | Scope | plugin |
-| Priority | P2 |
-| Release reason | Owner decision (2026-11-19, carrier changed 2026-11-28): VPP on the appliance is owed for the first release. Today an appliance whose config selects the VPP backend has no VPP program to start, so the release artifact cannot do what its VPP configuration asks. |
+| Priority | P3 |
+| Release reason | Post-release by owner ruling of 2026-11-28 (voice-transcribed: "VPP is for post-release"; "we do not have the time to complete VPP before the release"; `ai/META-DECISIONS.md`, Goal and scope): the first release ships the kernel dataplane and does not present VPP as supported, so this VPP work no longer holds it. It stays owed before VPP is announced as supported. Only the VPP bundle, the VPP v26.06 port and the appliance image carrying VPP move; the versioned install, launcher, release version form and tarball layout are Ze's own packaging and stay release work in `plan/release/delivery/spec-release-build.md`. Earlier release reason: Owner decision (2026-11-19, carrier changed 2026-11-28): VPP on the appliance is owed for the first release. Today an appliance whose config selects the VPP backend has no VPP program to start, so the release artifact cannot do what its VPP configuration asks. |
 | RFC gaps | - |
 | Depends | - |
 | Phase | - |
@@ -575,7 +575,7 @@ The stub tests build a small bundle holding the existing Go VPP stub in a fixtur
 | 13 | Route metadata keys added/changed? | No | None |
 | 14 | Prometheus counters added/changed? | No | None |
 | 15 | Registered plugin, event type, send type, command, capability, or inventory changed? | Yes | `docs/architecture/doctor-and-health-checks.md` for the new codes |
-| 16 | Any changed source file referenced by existing doc source anchors? | Yes | Derived at implementation with `./le spec citation anchors spec plan/release/delivery/spec-vpp-embedded-runtime.md` |
+| 16 | Any changed source file referenced by existing doc source anchors? | Yes | Derived at implementation with `./le spec citation anchors spec plan/post-release/features/spec-vpp-embedded-runtime.md` |
 | 17 | Existing docs show config/CLI/API examples for this area? | Yes | `docs/guide/vpp.md`: every statement about where the VPP program comes from |
 
 ## Design presentation

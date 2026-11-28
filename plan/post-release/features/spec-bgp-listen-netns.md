@@ -5,7 +5,7 @@
 | Status | skeleton |
 | Scope | config |
 | Priority | P3 |
-| Release reason | Post-release full-stack network namespace isolation (`netns <name> { ... }`), split out of `plan/release/fixes/spec-bgp-netns.md` per Thomas's 2026-11-24 owner ruling rejecting a per-protocol BGP `listen { netns }` leaf. |
+| Release reason | Post-release full-stack network namespace isolation (`netns <name> { ... }`), split out of `plan/post-release/features/spec-bgp-netns.md` per Thomas's 2026-11-24 owner ruling rejecting a per-protocol BGP `listen { netns }` leaf. |
 | RFC gaps | - |
 | Depends | plan/post-release/features/spec-vrf-0-umbrella.md |
 | Phase | - |
@@ -19,7 +19,7 @@ Recovery after compaction: `.claude/rules/post-compaction.md`.
 | Topic | Decision |
 |-------|----------|
 | Per-protocol `bgp { listen { netns } }` leaf vs. full-stack isolation | Reject the per-protocol `bgp { listen { netns } }` leaf. Network namespaces are a full-stack wrapper (`netns <name> { bgp { ... } interface { ... } }`, nestable) designed post-release alongside Linux VRF support (`plan/post-release/features/spec-vrf-0-umbrella.md`), not a BGP-only listener leaf. |
-| Release-1 VPP LCP compatibility | Handled separately in `plan/release/fixes/spec-bgp-netns.md` by changing `vpp.lcp.netns` default from `"dataplane"` to `""` (host namespace) for v1.0 so VPP LCP TAP interfaces and routing protocols work together out of the box without per-protocol netns plumbing. |
+| Release-1 VPP LCP compatibility | Handled separately in `plan/post-release/features/spec-bgp-netns.md` by changing `vpp.lcp.netns` default from `"dataplane"` to `""` (host namespace) for v1.0 so VPP LCP TAP interfaces and routing protocols work together out of the box without per-protocol netns plumbing. |
 
 ## Task
 
@@ -33,7 +33,7 @@ This spec does **not** add a BGP-only `bgp { listen { netns } }` leaf; Thomas ex
 
 - [ ] `plan/post-release/features/spec-vrf-0-umbrella.md` - full-stack per-VRF isolation model (multi-instance hub, per-VRF component spawning, YANG wrapping)
   → Constraint: design `netns <name> { ... }` alongside VRF so nesting (`netns` containing `vrf` or nested `netns`) shares one stack-instantiation model rather than inventing a second orchestrator.
-- [ ] `plan/release/fixes/spec-bgp-netns.md` - v1.0 default fix (`vpp.lcp.netns` default `""`) and origin of this split
+- [ ] `plan/post-release/features/spec-bgp-netns.md` - v1.0 default fix (`vpp.lcp.netns` default `""`) and origin of this split
   → Decision: v1.0 defaults LCP TAPs to the host namespace (`""`); non-empty `vpp.lcp.netns` continues to warn via `doctor-vpp-lcp-netns` until full-stack `netns` lands.
 - [ ] `ai/doors/system.md`, `ai/doors/bgp-engine.md`, `ai/doors/forwarding.md`, `ai/doors/core.md` - process boundary, module tiers, and compile-out boundaries.
 
@@ -50,7 +50,7 @@ These verified facts from the earlier `spec-bgp-netns` research remain useful in
 ## Current Behavior
 
 - Ze runs its entire control plane in a single network namespace (the namespace of the `ze` process).
-- `vpp.lcp.netns` defaults to `""` (per `plan/release/fixes/spec-bgp-netns.md`), placing VPP LCP TAPs in VPP's own (host) namespace.
+- `vpp.lcp.netns` defaults to `""` (per `plan/post-release/features/spec-bgp-netns.md`), placing VPP LCP TAPs in VPP's own (host) namespace.
 - Setting `vpp.lcp.netns` to a non-empty name emits `doctor-vpp-lcp-netns` because Ze's BGP listener (`internal/core/network/network.go`, `RealListenerFactory.Listen`) and other protocols cannot cross into another namespace unless `ze` itself is launched inside that namespace.
 
 ## Acceptance Criteria

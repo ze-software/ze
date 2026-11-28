@@ -4,15 +4,15 @@
 |-------|-------|
 | Status | skeleton |
 | Scope | plugin |
-| Priority | P1 |
-| Release reason | An operator who boots with `firewall { backend vpp; }` can have the boot refused with `firewall-vpp: vpp not reachable` when VPP takes longer to accept API clients than the firewall's config stage waits: a shipped-daemon defect on the VPP data plane. |
+| Priority | P3 |
+| Release reason | Post-release by owner ruling of 2026-11-28 (voice-transcribed: "VPP is for post-release"; "we do not have the time to complete VPP before the release"; `ai/META-DECISIONS.md`, Goal and scope): the first release ships the kernel dataplane and does not present VPP as supported, so this VPP work no longer holds it. It stays owed before VPP is announced as supported. Earlier release reason: An operator who boots with `firewall { backend vpp; }` can have the boot refused with `firewall-vpp: vpp not reachable` when VPP takes longer to accept API clients than the firewall's config stage waits: a shipped-daemon defect on the VPP data plane. |
 | RFC gaps | - |
 | Depends | - |
 | Phase | - |
 | Handoff | - |
 | Design tier | strongest tier |
 | Implementation tier | development tier |
-| Updated | 2026-11-24 |
+| Updated | 2026-11-28 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
@@ -333,7 +333,7 @@ for the residual until this spec closes.
 | 13 | Route metadata keys added/changed? | | `docs/architecture/meta/README.md`, `docs/architecture/meta/<plugin>.md` |
 | 14 | Prometheus counters added/changed? | | `docs/plugin-development/metrics.md` or subsystem telemetry doc |
 | 15 | Registered plugin, event type, send type, command, capability, or inventory changed? | | `docs/plugin-overview.md`, `docs/features/plugins.md`, `docs/guide/status.md` |
-| 16 | Any changed source file referenced by existing doc source anchors? | | DERIVED, do not answer from memory: `./le spec citation anchors spec plan/release/fixes/spec-firewall-vpp-apply-before-connect.md` lists them. A doc DECLARED by a changed file's `// Design:` header BLOCKS until named here; a doc that only `<!-- source: -->` mentions it is advisory. Naming it as unaffected, with the reason, satisfies the check |
+| 16 | Any changed source file referenced by existing doc source anchors? | | DERIVED, do not answer from memory: `./le spec citation anchors spec plan/post-release/features/spec-firewall-vpp-apply-before-connect.md` lists them. A doc DECLARED by a changed file's `// Design:` header BLOCKS until named here; a doc that only `<!-- source: -->` mentions it is advisory. Naming it as unaffected, with the reason, satisfies the check |
 | 17 | Existing docs show config/CLI/API examples for this area? | | Verify examples against YANG/parser/handler and update stale syntax |
 
 ## Implementation Steps

@@ -11,12 +11,12 @@
 |-------|-------|
 | Status | skeleton |
 | Scope | protocol |
-| Priority | P2 |
-| Release reason | Shipped behavior is incorrect: the DHCPv6 client is a capability Ze ships on the VPP backend, and RFC 9915 Section 18.2.10.1 obliges it to perform duplicate address detection. On VPP no layer performs it, so every leased address is refused as unconfirmed |
+| Priority | P3 |
+| Release reason | Post-release by owner ruling of 2026-11-28 (voice-transcribed: "VPP is for post-release"; "we do not have the time to complete VPP before the release"; `ai/META-DECISIONS.md`, Goal and scope): the first release ships the kernel dataplane and does not present VPP as supported, so this VPP work no longer holds it. It stays owed before VPP is announced as supported. Earlier release reason: Shipped behavior is incorrect: the DHCPv6 client is a capability Ze ships on the VPP backend, and RFC 9915 Section 18.2.10.1 obliges it to perform duplicate address detection. On VPP no layer performs it, so every leased address is refused as unconfirmed |
 | Depends | - |
 | Phase | - |
 | Handoff | - |
-| Updated | 2026-10-23 |
+| Updated | 2026-11-28 |
 
 <!-- Handoff: `verify` splits the work over two sessions -- the implementation session commits and stops at Status `verification`, a later session reviews that commit and closes. `-` closes in the same session. -->
 

@@ -87,7 +87,7 @@ The items this spec fixes:
 
 A sixth item of the first design, the firewall with `backend vpp` waiting for
 VPP inside its config stage, left this spec on 2026-11-11 for
-`plan/release/fixes/spec-firewall-vpp-apply-before-connect.md`. Two rows left
+`plan/post-release/features/spec-firewall-vpp-apply-before-connect.md`. Two rows left
 on 2026-11-19 ("Rows moved to another spec").
 
 ## Required Reading
@@ -417,7 +417,7 @@ A-5 and A-6 of the first design moved with the firewall vpp item, and its A-7 an
 | AC-14 | `writeBatchWithDeadline` (`pkg/plugin/rpc/conn.go`, guard already landed alongside `MuxConn.CallBatchRPC`) is called with a context that has ended | Direct `Conn` unit tests in `pkg/plugin/rpc/conn_test.go` prove it returns the context's error before writing (matching `writeFrame`) so the plugin receives nothing, and delivers and acknowledges a batch under a live context | A batch whose write began before the context ended completes, because the bytes are already on the connection |
 | AC-15 | The hub's config fence has finished and `BeginDrain` has sealed post-fence admission, then a reload, commit, or startup phase reaches the plugin server; conversely, an already-admitted commit reload, in-flight SIGHUP reload, or confirmed-commit revert runs inside the config fence (after `SignalShutdownRequested` and before `BeginDrain`) | Once `BeginDrain` runs, `reloadConfig` and `runPluginPhaseWithin` refuse with `transaction.ErrShutdown` and start or restart no plugin; during the config fence before `BeginDrain`, an already-admitted reload or revert is not aborted by `stopUnderWay` and finishes (or is stood down at `reloadShutdownGrace` by `fenceCommitReloads`/`awaitReloadWorker`), as `signals.md` specifies | A transaction already in flight when `BeginDrain` or `Server.Stop` arrives is stood down by `fenceCommitReloads` / `stopTransaction` as today. Inside the config fence, `restartPluginProcess` still refuses plugin-exit respawns on `stopUnderWay` (AC-8), so no crashed plugin is respawned while stopping |
 
-AC-9 (the firewall vpp backend at boot) moved on 2026-11-11 to `plan/release/fixes/spec-firewall-vpp-apply-before-connect.md`; the ids are not renumbered.
+AC-9 (the firewall vpp backend at boot) moved on 2026-11-11 to `plan/post-release/features/spec-firewall-vpp-apply-before-connect.md`; the ids are not renumbered.
 
 ## End-to-End User Stories
 
@@ -765,7 +765,7 @@ Each phase is one commit, lands when its scoped tests pass, and edits its pages 
 ## Rows considered and not owned
 | Class file | Date | Surface (short) | Why not this root cause | Home |
 |------------|------|-----------------|-------------------------|------|
-| `plan/journal/plugin-startup-barrier-deadlock.md` | 2026-08-10 | firewall vpp backend waits for VPP in the config stage | A forwarding design decision about when "config applied" is true for a data-plane backend. The first design's AC-9, phase 6 and assumptions A-5 and A-6 went with it | `plan/release/fixes/spec-firewall-vpp-apply-before-connect.md` |
+| `plan/journal/plugin-startup-barrier-deadlock.md` | 2026-08-10 | firewall vpp backend waits for VPP in the config stage | A forwarding design decision about when "config applied" is true for a data-plane backend. The first design's AC-9, phase 6 and assumptions A-5 and A-6 went with it | `plan/post-release/features/spec-firewall-vpp-apply-before-connect.md` |
 
 ## Rows found already fixed
 | Class file | Date | Fixed by | Evidence | Action |

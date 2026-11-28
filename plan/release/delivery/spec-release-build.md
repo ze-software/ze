@@ -41,7 +41,7 @@ Reference implementation studied: tuios (github.com/Gaurav-Gosain/tuios), its
 
 ### Versioned install (owner, 2026-11-28)
 
-A second goal joined this spec on 2026-11-28. Ze now ships its own VPP build as files (`plan/release/delivery/spec-vpp-embedded-runtime.md`), so one file at `<prefix>/bin/ze` is no longer a whole installation. An installation becomes one directory per release, holding `ze` and its VPP together, and a launcher script at `<prefix>/bin/ze` that starts the right one. Several releases stay installed side by side. This spec owns that layout, the launcher, the listing and the removal of releases, what `ze install`, `ze uninstall`, the systemd unit and the self-updater become, and the tarball, DEB and RPM that carry the layout.
+A second goal joined this spec on 2026-11-28. Ze now ships its own VPP build as files (`plan/post-release/features/spec-vpp-embedded-runtime.md`), so one file at `<prefix>/bin/ze` is no longer a whole installation. An installation becomes one directory per release, holding `ze` and its VPP together, and a launcher script at `<prefix>/bin/ze` that starts the right one. Several releases stay installed side by side. This spec owns that layout, the launcher, the listing and the removal of releases, what `ze install`, `ze uninstall`, the systemd unit and the self-updater become, and the tarball, DEB and RPM that carry the layout.
 
 His messages are voice-transcribed and are read for their meaning. Each row below is his word, relayed by the session that asked him and recorded in `plan/handover/64-vpp-ships-as-files-with-ze.md`.
 
@@ -73,7 +73,7 @@ Every example below names a release in the new form, such as `26.11.28` and `26.
 
 | Item | Why | Where it lives |
 |------|-----|----------------|
-| Building the VPP bundle, finding it at start, the appliance image | The sibling spec owns the bundle and the rule that Ze finds VPP beside the `ze` that runs | `plan/release/delivery/spec-vpp-embedded-runtime.md` |
+| Building the VPP bundle, finding it at start, the appliance image | The sibling spec owns the bundle and the rule that Ze finds VPP beside the `ze` that runs | `plan/post-release/features/spec-vpp-embedded-runtime.md` |
 | APT and DNF repositories, nightlies, the full package lifecycle | Owner decision above | `plan/release/delivery/spec-release-distribution.md`, `plan/post-release/features/spec-release-repositories-and-nightlies.md` |
 | Any change to how an appliance takes new software | Owner decision above: the appliance is immutable | The existing `gokrazy-ab` backend and `ze appliance push`, unchanged |
 
@@ -161,7 +161,7 @@ His words name Linux. The macOS archive and the Homebrew formula take the same l
   → Constraint: pause, spread, the maintenance window, the restart policy and the history are the updater's, and each survives (Data Flow, "What each part of the self-updater becomes")
 - [ ] `plan/release/fixes/spec-selfupdate-manifest-authenticity.md` (ready, P0) - constraints only
   → Constraint: a download happens only after a signed statement verified, the statement signs the size and the SHA-256 of what is downloaded, and a held file is hashed again before it is used. With version directories the signed object changes from one binary to an archive, which that spec must state (Work Not Done)
-- [ ] `plan/release/delivery/spec-vpp-embedded-runtime.md` - the sibling spec
+- [ ] `plan/post-release/features/spec-vpp-embedded-runtime.md` - the sibling spec
   → Constraint: Ze finds VPP in the directory of the `ze` that runs, and the bundle is one archive with a manifest, the same bytes for the appliance, the package and a version directory
   → Constraint: the bundle is built natively in a container, so it cannot be rebuilt byte for byte on two hosts. It enters the release build as an input pinned by its digest
 - [ ] `plan/handover/64-vpp-ships-as-files-with-ze.md` - the questions put to the owner, his answers, and what was verified at the producers
@@ -1073,7 +1073,7 @@ Each phase edits the pages its changes make wrong before the next phase starts (
 |------|--------------|-------------------|
 | Amended on 2026-11-28, as plain consequences: its Task no longer lists install.sh and names the release form `YY.MM.DD[.N]`; its mechanism row for this spec; AC-9 and AC-10 declare the launcher and the version directory with its VPP. Still owed there, in its historical record, which is kept as history: the sentence "The package must install only the normal `ze` Linux daemon and its operational support files", the tarball layout `ze-<id>-linux-<goarch>/` holding only `ze` and `LICENSE`, "no correction suffix", the amendment row naming `YYYY.MM.DD`, and every step that reads `/usr/bin/ze` as the program | That spec owns the package lifecycle. Its historical record is not rewritten | `plan/release/delivery/spec-release-distribution.md` |
 | The signed statement signs the size and SHA-256 of a release archive, in place of one binary, and `download-url` and `<base>/<goos>/<goarch>` serve that archive. Its "Behavior to preserve" keeps the `.prev` rollback, which the owner replaced on 2026-11-28 with the removal of a release. Its AC-12 re-hashes a held binary, which becomes a held archive. `ze update serve` serves a manifest and the binary of its own executable, and must serve an archive it is given. Its phase 6 depends on this spec for official statements | That spec is `ready`, P0 and approved. Its approval covers its Task, criteria and design tables, so an edit there needs the owner. Not edited by this work | `plan/release/fixes/spec-selfupdate-manifest-authenticity.md` |
-| The container proof of a managed VPP start, run as the `ze` user under the unit's capability set (A-9, R-17) | The proof is the sibling spec's | `plan/release/delivery/spec-vpp-embedded-runtime.md` |
+| The container proof of a managed VPP start, run as the `ze` user under the unit's capability set (A-9, R-17) | The proof is the sibling spec's | `plan/post-release/features/spec-vpp-embedded-runtime.md` |
 | The name of a nightly, before one can be a version directory (Q-11) | Nightlies are after the first release | `plan/post-release/features/spec-release-repositories-and-nightlies.md` |
 
 ## Checklist
