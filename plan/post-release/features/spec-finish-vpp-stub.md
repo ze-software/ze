@@ -3,11 +3,11 @@
 | Field | Value |
 |-------|-------|
 | Status | design |
-| Priority | P2 |
-| Release reason | Complete native VPP stub coverage and fault evidence for the existing supported backend, not a new dataplane implementation. |
+| Priority | P3 |
+| Release reason | Post-release by owner ruling of 2026-11-28 (voice-transcribed: "VPP is for post-release"; "we do not have the time to complete VPP before the release"; `ai/META-DECISIONS.md`, Goal and scope): the first release ships the kernel dataplane and does not present VPP as supported, so this VPP work no longer holds it. It stays owed before VPP is announced as supported. Earlier release reason: Complete native VPP stub coverage and fault evidence for the existing supported backend, not a new dataplane implementation. |
 | Depends | - |
 | Phase | - |
-| Updated | 2026-09-19 |
+| Updated | 2026-11-28 |
 
 ## Post-Compaction Recovery
 

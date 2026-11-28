@@ -60,7 +60,7 @@ side is `plan/post-release/features/spec-vrf-management-listeners.md`.
 | VPP startup.conf builder | `internal/component/vpp/startupconf.go` `statseg` section | Writes the segment options | Extends: writes `per-node-counters on` when the operator asks |
 | Metrics registry | `internal/core/metrics` `Registry` | Prometheus registration | Extends: no second exporter, no second port |
 | govpp stats API | `vendor/go.fd.io/govpp/core` `StatsConnection` | Typed readers for interface, node, system, error, buffer, memory stats | Extends: the poller calls the readers it does not call yet |
-| VPP stub | `plan/release/validation/spec-finish-vpp-stub.md` AC-13 | Serves a stats segment for tests | Extends: its seeded segment gains the new groups for the functional test |
+| VPP stub | `plan/post-release/features/spec-finish-vpp-stub.md` AC-13 | Serves a stats segment for tests | Extends: its seeded segment gains the new groups for the functional test |
 
 ## Data Flow (MANDATORY - see `ai/rules/architecture.md`)
 

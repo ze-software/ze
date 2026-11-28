@@ -7,7 +7,7 @@
 | Priority | P3 |
 | Release reason | Post-release by owner ruling of 2026-11-28 (voice-transcribed: "VPP is for post-release"; "we do not have the time to complete VPP before the release"; `ai/META-DECISIONS.md`, Goal and scope): the first release ships the kernel dataplane and does not present VPP as supported, so this VPP work no longer holds it. It stays owed before VPP is announced as supported. Earlier release reason: Under `firewall backend vpp`, an snat pool config is accepted that VPP cannot apply, a failed apply leaves addresses pooled with no owner, a second apply of an unchanged snat term fails, and a removed term's addresses are never released: configuration and lifecycle correctness of a shipped backend. |
 | RFC gaps | - |
-| Depends | `plan/release/validation/spec-finish-vpp-stub.md` (its stub answers no `nat44_*` message yet; the functional proof below needs it) |
+| Depends | `plan/post-release/features/spec-finish-vpp-stub.md` (its stub answers no `nat44_*` message yet; the functional proof below needs it) |
 | Phase | - |
 | Handoff | - |
 | Updated | 2026-11-28 |
@@ -79,7 +79,7 @@ mapping that already exists.
 | Applied-state record | `internal/plugins/firewall/vpp/backend_linux.go` `backend.lastApplied` | The tables of the last successful apply | Extends: the source of Ze's pool ownership, since pool addresses carry no tag |
 | ACL discover and reconcile | `internal/plugins/firewall/vpp/backend_linux.go` `discoverACLs`, `reconcileRemovals` | Refreshes ownership from VPP each apply, deletes only owned ACLs | Pattern to follow for the pool |
 | VPP operation seam | `internal/plugins/firewall/vpp/ops.go` `vppOps` | Narrow interface the fake substitutes in unit tests | Extends: one pool dump operation |
-| VPP stub | `plan/release/validation/spec-finish-vpp-stub.md` | Lists `nat44_add_del_address_range` handling as missing | Depends: the functional proof needs the stub to model the pool, `VALUE_EXIST` included |
+| VPP stub | `plan/post-release/features/spec-finish-vpp-stub.md` | Lists `nat44_add_del_address_range` handling as missing | Depends: the functional proof needs the stub to model the pool, `VALUE_EXIST` included |
 
 ## Data Flow (MANDATORY - see `ai/rules/architecture.md`)
 

@@ -72,7 +72,7 @@ one route per call, so batching adds machinery for no gain today. That comment
 argues for deleting the two leaves rather than implementing them, and the design
 owes an answer either way.
 
-`plan/release/validation/spec-finish-vpp-stub.md` exists at Status `ready` and covers the VPP stub
+`plan/post-release/features/spec-finish-vpp-stub.md` exists at Status `ready` and covers the VPP stub
 and its test coverage. It does not cover these three leaves, so this spec does
 not duplicate it.
 
