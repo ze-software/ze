@@ -12,7 +12,7 @@
 | Handoff | - |
 | Design tier | strongest tier |
 | Implementation tier | development tier |
-| Updated | 2026-11-26 |
+| Updated | 2026-11-28 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
@@ -101,6 +101,7 @@ Standing architectural rules applied to every item here:
 | `docs/architecture/api/birdwatcher-compat.md` | Status of this document | anchored to internal/component/bgp/plugins/bmp/bmp.go | - | silent | This page is anchored via shared source files and is silent on the specific defect repairs in this BGP plugin defect pass; its documented invariants are preserved untouched. |
 | `docs/architecture/api/architecture.md` | Implementation Status | anchored to internal/component/bgp/plugins/rr/rr.go; plugins/nlri/flowspec/plugin_encode_text.go | - | silent | This page is anchored via shared source files and is silent on the specific defect repairs in this BGP plugin defect pass; its documented invariants are preserved untouched. |
 | `docs/architecture/api/process-protocol.md` | Overview | anchored to internal/component/bgp/plugins/rr/rr.go; plugins/rib/rib.go | "Ze plugins communicate with the engine via newline-framed YANG RPCs" | agrees | All plugin fixes stay on the newline-framed YANG RPC and DirectBridge contracts and route transient issues via `sdk.Plugin.RaiseIssue`. |
+| `docs/architecture/api/ipc_protocol.md` | Overview | the // Design: page of pkg/plugin/rpc/types.go, which AC-15 changed (2b3833fa5f) | "Every request carries a `uint64` ID and receives an `ok` or `error` response." | agrees | AC-15 adds the `failure-cause` field to the `update-route` result value and keeps the correlated request and response shape unchanged. |
 | `docs/architecture/api/text-parser.md` | Current Parser | anchored to internal/component/bgp/plugins/rr/rr.go | - | silent | This page is anchored via shared source files and is silent on the specific defect repairs in this BGP plugin defect pass; its documented invariants are preserved untouched. |
 | `docs/architecture/plugin/plugin-relationships.md` | 1. System Plugins | anchored to internal/component/bgp/plugins/rr/rr.go | - | silent | This page is anchored via shared source files and is silent on the specific defect repairs in this BGP plugin defect pass; its documented invariants are preserved untouched. |
 | `docs/architecture/plugin/rib-storage-design.md` | Overview | the // Design: page of internal/component/bgp/plugins/rs/source_lifetime.go and anchored RIB files | "This is the **implementation reference** for Pool + Wire design in API programs:" | agrees | RIB storage, VPN RD rendering, SAFI 4 JSON rail, and SRv6 SID extraction preserve the existing pool and wire ownership design. |
@@ -247,7 +248,7 @@ Standing architectural rules applied to every item here:
 | AC-12 | Community Add buffer guard and prefix-list `ge`/`le` validation & multi-entry test shape (`plugins/filter_community/handler.go` `genericCommunityHandler`, `plugins/filter_prefix/config.go`, `config_test.go`, old AC-53 plugin items & AC-56) | `genericCommunityHandler` checks Add `Buf` bounds; prefix-list validates all `ge`/`le` combinations; multi-entry test feeds the exact shape `ParseBGPSubtree` produces | Valid community edits and prefix-list entries keep identical behavior |
 | AC-13 | MVPN Leaf A-D route (type 4) decoded by `parseBody` (`plugins/nlri/mvpn/types.go`, old AC-58 mvpn) | Per RFC 6514 Section 4.4, `parseBody` reads an RD only for route types whose wire layout carries one, and `String()` reports no RD for type 4 | Route types whose layout carries an RD (types 1, 2, 3, 5, 6, 7) keep parsing and displaying their RD |
 | AC-14 | `declareShapes` in `internal/component/bgp/plugins/adj_rib_in/rib_shape_test.go` (old AC-63) | Calls `command.PluginShapesFromDecls` directly with no duplicated loop; existing adj-rib-in shape assertions stay green | All existing answer shapes and column assertions remain unchanged |
-| AC-15 | `bgp-rs` target returns `errAdjOutSession` refusal during settlement (`plugins/rs/source_lifetime.go`, `retained_settlement.go`, journal 2026-11-20) | Treats definite retired-session refusal as non-delivery rather than keeping it permanently in `rs.unknownOutputs`, so subsequent settlements and `request quiesce` succeed | Genuine unknown writer outcomes remain recorded in `rs.unknownOutputs` until settled |
+| AC-15 | `bgp-rs` sends toward a destination session the engine has already retired (a destination drops just before a source), then settles and answers `request quiesce` (`plugins/rs/source_lifetime.go`, `retained_settlement.go`, journal 2026-11-20) | An outbound refusal whose target session is retired is a definite non-delivery: the engine returns it as the typed `rpc.ErrTargetSessionRetired` through the update-route `failure-cause` field, and bgp-rs recognises it by type, never by text. Unknown outputs whose target is no longer live are dropped at a destination's DOWN, at owner removal and at settlement, so later settlements and `request quiesce` succeed. Carriers: `test/plugin/role-incoming-open-isolation.ci`, `test/plugin/role-incoming-open-isolation-forked.ci`, `TestRSRetiredSessionRefusalDoesNotStickInUnknownOutputs`, `TestRSUnknownOutputDroppedWhenItsTargetEnds`, `TestRSUntypedRetiredTextStaysUnknown` (`internal/component/bgp/plugins/rs/retired_target_settlement_test.go`), `TestUpdateRouteRetiredCauseSurvivesTheFrame`, `TestUpdateRouteFailureCauseRefusals` (`pkg/plugin/rpc`), `TestClassifyBoundUpdateRouteFailure` (`internal/component/plugin/server`). Evidence: fixed by commit 2b3833fa5f. Before, on Linux at c4b6ef2926, 3 failures in 40 runs of the two `.ci` carriers ("ZE-OBSERVER-FAIL: observer quiesce ... settlement remains owed ... outbound work belongs to a retired session"); after, on Linux at 2b3833fa5f, 40 of 40 pass for each (80 of 80) | Genuine unknown writer outcomes, a retired-session refusal that arrives only as untyped text included, remain recorded in `rs.unknownOutputs` until settled |
 | AC-16 | Remaining open plugin journal rows (`adj-rib-in` `applyDecision` WARN on withdrawn pending route 2026-10-23, `rpki-aspa-*` EOR timeout 2026-10-31, and plugin weak RFC tags `RFC9830-4.2.1-2/-6` and `RFC9252-7-1/-2`) | `applyDecision` handles withdrawn pending routes without spurious `WARN`; `rpki-aspa-*` receives Ze's EOR promptly; RFC 9830 and RFC 9252 tests prove their exact RFC claims (with `ze-test-judge` approval for any RFC test change) | Genuine validation errors and live pending decisions remain logged and enforced |
 
 ## End-to-End User Stories
@@ -295,7 +296,14 @@ Standing architectural rules applied to every item here:
 - `internal/component/bgp/plugins/bmp/bmp.go` - bounded route-aware dedup state
 - `internal/component/bgp/plugins/bmp/bmp_events.go` - emit contradicting A → B → A Route Monitoring sequence
 - `internal/component/bgp/plugins/rr/rr.go` - log `no established peers` below `ERROR`
-- `internal/component/bgp/plugins/rs/source_lifetime.go` - treat `errAdjOutSession` as definite non-delivery, not permanent `unknownOutputs`
+- `internal/component/bgp/plugins/rs/source_lifetime.go` - treat a refusal carrying `rpc.ErrTargetSessionRetired` as definite non-delivery, recognised by type, and drop unknown outputs whose target is no longer live (AC-15, 2b3833fa5f)
+- `internal/component/bgp/plugins/rs/server_handlers.go` - `handleOwnerRemoved` and `handleStateDown` drop unknown outputs whose target ended (AC-15, 2b3833fa5f)
+- `internal/component/bgp/plugins/rs/replay_read.go` - `relayReplayRead` judges a replay failure with `definiteOutputError` (AC-15, 2b3833fa5f)
+- `internal/component/bgp/reactor/session_ownership.go` - the reactor's retired-session refusal `errAdjOutSession` is `rpc.ErrTargetSessionRetired` (AC-15, 2b3833fa5f)
+- `internal/component/plugin/server/dispatch_registry.go` - `classifyBoundUpdateRouteFailure` marks a bound update-route failure wrapping `rpc.ErrTargetSessionRetired` (AC-15, 2b3833fa5f)
+- `pkg/plugin/rpc/types.go`, `pkg/plugin/rpc/update_route_result.go` - `rpc.ErrTargetSessionRetired`, `UpdateRouteFailureCause` and the `failure-cause` field of `UpdateRouteOutput` (public protocol change, AC-15, 2b3833fa5f)
+- `internal/core/ipc/yang/ze-plugin-engine.yang` - `failure-cause` leaf on the update-route result (AC-15, 2b3833fa5f)
+- `docs/architecture/api/process-protocol.md`, `docs/architecture/plugin/plugin-system.md` - the update-route failure cause and the retired-target settlement (AC-15, 2b3833fa5f)
 - `internal/component/bgp/plugins/rib/rib.go` - JSON rail SAFI 4 labels and unsplit family refusal/warning
 - `internal/component/bgp/plugins/rib/rib_recovery.go` - `recoveryRoutes` for non-`bgp-rib` destinations
 - `internal/component/bgp/plugins/rib/rib_commands.go` - `rib show` received `LARGE_COMMUNITY`
@@ -338,7 +346,7 @@ Standing architectural rules applied to every item here:
 | 5 | Plugin added/changed? | No | Existing BGP plugins repaired |
 | 6 | Has a user guide page? | No | Existing guides remain accurate |
 | 7 | Wire format changed? | No | Wire codecs brought into RFC compliance |
-| 8 | Plugin SDK/protocol changed? | No | Uses existing SDK and process protocol |
+| 8 | Plugin SDK/protocol changed? | Yes | AC-15 added the update-route `failure-cause` field and `rpc.ErrTargetSessionRetired` (2b3833fa5f), documented in `docs/architecture/api/process-protocol.md`; every other AC uses the existing SDK and process protocol |
 | 9 | RFC behavior implemented, changed, or newly proven? | Yes | `rfc/short/rfc9003.md`, `rfc/short/rfc7999.md`, `rfc/short/rfc6514.md`, `rfc/short/rfc9252.md`, `rfc/short/rfc9552.md`, `rfc/short/rfc9830.md` |
 | 10 | Test infrastructure changed? | No | Existing functional runner used |
 | 11 | Affects daemon comparison? | No | No comparison change |
@@ -419,6 +427,48 @@ none
 | `zero-value-as-valid-answer` | 2026-09-01 | mvpn `parseBody` reads a Leaf A-D Route Key as an RD (zero-RD face fixed by `rdPresent`) |
 | `expected-message-never-sent` | 2026-10-31 | `test/plugin/rpki-aspa-*` time out waiting for Ze's EOR |
 | `definite-non-delivery-kept-as-unknown-outcome` | 2026-11-20 | bgp-rs keeps an `errAdjOutSession` refusal in `rs.unknownOutputs` for good, so every later settlement and `request quiesce` fails |
+
+## Checklist
+
+### Pre-Spec Verification (before the design is presented)
+- [ ] Metadata table present, with a valid Status, Depends, Phase and Updated
+- [ ] `ai/INDEX.md` keyword table checked
+- [ ] An `rfc/short/` summary exists for every RFC referenced
+- [ ] Template format followed: the 🧪 emoji, tables rather than prose, `[ ]` never `[x]`
+- [ ] No code snippets
+- [ ] Files to Modify names feature code, not only tests
+- [ ] Current Behavior and Data Flow sections completed
+- [ ] AC-N rows carry testable assertions
+- [ ] Every assumption has a Basis and a validation method; every failure mode is a risk row
+- [ ] Required Reading carries `→ Decision:` / `→ Constraint:` checkpoints
+- [ ] Integration Checklist marks "CLI grammar" when a command is added, "Doctor check" when a runtime dependency is
+
+### Goal Gates (MUST pass)
+- [ ] AC-1..AC-16 all demonstrated
+- [ ] Every user story has a working path and a passing test
+- [ ] Wiring Test table complete: every row a concrete test name, none deferred
+- [ ] The targeted tests for what changed pass, run in the main checkout by the main thread: the scoped package tests (`./le test unit pkg path internal/component/bgp/plugins/<plugin>/` for each plugin an AC changes, `./le test unit pkg path pkg/plugin/rpc/` and `./le test unit pkg path internal/component/plugin/server/` for AC-15) and the functional suite `./le test functional plugin`, plus whatever `./le repo changed scope print both` reaches. GitHub CI verifies the pushed commit, and full whole-tree verification is Thomas's release check
+- [ ] Feature code integrated (`internal/*`, `cmd/*`), not library-only
+- [ ] Integration and Documentation checklists answered Yes/No/N-A with evidence
+- [ ] Architectural Verification table filled, including registration over hardcoding
+- [ ] Critical Review passes, and `ai/rules/quality.md` is satisfied
+- [ ] Every A-N confirmed or broken, none `unvalidated`
+- [ ] Every item this spec did not do is a spec of its own, named here, in its own bucket
+
+### TDD
+- [ ] Tests written
+- [ ] Tests FAIL (paste output)
+- [ ] Tests PASS (paste output)
+- [ ] Boundary tests for all numeric inputs
+- [ ] Functional `.ci` tests for end-to-end behavior
+- [ ] Interop tests for protocol features (or N-A with a reason)
+
+### Closure
+- [ ] Append `plan/templates/TEMPLATE-CLOSURE.md` and complete every section in it
+- [ ] `/ze-review` gate clean, recorded via `internal/le/spec/review.go`
+- [ ] Any lesson routed to its governing surface under `ai/rules/planning.md`; no lesson artifact created merely for closure
+- [ ] **Commit A:** code + tests + docs + edited spec + any journal rows owed by the work
+- [ ] **Commit B:** `remove <the spec's path in its bucket>` only, in the same `./le commit create` script (commit A preserves the spec in history)
 
 ## Review Gate
 
