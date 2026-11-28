@@ -4,8 +4,8 @@
 |-------|-------|
 | Status | skeleton |
 | Scope | cli |
-| Priority | P1 |
-| Release reason | Shipped RFC 6549 OSPFv2 multi-instance: the neighbors, LSDB and routes of every instance but the base one are invisible to the operator |
+| Priority | P3 |
+| Release reason | OSPF ships Experimental in the first release under the owner's scope rule, so this is post-release work. |
 | RFC gaps | - |
 | Depends | - |
 | Phase | - |

@@ -3,8 +3,8 @@
 | Field | Value |
 |-------|-------|
 | Status | skeleton |
-| Priority | P1 |
-| Release reason | ABR state must consistently drive advertised bits and default and summary origination. |
+| Priority | P3 |
+| Release reason | OSPF ships Experimental in the first release under the owner's scope rule, so this is post-release work. |
 | Scope | protocol |
 | Depends | - |
 | Phase | - |
@@ -135,7 +135,7 @@ The AC-1, AC-3, AC-6 and AC-7 these scenarios prove are the parent's ACs, implem
 there; this spec owes their interop proof.
 
 ## Files to Modify
-- [written at design time; the parent named `lsdb/origination.go`, `origination_v6.go`, `nssa.go` and `spf/computer.go`]
+- [written at design time; the parent named `internal/plugins/ospf/lsdb/origination.go`, `internal/plugins/ospf/origination_v6.go`, `internal/plugins/ospf/nssa.go` and `internal/plugins/ospf/spf/computer.go`]
 
 ### Integration Checklist
 - [written at design time]

@@ -5,9 +5,9 @@
 | Status | skeleton |
 | Scope | protocol |
 | Priority | P3 |
-| Release reason | Owed RFC 2328 work after the first release: the RFC1583Compatibility parameter and the Section 16.4.1 preference rules. OSPFv2's current behavior equals the RFC default ("enabled"), so the shipped default is conformant; the OSPFv3 side is a shipped defect owned by `plan/release/fixes/spec-ospfv3-external-path-preference.md`. |
+| Release reason | Owed RFC 2328 work after the first release: the RFC1583Compatibility parameter and the Section 16.4.1 preference rules. OSPFv2's current behavior equals the RFC default ("enabled"), so the shipped default is conformant; the OSPFv3 side is a shipped defect owned by `plan/post-release/features/spec-ospfv3-external-path-preference.md`. |
 | RFC gaps | RFC2328-C.1-1 |
-| Depends | plan/release/fixes/spec-ospfv3-external-path-preference.md (it builds the 16.4.1 rules this spec puts behind a switch) |
+| Depends | plan/post-release/features/spec-ospfv3-external-path-preference.md (it builds the 16.4.1 rules this spec puts behind a switch) |
 | Phase | - |
 | Handoff | - |
 | Updated | 2026-11-08 |
@@ -47,7 +47,7 @@ an interop test asserts BIRD's choice.
 
 - [ ] `docs/architecture/ospf/ospf-8-spf-rib.md` - how SPF results reach the Loc-RIB
 - [ ] `rfc/short/rfc2328.md` - Section 16.4 prose, Appendix C table, row RFC2328-C.1-1
-- [ ] `plan/release/fixes/spec-ospfv3-external-path-preference.md` - the shared 16.4.1 implementation
+- [ ] `plan/post-release/features/spec-ospfv3-external-path-preference.md` - the shared 16.4.1 implementation
 
 ## Current Behavior
 

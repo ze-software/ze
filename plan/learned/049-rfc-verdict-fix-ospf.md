@@ -6,7 +6,7 @@ scope over `internal/plugins/ospf/...` and `internal/core/probe`, each unit
 recorded by `./le rfc record` and re-judged through `./le rfc audit-stamp ...
 mode rejudge` by a judge that wrote none of the tests. The one verdict left,
 RFC3101-3.2-2, waits on a producer fix and is AC-3 of
-`plan/release/fixes/spec-ospf-nssa-translator-reachability.md`. The test work
+`plan/post-release/features/spec-ospf-nssa-translator-reachability.md`. The test work
 exposed product defects, fixed failing-test-first: the RFC 3623 GR helper
 identifies the restarter by the Grace-LSA interface address on shared media
 (`graceRestarterV4`), the RFC 7474 AuType 2 replay mark is kept per neighbour

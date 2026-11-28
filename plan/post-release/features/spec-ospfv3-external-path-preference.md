@@ -4,8 +4,8 @@
 |-------|-------|
 | Status | skeleton |
 | Scope | protocol |
-| Priority | P1 |
-| Release reason | Shipped OSPFv3 selects AS-external paths with the RFC 1583 rules, while RFC 5340 Section 4.8.5 requires the Section 16.4.1 rules of RFC 2328. A wrong exit choice can loop traffic in a multi-area domain. |
+| Priority | P3 |
+| Release reason | OSPF ships Experimental in the first release under the owner's scope rule, so this is post-release work. |
 | RFC gaps | - |
 | Depends | - |
 | Phase | - |
