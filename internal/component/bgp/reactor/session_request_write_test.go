@@ -16,6 +16,8 @@ import (
 	"github.com/ze-software/ze/internal/component/bgp/message"
 	bgptypes "github.com/ze-software/ze/internal/component/bgp/types"
 	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/core/bgp/attribute"
+	"github.com/ze-software/ze/internal/core/bgp/capability"
 	"github.com/ze-software/ze/internal/core/bgp/nlri"
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/selector"
@@ -37,12 +39,19 @@ func (c *observedWriteContext) Done() <-chan struct{} {
 func requestWriteFixture(t *testing.T) (*reactorAPIAdapter, *Peer, *recordingConn, bgptypes.NLRIBatch) {
 	t.Helper()
 	peer, conn := newAnnouncePeer(t, "192.0.2.2")
-	peer.negotiated.Store(&NegotiatedCapabilities{families: map[family.Family]bool{family.IPv4Unicast: true}})
+	// The builder and the session writer must agree on AS_PATH width.
+	caps := peerOffering(family.IPv4Unicast)
+	negotiated := capability.Negotiate(caps, caps, capability.PeerIdentity{LocalASN: 65000, PeerASN: 65001})
+	peer.session.negotiated = negotiated
+	peer.negotiated.Store(NewNegotiatedCapabilities(negotiated))
+	peer.setEncodingContexts(negotiated)
+	peer.establishedSession.Store(peer.session)
 	r := &Reactor{
 		config:          &Config{LocalAS: 65000},
 		attrModHandlers: attrModHandlersWithDefaults(),
 		peers:           map[netip.AddrPort]*Peer{peer.settings.PeerKey(): peer},
 	}
+	peer.SetReactor(r)
 	batch := bgptypes.NLRIBatch{
 		Family:  family.IPv4Unicast,
 		NLRIs:   []nlri.NLRI{nlri.NewINET(family.IPv4Unicast, netip.MustParsePrefix("10.20.0.0/24"), 0, false)},
@@ -65,7 +74,15 @@ func TestBatchRequestCancelsWriterWait(t *testing.T) {
 			send := api.AnnounceNLRIBatch
 			if withdraw {
 				require.NoError(t, api.AnnounceNLRIBatch(t.Context(), selector.All(), batch, plugin.OperatorSender()))
-				require.Len(t, framesOnTheWire(t, conn.written()), 1, "the withdrawal fixture must first advertise its route")
+				frames := framesOnTheWire(t, conn.written())
+				require.Len(t, frames, 1)
+				u, err := message.UnpackUpdate(frames[0][message.HeaderLen:])
+				require.NoError(t, err)
+				require.Empty(t, u.WithdrawnRoutes)
+				require.Equal(t, []byte{24, 10, 20, 0}, u.NLRI)
+				_, _, path, ok := attribute.AttrFind(u.PathAttributes, attribute.AttrASPath)
+				require.True(t, ok)
+				require.Equal(t, []byte{2, 1, 0xfd, 0xe8}, path, "one local AS in the negotiated two-octet encoding")
 				send = api.WithdrawNLRIBatch
 			}
 			before := conn.written()
@@ -83,6 +100,8 @@ func TestBatchRequestCancelsWriterWait(t *testing.T) {
 			go func() { done <- send(ctx, selector.All(), batch, plugin.OperatorSender()) }()
 			select {
 			case <-ctx.waiting:
+			case err := <-done:
+				t.Fatalf("request returned before reaching its writer wait: %v", err)
 			case <-time.After(5 * time.Second):
 				t.Fatal("request never reached its cancellable writer wait")
 			}
@@ -127,7 +146,11 @@ func TestBatchRequestCancelsBlockedFlush(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()
 	done := make(chan error, 1)
-	go func() { done <- api.AnnounceNLRIBatch(ctx, selector.All(), batch, plugin.OperatorSender()) }()
+	// Both requests target this exact connection. An unbound origin may queue
+	// work for a future connection after the interrupted writer retires.
+	sender, err := plugin.OperatorSender().WithDestination(peer.sourceOwner, peer.session.initialReplay.Load())
+	require.NoError(t, err)
+	go func() { done <- api.AnnounceNLRIBatch(ctx, selector.All(), batch, sender) }()
 	select {
 	case <-conn.writing:
 	case <-time.After(5 * time.Second):
@@ -142,7 +165,7 @@ func TestBatchRequestCancelsBlockedFlush(t *testing.T) {
 	}
 	// Another request must return an error for the unusable connection rather
 	// than wait behind a canceled writer that survived its original request.
-	go func() { done <- api.AnnounceNLRIBatch(t.Context(), selector.All(), batch, plugin.OperatorSender()) }()
+	go func() { done <- api.AnnounceNLRIBatch(t.Context(), selector.All(), batch, sender) }()
 	select {
 	case err := <-done:
 		require.Error(t, err)
