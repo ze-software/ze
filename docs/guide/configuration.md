@@ -3883,7 +3883,7 @@ system {
 
 **Helper modules:** Each `module` names a conntrack helper (an ALG) that Ze assigns to new connections. Valid modules: amanda, ftp, h323, irc, netbios-ns, pptp, sane, sip, snmp, tftp. `nfs` and `sqlnet` are not accepted: they need user-space helpers that no kernel module provides. The list is empty by default, so no helper runs unless you list it (RFC 4787 Section 7 REQ-10).
 
-Since Linux 6.0 the kernel never assigns a helper on its own, so loading a module is not enough. For each listed helper Ze installs a ze-owned nft table with one `ct helper` object per kernel helper and transport, and one rule per port that assigns it, in the `prerouting` and `output` hooks at priority -5 (before your own filter chains at priority 0). A helper the kernel registers for both IPv4 and IPv6 is assigned from the `inet` table `ze_conntrack_helpers`; one the kernel registers for IPv4 only is assigned from the `ip` table `ze_conntrack_helpers_ip`, so no IPv6 connection is ever given it. Removing a module removes its assignment on the next commit, and deleting the whole `system conntrack` block does the same.
+Since Linux 6.0 the kernel never assigns a helper on its own, so loading a module is not enough. Ze groups the listed helpers into shared nftables tables by address family. Each table holds one `ct helper` object per kernel helper and transport, and one rule per port that assigns it, in the `prerouting` and `output` hooks at priority -5 (before your own filter chains at priority 0). A helper the kernel registers for both IPv4 and IPv6 is assigned from the `inet` table `ze_conntrack_helpers`; one the kernel registers for IPv4 only is assigned from the `ip` table `ze_conntrack_helpers_ip`, so no IPv6 connection is ever given it. Removing a module removes its assignment on the next commit, and deleting the whole `system conntrack` block does the same.
 
 The helper tables belong to the firewall's config transaction, with or without a `firewall {}` block. `ze config validate` and the commit refuse a helper the firewall backend cannot hold, a failed commit or a rollback puts the previous helpers back, and a clean daemon stop removes them unless `firewall { flush-on-shutdown false; }` is set. When the kernel refuses a helper, the commit error names the `modprobe` command that loads it and the `delete system conntrack module` command that stops assigning it.
 
@@ -4060,7 +4060,7 @@ command with its pipe operators and the rendered answer, without loading SSH
 credentials or contacting a daemon. Its transcript host is `local`.
 <!-- source: internal/component/cli/client/main.go -- runBGP, openOneShotTranscript, emitLocalResult -->
 
-Transcript writes are best-effort and never block CLI operation. Default is
+A transcript write error does not fail the command. The default is
 `disabled`.
 
 A credential typed at the prompt is not written. The command line goes through
@@ -4329,8 +4329,8 @@ for the daemon, which keeps the literal value as Ze's identity.
 
 On the appliance build, Ze also sets the kernel host name (what `uname -n`,
 syslog and the shell prompt show) from `system host` at start and on every
-reload that changes it. With `system host` unset, the kernel keeps the image's
-name. If setting it fails (ze lacks `CAP_SYS_ADMIN`), the kernel keeps its name,
+reload that changes it. If you remove `system host`, Ze leaves the current
+kernel name in place. If setting it fails (ze lacks `CAP_SYS_ADMIN`), the kernel keeps its name,
 one warn line names the value, the error and the fix, and `ze doctor` reports
 `doctor-system-host-not-applied`; the commit is not refused.
 <!-- source: cmd/ze/hub/main_system_hostname.go -- reconcileKernelHostname -->

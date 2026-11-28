@@ -11,7 +11,7 @@
 | Components | internal/plugins/fib/dummy |
 | Real-path tests | test/plugin/fib-dummy.ci, test/plugin/fib-dummy-forked.ci, test/plugin/fib-dummy-labels-refused.ci, test/plugin/fib-dummy-doctor.ci, test/plugin/perf-route-path-dut.ci, test/parse/fib-dummy-beside-writer-refused.ci, test/parse/fib-dummy-beside-cli-plugin-refused.ci, test/reload/fib-dummy-beside-writer-reload-refused.ci, test/reload/fib-dummy-reload-add.ci, test/reload/fib-dummy-reload-remove.ci, test/reload/static-removed-stops-engine-added-writer.ci, test/reload/fib-internal-endpoint-replaced-by-dummy.ci, test/static/static-fib-dummy-holds-route.ci, test/vpp/fib-dummy-vpp-backend.ci |
 | Docs | docs/guide/configuration.md |
-| Doc review | 2026-11-24: verified against internal/plugins/fib/dummy, docs/guide/configuration.md, docs/guide/command-reference.md, docs/guide/plugins.md, and docs/plugin-development/metrics.md. All source anchors resolve and match the implemented commands, counters, metrics, doctor codes, and scope and conversion contracts |
+| Doc review | 2026-11-28: Checked the dummy backend guide against evaluateNoPlaneFIBChoice, applyBatch, handleMPLSEntry, countersSnapshot and checkFIBDummyHoldsRoutes. Selected IP routes are held in memory, MPLS batches are refused, and the show command and doctor expose those outcomes. |
 | Defect review | 2026-11-24: no open plan/release/fixes spec or journal row names internal/plugins/fib/dummy |
 
 ## Description
