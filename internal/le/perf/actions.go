@@ -42,7 +42,7 @@ const (
 // takes the word for what it does. `compare` runs the `report` subcommand,
 // because what it does to the files it is given is compare them.
 var programVerbs = map[string]string{
-	sendVerb:    "run",
+	sendVerb:    runVerb,
 	compareVerb: "report",
 	trackVerb:   "track",
 }
@@ -100,7 +100,7 @@ var actions = leaction.New(area,
 	leaction.Action{
 		Verb:    filterVerb,
 		Heavy:   true,
-		Does:    "run",
+		Does:    runVerb,
 		Summary: "measure the route filter paths' throughput",
 		Why: "the throughput harness of the route filter paths: the in-process typed" +
 			" slot and the external filter-update batch at 1, 16 and 64 routes." +
@@ -121,7 +121,7 @@ var actions = leaction.New(area,
 		Verb:    samplesVerb,
 		Heavy:   true,
 		Writes:  true,
-		Does:    "run",
+		Does:    runVerb,
 		Summary: "run and track hot-path Go performance samples",
 		Why: "curated fast Go benchmark loops tracking allocs/op, B/op and ns/op" +
 			" across core and protocol hot paths. Bare, compiles and verifies each" +

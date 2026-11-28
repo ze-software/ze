@@ -31,23 +31,26 @@ func BenchmarkForwardDirect(b *testing.B) {
 	cache.RegisterConsumer("rs")
 	cache.setConsumerUnordered("rs")
 
+	// Established source peer: the forward rail refuses an UPDATE whose source is
+	// not one (errForwardNoSource), so bind every cached update to src and its
+	// active session before the timed loop so we measure forwarding, not refusal.
+	src := makeForwardSourcePeer(b, ctx, ctxID)
+	srcSession := src.testInitialSync()
+
 	payload := []byte{0, 0, 0, 0}
 	for i := range b.N {
 		id := uint64(i + 1) //nolint:gosec // bench loop
 		wu := wireu.NewWireUpdate(payload, ctxID)
 		wu.SetMessageID(id)
-		cache.Add(&ReceivedUpdate{
+		update := &ReceivedUpdate{
 			WireUpdate:   wu,
 			SourcePeerIP: netip.MustParseAddr(forwardSourceAddr),
 			ReceivedAt:   time.Now(),
-		})
+		}
+		fixtureForwardOrigin(b, update, src, srcSession)
+		cache.Add(update)
 		cache.Activate(id, 1)
 	}
-
-	// Established source peer: the forward rail refuses an UPDATE whose source is
-	// not one (errForwardNoSource), so without this the benchmark would measure
-	// the refusal path instead of the forward it is named after.
-	src := makeForwardSourcePeer(b, ctx, ctxID)
 
 	settings := &PeerSettings{
 		Connection: ConnectionBoth,
@@ -87,7 +90,9 @@ func BenchmarkForwardDirect(b *testing.B) {
 	b.ResetTimer()
 	for i := range b.N {
 		ids[0] = uint64(i + 1) //nolint:gosec // bench loop
-		_ = adapter.ForwardUpdatesDirect(ids, dests, "rs", plugin.OperatorSender())
+		if err := adapter.ForwardUpdatesDirect(ids, dests, "rs", plugin.OperatorSender()); err != nil {
+			b.Fatal(err)
+		}
 	}
 }
 
@@ -106,22 +111,25 @@ func BenchmarkForwardDirect_Batch(b *testing.B) {
 	cache.RegisterConsumer("rs")
 	cache.setConsumerUnordered("rs")
 
+	// See BenchmarkForwardDirect: bind every cached update to an established
+	// source peer and session so every id takes the forward path, not refusal.
+	src := makeForwardSourcePeer(b, ctx, ctxID)
+	srcSession := src.testInitialSync()
+
 	payload := []byte{0, 0, 0, 0}
 	for i := range b.N * batchSize {
 		id := uint64(i + 1) //nolint:gosec // bench loop
 		wu := wireu.NewWireUpdate(payload, ctxID)
 		wu.SetMessageID(id)
-		cache.Add(&ReceivedUpdate{
+		update := &ReceivedUpdate{
 			WireUpdate:   wu,
 			SourcePeerIP: netip.MustParseAddr(forwardSourceAddr),
 			ReceivedAt:   time.Now(),
-		})
+		}
+		fixtureForwardOrigin(b, update, src, srcSession)
+		cache.Add(update)
 		cache.Activate(id, 1)
 	}
-
-	// See BenchmarkForwardDirect: without an established source peer every id
-	// would take the errForwardNoSource refusal instead of the forward path.
-	src := makeForwardSourcePeer(b, ctx, ctxID)
 
 	peers := make(map[netip.AddrPort]*Peer, peerCount+1)
 	peers[src.Settings().PeerKey()] = src
@@ -167,6 +175,8 @@ func BenchmarkForwardDirect_Batch(b *testing.B) {
 		for j := range batchSize {
 			ids[j] = uint64(i*batchSize + j + 1) //nolint:gosec // bench loop
 		}
-		_ = adapter.ForwardUpdatesDirect(ids, dests, "rs", plugin.OperatorSender())
+		if err := adapter.ForwardUpdatesDirect(ids, dests, "rs", plugin.OperatorSender()); err != nil {
+			b.Fatal(err)
+		}
 	}
 }

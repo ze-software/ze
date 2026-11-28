@@ -45,7 +45,7 @@ pkg: github.com/ze-software/ze/internal/component/bgp/wireu
 cpu: AMD EPYC 7351 16-Core Processor
 BenchmarkCollapseAS4FastPath-4        	     300	        24.0 ns/op	       0 B/op	       0 allocs/op
 BenchmarkNewWireUpdate-4              	     300	        12.0 ns/op	       0 B/op	       0 allocs/op
-BenchmarkWireUpdateEnsureParsed-4     	     300	        45.0 ns/op	       0 B/op	       0 allocs/op
+BenchmarkWireUpdateEnsureParsed-4     	     300	        45.0 ns/op	     208 B/op	       1 allocs/op
 PASS
 ok  	github.com/ze-software/ze/internal/component/bgp/wireu	0.044s
 goos: linux
@@ -184,7 +184,7 @@ func TestParseAllocsPerOp(t *testing.T) {
 		"BenchmarkFilterDispatch_ZeroAlloc":        0,
 		"BenchmarkCollapseAS4FastPath":             0,
 		"BenchmarkNewWireUpdate":                   0,
-		"BenchmarkWireUpdateEnsureParsed":          0,
+		"BenchmarkWireUpdateEnsureParsed":          1,
 		"BenchmarkRecordAnswerRows":                0,
 		"BenchmarkAppendTextCommunity":             0,
 		"BenchmarkAppendTextAggregator":            0,

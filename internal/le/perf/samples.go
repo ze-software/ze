@@ -434,21 +434,21 @@ func samplesRecordHere(root, goos string) (SamplesReport, int) {
 }
 
 func samplesReportHere(root string) (SamplesReport, int) {
-	return loadSamplesReport(filepath.Join(root, samplesHistoryRelPath), samplesHistoryRelPath)
+	return loadSamplesReport(filepath.Join(root, samplesHistoryRelPath))
 }
 
-func loadSamplesReport(historyPath, displayPath string) (SamplesReport, int) {
+func loadSamplesReport(historyPath string) (SamplesReport, int) {
 	report := SamplesReport{
 		Action:      samplesVerb,
 		Mode:        samplesModeReport,
-		HistoryPath: displayPath,
+		HistoryPath: samplesHistoryRelPath,
 	}
 	records, err := perf.LoadSampleHistory(historyPath)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			opErr := opererr.New(
 				"no performance sample history exists yet",
-				displayPath+" has not been created",
+				samplesHistoryRelPath+" has not been created",
 				"run `./le perf samples record` on macOS to record the first baseline",
 			)
 			leaction.ReportError(opErr)
@@ -460,14 +460,14 @@ func loadSamplesReport(historyPath, displayPath string) (SamplesReport, int) {
 			report,
 			err,
 			"cannot load performance sample history",
-			displayPath+" could not be read or parsed",
-			"repair "+displayPath+" or record a fresh baseline with `./le perf samples record` on macOS",
+			samplesHistoryRelPath+" could not be read or parsed",
+			"repair "+samplesHistoryRelPath+" or record a fresh baseline with `./le perf samples record` on macOS",
 		)
 	}
 	if len(records) == 0 {
 		opErr := opererr.New(
 			"performance sample history is empty",
-			displayPath+" contains no recorded entries",
+			samplesHistoryRelPath+" contains no recorded entries",
 			"run `./le perf samples record` on macOS to record a baseline",
 		)
 		leaction.ReportError(opErr)

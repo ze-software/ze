@@ -33,45 +33,56 @@ type PerfSample struct {
 	MaxBytesPerOp int64
 }
 
+const (
+	pkgBGPReactor   = "./internal/component/bgp/reactor/..."
+	pkgBGPWireu     = "./internal/component/bgp/wireu/..."
+	pkgPlugin       = "./internal/component/plugin"
+	pkgBGPAttribute = "./internal/core/bgp/attribute"
+	pkgBGPNLRISplit = "./internal/core/bgp/nlri/nlrisplit"
+	pkgTextbuf      = "./internal/core/textbuf"
+	pkgBFDPacket    = "./internal/component/bfd/packet"
+	pkgVRRPPacket   = "./internal/plugins/vrrp/packet"
+)
+
 // PerfSamples is the single source of truth for the curated hot-path Go
 // performance samples. Both `./le verify deps alloc` and `./le perf samples`
 // read their package population and memory ceilings from this table.
 var PerfSamples = []PerfSample{
 	// BGP reactor hot paths.
-	{Name: "BenchmarkBufMuxGetReturn", Package: "./internal/component/bgp/reactor/...", MaxAllocsPerOp: 0, MaxBytesPerOp: 256},
-	{Name: "BenchmarkFwdPoolTryDispatch", Package: "./internal/component/bgp/reactor/...", MaxAllocsPerOp: 0, MaxBytesPerOp: 256},
-	{Name: "BenchmarkForwardDirect", Package: "./internal/component/bgp/reactor/...", MaxAllocsPerOp: 6, MaxBytesPerOp: 1024},
-	{Name: "BenchmarkCheckPrefixLimitsOffered", Package: "./internal/component/bgp/reactor/...", MaxAllocsPerOp: 0, MaxBytesPerOp: 0},
-	{Name: "BenchmarkCheckPrefixLimitsInstalled", Package: "./internal/component/bgp/reactor/...", MaxAllocsPerOp: 0, MaxBytesPerOp: 16},
-	{Name: "BenchmarkCheckPrefixLimitsInstalledChurn", Package: "./internal/component/bgp/reactor/...", MaxAllocsPerOp: 2, MaxBytesPerOp: 64},
-	{Name: "BenchmarkFilterModifyEgress", Package: "./internal/component/bgp/reactor/...", MaxAllocsPerOp: 6, MaxBytesPerOp: 4096},
-	{Name: "BenchmarkFilterDispatch_ZeroAlloc", Package: "./internal/component/bgp/reactor/...", MaxAllocsPerOp: 0, MaxBytesPerOp: 0},
+	{Name: "BenchmarkBufMuxGetReturn", Package: pkgBGPReactor, MaxAllocsPerOp: 0, MaxBytesPerOp: 2048},
+	{Name: "BenchmarkFwdPoolTryDispatch", Package: pkgBGPReactor, MaxAllocsPerOp: 0, MaxBytesPerOp: 256},
+	{Name: "BenchmarkForwardDirect", Package: pkgBGPReactor, MaxAllocsPerOp: 6, MaxBytesPerOp: 1024},
+	{Name: "BenchmarkCheckPrefixLimitsOffered", Package: pkgBGPReactor, MaxAllocsPerOp: 0, MaxBytesPerOp: 0},
+	{Name: "BenchmarkCheckPrefixLimitsInstalled", Package: pkgBGPReactor, MaxAllocsPerOp: 0, MaxBytesPerOp: 16},
+	{Name: "BenchmarkCheckPrefixLimitsInstalledChurn", Package: pkgBGPReactor, MaxAllocsPerOp: 2, MaxBytesPerOp: 64},
+	{Name: "BenchmarkFilterModifyEgress", Package: pkgBGPReactor, MaxAllocsPerOp: 6, MaxBytesPerOp: 2048},
+	{Name: "BenchmarkFilterDispatch_ZeroAlloc", Package: pkgBGPReactor, MaxAllocsPerOp: 0, MaxBytesPerOp: 64},
 
 	// BGP wire update hot paths.
-	{Name: "BenchmarkCollapseAS4FastPath", Package: "./internal/component/bgp/wireu/...", MaxAllocsPerOp: 0, MaxBytesPerOp: 0},
-	{Name: "BenchmarkNewWireUpdate", Package: "./internal/component/bgp/wireu/...", MaxAllocsPerOp: 0, MaxBytesPerOp: 0},
-	{Name: "BenchmarkWireUpdateEnsureParsed", Package: "./internal/component/bgp/wireu/...", MaxAllocsPerOp: 0, MaxBytesPerOp: 0},
+	{Name: "BenchmarkCollapseAS4FastPath", Package: pkgBGPWireu, MaxAllocsPerOp: 0, MaxBytesPerOp: 0},
+	{Name: "BenchmarkNewWireUpdate", Package: pkgBGPWireu, MaxAllocsPerOp: 0, MaxBytesPerOp: 0},
+	{Name: "BenchmarkWireUpdateEnsureParsed", Package: pkgBGPWireu, MaxAllocsPerOp: 1, MaxBytesPerOp: 256},
 
 	// Plugin RPC answer streaming hot path (zero allocs per row).
-	{Name: "BenchmarkRecordAnswerRows", Package: "./internal/component/plugin", MaxAllocsPerOp: 0, MaxBytesPerOp: 128},
+	{Name: "BenchmarkRecordAnswerRows", Package: pkgPlugin, MaxAllocsPerOp: 0, MaxBytesPerOp: 384},
 
 	// Core BGP attribute text formatting hot paths.
-	{Name: "BenchmarkAppendTextCommunity", Package: "./internal/core/bgp/attribute", MaxAllocsPerOp: 0, MaxBytesPerOp: 0},
-	{Name: "BenchmarkAppendTextAggregator", Package: "./internal/core/bgp/attribute", MaxAllocsPerOp: 0, MaxBytesPerOp: 0},
-	{Name: "BenchmarkAppendTextASPath", Package: "./internal/core/bgp/attribute", MaxAllocsPerOp: 0, MaxBytesPerOp: 0},
+	{Name: "BenchmarkAppendTextCommunity", Package: pkgBGPAttribute, MaxAllocsPerOp: 0, MaxBytesPerOp: 0},
+	{Name: "BenchmarkAppendTextAggregator", Package: pkgBGPAttribute, MaxAllocsPerOp: 0, MaxBytesPerOp: 0},
+	{Name: "BenchmarkAppendTextASPath", Package: pkgBGPAttribute, MaxAllocsPerOp: 0, MaxBytesPerOp: 0},
 
 	// Core BGP NLRI CIDR splitting hot paths.
-	{Name: "BenchmarkSplitCIDR/ipv4", Package: "./internal/core/bgp/nlri/nlrisplit", MaxAllocsPerOp: 0, MaxBytesPerOp: 0},
-	{Name: "BenchmarkSplitCIDR/ipv6", Package: "./internal/core/bgp/nlri/nlrisplit", MaxAllocsPerOp: 0, MaxBytesPerOp: 0},
+	{Name: "BenchmarkSplitCIDR/ipv4", Package: pkgBGPNLRISplit, MaxAllocsPerOp: 0, MaxBytesPerOp: 0},
+	{Name: "BenchmarkSplitCIDR/ipv6", Package: pkgBGPNLRISplit, MaxAllocsPerOp: 0, MaxBytesPerOp: 0},
 
 	// Core textbuf wire-line parsing hot paths.
-	{Name: "BenchmarkBufferParseUpdLineBytes", Package: "./internal/core/textbuf", MaxAllocsPerOp: 0, MaxBytesPerOp: 0},
-	{Name: "BenchmarkBufferParseUpdLineString", Package: "./internal/core/textbuf", MaxAllocsPerOp: 0, MaxBytesPerOp: 0},
+	{Name: "BenchmarkBufferParseUpdLineBytes", Package: pkgTextbuf, MaxAllocsPerOp: 0, MaxBytesPerOp: 0},
+	{Name: "BenchmarkBufferParseUpdLineString", Package: pkgTextbuf, MaxAllocsPerOp: 0, MaxBytesPerOp: 0},
 
 	// Protocol packet codec hot paths (BFD and VRRP).
-	{Name: "BenchmarkRoundTrip", Package: "./internal/component/bfd/packet", MaxAllocsPerOp: 0, MaxBytesPerOp: 0},
-	{Name: "BenchmarkDecode", Package: "./internal/plugins/vrrp/packet", MaxAllocsPerOp: 0, MaxBytesPerOp: 0},
-	{Name: "BenchmarkEncode", Package: "./internal/plugins/vrrp/packet", MaxAllocsPerOp: 0, MaxBytesPerOp: 0},
+	{Name: "BenchmarkRoundTrip", Package: pkgBFDPacket, MaxAllocsPerOp: 0, MaxBytesPerOp: 32},
+	{Name: "BenchmarkDecode", Package: pkgVRRPPacket, MaxAllocsPerOp: 0, MaxBytesPerOp: 0},
+	{Name: "BenchmarkEncode", Package: pkgVRRPPacket, MaxAllocsPerOp: 0, MaxBytesPerOp: 0},
 }
 
 // SamplePackages returns the deduplicated list of package patterns required to

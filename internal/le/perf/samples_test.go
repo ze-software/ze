@@ -55,7 +55,7 @@ func TestSamplesReportLoadsHistoryAndFlagsRegression(t *testing.T) {
 	// Missing history fails with an actionable operator error.
 	var missingCode int
 	captureStderr(t, func() {
-		_, missingCode = loadSamplesReport(path, "test/perf/history/samples.ndjson")
+		_, missingCode = loadSamplesReport(path)
 	})
 	if missingCode != 1 {
 		t.Fatalf("missing history exited %d, want 1", missingCode)
@@ -77,7 +77,7 @@ func TestSamplesReportLoadsHistoryAndFlagsRegression(t *testing.T) {
 	}
 
 	// Single baseline entry succeeds and renders baseline output.
-	baseReport, baseCode := loadSamplesReport(path, "test/perf/history/samples.ndjson")
+	baseReport, baseCode := loadSamplesReport(path)
 	if baseCode != 0 {
 		t.Fatalf("single baseline exited %d, want 0", baseCode)
 	}
@@ -94,7 +94,7 @@ func TestSamplesReportLoadsHistoryAndFlagsRegression(t *testing.T) {
 	if err := perf.AppendSampleHistory(path, &second); err != nil {
 		t.Fatal(err)
 	}
-	regReport, regCode := loadSamplesReport(path, "test/perf/history/samples.ndjson")
+	regReport, regCode := loadSamplesReport(path)
 	if regCode != 1 || regReport.Regressions != 1 {
 		t.Fatalf("regressed history answered code=%d regressions=%d, want 1/1", regCode, regReport.Regressions)
 	}
