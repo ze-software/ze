@@ -8,10 +8,12 @@
 package commit
 
 import (
+	"context"
 	"errors"
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/ze-software/ze/internal/le/commit/hunks"
 	specmechanisms "github.com/ze-software/ze/internal/le/spec/mechanisms"
@@ -45,7 +47,7 @@ func specMechanismsRefusal(root string, paths, removed []string, selection hunks
 		if !present {
 			continue
 		}
-		unedited, problem := specTextUnedited(path, text, paths, removed, sides)
+		unedited, problem := specTextUnedited(root, head, path, text, paths, removed, sides)
 		if problem != "" {
 			return couldNotRun(errors.New("judge the Existing Mechanisms section of " + path + ": " + problem))
 		}
@@ -73,8 +75,11 @@ func specMechanismsRefusal(root string, paths, removed []string, selection hunks
 // hooks ask too). A removed spec of the same file name is the spec moving
 // between buckets, whose Priority and Release reason rows may change with it.
 // A cited spec is filed at a path this commit carries, or at one HEAD holds
-// and this commit does not remove.
-func specTextUnedited(path, text string, paths, removed []string, sides specpath.Sides) (bool, string) {
+// and this commit does not remove. A closed citation replaces a path when
+// head, the commit's parent in the checkout at root, confirms the commit it
+// names closed that spec, and this commit files no spec of that file name
+// (specClosed).
+func specTextUnedited(root, head, path, text string, paths, removed []string, sides specpath.Sides) (bool, string) {
 	before, present, problem := sides.Before(path)
 	if problem != "" {
 		return false, problem
@@ -83,8 +88,9 @@ func specTextUnedited(path, text string, paths, removed []string, sides specpath
 		return true, ""
 	}
 	filed := specFiled(paths, removed, sides)
+	closed := specClosed(root, head, paths, sides)
 	if present {
-		if _, only := specstatus.Relocated(before, text, path, false, filed); only {
+		if _, only := specstatus.Relocated(before, text, path, false, filed, closed); only {
 			return true, ""
 		}
 	}
@@ -107,12 +113,48 @@ func specTextUnedited(path, text string, paths, removed []string, sides specpath
 		if filepath.Base(source) != filepath.Base(path) {
 			continue
 		}
-		if _, only := specstatus.Relocated(old, text, path, true, filed); only {
+		if _, only := specstatus.Relocated(old, text, path, true, filed, closed); only {
 			return true, ""
 		}
 	}
 	return false, ""
 }
+
+// specClosed answers the relocation rule's check of a closed citation for
+// this commit: no path the commit carries files a spec of the closed spec's
+// file name, and specstatus.ClosedIn confirms the closure over head in the
+// checkout at root, within closedCitationTimeout. A side or a git that cannot
+// answer confirms nothing, so the spec is judged as an edit.
+func specClosed(root, head string, paths []string, sides specpath.Sides) specstatus.Closed {
+	return func(target, commit string) bool {
+		name := filepath.Base(target)
+		for _, carried := range paths {
+			if filepath.Base(carried) != name {
+				continue
+			}
+			if !specpath.IsSpec(carried) {
+				continue
+			}
+			_, held, problem := sides.After(carried)
+			if problem != "" {
+				return false
+			}
+			if held {
+				return false
+			}
+		}
+		timeout, cancel := context.WithTimeout(context.Background(), closedCitationTimeout)
+		defer cancel()
+		closed, err := specstatus.ClosedIn(timeout, root, head, target, commit)
+		if err != nil {
+			return false
+		}
+		return closed
+	}
+}
+
+// closedCitationTimeout bounds the git reads of one closed-citation check.
+const closedCitationTimeout = 30 * time.Second
 
 // specFiled answers, for the relocation rule, whether a spec is filed at a
 // path once this commit lands: the commit carries a text there, or HEAD holds

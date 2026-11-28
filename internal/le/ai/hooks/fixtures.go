@@ -712,11 +712,30 @@ var (
 	// specstatus.Relocated judges its rewrite as the path it names. Pinned by
 	// TestRelocationOfAnInProgressSpecPassesTheWIPGate and
 	// TestCiterRelativePathEditPassesThePreWriteHook in specrelocation_test.go.
+	// Re-sealed 2026-11-28 for the hook halves le spec move shares: the
+	// derived-artifact removal of invalidateFed (hookruntime/postwrite.go)
+	// moved into derived.Invalidate and derived.Tracked, which the move calls
+	// too, and writeLineCitation (hookruntime/writeedit.go) asks
+	// linecitation.Find (internal/le/doc/linecitation) in place of its own two
+	// expressions, the check the move asks of a Release reason. The verdicts
+	// and their messages are unchanged; the index query of derived.Tracked is
+	// bounded at 30 seconds where the hook's own was 60. Pinned by derived_lock_test.go,
+	// TestTrackedFailsClosedWhenTheCheckoutCannotBeRead and the writeLineCitation
+	// golden rows.
+	// Re-sealed 2026-11-28 for the closed citation: specstatus.Relocated
+	// (internal/le/spec/status/relocation.go) accepts the path of a closed and
+	// deleted spec replaced by specpath.ClosedCitation, "`spec-x` (closed in
+	// <commit>)", when the caller's Closed check confirms it, and
+	// judgeRelocation (hookruntime/specrelocation.go) passes closedAtHead,
+	// specstatus.ClosedIn over HEAD. Every other write keeps its verdict and
+	// message. Pinned by TestClosedCitationEditPassesThePreWriteHook,
+	// TestFalseClosedCitationIsJudgedAsAnEdit and
+	// TestRelocatedAcceptsAClosedCitationOnlyWhenItIsTrue.
 	hookSourcesDigest = [sha256.Size]byte{
-		0xc8, 0x1f, 0x58, 0x9d, 0xe0, 0x1c, 0x8a, 0x8a,
-		0xa9, 0xc2, 0x6b, 0x4c, 0xbc, 0xdc, 0x60, 0xea,
-		0x44, 0x2f, 0x1e, 0xcc, 0x05, 0x54, 0x41, 0x14,
-		0x82, 0xe4, 0xc4, 0xcd, 0xde, 0x13, 0x71, 0xee,
+		0xfc, 0xd4, 0x75, 0x6e, 0xf9, 0x35, 0xc9, 0x4e,
+		0xc6, 0x0c, 0xa4, 0xb0, 0x5e, 0x67, 0xc6, 0x6b,
+		0x25, 0xea, 0x5f, 0x38, 0x49, 0x2a, 0xa8, 0x9a,
+		0xcc, 0x8d, 0x99, 0x19, 0x88, 0x82, 0xb1, 0x21,
 	}
 )
 

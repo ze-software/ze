@@ -106,7 +106,8 @@ func landedRelocation(root, file, text string) bool {
 // filed, in the checkout at root. A citation relative to file is resolved from
 // where file lies. A cited spec is filed at a path when a regular file is
 // there, or, when file itself moves, when the path is file: the write creates
-// it.
+// it. A closed citation replaces a path when HEAD confirms the commit it names
+// closed that spec (closedAtHead).
 func judgeRelocation(root, file, before, proposed string, moves bool) (rows string, only bool) {
 	rewritten, only := specstatus.Relocated(before, proposed, file, moves, func(filed string) bool {
 		if moves {
@@ -119,8 +120,23 @@ func judgeRelocation(root, file, before, proposed string, moves bool) (rows stri
 			return false
 		}
 		return info.Mode().IsRegular()
-	})
+	}, closedAtHead(root))
 	return strings.Join(rewritten, "\n"), only
+}
+
+// closedAtHead answers the relocation rule's check of a closed citation in the
+// checkout at root: specstatus.ClosedIn over HEAD, within gitTimeout. A git
+// that cannot answer confirms nothing, so the write is judged as an edit.
+func closedAtHead(root string) specstatus.Closed {
+	return func(target, commit string) bool {
+		timeout, cancel := stdcontext.WithTimeout(stdcontext.Background(), gitTimeout)
+		defer cancel()
+		closed, err := specstatus.ClosedIn(timeout, root, "HEAD", target, commit)
+		if err != nil {
+			return false
+		}
+		return closed
+	}
 }
 
 // relocationBase answers the text a write of file, at absolute, is compared

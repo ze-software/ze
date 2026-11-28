@@ -620,6 +620,29 @@ func newRetiredRecordMatcher(root string) (func(string) bool, error) {
 	}, nil
 }
 
+// SnapshotPinned answers a predicate reporting whether a tracked relative path
+// is a file a snapshot manifest record of retiredRecords pins: an inert byte
+// copy identified by its original commit and digest, which any rewrite makes
+// disagree with that digest. It reads each manifest once, and errs as
+// newRetiredRecordMatcher does on an unreadable or invalid one. le spec move
+// asks it, so a move never rewrites a citation inside a frozen copy.
+func SnapshotPinned(root string) (func(string) bool, error) {
+	pinned := make(map[string]bool)
+	for _, record := range &retiredRecords {
+		if record.manifest == "" {
+			continue
+		}
+		pins, err := loadManifestPins(root, record.manifest)
+		if err != nil {
+			return nil, err
+		}
+		for _, pin := range pins {
+			pinned[pin] = true
+		}
+	}
+	return func(rel string) bool { return pinned[rel] }, nil
+}
+
 // loadManifestPins reads one snapshot manifest from root and returns every
 // repository-relative path pinned by a set sha256 or base_sha256 digest.
 func loadManifestPins(root, manifest string) ([]string, error) {

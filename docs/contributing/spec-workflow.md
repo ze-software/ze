@@ -475,7 +475,7 @@ differs is one of these two:
 
 | Line that differs | Accepted when |
 |-------------------|---------------|
-| A line that cites specs | It differs only in spec paths, as `specpath.ReferenceExpression` matches them, and each rewritten path names the same file name as before, in a current bucket directory where that spec is filed |
+| A line that cites specs | It differs only in spec paths, as `specpath.ReferenceExpression` matches them, and each rewritten path names the same file name as before, in a current bucket directory where that spec is filed, or is replaced by the closed citation of a spec that was closed and deleted (below) |
 | The `Priority` row or the `Release reason` row of the metadata table | The spec itself moves, and the row names the same field on both sides |
 
 A spec path is written in one of two forms. The root form starts at the
@@ -486,7 +486,42 @@ checkout root (`plan/release/fixes/spec-<name>.md`). The relative form starts wi
 path from where the text is written, so a spec that moves can rewrite its own
 relative citations for its new directory, and either form may replace the
 other. A relative path that climbs above the checkout root, or that resolves
-outside every spec directory, current or historical, cites no spec.
+outside every spec directory, current or historical, cites no spec. A path
+quoted in backticks stays quoted when it is rewritten, and a bare path stays
+bare.
+
+A spec that was closed is deleted, so a path that cites it names no file.
+Such a citation is repaired by its closed citation, the one form
+`specpath.ClosedCitation` writes: the spec's file name without `.md`, in
+backticks, then `(closed in <commit>)`, where the commit is the closing
+commit as `git log --abbrev=10 --format=%h` prints it (ten lower-case hex
+digits, more when ten are ambiguous). The path
+`plan/release/fixes/spec-<name>.md` becomes
+`` `spec-<name>` (closed in <commit>) ``. The closed
+citation replaces the path with its backticks, or a bare path. `Relocated`
+accepts it only when it is true, and each asker checks that with
+`specstatus.ClosedIn`:
+
+- the form is exact and names the cited spec
+- the asker files no spec at the path
+- HEAD holds no spec of that file name in any spec directory, current or
+  historical
+- the commit exists, and is written as git abbreviates it, never longer
+- the commit's own tree holds no spec of that file name either
+- its diff, read with rename detection off, deletes that path
+
+The file name is looked for in every directory, at HEAD and in the commit,
+because a move between buckets deletes the old path too: with renames off git
+reports the move as a deletion, and a spec moved by one commit and closed by
+a later one leaves HEAD empty. The commit gate also refuses the closed citation when the commit
+files a spec of that name again. A Markdown link target is never replaced,
+because the form would break the link, and a closed citation changed back
+into a path, or to another commit, is an edit. `le spec move` passes no
+check, so a move never writes a closed citation. `./le spec citation` reads a
+closed citation as no path. Beside a dangling path whose latest deletion
+passes the same check (`specstatus.ClosingCommit`), it prints the exact
+closed citation to write in its place. It prints none for a stale path of a
+spec that is still filed, which is repaired by pointing at where the spec is.
 
 Every other difference makes the write an edit, and each gate then judges it
 as it judges any other edit: a `Status` change, a line added or removed, a
@@ -530,17 +565,20 @@ For a recognized relocation the gates do this:
 <!-- source: internal/le/derived/invalidate.go -- Invalidate, Tracked -->
 <!-- source: internal/le/doc/linecitation/linecitation.go -- Find, Strip -->
 <!-- source: internal/le/doc/check/retired.go -- SnapshotPinned -->
-<!-- source: internal/le/spec/status/relocation.go -- Relocated, refiledRow, recited, refiled, RefileRow -->
+<!-- source: internal/le/spec/status/relocation.go -- Relocated, Closed, refiledRow, recited, citations, recitation, closedReplacement, refiled, RefileRow -->
 <!-- source: internal/le/spec/path/specpath.go -- ReferenceExpression, Cited -->
-<!-- source: internal/le/spec/citation/speccitation.go -- danglingInSpec -->
+<!-- source: internal/le/spec/path/closedcitation.go -- ClosedCitation, ClosedCitationExpression, ClosedCommit, ClosedCommitDigits -->
+<!-- source: internal/le/spec/status/closedcitation.go -- ClosedIn, ClosingCommit, heldAnywhere -->
+<!-- source: internal/le/spec/citation/speccitation.go -- danglingInSpec, closureReplacements -->
+<!-- source: internal/le/spec/citation/report.go -- DanglingFinding, Text -->
 <!-- source: internal/le/hookruntime/specwip.go -- writeSpecWIP -->
-<!-- source: internal/le/hookruntime/specrelocation.go -- relocated, writeRelocation, landedRelocation, judgeRelocation, relocationBase, committedSpec -->
+<!-- source: internal/le/hookruntime/specrelocation.go -- relocated, writeRelocation, landedRelocation, judgeRelocation, closedAtHead, relocationBase, committedSpec -->
 <!-- source: internal/le/hookruntime/writeedit.go -- writeLineCitation, writeDesignEvidence -->
 <!-- source: internal/le/hookruntime/specdoors.go -- writeSpecDoorsRead -->
 <!-- source: internal/le/hookruntime/specmechanisms.go -- writeSpecMechanisms -->
 <!-- source: internal/le/hookruntime/specready.go -- writeSpecReady -->
 <!-- source: internal/le/hookruntime/lifecycle.go -- hookValidateSpec -->
-<!-- source: internal/le/commit/specmechanisms.go -- specTextUnedited, specFiled -->
+<!-- source: internal/le/commit/specmechanisms.go -- specTextUnedited, specFiled, specClosed -->
 
 
 ## Committed release roadmap

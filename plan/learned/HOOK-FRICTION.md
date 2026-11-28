@@ -2313,6 +2313,38 @@ ask. Tests: `TestMoveWritesARelocation`, `TestMoveCopiesByteForByte`,
 the move either, the action removes each untracked derived artifact a written
 file feeds, as `postInvalidateDerived` does after a Write.
 
+**The closed citation, the same day.** A citation of a spec that was closed,
+and so deleted, names no file, and `./le spec citation` reported 38 such
+citations in 10 specs. Their repair writes the spec's name and its closing
+commit in place of the path, `` `spec-x` (closed in 2d509d3946) ``, and the
+design-source gate refused that one-path Edit as a design edit, like the
+re-filing repairs before it. `Relocated` now accepts that replacement when it
+is true: the text is exactly `specpath.ClosedCitation` for the cited spec, no
+spec is filed at the path, and `specstatus.ClosedIn` confirms the closure.
+HEAD holds no spec of that file name in any spec directory, and the commit
+exists and its diff, read with renames off, deletes the path. The hooks pass
+`closedAtHead`, and the commit gate passes `specClosed`, which also refuses a
+commit that files the name again. `./le spec citation` prints the exact
+closed citation beside each dangling path that passes the same check. 25 of
+the 38 name a path a closing commit deleted. 11 cite an old path of
+`spec-bgp-netns`, a spec that moved and is still filed, and 2 cite a path of
+`spec-plugin-external-yang-at-startup` that no commit deleted. The 13 stay
+edits, and the closed form is refused for them. The move is the trap: with
+renames off git reports a move as the deletion of the old path, so only the
+file name's absence from every directory, at HEAD and in the named commit's
+own tree, tells the closure from the move, a move whose spec a later commit
+closed included. Tests:
+`TestClosedCitationRoundTrips`, `TestClosedCommitRefusesAnyOtherSpelling`,
+`TestClosedInConfirmsOnlyTheClosingCommit`,
+`TestClosingCommitFindsTheClosureAndNotTheMove`,
+`TestRelocatedAcceptsAClosedCitationOnlyWhenItIsTrue`,
+`TestClosedCitationEditPassesThePreWriteHook`,
+`TestFalseClosedCitationIsJudgedAsAnEdit`,
+`TestSpecMechanismsRefusalSparesAClosedCitation`,
+`TestClosedCitationIsNotDangling`,
+`TestDanglingPathOfAClosedSpecPrintsTheReplacement`,
+`TestDanglingPathOfAMovedSpecPrintsNoReplacement`.
+
 **General lesson.** A gate that judges a design compares the write with what
 the repository already holds before it reads the result as new work. The
 question is what the write adds, and a file at a new path can add nothing.

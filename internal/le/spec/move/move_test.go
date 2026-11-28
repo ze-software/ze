@@ -285,6 +285,7 @@ func TestMoveRefuses(t *testing.T) {
 		{name: "unknown priority", request: Request{Spec: alphaPath, Dir: queueDir, Priority: "P9"}, problem: "is not a priority"},
 		{name: "pipe in reason", request: Request{Spec: alphaPath, Dir: queueDir, Reason: "a | b"}, problem: "holds a | or a line break"},
 		{name: "long reason", request: Request{Spec: alphaPath, Dir: queueDir, Reason: strings.Repeat("x", reasonOctetsMax+1)}, problem: "is longer than"},
+		{name: "line citation in reason", request: Request{Spec: alphaPath, Dir: queueDir, Reason: "see move.go:42"}, problem: "the reason cites a line number: move.go:42"},
 		{
 			name: "uncitable name", request: Request{Spec: "plan/release/fixes/spec-a_b.md", Dir: queueDir},
 			setup: func(t *testing.T, root string) {
@@ -391,10 +392,11 @@ func TestSpecMoveIsRegistered(t *testing.T) {
 //
 // VALIDATES: after the move's writes, an untracked artifact a written file
 // feeds is removed, a tracked one and one no written file feeds are kept,
-// and an artifact never built is no problem.
+// the tracked one is answered as the one problem, as the post-write hook
+// answers it (derived.Invalidate), and an artifact never built is no problem.
 // PREVENTS: a stale roadmap or index left describing the spec at its old
-// path, and the deletion of a tracked file another session's commit would
-// then carry.
+// path, the deletion of a tracked file another session's commit would then
+// carry, and a tracked registration left in place with nothing said.
 func TestInvalidateDerivedRemovesOnlyUntrackedFedArtifacts(t *testing.T) {
 	root := checkout(t, map[string]string{"plan/tracked-index.md": "tracked\n"})
 	writeFixture(t, root, "plan/untracked-index.md", "stale\n")
@@ -407,8 +409,11 @@ func TestInvalidateDerivedRemovesOnlyUntrackedFedArtifacts(t *testing.T) {
 		{Path: "plan/unfed-index.md", Feeds: unfed},
 		{Path: "plan/never-built-index.md", Feeds: fed},
 	})
-	if len(problems) != 0 {
-		t.Fatalf("problems = %q", problems)
+	if len(problems) != 1 {
+		t.Fatalf("problems = %q, want the tracked artifact alone", problems)
+	}
+	if !strings.HasPrefix(problems[0], "plan/tracked-index.md is registered as derived and still TRACKED") {
+		t.Errorf("problem %q does not name the tracked artifact", problems[0])
 	}
 	for name, present := range map[string]bool{
 		"plan/tracked-index.md":   true,

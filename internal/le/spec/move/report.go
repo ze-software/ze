@@ -5,6 +5,7 @@ package specmove
 
 import (
 	"path"
+	"slices"
 	"strings"
 
 	"github.com/ze-software/ze/internal/core/textbuf"
@@ -15,8 +16,10 @@ const subjectOctetsMax = 72
 
 // Report is one move that was written: where the spec went, the re-filing
 // rows it rewrote, every file written, the relative citations the moved spec
-// keeps although they no longer name what they named, and the commit line
-// that lands the move. Problems holds each failure after every text was
+// keeps although they no longer name what they named, each file that cites
+// the spec and is left as written with why (Held), the scoped test run each
+// Go package the move rewrote owes before its commit (Owed), and the commit
+// line that lands the move. Problems holds each failure after every text was
 // published, such as a derived artifact the move could not remove; the move
 // is on disk all the same, and the commit line lands it.
 type Report struct {
@@ -25,6 +28,8 @@ type Report struct {
 	Rows     []string `json:"rows"`
 	Written  []string `json:"written"`
 	Kept     []string `json:"kept"`
+	Held     []string `json:"held"`
+	Owed     []string `json:"owed"`
 	Problems []string `json:"problems"`
 	Commit   string   `json:"commit"`
 }
@@ -43,8 +48,32 @@ func (m *move) report() Report {
 	if kept == nil {
 		kept = []string{}
 	}
-	return Report{From: m.from, To: m.to, Rows: rows, Written: written, Kept: kept,
-		Problems: []string{}, Commit: commitLine(m.from, m.to, written[1:])}
+	held := make([]string, 0, len(m.held))
+	for _, file := range m.held {
+		held = append(held, file.path+": "+file.why)
+	}
+	owed := owedTests(written[1:])
+	return Report{From: m.from, To: m.to, Rows: rows, Written: written, Kept: kept, Held: held, Owed: owed,
+		Problems: []string{}, Commit: commitLine(m.from, m.to, written[1:], len(owed) > 0)}
+}
+
+// owedTests answers the scoped test run of each package directory that holds
+// a Go file among citers, in path order. A Go citer carries the citation in a
+// `// Design:` or `// Related:` header, and the commit gate asks a commit
+// that changes Go for the test evidence of its packages, as it asks any other.
+func owedTests(citers []string) []string {
+	owed := []string{}
+	for _, citer := range citers {
+		if !strings.HasSuffix(citer, ".go") {
+			continue
+		}
+		run := "./le test unit pkg path " + shellWord("./"+path.Dir(citer)+"/")
+		if !slices.Contains(owed, run) {
+			owed = append(owed, run)
+		}
+	}
+	slices.Sort(owed)
+	return owed
 }
 
 // Text renders the move and the command that lands it.
@@ -64,8 +93,20 @@ func (r Report) Text() string {
 			tb.Str("  ").Str(reference).Byte('\n')
 		}
 	}
+	if len(r.Held) > 0 {
+		tb.Str("files that cite the spec, left as written:\n")
+		for _, file := range r.Held {
+			tb.Str("  ").Str(file).Byte('\n')
+		}
+	}
 	for _, problem := range r.Problems {
 		tb.Str("problem after the write: ").Str(problem).Byte('\n')
+	}
+	if len(r.Owed) > 0 {
+		tb.Str("the move rewrote Go headers, so the commit owes these test runs first:\n")
+		for _, run := range r.Owed {
+			tb.Str("  ").Str(run).Byte('\n')
+		}
 	}
 	// Until the commit lands, both copies are on disk, and every command that
 	// lists the specs (spec status, claim, citation) refuses the tree with
@@ -81,16 +122,22 @@ func (r Report) Text() string {
 }
 
 // commitLine answers the ./le commit create line that lands the move: the new
-// spec, the removal of the old one, and each citing file, with no test owed
-// because a relocation changes prose only.
-func commitLine(from, to string, citers []string) string {
+// spec, the removal of the old one, and each citing file. A move that rewrote
+// prose only owes no test, and the line says so; one that rewrote a Go file
+// (carriesGo) owes its packages' test evidence like any other Go commit, so
+// its line claims nothing and the commit gate asks for that evidence. The Go
+// headers land with the move rather than after it, so no commit leaves one
+// naming a path the move removed.
+func commitLine(from, to string, citers []string, carriesGo bool) string {
 	var tb textbuf.Buffer
 	tb.Str(`./le commit create subject "`).Str(subject(from, to)).Str(`" file `).Str(shellWord(to)).
 		Str(" remove ").Str(shellWord(from))
 	for _, citer := range citers {
 		tb.Str(" file ").Str(shellWord(citer))
 	}
-	tb.Str(` no-test "spec relocation, prose only"`)
+	if !carriesGo {
+		tb.Str(` no-test "spec relocation, prose only"`)
+	}
 	return tb.String()
 }
 

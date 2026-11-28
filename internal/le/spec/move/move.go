@@ -6,9 +6,10 @@
 
 // Package specmove re-files a spec in another queue directory. It writes the
 // spec at the same file name under the new directory, re-points every tracked
-// citation of the old path, and answers the commit that lands the move. It
-// runs in process, so a spec too large for one Write tool call moves too, and
-// nothing is copied through an agent's context. Every text it writes passes
+// citation of the old path outside the files it never rewrites (unrewritten,
+// and the snapshots a manifest pins), and answers the commit that lands the
+// move. It runs in process, so a spec too large for one Write tool call moves
+// too, and nothing is copied through an agent's context. Every text it writes passes
 // specstatus.Relocated first, the rule the write hooks and the commit gate ask,
 // so the move it prepares is one those gates read as a relocation.
 package specmove
@@ -31,6 +32,8 @@ import (
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/internal/le/derived"
+	doccheck "github.com/ze-software/ze/internal/le/doc/check"
+	"github.com/ze-software/ze/internal/le/doc/linecitation"
 	"github.com/ze-software/ze/internal/le/gitenv"
 	speccitation "github.com/ze-software/ze/internal/le/spec/citation"
 	specpath "github.com/ze-software/ze/internal/le/spec/path"
@@ -73,6 +76,9 @@ type move struct {
 	kept  []string
 	// edits holds the moved spec first, then each citing file in path order.
 	edits []edit
+	// held holds each file that cites the spec and that the move leaves as
+	// written (unrewritten), in path order.
+	held []heldBack
 }
 
 // Move re-files the spec request names inside the checkout at root and
@@ -138,6 +144,13 @@ func prepare(root string, request Request) (*move, error) {
 		if candidate == from {
 			return false
 		}
+		// A path outside every current queue is never where a spec is filed,
+		// whatever HEAD holds there (a spec left at the plan/ root, say):
+		// Relocated refuses a citation re-pointed at one, so such a citation
+		// is kept as written and reported rather than failing the move.
+		if !specpath.IsSpec(candidate) {
+			return false
+		}
 		return head[candidate]
 	}
 	moving := citation{from: from, to: to, citer: from, placed: to, filed: filed}
@@ -148,7 +161,7 @@ func prepare(root string, request Request) (*move, error) {
 	}
 	prepared := &move{from: from, to: to, rerun: rerun(from, dir, request), rows: rows,
 		kept: moving.keptReferences, edits: []edit{{path: to, text: moved, mode: mode}}}
-	citers, err := citersOf(root, from)
+	citers, held, err := citersOf(root, from)
 	if err != nil {
 		return nil, err
 	}
@@ -157,7 +170,27 @@ func prepare(root string, request Request) (*move, error) {
 			return nil, err
 		}
 	}
+	for _, file := range held {
+		if err := prepared.holdBack(root, file, filed); err != nil {
+			return nil, err
+		}
+	}
 	return prepared, nil
+}
+
+// holdBack records file, which the move leaves as written, when it cites the
+// moved spec, so the report names each citation of the old path that stays.
+func (m *move) holdBack(root string, file heldBack, filed func(string) bool) error {
+	text, _, err := readText(root, file.path)
+	if err != nil {
+		return err
+	}
+	rewrite := citation{from: m.from, to: m.to, citer: file.path, placed: file.path, filed: filed}
+	if rewrite.recite(text) == text {
+		return nil
+	}
+	m.held = append(m.held, file)
+	return nil
 }
 
 // addCiter re-points the citations of the moved spec in the tracked file at
@@ -284,46 +317,22 @@ func shellWords(files []string) string {
 const invalidateWait = 10 * time.Second
 
 // invalidateDerived removes every untracked artifact of artifacts that a
-// written file feeds, as the post-write hook does after a Write or an Edit
-// tool call: the move's writes reach no such hook, and an artifact left in
-// place would describe specs where they no longer are. It answers each
-// artifact it could not remove. A tracked artifact is never removed, because
-// git would read the removal as a deletion another session's commit could
-// carry.
+// written file feeds, through derived.Invalidate, the removal the post-write
+// hook asks after a Write or an Edit tool call: the move's writes reach no
+// such hook, and an artifact left in place would describe specs where they no
+// longer are. It answers each artifact left in place, a tracked one included,
+// which is never removed, because git would read the removal as a deletion
+// another session's commit could carry.
 func invalidateDerived(root string, edits []edit, artifacts []derived.Artifact) []string {
-	var problems []string
-	for _, artifact := range artifacts {
-		if !slices.ContainsFunc(edits, func(change edit) bool { return artifact.Feeds(root, change.path) }) {
-			continue
-		}
-		if tracked(root, artifact.Path) {
-			continue
-		}
-		err := artifact.Remove(root, time.Now().Add(invalidateWait))
-		if err == nil {
-			continue
-		}
-		// An artifact nobody has built yet is already what the removal makes it.
-		if errors.Is(err, fs.ErrNotExist) {
-			continue
-		}
-		problems = append(problems, opererr.Wrap(err, "spec move left the derived artifact "+artifact.Path+" in place",
-			"it was built from the tree before the move, so it describes specs where they no longer are",
-			"rm -r "+shellWord(artifact.Path)).Error())
+	written := make([]string, 0, len(edits))
+	for _, change := range edits {
+		written = append(written, change.path)
 	}
-	return problems
-}
-
-// tracked reports whether git's index holds path. The false arm authorizes a
-// removal, so a git that cannot answer reads as tracked, and nothing is
-// removed: the same reading as the post-write hook's own check.
-func tracked(root, path string) bool {
-	listed, err := gitQuery(root, "ls-files", "--", path)
-	// refuse-by-default: guards invalidateDerived -- an unanswered index question must not authorize a removal
-	if err != nil {
-		return true
-	}
-	return strings.TrimSpace(listed) != ""
+	// The move cannot be asked again once it has written, so the step a
+	// refusal names is the removal itself, once its cause is gone.
+	outcome := derived.Invalidate(root, written, artifacts, invalidateWait,
+		func(artifact string) string { return "run rm -r " + shellWord(artifact) })
+	return outcome.Refused
 }
 
 // octal answers the permission bits of mode as chmod reads them.
@@ -547,6 +556,17 @@ func refileRows(text, from, dir string, request Request) (string, error) {
 				"the Release reason row is one cell of the metadata table, and either would break the table",
 				rerun(from, dir, flattened))
 		}
+		// The write hook refuses a line-number citation in a Release reason row
+		// a relocation rewrites (writeLineCitation), and the move writes past
+		// that hook, so it asks the same rule.
+		if cited := linecitation.Find(reason); len(cited) > 0 {
+			stripped := request
+			stripped.Reason = linecitation.Strip(reason)
+			return "", opererr.New("spec move: the reason cites a line number: "+strings.Join(cited, ", "),
+				"a line number goes stale with the next edit above it, so prose cites the file and the symbol,"+
+					" and the write hook refuses the same citation in a Release reason row",
+				rerun(from, dir, stripped))
+		}
 		if len(reason) > reasonOctetsMax {
 			return "", opererr.New("spec move: the reason is longer than "+strconv.Itoa(reasonOctetsMax)+" characters",
 				"the Release reason row is one cell a reader takes in at a glance, and the spec's own prose"+
@@ -595,19 +615,59 @@ func notRelocation(file, to string) error {
 		"grep -n "+shellWord(path.Base(to))+" "+shellWord(file))
 }
 
+// heldBack is one tracked file that names the spec and that the move leaves
+// as written, and why.
+type heldBack struct {
+	path, why string
+}
+
+// unrewritten is each class of tracked file the move never rewrites, though
+// it may cite the spec, each told by a marker the file itself carries, and
+// why. A file pinned by a snapshot manifest is the one class a registry
+// declares instead (doccheck.SnapshotPinned), and citersOf asks it too.
+var unrewritten = [...]struct {
+	holds func(name string) bool
+	why   string
+}{
+	{
+		holds: func(name string) bool { return strings.HasSuffix(name, "_test.go") },
+		why:   "a Go test, whose spec path is a fixture its assertions read: its author changes it with the test",
+	},
+	{
+		holds: func(name string) bool { return slices.Contains(strings.Split(path.Dir(name), "/"), "testdata") },
+		why:   "under testdata, a golden or fixture a test compares byte for byte",
+	},
+	{
+		holds: func(name string) bool { return strings.HasSuffix(name, ".patch") || strings.HasSuffix(name, ".diff") },
+		why:   "a patch, recorded against the bytes it applies to, which a rewrite stops applying",
+	},
+}
+
+// snapshotWhy is why a file a snapshot manifest pins is left as written.
+const snapshotWhy = "a frozen snapshot its manifest pins by digest, which a rewrite would make disagree with that digest"
+
 // citersOf answers every tracked text file, other than the spec itself, that
-// holds the spec's file name, in path order. git grep searches exactly the
-// tracked files git ls-files lists, as they stand in the working tree, and
-// recite then keeps only the matches of the reference expression that name
-// the spec. The citation baseline lists targets already gone, and a derived
-// artifact is rebuilt from its sources, so neither is rewritten.
-func citersOf(root, from string) ([]string, error) {
+// holds the spec's file name, in path order, and apart from them each such
+// file of a class the move never rewrites (unrewritten, and the files a
+// snapshot manifest pins). git grep searches exactly the tracked files git
+// ls-files lists, as they stand in the working tree, and recite then keeps
+// only the matches of the reference expression that name the spec. The
+// citation baseline lists targets already gone, and a derived artifact is
+// rebuilt from its sources, so neither is rewritten or reported.
+func citersOf(root, from string) ([]string, []heldBack, error) {
 	listing, err := gitQuery(root, "grep", "-l", "-z", "-I", "-F", "-e", path.Base(from), "--")
 	if err != nil {
-		return nil, opererr.Wrap(err, "spec move cannot list the files that cite "+from,
+		return nil, nil, opererr.Wrap(err, "spec move cannot list the files that cite "+from,
 			"each citation of the old path is re-pointed in the same move", "git grep -l -F "+path.Base(from))
 	}
+	pinned, err := doccheck.SnapshotPinned(root)
+	if err != nil {
+		return nil, nil, opererr.Wrap(err, "spec move cannot read the snapshot manifests",
+			"a file a manifest pins is left as written, so the move needs to know which those are",
+			"./le doc check retired-commands")
+	}
 	var citers []string
+	var held []heldBack
 	for name := range strings.SplitSeq(listing, "\x00") {
 		if name == "" {
 			continue
@@ -623,15 +683,34 @@ func citersOf(root, from string) ([]string, error) {
 		}
 		regular, err := regularFile(root, name)
 		if err != nil {
-			return nil, opererr.Wrap(err, "spec move cannot read "+name, "it cites "+from, "ls -l "+name)
+			return nil, nil, opererr.Wrap(err, "spec move cannot read "+name, "it cites "+from, "ls -l "+name)
 		}
 		if !regular {
+			continue
+		}
+		if why := heldBackWhy(name, pinned); why != "" {
+			held = append(held, heldBack{path: name, why: why})
 			continue
 		}
 		citers = append(citers, name)
 	}
 	slices.Sort(citers)
-	return citers, nil
+	slices.SortFunc(held, func(left, right heldBack) int { return strings.Compare(left.path, right.path) })
+	return citers, held, nil
+}
+
+// heldBackWhy answers why the move leaves name as written, and "" when it
+// rewrites name.
+func heldBackWhy(name string, pinned func(string) bool) string {
+	if pinned(name) {
+		return snapshotWhy
+	}
+	for _, class := range &unrewritten {
+		if class.holds(name) {
+			return class.why
+		}
+	}
+	return ""
 }
 
 // derivedArtifact reports whether name is a registered derived artifact or a

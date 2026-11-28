@@ -2,7 +2,6 @@
 package hookruntime
 
 import (
-	"bytes"
 	stdcontext "context"
 	"errors"
 	"fmt"
@@ -391,40 +390,6 @@ func postBoundary(ctx context) *verdict {
 	return nil
 }
 
-// tracked answers whether git holds path in its index, relative to root.
-//
-// The false arm AUTHORIZES A DELETION, so the two ways of not knowing are told
-// apart rather than lumped together. A tree with no `.git` has no index, so
-// nothing in it is tracked and the honest answer is FALSE: that is the ordinary
-// case for a throwaway checkout, and answering true there would stop the hook
-// working at all. Any OTHER failure means this process could not look, and a
-// question it cannot answer must not read as permission to delete, so it
-// answers TRUE and the caller removes nothing.
-func tracked(root, path string) bool {
-	// A tree that is not a git checkout holds no index, so nothing in it is
-	// tracked and the question is answered without forking git. A worktree
-	// carries .git as a FILE rather than a directory, so this stats both.
-	//
-	// ABSENT is the only error that means "no index". Any other one means this
-	// process could not look, and the false arm of this function AUTHORIZES A
-	// DELETION, so an unreadable checkout reads as tracked.
-	if _, err := os.Stat(filepath.Join(root, ".git")); err != nil {
-		return !errors.Is(err, os.ErrNotExist)
-	}
-	timeout, cancel := stdcontext.WithTimeout(stdcontext.Background(), gitTimeout)
-	defer cancel()
-	// `ls-files` exits zero whether or not it matched, and prints the path only
-	// when the index holds it, so the OUTPUT is the answer and the exit code
-	// reports whether git ran at all. `--error-unmatch` would conflate the two.
-	command := exec.CommandContext(timeout, "git", "ls-files", "--", path) //nolint:gosec // path is a registered artifact path, and -- ends the option list
-	command.Dir = root
-	listed, err := command.Output()
-	if err != nil {
-		return true
-	}
-	return len(bytes.TrimSpace(listed)) != 0
-}
-
 // ze point: principles/directives/a-wrong-value-must-not-look-like-a-right-one
 // postInvalidateDerived removes every derived artifact the written file feeds.
 //
@@ -462,69 +427,18 @@ func postInvalidateDerived(ctx context) *verdict {
 // invalidateFed is postInvalidateDerived over a given set of artifacts and
 // lock wait (invalidateLockWait, bash.go), so a test can drive the removal
 // against a rebuild it controls and a lock it holds. written is relative to
-// root, in slash form.
+// root, in slash form. The removal is derived.Invalidate, the one the spec
+// move asks too; this half only words its outcome as the hook's verdict.
 func invalidateFed(root, written string, artifacts []derived.Artifact, wait time.Duration) *verdict {
-	// Every artifact is judged, and a refusal over one never ends the pass: the
-	// artifacts are independent, so one left in place says nothing about the
-	// ones behind it. Returning from inside this loop left every artifact after
-	// the first refusal present and stale, which is the wrong answer this check
-	// exists to prevent.
-	removed := make([]string, 0, len(artifacts))
-	refused := make([]string, 0, len(artifacts))
-	for _, artifact := range artifacts {
-		if !artifact.Feeds(root, written) {
-			continue
-		}
-		// A TRACKED path is never removed here, whatever the registry says. Git
-		// reads the removal as a deletion to stage, so another session's commit
-		// script would carry it, and this checkout is shared. A registration
-		// whose artifact is still tracked is a migration half done rather than a
-		// license to delete somebody's file (ai/rules/never-destroy-work.md).
-		if tracked(root, artifact.Path) {
-			refused = append(refused, artifact.Path+
-				" is registered as derived and still TRACKED: untrack it, or drop its derived.Register call")
-			continue
-		}
-		err := artifact.Remove(root, time.Now().Add(wait))
-		// Checked before the absence below: a lock path that does not exist
-		// unwraps to ErrNotExist too, and it says nothing about the artifact,
-		// which may still be there and stale. The fix is never to remove the
-		// artifact by hand, which would bypass the lock: saving the edited file
-		// again runs this invalidation again.
-		if lockErr, ok := errors.AsType[*derived.LockError](err); ok {
-			if lockErr.Cause == derived.LockCauseBusy {
-				refused = append(refused, artifact.Path+" is stale and was not removed: another session"+
-					" is rebuilding or removing a derived artifact and still held the lock after "+wait.String()+"."+
-					"\n  A grep of it reads the tree from before this edit. Save "+written+
-					" again once that session is done, which removes it.")
-				continue
-			}
-			// lockErr.Error() carries the fix on its last line, so it comes
-			// last and nothing is printed after it.
-			refused = append(refused, artifact.Path+" is stale and was not removed."+
-				"\n  Without the lock the removal could cut through another session's rebuild."+
-				"\n  After the fix below, save "+written+" again, which removes it."+
-				"\n  Cause: "+strings.ReplaceAll(lockErr.Error(), "\n", "\n  "))
-			continue
-		}
-		if errors.Is(err, os.ErrNotExist) {
-			continue
-		}
-		if err != nil {
-			// A removal that failed leaves a file describing the tree from
-			// before this write, which a later grep reads as current. The
-			// author is told here rather than by the wrong answer later.
-			refused = append(refused, artifact.Path+" is stale and could not be removed: "+err.Error())
-			continue
-		}
-		removed = append(removed, artifact.Path)
-	}
-
-	if len(refused) == 0 {
-		if len(removed) == 0 {
+	// Saving the edited file again runs this invalidation again, so that is
+	// the step a refusal names.
+	outcome := derived.Invalidate(root, []string{written}, artifacts, wait,
+		func(string) string { return "save " + written + " again" })
+	if len(outcome.Refused) == 0 {
+		if len(outcome.Removed) == 0 {
 			return nil
 		}
-		return &verdict{0, dim + "derived: removed " + strings.Join(removed, ", ") +
+		return &verdict{0, dim + "derived: removed " + strings.Join(outcome.Removed, ", ") +
 			" (rebuilt when a command names one)" + reset}
 	}
 	// One verdict carries both halves. An author told only about the refusal
@@ -538,9 +452,9 @@ func invalidateFed(root, written string, artifacts []derived.Artifact, wait time
 	// already landed, so code 2 here refuses nothing. The removed line comes
 	// first, so a refusal's fix stays the last line of the message.
 	message := ""
-	if len(removed) != 0 {
-		message = dim + "derived: removed " + strings.Join(removed, ", ") + reset + "\n"
+	if len(outcome.Removed) != 0 {
+		message = dim + "derived: removed " + strings.Join(outcome.Removed, ", ") + reset + "\n"
 	}
-	message += yellow + bold + "⚠ derived: " + strings.Join(refused, "\n  ") + reset
+	message += yellow + bold + "⚠ derived: " + strings.Join(outcome.Refused, "\n  ") + reset
 	return &verdict{2, message}
 }

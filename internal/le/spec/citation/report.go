@@ -20,9 +20,13 @@ type SourceLocation struct {
 }
 
 // DanglingFinding identifies an active spec citation whose target is absent.
+// Replacement is the closed citation that may stand in its place
+// (specpath.ClosedCitation) when a commit closed the spec and deleted the
+// file, and empty otherwise.
 type DanglingFinding struct {
-	Citer  DocumentLocation `json:"citer"`
-	Target string           `json:"target-path"`
+	Citer       DocumentLocation `json:"citer"`
+	Target      string           `json:"target-path"`
+	Replacement string           `json:"replacement,omitempty"`
 }
 
 // DriftFinding identifies a citation whose neighboring token is absent from
@@ -58,6 +62,9 @@ func (r Report) Text() string {
 			tb.Str("  ").Str(finding.Citer.Path).Byte(':').Int(int64(finding.Citer.Line)).
 				Str(": references ").Str(finding.Target).
 				Str(" which is absent on disk (not in baseline)\n")
+			if finding.Replacement != "" {
+				tb.Str("    the spec was closed; replace the path and its backticks with: ").Str(finding.Replacement).Byte('\n')
+			}
 		}
 		tb.Byte('\n').Int(int64(len(r.Dangling))).
 			Str(" dangling reference(s). Either fix the citing reference,").

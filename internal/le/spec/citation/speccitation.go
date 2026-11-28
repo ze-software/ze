@@ -6,6 +6,8 @@
 package speccitation
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -13,10 +15,12 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 	"unicode"
 	"unicode/utf8"
 
 	specpath "github.com/ze-software/ze/internal/le/spec/path"
+	specstatus "github.com/ze-software/ze/internal/le/spec/status"
 )
 
 // BaselinePath is the citation baseline: the spec targets already gone that
@@ -102,6 +106,14 @@ func scanRepository(root string, repository *os.Root) (Report, error) {
 			return report, err
 		}
 		report.Dangling = append(report.Dangling, findings...)
+	}
+	history, err := gitCheckout(root)
+	if err != nil {
+		return report, err
+	}
+	closures := closureReplacements{root: root, found: map[string]string{}, history: history}
+	for index := range report.Dangling {
+		report.Dangling[index].Replacement = closures.of(report.Dangling[index].Target)
 	}
 
 	sources := make(map[string]sourceFile)
@@ -223,6 +235,61 @@ func danglingInSpec(repository *os.Root, relative string, baseline map[string]st
 		}
 	}
 	return findings, nil
+}
+
+// closureLookupTimeout bounds the git reads that find one target's closing
+// commit.
+const closureLookupTimeout = 30 * time.Second
+
+// closureReplacements finds, once per target, the closed citation that
+// repairs a dangling path (specpath.ClosedCitation), from the checkout's
+// history at root. history is false for a root that is not the top of a git
+// checkout, whose git reads would answer for a repository around it. It is
+// not safe for concurrent use.
+type closureReplacements struct {
+	root    string
+	found   map[string]string
+	history bool
+}
+
+// gitCheckout reports whether root is the top of a git checkout: it holds
+// .git, a directory or, in a linked worktree, a file. A .git that cannot be
+// inspected is an error.
+func gitCheckout(root string) (bool, error) {
+	_, err := os.Lstat(filepath.Join(root, ".git"))
+	if errors.Is(err, os.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("inspect %s for its git history: %w", root, err)
+	}
+	return true, nil
+}
+
+// of answers the closed citation that may replace target, as the relocation
+// rule accepts it: the latest commit that deleted target closed the spec, and
+// HEAD files no spec of its file name (specstatus.ClosingCommit). It answers
+// "" when no such commit exists, when root has no history, and when git
+// cannot answer: the replacement is advice beside the finding, which stands
+// either way.
+func (c closureReplacements) of(target string) string {
+	if !c.history {
+		return ""
+	}
+	if replacement, seen := c.found[target]; seen {
+		return replacement
+	}
+	timeout, cancel := context.WithTimeout(context.Background(), closureLookupTimeout)
+	defer cancel()
+	replacement := ""
+	commit, found, err := specstatus.ClosingCommit(timeout, c.root, "HEAD", target)
+	if err == nil {
+		if found {
+			replacement = specpath.ClosedCitation(target, commit)
+		}
+	}
+	c.found[target] = replacement
+	return replacement
 }
 
 func driftInDocument(repository *os.Root, relative string, sources map[string]sourceFile) ([]DriftFinding, error) {

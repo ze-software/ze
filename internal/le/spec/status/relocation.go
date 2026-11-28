@@ -2,6 +2,8 @@
 // Related: specstatus.go -- metaSpan and rowField, the metadata table the re-filing rows sit in
 // Related: ../path/specpath.go -- ReferenceExpression and Cited, what a citation of a spec is and the path it names
 // Related: ../path/closure.go -- relocatedSpecs, the same move read from a commit's file population
+// Related: ../path/closedcitation.go -- ClosedCitation, the form that may replace the path of a closed spec
+// Related: closedcitation.go -- ClosedIn, the git reads a caller's Closed check makes
 
 package specstatus
 
@@ -14,9 +16,17 @@ import (
 	specpath "github.com/ze-software/ze/internal/le/spec/path"
 )
 
-// specReference matches a spec's path as prose cites it, from the checkout
-// root or relative to the citing file (specpath.Cited resolves the second).
-var specReference = regexp.MustCompile(specpath.ReferenceExpression())
+// specCitation matches one citation of a spec on a line: a closed citation
+// (specpath.ClosedCitation), or a spec's path as prose cites it, from the
+// checkout root or relative to the citing file (specpath.Cited resolves the
+// second). The closed form comes first and holds no slash, so the two never
+// overlap.
+var specCitation = regexp.MustCompile(specpath.ClosedCitationExpression() + `|` + specpath.ReferenceExpression())
+
+// Closed answers whether commit closed the spec once filed at target, and
+// deleted it, as the asker can see the repository: specstatus.ClosedIn over
+// the asker's HEAD. A check that cannot answer answers false.
+type Closed func(target, commit string) bool
 
 // refiledFields are the metadata rows a move between buckets rewrites: where
 // the work ranks in its new queue, and why it belongs there.
@@ -126,7 +136,10 @@ func refiledCell(row, value string) string {
 // The two texts hold the same number of lines, and every line that differs is
 // one of two kinds. A citation line differs only in the spec paths it cites:
 // each rewritten path names the same spec file as before, at a current bucket
-// path holds confirms. A rewritten path may be relative: it is read from file,
+// path holds confirms, or is replaced by the closed citation of that spec
+// (specpath.ClosedCitation) when holds files nothing at the path and closed,
+// the caller's git check, confirms the named commit deleted it. With no closed
+// check the replacement is an edit. A rewritten path may be relative: it is read from file,
 // the root-relative path after is written at (specpath.Cited), so a citation
 // written as ../features/spec-x.md is judged as the path it names. A citation
 // a line keeps unchanged is not judged, even in a text that moves: what it
@@ -142,7 +155,17 @@ func refiledCell(row, value string) string {
 // change lands. Each caller reads the side it can see: the working tree for a
 // hook, the commit's population for the commit gate. The rows are the only
 // prose a relocation adds, so a caller that judges added prose judges them.
-func Relocated(before, after, file string, moves bool, holds func(path string) bool) (rows []string, only bool) {
+//
+// closed is the caller's check of a closed citation, at most one. It is
+// optional so le spec move, which never writes one, passes none.
+func Relocated(before, after, file string, moves bool, holds func(path string) bool, closed ...Closed) (rows []string, only bool) {
+	if len(closed) > 1 {
+		panic("BUG: specstatus.Relocated: more than one closed-citation check")
+	}
+	var closing Closed
+	if len(closed) == 1 {
+		closing = closed[0]
+	}
 	old := strings.Split(before, "\n")
 	proposed := strings.Split(after, "\n")
 	if len(old) != len(proposed) {
@@ -161,7 +184,7 @@ func Relocated(before, after, file string, moves bool, holds func(path string) b
 			continue
 		}
 		differing++
-		if recited(line, written, file, holds) {
+		if recited(line, written, file, holds, closing) {
 			continue
 		}
 		if index < first {
@@ -204,27 +227,123 @@ func refiledRow(row, written string) bool {
 }
 
 // recited reports whether written, a line of the text at file, is line with
-// nothing changed but the bucket of the specs it cites: the text around the
-// citations is equal, and each citation is refiled. A line that cites no spec
-// has no citation to re-file, so any difference in it is an edit.
-func recited(line, written, file string, holds func(path string) bool) bool {
-	cited := specReference.FindAllStringIndex(line, -1)
-	rewritten := specReference.FindAllStringIndex(written, -1)
+// nothing changed but where the specs it cites are filed: the text around the
+// citations is equal, and each citation is refiled, or, when closing is
+// given, replaced by the closed citation of a closed spec. A line that cites
+// no spec has no citation to re-file, so any difference in it is an edit.
+func recited(line, written, file string, holds func(path string) bool, closing Closed) bool {
+	cited := citations(line)
+	rewritten := citations(written)
 	if len(cited) != len(rewritten) {
 		return false
 	}
 	from, to := 0, 0
 	for index, span := range cited {
 		other := rewritten[index]
-		if line[from:span[0]] != written[to:other[0]] {
+		before := line[from:span[0]]
+		if before != written[to:other[0]] {
 			return false
 		}
-		if !refiled(line[span[0]:span[1]], written[other[0]:other[1]], file, holds) {
+		citation, replacement := line[span[0]:span[1]], written[other[0]:other[1]]
+		if !recitation(citation, replacement, file, holds, closing, linkTarget(before)) {
 			return false
 		}
 		from, to = span[1], other[1]
 	}
 	return line[from:] == written[to:]
+}
+
+// citations answers the span of every citation of a spec on line, in order.
+// A path quoted in backticks of its own spans its backticks too, so that the
+// closed citation, which carries its own, can replace it with the text around
+// it unchanged. A backtick another span already took is not taken again.
+func citations(line string) [][]int {
+	spans := specCitation.FindAllStringIndex(line, -1)
+	taken := 0
+	for _, span := range spans {
+		if line[span[0]] == '`' {
+			taken = span[1]
+			continue
+		}
+		if span[0] > taken {
+			if span[1] < len(line) {
+				if line[span[0]-1] == '`' {
+					if line[span[1]] == '`' {
+						span[0]--
+						span[1]++
+					}
+				}
+			}
+		}
+		taken = span[1]
+	}
+	return spans
+}
+
+// linkTarget reports whether a citation that follows before is the target of
+// a Markdown link, where the closed citation would break the link.
+func linkTarget(before string) bool { return strings.HasSuffix(before, "](") }
+
+// recitation reports whether replacement, a citation of the text at file, may
+// stand where citation stood: the same citation, the same path quoted the same
+// way and refiled, or the closed citation of the spec citation names.
+func recitation(citation, replacement, file string, holds func(path string) bool, closing Closed, linked bool) bool {
+	if citation == replacement {
+		return true
+	}
+	if _, closed := specpath.ClosedCommit(citation); closed {
+		// A closed citation turned into a path, or into another commit, is
+		// an edit: the closure it records is a fact of the design's history.
+		return false
+	}
+	cited, quoted := unquoted(citation)
+	if commit, closed := specpath.ClosedCommit(replacement); closed {
+		if linked {
+			return false
+		}
+		return closedReplacement(cited, replacement, commit, file, holds, closing)
+	}
+	rewritten, requoted := unquoted(replacement)
+	if quoted != requoted {
+		return false
+	}
+	return refiled(cited, rewritten, file, holds)
+}
+
+// unquoted answers a citation's path without the backticks that quote it,
+// and whether it had them.
+func unquoted(citation string) (cited string, quoted bool) {
+	if len(citation) > 1 {
+		if strings.HasPrefix(citation, "`") {
+			if strings.HasSuffix(citation, "`") {
+				return citation[1 : len(citation)-1], true
+			}
+		}
+	}
+	return citation, false
+}
+
+// closedReplacement reports whether replacement, the closed citation naming
+// commit, is how the text at file may now cite the spec cited names: it is
+// the form specpath.ClosedCitation writes for that spec and that commit, no
+// spec is filed at the path, and closing confirms the commit deleted it.
+func closedReplacement(cited, replacement, commit, file string, holds func(path string) bool, closing Closed) bool {
+	// refuse-by-default: guards Relocated -- a caller that passes no closed
+	// check cannot prove the closure, so the replacement is judged as an edit.
+	if closing == nil {
+		return false
+	}
+	target, isCitation := specpath.Cited(file, cited)
+	if !isCitation {
+		return false
+	}
+	if replacement != specpath.ClosedCitation(target, commit) {
+		return false
+	}
+	if holds(target) {
+		return false
+	}
+	return closing(target, commit)
 }
 
 // refiled reports whether to, as the text at file cites it, is where the spec

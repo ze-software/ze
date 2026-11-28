@@ -559,7 +559,10 @@ and the `Rebuild`, so a session that waited for a peer reuses the peer's build.
 waits for a rebuild in flight. Four callers take it. The materialize hook
 (`preMaterializeDerived`) and `EnsureAll` take it through `Artifact.Ensure`.
 The invalidation hook (`postInvalidateDerived`) takes it through
-`Artifact.Remove`. The commands that write a registered artifact directly
+`Artifact.Remove`, inside `derived.Invalidate`, the one removal pass the hook
+and `./le spec move` both ask: each caller passes the written paths and the
+step its own writer takes to remove an artifact left in place, and words the
+outcome for its own surface. The commands that write a registered artifact directly
 (`./le rfc update`, `./le doc index update`, `./le repo package-map update` and
 `./le spec roadmap update`) wrap their generator in `derived.WithLock`. The
 command takes it, never the generator, because `Ensure` already holds the lock
@@ -589,6 +592,7 @@ files.
 <!-- source: internal/le/derived/lock.go -- LockPath, lock, WithLock, Artifact.Ensure, Artifact.Remove, LockError, LockError.Operator -->
 <!-- source: internal/le/filelock/filelock.go -- Open, Hold -->
 <!-- source: internal/le/hookruntime/bash.go -- preMaterializeDerived, materializeNamed, materializeRefusal -->
+<!-- source: internal/le/derived/invalidate.go -- Invalidate, Tracked -->
 <!-- source: internal/le/hookruntime/postwrite.go -- postInvalidateDerived, invalidateFed -->
 
 A directory is also the case where PRESENT and WHOLE are different questions. A

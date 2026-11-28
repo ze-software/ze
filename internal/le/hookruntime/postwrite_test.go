@@ -20,6 +20,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ze-software/ze/internal/le/derived"
 	docindex "github.com/ze-software/ze/internal/le/doc/index"
 	leexec "github.com/ze-software/ze/internal/le/exec"
 	"github.com/ze-software/ze/internal/le/job"
@@ -209,7 +210,7 @@ func TestRemovingAPackageHeaderStillInvalidatesTheMap(t *testing.T) {
 // TestTrackedFailsClosedWhenTheCheckoutCannotBeRead drives the guard's own
 // error path.
 //
-// tracked answers a question whose false arm AUTHORIZES A DELETION, so an
+// derived.Tracked answers a question whose false arm AUTHORIZES A DELETION, so an
 // unreadable checkout must read as tracked. Answering false for any stat error
 // means a checkout this process cannot look into licenses the removal of a file
 // git may well be holding.
@@ -226,13 +227,13 @@ func TestTrackedFailsClosedWhenTheCheckoutCannotBeRead(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = os.Chmod(root, 0o750) })
 
-	if !tracked(root, "ai/PACKAGE-MAP.md") {
+	if !derived.Tracked(root, "ai/PACKAGE-MAP.md") {
 		t.Error("a checkout that cannot be read answered 'not tracked', which authorizes a deletion")
 	}
 }
 
 // gitInitFixture makes the fixture tree a git checkout holding one artifact in
-// its index. The index is what `tracked` reads, so a fixture that only creates
+// its index. The index is what `derived.Tracked` reads, so a fixture that only creates
 // .git would answer the opposite of what this test is about.
 func gitInitFixture(t *testing.T, root string) {
 	t.Helper()
