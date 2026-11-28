@@ -2,12 +2,14 @@
 
 ### Every command starts with its verb
 
-`show`, `clear`, `monitor`, `request`, `set`, and `delete` are the six verbs. The
-words after the verb are the YANG path. A bare form with no verb is not in the
+Registered operational commands start with a verb. For example, `show`
+reads state, `create` adds a runtime resource, and `send` transmits a message.
+The words after the verb follow the command's declared path. A bare form with no verb is not in the
 command tree, and the dispatcher answers `unknown command` for it. `daemon
 reload` is now `request reload`, `daemon status` is `show status`, `daemon quit`
 is `request halt`, `daemon shutdown` is `request shutdown`, and `bgp summary` is
 `show bgp`.
+<!-- source: internal/component/command/verbs.go -- Verbs -->
 
 `stop`, `restart`, and `reboot` retain their bare SSH exec spelling as controls.
 The adapter sends their canonical `request shutdown`, `request restart` and

@@ -11,7 +11,7 @@
 | Components | internal/component/command/pipe.go, internal/component/cli/client/main.go, internal/component/cli/model_keys.go |
 | Real-path tests | test/ui/cli-format-default.ci, test/parse/cli-format-default-valid.ci, test/parse/cli-format-default-invalid.ci |
 | Docs | docs/features/formatting.md |
-| Doc review | 2026-10-07: the format enum in ze-hub-conf.yang carries text, table, json, yaml and ndjson; pipe.go reads ze.cli.format and the configured default |
+| Doc review | 2026-11-28: The hub YANG declares five persistent formats. `handleSetCLIFormat`, `configuredDefault` and `commandWithFormat` preserve the session override and an explicit pipe's precedence. |
 | Defect review | 2026-10-07: no open spec or journal row found naming the default output format |
 
 ## Description
