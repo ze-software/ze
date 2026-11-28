@@ -716,7 +716,8 @@ one, and the doctor run reports a store it could not open on its own
 ### VPP dataplane
 
 Detection works on both the Linux kernel dataplane and the VPP DPDK dataplane.
-VPP is planned after the first release, which ships the kernel dataplane only.
+VPP works, but it is not supported in the first release, which supports only
+the Linux kernel data plane.
 The VPP iface backend populates `InterfaceInfo.Stats` from VPP's stats segment,
 so `rate.go` computes RxPps/RxBps identically for both dataplanes. No
 VPP-specific detector code is needed.

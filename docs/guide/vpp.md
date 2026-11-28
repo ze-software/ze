@@ -1,8 +1,7 @@
 # VPP Data Plane
 
-**Release:** VPP is planned after the first release. The first release
-forwards packets through the Linux kernel, and VPP is not a supported data
-plane in it. The VPP code this page describes is in the tree and is built
+**Release:** VPP works, but it is not supported in the first release, which
+supports only the Linux kernel data plane. The VPP code this page describes is in the tree and is built
 only with the `ze_vpp` tag, so you can try it, but it is not ready for
 production use.
 <!-- source: feature-gates.txt -- ze_vpp -->

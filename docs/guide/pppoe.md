@@ -118,8 +118,9 @@ Discovery runs only when `enabled` is true and the block lists at least one
 Named access interfaces use the session provider registered for `interface
 backend`. The default `kernel` provider uses kernel PPP sessions. A build
 without the selected provider refuses the access-interface paths before apply;
-the VPP provider requires the `ze_vpp` build tag. VPP is planned after the
-first release, which ships the kernel provider only. With that provider installed,
+the VPP provider requires the `ze_vpp` build tag. VPP works, but it is not
+supported in the first release, which supports only the kernel provider. With
+the VPP provider installed,
 VPP access also requires `vpp enabled true` and `vpp lcp enabled true` so the
 control frames have a Linux device paired with the VPP interface.
 A `pppoe` block with no access interface remains valid under VPP. This check

@@ -4960,8 +4960,8 @@ The L2TP peer actions require `xl2tpd`, `pppd`, `/dev/ppp`, `iproute2`, and
 PPPoL2TP kernel support.
 
 The real-VPP runs, `./le test deployment vpp` and `./le test deployment
-vpp-iface`, are not first-release evidence: the first release ships the kernel
-dataplane, and VPP is post-release. They join the release evidence with the
+vpp-iface`, are not first-release evidence: VPP works, but it is not supported
+in the first release, which supports only the Linux kernel data plane. They join the release evidence with the
 release that ships Ze's VPP
 (`plan/post-release/features/spec-vpp-embedded-runtime.md`, AC-23).
 
