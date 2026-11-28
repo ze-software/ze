@@ -63,7 +63,7 @@ external plugin processes decode.
 ### Related Specs
 - [ ] `plan/post-release/engineering/spec-dataplane-seams-0-umbrella.md` - the parent, finding F-3
 - [ ] `spec-fib-depth` - **in-progress, owns FIB programming depth.** Read its current state before starting. Its own header warns that its Current Behavior table is stale
-- [ ] `plan/release/fixes/spec-dataplane-seams-2-backend-typed-index.md` - if the field carries an interface index rather than a name, it inherits that spec's problem
+- [ ] `plan/post-release/features/spec-dataplane-seams-2-backend-typed-index.md` - if the field carries an interface index rather than a name, it inherits that spec's problem
 
 **Key insights:** (minimal context to resume after compaction)
 - There appear to be two route-programming paths. Establish their relationship before treating the missing field as a defect.

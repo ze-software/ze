@@ -63,7 +63,7 @@ and child 4 still requires the design decision recorded below.
 | # | Spec | Size | Coordinates with |
 |---|------|------|------------------|
 | 1 | `plan/post-release/engineering/spec-dataplane-seams-1-route-type-numbering.md` | small | - |
-| 2 | `plan/release/fixes/spec-dataplane-seams-2-backend-typed-index.md` | medium | the static-interface-nexthops ruling, `docs/architecture/iface/logical-name-resolution.md` |
+| 2 | `plan/post-release/features/spec-dataplane-seams-2-backend-typed-index.md` | medium | the static-interface-nexthops ruling, `docs/architecture/iface/logical-name-resolution.md` |
 | 3 | `plan/post-release/engineering/spec-dataplane-seams-3-route-egress-interface.md` | research first, may cancel | `spec-fib-depth` (in-progress) |
 | 4 | `plan/post-release/engineering/spec-dataplane-seams-4-control-packet-rx.md` | design only | `spec-cp-survival-0-umbrella` (closed) |
 | 5 | `plan/post-release/features/spec-dataplane-seams-5-copp-non-tcp.md` | medium | `spec-cp-survival-0-umbrella` (closed; owned copp) |
@@ -227,7 +227,7 @@ and child 4 still requires the design decision recorded below.
 
 ## Files to Create
 - `plan/post-release/engineering/spec-dataplane-seams-1-route-type-numbering.md` - child 1
-- `plan/release/fixes/spec-dataplane-seams-2-backend-typed-index.md` - child 2
+- `plan/post-release/features/spec-dataplane-seams-2-backend-typed-index.md` - child 2
 - `plan/post-release/engineering/spec-dataplane-seams-3-route-egress-interface.md` - child 3
 - `plan/post-release/engineering/spec-dataplane-seams-4-control-packet-rx.md` - child 4
 - `plan/post-release/features/spec-dataplane-seams-5-copp-non-tcp.md` - child 5
@@ -267,7 +267,7 @@ and child 4 still requires the design decision recorded below.
 | 13 | Route metadata keys added/changed? | Yes | `docs/architecture/meta/README.md` - child 3 adds a field to the route payload |
 | 14 | Prometheus counters added/changed? | N-A | Children answer this |
 | 15 | Registered plugin, event type, send type, command, capability, or inventory changed? | N-A | No registration changes |
-| 16 | Any changed source file referenced by existing doc source anchors? | Yes | Grep `docs/` for anchors on `sysrib/events/events.go`, `iface/backend.go`, `iface/iface.go`, `copp/translate.go` before each child lands |
+| 16 | Any changed source file referenced by existing doc source anchors? | Yes | Grep `docs/` for anchors on `internal/component/sysrib/events/events.go`, `internal/component/iface/backend.go`, `internal/component/iface/iface.go`, `internal/plugins/copp/translate.go` before each child lands |
 | 17 | Existing docs show config/CLI/API examples for this area? | Yes | Check `docs/` route-payload and interface-backend examples before children 2 and 3 land |
 
 ## Implementation Steps
