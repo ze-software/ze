@@ -27,15 +27,15 @@ This ownership split preserves the original obligations and evidence. Migration 
 
 | Scope | Current owner |
 |---|---|
-| All listed RFC5036 requirements for DU/unconditional receive and NH.13 behavior, including their response encoders and Hop Count receive addendum. | `plan/release/fixes/spec-ldp-label-request-path.md` |
+| All listed RFC5036 requirements for DU/unconditional receive and NH.13 behavior, including their response encoders and Hop Count receive addendum. | `plan/post-release/features/spec-ldp-label-request-path.md` |
 | Optional DoD selection and mode-specific origination; no ownership of unconditional or DU receive requirements. | `plan/post-release/features/spec-ldp-downstream-on-demand-mode.md` |
 
 ## Work Not Done
 
 | Scope | Current owner |
 |---|---|
-| All listed RFC5036 requirements for DU/unconditional receive and NH.13 behavior, including their response encoders and Hop Count receive addendum. | `plan/release/fixes/spec-ldp-label-request-path.md` |
+| All listed RFC5036 requirements for DU/unconditional receive and NH.13 behavior, including their response encoders and Hop Count receive addendum. | `plan/post-release/features/spec-ldp-label-request-path.md` |
 
 ## Provenance and retained evidence
 
-Split from `plan/release/fixes/spec-ldp-label-request-path.md` during the approved release-organization migration. The complete original planning record, requirements, decisions, risks, implementation narrative and evidence are retained under Historical planning record in `plan/release/fixes/spec-ldp-label-request-path.md`. This child claims no new test result or completion.
+Split from `plan/post-release/features/spec-ldp-label-request-path.md` during the approved release-organization migration. The complete original planning record, requirements, decisions, risks, implementation narrative and evidence are retained under Historical planning record in `plan/post-release/features/spec-ldp-label-request-path.md`. This child claims no new test result or completion.

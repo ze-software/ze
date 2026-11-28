@@ -3,8 +3,8 @@
 | Field | Value |
 |-------|-------|
 | Status | skeleton |
-| Priority | P1 |
-| Release reason | Already accepted one-to-one backup configuration must not silently promise protection the engine does not provide. |
+| Priority | P3 |
+| Release reason | RSVP-TE ships Experimental in the first release under the owner's scope rule, so this is post-release work. |
 | Depends | mpls-4-rsvp-te-fast-reroute (facility backup), mpls-3-rsvp-te (closed), mpls-1-kernel (closed) (inherited from the combined spec) |
 | Phase | - |
 | Handoff | - |
@@ -39,7 +39,7 @@ The 2026-10-22 portfolio split changes planning ownership only. Status, existing
 | Work | Implementation owner |
 |------|----------------------|
 | Original AC-1 through AC-5, DETOUR codec, signaling, merging, failover and reoptimization | `plan/post-release/features/spec-mpls-9-rsvp-te-one-to-one-backup.md` |
-| Current one-to-one acceptance and protection-report fidelity; no silent successful unsupported setting | `plan/release/fixes/spec-rsvp-te-one-to-one-config-fidelity.md` |
+| Current one-to-one acceptance and protection-report fidelity; no silent successful unsupported setting | `plan/post-release/features/spec-rsvp-te-one-to-one-config-fidelity.md` |
 
 Work assigned to `plan/post-release/features/spec-mpls-9-rsvp-te-one-to-one-backup.md` is not performed or closed by this spec. Shared mechanisms are reused, not independently reimplemented. No feature is declared complete by the release repair or validation disposition.
 

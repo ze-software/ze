@@ -3,8 +3,8 @@
 | Field | Value |
 |-------|-------|
 | Status | skeleton |
-| Priority | P1 |
-| Release reason | RFC 5036 expressly requires Label Request processing in shipped Downstream Unsolicited mode; optional full DoD operation is split out. |
+| Priority | P3 |
+| Release reason | LDP ships Experimental in the first release under the owner's scope rule, so this is post-release work. |
 | Scope | protocol |
 | Depends | - |
 | Phase | - |
@@ -29,7 +29,7 @@ This ownership split preserves the original obligations and evidence. Migration 
 
 | Scope | Current owner |
 |---|---|
-| All listed RFC5036 requirements for DU/unconditional receive and NH.13 behavior, including their response encoders and Hop Count receive addendum. | `plan/release/fixes/spec-ldp-label-request-path.md` |
+| All listed RFC5036 requirements for DU/unconditional receive and NH.13 behavior, including their response encoders and Hop Count receive addendum. | `plan/post-release/features/spec-ldp-label-request-path.md` |
 | Optional DoD selection and mode-specific origination; no ownership of unconditional or DU receive requirements. | `plan/post-release/features/spec-ldp-downstream-on-demand-mode.md` |
 
 ## Work Not Done

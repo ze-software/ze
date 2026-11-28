@@ -3,8 +3,8 @@
 | Field | Value |
 |-------|-------|
 | Status | skeleton |
-| Priority | P1 |
-| Release reason | Separate required received-capability handling and refusal applicability from the optional capability-advertisement feature; a missing sender does not itself waive receive obligations. |
+| Priority | P3 |
+| Release reason | LDP ships Experimental in the first release under the owner's scope rule, so this is post-release work. |
 | Scope | protocol |
 | Depends | - |
 | Phase | - |
