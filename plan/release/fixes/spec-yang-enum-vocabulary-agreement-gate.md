@@ -9,13 +9,30 @@
 | Release reason | Shipped YANG enumerations and the Go vocabularies that parse them disagree in both directions (`environment/log/backend` omits `kmsg`, `add-path/direction` has dead arm `receive/send`, `diag` capture raw `protocol` omits `bfd`), and the existing enumeration gate misses extra Go values and all 2-value enums. These are defects in shipped config/command surfaces, so they belong before the first release. |
 | RFC gaps | - |
 | Depends | Split on 2026-11-26 from `plan/release/fixes/spec-yang-single-source-of-truth.md` per owner decision T-1 (2026-11-24: Piece F lands independently of Piece E). Siblings: Piece D `plan/release/fixes/spec-yang-command-arguments-by-leaf-name.md`, Piece E `plan/release/fixes/spec-yang-single-source-of-truth.md`. `software-version/mode` runtime enforcement is owned by `plan/release/fixes/spec-software-version-mode-implements-two-of-four.md`. |
-| Phase | 4/4, validating the implementation and reviewing the replacement tests |
+| Phase | 4/4, focused Linux acceptance passed. Wider verification repairs approved on 2026-11-28. |
 | Handoff | - |
 | Design tier | development tier |
 | Implementation tier | development tier |
 | Updated | 2026-11-28 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
+
+## Blocker
+
+On 2026-11-28 Thomas chose “Expand the work to repair the wider failures before closing”. The results below are the starting point for those repairs. Keep the implementation on branch `yang-enum-agreement-b53463c3` and test its commits on the Linux development server.
+
+| Linux verification | Result and remaining evidence |
+|--------------------|-------------------------------|
+| Focused product checks at `9e75315d6e` | All five focused packages passed, covering enum declaration shapes, drift in the live schema, logging startup and descriptor sharing, ADD-PATH and capture. Full diagnostics command, BGP YANG and hub YANG packages also passed. |
+| Full BGP reactor and config packages | 57 top-level reactor tests and three config tests failed. Every failing name reproduced on the unchanged base `00c5565ad9`. Representative failures involve undeclared BGP RIB read and CLI messages on the bus, config tests for retired attach/process syntax, and an expected plugin CA diagnostic where Ze now names the bus. |
+| Functional validation | The live `log-backend-kmsg` case passed 80 of 80 iterations. The parser child-binary regression, `bus-implied-offline` and the live `diag-capture` plugin case passed. The full parse run had 528 passes, two skips and one failure. `test/parse/redistribute-tag-filter.ci:135` expects `invalid uint32`. The actual diagnostic identified the policy path and the allowed range 0..4294967295. The same case failed on the same missing text at base `00c5565ad9`. Adding the kmsg case moved redistribution from case 419 to case 420. |
+| Enumeration and CLI grammar | At `5f956c6b18` the shipped-tree check included every explicit mapping and returned `enumeration: OK`. CLI grammar and the `core-diagnostics` feature report passed. |
+| Feature declarations | At `dda9afad5b`, the global feature gate refused 118 declarations. All 118 appeared among the 122 refusals at base `00c5565ad9`. The gate accepted `core-diagnostics`, `packet-capture-and-decode`, `system-readiness` and `tech-support-bundle`, the four declarations reviewed with this change. |
+| Documentation | The documentation check reported a 100-character summary for `ze-policy-conf`'s `next-hop/auto` and unrelated stale source anchors. The link check reported broken references in 18 files outside the spec's original file list. |
+
+The full enumeration package passed at `dda9afad5b`. The scoped linter reported 51 distinct findings in enumeration, reactor, config and slogutil across its Linux configurations. At `f80a057336` the entire config package passed, as did the repaired redistribution parser case and the YANG help contract. Commit `8d23bf1dca` carries the reviewed reactor changes for 42 baseline failures. The wider verification and final review remain open.
+
+Thomas also requested delivery of the archive credentials and Looking Glass/gNMI login identity P0 fixes. Archive Pruning and Graceful Listener Migration are Experimental while their P0 fixes are open. Commit `f80a057336` records the maturity changes. The two P0 specs own their designs and acceptance criteria.
 
 ## Task
 
@@ -236,8 +253,8 @@ once it lands, `softver.go` can annotate its mode switch under this gate as well
 ### Assumptions
 | ID | Assumption | Basis (file/doc/user statement) | If wrong | Validated by | Status |
 |----|-----------|--------------------------------|----------|--------------|--------|
-| A-1 | Every YANG enum leaf path in `yang.DefaultLoader()` has a deterministic `<module>/<path>` key | `corpus.go:319-327` already walks sorted modules and sorted `entry.Dir` children | Duplicate or unstable paths across augments | Unit test `TestEveryYANGEnumMappingAgrees` over the full loaded model | unvalidated |
-| A-2 | `show capture` (structured) handles only `l2tp` and `bgp`, while `show capture raw` handles `l2tp`, `bgp`, and `bfd` | Verified by reading `internal/plugins/diag/cmd/capture.go` (lines 21, 47, 49) and `capture_raw.go` (lines 48, 76, 103) | Adding `bfd` to structured `capture` would accept a value with no handler | Unit test + `capture_raw_test.go` | unvalidated |
+| A-1 | Every YANG enum leaf path in `yang.DefaultLoader()` has a deterministic `<module>/<path>` key | `corpus.go:319-327` already walks sorted modules and sorted `entry.Dir` children | Duplicate or unstable paths across augments | `TestEveryYANGEnumMappingAgrees` and `TestShippedYANGMappingsDetectSchemaDrift` over the loaded model | confirmed |
+| A-2 | `show capture` (structured) handles only `l2tp` and `bgp`, while `show capture raw` handles `l2tp`, `bgp`, and `bfd` | `captureProtocols` and `captureRawProtocols` in `internal/plugins/diag/cmd/capture_common.go` | Adding `bfd` to structured `capture` would accept a value with no handler | `TestDiagCaptureRawProtocolAcceptsBFD` and `TestDiagCapturePeerCannotSelectProtocol` | confirmed |
 
 ### Risks
 | ID | Risk | Early signal | Mitigation / fallback |
@@ -438,7 +455,7 @@ none
 ### Security Review Checklist
 | Check | What to look for |
 |-------|-----------------|
-| Input validation | YANG enum leaves reject any value outside the declared set before reaching `slogutil` or `diag` handlers |
+| Input validation | `ValidateLeafValue` checks config enum membership before the loader publishes the setting. `ValidateArgs` calls `ValidateArgString` on a named protocol before dispatch. `TestDiagCaptureRawProtocolAcceptsBFD` also requires an unknown named protocol to fail validation. |
 
 ### Failure Routing
 
@@ -470,6 +487,95 @@ Moved here on 2026-11-26 from `plan/release/fixes/spec-yang-single-source-of-tru
 - Migrating the remaining 76 `// enumeration: gated by TestX` annotations in unrelated packages to `// enumeration: yang <path>` and retiring `gated by TestX` is homed in `plan/post-release/engineering/spec-yang-enum-gated-marker-migration.md`; this spec migrates the owned reactor, `slogutil`, and `diag` (`capture_raw.go:21`) sites and keeps `gated by TestX` accepted during transition.
 - `software-version/mode` runtime enforcement (`require`/`refuse`) is owned by `plan/release/fixes/spec-software-version-mode-implements-two-of-four.md`.
 
+## Implementation Summary
+
+### What Was Implemented
+
+The enumeration check now compares each marked Go declaration with the values of its named YANG leaf. It reports the missing and extra values separately. A change confined to YANG can produce a finding in an unchanged Go file. Ten declarations in the BGP reactor, logging and diagnostics packages use the check.
+
+The logging schema now offers `kmsg`. Both ADD-PATH direction leaves use the same three-value type. Raw capture accepts a BFD selector and reports a missing BFD provider on start. Structured capture still offers BGP and L2TP.
+
+### Bugs Found/Fixed
+
+| Problem | Repair and regression |
+|---------|-----------------------|
+| The gate missed a missing and an extra value in the same two-value vocabulary. | `checkMappings` compares both sets. `TestEveryYANGEnumMappingAgrees` requires both differences at the mapped switch. |
+| An inherited initializer in a local const block could resolve an earlier spelling in the wrong scope. | `enumConstants.evaluate` uses the declarations in scope at the inheriting spec. `TestYANGVocabularyShapes` requires both `ab` and `abb` in the local fixture. |
+| A peer named `bgp` could override an explicit L2TP capture request. | `HandleShowCapture` reads named arguments separately from positional protocol selectors. `TestDiagCapturePeerCannotSelectProtocol` exercises both forms and a peer-only request. |
+| Concurrent logger initialization could open the kernel log more than once. | `openKmsg` shares the first successful open. `TestOpenKmsgRetriesAndSharesFile` checks a failed open, recovery, and 16 simultaneous callers using the same file. |
+| The offline bus parse fixture used a timeout its runner refused. A child fixture could also fail to find the selected Ze binary. | `5022d857cb` preserves the fixture's assertions and sets deadlines on the commands. `5f956c6b18` gives both parse paths the selected executables and records setup errors on the affected cases. The child-binary regression and the live bus fixture both passed on Linux. |
+
+### Documentation Updates
+
+`65ef48e660` updates the logging guide and the environment block reference. `62064aaa64` updates the schema design page, packet capture architecture, production diagnostics guide, feature declaration and release note. The source anchors and remaining documentation checks appear under Documentation Verified below.
+
+### Deviations from Plan
+
+The feature declaration uses the accepted scope value `complete` and retains its Experimental level. The gate's constant evaluator and mapped-declaration scanner live in separate files beside the existing enumeration scanner. The loader and gate keep their existing package boundaries. Linux acceptance also reached the offline bus fixture and its runner.
+
+## Mistake Log
+
+| Kind | What happened | What was true instead | How discovered | Action |
+|------|---------------|-----------------------|----------------|--------|
+| approach | Reusing an earlier initializer also reused its identifier bindings. | A local declaration can enter scope between two const specifications. | Source review traced the missing second value. | Resolve each inherited initializer at its own declaration and exercise it in the gate fixture. |
+| approach | The decoded capture handler classified every word as a possible protocol. | A named peer can spell a protocol. | Source review traced a named L2TP request with peer `bgp`. | Read the bound leaf and retain shorthand through positional tokens. |
+
+## Implementation Audit
+
+### Requirements from Task
+
+| Requirement | Status | Location | Notes |
+|-------------|--------|----------|-------|
+| Compare mapped vocabularies in both directions for every enum size | Implemented | `yang_mapping.go:41`, `checkMappings` | Focused Linux enumeration cases passed. The shipped-tree gate returned `enumeration: OK`. |
+| Permit kernel logging through the config file | Implemented | `ze-hub-conf.yang:96`, `slogutil.go:326` | Startup publishes `kmsg`. CLI validation and readback passed 80 of 80 iterations. |
+| Remove the unused ADD-PATH spelling and the reactor's duplicate set tests | Implemented | `config_capabilities.go:498`, `parseAddPathDirection` | Both direction leaves use the same typedef. Behavioral assertions remain in the reactor. |
+| Expose BFD raw capture and retain the structured protocol set | Implemented | `capture_raw.go:32`, `capture.go:13` | The two protocol maps name different schema leaves. |
+
+### Acceptance Criteria
+
+| AC ID | Status | Demonstrated By | Notes |
+|-------|--------|-----------------|-------|
+| AC-1 | Focused Linux checks passed | `TestEveryYANGEnumMappingAgrees`, `TestYANGVocabularyShapes`, `TestSchemaOnlyChangeChecksEveryExplicitMapping` | Positive, missing, extra, unresolved and schema-only cases. |
+| AC-2 | Focused Linux checks passed | `TestYANGVocabularyShapes`, `TestYANGVocabularyIndexIncludesSingletonLeaf` | Missing or non-enum paths and an unattached directive produce findings. |
+| AC-3 | Passed on Linux | `TestStartupAppliesKmsgLogBackend`, `TestLogBackendLeafMatchesSlogutil`, `log-backend-kmsg` | The CLI fixture passed 80 of 80 iterations. |
+| AC-4 | Focused Linux checks passed | `TestAddPathDirectionRejectsReceiveSend` | The three accepted directions produce the expected modes. `receive/send` produces `AddPathNone`. |
+| AC-5 | Capture behavior, grammar and the diagnostics feature report passed | `TestDiagCaptureRawProtocolAcceptsBFD`, `TestCaptureRawActionsMatchTheModel`, `TestDiagCapturePeerCannotSelectProtocol`, live `diag-capture` | The four affected feature declarations cleared the gate. Each of the 118 remaining refusals also appears on the base. |
+| AC-6 | Shipped-site drift test and gate passed on Linux | `TestShippedYANGMappingsDetectSchemaDrift`, `./le arch enumeration check` | Injected drift reached the ten mapped declarations. At `5f956c6b18` the shipped tree returned `enumeration: OK`. |
+| AC-7 | Focused Linux kmsg checks passed | `TestOpenKmsgRetriesAndSharesFile` | A temporary file exercises the concurrent success path and permits a write/read check. |
+
+### Tests from TDD Plan
+
+| Test | Status | Location | Notes |
+|------|--------|----------|-------|
+| `TestEveryYANGEnumMappingAgrees` | Implemented | `internal/le/arch/enumeration/yang_mapping_test.go:12` | Uses the real model and a mapped two-value switch. Shape and marker cases live in `yang_vocabulary_test.go`. |
+| `TestLogBackendLeafMatchesSlogutil` | Implemented | `internal/component/config/log_backend_yang_test.go:55` | Compares the entire runtime set with the model. |
+| `TestAddPathDirectionRejectsReceiveSend`, `TestPrefixReconnectModeRoundTripAndRejectsUnset`, `TestSendCommunitySuppressionBehavior` | Implemented | `internal/component/bgp/reactor/yang_enum_agreement_test.go` | Each reads the live model and checks the behavior for each word. |
+| `TestDiagCaptureRawProtocolAcceptsBFD` | Implemented | `internal/plugins/diag/cmd/capture_raw_test.go:26` | Uses modeled argument validation and observes provider activation. |
+| `log-backend-kmsg` | Passed 80 of 80 iterations on Linux | `test/parse/log-backend-kmsg.ci` | Checks the CLI validator's exit and the configured backend in the dump. |
+
+### Files from Plan
+
+| File | Status | Notes |
+|------|--------|-------|
+| `corpus.go`, `enumeration.go`, `report.go`, `yang_mapping_test.go` in `internal/le/arch/enumeration/` | Present | `9e75315d6e` also carries `actions.go`, `yang_constants.go`, `yang_mapping.go`, the fixture matrix and the shipped-site regression. |
+| `internal/component/bgp/yang/ze-bgp-conf.yang` and reactor `config.go`, `config_as_set.go`, `config_capabilities.go`, `peer_forward_facts.go`, `peer_settings.go`, `yang_enum_agreement_test.go` | Present | `9e75315d6e` binds five Go declarations and gives both direction leaves one typedef. |
+| `internal/component/hub/yang/ze-hub-conf.yang`, `internal/core/slogutil/slogutil.go`, `internal/component/config/log_backend_yang_test.go`, `test/parse/log-backend-kmsg.ci` | Present | `65ef48e660` carries the schema, logging implementation and CLI regression. `9e75315d6e` carries the model and startup assertions. |
+| `internal/plugins/diag/yang/ze-diag-cmd.yang` and diagnostic command files `capture_common.go`, `capture.go`, `capture_raw.go`, `capture_raw_test.go`, `capture_raw_yang_test.go` | Present | `9e75315d6e` also adds the structured selector regression in `capture_test.go`. |
+| `features/core-diagnostics.md`, `docs/architecture/config/environment-block.md`, `docs/architecture/config/yang-config-design.md` | Present | The environment changes are in `65ef48e660`, the diagnostics and gate documentation in `62064aaa64`. |
+
+### Audit Summary
+
+All 22 planned modifications and both planned new files exist on the branch. The five-package focused Linux acceptance run and the shipped-tree enumeration gate passed. The Blocker section records the broader results and the checks still open.
+
+## Goal Validation (BLOCKING)
+
+| Goal (from Task) | Evidence Type | Concrete Evidence |
+|------------------|---------------|-------------------|
+| Detect Go and YANG vocabulary drift in either direction | Gate through its normal scanner | The transcript fixture expects both `disabled` missing and `stale-mode` extra. The shipped test introduces one model value at each of nine leaves and identifies all ten affected Go declarations by file, symbol and line. |
+| Configure `kmsg` from a file | Startup and CLI | `TestStartupAppliesKmsgLogBackend` reads the backend published by `LoadConfigForStart`. The live parse fixture validated the file and read back `kmsg` on all 80 iterations. |
+| Accept exactly the supported ADD-PATH directions | Reactor behavior | `TestAddPathDirectionRejectsReceiveSend` checks every model word against its negotiated direction and rejects the obsolete spelling. |
+| Select BFD raw capture alone | Model validation into handler dispatch | With no BFD provider the named start returns an actionable error. With a provider the same validated call starts BFD and returns only `bfd` in the started list. |
+
 ## Work Not Done
 
 | Item | Destination spec |
@@ -490,6 +596,54 @@ Moved here on 2026-11-26 from `plan/release/fixes/spec-yang-single-source-of-tru
 
 | # | Severity | Finding | Location | Fixed by |
 |---|----------|---------|----------|----------|
+| 1 | BLOCKER | Textual substitution in a local const group could resolve an inherited name against the outer scope. | `internal/le/arch/enumeration/yang_constants.go`, `enumConstants.evaluate` | `9e75315d6e`, with the repeated local initializer in `TestYANGVocabularyShapes`. |
+| 2 | ISSUE | A named peer could change the selected protocol in structured capture. | `internal/plugins/diag/cmd/capture.go`, `HandleShowCapture` | `9e75315d6e`, with named, shorthand and peer-only calls in `TestDiagCapturePeerCannotSelectProtocol`. |
+
+## Pre-Commit Verification
+
+### Files Exist (ls)
+
+| File | Exists | Evidence |
+|------|--------|----------|
+| `internal/le/arch/enumeration/yang_mapping_test.go` | Yes | `ls -l` found the 930-byte tracked test. It calls `fixtureFindings` on the transcript fixture. |
+| `test/parse/log-backend-kmsg.ci` | Yes | `ls -l` found the 673-byte live fixture. Commit `65ef48e660` added it. |
+
+### AC Verified (grep/test)
+
+| AC ID | Claim | Fresh Evidence |
+|-------|-------|----------------|
+| AC-1 | Compare only the vocabulary expressions in each marked unit. | `vocabularyExpressions` at `yang_mapping.go:200` selects case labels, map keys, list elements and const declarations. `checkMappings` publishes both set differences. |
+| AC-2 | A bad path or unattached marker names its fault and how to correct it. | `target` at `yang_mapping.go:106` resolves the AST unit. `checkMappings` emits `KindMarker` for a missing unit or a path absent from the enum index. |
+| AC-3 | The schema, setting and writer agree on `kmsg`. | `ze-hub-conf.yang:96` declares the backend. `ApplyLogConfig` publishes it and `writerForBackend` selects `openKmsg`. The two logging markers are on the backend constants and `validBackends`. |
+| AC-4 | Both ADD-PATH leaves take the same three directions. | `ze-bgp-conf.yang:1183` and `ze-bgp-conf.yang:1210` use `add-path-direction`. `parseAddPathDirection` at `config_capabilities.go:498` reads the same three words. |
+| AC-5 | BFD is selectable independently for raw capture. | `captureRawProtocols` includes BFD and `captureProtocols` contains BGP and L2TP. `captureRawStart` checks the BFD provider. The feature declaration uses scope `complete` and level `experimental`. |
+| AC-6 | All five reactor vocabularies use model mappings and retain behavioral coverage. | `TestShippedYANGMappingsDetectSchemaDrift` at `yang_shipped_test.go:18` identifies the actual declarations. The reactor tests check masks, direction modes and reconnect round trips. The shipped-tree gate passed at `5f956c6b18`. |
+| AC-7 | A failed device open permits a later retry, and successful callers share the open file. | `openKmsg` at `slogutil.go:352` checks and updates the cached file under one mutex. `TestOpenKmsgRetriesAndSharesFile` compares pointers and reads a payload back through a temporary file. |
+
+### Wiring Verified (end-to-end)
+
+| Entry Point | .ci File or wiring test | Verified |
+|-------------|--------------------------|----------|
+| `archenumeration.Check` | `TestEveryYANGEnumMappingAgrees` | The real registered transcript leaf is compared with an intentionally changed Go switch. The test requires the file, leaf and both differing words. |
+| File containing `backend kmsg` | `test/parse/log-backend-kmsg.ci` | The fixture invokes `ze config validate` and `ze cli` and checks JSON readback. All 80 iterations passed. |
+| `show capture raw action start protocol bfd` | `TestDiagCaptureRawProtocolAcceptsBFD` | `PathToArgDefs` supplies the registered model. `ValidateArgs` rejects an unknown selector and passes the BFD request into the handler. |
+
+### Assumptions Resolved
+
+| ID | Final Status | Evidence |
+|----|--------------|----------|
+| A-1 | confirmed | `yangEnumerations` sorts modules and `collectEnums` walks sorted children using the full path from each module root. `TestShippedYANGMappingsDetectSchemaDrift` looks up nine distinct live leaves by those paths. |
+| A-2 | confirmed | Both protocol leaves and lookup maps distinguish raw BFD from decoded BGP and L2TP. The focused Linux run covered validation and named dispatch. |
+
+### Documentation Verified
+
+| Documentation claim or category | Source evidence | Verified |
+|---------------------------------|-----------------|----------|
+| Config and logging guide | `docs/architecture/config/environment-block.md` and `docs/guide/logging.md` reference `ze-hub-conf.yang` and `openKmsg`. The fallback occurs specifically when the device open fails. | Source checked |
+| CLI and production diagnostics | `docs/architecture/diagnostics/packet-capture.md`, `docs/guide/production-diagnostics.md` and `features/core-diagnostics.md` describe the protocol sets and the raw BFD start and dump behavior implemented in `capture_common.go` and `capture_raw.go`. | CLI grammar and the diagnostics feature report passed. At `dda9afad5b` the feature gate accepted all four reviewed declarations associated with the guide. |
+| Development gate | `docs/architecture/config/yang-config-design.md` anchors the mapped declaration contract to `yangEnumerations`, `vocabularyExpressions` and `checkMappings`. | Source checked |
+| Wire, SDK, runtime inventory, metrics and comparison | The implementation changes schema values, Go parsing, logging initialization and development checks. The registered commands and protocols, their return types and their metrics stay the same. | Source and changed-file inventory checked |
+| Documentation checks | `./le doc check all` and `./le doc check links` | The first check reported the policy summary length and stale source anchors. The second reported broken links in 18 files. See Blocker for their scope. |
 
 ## Checklist
 
