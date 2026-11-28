@@ -395,14 +395,27 @@ differs is one of these two:
 
 | Line that differs | Accepted when |
 |-------------------|---------------|
-| A line that cites specs | It differs only in spec paths, as `specpath.ReferenceExpression` matches them, and each path names the same file name as before, in a current bucket directory where that spec is filed |
+| A line that cites specs | It differs only in spec paths, as `specpath.ReferenceExpression` matches them, and each rewritten path names the same file name as before, in a current bucket directory where that spec is filed |
 | The `Priority` row or the `Release reason` row of the metadata table | The spec itself moves, and the row names the same field on both sides |
+
+A spec path is written in one of two forms. The root form starts at the
+checkout root (`plan/release/fixes/spec-<name>.md`). The relative form starts with
+`./` or `../` and is read from the file that holds it, as a Markdown link is:
+`../post-release/features/spec-<name>.md` in `plan/release/roadmap.md` names
+`plan/post-release/features/spec-<name>.md`. `specpath.Cited` resolves a rewritten
+path from where the text is written, so a spec that moves can rewrite its own
+relative citations for its new directory, and either form may replace the
+other. A relative path that climbs above the checkout root, or that resolves
+outside every spec directory, current or historical, cites no spec.
 
 Every other difference makes the write an edit, and each gate then judges it
 as it judges any other edit: a `Status` change, a line added or removed, a
-changed word beside a path, a path written relative to the file, or a file
-name the reference expression does not match. A write that leaves a file
-where it is and changes no line re-files nothing, so it is an edit too.
+changed word beside a path, a relative path that resolves to no spec, or a
+file name the reference expression does not match. A write that leaves a file
+where it is and changes no line re-files nothing, so it is an edit too. A
+citation a line keeps unchanged is not judged, even in a spec that moves. A
+relative citation the move leaves pointing at no spec is reported by
+`./le spec citation`, which resolves it the same way.
 
 The base text, and what "filed" means, follow from what the asker can see:
 
@@ -428,11 +441,13 @@ For a recognized relocation the gates do this:
 | `writeSpecReady` | Stands aside | Status cannot differ in a relocation, so a ready spec was ready at the path it leaves |
 | `hookValidateSpec` | Reports nothing | Its checks read sections, the `Status` row and source paths, none of which a relocation changes, so every finding is one the committed text draws |
 | `specMechanismsRefusal` at commit | Does not judge the spec | The same reason as `writeSpecMechanisms` |
-| `writeSpecWIP` | Still judges | A new `in-progress` file is refused, so a spec in progress does not move this way |
+| `writeSpecWIP` | Stands aside | Status cannot differ in a relocation, so an `in-progress` spec was in progress at the path it leaves and takes no new WIP slot, and a spec that was not cannot enter `in-progress` this way |
 | Path, scratch, owner-record and budget checks | Still judge | They judge the path and the caller, which a move does change |
 
 <!-- source: internal/le/spec/status/relocation.go -- Relocated, refiledRow, recited, refiled -->
-<!-- source: internal/le/spec/path/specpath.go -- ReferenceExpression -->
+<!-- source: internal/le/spec/path/specpath.go -- ReferenceExpression, Cited -->
+<!-- source: internal/le/spec/citation/speccitation.go -- danglingInSpec -->
+<!-- source: internal/le/hookruntime/specwip.go -- writeSpecWIP -->
 <!-- source: internal/le/hookruntime/specrelocation.go -- relocated, writeRelocation, landedRelocation, judgeRelocation, relocationBase, committedSpec -->
 <!-- source: internal/le/hookruntime/writeedit.go -- writeLineCitation, writeDesignEvidence -->
 <!-- source: internal/le/hookruntime/specdoors.go -- writeSpecDoorsRead -->
@@ -797,7 +812,7 @@ grep limited to `// Design:` finds only one of the three forms.
 | Gate | Reads |
 |------|-------|
 | `./le doc check links` | `// Design:` lines and tracked path citations |
-| `./le spec citation` (`internal/le/spec/citation`) | Spec-path citations inside current specs, including stale citations of historical locations |
+| `./le spec citation` (`internal/le/spec/citation`) | Spec-path citations inside current specs, written from the checkout root or relative to the citing spec, including stale citations of historical locations |
 | `internal/le/doc/check.CheckLinks` tracked-citation pass | Every tracked path citation, including a target in any current spec category |
 
 ## Work not done

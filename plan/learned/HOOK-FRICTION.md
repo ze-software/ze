@@ -2268,9 +2268,25 @@ queues", holds the tables. Tests:
 `TestSpecMechanismsRefusalSparesARelocatedSpec`.
 
 **Still refused.** A move that changes any other line is an edit, and every
-gate judges it. A spec in `in-progress` does not move this way, because
-`writeSpecWIP` refuses a new `in-progress` file. A citation written relative
-to the citing file is not recognized, so its repair is judged as an edit.
+gate judges it.
+
+**The two gaps the fix left, closed the same day.** `writeSpecWIP` refused
+the move of an `in-progress` spec as a new WIP item, because it did not ask
+`relocated`; it now stands aside like `writeSpecReady`, since a relocation
+cannot change Status. A citation written relative to the citing file (a
+Markdown link such as `../post-release/features/spec-<name>.md` from
+`plan/release/roadmap.md`) did not match `specpath.ReferenceExpression`, so its
+repair was judged as an edit and a stale one went unreported. The expression
+now matches the relative form too, and `specpath.Cited` resolves each match
+from the file that holds it, for both `Relocated` and `./le spec citation`.
+A citation a moved spec keeps unchanged is still not judged by `Relocated`:
+the citation checker reports it once it names no spec. Tests:
+`TestRelocationOfAnInProgressSpecPassesTheWIPGate`,
+`TestCiterRelativePathEditPassesThePreWriteHook`,
+`TestCitedResolvesARelativeReferenceFromTheCitingFile`,
+`TestReferenceExpressionMatchesTheRootAndTheRelativeForm`,
+`TestRelativeCitationIsResolvedFromTheCitingSpec`, and the relative cases of
+`TestRelocatedAcceptsOnlyWhereSpecsAreFiled`.
 
 **General lesson.** A gate that judges a design compares the write with what
 the repository already holds before it reads the result as new work. The

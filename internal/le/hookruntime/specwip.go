@@ -1,5 +1,6 @@
 // Design: docs/contributing/spec-workflow.md -- only locked claims admit new WIP
 // Related: specmechanisms.go -- proposedSpec replays the proposed tool edit
+// Related: specrelocation.go -- relocated, the move this gate stands aside for
 package hookruntime
 
 import (
@@ -15,7 +16,11 @@ import (
 // writeSpecWIP leaves every new in-progress transition to the locked Claim
 // publisher, whether claimed or not. It MUST check before the tool publishes.
 // A spec is found in the checkout it lies in (gatedCheckout), so a spec in a
-// worktree is judged too, never skipped.
+// worktree is judged too, never skipped. A spec written at a new bucket path
+// by a write that only re-files it (ctx.relocated) takes no new WIP slot: a
+// relocation never changes Status, so an in-progress spec was in progress at
+// the path it leaves, and a spec that was not cannot enter in-progress this
+// way.
 func writeSpecWIP(ctx context) *verdict {
 	if !oneOf(ctx.tool, toolWrite, toolEdit, toolMultiEdit) {
 		return nil
@@ -25,6 +30,9 @@ func writeSpecWIP(ctx context) *verdict {
 		return nil
 	}
 	if !specpath.IsSpec(file) {
+		return nil
+	}
+	if _, only := ctx.relocated(); only {
 		return nil
 	}
 	named := checkout.name(file)

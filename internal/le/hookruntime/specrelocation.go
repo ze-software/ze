@@ -4,6 +4,7 @@
 // Related: specdoors.go -- writeSpecDoorsRead, which asks
 // Related: specmechanisms.go -- writeSpecMechanisms, which asks
 // Related: specready.go -- writeSpecReady, which asks
+// Related: specwip.go -- writeSpecWIP, which asks
 // Related: lifecycle.go -- hookValidateSpec, the post-write gate that asks
 package hookruntime
 
@@ -100,12 +101,14 @@ func landedRelocation(root, file, text string) bool {
 	return only
 }
 
-// judgeRelocation asks the one rule (specstatus.Relocated) whether proposed
-// is before with nothing changed but where specs are filed, in the checkout
-// at root. A cited spec is filed at a path when a regular file is there, or,
-// when file itself moves, when the path is file: the write creates it.
+// judgeRelocation asks the one rule (specstatus.Relocated) whether proposed,
+// the text written at file, is before with nothing changed but where specs are
+// filed, in the checkout at root. A citation relative to file is resolved from
+// where file lies. A cited spec is filed at a path when a regular file is
+// there, or, when file itself moves, when the path is file: the write creates
+// it.
 func judgeRelocation(root, file, before, proposed string, moves bool) (rows string, only bool) {
-	rewritten, only := specstatus.Relocated(before, proposed, moves, func(filed string) bool {
+	rewritten, only := specstatus.Relocated(before, proposed, file, moves, func(filed string) bool {
 		if moves {
 			if filed == file {
 				return true

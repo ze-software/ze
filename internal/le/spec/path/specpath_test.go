@@ -8,6 +8,7 @@ package specpath
 import (
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -264,5 +265,54 @@ func TestCategoriesOwnClassificationAndCopies(t *testing.T) {
 	categories[0].Name = "changed"
 	if Categories()[0].Name != Fixes {
 		t.Fatal("caller changed the shared declaration")
+	}
+}
+
+// TestReferenceExpressionMatchesTheRootAndTheRelativeForm pins what a match
+// of the one citation expression is. Method: find every match in lines that
+// cite from the checkout root, relative to the citing file, both at once, and
+// by a bare name or a rootless directory, neither of which cites a path.
+func TestReferenceExpressionMatchesTheRootAndTheRelativeForm(t *testing.T) {
+	expression := regexp.MustCompile(ReferenceExpression())
+	for line, want := range map[string][]string{
+		"see `plan/release/fixes/spec-a.md` first":                          {"plan/release/fixes/spec-a.md"},                           // <!-- doc-links: ignore (a synthetic path in a test fixture; these tests are about dead-path detection, so the paths must not resolve) -->
+		"see [a](../post-release/features/spec-a.md) first":                 {"../post-release/features/spec-a.md"},                     // <!-- doc-links: ignore (a synthetic path in a test fixture; these tests are about dead-path detection, so the paths must not resolve) -->
+		"see [a](./spec-a.md) and [b](../../release/fixes/spec-b.md)":       {"./spec-a.md", "../../release/fixes/spec-b.md"},           // <!-- doc-links: ignore (a synthetic path in a test fixture; these tests are about dead-path detection, so the paths must not resolve) -->
+		"`plan/post-release/engineering/spec-a.md` beside [b](./spec-b.md)": {"plan/post-release/engineering/spec-a.md", "./spec-b.md"}, // <!-- doc-links: ignore (a synthetic path in a test fixture; these tests are about dead-path detection, so the paths must not resolve) -->
+		"spec-a.md, fixes/spec-b.md and ./le spec claim spec-c.md":          nil,
+	} {
+		if got := expression.FindAllString(line, -1); !slices.Equal(got, want) {
+			t.Errorf("matches in %q = %q, want %q", line, got, want)
+		}
+	}
+}
+
+// TestCitedResolvesARelativeReferenceFromTheCitingFile pins Cited, the one
+// resolution every consumer of the expression shares. Method: resolve each
+// form from a spec and from a plan file outside every bucket, and require
+// "no citation" for a path above the root or outside every spec directory.
+func TestCitedResolvesARelativeReferenceFromTheCitingFile(t *testing.T) {
+	cases := []struct {
+		citer, reference, target string
+		cited                    bool
+	}{
+		{"plan/release/fixes/spec-x.md", "plan/post-release/features/spec-a.md", "plan/post-release/features/spec-a.md", true},
+		{"plan/release/fixes/spec-x.md", "./spec-a.md", "plan/release/fixes/spec-a.md", true},
+		{"plan/release/fixes/spec-x.md", "../../post-release/features/spec-a.md", "plan/post-release/features/spec-a.md", true},
+		{"plan/release/roadmap.md", "../post-release/features/spec-a.md", "plan/post-release/features/spec-a.md", true},
+		{"plan/release/roadmap.md", "./fixes/spec-a.md", "plan/release/fixes/spec-a.md", true},
+		{"plan/release/fixes/spec-x.md", "../../spec-a.md", "plan/spec-a.md", true},
+		{"plan/release/fixes/spec-x.md", "../spec-a.md", "", false},
+		{"plan/learned/summary.md", "./spec-a.md", "", false},
+		{"plan/release/fixes/spec-x.md", "../../../../spec-a.md", "", false},
+	}
+	for _, test := range cases {
+		target, cited := Cited(test.citer, test.reference)
+		if target != test.target {
+			t.Errorf("Cited(%q, %q) target = %q, want %q", test.citer, test.reference, target, test.target)
+		}
+		if cited != test.cited {
+			t.Errorf("Cited(%q, %q) cited = %v, want %v", test.citer, test.reference, cited, test.cited)
+		}
 	}
 }

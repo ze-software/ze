@@ -332,3 +332,30 @@ func TestCurrentSpecStillChecksHistoricalReferences(t *testing.T) {
 		}
 	}
 }
+
+// Goal: prove a relative citation is judged as the path it resolves to from
+// the citing spec, the stale one a moved spec keeps unchanged included.
+// Method: scan specs whose relative citations name a present sibling, a
+// present spec in another bucket, an absent spec and a path outside every
+// spec directory, beside a spec moved away from the sibling its unchanged
+// citation names; then baseline the two resolved targets.
+func TestRelativeCitationIsResolvedFromTheCitingSpec(t *testing.T) {
+	files := map[string]string{
+		"plan/post-release/engineering/spec-a.md":  "[b](./spec-b.md), [c](../features/spec-c.md)\n[gone](../../release/fixes/spec-gone.md) and [d](../spec-d.md)\n", // <!-- doc-links: ignore (a synthetic path in a test fixture; these tests are about dead-path detection, so the paths must not resolve) -->
+		"plan/post-release/engineering/spec-b.md":  "No references.\n",
+		"plan/post-release/features/spec-c.md":     "No references.\n",
+		"plan/post-release/features/spec-moved.md": "Follows [b](./spec-b.md).\n", // <!-- doc-links: ignore (a synthetic path in a test fixture; these tests are about dead-path detection, so the paths must not resolve) -->
+	}
+	want := []DanglingFinding{
+		{Citer: DocumentLocation{Path: "plan/post-release/engineering/spec-a.md", Line: 2}, Target: "plan/release/fixes/spec-gone.md"},
+		{Citer: DocumentLocation{Path: "plan/post-release/features/spec-moved.md", Line: 1}, Target: "plan/post-release/features/spec-b.md"},
+	}
+	if report := scanCitationTree(t, files); !reflect.DeepEqual(report.Dangling, want) {
+		t.Fatalf("Dangling = %#v, want %#v", report.Dangling, want)
+	}
+
+	files[baselinePath] = "plan/release/fixes/spec-gone.md\nplan/post-release/features/spec-b.md\n"
+	if report := scanCitationTree(t, files); len(report.Dangling) != 0 {
+		t.Fatalf("Dangling = %#v, want none once the resolved targets are baselined", report.Dangling)
+	}
+}

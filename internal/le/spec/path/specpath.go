@@ -97,12 +97,17 @@ func HistoricalDirs() []string {
 }
 
 // ReferenceExpression answers the regular expression of a spec's path as prose
-// cites it: a recognized directory, current or historical, then the file name.
-// A live text citing an obsolete location must still match, so that the stale
-// citation is reported, or repaired, instead of going unseen. The directories
-// are sorted longest first so the match names the full path. This is the one
-// statement of what a citation of a spec is: the citation checks and the
-// relocation rule (internal/le/spec/status, Relocated) both compile it.
+// cites it, in one of two forms. The root form is a recognized directory,
+// current or historical, then the file name. The relative form is one or more
+// "./" or "../" segments, any directory names, then the file name, as a
+// Markdown link from another plan file writes it. A live text citing an
+// obsolete location must still match, so that the stale citation is reported,
+// or repaired, instead of going unseen. The directories are sorted longest
+// first so the match names the full path. A match is not yet a citation: Cited
+// resolves it against the file it is written in. This is the one statement of
+// what a citation of a spec is: the citation checks and the relocation rule
+// (internal/le/spec/status, Relocated) both compile it, and both resolve what
+// it matches through Cited.
 func ReferenceExpression() string {
 	dirs := HistoricalDirs()
 	slices.SortFunc(dirs, func(left, right string) int { return len(right) - len(left) })
@@ -110,7 +115,30 @@ func ReferenceExpression() string {
 	for _, dir := range dirs {
 		quoted = append(quoted, regexp.QuoteMeta(dir))
 	}
-	return `(?:` + strings.Join(quoted, "|") + `)/` + namePrefix + `[a-z0-9][a-z0-9-]*` + regexp.QuoteMeta(nameSuffix)
+	relative := `(?:\.\.?/)+(?:[a-z0-9][a-z0-9-]*/)*`
+	rooted := `(?:` + strings.Join(quoted, "|") + `)/`
+	return `(?:` + relative + `|` + rooted + `)` + namePrefix + `[a-z0-9][a-z0-9-]*` + regexp.QuoteMeta(nameSuffix)
+}
+
+// Cited answers the spec path, relative to the checkout root, that reference
+// names when the file at citer, root-relative and slash-separated, holds it.
+// reference is a match of ReferenceExpression. A root-form match names itself;
+// a relative-form match, the only form that starts with a dot, is resolved
+// against citer's directory, as a Markdown link is.
+//
+// cited is false when the resolved path climbs above the checkout root or does
+// not lie directly inside a recognized directory, current or historical
+// (HistoricalBucket): such a path names no spec, however its file is named,
+// and the caller MUST then read the match as no citation at all.
+func Cited(citer, reference string) (target string, cited bool) {
+	target = reference
+	if strings.HasPrefix(reference, ".") {
+		target = path.Join(path.Dir(filepath.ToSlash(citer)), reference)
+	}
+	if _, recognized := HistoricalBucket(target); !recognized {
+		return "", false
+	}
+	return target, true
 }
 
 // Dirs answers the bucket directories, slash-relative to the checkout root, in

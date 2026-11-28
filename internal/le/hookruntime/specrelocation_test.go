@@ -8,6 +8,7 @@
 package hookruntime
 
 import (
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -29,14 +30,16 @@ const relocationSpec = "# Spec: widget\n\n" +
 	"## Task\n\n" +
 	"Widget. This spec is " + relocationOldPath + ", and session.go:12 is where the work starts.\n"
 
-// relocationCiter is the committed spec that cites the one that moves. The
-// design-source gate refuses every edit of it: its Files to Modify name a
-// producer the checkout does not hold and git history never deleted.
+// relocationCiter is the committed spec that cites the one that moves, from
+// the checkout root and relative to itself. The design-source gate refuses
+// every edit of it: its Files to Modify name a producer the checkout does not
+// hold and git history never deleted.
 const relocationCiter = "# Spec: citer\n\n" +
 	"| Field | Value |\n|-------|-------|\n" +
 	"| Status | design |\n| Priority | P1 |\n| Updated | 2026-11-19 |\n\n" +
 	"## Task\n\n" +
 	"Citer waits for " + relocationOldPath + " to land.\n\n" +
+	"It also needs [widget](./spec-widget.md).\n\n" + // <!-- doc-links: ignore (a synthetic path in a test fixture; these tests are about dead-path detection, so the paths must not resolve) -->
 	"## Files to Modify\n\n" +
 	"- `cmd/announce/missing.go`\n"
 
@@ -53,8 +56,15 @@ func relocatedSpec() string {
 // the directory the citer's missing producer would lie in.
 func relocationFixture(t *testing.T) string {
 	t.Helper()
+	return relocationFixtureOf(t, relocationSpec)
+}
+
+// relocationFixtureOf is relocationFixture with spec as the committed text of
+// the spec that moves.
+func relocationFixtureOf(t *testing.T, spec string) string {
+	t.Helper()
 	root := t.TempDir()
-	writeFixtureFile(t, root, relocationOldPath, relocationSpec)
+	writeFixtureFile(t, root, relocationOldPath, spec)
 	writeFixtureFile(t, root, relocationCiterPath, relocationCiter)
 	writeFixtureFile(t, root, "cmd/announce/keep.go", "package main\n")
 	derivedDebtGit(t, root, "init", "-q")
@@ -177,5 +187,82 @@ func TestValidateSpecSkipsALandedRelocation(t *testing.T) {
 	}
 	if !strings.Contains(message, "Spec invalid") {
 		t.Fatalf("the validation does not report the edited spec:\n%s", message)
+	}
+}
+
+// TestCiterRelativePathEditPassesThePreWriteHook is the repair of a citation
+// written relative to the citer, which the hooks judged as an edit. Method:
+// the moved spec is written at its new path, then the whole chain judges a
+// subagent's Edit that rewrites the citer's ./spec-widget.md as the path that
+// names the moved spec from where the citer lies; then the same Edit pointed
+// at a bucket holding no such spec, and at a path that resolves to one only
+// from another directory than the citer's.
+func TestCiterRelativePathEditPassesThePreWriteHook(t *testing.T) {
+	root := relocationFixture(t)
+	writeFixtureFile(t, root, relocationNewPath, relocatedSpec())
+	edit := func(t *testing.T, replacement string) (int, string) {
+		t.Helper()
+		code, _, message := runHook(t, root, "pretool-writeedit", relocationPayload(toolEdit, map[string]any{
+			"file_path": relocationCiterPath, "old_string": "(./spec-widget.md)", "new_string": replacement,
+		}))
+		return code, message
+	}
+	if code, message := edit(t, "(../../post-release/features/spec-widget.md)"); code != 0 {
+		t.Fatalf("an Edit that only repairs the relative path of a moved spec was refused (%d):\n%s", code, message)
+	}
+	for name, replacement := range map[string]string{
+		"a bucket with no spec":          "(../../proposals/spec-widget.md)",
+		"a path one directory too short": "(../post-release/features/spec-widget.md)",
+	} {
+		t.Run(name, func(t *testing.T) {
+			code, message := edit(t, replacement)
+			if code != 2 {
+				t.Fatalf("the Edit exited %d, want 2:\n%s", code, message)
+			}
+			if !strings.Contains(message, "cannot establish design source subjects") {
+				t.Fatalf("the refusal is not the design-source gate's, which refuses every edit of this spec:\n%s", message)
+			}
+		})
+	}
+}
+
+// TestRelocationOfAnInProgressSpecPassesTheWIPGate is the move writeSpecWIP
+// refused as a new WIP item. Method: the WIP gate alone (Probe) over a Write
+// of a committed in-progress spec at its new bucket path, re-filed as a move
+// writes it; then its guards: that move with one word of the design changed,
+// the same move of a committed ready spec, whose Status it changes, and an
+// in-progress spec HEAD holds nowhere.
+func TestRelocationOfAnInProgressSpecPassesTheWIPGate(t *testing.T) {
+	inProgress := func(text string) string {
+		return strings.Replace(text, "| Status | ready |", "| Status | in-progress |", 1)
+	}
+	probe := func(t *testing.T, root, file, content string) (int, string) {
+		t.Helper()
+		code, message, found := Probe("writeSpecWIP", Payload{ToolName: toolWrite, ToolInput: map[string]any{
+			"file_path": filepath.Join(root, filepath.FromSlash(file)), "content": content,
+		}}, root)
+		if !found {
+			t.Fatal("no pre-write check is named writeSpecWIP")
+		}
+		return code, message
+	}
+	const claim = "./le spec claim spec-widget.md"
+
+	root := relocationFixtureOf(t, inProgress(relocationSpec))
+	if code, message := probe(t, root, relocationNewPath, inProgress(relocatedSpec())); code != 0 {
+		t.Fatalf("the relocation of an in-progress spec was refused as new WIP (%d):\n%s", code, message)
+	}
+	edited := strings.Replace(inProgress(relocatedSpec()), "Widget. This spec", "Widget, revised. This spec", 1)
+	if code, message := probe(t, root, relocationNewPath, edited); code != 2 || !strings.Contains(message, claim) {
+		t.Fatalf("a move of an in-progress spec that also edits its design = %d, want 2 naming %q:\n%s", code, claim, message)
+	}
+
+	ready := relocationFixture(t)
+	if code, message := probe(t, ready, relocationNewPath, inProgress(relocatedSpec())); code != 2 || !strings.Contains(message, claim) {
+		t.Fatalf("a move that turns a ready spec in-progress = %d, want 2 naming %q:\n%s", code, claim, message)
+	}
+	fresh := strings.ReplaceAll(inProgress(relocatedSpec()), "spec-widget.md", "spec-fresh.md")
+	if code, message := probe(t, root, "plan/post-release/features/spec-fresh.md", fresh); code != 2 || !strings.Contains(message, "./le spec claim spec-fresh.md") {
+		t.Fatalf("a new in-progress spec HEAD holds nowhere = %d, want 2:\n%s", code, message)
 	}
 }

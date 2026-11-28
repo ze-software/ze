@@ -24,10 +24,12 @@ const (
 	planPath     = specpath.Root
 )
 
-// specReferencePattern matches current and historical spec paths. The source
-// population is current-only, but a live spec citing an obsolete location must
-// still report the stale reference rather than silently stop matching it.
-// specpath declares the expression, which the relocation rule compiles too.
+// specReferencePattern matches current and historical spec paths, from the
+// checkout root or relative to the citing spec. The source population is
+// current-only, but a live spec citing an obsolete location must still report
+// the stale reference rather than silently stop matching it. specpath declares
+// the expression, which the relocation rule compiles too, and Cited resolves
+// what it matches.
 var specReferencePattern = regexp.MustCompile(specpath.ReferenceExpression())
 
 var (
@@ -191,7 +193,14 @@ func danglingInSpec(repository *os.Root, relative string, baseline map[string]st
 	}
 	var findings []DanglingFinding
 	for index, line := range lines {
-		for _, target := range specReferencePattern.FindAllString(line, -1) {
+		for _, reference := range specReferencePattern.FindAllString(line, -1) {
+			// A relative reference names the path it resolves to from this
+			// spec, and one that resolves outside every spec directory
+			// cites no spec.
+			target, cited := specpath.Cited(relative, reference)
+			if !cited {
+				continue
+			}
 			if target == relative {
 				continue
 			}

@@ -84,7 +84,7 @@ func specTextUnedited(path, text string, paths, removed []string, sides specpath
 	}
 	filed := specFiled(paths, removed, sides)
 	if present {
-		if _, only := specstatus.Relocated(before, text, false, filed); only {
+		if _, only := specstatus.Relocated(before, text, path, false, filed); only {
 			return true, ""
 		}
 	}
@@ -107,7 +107,7 @@ func specTextUnedited(path, text string, paths, removed []string, sides specpath
 		if filepath.Base(source) != filepath.Base(path) {
 			continue
 		}
-		if _, only := specstatus.Relocated(old, text, true, filed); only {
+		if _, only := specstatus.Relocated(old, text, path, true, filed); only {
 			return true, ""
 		}
 	}
