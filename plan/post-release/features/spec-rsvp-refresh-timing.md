@@ -11,8 +11,8 @@
 |-------|-------|
 | Status | design |
 | Scope | protocol |
-| Priority | P1 |
-| Release reason | Required correctness of shipped configuration, routing or forwarding behavior; existing partial implementations and remaining proof are retained. |
+| Priority | P3 |
+| Release reason | RSVP-TE ships Experimental in the first release under the owner's scope rule, so this is post-release work. |
 | RFC gaps | RFC2205-2-5, RFC2205-3-26, RFC2205-3-27, RFC2205-3-28 |
 | Depends | - |
 | Phase | - |
@@ -477,8 +477,8 @@ none
 
 ## Known Limitations
 - Per-interface `Rdef`, `K`, and `Slew.Max` tuning (RFC 2205 Section 3.7 item 7, non-normative `should`) is not added here; Ze configures `refresh-period` and `refresh-multiplier` at the `rsvp-te` container level and uses RFC 2205's specified `Slew.Max = 0.30`.
-- Incoming-interface exclusion during immediate forwarding (`RFC2205-3-21`) and routing-derived incoming-interface tracking (`RFC2205-3-6`, `RFC2205-3-33`) belong to `plan/pre-release/spec-rsvp-routing-and-interface-integration.md`.
-- RFC 2205 Section 3.5 blockade-state timer (`handleResvErr`, `BlockadeUntil`) is governed by `Kb * R` rather than Section 3.7's state lifetime `L`, and multicast wildcard blockade behavior belongs to `plan/spec-rsvp-multicast-wildcard.md`.
+- Incoming-interface exclusion during immediate forwarding (`RFC2205-3-21`) and routing-derived incoming-interface tracking (`RFC2205-3-6`, `RFC2205-3-33`) belong to `plan/post-release/features/spec-rsvp-routing-and-interface-integration.md`.
+- RFC 2205 Section 3.5 blockade-state timer (`handleResvErr`, `BlockadeUntil`) is governed by `Kb * R` rather than Section 3.7's state lifetime `L`, and multicast wildcard blockade behavior belongs to `plan/post-release/features/spec-rsvp-multicast-wildcard.md`.
 
 ## RFC Documentation (Scope: protocol)
 
@@ -531,4 +531,4 @@ Add `// RFC 2205 Section X.Y: "<quoted requirement>"` above enforcing code.
 - [ ] `/ze-review` gate clean, recorded via `internal/le/spec/review.go`
 - [ ] Any lesson routed to its governing surface under `ai/rules/planning.md`; no lesson artifact created merely for closure
 - [ ] **Commit A:** code + tests + docs + edited spec + journal row updates + RFC discrimination records
-- [ ] **Commit B:** `remove plan/release/fixes/spec-rsvp-refresh-timing.md` only, in the same `./le commit create` script (commit A preserves the spec in history)
+- [ ] **Commit B:** `remove plan/post-release/features/spec-rsvp-refresh-timing.md` only, in the same `./le commit create` script (commit A preserves the spec in history)

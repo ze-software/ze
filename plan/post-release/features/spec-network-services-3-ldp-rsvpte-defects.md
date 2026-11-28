@@ -25,7 +25,7 @@ This spec owns three open items (four journal rows):
 
 ## Work Not Done
 
-- RSVP-TE refresh-period slew ratio (`adoptedRefreshPeriod`, `plan/journal/setting-changed-faster-than-its-consumer-allows.md` 2026-09-05): already owned by `plan/release/fixes/spec-rsvp-refresh-timing.md`; duplicate ownership removed here.
+- RSVP-TE refresh-period slew ratio (`adoptedRefreshPeriod`, `plan/journal/setting-changed-faster-than-its-consumer-allows.md` 2026-09-05): already owned by `plan/post-release/features/spec-rsvp-refresh-timing.md`; duplicate ownership removed here.
 - Network services plugins (flow export, DHCP/TFTP server, authoritative DNS, `resolve ping`): remain in `plan/release/fixes/spec-network-services-one-off-defects.md`.
 - Interface, netlink monitor, DHCP client, VPP tunnels, traffic control, and kernel MPLS egress pop: split into `plan/release/fixes/spec-network-services-1-iface-dataplane-defects.md`.
 - Firewall and policy-route defects: split into `plan/post-release/features/spec-network-services-2-firewall-policyroute-defects.md`.
@@ -183,7 +183,7 @@ All producers read at HEAD on 2026-11-26:
 
 ### Alternatives set aside
 - **Unconditionally binding TCP `LocalAddr` to the defaulted `lsr-id`:** set aside because an operator or test whose `lsr-id` is not assigned on a local interface would fail every outbound dial with `EADDRNOTAVAIL`; checking local interface addresses preserves explicit `transport-address` binding while keeping unconfigured non-local `lsr-id` setups dialable.
-- **Keeping `adoptedRefreshPeriod` here:** set aside because `plan/release/fixes/spec-rsvp-refresh-timing.md` already owns that RFC 2205 §3.7 item 5 work and its journal row.
+- **Keeping `adoptedRefreshPeriod` here:** set aside because `plan/post-release/features/spec-rsvp-refresh-timing.md` already owns that RFC 2205 §3.7 item 5 work and its journal row.
 
 ### Documents departed from
 None. `docs/architecture/ldp/mpls-ldp.md` is extended in the same commit to document the defaulted Hello Transport Address TLV.
