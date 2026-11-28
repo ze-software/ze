@@ -38,9 +38,9 @@ The 2026-10-22 portfolio split changes planning ownership only. Status, existing
 | Work | Implementation owner |
 |------|----------------------|
 | Original AC-1 through AC-5, DETOUR codec, signaling, merging, failover and reoptimization | `plan/post-release/features/spec-mpls-9-rsvp-te-one-to-one-backup.md` |
-| Current one-to-one acceptance and protection-report fidelity; no silent successful unsupported setting | `plan/release/fixes/spec-rsvp-te-one-to-one-config-fidelity.md` |
+| Current one-to-one acceptance and protection-report fidelity; no silent successful unsupported setting | `plan/post-release/features/spec-rsvp-te-one-to-one-config-fidelity.md` |
 
-Work assigned to `plan/release/fixes/spec-rsvp-te-one-to-one-config-fidelity.md` is not performed or closed by this spec. Implementation uses the original design constraints and evidence below only for this spec's owned behavior.
+Work assigned to `plan/post-release/features/spec-rsvp-te-one-to-one-config-fidelity.md` is not performed or closed by this spec. Implementation uses the original design constraints and evidence below only for this spec's owned behavior.
 
 ## Historical Combined Specification
 

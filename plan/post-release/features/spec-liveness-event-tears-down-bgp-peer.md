@@ -172,7 +172,7 @@ logs the result before its deferred `Stop` closes the session
 |----------|--------|
 | What breaks if this is wrong? | Live BGP sessions are dropped that should not be, and their routes are withdrawn from the Loc-RIB and from every peer that received them. That is a forwarding outage, not a cosmetic defect. It is gated behind an opt-in the operator writes, so a deployment with no `monitor` leaf is unaffected |
 | How is it reverted? | Single commit revert. The event is new, the subscription is new, and no existing path changes shape. Peers reconnect on their normal retry schedule |
-| Who else touches this path? | Any session working `internal/plugins/ldp/**` (the LDP rows in `plan/journal/zero-value-as-valid-answer.md`, and `plan/release/validation/spec-rfc-evidence-deferred-isis-rsvpte-ldp-tranche.md`), and any session working `internal/component/bgp/reactor/**` |
+| Who else touches this path? | Any session working `internal/plugins/ldp/**` (the LDP rows in `plan/journal/zero-value-as-valid-answer.md`, and `plan/post-release/features/spec-rfc-evidence-deferred-isis-rsvpte-ldp-tranche.md`), and any session working `internal/component/bgp/reactor/**` |
 
 ## Wiring Test (MANDATORY -- NOT deferrable)
 
