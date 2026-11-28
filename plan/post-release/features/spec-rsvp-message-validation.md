@@ -10,8 +10,8 @@
 | Field | Value |
 |-------|-------|
 | Status | design |
-| Priority | P2 |
-| Release reason | Started message-validation implementation still owes malformed-input, state-preservation and discrimination proof. |
+| Priority | P3 |
+| Release reason | RSVP-TE ships Experimental in the first release under the owner's scope rule, so this is post-release work. |
 | Scope | protocol |
 | Depends | - |
 | Phase | - |
