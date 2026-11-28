@@ -381,6 +381,7 @@ func TestRelayStoredRouteRailRefusesAnUnattachedProcess(t *testing.T) {
 	route.SourceOwner = env.source.sourceOwner
 	route.SourceReceipt = env.source.currentSession().sourceReceiptID()
 	route.SourceConnectionID = env.source.currentSession().connectionID
+	route.SourcePolicyEpoch = env.source.sourcePolicyEpoch.Load()
 	routes := []rpc.StoredRoute{route}
 	for _, process := range []string{railRefused, receiveOnly, rawOnly} {
 		participant := plugin.EndpointPath(process)

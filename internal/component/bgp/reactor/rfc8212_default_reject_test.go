@@ -30,6 +30,7 @@ import (
 	"github.com/ze-software/ze/internal/core/bgp/capability"
 	bgpctx "github.com/ze-software/ze/internal/core/bgp/context"
 	"github.com/ze-software/ze/internal/core/bgp/msgtype"
+	"github.com/ze-software/ze/internal/core/bgp/ribevents"
 	"github.com/ze-software/ze/internal/core/bgp/wire"
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
@@ -1017,9 +1018,13 @@ func newRFC8212ImportFixtureWith(t *testing.T, wire bool, extra ...string) *rfc8
 	snapshot := registry.Snapshot()
 	t.Cleanup(func() { registry.Restore(snapshot) })
 	owner := fx.owner
+	sends := append(testAllBGPSendDecls(),
+		rpc.MessageSendDecl{Message: ribevents.Namespace + ":" + ribevents.EventBestChange},
+		rpc.MessageSendDecl{Message: ribevents.Namespace + ":" + ribevents.EventValidationChange},
+	)
 	require.NoError(t, registry.Register(registry.Registration{
 		Name: rfc8212ImportOwnerName, Description: "RFC 8212 import owner fixture",
-		Sends: testAllBGPSendDecls(), Receives: testAllBGPReceiveDecls(),
+		Sends: sends, Receives: testAllBGPReceiveDecls(),
 		RunEngine: func(conn net.Conn) int {
 			if wire {
 				conn = struct{ net.Conn }{conn}
@@ -1031,7 +1036,7 @@ func newRFC8212ImportFixtureWith(t *testing.T, wire bool, extra ...string) *rfc8
 			owner.mu.Unlock()
 			p.OnSourcePolicy(owner.handle)
 			if err := p.Run(context.Background(), &sdk.Registration{
-				Sends: testAllBGPSendDecls(), Receives: testAllBGPReceiveDecls(),
+				Sends: sends, Receives: testAllBGPReceiveDecls(),
 			}); err != nil {
 				return 1
 			}

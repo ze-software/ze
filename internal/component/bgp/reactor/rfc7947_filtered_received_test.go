@@ -79,7 +79,7 @@ func (f *filteredReceivedLive) command(t *testing.T, command string, args ...str
 	t.Helper()
 	proc := f.source.peer.reactor.api.ProcessManager().GetProcess("bgp-adj-rib-in")
 	require.NotNil(t, proc)
-	return llgrWriterCommand(t, f.source.peer.reactor.api, command, args...)
+	return fixtureRIBCommand(t, f.source.peer.reactor.api, command, args...)
 }
 
 type filteredReceivedRow struct {

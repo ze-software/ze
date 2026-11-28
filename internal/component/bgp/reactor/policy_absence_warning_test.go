@@ -14,10 +14,9 @@ import (
 // missing learned-export policy must be visible at the Established warning.
 // MUTATION: omit the learned-only absence from the shared learnedExportAbsences producer.
 func TestLearnedExportWarningReportsAndClears(t *testing.T) {
-	f := newSelectedWriterFixture(t, false)
+	f := newNamedSelectedWriterFixture(t, false, "C")
 	peer := f.peer
 	peer.settings.PeerAS = peer.settings.LocalAS
-	peer.settings.Name = "C"
 	peer.settings.ExportPolicy = filterapi.Policy{}
 	peer.refreshForwardFacts()
 	require.NotNil(t, peer.selectedOwnerSnapshot())

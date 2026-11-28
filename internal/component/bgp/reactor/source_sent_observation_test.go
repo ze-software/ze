@@ -72,6 +72,7 @@ func TestRawSentBeforeSourceReceiptCaptureReachesRouting(t *testing.T) {
 	r := New(&Config{LocalAS: 65000})
 	r.peers[peer.settings.PeerKey()] = peer
 	peer.reactor = r
+	publishTestBusGraph(t, r)
 	session.onMessageReceived = session.sourceMessageCallback(r.messageReceiverForPeer(peer))
 	var routingBodies [][]byte
 	r.setMessageReceiver(&testMessageReceiver{onSent: func(info plugin.PeerInfo, message bgptypes.RawMessage) {

@@ -299,22 +299,15 @@ func tunnelStorageAwait(t *testing.T, fam family.Family, route, control, want []
 	}, "exact native received-route inventory after tunnel processing")
 }
 
-// tunnelStorageMatches observes the RIB dump snapshot.
-// insertLabeledEntry stores SAFI 4 under a CIDR key with separate label bindings,
-// and DumpRIB abbreviates MP_REACH_NLRI to [nhLen, nextHop...] per RFC 6396
-// Section 4.3.4; tunnelStorageHasLabeledWire verifies the exact native labeled
-// NLRI from the RIB recovery provider after DumpRIB returns.
+// DumpRIB returns the family's wire NLRI, including labels. Its MP_REACH
+// attribute carries only the next hop per RFC 6396 Section 4.3.4. The recovery
+// provider supplies a second, independent observation of the labeled route.
 func tunnelStorageMatches(fam family.Family, key, attrs, wire []byte) bool {
+	if !bytes.Equal(key, wire) {
+		return false
+	}
 	if fam.SAFI != family.SAFIMPLSLabel {
-		return bytes.Equal(key, wire)
-	}
-	// This fixture announces one three-octet label, with no ADD-PATH header.
-	if len(wire) < 4 {
-		return false
-	}
-	cidr := append([]byte{wire[0] - 24}, wire[4:]...)
-	if !bytes.Equal(key, cidr) {
-		return false
+		return true
 	}
 	_, _, reach, found := attribute.AttrFind(attrs, attribute.AttrMPReachNLRI)
 	if !found {

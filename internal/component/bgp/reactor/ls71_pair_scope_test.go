@@ -107,9 +107,8 @@ func ls71PairPolicy(t *testing.T, f *aigpReplayFixture, replacement []byte) {
 			t.Fatalf("unexpected static next-hop mode %v", intent.Mode)
 		}
 	} else {
-		// Whole-UPDATE raw overrides terminate the chain early; a preceding
-		// next-hop:self with LocalAddress (topology.explicit) exercises the
-		// same post-raw next-hop selection onto the explicit global address.
+		// A next-hop:self after the raw answer selects the configured local
+		// address (topology.explicit) as the final next hop.
 		f.destination.session.transport.Store(&sessionTransport{
 			local:       f.destination.settings.LocalAddress,
 			localString: f.destination.settings.LocalAddress.String(),
@@ -125,8 +124,8 @@ func ls71PairPolicy(t *testing.T, f *aigpReplayFixture, replacement []byte) {
 	}
 	f.r.filterTransportSeam = transport
 	f.destination.settings.ExportPolicy = exportNextHopPolicy(t, []policychain.Member{
-		{Name: builtinRef},
 		{Name: exportLibraryFilter, Plugin: answerPlugin},
+		{Name: builtinRef},
 	})
 	f.destination.llScope.Store(scope)
 	f.destination.fwdFacts.Store(f.destination.buildForwardFacts())

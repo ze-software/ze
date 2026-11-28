@@ -113,7 +113,7 @@ func TestFixtureOperatorCommandIsAuthorizedAndAccounted(t *testing.T) {
 		{phase: "stop", command: operatorDeniedCommand},
 	}, accounting.of(operatorDeniedCommand), "a refused command is still accounted")
 
-	llgrWriterCommand(t, srv, operatorAdmittedCommand)
+	fixtureRIBCommand(t, srv, operatorAdmittedCommand)
 	require.Contains(t, policy.lines(), operatorAdmittedCommand)
 	require.Equal(t, []operatorAccountingRecord{
 		{phase: "start", command: operatorAdmittedCommand},

@@ -7,6 +7,7 @@ import (
 	"maps"
 	"net/netip"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -17,6 +18,7 @@ import (
 	bgptypes "github.com/ze-software/ze/internal/component/bgp/types"
 	"github.com/ze-software/ze/internal/component/plugin"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	routepolicy "github.com/ze-software/ze/internal/component/policy"
 	bgpctx "github.com/ze-software/ze/internal/core/bgp/context"
 	"github.com/ze-software/ze/internal/core/bgp/nlri/nlrisplit"
 	"github.com/ze-software/ze/internal/core/family"
@@ -55,7 +57,23 @@ func TestLLGREORWriterKeepsRefreshedRoute(t *testing.T) {
 				addTestPeerBusGrant(ingress.settings, sourceLeaseGrant(owner))
 			}
 			f.destination.settings.Bus = testBusSelectedDest(owner)
-			api, proc := readyProducerServer(t, f.r, owner)
+			api, proc := readyProducerServer(t, f.r, owner, routepolicy.PluginName, "bgp-gr")
+			// The fixture built the destination's forwarding facts before this
+			// server existed. Rebuild them so its dissemination snapshot resolves
+			// through the server instead of keeping the earlier unavailable error.
+			f.destination.refreshForwardFacts()
+			gr := api.server.ProcessManager().GetProcess("bgp-gr")
+			require.NotNil(t, gr)
+			grCommand := func(command string, args ...string) json.RawMessage {
+				t.Helper()
+				out, err := gr.Bridge().DispatchCommandArgs(t.Context(), command, args, "")
+				require.NoError(t, err)
+				require.NotNil(t, out)
+				defer out.TransportComplete()
+				require.Equal(t, rpc.StatusDone, out.Status, out.Error)
+				require.Empty(t, out.Error)
+				return out.Data
+			}
 			// Publish the actual physical source actor before its received events.
 			// Attached observers acquire source state, never a replay completion.
 			sourceUp := func(ingress *Peer, original *Session) {
@@ -177,12 +195,20 @@ func TestLLGREORWriterKeepsRefreshedRoute(t *testing.T) {
 			require.Equal(t, oldStale.MessageID, llgrWriterReceipt(t, f, staleRaw, stalePath, f.source))
 
 			source := f.source.Settings().Address.String()
-			llgrWriterCommand(t, f.r.api, "request bgp rib mark-stale", source, "0", "2", "ipv4/unicast")
-			llgrWriterCommand(t, f.r.api, "request bgp rib attach-community", source, "ipv4/unicast", "ffff0006")
-			// The operator's form: the builtin clear (plugins/cmd/rib) binds the
-			// selector positionally and the family by its keyword, then hands
-			// bgp-rib its positional `<selector> <family>`.
-			llgrWriterCommand(t, f.r.api, "clear bgp rib out", f.destination.Settings().Address.String(), "family", "ipv4/unicast")
+			// GR retains and marks the physical source that sent these routes,
+			// then readvertises to all other owners. Keep this identity across
+			// the reconnect so EOR cannot purge its successor's refreshed route.
+			originalOwner := strconv.FormatUint(f.source.sourceOwner, 10)
+			originalConnection := strconv.FormatUint(f.source.currentSession().connectionID, 10)
+			sourceCommand := func(command string, args ...string) json.RawMessage {
+				t.Helper()
+				scope := []string{"owner", originalOwner, "connection", originalConnection}
+				return grCommand(command, append(scope, args...)...)
+			}
+			sourceCommand("request bgp rib source retain-routes", "on-down", "families", "ipv4/unicast")
+			sourceCommand("request bgp rib source mark-stale", "restart-time", "0", "stale-level", "2", "family", "ipv4/unicast")
+			sourceCommand("request bgp rib source attach-community", "family", "ipv4/unicast", "community", "ffff0006")
+			grCommand("clear bgp rib out-excluding-owner", "owner", originalOwner, "family", "ipv4/unicast")
 			drainSent()
 			require.Len(t, ownershipRailRead(t, f.conn.written(), f.destination.sendCtx.Load()), 4)
 			// LLGR replay must preserve, not manufacture, logical writer receipts.
@@ -217,14 +243,18 @@ func TestLLGREORWriterKeepsRefreshedRoute(t *testing.T) {
 			// This is GR.handleEOREvent's real registered command, not a mocked
 			// lifecycle callback. Fresh received state is already applied, while
 			// forward/projection progress is selected independently above.
-			data := llgrWriterCommand(t, f.r.api, "request bgp rib purge-stale", source, "ipv4/unicast")
+			data := sourceCommand("request bgp rib source purge-stale", "family", "ipv4/unicast")
 			var result struct {
-				Purged int `json:"purged"`
+				Purged     int    `json:"purged"`
+				Owner      string `json:"peer-owner"`
+				Connection string `json:"connection-id"`
 			}
 			require.NoError(t, json.Unmarshal(data, &result))
+			require.Equal(t, originalOwner, result.Owner)
+			require.Equal(t, originalConnection, result.Connection)
 			require.Equal(t, 1, result.Purged)
 			drainSent()
-			rows := llgrWriterRoutes(t, f.r.api, "received", source)
+			rows := llgrWriterRoutes(t, api.server, "received", source)
 			require.Len(t, rows, 1)
 			expectedPrefix := "10.0.0.0/24"
 			if shared {
@@ -269,7 +299,7 @@ func TestLLGREORWriterKeepsRefreshedRoute(t *testing.T) {
 				require.Equal(t, 1, staleWithdraws, "the unrefreshed owner must actually be withdrawn, not just deleted from RIB")
 				require.Zero(t, llgrWriterReceipt(t, f, staleRaw, stalePath, nil))
 			}
-			sentRows := llgrWriterRoutes(t, f.r.api, "sent", f.destination.Settings().Address.String())
+			sentRows := llgrWriterRoutes(t, api.server, "sent", f.destination.Settings().Address.String())
 			wantSent := 1
 			if schedule == "other-source" {
 				wantSent = 2
@@ -279,12 +309,13 @@ func TestLLGREORWriterKeepsRefreshedRoute(t *testing.T) {
 	}
 }
 
-// llgrWriterCommand runs one registered plugin command and returns its answer
-// document, through llgrWriterDispatch. The fixture issues it as the
-// operator: no plugin's registration declares sending these commands to its
-// own command owner, so the bus send gate refuses a plugin identity before the
-// owner is asked (checkEngineOpBusSendCLI, plugin/server/bus_op_gate.go).
-func llgrWriterCommand(t *testing.T, srv *pluginserver.Server, command string, args ...string) json.RawMessage {
+// fixtureRIBCommand runs the fixture's own inspection or setup through the
+// operator's command line and returns its answer document, through
+// llgrWriterDispatch. The fixture issues it as the operator: no plugin's
+// registration declares sending these commands to its own command owner, so
+// the bus send gate refuses a plugin identity before the owner is asked
+// (checkEngineOpBusSendCLI, plugin/server/bus_op_gate.go).
+func fixtureRIBCommand(t *testing.T, srv *pluginserver.Server, command string, args ...string) json.RawMessage {
 	t.Helper()
 	response, err := llgrWriterDispatch(t, srv, command, args...)
 	return llgrWriterAnswer(t, response, err)
@@ -340,11 +371,10 @@ type llgrWriterRoute struct {
 // pipe chain included.
 func llgrWriterRoutes(t *testing.T, srv *pluginserver.Server, direction, peer string) []llgrWriterRoute {
 	t.Helper()
-	response, err := srv.Dispatcher().Dispatch(llgrWriterOperator(t, srv), "show bgp rib | "+direction+" | peer "+peer)
 	var result struct {
 		Routes []llgrWriterRoute `json:"routes"`
 	}
-	require.NoError(t, json.Unmarshal(llgrWriterAnswer(t, response, err), &result))
+	require.NoError(t, json.Unmarshal(fixtureRIBCommand(t, srv, "show bgp rib | "+direction+" | peer "+peer), &result))
 	return result.Routes
 }
 

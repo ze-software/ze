@@ -464,6 +464,16 @@ func TestExportChangeSeesThroughARebuiltInProcessChain(t *testing.T) {
 // llgrStaleBody is an IPv4 UPDATE body holding one route marked LLGR_STALE.
 const llgrStaleBody = "0000000e" + "40010100" + "400200" + "c00804ffff0006" + "180a0000"
 
+// staleAndOrdinaryBody also carries 65000:1, which a policy member may remove.
+const staleAndOrdinaryBody = "00000012" + "40010100" + "400200" + "c00808ffff0006fde80001" + "180a0000"
+
+func changeStaleAndOrdinary(action rpc.FilterSetAction) rpc.FilterUpdateOutput {
+	return rpc.FilterUpdateOutput{Action: rpc.FilterModify, Sets: []rpc.FilterSet{
+		{Field: "community", Action: action, Value: json.RawMessage(strconv.Quote("65535:6"))},
+		{Field: "community", Action: action, Value: json.RawMessage(strconv.Quote("65000:1"))},
+	}}
+}
+
 // staleKeepFixture is a stale rail chain of the opted-in "stale" and the member
 // other, whose answers are the arguments, over a fixture that may set community
 // and local-preference.
@@ -671,12 +681,20 @@ func TestExportChainGivesOptedMembersTheLastWord(t *testing.T) {
 			t.Fatalf("second pass read raw %x, want the route as the chain received it", raws)
 		}
 	})
-	t.Run("no-opted-member-the-engine-keeps-nothing", func(t *testing.T) {
-		f, chain := staleKeepFixture(t, strip, stripLLGRStale)
+	t.Run("no-opted-member-ordinary-removal-stands", func(t *testing.T) {
+		f, chain := staleKeepFixture(t, strip, changeStaleAndOrdinary(rpc.FilterSetActionRemove))
 		chain.policy = answerPolicyAt(t, staleTestExport, routepolicy.FinalAccept, "other")
-		res := runForwardChain(f, chain, input(t))
-		if !res.accept || res.wireOverride == nil || carriesLLGRStale(res.wireOverride.Payload()) {
-			t.Fatalf("accept=%v: with no member owing it, the engine must leave the operator's removal alone", res.accept)
+		res := runForwardChain(f, chain, nlriHex(t, staleAndOrdinaryBody))
+		if !res.accept || res.wireOverride == nil {
+			t.Fatalf("accept=%v, want the operator's rewritten route", res.accept)
+		}
+		if got := attributeValue(t, res.wireOverride.Payload(), attribute.AttrCommunity); !bytes.Equal(got, nlriHex(t, "ffff0006")) {
+			t.Fatalf("communities=%x, want only LLGR_STALE after removing 65000:1", got)
+		}
+		f.callMu.Lock()
+		defer f.callMu.Unlock()
+		if !slices.Equal(f.calls, []string{"other"}) {
+			t.Fatalf("members asked=%v, want only the operator's member", f.calls)
 		}
 	})
 	t.Run("an-unchanged-body-runs-no-second-pass", func(t *testing.T) {
@@ -819,12 +837,31 @@ func TestStaleRailFinalPass(t *testing.T) {
 	})
 	t.Run("a-judge-behind-a-judge-has-the-last-answer", func(t *testing.T) {
 		f, chain := rail(t, "stale", "stale-too")
-		f.answers["stale-too"] = stripLLGRStale
-		var raws [][]byte
-		addStaleOnCall(f, 2, &raws)
-		outcome, modified, _ := f.a.decideStaleReadvertise(dest, chain, nlriHex(t, llgrStaleBody), 2)
-		if outcome != staleModify || holdsLLGRStale(t, modified) {
-			t.Fatalf("outcome=%d body=%x: the limit changed, so its pages must change with it", outcome, modified)
+		f.answers["stale-too"] = changeStaleAndOrdinary(rpc.FilterSetActionRemove)
+		// The first pass strips 65000:1. In the final pass the first judge
+		// adds it back, and only the second judge can remove it again.
+		calls := 0
+		f.respond = func(input rpc.FilterUpdateInput) (rpc.FilterUpdateOutput, bool) {
+			if input.Filter != "stale" {
+				return rpc.FilterUpdateOutput{}, false
+			}
+			calls++
+			if calls == 2 {
+				return changeStaleAndOrdinary(rpc.FilterSetActionAdd), true
+			}
+			return accept, true
+		}
+		outcome, modified, _ := f.a.decideStaleReadvertise(dest, chain, nlriHex(t, staleAndOrdinaryBody), 2)
+		if outcome != staleModify {
+			t.Fatalf("outcome=%d, want the judges' modified route", outcome)
+		}
+		if got := attributeValue(t, modified, attribute.AttrCommunity); !bytes.Equal(got, nlriHex(t, "ffff0006")) {
+			t.Fatalf("communities=%x, want only LLGR_STALE after the last judge removes 65000:1", got)
+		}
+		f.callMu.Lock()
+		defer f.callMu.Unlock()
+		if !slices.Equal(f.calls, []string{"stale", "stale-too", "stale", "stale-too"}) {
+			t.Fatalf("members asked=%v, want both judges in both passes, in order", f.calls)
 		}
 	})
 	t.Run("a-lone-judge-runs-once", func(t *testing.T) {

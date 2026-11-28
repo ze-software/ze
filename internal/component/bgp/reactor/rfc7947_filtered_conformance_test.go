@@ -135,7 +135,7 @@ func TestReceiveGrantAcceptsUpdateFilteredToken(t *testing.T) {
 			"allow": msgName,
 			"message": map[string]any{
 				msgName: map[string]any{
-					"tags": map[string]any{"direction": "received"},
+					"tag": map[string]any{"direction": map[string]any{"value": "received"}},
 				},
 			},
 		},

@@ -255,6 +255,9 @@ func teEncapsulationFilterRoundTrip(t *testing.T, transport *teCommunityTranspor
 		recentUpdates: cache, attrModHandlers: attrModHandlersWithDefaults(),
 		filterTransportSeam: transport, orderedIngressSteps: ingressSteps, orderedEgressSteps: egressSteps,
 	}
+	source.SetReactor(r)
+	destination.SetReactor(r)
+	publishTestBusGraph(t, r)
 	r.fwdPool = newFwdPool(fwdBatchHandler, fwdPoolConfig{chanSize: 8, idleTimeout: time.Second})
 	r.fwdPool.registerOutgoingPool(fwdKey{peerAddr: destination.Settings().PeerKey()}, 4096)
 	t.Cleanup(r.fwdPool.Stop)

@@ -64,7 +64,7 @@ func TestEffectiveNextHopClassicPresence(t *testing.T) {
 }
 
 // The received source is valid classic IPv4. Its real export policy introduces
-// a zero-hop FlowSpec sibling and later omits code 3; a preceding next-hop:self
+// a zero-hop FlowSpec sibling and later omits code 3; a subsequent next-hop:self
 // repairs the attribute over the raw policy base. The selected recipient-owned
 // repair must withdraw only classic NLRI, retain the useful FlowSpec rule, and
 // recover both after correction.
@@ -136,8 +136,8 @@ func classicPresenceChangingPolicy(t *testing.T, f *aigpReplayFixture, replaceme
 	}
 	f.r.filterTransportSeam = transport
 	f.destination.settings.ExportPolicy = exportNextHopPolicy(t, []policychain.Member{
-		{Name: policychain.BuiltinNextHopSelf},
 		{Name: exportLibraryFilter, Plugin: answerPlugin},
+		{Name: policychain.BuiltinNextHopSelf},
 	})
 	f.destination.llScope.Store(scope)
 	f.destination.fwdFacts.Store(f.destination.buildForwardFacts())

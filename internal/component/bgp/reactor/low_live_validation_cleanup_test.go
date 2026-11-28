@@ -42,7 +42,7 @@ func TestLowLiveRouterReleasesValidationAfterCleanup(t *testing.T) {
 		processes = srv.ProcessManager().AllProcesses()
 		proc := srv.ProcessManager().GetProcess("bgp-adj-rib-in")
 		require.NotNil(t, proc)
-		llgrWriterCommand(t, srv, "request bgp adj-rib-in enable-validation")
+		fixtureRIBCommand(t, srv, "request bgp adj-rib-in enable-validation")
 		require.True(t, ribevents.ValidationEnabled(), "a live fixture must keep its enabled validation gate")
 	})
 

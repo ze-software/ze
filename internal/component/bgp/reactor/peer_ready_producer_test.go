@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/binary"
 	"net/netip"
+	"sync"
 	"testing"
 	"time"
 
@@ -36,15 +37,13 @@ import (
 // beforeInitial is a one-shot scheduling boundary before real writer admission.
 type readyProducerAPI struct {
 	*reactorAPIAdapter
-	ready         chan readyProducerReceipt
-	server        *pluginserver.Server
-	relayAttempts chan error
+	ready  chan readyProducerReceipt
+	server *pluginserver.Server
 	// afterRelay runs on the relay consumer's goroutine, after the real
 	// consumer answered and before that answer reaches the plugin. A step
 	// placed here is ordered before everything the plugin does next (its
-	// readiness report included), which a step taken after reading
-	// relayAttempts is not.
-	afterRelay    func(error)
+	// readiness report included).
+	afterRelay    func(plugin.Sender, error)
 	beforeReady   func()
 	attempts      chan error
 	beforeInitial func()
@@ -85,27 +84,26 @@ func (a *readyProducerAPI) AnnounceNLRIBatchResult(ctx context.Context, sel *sel
 func (a *readyProducerAPI) RelayStoredRouteBound(ctx context.Context, destination netip.Addr, routes []rpc.StoredRoute, sender plugin.Sender, owner plugin.SelectedOwner) error {
 	err := a.reactorAPIAdapter.RelayStoredRouteBound(ctx, destination, routes, sender, owner)
 	if a.afterRelay != nil {
-		a.afterRelay(err)
+		a.afterRelay(sender, err)
 	}
-	a.relayAttempts <- err
 	return err
 }
 
 // readyProducerServer starts the registered plugin's real SDK runner, handshake,
 // engine bridge and dispatcher. Tests inject events, never completion commands.
-func readyProducerServer(t *testing.T, r *Reactor, name string) (*readyProducerAPI, *process.Process) {
+func readyProducerServer(t *testing.T, r *Reactor, name string, extra ...string) (*readyProducerAPI, *process.Process) {
 	t.Helper()
 	r.config = &Config{LocalAS: 65000}
 	r.clock = clock.RealClock{}
 	api := &readyProducerAPI{reactorAPIAdapter: &reactorAPIAdapter{r: r},
-		ready: make(chan readyProducerReceipt, 8), attempts: make(chan error, 8),
-		relayAttempts: make(chan error, 8)}
+		ready: make(chan readyProducerReceipt, 8), attempts: make(chan error, 8)}
 	// RS and RR claim replay ownership from the real Adj-RIB-In provider at
 	// startup. Keep those prerequisites running, as the live reactor fixture does.
 	names := []string{"bgp-rib", "bgp-adj-rib-in"}
 	if name != "bgp-rib" && name != "bgp-adj-rib-in" {
 		names = append(names, name)
 	}
+	names = append(names, extra...)
 	configs := make([]plugin.PluginConfig, 0, len(names))
 	for _, selected := range names {
 		configs = append(configs, plugin.PluginConfig{Name: selected, Internal: true, Encoder: "json"})
@@ -282,6 +280,7 @@ func TestPeerReadySDKProducers(t *testing.T) {
 	for _, owner := range []string{"bgp-rib", "bgp-rs", "bgp-rr", "bgp-adj-rib-in", "bgp-watchdog"} {
 		t.Run(owner, func(t *testing.T) {
 			r, source, destination, _, ctxID := newSyncOrderRail(t)
+			destination.settings.RSClient = owner == "bgp-rs"
 			destination.settings.Bus = testBusBlockForGrants(readyProducerOutputGrant(owner))
 			api, proc := readyProducerServer(t, r, owner)
 			oldSession := readyProducerSession(destination)
@@ -695,13 +694,22 @@ func TestPeerReadyRRReplayErrorCompletion(t *testing.T) {
 				f.destination.resetAPISync([]string{owner})
 				raiseTestReplayFence(f.destination, owner)
 			}
-			if stale {
-				// The original writer has already returned its actual failure
-				// when the replacement is installed. RR has yet to consume it.
-				api.afterRelay = func(err error) {
-					if err != nil {
-						installSuccessor()
-					}
+			// Observe the first real writer result for each destination session.
+			// The reflector may retry the same failed source while settling.
+			originalResult, successorResult := make(chan error, 1), make(chan error, 1)
+			var onceOriginal, onceSuccessor sync.Once
+			api.afterRelay = func(sender plugin.Sender, err error) {
+				_, session := sender.Destination()
+				switch session {
+				case originalToken:
+					onceOriginal.Do(func() {
+						if stale && err != nil {
+							installSuccessor()
+						}
+						originalResult <- err
+					})
+				case successor.initialReplay.Load():
+					onceSuccessor.Do(func() { successorResult <- err })
 				}
 			}
 
@@ -710,14 +718,19 @@ func TestPeerReadyRRReplayErrorCompletion(t *testing.T) {
 			f.source.state.Store(int32(PeerStateStopped))
 			readyProducerState(t, proc, f.destination, original, rpc.SessionStateUp, originalToken)
 			select {
-			case err := <-api.relayAttempts:
+			case err := <-originalResult:
 				require.ErrorContains(t, err, "ended without retained membership")
 			case <-time.After(5 * time.Second):
 				t.Fatal("RR replay never reached the actual relay consumer")
 			}
 			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
-			require.ErrorContains(t, proc.SettleEventsApplied(ctx), "stored relay remains owed")
+			settled := proc.SettleEventsApplied(ctx)
 			cancel()
+			if stale {
+				require.ErrorContains(t, settled, "outbound work belongs to a retired session")
+			} else {
+				require.ErrorContains(t, settled, "ended without retained membership")
+			}
 
 			// Settlement joined the replay lifecycle. An attempted readiness
 			// receipt would have reached the observation channel by now.
@@ -745,7 +758,7 @@ func TestPeerReadyRRReplayErrorCompletion(t *testing.T) {
 			successorToken := successor.initialReplay.Load()
 			readyProducerState(t, proc, f.destination, successor, rpc.SessionStateUp, successorToken)
 			select {
-			case err := <-api.relayAttempts:
+			case err := <-successorResult:
 				require.NoError(t, err)
 			case <-time.After(5 * time.Second):
 				t.Fatal("replacement replay never reached the actual relay consumer")

@@ -90,6 +90,10 @@ func teSessionFilterRoundTrip(t *testing.T, filtered int) {
 		filterTransportSeam: teSessionFilterTransport{},
 		orderedEgressSteps:  buildOrderedEgressSteps(),
 	}
+	source.SetReactor(r)
+	first.SetReactor(r)
+	second.SetReactor(r)
+	publishTestBusGraph(t, r)
 	r.fwdPool = newFwdPool(fwdBatchHandler, fwdPoolConfig{chanSize: 8, idleTimeout: time.Second})
 	t.Cleanup(r.fwdPool.Stop)
 	for i, destination := range destinations {

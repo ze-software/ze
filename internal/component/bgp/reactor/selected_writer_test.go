@@ -44,6 +44,11 @@ type selectedWriterFixture struct {
 
 func newSelectedWriterFixture(t *testing.T, addPath bool) *selectedWriterFixture {
 	t.Helper()
+	return newNamedSelectedWriterFixture(t, addPath, "")
+}
+
+func newNamedSelectedWriterFixture(t *testing.T, addPath bool, name string) *selectedWriterFixture {
+	t.Helper()
 	snapshot := registry.Snapshot()
 	t.Cleanup(func() { registry.Restore(snapshot) })
 	require.NoError(t, events.RegisterNamespace("bgp", "update", "state", "refresh"))
@@ -57,6 +62,7 @@ func newSelectedWriterFixture(t *testing.T, addPath bool) *selectedWriterFixture
 	host, err := pluginserver.NewServer(&pluginserver.ServerConfig{Plugins: []plugin.PluginConfig{{Name: selectedWriterProcess, Internal: true}}}, nil)
 	require.NoError(t, err)
 	peer, conn := newGroupUpdatesPeer(t, "192.0.2.80", "absent")
+	peer.settings.Name = name
 	peer.settings.LocalAddress = netip.MustParseAddr("192.0.2.254")
 	peer.settings.ExportPolicy, err = filterapi.NewPolicy(nil, policy.FinalAccept)
 	require.NoError(t, err)
@@ -72,7 +78,7 @@ func newSelectedWriterFixture(t *testing.T, addPath bool) *selectedWriterFixture
 	}
 	host.UpdateDeliveryGraph("bgp", []pluginserver.DeliveryPeer{
 		testDeliveryPeer("192.0.2.79", "", testBusSourceLease(selectedWriterProcess)),
-		testDeliveryPeer("192.0.2.80", "", testBusSelectedDest(selectedWriterProcess)),
+		testDeliveryPeer("192.0.2.80", name, peer.settings.Bus),
 	})
 	pool := newFwdPool(func(fwdKey, []fwdItem) { t.Error("selected work escaped to a detached forwarding worker") }, fwdPoolConfig{chanSize: 8, idleTimeout: time.Second})
 	t.Cleanup(pool.Stop)
