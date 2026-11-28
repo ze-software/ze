@@ -352,16 +352,23 @@ var bmpCollectorRequired = []uint8{bmpTypeInitiation, bmpTypePeerUp, bmpTypeRout
 //
 // pmacct decodes the Loc-RIB Peer Up itself, so every needle below is a value
 // pmacct printed after parsing ze's bytes rather than a string ze emitted. That
-// is what makes the scenario interop evidence: `bmp_peer_up_info_3` is the
-// VRF/Table Name Information TLV (RFC 9069 Section 5.2.1), hex-encoded by
-// pmacct, and "67-6C-6F-62-61-6C" is `global`.
+// is what makes the scenario interop evidence. pmacctTableNameGlobal is the
+// VRF/Table Name Information TLV (RFC 9069 Section 5.2.1) as pmacct v1.8.0
+// (run.go, defaultPMACCTImage) prints it: bmp_log_msg_peer_up
+// (src/bmp/bmp_logdump.c) keys and renders each Peer Up Information TLV through
+// bmp_tlv_type_print and bmp_tlv_value_print over bmp_peer_up_info_types
+// (src/bmp/bmp.h), which names type 3 `vrf_table_name` with string semantics.
+// The needle therefore holds only when pmacct parsed ze's Loc-RIB Peer Up,
+// found a type 3 TLV in it, and decoded its value as `global`. The image the
+// lab ran before that pin printed the same TLV as `bmp_peer_up_info_3` with a
+// hex-encoded value, which v1.8.0 never prints, so the needle follows the pin.
 const (
 	pmacctMsgLogPath        = "/var/log/pmacct/bmp.log"
 	pmacctPeerTypeLocRIB    = `"peer_type": 3`
 	pmacctPeerTypeLocRIBStr = `"peer_type_str": "Loc-RIB Instance Peer"`
 	pmacctLocRIBPeerAS      = `"peer_asn": 65044`
 	pmacctLocRIBBGPID       = `"bgp_id": "172.30.0.2"`
-	pmacctTableNameGlobal   = `"bmp_peer_up_info_3": "67-6C-6F-62-61-6C"`
+	pmacctTableNameGlobal   = `"bmp_peer_up_info_vrf_table_name": "global"`
 	pmacctPeerDownReasonSix = `"reason_type": 6`
 
 	// The identity of the BGP SESSION ze runs with FRR, which the scenario
@@ -384,10 +391,11 @@ const (
 	// `grep -F` keeps only the msglog lines that also carry its field, so a
 	// line survives the pipeline only when it carries every field. The fields
 	// are matched one by one rather than as one contiguous needle because
-	// pmacct's field order is not a contract: `pmacct/pmbmpd:latest` (run.go,
-	// defaultPMACCTImage) began printing `bmp_rib_type`, `is_filtered` and
+	// pmacct's field order is not a contract: the image the lab then pulled as
+	// `pmacct/pmbmpd:latest` began printing `bmp_rib_type`, `is_filtered` and
 	// `bgp_id` between them after 2026-09-06, and the contiguous needle then
-	// matched nothing while pmacct decoded every report correctly.
+	// matched nothing while pmacct decoded every report correctly. The lab now
+	// pins `pmacct/pmbmpd:v1.8.0` (run.go, defaultPMACCTImage).
 	//
 	// It carries four readings. `bmp_msg_type` is the message type pmacct
 	// parsed. `peer_ip` and `peer_asn` are the monitored FRR peer the report
