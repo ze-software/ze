@@ -12,7 +12,7 @@
 | Components | internal/component/host/trend, internal/core/stats, internal/plugins/host-cmd, internal/plugins/host, cmd/ze/hub |
 | Real-path tests | test/plugin/host-trend-runs-without-telemetry.ci, test/plugin/host-trend-show.ci, test/plugin/host-trend-doctor.ci |
 | Docs | docs/guide/command-reference.md, docs/architecture/host/observability.md |
-| Doc review | 2026-11-21: written with the first version; the source anchors in the Description name the files that hold the monitor, the rule, the command and its offline fallback |
+| Doc review | 2026-11-28: `Monitor.fold` updates hourly observations. The kernel-memory rule declares 168 buckets and six consecutive rises, matching the host observability page and command reference. |
 | Defect review | 2026-11-21: no plan/journal/ row names the host trend monitor or the kernel-memory rule; the owed work is in plan/release/validation/spec-host-resource-trend-alerts.md |
 
 ## Description

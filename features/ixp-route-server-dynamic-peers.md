@@ -13,7 +13,7 @@
 | Real-path tests | test/plugin/dynamic-peer-applies-group-filters.ci, test/plugin/dynamic-peer-negotiates-configured-families.ci, test/plugin/dynamic-peer-gets-group-role-capability.ci |
 | RFCs | rfc7947 |
 | Docs | docs/guide/route-reflection.md |
-| Doc review | 2026-11-23: route-reflection.md updated for RFC 7947 Section 2.1 pre-policy Adj-RIB-In retention (`update-filtered-received`) |
+| Doc review | 2026-11-28: `retainDeniedIngress` and `enqueueFilteredIngress` preserve denied route-server-client UPDATEs on the filtered rail. The route-reflection guide distinguishes this retention from eligible replay. |
 | Defect review | 2026-11-23: RFC 7947 Section 2.1 pre-policy Adj-RIB-In retention implemented (`spec-rfc7947-adj-rib-in-accepts-filtered-updates`); dynamic-peer journal rows of 2026-08-12 and 2026-08-13 remain open |
 | Extra criteria | supported: dynamic route-server peers against a third-party client = bgp/bgp-route-server-dynamic-frr |
 

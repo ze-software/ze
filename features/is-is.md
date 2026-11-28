@@ -14,7 +14,7 @@
 | Interop | bgp/isis-p2p-frr, bgp/isis-lan-dis-frr, bgp/isis-auth-frr, bgp/isis-dualstack-frr, bgp/isis-convergence-frr, bgp/isis-redist-frr |
 | RFCs | rfc1195, rfc5303, rfc5305, rfc2966, rfc5286, rfc5304, rfc5310 |
 | Docs | docs/guide/isis.md |
-| Doc review | 2026-10-07: every source anchor in the Description resolves to its file and symbol; the Description states RFC 5120 Multi-Topology is not implemented |
+| Doc review | 2026-11-28: `reoriginateAboveClaim` raises the local LSP sequence on a conflicting claim, and lsdb_wiring.go reports origin ownership. The IS-IS guide distinguishes locally generated and flooded LSPs. |
 | Defect review | 2026-10-07: journal rows unwired-feature, zero-value-as-valid-answer and plugin-list-hardcoded naming internal/plugins/isis taken as open; interop isis-redist-frr reported red by the audit |
 
 ## Description

@@ -13,7 +13,7 @@
 | Real-path tests | test/plugin/filter-irr.ci, test/plugin/filter-irr-fail.ci, test/plugin/filter-irr-update.ci, test/plugin/irr-restart-keeps-bgp-list.ci |
 | Docs | docs/guide/irr-filtering.md |
 | Stub evidence | test/plugin/filter-irr.ci, test/plugin/filter-irr-fail.ci, test/plugin/filter-irr-update.ci, test/plugin/irr-restart-keeps-bgp-list.ci |
-| Doc review | 2026-11-15: every source anchor in the Description resolves to its file and symbol; status, prefix and dry-run commands are registered by filter_irr, the refresh commands (`update irr`, `clear irr`) by the irr plugin |
+| Doc review | 2026-11-28: `storeReader` loads and watches datasets in filter_irr. The IRR owner reads dataset pointers and writes fetched lists. The guide describes the missed-list rejection and reevaluation after storage. |
 | Defect review | 2026-10-07: journal command-takes-an-untyped-positional-value row naming filter_irr taken as open |
 | Extra criteria | supported: prefix lists built from a real IRR mirror or recorded answers = test/plugin/filter-irr-recorded-mirror.ci |
 

@@ -11,10 +11,10 @@
 | Level | experimental |
 | Components | internal/le/interoplab, test/interop |
 | Docs | docs/features/interoperability-testing.md |
-| Doc review | 2026-10-07: 165 scenario directories under test/interop/scenarios, so 100+ holds |
+| Doc review | 2026-11-28: `countInterop` counts scenarios across suites. The RSVP-TE runner registers a freeRtr image and checks its signaling exchanges; this is a separate suite from the shared BGP tests. |
 | Defect review | 2026-10-07: plan/post-release/features/spec-rfcgate-2-deferred-unrun-interop-trees.md ready (execution evidence unreviewed); journal 2026-09-04 interop image staleness rows unfixed |
 | Extra criteria | supported: a dated record of each interop suite's pass count = test/interop/RESULTS.md |
 
 ## Description
 
-{{ze:interop.scenarios_display}} Docker-based interop scenarios against FRR, BIRD, and GoBGP; OpenBGPD, FreeRtr, and Rust implementations are exercised as performance-benchmark DUTs, not interop scenarios <!-- source: internal/le/rfc/actions.go -- Answer --> <!-- source: internal/le/test/health/actions.go -- Answer -->
+{{ze:interop.scenarios_display}} scenarios across the interop suites. The shared BGP suite exercises FRR, BIRD and GoBGP. The RSVP-TE suite also exchanges signaling with freeRtr. OpenBGPD, freeRtr and Rust implementations have performance-benchmark configurations. <!-- source: internal/le/site/facts/sitefacts.go -- countInterop --> <!-- source: internal/le/interoplab/rsvpte/register_images.go -- freeRtr image -->
