@@ -1,0 +1,70 @@
+{
+  "feature": "bmp-delivery",
+  "runs": [
+    {
+      "test": "test/plugin/bmp-sender-route-monitoring.ci",
+      "test-blob": "76162ae301941afe9cb9cd0eda1d827eec4ca382",
+      "commit": "6a871162af4895fba86d592ebb9879721905fe47",
+      "date": "2026-11-28",
+      "result": "pass"
+    },
+    {
+      "test": "test/plugin/bmp-sender-peer-up-open.ci",
+      "test-blob": "2dcfbd4e449492528a6062356a1708d87d3d2232",
+      "commit": "6a871162af4895fba86d592ebb9879721905fe47",
+      "date": "2026-11-28",
+      "result": "pass"
+    },
+    {
+      "test": "test/plugin/bmp-sender-statistics.ci",
+      "test-blob": "a7ccabc44ee0cf2ba0d8a67103a391d0951eddb0",
+      "commit": "6a871162af4895fba86d592ebb9879721905fe47",
+      "date": "2026-11-28",
+      "result": "pass"
+    },
+    {
+      "test": "test/plugin/bmp-sender-route-mirroring.ci",
+      "test-blob": "c58c5443cf09cd657ad83582c15f807cfdadef0b",
+      "commit": "6a871162af4895fba86d592ebb9879721905fe47",
+      "date": "2026-11-28",
+      "result": "pass"
+    },
+    {
+      "test": "test/plugin/bmp-locrib.ci",
+      "test-blob": "1deb9923dcb0ea92a11b3aa2fbc4d2bba16a7007",
+      "commit": "6a871162af4895fba86d592ebb9879721905fe47",
+      "date": "2026-11-28",
+      "result": "pass"
+    },
+    {
+      "test": "test/plugin/bmp-sessions-show.ci",
+      "test-blob": "d9427a6ba2b836873e89feb4c6a01ed0e940656d",
+      "commit": "6a871162af4895fba86d592ebb9879721905fe47",
+      "date": "2026-11-28",
+      "result": "pass"
+    }
+  ],
+  "interop": [
+    {
+      "scenario": "bgp/bmp-frr",
+      "scenario-tree": "59bef53d95162942f2d0c5f7ebde85eba87e4189",
+      "commit": "6a871162af4895fba86d592ebb9879721905fe47",
+      "date": "2026-11-28",
+      "result": "pass"
+    },
+    {
+      "scenario": "bgp/bmp-locrib-pmacct",
+      "scenario-tree": "cb640df74a058dc3e02a86dbcf28e564fa7460b8",
+      "commit": "6a871162af4895fba86d592ebb9879721905fe47",
+      "date": "2026-11-28",
+      "result": "pass"
+    },
+    {
+      "scenario": "bgp/bmp-statistics-pmacct",
+      "scenario-tree": "11bdc22479cff61fc26d250a4a88d6cc8a45d3a8",
+      "commit": "6a871162af4895fba86d592ebb9879721905fe47",
+      "date": "2026-11-28",
+      "result": "pass"
+    }
+  ]
+}
