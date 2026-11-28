@@ -426,7 +426,7 @@ A consumer that registers after a producer emitted is replayed the producer's
 current set. The static prefix therefore reaches the LSP whichever of the two
 plugins started first. See
 [Route Filters and Redistribution](redistribution.md), "Route Redistribution".
-<!-- source: internal/component/bgp/config/redistribute_binding.go -- wireRedistributeDelivery -->
+<!-- source: internal/component/bgp/config/bus_requirements.go -- checkRedistributionRequirements -->
 <!-- source: internal/plugins/redistribute/replay.go -- onConsumerRegistered -->
 
 **Connected and passive interfaces.** IS-IS also advertises its own enabled and

@@ -699,27 +699,21 @@ sending fewer prefixes per announce, or by reducing the attributes on the route.
 
 | Metric | Type | Labels | Description |
 |--------|------|--------|-------------|
-| `ze_bgp_send_refused_total` | counter | `process`, `type` | A participant asked to generate a message toward a peer whose bus filter does not admit it with that send type. Nothing reached the peer |
+| `ze_bus_send_refused_total` | counter | `participant`, `message` | Counts sends refused by the compiled bus filter. |
 
-Each participant on the message bus has a compiled send and receive filter
-derived from its registrations and any `bus { send { ... } receive { ... } }`
-overrides on the endpoint, peer, or group. An increment means a program
-addressed a peer that its compiled bus filter does not admit: the peer was
-dropped from that command and nothing went on its wire. `type`
-is `update` for a route, a withdrawal or an End-of-RIB marker, and `refresh` for
-a route refresh or a soft clear.
+For a BGP send, `participant` identifies the endpoint and `message` is
+`bgp:update`, `bgp:refresh` or `bgp:raw`. A command aimed at several peers
+increments the counter once for each refused peer. The others can still receive
+the message. The accompanying warning names the refused peer and the filter
+change that would permit the send. A command with no sender increments the
+counter once with participant `unset` and reaches no peer.
 
-A steady non-zero rate with no config change is usually a program that widened
-its selector to `peer *` and is now reaching for peers excluded by a `send > to`
-or peer `receive > from` rule. A step at reload is usually the opposite: a `bus`
-filter narrowed delivery while the program kept announcing. The WARN line beside
-each increment names the peer, which this counter deliberately does not (an error
-path should not carry peer-driven cardinality), and explains what blocked it.
-
-An operator at the CLI, over SSH or through the REST API never appears here:
-their authority is checked by AAA, while the bus filter governs program sends.
-<!-- source: internal/component/bgp/reactor/send_permission.go -- recordSendRefused, sendPermissionDenied -->
-<!-- source: internal/component/bgp/reactor/reactor_api.go -- getMatchingPeersSel -->
+Look for a changed peer selector or a narrowed bus filter when a series starts
+rising. The same counter records other refused bus messages, so select the BGP
+message when investigating peer output. An operator's BGP command is authorized
+through AAA and bypasses the plugin send filter.
+<!-- source: internal/component/bgp/reactor/send_permission.go -- filterPermittedPeers, sendPermissionDenied, sendNoSenderDenied -->
+<!-- source: internal/component/plugin/server/bus_op_gate.go -- RecordBusSendRefused, ReportBusSendRefusal -->
 
 #### Prefix Limits (RFC 4486)
 

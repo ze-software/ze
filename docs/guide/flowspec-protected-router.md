@@ -132,32 +132,22 @@ and subscription instead of treating that partial view as configured.
 
 <!-- source: internal/plugins/flowspec-firewall/selected.go -- handleSelected -->
 
-Enabling a FlowSpec family derives a `bgp-rib` receive binding for every BGP
-peer, including unicast-only peers and dynamic group templates. An explicit
-binding must grant `update-received` and `state`; a narrower binding is refused
-at configuration load because it would hide routes needed for authorization.
-This does not grant the RIB permission to send routes.
+When any peer uses a FlowSpec family, the compiled bus filters must let the
+selecting RIB receive state and received UPDATEs from every BGP peer, including
+unicast-only peers and dynamic group templates. Configuration validation refuses
+an override that cuts either feed. It needs no grant for the RIB to send routes.
 
-FlowSpec authorization requires an internal `bgp-rib`. A `bgp-rs`, `bgp-rr` or
-`bgp-adj-rib-in` process that receives a FlowSpec peer's state and has
-`send [ update ]` permission must also run internally: its peer-up replay reads
-the same process-local selecting RIB. Process aliases do not change this
-requirement. An Adj-RIB-In that normally delegates replay still needs access,
-because it resumes replay when the forwarder's per-peer ownership is absent.
-External processes attached only to unicast peers, or without the state and
-UPDATE-send grants needed for replay, remain supported.
-Execution mode comes from the effective plugin declaration: `use bgp-rib`
-runs in-process even inside an `external` stanza, while
-`run "ze plugin bgp-rib"` forks a subprocess. Validation and derived receive
-bindings use that same resolved declaration.
+The selecting RIB must run in the daemon. A replay endpoint that receives a
+FlowSpec peer's state and can send it UPDATEs must also run in the daemon if its
+registration claims peer-up replay, signals session readiness or requires
+in-process execution. This covers a replaying route server, route reflector or
+Adj-RIB-In under its configured endpoint name. Select `process in-daemon` on
+the internal endpoint to keep its replay on the same selecting RIB.
 
-Replay admission identifies FlowSpec from each configured family's registered
-SAFI, including VPN FlowSpec, rather than from a fixed list of family names.
-A configured name absent from the registry is refused.
+Ze identifies FlowSpec and VPN FlowSpec by the SAFI of each registered family.
+An unknown family name refuses validation.
+<!-- source: internal/component/bgp/config/bus_requirements.go -- checkFlowSpecRequirements, requirePeerFeedsEndpoint -->
 <!-- source: internal/component/bgp/config/flowspec_binding.go -- hasFlowSpecFamily -->
-
-<!-- source: internal/component/bgp/config/redistribute_binding.go -- wireRedistributeDelivery -->
-<!-- source: internal/component/bgp/config/flowspec_binding.go -- requireRIBDelivery -->
 
 ## 3. Check the firewall backend
 

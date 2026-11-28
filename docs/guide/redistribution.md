@@ -594,12 +594,12 @@ cover both paths automatically, and each applies only when a rule uses it.
 Two things follow, and both are deliberate:
 
 - A peer or endpoint whose own `bus` block narrows delivery keeps its override.
-  Do not exclude `bgp-rib` or `redistribute-orchestrator` on peers that
+  Configuration validation refuses a missing required edge and names the filter to correct on peers that
   participate in BGP redistribution.
 - A rule loads only what it needs. A router that only imports IS-IS into OSPF
   requires no BGP participants at all.
 
-<!-- source: internal/component/bgp/config/redistribute_binding.go -- wireRedistributeDelivery, processNameFor -->
+<!-- source: internal/component/bgp/config/bus_requirements.go -- checkRedistributionRequirements, requirePeerFeedsEndpoint -->
 <!-- source: internal/component/bgp/reactor/send_permission.go -- Peer.maySend -->
 
 ### Startup Order Does Not Decide the Outcome
