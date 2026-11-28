@@ -248,7 +248,7 @@ func listSamples(root string, groups []sampleGroup) error {
 	if err != nil {
 		return err
 	}
-	env := chain.Env(gotoolchain.EnvOptions{Test: true, Procs: true})
+	env := chain.Environment(gotoolchain.EnvOptions{Test: true, Procs: true})
 	for _, group := range groups {
 		pattern := sampleBenchPattern(group.BaseNames)
 		argv := chain.GoTest(gotoolchain.TestOptions{}, "-list", pattern, group.Package)
@@ -275,7 +275,7 @@ func runSampleBenchmarks(root string, groups []sampleGroup, benchtime string, co
 	if err != nil {
 		return "", err
 	}
-	env := chain.Env(gotoolchain.EnvOptions{Test: true, Procs: true})
+	env := chain.Environment(gotoolchain.EnvOptions{Test: true, Procs: true})
 	var captured bytes.Buffer
 	var out io.Writer = &captured
 	if stream != nil {

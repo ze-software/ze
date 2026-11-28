@@ -371,6 +371,34 @@ an agent runs: it fails when a package no longer builds its benchmarks or a
 benchmark the harness names was renamed.
 <!-- source: internal/le/perf/filter.go -- filterBenches, filterHere, measureFilters, listFilters -->
 
+## Hot-path Go performance samples
+
+`./le perf samples` runs the curated Go benchmark loops registered in
+`perf.PerfSamples` across Ze's core and protocol hot paths (BGP reactor, wire
+updates, plugin RPC answer streaming, attribute formatting, NLRI splitting,
+`textbuf` parsing, BFD, and VRRP) with no Docker and no DUT:
+
+```bash
+# Verify every registered sample package builds and holds its benchmark names.
+./le perf samples
+
+# Enforce deterministic allocs/op and B/op ceilings on any host.
+./le perf samples check
+
+# Measure ns/op, B/op and allocs/op on macOS and append to test/perf/history/samples.ndjson.
+./le perf samples record
+
+# Compare the latest recorded sample run against the previous baseline.
+./le perf samples report
+```
+
+`record` refuses to run anywhere but macOS because timing figures require known
+hardware, while `check` runs on any host and shares the exact same `allocs/op`
+and `B/op` ceilings enforced by `./le verify deps alloc` in CI.
+<!-- source: internal/perf/samples.go -- PerfSamples, CheckSampleCeilings -->
+<!-- source: internal/perf/samples_history.go -- SampleRecord, CompareSampleRecords -->
+<!-- source: internal/le/perf/samples.go -- samplesHere, samplesRecordHere, loadSamplesReport -->
+
 ## Tracking Performance Over Time
 
 ### NDJSON History

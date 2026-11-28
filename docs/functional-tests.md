@@ -1344,16 +1344,13 @@ emitted.
 
 ### Allocation-ceiling gate (`./le verify deps alloc`)
 
-`./le verify deps alloc` runs the registered hot-path `ReportAllocs`
-benchmarks with `-benchmem` at a bounded benchtime and enforces each
-`allocs/op` ceiling. Allocation counts are machine-independent. A hot-path
-benchmark opts in through `perf.AllocCeilings`; the gate fails when a registered
-benchmark is absent from the output.
-
-Opting in takes two entries, not one. The ceiling names the benchmark, and
-`allocPackages` names the packages the gate runs benchmarks in. A ceiling whose
-benchmark lives outside those packages is reported MISSING, so the gate goes red
-until the package is added beside it.
+`./le verify deps alloc` runs the curated hot-path `ReportAllocs`
+benchmarks registered in `perf.PerfSamples` with `-benchmem` at a bounded
+benchtime and enforces each sample's `allocs/op` and `B/op` ceilings.
+Allocation counts and bytes per operation are machine-independent. A hot-path
+benchmark opts in through a single row in `perf.PerfSamples` (which also
+populates `perf.AllocCeilings` and `allocPackages`); the gate fails closed when
+a registered benchmark is absent from the output.
 
 The filter entries run the compiled export chain in
 `internal/component/bgp/reactor/filter_library_test.go`, not the removed text filter.
@@ -1367,12 +1364,14 @@ stay outside their measured loops. Their retained allocation ceilings are zero
 and six; historical text-path timings are not measurements of these producers.
 <!-- source: internal/component/bgp/reactor/filter_library_test.go -- BenchmarkFilterDispatch_ZeroAlloc, BenchmarkFilterModifyEgress, libraryModifyBody -->
 
-Timing regressions run separately through `./le perf track --check`, while
-the Docker DUT matrix uses the native Go runner: `./le perf run`.
+Timing regressions run separately through `./le perf samples record` /
+`./le perf samples report` (for fast Go hot-path loops) and
+`./le perf track --check` (for the Docker DUT suite via `./le perf run`).
 <!-- source: internal/perf/allocgate.go -- AllocCeilings, checkAllocCeilings -->
+<!-- source: internal/perf/samples.go -- PerfSamples, SamplePackages, CheckSampleCeilings -->
 <!-- source: internal/le/verify/deps/verifydeps.go -- allocPackages -->
 <!-- source: internal/le/verify/deps/actions.go -- Actions -->
-<!-- source: internal/le/perf/actions.go -- perf run, perf track -->
+<!-- source: internal/le/perf/actions.go -- perf run, perf samples, perf track -->
 
 ### Privileged kernel-state tests under QEMU (`option=needs-linux`)
 
