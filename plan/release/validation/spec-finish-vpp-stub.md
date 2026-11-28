@@ -188,6 +188,22 @@ classify each row against the current request producer and native handler,
 include newly sent requests, and record any retired producer with evidence.
 A vanished file name alone cannot discharge its behaviour.
 
+## Existing Mechanisms (MANDATORY)
+
+Every mechanism this work needs exists already. The work extends each one in
+place; it builds no second emulator, runner or checker.
+
+| Mechanism | Where (file + symbol, or page + section) | What it does today | This spec (extends, replaces, or does not apply, with the reason) |
+|-----------|------------------------------------------|--------------------|-------------------------------------------------------------------|
+| Native GoVPP binary-API stub | `internal/test/cli/cmd_vpp_stub.go` `CmdVPPStub`, `newVPPStubState`, `serveVPPClient`, `vppStubState.handle`; served as `le test vpp stub` by `internal/le/test/vpp/register.go` | Takes message names and CRCs from the registered GoVPP API, answers session setup, route add, MPLS, route lookup, classify table, loopback and address requests, logs each request as JSONL, and answers an unhandled request with the generic retval reply | Extends: the remaining handlers, stateful tables and dumps, interface events, strict mode, fault injection and the stats socket join this one emulator (AC-2 to AC-16). The retired Python helper is not restored |
+| Compiled VPP fixtures | `internal/test/fixture/misc_fixture_vpp.go`, the drivers it registers (`vpp/vpp-boot` and the others), `startVPPStub` | Start Ze, a peer where needed, and the stub, then assert Ze's result and the stub's request log | Extends: each new scenario gets a driver under the same registration and the same request-log assertions |
+| The `vpp` functional suite | `internal/test/cli/cmd_vpp.go` `CmdVpp`; `internal/le/test/functional/suites.go` `suiteVpp`; discovery of `test/vpp/*.ci` | Runs the stub-backed scenarios through `./le test functional vpp`. The file `internal/le/functional/suites.go` named in Required Reading now lives at `internal/le/test/functional/suites.go` | Extends: the new `.ci` files join the suite by discovery. No second runner |
+| Post-verify repository checks | `internal/le/repo/repository.go`, the checks behind `./le repo check` | Six checks derived from recorded defect patterns, each with a selftest and a Go test | Extends: the request-to-handler parity is one more check of this gate (AC-1), not a second `repository.go` program |
+| Test BGP peer | `internal/test/peer` | Speaks BGP to Ze in the functional tests | Extends only if it has no explicit UPDATE withdrawal yet (AC-3) |
+| GoVPP stats client | `vendor/go.fd.io/govpp/adapter/statsclient/statsclient.go` `NewStatsClient` | The parser that Ze's telemetry poller uses for the stats segment, over a seqpacket socket with a passed file descriptor | Does not apply as a change: the stub's stats emulation is judged by this unmodified consumer (AC-13) |
+| Traffic reply-timeout contract | `docs/architecture/traffic/fw-7b-backend-hardening.md`, "`Backend.Apply` takes a context" and "The `vppOps` seam" | States the bounded wait a traffic apply owes when VPP sends no reply | Extends: AC-16 proves that bound against a stub that withholds the reply |
+| Real VPP deployment evidence | `internal/le/test/deployment/vppevidence.go` `VPP.Run`, run as `./le test deployment vpp` | Runs the real VPP deployment scenarios in Docker | Does not apply as a substitute: it stays the semantic correctness gate, and stub evidence does not replace it (R-1) |
+
 ## Data Flow (MANDATORY)
 
 ### Entry Point
