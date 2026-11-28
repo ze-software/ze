@@ -10,7 +10,7 @@
 | Depends | `spec-doctor-coverage-1-audit-and-gate` (the `runtime` phase, `Diagnostic.Fix`, the doctor-coverage gate, the `recent-events` check: landed in commits ce58dddf53 and fc96556110); AC-7 also `plan/release/validation/spec-doctor-coverage-2-home-cpe-batch.md` phase 4 (its name-resolver check); the cross-cutting plugin codes (`doctor-plugin-stopped`, `doctor-plugin-config-unapplied`, `doctor-plugin-setup-failed`, `doctor-plugin-external-unsupported`, `doctor-internal-defect`), the event-code registration and the report-bus fix convention are `plan/release/validation/spec-doctor-coverage-12-plugin-infra.md` phase P0a; AC-2 and AC-104 also need that spec's AC-45, the `pre-config` check over `registry.SetupResults` that declares and reports `doctor-plugin-setup-failed`, which their sites feed through `registry.RecordSetup`; AC-25 and AC-26 raise under `doctor-dns-source-consumer-stale` and `doctor-resolv-conf-stale`, declared by the `dns-source-selection` check of `plan/release/validation/spec-doctor-coverage-5-appliance.md` (its AC-14, AC-17, AC-18). AC-7, AC-20 and AC-37 reuse child 2's `doctor-iface-name-unresolved`, `doctor-pppoe-client-pd-not-received` and `doctor-pppoe-client-no-session`, which no file of the tree spells yet (grep 2026-11-11), so those rows wait on child 2's registration. AC-72's IRR store lines follow `plan/release/validation/spec-doctor-coverage-15-system.md` AC-19, which moves the two shared `store.go` stale Warn lines into each owner's refresh caller. Commit 149497ce12 settles the plugin route (Existing Mechanisms, "Plugin doctor checks"). This spec builds none of them. AC-111 is homed here by `spec-fib-dummy` (its choice C-5 (a) and Known Limitations, 2026-11-24) and needs nothing from that spec: a selection of `fib p4` alone, or of the VPP plane, meets its condition today, and `fib dummy` meets it once that spec lands |
 | Phase | - |
 | Handoff | - |
-| Updated | 2026-11-24 |
+| Updated | 2026-11-28 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
@@ -19,7 +19,7 @@ Source: the A8 (interfaces, sysctl, system RIB) and A9 (firewall, traffic, VPP, 
 
 ## Task
 
-Doctor reports every problem class of the forwarding area (interfaces, DHCP and RA clients, sysctl, the system RIB, firewall and traffic control, the FIB writers, policy routing and VPP) with its cause and the command that fixes it, on every surface through `show doctor`. Every Warn and Error log line, every report-bus raise and every health row of the area names a doctor code that a registered check declares (O-2), so `./le arch doctor-coverage report` counts the area covered.
+Doctor reports every problem class of the forwarding area (interfaces, DHCP and RA clients, sysctl, the system RIB, firewall and traffic control, the FIB writers and policy routing) with its cause and the command that fixes it, on every surface through `show doctor`. Every Warn and Error log line, every report-bus raise and every health row of the area names a doctor code that a registered check declares (O-2), so `./le arch doctor-coverage report` counts the area covered.
 
 | Sub-area | Packages | Gap rows | Defects owned |
 |----------|----------|----------|---------------|
@@ -27,7 +27,8 @@ Doctor reports every problem class of the forwarding area (interfaces, DHCP and 
 | sysctl, sysrib | `internal/component/sysctl`, `internal/component/sysrib` | 7 | - |
 | Firewall and traffic | `internal/component/firewall/**`, `internal/plugins/firewall/nft`, `internal/component/traffic`, `internal/plugins/traffic/netlink` | 15 | IRR check omits a code it emits; nf_tables judged from `/proc/modules` |
 | FIB and policy routing | `internal/plugins/fib/{kernel,p4}`, `internal/plugins/policyroute` | 14 | - |
-| VPP | `internal/component/vpp`, `internal/plugins/iface/vpp`, `internal/plugins/fib/vpp`, `internal/plugins/firewall/vpp`, `internal/plugins/traffic/vpp` | 11 | - |
+
+VPP is post-release (`ai/META-DECISIONS.md`, Goal and scope; Thomas, 2026-11-28). The VPP sub-area (`internal/component/vpp`, `internal/plugins/iface/vpp`, `internal/plugins/fib/vpp`, `internal/plugins/firewall/vpp`, `internal/plugins/traffic/vpp`, 11 gap rows) moved with its rows to `plan/post-release/features/spec-doctor-coverage-10-forwarding-vpp.md`: this spec's `### VPP` section, AC-5, AC-35 and AC-108, the VPP lines of AC-103, AC-105 and AC-107, phases P8 and P9, and their tests, wiring row and files. Ids are not renumbered.
 
 Rows child 2 owns stay there and get no AC here: interface backend not loaded (class 4), ethernet selector runtime half (class 7), PPPoE session ended (class 6), bridge STP (class 5).
 
@@ -113,16 +114,16 @@ Rows child 2 owns stay there and get no AC here: interface backend not loaded (c
 | Mechanism | Where (file + symbol, or page + section) | What it does today | This spec (extends, replaces, or does not apply, with the reason) |
 |-----------|------------------------------------------|--------------------|-------------------------------------------------------------------|
 | Doctor check registry and phases | `diagnostic.RegisterDoctorCheck`; `RunRuntimeChecks` (`internal/component/doctor/registry.go`) | owner-registered checks per phase; `runtime` runs only in the daemon | extends: every new check registers here from its owner, `runtime` for live state, `post-config` for config plus host state |
-| Plugin doctor checks | `registry.DoctorCheckDef` (`internal/component/plugin/registry/doctor.go` `validateDoctorCheckDef`); `rpc.DoctorCheckDecl` in the `sdk.Registration` `DoctorChecks` a plugin sends at Stage 1, answered by `sdk.Plugin.OnDoctorCheck` (precedents `internal/plugins/ospf/register.go`, `internal/plugins/ddos/detect/register.go`); `refuseDoctorCheckDeclaredTwice` (`plugin/server/startup.go`) | a `DoctorCheckDef` carries a config phase only and runs in the process that answers; the registry refuses one in the `runtime` phase (commit 149497ce12), and Stage 1 refuses a declared check whose name the registry row already holds. Every check of this area registers today through `diagnostic.RegisterDoctorCheck`, none through either plugin route | extends: a `runtime` check over state that lives in a plugin which can run forked (fib-kernel, fib-vpp, fib-p4, policyroute, iface-dhcp, iface-ra, firewall-domain, firewall-irr) is declared in that plugin's `sdk.Registration` `DoctorChecks` and answered by its `OnDoctorCheck`, so it reads the plugin's own process internal and forked alike; a config-phase check stays `diagnostic.RegisterDoctorCheck` or a `DoctorCheckDef`; a plugin that declares `runs in-process only` (child 12 AC-24) declares its runtime checks the same way, as child 14 AC-2 does, so every plugin runtime check has the one route the doctor page names ("The runtime phase", the doctor callback); a Stage 1 name never repeats a name the plugin's registry row holds (`refuseDoctorCheckDeclaredTwice`) |
+| Plugin doctor checks | `registry.DoctorCheckDef` (`internal/component/plugin/registry/doctor.go` `validateDoctorCheckDef`); `rpc.DoctorCheckDecl` in the `sdk.Registration` `DoctorChecks` a plugin sends at Stage 1, answered by `sdk.Plugin.OnDoctorCheck` (precedents `internal/plugins/ospf/register.go`, `internal/plugins/ddos/detect/register.go`); `refuseDoctorCheckDeclaredTwice` (`plugin/server/startup.go`) | a `DoctorCheckDef` carries a config phase only and runs in the process that answers; the registry refuses one in the `runtime` phase (commit 149497ce12), and Stage 1 refuses a declared check whose name the registry row already holds. Every check of this area registers today through `diagnostic.RegisterDoctorCheck`, none through either plugin route | extends: a `runtime` check over state that lives in a plugin which can run forked (fib-kernel, fib-p4, policyroute, iface-dhcp, iface-ra, firewall-domain, firewall-irr) is declared in that plugin's `sdk.Registration` `DoctorChecks` and answered by its `OnDoctorCheck`, so it reads the plugin's own process internal and forked alike; a config-phase check stays `diagnostic.RegisterDoctorCheck` or a `DoctorCheckDef`; a plugin that declares `runs in-process only` (child 12 AC-24) declares its runtime checks the same way, as child 14 AC-2 does, so every plugin runtime check has the one route the doctor page names ("The runtime phase", the doctor callback); a Stage 1 name never repeats a name the plugin's registry row holds (`refuseDoctorCheckDeclaredTwice`) |
 | `Diagnostic.Fix` | `diagnostic.Diagnostic.Fix` | the fixing command, drawn on its own line | extends: every new diagnostic sets it (child 1 AC-7) |
 | Report bus | `report.RaiseWarning`, `RaiseError`, `ClearWarning` | coded active warnings and an error ring | extends: a transient class raises under a doctor code; the six non-doctor codes are renamed |
 | `recent-events` check | `recentEventsCheck` (`internal/component/doctor/checks_recent_events.go`) | one row per bus event under the event's code when that code has metadata | extends: a transient class's code is declared by its owner's check and registered with metadata, so the row carries it |
 | Health registry | `health.Register`; `report.HealthProbeDegraded` (`internal/core/report/health_probe.go`) | rows `iface`, `firewall`, `fib`, `vpp` with reason, no code | extends: filters key on the renamed codes through the owner's constants; the `iface` row stops reading an unread kernel as healthy |
 | Doctor-coverage gate | `./le arch doctor-coverage` | counts a site covered when its code is declared by a registered check | extends: every site of the area becomes covered; no gate change |
 | Kernel capability enrolment | `kernelcap.Capability`, `MustRegister` (`internal/component/kernelcap/kernelcap.go`) | owner-declared kernel requirement with absent and unknown codes and a probe | REPLACES the `/proc/modules` check `checkFirewallNftables` (`ai/rules/no-layering.md`): the module-list check is deleted first, then nf_tables is enrolled |
-| Existing area checks | `iface-ethernet`, `iface-macvlan`, `iface-ra-forwarding`, `sysctl-procfs`, `vpp-api-socket`, `vpp-hugepages`, `vpp-cpu-isolation`, `vpp-dpdk`, `kernel-nexthop`, `policyroute-netlink`, `firewall-domain-group-data`, `firewall-irr-data-freshness`, MPLS capabilities | config plus host state per check | extends: `iface-ethernet` walks every configured kind (AC-46); `vpp-dpdk` gains the left-bound case (AC-92); `firewall-irr-data-freshness` declares its third code (AC-73) |
+| Existing area checks | `iface-ethernet`, `iface-macvlan`, `iface-ra-forwarding`, `sysctl-procfs`, `vpp-api-socket`, `vpp-hugepages`, `vpp-cpu-isolation`, `vpp-dpdk`, `kernel-nexthop`, `policyroute-netlink`, `firewall-domain-group-data`, `firewall-irr-data-freshness`, MPLS capabilities | config plus host state per check | extends: `iface-ethernet` walks every configured kind (AC-46); `firewall-irr-data-freshness` declares its third code (AC-73) |
 | Firewall audit | `AuditTables` (`internal/component/firewall/audit.go`) | compares kernel `ze_` tables with the last applied set; raises stale and drift | extends: a `runtime` check calls it and answers stale, drift and could-not-run rows |
-| fib-kernel pending tracking | `pending`, `checkPendingLagLocked` (`internal/plugins/fib/kernel/fibkernel.go`) | raises sync-failure and lag warnings | extends: a `runtime` check reports the pending set; fib-vpp gains the same record (AC-5) |
+| fib-kernel pending tracking | `pending`, `checkPendingLagLocked` (`internal/plugins/fib/kernel/fibkernel.go`) | raises sync-failure and lag warnings | extends: a `runtime` check reports the pending set |
 | Interface status producers | `PPPoEClient.status` (`internal/component/iface/pppoe_client.go`), `lastRegistryReconcile` | `show interface pppoe-client`; reconcile status read by as112 | extends: the DHCP client gains the same kind of status producer (AC-4); the registry status gets a doctor reader (AC-11) |
 | Read root of the iface verify | `parseResolvedIfaceSections`, `candidateCoSProfiles` (`internal/component/iface/config.go`) | resolves a unit's class-of-service name against the candidate | extends: the same read-root route resolves `sysctl-profile` names against the candidate's `sysctl { profile }` (AC-16) |
 | Owner-registered code metadata | `diagnostic.Register` from an owner (`irrDiagnosticCodes`), or `internal/core/diagnostic/codes.go` | `ze show diagnostic <code>` explains a code | extends: each new code is registered by its owner where the owner already registers metadata, else in `codes.go` |
@@ -216,7 +217,6 @@ Rows child 2 owns stay there and get no AC here: interface backend not loaded (c
 | `show doctor` on a unit whose DHCP server never answers | → | DHCP client status and check | `test/plugin/show-doctor-dhcp-client-no-lease.ci` (`option=needs-linux`) |
 | `show health` with no interface backend | → | `checkHealth` degraded with cause | `TestIfaceHealthDegradedWhenCountersUnread` |
 | `show doctor` with a sysctl key rewritten outside Ze | → | sysctl runtime check | `test/plugin/show-doctor-sysctl-not-applied.ci` (`option=needs-linux`) |
-| `show doctor` with fib-vpp and no VPP | → | fib-vpp writer check | `TestFIBVPPNoWriterDoctor` |
 | `ze doctor` and `show doctor` with a protocol 250 route in the kernel and a configuration that selects no kernel writer | → | fib-kernel routes-no-writer check (AC-111) | `test/plugin/doctor-fib-kernel-routes-no-writer.ci` (`option=needs-linux`) |
 | `./le arch doctor-coverage report` | → | every forwarding site resolves | `TestForwardingSitesCovered` |
 
@@ -232,7 +232,6 @@ Every row below holds for every check it names: the message states the cause in 
 | AC-2 | The `firewall-domain` and `firewall-irr` code-registration failure lines log a `code` attribute holding the code being registered | that attribute is renamed `registering`, and the line carries `code` `doctor-plugin-setup-failed`, so the gate reads it as covered and not code-dynamic. Each site also records its outcome through `registry.RecordSetup` under the plugin's name, so the `pre-config` check of `plan/release/validation/spec-doctor-coverage-12-plugin-infra.md` AC-45 reports what the line logs. These sites run in `init()` and today end the process with `os.Exit(1)` (`internal/component/firewall/plugins/irr/register.go` `registerIRRDoctor`, `internal/component/firewall/plugins/domain/register.go` `registerDomainDoctor`), which leaves no process for `ze doctor` to run in, so each records the outcome and returns instead of exiting: a diagnostic-code or doctor-check registration failure records `SetupFailedSoft`, because the plugin still runs and what is lost is its own doctor check, which the AC-45 row names | none |
 | AC-3 | No interface backend is loaded, or `ListInterfaces` or `GetStats` fails, while the `iface` health row is read | the row answers degraded with the cause ("interface error counters not read: ..."); `CheckAllInterfaceErrors` returns the read error beside its count (journal row `zero-value-as-valid-answer`, 2026-11-10) | healthy stays the answer when the counters were read and none rose |
 | AC-4 | A configured DHCPv4 or DHCPv6 client on a unit | the DHCP client keeps a status per unit (worker phase, lease and its expiry, address installed, default route pending, last error, attempts), served by `show interface dhcp-client` and read by the DHCP checks | none: the DHCP checks need a producer, as child 2's PPPoE checks read `PPPoEClient.status` |
-| AC-5 | fib-vpp fails to add, replace or delete a route or MPLS route | fib-vpp keeps a pending record per prefix (first failure time, last error) as fib-kernel does, and raises `doctor-fib-vpp-sync-failure` on the report bus; a later success clears it | none: AC-99 has no state to read without it |
 | AC-6 | An iface or policyroute apply fails and its rollback also fails | the owner keeps the last rollback outcome (time, what was left, errors) until the next successful apply, readable by its runtime check | none: AC-10 and AC-88 need it |
 
 ### Interfaces, DHCP and RA
@@ -267,7 +266,6 @@ Every row below holds for every check it names: the message states the cause in 
 | AC-32 | A lease is held but its address is not installed (not this client's, replace failed, registration refused, reinstall after link-up failed) | `doctor-dhcp-client-address-not-installed` (error, runtime) naming unit, address and reason | none |
 | AC-33 | A DHCPv4 default route install is pending and retrying | `doctor-dhcp-client-route-pending` (warning, runtime) with the gateway and the last error | none |
 | AC-34 | A DHCPv4 ACK carried no subnet mask and /24 was assumed | recent event `doctor-dhcp-client-mask-assumed` naming the server and the assumed prefix | none |
-| AC-35 | `backend vpp` with a DHCPv6 client (VPP reports no DAD outcome) | `doctor-dhcp-client-dad-unreported` (warning, local) saying a duplicate lease address cannot be detected on this backend | none |
 | AC-36 | `plugin { external iface-dhcp }` | the refusal line carries `doctor-plugin-external-unsupported`, registered by child 12 phase P0a (its AC-1) and declared by its AC-24 check (phase P4, the "runs in-process only" field `iface-dhcp` then sets) | none |
 | AC-37 | The PPPoE client `run` branch for an invalid redial wait (unreachable from a committed config, see Findings) | the line carries child 2's `doctor-pppoe-client-no-session` and its message says the timing passed verify, so a defect reached it | none |
 | AC-38 | A PPPoE IPv4 default route was not added, or the old one not removed | `doctor-pppoe-client-ipv4-route-not-applied` (error, runtime) naming device, gateway and error | the IPv6 default route is child 2's |
@@ -333,7 +331,6 @@ Every row below holds for every check it names: the message states the cause in 
 | AC-82 | The kernel route monitor gave up | `doctor-fib-kernel-monitor-stopped` (error, runtime); fix names the restart | none |
 | AC-83 | An MPLS label entry (push, swap, pop) requested by `mpls-fib` is not installed | `doctor-fib-kernel-mpls-install` (error, runtime) naming label and error | none |
 | AC-84 | An MPLS label entry was not removed | `doctor-fib-kernel-mpls-remove` (warning, runtime) naming label | none |
-| AC-108 | The selected data plane is VPP and a label source (LDP, RSVP-TE) has `(mpls-fib, entry)` entries: only fib-kernel consumes them (`internal/plugins/fib/kernel/mplsentry.go`), fib-vpp subscribes to system-RIB best changes alone (`subscribeFibVPP`, `internal/plugins/fib/vpp/register.go`), and the sources' `Dependencies` load fib-kernel, so the swap and pop entries land in the Linux AF_MPLS table VPP does not forward through | a `runtime` check reports `doctor-fib-mpls-no-writer` (new, error) naming the data plane, the label source and the entry count, with the fix the backend-parity work makes true; the check reads the writer's declared data plane (`registry.Registration` `ProgramsFIB`, `DataPlane`) and the entries' owner, never a plugin name. The defect itself is journal row `guard-added-to-one-half-of-a-pair.md` (2026-11-11), owned by `spec-fib-depth` (backend parity); once fib-vpp consumes the entries the check reports only an entry no writer acknowledged. -> Decision (2026-11-11): `spec-fib-depth` Phase 13 declared this code (`mplsfib.CodeDoctorNoWriter`, `internal/core/mplsfib/doctor.go`) through the producers' runtime checks `ldp-label-entries` and `rsvp-te-label-entries` and fib-vpp's `fib-vpp-label-entries`, and the fix command is now Phase 13's behaviour (fib-vpp consumes the entries, the producers declare `NeedsDataPlane`). This child builds no second declaration of the code; Phase 13 also declared `doctor-fib-vpp-mpls-path-mtu` through `fib-vpp-label-entries` | none: an entry programmed into a data plane that does not forward is the fault doctor must name |
 | AC-109 | MPLS in use on the kernel FIB (`kernelcap.MPLSInUse`) and the kernel's `net.mpls.ip_ttl_propagate` is 0, written outside Ze | fib-kernel `post-config` check `mpls-ttl-propagate` reports `doctor-mpls-ttl-propagate-off` (error) citing RFC 3032 Section 2.4.3, fix `sysctl -w net.mpls.ip_ttl_propagate=1`; an unreadable key or a value other than 0/1 reports `doctor-mpls-ttl-propagate-unknown` (warning) with the cause. -> Met (2026-11-12) by commit 5d3d7e3a6d (`internal/plugins/fib/kernel/doctor_mplsttl_linux.go`, `TestCheckMPLSTTLPropagate*`) | no label work on the kernel FIB, or label work on VPP: no read |
 | AC-85 | `fib p4` is configured (no P4Runtime backend exists, so every route reads installed while nothing is programmed) | `doctor-fib-p4-no-backend` (error, local) | none |
 | AC-86 | Policy-route `ip rule` entries and tables Ze allocated remain while no daemon runs (cleanup could not open a netlink socket, rule not encodable, `RuleDel` errors ignored) | `doctor-policyroute-rules-left` (warning, local) naming marks and tables; the ignored `RuleDel` error is logged under it | R-3 |
@@ -342,20 +339,7 @@ Every row below holds for every check it names: the message states the cause in 
 
 ### VPP
 
-| AC ID | Input / Condition | Expected Behavior | Permitted Survivors and Why |
-|-------|-------------------|-------------------|-----------------------------|
-| AC-89 | `vpp { }` config changed and is not in effect until restart | `doctor-vpp-restart-required` (warning, runtime) comparing running `settings` with the committed vpp config; fix names the restart command | none |
-| AC-90 | The VPP process failed to start or keeps exiting (manager failed, DPDK bind, startup conf, connect; restart backoff), including the "vpp component not running" half of the `vpp` health row | `doctor-vpp-process-restarting` (error, runtime) with the last `runOnce` error, restart count and backoff | none |
-| AC-91 | VPP stats unavailable (telemetry disabled or polls failing) | `doctor-vpp-stats-down` (warning, runtime) from `statsUp` and the stats connection | telemetry disabled by config names the leaf that enables it |
-| AC-92 | Configured `dpdk interface` NICs still bound to vfio while VPP is not running | `vpp-dpdk` gains `doctor-vpp-dpdk-left-bound` (warning, local) naming PCI address and driver | none |
-| AC-93 | The VPP backend name map was never populated, so DPDK interfaces are unknown to Ze | `doctor-iface-vpp-name-map-empty` (error, runtime) | none |
-| AC-94 | fib-vpp has no writer (no connector, channel will not open, lifecycle event lost) | `doctor-fib-vpp-no-writer` (error, runtime) with the held `unreachable` cause | the socket itself down is `doctor-vpp-unreachable` |
-| AC-95 | SRv6 ownership state cannot be restored | `doctor-fib-vpp-srv6-ownership` (error, runtime) with the restore error | none |
-| AC-96 | SRv6 steering differs from the selection (steer add or delete, fallback replace or cleanup, checkpoint failed) | `doctor-fib-vpp-srv6-steer` (error, runtime) naming SID and error | none |
-| AC-97 | A Ze-tagged (`ze/`) NAT44 static mapping remains in VPP after an orphan delete failed | `doctor-firewall-vpp-orphan-nat` (warning, runtime) from `nat44StaticMappingDump` | R-2: untagged mappings are never counted |
-| AC-98 | A stale Ze policer or classify table remains in VPP after a reconcile | `doctor-traffic-vpp-orphan` (warning, runtime) from the policer and classify dumps | R-2 |
-| AC-99 | AC-5's pending record holds a route or MPLS route not in VPP | a `runtime` fib-vpp check declares `doctor-fib-vpp-sync-failure`, naming prefix, error and age | none |
-| AC-110 | An IP route or labeled push a previous fib-vpp writer left in VPP under fib-vpp's FIB source `ze-fib-vpp` that the writer-open sweep could not remove, VPP's IP tables unreadable at writer open, or VPP refusing the FIB source | fib-vpp `runtime` check `fib-vpp-stale-routes` (Stage 1 `DoctorChecks`, answered by fib-vpp's doctor callback) reports `doctor-fib-vpp-stale-route` (error) naming prefix, IP table and VPP's error, fix `ze signal restart`. -> Met (2026-11-12) by commit b1d5f8aabf (`internal/plugins/fib/vpp/doctor_route.go`, `routesource.go`), declared by `spec-fib-depth` (backend parity); this child builds no second declaration | VPP unreachable is `doctor-vpp-unreachable`, not this code |
+Post-release by the owner's ruling of 2026-11-28 that VPP is post-release. AC-89 to AC-99 and AC-110 moved, with AC-5, AC-35 and AC-108, to `plan/post-release/features/spec-doctor-coverage-10-forwarding-vpp.md`, where they are AC-1 to AC-15 and its "Was" column keeps these ids. AC-108's condition was stale when it moved: fib-vpp consumes `(mpls-fib, entry)` (`internal/plugins/fib/vpp/mplsentry.go`) since `spec-fib-depth` Phase 13, which met it.
 
 ### Not problem classes (each line carries the named code)
 
@@ -364,11 +348,11 @@ Every row below holds for every check it names: the message states the cause in 
 | AC-100 | A8 programmer or wiring BUG paths (30 sites: tx rule registration, sysrib schema, malformed internal batches and the locrib invariant, malformed in-process event JSON, JSON encode failures, propagated template, no event bus, DHCPv6 encoders) | each line carries `doctor-internal-defect` | none |
 | AC-101 | A8 recovered panics (6 sites) and teardown socket-close lines (4 sites) | each line carries `doctor-internal-defect` | none |
 | AC-102 | A8 lines with no lasting effect: RA ICMPv6 filter optimization, update-slot race, unhandled link event kind | each line is logged at Info, with the reason in a comment beside it | none: no operator state follows from them |
-| AC-103 | A9 producer BUG paths (8) and wiring defects with no event bus (3) | each line carries the writer's "not installed" code: `doctor-fib-sync-failure`, `doctor-fib-p4-no-backend`, `doctor-fib-vpp-sync-failure`, `doctor-fib-vpp-srv6-steer`; the no-bus lines `doctor-fib-kernel-forwarding-off`, `doctor-fib-p4-no-backend`, `doctor-fib-vpp-no-writer` | none |
+| AC-103 | A9 producer BUG paths (8) and wiring defects with no event bus (3) | each line carries the writer's "not installed" code: `doctor-fib-sync-failure`, `doctor-fib-p4-no-backend`; the no-bus lines `doctor-fib-kernel-forwarding-off`, `doctor-fib-p4-no-backend`. The counts include the lines under `internal/plugins/fib/vpp/`, which take `doctor-fib-vpp-sync-failure`, `doctor-fib-vpp-srv6-steer` and `doctor-fib-vpp-no-writer` and moved post-release (`spec-doctor-coverage-10-forwarding-vpp` AC-16) | the fib-vpp lines, post-release |
 | AC-104 | A9 "no pending config (verify not called?)" lines (firewall, traffic) and init-time registration failures (6) | the first carry `doctor-plugin-config-unapplied`, the second `doctor-plugin-setup-failed` (with AC-2). The six init-time sites are the `registry.Register`, `diagnostic.Register` and `diagnostic.RegisterDoctorCheck` failures of `internal/component/firewall/plugins/irr/register.go` and `internal/component/firewall/plugins/domain/register.go`, each followed today by `os.Exit(1)`; each instead records its outcome through `registry.RecordSetup` and returns, so the AC-45 check of `plan/release/validation/spec-doctor-coverage-12-plugin-infra.md` reports it on both routes: a `registry.Register` failure records `SetupFailedHard` (the plugin is not registered and cannot run, so the boot gate `hardSetupFailure`, `cmd/ze/hub/startup_gate.go`, still refuses `ze start` with the reason), a code or check registration failure records `SetupFailedSoft` (AC-2) | none |
-| AC-105 | A9 teardown close lines (6) and fib-vpp flush-on-stop lines (5) | each carries its owner's left-behind code: `doctor-firewall-tables-left-after-stop`, `doctor-fib-kernel-routes-left`, `doctor-fib-p4-no-backend`, `doctor-vpp-stats-down`, `doctor-fib-vpp-no-writer`; flush-on-stop lines `doctor-fib-vpp-sync-failure` | none |
-| AC-107 | The existing doctor findings of the area that set no `Fix` (42 on 2026-11-11, after commit 10c6647f6d made the gate judge them): `iface/doctor_linux.go` 3, `iface/doctor_selector.go` 3, `sysctl/doctor.go` 1, `vpp/doctor_linux.go` 4, `vpp/doctor_cpu_linux.go` 4, `vpp/doctor_dpdk_linux.go` 2, `firewall/plugins/domain/doctor.go` 2, `firewall/plugins/irr/doctor.go` 3, `plugins/fib/kernel/doctor_linux.go` 1, `plugins/firewall/nft/doctor_linux.go` 1 (deleted by AC-66), `plugins/iface/netlink/doctor.go` 2, `plugins/iface/ra/doctor.go` 2, `plugins/iface/vpp/doctor.go` 8, `plugins/iface/vpp/doctor_api.go` 4, `plugins/policyroute/doctor_linux.go` 2 | each sets `Fix` to the command or config statement that clears it, and a message that spells its fix inline drops that text, since the renderer draws `Fix` on its own line | none: a finding with no `Fix` is an uncovered site; the four `kernelcap.go` findings belong to the kernelcap owner, not this area |
-| AC-106 | `./le arch doctor-coverage report` after every phase | the report lists every site under the packages of the Task table as covered, each by a code a registered check declares, and its covered count for these packages equals their site count | a site outside these packages (`internal/plugins/trafficusage` belongs to the system-plugins child) |
+| AC-105 | A9 teardown close lines (6) and fib-vpp flush-on-stop lines (5) | each carries its owner's left-behind code: `doctor-firewall-tables-left-after-stop`, `doctor-fib-kernel-routes-left`, `doctor-fib-p4-no-backend`. The counts include the teardown lines of the VPP packages (`doctor-vpp-stats-down`, `doctor-fib-vpp-no-writer`) and the five fib-vpp flush-on-stop lines (`doctor-fib-vpp-sync-failure`), which moved post-release (`spec-doctor-coverage-10-forwarding-vpp` AC-16) | the VPP lines, post-release |
+| AC-107 | The existing doctor findings of the area that set no `Fix` (42 on 2026-11-11, after commit 10c6647f6d made the gate judge them): `iface/doctor_linux.go` 3, `iface/doctor_selector.go` 3, `sysctl/doctor.go` 1, `vpp/doctor_linux.go` 4, `vpp/doctor_cpu_linux.go` 4, `vpp/doctor_dpdk_linux.go` 2, `firewall/plugins/domain/doctor.go` 2, `firewall/plugins/irr/doctor.go` 3, `plugins/fib/kernel/doctor_linux.go` 1, `plugins/firewall/nft/doctor_linux.go` 1 (deleted by AC-66), `plugins/iface/netlink/doctor.go` 2, `plugins/iface/ra/doctor.go` 2, `plugins/iface/vpp/doctor.go` 8, `plugins/iface/vpp/doctor_api.go` 4, `plugins/policyroute/doctor_linux.go` 2 | each sets `Fix` to the command or config statement that clears it, and a message that spells its fix inline drops that text, since the renderer draws `Fix` on its own line | none: a finding with no `Fix` is an uncovered site; the four `kernelcap.go` findings belong to the kernelcap owner, not this area. The 22 findings of `vpp/doctor_linux.go`, `vpp/doctor_cpu_linux.go`, `vpp/doctor_dpdk_linux.go`, `plugins/iface/vpp/doctor.go` and `plugins/iface/vpp/doctor_api.go` moved post-release (`spec-doctor-coverage-10-forwarding-vpp` AC-16); the 42 counts them |
+| AC-106 | `./le arch doctor-coverage report` after every phase | the report lists every site under the packages of the Task table as covered, each by a code a registered check declares, and its covered count for these packages equals their site count | a site outside these packages (`internal/plugins/trafficusage` belongs to the system-plugins child; the five VPP packages, post-release, are `spec-doctor-coverage-10-forwarding-vpp` AC-17) |
 
 -> Constraint (2026-11-11, from `spec-fib-depth` Work Not Done): a doctor check for a kernel `net.mpls.ip_ttl_propagate` of 0 written outside Ze belongs here. The sysctl registry refuses 0 on every write Ze makes (`refuseMPLSTTLNoPropagate`, `internal/core/sysctl/known_linux.go`), but a value another program writes is never read back, so fib-kernel would push labels carrying `net.mpls.default_ttl` against RFC 3032 Section 2.4.3 with nothing reporting it. The open row is `plan/journal/config-accepts-a-value-that-breaks-an-rfc-must.md` (2026-11-11, second row), owned by spec-fib-depth. -> Met (2026-11-12): AC-109, by commit 5d3d7e3a6d; the journal row is marked fixed.
 
@@ -391,12 +375,11 @@ Every row below holds for every check it names: the message states the cause in 
 | `TestHealthRowsFilterOwnerConstants` | `internal/plugins/firewall/nft/health_test.go` | AC-1 | |
 | `TestIfaceHealthDegradedWhenCountersUnread` | `internal/component/iface/health_test.go` | AC-3 | |
 | `TestDHCPClientStatus` | `internal/plugins/iface/dhcp/status_test.go` | AC-4 | |
-| `TestFIBVPPPendingRecord` | `internal/plugins/fib/vpp/fibvpp_test.go` | AC-5 | |
 | `TestRollbackOutcomeKept` | `internal/component/iface/config_apply_test.go`, `internal/plugins/policyroute/register_test.go` | AC-6 | |
 | `TestDoctorIface<Class>` (one per AC-7..AC-48 in iface) | `internal/component/iface/doctor_*_test.go` | each AC, red when the detection is removed | |
 | `TestIfaceVerifyRefusesUnknownSysctlProfile` | `internal/component/iface/config_sysctl_test.go` | AC-16 refusal; built-in and candidate profiles accepted | |
 | `TestDoctorRA<Class>` | `internal/plugins/iface/ra/doctor_test.go` | AC-21..AC-29 | |
-| `TestDoctorDHCPClient<Class>` | `internal/plugins/iface/dhcp/doctor_test.go` | AC-30..AC-35 | |
+| `TestDoctorDHCPClient<Class>` | `internal/plugins/iface/dhcp/doctor_test.go` | AC-30..AC-34 | |
 | `TestDoctorSysctl<Class>` | `internal/component/sysctl/doctor_test.go` | AC-50..AC-53 | |
 | `TestDoctorSysrib<Class>` | `internal/component/sysrib/doctor_test.go` | AC-54..AC-56 | |
 | `TestDoctorFirewallAudit` | `internal/component/firewall/doctor_test.go` | AC-59..AC-63 | |
@@ -407,15 +390,12 @@ Every row below holds for every check it names: the message states the cause in 
 | `TestDoctorFIBKernelRoutesNoWriter` | `internal/plugins/fib/kernel/doctor_test.go` | AC-111 as a table: protocol 250 routes with `fib p4` alone, with the VPP plane, and (once `spec-fib-dummy` lands) with `fib dummy` each give one row; the same routes with a kernel writer selected give none; protocol 251 routes give none; AC-79's code is not raised beside it | |
 | `TestDoctorFIBP4NoBackend` | `internal/plugins/fib/p4/doctor_test.go` | AC-85 | |
 | `TestDoctorPolicyroute<Class>` | `internal/plugins/policyroute/doctor_test.go` | AC-86, AC-88 | |
-| `TestDoctorVPP<Class>` | `internal/component/vpp/doctor_test.go` | AC-89..AC-92 | |
-| `TestFIBVPPNoWriterDoctor` and siblings | `internal/plugins/fib/vpp/doctor_test.go` | AC-94..AC-96, AC-99 | |
 | `TestForwardingSitesCovered` | `internal/le/arch/doctorcoverage/forwarding_test.go` | AC-106 over the real tree | |
 
 ### Boundary Tests (numeric inputs)
 | Field | Range | Last Valid | Invalid Below | Invalid Above |
 |-------|-------|------------|---------------|---------------|
 | fib-kernel pending age for lag | 0 to `fibLagTimeout` | `fibLagTimeout` minus 1 s (sync-failure only) | N/A | `fibLagTimeout` (lag reported) |
-| fib-vpp pending age | 0 to `fibLagTimeout` | same | N/A | same |
 | DHCP no-lease age | 0 to the first request exchange | exchange minus 1 s (silent) | N/A | exchange (reported) |
 
 ### Functional Tests
@@ -440,10 +420,9 @@ Every row below holds for every check it names: the message states the cause in 
 - `internal/component/iface/config.go`, `internal/component/iface/register.go` - AC-16 verify refusal through the read root
 - `internal/component/iface/pppoe_client.go` - AC-37, AC-38 line codes and route record
 - `internal/component/iface/` (the apply, mirror, delegated-prefix, RA reconcile, RA DNS, offload, unnumbered, migrate, resolver and PPPoE IPv6 files, and the iface doctor registration) - AC-6, AC-7..AC-49 checks, records and line codes
-- `internal/plugins/iface/dhcp/` - AC-4 status, AC-30..AC-36
+- `internal/plugins/iface/dhcp/` - AC-4 status, AC-30..AC-34, AC-36
 - `internal/plugins/iface/ra/` - AC-21..AC-23, AC-102
 - `internal/plugins/iface/netlink/` - AC-14, AC-27, AC-28, AC-42..AC-46, AC-48
-- `internal/plugins/iface/vpp/` - AC-93
 - `internal/component/sysctl/` - AC-50..AC-53
 - `internal/component/sysrib/` - AC-54..AC-56, AC-58
 - `internal/component/firewall/audit.go` - AC-1 codes exported, AC-59..AC-61
@@ -452,15 +431,12 @@ Every row below holds for every check it names: the message states the cause in 
 - `internal/component/firewall/plugins/domain/` - AC-2, AC-67..AC-69, AC-72
 - `internal/plugins/firewall/nft/health.go` - AC-1 filter on owner constants
 - `internal/plugins/firewall/nft/doctor_linux.go` - AC-66: its check is deleted first (`remove` through `./le commit create` if the file empties), replaced by the capability
-- `internal/plugins/firewall/vpp/` - AC-97
 - `internal/component/traffic/`, `internal/plugins/traffic/netlink/` - AC-70, AC-71, AC-104
-- `internal/plugins/traffic/vpp/` - AC-98
 - `internal/plugins/fib/kernel/fibkernel.go`, `internal/plugins/fib/kernel/register.go` - AC-1, AC-77, AC-78
 - `internal/plugins/fib/kernel/` (backend, monitor, MPLS entry and label space files) - AC-74..AC-84, AC-87
 - `internal/plugins/fib/p4/` - AC-85
-- `internal/plugins/fib/vpp/` - AC-5, AC-94..AC-96, AC-99
 - `internal/plugins/policyroute/` - AC-6, AC-86..AC-88
-- `internal/component/vpp/` - AC-89..AC-92
+- The VPP packages' files moved post-release with their rows (`plan/post-release/features/spec-doctor-coverage-10-forwarding-vpp.md`, Files to Modify)
 - `internal/component/iface/yang/ze-iface-conf.yang` - AC-16: the `sysctl-profile` description names the verify refusal
 - `internal/core/diagnostic/codes.go` - metadata of every code with no owner-side registration
 - `docs/architecture/core-design.md`, `docs/architecture/static-routes.md`, `docs/architecture/doctor-and-health-checks.md`, `docs/guide/health-checks.md` - AC-1 renamed codes; the new rows
@@ -496,7 +472,7 @@ Every row below holds for every check it names: the message states the cause in 
 | 3 | CLI command added/changed? | Yes | `docs/guide/command-reference.md` (`show interface dhcp-client`) |
 | 4 | API/RPC added/changed? | Yes | `docs/architecture/api/commands.md` (the new show) |
 | 5 | Plugin added/changed? | No | none |
-| 6 | Has a user guide page? | Yes | `docs/guide/health-checks.md`, `docs/guide/firewall.md`, `docs/guide/vpp.md` |
+| 6 | Has a user guide page? | Yes | `docs/guide/health-checks.md`, `docs/guide/firewall.md` (`docs/guide/vpp.md` moved post-release with the VPP rows) |
 | 7 | Wire format changed? | No | none |
 | 8 | Plugin SDK/protocol changed? | No | none |
 | 9 | RFC behavior implemented, changed, or newly proven? | No | none |
@@ -527,14 +503,14 @@ Each package is sized for one agent of about 60 tool calls. Agents edit; every t
 | P5 nf_tables capability and traffic | delete the module-list check, enrol the capability; traffic control snapshot and qdisc checks | AC-66, AC-70, AC-71 | - | ∥ P7 |
 | P6 fib-kernel runtime | sync, lag, orphan, reassert, monitor, MPLS install and remove, label space | AC-77, AC-78, AC-80..AC-84 | P1 | ∥ P3 |
 | P7 fib-kernel local, p4, policyroute | netlink socket probe, MPLS guard, forwarding off, routes left, p4, rules left, rollback record and check, covered lines, routes with no kernel writer | AC-6 (policyroute half), AC-74..AC-76, AC-79, AC-85..AC-88, AC-111 | - | ∥ P5 |
-| P8 VPP component | restart required, process restarting, stats, dpdk left bound, name map | AC-89..AC-93 | - | ∥ P9 |
-| P9 fib-vpp and VPP backends | pending record, no writer, SRv6 ownership and steer, sync check, NAT and traffic orphans | AC-5, AC-94..AC-99 | - | ∥ P8 |
+| P8 VPP component | post-release by the owner's ruling of 2026-11-28 that VPP is post-release; moved to `plan/post-release/features/spec-doctor-coverage-10-forwarding-vpp.md`. The number is kept so the later phases are not renumbered | - | - | - |
+| P9 fib-vpp and VPP backends | post-release, as P8 | - | - | - |
 | P10 sysctl and sysrib | the sysctl and sysrib checks and lines | AC-50..AC-58 | - | ∥ P11 |
 | P11 iface apply state | list failed, apply owed, rollback record and check, registry reconcile, tunnel adopted, macvlan recreated, netdev left | AC-6 (iface half), AC-8..AC-13, AC-45 | - | ∥ P10 |
 | P12 iface local checks | IPv6 forwarding switch, sysctl-profile verify and check, rp-filter, offload, every configured kind, wireguard handshake, rpf table, covered lines | AC-15..AC-18, AC-44, AC-46, AC-48, AC-49 | - | ∥ P14 |
 | P13 iface data-plane state | members and mirror selectors, mirror, delegated prefix, migrate, unnumbered, route held, monitor degraded, DAD | AC-7, AC-14, AC-20, AC-40..AC-43, AC-47 | child 2 phase 4 for AC-7 | ∥ P14 |
 | P14 RA | sender, default route, send failed, RDNSS advertised and published, learned DNS, option discarded, reader stopped, defrtr | AC-21..AC-29 | - | ∥ P12 |
-| P15 DHCP client | status and show command, then the six DHCP checks, the external refusal line | AC-4, AC-30..AC-36 | - | ∥ P16 |
+| P15 DHCP client | status and show command, then the five DHCP checks, the external refusal line | AC-4, AC-30..AC-34, AC-36 | - | ∥ P16 |
 | P16 PPPoE and plugin lines | PPPoE IPv4 route, session sysctls, redial line, plugin-stopped lines | AC-37..AC-39, AC-57 | child 12 phase P0a registers `doctor-plugin-stopped` and its phase P2 AC-9 check declares it; child 2 registers `doctor-pppoe-client-no-session` | ∥ P15 |
 | P17 not problem classes | the remaining lines of both slices | AC-100..AC-105 | P3..P16 (codes exist) | - |
 | P17b existing findings | `Fix` on the area's existing doctor findings | AC-107 | P5 (the nftables check is deleted first) | ∥ P17 |
@@ -600,6 +576,7 @@ Each package is sized for one agent of about 60 tool calls. Agents edit; every t
 ## Known Limitations
 - The cross-cutting plugin codes and their checks are `plan/release/validation/spec-doctor-coverage-12-plugin-infra.md`'s (phase P0a); the lines here carry them, and they count as covered once child 12's checks declare them.
 - `internal/plugins/trafficusage` matched this area's path prefix and belongs to the system-plugins child.
+- The VPP doctor classes are post-release (owner ruling 2026-11-28): `plan/post-release/features/spec-doctor-coverage-10-forwarding-vpp.md`. The doctor-coverage gate refuses only an uncovered site on a changed line (`checkLines`), so the VPP sites left uncovered here hold no commit.
 
 ## Checklist
 
@@ -617,7 +594,7 @@ Each package is sized for one agent of about 60 tool calls. Agents edit; every t
 - [ ] Integration Checklist marks "CLI grammar" when a command is added, "Doctor check" when a runtime dependency is
 
 ### Goal Gates (MUST pass)
-- [ ] AC-1..AC-111 all demonstrated
+- [ ] AC-1..AC-111 all demonstrated, except AC-5, AC-35, AC-89..AC-99, AC-108 and AC-110 and the VPP lines of AC-103, AC-105 and AC-107, which moved post-release on 2026-11-28 (`plan/post-release/features/spec-doctor-coverage-10-forwarding-vpp.md`)
 - [ ] Every user story has a working path and a passing test
 - [ ] Wiring Test table complete: every row a concrete test name, none deferred
 - [ ] Scoped package tests under `./le job run`, with the tags `./le repo changed scope print both` names, for each package a phase changed; the named `.ci` files run alone; `needs-linux` files under `./le test qemu`. No agent runs any `./le verify` command
