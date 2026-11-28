@@ -121,14 +121,13 @@ page (`docs/architecture/README.md`, "Page format"), and the spec cites it as a
 `## Design documents` row: Section `Facts`, the Fact cell whole as the binding
 statement, verdict `agrees`. A requirement of a contract summary under
 `rfc/short/` is cited the same way, quoting its checklist line from the id on.
-The check judges a row added beyond the derivation like a derived one: a fact
-row's quote must equal one Fact cell of the page, a contract row's must be a
-verbatim span of its section opening with `[<ID PREFIX>-`, and a fact
-corrected or removed on its page fails the check of every spec that quoted
-it. A cited fact whose Status is `unverified` is quoted under
-`### Choices for Thomas`, since he decides whether the design rests on it. The judge
-reads those sections too, and refuses a spec that states a fact or a contract
-obligation no Facts row or summary row carries.
+The native check requires an `agrees` or `departs` quotation to occur in its
+named section, including for a row the author added beyond the derivation.
+The author and independent judge must also check that a fact quotation is the
+whole Fact cell and that a contract quotation starts with the requirement ID.
+If a fact has status `unverified`, quote it under `### Choices for Thomas` for
+his decision. The judge reads those sections and checks that each fact or
+contract obligation the spec relies on has a corresponding source row.
 
 <!-- source: internal/le/spec/design/documents.go -- derive, designPage, addPageRows -->
 <!-- source: internal/le/spec/citation/anchors.go -- BulletPaths, SpecSourceFiles, SpecFileSectionPaths -->
@@ -216,7 +215,7 @@ path before it is a file at the checkout root. Both readers of the bullets,
 the source files and the modified pages, take the list this way
 (`speccitation.BulletPaths`, through `speccitation.FileSectionPaths`).
 
-<!-- source: internal/le/spec/design/check.go -- checkSpec, missingRows, judgeRow, quoteProblems, silentProblems, presentationProblems, factCellProblems, contractProblems, unverifiedCitations -->
+<!-- source: internal/le/spec/design/check.go -- checkSpec, missingRows, judgeRow, quoteProblems, silentProblems, presentationProblems -->
 <!-- source: internal/le/spec/design/answers.go -- answerCheck -->
 `./le spec design check spec <path>` judges the table against that derivation
 and the presentation, and prints one line per problem with its fix:
@@ -234,13 +233,8 @@ and the presentation, and prints one line per problem with its fix:
   departure is matched to that row by it when the row later changes;
 - a `silent` row with no reason, on a page the spec modifies, or on a decision
   row;
-- a `Facts` row that is `departs` or `silent`, or whose Binding statement is
-  not one Fact cell of the page, whole;
-- a row on `rfc/short/<stem>.md` that is `silent`, or whose Binding statement
-  does not open with `[<STEM IN CAPITALS>-`;
-- a missing or empty presentation subsection, a `departs` page that
-  `### Documents departed from` does not name, or a cited fact whose Status is
-  not `verified:` that `### Choices for Thomas` does not quote;
+- a missing or empty presentation subsection, or a `departs` page that
+  `### Documents departed from` does not name;
 - no current judge approval.
 
 It exits 0 with `ready to present` when nothing is owed. Otherwise it exits 1,

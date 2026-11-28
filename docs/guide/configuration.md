@@ -4257,23 +4257,23 @@ covers `web`, `ssh`, `mcp`, `looking-glass`, `prometheus`, `plugin.hub`,
 
 #### Environment Variable Override
 
-Each service exposes a `ze.<svc>.listen` variable that accepts one or more
-comma-separated `ip:port` pairs. IPv6 entries use bracket notation:
+Web, looking glass and MCP accept a comma-separated address list in their
+listen variables. REST and gRPC each accept one address. Use brackets around
+an IPv6 address.
 
-| Variable | Example | Notes |
-|----------|---------|-------|
-| `ze.web.listen` | `0.0.0.0:3443,[::1]:3443` | Overrides web `server` list entirely |
-| `ze.looking-glass.listen` | `0.0.0.0:8443` | Overrides LG `server` list |
-| `ze.mcp.listen` | `127.0.0.1:8080,127.0.0.1:18080` | MCP enforces 127.0.0.1 on every entry |
-| `ze.api-server.rest.listen` | `0.0.0.0:8081` | Overrides REST `server` list |
-| `ze.api-server.grpc.listen` | `0.0.0.0:50051` | Overrides gRPC `server` list |
-
-Env vars replace the config-file list when set; partial merging is not
-supported so the precedence is predictable. Precedence per service is:
-env var > CLI flag > config file > YANG default.
+| Variable | Example | Effect |
+|----------|---------|--------|
+| `ze.web.listen` | `0.0.0.0:3443,[::1]:3443` | Replaces the web server list unless the command line specifies the address |
+| `ze.looking-glass.listen` | `0.0.0.0:8443` | Replaces the looking-glass server list |
+| `ze.mcp.listen` | `127.0.0.1:8080,127.0.0.1:18080` | Replaces the MCP server list unless the command line specifies the address. A non-loopback listener requires authentication and TLS |
+| `ze.api-server.rest.listen` | `127.0.0.1:8081` | Replaces the enabled REST transport’s server list with one loopback endpoint |
+| `ze.api-server.grpc.listen` | `0.0.0.0:50051` | Replaces the enabled gRPC transport’s server list with one endpoint. Off loopback it requires authentication and TLS |
 
 <!-- source: internal/component/config/environment.go — ParseCompoundListen -->
-<!-- source: cmd/ze/hub/main.go — runYANGConfig env/CLI/config resolution for webAddrs, lgAddrs, mcpAddrs -->
+<!-- source: cmd/ze/hub/main.go -- runYANGConfig -->
+<!-- source: cmd/ze/hub/lg_transport.go -- resolveLGListeners -->
+<!-- source: cmd/ze/hub/api_infra.go -- planAPIListeners -->
+<!-- source: internal/component/config/loader_extract.go -- MCPExposure -->
 
 #### `::` beside an IPv4 address
 
