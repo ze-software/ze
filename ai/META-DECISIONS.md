@@ -55,7 +55,8 @@ rule: it goes in the spec or commit it applies to.
   release spec that only touches VPP code keeps its kernel work in the release
   and defers its VPP part. No first-release surface (docs, feature
   declarations, website, release notes, appliance image) presents VPP as a
-  supported dataplane.
+  supported dataplane: a surface that describes VPP says it works but is not
+  supported in the first release.
 
 ## Test changes
 
