@@ -3906,12 +3906,14 @@ artifact, history, credentials and identity included. The previous tree moves to
 artifact that fails `ze data check` is refused before anything is written. The
 canonical seed name `<configdir>/database.zefs` is refused before the store lock,
 because the live store refuses that name: import it with `ze init --from`, or
-move it to another name and restore that. A full restore is offline only: while
-a daemon owns the store it names the daemon's SSH endpoint and asks you to stop
-the daemon; there is no live full restore. The restore records a durable
+move it to another name and restore that. While a daemon owns the store,
+`ze data restore <file> full` asks that daemon to stage the artifact. A
+successful reply confirms the daemon accepted the full restore. It applies the
+recovery after clean shutdown. An offline restore records a durable
 `database.import-intent` before it moves anything. When it is interrupted, every
 opener, `ze start` included, refuses and prints `ze data restore <file> full`,
 and that command alone finishes the restore.
+<!-- source: internal/component/config/storage/cli/cmd_restore.go -- cmdRestoreFullThrough, restoreFullThroughDaemon -->
 
 `rm` removes each key it is given, printing `removed <key>` for each and then
 `<n> entries removed from <store>`. A key the store does not hold is an error
@@ -3976,6 +3978,7 @@ or write a file on the daemon's own host:
 ```
 request data backup path <absolute-file> [spare <n>] [force]
 request data restore path <absolute-file> config [name <source-name>] [client <name>]
+request data restore path <absolute-file> full
 request data repair path <absolute-output>
 delete data key <key>
 update data key <key> content <base64>
@@ -4106,11 +4109,16 @@ denied the command.
 Both refuse a relative path, a `..` element and a symlink, each naming the
 rule. `backup` walks the daemon's own store under its write lock and answers
 `path`, `keys` and `bytes`. `force` replaces an existing file and never lifts
-the refusal of a name the store owns. `restore` stages the artifact's config
+the refusal of a name the store owns. A `config` restore stages the artifact's config
 as the candidate and runs the reload a SIGHUP runs: the config becomes active
 only when that reload accepts it, and a refused config leaves the active config
 and its pointers as they were. It answers `path`, `source-name`, `config-name`
 and `version`.
+
+A `full` restore stages the entire artifact. The daemon returns an acceptance
+receipt with its byte count and digest and applies the recovery after a clean
+shutdown. This form takes neither a config name nor a managed client.
+<!-- source: internal/component/config/storage/cli/data_rpc_full_restore.go -- acceptFullRestore -->
 
 `client <name>` restores the config a hub serves to one managed client instead
 of the hub's own. The selected config becomes a new active version of

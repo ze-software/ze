@@ -806,9 +806,13 @@ Symptom: session establishes briefly then NOTIFICATION received
 
 ### Crash Capture
 
-Ze automatically captures panic stack traces and forwards them to syslog. On
-restart after a crash, `show crashes` displays saved crash reports with ring
-buffer context (the last 64 log entries before the panic).
+When a panic escapes recovery, the Go runtime writes its fatal output to
+stderr and, when the crash directory is available, a pending file. Ze recovers
+the file on its next start and makes it available under `show crashes`.
+When Ze handles the panic itself, its report includes up to 64 recent log
+entries, and it sends a summary to syslog if a destination is configured.
+<!-- source: internal/core/crashlog/crashout.go -- armCrashOutput, harvestPendingCrashes -->
+<!-- source: internal/core/crashlog/crashlog.go -- HandlePanic, buildCrashReport -->
 
 **Configuration (environment variables):**
 
@@ -822,7 +826,7 @@ Crash dir autodetection probes in order: `/perm/ze/crash/` (gokrazy),
 path is printed at startup.
 
 Syslog forwarding uses `ze.log.destination` (no separate config). Crash
-messages use `LOG_CRIT` facility for filtering.
+summaries use the `daemon` facility and `crit` severity.
 
 **CLI (online, daemon running):**
 
