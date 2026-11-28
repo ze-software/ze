@@ -41,7 +41,7 @@ const relocationCiter = "# Spec: citer\n\n" +
 	"Citer waits for " + relocationOldPath + " to land.\n\n" +
 	"It also needs [widget](./spec-widget.md).\n\n" + // <!-- doc-links: ignore (a synthetic path in a test fixture; these tests are about dead-path detection, so the paths must not resolve) -->
 	"## Files to Modify\n\n" +
-	"- `cmd/announce/missing.go`\n"
+	"- `cmd/announce/missing.go`\n" // <!-- doc-links: ignore (this relocation fixture deliberately names a missing source) -->
 
 // relocatedSpec is relocationSpec as a move writes it: the two re-filing rows
 // and the spec's own path, and no other line.

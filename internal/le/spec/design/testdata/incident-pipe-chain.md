@@ -200,7 +200,7 @@ alternatives and the producer functions that decide it.
 |-------------|---|--------------|------|
 | plugin `dispatch-command` over the socket with a pipe chain | → | `dispatchCommandResponse` → `Dispatcher.Dispatch` refusal | `TestDispatchCommandRefusesPipeChain` (`internal/component/plugin/server/dispatch_test.go`) |
 | plugin `dispatch-command` over DirectBridge with a pipe chain | → | `dispatchCommandAnswer` → `Dispatcher.Dispatch` refusal | `TestDispatchCommandAnswerRefusesPipeChain` (`internal/component/plugin/server/dispatch_test.go`) |
-| a forked plugin against a running daemon | → | the whole path, RIB populated | `test/plugin/dispatch-pipe-chain-refused.ci` |
+| a forked plugin against a running daemon | → | the whole path, RIB populated | `test/plugin/dispatch-pipe-chain-refused.ci` | <!-- doc-links: ignore (proposed test in the archived design from commit 2616478e64) -->
 
 ## Acceptance Criteria
 
@@ -222,15 +222,15 @@ alternatives and the producer functions that decide it.
 | Test | File | Validates | Status |
 |------|------|-----------|--------|
 | `TestScanCommandReportsUnquotedPipe` | `internal/component/plugin/server/plugin_rpc_test.go` | the scanner's offset: none for no pipe, the first pipe outside quotes, a quoted pipe ignored, a quoted pipe before an unquoted one; tokens equal `tokenize`'s | |
-| `TestDispatchRefusesUnquotedPipeChain` | `internal/component/plugin/server/command_pipe_refusal_test.go` | AC-1, AC-1b, AC-8 on a registered builtin: handler not called, Status error, problem / why / fix present and naming the chain | |
-| `TestDispatchPipeRefusalNamesFoldedForm` | `internal/component/plugin/server/command_pipe_refusal_test.go` | AC-1 fix line from registered pipe filters (registry snapshot restored in cleanup), and R-4 | |
-| `TestDispatchKeepsQuotedPipeArgument` | `internal/component/plugin/server/command_pipe_refusal_test.go` | AC-2: the handler's validated tokens hold the pipe and the quoted value | |
-| `TestDispatchPipeRefusalReachesNoPluginProcess` | `internal/component/plugin/server/command_pipe_refusal_test.go` | AC-1, AC-3: a plugin-registered command target (the `registerExecuteCommandTarget` helper) gets zero `execute-command` calls | |
-| `TestDispatchPipeRefusalIsAccounted` | `internal/component/plugin/server/command_pipe_refusal_test.go` | AC-5: START and STOP recorded with the unchanged tokens | |
-| `TestDispatchPipeRefusalRedactsSecrets` | `internal/component/plugin/server/command_pipe_refusal_test.go` | AC-7 | |
+| `TestDispatchRefusesUnquotedPipeChain` | `internal/component/plugin/server/command_pipe_refusal_test.go` | AC-1, AC-1b, AC-8 on a registered builtin: handler not called, Status error, problem / why / fix present and naming the chain | | <!-- doc-links: ignore (proposed test in the archived design from commit 2616478e64) -->
+| `TestDispatchPipeRefusalNamesFoldedForm` | `internal/component/plugin/server/command_pipe_refusal_test.go` | AC-1 fix line from registered pipe filters (registry snapshot restored in cleanup), and R-4 | | <!-- doc-links: ignore (proposed test in the archived design from commit 2616478e64) -->
+| `TestDispatchKeepsQuotedPipeArgument` | `internal/component/plugin/server/command_pipe_refusal_test.go` | AC-2: the handler's validated tokens hold the pipe and the quoted value | | <!-- doc-links: ignore (proposed test in the archived design from commit 2616478e64) -->
+| `TestDispatchPipeRefusalReachesNoPluginProcess` | `internal/component/plugin/server/command_pipe_refusal_test.go` | AC-1, AC-3: a plugin-registered command target (the `registerExecuteCommandTarget` helper) gets zero `execute-command` calls | | <!-- doc-links: ignore (proposed test in the archived design from commit 2616478e64) -->
+| `TestDispatchPipeRefusalIsAccounted` | `internal/component/plugin/server/command_pipe_refusal_test.go` | AC-5: START and STOP recorded with the unchanged tokens | | <!-- doc-links: ignore (proposed test in the archived design from commit 2616478e64) -->
+| `TestDispatchPipeRefusalRedactsSecrets` | `internal/component/plugin/server/command_pipe_refusal_test.go` | AC-7 | | <!-- doc-links: ignore (proposed test in the archived design from commit 2616478e64) -->
 | `TestDispatchCommandRefusesPipeChain` | `internal/component/plugin/server/dispatch_test.go` | wiring, socket path, AC-1, AC-6 | |
 | `TestDispatchCommandAnswerRefusesPipeChain` | `internal/component/plugin/server/dispatch_test.go` | wiring, DirectBridge answer path, AC-1 | |
-| `TestFoldPipeChain` | `internal/component/command/pipe_fold_test.go` | the helper: whole fold, partial fold, an alias expanding to foldable filters, an invalid operator | |
+| `TestFoldPipeChain` | `internal/component/command/pipe_fold_test.go` | the helper: whole fold, partial fold, an alias expanding to foldable filters, an invalid operator | | <!-- doc-links: ignore (proposed test in the archived design from commit 2616478e64) -->
 | existing `TestTokenize`, `TestDispatcherTokenize`, `TestTokenizeRejectsBackslash`, `TestDispatchAllowsNonFlagArgs`, `TestDispatchRejectsFlagShapedArgs` | `internal/component/plugin/server/` | AC-4, unchanged | |
 
 ### Boundary Tests (numeric inputs)
@@ -241,7 +241,7 @@ alternatives and the producer functions that decide it.
 ### Functional Tests
 | Test | Location | End-User Scenario | Status |
 |------|----------|-------------------|--------|
-| `dispatch-pipe-chain-refused` | `test/plugin/dispatch-pipe-chain-refused.ci`, fixture `plugin/dispatch-pipe-chain-refused` registered in `internal/test/fixture/plugin_fixture_16.go` | Modelled on `test/plugin/test-pipe-first-last.ci` and `plugin16PipeFirstLast` (a forked plugin over a populated adj-rib-in). The fixture dispatches `show bgp rib received` piped to `count` and expects the error naming the folded line; dispatches the folded line and expects count 5 (positive control); dispatches `show system platform` piped to `json` and expects the generic fix | |
+| `dispatch-pipe-chain-refused` | `test/plugin/dispatch-pipe-chain-refused.ci`, fixture `plugin/dispatch-pipe-chain-refused` registered in `internal/test/fixture/plugin_fixture_16.go` | Modelled on `test/plugin/test-pipe-first-last.ci` and `plugin16PipeFirstLast` (a forked plugin over a populated adj-rib-in). The fixture dispatches `show bgp rib received` piped to `count` and expects the error naming the folded line; dispatches the folded line and expects count 5 (positive control); dispatches `show system platform` piped to `json` and expects the generic fix | | <!-- doc-links: ignore (proposed test in the archived design from commit 2616478e64) -->
 
 ## Files to Modify
 - `internal/component/plugin/server/command.go` - the scanner under `tokenize`, the pipe check in `Dispatch`, the refusal builder beside `flagRefusal`
@@ -255,9 +255,9 @@ alternatives and the producer functions that decide it.
 - `plan/journal/silent-fall-through.md` - the owned row, resolved at closure
 
 ## Files to Create
-- `internal/component/plugin/server/command_pipe_refusal_test.go` - the Dispatch-level unit tests
-- `internal/component/command/pipe_fold_test.go` - the helper's tests
-- `test/plugin/dispatch-pipe-chain-refused.ci` - the functional test
+- `internal/component/plugin/server/command_pipe_refusal_test.go` - the Dispatch-level unit tests <!-- doc-links: ignore (proposed test in the archived design from commit 2616478e64) -->
+- `internal/component/command/pipe_fold_test.go` - the helper's tests <!-- doc-links: ignore (proposed test in the archived design from commit 2616478e64) -->
+- `test/plugin/dispatch-pipe-chain-refused.ci` - the functional test <!-- doc-links: ignore (proposed test in the archived design from commit 2616478e64) -->
 
 ### Integration Checklist
 | Integration Point | Applies? | File / reason |
@@ -268,7 +268,7 @@ alternatives and the producer functions that decide it.
 | CLI commands/flags | N-A | no command |
 | CLI grammar (keyword before value) | N-A | the folded form is the existing grammar |
 | Editor autocomplete | N-A | no completion change |
-| Functional test for new RPC/API | Yes | `test/plugin/dispatch-pipe-chain-refused.ci` |
+| Functional test for new RPC/API | Yes | `test/plugin/dispatch-pipe-chain-refused.ci` | <!-- doc-links: ignore (proposed test in the archived design from commit 2616478e64) -->
 | Pipe completeness | Yes | operator surfaces keep `ProcessPipes`; the dispatcher refuses, it does not render |
 | Env var registration | N-A | none |
 | Doctor check for runtime dependencies | N-A | no runtime dependency |
@@ -301,7 +301,7 @@ alternatives and the producer functions that decide it.
 
 1. **Phase: Wiring (MANDATORY FIRST)** -- about 40 tool calls
    - Tests: `TestDispatchCommandRefusesPipeChain`, `TestDispatchCommandAnswerRefusesPipeChain`, the `dispatch-pipe-chain-refused` fixture and `.ci`
-   - Files: `dispatch_test.go`, `plugin_fixture_16.go`, `test/plugin/dispatch-pipe-chain-refused.ci`
+   - Files: `dispatch_test.go`, `plugin_fixture_16.go`, `test/plugin/dispatch-pipe-chain-refused.ci` <!-- doc-links: ignore (proposed test in the archived design from commit 2616478e64) -->
    - Verify: the tests fail because the handler runs and answers success
 2. **Phase: Refusal** -- about 60 tool calls
    - Tests: `TestScanCommandReportsUnquotedPipe`, `TestFoldPipeChain`, every test in `command_pipe_refusal_test.go`

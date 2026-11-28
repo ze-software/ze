@@ -390,7 +390,7 @@ configures no token and no auth mode, reaches the same uniform path as every
 other caller. It is not a carve-out.
 
 In `bearer-list` mode, an identity with a non-empty `scope` list is gated on
-`tools/call` before synchronous dispatch or background task creation: `mcp.read`
+the JSON-RPC request with `"method": "tools/call"` before synchronous dispatch or background task creation: `mcp.read`
 authorizes read-only tools and commands (`CommandInfo.ReadOnly`, `ze_reference`),
 `mcp.write` authorizes mutating tools and commands, and `mcp.admin` authorizes
 both. Insufficient scope returns HTTP `403 Forbidden` with an RFC 6750

@@ -510,7 +510,7 @@ func TestReportTextRendersUndeclaredSendFindings(t *testing.T) {
 
 	for _, want := range []string{
 		"Plugins checked:     5",
-		`internal/plugins/demo/engine.go:12: undeclared-send: RouteInstall("system-rib:route-install")`,
+		`internal/plugins/demo/engine.go:12: undeclared-send: RouteInstall("system-rib:route-install")`, // <!-- doc-links: ignore (synthetic plugin location printed by this report fixture) -->
 		"ci-dispatch check: FAIL (0 dead, 0 unverifiable, 1 undeclared-send)",
 	} {
 		if !strings.Contains(rendered, want) {

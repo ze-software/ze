@@ -88,14 +88,14 @@ Render the widget in the surface.
 | AC-1 | a widget | the surface renders it |
 
 ## Files to Modify
-- `internal/component/widget/widget.yang` - render in the surface
+- `internal/component/widget/widget.yang` - render in the surface <!-- doc-links: ignore (widget paths live in this test's tmpfs repository) -->
 
 ## Design documents
 
 | Document | Section | Derived from | Binding statement | Verdict | How this design stands against it |
 |---|---|---|---|---|---|
 | `ai/doors/system.md` | System door | every change | - | silent | The door names no rule on rendering |
-| `docs/architecture/widget-flow.md` | Widget flow | anchored to the file | - | silent | The page describes the path, not who renders |
+| `docs/architecture/widget-flow.md` | Widget flow | anchored to the file | - | silent | The page describes the path, not who renders <!-- doc-links: ignore (widget paths live in this test's tmpfs repository) --> |
 
 ## Design presentation
 
@@ -144,14 +144,14 @@ Render the widget in the surface.
 | AC-1 | a widget | the surface renders it |
 
 ## Files to Modify
-- `internal/component/widget/widget.yang` - render in the surface
+- `internal/component/widget/widget.yang` - render in the surface <!-- doc-links: ignore (widget paths live in this test's tmpfs repository) -->
 
 ## Design documents
 
 | Document | Section | Derived from | Binding statement | Verdict | How this design stands against it |
 |---|---|---|---|---|---|
-| `docs/architecture/widget.md` | Design decisions | Design header of the file | "The widget answers data and the surface renders it" | agrees | The surface renders |
-| `docs/architecture/widget-flow.md` | Widget flow | anchored to the file | - | silent | The page describes the path, not who renders |
+| `docs/architecture/widget.md` | Design decisions | Design header of the file | "The widget answers data and the surface renders it" | agrees | The surface renders <!-- doc-links: ignore (widget paths live in this test's tmpfs repository) --> |
+| `docs/architecture/widget-flow.md` | Widget flow | anchored to the file | - | silent | The page describes the path, not who renders <!-- doc-links: ignore (widget paths live in this test's tmpfs repository) --> |
 | `ai/doors/system.md` | System door | every change | - | silent | The door names no rule on rendering |
 
 ## Design presentation

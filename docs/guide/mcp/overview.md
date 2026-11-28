@@ -110,7 +110,7 @@ environment {
 
 Each identity's token is compared constant-time. The matching entry's name and
 scopes become the authenticated identity for that one request. When an identity
-declares one or more `scope` entries, Ze enforces them on `tools/call` before
+declares one or more `scope` entries, Ze enforces them on requests with `"method": "tools/call"` before
 running any command or starting a background task: `mcp.read` authorizes
 read-only tools and commands, `mcp.write` authorizes mutating tools and
 commands, and `mcp.admin` authorizes both. A call lacking the required scope

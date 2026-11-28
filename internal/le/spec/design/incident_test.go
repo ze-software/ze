@@ -54,7 +54,8 @@ func incidentRoot(t *testing.T) string {
 		t.Fatal(err)
 	}
 	writeTree(t, root, map[string]string{
-		incidentSpec:     string(text),
+		// Strip the link annotations so the replay receives the archived spec text verbatim.
+		incidentSpec:     strings.ReplaceAll(string(text), " <!-- doc-links: ignore (proposed test in the archived design from commit 2616478e64) -->", ""),
 		incidentPipe:     "// Design: " + incidentCommands + " -- pipe operators\n\npackage command\n",
 		incidentDispatch: "// Design: " + incidentProtocol + " -- dispatch\n\npackage server\n",
 		incidentCommands: incidentPageText,

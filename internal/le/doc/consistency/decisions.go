@@ -511,7 +511,7 @@ func headerLine(line string) bool {
 var headerSeparators = []string{"--", "—", "-"}
 
 // topicSeparators are the leading separators removed from a topic, longest
-// first so `--` is tried before `-`. A colon is one too: `docs/a.md : topic`.
+// first so `--` is tried before `-`. A colon is one too: `docs/architecture/core-design.md : topic`.
 var topicSeparators = [...]string{"—", "--", "-", ":"}
 
 // designTargets answers the `.md` pages one `// Design:` line names and the

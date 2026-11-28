@@ -1470,7 +1470,7 @@ var retiredSelectorExceptions = [...]retiredSelectorException{
 		old:  selectorValNFT,
 		lines: []string{
 			"| AC-65 | `ze_` nft tables are in the kernel while no daemon runs and `flush-on-shutdown` is true | `doctor-firewall-tables-left-after-stop` (warning, local, only when no daemon answers) naming the tables; fix names `nft delete table` for each | R-3: with a daemon running the tables are its own |",
-			"| 1 | runs `show doctor` after `nft flush ruleset` | `HandleDoctor` -> firewall runtime check -> `AuditTables` | `test/firewall/show-doctor-firewall-drift.ci` |",
+			"| 1 | runs `show doctor` after `nft flush ruleset` | `HandleDoctor` -> firewall runtime check -> `AuditTables` | `test/firewall/show-doctor-firewall-drift.ci` |", // <!-- doc-links: ignore (exact line of the forwarding coverage spec names a planned test) -->
 		},
 		why: selectorNftBinaryWhy,
 	},
