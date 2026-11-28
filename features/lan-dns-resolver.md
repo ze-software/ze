@@ -15,7 +15,7 @@
 | Interop | bgp/dns-resolver-forward-unbound, bgp/dns-resolver-dhcp-lan, l2tp/dns-resolver-l2tp-subscriber |
 | RFCs | rfc1035, rfc2181, rfc4035 |
 | Docs | docs/guide/dns-resolver.md, docs/architecture/dns/lan-resolver.md |
-| Doc review | 2026-11-09: rechecked this description and the `forward dns-source` rows and pass-through default of docs/guide/dns-resolver.md and the forwarding list of docs/architecture/dns/lan-resolver.md against internal/plugins/dnsresolver (config.go forwardDefault, forwardRefusals and parseForwardSources, state.go forwardUpstreams and resolver.relearn, publish.go) and internal/core/dnssource (select.go List.Received); 2026-10-28: checked every other claim against server.go answer, resolve.go forward and absorb, cache.go, limit.go and doctor.go, and the quick-start config passes ze config validate |
+| Doc review | 2026-11-28: `forwardDefault` and `forwardRefusals` govern configured and learned upstream sources. `resolver.forward` and `resolver.absorb` handle upstream replies and cache admission as described in the LAN resolver guide. |
 | Defect review | 2026-11-27: `spec-dropped-error-4-system-plugins` closed 2026-11-27 (annotated `probeBindable` post-bind `Close()` calls); 2026-11-09: `spec-home-cpe-23b-dns-source-consumers` closed 2026-11-09 |
 
 ## Description

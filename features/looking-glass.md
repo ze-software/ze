@@ -12,7 +12,7 @@
 | Components | internal/component/lg |
 | Real-path tests | test/ui/lg-birdwatcher-counts-unavailable.ci, test/ui/lg-peer-table-flat-payload.ci, test/reload/lg-pki-reference-reload.ci, test/plugin/lg-covering-lookup.ci, test/plugin/lg-aspath-search.ci |
 | Docs | docs/features/looking-glass.md |
-| Doc review | 2026-10-07: ze-lg-conf.yang leaf tls carries default true, and token and certificate leaves exist; matches the row |
+| Doc review | 2026-11-28: `bearerAuth` wraps all routes when a token is present, and `planLGEndpoints` handles explicit TLS, inherited TLS and discarded endpoints per listener. `parsePrefixLookup` validates route requests. |
 | Defect review | 2026-10-07: no open spec or journal row found naming the looking glass |
 
 ## Description

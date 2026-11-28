@@ -12,7 +12,7 @@
 | Components | internal/core/audit, cmd/ze/hub/audit.go |
 | Real-path tests | test/plugin/audit-config-commit.ci, test/plugin/audit-auth-fail.ci, test/plugin/audit-persistence.ci |
 | Docs | docs/guide/audit.md |
-| Doc review | 2026-10-07: row prose read against cmd/ze/hub/audit.go defaultAuditPath (a config file gets <name>.audit.jsonl beside it, stdin '-' gets no path) and the auth-fail producers in ssh, web, REST, gRPC and MCP |
+| Doc review | 2026-11-28: `openAuditLog` selects persistence from the configuration path, audit/store.go persists entries, and `parseAuditFilter` implements the guide’s action, actor, surface, time and count selectors. |
 | Defect review | 2026-10-07: no journal row or immediate spec names internal/core/audit or cmd/ze/hub/audit.go |
 | Extra criteria | supported: an auth-fail row per non-SSH surface (REST, gRPC, MCP, web) in show audit = test/plugin/audit-auth-fail-api-surfaces.ci |
 
