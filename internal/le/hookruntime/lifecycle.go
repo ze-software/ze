@@ -888,8 +888,9 @@ func readWholeFile(ctx context) bool {
 // document (the Go style guide, or a page under ai/doors) that returned every
 // line writes the marker writeStyleGuideRead, writeDesignDoorsRead and
 // writeSpecDoorsRead ask for; a read of any other markdown page records every
-// section it returned whole (recordSectionRead), which the Design decisions
-// gate in unreadDoors asks for; and a read of source writes the marker
+// section it returned whole, and, for a read of part of the page, the lines it
+// returned, which reads of the other parts complete (recordSectionRead); the
+// Design decisions gate in unreadDoors asks for those; and a read of source writes the marker
 // writeDesignEvidence asks for. The record names the checkout the document
 // lies in (readDocument): the session's root, or a worktree or other checkout
 // of Ze, whose edits that read then counts for. A copy kept anywhere else

@@ -20,7 +20,7 @@ const recordPage = "# Widget\n\nHow it answers.\n\n## Design decisions\n\n| Deci
 
 // TestSectionRecordFollowsTheSection is the record's contract. Method: the
 // section spans its heading to its last non-blank line, subsection and fence
-// included; a Read cut before the next heading records nothing; a Read of the
+// included; a Read cut before the next heading records no read of it; a Read of the
 // whole page records it; a row added to the section stales the record, and an
 // edit of another section does not.
 func TestSectionRecordFollowsTheSection(t *testing.T) {

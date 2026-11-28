@@ -164,7 +164,7 @@ exits 2 when it cannot answer: a page or a record it cannot read.
 
 <!-- source: internal/le/spec/design/judge.go -- judge, judgeSpec, resolveJudgeCaller, uncoveredRows, judgeApprovalProblem -->
 <!-- source: internal/le/spec/design/antigravity.go -- resolveAntigravityCaller, loadAntigravityReads, parseAntigravityRead -->
-<!-- source: internal/le/doc/readrecord/readrecord.go -- Stores, CheckoutKey, CheckoutLabel, CompleteSections, WholeDigest -->
+<!-- source: internal/le/doc/readrecord/readrecord.go -- Stores, CheckoutKey, CheckoutLabel, CompleteSections, WholeDigest, SectionRead, ReadParts -->
 An agent that did not write the spec runs the `ze-design-judge` skill
 (`ai/skills/ze-design-judge.md`) and records its verdict itself:
 `./le spec design judge spec <path> verdict approve|refuse reason "<one
@@ -180,7 +180,12 @@ harness it runs under:
   (`readrecord.Stores`). A read of the holding checkout's own copy carries
   another key, and covers no row of the worktree's spec. A door row is covered
   by the whole-read record the door gate keeps, and any other row by a record
-  of its section's current text.
+  of its section's current text: one Read that returned the section whole, or
+  several Reads of the page that, taken together, returned every line from
+  its heading through the heading that ends it (or the page's last line),
+  each line as it stands now at the line number it stands at now
+  (`readrecord.SectionRead`). Overlapping Reads count; a gap, a line changed
+  since, or a line moved by an edit above the section leaves it owed.
 - **Antigravity (`agy`):** when `ZE_AGENT_ID` is unset and
   `ANTIGRAVITY_CONVERSATION_ID` is set (even if an outer shell inherited
   `CLAUDE_CODE_SESSION_ID`), the judge identifies itself
@@ -199,7 +204,10 @@ harness it runs under:
 
 Under either harness, the action refuses while any row's door or section is
 unread and prints the range that clears each one (`offset` and `limit` for
-Claude Code, `StartLine` and `EndLine` for Antigravity). An `approve` verdict
+Claude Code, `StartLine` and `EndLine` for Antigravity). A section larger than
+one read returns is printed as consecutive parts, each holding at most about
+30,000 bytes and 1,000 lines of the section (`readrecord.Section.ReadParts`),
+well under the Read tool's 25,000-token cap, and the parts count together. An `approve` verdict
 is also refused while the table fails the check. The reason is one line that
 does not start like a trailer. The record is replaced on each verdict, so a
 later `approve` replaces a `refuse`.
@@ -395,12 +403,33 @@ context. It re-points every citation of the old path, root or relative, in
 the spec itself and in every tracked text file, in the form each was written
 in, and re-points the moved spec's relative citations of other filed specs
 so they still name them. A citation is re-pointed at another spec only when
-HEAD holds that spec, because the commit gate reads a spec as filed only
-then; a citation of a spec only the working tree holds is kept as written and
-reported. It leaves `plan/.citation-baseline` and the derived
-artifacts unrewritten, and removes each untracked derived artifact a written
-file feeds, as the post-write hook does after a Write, so the next reader
-rebuilds it. It writes nothing until every text passes `Relocated`, the
+HEAD holds that spec at a current queue path, because the commit gate reads a
+spec as filed only then; a citation of a spec only the working tree holds, or
+of a file outside every current queue, is kept as written and reported. It
+leaves `plan/.citation-baseline` and the derived artifacts unrewritten, and
+removes each untracked derived artifact a written file feeds through
+`derived.Invalidate`, the removal the post-write hook asks after a Write, so
+the next reader rebuilds it; an artifact it leaves in place, a tracked one
+included, is reported as a problem with its fix.
+
+Four kinds of tracked file are left as written even when they cite the spec,
+each told by a marker the file carries or, for a snapshot, by the registry
+that declares it, and each one that cites the spec is reported with its
+reason:
+
+| File | Why it is not rewritten |
+|------|-------------------------|
+| A Go test (`_test.go`) | Its spec path is a fixture its assertions read, so its author changes it with the test |
+| A file under a `testdata` directory | A golden or fixture a test compares byte for byte |
+| A patch (`.patch`, `.diff`) | It is recorded against the bytes it applies to, and a rewrite stops it applying |
+| A file a snapshot manifest pins (`doccheck.SnapshotPinned`, the manifest records of the retired-name sweep) | A frozen copy identified by its digest, which a rewrite would contradict |
+
+A Go file outside those, which cites a spec in a `// Design:` or `// Related:`
+header, is rewritten in the same move, so no commit leaves a header naming
+the removed path. Its commit then carries Go, so the commit line the move
+prints claims no `no-test`, and the report lists the scoped
+`./le test unit pkg path` run each such package owes before that line runs.
+It writes nothing until every text passes `Relocated`, the
 rule below, so what it writes is a relocation to every gate, and just before
 the write it reads every citer again and refuses one that changed since, so
 an edit another session made meanwhile is never overwritten. It then prints
@@ -419,9 +448,12 @@ that has uncommitted edits (an edit it carried would be judged as a design
 edit), a citing spec in the same state (the gate judges a citing spec against
 HEAD's text too, and the commit would carry the other edit), a `priority` or
 `reason` whose row the metadata table lacks (a move may rewrite a row, never
-add one), and a reason holding a `|` or a line break or longer than 200
-characters. A fix line that asks the move again keeps the `priority` and
-`reason` the line gave. The Bash hook's refusal of a shell
+add one), a reason holding a `|` or a line break or longer than 200
+characters, and a reason that cites a line number (a file followed by a colon
+and a line, or a URL with a line anchor), judged by `linecitation.Find`, the
+rule the write hook's line-citation check asks, so a reason one refuses the
+other refuses too. A fix line that asks the move again keeps the `priority`
+and `reason` the line gave, the reason with any line number removed. The Bash hook's refusal of a shell
 write under `plan/` reads the command text for a redirect, an in-place
 editor, `tee`, `cp`, `mv` or a script's write call, so a registered le
 action that writes there is not refused, and no hook is widened for it; the
@@ -492,8 +524,12 @@ For a recognized relocation the gates do this:
 | `writeSpecWIP` | Stands aside | Status cannot differ in a relocation, so an `in-progress` spec was in progress at the path it leaves and takes no new WIP slot, and a spec that was not cannot enter `in-progress` this way |
 | Path, scratch, owner-record and budget checks | Still judge | They judge the path and the caller, which a move does change |
 
-<!-- source: internal/le/spec/move/move.go -- Move, prepare, refuseUncommitted, citersOf -->
+<!-- source: internal/le/spec/move/move.go -- Move, prepare, refuseUncommitted, citersOf, unrewritten, refileRows -->
+<!-- source: internal/le/spec/move/report.go -- commitLine, owedTests -->
 <!-- source: internal/le/spec/move/recite.go -- recite, repoint -->
+<!-- source: internal/le/derived/invalidate.go -- Invalidate, Tracked -->
+<!-- source: internal/le/doc/linecitation/linecitation.go -- Find, Strip -->
+<!-- source: internal/le/doc/check/retired.go -- SnapshotPinned -->
 <!-- source: internal/le/spec/status/relocation.go -- Relocated, refiledRow, recited, refiled, RefileRow -->
 <!-- source: internal/le/spec/path/specpath.go -- ReferenceExpression, Cited -->
 <!-- source: internal/le/spec/citation/speccitation.go -- danglingInSpec -->

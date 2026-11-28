@@ -46,14 +46,18 @@ conversation's transcript, and refuses if this conversation edited the spec.
    the missing judge approval is a REFUSE: the table or the presentation is
    incomplete.
 3. For every row of `## Design documents`, read the section it names with the
-   Read tool (`read_file` in Antigravity), the whole section in one read. A
+   Read tool (`read_file` in Antigravity), from its heading through the
+   heading that ends it. A section too large for one read is read in the
+   parts the judge action prints, and reads of one page count together. A
    door is read whole. The judge action refuses a verdict while any row's
    section is unread, and prints the range that clears each one.
 4. Read the producing code where a row's truth depends on it: the function
    the design changes, not its doc comment (`ai/rules/evidence.md`).
 5. Read `## Existing Mechanisms` against the pages: each mechanism the design
    extends is named there.
-6. Decide.
+6. Read the `## Facts` section of every page the table names, and each cited
+   requirement row of an `rfc/short/` summary.
+7. Decide.
 
 ## Verdict
 
@@ -68,6 +72,9 @@ conversation's transcript, and refuses if this conversation edited the spec.
 
 **REFUSE** otherwise, naming the row and what does not hold: the sentence the
 design contradicts, the page that is not silent, the departure with no row.
+REFUSE too when the spec states a technical fact or a contract obligation
+that no Facts row or summary row carries, or when it cites an `unverified`
+fact and does not say what settles it.
 "The design looks right" and the author's reasoning restated are not an
 approval. A refusal stands: the author fixes the design, and you never ask
 Thomas.

@@ -16,6 +16,7 @@ import (
 
 	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/internal/le/doc/doorindex"
+	"github.com/ze-software/ze/internal/le/doc/linecitation"
 	docste "github.com/ze-software/ze/internal/le/doc/ste"
 	gostyle "github.com/ze-software/ze/internal/le/go/style"
 	lepath "github.com/ze-software/ze/internal/le/le/path"
@@ -25,10 +26,8 @@ import (
 )
 
 var (
-	lineCitation = regexp.MustCompile(`(^|[^A-Za-z0-9_])([A-Za-z0-9_./-]+\.(?:go|sh|md|mk|yang|ci|et|json|txt|c|h|cc|cpp|rs|java|ts|js)):[0-9]+(?:-[0-9]+)?`)
-	lineAnchor   = regexp.MustCompile(`https?://\S*?(#L\d+(?:[-L]\d+)?)`)
-	upperRFC     = regexp.MustCompile(`\b(?:MUST NOT|SHALL NOT|SHOULD NOT|NOT RECOMMENDED|MUST|SHALL|REQUIRED|SHOULD|RECOMMENDED|MAY|OPTIONAL)\b`)
-	lowerModal   = regexp.MustCompile(`(^|[^A-Za-z0-9_-])(must|shall|should|may)([^A-Za-z0-9_-]|$)`)
+	upperRFC   = regexp.MustCompile(`\b(?:MUST NOT|SHALL NOT|SHOULD NOT|NOT RECOMMENDED|MUST|SHALL|REQUIRED|SHOULD|RECOMMENDED|MAY|OPTIONAL)\b`)
+	lowerModal = regexp.MustCompile(`(^|[^A-Za-z0-9_-])(must|shall|should|may)([^A-Za-z0-9_-]|$)`)
 )
 
 // claudePlanDir is where a Claude Code plan file lives, relative to the
@@ -84,13 +83,9 @@ func writeLineCitation(ctx context) *verdict {
 		if fence {
 			continue
 		}
-		for _, match := range lineCitation.FindAllStringSubmatch(line, -1) {
-			if !strings.HasPrefix(match[2], "rfc/full/") {
-				bad = append(bad, fmt.Sprintf("  +%d: %s", index+1, strings.TrimSpace(match[0])))
-			}
-		}
-		for _, match := range lineAnchor.FindAllStringSubmatch(line, -1) {
-			bad = append(bad, fmt.Sprintf("  +%d: %s", index+1, match[1]))
+		for _, citation := range linecitation.Find(line) {
+			var tb textbuf.Buffer
+			bad = append(bad, tb.Str("  +").Int(int64(index+1)).Str(": ").Str(citation).String())
 		}
 	}
 	if len(bad) == 0 {
@@ -457,9 +452,10 @@ func doorRefusal(checkout documentCheckout, file string, owed owedReading, reaso
 	if len(owed.sections) != 0 {
 		tb.Str("  Why: the page a file's // Design: header names holds the decisions Thomas made about it,\n").
 			Str("  and an edit made before reading them can undo one.\n").
-			Str("  Fix: read each listed range with the Read tool, then retry. A Read records a section only\n").
-			Str("  once it reaches the heading that ends it, or the page's last line; a shorter Read records\n").
-			Str("  nothing, and a row added to the section makes it owed again.\n")
+			Str("  Fix: read each listed range with the Read tool, then retry. A section is read once your\n").
+			Str("  Reads of the page, one or several taken together, returned every line from its heading\n").
+			Str("  through the heading that ends it, or the page's last line, as the lines stand now; a gap\n").
+			Str("  leaves it owed, and a row added to the section, or any line of it changed, owes it again.\n")
 	}
 	tb.Str("  ai/rules/architecture.md")
 	return tb.String()

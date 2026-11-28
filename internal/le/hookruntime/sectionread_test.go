@@ -237,8 +237,8 @@ func TestSectionRecordGoesStaleWithTheSection(t *testing.T) {
 // TestSectionReadRecordedForMarkdown is the wiring row "Read hook, a Read that
 // returns the whole section", and AC-5. Method: the edit is refused, the Read
 // hook sees a Read of the whole page, and the same edit then passes the gate.
-// A Read that stops inside the section, or that ends on its last line without
-// reaching the heading that ends it, records nothing; a Read of a copy of the
+// A Read that stops inside the section, or Reads that end on its last line
+// without reaching the heading that ends it, record no read of it; a Read of a copy of the
 // page kept elsewhere in the checkout records nothing for the page; a Read of
 // the section through its closing heading records it.
 func TestSectionReadRecordedForMarkdown(t *testing.T) {

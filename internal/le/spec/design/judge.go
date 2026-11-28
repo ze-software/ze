@@ -172,17 +172,37 @@ type uncoveredRow struct {
 	door     bool
 }
 
-// line renders the row for the refusal: the read call that clears it.
+// line renders the row for the refusal: the read calls that clear it, one
+// when the section fits one read, else the parts readrecord.Section.ReadParts
+// names, each under the read tool's cap, which the coverage combines.
 func (u uncoveredRow) line(harness judgeHarness) string {
 	if u.door {
 		return "  - " + u.document + ": Read the whole door"
 	}
 	if harness == judgeHarnessAntigravity {
-		return "  - " + u.document + ", " + u.section.Heading + ": read_file with StartLine " +
-			strconv.Itoa(u.section.Start) + " and EndLine " + strconv.Itoa(u.section.Through)
+		return "  - " + u.document + ", " + u.section.Heading + ": " + antigravityReadAdvice(u.section)
 	}
-	return "  - " + u.document + ", " + u.section.Heading + ": Read it with offset " + strconv.Itoa(u.section.Start) +
-		" and limit " + strconv.Itoa(u.section.ReadLimit())
+	return "  - " + u.document + ", " + u.section.Heading + ": " + u.section.ReadAdvice()
+}
+
+// antigravityReadAdvice is readrecord.Section.ReadAdvice in read_file's terms:
+// the StartLine and EndLine of each part. recordStitchedLineRuns combines
+// adjacent line ranges, so parts count together.
+func antigravityReadAdvice(section readrecord.Section) string {
+	parts := section.ReadParts()
+	var advice textbuf.Buffer
+	if len(parts) == 1 {
+		advice.Str("read_file with ")
+	} else {
+		advice.Str("read_file in ").Int(int64(len(parts))).Str(" parts, which count together: ")
+	}
+	for index, part := range parts {
+		if index > 0 {
+			advice.Str(", then ")
+		}
+		advice.Str("StartLine ").Int(int64(part.Offset)).Str(" and EndLine ").Int(int64(part.Last()))
+	}
+	return advice.String()
 }
 
 // readCoverage abstracts the per-harness lookup of whole-door and section-read

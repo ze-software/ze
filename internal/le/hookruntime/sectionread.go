@@ -39,17 +39,17 @@ type designPage struct {
 
 // owedSection is one Design decisions section this context holds no current
 // record of: its page (checkout-relative), its first and last lines, the Read
-// limit that records it from offset start, and the file that links the page
-// ("" when a spec names the page itself). limit is readrecord's
-// Section.ReadLimit: the Read must return the heading that ends the section,
-// or the page's last line (Section.Through), since readrecord.RecordRead
-// judges a section whole only from what the returned text shows.
+// calls that record it, and the file that links the page ("" when a spec names
+// the page itself). advice is readrecord's Section.ReadAdvice: Reads from the
+// section's heading through the heading that ends it, or the page's last line
+// (Section.Through), one Read when the section fits one, else parts each under
+// the Read tool's cap, which readrecord.SectionRead combines.
 type owedSection struct {
-	page  string
-	start int
-	end   int
-	limit int
-	via   string
+	page   string
+	start  int
+	end    int
+	advice string
+	via    string
 }
 
 // owedReading is what a context must read before an edit: the doors it has
@@ -81,8 +81,8 @@ func sectionReadMarker(ctx context, checkout documentCheckout, page string) stri
 }
 
 // recordSectionRead records every section a Read of a markdown page returned
-// whole, from the text the Read returned (readrecord.RecordRead), never from a
-// later read of the file. The returned file must be the page the call named, in
+// whole, and the lines a Read of part of the page returned, from the text the
+// Read returned (readrecord.RecordRead), never from a later read of the file. The returned file must be the page the call named, in
 // the checkout it lies in (gatedCheckout), so a copy of a page kept elsewhere
 // records under its own path, which no header names. A Read hook never blocks
 // the read it follows, so it answers 0 whatever happens.
@@ -250,7 +250,7 @@ func unreadSections(ctx context, checkout documentCheckout, pages []designPage) 
 		}
 		owed = append(owed, owedSection{
 			page: linked.page, start: section.Start, end: section.End,
-			limit: section.ReadLimit(), via: linked.via,
+			advice: section.ReadAdvice(), via: linked.via,
 		})
 	}
 	return owed, nil
@@ -297,15 +297,13 @@ func unreadablePage(checkout documentCheckout, page string, err error) *verdict 
 }
 
 // writeSectionLines appends to tb one list line per owed section: the page,
-// the section and its lines, the Read that clears it (owedSection.limit lines
-// from its heading), and, for a page a file other than subject links, that
-// file.
+// the section and its lines, the Reads that clear it (owedSection.advice), and,
+// for a page a file other than subject links, that file.
 func writeSectionLines(tb *textbuf.Buffer, checkout documentCheckout, subject string, sections []owedSection) {
 	for _, section := range sections {
-		first := strconv.Itoa(section.start)
 		tb.Str("  - ").Str(checkout.name(section.page)).Str(", ").Str(docconsistency.DecisionsHeading).
-			Str(" (lines ").Str(first).Str(" to ").Str(strconv.Itoa(section.end)).
-			Str("): Read it with offset ").Str(first).Str(" and limit ").Str(strconv.Itoa(section.limit))
+			Str(" (lines ").Str(strconv.Itoa(section.start)).Str(" to ").Str(strconv.Itoa(section.end)).
+			Str("): ").Str(section.advice)
 		if section.via != "" && section.via != subject {
 			tb.Str(" (the // Design: page of ").Str(checkout.name(section.via)).Byte(')')
 		}
