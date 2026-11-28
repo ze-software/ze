@@ -288,7 +288,7 @@ var Suites = []Suite{
 		Name: suiteVpp, Args: []string{"vpp", allTests},
 		Summary: "run the VPP stub suite",
 		Why: "the VPP stub; it carries no -p because its serial default lives in the" +
-			" command itself (release evidence only)",
+			" command itself (evidence for the release that ships VPP, after the first release)",
 	},
 	{
 		Name: suitePppoe, Args: []string{"pppoe", allTests},
