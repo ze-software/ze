@@ -12,8 +12,8 @@
 | Components | internal/plugins/policyroute |
 | Real-path tests | test/policy/policy-boot-apply.ci, test/policy/policy-interface-list.ci, test/policy/policy-interface-list-counters.ci, test/policy/policy-next-hop.ci, test/policy/policy-reload.ci, test/policy/policy-set-table.ci, test/policy/policy-tcp-flags.ci, test/policy/policy-tcp-mss.ci |
 | Docs | docs/guide/policy-routing.md |
-| Doc review | 2026-10-07: Description re-read against code after the guest run: actions (buildActions, translate.go), wildcard interfaces (config.go), one term per interface (ruleTerms), verify/apply reload (register.go) and the auto table range 2000-2999 (autoTableBase/autoTableMax, marks.go) all hold |
-| Defect review | 2026-10-07: journal one-members-bad-input-fails-every-member (2026-09-09) taken as open; no plan/immediate spec names internal/plugins/policyroute |
+| Doc review | 2026-11-28: `policiesUnchanged` skips unchanged configuration. `replaceRules` installs added routes and rules before removing stale ones. `applyPolicies` resets the allocator on edits, so the same policy can receive a different mark or table. |
+| Defect review | 2026-11-28: component-rebuilt-during-reload (2026-11-08) is partly resolved: replaceRules keeps identical entries and adds before removal, but applyPolicies still resets the sequential mark and table allocator. one-members-bad-input-fails-every-member (2026-09-09) remains open: parseIfaceSpec accepts bare *, lowerIfaceMatch refuses its empty name, and ApplyAll reconciles the owners together. |
 
 ## Description
 

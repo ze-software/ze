@@ -45,10 +45,13 @@ A commit whose policies come out the same as the installed ones re-applies
 nothing: a commit that changes only a firewall set no policy route names, or
 leaves a referenced set as it was, leaves `ze_pr`, the ip rules and the routes
 alone. When the policies did change, Ze installs the new ip rules before it
-removes the old ones, and leaves a rule both hold in place, so traffic a rule
-steers before and after the commit stays steered throughout. If the install
-fails, the previous table and rules are put back.
+removes the old ones, and leaves identical rules in place. Marks and automatic
+table numbers are allocated again when the policies change. An edit that shifts
+the allocation order can therefore change another policy’s mark or table.
+If installation fails, Ze reports the error and attempts to restore the
+previous state.
 <!-- source: internal/plugins/policyroute/rules_diff.go -- policiesUnchanged, replaceRules -->
+<!-- source: internal/plugins/policyroute/register.go -- applyPolicies -->
 
 The commit is refused, naming the set, when no firewall table declares the
 name, when two firewall tables each declare it (rename all but one), or when
@@ -164,6 +167,12 @@ interfaces. A trailing `*` enables wildcard matching (e.g., `ppp*`
 matches every PPP session interface, which is how the kernel names Ze's
 L2TP LNS sessions), and each entry keeps its own wildcard state, so one
 list mixes `eth1` and `ppp*`. A VyOS `l2tp*` match converts to `ppp*`.
+
+To match every ingress interface, omit `interface`. A bare `*` reaches
+the nftables backend as an empty interface name and prevents the shared
+firewall ruleset from being applied.
+<!-- source: internal/plugins/policyroute/config.go -- parseIfaceSpec -->
+<!-- source: internal/plugins/firewall/nft/lower_linux.go -- lowerIfaceMatch -->
 
 ```
 policy {
