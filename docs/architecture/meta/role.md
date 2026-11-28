@@ -300,7 +300,7 @@ its own OPEN, which `bgp-role` validates before the session can carry a route.
 <!-- source: internal/component/bgp/plugins/role/removal.go -- handleRoleStructuredEvents, handleRoleEvent -->
 <!-- source: internal/component/bgp/reactor/peer_removal.go -- removalLocked, completeRemovals -->
 <!-- source: internal/component/bgp/server/events.go -- getStructuredStateEvent, deliverPeerState -->
-<!-- source: internal/component/bgp/config/filter_state_binding.go -- grantFilterOwnersState -->
+<!-- source: internal/component/bgp/config/bus_requirements.go -- checkFilterOwnerStateRequirements -->
 
 The `plugin.PeerInfo` `removalLocked` builds carries the peer's AS as an `rpc.RemoteAS`, read through the guarded accessor; for a dynamic peer removed before its AS was negotiated it is the not-yet-known state, never AS 0.
 <!-- source: internal/component/bgp/plugins/role/register.go -- RunEngine, CLIHandler -->

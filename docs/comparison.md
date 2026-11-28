@@ -273,7 +273,7 @@ and ownership rules. The RFC 8212 requirement above applies to external sessions
 <!-- source: internal/component/bgp/filterapi/export_kind.go -- UnconfiguredExportAccepts -->
 <!-- source: internal/component/bgp/filterapi/policy.go -- Policy.AcceptsExportAtEnd -->
 <!-- source: internal/component/bgp/reactor/dissemination_snapshot.go -- ExportKind -->
-<!-- source: internal/component/bgp/config/dissemination.go -- validateDissemination -->
+<!-- source: internal/component/bgp/config/dissemination.go -- validateDisseminationOnGraph -->
 
 Some community policy is config rather than a filter in a chain. The ingress
 community filter carries `scrub-own-ga` for the RFC 7454 Section 11

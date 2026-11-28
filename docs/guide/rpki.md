@@ -268,14 +268,14 @@ Both `bgp-rpki` and `bgp-adj-rib-in` register `bgp:update-received` and `bgp:sta
 
 Neither plugin sends toward peers or requires OPEN events, so widening a peer's
 receive-only `bus` filter to deliver to them while the session is already up
-does not reset that session. A commit or reload that brings an established peer
+can take effect on the established session. A commit or reload that brings a peer
 into scope tells each newly receiving endpoint the session is up, then asks the
 peer to send its routes again with one ROUTE-REFRESH per negotiated family, so
 the routes the peer announced before the change are validated too. A peer that
 did not advertise Route Refresh and has already announced routes cannot be asked
 again, so that peer is restarted (Cease subcode 6) instead. The full rule is in
 [Config Reload](config-reload.md).
-<!-- source: internal/component/bgp/reactor/peer_derived_bindings.go -- receiveOnly, feedCatchUp -->
+<!-- source: internal/component/bgp/reactor/peer_derived_bindings.go -- busFeedDeliverable, Session.feedCatchUp, Peer.catchUpBoundProcesses -->
 
 ## How It Works
 

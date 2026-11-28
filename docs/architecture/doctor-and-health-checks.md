@@ -1709,7 +1709,7 @@ claims no shared resources.
 The operator's goroutine dump (`request quit`) reports nothing wrong, so it
 logs at `Info`.
 <!-- source: internal/component/plugin/server/server_events.go -- raiseServerEvent, serverEventSource -->
-<!-- source: internal/component/plugin/resolve.go -- pluginEventSource, RegisterPluginEventTypes -->
+<!-- source: internal/component/plugin/coordinator.go -- RegisterReactor -->
 <!-- source: internal/core/events/typed.go -- raiseDrop, eventBusSource -->
 <!-- source: internal/component/plugin/server/dispatch_report.go -- refusePluginRequest -->
 <!-- source: internal/core/report/report.go -- RaiseErrorFixOnce, raiseErrorOnce -->

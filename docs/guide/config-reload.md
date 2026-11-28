@@ -62,7 +62,7 @@ kill -HUP $(pidof ze)               # Direct signal
 <!-- source: internal/component/bgp/reactor/reactor_api.go -- reactorAPIAdapter.ReloadRunning, withPeerEntries -->
 <!-- source: cmd/ze/hub/main_reload.go -- lgCertificateName and the looking-glass certificate gate -->
 <!-- source: cmd/ze/hub/lg_transport.go -- planLGTransports, the protocol of each looking-glass entry -->
-<!-- source: cmd/ze/hub/listener_migrate.go -- updateLGCertificate -->
+<!-- source: cmd/ze/hub/listener_migrate.go -- checkLGTransport, updateLGTransport, applyLGPlan -->
 
 Changing the export final decision reconciles advertisements without a new source UPDATE.
 For ordinary destinations, the configured selecting owner reoffers its current

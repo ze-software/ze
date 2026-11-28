@@ -924,9 +924,10 @@ explicit BGP resolver still refuses a missing block when a caller requests one.
 
 An external plugin brings its own YANG module, so the root it adds is unknown
 until the plugin has run. `config.FirstPass` reads what is needed to run it
-from a config whose other sections the schema cannot judge yet. Nothing calls
-it at boot today: the daemon still parses the whole config first, and a config
-block under an external plugin's own root is refused there.
+from a config whose other sections the schema cannot judge yet. At startup the
+daemon obtains the external plugins’ Stage 1 declarations and joins their YANG
+modules before parsing the full configuration.
+<!-- source: cmd/ze/hub/main.go -- runYANGConfig -->
 
 The first pass is not a second parser. It runs the `Parser` and the
 `SetParser` of the full load, with two differences:
@@ -968,7 +969,8 @@ pass skips is not in `External`.
 The tree behind a skipping parse holds a part of the file and drops the
 comments of what it skipped. It never leaves `FirstPass`, and it is never
 serialized, saved or validated as the operator's config.
-<!-- source: internal/component/config/first_pass.go -- FirstPass, FirstPassResult, parseFirstPass, firstPassRoots -->
+<!-- source: internal/component/config/first_pass.go -- FirstPass, FirstPassResult, parseFirstPass -->
+<!-- source: internal/component/config/yang/join.go -- FirstPassRoots -->
 <!-- source: internal/component/config/yang_schema.go -- PluginOnlySchema -->
 <!-- source: internal/component/config/parser.go -- SkipUnknownRoots, parseBody, skipStatement, unfinishedSkip -->
 <!-- source: internal/component/config/setparser.go -- SetParser.SkipUnknownRoots, skipsLine -->

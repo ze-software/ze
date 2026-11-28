@@ -908,7 +908,7 @@ block with no direction grants translates to `receive { allow none; }` (or
 `send > to` scope.
 
 <!-- source: internal/exabgp/migration/migrate_api_events.go -- apiBlockEvents -->
-<!-- source: internal/plugins/exabgp/bridgerun/script.go -- script.receives -->
+<!-- source: internal/plugins/exabgp/bridgerun/fleet.go -- deriveSendScope, collectTargetAddresses -->
 <!-- source: internal/exabgp/bridge/bridge_command.go -- Translator.servedSelector -->
 
 ## A route is acked after its flush

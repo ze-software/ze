@@ -10,7 +10,7 @@ MUST be the newline. Every variable-width field of an answer line states its own
 width, and a text field states it as a BYTE count, so a value inside one MAY hold
 a raw newline or a carriage return: neither is a frame boundary and neither is
 rewritten on the way to the wire. Every other line ends at its newline.
-<!-- source: pkg/plugin/rpc/framing.go -- ScanAnswerLines, scanStatedLine -->
+<!-- source: pkg/plugin/rpc/framing.go -- ScanAnswerLines, scanStatedLineMax -->
 
 ```
 #1 ze-bgp:peer-list {"selector":"10.0.0.1"}

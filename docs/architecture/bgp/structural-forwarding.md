@@ -115,7 +115,7 @@ delivery graph feeds it a source's UPDATEs only when the compiled filter admits
 snapshot records that admission too, and the gate in `notifyMessageReceiver`
 declines the fast path for a source without it, so neither rail relays that
 source.
-<!-- source: internal/component/bgp/reactor/peer_forward_facts.go -- rsRelaySendGranted, rsRelayReceiveGranted -->
+<!-- source: internal/component/bgp/reactor/peer_forward_facts.go -- rsRelaySendProcessName, rsRelayReceiveGranted -->
 <!-- source: internal/component/bgp/reactor/reactor_notify.go -- notifyMessageReceiver -->
 <!-- source: internal/component/bgp/reactor/forward_rs.go -- reactorForwardRSSection -->
 <!-- source: internal/component/plugin/registry/registry.go -- RelaysOnRSFastPath -->
