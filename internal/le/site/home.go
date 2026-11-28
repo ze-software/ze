@@ -118,6 +118,11 @@ func renderHome(paths Paths) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
+	releaseProgress, err := homeReleaseProgress(paths)
+	if err != nil {
+		return nil, err
+	}
+	hero = append(hero, "{release_progress}", releaseProgress)
 
 	body, err := homeBody(&audience, features, weeks, hero, snapshot)
 	if err != nil {

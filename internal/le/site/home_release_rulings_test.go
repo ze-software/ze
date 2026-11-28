@@ -1,0 +1,323 @@
+// Design: website/AI.md -- owner rulings on the homepage countdown to the first release
+// Related: home_release_test.go -- the fixture these renders read
+package site
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+	"testing"
+
+	lepath "github.com/ze-software/ze/internal/le/le/path"
+)
+
+// homeReleaseSection renders the homepage fixture and answers the countdown
+// section alone.
+func homeReleaseSection(t *testing.T) string {
+	t.Helper()
+	page, _ := renderHomeFixture(t)
+	return sliceBetween(t, page, `<section id="release-progress"`, `<section id="try"`)
+}
+
+// checkoutReleaseComponents reads this checkout's website/data/release-components.json.
+func checkoutReleaseComponents(t *testing.T) releaseComponents {
+	t.Helper()
+	root, err := lepath.Root()
+	if err != nil {
+		t.Fatal(err)
+	}
+	content, err := os.ReadFile(filepath.Join(root, "website", "data", releaseComponentsFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var components releaseComponents
+	if err := json.Unmarshal(content, &components); err != nil {
+		t.Fatalf("read website/data/%s: %v", releaseComponentsFile, err)
+	}
+	return components
+}
+
+// TestHomepageCountdownPrecedesGettingStarted pins the owner ruling that the
+// homepage has a "Road to the first release." section directly before
+// "Getting started with Ze." (website/AI.md, "Owner rulings").
+//
+// Method: it renders the homepage from the fixture and requires the section
+// after the hero and no other section between it and Getting started.
+// MUTATION: moving {release_progress} in homeTemplate, or dropping it, turns it red.
+func TestHomepageCountdownPrecedesGettingStarted(t *testing.T) {
+	page, mirror := renderHomeFixture(t)
+	countdownText, gettingStarted := strings.Index(mirror, "Road to the first release."), strings.Index(mirror, "Getting started with Ze.")
+	if countdownText < 0 || gettingStarted < countdownText {
+		t.Error("the homepage mirror does not carry the countdown before Getting started")
+	}
+	hero := strings.Index(page, `<section class="hero"`)
+	countdown := strings.Index(page, `<section id="release-progress"`)
+	if hero < 0 || countdown < hero {
+		t.Fatalf("the countdown (at %d) does not follow the hero (at %d)", countdown, hero)
+	}
+	between := sliceBetween(t, page, `<section id="release-progress"`, `<section id="try"`)
+	if got := strings.Count(between, "<section"); got != 1 {
+		t.Errorf("%d sections run from the countdown to Getting started, want the countdown alone", got)
+	}
+	if !strings.Contains(between, `<h2 id="release-title" class="release-title reveal">Road to the first release.</h2>`) {
+		t.Error("the section before Getting started is not headed \"Road to the first release.\"")
+	}
+	if !strings.Contains(sliceBetween(t, page, `<section id="try"`, "</h2>"), "Getting started with Ze.") {
+		t.Error("the section after the countdown is not \"Getting started with Ze.\"")
+	}
+}
+
+// TestHomepageCountdownCountsTheSpecsLeft pins the owner ruling that the
+// section is a countdown: its headline is the number of specs left to the
+// first release, a closed spec leaves that count, and progress reads as the
+// share of the work still open going down.
+//
+// Method: in the fixture two release specs are open at HEAD and two closed
+// since the quarter began, so the headline must be 2 and the trend must say
+// half the work is still open, down from 100%. The fall of the line itself is
+// TestTheTrendFallsAsWorkCloses's.
+// MUTATION: counting closed specs into the headline, or plotting the closed
+// share rising instead of the open share falling, turns it red.
+func TestHomepageCountdownCountsTheSpecsLeft(t *testing.T) {
+	section := homeReleaseSection(t)
+	for _, want := range []string{
+		`<p class="release-eyebrow">Specs to the first release · counting down</p>`,
+		`<p class="release-big">2</p>`,
+		`<strong>50%</strong> of the work still open, down from 100% on 2 August (2 open, 2 closed, 1 added since)`,
+	} {
+		if !strings.Contains(section, want) {
+			t.Errorf("the countdown lacks %s (owner ruling, website/AI.md)", want)
+		}
+	}
+}
+
+// TestHomepageCountdownMeasuresFromTheQuarter pins the owner ruling that
+// progress is measured from the start of the quarter the components file
+// names, showing the specs open then and the specs added, closed and moved
+// after the release since.
+//
+// Method: the fixture's quarter is 2 August; four release specs were open the
+// day before, one was added, two closed and one moved after the release.
+// MUTATION: measuring from the first commit, or dropping a flow tile, turns it red.
+func TestHomepageCountdownMeasuresFromTheQuarter(t *testing.T) {
+	section := homeReleaseSection(t)
+	stats := sliceBetween(t, section, `<dl class="release-stats">`, "</dl>")
+	for _, want := range []string{
+		`<div><dd>4</dd><dt>open on 2 August</dt></div>`,
+		`<div><dd>+1</dd><dt>added since</dt></div>`,
+		`<div><dd>−2</dd><dt>closed since</dt></div>`,
+		`<div><dd>−1</dd><dt>moved after the release</dt></div>`,
+	} {
+		if !strings.Contains(stats, want) {
+			t.Errorf("the flow tiles lack %s (owner ruling, website/AI.md): %s", want, stats)
+		}
+	}
+	if !strings.Contains(section, "Work closed since 2 August, by component") {
+		t.Error("the component cells do not say they measure from the quarter")
+	}
+}
+
+// TestHomepageCountdownShowsEachComponentAsOneCell pins the owner ruling that
+// each component is one compact cell with its percentage closed and a
+// sparkline, colored for its share closed, ordered by the specs left, fewest
+// first, and that no list of specs takes the room.
+//
+// Method: the fixture's RPKI has none left, BGP one left and one closed, BMP
+// one left and none closed, so the cells read RPKI 100%, BGP 50%, BMP 0%. In
+// that fixture the share closed falls in the same order, so the hand-built
+// countdown, where Gamma (1 left, 0%) comes before Alpha (3 left, 25%),
+// decides the order.
+// MUTATION: listing the open specs, ordering by name or by share, or dropping
+// the sparkline or the color turns it red.
+func TestHomepageCountdownShowsEachComponentAsOneCell(t *testing.T) {
+	section := homeReleaseSection(t)
+	names, percents := releaseCells(t, section)
+	if !slices.Equal(names, []string{"RPKI", "BGP", "BMP"}) || !slices.Equal(percents, []string{"100", "50", "0"}) {
+		t.Errorf("cells = %v at %v%%, want [RPKI BGP BMP] at [100 50 0]%% (owner ruling, website/AI.md)", names, percents)
+	}
+	if order, _ := releaseCells(t, renderReleaseFixture(t)); !slices.Equal(order, []string{"Beta", "Gamma", "Alpha"}) {
+		t.Errorf("cells run %v, want [Beta Gamma Alpha]: 0, 1 and 3 specs left (owner ruling, website/AI.md)", order)
+	}
+	for _, percent := range []int{100, 50, 0} {
+		if !strings.Contains(section, `style="--c: `+releaseCompletionColor(percent)+`"`) {
+			t.Errorf("no cell is colored for %d%% closed", percent)
+		}
+	}
+	if got := strings.Count(section, `class="release-cell-spark"`); got != len(names) {
+		t.Errorf("%d of %d cells carry a sparkline", got, len(names))
+	}
+	for _, title := range []string{"BGP open", "BMP added"} {
+		if strings.Contains(section, title) {
+			t.Errorf("the countdown lists the open spec %q, which the cells replaced", title)
+		}
+	}
+}
+
+// TestTheCompletionScaleRunsFromFarToNearThroughBlueAndGreen pins the owner
+// ruling that the cell colors run on a spectrum from far (orange and pink) to
+// near completion (blue and green), in both themes.
+//
+// Method: it reads the scale at 0%, 90% and 100%, and requires every scale
+// color declared in the dark and in the light theme.
+// MUTATION: a scale without blue or green, or a theme without them, turns it red.
+func TestTheCompletionScaleRunsFromFarToNearThroughBlueAndGreen(t *testing.T) {
+	if far := releaseCompletionColor(0); !strings.Contains(far, "--release-far") || !strings.Contains(far, "--release-pink") {
+		t.Errorf("0%% closed is %q, want the far end, orange and pink", far)
+	}
+	if nearly := releaseCompletionColor(90); !strings.Contains(nearly, "--release-blue") || !strings.Contains(nearly, "--release-near") {
+		t.Errorf("90%% closed is %q, want blue and green", nearly)
+	}
+	if done := releaseCompletionColor(100); !strings.Contains(done, "var(--release-near) 100%") {
+		t.Errorf("100%% closed is %q, want green", done)
+	}
+	for _, theme := range []string{`:root[data-theme="dark"]`, `:root[data-theme="light"]`} {
+		declared := false
+		for _, rule := range websiteStyleRules(t) {
+			if !slices.Contains(rule.selectors, theme) || !strings.Contains(rule.body, "--release-near:") {
+				continue
+			}
+			declared = true
+			for _, color := range []string{"--release-far:", "--release-pink:", "--release-violet:", "--release-blue:"} {
+				if !strings.Contains(rule.body, color) {
+					t.Errorf("%s: %s declares the scale without %s", rule.file, theme, strings.TrimSuffix(color, ":"))
+				}
+			}
+		}
+		if !declared {
+			t.Errorf("no stylesheet declares the completion scale for %s", theme)
+		}
+	}
+}
+
+// TestHomepageCountdownKeepsAComponentAtZero pins the owner ruling that a
+// component with no spec left keeps its cell.
+//
+// Method: the fixture's RPKI closed its only spec, so its cell must remain,
+// with nothing left and its one closed spec.
+// MUTATION: skipping a row whose open list is empty turns it red.
+func TestHomepageCountdownKeepsAComponentAtZero(t *testing.T) {
+	section := homeReleaseSection(t)
+	cell := sliceBetween(t, section, `title="Route origin validation:`, "</li>")
+	for _, want := range []string{
+		`<span class="release-cell-name">RPKI</span>`,
+		`<span class="release-cell-pct">100<small>%</small></span>`,
+		`<span class="release-cell-left">0 left · 1 closed</span>`,
+	} {
+		if !strings.Contains(cell, want) {
+			t.Errorf("the RPKI cell at zero lacks %s (owner ruling, website/AI.md)", want)
+		}
+	}
+}
+
+// TestReleaseComponentsKeepBMPApartFromBGP pins the owner ruling that BMP is a
+// component of its own, separate from BGP.
+//
+// Method: it reads this checkout's components file and requires a bgp and a
+// bmp component, with every bmp- spec listed under bmp and none under bgp.
+// MUTATION: merging the bmp component into bgp turns it red.
+func TestReleaseComponentsKeepBMPApartFromBGP(t *testing.T) {
+	components := checkoutReleaseComponents(t)
+	specs := map[string][]string{}
+	for _, component := range components.Release {
+		specs[component.ID] = component.Specs
+	}
+	bgp, hasBGP := specs["bgp"]
+	bmp, hasBMP := specs["bmp"]
+	if !hasBGP || !hasBMP {
+		t.Fatalf("the components file holds bgp=%t and bmp=%t, want both (owner ruling, website/AI.md)", hasBGP, hasBMP)
+	}
+	if len(bmp) == 0 {
+		t.Error("the bmp component lists no spec")
+	}
+	for _, name := range bgp {
+		if strings.HasPrefix(name, "bmp-") {
+			t.Errorf("the BMP spec %s is listed under bgp", name)
+		}
+	}
+	for _, name := range bmp {
+		if !strings.HasPrefix(name, "bmp-") {
+			t.Errorf("the bmp component lists %s, which is not a BMP spec", name)
+		}
+	}
+}
+
+// releaseLogElement reports whether a selector styles the closed-spec popover
+// itself, rather than a part inside it or its open state.
+var releaseLogElement = regexp.MustCompile(`(^|\s)\.release-log($|[\[.])`)
+
+// TestTheClosedSpecsOpenAsAPopover pins the owner ruling that the list of
+// closed specs opens from the "Last closed" line as a popover that takes no
+// room on the page while it is closed.
+//
+// Method: it requires the button to target the list by id, the list to be a
+// popover holding every closed spec newest day first, and no style rule on the
+// closed popover to set display, which would show it in the page.
+// MUTATION: rendering the list inline, or giving .release-log a display of its
+// own outside :popover-open, turns it red.
+func TestTheClosedSpecsOpenAsAPopover(t *testing.T) {
+	section := homeReleaseSection(t)
+	if !strings.Contains(sliceBetween(t, section, `<p class="release-last">`, "</p>"),
+		`<button type="button" class="release-last-open" popovertarget="release-closed-log"><strong>rpki-done</strong>`) {
+		t.Error("the Last closed line does not open the closed-spec list (owner ruling, website/AI.md)")
+	}
+	log := sliceBetween(t, section, `<div id="release-closed-log" class="release-log" popover>`, `<p class="release-more">`)
+	newest, oldest := strings.Index(log, "rpki-done"), strings.Index(log, "bgp-closed")
+	if newest < 0 || oldest < newest {
+		t.Errorf("the popover does not list rpki-done (3 August) before bgp-closed (2 August): %s", log)
+	}
+	for _, rule := range websiteStyleRules(t) {
+		for _, selector := range rule.selectors {
+			if !releaseLogElement.MatchString(selector) || strings.Contains(selector, ":popover-open") {
+				continue
+			}
+			for _, declaration := range cssDeclarations(rule.body) {
+				if declaration[0] == "display" {
+					t.Errorf("%s: %q sets display: %s on the closed popover, so it takes room on the page",
+						rule.file, selector, declaration[1])
+				}
+			}
+		}
+	}
+}
+
+// TestVPPIsShownAfterTheRelease pins the owner ruling that VPP is shown apart,
+// after the first release and outside the count, as working but not supported
+// in the first release.
+//
+// Method: it requires this checkout's components file to hold VPP among the
+// components after the release, saying so, and no release component named
+// VPP; and the fixture's homepage to show the VPP strip apart from the cells.
+// MUTATION: moving VPP into the release components, or changing its note, turns it red.
+func TestVPPIsShownAfterTheRelease(t *testing.T) {
+	components := checkoutReleaseComponents(t)
+	vpp := slices.IndexFunc(components.After, func(component releaseComponent) bool { return component.ID == "vpp" })
+	if vpp < 0 {
+		t.Fatal("the components file shows no VPP after the first release (owner ruling, website/AI.md)")
+	}
+	if note := components.After[vpp].Note; note != "works, but is not supported in the first release" {
+		t.Errorf("the VPP note reads %q, want \"works, but is not supported in the first release\"", note)
+	}
+	for _, component := range components.Release {
+		if component.ID == "vpp" || strings.Contains(component.Short, "VPP") {
+			t.Errorf("the release component %s (%s) counts VPP", component.ID, component.Short)
+		}
+	}
+
+	section := homeReleaseSection(t)
+	strip := sliceBetween(t, section, `<a class="release-after reveal"`, "</a>")
+	for _, want := range []string{
+		`<span class="release-after-tag">After the first release · not counted</span>`,
+		`<strong>VPP data plane</strong><span>works, but is not supported in the first release</span>`,
+		`<span class="release-after-count">1 `,
+	} {
+		if !strings.Contains(strip, want) {
+			t.Errorf("the VPP strip lacks %s", want)
+		}
+	}
+	if cells := sliceBetween(t, section, `<ol class="release-cells">`, "</ol>"); strings.Contains(cells, "VPP") {
+		t.Error("VPP has a cell among the release components")
+	}
+}

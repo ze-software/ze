@@ -447,6 +447,14 @@ of closed children. This separate provenance boundary leaves `repo-facts.json`
 and its existing update/check gate unchanged.
 <!-- source: internal/le/spec/roadmap/roadmap.go -- Collect -->
 
+The homepage countdown to the first release reads the same collector at
+`HEAD` for the specs open today. Its history is not a committed file: every
+build derives it from the first-parent history and writes it into the artifact
+as `data/release-history.json`, so it needs no update command and no check.
+Its components come from `website/data/release-components.json`
+(`docs/contributing/gh-pages.md`, "Homepage countdown to the first release").
+<!-- source: internal/le/site/home_release_history.go -- collectReleaseHistory -->
+
 ## Size history
 
 The repository's size on every day of its history is the pattern's second

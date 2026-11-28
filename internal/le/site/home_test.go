@@ -36,6 +36,9 @@ func homeFixture(t *testing.T) Paths {
 	copyFixture(t, filepath.Join("testdata", "published-features.json"),
 		filepath.Join(source, "data", featuresDataFile))
 	copyDeclarations(t, root)
+	// The countdown to the first release reads its components from the source
+	// and its history from the plan tree git holds.
+	writeHomeReleaseFixture(t, root, source)
 	copyFixture(t, filepath.Join(repository, "website", "data", "topics.json"),
 		filepath.Join(source, "data", "topics.json"))
 	writeArtifactFile(t, source, blogSourceDirectory+"/reference-from-the-system.md", blogRenderingSource)

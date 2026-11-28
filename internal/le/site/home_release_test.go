@@ -1,0 +1,490 @@
+// Design: docs/contributing/gh-pages.md -- the homepage countdown to the first release.
+// Related: home_release_rulings_test.go -- the owner rulings on the same section
+package site
+
+import (
+	"os"
+	"os/exec"
+	"path/filepath"
+	"reflect"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"testing"
+
+	"github.com/ze-software/ze/internal/core/textbuf"
+	"github.com/ze-software/ze/internal/le/spec/roadmap"
+	specstatus "github.com/ze-software/ze/internal/le/spec/status"
+)
+
+// releaseFixtureComponents declares the homepage fixture's components: BGP
+// with one spec open and one closed, BMP with one spec added since the quarter
+// began and one moved after the release, RPKI whose only spec closed, and VPP
+// after the release.
+const releaseFixtureComponents = `{
+  "quarter": "2026-08-02",
+  "release": [
+    {"id": "bgp", "short": "BGP", "title": "BGP", "specs": ["bgp-open", "bgp-closed"]},
+    {"id": "bmp", "short": "BMP", "title": "BGP Monitoring Protocol", "specs": ["bmp-added", "bmp-moved"]},
+    {"id": "rpki", "short": "RPKI", "title": "Route origin validation", "specs": ["rpki-done"]}
+  ],
+  "after": [
+    {"id": "vpp", "short": "VPP data plane", "title": "VPP data plane",
+     "note": "works, but is not supported in the first release", "specs": ["vpp-runtime"]}
+  ]
+}
+`
+
+// releaseFixtureGit runs git in a fixture repository with no user or system
+// configuration. A date, YYYY-MM-DD, stamps the author and the committer.
+func releaseFixtureGit(t *testing.T, root, date string, arguments ...string) {
+	t.Helper()
+	command := exec.CommandContext(t.Context(), "git", append([]string{"-C", root}, arguments...)...)
+	command.Env = append(os.Environ(), "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL="+os.DevNull,
+		"GIT_AUTHOR_NAME=Release Fixture", "GIT_AUTHOR_EMAIL=release@example.test",
+		"GIT_COMMITTER_NAME=Release Fixture", "GIT_COMMITTER_EMAIL=release@example.test")
+	if date != "" {
+		command.Env = append(command.Env, "GIT_AUTHOR_DATE="+date+"T10:00:00Z", "GIT_COMMITTER_DATE="+date+"T10:00:00Z")
+	}
+	if output, err := command.CombinedOutput(); err != nil {
+		t.Fatalf("git %v: %v: %s", arguments, err, output)
+	}
+}
+
+// releaseFixtureDay commits one day of a fixture's plan tree: a path with
+// content is written, a path with none is removed.
+func releaseFixtureDay(t *testing.T, root, date string, changes map[string]string) {
+	t.Helper()
+	for name, content := range changes {
+		path := filepath.Join(root, filepath.FromSlash(name))
+		if content == "" {
+			if err := os.Remove(path); err != nil {
+				t.Fatal(err)
+			}
+			continue
+		}
+		writeFixtureFile(t, path, content)
+	}
+	releaseFixtureGit(t, root, date, "add", "-A", "plan")
+	releaseFixtureGit(t, root, date, "-c", "commit.gpgsign=false", "commit", "-q", "-m", "Plan on "+date)
+}
+
+// releaseSpecSource is a spec file the roadmap collector reads.
+func releaseSpecSource(title, status string) string {
+	return "# Spec: " + title + "\n\n| Field | Value |\n|---|---|\n| Status | " + status +
+		" |\n| Priority | P1 |\n| Release reason | Fixture |\n| Updated | 2026-08-01 |\n"
+}
+
+// writeHomeReleaseFixture gives a homepage fixture the countdown's two inputs:
+// the components file in the website source, and a plan history in the
+// repository. On 1 August, the day before the quarter, four release specs are
+// open. On 2 August bgp-closed closes, bmp-moved moves after the release and
+// bmp-added is written. On 3 August rpki-done closes. HEAD holds bgp-open and
+// bmp-added in the release, and bmp-moved and vpp-runtime after it.
+func writeHomeReleaseFixture(t *testing.T, root, source string) {
+	t.Helper()
+	writeFixtureFile(t, filepath.Join(source, "data", releaseComponentsFile), releaseFixtureComponents)
+	releaseFixtureGit(t, root, "", "init", "-q", "--initial-branch=main")
+	releaseFixtureDay(t, root, "2026-08-01", map[string]string{
+		"plan/README.md":                        "# Plan\n",
+		"plan/release/fixes/spec-bgp-open.md":   releaseSpecSource("BGP open", "ready"),
+		"plan/release/fixes/spec-bgp-closed.md": releaseSpecSource("BGP closed", "in-progress"),
+		"plan/release/fixes/spec-bmp-moved.md":  releaseSpecSource("BMP moved", "design"),
+		"plan/release/fixes/spec-rpki-done.md":  releaseSpecSource("RPKI done", "verification"),
+	})
+	releaseFixtureDay(t, root, "2026-08-02", map[string]string{
+		"plan/release/fixes/spec-bgp-closed.md":           "",
+		"plan/release/fixes/spec-bmp-moved.md":            "",
+		"plan/post-release/engineering/spec-bmp-moved.md": releaseSpecSource("BMP moved", "design"),
+		"plan/release/fixes/spec-bmp-added.md":            releaseSpecSource("BMP added", "skeleton"),
+	})
+	releaseFixtureDay(t, root, "2026-08-03", map[string]string{
+		"plan/release/fixes/spec-rpki-done.md":              "",
+		"plan/post-release/engineering/spec-vpp-runtime.md": releaseSpecSource("VPP runtime", "deferred"),
+	})
+}
+
+// releaseRowOf builds one component's row: an open spec at each stage given,
+// and the closed specs named.
+func releaseRowOf(component *releaseComponent, open []int, closed ...string) releaseRow {
+	row := releaseRow{component: component, closed: closed}
+	for index, stage := range open {
+		row.add(releaseSpec{title: component.Short + " spec " + strconv.Itoa(index), stage: stage, rank: index})
+	}
+	return row
+}
+
+// releaseRenderFixture is a hand-built countdown since 1 October: Alpha has
+// three specs left and one closed, Beta none left and two closed, Gamma one
+// left and none closed; fourteen specs wait after the release. The share
+// still open falls from 100% (6 of 6) to 83% (5 of 6) to 57% (4 of 7).
+func releaseRenderFixture() (releaseComponents, releaseHistory, []releaseRow, []int) {
+	components := releaseComponents{
+		Quarter: "2026-10-01",
+		Release: []releaseComponent{
+			{ID: "a", Short: "Alpha", Title: "Alpha work", Specs: []string{"alpha-one"}},
+			{ID: "b", Short: "Beta", Title: "Beta work", Specs: []string{"beta-one", "beta-two"}},
+			{ID: "c", Short: "Gamma", Title: "Gamma work"},
+		},
+		After: []releaseComponent{{ID: "vpp", Short: "VPP data plane", Title: "VPP data plane",
+			Note: "works, but is not supported in the first release"}},
+	}
+	history := releaseHistory{
+		Quarter: "2026-10-01", Start: 6, Added: 1,
+		Days: []releaseHistoryDay{
+			{Date: "2026-10-01", Open: 6},
+			{Date: "2026-10-02", Open: 5, Closed: 1},
+			{Date: "2026-10-03", Open: 4, Closed: 3, Added: 1},
+		},
+		Closed: []releaseClosed{
+			{Date: "2026-10-03", Name: "beta-one", Component: "b"},
+			{Date: "2026-10-03", Name: "beta-two", Component: "b"},
+			{Date: "2026-10-02", Name: "alpha-one", Component: "a"},
+		},
+		Components: map[string][]int{"a": {0, 1, 1}, "b": {0, 0, 2}, "c": {0, 0, 0}},
+	}
+	rows := []releaseRow{
+		releaseRowOf(&components.Release[0], []int{stageReady, stageDesigned, stageBlocked}, "alpha-one"),
+		releaseRowOf(&components.Release[1], nil, "beta-one", "beta-two"),
+		releaseRowOf(&components.Release[2], []int{stageOutlined}),
+	}
+	return components, history, rows, []int{14}
+}
+
+// renderReleaseFixture renders the hand-built countdown.
+func renderReleaseFixture(t *testing.T) string {
+	t.Helper()
+	components, history, rows, after := releaseRenderFixture()
+	section, err := renderReleaseProgress(&components, &history, rows, after)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return section
+}
+
+var (
+	releaseCellNamePattern = regexp.MustCompile(`<span class="release-cell-name">([^<]*)</span>`)
+	releaseCellPctPattern  = regexp.MustCompile(`<span class="release-cell-pct">(\d+)<small>%</small></span>`)
+	releaseTrendLine       = regexp.MustCompile(`class="release-trend-line" d="M([^"]*)"`)
+)
+
+// releaseCells answers the name and the percentage of each cell, in page order.
+func releaseCells(t *testing.T, section string) (names, percents []string) {
+	t.Helper()
+	for _, cell := range strings.Split(section, `<li class="release-cell"`)[1:] {
+		name := releaseCellNamePattern.FindStringSubmatch(cell)
+		percent := releaseCellPctPattern.FindStringSubmatch(cell)
+		if name == nil || percent == nil {
+			t.Fatalf("a component cell lacks its name or its percentage: %s", cell)
+		}
+		names = append(names, name[1])
+		percents = append(percents, percent[1])
+	}
+	return names, percents
+}
+
+// releaseTrendHeights answers the y coordinate of every point of the trend
+// line, left to right. The SVG's y grows downward.
+func releaseTrendHeights(t *testing.T, section string) []float64 {
+	t.Helper()
+	match := releaseTrendLine.FindStringSubmatch(section)
+	if match == nil {
+		t.Fatal("the countdown draws no trend line")
+	}
+	var heights []float64
+	for point := range strings.SplitSeq(strings.ReplaceAll(match[1], "L", ""), " ") {
+		_, y, found := strings.Cut(point, ",")
+		if !found {
+			continue
+		}
+		value, err := strconv.ParseFloat(y, 64)
+		if err != nil {
+			t.Fatalf("trend point %q: %v", point, err)
+		}
+		heights = append(heights, value)
+	}
+	return heights
+}
+
+// VALIDATES: every Status a spec may declare has a stage, so a release spec
+// entering any of them never stops the site build, and any other status is
+// refused by name. Method: range over specstatus.Vocabulary, the one
+// declaration of the statuses.
+// PREVENTS: a release spec moving to verification stopping the homepage build.
+func TestEveryDeclaredStatusHasACountdownStage(t *testing.T) {
+	for _, status := range specstatus.Vocabulary {
+		if _, err := releaseStageOf(status); err != nil {
+			t.Errorf("declared status %q: %v", status, err)
+		}
+	}
+	for status, want := range map[string]int{
+		"ready": stageReady, "in-progress": stageReady, "verification": stageReady, "done": stageReady,
+		"design": stageDesigned, "skeleton": stageOutlined, "blocked": stageBlocked, "deferred": stageBlocked,
+	} {
+		if got, err := releaseStageOf(status); err != nil || got != want {
+			t.Errorf("status %q is stage %d (%v), want %d", status, got, err, want)
+		}
+	}
+	for _, status := range []string{"", specstatus.StatusUnknown, specstatus.StatusUnparsed, "shipped"} {
+		_, err := releaseStageOf(status)
+		if err == nil {
+			t.Errorf("status %q was given a stage, want a refusal", status)
+			continue
+		}
+		if !strings.Contains(err.Error(), strconv.Quote(status)) {
+			t.Errorf("the refusal of %q does not name it: %v", status, err)
+		}
+	}
+}
+
+// VALIDATES: the completion color runs from far (orange) at 0% through violet
+// to near (green) at 100%, mixing the two stops around each share.
+func TestTheCompletionColorFollowsTheShareClosed(t *testing.T) {
+	for percent, want := range map[int]string{
+		0:   "color-mix(in oklab, var(--release-pink) 0%, var(--release-far))",
+		50:  "color-mix(in oklab, var(--release-violet) 60%, var(--release-pink))",
+		100: "color-mix(in oklab, var(--release-near) 100%, var(--release-blue))",
+	} {
+		if got := releaseCompletionColor(percent); got != want {
+			t.Errorf("releaseCompletionColor(%d) = %q, want %q", percent, got, want)
+		}
+	}
+}
+
+// VALIDATES: a spec is placed after every open release spec it depends on,
+// whatever form the Depends cell names it in; a dependency outside the release
+// and a spec outside it leave the roadmap's order alone.
+func TestASpecIsRankedAfterTheOpenSpecItDependsOn(t *testing.T) {
+	items := []roadmap.Item{
+		{Name: "alpha", Path: "plan/release/fixes/spec-alpha.md", Depends: "spec-beta.md"},
+		{Name: "beta", Path: "plan/release/fixes/spec-beta.md"},
+		{Name: "gamma", Path: "plan/release/fixes/spec-gamma.md", Depends: "plan/post-release/engineering/spec-outside.md"},
+		{Name: "outside", Path: "plan/post-release/engineering/spec-outside.md"},
+	}
+	ranks := releaseRanks(items)
+	if ranks["alpha"] <= ranks["beta"] {
+		t.Errorf("alpha (rank %d) depends on beta (rank %d) but is not placed after it", ranks["alpha"], ranks["beta"])
+	}
+	if ranks["alpha"] >= ranks["gamma"] {
+		t.Errorf("alpha (rank %d) was moved past gamma (rank %d), the spec the roadmap puts after beta", ranks["alpha"], ranks["gamma"])
+	}
+	if ranks["gamma"] != 2*len(items) {
+		t.Errorf("gamma depends only on a spec outside the release, yet its rank moved to %d", ranks["gamma"])
+	}
+	if _, ranked := ranks["outside"]; ranked {
+		t.Error("a spec outside the release was ranked")
+	}
+}
+
+// VALIDATES: two specs that depend on each other are both ranked, and ranking
+// them ends.
+func TestADependencyCycleIsRanked(t *testing.T) {
+	ranks := releaseRanks([]roadmap.Item{
+		{Name: "east", Path: "plan/release/fixes/spec-east.md", Depends: "spec-west"},
+		{Name: "west", Path: "plan/release/fixes/spec-west.md", Depends: "spec-east"},
+	})
+	if len(ranks) != 2 {
+		t.Fatalf("ranks = %v, want both specs of the cycle", ranks)
+	}
+	for _, name := range []string{"east", "west"} {
+		if _, ranked := ranks[name]; !ranked {
+			t.Errorf("%s, in a dependency cycle, was not ranked", name)
+		}
+	}
+}
+
+// VALIDATES: the headline, the flow tiles, the cells, the closed-spec log and
+// the strip after the release render what the rows and the history hold.
+func TestTheCountdownRendersItsRowsAndHistory(t *testing.T) {
+	section := renderReleaseFixture(t)
+	for _, want := range []string{
+		`<p class="release-big">4</p>`,
+		`Last closed on 3 October: <button type="button" class="release-last-open" popovertarget="release-closed-log"><strong>beta-one</strong><span>See all 3 closed since 1 October →</span></button>`,
+		`<div><dd>6</dd><dt>open on 1 October</dt></div>`,
+		`<div><dd>+1</dd><dt>added since</dt></div>`,
+		`<div><dd>−3</dd><dt>closed since</dt></div>`,
+		`<div><dd>−0</dd><dt>moved after the release</dt></div>`,
+		`<span class="release-cell-left">0 left · 2 closed</span>`,
+		`<span class="release-cell-left">3 left · 1 closed</span>`,
+		`<h3>3 specs closed since 1 October</h3>`,
+		`<h4>3 October <span>2 closed</span></h4><ul><li><span class="release-log-component">Beta</span>beta-one</li><li><span class="release-log-component">Beta</span>beta-two</li></ul>`,
+		`<h4>2 October <span>1 closed</span></h4><ul><li><span class="release-log-component">Alpha</span>alpha-one</li></ul>`,
+		`<strong>VPP data plane</strong><span>works, but is not supported in the first release</span><span class="release-after-count">14 specs</span>`,
+		`<a href="project/roadmap/">`,
+	} {
+		if !strings.Contains(section, want) {
+			t.Errorf("the countdown lacks %s", want)
+		}
+	}
+	names, percents := releaseCells(t, section)
+	if !slices.Equal(names, []string{"Beta", "Gamma", "Alpha"}) || !slices.Equal(percents, []string{"100", "0", "25"}) {
+		t.Errorf("cells = %v at %v%%, want [Beta Gamma Alpha] at [100 0 25]%%", names, percents)
+	}
+	if got := strings.Count(section, `class="release-cell-spark"`); got != 3 {
+		t.Errorf("%d cells carry a sparkline, want all 3", got)
+	}
+	if !strings.Contains(section, `style="--c: `+releaseCompletionColor(25)+`"`) {
+		t.Error("the Alpha cell is not colored for 25% closed")
+	}
+}
+
+// VALIDATES: with nothing closed since the quarter began, the countdown shows
+// no last-closed button and no log for it to open.
+func TestACountdownWithNothingClosedHasNoLog(t *testing.T) {
+	components, history, rows, after := releaseRenderFixture()
+	history.Closed = nil
+	section, err := renderReleaseProgress(&components, &history, rows, after)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, absent := range []string{"release-last-open", "release-closed-log"} {
+		if strings.Contains(section, absent) {
+			t.Errorf("a countdown with nothing closed still carries %s", absent)
+		}
+	}
+}
+
+// VALIDATES: a history of fewer than two days, which cannot draw a trend, is
+// refused by name.
+func TestACountdownOfOneDayIsRefused(t *testing.T) {
+	components, history, rows, after := releaseRenderFixture()
+	history.Days = history.Days[:1]
+	_, err := renderReleaseProgress(&components, &history, rows, after)
+	if err == nil || !strings.Contains(err.Error(), "needs two") {
+		t.Errorf("a one-day history rendered (%v), want a refusal naming the two days the trend needs", err)
+	}
+}
+
+// VALIDATES: the trend line starts at 100% of the work open and falls, day by
+// day, to the share still open, which the line above it states.
+func TestTheTrendFallsAsWorkCloses(t *testing.T) {
+	_, history, _, _ := releaseRenderFixture()
+	var b textbuf.Buffer
+	renderReleaseTrend(&b, &history)
+	section := b.String()
+	if !strings.Contains(section, `<strong>57%</strong> of the work still open, down from 100% on 1 October (4 open, 3 closed, 1 added since)`) {
+		t.Errorf("the trend does not state the share still open: %s", section)
+	}
+	heights := releaseTrendHeights(t, section)
+	if len(heights) != len(history.Days)+1 {
+		t.Fatalf("the trend line has %d points, want one per day after its start: %v", len(heights), heights)
+	}
+	if heights[0] != 8 {
+		t.Errorf("the trend starts at y=%v, want 8, the height of 100%%", heights[0])
+	}
+	for index := 1; index < len(heights); index++ {
+		if heights[index] < heights[index-1] {
+			t.Errorf("the trend rises from y=%v to y=%v: the share open went up", heights[index-1], heights[index])
+		}
+	}
+	if heights[len(heights)-1] <= heights[0] {
+		t.Errorf("the trend ends at y=%v, no lower than it began", heights[len(heights)-1])
+	}
+}
+
+// VALIDATES: a release spec no component lists is counted in a "Not yet
+// assigned" cell rather than dropped, and the build publishes the history it
+// derived as data/release-history.json.
+func TestAnUnlistedReleaseSpecIsNotYetAssigned(t *testing.T) {
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	source := filepath.Join(root, "website")
+	writeHomeReleaseFixture(t, root, source)
+	releaseFixtureDay(t, root, "2026-08-04", map[string]string{
+		"plan/release/fixes/spec-unlisted.md": releaseSpecSource("Unlisted", "ready"),
+	})
+	output := t.TempDir()
+	section, err := homeReleaseProgress(Paths{Repository: root, Source: source, Output: output})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(section, `<p class="release-big">3</p>`) {
+		t.Error("the headline does not count the unlisted release spec")
+	}
+	cell := sliceBetween(t, section, `title="Not yet assigned to a component:`, "</li>")
+	if !strings.Contains(cell, `<span class="release-cell-left">1 left · 0 closed</span>`) {
+		t.Errorf("the Not yet assigned cell does not hold the unlisted spec: %s", cell)
+	}
+	var published releaseHistory
+	if err := readArtifactJSON(output, releaseHistoryArtifact, &published); err != nil {
+		t.Fatal(err)
+	}
+	if published.Quarter != "2026-08-02" || published.Start != 4 || published.Added != 2 || published.MovedOut != 1 {
+		t.Errorf("published history = %+v, want the quarter 2026-08-02, 4 open then, 2 added and 1 moved out", published)
+	}
+	if got := len(published.Days); got != 3 {
+		t.Errorf("published history holds %d days, want 2, 3 and 4 August", got)
+	}
+}
+
+// VALIDATES: collectReleaseHistory classifies each change of the release tree
+// between one day and the next: a spec gone from the plan tree closed, a spec
+// still in it elsewhere moved out, a new release spec added, and a spec moved
+// from the old layout (plan/immediate, plan/pre-release) into plan/release
+// neither. Each closed spec counts for the component that lists it, the specs
+// of one day are sorted by name, and the newest day comes first.
+// PREVENTS: the last closed spec and data/release-history.json changing from
+// one build of the same history to the next.
+func TestTheReleaseHistoryClassifiesEachChange(t *testing.T) {
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	releaseFixtureGit(t, root, "", "init", "-q", "--initial-branch=main")
+	releaseFixtureDay(t, root, "2026-09-30", map[string]string{
+		"plan/README.md":                       "# Plan\n",
+		"plan/immediate/spec-legacy.md":        releaseSpecSource("Legacy", "ready"),
+		"plan/pre-release/fixes/spec-old.md":   releaseSpecSource("Old", "ready"),
+		"plan/release/fixes/spec-moving.md":    releaseSpecSource("Moving", "design"),
+		"plan/post-release/engineering/spec-x": "not a spec file: no .md suffix\n",
+	})
+	releaseFixtureDay(t, root, "2026-10-01", map[string]string{
+		"plan/immediate/spec-legacy.md":            "",
+		"plan/release/fixes/spec-legacy.md":        releaseSpecSource("Legacy", "ready"),
+		"plan/pre-release/fixes/spec-old.md":       "",
+		"plan/release/fixes/spec-new.md":           releaseSpecSource("New", "skeleton"),
+		"plan/post-release/engineering/spec-up.md": releaseSpecSource("Elsewhere", "deferred"),
+	})
+	releaseFixtureDay(t, root, "2026-10-02", map[string]string{
+		"plan/release/fixes/spec-moving.md":            "",
+		"plan/post-release/engineering/spec-moving.md": releaseSpecSource("Moving", "design"),
+		"plan/release/fixes/spec-new.md":               "",
+		"plan/release/fixes/spec-legacy.md":            "",
+	})
+	components := releaseComponents{Release: []releaseComponent{
+		{ID: "x", Specs: []string{"legacy", "old"}},
+		{ID: "y", Specs: []string{"moving"}},
+	}}
+	got, err := collectReleaseHistory(root, "2026-10-01", &components)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := releaseHistory{
+		Quarter: "2026-10-01", Start: 3, Added: 1, MovedOut: 1,
+		Days: []releaseHistoryDay{
+			{Date: "2026-10-01", Open: 3, Closed: 1, Added: 1},
+			{Date: "2026-10-02", Open: 0, Closed: 3, Added: 1},
+		},
+		Closed: []releaseClosed{
+			{Date: "2026-10-02", Name: "legacy", Component: "x"},
+			{Date: "2026-10-02", Name: "new", Component: ""},
+			{Date: "2026-10-01", Name: "old", Component: "x"},
+		},
+		Components: map[string][]int{"x": {1, 2}, "y": {0, 0}},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("history =\n%+v\nwant\n%+v", got, want)
+	}
+
+	// The specs open when the quarter began are those of the day before it, so
+	// a quarter the history holds no day before is refused by name.
+	if _, err := collectReleaseHistory(root, "2026-09-30", &components); err == nil || !strings.Contains(err.Error(), "no day before") {
+		t.Errorf("a quarter starting on the first day of the history was accepted (%v)", err)
+	}
+	if _, err := collectReleaseHistory(root, "October", &components); err == nil {
+		t.Error("a quarter not written YYYY-MM-DD was accepted")
+	}
+}

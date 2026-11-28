@@ -1369,3 +1369,77 @@ body:has(.site-home) .footer-bottom { border-top: 0; }
 .lg-replay__tour code {
     overflow-wrap: anywhere;
 }
+
+/* Homepage countdown to the first release: a headline card (the count, the
+   flow since the quarter began, one bar per component, the trend), a strip of
+   the specs closed last, then one tile per component with its closed share,
+   a square per open spec, and what is next, blocked and closed. The palette
+   takes the violet, pink and orange of the countdown; the three stage hues
+   pass the palette validator on both theme surfaces, and outlined is the
+   neutral of work not started. */
+:root, :root[data-theme="dark"] { --release-far: #e0843a; --release-pink: #e0559a; --release-violet: #8b6cff; --release-blue: #4a9ae8; --release-near: #3fcf8e; --release-a: #8b6cff; --release-b: #e0559a; --release-c: #e0843a; --release-zero: #3fcf8e; --release-ready: #8b6cff; --release-designed: #e0559a; --release-outlined: #3b3f63; --release-blocked: #e0843a; --release-card: #12121f; --release-tile: #181a2b; }
+:root[data-theme="light"] { --release-far: #a35a12; --release-pink: #b02f74; --release-violet: #5b3fd6; --release-blue: #0963ae; --release-near: #137a50; --release-a: #5b3fd6; --release-b: #b02f74; --release-c: #a35a12; --release-zero: #137a50; --release-ready: #5b3fd6; --release-designed: #b02f74; --release-outlined: #cfd0e6; --release-blocked: #a35a12; --release-card: #ffffff; --release-tile: #f4f3fb; }
+.site-home .release-title { margin: 0 0 1.25rem; }
+.site-home .release-card { padding: clamp(1.25rem, 3vw, 2.5rem); border: 1px solid var(--line); border-radius: 1.75rem; background: var(--release-card); box-shadow: 0 2rem 4rem -2.5rem color-mix(in srgb, var(--release-a) 45%, transparent); }
+.site-home .release-card-top { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 1.5rem 2rem; }
+.site-home .release-eyebrow { margin: 0; font-size: 0.8rem; font-weight: 700; letter-spacing: 0.14em; text-transform: uppercase; color: var(--dim); }
+.site-home .release-big { margin: 0.25rem 0 0; font-family: var(--font-display); font-size: clamp(5rem, 14vw, 10rem); font-weight: 800; line-height: 0.92; letter-spacing: -0.03em; background: linear-gradient(90deg, var(--release-pink), var(--release-violet) 45%, var(--release-blue) 75%, var(--release-near)); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.site-home .release-last { margin: 0.9rem 0 0; color: var(--dim); }
+.site-home .release-stats { display: grid; grid-template-columns: repeat(4, minmax(7.5rem, 1fr)); gap: 0.75rem; margin: 0; }
+.site-home .release-stats div { padding: 1rem 1.1rem; border-radius: 1.1rem; background: var(--release-tile); }
+.site-home .release-stats dd { margin: 0; font-family: var(--font-display); font-size: 1.9rem; font-weight: 800; color: var(--text); }
+.site-home .release-stats dt { color: var(--dim); font-size: 0.85rem; }
+.site-home .release-trend { margin-top: 1.75rem; padding-top: 1.25rem; border-top: 1px solid var(--line); }
+.site-home .release-trend p { margin: 0 0 0.5rem; color: var(--dim); font-size: 0.9rem; }
+.site-home .release-trend svg { display: block; width: 100%; height: 6rem; }
+.site-home .release-trend-line { fill: none; stroke: url(#release-trend-gradient); stroke-width: 3; vector-effect: non-scaling-stroke; }
+.site-home .release-trend-area { fill: url(#release-trend-gradient); opacity: 0.16; }
+.site-home .release-stop-far { stop-color: var(--release-far); }
+.site-home .release-stop-pink { stop-color: var(--release-pink); }
+.site-home .release-stop-violet { stop-color: var(--release-violet); }
+.site-home .release-stop-blue { stop-color: var(--release-blue); }
+.site-home .release-stop-near { stop-color: var(--release-near); }
+.site-home .release-trend-grid { stroke: var(--line); stroke-width: 1; vector-effect: non-scaling-stroke; }
+.site-home .release-trend-axis { display: flex; justify-content: space-between; margin-top: 0.3rem; font-size: 0.75rem; color: var(--dim); }
+.site-home .release-trend p { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; }
+.site-home .release-trend p strong { color: var(--text); }
+.site-home .release-trend-hit { fill: transparent; }
+.site-home .release-trend-hit:hover { fill: var(--line); opacity: 0.5; }
+.site-home .release-rank { font-family: var(--font-display); font-size: 1.4rem; font-weight: 800; background: linear-gradient(90deg, var(--release-a), var(--release-b)); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.site-home .release-after { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1rem; margin-top: 1rem; padding: 0.9rem 1.25rem; border: 1px dashed var(--line-strong); border-radius: 1.1rem; color: var(--dim); text-decoration: none; }
+.site-home .release-after * { text-decoration: none; }
+.site-home .release-after strong { color: var(--text); }
+.site-home .release-after-tag { padding: 0.15rem 0.6rem; border-radius: 999px; background: var(--release-tile); color: var(--text); font-size: 0.8rem; }
+.site-home .release-after-count { margin-left: auto; color: var(--text); }
+.site-home .release-cells-label { margin: 2rem 0 0.75rem; font-size: 0.8rem; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; color: var(--dim); }
+.site-home .release-cells { list-style: none; display: grid; grid-template-columns: repeat(auto-fill, minmax(9rem, 1fr)); gap: 0.6rem; margin: 0; padding: 0; }
+.site-home .release-cell { position: relative; display: flex; flex-direction: column; gap: 0.15rem; padding: 0.8rem 0.9rem 0.7rem; border-radius: 1rem; background: var(--release-tile); border-top: 3px solid var(--c); overflow: hidden; }
+.site-home .release-cell-name { font-size: 0.8rem; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.site-home .release-cell-pct { font-family: var(--font-display); font-size: 2rem; font-weight: 800; line-height: 1.05; color: var(--c); }
+.site-home .release-cell-pct small { font-size: 0.55em; margin-left: 0.05em; }
+.site-home .release-cell-spark { display: block; width: 100%; height: 2rem; margin: 0.2rem 0; }
+.site-home .release-cell-line { fill: none; stroke: var(--c); stroke-width: 2; vector-effect: non-scaling-stroke; }
+.site-home .release-cell-area { fill: var(--c); opacity: 0.18; }
+.site-home .release-cell-left { font-size: 0.75rem; color: var(--dim); }
+.site-home .release-more { margin: 0.9rem 0 0; font-size: 0.9rem; }
+.site-home .release-more a { text-decoration: none; }
+.site-home .release-last-open { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 0.6rem; padding: 0; border: 0; background: none; color: var(--text); font: inherit; cursor: pointer; text-align: left; }
+.site-home .release-last-open strong { border-bottom: 2px solid var(--release-pink); }
+.site-home .release-last-open span { color: var(--release-blue); font-size: 0.9rem; }
+.site-home .release-last-open:hover span, .site-home .release-last-open:focus-visible span { color: var(--release-near); }
+.release-log { width: min(40rem, 92vw); max-height: min(75vh, 44rem); padding: 0; border: 1px solid var(--line-strong); border-radius: 1.25rem; background: var(--release-card); color: var(--text); box-shadow: 0 2rem 5rem -1rem rgba(0, 0, 0, 0.6); overflow: hidden; }
+.release-log:popover-open { display: flex; flex-direction: column; }
+.release-log::backdrop { background: rgba(4, 8, 16, 0.55); backdrop-filter: blur(2px); }
+.release-log-head { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: 1rem 1.25rem; border-bottom: 1px solid var(--line); }
+.release-log-head h3 { margin: 0; font-size: 1.1rem; }
+.release-log-head button { border: 0; border-radius: 999px; width: 2rem; height: 2rem; background: var(--release-tile); color: var(--text); font-size: 1.2rem; cursor: pointer; }
+.release-log-body { overflow-y: auto; padding: 0.5rem 1.25rem 1.25rem; }
+.release-log-body h4 { position: sticky; top: 0; margin: 0.9rem 0 0.4rem; padding: 0.3rem 0; background: var(--release-card); font-size: 0.85rem; }
+.release-log-body h4 span { color: var(--dim); font-weight: 400; margin-left: 0.4rem; }
+.release-log-body ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.3rem; }
+.release-log-body li { display: flex; align-items: baseline; gap: 0.6rem; font-size: 0.9rem; }
+.release-log-component { flex: none; min-width: 7.5rem; padding: 0.1rem 0.5rem; border-radius: 999px; background: var(--release-tile); color: var(--dim); font-size: 0.75rem; text-align: center; }
+@media (max-width: 900px) {
+    .site-home .release-card-top { grid-template-columns: 1fr; }
+    .site-home .release-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}

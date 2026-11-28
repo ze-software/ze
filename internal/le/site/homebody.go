@@ -164,6 +164,7 @@ const homeTemplate = `        <div class="site-home">
                 </div>
             </section>
 
+            {release_progress}
             <section id="try" class="home-section-panel home-section-panel-try" aria-labelledby="try-title">
                 <div class="section-head reveal cat-meta">
                     <h2 id="try-title">Getting started with Ze.</h2>

@@ -1164,6 +1164,76 @@ with `./le site build output <session-scratch-directory>`, then inspect the
 roadmap with JavaScript disabled and a narrow viewport.
 <!-- source: internal/le/site/roadmap.go -- renderRoadmap -->
 
+## Homepage countdown to the first release
+
+The homepage section "Road to the first release." counts down the specs left
+to the first release. `homeReleaseProgress` renders it into the
+`{release_progress}` slot of `homeTemplate`, directly before "Getting started
+with Ze.". The section shows:
+
+- the number of release specs open at committed `HEAD`, read through the same
+  spec collector as the release roadmap, and the last spec closed. Its button
+  opens a popover that lists every spec closed since the quarter began,
+  grouped by day, newest first.
+- four flow tiles: the release specs open when the quarter began, and the
+  specs added, closed and moved after the release since then.
+- one cell per component: the share of its work closed since the quarter
+  began (closed, over closed plus left), a sparkline of that share, and a
+  color on the scale from far (orange) to near (green). The cells run from
+  the fewest specs left to the most. A component with no spec left keeps its
+  cell.
+- a trend line of the share of the quarter's work still open each day,
+  falling from 100%.
+- a link to the release roadmap, and one strip for each component after the
+  first release, which the count leaves out.
+
+The owner rulings that fix this presentation, and the test that pins each
+one, are in `website/AI.md`, "Owner rulings".
+<!-- source: internal/le/site/home_release.go -- homeReleaseProgress, renderReleaseProgress, renderReleaseCells, renderReleaseTrend, renderReleaseLog -->
+
+`website/data/release-components.json` declares the components. It is the
+only place a component is named; the counts come from the specs.
+
+| Field | What it declares |
+|-------|------------------|
+| `quarter` | The day, written `YYYY-MM-DD`, from which progress is measured. The specs open on the day before it are the start. When the history holds no day before it, the build stops and names this field |
+| `release` | The components of the first release. Each has an `id`, a `short` name for its cell, a `title` for the cell's tooltip, and `specs`: the name of every spec of the component (its file name without `spec-` and `.md`), closed specs included |
+| `after` | The components after the first release, each with a `note` that its strip shows. VPP is there, with the note "works, but is not supported in the first release". Their specs are counted in the strip, never in the headline |
+<!-- source: internal/le/site/home_release.go -- releaseComponents, releaseComponent -->
+
+A new release spec must be listed under its component. A spec under
+`plan/release/` that no component lists shows in an extra cell, "Not yet
+assigned". A closed spec stays in its list, so its component keeps the closed
+count. A cell counts as closed every name its list holds that the plan tree
+at `HEAD` does not, and every spec the history saw close for the component.
+A name that matches no spec today therefore counts as closed, whether it is
+misspelled or closed before the quarter began, so a list holds only the specs
+open on the quarter's first day and those added since. Every status a spec
+may declare has a stage, and a spec with any other status stops the build by
+name.
+<!-- source: internal/le/site/home_release.go -- homeReleaseProgress, releaseStageOf -->
+
+The history is derived from git at every build, and nobody records it by hand.
+`collectReleaseHistory` walks the first-parent history from `HEAD` and reads
+the tree of the last commit of each UTC day since the quarter began, with the
+day selection of the size history (`sitehistory.SelectDays`). A release spec
+is a `spec-*.md` file under `plan/release/`, or under `plan/immediate/` and
+`plan/pre-release/`, where the release's specs were before 23 October 2026.
+From one day to the next, a release spec that left the release paths and is
+absent from the whole plan tree closed, one still in the plan tree moved after
+the release, and a new one was added. A closed spec counts for the component
+that lists it.
+<!-- source: internal/le/site/home_release_history.go -- collectReleaseHistory, readReleaseTree, releaseSpecPath -->
+
+The build writes that history into the artifact as `data/release-history.json`:
+for each day, the release specs open and the specs closed and added since the
+quarter began; every closed spec with its day and component, newest day first
+and by name within a day; the counts at the start, added and moved out; and
+for each component, its closed specs counted up to each day. The file is not
+committed, so no command updates it. Uncommitted edits to `plan/` do not reach
+it.
+<!-- source: internal/le/site/home_release.go -- releaseHistory, releaseHistoryArtifact -->
+
 
 ## Plugin catalog
 
