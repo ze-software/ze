@@ -282,3 +282,69 @@ func TestParseExecResolvesBothBinaries(t *testing.T) {
 		t.Fatal("an unknown own executable must refuse the le line, not fall back to PATH")
 	}
 }
+
+// VALIDATES: nested commands in a parse fixture or a legacy validation reach
+// the selected binaries, including a target-named DUT.
+// PREVENTS: a fixture running a host-installed ze or failing to find le when
+// that DUT queries an external plugin.
+func TestParseChildrenUseSelectedBinaries(t *testing.T) {
+	t.Setenv("PATH", t.TempDir())
+	binDir := t.TempDir()
+	zePath := filepath.Join(binDir, "ze-linux-arm64")
+	lePath := filepath.Join(binDir, "le-for-this-run")
+	// The fixture starts ze, then ze queries a plugin through le.
+	if err := os.WriteFile(zePath, []byte("#!/bin/sh\necho selected-ze\nexec le reply\n"), 0o700); err != nil { //nolint:gosec // executable test fixture
+		t.Fatal(err)
+	}
+	leScript := "#!/bin/sh\nif [ \"$1\" = reply ]; then echo selected-le; else exec ze; fi\n"
+	if err := os.WriteFile(lePath, []byte(leScript), 0o700); err != nil { //nolint:gosec // executable test fixture
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ file, content string }{
+		{"fixture.ci", "cmd=foreground:seq=1:exec=le test fixture probe:exit=0\nexpect=stdout:contains=selected-le\n"},
+		{"valid/probe.conf", "# offline config validation\n"},
+	} {
+		t.Run(tc.file, func(t *testing.T) {
+			dir := t.TempDir()
+			path := filepath.Join(dir, tc.file)
+			if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(path, []byte(tc.content), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			tests := NewParsingTests(dir)
+			if err := tests.Discover(dir); err != nil {
+				t.Fatal(err)
+			}
+			test := tests.Registered()[0]
+			test.SetActive(true)
+			r := NewParsingRunner(tests, dir, zePath)
+			r.lePath = lePath
+			if !r.Run(t.Context(), false, true) {
+				t.Fatalf("run: %v", test.Error)
+			}
+			if !strings.Contains(test.Output, "selected-ze\nselected-le\n") {
+				t.Fatalf("nested binary output = %q", test.Output)
+			}
+		})
+	}
+}
+
+// VALIDATES: a missing runner executable fails the selected case with its cause.
+// PREVENTS: a shim setup failure leaving the case without a diagnostic.
+func TestParseBinarySetupFailureReachesTest(t *testing.T) {
+	test := discoverParseCI(t, dialectBaseCI+"expect=exit:code=0\n")
+	test.SetActive(true)
+	dir := t.TempDir()
+	tests := NewParsingTests(dir)
+	tests.Add(test)
+	r := NewParsingRunner(tests, dir, filepath.Join(dir, "ze"))
+	r.lePath = ""
+	if r.Run(t.Context(), false, true) {
+		t.Fatal("a missing le executable must fail the test")
+	}
+	if test.Error == nil || !strings.Contains(test.Error.Error(), "does not know the executable for le") {
+		t.Fatalf("the test did not record the missing executable: %v", test.Error)
+	}
+}

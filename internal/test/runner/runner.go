@@ -277,7 +277,20 @@ func (r *Runner) setupBinShims() error {
 	if err := os.MkdirAll(dir, 0o750); err != nil {
 		return fmt.Errorf("create bin shim dir: %w", err)
 	}
-	for name, target := range map[string]string{binNameZe: r.zePath, binNameLE: r.lePath} {
+	if err := linkTestBinaries(dir, r.zePath, r.lePath); err != nil {
+		return err
+	}
+	r.binShimDir = dir
+	return nil
+}
+
+// linkTestBinaries makes nested fixture and plugin commands resolve the same
+// ze and le as the command the runner launched.
+func linkTestBinaries(dir, zePath, lePath string) error {
+	for name, target := range map[string]string{binNameZe: zePath, binNameLE: lePath} {
+		if target == "" {
+			return fmt.Errorf("the runner does not know the executable for %s", name)
+		}
 		abs, err := filepath.Abs(target)
 		if err != nil {
 			return fmt.Errorf("resolve %s binary %q: %w", name, target, err)
@@ -290,7 +303,6 @@ func (r *Runner) setupBinShims() error {
 			return fmt.Errorf("link %s -> %s: %w", link, abs, err)
 		}
 	}
-	r.binShimDir = dir
 	return nil
 }
 
@@ -299,11 +311,15 @@ func (r *Runner) setupBinShims() error {
 // suite that reaches for another binary sitting beside ze still finds it), then
 // the inherited PATH.
 func (r *Runner) childPathEnv() string {
+	return testBinaryPathEnv(r.binShimDir, r.zePath)
+}
+
+func testBinaryPathEnv(shimDir, zePath string) string {
 	parts := make([]string, 0, 3)
-	if r.binShimDir != "" {
-		parts = append(parts, r.binShimDir)
+	if shimDir != "" {
+		parts = append(parts, shimDir)
 	}
-	parts = append(parts, filepath.Dir(r.zePath))
+	parts = append(parts, filepath.Dir(zePath))
 	if existing := os.Getenv("PATH"); existing != "" {
 		parts = append(parts, existing)
 	}

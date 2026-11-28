@@ -649,10 +649,11 @@ type parsingRunner struct {
 	// runs the le that runs the suite and never a PATH lookup: the gate's bin
 	// directory is not on PATH, and the generic runner (runner_exec.go)
 	// resolves the same head to the same file. Empty
-	// when the process cannot name its own file, and resolveParseExec then
-	// refuses the line.
+	// when the process cannot name its own file, so Run refuses the missing shim.
 	lePath string
 	colors *Colors
+	// childPath is the PATH entry shared by this run's commands and their children.
+	childPath string
 	// timeoutFactor widens an authored `cmd=...:timeout=` when this run
 	// executes tests concurrently. Set by Run; 1 until then, so a caller that
 	// never went through Run gets the authored value unchanged.
@@ -663,8 +664,7 @@ type parsingRunner struct {
 func NewParsingRunner(tests *ParsingTests, baseDir, zePath string) *parsingRunner {
 	lePath, err := ownExecutable()
 	if err != nil {
-		// Never a silent fallback to the bare name: runOneCommand refuses the
-		// exec line with this reason instead of a PATH lookup that fails later.
+		// Run must refuse the missing executable before starting any fixture.
 		lePath = ""
 	}
 	return &parsingRunner{
@@ -712,6 +712,13 @@ func (r *parsingRunner) Run(ctx context.Context, verbose, quiet bool) bool {
 	if len(selected) == 0 {
 		fmt.Fprintln(os.Stdout, "No tests selected") //nolint:errcheck // user output
 		return true
+	}
+
+	shimDir, shimErr := os.MkdirTemp(sessionpath.EnsureScratchRoot(r.baseDir), "ze-parse-binshim-*")
+	if shimErr == nil {
+		defer os.RemoveAll(shimDir) //nolint:errcheck // runner-owned temporary links
+		shimErr = linkTestBinaries(shimDir, r.zePath, r.lePath)
+		r.childPath = testBinaryPathEnv(shimDir, r.zePath)
 	}
 
 	// Create parallel runner with generic type for direct test access
@@ -767,6 +774,10 @@ func (r *parsingRunner) Run(ctx context.Context, verbose, quiet bool) bool {
 
 	for _, test := range selected {
 		rec := runner.AddTestWithNick(test.Name, test.Nick, test, func(runCtx context.Context, t *parsingTest) (bool, error) {
+			if shimErr != nil {
+				t.Error = fmt.Errorf("prepare parse test binaries: %w", shimErr)
+				return false, t.Error
+			}
 			success := r.runTest(runCtx, t)
 			if !success {
 				return false, t.Error
@@ -871,6 +882,13 @@ func (r *parsingRunner) setupWorkDir(test *parsingTest) (string, error) {
 	return workDir, nil
 }
 
+// commandEnv carries the binary shims into subprocesses, including an external
+// plugin queried during legacy config validation. Authored options still take precedence.
+func (r *parsingRunner) commandEnv(test *parsingTest) []string {
+	options := append([]string{r.childPath}, test.EnvVars...)
+	return childEnv(options...)
+}
+
 // runOneCommand executes a single cmd= and checks its expectations.
 func (r *parsingRunner) runOneCommand(ctx context.Context, test *parsingTest, ci *ciCommand, workDir string, allOutput *strings.Builder) bool {
 	cmdLine, resolveErr := resolveParseExec(ci.Exec, r.zePath, r.lePath)
@@ -936,9 +954,7 @@ func (r *parsingRunner) runOneCommand(ctx context.Context, test *parsingTest, ci
 
 	cmd := exec.CommandContext(ctx, parts[0], parts[1:]...) //nolint:gosec // Test runner
 	cmd.Dir = workDir
-	// Always set: childEnv adds GOTRACEBACK=all so a daemon that dies on a
-	// runtime fault names the goroutine that faulted instead of just "fault".
-	cmd.Env = childEnv(test.EnvVars...)
+	cmd.Env = r.commandEnv(test)
 
 	if ci.StdinName != "" && !containsDash(parts) {
 		if block, ok := test.StdinBlocks[ci.StdinName]; ok {
@@ -1060,6 +1076,7 @@ func (r *parsingRunner) runLegacyTest(ctx context.Context, test *parsingTest) bo
 	} else {
 		cmd = exec.CommandContext(ctx, r.zePath, "config", "validate", "-q", configPath) //nolint:gosec // Test runner
 	}
+	cmd.Env = r.commandEnv(test)
 	output, runErr := cmd.CombinedOutput()
 	test.Output = string(output)
 
@@ -1089,11 +1106,7 @@ func (r *parsingRunner) runLegacyTest(ctx context.Context, test *parsingTest) bo
 	}
 
 	if runErr != nil {
-		if exitErr, ok := errors.AsType[*exec.ExitError](runErr); ok {
-			test.Error = fmt.Errorf("validation failed with exit code %d", exitErr.ExitCode())
-		} else {
-			test.Error = fmt.Errorf("command failed: %w", runErr)
-		}
+		test.Error = fmt.Errorf("validate %s: %w", configPath, runErr)
 		return false
 	}
 
