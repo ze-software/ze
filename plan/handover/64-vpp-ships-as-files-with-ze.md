@@ -1,5 +1,20 @@
 # Handover: VPP ships as files with Ze (design reopened 2026-11-28)
 
+## VPP is post-release (owner ruling, 2026-11-28)
+
+Later the same day Thomas ruled (voice-transcribed): "VPP is for post-release", then "yes we do not have the time to complete VPP before the release" (`ai/META-DECISIONS.md`, Goal and scope). No first-release artifact (tarball, DEB, RPM, appliance image) requires or carries Ze's VPP. The decisions below split as follows.
+
+| Stays release work, in `plan/release/delivery/spec-release-build.md` | Post-release, in `plan/post-release/features/spec-vpp-embedded-runtime.md` |
+|-----------------------------------------------------------------------|-------------------------------------------------------------------------------|
+| Decisions 7, 9 and 10: the `/usr/local` versioned install, the launcher, kept versions, the listing and the removal of one version | Decisions 1 to 3 and 8: Ze manages its own VPP, the bundle in the image's file system, VPP in the folder of `ze` |
+| C-2, L-3 and N-2: the real `ze` inside the version directory, a launcher script at the bin path, one layout for packages and `/usr/local` | C-1: Ze starts only its own VPP |
+| C-3: a self-update installs a whole version directory | C-4 and N-7: the port of every Ze patch to VPP v26.06, and the bindings generated from it |
+| L-1, L-2, L-4 to L-7 and N-1: latest version unless the variable names another, the unit runs the launcher, the removal refusals, the complete removal, the grammar's spelling, nFPM with Debian Policy | C-5: every appliance image carries the VPP bundle, and the size check of the image root |
+| N-3 to N-6 and the scope of N-3: Ze runs as the `ze` user, the release form `YY.MM.DD[.N]`, no install.sh with a tarball at final paths, root runs the latest | N-8: PPPoE on VPP stays post-release, with the port |
+| Decisions 5 and 6: one DEB and one RPM, carrying `ze` alone in the first release | The VPP half of decisions 4 to 6: the VPP files in the Ze folder and in the one package, with the LGPL source archives and the digest-pinned bundle input of the release build |
+
+Of the amendments that "Remaining work" item 3 lists, those of the two release specs are made: they now state the VPP part as post-release and owned by `spec-vpp-embedded-runtime`. That spec still names `spec-release-build` as the owner of package placement and owes the matching amendment.
+
 Written from the Mac session that reopened `plan/post-release/features/spec-vpp-embedded-runtime.md`.
 The owner ordered the work moved to this server's main checkout. The three edited
 files were applied here by patch, byte-identical to the Mac copies, uncommitted.
