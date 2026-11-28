@@ -399,6 +399,8 @@ func writeDataPlaneHeader(tb *textbuf.Buffer, primary declaredSelectorRow) {
 		Str("gate declares its plane requirement in code; `ze config validate`, commits,\n").
 		Str("reloads, daemon startup, and `ze doctor` (`doctor-dataplane-mismatch`) all judge\n").
 		Str("the configuration against the declarations listed below.\n\n").
+		Str("VPP is planned after the first release: the first release ships the Linux kernel\n").
+		Str("data plane only.\n\n").
 		Str("For how Ze starts and supervises VPP, see the [VPP guide](vpp.md).\n\n")
 }
 
