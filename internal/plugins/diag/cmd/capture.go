@@ -11,31 +11,28 @@ import (
 )
 
 func HandleShowCapture(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
-	args := validated.Tokens()
-	protocol := ""
-	tunnelIDFilter := uint16(0)
-	peerFilter := ""
+	protocol, named := validated.Keyed("protocol")
+	if !named {
+		// A bare protocol selects the same capture. A peer named "bgp" or
+		// "l2tp" has already been consumed by its keyword.
+		for _, word := range validated.PositionalTokens() {
+			if captureProtocols[word] {
+				protocol = word
+				break
+			}
+		}
+	}
+	peerFilter, _ := validated.Keyed("peer")
+	var tunnelIDFilter uint16
+	if value, ok := validated.Keyed("tunnel-id"); ok {
+		if n, err := strconv.ParseUint(value, 10, 16); err == nil {
+			tunnelIDFilter = uint16(n)
+		}
+	}
 	limit := 0
-	for i, a := range args {
-		switch a {
-		case capL2TP, capBGP:
-			protocol = a
-		case "tunnel-id":
-			if i+1 < len(args) {
-				if n, err := strconv.ParseUint(args[i+1], 10, 16); err == nil {
-					tunnelIDFilter = uint16(n)
-				}
-			}
-		case "peer":
-			if i+1 < len(args) {
-				peerFilter = args[i+1]
-			}
-		case argCount:
-			if i+1 < len(args) {
-				if n, err := strconv.Atoi(args[i+1]); err == nil && n > 0 {
-					limit = n
-				}
-			}
+	if value, ok := validated.Keyed(argCount); ok {
+		if n, err := strconv.Atoi(value); err == nil && n > 0 {
+			limit = n
 		}
 	}
 

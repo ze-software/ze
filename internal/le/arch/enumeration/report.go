@@ -54,6 +54,36 @@ type Finding struct {
 	// about something else that happens to hold two of these words.
 	Strings int    `json:"strings,omitempty"`
 	Detail  string `json:"detail"`
+	// Mapping is present on every explicit directive, even one missing its path.
+	Mapping *YANGMapping `json:"mapping,omitempty"`
+}
+
+// YANGMapping identifies the schema leaf independently of the Go file. Either
+// side may have changed, so these findings survive change-set filtering.
+type YANGMapping struct {
+	Path       string   `json:"path"`
+	Missing    []string `json:"missingFromGo,omitempty"`
+	Extra      []string `json:"extraInGo,omitempty"`
+	Unresolved bool     `json:"unresolved,omitempty"`
+}
+
+// detail renders the same signed differences for check and report.
+func (m *YANGMapping) detail() string {
+	var issues []string
+	if len(m.Missing) > 0 {
+		issues = append(issues, "missing from Go: "+strings.Join(m.Missing, ", "))
+	}
+	if len(m.Extra) > 0 {
+		issues = append(issues, "extra in Go: "+strings.Join(m.Extra, ", "))
+	}
+	if m.Unresolved {
+		issues = append(issues, "a Go value could not be resolved: use a string literal or a same-package string constant")
+	}
+	if len(issues) == 0 {
+		return ""
+	}
+	return "YANG enumeration " + m.Path + " (" + strings.Join(issues, "; ") +
+		"): align the Go vocabulary with the schema leaf and rerun ./le arch enumeration check"
 }
 
 // CheckReport is what an action answers: the rows, and WHICH code the run
@@ -201,6 +231,9 @@ func (f Findings) Text() string {
 	}
 
 	tb.Byte('\n')
+	tb.Str("An explicit YANG mapping compares the marked Go vocabulary with one enum leaf.\n")
+	tb.Str("Write `// enumeration: yang <module>/<leaf-path>` on the switch, map, array,\n")
+	tb.Str("slice or const block. Exact agreements are silent. A mismatch lists both sides' differences.\n")
 	tb.Str("Each row holds a second declaration of a set that is already declared elsewhere,\n")
 	tb.Str("and two declarations of one fact drift. Where the row says a literal RESTATES a\n")
 	tb.Str("registry, the registry is the declaration: derive the set from it. Where the row\n")

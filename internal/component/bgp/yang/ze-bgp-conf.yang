@@ -35,6 +35,15 @@ module ze-bgp-conf {
             declares this type, so the set is spelled once and parseCapMode in the reactor reads it.";
     }
 
+    typedef add-path-direction {
+        type enumeration {
+            enum send { ze:help "Send multiple paths"; }
+            enum receive { ze:help "Receive multiple paths"; }
+            enum send/receive { ze:help "Both send and receive multiple paths"; }
+        }
+        description "Which directions may carry multiple paths for a prefix.";
+    }
+
     // BGP block - main BGP configuration
     container bgp {
         description "A peer inherits from its group defaults. A group inherits from this global level.";
@@ -1171,11 +1180,7 @@ module ze-bgp-conf {
                         negotiated multiprotocol family. A per-family entry overrides the default direction.";
                     ze:help "ADD-PATH capability (RFC 7911), with an optional PATHS-LIMIT.";
                     leaf direction {
-                        type enumeration {
-                            enum send { ze:help "Send multiple paths"; }
-                            enum receive { ze:help "Receive multiple paths"; }
-                            enum send/receive { ze:help "Both send and receive multiple paths"; }
-                        }
+                        type add-path-direction;
                         description "send offers more than one path to the peer. receive accepts more than one path
                             from the peer. send/receive does both. Ze applies the value to every negotiated family
                             that carries no family entry of its own.";
@@ -1202,11 +1207,7 @@ module ze-bgp-conf {
      lookup fails.";
  ze:help "Address family (e.g. ipv4/unicast)"; }
                         leaf direction {
-                            type enumeration {
-                                enum send { ze:help "Send ADD-PATH"; }
-                                enum receive { ze:help "Receive ADD-PATH"; }
-                                enum send/receive { ze:help "Both send and receive ADD-PATH"; }
-                            }
+                            type add-path-direction;
                             description "The value replaces the container direction for this family. An absent value
                                 keeps the container direction.";
                             ze:help "ADD-PATH direction override for this family.";

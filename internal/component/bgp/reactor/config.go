@@ -58,16 +58,18 @@ type SkippedPeer struct {
 	Reason string // IncompletePeerError.Reason, or the error text for another incomplete answer
 }
 
-// Config tree string constants (shared with reactor.go to satisfy goconst).
-// enumeration: gated by TestAddPathModeKeywordsMatchTheYANGModel
 const (
-	valTrue    = "true"
-	valFalse   = "false"
+	valTrue  = "true"
+	valFalse = "false"
+	valAuto  = "auto" // local ip "auto" = use system default
+)
+
+// enumeration: yang ze-bgp-conf/bgp/group/peer/session/capability/add-path/family/mode
+const (
 	valEnable  = "enable"
 	valDisable = "disable"
 	valRequire = "require"
 	valRefuse  = "refuse"
-	valAuto    = "auto" // local ip "auto" = use system default
 )
 
 // parsePeerFromTree parses a peer's settings from a flattened config tree.

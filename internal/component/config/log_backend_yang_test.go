@@ -12,10 +12,13 @@
 package config
 
 import (
+	"os"
 	"slices"
+	"strings"
 	"testing"
 
 	configyang "github.com/ze-software/ze/internal/component/config/yang"
+	"github.com/ze-software/ze/internal/core/env"
 	"github.com/ze-software/ze/internal/core/slogutil"
 
 	// The blank import registers ze-hub-conf with the loader, which declares
@@ -25,14 +28,28 @@ import (
 
 const logBackendLeaf = "environment/log/backend"
 
-// logBackendEnvOnly is the one backend slogutil writes to that the leaf does
-// not offer. The appliance sets it through ze.log.backend=kmsg,stderr
-// (docs/guide/appliance.md), a comma-separated pair an enumeration leaf cannot
-// hold, and no page offers `backend kmsg` in a config file. It is named here
-// so a fifth backend added to either side alone still turns this test red;
-// offering kmsg in the leaf is a config decision, and taking it deletes this
-// exclusion.
-const logBackendEnvOnly = "kmsg"
+// VALIDATES: the startup loader publishes the configured kmsg backend to
+// slogutil, including when the caller supplied no log environment settings.
+func TestStartupAppliesKmsgLogBackend(t *testing.T) {
+	const key = "ze.log.backend"
+	resetEnvCache(t)
+	// An operator's environment wins over the file. Save every spelling
+	// that env.Set could remove when the startup loader publishes the key.
+	for _, entry := range os.Environ() {
+		name, _, _ := strings.Cut(entry, "=")
+		if env.Normalize(name) == env.Normalize(key) {
+			t.Setenv(name, "")
+		}
+	}
+	t.Setenv(key, "")
+	_, err := LoadConfigForStart("environment { log { backend kmsg; } }", "test.conf", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := env.Get(key); got != "kmsg" {
+		t.Errorf("startup set %s to %q, want kmsg", key, got)
+	}
+}
 
 // TestLogBackendLeafMatchesSlogutil holds the leaf to slogutil's backend set.
 func TestLogBackendLeafMatchesSlogutil(t *testing.T) {
@@ -42,16 +59,8 @@ func TestLogBackendLeafMatchesSlogutil(t *testing.T) {
 	}
 
 	written := slogutil.BackendNames()
-	if !slices.Contains(written, logBackendEnvOnly) {
-		t.Fatalf("slogutil no longer writes to %q, so the exclusion above excuses nothing: delete it", logBackendEnvOnly)
-	}
-	offered := slices.DeleteFunc(slices.Clone(written), func(name string) bool { return name == logBackendEnvOnly })
-
-	if !slices.Equal(model, offered) {
-		t.Errorf("the log backends disagree: the model at %s holds %v and slogutil writes to %v (%s excluded, env-only). "+
-			"A word only the model carries is refused by ApplyLogConfig with a warning and the level stays where it was, "+
-			"and a word only Go carries is one no config file can ask for",
-			logBackendLeaf, model, offered, logBackendEnvOnly)
+	if !slices.Equal(model, written) {
+		t.Errorf("the model at %s offers %v and slogutil accepts %v", logBackendLeaf, model, written)
 	}
 }
 

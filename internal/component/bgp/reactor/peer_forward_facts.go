@@ -697,12 +697,8 @@ func precomputeSendCommunity(s *PeerSettings, f *peerForwardFacts) {
 // sendCommunitySuppression reads a peer's send-community list into the mask of
 // community attributes that MUST NOT be forwarded to it.
 //
-// It is the ONLY reader of the five keywords in Ze. They are the
-// `session/community/send` enumeration of ze-bgp-conf.yang, and
-// TestSendCommunityKeywordsMatchTheYANGModel holds the two together. The
-// precomputed per-peer path and the API forward path both call this, so the
-// keyword an operator writes cannot mean one thing on one path and another on
-// the other.
+// Both the precomputed per-peer path and the API forward path use this mask,
+// so a community setting applies to both.
 //
 // An empty list and "all" both mean send every type, so both answer a zero
 // mask. "none" answers all three suppression bits whatever else the list holds.
@@ -712,7 +708,7 @@ func sendCommunitySuppression(list []string) sendCommunityMask {
 	}
 	sendStandard, sendLarge, sendExtended := false, false, false
 	for _, v := range list {
-		// enumeration: gated by TestSendCommunityKeywordsMatchTheYANGModel
+		// enumeration: yang ze-bgp-conf/bgp/group/peer/session/community/send
 		switch v {
 		case "all":
 			return 0

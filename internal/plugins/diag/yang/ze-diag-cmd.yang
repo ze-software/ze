@@ -92,8 +92,8 @@ alike.";
             container raw {
                 config false;
                 ze:command "ze-diag:show-capture-raw";
-                description "Actions: start (begin capturing), stop (halt), dump (retrieve). Protocols:
-l2tp, bgp. Output formats: pcap (for Wireshark), json. Limit with count <N>.";
+                description "Actions: start (begin capturing), stop (halt), dump (retrieve).
+Protocols: l2tp, bgp, bfd. Output formats: pcap (for Wireshark), json. Limit with count <N>.";
                 ze:help "Control raw byte capture for protocol debugging.";
                 leaf action {
                     type enumeration {
@@ -109,6 +109,7 @@ refused with the usage line.";
                     type enumeration {
                         enum l2tp { ze:help "Apply the action to the L2TP capture alone."; }
                         enum bgp { ze:help "Apply the action to the BGP capture alone."; }
+                        enum bfd { ze:help "Apply the action to the BFD capture alone."; }
                     }
                     description "Narrows the action to one protocol. Absent, the action applies to every
 protocol with a raw capture, and the answer carries one key for each.";

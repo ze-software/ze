@@ -86,6 +86,9 @@ type Corpus struct {
 	// into the registry (internal/plugins/ospf/register.go:156).
 	WrittenWhole bool
 	Groups       []Group
+	// EnumLeaves indexes each mapped leaf by module and path, including leaves
+	// with one value. Groups retains the size floor of the unmarked copy scan.
+	EnumLeaves map[string][]string
 }
 
 // keyCount answers the distinct keys this corpus holds across every group.
@@ -189,6 +192,8 @@ func checkFloors(corpora []Corpus) error {
 // pluginNamesCorpus is the name of the registered-plugin-names corpus.
 const pluginNamesCorpus = "plugin names"
 
+const yangEnumsCorpus = "YANG enumerations"
+
 // pluginNames is every registered plugin name.
 func pluginNames() Corpus {
 	registrations := registry.All()
@@ -285,7 +290,7 @@ const entryDepthMax = 64
 // answer" over a reason the loader already gave.
 func yangEnumerations() (Corpus, error) {
 	corpus := Corpus{
-		Name:     "YANG enumerations",
+		Name:     yangEnumsCorpus,
 		Producer: "yang.DefaultLoader() entry tree, entry.Type.Enum.Names()",
 		Floor:    floorYANGEnums,
 		// An enumeration is declared in a .yang module, so no Go symbol holds
@@ -295,7 +300,8 @@ func yangEnumerations() (Corpus, error) {
 		// internal/component/bfd/config.go holds "true" and "false", and the
 		// accept leaf of ze-peer-cmd holds them too, and neither took them from
 		// the other.
-		Closed: true,
+		Closed:     true,
+		EnumLeaves: map[string][]string{},
 	}
 
 	// DefaultLoader refuses a model that fails to load or resolve. A model that
@@ -323,7 +329,7 @@ func yangEnumerations() (Corpus, error) {
 		if entry == nil {
 			continue
 		}
-		collectEnums(entry, module, 0, map[*gyang.Entry]bool{}, pathsBySet, keysBySet)
+		collectEnums(entry, module, 0, map[*gyang.Entry]bool{}, pathsBySet, keysBySet, corpus.EnumLeaves)
 	}
 
 	sets := make([]string, 0, len(keysBySet))
@@ -357,7 +363,7 @@ func enumerationName(paths []string) string {
 
 // collectEnums records every enumeration under entry, keyed by its value set,
 // and every leaf path that declares one.
-func collectEnums(entry *gyang.Entry, path string, depth int, seen map[*gyang.Entry]bool, pathsBySet, keysBySet map[string][]string) {
+func collectEnums(entry *gyang.Entry, path string, depth int, seen map[*gyang.Entry]bool, pathsBySet, keysBySet, leaves map[string][]string) {
 	if depth > entryDepthMax {
 		return
 	}
@@ -365,17 +371,20 @@ func collectEnums(entry *gyang.Entry, path string, depth int, seen map[*gyang.En
 		return
 	}
 	seen[entry] = true
+	defer delete(seen, entry) // A shared entry reached through another path still declares that path.
 
 	if entry.Type != nil && entry.Type.Kind == gyang.Yenum && entry.Type.Enum != nil {
 		names := entry.Type.Enum.Names()
+		slices.Sort(names)
+		if len(names) > 0 {
+			leaves[path] = names
+		}
 		if len(names) > 1 {
-			sorted := slices.Clone(names)
-			slices.Sort(sorted)
 			// The NUL byte joins the values because a YANG enum value cannot
 			// hold one, so two different sets cannot produce one key.
-			set := strings.Join(sorted, "\x00")
+			set := strings.Join(names, "\x00")
 			pathsBySet[set] = append(pathsBySet[set], path)
-			keysBySet[set] = sorted
+			keysBySet[set] = names
 		}
 	}
 
@@ -385,6 +394,6 @@ func collectEnums(entry *gyang.Entry, path string, depth int, seen map[*gyang.En
 	}
 	slices.Sort(children)
 	for _, name := range children {
-		collectEnums(entry.Dir[name], path+"/"+name, depth+1, seen, pathsBySet, keysBySet)
+		collectEnums(entry.Dir[name], path+"/"+name, depth+1, seen, pathsBySet, keysBySet, leaves)
 	}
 }

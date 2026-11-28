@@ -1,6 +1,7 @@
 // Design: docs/architecture/core-design.md -- a development gate as one le area
 //
 // Detail: corpus.go -- the key sets a literal is judged against
+// Detail: yang_mapping.go -- direct agreement between a marked Go unit and a model leaf
 // Detail: doctorcheck.go -- the second finding kind, a check nothing registers
 // Detail: report.go -- what the actions answer
 //
@@ -45,7 +46,8 @@
 // package is spelled with its directory, `gated by internal/component/bgp/config:TestX`,
 // because one test name is declared in many packages and each reads its own
 // table. The gate verifies that the test is declared there and nothing more:
-// whether it reads the leaf the row names is what a reader checks.
+// whether it reads the leaf the row names is what a reader checks. A yang
+// directive on the vocabulary instead makes the gate itself compare both sets.
 
 package archenumeration
 
@@ -203,6 +205,7 @@ type candidate struct {
 	// closed says the corpus is a closed enumeration, which is the one kind of
 	// row a gated marker is honored on.
 	closed bool
+	mapped bool // An explicit YANG check owns this unit's closed-corpus verdict.
 	group  string
 	detail string
 	keys   []string
@@ -318,12 +321,18 @@ func (s *scan) judgePackage(tree, pkgDir string, rels []string) error {
 			return fmt.Errorf("parse %s: %w", rel, err)
 		}
 		parsed = append(parsed, file)
-		s.readMarkers(fset, file, rel)
 	}
 
 	declaring := s.declaringSymbols(pkgDir)
-	registered := registeredConstants(parsed, declaring)
+	values := newRegistrationValues(parsed)
+	registered := values.registeredConstants(parsed, declaring)
+	var constants *enumConstants
 	for i, file := range parsed {
+		directives := s.readMarkers(fset, file, rels[i])
+		if len(directives) > 0 && constants == nil {
+			constants = newEnumConstants(fset, parsed, values.bindings)
+		}
+		mapped := s.checkMappings(fset, file, rels[i], directives, constants)
 		for _, decl := range file.Decls {
 			symbol := declSymbol(decl)
 			against := s.judgeable(pkgDir, symbol)
@@ -333,7 +342,7 @@ func (s *scan) judgePackage(tree, pkgDir string, rels []string) error {
 			if len(against) == 0 {
 				continue
 			}
-			s.scanDecl(fset, rels[i], symbol, decl, against)
+			s.scanDecl(fset, rels[i], symbol, decl, against, mapped)
 		}
 	}
 	return nil
@@ -370,8 +379,7 @@ func (s *scan) declaringSymbols(pkgDir string) map[string]bool {
 // takes no registrar call, and the thirteen `VerbShow`-style constants it keys
 // on are the spellings it is built from, so the map that uses them is what says
 // the const block is their declaration.
-func registeredConstants(files []*ast.File, declaring map[string]bool) map[*ast.Ident]bool {
-	values := newRegistrationValues(files)
+func (values *registrationValueGraph) registeredConstants(files []*ast.File, declaring map[string]bool) map[*ast.Ident]bool {
 	var roots []registrationExpression
 	for _, file := range files {
 		for _, decl := range file.Decls {
@@ -482,9 +490,16 @@ func (s *scan) judgeable(pkgDir, symbol string) []Corpus {
 // readMarkers records every marker in one file. A marker that carries nothing
 // after its word is reported where it stands, because it asks the next reader
 // to take the exemption, or the agreement, on trust.
-func (s *scan) readMarkers(fset *token.FileSet, file *ast.File, rel string) {
+func (s *scan) readMarkers(fset *token.FileSet, file *ast.File, rel string) []yangDirective {
+	var directives []yangDirective
 	for _, group := range file.Comments {
 		for _, comment := range group.List {
+			// Only a directive at the start of a line comment makes a mapping.
+			// Documentation that quotes the spelling must not bind a Go unit.
+			if path, ok := yangMarkerPath(comment.Text); ok {
+				directives = append(directives, yangDirective{path: path, comment: comment, group: group})
+				continue
+			}
 			found := markerRe.FindStringSubmatchIndex(comment.Text)
 			if found == nil {
 				continue
@@ -508,6 +523,7 @@ func (s *scan) readMarkers(fset *token.FileSet, file *ast.File, rel string) {
 			s.markers[markerKey(rel, line)] = markerSite{file: rel, line: line, reason: reason}
 		}
 	}
+	return directives
 }
 
 // readGatedMarker records one gated marker, or reports it where it stands when
@@ -603,7 +619,7 @@ func declSymbol(decl ast.Decl) string {
 
 // scanDecl judges every syntactic unit inside one declaration, apart from the
 // units that DECLARE what a registry then holds.
-func (s *scan) scanDecl(fset *token.FileSet, rel, symbol string, decl ast.Decl, judged []Corpus) {
+func (s *scan) scanDecl(fset *token.FileSet, rel, symbol string, decl ast.Decl, judged []Corpus, mapped map[ast.Node]bool) {
 	declared := declarationRanges(decl)
 	ast.Inspect(decl, func(node ast.Node) bool {
 		if node == nil {
@@ -632,7 +648,8 @@ func (s *scan) scanDecl(fset *token.FileSet, rel, symbol string, decl ast.Decl, 
 			s.candidates = append(s.candidates, candidate{
 				file: rel, symbol: symbol,
 				from: node.Pos(), to: node.End(), start: start, end: end,
-				corpus: corpus.Name, closed: corpus.Closed, group: group, detail: corpus.detail(group),
+				corpus: corpus.Name, closed: corpus.Closed, mapped: mapped[node] && corpus.Closed,
+				group: group, detail: corpus.detail(group),
 				keys: matched, strings: len(keys),
 			})
 		}
@@ -966,6 +983,9 @@ func (s *scan) findings() (Findings, error) {
 	gates := map[string]bool{}
 	misused := map[string]markerSite{}
 	for _, unit := range s.innermost() {
+		if unit.mapped {
+			continue
+		}
 		key, excused := s.excuse(unit)
 		if !excused {
 			found = append(found, unit.finding())

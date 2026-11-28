@@ -496,13 +496,13 @@ func addPathReceiveLimit(block map[string]any) (limit uint16, configured bool, e
 
 // parseAddPathDirection converts a direction string to AddPathMode.
 func parseAddPathDirection(dir string) capability.AddPathMode {
-	// enumeration: gated by TestAddPathDirectionsMatchTheYANGModel
+	// enumeration: yang ze-bgp-conf/bgp/group/peer/session/capability/add-path/direction
 	switch dir {
 	case "send":
 		return capability.AddPathSend
 	case "receive":
 		return capability.AddPathReceive
-	case "send/receive", "receive/send":
+	case "send/receive":
 		return capability.AddPathBoth
 	}
 	return capability.AddPathNone

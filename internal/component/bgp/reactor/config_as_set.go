@@ -7,6 +7,7 @@ package reactor
 import "fmt"
 
 // Values of the peer leaf `session as-set` (ze-bgp-conf.yang).
+// enumeration: yang ze-bgp-conf/bgp/group/peer/session/as-set
 const (
 	asSetPolicyWithdraw = "withdraw"
 	asSetPolicyAccept   = "accept"

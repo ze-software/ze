@@ -149,12 +149,12 @@ func inChangeSet(found Findings, scope repochanged.ScopeReport, workingTree func
 		}
 		scoped := make(Findings, 0, len(found))
 		for _, finding := range found {
-			if !anyPrefix(prefixes, pathpkg.Dir(finding.File)) {
+			if finding.Mapping == nil && !anyPrefix(prefixes, pathpkg.Dir(finding.File)) {
 				continue
 			}
 			scoped = append(scoped, finding)
 		}
-		return CheckReport{Scope: scopePackages(len(scope.Packages)), Findings: scoped}, nil
+		return CheckReport{Scope: scopePackages(len(scope.Packages)) + mappingScope, Findings: scoped}, nil
 	}
 
 	paths, err := workingTree()
@@ -168,13 +168,16 @@ func inChangeSet(found Findings, scope repochanged.ScopeReport, workingTree func
 	}
 	scoped := make(Findings, 0, len(found))
 	for _, finding := range found {
-		if !changedFile[finding.File] {
+		if finding.Mapping == nil && !changedFile[finding.File] {
 			continue
 		}
 		scoped = append(scoped, finding)
 	}
-	return CheckReport{Scope: scopeWorkingTree(len(changedFile), reason), Findings: scoped}, nil
+	return CheckReport{Scope: scopeWorkingTree(len(changedFile), reason) + mappingScope, Findings: scoped}, nil
 }
+
+// A typedef or grouping in a different module can change any mapped leaf.
+const mappingScope = " plus every explicit YANG mapping"
 
 // widening answers whether the selector could tell what moved, and why not.
 //

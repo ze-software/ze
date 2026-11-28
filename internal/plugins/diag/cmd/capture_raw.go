@@ -12,13 +12,8 @@ import (
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 )
 
-// The three actions `capture-raw` accepts. Each one is both a CLI token and
-// the action echoed in the response payload. The enumeration at
-// show/capture/raw/action in ze-diag-cmd.yang offers the same words to an
-// operator, and TestCaptureRawActionsMatchTheModel holds the two together,
-// because each word selects a handler the model cannot name
-// (ai/rules/principles.md).
-// enumeration: gated by TestCaptureRawActionsMatchTheModel
+// Each action selects a handler and is echoed in its response.
+// enumeration: yang ze-diag-cmd/show/capture/raw/action
 const (
 	captureRawActionStart = "start"
 	captureRawActionStop  = "stop"
@@ -41,11 +36,13 @@ func handleCaptureRaw(ctx *pluginserver.CommandContext, validated command.Valida
 	format := "json"
 	limit := 0
 	for _, a := range args {
+		if captureRawProtocols[a] {
+			protocol = a
+			continue
+		}
 		switch a {
 		case captureRawActionStart, captureRawActionStop, captureRawActionDump:
 			action = a
-		case capL2TP, capBGP, capBFD:
-			protocol = a
 		case fmtPcap, "json":
 			format = a
 		case argCount:

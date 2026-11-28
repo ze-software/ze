@@ -18,6 +18,19 @@ const (
 	fmtPcap = "pcap"
 )
 
+// enumeration: yang ze-diag-cmd/show/capture/raw/protocol
+var captureRawProtocols = map[string]bool{
+	capL2TP: true,
+	capBGP:  true,
+	capBFD:  true,
+}
+
+// enumeration: yang ze-diag-cmd/show/capture/protocol
+var captureProtocols = map[string]bool{
+	capL2TP: true,
+	capBGP:  true,
+}
+
 func extractCountFilter(args []string) int {
 	for i, a := range args {
 		if a == argCount && i+1 < len(args) {

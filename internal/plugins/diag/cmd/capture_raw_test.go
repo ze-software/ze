@@ -4,8 +4,13 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/stretchr/testify/require"
+
 	bfdapi "github.com/ze-software/ze/internal/component/bfd/api"
+	"github.com/ze-software/ze/internal/component/command"
+	configyang "github.com/ze-software/ze/internal/component/config/yang"
 	"github.com/ze-software/ze/internal/component/plugin"
+	_ "github.com/ze-software/ze/internal/plugins/diag/yang" // Register the operator's command schema.
 )
 
 type fakeBFDRawCapture struct{ enabled bool }
@@ -14,6 +19,37 @@ func (f *fakeBFDRawCapture) EnableRawCapture()  { f.enabled = true }
 func (f *fakeBFDRawCapture) DisableRawCapture() { f.enabled = false }
 func (f *fakeBFDRawCapture) BFDRawCaptureSnapshot(int) []plugin.BGPRawCaptureEntry {
 	return nil
+}
+
+// VALIDATES: the raw capture command accepts a BFD selector and starts the BFD provider.
+// PREVENTS: the schema rejecting BFD or the handler treating it as a request for all protocols.
+func TestDiagCaptureRawProtocolAcceptsBFD(t *testing.T) {
+	model, err := configyang.DefaultLoader()
+	require.NoError(t, err)
+	defs := configyang.PathToArgDefs(model)["show capture raw"]
+	require.NotEmpty(t, defs, "ze-diag-cmd must declare the raw capture arguments")
+	_, err = command.ValidateArgs([]string{"action", "start", "protocol", "unknown"}, defs, nil)
+	require.Error(t, err, "the command must reject an unknown protocol")
+	validated, err := command.ValidateArgs([]string{"action", "start", "protocol", "bfd"}, defs, nil)
+	require.NoError(t, err, "the operator must be able to request BFD capture alone")
+
+	previous := bfdapi.RawCaptureProvider()
+	t.Cleanup(func() { bfdapi.SetRawCaptureProvider(previous) })
+	bfdapi.SetRawCaptureProvider(nil)
+	resp, err := handleCaptureRaw(nil, validated)
+	require.NoError(t, err)
+	require.Equal(t, plugin.StatusError, resp.Status, "only an explicit BFD request refuses a missing BFD provider")
+	require.Contains(t, resp.Error, "ze show bfd session")
+
+	provider := &fakeBFDRawCapture{}
+	bfdapi.SetRawCaptureProvider(provider)
+	resp, err = handleCaptureRaw(nil, validated)
+	require.NoError(t, err)
+	require.Equal(t, plugin.StatusDone, resp.Status)
+	require.True(t, provider.enabled, "BFD raw capture was not enabled")
+	data, ok := resp.Data.(plugin.Map)
+	require.True(t, ok, "capture start returned %T", resp.Data)
+	require.Equal(t, []string{capBFD}, data["started"])
 }
 
 // TestCaptureRawBFDReadsProviderFromBFDAPI verifies capture-raw reaches the

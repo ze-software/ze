@@ -826,19 +826,10 @@ const (
 	PrefixReconnectTimer
 )
 
-// prefixReconnectNames maps a mode to the word that names it, indexed by the
-// mode.
-//
-// It is the ONLY place in Ze that spells them, so the word the config takes and
-// the word the log line prints cannot drift. Index 1 upward are the values of
-// the `session/family/prefix/reconnect` enumeration in ze-bgp-conf.yang, held
-// to the model by TestPrefixReconnectNamesMatchTheYANGModel. Index 0 is
-// PrefixReconnectUnset, which the model has no value for: it says the family
-// stated no `reconnect` at all, so it is a word String prints and never a word
-// parsePrefixReconnectMode accepts.
-// enumeration: gated by TestPrefixReconnectNamesMatchTheYANGModel
+// prefixReconnectNames maps configured modes to the words the parser reads
+// and the log prints. Index zero stays empty for a family with no setting.
+// enumeration: yang ze-bgp-conf/bgp/group/peer/session/family/prefix/reconnect
 var prefixReconnectNames = [...]string{
-	PrefixReconnectUnset:   "unset",
 	PrefixReconnectNever:   "never",
 	PrefixReconnectBackoff: "backoff",
 	PrefixReconnectTimer:   "timer",
@@ -847,6 +838,9 @@ var prefixReconnectNames = [...]string{
 // String returns the YANG enum spelling, which is also what the log line and
 // the report bus show the operator.
 func (m PrefixReconnectMode) String() string {
+	if m == PrefixReconnectUnset {
+		return "unset"
+	}
 	if int(m) >= len(prefixReconnectNames) {
 		// The value itself, not a bare "unknown": a mode that reaches here is a
 		// bug, and the number is what identifies which one. Also keeps `goconst`
