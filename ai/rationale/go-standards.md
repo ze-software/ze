@@ -21,7 +21,7 @@ Names follow `<domain>.<component>` convention. Run `ze env` for the full list.
 | `ze.log.plugin.relay` | Plugin stderr relay |
 | `ze.log.plugin.server` | Plugin RPC server |
 | `ze.log.web` | All web.* subsystems |
-| `ze.log.backend` | Output: stderr/stdout/syslog |
+| `ze.log.backend` | Selects the log output. See [Logging](../../docs/guide/logging.md#backends). |
 | `ze.log.destination` | Syslog address |
 
 Shell-compatible: `ze_log_plugin_server` (dot to underscore).

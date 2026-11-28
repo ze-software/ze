@@ -6,8 +6,10 @@ import (
 	"context"
 	"log/slog"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -267,6 +269,38 @@ func TestBackendStdout(t *testing.T) {
 
 	handler := createHandler(slog.LevelInfo, "test.backend")
 	require.NotNil(t, handler)
+}
+
+// VALIDATES: a missing kernel log sends the caller to stderr. When the
+// device appears, concurrent logger initializers share one writable file.
+func TestOpenKmsgRetriesAndSharesFile(t *testing.T) {
+	device := kmsgDevice{path: filepath.Join(t.TempDir(), "kmsg")}
+	require.Same(t, os.Stderr, openKmsg(&device))
+	require.NoError(t, os.WriteFile(device.path, nil, 0o600))
+
+	start := make(chan struct{})
+	var files [16]*os.File
+	var workers sync.WaitGroup
+	for i := range files {
+		workers.Go(func() {
+			<-start
+			files[i] = openKmsg(&device)
+		})
+	}
+	close(start)
+	workers.Wait()
+
+	file := files[0]
+	require.NotSame(t, os.Stderr, file)
+	t.Cleanup(func() { assert.NoError(t, file.Close()) })
+	for _, other := range files[1:] {
+		require.Same(t, file, other)
+	}
+	_, err := file.WriteString("kernel log entry")
+	require.NoError(t, err)
+	content, err := os.ReadFile(device.path)
+	require.NoError(t, err)
+	require.Equal(t, "kernel log entry", string(content))
 }
 
 // TestBackendSyslog verifies ze.log.backend=syslog creates syslog handler.

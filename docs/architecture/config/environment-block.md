@@ -74,7 +74,8 @@ settings as they were.
 |---------|--------|---------|---------|-------|
 | `daemon` | `pid` | `ze.pid.file` | "" | Hub writes PID file, removes at clean shutdown |
 | `daemon` | `user` | `ze.user` | "zeuser" | User for privilege drop |
-| `log` | `level`, `backend`, `destination`, `relay` | `ze.log.*` | per-leaf | Owned by `slogutil.ApplyLogConfig` |
+| `log` | `backend` | `ze.log.backend` | stderr | Select one of `stderr`, `stdout`, `syslog`, or `kmsg`. With `kmsg`, Ze writes to the kernel log. If it cannot open `/dev/kmsg` for writing, it uses standard error. |
+| `log` | `level`, `destination`, `relay` | `ze.log.*` | per-leaf | Owned by `slogutil.ApplyLogConfig` |
 | `log` | `<subsystem>` | `ze.log.<subsystem>` | per-subsystem | `log { bgp.routes debug; }` -> `ze.log.bgp.routes=debug` |
 | `log.syslog` | `facility` | `ze.log.syslog.facility` | daemon | Syslog facility of every subsystem the container does not name |
 | `log.syslog` | `<subsystem>` | `ze.log.syslog.<subsystem>` | -- | `syslog { bgp local7; }` -> `ze.log.syslog.bgp=local7`, longest name first |
@@ -88,6 +89,7 @@ settings as they were.
 | `exabgp/api` | `ack` | `exabgp.api.ack` | true | ExaBGP bridge ack emission |
 <!-- source: internal/component/hub/yang/ze-hub-conf.yang -- environment container -->
 <!-- source: internal/component/bgp/yang/ze-bgp-conf.yang -- environment augment -->
+<!-- source: internal/core/slogutil/slogutil.go -- openKmsg -->
 
 ## Retired Keys
 

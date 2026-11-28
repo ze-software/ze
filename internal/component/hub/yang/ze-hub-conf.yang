@@ -98,10 +98,11 @@ module ze-hub-conf {
                     enum stderr { ze:help "Standard error output"; }
                     enum stdout { ze:help "Standard output"; }
                     enum syslog { ze:help "Syslog daemon"; }
+                    enum kmsg { ze:help "Linux kernel log"; }
                 }
-                description "syslog reads the destination leaf for its address, and it is the one value that
-                    does not write to a file descriptor. Ze writes to stderr when the syslog dial fails,
-                    and also while the leaf is absent.";
+                description "syslog uses the address in the destination leaf. kmsg writes to /dev/kmsg.
+                    Ze writes to stderr if the syslog connection fails, if it cannot open /dev/kmsg,
+                    or if no backend is configured.";
                 ze:help "Log output backend (default: stderr)";
             }
 

@@ -132,14 +132,16 @@ func Subsystems() []SubsystemInfo {
 	return infos
 }
 
-// Log level and backend string constants.
-// enumeration: gated by internal/component/config:TestLogBackendLeafMatchesSlogutil
 const (
 	levelDisabled = "disabled"
 	levelDebug    = "debug"
 	levelInfo     = "info"
 	levelWarn     = "warn"
 	levelError    = "error"
+)
+
+// enumeration: yang ze-hub-conf/environment/log/backend
+const (
 	backendStdout = "stdout"
 	backendSyslog = "syslog"
 	backendStderr = "stderr"
@@ -330,35 +332,40 @@ func writerForBackend(name string) io.Writer {
 	case backendStderr:
 		return os.Stderr
 	case backendKmsg:
-		return openKmsg()
+		return openKmsg(&kernelLog)
 	}
 	writeWarn(os.Stderr, "warning: unknown log backend %q, ignoring\n", name)
 	return nil
 }
 
-// kmsgFile holds the singleton /dev/kmsg file descriptor so repeated
-// calls to openKmsg (e.g., on config reload) reuse the same fd.
-var kmsgFile *os.File
+type kmsgDevice struct {
+	file *os.File
+	path string
+	mu   sync.Mutex
+}
 
-// openKmsg opens /dev/kmsg for writing (once). Falls back to stderr.
-func openKmsg() io.Writer {
-	if kmsgFile != nil {
-		return kmsgFile
+var kernelLog = kmsgDevice{path: "/dev/kmsg"}
+
+// openKmsg shares the first successfully opened file across concurrent logger
+// initializers for the life of the process. A failed open uses stderr for
+// this caller and leaves the device available for a later retry.
+func openKmsg(device *kmsgDevice) *os.File {
+	device.mu.Lock()
+	defer device.mu.Unlock()
+	if device.file != nil {
+		return device.file
 	}
-	f, err := os.OpenFile("/dev/kmsg", os.O_WRONLY, 0)
+	f, err := os.OpenFile(device.path, os.O_WRONLY, 0)
 	if err != nil {
 		return os.Stderr
 	}
-	kmsgFile = f
+	device.file = f
 	return f
 }
 
-// validBackends is the one place Go names the log backends: each word selects
-// a writer in createHandler, so the word set is declared beside the code that
-// acts on it. The environment/log/backend leaf of ze-hub-conf.yang offers the
-// same words to an operator, and internal/component/config holds the two
-// together in TestLogBackendLeafMatchesSlogutil, because this package sits
-// under the model and cannot read it (ai/rules/principles.md).
+// validBackends supplies the accepted names for both config and environment
+// overrides. It also supplies the names shown in help and validation errors.
+// enumeration: yang ze-hub-conf/environment/log/backend
 var validBackends = map[string]bool{
 	backendStderr: true,
 	backendStdout: true,
