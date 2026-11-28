@@ -58,10 +58,13 @@ func TestLLGREORWriterKeepsRefreshedRoute(t *testing.T) {
 			}
 			f.destination.settings.Bus = testBusSelectedDest(owner)
 			api, proc := readyProducerServer(t, f.r, owner, routepolicy.PluginName, "bgp-gr")
-			// The fixture built the destination's forwarding facts before this
-			// server existed. Rebuild them so its dissemination snapshot resolves
-			// through the server instead of keeping the earlier unavailable error.
+			// The physical peer predates the server in this fixture. Publish its
+			// configured dissemination owner before the first state or writer call.
 			f.destination.refreshForwardFacts()
+			snapshot := f.destination.selectedOwnerSnapshot()
+			require.NotNil(t, snapshot)
+			require.NoError(t, snapshot.err)
+			require.Equal(t, owner, snapshot.owner.Name())
 			gr := api.server.ProcessManager().GetProcess("bgp-gr")
 			require.NotNil(t, gr)
 			grCommand := func(command string, args ...string) json.RawMessage {
