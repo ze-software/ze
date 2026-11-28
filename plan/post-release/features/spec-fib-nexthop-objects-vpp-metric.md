@@ -9,7 +9,7 @@
 | Depends | spec-vrf-0-umbrella.md |
 | Phase | - |
 | Handoff | - |
-| Updated | 2026-10-08 |
+| Updated | 2026-11-28 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
@@ -50,11 +50,22 @@ Moved verbatim from `spec-fib-depth`:
 | AC-8 | BestChangeEntry with Metric set | Kernel: route.Priority = metric, VPP: route weight |
 | AC-9 | BestChangeEntry with TableID != 0 | Kernel: route installed in table N, VPP: route in table N |
 
+| AC-10 | The same RIB selection under `interface backend kernel` and under `interface backend vpp` | Both backends program the same route set; `test/plugin/fib-kernel-vpp-parity.ci` proves it |
+| AC-11 | A route honored as RFC 7999 BLACKHOLE under `interface backend vpp` | VPP holds a drop route for the prefix; `test/vpp/vpp-blackhole-drop.ci` proves it |
+
+-> Decision (main thread, 2026-11-28): AC-10 and AC-11 move here from the Extra criteria of `features/route-installation.md` and `features/rfc-7999-blackhole.md`, which gated Supported on these two VPP tests. Neither test exists. The owner ruling of 2026-11-28 (`ai/META-DECISIONS.md`, Goal and scope: no VPP work holds the first release) makes the VPP proof post-release work, so each declaration now lists it as a Scope gap naming this spec. Both tests drive the rich-route path this spec extends.
+
 -> Decision (main thread, 2026-10-08): AC-9 moves here with the TableID producer. A route installed in table N cannot be proven end to end while `BestChangeEntry.TableID` is never populated, so the AC follows the producer it depends on.
 
 The parent's wording on TableID production, moved verbatim: "Populate the
 table dimension end to end under the VRF design, including safe per-table
 route identity; backend TableID consumption alone does not satisfy AC-9."
+
+Moved from `plan/release/fixes/spec-fib-lfa-backup-takeover.md` on 2026-11-28, because VPP is post-release (owner ruling, `ai/META-DECISIONS.md` Goal and scope). It extends the same `fib-vpp` rich-route path and does not wait for the VRF umbrella:
+
+| AC ID | Input / Condition | Expected Behavior |
+|-------|-------------------|-------------------|
+| AC-10 | A route carrying `BestChangeEntry.Backup` (an OSPF LFA or TI-LFA backup) is delivered to `fib-vpp`; today `hasRichFields` and `changeToRichRoute` (`internal/plugins/fib/vpp/fibvpp.go`) and `vppRichRoute`, `addRichRouteInTable` (`internal/plugins/fib/vpp/backend.go`) ignore it with no warning | Per choice C-2, settled with Thomas at design: (a) VPP programs the backup path with its native mechanism (vendored GoVPP `fib_types` has no `FIB_API_PATH_FLAG_BACKUP`; read the VPP v26.06 source for `FibPath.Preference` first) so a primary failure swings in VPP with no steady-state load-sharing, or (b) `fib-vpp` installs the primary only and raises a warning matching the kernel's `doctor-fib-backup-not-programmed`. Tests: `TestFibVPPBackupHandling` (`internal/plugins/fib/vpp/fibvpp_test.go`), `test/vpp/vpp-fib-lfa-backup.ci` (OSPF `fast-reroute` on VPP: SPF, Loc-RIB, sysrib `Backup`, `fib-vpp`). The kernel takeover, the metric and C-1 and C-3 stay in the release spec |
 
 ## Related
 
@@ -150,13 +161,18 @@ Moved verbatim from `spec-fib-depth` with AC-9 (2026-10-09):
 | Test | Location | End-User Scenario | Status |
 |------|----------|-------------------|--------|
 | `test-fib-vrf-table` | `test/bgp/fib-vrf-table.ci` | Route installed in non-default table | |
+| `fib-kernel-vpp-parity` | `test/plugin/fib-kernel-vpp-parity.ci` | AC-10: kernel and VPP program the same route set for the same RIB | |
+| `vpp-blackhole-drop` | `test/vpp/vpp-blackhole-drop.ci` | AC-11: a honored BLACKHOLE route becomes a VPP drop | |
 
 ## Files to Modify
 - `test/bgp/fib-vrf-table.ci` -- functional test (moved from `spec-fib-depth` with AC-9)
 - `internal/plugins/fib/kernel/nexthop_linux.go` -- Linux nexthop object management (moved verbatim from `spec-fib-depth` Files to Create, 2026-10-09)
 - `internal/plugins/fib/kernel/backend_linux.go` -- kernel nexthop objects via netlink, table, metric (split from `spec-fib-depth`, which keeps route types and MPLS)
-- `internal/plugins/fib/vpp/backend.go` -- table override (split from `spec-fib-depth`, which keeps multi-path FibPath)
+- `internal/plugins/fib/vpp/backend.go` -- table override (split from `spec-fib-depth`, which keeps multi-path FibPath); AC-10: carry `Backup` on `vppRichRoute`, and program it under C-2 (a)
+- `internal/plugins/fib/vpp/fibvpp.go` -- AC-10: inspect `c.Backup` in `hasRichFields` and `changeToRichRoute`, with the warning under C-2 (b)
+- `test/vpp/vpp-fib-lfa-backup.ci` -- AC-10 functional proof (moved from `plan/release/fixes/spec-fib-lfa-backup-takeover.md`)
 - `internal/plugins/fib/kernel/fibkernel_test.go`, `internal/plugins/fib/vpp/fibvpp_test.go` -- `TestKernelMetric`, `TestKernelTable`, `TestKernelNexhopGroup`, `TestVPPTable`
+- `test/plugin/fib-kernel-vpp-parity.ci`, `test/vpp/vpp-blackhole-drop.ci` -- AC-10 and AC-11, to be created
 - [rest written at design time]
 
 Deliverable check moved verbatim from `spec-fib-depth` (2026-10-09):

@@ -6,14 +6,14 @@
 |-------|-------|
 | Name | Route Installation |
 | Kind | daemon |
-| Scope | complete |
+| Scope | partial |
+| Scope gaps | VPP backend proof, planned after the first release: kernel and VPP backends programming the same route set for the same RIB (plan/post-release/features/spec-fib-nexthop-objects-vpp-metric.md, AC-10) |
 | Level | experimental |
 | Components | internal/component/sysrib, internal/plugins/fib/kernel, internal/plugins/fib/vpp |
 | Real-path tests | test/plugin/fib-sysrib.ci, test/plugin/fib-recursive.ci, test/plugin/fib-ecmp.ci, test/plugin/fib-ecmp-realtime.ci, test/plugin/fib-metric.ci, test/plugin/fib-blackhole.ci, test/plugin/fib-table.ci, test/plugin/fib-rib-event.ci, test/plugin/fib-mpls-kernel.ci, test/plugin/fib-srv6-kernel.ci, test/plugin/fib-vpp-plugin-load.ci, test/plugin/fib-vpp-coexist-with-fib-kernel.ci |
 | Docs | docs/guide/configuration.md |
 | Doc review | 2026-11-28: the clause added after the VPP backend says VPP is planned after the first release; it states release timing and changes no claim about the code. Earlier, 2026-11-09: re-read after the docs/guide/configuration.md edits since 2026-10-07 (rpf-check, flowspec-redirect-check, LSDB-kept routes); the FIB pipeline the description states is unchanged, every source anchor resolves. Earlier, 2026-10-07: every source anchor in the Description resolves to its file and symbol; recursion max depth 8 is maxRecursionDepth in internal/component/sysrib/nhresolver.go; ECMP max 128 is MaxECMPPaths in internal/component/sysrib/events/events.go |
 | Defect review | 2026-11-25: `spec-fib-depth` closed (`plan/release/fixes/spec-fib-lfa-backup-takeover.md` owns LFA backup takeover; `plan/post-release/features/spec-fib-nexthop-objects-vpp-metric.md` owns nexthop objects, VPP metric, and TableID) |
-| Extra criteria | supported: kernel and VPP backends program the same route set for the same RIB = test/plugin/fib-kernel-vpp-parity.ci |
 
 ## Description
 

@@ -6,7 +6,8 @@
 |-------|-------|
 | Name | RFC 7999 BLACKHOLE |
 | Kind | protocol |
-| Scope | complete |
+| Scope | partial |
+| Scope gaps | VPP backend proof, planned after the first release: a honored route becoming a VPP drop through the VPP backend (plan/post-release/features/spec-fib-nexthop-objects-vpp-metric.md, AC-11) |
 | Level | experimental |
 | Components | internal/component/bgp/plugins/rib, internal/component/bgp/plugins/filter_community |
 | Real-path tests | test/plugin/bgp-blackhole-honor.ci, test/plugin/community-blackhole-noexport.ci, test/plugin/fib-blackhole.ci, test/plugin/rfc7999-blackhole-readvertise-agreement.ci, test/plugin/community-blackhole-noexport-forked.ci, test/plugin/rfc7999-blackhole-readvertise-agreement-forked.ci, test/reload/rfc7999-blackhole-agreement-removed-by-reload.ci |
@@ -15,7 +16,6 @@
 | Docs | docs/guide/configuration.md |
 | Doc review | 2026-11-28: the clause added to the VPP drop says the VPP backend is planned after the first release; it states release timing and changes no claim about the code. Earlier, 2026-11-09: re-read after docs/guide/configuration.md made its blackhole examples accept imports explicitly and quoted the static action refusal; the blackhole communities and prefixes rules are unchanged, every source anchor resolves, and the description still matches. Earlier, 2026-10-07: every source anchor in the Description resolves to its file and symbol; the blackhole communities and prefixes leaves are augmented as the anchors name |
 | Defect review | 2026-10-07: no plan/immediate spec found; rfc/short/rfc7999.md reads Partial while the audit counted its requirements covered |
-| Extra criteria | supported: a honored route becomes a VPP drop through the VPP backend = test/vpp/vpp-blackhole-drop.ci |
 
 ## Description
 
