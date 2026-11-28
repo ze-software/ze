@@ -4945,7 +4945,6 @@ Thomas runs `./le verify evidence release-candidate` at a terminal. The
 deployment and install tests run with:
 
 ```bash
-./le test deployment vpp
 ./le test deployment l2tp
 ./le test deployment l2tp-ppp
 ./le test qemu installer
@@ -4959,6 +4958,12 @@ the Docker daemon's kernel lacks a feature Ze enrolls (see "The Docker host
 kernel check" in [testing/interop.md](architecture/testing/interop.md)).
 The L2TP peer actions require `xl2tpd`, `pppd`, `/dev/ppp`, `iproute2`, and
 PPPoL2TP kernel support.
+
+The real-VPP runs, `./le test deployment vpp` and `./le test deployment
+vpp-iface`, are not first-release evidence: the first release ships the kernel
+dataplane, and VPP is post-release. They join the release evidence with the
+release that ships Ze's VPP
+(`plan/post-release/features/spec-vpp-embedded-runtime.md`, AC-23).
 
 ### Build Tag
 
