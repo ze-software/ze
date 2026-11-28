@@ -6,7 +6,7 @@
 | Priority | P3 |
 | Release reason | Post-release by owner ruling of 2026-11-28 (voice-transcribed: "VPP is for post-release"; "we do not have the time to complete VPP before the release"; `ai/META-DECISIONS.md`, Goal and scope): the first release ships the kernel dataplane and does not present VPP as supported, so this VPP work no longer holds it. It stays owed before VPP is announced as supported. Earlier release reason: VPP enable and batching schema promises must agree with actual application and refusal behavior. |
 | Scope | plugin |
-| Depends | - |
+| Depends | AC-1 and AC-2 only: `plan/release/fixes/spec-fib-kernel-label-ownership.md`, which adds `BestChangeEntry.PathMTU`, moves RSVP-TE ingress LSPs into `locrib` at distance 100, moves LDP label bindings into `sysrib` decoration and deletes `fib-vpp`'s table-0 push. The three leaves depend on nothing |
 | Phase | - |
 | Handoff | - |
 | Updated | 2026-11-28 |
@@ -75,6 +75,21 @@ owes an answer either way.
 `plan/post-release/features/spec-finish-vpp-stub.md` exists at Status `ready` and covers the VPP stub
 and its test coverage. It does not cover these three leaves, so this spec does
 not duplicate it.
+
+**Also carried here: the VPP halves of the label-ownership fix.** On
+2026-11-28 the owner ruled VPP post-release (`ai/META-DECISIONS.md`, Goal and
+scope), and `plan/release/fixes/spec-fib-kernel-label-ownership.md` kept its
+kernel work and handed this spec its two VPP-only obligations, AC-1 and AC-2
+below. That spec moves every table-0 label push onto the system RIB, so an
+RSVP-TE ingress LSP reaches `fib-vpp` as a labeled `(system-rib, best-change)`
+entry carrying `PathMTU`. VPP has no per-route MTU, and `fib-vpp` warns about
+that today only on the `(mpls-fib, entry)` path (`warnPathMTULocked` in
+`internal/plugins/fib/vpp/mplsentry.go`), so after that spec lands an ingress
+LSP's path MTU is dropped with no warning. AC-1 restores the warning on the
+best-change path. AC-2 is the VPP clause of that spec's AC-1: the route the
+system RIB selected stays in VPP unchanged while LDP and RSVP-TE act on the
+same prefix. The table-0 push deletion that makes AC-2 hold stays in the
+release spec (its AC-10).
 
 ## Required Reading
 
@@ -176,7 +191,8 @@ not duplicate it.
      observable behavior, never as the mechanism used to reach it. -->
 | AC ID | Input / Condition | Expected Behavior |
 |-------|-------------------|-------------------|
-| AC-1 | [what triggers the behavior] | [observable outcome] |
+| AC-1 | RSVP-TE signals a table-0 ingress LSP with `PathMTU = 1400` and label `200` for a prefix also learned via OSPF (`110`), with `interface { backend vpp; }`, so `fib-vpp` receives the winning `rsvp-te` route as a `(system-rib, best-change)` entry carrying `Labels: [200]` and `PathMTU: 1400`; a second ingress LSP then arrives with `PathMTU = 1300` | `fib-vpp` installs the prefix in VPP as a labeled route with label `200`, and raises `doctor-fib-vpp-mpls-path-mtu` once for the writer: one warning log line and one `fib-vpp-label-entries` finding in `ze show doctor`, not one per entry. A best-change entry with `PathMTU = 0` raises nothing. Moved from `plan/release/fixes/spec-fib-kernel-label-ownership.md` AC-7 (its `fib-vpp` half) on 2026-11-28 |
+| AC-2 | BGP labeled-unicast (or `static` at distance 10) wins a prefix and `fib-vpp` has installed it, then LDP advertises a label binding for that FEC (or RSVP-TE signals an ingress LSP at default distance 100 for it) | The route in VPP stays unchanged: no add, replace or delete reaches the VPP API for that prefix, and `fib-vpp`'s installed record still names the winner's next hop and labels. Moved from `plan/release/fixes/spec-fib-kernel-label-ownership.md` AC-1 (its VPP clause) on 2026-11-28 |
 
 ## End-to-End User Stories
 
@@ -193,7 +209,8 @@ not duplicate it.
 ### Unit Tests
 | Test | File | Validates | Status |
 |------|------|-----------|--------|
-| `TestXxx` | `internal/.../xxx_test.go` | [description] | |
+| `TestFibVPPBestChangePathMTUWarnsOnce` | `internal/plugins/fib/vpp/apply_test.go` | AC-1: drives `processEvent` (not `warnPathMTULocked` directly, which `TestFibVPPLabelPathMTUWarnsOnce` and `TestFibVPPLabelDoctorReportsPathMTU` already cover) with two labeled single-path best-change installs carrying `PathMTU` 1400 and 1300 and one carrying 0; asserts the MPLS backend got label `200` for the prefix, `labelDoctorFindings` holds exactly one `doctor-fib-vpp-mpls-path-mtu` finding, and the `PathMTU = 0` entry alone raises none. Red today: `processEvent` never reads `PathMTU`. This is the warn assertion of the former `TestFIBKernelAndVPPPathMTUFromBestChange`; its `fib-kernel` half (`TestFIBKernelPathMTUFromBestChange`) and its table-0 refusal half (`TestFibVPPRefusesTableZeroPush`) stay in the release spec | |
+| `TestFibVPPKeepsSelectedRouteUnderLabelSources` | `internal/plugins/fib/vpp/apply_test.go` | AC-2: after `processEvent` installs a BGP labeled-unicast route and a `static` route, a table-0 `OpPush` for each FEC on `(mpls-fib, entry)` leaves the mock backends with no further call for either prefix and the `installed` and `mplsInstalled` records unchanged. The system RIB's half (no best-change is emitted, because LDP does not decorate `bgp` or labeled routes and `rsvp-te` loses to `static` and `ebgp`) is proven in the release spec by `TestSysRIBDecoratesEligibleRoutesWithLDPBindings` and `TestRSVPTEAdminDistanceDefaultAndOverride` | |
 
 ### Boundary Tests (numeric inputs)
 | Field | Range | Last Valid | Invalid Below | Invalid Above |
@@ -206,7 +223,7 @@ not duplicate it.
      Structure: ai/patterns/functional-test.md -->
 | Test | Location | End-User Scenario | Status |
 |------|----------|-------------------|--------|
-| `test-xxx` | `test/.../*.ci` | [what the user expects to happen] | |
+| `vpp-mpls-push-keeps-selected-route` | `test/vpp/vpp-mpls-push-keeps-selected-route.ci` | AC-2 through the daemon: the VPP twin of the release spec's `test/ldp/push-keeps-labeled-system-rib-route.ci`. Built on the `vpp-mpls-push` fixture (a BGP labeled-unicast route for `10.30.0.0/24` label `100` reaching the VPP stub) with LDP configured as in `vpp-mpls-ldp-pop`; the stub log holds exactly one `ip_route_add_del_v2 is_add=true` for the prefix with labels `[100]` and no delete for it. Open at design: both existing fixtures run without an LDP neighbor, so how an LDP peer's binding for the FEC reaches the run is settled before this row is ready | |
 
 ### Interop Tests (Scope: protocol)
 <!-- REQUIRED when wire-visible behavior changes. See
@@ -220,11 +237,15 @@ not duplicate it.
 <!-- MUST include feature code (internal/*, cmd/*), not only test files.
      Check each file's // Design: annotation: if the change alters behavior the
      referenced architecture doc describes, list that doc here too. -->
-- `internal/...` - [feature changes]
+- `internal/plugins/fib/vpp/fibvpp.go` - AC-1: `processEvent` raises the path-MTU warning for each change it installs or replaces whose `PathMTU` is above zero (`BestChangeEntry.PathMTU` is added by the release spec this one depends on)
+- `internal/plugins/fib/vpp/mplsentry.go` - AC-1: `warnPathMTULocked` takes the path MTU and the identity to log (an in-label or a FEC) rather than a whole `mplsfib.Entry`, so the `(mpls-fib, entry)` path and the best-change path share the one per-writer `pathMTUWarned` flag
+- `internal/plugins/fib/vpp/doctor_label.go` - AC-1: `pathMTUCodeMeta` and the `labelDoctorFindings` message speak of label entries that "a label source (RSVP-TE) asked for"; they also cover an RSVP-TE ingress route the system RIB selected
+- `internal/plugins/fib/vpp/apply_test.go` - AC-1, AC-2: the two unit tests above
+- `docs/architecture/mpls/mpls-kernel.md` - AC-1: the paragraph of "Label entries on VPP" that begins "VPP has no per-route MTU" ("VPP has no per-route MTU, so an entry's path MTU is not installed: the writer logs once") also names the best-change path
 
 ## Files to Create
-- `internal/...` - [new feature file]
-- `test/.../*.ci` - [functional test for end-user behavior]
+- `test/vpp/vpp-mpls-push-keeps-selected-route.ci` - AC-2 through the daemon
+- `internal/...` - [new feature file for the three leaves, written at design]
 
 ### Integration Checklist
 <!-- Answer every row Yes / No / N-A. Never leave a bare marker: an unanswered
