@@ -5,7 +5,7 @@
 | Status | skeleton |
 | Scope | config |
 | Priority | P1 |
-| Release reason | VPP's linux-cp netlink socket asks for 64 MiB and gets 8 MiB, because nothing in Ze raises `net.core.rmem_max`. A notification the kernel cannot queue is lost before VPP reads it, so the VPP data plane can miss route, neighbor and link changes the kernel made. Forwarding correctness of a shipped backend. |
+| Release reason | Ze's own iface netlink monitor asks for 1 MiB on each socket, and a stock-kernel host whose `net.core.rmem_max` is 212992 clamps it, because nothing in Ze raises that ceiling: a notification the kernel cannot queue is lost before the monitor reads it. The VPP linux-cp half (64 MiB asked, 8 MiB granted: AC-1, AC-2, the VPP case of AC-3, AC-6 and the journal row) is post-release by the owner ruling of 2026-11-28 (`ai/META-DECISIONS.md`, Goal and scope) and lives in `plan/post-release/features/spec-vpp-numa-smt.md` (AC-5 to AC-8) |
 | RFC gaps | - |
 | Depends | - |
 | Phase | - |
@@ -127,67 +127,60 @@ requested size before VPP is (re)started, keeps a higher value, and makes
 
 | Entry Point | -> | Feature Code | Test |
 |-------------|----|--------------|------|
-| `vpp` config enabled | -> | VPP component sysctl floor | `.ci` under `./le test vpp` reading `net.core.rmem_max` before VPP starts (AC-1) |
 | operator `sysctl net.core.rmem_max` below the floor | -> | verify refusal | `.ci` commit refusal (AC-3) |
+
+The `vpp` wiring row (VPP component sysctl floor, AC-1) moved with the VPP half to `plan/post-release/features/spec-vpp-numa-smt.md`.
 
 ## Acceptance Criteria
 
 | AC ID | Input / Condition | Expected Behavior | Permitted Survivors and Why |
 |-------|-------------------|-------------------|-----------------------------|
-| AC-1 | VPP enabled on a host whose `rmem_max` is 4194304 | Before VPP is exec'd, `net.core.rmem_max` reads the size Ze writes into `nl-rx-buffer-size`, and VPP's linux-cp socket reports that receive buffer. Test: a VPP functional test reads the sysctl at the exec point and the socket size from VPP | None |
-| AC-2 | The size in `startup.conf` and the floor | Both come from one declaration, so changing one changes the other. Test: a unit test reads both from the startup.conf builder and the floor request | None |
-| AC-3 | Operator config sets `net.core.rmem_max` below the floor while VPP is enabled | The commit is refused at verify, naming the key, the floor, and the fix. Test: a `.ci` refusal case | None |
+| AC-1 | Moved 2026-11-28: VPP is post-release (`ai/META-DECISIONS.md`, Goal and scope) | Now AC-5 of `plan/post-release/features/spec-vpp-numa-smt.md` (VPP exec waits for the floor) | Nothing of it remains here |
+| AC-2 | Moved 2026-11-28: VPP is post-release | Now AC-6 of `plan/post-release/features/spec-vpp-numa-smt.md` (one declaration for `nl-rx-buffer-size` and the floor) | Nothing of it remains here |
+| AC-3 | Operator config sets `net.core.rmem_max` below the floor while a consumer that needs it is configured (the iface kernel monitor; the VPP case, 2026-11-28, is AC-7 of `plan/post-release/features/spec-vpp-numa-smt.md`) | The commit is refused at verify, naming the key, the floor, and the fix. Test: a `.ci` refusal case | A value at or above the floor is accepted |
 | AC-4 | Host `rmem_max` already above the floor | Ze leaves it unchanged. Test: a unit test over the sysctl store with a higher original value | None |
 | AC-5 | iface kernel plugin start on a host whose `rmem_max` is 212992 | `rmem_max` is at least 1 MiB before the monitor subscribes, and the monitor's sockets report 1 MiB granted. Test: a Linux integration test under `./le test integration iface` | None |
-| AC-6 | VPP removed from config | The sysctl component releases the VPP default, and the key returns to the next layer's value. Test: a functional test removes the `vpp` block and reads the sysctl | None |
+| AC-6 | Moved 2026-11-28: VPP is post-release | Now AC-8 of `plan/post-release/features/spec-vpp-numa-smt.md` (VPP removed releases its default) | Nothing of it remains here |
 
 ## 🧪 TDD Test Plan
 
 ### Unit Tests
 | Test | File | Validates |
 |------|------|-----------|
-| one declaration for the buffer size | `internal/component/vpp/` | AC-2 |
 | larger floor wins, higher original kept | `internal/component/sysctl/` | AC-4 |
 
 ### Functional Tests
 | Test | Location | Validates |
 |------|----------|-----------|
-| VPP start raises the ceiling first | the VPP `.ci` suite | AC-1, AC-6 |
-| config below floor refused | the VPP `.ci` suite | AC-3 |
+| config below floor refused | a `.ci` refusal case (the VPP suite cases moved to `spec-vpp-numa-smt`) | AC-3 |
 | iface monitor sockets granted 1 MiB | Linux integration, iface | AC-5 |
 
 ## Files to Modify
 
-- `internal/component/vpp/startupconf.go` - the size from one declaration.
-- `internal/component/vpp/vpp.go` - request and wait for the floor before exec.
 - `internal/component/sysctl/sysctl.go` - floor precedence between defaults.
 - `internal/plugins/iface/netlink/monitor_linux.go` - request the floor for the monitor sockets.
-- `docs/guide/vpp.md` - the sysctl Ze sets for VPP and the refusal.
+- The VPP files (`startupconf.go` and `vpp.go` of the VPP component) and `docs/guide/vpp.md` moved with the VPP half to `plan/post-release/features/spec-vpp-numa-smt.md`.
 
 ### Documentation Update Checklist (BLOCKING)
 
 | # | Question | Applies? | File to update |
 |---|----------|----------|---------------|
-| 6 | Has a user guide page? | Yes | `docs/guide/vpp.md` |
 | 12 | Internal architecture changed? | Yes | the sysctl page that describes default precedence |
 
 ## Implementation Steps
 
-1. Write the failing tests for AC-1 to AC-6.
+1. Write the failing tests for AC-3 to AC-5.
 2. Give the sysctl store a floor rule between defaults.
-3. Request the floor from the VPP component and the iface monitor, and order the VPP exec after the applied event.
+3. Request the floor from the iface monitor (the VPP request and exec ordering are post-release, in `spec-vpp-numa-smt`).
 4. Add the verify refusal, update the pages, run the tests.
 
 ## Owned journal rows
 
-| Class file | Date | Surface (short) |
-|------------|------|-----------------|
-| `bound-too-small-for-its-own-burst.md` | 2026-11-08 | VPP `nl-rx-buffer-size` 64 MiB clamped by `net.core.rmem_max` |
+The VPP row (`bound-too-small-for-its-own-burst.md`, 2026-11-08) moved on 2026-11-28 to `plan/post-release/features/spec-vpp-numa-smt.md`.
 
 ## Checklist
 
 - [ ] Tests written
 - [ ] Tests FAIL before the fix
 - [ ] Tests PASS after the fix
-- [ ] `./le test vpp`
 - [ ] `./le test integration iface`

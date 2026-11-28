@@ -143,6 +143,14 @@ so this spec is about correctness on bigger iron, not the common path.
 | AC-2 | worker core whose SMT sibling is not dedicated | doctor warning (provisional) |
 | AC-3 | per-node hugepage reservation configured | per-node counts visible in /sys/devices/system/node/*/hugepages (provisional) |
 | AC-4 | single-node host | no new diagnostics, unchanged behaviour (provisional) |
+| AC-5 | From `plan/release/fixes/spec-netlink-receive-buffer-ceiling.md` AC-1, moved 2026-11-28 because VPP is post-release (`ai/META-DECISIONS.md`, Goal and scope). VPP enabled on a host whose `rmem_max` is 4194304 | Before VPP is exec'd, `net.core.rmem_max` reads the size Ze writes into `nl-rx-buffer-size`, and VPP's linux-cp socket reports that receive buffer. Test: a VPP functional test reads the sysctl at the exec point and the socket size from VPP. Builds on the sysctl floor rule the release spec adds |
+| AC-6 | From the same spec, AC-2. The size in `startup.conf` and the floor | Both come from one declaration (`internal/component/vpp/startupconf.go`), so changing one changes the other. Test: a unit test reads both from the startup.conf builder and the floor request |
+| AC-7 | From the same spec, the VPP case of AC-3. Operator config sets `net.core.rmem_max` below the floor while VPP is enabled | The commit is refused at verify, naming the key, the floor, and the fix. Test: a `.ci` refusal case in the VPP suite |
+| AC-8 | From the same spec, AC-6. VPP removed from config | The sysctl component releases the VPP default, and the key returns to the next layer's value. Test: a functional test removes the `vpp` block and reads the sysctl |
+| AC-9 | From `plan/release/fixes/spec-config-bound-authority.md` AC-7, moved 2026-11-28 because VPP is post-release; owner decisions D-1 and D-3 of 2026-11-24 there bind AC-9 to AC-12. `vpp dpdk interface <pci> rx-queues N`, N above the NIC's maximum receive queue count, read while the device is on its kernel driver | Validate and commit fail under `config-host-backend`, naming N, the maximum, the PCI address, the netdev, the host, the measuring process and the `set` fix; a count at or below the maximum validates, an explicit 0 keeps today's meaning. Tests: `TestQueueCheckRefusesAboveTheNICMaximum` (`internal/component/vpp/queue_check_test.go`), `test/vpp/vpp-validate-queues-above-nic-max.ci` |
+| AC-10 | From the same spec, AC-8. The same for `tx-queues` | The same refusal with the transmit maximum |
+| AC-11 | From the same spec, AC-9. A configured DPDK PCI device is bound to `vfio-pci` (held by VPP), or is on a kernel driver / unbound with no readable netdev or `ETHTOOL_GCHANNELS` answer | Validate refuses nothing in both cases. In `ze doctor`, the `vpp-dpdk-queues` check stays silent for a device already bound to `vfio-pci` (D-3: no false alarm on healthy VPP routers), and warns under `doctor-vpp-dpdk-queues-unreadable` naming the PCI address, the reason and the fix otherwise. Tests: `TestQueueCheckRefusesNothingWhenDPDKBound`, `TestVPPQueueDoctorSilentOnVFIOAndWarnsWhenUnreadable` (`internal/component/vpp/doctor_queue_linux_test.go`) |
+| AC-12 | From the same spec, the VPP halves of AC-14 and AC-17. Daemon start or reload with a DPDK queue count above a lowered NIC maximum (D-1: optimization bound) | Live `OnConfigure`/`OnConfigVerify` carry no host queue read; `VPPManager.writeStartupConf` (before `bindAll`) skips the over-maximum `num-rx-queues`/`num-tx-queues` line and logs `Warn` under `doctor-vpp-dpdk-queues-skipped`; both `doctor-vpp-dpdk-queues-*` codes register through `diagnostic.Register` in `internal/component/vpp/register_doctor_codes.go`. Tests: `TestVPPWriteStartupConfSkipsOverMaxQueues` (`internal/component/vpp/startupconf_test.go`), the VPP half of `TestOptimizationLiveVerifyCarriesNoHostRead` and `TestEveryNewCodeIsDeclared` |
 
 ## 🧪 TDD Test Plan
 
@@ -171,10 +179,20 @@ so this spec is about correctness on bigger iron, not the common path.
 - `internal/component/host/` - topology facts (CPU node, NIC numa_node, SMT siblings)
 - `internal/appliance/kernelargs.go` - per-node hugepage arguments (seam created by spec-vpp-host-tuning)
 - `internal/core/diagnostic/codes.go` - new doctor codes
+- `internal/component/vpp/startupconf.go`, `internal/component/vpp/vpp.go` - AC-5, AC-6, AC-8: one size declaration, request and wait for the `rmem_max` floor before exec; AC-12: skip an over-maximum queue line
+- `internal/component/vpp/register.go`, `internal/component/vpp/register_linux.go`, `internal/component/vpp/register_doctor_codes.go`, `internal/component/vpp/yang/ze-vpp-conf.yang` - AC-9 to AC-12: queue check in `verifyVPPConfig`, the doctor check and its two codes, the leaf descriptions
+- `docs/guide/vpp.md` - the sysctl Ze sets for VPP and its refusal (AC-5, AC-7); the DPDK queue refusal, `vfio-pci` silence and warn-and-skip (AC-9 to AC-12); `docs/architecture/doctor-and-health-checks.md` and `docs/guide/status.md` - the `vpp-dpdk-queues` check
 
 ## Files to Create
 - doctor check files in the owning packages (names at design)
 - QEMU `-numa` evidence script (name at design)
+- `internal/component/vpp/queue_check.go`, `internal/component/vpp/doctor_queue_linux.go`, `test/vpp/vpp-validate-queues-above-nic-max.ci` - AC-9 to AC-11
+
+## Owned journal rows
+
+| Class file | Date | Surface (short) |
+|------------|------|-----------------|
+| `bound-too-small-for-its-own-burst.md` | 2026-11-08 | VPP `nl-rx-buffer-size` 64 MiB clamped by `net.core.rmem_max` (AC-5, from `spec-netlink-receive-buffer-ceiling`) |
 
 ## Implementation Steps
 
