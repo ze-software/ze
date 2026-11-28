@@ -4,8 +4,8 @@
 |-------|-------|
 | Status | design |
 | Scope | protocol |
-| Priority | P1 |
-| Release reason | Each row is incorrect shipped IKEv2, EAP or IPsec behaviour (Child SA rekey, delete, endpoint, EAP-TLS) or a lab carrier that hides it |
+| Priority | P3 |
+| Release reason | IPsec, IKE and EAP ship Experimental in the first release under the owner's scope rule, so this is post-release work. |
 | Depends | - |
 | Phase | - |
 | Handoff | verify |
