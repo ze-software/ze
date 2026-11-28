@@ -18,7 +18,7 @@ func (p *Peer) revokeRemovedSourceGrants(r *Reactor, before, after *PeerSettings
 	if r == nil {
 		return nil
 	}
-	originErr := p.revokeRemovedOriginGrants(r, before, after, beforeGraph, afterGraph)
+	originErr := p.revokeRemovedOriginGrants(r, after, beforeGraph, afterGraph)
 	if r.api == nil {
 		return originErr
 	}

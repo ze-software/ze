@@ -179,10 +179,10 @@ func (a *adjRIBOut) snapshotWithdrawalBatches(session *Session, only family.Fami
 // refused by name rather than withdrawn as some other route.
 func adjOutWithdrawalNLRI(key adjOutKey, entry *adjRIBOutRoute) ([]byte, error) {
 	var keyBytes []byte
-	if key.path.overflow != "" {
-		keyBytes = []byte(key.path.overflow)
-	} else {
+	if key.path.overflow == "" {
 		keyBytes = key.path.nlri[:key.path.length]
+	} else {
+		keyBytes = []byte(key.path.overflow)
 	}
 	head := 0
 	if key.addPath {

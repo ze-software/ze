@@ -23,6 +23,8 @@ import (
 
 const bgpSecondaryIPPrefix = "/bgp/ip/"
 
+const sessionTypeIBGP = "ibgp"
+
 // DeliveryGraph returns the reactor's current compiled delivery index, or nil
 // when no graph has been published on a standalone reactor. Safe for concurrent
 // use.
@@ -104,7 +106,7 @@ func deliveryPeerSessionFacts(s *PeerSettings, peerAS uint32) map[string]string 
 	}
 	sessType := "ebgp"
 	if s.isIBGPWith(peerAS) {
-		sessType = "ibgp"
+		sessType = sessionTypeIBGP
 	}
 	rrClient := valFalse
 	if s.RouteReflectorClient {
@@ -326,7 +328,7 @@ func peerSettingsSessionFactValue(s *PeerSettings, peerAS uint32, fact string) (
 		return valFalse, true
 	case "session-type":
 		if s.isIBGPWith(peerAS) {
-			return "ibgp", true
+			return sessionTypeIBGP, true
 		}
 		return "ebgp", true
 	case "route-reflector-client":
@@ -334,7 +336,7 @@ func peerSettingsSessionFactValue(s *PeerSettings, peerAS uint32, fact string) (
 			return valTrue, true
 		}
 		return valFalse, true
-	case "ibgp":
+	case sessionTypeIBGP:
 		if s.isIBGPWith(peerAS) {
 			return valTrue, true
 		}

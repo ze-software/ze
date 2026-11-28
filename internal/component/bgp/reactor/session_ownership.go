@@ -752,10 +752,10 @@ func adjOutContests(entry *adjRIBOutRoute, owner adjOutPath, owed, tombstoned bo
 // set to 0x800000."
 func (w *adjOutWrite) stageAnnouncementOwe(fam family.Family, key adjOutKey, raw []byte) adjOutOwe {
 	var native []byte
-	if key.path.overflow != "" {
-		native = []byte(key.path.overflow) // Cold: a key longer than the inline array.
-	} else {
+	if key.path.overflow == "" {
 		native = key.path.nlri[:key.path.length]
+	} else {
+		native = []byte(key.path.overflow) // Cold: a key longer than the inline array.
 	}
 	start := len(w.oweNLRI)
 	w.oweNLRI = slices.Grow(w.oweNLRI, len(native)+3)

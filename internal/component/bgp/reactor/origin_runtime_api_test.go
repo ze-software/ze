@@ -313,7 +313,6 @@ func TestOriginRuntimeDestinationGrantRemovalUsesJoinedTerminalDown(t *testing.T
 			f.announce(t)
 			peer := f.writer.peer
 			f.writer.api.r.bindEvents = bgpserver.NewEventDispatcher(f.host)
-			before := peer.settingsSnapshot()
 			beforeGraph := f.host.DeliveryGraph()
 			peer.settings.Bus = testBusNone()
 			after := peer.settingsSnapshot()
@@ -321,7 +320,7 @@ func TestOriginRuntimeDestinationGrantRemovalUsesJoinedTerminalDown(t *testing.T
 			// Publish the removal before the barrier, as actual config reconciliation does.
 			f.host.UpdateDeliveryGraph("bgp", nil)
 			afterGraph := f.host.DeliveryGraph()
-			require.NoError(t, peer.revokeRemovedOriginGrants(f.writer.api.r, before, after, beforeGraph, afterGraph))
+			require.NoError(t, peer.revokeRemovedOriginGrants(f.writer.api.r, after, beforeGraph, afterGraph))
 			originRuntimeExpectCounts(t, f.writer.api.r.originReceipts, 0, 0, 0, 0)
 			bodies := updateBodies(t, f.writer.conn.written())
 			require.Len(t, bodies, 2)

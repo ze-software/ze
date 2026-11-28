@@ -699,6 +699,7 @@ func TestExportNextHopChainLaterRawOverrideBeatsEarlierSelf(t *testing.T) {
 	srcNH := payloadNextHop(srcPayload)
 
 	t.Run("raw_rewrote_nexthop_wins", func(t *testing.T) {
+		t.Parallel()
 		var rewriteMods filterapi.ModAccumulator
 		rewriteMods.OpCopy(uint8(attribute.AttrNextHop), filterapi.AttrModSet, netip.MustParseAddr(rawNH).AsSlice())
 		r := New(&Config{})
@@ -720,6 +721,7 @@ func TestExportNextHopChainLaterRawOverrideBeatsEarlierSelf(t *testing.T) {
 	})
 
 	t.Run("later_self_after_raw_wins", func(t *testing.T) {
+		t.Parallel()
 		var rewriteMods filterapi.ModAccumulator
 		rewriteMods.OpCopy(uint8(attribute.AttrNextHop), filterapi.AttrModSet, netip.MustParseAddr(rawNH).AsSlice())
 		r := New(&Config{})
@@ -740,6 +742,7 @@ func TestExportNextHopChainLaterRawOverrideBeatsEarlierSelf(t *testing.T) {
 	})
 
 	t.Run("raw_left_nexthop_untouched_gets_self", func(t *testing.T) {
+		t.Parallel()
 		var mods filterapi.ModAccumulator
 		withheld := applyEgressNextHopIntent(
 			&facts,

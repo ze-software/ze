@@ -88,16 +88,16 @@ func newMultiProducerRIBFixture(t *testing.T, providerName string) *multiProduce
 			// activeRev[keyHex] -> current selected revision
 			activeRev := make(map[string]uint64)
 
-			pickBest := func(byProducer map[string]candidate) (candidate, bool) {
+			pickBest := func(byProducer map[string]candidate) candidate {
 				if len(byProducer) == 0 {
-					return candidate{}, false
+					return candidate{}
 				}
 				names := make([]string, 0, len(byProducer))
 				for p := range byProducer {
 					names = append(names, p)
 				}
 				slices.Sort(names)
-				return byProducer[names[0]], true
+				return byProducer[names[0]]
 			}
 
 			provider.OnCurrentSelection(func(_ context.Context, in rpc.CurrentSelectionInput) (*rpc.CurrentSelectionOutput, error) {
@@ -160,7 +160,7 @@ func newMultiProducerRIBFixture(t *testing.T, providerName string) *multiProduce
 						}
 						return &rpc.UpdateRouteOutput{Withdrawn: 1}, nil
 					}
-					winner, _ := pickBest(byProd)
+					winner := pickBest(byProd)
 					activeRev[keyStr] = ver
 					mu.Unlock()
 					route := rpc.SelectedRoute{
@@ -197,7 +197,7 @@ func newMultiProducerRIBFixture(t *testing.T, providerName string) *multiProduce
 					family:   in.Route.Family,
 					keyNLRI:  slices.Clone(in.Route.KeyNLRI),
 				}
-				winner, _ := pickBest(byProd)
+				winner := pickBest(byProd)
 				activeRev[keyStr] = ver
 				mu.Unlock()
 

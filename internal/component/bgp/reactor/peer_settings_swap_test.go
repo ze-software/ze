@@ -466,7 +466,9 @@ func newPrefixStaleTestReactor(t *testing.T, initial, next *PeerSettings) (*Reac
 // bgp/prefix-stale warning for the test peer, which is what `ze show warnings` and
 // the login banner read (test/plugin/warnings-show.ci).
 func prefixStaleRaised() bool {
-	for _, w := range report.Warnings() {
+	warnings := report.Warnings()
+	for i := range warnings {
+		w := &warnings[i]
 		if w.Source == reportSourceBGP && w.Code == reportCodePrefixStale && w.Subject == prefixStaleTestPeer {
 			return true
 		}

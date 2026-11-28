@@ -13,7 +13,7 @@ import (
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
-func (p *Peer) revokeRemovedOriginGrants(r *Reactor, before, after *PeerSettings, beforeGraph, afterGraph *pluginserver.DeliveryGraph) error {
+func (p *Peer) revokeRemovedOriginGrants(r *Reactor, after *PeerSettings, beforeGraph, afterGraph *pluginserver.DeliveryGraph) error {
 	if r == nil {
 		return nil
 	}

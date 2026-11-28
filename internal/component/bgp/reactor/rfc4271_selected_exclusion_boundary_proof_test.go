@@ -96,25 +96,28 @@ func wireFrameTypesAndBodies(t *testing.T, raw []byte) ([]string, [][]byte) {
 		require.LessOrEqual(t, length, len(raw))
 		msgType := msgtype.MessageType(raw[18])
 		body := raw[message.HeaderLen:length]
+		raw = raw[length:]
+		label := "other"
 		switch msgType {
+		case msgtype.TypeOPEN, msgtype.TypeNOTIFICATION, msgtype.TypeKEEPALIVE:
+			// These frames carry no UPDATE or route refresh.
 		case msgtype.TypeUPDATE:
-			labels = append(labels, "update")
+			label = "update"
 			updatePayloads = append(updatePayloads, body)
 		case msgtype.TypeROUTEREFRESH:
-			if len(body) >= 4 {
-				switch body[2] {
-				case 1:
-					labels = append(labels, "borr")
-				case 2:
-					labels = append(labels, "eorr")
-				default:
-					labels = append(labels, "refresh")
-				}
+			if len(body) < 4 {
+				continue
 			}
-		default:
-			labels = append(labels, "other")
+			switch body[2] {
+			case 1:
+				label = "borr"
+			case 2:
+				label = "eorr"
+			default:
+				label = "refresh"
+			}
 		}
-		raw = raw[length:]
+		labels = append(labels, label)
 	}
 	require.Empty(t, raw)
 	return labels, updatePayloads

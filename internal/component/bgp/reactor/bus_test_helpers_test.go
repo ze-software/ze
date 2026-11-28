@@ -210,6 +210,8 @@ func testBusBlockForGrants(grants ...testPeerEndpointGrant) plugin.BusBlock {
 			}
 			dir := sendDirsByMsg[msg]
 			switch dir {
+			case events.DirUnspecified, events.DirBoth:
+				// Both directions use the unfiltered message rule.
 			case events.DirReceived:
 				rule.Tags = map[string][]string{events.TagDirection: {events.DirectionReceived}}
 			case events.DirSent:
@@ -401,7 +403,8 @@ func buildTestEndpointInputsForPeers(
 	seen := make(map[string]bool)
 	out := make([]pluginserver.BusParticipantInput, 0, len(extra)+4)
 
-	for _, ep := range extra {
+	for i := range extra {
+		ep := &extra[i]
 		epName := ep.EndpointName
 		if epName == "" {
 			if parsed, ok := endpointNameFromBusPath(ep.Path); ok {
@@ -411,7 +414,7 @@ func buildTestEndpointInputsForPeers(
 		if epName != "" {
 			seen[epName] = true
 		}
-		out = append(out, ep)
+		out = append(out, *ep)
 	}
 
 	var discovered []string
@@ -434,7 +437,7 @@ func buildTestEndpointInputsForPeers(
 		// Preserve explicit compiled-in declarations if registered with non-empty sends/receives.
 		if reg := registry.Lookup(name); reg != nil && (len(reg.Sends) > 0 || len(reg.Receives) > 0) {
 			// Still keep all BGP sends/receives for test fixtures if needed; merge.
-			input = mergeTestEndpointDecls(input, reg.Sends, reg.Receives)
+			mergeTestEndpointDecls(&input, reg.Sends, reg.Receives)
 		}
 		out = append(out, input)
 	}
@@ -442,10 +445,10 @@ func buildTestEndpointInputsForPeers(
 }
 
 func mergeTestEndpointDecls(
-	base pluginserver.BusParticipantInput,
+	base *pluginserver.BusParticipantInput,
 	sends []rpc.MessageSendDecl,
 	receives []rpc.MessageReceiveDecl,
-) pluginserver.BusParticipantInput {
+) {
 	seenSend := make(map[string]bool, len(base.Sends))
 	for _, s := range base.Sends {
 		seenSend[s.Message] = true
@@ -466,7 +469,6 @@ func mergeTestEndpointDecls(
 			base.Receives = append(base.Receives, r)
 		}
 	}
-	return base
 }
 
 // publishTestBusGraph compiles and publishes a DeliveryGraph for all peers in r
@@ -501,7 +503,7 @@ func publishTestBusGraph(t testing.TB, r *Reactor, extraEndpoints ...pluginserve
 // setTestPeerBus sets peer.settings.Bus and publishes the compiled
 // DeliveryGraph on peer.reactor (creating a minimal standalone Reactor if
 // peer.reactor is nil).
-func setTestPeerBus(t testing.TB, peer *Peer, block plugin.BusBlock, extraEndpoints ...pluginserver.BusParticipantInput) *pluginserver.DeliveryGraph {
+func setTestPeerBus(t testing.TB, peer *Peer, block plugin.BusBlock, extraEndpoints ...pluginserver.BusParticipantInput) {
 	t.Helper()
 	peer.mu.Lock()
 	peer.settings.Bus = block
@@ -526,7 +528,7 @@ func setTestPeerBus(t testing.TB, peer *Peer, block plugin.BusBlock, extraEndpoi
 	r.peers[peer.settings.PeerKey()] = peer
 	r.mu.Unlock()
 
-	return publishTestBusGraph(t, r, extraEndpoints...)
+	publishTestBusGraph(t, r, extraEndpoints...)
 }
 
 func setTestPeerBusPanic(peer *Peer, block plugin.BusBlock) *pluginserver.DeliveryGraph {
@@ -552,9 +554,9 @@ func setTestPeerBusPanic(peer *Peer, block plugin.BusBlock) *pluginserver.Delive
 
 // buildTestDisseminationGraph compiles a standalone DeliveryGraph for
 // dissemination unit tests from peers and auto-discovered endpoint inputs.
-func buildTestDisseminationGraph(t testing.TB, peers []pluginserver.DeliveryPeer, extraEndpoints ...pluginserver.BusParticipantInput) *pluginserver.DeliveryGraph {
+func buildTestDisseminationGraph(t testing.TB, peers []pluginserver.DeliveryPeer) *pluginserver.DeliveryGraph {
 	t.Helper()
-	endpoints := buildTestEndpointInputsForPeers(peers, nil, extraEndpoints)
+	endpoints := buildTestEndpointInputsForPeers(peers, nil, nil)
 	g, err := pluginserver.NewDisseminationGraph(bgpevents.Namespace, peers, plugin.BusConfig{}, endpoints)
 	require.NoError(t, err)
 	return g

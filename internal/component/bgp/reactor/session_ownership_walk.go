@@ -73,6 +73,9 @@ func (walk *adjOutSectionWalk) readInitialRelayDigest() bool {
 		end := iter.Offset()
 		encoded := walk.attrs[start:end]
 		start = end
+		// All other attributes, including unrecognized optional transitive ones,
+		// contribute their original wire encoding to the digest below.
+		//exhaustive:ignore
 		switch code {
 		case attribute.AttrMPUnreachNLRI:
 			continue

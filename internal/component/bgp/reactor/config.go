@@ -1097,22 +1097,6 @@ func mapMap(m map[string]any, key string) (map[string]any, bool) {
 	return sub, ok
 }
 
-// mapStringJoined extracts a string or []string value from a map, joining slices with spaces.
-// Used for leaf-list fields where ToMap() produces []string for multi-value entries.
-func mapStringJoined(m map[string]any, key string) (string, bool) {
-	v, ok := m[key]
-	if !ok {
-		return "", false
-	}
-	if s, ok := v.(string); ok {
-		return s, true
-	}
-	if ss, ok := v.([]string); ok && len(ss) > 0 {
-		return textbuf.Join(ss, " "), true
-	}
-	return "", false
-}
-
 // flexString extracts a string from a flex field (can be string or map).
 // Returns the string value, or empty string if it's a map or not present.
 func flexString(m map[string]any, key string) string {

@@ -34,9 +34,11 @@ func notificationDiagnosticLog(t *testing.T) *syncBuffer {
 
 func notificationDiagnosticEvents() []report.Issue {
 	var events []report.Issue
-	for _, event := range report.Errors(0) {
+	issues := report.Errors(0)
+	for i := range issues {
+		event := &issues[i]
 		if event.Code == codeReceivedNotificationSkipped {
-			events = append(events, event)
+			events = append(events, *event)
 		}
 	}
 	return events

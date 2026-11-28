@@ -72,13 +72,13 @@ func openErrorMatrixCases() []openErrorMatrixCase {
 	return []openErrorMatrixCase{
 		{
 			name:        "unsupported-version-3",
-			body:        encodeOpenBody(&message.Open{Version: 3, MyAS: uint16(peerAS), HoldTime: 90, BGPIdentifier: peerRouter}),
+			body:        encodeOpenBodyWithCaps(3, uint16(peerAS), 90, peerRouter),
 			wantSubcode: message.NotifyOpenUnsupportedVersion,
 			wantData:    []byte{0, 4},
 		},
 		{
 			name:        "unsupported-version-5",
-			body:        encodeOpenBody(&message.Open{Version: 5, MyAS: uint16(peerAS), HoldTime: 90, BGPIdentifier: peerRouter}),
+			body:        encodeOpenBodyWithCaps(5, uint16(peerAS), 90, peerRouter),
 			wantSubcode: message.NotifyOpenUnsupportedVersion,
 			wantData:    []byte{0, 4},
 		},

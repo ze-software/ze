@@ -177,12 +177,14 @@ func (p *Peer) Stats() PeerStats {
 	return stats
 }
 
+const unknownLabel = "unknown"
+
 // peerAddrLabel returns the peer address string for Prometheus labels.
 // Uses a cached string computed at peer creation to avoid repeated
 // netip.Addr.String() allocations on the hot path.
 func (p *Peer) peerAddrLabel() string {
 	if p.addrString == "" {
-		return "unknown"
+		return unknownLabel
 	}
 	return p.addrString
 }

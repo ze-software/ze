@@ -164,9 +164,7 @@ func (store *originReceiptStore) endOwnerWithPolicy(ctx context.Context, owner p
 			producing = record.key.producer.owner.SameIncarnation(owner)
 		}
 		if producing {
-			if record.source.identity.kind == originSourceRedistributed {
-				store.invalidate(record)
-			} else if keep {
+			if keep && record.source.identity.kind != originSourceRedistributed {
 				record.retained = true
 				store.park(record)
 			} else {

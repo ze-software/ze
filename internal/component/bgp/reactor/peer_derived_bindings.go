@@ -213,8 +213,9 @@ func onlyReceiveOnlyBusDiffers(current, next plugin.BusBlock) bool {
 	curFeeds, curWild := busSendEndpointFeeds(current.Send)
 	nextFeeds, nextWild := busSendEndpointFeeds(next.Send)
 	if curWild != nextWild {
-		if !(current.Receive.AllowPresent && current.Receive.AllowNone) &&
-			!(current.Receive.TargetsPresent && current.Receive.TargetsNone && len(current.Receive.Messages) == 0) {
+		noMessages := current.Receive.AllowPresent && current.Receive.AllowNone
+		noTargets := current.Receive.TargetsPresent && current.Receive.TargetsNone && len(current.Receive.Messages) == 0
+		if !noMessages && !noTargets {
 			return false
 		}
 	}

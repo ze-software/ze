@@ -51,28 +51,25 @@ func sourceGenerationCleanup(server *pluginserver.Server, proc *process.Process)
 		return
 	}
 	keep := proc.Config().OnExit == plugin.OnExitKeep
-	if origins, ok := server.Reactor().(interface {
+	var originErr error
+	switch origins := server.Reactor().(type) {
+	case interface {
 		EndOriginOwnerWithPolicy(context.Context, plugin.SelectedOwner, bool) error
-	}); ok {
+	}:
 		ctx, cancel := context.WithTimeout(context.Background(), rpc.CancellableRequestTimeout+rpc.RequestCancelTimeout)
-		err := origins.EndOriginOwnerWithPolicy(ctx, owner, keep)
+		originErr = origins.EndOriginOwnerWithPolicy(ctx, owner, keep)
 		cancel()
-		if err != nil {
-			message := report.FitMessage("Origin cleanup for stopped process " + proc.Name() + " failed: " + err.Error())
-			report.RaiseErrorFix(reportSourceBGP, codeSourceLeaseCleanup, proc.Name(), message, "ze show bgp peers")
-			peerLogger().Error(message, "code", codeSourceLeaseCleanup, "plugin", proc.Name(), "fix", "ze show bgp peers")
-		}
-	} else if origins, ok := server.Reactor().(interface {
+	case interface {
 		EndOriginOwner(context.Context, plugin.SelectedOwner) error
-	}); ok {
+	}:
 		ctx, cancel := context.WithTimeout(context.Background(), rpc.CancellableRequestTimeout+rpc.RequestCancelTimeout)
-		err := origins.EndOriginOwner(ctx, owner)
+		originErr = origins.EndOriginOwner(ctx, owner)
 		cancel()
-		if err != nil {
-			message := report.FitMessage("Origin cleanup for stopped process " + proc.Name() + " failed: " + err.Error())
-			report.RaiseErrorFix(reportSourceBGP, codeSourceLeaseCleanup, proc.Name(), message, "ze show bgp peers")
-			peerLogger().Error(message, "code", codeSourceLeaseCleanup, "plugin", proc.Name(), "fix", "ze show bgp peers")
-		}
+	}
+	if originErr != nil {
+		message := report.FitMessage("Origin cleanup for stopped process " + proc.Name() + " failed: " + originErr.Error())
+		report.RaiseErrorFix(reportSourceBGP, codeSourceLeaseCleanup, proc.Name(), message, "ze show bgp peers")
+		peerLogger().Error(message, "code", codeSourceLeaseCleanup, "plugin", proc.Name(), "fix", "ze show bgp peers")
 	}
 	retirement, supported := server.Reactor().(interface {
 		RetireSelectedOwner(context.Context, plugin.SelectedOwner) error

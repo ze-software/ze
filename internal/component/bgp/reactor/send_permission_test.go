@@ -116,7 +116,9 @@ func wireBusRefusalRegistry(t *testing.T) *announceFakeRegistry {
 // returned.
 func busRefusalEvents(subject string) []report.Issue {
 	var matched []report.Issue
-	for _, ev := range report.Errors(0) {
+	issues := report.Errors(0)
+	for i := range issues {
+		ev := &issues[i]
 		if ev.Source != reportSourceBGPReactor {
 			continue
 		}
@@ -128,7 +130,7 @@ func busRefusalEvents(subject string) []report.Issue {
 				continue
 			}
 		}
-		matched = append(matched, ev)
+		matched = append(matched, *ev)
 	}
 	return matched
 }

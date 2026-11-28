@@ -78,9 +78,11 @@ func closeRecordsWith(records []map[string]any, key, value string) []map[string]
 // write path raised.
 func closeHeldPathEvents() []report.Issue {
 	var events []report.Issue
-	for _, event := range report.Errors(0) {
+	issues := report.Errors(0)
+	for i := range issues {
+		event := &issues[i]
 		if event.Code == codeDoctorBGPWritePathHeld {
-			events = append(events, event)
+			events = append(events, *event)
 		}
 	}
 	return events

@@ -36,9 +36,11 @@ func sessionProblemLog(t *testing.T) *syncBuffer {
 // delivered notifications keep their separate existing wire-exchange reports.
 func sessionProblemEvents(code string) []report.Issue {
 	var events []report.Issue
-	for _, event := range report.Errors(0) {
+	issues := report.Errors(0)
+	for i := range issues {
+		event := &issues[i]
 		if event.Code == code {
-			events = append(events, event)
+			events = append(events, *event)
 		}
 	}
 	return events

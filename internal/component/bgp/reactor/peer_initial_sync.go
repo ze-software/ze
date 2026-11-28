@@ -622,7 +622,7 @@ func (p *Peer) drainAndCloseQueueGate(session *Session, addr string, opMaxMsgSiz
 			putBuildBuf(attrHandle)
 			if sendErr != nil {
 				if isRouteScopedSendError(sendErr) {
-					target := "unknown"
+					target := unknownLabel
 					if op.Route != nil && op.Route.NLRI() != nil {
 						target = op.Route.NLRI().String()
 					}
@@ -653,7 +653,7 @@ func (p *Peer) drainAndCloseQueueGate(session *Session, addr string, opMaxMsgSiz
 			sendErr := p.sendQueuedWithdrawal(session, op, opMaxMsgSize)
 			if sendErr != nil {
 				if isRouteScopedSendError(sendErr) {
-					target := "unknown"
+					target := unknownLabel
 					if op.NLRI != nil {
 						target = op.NLRI.String()
 					}
