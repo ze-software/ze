@@ -80,7 +80,24 @@ everything still open.
 5. **15 specs that would not move** (hooks judged the moved file as a new
    design). Thomas chose to teach the hooks to recognise a plain move. A hook
    agent was editing internal/le/hookruntime (specrelocation.go and others) at
-   handoff, uncommitted. Stuck specs: doctor-coverage-13-routing-protocols,
+   handoff. It finished: the rule is specstatus.Relocated
+   (internal/le/spec/status/relocation.go), used by the pre-write hooks
+   (internal/le/hookruntime/specrelocation.go and the gates in writeedit.go,
+   specdoors.go, specmechanisms.go, specready.go, lifecycle.go), by
+   validate-spec, and by the commit gate (internal/le/commit/specmechanisms.go,
+   which held its own byte-identical copy of the judgement). Also changed:
+   specstatus.go, specpath.go (ReferenceExpression moved there), speccitation.go,
+   docs/contributing/spec-workflow.md, .claude/hooks/README.md,
+   plan/learned/HOOK-FRICTION.md, plus new tests. Uncommitted and untested.
+   Owed, in order: ./le test unit pkg path for ./internal/le/spec/status/,
+   ./internal/le/spec/path/, ./internal/le/spec/citation/,
+   ./internal/le/hookruntime/, ./internal/le/commit/; ./le ai hooks unit; scoped
+   lint on those packages; ./le doc index update then ./le doc check all. Then
+   commit, and retry the stuck moves (hooks run le built from HEAD, so only
+   after the commit). Open points: the "no section is exempt" wording in
+   ai/META-DECISIONS.md and the gate points need the relocation exception
+   stated (owner rule text, show Thomas the wording); writeSpecWIP is not
+   exempt; relative citations are not recognised. Stuck specs: doctor-coverage-13-routing-protocols,
    rfc-evidence-deferred-unbootable-suite-musts, network-services-3-ldp-rsvpte-defects,
    rsvp-refresh-timing, rsvp-routing-and-interface-integration,
    rsvp-message-validation, ike-eap-one-off-defects, ipsec-remote-access,
