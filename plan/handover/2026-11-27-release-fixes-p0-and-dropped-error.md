@@ -35,7 +35,7 @@ Written 2026-11-27 after completing Items 1 and 2 of Thomas's instruction ("You 
     3. `plan/release/fixes/spec-selfupdate-manifest-authenticity.md` (`ready`) — 1 `departs` row on `self-update.md` waiting for `./le spec design approve` (also note `./le spec design check` previously flagged a newly anchored row `docs/architecture/diagnostics/production-diagnostics.md` after a later commit).
     4. `plan/release/fixes/spec-fixit-ca-root-location.md` (`design`) — carries `departs` rows waiting for `./le spec design approve`.
     5. `plan/release/fixes/spec-plugin-runner-inertness.md` (`design`) — carries `departs` rows waiting for `./le spec design approve`.
-    6. `plan/release/fixes/spec-rfc5176-remaining-defect-classes.md` (`design`) — carries `departs` rows waiting for `./le spec design approve`.
+    6. `plan/post-release/features/spec-rfc5176-remaining-defect-classes.md` (`design`) — carries `departs` rows waiting for `./le spec design approve`.
     7. `plan/post-release/features/spec-ipsec-remote-access.md` (`design`) — carries `departs` rows waiting for `./le spec design approve`.
     8. `plan/post-release/features/spec-ddos-direction-allowlist-deferred-flowspec-withdraw.md` (`skeleton`) — 3 open owner questions (A-1, A-4, A-5: leak-probe driver and `max-mitigation-duration`).
   - **Item 3 — 24 judged `0-departs` P1 release fix specs in `plan/release/fixes/` (do not start until Thomas agrees on priority/order):**

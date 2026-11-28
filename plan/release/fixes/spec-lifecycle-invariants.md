@@ -149,7 +149,7 @@ spec makes those two rows true rather than changing them.
 | I-4 PPPoE Disconnect-Request and Framed-Route | **partial** (Framed-Route landed and verified with D-14; Disconnect-Request `DisconnectHandler` still open for AC-15) |
 
 The CoA boundary is shared with
-`plan/release/fixes/spec-rfc5176-remaining-defect-classes.md`: this spec owns the
+`plan/post-release/features/spec-rfc5176-remaining-defect-classes.md`: this spec owns the
 PPPoE delivery and applied-result path in AC-3/AC-4. The RFC 5176 residual spec
 owns atomic rollback of a multi-change request and conjunctive subscriber
 matching with Error-Cause 508. Neither spec's completion proves the other's
@@ -481,7 +481,7 @@ Three independent entry points converge on the same downstream consumers.
 |----------|--------|
 | What breaks if this is wrong? | Subscriber sessions on both L2TP and PPPoE: accounting records double or vanish, shaping and CoS stop applying or fail to restore, CoA NAKs valid L2TP sessions, or RADIUS-imposed session limits stop being enforced. IKE and NetFlow changes are observability-only. |
 | How is it reverted? | Phase by phase. Consumer migrations (`acct`, `shaper`, `cos`) are independently revertible because `subscriberBridge` continues feeding both namespaces. The renegotiation latch and standalone fixes (`rekey.go`, `flowexport`, `vpp`) are each isolated commits. |
-| Who else touches this path? | `spec-finish-l2tp` (closed 2026-11-23; its L42 renegotiation-test gap is owned here), `plan/release/fixes/spec-rfc5176-remaining-defect-classes.md` (shares CoA boundary; this spec owns PPPoE delivery/applied-result AC-3/AC-4), `plan/post-release/engineering/spec-radius-acct-timewheel.md` (shares accounting loop; land this first), `docs/architecture/traffic/cos-dynamic.md`, `docs/architecture/l2tp/bng-1-radius-attributes.md`. |
+| Who else touches this path? | `spec-finish-l2tp` (closed 2026-11-23; its L42 renegotiation-test gap is owned here), `plan/post-release/features/spec-rfc5176-remaining-defect-classes.md` (shares CoA boundary; this spec owns PPPoE delivery/applied-result AC-3/AC-4), `plan/post-release/engineering/spec-radius-acct-timewheel.md` (shares accounting loop; land this first), `docs/architecture/traffic/cos-dynamic.md`, `docs/architecture/l2tp/bng-1-radius-attributes.md`. |
 
 ## Wiring Test (MANDATORY -- NOT deferrable)
 

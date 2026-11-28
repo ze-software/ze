@@ -3,8 +3,8 @@
 | Field | Value |
 |-------|-------|
 | Status | design |
-| Priority | P0 |
-| Release reason | CoA and Disconnect session selection must unify on the subscriber registry, evaluate all supported NAS and session identification attributes, and reject unknown CoS profiles with Error-Cause 407 before touching any session. |
+| Priority | P3 |
+| Release reason | RADIUS dynamic authorization (RFC 5176 CoA and Disconnect) ships Experimental in the first release under the owner's scope rule, so this is post-release work. |
 | Scope | protocol |
 | RFC gaps | - |
 | Depends | - |
@@ -619,4 +619,4 @@ Every MUST/MUST NOT this spec enforces carries `// RFC 5176 Section X.Y: "<quote
 - [ ] `/ze-review` gate clean, recorded via `internal/le/spec/review.go`
 - [ ] Any lesson routed to its governing surface under `ai/rules/planning.md`; no lesson artifact created merely for closure
 - [ ] **Commit A:** code + tests + docs + edited spec + any journal rows owed by the work
-- [ ] **Commit B:** `remove plan/release/fixes/spec-rfc5176-remaining-defect-classes.md` only, in the same `./le commit create` script
+- [ ] **Commit B:** `remove plan/post-release/features/spec-rfc5176-remaining-defect-classes.md` only, in the same `./le commit create` script

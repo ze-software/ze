@@ -226,7 +226,7 @@ and proxied PAP is proven against a real client.
 |----------|--------|
 | What breaks if this is wrong? | An accounting record lacks a name it used to carry, or a session re-offers IPv6CP. Live forwarding is not touched |
 | How is it reverted? | One commit per defect; no persistent state |
-| Who else touches this path? | `plan/release/fixes/spec-rfc5176-remaining-defect-classes.md` (Status: design, P0) also edits `coa.go` and `acct.go` (unifying CoA/DM session selection onto `subscriber.Registry`); whichever spec lands second ensures `subscriber.Session` carries the LAC's unverified claim when unauthenticated and CoA `User-Name` matching compares against the same effective accounted name (authenticated `Username`, else LAC claim). `plan/post-release/features/spec-l2tp-proxy-authentication.md` (post-release) owns authenticating from Proxy Authen AVPs. |
+| Who else touches this path? | `plan/post-release/features/spec-rfc5176-remaining-defect-classes.md` (Status: design, P0) also edits `coa.go` and `acct.go` (unifying CoA/DM session selection onto `subscriber.Registry`); whichever spec lands second ensures `subscriber.Session` carries the LAC's unverified claim when unauthenticated and CoA `User-Name` matching compares against the same effective accounted name (authenticated `Username`, else LAC claim). `plan/post-release/features/spec-l2tp-proxy-authentication.md` (post-release) owns authenticating from Proxy Authen AVPs. |
 
 ## Wiring Test (MANDATORY -- NOT deferrable)
 
