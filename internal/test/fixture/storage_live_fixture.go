@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -289,8 +290,8 @@ func storageLiveRestoreFullRefused(ctx context.Context, args []string) error {
 // `show bgp` answers the peer the restored config adds and the router-id it
 // carries, so the reload applied the restored global router-id and did not
 // only store it.
-// A client target on a daemon that serves no managed client is refused. The
-// .ci checks the pointers.
+// The hub's empty registry refuses an undeclared client without writing its
+// config. The .ci checks the restored device's pointers.
 func storageLiveRestoreConfig(ctx context.Context, args []string) error {
 	env, err := storageLiveClient(ctx, args)
 	if err != nil {
@@ -322,12 +323,15 @@ func storageLiveRestoreConfig(ctx context.Context, args []string) error {
 	refusals := []struct{ command, want string }{
 		{"request data restore path " + empty + " config", "holds no config"},
 		{"request data restore path " + source + " config name nosuch.conf", "yesterday.conf"},
-		{"request data restore path " + source + " config client edge-01", "serves no managed client"},
+		{"request data restore path " + source + " config client edge-01", "this hub has no client entry named edge-01 under bus hub server"},
 	}
 	for _, refusal := range refusals {
 		if err := storageLiveRefused(ctx, env, refusal.command, refusal.want); err != nil {
 			return err
 		}
+	}
+	if err := storageLiveConfigAbsent("client-edge-01.conf"); err != nil {
+		return err
 	}
 	output, err := storageLiveRequest(ctx, env, "request data restore path "+source+" config")
 	if err != nil {
@@ -352,6 +356,25 @@ func storageLiveRestoreConfig(ctx context.Context, args []string) error {
 		return fmt.Errorf("the daemon never served the restored peer and router-id; the restore answered:\n%s\nshow bgp answers:\n%s", output, last)
 	}
 	return storageLiveOK("data-restore-config-live")
+}
+
+// storageLiveConfigAbsent checks the live store for every key naming the
+// refused config, including mirrors, dated versions and version pointers.
+func storageLiveConfigAbsent(name string) error {
+	tree, err := openDaemonStoreReadOnly(os.Environ(), ".")
+	if err != nil {
+		return err
+	}
+	keys, err := tree.ListKeys("")
+	if err := errors.Join(err, tree.Close()); err != nil {
+		return err
+	}
+	for _, key := range keys {
+		if slices.Contains(strings.Split(key, "/"), name) {
+			return fmt.Errorf("the refused restore wrote %s", key)
+		}
+	}
+	return nil
 }
 
 // storageLivePeersConfigured matches `show bgp | json` answering one

@@ -491,9 +491,12 @@ commit reload, refused while a confirmed-commit window is open), and any other
 name is committed as a new version with no reload. A `client-<name>.conf` name
 is the config the hub serves to that managed client: the write observer pushes
 `config-changed` to it, as for a client restore, and like that restore the
-import is refused when the hub has no client entry of that name, or the daemon
-serves no managed client, because no client would ever fetch it.
+import requires a client entry under `bus hub server`. Even with no listeners,
+the running hub keeps its managed registry so a reload can add the first
+client. Restoring or importing an undeclared client's config reports the
+missing entry and leaves that client's storage untouched.
 <!-- source: internal/component/config/storage/cli/data_rpc_config.go -- unservedClientRefusal -->
+<!-- source: cmd/ze/hub/managed_server.go -- startManagedServer -->
 `request data repair path <file>` writes a
 salvage copy of that store to a new path on the hub's host: the walk over the
 live tree runs under one guard that holds the configuration and runtime-state

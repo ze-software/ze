@@ -103,7 +103,7 @@ func handleDataConfigUpdate(ctx *pluginserver.CommandContext, validated command.
 }
 
 // fixAddHubClient is the fix of a write to a client config this daemon would
-// never serve: the editor, where the client entry under plugin hub server is
+// never serve: the editor, where the client entry under bus hub server is
 // added.
 const fixAddHubClient = "ze config edit"
 
@@ -173,7 +173,7 @@ func ServedClientRefusal(problem, client string, serves func(string) bool) *oper
 // client, which no client entry of a server block declares.
 func undeclaredClientRefusal(problem, name, client string) *opererr.Error {
 	return opererr.New(problem,
-		name+" is the config this hub serves to the managed client "+client+", and the hub has no client entry named "+client+" under plugin hub server, so no client would ever fetch it",
+		name+" is the config this hub serves to the managed client "+client+", and the hub has no client entry named "+client+" under bus hub server, so no client would ever fetch it",
 		fixAddHubClient)
 }
 

@@ -228,7 +228,7 @@ func TestSessionEditorRefusesUndeclaredClient(t *testing.T) {
 		{
 			name:   "hub declares another client",
 			target: &storagecli.DataRPCTarget{ServesClient: func(name string) bool { return name == "edge" }},
-			why:    "the hub has no client entry named ghost under plugin hub server, so no client would ever fetch it",
+			why:    "the hub has no client entry named ghost under bus hub server, so no client would ever fetch it",
 			fix:    "ze config edit",
 		},
 		{

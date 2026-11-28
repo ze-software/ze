@@ -132,7 +132,7 @@ func hubEditorRequireRefusal(ctx context.Context, env []string, dir, config, cli
 	}
 	defer terminal.Close() //nolint:errcheck // fixture teardown
 
-	entry := "no client entry named " + client + " under plugin hub server"
+	entry := "no client entry named " + client + " under bus hub server"
 	output, err := readPTYUntilContext04(ctx, terminal, nil, true, hubEditorAltScreen, entry)
 	if strings.Contains(output, hubEditorAltScreen) {
 		tail, _ := killSessionEditor(cmd, terminal) //nolint:errcheck // the editor opened, which is the failure reported below

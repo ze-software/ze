@@ -17,7 +17,7 @@
 # VALIDATES: spec-fleet-6 AC-20. On a hub that declares edge-01 and whose store
 #            holds client-edge-01.conf and client-edge-99.conf, the editor on
 #            client-edge-99.conf exits non-zero before drawing anything, naming
-#            the config, the missing client entry under plugin hub server and
+#            the config, the missing client entry under bus hub server and
 #            the fix `ze config edit`. The editor on client-edge-01.conf opens
 #            with no client daemon running, and the router-id committed there
 #            becomes the hub's active version of that config.

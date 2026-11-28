@@ -504,7 +504,8 @@ func TestRestoreClientConfigLive(t *testing.T) {
 
 	response := dataCall(t, handleDataRestore, "path", artifact, "config", "client", "edge")
 	require.Equal(t, zePlugin.StatusError, response.Status)
-	assert.Contains(t, response.Error, "serves no managed client")
+	assert.Contains(t, response.Error, "client edge: this daemon serves no managed client; only a hub with a client entry under bus hub server serves one")
+	requireActive(t, store, "client-edge.conf", "served before")
 
 	var pushed []string
 	store.SetWriteObserver(func(key string) {
@@ -519,7 +520,7 @@ func TestRestoreClientConfigLive(t *testing.T) {
 
 	response = dataCall(t, handleDataRestore, "path", artifact, "config", "client", "core")
 	require.Equal(t, zePlugin.StatusError, response.Status)
-	assert.Contains(t, response.Error, "no client entry named core")
+	assert.Contains(t, response.Error, "client core: this hub has no client entry named core under bus hub server")
 	assert.Empty(t, pushed)
 
 	response = dataCall(t, handleDataRestore, "path", artifact, "config", "client", "edge")

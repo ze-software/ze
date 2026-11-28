@@ -36,8 +36,8 @@ type DataRPCTarget struct {
 	Store      storage.Storage
 	ConfigPath string
 	Reload     func(context.Context) error
-	// ServesClient reports whether this hub serves the named managed client. It
-	// is nil when the daemon serves no managed client at all.
+	// ServesClient is nil without a managed registry. A registry with no
+	// declared clients returns false for every name.
 	ServesClient func(name string) bool
 	// Window returns the daemon's confirmed-commit window, nil when it has
 	// none. A config restore is refused while one is open, because the
@@ -239,10 +239,10 @@ func restoreConfigFromSource(ctx context.Context, target *DataRPCTarget, client 
 	deviceName := filepath.Base(target.ConfigPath)
 	if client != "" {
 		if target.ServesClient == nil {
-			return dataRefusal(fmt.Errorf("request data restore: client %s: this daemon serves no managed client; only a hub with a client entry under plugin hub server serves one", client))
+			return dataRefusal(fmt.Errorf("request data restore: client %s: this daemon serves no managed client; only a hub with a client entry under bus hub server serves one", client))
 		}
 		if !target.ServesClient(client) {
-			return dataRefusal(fmt.Errorf("request data restore: client %s: this hub has no client entry named %s under plugin hub server", client, client))
+			return dataRefusal(fmt.Errorf("request data restore: client %s: this hub has no client entry named %s under bus hub server", client, client))
 		}
 		deviceName = pluginserver.ClientConfigKey(client)
 	}
