@@ -248,7 +248,7 @@ wrong, and that is the one sitting under a public promise.
 - [ ] `rfc/short/rfc7296.md`, `rfc/extraction/rfc7296.json` - the largest sign-off, and
       the only one carrying `relocated-to-spec` sites
   → Constraint: twelve sites relocated by owner ruling D-1 (2026-07-31) to
-    `plan/release/fixes/spec-ipsec-remote-access.md` and `plan/post-release/features/spec-ipsec-ipcomp.md`. A relocation
+    `plan/post-release/features/spec-ipsec-remote-access.md` and `plan/post-release/features/spec-ipsec-ipcomp.md`. A relocation
     counts in `Extraction.excluded`, so it costs the same resign-reason as any other
     re-classification and is published apart
 

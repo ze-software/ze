@@ -4,8 +4,8 @@
 |-------|-------|
 | Status | design |
 | Scope | protocol |
-| Priority | P0 |
-| Release reason | Implement the owner-selected repair for ignored remote-access authentication: road-warrior admission and per-user credentials. |
+| Priority | P3 |
+| Release reason | IPsec remote access ships Experimental in the first release under the owner's scope rule, so this is post-release work. |
 | Depends | Closed prerequisites: `spec-eap-tls-identity-authorization` (2026-11-27, owns `RFC5216-5.2-1`, `RFC5216-5.3-2`, and `RFC5216-5.3-3`; exported `Session.PeerID()` / `Session.PeerIDs()` in `internal/core/eap/eap.go` and documented in `docs/architecture/ike/ipsec-9-ikev2-eap-nat.md`), `spec-ike-virtual-ip-assignment` (2026-10-26, `plan/learned/035-ike-virtual-ip-assignment.md`), `spec-fixit-ipsec-verify-siblings` (2026-08-03) |
 | Phase | - |
 | Handoff | - |
@@ -619,7 +619,7 @@ EAP scenarios (`responder-eap-mschapv2`, `responder-eap-tls13`,
 | 13 | Route metadata keys? | No | no BGP/route metadata changes |
 | 14 | Prometheus counters? | Yes | `docs/architecture/ike/ipsec-10-cli-diag.md` |
 | 15 | Registered inventory changed? | Yes | `docs/architecture/doctor-and-health-checks.md` (the two runtime `ike` doctor checks) |
-| 16 | Doc source anchors on changed files? | Yes | verified at implementation with `./le spec citation anchors spec plan/release/fixes/spec-ipsec-remote-access.md` |
+| 16 | Doc source anchors on changed files? | Yes | verified at implementation with `./le spec citation anchors spec plan/post-release/features/spec-ipsec-remote-access.md` |
 | 17 | Existing docs show examples? | Yes | every remote-access example in `docs/guide/ipsec.md` |
 
 ## Design presentation
@@ -876,4 +876,4 @@ stateless cookie).
 - [ ] `/ze-review` gate clean, recorded via `internal/le/spec/review.go`
 - [ ] Any lesson routed to its governing surface under `ai/rules/planning.md`; no lesson artifact created merely for closure
 - [ ] **Commit A:** code + tests + docs + edited spec + any journal rows owed by the work
-- [ ] **Commit B:** `remove plan/release/fixes/spec-ipsec-remote-access.md` only
+- [ ] **Commit B:** `remove plan/post-release/features/spec-ipsec-remote-access.md` only

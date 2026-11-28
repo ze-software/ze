@@ -345,7 +345,7 @@ with INTERNAL_ADDRESS_FAILURE; both keep the IKE SA. The address returns to the
 pool when the IKE SA ends, and the same peer gets it back on reconnect while it is
 free. `show vpn ipsec sa` lists it under `virtual-ip`. Admission of clients from
 unconfigured sources and the `eap-user` list are not served yet, so an `eap-user`
-authenticates nobody; `plan/release/fixes/spec-ipsec-remote-access.md` owns that.
+authenticates nobody; `plan/post-release/features/spec-ipsec-remote-access.md` owns that.
 
 A peer bound to no pool keeps the inner source it proposes when its
 configuration names no remote traffic selector. Ze still never gives two peers
