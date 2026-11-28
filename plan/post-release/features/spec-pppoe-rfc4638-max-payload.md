@@ -4,8 +4,8 @@
 |-------|-------|
 | Status | skeleton |
 | Scope | protocol |
-| Priority | P1 |
-| Release reason | The fttx-edge release profile reaches RFC 4638. Ze's access concentrator echoes PPP-Max-Payload, which the RFC reserves for a server that supports an MRU above 1492, then holds every session at 1492: a shipped false capability claim, plus the BRAS MUSTs of the RFC Ze implements |
+| Priority | P3 |
+| Release reason | PPPoE ships Experimental in the first release under the owner's scope rule, so this is post-release work. |
 | RFC gaps | RFC4638-3-1, RFC4638-4-1, RFC4638-4-2, RFC4638-5.1-2, RFC4638-5.1-3, RFC4638-5.2-2 |
 | Depends | - |
 | Phase | - |

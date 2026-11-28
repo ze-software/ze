@@ -4,8 +4,8 @@
 |-------|-------|
 | Status | skeleton |
 | Scope | config |
-| Priority | P1 |
-| Release reason | Shipped PPPoE sessions wait a fixed 30 s for NCP, against RFC 1661 Section 3.6's SHOULD on the default path; L2TP already lets the operator set the bound, so this is shipped behaviour to correct, not an absent feature |
+| Priority | P3 |
+| Release reason | PPPoE ships Experimental in the first release under the owner's scope rule, so this is post-release work. |
 | RFC gaps | RFC1661-3.6-4 |
 | Depends | - |
 | Phase | - |

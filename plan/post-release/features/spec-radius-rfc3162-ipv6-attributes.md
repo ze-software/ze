@@ -4,8 +4,8 @@
 |-------|-------|
 | Status | skeleton |
 | Scope | protocol |
-| Priority | P1 |
-| Release reason | The lns release profile requires RFC 3162. Ze is the RADIUS NAS for L2TP subscribers, so the MUSTs of the attributes and the secret rule this RFC sets are owed by shipped code |
+| Priority | P3 |
+| Release reason | L2TP subscriber RADIUS ships Experimental in the first release under the owner's scope rule, so this is post-release work. |
 | RFC gaps | RFC3162-2.3-1, RFC3162-3.2-1, RFC3162-5-1 |
 | Depends | - |
 | Phase | - |

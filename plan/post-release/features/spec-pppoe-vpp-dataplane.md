@@ -1126,7 +1126,7 @@ own repair and native proof. None of these open items is marked complete.
 - [ ] `rfc/short/rfc1661.md` - LCP stays in Ze; MRU vs VPP session MTU
 - [ ] `rfc/short/rfc1332.md`, `rfc/short/rfc5072.md` - IPCP and IPv6CP stay in Ze
 - [ ] `rfc/short/rfc4861.md`, `rfc/short/rfc4862.md` - RA/RS for subscribers
-- [ ] `rfc/short/rfc4638.md` - PPP-Max-Payload; the VPP session MTU must follow it (`plan/release/fixes/spec-pppoe-rfc4638-max-payload.md`)
+- [ ] `rfc/short/rfc4638.md` - PPP-Max-Payload; the VPP session MTU must follow it (`plan/post-release/features/spec-pppoe-rfc4638-max-payload.md`)
 - [ ] `rfc/short/rfc2866.md`, `rfc/short/rfc5176.md` - accounting octets and CoA rate change must read VPP counters and re-program VPP policers
 
 #### RFC 2516 obligations whose performer changes

@@ -4,8 +4,8 @@
 |-------|-------|
 | Status | skeleton |
 | Scope | tooling |
-| Priority | P2 |
-| Release reason | Release validation: the fttx-edge release profile owes proof of its MUST rows, and rows Ze already meets carry no recorded break |
+| Priority | P3 |
+| Release reason | The fttx-edge capabilities ship Experimental in the first release under the owner's scope rule, so this is post-release work. |
 | RFC gaps | - |
 | Depends | spec-fttx-edge-unproven-row-review |
 | Phase | - |
