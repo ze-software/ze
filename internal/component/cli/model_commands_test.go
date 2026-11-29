@@ -82,16 +82,37 @@ func TestModelErrorsCommandNoIssues(t *testing.T) {
 func TestQueuedShowErrorsReadsLastReload(t *testing.T) {
 	for _, name := range []string{"file", "session"} {
 		t.Run(name, func(t *testing.T) {
+			const baseline = "system { host edge-one; }\n"
+			f := newWindowFixture(t)
+			require.NoError(t, f.store.WriteFile(f.configPath, []byte(baseline), 0o600))
 			var m Model
 			if name == "session" {
-				m = *newWindowFixture(t).model(t, "alice")
-				t.Cleanup(func() { require.NoError(t, m.Close()) })
+				m = *f.model(t, "alice")
 			} else {
-				m = incidentalStoredModel(t, false)
+				ed, err := NewEditorWithStorage(f.store, f.configPath)
+				require.NoError(t, err)
+				t.Cleanup(func() { require.NoError(t, ed.Close()) })
+				m, err = NewModel(ed, FilesystemAuthorityOperatorLocal)
+				require.NoError(t, err)
 			}
-			setIncidentalTimer(t, &m, "60")
+			t.Cleanup(func() { require.NoError(t, m.Close()) })
+			require.Equal(t, baseline, f.active(t))
+			require.NoError(t, m.editor.SetValue([]string{"system"}, "host", "edge-two"))
+			verified, err := m.cmdCommitVerify()
+			require.NoError(t, err)
+			require.Equal(t, "commit verify: the candidate is valid; nothing was applied", verified.statusMessage, "%s", verified.output)
 			refused := errors.New("router policy refused candidate")
 			m.editor.SetReloadNotifier(func() error {
+				candidate, _, staged, err := storage.ReadCandidateConfig(f.store, f.configPath)
+				if err != nil {
+					return err
+				}
+				if !staged {
+					return errors.New("reload notifier found no staged candidate")
+				}
+				if !strings.Contains(string(candidate), "host edge-two") {
+					return fmt.Errorf("staged candidate lacks host edge-two: %q", candidate)
+				}
 				return refused
 			})
 
@@ -103,7 +124,7 @@ func TestQueuedShowErrorsReadsLastReload(t *testing.T) {
 				next, _ := m.Update(commit())
 				m = mustModel(t, next)
 				require.NoError(t, m.Error())
-				require.Contains(t, m.StatusMessage(), status)
+				require.Contains(t, m.StatusMessage(), status, "%s", m.ViewportContent())
 				next, _ = m.Update(history())
 				m = mustModel(t, next)
 				require.NoError(t, m.Error())
@@ -113,10 +134,12 @@ func TestQueuedShowErrorsReadsLastReload(t *testing.T) {
 				require.Equal(t, issues, m.ViewportContent())
 			}
 			run("commit failed: "+refused.Error(), "Reload errors:\n"+refused.Error())
+			require.Equal(t, baseline, f.active(t), "the refused commit must keep the accepted host")
 			m.editor.SetReloadNotifier(func() error {
 				return storage.PromoteCandidate(m.editor.store, m.editor.originalPath)
 			})
 			run("reloaded", "No issues")
+			require.Contains(t, f.active(t), "host edge-two")
 		})
 	}
 }
