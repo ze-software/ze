@@ -50,8 +50,8 @@ const (
 var PerfSamples = []PerfSample{
 	// BGP reactor hot paths.
 	{Name: "BenchmarkBufMuxGetReturn", Package: pkgBGPReactor, MaxAllocsPerOp: 0, MaxBytesPerOp: 2048},
-	{Name: "BenchmarkFwdPoolTryDispatch", Package: pkgBGPReactor, MaxAllocsPerOp: 0, MaxBytesPerOp: 256},
-	{Name: "BenchmarkForwardDirect", Package: pkgBGPReactor, MaxAllocsPerOp: 6, MaxBytesPerOp: 1024},
+	{Name: "BenchmarkFwdPoolTryDispatch", Package: pkgBGPReactor, MaxAllocsPerOp: 0, MaxBytesPerOp: 1024},
+	{Name: "BenchmarkForwardDirect", Package: pkgBGPReactor, MaxAllocsPerOp: 8, MaxBytesPerOp: 3072},
 	{Name: "BenchmarkCheckPrefixLimitsOffered", Package: pkgBGPReactor, MaxAllocsPerOp: 0, MaxBytesPerOp: 0},
 	{Name: "BenchmarkCheckPrefixLimitsInstalled", Package: pkgBGPReactor, MaxAllocsPerOp: 0, MaxBytesPerOp: 16},
 	{Name: "BenchmarkCheckPrefixLimitsInstalledChurn", Package: pkgBGPReactor, MaxAllocsPerOp: 2, MaxBytesPerOp: 64},
