@@ -300,6 +300,12 @@ rule: it goes in the spec or commit it applies to.
   separate register of decisions. Before an agent edits a file, or writes a
   spec that touches it, it reads that section of each design page the file's
   `// Design:` header links, and again whenever a row is added to it.
+- A spec cites a design page's decision row by its page and the row, never by
+  copying the row's text. The spec keeps its own verdict and explanation for
+  the row; the tooling reads the row from the page, compares it with what the
+  spec cites, and reports a citation whose row changed or no longer exists, so
+  a judge reads the row once, on the page. A decision row is quoted in a spec
+  only where the spec's own argument needs its words.
 - A hook checks what a command, path or file is, never how a message is worded.
 - Shell tools (`sed`, a codemod, a script) may write tracked files outside
   `plan/` and `ai/rules/`: using tools on the codebase matters. The hook that
