@@ -9,7 +9,7 @@
 | Depends | - (`spec-verification-debt-derived` closed on 2026-10-23: the derived debt is `internal/le/commit/owed.go`, the green record `internal/le/verify/green.go`, both described in `docs/architecture/testing/verify-freshness-scope.md`) |
 | Phase | - |
 | Handoff | - |
-| Updated | 2026-10-23 |
+| Updated | 2026-11-29 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
@@ -49,7 +49,10 @@ gave it.
 - [ ] `docs/architecture/testing/tracked-build-gate.md` - `repo compiles/check`, its flavors
 - [ ] `docs/architecture/testing/ci-format.md` - the release-candidate gate, the design page of `internal/le/verify/evidence/evidence.go`, whose kernel check stages a lab ze
 - [ ] `docs/architecture/testing/verify-freshness-scope.md` - certificate tree hash, `job.SnapshotTree`
-- [ ] `docs/contributing/running-commands.md` - `bin/le`, `--name`, `--update`
+- [ ] `docs/contributing/running-commands.md`, "Launcher builds do not overwrite running binaries" - `bin/builds/`, the input key, `--name`, `rollback`
+  -> Constraint: while HEAD's build runs "the call starts one detached build and still runs the newest": no caller waits and none is refused. AC-5 adds a line to that call and changes neither.
+- [ ] `docs/contributing/committing.md`, "The keywords" and "After the script runs" - what commit create refuses
+  -> Constraint: "No admission exists for a red": commit create refuses nothing a test, lint, structural or generated-file check found, and the committed-tree compile is CI's. AC-2 departs from both statements, so it is choice C-1, not a decided design.
 - [ ] `spec-le-built-from-head` (closed; `docs/contributing/running-commands.md` carries its design) - the le slice of this spec, approved by the owner on 2026-10-25 and superseding spec-le-shared-build-launcher: le builds from a HEAD export, keyed by the git tree hash of its inputs, smoke-tested, kept in `bin/builds/<time>-<sha>/le`, dispatched by `bin/le` and `./le`
   -> Decision: that spec's HEAD export is the first form of this spec's snapshot builder, not a second builder (`ai/rules/no-layering.md`); this spec generalises it to the other artifacts and gates and reuses its input-key rule for `bin/le` rather than defining another.
 - [ ] `plan/post-release/engineering/spec-le-build-cache-cap.md` - one Go build cache, capped
@@ -58,36 +61,156 @@ gave it.
 
 ## Current Behavior (MANDATORY)
 
-Verified at the producer on 2026-10-23.
+Verified at the producer on 2026-11-29 (design pass). Three rows of the 2026-10-23 reading were stale and are rewritten: `structuralGateReds` and `warn_when_stale` no longer exist, and the commit create gates no longer read the working tree.
 
-- [ ] `internal/le/interoplab/zebuild.go` - `stageBinary` runs `go build` with `Directory: root`, the live checkout; `StageBinaries` is called from `internal/le/verify/evidence/evidence.go` and `radiussubscriber.go` with that root.
-- [ ] `internal/le/commit/verification.go` - `structuralGateReds` reads `tmp/ze-verify-failures.json` with no check of which tree or commit it describes, and returns no reds when the file is missing or unparsable, so a missing index reads as clean.
-- [ ] `internal/le/commit/prepare.go` - `checkSourceGates` runs the weakened, RFC and closure gates by reading the working tree; no step compiles anything. The compile verdict reaches commit create only through the failure index above.
-- [ ] `internal/le/commit/snapshot.go` - `snapshotIndexEntries` hashes the named paths' blobs at prepare time into a temp directory.
-- [ ] `internal/le/verify/dispatch/dispatch.go` - `stageExecutable` answers `/proc/self/exe` or `os.Executable()`: every verify stage runs the binary that launched the run, built from the runner's tree, not from the commit under test.
-- [ ] `le` (root launcher) - `warn_when_stale` compares mtimes (`le_is_stale`, `committed_change_is_newer`), warns one call in sixteen, and never refuses.
+- [ ] `internal/le/interoplab/zebuild.go` - `stageBinary` runs `go build` with `Directory: root` and writes its output under that root; `StageBinaries` takes the root from its caller, which is the live checkout for every lab (`internal/le/interoplab/ipsec`, `internal/le/test/deployment`, `internal/le/test/netlab`, `internal/le/perf`) and the verify tree for `dockerKernel` (`internal/le/verify/evidence/evidence.go`).
+- [ ] `internal/le/commit/verification.go` - `verificationState` reads the verify certificate and reports it; it is never a refusal. Commit create reads no failure index and charges no red, by the owner rule that a red prevents a release and never a commit (`ai/META-DECISIONS.md`, "Ze is pre-release").
+- [ ] `internal/le/verify/engine/artifacts.go` - `writeFailureIndex` still writes `tmp/ze-verify-failures.json`, under `lockFailureIndex` and through `atomicWrite`, and the index records the `commit` it judged. It records no tree id, so the index of a run over a dirty tree does not say which content it judged. Its comment "The JSON index is what the commit gate reads" is stale: no commit gate reads it.
+- [ ] `internal/le/commit/prepare.go` - the whole-file blobs are captured by `snapshotIndexEntries` before any gate, then `prospectiveTree` builds one tree, and `checkSourceGates` (weakened and RFC gates) and the closure review read that tree, not the working tree. No step compiles anything: the committed-tree compile is CI's (`docs/contributing/committing.md`, "After the script runs").
+- [ ] `internal/le/commit/snapshot.go` - `snapshotIndexEntries` stages the named paths in a private index under `tmp/` and answers their blob entries. `prospectiveTree` seeds a second private index from the recorded HEAD, overlays the earlier script blocks, the snapshots and the hunks, removes the `remove` paths and answers the id of the tree `git write-tree` wrote: HEAD plus named paths, as a git tree, already exists here.
+- [ ] `internal/le/commit/script.go` - `renderSharedIndexRepair` retries once a second for 30 seconds while git names `.git/index.lock`, then prints the repair commands to run "once .git/index.lock is released". It does not tell a lock no live process holds from a held one.
+- [ ] `internal/le/verify/dispatch/dispatch.go` - `stageExecutable` answers `/proc/self/exe` or `os.Executable()`: every verify stage runs the binary that launched the run, not the le of the commit under test.
+- [ ] `le` (root launcher) - builds follow HEAD: `le_input_key` keys a build by the git object ids of le's inputs, `export_commit` exports them with `git archive`, and `start_candidate` builds HEAD detached. While that build runs, every call runs the newest finished build and prints nothing (the dispatch tail). `./le --update` is gone and refuses with its replacement. Nothing compares mtimes.
 - [ ] `.github/workflows/qemu-nightly.yml` - the runtime-kernel cache key hashes `internal/appliance/kernel.version`, `gokrazy/kernel/**`, `tools/kernel-builder/**`, and omits `internal/appliance/kernelbuilder/**`, which `kernelCacheVariantFor` (`internal/appliance/cache.go`) hashes.
 - [ ] `internal/le/verify/lifecycle.go` - `git worktree add --detach <sha>`: the existing materialiser of a commit into a throwaway tree.
 
 ## Existing Mechanisms (MANDATORY)
 
-Collected on 2026-11-28 from the producers named; the rows restate the decisions this spec already holds and add none. Two Current Behavior rows above predate the code read here: `warn_when_stale` is no longer in `le`, and `verification.go` no longer holds `structuralGateReds` (`verificationState` reads the certificate and charges no red). Both are re-judged when the spec is next designed.
+Redone on 2026-11-29 from `ai/doors/system.md`, `ai/doors/le-tooling.md`, `ai/doors/appliance.md`, the pages each row names, and the producers read for Current Behavior. `plan/learned/DESIGN-HISTORY.md` was searched for the launcher, `bin/le`, the commit script, `git archive`, the tree hash, the certificate, cache keys and the shared checkout and index: it holds no row on build or gate tooling, so no mechanism comes from it.
 
-| Mechanism | Where | What it does today | This spec |
-|-----------|-------|--------------------|-----------|
-| le built from a HEAD export | `le`: `le_input_key`, `export_commit`, `build_head`, `start_candidate` | Keys le by the git tree hash of its inputs at HEAD, exports HEAD with `git archive`, compiles into `bin/builds/.staging-<pid>`, smoke-tests and renames into place; while HEAD's build runs, every call runs the newest finished build and says nothing | Extends: the first form of the snapshot builder (Required Reading decision); AC-5's "never a silent run of the old code" covers the window while HEAD builds |
-| Private-index snapshot of named paths | `internal/le/commit/snapshot.go`, `snapshotIndexEntries` | Stages the named paths in a private index under `tmp/`, so the shared index is never written, and answers their blob entries | Extends: HEAD plus named paths as a tree (Key Design Decisions, A-1) |
-| Prospective tree in commit create | `internal/le/commit/prepare.go`, `checkSourceGates` through `testweakened.ProspectiveTree` | The weakened and RFC gates judge the prospective content the commit carries | Extends: AC-3 holds every commit-create gate to the blobs the script commits |
-| Commit materialised as a worktree | `internal/le/verify/lifecycle.go`, `git worktree add --detach` | Verify of a commit runs in a detached worktree of that commit | Extends: AC-4 runs the le built from that commit there |
-| Stage executable | `internal/le/verify/dispatch/dispatch.go`, `stageExecutable` | A stage runs the image that launched the run (`/proc/self/exe` on Linux) | Changed by AC-4: the stages run the le of the commit they judge |
-| Lab binary staging | `internal/le/interoplab/zebuild.go`, `StageBinaries`, `stageBinary`; called from `internal/le/verify/evidence/evidence.go` `dockerKernel` | Cross-compiles each lab binary with `go build` in the live checkout root | Changed by AC-1: builds from a snapshot |
-| Kernel cache key | `internal/appliance/cache.go`, `kernelCacheVariantFor` | Hashes the profile fragments and manifests, the target's patches and the kernel-builder sources | Extends: AC-7 derives every other key (the nightly workflow's included) from the declared input set this way |
-| Derived-artifact rebuild in the hook | `internal/le/hookruntime/bash.go`, `preMaterializeDerived` | Rebuilds a derived artifact a command names, under a lock it waits on for half the hook timeout | Extends: AC-8 keeps writers under a lock with an atomic rename |
+The reading changes the design's centre. HEAD plus named paths as an immutable git tree is not something this spec invents: commit create has built that tree since the prospective-tree work, and the launcher has exported a commit for a build since `spec-le-built-from-head`. The snapshot builder is those two mechanisms joined and given to the builds and gates that still read the checkout root.
+
+| Mechanism | Where (file + symbol, or page + section) | What it does today | This spec (extends, replaces, or does not apply, with the reason) |
+|-----------|------------------------------------------|--------------------|-------------------------------------------------------------------|
+| Prospective tree of a commit | `internal/le/commit/snapshot.go`, `prospectiveTree`; `docs/contributing/committing.md`, "Committing some hunks of a shared file" | Seeds a private index from the recorded HEAD, overlays earlier script blocks, the named files' blobs and the selected hunks, removes the `remove` paths, and answers the id of the tree `git write-tree` wrote. The shared index and the working tree are never written | Extends: this is the builder's tree step. It moves to `internal/le/snapshot` with a typed result, and commit create calls it there, so there is one producer of "HEAD plus named paths" |
+| Blob capture of the named files | `internal/le/commit/snapshot.go`, `snapshotIndexEntries` | Stages the named paths in a private index under `tmp/` and answers their blob entries, before any gate reads them | Extends: the builder's input step, moved with the tree step |
+| Content gates read the prospective tree | `internal/le/commit/prepare.go`, `checkSourceGates` and the closure review; `committing.md`, "The keywords" | The weakened gate, the RFC gate and the closure review judge the blobs the script commits | Does not change: AC-3 already holds. The spec keeps it as a preservation criterion across the extraction |
+| le built from an export of HEAD, keyed by its inputs | `le`: `le_input_key`, `export_commit`, `build_head`, `start_candidate`; `ai/doors/le-tooling.md`, "Who depends on it from outside"; `docs/contributing/running-commands.md`, "Launcher builds do not overwrite running binaries" | Keys a build by the git object ids of le's inputs at a commit, exports them with `git archive`, compiles in a staging directory, smoke-tests and renames into `bin/builds/<time>-<sha>/`. While HEAD's build runs, a call runs the newest finished build and prints nothing | Extends twice. `export_commit` is the builder's materialise step for a commit, and AC-4 finds the le of a commit under test in the same keyed store rather than building a second store. AC-5 adds the missing line (choice C-2) |
+| Commit materialised as a detached worktree | `internal/le/verify/lifecycle.go` (package `verify`); `docs/architecture/testing/verify-freshness-scope.md`, "The scoped run and its record"; `running-commands.md`, "A verify worktree shares that cache" | `./le verify worktree` and `./le verify changed` check a commit out detached under `tmp/verify-worktree` and link its `cache/` to the shared Go build cache | Extends: the builder materialises a snapshot tree the same way, through the unreferenced commit that wraps it, with the same cache link. No second materialiser |
+| Stage executable | `internal/le/verify/dispatch/dispatch.go`, `stageExecutable`; `verify-freshness-scope.md`, "Native stage execution" | A stage runs the image that launched the run (`/proc/self/exe` on Linux), so a build replaced mid-run cannot change later stages | Replaces the choice of image (AC-4): the stages run the le whose input key is the judged commit's. The mid-run stability is kept, because a build in `bin/builds/` is never replaced in place |
+| The tracked-build gate | `internal/le/repo/compiles/actions.go`, `runCheck`; `docs/architecture/testing/tracked-build-gate.md` | `./le repo compiles check` compiles the tree git holds in every shipped flavor. It is a repo-wide compile, run by CI on the pushed commit | Extends, subject to C-1: a compile check in commit create is this gate's compile over the prospective tree, narrowed to the packages the commit reaches. Not a second compiler |
+| A red never refuses a commit | `internal/le/commit/verification.go`, `verificationState`; `committing.md`, "The keywords"; `verify-freshness-scope.md`, "Structural stages" | Commit create reports the certificate, reads no failure index and refuses nothing a test, lint, structural or generated-file check found | Constrains AC-2 and replaces the old AC-6: no gate reads the failure index as a verdict any more, so AC-6 now covers what the index says about its tree, and AC-2 is choice C-1 |
+| The verify failure index | `internal/le/verify/engine/artifacts.go`, `writeFailureIndex`, `artifactIndex` | Merges with the earlier index under an advisory lock, replaces each file atomically, and records the commit judged | Extends: AC-6 adds the tree id of a run over a snapshot. The lock and atomic write AC-8 asks for already hold here |
+| Checkout fingerprint of the certificate | `internal/le/job/treehash.go`, `SnapshotTree`; `verify-freshness-scope.md`, "Certificate" | Records the whole-tree hash and a fingerprint of each dirty path of the live checkout, one definition shared by job admission and verification | Does not apply to a snapshot run: a snapshot has a git tree id and no dirty path, so its record carries the tree id. It stays the fingerprint of a run over the live checkout, and AC-7's admission share key is derived from it |
+| Lab binary staging | `internal/le/interoplab/zebuild.go`, `StageBinaries`, `stageBinary`; `docs/architecture/testing/interop.md`, "The start probe" | Cross-compiles each lab binary with `go build` in the root its caller passes, which is the live checkout for every lab | Replaces the root with a snapshot (AC-1). The toolchain environment and the start probe are kept |
+| Kernel cache key | `internal/appliance/cache.go`, `kernelCacheVariantFor`; `docs/architecture/appliance/build-artifacts.md`, "The runtime kernel the appliance image boots" | Hashes the profile fragments and manifests, the target's patches and the builder sources, and refuses a key it cannot compute | Extends: AC-7 exports that input set, so the nightly workflow's key and the other keys are derived from the builder's inputs, not listed by hand |
+| Derived-artifact lock | `internal/le/hookruntime/bash.go`, `preMaterializeDerived` | Rebuilds a derived artifact a command names under the checkout's derived-artifact lock, with a bounded wait | Extends: AC-8 adds the atomic rename of what the rebuild writes |
+| Shared-index repair with a bounded lock wait | `internal/le/commit/script.go`, `renderSharedIndexRepair`; `committing.md`, "What the generated script contains" | After the commit lands, points the shared index at it, retrying for 30 seconds while a peer holds `.git/index.lock`, then prints the exact repair | Extends: the held lock of AC-11 already holds. What is missing is telling a lock no live process holds from a held one |
+| One shared Go build cache | `running-commands.md`, "A verify worktree shares that cache"; the launcher's `ensure_cache_link` | Every checkout and every verify worktree link `cache/` to one per-user target | Does not change: a materialised snapshot links the same cache and never gets its own (`spec-le-build-cache-cap`) |
+
+## Design documents
+
+Derived on 2026-11-29 by `./le spec design documents` from the directories of `## Subsystems changed`. The derivation expands each directory to every file under it, so most pages here are reached through a file this spec does not touch; those rows are `silent` and say which file reached them. Choice C-3 is about that breadth.
+
+| Document | Section | Derived from | Binding statement | Verdict | How this design stands against it |
+|----------|---------|--------------|-------------------|---------|-----------------------------------|
+| `ai/doors/system.md` | Before you write code in a subsystem | the door every change reads | "Grep for the pattern that already exists before you design one" | agrees | The builder joins `prospectiveTree` and `export_commit`, both found by that search; no plugin, config or published API is touched |
+| `ai/doors/le-tooling.md` | Who depends on it from outside | the door covering every `internal/le` directory named | "`./le commit create` stages only the named files" | agrees | A snapshot is HEAD plus the paths its caller names, the same vocabulary; the builder is one package under `internal/le` and registers no second command engine |
+| `docs/contributing/committing.md` | The keywords | the `// Design:` page of `internal/le/commit/snapshot.go` | "blobs the script commits, not the shared index or unselected working-tree text." | agrees | AC-3 keeps every content gate on those blobs after the tree step moves to the builder |
+| `docs/contributing/committing.md` | The keywords | the `// Design:` page of `internal/le/commit/prepare.go` | "No admission exists for a red. A red prevents a release, never a commit" | departs | Under option (a) of C-1, commit create refuses a commit whose own tree stops a package compiling. Options (b) and (c) agree with the statement. Thomas decides |
+| `docs/contributing/committing.md` | After the script runs | the `// Design:` page of `internal/le/commit/prepare.go` | "GitHub CI runs it in the verify workflow on the pushed commit, and no session" | departs | Under options (a) and (b) of C-1 commit create compiles the packages the commit reaches, before the script. The repo-wide compile stays CI's in every option |
+| `docs/architecture/testing/verify-freshness-scope.md` | Structural stages | the `// Design:` page of `internal/le/commit/verification.go` | "No stage is marked structural any more." | agrees | AC-6 gives no gate a verdict to read from the failure index; it only makes the index name its tree |
+| `docs/architecture/testing/verify-freshness-scope.md` | Native stage execution | the `// Design:` page of `internal/le/verify/dispatch/dispatch.go` | "runs the stage as its own le process: on Linux the running image itself (`/proc/self/exe`)" | departs | AC-4: a run that judges a commit runs its stages with the le built from that commit's inputs, found by input key in `bin/builds/`. A stage is still its own process and still cannot change image mid-run |
+| `docs/contributing/running-commands.md` | Launcher builds do not overwrite running binaries | the `// Design:` page of files under `internal/le/verify/dispatch`; the launcher's page | "differs from the newest build's, the call starts one detached build and still" | agrees | Under the recommended option of C-2 the call still runs the newest build and waits for nothing; it gains one stderr line. Options (b) and (c) of C-2 depart, and Thomas decides |
+| `docs/architecture/testing/interop.md` | The start probe | the `// Design:` page of `internal/le/interoplab/zebuild.go` | "started with once, right after its build. `StageBinaries` runs it in a" | agrees | The probe still runs right after the build; only the tree the build reads changes (AC-1) |
+| `docs/architecture/testing/test-health.md` | The floors | anchored to `internal/le/commit/prepare.go` | "The ratchet scans the WORKING TREE, so an inert test is caught by the" | departs | AC-1: a verify run judges a snapshot, so the ratchet inside it scans HEAD plus the named paths. An unnamed uncommitted test is outside the run, and the snapshot report lists it as left out |
+| `docs/architecture/appliance/build-artifacts.md` | The runtime kernel the appliance image boots | the `// Design:` page of `internal/appliance/cache.go` | "The image's kernel package is assembled from the keyed cache entry, never from" | agrees | AC-7 keeps the keyed entry and exports the key's input set, so the nightly workflow keys its cache by the same inputs |
+| `docs/architecture/testing/ci-workflows.md` | The Docker labs run on Ze's kernel | anchored to `internal/le/interoplab/lab.go`; the page of `.github/workflows` | "builds the entry on a miss with" | agrees | The workflow still restores the entry and builds on a miss; AC-7 changes where its key comes from |
+| `docs/architecture/core-design.md` | Command engine and composition roots | the `// Design:` page of `internal/le/commit/actions.go` | "no second command engine for repository tooling" | agrees | Any new action (the key a workflow reads, C-2's wait) registers through `leroot` like every le tool |
+| `docs/architecture/core-design.md` | Design decisions | decision of 2026-11-23 | "A commit fails when it configures a feature that programs only the Linux kernel" | agrees | The row is about a configuration commit on VPP; this spec changes le tooling and no config verifier |
+| `docs/architecture/core-design.md` | Design decisions | decision of 2026-11-23 | "A configuration that holds such a mismatch is refused at daemon start" | agrees | No daemon start, reload or validate path is touched |
+| `docs/architecture/core-design.md` | Design decisions | decision of 2026-11-23 | "The VPP firewall verifier, not a YANG annotation, decides" | agrees | No firewall verifier or YANG annotation is touched |
+| `docs/architecture/core-design.md` | Design decisions | decision of 2026-11-23 | "Every data-plane selector names the plane it programs" | agrees | No selector, backend name or config is touched; labs keep the configs they have |
+| `docs/architecture/core-design.md` | Design decisions | decision of 2026-11-23 | "BGP egress next-hop rewriting belongs exclusively in the export filter chain" | agrees | No BGP code is touched; the lab checkers under `internal/le/interoplab/bgp` keep their expectations |
+| `docs/architecture/core-design.md` | Design decisions | decision of 2026-11-23 | "Egress export chains configure next-hop rewriting through one underlying" | agrees | No policy chain or config form is touched |
+| `docs/architecture/core-design.md` | Design decisions | decision of 2026-11-23 | "are BGP engine steps compiled into `policychain.Chain`" | agrees | No engine step, plugin RPC or filter insertion is touched |
+| `docs/architecture/core-design.md` | Design decisions | decision of 2026-11-23 | "use standard last-write-wins folding" | agrees | No export chain folding is touched |
+| `docs/architecture/core-design.md` | Design decisions | decision of 2026-11-23 | "support both IPv4 (attr 3) and IPv6/MP_REACH" | agrees | No next-hop code or config load is touched |
+| `docs/architecture/core-design.md` | Design decisions | decision of 2026-11-23 | "applies only to forwarded routes and preserves the originator-chosen next hop" | agrees | No route origination or forwarding path is touched |
+| `docs/architecture/core-design.md` | Design decisions | decision of 2026-11-23 | "is published through one queryable implied-filter seam" | agrees | No filter chain or `implied` display is touched |
+| `docs/architecture/core-design.md` | Design decisions | decision of 2026-11-26 | "Ze always starts." | agrees | The rule is about the daemon. A refusal by the `./le` launcher or by commit create is tooling, and C-1 and C-2 put those to Thomas separately |
+| `docs/architecture/core-design.md` | Design decisions | decision of 2026-11-26 | "is superseded for the start: ze starts, that feature stays off" | agrees | No daemon start or doctor finding is touched |
+| `docs/contributing/spec-workflow.md` | Design decisions | decision of 2026-11-24 | "is not put back to him for approval" | agrees | The spec changes no approval route; C-1 to C-3 are new questions, not his own rulings carried over |
+| `docs/architecture/plugin/plugin-system.md` | Design decisions | decision of 2026-11-23 | "starts each declared external program in query mode, never its run loop" | agrees | No config parse path or plugin start is touched |
+| `docs/architecture/testing/interop.md` | Design decisions | decision of 2026-11-23 | "checks only the kernel capabilities it actually requires" | agrees | AC-1 changes the tree a lab binary is built from. `Suite.KernelCapabilities` and the kernel check keep deciding what a suite needs |
+| `docs/architecture/route-selection.md` | Design decisions | decision of 2026-11-28 | "resolves next hops against directly connected networks" | agrees | No RIB or connected-route code is touched |
+| `docs/architecture/appliance/self-update.md` | Design decisions | decision of 2026-11-28 | "The automatic update is for Linux only." | agrees | No update backend is touched; the kernel cache key is build-host tooling |
+| `docs/architecture/appliance/on-device-installer.md` | Design decisions | decision of 2026-11-29 | "updates it: it rewrites the boot partition and the two root slots" | agrees | No installer is touched |
+| `docs/architecture/appliance/on-device-installer.md` | Design decisions | decision of 2026-11-28 | "carries metadata checksums (`metadata_csum`)" | agrees | No formatter is touched |
+| `docs/architecture/appliance/on-device-installer.md` | Design decisions | decision of 2026-11-29 | "installs the A/B layout: a boot partition, two root slots and one shared persistent partition" | agrees | No installer layout is touched |
+| `docs/architecture/appliance/on-device-installer.md` | Design decisions | decision of 2026-11-29 | "An installer never reformats the persistent partition without telling the operator first." | agrees | No install command or option is touched |
+| `docs/architecture/vpp-host-tuning.md` | Design decisions | decision of 2026-11-23 | "it warns and still starts VPP" | agrees | No VPP start or resource check is touched |
+| `docs/features/ai-first.md` | Shared Registrations | the `// Design:` page of `internal/le/commit/input.go` | - | silent | The page describes the shared command registrations; the spec adds no keyword to commit create and changes no registration |
+| `docs/contributing/dependency-approval.md` | The commit gate | anchored to `internal/le/commit/dependencies.go` | - | silent | The dependency gate is not touched |
+| `docs/contributing/rfc-implementation-guide.md` | The judge's approval lives in the commit | anchored to `internal/le/commit/rfcchange.go` | - | silent | The approval trailers are not touched; AC-8 only locks the two approval files while they are written and pruned |
+| `docs/contributing/spec-workflow.md` | Spec status vocabulary | the `// Design:` page of `internal/le/commit/criteria_admission_test.go` | - | silent | No spec status or admission is touched |
+| `docs/architecture/testing/runner-architecture.md` | Layers | the `// Design:` page of `internal/le/verify/dispatch/cancel_group_test.go` | - | silent | Stage cancellation and the functional runner are not touched |
+| `docs/functional-tests.md` | Release Gate Coverage | anchored to `internal/le/verify/engine/artifacts.go` | - | silent | The release gate's coverage list is not changed; the index gains one field |
+| `docs/architecture/iface/logical-name-resolution.md` | The consumer side is a standing gate, not a one-time migration | anchored to `internal/le/verify/engine/run.go` | - | silent | The stage population is not changed |
+| `docs/architecture/plugin/feature-gates.md` | Declaring a cross-gate coupling | anchored to `internal/le/verify/engine/stages.go` | - | silent | No gate or stage is added or removed |
+| `docs/architecture/plugin/plugin-system.md` | Registration fields | anchored to `internal/le/verify/engine/stages.go` | - | silent | No plugin registration is touched |
+| `docs/architecture/site-facts.md` | Published Facts Come From Committed Data | anchored to `internal/le/verify/engine/stages.go` | - | silent | The site facts and the RFC counter are not touched |
+| `docs/architecture/testing/ci-format.md` | Syntax Overview | the `// Design:` page of `internal/le/verify/evidence/evidence.go` | - | silent | The `.ci` format is not touched; `dockerKernel` only changes the tree it stages ze from |
+| `ai/rules/cli.md` | Directives | the `// Design:` page of `internal/le/verify/evidence/report.go` | - | silent | The evidence report shape is not touched; a new launcher word or action follows these directives when C-2 is decided |
+| `docs/architecture/route-selection.md` | AIGP session policy | anchored to `internal/le/interoplab/bgp/check_aigp_source_cost.go` | - | silent | A lab checker this spec does not touch |
+| `docs/architecture/ospf/ospf-4-component-config.md` | Traps | anchored to `internal/le/interoplab/bgp/check_extras.go` | - | silent | A lab checker this spec does not touch |
+| `docs/architecture/ldp/mpls-ldp.md` | Decision: a failed session setup backs off on the Hello cadence | anchored to `internal/le/interoplab/bgp/check_ldp_backoff_clear.go` | - | silent | A lab checker this spec does not touch |
+| `docs/architecture/bgp/structural-forwarding.md` | Forwarded routes and next-hop self | anchored to `internal/le/interoplab/bgp/check_nexthop_auto_ebgp.go` | - | silent | A lab checker this spec does not touch |
+| `docs/guide/rpki.md` | Configuration | the `// Design:` page of `internal/le/interoplab/bgp/check_rpki_reload.go` | - | silent | A lab checker this spec does not touch |
+| `docs/architecture/ospf/ospf-ext-16-ipsec-auth.md` | Traps | anchored to `internal/le/interoplab/bgp/checkers.go` | - | silent | A lab checker this spec does not touch |
+| `docs/architecture/bgp/egress-attribute-rules.md` | The two rules | the `// Design:` page of `internal/le/interoplab/bgp/register_med_ibgp_ordinary.go` | - | silent | A lab scenario registration this spec does not touch |
+| `docs/contributing/preview-artifacts.md` | Preparing a Ze preview | the `// Design:` page of `internal/le/interoplab/image_save.go` | - | silent | Image saving is not touched |
+| `docs/architecture/ike/ipsec-11-interop-eap.md` | Proof | anchored to `internal/le/interoplab/ipsec/checkers.go` | - | silent | A lab checker this spec does not touch; only the `ipsec` suite's staging call takes a snapshot |
+| `docs/architecture/ike/ipsec-13-rekey-wire.md` | Proof | anchored to `internal/le/interoplab/ipsec/lifevolume.go` | - | silent | A lab checker this spec does not touch |
+| `docs/architecture/testing/qemu-integration.md` | Interop labs need a QEMU path too | anchored to `internal/le/interoplab/ipsec/mobike.go` | - | silent | The QEMU path of a lab is not changed; the binary it copies in is built from a snapshot |
+| `docs/architecture/ike/ipsec-14-responder.md` | Proof | anchored to `internal/le/interoplab/ipsec/unprotected_eap.go` | - | silent | A lab checker this spec does not touch |
+| `docs/labs/l2tp-interop.md` | lcp-restart-timer-pppd | anchored to `internal/le/interoplab/l2tp/avprelay/lcprestart.go` | - | silent | A lab scenario this spec does not touch |
+| `docs/labs/pppoe-interop.md` | pppoe-chap-only-pap-client | anchored to `internal/le/interoplab/pppoe/check_auth_allow.go` | - | silent | A lab scenario this spec does not touch |
+| `docs/guide/migrating-from-vyos.md` | Where the VyOS side was read | the `// Design:` page of `internal/le/interoplab/topology/check_conversion.go` | - | silent | A lab checker this spec does not touch |
+| `docs/architecture/traffic/followup-vpp-traffic.md` | Evidence | anchored to `internal/le/test/deployment/actions.go` | - | silent | The deployment proofs keep their evidence; only the tree their lab binaries are built from changes |
+| `docs/guide/docker.md` | Persistence, updates and removal | anchored to `internal/le/test/deployment/compose.go` | - | silent | The compose proof is not touched |
+| `docs/architecture/appliance/builder.md` | Appliance builder | anchored to `internal/le/test/deployment/gokrazyimage.go` | - | silent | The builder and its secrets are not touched; the runtime-kernel cache directory key of that file is AC-7, described on `build-artifacts.md` |
+| `docs/architecture/appliance/kernel-profiles.md` | Runtime requirements | anchored to `internal/le/test/deployment/gokrazykernel.go` | - | silent | No kernel profile or requirement is changed |
+| `ai/rules/platform-linux.md` | Directives | the `// Design:` page of `internal/le/test/deployment/l2tpdiag_linux_config.go` | - | silent | No Linux-only code is added; the snapshot builder is git and the Go toolchain |
+| `docs/architecture/fib/fib-depth-4-srv6.md` | Ownership and restart | anchored to `internal/le/test/deployment/vpp_srv6_probe_integration_linux_test.go` | - | silent | A VPP proof this spec does not touch |
+| `docs/architecture/fib/fib-vpp-route-ownership.md` | The mark: a VPP FIB source of fib-vpp's own | the `// Design:` page of `internal/le/test/deployment/vppevidencefib.go` | - | silent | A VPP proof this spec does not touch |
+| `docs/architecture/traffic/fw-7-traffic-vpp.md` | A Ze restart with external VPP | anchored to `internal/le/test/deployment/vppevidencerun.go` | - | silent | A VPP proof this spec does not touch |
+| `docs/architecture/firewall/fw-6-firewall-vpp.md` | Read-merge-write ACL bindings | anchored to `internal/le/test/deployment/vppevidencescenarios.go` | - | silent | A VPP proof this spec does not touch |
+| `docs/guide/netlab.md` | What you need | the `// Design:` page of `internal/le/test/netlab/bootstrap_config_test.go` | - | silent | The netlab guide is not changed; its run builds its binaries from a snapshot |
+| `docs/architecture/appliance/gokrazy-build-pins.md` | Proving a boot, and three ways it lied | anchored to `internal/le/test/qemu/actions.go` | - | silent | No build pin or boot proof is changed |
+| `docs/architecture/appliance/installer-initrd.md` | Traps | anchored to `internal/le/test/qemu/actions.go` | - | silent | The initrd and its cache key are not changed by this spec |
+| `docs/architecture/appliance/iso-installer.md` | Evidence | anchored to `internal/le/test/qemu/actions.go` | - | silent | The installer evidence is not touched |
+| `docs/architecture/vrrp/vrrp-first-hop-redundancy.md` | Interop evidence | anchored to `internal/le/test/qemu/actions.go` | - | silent | The VRRP lab is not touched |
+| `docs/architecture/appliance/build-artifacts.md` | A test boots the cached kernel | anchored to `internal/le/test/qemu/appliance_kernel.go` | - | silent | A test still boots the keyed entry; the page's key statement has its own row above |
+| `docs/architecture/appliance/ota-push.md` | Trap | anchored to `internal/le/test/qemu/install_ota.go` | - | silent | The push protocol is not touched |
+| `docs/architecture/api/ipc_protocol.md` | Overview | the `// Design:` page of `internal/le/test/qemu/install_ota_ssh_streams_test.go` | - | silent | No IPC is touched |
+| `docs/architecture/doctor-and-health-checks.md` | A dead label space is repaired, not reported | anchored to `internal/le/test/qemu/mplsboot.go` | - | silent | No doctor check is touched; the tooling adds no runtime dependency to ze |
+| `docs/guide/benchmarking.md` | Filter throughput | anchored to `internal/le/perf/filter.go` | - | silent | No benchmark is changed; the bench's lab binaries are built from a snapshot |
+| `docs/contributing/rfc-conformance-gates.md` | The artifacts | the `// Design:` page of `internal/le/rfc/annotation_traits_test.go` | - | silent | The record format and the gates' refusals are not changed; AC-9 changes where the break is applied |
+| `docs/contributing/patching-the-standard-library.md` | Why Ze needs it | the `// Design:` page of `internal/le/rfc/discriminate_environment_test.go` | - | silent | The patched GOROOT is used as it is by every snapshot build |
+| `docs/architecture/linux-limitations.md` | How an entry is written | anchored to `internal/le/rfc/linux_limit.go` | - | silent | The register is not touched |
+| `ai/rules/protocol.md` | Directives | the `// Design:` page of `internal/le/rfc/skeletons/actions.go` | - | silent | No protocol code is touched |
+| `docs/contributing/testing.md` | First-time setup | the `// Design:` page of `internal/le/go/lint/authored_test_scope_test.go` | - | silent | The setup steps are not changed |
+| `docs/contributing/navigating-the-code.md` | Resolving a Go symbol | the `// Design:` page of `internal/le/hookruntime/budget_copies_test.go` | - | silent | No hook budget or symbol route is touched |
+| `docs/contributing/ze-go-style.md` | Ze Go cheat sheet (write this on the first draft) | the `// Design:` page of `internal/le/hookruntime/panic.go` | - | silent | The style guide is followed, not changed |
+| `docs/architecture/appliance/self-update.md` | Trap | anchored to `internal/le/hookruntime/writeedit.go` | - | silent | The write hook is not touched; only the derived-artifact rebuild of the Bash hook is |
+| `docs/architecture/diagnostics/crash-capture.md` | The decisions | anchored to `internal/le/hookruntime/writeedit.go` | - | silent | The write hook is not touched |
+| `docs/architecture/firewall/backend-command-dispatch.md` | Registration is explicit | anchored to `internal/le/hookruntime/writeedit.go` | - | silent | The write hook is not touched |
+| `docs/architecture/plugin/show-enrichers.md` | The decisions | anchored to `internal/le/hookruntime/writeedit.go` | - | silent | The write hook is not touched |
+| `docs/architecture/show-enricher.md` | Contract | anchored to `internal/le/hookruntime/writeedit.go` | - | silent | The write hook is not touched |
+| `ai/doors/appliance.md` | Where it sits | the door covering `internal/appliance` | "`internal/appliance` is build-host tooling, not a component." | agrees | AC-7 exports the kernel key's input set from that build-host tooling; nothing that runs on a device and no field contract changes |
+| `docs/architecture/appliance/remote-operations.md` | Remote fleet operations | anchored to `internal/appliance/cmd_config.go` | - | silent | Fleet operations are not touched |
+| `docs/architecture/appliance/disaster-recovery.md` | Bastion disaster recovery | anchored to `internal/appliance/cmd_export.go` | - | silent | Export and recovery are not touched |
+| `docs/architecture/appliance/on-device-installer.md` | What this work exists to prevent | anchored to `internal/appliance/diskverify.go` | - | silent | The installer is not touched |
+| `docs/architecture/appliance/docker-host.md` | What the program does at boot | anchored to `internal/appliance/dockerhost/accounts.go` | - | silent | The docker-host program is not touched; the image that carries it is built from a snapshot in the lab |
+| `docs/architecture/vpp-host-tuning.md` | VPP Host-Side Tuning | anchored to `internal/appliance/kernelargs.go` | - | silent | Kernel arguments are not touched |
+| `plan/journal/full-disk-false-red.md` | - | the `// Design:` page of `internal/appliance/kernelbuilder/space.go` | - | silent | The free-space check is not touched; a materialised snapshot is one more tree on disk, which R-2 records. The page is a journal table with no heading, so no Section can be named and `./le spec design check` refuses this row for every spec that names `internal/appliance`: the header of `space.go` should name `docs/architecture/appliance/build-artifacts.md`, "Free space before a Docker kernel build", a one-line fix reported to the main thread on 2026-11-29 |
+| `docs/architecture/appliance/command-provider.md` | Appliance as a removable command provider | anchored to `internal/appliance/register.go` | - | silent | The appliance registration is not touched |
 
 ## Data Flow (MANDATORY - see `ai/rules/architecture.md`)
 
 ### Entry Point
-`./le commit create`, `./le verify current` and `worktree`, `./le commit debt-clear`, `./le rfc record`, `./le test qemu docker-lab`, `./le test integration interop*`, and the `./le` launcher.
+`./le commit create`, `./le verify current`, `worktree` and `changed`, `./le rfc record`, `./le test qemu docker-lab`, `./le test integration interop*`, and the `./le` launcher. `./le commit debt-clear` is retired (it answers that no commit owes a local verify), so it is no entry point.
 
 ### Transformation Path
 1. The caller names the paths it owns (the same `file` vocabulary as `./le commit create`), or none for HEAD alone.
@@ -114,10 +237,18 @@ le to git (private index, object store, never the shared index or HEAD); le to t
 |----|------------|----------|----------|
 | A-1 | a private index plus `write-tree` never touches the shared index or HEAD | the commit script already does it on every commit | none known |
 | A-2 | compiling the packages a commit reaches is fast enough for commit create | `repo compiles` is already a verify stage | compile the changed packages and their importers only, per flavor, and measure; never drop the check |
-| A-3 | the owner accepts `./le` refusing a stale `bin/le` | not decided; the launcher refuses nothing today by design | keep the warning, but every gate that judges a commit still runs that commit's le (AC-4 holds either way) |
+| A-3 | a line on stderr is enough to stop a reader trusting a run of the previous build | the 2026-11-28 journal row asks for "a stderr line naming the build run and the commit building, or a way to wait for it"; the launcher runs the newest build without waiting by an approved design (`spec-le-built-from-head`) | choice C-2 picks the wait or the refusal; AC-4 holds either way, because a gate that judges a commit runs that commit's le |
+| A-4 | a commit's own compile break can be told from one HEAD already had | not measured: it needs the verdict of the same packages at the parent tree, which the shared build cache makes cheap only when that tree was compiled before | under C-1 option (a), a package whose parent verdict is unknown is reported and not refused, and the measurement of the check's cost decides whether the parent is compiled too |
+| A-5 | every reader of the failure index can be found | only the writer was read in this pass (`writeFailureIndex`); the readers are owed a source search at the design admission judgment | AC-6's reader half is restated against the readers found |
 
 ### Risks
-- A session that forgets to name a path builds without it. The snapshot report lists the dirty paths it left out, so the omission is visible.
+| Id | Risk | Early signal | Mitigation |
+|----|------|--------------|------------|
+| R-1 | a session that forgets to name a path builds without it | a lab or gate verdict that differs from the same run over the checkout | the snapshot report lists the dirty and untracked paths it left out, on every run |
+| R-2 | materialised snapshots fill the disk: each is a tree of 22,000 files | `./le scratch` reports growth under the snapshot scratch | one materialisation per tree id, shared by every caller, removed when its last user ends, and counted by `./le scratch clean` |
+| R-3 | the compile check slows every commit create, on a machine several sessions already load | the create report's time for the check | scope to the packages the commit reaches, admit it through the job slots like any build, and never widen it to the repo-wide compile, which stays CI's |
+| R-4 | the le of a commit under test does not build, so its verify cannot start | the launcher's `.failed-<commit>.log` for that commit | the run refuses with that log's path; it never falls back to another le, which would be the silent substitution AC-4 removes |
+| R-5 | two callers materialise the same tree id at once | two staging directories for one tree id | the builder takes the lock and renames into place, as the launcher's build store does |
 
 ## Blast Radius
 `internal/le/commit`, `internal/le/verify`, `internal/le/interoplab`, `internal/le/test/qemu`, `internal/le/test/deployment`, `internal/le/rfc` (discrimination), `internal/le/job`, `internal/le/hookruntime` (derived rebuild), `internal/appliance` (kernel cache key), the `le` launcher, `.github/workflows/qemu-nightly.yml`.
@@ -126,7 +257,8 @@ le to git (private index, object store, never the shared index or HEAD); le to t
 
 | Entry Point | -> | Feature Code | Test |
 |-------------|----|--------------|------|
-| `./le commit create ... file <consumer>` whose producer is uncommitted | -> | snapshot compile check | refused, naming the undefined symbol and the file that would declare it |
+| `./le commit create ... file <consumer>` whose producer is uncommitted | -> | snapshot compile check (C-1) | `test/ui/le-commit-refuses-unbuilt-tree.ci`: the create answer names the undefined symbol and the file that would declare it, and under option (a) no script is written |
+| `./le help` run while the newest build's input key differs from HEAD's | -> | the launcher's dispatch tail (C-2) | `TestLauncherSaysWhenItRunsABuildOlderThanHead`: one stderr line names the build run and the commit building |
 | `./le test qemu docker-lab` with a peer's broken untracked `.go` file in the tree | -> | snapshot builder | the lab builds and runs; the peer file is not in the build |
 | `./le verify worktree <sha>` | -> | stage binary from the commit | the stages run the le built inside the worktree |
 
@@ -135,16 +267,16 @@ le to git (private index, object store, never the shared index or HEAD); le to t
 | AC | Condition | Observable |
 |----|-----------|------------|
 | AC-1 | a build or gate that judges code (labs, verify, discrimination, lint planning, functional runs that build) | runs on a snapshot; an unrelated dirty or untracked file in the checkout cannot change its verdict |
-| AC-2 | `./le commit create` with a consumer whose producer is not in the commit | refuses before writing the script, naming the missing symbol |
-| AC-3 | the commit create gates (weakened, RFC, closure) | judge the same blobs the script commits, not a second read of the working tree |
-| AC-4 | `./le verify worktree`, `debt-clear`, `rfc record` | run the le built from the commit or snapshot they judge |
-| AC-5 | `./le <action>` with `bin/le` built from sources whose committed digest differs from HEAD's | refuses and names `./le --update` (subject to A-3); never a silent run of the old code |
-| AC-6 | the verify failure index | records the tree id it judged; `structuralGateReds` refuses a missing, unparsable or mismatched index instead of reading it as clean |
+| AC-2 | `./le commit create` with a consumer whose producer is not in the commit, so a package that compiles at the parent tree does not compile at the prospective tree | the create answer names the undefined symbol and the uncommitted file that declares it, before the script is written. Whether it then refuses is choice C-1; the recommended option refuses. Permitted survivor in every option: a package already broken at the parent tree is reported and never refused, because that red is not this commit's (`ai/META-DECISIONS.md`, "Ze is pre-release") |
+| AC-3 | the commit create gates (weakened, RFC, closure) after the tree step moves to the builder | still judge the blobs the script commits, not a second read of the working tree. This holds today through `prospectiveTree`; the criterion is that the extraction keeps it |
+| AC-4 | `./le verify worktree <sha>`, `./le verify changed`, `./le rfc record` | run the le whose input key is that of the commit or snapshot they judge, found in `bin/builds/` or built there by the launcher's own route; a le that cannot be built refuses the run and names its build log, never another le |
+| AC-5 | `./le <action>` while the newest build's input key differs from HEAD's (HEAD's build is still running, or was rejected) | never a silent run of older code: the call writes one stderr line naming the build it runs, the commit whose build is pending or rejected, and how to wait for it. Whether it also waits or refuses is choice C-2; the recommended option runs the newest build and waits for nothing, as today. Permitted survivor: a call whose build matches HEAD's input key prints nothing |
+| AC-6 | the verify failure index | names the commit it judged (holds today) and, for a run over a snapshot, the tree id; a reader given a missing, unparsable or other-tree index answers that it has no verdict for this tree, never that the tree is clean. No gate reads the index as a verdict, and none is added. The stale comment in `writeFailureIndex` naming a commit gate is corrected |
 | AC-7 | the runtime-kernel cache key, the golangci-lint cache, the terminal-demo renderer image tag, job admission's share key | each is derived from the builder's declared input set (`kernelbuilder` files, ruleguard rules, the Dockerfile, every parameter); the nightly workflow takes its key from `./le`, not a hand list |
 | AC-8 | verify artifact paths, the hook's derived-artifact rebuild | write under a lock with an atomic rename; two concurrent writers never lose a row or a file |
 | AC-9 | discrimination breaks the producer | in a snapshot; the shared index and working tree are untouched |
 | AC-10 | every row in "Owned journal rows" | re-checked after the change: fixed, or still red with a cause that is not the live tree, an unbuilt commit, or an unkeyed artifact |
-| AC-11 | the post-commit shared-index sync meets `.git/index.lock` that no live process holds (an empty file left by a killed git, seen twice on 2026-10-23) | the sync tells a dead lock from a held one, says which it found, and either repairs the index or prints the exact repair; a held lock is retried with bounded backoff, as the 2026-10-23 concurrent-session-corruption row asks |
+| AC-11 | the post-commit shared-index sync meets `.git/index.lock` that no live process holds (an empty file left by a killed git, seen twice on 2026-10-23) | the sync tells a dead lock from a held one, says which it found, and either repairs the index or prints the exact repair. The held half holds today: `renderSharedIndexRepair` retries once a second for 30 seconds and then prints the repair. The dead half is the work: today a dead lock is waited on for the 30 seconds and the printed repair says to run "once .git/index.lock is released", which never happens |
 
 AC-8 holds no weakening ledger: `spec-weakening-approval-lives-in-the-commit` removes the tracked ledger and its unlocked rewrite (`PruneLanded`), and closes the 2026-10-14 concurrent-session-corruption row that named it. AC-8 does cover the two owner approval files that replaced it, `tmp/commit-weakening-approved-<ns>.md` and `tmp/commit-rfc-approved-<ns>.md`: their writer `rfc.ApproveInto` and the commit script's prune `renderApprovalPrune` share one lock (the 2026-10-25 row).
 
@@ -158,23 +290,35 @@ AC-8 holds no weakening ledger: `spec-weakening-approval-lives-in-the-commit` re
 | `TestCommitCreateRefusesAConsumerWithoutItsProducer` | `internal/le/commit/prepare_test.go` | AC-2 |
 | `TestGatesJudgeTheSnapshotBlobs` | `internal/le/commit/prepare_test.go` | AC-3 |
 | `TestStageExecutableIsTheCommitsLe` | `internal/le/verify/dispatch/dispatch_test.go` | AC-4 |
-| `TestStructuralRedsRefusesAStaleIndex` | `internal/le/commit/verification_test.go` | AC-6 |
+| `TestFailureIndexNamesTheTreeItJudged` | `internal/le/verify/engine/artifacts_test.go` | AC-6, the writer |
+| `TestFailureIndexReaderHasNoVerdictForAnotherTree` | beside the reader A-5 finds | AC-6, the reader |
+| `TestLauncherSaysWhenItRunsABuildOlderThanHead` | beside the launcher's existing script tests | AC-5 |
+| `TestSharedIndexRepairTellsADeadLockFromAHeldOne` | `internal/le/commit/script_test.go` | AC-11 |
+| `TestCommitCreateReportsAPackageAlreadyBrokenAtTheParent` | `internal/le/commit/prepare_test.go` | AC-2, the permitted survivor |
 
 ### Functional Tests
 | Test | Proves |
 |------|--------|
 | `test/ui/le-commit-refuses-unbuilt-tree.ci` | AC-2 end to end |
 
-## Files to Modify
-- `internal/le/commit/prepare.go`, `verification.go`, `snapshot.go`
-- `internal/le/verify/dispatch/dispatch.go`, `internal/le/verify/lifecycle.go`
-- `internal/le/interoplab/zebuild.go`, `internal/le/verify/evidence/evidence.go`
-- `internal/le/hookruntime/bash.go` (derived rebuild)
-- `internal/appliance/cache.go`, `.github/workflows/qemu-nightly.yml`
-- `le` (launcher)
+## Subsystems changed
+- `internal/le/snapshot` - new: the one snapshot builder (HEAD plus named paths as a git tree, materialised once per tree id), extracted from the prospective tree of `internal/le/commit`
+- `internal/le/commit` - commit create takes its prospective tree from the builder; the compile check of C-1; the dead `.git/index.lock` of AC-11; the approval-file lock of AC-8
+- `internal/le/verify` - the stages run the le of the commit they judge (AC-4); a `current` run judges a snapshot and its failure index names that tree (AC-1, AC-6)
+- `internal/le/interoplab` - lab binaries are built from a snapshot, never the checkout root (AC-1)
+- `internal/le/test/deployment` - its callers hand the lab staging a snapshot (AC-1); the runtime-kernel cache directory key (AC-7)
+- `internal/le/test/netlab` - its caller hands the lab staging a snapshot (AC-1)
+- `internal/le/test/qemu` - the docker-lab host image is built from a snapshot (AC-1)
+- `internal/le/perf` - the bench caller of the lab staging hands it a snapshot (AC-1)
+- `internal/le/rfc` - discrimination breaks the producer in a snapshot (AC-9); the approval-file writer takes the shared lock (AC-8)
+- `internal/le/go/lint` - lint planning reads a snapshot (AC-1); the golangci-lint cache key (AC-7)
+- `internal/le/hookruntime` - the derived-artifact rebuild writes by atomic rename (AC-8)
+- `internal/le/job` - the admission share key covers every parameter (AC-7)
+- `internal/le/terminaldemo` - the renderer image tag is derived from its declared inputs (AC-7)
+- `internal/appliance` - the kernel cache key's input set is exported for the nightly workflow (AC-7)
+- `.github/workflows` - the nightly workflow takes its kernel cache key from `./le` (AC-7)
 
-## Files to Create
-- `internal/le/snapshot/snapshot.go`, `snapshot_test.go`
+The `le` launcher is one script at the repository root, which is no subsystem directory: its change is the notice of AC-5, and its page is `docs/contributing/running-commands.md` (a row of Design documents below).
 
 ### Integration Checklist
 - [ ] Build helpers take a snapshot value, not a root string, so a build over the live tree does not compile
@@ -188,8 +332,49 @@ AC-8 holds no weakening ledger: `spec-weakening-approval-lives-in-the-commit` re
 - [ ] `docs/architecture/appliance/build-artifacts.md` - kernel cache key derived from the builder's input set
 - [ ] `docs/architecture/testing/interop.md` - labs build from a snapshot
 - [ ] `docs/architecture/testing/test-health.md` - a red on a snapshot is attributable to that tree
-- [ ] `docs/architecture/core-design.md` - read; edited only where it describes `le` or gates reading the checkout
-- [ ] `docs/features/ai-first.md` - read; edited where it describes how sessions share builds
+- [ ] `docs/architecture/testing/ci-workflows.md` - where the nightly workflow's kernel cache key comes from
+- [ ] `docs/architecture/core-design.md` - No: "Command engine and composition roots" already says le builds follow HEAD, and the spec adds no second engine
+- [ ] `docs/features/ai-first.md` - No: the page describes shared registrations, which the spec does not change
+
+## Design presentation
+
+### What changes
+
+Builds and gates stop reading the shared checkout. One builder in `internal/le/snapshot` turns HEAD plus the paths a caller names into a git tree and materialises it once; it is the prospective tree commit create already builds and the commit export the launcher already makes, joined. Lab binaries, verify runs, lint planning and RFC discrimination build and judge that tree, so another session's half-written file cannot change their verdict. A run that judges a commit runs the le built from that commit. The launcher says when it runs a build older than HEAD. The kernel, lint, renderer and admission keys are derived from the inputs their builders read. Whether commit create also refuses a commit that breaks the compile is choice C-1.
+
+### Before and after
+
+1. A lab while a peer's file does not compile. Before: `./le test qemu docker-lab` fails in `go build` on a file another session is half way through editing, which the session running the lab never touched (the 2026-10-21 and 2026-10-23 rows). After: the lab builds from HEAD plus the paths the session named, runs, and prints the dirty paths it left out.
+2. A consumer committed without its producer. Before: `./le commit create ... file internal/x/consumer.go` writes the script, the commit lands, and `main` stops compiling until CI or another session finds it. After: the create answer says `internal/x does not compile at this commit: undefined: NewThing, declared in internal/x/producer.go, which this commit does not carry; add: file internal/x/producer.go`, and under option (a) of C-1 writes no script.
+3. A command typed just after a commit. Before: `./le ai hooks unit` runs the previous build and reports drift against the old source, with no line saying so. After: stderr carries `le: running bin/builds/<time>-<sha> while the build of <commit> finishes; its answer is from the older code`, followed by how to wait.
+4. A verify of an older commit. Before: `./le verify worktree <sha>` runs every stage with the le of HEAD. After: the stages run the le built from `<sha>`'s inputs.
+5. A dead `.git/index.lock` after a commit lands. Before: the script waits 30 seconds and prints a repair to run "once .git/index.lock is released". After: it says the lock is held by no live process and prints the repair that removes it.
+
+### Alternatives set aside
+
+| Alternative | Why set aside |
+|-------------|---------------|
+| A new snapshot builder written beside `prospectiveTree` and `export_commit` | Two producers of the same tree would disagree; both mechanisms exist and are extended (`ai/rules/no-layering.md`) |
+| Copy the working tree for each build | A copy carries every peer's half-written file, which is the defect; a git tree is immutable and costs no copy until materialised |
+| A worktree per session | The owner rule keeps sessions in one checkout; a snapshot is a build input, not a place to edit |
+| A second store for the le of a commit under test | The launcher's `bin/builds/` is already keyed by a commit's inputs |
+| The repo-wide compile inside commit create | It is a whole-tree check the machine cannot afford per commit; it stays CI's |
+
+### Documents departed from
+
+- `docs/contributing/committing.md`, "The keywords": "No admission exists for a red. A red prevents a release, never a commit". Only under option (a) of C-1. After: the page says commit create refuses one thing a compile finds, a package this commit's own tree stops compiling, and still refuses nothing a test, lint or generated-file check found, nor a break the parent already had.
+- `docs/contributing/committing.md`, "After the script runs": "GitHub CI runs it in the verify workflow on the pushed commit, and no session". Under options (a) and (b) of C-1. After: the repo-wide compile is still CI's, and commit create compiles the packages the commit reaches.
+- `docs/architecture/testing/verify-freshness-scope.md`, "Native stage execution": "runs the stage as its own le process: on Linux the running image itself (`/proc/self/exe`)". After: a run that judges a commit starts its stages from the le built from that commit's inputs, and that image stays the same for the whole run.
+- `docs/architecture/testing/test-health.md`, "The floors": "The ratchet scans the WORKING TREE, so an inert test is caught by the". After: inside a verify run the ratchet scans the snapshot the run judges, and an unnamed uncommitted test is listed as left out.
+- `docs/architecture/testing/tracked-build-gate.md`, its opening paragraph, which no derived row covers: "Every other build and test target in this repository compiles the WORKING TREE". After: the labs, verify and discrimination compile a snapshot, and the page names what still compiles the working tree (a session's own scoped test runs).
+
+### Choices for Thomas
+
+| # | Choice | Options | Decision |
+|---|--------|---------|----------|
+| C-1 | What commit create does when the commit's own tree stops a package compiling (AC-2). Today it compiles nothing, and the owner rule says no gate refuses a commit for a red, "whether or not the commit caused it". The rule also lets stand a refusal "that judges what the commit itself adds", and `ai/rules/git-safety.md` already says the committed snapshot MUST include its dependencies | (a) recommended: compile the packages the commit reaches and refuse only a break this commit introduces; a break the parent already had is reported. This departs from two statements of `committing.md` and adds a compile to every Go commit. (b) compile and report the break in the create answer, never refuse: no departure from the rule, but `main` still breaks when the answer is not read. (c) no compile at commit create: the committed-tree compile stays CI's alone, and AC-2 leaves this spec | |
+| C-2 | What `./le` does while HEAD's build is not finished (AC-5). The design approved on 2026-10-25 runs the newest build and makes no caller wait; the 2026-11-28 journal row is the cost: three commands in one day answered from the previous build with no line saying so | (a) recommended: run the newest build as today and write one stderr line naming the build run and the commit building, plus a launcher word that waits for HEAD's build for the caller who needs the new code. (b) wait for HEAD's build on every call: always current, but every session stalls for the length of a le build after each commit. (c) refuse until HEAD's build lands, the original AC-5: the same stall, and the hooks refuse with it | |
+| C-3 | Whether this spec stays one spec. It names 15 directories, owes a verdict on 75 design pages and 23 decision rows, and owns 85 journal rows; the rule is that a spec whose edits need many doors is split into narrower child specs | (a) recommended: split by face into four children, each with its own rows: the snapshot builder with labs, verify and discrimination (AC-1, AC-3, AC-4, AC-9); commit create (AC-2, AC-11); artifact keys (AC-7); the launcher line and the shared-file locks (AC-5, AC-6, AC-8). This spec stays as their umbrella with AC-10. (b) keep one spec and implement it in those four phases | |
 
 ## Implementation Steps
 1. Extract the private-index snapshot from `internal/le/commit` into `internal/le/snapshot`; give it a typed result.
@@ -197,7 +382,7 @@ AC-8 holds no weakening ledger: `spec-weakening-approval-lives-in-the-commit` re
 3. Add the compile check over the commit's snapshot to `./le commit create`; make the source gates read the snapshot blobs.
 4. Run verify stages with the commit's own le; stamp and check the failure index's tree id.
 5. Derive cache keys from declared inputs; add locks and atomic writes to the shared files.
-6. Change the launcher's staleness to a source digest (after A-3 is decided).
+6. Add the launcher's line for a build older than HEAD (after C-2 is decided); the input key already is the source digest.
 7. Re-check every owned row.
 
 ### Failure Routing
@@ -213,7 +398,7 @@ AC-8 holds no weakening ledger: `spec-weakening-approval-lives-in-the-commit` re
 | Decision | Alternatives Considered | Rationale |
 |----------|------------------------|-----------|
 | HEAD plus named paths, as a git tree | copy the working tree; a worktree per session | a tree id is immutable and cheap; the owner rule forbids a worktree per session for development, and a snapshot is a build input, not a place to edit |
-| compile in commit create | rely on verify afterwards | the rows show `main` broken for hours between the commit and the next verify |
+| compile in commit create: not decided, choice C-1 | rely on CI's compile of the pushed commit | the rows show `main` broken for hours between the commit and the next verify; the owner rule that no gate refuses a commit for a red postdates this spec and decides against a plain refusal, so the question goes to Thomas |
 | keys from declared inputs | hand-listed key paths | the nightly key drifted from `kernelCacheVariantFor` exactly that way |
 
 ## Known Limitations
@@ -338,4 +523,4 @@ Another agent closes these in the journal; this spec does not edit `plan/journal
 - [ ] Tests FAIL before the change
 - [ ] Tests PASS after it
 - [ ] `./le test unit` over `internal/le/snapshot`, `internal/le/commit`, `internal/le/verify/...`, `internal/le/test/weakened`, under `./le job run`
-- [ ] `./le verify current` over the final commit, by the main thread or a fresh agent
+- [ ] GitHub CI's verify run over the pushed commits, cited as the whole-tree evidence; no agent runs `./le verify` (`ai/META-DECISIONS.md`, "Ze is pre-release")
