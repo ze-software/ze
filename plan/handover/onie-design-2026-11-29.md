@@ -35,7 +35,7 @@ where the judge ran; the Mac's are not on the server.
 ## Answered after the stop
 
 - The citation rule: a spec cites a decision row by page and row and the tooling compares the text (committed in ai/META-DECISIONS.md, f0094d60b3). Owed next: change ./le spec design check and the documents derivation so a cited row is compared with the page instead of requiring its text quoted, then shorten the specs' Design documents tables.
-- The pure-Go exception (C-27 of spec-onie-3): yes. Written into the onie-installer.md "The ONIE installer is pure Go" decision row (the page is untracked, so the row is not yet at HEAD). Owed: spec-onie-3 records C-27 as decided and its departs row becomes agrees with the widened row; this re-opens its approval.
+- The pure-Go exception (C-27 of spec-onie-3): yes. Written into the onie-installer.md "The ONIE installer is pure Go" decision row (the page is untracked, so the row is not yet at HEAD). Thomas (voice-transcribed): "But do not update the spec": no spec is edited for these answers until he says so; when he does, spec-onie-3 records C-27 as decided and its departs row becomes agrees with the widened row, which re-opens its approval.
 
 ## Questions for Thomas, one at a time, in this order
 
