@@ -88,25 +88,18 @@ This spec no longer plans the following, and builds on them (Depends):
 | `subevents` payloads gain `BaselineCounters`, `CallingStationID` and `Cause`, filled by `subscriberBridge` and `pppoe.Subsystem` | The same three fields, both producers, in the commit that moves `acct.go` | AC-27, R-14, Files to Modify (`subscriber/events/events.go`, `subscriber_bridge.go`, `pppoe/subsystem.go`) |
 | `authradius` subscribes to `subevents` alone, keyed by `{accessType, birth, subscriberID}` | `acct.go` on `subevents` alone, keyed by canonical `SubscriberID` | D-2, Consumer migration map |
 | New `subscriber/counters.go` seam (`RegisterCounterCapturer`, `CaptureSessionCounters`) and `pppoe/capture.go` | A counter source each transport registers in `subscriber/handler_registry.go` by access type: L2TP over `CaptureSession`, PPPoE over the `ppp.NetworkCounterReceipt` its subsystem captures in `onSessionIPAssigned`. A capture error refuses the assignment under `doctor-internal-defect` | AC-24, AC-30, Files to Modify (`handler_registry.go`, `session_capture.go`, `pppoe/subsystem.go`) |
-| AC-2 and AC-3: PPPoE Interim-Update counters from the original unit, Gigawords above 2^32 | All six counter attributes, Gigawords included, from the registered PPPoE source, measured from the network's baseline | AC-24 |
+| AC-2 and AC-3: PPPoE Interim-Update counters from the original unit, Gigawords above 2^32 | All six counter attributes, Gigawords included, from the registered PPPoE source, measured from the network's baseline | AC-24, AC-32 |
+| A PPPoE Gigaword-boundary unit test (`bytes >> 32` into `Acct-Input-Gigawords` / `Acct-Output-Gigawords`, remainder octets, Gigawords omitted below 2^32, Interim-Update and Stop only) | Counts of 2^32 - 1, 2^32 and 3 x 2^32 + 7 above the baseline give octets modulo 2^32 and Gigawords none, 1 and 3 on Interim-Update and Stop; a Start carries none; a baseline above 2^32 counts wraps from the baseline | AC-32, TDD Test Plan (`TestAcctPPPoEGigawordBoundary`, `TestAcctPPPoEStartCarriesNoGigawords`) |
+| The PPPoE proof of RFC 2869 Sections 5.1 and 5.2 (Gigawords) in `rfc/short/rfc2869.md`, with its discrimination record | RFC2869-x-2 and RFC2869-5.2-1 gain the PPPoE tags of the two Gigaword tests, each with its `./le rfc record` discrimination record | AC-32, Phase 8, Files to Modify (`rfc/short/rfc2869.md`), RFC Documentation (RFC 2869 Sections 5.1 & 5.2) |
 | AC-4 (most of it): the Stop's pre-close terminal counters, and the causes User Request (PADT, LCP Terminate), Lost Carrier (echo), Idle Timeout (no-NCP bound), NAS Request (`Driver.StopSession`), NAS Error | The Stop reads the receipt's terminal sample after the session is gone; AC-27 names those causes, and the no-NCP bound's Idle Timeout comes from PPP's `EventSessionDown.Cause`. `handlePADT` records User Request on the admission | AC-24, AC-27, R-15, AC-17 |
 | AC-6 (accounting half): L2TP records unchanged | The L2TP Calling Number, baseline and cause are unchanged; L2TP labels and findings are unchanged | AC-27, AC-28 |
 | AC-7 (most of it): omit all six attributes on a failed or missing reading, log and raise `doctor-radius-accounting-counters` under a `pppoe:` subject | Omitted as for L2TP today; the PPPoE finding is named `pppoe:<interface>-<pppoe-session-id> <acct-session-id>`; the doctor description names `ze show pppoe session id` | AC-24, AC-28, Files to Modify (`acct_health.go`, `register_acct_doctor.go`) |
-| AC-9 (accounting half): no cross-attribution between equal numeric L2TP and PPPoE ids | Accounting records keyed by canonical `SubscriberID`. Its collision proof AC-11 covers metadata only, and its Phase 3 isolation check covers driver, pool and metadata; no accounting-stream collision test is named (see below) | D-2 |
+| AC-9 (accounting half): no cross-attribution between equal numeric L2TP and PPPoE ids | Accounting records keyed by canonical `SubscriberID`. An L2TP `(tid=5, sid=1)` and a PPPoE `(ifindex=5, sid=1)` session accounting at once each keep their own Start, Interim-Updates, Stop, counters, Calling-Station-Id, Class and cause, and ending one leaves the other's records running | D-2, AC-33, TDD Test Plan (`TestAcctEqualNumericLabelsNeverCrossAttribute`) |
 | `test/pppoe/pppoe-accounting.ci` (accounting part) and interop scenario `radius-accounting-pppoe` | `test/pppoe/accounting-lifecycle.ci` and the `pppoe-accounting-freeradius` scenario (accel-ppp + FreeRADIUS) | Functional Tests, Interop Tests |
 | RFC 2866 PPPoE accounting proof in `rfc/short/rfc2866.md` | The tagged PPPoE accounting tests and the RFC 2866 rows they prove | RFC Documentation |
 | Page edits: the gap note "PPPoE accounting is not connected to subscriber events." in `subscriber-session-model.md`; the PPPoE accounting paragraphs of `docs/guide/l2tp.md`; the PPPoE accounting examples of `docs/guide/pppoe.md`; `docs/guide/plugins.md`, `docs/plugin-overview.md`, `docs/comparison.md` and the `features/` entry for PPPoE accounting | Updated for PPPoE accounting on `subevents` and the PPPoE counter source | Files to Modify (`subscriber-session-model.md`, `docs/guide/l2tp.md`), Documentation Update Checklist rows 1, 5, 11, 15, 17 |
-
-Moved with the behavior, but not yet named in `spec-lifecycle-invariants`: its
-Task claims every PPPoE accounting criterion as D-2's, so these are its owner's
-to add there, and this spec does not build them twice.
-
-| Obligation this spec carried | What `spec-lifecycle-invariants` names today |
-|------------------------------|-----------------------------------------------|
-| A PPPoE Gigaword-boundary unit test (`bytes >> 32` into `Acct-Input-Gigawords` / `Acct-Output-Gigawords`, remainder octets, Gigawords omitted below 2^32, Interim-Update and Stop only) | AC-24 names the Gigaword attributes; no test of the boundary |
-| The PPPoE proof of RFC 2869 Sections 5.1 and 5.2 (Gigawords) in `rfc/short/rfc2869.md`, with its discrimination record | Its `rfc2869.md` work covers RFC2869-5.17-1 (NAS-Port, NAS-Port-Id) only |
-| An accounting-stream collision test: L2TP `(tid=5, sid=1)` and PPPoE `(ifindex=5, sid=1)` live at once keep isolated Start, Interim, Stop, counters and teardowns | AC-11 and Phase 3 cover metadata, driver and pool |
-| The accounting-subscription text of `docs/research/l2tpv2-ze-integration.md` (`l2tp-auth-radius` on `subevents` for both access types) | Its edits of that page cover `6.3 l2tp-shaper (traffic shaping)` and `11.3 PPP session ownership` only |
+| The accounting-subscription text of `docs/research/l2tpv2-ze-integration.md` (`l2tp-auth-radius` on `subevents` for both access types) | `6.4 l2tp-stats (telemetry)` (the RADIUS accounting bullet), the `session-up` and `session-down` consumer cells of `7.2 Event types`, and the accounting steps of `8.3` and `8.4` name `l2tp-auth-radius` on the `subscriber` session events for L2TP and PPPoE | Files to Modify (`docs/research/l2tpv2-ze-integration.md`), Design documents, Documents departed from item 5 |
+| Journal row `lifetime-ends-before-its-last-reader.md` 2026-10-28 (`Driver.StopSession` closes pppN before session-down reaches the counter reader) | The PPPoE Stop reads the `ppp.NetworkCounterReceipt` terminal sample; the row closes when AC-24's tests land | AC-24, Owned journal rows |
 
 Not moved to `spec-lifecycle-invariants`, and not here either: the accounting
 counters of a PPPoE session on the VPP data plane, read from the VPP session
@@ -504,7 +497,6 @@ none
 
 | Class file | Date | Surface (short) |
 |------------|------|-----------------|
-| `lifetime-ends-before-its-last-reader.md` | 2026-10-28 | `Driver.StopSession` closes pppN before session-down reaches the counter reader. Fixed by `spec-lifecycle-invariants` AC-24 (the PPPoE Stop reads the receipt's terminal sample); listed here until that spec's own table lists it |
 
 ## Key Design Decisions
 | Decision | Alternatives Considered | Rationale |
@@ -569,5 +561,5 @@ constraints, message ordering, and every MUST/MUST NOT.
 - [ ] Append `plan/templates/TEMPLATE-CLOSURE.md` and complete every section in it
 - [ ] `/ze-review` gate clean, recorded via `internal/le/spec/review.go`
 - [ ] Any lesson routed to its governing surface under `ai/rules/planning.md`; no lesson artifact created merely for closure
-- [ ] **Commit A:** code + tests + docs + edited spec (+ the journal row resolution in `plan/journal/lifetime-ends-before-its-last-reader.md` if it is still owned here)
+- [ ] **Commit A:** code + tests + docs + edited spec
 - [ ] **Commit B:** `remove plan/post-release/features/spec-pppoe-subscribers-produce-no-accounting-or-telemetry.md` only, in the same `./le commit create` script (commit A preserves the spec in history)
