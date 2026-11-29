@@ -6,7 +6,7 @@ Continues plan/handover/2026-11-29-first-release-bgp-bmp-4.md; items keep its nu
 
 | # | Decision | Recommendation |
 |---|----------|----------------|
-| S | Does a written plugin (an endpoint under bus) that refuses its config or fails its handshake at boot stop ze start? The 2026-11-26 ruling (plan/records/ruling-ze-always-starts.md: "No service's configuration makes ze start exit") says no; choice A of 2026-11-28 (plan/records/ruling-optional-plugin-boot-failure.md: "A block the config writes that fails still stops ze") says yes. Code stops ze since bc532d7502 (startup.go runPluginStartup, recordStartupFailure on the explicit phase). test/plugin/bmp-locrib-external-refuses.ci is red until decided. Put to him in session 5, unanswered | Ze always starts: drop and report the plugin unless it declares fatal; narrow choice A's record and process-protocol row |
+| S | Settled 2026-11-29 (435dec1a03, plan/records/ruling-essential-services-hold-boot.md): interfaces, firewall, FIB, RIB, IGPs and BGP hold the boot; every other service is additional and is left out and reported. Still open with him: whether static routes and the BGP policy plugins (RPKI, prefix and AS-path filters) are essential | Ask him |
 | W3 | Relocation exception after "no section is exempt" in ai/META-DECISIONS.md (text in session 4 handover) | Accept as written |
 | 5a, R, Q, D | Unchanged from session 4 | As in session 4 |
 | 6b design | Approve the departure of plan/release/fixes/spec-bmp-locrib-dump-end-of-rib-before-routes.md from docs/architecture/core-design.md "Redistribute Late-Join Replay" (per-collector dump token, End-of-RIB only after replay-complete, idle reset). Needs a clean design judge first, then presentation by the main session | Approve after judge |
@@ -38,7 +38,7 @@ Item 3 follow-up: logged docker create peaked at 49.8 s and start at 6.8 s, then
 
 ## Open
 
-1. Decision S, then fix bmp-locrib-external-refuses (or the code) accordingly.
+1. Implement ruling S: each plugin declares essential-at-boot in its registration (extend the FatalOnConfigError/failure-policy mechanism, no central list); runPluginStartup stops ze only for an essential plugin's failure and drops and reports an additional one; update the process-protocol and route-selection Design decisions rows, DESIGN-HISTORY row 996, the plugin-infra door, docs/guide/plugins.md "When a Plugin Fails", and both earlier ruling records; add a unit test at runPluginStartup level per class. bmp-locrib-external-refuses then passes as written (BMP is additional).
 2. 6a (bmp-late-attach-and-forked, depends on 6b), 6c (bmp-sflow-export-rfc-defects, needs design approval), 6d remaining ACs (AC-5 done in the BMP sender commit; mark it in the spec).
 3. TestIncomingPrivateOpenKeepsSelectedGeneration: owed -count=20 run, then a judged fix.
 4. spec-doctor-coverage-7-bgp-plugins owned-rows line for help-text-describes-superseded-behaviour 2026-11-10 is now fixed and can be removed (needs that spec's doors).
