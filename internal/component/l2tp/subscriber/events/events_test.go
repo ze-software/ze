@@ -113,3 +113,35 @@ func TestSessionRateChangeEmitSubscribe(t *testing.T) {
 		t.Fatalf("download rate: got %d, want 100000000", received.DownloadRate)
 	}
 }
+
+// VALIDATES: the subscriber namespace carries a CoS profile change under the
+// canonical subscriber ID, so the CoS owner can read it for either transport.
+// PREVENTS: a CoA-Request for a PPPoE session whose CoS change reaches no
+// subscriber topic, because only the L2TP namespace registered one.
+func TestSessionCoSChangeEmitSubscribe(t *testing.T) {
+	bus := newTestBus()
+	var received *SessionCoSChangePayload
+
+	SessionCoSChange.Subscribe(bus, func(p *SessionCoSChangePayload) {
+		received = p
+	})
+
+	payload := &SessionCoSChangePayload{
+		SessionID:       "pppoe-3-7",
+		AccessInterface: "veth-bng",
+		ProfileName:     "gold",
+	}
+	if _, err := SessionCoSChange.Emit(bus, payload); err != nil {
+		t.Fatalf("emit: %v", err)
+	}
+
+	if received == nil {
+		t.Fatal("subscriber did not receive event")
+	}
+	if *received != *payload {
+		t.Fatalf("payload: got %+v, want %+v", *received, *payload)
+	}
+	if SessionCoSChangeEvent != "session-cos-change" {
+		t.Fatalf("event type: got %q, want %q", SessionCoSChangeEvent, "session-cos-change")
+	}
+}

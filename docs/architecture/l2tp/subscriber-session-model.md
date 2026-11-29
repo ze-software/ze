@@ -8,8 +8,8 @@ were invisible to downstream plugins and to the show commands.
 
 <!-- source: internal/component/l2tp/subscriber/session.go -- Session, AccessType -->
 <!-- source: internal/component/l2tp/subscriber/registry.go -- Registry, Add, Remove, All, ByAccessType, LookupByAcctSessionID -->
-<!-- source: internal/component/l2tp/subscriber/handler_registry.go -- AuthPriority, RegisterAuthHandler, UnregisterAuthHandler, GetAuthHandler, RegisterPoolHandler, RegisterShaperHandler -->
-<!-- source: internal/component/l2tp/subscriber/events/events.go -- the subscriber event namespace -->
+<!-- source: internal/component/l2tp/subscriber/handler_registry.go -- AuthPriority, RegisterAuthHandler, UnregisterAuthHandler, GetAuthHandler, RegisterPoolHandler, RegisterShaperHandler, CounterSource, CounterCapture, RegisterCounterSource, GetCounterSource, DisconnectHandler, RegisterDisconnectHandler, GetDisconnectHandler -->
+<!-- source: internal/component/l2tp/subscriber/events/events.go -- the subscriber event namespace, SessionCoSChange -->
 <!-- source: internal/component/l2tp/subscriber_bridge.go -- subscriberBridge, onSessionUp, onSessionDown, onSessionIPAssigned -->
 
 ## Decisions
@@ -33,6 +33,26 @@ in `init()`), regardless of registration or reload timing. Unregistering
 snapshotting or restoring a prior closure, and `GetAuthHandler()` returns `nil`
 when no priority slot is populated. `AuthPriorityUnspecified` (0) is rejected
 with a `BUG` panic on registration.
+
+**A registry both transports fill is keyed by access type.** The pool and
+shaper slots hold one handler each, and the last registration wins. A
+registry that L2TP and PPPoE each fill for their own sessions cannot work that
+way: link order would decide which transport's handler answers for both. The
+accounting counter source (`RegisterCounterSource`, `GetCounterSource`) and
+the Disconnect-Request teardown (`RegisterDisconnectHandler`,
+`GetDisconnectHandler`) are therefore maps keyed by `subscriber.AccessType`.
+A lookup for an access type that registered nothing answers false: the
+caller treats that session's counters as unreadable, never as zero, and a
+Disconnect-Request for it keeps the caller's own teardown route. A counter
+source binds a `CounterCapture` for one session's network lifetime, whose
+`Counters` gives the live reading and whose `TerminalCounters` gives the
+sample PPP took when that network ended. An empty access type at registration
+is a Ze defect and panics with `BUG`.
+
+**The subscriber namespace carries CoS changes.** `subevents.SessionCoSChange`
+names the session by its canonical subscriber ID, with the access interface
+and the profile name, and carries no L2TP birth or numeric labels, so the CoS
+owner can read a CoA's profile change for a session of either transport.
 
 **Prefix handlers stay L2TP-scoped.** The prefix request and result types carry
 a tunnel-id and session-id tuple that is specific to L2TP. Generalization waits

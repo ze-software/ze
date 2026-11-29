@@ -16,6 +16,9 @@ import (
 // withdraws the network lifetime on EventLCPDown and ends the transport on
 // EventSessionDown. EventSessionIPAssigned carries each completed NCP;
 // EventSessionUp follows completion of every enabled NCP.
+// EventSessionParamsChanged reports an established session whose LCP
+// renegotiation reopened every enabled NCP; the transport handles it in place
+// and publishes nothing for it.
 //
 // Implementations are restricted to the types in this file via the
 // unexported isPPPEvent method.
@@ -130,6 +133,28 @@ type EventSessionUp struct {
 }
 
 func (EventSessionUp) isPPPEvent() {}
+
+// EventSessionParamsChanged takes the place of a second EventSessionUp: it
+// is emitted when an established session's LCP renegotiation has reopened
+// LCP and every enabled NCP and pppN carries the renegotiated parameters
+// again. The session it reports is the one EventSessionUp already announced,
+// with its identity, addresses and network lifetime kept. It is a PPP driver
+// event for the owning transport alone: the transport updates its own session
+// record (the pppN MTU) and publishes nothing on the bus, because no
+// subscriber-level fact changed. It needs no acknowledgment.
+type EventSessionParamsChanged struct {
+	Birth        subscriberid.L2TPBirth `json:",omitzero"`
+	SubscriberID string                 `json:",omitempty"`
+	// Control identifies this exact admitted worker; numeric fields are labels.
+	Control   SessionControl
+	TunnelID  uint16
+	SessionID uint16
+	// MTU is the IP MTU configured on pppN after the renegotiation, under the
+	// same rule as EventSessionUp.MTU.
+	MTU uint16
+}
+
+func (EventSessionParamsChanged) isPPPEvent() {}
 
 // EventSessionIPAssigned is emitted after one NCP (IPCP or IPv6CP)
 // has successfully completed negotiation and ze has either programmed
@@ -325,6 +350,11 @@ func (session *pppSession) bindEventControl(event Event) Event {
 		value.Control = session.control
 		return value
 	case EventSessionUp:
+		value.Birth = session.l2tpBirth
+		value.SubscriberID = session.subscriberID
+		value.Control = session.control
+		return value
+	case EventSessionParamsChanged:
 		value.Birth = session.l2tpBirth
 		value.SubscriberID = session.subscriberID
 		value.Control = session.control

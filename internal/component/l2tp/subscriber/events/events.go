@@ -18,6 +18,7 @@ const (
 	SessionIPAssignedEvent = "session-ip-assigned"
 	SessionIPReleasedEvent = "session-ip-released"
 	SessionRateChangeEvent = "session-rate-change"
+	SessionCoSChangeEvent  = "session-cos-change"
 	SessionAuthResultEvent = "session-auth-result"
 )
 
@@ -77,6 +78,20 @@ type SessionRateChangePayload struct {
 	UploadRate   uint64
 }
 
+// SessionCoSChangePayload names the CoS profile a CoA-Request assigned to one
+// subscriber session, on either transport. SessionID is the canonical
+// subscriber ID, the key the CoS owner records the session under; it is the
+// one name both transports always carry, because the owner holds no record of
+// a session whose Access-Accept carried no CoS profile. AccessInterface is the
+// access interface the profile is applied to, which the owner compares with
+// the interface it recorded. Unlike l2tpevents.SessionCoSChangePayload it
+// carries no L2TP birth and no numeric labels.
+type SessionCoSChangePayload struct {
+	SessionID       string
+	AccessInterface string
+	ProfileName     string
+}
+
 type SessionAuthResultPayload struct {
 	SessionID  string
 	AccessType subscriber.AccessType
@@ -90,4 +105,5 @@ var SessionDown = events.Register[*SessionDownPayload](Namespace, SessionDownEve
 var SessionIPAssigned = events.Register[*SessionIPAssignedPayload](Namespace, SessionIPAssignedEvent)
 var SessionIPReleased = events.Register[*SessionIPReleasedPayload](Namespace, SessionIPReleasedEvent)
 var SessionRateChange = events.Register[*SessionRateChangePayload](Namespace, SessionRateChangeEvent)
+var SessionCoSChange = events.Register[*SessionCoSChangePayload](Namespace, SessionCoSChangeEvent)
 var SessionAuthResult = events.Register[*SessionAuthResultPayload](Namespace, SessionAuthResultEvent)

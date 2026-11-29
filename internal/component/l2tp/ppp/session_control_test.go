@@ -348,8 +348,8 @@ func TestLifecycleProducerStampsEveryAdmittedControl(t *testing.T) {
 	session := &pppSession{subscriberID: "opaque/emitter", sessStop: make(chan struct{})}
 	session.control = SessionControl{worker: session}
 	for _, event := range []Event{
-		EventLCPUp{}, EventLCPDown{}, EventSessionUp{},
-		EventSessionIPAssigned{}, EventSessionDown{}, EventEchoRTT{},
+		EventLCPUp{}, EventLCPDown{}, EventSessionUp{}, EventSessionParamsChanged{},
+		EventSessionIPAssigned{}, EventSessionIPReleased{}, EventSessionDown{}, EventEchoRTT{},
 	} {
 		bound := session.bindEventControl(event)
 		var control SessionControl
@@ -359,6 +359,10 @@ func TestLifecycleProducerStampsEveryAdmittedControl(t *testing.T) {
 		case EventLCPDown:
 			control = value.Control
 		case EventSessionUp:
+			control = value.Control
+		case EventSessionParamsChanged:
+			control = value.Control
+		case EventSessionIPReleased:
 			control = value.Control
 		case EventSessionIPAssigned:
 			control = value.Control
