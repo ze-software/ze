@@ -494,8 +494,13 @@ runner-owned `$PORT` as their fixture argument.
 and passes it through `envTestBGPPort`; it does not derive a port from the PID.
 The runner MUST retain the lease until the fixture process exits, and these
 fixture callers MUST stop and reap their daemon before returning, so ownership
-outlasts the daemon's socket use.
+outlasts the daemon's socket use. The alias collision and invalid answer-shape
+cases use the same lease for two launches. They first require the invalid
+declaration to exit with code 1 before readiness. They then start with a valid
+provider and require its replacement to fail on `request plugin restart`
+while the daemon still serves its command catalog.
 <!-- source: internal/test/fixture/plugin_fixture_11_alias.go -- startFixtureDaemon, aliasDriver, fixtureDaemon.stop -->
+<!-- source: internal/test/fixture/plugin_fixture_11_alias.go -- runRefusedAliasRestart -->
 <!-- source: internal/test/fixture/plugin_fixture_command_catalog.go -- commandCatalogPluginShape -->
 <!-- source: internal/test/fixture/config_archive_prune_fixture.go -- configArchivePrune -->
 <!-- source: internal/test/fixture/ui_fixture_local_command_ssh.go -- localCommandDaemonSSH -->
@@ -1105,12 +1110,19 @@ response over TCP, including the expected VRP and End of Data. Without the
 binary argument the test skips; that skip is not native execution evidence.
 This harness proof does not replace the functional BGP route assertions.
 
-The runner prepends a shim directory to every child's PATH. It holds `ze` and
-`le` as symlinks to the two binaries above, and nothing else. So
+The generic and parse runners give children a PATH that starts with a private
+shim directory, followed by the directory containing the selected `ze` and
+the inherited PATH. The shims link `ze` and `le` to the two binaries above. So
 `exec.LookPath`, `exec.Command("ze", ...)`, and a plugin `run` string that
 starts `le mock engine-steps` name the binaries this run uses. The shim exists
 because a cross-compiled binary carries its target in the file name. One
 directory holding two architectures once gave the QEMU guest the host's `ze`.
+The parse runner installs its links once per run for both explicit commands
+and implicit config validation. If it cannot prepare the links, each admitted
+case fails before its first child starts.
+<!-- source: internal/test/runner/parsing.go -- parsingRunner.Run, commandEnv, runLegacyTest, runOneCommand -->
+<!-- source: internal/test/runner/runner.go -- linkTestBinaries, testBinaryPathEnv -->
+<!-- test: internal/test/runner/parsing_test.go TestParseChildrenUseSelectedBinaries, TestParseBinarySetupFailureReachesTest -->
 
 No child environment carries `ZE_LE_BUILD_NAME`: a child reached through the
 `le` link is not the named build file, and `refuseWrongBuildName` would refuse
@@ -1141,8 +1153,9 @@ the run never made. `ZE_REPO_ROOT` names the source tree, and it is for reading
 TRACKED repository content: a golden config, a fixture input.
 
 The native `le` binary follows that rule too, and `nativeLEBinary` is the one
-helper that answers it. `./le test functional` builds `ze`, `ze-stripped` and
-`le` from the tree under test into every isolated set, runs each suite as
+helper that answers it. Each isolated host set for `./le test functional`
+contains the test daemons (`ze`, `ze-stripped`, `ze-stripped-flow` and
+`ze-upgrade`) and the `le` built from the same tree. The launcher runs each suite as
 `<set>/le test <suite>` with `LE_TEST_NO_BUILD=1` and `ZE_BIN`, and the fixture
 finds that `le` by bare name on the same PATH. Reading
 `$ZE_REPO_ROOT/bin/le` instead is what made 20 `ui` cases fail in every fresh
@@ -1155,6 +1168,13 @@ worktree and pass in a checkout where a developer had built one
 <!-- source: internal/test/fixture/fixture.go -- nativeLEBinary -->
 <!-- source: internal/le/test/functional/binaries.go -- buildCommands, Prepare -->
 <!-- source: internal/test/runner/runner_exec_util.go -- zeRepoRootEnv -->
+
+When a host `.ci` case in `le feature run` needs a different build-tag set,
+the recorder builds the variant in a fresh directory, even for a canonical or
+named run. It invokes that directory's `le` with the variant's environment.
+<!-- source: internal/le/test/functional/binaries.go -- PrepareVariant, prepareHostSet -->
+<!-- source: internal/le/feature/recordrun.go -- repoRunner.run -->
+<!-- source: internal/le/feature/recordrun_buildtags.go -- repoRunner.caseSet -->
 
 ## Scratch roots
 

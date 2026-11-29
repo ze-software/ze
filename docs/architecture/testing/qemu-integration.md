@@ -218,7 +218,12 @@ as `./le test qemu guest-binaries` answers them:
 ./le test qemu docker-lab kernel "<runtime-tree>/vmlinuz" harness timeout 1800s \
   command 'ZE_BIN=tmp/qemu/linux-<arch>/bin/ze ZE_STRIPPED_BIN=tmp/qemu/linux-<arch>/bin/ze-stripped ZE_STRIPPED_FLOW_BIN=tmp/qemu/linux-<arch>/bin/ze-stripped-flow tmp/qemu/linux-<arch>/le test qemu all test test/plugin/<test-name>.ci'
 ```
-<!-- source: internal/le/test/qemu/onetest.go -- OneCICommand -->
+
+This example uses the default guest set. When recording a feature case,
+`le feature run` supplies the case's binary directory and its prepared guest
+`le` to the same command.
+<!-- source: internal/le/test/qemu/onetest.go -- OneCICommand, OneCICommandWith -->
+<!-- source: internal/le/test/qemu/guestbin.go -- GuestBinaryEnvironment -->
 <!-- source: internal/le/feature/recordrun.go -- repoRunner.runInGuest -->
 <!-- source: internal/le/rfc/discriminate_guest.go -- observationRunner.guestCIArgv -->
 
@@ -1035,12 +1040,18 @@ unchanged.
 <!-- source: internal/le/test/qemu/guestle.go -- BuildGuestLeAt -->
 <!-- test: internal/le/test/qemu/dockerlab_harness_test.go TestDockerLabHarnessTakesTheCallersBuild, TestDockerLabHarnessActionPreparesTheGuest -->
 
-`le feature run` reuses its prepared guest le and kernel/image pair
-(`docs/contributing/feature-maturity.md`). `le rfc record` forwards the selected
+`le feature run` prepares the guest binary sets its cases require before the
+first case runs. Each boot uses the same guest le, kernel and image. The case's
+`needs-build-tag` declarations determine which directory supplies `ZE_BIN`,
+`ZE_STRIPPED_BIN` and `ZE_STRIPPED_FLOW_BIN` to that guest command. Cases whose
+tags already match use the normal guest binaries. See
+`docs/contributing/feature-maturity.md`. `le rfc record` forwards the selected
 kernel and optional image for Go units and guest `.ci` tests
 (`docs/contributing/rfc-conformance-gates.md`). Both callers use the carrier's
 kernel/image and own-system checks.
 <!-- source: internal/le/feature/recordrun.go -- repoRunner.runInGuest -->
+<!-- source: internal/le/feature/recordrun.go -- repoRunner.preflight -->
+<!-- source: internal/le/feature/recordrun_buildtags.go -- repoRunner.guestSet, repoRunner.caseSet -->
 <!-- source: internal/le/rfc/discriminate_guest.go -- observationRunner.guestRunArgv, observationRunner.guestCIArgv -->
 <!-- source: internal/le/test/qemu/dockerlab_command.go -- runDockerLabCommand, Run.dockerLabCommand -->
 

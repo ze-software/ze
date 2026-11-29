@@ -603,6 +603,14 @@ that consumer does not supply a selected DUT to this admission path.
 <!-- source: internal/test/runner/build_tags.go -- parseOptionNeedsBuildTag, dutBuildTags.admit, explicitDUTBuildTags -->
 <!-- source: internal/test/runner/record_parse_option.go -- ParseResourceOption -->
 
+When `./le feature run feature <id>` records a `.ci` case, it first chooses a
+host or guest from the case's Linux requirements. If the normal daemon lacks a
+required tag or includes one declared absent, feature run builds a matching
+binary set for that target. Cases requiring the same changes share the set.
+The suite still checks the selected daemon's embedded tags before running the case.
+<!-- source: internal/le/feature/recordrun_buildtags.go -- placeFeatureCI, repoRunner.caseSet -->
+<!-- test: internal/le/feature/recordrun_buildtags_test.go TestFeatureRunChoosesDUTFromCaseBuildTags -->
+
 #### Configuration inputs for peer AS derivation
 
 The derivation follows consumers, not filenames or configuration-looking text:
@@ -745,12 +753,13 @@ container can be root without it.
 An unreadable status file, malformed `CapEff`, or missing `CapEff` is an admission
 failure naming the probe cause, not evidence that capabilities are present or
 absent. Both `.ci` and `.et` discovery retain that failure before execution.
-`NeedsGuest` propagates it to feature and RFC placement callers instead of
-selecting a guest from an unknown host capability set. A valid capability set
+Feature and RFC placement both parse the file and propagate a probe failure
+before asking whether the case needs a guest. A valid capability set
 that lacks a declared bit still produces the documented capability skip.
 <!-- source: internal/test/runner/caps_linux.go -- probeCaps, probeCapsFile -->
 <!-- source: internal/test/runner/record_parse_option.go -- parseOptionNeedsLinux -->
 <!-- source: internal/test/runner/caps.go -- NeedsGuest -->
+<!-- source: internal/le/feature/recordrun_buildtags.go -- placeFeatureCI -->
 
 A `caps=` test does not run in the merge gate. `./le verify worktree` runs
 unprivileged, so the marker turns an opaque hang into an honest skip there, and
@@ -1450,6 +1459,14 @@ is refused at discovery. Until 2026-11-02 this suite parsed `exit=` and dropped
 it, so only the `expect=exit:code=` form was checked.
 <!-- source: internal/test/runner/parsing.go -- ciFileParser.parseCommand, ciFileParser.parseExitCode -->
 <!-- test: internal/test/runner/steparm_test.go TestParseSuiteHonoursCommandExit -->
+
+Parse-suite `cmd=` steps and implicit `ze config validate` both pass the
+suite's PATH to their children. A config that launches an external plugin
+with bare `le` therefore reaches the running harness even when the selected
+daemon has a target-specific filename. A case can override this PATH with
+`option=env:var=PATH:value=<directory>`.
+<!-- source: internal/test/runner/parsing.go -- parsingRunner.Run, commandEnv, runOneCommand, runLegacyTest -->
+<!-- test: internal/test/runner/parsing_test.go TestParseChildrenUseSelectedBinaries -->
 
 **Every assertion is scoped to one command**, as it is in the generic runner
 (above). This suite has always worked that way and the generic runner now does
