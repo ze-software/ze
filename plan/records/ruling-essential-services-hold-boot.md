@@ -28,5 +28,5 @@ Asked which services "the routing" covers, he answered: "FIB, RIB, IGP and BGP".
 Asked whether static routes and the BGP plugins that decide what BGP accepts or sends are essential, he answered, as voice-transcribed: "static routes: yes - RPKI: no, BGP filtering: yes".
 
 4. Static routes are essential.
-5. The BGP filters are essential: every `filter_*` plugin under `internal/component/bgp/plugins/`. A router that starts without the policy that limits what it accepts and sends is the same exposure as one without its firewall.
+5. The BGP filters are essential: every `filter_*` plugin under `internal/component/bgp/plugins/`, `filter_modify` and `filter_irr` included (he confirmed "yes include all plugins"). An IRR server that cannot be reached at boot is missing data, not a plugin that failed to start, so it does not hold the boot. A router that starts without the policy that limits what it accepts and sends is the same exposure as one without its firewall.
 6. RPKI is additional, with its decorator (`rpki`, `rpki_decorator`): BGP runs without route origin validation until it is fixed.
