@@ -87,9 +87,12 @@ bind could never succeed (see `docs/guide/configuration.md`, "Named Listeners").
 <!-- source: internal/component/config/listener.go -- dualStackPair -->
 
 Receiver startup installs all requested listeners or returns a configuration
-error without leaving a partial set. An explicit external BMP process follows
-its [plugin failure policy](plugins.md#when-a-plugin-fails); its failure does
-not always stop the daemon. A reload keeps unchanged listener sockets and their sessions.
+error without leaving a partial set. If a configured BMP receiver cannot bind
+a requested listener at boot, Ze exits with status 1. This also applies when
+the configured BMP process runs separately. Once the process is running, its
+[plugin failure policy](plugins.md#when-a-plugin-fails) determines what Ze
+does if it exits. A refused reload keeps the accepted configuration, listener
+sockets and sessions. A successful reload keeps unchanged sockets and their sessions.
 Closing a removed listener stops new connections; sessions it already accepted
 continue. If the kernel cannot bind a replacement while the old listener is
 active, such as an incompatible specific-address and wildcard pair on one
@@ -480,7 +483,10 @@ dump loop.
 Nothing that produces a BMP message writes to the collector socket. Each
 message is copied into that collector's transmit queue and written by the
 session's own goroutine, so an unresponsive collector costs the BGP RIB a
-memory copy rather than a blocking write.
+memory copy rather than a blocking write. The sender writes Initiation
+directly before making a new connection available to producers.
+<!-- source: internal/component/bgp/plugins/bmp/sender.go -- sendInitiation -->
+<!-- source: internal/component/bgp/plugins/bmp/sender_drain.go -- enqueueLocked, drainLoop -->
 
 The queue is bounded in bytes (256 MiB per collector, sized to absorb a full
 Loc-RIB dump). The bound is not what catches a collector that stops reading
@@ -498,9 +504,9 @@ is being abandoned rather than shut down -- logs a warning under
 collector's next connection gets a complete fresh session as described above.
 Messages are never silently dropped: either they are delivered, or the session
 that owed them is reset.
-
 <!-- source: internal/component/bgp/plugins/bmp/txqueue.go -- txQueueLimitBytes, txQueue.push -->
 <!-- source: internal/component/bgp/plugins/bmp/sender_drain.go -- enqueueLocked, drainLoop -->
+<!-- source: internal/component/bgp/plugins/bmp/error_report.go -- reportSenderWriteFailure -->
 
 <!-- source: internal/component/bgp/plugins/bmp/bmp_locrib.go -- RFC 9069 Loc-RIB monitoring -->
 <!-- source: internal/component/bgp/plugins/bmp/header.go -- PeerTypeLocRIB (Peer Type 3) -->
