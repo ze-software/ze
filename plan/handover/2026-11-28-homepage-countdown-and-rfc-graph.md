@@ -104,7 +104,7 @@ The strongest tier was out of quota (resets 3 December), so the three design age
 ### D3, RFC coverage history
 
 - The counter reads a directory tree (rfc/, tagged tests, production Go, workflows), plus today's compiled-in suite tables, so each day must be exported (export.Commit) and counted; that is a check and cannot run in the site build.
-- The recorded RFC data file the website ruling assumes does not exist: its spec is plan/post-release/engineering/spec-site-rfc-recorded-data.md (design, P3). The history belongs in that recording, cached per day commit and counting-rules identifier.
+- The recorded RFC data file the website ruling assumes does not exist: its spec is plan/release/validation/spec-site-rfc-recorded-data.md (design, P3). The history belongs in that recording, cached per day commit and counting-rules identifier.
 - Plot proven MUSTs per day with the two shares as a second panel, on the RFC compliance page; a homepage sparkline needs a ruling.
 
 ## Decisions waiting for Thomas
