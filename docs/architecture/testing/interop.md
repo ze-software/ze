@@ -1937,14 +1937,16 @@ check that only looked for the wanted grants would pass a container that also
 held `--cap-add ALL` or `--privileged`; comparing the whole set fails on any
 extra.
 
-`grantcheck.Parse` reads a `docker run` argv, or a lab peer's extra arguments,
+`grantcheck.Parse` reads a `docker create` or `docker run` argv (a detached
+lab container starts as `docker create --pull=never`, then `docker start`), or
+a lab peer's extra arguments,
 in every spelling Docker reads (`--flag value`, `--flag=value`, a short flag
 with its value joined or separate, combined short booleans). A flag that can
 widen what the container may do fills one list: capabilities, devices,
 security options, sysctls, host namespaces, networks, device cgroup rules,
 mounts, or other grants (`--user`, `--volumes-from`, `--runtime` and the like).
 `--privileged` counts in any spelling Docker reads as true. A flag classified
-as no grant (`--name`, `--env`, `--rm`...) is skipped. Every other flag is
+as no grant (`--name`, `--env`, `--rm`, `--pull`...) is skipped. Every other flag is
 unclassified, and `grantcheck.Problems` reports each one whatever the wanted
 set, so a flag nobody classified fails the check rather than passing unread:
 classifying it is an edit to `grantFlags` or `nonGrantFlags`. A leading

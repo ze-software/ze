@@ -1,7 +1,7 @@
 // Design: docs/architecture/testing/interop.md -- lab containers hold only what their daemons need
 //
-// Package grantcheck reads the privileges a `docker run` argv hands a
-// container, so a test can pin a lab container's grant set EXACTLY
+// Package grantcheck reads the privileges a `docker create` or `docker run`
+// argv hands a container, so a test can pin a lab container's grant set EXACTLY
 // (spec-lab-containers-least-privilege). A test that checks only that the
 // wanted grants are present passes a container that also runs with
 // --cap-add ALL, seccomp=unconfined or --privileged; comparing the whole set
@@ -108,6 +108,9 @@ func otherGrant(flag string) func(*Grants, string) {
 // nonGrantFlags lists every flag the lab argvs use that widens nothing, and
 // whether it takes a value. A flag missing from here and from grantFlags is
 // Unclassified, so classifying a new flag is a decision written here.
+// --pull is the policy for fetching the image the argv already names (a
+// detached container's create passes --pull=never): it decides where the
+// image comes from, never what the container may do.
 var nonGrantFlags = map[string]bool{
 	"--detach":      false,
 	"--entrypoint":  true,
@@ -118,6 +121,7 @@ var nonGrantFlags = map[string]bool{
 	"--label":       true,
 	"--name":        true,
 	"--platform":    true,
+	"--pull":        true,
 	"--rm":          false,
 	"--tty":         false,
 	"--workdir":     true,
@@ -134,8 +138,8 @@ var shortFlags = map[byte]string{
 	'w': "--workdir",
 }
 
-// dockerSubcommands are the positional words before a `docker run` argv's
-// flags. Any other positional is the image, and what follows it is the
+// dockerSubcommands are the positional words before a `docker create` or
+// `docker run` argv's flags: both verbs take the same container flags. Any other positional is the image, and what follows it is the
 // container's own command, which Parse does not read as docker flags.
 var dockerSubcommands = map[string]bool{"container": true, "create": true, "run": true}
 
@@ -257,7 +261,7 @@ func privilegedValue(value string) bool {
 
 // Parse answers the grants in argv, plus capabilities a lab peer declares
 // outside its argv (interoplab.PeerConfig.Capabilities). argv is a whole
-// `docker run` argv or a lab peer's extra arguments. Every spelling Docker
+// `docker create` or `docker run` argv, or a lab peer's extra arguments. Every spelling Docker
 // reads is read: `--flag value`, `--flag=value`, a short flag with its value
 // joined (`-v/:/host`, `-v=/:/host`) or separate, and combined short
 // booleans (`-it`). A leading docker executable (`docker`, `/usr/bin/docker`)

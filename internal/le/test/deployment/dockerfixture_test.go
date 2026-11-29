@@ -2,6 +2,7 @@ package testdeployment
 
 import (
 	"context"
+	"slices"
 	"testing"
 	"time"
 
@@ -29,14 +30,29 @@ func (r *argvRecorder) Run(ctx context.Context, command interoplab.ProcessComman
 	return r.answer(command.Arguments)
 }
 
-// detachedArgv answers the argv the wrapper renders for spec.
+// detachedArgv answers the argv the wrapper renders for spec: the `docker
+// create` that carries every flag of the container. RunDetached then runs it
+// with a bare `docker start <name>`, which carries no flag to judge, and that
+// is checked here so a flag moved onto the start cannot escape the caller's
+// privilege check.
 func detachedArgv(t *testing.T, spec interoplab.DetachedContainer) []string {
 	t.Helper()
 	recorder := &argvRecorder{}
 	if err := interoplab.NewFixtureDocker(recorder).RunDetached(t.Context(), spec); err != nil {
 		t.Fatalf("render %s: %v", spec.Name, err)
 	}
-	return recorder.commands[0]
+	if len(recorder.commands) < 2 {
+		t.Fatalf("render %s: recorded %v, want a docker create then a docker start", spec.Name, recorder.commands)
+	}
+	create := recorder.commands[0]
+	if len(create) < 2 || create[1] != "create" {
+		t.Fatalf("render %s: the first command is %v, want its docker create", spec.Name, create)
+	}
+	start := recorder.commands[len(recorder.commands)-1]
+	if !slices.Equal(start, []string{interoplab.DockerExecutable, "start", spec.Name}) {
+		t.Fatalf("render %s: the last command is %v, want docker start %s", spec.Name, start, spec.Name)
+	}
+	return create
 }
 
 // execArgv answers the argv the wrapper renders for spec.

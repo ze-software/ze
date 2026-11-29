@@ -142,9 +142,29 @@ func TestOwnerLabelsOnEveryCreate(t *testing.T) {
 		t.Fatalf("oneShotArguments: %v", err)
 	}
 
+	// runContainer makes its peer with `docker create` and runs it with
+	// `docker start` (createAndStart). The start makes nothing, so it carries
+	// no label and is not one of the creates; it is pinned instead to the one
+	// container the peer's create made, right after that create.
 	creates := make([][]string, 0, 5)
+	var starts [][]string
 	for _, command := range runner.commands {
+		if len(command.Arguments) > 1 && command.Arguments[1] == dockerStartVerb {
+			starts = append(starts, command.Arguments)
+			continue
+		}
 		creates = append(creates, command.Arguments)
+	}
+	peerStart := []string{DockerExecutable, dockerStartVerb, "lab-peer"}
+	if len(starts) != 1 || !slices.Equal(starts[0], peerStart) {
+		t.Fatalf("recorded starts %v, want exactly %v", starts, peerStart)
+	}
+	peerCreate := strings.Join(runner.commands[0].Arguments, " ")
+	if !strings.HasPrefix(peerCreate, "docker create --pull=never --name lab-peer ") {
+		t.Fatalf("the peer's first command is %q, want its docker create --pull=never", peerCreate)
+	}
+	if !slices.Equal(runner.commands[1].Arguments, peerStart) {
+		t.Fatalf("the peer's second command is %v, want %v after its create", runner.commands[1].Arguments, peerStart)
 	}
 	creates = append(creates, probe)
 	if len(creates) != 5 {

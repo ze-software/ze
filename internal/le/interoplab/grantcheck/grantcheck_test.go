@@ -159,6 +159,31 @@ func TestParseReadsPastTheExecutableAndRefusesAnOpeningWord(t *testing.T) {
 	}
 }
 
+// VALIDATES: a `docker create` argv, the way every detached lab container now
+// starts (create then start), is judged flag for flag as a `docker run` argv
+// is, and its --pull policy, in either spelling, is no grant.
+// PREVENTS: a create escaping the exact check because the parser only read the
+// run verb, and the create's --pull=never failing every privilege test as an
+// unclassified flag.
+func TestParseReadsACreateArgvAsARunArgv(t *testing.T) {
+	for _, verb := range []string{"create", "run"} {
+		for _, pull := range [][]string{{"--pull=never"}, {"--pull", "never"}} {
+			argv := append([]string{"docker", verb}, pull...)
+			argv = append(argv, "--name", "peer", "--privileged", "--cap-add", "SYS_ADMIN", "image", "--cap-add", "X")
+			got := Parse(nil, argv)
+			if !got.Privileged {
+				t.Errorf("%v read as unprivileged", argv)
+			}
+			if !slices.Equal(got.Capabilities, []string{"SYS_ADMIN"}) {
+				t.Errorf("%v: capabilities read as %v, want [SYS_ADMIN]", argv, got.Capabilities)
+			}
+			if len(got.Unclassified) != 0 {
+				t.Errorf("%v: unclassified %v", argv, got.Unclassified)
+			}
+		}
+	}
+}
+
 // VALIDATES: ParsePeer judges a read-only mount where its source really is:
 // a symlink inside the staged root that points outside it is a grant, a
 // symlinked staged root still admits the files below it, and a unix socket,

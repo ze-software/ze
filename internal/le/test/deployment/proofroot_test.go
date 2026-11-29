@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/ze-software/ze/internal/core/env"
 	lepath "github.com/ze-software/ze/internal/le/le/path"
 )
 
@@ -162,14 +163,28 @@ func TestRootedProofsBuildTheDaemonUnderTheVerbRoot(t *testing.T) {
 // VALIDATES: G-2 through each proof's own Run: a detached start docker
 // issued and refused, after the daemon created the container, is still
 // followed by the proof's removal of that container.
-// METHOD: the stub passes the kernel probe, creates the container and refuses
-// its `docker start` with exit 125; the record must show an `rm -f` of the
-// created name after it.
+// METHOD: the stub passes the kernel probe, holds every image, creates the
+// container and refuses its `docker start` with exit 125; the record must show
+// the create, then the refused start of the created name, then an `rm -f` of
+// that name. The VPP proofs boot a pulled image here: their patched default is
+// served from the image cache, whose key reads a build context a bare test
+// tree lacks, so they would refuse before any docker command.
 // PREVENTS: a proof that defers its removal only after a successful start
 // (the `if err != nil { return }` above the defer), which
 // TestFailedProofStartStillRemovesItsContainer, driving startProofContainer
 // alone, cannot see.
 func TestRefusedProofStartRemovesItsContainer(t *testing.T) {
+	// env.Get caches os.Environ() on first read, so the registered key is set
+	// through env.Set rather than t.Setenv alone.
+	prevImage := env.Get(VPPImageKey)
+	if err := env.Set(VPPImageKey, "ligato/vpp-base:26.06-release"); err != nil {
+		t.Fatalf("set %s: %v", VPPImageKey, err)
+	}
+	t.Cleanup(func() {
+		if err := env.Set(VPPImageKey, prevImage); err != nil {
+			t.Errorf("restore %s: %v", VPPImageKey, err)
+		}
+	})
 	for _, proof := range rootedProofs() {
 		t.Run(proof.name, func(t *testing.T) {
 			tree := t.TempDir()
@@ -181,25 +196,30 @@ func TestRefusedProofStartRemovesItsContainer(t *testing.T) {
 			}
 			recorded, err := os.ReadFile(record) //nolint:gosec // the test's own temp file
 			if err != nil {
-				t.Fatalf("read the docker record: %v", err)
+				t.Fatalf("%s ran no docker command (%v); read the docker record: %v", proof.name, runErr, err)
 			}
-			started := ""
+			created := ""
+			refused := false
 			removed := false
 			for line := range strings.SplitSeq(string(recorded), "\n") {
 				fields := strings.Fields(line)
 				if len(fields) < 2 {
 					continue
 				}
-				if fields[0] == "create" {
-					started = line
-					continue
-				}
-				if started != "" && fields[0] == "rm" && strings.Contains(started, fields[len(fields)-1]) {
+				switch {
+				case fields[0] == "create":
+					created = line
+				case created != "" && fields[0] == "start" && strings.Contains(created, "--name "+fields[1]+" "):
+					refused = true
+				case refused && fields[0] == "rm" && strings.Contains(created, fields[len(fields)-1]):
 					removed = true
 				}
 			}
-			if started == "" {
-				t.Fatalf("%s never issued a detached start (%v):\n%s", proof.name, runErr, recorded)
+			if created == "" {
+				t.Fatalf("%s never issued a detached create (%v):\n%s", proof.name, runErr, recorded)
+			}
+			if !refused {
+				t.Fatalf("%s never issued the start the stub refuses for its created container (%v):\n%s", proof.name, runErr, recorded)
 			}
 			if !removed {
 				t.Fatalf("%s left the container of its refused start in place:\n%s", proof.name, recorded)
