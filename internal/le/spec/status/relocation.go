@@ -38,6 +38,11 @@ const (
 	FieldReleaseReason = "Release reason"
 )
 
+// FieldSubsystem is the metadata row naming the component a spec belongs to,
+// as an id of website/data/release-components.json. It is not a re-filing
+// field: a relocation leaves it as written.
+const FieldSubsystem = "Subsystem"
+
 // Priority is one value of the Priority row: its name and the work it ranks.
 type Priority struct {
 	Name    string

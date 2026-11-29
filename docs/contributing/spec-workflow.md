@@ -15,6 +15,7 @@ validates it on every write.
 |-------|---------|--------|
 | Status | Current state | `skeleton`, `design`, `ready`, `in-progress`, `verification`, `blocked`, `deferred`, `done` |
 | Priority | Ordering within the release queue | `P0` security, data loss or fail-open; `P1` routing, configuration or lifecycle correctness; `P2` release proof/delivery or a release-independent proposal; `P3` post-release work |
+| Subsystem | The release component the spec belongs to | A component `id` of `website/data/release-components.json`. Every spec under `plan/release/` owes the row. No gate refuses a missing or unknown id yet; an absent row reads as empty |
 | Release reason | Why this work belongs in its release category | A concise rationale based on remaining work and evidence |
 | RFC gaps | The RFC gaps the spec closes | A comma list of requirement ids (`RFC3948-5.1-1`) and RFC summary stems (`rfc7947`), or `-` for none. An absent row also declares none |
 | Handoff | Who closes this spec | `verify` for the two-session handoff, `-` for closure in the same session |
@@ -46,6 +47,13 @@ and is left out of the list. The parser reads one spec and never the RFC
 corpus, so it does not judge whether an item names a requirement or a stem
 that `rfc/short/` holds. `./le spec status` and the roadmap snapshot carry the
 list as `rfc-gaps`.
+
+<!-- source: internal/le/spec/status/specstatus.go -- parseMetadata -->
+<!-- source: internal/le/spec/roadmap/roadmap.go -- Item -->
+The `Subsystem` cell is read as written, trimmed, from the metadata table
+alone. The parser does not check it against `release-components.json`.
+`./le spec status` and the roadmap snapshot carry it as `subsystem`, empty
+for a spec with no row.
 
 <!-- source: internal/le/spec/status/specstatus.go -- ResolveRFCGaps, UnknownRFCGap -->
 <!-- source: internal/le/hookruntime/lifecycle.go -- validateSpecRFCGaps -->
@@ -604,8 +612,14 @@ or tree's recursive listing, NUL-framed, with its mode, kind, ID and path;
 the committed inventory keeps its own filter over that listing. `FirstParents`
 answers a commit's first-parent ancestry, oldest first, with each commit's tree
 and its author and committer times in UTC, and refuses a shallow repository,
-whose history would end early and still read as complete.
-<!-- source: internal/le/repo/objects/objects.go -- Resolve, Read, Stream, List, Entry.Regular, FirstParents -->
+whose history would end early and still read as complete. `FirstParentChanges`
+answers, from one NUL-framed `git log`, the first-parent commits between two
+retained commit IDs that changed a path under a prefix, oldest first, each
+with the paths it added, deleted, modified or changed the type of against its
+first parent. Renames are not detected, so a move is a deletion and an
+addition, a merge is diffed against its first parent, a shallow repository
+refuses, and a malformed record refuses the whole answer.
+<!-- source: internal/le/repo/objects/objects.go -- Resolve, Read, Stream, List, Entry.Regular, FirstParents, FirstParentChanges -->
 <!-- source: internal/le/repo/inventory/source.go -- sourceObjects -->
 
 `./le spec roadmap update [revision <ref>]` writes the derived, untracked

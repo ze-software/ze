@@ -39,7 +39,9 @@ as full RFC support, and disclosure does not excuse a known defect.
 | P3 | Post-release work |
 
 Each spec records `Priority`, `Release reason` and `Depends` in its header,
-and `RFC gaps` when it closes requirements of an RFC Ze implements.
+and `RFC gaps` when it closes requirements of an RFC Ze implements. A spec
+under `plan/release/` also records `Subsystem`, the id of its component in
+`website/data/release-components.json`.
 `Design tier` and `Implementation tier` name the model tier for its design and
 implementation agents; an absent row leaves the tier to the kind of work each
 agent is given (`ai/META-DECISIONS.md`, "Delegate to subagents"). Every field is

@@ -41,6 +41,7 @@ type Item struct {
 	Status        string   `json:"status"`
 	Priority      string   `json:"priority"`
 	ReleaseReason string   `json:"release-reason"`
+	Subsystem     string   `json:"subsystem"` // the Subsystem Meta cell, "" when the spec has no such row
 	Depends       string   `json:"depends"`
 	Phase         string   `json:"phase"`
 	Set           string   `json:"set"`
@@ -134,7 +135,8 @@ func Collect(ctx context.Context, root, revision string) (Snapshot, error) {
 			Name: parsed.Name, Title: parsed.Title, Path: parsed.Path, Bucket: parsed.Bucket,
 			Status: parsed.Status, Depends: parsed.Depends, Phase: parsed.Phase,
 			Priority: parsed.Priority, ReleaseReason: parsed.ReleaseReason,
-			Updated: parsed.Updated, SourceURL: sourceURL(resolved, entry.path),
+			Subsystem: parsed.Subsystem,
+			Updated:   parsed.Updated, SourceURL: sourceURL(resolved, entry.path),
 			RFCGaps:     parsed.RFCGaps,
 			Profiles:    make([]string, 0),
 			Diagnostics: warnings,

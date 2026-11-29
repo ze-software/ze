@@ -12,6 +12,7 @@
 | Status | skeleton |
 | Scope | protocol \| cli \| plugin \| config \| tooling \| docs |
 | Priority | P0 \| P1 \| P2 \| P3 |
+| Subsystem | <component id from website/data/release-components.json; required under plan/release/> |
 | Release reason | <why this work belongs in its release category> |
 | RFC gaps | - |
 | Depends | - |
@@ -107,6 +108,12 @@ out.
   decision row are never `silent`.
 - How this design stands against it: why the verdict holds; required for
   `silent`.
+
+A fact the design relies on is a row on its page with Section `Facts`, quoting
+the Fact cell whole, verdict `agrees` (`docs/architecture/README.md`, "Page
+format"). A requirement of a contract summary is a row on
+`rfc/short/<stem>.md`, Section the checklist heading as the summary writes it,
+quoting the checklist line from its id on.
 
 `./le spec design check spec <path>` judges the table against the
 derivation. A `departs` row reaches implementation only with Thomas's approval.

@@ -29,8 +29,12 @@ type Spec struct {
 	Status        string `json:"status"`
 	Priority      string `json:"priority"`
 	ReleaseReason string `json:"release-reason"`
-	Depends       string `json:"depends"`
-	Phase         string `json:"phase"`
+	// Subsystem is the component id the Subsystem row names, one of the ids
+	// website/data/release-components.json declares, or "" when the spec
+	// carries no such row. Nothing here judges the id.
+	Subsystem string `json:"subsystem"`
+	Depends   string `json:"depends"`
+	Phase     string `json:"phase"`
 	// Set is the prefix of the spec set the spec belongs to, or NoSet. It is a
 	// fact about the population, so Collect fills it from GroupSets and Parse
 	// leaves it empty.

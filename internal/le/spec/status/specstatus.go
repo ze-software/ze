@@ -341,6 +341,7 @@ func parseMetadata(data []byte, rel, bucket string, warn func(string)) Spec {
 		Bucket:        bucket,
 		Priority:      metaField(rows, "Priority"),
 		ReleaseReason: metaField(rows, "Release reason"),
+		Subsystem:     metaField(rows, FieldSubsystem),
 		Status:        metaField(rows, "Status"),
 		Depends:       metaField(rows, "Depends"),
 		Phase:         metaField(rows, "Phase"),
