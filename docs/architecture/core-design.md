@@ -4112,7 +4112,7 @@ Cross-component coupling follows a strict hierarchy:
 importing the IKE engine.** `internal/core/ipsecinventory` imports the standard
 library only. The IKE engine registers one snapshot function at `init()`, and a
 reader calls `Tunnels()` for a list of value-type `Tunnel` records: the peer, the
-configured and installed endpoints, the interface id, the encapsulation, the
+configured and installed endpoints, the interface id, the inbound and outbound ESP encapsulation, the
 mode and the negotiated ESP transform as its name and its RFC 7296 transform
 ids. `Tunnels()` answers `ErrNotRegistered` when no engine registered, which is
 distinct from a registered engine holding no tunnel, so a build without the IKE
@@ -4127,9 +4127,10 @@ diagnostic measures over a live IKE SA without importing the engine.**
 `internal/core/ikeprobe` imports the standard library and `internal/core/probe`
 (for `DFMode`) only. The IKE engine registers one `Prober` at `init()`, beside
 the inventory snapshot, and a caller passes `Probe()` a value-type `Request`
-(the peer name, the wire size in octets, the DF mode) and reads a value-type
-`Result`: an `Outcome` (`fits`, `too-big`, `sa-failed`, `refused`) and, under
-`refused`, the `Refusal` that names why. `Probe()` answers `ErrNotRegistered`
+(the peer name, measured target address, wire size in octets and DF mode) and reads a value-type
+`Result`: an `Outcome` (`fits`, `too-big`, `sa-failed`, `refused`). A fit names
+the size sent and compares the probe's send path with outbound ESP. A refusal
+names its reason. `Probe()` answers `ErrNotRegistered`
 when no engine registered, distinct from an engine refusing. The engine's
 prober (`probePeer`) finds the peer's session and hands the request to the
 SA's owner loop over a channel, so no caller touches SA state.

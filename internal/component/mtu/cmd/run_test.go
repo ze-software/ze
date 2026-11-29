@@ -1409,20 +1409,37 @@ func TestIKEProbeNeverExceedsTheCeiling(t *testing.T) {
 // TestMeasurementRowNamesTheProber pins the payload rules: every measurement
 // row carries prober and its own caveats; the ICMP row carries the ICMP
 // optimism caveat; the IKE row over a NAT-T SA carries none; the IKE row
-// without UDP encapsulation carries the different-path caveat (UDP/500 against
-// protocol 50); and the run's caveats carry the ICMP caveat only while an ICMP
+// with bare outbound ESP names the plain or marked IKE socket that confirmed
+// the figure; and the run's caveats carry the ICMP caveat only while an ICMP
 // figure is in the payload.
 func TestMeasurementRowNamesTheProber(t *testing.T) {
 	f := newFakeDeps()
 	f.paths[peerA] = clampedAt(1400)
 	f.paths[peerB] = clampedAt(1300)
+	floatedPeer := netip.MustParseAddr("198.51.100.30")
+	f.paths[floatedPeer] = clampedAt(1400)
 	f.paths[refV4] = clampedAt(1500)
 	natT := gcmTunnel("site-b", peerB)
 	natT.UDPEncap = true
-	f.tunnels = []ipsecinventory.Tunnel{gcmTunnel("site-a", peerA), natT}
+	natT.OutboundUDPEncap = true
+	f.tunnels = []ipsecinventory.Tunnel{gcmTunnel("site-a", peerA), natT, gcmTunnel("site-c", floatedPeer)}
+	f.tunnels[1].IfID = 2
+	f.tunnels[2].IfID = 3
+	f.tunnels[2].UDPEncap = true
+	f.xfrms = []xfrmInterface{
+		{name: "xfrm1", ifID: 1, mtu: 1500, up: true},
+		{name: "xfrm2", ifID: 2, mtu: 1500, up: true},
+		{name: "xfrm3", ifID: 3, mtu: 1500, up: true},
+	}
 	f.install(t)
-	answers := &ikeAnswers{fitsUpTo: 1500}
-	registerFakeIKEProber(t, answers.probe)
+	paths := map[string]ikeprobe.Path{
+		"site-a": ikeprobe.PathPlainIKEBareESP,
+		"site-b": ikeprobe.PathSharedUDP,
+		"site-c": ikeprobe.PathMarkedIKEBareESP,
+	}
+	registerFakeIKEProber(t, func(_ context.Context, req ikeprobe.Request) (ikeprobe.Result, error) {
+		return ikeprobe.Result{Outcome: ikeprobe.OutcomeFits, WireOctets: req.WireOctets, Path: paths[req.Peer]}, nil
+	})
 
 	doc := showMTU(t)
 	rows := rowsOf(t, doc, fieldMeasurements)
@@ -1443,6 +1460,25 @@ func TestMeasurementRowNamesTheProber(t *testing.T) {
 	if encap := stringsOf(t, rows[1], fieldCaveats); len(encap) != 0 {
 		t.Errorf("the NAT-T IKE row's caveats are %v, want none", encap)
 	}
+	marked := stringsOf(t, rows[2], fieldCaveats)
+	if len(marked) != 1 || !strings.Contains(marked[0], "UDP/4500") || !strings.Contains(marked[0], "protocol 50") {
+		t.Errorf("the floated IKE row's caveats are %v, want marked IKE and bare ESP", marked)
+	}
+	tunnels := rowsOf(t, doc, fieldTunnels)
+	if len(tunnels) != len(paths) {
+		t.Fatalf("got %d tunnel rows, want %d", len(tunnels), len(paths))
+	}
+	for _, row := range tunnels {
+		wantUDP := row[fieldPeer] == "site-b"
+		wantOverhead := 52
+		if wantUDP {
+			wantOverhead += 8
+		}
+		wantReceive := row[fieldPeer] != "site-a"
+		if row[fieldEncapsulation] != wantReceive || row[fieldOutboundEncap] != wantUDP || number(t, row, fieldOverhead) != float64(wantOverhead) {
+			t.Errorf("tunnel %v: receive %v, outbound %v, overhead %v; want %t, %t, %d", row[fieldPeer], row[fieldEncapsulation], row[fieldOutboundEncap], row[fieldOverhead], wantReceive, wantUDP, wantOverhead)
+		}
+	}
 	// The reference is ICMP-measured, so the run still carries the ICMP caveat.
 	if run := stringsOf(t, doc, fieldCaveats); len(run) != 1 || !strings.Contains(run[0], "ICMP") {
 		t.Errorf("the run's caveats are %v, want the ICMP caveat for the reference", run)
@@ -1460,13 +1496,109 @@ func TestMeasurementRowNamesTheProber(t *testing.T) {
 	}
 }
 
+// TestShowMTUKeepsICMPTargetWhenIKEMoves covers a move before the request
+// and a move during retransmission. The original row keeps its measured size.
+func TestShowMTUKeepsICMPTargetWhenIKEMoves(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		exchanges int
+	}{
+		{"before send", 0},
+		{"during retransmission", 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newFakeDeps()
+			f.paths[peerA] = clampedAt(1400)
+			f.nameServers = []string{peerA.String()}
+			f.tunnels = []ipsecinventory.Tunnel{gcmTunnel("site-a", peerA)}
+			f.install(t)
+			registerFakeIKEProber(t, func(_ context.Context, req ikeprobe.Request) (ikeprobe.Result, error) {
+				if req.Target != peerA {
+					t.Fatalf("requested a probe of %s, want the measured target %s", req.Target, peerA)
+				}
+				result := ikeprobe.Result{Outcome: ikeprobe.OutcomeRefused, Refusal: ikeprobe.RefusalTargetMoved}
+				if tc.exchanges != 0 {
+					result.WireOctets = req.WireOctets
+				}
+				return result, nil
+			})
+			row := rowsOf(t, showMTU(t), fieldMeasurements)[0]
+			if row[fieldTarget] != peerA.String() || row[fieldProber] != "icmp" || number(t, row, fieldPathMTU) != 1400 {
+				t.Fatalf("lost the original ICMP measurement: %v", row)
+			}
+			if !strings.Contains(text(t, row, fieldIKEDeclined), "target-moved") || number(t, row, fieldExchanges) != float64(tc.exchanges) {
+				t.Errorf("lost the IKE refusal or exchange count: %v", row)
+			}
+			if _, ok := row[fieldIKEConfirmed]; ok {
+				t.Errorf("the new destination confirmed the old target: %v", row)
+			}
+		})
+	}
+}
+
+// TestShowMTUAttributesSharedAddressToTheProbedSA proves that one ICMP
+// search serves a shared remote while an IKE reply belongs to one peer.
+func TestShowMTUAttributesSharedAddressToTheProbedSA(t *testing.T) {
+	f := newFakeDeps()
+	f.paths[peerA] = clampedAt(1400)
+	f.nameServers = []string{peerA.String()}
+	natT := gcmTunnel("site-a", peerA)
+	natT.UDPEncap = true
+	natT.OutboundUDPEncap = true
+	bare := gcmTunnel("site-b", peerA)
+	bare.InstalledRemote = netip.AddrFrom16(peerA.As16())
+	bare.InstalledLocal = netip.MustParseAddr("192.0.2.2")
+	bare.IfID = 2
+	f.tunnels = []ipsecinventory.Tunnel{natT, bare}
+	f.xfrms = []xfrmInterface{{name: "xa", ifID: 1, mtu: 1500, up: true}, {name: "xb", ifID: 2, mtu: 1500, up: true}}
+	f.install(t)
+	registerFakeIKEProber(t, func(_ context.Context, req ikeprobe.Request) (ikeprobe.Result, error) {
+		if req.Peer != natT.Peer || req.Target != peerA {
+			t.Fatalf("unexpected IKE request %+v", req)
+		}
+		return ikeprobe.Result{Outcome: ikeprobe.OutcomeFits, WireOctets: req.WireOctets, Path: ikeprobe.PathSharedUDP}, nil
+	})
+	doc := showMTU(t)
+	rows := rowsOf(t, doc, fieldMeasurements)
+	if len(f.probers) != 1 || len(rows) != 1 {
+		t.Fatalf("got %d ICMP searches and %d measurements for one target", len(f.probers), len(rows))
+	}
+	if rows[0][fieldPeer] != natT.Peer || rows[0][fieldProber] != "ike" || len(stringsOf(t, rows[0], fieldCaveats)) != 0 {
+		t.Errorf("the shared UDP proof must name only its peer: %v", rows[0])
+	}
+	tunnels := rowsOf(t, doc, fieldTunnels)
+	probed := rowByInterface(t, tunnels, "xa")
+	other := rowByInterface(t, tunnels, "xb")
+	if probed[fieldAssumed] != false || other[fieldAssumed] != true || number(t, other, fieldPathMTU) != 1400 {
+		t.Errorf("the second tunnel must mark the first tunnel's path as assumed: %v", tunnels)
+	}
+}
+
+// TestIKECaveatWhenUDPPathsCannotBeMatched prevents an unverified path from
+// reading as a shared one during migration or Child SA replacement.
+func TestIKECaveatWhenUDPPathsCannotBeMatched(t *testing.T) {
+	for _, tc := range []struct {
+		path ikeprobe.Path
+		want string
+	}{
+		{ikeprobe.PathSeparateUDP, "different UDP paths"},
+		{ikeprobe.PathUnspecified, "could not compare"},
+	} {
+		m := measurement{prober: proberIKE, ikePath: tc.path, result: searchResult{outcome: searchMeasured}}
+		caveats := m.caveats()
+		if len(caveats) != 1 || !strings.Contains(caveats[0], tc.want) {
+			t.Errorf("path %d: got %v, want a caveat containing %q", tc.path, caveats, tc.want)
+		}
+	}
+}
+
 // TestIKEExchangeBudgetBoundary pins the exchanges-per-run boundary on the
 // adapter itself: ikeExchangesPerRunMax exchanges are asked, the next is
 // refused with errIKEExchangeBudget before the leaf is asked, and the count is
 // what the adapter reports.
 func TestIKEExchangeBudgetBoundary(t *testing.T) {
 	answers := &ikeAnswers{fitsUpTo: 1400}
-	p := &ikeProber{peer: "site-a", overhead: icmpOverheadIPv4, df: probe.DFHonorCache, ceiling: 1400, ask: answers.probe}
+	p := &ikeProber{peer: "site-a", target: peerA, overhead: icmpOverheadIPv4, df: probe.DFHonorCache, ceiling: 1400, ask: answers.probe}
 	for i := range ikeExchangesPerRunMax {
 		if _, err := p.probe(context.Background(), 1400-icmpOverheadIPv4); err != nil {
 			t.Fatalf("exchange %d: %v", i+1, err)

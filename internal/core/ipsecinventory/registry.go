@@ -78,9 +78,11 @@ type Tunnel struct {
 	InstalledLocal netip.Addr
 	// IfID is the XFRM interface id the Child SA is bound to, zero when policy-based.
 	IfID uint32
-	// UDPEncap is true when the Child SA receives UDP-encapsulated ESP on port 4500,
-	// which adds an 8-octet UDP header to every packet.
+	// UDPEncap is true when the Child SA receives ESP in UDP.
 	UDPEncap bool
+	// OutboundUDPEncap is true when the installed outbound Child SA adds a UDP
+	// header to ESP. A peer can receive ESP in UDP while it sends bare ESP.
+	OutboundUDPEncap bool
 	// Mode is the installed encapsulation mode.
 	Mode Mode
 	// TSLocal and TSRemote are the Child SA's traffic selectors, the prefixes whose

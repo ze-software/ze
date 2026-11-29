@@ -82,6 +82,7 @@ func upTunnel(t *testing.T, c *espTransformCase, remote netip.Addr, udp bool) ip
 		InstalledRemote:   remote,
 		InstalledLocal:    remote,
 		UDPEncap:          udp,
+		OutboundUDPEncap:  udp,
 		Mode:              ipsecinventory.ModeTunnel,
 		EncryptionName:    c.encryptionName,
 		IntegrityName:     c.integrityName,
@@ -166,7 +167,7 @@ func TestESPOverheadPerTransform(t *testing.T) {
 	if got.octets() != 52 {
 		t.Errorf("AC-2: aes128gcm over ipv4 = %d, want 52", got.octets())
 	}
-	gcm.UDPEncap = true
+	gcm.OutboundUDPEncap = true
 	got, err = deriveESPOverhead(&gcm)
 	if err != nil {
 		t.Fatalf("aes128gcm ipv4 udp: %v", err)

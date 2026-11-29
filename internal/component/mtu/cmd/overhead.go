@@ -152,7 +152,7 @@ func deriveESPOverhead(t *ipsecinventory.Tunnel) (encapOverhead, error) {
 	o.trailer = espTrailerOctets
 	o.block = blockOctets
 	o.fixed = espHeaderOctets + ivOctets + icv
-	if t.UDPEncap {
+	if t.OutboundUDPEncap {
 		o.fixed += udpHeaderOctets
 	}
 	return o, nil

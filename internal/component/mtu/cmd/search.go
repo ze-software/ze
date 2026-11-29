@@ -809,10 +809,11 @@ func (w *wireProber) localRefusal(ctx context.Context) (probeAnswer, error) {
 // below the size asked (a CBC suite sends on a 16-octet grid), never above,
 // and names that size in its answer. A fit at the size sent is a fit the
 // search reads at the size asked, which is a true lower bound; fitOctets
-// keeps the largest size that fit as sent, and fitAsked the ask that
-// produced it, so the row reports the size the path is proven to carry.
+// keeps the largest size that fit as sent, fitAsked the ask that produced it,
+// and fitPath the outgoing path used by that exchange.
 type ikeProber struct {
 	peer      string
+	target    netip.Addr
 	overhead  int
 	df        probe.DFMode
 	ceiling   int
@@ -820,6 +821,7 @@ type ikeProber struct {
 	exchanges int
 	fitOctets int
 	fitAsked  int
+	fitPath   ikeprobe.Path
 }
 
 func (p *ikeProber) probe(ctx context.Context, payload int) (probeAnswer, error) {
@@ -830,7 +832,7 @@ func (p *ikeProber) probe(ctx context.Context, payload int) (probeAnswer, error)
 	if p.exchanges >= ikeExchangesPerRunMax {
 		return probeAnswer{}, errIKEExchangeBudget
 	}
-	result, err := p.ask(ctx, ikeprobe.Request{Peer: p.peer, WireOctets: uint16(wire), DF: p.df})
+	result, err := p.ask(ctx, ikeprobe.Request{Peer: p.peer, Target: p.target, WireOctets: uint16(wire), DF: p.df})
 	if err != nil {
 		return probeAnswer{}, err
 	}
@@ -842,6 +844,7 @@ func (p *ikeProber) probe(ctx context.Context, payload int) (probeAnswer, error)
 		if sent > p.fitOctets {
 			p.fitOctets = sent
 			p.fitAsked = wire
+			p.fitPath = result.Path
 		}
 		return probeAnswer{outcome: probeReplied}, nil
 	case ikeprobe.OutcomeTooBig:
@@ -856,6 +859,11 @@ func (p *ikeProber) probe(ctx context.Context, payload int) (probeAnswer, error)
 		}
 		return probeAnswer{outcome: probeSilent}, nil
 	case ikeprobe.OutcomeRefused:
+		if result.Refusal == ikeprobe.RefusalTargetMoved && result.WireOctets != 0 {
+			// An in-flight retransmission reached another address. Count the
+			// exchange but keep the ICMP measurement of the original target.
+			p.spend(&result, wire)
+		}
 		if result.Refusal == ikeprobe.RefusalRekeyed {
 			// The exchange left and was lost to the peer's rekey (AC-10): it
 			// counts, says nothing about the path, and attempt asks the size

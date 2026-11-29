@@ -15,6 +15,7 @@ package ikeprobe
 import (
 	"context"
 	"errors"
+	"net/netip"
 	"sync"
 
 	"github.com/ze-software/ze/internal/core/probe"
@@ -37,8 +38,8 @@ const (
 	// OutcomeSAFailed: no copy was answered inside the retransmit budget, so the IKE
 	// SA was deemed failed (RFC 7296 Section 2.1) and the engine is re-establishing it.
 	OutcomeSAFailed
-	// OutcomeRefused: the engine declined to send, before anything was built. Refusal
-	// names why.
+	// OutcomeRefused: the engine declined the measurement. Refusal names why.
+	// An in-flight exchange lost to a rekey or a moved target still names its size.
 	OutcomeRefused
 )
 
@@ -95,6 +96,9 @@ const (
 	// size sent) and says nothing about the path; the same size is asked again on
 	// the SA that replaced it.
 	RefusalRekeyed
+	// RefusalTargetMoved: the IKE destination differs from the address measured
+	// by ICMP. An exchange cannot confirm a different target.
+	RefusalTargetMoved
 )
 
 // String is for display only; never compare with it.
@@ -118,23 +122,38 @@ func (r Refusal) String() string {
 		return "send-failed"
 	case RefusalRekeyed:
 		return "rekeyed"
+	case RefusalTargetMoved:
+		return "target-moved"
 	default:
 		// Provider refusals are an open set; preserve an unknown result for display.
 		return labelUnspecified
 	}
 }
 
-// Request is one measurement the caller asks for: the configured peer name, the
-// size of the whole datagram on the wire (IP header to the last octet of padding),
-// and whether the kernel's cached path MTU is honored or bypassed.
+// Request names the configured peer and the address measured by ICMP. WireOctets
+// covers the whole datagram from the IP header to the last octet of padding.
+// DF selects whether the kernel honors or bypasses its cached path MTU.
 //
 // It is a value type: it crosses a component boundary and carries no pointer
 // (ai/rules/plugins.md).
 type Request struct {
 	Peer       string
+	Target     netip.Addr
 	WireOctets uint16
 	DF         probe.DFMode
 }
+
+// Path compares a probe's send socket with the installed outbound Child SA at
+// the time of the exchange. MOBIKE can move IKE before moving ESP.
+type Path uint8
+
+const (
+	PathUnspecified Path = iota
+	PathPlainIKEBareESP
+	PathMarkedIKEBareESP
+	PathSharedUDP
+	PathSeparateUDP
+)
 
 // Result is what one Request answered. Refusal holds a value only under
 // OutcomeRefused. MTU is the next-hop MTU a router's Fragmentation Needed, or the
@@ -146,9 +165,12 @@ type Result struct {
 	// WireOctets is the size of the datagram the exchange sent, which is the size
 	// the outcome is about. It is the requested size, or the largest size at or
 	// below it the SA's cipher suite produces (a CBC suite sends on a 16-octet
-	// grid); never larger. Zero under a refusal: nothing was sent.
+	// grid); never larger. Zero when the engine refused before sending.
 	WireOctets uint16
 	MTU        uint32
+	// Path describes the DF copy under OutcomeFits. It is unspecified when
+	// the engine could not compare the installed child and the send path.
+	Path Path
 }
 
 // Prober runs one padded exchange. It is called on the caller's goroutine and MUST

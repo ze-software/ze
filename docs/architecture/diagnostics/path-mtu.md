@@ -69,7 +69,9 @@ value, which is an option and never data.
    otherwise. Each non-IPsec tunnel with a unicast remote and each WireGuard peer
    with a unicast endpoint adds a peer target. Multipoint (`0.0.0.0`, `::`),
    multicast, `FlowBased`, and endpoint-less tunnels are never probed. Ze
-   deduplicates shared target addresses across all tunnels.
+   deduplicates shared target addresses across all tunnels. The first live IPsec
+   peer at a shared address supplies the IKE probe. A measurement confirmed
+   by IKE names that peer; other tunnels using its figure set `assumed: true`.
 2. **Underlay.** The interface the route to the first target leaves by
    (`iface.RouteLookup`, then `iface.GetInterface` for its MTU), or the route
    to the reference address when there is no target. The row names its
@@ -143,10 +145,10 @@ never a marker glued to another field's text.
 | `status` | one of `ok`, `nothing-measured`, `df-gate-failed` | always |
 | `inventory` | `registered` or `not-registered` | on a default run |
 | `verdict` | the run-level ladder, first match wins: `action-needed`, `check`, `no-tunnels`, `ok` | on a default run with a registered IPsec inventory or any non-IPsec tunnel |
-| `measurements` | one row per target: `target`, `label` (`host`, `peer`), `outcome` (`measured`, `unmeasurable`, `df-gate-failed`, `error`), `probes` (the ICMP probes sent, on every prober), `lossy`, `prober` (`icmp`, or `ike` when the peer's live SA confirmed or measured the figure), `ike-confirmed` under `prober: ike` (the largest wire size the padded exchange proved the path carries whole, the size the engine sent; equal to `path-mtu` when IKE refuted the ICMP figure, below it when a cipher grid sent a smaller datagram than the ask), `ike-declined` when the IKE prober was asked and produced no figure (the refusal by name, `sa-failed at <size> octets`, the budget, or `not in this build`), `cached-path-mtu` when the kernel held one, `path-mtu`, `method` (how the ICMP search found its figure) and `caveats` (the row's own, by its prober: the ICMP caveat, the different-path caveat, or none) under `measured`, `exchanges` (the IKE exchanges spent, 0 when it declined before sending) under `measured` for a target with a live SA, `reason` under `error`, and `probes-sent` (`payload`, `wire`, `outcome`, `reported-mtu`) under `detail` | always |
-| `reference` | `host`, then `path-mtu`, `method` and `prober` when measured, else `outcome` | on a default run |
+| `measurements` | one row per target: `target`, `label` (`host`, `peer`), `outcome` (`measured`, `unmeasurable`, `df-gate-failed`, `error`), `probes` (the ICMP probes sent, on every prober), `lossy`, `prober` (`icmp`, or `ike` when the peer's live SA confirmed or measured the figure), `peer` naming the confirming SA and `ike-confirmed` under `prober: ike` (the largest wire size the padded exchange proved the path carries whole, the size the engine sent; equal to `path-mtu` when IKE refuted the ICMP figure, below it when a cipher grid sent a smaller datagram than the ask), `ike-declined` when the IKE prober was asked and produced no figure (the refusal by name, `sa-failed at <size> octets`, the budget, or `not in this build`), `cached-path-mtu` when the kernel held one, `path-mtu`, `method` (how the ICMP search found its figure) and `caveats` (the row's own, by its prober: the ICMP caveat, the different-path caveat, or none) under `measured`, `exchanges` (the IKE exchanges spent, 0 when it declined before sending) under `measured` for a target with a live SA, `reason` under `error`, and `probes-sent` (`payload`, `wire`, `outcome`, `reported-mtu`) under `detail` | always |
+| `reference` | `host`, then `path-mtu`, `method` and `prober` when measured, plus `peer` if an IKE measurement supplied the reference, else `outcome` when unmeasured | on a default run |
 | `underlay` | `interface`, `mtu`, `source`, `kind` when the link type has an interface list in the iface YANG (`iface.CanonicalInterfaceType`), and `advice` once the matrix ran | once the underlay was read |
-| `tunnels` | one row per tunnel: `kind` (`ipsec`, `gre`, `gretap`, `ip6gre`, `ip6gretap`, `vxlan`, `wireguard`, `ipip`, `sit`, `ip6tnl`, `ipip6`), `peer` (IPsec or controlling WireGuard peer), `remote`, `interface`, `overhead` (fixed encapsulation octets), `mode`, `encapsulation`, `transform` (IPsec), `path-mtu`, `assumed`, `current-mtu`, `ceiling`, `recommended`, `mss` (L3 addressed tunnels), `verdict`, `octets`, `sized`, `reason` when not sized | on a default run |
+| `tunnels` | one row per tunnel: `kind` (`ipsec`, `gre`, `gretap`, `ip6gre`, `ip6gretap`, `vxlan`, `wireguard`, `ipip`, `sit`, `ip6tnl`, `ipip6`), `peer` (IPsec or controlling WireGuard peer), `remote`, `interface`, `overhead` (fixed encapsulation octets), `mode`, `encapsulation` (receive), `outbound-encapsulation` (send), `transform` (IPsec), `path-mtu`, `assumed`, `current-mtu`, `ceiling`, `recommended`, `mss` (L3 addressed tunnels), `verdict`, `octets`, `sized`, `reason` when not sized | on a default run |
 | `commands` | the remediation commands, one string each, in Ze's own config syntax | always |
 | `notes` | rows of `severity` (`info`, `caution`, `fault`) and `text` | always |
 | `caveats` | the run's summary of what its figures cannot see: the ICMP caveat (noting ESP, GRE, or UDP paths are not measured) while any figure is ICMP-measured, or empty when every figure is IKE-measured | always |
@@ -336,14 +338,26 @@ on the DF copy and never reaches a DF-clear copy, and stop-at-first-silence
 means one run fails a tunnel at most once. Owner ruling (a), 2026-09-16.
 
 **The caveat rules.** Each measured row carries its own `caveats`. An ICMP
-figure carries the ICMP optimism caveat. An IKE figure drops it: the reply is
-authenticated and rode the SA's own channel. An IKE figure over an SA without
-UDP encapsulation (the inventory's `UDPEncap`) carries the different-path
-caveat instead: the exchange rode UDP/500 while ESP rides protocol 50, and a
-middlebox can treat the two differently. An IKE figure over a NAT-T SA carries
-none: the exchange left from 4500 with the four-octet non-ESP marker, on the
-path ESP-in-UDP rides (AC-7). The run's own `caveats` holds the ICMP caveat
-while any figure in the payload is ICMP-measured, the reference included.
+figure carries the ICMP optimism caveat. An authenticated IKE reply confirms
+the send path of the padded exchange. When outbound ESP uses IP protocol 50,
+the caveat names the IKE socket that sent the request. This is UDP/500 for a
+plain exchange and UDP/4500 for one carrying the four-octet Non-ESP Marker.
+A MOBIKE initiator can use the marked socket on an untranslated path and keep
+sending bare ESP. A middlebox can treat either IKE path differently from ESP.
+
+The IKE row carries no caveat when the confirmed exchange and outbound
+ESP-in-UDP used the same local and remote addresses and ports. If IKE moved
+before the child, the row reports their different UDP paths. If the engine
+could not compare the paths, the caveat says so. Each comparison belongs to
+the exchange that supplied `ike-confirmed`. The run's own `caveats` holds the
+ICMP caveat while any figure in the payload is ICMP-measured, the reference
+included.
+
+Each IKE request carries the address ICMP measured. The owner compares it with
+the SA's current destination before sending. A change returns `target-moved`
+and the row keeps its original ICMP measurement. If an exchange already in
+flight is retransmitted to the new address, it counts as spent and cannot
+confirm the old address.
 
 `probes` keeps its meaning on every row: the ICMP probes sent. The IKE
 exchanges are the row's `exchanges`, present for a target with a live SA once
@@ -372,7 +386,7 @@ what lets Ze compute what the ported tool had to hardcode.
 | Part | Octets | Comes from |
 |------|--------|-----------|
 | outer IP header | 20 for an IPv4 endpoint, 40 for IPv6 | the family of the installed remote address |
-| UDP header | 8 when the SA is UDP-encapsulated, else 0 | `Tunnel.UDPEncap` |
+| UDP header | 8 when outbound ESP uses UDP, else 0 | `Tunnel.OutboundUDPEncap` |
 | ESP header | 8 (SPI and Sequence Number) | RFC 4303 Section 2 |
 | IV | 8 for AES-GCM (RFC 4106 Section 3.1), ChaCha20-Poly1305 (RFC 7634 Section 2) and 3DES (RFC 2451 Section 2.1); 16 for AES-CBC (RFC 3602 Section 3); none for NULL | `crypto.EncryptionID.ESPWireSizes`, from the cipher metadata |
 | ICV | 16 for AES-GCM and ChaCha20-Poly1305; otherwise the integrity transform's truncated MAC: 12, 16, 24 or 32 for HMAC-SHA-1, -256, -384, -512 | `crypto.AEADICVOctets` for an AEAD cipher, `crypto.LookupESPIntegrity` and its `TruncatedLength` otherwise |

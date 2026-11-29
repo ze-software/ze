@@ -53,6 +53,7 @@ func tunnelOf(info *PeerInfo) ipsecinventory.Tunnel {
 	t.InstalledLocal = info.ChildLocalAddr
 	t.IfID = info.ChildIfID
 	t.UDPEncap = info.ChildUDPEncap
+	t.OutboundUDPEncap = info.ChildOutboundUDPEncap
 	t.Mode = inventoryMode(info.ChildMode)
 	// PeerInfo carries each selector as the text of the child's *net.IPNet, so the
 	// parse cannot fail for a selector the child holds; an empty string (no

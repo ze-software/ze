@@ -159,7 +159,7 @@ standard-library-only leaf. The snapshot is built from the same `PeerInfoMap`
 that `show vpn ipsec sa` reads, under the same locks, so a reader sees what the
 operator sees: one value-type `Tunnel` per active peer session, sorted by name,
 carrying the configured and the installed endpoints, the interface id, the
-encapsulation, the mode and the NEGOTIATED ESP transform, as its name and as the
+inbound and outbound ESP encapsulation, the mode and the NEGOTIATED ESP transform, as its name and as the
 RFC 7296 transform ids. A peer whose Child SA is down still appears with `Up`
 false, so a reader tells "down" from "absent". An up tunnel whose accepted
 proposal no longer resolves through the crypto registry (a Ze defect, since the

@@ -1516,6 +1516,26 @@ func negotiatedScriptedLab(swanLog, zeESPEncryption string) *fakeCheckerLab {
 	return fake
 }
 
+// VALIDATES: a measured NAT-T row reports a shared path explicitly. A marked
+// exchange over bare ESP, or a row lacking the caveats field, cannot pass.
+func TestIKEMeasuredRequiresAnEmptyCaveatArray(t *testing.T) {
+	row := map[string]any{
+		"prober": "ike", "path-mtu": float64(1400), "ike-confirmed": float64(1400),
+		"exchanges": float64(2),
+	}
+	if err := requireIKEMeasured(row, 1400); err == nil {
+		t.Fatal("accepted a row with no caveats field")
+	}
+	row["caveats"] = []any{"marked IKE on UDP/4500 and bare ESP on protocol 50"}
+	if err := requireIKEMeasured(row, 1400); err == nil {
+		t.Fatal("accepted a measurement over a different path")
+	}
+	row["caveats"] = []any{}
+	if err := requireIKEMeasured(row, 1400); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // VALIDATES: mtu-negotiated-transform passes only when charon logs the second ESP
 // proposal as selected AND ze's Child SA names the same transform.
 // PREVENTS: the scenario reading "a tunnel came up" as "the second proposal came up".

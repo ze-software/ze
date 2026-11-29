@@ -2433,10 +2433,23 @@ Ze refuses a default run before it sends any probe. See
 command changes nothing on the router and lists remediation commands for the
 operator to apply.
 
+For IPsec, `encapsulation` says whether the child receives ESP in UDP.
+`outbound-encapsulation` says whether this router sends ESP in UDP and
+determines the UDP contribution to `overhead`. A padded IKE exchange on the UDP/4500 socket can still
+carry a different-path caveat. On an untranslated MOBIKE path the router sends
+bare ESP, which a middlebox can handle differently from IKE. The caveat clears
+when IKE and outbound ESP-in-UDP use the same UDP endpoints.
+
+When several tunnels share a remote address, Ze measures ICMP once. The IKE
+measurement names the `peer` that confirmed it. Other tunnels using that
+peer's figure report `assumed: true`. If the IKE destination moves after the
+ICMP measurement, `ike-declined` reports `target-moved` and the ICMP figure stands.
+
 A run over two aes128gcm tunnels whose path is clamped at 1400, as
 `test/plugin/show-mtu-oversized-tunnels.ci` builds it, answers (the notes, the
-caveats and each row's `exchanges` elided; the IKE SAs are aes256-cbc, so the
-padded exchange asked at 1400 left at the 1388 grid point and confirmed it):
+caveats and each row's `exchanges` elided). The two far peers initiate plain
+IKE sessions. With aes256-cbc and SHA-256 integrity, an unmarked exchange
+requested at 1400 octets fits the 1388-octet grid point.
 
 ```json
 {
@@ -2444,13 +2457,13 @@ padded exchange asked at 1400 left at the 1388 grid point and confirmed it):
   "inventory": "registered",
   "verdict": "action-needed",
   "measurements": [
-    {"target": "10.99.2.1", "label": "peer", "outcome": "measured", "path-mtu": 1400, "method": "via ICMP", "probes": 4, "lossy": false, "prober": "ike", "ike-confirmed": 1388},
-    {"target": "10.99.2.3", "label": "peer", "outcome": "measured", "path-mtu": 1400, "method": "via ICMP", "probes": 4, "lossy": false, "prober": "ike", "ike-confirmed": 1388}
+    {"target": "10.99.2.1", "label": "peer", "outcome": "measured", "path-mtu": 1400, "method": "via ICMP", "probes": 4, "lossy": false, "prober": "ike", "peer": "site-b", "ike-confirmed": 1388},
+    {"target": "10.99.2.3", "label": "peer", "outcome": "measured", "path-mtu": 1400, "method": "via ICMP", "probes": 4, "lossy": false, "prober": "ike", "peer": "site-c", "ike-confirmed": 1388}
   ],
   "reference": {"host": "10.99.2.9", "path-mtu": 1400, "method": "via ICMP", "prober": "icmp"},
   "underlay": {"interface": "sr0", "kind": "veth", "mtu": 1600, "source": "route to 10.99.2.1", "advice": "circuit-clamped"},
   "tunnels": [
-    {"kind": "ipsec", "peer": "site-b", "remote": "10.99.2.1", "interface": "xa", "overhead": 52, "mode": "tunnel", "encapsulation": false, "transform": "aes128gcm/none",
+    {"kind": "ipsec", "peer": "site-b", "remote": "10.99.2.1", "interface": "xa", "overhead": 52, "mode": "tunnel", "encapsulation": false, "outbound-encapsulation": false, "transform": "aes128gcm/none",
      "path-mtu": 1400, "assumed": false, "current-mtu": 1500, "ceiling": 1346, "recommended": 1314, "mss": 1274,
      "verdict": "oversized", "octets": 154, "sized": true}
   ],

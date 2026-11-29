@@ -44,6 +44,7 @@ func TestIPsecInventoryRegisteredByIKE(t *testing.T) {
 		ESPGroup:    negotiated,
 		Mode:        modeTunnel,
 		UDPEncap:    true,
+		NATDetected: true,
 		TSLocal:     mustIPNet(t, "10.1.0.0/16"),
 		TSRemote:    mustIPNet(t, "2001:db8:2::/48"),
 	})
@@ -72,6 +73,7 @@ func TestIPsecInventoryRegisteredByIKE(t *testing.T) {
 		InstalledLocal:    netip.MustParseAddr("192.0.2.1"),
 		IfID:              42,
 		UDPEncap:          true,
+		OutboundUDPEncap:  true,
 		Mode:              ipsecinventory.ModeTunnel,
 		EncryptionName:    "aes128gcm",
 		IntegrityName:     "none",

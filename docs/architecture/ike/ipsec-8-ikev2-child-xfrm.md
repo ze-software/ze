@@ -3305,6 +3305,7 @@ anything is built, spending no message id and taking no window:
 | `rekey-held` | a TEMPORARY_FAILURE hold is in force (`ikeRekeyHoldUntil`, `childRekeyHoldUntil`) |
 | `window-held` | a Delete, a DPD probe or an earlier path probe holds the window |
 | `family` | the peer address is not IPv4 (the transport is `udp4`) |
+| `target-moved` | the SA now sends to another address. The owner refuses before sending. If an outstanding request is retransmitted to the new address, its authenticated reply completes that exchange and its size is discarded for the original target |
 | `size` | the size is above 3000, or below the smallest datagram the suite produces (a size off a CBC suite's 16-octet grid is sent at the grid point below it, and the answer names that size) |
 | `send-failed` | the build or the write failed; nothing left the host and the window was handed back |
 | `rekeyed` | the request left, then the peer rekeyed the IKE SA it left on (`maintainSA`, the `out.newSA` swap): the retired SA is forgotten with its window, so `retirePendingProbe` answers the probe with the size it sent and the MTU diagnostic asks that size again on the new SA (AC-10) |
@@ -3317,8 +3318,9 @@ CBC suite's grid reaches (the arithmetic is on
 `docs/architecture/ike/ipsec-7-ikev2-engine.md`), send it through
 `UDPTransport.SendDF` with the request's DF mode, advance the id, and arm the
 window's retransmit slot with the same bytes. The probe's own state
-(`PeerSession.pendingProbe`: id, size, whether a DF-clear copy went out, the
-reported MTU, the reply channel) never touches `dpdState`.
+(`PeerSession.pendingProbe`: id, size, the DF copy's path relative to outbound
+ESP, whether a DF-clear copy went out, the reported MTU, the reply channel)
+never touches `dpdState`. A fit returns that saved comparison with the size.
 
 Three things end it:
 

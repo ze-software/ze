@@ -7,6 +7,7 @@ package ikeprobe
 import (
 	"context"
 	"errors"
+	"net/netip"
 	"testing"
 
 	"github.com/ze-software/ze/internal/core/probe"
@@ -22,7 +23,7 @@ func TestIKEProbeUnregisteredIsNamed(t *testing.T) {
 	ResetForTest()
 	t.Cleanup(ResetForTest)
 
-	req := Request{Peer: "site-a", WireOctets: 1400, DF: probe.DFHonorCache}
+	req := Request{Peer: "site-a", Target: netip.MustParseAddr("192.0.2.1"), WireOctets: 1400, DF: probe.DFHonorCache}
 	result, err := Probe(context.Background(), req)
 	if !errors.Is(err, ErrNotRegistered) {
 		t.Fatalf("unregistered prober answered (%v, %v), want ErrNotRegistered", result, err)
@@ -121,6 +122,7 @@ func TestProbeOutcomeZeroIsUnspecified(t *testing.T) {
 		RefusalFamily:       "family",
 		RefusalSendFailed:   "send-failed",
 		RefusalRekeyed:      "rekeyed",
+		RefusalTargetMoved:  "target-moved",
 		Refusal(10):         "unspecified",
 	}
 	for refusal, want := range refusals {

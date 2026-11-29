@@ -132,8 +132,12 @@ func probeGridSize(t *testing.T, sa *SA, natT bool) uint16 {
 // maintainSA's select arm does, and returns the request so the test reads the reply.
 // The kernel's path cache is honored, the mode a plain show mtu run asks for.
 func probeAsk(ps *PeerSession, sa *SA, tr *transport.UDPTransport, octets uint16) probeRequest {
+	return probeAskTarget(ps, sa, tr, netip.MustParseAddr("127.0.0.1"), octets)
+}
+
+func probeAskTarget(ps *PeerSession, sa *SA, tr *transport.UDPTransport, target netip.Addr, octets uint16) probeRequest {
 	request := probeRequest{
-		req:   ikeprobe.Request{Peer: ps.peerName, WireOctets: octets, DF: probe.DFHonorCache},
+		req:   ikeprobe.Request{Peer: ps.peerName, Target: target, WireOctets: octets, DF: probe.DFHonorCache},
 		reply: make(chan ikeprobe.Result, 1),
 	}
 	ps.answerProbeRequest(sa, tr, request, slogutil.DiscardLogger())
@@ -249,6 +253,182 @@ func TestPaddedInformationalReachesRequestedSize(t *testing.T) {
 	}
 	if got := probeSentOctets(raw); got != 1400 {
 		t.Fatalf("AEAD on 500: the datagram is %d octets, want 1400", got)
+	}
+}
+
+// TestProbeReportsItsOutboundESPPath compares the datagram a peer received with
+// the installed child's direction and the path returned for that exchange.
+func TestProbeReportsItsOutboundESPPath(t *testing.T) {
+	for _, tc := range []struct {
+		name          string
+		marked        bool
+		outboundUDP   bool
+		oldRemotePort bool
+		want          ikeprobe.Path
+	}{
+		{name: "plain", want: ikeprobe.PathPlainIKEBareESP},
+		{name: "floated without NAT", marked: true, want: ikeprobe.PathMarkedIKEBareESP},
+		{name: "translated", marked: true, outboundUDP: true, want: ikeprobe.PathSharedUDP},
+		{name: "ESP awaits migration", marked: true, outboundUDP: true, oldRemotePort: true, want: ikeprobe.PathSeparateUDP},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			sa, peer, ps, peerTr, myTr := dpdProbeLink(t)
+			local, ok := myTr.LocalAddr().(*net.UDPAddr)
+			if !ok {
+				t.Fatal("sender has no local UDP address")
+			}
+			remote, ok := peerTr.LocalAddr().(*net.UDPAddr)
+			if !ok {
+				t.Fatal("peer has no local UDP address")
+			}
+			sa.peerEndpoint = remote
+			if tc.marked {
+				sa.floatToNATTPort()
+				sa.nattSocket = myTr
+			}
+			child := &ChildSA{
+				LocalAddr: local.IP, RemoteAddr: remote.IP,
+				UDPEncap: tc.marked, NATDetected: tc.outboundUDP,
+				udpLocalPort: uint16(local.Port), udpRemotePort: uint16(remote.Port),
+			}
+			if tc.oldRemotePort {
+				child.udpRemotePort--
+			}
+			ps.setChildSA(child)
+			info := ps.Info()
+			tunnel := tunnelOf(&info)
+			if info.ChildUDPEncap != tc.marked || tunnel.UDPEncap != tc.marked || tunnel.OutboundUDPEncap != tc.outboundUDP {
+				t.Fatalf("child receive UDP %t, inventory receive UDP %t, outbound UDP %t", info.ChildUDPEncap, tunnel.UDPEncap, tunnel.OutboundUDPEncap)
+			}
+
+			// The same IPv4 target can reach the leaf in its IPv4-mapped form.
+			request := probeAskTarget(ps, sa, myTr, netip.MustParseAddr("::ffff:127.0.0.1"), probeGridWant)
+			raw := rtxRecv(t, peerTr)
+			if len(raw) < transport.NonESPMarkerLen {
+				t.Fatalf("peer received %d octets", len(raw))
+			}
+			marked := bytes.HasPrefix(raw, make([]byte, transport.NonESPMarkerLen))
+			if marked != tc.marked {
+				t.Fatalf("peer received marker %t, want %t", marked, tc.marked)
+			}
+			// A change after the DF copy left cannot change what that copy measured.
+			ps.setChildSA(nil)
+			if path := ps.probePath(tc.marked, local, remote); path != ikeprobe.PathUnspecified {
+				t.Fatalf("no child remains, got path %d", path)
+			}
+			probeDeliver(ps, sa, myTr, winInformationalAnswer(t, peer, ps.pendingProbe.msgID))
+			got := probeReply(t, request, "peer answered the DF copy")
+			if got.Outcome != ikeprobe.OutcomeFits || got.Path != tc.want || int(got.WireOctets) != probeSentOctets(raw) {
+				t.Errorf("got %+v, want a fit on path %d at the received size %d", got, tc.want, probeSentOctets(raw))
+			}
+		})
+	}
+}
+
+// TestProbeRefusesMovedTargetBeforeSending proves that agreement between IKE
+// and ESP at their new address cannot confirm the address ICMP measured.
+func TestProbeRefusesMovedTargetBeforeSending(t *testing.T) {
+	sa, _, ps, peerTr, myTr := dpdProbeLink(t)
+	local, ok := myTr.LocalAddr().(*net.UDPAddr)
+	if !ok {
+		t.Fatal("sender has no local UDP address")
+	}
+	remote, ok := peerTr.LocalAddr().(*net.UDPAddr)
+	if !ok {
+		t.Fatal("peer has no local UDP address")
+	}
+	sa.floatToNATTPort()
+	sa.nattSocket = myTr
+	sa.peerEndpoint = remote
+	ps.setChildSA(&ChildSA{
+		LocalAddr: local.IP, RemoteAddr: remote.IP, UDPEncap: true, NATDetected: true,
+		udpLocalPort: uint16(local.Port), udpRemotePort: uint16(remote.Port),
+	})
+	if path := ps.probePath(true, local, remote); path != ikeprobe.PathSharedUDP {
+		t.Fatalf("IKE and ESP must share their new endpoint, got path %d", path)
+	}
+	oldTarget := netip.MustParseAddr("127.0.0.2")
+	before := sa.NextMsgID
+	request := probeAskTarget(ps, sa, myTr, oldTarget, probeGridWant)
+	result := probeReply(t, request, "the original target")
+	if result.Outcome != ikeprobe.OutcomeRefused || result.Refusal != ikeprobe.RefusalTargetMoved || result.WireOctets != 0 {
+		t.Fatalf("got %+v, want target-moved before sending", result)
+	}
+	if sa.NextMsgID != before || sa.requestOutstanding || ps.pendingProbe != nil {
+		t.Fatal("the refusal spent a message id or reserved the window")
+	}
+	if raw := rtxRecv(t, peerTr); raw != nil {
+		t.Fatalf("the new endpoint received a probe of %d octets", probeSentOctets(raw))
+	}
+}
+
+// TestProbeDiscardsSizeAfterRetransmissionToMovedTarget sends the first copy
+// and its retransmission to two loopback addresses. The authenticated reply
+// releases the IKE window but cannot size the path to the first address.
+func TestProbeDiscardsSizeAfterRetransmissionToMovedTarget(t *testing.T) {
+	sa, peer, ps, peerTr, myTr := dpdProbeLink(t)
+	request := probeAsk(ps, sa, myTr, probeGridWant)
+	first := rtxRecv(t, peerTr)
+	if first == nil {
+		t.Fatal("the first target did not receive the DF copy")
+	}
+
+	moved, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.ParseIP("127.0.0.2")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = moved.Close() })
+	remote, ok := moved.LocalAddr().(*net.UDPAddr)
+	if !ok {
+		t.Fatal("the new endpoint has no UDP address")
+	}
+	sa.peerEndpoint = remote
+	ps.sendProbeDFClear(sa, myTr, time.Now(), slogutil.DiscardLogger())
+	if err := moved.SetReadDeadline(time.Now().Add(rtxArrive)); err != nil {
+		t.Fatal(err)
+	}
+	buf := make([]byte, len(first)+1)
+	n, _, err := moved.ReadFromUDP(buf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(first, buf[:n]) {
+		t.Fatal("the moved endpoint received a different IKE request")
+	}
+	probeDeliver(ps, sa, myTr, winInformationalAnswer(t, peer, ps.pendingProbe.msgID))
+	got := probeReply(t, request, "the moved endpoint answered its copy")
+	if got.Outcome != ikeprobe.OutcomeRefused || got.Refusal != ikeprobe.RefusalTargetMoved || int(got.WireOctets) != probeSentOctets(first) {
+		t.Fatalf("got %+v, want the spent exchange refused as target-moved", got)
+	}
+	if sa.requestOutstanding || ps.pendingProbe != nil {
+		t.Fatal("the authenticated reply left the probe outstanding")
+	}
+}
+
+// TestProbeFailedRetryKeepsTheOriginalDFFit delivers the response to the
+// original DF copy after the moved SA's retry failed locally. The request
+// window counts the attempt, but only the original copy reached the wire.
+func TestProbeFailedRetryKeepsTheOriginalDFFit(t *testing.T) {
+	sa, peer, ps, peerTr, myTr := dpdProbeLink(t)
+	request := probeAsk(ps, sa, myTr, probeGridWant)
+	first := rtxRecv(t, peerTr)
+	if first == nil {
+		t.Fatal("the original DF copy did not reach its peer")
+	}
+	attempts := sa.requestAttempts
+	sa.peerEndpoint = &net.UDPAddr{IP: net.ParseIP("127.0.0.2"), Port: transport.NATTPort}
+	sa.floatToNATTPort()
+	sa.nattSocket = nil
+	t.Cleanup(func() { clearIKESendFailure(sa, sendFailureKindProbeDFClear) })
+	now := time.Now()
+	ps.sendProbeDFClear(sa, myTr, now, slogutil.DiscardLogger())
+	if sa.requestAttempts != attempts+1 || !sa.requestLastSent.Equal(now) {
+		t.Fatalf("the failed attempt did not advance the IKE retransmission timer and count: %d, %v", sa.requestAttempts, sa.requestLastSent)
+	}
+	probeDeliver(ps, sa, myTr, winInformationalAnswer(t, peer, ps.pendingProbe.msgID))
+	got := probeReply(t, request, "the original target answered its DF copy")
+	if got.Outcome != ikeprobe.OutcomeFits || int(got.WireOctets) != probeSentOctets(first) {
+		t.Fatalf("got %+v for the only copy sent, want the original DF fit", got)
 	}
 }
 
@@ -905,7 +1085,8 @@ func TestProbeRefusesANonIPv4Peer(t *testing.T) {
 
 	aead.peerEndpoint = &net.UDPAddr{IP: net.ParseIP("2001:db8::1"), Port: transport.IKEPort}
 	idBefore := aead.NextMsgID
-	result := probeReply(t, probeAsk(ps, aead, myTr, probeGridWant), "an IPv6 peer")
+	target := netip.MustParseAddr("2001:db8::1")
+	result := probeReply(t, probeAskTarget(ps, aead, myTr, target, probeGridWant), "an IPv6 peer")
 	if result.Outcome != ikeprobe.OutcomeRefused || result.Refusal != ikeprobe.RefusalFamily {
 		t.Fatalf("an IPv6 peer: answered %+v, want refused family", result)
 	}

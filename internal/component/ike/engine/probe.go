@@ -10,6 +10,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"net"
 	"net/netip"
 	"syscall"
 	"time"
@@ -40,6 +41,11 @@ type probeRequest struct {
 type probeState struct {
 	msgID  uint32
 	octets uint16
+	path   ikeprobe.Path
+	// A retransmission follows the live SA even if it moved. Its reply
+	// completes the IKE request but cannot measure the original address.
+	target      netip.Addr
+	targetMoved bool
 	// dfCleared is true once a copy with Don't Fragment clear has gone out. An answer
 	// read after that proves only that the fragmented copy crossed, so it is too-big.
 	dfCleared bool
@@ -237,9 +243,15 @@ func (ps *PeerSession) answerProbeRequest(sa *SA, tr *transport.UDPTransport, re
 		request.reply <- refusedProbe(ikeprobe.RefusalSADown)
 		return
 	}
+	destination := remote.AddrPort().Addr().Unmap()
+	target := request.req.Target.Unmap()
+	if destination != target {
+		request.reply <- refusedProbe(ikeprobe.RefusalTargetMoved)
+		return
+	}
 	// The transport is udp4 and the size budget counts a 20-octet IP header, so a
 	// peer reached over IPv6 is refused by name until an IPv6 transport exists.
-	if remote.IP.To4() == nil {
+	if !destination.Is4() {
 		request.reply <- refusedProbe(ikeprobe.RefusalFamily)
 		return
 	}
@@ -288,8 +300,11 @@ func (ps *PeerSession) answerProbeRequest(sa *SA, tr *transport.UDPTransport, re
 		return
 	}
 
-	pending := &probeState{msgID: msgID, octets: uint16(octets), reply: request.reply}
-	err = sendRawDF(sa, tr, msg, request.req.DF, log)
+	pending := &probeState{
+		msgID: msgID, octets: uint16(octets), reply: request.reply,
+		path: ps.probePath(natT, sa.localSendAddr(out), remote), target: target,
+	}
+	err = sendRawDF(sa, tr, remote, msg, request.req.DF, log)
 	if errors.Is(err, syscall.EMSGSIZE) {
 		// The kernel refused the DF copy against its cached path MTU, so nothing
 		// left the host. The DF-clear copy is the message's first transmission; the
@@ -297,7 +312,7 @@ func (ps *PeerSession) answerProbeRequest(sa *SA, tr *transport.UDPTransport, re
 		log.Debug("ike: path probe refused by the kernel's path cache, sending with DF clear",
 			"peer", ps.peerName, "msgid", msgID, "octets", octets)
 		pending.dfCleared = true
-		err = sendRawDF(sa, tr, msg, probe.DFOff, log)
+		err = sendRawDF(sa, tr, remote, msg, probe.DFOff, log)
 	}
 	if err != nil {
 		log.Warn("ike: path probe send failed", "peer", ps.peerName, "error", err)
@@ -333,9 +348,12 @@ func (ps *PeerSession) rekeyHoldInForce(now time.Time) bool {
 // IP and UDP headers) do not have to be identical." The bytes are sa.requestMsg, the
 // datagram the first copy carried; only the IP header's DF bit differs.
 func (ps *PeerSession) sendProbeDFClear(sa *SA, tr *transport.UDPTransport, now time.Time, log *slog.Logger) {
-	if err := sendRawDF(sa, tr, sa.requestMsg, probe.DFOff, log); err != nil {
+	remote := sa.remoteUDPAddr()
+	err := sendRawDF(sa, tr, remote, sa.requestMsg, probe.DFOff, log)
+	sa.noteRequestRetransmit(now)
+	if err != nil {
 		countSendFailure(ps.peerName, sendFailureKindProbeDFClear)
-		if first, reportAttr := recordIKESendFailure(sa, sendFailureKindProbeDFClear, sa.remoteUDPAddr(), err, log); first {
+		if first, reportAttr := recordIKESendFailure(sa, sendFailureKindProbeDFClear, remote, err, log); first {
 			log.Warn("ike: failed to send DF-clear path MTU probe; path MTU probing cannot complete until UDP sends recover",
 				"code", codeDoctorIPsecSendFailed,
 				"peer", ps.peerName,
@@ -344,11 +362,13 @@ func (ps *PeerSession) sendProbeDFClear(sa *SA, tr *transport.UDPTransport, now 
 				"fix", fixShowIPsecSA,
 				reportAttr)
 		}
-	} else {
-		clearIKESendFailure(sa, sendFailureKindProbeDFClear)
+		return
 	}
+	clearIKESendFailure(sa, sendFailureKindProbeDFClear)
 	ps.pendingProbe.dfCleared = true
-	sa.noteRequestRetransmit(now)
+	if remote.AddrPort().Addr().Unmap() != ps.pendingProbe.target {
+		ps.pendingProbe.targetMoved = true
+	}
 	log.Debug("ike: repeated the path probe with DF clear", "peer", ps.peerName,
 		"msgid", sa.requestMsgID, "attempt", sa.requestAttempts)
 }
@@ -413,6 +433,32 @@ func (ps *PeerSession) handleSizeRefusal(sa *SA, tr *transport.UDPTransport, ref
 	ps.sendProbeDFClear(sa, tr, time.Now(), log)
 }
 
+// probePath compares the endpoints used by sendRawDF with the installed ESP
+// send form. During MOBIKE return-routability checks IKE can use its new outer
+// endpoints while the child still sends to the old ones.
+func (ps *PeerSession) probePath(marked bool, local, remote *net.UDPAddr) ikeprobe.Path {
+	ps.mu.Lock()
+	defer ps.mu.Unlock()
+	child := ps.childSA
+	if child == nil {
+		return ikeprobe.PathUnspecified
+	}
+	if !child.NATDetected {
+		if marked {
+			return ikeprobe.PathMarkedIKEBareESP
+		}
+		return ikeprobe.PathPlainIKEBareESP
+	}
+	if local == nil {
+		return ikeprobe.PathUnspecified
+	}
+	if marked && child.LocalAddr.Equal(local.IP) && child.RemoteAddr.Equal(remote.IP) &&
+		int(child.udpLocalPort) == local.Port && int(child.udpRemotePort) == remote.Port {
+		return ikeprobe.PathSharedUDP
+	}
+	return ikeprobe.PathSeparateUDP
+}
+
 // settleProbe answers the outstanding probe when an authenticated INFORMATIONAL
 // response carries its message id. It is the probe's correlation, the sibling of
 // dpdState.matchesProbe for the DPD probe, and it reads nothing of dpdState. The
@@ -427,9 +473,12 @@ func (ps *PeerSession) settleProbe(msgID uint32, log *slog.Logger) {
 	if !pending.matches(msgID) {
 		return
 	}
-	result := ikeprobe.Result{Outcome: ikeprobe.OutcomeFits, WireOctets: pending.octets}
+	result := ikeprobe.Result{Outcome: ikeprobe.OutcomeFits, WireOctets: pending.octets, Path: pending.path}
 	if pending.dfCleared {
 		result = ikeprobe.Result{Outcome: ikeprobe.OutcomeTooBig, WireOctets: pending.octets, MTU: pending.mtu}
+	}
+	if pending.targetMoved {
+		result = ikeprobe.Result{Outcome: ikeprobe.OutcomeRefused, Refusal: ikeprobe.RefusalTargetMoved, WireOctets: pending.octets}
 	}
 	ps.pendingProbe = nil
 	pending.reply <- result
@@ -474,14 +523,13 @@ func (ps *PeerSession) failPendingProbe(log *slog.Logger) {
 // datagram. The destination and the marker follow sendRaw exactly; only the transport
 // call differs, and the error comes back to the caller because a kernel refusal
 // (EMSGSIZE) is a signal the probe acts on rather than a dropped message.
-func sendRawDF(sa *SA, tr *transport.UDPTransport, msg []byte, df probe.DFMode, log *slog.Logger) error {
+func sendRawDF(sa *SA, tr *transport.UDPTransport, remote *net.UDPAddr, msg []byte, df probe.DFMode, log *slog.Logger) error {
 	out, natT := sa.sendPath(tr)
 	if out == nil {
 		log.Warn("ike: no send path for the SA, message dropped",
 			"peer", sa.PeerName, "local-port", sa.localPort)
 		return errNoSendPath
 	}
-	remote := sa.remoteUDPAddr()
 	if remote == nil {
 		return errNoSendPath
 	}

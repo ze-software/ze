@@ -11,6 +11,7 @@ package engine
 import (
 	"context"
 	"errors"
+	"net/netip"
 	"testing"
 	"time"
 
@@ -22,7 +23,7 @@ import (
 // probeRequestFor is the request every test here sends: one peer, one size the path
 // carries, the kernel cache honored.
 func probeRequestFor(peer string) ikeprobe.Request {
-	return ikeprobe.Request{Peer: peer, WireOctets: 1400, DF: probe.DFHonorCache}
+	return ikeprobe.Request{Peer: peer, Target: netip.MustParseAddr("127.0.0.1"), WireOctets: 1400, DF: probe.DFHonorCache}
 }
 
 // TestIKEProbeRegisteredByEngine proves that linking the engine registers a prober

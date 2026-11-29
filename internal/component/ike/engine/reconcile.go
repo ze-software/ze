@@ -495,7 +495,7 @@ func (ps *PeerSession) incRekeyCount() {
 // The Child SA fields describe the SA as INSTALLED, never as configured. ESPEncryption
 // and ESPIntegrity name the proposal the peer accepted (ChildSA.ESPGroup holds exactly
 // that one after negotiation), ChildRemoteAddr is the endpoint the SA was installed on,
-// which differs from RemoteAddress behind a NAT, and ChildMode and ChildUDPEncap are
+// which differs from RemoteAddress behind a NAT, and ChildMode and ChildOutboundUDPEncap are
 // the two facts beside the transform that decide the ESP overhead of the tunnel.
 type PeerInfo struct {
 	PeerName      string
@@ -517,8 +517,10 @@ type PeerInfo struct {
 	ChildMode uint8
 	// ChildUDPEncap is ChildSA.UDPEncap: the SA receives UDP-encapsulated ESP.
 	ChildUDPEncap bool
-	TSLocal       string
-	TSRemote      string
+	// ChildOutboundUDPEncap is the form installed for packets this node sends.
+	ChildOutboundUDPEncap bool
+	TSLocal               string
+	TSRemote              string
 	// ESPEncryption and ESPIntegrity name the NEGOTIATED transforms for display. The
 	// three typed fields beside them are the same transforms as the RFC 7296 Section
 	// 3.3.2 transform ids and the key length, for a reader that derives from the
@@ -540,11 +542,6 @@ type PeerInfo struct {
 
 // Info returns a snapshot of the peer session for display.
 func (ps *PeerSession) Info() PeerInfo {
-	ps.mu.Lock()
-	child := ps.childSA
-	rekeys := ps.rekeyCount
-	ps.mu.Unlock()
-
 	info := PeerInfo{
 		PeerName:      ps.peerName,
 		RemoteAddress: ps.peerCfg.RemoteAddress,
@@ -552,18 +549,15 @@ func (ps *PeerSession) Info() PeerInfo {
 		// the interface (cyclePeer), and ps.peerCfg keeps the one it started with.
 		LocalAddress: ps.currentSockets().cyclePeer(ps.peerCfg).LocalAddress,
 		AuthMode:     ps.peerCfg.Auth.Mode.String(),
-		Lifetime:     ps.getESPGroup().Lifetime,
-		RekeyCount:   rekeys,
 	}
+	ps.mu.Lock()
+	child := ps.childSA
+	info.Lifetime = ps.espGroup.Lifetime
+	info.RekeyCount = ps.rekeyCount
 	if child != nil {
 		info.HasChild = true
-		dataplaneObservation.Lock()
-		info.childRemoving = child.dataplaneRemoving
-		dataplaneObservation.Unlock()
-		info.ChildInSPI = child.InboundSPI
-		info.ChildOutSPI = child.OutboundSPI
-		info.ChildIfID = child.IfID
-		// These are the endpoints and protocol installChildSA passes to InstallSA.
+		// migrateMobikePair publishes both endpoints and both ESP forms under ps.mu
+		// after the dataplane moves the installed pair.
 		info.ChildInID = dataplane.IdentityOf(child.InboundSPI, child.LocalAddr, protoESP, child.IfID)
 		info.ChildOutID = dataplane.IdentityOf(child.OutboundSPI, child.RemoteAddr, protoESP, child.IfID)
 		if addr, ok := netip.AddrFromSlice(child.RemoteAddr); ok {
@@ -572,8 +566,18 @@ func (ps *PeerSession) Info() PeerInfo {
 		if addr, ok := netip.AddrFromSlice(child.LocalAddr); ok {
 			info.ChildLocalAddr = addr.Unmap()
 		}
-		info.ChildMode = child.Mode
 		info.ChildUDPEncap = child.UDPEncap
+		info.ChildOutboundUDPEncap = child.NATDetected
+	}
+	ps.mu.Unlock()
+	if child != nil {
+		dataplaneObservation.Lock()
+		info.childRemoving = child.dataplaneRemoving
+		dataplaneObservation.Unlock()
+		info.ChildInSPI = child.InboundSPI
+		info.ChildOutSPI = child.OutboundSPI
+		info.ChildIfID = child.IfID
+		info.ChildMode = child.Mode
 		if child.TSLocal != nil {
 			info.TSLocal = child.TSLocal.String()
 		}

@@ -55,6 +55,7 @@ const (
 	fieldRemote              = "remote"
 	fieldMode                = "mode"
 	fieldEncapsulation       = "encapsulation"
+	fieldOutboundEncap       = "outbound-encapsulation"
 	fieldTransform           = "transform"
 	fieldOverhead            = "overhead"
 	fieldAssumed             = "assumed"
@@ -85,13 +86,12 @@ const (
 
 // icmpCaveat is what an ICMP-measured figure says about itself: ICMP echo is
 // what was sent, so a path that treats ESP, GRE or UDP differently is not seen.
-// A figure the IKE prober measured drops it and, without UDP encapsulation,
-// carries ikePathCaveat instead: the exchange rode UDP/500 where ESP rides
-// protocol 50, and a path can treat the two differently (AC-7). A NAT-T SA
-// rides the path ESP-in-UDP rides, marker included, and carries no caveat.
+// A padded IKE exchange measures the outbound ESP path when both use the
+// same UDP endpoints. A MOBIKE port float alone cannot establish that.
 const (
-	icmpCaveat    = "the measurement is ICMP echo with Don't Fragment set; a path that treats ESP, GRE or UDP differently is not measured, so every figure is optimistic"
-	ikePathCaveat = "the measurement is a padded IKE exchange on UDP/500 while ESP rides protocol 50, a different path when a middlebox treats the two differently; only a NAT-T tunnel measures the path ESP-in-UDP rides"
+	icmpCaveat          = "the measurement is ICMP echo with Don't Fragment set; a path that treats ESP, GRE or UDP differently is not measured, so every figure is optimistic"
+	ikePlainPathCaveat  = "the padded IKE exchange used the UDP/500 socket. Outbound ESP uses IP protocol 50. A middlebox can treat these paths differently"
+	ikeMarkedPathCaveat = "the padded IKE exchange used the UDP/4500 socket with a Non-ESP Marker. Outbound ESP uses IP protocol 50. A middlebox can treat these paths differently"
 )
 
 // proberKind names which prober produced a measurement's figure. The zero value
@@ -104,7 +104,7 @@ const (
 	// host, of the reference address, and of a tunnel that is down.
 	proberICMP
 	// proberIKE: the padded INFORMATIONAL exchange over the peer's live IKE SA
-	// (ikeProber, search.go), which confirmed the figure on the path ESP rides.
+	// (ikeProber, search.go), which confirmed the figure on the IKE send path.
 	proberIKE
 )
 
@@ -418,8 +418,8 @@ func wireguardPeersFromSpec(spec *iface.WireguardSpec) []wireguardPeer {
 // search result, the error when the prober could not be opened or the search
 // aborted, and the kernel's cached PMTU read BEFORE the probe. peer is the
 // configured name of the tunnel whose IKE SA is up to this target, and empty
-// when no live SA reaches it; udpEncap says whether that SA rides UDP
-// encapsulation; prober names which prober the figure is from; result is the
+// when no live SA reaches it; ikePath compares the confirming exchange with
+// outbound ESP; prober names which prober the figure is from; result is the
 // ICMP search, ikeResult the IKE search (its pathMTU is the figure the IKE
 // prober reports: the ICMP figure it confirmed, or the smaller size it found
 // after refuting it, measureByIKE), ikeConfirmed the largest wire size the
@@ -430,7 +430,7 @@ type measurement struct {
 	target       netip.Addr
 	label        string
 	peer         string
-	udpEncap     bool
+	ikePath      ikeprobe.Path
 	prober       proberKind
 	ikeDeclined  string
 	result       searchResult
@@ -471,10 +471,20 @@ func (m *measurement) caveats() []string {
 	case proberICMP:
 		return []string{icmpCaveat}
 	case proberIKE:
-		if m.udpEncap {
+		switch m.ikePath {
+		case ikeprobe.PathPlainIKEBareESP:
+			return []string{ikePlainPathCaveat}
+		case ikeprobe.PathMarkedIKEBareESP:
+			return []string{ikeMarkedPathCaveat}
+		case ikeprobe.PathSharedUDP:
 			return []string{}
+		case ikeprobe.PathSeparateUDP:
+			return []string{"the padded IKE exchange and outbound ESP use different UDP paths. A middlebox can treat them differently"}
+		case ikeprobe.PathUnspecified:
+			return []string{"the padded exchange confirmed the IKE path. Ze could not compare its endpoints with an installed outbound ESP path"}
+		default:
+			panic("BUG: unknown path reported by the IKE prober")
 		}
-		return []string{ikePathCaveat}
 	case proberUnspecified:
 		panic("BUG: caveats asked of a measurement with no prober")
 	default:
@@ -580,6 +590,7 @@ func isProbeableRemote(addr netip.Addr) bool {
 // addTarget records one target once and answers its index; the same address
 // reached through two tunnels is measured once.
 func (r *mtuRun) addTarget(target netip.Addr, label string) int {
+	target = target.Unmap()
 	if i, seen := r.byTarget[target]; seen {
 		return i
 	}
@@ -622,11 +633,10 @@ func (r *mtuRun) resolvePeerTargets() {
 			}
 			m := &r.measurements[r.addTarget(target, labelPeer)]
 			// A live SA is what the IKE prober measures over. The first tunnel up to
-			// an address names the SA; a second one to the same address shares the
-			// figure, and one SA is enough to confirm it.
+			// an address names the SA. A second tunnel can use that figure as
+			// an assumption, but its IKE path was never probed.
 			if tunnels[i].Up && m.peer == "" {
 				m.peer = tunnels[i].Peer
-				m.udpEncap = tunnels[i].UDPEncap
 			}
 		}
 	}
@@ -845,7 +855,7 @@ func (r *mtuRun) measureByIKE(m *measurement, df probe.DFMode) {
 		r.declineIKE(m, b.String())
 		return
 	}
-	p := &ikeProber{peer: m.peer, overhead: icmpOverhead(m.target), df: df, ceiling: int(figure), ask: r.deps.probeIKE}
+	p := &ikeProber{peer: m.peer, target: m.target, overhead: icmpOverhead(m.target), df: df, ceiling: int(figure), ask: r.deps.probeIKE}
 	s := pathSearch{ctx: r.ctx, prober: p, overhead: p.overhead}
 	fitsAtAsk, err := s.attempt(int(figure) - s.overhead)
 	if err == nil {
@@ -887,6 +897,7 @@ func (r *mtuRun) measureByIKE(m *measurement, df probe.DFMode) {
 	}
 	m.prober = proberIKE
 	m.ikeConfirmed = p.fitOctets
+	m.ikePath = p.fitPath
 	if !fitsAtAsk {
 		var b textbuf.Buffer
 		b.Str(m.target.String()).Str(": the padded IKE exchange measured ").Int(int64(m.ikeResult.pathMTU)).Str(" octets where ICMP measured ").Int(int64(figure))
@@ -972,6 +983,7 @@ func (r *mtuRun) measureReference() {
 	if err != nil {
 		panic("BUG: handleShowMTU validated the reference address before the run")
 	}
+	ref = ref.Unmap()
 	if i, seen := r.byTarget[ref]; seen {
 		r.reference = &r.measurements[i]
 		return
@@ -1012,13 +1024,14 @@ func (r *mtuRun) tightestPeerPath() (uint16, bool) {
 
 // targetPath is the path MTU one target address is sized from: its own
 // measurement when it answered; else the tightest measured peer path,
-// marked assumed. The third result is false when nothing was measured.
-func (r *mtuRun) targetPath(target netip.Addr) (mtu uint16, assumed, ok bool) {
+// marked assumed. An IKE figure from another SA at the same address is
+// also assumed for this tunnel. The third result is false when nothing was measured.
+func (r *mtuRun) targetPath(target netip.Addr, ikePeer string) (mtu uint16, assumed, ok bool) {
 	if target.IsValid() {
 		if i, seen := r.byTarget[target.Unmap()]; seen {
 			m := &r.measurements[i]
 			if m.measured() {
-				return m.pathMTU(), false, true
+				return m.pathMTU(), m.prober == proberIKE && m.peer != ikePeer, true
 			}
 		}
 	}
@@ -1031,7 +1044,7 @@ func (r *mtuRun) targetPath(target netip.Addr) (mtu uint16, assumed, ok bool) {
 
 // tunnelPath is the path MTU an IPsec tunnel is sized from.
 func (r *mtuRun) tunnelPath(t *ipsecinventory.Tunnel) (mtu uint16, assumed, ok bool) {
-	return r.targetPath(tunnelTarget(t))
+	return r.targetPath(tunnelTarget(t), t.Peer)
 }
 
 // tunnelSizingInput carries the inputs shared by IPsec, non-IPsec tunnel, and
@@ -1153,6 +1166,7 @@ func tunnelRow(t *ipsecinventory.Tunnel) map[string]any {
 	}
 	row[fieldMode] = t.Mode.String()
 	row[fieldEncapsulation] = t.UDPEncap
+	row[fieldOutboundEncap] = t.OutboundUDPEncap
 	// An unresolved transform names nothing; the row's reason says why
 	// (deriveESPOverhead refuses it), so no "/" stands in for a pair.
 	if t.TransformErr != nil {
@@ -1296,7 +1310,7 @@ func (r *mtuRun) sizeNonIPsecTunnel(tun *nonIPsecTunnel, row map[string]any) (ve
 		r.note(noteSeverityFault, "tunnel "+tun.name+": "+err.Error()+notAdvisedSuffix)
 		return tunnelVerdictUnspecified, false, true
 	}
-	path, assumed, measured := r.targetPath(remote)
+	path, assumed, measured := r.targetPath(remote, "")
 	if !measured {
 		row[fieldReason] = noPeerPathMeasuredReason
 		return tunnelVerdictUnspecified, false, false
@@ -1351,7 +1365,7 @@ func (r *mtuRun) sizeWireguardTunnel(wg *wireguardInterface, row map[string]any)
 			continue
 		}
 		probeable++
-		path, assumed, measured := r.targetPath(peer.endpoint)
+		path, assumed, measured := r.targetPath(peer.endpoint, "")
 		if !measured {
 			continue
 		}
@@ -1593,6 +1607,7 @@ func (r *mtuRun) measurementRow(m *measurement) map[string]any {
 			row[fieldExchanges] = m.exchanges
 		}
 		if m.prober == proberIKE {
+			row[fieldPeer] = m.peer
 			row[fieldIKEConfirmed] = m.ikeConfirmed
 		}
 	}
@@ -1629,6 +1644,9 @@ func (r *mtuRun) referenceRow() map[string]any {
 		row[fieldPathMTU] = r.reference.pathMTU()
 		row[fieldMethod] = r.reference.result.method.String()
 		row[fieldProber] = r.reference.prober.String()
+		if r.reference.prober == proberIKE {
+			row[fieldPeer] = r.reference.peer
+		}
 		return row
 	}
 	if r.reference.err != nil {

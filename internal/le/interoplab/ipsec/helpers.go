@@ -2113,8 +2113,12 @@ func requireIKEMeasured(row map[string]any, pathMTU int) error {
 	if exchanges < 2 {
 		return fmt.Errorf("the measurement spent %d IKE exchanges, want at least two: the ask above the clamp and the size that fit", exchanges)
 	}
-	if strings.Contains(fmt.Sprint(row["caveats"]), "UDP/500") {
-		return fmt.Errorf("the measurement carries the different-path caveat on a NAT-T SA: %v", row["caveats"])
+	caveats, ok := row["caveats"].([]any)
+	if !ok {
+		return fmt.Errorf("the NAT-T measurement needs a caveats array, got %T", row["caveats"])
+	}
+	if len(caveats) != 0 {
+		return fmt.Errorf("the NAT-T measurement needs an empty caveats array for its shared UDP path, got %v", caveats)
 	}
 	return nil
 }
