@@ -1717,11 +1717,13 @@ copy (`internal/component/lg/assets/htmx.min.js`). The fifth is a browser, as
 the Fetch standard specifies it. The sixth and seventh are Alice-LG and the Go
 HTTP client it sends its requests with. A fact in those seven rows is what that
 program does, never what Ze does, and none of them was observed in a browser or
-against a running Alice-LG. The last two rows are what two HTTP documents
-define, the 429 status code and the `Retry-After` field, quoted from the RFC
-texts kept under `rfc/full/`: neither document has a summary under
-`rfc/short/`, so these rows are where the two sentences are recorded until one
-is written.
+against a running Alice-LG. The last three rows are what three HTTP documents
+define, the 429 status code, the `Retry-After` field and the `no-store` cache
+directive, quoted from the RFC texts kept under `rfc/full/`. RFC 6585 has a
+summary, `rfc/short/rfc6585.md`, and its row names the requirement rows of that
+summary that carry its sentences. RFC 9110 and RFC 9111 have no summary under
+`rfc/short/`, so their rows are where those sentences are recorded until one is
+written.
 
 | Fact | Source | Status | Date |
 |------|--------|--------|------|
@@ -1734,3 +1736,4 @@ is written.
 | Go's `net/http` client adds `Authorization: Basic` built from the user and password of the request URL when the URL carries them and the request has no `Authorization` header of its own. It adds no other scheme. | https://go.googlesource.com/go go1.27.2 src/net/http/client.go send | verified: read in the go1.27.2 source installed on the development machine; the Go release Alice-LG 6.2.0 is built with was not read, and the header was not observed on the wire | 2026-11-29 |
 | RFC 6585 defines the status code 429 (Too Many Requests) for rate limiting. Its Section 4 says: "The 429 status code indicates that the user has sent too many requests in a given amount of time ("rate limiting")." and "The response representations SHOULD include details explaining the condition, and MAY include a Retry-After header indicating how long to wait before making a new request." Its Section 7.2 says a server is not obliged to use the code: "Therefore, servers are not required to use the 429 status code; when limiting resource usage, it may be more appropriate to just drop connections, or take other steps." | `rfc/full/rfc6585.txt` | verified: read in the RFC text kept in the repository. `rfc/short/rfc6585.md` carries the two Section 4 sentences as requirement rows: `RFC6585-4-2` (SHOULD, details explaining the condition; met in code by the bodies of the 429s Ze sends, unproven) and `RFC6585-4-3` (MAY, `Retry-After`; no 429 Ze sends sets it today). The section's one MUST-level sentence, "Responses with the 429 status code MUST NOT be stored by a cache.", is `RFC6585-4-1`, recorded as a `{gap}`: it binds a cache in the passive voice, a form the `{not-applicable}` evidence rule of `docs/contributing/rfc-conformance-gates.md` ("The exclusion evidence ratchet") refuses, and Ze runs no HTTP cache. No tagged test carries any of them. The Section 7.2 sentence holds no keyword and is no row | 2026-11-29 |
 | RFC 9110 Section 10.2.3 defines the value of the `Retry-After` header field as a date or a whole number of seconds: "The Retry-After field value can be either an HTTP-date or a number of seconds to delay after receiving the response.", with the grammar `Retry-After = HTTP-date / delay-seconds` and `delay-seconds = 1*DIGIT`, and "A delay-seconds value is a non-negative decimal integer, representing time in seconds." | `rfc/full/rfc9110.txt` | verified: read in the RFC text kept in the repository. `rfc/short/rfc9110.md` does not exist (`rfc/short/rfc7235.md` marks each of its rows `unextracted` for that reason), so no requirement row carries these sentences | 2026-11-29 |
+| RFC 9111 Section 5.2.2.5 defines the `no-store` directive of a response's `Cache-Control` field: "The no-store response directive indicates that a cache MUST NOT store any part of either the immediate request or the response and MUST NOT use the response to satisfy any other request." and "This directive applies to both private and shared caches." The same section says a cache may still not obey it: "In particular, malicious or compromised caches might not recognize or obey this directive, and communications networks might be vulnerable to eavesdropping." | `rfc/full/rfc9111.txt` | verified: read in the RFC text, fetched from https://www.rfc-editor.org/rfc/rfc9111.txt on 2026-11-29 and kept in the repository. `rfc/short/rfc9111.md` does not exist, so no requirement row carries these sentences | 2026-11-29 |
