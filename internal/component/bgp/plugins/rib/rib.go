@@ -454,6 +454,11 @@ type RIBManager struct {
 	// without taking peerMu or issuing engine RPCs (rib_next_hop_doctor.go).
 	unresolvedNextHops unresolvedNextHopTracker
 
+	// receivedDrops counts received UPDATEs the structured intake could not
+	// store, for their rate-limited WARN and the runtime doctor check
+	// (rib_received_drop.go).
+	receivedDrops receivedDrops
+
 	// unresolvedSRv6SIDs records routes currently excluded from Phase 2 by an
 	// unresolvable SRv6 Service SID (RFC 9252 Sections 5 and 6) with the same
 	// 4096-entry bound and lock discipline (rib_next_hop_doctor.go).
@@ -960,6 +965,7 @@ func runRIBPlugin(conn net.Conn) int {
 			unresolvedNextHopDoctorDeclaration(),
 			unresolvedSRv6SIDDoctorDeclaration(),
 			nextHopMetricsDoctorDeclaration(),
+			receivedDropDoctorDeclaration(),
 		},
 		// ApplyBudget bounds a reload's apply: a selection-rule edit
 		// (maximum-paths, relax-as-path, blackhole honoring) reselects every

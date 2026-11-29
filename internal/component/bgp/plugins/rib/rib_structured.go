@@ -108,12 +108,21 @@ func (r *RIBManager) handleReceivedStructured(se *rpc.StructuredEvent) {
 	// decided for its routes, so it is refused rather than stored under AS 0.
 	peerAS, peerASKnown := se.PeerAS.ASN()
 	if !peerASKnown {
-		logger().Warn("received UPDATE dropped: the peer's AS is not negotiated", "peer", se.PeerAddress)
+		r.noteReceivedDrop(receivedDropNoPeerAS, se.PeerAddress, nil)
 		return
 	}
 
 	msg, ok := se.RawMessage.(*bgptypes.RawMessage)
-	if !ok || msg == nil || msg.WireUpdate == nil {
+	if !ok {
+		r.noteReceivedDrop(receivedDropNoWireUpdate, se.PeerAddress, nil)
+		return
+	}
+	if msg == nil {
+		r.noteReceivedDrop(receivedDropNoWireUpdate, se.PeerAddress, nil)
+		return
+	}
+	if msg.WireUpdate == nil {
+		r.noteReceivedDrop(receivedDropNoWireUpdate, se.PeerAddress, nil)
 		return
 	}
 
@@ -128,7 +137,11 @@ func (r *RIBManager) handleReceivedStructured(se *rpc.StructuredEvent) {
 	}
 	defer source.Release()
 	if se.PeerOwner == 0 {
-		return // A passive unrecorded event cannot select a source store.
+		// A passive unrecorded event cannot select a source store. It is a
+		// designed delivery shape, not a fault, so it logs at Debug: a WARN
+		// would fire for every such event in normal operation.
+		logger().Debug("received UPDATE not stored: the event names no source peer store", "peer", se.PeerAddress)
+		return
 	}
 
 	// Get raw attribute bytes directly (no hex encode/decode).
@@ -138,6 +151,7 @@ func (r *RIBManager) handleReceivedStructured(se *rpc.StructuredEvent) {
 	} else {
 		attributes, err := wu.Attrs()
 		if err != nil {
+			r.noteReceivedDrop(receivedDropAttributes, se.PeerAddress, err)
 			return
 		}
 		if attributes != nil {
@@ -483,10 +497,17 @@ func (r *RIBManager) handleReceivedStructured(se *rpc.StructuredEvent) {
 func (r *RIBManager) admitReceivedPeer(se *rpc.StructuredEvent, peerAddr netip.Addr, peerAS uint32, contextID bgpctx.ContextID, messageID uint64) (peerRIB *storage.PeerRIB, admitted bool, err error) {
 	r.peerMu.Lock()
 	defer r.peerMu.Unlock()
+	// Both refusals below are designed answers, so they log at Debug: a WARN
+	// would fire on every ordinary shutdown and every session flap.
 	if r.stopping {
+		logger().Debug("received UPDATE not stored: the RIB is stopping", "peer", se.PeerAddress)
 		return nil, false, nil
 	}
 	if !r.sourceUpdateCurrentLocked(se.PeerOwner, peerAddr, se.ConnectionID) {
+		// An UPDATE from a connection a newer one has replaced: its routes
+		// belong to the old session, which the newer one supersedes.
+		logger().Debug("received UPDATE not stored: it belongs to a replaced connection",
+			"peer", se.PeerAddress, "connection", se.ConnectionID)
 		return nil, false, nil
 	}
 	// Compare against the cached peerMetadata on a stack-local candidate so

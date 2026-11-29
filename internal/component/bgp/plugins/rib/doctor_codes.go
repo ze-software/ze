@@ -54,6 +54,15 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 		},
 		RelatedCodes: []string{codeDoctorBGPNextHopUnresolvable, codeDoctorBGPNextHopMetrics},
 	},
+	{
+		Code:  codeDoctorBGPReceivedUpdateDropped,
+		Title: "Received BGP UPDATEs dropped before the RIB",
+		Description: "The BGP RIB received UPDATE messages from a peer that it could not store: the event carried no parsed " +
+			"UPDATE or no negotiated peer AS, or its path attributes could not be read after the session layer accepted them. The routes those " +
+			"UPDATEs carried are missing from best-path selection. This is a Ze defect: report the log line, which names " +
+			"the peer and the reason, and check which routes are missing with ze show bgp rib.",
+		Examples: []string{receivedDropFix, "ze show doctor", "ze show diagnostic doctor-bgp-received-update-dropped"},
+	},
 }
 
 // registerDoctorCodes registers this package's doctor diagnostic codes.
