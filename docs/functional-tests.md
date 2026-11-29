@@ -575,6 +575,104 @@ markers so the source peer cannot start before the intended observer releases it
 
 <!-- source: internal/test/fixture/plugin_fixture_02_events.go -- waitFileDriver02, dynamicGroupWait02, waitForMarker02 -->
 
+### Renegotiating LCP on a live L2TP session
+
+The scripted LAC peer that `test/l2tp/radius-acct-wire.ci` drives can also
+renegotiate LCP on the session it established, the way pppd does when it
+receives or sends a Configure-Request on an open link. Two fixtures use it:
+`l2tp/renegotiation-preserves-session` for a session under no periodic
+re-authentication, and `l2tp/renegotiation-reauth` for a CHAP session under
+`authentication reauth-interval`. Each has a RADIUS mock registered under its
+name with `/radius` appended. That mock is the accounting one, and its optional
+third argument puts that many seconds of Session-Timeout in every
+Access-Accept.
+
+The peer opens the proxy-LCP call, completes CHAP and IPCP, and waits for the
+first Access-Request and Accounting-Start. Eight seconds later it sends an LCP
+Configure-Request carrying the MRU and Magic-Number its proxy LCP AVPs
+announced, so nothing but the renegotiation changes. It acknowledges ze's new
+Configure-Request and records the Authentication-Protocol that request names.
+It answers any CHAP Challenge ze sends, then renegotiates IPCP from Initial,
+asking for the address it held. A Configure-Nak or Configure-Reject of its LCP
+request fails the run. Three seconds after IPCP reopens, it prints one
+`OBSERVED:` line: the Authentication-Protocol, the CHAP Challenges, the address,
+and how many Access-Requests, Accounting-Starts and Accounting-Stops the RADIUS
+server decoded. It then returns every violated expectation together, so a
+failing run names the whole defect at once.
+
+The session's end depends on the peer's optional second argument, which must
+match the mock's Session-Timeout. With it, the peer keeps answering until ze
+ends the session. The Stop must carry Acct-Terminate-Cause 5 and arrive between
+one second before and four seconds after the deadline, counted from the first
+Accounting-Start. Without it, the peer goes silent. The Stop must then carry
+Lost Carrier and an Acct-Session-Time counted from the first activation. Either
+way the Stop must close the first Start's Acct-Session-Id. After the Stop, the
+log must hold one Accounting-Start and one Accounting-Stop. It must hold one
+Access-Request for `renegotiation-preserves-session` and two for
+`renegotiation-reauth`, each for the admitted User-Name.
+
+The answers to ze's LCP Configure-Request and Configure-Ack are armed only by
+the renegotiation. Every other mode of this peer still ignores them, as it
+always has on a proxy-LCP call.
+
+<!-- source: internal/test/fixture/tunnel_fixture_l2tp_renegotiation.go -- tunnelL2TPRenegotiation, checkRenegotiation, checkSessionTimeoutEnd, checkLostCarrierEnd -->
+<!-- source: internal/test/fixture/tunnel_fixture_l2tp_ppp.go -- renegotiateLCP, answerLCPConfigure, sendLCPConfigureRequest -->
+<!-- source: internal/test/fixture/tunnel_fixture_l2tp_radius.go -- tunnelRadiusAccounting, tunnelRadiusDescribe -->
+<!-- source: internal/test/fixture/register_l2tp_renegotiation.go -- init -->
+
+### RADIUS accounting, CoA and Disconnect-Request on a PPPoE session
+
+Three fixtures bring one PPPoE subscriber up and follow it through RADIUS:
+`pppoe/accounting-lifecycle`, `pppoe/coa-rate-change` and
+`pppoe/coa-disconnect`. Each runs as the bus endpoint inside ze, and each
+serves RADIUS itself on the port its config names, so it reads every
+Accounting-Request it answered without a log file shared between processes.
+The arguments are the veth end, the RADIUS port and the shared key, and for the
+two Dynamic Authorization fixtures ze's `coa-port` last.
+
+The Access-Accept assigns 10.99.25.10 and carries two Class attributes, the
+first holding NUL, DEL, 0x80 and 0xff so that any text conversion of an echo
+shows up. The CoA fixture's Access-Accept also carries Filter-Id
+`rate:20mbit/5mbit`. The subscriber authenticates by PAP, negotiates IPCP for
+that address, and reads ze's end of the point-to-point address from the kernel.
+It answers ze's LCP Echo-Requests for the whole run and acknowledges an LCP
+Terminate-Request; one that arrives before the fixture itself ended the session
+fails the run.
+
+`pppoe/accounting-lifecycle` waits for the Accounting-Start, exchanges ten ICMP
+Echo pairs with ze's address, waits for the first Interim-Update, exchanges ten
+more, sends PADT and waits for the Stop. Every record must carry the Start's
+Acct-Session-Id and both Class attributes octet for octet, in order. The Start
+carries no counter. The Interim-Update and the Stop carry the four octet and
+packet counters, each at least what the Echo-Replies prove crossed the link and
+at most the Echo-Requests sent plus a slack of eight control frames, and no
+Gigawords. The Stop counts more packets than the Interim-Update and carries
+User Request. The server must hold exactly one Start and one Stop.
+
+`pppoe/coa-rate-change` takes the Acct-Session-Id from the Start and reads the
+rate in two places: the row `show l2tp shaper` lists for the session's PPP
+interface, and the root TBF qdisc the kernel holds on it, over netlink. It
+waits for the Filter-Id rate, sends a CoA-Request for `rate:40mbit/10mbit` that
+must draw a CoA-ACK and install that rate, then one for `rate:40gbit/10mbit`,
+whose byte rate the kernel TBF cannot hold. That one must draw CoA-NAK with
+Error-Cause 506 and leave 40mbit in place.
+
+`pppoe/coa-disconnect` sends a Disconnect-Request naming the Start's
+Acct-Session-Id. It must draw a Disconnect-ACK, a PADT for the session's ID on
+the discovery socket, and one Stop carrying Admin Reset, and the session must
+leave `show pppoe sessions`.
+
+Each request is signed by `tunnelRadiusDynamicRequest`: the
+Message-Authenticator first, then the Request Authenticator over it (RFC 5176
+Sections 2.3 and 3.4). `tunnelRadiusDynamicExchange` refuses an answer whose
+Identifier or Response Authenticator does not match the request.
+`l2tp/radius-coa-listener` uses the same two helpers.
+
+<!-- source: internal/test/fixture/pppoe_radius_lifecycle_linux.go -- pppoeRadiusDriver, pppoeRadiusServer, openPPPoELifecycleSession, checkPPPoECounters, checkPPPoEClasses -->
+<!-- source: internal/test/fixture/pppoe_radius_lifecycle_scenarios_linux.go -- pppoeAccountingLifecycle, pppoeCoARateChange, pppoeCoADisconnect, checkShaperRate, waitPADT -->
+<!-- source: internal/test/fixture/tunnel_fixture_l2tp_radius.go -- tunnelRadiusDynamicRequest, tunnelRadiusDynamicExchange, tunnelRadiusAttributes, tunnelRadiusCoA -->
+<!-- source: internal/test/fixture/register_pppoe_radius_lifecycle_linux.go -- init -->
+
 ### The container registry fixture and the seeded Redis image
 
 `le test fixture container/registry <port>` starts the in-process test
