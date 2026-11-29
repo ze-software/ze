@@ -18,6 +18,8 @@ import (
 	"time"
 
 	"github.com/ze-software/ze/internal/component/bgp/message"
+	"github.com/ze-software/ze/internal/core/bgp/capability"
+	"github.com/ze-software/ze/internal/core/bgp/msgtype"
 )
 
 const pendingRefusalCode = "doctor-bgp-pending-refusal-undelivered"
@@ -196,16 +198,66 @@ func pendingRefusalCollide(ctx context.Context, address string, filtered bool) (
 	if err := pendingRefusalOpen(conn); err != nil {
 		return "", err
 	}
-	// LimitReader bounds even a daemon that sends an unbounded wrong response.
-	got, err := io.ReadAll(io.LimitReader(conn, 22))
+	if err := pendingRefusalReply(conn, filtered); err != nil {
+		return "", err
+	}
+	return endpoint, nil
+}
+
+// pendingRefusalReply reads one admitted Session's local OPEN and then the
+// refusal through EOF. DelayOpen is zero in this fixture, so the candidate
+// sends its OPEN before judging the remote OPEN against the incumbent.
+func pendingRefusalReply(r io.Reader, filtered bool) error {
+	var header [message.HeaderLen]byte
+	if _, err := io.ReadFull(r, header[:]); err != nil {
+		return fmt.Errorf("collision candidate OPEN header: %w", err)
+	}
+	hdr, err := message.ParseHeader(header[:])
 	if err != nil {
-		return "", fmt.Errorf("collision loser did not close with EOF: %w", err)
+		return err
+	}
+	if hdr.Type != msgtype.TypeOPEN {
+		return fmt.Errorf("collision candidate sent BGP type %d before refusal, want OPEN", hdr.Type)
+	}
+	if err := hdr.ValidateLengthWithMax(false); err != nil {
+		return err
+	}
+	body := make([]byte, int(hdr.Length)-message.HeaderLen)
+	if _, err := io.ReadFull(r, body); err != nil {
+		return fmt.Errorf("collision candidate OPEN body: %w", err)
+	}
+	open, err := message.UnpackOpen(body)
+	if err != nil {
+		return err
+	}
+	if open.Version != 4 {
+		return fmt.Errorf("collision candidate OPEN version %d, want 4", open.Version)
+	}
+	if open.MyAS != 65001 {
+		return fmt.Errorf("collision candidate OPEN AS %d, want 65001", open.MyAS)
+	}
+	if open.BGPIdentifier != 0x01010101 {
+		return fmt.Errorf("collision candidate OPEN router-id %s, want 1.1.1.1", open.RouterID())
+	}
+	if size := open.Len(nil); size != int(hdr.Length) {
+		return fmt.Errorf("collision candidate OPEN header length %d differs from decoded length %d", hdr.Length, size)
+	}
+	if err := open.ValidateHoldTime(); err != nil {
+		return err
+	}
+	if _, err := capability.ParseFromOptionalParams(open.OptionalParams, open.ExtendedParams); err != nil {
+		return fmt.Errorf("invalid collision candidate OPEN parameters: %w", err)
+	}
+	// LimitReader bounds even a daemon that sends an unbounded wrong response.
+	got, err := io.ReadAll(io.LimitReader(r, 22))
+	if err != nil {
+		return fmt.Errorf("collision loser did not close with EOF: %w", err)
 	}
 	if filtered {
 		if len(got) != 0 {
-			return "", fmt.Errorf("filtered refusal delivered %x, want EOF without NOTIFICATION", got)
+			return fmt.Errorf("filtered refusal delivered %x, want EOF without NOTIFICATION", got)
 		}
-		return endpoint, nil
+		return nil
 	}
 	// Literal bytes keep the control independent of the daemon's encoder:
 	// 16 marker octets, Length 21, NOTIFICATION 3, Cease 6, Collision 7.
@@ -215,9 +267,9 @@ func pendingRefusalCollide(ctx context.Context, address string, filtered bool) (
 	want := []byte{0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
 		0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0, 21, 3, 6, 7}
 	if !bytes.Equal(got, want) {
-		return "", fmt.Errorf("unfiltered refusal delivered %x, want exact 21-byte Cease 6/7 %x then EOF", got, want)
+		return fmt.Errorf("unfiltered refusal delivered %x, want exact 21-byte Cease 6/7 %x then EOF", got, want)
 	}
-	return endpoint, nil
+	return nil
 }
 
 func pendingRefusalCommand(ctx context.Context, command string) ([]byte, error) {
