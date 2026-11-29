@@ -115,6 +115,17 @@ listener exports a flow's residual counters when the kernel reports teardown.
 If the listener cannot start, the worker logs the error and uses periodic dumps.
 <!-- source: internal/plugins/flowexport/conntrack_worker.go -- conntrackWorker.Start, conntrackWorker.runDestroy -->
 
+At boot, Stage 2 validates the configuration, opens the collector sockets and
+installs any BGP enrichment subscription. The exporter stays private until
+the engine acknowledges `ready`. The SDK's `OnStarted` callback then starts
+the sampling and conntrack workers. From that point the conntrack worker can
+report a failed destroy subscription to `show warnings` while continuing to
+dump the table. If startup ends before readiness, flow export closes the
+prepared sockets and subscription. A configuration applied to a running
+instance activates its replacement in the same callback.
+<!-- source: internal/plugins/flowexport/register.go -- exporterRun, runEngine, startFlowSubsystems -->
+<!-- source: internal/plugins/flowexport/startup_test.go -- TestFlowExportStartupReportsAfterReady -->
+
 The collector's `max-datagram-size` bounds every datagram. NetFlow v9 and IPFIX
 split flow batches by address family and then by record capacity, including
 padding. A failed UDP send returns an error. IPFIX sequences advance only for

@@ -13,7 +13,7 @@
 | Real-path tests | test/flow-export/sflow-export.ci, test/flow-export/netflow9-export.ci, test/flow-export/ipfix-export.ci, test/flow-export/multi-collector-export.ci, test/flow-export/collector-reload.ci, test/flow-export/conntrack-config.ci, test/flow-export/sampling-config.ci, test/flow-export/flow-export-show.ci |
 | RFCs | rfc7011, rfc3954 |
 | Docs | docs/guide/flow-export.md |
-| Doc review | 2026-11-28: `cmd_show.go` requires `name` for collector selection. `newExporter`, the conntrack YANG defaults and recent.go agree with the guide on the optional recent-flow ring. |
+| Doc review | 2026-11-29: `cmd_show.go` requires `name` for collector selection. `newExporter`, the conntrack YANG defaults and recent.go agree with the guide on the optional recent-flow ring. `conntrackWorker.Start` keeps periodic dumps running when the destroy subscription fails and raises the warning named in the guide. |
 | Defect review | 2026-10-07: open: spec-bmp-sflow-export-rfc-defects names the sFlow exporter; journal rows naming a Component, not each re-verified here: bound-too-small-for-its-own-burst.md:18, guard-added-to-one-half-of-a-pair.md:55, mtime-granularity-stamp.md:4, mtime-granularity-stamp.md:5, stale-spec-claims-done.md:18, unwired-feature.md:44 |
 | Extra criteria | supported: collector interop against nfdump = internal/plugins/flowexport/interop_integration_linux_test.go::TestFlowExportNFDumpInterop; supported: collector interop against sflowtool = internal/plugins/flowexport/interop_integration_linux_test.go::TestFlowExportSFlowToolInterop; supported: each journal row naming a Component re-verified as fixed or not a defect = none yet |
 

@@ -168,6 +168,14 @@ Conntrack-based per-flow records are exported via NetFlow v9 and IPFIX. The
 exporter walks the conntrack table on a fixed interval and emits one record per
 tracked flow.
 
+Flow export also listens for the kernel's connection teardown events to capture
+flows that end between dumps. If the kernel refuses that subscription, flow
+export continues with periodic dumps. Run `ze show warnings` to see the
+reason under `doctor-flowexport-conntrack-destroy-unavailable`. Flows that
+start and end between dumps may be missed while that warning is active.
+<!-- source: internal/plugins/flowexport/conntrack_worker.go -- conntrackWorker.Start, conntrackWorker.Stop -->
+<!-- source: internal/plugins/flowexport/register.go -- exporterRun.activate -->
+
 The Linux kernel conntrack table sees none of the flows VPP forwards. Setting
 `flow-export conntrack enabled true` under `interface backend vpp` is refused at
 `ze config validate`, commit, reload, and daemon start (and reported by

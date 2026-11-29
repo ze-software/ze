@@ -1,6 +1,7 @@
 package flowexport
 
 import (
+	"context"
 	"fmt"
 	"log/slog"
 	"net"
@@ -13,6 +14,7 @@ import (
 	"github.com/ze-software/ze/internal/core/configvalue"
 	"github.com/ze-software/ze/internal/core/ddosevent"
 	"github.com/ze-software/ze/internal/core/metrics"
+	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/slogutil"
 	"github.com/ze-software/ze/internal/plugins/flowexport/enrich"
 	flowexportyang "github.com/ze-software/ze/internal/plugins/flowexport/yang"
@@ -49,6 +51,46 @@ func getEventBus() ze.EventBus {
 // getExporter returns the active exporter, or nil if not configured.
 func getExporter() *exporter {
 	return activeExporter.Load()
+}
+
+// exporterRun owns a prepared configuration until the SDK admits runtime
+// requests. After OnStarted, configuration replacements take effect inline.
+// The SDK serializes configure and apply with the startup callback.
+type exporterRun struct {
+	started bool
+	next    *exporter
+	config  *Config
+	active  *exporter
+}
+
+func (r *exporterRun) stage(next *exporter, cfg *Config) {
+	if r.next != nil {
+		r.next.stop()
+	}
+	r.next = next
+	r.config = cfg
+}
+
+func (r *exporterRun) activate(issues *issuequeue.Queue) {
+	if r.next == nil {
+		return
+	}
+	startFlowSubsystems(r.next, r.config, issues)
+	if old := activeExporter.Swap(r.next); old != nil {
+		old.stop()
+	}
+	r.active = r.next
+	r.next = nil
+	r.config = nil
+}
+
+func (r *exporterRun) stop() {
+	r.stage(nil, nil)
+	if r.active != nil {
+		activeExporter.CompareAndSwap(r.active, nil)
+		r.active.stop()
+		r.active = nil
+	}
 }
 
 func setLogger(l *slog.Logger) {
@@ -163,6 +205,11 @@ func conntrackDataPlaneInUse(tree map[string]any) registry.DataPlaneFeatureUse {
 }
 
 func runEngine(conn net.Conn) int {
+	var run exporterRun
+	return run.serve(conn)
+}
+
+func (r *exporterRun) serve(conn net.Conn) int {
 	log := loggerPtr.Load()
 	log.Debug("flow-export plugin starting")
 
@@ -191,9 +238,7 @@ func runEngine(conn net.Conn) int {
 	collectSubID := iface.SubscribeCollectNotify(notifyFromRateTracker)
 	defer func() {
 		iface.UnsubscribeCollectNotify(collectSubID)
-		if exp := activeExporter.Swap(nil); exp != nil {
-			exp.stop()
-		}
+		r.stop()
 	}()
 
 	// configure builds (or tears down) the exporter from a parsed config.
@@ -203,8 +248,9 @@ func runEngine(conn net.Conn) int {
 	// empty cfg tears the exporter down (a reload that removed the section).
 	configure := func(cfg *Config) error {
 		if cfg == nil || cfg.IsEmpty() {
-			if prev := activeExporter.Swap(nil); prev != nil {
-				prev.stop()
+			wasActive := r.active != nil
+			r.stop()
+			if wasActive {
 				log.Info("flow-export stopped (configuration removed)")
 			} else {
 				log.Debug("flow-export: no configuration, plugin idle")
@@ -224,11 +270,16 @@ func runEngine(conn net.Conn) int {
 		}
 
 		wireEncoders(exp, cfg)
-		startFlowSubsystems(exp, cfg, issues)
-
-		prev := activeExporter.Swap(exp)
-		if prev != nil {
-			prev.stop()
+		if cfg.Enrichment.BGP {
+			enricher := enrich.NewEnricher()
+			exp.setEnricher(enricher)
+			builder := newBGPEnrichBuilder(enricher)
+			builder.Start(getEventBus())
+			exp.addStopper(builder.Stop)
+		}
+		r.stage(exp, cfg)
+		if r.started {
+			r.activate(issues)
 		}
 
 		log.Info("flow-export configured",
@@ -276,10 +327,18 @@ func runEngine(conn net.Conn) int {
 		return configure(cfg)
 	})
 
+	p.OnStarted(func(context.Context) error {
+		r.started = true
+		r.activate(issues)
+		return nil
+	})
+
 	p.OnConfigVerify(func(sections []sdk.ConfigSection) error {
 		cfg, err := parseSections(sections)
 		if err != nil {
-			return fmt.Errorf("flow-export config verify: %w", err)
+			return opererr.Wrap(err, "flow-export config verify failed",
+				"the proposed flow-export settings could not be read or validated",
+				"correct the reported flow-export setting and run commit verify again")
 		}
 		pendingCfg = cfg
 		return nil
@@ -333,19 +392,11 @@ func wireEncoders(exp *exporter, cfg *Config) {
 	}
 }
 
-// startFlowSubsystems wires the spec-2 lifecycle: BGP RIB enrichment, packet
-// sampling, and conntrack flow records. Each is optional and gated on config;
+// startFlowSubsystems starts packet sampling and conntrack flow records once
+// their workers may raise or clear SDK issues. Each is gated on config;
 // all teardown is registered as an exporter stopper so a config reload (which
 // stops the previous exporter) releases them cleanly.
 func startFlowSubsystems(exp *exporter, cfg *Config, issues *issuequeue.Queue) {
-	if cfg.Enrichment.BGP {
-		enricher := enrich.NewEnricher()
-		exp.setEnricher(enricher)
-		builder := newBGPEnrichBuilder(enricher)
-		builder.Start(getEventBus())
-		exp.addStopper(builder.Stop)
-	}
-
 	if len(cfg.Sampling) > 0 {
 		sw := newSamplingWorker(exp, cfg.Sampling)
 		sw.setIssueQueue(issues)
