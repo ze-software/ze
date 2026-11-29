@@ -706,7 +706,7 @@
                 ]
               },
               {
-                "description": "The unit is seconds and the range is 0 to 65535. The default is 0, and Ze sends no\nStatistics Report (RFC 7854 Section 4.8) at any value. The periodic timer this leaf\nconfigures is not implemented, so the leaf changes what the sender configuration carries and\nnothing on the wire. A change to the leaf still bounces every session of the sender with a\nPeer Down and Peer Up sequence. Ze does this because it compares the whole declared\nsender behavior.",
+                "description": "The seconds between two rounds of Statistics Reports (RFC 7854 Section 4.8). The\ndefault is 0, and Ze then sends no report. At a value above 0, each round sends one report\nfor each established BGP peer to every collector. The report carries Stat Type 13, the\nnumber of duplicate UPDATE messages received from that peer. The Loc-RIB peer gets no\nreport. A change to the leaf bounces every monitored peer with a Peer Down and a Peer Up,\nand the BMP sessions stay up. Ze does this because the leaf is part of the sender\nbehavior that it compares at each commit.",
                 "kind": "leaf",
                 "name": "statistics-timeout",
                 "short-help": "Interval for periodic statistics reports (0 = disabled)",

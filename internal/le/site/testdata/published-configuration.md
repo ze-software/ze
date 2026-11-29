@@ -197,7 +197,7 @@ A peer inherits from its group defaults. A group inherits from this global level
       - `post-policy`: Stream the UPDATE messages Ze sent, the Adj-RIB-Out (RFC 8671).
       - `pre-policy`: Stream the UPDATE messages Ze received, the Adj-RIB-In.
     - **statistics-timeout** `uint16`: Interval for periodic statistics reports (0 = disabled)
-      The unit is seconds and the range is 0 to 65535. The default is 0, and Ze sends no Statistics Report (RFC 7854 Section 4.8) at any value. The periodic timer this leaf configures is not implemented, so the leaf changes what the sender configuration carries and nothing on the wire. A change to the leaf still bounces every session of the sender with a Peer Down and Peer Up sequence. Ze does this because it compares the whole declared sender behavior.
+      The seconds between two rounds of Statistics Reports (RFC 7854 Section 4.8). The default is 0, and Ze then sends no report. At a value above 0, each round sends one report for each established BGP peer to every collector. The report carries Stat Type 13, the number of duplicate UPDATE messages received from that peer. The Loc-RIB peer gets no report. A change to the leaf bounces every monitored peer with a Peer Down and a Peer Up, and the BMP sessions stay up. Ze does this because the leaf is part of the sender behavior that it compares at each commit.
 - **community** `container`: Named community definitions referenced by filter rules.
   A filter rule names a set from this container rather than repeating the community values. The three lists hold standard, large and extended communities.
   - **extended <name>** `list`: Named sets of extended communities a tag or a strip list names.
