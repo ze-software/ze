@@ -7,6 +7,7 @@ import (
 	"maps"
 	"net/netip"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -178,7 +179,10 @@ func TestLLGREORWriterKeepsRefreshedRoute(t *testing.T) {
 			source := f.source.Settings().Address.String()
 			llgrWriterCommand(t, f.r.api, "request bgp rib mark-stale", source, "0", "2", "ipv4/unicast")
 			llgrWriterCommand(t, f.r.api, "request bgp rib attach-community", source, "ipv4/unicast", "ffff0006")
-			llgrWriterCommand(t, f.r.api, "clear bgp rib out", f.destination.Settings().Address.String(), "ipv4/unicast")
+			// The operator's form: the builtin clear (plugins/cmd/rib) binds the
+			// selector positionally and the family by its keyword, then hands
+			// bgp-rib its positional `<selector> <family>`.
+			llgrWriterCommand(t, f.r.api, "clear bgp rib out", f.destination.Settings().Address.String(), "family", "ipv4/unicast")
 			drainSent()
 			require.Len(t, ownershipRailRead(t, f.conn.written(), f.destination.sendCtx.Load()), 4)
 			// LLGR replay must preserve, not manufacture, logical writer receipts.
@@ -275,15 +279,32 @@ func TestLLGREORWriterKeepsRefreshedRoute(t *testing.T) {
 	}
 }
 
-// llgrWriterCommand runs one registered plugin command with pre-tokenized
-// arguments and returns its answer document. The fixture issues it as the
+// llgrWriterCommand runs one registered plugin command and returns its answer
+// document, through llgrWriterDispatch. The fixture issues it as the
 // operator: no plugin's registration declares sending these commands to its
 // own command owner, so the bus send gate refuses a plugin identity before the
 // owner is asked (checkEngineOpBusSendCLI, plugin/server/bus_op_gate.go).
 func llgrWriterCommand(t *testing.T, srv *pluginserver.Server, command string, args ...string) json.RawMessage {
 	t.Helper()
-	response, err := srv.Dispatcher().ForwardToPlugin(llgrWriterOperator(t, srv), command, args, "*")
+	response, err := llgrWriterDispatch(t, srv, command, args...)
 	return llgrWriterAnswer(t, response, err)
+}
+
+// llgrWriterDispatch sends the command line an operator types to the entry
+// the operator command surfaces call (Dispatcher.Dispatch,
+// cmd/ze/hub/main_servers.go), so the line is accounted and authorized before
+// its owner is asked, as an operator's is. Dispatcher.ForwardToPlugin is the
+// hand-off a builtin makes after that admission and does neither. An argument
+// the line grammar would drop, split, quote or pipe is refused rather than
+// sent as another command.
+func llgrWriterDispatch(t *testing.T, srv *pluginserver.Server, command string, args ...string) (*plugin.Response, error) {
+	t.Helper()
+	for _, arg := range args {
+		require.NotEmpty(t, arg, "an empty argument does not survive the operator's command line")
+		require.False(t, strings.ContainsAny(arg, " \t\"'\\|"), "argument %q does not survive the operator's command line", arg)
+	}
+	line := strings.Join(append([]string{command}, args...), " ")
+	return srv.Dispatcher().Dispatch(llgrWriterOperator(t, srv), line)
 }
 
 // llgrWriterOperator is the command context of an operator surface.
