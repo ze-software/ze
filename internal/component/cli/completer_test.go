@@ -535,19 +535,15 @@ func TestValidateRejectsNonLeafPath(t *testing.T) {
 	}
 }
 
-// TestCompleterValidateExtensionCompletion verifies that leaves with ze:validate
-// get CompleteFn-based completions instead of the generic <value> hint.
-// Contrasts receive (has CompleteFn -> actionable values) with send (also has
-// CompleteFn -> actionable values) and receive-hold-time (no ze:validate -> type hint).
+// TestCompleterValidateExtensionCompletion verifies that the validated allow
+// leaf-lists on both directions of a bus endpoint offer actionable values.
 //
 // VALIDATES: AC-1: Tab on a leaf with ze:validate + CompleteFn shows values.
 // PREVENTS: ze:validate leaves with CompleteFn falling through to generic hint.
 func TestCompleterValidateExtensionCompletion(t *testing.T) {
 	c := newTestCompleter(t)
 
-	// receive leaf-list has ze:validate "receive-event-type" with CompleteFn
-	// -- should show actionable values, not hints.
-	recvComps := c.Complete(nil, "set receive ", []string{"bgp", "peer", "attach", "process"})
+	recvComps := c.Complete(nil, "set allow ", []string{"bus", "endpoint", "watcher", "receive"})
 	require.NotEmpty(t, recvComps, "expected completions from CompleteFn for ze:validate leaf")
 	for _, comp := range recvComps {
 		if comp.Text == "<string>" || comp.Text == "<value>" {
@@ -557,52 +553,48 @@ func TestCompleterValidateExtensionCompletion(t *testing.T) {
 			"CompleteFn results should use 'value' type, not 'hint'")
 	}
 	texts := completionTexts(recvComps)
-	assert.Contains(t, texts, "update", "should show event types from CompleteFn")
+	assert.Contains(t, texts, "bgp:update", "should show event types from CompleteFn")
 
-	// send leaf-list also has ze:validate with CompleteFn -- verify separately
-	sendComps := c.Complete(nil, "set send ", []string{"bgp", "peer", "attach", "process"})
+	sendComps := c.Complete(nil, "set allow ", []string{"bus", "endpoint", "watcher", "send"})
 	require.NotEmpty(t, sendComps, "expected completions from CompleteFn for send")
 	for _, comp := range sendComps {
 		assert.Equal(t, "value", comp.Type, "send completions should be actionable")
 	}
 }
 
-// TestCompleterReceiveEventCompletion verifies that the receive leaf-list
-// shows all expected base event types when ze:validate is present.
+// TestCompleterReceiveEventCompletion verifies that the inbound allow list
+// completes registered BGP events.
 //
-// VALIDATES: AC-3: Tab on receive leaf-list shows event types.
-// PREVENTS: receive leaf-list showing only <string> hint.
+// VALIDATES: AC-3: Tab on receive allow shows event types.
+// PREVENTS: receive allow showing only a string hint.
 func TestCompleterReceiveEventCompletion(t *testing.T) {
 	c := newTestCompleter(t)
 
-	completions := c.Complete(nil, "set receive ", []string{"bgp", "peer", "attach", "process"})
-	require.NotEmpty(t, completions, "expected completions from CompleteFn for receive leaf-list")
+	completions := c.Complete(nil, "set allow ", []string{"bus", "endpoint", "watcher", "receive"})
+	require.NotEmpty(t, completions, "expected completions from CompleteFn for receive allow")
 
 	texts := completionTexts(completions)
-	// Should include base event types
-	assert.Contains(t, texts, "update", "should show update event type")
-	assert.Contains(t, texts, "state", "should show state event type")
-	assert.Contains(t, texts, "open", "should show open event type")
-	assert.Contains(t, texts, "notification", "should show notification event type")
-	assert.Contains(t, texts, "keepalive", "should show keepalive event type")
+	assert.Contains(t, texts, "bgp:update", "should show update event type")
+	assert.Contains(t, texts, "bgp:state", "should show state event type")
+	assert.Contains(t, texts, "bgp:open", "should show open event type")
+	assert.Contains(t, texts, "bgp:notification", "should show notification event type")
+	assert.Contains(t, texts, "bgp:keepalive", "should show keepalive event type")
 }
 
-// TestCompleterSendMessageCompletion verifies that the send leaf-list
-// shows send message types when ze:validate is present.
+// TestCompleterSendMessageCompletion verifies that the outbound allow list
+// completes registered BGP messages.
 //
-// VALIDATES: AC-4: Tab on send leaf-list shows "update", "refresh".
-// PREVENTS: send leaf-list showing only <string> hint.
+// VALIDATES: AC-4: Tab on send allow shows bgp:update and bgp:refresh.
+// PREVENTS: send allow showing only a string hint.
 func TestCompleterSendMessageCompletion(t *testing.T) {
 	c := newTestCompleter(t)
 
-	// Navigate to bgp > peer > attach > process > send
-	completions := c.Complete(nil, "set send ", []string{"bgp", "peer", "attach", "process"})
-
-	require.NotEmpty(t, completions, "expected completions from CompleteFn for send leaf-list")
+	completions := c.Complete(nil, "set allow ", []string{"bus", "endpoint", "watcher", "send"})
+	require.NotEmpty(t, completions, "expected completions from CompleteFn for send allow")
 
 	texts := completionTexts(completions)
-	assert.Contains(t, texts, "update", "should show update send type")
-	assert.Contains(t, texts, "refresh", "should show refresh send type")
+	assert.Contains(t, texts, "bgp:update", "should show update send type")
+	assert.Contains(t, texts, "bgp:refresh", "should show refresh send type")
 }
 
 // TestCompleterNoValidateRegression verifies that leaves without ze:validate
@@ -628,18 +620,21 @@ func TestCompleterNoValidateRegression(t *testing.T) {
 func TestCompleterValidatePrefixFilter(t *testing.T) {
 	c := newTestCompleter(t)
 
-	// Type "up" prefix at receive leaf-list position
-	completions := c.Complete(nil, "set receive up", []string{"bgp", "peer", "attach", "process"})
-
+	ctx := []string{"bus", "endpoint", "watcher", "receive"}
+	completions := c.Complete(nil, "set allow bgp:up", ctx)
 	require.NotEmpty(t, completions, "prefix filter should return matching completions")
 	for _, comp := range completions {
-		assert.True(t, strings.HasPrefix(comp.Text, "up"),
+		assert.True(t, strings.HasPrefix(comp.Text, "bgp:up"),
 			"filtered completions should all start with prefix, got %q", comp.Text)
 	}
-	// Should include "update" but not "state" or "open"
 	texts := completionTexts(completions)
-	assert.Contains(t, texts, "update", "should match 'update'")
-	assert.NotContains(t, texts, "state", "should not match 'state'")
+	assert.Contains(t, texts, "bgp:update")
+	assert.NotContains(t, texts, "bgp:state")
+	assert.NotContains(t, texts, "bgp:open")
+
+	for _, comp := range c.Complete(nil, "set allow zz-no-message", ctx) {
+		assert.NotEqual(t, "value", comp.Type, "unknown prefix offered %q", comp.Text)
+	}
 }
 
 // TestCompleterValidatePipedUnion verifies that pipe-separated validators
