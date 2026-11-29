@@ -8,7 +8,7 @@
 | Page | docs/guide/command-reference.md#ze-data |
 | Kind | daemon |
 | Scope | complete |
-| Level | supported |
+| Level | experimental |
 | Components | internal/component/config/storage/cli, internal/component/config/storage/backup.go, internal/plugins/init, internal/component/web/backup_workspace.go, internal/component/config/storage/artifact_workspace.go |
 | Real-path tests | test/plugin/data-backup.ci, test/plugin/data-backup-live.ci, test/plugin/data-backup-refused-live.ci, test/plugin/data-restore-config.ci, test/plugin/data-restore-config-live.ci, test/plugin/data-restore-full.ci, test/plugin/data-restore-full-refused-live.ci, test/plugin/data-restore-full-resume.ci, test/managed/data-restore-client-live.ci, test/plugin/data-rm-live.ci, test/plugin/data-rm-refused-live.ci, test/plugin/data-write-live.ci, test/plugin/data-import-existing.ci, test/plugin/data-import-live.ci, test/plugin/config-import-live.ci, test/plugin/data-repair-live.ci, test/plugin/data-check-live.ci, test/plugin/data-authz-read-only.ci, test/plugin/ddos-flowspec-removed-section-orphan-cleared.ci |
 | Docs | docs/guide/command-reference.md, docs/guide/web-interface.md, docs/guide/config-editor.md |
