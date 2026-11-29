@@ -316,7 +316,11 @@ rule: it goes in the spec or commit it applies to.
   code edit. Recording a missed constraint in one spec does not fix the gate
   that let it be missed. The gate covers every spec edit, bookkeeping
   included: no section is exempt, because a status, dependency or evidence
-  row can carry a false design claim as easily as a design section. Its cost
+  row can carry a false design claim as easily as a design section. The one
+  exception is an edit whose whole change is one added Subsystem row in the
+  spec's header table: the row names the homepage component the spec counts
+  in and makes no design claim, so the read gates and the Existing Mechanisms
+  gate let it through, and the commit gate still refuses an unknown id. Its cost
   is paid once per session, so spec bookkeeping is batched into a session or
   agent that has already read the doors rather than spread across fresh
   agents, and a spec whose edits need many doors is split into narrower
@@ -334,7 +338,11 @@ rule: it goes in the spec or commit it applies to.
   interface, the UEFI boot variables, the GPT layout, GRUB's environment
   block, a file system's on-disk format) gets a summary beside the RFC
   summaries, with requirement rows and their sources: the code quotes the
-  requirement it enforces and its tests are tagged with it, as for an RFC. An
+  requirement it enforces and its tests are tagged with it, as for an RFC.
+  The public document that defines such a contract is kept in the repository
+  beside the RFC texts whenever its licence allows it to be kept, and its
+  summary extracts the same information an RFC summary does, in a form fit
+  for a document that is not an RFC. An
   observed fact (a unit's firmware mode, the drivers a captured board uses,
   what an upstream program does) is a row of the `## Facts` section of the
   design page of its subject, with its source and whether it is verified.
