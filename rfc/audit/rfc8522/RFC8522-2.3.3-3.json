@@ -1,13 +1,16 @@
 {
-  "note": "TestRFC8522JSendEnvelopeAndTiming proves both polarities across all three RFC 8522 Section 2.3.3 codes: positive recClient returns StatusBadRequest (400), recServerErr via writeRFC8522JSON returns StatusInternalServerError (500) with jsendError, and recRouter returns StatusBadGateway (502); negative recOK returns StatusOK (200).",
-  "requirement_sha": "65d42c67413f0b9d",
+  "code": {
+    "internal/component/lg/handler_rfc8522.go::LGServer.handleRFC8522": "12ff6f79f2f3e30e"
+  },
+  "note": "Tested \"500 in case of a server-side error, or 502 for errors occurring on the target router\": TestRFC8522JSendEnvelopeAndTiming asserts the exact codes, 500 from writeRFC8522JSON's marshal-failure fallback (called directly, since no real request reaches a marshal failure; it is the only 500 in handler_rfc8522.go) and 502 from a non-context dispatch error through handleRFC8522 -> writeRFC8522EngineFailure, isolated from the 504 timeout branch; the negative asserts 200 on success. Gap \"400 in case of a client-side error\": Producer internal/component/lg/handler_rfc8522.go::LGServer.handleRFC8522 answers a client over the per-IP rate (rfc8522RateLimiter.allow, built in every mode by NewLGServer) with writeRFC8522Error(StatusTooManyRequests), 429 in the JSend envelope with no Retry-After, on the default no-token path; every other client error the handler and its sub-handlers refuse answers 400, and the test asserts 400 for one invalid ping host only. A configured token adds 401 with a Bearer challenge from auth.go bearerAuth (pass-through when the token is empty). Rejudge reason: the Reason was reworded a third time; re-read at source: the spec lists RFC8522-2.3.3-3 in its RFC gaps field and closes the default-path 429 by design (AC-25, spec Status design, not implemented), while C-3 covers only the token and user mode statuses (401, 403 user-only, login-limit 429 with Retry-After). The positive tag's claim 'client errors return HTTP 400' is wider than its body and false for the rate-limit refusal; the spec plans its narrowing. Verdict stays partial.",
+  "requirement_sha": "34acef21d5d64367",
   "tests": {
-    "internal/component/lg/handler_rfc8522_test.go::TestRFC8522JSendEnvelopeAndTiming": "4f54f2501362e7df",
-    "internal/component/lg/handler_rfc8522_test.go::TestRFC8522JSendEnvelopeAndTiming#2": "4f54f2501362e7df"
+    "internal/component/lg/handler_rfc8522_test.go::TestRFC8522JSendEnvelopeAndTiming": "236fe030bbd5608a",
+    "internal/component/lg/handler_rfc8522_test.go::TestRFC8522JSendEnvelopeAndTiming#2": "236fe030bbd5608a"
   },
   "units": {
-    "internal/component/lg/handler_rfc8522_test.go::TestRFC8522JSendEnvelopeAndTiming": "3a6c8f5620ae9128",
-    "internal/component/lg/handler_rfc8522_test.go::TestRFC8522JSendEnvelopeAndTiming#2": "3a6c8f5620ae9128"
+    "internal/component/lg/handler_rfc8522_test.go::TestRFC8522JSendEnvelopeAndTiming": "541620c0d4d0341a",
+    "internal/component/lg/handler_rfc8522_test.go::TestRFC8522JSendEnvelopeAndTiming#2": "541620c0d4d0341a"
   },
-  "verdict": "enforced"
+  "verdict": "partial"
 }

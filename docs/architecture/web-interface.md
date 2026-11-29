@@ -6,6 +6,20 @@ For the component design, template filesystem, and interaction flows, see [web-c
 
 All source files in `internal/component/web/` reference this document via `// Design:` comments.
 
+## Design decisions
+
+The four rows are Thomas's decisions about looking-glass authentication, in the
+wording commit `0969ff2894` recorded. The design that implements them is
+`plan/release/fixes/spec-login-identity-for-looking-glass-and-gnmi.md`; until it
+lands, the "Looking Glass" section below describes the code as it is.
+
+| Decision | It forbids | Source | Date |
+|----------|------------|--------|------|
+| No default: refuse to start Looking Glass unless auth-mode (open, token, or user) is explicitly configured. | A looking glass that serves when its configuration names no `auth-mode`; a default mode; a mode inferred from another leaf, such as `token` | 0969ff2894 | 2026-11-24 |
+| Login form + session cookie (matching the web UI), plus header auth for scripts/programs. | A looking-glass user mode with no browser login form, with a session cookie whose contract differs from the web UI's, or with no header authentication a script can send | 0969ff2894 | 2026-11-24 |
+| Gate the JSON API under the same per-user authentication as HTML pages. | A looking-glass JSON API route that answers without credentials, or under another authentication, while the HTML pages require a user | 0969ff2894 | 2026-11-24 |
+| Enforce each authenticated user's RBAC profile against the underlying show commands Looking Glass dispatches (instead of admitting all LG users to all LG queries). | Dispatching a looking-glass query without the authenticated user's identity; admitting every authenticated looking-glass user to every query | 0969ff2894 | 2026-11-24 |
+
 ## Source Files
 
 | File | Responsibility |
