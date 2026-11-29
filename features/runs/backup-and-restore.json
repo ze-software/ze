@@ -3,65 +3,135 @@
   "runs": [
     {
       "test": "test/plugin/data-backup.ci",
-      "test-blob": "e82b7eea791889a40938639db86012b83ac9c6b7",
-      "commit": "4a301468e077fbd7f4785f2f2b342c405ad3e926",
-      "date": "2026-10-07",
+      "test-blob": "710a9a1d48dd1c629c41c4a811b0220efec3973c",
+      "commit": "883b05812f7bd5aea8d6b5e63f15fe89ed4ccb2f",
+      "date": "2026-11-29",
       "result": "pass"
     },
     {
       "test": "test/plugin/data-backup-live.ci",
-      "test-blob": "cabb55162a1dab2b1e39f99a696f59fd65719c1f",
-      "commit": "4a301468e077fbd7f4785f2f2b342c405ad3e926",
-      "date": "2026-10-07",
+      "test-blob": "7e41bc4fb183c5b116648dc00db212401671eef1",
+      "commit": "883b05812f7bd5aea8d6b5e63f15fe89ed4ccb2f",
+      "date": "2026-11-29",
       "result": "pass"
     },
     {
       "test": "test/plugin/data-backup-refused-live.ci",
       "test-blob": "54ccae609fca90ce452ec2ac8fc2c66796b41c2d",
-      "commit": "4a301468e077fbd7f4785f2f2b342c405ad3e926",
-      "date": "2026-10-07",
+      "commit": "883b05812f7bd5aea8d6b5e63f15fe89ed4ccb2f",
+      "date": "2026-11-29",
       "result": "pass"
     },
     {
       "test": "test/plugin/data-restore-config.ci",
-      "test-blob": "31d13ef7dc17f703b0f2af635ed9f1e208dbba84",
-      "commit": "4a301468e077fbd7f4785f2f2b342c405ad3e926",
-      "date": "2026-10-07",
+      "test-blob": "9354bc125f5d8e00ff544e3ed7006e0d2e12ec1c",
+      "commit": "883b05812f7bd5aea8d6b5e63f15fe89ed4ccb2f",
+      "date": "2026-11-29",
       "result": "pass"
     },
     {
       "test": "test/plugin/data-restore-config-live.ci",
-      "test-blob": "68bad768cab55f2fb810917976a0a918b267d868",
-      "commit": "4a301468e077fbd7f4785f2f2b342c405ad3e926",
-      "date": "2026-10-07",
+      "test-blob": "afba8f342a62f32ca56555377ce82281190cce1c",
+      "commit": "883b05812f7bd5aea8d6b5e63f15fe89ed4ccb2f",
+      "date": "2026-11-29",
       "result": "pass"
     },
     {
       "test": "test/plugin/data-restore-full.ci",
-      "test-blob": "6bd374709cd1b1b0ca87b39755e1a53c8b6b9ceb",
-      "commit": "4a301468e077fbd7f4785f2f2b342c405ad3e926",
-      "date": "2026-10-07",
+      "test-blob": "90dea247a8e644eae9d8ffc5f6865b8005df4056",
+      "commit": "883b05812f7bd5aea8d6b5e63f15fe89ed4ccb2f",
+      "date": "2026-11-29",
       "result": "pass"
     },
     {
       "test": "test/plugin/data-restore-full-refused-live.ci",
-      "test-blob": "ad69d04ae456a0284584c6175f2b748f5efcb9ec",
-      "commit": "4a301468e077fbd7f4785f2f2b342c405ad3e926",
-      "date": "2026-10-07",
+      "test-blob": "68368d69b45497c9e77d36c0ef6c10d1657e6442",
+      "commit": "883b05812f7bd5aea8d6b5e63f15fe89ed4ccb2f",
+      "date": "2026-11-29",
       "result": "pass"
     },
     {
       "test": "test/plugin/data-restore-full-resume.ci",
       "test-blob": "60ff82b60033809ba8327849a6c4d7218118d29b",
-      "commit": "4a301468e077fbd7f4785f2f2b342c405ad3e926",
-      "date": "2026-10-07",
+      "commit": "883b05812f7bd5aea8d6b5e63f15fe89ed4ccb2f",
+      "date": "2026-11-29",
       "result": "pass"
     },
     {
       "test": "test/managed/data-restore-client-live.ci",
-      "test-blob": "0a579c7cb73f015d610bd5b6ffd0342fc5184af3",
-      "commit": "4a301468e077fbd7f4785f2f2b342c405ad3e926",
-      "date": "2026-10-07",
+      "test-blob": "3811a895ee257c35417196d9259deb8a361c4b28",
+      "commit": "883b05812f7bd5aea8d6b5e63f15fe89ed4ccb2f",
+      "date": "2026-11-29",
+      "result": "pass"
+    },
+    {
+      "test": "test/plugin/data-rm-live.ci",
+      "test-blob": "5b9f21545db0a902f1a1789d431ae277c73b070e",
+      "commit": "883b05812f7bd5aea8d6b5e63f15fe89ed4ccb2f",
+      "date": "2026-11-29",
+      "result": "pass"
+    },
+    {
+      "test": "test/plugin/data-rm-refused-live.ci",
+      "test-blob": "f3c7ff828b07c3f94204f3e64dedd30eec8d02f4",
+      "commit": "883b05812f7bd5aea8d6b5e63f15fe89ed4ccb2f",
+      "date": "2026-11-29",
+      "result": "pass"
+    },
+    {
+      "test": "test/plugin/data-write-live.ci",
+      "test-blob": "831ccfd8138093df116af8758928a6021cab39ce",
+      "commit": "883b05812f7bd5aea8d6b5e63f15fe89ed4ccb2f",
+      "date": "2026-11-29",
+      "result": "pass"
+    },
+    {
+      "test": "test/plugin/data-import-existing.ci",
+      "test-blob": "26d2954ee1891e4d9caf36ba1cc8a6ee14f36337",
+      "commit": "883b05812f7bd5aea8d6b5e63f15fe89ed4ccb2f",
+      "date": "2026-11-29",
+      "result": "pass"
+    },
+    {
+      "test": "test/plugin/data-import-live.ci",
+      "test-blob": "b1c28c02b23ad7f2e70c9ff0755fc8a1c3d5e7f6",
+      "commit": "883b05812f7bd5aea8d6b5e63f15fe89ed4ccb2f",
+      "date": "2026-11-29",
+      "result": "pass"
+    },
+    {
+      "test": "test/plugin/config-import-live.ci",
+      "test-blob": "efa4733397b39c5788656ddfa498661e32420f15",
+      "commit": "883b05812f7bd5aea8d6b5e63f15fe89ed4ccb2f",
+      "date": "2026-11-29",
+      "result": "pass"
+    },
+    {
+      "test": "test/plugin/data-repair-live.ci",
+      "test-blob": "8c00e61f6126185962bceff32dd931fa0b6a6a87",
+      "commit": "883b05812f7bd5aea8d6b5e63f15fe89ed4ccb2f",
+      "date": "2026-11-29",
+      "result": "pass"
+    },
+    {
+      "test": "test/plugin/data-check-live.ci",
+      "test-blob": "145033a2e88439a3774fc8ca0e0f4ba7416dfd6d",
+      "commit": "883b05812f7bd5aea8d6b5e63f15fe89ed4ccb2f",
+      "date": "2026-11-29",
+      "result": "pass"
+    },
+    {
+      "test": "test/plugin/data-authz-read-only.ci",
+      "test-blob": "294e61ba78443cd6a582bbbcbb1ac927220c818b",
+      "commit": "883b05812f7bd5aea8d6b5e63f15fe89ed4ccb2f",
+      "date": "2026-11-29",
+      "result": "pass"
+    },
+    {
+      "test": "test/plugin/ddos-flowspec-removed-section-orphan-cleared.ci",
+      "test-blob": "d5bdb482c7a2cfb220f699e4aaa46b15d70bf479",
+      "commit": "883b05812f7bd5aea8d6b5e63f15fe89ed4ccb2f",
+      "date": "2026-11-29",
       "result": "pass"
     }
   ]

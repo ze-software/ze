@@ -3,37 +3,65 @@
   "runs": [
     {
       "test": "test/parse/iface-vpp-rejects-bridge.ci",
-      "test-blob": "1758672164dfdcfe10be8bf95d610b35bf38e7dd",
-      "commit": "fefe116119919059db9a4b5a3276129a8d738d7c",
-      "date": "2026-10-07",
+      "test-blob": "9ec9a2f3b1ab1e04313f6928e5c7ac33f9bcc649",
+      "commit": "883b05812f7bd5aea8d6b5e63f15fe89ed4ccb2f",
+      "date": "2026-11-29",
       "result": "pass"
     },
     {
       "test": "test/parse/iface-vpp-rejects-tunnel.ci",
-      "test-blob": "b226b7d85dc837482474863008c38eb96ec9f64b",
-      "commit": "fefe116119919059db9a4b5a3276129a8d738d7c",
-      "date": "2026-10-07",
+      "test-blob": "12d4e9322b86e8b4cd71c8ba7a65381ca6652f39",
+      "commit": "883b05812f7bd5aea8d6b5e63f15fe89ed4ccb2f",
+      "date": "2026-11-29",
       "result": "pass"
     },
     {
       "test": "test/parse/iface-vpp-accepts-wireguard.ci",
-      "test-blob": "c0e0b09cf38e913d95e14c62198f3a2c84f7b0a5",
-      "commit": "fefe116119919059db9a4b5a3276129a8d738d7c",
-      "date": "2026-10-07",
+      "test-blob": "533e5bb2256ce567550e70f03a59d70451404f71",
+      "commit": "883b05812f7bd5aea8d6b5e63f15fe89ed4ccb2f",
+      "date": "2026-11-29",
       "result": "pass"
     },
     {
       "test": "test/parse/iface-vpp-rejects-veth.ci",
-      "test-blob": "7816ece731760bca83e3b9927b8a14fb02059fc1",
-      "commit": "fefe116119919059db9a4b5a3276129a8d738d7c",
-      "date": "2026-10-07",
+      "test-blob": "60ed3ef16ed42b64b800eac69262d93611ee49e6",
+      "commit": "883b05812f7bd5aea8d6b5e63f15fe89ed4ccb2f",
+      "date": "2026-11-29",
       "result": "pass"
     },
     {
       "test": "test/traffic/traffic-vpp-reject-hfsc.ci",
-      "test-blob": "ee2b1c698a1ac958ce1717d99f3a2d41a61c06fb",
-      "commit": "fefe116119919059db9a4b5a3276129a8d738d7c",
-      "date": "2026-10-07",
+      "test-blob": "bc68ec9fcc4cc3f2790f2db34a6b5ce04e62bb49",
+      "commit": "883b05812f7bd5aea8d6b5e63f15fe89ed4ccb2f",
+      "date": "2026-11-29",
+      "result": "pass"
+    },
+    {
+      "test": "test/parse/pppoe-vpp-backend-refused.ci",
+      "test-blob": "fbef2791b448d387965c9073d89095393a159266",
+      "commit": "883b05812f7bd5aea8d6b5e63f15fe89ed4ccb2f",
+      "date": "2026-11-29",
+      "result": "pass"
+    },
+    {
+      "test": "test/parse/pppoe-netlink-backend-accepted.ci",
+      "test-blob": "285c3eda7911b4a64ae0c5bf8c825ace6c3d24bf",
+      "commit": "883b05812f7bd5aea8d6b5e63f15fe89ed4ccb2f",
+      "date": "2026-11-29",
+      "result": "pass"
+    },
+    {
+      "test": "test/parse/pppoe-vpp-no-access-accepted.ci",
+      "test-blob": "7d5993f47aff5328a6abfe3a0f0f17e628c7b9fb",
+      "commit": "883b05812f7bd5aea8d6b5e63f15fe89ed4ccb2f",
+      "date": "2026-11-29",
+      "result": "pass"
+    },
+    {
+      "test": "test/reload/pppoe-vpp-backend-reload-refused.ci",
+      "test-blob": "42d46ae388707b6d2564e622e38e4dafe9c862c1",
+      "commit": "883b05812f7bd5aea8d6b5e63f15fe89ed4ccb2f",
+      "date": "2026-11-29",
       "result": "pass"
     }
   ]
