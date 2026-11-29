@@ -1386,9 +1386,8 @@ func applyIKERekeyResponse(oldSA *SA, pending *pendingRekey, inner []wire.Payloa
 		Resumption:     oldSA.Resumption,
 		innerSelectors: oldSA.innerSelectors,
 		certRecheck:    oldSA.certRecheck,
-		CreatedAt:      time.Now(),
-		EstablishedAt:  time.Now(),
 	}
+	newSA.stampRekeyed(oldSA, time.Now())
 	// RFC 7296 Section 2.18: the replacement SA carries the same peer over the same
 	// path. It therefore inherits the float, the sockets, and the endpoint the old SA
 	// authenticated. A replacement that started at port 500 would break every
@@ -1397,6 +1396,23 @@ func applyIKERekeyResponse(oldSA *SA, pending *pendingRekey, inner []wire.Payloa
 	log.Info("ike-sa: rekeyed via CREATE_CHILD_SA",
 		"old-ispi", SPIHex(oldSA.InitiatorSPI), "new-ispi", SPIHex(pending.newInitiatorSPI))
 	return newSA, nil
+}
+
+// stampRekeyed sets the two timestamps of an IKE SA that replaces oldSA by a
+// CREATE_CHILD_SA rekey, at rekeyedAt. Both rekey directions, applyIKERekeyResponse
+// and respondIKERekey, MUST stamp through it, so the two roles cannot disagree about
+// what `show vpn ipsec sa` reports for the same rekey.
+//
+// RFC 7296 Section 2.18 makes the result "the new IKE SA", with new SPIs and new
+// keys, so CreatedAt is the time of the rekey. RFC 7296 Section 2.8.3: "Rekeying
+// the IKE SA establishes new keys for the IKE SA and resets the Message ID counters,
+// but it does not authenticate the parties again (no AUTH or EAP payloads are
+// involved)." EstablishedAt is the time of that authentication, so it carries
+// forward, and the SA's uptime counts across the rekey. Only a reauthentication, a
+// new IKE SA from IKE_SA_INIT and IKE_AUTH, stamps a new EstablishedAt.
+func (sa *SA) stampRekeyed(oldSA *SA, rekeyedAt time.Time) {
+	sa.CreatedAt = rekeyedAt
+	sa.EstablishedAt = oldSA.EstablishedAt
 }
 
 // localNonceIsLower reports whether our nonce sorts below the peer nonce, octet by octet.
@@ -1517,7 +1533,6 @@ func respondIKERekey(oldSA *SA, inner []wire.PayloadEntry, msgID uint32, log *sl
 		return nil, nil, err
 	}
 
-	now := oldSA.EstablishedAt
 	newSA := &SA{
 		PeerName:       oldSA.PeerName,
 		PeerCfg:        oldSA.PeerCfg,
@@ -1536,9 +1551,8 @@ func respondIKERekey(oldSA *SA, inner []wire.PayloadEntry, msgID uint32, log *sl
 		Resumption:     oldSA.Resumption,
 		innerSelectors: oldSA.innerSelectors,
 		certRecheck:    oldSA.certRecheck,
-		CreatedAt:      now,
-		EstablishedAt:  now,
 	}
+	newSA.stampRekeyed(oldSA, time.Now())
 	// RFC 7296 Section 2.18, as on the initiator path above.
 	newSA.inheritSendPath(oldSA)
 

@@ -20,6 +20,32 @@ own record type and time base: NetFlow v9 wants milliseconds relative to
 sysUpTime, IPFIX wants absolute milliseconds. The dispatch path in `flowexport`
 therefore holds no sampling, conntrack or protocol internals.
 
+## The export epoch is the host's boot
+
+<!-- source: internal/plugins/flowexport/exporter.go -- exportEpoch, newExporter -->
+<!-- source: internal/plugins/flowexport/boottime_linux.go -- hostBootClock -->
+
+`newExporter` sets `startTime`, the epoch every NetFlow v9 and sFlow v5
+encoder counts from, to the current time less the Linux `CLOCK_BOOTTIME`
+reading (`exportEpoch`). RFC 3954 Section 5.1 defines `sysUpTime` as the
+time "since this device was first booted", and sFlow v5 Section 5 the
+datagram uptime as the time "since device last booted"; the device is the
+router, so neither a config reload, which `configure` answers with a new
+exporter, nor a daemon restart restarts the count. `FIRST_SWITCHED` and
+`LAST_SWITCHED` are relative to the same epoch. The epoch is read, never
+carried: each exporter asks the kernel, so nothing survives from the exporter
+it replaces. The host's `/proc/stat` `btime`, which `internal/component/host`
+reads, is whole seconds of wall-clock time and would put every `sysUpTime` up
+to 999 ms off. Off Linux `hostBootClock` refuses, and the exporter keeps its
+own start under the warning `doctor-flowexport-boot-clock-unread`. The
+post-config doctor check `flow-export-boot-clock` declares that code: for a
+config with a collector it reads the clock through the same
+`readHostBootClock`, and reports the warning with the fix for the platform
+(`checkBootClock`). The clock is the host's, so the operator's process and the
+daemon read the same answer, which is why a config phase holds it.
+<!-- source: internal/plugins/flowexport/doctor.go -- bootClockDoctorCheck, checkBootClock -->
+<!-- test: internal/plugins/flowexport/doctor_test.go TestCheckBootClockWarnsWhenUnread -->
+
 ## Workers are platform-independent
 
 <!-- source: internal/plugins/flowexport/sampling_worker.go -- sampling worker loop -->

@@ -102,7 +102,9 @@ func (e *CounterEncoder) Encode(snap flowexport.CounterSnapshot, sender *flowexp
 	buf := flowexport.GetBuf()
 	defer flowexport.PutBuf(buf)
 
-	// sFlow v5: uptime = milliseconds since agent start, recomputed each cycle
+	// sFlow v5 Section 5: uptime is "Current time (in milliseconds since device
+	// last booted)". StartTime is the host's boot (flowexport exportEpoch), so
+	// the uptime survives a config reload; recomputed each cycle.
 	uptime := uint32(snap.Time.Sub(e.StartTime).Milliseconds())
 
 	e.resetSequencesOnDiscontinuity(snap.Interfaces)

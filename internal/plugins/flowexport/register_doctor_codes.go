@@ -8,6 +8,7 @@ const (
 	codeDoctorFlowexportConntrackUnavailable        = "doctor-flowexport-conntrack-unavailable"
 	codeDoctorFlowexportConntrackDestroyUnavailable = "doctor-flowexport-conntrack-destroy-unavailable"
 	codeDoctorFlowexportSamplingTeardownFailed      = "doctor-flowexport-sampling-teardown-failed"
+	codeDoctorFlowexportBootClockUnread             = "doctor-flowexport-boot-clock-unread"
 
 	exampleDoctorJSON     = "ze doctor --json"
 	exampleShowWarnings   = "ze show warnings"
@@ -34,6 +35,12 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 		Title:       "flow-export tc packet-sampling filter teardown failed",
 		Description: "flow-export failed to remove an installed tc ingress sample filter when stopping or reloading packet sampling. A stale kernel tc sample filter may remain on the interface until removed manually or replaced by the next sampling configuration. Inspect the interface filters and check `ze show doctor`.",
 		Examples:    []string{exampleDoctorJSON, exampleShowErrors, exampleShowDiagPrefix + codeDoctorFlowexportSamplingTeardownFailed},
+	},
+	{
+		Code:        codeDoctorFlowexportBootClockUnread,
+		Title:       "flow-export cannot read the host boot clock",
+		Description: "flow-export counts NetFlow v9 sysUpTime, its FIRST_SWITCHED and LAST_SWITCHED, and the sFlow v5 datagram uptime from the host's boot, read from Linux CLOCK_BOOTTIME (RFC 3954 Section 5.1, sFlow v5 Section 5). The clock could not be read, which happens on every platform but Linux, so the exporter counts from its own start instead and the uptime a collector sees restarts at every config reload and daemon restart. Run Ze on Linux, where CLOCK_BOOTTIME has been available since Linux 2.6.39.",
+		Examples:    []string{exampleDoctorJSON, exampleShowDiagPrefix + codeDoctorFlowexportBootClockUnread},
 	},
 }
 

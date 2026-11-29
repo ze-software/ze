@@ -122,7 +122,7 @@ func init() {
 			Platforms:    []string{"any"},
 			Codes:        []string{codeDoctorFlowexportConntrackUnavailable},
 			Check:        checkConntrackTracking,
-		}},
+		}, bootClockDoctorCheck},
 	}
 	reg.CLIHandler = func(_ []string) int {
 		return 1

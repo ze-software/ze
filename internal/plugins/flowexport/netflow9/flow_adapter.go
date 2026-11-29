@@ -178,8 +178,9 @@ func (e *FlowEncoder) sendTemplatePacket(sender *flowexport.Sender, tmpl []byte,
 }
 
 // relUpTime converts an absolute Unix-ms timestamp to a sysUpTime-relative
-// millisecond value (NetFlow v9 FIRST_SWITCHED / LAST_SWITCHED). Flows that
-// began before the exporter started clamp to 0.
+// millisecond value (NetFlow v9 FIRST_SWITCHED / LAST_SWITCHED). startMs is the
+// host's boot (flowexport exportEpoch), so a flow stamped before it, which only
+// a wall-clock step backwards can produce, clamps to 0.
 func relUpTime(ms, startMs uint64) uint32 {
 	if ms <= startMs {
 		return 0

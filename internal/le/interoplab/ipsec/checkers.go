@@ -68,15 +68,18 @@ var scenarioCheckers = map[string]scenarioCheck{
 	// The same two disagreeing ESP forms under a Ze firewall rule that drops
 	// protocol esp on input: the fast path keeps its gate shut, so the rule drops
 	// strongSwan's bare ESP and nothing is delivered (espformfirewall.go).
-	"esp-form-firewall-drop":                          {run: checkESPFormFirewallDrop},
-	"esp-integrity-only-null":                         {run: checkESPIntegrityOnlyNull},
-	"ike-aes-ccm16":                                   {run: checkIKEAESCCM16},
-	"ike-padded-probe-strongswan":                     {run: checkIKEPaddedProbeStrongSwan, writesPeerSysctl: true},
-	"ike-rekey-retries-in-the-named-group":            {run: checkIKERekeyRetriesInTheNamedGroup},
-	"initiator-rekey-answer-narrows":                  {run: checkInitiatorRekeyAnswerNarrows},
-	"invalid-ke-retry":                                {run: checkInvalidKERetry},
-	"ipsec-auth-corrupt-response-strongswan":          {run: checkInitiatorSurvivesUnprotectedAuthResponse},
-	"ipsec-bgp-redistribute-frr":                      {run: checkIPsecBGPRedistributeFRR},
+	"esp-form-firewall-drop":                 {run: checkESPFormFirewallDrop},
+	"esp-integrity-only-null":                {run: checkESPIntegrityOnlyNull},
+	"ike-aes-ccm16":                          {run: checkIKEAESCCM16},
+	"ike-padded-probe-strongswan":            {run: checkIKEPaddedProbeStrongSwan, writesPeerSysctl: true},
+	"ike-rekey-retries-in-the-named-group":   {run: checkIKERekeyRetriesInTheNamedGroup},
+	"initiator-rekey-answer-narrows":         {run: checkInitiatorRekeyAnswerNarrows},
+	"invalid-ke-retry":                       {run: checkInvalidKERetry},
+	"ipsec-auth-corrupt-response-strongswan": {run: checkInitiatorSurvivesUnprotectedAuthResponse},
+	"ipsec-bgp-redistribute-frr":             {run: checkIPsecBGPRedistributeFRR},
+	// Ze rekeys its IKE SA with strongSwan, and `show vpn ipsec sa` keeps the
+	// SA's established-at and uptime and advances its created-at (rekeyuptime.go).
+	"ipsec-rekey-uptime-strongswan":                   {run: checkIPsecRekeyUptimeStrongSwan},
 	"mobike-initiator":                                {run: checkMOBIKEInitiator},
 	"mobike-responder":                                {run: checkMOBIKEResponder},
 	"mtu-nat-installed-endpoint":                      {run: checkMTUNATInstalledEndpoint},

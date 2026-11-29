@@ -12,6 +12,7 @@ package flowexport
 import (
 	"log/slog"
 	"net"
+	"time"
 )
 
 // RunEngine runs the plugin's engine over conn, the entry the registry
@@ -44,3 +45,18 @@ func (e *exporter) ExportFlows(flows []ConntrackFlow) { e.exportFlows(flows) }
 
 // Stop tears the exporter down, as configure does for the exporter it replaces.
 func (e *exporter) Stop() { e.stop() }
+
+// ExportFlowSample feeds one sampled packet, as the sampling worker does.
+func (e *exporter) ExportFlowSample(sample FlowSample) { e.exportFlowSample(sample) }
+
+// Epoch is the instant the exporter's sysUpTime and sFlow uptime count from.
+func (e *exporter) Epoch() time.Time { return e.startTime }
+
+// SetHostBootClockForTest makes exportEpoch read clock instead of the host's
+// boot clock (Related: exporter_test.go). The caller MUST call the returned
+// restore, and MUST NOT build exporters in a parallel test meanwhile.
+func SetHostBootClockForTest(clock func() (time.Duration, error)) (restore func()) {
+	previous := readHostBootClock
+	readHostBootClock = clock
+	return func() { readHostBootClock = previous }
+}

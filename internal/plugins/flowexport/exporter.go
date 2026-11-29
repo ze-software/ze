@@ -60,7 +60,10 @@ type exporter struct {
 	stoppers   []func() // worker/builder teardown, run outside e.mu on stop
 	stopCh     chan struct{}
 	stopped    bool
-	startTime  time.Time
+	// startTime is the epoch NetFlow v9 sysUpTime, its FIRST_SWITCHED and
+	// LAST_SWITCHED, and the sFlow v5 datagram uptime count from: the instant
+	// the host booted (exportEpoch), never the exporter's own creation.
+	startTime time.Time
 	// recent is a bounded ring of recently exported conntrack flows, fed from
 	// exportFlows and read by `show flow recent` so on-box consumers (the DDoS
 	// characterizer) can inspect the current flow mix without a packet capture.
@@ -100,12 +103,38 @@ func (e *exporter) setEnricher(en *enrich.Enricher) {
 	e.enricher = en
 }
 
+// readHostBootClock answers how long ago the host booted. It is a variable so
+// the tests can inject a reading; production code never assigns it.
+var readHostBootClock = hostBootClock
+
+// exportEpoch answers the instant the host booted, as now less the host boot
+// clock reading. Every exporter newExporter builds, at daemon start or on a
+// config reload, takes it, so the epoch survives both: only a reboot boots the
+// device.
+//
+// RFC 3954 Section 5.1: sysUpTime is "Time in milliseconds since this device
+// was first booted." sFlow v5 Section 5 defines the datagram uptime as
+// "Current time (in milliseconds since device last booted)."
+//
+// When the clock cannot be read the epoch is now: the exporter still exports,
+// and the warning says its uptime restarts with every reload.
+func exportEpoch(now time.Time) time.Time {
+	sinceBoot, err := readHostBootClock()
+	if err != nil {
+		loggerPtr.Load().Warn("flow-export cannot read the host boot clock, so NetFlow v9 sysUpTime and the sFlow uptime count from this exporter's start and restart on every reload",
+			"code", codeDoctorFlowexportBootClockUnread, "error", err,
+			"fix", exampleShowDiagPrefix+codeDoctorFlowexportBootClockUnread)
+		return now
+	}
+	return now.Add(-sinceBoot)
+}
+
 // newExporter creates an exporter from config. Opens UDP sockets
 // to all collectors. The owner MUST call stop to release resources.
 func newExporter(cfg *Config) (*exporter, error) {
 	e := &exporter{
 		stopCh:    make(chan struct{}),
-		startTime: time.Now(),
+		startTime: exportEpoch(time.Now()),
 	}
 	// The recent-flow ring is only fed by the conntrack export path, so allocate
 	// it only when conntrack export is enabled -- otherwise it would sit empty.

@@ -113,6 +113,19 @@ flow-export {
 }
 ```
 
+<!-- source: internal/plugins/flowexport/exporter.go -- exportEpoch -->
+
+NetFlow v9 `sysUpTime`, with the `FIRST_SWITCHED` and `LAST_SWITCHED` of
+each flow record, and the sFlow v5 datagram `uptime` count the milliseconds
+since the router booted, read from the Linux boot clock (`CLOCK_BOOTTIME`).
+A config reload or a daemon restart does not restart them; only a reboot
+does. Both fields are 32 bits wide, so they wrap after about 49.7 days of
+uptime, as the formats define. IPFIX carries absolute times instead. When
+the boot clock cannot be read, which happens only off Linux, the exporter
+counts from its own start and logs `doctor-flowexport-boot-clock-unread`.
+`ze doctor` reports the same warning, with its fix, for a config that names
+a collector.
+
 ### Sampling
 
 Packet sampling uses the Linux `tc sample` action plus the kernel `psample`
