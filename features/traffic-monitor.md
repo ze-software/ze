@@ -11,7 +11,7 @@
 | Components | internal/component/trafficstat, internal/core/portname |
 | Real-path tests | test/plugin/traffic-monitor.ci |
 | Docs | docs/guide/command-reference.md, docs/architecture/traffic/traffic-analysis-layers.md |
-| Doc review | 2026-11-28: Compared the show/monitor descriptions with consumer-counted Attach, Detach and SubscribeRates in internal/component/trafficstat/service.go and the CLI display in trafficstat/cmd/traffic.go. |
+| Doc review | 2026-11-29: The command reference and traffic architecture page match the service’s `Attach`, `Detach` and `SubscribeRates` on consumer registration and lifetime for traffic snapshots and live rates. |
 | Defect review | 2026-10-07: audit found no open immediate spec against trafficstat; journal rows naming a Component, not each re-verified here: unwired-feature.md:39 |
 | Extra criteria | supported: each journal row naming a Component re-verified as fixed or not a defect = none yet |
 

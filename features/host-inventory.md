@@ -11,7 +11,7 @@
 | Components | internal/component/host, internal/plugins/host-cmd, internal/plugins/host |
 | Real-path tests | test/parse/cli-host-all-show.ci, test/parse/cli-host-cpu-show.ci, test/parse/cli-host-nic-show.ci, test/parse/cli-host-dmi-show.ci, test/parse/cli-host-memory-show.ci, test/parse/cli-host-thermal-show.ci, test/parse/cli-host-storage-show.ci, test/parse/cli-host-kernel-show.ci, test/parse/cli-host-platform-show.ci, test/parse/cli-host-bogus-show.ci |
 | Docs | docs/guide/command-reference.md |
-| Doc review | 2026-11-28: The host `Inventory` and detector types supply the hardware fields in the command reference. The host plugin registers `show host` as an offline fallback distinct from the daemon RPCs. |
+| Doc review | 2026-11-29: The command reference’s `show host` selectors match the host inventory and its offline handler. The inventory can answer locally when the daemon is unavailable. The trend selector requires the daemon. |
 | Defect review | 2026-10-07: no open spec or journal row found naming host inventory |
 
 ## Description

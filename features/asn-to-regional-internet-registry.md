@@ -11,7 +11,7 @@
 | Components | internal/component/resolve/irr/rir.go, internal/component/resolve/irr/stored.go, internal/component/resolve/cmd/rir.go |
 | Real-path tests | test/plugin/resolve-rir-lookup.ci, test/plugin/resolve-rir-refresh.ci, test/plugin/storage-rir-restart.ci |
 | Docs | docs/guide/cli.md, docs/guide/command-reference.md |
-| Doc review | 2026-11-28: The CLI and command-reference rows match `RegistryForASN`, `preferStoredDelegation` and `handleRIRRefresh`: lookup uses the shipped or newer stored table, refresh reads the five feeds. |
+| Doc review | 2026-11-29: The command reference and CLI guide match `RegistryForASN` and `preferStoredDelegation` on the embedded table and a newer stored copy. `handleRIRRefresh` reads the committed source settings when the operator runs the update. |
 | Defect review | 2026-10-07: audit found no open immediate spec against the RIR lookup; journal rows naming a Component, not each re-verified here: guard-added-to-one-half-of-a-pair.md:89 |
 | Extra criteria | supported: each journal row naming a Component re-verified as fixed or not a defect = none yet |
 

@@ -11,7 +11,7 @@
 | Components | internal/core/probe, internal/component/ping, internal/component/traceroute |
 | Real-path tests | test/plugin/ping-do-not-fragment-reports-mtu.ci, test/plugin/ping-do-not-fragment-unprivileged.ci, test/plugin/doctor-icmp-probe-missing.ci |
 | Docs | docs/guide/command-reference.md |
-| Doc review | 2026-11-28: `pmtuDiscValue` selects the Linux cache policy, and `classifyReportedMTU` rejects low IPv6 values and floors nonzero IPv4 values at 68. The ping and traceroute command reference uses the same modes. |
+| Doc review | 2026-11-29: The ping and traceroute forms match `pmtuDiscValue` on bypassing or honoring the kernel cache. The MTU examples distinguish the initial ICMP measurement from the IKE confirmation on the selected peer. |
 | Defect review | 2026-10-07: journal 2026-09-15 probe rows fixed; no open row or immediate spec names internal/core/probe |
 | Extra criteria | supported: show traceroute do-not-fragment over a clamped path reports next-hop-mtu = test/plugin/traceroute-do-not-fragment-reports-mtu.ci; supported: IPv6 do-not-fragment probe reports next-hop-mtu = test/plugin/ping-do-not-fragment-ipv6.ci |
 

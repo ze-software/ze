@@ -11,7 +11,7 @@
 | Components | cmd/ze/tui_menu.go |
 | Real-path tests | test/ui/tui-noargs-nontty-fallback.ci |
 | Docs | docs/guide/command-reference.md |
-| Doc review | 2026-11-28: `buildTopLevel` constructs the menu from the verb tree and `runTUILauncher` launches it. These are the interactive entry points described in the command reference. |
+| Doc review | 2026-11-29: The command reference’s interactive menu follows `runTUILauncher` through `BuildCommandTree` and `buildTopLevel`. It lists the verb tree and returns the path the operator selects. |
 | Defect review | 2026-10-07: no open spec or journal row found naming the launcher |
 | Extra criteria | supported: the TTY menu driven under a pty = none yet |
 

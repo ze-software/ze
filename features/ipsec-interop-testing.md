@@ -10,7 +10,7 @@
 | Level | experimental |
 | Components | internal/le/interoplab/ipsec, test/interop-ipsec |
 | Docs | docs/functional-tests.md |
-| Doc review | 2026-11-28: The functional-test guide invokes the native interop-ipsec suite. `waitXFRM`, `checkVTIIPv6InnerIPv4Outer` and `checkVTIUnmatchedDiscardInterfaceSPD` check installed state and traffic with strongSwan. |
+| Doc review | 2026-11-29: The functional guide names the native strongSwan lab and its scenario selector. `waitXFRM` checks installed ESP state. `requireIKEMeasured` checks the measured and confirmed size, exchange count and empty caveats for the shared NAT-T path. |
 | Defect review | 2026-10-07: journal balance-assertion-vacuous-without-a-loan.md row unfixed |
 | Extra criteria | supported: a dated record of the suite's pass count = none yet |
 

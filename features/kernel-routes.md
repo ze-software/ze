@@ -10,7 +10,7 @@
 | Level | experimental |
 | Components | internal/plugins/kernel, internal/core/routewatch, internal/core/rtproto |
 | Docs | docs/architecture/core-design.md |
-| Doc review | 2026-11-28: `handleRouteEvent` excludes kernel, redirect and `rtproto.IsZe` protocol IDs, including the IPsec source guard. Interface-owned route events remain eligible, and redistribution selects a BGP destination. |
+| Doc review | 2026-11-29: The Kernel Route Redistribution section matches `handleRouteEvent` on excluding kernel, redirect and Ze protocol IDs, including the IPsec source guard. Eligible adds and removals go through the redistribution event bus. |
 | Defect review | 2026-10-07: no immediate spec or journal row names internal/plugins/kernel; test/parse/redistribute-kernel.ci proves config parsing only |
 | Extra criteria | supported: a network-namespace test proving the protocol filter and the withdraw on shutdown = none yet |
 
