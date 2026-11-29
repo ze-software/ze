@@ -266,16 +266,33 @@ func (a *reactorAPIAdapter) PolicyDryRun(peerOwner uint64, direction, filterOver
 			after = &before
 		}
 	}
-	// A policy rejection removes announcements, not explicit withdrawals.
-	// Execution failures and teardown still drop the entire UPDATE.
-	if result.Action == PolicyReject && !dryRunFinalAccepts(policy, &session) && !result.Failed && !result.Teardown {
-		if withdrawals := policyWithdrawals(updateBody); withdrawals != nil {
-			withdrawn, displayErr := displayUpdate(wireu.NewWireUpdate(withdrawals, ctxID))
+	// The display shows what the live path delivers for a denial. Teardown
+	// drops the entire UPDATE. On import every other denial, a failed chain
+	// and a member reject under final accept included, withdraws every route
+	// the UPDATE names, so a version the peer sent earlier leaves the RIB
+	// (enqueueFilteredIngress, RFC 4271 Section 9): dryRunImportDenial. On
+	// export a policy rejection removes announcements, not explicit
+	// withdrawals (the egress gate, policyWithdrawals), and an execution
+	// failure drops the entire UPDATE.
+	if result.Action == PolicyReject && !result.Teardown {
+		if direction == directionImport {
+			denied, shown, displayErr := dryRunImportDenial(result, updateBody, ctxID)
 			if displayErr != nil {
 				return nil, errInvalidUpdateBody
 			}
-			result = PolicyChainResult{Action: PolicyAccept, Text: withdrawn.text()}
-			after = &withdrawn
+			result = denied
+			if shown != nil {
+				after = shown
+			}
+		} else if !dryRunFinalAccepts(policy, &session) && !result.Failed {
+			if withdrawals := policyWithdrawals(updateBody); withdrawals != nil {
+				withdrawn, displayErr := displayUpdate(wireu.NewWireUpdate(withdrawals, ctxID))
+				if displayErr != nil {
+					return nil, errInvalidUpdateBody
+				}
+				result = PolicyChainResult{Action: PolicyAccept, Text: withdrawn.text()}
+				after = &withdrawn
+			}
 		}
 	}
 	textAfter := result.Text
@@ -405,4 +422,32 @@ func resolveFilterOverride(name string, chain []routepolicy.Ref) string {
 		}
 	}
 	return ""
+}
+
+// dryRunImportDenial answers what the live import path delivers for denied,
+// a non-teardown rejection of body (enqueueFilteredIngress): a body that
+// announces nothing is delivered as it arrived, so it shows as accept; any
+// other body becomes the withdrawal of every route it names, one or two
+// UPDATEs (dryRunWithdrawal), shown as withdraw. When that conversion refuses
+// the body, the live path delivers the explicit withdrawals alone
+// (enqueueExplicitWithdrawals), and so does this display; a body with none
+// stays the rejection with no display. The display is nil whenever denied is
+// answered unchanged. Display only: it allocates the rendered text.
+func dryRunImportDenial(denied PolicyChainResult, body []byte, ctxID bgpctx.ContextID) (PolicyChainResult, *routeDisplay, error) {
+	explicit := policyWithdrawals(body)
+	if explicit == nil || len(explicit) != len(body) {
+		// RFC 4271 Section 9 (enqueueFilteredIngress).
+		withdrawn, shown := dryRunWithdrawal(&libraryDryRun{payload: body, ctxID: ctxID})
+		if withdrawn.Action == PolicyAccept {
+			return withdrawn, shown, nil
+		}
+		if explicit == nil {
+			return denied, nil, nil
+		}
+	}
+	kept, err := displayUpdate(wireu.NewWireUpdate(explicit, ctxID))
+	if err != nil {
+		return denied, nil, err
+	}
+	return PolicyChainResult{Action: PolicyAccept, Text: kept.text()}, &kept, nil
 }

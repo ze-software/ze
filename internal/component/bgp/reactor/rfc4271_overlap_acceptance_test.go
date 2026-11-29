@@ -10,7 +10,11 @@
 // chain) in the reactor, before the UPDATE is dispatched to the RIB plugin that
 // runs the Decision Process. These tests receive two overlapping routes from one
 // peer and read what the RIB plugin is handed, so the acceptance policy, and not
-// the overlap, is what decides which routes the Decision Process considers.
+// the overlap, is what decides which routes the Decision Process considers. A
+// route the policy accepts is handed over as its UPDATE's NLRI; a route it
+// rejects is handed over only as the withdrawal of that NLRI, an UPDATE with
+// no NLRI (RFC 4271 Section 9: the rejected route replaced any version of it
+// the peer sent earlier, and that version leaves service).
 package reactor
 
 import (
@@ -35,11 +39,35 @@ var (
 	overlapMoreSpecific = []byte{24, 10, 1, 0}
 )
 
-// receiveOverlappingRoutes receives the /8 and then the /24 from the external
-// peer 203.0.113.9 through notifyMessageReceiver, with an import policy that
-// answers decide(input) for each UPDATE (its filter reads the prefix), and returns the NLRI of every
-// UPDATE the reactor dispatched to the RIB plugin, in order.
+// overlapDispatch is one UPDATE the reactor dispatched to the RIB plugin: its
+// NLRI field (the routes it announces) and its Withdrawn Routes field, each
+// nil when the field is empty.
+type overlapDispatch struct {
+	nlri, withdrawn []byte
+}
+
+// receiveOverlappingRoutes is receiveOverlappingUpdates reduced to the NLRI
+// field: one entry per UPDATE the reactor dispatched to the RIB plugin, in
+// order, nil for an UPDATE that announces nothing (the withdrawal a rejected
+// route is dispatched as).
 func receiveOverlappingRoutes(t *testing.T, decide func(input rpc.FilterUpdateInput) rpc.FilterUpdateOutput) [][]byte {
+	t.Helper()
+	updates := receiveOverlappingUpdates(t, decide)
+	routes := make([][]byte, 0, len(updates))
+	for _, update := range updates {
+		routes = append(routes, update.nlri)
+	}
+	return routes
+}
+
+// receiveOverlappingUpdates receives the /8 and then the /24 from the external
+// peer 203.0.113.9 through notifyMessageReceiver, with an import policy that
+// answers decide(input) for each UPDATE (its filter reads the prefix), and
+// returns the NLRI and the Withdrawn Routes of every UPDATE the reactor
+// dispatched to the RIB plugin, in order. A route the policy accepts is
+// dispatched as its UPDATE's NLRI; a route it rejects is dispatched only as an
+// UPDATE that carries no NLRI and withdraws it (RFC 4271 Section 9).
+func receiveOverlappingUpdates(t *testing.T, decide func(input rpc.FilterUpdateInput) rpc.FilterUpdateOutput) []overlapDispatch {
 	t.Helper()
 	addr := netip.MustParseAddr("203.0.113.9")
 	source := NewPeer(&PeerSettings{
@@ -53,7 +81,7 @@ func receiveOverlappingRoutes(t *testing.T, decide func(input rpc.FilterUpdateIn
 	})
 	source.state.Store(int32(PeerStateEstablished))
 
-	var dispatched [][]byte
+	var dispatched []overlapDispatch
 	r := &Reactor{
 		clock:           source.clock,
 		config:          &Config{LocalAS: 65000},
@@ -64,7 +92,12 @@ func receiveOverlappingRoutes(t *testing.T, decide func(input rpc.FilterUpdateIn
 			require.NotNil(t, msg.WireUpdate)
 			nlriBytes, err := msg.WireUpdate.NLRI()
 			require.NoError(t, err)
-			dispatched = append(dispatched, append([]byte(nil), nlriBytes...))
+			withdrawnBytes, err := msg.WireUpdate.Withdrawn()
+			require.NoError(t, err)
+			dispatched = append(dispatched, overlapDispatch{
+				nlri:      append([]byte(nil), nlriBytes...),
+				withdrawn: append([]byte(nil), withdrawnBytes...),
+			})
 		}},
 		filterTransportSeam: &answerTransport{reads: []string{"prefix"}, answer: decide},
 		orderedIngressSteps: []orderedIngressStep{{name: policyChainStepName, policyChain: true}},
@@ -112,22 +145,35 @@ func TestRFC4271OverlappingRoutesAcceptedByPolicyBothReachTheDecisionProcess(t *
 // TestRFC4271OverlappingRouteRejectedByPolicyIsNotConsidered is the other
 // polarity: the policy accepts the /8 and rejects the /24.
 //
-// VALIDATES: only the /8 is dispatched to the RIB plugin; the /24 the policy
-// rejected never reaches the Decision Process, and the /8 is still considered
-// although a more specific route overlapping it arrived.
+// VALIDATES: only the /8 is dispatched to the RIB plugin as NLRI, and the
+// UPDATE dispatched for the /24 the policy rejected carries no NLRI and
+// withdraws the /24, so the rejected route never reaches the Decision Process
+// as a route, and the /8 is still considered although a more specific route
+// overlapping it arrived.
 // PREVENTS: a Decision Process fed by the overlap rather than by the configured
 // acceptance policy (the rejected route considered anyway, or the accepted one
-// displaced by it).
+// displaced by it), and a rejection that leaves a /24 the peer sent earlier in
+// service.
 //
-// RFC requirement: RFC4271-9.2-4 negative -- when the configured import policy rejects the more specific of two overlapping routes (10.1.0.0/24) and accepts the less specific (10.0.0.0/8), only 10.0.0.0/8 is dispatched to the RIB plugin: the rejected route is not considered by the Decision Process.
+// RFC requirement: RFC4271-9.2-4 negative -- when the configured import policy rejects the more specific of two overlapping routes (10.1.0.0/24) and accepts the less specific (10.0.0.0/8), only 10.0.0.0/8 is dispatched to the RIB plugin as NLRI, and the UPDATE dispatched for 10.1.0.0/24 carries no NLRI and withdraws 10.1.0.0/24: the rejected route is not considered by the Decision Process.
 func TestRFC4271OverlappingRouteRejectedByPolicyIsNotConsidered(t *testing.T) {
-	dispatched := receiveOverlappingRoutes(t, func(input rpc.FilterUpdateInput) rpc.FilterUpdateOutput {
+	dispatched := receiveOverlappingUpdates(t, func(input rpc.FilterUpdateInput) rpc.FilterUpdateOutput {
 		if answerFieldsContain(input, "10.1.0.0/24") {
 			return rpc.FilterUpdateOutput{Action: rpc.FilterReject}
 		}
 		return rpc.FilterUpdateOutput{Action: rpc.FilterAccept}
 	})
 
-	assert.Equal(t, [][]byte{overlapLessSpecific}, dispatched,
-		"only the route the acceptance policy accepted reaches the Decision Process")
+	// The rejected /24 is dispatched as its withdrawal, not dropped. RFC 4271
+	// Section 9: "if the NLRI of the new route is identical to the one the route
+	// currently has stored in the Adj-RIB-In, then the new route SHALL replace
+	// the older route in the Adj-RIB-In, thus implicitly withdrawing the older
+	// route from service." The old expectation, a single dispatch holding only
+	// the /8, asserted the defect: the RIB plugin was never told that a /24 the
+	// peer sent earlier had been replaced, so that version stayed selectable.
+	assert.Equal(t, []overlapDispatch{
+		{nlri: overlapLessSpecific},
+		{withdrawn: overlapMoreSpecific},
+	}, dispatched,
+		"only the route the acceptance policy accepted reaches the Decision Process as NLRI; the rejected one is dispatched only as its withdrawal")
 }

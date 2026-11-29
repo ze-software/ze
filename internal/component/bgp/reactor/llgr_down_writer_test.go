@@ -19,7 +19,6 @@ import (
 	_ "github.com/ze-software/ze/internal/component/bgp/plugins/gr"
 	"github.com/ze-software/ze/internal/component/bgp/retention"
 	"github.com/ze-software/ze/internal/component/plugin"
-	"github.com/ze-software/ze/internal/component/plugin/process"
 	routepolicy "github.com/ze-software/ze/internal/component/policy"
 	"github.com/ze-software/ze/internal/core/bgp/attribute"
 	"github.com/ze-software/ze/internal/core/bgp/capability"
@@ -39,7 +38,7 @@ func TestLLGRActualDownKeepsWriterOwner(t *testing.T) {
 			name = "timed"
 		}
 		t.Run(name, func(t *testing.T) {
-			peers, rib := llgrDownLiveRouter(t, restart)
+			peers := llgrDownLiveRouter(t, restart)
 			source, receiver := peers[0], peers[1]
 			t.Cleanup(func() {
 				// Stop GR timers before the SDK and sockets are released.
@@ -70,7 +69,7 @@ func TestLLGRActualDownKeepsWriterOwner(t *testing.T) {
 				NLRI: raw,
 			}, nil))
 			lowEventually(t, func() bool {
-				rows := llgrWriterRoutes(t, rib, "received", source.peer.addrString)
+				rows := llgrWriterRoutes(t, source.peer.reactor.api, "received", source.peer.addrString)
 				return len(rows) == 1 && rows[0].Prefix == "10.0.3.0/24" && rows[0].StaleLevel == 0
 			}, "fresh received control route")
 			lowEventually(t, func() bool {
@@ -78,7 +77,7 @@ func TestLLGRActualDownKeepsWriterOwner(t *testing.T) {
 				return announced == 1 && stale == 0 && withdrawn == 0
 			}, "initial control route on recipient TCP")
 			lowEventually(t, func() bool {
-				return len(llgrWriterRoutes(t, rib, "sent", receiver.peer.addrString)) == 1
+				return len(llgrWriterRoutes(t, source.peer.reactor.api, "sent", receiver.peer.addrString)) == 1
 			}, "actual sent projection before DOWN")
 			writer := &ownershipRailFixture{destination: receiver.peer}
 			receipt := llgrWriterReceipt(t, writer, raw, 0, source.peer)
@@ -94,7 +93,7 @@ func TestLLGRActualDownKeepsWriterOwner(t *testing.T) {
 				require.Zero(t, withdrawn, "a later stale announcement cannot excuse a transient withdrawal")
 				return stale == 1
 			}, "LLGR_STALE control announcement on recipient TCP")
-			rows := llgrWriterRoutes(t, rib, "received", source.peer.addrString)
+			rows := llgrWriterRoutes(t, source.peer.reactor.api, "received", source.peer.addrString)
 			require.Len(t, rows, 1)
 			require.Equal(t, uint8(2), rows[0].StaleLevel)
 			require.True(t, retainsUnicast(), "the DOWN's retention verdict stands through LLGR entry")
@@ -107,7 +106,7 @@ func TestLLGRActualDownKeepsWriterOwner(t *testing.T) {
 
 // llgrDownLiveRouter keeps production event delivery and real TCP on both peers.
 // The source has receive-only RS/RIB bindings, just like the strict timer fixture.
-func llgrDownLiveRouter(t *testing.T, restart uint16) ([]*lowLivePeer, *process.Process) {
+func llgrDownLiveRouter(t *testing.T, restart uint16) []*lowLivePeer {
 	t.Helper()
 	r := New(&Config{ListenAddr: "127.0.0.1:0"})
 	settings := []*PeerSettings{
@@ -188,7 +187,7 @@ func llgrDownLiveRouter(t *testing.T, restart uint16) ([]*lowLivePeer, *process.
 		lowEventually(t, func() bool { return peer.State() == PeerStateEstablished && !peer.pendingSync() }, "LLGR initial sync")
 		peers = append(peers, capture)
 	}
-	return peers, srv.ProcessManager().GetProcess("bgp-rib")
+	return peers
 }
 
 // llgrDownWire decodes complete UPDATEs; the community must accompany this NLRI,

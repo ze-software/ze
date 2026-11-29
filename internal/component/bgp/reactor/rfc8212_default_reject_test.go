@@ -48,11 +48,16 @@ func TestRFC8212PolicyDryRunWiring(t *testing.T) {
 		wantAction string
 		wantFinal  string
 		wantSource string
+		// importWithdraws: on import the denial delivers the withdrawal of
+		// the announced route (RFC 4271 Section 9: the denied replacement
+		// withdraws the stored route, and the dry run reports what runtime
+		// delivers), so the import action is withdraw, not wantAction.
+		importWithdraws bool
 	}{
-		{name: "absent-ebgp", remoteAS: 65001, wantAction: "reject", wantFinal: "reject", wantSource: "rfc8212"},
+		{name: "absent-ebgp", remoteAS: 65001, wantAction: "reject", wantFinal: "reject", wantSource: "rfc8212", importWithdraws: true},
 		{name: "absent-ibgp", remoteAS: 65000, wantAction: "accept"},
 		{name: "explicit-accept", remoteAS: 65001, final: routepolicy.FinalAccept, wantAction: "accept", wantFinal: "accept"},
-		{name: "explicit-reject", remoteAS: 65001, final: routepolicy.FinalReject, wantAction: "reject", wantFinal: "reject"},
+		{name: "explicit-reject", remoteAS: 65001, final: routepolicy.FinalReject, wantAction: "reject", wantFinal: "reject", importWithdraws: true},
 		{name: "unresolved-dynamic", dynamic: true, wantAction: "undetermined", wantFinal: "undetermined"},
 	}
 	for _, tc := range cases {
@@ -79,10 +84,22 @@ func TestRFC8212PolicyDryRunWiring(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				if result.Action != tc.wantAction {
-					t.Errorf("action = %q, want %q", result.Action, tc.wantAction)
+				wantAction := tc.wantAction
+				if tc.importWithdraws && direction == directionImport {
+					// RFC 4271 Section 9: the denied replacement withdraws the stored route, and the dry run reports what runtime delivers.
+					wantAction = "withdraw"
 				}
-				if tc.wantAction != "accept" {
+				if result.Action != wantAction {
+					t.Errorf("action = %q, want %q", result.Action, wantAction)
+				}
+				switch wantAction {
+				case "accept":
+					// An accepted route carries its text; only a denial's text is pinned.
+				case "withdraw":
+					if result.TextAfter != "nlri del 10.0.0.0/24" {
+						t.Errorf("withdrawing prediction = %q, want exactly %q", result.TextAfter, "nlri del 10.0.0.0/24")
+					}
+				default:
 					if result.TextAfter != "" {
 						t.Errorf("non-accepting prediction produced route %q", result.TextAfter)
 					}
@@ -128,6 +145,13 @@ func TestRFC8212PolicyDryRunWiring(t *testing.T) {
 // TestRFC8212Section3AbsentImportRejectsOnEBGP checks the actual publication
 // boundary: denied announcements never reach consumers, while explicit IPv4/MP
 // withdrawals and EOR survive. Automatic references do not supply presence.
+// Each denied announcement reaches the consumer as the withdrawal of its
+// routes instead, an UPDATE with no NLRI and no MP_REACH_NLRI: RFC 4271
+// Section 9 has a new route with identical NLRI replace the stored one, so
+// the denial must withdraw the older route. The old expectation (nothing
+// delivered for an announcement, explicit withdrawals only for a mixed
+// UPDATE) was that defect: the consumer was never told the older route was
+// replaced.
 // RFC requirement: RFC8212-3-1 negative -- an EBGP peer whose import policy is
 // absent, holds only an automatic filter, or holds only an inactive filter has
 // its IPv4 and MP announcements withheld from every consumer.
@@ -137,15 +161,18 @@ func TestRFC8212Section3AbsentImportRejectsOnEBGP(t *testing.T) {
 		t.Fatal("loop registration missing")
 	}
 	for _, refs := range [][]routepolicy.Ref{nil, {automatic}, {{Name: "off", Inactive: true}}} {
-		for _, tc := range []struct{ name, body, want string }{
-			{"announcement", "0000000018c00003", ""},
-			{"mp-announcement", "0000001f800e1c0002011020010db8000000000000000000000001003020010db80001", ""},
-			{"withdrawal", "000418c000020000", "000418c000020000"},
-			{"mixed", "000418c00002000018c00003", "000418c000020000"},
-			{"mp-withdrawal", "0000000d800f0a0002013020010db80001", "0000000d800f0a0002013020010db80001"},
-			{"mp-mixed", "0000001d800f0a0002013020010db80001800e0d00010104010101010018c00003", "0000000d800f0a0002013020010db80001"},
-			{"eor", "00000000", "00000000"},
-			{"mp-eor", "00000006800f03000201", "00000006800f03000201"},
+		for _, tc := range []struct {
+			name, body string
+			want       []string
+		}{
+			{"announcement", "0000000018c00003", []string{"000418c000030000"}},
+			{"mp-announcement", "0000001f800e1c0002011020010db8000000000000000000000001003020010db80001", []string{"0000000d800f0a0002013020010db80001"}},
+			{"withdrawal", "000418c000020000", []string{"000418c000020000"}},
+			{"mixed", "000418c00002000018c00003", []string{"000818c0000218c000030000"}},
+			{"mp-withdrawal", "0000000d800f0a0002013020010db80001", []string{"0000000d800f0a0002013020010db80001"}},
+			{"mp-mixed", "0000001d800f0a0002013020010db80001800e0d00010104010101010018c00003", []string{"0000000a800f0700010118c00003", "0000000d800f0a0002013020010db80001"}},
+			{"eor", "00000000", []string{"00000000"}},
+			{"mp-eor", "00000006800f03000201", []string{"00000006800f03000201"}},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
 				addr := netip.MustParseAddr("203.0.113.9")
@@ -164,13 +191,11 @@ func TestRFC8212Section3AbsentImportRejectsOnEBGP(t *testing.T) {
 				wu := wireu.NewWireUpdate(body, 0)
 				wu.SetSourceID(source.SourceID())
 				r.notifyMessageReceiver(addr, msgtype.TypeUPDATE, body, wu, 0, rpc.DirectionReceived, BufHandle{ID: noPoolBufID, Buf: body}, nil, "", 0)
-				if tc.want == "" {
-					if len(delivered) != 0 {
-						t.Fatalf("denied announcement published: %x", delivered)
-					}
-					return
+				want := make([][]byte, 0, len(tc.want))
+				for _, body := range tc.want {
+					want = append(want, mustHex(t, body))
 				}
-				if len(delivered) != 1 || !bytes.Equal(delivered[0], mustHex(t, tc.want)) {
+				if !slices.EqualFunc(delivered, want, bytes.Equal) {
 					t.Fatalf("published %x want %s", delivered, tc.want)
 				}
 			})

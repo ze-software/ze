@@ -247,8 +247,9 @@ func assertLibraryRunMatchesTrace(t *testing.T, r *Reactor, peer *Peer, transpor
 
 // assertDryRunMatchesStep runs show policy test (reactorAPIAdapter.PolicyDryRun)
 // on the peer's import direction over the received body and checks it
-// predicts what the import step did: a reject exactly when the step dropped
-// the route, with the filter called calls times, and one trace entry per
+// predicts what the import step did: a reject when the step tore the session
+// down, a withdraw for any other denial, accept or modify when the step
+// accepted the route, with the filter called calls times, and one trace entry per
 // call. A reference an in-process stage owns (stageName) is never run by the
 // dry-run: when it is in the trace it is marked not-evaluated with no
 // text-after, and on a policy whose only reference it is (the automatic case)
@@ -264,8 +265,21 @@ func assertDryRunMatchesStep(t *testing.T, r *Reactor, peer *Peer, transport *an
 	if dryCalls := transport.calls() - before; dryCalls != calls {
 		t.Fatalf("dry-run called the filter %d times, want %d as the import step", dryCalls, calls)
 	}
-	if accepted := result.Action != dryRunActionReject; accepted != got.accept {
-		t.Fatalf("dry-run action %q, but the import step accept = %v", result.Action, got.accept)
+	// RFC 4271 Section 9: the denied replacement withdraws the stored route, and the dry run reports what runtime delivers.
+	switch {
+	case got.teardown:
+		if result.Action != dryRunActionReject {
+			t.Fatalf("dry-run action %q, but the import step tore the session down: want %q", result.Action, dryRunActionReject)
+		}
+	case !got.accept:
+		if result.Action != dryRunActionWithdraw {
+			t.Fatalf("dry-run action %q, but the import step denied the route: want %q", result.Action, dryRunActionWithdraw)
+		}
+	default:
+		if result.Action != dryRunActionAccept && result.Action != dryRunActionModify {
+			t.Fatalf("dry-run action %q, but the import step accepted the route: want %q or %q",
+				result.Action, dryRunActionAccept, dryRunActionModify)
+		}
 	}
 	entries := calls
 	for _, entry := range result.Trace {

@@ -3,6 +3,7 @@
 package reactor
 
 import (
+	"bytes"
 	"encoding/binary"
 	"encoding/json"
 	"errors"
@@ -76,7 +77,8 @@ func TestLoopPolicyRegisteredStage(t *testing.T) {
 				LoopClusterID: 0x09090909,
 			})
 			source.state.Store(int32(PeerStateEstablished))
-			dispatched, calls, registrations := 0, 0, 0
+			var delivered [][]byte
+			calls, registrations := 0, 0
 			steps := buildOrderedIngressSteps()
 			for i := range steps {
 				if steps[i].name != "loop" {
@@ -100,8 +102,8 @@ func TestLoopPolicyRegisteredStage(t *testing.T) {
 				peers:           map[netip.AddrPort]*Peer{source.Settings().PeerKey(): source},
 				recentUpdates:   newRecentUpdateCache(100),
 				attrModHandlers: attrModHandlersWithDefaults(),
-				messageReceiver: &testDeliveryReceiver{consumerCount: 1, onReceived: func(_ plugin.PeerInfo, _ bgptypes.RawMessage) {
-					dispatched++
+				messageReceiver: &testDeliveryReceiver{consumerCount: 1, onReceived: func(_ plugin.PeerInfo, msg bgptypes.RawMessage) {
+					delivered = append(delivered, bytes.Clone(msg.RawBytes))
 				}},
 				orderedIngressSteps: steps,
 			}
@@ -127,8 +129,16 @@ func TestLoopPolicyRegisteredStage(t *testing.T) {
 			update.SetSourceID(source.SourceID())
 			r.notifyMessageReceiver(addr, msgtype.TypeUPDATE, body, update, 0, rpc.DirectionReceived,
 				BufHandle{ID: noPoolBufID, Buf: body}, nil, "", 0)
-			if calls != 1 || dispatched != tc.want {
-				t.Fatalf("loop calls=%d delivered=%d, want one call and %d deliveries", calls, dispatched, tc.want)
+			// A denied row is handed the withdrawal of 192.0.2.0/24, not nothing:
+			// RFC 4271 Section 9, the denied replacement withdraws the stored route.
+			// The old count (0 for a denial) asserted the defect, and a count cannot
+			// tell the withdrawal from the announcement.
+			want := [][]byte{mustHex(t, "000418c000020000")}
+			if tc.want == 1 {
+				want = [][]byte{body}
+			}
+			if calls != 1 || !slices.EqualFunc(delivered, want, bytes.Equal) {
+				t.Fatalf("loop calls=%d delivered=%x, want one call and %x", calls, delivered, want)
 			}
 		})
 	}

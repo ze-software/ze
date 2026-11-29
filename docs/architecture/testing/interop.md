@@ -2919,7 +2919,7 @@ A scenario added to ALREADY-WORKING code never had a red phase, so its
 discrimination is unproven until you force one. That is not TDD's red-then-green:
 a regression test and a scenario for existing behaviour both start green.
 
-Six traps make a scenario pass whatever the code does. Check each by its tell
+Seven traps make a scenario pass whatever the code does. Check each by its tell
 before you call the scenario evidence:
 
 | Vacuity trap | Why it passes anyway | The tell |
@@ -2930,6 +2930,7 @@ before you call the scenario evidence:
 | A test whose data reaches the peer by a DIFFERENT path than the one changed | The unchanged path still delivers | Trace which code path actually produces the asserted bytes. A scenario proving two peers are NOT merged is this trap when they are already kept apart by another fact: `local-as-replace-as-partition` passed with the group key's prepend zeroed until BIRD was made to advertise the RFC 8654 capability FRR advertises by default, because the two sessions differed in `announceFacts.extended`. Log each peer's key in the red build |
 | An assertion whose clauses are all satisfied by ONE stimulus | Each clause reads as an independent observation, and they are one observation written twice | Name the single event that satisfies every clause. Then ask which clause a peer that did nothing would still satisfy |
 | A counterfactual that fails at a step BEFORE the assertion it is meant to prove | The run is red, so the proof looks discriminating, yet the assertion under test never ran | Read which step the red run names. The Compose proof's `break-volume` failed at import, so its second-login checks had never been seen red until `break-commit` failed at second-login (`internal/le/test/deployment/compose.go`) |
+| A concurrency test whose operations never contend: each goroutine finishes before the next one starts, or they touch disjoint state | A race, a lost update or an ordering defect needs two operations inside one critical window, and a serialized run never opens it | Make the overlap observable: both operations reach a barrier before either proceeds, or the test counts the operations that were in flight at once and asserts that count is above one. Remove the lock or the ordering the test is about: a test that stays green never contended |
 <!-- source: internal/core/bgp/capability/negotiated.go -- Negotiate (ExtendedMessageSend follows the peer's advertisement) -->
 <!-- source: test/interop/scenarios/local-as-replace-as-partition/bird.conf -- enable extended messages -->
 
@@ -4931,7 +4932,8 @@ snapshots beyond its 256-line bound rather than silently truncating them.
 Only the newest route in the current Loc-RIB epoch may satisfy the assertion,
 and its absolute file position must follow the checkpoint. A matching Peer Down,
 stream reset or replacement Peer Up invalidates an earlier winner. AS_PATH,
-NEXT_HOP and ORIGIN identify the source because Loc-RIB reports omit MED.
+NEXT_HOP and ORIGIN identify the source: the Loc-RIB reports carry MED as well,
+and these three name the source whichever path won.
 All four original baseline assertions run before and after the cycle.
 <!-- source: internal/le/interoplab/bgp/check_med_pmacct.go -- checkMEDWholeSet, medWholeSetBaselineOperations -->
 <!-- source: internal/le/interoplab/bgp/check_med_pmacct_selected.go -- waitMEDWholeSetSelected, readMEDWholeSetLocEpoch, medWholeSetSelectedCriteria -->
@@ -4986,9 +4988,10 @@ turns the direction around, so FRR's `bmpd` drives Ze's BMP receiver and
 family; `bgp-addpath-best-path-pmacct` has the raw injector announce one prefix
 under two ADD-PATH identifiers, MED 10 then MED 50, and requires pmacct's reading
 of the Loc-RIB stream to carry the MED 10 best and never the MED 50 path, told
-apart by their AS_PATHs since Ze's Loc-RIB Route Monitoring carries no MED, because
-Ze advertises no best path to a BGP peer and the Loc-RIB feed is where a foreign
-implementation can observe its election), an RFC 8277 labelled withdrawal
+apart by their AS_PATHs, which name each path whatever else the row carries
+(the Loc-RIB rows carry MED as well). Ze also advertises its best to its BGP
+peers, but an Adj-RIB-Out row says what one peer was sent, and the Loc-RIB feed
+is where a foreign implementation reads the election itself), an RFC 8277 labelled withdrawal
 (`bgp-labeled-withdraw-compatibility-frr` has the raw injector announce 10.10.0.0/24 under
 label 100 and 10.11.0.0/24 under label 101 in ipv4/mpls-label, then withdraw 10.10.0.0/24 alone
 with the Compatibility value 0x800000 in the label field. FRR, fed through bgp-rs, must hold both

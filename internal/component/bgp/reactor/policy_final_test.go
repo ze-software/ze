@@ -4,6 +4,7 @@ package reactor
 import (
 	"bytes"
 	"net/netip"
+	"slices"
 	"testing"
 
 	"github.com/ze-software/ze/internal/component/bgp/filterapi"
@@ -49,15 +50,27 @@ func TestPolicyFinalNilAPIRails(t *testing.T) {
 }
 
 // TestPolicyFinalIngressPreservesWithdrawals observes the RIB's delivery, not
-// just a filter return: final reject strips additions but keeps legacy and MP
+// just a filter return: under final reject, ingress turns the additions into
+// withdrawals while the export gate strips them, and both keep legacy and MP
 // withdrawals, including an MP_REACH of a different family in a mixed UPDATE.
 func TestPolicyFinalIngressPreservesWithdrawals(t *testing.T) {
-	cases := []struct{ name, body, want string }{
-		{"legacy-pure", "000418c000020000", "000418c000020000"},
-		{"legacy-mixed", "000418c00002000018c00003", "000418c000020000"},
-		{"mp-pure", "0000000d800f0a0002013020010db80001", "0000000d800f0a0002013020010db80001"},
-		{"mp-and-legacy", "0000000d800f0a0002013020010db8000118c00003", "0000000d800f0a0002013020010db80001"},
-		{"two-mp-families", "0000001d800f0a0002013020010db80001800e0d00010104010101010018c00003", "0000000d800f0a0002013020010db80001"},
+	// ingress is what the consumer is handed: final reject turns the denied
+	// announcements into withdrawals too (RFC 4271 Section 9: the denied
+	// replacement implicitly withdrew the stored route), with the explicit
+	// withdrawals in the same body; one MP family per withdrawal, so two MP
+	// families give two. want is the export gate's answer, which keeps only
+	// the explicit withdrawals. The old test held one column for both, and
+	// its ingress half asserted the defect.
+	cases := []struct {
+		name, body string
+		ingress    []string
+		want       string
+	}{
+		{"legacy-pure", "000418c000020000", []string{"000418c000020000"}, "000418c000020000"},
+		{"legacy-mixed", "000418c00002000018c00003", []string{"000818c0000218c000030000"}, "000418c000020000"},
+		{"mp-pure", "0000000d800f0a0002013020010db80001", []string{"0000000d800f0a0002013020010db80001"}, "0000000d800f0a0002013020010db80001"},
+		{"mp-and-legacy", "0000000d800f0a0002013020010db8000118c00003", []string{"000418c00003000d800f0a0002013020010db80001"}, "0000000d800f0a0002013020010db80001"},
+		{"two-mp-families", "0000001d800f0a0002013020010db80001800e0d00010104010101010018c00003", []string{"0000000a800f0700010118c00003", "0000000d800f0a0002013020010db80001"}, "0000000d800f0a0002013020010db80001"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -77,8 +90,12 @@ func TestPolicyFinalIngressPreservesWithdrawals(t *testing.T) {
 			wu := wireu.NewWireUpdate(body, 0)
 			wu.SetSourceID(source.SourceID())
 			r.notifyMessageReceiver(addr, msgtype.TypeUPDATE, body, wu, 0, rpc.DirectionReceived, BufHandle{ID: noPoolBufID, Buf: body}, nil, "", 0)
-			if len(delivered) != 1 || !bytes.Equal(delivered[0], mustHex(t, tc.want)) {
-				t.Fatalf("consumer received %x, want %s", delivered, tc.want)
+			ingress := make([][]byte, 0, len(tc.ingress))
+			for _, want := range tc.ingress {
+				ingress = append(ingress, mustHex(t, want))
+			}
+			if !slices.EqualFunc(delivered, ingress, bytes.Equal) {
+				t.Fatalf("consumer received %x, want %s", delivered, tc.ingress)
 			}
 			destination := peerWithExportPolicy(t, "203.0.113.10", mustPolicy(t, nil, routepolicy.FinalReject))
 			suppress, withdrawals, _ := r.exportFilterForBody(destination, body)

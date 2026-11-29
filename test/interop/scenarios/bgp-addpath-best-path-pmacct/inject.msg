@@ -10,10 +10,10 @@
 # installs it as best, which pmacct then reads in the Loc-RIB stream.
 #
 # The two paths also differ in their second AS, and that is how pmacct tells
-# them apart on the Loc-RIB row: Ze's Loc-RIB Route Monitoring carries ORIGIN,
-# AS_PATH and the next hop but not MED (journal class
-# constant-reported-as-measured-state). Both AS_PATHs are two ASNs long, so
-# length ties and MED decides.
+# them apart on the Loc-RIB row: AS_PATH names the path on its own, whatever
+# other attributes the row carries (Ze's Loc-RIB Route Monitoring carries the
+# winner's stored attributes, MED included). Both AS_PATHs are two ASNs long,
+# so length ties and MED decides.
 #
 # Both UPDATEs, eBGP from AS 65004:
 #   ORIGIN:     40010100                    IGP

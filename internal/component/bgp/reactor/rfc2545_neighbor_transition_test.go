@@ -280,7 +280,7 @@ func transitionNeighborSourceWithdrawn(t *testing.T, source *Peer) {
 	require.NoError(t, source.receiveCut().wait(ctx))
 	require.NoError(t, proc.DrainEventsApplied(ctx))
 	var page ribevents.ReplayPage
-	require.NoError(t, json.Unmarshal(llgrWriterCommand(t, proc, ribevents.ReplayRoutesCommand, "2001:db8:1::2", "0"), &page))
+	require.NoError(t, json.Unmarshal(llgrWriterCommand(t, source.reactor.api, ribevents.ReplayRoutesCommand, "2001:db8:1::2", "0"), &page))
 	require.False(t, page.More)
 	for _, route := range page.Routes {
 		if route.SourcePeer == source.Settings().Address.String() {

@@ -34,7 +34,8 @@ const policyChainStepName = "peer-policy-chain"
 // (loopdetect.LoopIngress) is the one the reactor builds. payload is the
 // UPDATE body (without BGP header). meta is the pass's metadata map; the
 // caller MUST pass a non-nil map, since a step may write to it. Returns
-// accept=false to drop the route; a non-nil modifiedPayload replaces the
+// accept=false to deny the UPDATE, which notifyOneMessage turns into the
+// withdrawal of every route it names; a non-nil modifiedPayload replaces the
 // payload for caching and event dispatch. A plugin filter is never an engine
 // step: it is a member of the peer's policy chain (runIngressPolicyChainMeta).
 type engineIngressFunc func(source filterapi.PeerFilterInfo, payload []byte, meta map[string]any) (accept bool, modifiedPayload []byte)
@@ -70,15 +71,12 @@ type ingressStepResult struct {
 	// removals owns the source withdrawals omitted by an accepting marked subset.
 	// The notification path MUST publish them before the effective replacement.
 	removals [][]byte
-	// deniedAnnouncements is true when ingressPolicyWithdrawals stripped denied
-	// announcements from a mixed UPDATE while keeping its explicit withdrawals.
-	// On an rs-client peer, notifyOneMessage retains the original pre-policy
-	// UPDATE in Adj-RIB-In marked filtered (RFC 7947 Section 2.1).
-	deniedAnnouncements bool
 	// deniedPayload owns a pre-policy UPDATE carrying only the announcement
 	// entries stripped by a partial-accept policy rewrite (e.g. a prefix-list
-	// dropping one prefix from a multi-NLRI UPDATE) on an rs-client peer
-	// (RFC 7947 Section 2.1).
+	// dropping one prefix from a multi-NLRI UPDATE), on any source peer.
+	// notifyOneMessage withdraws those routes (RFC 4271 Section 9) and, for
+	// an rs-client source, retains the body on update-filtered (RFC 7947
+	// Section 2.1).
 	deniedPayload []byte
 }
 
@@ -160,7 +158,7 @@ func buildOrderedEgressSteps() []orderedEgressStep {
 
 // runIngressPolicyChainMeta runs the external policy step before eligible publication.
 // It runs the library chain only for a policy with an active filter, then
-// applies the final using the same resolved peer generation. Rejection retains explicit withdrawals.
+// applies the final using the same resolved peer generation. A rejection withdraws every route the UPDATE names (notifyOneMessage), its explicit withdrawals included.
 // peer may be nil (peer disconnected) -- then the step is a no-op accept.
 // src holds the session facts the received path built for this UPDATE; the
 // chain's session fact fields read them (policyview.ImportSession). meta is
@@ -179,7 +177,7 @@ func (r *Reactor) runIngressPolicyChainMeta(peer *Peer, peerAddr netip.Addr, src
 	localAS := peer.settings.LocalAS
 	peer.mu.RUnlock()
 	if peerAS == 0 {
-		return ingressPolicyWithdrawals(payload)
+		return ingressPolicyDenial(payload)
 	}
 	if library := policy.Library(); library != nil {
 		// An external member reaches its plugin through the API server; with
@@ -188,11 +186,9 @@ func (r *Reactor) runIngressPolicyChainMeta(peer *Peer, peerAddr netip.Addr, src
 			*meta = make(map[string]any, 2)
 		}
 		srcCtx := bgpctx.Registry.Get(wireUpdate.SourceCtxID())
-		retainDenied := false
-		if src != nil {
-			retainDenied = src.RSClient
-		}
-		intent := libraryIntentContext{asn4: srcCtx != nil && srcCtx.ASN4(), localAS: localAS, peerAS: peerAS, asPathEditable: true, retainDenied: retainDenied}
+		// extractDenied on every import: the routes a partial accept refuses
+		// are withdrawn for every source peer (notifyOneMessage).
+		intent := libraryIntentContext{asn4: srcCtx != nil && srcCtx.ASN4(), localAS: localAS, peerAS: peerAS, asPathEditable: true, extractDenied: true}
 		session := importSession(src, external, peerAS).WithImportMetadata(*meta)
 		res := r.runLibraryChain(library, wireUpdate, payload, &session, intent,
 			directionImport, modifySiteImportChain, peerAddr.String(), nil)
@@ -205,12 +201,12 @@ func (r *Reactor) runIngressPolicyChainMeta(peer *Peer, peerAddr netip.Addr, src
 		if res.outcome.Action != policychain.OutcomeAccept {
 			// RFC 8212 Section 3: a denied UPDATE keeps its withdrawals.
 			if !res.outcome.Failed && !policy.AcceptsAtEnd(external) {
-				return ingressPolicyWithdrawals(payload)
+				return ingressPolicyDenial(payload)
 			}
-			return ingressStepResult{} // accept == false: drop the route
+			return ingressStepResult{} // accept == false: notifyOneMessage withdraws every route it names
 		}
 		if res.failed {
-			return ingressStepResult{} // a guard miss: drop the route
+			return ingressStepResult{} // a guard miss: notifyOneMessage withdraws every route it names
 		}
 		return ingressStepResult{accept: true, modifiedPayload: res.modifiedPayload, removals: res.removals, deniedPayload: res.deniedPayload}
 	}
@@ -219,7 +215,7 @@ func (r *Reactor) runIngressPolicyChainMeta(peer *Peer, peerAddr netip.Addr, src
 		if policy.AcceptsAtEnd(external) {
 			return ingressStepResult{accept: true}
 		}
-		return ingressPolicyWithdrawals(payload)
+		return ingressPolicyDenial(payload)
 	}
 	// Every active plugin filter is a member of the library chain the config
 	// loader compiles (bgpconfig compileLibraryChain; a dynamic peer's
@@ -229,7 +225,7 @@ func (r *Reactor) runIngressPolicyChainMeta(peer *Peer, peerAddr netip.Addr, src
 	// the route unfiltered is the fail-open. Deny AND speak.
 	slog.Warn("import filter: a plugin filter is configured but no filter chain was compiled for it -- fail-closed",
 		"peer", peerAddr.String())
-	return ingressStepResult{} // accept == false: drop the route
+	return ingressStepResult{} // accept == false: notifyOneMessage withdraws every route it names
 }
 
 // importSession answers the import chain's session. src is nil only on a
@@ -358,9 +354,13 @@ func (r *Reactor) runEgressPolicyChainASN4(exportPolicy filterapi.Policy, destAd
 
 // ingressChainWithdrawal answers a chain member's withdraw verdict on import:
 // every route the UPDATE carries becomes a withdrawal, so a version the peer
-// sent earlier leaves the RIB, where a reject only drops this UPDATE. It is
-// the treat-as-withdraw shape of RFC 7606 Section 2 ("as though all contained
-// routes had been withdrawn"), asked by policy rather than by an error.
+// sent earlier leaves the RIB. A reject removes that version too
+// (enqueueFilteredIngress, RFC 4271 Section 9); the two differ on a
+// route-server client, where a reject also retains the pre-policy UPDATE on
+// the update-filtered rail and a withdraw verdict is the chain's accepted
+// output, retained nowhere else. It is the treat-as-withdraw shape of RFC 7606
+// Section 2 ("as though all contained routes had been withdrawn"), asked by
+// policy rather than by an error.
 //
 // An UPDATE whose MP_REACH_NLRI and MP_UNREACH_NLRI name two families is
 // withdrawn as two UPDATEs (buildWithdrawalPayloads): the first replaces this
@@ -386,19 +386,23 @@ func ingressChainWithdrawal(payload []byte, source *bgpctx.EncodingContext, peer
 	return res
 }
 
-// ingressPolicyWithdrawals keeps the withdrawal half of a denied UPDATE. The
-// returned replacement owns its bytes when announcements had to be removed.
-func ingressPolicyWithdrawals(payload []byte) ingressStepResult {
-	withdrawals := policyWithdrawals(payload)
-	if withdrawals == nil {
-		return ingressStepResult{}
+// ingressPolicyDenial answers an import policy denial (RFC 8212 Section 3, a
+// rejecting final). A pure withdrawal passes unchanged: it announces nothing
+// the policy could refuse, and it needs no consumer rebuild. An UPDATE that
+// announces a route is rejected, a mixed one included: notifyOneMessage turns
+// every non-teardown rejection into the withdrawal of each route the UPDATE
+// names, its explicit withdrawals with them (enqueueFilteredIngress), so the
+// denial keeps the withdrawals and never an earlier version of a route.
+func ingressPolicyDenial(payload []byte) ingressStepResult {
+	// policyWithdrawals answers the payload itself for a pure withdrawal, a
+	// strictly shorter projection for a mixed UPDATE, and nil for an
+	// announcement only or an unreadable body.
+	if withdrawals := policyWithdrawals(payload); withdrawals != nil {
+		if len(withdrawals) == len(payload) {
+			return ingressStepResult{accept: true}
+		}
 	}
-	// A projection removes announcement bytes and is strictly shorter.
-	// Pure withdrawals retain the original payload and need no consumer rebuild.
-	if len(withdrawals) == len(payload) {
-		return ingressStepResult{accept: true}
-	}
-	return ingressStepResult{accept: true, modifiedPayload: withdrawals, deniedAnnouncements: true}
+	return ingressStepResult{} // accept == false: withdraw every route it names
 }
 
 // policyWithdrawals projects explicit withdrawals without converting denied

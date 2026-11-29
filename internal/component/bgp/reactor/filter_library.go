@@ -67,10 +67,12 @@ type libraryIntentContext struct {
 	// raw on a pass over a body the chain already rewrote (runFinalJudges).
 	// Nil on a chain's first pass, whose payload is that route.
 	chainInput []byte
-	// retainDenied asks rewriteLibrary to extract any policy-dropped
+	// extractDenied asks rewriteLibrary to extract any policy-dropped
 	// announcement subset into deniedPayload with original pre-policy
-	// attributes, for route-server Adj-RIB-In retention (RFC 7947 Section 2.1).
-	retainDenied bool
+	// attributes. Set on every import run (runIngressPolicyChainMeta): the
+	// refused routes are withdrawn for every source peer (RFC 4271 Section 9)
+	// and retained in a route server's Adj-RIB-In (RFC 7947 Section 2.1).
+	extractDenied bool
 }
 
 // libraryResult is one library chain run, as the policy steps map it.
@@ -82,9 +84,9 @@ type libraryResult struct {
 	// modifiedPayload is the rewritten body, nil when the sets change nothing.
 	modifiedPayload []byte
 	// deniedPayload owns a pre-policy UPDATE carrying only the announcement
-	// entries stripped by a partial-accept policy rewrite on an rs-client
-	// peer (RFC 7947 Section 2.1). Nil when no announcements were dropped or
-	// retainDenied was false.
+	// entries stripped by a partial-accept policy rewrite, which the import
+	// path withdraws (and, for a route-server client, retains). Nil when no
+	// announcements were dropped or extractDenied was false.
 	deniedPayload []byte
 	// removals owns source-key withdrawals omitted by an accepted marked subset.
 	// Callers MUST apply them before the effective output, without running policy again.
@@ -247,6 +249,16 @@ func (r *Reactor) evaluateLibraryChain(library filterapi.LibraryChain, wireUpdat
 		r.recordModifyFailure(rewrite.modFail, site, peer)
 	}
 	if rewrite.modFail.failed() {
+		return libraryResult{outcome: outcome, failed: true}
+	}
+	if rewrite.deniedFail.failed() {
+		// The refused routes cannot be withdrawn on their own, so the run
+		// fails closed: notifyOneMessage withdraws every route of the UPDATE,
+		// the accepted ones with them, rather than keep a refused route's
+		// earlier version. Only a live import sets extractDenied.
+		if record == nil {
+			reportIngressDeniedSubset(peer, site, rewrite.deniedFail)
+		}
 		return libraryResult{outcome: outcome, failed: true}
 	}
 	if record != nil {
@@ -429,14 +441,17 @@ type libraryRewrite struct {
 	// cannot be applied.
 	payload []byte
 	// deniedPayload is the pre-policy announcement subset stripped by folded
-	// NLRI drops or family strips when intent.retainDenied is set
-	// (RFC 7947 Section 2.1).
+	// NLRI drops or family strips when intent.extractDenied is set
+	// (RFC 4271 Section 9, RFC 7947 Section 2.1).
 	deniedPayload []byte
 	// nlriRefused is set when an NLRI intent cannot be applied (refusal says
-	// why); modFail when buildModifiedPayload could not apply the operations.
+	// why); modFail when buildModifiedPayload could not apply the operations;
+	// deniedFail when the refused subset could not be extracted, payload then
+	// being nil.
 	nlriRefused bool
 	refusal     nlriRefusal
 	modFail     modifyFailure
+	deniedFail  modifyFailure
 }
 
 // rewriteLibrary turns folded sets, whose attribute operations Chain.Apply
@@ -468,20 +483,41 @@ func (r *Reactor) rewriteLibrary(mods *filterapi.ModAccumulator, folded *policyc
 		return libraryRewrite{payload: modPayload, modFail: modFail}
 	}
 	var deniedPayload []byte
-	if intent.retainDenied {
-		if !folded.Empty() {
+	if intent.extractDenied {
+		// Only an NLRI drop or a family strip refuses a route; a run that
+		// set attributes alone extracts nothing and pays no section walk.
+		if dropsAnnouncements(folded) {
 			var deniedFail modifyFailure
 			deniedPayload, deniedFail = r.buildDeniedAnnouncementPayload(values, folded, wireUpdate, payload)
 			if deniedFail.failed() {
-				return libraryRewrite{modFail: deniedFail}
+				return libraryRewrite{deniedFail: deniedFail}
 			}
 		}
 	}
 	return libraryRewrite{payload: modPayload, deniedPayload: deniedPayload, modFail: modFail}
 }
 
+// dropsAnnouncements reports whether folded refuses announced routes: an NLRI
+// drop from the legacy NLRI or from MP_REACH_NLRI, or a family strip.
+func dropsAnnouncements(folded *policychain.Sets) bool {
+	if refusesFrom(folded, policychain.NLRISectionAnnounce) {
+		return true
+	}
+	return len(folded.NLRIDrops(policychain.NLRISectionMPReach)) > 0
+}
+
+// refusesFrom reports whether folded refuses routes of section: an NLRI drop
+// from it, or a family strip, which can name the section's family.
+func refusesFrom(folded *policychain.Sets, section policychain.NLRISection) bool {
+	if folded.StripsAnyFamily() {
+		return true
+	}
+	return len(folded.NLRIDrops(section)) > 0
+}
+
 // buildDeniedAnnouncementPayload extracts the denied announcement subset of an
-// accepted partial-rewrite UPDATE for route-server Adj-RIB-In retention
+// accepted partial-rewrite UPDATE, which the import path withdraws for every
+// source peer (RFC 4271 Section 9) and retains in a route server's Adj-RIB-In
 // (RFC 7947 Section 2.1). It preserves the original pre-policy path attributes
 // from payload, strips explicit withdrawals (which travel on the accepted rail),
 // and carries only the legacy NLRI and/or MP_REACH_NLRI entries that folded
@@ -492,8 +528,17 @@ func (r *Reactor) buildDeniedAnnouncementPayload(scratch *valueScratch, folded *
 	deniedOverride := noNLRI
 	hasDenied := false
 
+	// A section that cannot be read while the sets drop from it, or strip a
+	// family, is a refusal, never "nothing denied": the caller withdraws what
+	// this answers, so a silent nil would keep a refused route's earlier
+	// version. libraryNLRIOps read the same sections first, so this is a
+	// guard, not an expected path.
 	annSource, err := nlriSectionOf(wireUpdate, ctx, sectionAnnounce)
-	if err == nil {
+	if err != nil {
+		if refusesFrom(folded, policychain.NLRISectionAnnounce) {
+			return nil, modifyFailureMalformed
+		}
+	} else {
 		if annSource.present {
 			if len(annSource.raw) > 0 {
 				annDrops := folded.NLRIDrops(policychain.NLRISectionAnnounce)
@@ -515,7 +560,11 @@ func (r *Reactor) buildDeniedAnnouncementPayload(scratch *valueScratch, folded *
 	}
 
 	mpSource, err := nlriSectionOf(wireUpdate, ctx, sectionMPReach)
-	if err == nil {
+	if err != nil {
+		if refusesFrom(folded, policychain.NLRISectionMPReach) {
+			return nil, modifyFailureMalformed
+		}
+	} else {
 		if mpSource.present {
 			mpDrops := folded.NLRIDrops(policychain.NLRISectionMPReach)
 			keepMP := false

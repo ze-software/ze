@@ -79,7 +79,7 @@ func (f *filteredReceivedLive) command(t *testing.T, command string, args ...str
 	t.Helper()
 	proc := f.source.peer.reactor.api.ProcessManager().GetProcess("bgp-adj-rib-in")
 	require.NotNil(t, proc)
-	return llgrWriterCommand(t, proc, command, args...)
+	return llgrWriterCommand(t, f.source.peer.reactor.api, command, args...)
 }
 
 type filteredReceivedRow struct {
@@ -208,11 +208,13 @@ func TestRFC7947ReceivedImportFinalDenialRetained(t *testing.T) {
 }
 
 // TestRFC7947ReceivedMixedDenialRetainsAnnouncement sends a mixed UPDATE
-// whose ordinary policy result accepts a withdrawal-only projection. The
+// that the import policy denies. The ordinary rail is handed the withdrawal of
+// every route the UPDATE names, its explicit withdrawal included (RFC 4271
+// Section 9), and the original UPDATE is retained on update-filtered. The
 // receive store must remove the withdrawn key and keep the original denied
 // announcement; its later withdrawal must remove that retained entry too.
 // RFC 7947 Section 2.1: "A route server MUST accept all UPDATE messages received from each of its clients for inclusion in its Adj-RIB-In."
-// VALIDATES: RFC 7947 Section 2.1 inclusion of the original announcement when the accepted consumer payload contains only withdrawals.
+// VALIDATES: RFC 7947 Section 2.1 inclusion of the original announcement when the consumer payload of the denial contains only withdrawals.
 func TestRFC7947ReceivedMixedDenialRetainsAnnouncement(t *testing.T) {
 	f := newFilteredReceivedLive(t, true, mustPolicy(t, nil, routepolicy.FinalReject))
 	old := netip.MustParsePrefix("203.0.114.0/24")

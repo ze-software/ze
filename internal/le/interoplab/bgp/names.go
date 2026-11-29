@@ -431,11 +431,10 @@ const (
 // When nothing matches yet the command still succeeds while the msglog exists,
 // so a wait reports the rows it saw instead of a failed probe.
 //
-// The paths are told apart by AS_PATH, not by MED: Ze's Loc-RIB Route
-// Monitoring carries ORIGIN, AS_PATH and the next hop and drops MED, so pmacct
-// printed `"med"` on the two Adj-RIB-In rows and on no Loc-RIB row (run of
-// 2026-10-03). The MED 10 path is AS_PATH 65004 65010, the MED 50 path 65004
-// 65050.
+// The paths are told apart by AS_PATH, which names each path on its own: the
+// Loc-RIB rows carry the winner's stored attributes, `"med"` included, but a
+// needle on AS_PATH does not depend on which other attributes pmacct prints.
+// The MED 10 path is AS_PATH 65004 65010, the MED 50 path 65004 65050.
 const (
 	pmacctAddPathLocRIBRows = `grep '"bmp_rib_type": "Loc-Rib"' ` + pmacctMsgLogPath +
 		` | grep '"ip_prefix": "10.0.0.0/24"' || test -e ` + pmacctMsgLogPath

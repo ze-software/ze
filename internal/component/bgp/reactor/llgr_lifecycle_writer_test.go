@@ -15,7 +15,7 @@ import (
 	_ "github.com/ze-software/ze/internal/component/bgp/plugins/cmd/raw" // The RIB's update-route replay dispatches to a command this registers.
 	bgptypes "github.com/ze-software/ze/internal/component/bgp/types"
 	"github.com/ze-software/ze/internal/component/plugin"
-	"github.com/ze-software/ze/internal/component/plugin/process"
+	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	bgpctx "github.com/ze-software/ze/internal/core/bgp/context"
 	"github.com/ze-software/ze/internal/core/bgp/nlri/nlrisplit"
 	"github.com/ze-software/ze/internal/core/family"
@@ -176,9 +176,9 @@ func TestLLGREORWriterKeepsRefreshedRoute(t *testing.T) {
 			require.Equal(t, oldStale.MessageID, llgrWriterReceipt(t, f, staleRaw, stalePath, f.source))
 
 			source := f.source.Settings().Address.String()
-			llgrWriterCommand(t, proc, "request bgp rib mark-stale", source, "0", "2", "ipv4/unicast")
-			llgrWriterCommand(t, proc, "request bgp rib attach-community", source, "ipv4/unicast", "ffff0006")
-			llgrWriterCommand(t, proc, "clear bgp rib out", f.destination.Settings().Address.String(), "ipv4/unicast")
+			llgrWriterCommand(t, f.r.api, "request bgp rib mark-stale", source, "0", "2", "ipv4/unicast")
+			llgrWriterCommand(t, f.r.api, "request bgp rib attach-community", source, "ipv4/unicast", "ffff0006")
+			llgrWriterCommand(t, f.r.api, "clear bgp rib out", f.destination.Settings().Address.String(), "ipv4/unicast")
 			drainSent()
 			require.Len(t, ownershipRailRead(t, f.conn.written(), f.destination.sendCtx.Load()), 4)
 			// LLGR replay must preserve, not manufacture, logical writer receipts.
@@ -213,14 +213,14 @@ func TestLLGREORWriterKeepsRefreshedRoute(t *testing.T) {
 			// This is GR.handleEOREvent's real registered command, not a mocked
 			// lifecycle callback. Fresh received state is already applied, while
 			// forward/projection progress is selected independently above.
-			data := llgrWriterCommand(t, proc, "request bgp rib purge-stale", source, "ipv4/unicast")
+			data := llgrWriterCommand(t, f.r.api, "request bgp rib purge-stale", source, "ipv4/unicast")
 			var result struct {
 				Purged int `json:"purged"`
 			}
 			require.NoError(t, json.Unmarshal(data, &result))
 			require.Equal(t, 1, result.Purged)
 			drainSent()
-			rows := llgrWriterRoutes(t, proc, "received", source)
+			rows := llgrWriterRoutes(t, f.r.api, "received", source)
 			require.Len(t, rows, 1)
 			expectedPrefix := "10.0.0.0/24"
 			if shared {
@@ -265,7 +265,7 @@ func TestLLGREORWriterKeepsRefreshedRoute(t *testing.T) {
 				require.Equal(t, 1, staleWithdraws, "the unrefreshed owner must actually be withdrawn, not just deleted from RIB")
 				require.Zero(t, llgrWriterReceipt(t, f, staleRaw, stalePath, nil))
 			}
-			sentRows := llgrWriterRoutes(t, proc, "sent", f.destination.Settings().Address.String())
+			sentRows := llgrWriterRoutes(t, f.r.api, "sent", f.destination.Settings().Address.String())
 			wantSent := 1
 			if schedule == "other-source" {
 				wantSent = 2
@@ -275,15 +275,39 @@ func TestLLGREORWriterKeepsRefreshedRoute(t *testing.T) {
 	}
 }
 
-func llgrWriterCommand(t *testing.T, proc *process.Process, command string, args ...string) json.RawMessage {
+// llgrWriterCommand runs one registered plugin command with pre-tokenized
+// arguments and returns its answer document. The fixture issues it as the
+// operator: no plugin's registration declares sending these commands to its
+// own command owner, so the bus send gate refuses a plugin identity before the
+// owner is asked (checkEngineOpBusSendCLI, plugin/server/bus_op_gate.go).
+func llgrWriterCommand(t *testing.T, srv *pluginserver.Server, command string, args ...string) json.RawMessage {
 	t.Helper()
-	out, err := proc.Bridge().DispatchCommandArgs(t.Context(), command, args, "*")
+	response, err := srv.Dispatcher().ForwardToPlugin(llgrWriterOperator(t, srv), command, args, "*")
+	return llgrWriterAnswer(t, response, err)
+}
+
+// llgrWriterOperator is the command context of an operator surface.
+func llgrWriterOperator(t *testing.T, srv *pluginserver.Server) *pluginserver.CommandContext {
+	t.Helper()
+	return &pluginserver.CommandContext{Server: srv, RequestContext: t.Context(), Sender: plugin.OperatorSender()}
+}
+
+// llgrWriterAnswer requires a completed answer and returns its JSON document.
+func llgrWriterAnswer(t *testing.T, response *plugin.Response, err error) json.RawMessage {
+	t.Helper()
 	require.NoError(t, err)
-	require.NotNil(t, out)
-	defer out.TransportComplete()
-	require.Equal(t, rpc.StatusDone, out.Status, out.Error)
-	require.Empty(t, out.Error)
-	return out.Data
+	require.NotNil(t, response)
+	defer response.TransportComplete()
+	var document json.RawMessage
+	if response.Data != nil {
+		// Marshaling walks a streamed answer once and publishes its outcome,
+		// so the status and error are read only after it.
+		document, err = json.Marshal(response.Data)
+		require.NoError(t, err)
+	}
+	require.Equal(t, plugin.StatusDone, response.Status, response.Error)
+	require.Empty(t, response.Error)
+	return document
 }
 
 type llgrWriterRoute struct {
@@ -291,18 +315,15 @@ type llgrWriterRoute struct {
 	StaleLevel uint8  `json:"stale-level"`
 }
 
-func llgrWriterRoutes(t *testing.T, proc *process.Process, direction, peer string) []llgrWriterRoute {
+// llgrWriterRoutes reads one peer's routes through the operator's command line,
+// pipe chain included.
+func llgrWriterRoutes(t *testing.T, srv *pluginserver.Server, direction, peer string) []llgrWriterRoute {
 	t.Helper()
-	out, err := proc.Bridge().DispatchCommand(t.Context(), "show bgp rib | "+direction+" | peer "+peer)
-	require.NoError(t, err)
-	require.NotNil(t, out)
-	defer out.TransportComplete()
-	require.Equal(t, rpc.StatusDone, out.Status, out.Error)
-	require.Empty(t, out.Error)
+	response, err := srv.Dispatcher().Dispatch(llgrWriterOperator(t, srv), "show bgp rib | "+direction+" | peer "+peer)
 	var result struct {
 		Routes []llgrWriterRoute `json:"routes"`
 	}
-	require.NoError(t, json.Unmarshal(out.Data, &result))
+	require.NoError(t, json.Unmarshal(llgrWriterAnswer(t, response, err), &result))
 	return result.Routes
 }
 

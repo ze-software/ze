@@ -1501,15 +1501,36 @@ code position:
    `bgp-role:otc-egress`) included, runs as a member of the peer's filter
    list, the step below. Signature (`engineIngressFunc`)
    `func(source PeerFilterInfo, payload []byte, meta map[string]any) (accept bool, modifiedPayload []byte)`.
-   `accept=false` drops the route (no caching, no forwarding, no ordinary dispatch).
-   When the source peer has `rs-client true` and the verdict is not a teardown,
-   `notifyOneMessage` (`retainDeniedIngress`, `enqueueFilteredIngress`) queues
-   withdrawals for the affected prefixes on the ordinary `update` rail first (so
-   a denied replacement clears Loc-RIB and recipients) and then queues the original
-   pre-policy UPDATE bytes on the distinct `update-filtered` rail carrying the
-   denying step name so `bgp-adj-rib-in` retains the pre-policy population
-   (RFC 7947 Section 2.1). Mixed UPDATEs whose announcements are denied by
-   `ingressPolicyWithdrawals` follow the same route for `rs-client true` peers. A non-nil
+   `accept=false` denies the UPDATE: it is not cached, forwarded or dispatched.
+   Every denial that is not a teardown, from any step (loop detection, an import
+   policy reject, a filter that failed closed), takes one path in
+   `notifyOneMessage` (`enqueueFilteredIngress`), for every source peer: the
+   UPDATE becomes the withdrawal of every route it names, explicit withdrawals
+   included, built by `buildWithdrawalPayloads` and published on the ordinary
+   `update` rail as already-judged continuations. RFC 4271 Section 9 makes a
+   new route with identical NLRI replace the older one in Adj-RIB-In, "thus
+   implicitly withdrawing the older route from service", and a denied route
+   is excluded from Phase 2 (Section 9.1.2), so a denied replacement removes
+   the version the peer sent earlier from `bgp-adj-rib-in`, `bgp-rib` and
+   recipients. For an NLRI the peer never announced the withdrawal removes
+   nothing. When the source peer has `rs-client true`, the original pre-policy
+   UPDATE bytes are queued next on the distinct `update-filtered` rail carrying
+   the denying step name, so `bgp-adj-rib-in` retains the pre-policy population
+   (RFC 7947 Section 2.1, `retainDeniedIngress`). A mixed UPDATE whose
+   announcements the import policy denies is such a denial
+   (`ingressPolicyDenial`). So is a partial accept, a member dropping some
+   NLRI or stripping a family: after the accepted subset, the refused routes
+   are withdrawn for every source peer, built from the pre-policy subset
+   (`deniedPayload`, extracted on every import), and retained on
+   `update-filtered` for an `rs-client true` source. A subset that cannot be
+   extracted fails the run closed, withdrawing every route of the UPDATE,
+   under `doctor-bgp-ingress-denied-subset`. When the conversion refuses a
+   denied body (an unreadable layout, or a labeled family whose ADD-PATH
+   framing the source context cannot answer, as for a context id never
+   registered), the explicit withdrawals it carries are still published as
+   they arrived (`enqueueExplicitWithdrawals`), and the announced routes it
+   could not withdraw are reported under
+   `doctor-bgp-ingress-denial-not-withdrawn`. A non-nil
    `modifiedPayload` REPLACES the original bytes; the reactor builds a fresh
    `WireUpdate` and updates `RawMessage.RawBytes / WireUpdate / AttrsWire`. The
    modified buffer is heap-allocated (not pool-backed).
@@ -1530,11 +1551,13 @@ code position:
    A named `loop-detection` instance (`loop:<name>`) is bound to the engine's
    loop step by `reactor/loopdetect` `BindLoopDetection` during configuration. It
    remains in `Policy.Filters` but executes only at the loop step, never again
-   as an RPC; no other type is bound in process. `Reject` drops the route; `Teardown`
+   as an RPC; no other type is bound in process. `Reject` denies the UPDATE,
+   which withdraws every route it names as described above; `Teardown`
    closes the session (import only). A library chain member's `withdraw`
-   (`policychain.OutcomeWithdraw`) removes the route instead: on import the
+   (`policychain.OutcomeWithdraw`) is the chain's accepted output: on import the
    UPDATE's routes become withdrawals (`ingressChainWithdrawal`, through
-   `buildWithdrawalPayloads`), so an earlier version leaves the RIB; on export
+   `buildWithdrawalPayloads`), so an earlier version leaves the RIB, and an
+   `rs-client true` source retains nothing on `update-filtered`; on export
    the forward rail sets `SetWithdraw` toward that destination and the
    originated rail sends the withdrawal (`egressInjectedWithdrawal`). An
    UPDATE whose MP_REACH_NLRI and MP_UNREACH_NLRI name two families becomes
@@ -1551,8 +1574,9 @@ code position:
    still receives the final decision. An accepted raw override or set
    rebuilds the cached `WireUpdate` through the same progressive
    build used on egress.
-   With `final reject`, a policy denial preserves explicit withdrawals in a mixed
-   UPDATE; execution failure and teardown still reject the whole operation.
+   With `final reject`, a policy denial of a mixed UPDATE withdraws its
+   announced routes together with its explicit withdrawals; an execution
+   failure is a denial too, and a teardown closes the session.
    A pure withdrawal stays on the unchanged-payload path: it is delivered without
    allocating another `WireUpdate` or rebuilding its attributes.
    Named internal binding requires an ingress hook and does not grant named
@@ -1590,6 +1614,9 @@ filtering as well as egress.
 <!-- source: internal/component/bgp/reactor/filter_ordered.go -- orderedIngressStep, buildOrderedIngressSteps, runIngressPolicyChainMeta -->
 <!-- source: internal/component/bgp/filterapi/filterapi.go -- FilterStagePeerChain -->
 <!-- source: internal/component/bgp/reactor/filter_ordered.go -- engineIngressFunc contract -->
+<!-- source: internal/component/bgp/reactor/reactor_notify.go -- enqueueFilteredIngress, enqueueExplicitWithdrawals -->
+<!-- source: internal/component/bgp/reactor/filter_library.go -- rewriteLibrary, buildDeniedAnnouncementPayload -->
+<!-- source: internal/component/bgp/reactor/filter_denial_diagnostic.go -- reportIngressDenialNotWithdrawn, reportIngressDeniedSubset -->
 
 ### Route Metadata and Modification Accumulator
 

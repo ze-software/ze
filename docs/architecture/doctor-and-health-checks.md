@@ -2202,6 +2202,21 @@ facts. The event retains its exact cause and `ze request restart` recovery
 command, is rate-limited per peer, and leaves no active warning after recovery.
 <!-- source: internal/component/bgp/reactor/forward_path_origin_diagnostic.go -- reportForwardPathOriginFailure -->
 
+BGP import denial records two events in the same ring, from `bgp` with the
+peer as subject, at most once a second per peer through
+`report.RaiseErrorFixOnce`; the warning line carries the code. When Ze cannot
+turn the routes a denied UPDATE announces into withdrawals, it raises
+`doctor-bgp-ingress-denial-not-withdrawn`, and the fix is
+`ze clear bgp rib in <peer>`, because the earlier version of those routes can
+stay stored. When a partial accept's refused routes cannot be separated from
+the accepted ones, the run fails closed and withdraws every route of the
+UPDATE, and `doctor-bgp-ingress-denied-subset` names `ze config edit` to change
+the import filter's NLRI rewrites. The reactor registers each code as an event
+code from its `init()`, so the recent-events check declares it.
+<!-- source: internal/component/bgp/reactor/filter_denial_diagnostic.go -- registerIngressDenialCodes, reportIngressDenialNotWithdrawn, reportIngressDeniedSubset -->
+<!-- test: internal/component/bgp/reactor/filter_denial_diagnostic_test.go TestIngressDenialNotWithdrawnRaisesItsCodeForThePeer -->
+<!-- test: internal/component/bgp/reactor/filter_denial_diagnostic_test.go TestIngressDeniedSubsetRaisesItsCodeForThePeer -->
+
 The reflector declares the runtime `bgp-rr-replay` check under
 `doctor-bgp-rr-replay`. It reads current original-source/destination output,
 peer replay and validation obligations where the reflector runs. An optional

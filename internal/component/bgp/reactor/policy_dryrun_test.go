@@ -188,10 +188,15 @@ func TestPolicyDryRunEmptyFinal(t *testing.T) {
 					r.peers[settings.PeerKey()].sourceOwner, direction, "", dryRunUpdateBody(t), true, "")
 				require.NoError(t, err)
 				require.Empty(t, result.Trace)
-				if final == routepolicy.FinalReject {
+				switch {
+				case final == routepolicy.FinalReject && direction == directionImport:
+					// RFC 4271 Section 9: the denied replacement withdraws the stored route, and the dry run reports what runtime delivers.
+					require.Equal(t, dryRunActionWithdraw, result.Action)
+					require.Equal(t, "nlri del 10.0.0.0/24", result.TextAfter)
+				case final == routepolicy.FinalReject:
 					require.Equal(t, dryRunActionReject, result.Action)
 					require.Empty(t, result.TextAfter)
-				} else {
+				default:
 					require.Equal(t, dryRunActionAccept, result.Action)
 					require.Equal(t, result.TextBefore, result.TextAfter)
 				}
@@ -282,9 +287,10 @@ func TestPolicyDryRunUncompiledChainFailsClosed(t *testing.T) {
 
 // TestPolicyDryRunFinalRejectPreservesWithdrawals checks the operational answer,
 // including its resulting route text, for pure and mixed UPDATEs in both directions.
-// A failed filter, a plugin filter outside a compiled chain and an import
-// teardown must not become successful withdrawals, and a raw rewrite does not
-// get past the final.
+// On import only a teardown drops the whole UPDATE, while on export a failure
+// and an uncompiled filter still do; on import every other denial delivers the
+// withdrawal of every route the UPDATE names, and a raw rewrite does not get
+// past the final.
 //
 // Method: each row is a final-reject policy, its member in process, external
 // (probe:f, answered by the externalTransport stand-in) or uncompiled. The
@@ -301,9 +307,16 @@ func TestPolicyDryRunFinalRejectPreservesWithdrawals(t *testing.T) {
 			name   string
 			update []byte
 			action string
+			text   string
+			// importAction and importText are the import answer.
+			importAction string
+			importText   string
 		}{
-			{name: "pure", update: withdrawal, action: dryRunActionAccept},
-			{name: "mixed", update: mixed, action: dryRunActionModify},
+			{name: "pure", update: withdrawal, action: dryRunActionAccept, text: "nlri del 192.0.2.0/24",
+				importAction: dryRunActionAccept, importText: "nlri del 192.0.2.0/24"},
+			// RFC 4271 Section 9: the denied replacement withdraws the stored route, and the dry run reports what runtime delivers.
+			{name: "mixed", update: mixed, action: dryRunActionModify, text: "nlri del 192.0.2.0/24",
+				importAction: dryRunActionWithdraw, importText: "nlri del 192.0.2.0/24 10.0.0.0/24"},
 		} {
 			for _, chain := range []struct {
 				name    string
@@ -312,7 +325,11 @@ func TestPolicyDryRunFinalRejectPreservesWithdrawals(t *testing.T) {
 				// external, when set, is the probe:f member's reply.
 				external *rpc.FilterUpdateOutput
 				reads    []string // what probe:f declares it reads
-				blocked  bool
+				// failed is a failure or an uncompiled filter: blocked on
+				// export only, a denial like any other on import.
+				failed bool
+				// failedError, when set, is the failing entry's exact error.
+				failedError string
 				// blockedImport is blocked on import only.
 				blockedImport bool
 			}{
@@ -321,8 +338,8 @@ func TestPolicyDryRunFinalRejectPreservesWithdrawals(t *testing.T) {
 				{name: "accept", library: libraryTypePass},
 				{name: "reject", library: libraryTypeReject},
 				{name: "modify", library: libraryTypeLP200},
-				{name: "failure", library: libraryTypeFail, blocked: true},
-				{name: "uncompiled", refs: frefs("plug:FILTER"), blocked: true},
+				{name: "failure", library: libraryTypeFail, failed: true},
+				{name: "uncompiled", refs: frefs("plug:FILTER"), failed: true, failedError: errUncompiledChain.Error()},
 				{name: "teardown", reads: []string{"local-preference"}, blockedImport: true,
 					external: &rpc.FilterUpdateOutput{Action: rpc.FilterAccept, Teardown: true}},
 				{name: "raw", reads: []string{rpc.FilterFieldRaw},
@@ -362,18 +379,30 @@ func TestPolicyDryRunFinalRejectPreservesWithdrawals(t *testing.T) {
 					if transport != nil && len(transport.sent) != 1 {
 						t.Fatalf("probe:f was asked %d times, want once", len(transport.sent))
 					}
-					if chain.blocked || (chain.blockedImport && direction == directionImport) {
+					blocked := chain.failed
+					wantAction, wantText := body.action, body.text
+					if direction == directionImport {
+						// On import only a teardown drops the whole UPDATE: any other denial withdraws the
+						// stored route (RFC 4271 Section 9), and the dry run reports what runtime delivers.
+						blocked = chain.blockedImport
+						wantAction, wantText = body.importAction, body.importText
+					}
+					if blocked {
 						if result.Action != dryRunActionReject || result.TextAfter != "" {
 							t.Fatalf("failed, uncompiled or teardown filter = %q, %q; want reject without output",
 								result.Action, result.TextAfter)
 						}
 						return
 					}
-					if result.Action != body.action {
-						t.Errorf("action = %q, want %q", result.Action, body.action)
+					if chain.failed && body.name == "pure" {
+						// The pure withdrawal is delivered, so the failure stays visible only in the trace.
+						assertFailingTraceEntry(t, result.Trace, chain.failedError)
 					}
-					if result.TextAfter != "nlri del 192.0.2.0/24" {
-						t.Errorf("resulting text = %q, want only the explicit withdrawal", result.TextAfter)
+					if result.Action != wantAction {
+						t.Errorf("action = %q, want %q", result.Action, wantAction)
+					}
+					if result.TextAfter != wantText {
+						t.Errorf("resulting text = %q, want %q", result.TextAfter, wantText)
 					}
 					if body.name == "pure" && result.TextBefore != result.TextAfter {
 						t.Errorf("pure withdrawal changed: before %q, after %q", result.TextBefore, result.TextAfter)
@@ -385,6 +414,25 @@ func TestPolicyDryRunFinalRejectPreservesWithdrawals(t *testing.T) {
 			}
 		}
 	}
+}
+
+// assertFailingTraceEntry requires trace to hold the failing member's entry:
+// action reject with a non-empty error, equal to wantError when it is set.
+func assertFailingTraceEntry(t *testing.T, trace []plugin.PolicyTraceEntry, wantError string) {
+	t.Helper()
+	for _, entry := range trace {
+		if entry.Action != dryRunActionReject {
+			continue
+		}
+		if entry.Error == "" {
+			continue
+		}
+		if wantError != "" && entry.Error != wantError {
+			t.Errorf("failing entry error = %q, want %q", entry.Error, wantError)
+		}
+		return
+	}
+	t.Errorf("trace %+v holds no reject entry with an error: the failure is not visible", trace)
 }
 
 // externalFinalPolicy answers a policy over the one external member probe:f,

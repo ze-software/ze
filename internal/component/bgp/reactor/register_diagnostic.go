@@ -12,6 +12,7 @@ import "github.com/ze-software/ze/internal/core/diagnostic"
 // doctor check, which then reports each event under its code in `show doctor`.
 func init() {
 	registerDoctorCodes()
+	registerIngressDenialCodes()
 	if err := diagnostic.Register(diagnostic.CodeMeta{
 		Code:        codePendingRefusalUndelivered,
 		Title:       "BGP rejection preparation or delivery failed",

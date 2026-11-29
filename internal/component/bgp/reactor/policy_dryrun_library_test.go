@@ -24,19 +24,27 @@ import (
 // failure.
 //
 // Method: a member that sets local-preference 200 must report modify with
-// that set and the rewritten text; a member that rejects must report reject.
+// that set and the rewritten text; a member that rejects must report reject
+// in its own trace entry, while the run reports withdraw with the withdrawal
+// of the route the UPDATE names, which is what runtime delivers.
 // The text path answered both as a failed RPC to a plugin named "member".
 func TestPolicyDryRunRunsLibraryChain(t *testing.T) {
 	tests := []struct {
 		name, filterType, action string
 		entry                    plugin.PolicyTraceEntry
 		textAfter                string
+		// textAfterExact, when set, is the run's whole TextAfter. The member's
+		// trace entry keeps its own TextAfter: a rejecting entry carries none.
+		textAfterExact string
 	}{
 		{name: "sets", filterType: libraryTypeLP200, action: dryRunActionModify,
 			entry:     plugin.PolicyTraceEntry{Filter: "member", Canonical: "member", Action: dryRunActionModify, Delta: "local-preference 200"},
 			textAfter: "local-preference 200"},
-		{name: "rejects", filterType: libraryTypeReject, action: dryRunActionReject,
-			entry: plugin.PolicyTraceEntry{Filter: "member", Canonical: "member", Action: dryRunActionReject}},
+		// RFC 4271 Section 9: the denied replacement withdraws the stored
+		// route, and the dry run reports what runtime delivers.
+		{name: "rejects", filterType: libraryTypeReject, action: dryRunActionWithdraw,
+			entry:          plugin.PolicyTraceEntry{Filter: "member", Canonical: "member", Action: dryRunActionReject},
+			textAfterExact: "nlri del 10.0.0.0/24"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -56,6 +64,9 @@ func TestPolicyDryRunRunsLibraryChain(t *testing.T) {
 			require.Equal(t, []plugin.PolicyTraceEntry{tc.entry}, result.Trace)
 			if tc.textAfter != "" {
 				require.True(t, strings.Contains(result.TextAfter, tc.textAfter), "text-after %q lacks %q", result.TextAfter, tc.textAfter)
+			}
+			if tc.textAfterExact != "" {
+				require.Equal(t, tc.textAfterExact, result.TextAfter)
 			}
 			chain, ok := settings.ImportPolicy.Library().(*policychain.Chain)
 			require.True(t, ok)
@@ -128,7 +139,8 @@ func TestPolicyDryRunLibraryEntryTextAfter(t *testing.T) {
 
 	result, err := (&reactorAPIAdapter{r: r}).PolicyDryRun(r.peers[settings.PeerKey()].sourceOwner, directionImport, "", libraryTestBody(100), true, "")
 	require.NoError(t, err)
-	require.Equal(t, dryRunActionReject, result.Action)
+	// RFC 4271 Section 9: the denied replacement withdraws the stored route, and the dry run reports what runtime delivers.
+	require.Equal(t, dryRunActionWithdraw, result.Action)
 	require.Len(t, result.Trace, 2)
 	first := result.Trace[0].TextAfter
 	require.Contains(t, first, "local-preference 200")

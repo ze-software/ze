@@ -163,8 +163,9 @@ func medWholeSetEndsLocEpoch(row, peerUp *medWholeSetCollectorRow) bool {
 	return *row.RouterPort == *peerUp.RouterPort
 }
 
-// Loc-RIB reports omit MED. Their decoded AS_PATH, NEXT_HOP and ORIGIN identify
-// the selected source, while the peer header identifies the local BGP instance.
+// The decoded AS_PATH, NEXT_HOP and ORIGIN of a Loc-RIB report identify the
+// selected source whichever path won (the report carries MED as well), while
+// the peer header identifies the local BGP instance.
 func medWholeSetSelectedCriteria(epoch *medWholeSetLocEpoch, want *medWholeSetCandidate) error {
 	if epoch.peerUp.RouterID != want.router {
 		return fmt.Errorf("pmacct Loc-RIB Router ID=%s, want %s", epoch.peerUp.RouterID, want.router)

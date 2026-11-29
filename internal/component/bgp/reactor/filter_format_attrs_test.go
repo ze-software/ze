@@ -225,7 +225,12 @@ func TestFilterSubjectReadsUnmodifiableAttributes(t *testing.T) {
 				r.notifyMessageReceiver(source.Settings().Address, msgtype.TypeUPDATE, body, update,
 					0, rpc.DirectionReceived, BufHandle{ID: noPoolBufID, Buf: body}, nil, "", 0)
 				if !accepted {
-					require.Empty(t, delivered, "a refused announcement must not reach the consumer")
+					// A refused announcement reaches the consumer as the withdrawal of
+					// 203.0.113.0/24 (RFC 4271 Section 9: the denial withdraws the route
+					// it replaced), never as the route. The old require.Empty asserted
+					// the defect.
+					require.Equal(t, [][]byte{mustHex(t, "000418cb00710000")}, delivered,
+						"a refused announcement must reach the consumer only as its withdrawal")
 					return
 				}
 				require.Len(t, delivered, 1)
@@ -285,8 +290,9 @@ func TestFilterSubjectReadsUnmodifiableAttributes(t *testing.T) {
 
 // TestFilterSubjectDryRunWithdrawalFallback keeps a library chain member's MED
 // decision visible in the trace even when final reject replaces a mixed UPDATE
-// with its explicit withdrawal, and proves a raw rewrite does not get past
-// that final.
+// with a withdrawal (on export its explicit withdrawal, on import the
+// withdrawal of every route it names), and proves a raw rewrite does not get
+// past that final.
 //
 // Method: a final-reject policy over the external member probe:f, answered by
 // the externalTransport stand-in, which reads MED but may set only
@@ -329,9 +335,16 @@ func TestFilterSubjectDryRunWithdrawalFallback(t *testing.T) {
 						"the member's entry shows the body it rewrote")
 				}
 				require.Contains(t, result.TextBefore, "med 100")
+				if direction == directionImport {
+					// RFC 4271 Section 9: the denied replacement withdraws the stored route, and the dry run reports what runtime delivers.
+					require.Equal(t, dryRunActionWithdraw, result.Action)
+					require.Equal(t, "nlri del 198.51.100.0/24 203.0.113.0/24", result.TextAfter,
+						"on import final reject withdraws every route the UPDATE names")
+					return
+				}
 				require.Equal(t, dryRunActionModify, result.Action)
 				require.Equal(t, "nlri del 198.51.100.0/24", result.TextAfter,
-					"final reject retains only the original explicit withdrawal")
+					"on export final reject retains only the original explicit withdrawal")
 			})
 		}
 	}

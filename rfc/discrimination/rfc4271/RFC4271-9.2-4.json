@@ -25,11 +25,11 @@
     "rid": "RFC4271-9.2-4",
     "polarity": "negative",
     "unit": "internal/component/bgp/reactor/rfc4271_overlap_acceptance_test.go::TestRFC4271OverlappingRouteRejectedByPolicyIsNotConsidered",
-    "unit-sha": "423ccac38ab2f9da",
-    "claim-sha": "232c798089a555b4",
+    "unit-sha": "f13c5483534ce28a",
+    "claim-sha": "8e40cd69978e2e40",
     "route": "revert",
     "producer": "internal/component/bgp/reactor/filter_ordered.go::Reactor.runIngressPolicyChainMeta",
-    "producer-sha": "1434aa47d5cd0c08",
+    "producer-sha": "dcf4a7e12ad9c7ef",
     "break": "body of Reactor.runIngressPolicyChainMeta replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
   },
   {

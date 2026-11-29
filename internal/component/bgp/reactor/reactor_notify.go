@@ -347,32 +347,89 @@ func retainDeniedIngress(hasPeer bool, src filterapi.PeerFilterInfo) bool {
 	return hasPeer && src.RSClient
 }
 
-// enqueueFilteredIngress queues the two FIFO continuations required when an
-// ingress step denies an UPDATE from a route-server client (RFC 7947 §2.1):
-//  1. Withdrawal(s) on the ordinary update rail so any previously accepted and
-//     selected version of a replaced prefix is withdrawn from Loc-RIB and
-//     recipients (and explicit withdrawals of a mixed UPDATE are honored).
-//  2. The original pre-policy UPDATE bytes on the distinct update-filtered rail
+// enqueueFilteredIngress queues the FIFO continuations an ingress denial owes,
+// for every source peer, whichever step denied the UPDATE (loop detection, the
+// import policy, a filter that failed closed):
+//  1. Withdrawal(s) of every route the denied UPDATE names, on the ordinary
+//     update rail, so the version the peer sent earlier for the same NLRI
+//     leaves Adj-RIB-In, Loc-RIB and every recipient. The explicit
+//     withdrawals of a mixed UPDATE ride the same body. For an NLRI the peer
+//     never announced the withdrawal removes nothing.
+//  2. When retain is true (a route-server client, retainDeniedIngress), the
+//     original pre-policy UPDATE bytes on the distinct update-filtered rail
 //     so Adj-RIB-In retains the denied UPDATE marked import-filtered.
-func enqueueFilteredIngress(originalBody []byte, srcCtx *bgpctx.EncodingContext, sourcePolicyEpoch uint64, filterStep string, follow *[]ingressPolicyContinuation) {
-	if len(originalBody) > 0 {
-		buf := make([]byte, 2*(len(originalBody)+4))
-		first, second := buf[:len(originalBody)+4], buf[len(originalBody)+4:]
-		firstN, secondN := buildWithdrawalPayloads(originalBody, first, second, srcCtx)
-		if firstN > 0 {
-			*follow = append(*follow, ingressPolicyContinuation{body: first[:firstN], epoch: sourcePolicyEpoch})
-		}
+//
+// The withdrawals are built by buildWithdrawalPayloads, the conversion a
+// filter's withdraw verdict uses (ingressChainWithdrawal), and are published
+// as already-judged continuations: policy never runs on them again. When the
+// conversion refuses the body (an unreadable layout, or a labeled family whose
+// ADD-PATH framing srcCtx cannot answer, srcCtx being nil for a context id
+// never registered), the explicit withdrawals the body carries are still
+// published as they arrived (policyWithdrawals), because they are already in
+// withdrawal framing and need no conversion. Only the announced routes are then
+// lost to the withdrawal, and that is reported under
+// codeIngressDenialNotWithdrawn, because their earlier version stays.
+func enqueueFilteredIngress(originalBody []byte, srcCtx *bgpctx.EncodingContext, sourcePolicyEpoch uint64, filterStep string, retain bool, peerAddr netip.Addr, follow *[]ingressPolicyContinuation) {
+	if len(originalBody) == 0 {
+		return
+	}
+	buf := make([]byte, 2*(len(originalBody)+4))
+	first, second := buf[:len(originalBody)+4], buf[len(originalBody)+4:]
+	// RFC 4271 Section 9: "if the NLRI of the new route is identical to the one
+	// the route currently has stored in the Adj-RIB-In, then the new route SHALL
+	// replace the older route in the Adj-RIB-In, thus implicitly withdrawing the
+	// older route from service."
+	// The denied UPDATE is that new route: its denial keeps it out of Phase 2
+	// (RFC 4271 Section 9.1.2), and the older route it replaced is withdrawn.
+	firstN, secondN := buildWithdrawalPayloads(originalBody, first, second, srcCtx)
+	if firstN > 0 {
+		*follow = append(*follow, ingressPolicyContinuation{body: first[:firstN], epoch: sourcePolicyEpoch})
 		if secondN > 0 {
 			*follow = append(*follow, ingressPolicyContinuation{body: second[:secondN], epoch: sourcePolicyEpoch})
 		}
-		// RFC 7947 Section 2.1: "A route server MUST accept all UPDATE messages
-		// received from each of its clients for inclusion in its Adj-RIB-In."
-		*follow = append(*follow, ingressPolicyContinuation{
-			body:       bytes.Clone(originalBody),
-			epoch:      sourcePolicyEpoch,
-			filtered:   true,
-			filterStep: filterStep,
-		})
+	} else {
+		enqueueExplicitWithdrawals(originalBody, sourcePolicyEpoch, filterStep, peerAddr, follow)
+	}
+	if !retain {
+		return
+	}
+	// RFC 7947 Section 2.1: "A route server MUST accept all UPDATE messages
+	// received from each of its clients for inclusion in its Adj-RIB-In."
+	*follow = append(*follow, ingressPolicyContinuation{
+		body:       bytes.Clone(originalBody),
+		epoch:      sourcePolicyEpoch,
+		filtered:   true,
+		filterStep: filterStep,
+	})
+}
+
+// enqueueExplicitWithdrawals is enqueueFilteredIngress's answer for a denied
+// body buildWithdrawalPayloads refused: it queues the withdrawals the body
+// itself carries, its Withdrawn Routes and its MP_UNREACH_NLRI, and reports
+// when the body also announced routes, which then stay at their earlier
+// version. A body naming no route at all queues and reports nothing.
+func enqueueExplicitWithdrawals(originalBody []byte, sourcePolicyEpoch uint64, filterStep string, peerAddr netip.Addr, follow *[]ingressPolicyContinuation) {
+	// policyWithdrawals answers originalBody itself for a body that announces
+	// nothing, a strictly shorter owned projection for a mixed one, and nil
+	// for an unreadable body or one with announcements and no withdrawal.
+	explicit := policyWithdrawals(originalBody)
+	announces := explicit == nil || len(explicit) != len(originalBody)
+	if explicit != nil {
+		// withdrawalLayout answers false for a projection that names no route
+		// (an MP_UNREACH_NLRI holding only its family), which withdraws nothing.
+		if _, _, _, _, names := withdrawalLayout(explicit); names {
+			if !announces {
+				explicit = bytes.Clone(explicit) // it is the borrowed receive buffer
+			}
+			// RFC 4271 Section 9: "If the UPDATE message contains a non-empty
+			// WITHDRAWN ROUTES field, the previously advertised routes, whose
+			// destinations (expressed as IP prefixes) are contained in this
+			// field, SHALL be removed from the Adj-RIB-In."
+			*follow = append(*follow, ingressPolicyContinuation{body: explicit, epoch: sourcePolicyEpoch})
+		}
+	}
+	if announces {
+		reportIngressDenialNotWithdrawn(peerAddr, filterStep)
 	}
 }
 
@@ -705,9 +762,13 @@ func (r *Reactor) notifyOneMessage(originalPeer *Peer, captured *Session, peerAd
 		routeMeta = meta
 		msg.Meta = meta
 	}
+	// partialDeniedIngress is the denied subset of one partial accept: body is
+	// the pre-policy UPDATE of the refused routes alone (deniedPayload), retain
+	// whether the source is a route-server client (retainDeniedIngress).
 	type partialDeniedIngress struct {
-		body []byte
-		step string
+		body   []byte
+		step   string
+		retain bool
 	}
 	var partialDenied []partialDeniedIngress
 	var policyRemovals [][]byte
@@ -800,18 +861,15 @@ func (r *Reactor) notifyOneMessage(originalPeer *Peer, captured *Session, peerAd
 				return false
 			}
 			if !res.accept {
-				// RFC 7947 Section 2.1 binds route servers, so pre-policy retention
-				// follows the rs-client role rather than every peer.
-				if retainDeniedIngress(hasPeer, src) {
-					enqueueFilteredIngress(originalBody, bgpctx.Registry.Get(wireUpdate.SourceCtxID()), sourcePolicyEpoch, step.name, follow)
-				}
-				return false // Route rejected by filter; don't cache or dispatch directly.
-			}
-			if res.deniedAnnouncements && retainDeniedIngress(hasPeer, src) {
-				// Mixed UPDATE whose announcements were denied by policy: publish
-				// withdrawals on the ordinary update rail, then retain the original
-				// pre-policy UPDATE on update-filtered (RFC 7947 Section 2.1).
-				enqueueFilteredIngress(originalBody, bgpctx.Registry.Get(wireUpdate.SourceCtxID()), sourcePolicyEpoch, step.name, follow)
+				// Every non-teardown denial passes here: the loop step, an import
+				// policy reject (a mixed UPDATE included, ingressPolicyDenial), a
+				// filter that failed closed. The denied UPDATE is not cached or
+				// dispatched; the withdrawal of every route it names is.
+				// RFC 4271 Section 9 (enqueueFilteredIngress). RFC 7947 Section 2.1
+				// binds route servers, so pre-policy retention follows the
+				// rs-client role rather than every peer.
+				enqueueFilteredIngress(originalBody, bgpctx.Registry.Get(wireUpdate.SourceCtxID()), sourcePolicyEpoch, step.name,
+					retainDeniedIngress(hasPeer, src), peerAddr, follow)
 				return false
 			}
 			if res.modifiedPayload != nil {
@@ -836,13 +894,16 @@ func (r *Reactor) notifyOneMessage(originalPeer *Peer, captured *Session, peerAd
 				}
 			}
 			if res.deniedPayload != nil {
-				if retainDeniedIngress(hasPeer, src) {
-					// Partial-accept policy rewrite (e.g. a prefix-list dropping
-					// a subset of prefixes from a multi-NLRI UPDATE): retain the
-					// denied subset on update-filtered after the accepted subset
-					// and any source removals finish (RFC 7947 Section 2.1).
-					partialDenied = append(partialDenied, partialDeniedIngress{body: res.deniedPayload, step: step.name})
-				}
+				// Partial-accept policy rewrite (e.g. a prefix-list dropping a
+				// subset of prefixes from a multi-NLRI UPDATE): after the
+				// accepted subset and any source removals, the refused routes
+				// are withdrawn for every source peer, because each replaced the
+				// version the peer sent earlier (RFC 4271 Section 9,
+				// enqueueFilteredIngress). A route-server client's refused
+				// routes are also retained on update-filtered (RFC 7947
+				// Section 2.1).
+				partialDenied = append(partialDenied, partialDeniedIngress{body: res.deniedPayload, step: step.name,
+					retain: retainDeniedIngress(hasPeer, src)})
 			}
 			if res.followWithdrawal != nil {
 				*follow = append(*follow, ingressPolicyContinuation{body: res.followWithdrawal, epoch: sourcePolicyEpoch})
@@ -870,12 +931,14 @@ func (r *Reactor) notifyOneMessage(originalPeer *Peer, captured *Session, peerAd
 		}
 		*follow = append(*follow, ingressPolicyContinuation{body: wireUpdate.Payload(), epoch: sourcePolicyEpoch, meta: routeMeta, buffer: buf})
 		for _, denied := range partialDenied {
-			enqueueFilteredIngress(denied.body, bgpctx.Registry.Get(wireUpdate.SourceCtxID()), sourcePolicyEpoch, denied.step, follow)
+			// RFC 4271 Section 9 (enqueueFilteredIngress).
+			enqueueFilteredIngress(denied.body, bgpctx.Registry.Get(wireUpdate.SourceCtxID()), sourcePolicyEpoch, denied.step, denied.retain, peerAddr, follow)
 		}
 		return false
 	}
 	for _, denied := range partialDenied {
-		enqueueFilteredIngress(denied.body, bgpctx.Registry.Get(wireUpdate.SourceCtxID()), sourcePolicyEpoch, denied.step, follow)
+		// RFC 4271 Section 9 (enqueueFilteredIngress).
+		enqueueFilteredIngress(denied.body, bgpctx.Registry.Get(wireUpdate.SourceCtxID()), sourcePolicyEpoch, denied.step, denied.retain, peerAddr, follow)
 	}
 	if !filtered && direction == rpc.DirectionReceived && wireUpdate != nil {
 		r.retainAIGPReceived(peerAddr, wireUpdate, routeMeta, sourcePolicyEpoch)
