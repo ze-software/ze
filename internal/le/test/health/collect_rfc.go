@@ -150,7 +150,16 @@ func rfcMetrics(t *tree, collected rfc.Collected, floors qualityFloors) (Metric,
 				"vacuously, so it is refused rather than published as a measurement",
 			len(rows))
 	}
-	rows = enrolled
+
+	// Tracked summaries ONLY, matching tracked.go and annotationSplit.
+	// rfc.Collect walks the working tree, so an untracked work-in-progress
+	// summary under rfc/short would otherwise enter the model totals while
+	// annotationSplit skips it via git ls-files, turning every site build red
+	// with a phantom partition divergence.
+	rows, summaries, err := trackedEnrolledSummaries(t, enrolled)
+	if err != nil {
+		return Metric{}, Metric{}, err
+	}
 
 	gated, both, onePolarity, annotated, noTest := 0, 0, 0, 0, 0
 	for _, row := range rows {
@@ -171,7 +180,7 @@ func rfcMetrics(t *tree, collected rfc.Collected, floors qualityFloors) (Metric,
 				"gate-carrying RFC(s)", len(rows))
 	}
 
-	kinds, err := annotationSplit(t, rows)
+	kinds, err := annotationSplit(t, summaries)
 	if err != nil {
 		return Metric{}, Metric{}, err
 	}
@@ -270,38 +279,54 @@ func modelRows(collected rfc.Collected) []coverageRow {
 	return rows
 }
 
-// annotationSplit counts the coverage annotations of every enrolled summary.
-//
-// The other half of "same population": two filters, both required. A summary
-// counts only when it owns an ENROLLED coverage row, and a line counts only when
-// its requirement level is gated. Drop either filter and the split stops being
-// a partition of `gated - both`.
-func annotationSplit(t *tree, rows []coverageRow) (annotationCounts, error) {
-	known := make(map[string]bool, len(rows))
-	for _, row := range rows {
-		known[row.rfc] = true
+// trackedEnrolledSummaries intersects enrolled model rows with git-tracked
+// summary files under rfc/short so model totals and annotationSplit measure
+// the same tracked population.
+func trackedEnrolledSummaries(t *tree, enrolled []coverageRow) ([]coverageRow, []string, error) {
+	byStem := make(map[string]coverageRow, len(enrolled))
+	for _, row := range enrolled {
+		byStem[row.rfc] = row
 	}
 
 	listed, err := t.trackedMatching(rfcSummariesTree, ".md")
 	if err != nil {
-		return annotationCounts{}, err
+		return nil, nil, err
 	}
 
+	trackedStems := make(map[string]bool, len(listed))
 	var summaries []string
 	for _, rel := range listed {
 		if path.Dir(rel) != rfcSummaries {
 			continue
 		}
-		if known[strings.TrimSuffix(path.Base(rel), ".md")] {
+		stem := strings.TrimSuffix(path.Base(rel), ".md")
+		if _, ok := byStem[stem]; ok {
+			trackedStems[stem] = true
 			summaries = append(summaries, rel)
 		}
 	}
 	if len(summaries) == 0 {
-		return annotationCounts{}, collectErrorf(
+		return nil, nil, collectErrorf(
 			"no tracked summaries under %s match an enrolled coverage row: refusing to report "+
 				"the annotation split as all-zero when nothing was measured", rfcSummaries)
 	}
 
+	filtered := make([]coverageRow, 0, len(trackedStems))
+	for _, row := range enrolled {
+		if trackedStems[row.rfc] {
+			filtered = append(filtered, row)
+		}
+	}
+	return filtered, summaries, nil
+}
+
+// annotationSplit counts the coverage annotations of every tracked enrolled summary.
+//
+// The other half of "same population": summaries already hold only the tracked,
+// enrolled files from trackedEnrolledSummaries, and a line counts only when its
+// requirement level is gated. Drop either filter and the split stops being a
+// partition of `gated - both`.
+func annotationSplit(t *tree, summaries []string) (annotationCounts, error) {
 	kinds := annotationCounts{counts: map[string]int{}}
 	for _, rel := range summaries {
 		body, readErr := t.readBody(rel)

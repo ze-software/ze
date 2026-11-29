@@ -308,3 +308,58 @@ func TestDensityDetailCountsAnExclusionNotOwedOnlyWithItsEvidence(t *testing.T) 
 		}
 	}
 }
+
+// VALIDATES: an untracked enrolled summary on disk under rfc/short is excluded
+// from both the model totals and the annotation split in collectRFC.
+// PREVENTS: another session's untracked work-in-progress summary breaking the
+// annotation partition check during site builds or test-health checks.
+func TestCollectRFCIgnoresUntrackedEnrolledSummary(t *testing.T) {
+	root := t.TempDir()
+	const trackedPath = "rfc/short/rfc9999.md"
+	const untrackedPath = "rfc/short/rfc9998.md"
+	trackedSummary := "# RFC 9999\n\n## Meta\n\n| Field | Value |\n|---|---|\n| Use cases | - |\n| Optional use cases | - |\n" +
+		"| Title | Widgets |\n| Enrolment | enrolled |\n| Enrolment reason | tracked fixture |\n" +
+		"| Implementation | ze |\n| Implementation reason | fixture production boundary |\n" +
+		"| Support | bgp-core |\n| Support area | Widgets |\n\n" +
+		"## Compliance Checklist\n\n" +
+		"- [ ] [RFC9999-2-1] [MUST] A widget MUST be zero when sent. (§2) {gap: not built yet}\n"
+	untrackedSummary := "# RFC 9998\n\n## Meta\n\n| Field | Value |\n|---|---|\n| Use cases | - |\n| Optional use cases | - |\n" +
+		"| Title | Draft Widgets |\n| Enrolment | enrolled |\n| Enrolment reason | untracked wip fixture |\n" +
+		"| Implementation | ze |\n| Implementation reason | fixture production boundary |\n" +
+		"| Aggregate | bgp-core |\n| Support | - |\n\n" +
+		"## Compliance Checklist\n\n" +
+		"- [ ] [RFC9998-2-1] [MUST] A draft widget MUST be one when sent. (§2) {gap: wip}\n"
+	for rel, body := range map[string]string{
+		".github/workflows/fixture.yml": "name: fixture\non: push\njobs: {}\n",
+		trackedPath:                     trackedSummary,
+		untrackedPath:                   untrackedSummary,
+		rfc.FixtureAggregateRel:         rfc.FixtureAggregateProfile,
+		"rfc/full/rfc9999.txt":          "Test RFC 9999\n\n2.  Widgets\n\nA widget MUST be zero when sent.\n",
+		"rfc/full/rfc9998.txt":          "Test RFC 9998\n\n2.  Draft Widgets\n\nA draft widget MUST be one when sent.\n",
+	} {
+		dst := filepath.Join(root, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(dst), 0o750); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(dst, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := rfc.FixtureProof(root, "rfc9999", map[string]string{"2:1": "RFC9999-2-1"}); err != nil {
+		t.Fatal(err)
+	}
+
+	tree := newTree(root)
+	tree.tracked = map[string]bool{trackedPath: true}
+	metric, _, err := collectRFC(tree, qualityFloors{})
+	if err != nil {
+		t.Fatalf("collectRFC refused when an untracked enrolled summary was present: %v", err)
+	}
+	annotations, ok := metric.Data.get("annotations").(object)
+	if !ok {
+		t.Fatalf("annotations is not an object: %T", metric.Data.get("annotations"))
+	}
+	if annotations.get(rfc.AnnotationGap) != 1 {
+		t.Fatalf("gap annotations = %v, want 1 (untracked summary must not be counted)", annotations.get(rfc.AnnotationGap))
+	}
+}
