@@ -113,9 +113,12 @@ the BFD engine.
 | Topic | When |
 |-------|------|
 | `system-rib/best-change` | Best route changed for a prefix (per-family) |
-| `rib/replay-request` | Requests replay from protocol RIBs |
 
-**Bus subscribes:** `rib/best-change/` prefix (receives Loc-RIB changes from bgp-rib).
+**Bus subscribes:** `system-rib/replay-request` (a FIB backend asks for the
+system-best table again). No bus topic carries BGP routes to it: it reads the
+selected view of the shared Loc-RIB ([Unified Loc-RIB](../rib/unified-locrib.md)),
+and it does not subscribe to `bgp-rib/best-change`.
+<!-- source: internal/component/sysrib/register.go -- sysRIBSends, sysRIBReceives -->
 
 ---
 
@@ -376,13 +379,15 @@ daemon does: the reload collectors never stop a configured endpoint.
 ### Data Flow Chains
 
 ```
-Wire -> BGP reactor -> bgp-rib (Loc-RIB)
+Wire -> BGP reactor -> bgp-rib (best path)
   |                      |
-  |                      +-> bgp-rib/best-change/bgp -> rib
-  |                                                    |
-  |                                                    +-> system-rib/best-change -> fib-kernel (OS routes)
-  |                                                    +-> system-rib/best-change -> fib-p4 (P4 entries)
-  |                                                    +-> system-rib/best-change -> fib-dummy (held in memory, not programmed)
+  |                      +-> bgp-rib/best-change -> bgp-bmp (Loc-RIB monitoring), flow-export (enrichment)
+  |                      |
+  |                      +-> shared Loc-RIB -> rib (system best)
+  |                                              |
+  |                                              +-> system-rib/best-change -> fib-kernel (OS routes)
+  |                                              +-> system-rib/best-change -> fib-p4 (P4 entries)
+  |                                              +-> system-rib/best-change -> fib-dummy (held in memory, not programmed)
   |
   +-> bgp-adj-rib-in (raw storage)
   |     |
@@ -491,7 +496,8 @@ startup dependencies in the `Dependencies` field.
 | Subscriber | Topic prefix | Publisher | Effect |
 |------------|-------------|-----------|--------|
 | BGP reactor | `interface/` | interface | Binds/unbinds listeners on address changes |
-| rib | `rib/best-change/` | bgp-rib | Selects system best routes from protocol RIBs |
+| bgp-bmp | `bgp-rib/best-change` | bgp-rib | Sends RFC 9069 Loc-RIB Route Monitoring to BMP collectors, when `loc-rib true` |
+| flow-export | `bgp-rib/best-change` | bgp-rib | Rebuilds the prefix-to-AS tree that enriches exported flow records |
 | fib-kernel | `system-rib/best-change` | rib | Programs OS routing table |
 | fib-p4 | `system-rib/best-change` | rib | Programs P4 switch entries |
 | fib-dummy | `system-rib/best-change` | rib | Holds selected routes in memory and programs none |
