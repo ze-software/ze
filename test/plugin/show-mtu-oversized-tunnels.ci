@@ -1,6 +1,7 @@
 # Test: show mtu sizes two bound tunnels over a clamped path as oversized
+# Does show mtu size both live tunnels correctly? This requires the negotiated SAs and the kernel's real path MTU.
 # Spec: spec-path-mtu-diagnostic -- user story 1, AC-2, AC-4, AC-13, AC-15, AC-17
-# VALIDATES: peer-a in the sender namespace negotiates aes128gcm to two responders
+# VALIDATES: peer-a in the sender namespace negotiates aes128gcm with two initiators
 #            in the far namespace, each Child SA bound to its own xfrm interface
 #            (`vti bind`, if_id 7 and 8) configured at 1500. The path is clamped
 #            at 1400, so each tunnel's ceiling is 1346 and each interface is
@@ -12,6 +13,8 @@
 #           transform, a Child SA installed with if_id 0 under a bound interface,
 #           and a verdict computed for a path nobody measured.
 #
+# The far noop peers initiate without offering MOBIKE. The sender measures both
+# established SAs on unmarked IKE, with bare ESP as the outbound data path.
 # The path is three network namespaces joined by veth pairs, built by the
 # compiled fixture `plugin/clamped-path` (internal/test/fixture, via netlink): the
 # daemon runs in the sender namespace, the router forwards with its far link at
@@ -54,6 +57,77 @@ interface {
 }
 vpn {
 	ipsec {
+		# The probe rules follow the Child SA policies at order 2000.
+		policy mtu-echo-to-site-b {
+			action bypass
+			order 3000
+			direction out
+			protocol 1
+			icmp-type 8
+			icmp-code 0
+			local { prefix 10.99.1.1/32; }
+			remote { prefix 10.99.2.1/32; }
+		}
+		policy mtu-reply-from-site-b {
+			action bypass
+			order 3000
+			direction in
+			protocol 1
+			icmp-type 0
+			icmp-code 0
+			local { prefix 10.99.1.1/32; }
+			remote { prefix 10.99.2.1/32; }
+		}
+		policy mtu-echo-to-site-c {
+			action bypass
+			order 3000
+			direction out
+			protocol 1
+			icmp-type 8
+			icmp-code 0
+			local { prefix 10.99.1.1/32; }
+			remote { prefix 10.99.2.3/32; }
+		}
+		policy mtu-reply-from-site-c {
+			action bypass
+			order 3000
+			direction in
+			protocol 1
+			icmp-type 0
+			icmp-code 0
+			local { prefix 10.99.1.1/32; }
+			remote { prefix 10.99.2.3/32; }
+		}
+		policy mtu-echo-to-reference {
+			action bypass
+			order 3000
+			direction out
+			protocol 1
+			icmp-type 8
+			icmp-code 0
+			local { prefix 10.99.1.1/32; }
+			remote { prefix 10.99.2.9/32; }
+		}
+		policy mtu-reply-from-reference {
+			action bypass
+			order 3000
+			direction in
+			protocol 1
+			icmp-type 0
+			icmp-code 0
+			local { prefix 10.99.1.1/32; }
+			remote { prefix 10.99.2.9/32; }
+		}
+		policy mtu-frag-needed-from-router {
+			action bypass
+			order 3000
+			direction in
+			protocol 1
+			icmp-type 3
+			icmp-code 4
+			local { prefix 10.99.1.1/32; }
+			remote { prefix 10.99.1.2/32; }
+		}
 		esp-group esp-gcm {
 			lifetime 3600
 			proposal 1 {
@@ -73,7 +147,7 @@ vpn {
 			peer site-b {
 				ike-group ike-default
 				esp-group esp-gcm
-				connection-type initiate
+				connection-type respond
 				local-address 10.99.1.1
 				remote-address 10.99.2.1
 				mode tunnel
@@ -96,7 +170,7 @@ vpn {
 			peer site-c {
 				ike-group ike-default
 				esp-group esp-gcm
-				connection-type initiate
+				connection-type respond
 				local-address 10.99.1.1
 				remote-address 10.99.2.3
 				mode tunnel
@@ -143,7 +217,7 @@ vpn {
 			peer site-a {
 				ike-group ike-default
 				esp-group esp-gcm
-				connection-type respond
+				connection-type initiate
 				local-address 10.99.2.1
 				remote-address 10.99.1.1
 				mode tunnel
@@ -187,7 +261,7 @@ vpn {
 			peer site-a {
 				ike-group ike-default
 				esp-group esp-gcm
-				connection-type respond
+				connection-type initiate
 				local-address 10.99.2.3
 				remote-address 10.99.1.1
 				mode tunnel

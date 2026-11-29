@@ -1,11 +1,12 @@
 # Test: show mtu measures a live tunnel's path with the padded IKE exchange
+# Does each live SA confirm the measured path? This requires real ICMP and IKE exchanges.
 # Spec: spec-ike-padded-path-probe -- user story 1, AC-1, AC-7
-# VALIDATES: peer-a in the sender namespace negotiates aes128gcm to two responders
+# VALIDATES: peer-a in the sender namespace negotiates aes128gcm with two initiators
 #            in the far namespace, each Child SA bound to its own xfrm interface.
-#            The path is clamped at 1400. The far responders run no dataplane, so
-#            an echo to a tunnel peer never returns and the ICMP search reads the
-#            clamp from the router's Fragmentation Needed alone; the padded IKE
-#            exchange then confirms it on the SA's own channel. The IKE SA is
+#            The sender permits Echo Requests to each peer, their Echo Replies,
+#            and Fragmentation Needed from the router. A 1400-octet probe fits
+#            and 1401 is refused. The padded IKE exchange then confirms the path
+#            on the SA's own channel. The IKE SA is
 #            aes256-cbc, so the exchange asked at 1400 leaves at the 1388 grid
 #            point below it and is answered whole: a fit below the ask refutes
 #            nothing, so each peer's measurement row names `prober: ike`, keeps
@@ -18,6 +19,8 @@
 #           responder tears the SA down for, and an IKE row that keeps the
 #           ICMP caveat.
 #
+# The far noop peers initiate without offering MOBIKE. The sender measures both
+# established SAs on unmarked IKE, with bare ESP as the outbound data path.
 # The path is three network namespaces joined by veth pairs, built by the
 # compiled fixture `plugin/clamped-path` (internal/test/fixture, via netlink): the
 # daemon runs in the sender namespace, the router forwards with its far link at
@@ -62,6 +65,57 @@ interface {
 }
 vpn {
 	ipsec {
+		# The probe rules follow the Child SA policies at order 2000.
+		policy mtu-echo-to-site-b {
+			action bypass
+			order 3000
+			direction out
+			protocol 1
+			icmp-type 8
+			icmp-code 0
+			local { prefix 10.99.1.1/32; }
+			remote { prefix 10.99.2.1/32; }
+		}
+		policy mtu-reply-from-site-b {
+			action bypass
+			order 3000
+			direction in
+			protocol 1
+			icmp-type 0
+			icmp-code 0
+			local { prefix 10.99.1.1/32; }
+			remote { prefix 10.99.2.1/32; }
+		}
+		policy mtu-echo-to-site-c {
+			action bypass
+			order 3000
+			direction out
+			protocol 1
+			icmp-type 8
+			icmp-code 0
+			local { prefix 10.99.1.1/32; }
+			remote { prefix 10.99.2.3/32; }
+		}
+		policy mtu-reply-from-site-c {
+			action bypass
+			order 3000
+			direction in
+			protocol 1
+			icmp-type 0
+			icmp-code 0
+			local { prefix 10.99.1.1/32; }
+			remote { prefix 10.99.2.3/32; }
+		}
+		policy mtu-frag-needed-from-router {
+			action bypass
+			order 3000
+			direction in
+			protocol 1
+			icmp-type 3
+			icmp-code 4
+			local { prefix 10.99.1.1/32; }
+			remote { prefix 10.99.1.2/32; }
+		}
 		esp-group esp-gcm {
 			lifetime 3600
 			proposal 1 {
@@ -81,7 +135,7 @@ vpn {
 			peer site-b {
 				ike-group ike-default
 				esp-group esp-gcm
-				connection-type initiate
+				connection-type respond
 				local-address 10.99.1.1
 				remote-address 10.99.2.1
 				mode tunnel
@@ -104,7 +158,7 @@ vpn {
 			peer site-c {
 				ike-group ike-default
 				esp-group esp-gcm
-				connection-type initiate
+				connection-type respond
 				local-address 10.99.1.1
 				remote-address 10.99.2.3
 				mode tunnel
@@ -151,7 +205,7 @@ vpn {
 			peer site-a {
 				ike-group ike-default
 				esp-group esp-gcm
-				connection-type respond
+				connection-type initiate
 				local-address 10.99.2.1
 				remote-address 10.99.1.1
 				mode tunnel
@@ -195,7 +249,7 @@ vpn {
 			peer site-a {
 				ike-group ike-default
 				esp-group esp-gcm
-				connection-type respond
+				connection-type initiate
 				local-address 10.99.2.3
 				remote-address 10.99.1.1
 				mode tunnel

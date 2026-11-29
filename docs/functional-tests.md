@@ -1763,7 +1763,7 @@ both, and cancellation during either cleanup stage still makes the verdict fail.
 <!-- source: internal/test/fixture/plugin_fixture_rfc2545_joint_subnet_frr_oracle_linux.go -- jointSubnetFRRReady, jointSubnetFRRReceived, assertJointSubnetFRRRoute -->
 <!-- source: internal/test/fixture/plugin_fixture_rfc2545_joint_subnet_frr_capture_linux.go -- jointSubnetFRRCaptureReady, jointSubnetFRRCaptured, jointSubnetFRRCapturedUpdate -->
 
-The six `show mtu` tests use the same fixture, each with its own namespace
+The `show mtu` namespace tests use the same fixture, each with its own namespace
 prefix and config names because the runner writes every test's `tmpfs=`
 files into one directory. `test/plugin/show-mtu-host.ci` measures the far
 address at 1400 `via ICMP` and lists every probe under `detail`;
@@ -1777,20 +1777,24 @@ because one `ze` links every component); `show-mtu-oversized-tunnels.ci`
 passes two `far-daemon` configurations, which the fixture starts in the far
 namespace on the noop dataplane before the sender, each from a copy of its
 file in a directory of its own because a live store sits beside its
-configuration file and admits one owner, negotiates aes128gcm to
-each from the sender with a Child SA bound to its own xfrm interface (`vti
-bind`) at 1500, and reads both tunnels oversized by 154 octets with their
-commands, plus the circuit-clamped underlay advice from a reference address
-on the far side, each peer row IKE-confirmed (`prober: ike`, `ike-confirmed`
-1388, the aes256-cbc grid point below the 1400 clamp). `show-mtu-ike-probe.ci`
-is the padded IKE exchange's own test over the same two responders: the noop
-dataplane never returns an echo, so the ICMP search reads the 1400 clamp from
-the router's Fragmentation Needed alone, and the IKE exchange confirms it on
-the SA's channel. It cannot filter ICMP errors, because without the router's
-report the ICMP search is `unmeasurable` and the IKE prober never runs
-(confirm-first); the filtered-ICMP case is the interop scenario
-`ike-padded-probe-strongswan` (`docs/architecture/testing/interop.md`). All six
-carry `option=needs-linux:caps=net-admin,net-raw`; the fixture bodies are
+configuration file and admits one owner. The two far peers initiate IKE
+without offering MOBIKE, so the sender can probe both established SAs using
+unmarked IKE. Each Child SA negotiates aes128gcm and binds to a separate
+1500-octet XFRM interface. The test checks the 154-octet excess on both
+interfaces and the commands to correct it. It also checks that a reference
+on the far side produces circuit-clamped advice and that both live IKE SAs
+confirm 1388 octets, the aes256-cbc grid point below the 1400-octet clamp.
+`show-mtu-ike-probe.ci`
+uses the same two peers to check the padded IKE exchange. Both fixtures allow
+IPv4 Echo Requests to each measured address, Echo Replies back from it, and
+Fragmentation Needed from the router to the sender. The kernel in the far
+namespace answers a 1400-octet probe. The router reports the 1400 ceiling
+when a larger probe reaches it, and one octet above the ceiling is refused.
+Only after ICMP has measured the path does the live SA confirm it with IKE.
+The filtered-ICMP case is the interop scenario `ike-padded-probe-strongswan`
+(`docs/architecture/testing/interop.md`). The namespace tests need
+`net-admin` and `net-raw`. These two IKE fixtures also need `bpf` for the
+application-override guard. Their observers are in
 `internal/test/fixture/plugin_fixture_show_mtu.go`.
 <!-- source: test/plugin/show-mtu-oversized-tunnels.ci -- far-daemon -->
 <!-- source: internal/test/fixture/plugin_fixture_show_mtu.go -- showMTUOversized, showMTUIKEProbe, showMTUIKEProbeRow -->

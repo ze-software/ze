@@ -28,7 +28,7 @@ import (
 const (
 	// showMTUFarAddr is the far namespace's address, two hops from the daemon.
 	showMTUFarAddr = "10.99.2.1"
-	// showMTUSecondPeer is the second far-side IKE responder's address.
+	// showMTUSecondPeer is the second far-side IKE peer's address.
 	showMTUSecondPeer = "10.99.2.3"
 	// showMTUClampMTU is the MTU the router's far link is clamped to.
 	showMTUClampMTU = 1400
@@ -370,16 +370,12 @@ func showMTUOversized(ctx context.Context, _ []string) error {
 // exchange proved, spent at least one exchange, carries the different-path
 // caveat (the SAs run on UDP/500, not NAT-T) and never the ICMP optimism
 // caveat, and both IKE SAs are still established afterwards. A run-level
-// caution note names the CBC grid rounding as a confirmation. The ICMP figure
-// comes from the router's Fragmentation Needed on the ESP path (the far
-// dataplane is noop, so echo never round-trips), and the IKE prober confirms
-// it: this is the confirm-first path, prover of AC-1 and AC-7 and design
-// point 0.
+// caution note names the CBC grid rounding as a confirmation. The far
+// namespace answers the 1400-octet Echo Request and the router rejects the
+// larger probe. The subsequent IKE exchange confirms the path on each live SA.
 func showMTUIKEProbe(ctx context.Context, _ []string) error {
 	return observe13(ctx, "show-mtu-test", func(ctx context.Context, plugin *sdk.Plugin) error {
-		// With the router's errors dropped every ICMP search runs on silence,
-		// about 45 s per target, so the SAs are waited for first and `show
-		// mtu` runs once against two live tunnels.
+		// Wait for both SAs so one measurement exercises both IKE exchanges.
 		var saErr error
 		established := Poll(ctx, 20, 3*time.Second, func() bool {
 			saErr = showMTUSAsEstablished(ctx, plugin, "site-b", "site-c")
