@@ -40,7 +40,7 @@ Thomas also requested delivery of the archive credentials and Looking Glass/gNMI
 
 The feature gate on `494c0b8c6b` refused two of 142 declarations. Backup and Restore has its 19 green cases. Its Supported rating is capped at Experimental while the open CLI selector spec names its storage CLI component. The IPsec path MTU declaration is missing a green receipt for `show-mtu-non-ipsec-tunnels`. After installing the checkout’s pinned gokrazy modules, the Linux guest booted. The seven-case run stopped at `show-mtu-ike-probe` when both peers’ first ICMP sends returned `operation not permitted` on the underlay. The two live IKE fixtures are being corrected to permit their diagnostic Echo Requests, replies and the near router’s Fragmentation Needed messages while retaining the default discard policy. A new feature receipt requires all seven cases to pass.
 
-On `26ec7f134f` the first whole-tree enumeration report found six unused markers. Two were legacy test-backed directives: the RIB’s scope keywords come from registered pipe operations, and the firewall’s TCP flags come from a patterned string. Each site now points directly to its existing parity test. The other four findings were explicit exemptions. The new report and both targeted tests are owed.
+On `26ec7f134f` the first whole-tree enumeration report found six unused markers. Two were legacy test-backed directives: the RIB’s scope keywords come from registered pipe operations, and the firewall’s TCP flags come from a patterned string. Each site now points directly to its existing parity test. The Linux report on `4854365ae9` found zero dead test-backed directives. The four remaining unused markers are explicit exemptions. Both the RIB scope-keyword and firewall TCP-flag parity tests passed on that revision.
 
 ## Task
 
@@ -547,8 +547,8 @@ The feature declaration uses the accepted scope value `complete` and retains its
 | AC-2 | Focused Linux checks passed | `TestYANGVocabularyShapes`, `TestYANGVocabularyIndexIncludesSingletonLeaf` | Missing or non-enum paths and an unattached directive produce findings. |
 | AC-3 | Passed on Linux | `TestStartupAppliesKmsgLogBackend`, `TestLogBackendLeafMatchesSlogutil`, `log-backend-kmsg` | The CLI fixture passed 80 of 80 iterations. |
 | AC-4 | Focused Linux checks passed | `TestAddPathDirectionRejectsReceiveSend` | The three accepted directions produce the expected modes. `receive/send` produces `AddPathNone`. |
-| AC-5 | Capture behavior, grammar and the diagnostics feature report passed | `TestDiagCaptureRawProtocolAcceptsBFD`, `TestCaptureRawActionsMatchTheModel`, `TestDiagCapturePeerCannotSelectProtocol`, live `diag-capture` | The four affected feature declarations cleared the gate. Each of the 118 remaining refusals also appears on the base. |
-| AC-6 | Shipped-site drift test and gate passed on Linux | `TestShippedYANGMappingsDetectSchemaDrift`, `./le arch enumeration check` | Injected drift reached the ten mapped declarations. At `5f956c6b18` the shipped tree returned `enumeration: OK`. |
+| AC-5 | Capture behavior, grammar and the diagnostics feature report passed | `TestDiagCaptureRawProtocolAcceptsBFD`, `TestCaptureRawActionsMatchTheModel`, `TestDiagCapturePeerCannotSelectProtocol`, live `diag-capture` | All four affected feature declarations cleared the gate. The wider gate accepted 140 of 142 declarations on `494c0b8c6b`. |
+| AC-6 | Shipped-site drift test and gate passed on Linux | `TestShippedYANGMappingsDetectSchemaDrift`, `./le arch enumeration check` | Injected drift reached the ten mapped declarations. The shipped-tree gate passed at `5f956c6b18`. The full-tree report at `4854365ae9` confirmed zero dead test-backed directives. |
 | AC-7 | Focused Linux kmsg checks passed | `TestOpenKmsgRetriesAndSharesFile` | A temporary file exercises the concurrent success path and permits a write/read check. |
 
 ### Tests from TDD Plan
@@ -651,7 +651,7 @@ All 22 planned modifications and both planned new files exist on the branch. The
 | CLI and production diagnostics | `docs/architecture/diagnostics/packet-capture.md`, `docs/guide/production-diagnostics.md` and `features/core-diagnostics.md` describe the protocol sets and the raw BFD start and dump behavior implemented in `capture_common.go` and `capture_raw.go`. | CLI grammar and the diagnostics feature report passed. At `dda9afad5b` the feature gate accepted all four reviewed declarations associated with the guide. |
 | Development gate | `docs/architecture/config/yang-config-design.md` anchors the mapped declaration contract to `yangEnumerations`, `vocabularyExpressions` and `checkMappings`. | Source checked |
 | Wire, SDK, runtime inventory, metrics and comparison | The implementation changes schema values, Go parsing, logging initialization and development checks. The registered commands and protocols, their return types and their metrics stay the same. | Source and changed-file inventory checked |
-| Documentation checks | `./le doc check all` and `./le doc check links` | The first check reported the policy summary length and stale source anchors. The second reported broken links in 18 files. See Blocker for their scope. |
+| Documentation checks | `./le doc check all` and `./le doc check links` | The link check passed after `be94533bd2`. The complete Linux documentation gate passed again on `4854365ae9` after regenerating the discovery indexes. It checked 3,177 digest anchors. |
 
 ## Checklist
 
