@@ -121,3 +121,14 @@ The strongest tier was out of quota (resets 3 December), so the three design age
 ## State of publication
 
 ../gh-pages is 3 commits behind its upstream with local build output, so no page could be rendered for review while Thomas was away.
+
+## Progress, 2026-11-29 (main checkout, Thomas allowed it for this work)
+
+Landed, unit tests and lint run on the server against the commits:
+- b53521a9cd: the spec parser and the roadmap item read a Subsystem row; the template and spec-workflow page carry it. No gate refuses a missing row yet.
+- 19dd659b88 and d437796659: the countdown counts only closures its history records; the history catches specs added and closed within one UTC day (objects.FirstParentChanges); namedArtifacts lists release-history.json and rfc-map.json, and a test requires every writeNamedArtifact name to be listed.
+- f308e73cbc: one scenario classifier shared by the facts and a per-day scenario history; website/data/interop-areas.json holds every area label and sentence word for word. Not yet rendered or written by the build.
+
+Reds met, both present before these commits (same failure at b2d4c95eeb): TestRoadmapCommandUsesSelectedRevision panics because le namespace "doc" registers no summary (internal/le/doc/register.go), and TestTheSnapshotIsWrittenKeySorted finds "must_built" after "must_display" in the facts snapshot. Lint also reports two findings in blog.go and blog_test.go, not from this work.
+
+Left: the Subsystem backfill and refusal (decisions B to D), the figure markers and the rendering of the countdown and the scenario card (decision E, then Thomas's review in ../gh-pages, which needs tmp/delete-ee663590.sh run first), and the RFC history (decision A).
