@@ -176,8 +176,10 @@ func (p *Peer) run() {
 			// restarted initial-value retry survives the old session's cleanup.
 			var retry *connectionRetryFailure
 			var wait time.Duration
+			logDelay := delay
 			if errors.As(err, &retry) {
 				wait = retry.budget.Remaining()
+				logDelay = wait
 			} else {
 				wait = fsm.Jitter(delay)
 			}
@@ -186,7 +188,8 @@ func (p *Peer) run() {
 			backoffStart := p.clock.Now()
 			peerLogger().Debug("timing: backoff starting",
 				"peer", p.settings.Address,
-				"delay", wait,
+				"delay", logDelay,
+				"wait", wait,
 			)
 
 			select {

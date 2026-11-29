@@ -142,6 +142,12 @@ The run loop records timing metrics per attempt:
 - `peerBackoffSeconds` histogram observing how long the backoff window
   held.
 
+The `timing: backoff starting` debug message records the ordinary backoff
+base in `delay` and the jittered duration passed to the timer in `wait`.
+When the FSM has already restarted ConnectRetry, both fields show the time
+remaining on that deadline. An inbound connection or administrative wake
+can end the wait early.
+
 <!-- source: internal/component/bgp/reactor/peer_run.go — run, runOnce metric calls -->
 
 ## `safeRunOnce` and panic recovery
