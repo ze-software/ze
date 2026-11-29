@@ -61,7 +61,11 @@
     {
       "id": "3.4",
       "sites": 1,
-      "disposition": "walked"
+      "disposition": "walked",
+      "reason": "Link Establishment Phase. One keyword site, the discard of non-LCP packets (RFC1661-3.4-1). The paragraph after it states the phase change in indicative prose ('The receipt of the LCP Configure-Request causes a return to the Link Establishment phase from the Network-Layer Protocol phase or Authentication phase'), so the site scan sees no keyword there and RFC1661-3.4-2 is declared unsourced. ze performs the phase change (internal/component/l2tp/ppp/ppp_fsm.go LCPDoTransition).",
+      "unsourced-ids": [
+        "RFC1661-3.4-2"
+      ]
     },
     {
       "id": "3.5",
@@ -104,7 +108,11 @@
     {
       "id": "4.4",
       "sites": 2,
-      "disposition": "walked"
+      "disposition": "walked",
+      "reason": "Actions. Two keyword sites, the Restart timer settings (RFC1661-4.4-1, RFC1661-4.4-2). The This-Layer-Down description states what LCP's tld does in indicative prose ('Typically, this action is used by the LCP to signal the Down event to a NCP, Authentication Protocol, or Link Quality Protocol'), so RFC1661-4.4-3 is declared unsourced; the sentence's second clause, whose MAY binds an NCP's own tld, is advisory and gives no site. ze performs it (internal/component/l2tp/ppp/ncp.go resetNCP).",
+      "unsourced-ids": [
+        "RFC1661-4.4-3"
+      ]
     },
     {
       "id": "4.5",

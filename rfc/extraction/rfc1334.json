@@ -30,7 +30,11 @@
     {
       "id": "2",
       "sites": 1,
-      "disposition": "walked"
+      "disposition": "walked",
+      "reason": "Password Authentication Protocol. One keyword site, offering a stronger method before PAP (RFC1334-x-1). The opening paragraph states when PAP runs in indicative prose ('This is done only upon initial link establishment'), so the site scan sees no keyword there and RFC1334-2-1 is declared unsourced. ze is the authenticator that requests PAP (internal/component/l2tp/ppp/session_run.go runAuthPhase).",
+      "unsourced-ids": [
+        "RFC1334-2-1"
+      ]
     },
     {
       "id": "2.1",

@@ -221,7 +221,11 @@
       "id": "2.8.3",
       "sites": 0,
       "disposition": "walked",
-      "reason": "Walked the comparison of IKE SA rekeying against reauthentication. The section states what each mechanism does and how reauthentication is built from the existing exchanges. It imposes no obligation and derives no site."
+      "reason": "Walked the comparison of IKE SA rekeying against reauthentication. The section states what each mechanism does and how reauthentication is built from the existing exchanges, in indicative prose with no keyword, so it derives no site. Two of its sentences are the behaviour ze performs and are declared unsourced: a rekey does not authenticate the parties again (RFC7296-2.8.3-1, internal/component/ike/engine/rekey.go initiateIKERekey) and reauthentication creates a new IKE SA from scratch (RFC7296-2.8.3-2, internal/component/ike/engine/reauth_receive.go adoptPeerStartedSuccessor).",
+      "unsourced-ids": [
+        "RFC7296-2.8.3-1",
+        "RFC7296-2.8.3-2"
+      ]
     },
     {
       "id": "2.9",

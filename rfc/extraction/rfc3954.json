@@ -60,7 +60,11 @@
     {
       "id": "5.1",
       "sites": 1,
-      "disposition": "walked"
+      "disposition": "walked",
+      "reason": "Header Format. One keyword site, the cumulative sequence number (RFC3954-x-8). The sysUpTime field is defined in indicative prose ('Time in milliseconds since this device was first booted'), so the site scan sees no keyword there and RFC3954-5.1-1 is declared unsourced. ze is the Exporter that writes it (internal/plugins/flowexport/exporter.go newExporter).",
+      "unsourced-ids": [
+        "RFC3954-5.1-1"
+      ]
     },
     {
       "id": "5.2",

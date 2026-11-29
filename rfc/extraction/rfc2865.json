@@ -383,7 +383,10 @@
       "id": "5.41",
       "sites": 0,
       "disposition": "walked",
-      "reason": "NAS-Port-Type. Value table. No obligation."
+      "reason": "NAS-Port-Type. Description, format and value table. The Value field states in indicative prose what the Virtual value means ('\"Virtual\" refers to a connection to the NAS via some transport protocol, instead of through a physical port'), so the site scan sees no keyword there and RFC2865-5.41-1 is declared unsourced. ze is the NAS that sends Virtual (internal/component/l2tp/plugins/authradius/handler.go buildAuthAttrs). The Description's SHOULD, that NAS-Port or NAS-Port-Type be present, is advisory and gives no site.",
+      "unsourced-ids": [
+        "RFC2865-5.41-1"
+      ]
     },
     {
       "id": "5.42",
