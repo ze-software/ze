@@ -84,17 +84,9 @@ func (bp *BMPPlugin) cacheAdjUpdate(se *rpc.StructuredEvent) error {
 	} else if wu == nil {
 		wu = wireu.NewWireUpdate(msg.RawBytes, 0)
 	}
-	revision := st.routeRevision
 	if err := bp.cacheAdjSections(st, se, wu); err != nil {
 		st.replayErr = err
 		return err
-	}
-	if st.routeRevision != revision {
-		// A previous body can now describe a real change (A, B, A). An
-		// ever-seen memo would suppress that last update and leave B installed.
-		bp.mu.Lock()
-		delete(bp.dedupState, se.PeerAddress)
-		bp.mu.Unlock()
 	}
 	return nil
 }
@@ -241,7 +233,6 @@ func (bp *BMPPlugin) cacheAdjNLRIs(st *peerUpState, fam family.Family, direction
 			bp.adjReplayBytes -= old.storageBytes() + len(key.prefix)
 			bp.adjReplayRoutes--
 			delete(st.routes, key)
-			st.routeRevision++
 		}
 		if withdraw {
 			return true
@@ -256,7 +247,6 @@ func (bp *BMPPlugin) cacheAdjNLRIs(st *peerUpState, fam family.Family, direction
 		st.routes[key] = &route
 		bp.adjReplayBytes += need
 		bp.adjReplayRoutes++
-		st.routeRevision++
 		return true
 	})
 	if err != nil {

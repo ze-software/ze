@@ -11,6 +11,8 @@
 
 package bmp
 
+import "net"
+
 // enqueueLocked copies a pre-encoded BMP message into the session's transmit
 // queue and returns immediately. The drain goroutine writes it to the socket.
 //
@@ -53,6 +55,13 @@ func (ss *senderSession) enqueueLocked(data []byte) error {
 	// Termination says why the ROUTER is closing the session, and BIRD defines
 	// BMP_TERM_REASON_OOR but never sends it (proto/bmp/bmp.c:159,981). Writing
 	// one here would also mean queueing on a queue that just proved it is full.
+	//
+	// Mark the connection BEFORE closing it: the drain's write on c fails the
+	// moment it closes, and the mark is what keeps that failure from being
+	// reported a second time (drainLoop, resetByOverflow).
+	ss.connMu.Lock()
+	ss.overflowConn = c
+	ss.connMu.Unlock()
 	closeLog(c, "sender-queue-overflow")
 	ss.clearConnAndResetIf(c, q)
 	return errQueueOverflow
@@ -151,6 +160,12 @@ func (ss *senderSession) drainLoop(q *txQueue) {
 			// could publish and prime the next connection in between and the
 			// reset would throw those primed Peer Ups away.
 			ss.clearConnAndResetIf(c, q)
+			if ss.resetByOverflow(c) {
+				// enqueueLocked closed c on overflow and already logged,
+				// reported and counted it: this write failed because of
+				// that close, so it is not a second failure.
+				continue
+			}
 			if !ss.isStopping() {
 				if ss.reportWriteFailure != nil {
 					ss.reportWriteFailure(ss.name, bmpMsgKindDrain, err)
@@ -170,6 +185,14 @@ func (ss *senderSession) drainLoop(q *txQueue) {
 		}
 		q.advance(len(buf))
 	}
+}
+
+// resetByOverflow reports whether c is the connection enqueueLocked closed on a
+// transmit-queue overflow.
+func (ss *senderSession) resetByOverflow(c net.Conn) bool {
+	ss.connMu.Lock()
+	defer ss.connMu.Unlock()
+	return ss.overflowConn == c
 }
 
 // waitDrain blocks until the drain goroutine has exited. Caller MUST have

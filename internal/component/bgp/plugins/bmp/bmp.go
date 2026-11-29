@@ -55,10 +55,6 @@ const maxBMPMsgSize = CommonHeaderSize + PeerHeaderSize + TLVHeaderSize + messag
 // Ensures sessions are interruptible on shutdown.
 const sessionReadDeadline = 30 * time.Second
 
-// maxDedupPerPeer caps the dedup hash set per peer to bound memory.
-// A full Internet table is ~1M prefixes; 100k covers realistic churn.
-const maxDedupPerPeer = 100_000
-
 // yangTrue is the string form the YANG config tree delivers for a boolean
 // leaf set to true (all config values arrive as strings).
 const yangTrue = "true"
@@ -232,15 +228,14 @@ func (d *dumpScope) unclosed(want []family.Family) []family.Family {
 // Wire-message events carry receipt time. A state-only Peer Up has no such
 // timestamp, so its header records zero as RFC 7854 Section 4.2 specifies.
 type peerUpState struct {
-	peer          PeerHeader
-	localAddr     [16]byte
-	localPort     uint16
-	remotePort    uint16
-	sentOpen      []byte
-	recvOpen      []byte
-	routes        map[adjRouteKey]*adjRoute
-	replayErr     error
-	routeRevision uint64
+	peer       PeerHeader
+	localAddr  [16]byte
+	localPort  uint16
+	remotePort uint16
+	sentOpen   []byte
+	recvOpen   []byte
+	routes     map[adjRouteKey]*adjRoute
+	replayErr  error
 }
 
 // BMPPlugin implements the bgp-bmp plugin.
@@ -345,15 +340,16 @@ type BMPPlugin struct {
 	// before it. Protected by mu.
 	peerUps map[string]*peerUpState
 
-	// dedupState tracks per-peer UPDATE body hashes for Route Monitoring dedup.
-	// Key: peer address. Value: set of dedupKey values, which carry the FNV-64
-	// hash of RawBytes and the direction it traveled in.
-	// Cleared per-peer on peer-down. Protected by mu.
-	// Capped at maxDedupPerPeer entries per peer to bound memory.
+	// dedupState holds, per peer address, the dedupKey of the previous body of
+	// each Route Monitoring stream the peer feeds, so a body that repeats the
+	// one before it is not sent again (duplicateUpdate). repeatsPrevious keeps
+	// at most one key per stream, so a peer's set never exceeds three keys.
+	// Cleared per peer on peer down and on a configuration bounce. Nil turns
+	// dedup off. Protected by mu.
 	dedupState map[string]map[uint64]struct{}
 
-	// dedupCount counts, per peer, the UPDATE bodies that arrived twice in the
-	// RECEIVED direction: RFC 7854 Section 4.8 Stat Type 13, "Number of
+	// dedupCount counts, per peer, the RECEIVED UPDATE bodies that repeated
+	// the body received before them: RFC 7854 Section 4.8 Stat Type 13, "Number of
 	// duplicate update messages received". Keyed and cleared exactly like
 	// dedupState, and read by sendStatisticsReports. Protected by mu.
 	//
@@ -364,7 +360,7 @@ type BMPPlugin struct {
 	dedupCount map[string]uint32
 
 	// dedupHasher is pre-allocated FNV-64a hasher, reused via Reset().
-	// Safe without locking because it is touched only from duplicateUpdate,
+	// Safe without locking because it is touched only from bodySum,
 	// and structured events reach a plugin on ONE delivery goroutine
 	// (internal/component/plugin/process/delivery.go startDeliveryLocked starts
 	// a single deliveryLoop per process). Nothing else may use it.
@@ -392,27 +388,58 @@ type BMPPlugin struct {
 	senderDeliveryWarned map[senderWarnKey]time.Time
 }
 
-// dedupSentSalt separates the two directions inside one peer's hash set.
-//
-// The two directions are two streams: a body ze received from a peer and later
-// advertised back to it is not a repeat of itself, so one shared hash space
-// would suppress the Route Monitoring that carries the second one AND count it
-// as a duplicate ze received, which RFC 7854 Section 4.8 Stat Type 13 says it
-// is not. XORing the sent direction's hashes with a constant gives each
-// direction its own space in the same map, at the same 2^-64 collision risk the
-// dedup already accepts inside one direction.
-//
-// One map rather than two, so a peer's whole dedup state is one entry: one
-// lookup, one memory cap, and one `delete` on peer down.
-const dedupSentSalt uint64 = 0x9e3779b97f4a7c15
+// dedupStream names the Route Monitoring stream an UPDATE body traveled in. A
+// peer feeds three, and each is compared with itself alone (duplicateUpdate):
+// a body ze received from a peer and then advertised back to it is not a
+// repeat of itself.
+type dedupStream uint64
 
-// dedupKey is the value one UPDATE body occupies in a peer's hash set: its
-// FNV-64 hash in the received direction, and that hash salted in the sent one.
-func dedupKey(sum uint64, received bool) uint64 {
-	if received {
-		return sum
+const (
+	// dedupStreamUnspecified is no stream; no dedup call passes it.
+	dedupStreamUnspecified dedupStream = iota
+	// dedupStreamReceived is the Adj-RIB-In stream.
+	dedupStreamReceived
+	// dedupStreamSent is the post-policy Adj-RIB-Out stream.
+	dedupStreamSent
+	// dedupStreamPrePolicyOut is the RFC 8671 Section 5.2 pre-policy
+	// Adj-RIB-Out stream.
+	dedupStreamPrePolicyOut
+)
+
+// dedupStreamShift puts a key's stream in its top two bits, which leaves the
+// low 62 bits for the body's FNV-64a hash: a 2^-62 risk of reading a different
+// body as a repeat of the one before it.
+const dedupStreamShift = 62
+
+// dedupKey is the value the previous body of one stream occupies in a peer's
+// set: the stream in the top two bits and the body's hash below them.
+func dedupKey(sum uint64, stream dedupStream) uint64 {
+	return uint64(stream)<<dedupStreamShift | sum&(1<<dedupStreamShift-1)
+}
+
+// repeatsPrevious reports whether key is the previous body of its stream in
+// seen, and makes it that body when it is not: the key the stream held before
+// leaves the set. seen therefore holds at most one key per stream, and the
+// loop visits at most three. Caller MUST hold BMPPlugin.mu for writing.
+func repeatsPrevious(seen map[uint64]struct{}, key uint64) bool {
+	if _, previous := seen[key]; previous {
+		return true
 	}
-	return sum ^ dedupSentSalt
+	forgetStream(seen, dedupStream(key>>dedupStreamShift))
+	seen[key] = struct{}{}
+	return false
+}
+
+// forgetStream removes the previous body of one stream from a peer's set, so
+// the next body of that stream is never read as a repeat. seen holds at most
+// one key per stream, so the loop visits at most three. Caller MUST hold
+// BMPPlugin.mu for writing.
+func forgetStream(seen map[uint64]struct{}, stream dedupStream) {
+	for old := range seen {
+		if dedupStream(old>>dedupStreamShift) == stream {
+			delete(seen, old)
+		}
+	}
 }
 
 // runBMPPlugin is the in-process entry point for the bgp-bmp plugin.

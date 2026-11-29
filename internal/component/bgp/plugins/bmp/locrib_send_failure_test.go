@@ -17,9 +17,11 @@ import (
 )
 
 // TestLocRIBSendFailureWarnsAndKeepsHealthyCollector drives a valid best change
-// through a disconnected sender and a healthy sender. A WARN-level logger must
-// expose the failed collector and original error while the other collector
-// receives the route. No test replaces writeRouteMonitoring or enqueueLocked.
+// through a connected sender whose transmit queue overflows and a healthy
+// sender. A WARN-level logger must expose the failed collector and original
+// error while the other collector receives the route. No test replaces
+// writeRouteMonitoring or enqueueLocked. A sender that is not connected yet is
+// counted and stays silent (TestBMPSenderUnconnectedCollectorCountsWithoutReporting).
 func TestLocRIBSendFailureWarnsAndKeepsHealthyCollector(t *testing.T) {
 	// This package's tests are serial, so no other test produces report-bus
 	// events while this fixture owns the bus. Callers MUST NOT add t.Parallel.
@@ -31,11 +33,14 @@ func TestLocRIBSendFailureWarnsAndKeepsHealthyCollector(t *testing.T) {
 	setLogger(slog.New(slog.NewTextHandler(logs, &slog.HandlerOptions{Level: slog.LevelWarn})))
 	t.Cleanup(func() { setLogger(previous) })
 
-	failed := newTestSession(t, "failed-locrib-collector", nil)
+	failed := newTestSession(t, "failed-locrib-collector", newRecordingConn())
+	// Smaller than one Route Monitoring message: the collector is connected and
+	// the enqueue overflows, which is a real delivery failure.
+	failed.txLimit = 10
 	conn := newRecordingConn()
 	healthy := newTestSession(t, "healthy-locrib-collector", conn)
-	// Both sessions were primed before this event; the failed connection has
-	// since gone away. Peer Up failure is a separate producer from this test.
+	// Both sessions were primed before this event. Peer Up failure is a
+	// separate producer from this test.
 	failed.locRIBUpSent.Store(true)
 	healthy.locRIBUpSent.Store(true)
 	bp := &BMPPlugin{
@@ -70,20 +75,29 @@ func TestLocRIBSendFailureWarnsAndKeepsHealthyCollector(t *testing.T) {
 	}
 
 	out := string(logs.written())
-	if !strings.Contains(out, "level=WARN") {
-		t.Fatalf("Loc-RIB send failure was hidden below WARN: %q", out)
+	// The overflow also logs an ERROR ("collector connection stalled") naming
+	// the same collector, so the warning's content is checked on its own line.
+	var warns []string
+	for line := range strings.Lines(out) {
+		if strings.Contains(line, "level=WARN") {
+			warns = append(warns, line)
+		}
 	}
-	if !strings.Contains(out, "code="+diagnostic.CodeDoctorRecentEvents) {
-		t.Fatalf("warning does not name the actual recent-events doctor check: %q", out)
+	if len(warns) != 1 {
+		t.Fatalf("got %d WARN lines, want one for the Loc-RIB send failure: %q", len(warns), out)
 	}
-	if !strings.Contains(out, "collector=failed-locrib-collector") {
-		t.Fatalf("warning does not name the failed collector: %q", out)
+	warn := warns[0]
+	if !strings.Contains(warn, "code="+diagnostic.CodeDoctorRecentEvents) {
+		t.Fatalf("warning does not name the actual recent-events doctor check: %q", warn)
 	}
-	if !strings.Contains(out, errNotConnected.Error()) {
-		t.Fatalf("warning lost the original sender error %q: %q", errNotConnected, out)
+	if !strings.Contains(warn, "collector=failed-locrib-collector") {
+		t.Fatalf("warning does not name the failed collector: %q", warn)
 	}
-	if !strings.Contains(out, "ze show bmp collectors") {
-		t.Fatalf("warning names no collector diagnosis command: %q", out)
+	if !strings.Contains(warn, errQueueOverflow.Error()) {
+		t.Fatalf("warning lost the original sender error %q: %q", errQueueOverflow, warn)
+	}
+	if !strings.Contains(warn, "ze show bmp collectors") {
+		t.Fatalf("warning names no collector diagnosis command: %q", warn)
 	}
 	if strings.Contains(out, "collector=healthy-locrib-collector") {
 		t.Fatalf("healthy collector was reported as failed: %q", out)
@@ -106,7 +120,7 @@ func TestLocRIBSendFailureWarnsAndKeepsHealthyCollector(t *testing.T) {
 	if issue.Severity != report.SeverityError {
 		t.Fatalf("report severity = %v, want an error event", issue.Severity)
 	}
-	if !strings.Contains(issue.Message, errNotConnected.Error()) {
+	if !strings.Contains(issue.Message, errQueueOverflow.Error()) {
 		t.Fatalf("report event lost the original sender error: %q", issue.Message)
 	}
 	if !strings.Contains(issue.Message, "ze show bmp collectors") {

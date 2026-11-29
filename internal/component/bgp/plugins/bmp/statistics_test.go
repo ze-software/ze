@@ -138,14 +138,14 @@ func awaitStatisticsReports(t *testing.T, conn net.Conn, want int, budget time.D
 func TestBMPDuplicateUpdateCountsReceivedRepeatsOnly(t *testing.T) {
 	bp := &BMPPlugin{dedupState: make(map[string]map[uint64]struct{}), stopCh: make(chan struct{})}
 
-	if bp.duplicateUpdate(statisticsPeer, true, false, statisticsUpdateBody) {
+	if bp.duplicateUpdate(statisticsPeer, true, statisticsUpdateBody) {
 		t.Fatal("the first received UPDATE was read as a duplicate")
 	}
 	if count := duplicateCount(bp); count != 0 {
 		t.Errorf("counter = %d after one received UPDATE, want 0", count)
 	}
 
-	if !bp.duplicateUpdate(statisticsPeer, true, false, statisticsUpdateBody) {
+	if !bp.duplicateUpdate(statisticsPeer, true, statisticsUpdateBody) {
 		t.Fatal("the same body received twice was not read as a duplicate")
 	}
 	if count := duplicateCount(bp); count != 1 {
@@ -154,7 +154,7 @@ func TestBMPDuplicateUpdateCountsReceivedRepeatsOnly(t *testing.T) {
 
 	// A different body is not a repeat, so a detector that answered
 	// "duplicate" for everything fails here rather than passing the line above.
-	if bp.duplicateUpdate(statisticsPeer, true, false, statisticsUpdateOther) {
+	if bp.duplicateUpdate(statisticsPeer, true, statisticsUpdateOther) {
 		t.Error("a body with different NLRI was read as a duplicate")
 	}
 	if count := duplicateCount(bp); count != 1 {
@@ -163,10 +163,10 @@ func TestBMPDuplicateUpdateCountsReceivedRepeatsOnly(t *testing.T) {
 
 	// The SENT direction keeps its own hash set, so the body ze already
 	// RECEIVED is new on the way out, and its repeat counts nothing.
-	if bp.duplicateUpdate(statisticsPeer, false, false, statisticsUpdateBody) {
+	if bp.duplicateUpdate(statisticsPeer, false, statisticsUpdateBody) {
 		t.Error("a body ze received was read as a duplicate of itself on the way out")
 	}
-	if !bp.duplicateUpdate(statisticsPeer, false, false, statisticsUpdateBody) {
+	if !bp.duplicateUpdate(statisticsPeer, false, statisticsUpdateBody) {
 		t.Error("the same body sent twice was not read as a duplicate")
 	}
 	if count := duplicateCount(bp); count != 1 {
@@ -613,14 +613,14 @@ func TestRFC8671StatisticsReportOnTheWireClearsTheOFlag(t *testing.T) {
 func TestBMPWithdrawnPrefixCanBeAnnouncedAgain(t *testing.T) {
 	bp := &BMPPlugin{dedupState: make(map[string]map[uint64]struct{}), stopCh: make(chan struct{})}
 
-	if bp.duplicateUpdate(statisticsPeer, true, false, statisticsUpdateBody) {
+	if bp.duplicateUpdate(statisticsPeer, true, statisticsUpdateBody) {
 		t.Fatal("the first announcement was read as a duplicate")
 	}
-	// The withdrawal carries different bytes and clears what the peer held.
-	if bp.duplicateUpdate(statisticsPeer, true, true, statisticsUpdateOther) {
+	// The withdrawal carries different bytes and becomes the previous body.
+	if bp.duplicateUpdate(statisticsPeer, true, statisticsUpdateOther) {
 		t.Fatal("the withdrawal was read as a duplicate")
 	}
-	if bp.duplicateUpdate(statisticsPeer, true, false, statisticsUpdateBody) {
+	if bp.duplicateUpdate(statisticsPeer, true, statisticsUpdateBody) {
 		t.Fatal("the re-announcement of a withdrawn prefix was read as a duplicate, " +
 			"so the collector keeps the withdrawal and ze keeps the route")
 	}
@@ -629,7 +629,7 @@ func TestBMPWithdrawnPrefixCanBeAnnouncedAgain(t *testing.T) {
 	}
 
 	// The memo still works: an immediate repeat of the re-announcement is one.
-	if !bp.duplicateUpdate(statisticsPeer, true, false, statisticsUpdateBody) {
-		t.Error("clearing on a withdrawal disabled the memo for everything after it")
+	if !bp.duplicateUpdate(statisticsPeer, true, statisticsUpdateBody) {
+		t.Error("the withdrawal disabled the memo for everything after it")
 	}
 }

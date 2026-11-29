@@ -149,11 +149,3 @@ func appendMPReachEmptyNextHop(dst []byte, flags attribute.AttributeFlags, afiSa
 	dst = append(dst, afiSafi[0], afiSafi[1], afiSafi[2], 0, 0)
 	return append(dst, nlri...)
 }
-
-// dedupPrePolicyOutSalt separates pre-policy Adj-RIB-Out hashes from Adj-RIB-In
-// and post-policy Adj-RIB-Out hashes in the per-peer dedup map.
-const dedupPrePolicyOutSalt uint64 = 0x517cc1b727220a95
-
-func dedupKeyPrePolicyOut(sum uint64) uint64 {
-	return sum ^ dedupPrePolicyOutSalt
-}

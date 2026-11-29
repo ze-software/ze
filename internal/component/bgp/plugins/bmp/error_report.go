@@ -25,6 +25,7 @@ const (
 	bmpMsgKindRouteMirroring  = "route-mirroring"
 	bmpMsgKindRouteMonitoring = "route-monitoring"
 	bmpMsgKindLocRIBPeerUp    = "loc-rib-peer-up"
+	bmpMsgKindLocRIBRoute     = "loc-rib-route-monitoring"
 	bmpMsgKindLocRIBEOR       = "loc-rib-eor"
 	bmpMsgKindLocRIBPeerDown  = "loc-rib-peer-down"
 	bmpMsgKindDrain           = "drain"
@@ -38,6 +39,29 @@ const (
 type senderWarnKey struct {
 	collector string
 	message   string
+}
+
+// countSenderDrop counts one message a collector session did not take, and
+// answers whether the drop is a delivery failure the operator must be told
+// about.
+//
+// A session with no collector connection (errNotConnected) answers false: the
+// drop is counted under the "disconnected" reason and not reported, because the
+// outage itself is already logged by the session ("bmp: sender connect failed").
+// Most of what it misses is re-sent when it connects: primeSender queues a Peer
+// Up and the current route snapshot for every established peer and the Loc-RIB
+// Peer Up, and onConnected asks for the session's own Loc-RIB dump. A Peer Down
+// for a peer that went down meanwhile is owed to no one, since the new session
+// never saw that peer up, and the next Statistics Report carries the counters.
+// Route Mirroring is NOT re-sent: a mirrored message produced while the
+// collector is disconnected is lost, and only its count (message
+// "route-mirroring", reason "disconnected") records it. This is what keeps a
+// start with `loc-rib true` quiet: the first dump runs before any collector has
+// connected. Every other drop answers true and is reported.
+func countSenderDrop(collector, message string, err error) bool {
+	reason := senderDropReason(err)
+	incMessageDropMetric(collector, message, reason)
+	return reason != dropReasonDisconnected
 }
 
 func senderDropReason(err error) string {
@@ -228,8 +252,10 @@ func (bp *BMPPlugin) reportSenderWriteFailure(collector, message string, err err
 	if bp.isStopping() {
 		return
 	}
+	if !countSenderDrop(collector, message, err) {
+		return
+	}
 	reason := senderDropReason(err)
-	incMessageDropMetric(collector, message, reason)
 	if !bp.allowSenderDeliveryWarn(collector, message) {
 		return
 	}

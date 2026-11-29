@@ -28,12 +28,17 @@
 
 package bmp
 
-import "sync"
+import (
+	"sync"
+
+	"github.com/ze-software/ze/internal/core/diagnostic"
+	"github.com/ze-software/ze/internal/core/env"
+)
 
 const (
 	// txPageSize is the queue's allocation unit. One page holds a whole
 	// maxBMPMsgSize message, so any message spans at most two pages.
-	txPageSize = maxBMPMsgSize + 1 // 65536
+	txPageSize = maxBMPMsgSize + 1 // 65588
 
 	// txQueueLimitBytes bounds the bytes a single collector session may have
 	// queued but unwritten. Reaching it means the collector is not draining
@@ -56,8 +61,58 @@ const (
 	// exceeds this settles into a connect -> dump -> overflow -> reconnect cycle
 	// spaced by reconnectMin; that is a real failure mode, not a graceful
 	// degradation, and the number is what decides how large a table triggers it.
+	//
+	// The test infrastructure alone lowers it, through envKeyTxQueueLimit.
 	txQueueLimitBytes = 256 << 20
+
+	// envKeyTxQueueLimit names a LOWER byte bound for every collector session
+	// the daemon creates, for the test infrastructure alone: at 256 MiB a
+	// functional test cannot feed enough routes to reach the overflow reset in
+	// its budget (test/plugin/bmp-slow-collector-reset.ci). It is not a YANG
+	// leaf and no operator sets it.
+	envKeyTxQueueLimit = "ze.test.bgp.bmp.transmit-queue-bytes"
+
+	// txQueueLimitFix is the remedy both refusals in txQueueLimit print.
+	txQueueLimitFix = "unset " + envKeyTxQueueLimit + ", or set it between the minimum and the maximum this line names"
 )
+
+var _ = env.MustRegister(env.EnvEntry{
+	Key:         envKeyTxQueueLimit,
+	Type:        env.TypeInt,
+	Default:     "",
+	Description: "BMP sender transmit-queue byte bound per collector, at least one transmit page and at most the 256 MiB default (test infrastructure)",
+	Private:     true,
+})
+
+// txQueueLimit returns the byte bound of a new collector session's transmit
+// queue: txQueueLimitBytes, or the lower bound envKeyTxQueueLimit names.
+//
+// The key only ever lowers the bound, and never below one page: a bound smaller
+// than one maximum-size BMP message would reset the session on the first large
+// Route Monitoring however fast the collector reads. A value outside that range
+// is refused with a warning and recorded for `ze doctor`, and the production
+// bound applies, so a mistyped test knob leaves the daemon at its real limit.
+// An unparsable value is recorded by env.GetInt itself.
+func txQueueLimit() int {
+	limit := env.GetInt(envKeyTxQueueLimit, txQueueLimitBytes)
+	if limit < txPageSize {
+		logger().Warn("bmp: transmit-queue bound below one page refused, using the default",
+			"code", diagnostic.CodeDoctorEnvInvalidValue,
+			"key", envKeyTxQueueLimit, "requested", limit, "minimum", txPageSize,
+			"maximum", txQueueLimitBytes, "default", txQueueLimitBytes, "fix", txQueueLimitFix)
+		env.RecordOutOfRange(envKeyTxQueueLimit, txPageSize, txQueueLimitBytes, txQueueLimitBytes)
+		return txQueueLimitBytes
+	}
+	if limit > txQueueLimitBytes {
+		logger().Warn("bmp: transmit-queue bound above the default refused, using the default",
+			"code", diagnostic.CodeDoctorEnvInvalidValue,
+			"key", envKeyTxQueueLimit, "requested", limit, "minimum", txPageSize,
+			"maximum", txQueueLimitBytes, "default", txQueueLimitBytes, "fix", txQueueLimitFix)
+		env.RecordOutOfRange(envKeyTxQueueLimit, txPageSize, txQueueLimitBytes, txQueueLimitBytes)
+		return txQueueLimitBytes
+	}
+	return limit
+}
 
 // txPagePool recycles queue pages across every collector session. Pages are
 // pointer-typed so returning one to the pool does not allocate an interface box.

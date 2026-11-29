@@ -775,13 +775,21 @@ func (bp *BMPPlugin) handleBestChange(batch *ribevents.BestChangeBatch) {
 			continue
 		}
 		for _, ss := range senders {
-			if err := ss.writeRouteMonitoring(peer, msgtype.TypeUPDATE, body); err != nil {
-				failure := opererr.Wrap(err, "BMP Loc-RIB update was not sent to collector "+ss.name,
-					"The collector's route view may be incomplete", "ze show bmp collectors")
-				logger().LogAttrs(context.Background(), slog.LevelWarn, failure.Problem(),
-					failure.LogAttrs(slog.String("code", diagnostic.CodeDoctorRecentEvents), slog.String("collector", ss.name))...)
-				report.RaiseError("bgp-bmp", diagnostic.CodeDoctorRecentEvents, ss.name, failure.Error())
+			err := ss.writeRouteMonitoring(peer, msgtype.TypeUPDATE, body)
+			if err == nil {
+				continue
 			}
+			if bp.isStopping() {
+				continue // shutdown tears the sessions down: no count, no warning, as reportSenderWriteFailure
+			}
+			if !countSenderDrop(ss.name, bmpMsgKindLocRIBRoute, err) {
+				continue // not connected yet: its own dump on connect carries this route
+			}
+			failure := opererr.Wrap(err, "BMP Loc-RIB update was not sent to collector "+ss.name,
+				"The collector's route view may be incomplete", "ze show bmp collectors")
+			logger().LogAttrs(context.Background(), slog.LevelWarn, failure.Problem(),
+				failure.LogAttrs(slog.String("code", diagnostic.CodeDoctorRecentEvents), slog.String("collector", ss.name))...)
+			report.RaiseError("bgp-bmp", diagnostic.CodeDoctorRecentEvents, ss.name, failure.Error())
 		}
 	}
 

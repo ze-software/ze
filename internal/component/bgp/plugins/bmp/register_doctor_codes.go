@@ -54,7 +54,11 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 		Title: "BMP sender failed to deliver a monitoring message to a collector",
 		Description: "Writing or queueing a BMP Peer Up, Peer Down, Route Monitoring, Route Mirroring, Loc-RIB, or Statistics Report " +
 			"message to a configured collector failed. ze_bmp_message_drops_total counts every dropped message by collector, message " +
-			"kind, and reason; warnings are rate-limited per collector and message kind. Remedy: check collector connection state " +
+			"kind, and reason; warnings are rate-limited per collector and message kind. A message for a collector that is not " +
+			"connected is counted under the reason disconnected and raises nothing: the failed connection is logged on its own, " +
+			"and on connect the collector receives every Peer Up with its route snapshot and a fresh Loc-RIB dump. Route " +
+			"Mirroring messages produced while it is disconnected are lost and only counted (message route-mirroring, reason " +
+			"disconnected). Remedy: check collector connection state " +
 			"and error counters with `ze show bmp collectors`.",
 		Examples: []string{exampleDoctorJSON, exampleShowErrors, exampleShowDiagPrefix + codeDoctorBMPSenderDeliveryFailed},
 	},

@@ -198,6 +198,9 @@ reason, and `ze exabgp migrate` carries ExaBGP's `api.version` (its `0` written
 |----------|---------|-------|-------------|
 | `ze.test.bgp.port` | 179 | ENV | BGP TCP port (`le test peer` and the harness; private) |
 | `ze.bfd.test-parallel` | false | ENV | BFD parallel test mode (private) |
+| `ze.test.bgp.bmp.transmit-queue-bytes` | 268435456 | ENV | Lowers the BMP sender's per-collector transmit-queue byte bound so a functional test reaches the overflow reset; a value below one 65588-byte page or above the default is refused with a warning and the default applies (private) |
+
+<!-- source: internal/component/bgp/plugins/bmp/txqueue.go -- envKeyTxQueueLimit, txQueueLimit -->
 
 ### Harness variables
 

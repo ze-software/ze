@@ -24,6 +24,7 @@ import (
 	"github.com/ze-software/ze/internal/core/bgp/msgtype"
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/metrics"
+	"github.com/ze-software/ze/internal/core/report"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
 )
@@ -251,6 +252,10 @@ func TestBounceMonitoredPeersAbortsReplayOnPeerDownError(t *testing.T) {
 // doctor-bmp-sender-delivery-failed, preserve locRIBUpSent reset, and stay
 // silent during plugin shutdown.
 //
+// The collector is connected and every message overflows its transmit bound,
+// which is a real delivery failure. A collector that is not connected yet is
+// TestBMPSenderUnconnectedCollectorCountsWithoutReporting.
+//
 // VALIDATES: AC-2, AC-4 (bmp_events.go, bmp_locrib.go, sender_drain.go, statistics.go).
 // PREVENTS: collector write failures vanishing below WARN or flooding stderr.
 func TestBMPSenderDeliveryFailureWarnsCountsAndRateLimits(t *testing.T) {
@@ -267,7 +272,18 @@ func TestBMPSenderDeliveryFailureWarnsCountsAndRateLimits(t *testing.T) {
 	q := issuequeue.Start(pub)
 	t.Cleanup(q.Stop)
 
-	ss := newTestSession(t, "down-collector", nil)
+	const collector = "stalled-collector"
+	conn := newRecordingConn()
+	ss := newTestSession(t, collector, conn)
+	// Smaller than any BMP message, so every enqueue overflows. The overflow
+	// resets the session, so reconnect re-arms it before each producer: each
+	// failure below is then a write to a connected collector.
+	ss.txLimit = 10
+	reconnect := func() {
+		ss.connMu.Lock()
+		ss.conn = conn
+		ss.connMu.Unlock()
+	}
 	peerHdr := bmpEventPeerHeader(10)
 	bp := &BMPPlugin{
 		issues:   q,
@@ -284,7 +300,9 @@ func TestBMPSenderDeliveryFailureWarnsCountsAndRateLimits(t *testing.T) {
 	// Peer Down twice to check rate-limiting per (collector, message).
 	downEv := &rpc.StructuredEvent{PeerAddress: "192.0.2.10", State: rpc.SessionStateDown}
 	cause := peerDownCause{peer: peerHdr, reason: PeerDownLocalNoNotify, reported: true}
+	reconnect()
 	bp.handleSenderState(downEv, []*senderSession{ss}, cause)
+	reconnect()
 	bp.handleSenderState(downEv, []*senderSession{ss}, cause)
 
 	// Route Mirroring failure.
@@ -293,16 +311,20 @@ func TestBMPSenderDeliveryFailureWarnsCountsAndRateLimits(t *testing.T) {
 		PeerAS:      rpc.RemoteASOf(65001),
 		RawMessage:  &bgptypes.RawMessage{Type: msgtype.TypeKEEPALIVE},
 	}
+	reconnect()
 	bp.handleSenderMirror(mirrorEv, []*senderSession{ss})
 
 	// Loc-RIB Peer Up failure must reset locRIBUpSent to false and report.
+	reconnect()
 	bp.ensureLocRIBPeerUp([]*senderSession{ss})
 	assert.False(t, ss.locRIBUpSent.Load(), "locRIBUpSent must stay reset after write failure")
 
 	// Loc-RIB End-of-RIB failure.
+	reconnect()
 	bp.sendLocRIBEndOfRIB([]*senderSession{ss}, family.IPv4Unicast, peerHdr)
 
 	// Statistics Report failure.
+	reconnect()
 	bp.sendStatisticsReports()
 
 	q.Flush()
@@ -310,6 +332,8 @@ func TestBMPSenderDeliveryFailureWarnsCountsAndRateLimits(t *testing.T) {
 	drops := reg.vecs[metricBMPMessageDrops]
 	require.NotNil(t, drops)
 	assert.GreaterOrEqual(t, drops.total(), float64(6), "all 6 failed sender writes must increment ze_bmp_message_drops_total")
+	assert.Equal(t, float64(2), drops.value(collector, bmpMsgKindPeerDown, dropReasonQueueOverflow),
+		"both Peer Down overflows must be counted, the rate-limited one included")
 
 	out := logs.String()
 	assert.Contains(t, out, "level=WARN")
@@ -324,7 +348,10 @@ func TestBMPSenderDeliveryFailureWarnsCountsAndRateLimits(t *testing.T) {
 	assert.Equal(t, 5, raisesBeforeStop, "expected 1 rate-limited raise per distinct message kind")
 
 	// During plugin shutdown (stopCh closed), sendLocRIBPeerDown must stay silent.
+	// Reconnected first, so the Peer Down overflows a connected collector: a
+	// real write failure that only the shutdown guard keeps quiet.
 	bp.locRIBUp = true
+	reconnect()
 	close(bp.stopCh)
 	bp.sendLocRIBPeerDown()
 	q.Flush()
@@ -333,6 +360,93 @@ func TestBMPSenderDeliveryFailureWarnsCountsAndRateLimits(t *testing.T) {
 	raisesAfterStop := len(pub.raises)
 	pub.mu.Unlock()
 	assert.Equal(t, raisesBeforeStop, raisesAfterStop, "shutdown sendLocRIBPeerDown must not raise spurious doctor warnings")
+}
+
+// TestBMPSenderUnconnectedCollectorCountsWithoutReporting drives every sender
+// producer at a collector session that has no connection yet, starting with the
+// first Loc-RIB dump that config apply runs before any collector connects.
+//
+// VALIDATES: a message for an unconnected collector is counted under the
+// "disconnected" reason, with no WARN and no doctor issue, because the session's
+// own Peer Ups and dump on connect carry everything it missed.
+// PREVENTS: every start with `loc-rib true` logging a false "BMP sender could
+// not deliver monitoring message to collector" WARN and raising
+// doctor-bmp-sender-delivery-failed.
+func TestBMPSenderUnconnectedCollectorCountsWithoutReporting(t *testing.T) {
+	// This package's tests are serial, so no other test produces report-bus
+	// events while this fixture owns the bus. Callers MUST NOT add t.Parallel.
+	report.ResetForTest()
+	t.Cleanup(report.ResetForTest)
+
+	reg := &bmpTestMetrics{}
+	SetMetricsRegistry(reg)
+	t.Cleanup(func() { SetMetricsRegistry(nil) })
+
+	logs := &bmpSyncWriter{}
+	prevLogger := logger()
+	setLogger(slog.New(slog.NewTextHandler(logs, &slog.HandlerOptions{Level: slog.LevelWarn})))
+	t.Cleanup(func() { setLogger(prevLogger) })
+
+	pub := &bmpTestPublisher{}
+	q := issuequeue.Start(pub)
+	t.Cleanup(q.Stop)
+
+	const collector = "unconnected-collector"
+	ss := newTestSession(t, collector, nil)
+	peerHdr := bmpEventPeerHeader(10)
+	bp := &BMPPlugin{
+		issues:   q,
+		senders:  []*senderSession{ss},
+		identity: &localIdentity{asn: 65000, routerID: 0x01020304},
+		peerUps: map[string]*peerUpState{
+			"192.0.2.10": {peer: peerHdr},
+		},
+		dedupCount: map[string]uint32{"192.0.2.10": 3},
+		stopCh:     make(chan struct{}),
+	}
+
+	// The start with loc-rib on: emitReplayRequest(bus, nil) on an empty table
+	// ends in closeDumpFamilies for every configured session, which sends the
+	// Loc-RIB Peer Up and one End-of-RIB per dump family.
+	bp.closeDumpFamilies(&dumpScope{replayID: 1}, nil)
+	assert.False(t, ss.locRIBUpSent.Load(), "the Peer Up claim must be given back so the connect can send it")
+
+	bp.handleBestChange(locRIBBatch(1, false))
+
+	downEv := &rpc.StructuredEvent{PeerAddress: "192.0.2.10", State: rpc.SessionStateDown}
+	cause := peerDownCause{peer: peerHdr, reason: PeerDownLocalNoNotify, reported: true}
+	bp.handleSenderState(downEv, []*senderSession{ss}, cause)
+
+	mirrorEv := &rpc.StructuredEvent{
+		PeerAddress: "192.0.2.10",
+		PeerAS:      rpc.RemoteASOf(65001),
+		RawMessage:  &bgptypes.RawMessage{Type: msgtype.TypeKEEPALIVE},
+	}
+	bp.handleSenderMirror(mirrorEv, []*senderSession{ss})
+
+	bp.sendStatisticsReports()
+
+	q.Flush()
+
+	drops := reg.vecs[metricBMPMessageDrops]
+	require.NotNil(t, drops, "ze_bmp_message_drops_total must be registered")
+	assert.Equal(t, float64(len(dumpFamilies)), drops.value(collector, bmpMsgKindLocRIBEOR, dropReasonDisconnected),
+		"one End-of-RIB per dump family must be counted")
+	for _, kind := range []string{
+		bmpMsgKindLocRIBPeerUp, bmpMsgKindLocRIBRoute, bmpMsgKindPeerDown,
+		bmpMsgKindRouteMirroring, bmpMsgKindStatistics,
+	} {
+		assert.Positive(t, drops.value(collector, kind, dropReasonDisconnected),
+			"a %s for an unconnected collector must be counted as disconnected", kind)
+	}
+
+	assert.Empty(t, logs.String(), "an unconnected collector must log no WARN")
+
+	pub.mu.Lock()
+	raises := append([]sdk.Issue(nil), pub.raises...)
+	pub.mu.Unlock()
+	assert.Empty(t, raises, "an unconnected collector must raise no doctor issue")
+	assert.Empty(t, report.Errors(0), "an unconnected collector must put no error event on the report bus")
 }
 
 // TestBMPRateLimitMapsBoundedAndPruned verifies that BMP's receiver inject and

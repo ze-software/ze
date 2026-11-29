@@ -90,6 +90,14 @@ type senderSession struct {
 
 	conn   net.Conn
 	connMu sync.Mutex
+	// overflowConn is the connection enqueueLocked closed because the transmit
+	// queue overflowed; guarded by connMu, cleared when run() publishes the next
+	// connection. The drain's in-flight write on it fails BECAUSE of that close,
+	// and the overflow was already logged, reported and counted once, so
+	// drainLoop skips its own report for exactly this connection. A write that
+	// fails on any other connection (collector disconnect, write deadline)
+	// still reports.
+	overflowConn net.Conn
 
 	stopCh  chan struct{}
 	stopCtx context.Context
@@ -122,7 +130,9 @@ type senderSession struct {
 	drainStarted bool
 	drainDone    chan struct{}
 
-	// txLimit is the transmit queue's byte bound. Zero means txQueueLimitBytes.
+	// txLimit is the transmit queue's byte bound: txQueueLimit() for a session
+	// newSenderSession builds, and zero (meaning txQueueLimitBytes) for a
+	// struct-literal test fixture.
 	txLimit int
 
 	// retryWait is the base reconnection delay (RFC 7854 Section 3.2 suggests
@@ -167,7 +177,7 @@ func newSenderSession(name string, cfg collectorConfig) *senderSession {
 		stopCh:        make(chan struct{}),
 		stopCtx:       ctx,
 		cancel:        cancel,
-		txLimit:       txQueueLimitBytes,
+		txLimit:       txQueueLimit(),
 		retryWait:     reconnectMin,
 		// Keep one buffer per collector for the largest BGP PDU plus BMP
 		// framing; ordinary monitoring writes reuse it.
@@ -275,6 +285,7 @@ func (ss *senderSession) run() {
 		ss.writeMu.Lock()
 		ss.connMu.Lock()
 		ss.conn = conn
+		ss.overflowConn = nil
 		ss.connMu.Unlock()
 		if ss.onPrimed != nil {
 			ss.onPrimed()

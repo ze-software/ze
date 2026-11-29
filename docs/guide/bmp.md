@@ -238,9 +238,9 @@ Ze handles all 7 BMP message types defined in RFC 7854:
 
 ### Sender Behavior
 
-If a Loc-RIB update cannot be queued for a collector, Ze logs a warning with
-the collector and the original error, and continues sending to the other
-collectors. It also retains the failure as an error event under
+If a Loc-RIB update cannot be queued for a connected collector, Ze logs a
+warning with the collector and the original error, and continues sending to the
+other collectors. It also retains the failure as an error event under
 `doctor-recent-events`. `show errors` and the daemon's `show doctor` expose
 that event even if the collector later reconnects. Run `ze show bmp collectors`
 to inspect the collector sessions.
@@ -249,14 +249,31 @@ to inspect the collector sessions.
 
 If writing or queuing a BMP sender message fails for a collector, Ze increments
 `ze_bmp_message_drops_total{collector,message,reason}`. This covers Peer Up,
-Peer Down, Route Monitoring, Route Mirroring, Loc-RIB Peer Up, Loc-RIB
-End-of-RIB, Loc-RIB Peer Down, Statistics Report, and drain writes. Ze logs a
-warning at most once per minute for each collector and message kind, and raises
-`doctor-bmp-sender-delivery-failed` under `doctor-recent-events` with
-`ze show bmp collectors` as the fix. During a configuration bounce, a failed
-Peer Down write aborts the incomplete Adj-RIB replay for that collector instead
-of continuing to the next peer. Clean plugin shutdown skips these warnings.
-<!-- source: internal/component/bgp/plugins/bmp/error_report.go -- reportSenderWriteFailure -->
+Peer Down, Route Monitoring, Route Mirroring, Loc-RIB Peer Up, Loc-RIB Route
+Monitoring, Loc-RIB End-of-RIB, Loc-RIB Peer Down, Statistics Report, and drain
+writes. Ze logs a warning at most once per minute for each collector and message
+kind, and raises `doctor-bmp-sender-delivery-failed` under
+`doctor-recent-events` with `ze show bmp collectors` as the fix. During a
+configuration bounce, a failed Peer Down write aborts the incomplete Adj-RIB
+replay for that collector instead of continuing to the next peer. Clean plugin
+shutdown skips these warnings.
+
+A message for a collector that is not connected is only counted, under the
+reason `disconnected`, with no warning and no doctor event. The failed
+connection attempt is logged on its own. Most of what the collector missed is
+sent when it connects: a Peer Up for every established peer with its current
+route snapshot, the Loc-RIB Peer Up, and a fresh Loc-RIB dump. A peer that went
+down meanwhile was never reported up on the new session, so no Peer Down is
+owed, and the next Statistics Report carries the current counters. Route
+Mirroring messages produced while the collector is disconnected are lost: they
+are not sent again, and only
+`ze_bmp_message_drops_total{message="route-mirroring",reason="disconnected"}`
+records them. With `loc-rib true`, the first Loc-RIB dump runs at start, before
+any collector has connected, so a normal start counts those messages and stays
+quiet.
+<!-- source: internal/component/bgp/plugins/bmp/error_report.go -- reportSenderWriteFailure, countSenderDrop -->
+<!-- source: internal/component/bgp/plugins/bmp/bmp_events.go -- BMPPlugin.primeSender -->
+<!-- source: internal/component/bgp/plugins/bmp/sender_config.go -- onPrimed, onConnected -->
 <!-- source: internal/component/bgp/plugins/bmp/bmp_events.go -- BMPPlugin.bounceMonitoredPeers -->
 <!-- source: internal/component/bgp/plugins/bmp/metrics.go -- SetMetricsRegistry, incMessageDropMetric -->
 
@@ -273,10 +290,11 @@ of continuing to the next peer. Clean plugin shutdown skips these warnings.
   Statistics Report per established BGP peer, to every collector, at that
   interval. Each report carries RFC 7854 Section 4.8 Stat Type 13, "Number of
   duplicate update messages received", as a 4-byte counter. That is the one
-  statistic ze measures: repeated received UPDATE bodies count as duplicates
-  while the peer's route state is unchanged. An attribute change followed by a
-  return to an earlier value is a new update. Sent bodies do not increment the
-  counter. Peer Down and a configuration bounce reset it
+  statistic ze measures: a received UPDATE body that repeats the body received
+  just before it counts as a duplicate, and is not streamed again. An attribute
+  change followed by a return to an earlier value is a new update, streamed and
+  not counted. Sent bodies do not increment the counter. Peer Down and a
+  configuration bounce reset it
 - Clears the O flag on a Statistics Report, which RFC 8671 Section 6.2 requires
   because the report belongs to neither RIB
 - Route-monitoring-policy controls which direction(s) are streamed
@@ -469,12 +487,17 @@ Loc-RIB dump). The bound is not what catches a collector that stops reading
 outright: that one is caught in seconds by the drain's per-write deadline,
 long before 256 MiB accumulates. The bound bites for the other shape -- a
 collector that keeps reading, but steadily slower than ze produces -- where
-every individual write succeeds and it is the backlog that grows. In either
-case ze logs `bmp: collector connection stalled, resetting session` and resets
-the session with a plain TCP close -- no Termination message, because the
-session is being abandoned rather than shut down. The collector's next connection gets
-a complete fresh session as described above. Messages are never silently
-dropped: either they are delivered, or the session that owed them is reset.
+every individual write succeeds and it is the backlog that grows. When the
+bound is reached ze logs `bmp: collector connection stalled, resetting session`
+at error level, with the queued bytes and the bound. Either way it resets the
+session with a plain TCP close -- no Termination message, because the session
+is being abandoned rather than shut down -- logs a warning under
+`doctor-bmp-sender-delivery-failed` and counts the failure in
+`ze_bmp_message_drops_total`, with reason `queue-overflow` for the bound and
+`write-error` for the deadline. The
+collector's next connection gets a complete fresh session as described above.
+Messages are never silently dropped: either they are delivered, or the session
+that owed them is reset.
 
 <!-- source: internal/component/bgp/plugins/bmp/txqueue.go -- txQueueLimitBytes, txQueue.push -->
 <!-- source: internal/component/bgp/plugins/bmp/sender_drain.go -- enqueueLocked, drainLoop -->

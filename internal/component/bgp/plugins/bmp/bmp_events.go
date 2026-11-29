@@ -12,7 +12,6 @@
 package bmp
 
 import (
-	"encoding/binary"
 	"errors"
 	"hash/fnv"
 	"net/netip"
@@ -21,7 +20,6 @@ import (
 
 	"github.com/ze-software/ze/internal/component/bgp/message"
 	bgptypes "github.com/ze-software/ze/internal/component/bgp/types"
-	"github.com/ze-software/ze/internal/core/bgp/attribute"
 	bgpctx "github.com/ze-software/ze/internal/core/bgp/context"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
@@ -96,7 +94,11 @@ func (bp *BMPPlugin) handleStructuredEvent(se *rpc.StructuredEvent) {
 		}
 	}
 
+	// An UPDATE that reaches no dedup still changed the routes a collector
+	// will be replayed, so its stream forgets the body before it
+	// (forgetSkippedBody).
 	if len(senders) == 0 {
+		bp.forgetSkippedBody(se)
 		return
 	}
 
@@ -115,6 +117,8 @@ func (bp *BMPPlugin) handleStructuredEvent(se *rpc.StructuredEvent) {
 	case rpc.EventKindUpdatePrePolicyOut:
 		if prePolicyOut {
 			bp.handleSenderPrePolicyOut(se, senders)
+		} else {
+			bp.forgetSkippedBody(se)
 		}
 	case rpc.EventKindNotification, rpc.EventKindKeepalive, rpc.EventKindRefresh:
 		if mirroring {
@@ -460,11 +464,11 @@ func (bp *BMPPlugin) bounceMonitoredPeers(senders []*senderSession) {
 		ss.writeMu.Lock()
 		for _, st := range states {
 			if err := ss.writePeerDownLocked(st.peer, PeerDownDeconfigured, nil); err != nil {
-				if errors.Is(err, errNotConnected) {
-					incMessageDropMetric(ss.name, bmpMsgKindPeerDown, dropReasonDisconnected)
-					break
+				// A session with no connection has no replay to abort, and
+				// reportSenderWriteFailure counts that drop without a warning.
+				if !errors.Is(err, errNotConnected) {
+					ss.abortAdjReplay(err)
 				}
-				ss.abortAdjReplay(err)
 				bp.reportSenderWriteFailure(ss.name, bmpMsgKindPeerDown, err)
 				break
 			}
@@ -603,12 +607,15 @@ func policyStreams(policy string, direction rpc.MessageDirection) bool {
 // measured under `post-policy` would report a zero ze never measured
 // (ai/rules/principles.md).
 //
-// Dedup: a body this peer already sent in this direction produces no Route
-// Monitoring (AC-7). A body with different attributes passes (AC-8).
+// Dedup: a body that repeats the previous body this peer carried in this
+// direction produces no Route Monitoring (AC-7). Any other body passes,
+// including one whose attributes differ (AC-8) and the return to an earlier
+// body (duplicateUpdate).
 func (bp *BMPPlugin) handleSenderUpdate(se *rpc.StructuredEvent, senders []*senderSession, stream, statistics bool) {
 	received := se.Direction == rpc.DirectionReceived
 	measure := statistics && received
 	if !stream && !measure {
+		bp.forgetSkippedBody(se)
 		return
 	}
 
@@ -616,7 +623,7 @@ func (bp *BMPPlugin) handleSenderUpdate(se *rpc.StructuredEvent, senders []*send
 	if rawBytes == nil {
 		return
 	}
-	if bp.duplicateUpdate(se.PeerAddress, received, withdrawsRoutes(rawBytes), rawBytes) {
+	if bp.duplicateUpdate(se.PeerAddress, received, rawBytes) {
 		return
 	}
 	if !stream {
@@ -653,7 +660,7 @@ func (bp *BMPPlugin) handleSenderPrePolicyOut(se *rpc.StructuredEvent, senders [
 		return
 	}
 	body := normalizePrePolicyAdjRIBOutBody(msg.RawBytes, msg.PrePolicyNextHopUnknown)
-	if bp.duplicatePrePolicyOut(se.PeerAddress, withdrawsRoutes(body), body) {
+	if bp.duplicatePrePolicyOut(se.PeerAddress, body) {
 		return
 	}
 	peer, err := peerHeaderFromEvent(se)
@@ -669,176 +676,143 @@ func (bp *BMPPlugin) handleSenderPrePolicyOut(se *rpc.StructuredEvent, senders [
 	}
 }
 
-func (bp *BMPPlugin) duplicatePrePolicyOut(address string, withdraws bool, rawBytes []byte) bool {
+// duplicatePrePolicyOut reports whether this body repeats the previous body of
+// the peer's RFC 8671 Section 5.2 pre-policy Adj-RIB-Out stream, and records it
+// as that stream's previous body when it does not. The stream is compared with
+// itself alone, for the reason duplicateUpdate gives: a body that one of the
+// peer's other two streams carried is new here.
+//
+// Caller MUST NOT hold bp.mu (duplicateUpdate says why the hasher needs no
+// lock).
+func (bp *BMPPlugin) duplicatePrePolicyOut(address string, rawBytes []byte) bool {
 	if bp.dedupState == nil {
 		return false
 	}
-	if bp.dedupHasher == nil {
-		bp.dedupHasher = fnv.New64a()
-	}
-	bp.dedupHasher.Reset()
-	bp.dedupHasher.Write(rawBytes) //nolint:errcheck // hash.Hash.Write never returns an error
-	key := dedupKeyPrePolicyOut(bp.dedupHasher.Sum64())
+	key := dedupKey(bp.bodySum(rawBytes), dedupStreamPrePolicyOut)
 
 	bp.mu.Lock()
 	defer bp.mu.Unlock()
-
-	seen, ok := bp.dedupState[address]
-	if !ok {
-		seen = make(map[uint64]struct{})
-		bp.dedupState[address] = seen
-	}
-	if _, duplicate := seen[key]; duplicate {
-		return true
-	}
-	if withdraws {
-		clear(seen)
-	}
-	if len(seen) < maxDedupPerPeer {
-		seen[key] = struct{}{}
-	}
-	return false
+	return repeatsPrevious(bp.peerDedupLocked(address), key)
 }
 
-// withdrawsRoutes reports whether an UPDATE body retracts anything: a non-empty
-// Withdrawn Routes field, or an MP_UNREACH_NLRI attribute.
+// duplicateUpdate reports whether this UPDATE body repeats the previous body
+// this peer carried in this direction, and records it as that direction's
+// previous body when it does not. A repeat in the RECEIVED direction also
+// increments the peer's RFC 7854 Section 4.8 Stat Type 13 counter, "Number of
+// duplicate update messages received".
 //
-// RFC 4271 Section 4.3 fixes the body layout this walks: "Withdrawn Routes
-// Length: This 2-octet unsigned integer indicates the total length of the
-// Withdrawn Routes field in octets." RFC 4760 Section 3 gives the
-// multiprotocol form: "MP_UNREACH_NLRI (Type Code 15): This is an optional
-// non-transitive attribute that can be used for the purpose of withdrawing
-// multiple unfeasible routes from service."
+// Only the previous body is compared, because no earlier body is known to
+// describe the peer's routes as they stand. RFC 7854 Section 5: "When a change
+// occurs to a route, such as an attribute change, the router must update the
+// monitoring station with the new attribute." A body seen before can carry a
+// change again: in A, B, A for one prefix the second A moves the prefix back
+// from B, and suppressing it would leave the collector holding B while ze
+// holds A. Announce P, withdraw P, announce P again is the same sequence. A
+// body that repeats the one before it changes no route, so dropping it is the
+// compression Section 4.6 permits ("Route monitoring messages are
+// state-compressed").
 //
-// A body that does not parse answers TRUE rather than false. The answer gates
-// a dedup memo, and the two mistakes do not cost the same: forgetting a body ze
-// has seen costs one redundant Route Monitoring message, while keeping one
-// costs the collector a route it believes withdrawn (ai/rules/principles.md).
-// Nothing here indexes past len(body), so a hostile peer reaches an answer and
-// never a panic.
-func withdrawsRoutes(body []byte) bool {
-	// Withdrawn Routes Length (2) and Total Path Attribute Length (2).
-	if len(body) < 4 {
-		return true
-	}
-	withdrawnLen := int(binary.BigEndian.Uint16(body[0:2]))
-	if withdrawnLen > 0 {
-		return true
-	}
-
-	off := 2 + withdrawnLen
-	if off+2 > len(body) {
-		return true
-	}
-	end := off + 2 + int(binary.BigEndian.Uint16(body[off:off+2]))
-	off += 2
-	if end > len(body) {
-		return true
-	}
-
-	// RFC 4271 Section 4.3: each path attribute is "a triple <attribute type,
-	// attribute length, attribute value>", where the type is two octets and
-	// the Extended Length bit of the flags octet says whether the length is
-	// one octet or two.
-	for off < end {
-		if off+2 > end {
-			return true
-		}
-		extended := attribute.AttributeFlags(body[off])&attribute.FlagExtLength != 0
-		code := body[off+1]
-		off += 2
-
-		var length int
-		if extended {
-			if off+2 > end {
-				return true
-			}
-			length = int(binary.BigEndian.Uint16(body[off : off+2]))
-			off += 2
-		} else {
-			if off+1 > end {
-				return true
-			}
-			length = int(body[off])
-			off++
-		}
-
-		if code == byte(attribute.AttrMPUnreachNLRI) {
-			return true
-		}
-		off += length
-		if off > end {
-			return true
-		}
-	}
-	return false
-}
-
-// duplicateUpdate reports whether this peer already carried this UPDATE body in
-// this direction, and records the body when it did not. A duplicate in the
-// RECEIVED direction also increments the peer's RFC 7854 Section 4.8 Stat Type
-// 13 counter, "Number of duplicate update messages received".
-//
-// withdraws says this body retracts a route (withdrawsRoutes), and it is what
-// keeps the memo from outliving the state it describes. RFC 7854 Section 5:
-// "Ongoing monitoring is accomplished by propagating route changes in BGP
-// Update PDUs and forwarding those PDUs to the monitoring station." A
-// withdrawal contradicts every body the memo holds for that peer, so announce
-// P, withdraw P, re-announce the byte-identical P must reach the collector;
-// suppressing the third message leaves the collector holding the withdrawal
-// while ze advertises the route. A body that WITHDRAWS therefore empties the
-// peer's set before recording itself, which keeps the compression Section 4.6
-// permits ("Route monitoring messages are state-compressed") for the repeat of
-// the withdrawal itself and for any announcement that follows it.
-//
-// The set is emptied for both directions at once, because a peer's two
-// directions share one map (dedupSentSalt). That errs toward sending: the
-// Adj-RIB-Out stream loses some compression on a peer that withdraws, and no
-// stream loses a change.
-//
-// The two directions occupy one hash set per peer, separated by dedupSentSalt,
-// and that set is capped at maxDedupPerPeer entries. Past the cap a repeated
-// body is neither suppressed nor counted, so the counter is a floor rather than
-// an exact total on a peer churning more than 100k distinct bodies.
+// Each direction is its own stream: a body ze received from a peer and then
+// advertised back to it is not a repeat of itself, and counting it would
+// report a duplicate ze never received.
 //
 // Caller MUST NOT hold bp.mu. The hasher is reused without a lock because only
 // the plugin's one event-delivery goroutine reaches this function (BMPPlugin,
 // dedupHasher).
-func (bp *BMPPlugin) duplicateUpdate(address string, received, withdraws bool, rawBytes []byte) bool {
+func (bp *BMPPlugin) duplicateUpdate(address string, received bool, rawBytes []byte) bool {
 	if bp.dedupState == nil {
 		return false
 	}
+	stream := dedupStreamSent
+	if received {
+		stream = dedupStreamReceived
+	}
+	key := dedupKey(bp.bodySum(rawBytes), stream)
+
+	bp.mu.Lock()
+	defer bp.mu.Unlock()
+
+	if !repeatsPrevious(bp.peerDedupLocked(address), key) {
+		return false
+	}
+	if !received {
+		return true
+	}
+	if bp.dedupCount == nil {
+		bp.dedupCount = make(map[string]uint32)
+	}
+	bp.dedupCount[address]++
+	return true
+}
+
+// bodySum is the FNV-64a hash of one UPDATE body. NOT safe for concurrent use:
+// it reuses dedupHasher, which only the event-delivery goroutine touches.
+func (bp *BMPPlugin) bodySum(rawBytes []byte) uint64 {
 	if bp.dedupHasher == nil {
 		bp.dedupHasher = fnv.New64a()
 	}
 	bp.dedupHasher.Reset()
 	bp.dedupHasher.Write(rawBytes) //nolint:errcheck // hash.Hash.Write never returns an error, which its own documentation states
-	key := dedupKey(bp.dedupHasher.Sum64(), received)
+	return bp.dedupHasher.Sum64()
+}
 
+// forgetSkippedBody keeps the dedup memo true for an UPDATE event that does not
+// pass through duplicateUpdate or duplicatePrePolicyOut: no collector is
+// configured, the route-monitoring policy does not stream its direction and no
+// Statistics Report measures it, or pre-policy Adj-RIB-Out monitoring is off.
+//
+// The memo holds the previous body of each stream, and a skipped UPDATE has
+// changed the stream without becoming that body. Kept, the memo would read the
+// next body as a repeat although the routes moved in between: collector up,
+// A sent; collector removed, B arrives; collector added again and replayed B;
+// A arrives and is suppressed, so the collector holds B while ze holds A, and
+// a received A also counts a duplicate ze never received. Forgetting the
+// stream's previous body makes that next body new. The plugin's other paths
+// need nothing: every UPDATE a collector can be sent either passes the dedup
+// or reaches this function, and peer down and a configuration bounce clear
+// the whole peer.
+//
+// Caller MUST NOT hold bp.mu.
+func (bp *BMPPlugin) forgetSkippedBody(se *rpc.StructuredEvent) {
+	stream := dedupStreamOf(se)
+	// An event that is no UPDATE feeds no stream: nothing to forget.
+	if stream == dedupStreamUnspecified {
+		return
+	}
 	bp.mu.Lock()
 	defer bp.mu.Unlock()
+	seen, ok := bp.dedupState[se.PeerAddress]
+	if !ok {
+		return
+	}
+	forgetStream(seen, stream)
+}
 
+// dedupStreamOf names the Route Monitoring stream an UPDATE event feeds, the
+// way duplicateUpdate and duplicatePrePolicyOut name it, and
+// dedupStreamUnspecified for any other event.
+func dedupStreamOf(se *rpc.StructuredEvent) dedupStream {
+	if se.EventType == rpc.EventKindUpdatePrePolicyOut {
+		return dedupStreamPrePolicyOut
+	}
+	if se.EventType != rpc.EventKindUpdate {
+		return dedupStreamUnspecified
+	}
+	if se.Direction == rpc.DirectionReceived {
+		return dedupStreamReceived
+	}
+	return dedupStreamSent
+}
+
+// peerDedupLocked returns the peer's dedup set, creating it on first use.
+// Caller MUST hold bp.mu for writing.
+func (bp *BMPPlugin) peerDedupLocked(address string) map[uint64]struct{} {
 	seen, ok := bp.dedupState[address]
 	if !ok {
 		seen = make(map[uint64]struct{})
 		bp.dedupState[address] = seen
 	}
-	if _, duplicate := seen[key]; duplicate {
-		if received {
-			if bp.dedupCount == nil {
-				bp.dedupCount = make(map[string]uint32)
-			}
-			bp.dedupCount[address]++
-		}
-		return true
-	}
-	if withdraws {
-		clear(seen)
-	}
-	if len(seen) < maxDedupPerPeer {
-		seen[key] = struct{}{}
-	}
-	return false
+	return seen
 }
 
 // errPeerASUnknown is peerHeaderFromEvent's refusal: the event names no
