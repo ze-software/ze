@@ -46,6 +46,16 @@ Linux ran all 1,432 plugin cases on the private branch at `e28ae725b4` and its o
 
 On `26ec7f134f` the first whole-tree enumeration report found six unused markers. Two were legacy test-backed directives: the RIB’s scope keywords come from registered pipe operations, and the firewall’s TCP flags come from a patterned string. Each site now points directly to its existing parity test. The Linux report on `4854365ae9` found zero dead test-backed directives. The four remaining unused markers are explicit exemptions. Both the RIB scope-keyword and firewall TCP-flag parity tests passed on that revision.
 
+### Linux verification and owner decisions, 2026-11-29
+
+All seven route-server controls passed at upstream `2165ba43d1`. Three filter cases and the two external BMP refusal cases still failed with their original assertions. Both positive BMP controls passed at private commit `1aedd85f13`. At `37f08f57f3`, the live editor cases `cli-commit-reject`, `cli-commit-transactional` and `login-on-tree` all passed. The queued-command unit test at `1aedd85f13` stopped at candidate validation in both editor modes, before the reload notifier ran. Its corrected input awaits Linux verification. The unchanged `reconnect-backoff-stable-reset` case and the selected backoff and deadline unit tests passed with the ordinary backoff base restored in `delay` and the scheduled duration reported in `wait`.
+
+Thomas’s 2026-11-28 ruling reserves Supported for BGP and BMP in the first release. The Backup and Restore declaration is Experimental at `d6120a25b0`, with 19 passes in its 19-case Linux receipt. Independent design review has approved the two P0 designs for archive credentials and Looking Glass/gNMI login identity, and the two BGP designs for RFC 2545 re-advertisement and route-refresh export policy. All four still require Thomas’s approval in his own terminal.
+
+The existing `forward-mpreach-nexthop-self-two-peer` case exposed an IPv4 multicast redistribution failure. When its L2TP source offers `224.1.1.0/24`, neither BGP peer receives the route. The wire checks require MP_REACH with next hop `127.0.0.4` on the first session and `127.0.0.5` on the second. The accepted-source check now refuses multicast before dispatch. The callback’s YANG family leaf allows exactly 12 characters matching `ipv[46]/unicast`, and its Go validator and the reactor’s prefix decoder also restrict admission to unicast. IPv4 multicast already has its own registered SAFI 2 and the accepted-record key carries the family. A repair should prove that an identical prefix admitted under unicast and multicast keeps distinct records, including when either is withdrawn, alongside the original two-peer wire check.
+
+The separate `api-eor-during-initial-sync` case failed on the private branch and passed once at `2165ba43d1` in 1.1 seconds. A comparable rerun with the peer’s wire record and the requested marker’s timing is still needed to distinguish a delivery failure from a test timing issue.
+
 ## Task
 
 **Problem.** Today, `./le arch enumeration check` (`internal/le/arch/enumeration/`)
