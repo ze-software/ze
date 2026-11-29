@@ -693,12 +693,25 @@ type showRoute struct {
 	SkipReason string `json:"skip-reason,omitempty"`
 }
 
+// showNH is one next hop of a `show static` row. Address is omitted for an
+// interface-only next hop (`next { interface lo { } }`), which has no gateway:
+// netip.Addr's String renders that zero Addr as "invalid IP", a value no
+// operator configured.
 type showNH struct {
-	Address    string `json:"address"`
+	Address    string `json:"address,omitempty"`
 	Interface  string `json:"interface,omitempty"`
 	Weight     uint16 `json:"weight"`
 	BFDProfile string `json:"bfd-profile,omitempty"`
 	Active     bool   `json:"active"`
+}
+
+// showNHAddress is the gateway a `show static` next hop displays, or "" (the
+// key omitted) for an interface-only next hop, whose Address is the zero Addr.
+func showNHAddress(gateway netip.Addr) string {
+	if gateway.IsValid() {
+		return gateway.String()
+	}
+	return ""
 }
 
 func (rm *routeManager) showRoutes() []showRoute {
@@ -717,7 +730,7 @@ func (rm *routeManager) showRoutes() []showRoute {
 		}
 		for _, nhs := range rs.nhStates {
 			sr.NextHops = append(sr.NextHops, showNH{
-				Address:    nhs.nh.Address.String(),
+				Address:    showNHAddress(nhs.nh.Address),
 				Interface:  nhs.nh.Interface,
 				Weight:     nhs.nh.Weight,
 				BFDProfile: nhs.nh.BFDProfile,
@@ -741,7 +754,7 @@ func (rm *routeManager) showRoutes() []showRoute {
 		}
 		for _, nh := range sk.route.NextHops {
 			sr.NextHops = append(sr.NextHops, showNH{
-				Address:    nh.Address.String(),
+				Address:    showNHAddress(nh.Address),
 				Interface:  nh.Interface,
 				Weight:     nh.Weight,
 				BFDProfile: nh.BFDProfile,
