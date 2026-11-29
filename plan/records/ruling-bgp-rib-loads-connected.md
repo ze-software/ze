@@ -17,6 +17,10 @@ Thomas's words, as voice-transcribed, answering that choice:
 
 The main session read it as choosing Option A, and set Option B aside. This record was written by the implementing agent from the brief the main session gave it, which carried the options and the answer above. The main session holds the conversation and corrects this record if its reading differs.
 
+## Confirmation
+
+On 2026-11-29 the main session showed Thomas the Design decisions row of `docs/architecture/route-selection.md` as written, with what it rules out and the operator example (a `bgp { }` config, a next hop on a local /24, no `connected { }` block: the route is selected and `connected` is listed as implied by `bgp-rib`). His answer, voice-transcribed: "Yes, that's what I understand as well". The reading of Option A above stands.
+
 ## What this requires
 
 1. A config that holds BGP and no `connected { }` block loads the connected routes plugin, and a received next hop on a directly connected subnet resolves and can be selected.
