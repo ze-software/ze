@@ -37,8 +37,10 @@ func BenchmarkForwardDirect(b *testing.B) {
 	src := makeForwardSourcePeer(b, ctx, ctxID)
 	srcSession := src.testInitialSync()
 
+	// Populate b.N timed updates plus one warmup update (id = b.N+1) so worker
+	// creation and its channel allocation happen before b.ResetTimer().
 	payload := []byte{0, 0, 0, 0}
-	for i := range b.N {
+	for i := range b.N + 1 {
 		id := uint64(i + 1) //nolint:gosec // bench loop
 		wu := wireu.NewWireUpdate(payload, ctxID)
 		wu.SetMessageID(id)
@@ -87,6 +89,14 @@ func BenchmarkForwardDirect(b *testing.B) {
 	dests := []netip.AddrPort{netip.AddrPortFrom(settings.Address, 0)}
 	ids := make([]uint64, 1)
 
+	// Warm up: create the destination worker and channel before timing starts so
+	// we measure steady-state forwarding rather than cold worker startup.
+	ids[0] = uint64(b.N + 1) //nolint:gosec // warmup ID
+	if err := adapter.ForwardUpdatesDirect(ids, dests, "rs", plugin.OperatorSender()); err != nil {
+		b.Fatal(err)
+	}
+
+	b.ReportAllocs()
 	b.ResetTimer()
 	for i := range b.N {
 		ids[0] = uint64(i + 1) //nolint:gosec // bench loop
