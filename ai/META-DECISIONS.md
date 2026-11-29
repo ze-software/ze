@@ -83,6 +83,16 @@ rule: it goes in the spec or commit it applies to.
   code name a specific feature, plugin, field or path is wrong, however
   small, and is redone as a registration before it is built.
 
+- Ze is built by clean-room engineering against every other implementation
+  of the same function (NOSaic, for example), open source included: reading
+  open code is allowed, and copying it still offends its authors. An agent
+  that only writes or edits a spec, a design page or its Facts may read that
+  implementation's source to learn what it does, and records what it learns
+  as behaviour and facts with their source, never as copied code. An agent
+  that writes or edits Ze's code, tests or YANG never reads that source: it
+  works from the spec and the design pages alone, and its brief names none of
+  that source.
+
 ## Ze is pre-release
 
 - No release, version, tag or user consumes `main`. A red test does not hold a
