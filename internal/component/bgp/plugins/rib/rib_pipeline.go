@@ -1550,7 +1550,8 @@ var terminalKeywords = map[string]bool{
 
 // scopeKeywords are the scope operations: at most one per line, taken at any
 // position before the terminal (parsePipelineOperations).
-// enumeration: gated by TestRIBScopeKeywordsMatchTheDeclaredOperations
+// TestRIBScopeKeywordsMatchTheDeclaredOperations compares these keys with the
+// pipe filters registered for the RIB commands.
 var scopeKeywords = map[string]string{
 	"advertised":    scopeSent,
 	"sent":          scopeSent,

@@ -1221,7 +1221,8 @@ func parseMasqPorts(s string) (uint16, uint16, error) {
 }
 
 // tcpFlagNames maps symbolic TCP flag names to bitmask values.
-// enumeration: gated by internal/component/firewall/yang:TestTCPFlagsYANGPatternMatchesGo
+// TestTCPFlagsYANGPatternMatchesGo in the yang package checks these names
+// against both flag lists in the tcp-flags typedef's comma-separated pattern.
 var tcpFlagNames = map[string]TCPFlags{
 	"fin": TCPFlagFIN,
 	"syn": TCPFlagSYN,

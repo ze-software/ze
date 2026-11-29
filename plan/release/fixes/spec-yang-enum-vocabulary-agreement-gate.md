@@ -40,6 +40,8 @@ Thomas also requested delivery of the archive credentials and Looking Glass/gNMI
 
 The feature gate on `494c0b8c6b` refused two of 142 declarations. Backup and Restore has its 19 green cases. Its Supported rating is capped at Experimental while the open CLI selector spec names its storage CLI component. The IPsec path MTU declaration is missing a green receipt for `show-mtu-non-ipsec-tunnels`. After installing the checkout’s pinned gokrazy modules, the Linux guest booted. The seven-case run stopped at `show-mtu-ike-probe` when both peers’ first ICMP sends returned `operation not permitted` on the underlay. The two live IKE fixtures are being corrected to permit their diagnostic Echo Requests, replies and the near router’s Fragmentation Needed messages while retaining the default discard policy. A new feature receipt requires all seven cases to pass.
 
+On `26ec7f134f` the first whole-tree enumeration report found six unused markers. Two were legacy test-backed directives: the RIB’s scope keywords come from registered pipe operations, and the firewall’s TCP flags come from a patterned string. Each site now points directly to its existing parity test. The other four findings were explicit exemptions. The new report and both targeted tests are owed.
+
 ## Task
 
 **Problem.** Today, `./le arch enumeration check` (`internal/le/arch/enumeration/`)
@@ -266,7 +268,7 @@ once it lands, `softver.go` can annotate its mode switch under this gate as well
 | ID | Risk | Early signal | Mitigation / fallback |
 |----|------|--------------|----------------------|
 | R-1 | Switch statements that also have string literals inside case bodies (e.g. error messages or log strings) could look like extra enum values if the AST extractor walks the entire switch body | False-positive "extra in Go" findings on mapped switches | For `*ast.SwitchStmt`, extract string constants from `case` clause expressions (`CaseClause.List`) only, never from case bodies; for `*ast.CompositeLit` maps, extract map keys (`KeyValueExpr.Key`) only |
-| R-2 | Existing `// enumeration: gated by TestX` rows across 82 sites (76 remaining outside this spec) could break if removed all at once | Massive unrelated diff across 30+ packages | Keep existing `gated by TestX` accepted while adding `// enumeration: yang <module>/<leaf-path>`, migrating the owned reactor/`slogutil`/`diag` sites now, and homing the remaining 76 sites in `plan/post-release/engineering/spec-yang-enum-gated-marker-migration.md` |
+| R-2 | Existing `// enumeration: gated by TestX` rows across 82 sites at planning time (76 then outside this spec) could break if removed all at once | Massive unrelated diff across 30+ packages | Keep existing `gated by TestX` accepted while adding `// enumeration: yang <module>/<leaf-path>`, migrating the owned reactor/`slogutil`/`diag` sites now, and tracking the remaining sites in `plan/post-release/engineering/spec-yang-enum-gated-marker-migration.md` |
 
 ## Blast Radius
 
@@ -586,7 +588,7 @@ All 22 planned modifications and both planned new files exist on the branch. The
 
 | Item | Destination spec |
 |------|------------------|
-| Migrate remaining 76 `// enumeration: gated by TestX` sites across unrelated packages onto `// enumeration: yang <module>/<leaf-path>` and retire `gated by TestX` | `plan/post-release/engineering/spec-yang-enum-gated-marker-migration.md` |
+| Migrate the remaining production `// enumeration: gated by TestX` sites across other packages onto `// enumeration: yang <module>/<leaf-path>` and retire `gated by TestX` | `plan/post-release/engineering/spec-yang-enum-gated-marker-migration.md` |
 | Enforce `require` and `refuse` on `software-version/mode` and annotate `softver.go` | `plan/release/fixes/spec-software-version-mode-implements-two-of-four.md` |
 
 ## Review Gate
