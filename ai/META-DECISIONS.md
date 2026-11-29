@@ -302,10 +302,12 @@ rule: it goes in the spec or commit it applies to.
   `// Design:` header links, and again whenever a row is added to it.
 - A spec cites a design page's decision row by its page and the row, never by
   copying the row's text. The spec keeps its own verdict and explanation for
-  the row; the tooling reads the row from the page, compares it with what the
-  spec cites, and reports a citation whose row changed or no longer exists, so
-  a judge reads the row once, on the page. A decision row is quoted in a spec
-  only where the spec's own argument needs its words.
+  the row. The tooling checks only that the spec carries a row for every
+  design page it owes; it does not match citations to decision rows. The
+  design judge reads each page's Design decisions section once, checks that
+  every decision row on it has a verdict, and that each citation still
+  matches the row on the page. A decision row is quoted in a spec only where
+  the spec's own argument needs its words, as a departure does.
 - A spec does not name the files its implementation will change. Files can
   change between the moment a spec is written and the moment it is
   implemented, so a file list in a spec is work done twice and goes stale. The
