@@ -535,9 +535,12 @@ daemon or CLI to resolve a root, and reads no store itself, uses
 and leaves the selector to the `.ci`. Appending `ZE_CONFIG_DIR=` (or any
 spelling of the root) onto `os.Environ()` is refused by
 `TestNoFixtureAppendsAConfigRootOntoTheInheritedEnvironment`: the inherited
-dotted root wins in the child, so seed and start resolved two roots. A storage scenario that never reaches an opener
-(`storage/tree start-refuses-*`, `data-restore-full-resume`,
-`offline-file-without-store`) keeps the memory default.
+dotted root wins in the child, so seed and start resolved two roots.
+`start-refuses-loose-mode` needs a disk tree to change its permissions, and
+`init-from-refused` needs one for its existing-store check. The other two
+startup refusal cases, `start-refuses-blob` and `start-refuses-unfinished-import`,
+prepare a blob or an import intent and keep the memory default.
+`data-restore-full-resume` and `offline-file-without-store` also keep that default.
 <!-- source: internal/test/fixture/daemon_store.go -- requireDaemonRoot, daemonEnvironment, daemonRootEnvironment, daemonOverrides -->
 <!-- source: internal/test/fixture/daemon_store_guard_test.go -- TestNoFixtureAppendsAConfigRootOntoTheInheritedEnvironment -->
 <!-- source: internal/core/env/env.go -- LookupIn, effectiveValues -->
