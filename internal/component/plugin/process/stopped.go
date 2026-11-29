@@ -136,28 +136,98 @@ func (pm *ProcessManager) RecordStopped(name string, stop PluginStop) {
 	pm.recordStoppedLocked(name, stop)
 }
 
-// RestoreStopped holds cfg configured and down with stop again, as it was
-// before a start that a refused reload rolled back: that rollback drops the
-// name from the configured set (UnconfigureProcess) and its stop record, and
-// the start itself replaced the held config with the candidate's (StartMore).
-// The restored record raises doctor-plugin-stopped again, and the held config
-// is what `ze request plugin restart` respawns. It is a no-op when a live
-// process holds the name. Safe for concurrent use.
-func (pm *ProcessManager) RestoreStopped(cfg plugin.PluginConfig, stop PluginStop) {
-	pm.mu.Lock()
-	defer pm.mu.Unlock()
-	if pm.processes[cfg.Name] != nil {
-		return
+// HeldDown is what the manager holds for a plugin configured and down, as a
+// reload found it before starting it again: the held config, the stop record,
+// the respawn supervision (the respawn-limit disable, the restarts in the
+// window, the restarts over the daemon's life) and the plugin's status and
+// queue-depth gauge series. A refused reload's rollback of that start drops
+// all of it (UnconfigureProcess), and the start itself replaced the held
+// config with the candidate's (StartMore); RestoreStopped puts it back. Only
+// ProcessManager.HeldDown builds one.
+type HeldDown struct {
+	config        plugin.PluginConfig
+	stop          PluginStop
+	disabled      bool
+	respawnTimes  []time.Time
+	totalRespawns int
+	series        gaugeSeries
+}
+
+// HeldDown answers the state of name when the manager holds it configured and
+// down: no process runs it, its config is held, and it carries a stop record.
+// false means name is running, not configured, or carries no stop record.
+// Safe for concurrent use.
+func (pm *ProcessManager) HeldDown(name string) (HeldDown, bool) {
+	pm.mu.RLock()
+	defer pm.mu.RUnlock()
+	if pm.processes[name] != nil {
+		return HeldDown{}, false
+	}
+	stop, down := pm.stopped[name]
+	if !down {
+		return HeldDown{}, false
 	}
 	index := slices.IndexFunc(pm.configs, func(held plugin.PluginConfig) bool {
-		return held.Name == cfg.Name
+		return held.Name == name
 	})
 	if index < 0 {
-		pm.configs = append(pm.configs, cfg)
-	} else {
-		pm.configs[index] = cfg
+		return HeldDown{}, false
 	}
-	pm.recordStoppedLocked(cfg.Name, stop)
+	held := HeldDown{
+		config:        pm.configs[index],
+		stop:          stop,
+		disabled:      pm.disabled[name],
+		respawnTimes:  slices.Clone(pm.respawnTimes[name]),
+		totalRespawns: pm.totalRespawns[name],
+	}
+	if pm.pmetrics != nil {
+		pm.statusMu.Lock()
+		held.series = pm.pmetrics.series[name]
+		pm.statusMu.Unlock()
+	}
+	return held, true
+}
+
+// RestoreStopped holds a plugin configured and down again as held recorded
+// it, before a start that a refused reload rolled back: the held config, the
+// stop record, the respawn-limit disable, the respawn history and budget, and
+// the gauge series that existed. The restored record raises
+// doctor-plugin-stopped again, and the held config is what `ze request plugin
+// restart` respawns. It is a no-op when a live process holds the name. Safe
+// for concurrent use.
+func (pm *ProcessManager) RestoreStopped(held HeldDown) {
+	pm.mu.Lock()
+	defer pm.mu.Unlock()
+	name := held.config.Name
+	if pm.processes[name] != nil {
+		return
+	}
+	index := slices.IndexFunc(pm.configs, func(cfg plugin.PluginConfig) bool {
+		return cfg.Name == name
+	})
+	if index < 0 {
+		pm.configs = append(pm.configs, held.config)
+	} else {
+		pm.configs[index] = held.config
+	}
+	delete(pm.disabled, name)
+	if held.disabled {
+		pm.disabled[name] = true
+	}
+	delete(pm.respawnTimes, name)
+	if len(held.respawnTimes) > 0 {
+		pm.respawnTimes[name] = slices.Clone(held.respawnTimes)
+	}
+	delete(pm.totalRespawns, name)
+	if held.totalRespawns > 0 {
+		pm.totalRespawns[name] = held.totalRespawns
+	}
+	if pm.pmetrics != nil {
+		pm.statusMu.Lock()
+		pm.pmetrics.restoreSeries(name, held.series)
+		pm.statusMu.Unlock()
+	}
+	pm.recordStoppedLocked(name, held.stop)
 }
 
 // recordStoppedLocked is RecordStopped for a caller that holds pm.mu.

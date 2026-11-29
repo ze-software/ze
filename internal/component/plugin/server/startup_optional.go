@@ -11,7 +11,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"slices"
 
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/process"
@@ -217,41 +216,60 @@ func startupRegistrationNameFor(cfg plugin.PluginConfig) string {
 // stops ze as before (stopDaemonOnStartupFailure), and a loaded chain it
 // refuses still refuses the config (refuseStartupOnLoadedChain). The line
 // that says ze started without it waits for the boot to succeed
-// (reportOptionalStartupsLeftOut). It answers only a failed rollback, which
-// the phase reports.
+// (reportOptionalStartupsLeftOut).
 //
-// The plugin keeps its configured name and its stop record, so `ze request
-// plugin restart` revives it. The rollback drops its loaded mark
-// (releaseStoppedProcess), so the record it leaves in optionalLeftOut is what
-// keeps a later boot phase from selecting it again (resolveAutoLoadWithReasons).
-// A reload whose config needs it starts it as a required plugin, and a
-// rejected reload holds it down again (holdDownOnReject).
+// It answers cause only when cause is a loaded chain the plugin refuses
+// (registry.ErrLoadedChainRefused): the config cannot be applied as written,
+// so the phase fails at once, as it does for a required plugin. It answers
+// nil for every other failure, and a failed rollback is logged, never
+// returned: an optional-only plugin never fails a boot phase.
+//
+// The plugin keeps its configured name, its stop record and the reason boot
+// recorded for it, so `ze request plugin restart` revives it, `| implied`
+// lists it, and a reload that removes the plugin that loaded it stops
+// reporting it (collectOrphanedDependencies). The rollback drops its loaded
+// mark (releaseStoppedProcess), so the record it leaves in optionalLeftOut is
+// what keeps a later boot phase from selecting it again
+// (resolveAutoLoadWithReasons). A reload whose config needs it starts it as a
+// required plugin, and a rejected reload holds it down again
+// (holdDownOnReject).
 func (s *Server) dropOptionalStartup(ctx context.Context, pm *process.ProcessManager, proc *process.Process, cause error) error {
 	loadedBy, known := s.optionalLoader(proc.Name())
 	if !known {
 		loadedBy = "another plugin"
 	}
+	// Read before the rollback, which clears it with the loaded mark.
+	reason, recorded := s.AutoLoadReasonFor(proc.Name())
 	logger().Error("plugin startup failed", "plugin", proc.Name(), "stage", proc.Stage(), "loaded-by", loadedBy,
 		"error", cause, "code", diagnostic.CodeDoctorPluginStopped)
 	candidateReload := s.unconfigureFailedReloadStart(proc)
-	var rollbackErr error
 	if proc.Stage() >= plugin.StageRunning {
 		// The ready work failed after the handshake, so the process runs
 		// under its supervisor, as a failed replacement does.
 		s.rollbackReplacement(proc)
 	} else if err := s.rollbackStartupProcess(proc); err != nil {
-		rollbackErr = fmt.Errorf("plugin %s: startup rollback: %w", proc.Name(), err)
+		var tb textbuf.Buffer
+		tb.Str("plugin ").Str(proc.Name()).
+			Str(" failed to start and could not be stopped completely, so part of it can still run. ").
+			Str("Correct the failure the error names, then run: ze request plugin restart ").Str(proc.Name())
+		logger().Warn(tb.String(), "plugin", proc.Name(), "error", err, "code", diagnostic.CodeDoctorPluginStopped)
 	}
 	if !candidateReload {
 		pm.RecordStopped(proc.Name(), process.PluginStop{Cause: process.StopHandshakeFailed, Detail: cause.Error()})
 	}
+	if recorded {
+		s.recordAutoLoadReasons([]AutoLoadedEndpoint{{Config: proc.Config(), Reason: reason}})
+	}
 	s.takeBackAPIShares([]string{proc.Name()})
 	s.stopDaemonOnStartupFailure(ctx, proc, cause)
-	s.refuseStartupOnLoadedChain(cause)
 	s.optionalLeftOut = append(s.optionalLeftOut, optionalLeftOut{
 		name: proc.Name(), registration: startupRegistrationName(proc), loadedBy: loadedBy, cause: cause,
 	})
-	return rollbackErr
+	if errors.Is(cause, registry.ErrLoadedChainRefused) {
+		s.refuseStartupOnLoadedChain(cause)
+		return cause
+	}
+	return nil
 }
 
 // dropOrphanedOptionalStartups leaves out every optional-only plugin of procs
@@ -259,7 +277,8 @@ func (s *Server) dropOptionalStartup(ctx context.Context, pm *process.ProcessMan
 // by the ready work (dropped grows as it goes). A plugin left out during the
 // handshakes never let its hard dependents start, so only the ready work
 // leaves a dependent running. Bounded by len(procs): each pass leaves out at
-// least one plugin, or ends.
+// least one plugin, or ends. It answers what dropOptionalStartup answers for
+// each, which is nil: the cause it gives is never a refused chain.
 func (s *Server) dropOrphanedOptionalStartups(
 	ctx context.Context,
 	pm *process.ProcessManager,
@@ -267,7 +286,7 @@ func (s *Server) dropOrphanedOptionalStartups(
 	optionalOnly map[string]bool,
 	dropped map[string]bool,
 ) error {
-	var rollbackErr error
+	var phaseErr error
 	for range procs {
 		progress := false
 		for _, proc := range procs {
@@ -282,7 +301,7 @@ func (s *Server) dropOrphanedOptionalStartups(
 				continue
 			}
 			cause := fmt.Errorf("plugin %s stopped: the plugin it depends on, %s, did not start", proc.Name(), dep)
-			rollbackErr = errors.Join(rollbackErr, s.dropOptionalStartup(ctx, pm, proc, cause))
+			phaseErr = errors.Join(phaseErr, s.dropOptionalStartup(ctx, pm, proc, cause))
 			dropped[startupRegistrationName(proc)] = true
 			progress = true
 		}
@@ -290,7 +309,7 @@ func (s *Server) dropOrphanedOptionalStartups(
 			break
 		}
 	}
-	return rollbackErr
+	return phaseErr
 }
 
 // optionalLoader answers the plugin whose edge loaded name, as boot recorded
@@ -311,12 +330,23 @@ func (s *Server) optionalLoader(name string) (string, bool) {
 
 // reportOptionalStartupsLeftOut logs, once the boot has succeeded, each
 // plugin ze started without (dropOptionalStartup), and the plugin that runs
-// without it. Before that point the boot can still fail, so the line is not
-// written earlier. A plugin restarted since is running again and is not
-// reported, and a plugin whose own failure policy stops ze leaves nothing to
-// report. Only the boot startup goroutine calls it.
+// without it (rootLoader). The boot can still fail until signalStartupComplete
+// has published its result, so the caller MUST call it after
+// signalStartupComplete, and it writes nothing when that result is a refusal
+// (startupErr) or a plugin's own failure policy stops ze (stopCauseClaimed,
+// stopDaemonForPlugin), which can still be on its way when the result is
+// published. A stop an operator orders once the boot has succeeded does not
+// make the line untrue, so it does not hold it back. A plugin restarted since
+// is running again and is not reported. Only the boot startup goroutine calls
+// it.
 func (s *Server) reportOptionalStartupsLeftOut() {
-	if s.stopUnderWay() {
+	if s.stopCauseClaimed.Load() {
+		return
+	}
+	s.lifecycleMu.Lock()
+	refused := s.startupErr != nil
+	s.lifecycleMu.Unlock()
+	if refused {
 		return
 	}
 	pm := s.procManager.Load()
@@ -324,13 +354,35 @@ func (s *Server) reportOptionalStartupsLeftOut() {
 		if pm != nil && pm.GetProcess(left.name) != nil {
 			continue
 		}
+		loader := s.rootLoader(left)
 		var tb textbuf.Buffer
-		tb.Str("ze started without plugin ").Str(left.name).Str(", which did not start: only ").Str(left.loadedBy).
-			Str(" loads it, as an optional dependency, so ").Str(left.loadedBy).Str(" runs without it. ").
+		tb.Str("ze started without plugin ").Str(left.name).Str(", which did not start: only ").Str(loader).
+			Str(" loads it, as an optional dependency, so ").Str(loader).Str(" runs without it. ").
 			Str("Correct the failure the error names, then run: ze request plugin restart ").Str(left.name)
-		logger().Warn(tb.String(), "plugin", left.name, "loaded-by", left.loadedBy, "error", left.cause,
+		logger().Warn(tb.String(), "plugin", left.name, "loaded-by", loader, "error", left.cause,
 			"code", diagnostic.CodeDoctorPluginStopped)
 	}
+}
+
+// rootLoader answers the plugin that runs without left: the plugin whose edge
+// loaded it or, when boot left that plugin out too (a hard dependency of an
+// optional-only plugin, as interface is of connected), the plugin that loaded
+// that one, up to the first loader boot did not leave out. Bounded by the
+// plugins left out: each step moves to another one, and a cycle ends there.
+func (s *Server) rootLoader(left optionalLeftOut) string {
+	byRegistration := make(map[string]optionalLeftOut, len(s.optionalLeftOut))
+	for _, other := range s.optionalLeftOut {
+		byRegistration[other.registration] = other
+	}
+	loader := left.loadedBy
+	for range s.optionalLeftOut {
+		next, leftOut := byRegistration[loader]
+		if !leftOut {
+			return loader
+		}
+		loader = next.loadedBy
+	}
+	return loader
 }
 
 // configuredDownEndpoint answers the config entry of name when the config
@@ -364,23 +416,33 @@ func (s *Server) configuredDownEndpoint(pm *process.ProcessManager, name string)
 	return plugin.PluginConfig{}, false
 }
 
-// heldDownPlugin is a plugin a reload starts while the running state holds it
-// configured and down: the config it is held with and its stop record.
+// heldDownPlugin is a plugin the running state holds configured and down when
+// a reload begins: what the process manager holds for it (process.HeldDown),
+// the auto-load reason recorded for it, and whether the reload started it.
 type heldDownPlugin struct {
-	config plugin.PluginConfig
-	stop   process.PluginStop
+	held           process.HeldDown
+	reason         AutoLoadReason
+	reasonRecorded bool
+	started        bool
 }
 
 // holdDownOnReject records, under the reload scope ctx carries, every plugin
 // of plugins that the process manager holds configured and down with a stop
 // record (one the boot left out, dropOptionalStartup, or one whose recovery
-// failed). A reload treats such a plugin like any plugin that is not loaded:
-// the rollback dropped its loaded mark (releaseStoppedProcess), so a config
-// that needs it starts it, as a required plugin. When the scope is rejected,
-// restoreHeldDown holds it down again. It MUST be called before the start
-// spawns, because StartMore replaces the held config with the candidate's.
-// Outside a reload scope it records nothing: a recovery restores what ran.
-func (s *Server) holdDownOnReject(ctx context.Context, plugins []plugin.PluginConfig) {
+// failed), as the running state holds it. A reload treats such a plugin like
+// any plugin that is not loaded: the rollback dropped its loaded mark
+// (releaseStoppedProcess), so a config that needs it starts it, as a required
+// plugin. When the scope is rejected, restoreHeldDown holds each one the
+// reload started down again. Outside a reload scope it records nothing: a
+// recovery restores what ran.
+//
+// The reload calls it twice. Before it records any reason (reloadConfig), over
+// every configured plugin with started false: the reload records the
+// candidate's reasons before it starts a plugin, so only then is the reason
+// the running state's. Then before the start spawns (startAutoLoaded), over
+// the plugins it starts with started true, because StartMore replaces the
+// held config with the candidate's. The first record of a name is kept.
+func (s *Server) holdDownOnReject(ctx context.Context, plugins []plugin.PluginConfig, started bool) {
 	scope, _ := ctx.Value(reloadAcceptanceKey{}).(*reloadAcceptance)
 	if scope == nil {
 		return
@@ -389,21 +451,14 @@ func (s *Server) holdDownOnReject(ctx context.Context, plugins []plugin.PluginCo
 	if pm == nil {
 		return
 	}
-	configured := pm.ConfiguredConfigs()
 	held := make(map[string]heldDownPlugin)
 	for _, cfg := range plugins {
-		if pm.GetProcess(cfg.Name) != nil {
-			continue
-		}
-		stop, down := pm.Stopped(cfg.Name)
+		snapshot, down := pm.HeldDown(cfg.Name)
 		if !down {
 			continue
 		}
-		index := slices.IndexFunc(configured, func(c plugin.PluginConfig) bool { return c.Name == cfg.Name })
-		if index < 0 {
-			continue
-		}
-		held[cfg.Name] = heldDownPlugin{config: configured[index], stop: stop}
+		reason, recorded := s.AutoLoadReasonFor(cfg.Name)
+		held[cfg.Name] = heldDownPlugin{held: snapshot, reason: reason, reasonRecorded: recorded, started: started}
 	}
 	if len(held) == 0 {
 		return
@@ -418,23 +473,30 @@ func (s *Server) holdDownOnReject(ctx context.Context, plugins []plugin.PluginCo
 		names = make(map[string]heldDownPlugin, len(held))
 		s.heldDownOnReject[scope] = names
 	}
-	for name := range held {
+	for name, entry := range held {
 		// The first record of a scope is the state the running config held.
-		if _, recorded := names[name]; recorded {
+		if first, recorded := names[name]; recorded {
+			first.started = first.started || started
+			names[name] = first
 			continue
 		}
-		names[name] = held[name]
+		names[name] = entry
 	}
 }
 
 // restoreHeldDown ends scope's holdDownOnReject record. An accepted scope
-// keeps what the reload started. A rejected one holds each recorded plugin
-// configured and down again, with the config and the stop record it had: the
-// rollback of a failed reload start drops both, so without this `ze doctor`
-// stops reporting the plugin and `ze request plugin restart` no longer knows
-// it. One the reload started that still runs is stopped first: the stop of a
-// refused reload's starts (autoStopStartedPlugins) passes over an endpoint the
-// config holds, and the running state had it down. The caller MUST NOT hold
+// keeps what the reload started, and so does a rejected scope a newer
+// accepted one settles (reloadAcceptance.finishWithLock): the accepted tree
+// was built on it. A rejected one holds each recorded plugin the reload
+// started configured and down again, as the running state held it
+// (process.ProcessManager.RestoreStopped), with the reason recorded for it:
+// the rollback of a reload start drops the config, the stop record, the
+// respawn state, the gauge series and the reason, so without this `ze doctor`
+// stops reporting the plugin, `ze request plugin restart` no longer knows it,
+// and a reload that removes the plugin that loaded it never stops it. One the
+// reload started that still runs is stopped first: the stop of a refused
+// reload's starts (autoStopStartedPlugins) passes over an endpoint the config
+// holds, and the running state had it down. The caller MUST NOT hold
 // removalMu.
 func (s *Server) restoreHeldDown(scope *reloadAcceptance, accepted bool) {
 	s.removalMu.Lock()
@@ -449,9 +511,16 @@ func (s *Server) restoreHeldDown(scope *reloadAcceptance, accepted bool) {
 		return
 	}
 	for name, entry := range held {
+		if !entry.started {
+			continue
+		}
 		if proc := pm.GetProcess(name); proc != nil {
 			s.rollbackReplacement(proc)
 		}
-		pm.RestoreStopped(entry.config, entry.stop)
+		pm.RestoreStopped(entry.held)
+		s.clearAutoLoadReason(name)
+		if entry.reasonRecorded {
+			s.recordAutoLoadReasons([]AutoLoadedEndpoint{{Config: plugin.PluginConfig{Name: name}, Reason: entry.reason}})
+		}
 	}
 }

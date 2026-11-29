@@ -127,9 +127,15 @@ declares another schema is refused at Stage 1 (`refuseChangedSchema`, the
   `startup_optional.go`, `process-protocol.md` "Tier-Ordered Startup"). Do not
   widen it to a plugin the config names. Its rollback drops its loaded mark,
   so a later boot phase is kept from starting it again only by the record of
-  what boot left out (`leftOutRegistrations`). A reload that needs it starts
-  it as a required plugin, and a reload refused then holds it down again with
-  its stop record and restart handle (`holdDownOnReject`, `restoreHeldDown`).
+  what boot left out (`leftOutRegistrations`); the rollback also clears its
+  auto-load reason, which the drop records again, or the plugin that loaded
+  it can never orphan-stop it. A loaded chain it refuses still fails the
+  phase, and the "ze started without" line waits for `signalStartupComplete`.
+  A reload that needs it starts it as a required plugin, and a reload refused
+  then holds it down again as the running state held it, reason, respawn
+  state and gauge series included (`holdDownOnReject`, `restoreHeldDown`,
+  `ProcessManager.HeldDown`); a newer accepted reload ends an older scope's
+  record as accepted (`finishWithLock`).
 - **A command declared to one reader only.** `Registration.Commands` and the
   `sdk.Registration` a runner passes to `p.Run` must agree, or the catalog and
   the daemon differ (`plugin-system.md`, "The process boundary").

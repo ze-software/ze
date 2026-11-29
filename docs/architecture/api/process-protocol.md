@@ -924,10 +924,17 @@ external-session rejection.
 The command handler passes the resolved peer's stable owner to the dry-run
 adapter. A missing or removed owner is refused; a same-address sibling cannot
 supply its policy, session facts or role in the requested peer's place.
-With `final reject`, dry-run preserves explicit withdrawals: a pure withdrawal
-reports `accept`, while a mixed UPDATE reports `modify` and renders only the
-surviving withdrawal sections. Execution failures and teardown remain `reject`
-with no resulting text.
+On export, with `final reject`, dry-run preserves explicit withdrawals: a pure
+withdrawal reports `accept`, while a mixed UPDATE reports `modify` and renders
+only the surviving withdrawal sections; an execution failure remains `reject`
+with no resulting text. On import, every denial but a teardown (a rejecting
+final, a member's reject under `final accept`, an execution failure) shows
+what the live path delivers: a pure withdrawal reports `accept`, and any
+UPDATE that announces a route reports `withdraw` and renders the withdrawal
+of every route it names, explicit withdrawals included, as one or two UPDATEs
+(`dryRunImportDenial`), because the rejected UPDATE replaced the version the
+peer sent earlier (RFC 4271 Section 9). Teardown remains `reject` with no
+resulting text in both directions.
 An unresolved remote AS instead produces `action: "undetermined"` and a `reason`
 to wait for establishment and repeat `show policy test`. It executes no filters,
 even with an override, and returns no trace, input text or resulting route.
@@ -1568,7 +1575,11 @@ coordinator of its own, so its failure aborts no sibling. The ready work after
 the handshake (`ProcessGenerationReady`) is part of its start, so a failure
 there leaves it out the same way. A plugin left out is rolled back and keeps
 its configured name and a stop record under `doctor-plugin-stopped`, which
-`ze doctor` reports. The rollback drops its loaded mark, so the record of what
+`ze doctor` reports, and the reason boot recorded for it, so `| implied` still
+lists it and a reload that removes the plugin that loaded it stops reporting
+it and drops it from the configured set, as it does any orphaned dependency.
+A failed rollback is logged and never fails the phase. The rollback drops its
+loaded mark, so the record of what
 boot left out is what keeps a later boot phase from selecting it again: phase
 3 can reach it through another optional edge, and a second start would add an
 API readiness share already settled, holding the peers for the API timeout.
@@ -1579,11 +1590,14 @@ API readiness count is taken back once, and only if it never signaled: one
 that signaled before it failed keeps its counted share, and a phase that fails
 afterwards takes back only the shares still unsettled
 (`startup_api_count.go`). The log names it `plugin startup failed` when it
-fails, and only once the boot has succeeded says that ze started without it,
-naming the plugin that runs without it and the fix, `ze request plugin restart
+fails. Only once the boot has succeeded, after the completion step that can
+still refuse it has published a clean start, does the log say that ze started
+without it, naming the plugin that runs without it (the first loader up the
+chain that boot did not leave out too) and the fix, `ze request plugin restart
 <name>` after the failure is corrected. The plugin's own declaration still
-decides: a `fatal` failure policy, a respawn disagreement or a loaded filter
-chain it refuses stops ze as for any plugin.
+decides: a `fatal` failure policy or a respawn disagreement stops ze as for
+any plugin, and a loaded filter chain it refuses fails the phase that met it
+and the boot, as for any plugin.
 
 A reload and a compensation keep every plugin required, so a reload that
 cannot be served stays refused (`plan/records/ruling-ze-always-starts.md`). A
@@ -1594,19 +1608,25 @@ that is not loaded and starts it as a required plugin. If that start fails,
 the reload is refused and the running config keeps serving: the reload starts
 its plugins before the plugins' verify and apply transaction and before it
 stops anything, so what it started is stopped again and nothing that was
-running stops. The plugin is then held down again with the configured name and
-stop record it had, so `ze doctor` still reports it and `ze request plugin
-restart <name>` still starts it, which the rollback of the failed start alone
-would have erased. The configured-name check that keeps a reload from starting
+running stops. The plugin is then held down again as the running state held
+it when the reload began: the configured name, the stop record, the
+respawn-limit disable and restart budget, the `ze_plugin_status` and queue
+depth series, and the auto-load reason. So `ze doctor` still reports it and
+`ze request plugin restart <name>` still starts it, which the rollback of the
+failed start alone would have erased. The same holds when its start succeeds
+and a later step refuses the reload. A newer reload that is accepted keeps
+what an older rejected reload started, whichever was settled first: the
+accepted config was built on the older one. The configured-name check that keeps a reload from starting
 a second instance of an endpoint the config holds passes over one that is
 down, so an endpoint dependency resolution added beside a written one
 (`PluginConfig.Implied`), left out at boot, starts the same way. The same holds
 for any plugin a rollback left configured and down with a stop record.
-<!-- source: internal/component/plugin/server/startup_optional.go -- optionalOnlyStartups, requiredRoots, requiredClosure, dropOptionalStartup, dropOrphanedOptionalStartups, reportOptionalStartupsLeftOut, configuredDownEndpoint, holdDownOnReject, restoreHeldDown -->
+<!-- source: internal/component/plugin/server/startup_optional.go -- optionalOnlyStartups, requiredRoots, requiredClosure, dropOptionalStartup, dropOrphanedOptionalStartups, reportOptionalStartupsLeftOut, rootLoader, configuredDownEndpoint, holdDownOnReject, restoreHeldDown -->
+<!-- source: internal/component/plugin/server/reload_tx.go -- finishWithLock -->
 <!-- test: test/plugin/optional-dependency-boot-failure.ci -->
 <!-- test: test/plugin/optional-dependency-boot-failure-written-block.ci -->
 <!-- source: internal/component/plugin/server/startup_autoload.go -- resolveAutoLoadWithReasons, startAutoLoaded -->
-<!-- source: internal/component/plugin/process/stopped.go -- RestoreStopped -->
+<!-- source: internal/component/plugin/process/stopped.go -- HeldDown, RestoreStopped -->
 <!-- source: internal/component/plugin/server/startup_api_count.go -- signalAPIReady, takeBackAPIShares -->
 <!-- source: internal/component/plugin/server/startup.go -- runPluginPhaseWithin, runTierHandshake -->
 <!-- source: internal/component/plugin/server/reload_dataplane_writer.go -- selectReloadAutoLoadWithReasons -->
@@ -2281,10 +2301,14 @@ handler calls `show.Enrich()` (mode "detail") or `show.EnrichBrief()` (mode "bri
 
 **filter-update:** Engine sends a batch of routes to a plugin's filters, and
 the plugin answers one verdict per route, in request order: accept, reject,
-modify (sets, or a raw rewrite), or withdraw. A reject only
-stops the route, so a version the peer already holds stays; a withdraw removes
-it: on import the route is treated as withdrawn by the peer that sent it, on
-export it is withdrawn toward the destination. Every route of the UPDATE is
+modify (sets, or a raw rewrite), or withdraw. On export a reject only
+stops the route, so a version the destination already holds stays, and a
+withdraw removes it: the route is withdrawn toward the destination. On import
+both remove the version the peer sent earlier, because the rejected UPDATE
+replaced it in Adj-RIB-In (RFC 4271 Section 9): the route is treated as
+withdrawn by the peer that sent it. They differ only on an `rs-client true`
+source, where a reject also keeps the pre-policy UPDATE on the
+`update-filtered` rail (RFC 7947 Section 2.1). Every route of the UPDATE is
 withdrawn, as two UPDATEs when its MP_REACH_NLRI and MP_UNREACH_NLRI name two
 families. A withdraw carries no sets. Each route names its filter so
 the plugin can dispatch to the correct handler. The worker takes the routes

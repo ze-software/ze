@@ -184,6 +184,12 @@ func (a *reloadAcceptance) finishWithLock(accepted, acquire bool) (result error)
 		rejected := prior.finished && !prior.accepted
 		prior.mu.Unlock()
 		result = errors.Join(result, prior.completeBatches(ctx, true))
+		// This accepted tree was built on prior's, so what prior started
+		// while the running state held it down is kept, whether prior was
+		// rejected before this acceptance or is rejected after it: its
+		// held-down record ends here as accepted. It only drops the record
+		// under removalMu, which is why this branch needs no txLock.
+		a.server.restoreHeldDown(prior, true)
 		if rejected {
 			prior.complete(false)
 		}

@@ -445,6 +445,12 @@ func (s *Server) reloadConfig(ctx context.Context, newTree map[string]any, candi
 	}
 
 	logger().InfoContext(ctx, "config reload started")
+	// Every plugin the running state holds down is recorded as it is now,
+	// before this reload records any auto-load reason, so a rejected scope
+	// restores the running state's reason with the rest (holdDownOnReject).
+	if pm := s.procManager.Load(); pm != nil {
+		s.holdDownOnReject(ctx, pm.ConfiguredConfigs(), false)
+	}
 
 	// The running config, less the peers `create bgp peer` built that the
 	// candidate does not declare: the candidate was read from a file they are

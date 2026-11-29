@@ -208,8 +208,8 @@ func (s *Server) runPluginStartup() {
 			logger().Error("auto-load family plugin startup failed", "error", err)
 			s.takeBackAPIShares(configNames(autoLoadFamilies))
 			// A failed family phase records no startup failure: ze runs on.
-			s.reportOptionalStartupsLeftOut()
 			s.signalStartupComplete()
+			s.reportOptionalStartupsLeftOut()
 			return
 		}
 	}
@@ -226,9 +226,11 @@ func (s *Server) runPluginStartup() {
 		}
 	}
 
-	// Signal that all plugin phases are complete
-	s.reportOptionalStartupsLeftOut()
+	// Signal that all plugin phases are complete. The completion step can
+	// still refuse the boot, so the plugins ze started without are reported
+	// after it, once its result is published.
 	s.signalStartupComplete()
+	s.reportOptionalStartupsLeftOut()
 }
 
 // refuseBootAutoLoad ends startup because the auto-load set for trigger (the

@@ -81,6 +81,52 @@ type pluginMetrics struct {
 	slow              metrics.CounterVec // ze_plugin_delivery_slow_batches_total: batches over DeliverySlowThreshold
 	queueDepth        metrics.GaugeVec   // ze_plugin_delivery_queue_depth: current queued event count per plugin
 	backpressureWaits metrics.CounterVec // ze_plugin_delivery_backpressure_waits_total: producer waits at queue ceiling
+
+	// series holds, per plugin, the value last set on its status and
+	// queue-depth gauges while deletePluginStatusLabel has not removed them.
+	// A GaugeVec offers no read, so the manager keeps the value it sets:
+	// HeldDown reads it and RestoreStopped puts a held-down plugin's series
+	// back after a refused reload's rollback deleted them. Protected by
+	// ProcessManager.statusMu.
+	series map[string]gaugeSeries
+}
+
+// gaugeSeries is the value last set on one plugin's per-plugin gauges. A
+// false has field is a series that does not exist: never set, or deleted.
+type gaugeSeries struct {
+	status        float64
+	hasStatus     bool
+	queueDepth    float64
+	hasQueueDepth bool
+}
+
+// setStatus sets the status gauge of name and keeps the value. The caller
+// MUST hold ProcessManager.statusMu.
+func (m *pluginMetrics) setStatus(name string, value float64) {
+	m.status.With(name).Set(value)
+	held := m.series[name]
+	held.status, held.hasStatus = value, true
+	m.series[name] = held
+}
+
+// setQueueDepth sets the queue-depth gauge of name and keeps the value. The
+// caller MUST hold ProcessManager.statusMu.
+func (m *pluginMetrics) setQueueDepth(name string, value float64) {
+	m.queueDepth.With(name).Set(value)
+	held := m.series[name]
+	held.queueDepth, held.hasQueueDepth = value, true
+	m.series[name] = held
+}
+
+// restoreSeries sets again each gauge series of name that held records as
+// existing. The caller MUST hold ProcessManager.statusMu.
+func (m *pluginMetrics) restoreSeries(name string, held gaugeSeries) {
+	if held.hasStatus {
+		m.setStatus(name, held.status)
+	}
+	if held.hasQueueDepth {
+		m.setQueueDepth(name, held.queueDepth)
+	}
 }
 
 // ProcessManager manages multiple external processes.
@@ -180,6 +226,7 @@ func (pm *ProcessManager) SetMetricsRegistry(reg metrics.Registry) {
 		slow:              reg.CounterVec("ze_plugin_delivery_slow_batches_total", "Event batches that took over 500ms to deliver to the plugin", []string{reportSourcePlugin}),
 		queueDepth:        reg.GaugeVec("ze_plugin_delivery_queue_depth", "Current number of events queued for delivery to the plugin", []string{reportSourcePlugin}),
 		backpressureWaits: reg.CounterVec("ze_plugin_delivery_backpressure_waits_total", "Producer waits when the plugin event delivery queue reached its ceiling", []string{reportSourcePlugin}),
+		series:            make(map[string]gaugeSeries),
 	}
 }
 
@@ -204,7 +251,7 @@ func (pm *ProcessManager) wireMetrics(proc *Process) {
 			if proc.metricHooks.Load() != hooks {
 				return
 			}
-			m.status.With(name).Set(float64(stage))
+			m.setStatus(name, float64(stage))
 		},
 		delivered: func() {
 			m.delivered.With(name).Inc()
@@ -221,7 +268,7 @@ func (pm *ProcessManager) wireMetrics(proc *Process) {
 			if proc.metricHooks.Load() != hooks {
 				return
 			}
-			m.queueDepth.With(name).Set(float64(depth))
+			m.setQueueDepth(name, float64(depth))
 		},
 		deliveryBackpressure: func() {
 			m.backpressureWaits.With(name).Inc()
@@ -1096,6 +1143,7 @@ func (pm *ProcessManager) deletePluginStatusLabel(name string) {
 	defer pm.statusMu.Unlock()
 	pm.pmetrics.status.Delete(name)
 	pm.pmetrics.queueDepth.Delete(name)
+	delete(pm.pmetrics.series, name)
 }
 
 // DrainEventDelivery joins application of prior events and each live process's
