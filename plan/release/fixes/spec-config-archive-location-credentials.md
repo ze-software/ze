@@ -13,7 +13,7 @@
 | Handoff | - |
 | Design tier | strongest tier |
 | Implementation tier | development tier |
-| Updated | 2026-11-28 |
+| Updated | 2026-11-29 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
@@ -39,8 +39,10 @@ a legacy invalid archive entry is isolated at `ze start` under the 2026-11-26
 "Ze always starts" ruling rather than blocking boot. On such an upgrade, back up the configuration the daemon actually runs, omit the rejected archive block, and name the omission in the operator diagnostic. Preserve the original file or stored input for repair.
 
 VyOS fixed the same class in T6304 (`575f265da` in
-`~/Code/github.com/vyos/vyos-1x`): a structured archive location with separate
-credentials.
+`~/Code/github.com/vyos/vyos-1x`): a structured archive location with the
+credentials in their own `username` and `password` leaves, nested under an
+`authentication` node rather than flat (`docs/guide/config-archive.md`,
+`## Facts`, the VyOS T6304 row).
 
 ## Required Reading
 
@@ -60,6 +62,13 @@ credentials.
 - [ ] `docs/guide/config-archive.md` - archive fields, location schemes, redirect refusal, validation rules, and doctor probes
   → Decision: `archiveClient` follows no redirects (same host included), so setting Basic auth on requests sent through `archiveClient` ensures credentials never leave the configured URL.
   → Constraint: the guide currently documents remote `http://host/path` and URL-embedded credentials; this spec departs from those two documented rules and updates the guide in the same change.
+- [ ] `docs/guide/config-archive.md` `## Facts` - three verified facts the design rests on
+  → Decision: Go's `net/http` client turns URL userinfo into `Authorization: Basic` (`client.go` `send`), so today's userinfo `location` already sends Basic auth, and `req.SetBasicAuth` from the new leaves puts the identical header on the wire (Facts, the Go net/http row).
+  → Constraint: VyOS T6304 nests `username` and `password` under an `authentication` node and requires `username` there; it is not an example of flat leaves, so the flat layout rests on Thomas's C-1 choice alone (Facts, the VyOS T6304 row).
+  → Constraint: from Go 1.27, which `go.mod` pins (`go 1.27.4`), `crypto/x509` honours `SSL_CERT_FILE` on macOS too, so a macOS run is no reason by itself to avoid a TLS receiver in the `.ci` (Facts, the crypto/x509 row; R-2).
+- [ ] `rfc/short/rfc7617.md` - the Basic scheme the uploader speaks, with requirement rows
+  → Decision: the client refuses, at verify, a `username` holding a colon (`RFC7617-2-5`) and a `username` or `password` holding a control character (`RFC7617-2-4`): the RFC 5234 `CTL` set, `%x00-1F` and `%x7F`, and the C1 controls, U+0080-U+009F. Erratum 9174, which would limit the rule to `CTL`, is Reported, not Verified, and the published text can be read to include the Unicode controls, so refusing both sets meets both readings (the summary's Errata row).
+  → Constraint: Basic sends the password in clear and SHOULD NOT protect sensitive information without HTTPS (`RFC7617-4-1`), which is the RFC ground for refusing remote plain `http://`.
 - [ ] `docs/architecture/config/yang-config-design.md` - `ze:sensitive`, `$9$` encoding on persistence/dump/gNMI, `/* SECRET-DATA */` masking on CLI/web display, `ValidateCustomSections`
   → Decision: `decodeSecretLeaf` decodes `$9$` before `ValidateLeafValue` and stores plaintext in `Tree`; `EncodeSecrets` writes `$9$` for `Serialize`/`SerializeSet`/`gNMI Get`; `MaskSecrets` writes `/* SECRET-DATA */` for `ze config show`, SSH `show`, and web config views.
   → Constraint: never mark `location` sensitive (`SensitiveKeys` collects sensitive leaves by name); `password` is already a sensitive leaf name across Ze (`ze-bgp-conf.yang`, `ze-iface-conf.yang`, `ze-container-conf.yang`, `ze-ipsec-conf.yang`), and `redact.Command` already redacts the token following `password`.
@@ -89,6 +98,8 @@ credentials.
 - [ ] `internal/component/config/schema.go`, `secret_text.go`, `mask.go`, `parser.go` - `SensitiveKeys` keys by leaf name; `decodeSecretLeaf` decodes `$9$` into `Tree` before `ValidateLeafValue`; `EncodeSecrets` encodes `ze:sensitive` leaves as `$9$` for `Serialize`/`SerializeSet`/`gNMI Get`; `MaskSecrets` replaces `ze:sensitive` leaves with `/* SECRET-DATA */` for CLI/web display; `RejectMaskedSecretLeaves` refuses `/* SECRET-DATA */` on write.
 - [ ] `internal/core/redact/redact.go` - `redact.URL` replaces the whole userinfo (including bare tokens) with `<redacted>` and fails closed on parse errors; `redact.Command` already treats `password` as a credential keyword.
 - [ ] `docs/guide/config-archive.md` - documents `http://host/path` as a valid scheme without a loopback restriction (line 47), documents `location` validation as scheme-only (line 79), and mentions URLs with embedded credentials (lines 82-83).
+- [ ] `internal/component/config/yang/validator.go` - `speakConstraintMessage` rewrites a YANG `pattern` refusal as `invalid value "<value>"` plus its `error-message`, so a `pattern` on a leaf quotes the refused value; on `password` that would print the plaintext.
+- [ ] `internal/component/config/validators_register.go` - `RegisterValidators` registers `archive-location` and `archive-timeout` (`yang.CustomValidator` with `ValidateFn(path, value)`); no validator exists for a credential leaf.
 
 **Behavior to preserve:**
 - `file://` locations and `https://` locations without userinfo keep working identically (including `commit-revisions` pruning on `file://` and redirect refusal on `https://`).
@@ -99,6 +110,7 @@ credentials.
 
 **Behavior to change:**
 - Add `username` and `password` (`ze:sensitive`) leaves under `system archive <name>`.
+- Refuse at verify a `username` holding a colon (`RFC7617-2-5`) and a `username` or `password` holding a control character, `%x00-1F`, `%x7F` or a C1 control U+0080-U+009F (`RFC7617-2-4`), through two new `ze:validate` validators, `archive-username` and `archive-password`, registered in `validators_register.go` beside `archive-location`. A `ze:validate` rather than a YANG `pattern`, because a `pattern` refusal quotes the refused value (`speakConstraintMessage`) and the password refusal must never print the password. A colon in the password stays accepted: only the first colon separates the two (RFC 7617 Section 2).
 - Refuse any `location` carrying userinfo (`parsed.User != nil`, including bare-token userinfo) in `ValidateArchiveLocation`, redacting the URL and naming `username` and `password` as the fix.
 - Refuse any `https://` location with an empty host and any `http://` location whose parsed hostname is not in `loopbackFetchHosts` (`127.0.0.1`, `::1`, `localhost`) in `ValidateArchiveLocation`, naming `https://` and the loopback hosts.
 - Validate non-empty `location` in `ExtractConfigs` and `archiveToLocation`/`ToHTTP` as defense-in-depth, and set `Authorization: Basic` on the `archiveClient` request in `ToHTTP` when `Username` or `Password` is non-empty.
@@ -151,6 +163,7 @@ credentials.
 | `docs/architecture/api/architecture.md` | Design decisions | decision of 2026-11-23 | "One display shows every registered default beside what the operator wrote, the defaults a written list replaced, and the line that produced each effective entry" | agrees | The change adds no bus defaults or implied entries to the configuration. |
 | `docs/architecture/api/process-protocol.md` | Design decisions | decision of 2026-11-23 | "Every engine operation names the message it carries or `none` with a reason, and a plugin identity is authorized by a profile compiled from its filter" | agrees | The existing config archive event retains its existing operation identity and profile checks. |
 | `docs/architecture/api/process-protocol.md` | Design decisions | decision of 2026-11-25 | "Engine-to-plugin event delivery never drops events on queue overflow; endpoints expect every subscribed network event losslessly" | agrees | Supply the successfully delivered bytes to the existing event emitter. Preserve the existing bus delivery and queue semantics. |
+| `docs/architecture/api/process-protocol.md` | Design decisions | decision of 2026-11-28 | "At boot, a plugin that only an optional dependency edge loads (one the config does not name) is dropped when it fails, and ze starts without it under `doctor-plugin-stopped`; a written block, a hard dependency, a `fatal` policy and every reload stay fail-closed" | agrees | The archive is a config component, not a plugin (`archive/register.go` registers doctor checks and codes only), so the change adds no plugin, dependency edge or failure policy. An invalid legacy archive entry is isolated at start as a registered service block, under the 2026-11-26 rule, not as a plugin dropped from a startup tier. A reload that holds an invalid archive entry stays refused, matching the fail-closed reload. |
 | `docs/architecture/pki/tls-listeners.md` | Design decisions | decision of 2026-11-23 | "The looking glass may serve plain HTTP, because what it publishes is public, and one looking glass serves HTTP and HTTPS at the same time. Thomas's words, as voice-transcribed: "We should allow the looking glass to be HTTP. The information is public." and "We should be able to serve on both HTTP and HTTPS, not either." Asked where the choice lives and what happens to `ze.looking-glass.tls`, he answered "1a 2a": the choice is the `tls` leaf of each `server` entry, default true, and the environment variable is removed. The no-store rule applies to each entry: an entry that left `tls` unset serves HTTP with a warning on a daemon with no `database/` store and no named certificate, an entry that says `tls true` there is refused at start and at reload, and a reload does what a restart with the same config does" | agrees | This ruling applies to the public looking glass. Archive receivers can hold the complete router configuration and remote receivers require HTTPS. |
 | `docs/architecture/pki/tls-listeners.md` | Design decisions | decision of 2026-11-23 | "The web and looking glass use the shared `listenerTLSMaterial` precedence. The approved Fleet reload design shares `managedCertificate` with startup because the daemon authority issues its unnamed leaf." | agrees | No web, looking glass or fleet certificate selection is involved in constructing an outgoing archive request. |
 | `docs/architecture/pki/tls-listeners.md` | Design decisions | decision of 2026-11-26 | "A certificate that cannot be presented never stops ze from starting. A web server whose certificate name does not resolve is not started. The looking glass is judged one `server` entry at a time: an entry that says `tls true` with no certificate to present stays down, every entry that asks for TLS stays down when the named certificate does not resolve, and the other entries serve. Each is reported with its fix by an error line in the log under a doctor code and by `ze doctor`. A reload whose config cannot be served stays refused. This supersedes the start half of the row of 2026-11-23 above, which says a `tls true` entry "is refused at start": at start that entry stays down and the others serve, and at reload the config is still refused. Thomas's words, as voice-transcribed: "we should never not start ze as if we can not bring networking we can not fix things like web cert and the like so the only good answer is to disable the service badly configured and not start it"; "reload stay refused"; "Should only that endpoint stay down while the others serve: yes"" | agrees | Archive entries apply endpoint isolation at boot. Each rejected name receives its own diagnostic while healthy siblings stay available. Strict reload still refuses an invalid candidate. |
@@ -178,6 +191,8 @@ credentials.
 | `docs/guide/config-archive.md` | Multiple destinations | Published manual archive examples under the local and central destinations | "Manual archive to either destination via `ze config archive local edge-01.conf` or `ze config archive central edge-01.conf`." | departs | Publish the name-only invocations for the same two destinations, `ze config archive local` and `ze config archive central`. The daemon owns the configuration source. |
 | `docs/guide/config-archive.md` | HTTP receiver | the operator contract for the body sent by `ToHTTP` | "The body is the raw config file content." | departs | A receiver gets the restorable configuration in its source format with sensitive leaves encoded. If Ze started with a rejected archive block, every healthy destination gets the running configuration with that block omitted and the operator sees its name. A file supplied with a plaintext password therefore has different bytes on delivery. The guide will describe the same payload for local files and archive events. |
 | `docs/guide/config-archive.md` | Validation | the `// Design:` page of `internal/component/config/validators_archive.go`, `archive/archive.go`; modified by this spec | "Its scheme is not `file`, `http` or `https`, or it has no scheme" | departs | Under `Validation`, `location` is currently documented as refused only on scheme errors, with URL-embedded credentials implied by "never echoes the password of a URL with credentials in it"; this spec also refuses userinfo in `location` (directing operators to `username` and `password`) and non-loopback `http://`, and updates `docs/guide/config-archive.md` in the same change. |
+| `docs/guide/config-archive.md` | Facts | added by this spec: the facts the design rests on | "Go's HTTP client sends the userinfo of a request URL as HTTP Basic authentication" | agrees | Today's userinfo `location` already puts a Basic header on the wire, so moving the credential to `req.SetBasicAuth` changes nothing a receiver sees. The VyOS T6304 row shows nested credentials, so the flat layout rests on C-1 alone, and the crypto/x509 row corrects R-2: from Go 1.27 macOS honours `SSL_CERT_FILE`. |
+| `rfc/short/rfc7617.md` | Compliance Checklist | the RFC the uploader speaks, added by this spec | "Furthermore, a user-id containing a colon character is invalid" | agrees | `archive-username` refuses a colon (`RFC7617-2-5`), both validators refuse `%x00-1F`, `%x7F` and the C1 controls U+0080-U+009F (`RFC7617-2-4`, under both readings of the summary's Errata row), and the remote plain-`http://` refusal applies `RFC7617-4-1`. The two `{gap}` rows close when the tagged tests land. |
 | `docs/guide/config-archive.md` | Location Schemes | the `// Design:` page of `internal/component/config/archive/archive.go`; modified by this spec | "An HTTP or HTTPS upload follows no redirect, to the same host included. The upload carries the whole config with its reversible `$9$` secrets, so it goes only to the location the config names, never to one a server answers with." | agrees | `ToHTTP` attaches Basic auth from `username`/`password` only to requests sent by `archiveClient` (`refuseArchiveRedirect`), so neither the config body nor the `Authorization` header is ever sent to a redirect target. |
 | `docs/architecture/config/yang-config-design.md` | Extensions: `ze-extensions.yang` | added: governs `ze:sensitive` behavior | "Leaf holds sensitive data. Display obfuscates it with JunOS-compatible `$9$` encoding, which `ze secret decode` reverses offline" | agrees | `system archive <name> password` uses `ze:sensitive`, so every parser decodes `$9$`, persistence/dump/gNMI write `$9$`, and CLI/web display views mask it with `/* SECRET-DATA */`. |
 | `docs/architecture/core-design.md` | Design decisions | decision of 2026-11-23 | "A commit fails when it configures a feature that programs only the Linux kernel, or that reads only what the Linux kernel sees of the traffic, while the interfaces run on VPP. Two host-side uses stay accepted, so that mixed setups remain possible once VRFs are added: a `fib kernel` block beside a `fib vpp` block, which programs the Linux route table for the router's own traffic, and `sysctl`, which sets the Linux kernel's own tunables. A `fib kernel` block with no `fib vpp` block beside it is refused, for now." | agrees | Config archive is host/management configuration with no data-plane programming; this spec introduces no kernel-only data-plane feature and makes no change to VPP/kernel validation. |
@@ -206,9 +221,10 @@ credentials.
 1. **Parse and secret decode:** Config parsers (`parser.go`, `setparser.go`, `setparser_meta.go`, `parser_list.go`) decode `$9$` on `password` (`ze:sensitive`) via `decodeSecretLeaf` into plaintext in `Tree` (retaining stored `$9$` text for round-trip stability) and check YANG `length` (`1..255` for `username`, `1..4096` for `password`) via `ValidateLeafValue`.
 2. **Validation:** `ValidateCustomSections` walks `system` and invokes `ArchiveLocationValidator` -> `ValidateArchiveLocation(rawURL)`:
    - Checks scheme (`file`, `https`, `http`); refuses empty/missing/unsupported schemes with `redact.URL`.
-   - Checks `parsed.User != nil`; refuses any URL with userinfo (password or bare token) on any scheme, redacting the URL with `redact.URL` and naming `username` and `password` as the fix.
+   - Checks `parsed.User != nil`; refuses any URL with userinfo (password or bare token) on any scheme, redacting the URL with `redact.URL`, naming the userinfo shape on the problem line, and ending with that shape's fix line (Before and after 2; the user-part-alone fix depends on the open choice C-4).
    - For `https`: refuses an empty host (`parsed.Hostname() == ""`).
    - For `http`: checks `slices.Contains(loopbackFetchHosts, parsed.Hostname())`; refuses any non-loopback host (including lookalikes such as `127.0.0.1.example.com`) naming `https://` and `loopbackFetchHosts`.
+   - The same walk invokes `archive-username` on `username` and `archive-password` on `password`, on the decoded plaintext the `Tree` holds (a `$9$` password is decoded before the walk). `archive-username` refuses a colon (`RFC7617-2-5`) and any character in `%x00-1F`, `%x7F` or U+0080-U+009F (`RFC7617-2-4`); `archive-password` refuses the same control characters and accepts a colon. The set is the Unicode control category Cc (Go `unicode.IsControl`): RFC 5234 `CTL` plus the C1 controls, because erratum 9174, which would stop at `CTL`, is only Reported and the published text can be read to include the Unicode controls. Every other character above `%x7F`, such as U+00A0 or `é`, is accepted. The password refusal never quotes the value.
    - At `ze start` (`LoadConfigForStart`), a failure under `system/archive[<name>]` matches the `system/archive[*]` service block registration, excluding only that entry and reporting it via log and `ze doctor`. A new commit, reload and `ze config validate` refuse the whole invalid candidate. A manual request checks the destination it names.
 3. **Display and persistence:**
    - Persistence / dump / gNMI (`Serialize`, `SerializeSet`, `SerializeSetWithMeta`, `ze config dump`, `gNMI Get`/`Subscribe`) pass through `EncodeSecrets` / `DisplayEncode` -> `password` is emitted in `$9$` form.
@@ -276,7 +292,7 @@ credentials.
 | ID | Risk | Early signal | Mitigation / fallback |
 |----|------|--------------|----------------------|
 | R-1 | Calling `ValidateArchiveLocation` inside `ToHTTP` breaks an existing unit test that passes a remote `http://` or userinfo URL directly to `ToHTTP` | `TestToHTTP_Unreachable` or `TestToHTTP_RedactsCredentials` fails in `internal/component/config/archive` | Update `TestToHTTP_Unreachable` to use `https://192.0.2.1:9999/archive` and `TestToHTTP_RedactsCredentials` to assert immediate redacted refusal without opening a socket, keeping `TestRedactURL_WithCredentials` unchanged for redirect redaction |
-| R-2 | Functional `.ci` test using a self-signed HTTPS server fails on macOS where Go's `crypto/x509` ignores `SSL_CERT_FILE` | `test/ui/config-archive-credentials.ci` passes on Linux but fails TLS handshake on macOS | Drive the `.ci` fixture against a loopback `http://127.0.0.1:<port>/upload` receiver (which works identically on Linux and macOS and proves the loopback exception + full daemon upload + Basic auth + `$9$` body + `show config` masking), and prove TLS upload (`https://`) with `httptest.NewTLSServer` in `archive_test.go` |
+| R-2 | A functional `.ci` against a self-signed HTTPS receiver needs the daemon to trust a test CA, and the le-tooling door bans a production TLS bypass. `SSL_CERT_FILE` names that CA on Linux, and on macOS from Go 1.27 (`go.mod` pins `go 1.27.4`); a host that sets `GODEBUG=x509sslcertoverrideplatform=0`, or a build on an older Go, would ignore it on macOS (`docs/guide/config-archive.md`, `## Facts`, the crypto/x509 row) | `test/ui/config-archive-credentials.ci` passes on Linux but fails the TLS handshake on a macOS host | Drive the `.ci` fixture against a loopback `http://127.0.0.1:<port>/upload` receiver (which works identically on Linux and macOS and proves the loopback exception + full daemon upload + Basic auth + `$9$` body + `show config` masking), and prove TLS upload (`https://`) with `httptest.NewTLSServer` in `archive_test.go` |
 | R-3 | Changing `archiveLocationForms` breaks `.ci` or unit tests asserting exact refusal text | `test/parse/cli-config-archive-invalid-refused.ci` or `validators_archive_test.go` fails | Update both in the same change and verify `TestValidateArchiveLocation_Invalid` checks the new accepted-forms wording |
 | R-4 | A `system archive` password set to `/* SECRET-DATA */` (pasted from `show config`) could be uploaded as a literal password | Operator pastes masked `show config` output and commits | `ze:sensitive` automatically puts `password` under `config.LeafHoldsSecret` -> `config.RejectMaskedSecretLeaves` refuses `/* SECRET-DATA */` at validate, commit, and load (verified by unit test) |
 
@@ -304,10 +320,11 @@ credentials.
 |-------|-------------------|-------------------|-----------------------------|
 | AC-1 | An archive entry with an `https://` or loopback `http://` location and the new `username` and `password` leaves (plaintext or `$9$` on disk), triggered by commit, manual `ze config archive <name>`, or scheduler | The receiver gets the `POST` with `Authorization: Basic` matching the decoded `username` and `password`, `Content-Type: text/plain`, `X-Archive-Filename`, and the config body holding the `$9$`-encoded password (never plaintext); the file writer and archive event receive the same restorable encoded content, including for plaintext input. When the receiver answers 3xx, `archiveClient` follows no redirect and never sends the `Authorization` header to the redirect target. Proven by `TestToHTTP_BasicAuth`, `TestToHTTP_TLSWithBasicAuth`, `TestToHTTP_RedirectDoesNotForwardAuth` (`archive_test.go`), and `test/ui/config-archive-credentials.ci`. | When both `username` and `password` are absent, no `Authorization` header is sent so unauthenticated destinations keep working; `username` alone or `password` alone still sends standard RFC 7617 Basic auth. A local file destination accepts either field independently and ignores both for transport. |
 | AC-2 | Inspecting or serializing a config with `system archive <name> password` through `ze config show` (and SSH/web display via `MaskSecrets`), `Serialize`/`SerializeSet`/`ze config fmt`, `ze config dump`, and `gNMI Get` (`EncodeSecrets`) | `ze config show` and `MaskSecrets` display `/* SECRET-DATA */`; `Serialize`, `SerializeSet`, `ze config dump`, and `EncodeSecrets` (used by `gNMI Get`) emit the `$9$`-encoded form; `location` carries no credential; and `RejectMaskedSecretLeaves` refuses `/* SECRET-DATA */` on write. Proven by `TestArchivePasswordSensitiveSurfaces` (`archive_secret_test.go`) and `test/ui/config-archive-credentials.ci`. | `$9$` is reversible offline by `ze secret decode` (Ze's standard `ze:sensitive` design in `yang-config-design.md`), because the uploader must present the credential to the remote HTTP server. |
-| AC-3 | A `system archive <name> location` carrying userinfo (`https://u:p@host/path`, `https://token@host/path`, `http://u:p@127.0.0.1/path`, `file://u:p@/path`) | `ze config validate`, editor commit, reload, manual `ze config archive`, `ExtractConfigs`, and `ToHTTP` refuse it; the error redacts the entire userinfo (`<redacted>`, never echoing password or bare token) and names the `username` and `password` leaves as the fix. Proven by `TestValidateArchiveLocation_RefusesUserinfo`, `TestToHTTP_RedactsCredentials`, and `test/parse/cli-config-archive-invalid-refused.ci`. | None: userinfo in `location` is refused on every archive scheme. |
+| AC-3 | A `system archive <name> location` carrying userinfo in each of its four shapes (`https://u:p@host/path`, `https://:p@host/path`, `https://u:@host/path`, `https://token@host/path`), and on the other schemes (`http://u:p@127.0.0.1/path`, `file://u:p@/path`) | `ze config validate`, editor commit, reload, manual `ze config archive`, `ExtractConfigs`, and `ToHTTP` refuse it; the error redacts the entire userinfo (`<redacted>`, never echoing password or bare token), its problem line names the shape the URL holds, and it ends with that shape's fix line from the Design presentation, Before and after 2: the location without userinfo, a `username` line when the URL holds a user part beside a colon, a `password` line naming what to type, without printing it, only when the URL holds a non-empty password, and, for a user part alone, the fix line the open choice C-4 selects. Proven by `TestValidateArchiveLocation_RefusesUserinfo`, `TestToHTTP_RedactsCredentials`, and `test/parse/cli-config-archive-invalid-refused.ci`. | None: userinfo in `location` is refused on every archive scheme. |
 | AC-4 | A `system archive <name> location` using `http://` to a non-loopback host (`http://archive.example.com/configs`, `http://192.0.2.1/configs`, `http://127.0.0.1.example.com/configs`, `http:///path`) or `https://` with no host | `ze config validate`, editor commit, reload, manual `ze config archive`, `ExtractConfigs`, and `ToHTTP` refuse it; the non-loopback `http://` message names `https://` and the loopback hosts (`127.0.0.1`, `::1`, `localhost`). Proven by `TestValidateArchiveLocation_RefusesRemoteHTTP`, `TestDoctorArchiveDestinations_InvalidLocation`, `test/parse/cli-config-archive-invalid-refused.ci`, and `test/ui/config-archive-credentials.ci`. | `http://` to a parsed loopback host in `loopbackFetchHosts` (`127.0.0.1`, `::1`, `localhost`, with or without port) is accepted, matching `ValidateFetchURL`: the upload never leaves the host. |
 | AC-5 | Daemon startup (`LoadConfigForStart`) when a config on disk holds one invalid `system archive` entry (remote `http://` or userinfo `location`) beside a valid `system archive` entry | `LoadConfigForStart` succeeds, excludes only the invalid `system/archive[<name>]` entry into `ExcludedBlocks` (with redacted cause), and preserves the valid sibling archive entry so `ze start` boots and reports the excluded entry with its fix via log and `ze doctor`. Proven by `TestLoadConfigForStartExcludesInvalidArchiveBlock` (`archive_test.go`). | Commit, reload and offline validation refuse the invalid candidate. A manual request for the rejected name gives its redacted reason. Valid named siblings remain independently selectable and archive the running configuration. Reparse each successful backup and compare it to the post-evolution running tree after exclusion. Check absence of the entire rejected entry and its credentials from the file, upload, event and diagnostic. A later unapplied edit must be absent. Report the excluded entry by name and keep the original source for repair. |
-| AC-6 | All repository configs, `.ci` suites, unit tests, and documentation referencing `system archive` | Zero configs, `.ci` bodies, or docs use URL userinfo or remote `http://` for a valid archive destination; `docs/guide/config-archive.md` documents `username`, `password`, the userinfo refusal, and the loopback-only `http://` rule; converted tests run green under `parse` and `ui` functional suites and `config` unit tests. | Refusal test inputs intentionally supply invalid remote `http://` and userinfo URLs to prove they are rejected. |
+| AC-6 | All repository configs, `.ci` suites, unit tests, and documentation referencing `system archive` | Zero configs, `.ci` bodies, or docs use URL userinfo or remote `http://` for a valid archive destination; `docs/guide/config-archive.md` documents `username`, `password`, the userinfo refusal, the credential character rules, and the loopback-only `http://` rule; converted tests run green under `parse` and `ui` functional suites and `config` unit tests. | Refusal test inputs intentionally supply invalid remote `http://` and userinfo URLs to prove they are rejected. |
+| AC-7 | A `system archive <name> username` holding a colon (`backup:ops`, `:`, `a:`), or a `username` or `password` holding a control character (`%x00`, `%x09`, `%x1F`, `%x7F`, and the C1 controls U+0080 and U+009F), written in plaintext or, for `password`, as a `$9$` value that decodes to one | `ze config validate`, editor commit and reload refuse it, and `ze start` isolates the entry as a service block (AC-5), through `archive-username` and `archive-password` (`RFC7617-2-5`, `RFC7617-2-4`). The exact refusals are the three in the Design presentation, Before and after 5 (whether the username refusals quote the value depends on the open choice C-4). The password refusal never contains the password, its length or the position of the refused character. Proven by `TestValidateArchiveUsername`, `TestValidateArchivePassword` (`validators_archive_test.go`) and `test/parse/cli-config-archive-invalid-refused.ci`. | A colon in `password` is accepted (`p:ss` reaches the receiver as password `p:ss`). A character above `%x7F` that is not a control, such as `é` (U+00E9) or U+00A0 just past the C1 range, is accepted in either leaf. The C1 controls are refused because erratum 9174, which would limit the rule to RFC 5234 `CTL`, is Reported, not Verified, and refusing both sets meets the published text and the erratum alike. |
 
 ## End-to-End User Stories
 
@@ -324,9 +341,11 @@ credentials.
 | Test | File | Validates | Status |
 |------|------|-----------|--------|
 | `TestValidateArchiveLocation_Valid` | `internal/component/config/validators_archive_test.go` | `file://`, `https://` with host, and loopback `http://` (`127.0.0.1`, `127.0.0.1:8080`, `[::1]:8080`, `localhost`) pass (AC-4) | |
-| `TestValidateArchiveLocation_RefusesUserinfo` | `internal/component/config/validators_archive_test.go` | `https://u:p@h/`, `https://token@h/`, `http://u:p@127.0.0.1/`, `file://u:p@/p` refused; neither password nor bare token appears in error; `username` and `password` named (AC-3) | |
-| `TestValidateArchiveLocation_RefusesRemoteHTTP` | `internal/component/config/validators_archive_test.go` | `http://archive.example.com/c`, `http://192.0.2.1/c`, `http://127.0.0.1.example.com/c`, `http:///c`, and HTTPS URLs with a missing hostname, including `https://:443/c`, refused naming `https://` and loopback hosts (AC-4) | |
+| `TestValidateArchiveLocation_RefusesUserinfo` | `internal/component/config/validators_archive_test.go` | `https://u:p@h/`, `https://:p@h/`, `https://u:@h/`, `https://token@h/`, `http://u:p@127.0.0.1/`, `file://u:p@/p` refused; neither password nor bare token appears in error; each problem line names its shape; the `u:@` refusal carries no `password` line and the `:p@` refusal no `username` line; each ends with its fix line from Before and after 2 (AC-3) | |
+| `TestValidateArchiveLocation_RefusesRemoteHTTP` | `internal/component/config/validators_archive_test.go` | `http://archive.example.com/c`, `http://192.0.2.1/c`, `http://127.0.0.1.example.com/c`, `http:///c`, and HTTPS URLs with a missing hostname, including `https://:443/c`, refused naming `https://` and loopback hosts; each refusal of a remote host ends with `fix: set system archive <name> location` and the same URL on `https://`, and a URL with no host, which names nothing to keep, ends with `fix: set system archive <name> location https://<archive server>/<path>` (AC-4) | |
 | `TestValidateArchiveLocation_Invalid` & `_RedactsCredentials` | `internal/component/config/validators_archive_test.go` | Unsupported/missing/unparseable schemes refused with updated accepted-forms text and password/token redacted (AC-3, AC-4) | |
+| `TestValidateArchiveUsername` | `internal/component/config/validators_archive_test.go` | `archive-username` refuses `backup:ops`, `:`, `:x` and `x:` with the colon refusal, and `back%x09up`, `%x00`, `%x1F`, `%x7F`, U+0080 and U+009F with the control-character refusal, each naming the entry and ending with its `fix:` line; accepts `backup`, a 255-character name, `%x20`, `%x7E`, U+00A0 and `é` (AC-7; tags `RFC7617-2-5` and `RFC7617-2-4`, positive and negative) | |
+| `TestValidateArchivePassword` | `internal/component/config/validators_archive_test.go` | `archive-password` refuses `%x00`, `%x09`, `%x1F`, `%x7F`, U+0080 and U+009F, and a `$9$` value decoding to `s3%x09cret` read through the parser, with a refusal that holds neither the password nor its length nor the position; accepts `p:ss`, `%x20`, `%x7E`, U+00A0 and `é` (AC-7; tag `RFC7617-2-4`, positive and negative) | |
 | `TestArchivePasswordSensitiveSurfaces` | `internal/component/config/archive_secret_test.go` | `system archive <name> password` prints as `$9$` in `Serialize`, `SerializeSet`, and `EncodeSecrets`, masks to `/* SECRET-DATA */` in `MaskSecrets`, is refused as `/* SECRET-DATA */` by `RejectMaskedSecretLeaves`, and decodes back to plaintext on parse while `location` holds no credential (AC-2) | |
 | `TestExtractConfigs_CredentialsAndLocationValidation` | `internal/component/config/archive/archive_test.go` | `ExtractConfigs` populates `Username` and decoded `Password` (from `$9$`-parsed tree) and refuses remote `http://` or userinfo `location` naming the entry (AC-1, AC-3, AC-4) | |
 | `TestToHTTP_BasicAuth` | `internal/component/config/archive/archive_test.go` | `ToHTTP` sends matching `Authorization: Basic` for username+password and each single-field combination, and omits `Authorization` when both are empty (AC-1) | |
@@ -344,20 +363,24 @@ credentials.
 |-------|-------|------------|---------------|---------------|
 | `system archive <name> username` length | `1..255` characters | 1 char, 255 chars | 0 chars (empty string) | 256 chars |
 | `system archive <name> password` length | `1..4096` characters | 1 char, 4096 chars | 0 chars (empty string) | 4097 chars |
+| `system archive <name> username` character (`RFC7617-2-4`, `RFC7617-2-5`) | `%x20`-`%x7E` except `:` (`%x3A`), and every character above U+009F | `%x20` (space), `%x39` (`9`), `%x3B` (`;`), `%x7E` (`~`), U+00A0 (first above the C1 controls), `é` (U+00E9) | `%x1F`, and `%x00` and `%x09` below it | `%x7F`, U+0080 and U+009F (the C1 controls, both ends) |
+| `system archive <name> username` colon (`RFC7617-2-5`) | no `%x3A` anywhere | `backup-ops` | - | `%x3A` at the start (`:x`), the end (`x:`), the middle (`a:b`), and alone (`:`) |
+| `system archive <name> password` character (`RFC7617-2-4`) | `%x20`-`%x7E`, colon included, and every character above U+009F | `%x20`, `%x3A` (`:`), `%x7E`, U+00A0 (first above the C1 controls), `é` (U+00E9) | `%x1F`, and `%x00` and `%x09` below it | `%x7F`, U+0080 and U+009F (the C1 controls, both ends) |
 
 ### Functional Tests
 | Test | Location | End-User Scenario | Status |
 |------|----------|-------------------|--------|
-| `cli-config-archive-invalid-refused` | `test/parse/cli-config-archive-invalid-refused.ci` | `ze config validate -` refuses `ftp://`, URL userinfo (redacted, naming `username`/`password`), and remote `http://`, and accepts loopback `http://127.0.0.1:8080/configs` and `https://` with `username` and `password` (AC-3, AC-4, AC-6) | |
+| `cli-config-archive-invalid-refused` | `test/parse/cli-config-archive-invalid-refused.ci` | `ze config validate -` refuses `ftp://`, URL userinfo (redacted, naming `username`/`password`), remote `http://`, a `username` holding a colon and a `username` or `password` holding a control character (asserting the exact refusal lines of Before and after 2, 3 and 5), and accepts loopback `http://127.0.0.1:8080/configs` and `https://` with `username` and `password`, a `password` holding a colon included (AC-3, AC-4, AC-6, AC-7; tags `RFC7617-2-4` and `RFC7617-2-5` negative) | |
 | `config-archive-credentials` | `test/ui/config-archive-credentials.ci` | Live daemon + loopback receiver proves `ze config archive` sends matching Basic auth and `$9$` body, `ze config show` masks `password` to `/* SECRET-DATA */`, `ze config dump` writes `$9$`, and `ze config archive` / validate refuse userinfo and remote `http://` (AC-1, AC-2, AC-3, AC-4) | |
 
 ### Interop Tests (Scope: protocol)
 N-A: Scope is `config` (no BGP/IGP/IKE/L2TP wire protocol peer).
 
 ## Files to Modify
-- `internal/component/config/system/yang/ze-system-conf.yang` - add `username` (`length "1..255"`) and `password` (`length "1..4096"`, `ze:sensitive`) leaves under `list archive`; update `location` description and `ze:help`.
-- `internal/component/config/validators_archive.go` - refuse userinfo (redacting via `redact.URL`, naming `username` and `password`), refuse empty host on `https://`, and refuse `http://` outside `loopbackFetchHosts`; update `archiveLocationForms`.
-- `internal/component/config/validators_archive_test.go` - update valid/invalid cases and add userinfo, bare-token, remote `http://`, loopback lookalike, and empty-host tests.
+- `internal/component/config/system/yang/ze-system-conf.yang` - add `username` (`length "1..255"`, `ze:validate "archive-username"`) and `password` (`length "1..4096"`, `ze:sensitive`, `ze:validate "archive-password"`) leaves under `list archive`, their descriptions naming the colon and control-character rules; update `location` description and `ze:help`.
+- `internal/component/config/validators_archive.go` - refuse userinfo (redacting via `redact.URL`, naming `username` and `password`), refuse empty host on `https://`, and refuse `http://` outside `loopbackFetchHosts`; update `archiveLocationForms`. Add `ArchiveUsernameValidator` and `ArchivePasswordValidator` with the RFC 7617 Section 2 quotes above the checks they enforce, each refusal an `opererr` operator error with the text of Before and after 5.
+- `internal/component/config/validators_register.go` - register `archive-username` and `archive-password` beside `archive-location`.
+- `internal/component/config/validators_archive_test.go` - update valid/invalid cases and add userinfo, bare-token, remote `http://`, loopback lookalike, and empty-host tests, plus `TestValidateArchiveUsername` and `TestValidateArchivePassword` with their `RFC requirement:` tags.
 - `internal/component/config/archive/archive.go` - add `Username` and `Password` to `ArchiveConfig`, extract them and validate non-empty `Location` in `ExtractConfigs`, pass `*ArchiveConfig` into `archiveToLocation` and `ToHTTP`, validate `Location` in `archiveToLocation`/`ToHTTP`, and set `req.SetBasicAuth` when credentials are present. Prepare outgoing content before notifier fan-out and use core URL redaction for destinations and redirect targets.
 - `internal/component/config/archive/scheduler.go` - update `fireAll` and `fireByTrigger` calls to pass `&ac` to `archiveToLocation`. Prepare the shared file, upload and event body before dispatch, and update each destination’s source hash after a successful write.
 - `internal/component/config/archive/cmd/archive.go` - apply the selected entry's cause on failure and keep the valid siblings addressable.
@@ -384,7 +407,7 @@ N-A: Scope is `config` (no BGP/IGP/IKE/L2TP wire protocol peer).
 |-------------------|----------|---------------|
 | YANG schema (new RPCs/config) | Yes | `internal/component/config/system/yang/ze-system-conf.yang` (`username` and `password` leaves under `list archive`); verify `./le yang glue check`. |
 | YANG validation constraints | Yes | `username` carries `length "1..255"`; `password` carries `length "1..4096"` and `ze:sensitive`. |
-| YANG custom validators | Yes | Extends existing `ze:validate "archive-location"` (`internal/component/config/validators_archive.go`, already registered in `validators_register.go` under `system` in `validatedSections`). |
+| YANG custom validators | Yes | Extends existing `ze:validate "archive-location"` (`internal/component/config/validators_archive.go`, already registered in `validators_register.go` under `system` in `validatedSections`), and adds `archive-username` and `archive-password` in the same file and registry, under the same `system` section. |
 | CLI commands/flags | No | No new CLI command or flag; existing `ze config archive <name>` and `request config archive <name>` reuse `ValidateArchiveLocation` and `ExtractConfigs`. |
 | CLI grammar (keyword before value) | N-A | No new CLI command added. |
 | Editor autocomplete | Yes | Automatic from YANG (`username` and `password` under `system archive <name>`); no custom `CompleteFn` needed for free-form credentials. |
@@ -407,7 +430,7 @@ N-A: Scope is `config` (no BGP/IGP/IKE/L2TP wire protocol peer).
 | 6 | Has a user guide page? | Yes | `docs/guide/config-archive.md` (updated for `username`, `password`, loopback-only `http://`, and userinfo refusal). |
 | 7 | Wire format changed? | No | No BGP/IGP/IPC wire format changed; HTTP upload still uses standard RFC 7617 Basic auth. |
 | 8 | Plugin SDK/protocol changed? | No | No `pkg/plugin/` changes. |
-| 9 | RFC behavior implemented, changed, or newly proven? | N-A | Scope is `config`, not a tracked protocol RFC in `rfc/short/`. |
+| 9 | RFC behavior implemented, changed, or newly proven? | Yes | `rfc/short/rfc7617.md` (written in this design, with `rfc/full/rfc7617.txt` and `rfc/extraction/rfc7617.json`): the implementation clears the `{gap}` annotations of `RFC7617-2-4` and `RFC7617-2-5` once `TestValidateArchiveUsername`, `TestValidateArchivePassword` and `cli-config-archive-invalid-refused.ci` carry their tags and discrimination records. |
 | 10 | Test infrastructure changed? | No | Uses existing `.ci` runner and `internal/test/fixture` registration pattern. |
 | 11 | Affects daemon comparison? | No | No change to `docs/comparison.md`. |
 | 12 | Internal architecture changed? | No | Reuses existing `ze:sensitive`, `loopbackFetchHosts`, `archiveClient`, and `config.RegisterServiceBlock`. |
@@ -430,13 +453,82 @@ HTTP Basic auth credentials for `system archive <name>` move out of the `locatio
    - After: operator writes `location "https://archive.example.com/configs";`, `username "backup";`, and `password "s3cret";` — `ze config show` and the web UI print `password /* SECRET-DATA */;`, `ze config fmt`/`dump`/`gNMI Get` and the archived copy hold `password "$9$...";`, and `ToHTTP` sends the decoded credential in the `Authorization: Basic` header over HTTPS with no redirect following.
 2. Refusing URL credentials in `location`:
    - Before: `ze config validate` accepted `location "https://backup:s3cret@archive.example.com/configs";` with exit code 0.
-   - After: `ze config validate` exits 1 with `system/archive[offsite]/location: archive location "https://<redacted>@archive.example.com/configs" carries credentials in the URL, which stores and displays them in clear; move them to the archive username and password leaves (set system archive <name> username <user> and set system archive <name> password <password>)` (never echoing `s3cret`).
+   - After: `ze config validate` exits 1 with an operator error in the three-line shape of the guide's redirect refusal (problem, why, then the fix alone on the last line). The problem line names the userinfo shape the URL holds, so each of the four shapes gets its own refusal. Go's client sends every shape today as Basic auth from the user part and the password part (`net/http` `client.go` `send`, `u.Username()` and `u.Password()`), and the header the fix produces is noted under each.
+
+     A username and a password, `https://backup:s3cret@archive.example.com/configs` (Go sends `backup:s3cret`; the fix sends the same):
+
+     ```
+     system/archive[offsite]/location: archive location "https://<redacted>@archive.example.com/configs" carries a username and a password in the URL
+     a password in the URL is stored, shown by ze config show and copied into every archive in clear, while the password leaf keeps it encoded and masked
+     fix: set system archive offsite location https://archive.example.com/configs and set system archive offsite username backup and set system archive offsite password <the password from the URL>
+     ```
+
+     A password with an empty username, `https://:s3cret@archive.example.com/configs` (Go sends `:s3cret`; the fix sends the same, because `password` alone is Basic auth with an empty user-id, AC-1):
+
+     ```
+     system/archive[offsite]/location: archive location "https://<redacted>@archive.example.com/configs" carries a password in the URL
+     a password in the URL is stored, shown by ze config show and copied into every archive in clear, while the password leaf keeps it encoded and masked
+     fix: set system archive offsite location https://archive.example.com/configs and set system archive offsite password <the password from the URL>
+     ```
+
+     A username with an empty password, `https://backup:@archive.example.com/configs` (Go sends `backup:`; the fix sends the same, because `username` alone is Basic auth with an empty password, AC-1). There is no password, so the fix has no `password` line:
+
+     ```
+     system/archive[offsite]/location: archive location "https://<redacted>@archive.example.com/configs" carries a username and an empty password in the URL
+     the location is stored, shown by ze config show and copied into every archive in clear, so Ze takes Basic auth credentials only from the username and password leaves
+     fix: set system archive offsite location https://archive.example.com/configs and set system archive offsite username backup
+     ```
+
+     A user part alone, `https://tok3n@archive.example.com/configs` (Go sends `tok3n:`, user-id `tok3n` with an empty password). Ze cannot tell a username from a bare token here, so the problem line names both and the refusal never prints the user part:
+
+     ```
+     system/archive[offsite]/location: archive location "https://<redacted>@archive.example.com/configs" carries a username or a token in the URL
+     ```
+
+     Its why line and its fix line depend on the open choice C-4 (Choices for Thomas). Under C-4 (a) and (c) the fix is `fix: set system archive offsite location https://archive.example.com/configs and set system archive offsite password <the token from the URL>, or for a plain username set system archive offsite username <the username from the URL>`, so a token reaches the receiver as `:tok3n` instead of `tok3n:`; the why line says that a token belongs in the password leaf, which keeps it encoded and masked, while the username leaf is stored and shown in clear. Under C-4 (b) the fix is `fix: set system archive offsite location https://archive.example.com/configs and set system archive offsite username <the username or token from the URL>`, the header stays `tok3n:`, and the why line says that the username leaf keeps it encoded and masked.
+
+     The validator fills in the entry name from the refused path and the location with its userinfo removed. It never prints a password: the password is the one value an error must not carry, so its `set` line names what to type, as the gNMI token fix in `docs/guide/authentication.md` does. The first and third refusals quote the username from the URL's user part, which holds under C-4 (a) and (c), where the username leaf is stored and shown in clear; under C-4 (b) the username leaf is masked, so those two fix lines name `<the username from the URL>` instead.
 3. Refusing remote plain HTTP in `location`:
    - Before: `ze config validate` accepted `location "http://archive.example.com/configs";` with exit code 0, posting the full config and `$9$` secrets in cleartext.
-   - After: `ze config validate` and `ze config archive` exit 1 with `system/archive[offsite]/location: archive location "http://archive.example.com/configs" uploads to archive.example.com over plain http, exposing the config and its reversible $9$ secrets; use https://, or http:// to a loopback host (127.0.0.1, ::1, localhost)`. Loopback `http://127.0.0.1:8080/configs` continues to pass.
+   - After: `ze config validate` and `ze config archive` exit 1 with:
+
+     ```
+     system/archive[offsite]/location: archive location "http://archive.example.com/configs" uploads to archive.example.com over plain http
+     the upload carries the whole config with its reversible $9$ secrets and any Basic auth credentials in clear (RFC 7617 Section 4), so Ze sends plain http only to 127.0.0.1, ::1 or localhost
+     fix: set system archive offsite location https://archive.example.com/configs
+     ```
+
+     The fix keeps the host, port and path of the refused location and changes only the scheme. Loopback `http://127.0.0.1:8080/configs` continues to pass.
 4. Booting with a legacy invalid archive entry:
    - Before: an invalid archive entry in `ze.conf` failed `LoadConfigForStart` and prevented `ze start` from booting.
    - After: `LoadConfigForStart` excludes only the invalid `system/archive[<name>]` block, boots all other archive blocks and networking, and reports the excluded entry with its fix in the log and `ze doctor`.
+5. Refusing a username or password Basic auth cannot carry (`RFC7617-2-5`, `RFC7617-2-4`):
+   - Before: no `username` or `password` leaf exists, and a userinfo `location` handed Go's client whatever its percent-decoding produced (`%3A` a colon, `%09` a tab), which Go joined into the Basic header unchecked (`net/http` `basicAuth`).
+   - After: `ze config validate`, commit and reload exit 1 with one of three operator errors. A `username "backup:ops"`:
+
+     ```
+     system/archive[offsite]/username: archive username "backup:ops" holds a colon
+     HTTP Basic authentication joins the username and password at the first colon, so the server would read the user as "backup" and the rest as part of the password (RFC 7617 Section 2)
+     fix: set system archive offsite username <a username without a colon>
+     ```
+
+     A `username` holding a tab, written `"back\tup"` in the config:
+
+     ```
+     system/archive[offsite]/username: archive username "back\tup" holds the control character U+0009
+     HTTP Basic authentication forbids control characters in the username and the password (RFC 7617 Section 2), so Ze cannot send this username to any server
+     fix: set system archive offsite username <the username without control characters>
+     ```
+
+     A `password` holding a control character, plaintext or `$9$`:
+
+     ```
+     system/archive[offsite]/password: archive password holds a control character
+     HTTP Basic authentication forbids control characters in the username and the password (RFC 7617 Section 2), so Ze cannot send this password to any server
+     fix: set system archive offsite password <the password without control characters>
+     ```
+
+     The password refusal names neither the value, nor the character, nor where it sits. The two username refusals above quote the value Go-escaped, and that depends on the open choice C-4: under C-4 (a) and (c) the username leaf is stored and shown in clear, so the refusal quotes nothing `ze config show` does not print; under C-4 (b) the username leaf is masked like the password, and the username refusals then take the password refusal's form, naming neither the value nor the position (the problem line `archive username holds a colon` or `archive username holds a control character`). Before and after 2 withholds a bare user part from the URL for the same reason: Ze cannot tell it from a token. A colon in a password is accepted, because only the first colon separates the two.
 
 ### Alternatives set aside
 
@@ -446,7 +538,7 @@ HTTP Basic auth credentials for `system archive <name>` move out of the `locatio
 | Strip userinfo silently in `ToHTTP` or upgrade `http://` to `https://` automatically | Violates `ai/rationale/exact-or-reject.md`: Ze never silently approximates or rewrites operator intent; invalid forms are refused at verify with the exact fix. |
 | Duplicate a second loopback host list inside `validators_archive.go` | Risks drift between `ValidateFetchURL` and `ValidateArchiveLocation`, the exact problem class recorded in `plan/journal/guard-added-to-one-half-of-a-pair.md`. Reusing `loopbackFetchHosts` keeps one source of truth. |
 | Allow a new `--insecure-http` flag or YANG escape hatch for remote plain HTTP | Uploads carry the router's entire configuration including reversible `$9$` secrets and Basic auth credentials; plain HTTP to remote hosts is a P0 security defect with no safe remote use case. |
-| Require a `ze-system-conf.yang` `container authentication { mandatory username; mandatory password; }` wrapper | `list archive` keeps all its fields flat (`location`, `filename`, `timeout`, `trigger`, `on-change`), VyOS T6304 uses flat `username`/`password` leaves, and optional flat leaves allow Basic auth with a username-only or token-only credential (also offered as Choice C-1 for Thomas). |
+| Require a `ze-system-conf.yang` `container authentication { mandatory username; mandatory password; }` wrapper | `list archive` keeps all its fields flat (`location`, `filename`, `timeout`, `trigger`, `on-change`), and optional flat leaves allow Basic auth with a username-only or token-only credential; Thomas chose that layout in C-1. VyOS T6304 is no precedent either way: it nests the two leaves under an `authentication` node and requires `username` there (`docs/guide/config-archive.md`, `## Facts`, the VyOS T6304 row). |
 
 ### Documents departed from
 
@@ -468,6 +560,44 @@ HTTP Basic auth credentials for `system archive <name>` move out of the `locatio
 | C-1 | YANG placement of archive credential leaves | (a) Flat `username` and `password` leaves directly under `list archive` (recommended — matches `list archive`'s flat layout and VyOS T6304, and allows username-only or token-only Basic auth); (b) Nested `container authentication { presence; mandatory username; mandatory password; }` (matches `container registry` and `pppoe-client`) | 2026-11-28, Thomas chose separate optional username and password fields. Either field may be supplied alone. |
 | C-2 | Setting `username` or `password` on a `file://` archive entry | (a) Leave `username`/`password` scheme-independent and ignored on `file://` (recommended — matches `timeout`, which `file://` already ignores in `test/parse/cli-config-system-archive.ci`); (b) Refuse `username` or `password` when `location` is `file://` via an original-tree validator | 2026-11-28, Thomas chose to accept both fields on file destinations. File writes ignore them, as they ignore the timeout. |
 | C-3 | What a healthy archive destination receives when an upgraded configuration contains a rejected archive URL credential | Archive the effective configuration and report the omitted entry, or require the source to be repaired before archiving | 2026-11-28, Thomas chose to back up the running config, omit the rejected archive block and report its name. |
+| C-4 | Where a bare token, or a credential that is a username alone, is kept, since the `username` leaf is not `ze:sensitive` | (a) a bare token is sent as the password with an empty username; (b) sensitivity becomes path-aware, so the archive `username` alone is masked and encoded; (c) `username` is stated to be stored in clear, and operators are told to put a token in `password`. The consequences of each are in the note below | Open, waits for Thomas (raised 2026-11-29). |
+
+Correction 2026-11-29 to the C-1 row as it was presented: option (a) said it
+"matches ... VyOS T6304". It does not. T6304 nests `username` and `password`
+under an `authentication` node and requires `username` there
+(`docs/guide/config-archive.md`, `## Facts`, the VyOS T6304 row). The options
+and Thomas's decision are left as recorded: two separate optional fields, of
+which either may be supplied alone. The design presentation shows him this
+correction beside C-1, since option (a) was offered to him with the false
+comparison. Option (a) was also offered partly because it "allows ...
+token-only Basic auth", and where such a token is kept, and whether it is
+protected there, is the open choice C-4 below, so C-4 affects that reason too.
+
+Open choice C-4, raised 2026-11-29, waiting for Thomas. Before and after 2
+moves a credential that is a user part alone (`https://tok3n@host/path`, which
+Go sends as user-id `tok3n` with an empty password) into a leaf. If that leaf
+is `username`, the token is stored, shown by `ze config show` and copied into
+every archive in clear, because `username` is not `ze:sensitive`. It cannot
+simply be marked so: `SensitiveKeys` and `SecretKeys` are built by
+`collectLeafNames` (`schema.go`), which keeps the NAME of every leaf its
+predicate accepts, so marking the archive `username` would mark every leaf
+named `username`. The schema holds four others today, none sensitive
+(`ze-iface-conf.yang`, `ze-l2tp-api.yang`, `ze-telemetry-conf.yang`,
+`ze-container-conf.yang`).
+
+| Option | What changes | Consequences |
+|--------|--------------|--------------|
+| (a) Send a bare token as the password with an empty username | The userinfo refusal sends a user part alone to `password <the token from the URL>`, offering `username` only for a plain user name, and the guide documents token-only Basic auth as `password` alone | The header becomes `:tok3n` instead of the `tok3n:` Go sends today from the URL, so a receiver must accept the token in the password field with an empty user-id; one that reads it only from the user-id refuses it. No schema or core change. The token sits in the `ze:sensitive` `password` leaf. `username` holds only plain names, so the username refusals of Before and after 5 may quote the value |
+| (b) Make sensitivity path-aware, so the archive `username` alone is masked and encoded | The archive `username` leaf carries `ze:sensitive`, and the name-keyed sets are replaced by sets keyed on the schema path | The tree walkers already read each schema node's own flag (`MaskSecrets` and `MaskSecretsInPlace` through `maskWalk`, `EncodeSecrets`, `decodeSecretLeaf`), so they would mask and encode the archive `username` alone. The name-keyed consumers would not: `ze config dump` (`cmd_dump.go`, `SensitiveKeys` into `maskMapValues`), `show config running` (`running_rpc.go`, `SecretKeys`), `ze config diff` (`infra/diff.go`, `SecretKeys`), the redaction of validation refusals (`validate_sections.go` `isSensitiveLeaf`) and the printers' pre-check (`secret_text.go` `sensitiveKeyNames`) would treat the four other `username` leaves as secret until each is changed to key on a path. `SecretKeys` reads names because `ResolveBGPTree` flattens group and peer inheritance, so the paths of that map address no schema node, and a path key needs its own answer there. That is a change to the config core's shared secret machinery, outside `system/archive`, with tests on every consumer. The header stays `tok3n:`. A plain archive username is then masked too, and the username refusals of Before and after 5 stop quoting the value |
+| (c) State that `username` is stored in clear, and tell operators to put a token in `password` | The `username` description in `ze-system-conf.yang` and `docs/guide/config-archive.md` say the leaf is stored, shown and archived in clear, and that a token belongs in `password` | No code change beyond the text. A token in `password` reaches the receiver as `:tok3n`, with the receiver constraint of (a). A receiver that accepts a token only as the user-id leaves the operator to store it in clear in `username`, and the guide says so. The username refusals of Before and after 5 may quote the value |
+
+Three parts of this spec depend on C-4 and say so where they stand: the why
+line and fix line of the user-part-alone refusal in Before and after 2, the
+username those refusals quote, and the quoting of the value in the username
+refusals of Before and after 5. Before this note, the user-and-password why
+line said that "the username and password leaves keep it encoded and masked",
+which is false for `username` under (a) and (c); it now names the password
+leaf alone, which holds under every option.
 
 ## Implementation Steps
 
@@ -491,7 +621,7 @@ HTTP Basic auth credentials for `system archive <name>` move out of the `locatio
 ### Critical Review Checklist
 | Check | What to verify for this spec |
 |-------|------------------------------|
-| Completeness | Every AC-1..AC-6 has an implementation at `file:line` and a non-vacuous test |
+| Completeness | Every AC-1..AC-7 has an implementation at `file:line` and a non-vacuous test |
 | Feature completeness | Every user story (1-4) runs end-to-end with no broken link between YANG, parser, validator, extractor, uploader, and display masks |
 | Correctness | `ValidateArchiveLocation` uses `parsed.Hostname()` against `loopbackFetchHosts` (never `strings.HasPrefix`), refuses bare-token userinfo (`https://tok@host/`), refuses empty host on `https://`, and sets `req.SetBasicAuth` only when `Username != "" \|\| Password != ""` |
 | Naming | YANG leaves are `username` and `password`; Go struct fields are `Username` and `Password` (with `//nolint:gosec` G117 comment explaining config field, masked via `ze:sensitive`, never logged) |
@@ -545,7 +675,8 @@ HTTP Basic auth credentials for `system archive <name>` move out of the `locatio
 
 | Decision | Alternatives Considered | Rationale |
 |----------|------------------------|-----------|
-| Flat `username` and `password` (`ze:sensitive`) leaves directly under `list archive` | Mark `location` sensitive; nested `container authentication` | `SensitiveKeys` keys by leaf name so marking `location` sensitive breaks other `location` leaves and hides the URL; `password` is already sensitive across Ze and redacted by `redact.Command`; flat leaves match `list archive` and VyOS T6304 while allowing optional username-only/password-only Basic auth |
+| Flat `username` and `password` (`ze:sensitive`) leaves directly under `list archive` | Mark `location` sensitive; nested `container authentication` | `SensitiveKeys` keys by leaf name so marking `location` sensitive breaks other `location` leaves and hides the URL; `password` is already sensitive across Ze and redacted by `redact.Command`; flat leaves match `list archive` while allowing optional username-only/password-only Basic auth, as Thomas chose in C-1 (VyOS T6304 nests them under `authentication`, `docs/guide/config-archive.md` `## Facts`) |
+| Refuse a colon in `username` and a control character in either credential at verify, through `ze:validate "archive-username"` and `"archive-password"` | A YANG `pattern`; silently stripping the character; refusing at upload time only | RFC 7617 Section 2 makes such a user-id invalid and forbids the control characters (`RFC7617-2-5`, `RFC7617-2-4`); a `pattern` refusal quotes the value (`speakConstraintMessage`), which would print the password; refusing at verify follows `ai/rationale/exact-or-reject.md` and the existing `archive-location` validator |
 | Reuse `loopbackFetchHosts` from `validators.go` via `parsed.Hostname()` in `ValidateArchiveLocation` | Copy loopback list into `validators_archive.go`; prefix matching | One shared slice prevents fetch/upload policy drift (`guard-added-to-one-half-of-a-pair.md`), and `parsed.Hostname()` blocks lookalike domains such as `127.0.0.1.example.com` |
 | Pass `*ArchiveConfig` to `archiveToLocation` and `ToHTTP` and call `ValidateArchiveLocation` in `ExtractConfigs`, `archiveToLocation`, and `ToHTTP` | Validate only in YANG validator; pass 7 positional arguments to `ToHTTP` | Avoids `hugeParam` lint warnings, makes forgetting credentials impossible, and gives defense-in-depth for `ze doctor` (`doctor-archive-invalid`) and direct Go callers |
 | Register `system/archive[*]` via `config.RegisterServiceBlock` in `archive/register.go` | Leave `system/archive` unscoped at `LoadConfigForStart` | Satisfies the 2026-11-26 "Ze always starts" ruling so a router upgraded with a legacy remote `http://` or userinfo archive URL boots with networking and reports the excluded block via log and `ze doctor` |
@@ -573,7 +704,7 @@ HTTP Basic auth credentials for `system archive <name>` move out of the `locatio
 - [ ] Integration Checklist marks "CLI grammar" when a command is added, "Doctor check" when a runtime dependency is
 
 ### Goal Gates (MUST pass)
-- [ ] AC-1..AC-6 all demonstrated
+- [ ] AC-1..AC-7 all demonstrated
 - [ ] Every user story has a working path and a passing test
 - [ ] Wiring Test table complete: every row a concrete test name, none deferred
 - [ ] The targeted tests for what changed pass, run in the main checkout by the main thread: the scoped package tests, the component groups and functional suites `./le repo changed scope print both` reaches. No agent runs any `./le verify` command: GitHub CI verifies the pushed commit, and the full verification is Thomas's release check. A red CI reports gets a fix commit
