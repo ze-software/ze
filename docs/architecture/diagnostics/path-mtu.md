@@ -372,7 +372,7 @@ the engine's exchange is proven on its own page.
 
 <!-- source: internal/component/mtu/cmd/search.go -- searchPathMTU, pathSearch, wireProber, runProbeBudget -->
 <!-- source: internal/component/mtu/cmd/search.go -- ikeProber, ikeExchangesPerRunMax, ikeProbeStopAtFirstSilence, ikeWireMax -->
-<!-- source: internal/component/mtu/cmd/run.go -- measureByIKE, declineIKE, icmpCaveat, ikePathCaveat -->
+<!-- source: internal/component/mtu/cmd/run.go -- measureByIKE, declineIKE, caveats, icmpCaveat, ikePlainPathCaveat, ikeMarkedPathCaveat -->
 <!-- source: internal/component/mtu/cmd/search_test.go -- fakePath, the search tests -->
 <!-- source: internal/component/mtu/cmd/search_integration_linux_test.go -- the clamped path, dropRouterICMPErrors -->
 
