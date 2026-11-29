@@ -7,11 +7,11 @@
 | Name | Password Weakness Warning |
 | Kind | daemon |
 | Scope | complete |
-| Level | supported |
+| Level | experimental |
 | Components | internal/component/config/password_strength.go, internal/component/config/password_hash.go, internal/plugins/passwd |
 | Real-path tests | test/parse/password-weakness-warning.ci |
 | Docs | docs/guide/authentication.md |
-| Doc review | 2026-11-28: `PasswordWeakness` compares the whole value against the denylist without case sensitivity and counts Unicode characters for the eight-character threshold. The authentication guide treats both findings as advisory. |
+| Doc review | 2026-11-29: The level is experimental under the first-release ruling that only BGP and BMP are Supported (`ai/META-DECISIONS-SITUATIONAL.md`, "Release scope and spec planning"). The 2026-11-28 review stands: `PasswordWeakness` compares the whole value against the denylist without case sensitivity and counts Unicode characters for the eight-character threshold. The authentication guide treats both findings as advisory. |
 | Defect review | 2026-10-07: spec-password-weakness-warning closed after an independent review (2 rounds, final clean); test/parse/password-weakness-warning.ci passes, and the editor commit and load-path warnings gained unit tests; no open defect |
 
 ## Description

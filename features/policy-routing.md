@@ -8,11 +8,11 @@
 | Page | docs/guide/policy-routing.md |
 | Kind | daemon |
 | Scope | complete |
-| Level | supported |
+| Level | experimental |
 | Components | internal/plugins/policyroute |
 | Real-path tests | test/policy/policy-boot-apply.ci, test/policy/policy-interface-list.ci, test/policy/policy-interface-list-counters.ci, test/policy/policy-next-hop.ci, test/policy/policy-reload.ci, test/policy/policy-set-table.ci, test/policy/policy-tcp-flags.ci, test/policy/policy-tcp-mss.ci |
 | Docs | docs/guide/policy-routing.md |
-| Doc review | 2026-11-28: `policiesUnchanged` skips unchanged configuration. `replaceRules` installs added routes and rules before removing stale ones. `applyPolicies` resets the allocator on edits, so the same policy can receive a different mark or table. |
+| Doc review | 2026-11-29: The level is experimental under the first-release ruling that only BGP and BMP are Supported (`ai/META-DECISIONS-SITUATIONAL.md`, "Release scope and spec planning"). The 2026-11-28 review stands: `policiesUnchanged` skips unchanged configuration. `replaceRules` installs added routes and rules before removing stale ones. `applyPolicies` resets the allocator on edits, so the same policy can receive a different mark or table. |
 | Defect review | 2026-11-28: component-rebuilt-during-reload (2026-11-08) is partly resolved: replaceRules keeps identical entries and adds before removal, but applyPolicies still resets the sequential mark and table allocator. one-members-bad-input-fails-every-member (2026-09-09) remains open: parseIfaceSpec accepts bare *, lowerIfaceMatch refuses its empty name, and ApplyAll reconciles the owners together. |
 
 ## Description

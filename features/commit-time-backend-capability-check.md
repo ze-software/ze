@@ -7,11 +7,11 @@
 | Name | Commit-Time Backend Capability Check |
 | Kind | daemon |
 | Scope | complete |
-| Level | supported |
+| Level | experimental |
 | Components | internal/component/config/backend_gate.go, internal/component/l2tp/pppoe/backend_gate.go |
 | Real-path tests | test/parse/iface-vpp-rejects-bridge.ci, test/parse/iface-vpp-rejects-tunnel.ci, test/parse/iface-vpp-accepts-wireguard.ci, test/parse/iface-vpp-rejects-veth.ci, test/traffic/traffic-vpp-reject-hfsc.ci, test/parse/pppoe-vpp-backend-refused.ci, test/parse/pppoe-netlink-backend-accepted.ci, test/parse/pppoe-vpp-no-access-accepted.ci, test/reload/pppoe-vpp-backend-reload-refused.ci |
 | Docs | docs/guide/configuration.md, docs/guide/pppoe.md |
-| Doc review | 2026-11-28: `walkBackendNode` checks configured subtrees against their selector. PPPoE’s `validateBackendGate` queries `LookupSessionDataplane` for configured access interfaces. The configuration and PPPoE guides describe these checks. |
+| Doc review | 2026-11-29: The level is experimental under the first-release ruling that only BGP and BMP are Supported (`ai/META-DECISIONS-SITUATIONAL.md`, "Release scope and spec planning"). The 2026-11-28 review stands: `walkBackendNode` checks configured subtrees against their selector. PPPoE’s `validateBackendGate` queries `LookupSessionDataplane` for configured access interfaces. The configuration and PPPoE guides describe these checks. |
 | Defect review | 2026-10-07: audit found no open immediate spec and no journal row against backend_gate.go |
 
 ## Description

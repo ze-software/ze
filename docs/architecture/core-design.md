@@ -4002,9 +4002,16 @@ server schedules reconciliation for the departing source owner and connection.
 The RIB can return a surviving path or a withdrawal. For an unlimited
 ADD-PATH destination it reads the sent inventory for that destination owner
 and family to identify the path IDs to withdraw. An empty sent inventory
-cannot supply those IDs.
+cannot supply those IDs: when `bgp-rib` recorded nothing sent to that
+destination, `recoveryRoutes` answers WITHDRAW with no identifier and
+`queueRecoveryOutcome` writes nothing, so the destination keeps the dead route
+and nothing logs it (journal row 2026-10-10 in
+`plan/journal/silent-fall-through.md`). A destination without ADD-PATH, or
+with a PATHS-LIMIT, is decided from the reactor's own record of what it
+advertised and needs no sent entry.
 <!-- source: internal/component/bgp/plugins/rs/server_handlers.go -- handleStateDown, handleUpWithoutReplay, sendBatchedWithdrawals -->
-<!-- source: internal/component/bgp/plugins/rib/rib_recovery.go -- recoveryRoutes -->
+<!-- source: internal/component/bgp/plugins/rib/rib_recovery.go -- recoveryRoutes, recoverySentAddPathLocked -->
+<!-- source: internal/component/bgp/reactor/relay_recovery.go -- queueRecoveryOutcome -->
 
 <!-- source: internal/component/bgp/reactor/peer_derived_bindings.go -- onlyReceiveOnlyBusDiffers, busFeedDeliverable, Session.feedDirectionsCatchUp, Peer.bindProcesses, Peer.catchUpBoundProcesses, Peer.announceClosed -->
 <!-- source: internal/component/bgp/reactor/peer_settings_apply.go -- applyHotSwappableSettings -->

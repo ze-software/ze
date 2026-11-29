@@ -7,11 +7,11 @@
 | Name | Plugin Setup Results |
 | Kind | daemon |
 | Scope | complete |
-| Level | supported |
+| Level | experimental |
 | Components | internal/component/plugin/registry/setup.go, internal/component/plugin/register.go, cmd/ze/hub/startup_gate.go |
 | Real-path tests | test/parse/show-plugin-list.ci, test/parse/show-plugin-list-memlock.ci, cmd/ze/hub/startup_gate_test.go::TestRunRefusesOnHardSetupFailure, cmd/ze/hub/startup_gate_test.go::TestRunRefusalNamesEveryHardFailure, cmd/ze/hub/startup_gate_test.go::TestCLIVerbUnaffectedByHardSetupFailure |
 | Docs | docs/guide/status.md, docs/features/introspection.md |
-| Doc review | 2026-11-28: `SetupResults` includes registered plugins with no record as unknown. Memlock calls `RecordSetup`, and the startup gate uses `HardSetupFailures`. The status page now distinguishes registration from reporting. |
+| Doc review | 2026-11-29: The level is experimental under the first-release ruling that only BGP and BMP are Supported (`ai/META-DECISIONS-SITUATIONAL.md`, "Release scope and spec planning"). The 2026-11-28 review stands: `SetupResults` includes registered plugins with no record as unknown. Memlock calls `RecordSetup`, and the startup gate uses `HardSetupFailures`. The status page now distinguishes registration from reporting. |
 | Defect review | 2026-10-07: journal 2026-09-17 row fixed; no immediate spec names these paths |
 
 ## Description
