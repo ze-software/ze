@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/ze-software/ze/internal/component/command"
+	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/config/storage"
 )
 
@@ -329,6 +330,7 @@ func TestModelStatusMessageDisplay(t *testing.T) {
 // VALIDATES: Status message is temporary - clears when command doesn't set one.
 // PREVENTS: Stale status messages persisting indefinitely.
 func TestModelStatusMessageClearsOnCommand(t *testing.T) {
+	const previousStatus = "error hints: enabled"
 	tmpDir := t.TempDir()
 	configPath := filepath.Join(tmpDir, "test.conf")
 
@@ -337,26 +339,40 @@ func TestModelStatusMessageClearsOnCommand(t *testing.T) {
 
 	ed, err := NewLooseFileEditor(nil, configPath)
 	require.NoError(t, err)
-	defer ed.Close() //nolint:errcheck,gosec // Best effort cleanup in test
+	t.Cleanup(func() { require.NoError(t, ed.Close()) })
 
 	model, err := NewModel(ed, FilesystemAuthorityOperatorLocal)
 	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, model.Close()) })
+	sized, _ := model.Update(tea.WindowSizeMsg{Width: 100, Height: 24})
+	model = mustModel(t, sized)
 
-	// Set initial status
-	model.statusMessage = "Initial status"
+	model = enterLine(t, model, "option errors")
+	require.NoError(t, model.Error())
+	require.Equal(t, previousStatus, model.StatusMessage())
+	require.Contains(t, model.View().Content, "► "+previousStatus)
 
-	// Run a command that doesn't set statusMessage (cmdShow)
-	result, err := model.cmdShow(nil)
+	// Plain show at the root reports the items implied by this BGP config.
+	report, err := config.BuildImpliedReport(ed.Tree(), config.ImpliedOptions{ConfigFile: configPath})
 	require.NoError(t, err)
+	require.Positive(t, report.Count())
+	notice := fmt.Sprintf("%d implied item(s) active — use | implied to view", report.Count())
+	model = enterLine(t, model, "show")
+	require.NoError(t, model.Error())
+	require.Equal(t, notice, model.StatusMessage())
+	require.Contains(t, model.View().Content, "► "+notice)
+	require.NotContains(t, model.View().Content, previousStatus)
 
-	// Result should have empty statusMessage
-	assert.Empty(t, result.statusMessage, "cmdShow should not set status")
-
-	// Simulate Update handler applying result
-	model.statusMessage = result.statusMessage
-
-	// Status should be cleared
-	assert.Empty(t, model.statusMessage, "status should clear after command without status")
+	// The written session has no implied items of its own. Its plain show
+	// must display the configured ASN and leave the terminal feedback row blank.
+	model, result := enterLineResult(t, model, "show bgp session")
+	require.NoError(t, model.Error())
+	require.Contains(t, model.ViewportContent(), "local 65000")
+	require.NotContains(t, model.ViewportContent(), "router-id")
+	require.Empty(t, result.statusMessage)
+	require.Empty(t, model.StatusMessage())
+	require.Empty(t, model.feedbackLine())
+	require.NotContains(t, model.View().Content, notice)
 }
 
 // TestModelStatusMessageClearsOnError verifies status clears on error.
