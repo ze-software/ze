@@ -36,7 +36,7 @@ come from "Coverage by RFC" in `ai/RFC-REQUIREMENTS.md`, rendered by `renderRoll
 So 170 rows are owner-declined, 45 sit in `third-party` documents, and 42 are Ze-owned
 rows that three live specs already own. This spec does not duplicate those three. It
 owns the 23 third-party rows no other spec owns (rfc7627 17, rfc3031 6), the ledger
-defect below, the partial-obsoletion defect that hides owed rows from the same count
+defect below, the partial-obsoletion defect that publishes an owed MUST as proven
 (added 2026-11-29), and the enrolment of each Ze-owned document once its owning spec
 lands.
 
@@ -77,9 +77,12 @@ reason says RFC 1994 defines no PAP exchange. `resolveSuperseded`
 (`internal/le/rfc/superseded.go`) reads `dropped` as met whenever Ze implements the
 successor. `figuresByStem` (`internal/le/rfc/profilecoverage.go`) and `rowOwes`
 (`internal/le/rfc/next.go`) consult it for every row that is not already proven or
-excluded. So the `{gap}` row RFC1334-2-1 (PAP runs again after an LCP renegotiation)
-counts as met, never reaches Outstanding, and is never offered by `./le rfc next`. The
-same credit would cover any later PAP row that loses its proof. The page section "The
+excluded. A `{gap}` row is owed, unproven and not excluded, so it reaches that branch.
+So the `{gap}` row RFC1334-2-1 (PAP runs again after an LCP renegotiation) is counted as
+a proven MUST (`kindSuperseded`) and left off the Unmet list in the figures
+`figuresByStem` publishes, and `./le rfc next` never offers it. The rollup's
+Outstanding column is not affected: `CoverageRows` (`internal/le/rfc/coverage.go`)
+counts any annotated row as Annotated. The same credit would cover any later PAP row that loses its proof. The page section "The
 superseded marker" (`docs/contributing/rfc-conformance-gates.md`) describes the
 qualifier as kept, but no reader acts on it. Journal row:
 `plan/journal/reference-checked-claim-unchecked.md`, 2026-11-29.
@@ -195,7 +198,7 @@ qualifier as kept, but no reader acts on it. Journal row:
 | AC-6 | rfc7627, 17 outstanding rows | A-2 resolved; each row carries a test of what Ze reads from `crypto/tls` (`internal/core/eap/eap_tls.go` refuses a key export without extended master secret), or an annotation that meets AC-4; the superseded marker names a document whose summary exists |
 | AC-7 | rfc9190, draft-ietf-sidrops-8210bis, rfc1035 | enrolled in this spec's commit that follows the owning spec's closure, and not before; each owning spec's Work Not Done names this spec |
 | AC-8 | `plan/release/validation/spec-followup-rfc-enrollment.md` | its rows for the stems above are repointed to this spec |
-| AC-9 | a summary whose forward Meta row is a partial obsoletion (`rfc1334`: RFC 1994 took CHAP, PAP stays) | a row the successor did not take gets no superseded credit: in the figures and in `./le rfc next` it counts on its own evidence, so RFC1334-2-1 `{gap}` is Outstanding; a row the successor did take still resolves through it; a test over a synthetic partial-obsoletion summary is red before the change |
+| AC-9 | a summary whose forward Meta row is a partial obsoletion (`rfc1334`: RFC 1994 took CHAP, PAP stays) | a row the successor did not take gets no superseded credit: in the figures and in `./le rfc next` it counts on its own evidence, so RFC1334-2-1 `{gap}` is in rfc1334's Unmet list and out of its MUST-proven count, and `./le rfc next` can offer it; a row the successor did take still resolves through it; a test over a synthetic partial-obsoletion summary is red before the change |
 
 ## 🧪 TDD Test Plan
 
