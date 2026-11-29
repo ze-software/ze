@@ -69,16 +69,20 @@ type ContainerExec struct {
 	Timeout time.Duration
 }
 
-// RunDetached starts one labeled detached container. The owner labels are what
-// let a later start or `./le test integration clean` remove it when this
-// process dies before its own RemoveContainer runs. ContainerMayExist on its
-// answer says whether the caller owes that RemoveContainer.
+// RunDetached starts one labeled detached container, by `docker create` and
+// `docker start` under their own bounds (createAndStart). The image MUST be on
+// the daemon already: the create never pulls, so the caller pulls or builds
+// it first under its own bound. The owner labels are what let a later start or
+// `./le test integration clean` remove it when this process dies before its
+// own RemoveContainer runs. ContainerMayExist on its answer says whether the
+// caller owes that RemoveContainer.
 func (d *Docker) RunDetached(ctx context.Context, spec DetachedContainer) error {
 	argv, err := d.detachedArguments(spec)
 	if err != nil {
 		return err
 	}
-	if _, err = d.command(ctx, dockerRunTimeout, argv...); err != nil {
+	// The step times are read only by a lab peer's start, which logs them.
+	if _, err = d.createAndStart(ctx, spec.Name, spec.Image, argv); err != nil {
 		issued := &issuedRunError{err: err}
 		d.markUnsettled(spec.Name, issued)
 		return issued
@@ -86,9 +90,9 @@ func (d *Docker) RunDetached(ctx context.Context, spec DetachedContainer) error 
 	return nil
 }
 
-// detachedArguments renders spec in a fixed order: the run verb, the name,
-// the owner labels, then the container's own needs, then the image and its
-// command.
+// detachedArguments renders spec as its `docker create` line in a fixed
+// order: the create verb and --pull=never, the name, the owner labels, then
+// the container's own needs, then the image and its command.
 func (d *Docker) detachedArguments(spec DetachedContainer) ([]string, error) {
 	if spec.Name == "" {
 		return nil, errors.New("detached container name is empty")
@@ -99,7 +103,7 @@ func (d *Docker) detachedArguments(spec DetachedContainer) ([]string, error) {
 	if spec.Address.IsValid() && spec.Network == "" {
 		return nil, errors.New("detached container address needs a network")
 	}
-	argv := []string{DockerExecutable, "run", "-d", "--name", spec.Name}
+	argv := []string{DockerExecutable, dockerCreateVerb, dockerPullNever, "--name", spec.Name}
 	argv = append(argv, d.owner.labelArguments(resourceContainer)...)
 	if spec.Network != "" {
 		argv = append(argv, "--network", spec.Network)

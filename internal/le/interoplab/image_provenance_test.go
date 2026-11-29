@@ -57,7 +57,7 @@ func TestSuiteNarratesTheBuiltImageConsumedByPeers(t *testing.T) {
 			started := 0
 			for _, command := range runner.commands {
 				arguments := command.Arguments
-				if !strings.HasPrefix(strings.Join(arguments, " "), "docker run -d ") {
+				if !strings.HasPrefix(strings.Join(arguments, " "), "docker create --pull=never ") {
 					continue
 				}
 				want := imageID

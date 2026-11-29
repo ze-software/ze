@@ -238,7 +238,7 @@ func TestPerfRunnerMountsLinuxLe(t *testing.T) {
 
 	var mounted, sent bool
 	for _, joined := range recorder.recorded() {
-		if strings.Contains(joined, " run -d ") && strings.Contains(joined, "-v "+runner.LinuxBinary+":"+containerLe+":ro") {
+		if strings.Contains(joined, " create --pull=never ") && strings.Contains(joined, "-v "+runner.LinuxBinary+":"+containerLe+":ro") {
 			mounted = true
 		}
 		if strings.Contains(joined, containerLe+" perf send --dut-addr") {
@@ -274,14 +274,17 @@ func TestPerfContainersCarryTheirFlagsAndLabels(t *testing.T) {
 		t.Fatal("runPerf failed over a fake that always succeeds")
 	}
 	lines := recorder.recorded()
-	if len(lines) != 7 {
-		t.Fatalf("Docker command count = %d, want the six existing operations and one binary identity read: %q", len(lines), lines)
+	if len(lines) != 9 {
+		t.Fatalf("Docker command count = %d, want the six existing operations, a start after each of the two creates, and one binary identity read: %q", len(lines), lines)
 	}
-	if want := "docker exec " + runner.containerName(dutZE) + " sha256sum /usr/local/bin/ze"; lines[1] != want {
-		t.Errorf("Ze binary identity exec = %q, want %q", lines[1], want)
+	if want := "docker start " + runner.containerName(dutZE); lines[1] != want {
+		t.Errorf("DUT start = %q, want %q", lines[1], want)
+	}
+	if want := "docker exec " + runner.containerName(dutZE) + " sha256sum /usr/local/bin/ze"; lines[2] != want {
+		t.Errorf("Ze binary identity exec = %q, want %q", lines[2], want)
 	}
 	for _, want := range []string{
-		"docker run -d --name " + runner.containerName("ze") + " --label ze.lab",
+		"docker create --pull=never --name " + runner.containerName("ze") + " --label ze.lab",
 		"--network " + runner.network + " --ip 172.31.0.2 --cap-add NET_ADMIN",
 		"-v " + runner.config("ze.conf") + ":/etc/ze/bgp.conf:ro",
 		"-e GODEBUG=gctrace=1",
@@ -292,17 +295,20 @@ func TestPerfContainersCarryTheirFlagsAndLabels(t *testing.T) {
 		}
 	}
 	for _, want := range []string{
-		"docker run -d --name " + runner.senderName() + " --label ze.lab",
+		"docker create --pull=never --name " + runner.senderName() + " --label ze.lab",
 		"--network " + runner.network + " --ip 172.31.0.10 --cap-add NET_ADMIN",
 		"-v " + runner.resultsDir + ":/results ",
 		"alpine:3.24.3 sleep 3600",
 	} {
-		if !strings.Contains(lines[2], want) {
-			t.Errorf("sender argv %q lacks %q", lines[2], want)
+		if !strings.Contains(lines[3], want) {
+			t.Errorf("sender argv %q lacks %q", lines[3], want)
 		}
 	}
-	if want := "docker exec " + runner.senderName() + " ip addr add 172.31.0.11/24 dev eth0"; lines[3] != want {
-		t.Errorf("receiver address exec = %q, want %q", lines[3], want)
+	if want := "docker start " + runner.senderName(); lines[4] != want {
+		t.Errorf("sender start = %q, want %q", lines[4], want)
+	}
+	if want := "docker exec " + runner.senderName() + " ip addr add 172.31.0.11/24 dev eth0"; lines[5] != want {
+		t.Errorf("receiver address exec = %q, want %q", lines[5], want)
 	}
 	if want := "docker rm -f " + runner.senderName(); lines[len(lines)-1] != want {
 		t.Errorf("the sender is not removed after the measurement: last command %q", lines[len(lines)-1])
@@ -377,7 +383,8 @@ func TestPerfRemovalNamesTheFixOnce(t *testing.T) {
 			dut := runner.containerName("ze")
 			removals := 0
 			recorder.answer = func(argv []string) (interoplab.ProcessResult, error) {
-				if argv[1] == "run" && slices.Contains(argv, dut) {
+				// The runtime creates the task when the container starts.
+				if argv[1] == "start" && slices.Contains(argv, dut) {
 					return interoplab.ProcessResult{ExitCode: 125, Stderr: "OCI runtime create failed"}, nil
 				}
 				if argv[1] == "rm" && argv[len(argv)-1] == dut {
@@ -422,7 +429,7 @@ func TestPerfInterruptedRunRemovesWhatItStarted(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	recorder.answer = func(argv []string) (interoplab.ProcessResult, error) {
-		if argv[1] == "run" && slices.Contains(argv, runner.containerName("ze")) {
+		if argv[1] == "create" && slices.Contains(argv, runner.containerName("ze")) {
 			cancel()
 		}
 		return interoplab.ProcessResult{}, nil
@@ -553,7 +560,7 @@ func TestTestRunFailsADUTWhoseImageWasNotMade(t *testing.T) {
 	}
 	started := func(dut string) bool {
 		return slices.ContainsFunc(recorder.recorded(), func(joined string) bool {
-			return strings.Contains(joined, " run -d ") && strings.Contains(joined, runner.containerName(dut))
+			return strings.Contains(joined, " create --pull=never ") && strings.Contains(joined, runner.containerName(dut))
 		})
 	}
 	if started("ze") {
@@ -658,21 +665,23 @@ func TestExecuteRefusesARunWithNoStep(t *testing.T) {
 // VALIDATES: a DUT run the daemon refuses because another container holds the
 // name records nothing for cleanup, while a run docker issued and failed for
 // another reason is still removed (the daemon may have created it).
-// Method: the DUT's `docker run` answered with each failure over the recorder.
+// Method: the DUT's `docker create` (a taken name) or `docker start` (a
+// runtime refusal) answered with each failure over the recorder.
 // PREVENTS: cleanup rm -f'ing a container another process owns.
 func TestPerfStartContainerRecordsOnlyWhatItMayHaveCreated(t *testing.T) {
 	for _, row := range []struct {
 		name    string
+		verb    string
 		stderr  string
 		removed bool
 	}{
-		{name: "name taken", stderr: `Conflict. The container name "/x" is already in use by container "c0".`},
-		{name: "start failed", stderr: "OCI runtime create failed", removed: true},
+		{name: "name taken", verb: "create", stderr: `Conflict. The container name "/x" is already in use by container "c0".`},
+		{name: "start failed", verb: "start", stderr: "OCI runtime create failed", removed: true},
 	} {
 		t.Run(row.name, func(t *testing.T) {
 			runner, recorder := fixtureRunner(t, io.Discard)
 			recorder.answer = func(argv []string) (interoplab.ProcessResult, error) {
-				if argv[1] == "run" && slices.Contains(argv, runner.containerName("ze")) {
+				if argv[1] == row.verb && slices.Contains(argv, runner.containerName("ze")) {
 					return interoplab.ProcessResult{ExitCode: 125, Stderr: row.stderr}, nil
 				}
 				if argv[1] == "rm" {

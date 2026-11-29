@@ -243,7 +243,7 @@ func TestRunScenarioTakenNameIsNotTornDown(t *testing.T) {
 		absent   []string
 		required []string
 	}{
-		{name: "container name taken", refuse: "docker run -d --name lab-peer",
+		{name: "container name taken", refuse: "docker create --pull=never --name lab-peer",
 			stderr:   `Conflict. The container name "/lab-peer" is already in use by container "c0".`,
 			absent:   []string{"docker rm -f lab-peer"},
 			required: []string{"docker network rm lab-net"}},

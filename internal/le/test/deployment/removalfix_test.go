@@ -15,7 +15,7 @@ import (
 // remove is reported with the cleanup command exactly once, whether the
 // removal error already names it (a container still settling after a refused
 // start) or not (a plain refused removal).
-// METHOD: the fixture refuses `docker run -d` the way a host without
+// METHOD: the fixture refuses `docker start` the way a host without
 // /dev/vhost-net does, so the start leaves the unsettled mark; the first
 // `docker rm -f` answers the name absent, the second is refused busy, and the
 // inspect finds the container, which yields the settling removal error. The
@@ -40,7 +40,9 @@ func TestContainerRemovalNamesTheFixOnce(t *testing.T) {
 			removals := 0
 			recorder := &argvRecorder{answer: func(argv []string) (interoplab.ProcessResult, error) {
 				switch argv[1] {
-				case "run":
+				// The daemon gathers devices when it starts the container
+				// it created, so the start is the step it refuses.
+				case "start":
 					return interoplab.ProcessResult{ExitCode: 125, Stderr: refusal}, nil
 				case "rm":
 					removals++

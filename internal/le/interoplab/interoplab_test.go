@@ -584,8 +584,8 @@ func TestSuiteRunsLifecycleAndCheckerInOrder(t *testing.T) {
 		"docker ps -a --no-trunc --filter name=lab-peer",
 		"docker network ls --no-trunc --filter name=lab-net",
 		"docker network create "+fixtureLabelText(resourceNetwork)+" --subnet=172.29.0.0/24 lab-net",
-		"docker run -d --name lab-ze",
-		"docker run -d --name lab-peer",
+		"docker create --pull=never --name lab-ze",
+		"docker create --pull=never --name lab-peer",
 		"docker exec lab-peer peer-ready",
 		"docker exec lab-peer show state",
 		"docker rm -f lab-ze",
@@ -637,7 +637,7 @@ func TestSuiteWaitsForConfiguredPeer(t *testing.T) {
 					}
 					return testCase.answer, nil
 				}
-				if strings.HasPrefix(joined, "docker run -d --name lab-relay ") {
+				if strings.HasPrefix(joined, "docker create --pull=never --name lab-relay ") {
 					starts++
 					if probes != 3 {
 						t.Fatal("relay started before the native peer was configured")
@@ -709,7 +709,7 @@ func TestSuiteCleansUpAfterSetupFailure(t *testing.T) {
 				return ProcessResult{ExitCode: 23, Stderr: "cleanup busy"}, nil
 			}
 		}
-		if strings.Contains(joined, "docker run -d --name fail-peer") {
+		if strings.Contains(joined, "docker create --pull=never --name fail-peer") {
 			return ProcessResult{ExitCode: 17, Stderr: "cannot start peer"}, nil
 		}
 		return ProcessResult{}, nil
@@ -740,7 +740,7 @@ func TestSuiteCleansUpAfterSetupFailure(t *testing.T) {
 	}
 	joined := recordedCommands(runner.commands)
 	lastRemove := strings.LastIndex(joined, "docker rm -f fail-peer")
-	failedRun := strings.Index(joined, "docker run -d --name fail-peer")
+	failedRun := strings.Index(joined, "docker create --pull=never --name fail-peer")
 	if lastRemove < failedRun {
 		t.Fatalf("cleanup did not follow the failed run:\n%s", joined)
 	}

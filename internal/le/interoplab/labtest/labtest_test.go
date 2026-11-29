@@ -283,7 +283,7 @@ func TestLabtestPullFailurePolicy(t *testing.T) {
 			if !skipped && !strings.Contains(tester.fatal, "pull refused by the fixture") {
 				t.Errorf("failure %q does not name the pull error", tester.fatal)
 			}
-			if slices.Contains(runner.verbs(), "run") {
+			if slices.Contains(runner.verbs(), "create") {
 				t.Errorf("a container started after a failed pull: %v", runner.verbs())
 			}
 		})
@@ -306,7 +306,7 @@ func TestLabtestRunsNoKernelCheck(t *testing.T) {
 	if want := netip.MustParseAddrPort("127.0.0.1:49153"); address != want {
 		t.Errorf("address = %v, want %v", address, want)
 	}
-	if want := []string{"info", "pull", "run", "port", "rm"}; !slices.Equal(runner.verbs(), want) {
+	if want := []string{"info", "pull", "create", "start", "port", "rm"}; !slices.Equal(runner.verbs(), want) {
 		t.Fatalf("docker verbs = %v, want exactly %v", runner.verbs(), want)
 	}
 	run := strings.Join(runner.commands[2], " ")
@@ -315,7 +315,7 @@ func TestLabtestRunsNoKernelCheck(t *testing.T) {
 			t.Errorf("run argv %q lacks %q", run, want)
 		}
 	}
-	if remove := runner.commands[4]; remove[len(remove)-1] != "ze-labtest-stayrtr-fixture" {
+	if remove := runner.commands[5]; remove[len(remove)-1] != "ze-labtest-stayrtr-fixture" {
 		t.Errorf("cleanup removed %v, not the container it started", remove)
 	}
 }
@@ -333,7 +333,7 @@ func TestLabtestHostNetworkAnswersTheLoopback(t *testing.T) {
 	if want := netip.MustParseAddrPort("127.0.0.1:3323"); address != want {
 		t.Errorf("address = %v, want %v", address, want)
 	}
-	if want := []string{"info", "pull", "run", "rm"}; !slices.Equal(runner.verbs(), want) {
+	if want := []string{"info", "pull", "create", "start", "rm"}; !slices.Equal(runner.verbs(), want) {
 		t.Fatalf("docker verbs = %v, want exactly %v", runner.verbs(), want)
 	}
 	if run := strings.Join(runner.commands[2], " "); !strings.Contains(run, "--network host") {
@@ -355,10 +355,10 @@ func TestLabtestDumpsLogsOnFailure(t *testing.T) {
 	if !strings.Contains(tester.fatal, "connection refused") {
 		t.Fatalf("failure %q does not name the ready probe's error", tester.fatal)
 	}
-	if want := []string{"info", "pull", "run", "port", "logs", "rm"}; !slices.Equal(runner.verbs(), want) {
+	if want := []string{"info", "pull", "create", "start", "port", "logs", "rm"}; !slices.Equal(runner.verbs(), want) {
 		t.Fatalf("docker verbs = %v, want exactly %v", runner.verbs(), want)
 	}
-	if logs := runner.commands[4]; !slices.Contains(logs, "50") {
+	if logs := runner.commands[5]; !slices.Contains(logs, "50") {
 		t.Errorf("logs argv %v does not ask for the spec's 50 lines", logs)
 	}
 	if !strings.Contains(strings.Join(tester.logs, "\n"), "stayrtr: fetched cache") {
@@ -486,7 +486,7 @@ func TestLabtestBuildsADockerfileImage(t *testing.T) {
 	if tester.fatal != "" {
 		t.Fatalf("start failed: %s", tester.fatal)
 	}
-	if want := []string{"info", "build", "run", "port", "rm", "image"}; !slices.Equal(runner.verbs(), want) {
+	if want := []string{"info", "build", "create", "start", "port", "rm", "image"}; !slices.Equal(runner.verbs(), want) {
 		t.Fatalf("docker verbs = %v, want exactly %v", runner.verbs(), want)
 	}
 	build := strings.Join(runner.commands[1], " ")
@@ -559,15 +559,15 @@ func TestLabtestReadyInContainer(t *testing.T) {
 	if tester.fatal != "" {
 		t.Fatalf("start failed: %s", tester.fatal)
 	}
-	if want := []string{"info", "pull", "run", "port", "exec", "exec"}; !slices.Equal(runner.verbs(), want) {
+	if want := []string{"info", "pull", "create", "start", "port", "exec", "exec"}; !slices.Equal(runner.verbs(), want) {
 		t.Fatalf("docker verbs = %v, want exactly %v", runner.verbs(), want)
 	}
-	for _, index := range []int{4, 5} {
+	for _, index := range []int{5, 6} {
 		if exec := strings.Join(runner.commands[index], " "); !strings.Contains(exec, "ze-labtest-stayrtr-fixture") {
 			t.Errorf("exec argv %q does not run in the started container", exec)
 		}
 	}
-	if probe := strings.Join(runner.commands[4], " "); !strings.HasSuffix(probe, "sh -c grep -q bound /proc/net/udp") {
+	if probe := strings.Join(runner.commands[5], " "); !strings.HasSuffix(probe, "sh -c grep -q bound /proc/net/udp") {
 		t.Errorf("ready argv %q is not the spec's command", probe)
 	}
 
@@ -601,12 +601,12 @@ func TestLabtestPullsAPinnedImageOnlyWhenAbsent(t *testing.T) {
 		want      []string
 		wantFatal string
 	}{
-		{name: "pinned present", image: pinnedImage, want: []string{"info", "image", "run", "port", "rm"}},
+		{name: "pinned present", image: pinnedImage, want: []string{"info", "image", "create", "start", "port", "rm"}},
 		{name: "pinned absent", image: pinnedImage, absent: true,
-			want: []string{"info", "image", "pull", "run", "port", "rm"}},
+			want: []string{"info", "image", "pull", "create", "start", "port", "rm"}},
 		{name: "pinned absent unpullable", image: pinnedImage, absent: true, pullFails: true,
 			want: []string{"info", "image", "pull"}, wantFatal: "pull refused by the fixture"},
-		{name: "tag", image: "rpki/stayrtr:v0.6.4", want: []string{"info", "pull", "run", "port", "rm"}},
+		{name: "tag", image: "rpki/stayrtr:v0.6.4", want: []string{"info", "pull", "create", "start", "port", "rm"}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

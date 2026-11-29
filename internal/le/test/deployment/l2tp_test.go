@@ -96,7 +96,7 @@ func TestTheContainerMountsTheTreeAndTheScratch(t *testing.T) {
 
 	line := strings.Join(detachedArgv(t, run.containerSpec("ze-l2tp-evidence-1", work)), " ")
 	for _, want := range []string{
-		"run -d --name ze-l2tp-evidence-1 --label ze.lab=",
+		"create --pull=never --name ze-l2tp-evidence-1 --label ze.lab=",
 		"--cap-add NET_ADMIN --device /dev/ppp",
 		"--platform linux/amd64",
 		"-v " + run.Tree + ":/src",

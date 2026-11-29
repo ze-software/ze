@@ -90,20 +90,23 @@ func TestContainerRemovalSurvivesCancelAndIsReported(t *testing.T) {
 // issued and that failed still answers the removal the proof defers, and the
 // removal names the container; a start the daemon refused as name-taken, or a
 // spec that never rendered, answers none.
-// METHOD: the fixture answers `docker run -d` with the daemon's refusal of a
+// METHOD: the fixture answers `docker start` with the daemon's refusal of a
 // missing device, the refusal a host without /dev/vhost-net gives vpp
 // after the daemon has created the container (observed 2026-10-19, left
 // `ze-vpp-evidence-2578373` in Created state), then with the name-taken
 // refusal.
 // PREVENTS: a proof that registers its removal only after a successful start,
-// so a refused start or a Ctrl-C during `docker run -d` leaves the created
+// so a refused start or a Ctrl-C during `docker create` leaves the created
 // container for the next sweep.
 func TestFailedProofStartStillRemovesItsContainer(t *testing.T) {
 	const name = "ze-vpp-evidence-1"
 	spec := interoplab.DetachedContainer{Name: name, Image: "ligato/vpp-base:25.10", Command: []string{"sleep", "infinity"}}
 	refusal := "docker: Error response from daemon: error gathering device information while adding custom device \"/dev/vhost-net\": no such file or directory"
+	// The daemon gathers devices when it starts the container it created,
+	// and refuses a taken name when it is asked to create one.
+	refusing := "start"
 	recorder := &argvRecorder{answer: func(argv []string) (interoplab.ProcessResult, error) {
-		if argv[1] == "run" {
+		if argv[1] == refusing {
 			return interoplab.ProcessResult{ExitCode: 127, Stderr: refusal}, nil
 		}
 		// Docker prints the name of the created container it removed.
@@ -126,6 +129,7 @@ func TestFailedProofStartStillRemovesItsContainer(t *testing.T) {
 	}
 
 	refusal = "docker: Error response from daemon: Conflict. The container name \"/" + name + "\" is already in use by container \"abc\"."
+	refusing = "create"
 	remove, err = startProofContainer(t.Context(), docker, spec)
 	if err == nil {
 		t.Fatal("a name-taken start answered no error")

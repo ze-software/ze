@@ -1035,9 +1035,10 @@ scenario it then:
 5. Tears down the containers and the network this scenario created, including
    after setup or checker failure and after a Ctrl-C or SIGTERM, which cancel
    the run rather than end the process. A resource is recorded for teardown
-   only once its create succeeds, or for a container once `docker run` was
-   issued and failed for a reason other than the daemon refusing the name as
-   taken (`ContainerMayExist`): the daemon may have created it. A failure
+   only once its create succeeds, or for a container once its `docker create`
+   or `docker start` was issued and failed for a reason other than the daemon
+   refusing the name as taken (`ContainerMayExist`): the daemon may have
+   created it. A failure
    before docker ran (an address, a mount or an AppArmor option the wrapper
    could not render) records nothing. So a name the pre-clean refused, one
    another run took first, or one never created is never removed. `Docker.CreateNetwork` refuses a
@@ -1047,6 +1048,42 @@ scenario it then:
 <!-- source: internal/le/interoplab/lab.go -- Suite.Run, Lab.preClean, Lab.cleanup, createdResources -->
 <!-- source: internal/le/interoplab/docker.go -- Docker.CreateNetwork, ContainerMayExist, containerNameTaken -->
 <!-- source: internal/le/test/integration/actions.go -- nativeRunner, signalContext -->
+
+A detached container, a lab peer or a `Docker.RunDetached` one, starts in two
+steps with a bound each: `docker create --pull=never` under
+`dockerCreateTimeout` (2 minutes), then `docker start <name>` under
+`dockerStartTimeout` (2 minutes). The create covers the name, the read-write
+layer and, on a daemon that keeps images in containerd, the unpack of a freshly
+built image; the start covers the network attach at the declared address, the
+mounts, the security profile and the runtime's task. Until 2026-11-29 one 60 s
+`docker run -d` bound covered both, and with no `--pull` flag a pull of a
+missing image too; it ended a BGP peer start twice on an idle Linux server
+(`bgp-med-ibgp-ordinary-post-selection-removal-gobgp`, `bgp-routes-from-bird`)
+where a rerun passed, and nothing said which step was slow. The bounds exist
+to catch a wedged daemon, so they are generous, and every lab peer that starts
+logs both times on the suite's progress sink:
+
+```
+interop: bgp-routes-from-bird: peer bird started: docker create 412ms, docker start 1.873s
+```
+
+A full suite run on the server gives the measurement the bounds are sized
+from. A create never pulls: the suite builds or pulls every image before its
+scenarios start (`Suite.prepareImages`, or `Suite.preparePeerImages` for a
+selector run), and every `RunDetached` caller prepares its image first (the
+deployment proofs' `ensureImage`, `labtest.Start`, and the perf runner's
+builds and `readySenderImage`, which pulls the sender's `alpine` image under
+the pull's own bound when the daemon lacks it). So an absent image fails at
+once with docker's "No such image", and the error says the create never pulls
+and names `docker image inspect <image>`. A step that fails names the step,
+how long it ran, the container and the image; one that hit its bound adds
+that the bound catches a wedged daemon and the commands that inspect it
+(`docker container inspect <name>`, `docker events --since 15m --filter
+container=<name>`) and `./le test integration clean`. `Lab.Start`, which
+restarts a stopped peer, runs under `dockerStartTimeout` as well.
+<!-- source: internal/le/interoplab/docker.go -- dockerCreateTimeout, Docker.createAndStart, containerPhaseError -->
+<!-- source: internal/le/interoplab/lab.go -- Suite.runScenario -->
+<!-- source: internal/test/perfrunner/run.go -- Runner.readySenderImage -->
 
 An exact BGP-lab scenario selector, whether passed explicitly or through
 `INTEROP_SCENARIO`, changes image preparation to the selected peers' dependency
@@ -1236,8 +1273,8 @@ before its own removal is reaped like a lab's. Commands inside it run through
 root on SIGINT and SIGTERM, remove their container on a context the signal
 does not reach, and name a failed removal in the report's
 `container-removal-error`, exiting 1. The removal is owed from the moment
-`docker run -d` was issued, under the same `ContainerMayExist` test a lab uses:
-the daemon creates the container before it starts it, so a start it refuses
+its `docker create` was issued, under the same `ContainerMayExist` test a lab
+uses: the daemon creates the container before it starts it, so a start it refuses
 (a device the host lacks, such as `/dev/vhost-net`) or a Ctrl-C during the
 start still removes the container. A run that returned an error (a step it
 could not perform, or an interrupt) reached no verdict, so it prints none: the
@@ -1247,7 +1284,7 @@ exits 1.
 <!-- source: internal/le/test/deployment/deployment.go -- startProofContainer, removeContainer -->
 
 Killing the docker client does not cancel a create the daemon already
-accepted, so after a Ctrl-C during `docker run` the container can appear after
+accepted, so after a Ctrl-C during `docker create` the container can appear after
 the first `docker rm -f` answered that no container has that name. Docker
 29.9 gives that answer as exit 0 with no output, and prints the name only for a
 container it removed; older releases refuse with "No such container", and both

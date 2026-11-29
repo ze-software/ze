@@ -592,10 +592,11 @@ func (s Suite) runScenario(ctx context.Context, plan ScenarioPlan, references ma
 	for index := range peers {
 		peer := &peers[index]
 		phase = PhaseSetup
-		runErr := s.Docker.runContainer(ctx, network, *peer)
-		// A failed `docker run -d` can leave the container it created, so the
-		// name is this run's to remove once docker ran, unless the daemon
-		// refused it as taken; a failure before docker ran created nothing.
+		phases, runErr := s.Docker.runContainer(ctx, network, *peer)
+		// A failed `docker create` can leave the container it made, and a
+		// failed `docker start` always does, so the name is this run's to
+		// remove once docker ran, unless the daemon refused it as taken; a
+		// failure before docker ran created nothing.
 		if ContainerMayExist(runErr) {
 			created.containers = append(created.containers, peer.Container)
 		}
@@ -603,6 +604,12 @@ func (s Suite) runScenario(ctx context.Context, plan ScenarioPlan, references ma
 			result.Error = runErr.Error()
 			return result
 		}
+		// Each step's time is what dockerCreateTimeout and
+		// dockerStartTimeout are sized from; a failed step names its own.
+		var started textbuf.Buffer
+		s.progress(started.Str("interop: ").Str(result.Name).Str(": peer ").Str(peer.Name).
+			Str(" started: docker create ").Str(phases.Create.Round(time.Millisecond).String()).
+			Str(", docker start ").Str(phases.Start.Round(time.Millisecond).String()))
 		if peer.Ready == nil {
 			continue
 		}

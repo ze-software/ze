@@ -51,10 +51,10 @@ func labNetwork() Network {
 	return Network{Name: "lab", IPv4: netip.MustParsePrefix("172.31.22.0/24")}
 }
 
-// runArgv answers the argv of the recorded `docker run`, or nil.
+// runArgv answers the argv of the recorded `docker create`, or nil.
 func runArgv(runner *recordingRunner) []string {
 	for _, command := range runner.commands {
-		if slices.Contains(command.Arguments, "run") {
+		if command.Arguments[1] == dockerCreateVerb {
 			return command.Arguments
 		}
 	}
@@ -67,7 +67,7 @@ func runArgv(runner *recordingRunner) []string {
 func TestRunContainerAppliesItsAppArmorProfile(t *testing.T) {
 	registerTestLabProfile(t)
 	runner := labDaemon(t, withAppArmor, testLabProfile+" (enforce)\ndocker-default (enforce)\n")
-	if err := newDocker(runner).runContainer(t.Context(), labNetwork(), labPeer()); err != nil {
+	if _, err := newDocker(runner).runContainer(t.Context(), labNetwork(), labPeer()); err != nil {
 		t.Fatal(err)
 	}
 	argv := strings.Join(runArgv(runner), " ")
@@ -81,7 +81,7 @@ func TestRunContainerAppliesItsAppArmorProfile(t *testing.T) {
 func TestRunContainerWithoutAppArmorPassesNoProfile(t *testing.T) {
 	registerTestLabProfile(t)
 	runner := labDaemon(t, `["name=seccomp,profile=builtin"]`, "")
-	if err := newDocker(runner).runContainer(t.Context(), labNetwork(), labPeer()); err != nil {
+	if _, err := newDocker(runner).runContainer(t.Context(), labNetwork(), labPeer()); err != nil {
 		t.Fatal(err)
 	}
 	if argv := strings.Join(runArgv(runner), " "); strings.Contains(argv, "apparmor") {
@@ -96,7 +96,7 @@ func TestRunContainerWithoutAppArmorPassesNoProfile(t *testing.T) {
 func TestRunContainerRefusesAnUnloadedProfile(t *testing.T) {
 	registerTestLabProfile(t)
 	runner := labDaemon(t, withAppArmor, "docker-default (enforce)\n")
-	err := newDocker(runner).runContainer(t.Context(), labNetwork(), labPeer())
+	_, err := newDocker(runner).runContainer(t.Context(), labNetwork(), labPeer())
 	if err == nil {
 		t.Fatal("a container started under a profile the host has not loaded")
 	}
@@ -128,12 +128,14 @@ func TestRunContainerMapsAnUnappliedProfileToItsLoadCommand(t *testing.T) {
 		if slices.Contains(command.Arguments, dockerSecurityOptionsFormat) {
 			return ProcessResult{Stdout: withAppArmor}, nil
 		}
-		if slices.Contains(command.Arguments, "run") {
+		// runc applies the profile when it creates the task, which `docker
+		// start` asks for, so the start is the step that fails.
+		if command.Arguments[1] == dockerStartVerb {
 			return ProcessResult{ExitCode: 127, Stderr: stderr}, nil
 		}
 		return ProcessResult{}, nil
 	}}
-	err := newDocker(runner).runContainer(t.Context(), labNetwork(), labPeer())
+	_, err := newDocker(runner).runContainer(t.Context(), labNetwork(), labPeer())
 	if err == nil {
 		t.Fatal("a container whose profile the daemon could not apply was reported started")
 	}
@@ -148,7 +150,7 @@ func TestRunContainerMapsAnUnappliedProfileToItsLoadCommand(t *testing.T) {
 // VALIDATES: D-7. A peer naming a profile no lab registered is refused.
 func TestRunContainerRefusesAnUnregisteredProfile(t *testing.T) {
 	runner := labDaemon(t, withAppArmor, "")
-	err := newDocker(runner).runContainer(t.Context(), labNetwork(), labPeer())
+	_, err := newDocker(runner).runContainer(t.Context(), labNetwork(), labPeer())
 	if err == nil || !strings.Contains(err.Error(), testLabProfile) {
 		t.Fatalf("an unregistered profile was not refused by name: %v", err)
 	}

@@ -221,7 +221,7 @@ case "$*" in
   echo '{"ready": false, "capabilities": [{"subsystem": "ipsec-mobike", "kernel": "CONFIG_XFRM_MIGRATE", "state": "absent", "reason": "XFRM_MSG_MIGRATE_STATE: invalid argument"}]}'
   exit 1 ;;
 "image inspect"*) exit 0 ;;
-run*) exit 1 ;;
+run*|create*) exit 1 ;;
 esac
 exit 0
 `

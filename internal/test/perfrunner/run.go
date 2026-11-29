@@ -610,6 +610,24 @@ func (runner *Runner) prepareSender(ctx context.Context, container string, argv 
 	}
 }
 
+// readySenderImage pulls senderImage when the daemon does not hold it, under
+// the pull's own bound, before any sender starts: a container start never
+// pulls (interoplab.Docker.RunDetached creates with --pull=never), so a sender
+// whose image is absent would otherwise fail at its first measurement. The
+// inspect comes first so a machine with no network still runs once the image
+// is cached; an inspect that cannot answer is an error, never "absent".
+func (runner *Runner) readySenderImage(ctx context.Context) error {
+	present, err := runner.Docker.ImagePresent(ctx, senderImage)
+	if err != nil {
+		return err
+	}
+	if present {
+		return nil
+	}
+	say(runner.Stdout, "Pulling the sender image ", senderImage, "...")
+	return runner.Docker.Pull(ctx, senderImage, 0)
+}
+
 // senderContainer answers the sender: le mounted read-only, the results
 // directory writable, and a sleep that keeps it up for the execs.
 func (runner *Runner) senderContainer() interoplab.DetachedContainer {
@@ -880,6 +898,11 @@ func (runner *Runner) Execute(ctx context.Context, steps Steps, names []string) 
 	}
 	if err := runner.buildLinuxBinary(ctx); err != nil {
 		say(runner.Stderr, "build Linux binary: ", err.Error())
+		return 1
+	}
+	if err := runner.readySenderImage(ctx); err != nil {
+		say(runner.Stderr, "error: the sender image ", senderImage, " is not on the Docker daemon and its pull failed: ",
+			err.Error(), "; check the daemon's network, then pull it by hand with `docker pull ", senderImage, "`")
 		return 1
 	}
 	if err := os.MkdirAll(runner.resultsDir, 0o750); err != nil {

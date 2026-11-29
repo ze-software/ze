@@ -121,7 +121,7 @@ func labAppArmorProfileMissing(goos string, profile AppArmorProfile) error {
 	return labAppArmorRefusal(goos, profile, appArmorProfilesPath+" does not list")
 }
 
-// labAppArmorUnapplied answers the refusal for a `docker run` under profile
+// labAppArmorUnapplied answers the refusal for a container start under profile
 // that failed because the daemon could not apply the profile, or nil for any
 // other outcome. It is the half of the check labAppArmorProfileMissing cannot
 // make when the profile list is unreadable, as appArmorProfileUnapplied is for

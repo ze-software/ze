@@ -30,18 +30,21 @@ func TestRunDetachedRendersALabeledContainer(t *testing.T) {
 	if err != nil {
 		t.Fatalf("RunDetached: %v", err)
 	}
-	if len(runner.commands) != 1 {
-		t.Fatalf("recorded %d commands, want one run", len(runner.commands))
+	if len(runner.commands) != 2 {
+		t.Fatalf("recorded %d commands, want one create and one start", len(runner.commands))
 	}
 	argv := runner.commands[0].Arguments
 	labels := docker.owner.labelArguments(resourceContainer)
-	want := []string{DockerExecutable, "run", "-d", "--name", "ze-vpp-1"}
+	want := []string{DockerExecutable, "create", "--pull=never", "--name", "ze-vpp-1"}
 	want = append(want, labels...)
 	want = append(want, "--network", "le-perf-1", "--ip", "172.31.0.10", "--platform", "linux/amd64",
 		"--cap-add", "NET_ADMIN", "--device", "/dev/net/tun", "-v", "/tree:/src:ro", "-e", "A=b",
 		"-w", "/src", "--entrypoint", "sleep", "vpp:1", "infinity")
 	if !slices.Equal(argv, want) {
 		t.Errorf("argv =\n%v\nwant\n%v", argv, want)
+	}
+	if start := runner.commands[1].Arguments; !slices.Equal(start, []string{DockerExecutable, "start", "ze-vpp-1"}) {
+		t.Errorf("start argv = %v, want docker start ze-vpp-1", start)
 	}
 	if !slices.Contains(argv, labelRun) && !strings.Contains(strings.Join(argv, " "), labelRun) {
 		t.Errorf("argv %v carries no %s label", argv, labelRun)
@@ -303,7 +306,7 @@ func TestRunDetachedPublishesOnLoopback(t *testing.T) {
 	if err != nil {
 		t.Fatalf("RunDetached: %v", err)
 	}
-	want := []string{DockerExecutable, "run", "-d", "--name", "ze-labtest-1"}
+	want := []string{DockerExecutable, "create", "--pull=never", "--name", "ze-labtest-1"}
 	want = append(want, docker.owner.labelArguments(resourceContainer)...)
 	want = append(want, "-p", "127.0.0.1::3323/tcp", "-p", "127.0.0.1::123/udp", "stayrtr:1", "-bind", ":3323")
 	if argv := runner.commands[0].Arguments; !slices.Equal(argv, want) {

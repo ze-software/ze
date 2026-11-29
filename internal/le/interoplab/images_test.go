@@ -65,7 +65,7 @@ func TestSuiteSelectedImagesFollowFinalPeers(t *testing.T) {
 				t.Fatalf("owned image was not released once:\n%s", commands)
 			}
 			for _, command := range runner.commands {
-				if !strings.HasPrefix(strings.Join(command.Arguments, " "), "docker run -d ") {
+				if !strings.HasPrefix(strings.Join(command.Arguments, " "), "docker create --pull=never ") {
 					continue
 				}
 				image := command.Arguments[len(command.Arguments)-1]
@@ -73,7 +73,7 @@ func TestSuiteSelectedImagesFollowFinalPeers(t *testing.T) {
 					t.Errorf("container started from %q instead of prepared dependency", image)
 				}
 			}
-			assertOrder(t, commands, "docker network create", "docker build ", pull, "docker run -d ", "docker network rm selected-net", "docker image rm --no-prune ")
+			assertOrder(t, commands, "docker network create", "docker build ", pull, "docker create --pull=never ", "docker network rm selected-net", "docker image rm --no-prune ")
 		})
 	}
 }
@@ -119,7 +119,7 @@ func TestSuiteSelectedImageFailureIsScoped(t *testing.T) {
 	if strings.Count(commands, "docker build ") != 1 {
 		t.Fatalf("failed or retained image prepared repeatedly:\n%s", commands)
 	}
-	if strings.Count(commands, "docker run -d ") != 1 || !strings.Contains(commands, "sha256:selected-ze") {
+	if strings.Count(commands, "docker create --pull=never ") != 1 || !strings.Contains(commands, "sha256:selected-ze") {
 		t.Fatalf("failed dependency started or independent peer lost its built ID:\n%s", commands)
 	}
 	if strings.Count(commands, "docker network rm selected-net") != 3 || strings.Count(commands, "docker image rm --no-prune ") != 1 {
@@ -150,7 +150,7 @@ func TestSuiteSelectedImagesRejectMissingDependencies(t *testing.T) {
 				t.Fatalf("checks=%d cleanups=%d report=%+v", checks, cleanups, report)
 			}
 			commands := recordedCommands(runner.commands)
-			if strings.Contains(commands, "docker run -d ") || !strings.Contains(commands, "docker network rm selected-net") {
+			if strings.Contains(commands, "docker create --pull=never ") || !strings.Contains(commands, "docker network rm selected-net") {
 				t.Fatalf("invalid dependency started a peer or leaked its network:\n%s", commands)
 			}
 		})
@@ -171,7 +171,7 @@ func TestSuiteEagerImagesRemainUnfiltered(t *testing.T) {
 		t.Fatalf("checks=%d report=%+v", checks, report)
 	}
 	pull := selectedImagePullCommand(t, runner.commands, "unrelated:latest")
-	assertOrder(t, recordedCommands(runner.commands), pull, "docker network create", "docker run -d ")
+	assertOrder(t, recordedCommands(runner.commands), pull, "docker network create", "docker create --pull=never ")
 }
 
 // TestSuiteSelectedImageCancellationReleasesOwnership cancels a dependency
@@ -213,7 +213,7 @@ func TestSuiteSelectedImageCancellationReleasesOwnership(t *testing.T) {
 		t.Fatalf("lost partial image results or cancellation: %+v", report)
 	}
 	commands := recordedCommands(runner.commands)
-	if strings.Contains(commands, "docker run -d ") {
+	if strings.Contains(commands, "docker create --pull=never ") {
 		t.Fatalf("started a peer after canceled image preparation:\n%s", commands)
 	}
 	pull := selectedImagePullCommand(t, runner.commands, "pinned-frr@sha256:fixture")

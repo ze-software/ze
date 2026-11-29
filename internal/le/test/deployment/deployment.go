@@ -515,8 +515,8 @@ func ensureImage(ctx context.Context, docker *interoplab.Docker, image string, p
 
 // startProofContainer starts the proof's container detached, and answers the
 // removal the caller MUST defer whenever docker may have created it. That
-// includes a start that failed: `docker run -d` creates the container before
-// it starts it, so a start refused by the daemon (a device the host lacks) or
+// includes a start that failed: `docker create` makes the container before
+// `docker start` runs it, so a start refused by the daemon (a device the host lacks) or
 // a client a SIGINT canceled can leave a created container behind. It
 // answers nil only when docker cannot have created one: the spec did not
 // render, or the daemon refused the name as taken by another container.

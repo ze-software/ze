@@ -23,7 +23,7 @@ case "$*" in
 *KernelVersion*) echo 6.8.0-117-generic ;;
 *SecurityOptions*) echo '["name=seccomp,profile=builtin","name=cgroupns"]' ;;
 *kernel-capabilities*) echo '{"ready": true, "capabilities": [{"subsystem": "l2tp", "kernel": "CONFIG_L2TP", "state": "present"}]}' ;;
-"run -d"*|"run --detach"*)
+"start "*)
   echo 'docker: Error response from daemon: error gathering device information while adding custom device "/dev/vhost-net": no such file or directory' >&2
   exit 125 ;;
 "rm -f "*) for last; do :; done; echo "$last" ;;
@@ -162,8 +162,9 @@ func TestRootedProofsBuildTheDaemonUnderTheVerbRoot(t *testing.T) {
 // VALIDATES: G-2 through each proof's own Run: a detached start docker
 // issued and refused, after the daemon created the container, is still
 // followed by the proof's removal of that container.
-// METHOD: the stub passes the kernel probe and refuses `docker run -d` with
-// exit 125; the record must show an `rm -f` of the started name after it.
+// METHOD: the stub passes the kernel probe, creates the container and refuses
+// its `docker start` with exit 125; the record must show an `rm -f` of the
+// created name after it.
 // PREVENTS: a proof that defers its removal only after a successful start
 // (the `if err != nil { return }` above the defer), which
 // TestFailedProofStartStillRemovesItsContainer, driving startProofContainer
@@ -189,7 +190,7 @@ func TestRefusedProofStartRemovesItsContainer(t *testing.T) {
 				if len(fields) < 2 {
 					continue
 				}
-				if fields[0] == "run" && (fields[1] == "-d" || fields[1] == "--detach") {
+				if fields[0] == "create" {
 					started = line
 					continue
 				}

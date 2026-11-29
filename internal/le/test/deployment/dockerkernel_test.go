@@ -134,7 +134,9 @@ func checkRecordedCall(t *testing.T, verb string, call []string) {
 			t.Errorf("%s passed the test binary's flag %q to docker: %q", verb, argument, call)
 		}
 	}
-	if call[0] != "run" {
+	// A one-shot starts with `docker run`, a detached container with
+	// `docker create`; both name the container.
+	if !slices.Contains([]string{"run", "create"}, call[0]) {
 		return
 	}
 	names := 0

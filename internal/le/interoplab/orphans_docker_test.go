@@ -199,7 +199,7 @@ func runOrphanChild(t *testing.T, suffix string) {
 	}
 	container := "ze-orphan-peer-" + suffix
 	peer := PeerConfig{Name: "peer", Container: container, Image: orphanTestImage, Host: 2, Command: []string{"sleep", "3600"}}
-	if err := docker.runContainer(ctx, network, peer); err != nil {
+	if _, err := docker.runContainer(ctx, network, peer); err != nil {
 		t.Fatalf("child container: %v", err)
 	}
 	buildContext := t.TempDir()

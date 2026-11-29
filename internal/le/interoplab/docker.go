@@ -29,6 +29,12 @@ const (
 	dockerNetworkObject   = "network"
 	dockerContainerObject = "container"
 	dockerExecVerb        = "exec"
+	dockerCreateVerb      = "create"
+	dockerStartVerb       = "start"
+	// dockerPullNever makes a create that names an image the daemon lacks
+	// fail at once with "No such image", rather than pull it under the create
+	// bound: every image a detached container runs is prepared before it.
+	dockerPullNever = "--pull=never"
 )
 
 // DockerExecutable is the program every lab Docker command runs. grantcheck
@@ -38,7 +44,26 @@ const DockerExecutable = "docker"
 const (
 	dockerInfoTimeout    = 15 * time.Second
 	dockerCommandTimeout = 30 * time.Second
-	dockerRunTimeout     = 60 * time.Second
+	// dockerCreateTimeout bounds one `docker create` of a detached container:
+	// the name reservation, the image's read-write layer and, on a daemon
+	// that keeps images in containerd, the unpack of a freshly built image's
+	// layers into its snapshotter. dockerStartTimeout bounds the `docker
+	// start` that follows: the network attach at the declared address, the
+	// mounts, the security profile and the runtime's task creation. Neither
+	// covers a pull: the create passes --pull=never, because the suite builds
+	// or pulls every image before its scenarios start (Suite.prepareImages).
+	//
+	// Both exist to stop a wedged Docker daemon, not to budget the work, so
+	// they are generous: a step that finishes returns at once, and a large
+	// bound only reports a hung daemon later (dockerBuildTimeoutDefault argues
+	// the same). One 60 s bound covered the create and the start together
+	// until 2026-11-29, and it ended a bgp scenario's peer start twice on an
+	// idle Linux server, where a rerun passed; nothing then said which step was
+	// slow. Each step now gets twice that whole bound, and every peer start
+	// logs the time of each step (createAndStart), so the next full suite run
+	// measures what the bounds should be.
+	dockerCreateTimeout  = 2 * time.Minute
+	dockerStartTimeout   = 2 * time.Minute
 	dockerPullTimeout    = 10 * time.Minute
 	dockerLogsTimeout    = 15 * time.Second
 	dockerStopSecondsMax = 300
@@ -97,8 +122,9 @@ type Docker struct {
 	// it for every docker command, so a lab stops before its first image build
 	// or container rather than reaching whichever daemon the context names.
 	endpointRefusal error
-	// unsettled names the containers whose `docker run` this client issued
-	// and that failed or was canceled (D-e, 2026-10-19). The daemon finishes
+	// unsettled names the containers whose start (`docker create` and
+	// `docker start`, or a one-shot's `docker run`) this client issued and
+	// that failed or was canceled (D-e, 2026-10-19). The daemon finishes
 	// a create it accepted even after the client is gone, so RemoveContainer
 	// does not take one early "No such container" answer for such a name as
 	// proof that nothing is left.
@@ -869,23 +895,24 @@ func (d *Docker) probeLinkTools(ctx context.Context, image string) error {
 	return err
 }
 
-// runContainer starts one peer at a deterministic address on the selected network.
-func (d *Docker) runContainer(ctx context.Context, network Network, peer PeerConfig) error {
+// runContainer starts one peer at a deterministic address on the selected
+// network, through createAndStart, and answers how long each step took.
+func (d *Docker) runContainer(ctx context.Context, network Network, peer PeerConfig) (containerPhases, error) {
 	if peer.Name == "" {
-		return errors.New("peer name is empty")
+		return containerPhases{}, errors.New("peer name is empty")
 	}
 	if peer.Container == "" {
-		return errors.New("peer container name is empty")
+		return containerPhases{}, errors.New("peer container name is empty")
 	}
 	if peer.Image == "" {
-		return errors.New("peer image is empty")
+		return containerPhases{}, errors.New("peer image is empty")
 	}
 	if err := refuseOwnedArguments("PeerConfig.Arguments", "PeerConfig.Container", peer.Arguments); err != nil {
-		return err
+		return containerPhases{}, err
 	}
 	ipv4, err := addressAtHost(network.IPv4, peer.Host)
 	if err != nil {
-		return err
+		return containerPhases{}, err
 	}
 	argvCapacity := 26 + 2*len(peer.Capabilities) + 2*len(peer.Mounts) +
 		2*len(peer.Environment) + len(peer.Arguments) + len(peer.Command)
@@ -893,12 +920,12 @@ func (d *Docker) runContainer(ctx context.Context, network Network, peer PeerCon
 		argvCapacity += 2
 	}
 	argv := make([]string, 0, argvCapacity)
-	argv = append(argv, DockerExecutable, "run", "-d", "--name", peer.Container,
+	argv = append(argv, DockerExecutable, dockerCreateVerb, dockerPullNever, "--name", peer.Container,
 		"--network", network.Name, "--ip", ipv4.String())
 	if network.IPv6.IsValid() {
 		ipv6, addrErr := addressAtHost(network.IPv6, peer.Host)
 		if addrErr != nil {
-			return addrErr
+			return containerPhases{}, addrErr
 		}
 		argv = append(argv, "--ip6", ipv6.String())
 	}
@@ -909,14 +936,14 @@ func (d *Docker) runContainer(ctx context.Context, network Network, peer PeerCon
 	for _, mount := range peer.Mounts {
 		value, mountErr := mountArgument(mount)
 		if mountErr != nil {
-			return mountErr
+			return containerPhases{}, mountErr
 		}
 		argv = append(argv, "-v", value)
 	}
 	for _, variable := range peer.Environment {
 		value, variableErr := environmentArgument(variable)
 		if variableErr != nil {
-			return variableErr
+			return containerPhases{}, variableErr
 		}
 		argv = append(argv, "-e", value)
 	}
@@ -924,7 +951,7 @@ func (d *Docker) runContainer(ctx context.Context, network Network, peer PeerCon
 	if peer.AppArmorProfile != "" {
 		option, optionErr := d.appArmorSecurityOption(ctx, peer.AppArmorProfile)
 		if optionErr != nil {
-			return optionErr
+			return containerPhases{}, optionErr
 		}
 		argv = append(argv, option...)
 		confined = len(option) > 0
@@ -932,18 +959,105 @@ func (d *Docker) runContainer(ctx context.Context, network Network, peer PeerCon
 	argv = append(argv, peer.Arguments...)
 	argv = append(argv, peer.Image)
 	argv = append(argv, peer.Command...)
-	_, err = d.command(ctx, dockerRunTimeout, argv...)
+	phases, err := d.createAndStart(ctx, peer.Container, peer.Image, argv)
 	if err == nil {
-		return nil
+		return phases, nil
 	}
 	issued := &issuedRunError{err: d.runContainerFailure(peer, confined, err)}
 	d.markUnsettled(peer.Container, issued)
-	return issued
+	return phases, issued
 }
 
-// runContainerFailure names a failed `docker run` of peer: under a Ze
-// AppArmor profile the run itself is where an unloaded profile shows, because
-// the profile list was unreadable or the daemon's kernel differs from this one.
+// containerPhases is how long each step of one detached container's start
+// took: the `docker create` that made it and the `docker start` that ran it.
+// It is the measurement dockerCreateTimeout and dockerStartTimeout are sized
+// from, and it is read only after a start that succeeded, where both ran.
+type containerPhases struct {
+	Create time.Duration
+	Start  time.Duration
+}
+
+// The two steps of a detached container's start, as an operator reads them.
+const (
+	containerPhaseCreate = "create"
+	containerPhaseStart  = "start"
+)
+
+// createAndStart makes the container createArgv describes with `docker
+// create`, then runs it with `docker start`, each under its own bound, so a
+// slow create (a layer unpack, the overlay setup) is told apart from a start
+// the daemon never completed. createArgv MUST be a `docker create
+// --pull=never` line naming container and image. A failure is a
+// *containerPhaseError naming the step, its time, the container and the
+// image; the daemon may hold the container after either step fails, so the
+// caller wraps it as an issued start (issuedRunError) and owes its removal.
+func (d *Docker) createAndStart(ctx context.Context, container, image string, createArgv []string) (containerPhases, error) {
+	var phases containerPhases
+	began := time.Now()
+	_, err := d.commandAs(ctx, dockerCreateTimeout, phaseOperation(containerPhaseCreate, container), createArgv...)
+	phases.Create = time.Since(began)
+	if err != nil {
+		return phases, &containerPhaseError{phase: containerPhaseCreate, container: container, image: image, elapsed: phases.Create, err: err}
+	}
+	began = time.Now()
+	_, err = d.commandAs(ctx, dockerStartTimeout, phaseOperation(containerPhaseStart, container),
+		DockerExecutable, dockerStartVerb, container)
+	phases.Start = time.Since(began)
+	if err != nil {
+		return phases, &containerPhaseError{phase: containerPhaseStart, container: container, image: image, elapsed: phases.Start, err: err}
+	}
+	return phases, nil
+}
+
+// phaseOperation names one step of a container's start in a commandError,
+// by the container rather than by the flags its argv opens with.
+func phaseOperation(phase, container string) string {
+	var tb textbuf.Buffer
+	return tb.Str("docker ").Str(phase).Byte(' ').Str(container).String()
+}
+
+// containerPhaseError is a step of a detached container's start that failed:
+// which step, how long it ran, and the container and image it was for. It
+// unwraps to the step's *commandError, so a caller that reads docker's answer
+// (containerNameTaken, labAppArmorUnapplied) still reads it.
+type containerPhaseError struct {
+	phase     string
+	container string
+	image     string
+	elapsed   time.Duration
+	err       error
+}
+
+func (e *containerPhaseError) Error() string {
+	var tb textbuf.Buffer
+	tb.Str("container ").Str(e.container).Str(" (image ").Str(e.image).Str("): ").Err(e.err).
+		Str(" (the ").Str(e.phase).Str(" ran ").Str(e.elapsed.Round(time.Millisecond).String()).Byte(')')
+	commandErr, isCommand := errors.AsType[*commandError](e.err)
+	if !isCommand {
+		return tb.String()
+	}
+	if e.phase == containerPhaseCreate && strings.Contains(commandErr.Stderr, "No such image") {
+		return tb.Str(". The daemon does not hold this image, and a create never pulls one (").Str(dockerPullNever).
+			Str("): every image is built or pulled before its first container, so that step failed or the").
+			Str(" image was removed since. Fix: run again so the image is prepared first; `docker image inspect ").
+			Str(e.image).Str("` shows whether the daemon holds it").String()
+	}
+	if _, cutShort := errors.AsType[*callerDeadlineError](commandErr.Cause); cutShort {
+		return tb.String()
+	}
+	if !errors.Is(commandErr.Cause, context.DeadlineExceeded) {
+		return tb.String()
+	}
+	return tb.Str(". The bound exists to catch a wedged Docker daemon, and a rerun that passes means the daemon").
+		Str(" was only slow. Inspect it with `docker container inspect ").Str(e.container).Str("` and `docker events --since 15m --filter container=").
+		Str(e.container).Str("`; `").Str(cleanupCommand).Str("` removes what is left").String()
+}
+
+func (e *containerPhaseError) Unwrap() error { return e.err }
+
+// runContainerFailure names a failed start of peer: under a Ze AppArmor
+// profile the start itself is where an unloaded profile shows, because the
+// profile list was unreadable or the daemon's kernel differs from this one.
 func (d *Docker) runContainerFailure(peer PeerConfig, confined bool, err error) error {
 	if !confined {
 		return err
@@ -958,8 +1072,9 @@ func (d *Docker) runContainerFailure(peer PeerConfig, confined bool, err error) 
 	return err
 }
 
-// issuedRunError is a `docker run -d` that was issued and failed. The daemon
-// may have created the container before the failure, so the name may be the
+// issuedRunError is a detached container's start (createAndStart) that was
+// issued and failed. The daemon may have created the container before the
+// failure, and holds it after a failed `docker start`, so the name may be the
 // caller's to remove; an error of any other type came before docker ran.
 type issuedRunError struct{ err error }
 
@@ -970,8 +1085,9 @@ func (e *issuedRunError) Unwrap() error { return e.err }
 // ContainerMayExist reports whether a detached run that answered err
 // (RunDetached, or a lab peer's run) may have left a container under its name,
 // so the caller owes its removal: true on success, and on a failure of the
-// issued `docker run` itself unless the daemon refused the name as another
-// container's. A refusal before docker ran created nothing and answers false.
+// issued `docker create` or `docker start` itself unless the daemon refused
+// the name as another container's. A refusal before docker ran created
+// nothing and answers false.
 func ContainerMayExist(err error) bool {
 	if err == nil {
 		return true
@@ -1083,7 +1199,7 @@ func nextArgument(arguments []string, index int) string {
 	return ""
 }
 
-// containerNameTaken reports whether a failed `docker run` is the daemon
+// containerNameTaken reports whether a failed `docker create` is the daemon
 // refusing a name another container holds, in which case the run created
 // nothing and the container is not its to remove. nil is not taken.
 func containerNameTaken(err error) bool {
@@ -1186,7 +1302,7 @@ func (d *Docker) unpauseContainer(ctx context.Context, name string) error {
 
 // startContainer restarts the same stopped container and preserves its accumulated state.
 func (d *Docker) startContainer(ctx context.Context, name string) error {
-	_, err := d.command(ctx, dockerRunTimeout, DockerExecutable, "start", name)
+	_, err := d.command(ctx, dockerStartTimeout, DockerExecutable, dockerStartVerb, name)
 	return err
 }
 

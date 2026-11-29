@@ -125,10 +125,10 @@ func TestOwnerLabelsOnEveryCreate(t *testing.T) {
 	docker := newDocker(runner)
 	ctx := t.Context()
 	network := Network{Name: "lab-net", IPv4: netip.MustParsePrefix("172.29.0.0/24")}
-	if err := docker.runContainer(ctx, network, PeerConfig{Name: "peer", Container: "lab-peer", Image: "peer-image", Host: 3}); err != nil {
+	if _, err := docker.runContainer(ctx, network, PeerConfig{Name: "peer", Container: "lab-peer", Image: "peer-image", Host: 3}); err != nil {
 		t.Fatalf("runContainer: %v", err)
 	}
-	if _, err := docker.RunOneShot(ctx, OneShotContainer{Image: "alpine", Timeout: dockerRunTimeout}); err != nil {
+	if _, err := docker.RunOneShot(ctx, OneShotContainer{Image: "alpine", Timeout: dockerStartTimeout}); err != nil {
 		t.Fatalf("RunOneShot: %v", err)
 	}
 	if _, err := docker.CreateNetwork(ctx, NetworkSpec{Name: "lab-net", Candidates: []Subnet{{IPv4: network.IPv4}}}); err != nil {

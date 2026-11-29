@@ -30,7 +30,9 @@ func (s *settlingDaemon) run(command ProcessCommand) (ProcessResult, error) {
 	argv := command.Arguments
 	name := argv[len(argv)-1]
 	switch {
-	case argv[1] == "run":
+	// A one-shot starts with `docker run`, a detached container with
+	// `docker create`: the client is canceled during either.
+	case argv[1] == "run", argv[1] == dockerCreateVerb:
 		return ProcessResult{ExitCode: timeoutExitCode}, context.Canceled
 	case argv[1] == "rm":
 		s.removals++
@@ -61,8 +63,9 @@ func (s *settlingDaemon) run(command ProcessCommand) (ProcessResult, error) {
 	return ProcessResult{}, nil
 }
 
-// unsettledStarts is every start path that issues a `docker run` this client
-// later removes by name: a detached run, a lab peer's run, and a one-shot.
+// unsettledStarts is every start path that issues a `docker create` or a
+// `docker run` this client later removes by name: a detached container, a lab
+// peer, and a one-shot.
 func unsettledStarts() map[string]func(context.Context, *Docker) (string, error) {
 	return map[string]func(context.Context, *Docker) (string, error){
 		"detached": func(ctx context.Context, d *Docker) (string, error) {
@@ -76,7 +79,7 @@ func unsettledStarts() map[string]func(context.Context, *Docker) (string, error)
 		"lab peer": func(ctx context.Context, d *Docker) (string, error) {
 			const name = "ze-interop-frr-1"
 			network := Network{Name: "ze-interop-net-1", IPv4: netip.MustParsePrefix("172.30.0.0/24")}
-			err := d.runContainer(ctx, network, PeerConfig{Name: "frr", Container: name, Image: "frr:test", Host: 2})
+			_, err := d.runContainer(ctx, network, PeerConfig{Name: "frr", Container: name, Image: "frr:test", Host: 2})
 			if !ContainerMayExist(err) {
 				return name, err
 			}
