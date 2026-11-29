@@ -19,6 +19,12 @@ import (
 // checkout rooted at <dir>, pinning ZE_REPO_ROOT and the child's working
 // directory to <dir>, and asserting that the exit code matches <want-exit>.
 //
+// A mismatch is the fixture's verdict and returns an error. A match forwards
+// the child's stdout and stderr and then supplies its status, not a verdict:
+// a matched nonzero exit MUST end the process with that status, because
+// returning an error would emit ZE-OBSERVER-FAIL and fail a step that got the
+// exit it expected (the same contract as helperCommandExit in register.go).
+//
 // Arguments: <dir> <want-exit> <args...>.
 func specDesignInDir(ctx context.Context, args []string) error {
 	if len(args) < 3 {
@@ -60,9 +66,10 @@ func specDesignInDir(ctx context.Context, args []string) error {
 
 	os.Stdout.Write(stdout.Bytes()) //nolint:errcheck // forwarding fixture command stdout to test runner
 	os.Stderr.Write(stderr.Bytes()) //nolint:errcheck // forwarding fixture command stderr to test runner
-	if code != 0 {
-		return fmt.Errorf("le spec design exited %d", code)
+	if code == 0 {
+		return nil
 	}
+	os.Exit(code)
 	return nil
 }
 
