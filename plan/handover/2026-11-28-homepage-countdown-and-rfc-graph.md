@@ -31,3 +31,39 @@ option was recording a point at each publication from now on.
 | 3 | The section writes its figures into the HTML; the website ruling says changing values live in one JSON file rendered by JavaScript. data/release-history.json is published but no page reads it | Not fixed |
 | 4 | namedArtifacts (internal/le/site/producer.go) does not list data/release-history.json, so ./le site check would not notice it missing | Not fixed |
 | 5 | Publication: Thomas asked to push main and publish the website. Pushing main needs his terminal (./le commit push). ../gh-pages was 3 commits behind its upstream with local build output, and le has no command that commits or pushes it | Waiting on Thomas |
+
+## Owner request: redesign "Where the 428 scenarios are defined."
+
+Thomas (voice-transcribed): the homepage scenario table "will gain from looking
+more like what we have added at the top", then: "have two columns on the left
+the name into a box which have a gradient a bit like we have with completion
+and the graph ... by splitting the page in two the line will wrap giving more
+height to every section allowing that box to work", then "yes and inside the
+box you could graph the percentage of the time like you done above".
+
+Agreed design (approved by Thomas on 2026-11-29; build it, then show him the
+rendered page in ../gh-pages before committing):
+
+- The section becomes a card like the countdown (internal/le/site/home_release.go
+  and the CSS block "Homepage countdown to the first release" in
+  website/assets/css/30-components.css): a large gradient total (the
+  interop.scenarios figure, 428 today), and tiles for the lab suites
+  (interop.suite_count), the number of areas, and the scenarios added since the
+  quarter began (derived from git at each build, as
+  internal/le/site/home_release_history.go derives the countdown).
+- The areas are laid out in two columns, one row per area, ordered by scenario
+  count (most first). Each row has, on the left, a box with a gradient fill
+  (coloured like the countdown cells, here by the area's share of all
+  scenarios) holding the area's name, its count and, inside the box, a small
+  graph of its percentage over the quarter (the area's scenarios each day as a
+  share of its count today, rising to 100%, like the countdown cells'
+  sparklines). On the right is the "What the cases cover" text, kept visible;
+  the half-width column makes it wrap, which gives each row the height the box
+  needs.
+- Family colours (routing, access, security, services, multi-node) as a small
+  legend, from the countdown palette. No text is dropped (website style guide,
+  information preservation). The section's current table lives in
+  homeTemplate (internal/le/site/homebody.go, class index4-scenario-panel) and
+  its counts come from the facts snapshot tokens {{ze:interop.protocols.*}}.
+- Record the rulings in website/AI.md "Owner rulings", each pinned by a test,
+  and update docs/contributing/gh-pages.md.
