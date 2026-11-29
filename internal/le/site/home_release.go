@@ -171,6 +171,7 @@ type releaseRow struct {
 	component *releaseComponent
 	open      []releaseSpec
 	closed    []string // specs the component listed that left the plan tree
+	delayed   int      // specs the component listed that moved after the first release
 	stages    releaseStages
 }
 
@@ -220,7 +221,8 @@ func homeReleaseProgress(paths Paths) (string, error) {
 				continue
 			}
 			if !strings.HasPrefix(item.Path, releasePlanPrefix) {
-				continue // moved out of the first release
+				row.delayed++ // moved after the first release: neither done nor left
+				continue
 			}
 			stage, err := releaseStageOf(item.Status)
 			if err != nil {
@@ -442,11 +444,21 @@ func renderReleaseCells(b *textbuf.Buffer, rows []releaseRow, history *releaseHi
 		b.Str("                        <li class=\"release-cell\" style=\"--c: ").Str(releaseCompletionColor(percent)).Str("\" title=\"").
 			Str(html.EscapeString(row.component.Title)).Str(": ").Int(int64(closed)).Str(" closed since ").Str(quarter).Str(", ").Int(int64(left)).Str(" left\">")
 		b.Str("<span class=\"release-cell-name\">").Str(html.EscapeString(row.component.Short)).Str("</span>")
-		b.Str("<span class=\"release-cell-pct\">").Int(int64(percent)).Str("<small>%</small></span>")
+		// A component at zero only because its specs moved after the release is
+		// not done: its cell says post-release rather than 100%.
+		if left == 0 && closed == 0 && row.delayed > 0 {
+			b.Str("<span class=\"release-cell-pct release-cell-post\">Post-release</span>")
+		} else {
+			b.Str("<span class=\"release-cell-pct\">").Int(int64(percent)).Str("<small>%</small></span>")
+		}
 		if series := history.Components[row.component.ID]; len(series) > 1 && work > 0 {
 			releaseSparkline(b, series, work)
 		}
-		b.Str("<span class=\"release-cell-left\">").Int(int64(left)).Str(" left · ").Int(int64(closed)).Str(" closed</span></li>\n")
+		b.Str("<span class=\"release-cell-left\">").Int(int64(left)).Str(" left · ").Int(int64(closed)).Str(" closed</span>")
+		if row.delayed > 0 {
+			b.Str("<span class=\"release-cell-delayed\">").Int(int64(row.delayed)).Str(" post-release</span>")
+		}
+		b.Str("</li>\n")
 	}
 	b.Str("                    </ol>\n")
 }

@@ -304,18 +304,11 @@
       ]
     },
     {
-      "id": "igp-mpls",
-      "short": "IGP & MPLS",
-      "title": "IGP and MPLS",
+      "id": "ospf",
+      "short": "OSPF",
+      "title": "OSPF (v2 and v3)",
       "specs": [
-        "bfd-link-local-peer-zone",
         "dropped-error-6-routing-protocols",
-        "ldp-address-advertisement",
-        "ldp-capability-status-codes",
-        "ldp-dynamic-capability-receive-proof",
-        "ldp-keepalive-expiry-notification",
-        "ldp-label-request-path",
-        "ldp-path-vector-receive-proof",
         "ospf-accept-lifetime-receive-window",
         "ospf-isis-bfd-vrrp-one-off-defects",
         "ospf-max-metric-startup-shutdown-windows",
@@ -324,7 +317,26 @@
         "ospf-rfc3101-nssa-defaults",
         "ospfv3-external-path-preference",
         "ospfv3-views-every-address-family",
-        "ospfv3-views-every-address-family-ospfv2-instances",
+        "ospfv3-views-every-address-family-ospfv2-instances"
+      ]
+    },
+    {
+      "id": "isis",
+      "short": "IS-IS",
+      "title": "IS-IS",
+      "specs": []
+    },
+    {
+      "id": "mpls",
+      "short": "MPLS",
+      "title": "MPLS (LDP and RSVP-TE)",
+      "specs": [
+        "ldp-address-advertisement",
+        "ldp-capability-status-codes",
+        "ldp-dynamic-capability-receive-proof",
+        "ldp-keepalive-expiry-notification",
+        "ldp-label-request-path",
+        "ldp-path-vector-receive-proof",
         "rsvp-message-validation",
         "rsvp-refresh-timing",
         "rsvp-resv-error-tear",
@@ -335,7 +347,15 @@
         "rsvpte-frr-link-protection-fallback",
         "rsvpte-non-rsvp-neighbors",
         "rsvpte-received-affinity-correctness",
-        "rsvpte-unsupported-ipv6-receive-proof",
+        "rsvpte-unsupported-ipv6-receive-proof"
+      ]
+    },
+    {
+      "id": "bfd-vrrp",
+      "short": "BFD & VRRP",
+      "title": "BFD and VRRP",
+      "specs": [
+        "bfd-link-local-peer-zone",
         "vrrp-deferred-keepalived-interop-scenarios",
         "vrrp-owner-arp-rfc-defects"
       ]

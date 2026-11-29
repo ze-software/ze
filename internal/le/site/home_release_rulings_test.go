@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/ze-software/ze/internal/core/textbuf"
 	lepath "github.com/ze-software/ze/internal/le/le/path"
 )
 
@@ -319,5 +320,55 @@ func TestVPPIsShownAfterTheRelease(t *testing.T) {
 	}
 	if cells := sliceBetween(t, section, `<ol class="release-cells">`, "</ol>"); strings.Contains(cells, "VPP") {
 		t.Error("VPP has a cell among the release components")
+	}
+}
+
+// TestADelayedComponentSaysPostRelease pins the owner ruling that a component
+// at zero only because its specs moved after the first release says so,
+// while one at zero because its work closed may read 100%.
+//
+// Method: three hand-built rows: one whose every spec moved after the release,
+// one that closed its work and moved one spec, one with nothing listed.
+// MUTATION: rendering the percentage for the first row, or dropping the
+// post-release mark, turns it red.
+func TestADelayedComponentSaysPostRelease(t *testing.T) {
+	delayed := releaseRow{component: &releaseComponent{ID: "isis", Short: "IS-IS", Title: "IS-IS"}, delayed: 2}
+	done := releaseRow{component: &releaseComponent{ID: "ospf", Short: "OSPF", Title: "OSPF"}, closed: []string{"a", "b", "c"}, delayed: 1}
+	history := releaseHistory{Quarter: "2026-10-01", Components: map[string][]int{}}
+	var b textbuf.Buffer
+	renderReleaseCells(&b, []releaseRow{delayed, done}, &history)
+	html := b.String()
+	isis := sliceBetween(t, html, `title="IS-IS:`, "</li>")
+	if !strings.Contains(isis, "Post-release</span>") || strings.Contains(isis, "100<small>%") {
+		t.Errorf("a component whose specs all moved after the release must say Post-release, not 100%%: %s (owner ruling, website/AI.md)", isis)
+	}
+	if !strings.Contains(isis, `<span class="release-cell-delayed">2 post-release</span>`) {
+		t.Errorf("the IS-IS cell must name its 2 post-release specs: %s", isis)
+	}
+	ospf := sliceBetween(t, html, `title="OSPF:`, "</li>")
+	if !strings.Contains(ospf, "100<small>%</small>") || !strings.Contains(ospf, "1 post-release") {
+		t.Errorf("a component that closed its work reads 100%% and still names what moved: %s (owner ruling, website/AI.md)", ospf)
+	}
+}
+
+// TestReleaseComponentsNameTheRoutingProtocols pins the owner ruling that
+// OSPF, IS-IS, MPLS and BFD with VRRP are components of their own.
+//
+// Method: it reads this checkout's components file and requires each id, and
+// no merged igp-mpls component.
+// MUTATION: merging them back into one igp-mpls component turns it red.
+func TestReleaseComponentsNameTheRoutingProtocols(t *testing.T) {
+	components := checkoutReleaseComponents(t)
+	ids := map[string]bool{}
+	for _, component := range components.Release {
+		ids[component.ID] = true
+	}
+	for _, want := range []string{"ospf", "isis", "mpls", "bfd-vrrp"} {
+		if !ids[want] {
+			t.Errorf("the components file lacks the %s component (owner ruling, website/AI.md)", want)
+		}
+	}
+	if ids["igp-mpls"] {
+		t.Error("the components file still merges the routing protocols into igp-mpls (owner ruling, website/AI.md)")
 	}
 }

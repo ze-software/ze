@@ -1421,6 +1421,8 @@ body:has(.site-home) .footer-bottom { border-top: 0; }
 .site-home .release-cell-line { fill: none; stroke: var(--c); stroke-width: 2; vector-effect: non-scaling-stroke; }
 .site-home .release-cell-area { fill: var(--c); opacity: 0.18; }
 .site-home .release-cell-left { font-size: 0.75rem; color: var(--dim); }
+.site-home .release-cell-post { font-size: 1.35rem; color: var(--dim); }
+.site-home .release-cell-delayed { align-self: flex-start; margin-top: 0.3rem; padding: 0.05rem 0.5rem; border: 1px dashed var(--line-strong); border-radius: 999px; font-size: 0.7rem; color: var(--dim); }
 .site-home .release-more { margin: 0.9rem 0 0; font-size: 0.9rem; }
 .site-home .release-more a { text-decoration: none; }
 .site-home .release-last-open { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 0.6rem; padding: 0; border: 0; background: none; color: var(--text); font: inherit; cursor: pointer; text-align: left; }
