@@ -55,8 +55,9 @@ type moduleLoadCase struct {
 // TestRFC7950ModuleLoadRefused feeds the loader a module set that violates a
 // rule of RFC 7950 and expects the refusal to name the fault. Only the cases
 // tagged with an RFC requirement prove a whole row; the untagged cases pin the
-// part of a row goyang does enforce while the rest of that row is a gap
-// (plan/spec-config-yang-loader-structural-checks.md). The rules are enforced by
+// part of a row goyang does enforce while the rest of that row is a gap, the
+// subject of `spec-config-yang-loader-structural-checks` (closed in b7e3dc565b).
+// The rules are enforced by
 // goyang at load; the boundary Ze owns is Loader.AddModuleFromText and
 // Loader.Resolve, and this test proves that boundary refuses.
 func TestRFC7950ModuleLoadRefused(t *testing.T) {

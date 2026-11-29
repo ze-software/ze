@@ -127,7 +127,7 @@ a declared plugin adds `joinDeclaredPlugins` → `PublishExternalModules` →
 - [ ] `internal/component/plugin/inprocess.go` (`CollectPluginYANG`, `GetInternalPluginYANG`), `internal/component/config/loader.go` (`loadConfig`, `MergeCliPlugins`), `internal/component/bgp/config/loader.go` (`loadReactorFile`), `cmd/ze/ze_core_dispatch.go` (`zeParseGlobalFlags`)
 - [ ] `internal/component/plugin/registry/registry.go` - `Registration.YANG string`; 73 non-test sites set it, each from a generated `<Var>YANG` variable
 - [ ] `internal/component/config/schema/cli/main.go`, `internal/exabgp/migration/schema.go`, `internal/le/yang/glue/*.go`
-- [ ] goyang with `internal/le/vendorpatch/patches/goyang-*.patch`: `pkg/yang/entry.go`, `types.go`
+- [ ] goyang with `internal/le/vendorpatch/patches/goyang-*.patch`: `vendor/github.com/openconfig/goyang/pkg/yang/entry.go`, `types.go`
 
 **Runtime functions that build or ask for a loader today (non-test; 40 sites in 31 files, 2026-11-18):**
 
@@ -138,7 +138,7 @@ a declared plugin adds `joinDeclaredPlugins` → `PublishExternalModules` →
 | `internal/component/l2tp/pppconfig/lcp.go` | `loadLCPDefaults` (reads `DefaultLoader` since P3) |
 | `cmd/ze/hub/build_registrations.go`, `session_factory.go`, `command_meta.go`, `service_web.go` | `refuseWronglyBuilt`, `buildCommandTree`, `commandMetaSource`, `startWebServer` |
 | `internal/component/plugin/server/server.go`, `stage1_commands.go` | `NewServer`, the Stage 1 command check |
-| `internal/component/aihelp/aihelp.go`, `iface/validate.go`, `cli/completer.go`, `cli/validator.go`, `cli/client/main.go`, `cli/testing/headless.go` | `CLISubcommands`, `loadSchema`, `Build`; `loadReservedIfaceNames`; `NewCompleter`; `NewConfigValidator`; `buildYANGState`; the headless setup |
+| `internal/component/aihelp/aihelp.go`, `iface/validate.go`, `cli/completer.go`, `cli/validator.go`, `internal/component/cli/client/main.go`, `cli/testing/headless.go` | `CLISubcommands`, `loadSchema`, `Build`; `loadReservedIfaceNames`; `NewCompleter`; `NewConfigValidator`; `buildYANGState`; the headless setup |
 | `internal/exabgp/migration/schema.go` | `exaBGPSchema` |
 | `internal/le/...` | `arch/enumeration/corpus.go`, `doc/yangcontract/contract.go`, `usage.go`, `helpshape.go`, `config/claims/configclaims.go`, `cli/dispatch/resolver.go`, `cli/list/commandlist.go`, `cli/grammar/cligrammar.go`, `repo/inventory/inventory.go` |
 
@@ -561,7 +561,7 @@ N-A: no wire-visible change.
 - `internal/component/config/yang/register.go`, `loader.go`, `join.go`, `join_command.go`, `publish.go`, `registration_held.go`, `loader_reference.go`, `reference_path.go`, `reference_source.go`, `validator.go`, `validator_mandatory.go`, `validator_registry.go`, `command.go`, `command_argdefs.go`, `enum.go`, `rpc.go`, `rpc_publish.go`, `metadata.go` - compiled form, `Link`, registry; the loader and checks move to `compiler` in C3
 - `internal/component/config/yang_schema.go`, `schema.go`, `validate_sections.go`, `flatten.go`, `loader.go`, `declared_schemas.go`, `claims/schema.go` - read the linked value; `loadYANGModules` and the module-text arguments deleted; the schema-build checks move to the compiler
 - `internal/component/config/yang/cli/tree.go`, `config/cli/cmd_edit.go`, `config/schema/cli/main.go`, `config/infra/authz.go`
-- `internal/component/cli/completer.go`, `completer_validate.go`, `validator.go`, `cli/client/main.go`, `cli/testing/headless.go`
+- `internal/component/cli/completer.go`, `completer_validate.go`, `validator.go`, `internal/component/cli/client/main.go`, `cli/testing/headless.go`
 - `internal/component/aihelp/aihelp.go`, `internal/component/iface/validate.go`, `internal/component/plugin/server/server.go`, `internal/component/plugin/inprocess.go` (`CollectPluginYANG` deleted), `internal/component/plugin/cli/test_cmd.go`, `internal/component/bgp/config/loader.go`, `internal/component/bgp/config/register.go`
 - `cmd/ze/hub/session_factory.go`, `command_meta.go`, `service_web.go`, `declared_plugins.go` (only if the call changes)
 - `internal/exabgp/migration/schema.go`
