@@ -161,7 +161,7 @@
       "id": "5.5",
       "sites": 0,
       "disposition": "walked",
-      "reason": "NAS-Port. Attribute format and a note on 16-bit port values. No obligation."
+      "reason": "NAS-Port. Attribute format, a note on 16-bit port values, and one SHOULD in the Description: 'Either NAS-Port or NAS-Port-Type (61) or both SHOULD be present in an Access-Request packet, if the NAS differentiates among its ports.' The site scan derives sites from MUST-level keywords only, so the SHOULD gives no site; it is the checklist row RFC2865-5.5-1, which Section 5.41 restates."
     },
     {
       "id": "5.6",
@@ -323,7 +323,7 @@
       "id": "5.31",
       "sites": 0,
       "disposition": "walked",
-      "reason": "Calling-Station-Id. Format and a note on automatic number identification. No obligation."
+      "reason": "Calling-Station-Id. Format, a note on automatic number identification, and one SHOULD in the String field: 'a robust implementation SHOULD support the field as undistinguished octets'. The site scan derives sites from MUST-level keywords only, so the SHOULD gives no site; it is the checklist row RFC2865-5.31-1."
     },
     {
       "id": "5.32",
@@ -383,7 +383,7 @@
       "id": "5.41",
       "sites": 0,
       "disposition": "walked",
-      "reason": "NAS-Port-Type. Description, format and value table. The Value field states in indicative prose what the Virtual value means ('\"Virtual\" refers to a connection to the NAS via some transport protocol, instead of through a physical port'), so the site scan sees no keyword there and RFC2865-5.41-1 is declared unsourced. ze is the NAS that sends Virtual (internal/component/l2tp/plugins/authradius/handler.go buildAuthAttrs). The Description's SHOULD, that NAS-Port or NAS-Port-Type be present, is advisory and gives no site.",
+      "reason": "NAS-Port-Type. Description, format and value table. The Value field states in indicative prose what the Virtual value means ('\"Virtual\" refers to a connection to the NAS via some transport protocol, instead of through a physical port'), so the site scan sees no keyword there and RFC2865-5.41-1 is declared unsourced. ze is the NAS that sends Virtual (internal/component/l2tp/plugins/authradius/handler.go buildAuthAttrs). The Description's SHOULD, that NAS-Port or NAS-Port-Type or both be present, restates Section 5.5's and gives no site; it is the checklist row RFC2865-5.5-1.",
       "unsourced-ids": [
         "RFC2865-5.41-1"
       ]
