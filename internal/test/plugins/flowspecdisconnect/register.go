@@ -2,7 +2,7 @@
 // Related: ../../fixture/ddos_flowspec_stopped.go -- the operator checks the live responder before releasing the fault
 
 // Package flowspecdisconnect is an explicitly configured, in-daemon fixture
-// in the zetest catalogue. Only the captured responder transport can be closed.
+// in the zetest catalog. Only the captured responder transport can be closed.
 package flowspecdisconnect
 
 import (

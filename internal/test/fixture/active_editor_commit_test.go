@@ -28,7 +28,7 @@ func TestActiveEditorCommitReadsRefusalBeforePublication(t *testing.T) {
 	screen := strings.Repeat("editor redraw\n", 1<<17) + refused
 	written := make(chan error, 1)
 	go func() {
-		_, err := io.WriteString(writer, screen)
+		_, err := writer.WriteString(screen)
 		written <- errors.Join(err, writer.Close())
 	}()
 
@@ -62,14 +62,14 @@ func TestActiveEditorCommitNeedsNewReloadedScreen(t *testing.T) {
 	defer terminal.Close() //nolint:errcheck // test teardown
 	defer writer.Close()   //nolint:errcheck // test teardown
 	const complete = "Session committed: 1 change(s) applied and reloaded"
-	if _, err := io.WriteString(writer, complete); err != nil {
+	if _, err := writer.WriteString(complete); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := readPTYUntilContext04(t.Context(), terminal, nil, false, complete); err != nil {
 		t.Fatal(err)
 	}
 	const partial = "Session committed: 1 change(s) applied"
-	if _, err := io.WriteString(writer, partial); err != nil {
+	if _, err := writer.WriteString(partial); err != nil {
 		t.Fatal(err)
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
@@ -93,7 +93,7 @@ func TestActiveEditorCommitKeepsCompletionReadBeforePublication(t *testing.T) {
 	const complete = "Session committed: 1 change(s) applied and reloaded"
 	published := make(chan error, 1)
 	go func() {
-		_, err := io.WriteString(writer, complete+"\n"+strings.Repeat("editor redraw\n", 1<<17))
+		_, err := writer.WriteString(complete + "\n" + strings.Repeat("editor redraw\n", 1<<17))
 		if err == nil {
 			err = publish()
 		}

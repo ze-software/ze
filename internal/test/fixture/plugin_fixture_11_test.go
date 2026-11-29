@@ -107,6 +107,7 @@ func TestRefusedAliasCatalog(t *testing.T) {
 		{"only an unrelated child survived", `{"value":"show bgp peer"}`, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			err := checkRefusedAliasCatalog(`{"commands":[`+tc.rows+`]}`, aliasCaseShape)
 			if (err == nil) != tc.ok {
 				t.Fatalf("catalog check returned %v, want success=%t", err, tc.ok)

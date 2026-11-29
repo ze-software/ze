@@ -337,6 +337,8 @@ func aliasDriver(which aliasCase) Driver {
 		config := aliasConfig(which)
 		var refusal []string
 		switch which {
+		case aliasCaseBasic, aliasCaseHelp, aliasCaseNamespaced:
+			// These valid declarations start on the first boot.
 		case aliasCaseCollision:
 			refusal = []string{"pipe alias refused", caseNamePipeAliasThief, aliasSummary, cmdShowBGP, "already registered"}
 		case aliasCaseShape:
