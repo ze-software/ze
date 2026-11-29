@@ -68,3 +68,56 @@ rendered page in ../gh-pages before committing):
   its counts come from the facts snapshot tokens {{ze:interop.protocols.*}}.
 - Record the rulings in website/AI.md "Owner rulings", each pinned by a test,
   and update docs/contributing/gh-pages.md.
+
+
+## Session of 2026-11-29: Thomas's answers and the three designs
+
+Thomas answered (voice-transcribed): "1 recompute", "2 yes", "And the rest, you are right", then went away.
+So: the RFC graph recomputes history with today's rules; every release spec gets a Subsystem row; items 3 to 5 and the scenario redesign go ahead as recommended.
+
+The strongest tier was out of quota (resets 3 December), so the three design agents ran on the development tier. Thomas may want them re-judged.
+
+### Verified facts (main thread, from git)
+
+- The 19 names in release-components.json that are gone from plan/ yet absent from the history's closed list are all real closures (each deleting commit says "close" and git shows a plain delete, no rename). Each lived inside one UTC day: for example ike-create-child-sa-on-established-ike-sa was added 10-10 11:57 and deleted 10-11 00:29 BST, which is 23:29 UTC on 10-10. The day snapshots never see them. Item 3's fix must catch them from the first-parent diff between snapshots, or the cells lose 19 closures.
+- Today's RFC counter cannot count October: the 2026-10-01 tree holds 152 per-stem discrimination files (the retired layout, refused by name by listEvidence) and rfc4271 still carried the retired Support status rows. The per-requirement layout landed 2026-10-23 (152 to 2,325 files, a split, not new proofs). The first countable day is at best 2026-10-31.
+- The site facts count interop scenarios from git ls-files (the index), and website/data/repo-facts.json records 428 while HEAD holds 436.
+
+### D1, countdown follow-ups (items 2 to 5)
+
+- Each spec's header carries `| Subsystem | <component id> |`. release-components.json keeps the catalogue (quarter, ids, short, title, note) and loses its specs lists. A closed spec's component comes from its last blob's row, or, for specs closed before rows existed, from a frozen "closed-before-rows" map that can only shrink; the build stops on a name in it that the quarter's history never closes.
+- Mapping: 198 release, 72 post-release (delayed), 14 VPP specs, all from the JSON's own lists; 17 assignments look misfiled (e.g. network-services-3-ldp-rsvpte-defects under forwarding, not mpls). Re-derive at HEAD before backfilling.
+- Adding a row edits the spec, which trips the Existing Mechanisms gate on 15 design-status specs; D1 proposes a row-only exemption (specstatus.SubsystemAdded).
+- Refusal of a release spec with a missing or unknown row: at commit (a new gate beside specMechanismsRefusal), and the build stops on one, deleting the "Not yet assigned" cell.
+- Item 4: Go computes every display value into a view section of data/release-history.json; generic data-ze-fig markers in the page; site.js places them; the fallback is read back from the published file. It overlaps the existing data-ze-history fill.
+- Item 5: rfcMapDataFile is also missing from namedArtifacts; a test walking writeNamedArtifact calls closes the class.
+
+### D2, scenario card
+
+- One classifier: export sitefacts.InteropScenarios and have countInterop use it; a new collector walks the same days as the countdown, listing only the test subtree.
+- No scenario directory or suite was renamed in the quarter, so every day since 09-30 derives with today's areas (206 on 09-30, 428 on 11-24, 436 at HEAD).
+- The series ends at the last day whose derived partition equals the committed facts; with no match it must end visibly rather than refuse.
+- "Added since" is the set difference, not the net change (scenarios were deleted in the quarter).
+- Labels and "What the cases cover" sentences move word for word into website/data/interop-areas.json with a family per area.
+- Box colour: share relative to the largest area (raw shares run 0 to 34%, which would leave every box orange).
+
+### D3, RFC coverage history
+
+- The counter reads a directory tree (rfc/, tagged tests, production Go, workflows), plus today's compiled-in suite tables, so each day must be exported (export.Commit) and counted; that is a check and cannot run in the site build.
+- The recorded RFC data file the website ruling assumes does not exist: its spec is plan/post-release/engineering/spec-site-rfc-recorded-data.md (design, P3). The history belongs in that recording, cached per day commit and counting-rules identifier.
+- Plot proven MUSTs per day with the two shares as a second panel, on the RFC compliance page; a homepage sparkline needs a ruling.
+
+## Decisions waiting for Thomas
+
+| # | Decision | Recommendation |
+|---|----------|----------------|
+| A | RFC graph: start 31 October (October cannot be counted by today's rules), and bring spec-site-rfc-recorded-data forward from post-release to carry it, or wait for that spec | Bring it forward, start at 31 October |
+| B | Post-release specs carry the Subsystem row too (needed for the "N post-release" and VPP counts) | Yes |
+| C | The 17 misfiled component assignments | Review the list in D1 |
+| D | Row-only edit exempt from the Existing Mechanisms gate | Yes |
+| E | Generic figure markers versus extending data-ze-history | Decide after seeing both |
+| F | Scenario box colour (relative share) and family assignment | Judge on the rendered page |
+
+## State of publication
+
+../gh-pages is 3 commits behind its upstream with local build output, so no page could be rendered for review while Thomas was away.
