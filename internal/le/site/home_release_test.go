@@ -561,7 +561,7 @@ func TestAListedNameTheHistoryNeverClosedCountsNothing(t *testing.T) {
 	}
 	source := filepath.Join(root, "website")
 	writeHomeReleaseFixture(t, root, source)
-	listed := strings.Replace(releaseFixtureComponents, `"specs": ["bmp-added", "bmp-moved"]`, `"specs": ["bmp-added", "bmp-moved", "bmp-misspelt"]`, 1)
+	listed := strings.Replace(releaseFixtureComponents, `"specs": ["bmp-added", "bmp-moved"]`, `"specs": ["bmp-added", "bmp-moved", "bmp-typo"]`, 1)
 	if listed == releaseFixtureComponents {
 		t.Fatal("the fixture components no longer list bmp-added and bmp-moved together")
 	}
