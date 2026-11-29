@@ -1,4 +1,4 @@
-// Design: plan/journal/full-disk-false-red.md -- the class this guard exists to end
+// Design: docs/architecture/appliance/build-artifacts.md -- free space before a Docker kernel build
 // Overview: driver.go -- runDocker, which calls both halves
 // Related: internal/core/diskspace -- the one statfs answer
 
