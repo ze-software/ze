@@ -405,6 +405,7 @@ with the IPv6 pool work, not here.
 | Fact | Source | Status | Date |
 |------|--------|--------|------|
 | accel-ppp 1.14.0 sends NAS-Port-Type Virtual in the RADIUS requests of a PPPoE, L2TP or PPTP session, and Ethernet only for an IPoE session. | https://github.com/accel-ppp/accel-ppp 1.14.0 accel-pppd/radius/req.c __rad_req_alloc | verified: read the `CTRL_TYPE_IPOE` branch and its else branch at tag 1.14.0 | 2026-11-28 |
+| accel-ppp 1.14.0 checks Idle-Timeout once a minute: when a session has an idle timeout, ap_session_activate arms ap_session_timer with a 60000 ms period; ap_session_read_stats moves the session's last-activity time to now whenever its receive byte count changed since the previous read; and ap_session_timer ends the session once that last-activity time is at least the Idle-Timeout old, so a session can stay idle up to about a minute past the limit. | https://github.com/accel-ppp/accel-ppp 1.14.0 accel-pppd/session.c ap_session_activate, https://github.com/accel-ppp/accel-ppp 1.14.0 accel-pppd/session.c ap_session_timer, https://github.com/accel-ppp/accel-ppp 1.14.0 accel-pppd/session.c ap_session_read_stats | verified: read the three functions at tag 1.14.0 | 2026-11-29 |
 
 ## Native accounting wire proof
 

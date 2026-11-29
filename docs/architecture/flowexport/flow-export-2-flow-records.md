@@ -155,3 +155,13 @@ source across two interfaces. It verifies that `sflowtool` decodes per-source
 `samplePool` values (`64`, `128`, `192`) and rollover past `2^32` (`2147483648`,
 `0`, `2147483648`) and never emits `4294967295`. Neither test exercises psample
 or conntrack ingestion. Those producers retain their own tests.
+
+## Facts
+
+What other exporters and the kernel give a NetFlow v9 `sysUpTime`, which RFC 3954
+Section 5.1 defines as the time "since this device was first booted".
+
+| Fact | Source | Status | Date |
+|------|--------|--------|------|
+| pmacct 1.7.9's NetFlow v9 probe counts sysUpTime from its own start: nfprobe_plugin records the time of day at which the plugin starts as its system boot time, and send_netflow_v9 writes each header's uptime as the milliseconds elapsed since then. | https://github.com/pmacct/pmacct v1.7.9 src/nfprobe_plugin/nfprobe_plugin.c nfprobe_plugin, https://github.com/pmacct/pmacct v1.7.9 src/nfprobe_plugin/netflow9.c send_netflow_v9 | verified: read the gettimeofday call on flowtrack.system_boot_time in nfprobe_plugin and the uptime_ms assignment in send_netflow_v9 at tag v1.7.9 | 2026-11-29 |
+| On Linux, CLOCK_BOOTTIME is a clock that cannot be set and counts from the system's boot, including any time the system spent suspended, where CLOCK_MONOTONIC leaves suspended time out; Linux 2.6.39 added it. | https://man7.org/linux/man-pages/man2/clock_gettime.2.html man-pages-current clock_gettime.2 | verified: read the CLOCK_MONOTONIC and CLOCK_BOOTTIME entries on 2026-11-29 | 2026-11-29 |

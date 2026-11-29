@@ -109,10 +109,7 @@
       "id": "4.4",
       "sites": 2,
       "disposition": "walked",
-      "reason": "Actions. Two keyword sites, the Restart timer settings (RFC1661-4.4-1, RFC1661-4.4-2). The This-Layer-Down description states what LCP's tld does in indicative prose ('Typically, this action is used by the LCP to signal the Down event to a NCP, Authentication Protocol, or Link Quality Protocol'), so RFC1661-4.4-3 is declared unsourced; the sentence's second clause, whose MAY binds an NCP's own tld, is advisory and gives no site. ze performs it (internal/component/l2tp/ppp/ncp.go resetNCP).",
-      "unsourced-ids": [
-        "RFC1661-4.4-3"
-      ]
+      "reason": "Actions. Two keyword sites, the Restart timer settings (RFC1661-4.4-1, RFC1661-4.4-2). The This-Layer-Down description ('Typically, this action is used by the LCP to signal the Down event to a NCP, Authentication Protocol, or Link Quality Protocol') describes what an implementation usually does and obliges nobody, so it gives no row (RFC1661-4.4-3, which quoted it, is retired in rfc/corrections/rfc1661.md); the sentence's second clause, whose MAY binds an NCP's own tld, is advisory and gives no site."
     },
     {
       "id": "4.5",
