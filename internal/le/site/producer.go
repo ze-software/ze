@@ -130,6 +130,7 @@ var namedArtifacts = []string{
 	historyDataFile,
 	llmsFile,
 	llmsFullFile,
+	perfSamplesDataFile,
 	pluginFile,
 	releaseHistoryArtifact,
 	rfcComplianceSnapshot,

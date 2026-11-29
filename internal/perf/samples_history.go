@@ -50,6 +50,7 @@ type SampleRecord struct {
 	GOOS       string              `json:"goos"`
 	GOARCH     string              `json:"goarch"`
 	CPU        string              `json:"cpu,omitempty"`
+	Benchtime  string              `json:"benchtime,omitempty"`
 	Count      int                 `json:"count"`
 	Benchmarks []SampleMeasurement `json:"benchmarks"`
 }

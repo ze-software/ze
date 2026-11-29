@@ -390,6 +390,7 @@ func samplesRecordHere(root, goos string) (SamplesReport, int) {
 		GOOS:       runtime.GOOS,
 		GOARCH:     runtime.GOARCH,
 		CPU:        perf.ParseBenchmarkCPU(output),
+		Benchtime:  samplesRecordBenchtime,
 		Count:      samplesRecordCount,
 		Benchmarks: measurements,
 	}
