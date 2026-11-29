@@ -245,13 +245,13 @@
       "id": "5.19",
       "sites": 0,
       "disposition": "walked",
-      "reason": "Callback-Number. Format. No obligation."
+      "reason": "Callback-Number. Format, and one SHOULD in the String field: 'a robust implementation SHOULD support the field as undistinguished octets'. The site scan derives sites from MUST-level keywords only, so the SHOULD gives no site; it is the checklist row RFC2865-5.19-1."
     },
     {
       "id": "5.20",
       "sites": 0,
       "disposition": "walked",
-      "reason": "Callback-Id. Format and a note that the id is NAS specific. No obligation."
+      "reason": "Callback-Id. Format, a note that the id is NAS specific, and one SHOULD in the String field: 'a robust implementation SHOULD support the field as undistinguished octets'. The site scan derives sites from MUST-level keywords only, so the SHOULD gives no site; it is the checklist row RFC2865-5.20-1."
     },
     {
       "id": "5.21",
@@ -275,19 +275,19 @@
       "id": "5.24",
       "sites": 3,
       "disposition": "walked",
-      "reason": "State. Three sites: the challenge-reply carry rule, the Termination-Action carry rule, and the prohibition on interpreting the attribute locally."
+      "reason": "State. Three sites: the challenge-reply carry rule, the Termination-Action carry rule, and the prohibition on interpreting the attribute locally. The String field adds one SHOULD: 'a robust implementation SHOULD support the field as undistinguished octets'. The site scan derives sites from MUST-level keywords only, so the SHOULD gives no site; it is the checklist row RFC2865-5.24-2."
     },
     {
       "id": "5.25",
       "sites": 1,
       "disposition": "walked",
-      "reason": "Class. One site: the client MUST NOT interpret the attribute locally. The accounting-echo sentence beside it is a SHOULD."
+      "reason": "Class. One site: the client MUST NOT interpret the attribute locally. The accounting-echo sentence beside it is a SHOULD. The String field adds one more SHOULD: 'a robust implementation SHOULD support the field as undistinguished octets'. The site scan derives sites from MUST-level keywords only, so the SHOULD gives no site; it is the checklist row RFC2865-5.25-2. The accounting-echo SHOULD, 'SHOULD be sent unmodified by the client to the accounting server as part of the Accounting-Request packet if accounting is supported', gives no site either; it is the checklist row RFC2865-5.25-3, extracted 2026-11-29."
     },
     {
       "id": "5.26",
       "sites": 2,
       "disposition": "walked",
-      "reason": "Vendor-Specific. Two sites: the attribute MUST NOT affect protocol operation, and a server not equipped to interpret vendor information MUST ignore it."
+      "reason": "Vendor-Specific. Two sites: the attribute MUST NOT affect protocol operation, and a server not equipped to interpret vendor information MUST ignore it. The String field adds one SHOULD: 'a robust implementation SHOULD support the field as undistinguished octets'. The site scan derives sites from MUST-level keywords only, so the SHOULD gives no site; it is the checklist row RFC2865-5.26-1."
     },
     {
       "id": "5.27",
@@ -317,7 +317,7 @@
       "id": "5.30",
       "sites": 0,
       "disposition": "walked",
-      "reason": "Called-Station-Id. Format and a note on dialed-number identification. No obligation."
+      "reason": "Called-Station-Id. Format, a note on dialed-number identification, and one SHOULD in the String field: 'a robust implementation SHOULD support the field as undistinguished octets'. The site scan derives sites from MUST-level keywords only, so the SHOULD gives no site; it is the checklist row RFC2865-5.30-1."
     },
     {
       "id": "5.31",
@@ -329,13 +329,13 @@
       "id": "5.32",
       "sites": 3,
       "disposition": "walked",
-      "reason": "NAS-Identifier. Three sites, the same three sentences Section 5.4 carries for NAS-IP-Address."
+      "reason": "NAS-Identifier. Three sites, the same three sentences Section 5.4 carries for NAS-IP-Address. The String field adds one SHOULD: 'a robust implementation SHOULD support the field as undistinguished octets'. The site scan derives sites from MUST-level keywords only, so the SHOULD gives no site; it is the checklist row RFC2865-5.32-1."
     },
     {
       "id": "5.33",
       "sites": 4,
       "disposition": "walked",
-      "reason": "Proxy-State. Four sites, every one binding a proxy server or a server that adds a Proxy-State."
+      "reason": "Proxy-State. Four sites, every one binding a proxy server or a server that adds a Proxy-State. The String field adds one SHOULD: 'a robust implementation SHOULD support the field as undistinguished octets'. The site scan derives sites from MUST-level keywords only, so the SHOULD gives no site; it is the checklist row RFC2865-5.33-1."
     },
     {
       "id": "5.34",
@@ -353,7 +353,7 @@
       "id": "5.36",
       "sites": 0,
       "disposition": "walked",
-      "reason": "Login-LAT-Group. Format of the 32-octet group code bitmap. No obligation, and ze offers no LAT service."
+      "reason": "Login-LAT-Group. Format of the 32-octet group code bitmap, and one SHOULD in the String field: 'A robust implementation SHOULD support the field as undistinguished octets.' The site scan derives sites from MUST-level keywords only, so the SHOULD gives no site; it is the checklist row RFC2865-5.36-1. ze offers no LAT service."
     },
     {
       "id": "5.37",
@@ -371,7 +371,7 @@
       "id": "5.39",
       "sites": 0,
       "disposition": "walked",
-      "reason": "Framed-AppleTalk-Zone. Format. No obligation, and ze offers no AppleTalk service."
+      "reason": "Framed-AppleTalk-Zone. Format, and one SHOULD in the String field: 'A robust implementation SHOULD support the field as undistinguished octets.' The site scan derives sites from MUST-level keywords only, so the SHOULD gives no site; it is the checklist row RFC2865-5.39-1. ze offers no AppleTalk service."
     },
     {
       "id": "5.40",
