@@ -235,8 +235,11 @@ Open and recorded choices:
     process, by exact identity readback. It meets G-5 and changes the
     documented invariant.
 - **D-2 (ordering, recorded).** RADIUS Stop on the wire for PPPoE is owed by
-  `spec-pppoe-subscribers-produce-no-accounting-or-telemetry` (design). Until
-  then AC-12's accounting clause is provable only at the event (cause 3).
+  `plan/release/fixes/spec-lifecycle-invariants.md` (`ready`; its D-2 and
+  AC-27), which took PPPoE RADIUS accounting from
+  `spec-pppoe-subscribers-produce-no-accounting-or-telemetry` on 2026-11-29.
+  Until it lands, AC-12's accounting clause is provable only at the event
+  (cause 3).
 - **D-3 (recorded).** VPP not up at boot: Start fails as it does today; AC-12
   does not cover it.
 
@@ -741,9 +744,13 @@ and this record before editing; their changes can supersede this snapshot.
    the same prefix stays. It passes in the guest, and the cut "no intent
    recorded before the native add" is red
    (`job-pppoe-cutroute-guest-d52c06a3.log`). Remaining, each with its owner:
-   - (a) PPPoE subscribers send no RADIUS accounting at all:
-     `plan/post-release/features/spec-pppoe-subscribers-produce-no-accounting-or-telemetry.md`,
-     amended 2026-11-22 to count the original unit, never a name.
+   - (a) PPPoE subscribers send no RADIUS accounting at all: owed by
+     `plan/release/fixes/spec-lifecycle-invariants.md` (`ready`; its D-2,
+     AC-2, AC-24, AC-27 and AC-28), which took it from
+     `spec-pppoe-subscribers-produce-no-accounting-or-telemetry` on
+     2026-11-29. Its PPPoE counter source reads the session's PPP data-plane
+     handle, never a name. The per-session Prometheus telemetry stays with
+     `spec-pppoe-subscribers-produce-no-accounting-or-telemetry`.
    - (b) `ClaimAccountingAssignment` and `AccountingAdmission`
      (`ppp/auth_admission.go`) have no production caller, so no accounting
      capacity is reserved before Accept. It needs a design; this spec owns it
@@ -1288,7 +1295,7 @@ remains open.
 | AC-14 | `show pppoe session` on VPP | Names the VPP session interface and its sw_if_index; `ze doctor` reports the VPP pppoe plugin state |
 | AC-15 | A policed session ends (PADT, terminate, CoA Disconnect, idle) or a CoA swaps its rate, with many such sessions at once under traffic | The `policer-input` features leave the ip4/ip6 unicast and multicast arcs before the policer is unbound and deleted; VPP keeps its PID; no policer remains for a session that is gone. Source: accel-ppp-ng PR #46 (https://github.com/accel-ppp/accel-ppp-ng/pull/46), where the reverse order let `policer_input_node_fn` run on a deleted policer and VPP died with SIGBUS (VyOS T9502) |
 | AC-16 | A VPP session ends while others are up (PADT, operator clear, idle or session timeout) | The session's PPPoE socket, which is its PPP frame channel with no `/dev/ppp` unit, is closed exactly once by its one owner, after it is deregistered from any poller; the daemon and every other session keep running. Source: accel-ppp-ng PR #44 (https://github.com/accel-ppp/accel-ppp-ng/pull/44), where the shared fd was closed early and the later `EPOLL_CTL_DEL` on it failed with EBADF and aborted the daemon, dropping every session (VyOS T9499) |
-| AC-17 | A VPP session carries a RADIUS Idle-Timeout or Session-Timeout, and sends traffic | Its byte counters and idle detection come from the session's data-plane handle (the VPP session interface's counters, by the sw_if_index known only after the session interface is created); accounting octets move; a counter read that fails is reported and never read as zero or as idle, and never ends the session as a NAS error. Source: accel-ppp-ng PR #42 (https://github.com/accel-ppp/accel-ppp-ng/pull/42), where the ifindex was resolved before the hook created the interface, stats read nothing, and every session ended with NAS-Error every 60 s (VyOS T9211) |
+| AC-17 | A VPP session carries a RADIUS Idle-Timeout or Session-Timeout, and sends traffic | Its byte counters and idle detection come from the session's data-plane handle (the VPP session interface's counters, by the sw_if_index known only after the session interface is created); accounting octets move; a counter read that fails is reported and never read as zero or as idle, and never ends the session as a NAS error. Source: accel-ppp-ng PR #42 (https://github.com/accel-ppp/accel-ppp-ng/pull/42), where the ifindex was resolved before the hook created the interface, stats read nothing, and every session ended with NAS-Error every 60 s (VyOS T9211). Relation to `spec-lifecycle-invariants` AC-24 (2026-11-29): its accounting counter source is keyed by access type, and PPPoE registers one source over `ppp.SessionControl.Counters` and the `ppp.NetworkCounterReceipt`. Both read the session's PPP data-plane handle (`SessionControl.Counters` calls the handle's `Counters`, and the receipt's baseline and terminal samples read the same handle, `ppp/network_counters.go`). A VPP session's handle is the VPP `session` (`pppoe/dataplane/vpp/session.go` `session.Counters`), so its octets reach accounting through that one PPPoE source, with no second registration. The read by the created index, and idle detection from it, stay this criterion's |
 | AC-18 | Truncated Ethernet/VLAN/PPPoE frames, payload declarations beyond the actual buffer chain, and truncated direct IPv6/ICMPv6/UDP headers reach the patched VPP receiver under Ze's manual session management (auto-discovery disabled) | Every receive lane and the control dispatcher reject and count malformed lengths before classification or unsafe tracing; valid empty discovery, VLAN and split-header frames still pass. The retained Ze diff's real-buffer runtime command passes all 31 cases, including explicit accepted-frame metadata assertions, and malformed wire frames produce no control-plane forwarding or session allocation |
 | AC-19 | A valid data/control interface pair has different software and hardware index values; callers also request deletion with an invalid interface, an absent binding or a mismatched pair | `pppoe_add_del_cp` resolves the hardware interface from the supplied software index and installs the intended pair. Invalid, absent and mismatched deletions are refused before any map write, preserving every existing binding. Deleting the exact valid pair removes both map entries and leaves other bindings intact; VPP remains responsive throughout |
 | AC-20 | The native lab compiler selects the software CRC32C branch | Patched VPP builds without forcing CRC instructions. Scalar helpers preserve the input seed and low-byte-first order; the standalone C executable passes 27 independently specified word vectors and two standard chaining cases, returns nonzero on a mismatch, and emits the exact 29-case success answer required by the recipe |
@@ -1484,7 +1491,7 @@ parallel packages.
 | Pipe completeness | No | |
 | Env var registration | No | |
 | Doctor check for runtime dependencies | Yes | `doctor-vpp-pppoe-plugin` (running VPP lists `pppoe_plugin.so`), following `doctor-vpp-lcp-plugin` |
-| Prometheus counters/metrics | Yes | Per-session octets from VPP interface stats feed accounting (shared with `spec-pppoe-subscribers-produce-no-accounting-or-telemetry`) |
+| Prometheus counters/metrics | Yes | Per-session octets from VPP interface stats feed RADIUS accounting through the PPPoE counter source of `spec-lifecycle-invariants` (its AC-24), and the per-session Prometheus series of `spec-pppoe-subscribers-produce-no-accounting-or-telemetry` |
 | BGP family surface | No | |
 
 ### Documentation Update Checklist (BLOCKING)

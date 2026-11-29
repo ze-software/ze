@@ -265,7 +265,7 @@ PPPoE subscribers is the dependency named above. This spec is the views.
 #### Interop Tests (Scope: protocol)
 | Scenario | Directory | Peer Daemon | What It Proves | Status |
 |----------|-----------|-------------|----------------|--------|
-| N-A | - | - | This spec adds no wire behavior. The counters it renders are proven against a real peer by the dependency spec's `radius-accounting-pppoe` scenario | N-A |
+| N-A | - | - | This spec adds no wire behavior. PPPoE accounting against a real peer is proven by `spec-lifecycle-invariants`' `pppoe-accounting-freeradius` scenario (accel-ppp and FreeRADIUS, Depends), whose row asserts one accounting session (Start, Interim, Stop) and names no counter values | N-A |
 
 ### Files to Modify
 - `internal/component/l2tp/subscriber/cmd/subscriber.go` - `sessionBrief` and `sessionFull` gain the counters
