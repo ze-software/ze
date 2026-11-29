@@ -136,6 +136,7 @@ B:
    - Wiring Test and the daemon-proof gate need a `.ci` path under `test/`, and the interop rule in CORE requires a planned scenario to be named.
    - The Documentation Update Checklist names pages.
    - Reading I took: the rule removes the list of files to change, and keeps evidence of what was read and the names of tests. If he means no path at all, the evidence gate and the proof gate both need a redesign.
+   - **Answered (Thomas, 2026-11-29): A.** Only the list of files to change goes; read-evidence paths and planned test and scenario names stay. Recorded in `ai/META-DECISIONS.md` beside the rule. The evidence gate and the proof gate keep their logic.
 2. **"By its page and the row."** Rows have no name. The token `row <date> <hex>` is derived and stable but unreadable to a person; a named id per row is the readable alternative and costs a `decision-change` on all 109 rows.
 3. **"The subsystems it changes."** Stated as a directory, not a door, for the table-size reason in section 2. The older rule in the same file, "or writes a spec that touches it, it reads that section of each page the file's `// Design:` header links", presupposes the spec knows its files and wants rewording to "the files under the subsystems it declares".
 4. **"Subsystem" already names the release component row** in META and the commit gate, hence `## Subsystems changed`.

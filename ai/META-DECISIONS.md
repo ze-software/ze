@@ -311,7 +311,10 @@ rule: it goes in the spec or commit it applies to.
   implemented, so a file list in a spec is work done twice and goes stale. The
   spec states the design, the subsystems it changes, its contracts, its
   invariants and its acceptance criteria; the implementation finds the files,
-  and its review checks them against the acceptance criteria.
+  and its review checks them against the acceptance criteria. The rule
+  removes only the list of files to change: a spec still names the source
+  files it read as evidence of current behaviour, and the tests and interop
+  scenarios it plans.
 - A hook checks what a command, path or file is, never how a message is worded.
 - Shell tools (`sed`, a codemod, a script) may write tracked files outside
   `plan/` and `ai/rules/`: using tools on the codebase matters. The hook that
