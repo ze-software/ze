@@ -5,6 +5,7 @@
 | Status | design |
 | Scope | protocol |
 | Priority | P1 |
+| Subsystem | bgp |
 | Release reason | Shipped-daemon defects on the path that adds or replaces a BGP peer or dynamic group and opens its listener: a passive dynamic group installed in the start window gets no listener, a refused `AddPeer` leaves partial reactor state behind for a peer that does not exist, and a pre-start peer rebuild closes inbound connections arriving between removal and replacement. (A fourth item from the skeleton, the listen error naming no fix or doctor code, already landed in `113f630a83` and is retired into Existing Mechanisms; its stale open journal row closes with this spec.) |
 | RFC gaps | - |
 | Depends | `spec-single-owner-lifecycle-2-bgp-session`, closed (`0de757b33c` added `Reactor.listenersStarted` and changed the listener step of `addPeerLocked`, the code this spec builds on) |

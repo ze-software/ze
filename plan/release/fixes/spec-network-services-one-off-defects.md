@@ -5,6 +5,7 @@
 | Status | design |
 | Scope | plugin |
 | Priority | P1 |
+| Subsystem | forwarding |
 | Release reason | Fixes remaining shipped defects in flow export BGP enrichment replay, DHCP/TFTP late-interface listener binding, DHCPv4 server range host-address validation, authoritative DNS EDNS0/BADVERS/FORMERR/UDPSize and listener_up port labels, DoH production-handler proof, and resolve ping source-family selection |
 | RFC gaps | - |
 | Depends | - |

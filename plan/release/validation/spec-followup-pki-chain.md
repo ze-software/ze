@@ -4,6 +4,7 @@
 |-------|-------|
 | Status | skeleton |
 | Priority | P2 |
+| Subsystem | ipsec |
 | Release reason | Closure reconciliation for landed PKI chain paths remains; source explicitly commissions no new product behavior. |
 | Depends | - |
 | Phase | - |

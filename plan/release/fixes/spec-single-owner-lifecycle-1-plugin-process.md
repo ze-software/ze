@@ -5,6 +5,7 @@
 | Status | design |
 | Scope | plugin |
 | Priority | P1 |
+| Subsystem | daemon |
 | Release reason | A plugin that exits and is not restarted keeps answering for its name while nothing runs it, a peer whose OPEN check belongs to a plugin that is down can be accepted with no check (RFC 9234), a restarting plugin can be sent a runtime call in the middle of its handshake, and a plugin restarted during the stop is torn down again: shipped-daemon lifecycle defects an operator meets in production. |
 | RFC gaps | - |
 | Depends | - |

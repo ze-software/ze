@@ -4,6 +4,7 @@
 |-------|-------|
 | Status | skeleton |
 | Priority | P1 |
+| Subsystem | bgp |
 | Release reason | Accepted reactor tuning values must have an effective and truthful configuration contract. |
 | Scope | config |
 | Depends | - |

@@ -4,6 +4,7 @@
 |-------|-------|
 | Status | skeleton |
 | Priority | P2 |
+| Subsystem | forwarding |
 | Release reason | Required evidence for shipped behavior or truthful release support claims; historical work and proof debts remain distinct. |
 | Scope | rfc |
 | Depends | - (was `spec-router-advertisement`, delivered and closed 2026-09-07) |

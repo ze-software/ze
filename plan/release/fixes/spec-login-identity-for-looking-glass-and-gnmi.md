@@ -5,6 +5,7 @@
 | Status | design |
 | Scope | config |
 | Priority | P0 |
+| Subsystem | mgmt-security |
 | Release reason | `spec-login-service-authorisation` (landed in `3f90b4e3f4`) gates which services a named account may log into. A gate cannot act on a surface that has no user identity, and today neither the looking glass nor gNMI authenticates a named user: both take at most a single shared bearer token, gNMI records every commit under the constant `"gnmi"`, and gNMI's default with no token on loopback serves unauthenticated read-only access without naming a user. Without per-user authentication on both surfaces, an operator cannot restrict or audit who reaches the looking glass or commits config over gNMI, and a user removed from `system authentication` or excluded from `gnmi`/`looking-glass` cannot be stopped there. |
 | RFC gaps | - |
 | Depends | - (`spec-login-service-authorisation` landed in `3f90b4e3f4`) |

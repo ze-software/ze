@@ -4,6 +4,7 @@
 |-------|-------|
 | Status | design |
 | Priority | P1 |
+| Subsystem | bgp |
 | Release reason | Required receiver controls and bounded storage belong to the shipped BGP-LS capability. |
 | Scope | protocol |
 | RFC gaps | RFC9552-8.2.3-1, RFC9552-8.2.3-3 |

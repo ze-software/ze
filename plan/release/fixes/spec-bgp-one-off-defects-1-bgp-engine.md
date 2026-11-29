@@ -5,6 +5,7 @@
 | Status | design |
 | Scope | protocol |
 | Priority | P1 |
+| Subsystem | bgp |
 | Release reason | Each item repairs incorrect shipped BGP engine behavior (wire framing, session lifecycle, reactor forwarding/recovery packing, config validation, and CLI decode) owned under `ai/doors/bgp-engine.md` |
 | RFC gaps | - |
 | Depends | - |

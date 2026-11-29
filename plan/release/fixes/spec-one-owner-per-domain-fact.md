@@ -5,6 +5,7 @@
 | Status | design |
 | Scope | protocol |
 | Priority | P1 |
+| Subsystem | bgp |
 | Release reason | Shipped BGP, RPKI, IKE, VPP, firewall and web paths answer one domain question differently depending on which copy a path reaches: an RFC 7705 migration session reads as EBGP on two rails, RPKI derives the origin AS by RFC 6811 on one rail only. These are defects in implemented capabilities. Its VPP part (the unbounded govpp channels, old AC-6, and the VPP ARP/ND verifier pair of AC-10) is post-release by the owner ruling of 2026-11-28 (`ai/META-DECISIONS.md`, Goal and scope) and lives in `plan/post-release/features/spec-vpp-reply-deadline-iface-fib-static.md` (AC-11) and `plan/post-release/features/spec-firewall-vpp-apply-before-connect.md` (AC-2) |
 | Depends | - |
 | Phase | - |

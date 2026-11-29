@@ -4,6 +4,7 @@
 |-------|-------|
 | Status | skeleton |
 | Priority | P2 |
+| Subsystem | bgp |
 | Release reason | Publish measured installed-count memory magnitude rather than an unsupported memory claim. |
 | Scope | docs |
 | Depends | - |

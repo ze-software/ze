@@ -4,6 +4,7 @@
 |-------|-------|
 | Status | skeleton |
 | Priority | P1 |
+| Subsystem | forwarding |
 | Release reason | Resolve or remove the accepted monitoring promise without inventing undefined product behavior. |
 | Scope | config |
 | Depends | - |

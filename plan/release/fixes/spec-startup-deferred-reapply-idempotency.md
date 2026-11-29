@@ -4,6 +4,7 @@
 |-------|-------|
 | Status | skeleton |
 | Priority | P1 |
+| Subsystem | daemon |
 | Release reason | Keep the confirmed NTP restart seed and lifecycle audit under release repair ownership without claiming every candidate broken. |
 | Depends | - |
 | Phase | - |

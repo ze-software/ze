@@ -5,6 +5,7 @@
 | Status | ready |
 | Scope | protocol |
 | Priority | P1 |
+| Subsystem | bmp |
 | Release reason | A BMP collector reads End-of-RIB as "the dump is complete", and Ze sends it before the routes |
 | RFC gaps | rfc7854 |
 | Depends | - |

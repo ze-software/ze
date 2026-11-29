@@ -5,6 +5,7 @@
 | Status | skeleton |
 | Scope | tooling |
 | Priority | P2 |
+| Subsystem | evidence |
 | Release reason | Truthful release support claims: with the RFC ledger reporting proof only, nothing public says which capabilities an operator can turn on and how far each is proven. |
 | RFC gaps | - |
 | Depends | - |

@@ -5,6 +5,7 @@
 | Status | skeleton |
 | Scope | plugin |
 | Priority | P1 |
+| Subsystem | forwarding |
 | Release reason | An offload setting the NIC cannot apply commits with only a log line: the operator believes a setting is active that is not |
 | RFC gaps | - |
 | Depends | - |

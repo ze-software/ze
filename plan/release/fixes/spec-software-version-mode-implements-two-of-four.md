@@ -5,6 +5,7 @@
 | Status | design |
 | Scope | protocol |
 | Priority | P1 |
+| Subsystem | bgp |
 | Release reason | Accepted `require` and `refuse` capability modes on `session/capability/software-version/mode` must enforce the promised RFC 5492 session outcomes instead of silently behaving as `enable` and `disable`. |
 | RFC gaps | - |
 | Depends | Owned by this spec per owner decision T-4 (2026-11-24) on `plan/release/fixes/spec-yang-single-source-of-truth.md`. Sibling `bgp/rib/adj-rib-*` half of the 2026-09-04 `unwired-feature.md` row is owned by `plan/release/fixes/spec-bgp-rib-state-subtree-has-no-producer.md`. Enum vocabulary gate sibling: `plan/release/fixes/spec-yang-enum-vocabulary-agreement-gate.md`. |

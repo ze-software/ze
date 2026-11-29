@@ -4,6 +4,7 @@
 |-------|-------|
 | Status | skeleton |
 | Priority | P1 |
+| Subsystem | config-cli |
 | Release reason | Deferring full YANG coverage does not permit silently wrong accepted configuration; separate shipped reference/action correctness from full YANG expansion. |
 | Scope | config |
 | Depends | - |

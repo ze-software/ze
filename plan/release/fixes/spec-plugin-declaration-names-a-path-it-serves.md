@@ -4,6 +4,7 @@
 |-------|-------|
 | Status | skeleton |
 | Priority | P1 |
+| Subsystem | daemon |
 | Release reason | Existing plugin declarations can claim unowned command paths and survive late conflicts; ownership rejection and rollback are release correctness. |
 | Scope | plugin |
 | Depends | - |

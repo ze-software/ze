@@ -5,6 +5,7 @@
 | Status | skeleton |
 | Scope | validation |
 | Priority | P2 |
+| Subsystem | evidence |
 | Release reason | Inherited forwarding, SDK process-boundary and IPsec lifecycle, monitoring and recovery proof concerns shipped behavior. |
 | Depends | - |
 | Phase | - |

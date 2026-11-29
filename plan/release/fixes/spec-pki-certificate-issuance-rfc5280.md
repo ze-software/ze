@@ -5,6 +5,7 @@
 | Status | skeleton |
 | Scope | protocol |
 | Priority | P1 |
+| Subsystem | mgmt-security |
 | Release reason | Ze issues certificates (the self-signed web certificate, the local CA leaf for the appliance and the web server) that break RFC 5280 MUSTs on the issuer side; vpn-endpoint reaches RFC 5280, and a non-conformant certificate is refused by strict validators |
 | RFC gaps | RFC5280-4.1.2.4-1, RFC5280-4.2.1.6-8, RFC5280-4.2.1.6-9, RFC5280-4.2.1.6-11 |
 | Depends | - |

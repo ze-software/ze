@@ -4,6 +4,7 @@
 |-------|-------|
 | Status | design |
 | Priority | P2 |
+| Subsystem | appliance |
 | Release reason | Required release artifacts, safe installation or appliance/runtime-kernel delivery and their outstanding boot evidence. |
 | Depends | `spec-release-evidence-gate.md`, `spec-release-audit-0-umbrella.md` |
 | Phase | - |

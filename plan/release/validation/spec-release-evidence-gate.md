@@ -4,6 +4,7 @@
 |-------|-------|
 | Status | ready |
 | Priority | P2 |
+| Subsystem | appliance |
 | Release reason | Required evidence for shipped behavior or truthful release support claims; historical work and proof debts remain distinct. |
 | Depends | - |
 | Phase | - |

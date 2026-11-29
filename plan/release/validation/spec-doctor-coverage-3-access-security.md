@@ -5,6 +5,7 @@
 | Status | ready |
 | Scope | plugin |
 | Priority | P2 |
+| Subsystem | daemon |
 | Release reason | `ai/META-DECISIONS.md` (Goal and scope): `ze doctor` reports every problem an operator can hit, each with its cause and the command that fixes it; O-3 of the parent makes every area child release work |
 | RFC gaps | - |
 | Depends | `spec-doctor-coverage-1-audit-and-gate` (the `runtime` phase, the `Fix` field, the recent-events check and the gate, landed in commits ce58dddf53 and fc96556110; 149497ce12 routes a plugin's `runtime` check through its `sdk.Registration` and `OnDoctorCheck` only); `plan/release/validation/spec-doctor-coverage-2-home-cpe-batch.md` for the rows it owns (Existing Mechanisms) and the L2TP per-peer record it adds; `plan/release/validation/spec-doctor-coverage-12-plugin-infra.md` phase P0a for `doctor-plugin-stopped`, `doctor-plugin-crashed`, `doctor-plugin-external-unsupported` and `doctor-internal-defect` (and the transient-code registration), and its AC-35 (phase P6) for `doctor-env-invalid-value` (AC-54); `plan/release/validation/spec-doctor-coverage-5-appliance.md` for `doctor-dns-source-host-only-dropped` |

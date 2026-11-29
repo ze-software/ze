@@ -4,6 +4,7 @@
 |-------|-------|
 | Status | ready |
 | Priority | P2 |
+| Subsystem | evidence |
 | Release reason | Release test children must not contaminate the checkout or share unintended daemon state. |
 | Scope | tooling |
 | Depends | - |

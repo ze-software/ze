@@ -5,6 +5,7 @@
 | Status | design |
 | Scope | api |
 | Priority | P1 |
+| Subsystem | daemon |
 | Release reason | Fixes four open external-API-surface and functional-test defects: non-deterministic bytes in MCP `tools/list`, readiness race in `mcp-header-mismatch-rejected.ci` (`wait-tool ze_execute`), and seven failing `test/plugin` LG/BMP/RIB functional tests |
 | Depends | - |
 | Phase | - |

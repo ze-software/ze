@@ -4,6 +4,7 @@
 |-------|-------|
 | Status | design |
 | Priority | P1 |
+| Subsystem | bgp |
 | Release reason | Complete next-hop origination, interface association, and proof obligations of the already advertised link-local capability. |
 | Scope | protocol |
 | Depends | plan/release/fixes/spec-rfc2545-readvertise-on-condition-flip.md |

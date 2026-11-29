@@ -4,6 +4,7 @@
 |-------|-------|
 | Status | ready |
 | Priority | P1 |
+| Subsystem | daemon |
 | Release reason | Finish the approved routing drain lifecycle before protocol teardown. |
 | Scope | protocol |
 | Depends | - |

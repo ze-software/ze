@@ -4,6 +4,7 @@
 |-------|-------|
 | Status | ready |
 | Priority | P2 |
+| Subsystem | bgp |
 | Release reason | Managed builders and forwarding have recorded unit evidence for RFC 7606 Section 5.1. The 2026-11-15 source audit found raw and generic origination outside that enforcement; investigation, any required product repair, and daemon/interop proof remain owed. |
 | Scope | protocol |
 | Depends | - |

@@ -5,6 +5,7 @@
 | Status | skeleton |
 | Scope | plugin |
 | Priority | P1 |
+| Subsystem | forwarding |
 | Release reason | A plugin run as an external process silently binds or queries the wrong interface, or none, on any `os-name` or `mac match` entry: incorrect shipped configuration behavior. |
 | RFC gaps | - |
 | Depends | - |

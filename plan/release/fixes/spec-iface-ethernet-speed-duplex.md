@@ -5,6 +5,7 @@
 | Status | skeleton |
 | Scope | config |
 | Priority | P1 |
+| Subsystem | forwarding |
 | Release reason | A shipped NOS that cannot force speed, duplex or autonegotiation cannot bring up a fibre or SFP link whose far end has autonegotiation off, and an operator cannot pin a copper link that flaps between rates. Ze ships ethernet management, so this is a configuration gap in a shipped capability (owner decision 2026-11-08: speed and duplex before the first release) |
 | RFC gaps | - |
 | Depends | - |

@@ -5,6 +5,7 @@
 | Status | skeleton |
 | Scope | config |
 | Priority | P1 |
+| Subsystem | forwarding |
 | Release reason | Two tunnels the kernel cannot tell apart pass verify and fail the commit at apply with EEXIST: a config check that lives only on the apply path |
 | RFC gaps | - |
 | Depends | - |

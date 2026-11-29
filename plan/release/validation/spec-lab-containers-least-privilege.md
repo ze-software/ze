@@ -4,6 +4,7 @@
 |-------|-------|
 | Status | blocked |
 | Priority | P0 |
+| Subsystem | evidence |
 | Release reason | Least-privilege release proofs retain outstanding confinement and grant-removal evidence; landed restrictions are not missing implementation. |
 | Blocked by | The owner's answer to "The open question: AppArmor in Ze's kernel" below (AC-2's load and AC-12 to AC-15 have no host that both runs Ze's kernel and applies AppArmor), and a Linux amd64 host named for AC-11. The AC-8/AC-9 lab runs and the AC-10 evidence need a Docker host on Ze's kernel, which `./le test qemu docker-lab` now provides (`spec-docker-hosts-run-the-ze-kernel`, in closure since 2026-11-14). The owner approval of the `plan/verification-debt/d1987d95.md` rows was given 2026-10-11, see the RESOLVED decision below |
 | Scope | tooling |

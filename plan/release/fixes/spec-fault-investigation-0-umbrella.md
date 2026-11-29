@@ -5,6 +5,7 @@
 | Status | ready |
 | Scope | plugin |
 | Priority | P1 |
+| Subsystem | daemon |
 | Release reason | A production NOS must leave an investigable record of every fault it suffers. Today a process killed by SIGKILL or the OOM killer is filed as a clean exit and leaves nothing, and a hang leaves nothing, so field failures cannot be diagnosed. |
 | RFC gaps | - |
 | Depends | - |

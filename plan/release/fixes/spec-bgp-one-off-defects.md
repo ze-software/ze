@@ -5,6 +5,7 @@
 | Status | ready |
 | Scope | protocol |
 | Priority | P1 |
+| Subsystem | bgp |
 | Release reason | Umbrella routing the remaining shipped BGP one-off defects (wire, RIB, FSM, plugin relay, and protocol test/interop proofs) by subsystem door while retiring 33 already-fixed journal rows and 22 already-fixed acceptance criteria with HEAD evidence |
 | RFC gaps | - |
 | Depends | - |

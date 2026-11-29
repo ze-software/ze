@@ -5,6 +5,7 @@
 | Status | design |
 | Scope | protocol |
 | Priority | P1 |
+| Subsystem | bmp |
 | Release reason | A BMP collector must be told of every monitored Established peer (carrying its real OPEN PDUs, Adj-RIB snapshot, and End-of-RIB) regardless of when `bgp-bmp` attached or restarted, and a forked `bgp-bmp` must monitor identically to an in-process one over the RPC/event rail. |
 | RFC gaps | RFC7854-x-16, RFC7854-x-17 |
 | Depends | `plan/release/fixes/spec-bmp-locrib-dump-end-of-rib-before-routes.md` (`ready`: adds JSON `replay-id` on `bgp-rib:best-change` and `bgp-rib:replay-complete` so forked `bgp-bmp` closes Loc-RIB dumps over the same event rail); related: `plan/release/fixes/spec-bmp-sflow-export-rfc-defects.md` (`design`: owns `message-for-a-peer-never-announced`, `notifyCache` removal, and closing-NOTIFICATION `data` on state-down events — both specs share `bmp_events.go` and `text_json.go` with non-overlapping additive fields) |

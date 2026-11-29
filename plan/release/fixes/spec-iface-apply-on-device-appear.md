@@ -5,6 +5,7 @@
 | Status | skeleton |
 | Scope | plugin |
 | Priority | P1 |
+| Subsystem | forwarding |
 | Release reason | A NIC that enumerates after the commit stays unconfigured until the next commit: a late probe, a USB NIC or a replaced card leaves the box without its addresses and MTU |
 | RFC gaps | - |
 | Depends | - |

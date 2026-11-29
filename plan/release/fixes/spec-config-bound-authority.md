@@ -5,6 +5,7 @@
 | Status | design |
 | Scope | config |
 | Priority | P1 |
+| Subsystem | config-cli |
 | Release reason | Accepted but ineffective configuration: a ring size the driver refuses passes `ze config validate` and fails at apply with no number, and an MTU outside the device bounds is accepted. That is a defect in an implemented capability, so it needs a release owner (`plan/README.md`, "Split fixes from features"). Its VPP part (the DPDK queue count bound: AC-7, AC-8, AC-9, the VPP halves of AC-14 and AC-17, Story 3, its tests, files and Phase 3, under D-1 and D-3) is post-release by the owner ruling of 2026-11-28 (`ai/META-DECISIONS.md`, Goal and scope) and lives in `plan/post-release/features/spec-vpp-numa-smt.md` (AC-9 to AC-12) |
 | RFC gaps | - |
 | Depends | - |

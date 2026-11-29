@@ -5,6 +5,7 @@
 | Status | design |
 | Scope | plugin |
 | Priority | P1 |
+| Subsystem | bgp |
 | Release reason | Each item repairs incorrect shipped BGP plugin behavior (RIB, Adj-RIB-In, RS, RR, BMP, RPKI, filter plugins, NLRI plugins, and BGP command plugins) owned under `ai/doors/bgp-plugins.md` |
 | RFC gaps | - |
 | Depends | - |

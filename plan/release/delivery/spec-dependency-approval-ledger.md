@@ -5,6 +5,7 @@
 | Status | ready |
 | Scope | tooling |
 | Priority | P2 |
+| Subsystem | appliance |
 | Release reason | Every third-party package linked into the shipped binary carries supply-chain, safety, performance and install cost, and Thomas approves each use. Without a gate an agent can add a use nobody approved. |
 | RFC gaps | - |
 | Depends | - |

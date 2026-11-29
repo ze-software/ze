@@ -5,6 +5,7 @@
 | Status | ready |
 | Scope | tooling |
 | Priority | P2 |
+| Subsystem | evidence |
 | Release reason | Release validation and accurate RFC ledger claims: let obligations fulfilled by an external helper program Ze integrates with be demonstrated end-to-end and counted as External verified / External testing gap apart from Ze proven and OS verified, starting with RFC 9582 ROA validation via a real Relying Party validator feeding Ze's RPKI/RTR pipeline. |
 | RFC gaps | RFC9582-3-1, RFC9582-4.1-1, RFC9582-4.3.1-1, RFC9582-4.3.1-2, RFC9582-4.3.1-3, RFC9582-4.3.1-4, RFC9582-4.3.2.2-1, RFC9582-5-1, RFC9582-5-2, RFC9582-5-3, RFC9582-5-4, RFC9582-5-5, RFC9582-5-6, RFC9582-5-7, RFC9582-6-1, RFC9582-6-2 |
 | Depends | - |

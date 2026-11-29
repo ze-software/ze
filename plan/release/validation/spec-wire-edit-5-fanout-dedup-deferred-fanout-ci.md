@@ -4,6 +4,7 @@
 |-------|-------|
 | Status | skeleton |
 | Priority | P2 |
+| Subsystem | bgp |
 | Release reason | Reconstruct discriminating wire proof for fanout behavior; do not revive a historically repaired community defect. |
 | Scope | protocol |
 | Depends | - |

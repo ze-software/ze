@@ -4,6 +4,7 @@
 |-------|-------|
 | Status | design |
 | Priority | P1 |
+| Subsystem | bgp |
 | Release reason | A peer's received UPDATE counter, shown by `show` and exported as a metric, reports fewer UPDATEs than the peer sent whenever the read path coalesces them, so an operator comparing it with the peer's sent counter sees a loss that did not happen |
 | Scope | protocol |
 | RFC gaps | - |

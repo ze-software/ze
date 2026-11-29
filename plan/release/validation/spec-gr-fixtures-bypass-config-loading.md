@@ -4,6 +4,7 @@
 |-------|-------|
 | Status | skeleton |
 | Priority | P2 |
+| Subsystem | bgp |
 | Release reason | Replace GR fixture config bypass with the real loader and preserve existing admission evidence. |
 | Scope | protocol |
 | Depends | - |

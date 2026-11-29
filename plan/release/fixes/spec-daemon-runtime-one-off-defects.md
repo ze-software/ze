@@ -5,6 +5,7 @@
 | Status | design |
 | Scope | plugin |
 | Priority | P1 |
+| Subsystem | daemon |
 | Release reason | Umbrella retiring 24 journal rows (plus three un-journaled ACs) already fixed or superseded at HEAD and routing the 22 remaining open daemon-runtime defects into seven focused, single-door child specs |
 | Depends | - |
 | Phase | - |

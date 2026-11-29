@@ -5,6 +5,7 @@
 | Status | skeleton |
 | Scope | plugin |
 | Priority | P2 |
+| Subsystem | forwarding |
 | Release reason | OSPF accepts `fast-reroute` configuration and computes RFC 5286 LFA and TI-LFA backups that neither FIB writer activates on primary failure; `fib-vpp` silently ignores `Backup`, and `ze_ospf_fast_reroute_backups_installed` counts SPF computations rather than FIB installs. |
 | RFC gaps | RFC5286-x-6, RFC5286-x-18, RFC5286-x-21, RFC5286-x-22 |
 | Depends | - |

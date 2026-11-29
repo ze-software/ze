@@ -4,6 +4,7 @@
 |-------|-------|
 | Status | skeleton |
 | Priority | P1 |
+| Subsystem | api-web |
 | Release reason | Shipped gNMI Get must honor DataType and the declared operational-state contract. |
 | Depends | - |
 | Phase | - |

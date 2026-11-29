@@ -4,6 +4,7 @@
 |-------|-------|
 | Status | skeleton |
 | Priority | P2 |
+| Subsystem | evidence |
 | Release reason | Required report-bus functional evidence for shipped behavior; any shutdown-hang repair requires a current reproduction. |
 | Depends | - |
 | Phase | - |

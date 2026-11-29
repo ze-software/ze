@@ -4,6 +4,7 @@
 |-------|-------|
 | Status | skeleton |
 | Priority | P1 |
+| Subsystem | bgp |
 | Release reason | Peer deactivation must preserve administrative identity and correctly retire routing state. |
 | Scope | protocol |
 | Depends | - |

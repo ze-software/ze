@@ -11,6 +11,7 @@
 |-------|-------|
 | Status | skeleton |
 | Priority | P2 |
+| Subsystem | bgp |
 | Release reason | Prove unchanged rich peers survive reload; the spec records a coverage risk rather than an observed reset. |
 | Scope | config |
 | Depends | - |

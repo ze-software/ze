@@ -5,6 +5,7 @@
 | Status | design |
 | Scope | protocol |
 | Priority | P1 |
+| Subsystem | forwarding |
 | Release reason | Ze ships Router Advertisement origination, Router Solicitation answering and VRRP unsolicited Neighbor Advertisements, so shipped code must meet the RFC 4861 MUSTs of those capabilities. The nine rows below are `{gap}` in `rfc/short/rfc4861.md`; ND Proxy and AH/ESP-secured ND were split into `plan/post-release/features/spec-rfc4861-nd-proxy-and-ipsec-nd.md` per the 2026-11-24 owner decision |
 | RFC gaps | RFC4861-6.1.1-2, RFC4861-4.6-1, RFC4861-4.4-3, RFC4861-6.2.1-1, RFC4861-6.2.1-8, RFC4861-6.2.4-1, RFC4861-6.2.5-2, RFC4861-7.2.6-1, RFC4861-9-7 |
 | Depends | - |

@@ -9,6 +9,7 @@
 | Handoff | - |
 | Updated | 2026-10-22 |
 | Priority | P2 |
+| Subsystem | evidence |
 | Release reason | Required truthful accounting for scheduled absent features; origination remains separately owned. |
 
 ## Task

@@ -5,6 +5,7 @@
 | Status | design |
 | Scope | protocol |
 | Priority | P1 |
+| Subsystem | bgp |
 | Release reason | Restore the default eBGP Transitive clear on both forwarding rails (ordinary and route-server clients); optional policy selection is separate. |
 | RFC gaps | - |
 | Depends | - |

@@ -4,6 +4,7 @@
 |-------|-------|
 | Status | design |
 | Priority | P1 |
+| Subsystem | bgp |
 | Release reason | Implemented origin validation must obey explicit policy and provide the RFC-required state policy behavior. |
 | Scope | protocol |
 | Depends | - |

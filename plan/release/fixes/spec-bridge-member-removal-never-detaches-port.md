@@ -11,6 +11,7 @@
 |-------|-------|
 | Status | skeleton |
 | Priority | P1 |
+| Subsystem | forwarding |
 | Release reason | Running bridge membership must follow committed removals rather than retain stale forwarding. |
 | Scope | config |
 | Depends | - |

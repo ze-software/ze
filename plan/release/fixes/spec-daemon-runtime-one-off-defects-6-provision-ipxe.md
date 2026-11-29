@@ -5,6 +5,7 @@
 | Status | design |
 | Scope | plugin |
 | Priority | P1 |
+| Subsystem | daemon |
 | Release reason | Stops `ze install remote` from silently staging 28-byte ASCII placeholder files (`tools/ipxe-binaries/ipxe.efi` and `ipxe.pxe`) into the TFTP boot directory where firmware fails to boot |
 | Depends | - |
 | Phase | - |

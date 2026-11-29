@@ -4,6 +4,7 @@
 |-------|-------|
 | Status | skeleton |
 | Priority | P2 |
+| Subsystem | config-cli |
 | Release reason | Prove configuration consumption rather than treating scanner candidates as current product defects. |
 | Scope | tooling |
 | Depends | - |

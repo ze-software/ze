@@ -5,6 +5,7 @@
 | Status | design |
 | Scope | protocol |
 | Priority | P1 |
+| Subsystem | bgp |
 | Release reason | Committed export policy changes must reconcile previously advertised routes, not only future updates. |
 | RFC gaps | rfc4271 |
 | Depends | `plan/release/fixes/spec-bgp-refresh-reapplies-export-policy.md` (provides pre-policy Adj-RIB-Out storage, ordinary refresh denial withdrawal, and the `bgp:filter-definition-changed` event contract) |

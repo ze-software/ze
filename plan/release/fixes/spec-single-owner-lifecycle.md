@@ -5,6 +5,7 @@
 | Status | ready |
 | Scope | protocol |
 | Priority | P1 |
+| Subsystem | daemon |
 | Release reason | Umbrella of five release fixes for lifecycle defects an operator meets in the shipped daemon: a plugin that exits and stays down, a goroutine of an ended BGP session writing on the next session's connection, a forged datagram ending an IKE handshake Ze initiated. It holds the owner's decisions and the routing of every journal row, and changes no file itself. |
 | RFC gaps | - |
 | Depends | - |

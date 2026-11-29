@@ -4,6 +4,7 @@
 |-------|-------|
 | Status | design |
 | Priority | P0 |
+| Subsystem | daemon |
 | Release reason | Plugin startup failures can mutate host state, leak kernel handles or goroutines, or clobber live process globals; re-audited across all 98 registered product runners at HEAD to fix every remaining pre-Stage-1 side effect and enforce inertness going forward. |
 | Scope | plugin |
 | RFC gaps | - |

@@ -5,6 +5,7 @@
 | Status | design |
 | Scope | config |
 | Priority | P1 |
+| Subsystem | config-cli |
 | Release reason | A `ze:validate` declared outside a hand list loads, passes the startup check and never runs, so `ze config validate`, reload, editor commit and startup accept a value the schema refuses. That is accepted-but-ineffective configuration in a shipped capability, a release defect (`plan/README.md`, "Split fixes from features") |
 | RFC gaps | - |
 | Depends | Split from `plan/release/fixes/spec-yang-single-source-of-truth.md` (piece B). Siblings: `plan/release/fixes/spec-yang-defaults-applied-once.md` (piece C), `plan/release/fixes/spec-review-typed-config-decode.md` (piece A, uint64). The choice and `when` half of the mandatory walk stays with `plan/release/fixes/spec-config-yang-when-unique-choice.md` |

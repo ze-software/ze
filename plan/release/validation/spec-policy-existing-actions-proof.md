@@ -4,6 +4,7 @@
 |-------|-------|
 | Status | skeleton |
 | Priority | P2 |
+| Subsystem | bgp |
 | Release reason | The umbrella still owes producer/evidence reconciliation for shipped policy actions and dry-run testing; absent named sets or live tracing must not hide that proof. |
 | Scope | protocol |
 | Depends | - |

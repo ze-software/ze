@@ -5,6 +5,7 @@
 | Status | skeleton |
 | Scope | validation |
 | Priority | P2 |
+| Subsystem | bgp |
 | Release reason | Inherited through-daemon AS4_PATH proof for shipped rewrite behavior remains owed. |
 | Depends | - |
 | Phase | - |

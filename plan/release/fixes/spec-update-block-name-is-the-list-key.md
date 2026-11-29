@@ -4,6 +4,7 @@
 |-------|-------|
 | Status | design |
 | Priority | P1 |
+| Subsystem | appliance |
 | Release reason | Preserve operator update identities consistently through parsing, formatting and display. |
 | Scope | config |
 | Depends | - |

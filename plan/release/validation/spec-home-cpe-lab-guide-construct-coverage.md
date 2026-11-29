@@ -5,6 +5,7 @@
 | Status | skeleton |
 | Scope | tooling |
 | Priority | P2 |
+| Subsystem | evidence |
 | Release reason | Validation: the home-CPE lab proves the mapping guide only for the constructs its synthetic VyOS source carries, and that source omits constructs the guide maps, so a guide row can be wrong with every lab scenario green |
 | RFC gaps | - |
 | Depends | - |

@@ -5,6 +5,7 @@
 | Status | design |
 | Scope | protocol |
 | Priority | P1 |
+| Subsystem | bgp |
 | Release reason | Implemented GR and LLGR must not drop RFC 9494 Section 4.3/4.6 communities, depreference non-LLGR communities, or ship without full RFC9494-4.2-6 / 4.3-2 audit verdicts and interop proof. |
 | RFC gaps | - |
 | Depends | - |

@@ -4,6 +4,7 @@
 |-------|-------|
 | Status | skeleton |
 | Priority | P1 |
+| Subsystem | forwarding |
 | Release reason | Every address-bound service must obey the approved stop-move-start transaction ordering. |
 | Scope | config |
 | Depends | - |

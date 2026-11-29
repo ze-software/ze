@@ -4,6 +4,7 @@
 |-------|-------|
 | Status | design |
 | Priority | P1 |
+| Subsystem | config-cli |
 | Release reason | Repair owner-defined display grammar and ambiguous command-name versus selector behavior. |
 | Scope | cli: display selectors only. The action-path move was superseded by `spec-fixit-send-names-its-destination`; current send forms are documented in `docs/architecture/api/commands.md` |
 | Depends | - |

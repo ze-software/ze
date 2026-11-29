@@ -5,6 +5,7 @@
 | Status | ready |
 | Scope | config |
 | Priority | P2 |
+| Subsystem | appliance |
 | Release reason | Delivery: `ze install systemd` and the planned DEB and RPM packages install ze on Debian, Ubuntu, Rocky and Fedora, whose kernels ship the features ze needs as modules. Today a feature whose module is not loaded either refuses to start with no load path, or (conntrack helpers, the flowtable, the ingress policer) is accepted and does nothing. Installation is not usable until ze loads what its configuration needs and says what it could not load |
 | RFC gaps | - |
 | Depends | - |

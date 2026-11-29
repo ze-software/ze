@@ -5,6 +5,7 @@
 | Status | design |
 | Scope | plugin |
 | Priority | P1 |
+| Subsystem | bgp |
 | Release reason | Operators who enable per-family `count installed` identity tracking need truthful pre-policy `routes-received` distinct from post-policy `routes-accepted` without paying default per-peer NLRI-key RAM. |
 | RFC gaps | - |
 | Depends | - |

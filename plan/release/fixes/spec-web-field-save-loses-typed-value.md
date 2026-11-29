@@ -5,6 +5,7 @@
 | Status | skeleton |
 | Scope | cli |
 | Priority | P1 |
+| Subsystem | api-web |
 | Release reason | Incorrect operator-facing behaviour: an operator who edits one config field in the web UI can end with a value they did not type last, with no sign that the last value was not saved |
 | RFC gaps | - |
 | Depends | - |

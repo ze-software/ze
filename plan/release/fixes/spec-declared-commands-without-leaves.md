@@ -4,6 +4,7 @@
 |-------|-------|
 | Status | skeleton |
 | Priority | P1 |
+| Subsystem | config-cli |
 | Release reason | Declared command arguments must reach completion, validation and generated web forms. |
 | Scope | cli |
 | Depends | - |

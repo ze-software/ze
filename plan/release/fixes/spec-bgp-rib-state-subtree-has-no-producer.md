@@ -5,6 +5,7 @@
 | Status | design |
 | Scope | plugin |
 | Priority | P1 |
+| Subsystem | bgp |
 | Release reason | Declared operational RIB state under `bgp/rib/{adj-rib-in,adj-rib-out}` must have a live producer answering gNMI operational-state reads with accurate YANG descriptions. |
 | RFC gaps | - |
 | Depends | `plan/release/fixes/spec-improve-2-gnmi-state.md` (operational-state provider registry and gNMI `Get` `DataType` dispatch). Sibling `software-version/mode` half of the 2026-09-04 `unwired-feature.md` journal row is owned by `plan/release/fixes/spec-software-version-mode-implements-two-of-four.md`. |

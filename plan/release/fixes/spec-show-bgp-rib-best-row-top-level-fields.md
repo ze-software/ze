@@ -4,6 +4,7 @@
 |-------|-------|
 | Status | skeleton |
 | Priority | P1 |
+| Subsystem | config-cli |
 | Release reason | Best-route output must expose attributes to the operators that already consume ordinary route rows. |
 | Scope | cli |
 | Depends | - |

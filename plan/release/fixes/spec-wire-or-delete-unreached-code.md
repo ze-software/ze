@@ -5,6 +5,7 @@
 | Status | design |
 | Scope | tooling |
 | Priority | P1 |
+| Subsystem | bgp |
 | Release reason | Shipped code that no entry point reaches is either a feature the operator was told exists and cannot use (BGP flush, RADIUS helpers, the remote-access pool, the L2TP IPv6 path) or dead weight a reviewer reads as live. Both falsify what Ze claims to do. |
 | Depends | - |
 | Phase | - |

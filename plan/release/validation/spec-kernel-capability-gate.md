@@ -4,6 +4,7 @@
 |-------|-------|
 | Status | blocked |
 | Priority | P2 |
+| Subsystem | appliance |
 | Release reason | Implemented capability gating still owes default-image boot evidence and final closure. |
 | Scope | config |
 | Depends | - |

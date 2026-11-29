@@ -5,6 +5,7 @@
 | Status | design |
 | Scope | plugin |
 | Priority | P1 |
+| Subsystem | forwarding |
 | Release reason | Fixes remaining shipped defects in interface route ownership, resolver link-event fan-out and logical-device resolution, DHCPv4/v6 client lease teardown and RFC 2131 option overload, netlink monitor survival and state deduplication, absent mirror destination retry, and kernel MPLS egress pop. Its two VPP-only defects (address lifetimes, tunnel create idempotency) moved post-release on 2026-11-28 by the owner's ruling that VPP is post-release (`ai/META-DECISIONS.md`, Goal and scope) |
 | RFC gaps | RFC2131-4.1-7, RFC2131-4.1-15 |
 | Depends | - |

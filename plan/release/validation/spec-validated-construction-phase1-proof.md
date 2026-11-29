@@ -5,6 +5,7 @@
 | Status | design |
 | Scope | validation |
 | Priority | P2 |
+| Subsystem | evidence |
 | Release reason | Delivered Phase 1 validated-construction code still owes functional and long-gate evidence. |
 | Depends | - (Phase 1 implementation and prerequisites are recorded landed) |
 | Phase | Phase 1 proof remainder only |

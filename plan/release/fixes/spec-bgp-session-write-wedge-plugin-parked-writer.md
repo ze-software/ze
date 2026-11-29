@@ -5,6 +5,7 @@
 | Status | skeleton |
 | Scope | protocol |
 | Priority | P2 |
+| Subsystem | bgp |
 | Release reason | Shipped lifecycle defect: a plugin that stops taking the events Ze delivers to it holds a BGP session's write path, and the peer of that session does not reconnect until the plugin drains or stops |
 | RFC gaps | - |
 | Depends | - |

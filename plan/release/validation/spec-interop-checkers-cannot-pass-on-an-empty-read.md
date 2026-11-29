@@ -5,6 +5,7 @@
 | Status | design |
 | Scope | tooling |
 | Priority | P2 |
+| Subsystem | evidence |
 | Release reason | Release validation. These interop scenarios are the evidence for shipped behavior (IKEv2 Child SA rekey, ESP encapsulation form, SRv6 export, OSPF-LDP sync, BGP graceful restart). A checker that returns success on an empty read or never asserts the feature publishes a pass for behavior nobody observed. Split from `plan/post-release/engineering/spec-harness-cannot-pass-on-its-own-failure.md`, which owns the same root cause in the functional runner |
 | Depends | - |
 | Phase | - |

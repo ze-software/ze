@@ -4,6 +4,7 @@
 |-------|-------|
 | Status | ready |
 | Priority | P1 |
+| Subsystem | bgp |
 | Release reason | Honor the explicit owner requirement to reconcile next hops after interface condition changes. |
 | Scope | protocol |
 | Depends | - |

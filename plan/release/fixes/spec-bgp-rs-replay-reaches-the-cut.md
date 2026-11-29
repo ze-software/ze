@@ -5,6 +5,7 @@
 | Status | design |
 | Scope | protocol |
 | Priority | P1 |
+| Subsystem | bgp |
 | Release reason | Incorrect shipped BGP behaviour: a route-server client that comes up late can keep a route its source has withdrawn, or miss a route, until its next session. Nothing retracts or completes it |
 | RFC gaps | - |
 | Depends | - |

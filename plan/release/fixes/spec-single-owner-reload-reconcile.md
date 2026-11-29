@@ -5,6 +5,7 @@
 | Status | design |
 | Scope | config |
 | Priority | P1 |
+| Subsystem | daemon |
 | Release reason | Umbrella of five release fixes for reload and reconcile defects that leave the dataplane, the routing table, a web candidate or a peer LSDB out of step with the committed config. It holds the owner decision record, the source-verified retirement of ten rows already landed or superseded at HEAD, and the routing of every remaining open row to five narrow child specs; it edits no code itself. |
 | Depends | - |
 | Phase | - |

@@ -11,6 +11,7 @@
 |-------|-------|
 | Status | ready |
 | Priority | P0 |
+| Subsystem | appliance |
 | Release reason | Unauthenticated binary and image replacement is a security release blocker: today a manifest server, or anyone holding a device's update token, decides what code a Ze box runs. |
 | Scope | protocol |
 | Depends | `plan/release/delivery/spec-release-build.md` (phase 6 only: official releases emit update statements through `./le build release`) |

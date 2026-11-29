@@ -5,6 +5,7 @@
 | Status | design |
 | Scope | config |
 | Priority | P1 |
+| Subsystem | config-cli |
 | Release reason | Config verification and application must consume the resolved transaction tree and preserve YANG schema value types, including `uint64`. |
 | RFC gaps | - |
 | Depends | `spec-unify-config-diff` (closed, learned 1079). Takes piece A (`uint64`) of the 2026-11-14 split of `plan/release/fixes/spec-yang-single-source-of-truth.md`; siblings `plan/release/fixes/spec-validation-walks-every-schema-section.md` and `plan/release/fixes/spec-yang-defaults-applied-once.md` |

@@ -5,6 +5,7 @@
 | Status | skeleton |
 | Scope | plugin |
 | Priority | P1 |
+| Subsystem | daemon |
 | Release reason | A configured plugin whose startup failed can leave ze running without it while `ze doctor` reports nothing, and a failed explicit-plugin phase leaves ze running with the later startup phases undone. |
 | RFC gaps | - |
 | Depends | `plan/release/validation/spec-doctor-coverage-12-plugin-infra.md` AC-1 (phase P0a), which registers the code `doctor-plugin-startup-phase-failed` with its metadata; this spec's startup check declares and reports it |

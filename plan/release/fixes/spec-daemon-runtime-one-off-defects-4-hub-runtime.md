@@ -5,6 +5,7 @@
 | Status | design |
 | Scope | hub |
 | Priority | P1 |
+| Subsystem | daemon |
 | Release reason | Fixes five open hub and managed-client runtime defects: `ze.mcp.enabled` overwriting a dormant `mcp` block's listener, `managed` `readLine` stripping CR off the auth wire, SIGHUP dropping behind staged SSH/web candidates and racing on transaction completion, and hub start publishing the data RPC target before `ServesClient` is bound |
 | Depends | - |
 | Phase | - |

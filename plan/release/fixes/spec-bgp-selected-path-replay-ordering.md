@@ -5,6 +5,7 @@
 | Status | design |
 | Scope | protocol |
 | Priority | P2 |
+| Subsystem | bgp |
 | Release reason | Delayed single-path Adj-RIB-In replay responses must not overwrite, delete, or resurrect newer live or selected destination state on Route Server or Route Reflector peers |
 | RFC gaps | - |
 | Depends | - |

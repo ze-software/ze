@@ -4,6 +4,7 @@
 |-------|-------|
 | Status | skeleton |
 | Priority | P1 |
+| Subsystem | config-cli |
 | Release reason | Peer-address field contracts must be consistent across published command and pipe surfaces. |
 | Scope | cli |
 | Depends | - |

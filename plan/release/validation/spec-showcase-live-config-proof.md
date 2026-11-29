@@ -4,6 +4,7 @@
 |-------|-------|
 | Status | skeleton |
 | Priority | P2 |
+| Subsystem | config-cli |
 | Release reason | Supported live commits must work regardless of an optional showcase; retain the repaired IRR path as proof, not a presumed current defect. |
 | Scope | tooling \| docs |
 | Depends | `spec-session-editor-file-mode-parity` (closed 2026-10-10); native amd64/KVM and arm64/HVF kernel VPN proof completed under `spec-appliance-kernel-vpn-modules`. See `docs/architecture/testing/qemu-integration.md`, “VPN facilities without module loading”; live configuration proof remains this spec's work. |

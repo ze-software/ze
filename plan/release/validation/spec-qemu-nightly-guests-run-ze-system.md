@@ -5,6 +5,7 @@
 | Status | ready |
 | Scope | tooling |
 | Priority | P2 |
+| Subsystem | evidence |
 | Release reason | Five nightly labs prove behavior on Alpine, which is not the system Ze ships or the owner's rule for test guests |
 | RFC gaps | - |
 | Depends | - (the dependency landed: the Ze-image guest these steps move to is `./le test qemu docker-lab`, from `spec-docker-hosts-run-the-ze-kernel`, in closure since 2026-11-14) |

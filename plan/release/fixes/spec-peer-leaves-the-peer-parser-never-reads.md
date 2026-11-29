@@ -4,6 +4,7 @@
 |-------|-------|
 | Status | skeleton |
 | Priority | P1 |
+| Subsystem | bgp |
 | Release reason | Accepted peer settings must reach behavior rather than disappear in the parser. |
 | Scope | config |
 | Depends | - |

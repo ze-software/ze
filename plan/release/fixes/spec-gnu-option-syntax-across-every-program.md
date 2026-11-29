@@ -4,6 +4,7 @@
 |-------|-------|
 | Status | skeleton |
 | Priority | P1 |
+| Subsystem | config-cli |
 | Release reason | Shipped option parsers must obey the owner-defined grammar and reject dash-leading values. |
 | Scope | cli |
 | Depends | - |

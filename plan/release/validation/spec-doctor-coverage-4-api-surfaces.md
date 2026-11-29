@@ -5,6 +5,7 @@
 | Status | ready |
 | Scope | component |
 | Priority | P2 |
+| Subsystem | daemon |
 | Release reason | `ai/META-DECISIONS.md` (Goal and scope): `ze doctor` reports every problem an operator can hit, each with its cause and the command that fixes it; O-3 of the parent makes every area child release work |
 | RFC gaps | - |
 | Depends | `spec-doctor-coverage-1-audit-and-gate` (the `runtime` phase, `Diagnostic.Fix`, the recent-events check and the gate, landed in commits ce58dddf53 and fc96556110); `plan/release/validation/spec-doctor-coverage-12-plugin-infra.md` phase P0a (the cross-cutting codes `doctor-internal-defect`, `doctor-plugin-*`, `doctor-audit-record-failed`, the event-code registration and the raise-carries-fix convention); its P0b (the report route for a forked plugin) is not needed here, because every surface in this spec runs in the daemon process and raises through `internal/core/report` directly, as `setNeighborAS` does today; `plan/release/validation/spec-doctor-coverage-11-hub-engine.md` (what `cmd/ze/hub` decides at boot when a listener fails to bind, the split of the doctor `listeners` bind probe, and AC-7, the gNMI TLS refusal landed in 537b3a87f9); `plan/release/validation/spec-doctor-coverage-9-config-yang.md` for `doctor-config-password-weak` (AC-5) and the store row's code; `plan/release/validation/spec-doctor-coverage-8-commands-cli.md` keeps the SSH editor-storage row |

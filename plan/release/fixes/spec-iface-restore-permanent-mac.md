@@ -5,6 +5,7 @@
 | Status | skeleton |
 | Scope | plugin |
 | Priority | P1 |
+| Subsystem | forwarding |
 | Release reason | Removing `mac address` leaves the configured MAC on the NIC until reboot: accepted config whose removal has no effect is incorrect shipped behavior |
 | RFC gaps | - |
 | Depends | - |

@@ -5,6 +5,7 @@
 | Status | ready |
 | Scope | tooling |
 | Priority | P2 |
+| Subsystem | daemon |
 | Release reason | Release validation: no run today starts every registered plugin on a config that wakes its workers, so a plugin that panics, races or exits once its timers fire can ship with every suite green |
 | RFC gaps | - |
 | Depends | - |

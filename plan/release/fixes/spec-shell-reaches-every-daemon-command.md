@@ -5,6 +5,7 @@
 | Status | skeleton |
 | Scope | cli |
 | Priority | P2 |
+| Subsystem | daemon |
 | Release reason | An operator at a shell cannot complete or run 33 daemon commands that every other surface offers, and tab completion offers no verb but `show` as a first word. The owner's rule is that every operator command reaches every command surface with the same output (`ai/META-DECISIONS.md`, "Goal and scope"). |
 | RFC gaps | - |
 | Depends | - |

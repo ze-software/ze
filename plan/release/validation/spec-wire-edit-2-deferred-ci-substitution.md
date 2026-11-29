@@ -4,6 +4,7 @@
 |-------|-------|
 | Status | blocked |
 | Priority | P2 |
+| Subsystem | bgp |
 | Release reason | The owner must resolve acceptance of substitute proofs for shipped wire-edit behavior; blocked status and both decision branches remain unchanged. |
 | Scope | docs |
 | Depends | - |

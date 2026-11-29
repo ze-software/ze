@@ -5,6 +5,7 @@
 | Status | skeleton |
 | Scope | plugin |
 | Priority | P2 |
+| Subsystem | forwarding |
 | Release reason | The first configured address is documented as the interface's primary (DHCP segment selection, source-address selection), and on a live interface reordering the leaf-list does not make it so: the box keeps answering from the old primary until a restart |
 | RFC gaps | - |
 | Depends | - |

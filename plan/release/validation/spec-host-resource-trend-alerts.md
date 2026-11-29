@@ -5,6 +5,7 @@
 | Status | ready |
 | Scope | plugin |
 | Priority | P2 |
+| Subsystem | evidence |
 | Release reason | `ai/META-DECISIONS.md`, "Goal and scope": `ze doctor` reports every problem an operator can hit, each with its cause and the command that fixes it, and a problem class doctor does not report is a gap owed a doctor check. A resource that runs out slowly (kernel memory, file descriptors, the conntrack table, a disk) is such a class, and today nothing in Ze reports it before the box fails |
 | RFC gaps | - |
 | Depends | `plan/release/validation/spec-doctor-coverage-15-system.md` AC-16 (the host monitor starts from the hub's system start beside the SMART manager, and the `ze_host_*` gauges register whenever a registry is published). Whichever spec lands first makes that move; the other builds on it |

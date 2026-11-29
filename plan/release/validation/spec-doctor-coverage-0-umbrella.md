@@ -5,6 +5,7 @@
 | Status | design |
 | Scope | plugin |
 | Priority | P2 |
+| Subsystem | daemon |
 | Release reason | `ai/META-DECISIONS.md` (Goal and scope): `ze doctor` reports every problem an operator can hit, with its cause and the command that fixes it, and a problem class doctor does not report is a gap owed a check. A shipped NOS whose faults surface only in logs cannot be operated, so this is release validation of the operator surface |
 | RFC gaps | - |
 | Depends | - |

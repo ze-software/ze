@@ -5,6 +5,7 @@
 | Status | design |
 | Scope | plugin |
 | Priority | P1 |
+| Subsystem | daemon |
 | Release reason | Fixes five open plugin-infra/SDK defects: `dispatchCommandPeerResponse` discarding response data on error, unguarded plugin goroutines lacking an SDK recovery starter, plugin `Completable` commands missing from `ze cli` completion rows, plugin completion overloading `ExecuteCommand`, and dead test-only `ipc.Authenticate` functions accepting empty tokens |
 | Depends | - |
 | Phase | - |

@@ -5,6 +5,7 @@
 | Status | design |
 | Scope | core |
 | Priority | P1 |
+| Subsystem | daemon |
 | Release reason | Fixes five open core-tier defects: repeat `slogutil.Logger` calls detaching runtime log levels, forked plugin loggers ignoring dotted `ze.log.<parent>` keys, unwired Loc-RIB per-shard metrics, zero-value `textbuf.Buffer` skipping its inline array, and `resolve.StoreDir` ignoring `ze.config.dir` for bare config names |
 | Depends | - |
 | Phase | - |

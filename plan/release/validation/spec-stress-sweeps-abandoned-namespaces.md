@@ -5,6 +5,7 @@
 | Status | skeleton |
 | Scope | tooling |
 | Priority | P3 |
+| Subsystem | daemon |
 | Release reason | Each stress harness killed outright leaves two network namespaces on the host; they accumulate across runs and no later run removes them |
 | RFC gaps | - |
 | Depends | - (spec-stress-children-die-with-harness, closed: every stress child now dies with the harness, so a dead run's namespaces hold no process) |

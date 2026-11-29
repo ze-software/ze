@@ -4,6 +4,7 @@
 |-------|-------|
 | Status | blocked |
 | Priority | P1 |
+| Subsystem | daemon |
 | Release reason | Accepted crash-dump configuration must be honored by the shipped kernel; the existing implementation still owes boot/harvest and OTA proof. |
 | Scope | config |
 | Depends | - |

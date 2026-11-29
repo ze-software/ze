@@ -5,6 +5,7 @@
 | Status | ready |
 | Scope | protocol |
 | Priority | P2 |
+| Subsystem | bgp |
 | Release reason | Release validation: the route-server fast path measures about 5x slower than it did on 2026-09-21, and the comparison report shows Ze's sender-first pass under the bare DUT name, so the published convergence figure for Ze is the wrong pass |
 | RFC gaps | - |
 | Depends | - |

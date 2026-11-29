@@ -5,6 +5,7 @@
 | Status | design |
 | Scope | protocol |
 | Priority | P1 |
+| Subsystem | bgp |
 | Release reason | RFC 4724 Section 4.1 requires a Restarting Speaker to retain BGP forwarding state across restart while route selection is deferred; competing IGP routes currently overwrite retained BGP routes in the kernel during deferral. |
 | RFC gaps | - |
 | Depends | - |

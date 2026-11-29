@@ -5,6 +5,7 @@
 | Status | design |
 | Scope | protocol |
 | Priority | P1 |
+| Subsystem | config-cli |
 | Release reason | Three identity keys remain directly constructible outside a single constructor: `withdrawalKey` in `bgp-rr` still holds an untyped `route string` beside four dead legacy walks that carry the old `WireNLRI.String` bug; `configjson.PeerConfigKey` has exported string fields and stores raw operator spellings so non-canonical IPv6 peer addresses miss lookups in `role`, `rib` FlowSpec/blackhole, and `rpki` while two consumers canonicalize on their own; `fwdBodyCacheKey` in `reactor` is built by four struct literals and nothing proves its fields determine `maxMsgSize` and `peer.sendContext()` inside `buildFwdBody`. |
 | RFC gaps | - |
 | Depends | - |

@@ -5,6 +5,7 @@
 | Status | design |
 | Scope | web |
 | Priority | P1 |
+| Subsystem | daemon |
 | Release reason | A web configuration form save applies fields one by one with no rollback, so when the third field is refused the first two remain applied in both the user's working tree and durable session change file. |
 | Depends | - |
 | Phase | - |

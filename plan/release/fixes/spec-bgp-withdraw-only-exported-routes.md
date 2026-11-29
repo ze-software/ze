@@ -11,6 +11,7 @@
 |-------|-------|
 | Status | skeleton |
 | Priority | P1 |
+| Subsystem | bgp |
 | Release reason | Egress withdrawal bookkeeping must reflect routes actually advertised to each destination. |
 | Scope | protocol |
 | Depends | - |

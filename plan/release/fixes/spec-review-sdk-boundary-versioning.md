@@ -5,6 +5,7 @@
 | Status | design |
 | Scope | plugin |
 | Priority | P1 |
+| Subsystem | daemon |
 | Release reason | Shipped external-plugin protocol and public SDK must enforce a supported version range at Stage 1 and expose only public, nameable types across `pkg/plugin/**`. |
 | RFC gaps | - |
 | Depends | - |

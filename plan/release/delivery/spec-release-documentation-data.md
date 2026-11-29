@@ -5,6 +5,7 @@
 | Status | ready |
 | Scope | tooling |
 | Priority | P2 |
+| Subsystem | appliance |
 | Release reason | Each release needs recoverable documentation and YANG data that later website builds cannot replace with current facts. |
 | Depends | plan/release/delivery/spec-release-build.md |
 | Phase | - |

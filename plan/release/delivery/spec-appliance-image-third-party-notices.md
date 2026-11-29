@@ -5,6 +5,7 @@
 | Status | skeleton |
 | Scope | tooling |
 | Priority | P2 |
+| Subsystem | appliance |
 | Release reason | A released appliance image redistributes third-party binaries beside `ze` (a shell, boot code, firmware, the gokrazy programs), and only the Linux kernel has a notice in the image today |
 | RFC gaps | - |
 | Depends | - |

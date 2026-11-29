@@ -4,6 +4,7 @@
 |-------|-------|
 | Status | ready |
 | Priority | P2 |
+| Subsystem | evidence |
 | Release reason | Track release safety and accurate BCP claims separately from optional recommendation completion. |
 | Scope | protocol |
 | Depends | - |

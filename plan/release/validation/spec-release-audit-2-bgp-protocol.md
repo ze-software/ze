@@ -4,6 +4,7 @@
 |-------|-------|
 | Status | design |
 | Priority | P2 |
+| Subsystem | evidence |
 | Release reason | Required evidence for shipped behavior or truthful release support claims; historical work and proof debts remain distinct. |
 | Depends | spec-release-audit-1-surface-inventory.md |
 | Phase | - |

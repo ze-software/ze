@@ -5,6 +5,7 @@
 | Status | design |
 | Scope | config |
 | Priority | P1 |
+| Subsystem | daemon |
 | Release reason | A reload that adds a new config root bypasses its owner's in-process verifier before starting the plugin, and no conformance test forces every config-apply participant to round-trip apply, change, rollback and restart against one owner record. |
 | Depends | - |
 | Phase | - |

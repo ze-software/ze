@@ -5,6 +5,7 @@
 | Status | skeleton |
 | Scope | plugin |
 | Priority | P1 |
+| Subsystem | daemon |
 | Release reason | The ipc subtests of two plugin-transport integration tests no longer run over IPC: their wrapped `RunEngine` lands on a registry copy, so the shipped IPC delivery path is unproven |
 | RFC gaps | - |
 | Depends | - |

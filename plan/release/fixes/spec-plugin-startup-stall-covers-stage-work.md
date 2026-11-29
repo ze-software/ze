@@ -5,6 +5,7 @@
 | Status | skeleton |
 | Scope | plugin |
 | Priority | P1 |
+| Subsystem | daemon |
 | Release reason | The configured startup stall bound does not cover all work in the handshake it promises to bound. |
 | RFC gaps | - |
 | Depends | - |

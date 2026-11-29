@@ -5,6 +5,7 @@
 | Status | design |
 | Scope | protocol |
 | Priority | P1 |
+| Subsystem | bgp |
 | Release reason | Each item repairs a broken BGP functional `.ci` test, a broken Docker interop scenario/oracle, an unenrolled implemented draft, or missing RFC 9552 MUST coverage owned under `ai/doors/le-tooling.md` |
 | RFC gaps | - |
 | Depends | - |

@@ -11,6 +11,7 @@
 |-------|-------|
 | Status | skeleton |
 | Priority | P1 |
+| Subsystem | forwarding |
 | Release reason | Managed parent and VLAN deletion must not fail and roll back according to map iteration order. |
 | Scope | config |
 | Depends | - |

@@ -4,6 +4,7 @@
 |-------|-------|
 | Status | skeleton |
 | Priority | P1 |
+| Subsystem | bgp |
 | Release reason | The implemented SRv6 EVPN path must reconstruct the peer-signaled Service SID correctly. |
 | Depends | - |
 | Phase | - |

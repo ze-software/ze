@@ -4,6 +4,7 @@
 |-------|-------|
 | Status | design |
 | Priority | P0 |
+| Subsystem | mgmt-security |
 | Release reason | Private CA identity storage must not depend on the process working directory. |
 | Scope | config |
 | Depends | - |

@@ -5,6 +5,7 @@
 | Status | design |
 | Scope | config |
 | Priority | P1 |
+| Subsystem | daemon |
 | Release reason | Interface reconciliation acts on stale state in three paths: a registry change reconciles against an `activeCfg` that VPP refused, the 1 Hz carrier resync repairs against a snapshot older than the link worker's last applied transition, and DHCPv6 DAD mistakes an undelivered down-and-up flap for a duplicate address (false RFC 9915 Decline). |
 | Depends | - |
 | Phase | - |

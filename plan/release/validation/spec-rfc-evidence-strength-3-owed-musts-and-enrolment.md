@@ -4,6 +4,7 @@
 |-------|-------|
 | Status | design |
 | Priority | P2 |
+| Subsystem | evidence |
 | Release reason | Required evidence for shipped behavior or truthful release support claims; historical work and proof debts remain distinct. |
 | Scope | tooling |
 | Depends | `plan/release/validation/spec-rfc-evidence-strength-0-umbrella.md` (decision D-1); `plan/release/validation/spec-rfc-requirement-reattribution.md` (29 rows); `plan/post-release/features/spec-ipsec-rfc9190.md` (33 rows); `plan/proposals/spec-fixit-dns-rfc1035-conformance.md` (2 rows) |

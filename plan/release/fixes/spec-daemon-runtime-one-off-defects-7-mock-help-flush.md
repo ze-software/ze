@@ -5,6 +5,7 @@
 | Status | design |
 | Scope | le |
 | Priority | P1 |
+| Subsystem | daemon |
 | Release reason | Fixes lost `--help` and flag-error stderr output on all seven remaining `le mock <server>` subcommands and `internal/test/cli/` commands that still call `flag.ExitOnError` and exit past `crashlog.Flush` |
 | Depends | - |
 | Phase | - |

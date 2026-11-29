@@ -4,6 +4,7 @@
 |-------|-------|
 | Status | skeleton |
 | Priority | P1 |
+| Subsystem | config-cli |
 | Release reason | Existing address decoration operators must handle the declared identity-keyed BGP answers. |
 | Scope | cli |
 | Depends | spec-cli-show-bgp-answer-shapes |

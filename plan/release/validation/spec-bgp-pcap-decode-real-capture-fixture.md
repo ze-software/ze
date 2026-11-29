@@ -11,6 +11,7 @@
 |-------|-------|
 | Status | skeleton |
 | Priority | P2 |
+| Subsystem | bgp |
 | Release reason | Exercise the existing pcap reader on a real capture fixture. |
 | Scope | tooling |
 | Depends | - |

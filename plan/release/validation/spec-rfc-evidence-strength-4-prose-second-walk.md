@@ -4,6 +4,7 @@
 |-------|-------|
 | Status | design |
 | Priority | P2 |
+| Subsystem | evidence |
 | Release reason | Required evidence for shipped behavior or truthful release support claims; historical work and proof debts remain distinct. |
 | Scope | tooling |
 | Depends | `plan/release/validation/spec-rfc-evidence-strength-0-umbrella.md` (decisions D-5, D-6) |

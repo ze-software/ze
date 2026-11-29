@@ -5,6 +5,7 @@
 | Status | design |
 | Scope | config |
 | Priority | P1 |
+| Subsystem | daemon |
 | Release reason | Fixes silent zero-peer loading when `TreeFromPluginMap` reconstructs a keyed list holding two or more entries without an `@<list>` order key |
 | Depends | - |
 | Phase | - |

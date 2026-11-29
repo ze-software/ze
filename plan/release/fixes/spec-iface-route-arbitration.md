@@ -4,6 +4,7 @@
 |-------|-------|
 | Status | skeleton |
 | Priority | P1 |
+| Subsystem | forwarding |
 | Release reason | Keep unresolved interface-learned route arbitration under release correctness ownership. |
 | Scope | plugin |
 | Depends | - |

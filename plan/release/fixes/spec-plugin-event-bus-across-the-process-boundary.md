@@ -5,6 +5,7 @@
 | Status | skeleton |
 | Scope | plugin |
 | Priority | P1 |
+| Subsystem | daemon |
 | Release reason | A plugin that takes its EventBus from `Registration.ConfigureEventBus` holds no bus when it runs as an external process: ddos-detect refuses its config and stops the startup tier, and others drop their events with no log line. |
 | RFC gaps | - |
 | Depends | - |

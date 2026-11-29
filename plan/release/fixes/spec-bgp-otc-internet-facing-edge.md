@@ -5,6 +5,7 @@
 | Status | skeleton |
 | Scope | protocol |
 | Priority | P1 |
+| Subsystem | bgp |
 | Release reason | `rfc/short/rfc9234.md` names `route-server` in its Use cases row, and `rfc/profiles/route-server.md` is a release profile (its Release row is `yes`), so this MUST NOT is owed before the first release |
 | RFC gaps | RFC9234-5-9 |
 | Depends | - |

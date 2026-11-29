@@ -5,6 +5,7 @@
 | Status | skeleton |
 | Scope | config |
 | Priority | P1 |
+| Subsystem | forwarding |
 | Release reason | Ze's own iface netlink monitor asks for 1 MiB on each socket, and a stock-kernel host whose `net.core.rmem_max` is 212992 clamps it, because nothing in Ze raises that ceiling: a notification the kernel cannot queue is lost before the monitor reads it. The VPP linux-cp half (64 MiB asked, 8 MiB granted: AC-1, AC-2, the VPP case of AC-3, AC-6 and the journal row) is post-release by the owner ruling of 2026-11-28 (`ai/META-DECISIONS.md`, Goal and scope) and lives in `plan/post-release/features/spec-vpp-numa-smt.md` (AC-5 to AC-8) |
 | RFC gaps | - |
 | Depends | - |

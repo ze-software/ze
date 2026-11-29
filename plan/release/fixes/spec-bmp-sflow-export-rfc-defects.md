@@ -5,6 +5,7 @@
 | Status | design |
 | Scope | protocol |
 | Priority | P1 |
+| Subsystem | bmp |
 | Release reason | Four BMP Peer Down and Route Monitoring residuals still misreport BGP sessions to a monitoring collector (missing PDU without `notification` grant, local Event 18 closes including write-budget expiry reported as remote TCP failure, Route Monitoring sent for unannounced peers, and missing `pmacct` Peer Down reason interop). |
 | RFC gaps | RFC7854-x-10, RFC7854-4.9-1 |
 | Depends | - (sFlow D2 split to `spec-sflow-export-rfc-defects` (closed in 2d509d3946); RFC 7854 Section 3.3 landed in `dce906c381`; `spec-bgp-rs-replacement-on-withdrawal` closed in `f1d0477b3d`; D1 core landed in `4ef90497c6`, `ecba2d9147`, `b3dc0806e5`) |

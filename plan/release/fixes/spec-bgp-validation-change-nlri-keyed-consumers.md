@@ -5,6 +5,7 @@
 | Status | design |
 | Scope | protocol |
 | Priority | P1 |
+| Subsystem | bgp |
 | Release reason | A validation or eligibility change to a route of an NLRI-keyed or labeled-unicast family (VPN, labeled unicast, EVPN, MVPN, MUP, RTC, VPLS, BGP-LS) never re-runs selection or reconciliation in any consumer, so a route that became ineligible keeps being selected and advertised |
 | RFC gaps | - |
 | Depends | - |

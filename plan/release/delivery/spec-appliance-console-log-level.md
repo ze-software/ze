@@ -5,6 +5,7 @@
 | Status | skeleton |
 | Scope | config |
 | Priority | P1 |
+| Subsystem | appliance |
 | Release reason | Every appliance image ships a debug console level: every kernel message, debug included, and Ze's whole log stream go to a 115200-baud serial console, and a message burst waits on that line. A quiet production default with a debug option is part of the appliance boot the first release delivers. |
 | RFC gaps | - |
 | Depends | - |

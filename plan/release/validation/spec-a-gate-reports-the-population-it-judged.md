@@ -5,6 +5,7 @@
 | Status | design |
 | Scope | tooling |
 | Priority | P0 |
+| Subsystem | evidence |
 | Release reason | Fail-open release boundary: GitHub CI is the release check, and its race pass answers green after racing only the packages the last push touched, so a data race anywhere else cannot turn it red. The scoped runners agents use as day-to-day evidence also answer success for a run that executed no test |
 | RFC gaps | - |
 | Depends | - |

@@ -11,6 +11,7 @@
 |-------|-------|
 | Status | skeleton |
 | Priority | P1 |
+| Subsystem | config-cli |
 | Release reason | Accepted strict config-fidelity scope must reject unknown keys without rejecting legitimate module contributions. |
 | Scope | config |
 | Depends | - |

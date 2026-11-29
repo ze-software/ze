@@ -5,6 +5,7 @@
 | Status | skeleton |
 | Scope | plugin |
 | Priority | P1 |
+| Subsystem | daemon |
 | Release reason | An unexpected route-producer exit can leave its redistributed routes installed at consumers after the producer is gone. |
 | RFC gaps | - |
 | Depends | - |

@@ -5,6 +5,7 @@
 | Status | skeleton |
 | Scope | protocol |
 | Priority | P2 |
+| Subsystem | bgp |
 | Release reason | Shipped lifecycle defect: on the route-server fast path one client that stops reading holds the read goroutine of the peer whose routes are being forwarded for up to the write budget, so a source with a short hold time can lose its own session |
 | RFC gaps | - |
 | Depends | - |
