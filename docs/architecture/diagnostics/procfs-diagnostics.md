@@ -94,10 +94,15 @@ type assertion on the reactor.** BFD is a separate plugin with no reactor
 context. The plugin service implements `api.RawCapture` and publishes
 itself with `api.SetRawCaptureProvider()` when it starts, aggregating across
 every engine loop; the diag command reads it with `api.RawCaptureProvider()`,
-so neither plugin imports the other. Without that publication,
-`capture-raw start bfd` answers "BFD plugin not loaded". The ring lives on the engine `Loop` behind an atomic pointer, so it
-costs nothing when disabled, with hooks in `handleInbound` and `sendLocked`.
+so neither plugin imports the other. When the provider is absent,
+`show capture raw action start protocol bfd` returns an error directing the
+operator to configure a `bfd` block and check its sessions with
+`ze show bfd session`. Under the same condition,
+`show capture raw action dump protocol bfd` returns `BFD plugin not loaded`
+in the `bfd` field. The ring lives on the engine `Loop` behind an atomic pointer,
+so it costs nothing when disabled, with hooks in `handleInbound` and `sendLocked`.
 <!-- source: internal/component/bfd/api/raw_capture.go -- RawCapture, SetRawCaptureProvider, RawCaptureProvider -->
+<!-- source: internal/plugins/diag/cmd/capture_raw.go -- captureRawStart, captureRawStartRefusal, captureRawDump -->
 <!-- source: internal/component/bfd/engine/raw_capture.go -- RawCaptureRing and the Loop capture methods -->
 
 **The test bypass for the root privilege check is a package variable, not
