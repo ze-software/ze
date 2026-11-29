@@ -216,38 +216,9 @@ func (s specFile) documentsTable() (rows []tableRow, problems []string, found bo
 // quotes or escaped as \| belongs to the cell. The loop is bounded by the
 // line's length.
 func tableCells(line string) []string {
-	trimmed := strings.TrimPrefix(strings.TrimSpace(line), "|")
 	var cells []string
-	var cell strings.Builder
-	inCode := false
-	escaped := false
-	for _, char := range trimmed {
-		if escaped {
-			cell.WriteRune(char)
-			escaped = false
-			continue
-		}
-		if char == '\\' {
-			escaped = true
-			cell.WriteRune(char)
-			continue
-		}
-		if char == '`' {
-			inCode = !inCode
-		}
-		if char != '|' {
-			cell.WriteRune(char)
-			continue
-		}
-		if inCode {
-			cell.WriteRune(char)
-			continue
-		}
-		cells = append(cells, strings.TrimSpace(cell.String()))
-		cell.Reset()
-	}
-	if rest := strings.TrimSpace(cell.String()); rest != "" {
-		cells = append(cells, rest)
+	for _, cell := range readrecord.TableCells(line) {
+		cells = append(cells, cell.Text)
 	}
 	return cells
 }

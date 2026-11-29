@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/ze-software/ze/internal/le/doc/consistency"
 	lepath "github.com/ze-software/ze/internal/le/le/path"
 )
 
@@ -262,11 +263,188 @@ func TestRetiredSelectorValueSweepPassesTheTree(t *testing.T) {
 	}
 }
 
+// TestRetiredSelectorDecisionCopiesCoverOnlyTheBinding exercises AC-20 over
+// tracked copies of the published N-1 decision. The copy is source evidence;
+// every word in the spec's own explanation remains subject to the sweep.
+func TestRetiredSelectorDecisionCopiesCoverOnlyTheBinding(t *testing.T) {
+	root, err := lepath.Root()
+	if err != nil {
+		t.Fatal(err)
+	}
+	page, err := os.ReadFile(filepath.Join(root, selectorCoreDesignFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var decision string
+	for _, row := range docconsistency.ParseDecisions(string(page)).Rows {
+		if strings.Contains(row.Decision, "should tc and netfilter be renamed to kernel?") {
+			decision = row.Decision
+			break
+		}
+	}
+	if decision == "" {
+		t.Fatal("the N-1 decision must be recorded")
+	}
+	if selectorDecisionCopies.why == "" {
+		t.Fatal("the N-1 exception must give a reason")
+	}
+
+	const spec = "plan/release/fixes/spec-network-services-1-iface-dataplane-defects.md"
+	const unknown = "plan/release/fixes/spec-not-declared-for-this-decision.md"
+	const header = "| Document | Section | Derived from | Binding statement | Verdict | How this design stands against it |"
+	const divider = "|---|---|---|---|---|---|"
+	const section = "Design decisions"
+	binding := func(document, heading, statement, explanation string) string {
+		return "| " + document + " | " + heading + " | decision: `scope | source` | \"" + statement + "\" | agrees | " + explanation + " |"
+	}
+	published := binding(selectorCoreDesignFile, section, decision, "uses the kernel plane")
+	words := []string{"netlink", "nft", "tc", "tc"}
+	cases := []struct {
+		line string
+		want []string
+	}{
+		{"## Design documents", nil},
+		{header, nil},
+		{divider, nil},
+		{published, nil},
+		{binding("`"+selectorCoreDesignFile+"`", section, decision, "set firewall backend nft"), []string{"nft"}},
+		{binding(selectorCoreDesignFile, section, decision, decision), words},
+		{binding(selectorCoreDesignFile, section, decision+" amended", "kernel"), words},
+		{binding("docs/architecture/another.md", section, decision, "kernel"), words},
+		{binding(selectorCoreDesignFile, "Overview", decision, "kernel"), words},
+		{"", nil},
+		{header, nil},
+		{published, words}, // A binding in place of the delimiter cannot open the table.
+		{published, words},
+		{"", nil},
+		{header, nil},
+		{"|---|---|text|---|---|---|", nil},
+		{published, words},
+		{"", nil},
+		{header, nil},
+		{"|---|---|---|---|---|", nil},
+		{published, words},
+		{"", nil},
+		{"    " + header, nil},
+		{"    " + divider, nil},
+		{"    " + published, words},
+		{"", nil},
+		{"\t" + header, nil},
+		{divider, nil},
+		{published, words},
+		{"", nil},
+		{header, nil},
+		{" \t" + divider, nil},
+		{published, words},
+		{"", nil},
+		{header, nil},
+		{divider, nil},
+		{"\t" + published, words},
+		{"", nil},
+		{header, nil},
+		{divider, nil},
+		{"    " + published, words},
+		{"", nil},
+		{"   " + header, nil},
+		{" |:---|---:|:---:|---|---|---|", nil},
+		{"  " + published, nil},
+		{"```markdown", nil},
+		{header, nil},
+		{divider, nil},
+		{published, words},
+		{"```", nil},
+		{"## Acceptance Criteria", nil},
+		{header, nil},
+		{divider, nil},
+		{published, words},
+		{"firewall { backend nft; }", []string{"nft"}},
+		{"`monitor system netlink` and an interface backend netlink", []string{"netlink"}},
+	}
+	var lines, want []string
+	for i, tc := range cases {
+		lines = append(lines, tc.line)
+		for _, word := range tc.want {
+			want = append(want, word+"@"+strconv.Itoa(i+1))
+		}
+	}
+	short := strings.Join([]string{"## Design documents", header, divider, published}, "\n")
+	fixture := fixtureRepository(t, map[string]string{
+		selectorCoreDesignFile:   string(page),
+		spec:                     strings.Join(lines, "\n"),
+		selectorFibDummySpecFile: short,
+		unknown:                  short,
+	})
+	report, err := sweepRetiredSelectors(fixture)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(report.Unreadable) != 0 {
+		t.Fatalf("sweep found unreadable files: %v", report.Unreadable)
+	}
+	if got := selectorMatchesOf(report, spec); !slices.Equal(got, want) {
+		t.Errorf("reviewed spec: findings %v, want %v", got, want)
+	}
+	if got := selectorMatchesOf(report, selectorFibDummySpecFile); len(got) != 0 {
+		t.Errorf("previously declared spec: unexpected findings %v", got)
+	}
+	if got := selectorMatchesOf(report, unknown); !slices.Equal(got, []string{"netlink@4", "nft@4", "tc@4", "tc@4"}) {
+		t.Errorf("undeclared spec must report all four words on line 4, got %v", got)
+	}
+}
+
+// Every new literal must leave a second occurrence of its own value visible,
+// including when both occurrences are in a Go comment or Markdown sentence.
+func TestRetiredSelectorLiteralDoesNotAuthorizeTheRestOfItsLine(t *testing.T) {
+	check := func(file, word, fragment string) {
+		t.Helper()
+		config := "backend " + word
+		line := "/* " + config + " */ " + fragment + " // " + config
+		first := strings.Index(line, word)
+		last := strings.LastIndex(line, word)
+		for _, start := range []int{first, last} {
+			if retiredSelectorExempt(file, word, line, start, start+len(word)) {
+				t.Errorf("%s exempts %q outside the reviewed literal %q", file, word, fragment)
+			}
+		}
+		inside := strings.Index(strings.ToLower(fragment), word)
+		if inside < 0 {
+			t.Fatalf("%s: %q is missing from its literal %q", file, word, fragment)
+		}
+		inside += strings.Index(line, fragment)
+		if !retiredSelectorExempt(file, word, line, inside, inside+len(word)) {
+			t.Errorf("%s: the literal %q must cover its own %q", file, fragment, word)
+		}
+		var findings []RetiredSelectorMatch
+		scanRetiredSelectorFile(file, []byte(line), "", &findings)
+		if len(findings) != 2 {
+			t.Errorf("%s: expected both outside %q uses and no finding inside %q, got %v", file, word, fragment, findings)
+			return
+		}
+		for _, finding := range findings {
+			if finding.Old != word {
+				t.Errorf("%s: the outside occurrence was %q, want %q", file, finding.Old, word)
+			}
+		}
+	}
+
+	// These examples are independent of the declarations. Moving either one
+	// back into the whole-line table must fail even if its literal disappears.
+	check("website/changes/fragments/dropped-error-4-system-plugins.md", "tc",
+		"- flow-export interfaces where tc sampling was never installed")
+	check("internal/plugins/flowexport/register_doctor_codes.go", "tc",
+		`Title:       "flow-export tc packet-sampling filter teardown failed",`)
+	for _, literal := range &retiredSelectorLiterals {
+		for _, fragment := range literal.lines {
+			check(literal.file, literal.old, fragment)
+		}
+	}
+}
+
 func TestRetiredSelectorEveryExceptionDeclaresItsLines(t *testing.T) {
 	// VALIDATES: every row of retiredSelectorExceptions declares at least one
 	// non-blank line and a known retired selector value.
 	// PREVENTS: a blank line exception that would silence an entire file.
-	for _, exception := range retiredSelectorExceptions {
+	for _, exception := range slices.Concat(retiredSelectorLiterals[:], retiredSelectorExceptions[:]) {
 		if _, ok := matchRetiredSelectorValue(exception.old); !ok {
 			t.Errorf("exception %s declares unknown old value %q", exception.file, exception.old)
 		}

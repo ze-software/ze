@@ -138,6 +138,33 @@ func TestDesignCheckDepartsQuotesTheDecisionWhole(t *testing.T) {
 		"fix: quote the Decision cell of the row the design departs from, whole")
 }
 
+// The design check reports the first header it sees. Authors may separate
+// subsequent verdicts with blank lines, including departures owed to Thomas.
+func TestDesignCheckKeepsFirstHeaderErrorAndSeparatedDeparture(t *testing.T) {
+	root := widgetRoot(t)
+	const header = "| Document | Section |"
+	spec := strings.Replace(completeSpecText, header, "| Obsolete columns |\n|---|\n\n"+header, 1)
+	spec = strings.Replace(spec, "| `"+widgetPage+"` | Design decisions |", "\n| `"+widgetPage+"` | Design decisions |", 1)
+	spec = strings.Replace(spec, "| agrees | The surface renders |", "| departs | The surface renders |", 1)
+	writeJudgeRecord(t, root, spec, "approve")
+
+	answer, code := runCheck(t, root, spec)
+	if code != 1 {
+		t.Fatalf("answered %d, want 1:\n%s", code, answer)
+	}
+	requireContains(t, "the design check", answer, "has the columns Obsolete columns; fix: write the columns Document, Section",
+		"departs, and ### Documents departed from does not name "+widgetPage)
+
+	departures := specdesign.Departures(spec)
+	want := specdesign.Departure{Page: widgetPage, Section: "Design decisions", Statement: "\"" + widgetDecision + "\""}
+	if len(departures) != 1 {
+		t.Fatalf("the approval record reads %d departures, want 1", len(departures))
+	}
+	if departures[0] != want {
+		t.Errorf("the approval record reads departures %v, want [%v]", departures, want)
+	}
+}
+
 // cutBetween removes text from the line starting from up to the line starting
 // to, keeping to.
 func cutBetween(text, from, to string) string {

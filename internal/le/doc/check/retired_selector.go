@@ -20,6 +20,8 @@ import (
 	"strings"
 
 	"github.com/ze-software/ze/internal/core/textbuf"
+	"github.com/ze-software/ze/internal/le/doc/consistency"
+	"github.com/ze-software/ze/internal/le/doc/readrecord"
 )
 
 // The three retired data-plane selector values and their single successor,
@@ -150,36 +152,266 @@ const (
 const (
 	selectorCoreDesignFile            = "docs/architecture/core-design.md"
 	selectorQemuIntegrationFile       = "docs/architecture/testing/qemu-integration.md"
-	selectorFleetRegistrySpecFile     = "plan/release/features/spec-fleet-1-device-registry.md"
-	selectorBGPNextHopSpecFile        = "plan/release/fixes/spec-bgp-next-hop-auto-rewrites-for-ebgp.md"
-	selectorExplicitPluginSpecFile    = "plan/release/fixes/spec-explicit-plugin-and-attach-config.md"
 	selectorDoctorForwardingSpecFile  = "plan/release/validation/spec-doctor-coverage-10-forwarding.md"
 	selectorFibDummySpecFile          = "plan/release/features/spec-fib-dummy.md"
-	selectorFibLabelSpecFile          = "plan/release/fixes/spec-fib-kernel-label-ownership.md"
-	selectorFleetTemplatesSpecFile    = "plan/post-release/features/spec-fleet-2-config-templates.md"
-	selectorFleetAuditSpecFile        = "plan/post-release/features/spec-fleet-3-audit-trail.md"
-	selectorFleetRolloutSpecFile      = "plan/post-release/features/spec-fleet-5-staged-rollout.md"
-	selectorFleetRelaySpecFile        = "plan/post-release/features/spec-fleet-9-device-command-relay.md"
-	selectorFleetTabsSpecFile         = "plan/post-release/features/spec-fleet-ui-4-device-tabs-and-console.md"
-	selectorFleetDriftSpecFile        = "plan/release/features/spec-fleet-10-drift-hash-chain.md"
-	selectorFleetHealthSpecFile       = "plan/release/features/spec-fleet-4-inventory-health.md"
-	selectorFleetMetricsSpecFile      = "plan/release/features/spec-fleet-8-metric-history.md"
-	selectorFleetAlarmsSpecFile       = "plan/release/features/spec-fleet-ui-5-alarm-list.md"
 	selectorPublishedYANGTreeFile     = "internal/le/site/testdata/published-yang-config-tree.json"
 	selectorExclusiveGroupFirewallIRR = "option=exclusive:group=firewall-irr-nft"
 	selectorExclusiveGroupFlowspec    = "option=exclusive:group=flowspec-nft"
 	selectorN1DecisionLineCoreDesign  = "| Every data-plane selector names the plane it programs, `kernel` or `vpp`: `interface backend`, `firewall backend` and `traffic control backend` take `kernel` where they took `netlink`, `nft` and `tc`"
-	selectorN1DecisionLineFleetSpec   = "| `docs/architecture/core-design.md` | Design decisions | Decision of 2026-11-23 | \"Every data-plane selector names the plane it programs"
-	selectorN1DecisionLineBGPSpec     = "| `docs/architecture/core-design.md` | Design decisions | decision of 2026-11-23 on `core-design.md` | \"Every data-plane selector names the plane it programs"
-	selectorN1DecisionLinePluginSpec  = "| `docs/architecture/core-design.md` | Design decisions | decision row on `docs/architecture/core-design.md` | \"Every data-plane selector names the plane it programs"
-	selectorN1DecisionQuote           = "\"Every data-plane selector names the plane it programs, `kernel` or `vpp`: `interface backend`, `firewall backend` and `traffic control backend` take `kernel` where they took `netlink`, `nft` and `tc`"
 	selectorFragmentFile              = "website/changes/fragments/dataplane-compatibility-guard.md"
 	selectorFragmentLine              = "the previous implementation names (`netlink`, `nft`, and `tc`) are refused without aliasing."
 	selectorFragmentWhy               = "change fragment records the retired selector names for operator migration"
 )
 
-// retiredSelectorExceptions declares the line exceptions of AC-20. Each entry
-// covers only the exact trimmed line text it names in its own file.
+// selectorDecisionCopies is the N-1 line exception for the named design specs.
+// Only the three retired values in the binding copied from the recorded
+// decision have this reason. Each spec's own explanation is still scanned.
+var selectorDecisionCopies = struct {
+	files  map[string]bool
+	values []string
+	why    string
+}{
+	files: map[string]bool{
+		"plan/post-release/features/spec-fleet-2-config-templates.md":                               true,
+		"plan/post-release/features/spec-fleet-3-audit-trail.md":                                    true,
+		"plan/post-release/features/spec-fleet-5-staged-rollout.md":                                 true,
+		"plan/post-release/features/spec-fleet-9-device-command-relay.md":                           true,
+		"plan/post-release/features/spec-fleet-ui-4-device-tabs-and-console.md":                     true,
+		"plan/post-release/features/spec-network-services-2-firewall-policyroute-defects.md":        true,
+		"plan/post-release/features/spec-onie-2-relative-partitions.md":                             true,
+		"plan/post-release/features/spec-onie-3-installer.md":                                       true,
+		"plan/post-release/features/spec-ospf-max-metric-startup-shutdown-windows.md":               true,
+		"plan/post-release/features/spec-single-owner-reload-reconcile-3-firewall-nft-ownership.md": true,
+		"plan/post-release/features/spec-vpp-interface-in-use.md":                                   true,
+		"plan/post-release/features/spec-vpp-reply-deadline-iface-fib-static.md":                    true,
+		"plan/release/delivery/spec-release-build.md":                                               true,
+		"plan/release/features/spec-fib-dummy.md":                                                   true,
+		"plan/release/features/spec-fleet-1-device-registry.md":                                     true,
+		"plan/release/features/spec-fleet-10-drift-hash-chain.md":                                   true,
+		"plan/release/features/spec-fleet-4-inventory-health.md":                                    true,
+		"plan/release/features/spec-fleet-8-metric-history.md":                                      true,
+		"plan/release/features/spec-fleet-ui-5-alarm-list.md":                                       true,
+		"plan/release/fixes/spec-bgp-add-peer-listener-defects.md":                                  true,
+		"plan/release/fixes/spec-bgp-export-policy-reload-readvertise.md":                           true,
+		"plan/release/fixes/spec-bgp-graceful-restart-rfc-defects-1-deferral-forwarding.md":         true,
+		"plan/release/fixes/spec-bgp-graceful-restart-rfc-defects.md":                               true,
+		"plan/release/fixes/spec-bgp-link-local-only-next-hop.md":                                   true,
+		"plan/release/fixes/spec-bgp-ls-receiver-accept-and-limit-controls.md":                      true,
+		"plan/release/fixes/spec-bgp-next-hop-auto-rewrites-for-ebgp.md":                            true,
+		"plan/release/fixes/spec-bgp-one-off-defects-1-bgp-engine.md":                               true,
+		"plan/release/fixes/spec-bgp-one-off-defects-2-bgp-plugins.md":                              true,
+		"plan/release/fixes/spec-bgp-peer-state-fsm-and-reason.md":                                  true,
+		"plan/release/fixes/spec-bgp-per-peer-received-counter.md":                                  true,
+		"plan/release/fixes/spec-bgp-received-update-counter-counts-wire-messages.md":               true,
+		"plan/release/fixes/spec-bgp-refresh-reapplies-export-policy.md":                            true,
+		"plan/release/fixes/spec-bgp-rs-replay-reaches-the-cut.md":                                  true,
+		"plan/release/fixes/spec-bgp-selected-path-replay-ordering.md":                              true,
+		"plan/release/fixes/spec-bgp-validation-change-nlri-keyed-consumers.md":                     true,
+		"plan/release/fixes/spec-bmp-late-attach-and-forked.md":                                     true,
+		"plan/release/fixes/spec-bmp-locrib-dump-end-of-rib-before-routes.md":                       true,
+		"plan/release/fixes/spec-bmp-sflow-export-rfc-defects.md":                                   true,
+		"plan/release/fixes/spec-config-archive-location-credentials.md":                            true,
+		"plan/release/fixes/spec-config-bound-authority.md":                                         true,
+		"plan/release/fixes/spec-config-yang-one-definer-per-node.md":                               true,
+		"plan/release/fixes/spec-daemon-drain-before-stop.md":                                       true,
+		"plan/release/fixes/spec-daemon-runtime-one-off-defects-3-plugin-infra.md":                  true,
+		"plan/release/fixes/spec-daemon-runtime-one-off-defects-4-hub-runtime.md":                   true,
+		"plan/release/fixes/spec-explicit-plugin-and-attach-config.md":                              true,
+		"plan/release/fixes/spec-fault-investigation-0-umbrella.md":                                 true,
+		"plan/release/fixes/spec-fib-kernel-label-ownership.md":                                     true,
+		"plan/release/fixes/spec-fixit-selector-narrows-through-a-pipe.md":                          true,
+		"plan/release/fixes/spec-lifecycle-invariants.md":                                           true,
+		"plan/release/fixes/spec-login-identity-for-looking-glass-and-gnmi.md":                      true,
+		"plan/release/fixes/spec-network-services-1-iface-dataplane-defects.md":                     true,
+		"plan/release/fixes/spec-plugin-runner-inertness.md":                                        true,
+		"plan/release/fixes/spec-review-sdk-boundary-versioning.md":                                 true,
+		"plan/release/fixes/spec-review-typed-config-decode.md":                                     true,
+		"plan/release/fixes/spec-rfc2545-readvertise-on-condition-flip.md":                          true,
+		"plan/release/fixes/spec-rfc4861-ze-owned-must-gaps.md":                                     true,
+		"plan/release/fixes/spec-selfupdate-manifest-authenticity.md":                               true,
+		"plan/release/fixes/spec-single-owner-lifecycle-1-plugin-process.md":                        true,
+		"plan/release/fixes/spec-single-owner-lifecycle-3-bgp-plugins.md":                           true,
+		"plan/release/fixes/spec-single-owner-reload-reconcile-2-iface-reconcile.md":                true,
+		"plan/release/fixes/spec-single-owner-reload-reconcile-4-web-form-atomic-save.md":           true,
+		"plan/release/fixes/spec-software-version-mode-implements-two-of-four.md":                   true,
+		"plan/release/fixes/spec-tombstone-forwarding-policy.md":                                    true,
+		"plan/release/fixes/spec-typed-identity-keys.md":                                            true,
+		"plan/release/fixes/spec-update-block-name-is-the-list-key.md":                              true,
+		"plan/release/fixes/spec-vrrp-owner-arp-rfc-defects.md":                                     true,
+		"plan/release/fixes/spec-yang-defaults-applied-once.md":                                     true,
+		"plan/release/fixes/spec-yang-enum-vocabulary-agreement-gate.md":                            true,
+		"plan/release/fixes/spec-yang-single-source-of-truth.md":                                    true,
+	},
+	values: retiredSelectorValues[:],
+	why:    selectorN1DecisionWhy,
+}
+
+// retiredSelectorLiterals permits only occurrences inside the reviewed bytes.
+// A second selector on the same line, before or after them, is still judged.
+var retiredSelectorLiterals = [...]retiredSelectorException{
+	{
+		file:  "internal/component/cmd/show/drift_bad_packets_test.go",
+		old:   selectorValNetlink,
+		lines: []string{`Error:     "netlink query failed",`},
+		why:   "injected kernel-query error returned by the fake drift handler",
+	},
+	{
+		file: "internal/component/firewall/drift_test.go",
+		old:  selectorValNetlink,
+		lines: []string{
+			`listErr: errors.New("netlink permission denied"),`,
+			`assert.Equal(t, "netlink permission denied", out.Error)`,
+		},
+		why: "the injected kernel permission error and the exact text the drift result must preserve",
+	},
+	{
+		file:  "internal/component/iface/fleet_samples_test.go",
+		old:   selectorValNetlink,
+		lines: []string{`wantErr := errors.New("netlink failed")`},
+		why:   "the kernel interface read error the fleet sample tracker must return",
+	},
+	{
+		file:  "internal/component/managed/cmd_reports_test.go",
+		old:   selectorValNetlink,
+		lines: []string{`{Name: "fib", Status: fleet.HealthStatusDown, Reason: "netlink sync failed", CheckedAt: "2026-11-26T10:03:00Z"},`},
+		why:   "the FIB synchronization error in the managed client's health report fixture",
+	},
+	{
+		file:  "internal/component/mtu/cmd/run_test.go",
+		old:   selectorValNetlink,
+		lines: []string{`readErr: errors.New("netlink readback refused"),`},
+		why:   "the injected error reading a kernel tunnel's live parameters",
+	},
+	{
+		file:  "internal/component/plugin/server/fleet_report_test.go",
+		old:   selectorValNetlink,
+		lines: []string{`fleet.HealthComponent{Name: "kernel", Status: fleet.HealthStatusDown, Reason: "netlink lost", CheckedAt: "2026-06-03T08:03:00Z"},`},
+		why:   "the reported kernel component failure in the fleet health fixture",
+	},
+	{
+		file:  "internal/component/traffic/metrics.go",
+		old:   selectorValNetlink,
+		lines: []string{`Description: "The 1-second traffic qdisc metrics push collector could not read live qdisc or class statistics from the active backend or kernel netlink reader.",`},
+		why:   "published diagnostic text identifying the kernel statistics reader",
+	},
+	{
+		file:  "internal/component/traffic/metrics_test.go",
+		old:   selectorValNetlink,
+		lines: []string{`readErr = errors.New("netlink busy")`},
+		why:   "a simulated kernel statistics read failure following recovery",
+	},
+	{
+		file:  "internal/core/textbuf/parse_test.go",
+		old:   selectorValTC,
+		lines: []string{`{"embedded_tab", "ab\tc", func(b *Buffer) error { _, err := b.ReadTokenString(); return err }, ErrInvalidTokenByte},`},
+		why:   "the Go escape for a tab followed by the letter c in the invalid-token fixture",
+	},
+	{
+		file:  "internal/plugins/dhcpserver/register_test.go",
+		old:   selectorValNetlink,
+		lines: []string{`return neighborEntry{}, errors.New("no netlink in unit test")`},
+		why:   "fixture error from the stubbed Linux neighbor lookup",
+	},
+	{
+		file:  "internal/plugins/flowexport/register_doctor_codes.go",
+		old:   selectorValTC,
+		lines: []string{`Title:       "flow-export tc packet-sampling filter teardown failed",`},
+		why:   "the published diagnostic title for Linux packet sampling teardown",
+	},
+	{
+		file: "internal/plugins/flowexport/sampling_worker.go",
+		old:  selectorValTC,
+		lines: []string{
+			`msg := report.FitMessage("flow-export could not remove the tc packet-sampling filter on interface " + ifName +`,
+			`loggerPtr.Load().Warn("flow-export could not remove the tc packet-sampling filter; a stale tc sample filter may remain on the interface",`,
+		},
+		why: "the report and log messages identifying the Linux packet sampling filter that could not be removed",
+	},
+	{
+		file:  "internal/plugins/flowexport/sampling_worker_test.go",
+		old:   selectorValNetlink,
+		lines: []string{`return errors.New("netlink permission denied")`},
+		why:   "fixture error from the stubbed removal of the Linux packet sampling filter",
+	},
+	{
+		file:  "internal/plugins/iface/netlink/register_doctor_codes.go",
+		old:   selectorValNetlink,
+		lines: []string{`codeDoctorIfaceNetlinkMonitorEmit  = "doctor-iface-netlink-monitor-emit"`},
+		why:   "registered machine-readable code for a failed interface monitor notification",
+	},
+	{
+		file:  "internal/plugins/iface/netlink/register_doctor_codes.go",
+		old:   selectorValNetlink,
+		lines: []string{"Description: \"The netlink interface monitor failed to marshal or emit a link, address, or neighbor notification on the EventBus. Downstream subscribers (such as connected routes, OSPF, RSVP-TE, or BGP link tracking) may have missed the kernel interface change. Inspect interface state with `ze show interface` and daemon health with `ze show doctor`.\","},
+		why:   "published diagnostic description of the Linux interface monitor",
+	},
+	{
+		file:  "internal/plugins/iface/netlink/tunnel_linux.go",
+		old:   selectorValNetlink,
+		lines: []string{`return false, fmt.Errorf("read ip6gre flags (ifindex %d): got %d netlink answers, want 1", index, len(answers))`},
+		why:   "the RTM_GETLINK reply-count error reported when reading IPv6 GRE flags",
+	},
+	{
+		file: "website/changes/fragments/dropped-error-4-system-plugins.md",
+		old:  selectorValTC,
+		lines: []string{
+			`- Flow export logged kernel conntrack destroy-listener setup failures only at info level and hid tc sampling filter removal failures at debug level.`,
+			`- flow-export interfaces where tc sampling was never installed`,
+		},
+		why: "historical release note about installing and removing a Linux packet sampling filter",
+	},
+	{
+		file: "website/changes/fragments/dropped-error-5-forwarding.md",
+		old:  selectorValNetlink,
+		lines: []string{
+			`the Linux netlink and VPP interface monitors, and the sysctl plugin, 32 runtime`,
+			`- DHCP lease publish failures, Linux netlink and VPP interface monitor EventBus`,
+			`publish, netlink and VPP monitor emit, and Router Advertisement sends) suppress`,
+		},
+		why: "historical release note identifying the Linux and VPP interface notification publishers",
+	},
+	{
+		file:  "website/changes/fragments/dropped-error-5-forwarding.md",
+		old:   selectorValNetlink,
+		lines: []string{"- Monitors and Router Advertisements: `doctor-iface-netlink-monitor-emit`,"},
+		why:   "verbatim machine-readable code in the release note for interface monitor notification failures",
+	},
+	{
+		file: selectorFibDummySpecFile,
+		old:  selectorValNetlink,
+		lines: []string{
+			"| A-7 | The guard spec lands the rename `netlink` to `kernel` without changing the meaning of an empty `DataPlane` |",
+		},
+		why: "the recorded dependency on the N-1 rename in this spec",
+	},
+	{
+		file:  "plan/post-release/features/spec-single-owner-reload-reconcile-3-firewall-nft-ownership.md",
+		old:   selectorValNFT,
+		lines: []string{"# Spec: single-owner-reload-reconcile-3-firewall-nft-ownership"},
+		why:   selectorHistoricalSpecWhy,
+	},
+	{
+		file:  "plan/release/fixes/spec-network-services-1-iface-dataplane-defects.md",
+		old:   selectorValNetlink,
+		lines: []string{"`monitor system netlink`"},
+		why:   selectorMonitorNetlinkWhy,
+	},
+	{
+		file:  "plan/release/validation/spec-doctor-coverage-10-forwarding.md",
+		old:   selectorValNetlink,
+		lines: []string{"`policyroute-netlink`"},
+		why:   selectorPolicyRouteCodeWhy,
+	},
+	{
+		file:  "plan/release/fixes/spec-yang-single-source-of-truth.md",
+		old:   selectorValNetlink,
+		lines: []string{"the missing `vxlan` `ttl` leaf (YANG + netlink wiring)", "`vxlan` `ttl` + netlink) | Unit tests in `bgp/config`"},
+		why:   "the T-4 owner disposition and its recorded review describe the VXLAN kernel implementation",
+	},
+}
+
+// retiredSelectorExceptions retains the existing file/line exceptions of AC-20.
+// Each applies to a line containing its declared text in that file.
 var retiredSelectorExceptions = [...]retiredSelectorException{
 	{
 		file:  "internal/component/gtsm/doctor.go",
@@ -1176,261 +1408,6 @@ var retiredSelectorExceptions = [...]retiredSelectorException{
 		why: selectorMonitorNetlinkWhy,
 	},
 	{
-		file:  selectorFleetRegistrySpecFile,
-		old:   selectorValNetlink,
-		lines: []string{selectorN1DecisionLineFleetSpec},
-		why:   selectorN1DecisionWhy,
-	},
-	{
-		file:  selectorFleetRegistrySpecFile,
-		old:   selectorValNFT,
-		lines: []string{selectorN1DecisionLineFleetSpec},
-		why:   selectorN1DecisionWhy,
-	},
-	{
-		file:  selectorFleetRegistrySpecFile,
-		old:   selectorValTC,
-		lines: []string{selectorN1DecisionLineFleetSpec},
-		why:   selectorN1DecisionWhy,
-	},
-	{
-		file:  selectorBGPNextHopSpecFile,
-		old:   selectorValNetlink,
-		lines: []string{selectorN1DecisionLineBGPSpec},
-		why:   selectorN1DecisionWhy,
-	},
-	{
-		file:  selectorBGPNextHopSpecFile,
-		old:   selectorValNFT,
-		lines: []string{selectorN1DecisionLineBGPSpec},
-		why:   selectorN1DecisionWhy,
-	},
-	{
-		file:  selectorBGPNextHopSpecFile,
-		old:   selectorValTC,
-		lines: []string{selectorN1DecisionLineBGPSpec},
-		why:   selectorN1DecisionWhy,
-	},
-	{
-		file:  selectorExplicitPluginSpecFile,
-		old:   selectorValNetlink,
-		lines: []string{selectorN1DecisionLinePluginSpec},
-		why:   selectorN1DecisionWhy,
-	},
-	{
-		file:  selectorExplicitPluginSpecFile,
-		old:   selectorValNFT,
-		lines: []string{selectorN1DecisionLinePluginSpec},
-		why:   selectorN1DecisionWhy,
-	},
-	{
-		file:  selectorExplicitPluginSpecFile,
-		old:   selectorValTC,
-		lines: []string{selectorN1DecisionLinePluginSpec},
-		why:   selectorN1DecisionWhy,
-	},
-	{
-		file: selectorFibDummySpecFile,
-		old:  selectorValNetlink,
-		lines: []string{
-			selectorN1DecisionQuote,
-			"| A-7 | The guard spec lands the rename `netlink` to `kernel` without changing the meaning of an empty `DataPlane` |",
-		},
-		why: selectorN1DecisionWhy,
-	},
-	{
-		file:  selectorFibDummySpecFile,
-		old:   selectorValNFT,
-		lines: []string{selectorN1DecisionQuote},
-		why:   selectorN1DecisionWhy,
-	},
-	{
-		file:  selectorFibDummySpecFile,
-		old:   selectorValTC,
-		lines: []string{selectorN1DecisionQuote},
-		why:   selectorN1DecisionWhy,
-	},
-	{
-		file:  selectorFibLabelSpecFile,
-		old:   selectorValNetlink,
-		lines: []string{selectorN1DecisionQuote},
-		why:   selectorN1DecisionWhy,
-	},
-	{
-		file:  selectorFibLabelSpecFile,
-		old:   selectorValNFT,
-		lines: []string{selectorN1DecisionQuote},
-		why:   selectorN1DecisionWhy,
-	},
-	{
-		file:  selectorFibLabelSpecFile,
-		old:   selectorValTC,
-		lines: []string{selectorN1DecisionQuote},
-		why:   selectorN1DecisionWhy,
-	},
-	{
-		file:  selectorFleetTemplatesSpecFile,
-		old:   selectorValNetlink,
-		lines: []string{selectorN1DecisionQuote},
-		why:   selectorN1DecisionWhy,
-	},
-	{
-		file:  selectorFleetTemplatesSpecFile,
-		old:   selectorValNFT,
-		lines: []string{selectorN1DecisionQuote},
-		why:   selectorN1DecisionWhy,
-	},
-	{
-		file:  selectorFleetTemplatesSpecFile,
-		old:   selectorValTC,
-		lines: []string{selectorN1DecisionQuote},
-		why:   selectorN1DecisionWhy,
-	},
-	{
-		file:  selectorFleetAuditSpecFile,
-		old:   selectorValNetlink,
-		lines: []string{selectorN1DecisionQuote},
-		why:   selectorN1DecisionWhy,
-	},
-	{
-		file:  selectorFleetAuditSpecFile,
-		old:   selectorValNFT,
-		lines: []string{selectorN1DecisionQuote},
-		why:   selectorN1DecisionWhy,
-	},
-	{
-		file:  selectorFleetAuditSpecFile,
-		old:   selectorValTC,
-		lines: []string{selectorN1DecisionQuote},
-		why:   selectorN1DecisionWhy,
-	},
-	{
-		file:  selectorFleetRolloutSpecFile,
-		old:   selectorValNetlink,
-		lines: []string{selectorN1DecisionQuote},
-		why:   selectorN1DecisionWhy,
-	},
-	{
-		file:  selectorFleetRolloutSpecFile,
-		old:   selectorValNFT,
-		lines: []string{selectorN1DecisionQuote},
-		why:   selectorN1DecisionWhy,
-	},
-	{
-		file:  selectorFleetRolloutSpecFile,
-		old:   selectorValTC,
-		lines: []string{selectorN1DecisionQuote},
-		why:   selectorN1DecisionWhy,
-	},
-	{
-		file:  selectorFleetRelaySpecFile,
-		old:   selectorValNetlink,
-		lines: []string{selectorN1DecisionQuote},
-		why:   selectorN1DecisionWhy,
-	},
-	{
-		file:  selectorFleetRelaySpecFile,
-		old:   selectorValNFT,
-		lines: []string{selectorN1DecisionQuote},
-		why:   selectorN1DecisionWhy,
-	},
-	{
-		file:  selectorFleetRelaySpecFile,
-		old:   selectorValTC,
-		lines: []string{selectorN1DecisionQuote},
-		why:   selectorN1DecisionWhy,
-	},
-	{
-		file:  selectorFleetTabsSpecFile,
-		old:   selectorValNetlink,
-		lines: []string{selectorN1DecisionQuote},
-		why:   selectorN1DecisionWhy,
-	},
-	{
-		file:  selectorFleetTabsSpecFile,
-		old:   selectorValNFT,
-		lines: []string{selectorN1DecisionQuote},
-		why:   selectorN1DecisionWhy,
-	},
-	{
-		file:  selectorFleetTabsSpecFile,
-		old:   selectorValTC,
-		lines: []string{selectorN1DecisionQuote},
-		why:   selectorN1DecisionWhy,
-	},
-	{
-		file:  selectorFleetDriftSpecFile,
-		old:   selectorValNetlink,
-		lines: []string{selectorN1DecisionQuote},
-		why:   selectorN1DecisionWhy,
-	},
-	{
-		file:  selectorFleetDriftSpecFile,
-		old:   selectorValNFT,
-		lines: []string{selectorN1DecisionQuote},
-		why:   selectorN1DecisionWhy,
-	},
-	{
-		file:  selectorFleetDriftSpecFile,
-		old:   selectorValTC,
-		lines: []string{selectorN1DecisionQuote},
-		why:   selectorN1DecisionWhy,
-	},
-	{
-		file:  selectorFleetHealthSpecFile,
-		old:   selectorValNetlink,
-		lines: []string{selectorN1DecisionQuote},
-		why:   selectorN1DecisionWhy,
-	},
-	{
-		file:  selectorFleetHealthSpecFile,
-		old:   selectorValNFT,
-		lines: []string{selectorN1DecisionQuote},
-		why:   selectorN1DecisionWhy,
-	},
-	{
-		file:  selectorFleetHealthSpecFile,
-		old:   selectorValTC,
-		lines: []string{selectorN1DecisionQuote},
-		why:   selectorN1DecisionWhy,
-	},
-	{
-		file:  selectorFleetMetricsSpecFile,
-		old:   selectorValNetlink,
-		lines: []string{selectorN1DecisionQuote},
-		why:   selectorN1DecisionWhy,
-	},
-	{
-		file:  selectorFleetMetricsSpecFile,
-		old:   selectorValNFT,
-		lines: []string{selectorN1DecisionQuote},
-		why:   selectorN1DecisionWhy,
-	},
-	{
-		file:  selectorFleetMetricsSpecFile,
-		old:   selectorValTC,
-		lines: []string{selectorN1DecisionQuote},
-		why:   selectorN1DecisionWhy,
-	},
-	{
-		file:  selectorFleetAlarmsSpecFile,
-		old:   selectorValNetlink,
-		lines: []string{selectorN1DecisionQuote},
-		why:   selectorN1DecisionWhy,
-	},
-	{
-		file:  selectorFleetAlarmsSpecFile,
-		old:   selectorValNFT,
-		lines: []string{selectorN1DecisionQuote},
-		why:   selectorN1DecisionWhy,
-	},
-	{
-		file:  selectorFleetAlarmsSpecFile,
-		old:   selectorValTC,
-		lines: []string{selectorN1DecisionQuote},
-		why:   selectorN1DecisionWhy,
-	},
-	{
 		file:  "plan/release/fixes/spec-iface-ethernet-speed-duplex.md",
 		old:   selectorValTC,
 		lines: []string{"| Offload ethtool path | `offload_linux.go` `applyOffloads`, `ethtoolIoctl`; `docs/architecture/iface/offload.md` | Sets GRO, GSO, TSO, LRO, SG and hw-tc-offload by `SIOCETHTOOL` on the resolved device; an absent leaf makes no call | Extends: link settings use the same socket pattern and the same per-entry loop, with the tri-state rule. Does not copy its warn-only failure handling |"},
@@ -1919,12 +1896,17 @@ func sweepRetiredSelectors(root string) (retiredSelectorReport, error) {
 		return retiredSelectorReport{}, err
 	}
 
+	// trackedFiles sorts paths, so the published decision is read before any plan.
+	var decision string
 	report := retiredSelectorReport{Matches: []RetiredSelectorMatch{}}
 	unreadable, err := walkTracked(root, files, retiredSelectorFileExcluded(recordMatch), func(rel string, raw []byte) error {
 		if slices.Contains(raw, 0) {
 			return nil
 		}
-		scanRetiredSelectorFile(rel, raw, &report.Matches)
+		if rel == selectorCoreDesignFile {
+			decision = selectorRenameDecision(string(raw))
+		}
+		scanRetiredSelectorFile(rel, raw, decision, &report.Matches)
 		return nil
 	})
 	if err != nil {
@@ -1955,7 +1937,7 @@ func runRetiredSelectorCheck(root string) (any, int) {
 
 // scanRetiredSelectorFile scans one tracked non-binary file and appends every
 // uncovered retired selector occurrence to matches.
-func scanRetiredSelectorFile(rel string, raw []byte, matches *[]RetiredSelectorMatch) {
+func scanRetiredSelectorFile(rel string, raw []byte, decision string, matches *[]RetiredSelectorMatch) {
 	isGo := strings.HasSuffix(rel, ".go")
 	var textSpans []byteSpan
 	if isGo {
@@ -1966,6 +1948,7 @@ func scanRetiredSelectorFile(rel string, raw []byte, matches *[]RetiredSelectorM
 	inOwnedRows := false
 
 	text := string(raw)
+	bindings := selectorDecisionBindings(rel, text, decision)
 	lineNo := 0
 	for lineStart := 0; lineStart <= len(text); {
 		end := strings.IndexByte(text[lineStart:], '\n')
@@ -2010,7 +1993,10 @@ func scanRetiredSelectorFile(rel string, raw []byte, matches *[]RetiredSelectorM
 			if coveredByOccurrenceClass(rel, old, line, wordStart, pos) {
 				continue
 			}
-			if retiredSelectorExempt(rel, old, line) {
+			if binding, ok := bindings[lineNo]; ok && binding.start <= wordStart && pos <= binding.end && slices.Contains(selectorDecisionCopies.values, old) {
+				continue
+			}
+			if retiredSelectorExempt(rel, old, line, wordStart, pos) {
 				continue
 			}
 			*matches = append(*matches, RetiredSelectorMatch{
@@ -2022,6 +2008,134 @@ func scanRetiredSelectorFile(rel string, raw []byte, matches *[]RetiredSelectorM
 		}
 		lineStart = nextStart
 	}
+}
+
+// selectorRenameDecision finds the N-1 decision in its published decision
+// table. Several decisions have that source commit; the source line already
+// declared above identifies this one. A missing source grants no exception.
+func selectorRenameDecision(page string) string {
+	prefix := strings.TrimPrefix(selectorN1DecisionLineCoreDesign, "| ")
+	for _, row := range docconsistency.ParseDecisions(page).Rows {
+		if row.Source == "1f82b2727d" && strings.HasPrefix(row.Decision, prefix) {
+			return row.Decision
+		}
+	}
+	return ""
+}
+
+// selectorDecisionBindings returns just the source bytes of the binding
+// cell, indexed by line. A command in an adjacent cell or a fenced example
+// remains a separate occurrence even when it repeats words from the decision.
+func selectorDecisionBindings(rel, text, decision string) map[int]byteSpan {
+	if decision == "" {
+		return nil
+	}
+	if !selectorDecisionCopies.files[rel] {
+		return nil
+	}
+	section, found := readrecord.Find(readrecord.Sections(text), "Design documents")
+	// refuse-by-default: guards scanRetiredSelectorFile -- an absent section grants no binding-cell exception, so the sweep checks every occurrence.
+	if !found {
+		return nil
+	}
+	if section.Level != 2 {
+		return nil
+	}
+
+	spans := make(map[int]byteSpan)
+	lines := strings.Split(section.Text, "\n")
+	var fence string
+	inTable := false
+	for offset := 0; offset < len(lines); offset++ {
+		line := lines[offset]
+		content := strings.TrimLeft(line, " ")
+		if len(line)-len(content) > 3 {
+			inTable = false
+			continue
+		}
+		marker := ""
+		if strings.HasPrefix(content, "```") || strings.HasPrefix(content, "~~~") {
+			marker = content[:len(content)-len(strings.TrimLeft(content, content[:1]))]
+		}
+		if fence != "" {
+			if strings.HasPrefix(marker, fence) && strings.TrimSpace(content[len(marker):]) == "" {
+				fence = ""
+			}
+			continue
+		}
+		if marker != "" {
+			fence = marker
+			inTable = false
+			continue
+		}
+		cells := selectorTableCells(line)
+		if len(cells) == 0 {
+			inTable = false
+			continue
+		}
+		if slices.EqualFunc(cells, selectorDecisionColumns[:], func(cell readrecord.TableCell, column string) bool {
+			return cell.Text == column
+		}) {
+			inTable = offset+1 < len(lines) && selectorDecisionSeparator(selectorTableCells(lines[offset+1]))
+			if inTable {
+				offset++
+			}
+			continue
+		}
+		if !inTable {
+			continue
+		}
+		if len(cells) != len(selectorDecisionColumns) {
+			continue
+		}
+		if cells[1].Text != "Design decisions" {
+			continue
+		}
+		if cells[0].Text != selectorCoreDesignFile && cells[0].Text != "`"+selectorCoreDesignFile+"`" {
+			continue
+		}
+		if cells[4].Text != "agrees" && cells[4].Text != "departs" {
+			continue
+		}
+		cell := cells[3]
+		if cell.Text != decision && cell.Text != "\""+decision+"\"" {
+			continue
+		}
+		spans[section.Start+offset] = byteSpan{start: cell.Start, end: cell.Start + len(cell.Text)}
+	}
+	return spans
+}
+
+var selectorDecisionColumns = [...]string{
+	"Document", "Section", "Derived from", "Binding statement", "Verdict", "How this design stands against it",
+}
+
+// selectorTableCells admits only ordinary Markdown table indentation for a selector exception.
+func selectorTableCells(line string) []readrecord.TableCell {
+	content := strings.TrimLeft(line, " ")
+	if len(line)-len(content) > 3 {
+		return nil
+	}
+	if !strings.HasPrefix(content, "|") {
+		return nil
+	}
+	return readrecord.TableCells(line)
+}
+
+func selectorDecisionSeparator(cells []readrecord.TableCell) bool {
+	if len(cells) != len(selectorDecisionColumns) {
+		return false
+	}
+	for _, cell := range cells {
+		dashes := strings.TrimSuffix(strings.TrimPrefix(cell.Text, ":"), ":")
+		if dashes == "" {
+			return false
+		}
+		if strings.Trim(dashes, "-") != "" {
+			return false
+		}
+	}
+	return true
 }
 
 // matchRetiredSelectorValue reports whether word folds to one of the declared
@@ -2524,7 +2638,23 @@ func coveredByProgramArgv(line string, start, end int) bool {
 
 // retiredSelectorExempt reports whether a declared line exception covers old on
 // line of rel.
-func retiredSelectorExempt(rel, old, line string) bool {
+func retiredSelectorExempt(rel, old, line string, start, end int) bool {
+	for _, literal := range &retiredSelectorLiterals {
+		if literal.file != rel {
+			continue
+		}
+		if literal.old != old {
+			continue
+		}
+		for _, text := range literal.lines {
+			// A fragment covering [start, end) begins between end-len(text) and start.
+			first := max(0, end-len(text))
+			offset := strings.Index(line[first:], text)
+			if offset >= 0 && first+offset <= start {
+				return true
+			}
+		}
+	}
 	for _, exception := range &retiredSelectorExceptions {
 		if exception.file != rel {
 			continue
@@ -2532,8 +2662,8 @@ func retiredSelectorExempt(rel, old, line string) bool {
 		if exception.old != old {
 			continue
 		}
-		for _, covered := range exception.lines {
-			if strings.Contains(line, covered) {
+		for _, text := range exception.lines {
+			if strings.Contains(line, text) {
 				return true
 			}
 		}
