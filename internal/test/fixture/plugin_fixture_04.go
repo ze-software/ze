@@ -49,6 +49,8 @@ func init() {
 	Register("plugin/bmp-sender-statistics", observe04(markerObserver04(100, 250*time.Millisecond)), StopsDaemon)
 	Register("plugin/bmp-sender-statistics-collector", bmpCollector04("statistics"))
 	Register("plugin/bmp-sessions-show", bmpSessions04, StopsDaemon)
+	Register("plugin/bmp-slow-collector-reset", observe04(bmpSlowObserver04), StopsDaemon)
+	Register("plugin/bmp-slow-collector-reset-collector", bmpSlowCollector04)
 	Register("plugin/capture-interface-show", observe04(captureInterface04), StopsDaemon)
 	Register("plugin/clear-dns-cache", observe04(clearDNS04), StopsDaemon)
 	Register("plugin/cli-commit-reject-plugin", commitRejectPlugin04)

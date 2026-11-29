@@ -555,8 +555,8 @@ func bmpCollector04(mode string) Driver {
 			switch mode {
 			case "monitoring":
 				if header[5] == 0 {
-					if validateMonitoring04(payload, false) {
-						valid = monitoringPrefix04(payload, []byte{24, 10, 20, 30})
+					if validateMonitoring04(payload) {
+						valid = monitoringPrefix04(payload, scenarioPrefix04())
 						if valid {
 							fmt.Fprintln(os.Stderr, "BMP-COLLECTOR: valid-route-monitoring-pdu")
 						}
@@ -566,8 +566,17 @@ func bmpCollector04(mode string) Driver {
 				if len(payload) > 0 && payload[0] == 3 && header[5] == 3 {
 					fmt.Fprintln(os.Stderr, "BMP-COLLECTOR: locrib-peer-up")
 				}
+				// The Loc-RIB dump ends in an End-of-RIB, and a dump taken
+				// before the peer's route reached the RIB is that marker alone:
+				// a well-formed 23-octet UPDATE. Only the peer's route itself
+				// is evidence that a best-path change reached the collector.
 				if len(payload) > 0 && payload[0] == 3 && header[5] == 0 {
-					valid = validateMonitoring04(payload, true)
+					if validateMonitoring04(payload) {
+						valid = monitoringPrefix04(payload, scenarioPrefix04())
+						if valid {
+							fmt.Fprintln(os.Stderr, "BMP-COLLECTOR: valid-locrib-route-monitoring")
+						}
+					}
 				}
 			case "mirroring":
 				if header[5] == 6 {
@@ -617,7 +626,10 @@ func validateBGP04(pdu []byte, kind byte, minimum int) error {
 	return nil
 }
 
-func validateMonitoring04(payload []byte, locrib bool) bool {
+// validateMonitoring04 reports whether payload is a per-peer header followed by
+// a well-formed BGP UPDATE. An End-of-RIB passes: whether the UPDATE carries a
+// route is monitoringPrefix04's question.
+func validateMonitoring04(payload []byte) bool {
 	if len(payload) < 42+19 {
 		fmt.Fprintf(os.Stderr, "BMP-COLLECTOR: invalid-pdu: payload too short (%d bytes)\n", len(payload))
 		return false
@@ -626,11 +638,16 @@ func validateMonitoring04(payload []byte, locrib bool) bool {
 		fmt.Fprintf(os.Stderr, "BMP-COLLECTOR: invalid-pdu: %v\n", err)
 		return false
 	}
-	if locrib {
-		fmt.Fprintln(os.Stderr, "BMP-COLLECTOR: valid-locrib-route-monitoring")
-	}
 	return true
 }
+
+// scenarioPrefix04 is the NLRI encoding (length 24, then 10.20.30) of the
+// route the test peer announces in the two collector scenarios that look for
+// it: `prefix=10.20.30.0/24` on the option=update line of
+// test/plugin/bmp-sender-route-monitoring.ci (mode "monitoring") and of
+// test/plugin/bmp-locrib.ci (mode "locrib"). Each mode serves that one .ci, so
+// a change of prefix there changes it here.
+func scenarioPrefix04() []byte { return []byte{24, 10, 20, 30} }
 
 // monitoringPrefix04 requires an announcement in the received IPv4 NLRI field.
 // An initial EOR, a withdrawal, or outbound monitoring cannot satisfy it.

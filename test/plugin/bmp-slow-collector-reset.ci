@@ -1,0 +1,143 @@
+# Test: does a BMP collector that keeps reading, but slower than ze produces,
+# get its session reset at the transmit queue's byte bound?
+#
+# The question needs the real daemon: the BGP feed, the bmp plugin's producer,
+# the drain goroutine, the kernel socket buffers on both sides and a collector
+# process reading at its own pace. A unit test drives the queue with a pipe and
+# cannot show that the bound, and not the 10 s per-write deadline, is what ends
+# a live session whose every write succeeds.
+#
+# VALIDATES: features/bmp-delivery.md "a collector that reads slower than Ze
+#            produces leaves the producer unblocked and resets at the byte
+#            bound" (internal/component/bgp/plugins/bmp/sender_drain.go
+#            enqueueLocked, txqueue.go txQueue.push). The producer kept
+#            producing while the drain's write was held by the slow reader:
+#            only that fills the queue to its bound.
+# PREVENTS:  a transmit queue with no working bound (memory grows with the
+#            backlog for as long as the collector lags), a bound that blocks
+#            the producer instead of resetting, an overflow reset that sends a
+#            Termination message or keeps the session, and one overflow
+#            reported twice (once more as a drain write-error).
+#
+# The bound is lowered from 256 MiB to 131072 bytes through the test-only
+# ze.test.bgp.bmp.transmit-queue-bytes (txqueue.go txQueueLimit): no .ci can
+# feed 256 MiB in its budget.
+#
+# Flow:
+# 1. The slow collector listens on $PORT2 with a small receive buffer and an
+#    Ethernet-sized TCP segment, so neither kernel buffer can hold the backlog:
+#    a loopback send buffer alone grows to 4 MiB, thirty times the bound.
+# 2. ze connects as BMP sender and logs the bound its session runs under;
+#    ze-peer feeds 150000 single-prefix UPDATEs (about 14 MB of Route
+#    Monitoring), far beyond the kernel socket buffers plus the 131072-byte
+#    bound.
+# 3. The collector reads 16384 bytes a second, so each of ze's writes completes
+#    well inside its 10 s deadline while the backlog grows past the bound.
+# 4. ze logs the overflow reset, counts it as queue-overflow, and closes the
+#    socket. The collector closed its listener after the first accept, so
+#    "connected" cannot come back, and the observer sees the session gone.
+# 5. The observer releases the collector, which reads the rest at full speed
+#    and judges the stream: Initiation first, Route Monitoring carried, and no
+#    Termination at the end (the reset is a bare TCP close).
+#
+# Reading a red run. The collector prints one "counts:" line whatever its
+# verdict. short-reads far above full-reads means the collector waited for ze:
+# ze produced slower than 16384 bytes a second (slow-bytes over slow-ms is its
+# rate), and no backlog could form. full-reads far above short-reads with no
+# overflow line means ze was ahead and the backlog sat somewhere other than a
+# full queue: check the "sender started" line for the bound in force.
+
+# info, not warn: the "sender started" line that names the bound is an Info line.
+option=env:var=ze.log.bgp.bmp:value=info
+option=env:var=ze.test.bgp.bmp.transmit-queue-bytes:value=131072
+option=timeout:value=90s
+
+stdin=peer:terminator=EOF_PEER
+option=tcp_connections:value=1
+option=linger:value=true
+# max-msg=48 holds exactly one /24 per UPDATE, so every prefix is one Route
+# Monitoring message of about 95 bytes.
+option=update:value=send-bulk:prefix=10.0.0.0/24:count=150000:next-hop=101.1.101.1:max-msg=48:eor=true
+# ze has nothing of its own to advertise, so its End-of-RIB is the only frame it
+# sends. Expecting it is what makes ze-peer bind a listening socket at all.
+expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
+EOF_PEER
+
+stdin=ze-bgp:terminator=EOF_CONF
+environment {
+    bmp {
+        enabled true;
+    }
+}
+bgp {
+	# RFC 8212: an EBGP direction with no policy is refused; this test exchanges routes.
+	filter {
+		import { final accept; }
+		export { final accept; }
+	}
+    router-id 1.2.3.5;
+    bmp {
+        sender {
+            collector slow-collector {
+                address 127.0.0.1;
+                port $PORT2;
+            }
+            route-monitoring-policy all;
+        }
+    }
+    peer test-peer {
+        connection {
+            remote {
+                ip 127.0.0.1
+            }
+            local {
+                ip 127.0.0.1
+                accept false
+            }
+        }
+        session {
+            asn {
+                local 65000;
+                remote 65001;
+            }
+            router-id 1.2.3.5;
+            family {
+                ipv4/unicast { prefix { maximum 200000; } }
+            }
+        }
+    }
+}
+bus {
+    endpoint bmp-slow-observer {
+        external {
+            run "le test fixture plugin/bmp-slow-collector-reset;";
+        }
+        encoding json;
+    }
+}
+EOF_CONF
+
+cmd=background:seq=1:exec=le test fixture plugin/bmp-slow-collector-reset-collector $PORT2:ready=BMP-SLOW-COLLECTOR: listening on
+expect=stderr:pattern=BMP-SLOW-COLLECTOR: listening on
+expect=stderr:pattern=BMP-SLOW-COLLECTOR: stream ended without termination after [1-9][0-9]* route-monitoring messages
+expect=stderr:pattern=BMP-SLOW-COLLECTOR: counts: stream-bytes=[1-9][0-9]*
+reject=stderr:pattern=BMP-SLOW-COLLECTOR: failed
+cmd=background:seq=2:exec=le test peer --port $PORT:stdin=peer
+cmd=foreground:seq=3:exec=ze --plugin ze.bgp-bmp -:stdin=ze-bgp:timeout=90s
+expect=exit:code=0
+# The lowered bound reached the session before anything was queued
+# (sender_config.go syncSenders): without this line a red run cannot tell a
+# knob that never arrived from a backlog that never formed.
+expect=stderr:pattern=bmp: sender started.*collector=slow-collector.*transmit-queue-bytes=131072
+# The overflow reset itself, at the lowered bound: only enqueueLocked logs it.
+expect=stderr:pattern=collector connection stalled, resetting session.*limit-bytes=131072
+# The producer's message that did not fit, counted and reported as overflow.
+expect=stderr:pattern=reason=queue-overflow
+expect=stderr:pattern=BMP-SLOW-OBSERVER: ze reports the collector disconnected
+# The per-write deadline did not end the session, and the drain's write that the
+# overflow's own close failed was not reported a second time (sender_drain.go
+# drainLoop, resetByOverflow).
+reject=stderr:pattern=reason=write-error
+reject=stderr:pattern=ZE-OBSERVER-FAIL
+reject=stderr:pattern=panic
+reject=stderr:pattern=fatal error

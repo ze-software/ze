@@ -1,6 +1,7 @@
 package fixture
 
 import (
+	"bytes"
 	"context"
 	"encoding/binary"
 	"net"
@@ -31,7 +32,7 @@ func TestPluginFixture04BMPClientFrames(t *testing.T) {
 		t.Fatalf("invalid peer-up frame: type=%d len=%d", peerUp[5], len(peerUp))
 	}
 	route := bmpRouteMonitoring04()
-	if route[5] != 0 || !validateMonitoring04(route[6:], false) {
+	if route[5] != 0 || !validateMonitoring04(route[6:]) {
 		t.Fatalf("invalid route-monitoring frame: %x", route)
 	}
 	peerDown := bmpPeerDown04()
@@ -131,7 +132,7 @@ func TestBMPMonitoringRequiresReceivedPrefix(t *testing.T) {
 	frame[1] = 0
 	eor := append(append([]byte(nil), frame[:42+19]...), 0, 0, 0, 0)
 	binary.BigEndian.PutUint16(eor[42+16:42+18], 23)
-	if !validateMonitoring04(eor, false) {
+	if !validateMonitoring04(eor) {
 		t.Fatal("a valid End-of-RIB was reported malformed")
 	}
 	if monitoringPrefix04(eor, prefix) {
@@ -140,4 +141,97 @@ func TestBMPMonitoringRequiresReceivedPrefix(t *testing.T) {
 	if monitoringPrefix04(frame[:len(frame)-1], prefix) {
 		t.Fatal("a truncated prefix satisfied the route observation")
 	}
+}
+
+// VALIDATES: the Loc-RIB collector behind test/plugin/bmp-locrib.ci answers
+// success only for a Loc-RIB Route Monitoring that carries the peer's route.
+// PREVENTS: the .ci passing on the End-of-RIB that closes a Loc-RIB dump taken
+// before the route reached the RIB (a well-formed 23-octet UPDATE), on an
+// unrelated route, or on a per-peer (Peer Type 0) copy of the right route.
+func TestBMPLocRIBCollectorRequiresThePeerRoute(t *testing.T) {
+	t.Setenv("TMPDIR", t.TempDir()) // the collector writes its marker under os.TempDir
+	locRIB := func(frame []byte) []byte {
+		frame[6] = 3 // RFC 9069 Section 4.1: Peer Type 3 is Loc-RIB.
+		return frame
+	}
+	route := func(prefix []byte) []byte {
+		frame := bmpRouteMonitoring04()
+		copy(frame[len(frame)-4:], prefix)
+		return frame
+	}
+	// RFC 4724 Section 2: the IPv4 unicast End-of-RIB is an UPDATE with no
+	// withdrawn routes, no path attributes and no NLRI.
+	endOfRIB := append(bytes.Repeat([]byte{0xff}, 16), 0, 23, 2, 0, 0, 0, 0)
+	eor := locRIB(bmpHeader04(0, append(bmpPeerHeader04(), endOfRIB...)))
+
+	cases := []struct {
+		name   string
+		frames [][]byte
+		accept bool
+	}{
+		{"end-of-rib alone", [][]byte{eor}, false},
+		{"unrelated route", [][]byte{locRIB(route([]byte{24, 10, 0, 0}))}, false},
+		{"per-peer copy of the route", [][]byte{route(scenarioPrefix04())}, false},
+		{"end-of-rib then the route", [][]byte{eor, locRIB(route(scenarioPrefix04()))}, true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			err := collect04(t, "locrib", tc.frames...)
+			if tc.accept {
+				if err != nil {
+					t.Fatalf("the peer's Loc-RIB route was refused: %v", err)
+				}
+				return
+			}
+			if err == nil {
+				t.Fatal("the collector accepted a feed that carries no Loc-RIB route for the peer's prefix")
+			}
+		})
+	}
+}
+
+// collect04 runs the collector in mode on a free port, writes frames to it over
+// one connection, closes the connection, and returns the collector's verdict.
+func collect04(t *testing.T, mode string, frames ...[]byte) error {
+	t.Helper()
+	reservation, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	address, ok := reservation.Addr().(*net.TCPAddr)
+	if !ok {
+		t.Fatalf("a tcp listener answered %T, want *net.TCPAddr", reservation.Addr())
+	}
+	port := strconv.Itoa(address.Port)
+	if err := reservation.Close(); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() {
+		done <- bmpCollector04(mode)(context.Background(), []string{port})
+	}()
+	var conn net.Conn
+	deadline := time.Now().Add(5 * time.Second)
+	for conn == nil && time.Now().Before(deadline) {
+		dialer := net.Dialer{Timeout: 100 * time.Millisecond}
+		conn, _ = dialer.DialContext(t.Context(), "tcp", "127.0.0.1:"+port)
+	}
+	if conn == nil {
+		t.Fatal("collector did not listen")
+	}
+	for _, frame := range frames {
+		if _, err := conn.Write(frame); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := conn.Close(); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case err := <-done:
+		return err
+	case <-time.After(5 * time.Second):
+		t.Fatal("collector did not finish")
+	}
+	return nil
 }

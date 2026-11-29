@@ -353,7 +353,11 @@ func (bp *BMPPlugin) syncSenders(cfg *senderConfig) []*senderSession {
 		ss.reportWriteFailure = bp.reportSenderWriteFailure
 		live = append(live, ss)
 		bp.sessions.Go(ss.run)
-		logger().Info("bmp: sender started", "collector", name, "address", col.Address, "port", col.Port)
+		// The bound is on the line because it is the one session fact nothing
+		// else prints before an overflow: the production bound, or the lower
+		// one the test infrastructure asked for (txQueueLimit).
+		logger().Info("bmp: sender started", "collector", name, "address", col.Address, "port", col.Port,
+			"transmit-queue-bytes", ss.txLimit)
 	}
 	bp.senders = live
 	bp.mu.Unlock()

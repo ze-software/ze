@@ -1,4 +1,12 @@
 # Test: BMP sender emits RFC 9069 Loc-RIB Route Monitoring (PeerType=3).
+#
+# Question: when a peer's route is elected best in ze's Loc-RIB, does the bmp
+# plugin send the collector a Loc-RIB Route Monitoring that carries that route?
+# Why a unit test cannot decide it: the unit tests build the UPDATE body from a
+# hand-made best-change entry; only a live daemon proves the path from a peer's
+# UPDATE through bgp-rib's best-path election and the best-change event to the
+# bytes on the BMP session.
+#
 # VALIDATES: with `loc-rib true`, a best-path change in ze's local RIB reaches
 #            the BMP collector as a Route Monitoring message whose per-peer
 #            header has Peer Type = 3 (Loc-RIB) and whose embedded PDU is a
@@ -15,12 +23,20 @@
 # Flow:
 # 1. Start a native fixture BMP collector listener on $PORT2.
 # 2. Start ze as BMP sender (loc-rib enabled), peered with ze-peer.
-# 3. ze-peer announces a prefix -> ze's RIB selects it as best -> the bmp
+# 3. ze-peer announces 10.20.30.0/24 with next hop 101.1.101.1. The static
+#    route 101.1.101.0/24 on `lo` resolves that next hop (RFC 4271 Section
+#    9.1.2: a route whose NEXT_HOP is unresolvable is excluded from the
+#    decision process), so ze's RIB selects the route as best -> the bmp
 #    plugin builds a PeerType=3 Route Monitoring from the best-change event.
-# 4. Collector validates a PeerType=3 Route Monitoring PDU, then prints a
-#    sentinel. Per-peer (PeerType=0) monitoring messages are ignored.
+#    Without the cover no best change fires, and the Loc-RIB dump is an
+#    End-of-RIB alone.
+# 4. Collector validates a PeerType=3 Route Monitoring PDU whose UPDATE carries
+#    10.20.30.0/24, then prints a sentinel. The End-of-RIB, any other route and
+#    per-peer (PeerType=0) monitoring messages are ignored.
 # 5. Test matches the sentinel on stderr.
 
+# Linux-only: `interface { backend kernel }` and `static` (`next interface lo`) require Linux netlink sockets and loopback interface `lo`.
+option=needs-linux
 option=env:var=ze.log.bgp.bmp:value=info
 # 30s, not 20s: the observer's fail-closed path must be able to SPEAK. Its worst
 # case is wait_for_post_startup 5s + marker barrier 10s (100 x 0.1) = 15s, and the
@@ -34,6 +50,12 @@ option=timeout:value=30s
 
 stdin=peer:terminator=EOF_PEER
 option=tcp_connections:value=1
+# The peer holds its session open after its exchange. A peer that closes at
+# once makes ze withdraw 10.20.30.0/24 (session down, no graceful restart)
+# within milliseconds of receiving it, and when the static cover installs
+# after that the route was never resolvable while it existed: no best change,
+# no Loc-RIB Route Monitoring. The observer stops the daemon, which ends it.
+option=linger:value=true
 option=update:value=send-route:prefix=10.20.30.0/24:origin-as=65001:next-hop=101.1.101.1
 # ze replies with EOR after the initial RIB exchange
 expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
@@ -85,7 +107,26 @@ bgp {
         }
     }
 }
+interface {
+    backend kernel
+}
+static {
+    table default {
+        # The cover for the peer's next hop 101.1.101.1 (step 3). No fib
+        # section, so nothing writes the kernel FIB.
+        route 101.1.101.0/24 { next { interface lo { } } }
+    }
+}
 bus {
+    endpoint bgp-rib {
+        internal bgp-rib;
+    }
+    endpoint rib {
+        internal rib;
+    }
+    endpoint static {
+        internal static;
+    }
     endpoint bmp-shutdown {
         external {
             run "le test fixture plugin/bmp-locrib;";
