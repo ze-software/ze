@@ -95,11 +95,12 @@ func (s *Subsystem) dispatchDiscovery(srv *InterfaceServer, frame []byte) {
 }
 
 // describeHandlerCall names the unit a contained handler panic ended: the
-// session the auth or pool request belongs to. These numeric fields are wire
-// labels for diagnostics; they do not select a subscriber or worker.
-func describeHandlerCall(ifindex, sessionID uint16) func() taskguard.Context {
+// session the auth or pool request belongs to, by its canonical subscriber ID.
+// That ID carries the full access index; the request's 16-bit TunnelID label
+// is only the index's low 16 bits, so it cannot name the access.
+func describeHandlerCall(subscriberID string) func() taskguard.Context {
 	return func() taskguard.Context {
-		return taskguard.Context{Unit: "ifindex " + strconv.Itoa(int(ifindex)) + ", session " + strconv.Itoa(int(sessionID))}
+		return taskguard.Context{Unit: "subscriber " + subscriberID}
 	}
 }
 

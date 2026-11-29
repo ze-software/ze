@@ -60,14 +60,11 @@ func prepareAccessConfiguration(ctx context.Context, backend dataplane.Backend, 
 			return nil, opererr.New(fmt.Sprintf("PPPoE access interface %q uses a different control namespace", name),
 				"All accesses on the selected backend must use one discovery socket namespace.", "delete pppoe interface "+name)
 		}
+		// NewAccess guarantees a positive index. Any positive Linux index is
+		// admitted: the canonical subscriber ID carries the full index, and
+		// the PPP driver, pool and metadata store key on that ID alone, so
+		// PPP's 16-bit tunnel label never selects a session.
 		index := access.DiscoveryIfIndex()
-		// The shared PPP driver's tunnel key is uint16. Refuse before a Linux
-		// index can truncate into another access's session-key space.
-		const discoveryIndexMax = 1<<16 - 1
-		if index > discoveryIndexMax {
-			return nil, opererr.New(fmt.Sprintf("PPPoE access %q has Linux interface index %d above %d", name, index, discoveryIndexMax),
-				"The shared PPP session key cannot represent this access without truncation.", "ze doctor")
-		}
 		if existing, duplicate := indexes[index]; duplicate {
 			return nil, opererr.New(fmt.Sprintf("PPPoE accesses %q and %q name the same Linux control interface", existing, name),
 				"Discovery cannot distinguish these configured accesses.", "delete pppoe interface "+name)

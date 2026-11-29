@@ -121,7 +121,7 @@ func TestAccessConfigurationRefusesAmbiguousDiscovery(t *testing.T) {
 		name, namespace string
 		index           int
 	}{
-		{"namespace", "other", 8}, {"index", "dataplane", 7}, {"unrepresentable index", "dataplane", 65536},
+		{"namespace", "other", 8}, {"index", "dataplane", 7},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			firstOwner, secondOwner := &accessConfigurationOwner{}, &accessConfigurationOwner{}
@@ -145,6 +145,51 @@ func TestAccessConfigurationRefusesAmbiguousDiscovery(t *testing.T) {
 			}
 			if secondOwner.closes != 1 {
 				t.Fatalf("second closes = %d, want 1", secondOwner.closes)
+			}
+		})
+	}
+}
+
+// VALIDATES: AC-22 / D-13 -- preparation admits any distinct positive Linux
+// index, including 65536, the largest Linux index 2147483647, and two indexes
+// whose low 16 bits are equal, and publishes each index unchanged.
+// PREVENTS: a 16-bit cap left over from when the PPP driver keyed sessions on
+// its tunnel label, which refused every access above 65535 at startup.
+func TestAccessConfigurationAdmitsIndexAbove16Bits(t *testing.T) {
+	for _, tc := range []struct {
+		name          string
+		first, second int
+	}{
+		{"first above 16 bits", 7, 65536}, {"largest Linux index", 7, 2147483647}, {"equal low 16 bits", 2, 65538},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			firstOwner, secondOwner := &accessConfigurationOwner{}, &accessConfigurationOwner{}
+			first := accessConfigurationFixture(t, firstOwner, "a", "dataplane", tc.first)
+			second := accessConfigurationFixture(t, secondOwner, "b", "dataplane", tc.second)
+			backend := accessConfigurationBackend(t, func(_ context.Context, name string) (dataplane.Access, error) {
+				if name == "a" {
+					return first, nil
+				}
+				return second, nil
+			})
+			next, err := prepareAccessConfiguration(context.Background(), backend, []InterfaceConfig{{Name: "a"}, {Name: "b"}}, nil)
+			if err != nil {
+				t.Fatalf("distinct indexes %d and %d refused: %v", tc.first, tc.second, err)
+			}
+			if got := next.accesses["a"].DiscoveryIfIndex(); got != tc.first {
+				t.Fatalf("access a index = %d, want %d", got, tc.first)
+			}
+			if got := next.accesses["b"].DiscoveryIfIndex(); got != tc.second {
+				t.Fatalf("access b index = %d, want %d", got, tc.second)
+			}
+			if firstOwner.closes != 0 {
+				t.Fatal("successful preparation released access a")
+			}
+			if secondOwner.closes != 0 {
+				t.Fatal("successful preparation released access b")
+			}
+			if err := closeAccessConfiguration(next.accesses, nil); err != nil {
+				t.Fatal(err)
 			}
 		})
 	}

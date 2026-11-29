@@ -83,7 +83,7 @@ func sendPPPoEAuthDrainResponse(logger *slog.Logger, d authDrainDriver, req ppp.
 		const fix = "ze show errors"
 		err := opererr.Wrap(cause, problem, why, fix)
 		logger.Warn(err.Error(), "code", report.CodeInternalDefect,
-			"subscriber", req.SubscriberID, "ifindex", req.TunnelID, "session", req.SessionID)
+			"subscriber", req.SubscriberID)
 		report.RaiseWarningFix("subscriber", report.CodeInternalDefect, "authentication answer", problem+": "+why, fix)
 	}
 }
@@ -99,7 +99,7 @@ func callPPPoEAuthHandler(handler subscriber.AuthHandler, req ppp.EventAuthReque
 	}
 	// The handler task's boundary (panic_guard.go): a panicking handler refuses
 	// this session's authentication, and the drain answers the next request.
-	defer pppoePanics().auth.Contain(describeHandlerCall(req.TunnelID, req.SessionID), func(*taskguard.Panic) {
+	defer pppoePanics().auth.Contain(describeHandlerCall(req.SubscriberID), func(*taskguard.Panic) {
 		result = subscriber.AuthResult{Accept: false, Message: "internal error"}
 	})
 	return handler(req, respond)
@@ -132,7 +132,7 @@ func startPPPoEPoolDrain(logger *slog.Logger, d poolDrainDriver, handler subscri
 			if err := d.IPResponse(req, r); err != nil {
 				subevents.ReleaseUndeliveredPoolAnswer(logger, bus, req, r)
 				logger.Warn("pppoe: pool drain response failed",
-					"ifindex", req.TunnelID, "session", req.SessionID, "error", err)
+					"subscriber", req.SubscriberID, "error", err)
 			}
 		}
 	}()
@@ -145,7 +145,7 @@ func callPPPoEPoolHandler(handler subscriber.PoolHandler, req ppp.EventIPRequest
 	}
 	// The handler task's boundary (panic_guard.go): a panicking handler refuses
 	// this session's address request, and the drain answers the next request.
-	defer pppoePanics().pool.Contain(describeHandlerCall(req.TunnelID, req.SessionID), func(*taskguard.Panic) {
+	defer pppoePanics().pool.Contain(describeHandlerCall(req.SubscriberID), func(*taskguard.Panic) {
 		result = ppp.IPResponseArgs{Accept: false, Reason: "internal error"}
 	})
 	return handler(req)

@@ -262,7 +262,12 @@ the canonical subscriber ID once from the server's complete interface index
 and PPPoE session ID. The session table and PPP start request retain that same
 opaque ID and the same validated `SessionAttempt`. PPP's 16-bit tunnel and
 session fields are diagnostic labels; neither selects an access interface or
-an admitted worker.
+an admitted worker. The tunnel label is the low 16 bits of the access index,
+so accesses whose indexes differ by a multiple of 65536 share it. A log line
+or contained-panic unit that names a PPPoE session therefore names its
+subscriber ID, never the label as an index.
+<!-- source: internal/component/l2tp/pppoe/panic_guard.go -- describeHandlerCall -->
+<!-- source: internal/component/l2tp/pppoe/drain.go -- sendPPPoEAuthDrainResponse, startPPPoEPoolDrain -->
 
 Cancellation follows that retained attempt before and after admission.
 `Attempt.Cancel` cancels a queued attempt or its once-bound worker, while
@@ -296,15 +301,20 @@ until its sessions stop and discovery no longer dispatches to it.
 <!-- source: internal/component/l2tp/pppoe/subsystem_reload.go -- newInterfaceServer -->
 
 **One AF_PACKET raw socket serves the selected control namespace.** Every
-prepared access must name that namespace and a distinct Linux index within the
-shared PPP driver's 16-bit tunnel-key range; discovery dispatches by the index
-from the receive call. A named-namespace socket is
+prepared access must name that namespace and a distinct positive Linux index;
+discovery dispatches by the index from the receive call. Any index a Linux
+interface can hold is admitted, including indexes above 65535: the shared PPP
+driver, the address pool and the session metadata store key a session on its
+canonical subscriber ID, which carries the full index, so two accesses whose
+indexes share their low 16 bits keep distinct sessions (D-13). A
+named-namespace socket is
 opened by a temporary worker on a locked OS thread. It restores the original
 namespace and closes the namespace handles before publishing the socket. If
 restoration fails, the worker closes the socket and exits while still locked,
 so Go discards that thread. The caller's thread never enters the control
 namespace. The existing PPPoE client socket API retains its caller-namespace
 behavior.
+<!-- source: internal/component/l2tp/pppoe/subsystem_access.go -- prepareAccessConfiguration -->
 <!-- source: internal/component/l2tp/pppoe/discovery_namespace.go -- openDiscoveryNamespace, openDiscoveryNamespaceThread -->
 <!-- source: internal/component/l2tp/pppoe/discovery_namespace_linux.go -- openDiscoverySocketInNamespace -->
 

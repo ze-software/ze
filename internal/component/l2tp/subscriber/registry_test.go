@@ -3,8 +3,11 @@
 package subscriber
 
 import (
+	"strings"
 	"sync"
 	"testing"
+
+	"github.com/ze-software/ze/internal/core/subscriberid"
 )
 
 func TestRegistryAddRemoveCount(t *testing.T) {
@@ -135,4 +138,89 @@ func TestRegistryConcurrent(t *testing.T) {
 		}(i)
 	}
 	wg.Wait()
+}
+
+// VALIDATES: A-2 / AC-11 -- the canonical ID builders of the two transports,
+// subscriberid.L2TPBirth.String for an L2TP session and SessionID with
+// AccessPPPoE for a PPPoE one, never produce the same string, so the registry
+// keeps one entry per session even when their numeric PPP labels are equal.
+// The PPPoE side covers the boundary Linux indexes and session IDs; the L2TP
+// side covers random births and births whose hexadecimal digits are all
+// decimal, the ones that look most like a PPPoE number.
+// PREVENTS: a canonical key that drops its access namespace or the full
+// access index, under which two transports' sessions overwrite each other.
+func TestSubscriberIDBuildersNeverCollide(t *testing.T) {
+	ids := make(map[string]AccessType)
+	record := func(id string, access AccessType) {
+		t.Helper()
+		if previous, seen := ids[id]; seen {
+			t.Fatalf("ID %q built for %s and %s", id, previous, access)
+		}
+		ids[id] = access
+	}
+
+	births := []string{
+		"l2tp-00000000000000000000000000000001",
+		"l2tp-00000000000000000000000000000002",
+		"l2tp-00000000000000000000000000065538",
+		"l2tp-99999999999999999999999999999999",
+	}
+	for range 64 {
+		birth, err := subscriberid.NewL2TPBirth()
+		if err != nil {
+			t.Fatal(err)
+		}
+		births = append(births, birth.String())
+	}
+	for _, text := range births {
+		birth, err := subscriberid.ParseL2TPBirth(text)
+		if err != nil {
+			t.Fatalf("birth %q: %v", text, err)
+		}
+		record(birth.String(), AccessL2TP)
+	}
+
+	pppoeIDs := 0
+	for _, ifIndex := range []uint64{1, 2, 65535, 65536, 65538, 2147483647} {
+		for _, sid := range []uint16{1, 2, 7, 65534, 65535} {
+			id := SessionID(AccessPPPoE, ifIndex, sid)
+			if _, err := subscriberid.ParseL2TPBirth(id); err == nil {
+				t.Fatalf("PPPoE ID %q parses as an L2TP birth", id)
+			}
+			record(id, AccessPPPoE)
+			pppoeIDs++
+		}
+	}
+	for id, access := range ids {
+		if access != AccessL2TP {
+			continue
+		}
+		if strings.HasPrefix(id, string(AccessPPPoE)+"-") {
+			t.Fatalf("L2TP ID %q carries the PPPoE namespace", id)
+		}
+	}
+
+	r := NewRegistry()
+	for id, access := range ids {
+		r.Add(&Session{ID: id, AccessType: access, TunnelID: 2, SessionID: 7})
+	}
+	c := r.Count()
+	if c.Total != len(ids) {
+		t.Fatalf("registry total = %d, want %d distinct sessions", c.Total, len(ids))
+	}
+	if c.PPPoE != pppoeIDs {
+		t.Fatalf("registry PPPoE = %d, want %d", c.PPPoE, pppoeIDs)
+	}
+	if c.L2TP != len(births) {
+		t.Fatalf("registry L2TP = %d, want %d", c.L2TP, len(births))
+	}
+	for id, access := range ids {
+		got, ok := r.Get(id)
+		if !ok {
+			t.Fatalf("registry lost %q", id)
+		}
+		if got.AccessType != access {
+			t.Fatalf("registry %q access = %s, want %s", id, got.AccessType, access)
+		}
+	}
 }

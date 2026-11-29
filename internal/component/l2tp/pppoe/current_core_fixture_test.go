@@ -126,9 +126,14 @@ type fixtureCurrentPPP struct {
 	packets map[uint16][]ppp.LCPPacket
 }
 
+// fixtureCurrentStartConfig selects the admission. A nil driver gives the
+// fixture its own Driver; a shared driver MUST be started and stopped by the
+// caller, which MUST finish one session's start before starting the next,
+// because every fixture on that driver reads the same event channels.
 type fixtureCurrentStartConfig struct {
 	method ppp.AuthMethod
 	dual   bool
+	driver *ppp.Driver
 }
 
 type fixtureCurrentAuthConfig struct {
@@ -153,11 +158,18 @@ func fixtureCurrentStart(t *testing.T, server *InterfaceServer, session *Session
 	if !fixtureCurrentOpened(t, server, session, opened) {
 		t.Fatal("fixture failed to bind exact created attempt")
 	}
-	fixture := &fixtureCurrentPPP{driver: ppp.NewProductionDriver(slog.Default()), wire: wire, session: session, method: method, dual: dual, packets: make(map[uint16][]ppp.LCPPacket)}
-	if err := fixture.driver.Start(); err != nil {
-		t.Fatal(err)
+	driver := config.driver
+	if driver == nil {
+		driver = ppp.NewProductionDriver(slog.Default())
+		if err := driver.Start(); err != nil {
+			t.Fatal(err)
+		}
+		// Cleanups run last-registered first: the attempt is canceled
+		// before its own driver stops.
+		t.Cleanup(driver.Stop)
 	}
-	t.Cleanup(func() { session.Attempt.Cancel(); fixture.driver.Stop() })
+	fixture := &fixtureCurrentPPP{driver: driver, wire: wire, session: session, method: method, dual: dual, packets: make(map[uint16][]ppp.LCPPacket)}
+	t.Cleanup(func() { session.Attempt.Cancel() })
 	options := []byte{1, 4, 5, 220}
 	// Peer MRU stays 1500; the local proxy MRU must meet the 1492 session cap.
 	local := []byte{1, 4, 5, 212}

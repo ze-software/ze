@@ -12,6 +12,7 @@
 package pppoe
 
 import (
+	"context"
 	"log/slog"
 	"net"
 	"sync"
@@ -19,6 +20,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/l2tp"
 	"github.com/ze-software/ze/internal/component/l2tp/ppp"
+	"github.com/ze-software/ze/internal/component/l2tp/pppoe/dataplane"
 	"github.com/ze-software/ze/internal/component/l2tp/subscriber"
 	subevents "github.com/ze-software/ze/internal/component/l2tp/subscriber/events"
 	"github.com/ze-software/ze/pkg/ze"
@@ -215,4 +217,159 @@ func TestPPPoESessionUpCarriesRadiusRates(t *testing.T) {
 	if shaped.download != 20_000_000 || shaped.upload != 5_000_000 {
 		t.Fatalf("shaper got %d/%d, want 20000000/5000000", shaped.download, shaped.upload)
 	}
+}
+
+// VALIDATES: AC-22 / D-13 -- two PPPoE accesses whose Linux indexes 2 and
+// 65538 share their low 16 bits each admit a session with PPPoE session ID 7
+// on one shared PPP driver. Preparation admits both accesses, both sessions
+// come up, each reads its own RADIUS profile from the metadata store, and
+// tearing one down publishes the pool release for that session alone while
+// the other stays registered, keeps its profile and its PPP worker still
+// answers LCP.
+// PREVENTS: a key cut to PPP's 16-bit tunnel label, under which both sessions
+// share the pair (2, 7): preparation refused the higher index, the driver
+// would refuse the second session as an existing one, the second profile
+// would overwrite the first, and one teardown would release both addresses.
+// The pool consumer half is TestPoolReleasesPPPoEAddressOnSessionDown in
+// internal/component/l2tp/plugins/pool, which releases by Session.ID alone.
+func TestPPPoEIfIndexAbove16BitsKeepsDistinctSessions(t *testing.T) {
+	// 65538 = 65536 + 2: both indexes carry the PPP tunnel label 2, which the
+	// PPPKey comparison below confirms on the registered sessions.
+	const lowIndex, highIndex = 2, 65538
+	const sid = uint16(7)
+
+	lowAccess := accessConfigurationFixture(t, &accessConfigurationOwner{}, "low", "dataplane", lowIndex)
+	highAccess := accessConfigurationFixture(t, &accessConfigurationOwner{}, "high", "dataplane", highIndex)
+	backend := accessConfigurationBackend(t, func(_ context.Context, name string) (dataplane.Access, error) {
+		if name == "low" {
+			return lowAccess, nil
+		}
+		return highAccess, nil
+	})
+	prepared, err := prepareAccessConfiguration(context.Background(), backend, []InterfaceConfig{{Name: "low"}, {Name: "high"}}, nil)
+	if err != nil {
+		t.Fatalf("accesses with indexes %d and %d refused: %v", lowIndex, highIndex, err)
+	}
+	t.Cleanup(func() {
+		if err := closeAccessConfiguration(prepared.accesses, nil); err != nil {
+			t.Error(err)
+		}
+	})
+
+	bus := newRecordBus()
+	sub := &Subsystem{logger: slog.Default(), discFD: -1, bus: bus, servers: make(map[int]*InterfaceServer)}
+	for _, name := range []string{"low", "high"} {
+		srv, err := sub.newInterfaceServer(&InterfaceConfig{Name: name}, &Parameters{}, backend, prepared.accesses[name])
+		if err != nil {
+			t.Fatal(err)
+		}
+		sub.servers[srv.ifIndex] = srv
+	}
+	low, high := sub.servers[lowIndex], sub.servers[highIndex]
+	if low == nil {
+		t.Fatalf("no server holds index %d", lowIndex)
+	}
+	if high == nil {
+		t.Fatalf("no server holds index %d", highIndex)
+	}
+
+	lowID, highID := pppoeSessionID(lowIndex, sid), pppoeSessionID(highIndex, sid)
+	if lowID == highID {
+		t.Fatalf("both sessions got subscriber ID %q", lowID)
+	}
+	l2tp.StoreSessionMetadata(lowID, &l2tp.AuthMetadata{FilterID: "rate:20mbit/5mbit"})
+	l2tp.StoreSessionMetadata(highID, &l2tp.AuthMetadata{FilterID: "rate:40mbit/10mbit"})
+	t.Cleanup(func() {
+		l2tp.ClearSessionMetadata(lowID)
+		l2tp.ClearSessionMetadata(highID)
+		subscriber.DefaultRegistry.Remove(lowID)
+		subscriber.DefaultRegistry.Remove(highID)
+	})
+
+	var downs []string
+	subevents.SessionDown.Subscribe(bus, func(p *subevents.SessionDownPayload) { downs = append(downs, p.Session.ID) })
+
+	// Registered before any fixture, so every attempt is canceled before the
+	// shared driver stops.
+	driver := ppp.NewProductionDriver(slog.Default())
+	if err := driver.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(driver.Stop)
+
+	// Each session finishes coming up before the next starts: both fixtures
+	// read the shared driver's event channels.
+	bringUp := func(srv *InterfaceServer, identity string, macLow byte) *fixtureCurrentPPP {
+		t.Helper()
+		mac := net.HardwareAddr{0xaa, 0xbb, 0xcc, 0xdd, 0xee, macLow}
+		if err := srv.sessions.Add(&Session{SID: sid, MAC: mac, IfName: srv.ifName, Opened: fixtureOpened(t, identity)}); err != nil {
+			t.Fatalf("seed %s session table: %v", srv.ifName, err)
+		}
+		owner := fixtureCurrentStart(t, srv, srv.sessions.Lookup(sid), &fixtureCurrentStartConfig{method: ppp.AuthMethodNone, driver: driver})
+		owner.authenticate(t, &fixtureCurrentAuthConfig{username: ""})
+		sub.handlePPPEvent(owner.up(t))
+		return owner
+	}
+	lowOwner := bringUp(low, "ppp-low", 0x01)
+	highOwner := bringUp(high, "ppp-high", 0x02)
+
+	lowSession, ok := subscriber.DefaultRegistry.Get(lowID)
+	if !ok {
+		t.Fatalf("session %q was not registered", lowID)
+	}
+	highSession, ok := subscriber.DefaultRegistry.Get(highID)
+	if !ok {
+		t.Fatalf("session %q was not registered", highID)
+	}
+	lowLabels, lowSID := lowSession.PPPKey()
+	highLabels, highSID := highSession.PPPKey()
+	if lowLabels != highLabels || lowSID != highSID {
+		t.Fatalf("labels (%d, %d) and (%d, %d) differ, so the test proves no isolation", lowLabels, lowSID, highLabels, highSID)
+	}
+	if lowSession.AccessIfIndex != lowIndex {
+		t.Fatalf("low AccessIfIndex = %d, want %d", lowSession.AccessIfIndex, lowIndex)
+	}
+	if highSession.AccessIfIndex != highIndex {
+		t.Fatalf("high AccessIfIndex = %d, want %d", highSession.AccessIfIndex, highIndex)
+	}
+	if lowSession.DownloadRate != 20_000_000 {
+		t.Fatalf("low DownloadRate = %d, want 20000000 from its own profile", lowSession.DownloadRate)
+	}
+	if highSession.DownloadRate != 40_000_000 {
+		t.Fatalf("high DownloadRate = %d, want 40000000 from its own profile", highSession.DownloadRate)
+	}
+
+	sub.handlePPPEvent(lowOwner.down(t))
+
+	if len(downs) != 1 {
+		t.Fatalf("session-down published for %v, want only %q", downs, lowID)
+	}
+	if downs[0] != lowID {
+		t.Fatalf("session-down released %q, want %q", downs[0], lowID)
+	}
+	if _, ok := subscriber.DefaultRegistry.Get(lowID); ok {
+		t.Fatalf("session %q stayed registered after its teardown", lowID)
+	}
+	kept, ok := subscriber.DefaultRegistry.Get(highID)
+	if !ok {
+		t.Fatalf("tearing down %q removed %q", lowID, highID)
+	}
+	if kept.State != subscriber.StateActive {
+		t.Fatalf("session %q state = %q, want %q", highID, kept.State, subscriber.StateActive)
+	}
+	meta := l2tp.LoadSessionMetadata(highID)
+	if meta == nil {
+		t.Fatalf("tearing down %q dropped the profile of %q", lowID, highID)
+	}
+	if meta.FilterID != "rate:40mbit/10mbit" {
+		t.Fatalf("session %q profile Filter-Id = %q, want its own", highID, meta.FilterID)
+	}
+	if high.sessions.Lookup(sid) == nil {
+		t.Fatalf("tearing down %q removed the session row of access %q", lowID, high.ifName)
+	}
+	// The remaining session's PPP worker on the shared driver still runs:
+	// RFC 1661 Section 5.8 answers an Echo-Request in Opened with an
+	// Echo-Reply. The Magic-Number is zero because none was negotiated.
+	highOwner.send(t, ppp.ProtoLCP, ppp.LCPEchoRequest, 0x51, []byte{0, 0, 0, 0})
+	highOwner.read(t, ppp.ProtoLCP, ppp.LCPEchoReply)
 }
