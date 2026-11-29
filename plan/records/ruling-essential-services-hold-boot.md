@@ -23,6 +23,10 @@ Asked which services "the routing" covers, he answered: "FIB, RIB, IGP and BGP".
 - `plan/records/ruling-ze-always-starts.md`: "No service's configuration makes `ze start` exit" now holds for the additional services only.
 - `plan/records/ruling-optional-plugin-boot-failure.md`, choice A: "A block the config writes that fails still stops ze" is replaced by requirement 3: a written block of an additional service that fails is left out.
 
-## Open, not answered by him
+## Static routes, RPKI and the BGP filters
 
-Static routes, and the BGP plugins that decide what BGP accepts or sends (RPKI, the prefix and AS-path filters), are not named in his list.
+Asked whether static routes and the BGP plugins that decide what BGP accepts or sends are essential, he answered, as voice-transcribed: "static routes: yes - RPKI: no, BGP filtering: yes".
+
+4. Static routes are essential.
+5. The BGP filters are essential: every `filter_*` plugin under `internal/component/bgp/plugins/`. A router that starts without the policy that limits what it accepts and sends is the same exposure as one without its firewall.
+6. RPKI is additional, with its decorator (`rpki`, `rpki_decorator`): BGP runs without route origin validation until it is fixed.
