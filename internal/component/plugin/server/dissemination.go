@@ -223,8 +223,17 @@ func (s *Server) disseminationProcesses() []DisseminationProcess {
 }
 
 func (s *Server) buildDeliveryGraphForPeers(namespace string, peers []DeliveryPeer, busCfg plugin.BusConfig) (*DeliveryGraph, error) {
+	return s.disseminationGraphForPeers(namespace, peers, busCfg, false)
+}
+
+func (s *Server) disseminationGraphForPeers(namespace string, peers []DeliveryPeer, busCfg plugin.BusConfig, initialBoot bool) (*DeliveryGraph, error) {
 	if busCfg.IsEmpty() {
 		busCfg = s.BusConfig()
+	}
+	if initialBoot {
+		var held []busTagSource
+		endpoints := s.busEndpointInputs(namespace, busCfg, &held)
+		return buildDeliveryGraph(namespace, peers, busCfg, endpoints, held)
 	}
 	endpoints := s.collectBusEndpointInputs(namespace, busCfg)
 	return BuildDeliveryGraph(namespace, peers, busCfg, endpoints)

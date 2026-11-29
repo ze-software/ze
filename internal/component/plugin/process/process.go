@@ -88,6 +88,9 @@ type Process struct {
 	// RPC connection for YANG RPC protocol.
 	// Created by InitConns() from rawConn, or set directly by tests via SetConn.
 	conn *ipc.PluginConn
+	// heldBusSends belongs to this connection's early declaration until its
+	// real Stage 1 registration replaces it. Protected by mu.
+	heldBusSends []rpc.MessageSendDecl
 
 	running atomic.Bool
 
@@ -292,6 +295,45 @@ func (p *Process) Registration() *plugin.PluginRegistration {
 	return p.registration.Load()
 }
 
+// HoldBusSendSchemas takes ownership of the early declaration's detached
+// sender schemas. Boot uses them to validate tag spellings before this
+// process's startup tier; they grant no sends or receptions.
+func (p *Process) HoldBusSendSchemas(conn *ipc.PluginConn, sends []rpc.MessageSendDecl) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.conn != conn {
+		return
+	}
+	if reg := p.registration.Load(); reg != nil && reg.Done {
+		return
+	}
+	p.heldBusSends = sends
+}
+
+// BootBusRegistration snapshots the live registration and any still-held
+// schema together, so a concurrent Stage 1 publication leaves no gap.
+func (p *Process) BootBusRegistration() (*plugin.PluginRegistration, []rpc.MessageSendDecl) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	reg := p.registration.Load()
+	if len(p.heldBusSends) == 0 {
+		return reg, nil
+	}
+	if p.StartupError() != nil {
+		return reg, nil
+	}
+	if p.ctx != nil && p.ctx.Err() != nil {
+		return reg, nil
+	}
+	if p.conn == nil {
+		return reg, nil
+	}
+	if p.conn.Err() != nil {
+		return reg, nil
+	}
+	return reg, p.heldBusSends
+}
+
 // Capabilities returns the plugin capability declarations (Stage 3).
 func (p *Process) Capabilities() *plugin.PluginCapabilities {
 	return p.capabilities
@@ -315,6 +357,9 @@ func (p *Process) Conn() *ipc.PluginConn {
 func (p *Process) SetConn(conn *ipc.PluginConn) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	if p.conn != conn {
+		p.heldBusSends = nil
+	}
 	p.conn = conn
 }
 
@@ -381,6 +426,7 @@ func (p *Process) InitConns() error {
 
 	rpcConn := rpc.NewConn(raw, raw)
 	mux := rpc.NewMuxConn(rpcConn)
+	p.heldBusSends = nil
 	p.conn = ipc.NewMuxPluginConn(mux)
 	return nil
 }
@@ -535,7 +581,10 @@ func (p *Process) SetIndex(i int) {
 // initializing reg before publication and must not mutate it while readers may
 // use it. Passing nil clears the record.
 func (p *Process) SetRegistration(reg *plugin.PluginRegistration) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
 	p.registration.Store(reg)
+	p.heldBusSends = nil
 }
 
 // SetCapabilities sets the plugin capability declarations (Stage 3).

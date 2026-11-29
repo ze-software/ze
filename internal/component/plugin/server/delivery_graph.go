@@ -162,6 +162,13 @@ func BuildDeliveryGraph(
 	busCfg plugin.BusConfig,
 	extraEndpoints []BusParticipantInput,
 ) (*DeliveryGraph, error) {
+	return buildDeliveryGraph(namespace, peers, busCfg, extraEndpoints, nil)
+}
+
+func buildDeliveryGraph(
+	namespace string, peers []DeliveryPeer, busCfg plugin.BusConfig, extraEndpoints []BusParticipantInput,
+	held []busTagSource,
+) (*DeliveryGraph, error) {
 	defaultSends, defaultReceives := defaultNamespaceDeclarations(namespace)
 	inputs := make([]BusParticipantInput, 0, len(peers)+len(extraEndpoints))
 	seenPaths := make(map[string]bool, len(peers)+len(extraEndpoints))
@@ -269,7 +276,7 @@ func BuildDeliveryGraph(
 		inputs = append(inputs, cInput)
 	}
 
-	compiled, err := CompileBus(NewTagInterner(), inputs)
+	compiled, err := compileBus(NewTagInterner(), inputs, held)
 	if err != nil {
 		return nil, err
 	}
@@ -1629,6 +1636,12 @@ func isIgnorableParticipantFilterError(err error) bool {
 // collectBusEndpointInputs collects BusParticipantInput entries for all active
 // processes, configured endpoints, and bus > endpoint entries known to s.
 func (s *Server) collectBusEndpointInputs(namespace string, busCfg plugin.BusConfig) []BusParticipantInput {
+	return s.busEndpointInputs(namespace, busCfg, nil)
+}
+
+// bootSchemas is supplied only by Stage 1 validation of the initial config.
+// Read it alongside the live registration for each current process lifetime.
+func (s *Server) busEndpointInputs(namespace string, busCfg plugin.BusConfig, bootSchemas *[]busTagSource) []BusParticipantInput {
 	seen := make(map[string]bool)
 	var out []BusParticipantInput
 	cfgTree := s.currentBusConfigTree()
@@ -1711,7 +1724,15 @@ func (s *Server) collectBusEndpointInputs(namespace string, busCfg plugin.BusCon
 
 	if pm := s.procManager.Load(); pm != nil {
 		for _, proc := range pm.AllProcesses() {
-			addEndpoint(proc.Name(), proc.RegistrationName(), proc.Registration())
+			if bootSchemas == nil {
+				addEndpoint(proc.Name(), proc.RegistrationName(), proc.Registration())
+				continue
+			}
+			reg, held := proc.BootBusRegistration()
+			if len(held) != 0 {
+				*bootSchemas = append(*bootSchemas, busTagSource{path: plugin.EndpointPath(proc.Name()), sends: held})
+			}
+			addEndpoint(proc.Name(), proc.RegistrationName(), reg)
 		}
 	}
 

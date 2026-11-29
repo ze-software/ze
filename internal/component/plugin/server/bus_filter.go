@@ -350,6 +350,10 @@ type CompiledBus struct {
 // block, inherited parent bus blocks, and central bus-side block into one
 // immutable CompiledBus snapshot.
 func CompileBus(interner *TagInterner, participants []BusParticipantInput) (*CompiledBus, error) {
+	return compileBus(interner, participants, nil)
+}
+
+func compileBus(interner *TagInterner, participants []BusParticipantInput, held []busTagSource) (*CompiledBus, error) {
 	if interner == nil {
 		interner = NewTagInterner()
 	}
@@ -421,7 +425,7 @@ func CompileBus(interner *TagInterner, participants []BusParticipantInput) (*Com
 
 	// Build message tag catalog and sender existence set from events registry
 	// and all participants' declared sends ("Sends before receptions").
-	msgTagDefs, hasSenderForMsg := buildMessageTagCatalog(sorted)
+	msgTagDefs, hasSenderForMsg := buildMessageTagCatalog(sorted, held)
 
 	// Step 1: Resolve same-rank blocks for every participant (Refusal 6).
 	selfLayers := make([][]busRankLayer, len(sorted))
@@ -779,7 +783,14 @@ type resolvedTagSet struct {
 	origins map[string]BusRuleOrigin
 }
 
-func buildMessageTagCatalog(participants []BusParticipantInput) (map[string]map[string][]string, map[string]bool) {
+// busTagSource carries a declaration's tag vocabulary only. Its path gives
+// held and live declarations the same ordering as the final participant list.
+type busTagSource struct {
+	path  string
+	sends []rpc.MessageSendDecl
+}
+
+func buildMessageTagCatalog(participants []BusParticipantInput, held []busTagSource) (map[string]map[string][]string, map[string]bool) {
 	tagDefs := make(map[string]map[string][]string)
 	hasSender := make(map[string]bool)
 	// Engine-emitted lifecycle signals have no participant SendDecl, yet are
@@ -795,11 +806,9 @@ func buildMessageTagCatalog(participants []BusParticipantInput) (map[string]map[
 		tagDefs[full] = m
 	}
 
-	for i := range participants {
-		p := &participants[i]
-		for j := range p.Sends {
-			send := &p.Sends[j]
-			hasSender[send.Message] = true
+	addTags := func(sends []rpc.MessageSendDecl) {
+		for i := range sends {
+			send := &sends[i]
 			m, ok := tagDefs[send.Message]
 			if !ok {
 				m = make(map[string][]string, len(send.Tags))
@@ -811,6 +820,23 @@ func buildMessageTagCatalog(participants []BusParticipantInput) (map[string]map[
 				}
 			}
 		}
+	}
+	// Both lists are read in canonical path order. Held schemas can fill
+	// the tag catalog but never enter the sender set or the graph.
+	slices.SortFunc(held, func(a, b busTagSource) int { return strings.Compare(a.path, b.path) })
+	for i := range participants {
+		for len(held) > 0 && held[0].path < participants[i].Path {
+			addTags(held[0].sends)
+			held = held[1:]
+		}
+		sends := participants[i].Sends
+		for j := range sends {
+			hasSender[sends[j].Message] = true
+		}
+		addTags(sends)
+	}
+	for _, source := range held {
+		addTags(source.sends)
 	}
 	return tagDefs, hasSender
 }

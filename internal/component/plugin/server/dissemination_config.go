@@ -113,7 +113,7 @@ func (s *Server) validateDisseminationForProcess(proc *process.Process) error {
 	}
 	slices.Sort(namespaces)
 	for _, ns := range namespaces {
-		graph, err := s.buildDeliveryGraphForPeers(ns, selected.dissemination.peersByNS[ns], selected.dissemination.busCfg)
+		graph, err := s.disseminationGraphForPeers(ns, selected.dissemination.peersByNS[ns], selected.dissemination.busCfg, selected.initialBoot)
 		if err != nil {
 			return err
 		}

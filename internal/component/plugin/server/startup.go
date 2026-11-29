@@ -529,7 +529,9 @@ func (s *Server) startupComplete() bool {
 // Async handlers (handleSingleProcessCommandsRPC) start only after ALL tiers
 // complete, because they read from the same connections used during startup.
 func (s *Server) runPluginPhase(plugins []plugin.PluginConfig) error {
-	return s.runPluginPhaseWithin(s.ctx, plugins, s.currentConfigureConfig())
+	selected := s.currentConfigureConfig()
+	selected.initialBoot = true
+	return s.runPluginPhaseWithin(s.ctx, plugins, selected)
 }
 
 // runPluginPhaseWithin runs one startup phase whose handshakes end when ctx

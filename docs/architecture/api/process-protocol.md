@@ -164,9 +164,16 @@ The query-mode declaration carries these values and Claims too.
 Each Configure attempt captures the candidate’s resolved peer populations and
 central bus configuration before acquiring the lifecycle lock. When a process
 supplies its Stage 1 declaration, the server compiles the candidate graph with
-the available declarations and validates its grants. This check publishes no
+the available declarations and validates its grants. During initial startup,
+the compiler can check a receiver's tag names and values against declarations
+already read from connected external senders waiting for their startup tier.
+Only the live Stage 1 registration of such an external sender supplies its delivery grants. A
+replacement process must supply its own declaration. This check publishes no
 delivery. A declared namespace without a configuration resolver refuses the attempt. A restart outside a Configure attempt is checked on the running graph.
 <!-- source: internal/component/plugin/server/dissemination_config.go -- RegisterDisseminationConfigResolver, captureCandidateDissemination, validateDisseminationForProcess -->
+<!-- source: internal/component/plugin/server/early_stage1.go -- readEarlyDeclaration -->
+<!-- source: internal/component/plugin/process/process.go -- BootBusRegistration -->
+<!-- source: internal/component/plugin/server/bus_filter.go -- buildMessageTagCatalog -->
 <!-- source: internal/component/bgp/config/dissemination_config.go -- peerSettingsFromTree, disseminationPeersFromTree -->
 
 Before the first peer starts, the BGP reactor rebuilds its configuration once

@@ -23,6 +23,7 @@ type removalRecoveryContextKey struct{}
 // A selected candidate does not acquire recovery's fatal-policy exemption.
 type configureConfig struct {
 	tree          map[string]any
+	initialBoot   bool // Only startup phases share declarations held before this config was parsed.
 	recovering    bool
 	dissemination *candidateDisseminationScope
 }

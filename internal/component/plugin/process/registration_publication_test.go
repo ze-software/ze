@@ -2,9 +2,13 @@
 package process
 
 import (
+	"net"
 	"testing"
 
+	"github.com/stretchr/testify/require"
+
 	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
 // TestProcessRegistrationPublishesCompleteRecords races a bounded publisher
@@ -41,6 +45,40 @@ func TestProcessRegistrationPublishesCompleteRecords(t *testing.T) {
 		}
 	}
 	<-done
+}
+
+// TestHeldBusSchemaFollowsConnection checks both InitConns paths and delayed
+// publication from an old connection. A completed Stage 1 owns even an empty
+// declaration on the same connection.
+func TestHeldBusSchemaFollowsConnection(t *testing.T) {
+	p := NewProcess(plugin.PluginConfig{Name: "held"})
+	attach := func() {
+		local, remote := net.Pipe()
+		t.Cleanup(func() { _ = remote.Close() })
+		p.rawConn = local
+		require.NoError(t, p.InitConns())
+		conn := p.Conn()
+		t.Cleanup(func() { _ = conn.Close() })
+	}
+	attach()
+	first := p.Conn()
+	sends := []rpc.MessageSendDecl{{Message: "held:route", Tags: []rpc.MessageTagDecl{{Name: "source"}}}}
+	p.HoldBusSendSchemas(first, sends)
+	require.NoError(t, p.InitConns())
+	_, held := p.BootBusRegistration()
+	require.Equal(t, sends, held, "initializing an existing connection preserves its own schema")
+	attach()
+	p.HoldBusSendSchemas(first, sends)
+	_, held = p.BootBusRegistration()
+	require.Empty(t, held, "neither the original hold nor its delayed read belongs to the replacement")
+	second := p.Conn()
+	p.HoldBusSendSchemas(second, sends)
+	live := &plugin.PluginRegistration{Done: true}
+	p.SetRegistration(live)
+	p.HoldBusSendSchemas(second, sends)
+	reg, held := p.BootBusRegistration()
+	require.Same(t, live, reg)
+	require.Empty(t, held, "publication retires the hold even if the live declaration has no sends")
 }
 
 // TestProcessRegistrationPreservesAbsence checks the zero value, constructor

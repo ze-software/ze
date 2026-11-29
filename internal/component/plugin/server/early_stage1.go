@@ -200,6 +200,7 @@ func readEarlyDeclaration(ctx context.Context, proc *process.Process, deadline t
 		}
 		return rpc.DeclareRegistrationInput{}, true, unreadableDeclarationRefusal(cfg, "its declaration is not valid JSON", decodeErr)
 	}
+	proc.HoldBusSendSchemas(conn, cloneMessageSendDecls(decoded.Sends))
 	return decoded, true, nil
 }
 
