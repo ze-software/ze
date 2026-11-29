@@ -45,6 +45,14 @@ rule: it goes in the spec or commit it applies to.
   capabilities it implements. A missing RFC feature may wait until after the
   first release, and a partial implementation is never announced as full
   support.
+- At boot, the services a router cannot run safely without must run: the
+  interfaces, the firewall, the FIB, the RIB, the IGPs (OSPF, IS-IS) and
+  BGP. When one of them fails at boot, ze does not start in service. Every
+  other service is additional: when it fails at boot it is left out, ze
+  starts without it, and the log and `ze doctor` report it with its fix,
+  so the engineer can reach the box and correct it. Whether a service is
+  essential follows from what it is, never from whether the config names
+  it, and each plugin declares it in its own registration.
 - Production is Linux. A check, test or defect that exists only on macOS
   waits until after the first release.
 - A logic bug or misbehaviour is fixed, never put to Thomas as a question.
