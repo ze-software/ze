@@ -356,7 +356,7 @@ func lcpNetnsResolves(name string) (bool, error) {
 // So netns=host makes VPP open /var/run/netns/host rather than stay in its own
 // namespace, and these markers are not the escape hatch they look like. Verified
 // in VPP's C sources, not in the generated binapi stub, which documents only that
-// the field exists; recorded as A-13 in plan/spec-bgp-netns.md.
+// the field exists.
 //
 // Two callers, two questions. lcpPairNetns (lcp.go) asks this one, "is this one
 // of ze's markers", to decide whether to send an empty per-pair netns field.

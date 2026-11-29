@@ -117,7 +117,7 @@ func (b *vppBackendImpl) lcpItfPair(add bool, idx interface_types.InterfaceIndex
 // /var/run/netns/<name> (third_party/vpp-linux-cp/src/lcp.c). So the markers
 // do not put the TAP where ze
 // runs: netns=host asks VPP for a namespace literally called host. The mapping is
-// left as-is here (A-13 in plan/spec-bgp-netns.md, which owns the fix); doctor
+// left as-is here, and doctor
 // now warns on a marker instead of passing it in silence (doctor.go,
 // lcpNetnsMarkerDiagnostic).
 func lcpPairNetns(configured string) string {

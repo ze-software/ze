@@ -7,12 +7,12 @@
 | Priority | P1 |
 | Release reason | Four BMP Peer Down and Route Monitoring residuals still misreport BGP sessions to a monitoring collector (missing PDU without `notification` grant, local Event 18 closes including write-budget expiry reported as remote TCP failure, Route Monitoring sent for unannounced peers, and missing `pmacct` Peer Down reason interop). |
 | RFC gaps | RFC7854-x-10, RFC7854-4.9-1 |
-| Depends | - (sFlow D2 split to `plan/release/fixes/spec-sflow-export-rfc-defects.md`; RFC 7854 Section 3.3 landed in `dce906c381`; `spec-bgp-rs-replacement-on-withdrawal` closed in `f1d0477b3d`; D1 core landed in `4ef90497c6`, `ecba2d9147`, `b3dc0806e5`) |
+| Depends | - (sFlow D2 split to `spec-sflow-export-rfc-defects` (closed in 2d509d3946); RFC 7854 Section 3.3 landed in `dce906c381`; `spec-bgp-rs-replacement-on-withdrawal` closed in `f1d0477b3d`; D1 core landed in `4ef90497c6`, `ecba2d9147`, `b3dc0806e5`) |
 | Phase | - |
 | Handoff | - |
 | Updated | 2026-11-26 |
 
-Scope is protocol: this spec keeps its original filename so existing citations in `plan/release/fixes/spec-bmp-late-attach-and-forked.md`, `plan/release/fixes/spec-bmp-locrib-dump-end-of-rib-before-routes.md`, `plan/journal/`, and `plan/records/` stay valid. Its sFlow v5 half (D2, `SFLOW-V5-x-11`, and the two multi-homed agent-address `.ci` tests) was split into `plan/release/fixes/spec-sflow-export-rfc-defects.md` so the flow-export/system-plugins door and the BGP/BMP doors are owned separately (`ai/META-DECISIONS.md`).
+Scope is protocol: this spec keeps its original filename so existing citations in `plan/release/fixes/spec-bmp-late-attach-and-forked.md`, `plan/release/fixes/spec-bmp-locrib-dump-end-of-rib-before-routes.md`, `plan/journal/`, and `plan/records/` stay valid. Its sFlow v5 half (D2, `SFLOW-V5-x-11`, and the two multi-homed agent-address `.ci` tests) was split into `spec-sflow-export-rfc-defects` (closed in 2d509d3946) so the flow-export/system-plugins door and the BGP/BMP doors are owned separately (`ai/META-DECISIONS.md`).
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
@@ -321,7 +321,7 @@ Goal:
 |----------|--------|
 | What breaks if this is wrong? | A BMP collector misattributes why a BGP session closed (local vs remote, or reason 2 instead of 1/3 when `notification` grant is absent) or receives Route Monitoring for an unannounced peer. BGP routing and Graceful Restart retention are unaffected. |
 | How is it reverted? | Single commit revert per phase (reactor close classification, BMP cache removal + Peer Up gate, interop scenario). |
-| Who else touches this path? | `plan/release/fixes/spec-bmp-late-attach-and-forked.md` shares `bmp_events.go` (`recordPeerUp`) and forked `bgp-bmp` delivery; keeping the closing NOTIFICATION on both `StructuredEvent` and JSON/text state events ensures forked `bgp-bmp` works cleanly when that spec lands. `plan/release/fixes/spec-bmp-locrib-dump-end-of-rib-before-routes.md` edits `bmp_locrib.go`, disjoint from `peerDownFor` and `handleSenderUpdate`. `plan/release/fixes/spec-sflow-export-rfc-defects.md` owns the split sFlow D2 work. |
+| Who else touches this path? | `plan/release/fixes/spec-bmp-late-attach-and-forked.md` shares `bmp_events.go` (`recordPeerUp`) and forked `bgp-bmp` delivery; keeping the closing NOTIFICATION on both `StructuredEvent` and JSON/text state events ensures forked `bgp-bmp` works cleanly when that spec lands. `plan/release/fixes/spec-bmp-locrib-dump-end-of-rib-before-routes.md` edits `bmp_locrib.go`, disjoint from `peerDownFor` and `handleSenderUpdate`. `spec-sflow-export-rfc-defects` (closed in 2d509d3946) owns the split sFlow D2 work. |
 
 ## Wiring Test (MANDATORY -- NOT deferrable)
 
@@ -573,7 +573,7 @@ none
 | 3 fix attempts failed | STOP. Report all 3 approaches. Ask the user |
 
 ## Design Insights
-- Separating the sFlow D2 work into `plan/release/fixes/spec-sflow-export-rfc-defects.md` keeps each spec scoped to one subsystem family while keeping the existing BMP spec filename intact for all incoming citations.
+- Separating the sFlow D2 work into `spec-sflow-export-rfc-defects` (closed in 2d509d3946) keeps each spec scoped to one subsystem family while keeping the existing BMP spec filename intact for all incoming citations.
 - Carrying `CloseNotificationBody` on `Session` -> `PeerInfo` -> `StructuredEvent` (and optional `data` hex on JSON/text) builds directly on `4ef90497c6` and `b3dc0806e5`, eliminates `BMPPlugin.notifyCache`, and makes forked `bgp-bmp` (`spec-bmp-late-attach-and-forked.md`) receive the same closing PDU over JSON without a second mechanism.
 
 ## Owned journal rows
@@ -593,7 +593,7 @@ none
 ## Known Limitations
 - Late-attached `bgp-bmp` (a peer Established before `bgp-bmp` saw its OPEN exchange) and forked `bgp-bmp` (`OnEvent` JSON rail) are owned by `plan/release/fixes/spec-bmp-late-attach-and-forked.md`.
 - Loc-RIB End-of-RIB ordering is owned by `plan/release/fixes/spec-bmp-locrib-dump-end-of-rib-before-routes.md`.
-- sFlow v5 `sample_pool` wrap (D2) and the two multi-homed sFlow agent-address `.ci` tests are owned by `plan/release/fixes/spec-sflow-export-rfc-defects.md`.
+- sFlow v5 `sample_pool` wrap (D2) and the two multi-homed sFlow agent-address `.ci` tests are owned by `spec-sflow-export-rfc-defects` (closed in 2d509d3946).
 
 ## RFC Documentation (Scope: protocol)
 
@@ -630,7 +630,7 @@ Add `// RFC 7854 Section 4.9: "<quoted sentence>"` above `isLocalEvent18Cause` i
 - [ ] Architectural Verification table filled, including registration over hardcoding
 - [ ] Critical Review passes, and `ai/rules/quality.md` is satisfied
 - [ ] Every A-N confirmed or broken, none `unvalidated`
-- [ ] Reciprocal split item (sFlow D2) named in `plan/release/fixes/spec-sflow-export-rfc-defects.md`
+- [ ] Reciprocal split item (sFlow D2) named in `spec-sflow-export-rfc-defects` (closed in 2d509d3946)
 
 ### TDD
 - [ ] Tests written

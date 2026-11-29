@@ -7,7 +7,7 @@
 | Priority | P3 |
 | Release reason | Post-release by Thomas's decision (umbrella Task). No shipped surface maps a token to a Ze identity today, so nothing shipped is fail-open without it |
 | RFC gaps | - |
-| Depends | `plan/post-release/features/spec-oauth-login-1-token-verifier.md`, `plan/release/fixes/spec-login-service-authorisation.md` |
+| Depends | `plan/post-release/features/spec-oauth-login-1-token-verifier.md`, `spec-login-service-authorisation` (closed in cb680096c3) |
 | Phase | - |
 | Handoff | - |
 | Updated | 2026-11-08 |
@@ -54,7 +54,7 @@ through the surface children.
 - [ ] `docs/architecture/api/architecture.md`, "Identity and Authorization" - REST and gRPC auth precedence, reload staging
   → Constraint: identity is injected by the transport and is never accepted from the client payload
 - [ ] `ai/digests/aaa-auth.md` - how a login reaches the chain and RBAC
-- [ ] `plan/release/fixes/spec-login-service-authorisation.md` - the named set of doors an account may use
+- [ ] `spec-login-service-authorisation` (closed in cb680096c3) - the named set of doors an account may use
 
 **Key insights:**
 - `aaa.AuthorizerForResult` already binds a non-local result to its own profile list and strips the reserved recovery profile, and `resultAuthorizingAuthenticator` refuses a reserved username. A token result passes through the same two guards.
@@ -82,7 +82,7 @@ through the surface children.
 | Accepted local identity generation | `cmd/ze/hub/aaa_lifecycle.go` `newAcceptedLocalIdentity`; `internal/component/aaa/login_profiles.go` `WithProfileAuthorizer` | One generation of users and profiles for REST and gRPC, swapped atomically on reload | Extends: a token subject resolves to a user of the same generation, and the claim rules are part of it |
 | Backend-granted profiles | `internal/component/aaa/types.go` `AuthResult.Profiles`, `Source`; `tacacs/authenticator.go` | A remote backend grants profiles to a user with no local account | Extends: a claim-to-profile rule grants profiles the same way, with its own `Source` |
 | Result-bound authorization | `internal/component/aaa/login_profiles.go` `AuthorizerForResult` | Binds a non-local result's profiles; strips the recovery profile | Extends: a token result uses it unchanged |
-| Login-service authorisation | `plan/release/fixes/spec-login-service-authorisation.md` | A named set of doors an account may use | Extends: an OAuth login is a door; a user may be allowed it or not |
+| Login-service authorisation | `spec-login-service-authorisation` (closed in cb680096c3) | A named set of doors an account may use | Extends: an OAuth login is a door; a user may be allowed it or not |
 | Web session revocation | `internal/component/web/auth.go` `createSession`, `validateToken`, `LocalAnchored` | Removing a local user drops that user's sessions | Extends: a token-mapped local user is revoked the same way (AC-2) |
 | Audit | `internal/core/audit` `Recorder` | Every surface records logins and commands | Extends: the audit record names the user and the OAuth door |
 | Chain authenticator | `internal/component/aaa/types.go` `ChainAuthenticator` | Password logins walk TACACS+, RADIUS, local | Does not apply: a token is never a password and never enters the chain, so it never reaches a TACACS+ or RADIUS server |

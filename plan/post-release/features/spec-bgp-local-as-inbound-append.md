@@ -6,7 +6,7 @@
 | Priority | P3 |
 | Release reason | The ASN-migration recipe remains owner-deferred; safeguards for existing import-policy combinations have a separate release-fix owner. |
 | Scope | protocol |
-| Depends | plan/release/fixes/spec-bgp-import-prepend-guards.md (safeguards before recipe publication); spec-bgp-local-as-options closed 2026-10-09 |
+| Depends | `spec-bgp-import-prepend-guards` (closed in 7bc884ba96) (safeguards before recipe publication); spec-bgp-local-as-options closed 2026-10-09 |
 | Phase | - |
 | Handoff | - |
 | Updated | 2026-09-19 |
@@ -22,7 +22,7 @@ so their implementation and proof have a release owner.
 
 | Original obligation | Owning spec |
 |---------------------|-------------|
-| AC-3/4; config-load refusals for import `as-path-prepend` with `rs-client` or `local-options no-prepend`; implementation Phase 3 | `plan/release/fixes/spec-bgp-import-prepend-guards.md` |
+| AC-3/4; config-load refusals for import `as-path-prepend` with `rs-client` or `local-options no-prepend`; implementation Phase 3 | `spec-bgp-import-prepend-guards` (closed in 7bc884ba96) |
 | Refusal unit tests, route-server functional proof/user story 3, A-1/A-3, R-4/R-6, config-entry fail-closed review, and guard-specific error/help/config documentation | Release-fix sibling |
 | AC-1/2/5/6/7/8; recipe, existing-width regression proof, unchanged outbound behavior, remaining user stories, FRR interop, Phases 1/2/5 and recipe publication in Phase 4 | This spec |
 | Remaining assumptions/risks, numeric boundaries, recipe and width-rule documentation, discovery/comparison and schema descriptions explaining the migration recipe | This spec |

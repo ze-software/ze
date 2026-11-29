@@ -24,7 +24,7 @@ Recovery after compaction: `.claude/rules/post-compaction.md`.
 
 - **2026-07-16 pre-code audit:** Proved the original `prefixCounts` wire-event tally drifted upward under BGP implicit withdrawal (re-announcement) and could not be exposed directly as a pre-policy received count. Also established that `Peer` already uses lock-free atomics (`peer_stats.go`) for `reactorAPIAdapter.Peers()`. Two findings from that audit are now retired in HEAD: `session.go` fixed the stale `prefixCounts` initialization comment (old F-2), and `forEachPrefixEntry` (`session_prefix.go`) now uses registered `nlrisplit.Get` / `nlrisplit.GetWithdraw` framing for every family with no CIDR approximation (old R-3).
 - **2026-08-07 / 2026-08-08 `count offered|installed` landing:** Thomas ruled that prefix-limit counting mode is an operator choice per family (`prefix { count offered|installed; }` in `internal/component/bgp/yang/ze-bgp-conf.yang`, default `offered`). `count installed` landed in `session_prefix.go` with per-family NLRI identity sets (`prefixCounts.sets`, keyed by registered `nlrisplit.GetPrefixKey` with ADD-PATH Path ID and RFC 8277 label-independent identity) and all-or-nothing refusal rollback (`rollbackPrefixSets`, `restoreInstalledPrefixCounts`).
-- **2026-11-24 owner split:** Thomas split enforcement metric count-mode labels (old AC-5) into `plan/release/fixes/spec-bgp-prefix-count-mode-metric.md` and settled this spec's memory and source contract: pay zero default per-peer pre-policy NLRI-key RAM, and populate pre-policy `routes-received` only when identity tracking is enabled via `count installed` (or post-release `plan/post-release/features/spec-bgp-filtered-route-storage.md`).
+- **2026-11-24 owner split:** Thomas split enforcement metric count-mode labels (old AC-5) into `spec-bgp-prefix-count-mode-metric` (closed in 01a6202f22) and settled this spec's memory and source contract: pay zero default per-peer pre-policy NLRI-key RAM, and populate pre-policy `routes-received` only when identity tracking is enabled via `count installed` (or post-release `plan/post-release/features/spec-bgp-filtered-route-storage.md`).
 
 ## Task
 
@@ -39,7 +39,7 @@ Goal:
 4. Keep `transformProtocols` (`lg/handler_api.go`) mapping `routes_received` from `routes-received` and `routes_imported` from `routes-accepted`, and tighten `routeCountsAvailable` to verify both `routes-received` and `routes-accepted` are numeric so a `count installed` peer without `bgp-rib` never misreports placeholder zeros as available.
 5. Update `docs/architecture/api/birdwatcher-compat.md` (Section 3.2, Section 7.3, and Section 8), `docs/guide/command-reference.md`, and `docs/guide/looking-glass.md` to document the opt-in pre-policy semantics and `routes-received-source`.
 
-Enforcement metric count-mode labels (former AC-5) were split to `plan/release/fixes/spec-bgp-prefix-count-mode-metric.md`. Retained import-filtered route storage remains post-release in `plan/post-release/features/spec-bgp-filtered-route-storage.md`, which may later also feed pre-policy counts when `keep-filtered` is enabled.
+Enforcement metric count-mode labels (former AC-5) were split to `spec-bgp-prefix-count-mode-metric` (closed in 01a6202f22). Retained import-filtered route storage remains post-release in `plan/post-release/features/spec-bgp-filtered-route-storage.md`, which may later also feed pre-policy counts when `keep-filtered` is enabled.
 
 ## Required Reading
 
@@ -247,7 +247,7 @@ Enforcement metric count-mode labels (former AC-5) were split to `plan/release/f
 |----------|--------|
 | What breaks if this is wrong? | Wrong `routes-received` count or data race on `show bgp` for `count installed` peers; default `count offered` peers are untouched |
 | How is it reverted? | Single commit revert; additive `PeerInfo` field and summary key require no config migration |
-| Who else touches this path? | `plan/release/fixes/spec-bgp-prefix-count-mode-metric.md` edits `session_prefix.go`, `peer.go`, `peer_run.go`, and `peer_removal.go` on disjoint metric code; `plan/post-release/features/spec-bgp-filtered-route-storage.md` will later touch `summary.go` for `routes-filtered` |
+| Who else touches this path? | `spec-bgp-prefix-count-mode-metric` (closed in 01a6202f22) edits `session_prefix.go`, `peer.go`, `peer_run.go`, and `peer_removal.go` on disjoint metric code; `plan/post-release/features/spec-bgp-filtered-route-storage.md` will later touch `summary.go` for `routes-filtered` |
 
 ## Wiring Test (MANDATORY -- NOT deferrable)
 
@@ -335,7 +335,7 @@ Enforcement metric count-mode labels (former AC-5) were split to `plan/release/f
 | Env var registration | No | No env var added |
 | Doctor check for runtime dependencies | No | No new runtime dependency |
 | Doctor code per problem class | No | No new refusal, warning, or error log class |
-| Prometheus counters/metrics | No | Split to `plan/release/fixes/spec-bgp-prefix-count-mode-metric.md` per 2026-11-24 owner ruling |
+| Prometheus counters/metrics | No | Split to `spec-bgp-prefix-count-mode-metric` (closed in 01a6202f22) per 2026-11-24 owner ruling |
 | BGP family surface (new SAFI / capability / attribute) | No | Uses existing `nlrisplit.GetPrefixKey` across all registered families |
 
 ### Documentation Update Checklist (BLOCKING)
@@ -354,7 +354,7 @@ Enforcement metric count-mode labels (former AC-5) were split to `plan/release/f
 | 11 | Affects daemon comparison? | No | No daemon comparison table change |
 | 12 | Internal architecture changed? | Yes | `docs/architecture/api/birdwatcher-compat.md` (Section 3.2, Section 7.3, and Section 8); verified other anchored architecture pages remain accurate via `./le spec citation anchors` |
 | 13 | Route metadata keys added/changed? | No | `routes-received-source` is a `show bgp` peer-summary row key, not a per-UPDATE `RawMessage.Meta` key (`docs/architecture/meta/README.md` unaffected) |
-| 14 | Prometheus counters added/changed? | No | Split to `plan/release/fixes/spec-bgp-prefix-count-mode-metric.md` |
+| 14 | Prometheus counters added/changed? | No | Split to `spec-bgp-prefix-count-mode-metric` (closed in 01a6202f22) |
 | 15 | Registered plugin, event type, send type, command, capability, or inventory changed? | No | No inventory change |
 | 16 | Any changed source file referenced by existing doc source anchors? | Yes | Checked via `./le spec citation anchors spec plan/release/fixes/spec-bgp-per-peer-received-counter.md`; `docs/architecture/api/birdwatcher-compat.md` is updated. Declared design docs `docs/architecture/core-design.md`, `docs/architecture/api/commands.md`, `docs/architecture/api/process-protocol.md`, and `docs/architecture/web-interface.md` are unaffected because lock-free `PrePolicyReceived` publication and additive `routes-received-source` preserve their existing reactor, command, protocol, and LG-isolation designs. |
 | 17 | Existing docs show config/CLI/API examples for this area? | Yes | `docs/guide/command-reference.md` and `docs/guide/looking-glass.md` |
@@ -453,7 +453,7 @@ none
 
 | Item | Owning spec |
 |------|-------------|
-| Former AC-5: count-mode (`offered`/`installed`) labels on `ze_bgp_prefix_count`, `ze_bgp_prefix_ratio`, `ze_bgp_prefix_warning_exceeded`, `ze_bgp_prefix_maximum_exceeded_total` and obsolete-series cleanup | `plan/release/fixes/spec-bgp-prefix-count-mode-metric.md` |
+| Former AC-5: count-mode (`offered`/`installed`) labels on `ze_bgp_prefix_count`, `ze_bgp_prefix_ratio`, `ze_bgp_prefix_warning_exceeded`, `ze_bgp_prefix_maximum_exceeded_total` and obsolete-series cleanup | `spec-bgp-prefix-count-mode-metric` (closed in 01a6202f22) |
 | Retained import-filtered route storage (`keep-filtered`, real `routes_filtered`, and alternative pre-policy tracking without `count installed`) | `plan/post-release/features/spec-bgp-filtered-route-storage.md` |
 
 ## Key Design Decisions

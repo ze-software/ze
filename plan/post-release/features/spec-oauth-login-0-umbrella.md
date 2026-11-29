@@ -7,7 +7,7 @@
 | Priority | P3 |
 | Release reason | Thomas, 2026-11-08: "we should allow oauth for login, but after release". A new way to log in to management surfaces that already authenticate; no shipped surface is fail-open without it, so it is post-release feature work |
 | RFC gaps | - |
-| Depends | `plan/release/fixes/spec-login-identity-for-looking-glass-and-gnmi.md`, `plan/release/fixes/spec-login-service-authorisation.md` |
+| Depends | `plan/release/fixes/spec-login-identity-for-looking-glass-and-gnmi.md`, `spec-login-service-authorisation` (closed in cb680096c3) |
 | Phase | umbrella: six children, all skeletons |
 | Handoff | - |
 | Updated | 2026-11-08 |
@@ -155,7 +155,7 @@ falls into:
 | AAA bundle and accepted identity generation | `internal/component/aaa` `AuthResult`, `WithProfileAuthorizer`; `cmd/ze/hub/aaa_lifecycle.go` `newAcceptedLocalIdentity` | One generation of users and profiles for every credential surface, swapped atomically on reload | does not apply at umbrella level: child 2 extends it with token identity |
 | Authorization profiles | `internal/component/authz` | Command authorization by profile | does not apply at umbrella level: child 2 maps claims to these profiles; no new authorization model |
 | API authentication seam | `internal/component/api/types.go` `Authentication`; `cmd/ze/hub/aaa_lifecycle.go` `liveAcceptedAPIAuthentication` | One per-generation authenticate function REST and gRPC call with the `Authorization` value | does not apply at umbrella level: child 3 fills it with the OAuth mode |
-| Login-service authorisation | `plan/release/fixes/spec-login-service-authorisation.md` | A named set of doors an account may use | Depends: child 2 applies it to every token login |
+| Login-service authorisation | `spec-login-service-authorisation` (closed in cb680096c3) | A named set of doors an account may use | Depends: child 2 applies it to every token login |
 | Per-user gNMI and looking-glass login | `plan/release/fixes/spec-login-identity-for-looking-glass-and-gnmi.md` | Gives gNMI and the looking glass a username | Depends: child 3 needs that identity path |
 | Web session store | `internal/component/web/auth.go` `SessionStore.createSession` | Cookie sessions from an `AuthResult` | does not apply at umbrella level: child 4 creates the same session |
 | SSH auth callbacks | `internal/component/ssh/ssh.go` `wish.WithPasswordAuth`, `wish.WithPublicKeyAuth` | SSH login through the AAA chain or a configured key | does not apply at umbrella level: child 5 adds keyboard-interactive beside them |

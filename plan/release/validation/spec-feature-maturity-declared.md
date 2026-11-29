@@ -298,7 +298,7 @@ audit's statement is a claim until then, `ai/rules/evidence.md`):
 | 79 IPsec Data Model | IKE groups with DPD, key-exchange, close-action | close-action and dpd action select nothing; ikev1 runs ikev2 (open immediate specs) |
 | 94 Netdata telemetry | matches Netdata "exactly", "138 metrics" | no scrape test, no golden comparison, count hand-written |
 | 120 AIGP | capability negotiation; not consumed in best path | `test/parse/dead-capability-rejected.ci` refuses `capability { aigp }`; `BestStepAIGP` in `rib/bestpath.go` |
-| 126 IXP route server | (ledger) RFC 7947 Supported | `plan/release/fixes/spec-rfc7947-adj-rib-in-accepts-filtered-updates.md` records the Section 2.1 MUST unmet |
+| 126 IXP route server | (ledger) RFC 7947 Supported | `spec-rfc7947-adj-rib-in-accepts-filtered-updates` (closed in 15891c1127) records the Section 2.1 MUST unmet |
 | 128 Config Schema Stamp | prunes fields on a newer stamp | `RecoverConfig` (`internal/component/config/stamp.go`) loads the newest parseable rollback |
 | 133 Archive Pruning | prunes archives | the `commit-revisions` leaf in `ze-system-conf.yang` prunes `file://` archive copies only |
 | 139 RFC conformance ledger | "190 pages today" | `rfc/short` holds 202 summaries; a hand copy of tool output |

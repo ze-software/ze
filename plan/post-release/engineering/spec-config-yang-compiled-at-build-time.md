@@ -453,7 +453,7 @@ with `git rebase`.
 | R-1 | Bootstrap: a stale generated file breaks the build of the generator | `go generate` fails to compile its `main` | `TestGeneratorImportsNoGeneratedPackage` walks `go list -deps` of the generator `main` and fails on a `yang/` package, on `coreyang`, and on any file carrying the YANG-glue header. It does not refuse other generators' output, such as `plugin/registry/gated_plugins_gen.go`, which `config/yang` reaches through `command` today |
 | R-2 | The linked tree differs from goyang's whole-set resolve on a subtle field | AC-5 red | Fix the emission; never relax the comparison |
 | R-3 | Validator semantics drift when range, length and union checks move to Ze types | Validator and `rfc7950_validator_*_test.go` red | Port the tests first, unchanged |
-| R-4 | `plan/release/fixes/spec-config-yang-loader-structural-checks.md` (design) edits the same loader files | Conflict, or a check added after the move | Q6 |
+| R-4 | `spec-config-yang-loader-structural-checks` (closed in b7e3dc565b) (design) edits the same loader files | Conflict, or a check added after the move | Q6 |
 | R-5 | C2 and C3 each sit on the worktree branch about two weeks | `main` moves under the branch | Q7: the branch `worktree-yang-compiled`, landed by the owner with `git rebase`; each work package writes the per-spec state file |
 | R-6 | Test migration is larger than the reader migration: 200 test files | Test compile errors in C2 and C3 | C2 ports the 43 goyang test files; C3 moves the 200 to the linked value or to `compiler.Compile` |
 | R-7 | A reader holds a linked value while `Link` builds the next one (init, and the one publish) | `-race` reports a write to a literal | `Link` never writes its input: `TestLinkNeverWritesItsInput`, `TestLinkedSchemaConcurrentReaders` |
@@ -726,7 +726,7 @@ Re-estimated 2026-11-18 from the re-measured reach.
 | Q3 | `go:generate` runs a standalone generator `main` with `go run`, not `./le`, because `le` links the generated output. Acceptable? | Open; its premise holds: `le` links `plugin/all` (`ai/doors/le-tooling.md`) | Yes |
 | Q4 | Keep each module's source text in the binary? | Open; the design now depends on yes: `ze schema show` and the compile unit of an external module read `Source` | Yes |
 | Q5 | Ze-owned compiled type against a further goyang vendor patch exporting constructors | Open | Ze-owned type |
-| Q6 | Order against `plan/release/fixes/spec-config-yang-loader-structural-checks.md` (design) | Open; P1 here already edited `loader_structure.go` | Land it first into the loader, which C3 moves to the compiler unchanged |
+| Q6 | Order against `spec-config-yang-loader-structural-checks` (closed in b7e3dc565b) (design) | Open; P1 here already edited `loader_structure.go` | Land it first into the loader, which C3 moves to the compiler unchanged |
 | Q7 | Carrier for C2 and C3 | **Answered:** the worktree branch `worktree-yang-compiled` (owner, 2026-11-17, "We can start that optimization in a different tree") | - |
 | Q8 | Load order of the plugin block, external plugins, their YANG and the full config | **Answered** by built code and the owner's "It is in the design" (2026-11-15): first pass, run the plugins, join and publish, full parse | - |
 | Q9 | Relink on reload | **Answered:** never; modules change only when `ze` restarts (owner, 2026-11-15) | - |
@@ -779,7 +779,7 @@ Re-estimated 2026-11-18 from the re-measured reach.
 | Joining external plugin YANG at startup, the offline rule, the restart rule | Built by `spec-plugin-external-yang-at-startup` |
 | One definer per config node, and the CoS-over-interface defect | `plan/release/fixes/spec-config-yang-one-definer-per-node.md` (lands first) |
 | Printing children in D-1 order | `spec-config-yang-definition-order` (landed) |
-| The structural checks owed by the loader | `plan/release/fixes/spec-config-yang-loader-structural-checks.md` (Q6) |
+| The structural checks owed by the loader | `spec-config-yang-loader-structural-checks` (closed in b7e3dc565b) (Q6) |
 | Judging `ze:decorate` and `ze:backend` names at the join | `plan/post-release/features/spec-plugin-external-yang-judges-decorate-and-backend.md` |
 | `deviation`, `if-feature`, `identityref` | `plan/post-release/features/spec-config-yang-deviation.md`, `spec-config-yang-if-feature.md`, `spec-config-yang-type-identityref.md` (the generator refuses them until those land) |
 | Validating leafref values | `plan/post-release/features/spec-config-yang-type-leafref.md` |
