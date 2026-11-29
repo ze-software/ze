@@ -9,7 +9,7 @@
 | Depends | `plan/release/validation/spec-rfc-evidence-strength-0-umbrella.md` (decision D-1); `plan/release/validation/spec-rfc-requirement-reattribution.md` (29 rows); `plan/post-release/features/spec-ipsec-rfc9190.md` (33 rows); `plan/proposals/spec-fixit-dns-rfc1035-conformance.md` (2 rows) |
 | Phase | - |
 | Handoff | - |
-| Updated | 2026-09-24 |
+| Updated | 2026-11-29 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
@@ -36,7 +36,9 @@ come from "Coverage by RFC" in `ai/RFC-REQUIREMENTS.md`, rendered by `renderRoll
 So 170 rows are owner-declined, 45 sit in `third-party` documents, and 42 are Ze-owned
 rows that three live specs already own. This spec does not duplicate those three. It
 owns the 23 third-party rows no other spec owns (rfc7627 17, rfc3031 6), the ledger
-defect below, and the enrolment of each Ze-owned document once its owning spec lands.
+defect below, the partial-obsoletion defect that hides owed rows from the same count
+(added 2026-11-29), and the enrolment of each Ze-owned document once its owning spec
+lands.
 
 ### The 8 "enrollable" RFCs
 
@@ -63,6 +65,24 @@ the behavior. For a tunnel RFC, Ze builds the netlink link descriptor
 rfc7627 carries the superseded marker "superseded by RFC9846", but
 `rfc/short/rfc9846.md` does not exist. The marker names a home for 17 obligations that
 has no summary, so no reader can follow it.
+
+### A partial obsoletion is counted as a whole one (added 2026-11-29)
+
+`rfc/short/rfc1334.md` declares `| Obsoleted-by (partial) | RFC 1994 for CHAP only --
+PAP remains defined here |`. `successorFrom` (`internal/le/rfc/meta.go`) accepts the
+qualified label and drops the qualifier, so the stem gets RFC 1994 as its successor for
+every row. `checkSuperseded` (`internal/le/rfc/check_core.go`) then demands a marker on
+every requirement line, and the summary's PAP rows carry `{superseded: dropped}`, whose
+reason says RFC 1994 defines no PAP exchange. `resolveSuperseded`
+(`internal/le/rfc/superseded.go`) reads `dropped` as met whenever Ze implements the
+successor. `figuresByStem` (`internal/le/rfc/profilecoverage.go`) and `rowOwes`
+(`internal/le/rfc/next.go`) consult it for every row that is not already proven or
+excluded. So the `{gap}` row RFC1334-2-1 (PAP runs again after an LCP renegotiation)
+counts as met, never reaches Outstanding, and is never offered by `./le rfc next`. The
+same credit would cover any later PAP row that loses its proof. The page section "The
+superseded marker" (`docs/contributing/rfc-conformance-gates.md`) describes the
+qualifier as kept, but no reader acts on it. Journal row:
+`plan/journal/reference-checked-claim-unchecked.md`, 2026-11-29.
 
 ## Required Reading
 
@@ -175,6 +195,7 @@ has no summary, so no reader can follow it.
 | AC-6 | rfc7627, 17 outstanding rows | A-2 resolved; each row carries a test of what Ze reads from `crypto/tls` (`internal/core/eap/eap_tls.go` refuses a key export without extended master secret), or an annotation that meets AC-4; the superseded marker names a document whose summary exists |
 | AC-7 | rfc9190, draft-ietf-sidrops-8210bis, rfc1035 | enrolled in this spec's commit that follows the owning spec's closure, and not before; each owning spec's Work Not Done names this spec |
 | AC-8 | `plan/release/validation/spec-followup-rfc-enrollment.md` | its rows for the stems above are repointed to this spec |
+| AC-9 | a summary whose forward Meta row is a partial obsoletion (`rfc1334`: RFC 1994 took CHAP, PAP stays) | a row the successor did not take gets no superseded credit: in the figures and in `./le rfc next` it counts on its own evidence, so RFC1334-2-1 `{gap}` is Outstanding; a row the successor did take still resolves through it; a test over a synthetic partial-obsoletion summary is red before the change |
 
 ## 🧪 TDD Test Plan
 
@@ -199,6 +220,8 @@ has no summary, so no reader can follow it.
 ## Files to Modify
 - `internal/le/rfc/sections.go` - state column and header
 - `internal/le/rfc/render.go` - `RenderInput` carries the out-of-count set
+- `internal/le/rfc/meta.go`, `internal/le/rfc/check_core.go`, `internal/le/rfc/superseded.go` - AC-9: the partial obsoletion is modelled rather than read as total
+- `rfc/short/rfc1334.md` and `docs/contributing/rfc-conformance-gates.md` ("The superseded marker") - AC-9
 - `rfc/short/rfc2003.md`, `rfc2473.md`, `rfc2784.md`, `rfc2890.md`, `rfc4862.md`, `rfc6071.md`, `rfc6482.md`, `rfc9319.md`, `rfc3031.md`, `rfc7627.md` - annotations per AC-4 to AC-6
 - `ai/RFC-REQUIREMENTS.md`, `rfc/requirements/*.md`, `docs/features/rfc-status.md` - regenerated
 - `plan/release/validation/spec-followup-rfc-enrollment.md` - AC-8
@@ -294,6 +317,12 @@ has no summary, so no reader can follow it.
 ## Known Limitations
 
 - 170 rows in rfc6514 and rfc8362 stay open under D-1 (a).
+
+## Owned journal rows
+
+| Class file | Date | Surface (short) |
+|------------|------|-----------------|
+| `reference-checked-claim-unchecked.md` | 2026-11-29 | `Obsoleted-by (partial)` read as total; RFC1334 PAP `{gap}` credited met through RFC 1994 (AC-9) |
 
 ## Checklist
 
