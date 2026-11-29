@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/ze-software/ze/internal/appliance/instance"
+	"github.com/ze-software/ze/internal/appliance/kernelbuilder"
 	"github.com/ze-software/ze/internal/core/crashlog"
 	"github.com/ze-software/ze/internal/core/gptdisk"
 	"github.com/ze-software/ze/internal/core/opererr"
@@ -134,7 +135,7 @@ func runBuild(args []string) int {
 	allFlag := fs.Bool("all", false, "Build all appliances in the directory")
 
 	fs.Usage = func() {
-		fmt.Fprintf(os.Stderr, "Usage: ze appliance build [options] <name>\n\n")
+		textbuf.New().Str("Usage: ").Str(kernelbuilder.HostDriver).Str(" appliance build [options] <name>\n\n").StdErr() //nolint:errcheck // usage text
 		fmt.Fprintf(os.Stderr, "Options:\n")
 		fs.PrintDefaults()
 	}
@@ -242,7 +243,7 @@ func buildOne(name string) buildOutcome {
 		fmt.Fprintln(os.Stderr, opererr.Wrap(err,
 			"cannot read updater credentials for appliance "+name,
 			"the image needs its existing update token, certificate and private key; restore the missing or unreadable identity files from this appliance's backup, then retry the build",
-			"./ze-host appliance --dir "+shellArg(dir)+" build "+shellArg(name))) //nolint:errcheck // CLI diagnostic.
+			kernelbuilder.HostDriver+" appliance --dir "+shellArg(dir)+" build "+shellArg(name))) //nolint:errcheck // CLI diagnostic.
 		return exitError
 	}
 	// readGokUpdate transfers this key to the build; clear it on every return.
@@ -390,7 +391,7 @@ func SetGokGoEnv(modcache string) error {
 const StdpatchMarker = "src/crypto/tls/zz_ze_server_session_id.go"
 
 // patchedTreeCommand is the command line a requirePatchedTree refusal ends with.
-const patchedTreeCommand = `GOROOT="$(./le go stdpatch goroot)" && export GOROOT GOTOOLCHAIN=local PATH="$GOROOT/bin:$PATH" && ze appliance build <name>`
+const patchedTreeCommand = `GOROOT="$(./le go stdpatch goroot)" && export GOROOT GOTOOLCHAIN=local PATH="$GOROOT/bin:$PATH" && ` + kernelbuilder.HostDriver + ` appliance build <name>`
 
 // requirePatchedTree refuses unless this process runs under the patched
 // GOROOT: GOROOT set, GOTOOLCHAIN=local, the go on PATH being $GOROOT/bin/go,
@@ -450,7 +451,7 @@ func runGokInProcess(args []string) error {
 
 func runGokBuild(cfg *applianceConfig, imgPath string, update *gokUpdate) buildOutcome {
 	fmt.Fprintf(os.Stderr, "building gokrazy image...\n")
-	retry := "./ze-host appliance --dir " + shellArg(filepath.Dir(filepath.Dir(imgPath))) + " build " + shellArg(filepath.Base(filepath.Dir(imgPath)))
+	retry := kernelbuilder.HostDriver + " appliance --dir " + shellArg(filepath.Dir(filepath.Dir(imgPath))) + " build " + shellArg(filepath.Base(filepath.Dir(imgPath)))
 
 	// gok resolves modules from the repo-local gokrazy/modcache, so relative
 	// paths would resolve against the wrong root. Pass absolute paths.
@@ -728,7 +729,7 @@ func uniformArch(dir string, names []string) (string, error) {
 		if cfg.Image.Arch != arch {
 			return "", fmt.Errorf(
 				"build --all cannot mix architectures in one run: %s is %s but %s is %s; "+
-					"build each architecture separately (ze appliance build <name>)",
+					"build each architecture separately ("+kernelbuilder.HostDriver+" appliance build <name>)",
 				archOwner, arch, name, cfg.Image.Arch)
 		}
 	}

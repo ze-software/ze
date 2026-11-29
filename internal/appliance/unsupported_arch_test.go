@@ -108,7 +108,7 @@ func TestUnsupportedArchRefusedBeforeAnyHost(t *testing.T) {
 	if !strings.Contains(kernel, `--arch "riscv64" names an architecture Ze builds no kernel for`) {
 		t.Errorf("kernel refusal does not name the flag the operator typed:\n%s", kernel)
 	}
-	if got, want := lastLine(kernel), "ze appliance kernel --target runtime --arch "+host; got != want {
+	if got, want := lastLine(kernel), "./ze-host appliance kernel --target runtime --arch "+host; got != want {
 		t.Errorf("kernel refusal ends %q, want %q", got, want)
 	}
 	if !strings.Contains(image, `image.arch "riscv64" names an architecture Ze builds no kernel for`) {

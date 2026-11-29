@@ -114,6 +114,33 @@ func TestDoctorKernelMissing(t *testing.T) {
 	if diags[0].Severity != diagnostic.SeverityWarning {
 		t.Errorf("severity = %q, want warning", diags[0].Severity)
 	}
+	wantFix := "./ze-host appliance kernel --target installer --arch " + runtime.GOARCH
+	if diags[0].Fix != wantFix {
+		t.Errorf("fix = %q, want the command that builds this host's installer kernel: %q", diags[0].Fix, wantFix)
+	}
+}
+
+// TestDoctorInitrdMissing verifies a host with no cached or built installer
+// initrd gets a warning whose fix is the command that builds it.
+// VALIDATES: the appliance-initrd check reports the missing initrd with a Fix.
+// PREVENTS: a doctor report that names the problem but carries no command.
+func TestDoctorInitrdMissing(t *testing.T) {
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	t.Chdir(t.TempDir())
+
+	diags := checkInitrdArtifact(diagnostic.DoctorCheckContext{})
+	if len(diags) != 1 {
+		t.Fatalf("expected 1 diagnostic, got %d", len(diags))
+	}
+	if diags[0].Code != "doctor-appliance-initrd" {
+		t.Errorf("code = %q, want doctor-appliance-initrd", diags[0].Code)
+	}
+	if diags[0].Severity != diagnostic.SeverityWarning {
+		t.Errorf("severity = %q, want warning", diags[0].Severity)
+	}
+	if diags[0].Fix != "./ze-host appliance initrd" {
+		t.Errorf("fix = %q, want ./ze-host appliance initrd", diags[0].Fix)
+	}
 }
 
 func TestDoctorGrubPresent(t *testing.T) {
@@ -264,10 +291,10 @@ func TestDoctorRuntimeKernelMissing(t *testing.T) {
 	}
 	for _, want := range []string{
 		cached,
-		"ze appliance build",
+		"./ze-host appliance build",
 		"install Docker, or QEMU and Go",
 		"no builder available",
-		"ze appliance kernel --target runtime --arch " + runtime.GOARCH,
+		"./ze-host appliance kernel --target runtime --arch " + runtime.GOARCH,
 	} {
 		if !strings.Contains(diags[0].Message, want) {
 			t.Errorf("message does not name %q:\n%s", want, diags[0].Message)

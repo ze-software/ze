@@ -31,7 +31,7 @@ func TestKernelBuildSpaceErrorNamesBothNumbers(t *testing.T) {
 	// ai/rules/user-facing-errors.md: the command that fixes it on a line of
 	// its own, so an operator can copy it.
 	lines := strings.Split(err.Error(), "\n")
-	for _, want := range []string{"  df -h /host/store", "  ze appliance kernel --builder qemu --target installer --arch amd64 --profile qemu"} {
+	for _, want := range []string{"  df -h /host/store", "  ./ze-host appliance kernel --builder qemu --target installer --arch amd64 --profile qemu"} {
 		if !slices.Contains(lines, want) {
 			t.Errorf("message %q has no line %q", err, want)
 		}

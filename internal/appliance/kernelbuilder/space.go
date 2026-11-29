@@ -130,7 +130,7 @@ func kernelBuildSpaceError(free uint64, store containerStore, req Request) error
 	if free >= kernelBuildFreeBytesMin {
 		return nil
 	}
-	retry := []string{"ze", "appliance", "kernel", "--builder", "qemu"}
+	retry := []string{HostDriver, "appliance", "kernel", "--builder", "qemu"}
 	for _, flag := range [][2]string{{"--target", req.Target}, {"--arch", req.Arch}, {"--profile", req.Profile}} {
 		if flag[1] != "" {
 			retry = append(retry, flag[0], flag[1])

@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/ze-software/ze/internal/appliance/kernelbuilder"
 	"github.com/ze-software/ze/internal/core/helpfmt"
 	"github.com/ze-software/ze/internal/core/suggest"
 	"github.com/ze-software/ze/internal/core/textbuf"
@@ -21,6 +22,10 @@ const (
 	exitOK    = 0
 	exitError = 1
 )
+
+// exampleApplianceName is the appliance name the usage examples of the
+// subcommands print.
+const exampleApplianceName = "lab"
 
 type applianceCommandInfo struct {
 	Key     string
@@ -176,9 +181,9 @@ var (
 
 func usage() {
 	p := helpfmt.Page{
-		Command:   "ze appliance",
+		Command:   kernelbuilder.HostDriver + " appliance",
 		ShortHelp: "Manage gokrazy-based Ze appliance images",
-		Usage:     []string{"ze appliance [--dir <path>] <command> [args...]"},
+		Usage:     []string{kernelbuilder.HostDriver + " appliance [--dir <path>] <command> [args...]"},
 		Sections: []helpfmt.HelpSection{
 			{Title: "Commands", Entries: applianceHelpEntries()},
 			{Title: "Flags", Entries: []helpfmt.HelpEntry{
@@ -186,11 +191,11 @@ func usage() {
 			}},
 		},
 		Examples: []string{
-			"ze appliance init lab",
-			"ze appliance build lab",
-			"ze appliance iso lab",
-			"ze appliance list",
-			"ze appliance show lab",
+			kernelbuilder.HostDriver + " appliance init lab",
+			kernelbuilder.HostDriver + " appliance build lab",
+			kernelbuilder.HostDriver + " appliance iso lab",
+			kernelbuilder.HostDriver + " appliance list",
+			kernelbuilder.HostDriver + " appliance show lab",
 		},
 	}
 	p.WriteErr()

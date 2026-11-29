@@ -11,6 +11,9 @@ import (
 	"fmt"
 	"os"
 	"time"
+
+	"github.com/ze-software/ze/internal/appliance/kernelbuilder"
+	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
 // errTLSFlagPair refuses half of a replacement. Accepting one flag alone would
@@ -38,7 +41,7 @@ func runReplaceCert(args []string) int {
 	keyFile := fs.String("key", "", "Path to CA-signed private key (PEM)")
 
 	fs.Usage = func() {
-		fmt.Fprintf(os.Stderr, "Usage: ze appliance replace-cert [options] <name>\n\n")
+		textbuf.New().Str("Usage: ").Str(kernelbuilder.HostDriver).Str(" appliance replace-cert [options] <name>\n\n").StdErr() //nolint:errcheck // usage text
 		fmt.Fprintf(os.Stderr, "Without --cert/--key, issues a new certificate from the appliance CA.\n\n")
 		fmt.Fprintf(os.Stderr, "Options:\n")
 		fs.PrintDefaults()

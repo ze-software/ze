@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/ze-software/ze/internal/appliance/kernelbuilder"
 	"github.com/ze-software/ze/internal/component/config/storage"
 	"github.com/ze-software/ze/internal/core/authorizedkeys"
 	"github.com/ze-software/ze/internal/core/opererr"
@@ -26,7 +27,7 @@ func runAssemble(args []string) int {
 	keepFlag := fs.Bool("keep", false, "Retain database.zefs after assembly (contains plaintext secrets)")
 
 	fs.Usage = func() {
-		fmt.Fprintf(os.Stderr, "Usage: ze appliance assemble [options] <name>\n\n")
+		textbuf.New().Str("Usage: ").Str(kernelbuilder.HostDriver).Str(" appliance assemble [options] <name>\n\n").StdErr() //nolint:errcheck // usage text
 		fmt.Fprintf(os.Stderr, "Options:\n")
 		fs.PrintDefaults()
 	}
@@ -99,7 +100,7 @@ func assembleZeFS(baseDir, name string, cfg *applianceConfig, passphrase []byte,
 	seedConfig, err := resolveSeedConfig(baseDir, name, cfg)
 	if err != nil {
 		var fix, message textbuf.Buffer
-		failure := opererr.Wrap(err, "appliance seed configuration cannot be read", "Make this named appliance's config-base file readable before assembling its configuration", fix.Str("./ze-host appliance assemble ").Str(name).String())
+		failure := opererr.Wrap(err, "appliance seed configuration cannot be read", "Make this named appliance's config-base file readable before assembling its configuration", fix.Str(kernelbuilder.HostDriver+" appliance assemble ").Str(name).String())
 		message.Str("error: ").Err(failure).Byte('\n').StdErr() //nolint:errcheck // The command is returning failure.
 		return exitError
 	}
@@ -108,7 +109,7 @@ func assembleZeFS(baseDir, name string, cfg *applianceConfig, passphrase []byte,
 	if err != nil {
 		if !errors.Is(err, fs.ErrNotExist) {
 			var fix, message textbuf.Buffer
-			failure := opererr.Wrap(err, "appliance SSH public keys cannot be read", "Repair the authorized_keys file in this named appliance's secrets directory before building its login credentials", fix.Str("./ze-host appliance assemble ").Str(name).String())
+			failure := opererr.Wrap(err, "appliance SSH public keys cannot be read", "Repair the authorized_keys file in this named appliance's secrets directory before building its login credentials", fix.Str(kernelbuilder.HostDriver+" appliance assemble ").Str(name).String())
 			message.Str("error: ").Err(failure).Byte('\n').StdErr() //nolint:errcheck // The command is returning failure.
 			return exitError
 		}

@@ -139,7 +139,9 @@ func checkKernelArtifact(_ diagnostic.DoctorCheckContext) []diagnostic.Diagnosti
 	return []diagnostic.Diagnostic{{
 		Code:     doctorKernelCode,
 		Severity: diagnostic.SeverityWarning,
-		Message:  "installer kernel not found; run: ze appliance kernel",
+		Message:  "installer kernel not found",
+		Help:     kernelbuilder.HostDriver + " appliance iso needs the installer kernel, so it cannot build an installer ISO until the kernel is cached or built",
+		Fix:      kernelbuilder.HostDriver + " appliance kernel --target " + kernelTargetInstaller + " --arch " + kernelbuilder.HostArch(),
 	}}
 }
 
@@ -155,7 +157,9 @@ func checkInitrdArtifact(_ diagnostic.DoctorCheckContext) []diagnostic.Diagnosti
 	return []diagnostic.Diagnostic{{
 		Code:     "doctor-appliance-initrd",
 		Severity: diagnostic.SeverityWarning,
-		Message:  "installer initrd not found; run: ze appliance initrd",
+		Message:  "installer initrd not found",
+		Help:     kernelbuilder.HostDriver + " appliance iso needs the installer initrd, so it cannot build an installer ISO until the initrd is cached or built",
+		Fix:      initrdCommand,
 	}}
 }
 
@@ -191,7 +195,7 @@ func checkGrubBinary(_ diagnostic.DoctorCheckContext) []diagnostic.Diagnostic {
 		Severity: diagnostic.SeverityWarning,
 		Message:  "grub-mkstandalone not found; install GRUB EFI tooling for ISO builds",
 		Help:     "GRUB_BIN_DIR must contain an executable named grub-mkstandalone or grub2-mkstandalone, with readable matching host-target EFI modules in a supported installation layout; use a supported Linux build host if no complete installation is available",
-		Fix:      `PATH="${GRUB_BIN_DIR:?set GRUB_BIN_DIR to the absolute bin directory of a complete GRUB installation}:$PATH" ./ze-host doctor`,
+		Fix:      `PATH="${GRUB_BIN_DIR:?set GRUB_BIN_DIR to the absolute bin directory of a complete GRUB installation}:$PATH" ` + kernelbuilder.HostDriver + ` doctor`,
 	}
 	target, _, err := isoGRUBTarget(runtime.GOARCH)
 	if err != nil {
@@ -245,7 +249,7 @@ func checkRuntimeKernel(_ diagnostic.DoctorCheckContext) []diagnostic.Diagnostic
 	entries, err := defaultRuntimeKernelEntries(root, arch)
 	if err != nil {
 		return runtimeKernelDiagnostic("cannot check the runtime kernel: " + err.Error() + "\n" +
-			"ze appliance build reads the kernel config from " + runtimeKernelConfigDir + " in the Ze source tree.\n" +
+			kernelbuilder.HostDriver + " appliance build reads the kernel config from " + runtimeKernelConfigDir + " in the Ze source tree.\n" +
 			"run ze doctor from the top of the Ze source tree")
 	}
 	_, found, err := publishedRuntimeKernel(entries, runtimeKernelArtifact)
@@ -262,10 +266,10 @@ func checkRuntimeKernel(_ diagnostic.DoctorCheckContext) []diagnostic.Diagnostic
 	}
 	return runtimeKernelDiagnostic("the runtime kernel " + defaultKernelVersion + " for " + arch + " is not in the cache, " +
 		"and this host cannot build it: " + builderErr.Error() + "\n" +
-		"ze appliance build boots this kernel, so it cannot build an image on this host.\n" +
+		kernelbuilder.HostDriver + " appliance build boots this kernel, so it cannot build an image on this host.\n" +
 		"cache entry: " + cached + "\n" +
 		"install Docker, or QEMU and Go with hvf or kvm usable, then build the kernel once, with network access:\n" +
-		"ze appliance kernel --target runtime --arch " + arch)
+		kernelbuilder.HostDriver + " appliance kernel --target runtime --arch " + arch)
 }
 
 // checkGoToolchain reports a host whose go cannot compile the image: the same
@@ -274,7 +278,7 @@ func checkRuntimeKernel(_ diagnostic.DoctorCheckContext) []diagnostic.Diagnostic
 func checkGoToolchain(_ diagnostic.DoctorCheckContext) []diagnostic.Diagnostic {
 	goMod := "go.mod"
 	if _, err := os.Stat(goMod); err != nil {
-		return goToolchainDiagnostic("cannot check the go toolchain: no go.mod here (" + err.Error() + "), and ze appliance build compiles the image from the Ze source tree, with the go its go.mod requires.\n" +
+		return goToolchainDiagnostic("cannot check the go toolchain: no go.mod here (" + err.Error() + "), and " + kernelbuilder.HostDriver + " appliance build compiles the image from the Ze source tree, with the go its go.mod requires.\n" +
 			"run ze doctor from the top of the Ze source tree")
 	}
 	if err := CheckGoToolchain(goMod); err != nil {

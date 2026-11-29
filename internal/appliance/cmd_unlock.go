@@ -9,6 +9,9 @@ import (
 	"os"
 
 	"golang.org/x/term"
+
+	"github.com/ze-software/ze/internal/appliance/kernelbuilder"
+	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
 func init() {
@@ -21,7 +24,7 @@ func runUnlock(args []string) int {
 	durationFlag := fs.Duration("duration", DefaultAgentDuration, "Agent expiry duration")
 
 	fs.Usage = func() {
-		fmt.Fprintf(os.Stderr, "Usage: ze appliance unlock [options]\n\n")
+		textbuf.New().Str("Usage: ").Str(kernelbuilder.HostDriver).Str(" appliance unlock [options]\n\n").StdErr() //nolint:errcheck // usage text
 		fmt.Fprintf(os.Stderr, "Options:\n")
 		fs.PrintDefaults()
 	}

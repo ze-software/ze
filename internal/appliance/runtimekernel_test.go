@@ -170,7 +170,7 @@ func TestColdOfflineCacheNamesRemedy(t *testing.T) {
 	if err == nil {
 		t.Fatal("a cold cache with no network resolved a kernel")
 	}
-	for _, want := range []string{cached, "on this host", "\nze appliance kernel --target runtime --arch " + runtime.GOARCH, "no such host"} {
+	for _, want := range []string{cached, "on this host", "\n./ze-host appliance kernel --target runtime --arch " + runtime.GOARCH, "no such host"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("error does not name %q:\n%v", want, err)
 		}
@@ -210,7 +210,7 @@ func TestColdForeignArchCacheRefusesBeforeBuilding(t *testing.T) {
 		cached,
 		"this " + runtime.GOARCH + " host cannot build it",
 		"run this on an " + foreign + " host",
-		"\nze appliance kernel --target runtime --arch " + foreign,
+		"\n./ze-host appliance kernel --target runtime --arch " + foreign,
 	} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("error does not name %q:\n%v", want, err)
@@ -237,7 +237,7 @@ func TestColdForeignArchCacheRefusesBeforeBuilding(t *testing.T) {
 			t.Errorf("image-build refusal does not name %q:\n%s", want, refusal)
 		}
 	}
-	if last := lines[len(lines)-1]; last != "ze appliance --dir "+dir+" build lab" {
+	if last := lines[len(lines)-1]; last != "./ze-host appliance --dir "+dir+" build lab" {
 		t.Errorf("image-build refusal does not end with the build command on its own line:\n%s", refusal)
 	}
 	if strings.Contains(refusal, "--arch "+foreign) {
@@ -279,8 +279,8 @@ func TestForeignArchBuildFetchesNoFirmware(t *testing.T) {
 // TestImageRuntimeKernelTreeNamesTheImageBuild verifies the refusal an image
 // build of a foreign arch meets on a cold cache names that image build, on the
 // foreign host and on this one, and never a bare kernel build: a kernel built
-// on another host fills that host's cache, so `ze appliance kernel` there
-// leaves this host's image build refused.
+// on another host fills that host's cache, so `./ze-host appliance kernel`
+// there leaves this host's image build refused.
 //
 // VALIDATES: spec-ze-image-docker-host AC-4 (the amd64 image's refusal on an
 // arm64 host).
@@ -313,7 +313,7 @@ func TestImageRuntimeKernelTreeNamesTheImageBuild(t *testing.T) {
 			t.Errorf("error does not name %q:\n%v", want, err)
 		}
 	}
-	if strings.Contains(err.Error(), "ze appliance kernel") {
+	if strings.Contains(err.Error(), "appliance kernel") {
 		t.Errorf("error names a kernel build, which fills another host's cache:\n%v", err)
 	}
 }

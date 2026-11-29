@@ -15,7 +15,9 @@ import (
 
 	"golang.org/x/term"
 
+	"github.com/ze-software/ze/internal/appliance/kernelbuilder"
 	"github.com/ze-software/ze/internal/core/cliio"
+	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
 var (
@@ -33,7 +35,7 @@ func runImport(args []string) int {
 	forceFlag := fs.Bool("force", false, "Overwrite existing appliance directories without prompting")
 
 	fs.Usage = func() {
-		fmt.Fprintf(os.Stderr, "Usage: ze appliance import [options] <archive>\n\n")
+		textbuf.New().Str("Usage: ").Str(kernelbuilder.HostDriver).Str(" appliance import [options] <archive>\n\n").StdErr() //nolint:errcheck // usage text
 		fmt.Fprintf(os.Stderr, "Options:\n")
 		fs.PrintDefaults()
 	}

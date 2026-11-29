@@ -6,6 +6,9 @@ import (
 	"flag"
 	"fmt"
 	"os"
+
+	"github.com/ze-software/ze/internal/appliance/kernelbuilder"
+	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
 func init() {
@@ -17,11 +20,11 @@ func runConfig(args []string) int {
 	mergedFlag := fs.Bool("merged", false, "Show effective config after base + overlay merge")
 
 	fs.Usage = func() {
-		fmt.Fprintf(os.Stderr, "Usage: ze appliance config [options] <name>\n\n")
+		textbuf.New().Str("Usage: ").Str(kernelbuilder.HostDriver).Str(" appliance config [options] <name>\n\n").StdErr() //nolint:errcheck // usage text
 		fmt.Fprintf(os.Stderr, "Options:\n")
 		fs.PrintDefaults()
 		fmt.Fprintf(os.Stderr, "\nExamples:\n")
-		fmt.Fprintf(os.Stderr, "  ze appliance config lab --merged\n")
+		textbuf.New().Str("  ").Str(kernelbuilder.HostDriver).Str(" appliance config lab --merged\n").StdErr() //nolint:errcheck // usage text
 	}
 
 	if err := fs.Parse(args); err != nil {

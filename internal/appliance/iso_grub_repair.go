@@ -8,13 +8,14 @@ import (
 	"runtime"
 	"strings"
 
+	"github.com/ze-software/ze/internal/appliance/kernelbuilder"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
 // A complete builder includes the matching modules beside its executable.
 // The shell requires an explicit path instead of repeating the failed probe.
-const isoGRUBOverride = `./ze-host appliance iso --check --builder "${GRUB_MKSTANDALONE:?set GRUB_MKSTANDALONE to the absolute path of a complete GRUB installation}"`
+const isoGRUBOverride = kernelbuilder.HostDriver + ` appliance iso --check --builder "${GRUB_MKSTANDALONE:?set GRUB_MKSTANDALONE to the absolute path of a complete GRUB installation}"`
 
 var isoOSReleaseReadFn = os.ReadFile
 
@@ -33,11 +34,11 @@ func isoGRUBSelectionError(err error, name, directory string) error {
 		return err
 	}
 	var repair textbuf.Buffer
-	repair.Str("./ze-host appliance")
+	repair.Str(kernelbuilder.HostDriver + " appliance")
 	if directory != "" {
 		repair.Str(" --dir ").Str(shellArg(directory))
 	}
-	repair.Byte(' ').Str(strings.TrimPrefix(isoGRUBOverride, "./ze-host appliance ")).
+	repair.Byte(' ').Str(strings.TrimPrefix(isoGRUBOverride, kernelbuilder.HostDriver+" appliance ")).
 		Byte(' ').Str(shellArg(name))
 	return opererr.Wrap(failure.Unwrap(), failure.Problem(), failure.Why(), repair.String())
 }
@@ -55,7 +56,7 @@ func isoGRUBInstallCommand(distro, target string) (string, error) {
 	default:
 		return "", opererr.New("no GRUB package repair is known for target "+target,
 			"Ze ISO images use x86_64-efi or arm64-efi; select a supported appliance architecture",
-			"./ze-host appliance iso --help")
+			kernelbuilder.HostDriver+" appliance iso --help")
 	}
 	switch distro {
 	case "debian", "ubuntu":

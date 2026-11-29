@@ -24,10 +24,11 @@ import (
 
 	"github.com/gokrazy/updater"
 
+	"github.com/ze-software/ze/internal/appliance/kernelbuilder"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
-var errNoImagesFoundRunzeAppliance = errors.New("no images found; run `ze appliance build <name>` first")
+var errNoImagesFoundRunzeAppliance = errors.New("no images found; run `" + kernelbuilder.HostDriver + " appliance build <name>` first")
 
 var doPushFn = doPushUpdater
 
@@ -44,15 +45,21 @@ func runPush(args []string) int {
 	noRebootFlag := fs.Bool("no-reboot", false, "Stream and switch but do not reboot")
 
 	fs.Usage = func() {
-		fmt.Fprintf(os.Stderr, "Usage: ze appliance push [options] <name>\n\n")
+		textbuf.New().Str("Usage: ").Str(kernelbuilder.HostDriver).Str(" appliance push [options] <name>\n\n").StdErr() //nolint:errcheck // usage text
 		fmt.Fprintf(os.Stderr, "Options:\n")
 		fs.PrintDefaults()
 		fmt.Fprintf(os.Stderr, "\nExamples:\n")
-		fmt.Fprintf(os.Stderr, "  ze appliance push lab\n")
-		fmt.Fprintf(os.Stderr, "  ze appliance push --image ze-20260427-143022.img lab\n")
-		fmt.Fprintf(os.Stderr, "  ze appliance push --testboot lab\n")
-		fmt.Fprintf(os.Stderr, "  ze appliance push --all\n")
-		fmt.Fprintf(os.Stderr, "  ze appliance push --all --parallel 4\n")
+		var examples textbuf.Buffer
+		for _, example := range []string{
+			exampleApplianceName,
+			"--image ze-20260427-143022.img " + exampleApplianceName,
+			"--testboot " + exampleApplianceName,
+			"--all",
+			"--all --parallel 4",
+		} {
+			examples.Str("  ").Str(kernelbuilder.HostDriver).Str(" appliance push ").Str(example).Byte('\n')
+		}
+		examples.StdErr() //nolint:errcheck // usage text
 	}
 
 	if err := fs.Parse(args); err != nil {
@@ -365,7 +372,7 @@ func (a *authTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 func doPushUpdater(baseURL string, img *os.File, updateToken string, tlsConfig *tls.Config, opts pushOpts) error {
 	image, err := readPushImage(img)
 	if err != nil {
-		return &protocolError{msg: "invalid appliance image: " + err.Error() + "; rebuild it with ze appliance build <name>"}
+		return &protocolError{msg: "invalid appliance image: " + err.Error() + "; rebuild it with " + kernelbuilder.HostDriver + " appliance build <name>"}
 	}
 	network := &http.Transport{TLSClientConfig: tlsConfig}
 	defer network.CloseIdleConnections()

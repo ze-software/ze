@@ -7,6 +7,9 @@ import (
 	"os"
 	"strings"
 	"text/tabwriter"
+
+	"github.com/ze-software/ze/internal/appliance/kernelbuilder"
+	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
 func init() {
@@ -15,7 +18,7 @@ func init() {
 
 func runList(args []string) int {
 	if len(args) > 0 && (args[0] == "-h" || args[0] == "--help" || args[0] == "help") {
-		fmt.Fprintf(os.Stderr, "Usage: ze appliance list\n")
+		textbuf.New().Str("Usage: ").Str(kernelbuilder.HostDriver).Str(" appliance list\n").StdErr() //nolint:errcheck // usage text
 		return exitOK
 	}
 

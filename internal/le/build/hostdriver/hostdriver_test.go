@@ -9,10 +9,22 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/ze-software/ze/internal/appliance/kernelbuilder"
 	"github.com/ze-software/ze/internal/component/command"
 	buildcompile "github.com/ze-software/ze/internal/le/build/compile"
 	leroot "github.com/ze-software/ze/internal/le/le/root"
 )
+
+// VALIDATES: the program every appliance instruction names is the binary this
+// command writes at the checkout root.
+// PREVENTS: kernelbuilder.HostDriver, a copy ze-setup needs because it links
+// no internal/le package, drifting from buildcompile.HostBinary, so that every
+// appliance usage line, refusal and repair names a program that is not there.
+func TestHostDriverNamesTheHostBinary(t *testing.T) {
+	if want := "./" + buildcompile.HostBinary; kernelbuilder.HostDriver != want {
+		t.Errorf("kernelbuilder.HostDriver = %q, want %q", kernelbuilder.HostDriver, want)
+	}
+}
 
 func TestHostDriverRegistersAndRefusesAnArgument(t *testing.T) {
 	if !command.HasLocal(leroot.CommandPath(name)) {

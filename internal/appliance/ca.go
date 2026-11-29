@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/ze-software/ze/internal/appliance/kernelbuilder"
 	zepki "github.com/ze-software/ze/internal/component/pki"
 	"github.com/ze-software/ze/internal/core/selfcert"
 	"github.com/ze-software/ze/pkg/zefs"
@@ -166,9 +167,9 @@ func issueWebLeaf(baseDir, name string, cfg *applianceConfig, passphrase []byte)
 		// where it is edited for each command that reaches here.
 		return nil, nil, fmt.Errorf("issue appliance certificate: %s %q is the name of the appliance's own "+
 			"certificate authority, and a certificate under it would share the authority's name: %w. "+
-			"Set %s to the router's own hostname, in the file given to `ze appliance init --config`, "+
-			"in the manifest entry given to `ze appliance init --batch` (its \"hostname\"), or in %s "+
-			"for `ze appliance replace-cert %s`, then run the same command again",
+			"Set %s to the router's own hostname, in the file given to `"+kernelbuilder.HostDriver+" appliance init --config`, "+
+			"in the manifest entry given to `"+kernelbuilder.HostDriver+" appliance init --batch` (its \"hostname\"), or in %s "+
+			"for `"+kernelbuilder.HostDriver+" appliance replace-cert %s`, then run the same command again",
 			field, commonName, err, field, ConfigPath(baseDir, name), name)
 	}
 	if err != nil {

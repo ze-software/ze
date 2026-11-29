@@ -14,6 +14,7 @@ import (
 	"runtime"
 	"time"
 
+	"github.com/ze-software/ze/internal/appliance/kernelbuilder"
 	"github.com/ze-software/ze/internal/core/env"
 	"github.com/ze-software/ze/internal/core/helpfmt"
 	"github.com/ze-software/ze/internal/core/textbuf"
@@ -24,7 +25,7 @@ const (
 	initrdURLKey         = "ze.appliance.initrd.url"
 	initrdToolsDir       = "build/initrd"
 	// initrdCommand is how an operator spells this command on the command line.
-	initrdCommand = "ze appliance initrd"
+	initrdCommand = kernelbuilder.HostDriver + " appliance initrd"
 )
 
 var _ = env.MustRegister(env.EnvEntry{

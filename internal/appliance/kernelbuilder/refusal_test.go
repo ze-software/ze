@@ -87,7 +87,7 @@ func TestCheckArchRefusalsEndWithACommand(t *testing.T) {
 		if err == nil {
 			t.Fatalf("CheckArch(%s) on an amd64 host = nil", arch)
 		}
-		if got := lastLine(err); got != "ze appliance kernel --arch amd64" {
+		if got := lastLine(err); got != "./ze-host appliance kernel --arch amd64" {
 			t.Errorf("CheckArch(%s) last line = %q, want the command:\n%v", arch, got, err)
 		}
 	}

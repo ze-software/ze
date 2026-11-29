@@ -188,9 +188,9 @@ func runKernel(args []string) int {
 
 	fs.Usage = func() {
 		p := helpfmt.Page{
-			Command:   "ze appliance kernel",
+			Command:   kernelbuilder.HostDriver + " appliance kernel",
 			ShortHelp: "Download or build a Ze kernel (installer or runtime target)",
-			Usage:     []string{"ze appliance kernel [options] [<name>]"},
+			Usage:     []string{kernelbuilder.HostDriver + " appliance kernel [options] [<name>]"},
 			Sections: []helpfmt.HelpSection{
 				{Title: "Options", Entries: []helpfmt.HelpEntry{
 					{Name: "--target <target>", Desc: "Kernel target: installer (default, monolithic PXE Image) or runtime (modules + vmlinuz tree for the gokrazy appliance)"},
@@ -205,10 +205,10 @@ func runKernel(args []string) int {
 				}},
 			},
 			Examples: []string{
-				"ze appliance kernel prod",
-				"ze appliance kernel --profile hardware prod",
-				"ze appliance kernel --target runtime",
-				"ze appliance kernel --builder docker --arch amd64",
+				kernelbuilder.HostDriver + " appliance kernel prod",
+				kernelbuilder.HostDriver + " appliance kernel --profile hardware prod",
+				kernelbuilder.HostDriver + " appliance kernel --target runtime",
+				kernelbuilder.HostDriver + " appliance kernel --builder docker --arch amd64",
 			},
 		}
 		p.WriteErr()
@@ -277,7 +277,7 @@ func runKernel(args []string) int {
 
 	if !slices.Contains(kernelbuilder.SupportedArches(), arch) {
 		host := kernelbuilder.HostArch()
-		cliErrorf("%s\nze appliance kernel --target %s --arch %s", unsupportedArch("--arch", arch, "build this host's arch instead:"), target, host)
+		cliErrorf("%s\n"+kernelbuilder.HostDriver+" appliance kernel --target %s --arch %s", unsupportedArch("--arch", arch, "build this host's arch instead:"), target, host)
 		return exitError
 	}
 	if err := validateKernelProfileName(profile); err != nil {
@@ -569,7 +569,7 @@ func resolveRuntimeKernel(root, version, arch, profile, builder string, td kerne
 	})
 	if err != nil {
 		return "", fmt.Errorf("runtime kernel %s for %s is not in the cache at %s, and building it failed: %w\n"+
-			"build it once, with network access, on this host:\nze appliance kernel --target runtime --arch %s",
+			"build it once, with network access, on this host:\n"+kernelbuilder.HostDriver+" appliance kernel --target runtime --arch %s",
 			version, arch, cachedDir, err, arch)
 	}
 	return path, nil
@@ -617,7 +617,7 @@ func (e *foreignArchKernelError) refusal(fix string) string {
 }
 
 func (e *foreignArchKernelError) Error() string {
-	return e.refusal("run this on an " + e.arch + " host, which builds it into that host's cache:\nze appliance kernel --target runtime --arch " + e.arch)
+	return e.refusal("run this on an " + e.arch + " host, which builds it into that host's cache:\n" + kernelbuilder.HostDriver + " appliance kernel --target runtime --arch " + e.arch)
 }
 
 // forInstance answers the refusal for the image build of appliance name in
@@ -627,7 +627,7 @@ func (e *foreignArchKernelError) Error() string {
 func (e *foreignArchKernelError) forInstance(dir, name string) error {
 	host := kernelbuilder.HostArch()
 	return errors.New(e.refusal("build the image on an " + e.arch + " host, or set \"image\": {\"arch\": \"" + host +
-		"\"} in " + ConfigPath(dir, name) + " to build an " + host + " image here; then run:\nze appliance --dir " + shellArg(dir) + " build " + shellArg(name)))
+		"\"} in " + ConfigPath(dir, name) + " to build an " + host + " image here; then run:\n" + kernelbuilder.HostDriver + " appliance --dir " + shellArg(dir) + " build " + shellArg(name)))
 }
 
 // forImage answers the refusal for an image build whose command for an arch

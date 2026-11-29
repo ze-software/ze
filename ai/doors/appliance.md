@@ -64,8 +64,10 @@ work against the device that runs the previous image.
   select the patched GOROOT itself. `SetGokGoEnv` (`internal/appliance/cmd_build.go`)
   refuses unless the environment already does (`builder.md`).
 - **The `./ze` launcher binary has no `ze_setup`**, so `./ze appliance ...`
-  answers "unknown command". Name the host driver in any instruction you print
-  (`buildhostdriver.RuntimeKernelBuild`, `internal/le/build/hostdriver/hostdriver.go`).
+  answers "unknown command". Name the host driver in any instruction you print:
+  `kernelbuilder.HostDriver` (`internal/appliance/kernelbuilder/driver.go`) in
+  the appliance packages, `buildhostdriver.RuntimeKernelBuild`
+  (`internal/le/build/hostdriver/hostdriver.go`) in le.
 - **Build credentials go through zefs keys**, the same `meta/auth/local/*` keys
   `ze init` writes (`ai/digests/aaa-auth.md`, step 1,
   and `internal/appliance/cmd_assemble.go`).

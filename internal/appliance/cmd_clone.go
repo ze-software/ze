@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 
+	"github.com/ze-software/ze/internal/appliance/kernelbuilder"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
@@ -15,7 +16,7 @@ func init() {
 
 func runClone(args []string) int {
 	if len(args) < 2 {
-		fmt.Fprintf(os.Stderr, "usage: ze appliance clone <src> <dst>\n")
+		textbuf.New().Str("usage: ").Str(kernelbuilder.HostDriver).Str(" appliance clone <src> <dst>\n").StdErr() //nolint:errcheck // usage text
 		return exitError
 	}
 	src, dst := args[0], args[1]
@@ -57,6 +58,7 @@ func runClone(args []string) int {
 		}
 	}
 
-	fmt.Printf("cloned %q -> %q (config only, run 'ze appliance init %s' to generate secrets)\n", src, dst, dst)
+	textbuf.New().Str("cloned ").Quoted(src).Str(" -> ").Quoted(dst).Str(" (config only, run '").
+		Str(kernelbuilder.HostDriver).Str(" appliance init ").Str(dst).Str("' to generate secrets)\n").StdOut() //nolint:errcheck // CLI output
 	return exitOK
 }

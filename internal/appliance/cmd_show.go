@@ -10,6 +10,9 @@ import (
 	"os"
 	"path/filepath"
 	"time"
+
+	"github.com/ze-software/ze/internal/appliance/kernelbuilder"
+	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
 var errNoPemBlock = errors.New("no PEM block")
@@ -20,7 +23,7 @@ func init() {
 
 func runShow(args []string) int {
 	if len(args) < 1 {
-		fmt.Fprintf(os.Stderr, "usage: ze appliance show <name>\n")
+		textbuf.New().Str("usage: ").Str(kernelbuilder.HostDriver).Str(" appliance show <name>\n").StdErr() //nolint:errcheck // usage text
 		return exitError
 	}
 	name := args[0]

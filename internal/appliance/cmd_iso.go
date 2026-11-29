@@ -122,15 +122,21 @@ func runIso(args []string) int {
 	fs.BoolVar(&checkOnly, "check", false, "Check prerequisites without building")
 
 	fs.Usage = func() {
-		fmt.Fprintf(os.Stderr, "Usage: ze appliance iso [options] <name>\n\n")
+		textbuf.New().Str("Usage: ").Str(kernelbuilder.HostDriver).Str(" appliance iso [options] <name>\n\n").StdErr() //nolint:errcheck // usage text
 		fmt.Fprintf(os.Stderr, "Build a bootable installer ISO around an existing appliance image.\n")
 		fmt.Fprintf(os.Stderr, "The selected image must stay inside the appliance directory and must have a matching .sha256 sidecar.\n\n")
 		fmt.Fprintf(os.Stderr, "Options:\n")
 		fs.PrintDefaults()
 		fmt.Fprintf(os.Stderr, "\nExamples:\n")
-		fmt.Fprintf(os.Stderr, "  ze appliance iso lab\n")
-		fmt.Fprintf(os.Stderr, "  ze appliance iso --image ze-20260601-120000.img lab\n")
-		fmt.Fprintf(os.Stderr, "  ze appliance iso --target /dev/vda lab\n")
+		var examples textbuf.Buffer
+		for _, example := range []string{
+			exampleApplianceName,
+			"--image ze-20260601-120000.img " + exampleApplianceName,
+			"--target /dev/vda " + exampleApplianceName,
+		} {
+			examples.Str("  ").Str(kernelbuilder.HostDriver).Str(" appliance iso ").Str(example).Byte('\n')
+		}
+		examples.StdErr() //nolint:errcheck // usage text
 	}
 
 	if err := fs.Parse(args); err != nil {
@@ -143,7 +149,7 @@ func runIso(args []string) int {
 		if fs.NArg() > 1 {
 			fmt.Fprintln(os.Stderr, opererr.New("ISO prerequisite check accepts at most one appliance name",
 				"one check can select only one appliance target; omit the name to check this host instead",
-				"./ze-host appliance iso --help"))
+				kernelbuilder.HostDriver+" appliance iso --help"))
 			return exitError
 		}
 		if fs.NArg() == 1 {
@@ -157,7 +163,7 @@ func runIso(args []string) int {
 				fmt.Fprintln(os.Stderr, opererr.Wrap(err,
 					problem.Str("cannot check ISO prerequisites for appliance ").Quoted(fs.Arg(0)).String(),
 					"the appliance configuration could not be read, so its target architecture is unknown; select an initialized appliance from this directory",
-					repair.Str("./ze-host appliance --dir ").Str(shellArg(getBaseDir())).Str(" list").String()))
+					repair.Str(kernelbuilder.HostDriver+" appliance --dir ").Str(shellArg(getBaseDir())).Str(" list").String()))
 				return exitError
 			}
 			opts.arch = cfg.Image.Arch
@@ -185,7 +191,7 @@ func runIso(args []string) int {
 			actionable = opererr.Wrap(selected,
 				problem.Str("cannot build installer ISO for appliance ").Quoted(fs.Arg(0)).String(),
 				"Correct the image, filesystem, or builder failure reported above; check this appliance's prerequisites before retrying the ISO build",
-				repair.Str("./ze-host appliance --dir ").Str(shellArg(getBaseDir())).Str(" iso --check ").Str(shellArg(fs.Arg(0))).String())
+				repair.Str(kernelbuilder.HostDriver+" appliance --dir ").Str(shellArg(getBaseDir())).Str(" iso --check ").Str(shellArg(fs.Arg(0))).String())
 		}
 		fmt.Fprintln(os.Stderr, actionable)
 		return exitError
@@ -200,7 +206,7 @@ func isoNameError(name string) *opererr.Error {
 	return opererr.New(problem.Str("invalid appliance name ").Quoted(name).
 		Str(": must match ").Str(validNameRe.String()).String(),
 		"the appliance name selects the image configuration and target architecture; choose an initialized appliance in this directory",
-		repair.Str("./ze-host appliance --dir ").Str(shellArg(getBaseDir())).Str(" list").String())
+		repair.Str(kernelbuilder.HostDriver+" appliance --dir ").Str(shellArg(getBaseDir())).Str(" list").String())
 }
 
 func checkISOPrerequisites(opts isoOptions) int {
@@ -216,7 +222,7 @@ func checkISOPrerequisites(opts isoOptions) int {
 		kernelPath = found
 	}
 	if _, err := resolveISOArtifact(kernelPath, "installer kernel", ""); err != nil {
-		fmt.Fprintf(os.Stdout, "kernel:   missing (run ze appliance kernel)\n") //nolint:errcheck // CLI output
+		textbuf.New().Str("kernel:   missing (run ").Str(kernelbuilder.HostDriver).Str(" appliance kernel)\n").StdOut() //nolint:errcheck // CLI output
 		allReady = false
 	} else {
 		fmt.Fprintf(os.Stdout, "kernel:   ready (%s)\n", kernelPath) //nolint:errcheck // CLI output
@@ -224,7 +230,7 @@ func checkISOPrerequisites(opts isoOptions) int {
 
 	initrdPath := opts.initrdPath
 	if _, err := resolveISOArtifact(initrdPath, "installer initrd", ""); err != nil {
-		fmt.Fprintf(os.Stdout, "initrd:   missing (run ze appliance initrd)\n") //nolint:errcheck // CLI output
+		textbuf.New().Str("initrd:   missing (run ").Str(kernelbuilder.HostDriver).Str(" appliance initrd)\n").StdOut() //nolint:errcheck // CLI output
 		allReady = false
 	} else {
 		fmt.Fprintf(os.Stdout, "initrd:   ready (%s)\n", initrdPath) //nolint:errcheck // CLI output
@@ -385,7 +391,7 @@ func resolveISOInput(name string, opts isoOptions) (isoBuildInput, error) {
 				return isoBuildInput{}, err
 			}
 			if !installerKernelBuildMatches(cfg.Image.Arch, profile) {
-				return isoBuildInput{}, fmt.Errorf("installer kernel for profile %q not found; run ze appliance kernel --profile %s or pass --kernel", profile, profile)
+				return isoBuildInput{}, fmt.Errorf("installer kernel for profile %q not found; run "+kernelbuilder.HostDriver+" appliance kernel --profile %s or pass --kernel", profile, profile)
 			}
 			kernelPath = filepath.Join("build", "kernel", "Image")
 		} else {
@@ -399,7 +405,7 @@ func resolveISOInput(name string, opts isoOptions) (isoBuildInput, error) {
 	if err := verifyKernelArch(kernel, cfg.Image.Arch); err != nil {
 		return isoBuildInput{}, err
 	}
-	initrd, err := resolveISOArtifact(opts.initrdPath, "installer initrd", "run ze appliance initrd or pass --initrd")
+	initrd, err := resolveISOArtifact(opts.initrdPath, "installer initrd", "run "+kernelbuilder.HostDriver+" appliance initrd or pass --initrd")
 	if err != nil {
 		return isoBuildInput{}, err
 	}
@@ -555,14 +561,14 @@ func verifyKernelArch(path, arch string) error {
 	case archAMD64:
 		if !x86Magic {
 			if arm64Magic {
-				return fmt.Errorf("kernel %s is arm64 but appliance arch is %s; rebuild with: ./ze appliance kernel --target installer --arch amd64", path, arch)
+				return fmt.Errorf("kernel %s is arm64 but appliance arch is %s; rebuild with: "+kernelbuilder.HostDriver+" appliance kernel --target installer --arch amd64", path, arch)
 			}
 			return fmt.Errorf("kernel %s does not look like an x86 bzImage", path)
 		}
 	case archARM64:
 		if !arm64Magic {
 			if x86Magic {
-				return fmt.Errorf("kernel %s is x86 but appliance arch is %s; rebuild with: ./ze appliance kernel --target installer --arch arm64", path, arch)
+				return fmt.Errorf("kernel %s is x86 but appliance arch is %s; rebuild with: "+kernelbuilder.HostDriver+" appliance kernel --target installer --arch arm64", path, arch)
 			}
 			return fmt.Errorf("kernel %s does not look like an arm64 Image", path)
 		}
@@ -714,7 +720,7 @@ func readRequiredImageChecksum(imgPath string) (string, error) {
 	data, err := os.ReadFile(checksumPath) //nolint:gosec // appliance sidecar
 	if err != nil {
 		if os.IsNotExist(err) {
-			return "", fmt.Errorf("checksum sidecar %s is required; run `ze appliance build <name>` to create it", filepath.Base(checksumPath))
+			return "", fmt.Errorf("checksum sidecar %s is required; run `"+kernelbuilder.HostDriver+" appliance build <name>` to create it", filepath.Base(checksumPath))
 		}
 		return "", fmt.Errorf("read checksum sidecar: %w", err)
 	}
@@ -938,11 +944,11 @@ func isoToolFailed(ctx context.Context, tool, path string, args []string, err er
 	}
 	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
 		return fmt.Errorf("%s did not finish within the %s limit Ze gives the ISO tools (%w); its output above shows how far it got. "+
-			"Run ze appliance iso again with --keep-staging, then run the same command by hand with that run's staging directory:\n%s",
+			"Run "+kernelbuilder.HostDriver+" appliance iso again with --keep-staging, then run the same command by hand with that run's staging directory:\n%s",
 			tool, kernelbuilder.LimitWords(isoBuildTimeout), ctx.Err(), cmd.String())
 	}
 	return fmt.Errorf("%s failed (%w); its output above says why. "+
-		"Run ze appliance iso again with --keep-staging, then run the same command by hand with that run's staging directory:\n%s",
+		"Run "+kernelbuilder.HostDriver+" appliance iso again with --keep-staging, then run the same command by hand with that run's staging directory:\n%s",
 		tool, err, cmd.String())
 }
 

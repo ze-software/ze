@@ -11,6 +11,7 @@ import (
 
 	"golang.org/x/term"
 
+	"github.com/ze-software/ze/internal/appliance/kernelbuilder"
 	"github.com/ze-software/ze/internal/core/env"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
@@ -28,7 +29,7 @@ func init() {
 
 func runRekey(args []string) int {
 	if len(args) < 1 {
-		fmt.Fprintf(os.Stderr, "usage: ze appliance rekey <name>\n")
+		textbuf.New().Str("usage: ").Str(kernelbuilder.HostDriver).Str(" appliance rekey <name>\n").StdErr() //nolint:errcheck // usage text
 		return exitError
 	}
 	name := args[0]

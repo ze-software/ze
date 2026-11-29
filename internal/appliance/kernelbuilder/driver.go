@@ -20,6 +20,16 @@ import (
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
+// HostDriver is the program every instruction the appliance packages print
+// names, as docs/guide/appliance.md spells it: ze-host at the checkout root,
+// which `./le build host-driver` writes. The ./ze launcher has no ze_setup,
+// so `./ze appliance` answers "unknown command". ze-setup links no
+// internal/le package, so this copies buildcompile.HostBinary
+// (internal/le/build/compile), and TestHostDriverNamesTheHostBinary
+// (internal/le/build/hostdriver) compares the two. It lives here because
+// kernelbuilder prints instructions too and appliance and instance import it.
+const HostDriver = "./ze-host"
+
 const (
 	ownershipRepairTimeout = 2 * time.Minute
 )
@@ -50,10 +60,10 @@ func CheckArch(arch string) error {
 		arch = archARM64
 	}
 	if !ArchSupported(arch) {
-		return fmt.Errorf("unsupported ARCH=%s (expected amd64, x86_64, or arm64); name this host's arch:\nze appliance kernel --arch %s", arch, hostGOARCH)
+		return fmt.Errorf("unsupported ARCH=%s (expected amd64, x86_64, or arm64); name this host's arch:\n"+HostDriver+" appliance kernel --arch %s", arch, hostGOARCH)
 	}
 	if want := workerGOARCH(arch); want != hostGOARCH {
-		return fmt.Errorf("kernel for %s cannot be built here: the host is %s, and Ze builds every kernel on a host of its own arch, with no CPU emulation; build it on an %s host, or build this host's kernel:\nze appliance kernel --arch %s", want, hostGOARCH, want, hostGOARCH)
+		return fmt.Errorf("kernel for %s cannot be built here: the host is %s, and Ze builds every kernel on a host of its own arch, with no CPU emulation; build it on an %s host, or build this host's kernel:\n"+HostDriver+" appliance kernel --arch %s", want, hostGOARCH, want, hostGOARCH)
 	}
 	return nil
 }

@@ -20,6 +20,7 @@ import (
 	"golang.org/x/crypto/ssh/agent"
 	"golang.org/x/crypto/ssh/knownhosts"
 
+	"github.com/ze-software/ze/internal/appliance/kernelbuilder"
 	"github.com/ze-software/ze/internal/core/configupload"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
@@ -122,14 +123,20 @@ func runConfigPush(args []string) int {
 	parallelFlag := fs.Int("parallel", 1, "Number of concurrent pushes (with --all)")
 
 	fs.Usage = func() {
-		fmt.Fprintf(os.Stderr, "Usage: ze appliance config-push [options] <name>\n\n")
+		textbuf.New().Str("Usage: ").Str(kernelbuilder.HostDriver).Str(" appliance config-push [options] <name>\n\n").StdErr() //nolint:errcheck // usage text
 		fmt.Fprintf(os.Stderr, "Options:\n")
 		fs.PrintDefaults()
 		fmt.Fprintf(os.Stderr, "\nExamples:\n")
-		fmt.Fprintf(os.Stderr, "  ze appliance config-push lab\n")
-		fmt.Fprintf(os.Stderr, "  ze appliance config-push --dry-run lab\n")
-		fmt.Fprintf(os.Stderr, "  ze appliance config-push --all\n")
-		fmt.Fprintf(os.Stderr, "  ze appliance config-push --all --parallel 4\n")
+		var examples textbuf.Buffer
+		for _, example := range []string{
+			exampleApplianceName,
+			"--dry-run " + exampleApplianceName,
+			"--all",
+			"--all --parallel 4",
+		} {
+			examples.Str("  ").Str(kernelbuilder.HostDriver).Str(" appliance config-push ").Str(example).Byte('\n')
+		}
+		examples.StdErr() //nolint:errcheck // usage text
 	}
 
 	if err := fs.Parse(args); err != nil {
@@ -217,13 +224,13 @@ func configPushAll(dryRun bool, parallel int) int {
 
 func sshExecReal(addr, user, command, stdin string) sshResult {
 	if command != configupload.Subsystem {
-		return sshResult{Err: opererr.New("configuration upload operation is unknown", "The host and device must use the configuration upload subsystem", "./ze-host appliance config-push --help")}
+		return sshResult{Err: opererr.New("configuration upload operation is unknown", "The host and device must use the configuration upload subsystem", kernelbuilder.HostDriver+" appliance config-push --help")}
 	}
 	if stdin == "" {
-		return sshResult{Err: opererr.New("configuration upload is empty", "The device requires a complete replacement configuration", "./ze-host appliance config-push --dry-run <name>")}
+		return sshResult{Err: opererr.New("configuration upload is empty", "The device requires a complete replacement configuration", kernelbuilder.HostDriver+" appliance config-push --dry-run <name>")}
 	}
 	if len(stdin) > configupload.MaxBytes {
-		return sshResult{Err: opererr.New("configuration upload exceeds four MiB", "The device refuses an oversized replacement before applying it", "./ze-host appliance config-push --dry-run <name>")}
+		return sshResult{Err: opererr.New("configuration upload exceeds four MiB", "The device refuses an oversized replacement before applying it", kernelbuilder.HostDriver+" appliance config-push --dry-run <name>")}
 	}
 	sock := os.Getenv("SSH_AUTH_SOCK")
 	if sock == "" {
@@ -295,7 +302,7 @@ func sshExecReal(addr, user, command, stdin string) sshResult {
 		return sshResult{Err: fmt.Errorf("request device configuration upload: %w", err)}
 	}
 	if !accepted {
-		return sshResult{Err: opererr.New("device refused the configuration upload subsystem", "The connected daemon does not provide this operation", "./ze-host appliance push <name>")}
+		return sshResult{Err: opererr.New("device refused the configuration upload subsystem", "The connected daemon does not provide this operation", kernelbuilder.HostDriver+" appliance push <name>")}
 	}
 	if err := configupload.Write(channel, stdin); err != nil {
 		return sshResult{Err: uncertainConfigUpload(addr, user, err)}

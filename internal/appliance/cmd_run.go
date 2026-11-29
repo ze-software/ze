@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 
+	"github.com/ze-software/ze/internal/appliance/kernelbuilder"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
@@ -31,7 +32,7 @@ func resolveQEMUAccel() string {
 
 func runRun(args []string) int {
 	if len(args) < 1 {
-		fmt.Fprintf(os.Stderr, "usage: ze appliance run <name>\n")
+		textbuf.New().Str("usage: ").Str(kernelbuilder.HostDriver).Str(" appliance run <name>\n").StdErr() //nolint:errcheck // usage text
 		return exitError
 	}
 	name := args[0]
@@ -60,7 +61,8 @@ func runRun(args []string) int {
 
 	imgPath := findLatestImage(dir, name)
 	if imgPath == "" {
-		fmt.Fprintf(os.Stderr, "error: no image found for %s (run: ze appliance build %s)\n", name, name)
+		textbuf.New().Str("error: no image found for ").Str(name).Str(" (run: ").
+			Str(kernelbuilder.HostDriver).Str(" appliance build ").Str(name).Str(")\n").StdErr() //nolint:errcheck // CLI diagnostic
 		return exitError
 	}
 

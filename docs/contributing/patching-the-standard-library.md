@@ -260,7 +260,7 @@ Outside le, each route runs the same generator itself:
   run:
 
   ```
-  GOROOT="$(./le go stdpatch goroot)" && export GOROOT GOTOOLCHAIN=local PATH="$GOROOT/bin:$PATH" && ze appliance build <name>
+  GOROOT="$(./le go stdpatch goroot)" && export GOROOT GOTOOLCHAIN=local PATH="$GOROOT/bin:$PATH" && ./ze-host appliance build <name>
   ```
 
   It also names `./le build gokrazy <gok args>`, the le route. Every route

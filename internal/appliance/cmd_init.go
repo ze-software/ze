@@ -15,6 +15,7 @@ import (
 	"golang.org/x/crypto/bcrypt"
 	"golang.org/x/term"
 
+	"github.com/ze-software/ze/internal/appliance/kernelbuilder"
 	"github.com/ze-software/ze/internal/core/cliio"
 	"github.com/ze-software/ze/internal/core/env"
 	"github.com/ze-software/ze/internal/core/textbuf"
@@ -44,14 +45,20 @@ func runInit(args []string) int {
 	batchFile := fs.String("batch", "", "Batch init from JSON manifest (array of entries)")
 
 	fs.Usage = func() {
-		fmt.Fprintf(os.Stderr, "Usage: ze appliance init [options] <name>\n\n")
+		textbuf.New().Str("Usage: ").Str(kernelbuilder.HostDriver).Str(" appliance init [options] <name>\n\n").StdErr() //nolint:errcheck // usage text
 		fmt.Fprintf(os.Stderr, "Options:\n")
 		fs.PrintDefaults()
 		fmt.Fprintf(os.Stderr, "\nExamples:\n")
-		fmt.Fprintf(os.Stderr, "  ze appliance init lab\n")
-		fmt.Fprintf(os.Stderr, "  ze appliance init --config input.json lab\n")
-		fmt.Fprintf(os.Stderr, "  ze appliance init --cert ca.pem --key ca.key lab\n")
-		fmt.Fprintf(os.Stderr, "  ze appliance init --batch manifest.json\n")
+		var examples textbuf.Buffer
+		for _, example := range []string{
+			exampleApplianceName,
+			"--config input.json " + exampleApplianceName,
+			"--cert ca.pem --key ca.key " + exampleApplianceName,
+			"--batch manifest.json",
+		} {
+			examples.Str("  ").Str(kernelbuilder.HostDriver).Str(" appliance init ").Str(example).Byte('\n')
+		}
+		examples.StdErr() //nolint:errcheck // usage text
 	}
 
 	if err := fs.Parse(args); err != nil {

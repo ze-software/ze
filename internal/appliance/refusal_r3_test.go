@@ -47,7 +47,7 @@ func TestForInstanceQuotesTheDirectory(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "my lab")
 	refusal := (&foreignArchKernelError{version: "7.2.9", arch: archARM64, cachedDir: "/cache"}).forInstance(dir, "lab").Error()
 	lines := strings.Split(refusal, "\n")
-	if want := "ze appliance --dir '" + dir + "' build lab"; lines[len(lines)-1] != want {
+	if want := "./ze-host appliance --dir '" + dir + "' build lab"; lines[len(lines)-1] != want {
 		t.Errorf("last line = %q, want %q", lines[len(lines)-1], want)
 	}
 }

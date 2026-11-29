@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/ze-software/ze/internal/appliance/instance"
+	"github.com/ze-software/ze/internal/appliance/kernelbuilder"
 	"github.com/ze-software/ze/internal/core/redact"
 )
 
@@ -32,7 +33,7 @@ func readGokUpdate(dir, name string, cfg *applianceConfig, passphrase []byte) (*
 	}
 	defer ZeroBytes(token)
 	if len(token) == 0 {
-		return nil, errors.New("update token is empty; initialize this appliance with ze appliance init <name>")
+		return nil, errors.New("update token is empty; initialize this appliance with " + kernelbuilder.HostDriver + " appliance init <name>")
 	}
 	cert, err := os.ReadFile(filepath.Join(tLSDir(dir, name), "cert.pem")) //nolint:gosec // Named appliance's public certificate.
 	if err != nil {
