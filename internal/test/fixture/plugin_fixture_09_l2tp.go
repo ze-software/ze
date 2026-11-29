@@ -355,15 +355,70 @@ func l2tpTunnelRows09(ctx context.Context, p *sdk.Plugin, command string, attemp
 	return rows, nil
 }
 
-func l2tpTunnelsShow09(ctx context.Context, _ []string) error {
-	return observe09(ctx, "l2tp-tunnels-show-test", func(ctx context.Context, p *sdk.Plugin) error {
-		rows, err := l2tpTunnelRows09(ctx, p, "show l2tp tunnels", 100)
-		if err != nil {
+// The LNS publishes the SCCRP snapshot before SCCCN establishes the tunnel.
+// Once that row appears, follow its local TID through the same bounded poll.
+func waitEstablishedTunnel09(ctx context.Context, query func() commandResult09) error {
+	var last commandResult09
+	var selectedTID int
+	var refusal error
+	finished := Poll(ctx, 100, 100*time.Millisecond, func() bool {
+		last = query()
+		if !done09(last) {
+			return false
+		}
+		rows := list09(last.data)
+		if len(rows) == 0 {
+			return false
+		}
+		if len(rows) != 1 {
+			refusal = fmt.Errorf("show l2tp tunnels: got %d tunnels, want one", len(rows))
+			return true
+		}
+		row := map09(rows[0])
+		tid := number09(row["local-tid"])
+		if row["peer-hostname"] != hostnamePyPeer {
+			refusal = fmt.Errorf("show l2tp tunnels: peer-hostname=%v, want %s", row["peer-hostname"], hostnamePyPeer)
+			return true
+		}
+		if number09(row["remote-tid"]) != 0x0123 {
+			refusal = fmt.Errorf("show l2tp tunnels: remote-tid=%v, want 291", row["remote-tid"])
+			return true
+		}
+		if tid <= 0 {
+			refusal = fmt.Errorf("show l2tp tunnels: invalid local-tid %v", row["local-tid"])
+			return true
+		}
+		if selectedTID != 0 && tid != selectedTID {
+			refusal = fmt.Errorf("show l2tp tunnels: tunnel %d was replaced by %d", selectedTID, tid)
+			return true
+		}
+		selectedTID = tid
+		switch row[fieldState] {
+		case "wait-ctl-conn":
+			return false
+		case stateEstablished:
+			return true
+		default:
+			refusal = fmt.Errorf("unexpected tunnel state: %v", row)
+			return true
+		}
+	})
+	if !finished {
+		if err := ctx.Err(); err != nil {
 			return err
 		}
-		t := map09(rows[0])
-		if t["peer-hostname"] != hostnamePyPeer || t["state"] != stateEstablished || number09(t["local-tid"]) == 0 || number09(t["remote-tid"]) != 0x0123 {
-			return fmt.Errorf("unexpected tunnel: %v", t)
+		return fmt.Errorf("show l2tp tunnels: tunnel never established (last status=%s reply=%s)", last.status, last.text)
+	}
+	return refusal
+}
+
+func l2tpTunnelsShow09(ctx context.Context, _ []string) error {
+	return observe09(ctx, "l2tp-tunnels-show-test", func(ctx context.Context, p *sdk.Plugin) error {
+		err := waitEstablishedTunnel09(ctx, func() commandResult09 {
+			return dispatch09(ctx, p, "show l2tp tunnels")
+		})
+		if err != nil {
+			return err
 		}
 		if err := l2tpWriteExit09(); err != nil {
 			return fmt.Errorf("signal L2TP peer exit: %w", err)
