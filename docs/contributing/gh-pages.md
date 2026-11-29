@@ -1182,6 +1182,9 @@ with Ze.". The section shows:
   color on the scale from far (orange) to near (green). The cells run from
   the fewest specs left to the most. A component with no spec left keeps its
   cell.
+  A component at zero only because its specs moved after the first release
+  reads "Post-release" in place of a percentage, and every cell names how many
+  of its specs are post-release.
 - a trend line of the share of the quarter's work still open each day,
   falling from 100%.
 - a link to the release roadmap, and one strip for each component after the
