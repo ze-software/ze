@@ -140,7 +140,9 @@ B:
 2. **"By its page and the row."** Rows have no name. The token `row <date> <hex>` is derived and stable but unreadable to a person; a named id per row is the readable alternative and costs a `decision-change` on all 109 rows.
    - **Answered (Thomas, 2026-11-29): no token, no tooling comparison.** Section 1 is replaced: the check keeps the per-page row requirement and drops the per-decision quote search (the `coversDecision` loop in `missingRows`); the judge checks per-row coverage and citation accuracy while reading the section. Dropped: `Citation()`, the merged cover function, the judge citation branch, the token in `derivation.Text`, the `carry` re-citation rule, the line per cited row in `documentsAnswer` (section 5), and the token tests of agent A. A departure still quotes its row, so `Departure.names` is unchanged. Rule reworded in `ai/META-DECISIONS.md`.
 3. **"The subsystems it changes."** Stated as a directory, not a door, for the table-size reason in section 2. The older rule in the same file, "or writes a spec that touches it, it reads that section of each page the file's `// Design:` header links", presupposes the spec knows its files and wants rewording to "the files under the subsystems it declares".
+   - **Answered (Thomas, 2026-11-29): A, a directory.** Section 2 stands as designed. The two META rules that presuppose files are reworded.
 4. **"Subsystem" already names the release component row** in META and the commit gate, hence `## Subsystems changed`.
+   - **Settled (Thomas left the wording to the agent, 2026-11-29): `## Subsystems changed`.** The two META rules now say a subsystem is the narrowest directory holding the change, and that the pages `./le spec design documents` lists are the whole reading a spec owes.
 
 ## Owed commands
 

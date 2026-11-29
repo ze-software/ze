@@ -297,9 +297,11 @@ rule: it goes in the spec or commit it applies to.
   value, what each answer changes); one that cannot is not ready to be asked.
 - A design decision Thomas makes is written into the `## Design decisions`
   section of the design page that documents its subject, never into a
-  separate register of decisions. Before an agent edits a file, or writes a
-  spec that touches it, it reads that section of each design page the file's
-  `// Design:` header links, and again whenever a row is added to it.
+  separate register of decisions. Before an agent edits a file, it reads that
+  section of each design page the file's `// Design:` header links, and again
+  whenever a row is added to it. Before it writes or edits a spec, it reads
+  that section of each page `./le spec design documents` lists for the spec,
+  and no other: that list is the whole reading the spec owes.
 - A spec cites a design page's decision row by its page and the row, never by
   copying the row's text. The spec keeps its own verdict and explanation for
   the row. The tooling checks only that the spec carries a row for every
@@ -313,7 +315,10 @@ rule: it goes in the spec or commit it applies to.
   implemented, so a file list in a spec is work done twice and goes stale. The
   spec states the design, the subsystems it changes, its contracts, its
   invariants and its acceptance criteria; the implementation finds the files,
-  and its review checks them against the acceptance criteria. The rule
+  and its review checks them against the acceptance criteria. A subsystem is
+  named as the narrowest directory that holds the change, under
+  `## Subsystems changed`. The pages and doors the spec owes are the ones the
+  tooling derives from those directories, and no others. The rule
   removes only the list of files to change: a spec still names the source
   files it read as evidence of current behaviour, and the tests and interop
   scenarios it plans.
