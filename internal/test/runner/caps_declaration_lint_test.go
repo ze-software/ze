@@ -16,6 +16,8 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/ze-software/ze/internal/test/tmpfs"
 )
 
 type fixtureFunctionFacts struct {
@@ -42,9 +44,19 @@ func TestNativeIPRouteFixturesDeclareNetAdmin(t *testing.T) {
 	if len(privileged) == 0 {
 		t.Fatal("no compiled fixture is recognized as an iproute2 mutator")
 	}
-	callers, err := nativeFixtureCallers(root)
+	missing, err := nativeFixtureNetAdminFindings(root, privileged)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if len(missing) != 0 {
+		t.Fatalf("compiled privileged fixtures are not capability-gated:\n  %s", strings.Join(missing, "\n  "))
+	}
+}
+
+func nativeFixtureNetAdminFindings(root string, privileged []string) ([]string, error) {
+	callers, err := nativeFixtureCallers(root)
+	if err != nil {
+		return nil, err
 	}
 	var missing []string
 	for _, name := range privileged {
@@ -54,18 +66,16 @@ func TestNativeIPRouteFixturesDeclareNetAdmin(t *testing.T) {
 			continue
 		}
 		for _, path := range paths {
-			raw, readErr := os.ReadFile(filepath.Join(root, filepath.FromSlash(path)))
+			record, readErr := tmpfs.ReadFrom(filepath.Join(root, filepath.FromSlash(path)))
 			if readErr != nil {
-				t.Fatal(readErr)
+				return nil, readErr
 			}
-			if !declaresNetAdmin(string(raw)) {
+			if !declaresNetAdmin(record.OtherLines) {
 				missing = append(missing, fmt.Sprintf("%s calls %s without option=needs-linux:caps=net-admin", path, name))
 			}
 		}
 	}
-	if len(missing) != 0 {
-		t.Fatalf("compiled privileged fixtures are not capability-gated:\n  %s", strings.Join(missing, "\n  "))
-	}
+	return missing, nil
 }
 
 func privilegedFixtureNames(root string) ([]string, error) {
@@ -240,7 +250,10 @@ func nativeFixtureCallers(root string) (map[string][]string, error) {
 			if len(fields) < 4 {
 				continue
 			}
-			name, _, _ := strings.Cut(strings.Trim(fields[3], `"'`), ":")
+			// A cmd= field can follow the name or its closing quote. A Ze
+			// run leaf can end in a closing quote and a semicolon.
+			name, _, _ := strings.Cut(fields[3], ":")
+			name = strings.Trim(name, `"';`)
 			callers[name] = append(callers[name], filepath.ToSlash(rel))
 		}
 		return nil
@@ -248,10 +261,11 @@ func nativeFixtureCallers(root string) (map[string][]string, error) {
 	return callers, err
 }
 
-func declaresNetAdmin(raw string) bool {
-	for line := range strings.SplitSeq(raw, "\n") {
-		line = strings.TrimSpace(line)
-		if !strings.HasPrefix(line, "option=needs-linux") {
+func declaresNetAdmin(directives []tmpfs.Line) bool {
+	for _, directive := range directives {
+		line := directive.Text
+		header, _, _ := strings.Cut(line, ":")
+		if header != "option=needs-linux" {
 			continue
 		}
 		for field := range strings.SplitSeq(line, ":") {
@@ -281,5 +295,47 @@ func driver(ctx context.Context) error {
 	facts := inspectFixtureExpression(file)
 	if !facts.privileged {
 		t.Fatal("native iproute2 mutation was not detected")
+	}
+}
+
+// VALIDATES: every caller of a privileged fixture needs its own declaration,
+// including a command embedded in a wrapper. A declaration inside test data
+// cannot grant the outer test permission to run.
+func TestNativeFixtureCallersReadCommandsAndCapabilityDeclarations(t *testing.T) {
+	const fixture = "plugin/changes-links"
+	root := tempRepoWithCI(t, map[string]string{
+		"boot.ci": `option=needs-linux:caps=net-admin
+stdin=boot:terminator=CONFIG
+bus { endpoint worker { external { run "le test fixture plugin/changes-links"; } } }
+CONFIG
+cmd=foreground:seq=1:exec=ze -:stdin=boot
+`,
+		"conformance.ci": `cmd=foreground:seq=1:exec=ze show plugin conformance run "le test fixture plugin/changes-links" name worker:exit=1`,
+		"environment.ci": `cmd=foreground:seq=1:exec=env MODE=worker le test fixture plugin/changes-links:exit=0`,
+		"shell.ci": `cmd=foreground:seq=1:exec=sh -c 'le test fixture plugin/changes-links':exit=0
+stdin=data:terminator=DATA
+option=needs-linux:caps=net-admin
+DATA
+`,
+	})
+	callers, err := nativeFixtureCallers(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	paths := []string{"test/boot.ci", "test/conformance.ci", "test/environment.ci", "test/shell.ci"}
+	if got := callers[fixture]; !slices.Equal(got, paths) {
+		t.Fatalf("fixture %s callers = %v, want %v", fixture, got, paths)
+	}
+
+	missing, err := nativeFixtureNetAdminFindings(root, []string{fixture})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var want []string
+	for _, uncapped := range paths[1:] {
+		want = append(want, uncapped+" calls "+fixture+" without option=needs-linux:caps=net-admin")
+	}
+	if !slices.Equal(missing, want) {
+		t.Fatalf("capability findings = %v, want %v", missing, want)
 	}
 }
