@@ -98,6 +98,14 @@ The producer publishes explicit zero counts for known areas, including `other`;
 the homepage displays Other only when it has cases.
 <!-- source: internal/le/site/facts/sitefacts.go -- interopSharedPrefixes, interopSharedOverrides, interopSuiteProtocols, interopProtocol, InteropProtocolKeys -->
 
+One exported function, `InteropScenarios`, maps a list of tracked paths to
+each visible scenario and its area, and `countInterop` counts from its
+answer. The site's scenario history classifies the tree of each past day with
+the same function, so the history and the committed facts cannot partition
+one tree two ways. `InteropSuiteKnown` tells a suite the map places from one
+it does not, which the facts count under `other`.
+<!-- source: internal/le/site/facts/sitefacts.go -- InteropScenarios, InteropSuiteKnown, interopScenarioDirs, countInterop -->
+
 These are authored scenario cases, each potentially containing many checks.
 They are neither the number of assertions nor evidence of currently passing
 runs. Many cases reuse the same image. `interop.targets` preserves the legacy

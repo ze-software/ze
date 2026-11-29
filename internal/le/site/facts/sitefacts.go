@@ -167,19 +167,27 @@ type interopCounts struct {
 	protocols    map[string]int
 }
 
-// interopScenario identifies a case within its suite. Names can recur in a
+// InteropScenario identifies a case within its suite. Names can recur in a
 // different suite, while several files in the same case still identify one case.
-type interopScenario struct {
-	suite string
-	name  string
+// Suite is the directory under test/ (interop, interop-ipsec), Name the
+// scenario's directory under its scenarios/.
+type InteropScenario struct {
+	Suite string
+	Name  string
 }
+
+// interopSharedSuite is the suite whose cases are partitioned by name, rather
+// than all belonging to one area.
+const interopSharedSuite = "interop"
 
 // Shared protocol names used by the scenario partition and its fallback row.
 const (
 	interopProtocolBGP    = "bgp"
 	interopProtocolOSPFv3 = "ospfv3"
 	interopProtocolRPKI   = "rpki"
-	interopProtocolOther  = "other"
+	// InteropProtocolOther is the area of a case no reviewed name or suite
+	// places: an unfamiliar shared-suite prefix, or a suite the map does not know.
+	InteropProtocolOther = "other"
 )
 
 // Reviewed primary-area aliases partition the shared suite. Cross-protocol
@@ -226,7 +234,7 @@ var interopSuiteProtocols = map[string]string{
 // Other retains an unfamiliar future case explicitly rather than dropping it
 // from the total or guessing its primary protocol. Callers receive their own list.
 func InteropProtocolKeys() []string {
-	keys := map[string]struct{}{interopProtocolOther: {}}
+	keys := map[string]struct{}{InteropProtocolOther: {}}
 	for _, protocol := range interopSharedPrefixes {
 		keys[protocol] = struct{}{}
 	}
@@ -385,12 +393,13 @@ func liveFacts() map[string]live {
 
 // countInterop inventories tracked scenario directories across every interop
 // suite, and preserves the separately scoped legacy main-suite image counter.
+// The visible cases and their areas come from InteropScenarios, the one
+// classifier the site's scenario history reads too.
 func countInterop(paths []string) interopCounts {
 	counts := interopCounts{suites: make(map[string]int), protocols: make(map[string]int)}
 	for _, protocol := range InteropProtocolKeys() {
 		counts.protocols[protocol] = 0
 	}
-	dirs := make(map[interopScenario]struct{}, len(paths))
 	mainSuite := false
 	for _, rel := range paths {
 		if strings.HasPrefix(rel, interopRoot+"/") {
@@ -404,26 +413,59 @@ func countInterop(paths []string) interopCounts {
 			if strings.HasPrefix(base, dockerfilePrefix) && base != zeDockerfile {
 				counts.targets++
 			}
-			continue
-		}
-		if name, ok := scenarioDir(rel); ok {
-			dirs[name] = struct{}{}
 		}
 	}
 	if mainSuite {
 		counts.targets += frrTarget
 	}
 
-	for scenario := range dirs {
-		counts.scenarioDirs++
-		if strings.HasPrefix(scenario.name, ".") {
-			continue
-		}
+	counts.scenarioDirs = len(interopScenarioDirs(paths))
+	for scenario, area := range InteropScenarios(paths) {
 		counts.scenarios++
-		counts.suites[scenario.suite]++
-		counts.protocols[interopProtocol(scenario)]++
+		counts.suites[scenario.Suite]++
+		counts.protocols[area]++
 	}
 	return counts
+}
+
+// InteropScenarios answers every visible scenario the repository-relative
+// paths hold, each with its one primary area, a key of InteropProtocolKeys. A
+// hidden scenario directory, one whose name starts with a dot, is not a case
+// and is absent. A case of a suite the map does not know is answered as
+// InteropProtocolOther, as the committed facts count it; InteropSuiteKnown
+// tells such a suite from a reviewed one.
+func InteropScenarios(paths []string) map[InteropScenario]string {
+	dirs := interopScenarioDirs(paths)
+	areas := make(map[InteropScenario]string, len(dirs))
+	for scenario := range dirs {
+		if strings.HasPrefix(scenario.Name, ".") {
+			continue
+		}
+		areas[scenario] = interopProtocol(scenario)
+	}
+	return areas
+}
+
+// InteropSuiteKnown reports whether the area map places the cases of suite:
+// the shared suite by their names, a dedicated suite by its own area.
+func InteropSuiteKnown(suite string) bool {
+	if suite == interopSharedSuite {
+		return true
+	}
+	_, known := interopSuiteProtocols[suite]
+	return known
+}
+
+// interopScenarioDirs answers every scenario directory the paths hold, hidden
+// ones included.
+func interopScenarioDirs(paths []string) map[InteropScenario]struct{} {
+	dirs := make(map[InteropScenario]struct{})
+	for _, rel := range paths {
+		if scenario, ok := scenarioDir(rel); ok {
+			dirs[scenario] = struct{}{}
+		}
+	}
+	return dirs
 }
 
 // scenarioDir answers the scenario a tracked path belongs to, and whether it
@@ -432,52 +474,52 @@ func countInterop(paths []string) interopCounts {
 // A scenario is a DIRECTORY, so a file sitting directly in scenarios/ names
 // none: the path has to carry a separator after the name for the name to be a
 // directory git holds something under.
-func scenarioDir(rel string) (interopScenario, bool) {
+func scenarioDir(rel string) (InteropScenario, bool) {
 	rest, ok := strings.CutPrefix(rel, "test/")
 	if !ok {
-		return interopScenario{}, false
+		return InteropScenario{}, false
 	}
 	suite, rest, ok := strings.Cut(rest, "/scenarios/")
 	if !ok {
-		return interopScenario{}, false
+		return InteropScenario{}, false
 	}
-	if suite != "interop" {
+	if suite != interopSharedSuite {
 		if !strings.HasPrefix(suite, "interop-") {
-			return interopScenario{}, false
+			return InteropScenario{}, false
 		}
 	}
 	if strings.Contains(suite, "/") {
-		return interopScenario{}, false
+		return InteropScenario{}, false
 	}
 	name, child, ok := strings.Cut(rest, "/")
 	if !ok {
-		return interopScenario{}, false
+		return InteropScenario{}, false
 	}
 	if name == "" {
-		return interopScenario{}, false
+		return InteropScenario{}, false
 	}
 	if child == "" {
-		return interopScenario{}, false
+		return InteropScenario{}, false
 	}
-	return interopScenario{suite: suite, name: name}, true
+	return InteropScenario{Suite: suite, Name: name}, true
 }
 
 // interopProtocol assigns one primary area, using exact names before prefixes.
-func interopProtocol(scenario interopScenario) string {
-	if scenario.suite != "interop" {
-		if protocol, known := interopSuiteProtocols[scenario.suite]; known {
+func interopProtocol(scenario InteropScenario) string {
+	if scenario.Suite != interopSharedSuite {
+		if protocol, known := interopSuiteProtocols[scenario.Suite]; known {
 			return protocol
 		}
-		return interopProtocolOther
+		return InteropProtocolOther
 	}
-	if protocol, overridden := interopSharedOverrides[scenario.name]; overridden {
+	if protocol, overridden := interopSharedOverrides[scenario.Name]; overridden {
 		return protocol
 	}
-	prefix, _, _ := strings.Cut(scenario.name, "-")
+	prefix, _, _ := strings.Cut(scenario.Name, "-")
 	if protocol, known := interopSharedPrefixes[prefix]; known {
 		return protocol
 	}
-	return interopProtocolOther
+	return InteropProtocolOther
 }
 
 // countAnnotations counts the file-header annotations across the tracked Go
