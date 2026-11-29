@@ -92,10 +92,21 @@ This spec no longer plans the following, and builds on them (Depends):
 | AC-4 (most of it): the Stop's pre-close terminal counters, and the causes User Request (PADT, LCP Terminate), Lost Carrier (echo), Idle Timeout (no-NCP bound), NAS Request (`Driver.StopSession`), NAS Error | The Stop reads the receipt's terminal sample after the session is gone; AC-27 names those causes, and the no-NCP bound's Idle Timeout comes from PPP's `EventSessionDown.Cause`. `handlePADT` records User Request on the admission | AC-24, AC-27, R-15, AC-17 |
 | AC-6 (accounting half): L2TP records unchanged | The L2TP Calling Number, baseline and cause are unchanged; L2TP labels and findings are unchanged | AC-27, AC-28 |
 | AC-7 (most of it): omit all six attributes on a failed or missing reading, log and raise `doctor-radius-accounting-counters` under a `pppoe:` subject | Omitted as for L2TP today; the PPPoE finding is named `pppoe:<interface>-<pppoe-session-id> <acct-session-id>`; the doctor description names `ze show pppoe session id` | AC-24, AC-28, Files to Modify (`acct_health.go`, `register_acct_doctor.go`) |
-| AC-9 (accounting half): no cross-attribution between equal numeric L2TP and PPPoE ids | Accounting records keyed by canonical `SubscriberID`; metadata collision proof | D-2, AC-11 |
+| AC-9 (accounting half): no cross-attribution between equal numeric L2TP and PPPoE ids | Accounting records keyed by canonical `SubscriberID`. Its collision proof AC-11 covers metadata only, and its Phase 3 isolation check covers driver, pool and metadata; no accounting-stream collision test is named (see below) | D-2 |
 | `test/pppoe/pppoe-accounting.ci` (accounting part) and interop scenario `radius-accounting-pppoe` | `test/pppoe/accounting-lifecycle.ci` and the `pppoe-accounting-freeradius` scenario (accel-ppp + FreeRADIUS) | Functional Tests, Interop Tests |
-| RFC 2866 and RFC 2869 PPPoE accounting proof in `rfc/short/` | The tagged PPPoE accounting tests and the RFC rows they prove | RFC Documentation |
-| Page edits: the gap note "PPPoE accounting is not connected to subscriber events." in `subscriber-session-model.md`; the PPPoE accounting paragraphs of `docs/guide/l2tp.md` | Updated for PPPoE accounting on `subevents` and the PPPoE counter source | Files to Modify (`subscriber-session-model.md`, `docs/guide/l2tp.md`) |
+| RFC 2866 PPPoE accounting proof in `rfc/short/rfc2866.md` | The tagged PPPoE accounting tests and the RFC 2866 rows they prove | RFC Documentation |
+| Page edits: the gap note "PPPoE accounting is not connected to subscriber events." in `subscriber-session-model.md`; the PPPoE accounting paragraphs of `docs/guide/l2tp.md`; the PPPoE accounting examples of `docs/guide/pppoe.md`; `docs/guide/plugins.md`, `docs/plugin-overview.md`, `docs/comparison.md` and the `features/` entry for PPPoE accounting | Updated for PPPoE accounting on `subevents` and the PPPoE counter source | Files to Modify (`subscriber-session-model.md`, `docs/guide/l2tp.md`), Documentation Update Checklist rows 1, 5, 11, 15, 17 |
+
+Moved with the behavior, but not yet named in `spec-lifecycle-invariants`: its
+Task claims every PPPoE accounting criterion as D-2's, so these are its owner's
+to add there, and this spec does not build them twice.
+
+| Obligation this spec carried | What `spec-lifecycle-invariants` names today |
+|------------------------------|-----------------------------------------------|
+| A PPPoE Gigaword-boundary unit test (`bytes >> 32` into `Acct-Input-Gigawords` / `Acct-Output-Gigawords`, remainder octets, Gigawords omitted below 2^32, Interim-Update and Stop only) | AC-24 names the Gigaword attributes; no test of the boundary |
+| The PPPoE proof of RFC 2869 Sections 5.1 and 5.2 (Gigawords) in `rfc/short/rfc2869.md`, with its discrimination record | Its `rfc2869.md` work covers RFC2869-5.17-1 (NAS-Port, NAS-Port-Id) only |
+| An accounting-stream collision test: L2TP `(tid=5, sid=1)` and PPPoE `(ifindex=5, sid=1)` live at once keep isolated Start, Interim, Stop, counters and teardowns | AC-11 and Phase 3 cover metadata, driver and pool |
+| The accounting-subscription text of `docs/research/l2tpv2-ze-integration.md` (`l2tp-auth-radius` on `subevents` for both access types) | Its edits of that page cover `6.3 l2tp-shaper (traffic shaping)` and `11.3 PPP session ownership` only |
 
 Not moved to `spec-lifecycle-invariants`, and not here either: the accounting
 counters of a PPPoE session on the VPP data plane, read from the VPP session
