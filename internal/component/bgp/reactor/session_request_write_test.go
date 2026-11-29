@@ -18,6 +18,7 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/core/bgp/attribute"
 	"github.com/ze-software/ze/internal/core/bgp/capability"
+	"github.com/ze-software/ze/internal/core/bgp/msgtype"
 	"github.com/ze-software/ze/internal/core/bgp/nlri"
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/selector"
@@ -76,7 +77,8 @@ func TestBatchRequestCancelsWriterWait(t *testing.T) {
 				require.NoError(t, api.AnnounceNLRIBatch(t.Context(), selector.All(), batch, plugin.OperatorSender()))
 				frames := framesOnTheWire(t, conn.written())
 				require.Len(t, frames, 1)
-				u, err := message.UnpackUpdate(frames[0][message.HeaderLen:])
+				require.Equal(t, byte(msgtype.TypeUPDATE), frames[0].msgType)
+				u, err := message.UnpackUpdate(frames[0].body)
 				require.NoError(t, err)
 				require.Empty(t, u.WithdrawnRoutes)
 				require.Equal(t, []byte{24, 10, 20, 0}, u.NLRI)
