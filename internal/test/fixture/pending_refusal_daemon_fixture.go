@@ -99,7 +99,7 @@ func pendingRefusalRun(ctx context.Context, address string, filtered bool) (resu
 	// this host's loopback addresses: a host-owned NEXT_HOP is ignored before
 	// publication by the real receive path (session_next_hop.go).
 	// RFC 4271 Section 4.3: send an UPDATE on the original Established connection.
-	if err := rfc4271NextHopUpdate(original, "198.51.100.0/24", "10.250.1.1", 100); err != nil {
+	if err := rfc4271NextHopUpdate(original, prefixTestNet2, "10.250.1.1", 100); err != nil {
 		return err
 	}
 	if err := pendingRefusalEstablished(ctx, 1); err != nil {
@@ -347,27 +347,47 @@ func pendingRefusalEstablished(ctx context.Context, updates uint64) error {
 }
 
 func pendingRefusalReceived(data []byte) bool {
-	// The RIB producer streams records under "routes"; the native CLI's
-	// explicit JSON pipe unwraps that single-key array (pipe.go applyJSON).
-	var rows []struct {
-		Peer      string `json:"peer"`
-		Prefix    string `json:"prefix"`
-		Direction string `json:"direction"`
+	// The received pipe adds its operation beside the RIB producer's routes.
+	// The JSON renderer preserves both fields in the operator's answer.
+	var answer struct {
+		Pipe []struct {
+			Op  string `json:"op"`
+			Arg string `json:"arg"`
+		} `json:"pipe"`
+		Routes []struct {
+			Peer      string `json:"peer"`
+			Prefix    string `json:"prefix"`
+			Direction string `json:"direction"`
+			Family    string `json:"family"`
+		} `json:"routes"`
 	}
 	// refuse-by-default: guards pendingRefusalPoll -- malformed JSON cannot satisfy the positive received-route barrier; timeout retains the last answer
-	if err := json.Unmarshal(data, &rows); err != nil {
+	if err := json.Unmarshal(data, &answer); err != nil {
 		return false
 	}
-	if len(rows) != 1 {
+	if len(answer.Pipe) != 1 {
 		return false
 	}
-	if rows[0].Peer != pendingRefusalPeer {
+	if answer.Pipe[0].Op != directionReceived {
 		return false
 	}
-	if rows[0].Prefix != "198.51.100.0/24" {
+	if answer.Pipe[0].Arg != "" {
 		return false
 	}
-	return rows[0].Direction == directionReceived
+	if len(answer.Routes) != 1 {
+		return false
+	}
+	row := answer.Routes[0]
+	if row.Peer != pendingRefusalPeer {
+		return false
+	}
+	if row.Prefix != prefixTestNet2 {
+		return false
+	}
+	if row.Family != familyIPv4Unicast {
+		return false
+	}
+	return row.Direction == directionReceived
 }
 
 func pendingRefusalReports(ctx context.Context, endpoint string, filtered bool) error {

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"io"
 	"slices"
+	"strings"
 	"testing"
 	"testing/iotest"
 
@@ -53,6 +54,50 @@ func TestPendingRefusalReplyRequiresOpenAndEOF(t *testing.T) {
 			err := pendingRefusalReply(iotest.OneByteReader(wire), tc.filtered)
 			if (err == nil) != tc.wantOK {
 				t.Fatalf("reply error = %v, want success = %t", err, tc.wantOK)
+			}
+		})
+	}
+}
+
+// TestPendingRefusalReceivedRequiresOriginalRoute checks the SSH answer used
+// to prove that the original socket still delivers UPDATEs after the collision.
+func TestPendingRefusalReceivedRequiresOriginalRoute(t *testing.T) {
+	const received = `{"op":"received"}`
+	const row = `{
+		"direction":"received",
+		"family":"ipv4/unicast",
+		"ineligible-reason":"next-hop-unresolvable",
+		"next-hop":"10.250.1.1",
+		"peer":"127.0.0.2",
+		"prefix":"198.51.100.0/24"
+	}`
+	envelope := func(operations, routes string) string {
+		return `{"pipe":[` + operations + `],"routes":[` + routes + `]}`
+	}
+	for _, tc := range []struct {
+		name   string
+		answer string
+		want   bool
+	}{
+		{name: "received with unresolved next hop", answer: envelope(received, row), want: true},
+		{name: "bare rows", answer: `[` + row + `]`},
+		{name: "missing pipe", answer: `{"routes":[` + row + `]}`},
+		{name: "empty pipe", answer: envelope("", row)},
+		{name: "wrong operation", answer: envelope(`{"op":"best"}`, row)},
+		{name: "unexpected argument", answer: envelope(`{"op":"received","arg":"other"}`, row)},
+		{name: "extra operation", answer: envelope(received+`,{"op":"first","arg":"1"}`, row)},
+		{name: "wrong row key", answer: `{"pipe":[` + received + `],"data":[` + row + `]}`},
+		{name: "routes object", answer: `{"pipe":[` + received + `],"routes":` + row + `}`},
+		{name: "no route", answer: envelope(received, "")},
+		{name: "two routes", answer: envelope(received, row+","+row)},
+		{name: "different peer", answer: envelope(received, strings.Replace(row, "127.0.0.2", "127.0.0.3", 1))},
+		{name: "different prefix", answer: envelope(received, strings.Replace(row, "198.51.100.0/24", "192.0.2.0/24", 1))},
+		{name: "different direction", answer: envelope(received, strings.Replace(row, "received", "sent", 1))},
+		{name: "different family", answer: envelope(received, strings.Replace(row, "ipv4/unicast", "ipv4/multicast", 1))},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := pendingRefusalReceived([]byte(tc.answer)); got != tc.want {
+				t.Fatalf("pendingRefusalReceived(%s) = %t, want %t", tc.answer, got, tc.want)
 			}
 		})
 	}
