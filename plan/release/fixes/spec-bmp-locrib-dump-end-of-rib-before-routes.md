@@ -11,7 +11,7 @@
 | Depends | - |
 | Phase | - |
 | Handoff | - |
-| Updated | 2026-11-26 |
+| Updated | 2026-11-29 |
 
 Scope is protocol: the wire change is the order of BMP messages to a collector.
 The End-to-End section applies; no config or CLI surface changes.
@@ -74,8 +74,9 @@ work that wrote this spec. It is corrected back when this spec lands.
 - [ ] `internal/component/bgp/plugins/bmp/bmp_locrib.go` - `emitReplayRequest` publishes `dumpScope`, emits, retracts, then runs `closeDumpFamilies`. `handleBestChange` claims a batch only while the scope with its token is published, and sends End-of-RIB per claimed batch. `closeDumpFamilies` sends the markers no batch sent. Its own comment says the sweep "can run before the batches arrive"
 - [ ] `internal/component/bgp/plugins/bmp/bmp.go` - `BMPPlugin` holds a single `dumpScope atomic.Pointer[dumpScope]` guarded by `dumpMu`, a single `locRIBUnsub` handle, and `stopCh`
 - [ ] `internal/component/bgp/plugins/bmp/locrib_runtime.go` - `validateLocRIBRuntimeConfig` currently refuses `loc-rib true` when `getEventBus() == nil` until `plan/release/fixes/spec-bmp-late-attach-and-forked.md` wires the RPC/event rail for forked `bgp-bmp`
-- [ ] `internal/component/bgp/plugins/bmp/sender.go`, `sender_drain.go`, `bmp_replay.go` - `clearConnAndResetIf` atomically clears `ss.conn` and resets the transmit queue only if the connection has not been replaced; `abortAdjReplay` resets the session without sending End-of-RIB or Termination
-- [ ] `internal/component/bgp/plugins/rib/rib.go`, `register.go` - `AddStartupSubscriptionsIn(ribevents.Namespace, ...)` takes `EventReplayRequest` as a plugin subscription, in-process and forked alike. `ribBusSends()` and `events.RegisterNamespace(ribevents.Namespace, ...)` list every event `bgp-rib` emits
+- [ ] `internal/component/bgp/plugins/bmp/sender.go`, `sender_drain.go`, `sender_config.go`, `bmp_replay.go` - `clearConnAndResetIf` atomically clears `ss.conn` and resets the transmit queue only if the connection has not been replaced; `abortAdjReplay` resets the session without sending End-of-RIB or Termination. The overflow reset in `enqueueLocked` marks the connection in `overflowConn` before `closeLog` closes it, then calls `clearConnAndResetIf`; `drainLoop` asks `resetByOverflow` and skips reporting the write that close fails, so one reset is reported once. `run()` clears `overflowConn` when it publishes the next connection, then calls `onConnected`, which `sender_config.go` binds to `requestLocRIBDump` for that session, so every connection asks for its own dump; on disconnect it runs `clearConn`, `resetQueue` and clears `locRIBUpSent`. `txLimit` comes from `txQueueLimit()`, which the private `ze.test.bgp.bmp.transmit-queue-bytes` knob lowers for tests
+- [ ] `internal/component/bgp/plugins/bmp/error_report.go` - `countSenderDrop` counts every message a session did not take and answers false for `errNotConnected` (reason `disconnected`): a session with no connection is a silent counted drop, because its own connect re-primes and re-dumps. `handleBestChange` uses it, and skips counting and warning while `isStopping()`. The per-stream previous-body dedup of the same commit covers the Adj-RIB streams only and does not touch the Loc-RIB path
+- [ ] `internal/component/bgp/plugins/rib/rib.go`, `register.go` - the RIB hears `EventReplayRequest` through its Stage 1 `Receives` (`ribBusReceives()`), activated at Stage 5, in-process and forked alike; a forked RIB installs `sdkEventBus` as its bus. `ribBusSends()` and `events.RegisterNamespace(ribevents.Namespace, ...)` list every event `bgp-rib` emits
 - [ ] `internal/component/bgp/plugins/rib/rib_bestchange.go` - `replayBestPaths` runs `replayFlowSpecs`, then emits one batch per non-empty family and stamps `req.ReplayID`. It emits nothing else, returns silently when the bus is nil, and holds no lock ordering its `BestChange.Emit` calls against concurrent `publishBestChanges` callers (unlike `replayRedistribute` which takes `redistEmitMu.Lock()` while `publishBestChanges` takes `redistEmitMu.RLock()` around `bgpredist.EmitBestChange`)
 - [ ] `internal/component/bgp/plugins/rib/rib_event_sdk.go` - `sdkEventBus.Emit` cuts an oversized batch into ordered chunks under one `emitMu`, preserving all header fields verbatim with a `30 * time.Second` per-frame deadline (`sdkEventEmitTimeout`). `dispatchReplayRequest` decodes the request and calls `replayBestPaths`
 - [ ] `internal/core/bgp/ribevents/ribevents.go` - `BestChangeBatch.ReplayID` is `json:"-"`. `MarshalJSON` writes only the `replay` boolean, and `UnmarshalJSON` turns a true one into `replay.Broadcast`, so the token does not survive JSON marshaling
@@ -84,7 +85,7 @@ work that wrote this spec. It is corrected back when this spec lands.
 - [ ] `internal/core/events/typed.go`, `internal/component/plugin/server/engine_event.go` - `Event.Emit` returns the number of plugin-process subscribers delivered; engine subscribers run synchronously
 - [ ] `internal/plugins/redistribute/replay.go` - the targeted hop's coordinator: token to target, `replayTTL` (`30 * time.Second`), hard cap, and `removed` map
 - [ ] `internal/component/bgp/plugins/bmp/bmp_reconnect_test.go`, `rfc9069_bmp_locrib_test.go`, `rfc9069_verdict_test.go` - each stand-in RIB subscribes `ribevents.ReplayRequest` with `Subscribe` and answers inside the emit; `locRIBTestBus.Emit` always returns `0, nil`
-- [ ] `test/plugin/bmp-locrib.ci` - the real-RIB path; asserts a valid Route Monitoring and exit status, and no order against End-of-RIB
+- [ ] `test/plugin/bmp-locrib.ci` - the real-RIB path. Its collector (`internal/test/fixture`, `TestBMPLocRIBCollectorRequiresThePeerRoute`) now requires a Peer Type 3 Route Monitoring carrying the peer route 10.20.30.0/24 and ignores End-of-RIB, so it asserts no order. The scenario carries a static cover for the next hop on `lo` and keeps the peer session open (`linger`). The collector's connect-time dump is requested from `onConnected` while the peers are still starting, and nothing orders that dump against the route's election, so the route reaches the collector either inside the dump or as an incremental best change after it: the test cannot see dump order as written, and a second collector session costs at least `reconnectMin` (`30 * time.Second`) of backoff
 
 **Behavior to preserve:**
 - Every family in `dumpFamilies` gets a marker, also when the table holds no route for it.
@@ -92,12 +93,15 @@ work that wrote this spec. It is corrected back when this spec lands.
 - The `replay` boolean stays on the JSON of `BestChangeBatch`, for any external reader.
 - `handleBestChange` never blocks on I/O: it writes into each session's bounded queue.
 - Peer Up precedes every Route Monitoring, on each session.
+- A message for a session with no connection is a silent counted drop (`countSenderDrop`, reason `disconnected`), and nothing is counted or warned while the plugin stops (`isStopping`). A dump message that a scope no longer delivers (below) is counted the same way.
+- One reset is reported once: the drain does not report the write that a deliberate reset's close fails (`overflowConn`, `resetByOverflow`).
 
 **Behavior to change:**
 - A family closes when the RIB emits `bgp-rib/replay-complete` for that dump token, never when `ReplayRequest.Emit` returns (except when zero plugin-process RIB subscribers received the request).
 - A claimed batch reaches only the scope's collector, both in-process and when `bgp-rib` runs forked and chunks batches over JSON.
 - `replayBestPaths` and `publishBestChanges` serialize their `(bgp-rib, best-change)` emits with `bestChangeEmitMu` so a concurrent withdrawal cannot overtake a replay Add.
 - A dump that stays silent past `locRIBDumpIdleTimeout` (`30 * time.Second`) ends the collector session without sending End-of-RIB or Termination.
+- A dump scope is bound to the connections it was requested for, never to a session's later connection. `run()` asks for a fresh dump on every connection, and the RIB answers a request queued, so without the binding a dump requested on connection 1 delivers its routes and its End-of-RIB on connection 2, ahead of connection 2's own routes. A session's dump records the connection current at the request; the dump `startLocRIB` asks for records each session connected at the request with its connection, and a session not connected then gets its own dump when it connects (`countSenderDrop`'s contract).
 
 ## Existing Mechanisms (MANDATORY)
 
@@ -107,10 +111,10 @@ work that wrote this spec. It is corrected back when this spec lands.
 | Typed events and namespace sends | `internal/core/events` `Register`; `ribevents` handles; `rib/register.go` `ribBusSends` | Declares a namespace, type, payload, and plugin send authorization reachable in-process and forked | Extends: adds `ribevents.ReplayComplete`, registers `EventReplayComplete` in the `bgp-rib` namespace, and lists `bgp-rib:replay-complete` in `ribBusSends()`. No new channel between plugins |
 | Replay-vs-incremental emit lock | `internal/component/bgp/plugins/rib/rib_bestchange.go` `redistEmitMu` | Orders `replayRedistribute` (exclusive lock from `collectBestPaths` through emits) against `publishBestChanges`'s `bgpredist.EmitBestChange` (shared lock) | Extends the same pattern: adds `bestChangeEmitMu` ordering `replayBestPaths` (from `collectBestPaths` through `ReplayComplete.Emit`) against `publishBestChanges`'s `ribevents.BestChange.Emit` |
 | Forked RIB bus | `rib_event_sdk.go` `sdkEventBus` | Hands events to the engine in order, under `emitMu`, cutting oversized batches into chunks while keeping header metadata verbatim | Extends unchanged: each chunk keeps `replay-id` from `BestChangeBatch.MarshalJSON`, and `ReplayComplete` follows the last chunk on the same bus under `emitMu` |
-| Plugin startup subscriptions | `rib.go` `AddStartupSubscriptionsIn` | What the RIB hears, on both transports | Does not apply as a change: the RIB already hears `replay-request` on both transports. `bgp-bmp`'s forked `OnEvent`/subscription transport is owned by `plan/release/fixes/spec-bmp-late-attach-and-forked.md` |
+| Plugin startup subscriptions | `rib/register.go` `ribBusReceives`, activated at Stage 5 (`rib.go`) | What the RIB hears, on both transports | Does not apply as a change: the RIB already hears `replay-request` on both transports. `bgp-bmp`'s forked `OnEvent`/subscription transport is owned by `plan/release/fixes/spec-bmp-late-attach-and-forked.md` |
 | Dump scope and sweep | `bmp.go` `dumpScope`; `bmp_locrib.go` `emitReplayRequest`, `closeDumpFamilies` | Publishes one scope for the length of the emit, then sweeps | Replaces the window: scopes live in a map keyed by token until completion or `locRIBDumpIdleTimeout` (`30 * time.Second`). `closeDumpFamilies` stays and moves to the completion handler. The per-batch marker in `handleBestChange` goes: chunks made it unsound |
 | Token table with a bound | `internal/plugins/redistribute/replay.go` `replayCoordinator` (`replayTTL = 30s`, hard cap) | Token to target, evicted by time and cap, for a late answer | Extends the design, not the code: BMP's scope table uses the same 30s idle window (`locRIBDumpIdleTimeout`), bounded by active collector sessions, with one long-lived worker rather than per-dump goroutines |
-| Session reset on failure | `sender.go` `clearConnAndResetIf`; `sender_drain.go` overflow reset; `bmp_replay.go` `abortAdjReplay` | Closes the active connection and drops its queue without sending End-of-RIB or Termination, leaving a newer connection untouched | Extends: adds a `senderSession.resetSession` helper using `clearConnAndResetIf` so dump-deadline expiry takes the same safe exit and the collector reconnects cleanly |
+| Session reset on failure | `sender.go` `clearConnAndResetIf`; `sender_drain.go` overflow reset; `bmp_replay.go` `abortAdjReplay` | Closes the active connection and drops its queue without sending End-of-RIB or Termination, leaving a newer connection untouched | Extends: adds a `senderSession.resetSession` helper that takes the overflow reset's steps for a given connection (mark it so `drainLoop` does not report the write its close fails, close it, `clearConnAndResetIf`), generalizing `overflowConn` from "closed on overflow" to "closed on purpose" rather than adding a second marker, so dump-deadline expiry takes the same safe exit, is reported once, and leaves a newer connection untouched |
 | Test stand-in RIB | `bmp_reconnect_test.go`, `rfc9069_bmp_locrib_test.go`, `rfc9069_verdict_test.go` | Answers synchronously inside the emit, on a bus returning 0 subscribers | Replaces: a queued stand-in that delivers batches and `ReplayComplete` after the emit returns, on a test bus reporting subscriber count accurately |
 
 ## Design documents
@@ -130,7 +134,7 @@ work that wrote this spec. It is corrected back when this spec lands.
 | `docs/architecture/api/process-protocol.md` | Batched Delivery | the `// Design:` page of `internal/core/bgp/ribevents/ribevents.go`; modified by this spec | "Each chunk keeps the original event shape and replay metadata, and each chunk carries a deadline of its own: a dead engine connection fails the hand-off within one chunk's deadline, while a live engine acknowledging a whole family chunk by chunk is never cut off by the family's size." | agrees | Every chunk of a forked `best-change` batch keeps both `replay` and `replay-id` in its header, BMP's 30s idle deadline restarts on every claimed chunk to match `sdkEventEmitTimeout`, and `process-protocol.md` is updated to document `replay-id` and `bgp-rib/replay-complete` |
 | `ai/doors/bgp-engine.md` | Who depends on it from outside | the door covering `internal/core/bgp/ribevents/ribevents.go` | "A change to an event field, a keyword of `update text`, a command word or an RPC field breaks code that is not in this repository. Change it on purpose, with its page, and check the ExaBGP bridge in the same change." | agrees | `replay` stays unchanged on `best-change` JSON, `replay-id` and `bgp-rib/replay-complete` are additive and documented in `docs/architecture/api/process-protocol.md`, and the ExaBGP bridge does not decode `bgp-rib/best-change` |
 | `docs/guide/bmp.md` | Every Connection Is a Fresh BMP Session | the `// Design:` page of `internal/component/bgp/plugins/bmp/rfc9069_verdict_test.go` | "so this order does not meet the RFC. The fix is `plan/release/fixes/spec-bmp-locrib-dump-end-of-rib-before-routes.md`." | agrees | This spec implements the exact RFC 7854 Section 5 ordering fix that `docs/guide/bmp.md` points to, and updates those paragraphs to describe the corrected order and idle-deadline reset |
-| `ai/doors/le-tooling.md` | Where it sits | the door covering `test/plugin/bmp-locrib.ci` and `test/plugin/bmp-locrib-forked-rib.ci` | "Functional `.ci` files live under `test/<suite>/` and run through `./le test <suite>` on the functional runner" | agrees | The updated `test/plugin/bmp-locrib.ci` and new `test/plugin/bmp-locrib-forked-rib.ci` follow the `.ci` harness layout under `test/plugin/` and run through `./le test bgp plugin`, while unit runs pass `-tags 'ze_bgp ze_bmp'` |
+| `ai/doors/le-tooling.md` | Where it sits | the door covering `test/plugin/bmp-locrib-dump-order.ci` and `test/plugin/bmp-locrib-forked-rib.ci` | "Functional `.ci` files live under `test/<suite>/` and run through `./le test <suite>` on the functional runner" | agrees | The updated `test/plugin/bmp-locrib.ci` and new `test/plugin/bmp-locrib-forked-rib.ci` follow the `.ci` harness layout under `test/plugin/` and run through `./le test bgp plugin`, while unit runs pass `-tags 'ze_bgp ze_bmp'` |
 | `docs/architecture/api/birdwatcher-compat.md` | 5. Protocol object | anchored to `internal/component/bgp/plugins/bmp/bmp.go` | | silent | Anchored to `bmp.go` via `bmpCompositeKey` for Looking Glass `protocols/bmp` peer keys; silent on BMP sender Loc-RIB dump completion, `replay-complete`, and `best-change` JSON tokens |
 | `docs/architecture/doctor-and-health-checks.md` | The runtime phase: checks only the daemon runs | anchored to `internal/component/bgp/plugins/rib/register.go` | | silent | Anchored to `rib/register.go` via `init` for `bgp-rib` doctor check code registration; silent on `replayBestPaths`, `bgp-rib/replay-complete`, and BMP Loc-RIB dump correlation |
 | `docs/architecture/plugin/plugin-relationships.md` | Cross-Plugin Bus Dependencies | anchored to `internal/component/bgp/plugins/rib/register.go` | "These are runtime dependencies expressed through bus subscriptions, distinct from startup dependencies in the `Dependencies` field." | agrees | `bgp-bmp` and `bgp-rib` coordinate Loc-RIB dumps solely through EventBus events (`replay-request`, `best-change`, `replay-complete`) declared in `ribBusSends()`, adding no startup `Dependencies` coupling |
@@ -148,7 +152,9 @@ work that wrote this spec. It is corrected back when this spec lands.
 | `docs/architecture/core-design.md` | Design decisions | `docs/architecture/core-design.md`, decision of 2026-11-26 | "Ze always starts. The configuration of one service never makes `ze start` exit or refuse to start: a service whose configuration cannot be served is not started, ze runs with its other services, and the service is reported with its fix by an error line in the log under a doctor code and by `ze doctor` under the same code. Examples are a web certificate name that does not resolve, a looking-glass `server` entry with no certificate to present, and a looking-glass address list that does not parse. Where a service has several endpoints, only the endpoint that cannot be served stays down and the others serve. A reload whose config cannot be served stays refused as a whole, and the running services keep what they serve. In Thomas's words (voice-transcribed): "we should never not start ze as if we can not bring networking we can not fix things like web cert and the like so the only good answer is to disable the service badly configured and not start it"; asked about a reload, "reload stay refused"; asked "Should only that endpoint stay down while the others serve", "yes". The reason is that a daemon that does not start brings up no networking, so the operator cannot reach the box to correct it." | agrees | This spec adds no startup exit or refusal path; a silent or dead RIB during a Loc-RIB dump resets only the affected BMP collector session after the 30s idle deadline, leaving `ze` and all other services running |
 | `docs/architecture/core-design.md` | Design decisions | `docs/architecture/core-design.md`, decision of 2026-11-26 | "The rule of 2026-11-23 above, that a configuration which holds a feature that programs only the Linux kernel while the interfaces run on VPP "is refused at daemon start", is superseded for the start: ze starts, that feature stays off, and `ze doctor` reports the mismatch with its fix. A commit, a reload and `ze config validate` still refuse such a configuration, by the same verdict as before. Thomas was asked whether the rule that ze always starts replaces the refusal at start, "(a) yes, ze starts, that feature stays off and ze doctor reports the mismatch, while commit and reload still refuse it; (b) no", and answered "2a" (voice-transcribed). The reason is the one of the row above: a daemon that does not start brings up no networking, so the operator cannot reach the box to correct the mismatch." | agrees | This spec touches no kernel/VPP mismatch handling at start, commit, reload, or validate |
 | `docs/architecture/api/process-protocol.md` | Design decisions | `docs/architecture/api/process-protocol.md`, decision of 2026-11-23 | "Every engine operation names the message it carries or `none` with a reason, and a plugin identity is authorized by a profile compiled from its filter" | agrees | `bgp-rib` declares `bgp-rib:replay-complete` in `ribBusSends()` and registers `EventReplayComplete` in `events.RegisterNamespace(ribevents.Namespace, ...)` so its compiled Stage 1 send profile authorizes emitting `replay-complete` over `emit-event` when forked |
-| `docs/architecture/api/process-protocol.md` | Design decisions | `docs/architecture/api/process-protocol.md`, decision of 2026-11-25 | "Engine-to-plugin event delivery never drops events on queue overflow; endpoints expect every subscribed network event losslessly" | agrees | This spec introduces no lossy or drop-on-full policy on engine-to-plugin event delivery; BMP's collector-facing TCP transmit queue remains separate from the plugin event bus and resets the collector session rather than dropping messages |
+| `docs/architecture/api/process-protocol.md` | Design decisions | `docs/architecture/api/process-protocol.md`, decision of 2026-11-25 | "Engine-to-plugin event delivery never drops events on queue overflow; endpoints expect every subscribed network event losslessly" | agrees | This spec introduces no lossy or drop-on-full policy on engine-to-plugin event delivery; BMP's collector-facing TCP transmit queue remains separate from the plugin event bus and resets the collector session rather than dropping messages. A dump message skipped because its target's connection changed is a collector-side drop of a message owed to a BMP session that no longer exists, counted under `disconnected`, and every plugin still receives every event |
+| `docs/architecture/api/process-protocol.md` | Design decisions | `docs/architecture/api/process-protocol.md`, decision of 2026-11-28 | "At boot, a plugin that only an optional dependency edge loads (one the config does not name) is dropped when it fails, and ze starts without it under `doctor-plugin-stopped`" | agrees | `bgp-bmp` and `bgp-rib` gain no dependency edge, optional or hard: they meet only on the bus. A `bgp-rib` that is absent answers no replay request, which A-3 (zero subscribers, close at once) and the idle deadline already cover |
+| `docs/architecture/route-selection.md` | Design decisions | `docs/architecture/route-selection.md`, decision of 2026-11-28 | "The BGP RIB resolves next hops against directly connected networks without the operator writing a `connected { }` block." | agrees | This spec changes no next-hop resolution. The new `.ci` reuses `bmp-locrib.ci`'s static cover for its next hop, which resolves the route whether or not a connected source also covers it |
 
 ## Data Flow (MANDATORY - see `ai/rules/architecture.md`)
 
@@ -157,16 +163,16 @@ work that wrote this spec. It is corrected back when this spec lands.
 - Format: a `*replay.Request` on `(bgp-rib, replay-request)`, with a monotonic token BMP allocated (`1` to `MaxUint64 - 1`).
 
 ### Transformation Path
-1. BMP records a scope in its token-keyed scope table (`token -> {session, conn, deadline = now + locRIBDumpIdleTimeout}`) where `locRIBDumpIdleTimeout = 30 * time.Second` (overridable in unit tests via unexported `BMPPlugin.dumpIdleTimeout`), wakes its single long-lived dump-deadline worker, and emits `(bgp-rib, replay-request)`.
+1. BMP records a scope in its token-keyed scope table (`token -> {targets, deadline = now + locRIBDumpIdleTimeout}`, where each target is a session with the connection it had at the request: the one requesting session for `requestLocRIBDump`, and every session connected at the request for `startLocRIB`) where `locRIBDumpIdleTimeout = 30 * time.Second` (overridable in unit tests via unexported `BMPPlugin.dumpIdleTimeout`), wakes its single long-lived dump-deadline worker, and emits `(bgp-rib, replay-request)`.
 2. If `ReplayRequest.Emit` returns an error, BMP removes the scope and returns the error. If `ReplayRequest.Emit` returns `0` plugin-process subscribers (and no completion arrived synchronously), BMP removes the scope and runs `closeDumpFamilies` at once because no RIB subscriber exists to answer.
 3. Otherwise, the request queues for `bgp-rib` through `Process.Deliver`.
 4. `replayBestPaths` runs `replayFlowSpecs()`, checks `eb != nil && req != nil`, acquires `bestChangeEmitMu.Lock()` (ordering the whole replay ahead of any incremental `publishBestChanges` emit on `(bgp-rib, best-change)`), walks `collectBestPaths()`, emits each family's `BestChangeBatch` carrying `req.ReplayID` (serialized as both `replay: true` and `replay-id: N` in JSON), emits `(bgp-rib, replay-complete)` carrying `&replay.Request{ReplayID: req.ReplayID}` even when the table is empty, and releases `bestChangeEmitMu.Unlock()`.
 5. `handleBestChange` looks up `batch.ReplayID` in BMP's scope table:
-   - Known token: writes Route Monitoring only to that scope's collector session (or all current sessions if `scope.session == nil`), and restarts that scope's deadline to `now + locRIBDumpIdleTimeout`. Never sends End-of-RIB per batch.
+   - Known token: writes Route Monitoring only to the scope's targets whose session still holds the recorded connection, checked and enqueued under the session's `writeMu` so `run()` cannot publish a new connection between the check and the enqueue; a target whose connection changed or ended is skipped as a counted `disconnected` drop. Restarts the scope's deadline to `now + locRIBDumpIdleTimeout`. Never sends End-of-RIB per batch.
    - `replay.Broadcast`: fans out Route Monitoring to every connected collector and closes no family.
    - Unknown non-broadcast token (e.g. from an expired dump): drops with a warning so stale dump routes never leak to other collectors.
-6. `handleReplayComplete` removes the matching scope from BMP's scope table and runs `closeDumpFamilies` for every family in `dumpFamilies`, after the last Route Monitoring. An unknown token (e.g. a broadcast replay requested by another subsystem) is ignored.
-7. If a scope reaches its idle deadline with no claimed batch and no `replay-complete`, the single dump-deadline worker removes the scope, logs a warning naming the collector and idle timeout, and resets the scope's collector session via `senderSession.resetSession` (`clearConnAndResetIf`) with no End-of-RIB and no Termination.
+6. `handleReplayComplete` removes the matching scope from BMP's scope table and runs `closeDumpFamilies` for every family in `dumpFamilies`, after the last Route Monitoring, to the targets still on their recorded connection (the same check as step 5). An unknown token (e.g. a broadcast replay requested by another subsystem) is ignored.
+7. If a scope reaches its idle deadline with no claimed batch and no `replay-complete`, the single dump-deadline worker removes the scope, logs a warning naming the collector and idle timeout, and resets each target still on its recorded connection via `senderSession.resetSession` with no End-of-RIB and no Termination. A target already on a newer connection is left alone: that connection asked for its own dump.
 
 ### Boundaries Crossed
 | Boundary | How | Verified |
@@ -222,6 +228,7 @@ work that wrote this spec. It is corrected back when this spec lands.
 | R-1 | An idle deadline shorter than a pause between slow chunks resets a healthy collector, which reconnects and loops | A collector reset log during a large table | `locRIBDumpIdleTimeout = 30 * time.Second` matches `sdkEventEmitTimeout` and `replayTTL`, restarts on every claimed batch, and `reconnectMin = 30 * time.Second` bounds reconnect retries |
 | R-2 | Two collectors each ask, so the RIB walks the table twice | Load on reconnect storms | Accepted: dumps stay per-token. The RIB already walks once per request |
 | R-3 | A batch from an expired token fans out to other collectors | A warning on an unknown non-broadcast token | Dropped with a warning: the session it was for is already reset |
+| R-5 | The functional order test cannot discriminate: when the route is elected after the collector's dump, it arrives as an incremental change behind an empty dump's markers, so a test that fixes the order by timing either passes without the fix or fails with it | `bmp-locrib.ci` today accepts the route on either path; a second collector session costs `reconnectMin` (`30 * time.Second`), beyond the test's timeout | The order test is a new `test/plugin/bmp-locrib-dump-order.ci`, leaving `bmp-locrib.ci` its one question. Its dump is requested after the route is elected: the config starts with `loc-rib false`, the scenario waits for the route in `ze show bgp rib best`, and a reload turns `loc-rib true` on, so `startLocRIB` dumps to the connected collector through the real reload entry point. The collector refuses an End-of-RIB that precedes 10.20.30.0/24 and refuses a missing marker for either family |
 | R-4 | A replay batch arrives after a concurrent incremental withdraw of a route it snapshotted, reviving the removed route on the collector | Verified in `rib_bestchange.go`: `replayBestPaths` holds no lock against concurrent `publishBestChanges` callers (`rib_aigp.go`, `rib_commands.go`, `source_policy.go`, `selection_deferral.go`, `rib_structured.go`) | Add `bestChangeEmitMu` (`sync.RWMutex`) in `rib_bestchange.go` mirroring `redistEmitMu`: `replayBestPaths` holds `Lock()` after `replayFlowSpecs()` across `collectBestPaths()`, `BestChange.Emit`, and `ReplayComplete.Emit`; `publishBestChanges` holds `RLock()` around `ribevents.BestChange.Emit`. Proven by `TestReplayBestPathsOrdersAgainstIncrementalWithdraw`. No `BestChange` engine subscriber calls back into `RIBManager` synchronously |
 
 ## Blast Radius
@@ -236,7 +243,7 @@ work that wrote this spec. It is corrected back when this spec lands.
 
 | Entry Point | → | Feature Code | Test |
 |-------------|---|--------------|------|
-| Collector connects with `loc-rib true` | → | `requestLocRIBDump`, `replayBestPaths`, `handleReplayComplete`, `closeDumpFamilies` | `test/plugin/bmp-locrib.ci`, extended to assert order through `BMP-COLLECTOR` |
+| A reload turns `loc-rib true` on while a collector is connected and the route is elected | → | `startLocRIB`, `replayBestPaths`, `handleReplayComplete`, `closeDumpFamilies` | `test/plugin/bmp-locrib-dump-order.ci` (R-5); `test/plugin/bmp-locrib.ci` keeps its route assertion unchanged |
 | Same, against a real queued RIB | → | `emitReplayRequest` returns before any batch | `TestDumpMarkersFollowRoutesWithQueuedRIB` |
 | Forked `bgp-rib` answers dump request | → | `sdkEventBus.Emit`, `BestChangeBatch.MarshalJSON`/`UnmarshalJSON`, `ReplayComplete`, `handleReplayComplete` | `test/plugin/bmp-locrib-forked-rib.ci` |
 
@@ -253,13 +260,17 @@ work that wrote this spec. It is corrected back when this spec lands.
 | AC-7 | The RIB dies, or never answers, during a dump | After `locRIBDumpIdleTimeout` (`30 * time.Second`, shorter in unit tests via `dumpIdleTimeout`), the collector session resets with a logged reason, and no End-of-RIB was sent for that dump | The collector's reconnect then requests a fresh dump, as for any reset |
 | AC-8 | A slow dump keeps producing batches past one idle-deadline length | Each claimed batch restarts the scope's idle deadline; the dump finishes and closes normally on `replay-complete` | None: the deadline measures silence, not total length |
 | AC-9 | A route is withdrawn by an incremental election concurrently while `replayBestPaths` is running | The incremental withdrawal is emitted on `(bgp-rib, best-change)` after the replay's Add (or absent from the replay if removed before `collectBestPaths`), so the collector never ends up holding the withdrawn route | None: `bestChangeEmitMu` orders replay emits against incremental emits |
+| AC-10 | A collector session reconnects while the dump its previous connection asked for is still unanswered | The new connection receives none of the old dump's Route Monitoring and none of its End-of-RIB markers; it receives its own Peer Up, its own dump, then its own markers. The old dump's drops are counted under reason `disconnected`, with no warning | Incremental Route Monitoring on the new connection, as for AC-1 |
+| AC-11 | Loc-RIB monitoring starts (`startLocRIB`) while one collector is connected and another is not yet | The connected collector receives that dump and its markers. The other receives nothing of that dump, and on connecting receives its own dump with its markers after its routes | None |
+| AC-12 | The dump deadline resets a collector session | The reset is logged and reported once: the drain does not report the write that the reset's close fails | None |
 
 ## End-to-End User Stories
 
 | # | User does | Path through system | Test proving it works |
 |---|-----------|--------------------|-----------------------|
 | 1 | An operator points pmacct at a router with `loc-rib true` | collector connect -> request -> RIB queue -> batches -> completion -> markers | Interop `bmp-locrib-pmacct`, order asserted |
-| 2 | A collector restarts while routes exist | session up -> dump for this session only | `test/plugin/bmp-locrib.ci`, reconnect step |
+| 2 | An operator turns `loc-rib` on by reload while routes exist and a collector is connected | reload -> `startLocRIB` -> request -> RIB queue -> batches -> completion -> markers | `test/plugin/bmp-locrib-dump-order.ci` |
+| 4 | A collector restarts while routes exist | session up -> dump for this connection only, nothing of the previous connection's dump | `TestDumpScopeBoundToItsConnection`; a functional reconnect step costs `reconnectMin` (`30 * time.Second`) of backoff, beyond the suite's timeout (R-5) |
 | 3 | An operator runs `bgp-rib` forked with `loc-rib true` | collector connect -> request -> forked RIB chunks (`replay-id`) -> `replay-complete` -> markers | `test/plugin/bmp-locrib-forked-rib.ci` |
 
 ## 🧪 TDD Test Plan
@@ -274,6 +285,9 @@ work that wrote this spec. It is corrected back when this spec lands.
 | `TestDumpDeadlineResetsSessionWithoutMarker` | same | AC-7 | |
 | `TestDumpDeadlineRestartsOnBatch` | same | AC-8 | |
 | `TestDumpWithNoRIBClosesAtOnce` | same | A-3 | |
+| `TestDumpScopeBoundToItsConnection` | same | AC-10 | |
+| `TestStartDumpSkipsUnconnectedCollector` | same | AC-11 | |
+| `TestDumpDeadlineResetReportedOnce` | same | AC-12 | |
 | `TestReplayBestPathsEmitsCompletionAfterBatches` | `internal/component/bgp/plugins/rib/rib_bestchange_test.go` | Completion follows the last batch, also with an empty table | |
 | `TestReplayBestPathsOrdersAgainstIncrementalWithdraw` | `internal/component/bgp/plugins/rib/rib_bestchange_test.go` | AC-9 / R-4: `bestChangeEmitMu` prevents a concurrent withdrawal from overtaking a replay Add | |
 | `TestDumpForkedRIBChunksPrecedeCompletion` | `internal/component/bgp/plugins/rib/rib_event_sdk_test.go` | AC-6: chunks carry `replay-id` and precede `replay-complete` | |
@@ -294,7 +308,8 @@ could lower what it proves goes to `ze-test-judge`.
 ### Functional Tests
 | Test | Location | End-User Scenario | Status |
 |------|----------|-------------------|--------|
-| `bmp-locrib` | `test/plugin/bmp-locrib.ci` | A collector sees every route before the markers, through the real RIB | |
+| `bmp-locrib` | `test/plugin/bmp-locrib.ci` | Unchanged: the peer route reaches the collector as Loc-RIB Route Monitoring | |
+| `bmp-locrib-dump-order` | `test/plugin/bmp-locrib-dump-order.ci` | A collector sees the dumped route before both markers, through the real RIB and the reload entry point (R-5) | |
 | `bmp-locrib-forked-rib` | `test/plugin/bmp-locrib-forked-rib.ci` | The same with `bgp-rib` forked | |
 
 ### Interop Tests (Scope: protocol)
@@ -310,7 +325,6 @@ could lower what it proves goes to `ze-test-judge`.
 - `internal/component/bgp/plugins/rib/register.go` - add `ribevents.EventReplayComplete` to `ribBusSends()` and `events.RegisterNamespace(ribevents.Namespace, ...)`
 - `internal/core/bgp/ribevents/ribevents.go` - `EventReplayComplete` constant, `ReplayComplete` typed handle, and `replay-id` JSON member in `BestChangeBatch.MarshalJSON`/`UnmarshalJSON`
 - `internal/component/bgp/plugins/bmp/bmp_reconnect_test.go`, `rfc9069_bmp_locrib_test.go`, `rfc9069_verdict_test.go` - queued stand-in RIB emitting `ReplayComplete`
-- `test/plugin/bmp-locrib.ci` - order assertion
 - `docs/guide/bmp.md` - the Loc-RIB paragraphs state the corrected order and idle-deadline reset
 - `docs/architecture/api/process-protocol.md` - document `bgp-rib/replay-complete` and `replay-id` on `bgp-rib/best-change`
 - `docs/architecture/core-design.md` - update `Redistribute Late-Join Replay` so `bgp-rib` reflects both `replay.Broadcast` and targeted correlation tokens with `replay-complete` and `bestChangeEmitMu`
@@ -318,7 +332,8 @@ could lower what it proves goes to `ze-test-judge`.
 
 ## Files to Create
 - `internal/component/bgp/plugins/bmp/bmp_locrib_dump_test.go` - the BMP dump unit tests above
-- `test/plugin/bmp-locrib-forked-rib.ci` - the forked-RIB functional test
+- `test/plugin/bmp-locrib-dump-order.ci` - the in-process order test, dump requested by reload after the route is elected (R-5)
+- `test/plugin/bmp-locrib-forked-rib.ci` - the forked-RIB functional test, its dump requested the same way
 
 ### Integration Checklist
 | Integration Point | Applies? | File / reason |
@@ -329,7 +344,7 @@ could lower what it proves goes to `ze-test-judge`.
 | CLI commands/flags | No | None |
 | CLI grammar (keyword before value) | No | None |
 | Editor autocomplete | No | None |
-| Functional test for new RPC/API | Yes | `test/plugin/bmp-locrib.ci`, `test/plugin/bmp-locrib-forked-rib.ci` |
+| Functional test for new RPC/API | Yes | `test/plugin/bmp-locrib-dump-order.ci`, `test/plugin/bmp-locrib-forked-rib.ci` |
 | Pipe completeness | No | None |
 | Env var registration | No | `locRIBDumpIdleTimeout = 30 * time.Second` is a constant, as `replayTTL` and `sdkEventEmitTimeout` are |
 | Doctor check for runtime dependencies | No | No new dependency |
@@ -378,6 +393,9 @@ When `loc-rib true` is configured, a BMP collector now receives its Loc-RIB dump
 4. **RIB dies or stops answering mid-dump:**
    - Before: BMP already sent End-of-RIB before waiting, claiming an empty or complete dump that never happened.
    - After: After 30 seconds (`locRIBDumpIdleTimeout`) with no claimed batch and no `replay-complete`, BMP logs a warning and resets the collector session without End-of-RIB so the collector reconnects and requests a fresh dump.
+5. **Collector reconnects while its previous connection's dump is still being answered:**
+   - Before: the dump's scope names the session, not the connection, so once the RIB answers late the old dump's routes and End-of-RIB would land on the new connection ahead of its own routes.
+   - After: each dump target records the connection it was asked for. The old dump's messages are skipped as counted `disconnected` drops, and the new connection receives only its own dump, then its own markers.
 
 ### Alternatives set aside
 
@@ -407,15 +425,15 @@ none
    - Files: `ribevents.go`, `rib_bestchange.go`, `rib/register.go`
    - Verify: `replay-complete` is registered, declared in `ribBusSends()`, observable on the bus after `replayBestPaths` under `bestChangeEmitMu`, and BMP does not read it yet
 2. **Phase: Scope table and close** -- BMP waits for completion
-   - Tests: `TestDumpMarkersFollowRoutesWithQueuedRIB`, `TestDumpEmptyFamilyClosedOnCompletion`, `TestDumpScopeNarrowsToItsCollector`, `TestForeignReplayClosesNoFamilyDuringDump`
+   - Tests: `TestDumpMarkersFollowRoutesWithQueuedRIB`, `TestDumpEmptyFamilyClosedOnCompletion`, `TestDumpScopeNarrowsToItsCollector`, `TestForeignReplayClosesNoFamilyDuringDump`, `TestDumpScopeBoundToItsConnection`, `TestStartDumpSkipsUnconnectedCollector`
    - Files: `bmp.go`, `bmp_locrib.go`, the test stand-ins (`bmp_reconnect_test.go`, `rfc9069_bmp_locrib_test.go`, `rfc9069_verdict_test.go`). Delete the emit window and per-batch marker first (`ai/rules/no-layering.md`)
    - Verify: tests fail, implement, tests pass
 3. **Phase: Deadline** -- a RIB that never answers
-   - Tests: `TestDumpDeadlineResetsSessionWithoutMarker`, `TestDumpDeadlineRestartsOnBatch`, `TestDumpWithNoRIBClosesAtOnce`
+   - Tests: `TestDumpDeadlineResetsSessionWithoutMarker`, `TestDumpDeadlineRestartsOnBatch`, `TestDumpWithNoRIBClosesAtOnce`, `TestDumpDeadlineResetReportedOnce`
    - Files: `bmp.go`, `bmp_locrib.go`, `sender.go`. `locRIBDumpIdleTimeout = 30 * time.Second` (injectable via `BMPPlugin.dumpIdleTimeout`), watched by one long-lived worker per `BMPPlugin`, never a goroutine per dump (`ai/rules/goroutine-lifecycle.md`)
    - Verify: tests fail, implement, tests pass
 4. **Phase: Forked and end to end** -- the real paths
-   - Tests: `TestDumpForkedRIBChunksPrecedeCompletion`, `test/plugin/bmp-locrib.ci`, `test/plugin/bmp-locrib-forked-rib.ci`, `bmp-locrib-pmacct`
+   - Tests: `TestDumpForkedRIBChunksPrecedeCompletion`, `test/plugin/bmp-locrib-dump-order.ci`, `test/plugin/bmp-locrib-forked-rib.ci`, `bmp-locrib-pmacct`; `test/plugin/bmp-locrib.ci` re-run unchanged
    - Files: the `.ci` files, the lab assertion
    - Verify: revert the fix, rebuild, see red, restore, see green, and record it
 5. **Phase: Pages** -- `docs/guide/bmp.md`, `docs/architecture/api/process-protocol.md`, `docs/architecture/core-design.md`, `docs/architecture/plugin/rib-storage-design.md`, the RFC summaries
@@ -423,7 +441,8 @@ none
 ### Critical Review Checklist
 | Check | What to verify for this spec |
 |-------|------------------------------|
-| Completeness | Every AC-1..AC-9 has an implementation at file:line |
+| Completeness | Every AC-1..AC-12 has an implementation at file:line |
+| Correctness | No dump message (Route Monitoring or End-of-RIB) reaches a connection other than the one recorded for its target; the connection check and the enqueue share one `writeMu` hold |
 | Feature completeness | Every user story has a working path, no broken links |
 | Correctness | No End-of-RIB is sent on any path that did not see the matching completion (except `n == 0` plugin-process subscribers) |
 | Correctness | `replayBestPaths` emits completion on every path that received a request (nil-bus/nil-req excepted, covered by the deadline) and holds `bestChangeEmitMu.Lock()` across `collectBestPaths()` and all emits |
@@ -436,7 +455,7 @@ none
 ### Deliverables Checklist
 | Deliverable | Verification method |
 |-------------|---------------------|
-| Order proven on the real RIB (in-process and forked) | `./le test bgp plugin bmp-locrib` and `./le test bgp plugin bmp-locrib-forked-rib` |
+| Order proven on the real RIB (in-process and forked) | `./le test bgp plugin bmp-locrib-dump-order` and `./le test bgp plugin bmp-locrib-forked-rib`; `./le test bgp plugin bmp-locrib` stays green |
 | Order proven at a peer | `./le test integration interop` with scenario `bmp-locrib-pmacct` |
 | Scoped unit tests | `./le job run label bmp-unit command go test -race -tags 'ze_bgp ze_bmp' ./internal/component/bgp/plugins/bmp/ ./internal/component/bgp/plugins/rib/ ./internal/core/bgp/ribevents/` |
 
@@ -465,6 +484,7 @@ none
   2. `replayBestPaths` held no emit-ordering lock against concurrent `publishBestChanges` callers (unlike `replayRedistribute` with `redistEmitMu`), so mirroring `redistEmitMu` as `bestChangeEmitMu` closes the concurrent-withdraw revival race at the producer.
   3. `bgp-rib` must declare `bgp-rib:replay-complete` in `ribBusSends()` and `events.RegisterNamespace` so forked `bgp-rib` is authorized to emit it, and keeping the whole dump protocol on JSON events ensures compatibility with forked `bgp-bmp` per the 2026-11-24 DQ-3 ruling in `plan/release/fixes/spec-bmp-late-attach-and-forked.md`.
 - The comment "BMP is in-process, so the token survives delivery" was both obsolete under DQ-3 and false about timing, which is how the bug stayed hidden.
+- Reconciled on 2026-11-29 with commits `1b2532378d` and `28f204175d`, which landed after the design was judged. They change no part of the design's mechanism, and they expose three things it left open: every connection asks for its own dump (`onConnected`), so a queued dump must be bound to the connection it was asked for (AC-10, AC-11); a deliberate reset must be reported once, as the overflow reset now is (AC-12); and `bmp-locrib.ci` cannot see dump order, so the order test is a new `.ci` whose dump a reload requests after the route is elected (R-5). The RIB now hears `replay-request` through `ribBusReceives`, not `AddStartupSubscriptionsIn`. Two decision rows dated 2026-11-28 are added to the Design documents table.
 
 ## Owned journal rows
 
@@ -492,7 +512,7 @@ Add `// RFC NNNN Section X.Y: "<quoted requirement>"` above enforcing code. The 
 
 | RFC / section | Default configuration and required behavior | Explicit options / extensions to preserve | Tests of default behavior | Tests preserving options / extensions |
 |---------------|---------------------------------------------|-------------------------------------------|---------------------------|---------------------------------------|
-| RFC 7854 Section 5 | With `bgp { bmp { sender { loc-rib true; } } }`, initial Loc-RIB dump sends Peer Up, all dumped Route Monitoring messages, and only then End-of-RIB after `bgp-rib/replay-complete`; failure to complete resets the session without End-of-RIB | None (no option relaxes End-of-RIB ordering; broadcast replays from other subsystems continue to fan out without closing families) | `TestDumpMarkersFollowRoutesWithQueuedRIB`, `TestDumpDeadlineResetsSessionWithoutMarker`, `test/plugin/bmp-locrib.ci`, `test/plugin/bmp-locrib-forked-rib.ci`, `bmp-locrib-pmacct` | `TestForeignReplayClosesNoFamilyDuringDump` |
+| RFC 7854 Section 5 | With `bgp { bmp { sender { loc-rib true; } } }`, initial Loc-RIB dump sends Peer Up, all dumped Route Monitoring messages, and only then End-of-RIB after `bgp-rib/replay-complete`; failure to complete resets the session without End-of-RIB | None (no option relaxes End-of-RIB ordering; broadcast replays from other subsystems continue to fan out without closing families) | `TestDumpMarkersFollowRoutesWithQueuedRIB`, `TestDumpDeadlineResetsSessionWithoutMarker`, `TestDumpScopeBoundToItsConnection`, `test/plugin/bmp-locrib-dump-order.ci`, `test/plugin/bmp-locrib-forked-rib.ci`, `bmp-locrib-pmacct` | `TestForeignReplayClosesNoFamilyDuringDump` |
 | RFC 4724 Section 4 | Every address family in `dumpFamilies` (IPv4 unicast, IPv6 unicast) receives its End-of-RIB marker on `replay-complete`, including families with zero best paths | None | `TestDumpEmptyFamilyClosedOnCompletion` | `TestDumpWithNoRIBClosesAtOnce` |
 | RFC 9069 Section 5.4 | Initial Loc-RIB synchronization uses Peer Type 3 Route Monitoring preceded by the Loc-RIB Peer Up | None | `test/plugin/bmp-locrib.ci`, `rfc9069_bmp_locrib_test.go` | `TestDumpScopeNarrowsToItsCollector` |
 
@@ -512,10 +532,10 @@ Add `// RFC NNNN Section X.Y: "<quoted requirement>"` above enforcing code. The 
 - [ ] Integration Checklist marks "CLI grammar" when a command is added, "Doctor check" when a runtime dependency is
 
 ### Goal Gates (MUST pass)
-- [ ] AC-1..AC-9 all demonstrated
+- [ ] AC-1..AC-12 all demonstrated
 - [ ] Every user story has a working path and a passing test
 - [ ] Wiring Test table complete: every row a concrete test name, none deferred
-- [ ] The targeted tests pass, run in the main checkout: `./le test bgp plugin bmp-locrib`, `./le test bgp plugin bmp-locrib-forked-rib`, `./le test integration interop` for `bmp-locrib-pmacct`, and the scoped package tests above. GitHub CI verifies the pushed commit
+- [ ] The targeted tests pass, run in the main checkout: `./le test bgp plugin bmp-locrib`, `./le test bgp plugin bmp-locrib-dump-order`, `./le test bgp plugin bmp-locrib-forked-rib`, `./le test integration interop` for `bmp-locrib-pmacct`, and the scoped package tests above. GitHub CI verifies the pushed commit
 - [ ] Feature code integrated (`internal/*`, `cmd/*`), not library-only
 - [ ] Integration and Documentation checklists answered Yes/No/N-A with evidence
 - [ ] Architectural Verification table filled, including registration over hardcoding
