@@ -37,6 +37,8 @@ where the judge ran; the Mac's are not on the server.
 - The citation rule: a spec cites a decision row by page and row and the tooling compares the text (committed in ai/META-DECISIONS.md, f0094d60b3). Owed next: change ./le spec design check and the documents derivation so a cited row is compared with the page instead of requiring its text quoted. Thomas (voice-transcribed): "But do not update the spec to use a new rule for references": the existing specs keep their quoted rows; they are not rewritten to the new citation form.
 - The pure-Go exception (C-27 of spec-onie-3): yes. Written into the onie-installer.md "The ONIE installer is pure Go" decision row (the page is untracked, so the row is not yet at HEAD). Owed: spec-onie-3 records C-27 as decided and its departs row becomes agrees with the widened row, which re-opens its approval.
 
+- Specs do not name the files their implementation changes (committed in ai/META-DECISIONS.md). Rules and tooling that contradict it, still to rewrite: plan/templates/TEMPLATE.md's Files to Modify and Files to Create sections; the design-documents derivation, which finds a spec's owed pages from the files it names; and the spec-edit hook, which makes an agent read every producer a spec names. Proposed to Thomas, not yet agreed: extend the rule to symbols, exact message strings and test names.
+
 ## Questions for Thomas, one at a time, in this order
 
 1. Split the large specs before more judging? The split was started on his

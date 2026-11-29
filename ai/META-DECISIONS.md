@@ -306,6 +306,12 @@ rule: it goes in the spec or commit it applies to.
   spec cites, and reports a citation whose row changed or no longer exists, so
   a judge reads the row once, on the page. A decision row is quoted in a spec
   only where the spec's own argument needs its words.
+- A spec does not name the files its implementation will change. Files can
+  change between the moment a spec is written and the moment it is
+  implemented, so a file list in a spec is work done twice and goes stale. The
+  spec states the design, the subsystems it changes, its contracts, its
+  invariants and its acceptance criteria; the implementation finds the files,
+  and its review checks them against the acceptance criteria.
 - A hook checks what a command, path or file is, never how a message is worded.
 - Shell tools (`sed`, a codemod, a script) may write tracked files outside
   `plan/` and `ai/rules/`: using tools on the codebase matters. The hook that
