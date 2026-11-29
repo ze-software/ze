@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ze-software/ze/pkg/plugin/rpc"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
@@ -320,8 +321,16 @@ func fixture06FIBRecursive(ctx context.Context, p *sdk.Plugin) error {
 	// walk. The direct next hop is therefore 198.51.100.1. A resolver that stops
 	// after the first covering route answers 192.0.2.1 instead, so the chain is
 	// one level deeper than the shortest one that tells the two apart.
+	// Model the connected producer's device-only path in this daemon's Loc-RIB.
+	// The BGP ORIGIN attribute cannot make a BGP injection a connected route.
+	terminal := rpc.RouteInstallEntry{Protocol: "connected", AFI: 1, SAFI: 1, Prefix: "198.51.100.0/24", Interface: "fixture0"}
+	if err := sysribInstall(ctx, p, terminal); err != nil {
+		return err
+	}
+	if err := waitRIBWinner(ctx, p, terminal.Prefix, terminal.Protocol); err != nil {
+		return err
+	}
 	for _, command := range []string{
-		"request bgp rib inject 10.0.0.1 ipv4/unicast 198.51.100.0/24 origin igp",
 		"request bgp rib inject 10.0.0.1 ipv4/unicast 192.0.2.0/24 origin igp nexthop 198.51.100.1",
 		"request bgp rib inject 10.0.0.1 ipv4/unicast 10.0.0.0/24 origin igp nexthop 192.0.2.1",
 		"request bgp rib inject 10.0.0.1 ipv4/unicast 172.16.0.0/16 origin igp nexthop 10.0.0.2",

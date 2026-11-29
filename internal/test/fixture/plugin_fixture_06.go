@@ -76,6 +76,18 @@ func fixture06Registration(name string) *sdk.Registration {
 		return &sdk.Registration{
 			Receives: []sdk.MessageReceiveDecl{{Message: "bgp:update"}},
 		}
+	case "plugin/fib-recursive":
+		return &sdk.Registration{
+			Sends: []sdk.MessageSendDecl{
+				{Message: busMsgSysRIBInst},
+				{Message: "cli:request bgp rib inject"},
+				{Message: "cli:show bgp rib status"},
+				{Message: busMsgShowBGPPeer},
+				{Message: "cli:show rib"},
+				{Message: "cli:show nexthop-table"},
+				{Message: "cli:show ecmp-groups"},
+			},
+		}
 	case "plugin/explicit-plugin-config":
 		return &sdk.Registration{Families: []sdk.FamilyDecl{
 			{Name: "ipv4/flow", Mode: modeDecode, AFI: 1, SAFI: 133},
