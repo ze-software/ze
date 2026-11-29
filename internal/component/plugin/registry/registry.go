@@ -1773,12 +1773,38 @@ func Restore(snap RegistrySnapshot) {
 // than resolved as though no need held. Callers MUST pass the predicate built
 // from the config they resolve for (config.ConfigNeedHolds).
 func ResolveDependencies(requested []string, external map[string]bool, needHolds NeedHolds) ([]string, error) {
+	mu.RLock()
+	defer mu.RUnlock()
+
+	result, err := dependencyClosureLocked(requested, external, needHolds)
+	if err != nil {
+		return nil, err
+	}
+	// Cycle detection: walk dependency chains looking for back-edges.
+	if err := detectCycles(result, external); err != nil {
+		return nil, err
+	}
+	return result, nil
+}
+
+// DependencyClosure answers the set ResolveDependencies expands requested to,
+// with the same refusals, but judges no order: a cycle among the names, which
+// a start refuses, is no answer to which plugins the names require. A reload
+// asks it which running plugins the survivors still require, where a cycle
+// among retained plugins is the recovery planner's to judge
+// (planRecoverySchedule, plugin/server).
+func DependencyClosure(requested []string, external map[string]bool, needHolds NeedHolds) ([]string, error) {
+	mu.RLock()
+	defer mu.RUnlock()
+	return dependencyClosureLocked(requested, external, needHolds)
+}
+
+// dependencyClosureLocked is the expansion of ResolveDependencies and
+// DependencyClosure. The caller MUST hold mu for reading.
+func dependencyClosureLocked(requested []string, external map[string]bool, needHolds NeedHolds) ([]string, error) {
 	if needHolds == nil {
 		return nil, ErrConfigNeedsUnanswered
 	}
-
-	mu.RLock()
-	defer mu.RUnlock()
 
 	// Build ordered result + seen set for dedup.
 	seen := make(map[string]bool, len(requested))
@@ -1831,12 +1857,6 @@ func ResolveDependencies(requested []string, external map[string]bool, needHolds
 			result = append(result, dep)
 		}
 	}
-
-	// Cycle detection: walk dependency chains looking for back-edges.
-	if err := detectCycles(result, external); err != nil {
-		return nil, err
-	}
-
 	return result, nil
 }
 

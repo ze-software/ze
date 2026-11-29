@@ -434,3 +434,65 @@ func TestSignalPeerAPIReadyUnknownPeerWarns(t *testing.T) {
 	require.Contains(t, rec.warnedPeers(), "198.51.100.99",
 		"the miss must be logged at Warn naming the peer, not silently dropped")
 }
+
+// TestAPISyncTakeBackAfterTheOthersSignaled takes back the share of a plugin
+// the plugin server left out of the start after every other plugin signaled.
+//
+// VALIDATES: AddAPIProcessCount(-1) releases WaitForAPIReady when the signals
+// already received reach the reduced count, with no further signal.
+// PREVENTS: the peers waiting out the API timeout because the comparison runs
+// only on a signal, and no signal is coming.
+func TestAPISyncTakeBackAfterTheOthersSignaled(t *testing.T) {
+	r := New(&Config{})
+	r.SetAPIProcessCount(3)
+	r.SignalAPIReady()
+	r.SignalAPIReady()
+	require.False(t, chanClosed(r.apiReady)(), "two of three signals must not release the peers")
+
+	r.AddAPIProcessCount(-1)
+	require.True(t, chanClosed(r.apiReady)(), "taking back the share no signal will fill must release the peers")
+}
+
+// TestAPISyncTakeBackBeforeTheOthersSignal takes a share back while other
+// plugins still owe their signal.
+//
+// VALIDATES: a take-back lowers the count and releases nothing on its own;
+// the release waits for every remaining signal.
+// PREVENTS: a take-back that starts the peers while a plugin that still runs
+// has not signaled.
+func TestAPISyncTakeBackBeforeTheOthersSignal(t *testing.T) {
+	r := New(&Config{})
+	r.SetAPIProcessCount(3)
+	r.AddAPIProcessCount(-1)
+	require.False(t, chanClosed(r.apiReady)(), "a take-back with two signals owed must not release the peers")
+
+	r.SignalAPIReady()
+	require.False(t, chanClosed(r.apiReady)(), "one of two remaining signals must not release the peers")
+	r.SignalAPIReady()
+	require.True(t, chanClosed(r.apiReady)(), "the last owed signal releases the peers")
+}
+
+// TestAPISyncFamilyPhaseTakeBacks replays the counts of a boot family phase
+// (plugin server, runPluginStartup phase 3) that left one plugin out and then
+// failed: the phase adds three shares, a helper signals, the left-out
+// provider's share is taken back, and the failed phase takes back only the
+// share still unsettled, the failed owner's.
+//
+// VALIDATES: the provider's take-back alone releases nothing while the owner
+// still owes its share, and the owner's take-back then releases the peers
+// with the helper's share still counted.
+// PREVENTS: a take-back sequence that releases the peers early. The plugin
+// server's ledger (apiShares) keeps a share from being taken back twice, and
+// its test is TestBootFamilyPhaseTakesEachShareBackOnce.
+func TestAPISyncFamilyPhaseTakeBacks(t *testing.T) {
+	r := New(&Config{})
+	r.SetAPIProcessCount(0)
+	r.AddAPIProcessCount(3)
+	r.SignalAPIReady()
+	r.AddAPIProcessCount(-1)
+	require.False(t, chanClosed(r.apiReady)(), "the owner still owes its share after the provider's take-back")
+
+	r.AddAPIProcessCount(-1)
+	require.True(t, chanClosed(r.apiReady)(), "the owner's take-back leaves the helper's signal as the whole count")
+	require.Equal(t, int32(1), r.processCount.Load(), "one share stays counted, the helper's")
+}

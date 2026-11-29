@@ -505,6 +505,14 @@ reply.
 <!-- source: internal/component/iface/register.go -- runEngine, OnConfigure -->
 <!-- source: internal/plugins/connected/eventbus.go -- followInterfaceAddresses, handleEvent -->
 
+On Linux a config that holds BGP loads `connected` the same way, with no
+`connected { }` block. The BGP RIB declares it as an unconditional optional
+dependency, so that a received next hop on a directly connected subnet resolves
+and the route can be selected (`docs/architecture/route-selection.md`, "Phase 2:
+Best-Path Selection"). Loading it redistributes nothing: connected prefixes
+reach BGP peers only through an `import connected` rule.
+<!-- source: internal/component/bgp/plugins/rib/register_connected_linux.go -- ribOptionalDependencies -->
+
 When the internal connected plugin stops, it removes its paths from the
 Loc-RIB and preserves paths that other protocols hold for the same prefixes.
 <!-- source: internal/plugins/connected/locrib.go -- withdrawLocalPaths, removePath -->

@@ -95,6 +95,15 @@ func (r *Reactor) AddAPIProcessCount(count int) {
 		r.apiReadyOnce = sync.Once{}
 	}
 	slog.Debug("added api process count", "added", count, "total", total)
+	// A negative count takes back a process that will never signal (one the
+	// plugin server left out of the start), possibly after every other one
+	// already signaled. SignalAPIReady compares only on a signal, so the
+	// comparison is owed here, or the peers wait for the API timeout.
+	if count < 0 {
+		if r.readyCount.Load() >= total {
+			r.signalAllReady()
+		}
+	}
 }
 
 // WaitForAPIReady blocks until all API processes signal readiness or timeout.

@@ -1,0 +1,20 @@
+module ze-fake-optional-provider-conf {
+  namespace "urn:ze:test:fake-optional-provider-conf";
+  prefix fakeoptprovider;
+
+  import ze-extensions { prefix ze; }
+
+  description "Test-only section owned by the fake-optional-provider plugin
+               (internal/test/plugins/optionalboot). The provider refuses every
+               configuration it is sent, so its start always fails. Writing this section
+               makes the provider a plugin the config names, which ze requires.
+               Compiled only under the zetest build tag, so production never sees it.";
+  revision 2026-11-29 { description "Initial: presence container driving the optional-dependency boot test."; }
+
+  container fake-optional-provider {
+    presence "Load the fake-optional-provider test plugin, which always fails its start.";
+    description "Writing the container is the whole configuration. It names the provider,
+                 so its failure to start fails the start of ze.";
+    ze:help "Load the fake-optional-provider test plugin, which always fails (test-only).";
+  }
+}

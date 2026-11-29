@@ -2751,6 +2751,24 @@ name `fakeowner`, because the engine judges the authenticated process name.
 <!-- source: internal/test/plugins/fakeowner/fakeowner.go -- makeRequests, dispatchCommand -->
 <!-- source: internal/test/plugins/fakeowner/namespace_linux.go -- startNamespaceHolder -->
 
+`optionalboot` registers a pair that proves the boot rule for a plugin only an
+optional dependency loads (`docs/architecture/api/process-protocol.md`, "A
+plugin only an optional dependency loads"). `fake-optional-owner` owns the
+`fake-optional-owner { }` section, and its one edge to `fake-optional-provider`
+is in its `OptionalDependencies`. `fake-optional-provider` owns the
+`fake-optional-provider { }` section and refuses every configuration it is
+sent, so its start fails at Stage 2 every time. A config that writes only the
+owner's section loads the provider through the optional edge alone: ze starts,
+logs `fake-optional-owner running`, and reports the provider under
+`doctor-plugin-stopped`. A config that also writes the provider's section names
+it, and ze exits 1. Neither plugin declares a failure policy or
+`FatalOnConfigError`, so only the boot rule tells the two outcomes apart. The
+unit tests refuse a change to that shape.
+
+<!-- source: internal/test/plugins/optionalboot/register.go -- init -->
+<!-- source: internal/test/plugins/optionalboot/optionalboot.go -- runOwner, runProvider, refuseConfiguration -->
+<!-- test: internal/test/plugins/optionalboot/optionalboot_test.go TestOwnerReachesProviderThroughOneOptionalEdge, TestProviderRefusesEveryConfiguration -->
+
 The pool reload test uses the same internal `fakel2tp` plugin as a synthetic
 subscriber. Its hidden `request fakel2tp pool address id <id> pool <default|name>`
 and `request fakel2tp pool prefix id <id> pool <default|name>` commands invoke

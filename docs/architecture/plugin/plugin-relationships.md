@@ -347,6 +347,32 @@ Tier 2 (depends on tier 1):
   bgp-rpki-decorator (-> bgp, bgp-rpki)
 ```
 
+The diagram leaves out one edge. On Linux `bgp-rib` pulls `connected` as an
+unconditional optional dependency, and `connected` pulls `interface`, so a
+next hop on a directly connected subnet resolves with no `connected { }` block.
+There `bgp-rib` starts after `connected`, and every plugin that depends on
+`bgp-rib` starts after both. On another system `bgp-rib` pulls nothing and
+stays in tier 0. When the config writes neither a `connected { }` nor an
+`interface { }` block and either plugin fails to start at boot, ze starts
+without it and reports it under `doctor-plugin-stopped`, and `bgp-rib` runs on
+without connected routes (`api/process-protocol.md`, "Tier-Ordered Startup").
+A written block keeps its owner's failure fatal to the start.
+<!-- source: internal/component/plugin/server/startup_optional.go -- optionalOnlyStartups -->
+<!-- source: internal/component/bgp/plugins/rib/register_connected_linux.go -- ribOptionalDependencies -->
+<!-- source: internal/plugins/connected/register.go -- init -->
+
+Every dependency a running plugin pulled and the operator did not write is
+shown by `| implied`, with the plugin that pulled it as its reason, including a
+dependency of an endpoint written in the `bus` block. A reload keeps running
+any plugin that a plugin which keeps running still pulls, even when the reload
+removes that plugin's own config section, and lists it from then on as implied
+by the plugin that requires it. A later reload that removes the last running
+plugin requiring it stops it, unless the new config writes its section. A
+dependency of an endpoint written in the `bus` block runs as long as the
+daemon does: the reload collectors never stop a configured endpoint.
+<!-- source: internal/component/plugin/server/autoload_required.go -- recordImpliedEndpointReasons, keepRequiredProcesses, reattributeAutoLoadReasons -->
+<!-- source: internal/component/plugin/server/autoload_reasons.go -- EvaluateImpliedEndpoints, AutoLoadedEndpoints -->
+
 ### Data Flow Chains
 
 ```

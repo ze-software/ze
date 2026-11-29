@@ -48,8 +48,10 @@ func readIPv6Neighbors() ([]network.Neighbor, error) {
 
 // watchIPv6Neighbors is the neighbor watcher this component registers beside
 // readIPv6Neighbors. It watches the table of the backend the reader reads, and
-// loads the default backend the same way, so the watch runs in a BGP-only
-// config with no interface block, where the interface monitor never starts.
+// loads the default backend the same way, so the watch runs whether or not the
+// interface component runs: on Linux a BGP config starts it with no interface
+// block (bgp-rib pulls connected, which pulls the interface component), and
+// elsewhere, or where that start failed and ze started without it, it does not.
 //
 // The channel it answers outlives a replaced backend. Closing a backend ends
 // that backend's watch (Backend.WatchNeighbors); when a reload, the boot

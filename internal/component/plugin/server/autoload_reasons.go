@@ -134,9 +134,33 @@ func (s *Server) AutoLoadReasonFor(name string) (AutoLoadReason, bool) {
 	return reason, ok
 }
 
+// configReasonNames answers, sorted, every endpoint recorded on s for a
+// reason the config states by itself (a config section, a family, a held
+// ConfigNeed, a data-plane writer), leaving out the ones recorded only as a
+// dependency of another plugin. Safe for concurrent use.
+func (s *Server) configReasonNames() []string {
+	store := s.autoLoadStore(false)
+	if store == nil {
+		return nil
+	}
+	store.mu.RLock()
+	defer store.mu.RUnlock()
+	var names []string
+	for name, reason := range store.reasons {
+		if reason.Kind == AutoLoadReasonDependency {
+			continue
+		}
+		names = append(names, name)
+	}
+	slices.Sort(names)
+	return names
+}
+
 // AutoLoadedEndpoints returns the deterministically sorted list of currently
 // tracked auto-loaded endpoints on s as config.ImpliedEndpoint entries,
-// excluding any endpoint explicitly configured in s.config.Plugins.
+// excluding any endpoint the operator wrote. An endpoint dependency
+// resolution added for a written one (plugin.PluginConfig.Implied) is listed,
+// with the reason recordImpliedEndpointReasons gave it.
 // Safe for concurrent use.
 func (s *Server) AutoLoadedEndpoints() []config.ImpliedEndpoint {
 	if s == nil {
@@ -156,7 +180,7 @@ func (s *Server) AutoLoadedEndpoints() []config.ImpliedEndpoint {
 
 	out := make([]config.ImpliedEndpoint, 0, len(names))
 	for _, name := range names {
-		if s.hasConfiguredPlugin(name) {
+		if s.hasWrittenPlugin(name) {
 			continue
 		}
 		reason := snapshot[name]
@@ -335,7 +359,10 @@ func compiledSendersForMessage(msg string) []string {
 
 // EvaluateImpliedEndpoints evaluates the pure-config auto-load rules
 // (ConfigRoots, DataPlane, Families, ConfigNeeds, and Dependencies) against
-// tree, excluding any endpoint explicitly written under bus > endpoint.
+// tree, excluding any endpoint explicitly written under bus > endpoint. A
+// written compiled endpoint is a root of the dependency resolution like any
+// implied one, so what it pulls is listed as implied by it, as the daemon
+// loads it (config.ExpandDependencies).
 func EvaluateImpliedEndpoints(tree *config.Tree) []config.ImpliedEndpoint {
 	if tree == nil {
 		return nil
@@ -422,19 +449,25 @@ func EvaluateImpliedEndpoints(tree *config.Tree) []config.ImpliedEndpoint {
 		}
 	}
 
-	if len(needed) == 0 {
+	// Rule 4b: Hard and pulled optional Dependencies / ConfigNeeds, of the
+	// implied endpoints and of the written compiled ones. A written endpoint
+	// roots the resolution after every implied one, so a plugin both implies
+	// keeps the implied one's reason, and it is left out of the output below,
+	// never out of the resolution.
+	// addNeeded refuses every written name, so none of them is in needed.
+	roots := append(slices.Clone(needed), slices.Sorted(maps.Keys(explicitCompiled))...)
+	if len(roots) == 0 {
 		return nil
 	}
 
-	// Rule 4b: Hard and pulled optional Dependencies / ConfigNeeds.
-	resolved := needed
+	resolved := roots
 	if needHolds != nil {
-		if expanded, err := registry.ResolveDependencies(needed, nil, needHolds); err == nil {
+		if expanded, err := registry.ResolveDependencies(roots, nil, needHolds); err == nil {
 			resolved = expanded
 		}
 	}
 
-	reasons := attributeResolvedReasons(needed, resolved, seedReasons, needHolds)
+	reasons := attributeResolvedReasons(roots, resolved, seedReasons, needHolds)
 
 	out := make([]config.ImpliedEndpoint, 0, len(resolved))
 	for _, name := range resolved {

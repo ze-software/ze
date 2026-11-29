@@ -150,6 +150,10 @@ func (s *Server) runPluginStartup() {
 		return
 	}
 	autoCount := len(autoLoadConfigPaths)
+	// The endpoints dependency resolution added beside the written ones start
+	// in the explicit phase, which records no reason, so they are recorded
+	// here for `| implied`.
+	s.recordImpliedEndpointReasons()
 	configPhase, explicitPhase, err := startupSelectedPhases(autoLoadConfigPaths, s.config.Plugins)
 	if err != nil {
 		s.recordStartupFailure(fmt.Errorf("selected plugin startup ordering failed: %w", err))
@@ -166,9 +170,7 @@ func (s *Server) runPluginStartup() {
 
 		if err := s.runPluginPhase(configPhase); err != nil {
 			logger().Error("auto-load config path plugin startup failed", "error", err)
-			if s.reactor != nil {
-				s.reactor.AddAPIProcessCount(-autoCount)
-			}
+			s.takeBackAPIShares(configNames(autoLoadConfigPaths))
 			s.recordStartupFailure(fmt.Errorf("config-path plugin startup failed: %w", err))
 			s.signalStartupComplete()
 			return
@@ -204,9 +206,9 @@ func (s *Server) runPluginStartup() {
 
 		if err := s.runPluginPhase(autoLoadFamilies); err != nil {
 			logger().Error("auto-load family plugin startup failed", "error", err)
-			if s.reactor != nil {
-				s.reactor.AddAPIProcessCount(-len(autoLoadFamilies))
-			}
+			s.takeBackAPIShares(configNames(autoLoadFamilies))
+			// A failed family phase records no startup failure: ze runs on.
+			s.reportOptionalStartupsLeftOut()
 			s.signalStartupComplete()
 			return
 		}
@@ -225,6 +227,7 @@ func (s *Server) runPluginStartup() {
 	}
 
 	// Signal that all plugin phases are complete
+	s.reportOptionalStartupsLeftOut()
 	s.signalStartupComplete()
 }
 
@@ -610,6 +613,13 @@ func (s *Server) runPluginPhaseWithin(ctx context.Context, plugins []plugin.Plug
 	logger().Debug("plugin startup tiers computed", "tiers", tiers)
 
 	var phaseErr error
+	// At boot, a plugin only an optional dependency loads handshakes alone,
+	// after its tier's required plugins, and ze starts without it when it
+	// fails (startup_optional.go). dropped holds the registration names left
+	// out, by this phase or an earlier one, so a later tier never starts a
+	// plugin whose hard dependency is gone.
+	optionalOnly := s.optionalOnlyStartups(ctx, plugins, selected)
+	dropped := s.leftOutRegistrations()
 
 	// Step (c): For each tier, create a coordinator and run the 5-stage handshake.
 	for tierIdx, tierNames := range tiers {
@@ -629,27 +639,10 @@ func (s *Server) runPluginPhaseWithin(ctx context.Context, plugins []plugin.Plug
 			continue
 		}
 
-		for i, proc := range tierProcs {
-			proc.SetIndex(i)
-		}
-
-		newCoord := plugin.NewStartupCoordinator(len(tierProcs))
-		newCoord.SetStartTime(time.Now())
-		s.coordinatorMu.Lock()
-		s.coordinator = newCoord
-		s.coordinatorMu.Unlock()
-
 		logger().Debug("starting tier handshake", "tier", tierIdx, "plugins", tierNames)
 
-		var procWg sync.WaitGroup
-		for _, proc := range tierProcs {
-			procWg.Add(1)
-			go func(p *process.Process) {
-				defer procWg.Done()
-				s.handleProcessStartupWithin(ctx, p, newCoord)
-			}(proc)
-		}
-		procWg.Wait()
+		tierProcs, optionalProcs := splitOptionalStartups(tierProcs, optionalOnly)
+		s.runTierHandshake(ctx, tierProcs)
 
 		tierCause := tierFailureCause(tierProcs)
 		for _, proc := range tierProcs {
@@ -675,6 +668,27 @@ func (s *Server) runPluginPhaseWithin(ctx context.Context, plugins []plugin.Plug
 			// own failure and wrong for one that did (failure_policy.go).
 			s.stopDaemonOnStartupFailure(ctx, proc, withTierCause(err, tierCause))
 			s.refuseStartupOnLoadedChain(err)
+		}
+		if phaseErr != nil {
+			break
+		}
+
+		// Nothing in a tier depends on a sibling, so an optional-only plugin
+		// runs after the required ones under a coordinator of its own: its
+		// failure aborts no sibling's barrier.
+		for _, proc := range optionalProcs {
+			if dep := droppedHardDependency(proc, dropped); dep != "" {
+				cause := fmt.Errorf("plugin %s not started: the plugin it depends on, %s, did not start", proc.Name(), dep)
+				phaseErr = errors.Join(phaseErr, s.dropOptionalStartup(ctx, pm, proc, cause))
+				dropped[startupRegistrationName(proc)] = true
+				continue
+			}
+			s.runTierHandshake(ctx, []*process.Process{proc})
+			if proc.Stage() >= plugin.StageRunning {
+				continue
+			}
+			phaseErr = errors.Join(phaseErr, s.dropOptionalStartup(ctx, pm, proc, startupFailureError(proc)))
+			dropped[startupRegistrationName(proc)] = true
 		}
 
 		logger().Debug("tier handshake complete", "tier", tierIdx)
@@ -716,6 +730,14 @@ func (s *Server) runPluginPhaseWithin(ctx context.Context, plugins []plugin.Plug
 		}
 		if err := s.runProcessGenerationReady(ctx, proc); err != nil {
 			proc.SetStartupError(err)
+			// The ready work is the last step of the plugin's start, and its
+			// failure is recorded as a failed handshake, so an optional-only
+			// plugin is left out here too.
+			if optionalOnly[proc.Name()] {
+				phaseErr = errors.Join(phaseErr, s.dropOptionalStartup(ctx, pm, proc, err))
+				dropped[startupRegistrationName(proc)] = true
+				continue
+			}
 			candidateReload := s.unconfigureFailedReloadStart(proc)
 			s.rollbackReplacement(proc)
 			phaseErr = errors.Join(phaseErr, err)
@@ -729,7 +751,35 @@ func (s *Server) runPluginPhaseWithin(ctx context.Context, plugins []plugin.Plug
 			s.refuseStartupOnLoadedChain(err)
 		}
 	}
-	return phaseErr
+	return errors.Join(phaseErr, s.dropOrphanedOptionalStartups(ctx, pm, allProcesses, optionalOnly, dropped))
+}
+
+// runTierHandshake runs the 5-stage handshake of procs under one startup
+// coordinator, whose barrier holds them in step, and returns once every one
+// has finished or failed. A process's outcome is its Stage. procs MUST have
+// no dependency edge between them. Each handshake runs on a worker that ends
+// with it, and the wait joins them all before the call returns.
+func (s *Server) runTierHandshake(ctx context.Context, procs []*process.Process) {
+	if len(procs) == 0 {
+		return
+	}
+	for i, proc := range procs {
+		proc.SetIndex(i)
+	}
+
+	newCoord := plugin.NewStartupCoordinator(len(procs))
+	newCoord.SetStartTime(time.Now())
+	s.coordinatorMu.Lock()
+	s.coordinator = newCoord
+	s.coordinatorMu.Unlock()
+
+	var procWg sync.WaitGroup
+	for _, proc := range procs {
+		procWg.Go(func() {
+			s.handleProcessStartupWithin(ctx, proc, newCoord)
+		})
+	}
+	procWg.Wait()
 }
 
 func (s *Server) unmarkPluginLoaded(name string) {
@@ -1108,11 +1158,11 @@ func (e *engineStartupSink) readyParamsRefused(err error) {
 }
 
 // OnRunning signals the reactor that a plugin's API is ready, after the
-// Ready->Running barrier and before the final OK.
+// Ready->Running barrier and before the final OK. The handshake can still
+// fail after it, so a plugin left out then has already signaled, and its
+// share stays counted (startup_api_count.go).
 func (e *engineStartupSink) onRunning() {
-	if e.s.reactor != nil {
-		e.s.reactor.SignalAPIReady()
-	}
+	e.s.signalAPIReady(e.proc)
 }
 
 // publishTransport publishes bridge callbacks on the handshake's captured

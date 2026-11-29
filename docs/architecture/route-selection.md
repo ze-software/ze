@@ -121,6 +121,39 @@ an event. A more-specific interior route and a preferred same-prefix connected
 or static route remain available; a candidate that would capture its own
 resolution chain is excluded.
 
+A next hop resolves through the routes that interior sources publish into the
+shared Loc-RIB: connected, static, IS-IS, OSPF and the route-install RPC. The
+BGP RIB names the connected routes plugin in its own registration, as an
+optional dependency with no config need. A config that holds BGP therefore
+loads connected without a `connected { }` block, and a next hop on a directly
+connected subnet resolves (RFC 4271 Section 3.2 and Section 9.1.2.1). A written
+`connected { }` block selects the same single instance.
+
+`| implied` lists `connected` as implied by `bgp-rib`, whether the `bgp` root
+loads the BGP RIB or the config names it as a `bus` endpoint. A dependency that
+a written endpoint pulls is loaded with the written endpoints
+(`config.ExpandDependencies`), marked as one the operator did not write, and
+listed like any other implied plugin, by the daemon and offline.
+
+The dependency is declared on Linux only. Connected learns addresses from the
+interface component, which has an OS backend on Linux alone. On another system
+the BGP RIB pulls nothing, and a next hop resolves only through a route
+installed another way.
+
+A reload that removes a written `connected { }` block keeps the connected
+plugin running while the BGP RIB runs, and its routes stay in the Loc-RIB. A
+reload stops the owner of a removed root only when no plugin that keeps running
+pulls it as a dependency; a kept owner is listed from then on as implied by the
+plugin that requires it, and a later reload that removes the last running
+plugin requiring it stops it. Writing the block again, in the same reload that
+removes BGP or a later one, keeps connected running for its own section.
+<!-- source: internal/component/bgp/plugins/rib/register_connected_linux.go -- ribOptionalDependencies -->
+<!-- source: internal/component/plugin/registry/registry.go -- ResolveDependencies -->
+<!-- source: internal/component/config/loader.go -- ExpandDependencies -->
+<!-- source: internal/component/plugin/server/autoload_reasons.go -- attributeResolvedReasons, EvaluateImpliedEndpoints, AutoLoadedEndpoints -->
+<!-- source: internal/component/plugin/server/autoload_required.go -- recordImpliedEndpointReasons, keepRequiredProcesses, reattributeAutoLoadReasons -->
+<!-- source: internal/component/plugin/server/reload_dataplane_writer.go -- collectNonFIBRemovedProcesses, collectReloadStopProcesses -->
+
 Beside next-hop admission, `candidateSRv6SIDResolved` enforces RFC 9252 Section
 5 (and Section 6 for EVPN) SRv6 Service SID resolvability on every forwarding
 candidate carrying a valid SRv6 Service SID across IPv4/IPv6 unicast,
@@ -529,6 +562,12 @@ it fails.
 - **String conversion:** Only on JSON output. Internal representation is always `uint8`.
 - **Cost:** One byte per route entry. Set once during validation or selection, never
   updated after.
+
+## Design decisions
+
+| Decision | It forbids | Source | Date |
+|----------|------------|--------|------|
+| The BGP RIB resolves next hops against directly connected networks without the operator writing a `connected { }` block. It loads the connected routes source itself, as a dependency its own registration declares, and the load is shown as implied. A written `connected { }` block keeps working and never starts a second instance. | Requiring a `connected { }` block before a next hop on a directly connected subnet resolves. Answering that gap with a warning alone. Naming the connected plugin or the BGP RIB in engine or config code to make the load happen. Running a second connected instance beside a configured one. | plan/records/ruling-bgp-rib-loads-connected.md | 2026-11-28 |
 
 ## Related Documentation
 

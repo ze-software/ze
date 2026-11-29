@@ -14,6 +14,7 @@ import (
 	plugin "github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
+	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
@@ -413,7 +414,9 @@ func (s *Server) judgeReloadWriters(
 
 // collectNonFIBRemovedProcesses returns the non-ProgramsFIB plugins (running or
 // configured down with no live process) removed by removedRoots (without orphan
-// expansion).
+// expansion). It decides on section ownership alone: the caller drops, after
+// the orphan expansion, every plugin a survivor still requires
+// (keepRequiredProcesses).
 func (s *Server) collectNonFIBRemovedProcesses(pm *process.ProcessManager, removedRoots []string, tree map[string]any) map[string]bool {
 	stopped := make(map[string]bool)
 	if pm == nil {
@@ -480,7 +483,11 @@ func (s *Server) collectNonFIBAddedPlugins(
 			continue
 		}
 		if s.hasConfiguredPlugin(pluginName) {
-			continue
+			// A configured endpoint that is down has no instance to
+			// duplicate, so the section it owns starts it.
+			if _, down := s.configuredDownEndpoint(pm, pluginName); !down {
+				continue
+			}
 		}
 		if pm != nil && pm.GetProcess(pluginName) != nil {
 			continue
@@ -551,6 +558,17 @@ func (s *Server) selectReloadAutoLoadWithReasons(
 	if pm != nil && len(nonFIBStopped) > 0 {
 		nonFIBStopped = s.collectOrphanedDependencies(pm, nonFIBStopped)
 	}
+	// A plugin a survivor still requires keeps running, so it stays a
+	// producer for the writer judgement below.
+	nonFIBStopped, err := s.keepRequiredProcesses(pm, nonFIBStopped, nonFIBNeeded, newTree)
+	if err != nil {
+		logger().Error("config reload: dependency resolution failed, refusing the removal",
+			"error", err, "code", CodeDoctorConfigReloadRefused)
+		raiseReloadRefused(reloadRefusalMessage(
+			"ze could not resolve which plugins the running plugins require, so it stopped none of them",
+			nonFIBNeeded, err), err)
+		return nil, fmt.Errorf("config-path removal: %w", err)
+	}
 	willRunProducers := computeWillRunProducers(pm, nonFIBStopped, nonFIBNeeded)
 
 	runningSel, effectiveCandidate := s.effectiveReloadSelections(candidateSelection, hasSelection)
@@ -614,6 +632,11 @@ func (s *Server) selectReloadAutoLoadWithReasons(
 			continue
 		}
 		if s.hasConfiguredPlugin(name) {
+			// A configured endpoint that is down starts from its own entry
+			// (configuredDownEndpoint); a running one is never duplicated.
+			if cfg, down := s.configuredDownEndpoint(pm, name); down {
+				entries = append(entries, AutoLoadedEndpoint{Config: cfg, Reason: reasons[name]})
+			}
 			continue
 		}
 		if pm != nil && pm.GetProcess(name) != nil {
@@ -650,8 +673,8 @@ func (s *Server) collectReloadStopProcesses(
 	}
 
 	nonFIBStopped := s.collectNonFIBRemovedProcesses(pm, removedRoots, newTree)
-	nonFIBStoppedExpanded := s.collectOrphanedDependencies(pm, nonFIBStopped)
 	nonFIBAdded, _, pathSet := s.collectNonFIBAddedPlugins(pm, newTree, addedRoots)
+	nonFIBStoppedExpanded := s.keepRequiredOrAll(pm, s.collectOrphanedDependencies(pm, nonFIBStopped), nonFIBAdded, newTree)
 	willRunProducers := computeWillRunProducers(pm, nonFIBStoppedExpanded, nonFIBAdded)
 
 	runningSel, effectiveCandidate := s.effectiveReloadSelections(candidateSelection, hasSelection)
@@ -669,7 +692,25 @@ func (s *Server) collectReloadStopProcesses(
 	for name := range verdict.stop {
 		stopped[name] = true
 	}
-	return s.collectOrphanedDependencies(pm, stopped)
+	// The keep runs last, over the whole stop set, so a plugin a survivor
+	// requires stays whichever step (root removal, orphan pass) collected it.
+	return s.keepRequiredOrAll(pm, s.collectOrphanedDependencies(pm, stopped), nonFIBAdded, newTree)
+}
+
+// keepRequiredOrAll answers keepRequiredProcesses' set, or stopping unreduced
+// when the survivors' dependencies do not resolve. Two callers reach that
+// answer. The preflight of a reload (reload.go, preflightStopped) only reads
+// it, and autoLoadForReload then refuses the reload on the same failure
+// (selectReloadAutoLoadWithReasons) before any stop executes. A compensation
+// restoring a config the daemon already ran stops the unreduced set.
+func (s *Server) keepRequiredOrAll(pm *process.ProcessManager, stopping map[string]bool, starting []string, tree map[string]any) map[string]bool {
+	kept, err := s.keepRequiredProcesses(pm, stopping, starting, tree)
+	if err != nil {
+		logger().Warn("config reload: could not resolve which plugins the running plugins require; the collected stop set is not reduced",
+			"error", err, "code", diagnostic.CodeDoctorInternalDefect)
+		return stopping
+	}
+	return kept
 }
 
 // autoLoadForReload selects and starts reload plugins, deferring any start

@@ -121,7 +121,15 @@ declares another schema is refused at Stage 1 (`refuseChangedSchema`, the
 - **One plugin failure stops the startup tier, by owner ruling.** Do not propose
   making it survivable, and make every server error path call `PluginFailed`
   and `proc.Stop()`. Source: `DESIGN-HISTORY.md`, Plugin system, load-bearing
-  invariants.
+  invariants. The one exception is at boot, for a plugin only an optional
+  dependency loads: it handshakes alone and ze starts without it, under
+  `doctor-plugin-stopped` (`plan/records/ruling-optional-plugin-boot-failure.md`,
+  `startup_optional.go`, `process-protocol.md` "Tier-Ordered Startup"). Do not
+  widen it to a plugin the config names. Its rollback drops its loaded mark,
+  so a later boot phase is kept from starting it again only by the record of
+  what boot left out (`leftOutRegistrations`). A reload that needs it starts
+  it as a required plugin, and a reload refused then holds it down again with
+  its stop record and restart handle (`holdDownOnReject`, `restoreHeldDown`).
 - **A command declared to one reader only.** `Registration.Commands` and the
   `sdk.Registration` a runner passes to `p.Run` must agree, or the catalog and
   the daemon differ (`plugin-system.md`, "The process boundary").

@@ -57,9 +57,13 @@ func init() {
 		Features:    "yang",
 		YANG:        connectedyang.ZeConnectedConfYANG,
 		ConfigRoots: []string{pluginName},
-		// StartAfter, never a load: connected answers the BGP redistribute
-		// orchestrator's late-join replay request, and a build or config without
-		// BGP simply never asks (./le plugin coupling check).
+		// StartAfter, never a load, toward the orchestrator: connected answers
+		// the BGP redistribute orchestrator's late-join replay request, and a
+		// build or config without BGP simply never asks (./le plugin coupling
+		// check). The load runs the other way: the BGP RIB names connected in
+		// its own OptionalDependencies, so a config with BGP starts this plugin
+		// without a `connected { }` block, and a written block selects the same
+		// single instance (internal/component/bgp/plugins/rib/register_connected_linux.go).
 		StartAfter: []string{"redistribute-orchestrator"},
 		// policy is a hard dependency of every protocol with a filter attachment:
 		// the filter instances its chains name live under the policy root.

@@ -893,6 +893,11 @@ type PluginConfig struct {
 	StageTimeout     time.Duration  // Startup stall timeout: how long a stage may go with no plugin progress (0 = use default 5s).
 	DeliveryQueueMax int            // Bounded lossless FIFO delivery queue ceiling (0 = role-appropriate default).
 	Internal         bool           // In-daemon compiled flag.
+	// Implied marks an endpoint the operator did not write: dependency
+	// resolution added it for a written endpoint (config.ExpandDependencies).
+	// It runs and stops like a written one, and `| implied` lists it with the
+	// plugin that pulled it.
+	Implied bool
 }
 
 // CompiledIdentity returns the compiled registration identity this config

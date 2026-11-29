@@ -256,6 +256,9 @@ func (s *Server) restoreReload(pending *reloadAcceptance, undo *reloadCompensati
 			return err
 		}
 	}
+	// The restored config can hold a section again whose owner ran on as a
+	// dependency while the rejected reload had it removed.
+	s.reattributeAutoLoadReasons(undo.before)
 	s.reactor.SetConfigTree(undo.before)
 	s.setRunningSelection(undo.beforeSelection, undo.hasBeforeSelection)
 	s.SetBusConfig(undo.beforeBusConfig)

@@ -15,9 +15,11 @@ package process
 
 import (
 	"context"
+	"slices"
 	"sync"
 	"time"
 
+	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/privilege"
 	"github.com/ze-software/ze/internal/core/report"
@@ -132,6 +134,30 @@ func (pm *ProcessManager) RecordStopped(name string, stop PluginStop) {
 	pm.mu.Lock()
 	defer pm.mu.Unlock()
 	pm.recordStoppedLocked(name, stop)
+}
+
+// RestoreStopped holds cfg configured and down with stop again, as it was
+// before a start that a refused reload rolled back: that rollback drops the
+// name from the configured set (UnconfigureProcess) and its stop record, and
+// the start itself replaced the held config with the candidate's (StartMore).
+// The restored record raises doctor-plugin-stopped again, and the held config
+// is what `ze request plugin restart` respawns. It is a no-op when a live
+// process holds the name. Safe for concurrent use.
+func (pm *ProcessManager) RestoreStopped(cfg plugin.PluginConfig, stop PluginStop) {
+	pm.mu.Lock()
+	defer pm.mu.Unlock()
+	if pm.processes[cfg.Name] != nil {
+		return
+	}
+	index := slices.IndexFunc(pm.configs, func(held plugin.PluginConfig) bool {
+		return held.Name == cfg.Name
+	})
+	if index < 0 {
+		pm.configs = append(pm.configs, cfg)
+	} else {
+		pm.configs[index] = cfg
+	}
+	pm.recordStoppedLocked(cfg.Name, stop)
 }
 
 // recordStoppedLocked is RecordStopped for a caller that holds pm.mu.

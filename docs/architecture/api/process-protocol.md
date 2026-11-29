@@ -1534,6 +1534,81 @@ Tier computation (Kahn's algorithm / BFS layering):
 tier-local indices. Processes in later tiers block naturally on `net.Pipe` write
 until the engine reads their `declare-registration` during their tier's turn.
 
+**A plugin only an optional dependency loads.** One failed handshake aborts its
+whole tier through the shared barrier, and a failed tier fails the phase and
+the daemon start. At boot one kind of plugin is exempt: a plugin that runs only
+because an `OptionalDependencies` edge pulled it, directly or as a hard
+dependency of such a plugin (`plan/records/ruling-optional-plugin-boot-failure.md`).
+Everything else is required. The roots are read from what boot recorded, the
+reasons `| implied` shows, never inferred again: an endpoint the operator wrote
+(never one dependency resolution added, `PluginConfig.Implied`), a plugin
+recorded for a config section, a family, a held `ConfigNeeds` entry or a data
+plane, the family plugins phase 3 will start, an external program, and any
+plugin whose reason boot did not record. Whatever these reach through a hard
+dependency or a single-provider `ConfigNeeds` entry that holds is required too.
+
+The rule is the edge's, not the plugin's. An unconditional optional edge is
+the only one the exemption covers, and only while nothing required reaches
+its target. A single-provider `ConfigNeeds` edge pulls its provider only when
+the config holds the need, which makes the provider required. A need that
+names several providers is a set of alternatives and pulls none of them. The
+optional edges in the tree today:
+
+| Edge | Kind | Covered |
+|------|------|---------|
+| `bgp-rib` -> `connected` (Linux only) | unconditional | When the config writes no `connected { }` block |
+| `connected` -> `interface`, `static` -> `interface` | unconditional | When the config writes no `interface { }` block and no running plugin hard-depends on `interface` (flow export, DDoS detection, VRRP, OSPF, RSVP-TE, DHCP, RA) |
+| `bgp-rs` -> `bgp-adj-rib-in` | unconditional | When `bgp-rr`, which hard-depends on it, does not run and no endpoint names it |
+| `bgp-gr` -> `bgp-rs` | unconditional | Never: `bgp-rs` owns the `bgp` section, which a config running graceful restart holds |
+| `flow-export` -> `bgp-rib`, `ddos-flowspec` -> `bgp`, `traffic` -> `vpp`, `interface` -> `vpp`, `firewall` -> `vpp`, `bgp-ls-export` -> `isis` and `ospf` | single-provider need | Never: pulled only when the need holds, and then required |
+| `anomaly-detect`, `ddos-detect` -> `flow-export`, `traffic-usage` | alternatives | Never pulled: the source the operator configured loads from its own section |
+
+An optional-only plugin handshakes after its tier's required plugins, under a
+coordinator of its own, so its failure aborts no sibling. The ready work after
+the handshake (`ProcessGenerationReady`) is part of its start, so a failure
+there leaves it out the same way. A plugin left out is rolled back and keeps
+its configured name and a stop record under `doctor-plugin-stopped`, which
+`ze doctor` reports. The rollback drops its loaded mark, so the record of what
+boot left out is what keeps a later boot phase from selecting it again: phase
+3 can reach it through another optional edge, and a second start would add an
+API readiness share already settled, holding the peers for the API timeout.
+No plugin whose hard dependency it was starts, in this phase or a later one,
+and one already running is stopped. The plugin that
+pulled it runs on, as its optional edge promises. Its share of the reactor's
+API readiness count is taken back once, and only if it never signaled: one
+that signaled before it failed keeps its counted share, and a phase that fails
+afterwards takes back only the shares still unsettled
+(`startup_api_count.go`). The log names it `plugin startup failed` when it
+fails, and only once the boot has succeeded says that ze started without it,
+naming the plugin that runs without it and the fix, `ze request plugin restart
+<name>` after the failure is corrected. The plugin's own declaration still
+decides: a `fatal` failure policy, a respawn disagreement or a loaded filter
+chain it refuses stops ze as for any plugin.
+
+A reload and a compensation keep every plugin required, so a reload that
+cannot be served stays refused (`plan/records/ruling-ze-always-starts.md`). A
+reload that does not need the plugin left out runs without it, and `ze doctor`
+keeps reporting it. A reload whose config needs it, because it writes the
+plugin's section or starts a plugin that pulls it, treats it like any plugin
+that is not loaded and starts it as a required plugin. If that start fails,
+the reload is refused and the running config keeps serving: the reload starts
+its plugins before the plugins' verify and apply transaction and before it
+stops anything, so what it started is stopped again and nothing that was
+running stops. The plugin is then held down again with the configured name and
+stop record it had, so `ze doctor` still reports it and `ze request plugin
+restart <name>` still starts it, which the rollback of the failed start alone
+would have erased. The configured-name check that keeps a reload from starting
+a second instance of an endpoint the config holds passes over one that is
+down, so an endpoint dependency resolution added beside a written one
+(`PluginConfig.Implied`), left out at boot, starts the same way. The same holds
+for any plugin a rollback left configured and down with a stop record.
+<!-- source: internal/component/plugin/server/startup_optional.go -- optionalOnlyStartups, requiredRoots, requiredClosure, dropOptionalStartup, dropOrphanedOptionalStartups, reportOptionalStartupsLeftOut, configuredDownEndpoint, holdDownOnReject, restoreHeldDown -->
+<!-- source: internal/component/plugin/server/startup_autoload.go -- resolveAutoLoadWithReasons, startAutoLoaded -->
+<!-- source: internal/component/plugin/process/stopped.go -- RestoreStopped -->
+<!-- source: internal/component/plugin/server/startup_api_count.go -- signalAPIReady, takeBackAPIShares -->
+<!-- source: internal/component/plugin/server/startup.go -- runPluginPhaseWithin, runTierHandshake -->
+<!-- source: internal/component/plugin/server/reload_dataplane_writer.go -- selectReloadAutoLoadWithReasons -->
+
 ```
 +-------------------------------------------------+
 |            TIER-ORDERED STARTUP                  |
@@ -5766,3 +5841,4 @@ its bound maintenance path joins synchronously after that destination's FIFO.
 |----------|------------|--------|------|
 | Every engine operation names the message it carries or `none` with a reason, and a plugin identity is authorized by a profile compiled from its filter | An operation with no declaration; authorizing a plugin identity by prefix | plan/release/fixes/spec-explicit-plugin-and-attach-config.md | 2026-11-23 |
 | Engine-to-plugin event delivery never drops events on queue overflow; endpoints expect every subscribed network event losslessly | Any drop-on-full or lossy overflow policy on engine-to-plugin event delivery | plan/release/fixes/spec-bus-observer-delivery-decoupling.md | 2026-11-25 |
+| At boot, a plugin that only an optional dependency edge loads (one the config does not name) is dropped when it fails, and ze starts without it under `doctor-plugin-stopped`; a written block, a hard dependency, a `fatal` policy and every reload stay fail-closed | Stopping ze because a plugin the operator never wrote failed to start; dropping a plugin the config names | plan/records/ruling-optional-plugin-boot-failure.md | 2026-11-28 |

@@ -585,6 +585,7 @@ func (s *Server) reloadConfig(ctx context.Context, newTree map[string]any, candi
 			s.RefreshDeliveryGraph()
 			return errors.Join(err, s.compensateReload(ctx))
 		}
+		s.reattributeAutoLoadReasons(newTree)
 		if len(deferredAutoLoad) > 0 {
 			s.recordAutoLoadReasons(deferredAutoLoad)
 			if _, err := s.startAutoLoaded(ctx, autoLoadedConfigs(deferredAutoLoad), newTree, false); err != nil {
@@ -647,6 +648,7 @@ func (s *Server) reloadConfig(ctx context.Context, newTree map[string]any, candi
 	if err := s.stopCollectedProcesses(s.collectReloadStopProcesses(running, newTree, addedKeys, removedKeys, candidateSelection, hasSelection)); err != nil {
 		return errors.Join(err, s.compensateReload(ctx))
 	}
+	s.reattributeAutoLoadReasons(newTree)
 	if len(deferredAutoLoad) > 0 {
 		s.recordAutoLoadReasons(deferredAutoLoad)
 		if _, err := s.startAutoLoaded(ctx, autoLoadedConfigs(deferredAutoLoad), newTree, false); err != nil {

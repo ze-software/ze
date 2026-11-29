@@ -20,8 +20,11 @@ names the link-local address of another router on a shared subnet.
 
 **Watch the kernel address table, not the interface bus topics.** The
 `interface/addr-added` and `interface/addr-removed` topics come from the
-interface monitor, which runs only when an `interface` block configures a
-backend. A BGP-only config has none, so BGP once heard no address change at
+interface monitor, which runs only when the interface component is loaded: by
+an `interface` block, or as a dependency of another plugin. On Linux the BGP
+RIB pulls the connected routes plugin, which pulls the interface component, so
+a config that loads the BGP RIB has a monitor there. A BGP config that loads
+neither has none, on any system, so BGP once heard no address change at
 all. The kernel interface backend package registers an address watcher in
 `internal/core/network` (`network.RegisterAddressWatcher`) whichever backend
 is active, because the kernel table is what BGP binds to and what

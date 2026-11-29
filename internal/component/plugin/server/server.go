@@ -173,6 +173,14 @@ type Server struct {
 	// time overwrites neither the last-stop record nor the stop failure.
 	stopCauseClaimed atomic.Bool
 	startupErr       error // Outcome published before startupDone closes; nil for a successful live completion.
+	// apiShares settles each boot plugin's share of the reactor's API
+	// readiness count once (startup_api_count.go).
+	apiShares apiShares
+	// optionalLeftOut holds the boot plugins ze started without
+	// (startup_optional.go). Only the boot startup goroutine writes it; the
+	// boot phases read it, and a phase after boot reads it once startupDone
+	// has closed.
+	optionalLeftOut []optionalLeftOut
 
 	configLoader          ConfigLoader           // Loads new config tree for ReloadFromDisk
 	fullReload            FullReloadFunc         // Runs hub-level reload for daemon-reload RPC
@@ -218,9 +226,12 @@ type Server struct {
 	// reload, until cleanup and committed-configuration recovery both finish.
 	// unconfigureOnAccept tracks configured plugins with no live process whose
 	// removal becomes final only when their reload acceptance scope is accepted.
+	// heldDownOnReject holds, per scope, the configured-down plugins a reload
+	// starts, so a rejected scope holds them down again (startup_optional.go).
 	removalMu           sync.Mutex
 	removals            map[*process.Process]*pluginRemoval
 	unconfigureOnAccept map[*reloadAcceptance]map[string]struct{}
+	heldDownOnReject    map[*reloadAcceptance]map[string]heldDownPlugin
 	// lateCleanups holds each replaced process whose runtime cleanup outlived
 	// its restart's wait, until that cleanup has run (restart.go).
 	lateCleanups lateCleanupRecord
@@ -500,8 +511,10 @@ func (s *Server) runningSelectionOrBoot() []plugin.PluginConfig {
 	return slices.Clone(s.config.Plugins)
 }
 
-// hasConfiguredPlugin reports whether the operator already configured an
-// endpoint whose compiled registration identity or endpoint name matches name.
+// hasConfiguredPlugin reports whether the config already holds an endpoint
+// whose compiled registration identity or endpoint name matches name: one the
+// operator wrote, or one dependency resolution added for it
+// (plugin.PluginConfig.Implied; hasWrittenPlugin tells the two apart).
 // Stage-1 dependency validation and the auto-loader both ask it before they
 // start a plugin, so a false answer for a configured plugin would launch a
 // duplicate instance.

@@ -677,7 +677,9 @@ func MergeCliPlugins(plugins []plugin.PluginConfig, cliPlugins []string) ([]plug
 }
 
 // ExpandDependencies resolves plugin dependencies from the registry and adds
-// missing dependency plugins to the list. needHolds answers the config needs
+// missing dependency plugins to the list, each marked Implied because the
+// operator wrote no endpoint for it: the server lists it as implied by the
+// written endpoint that pulled it. needHolds answers the config needs
 // for the config the plugins come from (ConfigNeedHolds over its tree); it
 // MUST NOT be nil, and registry.ResolveDependencies refuses a nil one.
 func ExpandDependencies(plugins []plugin.PluginConfig, needHolds registry.NeedHolds) ([]plugin.PluginConfig, error) {
@@ -702,6 +704,7 @@ func ExpandDependencies(plugins []plugin.PluginConfig, needHolds registry.NeedHo
 			CompiledPlugin: name,
 			Internal:       true,
 			Encoder:        "json",
+			Implied:        true,
 		})
 		existing[name] = true
 	}

@@ -350,6 +350,9 @@ func (s *Server) startAutoLoaded(ctx context.Context, plugins []plugin.PluginCon
 	if recovery {
 		startErr = s.runPluginRecoveryPhase(ctx, plugins, newTree)
 	} else {
+		// A plugin held down (left out at boot, or failed since) starts here as
+		// a required one; a rejected reload holds it down again.
+		s.holdDownOnReject(ctx, plugins)
 		startErr = s.runPluginPhaseWithin(ctx, plugins, configureConfig{tree: newTree})
 	}
 	started := make([]string, len(plugins))
@@ -777,10 +780,25 @@ func (s *Server) resolveAutoLoadWithReasons(
 
 	reasons := attributeResolvedReasons(needed, resolved, seedReasons, needHolds)
 
+	// A plugin an earlier boot phase left out is not started again by a later
+	// one: its rollback dropped its loaded mark, so only this record skips it,
+	// and a second start would add an API readiness share the ledger already
+	// settled, holding the peers for the API timeout. Only an optional edge
+	// reaches it (leftOutRegistrations). After boot the record skips nothing:
+	// a reload starts such a plugin as any other that is not loaded.
+	var leftOut map[string]bool
+	if !s.startupComplete() {
+		leftOut = s.leftOutRegistrations()
+	}
+
 	// Build plugin configs for all resolved names not already running.
 	var entries []AutoLoadedEndpoint
 	pm2 := s.procManager.Load()
 	for _, name := range resolved {
+		if leftOut[name] {
+			logger().Debug("auto-load skips a plugin an earlier boot phase left out", "plugin", name, "trigger", kind)
+			continue
+		}
 		if s.isPluginLoaded(name) {
 			continue
 		}

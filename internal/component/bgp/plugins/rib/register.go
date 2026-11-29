@@ -107,6 +107,10 @@ func init() {
 		Dissemination:           disseminationDecls(),
 		Sends:                   ribBusSends(),
 		Receives:                ribBusReceives(),
+		// The connected routes plugin loads with the RIB where the host has an
+		// interface backend, so a next hop on a directly connected subnet
+		// resolves with no `connected { }` block (register_connected_linux.go).
+		OptionalDependencies: ribOptionalDependencies,
 		// The Adj-RIB-Out replay on the down-to-up edge IS this peer's initial
 		// routing update, and replayRoutesWithCursor reports when it is out --
 		// including when there was nothing to replay (rib_replay.go).

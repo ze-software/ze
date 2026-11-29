@@ -1,0 +1,19 @@
+module ze-fake-optional-owner-conf {
+  namespace "urn:ze:test:fake-optional-owner-conf";
+  prefix fakeoptowner;
+
+  import ze-extensions { prefix ze; }
+
+  description "Test-only section owned by the fake-optional-owner plugin
+               (internal/test/plugins/optionalboot). Writing the section loads the owner,
+               and the owner's optional dependency loads fake-optional-provider.
+               Compiled only under the zetest build tag, so production never sees it.";
+  revision 2026-11-29 { description "Initial: presence container driving the optional-dependency boot test."; }
+
+  container fake-optional-owner {
+    presence "Load the fake-optional-owner test plugin.";
+    description "Writing the container is the whole configuration. It loads the owner
+                 plugin, whose optional dependency then loads fake-optional-provider.";
+    ze:help "Load the fake-optional-owner test plugin (test-only).";
+  }
+}

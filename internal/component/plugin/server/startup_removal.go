@@ -387,6 +387,9 @@ func (s *Server) finishRemovalScope(scope *reloadAcceptance, accepted bool) {
 			s.unconfigureProcessless(name)
 		}
 	}
+	// A rejected scope holds down again each plugin its reload started while
+	// the running state held it down; compensation has already run.
+	s.restoreHeldDown(scope, accepted)
 	for proc, attempt := range rejected {
 		s.recoverPluginRemoval(proc, attempt)
 	}
