@@ -9,10 +9,12 @@ import (
 	"encoding/hex"
 	"fmt"
 	"io"
+	"slices"
 
 	plugin "github.com/ze-software/ze/internal/component/plugin"
 	pluginipc "github.com/ze-software/ze/internal/component/plugin/ipc"
 	"github.com/ze-software/ze/internal/component/plugin/process"
+	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/core/report"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
@@ -32,9 +34,12 @@ func (s *Server) HandleAdHocPluginSession(reader io.ReadCloser, writer io.WriteC
 		Name:     name,
 		Internal: true, // No external process to manage.
 	})
-	// An ad-hoc session is never in the process manager, so nothing else
-	// clears what it raised: every return ends the session.
-	defer s.endAdHocSession(name)
+	// The initializer may issue commands before the handshake returns. Reserve
+	// its identity here; lookupPluginCommandProfile admits it only after ready.
+	if err := s.reserveAdHocProfileOwner(proc); err != nil {
+		return err
+	}
+	defer s.endAdHocSession(proc)
 
 	// Build PluginConn from the raw reader/writer — same stack as InitConns
 	// but without requiring net.Conn (SSH channels are not net.Conn).
@@ -54,11 +59,47 @@ func (s *Server) HandleAdHocPluginSession(reader io.ReadCloser, writer io.WriteC
 	if proc.Stage() < plugin.StageRunning {
 		return fmt.Errorf("handshake incomplete: reached stage %d", proc.Stage())
 	}
-	s.adHocProcs.Store(name, proc)
 
 	// Enter runtime command loop (blocks until disconnect).
 	s.handleSingleProcessCommandsRPC(proc)
 	return nil
+}
+
+// reserveAdHocProfileOwner keeps a random collision from taking another
+// session's identity or a configured endpoint's declarations during startup.
+func (s *Server) reserveAdHocProfileOwner(proc *process.Process) error {
+	name := proc.Name()
+	occupied := s.hasManagedProfileOwner(name)
+	if !occupied {
+		_, occupied = s.adHocOwners.LoadOrStore(name, proc)
+	}
+	if occupied {
+		return fmt.Errorf("generated plugin session name %q is already in use: reconnect to generate a new name", name)
+	}
+	return nil
+}
+
+// A configured endpoint owns its identity even while it is stopped or still
+// waiting to start. Check at reservation and at authorization because a reload
+// may introduce a matching name while an SSH session is open.
+func (s *Server) hasManagedProfileOwner(name string) bool {
+	if registry.Has(name) {
+		return true
+	}
+	if s.hasConfiguredPlugin(name) {
+		return true
+	}
+	if findEndpointFilter(s.DeliveryGraph().Compiled(), name, plugin.EndpointPath(name)) != nil {
+		return true
+	}
+	pm := s.procManager.Load()
+	if pm == nil {
+		return false
+	}
+	if pm.GetProcess(name) != nil {
+		return true
+	}
+	return slices.Contains(pm.ConfiguredNames(), name)
 }
 
 // endAdHocSession forgets an ad-hoc session that ended. Its active warnings
@@ -68,10 +109,14 @@ func (s *Server) HandleAdHocPluginSession(reader io.ReadCloser, writer io.WriteC
 // session and fill the bus as sessions come and go. Its report-issue rate
 // window goes too (forgetPluginReports), on every return, a failed handshake
 // included.
-func (s *Server) endAdHocSession(name string) {
-	s.adHocProcs.Delete(name)
+func (s *Server) endAdHocSession(proc *process.Process) {
+	name := proc.Name()
+	if owner, _ := s.adHocOwners.Load(name); owner != proc {
+		return
+	}
 	report.ClearSource(name)
 	s.forgetPluginReports(name)
+	s.adHocOwners.CompareAndDelete(name, proc)
 }
 
 // generateAdHocName creates a unique name for an ad-hoc plugin session.

@@ -874,6 +874,41 @@ func (s *Server) lookupPluginCommandProfile(endpoint string) (aaa.PluginCommandP
 		return aaa.PluginCommandProfile{}, false
 	}
 	epPath := plugin.EndpointPath(endpoint)
+	if owner, ok := s.adHocOwners.Load(endpoint); ok {
+		if s.hasManagedProfileOwner(endpoint) {
+			return aaa.PluginCommandProfile{}, false
+		}
+		proc, ok := owner.(*process.Process)
+		if !ok {
+			return aaa.PluginCommandProfile{}, false
+		}
+		if proc == nil {
+			return aaa.PluginCommandProfile{}, false
+		}
+		if proc.Stage() != plugin.StageRunning {
+			return aaa.PluginCommandProfile{}, false
+		}
+		// The ready transition precedes the initializer. A fresh Process already
+		// has an empty registration; only Stage 1 stamps the authenticated name.
+		reg := proc.Registration()
+		if reg == nil {
+			return aaa.PluginCommandProfile{}, false
+		}
+		if !reg.Done {
+			return aaa.PluginCommandProfile{}, false
+		}
+		if reg.Name != endpoint {
+			return aaa.PluginCommandProfile{}, false
+		}
+		f, err := compileSingleProcessFilter(s, proc)
+		if err != nil {
+			return aaa.PluginCommandProfile{}, false
+		}
+		if f == nil {
+			return aaa.PluginCommandProfile{}, false
+		}
+		return compiledFilterToCommandProfile(endpoint, f), true
+	}
 	if compiled := s.DeliveryGraph().Compiled(); compiled != nil {
 		if f := findEndpointFilter(compiled, endpoint, epPath); f != nil {
 			return compiledFilterToCommandProfile(endpoint, f), true
@@ -881,13 +916,6 @@ func (s *Server) lookupPluginCommandProfile(endpoint string) (aaa.PluginCommandP
 	}
 	if pm := s.procManager.Load(); pm != nil {
 		if proc := pm.GetProcess(endpoint); proc != nil {
-			if f, err := compileSingleProcessFilter(s, proc); err == nil && f != nil {
-				return compiledFilterToCommandProfile(endpoint, f), true
-			}
-		}
-	}
-	if v, ok := s.adHocProcs.Load(endpoint); ok {
-		if proc, ok := v.(*process.Process); ok && proc != nil {
 			if f, err := compileSingleProcessFilter(s, proc); err == nil && f != nil {
 				return compiledFilterToCommandProfile(endpoint, f), true
 			}

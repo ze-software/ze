@@ -1869,3 +1869,10 @@ Available post-handshake commands:
 
 Use `--name <name>` to set a custom plugin name for the session.
 <!-- source: internal/component/bgp/cli/cmd_plugin.go -- cmdPluginCLI -->
+
+The engine assigns each SSH plugin connection its own authorization identity.
+An SDK client can dispatch `show command list` from its `OnStarted` callback
+when it declares `cli:show command list` in its Stage 1 sends and the bus
+policy permits it. The command permission lasts for that connection.
+<!-- source: internal/component/plugin/server/adhoc.go -- HandleAdHocPluginSession -->
+<!-- source: internal/component/plugin/server/bus_op_gate.go -- lookupPluginCommandProfile -->

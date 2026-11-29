@@ -2,7 +2,9 @@ package server
 
 import (
 	"context"
+	"errors"
 	"net"
+	"strings"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -10,7 +12,10 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/ze-software/ze/internal/component/aaa"
+	"github.com/ze-software/ze/internal/component/authz"
 	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
@@ -143,6 +148,153 @@ func TestAdHocProcessRuntime(t *testing.T) {
 	} else {
 		assert.NotEmpty(t, dispatchStatus, "dispatch should return a status")
 	}
+}
+
+// TestAdHocInitializerCommandProfile dispatches before OnStarted returns,
+// while the engine is still waiting for the SDK's runtime-ready receipt.
+func TestAdHocInitializerCommandProfile(t *testing.T) {
+	for _, abort := range []bool{false, true} {
+		name := "runtime disconnect"
+		if abort {
+			name = "initializer abort"
+		}
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) { testAdHocInitializerCommandProfile(t, abort) })
+		})
+	}
+}
+
+func testAdHocInitializerCommandProfile(t *testing.T, abort bool) {
+	const allowed = "show session summary"
+	const undeclared = "show session totals"
+	s := &Server{
+		subscriptions: newSubscriptionManager(),
+		dispatcher:    NewDispatcher(),
+		registry:      plugin.NewPluginRegistry(),
+		capInjector:   plugin.NewCapabilityInjector(),
+	}
+	s.ctx, s.cancel = context.WithCancel(context.Background())
+	defer s.cancel()
+	publishPluginProfileServer(s)
+	defer withdrawPluginProfileServer(s)
+	s.dispatcher.SetAuthorizer(authz.StoreAuthorizer{Store: authz.NewStore()})
+	var ranAllowed, ranUndeclared bool
+	opts := RegisterOptions{ReadOnly: true}
+	require.NoError(t, s.dispatcher.RegisterWithOptions(allowed, handlerMarking(&ranAllowed), "", opts))
+	require.NoError(t, s.dispatcher.RegisterWithOptions(undeclared, handlerMarking(&ranUndeclared), "", opts))
+
+	client, engine := net.Pipe()
+	defer engine.Close() //nolint:errcheck // test cleanup
+	sessionDone := make(chan error, 1)
+	go func() { sessionDone <- s.HandleAdHocPluginSession(engine, engine) }()
+	p := sdk.NewWithConn("client-supplied-label", client)
+	defer p.Close() //nolint:errcheck // test cleanup
+	var endpoint string
+	var earlyProfile bool
+	p.OnConfigure(func(_ []sdk.ConfigSection) error {
+		endpoint = p.InstanceName()
+		_, earlyProfile = aaa.LookupPluginCommandProfile(endpoint)
+		return nil
+	})
+
+	var profile aaa.PluginCommandProfile
+	var allowedErr, undeclaredErr, restrictedErr error
+	called := make(chan struct{})
+	p.OnStarted(func(ctx context.Context) error {
+		profile, _ = aaa.LookupPluginCommandProfile(endpoint)
+		_, _, allowedErr = p.DispatchCommand(ctx, allowed)
+		_, _, undeclaredErr = p.DispatchCommand(ctx, undeclared)
+		s.SetBusConfig(plugin.BusConfig{Endpoints: map[string]plugin.BusBlock{
+			endpoint: {Send: plugin.BusDirectionBlock{AllowPresent: true, AllowNone: true}},
+		}})
+		_, _, restrictedErr = p.DispatchCommand(ctx, allowed)
+		close(called)
+		if abort {
+			return errors.New("initializer aborted")
+		}
+		return nil
+	})
+	runDone := make(chan error, 1)
+	go func() {
+		err := p.Run(s.ctx, &sdk.Registration{Sends: []sdk.MessageSendDecl{{Message: "cli:" + allowed}}})
+		_ = p.Close() // An initializer that aborts disconnects before acknowledging runtime-ready.
+		runDone <- err
+	}()
+
+	select {
+	case <-called:
+	case <-time.After(5 * time.Second):
+		t.Fatal("initializer did not finish dispatching")
+	}
+	require.True(t, strings.HasPrefix(endpoint, "cli-debug-"), "engine-assigned name = %q", endpoint)
+	assert.False(t, earlyProfile, "Stage 2 exposed a command profile")
+	assert.Equal(t, endpoint, profile.Endpoint)
+	assert.Equal(t, []string{allowed}, profile.AllowedPrefixes)
+	assert.NoError(t, allowedErr)
+	assert.True(t, ranAllowed)
+	assert.ErrorContains(t, undeclaredErr, "does not declare sending")
+	assert.False(t, ranUndeclared)
+	assert.ErrorContains(t, restrictedErr, "send allow-list")
+	if !abort {
+		synctest.Wait()
+		restricted, found := aaa.LookupPluginCommandProfile(endpoint)
+		assert.True(t, found, "runtime lost the accepted profile")
+		assert.True(t, restricted.AllowNone, "AAA kept permissions removed by the endpoint's bus policy")
+		require.NoError(t, p.Close())
+	}
+	runErr := <-runDone
+	sessionErr := <-sessionDone
+	if abort {
+		assert.ErrorContains(t, runErr, "initializer aborted")
+		assert.ErrorContains(t, sessionErr, "handshake incomplete")
+	} else {
+		assert.NoError(t, sessionErr)
+	}
+	_, found := aaa.LookupPluginCommandProfile(endpoint)
+	assert.False(t, found, "ended session kept its profile")
+	_, reserved := s.adHocOwners.Load(endpoint)
+	assert.False(t, reserved, "ended session kept its name")
+}
+
+func TestAdHocProfileReservationKeepsOwner(t *testing.T) {
+	s := &Server{}
+	cfg := plugin.PluginConfig{Name: "cli-debug-owner", Internal: true}
+	owner, other := process.NewProcess(cfg), process.NewProcess(cfg)
+	require.NoError(t, s.reserveAdHocProfileOwner(owner))
+	defer s.endAdHocSession(owner)
+	require.ErrorContains(t, s.reserveAdHocProfileOwner(other), "already in use")
+	s.endAdHocSession(other)
+	got, reserved := s.adHocOwners.Load(cfg.Name)
+	require.True(t, reserved)
+	assert.Same(t, owner, got)
+
+	owner.SetStage(plugin.StageRunning)
+	_, found := s.lookupPluginCommandProfile(cfg.Name)
+	assert.False(t, found, "a fresh process has no accepted registration")
+	owner.SetRegistration(&plugin.PluginRegistration{Name: cfg.Name})
+	_, found = s.lookupPluginCommandProfile(cfg.Name)
+	assert.False(t, found, "a matching name alone cannot complete Stage 1")
+	owner.SetRegistration(&plugin.PluginRegistration{Name: cfg.Name, Done: true})
+	profile, found := s.lookupPluginCommandProfile(cfg.Name)
+	require.True(t, found)
+	assert.True(t, profile.AllowNone, "an accepted registration with no cli: sends must deny every command")
+
+	// A reload can configure the same name before its managed process starts.
+	// Neither caller may inherit the other's declaration while both claim it.
+	owner.SetRegistration(&plugin.PluginRegistration{Name: cfg.Name, Done: true, Sends: []sdk.MessageSendDecl{{Message: "cli:show summary"}}})
+	pm := process.NewProcessManager([]plugin.PluginConfig{cfg})
+	s.procManager.Store(pm)
+	_, found = s.lookupPluginCommandProfile(cfg.Name)
+	assert.False(t, found, "a configured owner already holds this name")
+	other.SetRegistration(&plugin.PluginRegistration{Name: cfg.Name, Done: true, Sends: []sdk.MessageSendDecl{{Message: "cli:show totals"}}})
+	require.NoError(t, pm.AddProcess(cfg.Name, other))
+	_, found = s.lookupPluginCommandProfile(cfg.Name)
+	assert.False(t, found, "a managed process cannot lend its profile to the session")
+	s.endAdHocSession(owner)
+	profile, found = s.lookupPluginCommandProfile(cfg.Name)
+	require.True(t, found, "ending the session removed the managed owner's profile")
+	assert.Equal(t, []string{"show totals"}, profile.AllowedPrefixes)
+	require.ErrorContains(t, s.reserveAdHocProfileOwner(owner), "already in use")
 }
 
 // TestNewWithIO verifies that sdk.NewWithIO creates a functional plugin

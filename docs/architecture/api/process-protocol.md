@@ -253,6 +253,16 @@ event loop has begun. The startup tier waits for this receipt before starting
 a dependent tier. A socket plugin with no initializer declares none and owes no
 initializer receipt.
 
+An authenticated SSH plugin session receives its engine-assigned name in the
+Stage 1 registration reply. Its command profile becomes available when the
+engine accepts `ready` and enters the running stage. Command dispatch from
+`OnStarted` uses that session's accepted `cli:` sends and the current bus
+restrictions, just as it does after `runtime-ready`. Ending the session or
+aborting initialization releases its profile.
+<!-- source: internal/component/plugin/server/adhoc.go -- HandleAdHocPluginSession -->
+<!-- source: internal/component/plugin/server/bus_op_gate.go -- lookupPluginCommandProfile -->
+<!-- source: internal/component/plugin/server/adhoc_test.go -- TestAdHocInitializerCommandProfile -->
+
 Every negotiated internal bridge also owes this receipt, even with no
 initializer. The final ready response can reach the SDK reader before the SDK
 activates its typed slots. The queued `runtime-ready` answer joins that
