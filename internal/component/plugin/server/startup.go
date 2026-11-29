@@ -528,6 +528,10 @@ func (s *Server) startupComplete() bool {
 //
 // Async handlers (handleSingleProcessCommandsRPC) start only after ALL tiers
 // complete, because they read from the same connections used during startup.
+//
+// It is the boot phases' entry (runPluginStartup), and the one place that
+// declares a phase the boot start (configureConfig.initialBoot): a reload's
+// auto-load and a recovery call runPluginPhaseWithin with it left false.
 func (s *Server) runPluginPhase(plugins []plugin.PluginConfig) error {
 	selected := s.currentConfigureConfig()
 	selected.initialBoot = true
@@ -622,7 +626,7 @@ func (s *Server) runPluginPhaseWithin(ctx context.Context, plugins []plugin.Plug
 	// fails (startup_optional.go). dropped holds the registration names left
 	// out, by this phase or an earlier one, so a later tier never starts a
 	// plugin whose hard dependency is gone.
-	optionalOnly := s.optionalOnlyStartups(ctx, plugins, selected)
+	optionalOnly := s.optionalOnlyStartups(plugins, selected)
 	dropped := s.leftOutRegistrations()
 
 	// Step (c): For each tier, create a coordinator and run the 5-stage handshake.

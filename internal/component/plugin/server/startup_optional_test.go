@@ -386,9 +386,10 @@ func TestBootFailsWhenARequiredPluginFails(t *testing.T) {
 //
 // VALIDATES: at boot it answers the provider and its hard dependent, which
 // boot recorded as dependencies, never the owner or a section owner; a plugin
-// whose reason is not recorded is required; under a reload's scope and in a
-// recovery it answers nothing, so a reload whose config cannot be served
-// stays refused.
+// whose reason is not recorded is required; for the scope a reload's auto-load
+// (startAutoLoaded) and a recovery (runPluginRecoveryPhase) start under, which
+// leave initialBoot false, it answers nothing, so a reload whose config cannot
+// be served stays refused.
 // PREVENTS: a classifier that infers again what boot already recorded, a
 // plugin with no recorded reason taken for optional, and a reload or a
 // compensation that starts with a failed plugin left out and reports success.
@@ -401,15 +402,16 @@ func TestOptionalOnlyStartupsIsBootOnly(t *testing.T) {
 	require.NoError(t, err)
 	require.ElementsMatch(t, []string{optOwner, optSibling, optProvider, optProviderUser}, configNames(phase))
 
-	got := s.optionalOnlyStartups(s.ctx, phase, configureConfig{})
+	boot := configureConfig{initialBoot: true}
+	got := s.optionalOnlyStartups(phase, boot)
 	assert.Equal(t, map[string]bool{optProvider: true, optProviderUser: true}, got)
 
-	reloadCtx := context.WithValue(s.ctx, reloadAcceptanceKey{}, &reloadAcceptance{})
-	assert.Nil(t, s.optionalOnlyStartups(reloadCtx, phase, configureConfig{}), "a reload keeps every plugin required")
-	assert.Nil(t, s.optionalOnlyStartups(s.ctx, phase, configureConfig{recovering: true}), "a recovery keeps every plugin required")
+	tree := map[string]any{}
+	assert.Nil(t, s.optionalOnlyStartups(phase, configureConfig{tree: tree}), "a reload keeps every plugin required")
+	assert.Nil(t, s.optionalOnlyStartups(phase, configureConfig{tree: tree, recovering: true}), "a recovery keeps every plugin required")
 
 	s.clearAutoLoadReason(optProvider)
-	got = s.optionalOnlyStartups(s.ctx, phase, configureConfig{})
+	got = s.optionalOnlyStartups(phase, boot)
 	assert.Equal(t, map[string]bool{optProviderUser: true}, got,
 		"a plugin whose reason is not recorded is required; its dependent stays optional")
 }

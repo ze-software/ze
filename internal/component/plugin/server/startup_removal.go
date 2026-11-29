@@ -22,8 +22,12 @@ type removalRecoveryContextKey struct{}
 // configureConfig belongs to an actual Configure lifetime, not a process name.
 // A selected candidate does not acquire recovery's fatal-policy exemption.
 type configureConfig struct {
-	tree          map[string]any
-	initialBoot   bool // Only startup phases share declarations held before this config was parsed.
+	tree map[string]any
+	// initialBoot declares a boot phase; only runPluginPhase sets it. It is the
+	// one answer to "is this the boot start": only a boot phase shares
+	// declarations held before this config was parsed, and only a boot phase
+	// starts without a failed optional-only plugin (optionalOnlyStartups).
+	initialBoot   bool
 	recovering    bool
 	dissemination *candidateDisseminationScope
 }

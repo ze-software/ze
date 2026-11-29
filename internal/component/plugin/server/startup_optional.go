@@ -57,16 +57,12 @@ func (s *Server) leftOutRegistrations() map[string]bool {
 // plugin reaches through a hard dependency or through a single provider need
 // the config holds. An external program has no registration and is required.
 //
-// It answers nil outside the boot phases: a reload whose config cannot be
-// served stays refused as a whole, and a recovery restores what ran.
-func (s *Server) optionalOnlyStartups(ctx context.Context, plugins []plugin.PluginConfig, selected configureConfig) map[string]bool {
-	if reloadOwnsStartup(ctx) {
-		return nil
-	}
-	if selected.recovering {
-		return nil
-	}
-	if s.startupComplete() {
+// It answers nil outside the boot phases, which selected.initialBoot alone
+// declares (runPluginPhase sets it; a reload's auto-load and a recovery
+// leave it false): a reload whose config cannot be served stays refused as a
+// whole, and a recovery restores what ran.
+func (s *Server) optionalOnlyStartups(plugins []plugin.PluginConfig, selected configureConfig) map[string]bool {
+	if !selected.initialBoot {
 		return nil
 	}
 	if s.config == nil {
