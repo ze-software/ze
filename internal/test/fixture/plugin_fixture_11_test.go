@@ -93,6 +93,39 @@ func TestAliasConfigsUseNativeProvider(t *testing.T) {
 	}
 }
 
+func TestRefusedAliasCatalog(t *testing.T) {
+	t.Parallel()
+	const bgp = `{"value":"show bgp","description":"show shape typo is a different command"}`
+	for _, tc := range []struct {
+		name string
+		rows string
+		ok   bool
+	}{
+		{"original command survives", bgp, true},
+		{"sibling still registered", bgp + `,{"value":"show alias generation"}`, false},
+		{"malformed command still registered", bgp + `,{"value":"show shape typo"}`, false},
+		{"only an unrelated child survived", `{"value":"show bgp peer"}`, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			err := checkRefusedAliasCatalog(`{"commands":[`+tc.rows+`]}`, aliasCaseShape)
+			if (err == nil) != tc.ok {
+				t.Fatalf("catalog check returned %v, want success=%t", err, tc.ok)
+			}
+		})
+	}
+}
+
+func TestAliasRefusalNamesOneDeclaration(t *testing.T) {
+	t.Parallel()
+	words := []string{"pipe alias refused", caseNamePipeAliasThief, aliasSummary, cmdShowBGP, "already registered"}
+	if err := aliasRefusalInLog("plugin pipe alias refused: pipe-alias-thief: show bgp: pipe alias summary is already registered", words); err != nil {
+		t.Fatal(err)
+	}
+	if err := aliasRefusalInLog("pipe-alias-thief started\nplugin pipe alias refused: another provider: show bgp: pipe alias summary is already registered", words); err == nil {
+		t.Fatal("a different provider's refusal was attributed to the running plugin")
+	}
+}
+
 func writeFixtureJSON(t *testing.T, path string, value any) {
 	t.Helper()
 	raw, err := json.Marshal(value)

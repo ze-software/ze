@@ -15,6 +15,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
@@ -34,6 +35,12 @@ func init() {
 type aliasCase int
 
 const (
+	aliasRestartMode       = "refuse-on-restart"
+	aliasRestartMarker     = "alias-restart.armed"
+	aliasGenerationCommand = "show alias generation"
+)
+
+const (
 	aliasCaseBasic aliasCase = iota
 	aliasCaseHelp
 	aliasCaseNamespaced
@@ -42,14 +49,8 @@ const (
 )
 
 func aliasProvider(which aliasCase) Driver {
-	return func(ctx context.Context, _ []string) error {
-		name := map[aliasCase]string{
-			aliasCaseBasic:      "pipe-alias-provider",
-			aliasCaseHelp:       "pipe-help-provider",
-			aliasCaseNamespaced: "pipe-alias-scope-provider",
-			aliasCaseCollision:  caseNamePipeAliasThief,
-			aliasCaseShape:      caseNameShapeTypo,
-		}[which]
+	return func(ctx context.Context, args []string) error {
+		name := aliasProviderName(which)
 		plugin, err := newObserver(name)
 		if err != nil {
 			return err
@@ -100,8 +101,29 @@ func aliasProvider(which aliasCase) Driver {
 		default:
 			panic("BUG: unknown alias provider fixture")
 		}
+		if len(args) != 0 {
+			if len(args) != 1 {
+				return fmt.Errorf("unexpected alias provider arguments: %q", args)
+			}
+			if args[0] != aliasRestartMode {
+				return fmt.Errorf("unexpected alias provider arguments: %q", args)
+			}
+			// Only the driver arms the replacement, after the first process
+			// answers. A declaration probe must never advance a generation.
+			_, markerErr := os.Stat(aliasRestartMarker)
+			if errors.Is(markerErr, os.ErrNotExist) {
+				registration = sdk.Registration{}
+			} else if markerErr != nil {
+				return markerErr
+			}
+			// This valid sibling is served by the first process and offered
+			// again by the malformed replacement; neither may leak afterward.
+			registration.Commands = append(registration.Commands, sdk.CommandDecl{Name: aliasGenerationCommand})
+		}
 		plugin.OnExecuteCommand(func(_, command string, _ []string, _ string, _ []sdk.PipeOperation) (string, any, error) {
 			switch command {
+			case aliasGenerationCommand:
+				return statusDone, map[string]any{"provider": name}, nil
 			case cmdShowPipealiasCounters:
 				return statusDone, pipeAnswer("pipe-alias-probe", "servers"), nil
 			case cmdShowPipehelpCounters:
@@ -161,6 +183,15 @@ type fixtureDaemon struct {
 	done    chan struct{}
 	workdir string
 }
+
+// fixtureDaemonBootExit is a joined process which exited before its ready
+// file was published. A readiness timeout or a launch error is a different outcome.
+type fixtureDaemonBootExit struct {
+	code   int
+	output string
+}
+
+func (exit *fixtureDaemonBootExit) Error() string { return exit.output }
 
 func startFixtureDaemon(ctx context.Context, args []string, config string) (*fixtureDaemon, []string, error) {
 	bgpPort, err := parsePort(args, 0)
@@ -241,7 +272,12 @@ func launchFixtureDaemon(ctx context.Context, workdir string, bgpPort int) (*fix
 		}
 		select {
 		case <-daemon.done:
-			return nil, nil, fmt.Errorf("daemon exited early\nstdout:\n%s\nstderr:\n%s", daemon.stdout.String(), daemon.stderr.String())
+			var output textbuf.Buffer
+			output.Str("daemon exited early\nstdout:\n").Str(daemon.stdout.String()).Str("\nstderr:\n").Str(daemon.stderr.String())
+			if _, err := os.Stat(ready); errors.Is(err, os.ErrNotExist) {
+				return nil, nil, &fixtureDaemonBootExit{code: daemon.command.ProcessState.ExitCode(), output: output.String()}
+			}
+			return nil, nil, errors.New(output.String())
 		case <-ctx.Done():
 			_ = daemon.stop()
 			return nil, nil, ctx.Err()
@@ -296,16 +332,34 @@ func cli11(ctx context.Context, env []string, command string) (int, string, stri
 	return runCaptured(ctx, env, "", "ze", "cli", "-c", command)
 }
 
-func require11(condition bool, format string, args ...any) error {
-	if condition {
-		return nil
-	}
-	return fmt.Errorf(format, args...)
-}
-
 func aliasDriver(which aliasCase) Driver {
 	return func(ctx context.Context, args []string) error {
 		config := aliasConfig(which)
+		var refusal []string
+		switch which {
+		case aliasCaseCollision:
+			refusal = []string{"pipe alias refused", caseNamePipeAliasThief, aliasSummary, cmdShowBGP, "already registered"}
+		case aliasCaseShape:
+			refusal = []string{"answer shape", caseNameShapeTypo, "show shape typo", renderTable}
+		}
+		if refusal != nil {
+			unexpected, _, bootErr := startFixtureDaemon(ctx, args, config)
+			if bootErr == nil {
+				_ = unexpected.stop()
+				return errors.New("ze became ready with the malformed configured declaration")
+			}
+			exit, ok := errors.AsType[*fixtureDaemonBootExit](bootErr)
+			if !ok {
+				return fmt.Errorf("expected ze to refuse the configured declaration at boot with exit 1: %w", bootErr)
+			}
+			if exit.code != 1 {
+				return fmt.Errorf("expected ze to refuse the configured declaration with exit 1, got %d: %w", exit.code, bootErr)
+			}
+			if err := aliasRefusalInLog(exit.output, refusal); err != nil {
+				return fmt.Errorf("configured boot: %w", err)
+			}
+			config = aliasConfig(which, aliasRestartMode)
+		}
 		daemon, cliEnv, err := startFixtureDaemon(ctx, args, config)
 		if err != nil {
 			return err
@@ -328,36 +382,9 @@ func aliasDriver(which aliasCase) Driver {
 			return runAliasHelp(ctx, cli)
 		case aliasCaseNamespaced:
 			return runNamespacedAlias(ctx, cli, run)
-		case aliasCaseCollision:
-			if err := runCollisionAlias(ctx, cli); err != nil {
+		case aliasCaseCollision, aliasCaseShape:
+			if err := runRefusedAliasRestart(ctx, which, daemon, cli, run, refusal); err != nil {
 				return err
-			}
-			if err := daemon.stop(); err != nil {
-				return err
-			}
-			for _, word := range []string{"pipe alias refused", caseNamePipeAliasThief, aliasSummary, cmdShowBGP, "already registered"} {
-				if !strings.Contains(daemon.stderr.String(), word) {
-					return fmt.Errorf("daemon log does not name %q: %s", word, daemon.stderr.String())
-				}
-			}
-			fmt.Println("OK")
-			return nil
-		case aliasCaseShape:
-			code, out, stderr, runErr := run("show bgp | json")
-			if err := require11(runErr == nil && code == 0 && strings.Contains(out, "10.255.255.254"), "daemon stopped answering after refusal: %v %s%s", runErr, out, stderr); err != nil {
-				return err
-			}
-			code, out, stderr, runErr = run("show shape typo")
-			if err := require11(runErr == nil && code != 0, "refused plugin still serves command: %s%s", out, stderr); err != nil {
-				return err
-			}
-			if err := daemon.stop(); err != nil {
-				return err
-			}
-			for _, word := range []string{"answer shape", caseNameShapeTypo, "show shape typo", renderTable} {
-				if !strings.Contains(daemon.stderr.String(), word) {
-					return fmt.Errorf("daemon log does not name %q: %s", word, daemon.stderr.String())
-				}
 			}
 			fmt.Println("OK")
 			return nil
@@ -365,6 +392,103 @@ func aliasDriver(which aliasCase) Driver {
 			panic("BUG: unknown alias driver fixture")
 		}
 	}
+}
+
+func aliasRefusalInLog(output string, words []string) error {
+	for line := range strings.SplitSeq(output, "\n") {
+		matches := true
+		for _, word := range words {
+			if !strings.Contains(line, word) {
+				matches = false
+				break
+			}
+		}
+		if matches {
+			return nil
+		}
+	}
+	return fmt.Errorf("no refusal names %q together in the daemon output:\n%s", words, output)
+}
+
+func runRefusedAliasRestart(ctx context.Context, which aliasCase, daemon *fixtureDaemon, cli func(string) (string, error), run func(string) (int, string, string, error), refusal []string) error {
+	name := aliasProviderName(which)
+	reply, err := cli(aliasGenerationCommand + " | raw")
+	if err != nil {
+		return err
+	}
+	var first struct {
+		Provider string `json:"provider"`
+	}
+	if err := json.Unmarshal([]byte(reply), &first); err != nil {
+		return err
+	}
+	if first.Provider != name {
+		return fmt.Errorf("first generation must serve %s: %s", name, reply)
+	}
+	if err := os.WriteFile(filepath.Join(daemon.workdir, aliasRestartMarker), []byte(name), 0o600); err != nil {
+		return err
+	}
+	code, out, stderr, err := run("request plugin restart " + name)
+	if err != nil {
+		return err
+	}
+	if code != 1 {
+		return fmt.Errorf("restart must refuse %s, got exit %d: %s%s", name, code, out, stderr)
+	}
+	if !strings.Contains(out+stderr, "plugin "+name+" did not start again") {
+		return fmt.Errorf("restart did not report the failed replacement of %s: %s%s", name, out, stderr)
+	}
+	if err := runCollisionAlias(ctx, cli); err != nil {
+		return err
+	}
+	catalog, err := cli("system command list | raw")
+	if err != nil {
+		return err
+	}
+	if err := checkRefusedAliasCatalog(catalog, which); err != nil {
+		return err
+	}
+	if which == aliasCaseShape {
+		code, out, stderr, err = run("show shape typo")
+		if err != nil {
+			return err
+		}
+		if code == 0 {
+			return fmt.Errorf("refused plugin still serves command: %s%s", out, stderr)
+		}
+	}
+	if err := daemon.halt(); err != nil {
+		return err
+	}
+	return aliasRefusalInLog(daemon.stderr.String(), refusal)
+}
+
+func checkRefusedAliasCatalog(raw string, which aliasCase) error {
+	var catalog struct {
+		Commands []struct {
+			Value string `json:"value"`
+		} `json:"commands"`
+	}
+	if err := json.Unmarshal([]byte(raw), &catalog); err != nil {
+		return err
+	}
+	var hasBGP bool
+	for _, row := range catalog.Commands {
+		switch row.Value {
+		case cmdShowBGP:
+			hasBGP = true
+		case aliasGenerationCommand:
+			return fmt.Errorf("the command catalog retained the refused plugin's %q", row.Value)
+		case "show shape typo":
+			if which == aliasCaseShape {
+				return errors.New("the command catalog published the refused shape")
+			}
+		}
+	}
+	if !hasBGP {
+		return fmt.Errorf("the command catalog lost %q", cmdShowBGP)
+	}
+	return nil
 }
 
 func runBasicAlias(ctx context.Context, cli func(string) (string, error), run func(string) (int, string, string, error)) error {
@@ -501,7 +625,17 @@ func runCollisionAlias(_ context.Context, cli func(string) (string, error)) erro
 	return nil
 }
 
-func aliasConfig(which aliasCase) string {
+func aliasProviderName(which aliasCase) string {
+	return map[aliasCase]string{
+		aliasCaseBasic:      "pipe-alias-provider",
+		aliasCaseHelp:       "pipe-help-provider",
+		aliasCaseNamespaced: "pipe-alias-scope-provider",
+		aliasCaseCollision:  caseNamePipeAliasThief,
+		aliasCaseShape:      caseNameShapeTypo,
+	}[which]
+}
+
+func aliasConfig(which aliasCase, providerArgs ...string) string {
 	provider := map[aliasCase]string{
 		aliasCaseBasic:      "plugin/pipe-alias/provider",
 		aliasCaseHelp:       "plugin/pipe-alias-help/provider",
@@ -509,7 +643,10 @@ func aliasConfig(which aliasCase) string {
 		aliasCaseCollision:  "plugin/pipe-alias-collision/provider",
 		aliasCaseShape:      "plugin/shape-declaration-refused/provider",
 	}[which]
-	pluginName := map[aliasCase]string{aliasCaseBasic: "pipe-alias-provider", aliasCaseHelp: "pipe-help-provider", aliasCaseNamespaced: "pipe-alias-scope-provider", aliasCaseCollision: caseNamePipeAliasThief, aliasCaseShape: caseNameShapeTypo}[which]
+	if len(providerArgs) != 0 {
+		provider += " " + strings.Join(providerArgs, " ")
+	}
+	pluginName := aliasProviderName(which)
 	bgp := ""
 	if which == aliasCaseHelp {
 		bgp = "bgp { router-id 192.0.2.254; session { asn { local 65000; } } }\n"
