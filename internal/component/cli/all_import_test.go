@@ -9,5 +9,7 @@ import (
 	_ "github.com/ze-software/ze/internal/component/hub/yang"
 	_ "github.com/ze-software/ze/internal/component/plugin/yang"
 	_ "github.com/ze-software/ze/internal/component/ssh/yang"
+	_ "github.com/ze-software/ze/internal/plugins/firewall/nft"
+	_ "github.com/ze-software/ze/internal/plugins/iface/netlink"
 	_ "github.com/ze-software/ze/internal/plugins/static"
 )
