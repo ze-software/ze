@@ -18,8 +18,20 @@ import (
 	"strings"
 
 	"github.com/ze-software/ze/internal/core/textbuf"
+	docconsistency "github.com/ze-software/ze/internal/le/doc/consistency"
 	"github.com/ze-software/ze/internal/le/doc/readrecord"
 )
+
+// requirementPrefix answers the id prefix of the requirements of the summary
+// stem. It is a copy of rfc.Prefix, which owns the rule: this package cannot
+// import internal/le/rfc, whose spec/roadmap import closes a cycle through
+// internal/le/spec in spec/roadmap's tests. TestDesignCheckContractRows
+// compares the two.
+func requirementPrefix(stem string) string { return strings.ToUpper(stem) }
+
+// contractSummaries is the tree of the requirement summaries: RFCs, drafts
+// and the contracts other people wrote that Ze obeys.
+const contractSummaries = "rfc/short/"
 
 // presentationSubsections are the subsections ## Design presentation owes,
 // each with content.
@@ -89,7 +101,11 @@ func checkSpec(root string, spec specFile, derived derivation, step judgeStep) (
 		}
 		problems = append(problems, rowProblems...)
 	}
-	problems = append(problems, presentationProblems(spec, rows)...)
+	unverified, err := unverifiedCitations(rows, &pages)
+	if err != nil {
+		return nil, err
+	}
+	problems = append(problems, presentationProblems(spec, rows, unverified)...)
 	if step == judgeStepOwed {
 		judgeProblem, err := judgeApprovalProblem(root, spec)
 		if err != nil {
@@ -102,64 +118,61 @@ func checkSpec(root string, spec specFile, derived derivation, step judgeStep) (
 	return problems, nil
 }
 
-// missingRows names each derived page and decision the table gives no row.
+// missingRows names each derived page the table gives no row, and under it
+// each decision row the derivation lists on that page, so the author sees
+// what the judge will read the verdicts against. It does not match rows to
+// the decision rows of a page that has a row: the design judge reads each
+// page's Design decisions section once and holds every decision row on it to
+// a verdict, so the check asks only for a row on every page.
 func missingRows(spec specFile, derived derivation, rows []tableRow) []string {
 	var missing []string
+	pages := 0
 	for _, page := range derived.Pages {
 		if slices.ContainsFunc(rows, func(row tableRow) bool { return row.document == page.Document }) {
 			continue
 		}
+		pages++
 		line := "  - " + page.Document + "  (" + strings.Join(page.DerivedFrom, "; ") + ")"
 		if page.Missing {
 			line += ": the page does not exist; fix: correct the header that names it"
 		}
 		missing = append(missing, line)
-	}
-	for _, decision := range derived.Decisions {
-		if slices.ContainsFunc(rows, func(row tableRow) bool { return coversDecision(row, decision) }) {
-			continue
+		for _, decision := range derived.Decisions {
+			if decision.Document != page.Document {
+				continue
+			}
+			missing = append(missing, "  - "+decision.Document+", "+decisionsSection+", decision of "+decision.Date+
+				": \""+decision.Decision+"\"")
 		}
-		missing = append(missing, "  - "+decision.Document+", "+decisionsSection+", decision of "+decision.Date+
-			": \""+decision.Decision+"\"  ("+strings.Join(decision.DerivedFrom, "; ")+")")
 	}
-	if len(missing) == 0 {
+	if pages == 0 {
 		return nil
 	}
-	head := spec.name() + ": ## " + documentsHeading + " is missing " + itoaRows(len(missing)) + " owed by its files"
+	head := spec.name() + ": ## " + documentsHeading + " is missing a row for " + itoaPages(pages) +
+		" its subsystems or files owe"
 	tail := []string{
 		"  why: a spec never departs from the design documentation without a discussion with Thomas, " +
-			"so it gives a verdict on every design page its files link and every decision on them",
-		"  fix: add a row with a verdict for each; " + listCommand(spec),
+			"so it gives a verdict on every design page derived from the subsystems or files it changes, " +
+			"and on each decision row of that page, which the design judge reads it against",
+		"  fix: add a row with a verdict for each page, and one for each decision row listed under it; " + listCommand(spec),
 	}
 	return append(append([]string{head}, missing...), tail...)
 }
 
-// itoaRows spells a row count.
-func itoaRows(count int) string {
+// itoaPages spells a page count.
+func itoaPages(count int) string {
 	if count == 1 {
-		return "1 row"
+		return "1 page"
 	}
-	return strconv.Itoa(count) + " rows"
+	return strconv.Itoa(count) + " pages"
 }
 
-// coversDecision reports whether row gives decision its verdict: a row on the
-// decision's page, in its Design decisions section, whose binding statement
-// carries the decision.
-func coversDecision(row tableRow, decision owedDecision) bool {
-	if row.document != decision.Document {
-		return false
-	}
-	if row.section != decisionsSection {
-		return false
-	}
-	return strings.Contains(normalized(row.statement), normalized(decision.Decision))
-}
-
-// pageText is one page as read for the check: its sections, or that the
-// checkout does not hold it.
+// pageText is one page as read for the check: its sections and the rows of
+// its Facts section, or that the checkout does not hold it.
 type pageText struct {
 	missing  bool
 	sections []readrecord.Section
+	facts    []docconsistency.FactRow
 }
 
 // pageCache reads each page a row names once.
@@ -181,13 +194,14 @@ func (c *pageCache) page(document string) (pageText, error) {
 	if err != nil {
 		return pageText{}, errors.New("read " + document + ": " + err.Error())
 	}
-	c.texts[document] = pageText{sections: readrecord.Sections(string(body))}
+	text := string(body)
+	c.texts[document] = pageText{sections: readrecord.Sections(text), facts: docconsistency.ParseFacts(text).Rows}
 	return c.texts[document], nil
 }
 
 // judgeRow answers what is wrong with one table row: its verdict word, the
-// page and section it names, its quote, and a silent verdict the row may not
-// give.
+// page and section it names, its quote, a silent verdict the row may not
+// give, a fact row's verdict, and a contract row's requirement id.
 func judgeRow(spec specFile, derived derivation, row tableRow, pages *pageCache) ([]string, error) {
 	var problems []string
 	where := spec.name() + ": " + row.where()
@@ -208,11 +222,121 @@ func judgeRow(spec specFile, derived derivation, row tableRow, pages *pageCache)
 	}
 	switch row.verdict {
 	case verdictAgrees, verdictDeparts:
-		problems = append(problems, quoteProblems(where, row, section, found)...)
+		problems = append(problems, statementProblems(where, row, page, section, found)...)
 	case verdictSilent:
 		problems = append(problems, silentProblems(where, derived, row)...)
 	}
-	return problems, nil
+	if row.verdict == verdictDeparts {
+		if row.section == factsSection {
+			problems = append(problems, where+": a fact row cannot depart, since a design corrects a wrong fact rather than "+
+				"departing from it; fix: give agrees, or correct the fact on "+row.document+" with the new evidence")
+		}
+	}
+	return append(problems, contractProblems(where, row)...), nil
+}
+
+// statementProblems judges the binding statement of an agrees or departs row:
+// a fact row quotes one Fact cell whole, every other row a verbatim span of
+// its section. A row on a Design decisions section cites its decision row by a
+// few of the row's words, a span of the section like any other; which row the
+// words name is the judge's to check, not this one's.
+func statementProblems(where string, row tableRow, page pageText, section readrecord.Section, found bool) []string {
+	if row.section == factsSection {
+		return factCellProblems(where, row, page.facts, found)
+	}
+	return quoteProblems(where, row, section, found)
+}
+
+// factCellProblems judges a fact row's binding statement: the Fact cell of one
+// row of the page's Facts section, whole, blanks compared as one. A part of a
+// cell is refused, so a corrected fact fails every spec that cites it.
+func factCellProblems(where string, row tableRow, facts []docconsistency.FactRow, found bool) []string {
+	if normalized(unquoted(row.statement)) == "" {
+		return []string{where + ": the " + row.verdict + " row quotes nothing; fix: quote the Fact cell the design relies on, whole"}
+	}
+	if !found {
+		return nil
+	}
+	if _, cited := findFact(row, facts); cited {
+		return nil
+	}
+	return []string{where + ": the binding statement is not one Fact cell of " + row.document +
+		"; fix: quote the Fact cell of one row of its ## Facts, whole, as the page writes it"}
+}
+
+// findFact answers the fact row whose Fact cell row's binding statement is,
+// blanks compared as one.
+func findFact(row tableRow, facts []docconsistency.FactRow) (docconsistency.FactRow, bool) {
+	quote := normalized(unquoted(row.statement))
+	for _, fact := range facts {
+		if normalized(fact.Fact) == quote {
+			return fact, true
+		}
+	}
+	return docconsistency.FactRow{}, false
+}
+
+// contractProblems judges a row on a requirement summary under rfc/short/: it
+// cannot be silent, and its binding statement is the checklist line from the
+// requirement id on, so it opens with `[<PREFIX>-`.
+func contractProblems(where string, row tableRow) []string {
+	stem, isSummary := contractStem(row.document)
+	// refuse-by-default: guards judgeRow -- a row on a page outside rfc/short/ cites no requirement, so it owes no id
+	if !isSummary {
+		return nil
+	}
+	var problems []string
+	if row.verdict == verdictSilent {
+		problems = append(problems, where+": a contract row cannot be silent, since it cites a requirement Ze must obey; "+
+			"fix: give agrees or departs")
+	}
+	opening := "[" + requirementPrefix(stem) + "-"
+	if !strings.HasPrefix(strings.TrimSpace(unquoted(row.statement)), opening) {
+		problems = append(problems, where+": the binding statement does not open with a requirement id "+opening+"...]; "+
+			"fix: quote the checklist line of "+row.document+" from its id on")
+	}
+	return problems
+}
+
+// contractStem answers the summary stem of a document under rfc/short/.
+func contractStem(document string) (string, bool) {
+	name, isUnder := strings.CutPrefix(document, contractSummaries)
+	if !isUnder {
+		return "", false
+	}
+	return strings.CutSuffix(name, ".md")
+}
+
+// unverifiedCitation is a fact row the table cites whose Status is not
+// verified, with the table row that cites it.
+type unverifiedCitation struct {
+	row  tableRow
+	fact docconsistency.FactRow
+}
+
+// unverifiedCitations answers every cited fact whose Status is not
+// `verified: <how>`. A malformed Status counts as unverified: nothing says it
+// was checked.
+func unverifiedCitations(rows []tableRow, pages *pageCache) ([]unverifiedCitation, error) {
+	var unverified []unverifiedCitation
+	for _, row := range rows {
+		if row.section != factsSection {
+			continue
+		}
+		page, err := pages.page(row.document)
+		if err != nil {
+			return nil, err
+		}
+		fact, cited := findFact(row, page.facts)
+		if !cited {
+			continue
+		}
+		if fact.Verification() == docconsistency.FactVerified {
+			continue
+		}
+		unverified = append(unverified, unverifiedCitation{row: row, fact: fact})
+	}
+	return unverified, nil
 }
 
 // quoteProblems judges the binding statement of an agrees or departs row: a
@@ -245,13 +369,18 @@ func silentProblems(where string, derived derivation, row tableRow) []string {
 	if row.section == decisionsSection {
 		problems = append(problems, where+": a decision row cannot be silent; fix: give agrees or departs")
 	}
+	if row.section == factsSection {
+		problems = append(problems, where+": a fact row cannot be silent, since it names a fact the design relies on; "+
+			"fix: give agrees, quoting the Fact cell")
+	}
 	return problems
 }
 
 // presentationProblems judges ## Design presentation: each owed subsection
-// present with content, and every departs page named under Documents
-// departed from.
-func presentationProblems(spec specFile, rows []tableRow) []string {
+// present with content, every departs page named under Documents departed
+// from, and every unverified fact the table cites quoted under Choices for
+// Thomas, since he decides whether the design may rest on it.
+func presentationProblems(spec specFile, rows []tableRow, unverified []unverifiedCitation) []string {
 	presentation, found := spec.section(presentationHeading)
 	if !found {
 		return []string{spec.name() + ": has no ## " + presentationHeading + " section; fix: add it before ## Implementation Steps " +
@@ -279,6 +408,16 @@ func presentationProblems(spec specFile, rows []tableRow) []string {
 		}
 		problems = append(problems, spec.name()+": "+row.where()+" departs, and ### "+departedHeading+
 			" does not name "+row.document+"; fix: present the departure there with its before and after")
+	}
+	choices, _ := readrecord.Find(subsections, choicesHeading)
+	for index := range unverified {
+		citation := &unverified[index]
+		if strings.Contains(normalized(choices.Text), normalized(citation.fact.Fact)) {
+			continue
+		}
+		problems = append(problems, spec.name()+": "+citation.row.where()+" cites a fact whose Status is "+
+			quoted(citation.fact.Status)+", and ### "+choicesHeading+" does not quote it; fix: quote the fact there "+
+			"with what settles it, so Thomas decides whether the design rests on it")
 	}
 	return problems
 }

@@ -383,6 +383,55 @@ func TestCheckRefusesSupportedWithImmediateSpec(t *testing.T) {
 	requireRefused(t, &verdict, "S5: plan/release/fixes/spec-widget-bug.md names internal/widget")
 }
 
+// TestCheckRefusesSupportedWithADeclaredSubsystem drives S5 with fix specs in
+// the new form, which declare directories under `## Subsystems changed` and
+// name no file.
+//
+// VALIDATES: a fix spec declaring the component's parent directory, the
+// component itself, or a directory below it counts as a defect against the
+// component, and one declaring a sibling that only shares a name prefix does
+// not.
+// PREVENTS: S5 going silent for every spec written from the current template,
+// and a parent declaration (`internal`) never counting against
+// `internal/widget`, since the old match looked for the component's path
+// inside the section's text.
+//
+// MUTATION: (check.go, "if pathWithin(dir, trimmed) {", "if false {") turns the
+// child row red.
+// MUTATION: (check.go, "if pathWithin(trimmed, dir) {", "if false {") turns the
+// parent row red.
+// MUTATION: (check.go, "return strings.HasPrefix(path, ancestor+\"/\")", "return strings.HasPrefix(path, ancestor)")
+// turns the sibling row red.
+func TestCheckRefusesSupportedWithADeclaredSubsystem(t *testing.T) {
+	const spec = "plan/release/fixes/spec-widget-bug.md"
+	cases := []struct {
+		name     string
+		declared string
+		refused  bool
+	}{
+		{"parent", "internal", true},
+		{"same", "internal/widget/", true},
+		{"child", "internal/widget/codec", true},
+		{"sibling", "internal/widgetry", false},
+	}
+	for _, test := range cases {
+		t.Run(test.name, func(t *testing.T) {
+			tree := fixtureTree(t, same)
+			writeFile(t, tree, spec, "# Spec\n\n## Subsystems changed\n\n- `"+test.declared+"` -- the bug\n") // <!-- doc-links: ignore (a synthetic directory in a test fixture) -->
+			verdict := judgeOne(t, tree)
+			if test.refused {
+				requireRefused(t, &verdict, "S5: "+spec+" names internal/widget in its Subsystems changed")
+				return
+			}
+			for _, refusal := range verdict.Refusals {
+				if strings.Contains(refusal, "S5: "+spec) {
+					t.Fatalf("a sibling directory counted as a defect: %s", refusal)
+				}
+			}
+		})
+	}
+}
+
 // TestCheckRefusesSupportedWithoutGreenRun is owner decision D-6: a test that
 // exists and was never run never reaches Supported, held or not, and one that
 // changed since its run is never promoted to it (owner decision 2026-10-08: a

@@ -3,12 +3,14 @@
 // Related: ../../commit/specmechanisms.go -- the commit-time caller
 // Detail: census.go -- the Changed-Wire Census judgment
 // Detail: criteria.go -- the Acceptance Criteria judgment
+// Detail: subsystems.go -- the Subsystems changed judgment
 //
 // Package specmechanisms judges the structural floor of a spec's design: its
 // Existing Mechanisms analysis, the table naming each mechanism Ze already has
 // that does part of the job, and how the design extends or replaces it
 // (ai/META-DECISIONS.md, "How agents work": "Every spec carries that analysis
-// in its own section, and the spec tooling refuses a spec without it"); and,
+// in its own section, and the spec tooling refuses a spec without it"); the
+// shape of its `## Subsystems changed` declaration (subsystems.go); and,
 // for a spec written from the current template, its Changed-Wire Census and
 // its positive Acceptance Criteria (census.go, criteria.go). The harness-model
 // design judgment still owns their meaning: this package refuses what can be
@@ -39,9 +41,11 @@ const Heading = "## Existing Mechanisms"
 var gatedStatuses = []string{"design", "ready", "in-progress", "verification"}
 
 // Problem answers the refusal for a spec whose status claims a design and whose
-// Existing Mechanisms section is absent or holds no data row, or, when the spec
-// is written from the current template (currentTemplate), whose Changed-Wire
-// Census or Acceptance Criteria fail their structural judgment. It answers ""
+// Existing Mechanisms section is absent or holds no data row, whose
+// `## Subsystems changed` declaration is empty, names a file, or sits beside a
+// file section (subsystemsProblem), or, when the spec is written from the
+// current template (currentTemplate), whose Changed-Wire Census or Acceptance
+// Criteria fail their structural judgment. It answers ""
 // when the spec satisfies every rule or its status owes none. Several refusals
 // are joined by a blank line. name is the path the refusal names.
 func Problem(name, text string) string {
@@ -56,6 +60,9 @@ func Problem(name, text string) string {
 	}
 	var problems []string
 	if problem := mechanismsProblem(name, status, text); problem != "" {
+		problems = append(problems, problem)
+	}
+	if problem := subsystemsProblem(name, status, text); problem != "" {
 		problems = append(problems, problem)
 	}
 	if currentTemplate(text) {

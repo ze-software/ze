@@ -7,7 +7,8 @@
 // (spec-design-needs-owner-approval, AC-15, AC-16,
 // C-3). The judge is an agent that did not write the spec; the action refuses
 // one with no agent identity, and one that has not read the section behind
-// every row of the table.
+// every row of the table. The documents action lists those sections, with the
+// reads that clear each, so the judge learns them before any verdict.
 package specdesign
 
 import (
@@ -165,24 +166,35 @@ type judgeCaller struct {
 	transcriptPath string
 }
 
-// uncoveredRow is one table row whose section this agent has not read.
-type uncoveredRow struct {
+// judgedSection is one door or section a row of the spec's Design documents
+// table names, which the judge reads before any verdict: a door whole, any
+// other page's section from its heading through the heading that ends it.
+type judgedSection struct {
 	document string
 	section  readrecord.Section
 	door     bool
 }
 
-// line renders the row for the refusal: the read calls that clear it, one
-// when the section fits one read, else the parts readrecord.Section.ReadParts
-// names, each under the read tool's cap, which the coverage combines.
-func (u uncoveredRow) line(harness judgeHarness) string {
-	if u.door {
-		return "  - " + u.document + ": Read the whole door"
+// line renders the section for the refusal and for the documents action: the
+// read calls that clear it, one when the section fits one read, else the
+// parts readrecord.Section.ReadParts names, each under the read tool's cap,
+// which the coverage combines.
+func (j judgedSection) line(harness judgeHarness) string {
+	if j.door {
+		return "  - " + j.document + ": Read the whole door"
 	}
 	if harness == judgeHarnessAntigravity {
-		return "  - " + u.document + ", " + u.section.Heading + ": " + antigravityReadAdvice(u.section)
+		return "  - " + j.document + ", " + j.section.Heading + ": " + antigravityReadAdvice(j.section)
 	}
-	return "  - " + u.document + ", " + u.section.Heading + ": " + u.section.ReadAdvice()
+	return "  - " + j.document + ", " + j.section.Heading + ": " + j.section.ReadAdvice()
+}
+
+// read reports whether coverage holds a current read record of the section.
+func (j judgedSection) read(coverage readCoverage) (bool, error) {
+	if j.door {
+		return coverage.doorRead(j.document)
+	}
+	return coverage.sectionRead(j.document, j.section)
 }
 
 // antigravityReadAdvice is readrecord.Section.ReadAdvice in read_file's terms:
@@ -239,26 +251,26 @@ func (a antigravityReadCoverage) sectionRead(page string, section readrecord.Sec
 	return a.reads.sectionRead(page, section), nil
 }
 
-// uncoveredRows answers every row of rows whose section coverage holds no
-// current read record of, once per page and section. A row whose page or
-// section the checkout does not hold is the check's to report.
-func uncoveredRows(coverage readCoverage, rows []tableRow, pages *pageCache) ([]uncoveredRow, error) {
+// judgedSections answers every door and section rows name, once per door and
+// once per page and section, in table order: the reads the judge owes before
+// any verdict, which the documents action lists and uncoveredRows filters. A
+// row whose page or section the checkout does not hold is the check's to
+// report, so it owes no read.
+func judgedSections(rows []tableRow, pages *pageCache) ([]judgedSection, error) {
 	seen := map[string]bool{}
-	var uncovered []uncoveredRow
+	var sections []judgedSection
 	for _, row := range rows {
-		key := row.document + "\x00" + row.section
+		door := strings.HasPrefix(row.document, doorindex.Dir+"/")
+		key := row.document
+		if !door {
+			key += "\x00" + row.section
+		}
 		if seen[key] {
 			continue
 		}
 		seen[key] = true
-		if strings.HasPrefix(row.document, doorindex.Dir+"/") {
-			read, err := coverage.doorRead(row.document)
-			if err != nil {
-				return nil, err
-			}
-			if !read {
-				uncovered = append(uncovered, uncoveredRow{document: row.document, door: true})
-			}
+		if door {
+			sections = append(sections, judgedSection{document: row.document, door: true})
 			continue
 		}
 		page, err := pages.page(row.document)
@@ -272,15 +284,121 @@ func uncoveredRows(coverage readCoverage, rows []tableRow, pages *pageCache) ([]
 		if !found {
 			continue
 		}
-		read, err := coverage.sectionRead(row.document, section)
+		sections = append(sections, judgedSection{document: row.document, section: section})
+	}
+	return sections, nil
+}
+
+// uncoveredRows answers each section judgedSections names for rows that
+// coverage holds no current read record of.
+func uncoveredRows(coverage readCoverage, rows []tableRow, pages *pageCache) ([]judgedSection, error) {
+	sections, err := judgedSections(rows, pages)
+	if err != nil {
+		return nil, err
+	}
+	var uncovered []judgedSection
+	for _, judged := range sections {
+		read, err := judged.read(coverage)
 		if err != nil {
 			return nil, err
 		}
 		if !read {
-			uncovered = append(uncovered, uncoveredRow{document: row.document, section: section})
+			uncovered = append(uncovered, judged)
 		}
 	}
 	return uncovered, nil
+}
+
+// judgedRead is one read the judge owes before any verdict, as the documents
+// action publishes it: a door read whole, or a section's Reads, each an
+// offset and a limit, which count together.
+type judgedRead struct {
+	Document string      `json:"document"`
+	Section  string      `json:"section,omitempty"`
+	Whole    bool        `json:"whole,omitempty"`
+	Parts    []readRange `json:"parts,omitempty"`
+}
+
+// readRange is one Read: the 1-based line it starts at and the number of lines
+// it returns.
+type readRange struct {
+	Offset int `json:"offset"`
+	Limit  int `json:"limit"`
+}
+
+// documentsAnswer is the answer of `le spec design documents`: the rows the
+// spec owes, then every read the judge owes on the rows its table holds, so a
+// judge learns each range before it records any verdict.
+type documentsAnswer struct {
+	derivation
+	// Table reports whether the spec has a Design documents section. Without
+	// one, Reads is empty because no row names a page yet, not because the
+	// judge owes nothing.
+	Table bool         `json:"table"`
+	Reads []judgedRead `json:"reads"`
+	// sections and harness render Reads in the read tool's own terms.
+	sections []judgedSection
+	harness  judgeHarness
+}
+
+// Text renders the derivation, then one line per read the judge owes.
+func (a documentsAnswer) Text() string {
+	var tb textbuf.Buffer
+	tb.Str(a.derivation.Text())
+	if !a.Table {
+		tb.Str("the spec has no ## ").Str(documentsHeading).
+			Str(" section yet, so no row names a section the judge reads; write the table, then run this again\n")
+		return tb.String()
+	}
+	tb.Str(strconv.Itoa(len(a.sections))).Str(" reads the judge owes before any verdict, one per door and section the ## ").
+		Str(documentsHeading).Str(" table names:\n")
+	for _, judged := range a.sections {
+		tb.Str(judged.line(a.harness)).Byte('\n')
+	}
+	return tb.String()
+}
+
+// documentsReads answers derived with every read the judge owes on spec's
+// table, advised in the terms of the harness this process runs under.
+func documentsReads(root string, spec specFile, derived derivation) (documentsAnswer, error) {
+	rows, _, found := spec.documentsTable()
+	pages := pageCache{root: root, texts: map[string]pageText{}}
+	sections, err := judgedSections(rows, &pages)
+	if err != nil {
+		return documentsAnswer{}, err
+	}
+	answer := documentsAnswer{derivation: derived, Table: found, Reads: []judgedRead{}, sections: sections, harness: adviceHarness()}
+	for _, judged := range sections {
+		if judged.door {
+			answer.Reads = append(answer.Reads, judgedRead{Document: judged.document, Whole: true})
+			continue
+		}
+		read := judgedRead{Document: judged.document, Section: judged.section.Heading}
+		for _, part := range judged.section.ReadParts() {
+			read.Parts = append(read.Parts, readRange{Offset: part.Offset, Limit: part.Limit})
+		}
+		answer.Reads = append(answer.Reads, read)
+	}
+	return answer, nil
+}
+
+// adviceHarness answers the harness whose read tool the documents action
+// advises in, in the order resolveJudgeCaller takes but never refusing, since
+// a report needs no identity: Claude Code for a process with ZE_AGENT_ID,
+// else Antigravity for one with an Antigravity conversation id, else Claude
+// Code, the harness of a main thread, whose Read offset and limit it prints.
+func adviceHarness() judgeHarness {
+	agent, err := lepath.Agent()
+	if err != nil {
+		return judgeHarnessClaude
+	}
+	if agent != "" {
+		return judgeHarnessClaude
+	}
+	if os.Getenv(agyConversationIDEnv) != "" {
+		return judgeHarnessAntigravity
+	}
+	return judgeHarnessClaude
 }
 
 // doorRead reports whether some store holds the whole-read marker of door for
@@ -422,7 +540,8 @@ func judgeSpec(root string, spec specFile, caller judgeCaller, verdict, reason s
 			fixLine = "  fix: read each listed range with read_file, then run the judge again"
 		}
 		refusal = append(refusal,
-			"  why: a judge vouches only for what it read, so each row's section is read before the verdict",
+			"  why: a judge vouches only for what it read, so each row's section is read before the verdict;"+
+				" ./le spec design documents spec "+spec.relative+" lists every range before any verdict",
 			fixLine)
 	}
 	if verdict == judgeApprove {

@@ -13,8 +13,9 @@ import (
 const area = "spec design"
 
 // areaDescription is the area's long help.
-const areaDescription = "A spec lists every design document its files link and every decision those pages " +
-	"carry, each with a verdict; an independent judge confirms the verdicts; Thomas approves the design " +
+const areaDescription = "A spec gives a verdict on every design document its subsystems or files link; an " +
+	"independent judge confirms that every decision row of those pages has a verdict and that each holds; " +
+	"Thomas approves the design " +
 	"from his own terminal before the spec moves to ready, or records that he is away; his approval " +
 	"carries over to a later text that only writes in decisions he made."
 
@@ -35,17 +36,19 @@ var actions = leaction.New(area,
 	leaction.Action{
 		Verb:    "documents",
 		Does:    "report",
-		Summary: "list the design pages and decisions a spec owes a verdict",
-		Why: "every // Design: page of the spec's Files to Modify and Files to Create, the architecture " +
-			"pages the doc index anchors to them, the covering doors, the design pages the spec modifies, " +
-			"and every row of their Design decisions sections, each with what derived it",
+		Summary: "list the pages a spec owes a verdict, and the judge's reads",
+		Why: "every // Design: page of the tracked source files under the spec's Subsystems changed directories " +
+			"or of its Files to Modify and Files to Create, the architecture pages the doc index anchors to them, " +
+			"the covering doors, the design pages the spec modifies, " +
+			"and every row of their Design decisions sections, each with what derived it; then the Read offset " +
+			"and limit of every door and section the spec's table names, which the judge reads before any verdict",
 		Parameters: []leaction.Parameter{specParameter},
 		AnswerArgs: answerDocuments,
 	},
 	leaction.Action{
 		Verb:    "check",
 		Summary: "check a spec's Design documents and Design presentation",
-		Why: "every derived row present with a verdict, every quote a verbatim span of its section, " +
+		Why: "a row with a verdict for every derived page, every quote a verbatim span of its section, " +
 			"every presentation subsection written, and a current judge approval",
 		Parameters: []leaction.Parameter{specParameter},
 		AnswerArgs: answerCheck,

@@ -9,8 +9,8 @@
 #   answerCheck, and that the exit codes and the text reach the author through
 #   the real binary.
 # VALIDATES: spec-design-needs-owner-approval AC-13 and AC-14 (a missing page
-#   row, a missing decision row, no judge approval, the clean table owing only
-#   the judge), through the real entry point.
+#   row listing the decision rows of that page, no judge approval, the clean
+#   table owing only the judge), through the real entry point.
 # Exercises: answerDocuments -> derive -> DeclaredDesignDocuments,
 #   DocumentsByPath, doorindex.Load -> addDecisions; answerCheck -> checkSpec
 #   -> missingRows, judgeRow, presentationProblems, judgeApprovalProblem.
@@ -189,9 +189,9 @@ expect=stdout:contains=  docs/architecture/widget.md  (the // Design: page of in
 expect=stdout:contains=  docs/architecture/widget-flow.md  (anchored to internal/component/widget/widget.yang)
 expect=stdout:contains=  docs/architecture/widget.md, Design decisions, decision of 2026-08-21: "The widget answers data and the surface renders it"
 
-# A table that omits the header page and its decision row owes both, then the judge.
+# A table that omits the header page owes a row on it, listing its decision row, then the judge.
 cmd=foreground:seq=2:exec=le test fixture spec/design-in-dir repo 1 check spec plan/release/fixes/spec-widget.md:exit=1
-expect=stdout:contains=spec-widget.md: ## Design documents is missing 2 rows owed by its files
+expect=stdout:contains=spec-widget.md: ## Design documents is missing a row for 1 page its subsystems or files owe
 expect=stdout:contains=  - docs/architecture/widget.md  (the // Design: page of internal/component/widget/widget.yang)
 expect=stdout:contains=  - docs/architecture/widget.md, Design decisions, decision of 2026-08-21: "The widget answers data and the surface renders it"
 expect=stdout:contains=spec-widget.md: no judge has judged this design; fix: have ze-design-judge judge it

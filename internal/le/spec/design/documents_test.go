@@ -60,6 +60,29 @@ func TestDesignDocumentsTakeEveryPageOfABullet(t *testing.T) {
 	}
 }
 
+// TestDesignDocumentsListFacts pins that the derivation lists the fact rows of
+// the pages it derives, with their Status, and owes them nothing. Method: the
+// widget page gains a Facts section; the published answer and the text for a
+// person each list both facts with their Status, and the text says none owes
+// a verdict. That the check passes a spec citing no fact is
+// TestDesignCheckFactRows.
+func TestDesignDocumentsListFacts(t *testing.T) {
+	root := widgetRoot(t)
+	writeTree(t, root, map[string]string{widgetPage: widgetFactsPageText})
+	answer, code := specdesign.Answer([]string{"documents", "spec", widgetSpec})
+	if code != 0 {
+		t.Fatalf("documents answered (%#v, %d), want exit 0", answer, code)
+	}
+	facts := []string{widgetVerifiedFact, "verified: timed in widget_test.go", widgetUnverifiedFact,
+		"unverified: a trace of the surface settles it"}
+	requireContains(t, "the derivation", answerText(t, answer), facts...)
+	person, isText := answer.(interface{ Text() string })
+	if !isText {
+		t.Fatalf("the derivation %T has no text for a person", answer)
+	}
+	requireContains(t, "the derivation's text", person.Text(), append(facts, "none owes a verdict")...)
+}
+
 // TestDesignDocumentsReadTheWholeHeader pins that the derivation reads the
 // whole header, as `./le doc consistency` does, and not a fixed count of
 // lines. Method: the code file's `// Design:` line is line 27, after a 26-line

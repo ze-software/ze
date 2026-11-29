@@ -24,6 +24,7 @@ import (
 	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/internal/le/derived"
 	"github.com/ze-software/ze/internal/le/rfc"
+	speccitation "github.com/ze-software/ze/internal/le/spec/citation"
 	journal "github.com/ze-software/ze/internal/le/spec/journal"
 	specpath "github.com/ze-software/ze/internal/le/spec/path"
 )
@@ -56,7 +57,7 @@ type evidence struct {
 	// reading an absent figure as an unproven or a proven one.
 	figures    map[string]rfc.StemFigures
 	figuresErr error
-	fixes      map[string]string // spec path -> its Files to Modify section
+	fixes      map[string]fixSpec // spec path -> the change it declares
 	journal    []journal.Row
 	dates      *changeDates
 	// scenarios caches each interop suite's scenarios, name -> directory
@@ -389,15 +390,15 @@ func (in *evidence) criterionDocs(d *Declaration, verdict *Verdict) {
 	}
 }
 
-// criterionDefects is S5's mechanical half (AC-7): no fixes spec may name a
-// Components path in its Files to Modify.
+// criterionDefects is S5's mechanical half (AC-7): no fixes spec may declare a
+// change to a Components path, as a directory under its Subsystems changed or
+// a name in an older spec's Files to Modify.
 func (in *evidence) criterionDefects(d *Declaration, verdict *Verdict) {
 	for _, spec := range sortedKeys(in.fixes) {
-		section := in.fixes[spec]
 		for _, component := range d.Components {
-			if strings.Contains(section, component) {
+			if where := in.fixes[spec].touches(component); where != "" {
 				verdict.Unmet[LevelSupported] = append(verdict.Unmet[LevelSupported],
-					"S5: "+spec+" names "+component+" in its Files to Modify")
+					"S5: "+spec+" names "+component+" in its "+where)
 				break
 			}
 		}
@@ -471,10 +472,55 @@ func ceilingOfPart(id string, verdicts []Verdict) Level {
 	return LevelUnspecified
 }
 
-// releaseFixSpecs answers release-fix specs' Files to Modify sections. The
+// fixSpec is the change one release-fix spec declares: the directories under
+// its Subsystems changed, and the Files to Modify section an older spec names
+// its files in. A spec carries one form or the other.
+type fixSpec struct {
+	subsystems []string
+	files      string
+}
+
+// filesSection and subsystemsSection are the names S5 gives the section a
+// match was found in.
+const (
+	filesSection      = "Files to Modify"
+	subsystemsSection = "Subsystems changed"
+)
+
+// touches answers the section in which the spec declares a change to
+// component, or "". A declared directory matches in either prefix direction,
+// at a path boundary: a spec declaring `internal/component` changes code under
+// `internal/component/mcp`, and one declaring `internal/component/mcp/server`
+// changes the `internal/component/mcp` component. The older file section is
+// matched as it always was, by the component path appearing in it.
+func (spec fixSpec) touches(component string) string {
+	trimmed := strings.TrimSuffix(component, "/")
+	for _, dir := range spec.subsystems {
+		if pathWithin(dir, trimmed) {
+			return subsystemsSection
+		}
+		if pathWithin(trimmed, dir) {
+			return subsystemsSection
+		}
+	}
+	if spec.files != "" && strings.Contains(spec.files, component) {
+		return filesSection
+	}
+	return ""
+}
+
+// pathWithin reports whether path is ancestor itself or lies below it.
+func pathWithin(path, ancestor string) bool {
+	if path == ancestor {
+		return true
+	}
+	return strings.HasPrefix(path, ancestor+"/")
+}
+
+// releaseFixSpecs answers the change each release-fix spec declares. The
 // category declaration owns the directory, not this maturity consumer.
-func releaseFixSpecs(tree string) (map[string]string, error) {
-	out := map[string]string{}
+func releaseFixSpecs(tree string) (map[string]fixSpec, error) {
+	out := map[string]fixSpec{}
 	for _, category := range specpath.Categories() {
 		if category.Name != specpath.Fixes {
 			continue
@@ -497,15 +543,19 @@ func releaseFixSpecs(tree string) (map[string]string, error) {
 			if err != nil {
 				return nil, err
 			}
-			if section, found := sectionBody(string(text), "## Files to Modify"); found {
-				out[relative] = section
+			declared := fixSpec{subsystems: speccitation.SpecSubsystemDirs(string(text))}
+			if section, found := sectionBody(string(text), "## "+filesSection); found {
+				declared.files = section
+			}
+			if len(declared.subsystems) != 0 || declared.files != "" {
+				out[relative] = declared
 			}
 		}
 	}
 	return out, nil
 }
 
-func sortedKeys(set map[string]string) []string {
+func sortedKeys(set map[string]fixSpec) []string {
 	keys := make([]string, 0, len(set))
 	for key := range set {
 		keys = append(keys, key)

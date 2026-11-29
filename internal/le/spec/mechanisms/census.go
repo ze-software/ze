@@ -160,8 +160,9 @@ func statesReason(prose []string) bool {
 func censusRefusal(name, status, what string) string {
 	return "Incomplete section: " + CensusHeading + " -- " + name + " (Status " + status + ") " + what + ".\n" +
 		"  Why: a changed wire breaks every reader and writer that still speaks the old form, in Go, shell, Python\n" +
-		"  or any other carrier, and Files to Modify is the edit set, not that population. A spec from status\n" +
-		"  design onward that is written from the current template owes the census (plan/templates/TEMPLATE.md).\n" +
+		"  or any other carrier, and the subsystems or files the spec changes are the edit set, not that population.\n" +
+		"  A spec from status design onward that is written from the current template owes the census\n" +
+		"  (plan/templates/TEMPLATE.md).\n" +
 		"  Fix: search the wire's format, fields and encode/decode entry points, record the scope, terms and a\n" +
 		"  known producer or consumer on the `" + searchEvidence + "` line, and give every wire one row per writer and\n" +
 		"  per reader: | Wire | Role (writer / reader) | Carrier (file + symbol, or script entry) | Source evidence |\n" +

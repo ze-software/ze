@@ -139,7 +139,10 @@ func (r sourceRead) validRange() bool {
 // section and wherever else the spec cites it (createdPaths), and an absent Current Behavior
 // or Files to Modify path whose last commit in git history deleted it is gone: a
 // spec whose own work removed a producer it names has nothing left to read.
-// Every other lookup error refuses, including a path git never held.
+// Every other lookup error refuses, including a path git never held. A spec
+// that declares its subsystems carries no file section: the directories under
+// `## Subsystems changed` name no producer, so its Current Behavior alone is
+// read.
 //
 // A name whose first segment is no top-level directory of the checkout, such as
 // reactor/filter_format.go, is package-relative shorthand rather than a root
@@ -491,7 +494,7 @@ func designEvidenceProblem(ctx context, checkout documentCheckout) *verdict {
 	subjects, err := designSubjects(inCheckout(ctx, checkout), repository, string(current), proposed)
 	if err != nil {
 		return &verdict{2, "❌ BLOCKED: cannot establish design source subjects: " + err.Error() +
-			"\n  Make each existing producer readable inside this checkout, then read it in this context and retry. Only genuinely new Files to Create paths, Current Behavior or Files to Modify paths whose last commit deleted them, and paths the edit stops citing, may be absent. A package-relative name (reactor/x.go) is matched against tracked files and must name one; write the full path when it matches several. An edit that replaces one ambiguous citation with its full path is accepted while the others stay on lines it does not change.\n  ai/rules/evidence.md"}
+			"\n  Make each existing producer readable inside this checkout, then read it in this context and retry. The producers are the source files Current Behavior names, and, in an older spec, those its Files to Modify and Files to Create name; a directory under Subsystems changed names no producer. Only genuinely new Files to Create paths, Current Behavior or Files to Modify paths whose last commit deleted them, and paths the edit stops citing, may be absent. A package-relative name (reactor/x.go) is matched against tracked files and must name one; write the full path when it matches several. An edit that replaces one ambiguous citation with its full path is accepted while the others stay on lines it does not change.\n  ai/rules/evidence.md"}
 	}
 	reads := currentSourceReads(ctx, checkout, repository)
 	if len(subjects) == 0 && len(reads) != 0 {

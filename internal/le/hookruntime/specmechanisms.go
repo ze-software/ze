@@ -24,7 +24,8 @@ const (
 // writeSpecMechanisms refuses a Write, Edit or MultiEdit of a spec under plan/
 // (specpath.IsSpec) whose content after the edit claims a design (Status
 // design, ready, in-progress or verification) and carries no Existing
-// Mechanisms table row, or, written from the current template, a Changed-Wire
+// Mechanisms table row, whose Subsystems changed declaration is empty, names a
+// file or sits beside a file section, or, written from the current template, a Changed-Wire
 // Census that omits a writer or reader or an absence-only Acceptance Criterion
 // (specmechanisms.Problem). The same proposed content
 // also owes functional entry-point proof when daemonProofProblem identifies a

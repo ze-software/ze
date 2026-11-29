@@ -18,7 +18,7 @@ const name = "doc consistency"
 
 // areaDescription is what the gate judges. The area's long help and the action's Why both
 // read it, so the two cannot drift.
-const areaDescription = "where the code and the documentation disagree: design refs, design decisions, cross-refs, JSON tags, file sizes"
+const areaDescription = "where the code and the documentation disagree: design refs, design decisions, facts, cross-refs, JSON tags, file sizes"
 
 // checkVerb names the gate, which is also what the bare command line runs.
 const checkVerb = "check"
@@ -56,4 +56,7 @@ func init() {
 	// `./le commit create` judges the decision rows the commit adds, changes
 	// or removes (decisionschange.go).
 	changecheck.Register(changecheck.Check{Name: name + " " + checkVerb, Judge: judgeDecisionRows})
+
+	// It judges the fact rows the commit adds or changes (factschange.go).
+	changecheck.Register(changecheck.Check{Name: factsCheckName, Judge: judgeFactRows})
 }

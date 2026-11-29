@@ -1,8 +1,10 @@
 // Design: docs/architecture/README.md -- the page format: where an owner decision lives
 // Detail: decisionschange.go -- the change-set check over the rows a commit changes
 // Related: register.go -- registers judgeDecisionRows as a change-set check
+// Related: facts.go -- the Facts section, read by the same table parser
 //
-// decisions.go owns the `## Design decisions` section of a design page: its
+// decisions.go owns the `## Design decisions` section of a design page: the
+// table parser it shares with the Facts section (parseTableSection), its
 // parser, the judgment of one row, and the `design-decisions` tree check over
 // every page a `// Design:` header names
 // (spec-design-needs-owner-approval, AC-8).
@@ -69,9 +71,9 @@ func (r DecisionRow) key() string {
 	return strings.Join(r.cells, "\x00")
 }
 
-// DecisionProblem is one way a section or one of its rows breaks the page
-// format. Text names what is wrong and the fix.
-type DecisionProblem struct {
+// SectionProblem is one way a section of a design page, or one of its rows,
+// breaks the page format. Text names what is wrong and the fix.
+type SectionProblem struct {
 	Line int
 	Text string
 }
@@ -86,18 +88,53 @@ type DecisionsSection struct {
 	Rows     []DecisionRow
 	// Problems is what is wrong with the section's shape (the heading, the
 	// table's columns, a missing table); a row's cells are JudgeDecisionRow's.
-	Problems []DecisionProblem
+	Problems []SectionProblem
 }
 
 // Present answers whether the page carries the section.
 func (s DecisionsSection) Present() bool { return len(s.Headings) != 0 }
 
-// ParseDecisions reads the Design decisions section of a page's text. The
-// section runs from its heading to the next heading of level one or two; a
-// fenced code block is not read, so a page that shows the format in a fence
-// does not carry it. The loop is bounded by the page's line count.
+// ParseDecisions reads the Design decisions section of a page's text, as
+// parseTableSection reads a section, and refuses a section with no row.
 func ParseDecisions(text string) DecisionsSection {
-	var section DecisionsSection
+	table := parseTableSection(text, DecisionsHeading, decisionColumns)
+	section := DecisionsSection{Headings: table.headings, Problems: table.problems}
+	for _, row := range table.rows {
+		section.Rows = append(section.Rows, rowFromCells(row.line, row.number, row.cells))
+	}
+	if section.Present() && len(section.Rows) == 0 {
+		section.Problems = append(section.Problems, SectionProblem{Line: section.Headings[0],
+			Text: "holds no decision row, which claims that no decision binds the page; fix: remove the section, " +
+				"since a page with no recorded decision carries none (" + pageFormat + ")"})
+	}
+	return section
+}
+
+// tableLine is one data row of a section's table: its 1-based line in the
+// page, its 1-based row in the table, and every cell it holds.
+type tableLine struct {
+	line   int
+	number int
+	cells  []string
+}
+
+// tableSection is one table-holding section of a page as written: the line of
+// every heading, the data rows, and what is wrong with its shape.
+type tableSection struct {
+	headings []int
+	rows     []tableLine
+	problems []SectionProblem
+}
+
+// parseTableSection reads the section headed heading, a whole line, whose one
+// table has columns. The section runs from its heading to the next heading of
+// level one or two; a fenced code block is not read, so a page that shows the
+// format in a fence does not carry it. A second heading, other columns and a
+// missing separator row are problems; a section with no row is the caller's
+// to judge, since what an empty table claims depends on the section. The loop
+// is bounded by the page's line count.
+func parseTableSection(text, heading string, columns []string) tableSection {
+	var section tableSection
 	inFence := false
 	inSection := false
 	tableLines := 0
@@ -111,12 +148,12 @@ func ParseDecisions(text string) DecisionsSection {
 		if inFence {
 			continue
 		}
-		if line == DecisionsHeading {
-			section.Headings = append(section.Headings, number)
-			inSection = len(section.Headings) == 1
+		if line == heading {
+			section.headings = append(section.headings, number)
+			inSection = len(section.headings) == 1
 			if !inSection {
-				section.Problems = append(section.Problems, DecisionProblem{Line: number,
-					Text: "carries a second " + DecisionsHeading + " heading; fix: move its rows into the first section, which is the page's only one"})
+				section.problems = append(section.problems, SectionProblem{Line: number,
+					Text: "carries a second " + heading + " heading; fix: move its rows into the first section, which is the page's only one"})
 			}
 			continue
 		}
@@ -133,26 +170,22 @@ func ParseDecisions(text string) DecisionsSection {
 		tableLines++
 		cells := tableCells(line)
 		if tableLines == 1 {
-			if !slices.Equal(cells, decisionColumns) {
-				section.Problems = append(section.Problems, DecisionProblem{Line: number,
+			if !slices.Equal(cells, columns) {
+				section.problems = append(section.problems, SectionProblem{Line: number,
 					Text: "has the columns " + strings.Join(cells, ", ") + "; fix: write the columns " +
-						strings.Join(decisionColumns, ", ") + " (" + pageFormat + ")"})
+						strings.Join(columns, ", ") + " (" + pageFormat + ")"})
 			}
 			continue
 		}
 		if tableLines == 2 {
 			if !separatorRow(cells) {
-				section.Problems = append(section.Problems, DecisionProblem{Line: number,
-					Text: "has no separator row under the table's columns; fix: write |---|---|---|---| on the line after the columns"})
+				section.problems = append(section.problems, SectionProblem{Line: number,
+					Text: "has no separator row under the table's columns; fix: write |" + strings.Repeat("---|", len(columns)) +
+						" on the line after the columns"})
 			}
 			continue
 		}
-		section.Rows = append(section.Rows, rowFromCells(number, len(section.Rows)+1, cells))
-	}
-	if section.Present() && len(section.Rows) == 0 {
-		section.Problems = append(section.Problems, DecisionProblem{Line: section.Headings[0],
-			Text: "holds no decision row, which claims that no decision binds the page; fix: remove the section, " +
-				"since a page with no recorded decision carries none (" + pageFormat + ")"})
+		section.rows = append(section.rows, tableLine{line: number, number: len(section.rows) + 1, cells: cells})
 	}
 	return section
 }
@@ -231,14 +264,14 @@ func separatorRow(cells []string) bool {
 // it lacks, an empty Decision, It forbids or Source, a Date that is not
 // YYYY-MM-DD, and a Source entry that resolves to no file of the checkout at
 // root, no commit of its repository and no ai/META-DECISIONS.md section.
-func JudgeDecisionRow(root string, row DecisionRow) []DecisionProblem {
+func JudgeDecisionRow(root string, row DecisionRow) []SectionProblem {
 	label := "row " + strconv.Itoa(row.Number) + " "
-	problem := func(text string) DecisionProblem { return DecisionProblem{Line: row.Line, Text: label + text} }
+	problem := func(text string) SectionProblem { return SectionProblem{Line: row.Line, Text: label + text} }
 	if len(row.cells) != len(decisionColumns) {
-		return []DecisionProblem{problem("holds " + strconv.Itoa(len(row.cells)) + " cells; fix: write the four cells " +
+		return []SectionProblem{problem("holds " + strconv.Itoa(len(row.cells)) + " cells; fix: write the four cells " +
 			strings.Join(decisionColumns, ", ") + " (" + pageFormat + ")")}
 	}
-	var problems []DecisionProblem
+	var problems []SectionProblem
 	if row.Decision == "" {
 		problems = append(problems, problem("names no Decision; fix: write the decision as Thomas stated it"))
 	}
@@ -308,7 +341,23 @@ func sourceProblem(root, entry string) string {
 		}
 		return ""
 	}
-	return pathProblem(root, entry)
+	return pathProblem(root, entry, decisionPathFixes)
+}
+
+// pathFixes are the two path problems whose fix depends on what the Source
+// cell records: a path that resolves to nothing, and one that names a
+// directory. An empty directory text accepts a directory.
+type pathFixes struct {
+	missing   string
+	directory string
+}
+
+// decisionPathFixes are a decision Source's: it names the record of Thomas's
+// words, which is a file.
+var decisionPathFixes = pathFixes{
+	missing: "resolves to no file of the checkout, no commit and no " + metaDecisions +
+		" section; fix: name the record that holds Thomas's words by its path from the repository root",
+	directory: "is a directory; fix: name the record that holds Thomas's words",
 }
 
 // metaSectionProblem answers whether sourceFile (or, for ai/META-DECISIONS.md,
@@ -355,8 +404,9 @@ func fileHasHeading(root, rel, heading string) (bool, error) {
 const outsideCheckout = "lies outside the checkout; fix: name the record by its path from the repository root"
 
 // pathProblem answers whether entry names a file inside the checkout at root,
-// or what is wrong. A path under tmp/ is refused: no commit carries it.
-func pathProblem(root, entry string) string {
+// or what is wrong, in the words of fixes. A path under tmp/ is refused: no
+// commit carries it.
+func pathProblem(root, entry string, fixes pathFixes) string {
 	cleaned := path.Clean(entry)
 	if path.IsAbs(cleaned) {
 		return outsideCheckout
@@ -369,13 +419,12 @@ func pathProblem(root, entry string) string {
 	}
 	info, err := os.Stat(filepath.Join(root, filepath.FromSlash(cleaned)))
 	if err != nil {
-		return "resolves to no file of the checkout, no commit and no " + metaDecisions +
-			" section; fix: name the record that holds Thomas's words by its path from the repository root"
+		return fixes.missing
 	}
-	if info.IsDir() {
-		return "is a directory; fix: name the record that holds Thomas's words"
+	if !info.IsDir() {
+		return ""
 	}
-	return ""
+	return fixes.directory
 }
 
 // designHeaderPrefix starts every `// Design:` line of a header.

@@ -226,7 +226,13 @@ func TestTemplateFixValidatesCleanly(t *testing.T) {
 	}
 	designText := strings.Replace(string(raw), "| Status | skeleton |", "| Status | design |", 1)
 	designText = strings.Replace(designText, "| Updated | YYYY-MM-DD |", "| Updated | 2026-11-22 |", 1)
-	designText = strings.Replace(designText, "- `internal/...` - [producing fix]", "- `internal/le/hookruntime/systemtmp.go` - blank reader heredoc body", 1)
+	// The template names a directory, never a file, under ## Subsystems
+	// changed: the subsystems check refuses a file bullet from design on.
+	const subsystemPlaceholder = "- `internal/...` - [what the fix changes there]"
+	if !strings.Contains(designText, subsystemPlaceholder) {
+		t.Fatalf("TEMPLATE-FIX.md no longer holds the Subsystems changed placeholder %q", subsystemPlaceholder)
+	}
+	designText = strings.Replace(designText, subsystemPlaceholder, "- `internal/le/hookruntime` - blank reader heredoc body", 1)
 	errs, warns := validateSpecText(root, designText)
 	if len(errs) != 0 {
 		t.Fatalf("TEMPLATE-FIX.md in design status failed validateSpecText: %v", errs)

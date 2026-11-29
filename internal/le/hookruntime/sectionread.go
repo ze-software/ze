@@ -23,6 +23,7 @@ import (
 	"github.com/ze-software/ze/internal/le/doc/readrecord"
 	lepath "github.com/ze-software/ze/internal/le/le/path"
 	speccitation "github.com/ze-software/ze/internal/le/spec/citation"
+	specdesign "github.com/ze-software/ze/internal/le/spec/design"
 )
 
 // decisionsSectionName is the Design decisions heading as readrecord names a
@@ -168,32 +169,33 @@ func editedFilePages(ctx context, checkout documentCheckout, file string) ([]des
 	return pages, nil
 }
 
-// specDesignPages answers the pages a spec edit owes the Design decisions of,
-// from paths, the checkout-relative paths the spec names (specRepoPaths): each
-// `.md` path itself, and every page the `// Design:` header of each named code
-// file links (C-1: the header's pages only). A path the checkout does not hold
-// owes nothing, and a header naming a missing page owes nothing for it:
-// `./le doc consistency` reports that header, and the spec gate does not refuse
-// a spec for a file it does not edit. A header that cannot be read refuses.
-func specDesignPages(checkout documentCheckout, paths []string) ([]designPage, *verdict) {
+// specDesignPages answers the pages a spec edit owes the Design decisions of:
+// exactly the pages `./le spec design documents` derives for the spec
+// (specdesign.DerivedPages), and no others (ai/META-DECISIONS.md, "How agents
+// work": "that list is the whole reading the spec owes"). texts are the spec
+// as it stands and as the edit leaves it, each derived on its own, so an edit
+// owes the pages of the subsystems the spec declared as well as those it now
+// adds; an empty text (a spec not yet on disk) derives nothing. A page or a
+// source file the spec merely mentions, in Current Behavior or in prose, owes
+// nothing unless the derivation lists it. A derived page the checkout does not
+// hold owes nothing (unreadSections). A derivation that fails refuses: the
+// gate cannot name what it would leave unread.
+func specDesignPages(checkout documentCheckout, file string, texts ...string) ([]designPage, *verdict) {
 	var pages []designPage
-	for _, path := range paths {
-		if !insideRoot(path) {
+	for _, text := range texts {
+		if text == "" {
 			continue
 		}
-		if strings.HasSuffix(path, ".md") {
-			pages = appendDesignPage(pages, designPage{page: path})
-			continue
-		}
-		if !codeFile(path) {
-			continue
-		}
-		linked, err := speccitation.DeclaredDesignDocuments(checkout.root, path)
+		derived, err := specdesign.DerivedPages(checkout.root, file, text)
 		if err != nil {
-			return nil, unreadableHeader(checkout, path, err)
+			return nil, &verdict{2, "❌ BLOCKED: the design pages " + checkout.name(file) + " owes cannot be derived: " + err.Error() +
+				".\n  Why: a spec edit owes the Design decisions section of each page `./le spec design documents` derives for the spec,\n" +
+				"  and a gate that cannot derive them would let the edit through with those decisions unread.\n" +
+				"  Fix: repair what the error names, then check the derivation and retry:\n" +
+				"  ./le spec design documents " + checkout.name(file) + "\n  ai/rules/architecture.md"}
 		}
-		for _, page := range linked {
-			pages = appendDesignPage(pages, designPage{page: page, via: path})
+		for _, page := range derived {
+			pages = appendDesignPage(pages, designPage{page: page.Document})
 		}
 	}
 	return pages, nil

@@ -3,8 +3,10 @@
 // Related: check.go -- judges the spec's table against this derivation
 //
 // documents.go derives the rows a spec's ## Design documents owes: every
-// design page its files link and every decision row those pages carry
-// (spec-design-needs-owner-approval, AC-13).
+// design page the files of its subsystems, or the files it names, link
+// (spec-design-needs-owner-approval, AC-13), with every decision row those
+// pages carry, which the judge holds to a verdict, and lists the fact rows of
+// those pages, which the spec may cite and owes nothing.
 package specdesign
 
 import (
@@ -51,11 +53,22 @@ type owedDecision struct {
 	DerivedFrom []string `json:"derived-from"`
 }
 
+// availableFact is one fact row of a derived page. The spec owes it nothing:
+// it cites the facts its design relies on, as a Facts row, and the list says
+// which are there to cite and how far each was checked.
+type availableFact struct {
+	Document string `json:"document"`
+	Line     int    `json:"line"`
+	Fact     string `json:"fact"`
+	Status   string `json:"status"`
+}
+
 // derivation is the answer of `le spec design documents`.
 type derivation struct {
-	Spec      string         `json:"spec"`
-	Pages     []owedPage     `json:"pages"`
-	Decisions []owedDecision `json:"decisions"`
+	Spec      string          `json:"spec"`
+	Pages     []owedPage      `json:"pages"`
+	Decisions []owedDecision  `json:"decisions"`
+	Facts     []availableFact `json:"facts"`
 	// modified is the spec's own Files to Modify pages, which the check
 	// refuses as silent.
 	modified []string
@@ -78,14 +91,27 @@ func (d derivation) Text() string {
 		tb.Str("  ").Str(decision.Document).Str(", ").Str(decisionsSection).Str(", decision of ").
 			Str(decision.Date).Str(": \"").Str(decision.Decision).Str("\"\n")
 	}
+	if len(d.Facts) == 0 {
+		return tb.String()
+	}
+	tb.Str(strconv.Itoa(len(d.Facts))).Str(" facts of these pages are available to cite as a ").Str(factsSection).
+		Str(" row; none owes a verdict\n")
+	for _, fact := range d.Facts {
+		tb.Str("  ").Str(fact.Document).Str(", ").Str(factsSection).Str(": \"").Str(fact.Fact).Str("\" (").
+			Str(fact.Status).Str(")\n")
+	}
 	return tb.String()
 }
 
 // derive computes the rows spec owes, from the checkout at root: the system
-// door; for each source file of Files to Modify and Files to Create, every
-// page its `// Design:` header names, every architecture page the doc index
-// anchors to it, and the doors covering it; every design page the spec
-// modifies; then every decision row of those pages.
+// door; for each source file of the spec, every page its `// Design:` header
+// names, every architecture page the doc index anchors to it, and the doors
+// covering it; every design page the spec modifies; then every decision row
+// of those pages. The spec's source files are those Files to Modify and Files
+// to Create name, then the tracked source files under each directory
+// Subsystems changed declares, so one derivation serves both forms of spec. A
+// declared directory under which the checkout tracks no source file owes the
+// doors covering it and nothing else.
 func derive(root string, spec specFile) (derivation, error) {
 	doors, err := doorindex.Load(root)
 	if err != nil {
@@ -112,7 +138,20 @@ func derive(root string, spec specFile) (derivation, error) {
 		result.Pages = append(result.Pages, owedPage{Document: page, DerivedFrom: []string{why}})
 	}
 	add(doorindex.SystemDoor, "the door every change reads")
-	for _, file := range speccitation.SpecSourceFiles(spec.text) {
+	files := speccitation.SpecSourceFiles(spec.text)
+	subsystems, err := speccitation.SpecSubsystemSources(root, spec.text)
+	if err != nil {
+		return derivation{}, err
+	}
+	for _, subsystem := range subsystems {
+		if len(subsystem.Files) == 0 {
+			for _, door := range doors.Covering(subsystem.Directory) {
+				add(door, "the door covering "+subsystem.Directory+", a declared subsystem with no tracked source file")
+			}
+		}
+		files = append(files, subsystem.Files...)
+	}
+	for _, file := range files {
 		pages, err := speccitation.DeclaredDesignDocuments(root, file)
 		if err != nil {
 			return derivation{}, err
@@ -134,7 +173,7 @@ func derive(root string, spec specFile) (derivation, error) {
 			add(page, "a page this spec modifies")
 		}
 	}
-	if err := result.addDecisions(root); err != nil {
+	if err := result.addPageRows(root); err != nil {
 		return derivation{}, err
 	}
 	return result, nil
@@ -158,11 +197,11 @@ func designPage(page string) bool {
 	return true
 }
 
-// addDecisions reads every derived page once and adds a decision for each row
-// of its Design decisions section. A page the checkout does not hold is
-// marked Missing; one that cannot be read is an error, never a page with no
-// decision.
-func (d *derivation) addDecisions(root string) error {
+// addPageRows reads every derived page once and adds a decision for each row
+// of its Design decisions section and an available fact for each row of its
+// Facts section. A page the checkout does not hold is marked Missing; one
+// that cannot be read is an error, never a page with no decision.
+func (d *derivation) addPageRows(root string) error {
 	for position := range d.Pages {
 		page := d.Pages[position].Document
 		body, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(page))) //nolint:gosec // a checkout-relative page a header or the spec names
@@ -173,11 +212,15 @@ func (d *derivation) addDecisions(root string) error {
 		if err != nil {
 			return fmt.Errorf("read the design page %s: %w", page, err)
 		}
-		for _, row := range docconsistency.ParseDecisions(string(body)).Rows {
+		text := string(body)
+		for _, row := range docconsistency.ParseDecisions(text).Rows {
 			d.Decisions = append(d.Decisions, owedDecision{
 				Document: page, Line: row.Line, Decision: row.Decision, Date: row.Date,
 				DerivedFrom: d.Pages[position].DerivedFrom,
 			})
+		}
+		for _, row := range docconsistency.ParseFacts(text).Rows {
+			d.Facts = append(d.Facts, availableFact{Document: page, Line: row.Line, Fact: row.Fact, Status: row.Status})
 		}
 	}
 	return nil

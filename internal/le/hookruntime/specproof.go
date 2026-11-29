@@ -3,10 +3,14 @@
 package hookruntime
 
 import (
+	"errors"
+	"io/fs"
+	"os"
 	"path/filepath"
 	"strings"
 
 	archtier "github.com/ze-software/ze/internal/le/arch/tier"
+	speccitation "github.com/ze-software/ze/internal/le/spec/citation"
 	specstatus "github.com/ze-software/ze/internal/le/spec/status"
 )
 
@@ -20,6 +24,9 @@ const testdataDir = "testdata"
 
 // daemonProofProblem distinguishes the changed runtime population from tooling
 // and test-only edits. The proof may use any native functional test format.
+// The change is what the spec declares: the directories under its Subsystems
+// changed (declaredDaemonDirs), and the files an older spec names under Files
+// to Modify and Files to Create.
 func daemonProofProblem(root, text string) string {
 	status, err := specstatus.MetadataStatus(text)
 	if err != nil {
@@ -28,8 +35,11 @@ func daemonProofProblem(root, text string) string {
 	if status == specStatusSkeleton {
 		return ""
 	}
-	changed := markdownSection(text, "## Files to Modify") + "\n" + markdownSection(text, "## Files to Create")
-	var daemon []string
+	daemon, problem := declaredDaemonDirs(root, text)
+	if problem != "" {
+		return problem
+	}
+	changed := markdownSection(text, legacyFilesHeading) + "\n" + markdownSection(text, "## Files to Create")
 	for _, named := range specRepoPaths(root, changed) {
 		// A name under a regular file cannot exist, so it is classified by its
 		// spelling (checkoutRelativeBelowFile); a functional test below keeps
@@ -75,6 +85,80 @@ func daemonProofProblem(root, text string) string {
 	return daemonProofRefusal(daemon)
 }
 
+// declaredDaemonDirs answers the directories under `## Subsystems changed`
+// that hold daemon code, as the spec wrote them, or the refusal naming one it
+// could not judge. A spec in the new form names no file, so without this the
+// file loop of daemonProofProblem sees nothing and every such spec would pass
+// the proof gate unjudged.
+func declaredDaemonDirs(root, text string) ([]string, string) {
+	var daemon []string
+	for _, named := range speccitation.SpecSubsystemDirs(text) {
+		path, err := checkoutRelativeBelowFile(context{root: root, path: named})
+		if err != nil {
+			return nil, "Daemon-path proof cannot resolve declared subsystem " + named + ": " + err.Error()
+		}
+		holds, err := holdsDaemonCode(root, path)
+		if err != nil {
+			return nil, "Daemon-path proof cannot read declared subsystem " + named + ": " + err.Error()
+		}
+		if holds {
+			daemon = append(daemon, named)
+		}
+	}
+	return daemon, ""
+}
+
+// holdsDaemonCode reports whether the checkout-relative path a spec declares
+// holds daemon code. A directory has no extension, so sourceKind cannot judge
+// it: an exempt directory holds none, a directory that does not exist yet is a
+// planned package and owes proof as a planned file does, and an existing one
+// holds daemon code when any source file under it lies outside the exempt
+// population. The walk stops at the first such file and skips exempt subtrees,
+// so a declared `internal` is judged by its first daemon file and a declared
+// `docs/guide` by finding none. A path that names a file is judged as a file.
+func holdsDaemonCode(root, path string) (bool, error) {
+	if daemonProofExempt(path + "/") {
+		return false, nil
+	}
+	start := filepath.Join(root, filepath.FromSlash(path))
+	info, err := os.Stat(start)
+	if errors.Is(err, fs.ErrNotExist) {
+		return true, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if !info.IsDir() {
+		return sourceKind(path), nil
+	}
+	found := false
+	err = filepath.WalkDir(start, func(walked string, entry fs.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
+		}
+		relative, relErr := filepath.Rel(root, walked)
+		if relErr != nil {
+			return relErr
+		}
+		relative = filepath.ToSlash(relative)
+		if entry.IsDir() {
+			if daemonProofExempt(relative + "/") {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if daemonProofExempt(relative) {
+			return nil
+		}
+		if !sourceKind(relative) {
+			return nil
+		}
+		found = true
+		return filepath.SkipAll
+	})
+	return found, err
+}
+
 // daemonProofRefusal names each changed path the proof gate judged as daemon
 // code, as the spec wrote it, so the author sees which name drew the refusal.
 // A name is judged from the checkout root and never resolved as shorthand, so
@@ -86,7 +170,8 @@ func daemonProofRefusal(daemon []string) string {
 		"Why: a helper-only unit test does not prove the daemon path. " +
 		"Fix: add the real entry-point proof (a test/ .ci, .et or .wb file) to the test plan; " +
 		"or, where a name is shorthand for a file outside the daemon (bgp/run.go for internal/le/interoplab/bgp/run.go), " +
-		"write that file's full path from the repository root"
+		"write that file's full path from the repository root; " +
+		"or, where a declared subsystem is wider than the change, declare the narrower directory that holds it"
 }
 
 // functionalTestFormat selects native proof kinds, without granting that a raw

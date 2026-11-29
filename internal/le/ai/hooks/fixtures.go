@@ -30,9 +30,9 @@ import (
 )
 
 const (
-	fixtureSitesExpected       = 411
-	fixtureChecksExpected      = 572
-	fixtureUniqueNamesExpected = 572
+	fixtureSitesExpected       = 413
+	fixtureChecksExpected      = 574
+	fixtureUniqueNamesExpected = 574
 	fixtureCategoriesExpected  = 27
 )
 
@@ -97,11 +97,18 @@ var (
 	// tmp/spec-design/) and spec-ready (writeSpecReady refuses a subagent's
 	// ready move and an unapproved one). 408 sites are 411. No existing site
 	// changed. Sealed after the independent closure review of that spec.
+	// Re-sealed 2026-11-29 for the Subsystems changed rule: two validate-spec
+	// sites join, a spec declaring only `## Subsystems changed` accepted and one
+	// declaring neither it nor `## Files to Modify` refused (exit 2), each run
+	// through the hook by TestSubsystemsValidateSpecSitesMatchTheHook; and the
+	// design-gate-message-names-both-sections needle names the reworded
+	// design-evidence refusal, which says a declared directory names no
+	// producer. 411 sites are 413. No exit code changed.
 	fixtureSiteDigest = [sha256.Size]byte{
-		0xc5, 0x1a, 0x07, 0x52, 0x48, 0xde, 0xf9, 0x01,
-		0xa7, 0xb9, 0xb2, 0x8e, 0x45, 0x52, 0xfb, 0xcd,
-		0x5b, 0xa5, 0xd2, 0xe1, 0xea, 0x77, 0xee, 0x93,
-		0xab, 0x28, 0x1e, 0x37, 0x22, 0x24, 0x23, 0x92,
+		0x6d, 0x81, 0x86, 0x74, 0xe1, 0xae, 0xeb, 0xb1,
+		0x51, 0x87, 0x2f, 0x2e, 0x2a, 0x5d, 0x4b, 0xf6,
+		0xdd, 0x16, 0xc2, 0xef, 0x62, 0xb7, 0x90, 0xe3,
+		0x50, 0x65, 0xb4, 0xad, 0x84, 0x42, 0xf2, 0x3c,
 	}
 	// Re-sealed 2026-09-25 for the same spec, Phase 2: it hashes the site and
 	// category text above, which name the subject-first commands.
@@ -149,11 +156,15 @@ var (
 	// 5 owner-record, 4 spec-ready), and the design-ref allow tree also writes
 	// the page its header names. 553 fixtures are 572. Sealed after the
 	// independent closure review of that spec.
+	// Re-sealed 2026-11-29 for the Subsystems changed rule: the same two
+	// validate-spec sites as fixtureSiteDigest expand to two fixtures, every
+	// fixture after them moves two sites down, and the renamed design-gate
+	// needle is carried. 572 fixtures are 574.
 	fixtureCatalogDigest = [sha256.Size]byte{
-		0xd9, 0xbc, 0xc1, 0x8d, 0x57, 0xdd, 0x3e, 0x5a,
-		0x42, 0xfb, 0x05, 0xb2, 0xba, 0xcb, 0xf7, 0xf3,
-		0x75, 0xf6, 0xef, 0xab, 0x41, 0x28, 0x78, 0x48,
-		0x65, 0x34, 0x60, 0xd7, 0x57, 0x26, 0x87, 0x55,
+		0x6a, 0xe1, 0xb4, 0x25, 0x79, 0x14, 0x4c, 0x88,
+		0x80, 0xe1, 0x3d, 0x6b, 0x8b, 0xcc, 0x6b, 0x8c,
+		0xc6, 0x3e, 0xe6, 0xc8, 0x87, 0x8e, 0xd6, 0x59,
+		0x1f, 0x03, 0xf4, 0xf1, 0x68, 0xed, 0x6d, 0xf2,
 	}
 	// Re-sealed 2026-09-24 for spec-le-subject-first-command-tree:
 	// the design-ref producer moved from internal/le/consistency to
@@ -731,11 +742,25 @@ var (
 	// message. Pinned by TestClosedCitationEditPassesThePreWriteHook,
 	// TestFalseClosedCitationIsJudgedAsAnEdit and
 	// TestRelocatedAcceptsAClosedCitationOnlyWhenItIsTrue.
+	// Re-sealed 2026-11-29 for the Subsystems changed rule: validateSpecText
+	// (hookruntime/lifecycle.go) requires `## Subsystems changed` or, in an
+	// older spec, `## Files to Modify`; daemonProofProblem (specproof.go) judges
+	// each declared directory (declaredDaemonDirs, holdsDaemonCode);
+	// specmechanisms.Problem refuses a declaration that is empty, names a file
+	// or sits beside a file section (spec/mechanisms/subsystems.go); and
+	// specDoorReason and the design-evidence refusal name the declared
+	// directories. speccitation gains SubsystemsHeading and SpecSubsystemDirs.
+	// specDesignPages (hookruntime/sectionread.go) owes a spec edit the Design
+	// decisions of exactly the pages specdesign.DerivedPages derives for the
+	// spec on disk and as the edit leaves it, in place of every page and code
+	// header the spec text names; pinned by TestSpecDoorGateOwesOnlyTheDerivedPages.
+	// Pinned by specsubsystems_test.go, mechanisms/subsystems_test.go and
+	// TestSubsystemsValidateSpecSitesMatchTheHook.
 	hookSourcesDigest = [sha256.Size]byte{
-		0xfc, 0xd4, 0x75, 0x6e, 0xf9, 0x35, 0xc9, 0x4e,
-		0xc6, 0x0c, 0xa4, 0xb0, 0x5e, 0x67, 0xc6, 0x6b,
-		0x25, 0xea, 0x5f, 0x38, 0x49, 0x2a, 0xa8, 0x9a,
-		0xcc, 0x8d, 0x99, 0x19, 0x88, 0x82, 0xb1, 0x21,
+		0xeb, 0x73, 0x69, 0x38, 0x2f, 0x17, 0x3e, 0xf2,
+		0xa1, 0x81, 0xc1, 0x0e, 0x2e, 0x0a, 0x6a, 0x0b,
+		0x26, 0xd1, 0xc9, 0x4e, 0x45, 0xac, 0x89, 0x56,
+		0xbb, 0x6f, 0x59, 0x46, 0x47, 0x2d, 0xff, 0x2e,
 	}
 )
 
@@ -2252,6 +2277,7 @@ const (
 	weakenedActionsFile          = "internal/le/test/weakened/actions.go"
 	weakenedProposedFile         = "internal/le/test/weakened/proposed.go"
 	delegationHeading            = "Delegation:"
+	missingSectionNeedle         = "Missing required section: "
 	planningRule                 = "planning.md"
 	goSuffix                     = ".go"
 	governedPrefix               = "governed-"

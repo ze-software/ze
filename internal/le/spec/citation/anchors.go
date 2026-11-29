@@ -145,9 +145,13 @@ var sourceSuffixes = [...]string{
 	".go", ".ci", ".et", ".wb", ".yang", ".templ", ".json", ".yaml", ".yml", ".toml",
 }
 
-// AuditAnchors reads one spec and reports design documents that its named source
-// files declare or mention. A declared document changes the verdict. A mention
-// is advisory.
+// AuditAnchors reads one spec and reports design documents that its source
+// files declare or mention: the files its file sections name, and the tracked
+// source files under the directories its Subsystems changed section declares.
+// A document a named file declares changes the verdict. A mention is advisory,
+// and so is a document a file under a declared directory declares: such a
+// spec names no file, and the pages its change makes wrong are found when it
+// is implemented.
 func AuditAnchors(root, spec string) (AnchorReport, error) {
 	specPath := filepath.FromSlash(spec)
 	if !filepath.IsAbs(specPath) {
@@ -172,17 +176,32 @@ func AuditAnchors(root, spec string) (AnchorReport, error) {
 	}
 
 	text := string(body)
-	files := specSourceFiles(text)
-	owners := make(map[string][]string)
-	mentions := make(map[string][]string)
+	named := specSourceFiles(text)
+	subsystems, err := SpecSubsystemSources(root, text)
+	if err != nil {
+		return AnchorReport{}, err
+	}
+	files := slices.Clone(named)
+	for _, subsystem := range subsystems {
+		for _, file := range subsystem.Files {
+			if !slices.Contains(files, file) {
+				files = append(files, file)
+			}
+		}
+	}
+	findings := anchorFindings{owners: map[string][]string{}, subsystemOwners: map[string][]string{}, mentions: map[string][]string{}}
 	for _, source := range files {
 		declared, err := DeclaredDesignDocuments(root, source)
 		if err != nil {
 			return AnchorReport{}, err
 		}
+		unnamedOwners := findings.subsystemOwners
+		if slices.Contains(named, source) {
+			unnamedOwners = findings.owners
+		}
 		for _, owner := range declared {
 			if !strings.Contains(text, owner) {
-				owners[owner] = append(owners[owner], source)
+				unnamedOwners[owner] = append(unnamedOwners[owner], source)
 			}
 		}
 		for _, document := range index[source] {
@@ -192,10 +211,20 @@ func AuditAnchors(root, spec string) (AnchorReport, error) {
 			if strings.Contains(text, document) {
 				continue
 			}
-			mentions[document] = append(mentions[document], source)
+			findings.mentions[document] = append(findings.mentions[document], source)
 		}
 	}
-	return anchorReport(spec, files, owners, mentions), nil
+	return anchorReport(spec, files, findings), nil
+}
+
+// anchorFindings is what the audit found for each document, by the source
+// files that tie it to the spec: owners a named file declares, which change
+// the verdict, owners a file under a declared directory declares, and
+// mentions, which are advisory.
+type anchorFindings struct {
+	owners          map[string][]string
+	subsystemOwners map[string][]string
+	mentions        map[string][]string
 }
 
 // DeclaredDesignDocuments answers every design page the header of relative, a
@@ -227,7 +256,9 @@ func DeclaredDesignDocuments(root, relative string) ([]string, error) {
 // SpecSourceFiles answers the source files a spec's Files to Modify and Files
 // to Create bullets name, every source path of each bullet's path list
 // (BulletPaths), in the spec's order: the files whose headers link the design
-// pages the spec owes.
+// pages an older spec owes. A spec written from the current template names no
+// file; SpecSubsystemSources answers the files under the directories it
+// declares, and a reader of the pages a spec owes takes both.
 func SpecSourceFiles(text string) []string { return specSourceFiles(text) }
 
 // loadDocumentIndex answers which documents anchor each code path.
@@ -297,15 +328,27 @@ func isSourcePath(path string) bool {
 	return false
 }
 
-func anchorReport(spec string, files []string, owners, mentions map[string][]string) AnchorReport {
-	report := AnchorReport{Spec: spec, Files: files}
-	for _, document := range sortedDocuments(owners) {
-		report.Owners = append(report.Owners, AnchorFinding{Document: document, Sources: owners[document]})
+func anchorReport(spec string, files []string, findings anchorFindings) AnchorReport {
+	return AnchorReport{
+		Spec: spec, Files: files,
+		Owners:          sortedFindings(findings.owners),
+		SubsystemOwners: sortedFindings(findings.subsystemOwners),
+		Mentions:        sortedFindings(findings.mentions),
 	}
-	for _, document := range sortedDocuments(mentions) {
-		report.Mentions = append(report.Mentions, AnchorFinding{Document: document, Sources: mentions[document]})
+}
+
+// sortedFindings answers found as findings in document order. An empty map
+// answers nil, so an AnchorReport field with no finding encodes as JSON null,
+// as it always has.
+func sortedFindings(found map[string][]string) []AnchorFinding {
+	if len(found) == 0 {
+		return nil
 	}
-	return report
+	findings := make([]AnchorFinding, 0, len(found))
+	for _, document := range sortedDocuments(found) {
+		findings = append(findings, AnchorFinding{Document: document, Sources: found[document]})
+	}
+	return findings
 }
 
 func sortedDocuments(found map[string][]string) []string {

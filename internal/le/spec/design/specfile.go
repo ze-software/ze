@@ -1,5 +1,5 @@
 // Design: docs/contributing/spec-workflow.md -- the spec's Design documents and Design presentation sections
-// Related: documents.go -- the rows a spec owes, derived from its files
+// Related: documents.go -- the rows a spec owes, derived from its subsystems or files
 // Related: check.go -- the judgment of the table against them
 //
 // specfile.go reads one spec: its path, its stem, its sections and its Design
@@ -30,6 +30,10 @@ const (
 // decisionsSection is the Section cell of a row about a decision row: the
 // heading of the page's Design decisions section, without its #s.
 const decisionsSection = "Design decisions"
+
+// factsSection is the Section cell of a row about a fact row: the heading of
+// the page's Facts section, without its #s.
+const factsSection = "Facts"
 
 // documentsColumns are the Design documents table's columns, in order.
 var documentsColumns = []string{

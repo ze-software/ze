@@ -3,7 +3,7 @@
 // Package docconsistency is the `ze-consistency-check` gate: it reads the tree and
 // reports where the code and the documentation disagree with each other.
 //
-// Eight checks run over one walk of the tree:
+// Nine checks run over the tree:
 //
 //   - JSON struct tags are kebab-case, not snake_case or camelCase;
 //   - plugin.Response carries a Status* constant, not a string literal;
@@ -11,6 +11,8 @@
 //     and every `.md` page a header line names exists;
 //   - the `## Design decisions` section of each such page keeps the page
 //     format (decisions.go);
+//   - the `## Facts` section of each such page, and of every page under
+//     docs/architecture/, keeps the page format (facts.go);
 //   - a // Detail:, // Overview: or // Related: cross-reference resolves, and the
 //     file it names points back;
 //   - no source file passes 1000 lines;
@@ -55,7 +57,7 @@ type checker struct {
 	warnings int
 }
 
-// Check reads the tree at root and answers everything the eight checks found.
+// Check reads the tree at root and answers everything the nine checks found.
 // A finding's File is relative to root, so the answer does not change with the
 // working directory the caller happens to have.
 func Check(root string) Report {
@@ -65,7 +67,9 @@ func Check(root string) Report {
 	// of what a reader sees rather than an implementation detail.
 	c.checkJSONTags()
 	c.checkStatusConstants()
-	c.checkDesignDecisions(c.checkDesignRefs())
+	designPages := c.checkDesignRefs()
+	c.checkDesignDecisions(designPages)
+	c.checkFacts(designPages)
 	c.checkCrossRefs()
 	c.checkFileSizes()
 	c.checkPluginStructure()

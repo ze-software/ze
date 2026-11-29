@@ -39,11 +39,12 @@ func table() leaction.Area {
 		leaction.Action{
 			Verb:    verbAnchors,
 			Does:    "list",
-			Summary: "list design docs anchored to the spec's files",
-			Why:     "the design documents whose source anchors name a file the spec changes",
+			Summary: "list design docs anchored to the spec's subsystems or files",
+			Why: "the design documents whose source anchors name a file the spec names, or a tracked file under " +
+				"a directory its Subsystems changed section declares",
 			Parameters: []leaction.Parameter{{
 				Keyword: keywordSpec, Kind: leaction.KindSpec, Value: "bucket/spec-name.md",
-				Help: "the spec whose files are audited", Requirement: leaction.Required,
+				Help: "the spec whose subsystems or files are audited", Requirement: leaction.Required,
 			}},
 			AnswerArgs: answerAnchors,
 		},

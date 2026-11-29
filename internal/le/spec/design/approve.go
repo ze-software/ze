@@ -73,8 +73,10 @@ func parseDeparture(value string) (Departure, bool) {
 
 // names reports whether the departure is from decision row decision of page:
 // the row on that page, in its Design decisions section, whose statement
-// carries the decision, by the rule the check holds a table to
-// (coversDecision).
+// carries the decision. A departure quotes the row it departs from, since its
+// argument needs the row's words, so the quote names the decision; an agrees
+// row only cites its row, and the judge, not the tooling, matches that
+// citation.
 func (d Departure) names(page, decision string) bool {
 	if d.Page != page {
 		return false

@@ -986,6 +986,15 @@ func hookValidateSpec(ctx context, errOut io.Writer) int {
 	return 0
 }
 
+// legacyFilesHeading is the section a spec written before the Subsystems
+// changed rule names the files it changes in.
+const legacyFilesHeading = "## Files to Modify"
+
+// specHeadingPresent reports whether a line of text opens with heading.
+func specHeadingPresent(text, heading string) bool {
+	return regexp.MustCompile(`(?m)^` + regexp.QuoteMeta(heading)).MatchString(text)
+}
+
 func validateSpecText(root, text string) ([]string, []string) {
 	errors := make([]string, 0)
 	warnings := make([]string, 0)
@@ -1002,10 +1011,21 @@ func validateSpecText(root, text string) ([]string, []string) {
 	if !regexp.MustCompile(`(?m)^\| Updated \| *\d{4}-\d{2}-\d{2}`).MatchString(text) {
 		warnings = append(warnings, "Metadata: Updated field should have a date (YYYY-MM-DD)")
 	}
-	for _, section := range []string{"## Task", "## Required Reading", "## Current Behavior", "## Data Flow", "## Wiring Test", "## 🧪 TDD Test Plan", "### Unit Tests", "## Files to Modify", "## Implementation Steps", "## Checklist"} {
-		if !regexp.MustCompile(`(?m)^` + regexp.QuoteMeta(section)).MatchString(text) {
+	for _, section := range []string{"## Task", "## Required Reading", "## Current Behavior", "## Data Flow", "## Wiring Test", "## 🧪 TDD Test Plan", "### Unit Tests", "## Implementation Steps", "## Checklist"} {
+		if !specHeadingPresent(text, section) {
 			errors = append(errors, "Missing required section: "+section)
 		}
+	}
+	// A spec declares the directories it changes (ai/META-DECISIONS.md, "How
+	// agents work": "A spec does not name the files its implementation will
+	// change"). A spec written before that rule declared its files instead,
+	// and keeps them: no spec is rewritten, so its Files to Modify still
+	// satisfies this. specmechanisms.Problem refuses a spec carrying both.
+	if !specHeadingPresent(text, speccitation.SubsystemsHeading) && !specHeadingPresent(text, legacyFilesHeading) {
+		errors = append(errors, "Missing required section: "+speccitation.SubsystemsHeading+
+			" -- the spec declares no directory it changes. Why: the pages and doors a spec owes are derived from "+
+			"the directories it declares. Fix: add `"+speccitation.SubsystemsHeading+"` with one bullet per directory "+
+			"the change touches, the narrowest that holds it, as a backticked repository path followed by what changes there")
 	}
 	for _, section := range []string{"### Integration Checklist", "### Documentation Update Checklist"} {
 		if !strings.Contains(text, section) {

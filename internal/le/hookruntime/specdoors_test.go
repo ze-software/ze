@@ -125,6 +125,35 @@ func TestSpecDoorGateOwesTheDecisionsSection(t *testing.T) {
 	}
 }
 
+// TestSpecDoorGateOwesOnlyTheDerivedPages holds the spec gate to the pages
+// `./le spec design documents` derives (ai/META-DECISIONS.md, "How agents
+// work": "that list is the whole reading the spec owes").
+//
+// VALIDATES: a spec whose Current Behavior names a code file whose // Design:
+// header links a page with a Design decisions section, and whose change
+// declares nothing that derives that page, does not owe the page's section;
+// the same file named under Files to Modify does.
+// PREVENTS: the gate owing every page a spec mentions, the reading the rule
+// says is not owed, which taxed every spec edit with sections the design
+// judge never reads.
+//
+// MUTATION: (sectionread.go, "derived, err := specdesign.DerivedPages(checkout.root, file, text)", restoring the per-path header walk over specRepoPaths)
+// turns the read-only row red.
+func TestSpecDoorGateOwesOnlyTheDerivedPages(t *testing.T) {
+	root := t.TempDir()
+	writeDecisionsFixture(t, root)
+	readOnly := specEditPayload("Write", specFixturePath, "## Current Behavior\n\n- [ ] `"+decisionsCodeFile+"` - read\n")
+	if _, _, message := runHook(t, root, "pretool-writeedit", readOnly); strings.Contains(message, decisionsPage) {
+		t.Fatalf("a spec that only read %s owes %s, which its derivation does not list: %q", decisionsCodeFile, decisionsPage, message)
+	}
+	changed := specEditPayload("Write", specFixturePath, "## Current Behavior\n\n- [ ] `"+decisionsCodeFile+"` - read\n\n"+
+		"## Files to Modify\n- `"+decisionsCodeFile+"` - change\n")
+	code, _, message := runHook(t, root, "pretool-writeedit", changed)
+	if code != 2 || !strings.Contains(message, decisionsPage) || !strings.Contains(message, decisionsHeading) {
+		t.Fatalf("a spec changing %s did not owe %s (code %d): %q", decisionsCodeFile, decisionsPage, code, message)
+	}
+}
+
 // TestSpecRepoPathsTrimsAndDeduplicates pins the path extraction: punctuation
 // and `./` trimmed, a URL's host path and slashless words dropped, each path
 // once.

@@ -378,8 +378,10 @@ func renamedQuoteProblem(where, document, text, before, after string) string {
 }
 
 // addedRowProblem answers why a row the table gained is not a verdict on a
-// decision of Thomas's, or "": a row on a page's Design decisions section,
-// agrees or silent, whose statement carries a decision the derivation lists.
+// decision of Thomas's, or "": a row on the Design decisions section of a page
+// the derivation owes, agrees or silent. Which decision row of the page it
+// gives its verdict on is not matched here: the judge, whose approval of the
+// later text the carry owes, reads the section and checks the citation.
 func addedRowProblem(row tableRow, derived derivation) string {
 	where := "the added " + row.where()
 	if row.section != decisionsSection {
@@ -388,9 +390,9 @@ func addedRowProblem(row tableRow, derived derivation) string {
 	if !slices.Contains([]string{verdictAgrees, verdictSilent}, row.verdict) {
 		return where + " gives the verdict " + quoted(row.verdict) + ", and only an agrees or silent row is added without Thomas"
 	}
-	covers := slices.ContainsFunc(derived.Decisions, func(decision owedDecision) bool { return coversDecision(row, decision) })
-	if !covers {
-		return where + " quotes no decision that ./le spec design documents derives for this spec"
+	owed := slices.ContainsFunc(derived.Pages, func(page owedPage) bool { return page.Document == row.document })
+	if !owed {
+		return where + " is on " + row.document + ", a page ./le spec design documents does not derive for this spec"
 	}
 	return ""
 }

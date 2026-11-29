@@ -36,7 +36,11 @@ func answerDocuments(args leaction.Arguments) (any, int) {
 	if err != nil {
 		return nil, reportError(err)
 	}
-	return derived, 0
+	answer, err := documentsReads(root, spec, derived)
+	if err != nil {
+		return nil, reportError(err)
+	}
+	return answer, 0
 }
 
 // answerCheck is `le spec design check spec <path>`: exit 0 and "ready to

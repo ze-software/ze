@@ -1,6 +1,7 @@
 // Design: docs/architecture/README.md -- the page format: a decision row changes only with Thomas
 // Overview: decisions.go -- the section parser and the row judgment
 // Related: register.go -- registers judgeDecisionRows as a change-set check
+// Related: factschange.go -- the Facts change-set check, over the same carried sections
 //
 // decisionschange.go judges what a commit does to the Design decisions
 // sections of the pages it carries: a row it adds is judged as the tree check
@@ -76,17 +77,24 @@ type LostDecision struct {
 	Changed bool
 }
 
+// carriedSection is a page section the change-set checks read: the Design
+// decisions and the Facts sections.
+type carriedSection interface {
+	Present() bool
+}
+
 // pageSides is one carried page's section on both sides of the commit.
-type pageSides struct {
+type pageSides[S carriedSection] struct {
 	page          string
-	before, after DecisionsSection
+	before, after S
 }
 
 // carriedSections reads the section of every markdown page the commit
-// carries or removes, on both sides, and keeps the pages where either side
-// holds one. A read that fails is an error: the check could not judge.
-func carriedSections(change changecheck.Change) ([]pageSides, error) {
-	var sides []pageSides
+// carries or removes, on both sides, through parse, and keeps the pages where
+// either side holds one. A read that fails is an error: the check could not
+// judge.
+func carriedSections[S carriedSection](change changecheck.Change, parse func(string) S) ([]pageSides[S], error) {
+	var sides []pageSides[S]
 	for _, page := range slices.Concat(change.Paths, change.Removed) {
 		if !strings.HasSuffix(page, ".md") {
 			continue
@@ -102,48 +110,45 @@ func carriedSections(change changecheck.Change) ([]pageSides, error) {
 				return nil, err
 			}
 		}
-		side := pageSides{page: page, before: ParseDecisions(before), after: ParseDecisions(after)}
-		if !side.before.Present() && !side.after.Present() {
-			continue
+		side := pageSides[S]{page: page, before: parse(before), after: parse(after)}
+		if !side.before.Present() {
+			if !side.after.Present() {
+				continue
+			}
 		}
 		sides = append(sides, side)
 	}
 	return sides, nil
 }
 
-// compareRows answers the rows before holds that after does not (lost) and
-// the rows after holds that before does not (added), each row counted by its
-// identity, so a reordering loses and adds nothing.
-func compareRows(before, after DecisionsSection) (lost, added []DecisionRow) {
+// keyedRow is a section row with an identity: every cell, trimmed.
+type keyedRow interface {
+	key() string
+}
+
+// rowsMissingFrom answers the rows of rows that other does not hold, each row
+// counted by its identity, so a reordering answers nothing.
+func rowsMissingFrom[R keyedRow](rows, other []R) []R {
 	held := map[string]int{}
-	for _, row := range after.Rows {
+	for _, row := range other {
 		held[row.key()]++
 	}
-	for _, row := range before.Rows {
+	var missing []R
+	for _, row := range rows {
 		if held[row.key()] > 0 {
 			held[row.key()]--
 			continue
 		}
-		lost = append(lost, row)
+		missing = append(missing, row)
 	}
-	had := map[string]int{}
-	for _, row := range before.Rows {
-		had[row.key()]++
-	}
-	for _, row := range after.Rows {
-		if had[row.key()] > 0 {
-			had[row.key()]--
-			continue
-		}
-		added = append(added, row)
-	}
-	return lost, added
+	return missing
 }
 
 // lostDecisions answers the rows one page loses, each marked changed when an
 // added row carries its Date.
-func lostDecisions(side *pageSides) (lost []LostDecision, added []DecisionRow) {
-	lostRows, added := compareRows(side.before, side.after)
+func lostDecisions(side *pageSides[DecisionsSection]) (lost []LostDecision, added []DecisionRow) {
+	lostRows := rowsMissingFrom(side.before.Rows, side.after.Rows)
+	added = rowsMissingFrom(side.after.Rows, side.before.Rows)
 	for _, row := range lostRows {
 		changed := slices.ContainsFunc(added, func(candidate DecisionRow) bool { return candidate.Date == row.Date })
 		lost = append(lost, LostDecision{Page: side.page, Row: row, Changed: changed})
@@ -155,7 +160,7 @@ func lostDecisions(side *pageSides) (lost []LostDecision, added []DecisionRow) {
 // changes or removes, over every page it carries. The commit package writes
 // one Decision-changed: trailer per page it names.
 func LostDecisions(change changecheck.Change) ([]LostDecision, error) {
-	sides, err := carriedSections(change)
+	sides, err := carriedSections(change, ParseDecisions)
 	if err != nil {
 		return nil, err
 	}
@@ -173,14 +178,14 @@ func LostDecisions(change changecheck.Change) ([]LostDecision, error) {
 // changes or removes a row its parent holds without Thomas's admission:
 // change.OwnerWords from his terminal, or an approved departure.
 func judgeDecisionRows(change changecheck.Change) (string, error) {
-	sides, err := carriedSections(change)
+	sides, err := carriedSections(change, ParseDecisions)
 	if err != nil {
 		return "", err
 	}
 	var malformed, unadmitted []string
 	for i := range sides {
 		side := &sides[i]
-		for _, problem := range addedShapeProblems(side) {
+		for _, problem := range addedShapeProblems(side.before.Problems, side.after.Problems) {
 			malformed = append(malformed, side.page+": the section "+problem.Text)
 		}
 		lost, added := lostDecisions(side)
@@ -204,14 +209,15 @@ func judgeDecisionRows(change changecheck.Change) (string, error) {
 }
 
 // addedShapeProblems answers the shape problems the commit's side of a page
-// holds that its parent's side did not, each counted by its text.
-func addedShapeProblems(side *pageSides) []DecisionProblem {
+// holds (after) that its parent's side did not (before), each counted by its
+// text.
+func addedShapeProblems(before, after []SectionProblem) []SectionProblem {
 	had := map[string]int{}
-	for _, problem := range side.before.Problems {
+	for _, problem := range before {
 		had[problem.Text]++
 	}
-	var added []DecisionProblem
-	for _, problem := range side.after.Problems {
+	var added []SectionProblem
+	for _, problem := range after {
 		if had[problem.Text] > 0 {
 			had[problem.Text]--
 			continue

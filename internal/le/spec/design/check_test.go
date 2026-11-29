@@ -2,8 +2,8 @@
 // Design documents table and Design presentation fall short, and passes a
 // spec that owes nothing
 // (spec-design-needs-owner-approval, AC-14).
-// PREVENTS: a design presented to Thomas with a linked page or decision left
-// out, a verdict quoting words its page does not hold, or no judge.
+// PREVENTS: a design presented to Thomas with a linked page left out, a
+// verdict quoting words its page does not hold, or no judge.
 package specdesign_test
 
 import (
@@ -13,6 +13,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/ze-software/ze/internal/le/rfc"
 	specdesign "github.com/ze-software/ze/internal/le/spec/design"
 )
 
@@ -121,6 +122,116 @@ func cutBetween(text, from, to string) string {
 		return text
 	}
 	return text[:start] + text[end:]
+}
+
+// The fact fixture: the widget page with a Facts section of one verified and
+// one unverified fact, and a contract summary with one requirement line.
+const (
+	widgetVerifiedFact   = "The widget answers within one second"
+	widgetUnverifiedFact = "The surface caches every answer"
+	widgetFactsPageText  = widgetPageText + "\n## Facts\n\n| Fact | Source | Status | Date |\n|---|---|---|---|\n" +
+		"| " + widgetVerifiedFact + " | " + widgetRecord + " | verified: timed in widget_test.go | 2026-11-28 |\n" +
+		"| " + widgetUnverifiedFact + " | " + widgetRecord + " | unverified: a trace of the surface settles it | 2026-11-28 |\n"
+	contractSummary     = "rfc/short/onie-nos-interface.md"
+	contractRequirement = "[ONIE-NOS-INTERFACE-x-1] [MUST] The installer exits 0 on success"
+	contractSummaryText = "# ONIE NOS interface\n\n## Requirements\n\n- [ ] " + contractRequirement + "\n"
+)
+
+// withCitation is completeSpecText with one more Design documents row, before the
+// door's.
+func withCitation(row string) string {
+	doorRow := "| `" + widgetDoor + "` |"
+	return strings.Replace(completeSpecText, doorRow, row+doorRow, 1)
+}
+
+// factRowText is a Design documents row on the widget page's Facts section.
+func factRowText(statement, verdict string) string {
+	return "| `" + widgetPage + "` | Facts | relied on by the design | \"" + statement + "\" | " + verdict + " | The design rests on it |\n"
+}
+
+// contractRowText is a Design documents row on the contract summary.
+func contractRowText(statement, verdict string) string {
+	return "| `" + contractSummary + "` | Requirements | the installer | \"" + statement + "\" | " + verdict + " | Ze's installer obeys it |\n"
+}
+
+// checkWithJudge runs the check over text with a current judge approval of it.
+func checkWithJudge(t *testing.T, root, text string) (string, int) {
+	t.Helper()
+	writeJudgeRecord(t, root, text, "approve")
+	return runCheck(t, root, text)
+}
+
+// TestDesignCheckFactRows pins how a spec cites a fact. Method: over the
+// widget page with a Facts section, a spec citing no fact passes (a fact owes
+// no row), a spec quoting the verified fact whole with agrees passes, and an
+// unverified fact passes once ### Choices for Thomas quotes it; departs,
+// silent, a part of a Fact cell and an unverified fact left out of Choices
+// each exit 1 naming the problem.
+func TestDesignCheckFactRows(t *testing.T) {
+	root := widgetRoot(t)
+	writeTree(t, root, map[string]string{widgetPage: widgetFactsPageText})
+	quotedChoice := strings.Replace(withCitation(factRowText(widgetUnverifiedFact, "agrees")), "### Choices for Thomas\n\nNone.\n",
+		"### Choices for Thomas\n\nWhether the design may rest on this: "+widgetUnverifiedFact+". A trace of the surface settles it.\n", 1)
+	for name, text := range map[string]string{
+		"a spec citing no fact":                completeSpecText,
+		"the verified fact, whole, agreed":     withCitation(factRowText(widgetVerifiedFact, "agrees")),
+		"an unverified fact quoted in Choices": quotedChoice,
+	} {
+		t.Run(name, func(t *testing.T) {
+			text, code := checkWithJudge(t, root, text)
+			if code != 0 {
+				t.Fatalf("answered %d, want 0:\n%s", code, text)
+			}
+			requireContains(t, "the clean check", text, "ready to present")
+		})
+	}
+	for _, tc := range []struct {
+		name string
+		text string
+		want string
+	}{
+		{"a fact row that departs", withCitation(factRowText(widgetVerifiedFact, "departs")), "a fact row cannot depart"},
+		{"a silent fact row", withCitation(factRowText(widgetVerifiedFact, "silent")), "a fact row cannot be silent"},
+		{"a part of a Fact cell", withCitation(factRowText("The widget answers", "agrees")), "is not one Fact cell"},
+		{"an unverified fact left out of Choices", withCitation(factRowText(widgetUnverifiedFact, "agrees")), "does not quote it"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			text, code := checkWithJudge(t, root, tc.text)
+			if code != 1 {
+				t.Fatalf("answered %d, want 1:\n%s", code, text)
+			}
+			requireContains(t, "the check", text, tc.want, "run ./le spec design documents spec "+widgetSpec+" to list the owed rows")
+		})
+	}
+}
+
+// TestDesignCheckContractRows pins how a spec cites a contract requirement.
+// Method: a row on the summary quoting the checklist line from its id passes;
+// a quote with no id and a silent row each exit 1 naming the problem. The id
+// the refusal names is rfc.Prefix's, which the check's copy must match.
+func TestDesignCheckContractRows(t *testing.T) {
+	root := widgetRoot(t)
+	writeTree(t, root, map[string]string{contractSummary: contractSummaryText})
+	text, code := checkWithJudge(t, root, withCitation(contractRowText(contractRequirement, "agrees")))
+	if code != 0 {
+		t.Fatalf("the requirement quoted from its id answered %d, want 0:\n%s", code, text)
+	}
+	for _, tc := range []struct {
+		name string
+		text string
+		want string
+	}{
+		{"a quote with no id", withCitation(contractRowText("The installer exits 0 on success", "agrees")), "does not open with a requirement id [" + rfc.Prefix("onie-nos-interface") + "-"},
+		{"a silent contract row", withCitation(contractRowText(contractRequirement, "silent")), "a contract row cannot be silent"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			text, code := checkWithJudge(t, root, tc.text)
+			if code != 1 {
+				t.Fatalf("answered %d, want 1:\n%s", code, text)
+			}
+			requireContains(t, "the check", text, tc.want)
+		})
+	}
 }
 
 // requireRemoved removes path under root, which may not exist.

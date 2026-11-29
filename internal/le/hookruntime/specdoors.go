@@ -16,18 +16,18 @@ import (
 
 // specDoorReason is why a spec edit waits for the doors of the paths it names.
 const specDoorReason = "a spec's design is written against\n" +
-	"  the door of every subsystem it targets: each door covering a path the spec names (its Files to Modify\n" +
-	"  and Files to Create, or any other repository path in it, before or after this edit). A design written\n" +
-	"  before them drops the contracts they hold.\n"
+	"  the door of every subsystem it targets: each door covering a path the spec names (each directory under\n" +
+	"  its Subsystems changed, an older spec's Files to Modify and Files to Create, or any other repository path\n" +
+	"  in it, before or after this edit). A design written before them drops the contracts they hold.\n"
 
 // ze point: architecture/directives/read-the-design-doors-before-writing-a-spec
 // ze point: architecture/directives/read-the-design-decisions-a-files-design-page-records-before-editing-it
 // writeSpecDoorsRead refuses a Write, Edit or MultiEdit of a spec under plan/
 // (specpath.IsSpec) from a context with no record of reading ai/doors/system.md
 // and every door covering a repository path the spec names, each in full, or
-// with no current record of the `## Design decisions` section of each page the
-// spec names and of each page the `// Design:` header of a code file it names
-// links (specDesignPages), in
+// with no current record of the `## Design decisions` section of each page
+// `./le spec design documents` derives for the spec, and of no other page
+// (specDesignPages), in
 // the copies of the checkout the spec lies in (gatedCheckout), so a spec in a
 // worktree owes the worktree's doors. The
 // paths are read from the spec on disk and from the text the edit proposes, so
@@ -59,7 +59,15 @@ func writeSpecDoorsRead(ctx context) *verdict {
 			"\n  Why: the design-door gate reads the spec to name the doors of the subsystems it targets, and is fail-closed.\n  Fix: make the file readable, then retry.\n  ai/rules/architecture.md"}
 	}
 	paths := specRepoPaths(checkout.root, string(current)+"\n"+ctx.content)
-	pages, refusal := specDesignPages(checkout, paths)
+	// The derivation reads a whole spec, so it is given the text the edit
+	// leaves; an edit whose old_string the file lacks lands nothing, and its
+	// own text is derived in that text's place, which owes at least what the
+	// edit names.
+	proposed, applied := proposedSpec(ctx, string(current))
+	if !applied {
+		proposed = ctx.content
+	}
+	pages, refusal := specDesignPages(checkout, file, string(current), proposed)
 	if refusal != nil {
 		return refusal
 	}
