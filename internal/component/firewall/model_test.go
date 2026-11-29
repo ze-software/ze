@@ -512,7 +512,7 @@ func TestMarkBoundary(t *testing.T) {
 // returning an *opererr.Error with problem, why, and fix while accepting valid
 // static/timeout/dynamic/constant/interval/adjacent/top-of-space/RawIntervals sets.
 // PREVENTS: invalid set flags or CIDR elements passing verify and silently
-// dropping timeouts/prefix-lengths or failing only at kernel netlink flush.
+// dropping timeouts/prefix-lengths or failing only when the batch is sent to the kernel.
 func TestSetValidateFlagsAndElements(t *testing.T) {
 	const (
 		setBlocked   = "blocked"

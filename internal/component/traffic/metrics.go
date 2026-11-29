@@ -27,7 +27,7 @@ const (
 
 // statsGaugeSet holds the seven GaugeVec series shared by both qdisc-level and
 // class-level traffic control statistics. Raw cumulative kernel counters carry
-// the _total suffix as GaugeVecs because Linux tc counters reset on qdisc
+// the _total suffix as GaugeVecs because Linux traffic control counters reset on qdisc
 // replacement and wrap at uint32.
 type statsGaugeSet struct {
 	bytes      metrics.GaugeVec

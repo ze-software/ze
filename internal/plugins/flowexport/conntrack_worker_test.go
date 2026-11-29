@@ -141,7 +141,7 @@ func (b *flowSyncBuf) String() string {
 // SetupSampling succeeded.
 //
 // VALIDATES: spec-dropped-error-4-system-plugins AC-2, AC-3 (flowexport).
-// PREVENTS: conntrack dump-only degradation and tc sampling teardown failures
+// PREVENTS: conntrack dump-only degradation and tc sample filter removal failures
 // dropping below WARN with no report-bus visibility.
 func TestFlowExportDestroyListenerAndSamplingTeardownWarnAndRaise(t *testing.T) {
 	t.Run("conntrack-destroy-unavailable", func(t *testing.T) {

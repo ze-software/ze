@@ -2,7 +2,7 @@
 # kernel qdisc statistics when neither `traffic { control { } }` nor
 # `interface { }` is configured, and with `netdata { enabled false; }`?
 #
-# A unit test cannot boot a real `ze` daemon with netlink qdisc readback,
+# A unit test cannot boot a real `ze` daemon, read live kernel qdisc statistics,
 # dispatch `ze-traffic:show-traffic` over SSH (`ze cli -c`), and scrape live
 # `ze_traffic_qdisc_*` series from `/metrics` on Linux.
 #

@@ -2,10 +2,10 @@
 # interface draws no agent-address warning and counter export runs normally.
 #
 # Question: on the same multi-homed Linux veth topology as the routed case,
-# does the real Ze daemon recognize 127.0.0.1 as a loopback address through
-# netlink, stay silent with no agent-address warning across its full output,
+# does the daemon recognize 127.0.0.1 on the loopback interface in its
+# netlink replies, emit no agent-address warning across its full output,
 # and transmit a valid sFlow v5 counter datagram carrying 127.0.0.1? A unit
-# test uses a synthetic interface list and cannot prove live netlink loopback
+# test uses a synthetic interface list and cannot prove the daemon's live loopback
 # classification end to end.
 #
 # VALIDATES: sFlow v5 Section 4.3 ("In the case of a multi-homed agent, this

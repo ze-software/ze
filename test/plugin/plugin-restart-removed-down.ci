@@ -24,7 +24,7 @@
 #
 # How fib-vpp enters the down / no-process state deterministically:
 #   1. Boot cleanly with `vpp { enabled false; }`, `interface { backend vpp; }`,
-#      and `fib { vpp { enabled true; } }` (no VPP daemon or netlink needed).
+#      and `fib { vpp { enabled true; } }` (no VPP daemon or netlink socket needed).
 #   2. Reload adding `batch-size 128;` under `fib { vpp }`: valid YANG and
 #      accepted by fib-vpp's OnConfigVerify/OnConfigApply, so the running config
 #      tree commits it.

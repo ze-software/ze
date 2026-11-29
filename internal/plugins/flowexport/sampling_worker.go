@@ -19,7 +19,7 @@ type psampleReader interface {
 	Close() error
 }
 
-// Test seams for tc sampling setup/teardown and psample netlink reader.
+// Test seams for installing and removing the tc sample filter and reading psample netlink messages.
 var (
 	setupSamplingFn    = sampling.SetupSampling
 	removeSamplingFn   = sampling.RemoveSampling

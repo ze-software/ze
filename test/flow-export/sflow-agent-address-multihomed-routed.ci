@@ -2,11 +2,11 @@
 # interface draws a warning naming the address, its interface, the identity
 # risk and the loopback fix, and counter export still runs.
 #
-# Question: does the real Ze daemon reading real Linux veth interfaces through
-# netlink classify an agent-address held by one of two routed interfaces as
+# Question: does the real Ze daemon reading Linux veth interface data from
+# netlink replies classify an agent-address held by one of two routed interfaces as
 # multi-homed routed, emit the routed warning (not the absent or error branch),
 # and still transmit a valid sFlow v5 counter datagram? A unit test uses a
-# synthetic interface list and cannot prove live netlink interface-type
+# synthetic interface list and cannot prove live interface-type
 # classification or real daemon startup wiring.
 #
 # VALIDATES: sFlow v5 Section 4.3 ("In the case of a multi-homed agent, this
@@ -16,7 +16,7 @@
 #            multi-homed warning while the daemon exports a valid sFlow v5
 #            counter datagram for sfproof0 carrying 192.0.2.41.
 # PREVENTS:  the multi-homed routed classification collapsing into silent
-#            acceptance or the absent-address branch on Linux netlink, or the
+#            acceptance or the absent-address branch for a live Linux interface, or the
 #            SHOULD warning refusing the config.
 
 option=needs-linux:caps=net-admin

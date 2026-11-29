@@ -49,14 +49,14 @@ func resolveOSName(name string) string {
 }
 
 // classMeta holds the Ze-configured class names and default class name for one
-// OS interface so live netlink readback can label kernel handles with operator
+// OS interface so class readback can label kernel handles with operator
 // names.
 type classMeta struct {
 	names        map[uint32]string
 	defaultClass string
 }
 
-// readOnlyReader implements traffic.QdiscReader directly against netlink
+// readOnlyReader implements traffic.QdiscReader with netlink requests
 // without mutating state or touching snapshot persistence. Safe for concurrent
 // use.
 type readOnlyReader struct {
@@ -505,8 +505,8 @@ func isLinkVanishedErr(err error) bool {
 	return errors.Is(err, unix.ENOENT) || errors.Is(err, unix.ENODEV)
 }
 
-// extractQdiscStats converts kernel tc netlink statistics to traffic.QdiscStats.
-// Returns nil when netlink provided no statistics, keeping absent telemetry
+// extractQdiscStats converts kernel qdisc and class statistics to traffic.QdiscStats.
+// Returns nil when the netlink reply carries no statistics, keeping absent telemetry
 // distinct from real zero counters.
 func extractQdiscStats(s *netlink.ClassStatistics) *traffic.QdiscStats {
 	if s == nil {

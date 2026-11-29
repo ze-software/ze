@@ -116,8 +116,8 @@ TigerBeetle's VOPR simulator:
 
 ### Interface Faults (Linux netns)
 
-`iface-link-flap` and `iface-addr-remove` manipulate a Linux interface through
-netlink (link down/up cycles or address remove/restore). On a plain loopback run
+`iface-link-flap` and `iface-addr-remove` send netlink requests to bring a Linux interface
+down and back up or remove and restore an address. On a plain loopback run
 with no interface configured, both actions are no-ops. Inside a network
 namespace carrying a veth pair between Ze and the simulated peers, configure the
 target interface and peer source address on the command line:

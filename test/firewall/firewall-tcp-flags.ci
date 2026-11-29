@@ -4,7 +4,7 @@
 # QUESTION: does the full YANG schema -> parseFromBlock -> ValidateTables ->
 # lowerTCPFlagsMatch -> kernel nftables path accept `tcp-flags syn` (without
 # an explicit `protocol tcp`) and `tcp-flags syn,ack` and render `tcp flags`
-# in `nft list table`? A unit test checks the YANG pattern and netlink structs
+# in `nft list table`? A unit test checks the YANG pattern and nftables expressions
 # separately; only a daemon run against real nftables proves end-to-end wiring
 # and kernel expression acceptance.
 # VALIDATES: spec-firewall-dynamic-set-config-fidelity AC-4.

@@ -475,7 +475,7 @@ func createIP6GREIgnoreEncapLimit(t *testing.T, name string, local, remote netip
 
 // TestGetTunnelInfoKernelRoundTrip verifies real kernel readback through
 // iface.GetTunnelInfo for every modeled non-IPsec tunnel kind, including keyed
-// gretap (proving immunity to vendored netlink's parseGretapData IKey/OKey
+// gretap (proving immunity to the vendored netlink library's parseGretapData IKey/OKey
 // swap) and ip6gre with/without IP6_TNL_F_IGN_ENCAP_LIMIT, plus rejection of a
 // non-tunnel dummy device.
 //

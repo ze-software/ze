@@ -130,7 +130,7 @@ func TestFIBKernelDriftNextHopMismatch(t *testing.T) {
 }
 
 // VALIDATES: checkDrift returns StatusError when backend.listZeRoutes returns an error.
-// PREVENTS: netlink listing failures being hidden as clean FIB state.
+// PREVENTS: netlink dump failures being hidden as clean FIB state.
 func TestFIBKernelDriftBackendError(t *testing.T) {
 	b := &driftRouteBackend{listErr: errors.New("netlink dump failed")}
 	f := newFIBKernel(b)

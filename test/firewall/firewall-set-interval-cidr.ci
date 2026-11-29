@@ -4,7 +4,7 @@
 # QUESTION: does the full YANG -> parseSet -> Set.Validate -> lowerSet ->
 # kernel nftables apply path program `192.0.2.0/24`, `198.51.100.1`, and
 # `2001:db8::/32` as interval set elements visible in `nft list table`? A unit
-# test only checks netlink structs in memory; only kernel nftables confirms
+# test only checks the set elements in memory; only kernel nftables confirms
 # half-open IntervalEnd marshaling and CIDR display.
 # VALIDATES: spec-firewall-dynamic-set-config-fidelity AC-1.
 # PREVENTS: encodeSetElementKey silently stripping CIDR prefix lengths so

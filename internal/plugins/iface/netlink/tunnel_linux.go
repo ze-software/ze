@@ -381,7 +381,7 @@ func resolveLocalInterface(name string) (uint32, error) {
 
 // GetTunnelInfo reads live encapsulation parameters for a non-IPsec tunnel
 // netdev via rtnetlink. For GRE/GRETap it reads OFlags directly (avoiding the
-// vendored netlink parseGretapData IKey/OKey swap) and inspects Remote before
+// vendored netlink library's parseGretapData IKey/OKey swap) and inspects Remote before
 // Local to determine outer address family (avoiding Local.To4() == nil when
 // local-interface is used). For IPv6 GRE it issues one RTM_GETLINK to read
 // IFLA_GRE_FLAGS so IPv6EncapLimit reflects IP6_TNL_F_IGN_ENCAP_LIMIT exactly.
@@ -472,7 +472,7 @@ func (b *netlinkBackend) GetTunnelInfo(name string) (iface.TunnelInfo, error) {
 	}
 }
 
-// netIPToAddr converts an optional net.IP from netlink into an unmapped
+// netIPToAddr converts an optional net.IP from a netlink reply into an unmapped
 // netip.Addr. An empty slice represents an omitted endpoint attribute; a
 // non-empty slice that is neither 4 nor 16 bytes is refused as an error.
 func netIPToAddr(ip net.IP) (netip.Addr, error) {
@@ -486,7 +486,7 @@ func netIPToAddr(ip net.IP) (netip.Addr, error) {
 	return addr.Unmap(), nil
 }
 
-// tunnelEndpointAddrs decodes a tunnel's local and remote netlink IP slices.
+// tunnelEndpointAddrs decodes the local and remote IP slices in a tunnel's netlink reply.
 func tunnelEndpointAddrs(localIP, remoteIP net.IP) (local, remote netip.Addr, err error) {
 	local, err = netIPToAddr(localIP)
 	if err != nil {

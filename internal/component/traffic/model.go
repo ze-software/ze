@@ -247,7 +247,7 @@ func (p Policer) Validate() error {
 
 // QdiscStats holds live runtime counters and queue depth for a qdisc or class.
 // A nil *QdiscStats means the backend does not report queue statistics (for
-// example VPP or a kernel qdisc with nil netlink statistics), distinct from
+// example VPP or a kernel qdisc whose netlink reply carries no statistics), distinct from
 // real zero counters.
 type QdiscStats struct {
 	Bytes      uint64
@@ -266,7 +266,7 @@ type QdiscStats struct {
 type Qdisc struct {
 	Type         QdiscType
 	Kind         string // raw kernel qdisc kind (e.g., "fq_codel", "noqueue"); empty when built from config
-	Handle       string // formatted tc handle (e.g., "1:0")
+	Handle       string // formatted qdisc handle (e.g., "1:0")
 	RateBps      uint64 // root TBF rate in bits/s; zero means absent
 	DefaultClass string // name of the default class
 	Classes      []TrafficClass
@@ -285,7 +285,7 @@ func (q Qdisc) KindName() string {
 // TrafficClass represents one class within a classful qdisc.
 type TrafficClass struct {
 	Name     string
-	Handle   string // formatted tc handle (e.g., "1:1")
+	Handle   string // formatted class handle (e.g., "1:1")
 	Rate     uint64 // guaranteed rate in bps
 	Ceil     uint64 // maximum rate in bps (>= Rate)
 	Priority uint8  // scheduling priority (lower = higher priority)

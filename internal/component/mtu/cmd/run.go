@@ -342,7 +342,7 @@ func listTunnelSnapshot() (tunnelSnapshot, error) {
 	return snap, nil
 }
 
-// isDormantKernelFallbackTunnel reports whether a netlink tunnel link is one
+// isDormantKernelFallbackTunnel reports whether a tunnel reported by the kernel is one
 // of the Linux kernel's auto-created dormant fallback devices (tunl0, sit0,
 // gre0, gretap0, ip6tnl0, ip6gre0) that exist in every network namespace when
 // those tunnel modules are loaded: admin-down, no local or remote endpoint,

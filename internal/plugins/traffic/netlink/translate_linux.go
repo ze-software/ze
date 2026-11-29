@@ -402,7 +402,7 @@ func raiseQdiscType(q netlink.Qdisc) traffic.QdiscType {
 	return 0
 }
 
-// formatTCHandle formats a 32-bit tc handle as lowercase "<major>:<minor>" hex.
+// formatTCHandle formats a 32-bit traffic control handle as lowercase "<major>:<minor>" hex.
 func formatTCHandle(h uint32) string {
 	var buf [16]byte
 	b := strconv.AppendUint(buf[:0], uint64(h>>16), 16)

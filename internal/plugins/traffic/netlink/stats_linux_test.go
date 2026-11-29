@@ -129,7 +129,7 @@ func TestNetlinkListQdiscsStatsClassesAndKind(t *testing.T) {
 			t.Fatalf("lo qdisc = %+v, want Type=0 Kind=noqueue (never htb)", lo.Qdisc)
 		}
 		if lo.Qdisc.Stats != nil {
-			t.Fatalf("lo Stats = %+v, want nil when netlink Statistics is nil", lo.Qdisc.Stats)
+			t.Fatalf("lo Stats = %+v, want nil when the kernel supplies no qdisc statistics", lo.Qdisc.Stats)
 		}
 
 		pfifo, err := b.ListQdiscs("eth1")
@@ -380,12 +380,12 @@ func TestNetlinkListQdiscsStatsClassesAndKind(t *testing.T) {
 	})
 }
 
-// VALIDATES: spec-traffic-qdisc-stats AC-7 (and Assumption A-1) -- real Linux
-// kernel netlink QdiscList and ClassList populate live non-zero Bytes and
+// VALIDATES: spec-traffic-qdisc-stats AC-7 (and Assumption A-1) -- on Linux,
+// the netlink library's QdiscList and ClassList populate live non-zero Bytes and
 // Packets counters on both the HTB root qdisc and matched control class when
 // real UDP traffic traverses a veth pair, and ListAllQdiscs returns both
 // shaped and default-qdisc interfaces.
-// PREVENTS: a netlink decoding mismatch or silent statistics omission that
+// PREVENTS: a misdecoded netlink reply or silent statistics omission that
 // passes fakeTCOps unit tests while reporting nil or zero on a real kernel.
 func TestNetlinkIntegration_QdiscAndClassLiveStats(t *testing.T) {
 	if !userns.Enter(t) {

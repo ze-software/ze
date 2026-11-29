@@ -381,7 +381,7 @@ func (b *toggleMonitorEmitBus) Subscribe(_, _ string, _ func(any)) func() {
 // the latch after a successful emit.
 //
 // VALIDATES: AC-4 -- netlink monitor emit and marshal failure reporting.
-// PREVENTS: silently dropping netlink interface events at Debug or flooding logs
+// PREVENTS: silently dropping netlink notifications for interface changes at Debug or flooding logs
 // during a link flap burst.
 func TestMonitorEmitReportsFailuresRateLimitedAndResetsOnRecovery(t *testing.T) {
 	if diagnostic.Lookup(codeDoctorIfaceNetlinkMonitorEmit) == nil {
