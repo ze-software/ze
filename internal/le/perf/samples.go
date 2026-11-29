@@ -43,10 +43,14 @@ const (
 	samplesModeRecord = "record"
 	samplesModeReport = "report"
 
-	samplesRecordHost      = "darwin"
-	samplesHistoryRelPath  = "test/perf/history/samples.ndjson"
-	samplesCheckBenchtime  = "300x"
-	samplesRecordBenchtime = "250ms"
+	samplesRecordHost     = "darwin"
+	samplesHistoryRelPath = "test/perf/history/samples.ndjson"
+	samplesCheckBenchtime = "300x"
+	// Count-based benchtime keeps recording fast and bounded:
+	// BenchmarkCheckPrefixLimitsOffered caps at 1,000,000 offered prefixes and
+	// BenchmarkForwardDirect sizes recentUpdateCache(b.N + 100), so a time-based
+	// benchtime can overrun both limits on fast CPUs.
+	samplesRecordBenchtime = "5000x"
 	samplesRecordCount     = 6
 )
 
