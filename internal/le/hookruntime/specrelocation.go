@@ -36,12 +36,13 @@ type relocationState struct {
 	only bool
 }
 
-// relocated answers whether the write of this call only re-files specs, and
-// the metadata rows it rewrote, one a line: the only prose such a write adds.
-// The gates that judge a design ask it and stand aside for a relocation,
-// because a relocation edits no design: the text they would refuse is text
-// the spec already held. A context built without newContext holds no call
-// state, so the judgment is made for each asker.
+// relocated answers whether the write of this call only re-files specs, only
+// adds a spec's Subsystem row, or both, and the metadata rows it rewrote or
+// added, one a line: the only prose such a write adds. The gates that judge a
+// design ask it and stand aside for such a write, because it edits no design:
+// the text they would refuse is text the spec already held. A gate that judges
+// the prose a write adds judges those rows. A context built without newContext
+// holds no call state, so the judgment is made for each asker.
 func (ctx context) relocated() (rows string, only bool) {
 	if ctx.call == nil {
 		return writeRelocation(ctx)
@@ -60,6 +61,10 @@ func (ctx context) relocated() (rows string, only bool) {
 // bucket, where the Priority and Release reason rows may change too
 // (specstatus.Relocated). A cited spec is filed where the write says when the
 // checkout holds a file there, or when it is the spec this write creates.
+// A spec whose base holds no Subsystem row may gain one in its metadata table
+// (specstatus.SubsystemAdded): the text without that row must be the base
+// itself, or a relocation of it, as the commit gate reads the same write
+// (internal/le/commit, specTextUnedited), and the row joins the rows answered.
 // Every case the rule does not name answers false, and each gate then judges
 // the write as it judges any other.
 func writeRelocation(ctx context) (rows string, only bool) {
@@ -85,7 +90,42 @@ func writeRelocation(ctx context) (rows string, only bool) {
 	if !applied {
 		return "", false
 	}
-	return judgeRelocation(checkout.root, file, before, proposed, moves)
+	if !specpath.IsSpec(file) {
+		return judgeRelocation(checkout.root, file, before, proposed, moves)
+	}
+	unrowed, added := specstatus.SubsystemAdded(before, proposed)
+	if !added {
+		return judgeRelocation(checkout.root, file, before, proposed, moves)
+	}
+	row := subsystemRow(proposed, unrowed)
+	// A spec that only gains its Subsystem row adds no design: the row names
+	// the component the homepage countdown counts it in.
+	if !moves {
+		if unrowed == before {
+			return row, true
+		}
+	}
+	rows, only = judgeRelocation(checkout.root, file, before, unrowed, moves)
+	if !only {
+		return "", false
+	}
+	if rows == "" {
+		return row, true
+	}
+	return rows + "\n" + row, true
+}
+
+// subsystemRow answers the line of proposed that unrowed lacks: the Subsystem
+// row specstatus.SubsystemAdded removed, the one line it removes, so unrowed
+// holds every other line of proposed in order.
+func subsystemRow(proposed, unrowed string) string {
+	lines := strings.Split(proposed, "\n")
+	for index, line := range strings.Split(unrowed, "\n") {
+		if lines[index] != line {
+			return lines[index]
+		}
+	}
+	return lines[len(lines)-1]
 }
 
 // landedRelocation judges a spec write after it landed, for the post-write

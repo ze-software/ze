@@ -135,7 +135,8 @@ func (r sourceRead) validRange() bool {
 // removes it. A path absent from the checkout is judged only where the proposed
 // text cites it: an edit that drops or corrects a stale citation has nothing to
 // read, and every path the edit keeps or adds meets the proposed text's rule. A
-// genuinely absent Files to Create path is new, and an absent Current Behavior
+// genuinely absent path the proposed Files to Create names is new, in that
+// section and wherever else the spec cites it (createdPaths), and an absent Current Behavior
 // or Files to Modify path whose last commit in git history deleted it is gone: a
 // spec whose own work removed a producer it names has nothing left to read.
 // Every other lookup error refuses, including a path git never held.
@@ -149,15 +150,23 @@ func (r sourceRead) validRange() bool {
 // Ambiguity is judged only where the proposed text cites the name, as an
 // absent path is: the current text's ambiguous name names no producer, so the
 // edit that replaces it with the full path, or drops it, has nothing to read
-// for it and is never refused by the citation it repairs. A name the edit keeps
-// or adds still refuses, untouched lines included, so no later edit lands
-// while the spec cites a producer nobody can tell apart.
+// for it and is never refused by the citation it repairs. A name the edit adds,
+// or writes on a line it changes, refuses. A name the edit keeps on lines it
+// leaves unchanged refuses too, so no unrelated edit lands while the spec cites
+// a producer nobody can tell apart, unless the edit removes a line citing an
+// ambiguous name: such an edit repairs one citation, and a spec citing several
+// is repaired one edit at a time (changedLines).
 //
 // A name under a regular file of the checkout, such as the GitHub check name
 // ze/release-evidence-v1 under the root-level ze launcher, names nothing that
 // can exist, so it is judged as written by the same rules
 // (checkoutRelativeBelowFile).
 func designSubjects(ctx context, repository *os.Root, current, proposed string) ([]string, error) {
+	created := createdPaths(ctx, proposed)
+	added, removed := changedLines(current, proposed)
+	addedNames := specRepoPaths(ctx.root, added)
+	removedNames := specRepoPaths(ctx.root, removed)
+	var ambiguousBefore []string
 	var subjects []string
 	for _, source := range []struct {
 		text     string
@@ -196,7 +205,16 @@ func designSubjects(ctx context, repository *os.Root, current, proposed string) 
 					if len(matches) > 1 {
 						// The proposed pass judges every ambiguous name the edit keeps or adds.
 						if !source.proposed {
+							ambiguousBefore = append(ambiguousBefore, named)
 							continue
+						}
+						// A name only on lines the edit leaves unchanged stands aside
+						// for an edit that repairs another ambiguous citation, so the
+						// citations are repaired one edit at a time.
+						if !slices.Contains(addedNames, named) {
+							if slices.ContainsFunc(ambiguousBefore, func(repaired string) bool { return slices.Contains(removedNames, repaired) }) {
+								continue
+							}
 						}
 						return nil, fmt.Errorf("%s: package-relative producer is ambiguous, it matches %s; write the full path", named, strings.Join(matches, ", "))
 					}
@@ -211,7 +229,9 @@ func designSubjects(ctx context, repository *os.Root, current, proposed string) 
 					if !source.proposed {
 						continue
 					}
-					if heading == "## Files to Create" {
+					// A path the proposed text declares it creates is new
+					// wherever the spec cites it, Current Behavior included.
+					if slices.Contains(created, path) {
 						continue
 					}
 					deleted, lookup := deletedInHistory(ctx.root, path)
@@ -233,6 +253,51 @@ func designSubjects(ctx context, repository *os.Root, current, proposed string) 
 		}
 	}
 	return subjects, nil
+}
+
+// changedLines answers the lines of proposed that current does not hold
+// (added) and the lines of current that proposed does not hold (removed), each
+// joined one a line. A line moved but unchanged is in neither.
+func changedLines(current, proposed string) (added, removed string) {
+	before := strings.Split(current, "\n")
+	after := strings.Split(proposed, "\n")
+	held := make(map[string]bool, len(before))
+	for _, line := range before {
+		held[line] = true
+	}
+	kept := make(map[string]bool, len(after))
+	var addedLines []string
+	for _, line := range after {
+		kept[line] = true
+		if !held[line] {
+			addedLines = append(addedLines, line)
+		}
+	}
+	var removedLines []string
+	for _, line := range before {
+		if !kept[line] {
+			removedLines = append(removedLines, line)
+		}
+	}
+	return strings.Join(addedLines, "\n"), strings.Join(removedLines, "\n")
+}
+
+// createdPaths answers the checkout-relative paths the Files to Create section
+// of proposed names, resolved as designSubjects resolves every cited name. A
+// name that does not resolve is left out: designSubjects refuses it when it
+// reads that section.
+func createdPaths(ctx context, proposed string) []string {
+	var created []string
+	for _, named := range specRepoPaths(ctx.root, markdownSection(proposed, "## Files to Create")) {
+		subject := ctx
+		subject.path = named
+		path, err := checkoutRelativeBelowFile(subject)
+		if err != nil {
+			continue
+		}
+		created = append(created, path)
+	}
+	return created
 }
 
 // resolvesToDirectory answers whether the path a spec names, with symlinks
@@ -426,7 +491,7 @@ func designEvidenceProblem(ctx context, checkout documentCheckout) *verdict {
 	subjects, err := designSubjects(inCheckout(ctx, checkout), repository, string(current), proposed)
 	if err != nil {
 		return &verdict{2, "❌ BLOCKED: cannot establish design source subjects: " + err.Error() +
-			"\n  Make each existing producer readable inside this checkout, then read it in this context and retry. Only genuinely new Files to Create paths, Current Behavior or Files to Modify paths whose last commit deleted them, and paths the edit stops citing, may be absent. A package-relative name (reactor/x.go) is matched against tracked files and must name one; write the full path when it matches several, and an edit that replaces it with the full path is accepted.\n  ai/rules/evidence.md"}
+			"\n  Make each existing producer readable inside this checkout, then read it in this context and retry. Only genuinely new Files to Create paths, Current Behavior or Files to Modify paths whose last commit deleted them, and paths the edit stops citing, may be absent. A package-relative name (reactor/x.go) is matched against tracked files and must name one; write the full path when it matches several. An edit that replaces one ambiguous citation with its full path is accepted while the others stay on lines it does not change.\n  ai/rules/evidence.md"}
 	}
 	reads := currentSourceReads(ctx, checkout, repository)
 	if len(subjects) == 0 && len(reads) != 0 {

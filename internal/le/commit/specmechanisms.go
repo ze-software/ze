@@ -72,7 +72,8 @@ func specMechanismsRefusal(root string, paths, removed []string, selection hunks
 // with no edit of its design: HEAD's text at path, or a removed spec's HEAD
 // text with its stem replaced by path's stem, or either of them with nothing
 // changed but where specs are filed (specstatus.Relocated, the rule the write
-// hooks ask too). A removed spec of the same file name is the spec moving
+// hooks ask too), each also with one Subsystem row added to its metadata
+// table (specstatus.SubsystemAdded). A removed spec of the same file name is the spec moving
 // between buckets, whose Priority and Release reason rows may change with it.
 // A cited spec is filed at a path this commit carries, or at one HEAD holds
 // and this commit does not remove. A closed citation replaces a path when
@@ -90,7 +91,13 @@ func specTextUnedited(root, head, path, text string, paths, removed []string, si
 	filed := specFiled(paths, removed, sides)
 	closed := specClosed(root, head, paths, sides)
 	if present {
-		if _, only := specstatus.Relocated(before, text, path, false, filed, closed); only {
+		// A spec that only gains its Subsystem row adds no design: the row
+		// names the component the homepage countdown counts it in.
+		unrowed, added := specstatus.SubsystemAdded(before, text)
+		if added && unrowed == before {
+			return true, ""
+		}
+		if _, only := specstatus.Relocated(before, unrowed, path, false, filed, closed); only {
 			return true, ""
 		}
 	}
@@ -113,7 +120,10 @@ func specTextUnedited(root, head, path, text string, paths, removed []string, si
 		if filepath.Base(source) != filepath.Base(path) {
 			continue
 		}
-		if _, only := specstatus.Relocated(old, text, path, true, filed, closed); only {
+		// A move may add the Subsystem row too, so the moved text is judged
+		// without the row it gained.
+		unrowed, _ := specstatus.SubsystemAdded(old, text)
+		if _, only := specstatus.Relocated(old, unrowed, path, true, filed, closed); only {
 			return true, ""
 		}
 	}

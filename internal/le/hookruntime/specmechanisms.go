@@ -32,9 +32,10 @@ const (
 // so a spec in a worktree is judged against the worktree's tree, never
 // skipped. An untouched spec is never judged; an Edit whose old_string
 // the file does not hold changes nothing and passes to the tool's own failure.
-// A write that only re-files specs (ctx.relocated) is not judged either: the
-// sections it lacks are sections the spec lacked before the move, as the
-// commit gate reads the same move (internal/le/commit, specTextUnedited).
+// A write that only re-files specs or adds the Subsystem row (ctx.relocated)
+// is not judged either: the sections it lacks are sections the spec lacked
+// before, as the commit gate reads the same write (internal/le/commit,
+// specTextUnedited).
 func writeSpecMechanisms(ctx context) *verdict {
 	if !oneOf(ctx.tool, toolWrite, toolEdit, toolMultiEdit) {
 		return nil

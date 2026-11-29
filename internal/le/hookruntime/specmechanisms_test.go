@@ -40,6 +40,12 @@ func TestSpecMechanismsGateJudgesTheEditedContent(t *testing.T) {
 		{"edit-promotes-skeleton-to-design", specFixturePath, skeleton, "Edit", map[string]any{"old_string": "| Status | skeleton |", "new_string": "| Status | design |"}, true},
 		{"edit-adds-the-section", specFixturePath, mechanismsDesignSpec, "Edit", map[string]any{"old_string": "## Data Flow", "new_string": mechanismsSection + "## Data Flow"}, false},
 		{"edit-of-old-spec-owes-the-section", specFixturePath, mechanismsDesignSpec, "Edit", map[string]any{"old_string": "nothing", "new_string": "something"}, true},
+		{"edit-adds-only-the-subsystem-row", specFixturePath, mechanismsDesignSpec, "Edit", map[string]any{"old_string": "| Status | design |\n", "new_string": "| Status | design |\n| Subsystem | bgp |\n"}, false},
+		{"edit-adds-the-subsystem-row-and-prose", specFixturePath, mechanismsDesignSpec, "MultiEdit", map[string]any{"edits": []any{
+			map[string]any{"old_string": "| Status | design |\n", "new_string": "| Status | design |\n| Subsystem | bgp |\n"},
+			map[string]any{"old_string": "nothing", "new_string": "something"},
+		}}, true},
+		{"edit-adds-a-subsystem-row-outside-the-header", specFixturePath, mechanismsDesignSpec, "Edit", map[string]any{"old_string": "nothing\n", "new_string": "nothing\n\n| Subsystem | bgp |\n"}, true},
 		{"edit-old-string-absent", specFixturePath, mechanismsDesignSpec, "Edit", map[string]any{"old_string": "absent", "new_string": "x"}, false},
 		{"multiedit-adds-row-and-status", specFixturePath, skeleton, "MultiEdit", map[string]any{"edits": []any{
 			map[string]any{"old_string": "| Status | skeleton |", "new_string": "| Status | ready |"},

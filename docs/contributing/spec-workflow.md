@@ -15,7 +15,7 @@ validates it on every write.
 |-------|---------|--------|
 | Status | Current state | `skeleton`, `design`, `ready`, `in-progress`, `verification`, `blocked`, `deferred`, `done` |
 | Priority | Ordering within the release queue | `P0` security, data loss or fail-open; `P1` routing, configuration or lifecycle correctness; `P2` release proof/delivery or a release-independent proposal; `P3` post-release work |
-| Subsystem | The release component the spec belongs to | A component `id` of `website/data/release-components.json`. Every spec under `plan/release/` owes the row. No gate refuses a missing or unknown id yet; an absent row reads as empty |
+| Subsystem | The release component the spec belongs to | A component `id` of `website/data/release-components.json`. Every spec under `plan/release/` owes one row naming a release component, and `./le commit create` refuses it missing, empty, repeated, unknown or naming a component after the release. A spec filed after the release may carry it; it keeps the row when it moves out. An absent row reads as empty |
 | Release reason | Why this work belongs in its release category | A concise rationale based on remaining work and evidence |
 | RFC gaps | The RFC gaps the spec closes | A comma list of requirement ids (`RFC3948-5.1-1`) and RFC summary stems (`rfc7947`), or `-` for none. An absent row also declares none |
 | Handoff | Who closes this spec | `verify` for the two-session handoff, `-` for closure in the same session |
@@ -51,9 +51,24 @@ list as `rfc-gaps`.
 <!-- source: internal/le/spec/status/specstatus.go -- parseMetadata -->
 <!-- source: internal/le/spec/roadmap/roadmap.go -- Item -->
 The `Subsystem` cell is read as written, trimmed, from the metadata table
-alone. The parser does not check it against `release-components.json`.
+alone. The parser does not check it against `release-components.json`; the
+commit gate and the site build do, through `components.Declared`
+(`docs/contributing/gh-pages.md`, "Homepage countdown to the first release").
 `./le spec status` and the roadmap snapshot carry it as `subsystem`, empty
 for a spec with no row.
+
+An edit that only adds one `Subsystem` row to a header table that had none
+adds no design, and neither does a move that adds the row
+(`specstatus.SubsystemAdded`). The pre-write hooks read such a write as they
+read a relocation (`writeRelocation`, "Moving a spec between queues"): the
+gates that judge a design stand aside for it, the door and Design decisions
+reads, the source reads and cited paths, the Existing Mechanisms section and
+the daemon-path proof included, and `writeLineCitation` judges the added row
+itself. The commit gate does not judge its Existing Mechanisms either, and
+still refuses a `Subsystem` value that names no release component. The row
+plus any other changed line is an edit, judged by every gate.
+<!-- source: internal/le/spec/status/subsystem.go -- SubsystemAdded, SubsystemRows -->
+<!-- source: internal/le/hookruntime/specrelocation.go -- writeRelocation, subsystemRow -->
 
 <!-- source: internal/le/spec/status/specstatus.go -- ResolveRFCGaps, UnknownRFCGap -->
 <!-- source: internal/le/hookruntime/lifecycle.go -- validateSpecRFCGaps -->
@@ -126,6 +141,18 @@ of those pages. Each row prints what derived it. A page a header names that
 the checkout does not hold is listed as missing, so the header gets corrected
 rather than the row dropped. The rows of the `## Facts` section of those pages
 follow, each with its Status, as facts available to cite: none owes a row.
+
+<!-- source: internal/le/spec/design/judge.go -- documentsReads, judgedSections, adviceHarness -->
+Last, it lists every read the judge owes before any verdict: one line per door
+and per page and section the spec's `## Design documents` table names, with
+the Read `offset` and `limit` that clear it, in the parts a large section
+needs. These are the lines the judge action prints when it refuses a section
+unread, in the same read tool's terms (`StartLine` and `EndLine` under
+Antigravity), so a judge reads them first and never submits a verdict to
+learn them. The JSON answer carries them as `reads`, each with its
+`document`, its `section` and its `parts` of `offset` and `limit`, or `whole`
+for a door; `table` is false while the spec has no `## Design documents`
+section, so an empty list is not read as nothing owed.
 
 A file bullet names every back-quoted path of its path list, the text before
 its description, so a bullet listing two files separated by a comma owes the
@@ -212,12 +239,18 @@ harness it runs under:
 
 Under either harness, the action refuses while any row's door or section is
 unread and prints the range that clears each one (`offset` and `limit` for
-Claude Code, `StartLine` and `EndLine` for Antigravity). A section larger than
+Claude Code, `StartLine` and `EndLine` for Antigravity), the same lines
+`./le spec design documents` printed before any verdict. A read that covers
+the range counts however much more it returned: one that starts earlier or
+ends later, or several whose union covers it. A read that stops short of the
+heading that ends the section leaves it owed. A section larger than
 one read returns is printed as consecutive parts, each holding at most about
 30,000 bytes and 1,000 lines of the section (`readrecord.Section.ReadParts`),
 well under the Read tool's 25,000-token cap, and the parts count together. An `approve` verdict
 is also refused while the table fails the check. The reason is one line that
-does not start like a trailer. The record is replaced on each verdict, so a
+does not start like a trailer. The action checks the reason's form, never its
+wording, so it records a placeholder as a verdict once every section is read:
+a judge runs it only once it has decided. The record is replaced on each verdict, so a
 later `approve` replaces a `refuse`.
 
 ### Thomas approves
@@ -303,8 +336,22 @@ already over. The record lapses on its own after its `until` day.
 <!-- source: internal/le/hookruntime/ownerrecord.go -- writeOwnerRecord, bashOwnerRecord -->
 No agent writes these files by hand. The pre-write hook `writeOwnerRecord`
 refuses a Write or Edit whose path lies under `tmp/spec-design/`, and
-`bashOwnerRecord` refuses a Bash line that names the directory unless the line
-is made only of readers (`ls`, `cat`) or is `./le commit create`.
+`bashOwnerRecord` refuses a Bash line that can write there. It judges where
+the line names the directory, never that it names it:
+
+| Where the line names `tmp/spec-design/` | Verdict |
+|------------------------------------------|---------|
+| A word of a reader (`ls`, `cat`, `grep`), or the input of `<` or a here-document fed to a reader, or a `./le commit create` message | Passes, whatever else the line runs, an agent's identity line included |
+| The input of `<` fed to a command that is not a reader (`xargs rm < <(ls tmp/spec-design)`) | Refused |
+| The target of a redirection that writes (`> tmp/spec-design/x`) | Refused |
+| A word of any other command (`rm`, `cp`, `tee`, `bash -c`, `find -delete`) | Refused |
+| A reader piped into a command that is not one (`ls tmp/spec-design \| xargs rm`) | Refused |
+| A here-document fed to a command that is not a reader (`bash <<EOF`), or a substitution that runs | Refused |
+| A `cd`, `pushd`, assignment or `for` item, on a line that also runs a command outside the reader set | Refused: the path reaches a later command that does not spell it |
+
+A line the hook cannot read from its tree (it does not parse, ends in a
+backslash, or names fewer commands than bash runs) is refused when it names
+the directory.
 
 ### What reads the approval
 
@@ -544,7 +591,7 @@ The base text, and what "filed" means, follow from what the asker can see:
 
 | Asker | Base text | A spec is filed at a path when |
 |-------|-----------|--------------------------------|
-| Pre-write hooks, a file on disk (`writeRelocation`) | The file as it is on disk. Only citation lines may differ | A regular file is there |
+| Pre-write hooks, a file on disk (`writeRelocation`) | The file as it is on disk. Only citation lines may differ, and one `Subsystem` row may be added to a header table that had none | A regular file is there |
 | Pre-write hooks, a spec the checkout does not hold yet | The text HEAD holds for the same file name in exactly one other bucket directory (`committedSpec`) | A regular file is there, or the path is the spec being written |
 | Post-write validation (`landedRelocation`) | The text HEAD holds at the path. When HEAD holds none, the text of the same file name in exactly one other bucket | A regular file is there, or the path is the spec just written |
 | Commit gate (`specTextUnedited`) | The text HEAD holds at the path, or the text of a removed spec of the same file name | The commit carries a text there, or HEAD holds one and the commit does not remove it (`specFiled`) |
@@ -557,7 +604,7 @@ For a recognized relocation the gates do this:
 
 | Gate | On a relocation | Why |
 |------|-----------------|-----|
-| `writeLineCitation` | Reads the rewritten metadata rows only | They are the only prose the write adds. A citation the text held before the move is not this write's |
+| `writeLineCitation` | Reads the rewritten metadata rows, and an added `Subsystem` row, only | They are the only prose the write adds. A citation the text held before the move is not this write's |
 | `writeDesignEvidence` | Stands aside | The write names no producer the text did not name before, so there is no new source to read, and a stale producer path is not resolved again |
 | `writeSpecDoorsRead` | Stands aside | The doors and the Design decisions sections bind a design being written, and no design line changes |
 | `writeSpecMechanisms` | Stands aside | The Existing Mechanisms section, the census, the criteria and the functional-proof reference are as HEAD holds them |
@@ -1197,7 +1244,9 @@ producer's obligation before that edit lands. Unreadable Current Behavior/Files
 to Modify source refuses, and so does a missing one, unless the last commit in
 git history that touched the path deleted it: a spec whose own work removed a
 producer it names has nothing left to read, while a path git never held still
-refuses. Genuinely absent Files to Create paths are new. A missing path is
+refuses. A genuinely absent path the proposed text lists under Files to Create
+is new, there and wherever else the spec cites it, so a Current Behavior line
+naming the file the spec will create owes nothing (`createdPaths`). A missing path is
 judged only where the proposed text still cites it: an edit that drops or
 corrects a stale citation in the selected file has nothing to read, so the
 repair is never refused by the citation it repairs, while a missing path the
@@ -1210,9 +1259,13 @@ the name is no path), and several matches refuse, naming each, until the spec
 writes the full path. Ambiguity is judged only where the proposed text cites
 the name, as a missing path is: an ambiguous name in the selected file names no
 producer, so the edit that replaces it with the full path or drops it is never
-refused by it. A name the edit keeps refuses even on a line the edit does not
-touch, because accepting it would let the spec go on citing a producer nobody
-reads; the edit that writes the full path is the way out. A name that starts at a top-level directory keeps the
+refused by it. A name the edit adds, or writes on a line it changes, refuses.
+A name the edit keeps refuses even on a line the edit does not touch, because
+accepting it would let the spec go on citing a producer nobody reads, unless
+the edit removes a line that cited an ambiguous name: that edit repairs one
+citation, so a spec citing several ambiguous names is repaired one edit at a
+time, and the edit that writes the full path is the way out
+(`changedLines`). A name that starts at a top-level directory keeps the
 rule above. A name under a regular file of the checkout, such as the GitHub
 check name `ze/release-evidence-v1` under the root-level `ze` launcher, names
 nothing that can exist, so its failed resolution (ENOTDIR) is judged as
@@ -1269,7 +1322,7 @@ matched, and location-only LSP results grant no source freshness. Read the
 producer through a native Read that returns its source text and bounds.
 Subjectless drafts still owe one usable current source read. The backstop does
 not prove understanding or population completeness.
-<!-- source: internal/le/hookruntime/designevidence.go -- recordSourceRead, designSubjects, checkoutRelativeBelowFile, deletedInHistory, rootAnchored, trackedSuffixMatches, resolvesToDirectory, currentSourceReads, designEvidenceProblem -->
+<!-- source: internal/le/hookruntime/designevidence.go -- recordSourceRead, designSubjects, createdPaths, changedLines, checkoutRelativeBelowFile, deletedInHistory, rootAnchored, trackedSuffixMatches, resolvesToDirectory, currentSourceReads, designEvidenceProblem -->
 <!-- source: internal/le/hookruntime/lifecycle.go -- markdownSection -->
 
 The design admission judgment runs in the harness model through `/ze-spec`

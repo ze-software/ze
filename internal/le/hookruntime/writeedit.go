@@ -54,9 +54,10 @@ func relativePath(ctx context) string {
 // ze point: writing/detail-budget/write-only-what-changes-the-next-action
 // ze point: evidence/no-fabrication/cite-a-line-number-only-when-a-generator-maintains-it
 // writeLineCitation refuses a line-number citation in repository prose. Of a
-// write that only re-files specs (ctx.relocated) it reads the metadata rows
-// the write rewrote and nothing else: they are the only prose such a write
-// adds, and a citation the text held before the move is not this write's.
+// write that only re-files specs or adds the Subsystem row (ctx.relocated) it
+// reads the metadata rows the write rewrote or added and nothing else: they
+// are the only prose such a write adds, and a citation the text held before
+// is not this write's.
 func writeLineCitation(ctx context) *verdict {
 	if !strings.HasSuffix(ctx.path, ".md") {
 		return nil
@@ -223,8 +224,8 @@ func writePointLanguage(ctx context) *verdict {
 // read. The design is judged in the checkout it lies in (gatedCheckout), so a
 // spec in a worktree owes reads of the worktree's producers, and a file in no
 // checkout is no design of this repository. A write that only re-files specs
-// (ctx.relocated) writes no design, so it owes no read, and a producer the
-// text named before the move is not resolved again.
+// or adds the Subsystem row (ctx.relocated) writes no design, so it owes no
+// read, and a producer the text named before is not resolved again.
 func writeDesignEvidence(ctx context) *verdict {
 	checkout, relative, inside := gatedCheckout(ctx, absolutePath(ctx))
 	if !inside {

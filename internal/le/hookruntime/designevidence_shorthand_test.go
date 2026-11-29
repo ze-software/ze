@@ -176,3 +176,32 @@ func TestDesignEvidenceRefusesEditKeepingAmbiguousName(t *testing.T) {
 		}
 	}
 }
+
+// TestDesignEvidenceAcceptsEditRepairingOneOfTwoAmbiguousCitations checks the
+// repair of a spec citing ambiguous names on two lines, as
+// plan/release/fixes/spec-yang-defaults-applied-once.md cites config/loader.go
+// and mcp/register.go: an edit that writes the full path on one line is judged
+// on that path alone while the other line stays untouched, and the same repair
+// that also adds an ambiguous citation on a line it writes still refuses.
+//
+// MUTATION: (internal/le/hookruntime/designevidence.go, "if !slices.Contains(addedNames, named) {", "if false {")
+// turns the first case red: the untouched citation refuses the repair.
+func TestDesignEvidenceAcceptsEditRepairingOneOfTwoAmbiguousCitations(t *testing.T) {
+	const untouched = "- `reactor/dup.go` - the other check\n"
+	root := shorthandFixture(t)
+	writeHookFixture(t, root, evidenceProbeSpec, "## Files to Modify\n- `reactor/dup.go` - the check\n"+untouched)
+	repaired := "## Files to Modify\n- `" + shorthandDupOne + "` - the check\n" + untouched
+	message := observedDesignGate(t, root, repaired, 2)
+	if !strings.Contains(message, "Missing current subject evidence: "+shorthandDupOne) || strings.Contains(message, "ambiguous") {
+		t.Fatalf("the repair of one citation is refused for the citation it leaves untouched: %s", message)
+	}
+	recordObservedRead(t, root, filepath.Join(root, shorthandDupOne), shorthandContent, 1, 2, 2)
+	observedDesignGate(t, root, repaired, 0)
+
+	message = observedDesignGate(t, root, repaired+"- `reactor/dup.go` - a new check\n", 2)
+	for _, want := range []string{"reactor/dup.go: package-relative producer is ambiguous", shorthandDupOne, shorthandDupTwo} {
+		if !strings.Contains(message, want) {
+			t.Fatalf("a repair that adds an ambiguous citation is refused without %q: %s", want, message)
+		}
+	}
+}

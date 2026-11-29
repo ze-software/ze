@@ -36,8 +36,9 @@ const specDoorReason = "a spec's design is written against\n" +
 // come from their own headers, through the coverage the code gate uses
 // (doorindex.Index.Covering), so no list of subsystems exists here. A spec written through
 // a Bash heredoc never reaches this check; bashGovernedWrite refuses that.
-// A write that only re-files specs (ctx.relocated) owes no read: the doors
-// bind a design being written, and a relocation writes none.
+// A write that only re-files specs or adds the Subsystem row (ctx.relocated)
+// owes no read: the doors bind a design being written, and such a write
+// writes none.
 func writeSpecDoorsRead(ctx context) *verdict {
 	if !oneOf(ctx.tool, toolWrite, "Edit", "MultiEdit") {
 		return nil
