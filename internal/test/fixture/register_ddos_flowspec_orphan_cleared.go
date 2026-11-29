@@ -11,5 +11,6 @@ func init() {
 	Register("plugin/ddos-flowspec-restore-cause", ddosFlowspecRestoreCause)
 	Register("plugin/ddos-flowspec-run-restart", ddosFlowspecRunRestart)
 	Register("plugin/ddos-flowspec-clear-orphan", ddosFlowspecClearOrphan)
+	Register("plugin/ddos-flowspec-disconnect", ddosFlowspecDisconnect)
 	Register("plugin/doctor-fatal-stop", doctorPluginFatalStop)
 }

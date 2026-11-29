@@ -29,6 +29,7 @@ import (
 	_ "github.com/ze-software/ze/internal/test/plugins/fakeredist/yang"
 	_ "github.com/ze-software/ze/internal/test/plugins/fakestate"
 	_ "github.com/ze-software/ze/internal/test/plugins/filterwirecases"
+	_ "github.com/ze-software/ze/internal/test/plugins/flowspecdisconnect"
 	_ "github.com/ze-software/ze/internal/test/plugins/lateregister"
 	_ "github.com/ze-software/ze/internal/test/plugins/optionalboot"
 	_ "github.com/ze-software/ze/internal/test/plugins/optionalboot/yang"

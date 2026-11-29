@@ -586,15 +586,17 @@ one no operator can lift.
 **What each end of the plugin does to a live FlowSpec announcement.** A commit
 is not the only way the plugin ends. Where the plugin can still reach the BGP
 engine, it withdraws the rule on its way out. Where it cannot, the rule stays
-recorded and the next start of the plugin withdraws it. The plugin runs only in
-the daemon: run as its own process (a `bus { endpoint ddos-flowspec { external { ... } } }`
-or `process separate;` block), it refuses its configuration stage with `ddos-flowspec: event bus not
-configured`, because a forked plugin is handed no event bus, so its startup
-fails and it never runs. In the daemon it cannot reach the engine on its way out
-on any end other than the `bye`: the plugin's calls are refused once its run
-ends.
-<!-- source: internal/plugins/ddos/flowspec/register.go -- loadBus, OnConfigure -->
-<!-- source: internal/component/plugin/server/startup.go -- RecordStopped(StopHandshakeFailed) after rollbackStartupProcess -->
+recorded and the next start retries the withdrawal. In-daemon operation subscribes
+the responder to the detector's events. A compiled endpoint configured with
+`internal ddos-flowspec; process separate;` can start and read the stored
+announcement. Its subscriptions use a bus local to that process, so detector
+events emitted on the daemon's bus do not reach them. A foreign program named
+`ddos-flowspec` receives no grant to read the compiled plugin's record.
+Once the connection to the engine closes, the responder cannot send a withdrawal
+on that connection. The engine keeps the connection open for the removal
+callback (`bye`) so the responder can withdraw before it answers.
+<!-- source: internal/plugins/ddos/flowspec/register.go -- loadBus, newLocalEventBus, OnStarted, OnBye -->
+<!-- source: internal/component/plugin/server/dispatch_state.go -- stateInput authorizes the read using RegistrationName -->
 
 | The end | The live announcement |
 |---------|-----------------------|
