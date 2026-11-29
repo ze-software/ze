@@ -327,6 +327,21 @@ func loadDocumentIndex(root string) (map[string][]string, error) {
 
 func specSourceFiles(text string) []string {
 	var files []string
+	for _, path := range SpecFileSectionPaths(text) {
+		if isSourcePath(path) {
+			files = append(files, path)
+		}
+	}
+	return files
+}
+
+// SpecFileSectionPaths answers every path the Files to Modify and Files to
+// Create sections of text name (FileSectionPaths), in order, whatever each
+// names: a source file, a directory, a page, a script. SpecSourceFiles keeps
+// the source files among them; the derivation also owes the doors covering the
+// others, as it owes the doors of a declared directory with no source file.
+func SpecFileSectionPaths(text string) []string {
+	var paths []string
 	inFiles := false
 	for line := range strings.SplitSeq(text, "\n") {
 		if strings.HasPrefix(line, "## ") {
@@ -340,13 +355,9 @@ func specSourceFiles(text string) []string {
 		if !inFiles {
 			continue
 		}
-		for _, path := range FileSectionPaths(line) {
-			if isSourcePath(path) {
-				files = append(files, path)
-			}
-		}
+		paths = append(paths, FileSectionPaths(line)...)
 	}
-	return files
+	return paths
 }
 
 func isSpecFilesHeading(line string) bool {

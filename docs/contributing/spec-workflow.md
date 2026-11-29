@@ -128,8 +128,8 @@ reads those sections too, and refuses a spec that states a fact or a contract
 obligation no Facts row or summary row carries.
 
 <!-- source: internal/le/spec/design/documents.go -- derive, designPage, addPageRows -->
-<!-- source: internal/le/spec/citation/anchors.go -- BulletPaths, SpecSourceFiles -->
-<!-- source: internal/le/spec/citation/subsystems.go -- SpecSubsystemDirs, SpecSubsystemSources -->
+<!-- source: internal/le/spec/citation/anchors.go -- BulletPaths, SpecSourceFiles, SpecFileSectionPaths -->
+<!-- source: internal/le/spec/citation/subsystems.go -- IsSubsystemsHeading, SpecSubsystemBullets, SpecSubsystemDirs, SpecSubsystemSources -->
 <!-- source: internal/le/spec/design/specfile.go -- modifiedPages -->
 A spec names the directories its change lands in, never the files: one bullet
 per directory under `## Subsystems changed`, the narrowest package or subtree
@@ -141,20 +141,28 @@ those directories, each expanded to the tracked source files under it:
 header names, every page under `docs/architecture/` that a `<!-- source: -->`
 anchor ties to it, and each door that covers it; then every row of the
 `## Design decisions` section of each of those pages. That list is the whole
-reading the spec owes. A declared directory under which git tracks no source
-file yet, such as one the change creates, owes the doors that cover it and
-nothing more (`speccitation.SpecSubsystemSources`). A declared directory that
-names no directory of the checkout (absolute, climbing out of it, the root, or
-holding a blank), or one under which git tracks nothing and whose parent does
-not exist, is refused as a misspelling rather than derived as owing nothing;
-a new package under an existing directory is not. Every tracked page under a
-declared directory is one the spec modifies, so a design page among them is
-owed, and none of them may have a `silent` row. A spec written before the section existed keeps its
-`## Files to Modify` and `## Files to Create`, and gets the same answer as
-before: each bullet's files stand in for the expanded directories, and every
-door or page under `docs/` that its Files to Modify names is owed too, except
-the guides (`docs/guide/`) and the feature pages (`docs/features/`). Each row
-prints what derived it. A page a header names that
+reading the spec owes. The spec-edit gate derives it from the text the edit
+leaves, never from the text before it, so an edit that deletes a subsystem
+bullet owes nothing for the directory it removes. A declared directory under
+which git tracks no source file yet, such as one the change creates, owes the
+doors that cover it and nothing more (`speccitation.SpecSubsystemSources`). A
+declared directory that names no directory of the checkout (absolute,
+climbing out of it, the root, or holding a blank), or one under which git
+tracks nothing and whose parent does not exist, is refused as a misspelling
+rather than derived as owing nothing; a new package under an existing
+directory is not. So a planned package nested under a directory that does not
+exist yet is declared by its top new directory, the one whose parent exists.
+The guard reads only the parent: a misspelt leaf under an existing parent is
+not caught, and owes the doors covering it and no page. Every tracked page
+under a declared directory is one the spec modifies, so a design page among
+them is owed, and none of them may have a `silent` row. A spec written before
+the section existed keeps its `## Files to Modify` and `## Files to Create`,
+and gets the same answer as before: each bullet's source files stand in for
+the expanded directories, a path there that is no source file (a directory, a
+script, a text file) owes the doors covering it and no page, as a declared
+directory with no source file does, and every door or page under `docs/` that
+its Files to Modify names is owed too, except the guides (`docs/guide/`) and
+the feature pages (`docs/features/`). Each row prints what derived it. A page a header names that
 the checkout does not hold is listed as missing, so the header gets corrected
 rather than the row dropped. The rows of the `## Facts` section of those pages
 follow, each with its Status, as facts available to cite: none owes a row.
@@ -173,12 +181,20 @@ learn them. The JSON answer carries them as `reads`, each with its
 for a door; `table` is false while the spec has no `## Design documents`
 section, so an empty list is not read as nothing owed.
 
-A `## Subsystems changed` bullet names one directory: its first back-quoted
-path, cleaned as git prints a path (`./x`, `x/` and `y/../x` all read `x`),
-each directory counted once (`speccitation.SpecSubsystemDirs`). From `design`
-on, the spec check refuses a bullet whose path list holds a second path, the
-template's placeholder `internal/...`, a file, and a path that names no
-directory of the checkout (`specmechanisms.Problem`).
+The heading is matched as a line prefix, as the file sections' headings and
+the other required sections' are, and every reader of the section (the
+derivation, the spec check, the design digest and the carry) matches it the
+same way (`speccitation.IsSubsystemsHeading`). A `## Subsystems changed`
+bullet names one directory: its first back-quoted path, which prose may
+precede, cleaned as git prints a path (`./x`, `x/` and `y/../x` all read
+`x`), each directory counted once (`speccitation.SpecSubsystemDirs`). From
+`design` on, the spec check refuses a bullet whose path list holds a second
+path, the template's placeholder `internal/...`, a file, and a path that
+names no directory of the checkout (`specmechanisms.Problem`). The second
+path is a later back-quoted span of the path list, read as a file bullet's is
+read below, that holds a slash; a slashless span after the directory
+(`` - `internal/component/bgp/reactor`, where `Peer` lives ``) names a symbol,
+not a second directory.
 
 A file bullet of an older spec names every back-quoted path of its path list,
 and a table row under the same headings names the path list of its first
@@ -312,14 +328,16 @@ any problem stands. A spec in any Status is accepted, so a departure found
 during implementation can be approved. On a pass it writes the approval record
 and prints the next step: the main session sets Status to `ready`.
 
-<!-- source: internal/le/spec/design/approval.go -- DesignDigest, withoutChoices -->
+<!-- source: internal/le/spec/design/approval.go -- DesignDigest, subsystemsBody, withoutChoices -->
 The record binds the design digest: the SHA-256 of four sections, in order,
 `## Task`, `## Acceptance Criteria`, `## Design documents`, and
 `## Design presentation` without `### Choices for Thomas`, then, when the
-spec carries it, `## Subsystems changed`. A spec without that section
-digests as the four sections alone, so no earlier approval goes stale. Recording his
-answers in the Choices subsection, moving the Status and implementation
-bookkeeping leave the approval current. A change of scope, criteria, declared subsystems,
+spec carries it, the directories `## Subsystems changed` declares, sorted, in
+their cleaned spelling. A spec without that section digests as the four
+sections alone, so no earlier approval goes stale. Recording his answers in
+the Choices subsection, moving the Status and implementation bookkeeping
+(ticking the checklists under `## Subsystems changed`, rewording what a
+bullet says changes there) leave the approval current. A change of scope, criteria, declared subsystems,
 verdicts or presentation makes it stale, and the design goes back to the judge and to
 him, except for the one kind of change the next section carries his approval
 over.
@@ -345,7 +363,7 @@ only when all of this holds:
 
 | Part of the design | What may change |
 |--------------------|-----------------|
-| `## Task`, `## Acceptance Criteria`, `## Design presentation` without `### Choices for Thomas`, `## Subsystems changed` | Nothing: each is compared as the digest reads it |
+| `## Task`, `## Acceptance Criteria`, `## Design presentation` without `### Choices for Thomas`, the directories `## Subsystems changed` declares | Nothing: each is compared as the digest reads it, so a ticked checklist under `## Subsystems changed` carries |
 | `## Design documents` outside its table rows | Nothing |
 | A row of the approved table | It stays as approved, or only its Binding statement changes, the row is not `departs`, the section it names no longer holds the approved quote and holds the new one: a rename on the page. A row removed, or changed in any other cell, is refused |
 | A row the table gained | Its Section is `Design decisions`, its verdict is `agrees` or `silent`, and its page is one `./le spec design documents` derives for the spec. Which decision row of the page it cites is the judge's to check. Any other added row is refused, a `departs` row included |

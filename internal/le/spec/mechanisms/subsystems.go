@@ -1,6 +1,6 @@
 // Design: docs/contributing/spec-workflow.md -- the spec template and the checks that judge it
 // Overview: specmechanisms.go -- Problem, which joins this judgment to the others
-// Related: ../citation/anchors.go -- SubsystemsHeading and SpecSubsystemDirs, the declaration's reader
+// Related: ../citation/subsystems.go -- SubsystemsHeading and SpecSubsystemBullets, the declaration's reader
 
 package specmechanisms
 
@@ -30,7 +30,7 @@ var fileSectionHeadings = []string{"## Files to Modify", "## Files to Create"}
 // checkout (speccitation.SpecSubsystemSources); this judgment reads text.
 func subsystemsProblem(name, status, text string) string {
 	// refuse-by-default: guards Problem -- a spec without the section is a legacy spec, which names its files and owes none of these refusals
-	if _, found := sectionLines(text, speccitation.SubsystemsHeading); !found {
+	if !speccitation.DeclaresSubsystems(text) {
 		return ""
 	}
 	var problems []string
@@ -53,7 +53,7 @@ func subsystemsProblem(name, status, text string) string {
 
 // bulletProblem answers the first refusal of one Subsystems changed bullet, or
 // "": a spelling no checkout path takes, the template's placeholder, a file,
-// then a second path in its path list.
+// then a second path holding a slash in its path list.
 func bulletProblem(name, status string, bullet speccitation.SubsystemBullet) string {
 	if problem := speccitation.SubsystemSpellingProblem(bullet.Directory); problem != "" {
 		return subsystemsSpellingRefusal(name, status, bullet.Span, problem)
@@ -64,8 +64,8 @@ func bulletProblem(name, status string, bullet speccitation.SubsystemBullet) str
 	if namesFile(bullet.Directory) {
 		return subsystemsFileRefusal(name, status, bullet.Directory)
 	}
-	if bullet.Paths > 1 {
-		return subsystemsTwoPathsRefusal(name, status, bullet.Span)
+	if len(bullet.Paths) > 1 {
+		return subsystemsTwoPathsRefusal(name, status, bullet.Span, bullet.Paths[1])
 	}
 	return ""
 }
@@ -103,10 +103,10 @@ func subsystemsPlaceholderRefusal(name, status, span string) string {
 		"  `internal/component/bgp/reactor`."
 }
 
-// subsystemsTwoPathsRefusal names a bullet whose path list holds a second
-// path, which the derivation leaves out.
-func subsystemsTwoPathsRefusal(name, status, span string) string {
-	return "Two paths in one bullet of " + speccitation.SubsystemsHeading + ": `" + span + "` and another -- " + name +
+// subsystemsTwoPathsRefusal names a bullet whose path list holds second, a
+// second path, which the derivation leaves out.
+func subsystemsTwoPathsRefusal(name, status, span, second string) string {
+	return "Two paths in one bullet of " + speccitation.SubsystemsHeading + ": `" + span + "` and `" + second + "` -- " + name +
 		" (Status " + status + ") declares one directory per bullet.\n" +
 		"  Why: the derivation reads the first path of a bullet, so the second owes no page or door and its\n" +
 		"  decisions would go unread.\n" +

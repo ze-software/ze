@@ -25,6 +25,7 @@ import (
 	"os/exec"
 	"path"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -32,6 +33,7 @@ import (
 	docconsistency "github.com/ze-software/ze/internal/le/doc/consistency"
 	"github.com/ze-software/ze/internal/le/doc/readrecord"
 	"github.com/ze-software/ze/internal/le/gitenv"
+	speccitation "github.com/ze-software/ze/internal/le/spec/citation"
 )
 
 // digestSections are the four sections the design digest covers, in order.
@@ -48,11 +50,13 @@ const choicesHeading = "Choices for Thomas"
 // text: ## Task, ## Acceptance Criteria, ## Design documents, and ## Design
 // presentation without its ### Choices for Thomas subsection, each with its
 // trailing blanks trimmed. A section the text lacks contributes its name
-// alone, so adding it changes the digest. Then, when the spec carries it,
-// ## Subsystems changed, from which the pages the spec owes are derived, so a
-// change of a declared directory stales the approval. A spec without that
-// section, every spec written before it existed, contributes nothing for it,
-// so the digest of such a spec is the one its approval recorded.
+// alone, so adding it changes the digest. Then, when the spec carries it, the
+// directories ## Subsystems changed declares (subsystemsBody), from which the
+// pages the spec owes are derived, so a declared directory added, removed or
+// moved stales the approval while a tick of its checklists does not. A spec
+// without that section, every spec written before it existed, contributes
+// nothing for it, so the digest of such a spec is the one its approval
+// recorded.
 func DesignDigest(text string) string {
 	spec := specFile{text: text, sections: readrecord.Sections(text)}
 	hash := sha256.New()
@@ -78,11 +82,15 @@ func DesignDigest(text string) string {
 }
 
 // digestBody answers the text of the section headed heading as the design
-// digest covers it: its trailing blanks trimmed, and ## Design presentation
-// without its Choices for Thomas subsection. found false means the spec has
-// no such section. The digest and the carry-over comparison (carry.go) both
-// read a section through it, so they cannot disagree on what changed.
+// digest covers it: its trailing blanks trimmed, ## Design presentation
+// without its Choices for Thomas subsection, and ## Subsystems changed as the
+// directories it declares (subsystemsBody). found false means the spec has no
+// such section. The digest and the carry-over comparison (carry.go) both read
+// a section through it, so they cannot disagree on what changed.
 func (s specFile) digestBody(heading string) (body string, found bool) {
+	if heading == subsystemsHeading {
+		return s.subsystemsBody()
+	}
 	section, found := s.section(heading)
 	if !found {
 		return "", false
@@ -92,6 +100,23 @@ func (s specFile) digestBody(heading string) (body string, found bool) {
 		body = s.withoutChoices(section)
 	}
 	return strings.TrimRight(body, " \t\r\n"), true
+}
+
+// subsystemsBody answers what the design digest covers of ## Subsystems
+// changed: the directories it declares, in their canonical spelling
+// (speccitation.SpecSubsystemDirs), sorted, one per line. The section also
+// holds the Integration and Documentation Update checklists, ticked during
+// implementation, and the words describing each directory; neither is a
+// declared subsystem, so implementation bookkeeping leaves the approval
+// current. found false means the spec has no such section
+// (speccitation.DeclaresSubsystems, the test every reader of it uses).
+func (s specFile) subsystemsBody() (body string, found bool) {
+	if !speccitation.DeclaresSubsystems(s.text) {
+		return "", false
+	}
+	directories := speccitation.SpecSubsystemDirs(s.text)
+	slices.Sort(directories)
+	return strings.Join(directories, "\n"), true
 }
 
 // withoutChoices answers presentation's text with the lines of its Choices

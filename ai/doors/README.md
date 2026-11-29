@@ -38,8 +38,8 @@ names each unread door (`writeDesignDoorsRead`,
 **A spec edit is gated the same way.** Before a Write, Edit or MultiEdit of a
 spec (`plan/**/spec-*.md`), the context must have read `system.md` and every
 door `./le spec design documents` derives for the spec as the edit leaves it:
-the doors covering each directory of its `## Subsystems changed` (the files of
-Files to Modify and Files to Create, in an older spec), and a door the spec
+the doors covering each directory of its `## Subsystems changed` (each file
+or directory Files to Modify and Files to Create name, in an older spec), and a door the spec
 modifies. A brand-new spec that declares nothing owes `system.md` alone. The
 `## Design decisions` sections it owes are those of each page the same
 derivation lists, and no others. A page, a source file or a directory the

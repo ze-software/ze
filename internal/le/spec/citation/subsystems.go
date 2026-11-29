@@ -25,9 +25,29 @@ import (
 // package or subtree that holds the change, with what changes there. It
 // replaces Files to Modify and Files to Create in a spec written from the
 // current template. An older spec keeps its file sections, and they are read
-// as before. The heading is compared as a line prefix, the way the file
-// sections' headings are.
+// as before. Every reader finds the section through IsSubsystemsHeading.
 const SubsystemsHeading = "## Subsystems changed"
+
+// IsSubsystemsHeading reports whether line opens the Subsystems changed
+// section. The heading is compared as a line prefix, the way the file
+// sections' headings (isSpecFilesHeading) and the spec's other required
+// sections are, so the derivation, the subsystems check, the design digest
+// and the carry all find the same section.
+func IsSubsystemsHeading(line string) bool {
+	return strings.HasPrefix(line, SubsystemsHeading)
+}
+
+// DeclaresSubsystems reports whether text carries a Subsystems changed
+// section (IsSubsystemsHeading), whatever it holds. A spec without one is a
+// legacy spec, which names its files instead.
+func DeclaresSubsystems(text string) bool {
+	for line := range strings.SplitSeq(text, "\n") {
+		if IsSubsystemsHeading(line) {
+			return true
+		}
+	}
+	return false
+}
 
 // trackedQueryTimeout bounds the one git query that lists the tracked files
 // under a spec's declared directories.
@@ -54,9 +74,10 @@ type SubsystemBullet struct {
 	// Directory is Span in its canonical spelling (canonicalDirectory), the
 	// spelling git ls-files prints a path in.
 	Directory string
-	// Paths counts the paths of the bullet's path list (BulletPaths): more
-	// than one is a second directory the reader of Directory leaves out.
-	Paths int
+	// Paths are Span, then every later span of the bullet's path list that
+	// holds a slash (declaredPaths): a second one is a directory the reader of
+	// Directory leaves out.
+	Paths []string
 }
 
 // SpecSubsystemBullets answers each bullet of text's Subsystems changed
@@ -69,7 +90,7 @@ func SpecSubsystemBullets(text string) []SubsystemBullet {
 	inSection := false
 	for line := range strings.SplitSeq(text, "\n") {
 		if strings.HasPrefix(line, "## ") {
-			inSection = strings.HasPrefix(line, SubsystemsHeading)
+			inSection = IsSubsystemsHeading(line)
 			continue
 		}
 		if strings.HasPrefix(line, "### ") {
@@ -79,12 +100,12 @@ func SpecSubsystemBullets(text string) []SubsystemBullet {
 		if !inSection {
 			continue
 		}
-		span, declared := declaredSpan(line)
+		span, after, declared := declaredSpan(line)
 		if !declared {
 			continue
 		}
 		bullets = append(bullets, SubsystemBullet{
-			Span: span, Directory: canonicalDirectory(span), Paths: len(BulletPaths(line)),
+			Span: span, Directory: canonicalDirectory(span), Paths: append([]string{span}, declaredPaths(after)...),
 		})
 	}
 	return bullets
@@ -105,29 +126,73 @@ func SpecSubsystemDirs(text string) []string {
 }
 
 // declaredSpan answers the first back-quoted span of a Subsystems changed
-// bullet that holds more than slashes, its blanks trimmed. A line that is no
-// list item, or holds no such span, declares nothing. The loop consumes the
-// line, so it ends.
-func declaredSpan(line string) (string, bool) {
+// bullet that holds more than slashes, its blanks trimmed, and the rest of the
+// line after it. The span may follow prose (- The reactor: `internal/x`). A
+// line that is no list item, or holds no such span, declares nothing. The
+// loop consumes the line, so it ends.
+func declaredSpan(line string) (span, after string, declared bool) {
 	item := bulletStart.FindStringIndex(line)
 	if item == nil {
-		return "", false
+		return "", "", false
 	}
 	rest := line[item[1]:]
 	for {
 		opened := strings.IndexByte(rest, '`')
 		if opened < 0 {
-			return "", false
+			return "", "", false
 		}
 		closed := strings.IndexByte(rest[opened+1:], '`')
 		if closed < 0 {
-			return "", false
+			return "", "", false
 		}
 		span := strings.TrimSpace(rest[opened+1 : opened+1+closed])
 		rest = rest[opened+1+closed+1:]
 		if strings.Trim(span, "/") != "" {
-			return span, true
+			return span, rest, true
 		}
+	}
+}
+
+// declaredPaths answers the spans of the path list that goes on after a
+// bullet's declared span, in order, keeping only those that hold a slash and
+// more than slashes: each is a second directory. The list ends where
+// BulletPaths ends one, at a description separator or at a colon right after
+// a span, and a span inside a parenthesis is skipped. A slashless span (- `x`,
+// where `Peer` lives) names a symbol or a file, never a second directory. The
+// loop consumes after, so it ends.
+func declaredPaths(after string) []string {
+	var paths []string
+	depth := 0
+	rest := after
+	for {
+		if depth == 0 && strings.HasPrefix(rest, descriptionColon) {
+			return paths
+		}
+		opened := strings.IndexByte(rest, '`')
+		if opened < 0 {
+			return paths
+		}
+		var describing bool
+		depth, describing = readProse(rest[:opened], depth)
+		if describing {
+			return paths
+		}
+		closed := strings.IndexByte(rest[opened+1:], '`')
+		if closed < 0 {
+			return paths
+		}
+		span := strings.TrimSpace(rest[opened+1 : opened+1+closed])
+		rest = rest[opened+1+closed+1:]
+		if depth != 0 {
+			continue
+		}
+		if !strings.Contains(span, "/") {
+			continue
+		}
+		if strings.Trim(span, "/") == "" {
+			continue
+		}
+		paths = append(paths, span)
 	}
 }
 

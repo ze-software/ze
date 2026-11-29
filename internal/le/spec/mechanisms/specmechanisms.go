@@ -42,8 +42,10 @@ var gatedStatuses = []string{"design", "ready", "in-progress", "verification"}
 
 // Problem answers the refusal for a spec whose status claims a design and whose
 // Existing Mechanisms section is absent or holds no data row, whose
-// `## Subsystems changed` declaration is empty, names a file, or sits beside a
-// file section (subsystemsProblem), or, when the spec is written from the
+// `## Subsystems changed` declaration is empty, sits beside a file section, or
+// holds a bullet that names a file, keeps the template's placeholder, lists
+// two paths, or spells no directory of the checkout (subsystemsProblem), or,
+// when the spec is written from the
 // current template (currentTemplate), whose Changed-Wire Census or Acceptance
 // Criteria fail their structural judgment. It answers ""
 // when the spec satisfies every rule or its status owes none. Several refusals

@@ -13,6 +13,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -112,7 +113,8 @@ func (d derivation) Text() string {
 // to Create name, then the tracked source files under each directory
 // Subsystems changed declares, so one derivation serves both forms of spec. A
 // declared directory under which the checkout tracks no source file owes the
-// doors covering it and nothing else. The pages the spec modifies are the
+// doors covering it and nothing else, and so does a path a file section names
+// that is no source file (a directory, a script). The pages the spec modifies are the
 // pages its Files to Modify names, then the tracked pages under each declared
 // directory, so a spec that declares a docs/ directory owes its design pages
 // and may not be silent on them, as one that names them does.
@@ -175,6 +177,17 @@ func derive(root string, spec specFile) (derivation, error) {
 		}
 		for _, door := range doors.Covering(file) {
 			add(door, "the door covering "+file)
+		}
+	}
+	// A path a file section names that is no source file (a directory, a
+	// script, a text file) has no header to read, so, like a declared
+	// directory with no source file, it owes the doors covering it and no page.
+	for _, named := range speccitation.SpecFileSectionPaths(spec.text) {
+		if slices.Contains(files, named) {
+			continue
+		}
+		for _, door := range doors.Covering(path.Clean(named)) {
+			add(door, "the door covering "+named+", a path the spec's file sections name that is no source file")
 		}
 	}
 	for _, page := range result.modified {

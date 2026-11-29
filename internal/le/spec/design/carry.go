@@ -213,9 +213,10 @@ type carryDelta struct {
 }
 
 // carriedSections are the sections a carried text keeps byte for byte, as the
-// digest covers them. ## Design documents is judged row by row instead. A
-// legacy spec carries no ## Subsystems changed on either side, so that row
-// finds nothing changed.
+// digest covers them (digestBody): of ## Subsystems changed, only the
+// directories it declares, so a ticked checklist under it carries. ## Design
+// documents is judged row by row instead. A legacy spec carries no ##
+// Subsystems changed on either side, so that row finds nothing changed.
 var carriedSections = []string{"Task", "Acceptance Criteria", subsystemsHeading, presentationHeading}
 
 // carryChanges compares current, the text to carry the approval to, with base,

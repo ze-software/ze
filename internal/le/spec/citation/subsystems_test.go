@@ -154,13 +154,25 @@ func TestSpecSubsystemSourcesRefusesWhatNamesNoDirectory(t *testing.T) {
 
 // TestSpecSubsystemBulletsCountsThePathList pins what the subsystems check
 // reads to refuse a bullet of two directories. Method: a bullet whose path
-// list holds two spans counts two, one whose second span is in its
-// description counts one, and the directory is the first span either way.
+// list holds two slash spans answers both, one whose second span is in its
+// description answers one, and the directory is the first span either way. A
+// slashless span after the directory (`Peer`, a symbol) is no second path;
+// before the fix BulletPaths read it as reactor/Peer and the bullet was
+// refused. A bullet opening with prose answers every slash span from its
+// declared one on; before the fix BulletPaths answered nothing for it, since
+// the item does not open with a back quote, and the second directory went
+// unrefused and underived.
 func TestSpecSubsystemBulletsCountsThePathList(t *testing.T) {
-	spec := "## Subsystems changed\n\n- `internal/a`, `internal/b` - both\n- `internal/c` - as `internal/d` does\n"
+	spec := "## Subsystems changed\n\n- `internal/a`, `internal/b` - both\n- `internal/c` - as `internal/d` does\n" +
+		"- `internal/component/bgp/reactor`, where `Peer` lives\n" +
+		"- The reactor and wire: `internal/component/bgp/reactor`, `internal/component/bgp/wire`\n"
 	want := []SubsystemBullet{
-		{Span: "internal/a", Directory: "internal/a", Paths: 2},
-		{Span: "internal/c", Directory: "internal/c", Paths: 1},
+		{Span: "internal/a", Directory: "internal/a", Paths: []string{"internal/a", "internal/b"}},
+		{Span: "internal/c", Directory: "internal/c", Paths: []string{"internal/c"}},
+		{Span: "internal/component/bgp/reactor", Directory: "internal/component/bgp/reactor",
+			Paths: []string{"internal/component/bgp/reactor"}},
+		{Span: "internal/component/bgp/reactor", Directory: "internal/component/bgp/reactor",
+			Paths: []string{"internal/component/bgp/reactor", "internal/component/bgp/wire"}},
 	}
 	if got := SpecSubsystemBullets(spec); !reflect.DeepEqual(got, want) {
 		t.Errorf("SpecSubsystemBullets = %#v, want %#v", got, want)
