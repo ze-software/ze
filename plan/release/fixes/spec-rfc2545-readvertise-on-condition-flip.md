@@ -551,7 +551,7 @@ in place on that path.
   → Constraint: relay retained input through ordinary writers and source/session admission; do not replay only the last emitted `self` address.
 - [ ] `docs/architecture/bgp/structural-forwarding.md` - both retained-route rails
 - [ ] `docs/architecture/wire/nlri-bgpls.md` - LS and LS-VPN MP_REACH next-hop profiles, framing and joint-subnet condition.
-  → Constraint: retain general and native RS paths and cached input. Its earlier claim that Ze never learns another router's Link-Local is stale; correct it with implementation.
+  → Constraint: retain both general and native route-server forwarding paths and their cached input.
 
 ### RFC Summaries (Scope: protocol)
 - [ ] `rfc/short/rfc2545.md` - Section 3's shared-subnet condition and where it puts usability
