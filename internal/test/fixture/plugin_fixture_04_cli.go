@@ -494,14 +494,11 @@ func driveEditor04(ctx context.Context, env []string, config string, reject bool
 	defer terminal.Close() //nolint:errcheck // fixture teardown
 	defer func() {
 		if cmd.ProcessState == nil {
-			_ = cmd.Process.Kill()
-			_ = cmd.Wait()
+			_, _ = killSessionEditor(cmd, terminal) //nolint:errcheck // fixture teardown after a failed step
 		}
 	}()
 	transcript, err := readPTYUntil04(terminal, nil, false, "\x1b[?1049h", "╭")
 	if err != nil {
-		_ = cmd.Process.Kill()
-		_ = cmd.Wait()
 		return fmt.Errorf("config editor did not draw its first frame: %w\n%s", err, transcript)
 	}
 	send := func(command string, needles ...string) error {
@@ -534,22 +531,61 @@ func driveEditor04(ctx context.Context, env []string, config string, reject bool
 			return fmt.Errorf("%w\n%s", err, transcript)
 		}
 	} else {
-		var commitErr error
-		if !Poll(ctx, 200, 100*time.Millisecond, func() bool {
-			commitErr = storageAssertActive(config)
-			return commitErr == nil
-		}) {
-			return fmt.Errorf("editor did not publish committed router-id: %w\n%s", commitErr, transcript)
+		tail, err := waitForActiveEditorCommit04(ctx, terminal, config)
+		transcript += tail
+		if err != nil {
+			return fmt.Errorf("%w\n%s", err, transcript)
 		}
 	}
 	if _, err := terminal.WriteString("quit\r"); err != nil {
 		return fmt.Errorf("%w\n%s", err, transcript)
 	}
-	transcript, _ = readPTYUntil04(terminal, []byte(transcript), true)
+	transcript, err = readPTYUntil04(terminal, []byte(transcript), true)
+	if err != nil {
+		return fmt.Errorf("config editor did not exit after quit: %w\n%s", err, transcript)
+	}
 	if err := cmd.Wait(); err != nil {
 		return fmt.Errorf("config editor exited: %w\n%s", err, transcript)
 	}
 	return nil
+}
+
+// waitForActiveEditorCommit04 reads the editor while waiting for its committed
+// router-id in the store. If the editor blocks writing its terminal, the
+// operator's refusal or reload result must still reach the fixture transcript.
+func waitForActiveEditorCommit04(ctx context.Context, terminal *os.File, config string) (string, error) {
+	wait, cancel := context.WithTimeout(ctx, ptyReadTimeout04)
+	published := make(chan error, 1)
+	go pollActiveEditorCommit04(wait, cancel, config, published)
+
+	tail, readErr := readPTYUntilContext04(wait, terminal, nil, false)
+	cancel()
+	commitErr := <-published
+	if readErr != nil && !errors.Is(readErr, context.Canceled) {
+		return tail, errors.Join(fmt.Errorf("reading editor after commit now: %w", readErr), commitErr)
+	}
+	return tail, commitErr
+}
+
+// pollActiveEditorCommit04 cancels the reader when the active slot changes.
+// The reader cancels this poll on terminal closure and joins it via published.
+func pollActiveEditorCommit04(ctx context.Context, cancel context.CancelFunc, config string, published chan<- error) {
+	defer cancel()
+	tick := time.NewTicker(100 * time.Millisecond)
+	defer tick.Stop()
+	for {
+		err := storageAssertActive(config)
+		if err == nil {
+			published <- nil
+			return
+		}
+		select {
+		case <-ctx.Done():
+			published <- fmt.Errorf("editor did not publish committed router-id: %w", errors.Join(err, ctx.Err()))
+			return
+		case <-tick.C:
+		}
+	}
 }
 
 // ptyReadTimeout04 bounds one readPTYUntil04 wait for the next needle.
