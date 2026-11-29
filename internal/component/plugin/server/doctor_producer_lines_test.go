@@ -136,6 +136,47 @@ func TestPostStartupPendingUntilAnswered(t *testing.T) {
 	}, 5*time.Second, 10*time.Millisecond, "the answered callback is not recorded delivered")
 }
 
+// TestServerWaitJoinsPostStartupDelivery sends the post-startup callback to a
+// running plugin that never answers, and waits for the server.
+//
+// VALIDATES: the delivery goroutine sendPostStartupTo starts is the server's:
+// Wait does not return while the callback is in flight, and returns once the
+// server context ended the send.
+// PREVENTS: a delivery that outlives the server it belongs to, which reads
+// the server context and the package logger after Wait returned (the data
+// race a full package run reported against the next test's log capture).
+// METHOD: the plugin side holds the request unanswered, so the delivery is
+// the only work on the server's wait group; a Wait that returns before the
+// context is canceled can only mean the delivery is not on it.
+func TestServerWaitJoinsPostStartupDelivery(t *testing.T) {
+	t.Parallel()
+
+	engineConn, pluginMux := newDriverPipe(t)
+	proc := process.NewProcess(plugin.PluginConfig{Name: "unanswered"})
+	proc.SetConn(engineConn)
+	proc.SetRunning(true)
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	s := &Server{ctx: ctx}
+
+	s.sendPostStartupTo(proc)
+	select {
+	case <-pluginMux.Requests():
+	case <-time.After(5 * time.Second):
+		t.Fatal("the post-startup callback never reached the plugin")
+	}
+
+	inFlight, stopInFlight := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	defer stopInFlight()
+	require.ErrorIs(t, s.Wait(inFlight), context.DeadlineExceeded,
+		"Wait returned while the post-startup delivery was still in flight")
+
+	cancel()
+	joined, stopJoined := context.WithTimeout(context.Background(), 5*time.Second)
+	defer stopJoined()
+	require.NoError(t, s.Wait(joined), "the stopped server never joined its post-startup delivery")
+}
+
 // TestReloadRecordsAndClearsCapabilityRestore runs a refused reload whose
 // capability restore fails, then a committed reload.
 //

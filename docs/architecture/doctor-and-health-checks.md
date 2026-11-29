@@ -1798,7 +1798,10 @@ it raises `doctor-plugin-stopped` on the bus, so the `plugins` health row reads
 down on every one of those paths. The detail is an error's text of any
 length, so the bus message is fitted to the bus bound (`report.FitMessage`)
 rather than refused; the doctor row prints it whole. A generation that reaches running clears it
-(`superviseProcess`), and so does taking the process out of its slot
+(`superviseProcess`, through `ClearStoppedForRunning`), unless it no longer
+holds the plugin's slot or the respawn limit has disabled the plugin: the
+record is then a newer one, and the manager judges and clears under one lock
+so a supervisor that starts late cannot erase it. Taking the process out of its slot clears it too
 (`RemoveProcess`), after which a failed handshake records the plugin down
 again. A reload's removal (`stopCollectedProcesses`) takes the process out of
 its slot the same way, so a plugin a reload removed while it ran is not
@@ -1849,7 +1852,7 @@ warning active until the plugin runs again.
 raised through `report-issue` (`report.ClearSource` of its name), because only
 the plugin could clear them. A warning reserved by a retained daemon resource
 remains owned by that original resource until its recovery is confirmed.
-<!-- source: internal/component/plugin/process/stopped.go -- RecordStopped, ClearStopped, SetStoppedCleanupOwed, ClearStoppedCleanupOwed, StoppedMessage, StoppedFix, DaemonRestartLastResort, RestartCommand, ExitStatus -->
+<!-- source: internal/component/plugin/process/stopped.go -- RecordStopped, ClearStopped, ClearStoppedForRunning, SetStoppedCleanupOwed, ClearStoppedCleanupOwed, StoppedMessage, StoppedFix, DaemonRestartLastResort, RestartCommand, ExitStatus -->
 <!-- source: internal/component/plugin/process/manager.go -- RemoveProcess, StartMore, ConfiguredNames, UnconfigureProcess -->
 <!-- source: internal/component/plugin/server/failure_policy.go -- superviseProcess, applyFailurePolicy -->
 <!-- source: internal/component/plugin/server/startup_autoload.go -- collectProcessesForRemovedConfigPaths, stopCollectedProcesses -->

@@ -90,6 +90,12 @@ func (s *Server) sendPostStartupToNames(names []string) {
 // with a bounded timeout. A process that is nil or stopped is skipped: there
 // is nothing to deliver to. A running process with no connection is recorded
 // undelivered, because it will never get the callback.
+//
+// The server owns that goroutine: it runs on s.wg, the server context ends
+// its send when the server stops, and Wait joins it with the runtime
+// handlers. Nothing here waits for it, so the fan-out stays unordered against
+// peer startup. A delivery that outlived Wait would still read the server and
+// the package logger after the daemon believes the plugin server is gone.
 func (s *Server) sendPostStartupTo(proc *process.Process) {
 	if proc == nil || !proc.Running() {
 		return
@@ -106,7 +112,7 @@ func (s *Server) sendPostStartupTo(proc *process.Process) {
 		return
 	}
 	proc.SetPostStartup(process.PostStartupPending, nil)
-	go s.deliverPostStartup(conn, proc)
+	s.wg.Go(func() { s.deliverPostStartup(conn, proc) })
 }
 
 // errPostStartupNoConn is the post-startup outcome of a running plugin with
@@ -115,7 +121,7 @@ var errPostStartupNoConn = errors.New("the plugin has no connection to send the 
 
 // deliverPostStartup sends the callback to one plugin and records the
 // outcome. It is the body of the one goroutine sendPostStartupTo starts per
-// plugin, bounded by postStartupTimeout.
+// plugin on s.wg, bounded by postStartupTimeout and by the server context.
 func (s *Server) deliverPostStartup(conn *plugipc.PluginConn, proc *process.Process) {
 	ctx, cancel := context.WithTimeout(s.ctx, postStartupTimeout)
 	defer cancel()

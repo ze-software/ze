@@ -451,14 +451,14 @@ func (s *Server) holdDownOnReject(ctx context.Context, plugins []plugin.PluginCo
 	if pm == nil {
 		return
 	}
-	held := make(map[string]heldDownPlugin)
+	held := make(map[string]*heldDownPlugin)
 	for _, cfg := range plugins {
 		snapshot, down := pm.HeldDown(cfg.Name)
 		if !down {
 			continue
 		}
 		reason, recorded := s.AutoLoadReasonFor(cfg.Name)
-		held[cfg.Name] = heldDownPlugin{held: snapshot, reason: reason, reasonRecorded: recorded, started: started}
+		held[cfg.Name] = &heldDownPlugin{held: snapshot, reason: reason, reasonRecorded: recorded, started: started}
 	}
 	if len(held) == 0 {
 		return
@@ -466,18 +466,17 @@ func (s *Server) holdDownOnReject(ctx context.Context, plugins []plugin.PluginCo
 	s.removalMu.Lock()
 	defer s.removalMu.Unlock()
 	if s.heldDownOnReject == nil {
-		s.heldDownOnReject = make(map[*reloadAcceptance]map[string]heldDownPlugin)
+		s.heldDownOnReject = make(map[*reloadAcceptance]map[string]*heldDownPlugin)
 	}
 	names := s.heldDownOnReject[scope]
 	if names == nil {
-		names = make(map[string]heldDownPlugin, len(held))
+		names = make(map[string]*heldDownPlugin, len(held))
 		s.heldDownOnReject[scope] = names
 	}
 	for name, entry := range held {
 		// The first record of a scope is the state the running config held.
 		if first, recorded := names[name]; recorded {
 			first.started = first.started || started
-			names[name] = first
 			continue
 		}
 		names[name] = entry
@@ -517,7 +516,7 @@ func (s *Server) restoreHeldDown(scope *reloadAcceptance, accepted bool) {
 		if proc := pm.GetProcess(name); proc != nil {
 			s.rollbackReplacement(proc)
 		}
-		pm.RestoreStopped(entry.held)
+		pm.RestoreStopped(&entry.held)
 		s.clearAutoLoadReason(name)
 		if entry.reasonRecorded {
 			s.recordAutoLoadReasons([]AutoLoadedEndpoint{{Config: plugin.PluginConfig{Name: name}, Reason: entry.reason}})

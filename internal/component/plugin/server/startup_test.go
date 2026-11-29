@@ -19,6 +19,7 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/core/family"
+	"github.com/ze-software/ze/internal/core/syncutil"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
@@ -67,6 +68,20 @@ func (s *lifecycleTestSpawner) SealProcessAdmission() func() {
 // need on.
 var holdsForEmptyConfig = config.ConfigNeedHolds(map[string]any{})
 
+// lifecycleServerJoinBound is how long a lifecycle test server's cleanup waits
+// for the goroutines the server owns once it is stopped. A stopped server's
+// supervisors and post-startup deliveries end in milliseconds; the bound only
+// keeps one that never ends from holding the package run to its timeout.
+const lifecycleServerJoinBound = 30 * time.Second
+
+// newLifecycleStartupServer answers a server with a test spawner, stopped
+// when t ends. Its cleanup stops the server context and the processes, then
+// joins the goroutines the server owns (s.wg: the startup, the supervisors,
+// the post-startup deliveries), as the daemon's Stop then Wait does. A
+// cleanup the caller registered before this call runs after that join, so
+// package state those goroutines read (the package logger a log capture
+// swaps, the registry) is put back only once they have ended. A goroutine
+// still running at the bound outlived its server and fails the test.
 func newLifecycleStartupServer(t *testing.T) (*Server, *lifecycleTestSpawner) {
 	t.Helper()
 
@@ -79,6 +94,12 @@ func newLifecycleStartupServer(t *testing.T) (*Server, *lifecycleTestSpawner) {
 		cancel()
 		if pm := s.procManager.Load(); pm != nil {
 			pm.Stop()
+		}
+		joinCtx, stopJoin := context.WithTimeout(context.Background(), lifecycleServerJoinBound)
+		defer stopJoin()
+		if err := syncutil.WaitGroupWait(joinCtx, &s.wg); err != nil {
+			t.Errorf("a goroutine the server owns is still running %s after the server stopped: %v",
+				lifecycleServerJoinBound, err)
 		}
 	})
 

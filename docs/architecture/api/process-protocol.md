@@ -605,12 +605,17 @@ commands after the last phase completes. The engine sends the `post-startup`
 callback to every running plugin after `signalStartupComplete` has frozen both
 the plugin registry and the dispatcher command registry; at that point cross-
 plugin `DispatchCommand` is guaranteed to resolve. Plugins register a handler
-via the SDK `OnAllPluginsReady` method. Delivery is best-effort (fire-and-
-forget, bounded timeout, per-plugin goroutine), and its outcome is recorded on
+via the SDK `OnAllPluginsReady` method. Delivery is best-effort (bounded
+timeout, per-plugin goroutine, and the startup that sends it never waits for
+the answer), and its outcome is recorded on
 the plugin's process for the `plugin-poststartup` doctor check (`ze doctor`
 reports a running plugin whose callback failed), so a single slow or broken
-plugin cannot delay notification to the rest.
-<!-- source: internal/component/plugin/server/startup.go — sendPostStartupToAll -->
+plugin cannot delay notification to the rest. The plugin server owns each
+delivery goroutine: stopping the server ends the send, and the server's `Wait`
+joins it with the runtime handlers, so no delivery outlives the server.
+<!-- source: internal/component/plugin/server/poststartup.go — sendPostStartupToAll, sendPostStartupTo, deliverPostStartup -->
+<!-- source: internal/component/plugin/server/server.go — (*Server).Wait -->
+<!-- test: internal/component/plugin/server/doctor_producer_lines_test.go TestServerWaitJoinsPostStartupDelivery -->
 <!-- source: pkg/plugin/sdk/sdk_callbacks.go — OnAllPluginsReady -->
 
 **Why Barriers:**

@@ -193,9 +193,13 @@ func (pm *ProcessManager) HeldDown(name string) (HeldDown, bool) {
 // stop record, the respawn-limit disable, the respawn history and budget, and
 // the gauge series that existed. The restored record raises
 // doctor-plugin-stopped again, and the held config is what `ze request plugin
-// restart` respawns. It is a no-op when a live process holds the name. Safe
-// for concurrent use.
-func (pm *ProcessManager) RestoreStopped(held HeldDown) {
+// restart` respawns. It is a no-op when a live process holds the name. held
+// MUST be non-nil: only ProcessManager.HeldDown builds one, so a nil is a Ze
+// defect. Safe for concurrent use.
+func (pm *ProcessManager) RestoreStopped(held *HeldDown) {
+	if held == nil {
+		panic("BUG: ProcessManager.RestoreStopped: nil held-down state")
+	}
 	pm.mu.Lock()
 	defer pm.mu.Unlock()
 	name := held.config.Name
@@ -345,12 +349,37 @@ func (pm *ProcessManager) Stopped(name string) (PluginStop, bool) {
 	return stop, down
 }
 
-// ClearStopped removes the stop record of name and its bus warning. The
-// engine calls it when a generation of the plugin reaches running. Safe for
+// ClearStopped removes the stop record of name and its bus warning, whatever
+// process holds the name. A generation that reaches running clears through
+// ClearStoppedForRunning instead, which judges that generation. Safe for
 // concurrent use.
 func (pm *ProcessManager) ClearStopped(name string) {
 	pm.mu.Lock()
 	defer pm.mu.Unlock()
+	pm.clearStoppedLocked(name)
+}
+
+// ClearStoppedForRunning removes the stop record and the bus warning of
+// proc's plugin because proc, a generation of it, reached running. It keeps
+// the record when proc no longer holds the manager's slot for its name, or
+// when the respawn limit disabled the plugin: the record is then a newer
+// one, which this generation's start did not answer.
+//
+// The two checks and the removal run under one hold of pm.mu. Respawn
+// disables the plugin and records StopRespawnLimit under that lock while the
+// generation it refused to replace still holds the slot, so a check made
+// under an earlier hold can pass just before the refusal and erase the
+// record the refusal wrote. Safe for concurrent use.
+func (pm *ProcessManager) ClearStoppedForRunning(proc *Process) {
+	name := proc.Name()
+	pm.mu.Lock()
+	defer pm.mu.Unlock()
+	if pm.processes[name] != proc {
+		return
+	}
+	if pm.disabled[name] {
+		return
+	}
 	pm.clearStoppedLocked(name)
 }
 

@@ -41,14 +41,15 @@ func (s *Server) superviseProcess(proc *process.Process) {
 	stopDoctorWorker := s.startDoctorWorker(proc)
 	// This generation reached running, so the plugin is no longer down: a
 	// stop record from the generation before it (a failed handshake, the
-	// respawn that started this one) is cleared with its bus warning. Clear
-	// only while this exact process still holds the manager's live slot so a
-	// delayed supervisor for a superseded generation cannot erase a newer
-	// failure's stop record.
+	// respawn that started this one) is cleared with its bus warning. The
+	// manager clears only while this exact process still holds its live slot
+	// and the respawn limit has not disabled the plugin, judged and cleared
+	// under one lock (ClearStoppedForRunning): this goroutine starts after
+	// the restart that admitted the generation returned, so the next restart
+	// can be refused at the respawn limit while it runs, and neither that
+	// record nor a newer failure's may be erased by a supervisor that is late.
 	if pm := s.procManager.Load(); pm != nil {
-		if pm.GetProcess(proc.Name()) == proc && !pm.Disabled(proc.Name()) {
-			pm.ClearStopped(proc.Name())
-		}
+		pm.ClearStoppedForRunning(proc)
 	}
 	s.handleSingleProcessCommandsRPC(proc)
 	stopDoctorWorker()

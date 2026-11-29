@@ -49,7 +49,7 @@ func TestRestoreStoppedHoldsAPluginDownAgain(t *testing.T) {
 		pm.UnconfigureProcess("p1")
 		report.ResetForTest()
 
-		pm.RestoreStopped(snapshot)
+		pm.RestoreStopped(&snapshot)
 
 		assert.Equal(t, []plugin.PluginConfig{held}, pm.ConfiguredConfigs(), "the held config is configured again")
 		got, down := pm.Stopped("p1")
@@ -67,7 +67,7 @@ func TestRestoreStoppedHoldsAPluginDownAgain(t *testing.T) {
 		pm.configs[0] = candidate // StartMore replaced the held config with the candidate's.
 		pm.ClearStopped("p1")     // The candidate's start dropped the stop record.
 
-		pm.RestoreStopped(snapshot)
+		pm.RestoreStopped(&snapshot)
 
 		assert.Equal(t, []plugin.PluginConfig{held}, pm.ConfiguredConfigs(), "the held config replaces the candidate's, in place")
 		_, down := pm.Stopped("p1")
@@ -83,7 +83,7 @@ func TestRestoreStoppedHoldsAPluginDownAgain(t *testing.T) {
 		pm.ClearStopped("p1")
 		require.NoError(t, pm.AddProcess("p1", NewProcess(live)))
 
-		pm.RestoreStopped(snapshot)
+		pm.RestoreStopped(&snapshot)
 
 		assert.Equal(t, []plugin.PluginConfig{live}, pm.ConfiguredConfigs(), "a running plugin keeps its config")
 		_, down := pm.Stopped("p1")
@@ -128,7 +128,7 @@ func TestRestoreStoppedKeepsSupervisionAndGauges(t *testing.T) {
 
 		pm.UnconfigureProcess("p1")
 		require.NotContains(t, scrapeMetrics(t, reg), `ze_plugin_status{plugin="p1"}`, "the rollback deletes the series")
-		pm.RestoreStopped(snapshot)
+		pm.RestoreStopped(&snapshot)
 
 		after := scrapeMetrics(t, reg)
 		assert.Contains(t, after, `ze_plugin_status{plugin="p1"} 2`, "the status series returns with its value")
@@ -155,7 +155,7 @@ func TestRestoreStoppedKeepsSupervisionAndGauges(t *testing.T) {
 
 		pm.UnconfigureProcess("p1")
 		require.False(t, pm.Disabled("p1"), "the rollback lifts the disable")
-		pm.RestoreStopped(snapshot)
+		pm.RestoreStopped(&snapshot)
 
 		assert.True(t, pm.Disabled("p1"), "the respawn-limit disable returns")
 		pm.mu.RLock()

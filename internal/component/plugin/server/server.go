@@ -231,7 +231,7 @@ type Server struct {
 	removalMu           sync.Mutex
 	removals            map[*process.Process]*pluginRemoval
 	unconfigureOnAccept map[*reloadAcceptance]map[string]struct{}
-	heldDownOnReject    map[*reloadAcceptance]map[string]heldDownPlugin
+	heldDownOnReject    map[*reloadAcceptance]map[string]*heldDownPlugin
 	// lateCleanups holds each replaced process whose runtime cleanup outlived
 	// its restart's wait, until that cleanup has run (restart.go).
 	lateCleanups lateCleanupRecord

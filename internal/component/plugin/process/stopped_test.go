@@ -138,3 +138,98 @@ func TestExitRecordFirstStatusStands(t *testing.T) {
 		t.Errorf("status = %q, want the first recorded exit code 1", status)
 	}
 }
+
+// TestClearStoppedForRunningKeepsANewerRecord proves which generation's
+// arrival at running clears the stop record: the one that holds the manager's
+// slot for a plugin the respawn limit has not disabled, and no other.
+//
+// VALIDATES: ClearStoppedForRunning clears the record and the bus warning for
+// the live generation, and keeps both when the respawn limit disabled the
+// plugin, when another generation holds the slot, and when none does.
+// PREVENTS: a supervisor that starts late erasing StopRespawnLimit, the record
+// the next restart's refusal wrote while that generation still held the slot
+// (TestRefusedRestartPreservesDisableAndRespawnCounters, red under load), or
+// a newer failure's record.
+func TestClearStoppedForRunningKeepsANewerRecord(t *testing.T) {
+	const name = "p1"
+	limit := PluginStop{Cause: StopRespawnLimit, Detail: "it was started too often"}
+
+	setup := func(t *testing.T) (*ProcessManager, *Process) {
+		t.Helper()
+		report.ResetForTest()
+		t.Cleanup(report.ResetForTest)
+		cfg := plugin.PluginConfig{Name: name, Internal: true}
+		pm := NewProcessManager([]plugin.PluginConfig{cfg})
+		proc := NewProcess(cfg)
+		if err := pm.AddProcess(name, proc); err != nil {
+			t.Fatalf("AddProcess: %v", err)
+		}
+		return pm, proc
+	}
+	assertKept := func(t *testing.T, pm *ProcessManager, want PluginStop) {
+		t.Helper()
+		stop, down := pm.Stopped(name)
+		if !down {
+			t.Fatal("the stop record was erased")
+		}
+		if stop.Cause != want.Cause || stop.Detail != want.Detail {
+			t.Fatalf("stop record = %+v, want cause %v detail %q", stop, want.Cause, want.Detail)
+		}
+		if !activeWarning(reportSourcePlugin, diagnostic.CodeDoctorPluginStopped, name) {
+			t.Fatal("the doctor-plugin-stopped warning was cleared with the record kept")
+		}
+	}
+
+	t.Run("the live generation clears it", func(t *testing.T) {
+		pm, proc := setup(t)
+		pm.RecordStopped(name, PluginStop{Cause: StopHandshakeFailed, Detail: "stage 2 timed out"})
+
+		pm.ClearStoppedForRunning(proc)
+
+		if _, down := pm.Stopped(name); down {
+			t.Fatal("the generation that reached running left its plugin recorded down")
+		}
+		if activeWarning(reportSourcePlugin, diagnostic.CodeDoctorPluginStopped, name) {
+			t.Fatal("the generation that reached running left the doctor-plugin-stopped warning")
+		}
+	})
+
+	t.Run("a plugin the respawn limit disabled stays recorded", func(t *testing.T) {
+		pm, proc := setup(t)
+		// What Respawn does at the limit: the refused generation's
+		// predecessor keeps the slot, the plugin is disabled, and the
+		// record is written, all under one hold of pm.mu.
+		pm.mu.Lock()
+		pm.disabled[name] = true
+		pm.recordStoppedLocked(name, limit)
+		pm.mu.Unlock()
+
+		pm.ClearStoppedForRunning(proc)
+
+		assertKept(t, pm, limit)
+	})
+
+	t.Run("a superseded generation clears nothing", func(t *testing.T) {
+		pm, old := setup(t)
+		if err := pm.AddProcess(name, NewProcess(plugin.PluginConfig{Name: name, Internal: true})); err != nil {
+			t.Fatalf("AddProcess of the replacement: %v", err)
+		}
+		failed := PluginStop{Cause: StopRestartFailed, Detail: "the replacement failed"}
+		pm.RecordStopped(name, failed)
+
+		pm.ClearStoppedForRunning(old)
+
+		assertKept(t, pm, failed)
+	})
+
+	t.Run("a generation taken out of its slot clears nothing", func(t *testing.T) {
+		pm, old := setup(t)
+		pm.RemoveProcess(name)
+		failed := PluginStop{Cause: StopHandshakeFailed, Detail: "the next start failed"}
+		pm.RecordStopped(name, failed)
+
+		pm.ClearStoppedForRunning(old)
+
+		assertKept(t, pm, failed)
+	})
+}
