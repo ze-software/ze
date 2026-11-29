@@ -71,10 +71,12 @@ Counter and drift lookups use the SPI, destination, protocol, and XFRM interface
 identifier. Another SA with the same SPI does not satisfy the lookup.
 `SAIdentity` stores the destination as a normalized `netip.Addr`, so the join
 accepts both Go IPv4 representations without allocating address strings.
-`PeerSession.Info` derives the expected keys from the Child SA endpoints used by
-`installChildSA`, including its ESP protocol and interface identifier. Configured
-peer addresses can differ from those negotiated endpoints and cannot supply this
-identity.
+`PeerSession.Info` builds each expected key from the Child SA's installed
+endpoint, ESP protocol, SPI and interface identifier. After MOBIKE moves the
+installed pair, a snapshot reads the two updated endpoint addresses together
+under the session lock. This keeps the lookup on the new path even when the
+configured peer address still names the old one.
+<!-- source: internal/component/ike/engine/mobike.go -- migrateMobikePair -->
 
 <!-- source: internal/component/ike/dataplane/dataplane.go -- SAIdentity, IdentityOf -->
 <!-- source: internal/component/ike/engine/reconcile.go -- PeerInfo, Info, setChildSA -->

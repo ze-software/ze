@@ -43,16 +43,22 @@ reported as running the first. The typed `ESPEncryptionID`, `ESPKeyBits` and
 `ESPIntegrityID` beside the names are the RFC 7296 Section 3.3.2 transform ids,
 for a reader that derives from the algorithm. An AEAD proposal reports its
 integrity as `none`, the transform's AUTH_NONE, rather than the config enum's zero.
-The snapshot also carries `ChildRemoteAddr` and `ChildLocalAddr` (the installed
-endpoints, as `netip.Addr`), `ChildMode` and `ChildUDPEncap`: with the transform,
-those are the facts that size an ESP packet.
+The snapshot carries the installed endpoints in `ChildRemoteAddr` and
+`ChildLocalAddr`. The CLI's `child-sa.udp-encapsulation` reports whether this
+SA receives ESP inside UDP (`ChildUDPEncap`). Outbound MTU sizing uses the
+installed mode, transform and remote address family, and adds the UDP header
+only when `ChildOutboundUDPEncap` is true. A peer can receive ESP inside UDP
+while sending bare ESP.
+<!-- source: internal/component/ike/engine/inventory.go -- tunnelOf -->
+<!-- source: internal/component/mtu/cmd/overhead.go -- deriveESPOverhead -->
 
 **A childless peer reads as an IKE SA with no `child-sa` key.** RFC 7296 Section
 2.21.2 keeps the IKE SA when the peer refuses the Child SA, so a session can hold
 an established IKE SA and no Child SA until a CREATE_CHILD_SA creates one. For
 such a session `Info()` sets `HasChild` to false and leaves every `Child*`, `TS*`
-and `ESP*` field at its zero value; only `PeerName`, the configured addresses,
-`AuthMode`, the esp-group `Lifetime` and `RekeyCount` are set. `show vpn ipsec sa`
+and `ESP*` field at its zero value. The snapshot still carries the peer name,
+its configured remote and current local address, authentication mode, ESP group
+lifetime and rekey count. `show vpn ipsec sa`
 then lists the IKE SA with `state` `established` and every IKE field, and omits the
 `child-sa` object, rather than printing zero SPIs that would read as an installed
 pair. The absent key is the operator's signal that the IKE SA is up and protects

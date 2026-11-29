@@ -38,12 +38,13 @@ Error messages derive their supported names from the same registries.
 configured group lists every proposal the operator offers, in order. After
 negotiation the engine narrows the Child SA's own copy to the proposal the peer
 selected, on both roles and on every rekey, so `ChildSA.ESPGroup.Proposals[0]` is
-the installed transform and the configured list is never read for it. The
-published Child SA state (`engine.PeerInfo`, and the `child-sa` object of `show
-vpn ipsec sa`) reports that proposal and the three installed facts beside it that
-size an ESP packet: the mode, the UDP encapsulation and the installed remote
-endpoint. Reading the configured group there was the defect AC-15 of
-spec-path-mtu-diagnostic removed.
+the installed transform. The `child-sa` object of `show vpn ipsec sa` reports
+that proposal, the installed mode and remote endpoint, and whether the SA
+receives ESP inside UDP. The engine records the outbound UDP encapsulation
+separately. Path MTU uses that outbound value when sizing a packet sent to the
+installed remote endpoint.
+<!-- source: internal/component/ike/cmd/show_ipsec.go -- saToMap -->
+<!-- source: internal/component/mtu/cmd/overhead.go -- deriveESPOverhead -->
 
 <!-- source: internal/component/ike/engine/responder.go -- selectResponderESP -->
 <!-- source: internal/component/ike/engine/reconcile.go -- PeerInfo, Info -->

@@ -160,7 +160,8 @@ ze data import client-edge-01.conf
 
 The hub keeps it as a new version of that client's configuration. It refuses a
 name that has no `client` entry in step 1, because no client would fetch it.
-<!-- source: internal/component/config/storage/cli/data_rpc.go -- restoreConfigFromSource -->
+<!-- source: internal/component/config/storage/cli/main.go -- importConfigsThroughDaemon -->
+<!-- source: internal/component/config/storage/cli/data_rpc_config.go -- handleDataConfigUpdate, unservedClientRefusal -->
 
 ## 3. Provision a Client
 
@@ -286,7 +287,9 @@ hub's `client` entry at the same time, or the client cannot come back.
 request data restore path /var/backups/edge-01.zefs config client edge-01
 ```
 
-The hub pushes the restored configuration as it pushes any change.
+The hub pushes the restored configuration as it pushes any change. If the
+hub does not serve that client, the refusal names the missing entry under
+`bus hub server`.
 <!-- source: internal/component/config/storage/cli/data_rpc.go -- restoreConfigFromSource -->
 
 **To edit with the configuration editor,** on the hub's own host, in the

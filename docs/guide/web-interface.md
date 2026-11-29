@@ -696,7 +696,7 @@ provides configuration editing without an operational command service.
 | `show [path]` | Display candidate configuration at the current or supplied path |
 | `show confirmed` | Display the committed configuration |
 | `show \| compare` | Review candidate changes |
-| `errors` | Display validation and reload issues, or `No issues` |
+| `errors`, `show \| errors` | Recheck the current candidate and display its validation issues together with any reload error held by this editor. An empty result reads `No issues` |
 | `save`, `history`, `rollback <revision>` | Save the draft, list saved revisions or restore one into the candidate |
 | `top <command>` | Run one command at the root; the position stays where it was unless that command moves it |
 | `commit now`, `commit confirmed <seconds>`, `commit accept`, `commit abort`, `commit verify` | Apply, confirm, revert or validate through the shared commit machinery; `commit` alone lists the accepted subcommands |
@@ -707,6 +707,11 @@ provides configuration editing without an operational command service.
 | `clear` | Restore the current candidate view in configuration mode, or clear operational output |
 | `stop`, `restart` | Ask for explicit confirmation, then submit the daemon's authorized shutdown or restart operation |
 | `help` | Display the available commands |
+
+When the daemon refuses a web commit, the browser displays its reason in the
+commit reply.
+<!-- source: internal/component/web/editor.go -- EditorManager.commit -->
+<!-- source: internal/component/web/editor_commit_window.go -- runCommit -->
 
 The [config editor guide](config-editor.md) describes the command grammar and
 commit conflict handling. An explicit `force` option can override warnings and
