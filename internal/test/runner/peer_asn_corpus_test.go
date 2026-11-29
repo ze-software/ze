@@ -15,7 +15,7 @@ import (
 // derivedASExpectation is one `.ci` whose derived declaration is pinned here.
 //
 // The set is small on purpose and covers one shape each: an unkeyed line from a
-// single configured AS, a keyed line per session where several ASNs are
+// single configured AS, keyed endpoint addresses where several ASNs are
 // configured, and an AS declared on a `group` rather than on the peer.
 var derivedASExpectations = []struct {
 	file  string
@@ -31,9 +31,10 @@ var derivedASExpectations = []struct {
 		file: "plugin/rfc4271-partial-unknown-transitive.ci",
 		lines: []string{
 			"option=asn:peer=127.0.0.1:value=65001",
+			"option=asn:peer=127.0.0.12:value=65002",
 			"option=asn:peer=127.0.0.2:value=65002",
 		},
-		why: "one ze-peer process serving two of ze's peers, so one keyed line each",
+		why: "the source peer uses 127.0.0.1 at both ends; the receiver uses 127.0.0.2 and 127.0.0.12, both identifying AS 65002",
 	},
 	{
 		file:  "encode/group-encode.ci",
