@@ -1,0 +1,95 @@
+# Handover: ONIE spec set design (spec-onie-0), 2026-11-29
+
+Written by the server session that took the work over from the Mac session
+that stopped on its usage limit at 03:46. Thomas ordered a stop at about
+12:00: no new agents; record where things stand; commit. This file is the
+whole record: nothing in tmp/session/ or in any agent is assumed to survive.
+
+## Where each spec stands
+
+| Spec | State |
+|------|-------|
+| plan/post-release/features/spec-onie-3-installer.md | Design APPROVED by a judge at digest deeaf6832cb9. Three small points left for a later round (each edit re-opens the judgment): C-19 (a) carries the reformat answer on the build command while the on-device-installer.md reformat decision says "install command"; A-14 "Validated by" should name ls /sys/firmware/efi/efivars; how the installer lists candidate disks under ONIE is not stated |
+| plan/post-release/features/spec-onie-1-hardware-model.md | Round 7 fixes in; not judged since. A split into child specs was started at about 11:33 (see "Work in flight") |
+| plan/post-release/features/spec-onie-2-relative-partitions.md | Round 5 fixes in (bootcode constant 8192 with a vendorpatch check, checked-in retarget vectors, lone-boot KDD row, doctor row agrees, C-3 pre-release reading); not judged since. Split started at about 11:33 |
+| plan/post-release/features/spec-appliance-perm-grows-at-install.md | Judge r5 REFUSED dfc05b3169ed on two points, to carry into whichever child owns them: (1) the doctor-and-health-checks.md "Persistent storage smaller than its disk" row must be departs (after phase 9 an update keeps the partition at its size, a third route the page does not name); (2) iso-installer.md "Traps" needs an agrees row, and an ISO update must also end through finishISOWrite (sync, partition-table reread, error on failure). Split started at about 11:33 |
+| plan/post-release/features/spec-onie-0-umbrella.md | Not reworked yet; it follows its children (child list, D-rows, references to split specs) |
+
+Judge verdict records live under tmp/spec-design/judged/ on the machine
+where the judge ran; the Mac's are not on the server.
+
+## Decisions the main thread made today (recorded in the specs)
+
+- An update of a finished install (ISO, PXE, ONIE) writes boot, both root
+  slots and the boot code only, and never mounts or grows the kept
+  persistent partition, following on-device-installer.md's first decision
+  row as written (perm-grows C-15). Growth runs after a whole image (first
+  install, accepted reformat) and on request system storage grow.
+- spec-onie-2's D-4 verdict no longer depends on ONIE's kernel version
+  (onie-installer.md decision "The version of ONIE's own kernel does not
+  matter to the design"); kernel versions appear only in R-16.
+- C-3 / D-6: a device formatted before perm-grows phase 4 (no
+  metadata_csum) counts as unusable; settled by the pre-release rule (no
+  released device carries that format). See the open question below.
+
+## Questions for Thomas, one at a time, in this order
+
+1. Split the large specs before more judging? The split was started on his
+   order "fix the systems and fix the issue you identified" (reading stated
+   to him: fix the tooling defects and split spec-onie-1, spec-onie-2 and
+   perm-grows); confirm the result.
+2. Release ordering: umbrella D-16 puts perm-grows after the first release,
+   so a first-release image would ship without metadata_csum, and the C-3
+   pre-release reading stops holding. Recommended: land perm-grows phase 4
+   (metadata_csum in the persistent format) before the first release image.
+3. Reboot fix (below): may it be tested and committed? He reserved that.
+4. Commit the contract-document rule in ai/META-DECISIONS.md on its own?
+   (recommended yes; still uncommitted).
+5. Open spec choices: C-10/C-3 format on first use (recommended (a), the
+   build formats); C-27 in spec-onie-3 (image build departs from the
+   pure-Go rule for the Go toolchain and e2fsprogs, recommended (a));
+   spec-onie-1 choice 3 MMC drivers (recommended (b), not named; option (a)
+   adds the whole MMC subsystem to every amd64 image); choice 4 (BIOS
+   version key, recommended (a)); C-7/C-8/C-9 in perm-grows; UEFI terms for
+   the two source-restricted summaries (uefi-gpt, uefi-boot-variables).
+6. Two rule-level causes of the token cost, to propose: every spec edit
+   makes an agent read every file and door the spec touches; and each case
+   is written five times (Data Flow, AC, test, risk, presentation).
+
+## Uncommitted code, and what it still owes
+
+| Change | Files | State |
+|--------|-------|-------|
+| Reboot on a daemon without BGP (request reboot answered "reboot not available") | cmd/ze/hub/main.go, drain.go, daemon_reboot_reactorless_test.go, docs/architecture/api/commands.md, hub-architecture.md | Written, never run. Thomas: tested and committed only on his word. Owed: ./le test unit pkg path cmd/ze/hub/ run 'TestReactorlessDaemonRebootReachesHostReboot\|TestDaemonRestartExitStatus\|TestRequestRebootStopRecordsCauseBeforeStop\|TestSSHLifecycleEndsServerWait\|TestDaemonRestartInfraUsesExistingGracefulStop'; red/green walk by removing the SetRebootFunc line in the !hasBGPBlock branch; ./le go lint run scope "cmd/ze/hub" |
+| Appliance messages print ./ze-host appliance (kernelbuilder.HostDriver), 97 strings | internal/appliance/**, internal/le/build/hostdriver/hostdriver_test.go, two docs, ai/doors/appliance.md | Unit tests green, lint 0 issues, functional appliance 17/18 (crash-capture-ota-unaffected-qemu timed out at the 840 s suite budget, unrelated). Nine test changes approved by ze-test-judge (ledger tmp/commit-weakening-approved-e58bef54.md). Commit refused by ./le arch doctor-coverage check: the two doctor_checks.go Diagnostics for a missing installer kernel and a missing installer initrd carry no Fix; an agent was adding Fix at about 12:00. Commit subject: "appliance: print the host driver in every instruction" |
+| Judge tooling: ./le spec design documents prints the exact read ranges before any verdict | internal/le/spec/design/judge.go, answers.go, actions.go, documents_reads_test.go, internal/le/doc/readrecord/parts_test.go, docs/contributing/spec-workflow.md, ai/skills/ze-design-judge.md | Unit tests green (2 packages). Lint not yet clean-run (it raced the hook edits). Another session has uncommitted Facts work in documents.go, check.go, specfile.go and spec-workflow.md that this sits on |
+| Hook false refusals (derived-artifact substring match, tmp/spec-design mention read as a write, function definitions and literal array indexes in the identity walk, posttool gofmt git status after a read) | internal/le/hookruntime/derivednames.go (new), bash.go, ownerrecord.go, afterline.go, postbash.go and tests; three docs/contributing pages; plan/learned/HOOK-FRICTION.md | Unit run started at about 12:01. Owes: an independent security review (started: can an agent now write tmp/spec-design or drop its identity?), a ze-test-judge verdict on TestPostBashGofmtNamesAFileOnlyThroughAWholeWord (started), ./le ai hooks unit (expect red only on a stale hookSourcesDigest, re-seal after review), lint. Do not commit before the review |
+
+## Work in flight at the stop (agents left running, not killed)
+
+Each writes only the files named; check them with git diff.
+
+- Three split agents on spec-onie-1, spec-onie-2 and perm-grows: each keeps
+  the original path as the first child and adds sibling child specs beside
+  it; each must report an AC/test mapping with equal counts, and list the
+  umbrella and sibling references to update. Unknown whether they finished.
+- Doctor Fix agent: internal/appliance/doctor_checks.go (and its test).
+- Hook review and postbash test judge: read-only (the judge writes its
+  verdict through ./le test weakened approve).
+
+## Tooling and hook defects met today
+
+- Fixed above: documents printed no read ranges; a trial verdict got
+  recorded; four Bash hook false refusals; posttool gofmt timeouts.
+- Not fixed: a PreToolUse hook timed out on an Edit of a tmp/session file
+  and on a subagent's first edits of plan/ specs; the cause was not found
+  in hookruntime (candidates: the post-edit invalidation lock wait of 45 s,
+  launcher start under load).
+- Two judges asked opposite things of the same doctor page row (spec-onie-2
+  r5: silent to agrees; perm-grows r5: agrees to departs).
+
+## Scratch to remove once its spec is judged
+
+tmp/session/2026-11-29-103048/scratch/linux-src/ and doc-check-all.txt
+(kernel sources fetched for spec-onie-3), and on the Mac
+tmp/session/2026-11-28-171905/scratch/ and tmp/session/2026-11-29-002721/scratch/.
