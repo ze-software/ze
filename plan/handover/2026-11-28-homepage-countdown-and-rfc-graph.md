@@ -55,9 +55,10 @@ rendered page in ../gh-pages before committing):
   count (most first). Each row has, on the left, a box with a gradient fill
   (coloured like the countdown cells, here by the area's share of all
   scenarios) holding the area's name, its count and, inside the box, a small
-  graph of its percentage over the quarter (the area's scenarios each day as a
-  share of its count today, rising to 100%, like the countdown cells'
-  sparklines). On the right is the "What the cases cover" text, kept visible;
+  graph of its number of scenarios each day over the quarter, like the
+  countdown cells' sparklines. Thomas corrected an earlier reading: the graph
+  shows the number of scenarios over time, not a percentage ("inside the box
+  you could graph the number of the time like you done above"). On the right is the "What the cases cover" text, kept visible;
   the half-width column makes it wrap, which gives each row the height the box
   needs.
 - Family colours (routing, access, security, services, multi-node) as a small
