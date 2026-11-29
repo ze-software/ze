@@ -1707,3 +1707,16 @@ The hub builds the looking-glass service with `buildLGService` and starts its
 server with `serveLG` in `cmd/ze/hub/service_lg.go`.
 
 <!-- source: cmd/ze/hub/service_lg.go -- buildLGService, serveLG -->
+
+## Facts
+
+What the htmx the web UI bundles does with a response, read in the bundled file
+at the version named. A fact here is what htmx does, never what Ze does. The
+looking glass bundles a byte-identical copy (`internal/component/lg/assets/htmx.min.js`).
+None of these rows was observed in a browser.
+
+| Fact | Source | Status | Date |
+|------|--------|--------|------|
+| The web UI bundles htmx 4.0.0. Its default `config.noSwap` is `[204,304]`, and its status check cancels a swap only for a status that list names: before swapping it compares the status, its `NNx` family and its `Nxx` class with `noSwap` and sets the swap style to `none` on a match, and otherwise applies an `hx-status:` attribute of the source element that names the status, its family or its class, when one is present. With neither, and with no `HX-Reswap` header and no `htmx:before:swap` listener that cancels, a response of any other status, 401 included, is swapped into the request's target as a 200 is. A page changes `noSwap` only through an `htmx-config` meta element. | internal/component/web/assets/htmx.min.js htmx 4.0.0 config.noSwap and the status check before swap | verified: read in the minified source at that version (the constructor sets `this.version` to `4.0.0` and `noSwap` to `[204,304]`); a search of `internal/component/web`, `internal/component/lg` and `cmd/ze/hub` found no `htmx-config` meta element and no `hx-status:` attribute outside the bundles, and the one `htmx:before:swap` listener of the web assets (`log-live.js`) cancels nothing; not observed in a browser | 2026-11-29 |
+| htmx 4.0.0 dispatches `htmx:response:error` for every response whose status is 400 or above, after reading the body and before it acts on any `HX-` response header. It does not read the event's result, so a listener cannot cancel the swap through it. | internal/component/web/assets/htmx.min.js htmx 4.0.0 the response branch that dispatches htmx:response:error | verified: read in the minified source at that version; not observed in a browser | 2026-11-29 |
+| htmx 4.0.0 copies every response header whose name starts with `HX-` onto the request, keyed by the rest of the name in lower case without hyphens. When `HX-Refresh` is `true`, or `HX-Redirect` or `HX-Location` is set, it reloads the page, assigns the location or issues a new GET, and ends the request without a swap. Otherwise, whatever the status, 400 and above included, it takes `HX-Retarget` as the swap target and `HX-Reswap` as the swap style, and then applies the `noSwap` check of the first row. | internal/component/web/assets/htmx.min.js htmx 4.0.0 the response-header copy and the retarget and reswap step before swap | verified: read in the minified source at that version; not observed in a browser | 2026-11-29 |
