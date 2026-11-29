@@ -6,10 +6,10 @@
 | Priority | P3 |
 | Release reason | L2TP and PPPoE subscribers ship Experimental in the first release under the owner's scope rule, so this is post-release work. |
 | Scope | cli |
-| Depends | plan/post-release/features/spec-pppoe-subscribers-produce-no-accounting-or-telemetry.md |
+| Depends | `plan/release/fixes/spec-lifecycle-invariants.md` (D-2, AC-24: PPPoE RADIUS accounting and the per-access-type counter source, the PPPoE collection the historical Task names, since 2026-11-29); plan/post-release/features/spec-pppoe-subscribers-produce-no-accounting-or-telemetry.md (the per-session Prometheus telemetry, the metrics surface this spec leaves to it) |
 | Phase | - |
 | Handoff | - |
-| Updated | 2026-09-09 |
+| Updated | 2026-11-29 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
