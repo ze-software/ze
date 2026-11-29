@@ -749,7 +749,7 @@ and this record before editing; their changes can supersede this snapshot.
      AC-2, AC-24, AC-27 and AC-28), which took it from
      `spec-pppoe-subscribers-produce-no-accounting-or-telemetry` on
      2026-11-29. Its PPPoE counter source reads the session's PPP data-plane
-     handle, never a name. The per-session Prometheus telemetry stays with
+     handle. The per-session Prometheus telemetry stays with
      `spec-pppoe-subscribers-produce-no-accounting-or-telemetry`.
    - (b) `ClaimAccountingAssignment` and `AccountingAdmission`
      (`ppp/auth_admission.go`) have no production caller, so no accounting
