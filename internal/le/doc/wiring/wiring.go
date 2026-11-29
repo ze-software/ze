@@ -1,6 +1,7 @@
 // Design: docs/architecture/core-design.md -- the added-symbol wiring check
 // Overview: docwiring.go -- the gate that runs this check
 // Detail: allowlist.go -- the symbols this check deliberately exempts
+// Detail: wiring_emit.go -- the emit-without-subscribe check that runs beside it
 //
 // wiring.go checks whether every ADDED exported symbol under internal/ or cmd/
 // has a non-test reference in internal/, cmd/ or pkg/. An unreferenced symbol
@@ -214,7 +215,7 @@ func hasProductionReference(root string, sym Symbol) bool {
 	token := regexp.MustCompile(tb.Str(`\b`).Str(regexp.QuoteMeta(sym.Name)).Str(`\b`).String())
 
 	found := false
-	for _, base := range [...]string{"internal", "cmd", "pkg"} {
+	for _, base := range goSourceRoots {
 		if found {
 			break
 		}

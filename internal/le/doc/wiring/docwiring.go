@@ -205,8 +205,16 @@ func (g *checker) run() int {
 		if action != wiringTarget {
 			continue
 		}
-		if current := g.runCheck(wiringTarget, actionRerun, g.checkWiring); current != 0 {
-			return current
+		// Both wiring checks run before either verdict returns: a change that
+		// adds an unreferenced symbol can also leave a topic unsubscribed, and
+		// the author fixes both in one pass.
+		symbolCode := g.runCheck(wiringTarget, actionRerun, g.checkWiring)
+		emitCode := g.runCheck(emitWiringCheckName, actionRerun, g.checkEmitWiring)
+		if symbolCode != 0 {
+			return symbolCode
+		}
+		if emitCode != 0 {
+			return emitCode
 		}
 	}
 	for _, action := range g.report.Actions {
@@ -263,6 +271,25 @@ func (g *checker) checkWiring() CheckResult {
 	g.declareFailureGroup(wiringTarget, findingPaths(g.root, issues),
 		"an exported symbol added by this change has no non-test reference", actionRerun)
 	return CheckResult{Failed: true, Message: "Wiring check FAILED:", Violations: issues}
+}
+
+// checkEmitWiring runs the emit-without-subscribe check over the whole
+// production tree and declares its group. The tree, not the change, is judged:
+// a change that deletes the last subscriber leaves the emitting file untouched.
+func (g *checker) checkEmitWiring() CheckResult {
+	issues, err := checkEmitWiring(g.root, wiringAllowlist)
+	if err != nil {
+		return g.readFailure(emitWiringCheckName, err)
+	}
+	if len(issues) == 0 {
+		return CheckResult{Message: "Emit wiring check PASSED"}
+	}
+	g.declareFailureGroup(emitWiringCheckName, findingPaths(g.root, issues),
+		"an emitted event topic has no subscriber", actionRerun)
+	var tb textbuf.Buffer
+	message := tb.Str("Emit wiring check FAILED: an event topic is emitted and nothing receives it.\n").
+		Str(emitWiringFix).String()
+	return CheckResult{Failed: true, Message: message, Violations: issues}
 }
 
 // normalizeChangedPath answers a caller's path as a repository-relative one.

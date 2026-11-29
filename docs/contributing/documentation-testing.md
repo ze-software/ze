@@ -54,6 +54,27 @@ check exempts their exports without requiring a non-test reference.
 <!-- source: internal/le/doc/wiring/allowlist.go -- wiringAllowlist -->
 <!-- source: internal/le/arch/testonly/testonly.go -- Packages -->
 
+Beside it, whenever the change selects the added-symbol check, the
+emit-without-subscribe check judges the whole production tree: every non-test
+Go file under `internal/`, `cmd/` and `pkg/`, except `internal/le` and
+`internal/test`. It refuses a typed EventBus topic that production code emits
+and nothing subscribes, and names the file, line and variable of the handle
+that declares it. The topics judged are the ones a package-level variable
+binds through `events.Register` or `events.RegisterSignal`, so a topic
+declared before its producer lands is no finding. A subscription is a
+`Subscribe` call on any handle of the same topic, a three-argument
+`Subscribe`, `SubscribeEvent` or `SubscribeEngineEvent` call that names the
+topic, or a `MessageReceiveDecl` whose `Message` names it. A namespace or event
+type a subscriber computes at run time matches any value, and a subscription
+that computes both names no topic. A package-level handle whose topic does not
+resolve from constants is a finding too, because the check cannot answer for
+it. The check is static because `EventBus.Emit` counts only plugin-process
+subscribers. A topic only external plugin processes receive is exempted in the
+same reviewed allowlist, keyed by the handle's file and variable, with the
+reason beside it.
+<!-- source: internal/le/doc/wiring/wiring_emit.go -- checkEmitWiring, topicCensus -->
+<!-- source: internal/le/doc/wiring/docwiring.go -- checkEmitWiring -->
+
 <!-- source: internal/le/doc/yangcontract/actions.go -- Answer -->
 <!-- source: internal/le/doc/yangcontract/actions.go -- Answer -->
 <!-- source: internal/le/doc/index/actions.go -- Answer -->

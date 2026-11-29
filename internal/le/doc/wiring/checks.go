@@ -58,8 +58,10 @@ var (
 	subsystemLiteralRe = regexp.MustCompile(`"([a-z0-9]+(?:[.-][a-z0-9]+)+)"`)
 )
 
-// goSourceRoots are the trees a subsystem name can be declared in.
-var goSourceRoots = [...]string{"internal", "pkg", "cmd"}
+// goSourceRoots are the trees that hold Ze's Go source, so the trees a
+// subsystem name can be declared in, the ones the added-symbol check searches
+// for a reference, and the ones the emit-without-subscribe check reads.
+var goSourceRoots = [...]string{"internal", "cmd", "pkg"}
 
 // parseSleepBaseline answers the ceiling in the committed delta ledger. It sums
 // signed-integer lines and ignores comments and blanks. The second result is

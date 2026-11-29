@@ -2,8 +2,10 @@
 // Overview: wiring.go -- the check this list exempts symbols from
 //
 // allowlist.go holds the exported symbols that are deliberately API surface
-// with no production caller. Keep it small. Every entry names the path and the
-// symbol exactly, and says why the exemption is real rather than convenient.
+// with no production caller, and the typed event topics deliberately emitted
+// with no subscriber in this tree. Keep it small. Every entry names the path
+// and the symbol exactly, and says why the exemption is real rather than
+// convenient.
 
 package docwiring
 
@@ -18,6 +20,8 @@ const (
 	goldenRoutes    = "internal/test/golden/routes.go"
 	goldenPortcheck = "internal/test/golden/portcheck.go"
 	templcheck      = "internal/test/templcheck/templcheck.go"
+	rsvpteEvents    = "internal/plugins/rsvpte/events.go"
+	l2tpEvents      = "internal/component/l2tp/events/events.go"
 )
 
 // allowKey identifies one exempt declaration.
@@ -94,6 +98,45 @@ var wiringAllowlist = map[allowKey]bool{
 	{Path: "internal/test/markupcheck/head.go", Name: "HeadCoverageFindings"}: true,
 	{Path: templcheck, Name: "Report"}:                                        true,
 	{Path: templcheck, Name: "AssertTyped"}:                                   true,
+
+	// The emit-without-subscribe check (wiring_emit.go) reads the entries below.
+	// Each names a typed topic handle by the file and the variable that
+	// declares it. Each topic is a protocol notice published for any bus
+	// participant to receive, an external plugin process included: a plugin's
+	// through its send declarations (its MessageSendDecl list), the L2TP
+	// subsystem's as an engine emit. No plugin in this tree receives it, and no
+	// feature of Ze waits on it.
+	//
+	// LDP label bindings: ldpSends (internal/plugins/ldp/register.go).
+	{Path: "internal/plugins/ldp/events.go", Name: "LabelBind"}: true,
+	// RSVP-TE LSP state and path errors: rsvpteSends, and "the ingress
+	// publishes a local path-error event" (docs/guide/rsvp-te.md).
+	{Path: rsvpteEvents, Name: "LSPUp"}:   true,
+	{Path: rsvpteEvents, Name: "LSPDown"}: true,
+	{Path: rsvpteEvents, Name: "PathErr"}: true,
+	// VRRP state changes: vrrpSends, and the state-change events of
+	// docs/guide/vrrp.md.
+	{Path: "internal/plugins/vrrp/telemetry.go", Name: "stateChangeEvent"}: true,
+	// IS-IS LSDB changes: "Every LSDB change is published as an lsp-change
+	// event" (docs/architecture/isis/isis-6-lsdb.md).
+	{Path: "internal/plugins/isis/events.go", Name: "LSPChange"}: true,
+	// OSPF key-chain exhaustion: ospfSends, and the last-key-expiration event
+	// of docs/guide/ospf.md (RFC 5709 Section 3.2).
+	{Path: "internal/plugins/ospf/events.go", Name: "LastKeyExpiration"}: true,
+
+	// L2TP tunnel state. The L2TP subsystem is no plugin and declares no sends:
+	// its reactor emits these on the engine bus with no sender and no peer
+	// address, and deliverEventCaptured (internal/component/plugin/server/
+	// dispatch.go) hands such an event to every plugin process subscribed to
+	// it, an external one included, which subscribes through
+	// SubscribeEventsInput's namespace (docs/architecture/api/process-protocol.md,
+	// "Subscription Namespace") or a "*" over the l2tp namespace. The guide
+	// says a dead peer's tunnel is torn down with "(l2tp, tunnel-down) emitted
+	// with reason keepalive-timeout" (docs/guide/l2tp.md, its backticks
+	// dropped here), and the reader contract of both events is
+	// docs/architecture/l2tp/subscriber-session-model.md.
+	{Path: l2tpEvents, Name: "TunnelUp"}:   true,
+	{Path: l2tpEvents, Name: "TunnelDown"}: true,
 }
 
 // Allowlist answers every exempt declaration, sorted by path and then by name.
