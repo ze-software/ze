@@ -1603,6 +1603,8 @@ down, so an endpoint dependency resolution added beside a written one
 (`PluginConfig.Implied`), left out at boot, starts the same way. The same holds
 for any plugin a rollback left configured and down with a stop record.
 <!-- source: internal/component/plugin/server/startup_optional.go -- optionalOnlyStartups, requiredRoots, requiredClosure, dropOptionalStartup, dropOrphanedOptionalStartups, reportOptionalStartupsLeftOut, configuredDownEndpoint, holdDownOnReject, restoreHeldDown -->
+<!-- test: test/plugin/optional-dependency-boot-failure.ci -->
+<!-- test: test/plugin/optional-dependency-boot-failure-written-block.ci -->
 <!-- source: internal/component/plugin/server/startup_autoload.go -- resolveAutoLoadWithReasons, startAutoLoaded -->
 <!-- source: internal/component/plugin/process/stopped.go -- RestoreStopped -->
 <!-- source: internal/component/plugin/server/startup_api_count.go -- signalAPIReady, takeBackAPIShares -->

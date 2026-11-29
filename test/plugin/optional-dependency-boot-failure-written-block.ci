@@ -1,0 +1,65 @@
+# Test: at boot, a plugin whose section the config writes stays required: its
+#       failure stops ze, even when an optional dependency would load it too.
+#
+# QUESTION: the config writes the `fake-optional-owner { }` section and the
+#           `fake-optional-provider { }` section. The provider refuses every
+#           configuration, so its startup handshake fails at Stage 2, exactly
+#           as in optional-dependency-boot-failure.ci. Here the config names
+#           the provider, so it is a required root (a plugin recorded for a
+#           config section, requiredRoots). Does `ze` exit 1 with the
+#           config-path startup failure naming the provider and its refusal,
+#           without starting the owner and without the line that says ze
+#           started without the provider?
+# Why not a unit test: the outcome is the daemon's exit status after the boot
+#           path end to end: config load records the provider for its section
+#           (autoload_reasons.go), boot keeps it required
+#           (optionalOnlyStartups), its failure fails the config-path phase
+#           (runPluginPhaseWithin, runPluginStartup), and the hub exits 1 on
+#           the recorded startup failure (cmd/ze/hub/main.go,
+#           WaitForStartupComplete).
+#
+# VALIDATES: plan/records/ruling-optional-plugin-boot-failure.md requirement 2,
+#            "an endpoint the config writes, the owner of a config section or
+#            family the config holds ... stays required", and the
+#            process-protocol.md Design decisions row: "a written block ...
+#            stay[s] fail-closed".
+# PREVENTS:  the carve-out widening to a plugin the config names, so a broken
+#            section the operator wrote starts a router silently missing it.
+#
+# The config is the one optional-dependency-boot-failure.ci boots, plus the
+# provider's section and nothing else, so the boot rule alone tells the two
+# outcomes apart. The provider sits in the first tier and the owner in the
+# next one (the optional edge orders them), so the failed tier ends the phase
+# before the owner's handshake: the owner's running line is rejected.
+#
+# RED: with optionalOnlyStartups answering every plugin of the phase as
+#   optional-only (the carve-out widened to a written section), the provider
+#   is left out, the owner starts, ze runs, and the exit, the startup-failure
+#   line and the rejects of the left-out line and the owner's running line all
+#   go red.
+#
+# STATUS: no capability, runs on any host.
+#   Run: ./le test bgp plugin --draft --pattern optional-dependency-boot-failure-written-block
+option=timeout:value=30s
+option=env:var=ze.log.fake.optional.owner:value=info
+
+stdin=ze-bgp:terminator=EOF_CONF
+fake-optional-owner {
+}
+fake-optional-provider {
+}
+EOF_CONF
+
+cmd=foreground:seq=1:exec=ze -:stdin=ze-bgp:timeout=20s
+expect=exit:code=1
+expect=stderr:pattern=msg="plugin startup failed" subsystem=plugin\.server plugin=fake-optional-provider stage=Config
+# The hub prints the startup error before it exits 1: through eng.Start
+# ("error starting engine: ...", the startup runner waits for the plugin
+# startup) or WaitForStartupComplete ("error: ..."), so the line is pinned by
+# the phase, the plugin and the stage, not by the prefix.
+expect=stderr:contains=config-path plugin startup failed: plugin fake-optional-provider failed during startup at stage Config
+expect=stderr:contains=fake-optional-provider refuses every configuration
+reject=stderr:contains=ze started without plugin fake-optional-provider
+reject=stderr:contains=fake-optional-owner running
+reject=stdout:pattern=Ze running\.
+reject=stderr:pattern=panic

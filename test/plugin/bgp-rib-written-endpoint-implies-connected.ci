@@ -1,0 +1,88 @@
+# Test: a BGP RIB written as a `bus` endpoint shows the connected routes plugin
+#       it pulls as implied by bgp-rib.
+#
+# Question: an operator writes `bus { endpoint bgp-rib { internal bgp-rib; } }`
+# beside a `bgp` block and writes no `connected { }` block. The daemon loads
+# connected as bgp-rib's dependency. Does `show config running | implied`, on
+# the running daemon, list connected with bgp-rib as what implies it?
+#
+# Why a unit test cannot decide it: the live answer joins three producers in
+# the real daemon: config load adding the dependency beside the written
+# endpoint (config.ExpandDependencies), the plugin server recording its reason
+# at startup (recordImpliedEndpointReasons), and the SSH `| implied` pipe
+# reading the server's AutoLoadedEndpoints. The unit tests prove each piece
+# over stub registrations (TestWrittenEndpointDependencyListedAsImplied) and
+# the offline producer over the real ones
+# (TestWrittenBGPRIBEndpointImpliesConnected); only the daemon proves the
+# operator sees it.
+#
+# VALIDATES: plan/records/ruling-bgp-rib-loads-connected.md requirement 4 for a
+#            written bgp-rib endpoint: the implied load is shown, with bgp-rib
+#            as its reason.
+# PREVENTS:  connected running while `| implied` lists no dependency of an
+#            endpoint the operator wrote. Before the fix the endpoint list
+#            dropped every plugin the written endpoints pulled, so the
+#            `implied-by` line below never appears and this test is red.
+#
+# Linux-only: the BGP RIB declares the connected dependency where the
+# interface component has an OS backend, which is Linux alone.
+option=needs-linux
+option=timeout:value=60s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.password:value=testpass
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT2
+EOF_INIT
+
+tmpfs=running.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+bus {
+	endpoint bgp-rib {
+		internal bgp-rib;
+	}
+}
+bgp {
+	router-id 1.2.3.4
+	session {
+		asn {
+			local 65000
+		}
+	}
+}
+EOF_CONF
+
+cmd=foreground:seq=1:exec=ze init:stdin=init-answers:exit=0
+cmd=background:seq=2:name=daemon:exec=ze start running.conf:ready=Ze running.
+# A reject=stderr:pattern= line reads the whole run's stderr wherever it sits,
+# so under the daemon it still sees every byte any command of this file wrote.
+reject=stderr:pattern=panic
+reject=stderr:pattern=fatal error
+
+# `ready` is printed once startup completed, so the explicit phase that starts
+# bgp-rib and connected has run and recorded connected's reason.
+cmd=foreground:seq=3:exec=ze cli -c "show config running | implied | json":exit=0
+expect=stdout:contains="name": "connected"
+expect=stdout:contains="implied-by": "optional dependency of bgp-rib"
+
+cmd=stop:seq=4:name=daemon:signal=term

@@ -153,6 +153,8 @@ removes BGP or a later one, keeps connected running for its own section.
 <!-- source: internal/component/plugin/server/autoload_reasons.go -- attributeResolvedReasons, EvaluateImpliedEndpoints, AutoLoadedEndpoints -->
 <!-- source: internal/component/plugin/server/autoload_required.go -- recordImpliedEndpointReasons, keepRequiredProcesses, reattributeAutoLoadReasons -->
 <!-- source: internal/component/plugin/server/reload_dataplane_writer.go -- collectNonFIBRemovedProcesses, collectReloadStopProcesses -->
+<!-- test: test/plugin/bgp-rib-written-endpoint-implies-connected.ci -->
+<!-- test: test/reload/connected-block-removal-keeps-connected.ci -->
 
 Beside next-hop admission, `candidateSRv6SIDResolved` enforces RFC 9252 Section
 5 (and Section 6 for EVPN) SRv6 Service SID resolvability on every forwarding

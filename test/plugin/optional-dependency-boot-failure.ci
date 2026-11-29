@@ -1,0 +1,96 @@
+# Test: at boot, a plugin that only an optional dependency loads is left out
+#       when it fails, and ze starts without it.
+#
+# QUESTION: the config writes the `fake-optional-owner { }` section and nothing
+#           that names fake-optional-provider. The owner's one edge to the
+#           provider is optional, and the provider refuses every
+#           configuration, so its startup handshake fails at Stage 2. Does ze
+#           start anyway, with the owner running, the provider recorded
+#           stopped under doctor-plugin-stopped in `show doctor`, and the log
+#           naming the owner as the plugin that runs without it, with the
+#           restart fix?
+# Why not a unit test: the outcome joins the daemon's boot path end to end.
+#           Config load records why each plugin loads (the owner for its
+#           section, the provider as "optional dependency of" the owner,
+#           autoload_reasons.go), boot reads those reasons to find what the
+#           config requires (optionalOnlyStartups, requiredRoots), the tier
+#           runner handshakes the provider apart from its tier and leaves it
+#           out (runPluginPhaseWithin, dropOptionalStartup), and the hub
+#           exits 1 on any recorded startup failure (cmd/ze/hub/main.go,
+#           WaitForStartupComplete). The unit tests in
+#           internal/component/plugin/server/startup_optional_test.go cover
+#           each piece over stub registrations; only the daemon proves the
+#           operator gets a running ze.
+#
+# VALIDATES: plan/records/ruling-optional-plugin-boot-failure.md requirement 1,
+#            and docs/architecture/api/process-protocol.md, "A plugin only an
+#            optional dependency loads".
+# PREVENTS:  a plugin the operator never wrote stopping ze at boot.
+#
+# The pair is test-only (internal/test/plugins/optionalboot, zetest build).
+# No real plugin can be made to fail on demand: connected and interface carry
+# no fault injection. Its fail-closed twin, the same config plus the
+# provider's own section, is optional-dependency-boot-failure-written-block.ci.
+#
+# One mode only: a plugin an optional edge loads always runs internal. An
+# endpoint dependency resolution adds is Internal (config.ExpandDependencies),
+# and an external program is always required (requiredRoots), so the carve-out
+# has no external mode to test.
+#
+# RED: with optionalOnlyStartups answering nil at boot, the provider handshakes
+#   in its tier as a required plugin, its failure fails the config-path phase,
+#   and ze exits 1 before "Ze running.": the daemon's ready wait fails, and
+#   the reject of "config-path plugin startup failed" names the line.
+#
+# STATUS: no capability, runs on any host.
+#   Run: ./le test bgp plugin --draft --pattern optional-dependency-boot-failure
+option=timeout:value=60s
+option=env:var=ze.ssh.username:value=admin
+option=env:var=ze.ssh.password:value=testpass
+option=env:var=ze.ssh.port:value=$PORT
+option=env:var=ze.log.fake.optional.owner:value=info
+
+tmpfs=running.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true
+		server main {
+			ip 127.0.0.1;
+			port $PORT;
+		}
+	}
+}
+fake-optional-owner {
+}
+EOF_CONF
+
+# "Ze running." is printed after WaitForStartupComplete answered success, and
+# the boot logs the plugins it started without, and records them stopped,
+# before it signals that completion (runPluginStartup,
+# reportOptionalStartupsLeftOut). So the ready line is the barrier for every
+# assertion below.
+cmd=background:seq=1:exec=ze start running.conf:name=daemon:ready=Ze running.
+expect=stderr:pattern=msg="plugin startup failed" subsystem=plugin\.server plugin=fake-optional-provider stage=Config loaded-by=fake-optional-owner
+expect=stderr:contains=fake-optional-provider refuses every configuration
+expect=stderr:contains=ze started without plugin fake-optional-provider, which did not start: only fake-optional-owner loads it, as an optional dependency, so fake-optional-owner runs without it. Correct the failure the error names, then run: ze request plugin restart fake-optional-provider
+expect=stderr:contains=fake-optional-owner running
+reject=stderr:contains=config-path plugin startup failed
+reject=stderr:contains=ze started without plugin fake-optional-owner
+
+# The provider is reported stopped, with the restart as the fix of its own
+# row. `| json` sorts the keys of a row, so "fix" follows "code" in the same
+# row. The owner is not reported: it runs.
+cmd=foreground:seq=2:exec=ze cli -c "show doctor | json":exit=0
+expect=stdout:pattern=(?s)"code": "doctor-plugin-stopped",\s*"fix": "ze request plugin restart fake-optional-provider",
+expect=stdout:contains=configured plugin fake-optional-provider is not running: its startup handshake failed
+reject=stdout:contains=configured plugin fake-optional-owner is not running
+
+cmd=stop:seq=3:name=daemon:signal=term

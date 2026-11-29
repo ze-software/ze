@@ -1,0 +1,122 @@
+# Test: a reload that removes a written `connected { }` block keeps the
+#       connected routes plugin running while the BGP RIB requires it.
+#
+# Question: the daemon runs a `bgp` block, which loads the BGP RIB, and a
+# written `connected { }` block. A SIGHUP reload removes the `connected { }`
+# block and keeps `bgp`. Does connected keep running, now shown by
+# `show config running | implied` as implied by bgp-rib, rather than stopping
+# with its removed section?
+#
+# Why a unit test cannot decide it: the answer is the reload path of the real
+# daemon: the tree diff naming `connected` as a removed root, the stop
+# collectors, the stop itself, the reason the server records afterwards and
+# the SSH `| implied` pipe reading it. The unit test
+# (TestReloadKeepsRootOwnerARunningPluginRequires) proves the collectors and
+# the re-attribution over stub registrations; only the daemon proves the
+# reload an operator sends.
+#
+# VALIDATES: a reload keeps a process that a still-running plugin's resolved
+#            dependency set requires (keepRequiredProcesses), and re-attributes
+#            it as implied by that plugin (reattributeAutoLoadReasons), with
+#            the real bgp-rib to connected edge.
+# PREVENTS:  removing `connected { }` stopping connected while bgp-rib still
+#            depends on it, so every connected route left the Loc-RIB until
+#            the next restart. Before the fix the reload stopped connected,
+#            `| implied` then lists no connected endpoint, and the second
+#            `implied-by` expectation below is red.
+#
+# Linux-only: the BGP RIB declares the connected dependency where the
+# interface component has an OS backend, which is Linux alone.
+option=needs-linux
+option=timeout:value=90s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.password:value=testpass
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT2
+EOF_INIT
+
+tmpfs=running.conf:terminator=EOF_CONF0
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+connected {
+}
+bgp {
+	router-id 1.2.3.4
+	session {
+		asn {
+			local 65000
+		}
+	}
+}
+EOF_CONF0
+
+tmpfs=no-connected.conf:terminator=EOF_CONF1
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+bgp {
+	router-id 1.2.3.4
+	session {
+		asn {
+			local 65000
+		}
+	}
+}
+EOF_CONF1
+
+cmd=foreground:seq=1:exec=ze init:stdin=init-answers:exit=0
+cmd=background:seq=2:name=daemon:exec=ze start running.conf:ready=Ze running.
+# A reject=stderr:pattern= line reads the whole run's stderr wherever it sits,
+# so under the daemon it still sees every byte any command of this file wrote.
+reject=stderr:pattern=panic
+reject=stderr:pattern=fatal error
+
+# Before the reload connected is implied by its own written section.
+cmd=foreground:seq=3:exec=ze cli -c "show config running | implied | json":exit=0
+expect=stdout:contains="implied-by": "config section connected"
+
+# The fixture returns once `show system reload status` reports the reload
+# applied, so the stops it owed have run.
+cmd=foreground:seq=4:exec=le test fixture plugin/bus-sighup-reload no-connected.conf running.conf r1.applied:exit=0
+expect=stdout:contains=OK: SIGHUP reload no-connected.conf applied
+
+# After it connected still runs, kept and implied by the BGP RIB.
+cmd=foreground:seq=5:exec=ze cli -c "show config running | implied | json":exit=0
+expect=stdout:contains="name": "connected"
+expect=stdout:contains="implied-by": "optional dependency of bgp-rib"
+
+cmd=stop:seq=6:name=daemon:signal=term
