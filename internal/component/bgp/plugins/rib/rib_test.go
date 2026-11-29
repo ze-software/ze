@@ -6,20 +6,18 @@ import (
 	"net/netip"
 	"testing"
 
-	"github.com/ze-software/ze/internal/core/bgp/routeaction"
-
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-
-	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
 
 	bgp "github.com/ze-software/ze/internal/component/bgp"
 	"github.com/ze-software/ze/internal/component/bgp/plugins/rib/storage"
 	bgpctx "github.com/ze-software/ze/internal/core/bgp/context"
+	"github.com/ze-software/ze/internal/core/bgp/routeaction"
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/redistevents"
 	"github.com/ze-software/ze/internal/core/rib/locrib"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
+	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
 // newTestRIBManager creates a RIBManager with closed SDK connections for unit testing.
@@ -1119,24 +1117,54 @@ func TestHandleRefresh_InternalState(t *testing.T) {
 
 // TestHandleRefresh_PeerNotUp verifies refresh is ignored for down peers.
 //
-// VALIDATES: Refresh request ignored if peer is not up.
-// PREVENTS: Sending routes to disconnected peer.
+// VALIDATES: A refresh request from a peer that is not up re-advertises nothing:
+// no BoRR, no EoRR and no route reaches either output rail.
+// PREVENTS: Sending routes or refresh markers to a disconnected peer.
+//
+// The fixture records the peer's refresh Session as its UP event leaves it
+// (rememberRefreshSession), so the peer's state is the only precondition the
+// request misses. The control step at the end flips that one fact and sees the
+// same request re-advertise, which shows the silence before it comes from the
+// peer-state gate and not from a fixture the refresh path refuses for another
+// reason. Until 2026-11-29 this test asserted only peerUp[1] == false, which
+// handleRefresh never writes, so it stayed green under a refresh that sent
+// everything.
+//
+// MUTATION: the peer-state gate is held twice on this path, by design, so the
+// break that reddens this test removes both: `!r.peerUp[owner] ||` in
+// currentRefreshSession and `!r.peerUp[owner]` in replayLegacyRefresh
+// (rib_selected_refresh.go). Either alone leaves it green.
 //
 // RFC requirement: RFC2918-4-3 negative -- the re-advertisement is conditional, not
-// unconditional: when the peer is not up, handleRefresh (rib.go) returns early and
-// no Adj-RIB-Out is re-advertised, even though routes exist for the family. Proves
-// the re-advertise path is gated on peer state, not a blanket send.
+// unconditional: when the peer is not up, a refresh request on the replay path
+// outside selected dispatch (handleRefresh, rib.go) dispatches no BoRR, no EoRR
+// and no route of the Adj-RIB-Out, even though routes exist for the family and
+// the request carries the peer's current Session. Proves the re-advertise path
+// is gated on peer state, not a blanket send.
 func TestHandleRefresh_PeerNotUp(t *testing.T) {
 	r := newTestRIBManager(t)
 
-	// Peer has routes but is not up
-	r.peerMeta[1] = &peerMetadata{Address: netip.MustParseAddr("10.0.0.1"), Session: 11}
+	// The peer holds a route for the requested family, and its refresh
+	// Session is current; only peerUp records that it is down.
+	r.peerMeta[1] = &peerMetadata{
+		Address: netip.MustParseAddr("10.0.0.1"), Session: 11,
+		refreshOwner: 1, refreshSession: 11,
+	}
 	r.ribOut[1] = testRibOutFamilyMap(map[family.Family]map[string]*Route{
 		family.IPv4Unicast: {
-			"10.0.0.0/24": {Family: family.IPv4Unicast, Prefix: "10.0.0.0/24", NextHop: "1.1.1.1"},
+			"10.0.0.0/24": {MsgID: 1, Family: family.IPv4Unicast, Prefix: "10.0.0.0/24", NextHop: "1.1.1.1"},
 		},
 	})
-	// peerUp[1] is NOT set (peer is down)
+	r.peerUp[1] = false
+
+	// The two rails a refresh re-advertises on: the markers travel
+	// dispatchPeerAction, the routes travel the update-route requests.
+	r.dispatchHook = func(command string) {
+		t.Errorf("refresh marker dispatched for a peer that is not up: %q", command)
+	}
+	r.updateHook = func(command string, _ map[string]any) {
+		t.Errorf("route re-advertised to a peer that is not up: %q", command)
+	}
 
 	event := &Event{
 		PeerOwner:          1,
@@ -1147,11 +1175,24 @@ func TestHandleRefresh_PeerNotUp(t *testing.T) {
 		SAFI:               family.SAFIUnicast,
 	}
 
-	// Should not panic, just return early
 	r.handleRefresh(event)
 
-	// Peer should still be down
 	assert.False(t, r.peerUp[1], "peer should remain down")
+
+	// Control: the same request from the same Session, once the peer is up,
+	// re-advertises the route between the two markers.
+	var markers, routes []string
+	r.dispatchHook = func(command string) { markers = append(markers, command) }
+	r.updateHook = func(command string, _ map[string]any) { routes = append(routes, command) }
+	r.peerUp[1] = true
+
+	r.handleRefresh(event)
+
+	assert.Equal(t, []string{
+		"request peer 10.0.0.1 borr " + family.IPv4Unicast.String(),
+		"request peer 10.0.0.1 eorr " + family.IPv4Unicast.String(),
+	}, markers, "control: an up peer's refresh is bracketed by BoRR and EoRR")
+	assert.Len(t, routes, 1, "control: an up peer's refresh re-advertises the one route the fixture holds")
 }
 
 // TestHandleRefresh_IPv6Family verifies refresh for IPv6 unicast.
