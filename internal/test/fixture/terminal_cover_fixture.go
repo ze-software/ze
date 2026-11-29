@@ -17,6 +17,21 @@ import (
 	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
+// engineStepsPredicateCover supplies the terminal path before engine-steps
+// runs its commands. The predicate executor owns the assertions and shutdown.
+func engineStepsPredicateCover(ctx context.Context, _ []string) error {
+	const name = "predicate-cover"
+	cover := terminalCovers{label: name, device: "predicate0", instance: 4271, addresses: []string{addrTestNet1First}}
+	reg := &sdk.Registration{StartedHandler: true, Sends: []sdk.MessageSendDecl{
+		{Message: busMsgSysRIBInst},
+		{Message: "system-rib:route-metrics"},
+	}}
+	return busRunPlugin(ctx, name, reg, func(p *sdk.Plugin) error {
+		p.OnStarted(func(startCtx context.Context) error { return cover.seed(startCtx, p) })
+		return nil
+	}, nil)
+}
+
 // terminalCovers gives a scenario's unchanged BGP next hops independent
 // terminal paths in the real system RIB: one static /32 (IPv4) or /128 (IPv6)
 // per address, through a device and no gateway, so each address resolves at
