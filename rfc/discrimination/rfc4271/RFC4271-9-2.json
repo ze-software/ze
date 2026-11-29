@@ -20,5 +20,16 @@
     "producer": "internal/component/bgp/plugins/rib/storage/peerrib.go::InsertEntry",
     "producer-sha": "0f012d1964f08c71",
     "break": "body of InsertEntry replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+  },
+  {
+    "rid": "RFC4271-9-2",
+    "polarity": "positive",
+    "unit": "internal/component/bgp/reactor/rfc4271_denied_replacement_test.go::TestRFC4271PolicyDeniedReplacementWithdrawsTheOlderPath",
+    "unit-sha": "b09ab6af29f219b2",
+    "claim-sha": "35e021f1e0d5228a",
+    "route": "revert",
+    "producer": "internal/component/bgp/reactor/reactor_notify.go::enqueueFilteredIngress",
+    "producer-sha": "ea0f3532a4e12245",
+    "break": "body of enqueueFilteredIngress replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
   }
 ]

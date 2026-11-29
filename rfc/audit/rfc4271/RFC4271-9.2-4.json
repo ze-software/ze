@@ -1,16 +1,16 @@
 {
-  "note": "RFC 4271 Section 9.1.4 requires the Decision Process to consider both overlapping routes based on the configured acceptance policy. Reactor TestRFC4271OverlappingRoutesAcceptedByPolicyBothReachTheDecisionProcess and TestRFC4271OverlappingRouteRejectedByPolicyIsNotConsidered drive notifyMessageReceiver through runIngressPolicyChain with overlapping /8 and /24 routes, verifying both reach the RIB when accepted and only the accepted route reaches it when the /24 is rejected. RIB receive tests verify both overlapping routes enter Decision Process and neither arrival order withdraws the other.",
+  "note": "Re-judged after 519cb7e04b against RFC 4271 Section 9.1.4 ('If a BGP speaker receives overlapping routes, the Decision Process MUST consider both routes based on the configured acceptance policy.'). Negative TestRFC4271OverlappingRouteRejectedByPolicyIsNotConsidered (changed with ze-test-judge approval, claim reworded) now compares the exact ordered dispatch list [{nlri 10.0.0.0/8}, {withdrawn 10.1.0.0/24, no NLRI}]: the rejected /24 never reaches the RIB plugin as a route, the accepted overlapping /8 still does, and the withdrawal of the rejected /24 is the RFC 4271 Section 9 implicit withdraw, not a consideration. The assertion fails if the /24 is dispatched as NLRI, if the /8 is dropped, or if any extra dispatch appears; its re-taken record (producer Reactor.runIngressPolicyChainMeta) landed in the same commit. Positive TestRFC4271OverlappingRoutesAcceptedByPolicyBothReachTheDecisionProcess is unchanged: the policy is asked about each route and the exact list [/8, /24] is dispatched, which an extra withdrawal-only dispatch would fail as a nil third entry. RIB tests TestRFC4271OverlappingReceivedRoutesAreBothInstalled and TestRFC4271OverlappingRouteArrivalDisplacesNeither (unchanged) prove both accepted routes enter the Decision Process and neither arrival order withdraws the other. The pair isolates the acceptance-policy condition: same overlapping input, accept-both versus reject-one.",
   "requirement_sha": "a0ad53f9cd71410a",
   "tests": {
     "internal/component/bgp/plugins/rib/rfc4271_receive_decision_test.go::TestRFC4271OverlappingReceivedRoutesAreBothInstalled": "e9b70d21df551f8a",
     "internal/component/bgp/plugins/rib/rfc4271_receive_decision_test.go::TestRFC4271OverlappingRouteArrivalDisplacesNeither": "e9b70d21df551f8a",
-    "internal/component/bgp/reactor/rfc4271_overlap_acceptance_test.go::TestRFC4271OverlappingRouteRejectedByPolicyIsNotConsidered": "52b78693c8e39986",
-    "internal/component/bgp/reactor/rfc4271_overlap_acceptance_test.go::TestRFC4271OverlappingRoutesAcceptedByPolicyBothReachTheDecisionProcess": "52b78693c8e39986"
+    "internal/component/bgp/reactor/rfc4271_overlap_acceptance_test.go::TestRFC4271OverlappingRouteRejectedByPolicyIsNotConsidered": "f8a3c6f9c1b3119f",
+    "internal/component/bgp/reactor/rfc4271_overlap_acceptance_test.go::TestRFC4271OverlappingRoutesAcceptedByPolicyBothReachTheDecisionProcess": "f8a3c6f9c1b3119f"
   },
   "units": {
     "internal/component/bgp/plugins/rib/rfc4271_receive_decision_test.go::TestRFC4271OverlappingReceivedRoutesAreBothInstalled": "f92a4e1aa7b9e156",
     "internal/component/bgp/plugins/rib/rfc4271_receive_decision_test.go::TestRFC4271OverlappingRouteArrivalDisplacesNeither": "375d5eea08540959",
-    "internal/component/bgp/reactor/rfc4271_overlap_acceptance_test.go::TestRFC4271OverlappingRouteRejectedByPolicyIsNotConsidered": "073bcfbfbbdfad73",
+    "internal/component/bgp/reactor/rfc4271_overlap_acceptance_test.go::TestRFC4271OverlappingRouteRejectedByPolicyIsNotConsidered": "8094e4be03189c22",
     "internal/component/bgp/reactor/rfc4271_overlap_acceptance_test.go::TestRFC4271OverlappingRoutesAcceptedByPolicyBothReachTheDecisionProcess": "c021e163a2e137b5"
   },
   "verdict": "enforced"
