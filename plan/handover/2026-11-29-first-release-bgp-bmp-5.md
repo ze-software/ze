@@ -28,11 +28,11 @@ Continues plan/handover/2026-11-29-first-release-bgp-bmp-4.md; items keep its nu
 | fca85a8e99, 837c7bc252, f087675a94 | 6b spec reconciled with landed code and first judge's fixes; plugin-relationships.md best-change subscribers corrected |
 | 058ae39ebb, 773c361f6d | 5c design pass; space.go Design header |
 
-Item 3 follow-up closed: logged docker create peaks 49.8 s, start 6.8 s under heavy load; the 2-minute bounds stand.
+Item 3 follow-up: logged docker create peaked at 49.8 s and start at 6.8 s, then in the last feature run gobgp took create 69.2 s and start 49.3 s; the 2-minute bounds still hold but the margin under load is small.
 
 ## In flight when this session ended (check their state first)
 
-1. bgp-protocol feature run (./le feature run feature bgp-protocol), log tmp/session/2026-11-29-141937/scratch/feature-run5.log. Earlier attempts: one passed 19 interop scenarios then lost bgp-med-ibgp-ordinary-post-selection-removal-gobgp to host load (passes alone on a quiet host, 3m41s); two never set up because docker info exceeded the harness's 15 s probe under other sessions' load. If the probe fails again, record a journal row: a single 15 s docker info probe fails a one-hour run. Then remove .claude/worktrees/bgp-bmp-evidence and .claude/worktrees/item1 (item 4).
+1. bgp-protocol feature run (./le feature run feature bgp-protocol). Attempt 5 (log tmp/session/2026-11-29-141937/scratch/feature-run5.log) passed 7 scenarios, then bgp-ebgp-gobgp failed because gobgpd only started about 2 minutes in (docker create 69 s, start 49 s under other sessions' load) and the checker's wait ran out; nothing recorded. Rerun on a quiet host. Earlier attempts: one passed 19 interop scenarios then lost bgp-med-ibgp-ordinary-post-selection-removal-gobgp to host load (passes alone on a quiet host, 3m41s); two never set up because docker info exceeded the harness's 15 s probe under other sessions' load. If the probe fails again, record a journal row: a single 15 s docker info probe fails a one-hour run. Then remove .claude/worktrees/bgp-bmp-evidence and .claude/worktrees/item1 (item 4).
 2. 6b spec: an agent is applying the second judge's remaining fixes (census row for internal/test/fixture/rfc4271_prospective_capture.go, presentation sixth before/after, deliverables) and committing; then re-run ze-design-judge, then present to Thomas.
 3. 5c spec: an agent is shortening a journal row (gate-fires-outside-its-population, owned by spec-gates-share-one-semantic-population) and fixing three stale sentences, then committing; then re-run ze-design-judge. The judge tool refused to record a verdict claiming docs/contributing/ze-go-style.md "Ze Go cheat sheet" unread although it was read: that row is the defect.
 
