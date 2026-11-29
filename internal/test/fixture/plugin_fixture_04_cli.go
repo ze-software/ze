@@ -550,11 +550,13 @@ func driveEditor04(ctx context.Context, env []string, config string, reject bool
 	return nil
 }
 
-// waitForActiveEditorCommit04 reads the editor while waiting for its committed
-// router-id in the store. If the editor blocks writing its terminal, the
-// operator's refusal or reload result must still reach the fixture transcript.
+// waitForActiveEditorCommit04 waits for the active router-id and for this
+// commit's visible completion. The daemon can publish before the editor
+// finishes the command, when typing quit would still request confirmation.
 func waitForActiveEditorCommit04(ctx context.Context, terminal *os.File, config string) (string, error) {
-	wait, cancel := context.WithTimeout(ctx, ptyReadTimeout04)
+	deadline, finish := context.WithTimeout(ctx, ptyReadTimeout04)
+	defer finish()
+	wait, cancel := context.WithCancel(deadline)
 	published := make(chan error, 1)
 	go pollActiveEditorCommit04(wait, cancel, config, published)
 
@@ -564,7 +566,18 @@ func waitForActiveEditorCommit04(ctx context.Context, terminal *os.File, config 
 	if readErr != nil && !errors.Is(readErr, context.Canceled) {
 		return tail, errors.Join(fmt.Errorf("reading editor after commit now: %w", readErr), commitErr)
 	}
-	return tail, commitErr
+	if commitErr != nil {
+		return tail, commitErr
+	}
+
+	// The reader started after commit now. Its tail may already contain the
+	// whole completion or end halfway through it. Earlier screens do not count.
+	const completion = "Session committed: 1 change(s) applied and reloaded"
+	tail, readErr = readPTYUntilContext04(deadline, terminal, []byte(tail), false, completion)
+	if readErr != nil {
+		return tail, fmt.Errorf("router-id published but editor did not show %q: %w", completion, readErr)
+	}
+	return tail, nil
 }
 
 // pollActiveEditorCommit04 cancels the reader when the active slot changes.
