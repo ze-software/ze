@@ -679,7 +679,7 @@ interface {
 }
 
 func TestLoadConfigForStartStillRefusesHardFailures(t *testing.T) {
-	// VALIDATES: retired backend names (netlink, nft, tc), fib dummy beside
+	// VALIDATES: retired backend names, fib dummy beside
 	// another FIB writer, and a predicate feature lacking DisablePaths /
 	// DisableLeaves all still fail LoadConfigForStart closed.
 	// PREVENTS: start-time exclusion silently bypassing unknown selectors,
@@ -689,22 +689,22 @@ func TestLoadConfigForStartStillRefusesHardFailures(t *testing.T) {
 
 		const cfg = `
 interface {
-	backend netlink;
+	` + retiredInterfaceStatement + `
 }
 firewall {
-	backend nft;
+	` + retiredFirewallStatement + `
 }
 traffic {
 	control {
-		backend tc;
+		` + retiredTrafficStatement + `
 	}
 }
 `
 		_, err := LoadConfigForStart(cfg, "test.conf", nil)
 		require.Error(t, err)
-		require.Contains(t, err.Error(), `interface backend "netlink"`)
-		require.Contains(t, err.Error(), `firewall backend "nft"`)
-		require.Contains(t, err.Error(), `traffic control backend "tc"`)
+		require.Contains(t, err.Error(), retiredInterfaceDiagnostic)
+		require.Contains(t, err.Error(), retiredFirewallDiagnostic)
+		require.Contains(t, err.Error(), retiredTrafficDiagnostic)
 	})
 
 	t.Run("fib dummy beside fib kernel refuses start", func(t *testing.T) {

@@ -11,6 +11,16 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 )
 
+const (
+	retiredInterfaceStatement = "backend netlink;"
+	retiredFirewallStatement  = "backend nft;"
+	retiredTrafficStatement   = "backend tc;"
+
+	retiredInterfaceDiagnostic = `interface backend "netlink"`
+	retiredFirewallDiagnostic  = `firewall backend "nft"`
+	retiredTrafficDiagnostic   = `traffic control backend "tc"`
+)
+
 // TestDataPlaneVerdictRefusesOldSelectorValues proves AC-19 and U-4:
 // interface backend netlink, firewall backend nft, and traffic control backend
 // tc are each refused and joined in one answer, with each refusal naming its
@@ -28,9 +38,9 @@ func TestDataPlaneVerdictRefusesOldSelectorValues(t *testing.T) {
 
 	schema := buildVerdictTestSchema("kernel", "kernel", "kernel")
 	tree := mustParseWithSchema(t, schema, `
-interface { backend netlink; }
-firewall { backend nft; }
-traffic { control { backend tc; } }
+interface { `+retiredInterfaceStatement+` }
+firewall { `+retiredFirewallStatement+` }
+traffic { control { `+retiredTrafficStatement+` } }
 `)
 
 	refusal := refuseDataPlaneMismatches(tree, schema, nil)
@@ -40,9 +50,9 @@ traffic { control { backend tc; } }
 
 	msg := refusal.Error()
 	wantBlocks := []string{
-		"interface backend \"netlink\" names no backend this build registers\nthe backends are kernel, vpp\nfix: set interface backend kernel",
-		"firewall backend \"nft\" names no backend this build registers\nthe backends are kernel, vpp\nfix: set firewall backend kernel",
-		"traffic control backend \"tc\" names no backend this build registers\nthe backends are kernel, vpp\nfix: set traffic control backend kernel",
+		retiredInterfaceDiagnostic + " names no backend this build registers\nthe backends are kernel, vpp\nfix: set interface backend kernel",
+		retiredFirewallDiagnostic + " names no backend this build registers\nthe backends are kernel, vpp\nfix: set firewall backend kernel",
+		retiredTrafficDiagnostic + " names no backend this build registers\nthe backends are kernel, vpp\nfix: set traffic control backend kernel",
 	}
 	for _, want := range wantBlocks {
 		if !strings.Contains(msg, want) {
@@ -81,7 +91,7 @@ traffic { control { backend tc; } }
 		t.Errorf("value covered by unmet ConfigNeed produced verdict findings: %+v, want none", findings)
 	}
 
-	netlinkTree := mustParseWithSchema(t, schema, `interface { backend netlink; }`)
+	netlinkTree := mustParseWithSchema(t, schema, `interface { `+retiredInterfaceStatement+` }`)
 	netlinkRefusal := refuseDataPlaneMismatches(netlinkTree, schema, nil)
 	if netlinkRefusal == nil {
 		t.Fatal("netlinkTree refused nothing in kernel-only build, want AC-19 refusal")
