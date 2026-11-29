@@ -1,5 +1,6 @@
 // Design: docs/architecture/api/process-protocol.md — plugin process lifecycle
 // Detail: delivery.go — event delivery pipeline
+// Detail: connect_back.go — the connect-back bound, ze.plugin.connect-back.timeout, and its timeout error
 // Detail: manager.go — multi-process coordination and respawn
 // Detail: exitwait_linux.go — the Linux fork, and the unreaped exit wait the stop's group kill relies on
 // Detail: exitwait_other.go — the fork and stop on every other platform
@@ -950,6 +951,7 @@ func (p *Process) startChildCmd(cmd *exec.Cmd, usesShell bool) error {
 	// The child holds its own descriptor now. Closing the parent's copy of the
 	// write end is what turns the child's exit into EOF for the reader below.
 	closeParentStderrWrite(p.config.Name, stderrWrite)
+	forkedAt := time.Now()
 
 	startedCmd := p.cmd
 	if startedCmd.Process != nil && startedCmd.Process.Pid > 0 && startedCmd.Process.Pid <= math.MaxInt32 {
@@ -971,8 +973,11 @@ func (p *Process) startChildCmd(cmd *exec.Cmd, usesShell bool) error {
 		p.wg.Go(func() { p.superviseExit(reaped, pg) })
 	}
 
-	// Wait for the child to connect back via TLS (bounded timeout).
-	waitCtx, waitCancel := context.WithTimeout(p.ctx, 30*time.Second)
+	// Wait for the child to connect back via TLS, bounded by
+	// ze.plugin.connect-back.timeout (connect_back.go). The bound's own cause
+	// tells its expiry apart from a deadline p.ctx carried.
+	bound := connectBackTimeout()
+	waitCtx, waitCancel := context.WithTimeoutCause(p.ctx, bound, errConnectBackBound)
 	defer waitCancel()
 
 	conn, waitErr := waiter.Wait(waitCtx)
@@ -983,7 +988,7 @@ func (p *Process) startChildCmd(cmd *exec.Cmd, usesShell bool) error {
 		pg.kill()
 		// Stop delivery goroutine started by startDeliveryLocked to prevent leak.
 		p.stopEventChan()
-		return fmt.Errorf("plugin %s: TLS connect-back: %w", p.config.Name, waitErr)
+		return connectBackFailure(waitCtx, p.config.Name, waitErr, bound, time.Since(forkedAt))
 	}
 	p.rawConn = conn
 

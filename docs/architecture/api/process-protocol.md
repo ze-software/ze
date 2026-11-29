@@ -4664,6 +4664,30 @@ For external plugins (Python, Rust, etc.) -- runs as separate process:
 7. No `DirectBridge` -- always uses newline-framed RPC over TLS
 8. Same 5-stage handshake over the same connection
 
+#### The connect-back bound
+
+The engine waits `ze.plugin.connect-back.timeout` (30s by default), counted
+from the fork, for the child to connect back and authenticate. The key is
+env-only and private: an internal safety cap, raised only on a host too loaded
+to start a plugin in time. A zero, negative or unparsable value means the
+default. When the bound passes, the engine kills the child's process group and
+the start fails with an operator error that names the plugin, the bound and the
+time that passed, names the key, and gives the export that doubles the bound
+as its fix:
+
+```
+plugin raw-med-drop did not connect back within 30s of its start (elapsed 30.0s)
+the daemon waits ze.plugin.connect-back.timeout for a forked plugin to connect back, and a plugin still starting on a loaded host is given longer with it: context deadline exceeded
+fix: export ZE_PLUGIN_CONNECT_BACK_TIMEOUT=1m0s
+```
+
+The error wraps `context.DeadlineExceeded`. A wait that ends for another
+reason (the daemon stops the plugin, the acceptor stops, or the daemon's own
+context expires first) keeps the one-line `plugin <name>: TLS connect-back:
+<cause>` form, because raising the bound would change nothing.
+<!-- source: internal/component/plugin/process/connect_back.go -- connectBackTimeout, connectBackFailure -->
+<!-- source: internal/component/plugin/process/process.go -- startChildCmd -->
+
 #### A refused connect-back
 
 The engine answers a refused `#0 auth` with an error line and closes the

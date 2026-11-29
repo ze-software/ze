@@ -127,6 +127,15 @@ See [logging.md](../../guide/logging.md) for the full list. Config-block
 
 ---
 
+## Plugin Start
+
+| Variable | Default | Class | Description |
+|----------|---------|-------|-------------|
+| `ze.plugin.connect-back.timeout` | 30s | ENV | How long the daemon waits, from the fork, for a forked plugin to connect back over TLS and authenticate; a zero, negative or unparsable value means the default. A start that passes it names the plugin, the bound and this key ([process-protocol.md](../api/process-protocol.md#the-connect-back-bound)) (private) |
+<!-- source: internal/component/plugin/process/connect_back.go -- connectBackTimeoutKey, connectBackTimeout -->
+
+---
+
 ## SSH Client Trust
 
 The SSH client's host-key trust file is caller-side bootstrap input.
