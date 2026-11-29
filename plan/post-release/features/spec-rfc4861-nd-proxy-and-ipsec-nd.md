@@ -72,14 +72,14 @@ Implement the two unstarted RFC 4861 capabilities whose MUST rows remain `{gap}`
 
 ### Transformation Path
 1. To be designed: YANG parse and cross-leaf verification in `internal/component/iface/`.
-2. To be designed: ND proxy sysctl + netlink `NTF_PROXY` / solicited-node multicast join + Override=0 proof against Linux kernel ND.
+2. To be designed: ND proxy sysctl + the `NTF_PROXY` flag on a netlink neighbour entry / solicited-node multicast join + Override=0 proof against Linux kernel ND.
 3. To be designed: XFRM AH/ESP state and policy installation for ICMPv6 ND messages (types 133-137) and silent-discard proof for unauthenticated packets.
 
 ### Boundaries Crossed
 | Boundary | How | Verified |
 |----------|-----|----------|
 | Config to iface component | config transaction verify/apply | No |
-| iface component to kernel / XFRM | netlink proxy neighbour entries, sysctl EventBus, `ike/dataplane` XFRM seam | No |
+| iface component to kernel / XFRM | proxy neighbour entries programmed through netlink, sysctl EventBus, `ike/dataplane` XFRM seam | No |
 
 ### Changed-Wire Census
 

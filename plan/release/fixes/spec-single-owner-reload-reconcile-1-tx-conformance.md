@@ -179,7 +179,7 @@ No wire format, RPC message, EventBus event, YANG leaf, or persisted state forma
 
 Sibling children of `plan/release/fixes/spec-single-owner-reload-reconcile.md` carry the remaining reload/reconcile work behind their own subsystem doors:
 - `plan/release/fixes/spec-single-owner-reload-reconcile-2-iface-reconcile.md` (iface owed-apply guard, VPP learned-address proof, carrier resync epoch, DHCPv6 `IFLA_CARRIER_CHANGES`)
-- `plan/post-release/features/spec-single-owner-reload-reconcile-3-firewall-nft-ownership.md` (nft `NFTA_TABLE_USERDATA` ownership marker and restart reclaim)
+- `plan/post-release/features/spec-single-owner-reload-reconcile-3-firewall-nft-ownership.md` (nftables `NFTA_TABLE_USERDATA` ownership marker and restart reclaim)
 - `plan/release/fixes/spec-single-owner-reload-reconcile-4-web-form-atomic-save.md` (atomic web form save in `EditorManager.ApplyFormEdits` and `cli.Editor`)
 - `plan/post-release/features/spec-single-owner-reload-reconcile-5-isis-identity-purge.md` (IS-IS old-SystemID LSP purge on `SystemID` change)
 

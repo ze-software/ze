@@ -17,7 +17,7 @@ Recovery after compaction: `.claude/rules/post-compaction.md`.
 
 ## Task
 
-Split out of `plan/release/fixes/spec-network-services-one-off-defects.md` on 2026-11-26 so every forwarding-door (`ai/doors/forwarding.md`) interface, netlink, DHCP client, VPP tunnel, traffic control, and kernel MPLS egress defect lives in one focused release-fix spec with zero duplicate AC or journal ownership.
+Split out of `plan/release/fixes/spec-network-services-one-off-defects.md` on 2026-11-26 so every forwarding-door (`ai/doors/forwarding.md`) interface, netlink monitor, DHCP client, VPP tunnel, traffic control, and kernel MPLS egress defect lives in one focused release-fix spec with zero duplicate AC or journal ownership.
 
 This spec owns 13 open defects across the `forwarding.md` door. Items 7 and 13 were VPP-only and moved post-release on 2026-11-28 (VPP is post-release by the owner's ruling of that day, `ai/META-DECISIONS.md`, Goal and scope); their numbers and AC ids are kept so the cross-references hold:
 1. Interface route add ownership check (`internal/plugins/iface/netlink/manage_linux.go` `AddRoute`).
@@ -120,7 +120,7 @@ All producers read at HEAD on 2026-11-26:
 14. **DHCPv4 client option overload (AC-15):** Wrap the client reply decode in `internal/plugins/iface/dhcp/dhcp_v4_exchange_linux.go` with an RFC 2131 §4.1 overload merger (`decodeV4ReplyWithOverload`) on raw wire bytes (or custom `PacketConn` wrapper over `nclient4`'s receive path before `dhcpv4.FromBytes`): parse options field first, read option 52 from options field only (values 1=`file`, 2=`sname`, 3=both), then parse `file` (128 octets) and/or `sname` (64 octets) within strict field bounds and merge any missing/continued options into `DHCPv4.Options` (options field precedence first, then `file`, then `sname`; option 52 inside `file`/`sname` ignored).
 
 ### Boundaries Crossed
-- Kernel netlink boundary (`ifacenetlink`, `fib/kernel`, `traffic/netlink`, `iface/cmd` monitor) and VPP GoVPP binary API (`iface/vpp`).
+- Kernel netlink API (`ifacenetlink`, `fib/kernel`, `traffic/netlink`, `iface/cmd` monitor) and VPP GoVPP binary API (`iface/vpp`).
 - Wire boundary: DHCPv4 client reply decoding (RFC 2131 §4.1 option 52 overload).
 - Process boundary: any new report-bus issue (`doctor-iface-mirror-destination-absent`) uses `sdk.Plugin.RaiseIssue` / `ClearIssue` via `issuequeue` and registers via `diagnostic.RegisterEventCode`.
 
@@ -340,9 +340,9 @@ All producers read at HEAD on 2026-11-26:
 | `docs/research/vpp-deployment-reference.md` | Design decisions | decision of 2026-11-28 on `docs/research/vpp-deployment-reference.md` | The DEB is assembled by nFPM and follows Debian Policy; the APT and DNF repository comes after the first release | agrees | Unchanged by this spec; no packaging is touched |
 | `docs/research/vpp-deployment-reference.md` | Design decisions | decision of 2026-11-28 on `docs/research/vpp-deployment-reference.md` | VPP is post-release: the first release ships the Linux kernel data plane, and no VPP work, test or evidence holds it | agrees | The two VPP-only defects (AC-7 and AC-13 here) moved to post-release specs; AC-6's VPP `ListLinks` stays because the `Backend` interface change must compile on every backend, and no criterion here waits on a VPP test |
 | `docs/architecture/traffic/cos-dynamic.md` | Decisions | anchored to `internal/plugins/iface/vpp/query.go` | This page covers RADIUS-driven dynamic Class of Service, which this spec does not modify. | silent | AC-6 touches only `ListLinks` in `vpp/query.go`; dynamic CoS is unchanged |
-| `docs/architecture/traffic/cp-survival-3-egress-cs6-sched.md` | The fix is at the source | anchored to `internal/plugins/traffic/netlink/backend_linux.go` | This page covers DSCP u32 selector encoding for CS6 egress scheduling, which this spec does not modify. | silent | AC-3 only resolves the logical interface name to the kernel device via `iface.ResolveDevice` before netlink tc calls; u32 DSCP selectors are unchanged |
+| `docs/architecture/traffic/cp-survival-3-egress-cs6-sched.md` | The fix is at the source | anchored to `internal/plugins/traffic/netlink/backend_linux.go` | This page covers DSCP u32 selector encoding for CS6 egress scheduling, which this spec does not modify. | silent | AC-3 only resolves the logical interface name to the kernel device via `iface.ResolveDevice` before traffic-control netlink requests; u32 DSCP selectors are unchanged |
 | `docs/architecture/traffic/fw-7b-backend-hardening.md` | `Backend.Apply` takes a context | anchored to `internal/plugins/traffic/netlink/backend_linux.go` | This page covers context cancellation and the `vppOps` seam in traffic backends, which this spec does not modify. | silent | AC-3 preserves `Backend.Apply`'s context and `tcOps` seam while adding logical-to-OS device resolution |
-| `docs/architecture/traffic/tc-original-qdisc-restore.md` | A snapshot is validated against the live link before it is used | anchored to `internal/plugins/traffic/netlink/backend_linux.go` | `validateLink` refuses a snapshot whose boot ID, interface name, ifindex or hardware address does not match the live link. | agrees | AC-3 resolves logical names via `iface.ResolveDevice` before snapshot/restore and netlink tc calls so the live kernel device name matches `validateLink` |
+| `docs/architecture/traffic/tc-original-qdisc-restore.md` | A snapshot is validated against the live link before it is used | anchored to `internal/plugins/traffic/netlink/backend_linux.go` | `validateLink` refuses a snapshot whose boot ID, interface name, ifindex or hardware address does not match the live link. | agrees | AC-3 resolves logical names via `iface.ResolveDevice` before snapshot/restore and traffic-control netlink requests so the live kernel device name matches `validateLink` |
 | `docs/architecture/mpls/mpls-kernel.md` | Trap: an AF_MPLS entry that reads back proves nothing about forwarding | the `// Design:` page of `internal/plugins/fib/kernel/mplsentry_integration_linux_test.go`; anchored to `mplsentry_integration_linux_test.go` | The kernel accepts a labeled frame only on an interface whose `net.mpls.conf.<iface>.input` sysctl is set. | agrees | AC-4 diagnoses and proves real packet delivery through `TestMPLSIntegration_EgressPopNoNextHop` in Ze's QEMU guest rather than readback alone |
 
 ## Design presentation
@@ -354,7 +354,7 @@ All producers read at HEAD on 2026-11-26:
 - `TestMPLSIntegration_EgressPopNoNextHop` is proven in Ze's QEMU guest. The VPP tunnel idempotency and VPP address lifetime fixes moved post-release (AC-13 and AC-7 here).
 
 ### Before and after
-- **Before:** Interface route adds can clobber static routes; one netlink `ENOBUFS` kills interface monitoring; every `RTM_NEWLINK` emits spurious up/down events; an absent mirror destination aborts the whole interface commit; DHCPv4 teardown leaves deprioritized routes in the kernel and drops option 52 overloaded options; `show interface counters` and MAC lookup fail on unrelated address-dump errors; `checkRAForwarding` goes silent on `mac/match` devices.
+- **Before:** Interface route adds can clobber static routes; one netlink receive error (`ENOBUFS`) kills interface monitoring; every `RTM_NEWLINK` emits spurious up/down events; an absent mirror destination aborts the whole interface commit; DHCPv4 teardown leaves deprioritized routes in the kernel and drops option 52 overloaded options; `show interface counters` and MAC lookup fail on unrelated address-dump errors; `checkRAForwarding` goes silent on `mac/match` devices.
 - **After:** Every one of those 13 forwarding/interface defects is fixed at its producer with unit, QEMU integration (`userns.Enter`), and RFC 2131 interop proofs.
 
 ### Alternatives set aside

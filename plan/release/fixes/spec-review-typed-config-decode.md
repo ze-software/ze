@@ -337,7 +337,7 @@ Not applicable: this is an internal config-validation and reload-loading change 
 | Functional test for new RPC/API | Yes | `test/plugin/config-apply-consumes-diff.ci`, `test/plugin/config-uint64-no-truncation.ci` prove end-to-end config reload and `uint64` validation/apply |
 | Pipe completeness | N-A | No CLI command output added or changed |
 | Env var registration | No | No env var added or changed |
-| Doctor check for runtime dependencies | N-A | No new file path, socket, service, kernel module, port, procfs, netlink, binary, or certificate |
+| Doctor check for runtime dependencies | N-A | No new file path, socket, service, kernel module, port, procfs, netlink socket, binary, or certificate |
 | Doctor code per problem class | No | Uses existing YANG validation / range refusal operator errors (`configyang.RangeRefusal` / `ValidateValue`) |
 | Prometheus counters/metrics | No | No new operator-facing metric required; reload verification/apply uses existing `configReloads`/`configReloadErrors` metrics and unit/functional seam assertions |
 | BGP family surface (new SAFI / capability / attribute) | N-A | No SAFI, capability, or BGP attribute added or changed |

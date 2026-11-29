@@ -181,7 +181,7 @@ The binary layout of the `TIME_VALUES` object (Class-Num 5, C-Type 1, 8 octets t
 | Check | Holds? | Evidence |
 |-------|--------|----------|
 | No bypassed layers (data flows through the intended path) | Yes | Config flows `parseConfig` -> `OnConfigApply` -> `engine.setConfig` -> `refreshTick`/`adoptedRefreshPeriod` -> `engine.setRunningRefreshPeriod` -> `buildPath`/`buildResv`; expiry flows `cleanupTick` -> `expiredPSBs`/`expiredRSBs` -> `stateLifetime` -> `tearLSPLocal`/`removeReservation` |
-| No unintended coupling (components stay isolated) | Yes | All protocol logic stays inside `internal/plugins/rsvpte`; no `internal/le` import in product code; no direct netlink or kernel route writes |
+| No unintended coupling (components stay isolated) | Yes | All protocol logic stays inside `internal/plugins/rsvpte`; no `internal/le` import in product code; no direct netlink writes or kernel route changes |
 | No duplicated functionality (extends existing, does not recreate) | Yes | Extends `runRefreshLoop`, `adoptedRefreshPeriod`, `expiredPSBs`, `receivedRSBExpired`, and `engine`; single `stateLifetime` helper serves all PSB, merged-branch, and RSB expiry checks |
 | Zero-copy preserved where applicable (refs, not copies) | Yes | No extra packet buffer copies introduced; `engine.refreshPeriod` is a single lock-free `atomic.Int64` |
 | Registration over hardcoding, outbound: new commands, views, families, and handlers register, and the core discovers them. No per-feature field, switch case, or factory is added to a core/shared package (`ai/rules/plugins.md`) | Yes | No new plugin, command, family, or core switch added; existing `rsvp-te` plugin registration is unchanged |

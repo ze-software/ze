@@ -66,7 +66,7 @@ the router appliance.
 | Nanos (`github.com/nanovms/nanos`) | A C unikernel that runs an unmodified Linux binary. Apache-2.0 | Active (push 2026-11-08). `src/unix/netlink.c` defines route-netlink message types | The mature way to run the same experiment today |
 | go-net (`github.com/usbarmory/go-net`) | The glue between a TamaGo network device (virtio-net among them) and a pure-Go stack, gVisor or lneto. It hooks Go's own `net` package | Active (push 2026-11-23). Its gVisor stack registers IPv4 and ARP only, and its socket hook answers TCP and UDP over IPv4 only | The layer eggshell and any TamaGo port inherit their network limits from. IPv6 and raw sockets must land here first |
 | TamaGo (`github.com/usbarmory/tamago`) | The Go runtime on bare metal, no kernel at all. Targets QEMU microvm, Firecracker, Cloud Hypervisor, UEFI | Active (push 2026-11-24). Needs a forked Go toolchain: upstream proposal `golang/go#73608` (bare metal support) is still open | A real port of Ze to `GOOS=tamago`, with no processes and no filesystem |
-| OSv (`github.com/cloudius-systems/osv`) | A C++ unikernel with a FreeBSD-derived network stack. Runs static Linux binaries through system calls, and ships a Go module | Active (push 2026-11-25), last release v0.57.0 in 2022-12. The minimum-TTL option and raw IP are present. TCP-MD5 code is present behind a `TCP_SIGNATURE` build switch that no build file read defines. IPv6 lives on a separate `ipv6` branch. Its netlink answers link, address and neighbour reads only | The closest stack to what BGP needs, held back by TCP-MD5 being compiled out, IPv6 off the main branch and no route netlink |
+| OSv (`github.com/cloudius-systems/osv`) | A C++ unikernel with a FreeBSD-derived network stack. Runs static Linux binaries through system calls, and ships a Go module | Active (push 2026-11-25), last release v0.57.0 in 2022-12. The minimum-TTL option and raw IP are present. TCP-MD5 code is present behind a `TCP_SIGNATURE` build switch that no build file read defines. IPv6 lives on a separate `ipv6` branch. Its netlink socket answers link, address and neighbour reads only | The closest stack to what BGP needs, held back by TCP-MD5 being compiled out, IPv6 off the main branch and no netlink route queries |
 | Unikraft (`github.com/unikraft/unikraft`) | A modular unikernel. Runs Linux binaries built position independent. Network stack is lwIP | Active (release 0.21.0, 2026-05). IPv6 and raw sockets are build options. lwIP has no TCP-MD5 and no minimum-TTL socket option. Its netlink library is a registration point with no route family found in the core tree | Same TCP authentication wall as gVisor, and Ze would need a position-independent build |
 | `alesha-pro/llm.asm`, `02-baremetal-os` | A 24 KB assembly kernel for one fixed program | README lists serial, VGA and keyboard only | Not a base: no network device |
 
@@ -87,7 +87,7 @@ the router appliance.
 
 ### Settled by reading source on 2026-11-26
 
-- eggshell has no netlink. Its socket call (`kernel/net.go`) answers the
+- eggshell has no netlink sockets. Its socket call (`kernel/net.go`) answers the
   `AF_UNIX` and `AF_INET` families and refuses every other with
   `EAFNOSUPPORT`. Ze's interface and route code would fail at start, so even
   the route-server experiment needs a Ze start path that asks the kernel for
@@ -124,7 +124,7 @@ activity, and answer these in this section:
 | Is the project still active, and still marked experimental? | Active, experimental |
 | Does it have IPv6? | No |
 | Does it have raw sockets? | No |
-| Does it answer route-netlink? | No |
+| Does it answer netlink route requests? | No |
 | Does its TCP stack offer TCP-MD5, TCP-AO and a minimum-TTL check? | No |
 | Is there a persistent filesystem (virtio-blk)? | No |
 | Is the kernel still behind one lock? | Yes |
