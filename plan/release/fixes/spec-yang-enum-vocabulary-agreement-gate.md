@@ -13,7 +13,7 @@
 | Handoff | - |
 | Design tier | development tier |
 | Implementation tier | development tier |
-| Updated | 2026-11-28 |
+| Updated | 2026-11-29 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
@@ -32,7 +32,9 @@ On 2026-11-28 Thomas chose “Expand the work to repair the wider failures befor
 
 The full enumeration package passed at `dda9afad5b`. The scoped linter reported 51 distinct findings in enumeration, reactor, config and slogutil across its Linux configurations. At `f80a057336` the entire config package passed, as did the repaired redistribution parser case and the YANG help contract. On Linux, `8d23bf1dca` cleared 37 of the 42 previously failing reactor cases in its rerun. All three controls passed. Four remaining failures exercised RFC 2545 re-advertisement after a next-hop condition changes. The fifth exposed an LLGR fixture that had not published its destination owner. The subsequent Linux run at `e7326a06f5` selected the repaired LLGR, PATHS-LIMIT election and dynamic group/BFD tests. The reactor package passed. The two independent BGP repair specs cover RFC 2545 and route-refresh export policy. Thomas confirmed the existing zero default for eBGP advertisement pacing. Three draft cases assume a nonzero timer and remain open with the post-release pacing proposal. The full enumeration package passed again at `d033732f4a` with the tagged-switch change (649.7 seconds). The complete config and slogutil packages passed at `e7326a06f5`.
 
-The 118 feature declarations have now been reviewed against their sources. The Q–Z review landed at `67af6c5580` and `83d52d2c68`. Linux produced a four-case Chaos MCP receipt on `8d23bf1dca`, returned through git and recorded at `e7326a06f5`. The remaining native feature receipts are for the commit-time backend check, backup and restore, and the IPsec path MTU diagnostic. The first exposed a feature runner that used the same build for cases requiring VPP present and absent. Its repair is `c1220f5f9e`. `eacee7f41a` makes the live backup-and-restore fixture check that an undeclared client leaves no config, version or pointer in the hub store. The scoped Linux restore and feature runs are outstanding. The link and architecture guide repairs are in `58275cbf6c`, `56d0f7adca` and the earlier documentation commits. Wider Linux runs, the global feature recheck and final review remain open.
+The 118 feature declarations were reviewed against their sources. Linux ran all four Chaos MCP cases on `8d23bf1dca`. The receipt was returned through Git and recorded at `e7326a06f5`. The feature runner now selects the required daemon variant for each case (`c1220f5f9e`). On `883b05812f`, all nine backend capability cases and all 19 backup-and-restore cases passed, including the live device and managed-client operations. The two native receipt blobs came back through Linux commit `5c74c1d574`. The IPsec path MTU feature still needs its Linux test image and native run. The full feature maturity check and final review remain open.
+
+The Linux enumeration package passed at `d033732f4a`. Six RFC discrimination checks passed with the four corrected tests. The eight recorded files are byte-identical between the Linux evidence commit `04f1917bdf` and the private Mac commit `5058717e76`. The source-anchor check resolved 6,224 paths across 925 packages, and the link check passed after `be94533bd2`. The interface restrictions guide was regenerated from the Linux schema at `883b05812f`. The full documentation gate still needs its local discovery indexes rebuilt. The RFC 2545 next-hop and route-refresh export-policy repairs have their own design reviews.
 
 Thomas also requested delivery of the archive credentials and Looking Glass/gNMI login identity P0 fixes. Archive Pruning and Graceful Listener Migration are Experimental while their P0 fixes are open. Commit `f80a057336` records the maturity changes. The two P0 specs own their designs and acceptance criteria.
 
