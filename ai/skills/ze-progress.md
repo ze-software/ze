@@ -17,7 +17,7 @@ Checked in order. The report stops at the first stage that is NOT satisfied.
 
 | # | Stage | Satisfied when |
 |---|-------|----------------|
-| 1 | Implementation | Every AC names the producing function, every TDD test exists, every "Files to Modify/Create" entry was touched, and the Wiring Test table rows all have a real `.ci` test |
+| 1 | Implementation | Every AC names the producing function, every TDD test exists, every declared subsystem was changed (in an older spec, every "Files to Modify/Create" entry was touched), and the Wiring Test table rows all have a real `.ci` test |
 | 2 | Work Not Done | Every row in this spec's **Work Not Done** table names a spec that exists on disk, and no other spec's table routes unfinished work here. See step 5 for the two-class test |
 | 3 | Review | A review (`/ze-review`, `/ze-review-spec`, or `/ze-review-deep`) has run AFTER the most recent spec-related code edit, and every finding was fixed |
 | 4 | Commit A | The targeted tests for what changed passed AND all spec-scoped changes (code + tests + docs + completed spec file) are committed. No full gate is owed before commit A: it runs once, over the closing commits (`/ze-close` step 6f) |
@@ -28,12 +28,12 @@ A spec is **done** only when stage 5 is complete. Stages 1 through 4 are checkpo
 ## Steps
 
 1. **Run `./le spec current`.** If empty: report "No spec selected. Run `/ze-spec` to pick or create one." and stop.
-2. **Resolve and read the spec.** Find the claimed filename's actual `path` in `./le spec status`, then read that work-folder path. Extract the metadata table (`Status`, `Updated`), the Acceptance Criteria table, the TDD Test Plan, the Files to Modify / Files to Create lists, and the Wiring Test table.
+2. **Resolve and read the spec.** Find the claimed filename's actual `path` in `./le spec status`, then read that work-folder path. Extract the metadata table (`Status`, `Updated`), the Acceptance Criteria table, the TDD Test Plan, the Subsystems changed list (Files to Modify / Files to Create, in an older spec), and the Wiring Test table.
 3. **Check git state:** `git status`, `git log --oneline -20`, and `git log --oneline -- <spec-path>` using that same resolved path. Record the timestamp of the most recent commit touching any spec-scoped file.
-4. **Stage 1 -- Implementation:** Build the AC / TDD / Files table below by checking each row against the code:
+4. **Stage 1 -- Implementation:** Build the AC / TDD / Subsystems table below by checking each row against the code:
    - For every AC row in the spec: grep for the feature or the test that covers it. Mark `Done` only when the producing function exists; otherwise `Partial` or `Missing`.
    - For every TDD test name: `grep -rn "<TestName>" internal/ test/`. Mark `Present` or `Missing`. A renamed test is `Missing` unless the spec lists the new name.
-   - For every "Files to Modify" entry: run `git log --oneline -- <file>` to confirm the file was touched during this spec's work window. Missing entry = `Missing`.
+   - For every `## Subsystems changed` directory (every "Files to Modify" entry, in an older spec): run `git log --oneline -- <path>` to confirm it was touched during this spec's work window. Untouched = `Missing`.
    - For every Wiring Test row: check that the named `.ci` or Go test exists and exercises the path.
    - If anything is `Partial` or `Missing`: STAGE = 1. Go to step 9.
 5. **Stage 2 -- Work Not Done:** Read this spec's **Work Not Done** table. Then run `grep -rln "spec-<this-stem>" plan/ --include="*.md"` to find the tables that route work here. Two classes hold this stage, and BOTH are checked:
@@ -71,7 +71,7 @@ A spec is **done** only when stage 5 is complete. Stages 1 through 4 are checkpo
 | AC-1 | <short text> | Done | file.go:42 -- TestFoo |
 | AC-2 | <short text> | Missing | - |
 | TDD | TestBar | Present | internal/foo/bar_test.go |
-| File | internal/foo.go | Touched | commit 7fcc8083 |
+| Subsystem | internal/foo | Touched | commit 7fcc8083 |
 | Wire | test/foo/bar.ci | Missing | - |
 
 Counts: N done / M partial / K missing

@@ -106,7 +106,7 @@ it on return.
 
 | Section | Where | What it holds |
 |---------|-------|---------------|
-| `## Design documents` | after `## Existing Mechanisms` | One row per design page the spec's files link, and one row per decision row on those pages. Columns: `Document`, `Section`, `Derived from`, `Binding statement`, `Verdict`, `How this design stands against it`. The verdict is `agrees`, `departs` or `silent` |
+| `## Design documents` | after `## Existing Mechanisms` | One row per design page the spec's declared subsystems owe, and one row per decision row on those pages. A decision row is cited by its page and a few words of the row, never copied whole. Columns: `Document`, `Section`, `Derived from`, `Binding statement`, `Verdict`, `How this design stands against it`. The verdict is `agrees`, `departs` or `silent` |
 | `## Design presentation` | before `## Implementation Steps` | Five subsections, each with content: `### What changes`, `### Before and after`, `### Alternatives set aside`, `### Documents departed from` (it may state `none` when no row departs), `### Choices for Thomas` |
 
 `plan/templates/TEMPLATE.md` carries both sections, and `plan/templates/TEMPLATE-FIX.md` carries the compact form with both sections for narrow single-phase `plan/release/fixes/` work.
@@ -129,15 +129,26 @@ obligation no Facts row or summary row carries.
 
 <!-- source: internal/le/spec/design/documents.go -- derive, designPage, addPageRows -->
 <!-- source: internal/le/spec/citation/anchors.go -- BulletPaths, SpecSourceFiles -->
+<!-- source: internal/le/spec/citation/subsystems.go -- SpecSubsystemDirs, SpecSubsystemSources -->
 <!-- source: internal/le/spec/design/specfile.go -- modifiedPages -->
-`./le spec design documents spec <path>` derives the rows the table owes:
-`ai/doors/system.md`; for each source file of Files to Modify and Files to
-Create, every page its `// Design:` header names, every page under
-`docs/architecture/` that a `<!-- source: -->` anchor ties to it, and each door
-that covers it; every door or page under `docs/` that the spec itself
-modifies, except the guides (`docs/guide/`) and the feature pages
-(`docs/features/`); then every row of the `## Design decisions` section of each
-of those pages. Each row prints what derived it. A page a header names that
+A spec names the directories its change lands in, never the files: one bullet
+per directory under `## Subsystems changed`, the narrowest package or subtree
+that holds the change, with what changes there. The implementation finds the
+files, and its review checks that each one lies under a declared directory.
+`./le spec design documents spec <path>` derives the rows the table owes from
+those directories, each expanded to the tracked source files under it:
+`ai/doors/system.md`; for each of those files, every page its `// Design:`
+header names, every page under `docs/architecture/` that a `<!-- source: -->`
+anchor ties to it, and each door that covers it; then every row of the
+`## Design decisions` section of each of those pages. That list is the whole
+reading the spec owes. A declared directory under which git tracks no source
+file yet, such as one the change creates, owes the doors that cover it and
+nothing more (`speccitation.SpecSubsystemSources`). A spec written before the section existed keeps its
+`## Files to Modify` and `## Files to Create`, and gets the same answer as
+before: each bullet's files stand in for the expanded directories, and every
+door or page under `docs/` that its Files to Modify names is owed too, except
+the guides (`docs/guide/`) and the feature pages (`docs/features/`). Each row
+prints what derived it. A page a header names that
 the checkout does not hold is listed as missing, so the header gets corrected
 rather than the row dropped. The rows of the `## Facts` section of those pages
 follow, each with its Status, as facts available to cite: none owes a row.
@@ -154,7 +165,11 @@ learn them. The JSON answer carries them as `reads`, each with its
 for a door; `table` is false while the spec has no `## Design documents`
 section, so an empty list is not read as nothing owed.
 
-A file bullet names every back-quoted path of its path list, the text before
+A `## Subsystems changed` bullet names one directory: its first back-quoted
+path, with any trailing slash dropped, each directory counted once
+(`speccitation.SpecSubsystemDirs`).
+
+A file bullet of an older spec names every back-quoted path of its path list, the text before
 its description, so a bullet listing two files separated by a comma owes the
 pages of both. The description starts at ` - `, ` -- ` or an em dash with a
 blank on each side, standing between two back-quoted spans outside every
@@ -173,9 +188,10 @@ the source files and the modified pages, take the list this way
 `./le spec design check spec <path>` judges the table against that derivation
 and the presentation, and prints one line per problem with its fix:
 
-- a derived page or decision with no row; a row about a decision gives
-  `Design decisions` as its Section and carries the decision's text in its
-  Binding statement;
+- a derived page with no row, followed by each decision row of that page, so
+  the author sees what the judge will read the verdicts against. The check
+  does not match rows to the decisions of a page that has a row: the judge
+  does ("The judge", below);
 - a verdict other than the three, a page the checkout does not hold, or a
   section the page does not hold;
 - an `agrees` or `departs` row whose Binding statement is empty or is not a
@@ -253,6 +269,15 @@ wording, so it records a placeholder as a verdict once every section is read:
 a judge runs it only once it has decided. The record is replaced on each verdict, so a
 later `approve` replaces a `refuse`.
 
+The judge, not the tooling, matches the table to the decision rows. It reads
+each page's `## Design decisions` section once, and while it reads it checks
+that every decision row on it has a verdict row in the table and that each
+citation (the page and a few words of the row) still names that row as the
+page writes it. A citation that names no row means the decision changed or no
+longer exists, and the judge refuses. A spec quotes a decision row in full only
+where its own argument needs the words, as a departure does under
+`### Documents departed from`.
+
 ### Thomas approves
 
 <!-- source: internal/le/spec/design/approve.go -- answerApprove, approve -->
@@ -299,7 +324,7 @@ only when all of this holds:
 | `## Task`, `## Acceptance Criteria`, `## Design presentation` without `### Choices for Thomas` | Nothing: each is compared as the digest reads it |
 | `## Design documents` outside its table rows | Nothing |
 | A row of the approved table | It stays as approved, or only its Binding statement changes, the row is not `departs`, the section it names no longer holds the approved quote and holds the new one: a rename on the page. A row removed, or changed in any other cell, is refused |
-| A row the table gained | Its Section is `Design decisions`, its verdict is `agrees` or `silent`, and its statement carries a decision `./le spec design documents` derives for the spec. Any other added row is refused, a `departs` row included |
+| A row the table gained | Its Section is `Design decisions`, its verdict is `agrees` or `silent`, and its page is one `./le spec design documents` derives for the spec. Which decision row of the page it cites is the judge's to check. Any other added row is refused, a `departs` row included |
 
 The text he approved comes from the most recent of: the carried record's own
 copy, the copy `approve` kept, then each `Design-approved:` line reachable
@@ -1238,8 +1263,9 @@ valid non-active status before the native claim command starts its work.
 <!-- source: internal/le/spec/status/specstatus.go -- MetadataStatus, metaRows -->
 
 A design's source-read backstop retains the union of existing producer subjects
-in the selected file and the proposed edit, from Current Behavior, Files to
-Modify and Files to Create. Replacement prose cannot erase the selected
+in the selected file and the proposed edit, from Current Behavior and, in a
+spec written before `## Subsystems changed` replaced them, Files to Modify
+and Files to Create. Replacement prose cannot erase the selected
 producer's obligation before that edit lands. Unreadable Current Behavior/Files
 to Modify source refuses, and so does a missing one, unless the last commit in
 git history that touched the path deleted it: a spec whose own work removed a
@@ -1332,8 +1358,8 @@ does not cover useful output if dropping every input would satisfy it. For
 each changed wire, the model compares the census with actual writer/reader
 source searches across Go, shell, Python and other carriers, including unchanged
 sites and embedded scripts. Each missing known writer or reader requires
-REWORK independently; Files to Modify and the first files opened are not the
-population. The template records search scope, terms, a known source control
+REWORK independently; the declared subsystems and the first files opened are
+not the population. The template records search scope, terms, a known source control
 and each site's migration or preservation disposition.
 <!-- source: ai/skills/ze-spec.md -- Design admission judgment -->
 <!-- source: ai/skills/ze-design.md -- Step 1: Load Context -->
@@ -1369,7 +1395,7 @@ neither, and its verdict is unchanged.
 
 Every wire has two ends, so a census that names a wire and leaves out the only
 row for one end has left out a speaker it knows of, whether that speaker is Go,
-shell or Python. A census copied from Files to Modify usually lists one end
+shell or Python. A census copied from the edit set usually lists one end
 only, and is refused that way. A wire whose reader is outside the repository,
 such as a protocol peer or a third-party plugin, still owes that reader row.
 The check cannot see a speaker the census never mentions, such as a second
@@ -1405,8 +1431,8 @@ regression, not a deterministic CI check or a native model command.
 A non-skeleton spec changing runtime source under `internal/component/`,
 `internal/core/`, `internal/plugins/`, `pkg/` or `cmd/ze/` names a native
 functional proof under `test/`: `.ci`, `.et` or `.wb`. The validator derives
-that demand from Files to Modify and Files to Create, not from a helper's
-test name. A test-only or tooling-only change does not create a daemon-path
+that demand from the directories of `## Subsystems changed` (from Files to
+Modify and Files to Create, in an older spec), not from a helper's test name. A test-only or tooling-only change does not create a daemon-path
 obligation; a helper-only unit test does not discharge one.
 <!-- source: internal/le/hookruntime/specproof.go -- daemonProofProblem -->
 
@@ -1463,7 +1489,7 @@ commit, and the full verification is Thomas's release check, not a closing
 step. Closure alone requires no lesson artifact.
 
 Pre-Commit Verification does not trust the audit. Re-read the spec from scratch,
-list every file in "Files to Create", give every acceptance criterion fresh
+list every file the change set adds, give every acceptance criterion fresh
 evidence, read every `.ci` file to confirm it tests the claimed path, and drive
 every assumption to `confirmed` or `broken` with evidence.
 
@@ -1475,7 +1501,7 @@ that is already done is never left in `plan/`.
 ## The implementation audit
 
 Extract every requirement from the spec (task items, AC-N assertions, TDD tests,
-files listed), give each one a status, and fill the audit table from
+declared subsystems), give each one a status, and fill the audit table from
 `plan/templates/TEMPLATE-CLOSURE.md`.
 
 | Status | What it owes |
@@ -1494,7 +1520,7 @@ Verification section, with fresh evidence:
 
 | Table | What to verify | How |
 |-------|---------------|-----|
-| Files Exist | Every file from "Files to Create" | `ls -la <path>`, paste the output |
+| Files Exist | Every file the change set adds | `ls -la <path>`, paste the output |
 | AC Verified | Every AC-N | grep, test output, or `ls`, never a copy from the audit |
 | Wiring Verified | Every wiring test row | Read the `.ci` file, confirm it tests the claimed path |
 | Assumptions Resolved | Every A-N | `confirmed` or `broken` with evidence |

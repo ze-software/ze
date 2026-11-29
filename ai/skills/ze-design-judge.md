@@ -5,9 +5,11 @@ description: Judge a spec's Design documents verdicts against the pages they cit
 
 # Judge a Spec's Design
 
-A spec lists, in `## Design documents`, every design page its files link and
-every decision those pages carry, each with a verdict: `agrees`, `departs` or
-`silent`. Before the main session presents the design to Thomas, an agent that
+A spec lists, in `## Design documents`, every design page its declared
+subsystems owe and every decision row on those pages, each with a verdict:
+`agrees`, `departs` or `silent`. A decision row is cited by its page and a few
+words of the row, not by a copy of it. The tooling checks only that each owed
+page has a row; you check the decision rows. Before the main session presents the design to Thomas, an agent that
 did not write the spec judges those verdicts here and records the result
 (`docs/contributing/spec-workflow.md`, "Design approval"). Thomas approves
 only a design whose current text this judge approved.
@@ -41,16 +43,24 @@ judge uses `ANTIGRAVITY_CONVERSATION_ID` to check `read_file` calls in this
 conversation's transcript, and refuses if this conversation edited the spec.
 
 1. Run `./le spec design documents spec <path>`. It lists every page and
-   decision row the spec owes. A derived row the table lacks is a REFUSE.
+   decision row the spec owes. A derived page the table lacks is a REFUSE.
+   Its last list is every read the judge action requires, each door and
+   section with the exact `offset` and `limit` (`StartLine` and `EndLine` in
+   Antigravity) that clear it: read from that list in step 3.
 2. Run `./le spec design check spec <path>`. Every problem it prints except
    the missing judge approval is a REFUSE: the table or the presentation is
    incomplete.
-3. For every row of `## Design documents`, read the section it names with the
-   Read tool (`read_file` in Antigravity), from its heading through the
-   heading that ends it. A section too large for one read is read in the
-   parts the judge action prints, and reads of one page count together. A
-   door is read whole. The judge action refuses a verdict while any row's
-   section is unread, and prints the range that clears each one.
+3. For every read step 1 listed, read that range with the Read tool
+   (`read_file` in Antigravity): the section from its heading through the
+   heading that ends it, a section too large for one read in the parts
+   listed, a door whole. Reads of one page count together, and a read wider
+   than the range counts; one that stops before the closing heading does
+   not. Never run the judge action to learn the ranges: it records whatever
+   reason it is given once every section is read, so a placeholder becomes
+   your verdict. While you read a page's `## Design decisions` section, the
+   one read of it, match its rows to the table: each decision row has a
+   verdict row, and each citation still names one row as the page now
+   writes it.
 4. Read the producing code where a row's truth depends on it: the function
    the design changes, not its doc comment (`ai/rules/evidence.md`).
 5. Read `## Existing Mechanisms` against the pages: each mechanism the design
@@ -63,6 +73,8 @@ conversation's transcript, and refuses if this conversation edited the spec.
 
 **APPROVE** only when all of these hold, stated in one sentence:
 
+- every decision row on each listed page has a verdict row, and each
+  citation still matches the row it names on the page;
 - every `agrees` row holds against its section: the design does nothing its
   binding statement forbids;
 - every `silent` row's page is silent on what the design changes;
@@ -70,8 +82,10 @@ conversation's transcript, and refuses if this conversation edited the spec.
   under `### Documents departed from` with its before and after;
 - the Existing Mechanisms rows name what the design extends.
 
-**REFUSE** otherwise, naming the row and what does not hold: the sentence the
-design contradicts, the page that is not silent, the departure with no row.
+**REFUSE** otherwise, naming the row and what does not hold: the decision row
+with no verdict, the citation that matches no row (the decision changed or no
+longer exists), the sentence the design contradicts, the page that is not
+silent, the departure with no row.
 REFUSE too when the spec states a technical fact or a contract obligation
 that no Facts row or summary row carries, or when it cites an `unverified`
 fact and does not say what settles it.

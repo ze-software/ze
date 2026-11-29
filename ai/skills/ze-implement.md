@@ -24,9 +24,9 @@ phase itself.
   steps below inline. You do not need to ask permission first
   (`ai/INSTRUCTIONS.md`, STANDING REQUEST).
 - **Read the documentation for every surface the spec touches BEFORE you spawn
-  the first phase agent (`ai/rules/documentation.md`).** `ai/CODE-TO-DOCS.md`
-  names the pages that document each file in the spec's **Files to Modify**
-  list. Put those page paths in each agent's prompt (why:
+  the first phase agent (`ai/rules/documentation.md`).**
+  `./le spec design documents spec <path>` names the pages the spec's
+  **Subsystems changed** owe. Put those page paths in each agent's prompt (why:
   `ai/rationale/ze-implement.md`, "Pages before the spawn"). A page that
   disagrees with the code is a defect this spec now owns.
 - **Order the phase agents by their dependencies.** Phases that do not depend on
@@ -159,7 +159,7 @@ Review Gate, or the two closure commits. Those are `/ze-close`, for two reasons:
 |-------|--------------------------|
 | 1. Read spec | Entire spec |
 | 2. Update status | Spec metadata |
-| 3. Audit | Files to Modify, Files to Create, TDD Test Plan, **Risks & Assumptions** (validate assumptions before coding) |
+| 3. Audit | Subsystems changed, TDD Test Plan, **Risks & Assumptions** (validate assumptions before coding) |
 | 4. Wiring phase | **Wiring Test** table (entry points, registration, skeleton) |
 | 5. Implement | Implementation Phases, TDD Test Plan, Acceptance Criteria |
 | 6. Verify | (native `./le` verification actions) |
@@ -200,7 +200,7 @@ start").
    This is the FIRST action after reading. Not after audit, not after implementation, not at the end.
    Do not proceed to step 3 until the spec file on disk shows `in-progress`.
    **Why this is BLOCKING:** `ai/rationale/ze-implement.md`, "Status first".
-3. **Audit first:** Run `/ze-audit` logic. Check Files to Modify, Files to Create, and TDD Test Plan against the codebase. Identify what's already implemented, partially done, or missing. Do not redo existing work.
+3. **Audit first:** Run `/ze-audit` logic. Check Subsystems changed and the TDD Test Plan against the codebase. The spec names no files: find them in the declared directories, from the ACs and the current code. A file the work needs outside every declared directory widens the spec's Subsystems changed first, which can owe new design pages. Identify what's already implemented, partially done, or missing. Do not redo existing work.
    - **BGP Family Checklist (BLOCKING):** If the spec involves a new SAFI, capability, or attribute
      but has no "BGP Family Checklist" section, STOP. Read `ai/patterns/bgp-family.md`, add the
      checklist section to the spec, and present to the user before coding. Why this gate exists:
@@ -212,8 +212,8 @@ start").
      test run as an owed command, leaving that row `unvalidated` until the main thread
      ran it. A `broken` assumption gets a Mistake Log "Wrong Assumptions" row; if it
      invalidates the approved design, STOP and present to the user before coding.
-   - **Documentation first (BLOCKING):** For every file in **Files to Modify**, read the pages
-     `ai/CODE-TO-DOCS.md` lists for it, and the file's own `// Design:` header
+   - **Documentation first (BLOCKING):** For every file the audit finds the work changes, read
+     the pages `ai/CODE-TO-DOCS.md` lists for it, and the file's own `// Design:` header
      (`ai/rules/documentation.md`). Record the page paths in the state file: those are the pages
      step 5 keeps true. A page that already answers a question the spec asks saves the search.
      A page that disagrees with the code is a defect, and this spec repairs it.
@@ -295,7 +295,7 @@ start").
    - **Operator errors and doctor codes (BLOCKING):** Every refusal, error answer, `Warn`/`Error` log line and report-bus raise you added meets `ai/rules/user-facing-errors.md` (an `opererr` error with the fix on its last line, `plugin.OperatorErrorResponse` for an error answer, a declared doctor code under `code`, `Info`/`Debug` for a line reporting nothing wrong), and every doctor check you added carries `Fix` and sits at the phase whose process holds what it reads (`docs/architecture/doctor-and-health-checks.md`).
    - **Prometheus counters:** If the feature has observable state (connections, errors, rates, gauges), verify counters are defined, registered in telemetry, and listed in the spec's Integration Checklist.
    - **YANG validation:** If YANG leaves were added, verify each has maximum native constraints (`range`, `length`, `pattern`, `enumeration`). If native is insufficient, verify a custom validator with `CompleteFn` exists per `ai/patterns/config-option.md`. A leaf with `type string` and no constraint is a red flag.
-   - **Design documents (BLOCKING):** for each `## Design documents` row, read the page at the quoted sentence, then the diff. A diff that does what a decision row forbids, under an `agrees` verdict, is a BLOCKER. A `departs` row whose page and decision row the diff does not correct is a BLOCKER. A design page that `./le spec design documents` now derives for files the implementation added, and the table lacks, is an ISSUE that sends the spec back to the judge and to Thomas. A diff that contradicts a cited Facts row or contract requirement row is a BLOCKER. A fact found wrong during implementation is corrected on its page first (`docs/architecture/README.md`, "Page format"), and the spec row that cites it follows
+   - **Design documents (BLOCKING):** for each `## Design documents` row, read the page at what the row cites, then the diff. A diff that does what a decision row forbids, under an `agrees` verdict, is a BLOCKER. A `departs` row whose page and decision row the diff does not correct is a BLOCKER. A design page that `./le spec design documents` now derives for files the implementation added, and the table lacks, is an ISSUE that sends the spec back to the judge and to Thomas. A diff that contradicts a cited Facts row or contract requirement row is a BLOCKER. A fact found wrong during implementation is corrected on its page first (`docs/architecture/README.md`, "Page format"), and the spec row that cites it follows
    - Do NOT agree with the spec blindly -- challenge architectural assumptions
 8. **Fix every issue found** in the review. For each fix apply `ai/rules/completion.md`: write the root cause traced to the producing function and choose the `[source]` fix over the `[workaround]` before editing. Never make a finding disappear by weakening a test, renaming a symbol, or special-casing the failing input — that fixes where the problem shows up, not where it is.
 9. **Re-run verification:** rerun only the tests that failed, each alone, until

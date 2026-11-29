@@ -76,6 +76,12 @@ decision. A row is changed or removed only with him: through an approved
 "<his words>"` run from his terminal, which records
 `Decision-changed: <page>: <his words>` in the commit.
 
+A spec cites a row by its page and a few words of the row, never by a copy of
+it, and quotes the row in full only where its argument needs the words, as a
+departure does. The design judge, not the tooling, checks each citation
+against the row as the page now writes it (`docs/contributing/spec-workflow.md`,
+"The judge").
+
 `./le doc consistency` judges the section on every page a `// Design:` header
 names: a row breaking a rule above, a repeated heading, a section with no row
 or the wrong columns are `design-decisions` errors naming the page and the
@@ -89,6 +95,45 @@ need nobody.
 <!-- source: internal/le/doc/consistency/decisions.go -- ParseDecisions, JudgeDecisionRow, checkDesignDecisions -->
 <!-- source: internal/le/doc/consistency/consistency.go -- checkDesignRefs, designHeader -->
 <!-- source: internal/le/doc/consistency/decisionschange.go -- judgeDecisionRows, LostDecisions -->
+
+A design page also holds what was observed about its subject: what a unit, a
+board or an upstream program does. Such a fact is written in a section of its
+own when research or design finds it, before the spec that rests on it is
+judged, so implementation and later designs find it without repeating the
+research. The page may carry the section before any source file's `// Design:`
+header names it, because the fact comes before the code.
+
+| Element | Rule |
+|---------|------|
+| Heading | `## Facts`, a whole line, at most once per page. A heading shown inside a fenced code block is not the section |
+| Table | One table under the heading, its columns `Fact`, `Source`, `Status`, `Date`, in that order, with a separator row under them. The section ends at the next heading of level one or two |
+| Fact | One observed statement about this page's subject. Never empty |
+| Source | Where the fact was observed, one or more entries separated by commas. Each entry is one of three: an external source, written as an `http://` or `https://` URL with a host, a space, the revision read, a space, and the file or function (`https://github.com/opencomputeproject/onie 2024.08 installer/exec_installer run_installer`); a commit id of 7 to 40 hex digits that this repository holds; or a path from the repository root, optionally followed by a space and a function name, that resolves to a file or directory of the checkout and is never under `tmp/`. A bare upstream file name is none of these. Never empty |
+| Status | `verified: <how it was verified>` or `unverified: <what settles it>`. The text after the colon is never empty |
+| Date | The day the fact was observed or last verified, `YYYY-MM-DD` |
+| No fact recorded | The page carries no such section. An empty table is never written |
+
+A fact has no owner gate. Whoever holds new evidence corrects the row, with a
+new Source and Date, or removes a row the evidence shows wrong. The citation
+takes the place of the gate: a spec that rests on a fact cites it as a row of
+its `## Design documents` table, Section `Facts`, with the Fact cell, whole,
+as its binding statement and the verdict `agrees`. A corrected or removed fact
+then equals no Fact cell of the page, `./le spec design check` reports the
+spec, and the spec is revised and judged again. A cited fact whose Status is
+`unverified` is quoted under the spec's `### Choices for Thomas`.
+
+`./le doc consistency` judges the section on every page under
+`docs/architecture/`, whether or not a `// Design:` header names it, and on
+every other page a header names: a row breaking a rule above, a repeated
+heading, a section with no row or the wrong columns are `facts` errors naming
+the page and the row. The same judgment runs as a change-set check of
+`./le commit create` over the pages under `docs/` a commit carries, which
+refuses a commit for a malformed row it adds or changes and for a shape
+problem it adds, and for nothing else: changing or
+removing a well-formed row needs nobody.
+<!-- source: internal/le/doc/consistency/facts.go -- ParseFacts, JudgeFactRow, checkFacts -->
+<!-- source: internal/le/doc/consistency/factschange.go -- judgeFactRows -->
+<!-- source: internal/le/spec/design/check.go -- judgeRow, quoteProblems -->
 
 ## Reading Order
 

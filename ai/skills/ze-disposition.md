@@ -51,13 +51,14 @@ phase itself.
 
 ## Judge the spec
 
-1. **Read the spec in full:** Task, Required Reading, Files to Modify and
-   Create, acceptance criteria, `Depends`, `Release reason`, and its folder,
-   which says what the first release owes (`plan/README.md`). Find the tree it
-   was written against: `git log -1 --format='%h %as' -- <spec path>` is the
-   baseline.
-2. **Read the pages first (`ai/rules/documentation.md`):** `ai/CODE-TO-DOCS.md`
-   names the pages for the files the spec targets. A page that changed since
+1. **Read the spec in full:** Task, Required Reading, Subsystems changed (or,
+   in an older spec, Files to Modify and Create), acceptance criteria,
+   `Depends`, `Release reason`, and its folder, which says what the first
+   release owes (`plan/README.md`). Find the tree it was written against:
+   `git log -1 --format='%h %as' -- <spec path>` is the baseline.
+2. **Read the pages first (`ai/rules/documentation.md`):**
+   `./le spec design documents spec <path>` names the pages the spec's
+   subsystems or files owe. A page that changed since
    the baseline is often the fastest sign that the design moved. Read
    `ai/doors/system.md` and the door of every subsystem the spec touches
    (`ai/doors/README.md`) in full: a rework that drops an outside contract a
@@ -70,7 +71,7 @@ phase itself.
 
    | Question | How to answer it |
    |----------|------------------|
-   | Do its targets still exist? | Every file and symbol it names, at HEAD. A gone path: `git log --oneline --diff-filter=DR <baseline>..HEAD -- <path>` finds the move or the deletion |
+   | Do its targets still exist? | Every directory, file and symbol it names, at HEAD. A gone path: `git log --oneline --diff-filter=DR <baseline>..HEAD -- <path>` finds the move or the deletion |
    | Has the problem already been solved? | `git log --oneline <baseline>..HEAD -- <target files>`; other live specs under `plan/` naming the same targets or goal; closed specs in commit subjects. For a defect, read the producing function at HEAD and run the scoped test or reproduction that shows whether it still occurs |
    | Has the ground shifted? | `ai/META-DECISIONS.md` (release timing, RFC validation scope, YANG, ExaBGP), the subsystem's door in `ai/doors/README.md`, and each spec in `Depends`: closed or not, and whether it landed the shape this spec assumed |
    | Would it undo a decision? | `git log -S<symbol>` for a deliberate removal and its stated reason. Implementing it as written must not bring that back, or add a second path beside one that exists (`ai/rules/no-layering.md`) |

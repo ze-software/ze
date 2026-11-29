@@ -11,7 +11,7 @@ Every hook, the display-only one included, is that command: no hook is a shell
 script.
 
 The runtime lives in `internal/le/hookruntime`. `internal/le/ai/hooks` owns the
-registered command surface, the 219 typed dispatcher fixtures, and the 572 typed
+registered command surface, the 219 typed dispatcher fixtures, and the 574 typed
 behavior fixtures. Hook payloads are read from standard input as JSON. Hook
 protocol output is written directly by the Go runtime, and exit codes retain the
 Claude severity contract: 0 permits, 1 warns, and 2 blocks.
@@ -499,7 +499,7 @@ STE is a guideline, so no gate refuses on it.
 | Runner | Covers |
 |---|---|
 | `internal/le/ai/hooks/parity.go` | Golden exit-code regression over the 219 dispatcher fixtures, in four tables, one per registered check group. The bash table is judged by the hook's own `pretool-bash` action over a main-thread payload. |
-| `./le ai hooks unit` | The 572 typed behavior fixtures: spec validation, source-read evidence, commit-time gates, delegation, and the registered write and Bash checks. |
+| `./le ai hooks unit` | The 574 typed behavior fixtures: spec validation, source-read evidence, commit-time gates, delegation, and the registered write and Bash checks. |
 
 Run the focused hook proof with:
 

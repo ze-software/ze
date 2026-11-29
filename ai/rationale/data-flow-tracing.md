@@ -19,8 +19,8 @@ Ze has distinct layers: Engine ↔ Plugin (JSON pipes), Wire ↔ Parsed ↔ RIB,
 ## Bad Spec Example
 
 ```markdown
-## Files to Modify
-- internal/rib/rib.go - add new field
+## Subsystems changed
+- `internal/component/bgp/rib` - add a new field
 ```
 Problem: no data flow — how does data get to RIB? What format?
 

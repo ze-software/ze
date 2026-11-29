@@ -52,7 +52,7 @@ Supported requires, among the criteria the report names:
 | S2 interop | for a protocol feature, at least one Interop scenario not listed in Stub evidence, and a recorded green run of each such scenario; a promotion needs each run current |
 | S3 RFC | each listed enrolled stem walked (a valid extraction sign-off), with every attainable mandatory row proven by a verified discrimination record; an unenrolled stem is reported as a bound |
 | S4 docs | a Docs page and a Doc review |
-| S5 defects | no `plan/release/fixes/` spec naming a Components path in its Files to Modify, and a Defect review no older than the newest journal row naming one ("re-review owed") |
+| S5 defects | no `plan/release/fixes/` spec declaring a change to a Components path: a directory under its Subsystems changed that is the component, lies under it or holds it, or, in an older spec, the path named in its Files to Modify; and a Defect review no older than the newest journal row naming one ("re-review owed") |
 | S6 not stub-only | at least one real-path or interop item not listed in Stub evidence |
 | Extra criteria | every extra criterion gating Supported resolves |
 

@@ -51,6 +51,12 @@ Recovery after compaction: `.claude/rules/post-compaction.md`.
 
 ## Design documents
 
+<!-- DERIVED: `./le spec design documents spec <path>` lists the pages owed by
+     the directories of `## Subsystems changed`, and that list is the whole
+     reading. One row per listed page and one per decision row on it. A
+     decision row is cited by its page and a few words of the row, quoted in
+     full only where a departure needs its words. -->
+
 | Document | Section | Derived from | Binding statement | Verdict | How this design stands against it |
 |----------|---------|--------------|-------------------|---------|-----------------------------------|
 | `ai/doors/system.md` | [section] | always | [verbatim quote] | agrees | [how this fix holds it] |
@@ -92,9 +98,9 @@ Recovery after compaction: `.claude/rules/post-compaction.md`.
 ## 🧪 TDD Test Plan
 
 ### Unit Tests
-| Test | File | Validates | Status |
-|------|------|-----------|--------|
-| `TestXxx` | `internal/.../xxx_test.go` | [reproduces bug red, passes green after fix] | |
+| Test | Validates | Status |
+|------|-----------|--------|
+| `TestXxx` | [reproduces bug red, passes green after fix] | |
 
 ### Functional Tests (when operator-facing)
 | Test | Location | End-User Scenario | Status |
@@ -111,11 +117,11 @@ Recovery after compaction: `.claude/rules/post-compaction.md`.
 |----------|-----------|-------------|----------------|--------|
 | `feature-peer` | `test/interop/scenarios/` | [FRR/BIRD/GoBGP/strongSwan] | [protocol behavior validated] | |
 
-## Files to Modify
-- `internal/...` - [producing fix]
-
-## Files to Create
-- [new test file, or None]
+## Subsystems changed
+<!-- One bullet per directory the fix lands in: the narrowest package that
+     holds it, as a backticked path from the repository root, then what
+     changes there. Never a file: the implementation finds the files. -->
+- `internal/...` - [what the fix changes there]
 
 ### Integration Checklist
 - [ ] Applicable surfaces checked (YANG, CLI grammar, doctor check, docs) or N-A: [reason]

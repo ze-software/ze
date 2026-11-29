@@ -141,8 +141,8 @@
      Not acceptable: "already checked", "should work", a pointer to the audit. -->
 
 ### Files Exist (ls)
-<!-- Every file in "Files to Create", and every .ci named in Wiring Test and
-     Functional Tests. Paste the ls output. -->
+<!-- Every file the change set adds, found from the change, never from the spec, and
+     every .ci named in Wiring Test and Functional Tests. Paste the ls output. -->
 | File | Exists | Evidence |
 |------|--------|----------|
 

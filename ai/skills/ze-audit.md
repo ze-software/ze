@@ -38,8 +38,8 @@ phase itself.
 2. **Extract all requirements:** List every item from:
    - Task section (features/requirements)
    - TDD Test Plan (unit + functional tests)
-   - Files to Modify / Files to Create
-3. **Read the pages before the search (BLOCKING, `ai/rules/documentation.md`):** `ai/CODE-TO-DOCS.md` lists them per file. The files are **Files to Modify** and **Files to Create**. Read those pages. Read each file's `// Design:` header. A page states what the surface promises, which is half of this audit.
+   - Subsystems changed: each directory and what changes there (an older spec lists files under Files to Modify and Files to Create instead)
+3. **Read the pages before the search (BLOCKING, `ai/rules/documentation.md`):** `./le spec design documents spec <path>` lists the pages the spec's subsystems owe. Read those pages. The spec names no files, so find them in the declared directories, and read the `// Design:` header of each file the audit lands on. A page states what the surface promises, which is half of this audit.
 4. **Audit each requirement against the codebase** using Grep, Glob, and Read:
    - Does the code already exist? (file + symbol)
    - Is it partially implemented? What's missing?

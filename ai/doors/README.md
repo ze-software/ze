@@ -38,8 +38,13 @@ names each unread door (`writeDesignDoorsRead`,
 **A spec edit is gated the same way.** Before a Write, Edit or MultiEdit of a
 spec (`plan/**/spec-*.md`), the context must have read `system.md` and every
 door covering a repository path the spec names, in the spec on disk or in the
-proposed text: its Files to Modify and Files to Create, and any other path it
-cites. A brand-new spec that names no path owes `system.md` alone
+proposed text: each directory of its `## Subsystems changed` (the files of
+Files to Modify and Files to Create, in an older spec), and any other path it
+cites. A brand-new spec that names no path owes `system.md` alone. The
+`## Design decisions` sections it owes are those of each page
+`./le spec design documents` derives for the spec, as it stands and as the
+edit leaves it, and no others: a page or a source file the spec only cites,
+in Current Behavior or in prose, owes none
 (`writeSpecDoorsRead`, `internal/le/hookruntime/specdoors.go`;
 `ai/rules/points/architecture/directives/read-the-design-doors-before-writing-a-spec.md`).
 

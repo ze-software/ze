@@ -90,21 +90,25 @@ leave the placeholder row.
 
 ## Design documents
 
-One row per design page the spec's files link and per decision those pages
-carry, each with a verdict. DERIVED, do not fill from memory:
-`./le spec design documents spec plan/<work-folder>/spec-<name>.md` lists the
-system door, every `// Design:` page of the source files in Files to Modify
-and Files to Create, the architecture pages the doc index anchors to them,
-the doors covering them, the design pages this spec modifies, and every row
-of their `## Design decisions` sections. A row may be added beyond the
-derivation (an owner rule, a rule file); none of the derived rows may be left
-out.
+One row per design page the spec owes, and one per decision row on those
+pages, each with a verdict. DERIVED, do not fill from memory:
+`./le spec design documents spec plan/<work-folder>/spec-<name>.md` expands
+each directory of `## Subsystems changed` to the source files under it, and
+lists the system door, the `// Design:` pages of those files, the
+architecture pages the doc index anchors to them, the doors covering them,
+and every row of those pages' `## Design decisions` sections. That list is
+the whole reading the spec owes: read each page's Design decisions section
+once, and no other page. A row may be added beyond the derivation (an owner
+rule, a rule file); no derived page may be left out.
 
 - Section: the heading of the page's section the verdict stands against, as
   the page writes it; `Design decisions` for a decision row.
 - Binding statement: for `agrees` and `departs`, a verbatim span of that
-  section, in double quotes; a decision row quotes its Decision cell.
-- Verdict: `agrees`, `departs` or `silent`. A page this spec modifies and a
+  section, in double quotes. A decision row is cited by its page and a few
+  words of the row, enough to find it on the page; the row's text is not
+  copied. A departure quotes the words it departs from, in
+  `### Documents departed from`.
+- Verdict: `agrees`, `departs` or `silent`. A page this spec changes and a
   decision row are never `silent`.
 - How this design stands against it: why the verdict holds; required for
   `silent`.
@@ -115,8 +119,11 @@ format"). A requirement of a contract summary is a row on
 `rfc/short/<stem>.md`, Section the checklist heading as the summary writes it,
 quoting the checklist line from its id on.
 
-`./le spec design check spec <path>` judges the table against the
-derivation. A `departs` row reaches implementation only with Thomas's approval.
+`./le spec design check spec <path>` checks that every derived page has a
+row and that each quote is the page's own words. The `ze-design-judge` agent
+checks that every decision row has a verdict and that each citation still
+matches its row. A `departs` row reaches implementation only with Thomas's
+approval.
 
 | Document | Section | Derived from | Binding statement | Verdict | How this design stands against it |
 |----------|---------|--------------|-------------------|---------|-----------------------------------|
@@ -143,7 +150,7 @@ For each changed wire, search its format, old and new fields, encode/write and
 decode/read entry points, then follow the actual carriers. Include every writer
 and reader site, even when unchanged or written in shell, Python or another
 language; include embedded scripts and repository-carried outside-language
-consumers. Files to Modify is the edit set, not this population.
+consumers. Subsystems changed is where the edit lands, not this population.
 Record the search scope, terms and a known producer/consumer control. If no
 wire changes, give the source-supported reason instead of a fictitious census.
 The harness-model design judgment compares these rows with current source
@@ -228,7 +235,7 @@ repository, such as a peer or a third-party plugin, is still a row.
 
 <!-- One row per user-facing operation the feature enables. ACs verify that
      components work; stories verify the chain is connected. A broken link in a
-     path is a spec gap: add the missing component to ACs, Files, and Test Plan
+     path is a spec gap: add the missing component to ACs, Subsystems changed and Test Plan
      before proceeding. Delete this section when Scope is tooling or docs. -->
 | # | User does | Path through system | Test proving it works |
 |---|-----------|--------------------|-----------------------|
@@ -237,9 +244,9 @@ repository, such as a peer or a third-party plugin, is still a row.
 ## 🧪 TDD Test Plan
 
 ### Unit Tests
-| Test | File | Validates | Status |
-|------|------|-----------|--------|
-| `TestXxx` | `internal/.../xxx_test.go` | [description] | |
+| Test | Validates | Status |
+|------|-----------|--------|
+| `TestXxx` | [description] | |
 
 ### Boundary Tests (numeric inputs)
 | Field | Range | Last Valid | Invalid Below | Invalid Above |
@@ -262,15 +269,16 @@ repository, such as a peer or a third-party plugin, is still a row.
 |----------|-----------|-------------|----------------|--------|
 | `feature-peer` | `test/interop/scenarios/` | [FRR/BIRD/GoBGP/strongSwan] | [protocol behavior validated] | |
 
-## Files to Modify
-<!-- MUST include feature code (internal/*, cmd/*), not only test files.
-     Check each file's // Design: annotation: if the change alters behavior the
-     referenced architecture doc describes, list that doc here too. -->
-- `internal/...` - [feature changes]
-
-## Files to Create
-- `internal/...` - [new feature file]
-- `test/.../*.ci` - [functional test for end-user behavior]
+## Subsystems changed
+<!-- One bullet per directory the change lands in: the narrowest package or
+     subtree that holds it, as a backticked path from the repository root,
+     then what changes there. Name directories, never files: files move
+     between the spec and its implementation, so the implementation finds
+     them and its review checks each one lies under a bullet here. Name the
+     feature code (internal/*, cmd/*), not only test trees; the tests are
+     named in the TDD Test Plan. The pages and doors the spec owes are derived
+     from these directories, so a directory left out hides its decisions. -->
+- `internal/...` - [what changes there]
 
 ### Integration Checklist
 <!-- Answer every row Yes / No / N-A. Never leave a bare marker: an unanswered
@@ -312,7 +320,7 @@ repository, such as a peer or a third-party plugin, is still a row.
 | 13 | Route metadata keys added/changed? | | `docs/architecture/meta/README.md`, `docs/architecture/meta/<plugin>.md` |
 | 14 | Prometheus counters added/changed? | | `docs/plugin-development/metrics.md` or subsystem telemetry doc |
 | 15 | Registered plugin, event type, send type, command, capability, or inventory changed? | | `docs/plugin-overview.md`, `docs/features/plugins.md`, `docs/guide/status.md` |
-| 16 | Any changed source file referenced by existing doc source anchors? | | DERIVED, do not answer from memory: `./le spec citation anchors spec plan/<work-folder>/spec-<name>.md` lists them. A doc DECLARED by a changed file's `// Design:` header BLOCKS until named here; a doc that only `<!-- source: -->` mentions it is advisory. Naming it as unaffected, with the reason, satisfies the check |
+| 16 | Any changed source file referenced by existing doc source anchors? | | DERIVED, do not answer from memory: `./le spec citation anchors spec plan/<work-folder>/spec-<name>.md` lists them. A doc DECLARED by the `// Design:` header of a file an older spec names under Files to Modify BLOCKS until named here; a doc declared by a file under a `## Subsystems changed` directory, or one that only `<!-- source: -->` mentions, is advisory, because the pages a change makes wrong are known at implementation. Naming it as unaffected, with the reason, satisfies the check |
 | 17 | Existing docs show config/CLI/API examples for this area? | | Verify examples against YANG/parser/handler and update stale syntax |
 
 ## Design presentation
@@ -364,11 +372,9 @@ recording his answers there does not send the spec back to him.
 
 1. **Phase: Wiring (MANDATORY FIRST)** -- register entry points, write failing wiring tests
    - Tests: [wiring test names from the Wiring Test table]
-   - Files: [register.go, handler skeleton, route registration]
    - Verify: the entry point exists and is reachable. The wiring test fails because the feature is a stub
 2. **Phase: [name]** -- [what to implement]
    - Tests: [test names from the TDD Plan]
-   - Files: [files from Files to Modify]
    - Verify: tests fail → implement → tests pass → wiring test progresses
 
 ### Critical Review Checklist
@@ -462,7 +468,7 @@ not remove existing features to improve a conformance figure.
 - [ ] An `rfc/short/` summary exists for every RFC referenced
 - [ ] Template format followed: the 🧪 emoji, tables rather than prose, `[ ]` never `[x]`
 - [ ] No code snippets
-- [ ] Files to Modify names feature code, not only tests
+- [ ] Subsystems changed names the directories of the feature code, not only test trees, and no file
 - [ ] Current Behavior and Data Flow sections completed
 - [ ] AC-N rows carry testable assertions
 - [ ] Every assumption has a Basis and a validation method; every failure mode is a risk row

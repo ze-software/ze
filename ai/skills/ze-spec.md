@@ -184,7 +184,7 @@ If an annotation wouldn't help someone make a design choice, it's too vague. Rew
    - Behavior that must be preserved (unless user says otherwise)
    - Write `→ Constraint:` noting preservation requirements
 4. Trace data flow per `ai/rules/architecture.md`
-5. RFC check: verify `rfc/short/rfcNNNN.md` summaries exist for referenced RFCs, and note any `## Meta` `Support` row the spec will add or change, since `docs/features/rfc-status.md` is generated from those rows (per `ai/rules/repo-maintenance.md`)
+5. RFC check: verify `rfc/short/rfcNNNN.md` summaries exist for referenced RFCs, and note any `## Meta` `Support` row the spec will add or change, since `docs/features/rfc-status.md` is generated from those rows (per `ai/rules/repo-maintenance.md`). For a contract Ze obeys that is not an RFC (ONIE's NOS interface, the UEFI boot variables, a file system's on-disk format), write or extend its `rfc/short/<stem>.md` summary through `/ze-rfc`. Write every observed fact (what a unit, a board or an upstream program does) as a row of the `## Facts` section of its subject's design page when you find it, before the gate (`docs/architecture/README.md`, "Page format")
 6. **Fill `## Existing Mechanisms` (BLOCKING, before the DESIGN gate):** one table
    row per mechanism Ze already has that does part of this job, found in the
    doors (`ai/doors/`), the architecture pages and `plan/learned/DESIGN-HISTORY.md`:
@@ -241,17 +241,24 @@ recommendation.
 6. Draft acceptance criteria (AC-1, AC-2, ...) -- each states a positive observable outcome and identifies the permitted survivors with the reason they remain permitted. An absence-only assertion that also passes when every input is dropped does not cover a Task that promises useful output. If no survivor is permitted, state why.
 7. Draft wiring test table -- how is feature reachable from entry point?
 8. Draft TDD test plan -- unit tests, boundary tests, functional tests
-9. Identify files to modify/create
-   - For each code file: check its `// Design:` annotation -- if the change affects
-     behavior described in that architecture doc, add the doc to the file list
-   - Read the `## Design decisions` section of every page those headers name: the
-     write hook owes it before your next spec edit anyway. A design that does what
-     a decision row forbids departs from it. A departure is never designed around
-     in silence: it becomes a `departs` row and is presented to Thomas with before
-     and after examples (Step 4)
+9. Name the subsystems the change lands in, never the files
+   - One `## Subsystems changed` bullet per directory: the narrowest package or
+     subtree that holds the change, with what changes there. Files move between
+     the spec and its implementation, so the implementation finds them
+   - Run `./le spec design documents spec <path>`: it derives the pages and doors
+     those directories owe, and that list is the whole reading the spec owes.
+     Read the `## Design decisions` section of each listed page once, and no
+     other page. A design that does what a decision row forbids departs from
+     it. A departure is never designed around in silence: it becomes a
+     `departs` row and is presented to Thomas with before and after examples
+     (Step 4)
    - A decision Thomas states at any gate is written, in that turn, as a row of the
      `## Design decisions` section of the page that documents its subject
      (`docs/architecture/README.md`, "Page format")
+   - Cite each fact and each contract requirement the design rests on as a
+     `## Design documents` row: a Facts row quotes its Fact cell, a contract row
+     quotes its checklist line from the id on. An `unverified` fact is listed
+     under `### Choices for Thomas` with what settles it
 
 #### Design admission judgment
 
@@ -268,8 +275,8 @@ producer/consumer source evidence:
   searches for the format, old and new fields, encoding/writing and
   decoding/reading entry points, then follow the actual carriers. Search Go and
   non-Go sources, including shell, Python and embedded scripts. Record the
-  search scope and a known producer/consumer control. Files to Modify, files
-  opened first and source-read markers do not define this population.
+  search scope and a known producer/consumer control. The declared subsystems,
+  files opened first and source-read markers do not define this population.
 - **Independent coverage:** compare the derived sites with the census one by
   one. A missing known Go writer, shell reader or Python reader independently
   requires REWORK, even when other languages or roles are covered. Unchanged
@@ -326,7 +333,7 @@ Answer all three before presenting the gate. If any answer is "no", redesign.
 
 **Goal:** Produce the spec file using `plan/templates/TEMPLATE.md`.
 
-1. Choose the work-item folder FIRST using `plan/README.md`. Separate release fixes, validation, delivery and the new capabilities the owner put in the first release (`release/features/`) from post-release features and engineering; unapproved work belongs in proposals. Record `Priority`, `Release reason` and `Depends`, and `Design tier` and `Implementation tier` when a whole phase is to run on one tier (an absent row leaves each agent's tier to the kind of work it is given: the strongest tier for design and creative work, the development tier for legwork). Split mixed fix-and-feature obligations into separate specs rather than making the whole RFC a release prerequisite.
+1. Choose the work-item folder FIRST using `plan/README.md`. Separate release fixes, validation, delivery and the new capabilities the owner put in the first release (`release/features/`) from post-release features and engineering; unapproved work belongs in proposals. Record `Priority`, `Release reason` and `Depends`, a spec under `plan/release/` also `Subsystem` (one release component `id` of `website/data/release-components.json`; `./le commit create` refuses a release spec without it), and `Design tier` and `Implementation tier` when a whole phase is to run on one tier (an absent row leaves each agent's tier to the kind of work it is given: the strongest tier for design and creative work, the development tier for legwork). Split mixed fix-and-feature obligations into separate specs rather than making the whole RFC a release prerequisite.
 2. Write (or update) the spec at `plan/<bucket>/spec-<name>.md` using template format
 3. Fill all sections from research and design phases:
    - Required Reading with `→ Decision:` / `→ Constraint:` annotations
@@ -336,9 +343,9 @@ Answer all three before presenting the gate. If any answer is "no", redesign.
    - Wiring Test table (from design)
    - AC table (from design)
    - TDD Test Plan (from design)
-   - Files to Modify/Create (from design)
+   - `## Subsystems changed` (from design): one bullet per directory, never a file
    - Integration Checklist + Documentation Update Checklist (from the Feature Surface Gate -- every applicable row named with a file; N/A rows justified)
-   - `## Design documents` (after Existing Mechanisms): run `./le spec design documents spec <path>` and give every row it prints a verdict, `agrees`, `departs` or `silent`. An `agrees` or `departs` row quotes the section's own words; a `silent` row says why; a page the spec modifies and a decision row are never `silent`
+   - `## Design documents` (after Existing Mechanisms): run `./le spec design documents spec <path>` and give every page and every decision row it prints a verdict, `agrees`, `departs` or `silent`. A decision row is cited by its page and a few words of the row, never a copy of it; a departure quotes the words it departs from under `### Documents departed from`. A `silent` row says why; a page the spec changes and a decision row are never `silent`. Add a row for each fact and each contract requirement the design rests on (`plan/templates/TEMPLATE.md`, "Design documents"), and list each `unverified` fact under `### Choices for Thomas`
    - `## Design presentation` (before Implementation Steps): `### What changes`, `### Before and after` (what a user sees, as examples), `### Alternatives set aside`, `### Documents departed from` (each `departs` page with its before and after, or `none`), `### Choices for Thomas`
    - Implementation Steps
    - Review Gate section: keep the template's empty Run tables. `/ze-close`'s Review Gate step fills them by running `/ze-review` (the BLOCKING Review Gate) before closure. Never delete this section from the produced spec.
