@@ -36,7 +36,6 @@ var knownModelFields = map[string]bool{
 	"searchCache":      true,
 	"validationErrors": true, "validationWarnings": true, "validationID": true,
 	"validationDeferred": true,
-	"reloadErrors":       true,
 	"viewportContent":    true, "showViewport": true, "showingConfig": true,
 	"showHelp": true, "showHints": true, "statusMessage": true, "cliFormat": true,
 	"err": true, "width": true, "height": true, "quitting": true,

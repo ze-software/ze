@@ -296,7 +296,13 @@ warnings in the viewport, with line numbers referring to the hierarchical
 configuration view. After a repair, run it again: the list reflects the candidate
 now, not the validation hints cached before your edit. It applies nothing and
 keeps pending changes.
+
+If the daemon refuses a reload from your terminal editor, `show | errors`
+also shows the cause under `Reload errors:`, including any error clearing
+the rejected candidate. You can inspect it after other commands. The next
+successful reload in that editor clears it.
 <!-- source: internal/component/cli/model_commands_commit.go -- cmdErrors, formatIssueList -->
+<!-- source: internal/component/cli/editor.go -- notifyReload -->
 
 `show | changes` keeps each setting's `inactive:` spelling in the candidate
 view, including a deactivated leaf whose value is unchanged. A change between

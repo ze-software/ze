@@ -77,11 +77,13 @@ to in-process registry handlers.
    `IsReadOnlyPath` (`server/command.go`).
 7. **Commit → reactor.** `commit` → `cmdCommit`/`cmdCommitSession`
    (`model_commands_commit.go`): `validator.ValidateTransition` blocks on **errors AND
-   warnings**, then `commitSaveAndReload`/`commitCandidateAndReload` (`:197,221`) →
-   `editor.StageCandidate` → `editor.NotifyReload()` (`editor.go`) invokes the wired
+   warnings**, then the file editor stages with `StageCandidate` and the session
+   editor stages with `CommitSessionCandidate` or `CommitSessionCandidateForce`.
+   `editor.notifyReload` (`editor.go`) invokes the wired
    `onReload` = `reloadAfterCommit` (`cmd/ze/hub/main.go`) → `doReload(apiServer, eng, ...)`;
    on success `MarkCommittedContent`. Reload failure clears the candidate and leaves the editor
-   dirty. With no reload notifier (standalone) it just `editor.Save()`s to disk.
+   dirty. `show | errors` reads the refusal from that editor until a reload succeeds.
+   With no reload notifier the commit saves through the file or session editor.
 8. **Offline (`ze <verb> ...`).** `dispatchMain` (`cmd/ze/dispatch.go`) → `zeDispatch`
    (`cmd/ze/ze_core_dispatch.go`). A YANG verb (`isYANGVerb`, `ze_core_dispatch.go`) →
    `cmdutil.RunCommand` (`cmd/ze/internal/cmdutil/cmdutil.go`), which validates against the
@@ -147,9 +149,9 @@ the editor does not infer live reload versus offline promotion from a store.
 - **Commit is fail-closed and transactional-when-daemon.** Both errors and warnings block a
   `commit now`; `commit now force` skips warnings but still blocks on errors; `commit
   confirmed <N>` arms an auto-rollback countdown (answered by `commit accept` / `commit abort`)
-  and is not supported in session mode. One grammar: `contract.ParseCommit`.
+  through the daemon window for attached sessions. One grammar: `contract.ParseCommit`.
   Session commit does conflict detection (LIVE/STALE). Transactional path fires only when
-  `HasReloadNotifier()`, `StageCandidate` → `NotifyReload` → `MarkCommittedContent`; a reload
+  `HasReloadNotifier()`: stage the candidate → `notifyReload` → `MarkCommittedContent`; a reload
   error clears the candidate (`storage.ClearCandidate`) and reports failure. No notifier =
   offline save, status "committed (daemon not running)".
 - **Modes and mode-crossing.** `ModeConfig` is default when an editor is attached. In config

@@ -176,9 +176,6 @@ type Model struct {
 	validationID       int  // Incremented on each text change for debounce
 	validationDeferred bool // A validation tick arrived while a command held the editor
 
-	// Reload errors from the last commit attempt. Shown by the errors command.
-	reloadErrors []string
-
 	// Display state
 	viewportContent string // Content shown in viewport
 	showViewport    bool   // Whether viewport is active (for scrolling)

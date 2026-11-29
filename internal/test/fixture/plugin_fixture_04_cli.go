@@ -497,55 +497,63 @@ func driveEditor04(ctx context.Context, env []string, config string, reject bool
 			_, _ = killSessionEditor(cmd, terminal) //nolint:errcheck // fixture teardown after a failed step
 		}
 	}()
-	transcript, err := readPTYUntil04(terminal, nil, false, "\x1b[?1049h", "╭")
+	frame, err := readPTYUntil04(terminal, nil, false, "\x1b[?1049h", "╭")
 	if err != nil {
-		return fmt.Errorf("config editor did not draw its first frame: %w\n%s", err, transcript)
+		return fmt.Errorf("config editor did not draw its first frame: %w\n%s", err, frame)
 	}
-	send := func(command string, needles ...string) error {
+	var transcript bytes.Buffer
+	transcript.WriteString(frame)
+	send := func(command string, receipts ...string) error {
 		if _, err := terminal.WriteString(command + "\r"); err != nil {
-			return fmt.Errorf("config editor closed before command %q: %w", command, err)
+			return fmt.Errorf("config editor closed before command %q: %w\n%s", command, err, transcript.String())
 		}
-		var chunk string
-		chunk, err = readPTYUntil04(terminal, []byte(transcript), false, needles...)
-		transcript = chunk
+		deadline, cancel := context.WithTimeout(ctx, ptyReadTimeout04)
+		defer cancel()
+		// Begin at this command. Keep only the unread suffix between its
+		// ordered receipts, including when both arrived in the same frame.
+		var pending []byte
+		for _, receipt := range receipts {
+			pending, err = sessionEditorWaitFor(deadline, terminal, pending, &transcript, receipt)
+			if err != nil {
+				return fmt.Errorf("config editor after %q: %w\n%s", command, err, transcript.String())
+			}
+		}
+		return nil
+	}
+	if err := send("set bgp router-id 2.2.2.2", "► set bgp router-id 2.2.2.2"); err != nil {
 		return err
 	}
-	if err := send("set bgp router-id 2.2.2.2", "2.2.2.2"); err != nil {
-		return fmt.Errorf("%w\n%s", err, transcript)
-	}
-	if _, err := terminal.WriteString("commit now\r"); err != nil {
-		return fmt.Errorf("%w\n%s", err, transcript)
-	}
 	if reject {
-		transcript, err = readPTYUntil04(terminal, []byte(transcript), false, "commit failed:", "commit blocked:")
-		if err != nil {
-			return fmt.Errorf("%w\n%s", err, transcript)
+		const refusal = "reject router-id 2.2.2.2"
+		if err := send("commit now", "commit failed:", refusal); err != nil {
+			return err
 		}
-		if !strings.Contains(transcript, "commit failed:") && !strings.Contains(transcript, "commit blocked:") {
-			return fmt.Errorf("config editor did not reject the commit\n%s", transcript)
+		if err := send("show | errors", "Reload errors:", refusal); err != nil {
+			return err
 		}
-		if err := send("errors", "reject router-id", "commit failed:"); err != nil {
-			return fmt.Errorf("%w\n%s", err, transcript)
-		}
-		if err := send("discard all", "discard", "Discard"); err != nil {
-			return fmt.Errorf("%w\n%s", err, transcript)
+		if err := send("discard all", "Session changes discarded"); err != nil {
+			return err
 		}
 	} else {
+		if _, err := terminal.WriteString("commit now\r"); err != nil {
+			return fmt.Errorf("%w\n%s", err, transcript.String())
+		}
 		tail, err := waitForActiveEditorCommit04(ctx, terminal, config)
-		transcript += tail
+		transcript.WriteString(tail)
 		if err != nil {
-			return fmt.Errorf("%w\n%s", err, transcript)
+			return fmt.Errorf("%w\n%s", err, transcript.String())
 		}
 	}
 	if _, err := terminal.WriteString("quit\r"); err != nil {
-		return fmt.Errorf("%w\n%s", err, transcript)
+		return fmt.Errorf("%w\n%s", err, transcript.String())
 	}
-	transcript, err = readPTYUntil04(terminal, []byte(transcript), true)
+	tail, err := readPTYUntil04(terminal, nil, true)
+	transcript.WriteString(tail)
 	if err != nil {
-		return fmt.Errorf("config editor did not exit after quit: %w\n%s", err, transcript)
+		return fmt.Errorf("config editor did not exit after quit: %w\n%s", err, transcript.String())
 	}
 	if err := cmd.Wait(); err != nil {
-		return fmt.Errorf("config editor exited: %w\n%s", err, transcript)
+		return fmt.Errorf("config editor exited: %w\n%s", err, transcript.String())
 	}
 	return nil
 }

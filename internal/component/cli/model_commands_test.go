@@ -75,6 +75,52 @@ func TestModelErrorsCommandNoIssues(t *testing.T) {
 	assert.Contains(t, result.output, "No issues")
 }
 
+// TestQueuedShowErrorsReadsLastReload drives the command turns a pasted
+// commit, history and show | errors reserve before the commit has answered.
+// Both a stored file editor and an attached session must report the refusal
+// on that editor, then clear it when the retry actually reloads.
+func TestQueuedShowErrorsReadsLastReload(t *testing.T) {
+	for _, name := range []string{"file", "session"} {
+		t.Run(name, func(t *testing.T) {
+			var m Model
+			if name == "session" {
+				m = *newWindowFixture(t).model(t, "alice")
+				t.Cleanup(func() { require.NoError(t, m.Close()) })
+			} else {
+				m = incidentalStoredModel(t, false)
+			}
+			setIncidentalTimer(t, &m, "60")
+			refused := errors.New("router policy refused candidate")
+			m.editor.SetReloadNotifier(func() error {
+				return refused
+			})
+
+			run := func(status, issues string) {
+				t.Helper()
+				commit := m.executeCommand("commit now")
+				history := m.executeCommand("show | history")
+				show := m.executeCommand("show | errors")
+				next, _ := m.Update(commit())
+				m = mustModel(t, next)
+				require.NoError(t, m.Error())
+				require.Contains(t, m.StatusMessage(), status)
+				next, _ = m.Update(history())
+				m = mustModel(t, next)
+				require.NoError(t, m.Error())
+				next, _ = m.Update(show())
+				m = mustModel(t, next)
+				require.NoError(t, m.Error())
+				require.Equal(t, issues, m.ViewportContent())
+			}
+			run("commit failed: "+refused.Error(), "Reload errors:\n"+refused.Error())
+			m.editor.SetReloadNotifier(func() error {
+				return storage.PromoteCandidate(m.editor.store, m.editor.originalPath)
+			})
+			run("reloaded", "No issues")
+		})
+	}
+}
+
 // TestModelCmdTop verifies top command returns to root context.
 //
 // VALIDATES: Top command clears context and shows full config.

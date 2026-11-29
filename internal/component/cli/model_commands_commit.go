@@ -15,7 +15,6 @@ import (
 
 	"github.com/ze-software/ze/internal/component/cli/contract"
 	"github.com/ze-software/ze/internal/component/config/confirm"
-	"github.com/ze-software/ze/internal/component/config/storage"
 	"github.com/ze-software/ze/internal/core/audit"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
@@ -302,13 +301,11 @@ func (m *Model) cmdCommit() (commandResult, error) {
 	return m.commitSaveAndReload()
 }
 
-// tryReload attempts a config reload and stores errors for the errors command.
+// tryReload attempts a config reload and directs the operator to its details.
 // Returns a suffix string for the status message.
 func (m *Model) tryReload() string {
-	m.reloadErrors = nil
 	if err := m.editor.NotifyReload(); err != nil {
-		m.reloadErrors = []string{err.Error()}
-		return " (reload errors, type 'errors' for details)"
+		return " (reload errors, type 'show | errors' for details)"
 	}
 	return " and reloaded"
 }
@@ -384,12 +381,7 @@ func (m *Model) commitCandidateAndReload(detail string) (commandResult, error) {
 		return commandResult{}, err
 	}
 	m.searchCache = ""
-	m.reloadErrors = nil
-	if err := m.editor.NotifyReload(); err != nil {
-		m.reloadErrors = []string{err.Error()}
-		if clearErr := storage.ClearCandidate(m.editor.store, m.editor.originalPath); clearErr != nil {
-			m.reloadErrors = append(m.reloadErrors, clearErr.Error())
-		}
+	if err := m.editor.notifyReload(true); err != nil {
 		var tb textbuf.Buffer
 		return commandResult{
 			statusMessage: tb.Str("commit failed: ").Err(err).String(),
@@ -477,12 +469,7 @@ func (m *Model) runCommitSession(req contract.CommitRequest) (commandResult, boo
 
 	if transactional && commitResult.Applied > 0 {
 		m.searchCache = ""
-		m.reloadErrors = nil
-		if err := m.editor.NotifyReload(); err != nil {
-			m.reloadErrors = []string{err.Error()}
-			if clearErr := storage.ClearCandidate(m.editor.store, m.editor.originalPath); clearErr != nil {
-				m.reloadErrors = append(m.reloadErrors, clearErr.Error())
-			}
+		if err := m.editor.notifyReload(true); err != nil {
 			var tb3 textbuf.Buffer
 			return commandResult{
 				statusMessage: tb3.Str("commit failed: ").Err(err).String(),
@@ -612,9 +599,10 @@ func (m *Model) cmdErrors(_ []string) (commandResult, error) { //nolint:unparam 
 	if len(issues) > 0 {
 		parts = append(parts, formatIssueList(issues, m.operatorPosition()))
 	}
-	if len(m.reloadErrors) > 0 {
-		parts = append(parts, "Reload errors:")
-		parts = append(parts, m.reloadErrors...)
+	if m.editor != nil {
+		if detail := m.editor.lastReloadError.Load(); detail != nil {
+			parts = append(parts, "Reload errors:", *detail)
+		}
 	}
 	if len(parts) == 0 {
 		return commandResult{output: "No issues"}, nil

@@ -63,6 +63,11 @@ type Editor struct {
 	showColumns       map[string]bool                      // In-memory show column preferences (sticky per session)
 	diffGutter        bool                                 // Whether diff gutter (+/-) markers are shown (default true)
 	draftSaved        bool                                 // True when changes have been persisted to draft (reset on new edits)
+
+	// All command copies share this editor. Publish the complete refusal,
+	// including any candidate cleanup error, for the next show | errors.
+	lastReloadError atomic.Pointer[string]
+
 	// loadStage is non-nil only while a session load runs: every write-through
 	// step then edits the one parsed copy of the change file it holds, under
 	// the one lock the load holds, and the load writes the file once at the end.
@@ -449,10 +454,28 @@ func (e *Editor) HasReloadNotifier() bool {
 // NotifyReload calls the reload notifier if one is configured.
 // Returns nil if no notifier is set or if notification succeeds.
 func (e *Editor) NotifyReload() error {
+	return e.notifyReload(false)
+}
+
+// notifyReload clears a refused candidate only for the transactional editor
+// commands that staged it. An editor without a notifier attempted no reload.
+func (e *Editor) notifyReload(stagedCandidate bool) error {
 	if e.onReload == nil {
 		return nil
 	}
-	return e.onReload()
+	err := e.onReload()
+	if err == nil {
+		e.lastReloadError.Store(nil)
+		return nil
+	}
+	detail := err.Error()
+	if stagedCandidate {
+		if clearErr := storage.ClearCandidate(e.store, e.originalPath); clearErr != nil {
+			detail += "\n" + clearErr.Error()
+		}
+	}
+	e.lastReloadError.Store(&detail)
+	return err
 }
 
 // SetCommitWriter selects the owning source's publication transaction.
