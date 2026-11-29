@@ -170,7 +170,7 @@ func releaseRanks(items []roadmap.Item) map[string]int {
 type releaseRow struct {
 	component *releaseComponent
 	open      []releaseSpec
-	closed    []string // specs the component listed that left the plan tree
+	closed    []string // specs of the component the quarter's history saw close
 	delayed   int      // specs the component listed that moved after the first release
 	stages    releaseStages
 }
@@ -217,7 +217,9 @@ func homeReleaseProgress(paths Paths) (string, error) {
 			listed[name] = true
 			item, open := items[name]
 			if !open {
-				row.closed = append(row.closed, name)
+				// Gone from the plan tree. It counts as closed only when the
+				// quarter's history saw it close, below: a misspelled name or a
+				// spec closed before the quarter began closed nothing this quarter.
 				continue
 			}
 			if !strings.HasPrefix(item.Path, releasePlanPrefix) {
@@ -264,10 +266,8 @@ func homeReleaseProgress(paths Paths) (string, error) {
 	for index := range rows {
 		open := rows[index].open
 		sort.SliceStable(open, func(a, b int) bool { return open[a].rank < open[b].rank })
+		// A spec closed, written again and closed again is one spec closed.
 		seen := map[string]bool{}
-		for _, name := range rows[index].closed {
-			seen[name] = true
-		}
 		for _, closed := range history.Closed {
 			if closed.Component == rows[index].component.ID && !seen[closed.Name] {
 				seen[closed.Name] = true

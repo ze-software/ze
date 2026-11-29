@@ -1,7 +1,8 @@
 // Design: docs/contributing/spec-workflow.md -- committed-source readers share Git object I/O.
-// Package objects resolves immutable Git revisions, lists their trees and their
-// first-parent history, and reads their blobs without exporting, compiling or
-// opening working-tree source files.
+// Package objects resolves immutable Git revisions, lists their trees, their
+// first-parent history and the paths each first-parent commit changed, and
+// reads their blobs without exporting, compiling or opening working-tree
+// source files.
 package objects
 
 import (
@@ -452,6 +453,153 @@ func parseHistoryLine(line string) (Commit, error) {
 		AuthorTime: time.Unix(authored, 0).UTC(),
 		CommitTime: time.Unix(committed, 0).UTC(),
 	}, nil
+}
+
+// ChangeKind is what a commit did to one path against its first parent. The
+// zero value is no kind, so an unset Change never reads as a real one.
+type ChangeKind uint8
+
+const (
+	ChangeUnspecified ChangeKind = iota
+	ChangeAdded
+	ChangeDeleted
+	ChangeModified
+	ChangeTypeChanged
+)
+
+// Change is one path a commit changed against its first parent. Callers MUST
+// NOT pass Path back to git as an argument: a Git path may hold any byte but
+// NUL.
+type Change struct {
+	Kind ChangeKind
+	Path string
+}
+
+// CommitChanges is one commit of a first-parent history and the paths it
+// changed against its first parent, in git's order.
+type CommitChanges struct {
+	ID      string
+	Changes []Change
+}
+
+// FirstParentChanges answers, oldest first, the commits after base up to and
+// including commit on commit's first-parent line that changed a path under
+// prefix, each with the paths it changed there. base and commit MUST be full
+// commit IDs retained from Resolve, and base MUST be a first-parent ancestor of
+// commit. Renames are not detected, so a moved file is its old path deleted
+// and its new path added, and a merge is diffed against its first parent. A
+// shallow repository refuses, as for FirstParents. The changes come from one
+// git log within run's 30-second bound: the quarter from 1 October 2026 to 29
+// November 2026 under plan/, about 15,500 records, took 3.3 seconds on the
+// owner's Mac. A malformed record refuses the whole answer rather than
+// answering part of it.
+func FirstParentChanges(ctx context.Context, root, base, commit, prefix string) ([]CommitChanges, error) {
+	if !objectID(base) {
+		return nil, fmt.Errorf("invalid base commit object ID %q; resolve the requested revision before reading its changes", base)
+	}
+	if !objectID(commit) {
+		return nil, fmt.Errorf("invalid commit object ID %q; resolve the requested revision before reading its changes", commit)
+	}
+	if prefix == "" {
+		return nil, errors.New("an explicit Git path prefix is required")
+	}
+	for i := range len(prefix) {
+		if prefix[i] < ' ' {
+			return nil, fmt.Errorf("the Git path prefix %q contains a control character", prefix)
+		}
+		if prefix[i] == 0x7f {
+			return nil, fmt.Errorf("the Git path prefix %q contains a control character", prefix)
+		}
+	}
+	if err := wholeHistory(ctx, root, commit); err != nil {
+		return nil, err
+	}
+	// log.follow=false: with that setting on, a single literal pathspec turns
+	// on --follow, which follows one file and would drop the rest of prefix.
+	output, err := run(ctx, root, nil, "-c", "log.follow=false", "--literal-pathspecs", "log",
+		"--first-parent", "--diff-merges=first-parent", "--reverse", "--no-show-signature", "--no-color",
+		"--raw", "--no-renames", "--no-abbrev", "-z", "--format=%H", base+".."+commit, "--", prefix)
+	if err != nil {
+		return nil, fmt.Errorf("first-parent changes of %s since %s are unavailable; obtain the complete history before reading them: %w", commit, base, err)
+	}
+	return parseChanges(output, commit)
+}
+
+// parseChanges reads git log -z --raw --format=%H: each commit is its ID, then
+// one record per changed path, ":<old mode> <new mode> <old id> <new id>
+// <status>", then the path. Every field ends in NUL, and the newline git
+// writes between a commit's ID and its first record is dropped from whichever
+// field it leads. Each pass consumes at least one terminated field, so the
+// loop is bounded by the output length.
+func parseChanges(output []byte, commit string) ([]CommitChanges, error) {
+	var commits []CommitChanges
+	for len(output) > 0 {
+		field, rest, terminated := bytes.Cut(output, []byte{0})
+		if !terminated {
+			return nil, fmt.Errorf("git returned an unterminated change field for %s; repair the repository", commit)
+		}
+		output = rest
+		field = bytes.TrimPrefix(field, []byte{'\n'})
+		record, isRecord := bytes.CutPrefix(field, []byte{':'})
+		if !isRecord {
+			if !objectID(string(field)) {
+				return nil, fmt.Errorf("git returned a malformed change field %q for %s; repair the repository", field, commit)
+			}
+			commits = append(commits, CommitChanges{ID: string(field)})
+			continue
+		}
+		if len(commits) == 0 {
+			return nil, fmt.Errorf("git returned the change record %q before any commit of %s; repair the repository", record, commit)
+		}
+		path, rest, terminated := bytes.Cut(output, []byte{0})
+		if !terminated {
+			return nil, fmt.Errorf("git returned the change record %q of %s with no path; repair the repository", record, commit)
+		}
+		if len(path) == 0 {
+			return nil, fmt.Errorf("git returned the change record %q of %s with an empty path; repair the repository", record, commit)
+		}
+		output = rest
+		kind, err := parseChangeRecord(record)
+		if err != nil {
+			return nil, fmt.Errorf("changes of %s: %w", commit, err)
+		}
+		last := &commits[len(commits)-1]
+		last.Changes = append(last.Changes, Change{Kind: kind, Path: string(path)})
+	}
+	return commits, nil
+}
+
+// parseChangeRecord checks one raw record without its leading colon and
+// answers its kind. Renames and copies are never asked for, and an unmerged
+// or unknown status has no meaning in a committed history, so each refuses.
+func parseChangeRecord(record []byte) (ChangeKind, error) {
+	fields := strings.Split(string(record), " ")
+	if len(fields) != 5 {
+		return ChangeUnspecified, fmt.Errorf("malformed change record %q; repair the repository", record)
+	}
+	if !octalMode(fields[0]) {
+		return ChangeUnspecified, fmt.Errorf("change record %q has an invalid old mode; repair the repository", record)
+	}
+	if !octalMode(fields[1]) {
+		return ChangeUnspecified, fmt.Errorf("change record %q has an invalid new mode; repair the repository", record)
+	}
+	if !objectID(fields[2]) {
+		return ChangeUnspecified, fmt.Errorf("change record %q has an invalid old object ID; repair the repository", record)
+	}
+	if !objectID(fields[3]) {
+		return ChangeUnspecified, fmt.Errorf("change record %q has an invalid new object ID; repair the repository", record)
+	}
+	switch fields[4] {
+	case "A":
+		return ChangeAdded, nil
+	case "D":
+		return ChangeDeleted, nil
+	case "M":
+		return ChangeModified, nil
+	case "T":
+		return ChangeTypeChanged, nil
+	}
+	return ChangeUnspecified, fmt.Errorf("change record %q has status %q, which a first-parent history read without rename detection never holds; repair the repository", record, fields[4])
 }
 
 // batchRequest writes one validated full object ID per line, the request

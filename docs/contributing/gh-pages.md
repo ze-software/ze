@@ -1207,13 +1207,11 @@ only place a component is named; the counts come from the specs.
 A new release spec must be listed under its component. A spec under
 `plan/release/` that no component lists shows in an extra cell, "Not yet
 assigned". A closed spec stays in its list, so its component keeps the closed
-count. A cell counts as closed every name its list holds that the plan tree
-at `HEAD` does not, and every spec the history saw close for the component.
-A name that matches no spec today therefore counts as closed, whether it is
-misspelled or closed before the quarter began, so a list holds only the specs
-open on the quarter's first day and those added since. Every status a spec
-may declare has a stage, and a spec with any other status stops the build by
-name.
+count. A cell counts as closed only the specs the quarter's history saw close
+for the component. A listed name that matches no spec at `HEAD` and that the
+history never closed, misspelled or closed before the quarter began, counts
+for nothing. Every status a spec may declare has a stage, and a spec with any
+other status stops the build by name.
 <!-- source: internal/le/site/home_release.go -- homeReleaseProgress, releaseStageOf -->
 
 The history is derived from git at every build, and nobody records it by hand.
@@ -1224,9 +1222,15 @@ is a `spec-*.md` file under `plan/release/`, or under `plan/immediate/` and
 `plan/pre-release/`, where the release's specs were before 23 October 2026.
 From one day to the next, a release spec that left the release paths and is
 absent from the whole plan tree closed, one still in the plan tree moved after
-the release, and a new one was added. A closed spec counts for the component
-that lists it.
-<!-- source: internal/le/site/home_release_history.go -- collectReleaseHistory, readReleaseTree, releaseSpecPath -->
+the release, and a new one was added. A spec written at a release path and
+deleted again within one UTC day is in neither day's tree, so
+`releaseSpecsWritten` reads the first-parent changes under `plan/` of the
+whole quarter in one `git log` (`objects.FirstParentChanges`). A spec a day
+wrote at a release path counts as added and closed that day when the
+previous day's release did not hold it and the day's plan tree holds it
+nowhere. One the day's tree still holds elsewhere in the plan moved, and is
+neither. A closed spec counts for the component that lists it.
+<!-- source: internal/le/site/home_release_history.go -- collectReleaseHistory, releaseSpecsWritten, readReleaseTree, releaseSpecPath -->
 
 The build writes that history into the artifact as `data/release-history.json`:
 for each day, the release specs open and the specs closed and added since the
@@ -1236,6 +1240,45 @@ for each component, its closed specs counted up to each day. The file is not
 committed, so no command updates it. Uncommitted edits to `plan/` do not reach
 it.
 <!-- source: internal/le/site/home_release.go -- releaseHistory, releaseHistoryArtifact -->
+
+## Homepage scenario history
+
+The homepage scenario card is to graph each area's scenarios over the same
+quarter. Its history and its area descriptions exist; the build does not
+write or read them yet, because the card's figure markers wait on a decision.
+
+`collectInteropHistory` reads the same days as the countdown, from the day
+before `quarter` in `website/data/release-components.json`, and refuses a
+quarter the history holds no day before. It classifies each day's tree with
+`sitefacts.InteropScenarios`, the function the committed facts are counted
+with, so every past day is counted in today's areas. The series ends at the
+last day whose total and partition equal the committed facts
+(`interop.scenarios` and `interop.protocols.*`). When no day does, the series
+keeps every day, names no end day, and carries the reason "the recorded facts
+describe no committed day; run ./le site facts update". A day holding a suite
+the area map does not know and today's tree no longer holds has no area
+counts, null rather than zero, and a gap that names the suite; its total still
+counts every scenario. The scenarios added since the quarter began are those
+present on the last day and absent on the day before the quarter, not the net
+change, because scenarios were deleted during the quarter.
+<!-- source: internal/le/site/home_interop_history.go -- collectInteropHistory, quarterDays, readInteropTree, interopGapReason, interopDifference -->
+
+`data/interop-history.json` is to hold `quarter`, `through` (the end day, or
+null), `unmatched` (the reason, when there is no end day), `start` (the
+scenarios of the day before the quarter), `days`, `totals`, `areas` (one
+series per area, in step with `days`), `added`, `removed` (scenario
+directories) and `gaps` (each day without area counts, and why).
+`encodeInteropHistory` writes those bytes.
+<!-- source: internal/le/site/home_interop_history.go -- interopHistory, encodeInteropHistory -->
+
+`website/data/interop-areas.json` describes each area of the partition: the
+`families` the card colors alike, each an `id` and a `label`, and the
+`areas`, each an `id` (a key of the partition), a `label`, a `family` and
+`covers`, the sentence of the homepage table's "What the cases cover" column.
+`other` names no family. `readInteropAreas` refuses a key of the partition
+with no entry, an entry naming a key the partition does not have, and a family
+the file does not declare.
+<!-- source: internal/le/site/home_interop_areas.go -- interopAreas, readInteropAreas -->
 
 
 ## Plugin catalog

@@ -17,7 +17,7 @@ import (
 )
 
 // releaseHistoryTimeout bounds reading the quarter's history: one tree listing
-// per day of the quarter.
+// per day of the quarter, and one log of the quarter's changes under plan/.
 const releaseHistoryTimeout = 5 * time.Minute
 
 // releaseSpecPath matches a spec of the first release. Before the plan tree
@@ -59,13 +59,63 @@ func readReleaseTree(ctx context.Context, root, tree string) (releaseTree, error
 	return specs, nil
 }
 
+// releaseSpecsWritten answers, for each day from days[first] on, the names of
+// the specs a commit of that day wrote at a release path, a day's commits
+// being those after the previous day's last commit up to its own. A spec
+// written and deleted again between two day snapshots is in neither tree, so
+// only these changes show it. One git log reads the whole quarter.
+func releaseSpecsWritten(ctx context.Context, root string, commits []objects.Commit, days []sitehistory.Day, first int) ([]map[string]bool, error) {
+	base := days[first-1].Commit
+	start := slices.IndexFunc(commits, func(commit objects.Commit) bool { return commit.ID == base })
+	if start < 0 {
+		return nil, fmt.Errorf("the last commit %s of %s is not in the first-parent history its days were selected from; report this site build defect", base, days[first-1].Date)
+	}
+	dayOf := make(map[string]int, len(commits)-start)
+	at := 0
+	for _, commit := range commits[start+1:] {
+		dayOf[commit.ID] = at
+		if first+at < len(days) {
+			if commit.ID == days[first+at].Commit {
+				at++
+			}
+		}
+	}
+	changes, err := objects.FirstParentChanges(ctx, root, base, days[len(days)-1].Commit, "plan")
+	if err != nil {
+		return nil, err
+	}
+	written := make([]map[string]bool, len(days)-first)
+	for _, commit := range changes {
+		day, known := dayOf[commit.ID]
+		if !known {
+			return nil, fmt.Errorf("git answered the plan changes of commit %s, which is not on the first-parent line after %s; repair the repository", commit.ID, base)
+		}
+		for _, change := range commit.Changes {
+			if change.Kind != objects.ChangeAdded {
+				continue
+			}
+			if !releaseSpecPath.MatchString(change.Path) {
+				continue
+			}
+			if written[day] == nil {
+				written[day] = map[string]bool{}
+			}
+			written[day][specName(change.Path)] = true
+		}
+	}
+	return written, nil
+}
+
 // collectReleaseHistory derives the quarter's countdown from the committed
 // history, at the last commit of each day since the quarter began: the
 // release specs open that day, and between one day and the next the specs
 // added (written or moved into the release), closed (gone from the plan
-// tree) and moved out (still in the plan tree, outside the release). A closed
-// spec counts for the component whose list names it. Nothing is recorded by
-// hand, so every site build answers from the history as it stands.
+// tree) and moved out (still in the plan tree, outside the release). A spec
+// written at a release path and closed again within one day is in neither
+// day's tree, so the day's changes under plan/ count it as added and closed.
+// A closed spec counts for the component whose list names it. Nothing is
+// recorded by hand, so every site build answers from the history as it
+// stands.
 func collectReleaseHistory(root, quarter string, components *releaseComponents) (releaseHistory, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), releaseHistoryTimeout)
 	defer cancel()
@@ -95,6 +145,10 @@ func collectReleaseHistory(root, quarter string, components *releaseComponents) 
 			owner[name] = components.Release[index].ID
 		}
 	}
+	written, err := releaseSpecsWritten(ctx, root, commits, days, first)
+	if err != nil {
+		return releaseHistory{}, err
+	}
 	previous, err := readReleaseTree(ctx, root, days[first-1].Tree)
 	if err != nil {
 		return releaseHistory{}, err
@@ -102,7 +156,7 @@ func collectReleaseHistory(root, quarter string, components *releaseComponents) 
 	history := releaseHistory{Quarter: quarter, Start: len(previous.release), Components: map[string][]int{}}
 	closedSoFar := map[string]int{}
 	closed, added := 0, 0
-	for _, day := range days[first:] {
+	for index, day := range days[first:] {
 		current, err := readReleaseTree(ctx, root, day.Tree)
 		if err != nil {
 			return releaseHistory{}, err
@@ -123,6 +177,23 @@ func collectReleaseHistory(root, quarter string, components *releaseComponents) 
 			if !previous.release[name] {
 				added++
 			}
+		}
+		// A spec the day wrote at a release path, absent from the previous
+		// day's release and from the whole of the day's plan tree, was added
+		// and closed within the day. One the previous day's release held closed
+		// through the comparison above, and one the day's tree still holds
+		// elsewhere in the plan moved, so it counts as neither.
+		for name := range written[index] {
+			if previous.release[name] {
+				continue
+			}
+			if current.plan[name] {
+				continue
+			}
+			added++
+			closed++
+			closedSoFar[owner[name]]++
+			history.Closed = append(history.Closed, releaseClosed{Date: day.Date.String(), Name: name, Component: owner[name]})
 		}
 		history.Days = append(history.Days, releaseHistoryDay{Date: day.Date.String(), Open: len(current.release), Closed: closed, Added: added})
 		for index := range components.Release {

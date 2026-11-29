@@ -347,3 +347,125 @@ func TestFirstParentsRefusesAShallowHistory(t *testing.T) {
 		t.Fatalf("refusal does not name the repair: %v", err)
 	}
 }
+
+// changesFixtureCommit stages every change of the fixture's working tree and
+// commits it, answering the new commit's ID.
+func changesFixtureCommit(t *testing.T, root, message string, files map[string]string) string {
+	t.Helper()
+	for name, content := range files {
+		path := filepath.Join(root, filepath.FromSlash(name))
+		if content == "" {
+			if err := os.Remove(path); err != nil {
+				t.Fatal(err)
+			}
+			continue
+		}
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	fixtureGit(t, root, "", "add", "-A")
+	fixtureGit(t, root, "", "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "commit", "-q", "-m", message)
+	return fixtureGit(t, root, "", "rev-parse", "HEAD")
+}
+
+// TestFirstParentChangesAnswersEachCommitsPaths builds a history with an
+// added, a modified and a deleted path under plan/, a commit that changes
+// only a path outside it, and a merge of a side branch: the answer must hold,
+// oldest first, only the first-parent commits that changed plan/, each with
+// its paths and their kinds, the merge diffed against its first parent and
+// the side commit left out. The repository sets log.follow, which would turn a
+// single pathspec into --follow and follow one file.
+// PREVENTS: a spec added and deleted between two day snapshots going unseen,
+// and a user's log.follow silently narrowing the answer to one file.
+func TestFirstParentChangesAnswersEachCommitsPaths(t *testing.T) {
+	root := fixtureRepository(t)
+	fixtureGit(t, root, "", "config", "log.follow", "true")
+	base := changesFixtureCommit(t, root, "base", map[string]string{"plan/keep.md": "keep\n", "other/out.md": "out\n"})
+	added := changesFixtureCommit(t, root, "add", map[string]string{
+		"plan/a/spec-x.md": "x\n", "plan/keep.md": "kept\n", "other/out.md": "changed\n",
+	})
+	changesFixtureCommit(t, root, "outside", map[string]string{"other/out.md": "again\n"})
+	fixtureGit(t, root, "", "switch", "-q", "-c", "side")
+	side := changesFixtureCommit(t, root, "side", map[string]string{"plan/side.md": "side\n"})
+	fixtureGit(t, root, "", "switch", "-q", "main")
+	fixtureGit(t, root, "", "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "merge", "-q", "--no-ff", "-m", "merge", "side")
+	merge := fixtureGit(t, root, "", "rev-parse", "HEAD")
+	deleted := changesFixtureCommit(t, root, "delete", map[string]string{"plan/a/spec-x.md": ""})
+
+	got, err := FirstParentChanges(t.Context(), root, base, deleted, "plan")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []CommitChanges{
+		{ID: added, Changes: []Change{{Kind: ChangeAdded, Path: "plan/a/spec-x.md"}, {Kind: ChangeModified, Path: "plan/keep.md"}}},
+		{ID: merge, Changes: []Change{{Kind: ChangeAdded, Path: "plan/side.md"}}},
+		{ID: deleted, Changes: []Change{{Kind: ChangeDeleted, Path: "plan/a/spec-x.md"}}},
+	}
+	if !slices.EqualFunc(got, want, func(a, b CommitChanges) bool { return a.ID == b.ID && slices.Equal(a.Changes, b.Changes) }) {
+		t.Fatalf("changes =\n%+v\nwant\n%+v (side commit %s must be absent)", got, want, side)
+	}
+
+	// The range starts after base: from the merge on, only the deletion is left.
+	got, err = FirstParentChanges(t.Context(), root, merge, deleted, "plan")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0].ID != deleted {
+		t.Fatalf("changes after the merge = %+v, want the deletion alone", got)
+	}
+}
+
+// TestFirstParentChangesRefusesWhatItCannotRead refuses a revision expression
+// in place of either commit ID, and an empty or control-character prefix,
+// before running git.
+func TestFirstParentChangesRefusesWhatItCannotRead(t *testing.T) {
+	root := fixtureRepository(t)
+	commit := changesFixtureCommit(t, root, "base", map[string]string{"plan/keep.md": "keep\n"})
+	for _, call := range []struct{ base, commit, prefix string }{
+		{"HEAD", commit, "plan"},
+		{commit, "HEAD", "plan"},
+		{commit, commit, ""},
+		{commit, commit, "plan\n"},
+	} {
+		if changes, err := FirstParentChanges(t.Context(), root, call.base, call.commit, call.prefix); err == nil {
+			t.Errorf("FirstParentChanges(%q, %q, %q) answered %+v", call.base, call.commit, call.prefix, changes)
+		}
+	}
+}
+
+// TestParseChangesRefusesAMalformedRecord feeds parseChanges the framing git
+// writes and its corruptions: a well-formed stream, a commit with no record,
+// a record before any commit, a record with no path, an unterminated field, a
+// rename status that was never asked for, and a field that is neither an ID
+// nor a record.
+func TestParseChangesRefusesAMalformedRecord(t *testing.T) {
+	first := strings.Repeat("a", 40)
+	second := strings.Repeat("b", 40)
+	zero := strings.Repeat("0", 40)
+	blob := strings.Repeat("c", 40)
+	added := ":000000 100644 " + zero + " " + blob + " A"
+	stream := first + "\x00\n" + added + "\x00plan/spec-x.md\x00" + second + "\x00"
+	got, err := parseChanges([]byte(stream), second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 2 || got[0].ID != first || len(got[0].Changes) != 1 || got[0].Changes[0] != (Change{Kind: ChangeAdded, Path: "plan/spec-x.md"}) || got[1].ID != second || len(got[1].Changes) != 0 {
+		t.Fatalf("parsed %+v, want %s adding plan/spec-x.md, then %s with no change", got, first, second)
+	}
+	for name, malformed := range map[string]string{
+		"record before any commit": "\n" + added + "\x00plan/spec-x.md\x00",
+		"record with no path":      first + "\x00\n" + added + "\x00",
+		"empty path":               first + "\x00\n" + added + "\x00\x00",
+		"unterminated field":       first,
+		"rename status":            first + "\x00\n:100644 100644 " + blob + " " + blob + " R100\x00plan/a.md\x00plan/b.md\x00",
+		"neither ID nor record":    first + "\x00garbage\x00",
+	} {
+		if changes, err := parseChanges([]byte(malformed), first); err == nil {
+			t.Errorf("%s: parsed %+v", name, changes)
+		}
+	}
+}

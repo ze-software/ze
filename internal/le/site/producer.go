@@ -113,7 +113,9 @@ func writeNamedArtifact(output, name, content string) error {
 //
 // The list is the whole population, not a sample. A file added here that no
 // build writes turns the check red, which is the correct answer: either the
-// producer is missing or the name is wrong.
+// producer is missing or the name is wrong. A constant name passed to
+// writeNamedArtifact and left out of this list turns
+// TestEveryNamedArtifactWrittenIsListed red.
 var namedArtifacts = []string{
 	artifactIgnoreFile,
 	notFoundFile,
@@ -129,9 +131,11 @@ var namedArtifacts = []string{
 	llmsFile,
 	llmsFullFile,
 	pluginFile,
+	releaseHistoryArtifact,
 	rfcComplianceSnapshot,
 	rfcDataIndexFile,
 	rfcLedgerFile,
+	rfcMapDataFile,
 	roadmapDataFile,
 	robotsFile,
 	searchIndexFile,

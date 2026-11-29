@@ -488,3 +488,93 @@ func TestTheReleaseHistoryClassifiesEachChange(t *testing.T) {
 		t.Error("a quarter not written YYYY-MM-DD was accepted")
 	}
 }
+
+// VALIDATES: a release spec written and deleted again on one day, which
+// neither day's tree holds, counts as added and closed that day for the
+// component that lists it. A spec written into the release and moved after it
+// within the day is neither, and a spec the day before held in the release,
+// deleted, written again and deleted again, closed once.
+// PREVENTS: a spec opened and closed within one UTC day leaving its
+// component's closed count, so a cell reads lower than the work closed.
+func TestASpecWrittenAndClosedWithinADayIsAddedAndClosed(t *testing.T) {
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	releaseFixtureGit(t, root, "", "init", "-q", "--initial-branch=main")
+	releaseFixtureDay(t, root, "2026-09-30", map[string]string{
+		"plan/README.md":                    "# Plan\n",
+		"plan/release/fixes/spec-steady.md": releaseSpecSource("Steady", "ready"),
+		"plan/release/fixes/spec-again.md":  releaseSpecSource("Again", "ready"),
+	})
+	releaseFixtureDay(t, root, "2026-10-01", map[string]string{
+		"plan/release/fixes/spec-blink.md": releaseSpecSource("Blink", "ready"),
+		"plan/release/fixes/spec-drift.md": releaseSpecSource("Drift", "design"),
+		"plan/release/fixes/spec-again.md": "",
+	})
+	releaseFixtureDay(t, root, "2026-10-01", map[string]string{
+		"plan/release/fixes/spec-blink.md":            "",
+		"plan/release/fixes/spec-drift.md":            "",
+		"plan/post-release/engineering/spec-drift.md": releaseSpecSource("Drift", "design"),
+		"plan/release/fixes/spec-again.md":            releaseSpecSource("Again", "ready"),
+	})
+	releaseFixtureDay(t, root, "2026-10-01", map[string]string{
+		"plan/release/fixes/spec-again.md": "",
+	})
+	releaseFixtureDay(t, root, "2026-10-02", map[string]string{
+		"plan/release/fixes/spec-steady.md": releaseSpecSource("Steady", "in-progress"),
+	})
+	components := releaseComponents{Release: []releaseComponent{
+		{ID: "x", Specs: []string{"steady", "again", "blink"}},
+		{ID: "y", Specs: []string{"drift"}},
+	}}
+	got, err := collectReleaseHistory(root, "2026-10-01", &components)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := releaseHistory{
+		Quarter: "2026-10-01", Start: 2, Added: 1, MovedOut: 0,
+		Days: []releaseHistoryDay{
+			{Date: "2026-10-01", Open: 1, Closed: 2, Added: 1},
+			{Date: "2026-10-02", Open: 1, Closed: 2, Added: 1},
+		},
+		Closed: []releaseClosed{
+			{Date: "2026-10-01", Name: "again", Component: "x"},
+			{Date: "2026-10-01", Name: "blink", Component: "x"},
+		},
+		Components: map[string][]int{"x": {2, 2}, "y": {0, 0}},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("history =\n%+v\nwant\n%+v", got, want)
+	}
+}
+
+// VALIDATES: a name a component lists that is absent at HEAD and that the
+// quarter's history never saw close, such as a misspelling or a spec closed
+// before the quarter began, adds nothing to the component's closed count.
+// PREVENTS: a stale or misspelled entry in release-components.json raising a
+// cell's share closed.
+func TestAListedNameTheHistoryNeverClosedCountsNothing(t *testing.T) {
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	source := filepath.Join(root, "website")
+	writeHomeReleaseFixture(t, root, source)
+	listed := strings.Replace(releaseFixtureComponents, `"specs": ["bmp-added", "bmp-moved"]`, `"specs": ["bmp-added", "bmp-moved", "bmp-misspelt"]`, 1)
+	if listed == releaseFixtureComponents {
+		t.Fatal("the fixture components no longer list bmp-added and bmp-moved together")
+	}
+	writeFixtureFile(t, filepath.Join(source, "data", releaseComponentsFile), listed)
+	section, err := homeReleaseProgress(Paths{Repository: root, Source: source, Output: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cell := sliceBetween(t, section, `title="BGP Monitoring Protocol:`, "</li>")
+	if !strings.Contains(cell, `<span class="release-cell-left">1 left · 0 closed</span>`) {
+		t.Errorf("the BMP cell counts a name the history never closed: %s", cell)
+	}
+	if !strings.Contains(cell, `<span class="release-cell-pct">0<small>%</small></span>`) {
+		t.Errorf("the BMP cell's share closed counts a name the history never closed: %s", cell)
+	}
+}
