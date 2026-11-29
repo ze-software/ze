@@ -74,6 +74,37 @@ func TestDesignDocumentsListTheJudgesReads(t *testing.T) {
 	}
 }
 
+// TestDesignDocumentsOweTheDecisionsOfAPageRowedElsewhere pins that the judge
+// reads the Design decisions section of every derived page with a decision
+// row, whatever section the table's row on the page names. Method: the widget
+// spec's only row on the widget page names its Wire format section; documents
+// lists the Design decisions read beside the Wire format read and the door,
+// and the judge action, run by an agent that read nothing, refuses advising
+// it. Before the fix one row on another section of the page satisfied the
+// check and the judge owed the decisions no read.
+func TestDesignDocumentsOweTheDecisionsOfAPageRowedElsewhere(t *testing.T) {
+	root := widgetRoot(t)
+	decisionsRow := "| `" + widgetPage + "` | Design decisions | Design header of `" + widgetCode + "` | \"" + widgetDecision +
+		"\" | agrees | The surface renders |\n"
+	text := strings.Replace(completeSpecText, decisionsRow, wireRow, 1)
+	if text == completeSpecText {
+		t.Fatal("the complete spec holds no Design decisions row to replace")
+	}
+	writeTree(t, root, map[string]string{widgetSpec: text})
+	useJudge(t, "judge-agent")
+
+	person, published := documentsText(t)
+	requireContains(t, "the documents text", person, widgetDecisionsRead, widgetPage+", Wire format: ",
+		"3 reads the judge owes before any verdict")
+	requireContains(t, "the documents JSON", published, `"section":"Design decisions"`, `"section":"Wire format"`)
+
+	refusal, code := runJudge(t, "refuse", "the widget renders text the page forbids")
+	if code != 2 {
+		t.Fatalf("a judge with no read answered %d, want 2:\n%s", code, refusal)
+	}
+	requireContains(t, "the judge refusal", refusal, widgetDecisionsRead)
+}
+
 // TestDesignDocumentsAdviseReadFileUnderAntigravity pins the other harness:
 // with an Antigravity conversation and no ZE_AGENT_ID, documents advises the
 // section as read_file's StartLine and EndLine, lines 5 to 11.

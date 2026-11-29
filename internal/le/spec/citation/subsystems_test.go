@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -66,8 +67,8 @@ func trackedTree(t *testing.T, files map[string]string, tracked ...string) strin
 // a repository tracks two source files under internal/widget, a page there
 // and a file of the sibling internal/widgets, and holds an untracked source
 // file under internal/widget; a spec declaring internal/widget and the absent
-// internal/gadget answers the two tracked source files for the first and no
-// file for the second.
+// internal/gadget answers the two tracked source files and the page for the
+// first and no file for the second.
 func TestSpecSubsystemSourcesListsTrackedSourceFiles(t *testing.T) {
 	root := trackedTree(t, map[string]string{
 		"internal/widget/widget.go":    "package widget\n",
@@ -82,11 +83,87 @@ func TestSpecSubsystemSourcesListsTrackedSourceFiles(t *testing.T) {
 		t.Fatalf("SpecSubsystemSources: %v", err)
 	}
 	want := []SubsystemSources{
-		{Directory: "internal/widget", Files: []string{"internal/widget/deep/deep.go", "internal/widget/widget.go"}},
+		{
+			Directory: "internal/widget", Files: []string{"internal/widget/deep/deep.go", "internal/widget/widget.go"},
+			Pages: []string{"internal/widget/README.md"},
+		},
 		{Directory: "internal/gadget"},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("SpecSubsystemSources = %#v, want %#v", got, want)
+	}
+}
+
+// TestSpecSubsystemDirsCanonicalisesEachSpelling pins the spelling git
+// ls-files prints. Method: one directory written five ways (a leading ./, a
+// trailing slash, both, a climb that comes back, and plainly) declares it
+// once, and the tracked files under it are found for the spellings a reader
+// compares as strings; before the fix a leading ./ matched no path git lists.
+func TestSpecSubsystemDirsCanonicalisesEachSpelling(t *testing.T) {
+	spec := "## Subsystems changed\n\n- `./internal/widget` - a\n- `internal/widget/` - b\n- `./internal/widget/` - c\n" +
+		"- `internal/gadget/../widget` - d\n- `internal/widget` - e\n"
+	if got := SpecSubsystemDirs(spec); !slices.Equal(got, []string{"internal/widget"}) {
+		t.Errorf("SpecSubsystemDirs = %q, want the one directory internal/widget", got)
+	}
+	root := trackedTree(t, map[string]string{"internal/widget/widget.go": "package widget\n"}, "internal/widget/widget.go")
+	got, err := SpecSubsystemSources(root, "## Subsystems changed\n\n- `./internal/widget` - render\n")
+	if err != nil {
+		t.Fatalf("SpecSubsystemSources: %v", err)
+	}
+	want := []SubsystemSources{{Directory: "internal/widget", Files: []string{"internal/widget/widget.go"}}}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("SpecSubsystemSources of ./internal/widget = %#v, want %#v", got, want)
+	}
+}
+
+// TestSpecSubsystemSourcesRefusesWhatNamesNoDirectory pins the refusals that
+// replace a silently empty derivation. Method: in a repository tracking
+// internal/widget, each spelling no checkout path can take (absolute, a climb
+// out of the repository, the root itself, a blank) and a misspelled directory
+// whose parent does not exist are an error naming the directory and a fix;
+// a new package under the existing internal/ is not.
+func TestSpecSubsystemSourcesRefusesWhatNamesNoDirectory(t *testing.T) {
+	root := trackedTree(t, map[string]string{"internal/widget/widget.go": "package widget\n"}, "internal/widget/widget.go")
+	for name, declared := range map[string]string{
+		"absolute":                "/internal/widget",
+		"climbing out":            "../widget",
+		"the root":                "./",
+		"a blank":                 "internal/wid get",
+		"a misspelled parent":     "internl/widget/sub",
+		"a misspelled subtree":    "internal/widgte/deep",
+		"a parent that is a file": "internal/widget/widget.go/x",
+	} {
+		t.Run(name, func(t *testing.T) {
+			got, err := SpecSubsystemSources(root, "## Subsystems changed\n\n- `"+declared+"` - render\n")
+			if err == nil {
+				t.Fatalf("`%s` answered %#v and no error", declared, got)
+			}
+			if !strings.Contains(err.Error(), "fix: ") {
+				t.Errorf("the refusal of `%s` names no fix: %v", declared, err)
+			}
+		})
+	}
+	got, err := SpecSubsystemSources(root, "## Subsystems changed\n\n- `internal/gadget` - created\n")
+	if err != nil {
+		t.Fatalf("a new package under an existing directory was refused: %v", err)
+	}
+	if want := []SubsystemSources{{Directory: "internal/gadget"}}; !reflect.DeepEqual(got, want) {
+		t.Errorf("SpecSubsystemSources = %#v, want %#v", got, want)
+	}
+}
+
+// TestSpecSubsystemBulletsCountsThePathList pins what the subsystems check
+// reads to refuse a bullet of two directories. Method: a bullet whose path
+// list holds two spans counts two, one whose second span is in its
+// description counts one, and the directory is the first span either way.
+func TestSpecSubsystemBulletsCountsThePathList(t *testing.T) {
+	spec := "## Subsystems changed\n\n- `internal/a`, `internal/b` - both\n- `internal/c` - as `internal/d` does\n"
+	want := []SubsystemBullet{
+		{Span: "internal/a", Directory: "internal/a", Paths: 2},
+		{Span: "internal/c", Directory: "internal/c", Paths: 1},
+	}
+	if got := SpecSubsystemBullets(spec); !reflect.DeepEqual(got, want) {
+		t.Errorf("SpecSubsystemBullets = %#v, want %#v", got, want)
 	}
 }
 

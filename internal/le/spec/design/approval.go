@@ -48,7 +48,11 @@ const choicesHeading = "Choices for Thomas"
 // text: ## Task, ## Acceptance Criteria, ## Design documents, and ## Design
 // presentation without its ### Choices for Thomas subsection, each with its
 // trailing blanks trimmed. A section the text lacks contributes its name
-// alone, so adding it changes the digest.
+// alone, so adding it changes the digest. Then, when the spec carries it,
+// ## Subsystems changed, from which the pages the spec owes are derived, so a
+// change of a declared directory stales the approval. A spec without that
+// section, every spec written before it existed, contributes nothing for it,
+// so the digest of such a spec is the one its approval recorded.
 func DesignDigest(text string) string {
 	spec := specFile{text: text, sections: readrecord.Sections(text)}
 	hash := sha256.New()
@@ -61,6 +65,14 @@ func DesignDigest(text string) string {
 		}
 		hash.Write([]byte(body)) //nolint:errcheck // a hash never fails a write
 		hash.Write([]byte{0})    //nolint:errcheck // a hash never fails a write
+	}
+	// An absent section adds nothing, unlike the four above, so a legacy
+	// spec's approval stays current.
+	if body, found := spec.digestBody(subsystemsHeading); found {
+		hash.Write([]byte(subsystemsHeading)) //nolint:errcheck // a hash never fails a write
+		hash.Write([]byte{0})                 //nolint:errcheck // a hash never fails a write
+		hash.Write([]byte(body))              //nolint:errcheck // a hash never fails a write
+		hash.Write([]byte{0})                 //nolint:errcheck // a hash never fails a write
 	}
 	return hex.EncodeToString(hash.Sum(nil))
 }

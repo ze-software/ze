@@ -53,3 +53,28 @@ func TestCoveringTakesTheLongestBase(t *testing.T) {
 		t.Fatalf("a door with no header loaded (err %v)", err)
 	}
 }
+
+// TestHoldsAnswersTheDoorsAlone is the membership the spec door gate filters a
+// derivation's pages by. Method: a checkout with a README index and two doors;
+// each door is held, and the README, a page under ai/doors the checkout does
+// not hold, and a docs page are not.
+func TestHoldsAnswersTheDoorsAlone(t *testing.T) {
+	root := t.TempDir()
+	writeDoor(t, root, "README.md", "# Doors\n")
+	writeDoor(t, root, "system.md", "# System\n\n<!-- door-base: pkg cmd/ze internal -->\n")
+	writeDoor(t, root, "commands-cli.md", "# Commands\n\n<!-- door-base: internal/component/command/ -->\n")
+	index, err := Load(root)
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	for _, page := range []string{SystemDoor, Dir + "/commands-cli.md"} {
+		if !index.Holds(page) {
+			t.Fatalf("Holds(%q) = false, want true", page)
+		}
+	}
+	for _, page := range []string{indexPage, Dir + "/absent.md", "docs/architecture/core-design.md", "commands-cli.md"} {
+		if index.Holds(page) {
+			t.Fatalf("Holds(%q) = true, want false", page)
+		}
+	}
+}

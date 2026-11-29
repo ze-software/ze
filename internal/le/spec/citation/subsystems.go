@@ -6,12 +6,16 @@ package speccitation
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
+	"path"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/ze-software/ze/internal/le/gitenv"
 )
@@ -29,23 +33,39 @@ const SubsystemsHeading = "## Subsystems changed"
 // under a spec's declared directories.
 const trackedQueryTimeout = 30 * time.Second
 
-// SubsystemSources is one directory a spec declares and the tracked source
-// files under it.
+// SubsystemSources is one directory a spec declares, the tracked source files
+// under it, and the tracked markdown pages under it.
 type SubsystemSources struct {
 	Directory string
 	// Files is empty when the checkout tracks no source file under
 	// Directory: a directory the change creates, or one that holds none yet.
 	Files []string
+	// Pages are the tracked `.md` files under Directory: pages the spec
+	// changes, as a page its Files to Modify names is one.
+	Pages []string
 }
 
-// SpecSubsystemDirs answers the directory each bullet of text's Subsystems
-// changed section declares: the bullet's first back-quoted span, a path from
-// the repository root with any trailing slash removed, in the spec's order
-// without repetition. A subsection ends the section, as it ends a file
-// section, so a checklist written under it declares nothing. It reads text
-// alone, never the checkout.
-func SpecSubsystemDirs(text string) []string {
-	var directories []string
+// SubsystemBullet is one bullet of a spec's Subsystems changed section that
+// holds a back-quoted span.
+type SubsystemBullet struct {
+	// Span is the bullet's first back-quoted span that holds more than
+	// slashes, as the spec writes it, its blanks trimmed.
+	Span string
+	// Directory is Span in its canonical spelling (canonicalDirectory), the
+	// spelling git ls-files prints a path in.
+	Directory string
+	// Paths counts the paths of the bullet's path list (BulletPaths): more
+	// than one is a second directory the reader of Directory leaves out.
+	Paths int
+}
+
+// SpecSubsystemBullets answers each bullet of text's Subsystems changed
+// section that holds a back-quoted span, in the spec's order, repetitions
+// included. A subsection ends the section, as it ends a file section, so a
+// checklist written under it declares nothing. It reads text alone, never the
+// checkout.
+func SpecSubsystemBullets(text string) []SubsystemBullet {
+	var bullets []SubsystemBullet
 	inSection := false
 	for line := range strings.SplitSeq(text, "\n") {
 		if strings.HasPrefix(line, "## ") {
@@ -59,22 +79,36 @@ func SpecSubsystemDirs(text string) []string {
 		if !inSection {
 			continue
 		}
-		directory, declared := declaredDirectory(line)
+		span, declared := declaredSpan(line)
 		if !declared {
 			continue
 		}
-		if !slices.Contains(directories, directory) {
-			directories = append(directories, directory)
+		bullets = append(bullets, SubsystemBullet{
+			Span: span, Directory: canonicalDirectory(span), Paths: len(BulletPaths(line)),
+		})
+	}
+	return bullets
+}
+
+// SpecSubsystemDirs answers the directory each bullet of text's Subsystems
+// changed section declares: the canonical spelling of the bullet's first
+// back-quoted span (SpecSubsystemBullets), in the spec's order without
+// repetition. It reads text alone, never the checkout.
+func SpecSubsystemDirs(text string) []string {
+	var directories []string
+	for _, bullet := range SpecSubsystemBullets(text) {
+		if !slices.Contains(directories, bullet.Directory) {
+			directories = append(directories, bullet.Directory)
 		}
 	}
 	return directories
 }
 
-// declaredDirectory answers the directory a Subsystems changed bullet
-// declares: its first back-quoted span that holds more than slashes, with the
-// trailing slashes removed. A line that is no list item, or holds no such
-// span, declares nothing. The loop consumes the line, so it ends.
-func declaredDirectory(line string) (string, bool) {
+// declaredSpan answers the first back-quoted span of a Subsystems changed
+// bullet that holds more than slashes, its blanks trimmed. A line that is no
+// list item, or holds no such span, declares nothing. The loop consumes the
+// line, so it ends.
+func declaredSpan(line string) (string, bool) {
 	item := bulletStart.FindStringIndex(line)
 	if item == nil {
 		return "", false
@@ -89,29 +123,73 @@ func declaredDirectory(line string) (string, bool) {
 		if closed < 0 {
 			return "", false
 		}
-		directory := strings.TrimRight(strings.TrimSpace(rest[opened+1:opened+1+closed]), "/")
+		span := strings.TrimSpace(rest[opened+1 : opened+1+closed])
 		rest = rest[opened+1+closed+1:]
-		if directory != "" {
-			return directory, true
+		if strings.Trim(span, "/") != "" {
+			return span, true
 		}
 	}
 }
 
+// canonicalDirectory answers span as git ls-files prints a path: cleaned
+// (path.Clean), so `./internal/x`, `internal/x/` and `internal/y/../x` all
+// read `internal/x`. A spelling no cleaning makes a checkout path (absolute,
+// climbing out, the root itself, holding a blank) is kept as cleaned, for
+// SubsystemSpellingProblem to name.
+func canonicalDirectory(span string) string {
+	return path.Clean(span)
+}
+
+// SubsystemSpellingProblem answers why directory, a canonical declared
+// directory, cannot name a directory of the checkout, or "": an absolute path,
+// one that climbs out of the repository, the repository root itself, or one
+// that holds a blank. Each would match no path git lists, so the derivation
+// would owe nothing for it rather than fail.
+func SubsystemSpellingProblem(directory string) string {
+	if path.IsAbs(directory) {
+		return "is an absolute path"
+	}
+	if directory == "." {
+		return "names the repository root, which holds every subsystem"
+	}
+	if directory == ".." {
+		return "climbs out of the repository"
+	}
+	if strings.HasPrefix(directory, "../") {
+		return "climbs out of the repository"
+	}
+	if strings.ContainsFunc(directory, unicode.IsSpace) {
+		return "holds a blank"
+	}
+	return ""
+}
+
 // SpecSubsystemSources answers each directory SpecSubsystemDirs reads from
-// text with the source files git tracks under it in the checkout at root, in
-// git's order. These are the files whose headers, anchors and doors the spec
-// owes, the same files an older spec named one by one. A file another session
-// has not added yet is not the spec's, so the index decides, never the
-// working tree.
+// text with the source files and the pages git tracks under it in the
+// checkout at root, in git's order. The files are those whose headers,
+// anchors and doors the spec owes, the same files an older spec named one by
+// one, and the pages are the pages it changes. A file another session has not
+// added yet is not the spec's, so the index decides, never the working tree.
 //
 // A spec that declares no directory answers nothing and runs no git: a spec
 // with file sections is derived from its text alone, as before. A query that
 // fails is an error, never a directory with no file, because every caller owes
-// a verdict on each page the answer would leave out.
+// a verdict on each page the answer would leave out. So is a directory no
+// checkout path can be (SubsystemSpellingProblem), and one under which git
+// tracks nothing and whose parent does not exist: a misspelling, which would
+// owe no page. A directory the change creates under an existing one is no
+// misspelling, and owes its doors.
 func SpecSubsystemSources(root, text string) ([]SubsystemSources, error) {
 	directories := SpecSubsystemDirs(text)
 	if len(directories) == 0 {
 		return nil, nil
+	}
+	for _, directory := range directories {
+		if problem := SubsystemSpellingProblem(directory); problem != "" {
+			return nil, fmt.Errorf("the declared subsystem `%s` %s, so it names no directory of the checkout; "+
+				"fix: write it under %s as a path from the repository root, such as `internal/component/bgp/reactor`",
+				directory, problem, SubsystemsHeading)
+		}
 	}
 	tracked, err := trackedUnder(root, directories)
 	if err != nil {
@@ -120,17 +198,51 @@ func SpecSubsystemSources(root, text string) ([]SubsystemSources, error) {
 	sources := make([]SubsystemSources, 0, len(directories))
 	for _, directory := range directories {
 		entry := SubsystemSources{Directory: directory}
+		holdsTracked := false
 		for _, file := range tracked {
 			if !underDirectory(file, directory) {
 				continue
 			}
+			holdsTracked = true
 			if isSourcePath(file) {
 				entry.Files = append(entry.Files, file)
+			}
+			if strings.HasSuffix(file, ".md") {
+				entry.Pages = append(entry.Pages, file)
+			}
+		}
+		if !holdsTracked {
+			if err := plannedDirectoryProblem(root, directory); err != nil {
+				return nil, err
 			}
 		}
 		sources = append(sources, entry)
 	}
 	return sources, nil
+}
+
+// plannedDirectoryProblem judges a declared directory under which git tracks
+// nothing: a directory the change creates is allowed when its parent exists,
+// and anything else is the misspelling of one that does, refused before it
+// owes no page. A parent that cannot be looked at is an error too.
+func plannedDirectoryProblem(root, directory string) error {
+	parent := path.Dir(directory)
+	info, err := os.Stat(filepath.Join(root, filepath.FromSlash(parent)))
+	if errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("the declared subsystem `%s` holds no tracked file and its parent `%s` does not exist, "+
+			"so it reads as a misspelling and would owe no page; "+
+			"fix: correct its spelling under %s, or, for a new package, name it under a directory that exists",
+			directory, parent, SubsystemsHeading)
+	}
+	if err != nil {
+		return fmt.Errorf("look at the parent `%s` of the declared subsystem `%s`: %w", parent, directory, err)
+	}
+	if !info.IsDir() {
+		return fmt.Errorf("the declared subsystem `%s` holds no tracked file and its parent `%s` is a file, "+
+			"so it names no directory of the checkout; fix: correct its spelling under %s",
+			directory, parent, SubsystemsHeading)
+	}
+	return nil
 }
 
 // underDirectory reports whether file, a checkout-relative path, lies under

@@ -353,7 +353,7 @@ func writeDesignDoorsRead(ctx context) *verdict {
 	if refusal != nil {
 		return refusal
 	}
-	owed, refusal := unreadDoors(ctx, checkout, []string{file}, pages)
+	owed, refusal := unreadDoors(ctx, checkout, func(doors doorindex.Index) []string { return doors.Covering(file) }, pages)
 	if refusal != nil {
 		return refusal
 	}
@@ -368,16 +368,17 @@ const codeDoorReason = "the covering door names\n" +
 	"  this subsystem's outside contracts, boundaries and traps. Code written before them is written from habit.\n"
 
 // unreadDoors answers what this context owes before it edits a document of
-// checkout that names files (checkout-relative) and links pages: the doors of
-// checkout it has not read whole, as checkout.name spells them
-// (ai/doors/system.md always, then every door covering any one of files), and
-// the `## Design decisions` section of each of pages it holds no current
-// record of (unreadSections). A context with no usable id, a doors directory or
-// a door header that cannot be read, a missing system.md, or a page or record
-// that cannot be read answers a refusal instead, never an empty answer: the
-// gate is fail-closed. writeDesignDoorsRead and writeSpecDoorsRead both ask
-// it, so the code and the spec gate owe one set.
-func unreadDoors(ctx context, checkout documentCheckout, files []string, pages []designPage) (owedReading, *verdict) {
+// checkout: the doors of checkout it has not read whole, as checkout.name
+// spells them (ai/doors/system.md always, then every door the owed function
+// answers from the checkout's door index, checkout-relative), and the `## Design decisions`
+// section of each of pages it holds no current record of (unreadSections). A
+// context with no usable id, a doors directory or a door header that cannot
+// be read, a missing system.md, or a page or record that cannot be read
+// answers a refusal instead, never an empty answer: the gate is fail-closed.
+// writeDesignDoorsRead owes the doors covering the file it edits, and
+// writeSpecDoorsRead the doors among the pages the spec derives, so the code
+// and the spec gate judge their reads by one record.
+func unreadDoors(ctx context, checkout documentCheckout, owed func(doorindex.Index) []string, pages []designPage) (owedReading, *verdict) {
 	system := checkout.name(systemDoorPath)
 	doorsName := checkout.name(doorsDir)
 	if documentReadMarker(ctx, checkout, systemDoorPath) == "" {
@@ -398,25 +399,23 @@ func unreadDoors(ctx context, checkout documentCheckout, files []string, pages [
 			"\n  Why: every code or spec edit needs it read first, and this checkout does not hold it.\n  Fix: restore " + system + " from git, then read it and retry.\n  ai/rules/architecture.md"}
 	}
 	required := []string{systemDoorPath}
-	for _, file := range files {
-		for _, page := range doors.Covering(file) {
-			if !slices.Contains(required, page) {
-				required = append(required, page)
-			}
+	for _, page := range owed(doors) {
+		if !slices.Contains(required, page) {
+			required = append(required, page)
 		}
 	}
-	var owed owedReading
+	var reading owedReading
 	for _, page := range required {
 		if !recorded(documentReadMarker(ctx, checkout, page)) {
-			owed.doors = append(owed.doors, checkout.name(page))
+			reading.doors = append(reading.doors, checkout.name(page))
 		}
 	}
 	sections, refusal := unreadSections(ctx, checkout, pages)
 	if refusal != nil {
 		return owedReading{}, refusal
 	}
-	owed.sections = sections
-	return owed, nil
+	reading.sections = sections
+	return reading, nil
 }
 
 // doorRefusal names file (checkout-relative), and in one list every door of

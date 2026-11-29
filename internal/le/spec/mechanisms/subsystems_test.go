@@ -36,6 +36,10 @@ const (
 // file-bullet row red.
 // MUTATION: (specmechanisms.go, "if problem := subsystemsProblem(name, status, text); problem != \"\" {", "if false {")
 // turns every refused row red.
+// MUTATION: (subsystems.go, "if bullet.Paths > 1 {", "if false {") turns the
+// two-paths row red.
+// MUTATION: (subsystems.go, "if strings.HasSuffix(bullet.Span, placeholderEnd) {", "if false {")
+// turns the placeholder row into a file refusal, so its needle is red.
 func TestSubsystemsDeclarationIsJudgedFromDesignOn(t *testing.T) {
 	cases := []struct {
 		name    string
@@ -51,6 +55,14 @@ func TestSubsystemsDeclarationIsJudgedFromDesignOn(t *testing.T) {
 		{"design-empty", subsystemsSpec("design", "## Subsystems changed\n\n"), "Empty section: ## Subsystems changed"},
 		{"design-bullet-without-path", subsystemsSpec("design", "## Subsystems changed\n\n- the reactor\n\n"), "Empty section: ## Subsystems changed"},
 		{"design-go-file", subsystemsSpec("design", "## Subsystems changed\n\n- `internal/component/bgp/reactor/peer.go` -- the widget\n\n"), "File in ## Subsystems changed: `internal/component/bgp/reactor/peer.go`"},
+		{"design-dot-slash-accepted", subsystemsSpec("design", "## Subsystems changed\n\n- `./internal/component/bgp/reactor` -- the widget\n\n"), ""},
+		{"design-absolute", subsystemsSpec("design", "## Subsystems changed\n\n- `/internal/component/bgp/reactor` -- the widget\n\n"), "Not a checkout directory in ## Subsystems changed: `/internal/component/bgp/reactor`"},
+		{"design-climbs-out", subsystemsSpec("design", "## Subsystems changed\n\n- `internal/../../ze/internal/le` -- the widget\n\n"), "Not a checkout directory in ## Subsystems changed: `internal/../../ze/internal/le`"},
+		{"design-root", subsystemsSpec("design", "## Subsystems changed\n\n- `./` -- everything\n\n"), "Not a checkout directory in ## Subsystems changed: `./`"},
+		{"design-blank", subsystemsSpec("design", "## Subsystems changed\n\n- `internal/component/bgp reactor` -- the widget\n\n"), "Not a checkout directory in ## Subsystems changed: `internal/component/bgp reactor`"},
+		{"design-two-paths", subsystemsSpec("design", "## Subsystems changed\n\n- `internal/component/bgp/reactor`, `internal/component/bgp/wire` -- the widget\n\n"), "Two paths in one bullet of ## Subsystems changed: `internal/component/bgp/reactor`"},
+		{"design-second-span-in-description", subsystemsSpec("design", "## Subsystems changed\n\n- `internal/component/bgp/reactor` -- the widget, as `internal/component/bgp/wire` does\n\n"), ""},
+		{"design-placeholder", subsystemsSpec("design", "## Subsystems changed\n\n- `internal/...` - [what changes there]\n\n"), "Placeholder in ## Subsystems changed: `internal/...`"},
 	}
 	for _, test := range cases {
 		t.Run(test.name, func(t *testing.T) {

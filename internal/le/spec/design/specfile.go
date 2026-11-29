@@ -35,6 +35,11 @@ const decisionsSection = "Design decisions"
 // the page's Facts section, without its #s.
 const factsSection = "Facts"
 
+// subsystemsHeading is the heading of the section a spec declares its
+// directories under, speccitation.SubsystemsHeading without its #s, as
+// readrecord.Sections names a section.
+var subsystemsHeading = strings.TrimPrefix(speccitation.SubsystemsHeading, "## ")
+
 // documentsColumns are the Design documents table's columns, in order.
 var documentsColumns = []string{
 	"Document", "Section", "Derived from", "Binding statement", "Verdict", "How this design stands against it",
@@ -130,9 +135,11 @@ func (s specFile) subsections(parent readrecord.Section) []readrecord.Section {
 }
 
 // modifiedPages answers the markdown pages the spec's Files to Modify bullets
-// name, every page of each bullet's path list (speccitation.BulletPaths, the
-// reading SpecSourceFiles gives the same bullets): the pages the spec itself
-// changes.
+// and table rows name, every page of each one's path list
+// (speccitation.FileSectionPaths, the reading SpecSourceFiles gives the same
+// lines): the pages an older spec
+// itself changes. derive adds the tracked pages under the directories a
+// current spec declares, which this text alone cannot list.
 func (s specFile) modifiedPages() []string {
 	section, found := s.section("Files to Modify")
 	if !found {
@@ -140,7 +147,7 @@ func (s specFile) modifiedPages() []string {
 	}
 	var pages []string
 	for line := range strings.SplitSeq(section.Text, "\n") {
-		for _, named := range speccitation.BulletPaths(line) {
+		for _, named := range speccitation.FileSectionPaths(line) {
 			if strings.HasSuffix(named, ".md") {
 				pages = append(pages, named)
 			}

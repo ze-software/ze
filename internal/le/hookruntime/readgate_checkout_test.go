@@ -509,13 +509,14 @@ func TestSpecWIPGateJudgesAWorktreeSpec(t *testing.T) {
 }
 
 // TestSpecDoorGateHoldsAWorktreeSpecToTheWorktreeDoors: a spec in a worktree
-// owes the worktree's copies of the doors covering the paths it names.
+// owes the worktree's copies of the doors its derivation lists: here the door
+// covering the file its Files to Modify names.
 func TestSpecDoorGateHoldsAWorktreeSpecToTheWorktreeDoors(t *testing.T) {
 	root, worktree := sessionWithWorktree(t)
 	readDoor(t, root, "sess-a", doorSystem, nil)
 	readDoor(t, root, "sess-a", doorBGPEngine, nil)
 	spec := filepath.Join(worktree, filepath.FromSlash(specFixturePath))
-	edit := specEditPayload("Write", spec, "- `internal/component/bgp/reactor/peer.go`\n")
+	edit := specEditPayload("Write", spec, filesToModify+"- `internal/component/bgp/reactor/peer.go`\n")
 	requireReadGate(t, root, edit, doorGateRefusal, []string{
 		listedDoor(worktreeLabel + "/" + doorSystem),
 		listedDoor(worktreeLabel + "/" + doorBGPEngine),

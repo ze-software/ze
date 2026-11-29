@@ -139,6 +139,19 @@ func (index Index) Covering(file string) []string {
 	return covering
 }
 
+// Holds reports whether page, a checkout-relative slash path, is one of the
+// index's doors. The README index and a page the checkout does not hold are
+// not, so a reader that owes the doors among a list of pages owes only the
+// ones it can read.
+func (index Index) Holds(page string) bool {
+	for _, candidate := range index.doors {
+		if candidate.page == page {
+			return true
+		}
+	}
+	return false
+}
+
 // underBase reports whether file is base itself or sits below it, so
 // internal/component/bgpx is not under internal/component/bgp.
 func underBase(file, base string) bool {

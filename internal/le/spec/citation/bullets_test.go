@@ -39,6 +39,42 @@ func TestSpecSourceFilesTakesEveryPathOfABullet(t *testing.T) {
 	}
 }
 
+// TestSpecSourceFilesTakesTheFirstCellOfATableRow pins the older specs that
+// write a file section as a table (spec-kernel-capability-gate,
+// spec-rfc-clause-scoped-proof, spec-ze-config-fmt and three more). Method:
+// Files to Modify is a two-column table with a header row, a separator row, a
+// row naming a file, a row of two files abbreviated as a bullet abbreviates
+// them, a row whose first cell is a directory with prose after it, and a row
+// whose second cell cites a file; Files to Create is a three-column table with
+// a pipe inside a back-quoted span, a row whose parenthesis cites a file, and
+// a row of prose. The answer is every source path of each first cell, in
+// order, and nothing of the header, separator, later cells, parenthesis or
+// prose. Before the fix a table row named no file, so these specs owed no
+// page and no door from their file sections.
+func TestSpecSourceFilesTakesTheFirstCellOfATableRow(t *testing.T) {
+	text := "## Files to Modify\n\n| File | Change |\n|------|--------|\n" +
+		"| `internal/le/spec/citation/anchors.go` | reads the first cell, as `internal/le/spec/design/check.go` does |\n" +
+		"| `internal/le/spec/design/specfile.go`, `documents.go` | both readers take the rows |\n" +
+		"| `internal/le/spec/` and shared fixtures | a directory, which is no source file |\n\n" +
+		"## Files to Create\n| File | Purpose | Phase |\n|------|---------|-------|\n" +
+		"| `internal/le/spec/citation/bullets_test.go` | the `a|b` row test | 1 |\n" +
+		"| `internal/le/spec/design/judge.go` (beside `internal/le/spec/design/records.go`) | a parenthesis | 2 |\n" +
+		"| the retired shard, if any | prose | 3 |\n"
+	want := []string{
+		"internal/le/spec/citation/anchors.go", "internal/le/spec/design/specfile.go",
+		"internal/le/spec/design/documents.go", "internal/le/spec/citation/bullets_test.go",
+		"internal/le/spec/design/judge.go",
+	}
+	if got := specSourceFiles(text); !slices.Equal(got, want) {
+		t.Errorf("specSourceFiles answered\n  %q\nwant\n  %q", got, want)
+	}
+	for _, row := range []string{"| File | Change |", "|------|--------|", "| --- | --- |", "|"} {
+		if got := FileSectionPaths(row); len(got) != 0 {
+			t.Errorf("FileSectionPaths(%q) = %q, want none", row, got)
+		}
+	}
+}
+
 // bq back-quotes path, so a row naming a path the checkout may not hold
 // carries no back-quoted path literal for the doc link check to resolve.
 func bq(path string) string { return "`" + path + "`" }

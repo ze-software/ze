@@ -69,8 +69,9 @@ type derivation struct {
 	Pages     []owedPage      `json:"pages"`
 	Decisions []owedDecision  `json:"decisions"`
 	Facts     []availableFact `json:"facts"`
-	// modified is the spec's own Files to Modify pages, which the check
-	// refuses as silent.
+	// modified is the pages the spec itself changes, which the check refuses
+	// as silent: its Files to Modify pages, then the tracked pages under each
+	// directory Subsystems changed declares.
 	modified []string
 }
 
@@ -111,7 +112,10 @@ func (d derivation) Text() string {
 // to Create name, then the tracked source files under each directory
 // Subsystems changed declares, so one derivation serves both forms of spec. A
 // declared directory under which the checkout tracks no source file owes the
-// doors covering it and nothing else.
+// doors covering it and nothing else. The pages the spec modifies are the
+// pages its Files to Modify names, then the tracked pages under each declared
+// directory, so a spec that declares a docs/ directory owes its design pages
+// and may not be silent on them, as one that names them does.
 func derive(root string, spec specFile) (derivation, error) {
 	doors, err := doorindex.Load(root)
 	if err != nil {
@@ -150,6 +154,11 @@ func derive(root string, spec specFile) (derivation, error) {
 			}
 		}
 		files = append(files, subsystem.Files...)
+		for _, page := range subsystem.Pages {
+			if !slices.Contains(result.modified, page) {
+				result.modified = append(result.modified, page)
+			}
+		}
 	}
 	for _, file := range files {
 		pages, err := speccitation.DeclaredDesignDocuments(root, file)

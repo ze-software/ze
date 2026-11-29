@@ -19,11 +19,15 @@ var fileSectionHeadings = []string{"## Files to Modify", "## Files to Create"}
 // subsystemsProblem answers the refusals of a spec's `## Subsystems changed`
 // declaration, or "". A spec without that section is a legacy spec and owes
 // none of them. One that has it MUST NOT also carry a file section, MUST hold
-// at least one bullet naming a directory, and MUST NOT name a file in place of
-// a directory: the pages and doors the spec owes are derived from those
-// directories (ai/META-DECISIONS.md, "How agents work"), so a file there or a
-// second, file-level declaration beside them is a second answer to the same
-// question.
+// at least one bullet naming a directory, and each bullet MUST name one
+// directory, as a path from the repository root: not a file, not the
+// template's placeholder, not two directories, and not a spelling that names
+// no directory of the checkout. The pages and doors the spec owes are derived
+// from those directories (ai/META-DECISIONS.md, "How agents work"), so a file
+// there or a second, file-level declaration beside them is a second answer to
+// the same question, and a directory the derivation cannot match owes nothing.
+// Whether a declared directory exists is judged where the derivation reads the
+// checkout (speccitation.SpecSubsystemSources); this judgment reads text.
 func subsystemsProblem(name, status, text string) string {
 	// refuse-by-default: guards Problem -- a spec without the section is a legacy spec, which names its files and owes none of these refusals
 	if _, found := sectionLines(text, speccitation.SubsystemsHeading); !found {
@@ -35,23 +39,78 @@ func subsystemsProblem(name, status, text string) string {
 			problems = append(problems, subsystemsBothRefusal(name, status, heading))
 		}
 	}
-	dirs := speccitation.SpecSubsystemDirs(text)
-	if len(dirs) == 0 {
+	bullets := speccitation.SpecSubsystemBullets(text)
+	if len(bullets) == 0 {
 		problems = append(problems, subsystemsEmptyRefusal(name, status))
 	}
-	for _, dir := range dirs {
-		if namesFile(dir) {
-			problems = append(problems, subsystemsFileRefusal(name, status, dir))
+	for _, bullet := range bullets {
+		if problem := bulletProblem(name, status, bullet); problem != "" {
+			problems = append(problems, problem)
 		}
 	}
 	return strings.Join(problems, "\n\n")
 }
+
+// bulletProblem answers the first refusal of one Subsystems changed bullet, or
+// "": a spelling no checkout path takes, the template's placeholder, a file,
+// then a second path in its path list.
+func bulletProblem(name, status string, bullet speccitation.SubsystemBullet) string {
+	if problem := speccitation.SubsystemSpellingProblem(bullet.Directory); problem != "" {
+		return subsystemsSpellingRefusal(name, status, bullet.Span, problem)
+	}
+	if strings.HasSuffix(bullet.Span, placeholderEnd) {
+		return subsystemsPlaceholderRefusal(name, status, bullet.Span)
+	}
+	if namesFile(bullet.Directory) {
+		return subsystemsFileRefusal(name, status, bullet.Directory)
+	}
+	if bullet.Paths > 1 {
+		return subsystemsTwoPathsRefusal(name, status, bullet.Span)
+	}
+	return ""
+}
+
+// placeholderEnd ends the template's placeholder path (`internal/...`): a
+// span ending in it is the template's text, not a directory.
+const placeholderEnd = "..."
 
 // namesFile reports whether the last component of a declared path has a file
 // extension. A leading dot alone (`.claude`, `.github`) names a hidden
 // directory, not an extension.
 func namesFile(dir string) bool {
 	return path.Ext(strings.TrimPrefix(path.Base(dir), ".")) != ""
+}
+
+// subsystemsSpellingRefusal names a bullet whose span names no directory of
+// the checkout, for the reason problem.
+func subsystemsSpellingRefusal(name, status, span, problem string) string {
+	return "Not a checkout directory in " + speccitation.SubsystemsHeading + ": `" + span + "` -- " + name +
+		" (Status " + status + ") declares a path that " + problem + ".\n" +
+		"  Why: the pages and doors the spec owes are derived by matching the declared directory against the\n" +
+		"  paths git tracks, which are relative to the repository root, so this one would match none and owe nothing.\n" +
+		"  Fix: write the directory as a path from the repository root with no blank, such as\n" +
+		"  `internal/component/bgp/reactor`."
+}
+
+// subsystemsPlaceholderRefusal names a bullet that still holds the template's
+// placeholder path.
+func subsystemsPlaceholderRefusal(name, status, span string) string {
+	return "Placeholder in " + speccitation.SubsystemsHeading + ": `" + span + "` -- " + name + " (Status " + status +
+		") still holds the template's placeholder.\n" +
+		"  Why: the pages and doors the spec owes are derived from the directories it declares, and the\n" +
+		"  placeholder names none.\n" +
+		"  Fix: replace the placeholder with the narrowest directory that holds the change, such as\n" +
+		"  `internal/component/bgp/reactor`."
+}
+
+// subsystemsTwoPathsRefusal names a bullet whose path list holds a second
+// path, which the derivation leaves out.
+func subsystemsTwoPathsRefusal(name, status, span string) string {
+	return "Two paths in one bullet of " + speccitation.SubsystemsHeading + ": `" + span + "` and another -- " + name +
+		" (Status " + status + ") declares one directory per bullet.\n" +
+		"  Why: the derivation reads the first path of a bullet, so the second owes no page or door and its\n" +
+		"  decisions would go unread.\n" +
+		"  Fix: give each directory a bullet of its own: - `<directory>` -- <what changes there>."
 }
 
 // subsystemsBothRefusal names a spec that declares its subsystems and still

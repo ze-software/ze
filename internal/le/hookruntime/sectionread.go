@@ -1,6 +1,6 @@
 // Design: docs/architecture/core-design.md -- native edit hook policy
 // Related: writeedit.go -- unreadDoors owes the sections this file finds, beside the doors
-// Related: specdoors.go -- writeSpecDoorsRead hands it the pages a spec names
+// Related: specdoors.go -- writeSpecDoorsRead hands it the spec an edit leaves, and owes the doors it derives
 // Related: lifecycle.go -- hookSourceRead calls recordSectionRead for a markdown Read
 //
 // sectionread.go owns the Design decisions read: which pages an edit owes it
@@ -169,34 +169,33 @@ func editedFilePages(ctx context, checkout documentCheckout, file string) ([]des
 	return pages, nil
 }
 
-// specDesignPages answers the pages a spec edit owes the Design decisions of:
-// exactly the pages `./le spec design documents` derives for the spec
-// (specdesign.DerivedPages), and no others (ai/META-DECISIONS.md, "How agents
-// work": "that list is the whole reading the spec owes"). texts are the spec
-// as it stands and as the edit leaves it, each derived on its own, so an edit
-// owes the pages of the subsystems the spec declared as well as those it now
-// adds; an empty text (a spec not yet on disk) derives nothing. A page or a
+// specDesignPages answers the pages a spec edit owes: exactly the pages
+// `./le spec design documents` derives for the spec (specdesign.DerivedPages),
+// and no others (ai/META-DECISIONS.md, "How agents work": "that list is the
+// whole reading the spec owes"), the doors among them included. text is the
+// spec as the edit leaves it, derived once: the pages the spec owes are those
+// derived "from those directories", the ones it declares, so a subsystem the
+// edit removes owes nothing, and the spec on disk is not derived beside it. An
+// empty text derives nothing; unreadDoors still owes system.md. A page or a
 // source file the spec merely mentions, in Current Behavior or in prose, owes
 // nothing unless the derivation lists it. A derived page the checkout does not
-// hold owes nothing (unreadSections). A derivation that fails refuses: the
-// gate cannot name what it would leave unread.
-func specDesignPages(checkout documentCheckout, file string, texts ...string) ([]designPage, *verdict) {
+// hold owes nothing (unreadSections, doorindex.Index.Holds). A derivation that
+// fails refuses: the gate cannot name what it would leave unread.
+func specDesignPages(checkout documentCheckout, file, text string) ([]designPage, *verdict) {
+	if text == "" {
+		return nil, nil
+	}
+	derived, err := specdesign.DerivedPages(checkout.root, file, text)
+	if err != nil {
+		return nil, &verdict{2, "❌ BLOCKED: the design pages " + checkout.name(file) + " owes cannot be derived: " + err.Error() +
+			".\n  Why: a spec edit owes the Design decisions section of each page `./le spec design documents` derives for the spec,\n" +
+			"  and a gate that cannot derive them would let the edit through with those decisions unread.\n" +
+			"  Fix: repair what the error names, then check the derivation and retry:\n" +
+			"  ./le spec design documents " + checkout.name(file) + "\n  ai/rules/architecture.md"}
+	}
 	var pages []designPage
-	for _, text := range texts {
-		if text == "" {
-			continue
-		}
-		derived, err := specdesign.DerivedPages(checkout.root, file, text)
-		if err != nil {
-			return nil, &verdict{2, "❌ BLOCKED: the design pages " + checkout.name(file) + " owes cannot be derived: " + err.Error() +
-				".\n  Why: a spec edit owes the Design decisions section of each page `./le spec design documents` derives for the spec,\n" +
-				"  and a gate that cannot derive them would let the edit through with those decisions unread.\n" +
-				"  Fix: repair what the error names, then check the derivation and retry:\n" +
-				"  ./le spec design documents " + checkout.name(file) + "\n  ai/rules/architecture.md"}
-		}
-		for _, page := range derived {
-			pages = appendDesignPage(pages, designPage{page: page.Document})
-		}
+	for _, page := range derived {
+		pages = appendDesignPage(pages, designPage{page: page.Document})
 	}
 	return pages, nil
 }

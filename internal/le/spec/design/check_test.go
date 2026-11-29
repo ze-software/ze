@@ -113,6 +113,31 @@ func TestDesignCheckJudgement(t *testing.T) {
 	}
 }
 
+// TestDesignCheckDepartsQuotesTheDecisionWhole pins the one row that quotes a
+// decision row whole. Method: the departing widget spec, whose decision row
+// departs quoting its Decision cell whole, passes with a judge's approval;
+// the same row citing the decision by a few of its words, which an agrees row
+// may (TestDesignCheckOwesOneRowPerPage), exits 1 naming the row and the fix.
+// Before the fix the few-word departure passed, so Thomas could approve a
+// departure the decision-row gate would never find (Departure.names).
+func TestDesignCheckDepartsQuotesTheDecisionWhole(t *testing.T) {
+	root := widgetRoot(t)
+	output, code := checkWithJudge(t, root, departingSpecText)
+	if code != 0 {
+		t.Fatalf("a departure quoting its Decision cell whole answered %d, want 0:\n%s", code, output)
+	}
+	cited := strings.Replace(departingSpecText, "\""+widgetDecision+"\" | departs", "\"answers data\" | departs", 1)
+	if cited == departingSpecText {
+		t.Fatal("the departing fixture holds no departs row quoting the widget decision")
+	}
+	output, code = checkWithJudge(t, root, cited)
+	if code != 1 {
+		t.Fatalf("a departure citing a few words answered %d, want 1:\n%s", code, output)
+	}
+	requireContains(t, "the check", output, "the departs row does not quote a Decision cell of "+widgetPage+" whole",
+		"fix: quote the Decision cell of the row the design departs from, whole")
+}
+
 // cutBetween removes text from the line starting from up to the line starting
 // to, keeping to.
 func cutBetween(text, from, to string) string {

@@ -53,9 +53,9 @@ Recovery after compaction: `.claude/rules/post-compaction.md`.
 
 <!-- DERIVED: `./le spec design documents spec <path>` lists the pages owed by
      the directories of `## Subsystems changed`, and that list is the whole
-     reading. One row per listed page and one per decision row on it. A
-     decision row is cited by its page and a few words of the row, quoted in
-     full only where a departure needs its words. -->
+     reading. One row per listed page and one per decision row on it. An
+     agrees row cites a decision row by its page and a few words of the row;
+     a departs row quotes the row's Decision cell whole. -->
 
 | Document | Section | Derived from | Binding statement | Verdict | How this design stands against it |
 |----------|---------|--------------|-------------------|---------|-----------------------------------|

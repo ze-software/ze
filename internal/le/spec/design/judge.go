@@ -7,7 +7,8 @@
 // (spec-design-needs-owner-approval, AC-15, AC-16,
 // C-3). The judge is an agent that did not write the spec; the action refuses
 // one with no agent identity, and one that has not read the section behind
-// every row of the table. The documents action lists those sections, with the
+// every row of the table and the Design decisions section of every derived
+// page that carries a decision row. The documents action lists those sections, with the
 // reads that clear each, so the judge learns them before any verdict.
 package specdesign
 
@@ -18,6 +19,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -252,47 +254,77 @@ func (a antigravityReadCoverage) sectionRead(page string, section readrecord.Sec
 }
 
 // judgedSections answers every door and section rows name, once per door and
-// once per page and section, in table order: the reads the judge owes before
-// any verdict, which the documents action lists and uncoveredRows filters. A
-// row whose page or section the checkout does not hold is the check's to
-// report, so it owes no read.
-func judgedSections(rows []tableRow, pages *pageCache) ([]judgedSection, error) {
-	seen := map[string]bool{}
-	var sections []judgedSection
+// once per page and section, in table order, then the Design decisions
+// section of every page derived carries a decision row on, in the
+// derivation's order: the reads the judge owes before any verdict, which the
+// documents action lists and uncoveredRows filters. The judge holds each
+// decision row of a derived page to a verdict, so it reads that section
+// whatever section the table's row on the page names, or with no row there at
+// all. A row whose page or section the checkout does not hold is the check's
+// to report, so it owes no read.
+func judgedSections(rows []tableRow, derived derivation, pages *pageCache) ([]judgedSection, error) {
+	owed := judgedOwed{seen: map[string]bool{}, pages: pages}
 	for _, row := range rows {
-		door := strings.HasPrefix(row.document, doorindex.Dir+"/")
-		key := row.document
-		if !door {
-			key += "\x00" + row.section
-		}
-		if seen[key] {
-			continue
-		}
-		seen[key] = true
-		if door {
-			sections = append(sections, judgedSection{document: row.document, door: true})
-			continue
-		}
-		page, err := pages.page(row.document)
-		if err != nil {
+		if err := owed.add(row.document, row.section); err != nil {
 			return nil, err
 		}
-		if page.missing {
-			continue
-		}
-		section, found := readrecord.Find(page.sections, row.section)
-		if !found {
-			continue
-		}
-		sections = append(sections, judgedSection{document: row.document, section: section})
 	}
-	return sections, nil
+	for _, page := range derived.Pages {
+		if !slices.ContainsFunc(derived.Decisions, func(decision owedDecision) bool { return decision.Document == page.Document }) {
+			continue
+		}
+		if err := owed.add(page.Document, decisionsSection); err != nil {
+			return nil, err
+		}
+	}
+	return owed.sections, nil
 }
 
-// uncoveredRows answers each section judgedSections names for rows that
-// coverage holds no current read record of.
-func uncoveredRows(coverage readCoverage, rows []tableRow, pages *pageCache) ([]judgedSection, error) {
-	sections, err := judgedSections(rows, pages)
+// judgedOwed collects the reads judgedSections answers, each door and each
+// page and section once.
+type judgedOwed struct {
+	seen     map[string]bool
+	pages    *pageCache
+	sections []judgedSection
+}
+
+// add owes the read of heading on document: a door whole, any other page's
+// section as the checkout holds it. A page or a section the checkout does
+// not hold owes no read.
+func (o *judgedOwed) add(document, heading string) error {
+	door := strings.HasPrefix(document, doorindex.Dir+"/")
+	key := document
+	if !door {
+		key += "\x00" + heading
+	}
+	if o.seen[key] {
+		return nil
+	}
+	o.seen[key] = true
+	if door {
+		o.sections = append(o.sections, judgedSection{document: document, door: true})
+		return nil
+	}
+	page, err := o.pages.page(document)
+	if err != nil {
+		return err
+	}
+	if page.missing {
+		return nil
+	}
+	section, found := readrecord.Find(page.sections, heading)
+	// refuse-by-default: guards judgedSections -- a section the page does not hold is the check's to refuse (judgeRow), so it owes no read
+	if !found {
+		return nil
+	}
+	o.sections = append(o.sections, judgedSection{document: document, section: section})
+	return nil
+}
+
+// uncoveredRows answers each section judgedSections names for rows and
+// derived that coverage holds no current read record of.
+func uncoveredRows(coverage readCoverage, rows []tableRow, derived derivation, pages *pageCache) ([]judgedSection, error) {
+	sections, err := judgedSections(rows, derived, pages)
 	if err != nil {
 		return nil, err
 	}
@@ -351,7 +383,8 @@ func (a documentsAnswer) Text() string {
 		return tb.String()
 	}
 	tb.Str(strconv.Itoa(len(a.sections))).Str(" reads the judge owes before any verdict, one per door and section the ## ").
-		Str(documentsHeading).Str(" table names:\n")
+		Str(documentsHeading).Str(" table names, and the ").Str(decisionsSection).
+		Str(" section of each page above that carries a decision row:\n")
 	for _, judged := range a.sections {
 		tb.Str(judged.line(a.harness)).Byte('\n')
 	}
@@ -359,13 +392,19 @@ func (a documentsAnswer) Text() string {
 }
 
 // documentsReads answers derived with every read the judge owes on spec's
-// table, advised in the terms of the harness this process runs under.
+// table and derived's decision rows, advised in the terms of the harness this
+// process runs under. A spec with no table yet lists none: the check refuses
+// it before any judge reads, and the text says so.
 func documentsReads(root string, spec specFile, derived derivation) (documentsAnswer, error) {
 	rows, _, found := spec.documentsTable()
 	pages := pageCache{root: root, texts: map[string]pageText{}}
-	sections, err := judgedSections(rows, &pages)
-	if err != nil {
-		return documentsAnswer{}, err
+	var sections []judgedSection
+	if found {
+		var err error
+		sections, err = judgedSections(rows, derived, &pages)
+		if err != nil {
+			return documentsAnswer{}, err
+		}
 	}
 	answer := documentsAnswer{derivation: derived, Table: found, Reads: []judgedRead{}, sections: sections, harness: adviceHarness()}
 	for _, judged := range sections {
@@ -524,14 +563,14 @@ func judgeSpec(root string, spec specFile, caller judgeCaller, verdict, reason s
 	}
 	rows, _, _ := spec.documentsTable()
 	pages := pageCache{root: root, texts: map[string]pageText{}}
-	uncovered, err := uncoveredRows(coverage, rows, &pages)
+	uncovered, err := uncoveredRows(coverage, rows, derived, &pages)
 	if err != nil {
 		return nil, refuseAction("refused: " + err.Error())
 	}
 	var refusal []string
 	if len(uncovered) != 0 {
 		refusal = append(refusal, "refused: this agent has not read "+strconv.Itoa(len(uncovered))+
-			" section(s) the table gives a verdict on")
+			" section(s) the table gives a verdict on or whose decision rows the spec owes a verdict")
 		for _, row := range uncovered {
 			refusal = append(refusal, row.line(caller.harness))
 		}
@@ -540,7 +579,8 @@ func judgeSpec(root string, spec specFile, caller judgeCaller, verdict, reason s
 			fixLine = "  fix: read each listed range with read_file, then run the judge again"
 		}
 		refusal = append(refusal,
-			"  why: a judge vouches only for what it read, so each row's section is read before the verdict;"+
+			"  why: a judge vouches only for what it read, so each row's section, and the Design decisions section of each"+
+				" derived page with a decision row, is read before the verdict;"+
 				" ./le spec design documents spec "+spec.relative+" lists every range before any verdict",
 			fixLine)
 	}

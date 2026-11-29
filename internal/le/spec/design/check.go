@@ -168,11 +168,13 @@ func itoaPages(count int) string {
 }
 
 // pageText is one page as read for the check: its sections and the rows of
-// its Facts section, or that the checkout does not hold it.
+// its Facts and Design decisions sections, or that the checkout does not hold
+// it.
 type pageText struct {
-	missing  bool
-	sections []readrecord.Section
-	facts    []docconsistency.FactRow
+	missing   bool
+	sections  []readrecord.Section
+	facts     []docconsistency.FactRow
+	decisions []docconsistency.DecisionRow
 }
 
 // pageCache reads each page a row names once.
@@ -195,7 +197,10 @@ func (c *pageCache) page(document string) (pageText, error) {
 		return pageText{}, errors.New("read " + document + ": " + err.Error())
 	}
 	text := string(body)
-	c.texts[document] = pageText{sections: readrecord.Sections(text), facts: docconsistency.ParseFacts(text).Rows}
+	c.texts[document] = pageText{
+		sections: readrecord.Sections(text), facts: docconsistency.ParseFacts(text).Rows,
+		decisions: docconsistency.ParseDecisions(text).Rows,
+	}
 	return c.texts[document], nil
 }
 
@@ -231,8 +236,32 @@ func judgeRow(spec specFile, derived derivation, row tableRow, pages *pageCache)
 			problems = append(problems, where+": a fact row cannot depart, since a design corrects a wrong fact rather than "+
 				"departing from it; fix: give agrees, or correct the fact on "+row.document+" with the new evidence")
 		}
+		problems = append(problems, departedDecisionProblems(where, row, page)...)
 	}
 	return append(problems, contractProblems(where, row)...), nil
+}
+
+// departedDecisionProblems judges a departs row on a Design decisions
+// section: its Binding statement quotes the Decision cell of one decision row
+// of the page whole. Thomas's approval records the departure by that
+// statement, and the gate that lets a decision row change (doc consistency's
+// decision-row check, through DepartureApproved) finds the approval only by a
+// statement that holds the row's whole Decision cell, so a departure cited by a
+// few words would be approved and then refuse the very change it approved.
+func departedDecisionProblems(where string, row tableRow, page pageText) []string {
+	// refuse-by-default: guards judgeRow -- a departure from any other section quotes a span, which quoteProblems judges
+	if row.section != decisionsSection {
+		return nil
+	}
+	departure := Departure{Page: row.document, Section: row.section, Statement: row.statement}
+	for _, decision := range page.decisions {
+		if departure.names(row.document, decision.Decision) {
+			return nil
+		}
+	}
+	return []string{where + ": the departs row does not quote a Decision cell of " + row.document + " whole, " +
+		"so Thomas's approval of it could not be matched to the decision row when that row changes; " +
+		"fix: quote the Decision cell of the row the design departs from, whole, as the page writes it"}
 }
 
 // statementProblems judges the binding statement of an agrees or departs row:

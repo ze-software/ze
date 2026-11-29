@@ -1,8 +1,10 @@
 // VALIDATES: writeSpecDoorsRead refuses a spec write until the session, or the
-// subagent, read ai/doors/system.md and every door covering a path the spec
-// names, each in full, and lets the same write through once it has.
+// subagent, read ai/doors/system.md and every door `./le spec design
+// documents` derives for the spec as the edit leaves it, each in full, and lets
+// the same write through once it has.
 // PREVENTS: a spec's design rewritten from habit by a context that never read
-// the contracts its subsystems hold (third-party plugins in any language).
+// the contracts its subsystems hold (third-party plugins in any language), and
+// a spec edit taxed with the doors of paths it only cites.
 package hookruntime
 
 import (
@@ -15,20 +17,34 @@ import (
 // specFixturePath is a spec in a real bucket, so specpath.IsSpec answers yes.
 const specFixturePath = "plan/post-release/engineering/spec-widget.md"
 
+// filesToModify opens an older spec's file section, the one the derivation
+// reads files from.
+const filesToModify = "## Files to Modify\n"
+
 // specEditPayload proposes one tool call of session sess-a writing text into
-// file.
+// file. A MultiEdit carries one edit in the Edit tool's create form (an empty
+// old_string), so on a spec not yet on disk proposedSpec applies it and the
+// gate derives text through the MultiEdit path.
 func specEditPayload(tool, file, text string) map[string]any {
+	input := map[string]any{"file_path": file, "old_string": "a", "new_string": text, "content": text}
+	if tool == "MultiEdit" {
+		input = map[string]any{"file_path": file, "edits": []any{map[string]any{"old_string": "", "new_string": text}}}
+	}
 	return map[string]any{
 		"session_id": "sess-a",
 		"tool_name":  tool,
-		"tool_input": map[string]any{"file_path": file, "old_string": "a", "new_string": text, "content": text},
+		"tool_input": input,
 	}
 }
 
 // TestSpecDoorGateRequiresTheDoorsOfNamedPaths is the table: which doors a
-// context must have read before it writes a spec, from what the spec on disk
-// and the proposed text name.
+// context must have read before it writes a spec, from the spec the edit
+// leaves. A path under the file sections owes its door; the same path cited
+// anywhere else owes none (ai/META-DECISIONS.md, "How agents work": "The
+// pages and doors the spec owes are the ones the tooling derives from those
+// directories, and no others").
 func TestSpecDoorGateRequiresTheDoorsOfNamedPaths(t *testing.T) {
+	const peer = "internal/component/bgp/reactor/peer.go"
 	cases := []struct {
 		name   string
 		file   string
@@ -40,16 +56,24 @@ func TestSpecDoorGateRequiresTheDoorsOfNamedPaths(t *testing.T) {
 	}{
 		{"new-spec-no-path-needs-system", specFixturePath, "Write", "", "# Spec: widget\n", nil, []string{doorSystem}},
 		{"new-spec-no-path-system-read", specFixturePath, "Write", "", "# Spec: widget\n", []string{doorSystem}, nil},
-		{"bgp-path-needs-bgp-door", specFixturePath, "Write", "", "| `internal/component/bgp/reactor/peer.go` | change |\n", []string{doorSystem}, []string{doorBGPEngine}},
-		{"bgp-path-nothing-read", specFixturePath, "Edit", "", "Touches internal/component/bgp/reactor/peer.go.", nil, []string{doorSystem, doorBGPEngine}},
-		{"bgp-path-doors-read", specFixturePath, "Write", "", "- `internal/component/bgp/reactor/peer.go`\n", []string{doorSystem, doorBGPEngine}, nil},
-		{"plugin-path-longest-prefix", specFixturePath, "MultiEdit", "", "internal/component/bgp/plugins/rib/rib.go", []string{doorSystem, doorBGPEngine}, []string{doorBGPPlugins}},
-		{"path-on-disk-still-owed", specFixturePath, "Edit", "## Files to Modify\n- `pkg/ze/engine.go`\n", "status only", []string{doorSystem}, []string{doorPluginInfra, doorHubEngine}},
-		{"directory-path-with-slash", specFixturePath, "Write", "", "Everything under ./internal/component/bgp/.", []string{doorSystem}, []string{doorBGPEngine}},
+		{"files-to-modify-path-needs-its-door", specFixturePath, "Write", "", filesToModify + "- `" + peer + "` - change\n", []string{doorSystem}, []string{doorBGPEngine}},
+		{"files-to-modify-path-nothing-read", specFixturePath, "Write", "", filesToModify + "- `" + peer + "`\n", nil, []string{doorSystem, doorBGPEngine}},
+		{"files-to-modify-path-doors-read", specFixturePath, "Write", "", filesToModify + "- `" + peer + "`\n", []string{doorSystem, doorBGPEngine}, nil},
+		{"files-to-create-path-needs-its-door", specFixturePath, "Write", "", "## Files to Create\n- `internal/component/plugin/widget/widget.go`\n", []string{doorSystem}, []string{doorPluginInfra}},
+		{"plugin-path-longest-prefix", specFixturePath, "Write", "", filesToModify + "- `internal/component/bgp/plugins/rib/rib.go`\n", []string{doorSystem, doorBGPEngine}, []string{doorBGPPlugins}},
+		{"multiedit-owes-the-derived-door", specFixturePath, "MultiEdit", "", filesToModify + "- `internal/component/bgp/plugins/rib/rib.go`\n", []string{doorSystem, doorBGPEngine}, []string{doorBGPPlugins}},
+		{"applied-edit-keeps-the-path-on-disk", specFixturePath, "Edit", filesToModify + "- `pkg/ze/engine.go`\n\na\n", "status only", []string{doorSystem}, []string{doorPluginInfra, doorHubEngine}},
+		{"unapplied-edit-owes-the-spec-on-disk", specFixturePath, "Edit", filesToModify + "- `pkg/ze/engine.go`\n", "status only", []string{doorSystem}, []string{doorPluginInfra, doorHubEngine}},
+		{"prose-path-owes-no-door", specFixturePath, "Write", "", "Touches " + peer + ".", []string{doorSystem}, nil},
+		{"table-row-outside-the-file-sections-owes-no-door", specFixturePath, "Write", "", "| `" + peer + "` | change |\n", []string{doorSystem}, nil},
+		{"current-behavior-path-owes-no-door", specFixturePath, "Write", "", "## Current Behavior\n\n- `" + peer + "` - read\n", []string{doorSystem}, nil},
+		{"prose-directory-owes-no-door", specFixturePath, "Write", "", "Everything under ./internal/component/bgp/.", []string{doorSystem}, nil},
+		{"modified-door-is-owed", specFixturePath, "Write", "", filesToModify + "- `" + doorBGPEngine + "` - a new trap\n", []string{doorSystem}, []string{doorBGPEngine}},
+		{"modified-readme-is-no-door", specFixturePath, "Write", "", filesToModify + "- `" + doorReadme + "` - a new row\n", []string{doorSystem}, nil},
 		{"bare-word-is-no-path", specFixturePath, "Write", "", "pkg and internal and bgp, and/or cmd", []string{doorSystem}, nil},
-		{"draft-plan-not-a-spec", "plan/drafts/ze-plan-widget.md", "Write", "", "internal/component/bgp/reactor/peer.go", nil, nil},
-		{"doc-not-a-spec", "docs/architecture/widget.md", "Write", "", "internal/component/bgp/reactor/peer.go", nil, nil},
-		{"read-tool-never-refused", specFixturePath, "Read", "", "internal/component/bgp/reactor/peer.go", nil, nil},
+		{"draft-plan-not-a-spec", "plan/drafts/ze-plan-widget.md", "Write", "", filesToModify + "- `" + peer + "`\n", nil, nil},
+		{"doc-not-a-spec", "docs/architecture/widget.md", "Write", "", filesToModify + "- `" + peer + "`\n", nil, nil},
+		{"read-tool-never-refused", specFixturePath, "Read", "", filesToModify + "- `" + peer + "`\n", nil, nil},
 	}
 	for _, test := range cases {
 		t.Run(test.name, func(t *testing.T) {
@@ -64,6 +88,61 @@ func TestSpecDoorGateRequiresTheDoorsOfNamedPaths(t *testing.T) {
 			requireDoorGate(t, root, specEditPayload(test.tool, test.file, test.text), test.unread)
 		})
 	}
+}
+
+// TestSpecDoorGateOwesTheSpecTheEditLeaves is item 7 of the Subsystems changed
+// review: the gate derives the spec once, as the edit leaves it, never the
+// spec on disk beside it.
+//
+// VALIDATES: an Edit that moves a legacy spec's file from the BGP reactor to
+// the plugin server owes the plugin-infra door and not the BGP engine door the
+// spec on disk owed, and passes once plugin-infra is read.
+// PREVENTS: a second derivation of the spec on disk on every spec edit (a
+// second door index, document index and git query), and a spec edit owing the
+// doors of a subsystem it no longer changes, which the owner's rule says it
+// does not owe.
+//
+// MUTATION: deriving the spec on disk beside the proposed text, as the
+// variadic specDesignPages this replaced did, lists bgp-engine.md and turns
+// the first assertion red.
+func TestSpecDoorGateOwesTheSpecTheEditLeaves(t *testing.T) {
+	root := t.TempDir()
+	writeDoors(t, root)
+	const reactor = "internal/component/bgp/reactor/peer.go"
+	writeFixtureFile(t, root, specFixturePath, filesToModify+"- `"+reactor+"` - change\n")
+	readDoor(t, root, "sess-a", doorSystem, nil)
+	moved := map[string]any{
+		"session_id": "sess-a",
+		"tool_name":  "Edit",
+		"tool_input": map[string]any{"file_path": specFixturePath, "old_string": reactor, "new_string": "internal/component/plugin/server/server.go"},
+	}
+	requireDoorGate(t, root, moved, []string{doorPluginInfra})
+	readDoor(t, root, "sess-a", doorPluginInfra, nil)
+	requireDoorGate(t, root, moved, nil)
+}
+
+// TestSpecDoorGateOwesTheDoorsOfTheDeclaredSubsystems holds a spec written
+// from the current template to the doors its Subsystems changed derives.
+//
+// VALIDATES: a declared directory with a tracked file owes the door covering
+// that file, a declared directory git tracks nothing under owes the door
+// covering the directory (system.md here), and a source file the Task names
+// in prose owes no door.
+// PREVENTS: the gate owing the door of every path a spec cites, wider than the
+// derivation `./le spec design documents` prints.
+func TestSpecDoorGateOwesTheDoorsOfTheDeclaredSubsystems(t *testing.T) {
+	root := t.TempDir()
+	writeDoors(t, root)
+	writeFixtureFile(t, root, "internal/component/bgp/reactor/peer.go", "package reactor\n")
+	derivedDebtGit(t, root, "init", "-q")
+	derivedDebtGit(t, root, "add", "--", "ai", "internal")
+	readDoor(t, root, "sess-a", doorSystem, nil)
+	spec := "# Spec: widget\n\n## Task\n\nThe reactor hands routes to internal/component/bgp/plugins/rib/rib.go.\n\n" +
+		"## Subsystems changed\n\n- `internal/component/bgp/reactor` - the reactor\n- `internal/component/widget` - a new component\n"
+	payload := specEditPayload("Write", specFixturePath, spec)
+	requireDoorGate(t, root, payload, []string{doorBGPEngine})
+	readDoor(t, root, "sess-a", doorBGPEngine, nil)
+	requireDoorGate(t, root, payload, nil)
 }
 
 // TestSpecDoorGateClearsAfterTheReads walks one edit from refused to admitted:
@@ -81,15 +160,17 @@ func TestSpecDoorGateClearsAfterTheReads(t *testing.T) {
 }
 
 // TestSpecDoorGateMatchesAbsolutePaths holds the gate to repository-relative
-// paths when the tool names the spec absolutely, and when the spec names a
-// file by its absolute path inside the checkout.
+// paths when the tool names the spec absolutely, and to the derivation when
+// the spec cites a file by its absolute path inside the checkout: such a
+// citation sits in prose, outside the file sections, and owes no door.
 func TestSpecDoorGateMatchesAbsolutePaths(t *testing.T) {
 	root := t.TempDir()
 	writeDoors(t, root)
 	readDoor(t, root, "sess-a", doorSystem, nil)
 	spec := filepath.Join(root, filepath.FromSlash(specFixturePath))
+	requireDoorGate(t, root, specEditPayload("Write", spec, filesToModify+"- `internal/component/bgp/plugins/rib/rib.go`\n"), []string{doorBGPPlugins})
 	named := filepath.ToSlash(filepath.Join(root, "internal", "component", "bgp", "plugins", "rib", "rib.go"))
-	requireDoorGate(t, root, specEditPayload("Edit", spec, "See "+named+"."), []string{doorBGPPlugins})
+	requireDoorGate(t, root, specEditPayload("Write", spec, "See "+named+"."), nil)
 }
 
 // TestSpecDoorGateOwesTheDecisionsSection is the wiring row "pre-write hook,

@@ -12,7 +12,7 @@
 #   row listing the decision rows of that page, no judge approval, the clean
 #   table owing only the judge), through the real entry point.
 # Exercises: answerDocuments -> derive -> DeclaredDesignDocuments,
-#   DocumentsByPath, doorindex.Load -> addDecisions; answerCheck -> checkSpec
+#   DocumentsByPath, doorindex.Load -> addPageRows; answerCheck -> checkSpec
 #   -> missingRows, judgeRow, presentationProblems, judgeApprovalProblem.
 # The checkout is the test's own directory: a non-harness le step runs at the
 #   repository root, so design.sh points le at this directory through

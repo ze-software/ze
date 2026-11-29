@@ -91,6 +91,46 @@ func BulletPaths(line string) []string {
 	}
 }
 
+// FileSectionPaths answers the paths one line of a Files to Modify or Files to
+// Create section names: a bullet's path list (BulletPaths), or, for a table
+// row, the path list of its first cell, read as a bullet's, since an older
+// spec also writes the section as a table whose first column is the file
+// (| `a/b.go`, `c.go` | what changes |). A header row and a separator row
+// open with no back-quoted span, so they name nothing, and nor does any other
+// line.
+func FileSectionPaths(line string) []string {
+	cell, isRow := firstTableCell(line)
+	if !isRow {
+		return BulletPaths(line)
+	}
+	return BulletPaths("- " + cell)
+}
+
+// firstTableCell answers the first cell of line when line is a table row:
+// the text after its opening pipe up to the next pipe outside back quotes,
+// trimmed. The loop is bounded by the line's length.
+func firstTableCell(line string) (string, bool) {
+	rest, isRow := strings.CutPrefix(strings.TrimSpace(line), "|")
+	if !isRow {
+		return "", false
+	}
+	inCode := false
+	for index := range len(rest) {
+		if rest[index] == '`' {
+			inCode = !inCode
+			continue
+		}
+		if rest[index] != '|' {
+			continue
+		}
+		if inCode {
+			continue
+		}
+		return strings.TrimSpace(rest[:index]), true
+	}
+	return strings.TrimSpace(rest), true
+}
+
 // readProse reads prose, the text between two spans of a bullet, from
 // parenthesis depth depth. It answers the depth the prose leaves, and whether
 // a description separator stands in it outside every parenthesis. A closing
@@ -230,22 +270,29 @@ type anchorFindings struct {
 // DeclaredDesignDocuments answers every design page the header of relative, a
 // checkout-relative file, names: every page docconsistency.DesignHeader, the
 // header rule `./le doc consistency` judges headers by, reads from it, in
-// header order without repetition.
+// header order without repetition. It reads the header alone
+// (docconsistency.ReadDesignHeader), never the rest of the file, because a
+// declared directory expands to every tracked source file under it.
 //
 // A file that does not exist answers nothing with no error, and this is a
 // named guard: a file the spec creates has no header yet, so it links no page
 // until it is written. Any other read failure is an error, never "no page",
 // because a caller owes a verdict on every page the answer leaves out.
 func DeclaredDesignDocuments(root, relative string) ([]string, error) {
-	content, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(relative))) //nolint:gosec // relative came from the spec under root
+	file, err := os.Open(filepath.Join(root, filepath.FromSlash(relative))) //nolint:gosec // relative came from the spec under root
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil
 	}
 	if err != nil {
 		return nil, fmt.Errorf("read the // Design: header of %s: %w", relative, err)
 	}
+	defer file.Close() //nolint:errcheck // a read-only file; the header read below reports any read failure
+	links, err := docconsistency.ReadDesignHeader(file)
+	if err != nil {
+		return nil, fmt.Errorf("read the // Design: header of %s: %w", relative, err)
+	}
 	var pages []string
-	for _, link := range docconsistency.DesignHeader(string(content)) {
+	for _, link := range links {
 		if !slices.Contains(pages, link.Page) {
 			pages = append(pages, link.Page)
 		}
@@ -254,8 +301,8 @@ func DeclaredDesignDocuments(root, relative string) ([]string, error) {
 }
 
 // SpecSourceFiles answers the source files a spec's Files to Modify and Files
-// to Create bullets name, every source path of each bullet's path list
-// (BulletPaths), in the spec's order: the files whose headers link the design
+// to Create bullets and table rows name, every source path of each one's path
+// list (FileSectionPaths), in the spec's order: the files whose headers link the design
 // pages an older spec owes. A spec written from the current template names no
 // file; SpecSubsystemSources answers the files under the directories it
 // declares, and a reader of the pages a spec owes takes both.
@@ -293,7 +340,7 @@ func specSourceFiles(text string) []string {
 		if !inFiles {
 			continue
 		}
-		for _, path := range BulletPaths(line) {
+		for _, path := range FileSectionPaths(line) {
 			if isSourcePath(path) {
 				files = append(files, path)
 			}

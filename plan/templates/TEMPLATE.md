@@ -104,9 +104,11 @@ rule, a rule file); no derived page may be left out.
 - Section: the heading of the page's section the verdict stands against, as
   the page writes it; `Design decisions` for a decision row.
 - Binding statement: for `agrees` and `departs`, a verbatim span of that
-  section, in double quotes. A decision row is cited by its page and a few
-  words of the row, enough to find it on the page; the row's text is not
-  copied. A departure quotes the words it departs from, in
+  section, in double quotes. An `agrees` row cites its decision row by its
+  page and a few words of the row, enough to find it on the page; the row's
+  text is not copied. A `departs` row on a decision row quotes the row's
+  Decision cell whole, since Thomas's approval of the departure is matched to
+  that row by it, and the presentation names the departure under
   `### Documents departed from`.
 - Verdict: `agrees`, `departs` or `silent`. A page this spec changes and a
   decision row are never `silent`.
@@ -120,7 +122,8 @@ format"). A requirement of a contract summary is a row on
 quoting the checklist line from its id on.
 
 `./le spec design check spec <path>` checks that every derived page has a
-row and that each quote is the page's own words. The `ze-design-judge` agent
+row, that each quote is the page's own words, and that a `departs` row on a
+decision row quotes its Decision cell whole. The `ze-design-judge` agent
 checks that every decision row has a verdict and that each citation still
 matches its row. A `departs` row reaches implementation only with Thomas's
 approval.

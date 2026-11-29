@@ -751,16 +751,24 @@ var (
 	// specDoorReason and the design-evidence refusal name the declared
 	// directories. speccitation gains SubsystemsHeading and SpecSubsystemDirs.
 	// specDesignPages (hookruntime/sectionread.go) owes a spec edit the Design
-	// decisions of exactly the pages specdesign.DerivedPages derives for the
-	// spec on disk and as the edit leaves it, in place of every page and code
-	// header the spec text names; pinned by TestSpecDoorGateOwesOnlyTheDerivedPages.
+	// decisions of exactly the pages specdesign.DerivedPages derives once, for
+	// the spec as the edit leaves it (the spec on disk when the edit lands
+	// nothing), in place of every page and code header the spec text names; the
+	// spec door gate owes exactly system.md plus the doors that derivation lists
+	// (derivedDoors, doorindex.Index.Holds). Pinned by
+	// TestSpecDoorGateOwesOnlyTheDerivedPages. This re-seal also covers the
+	// review fixes: canonical declared paths and their refusals, table-row file
+	// sections (FileSectionPaths), Pages under declared directories, the judge
+	// owing each derived page's Design decisions read, Subsystems changed in the
+	// approval digest, and the bounded Design header read
+	// (docconsistency.ReadDesignHeader).
 	// Pinned by specsubsystems_test.go, mechanisms/subsystems_test.go and
 	// TestSubsystemsValidateSpecSitesMatchTheHook.
 	hookSourcesDigest = [sha256.Size]byte{
-		0xeb, 0x73, 0x69, 0x38, 0x2f, 0x17, 0x3e, 0xf2,
-		0xa1, 0x81, 0xc1, 0x0e, 0x2e, 0x0a, 0x6a, 0x0b,
-		0x26, 0xd1, 0xc9, 0x4e, 0x45, 0xac, 0x89, 0x56,
-		0xbb, 0x6f, 0x59, 0x46, 0x47, 0x2d, 0xff, 0x2e,
+		0x22, 0xe7, 0x1e, 0x10, 0x29, 0xe0, 0x31, 0x41,
+		0xb5, 0x67, 0x3b, 0xbb, 0x3d, 0x9f, 0x2e, 0x3b,
+		0xbc, 0x42, 0x89, 0x91, 0xdb, 0xed, 0x1d, 0xc1,
+		0x4b, 0x12, 0xc1, 0x99, 0x60, 0x83, 0x28, 0xaa,
 	}
 )
 

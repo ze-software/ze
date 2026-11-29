@@ -45,8 +45,10 @@ conversation's transcript, and refuses if this conversation edited the spec.
 1. Run `./le spec design documents spec <path>`. It lists every page and
    decision row the spec owes. A derived page the table lacks is a REFUSE.
    Its last list is every read the judge action requires, each door and
-   section with the exact `offset` and `limit` (`StartLine` and `EndLine` in
-   Antigravity) that clear it: read from that list in step 3.
+   section the table names, and the `## Design decisions` section of each
+   listed page that carries a decision row whatever section the table's row
+   on it names, with the exact `offset` and `limit` (`StartLine` and
+   `EndLine` in Antigravity) that clear it: read from that list in step 3.
 2. Run `./le spec design check spec <path>`. Every problem it prints except
    the missing judge approval is a REFUSE: the table or the presentation is
    incomplete.
@@ -60,7 +62,8 @@ conversation's transcript, and refuses if this conversation edited the spec.
    your verdict. While you read a page's `## Design decisions` section, the
    one read of it, match its rows to the table: each decision row has a
    verdict row, and each citation still names one row as the page now
-   writes it.
+   writes it. An `agrees` row cites its row by a few of its words; a
+   `departs` row quotes the row's Decision cell whole.
 4. Read the producing code where a row's truth depends on it: the function
    the design changes, not its doc comment (`ai/rules/evidence.md`).
 5. Read `## Existing Mechanisms` against the pages: each mechanism the design

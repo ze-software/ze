@@ -130,6 +130,68 @@ func TestDesignDocumentsAbsentDirectoryOwesItsDoorOnly(t *testing.T) {
 	}
 }
 
+// TestDesignDocumentsDeclaredDocsDirectoryModifiesItsPages pins that a page
+// under a declared directory is a page the spec changes. Method: a spec
+// declaring the widget package and docs/architecture, under which git tracks
+// the widget page, owes that page as one it modifies, and a silent row on its
+// Wire format section exits 1 refusing the silence, as it does for a page
+// Files to Modify names. Before the fix only Files to Modify listed modified
+// pages and .md files were not read under a declared directory, so the
+// silent row passed.
+func TestDesignDocumentsDeclaredDocsDirectoryModifiesItsPages(t *testing.T) {
+	root := trackedWidgetRoot(t, widgetCode, widgetPage)
+	declared := strings.Replace(completeSpecText, "## Files to Modify\n- `"+widgetCode+"` - render in the surface\n",
+		"## Subsystems changed\n- `internal/component/widget` - render in the surface\n- `docs/architecture` - the widget page\n", 1)
+	if declared == completeSpecText {
+		t.Fatal("the complete spec holds no Files to Modify section to declare as subsystems")
+	}
+	writeTree(t, root, map[string]string{widgetSpec: declared})
+	rows := documentsOf(t, widgetSpec)
+	requireContains(t, "the owed pages", string(rows.Pages), `"document":"`+widgetPage+`"`, "a page this spec modifies")
+
+	silent := strings.Replace(declared, "| `"+widgetDoor+"` |",
+		"| `"+widgetPage+"` | Wire format | modified | - | silent | nothing on rendering |\n| `"+widgetDoor+"` |", 1)
+	output, code := checkWithJudge(t, root, silent)
+	if code != 1 {
+		t.Fatalf("a silent row on a page under a declared directory answered %d, want 1:\n%s", code, output)
+	}
+	requireContains(t, "the check", output, "the spec modifies "+widgetPage+", so it cannot be silent on it")
+}
+
+// TestDesignDocumentsTableFileSectionOwesWhatItsBulletsOwe pins the older
+// specs that write Files to Modify as a table. Method: the widget spec with
+// its file bullet rewritten as a table row, beside a row naming the widget
+// page, owes the pages and decision rows the bullet spec owes, and a silent
+// row on that page is refused as on a page the spec modifies. Before the fix
+// a table row named no file, so the table spec owed only the system door.
+func TestDesignDocumentsTableFileSectionOwesWhatItsBulletsOwe(t *testing.T) {
+	root := widgetRoot(t)
+	bullet := "## Files to Modify\n- `" + widgetCode + "` - render in the surface\n"
+	table := strings.Replace(completeSpecText, bullet, "## Files to Modify\n\n| File | Change |\n|------|--------|\n"+
+		"| `"+widgetCode+"` | render in the surface |\n| `"+widgetPage+"` | the page this spec changes |\n", 1)
+	if table == completeSpecText {
+		t.Fatal("the complete spec holds no file bullet to rewrite as a table")
+	}
+	listed := strings.Replace(completeSpecText, bullet, bullet+"- `"+widgetPage+"` - the page this spec changes\n", 1)
+	writeTree(t, root, map[string]string{widgetSpec: listed})
+	named := documentsOf(t, widgetSpec)
+	writeTree(t, root, map[string]string{widgetSpec: table})
+	tabled := documentsOf(t, widgetSpec)
+	if string(tabled.Pages) != string(named.Pages) {
+		t.Errorf("the table owes the pages\n%s\nwhere the bullets owe\n%s", tabled.Pages, named.Pages)
+	}
+	if string(tabled.Decisions) != string(named.Decisions) {
+		t.Errorf("the table owes the decisions\n%s\nwhere the bullets owe\n%s", tabled.Decisions, named.Decisions)
+	}
+	silent := strings.Replace(table, "| `"+widgetDoor+"` |",
+		"| `"+widgetPage+"` | Wire format | modified | - | silent | nothing on rendering |\n| `"+widgetDoor+"` |", 1)
+	output, code := checkWithJudge(t, root, silent)
+	if code != 1 {
+		t.Fatalf("a silent row on a page the table names answered %d, want 1:\n%s", code, output)
+	}
+	requireContains(t, "the check", output, "the spec modifies "+widgetPage+", so it cannot be silent on it")
+}
+
 // TestDesignCheckOwesOneRowPerPage pins that the check matches no row to a
 // decision. Method: the widget page carries two decision rows; the complete
 // spec's one row on it, quoting the first, passes with a current judge

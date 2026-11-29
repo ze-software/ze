@@ -11,7 +11,10 @@
 package docconsistency
 
 import (
+	"bufio"
 	"context"
+	"errors"
+	"io"
 	"os"
 	"path"
 	"path/filepath"
@@ -466,6 +469,31 @@ func DesignHeader(text string) []DesignLink {
 		}
 	}
 	return links
+}
+
+// ReadDesignHeader answers DesignHeader of the text reader holds, reading only
+// as far as the header goes: its lines up to and including the first line
+// that is not a header line, or to the end of the text. DesignHeader stops at
+// that line, so the answer is the one the whole text gives, and a caller that
+// walks every file of a large tree reads each one's first lines alone. An
+// error is the reader's, never a header with no page.
+func ReadDesignHeader(reader io.Reader) ([]DesignLink, error) {
+	buffered := bufio.NewReader(reader)
+	var header strings.Builder
+	for {
+		line, err := buffered.ReadString('\n')
+		header.WriteString(line)
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			return nil, err
+		}
+		if !headerLine(strings.TrimRight(line, "\r\n")) {
+			break
+		}
+	}
+	return DesignHeader(header.String()), nil
 }
 
 // headerLine reports whether line belongs to a file's leading header: a blank

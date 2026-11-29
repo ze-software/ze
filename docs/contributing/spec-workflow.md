@@ -106,7 +106,7 @@ it on return.
 
 | Section | Where | What it holds |
 |---------|-------|---------------|
-| `## Design documents` | after `## Existing Mechanisms` | One row per design page the spec's declared subsystems owe, and one row per decision row on those pages. A decision row is cited by its page and a few words of the row, never copied whole. Columns: `Document`, `Section`, `Derived from`, `Binding statement`, `Verdict`, `How this design stands against it`. The verdict is `agrees`, `departs` or `silent` |
+| `## Design documents` | after `## Existing Mechanisms` | One row per design page the spec's declared subsystems owe, and one row per decision row on those pages. An `agrees` row cites a decision row by its page and a few words of the row, never copied whole; a `departs` row on a decision row quotes its Decision cell whole. Columns: `Document`, `Section`, `Derived from`, `Binding statement`, `Verdict`, `How this design stands against it`. The verdict is `agrees`, `departs` or `silent` |
 | `## Design presentation` | before `## Implementation Steps` | Five subsections, each with content: `### What changes`, `### Before and after`, `### Alternatives set aside`, `### Documents departed from` (it may state `none` when no row departs), `### Choices for Thomas` |
 
 `plan/templates/TEMPLATE.md` carries both sections, and `plan/templates/TEMPLATE-FIX.md` carries the compact form with both sections for narrow single-phase `plan/release/fixes/` work.
@@ -143,7 +143,13 @@ anchor ties to it, and each door that covers it; then every row of the
 `## Design decisions` section of each of those pages. That list is the whole
 reading the spec owes. A declared directory under which git tracks no source
 file yet, such as one the change creates, owes the doors that cover it and
-nothing more (`speccitation.SpecSubsystemSources`). A spec written before the section existed keeps its
+nothing more (`speccitation.SpecSubsystemSources`). A declared directory that
+names no directory of the checkout (absolute, climbing out of it, the root, or
+holding a blank), or one under which git tracks nothing and whose parent does
+not exist, is refused as a misspelling rather than derived as owing nothing;
+a new package under an existing directory is not. Every tracked page under a
+declared directory is one the spec modifies, so a design page among them is
+owed, and none of them may have a `silent` row. A spec written before the section existed keeps its
 `## Files to Modify` and `## Files to Create`, and gets the same answer as
 before: each bullet's files stand in for the expanded directories, and every
 door or page under `docs/` that its Files to Modify names is owed too, except
@@ -155,7 +161,9 @@ follow, each with its Status, as facts available to cite: none owes a row.
 
 <!-- source: internal/le/spec/design/judge.go -- documentsReads, judgedSections, adviceHarness -->
 Last, it lists every read the judge owes before any verdict: one line per door
-and per page and section the spec's `## Design documents` table names, with
+and per page and section the spec's `## Design documents` table names, then
+the `## Design decisions` section of each derived page that carries a decision
+row, whatever section the table's row on that page names, with
 the Read `offset` and `limit` that clear it, in the parts a large section
 needs. These are the lines the judge action prints when it refuses a section
 unread, in the same read tool's terms (`StartLine` and `EndLine` under
@@ -166,10 +174,16 @@ for a door; `table` is false while the spec has no `## Design documents`
 section, so an empty list is not read as nothing owed.
 
 A `## Subsystems changed` bullet names one directory: its first back-quoted
-path, with any trailing slash dropped, each directory counted once
-(`speccitation.SpecSubsystemDirs`).
+path, cleaned as git prints a path (`./x`, `x/` and `y/../x` all read `x`),
+each directory counted once (`speccitation.SpecSubsystemDirs`). From `design`
+on, the spec check refuses a bullet whose path list holds a second path, the
+template's placeholder `internal/...`, a file, and a path that names no
+directory of the checkout (`specmechanisms.Problem`).
 
-A file bullet of an older spec names every back-quoted path of its path list, the text before
+A file bullet of an older spec names every back-quoted path of its path list,
+and a table row under the same headings names the path list of its first
+cell, read the same way (`speccitation.FileSectionPaths`); a header or
+separator row names none. A path list is the text before
 its description, so a bullet listing two files separated by a comma owes the
 pages of both. The description starts at ` - `, ` -- ` or an em dash with a
 blank on each side, standing between two back-quoted spans outside every
@@ -181,7 +195,7 @@ no file either. A span with no slash after one with a slash is a file in the
 same directory, the way a bullet abbreviates its later files, and one with no
 path before it is a file at the checkout root. Both readers of the bullets,
 the source files and the modified pages, take the list this way
-(`speccitation.BulletPaths`).
+(`speccitation.BulletPaths`, through `speccitation.FileSectionPaths`).
 
 <!-- source: internal/le/spec/design/check.go -- checkSpec, missingRows, judgeRow, quoteProblems, silentProblems, presentationProblems, factCellProblems, contractProblems, unverifiedCitations -->
 <!-- source: internal/le/spec/design/answers.go -- answerCheck -->
@@ -196,6 +210,9 @@ and the presentation, and prints one line per problem with its fix:
   section the page does not hold;
 - an `agrees` or `departs` row whose Binding statement is empty or is not a
   verbatim span of the section it names (runs of blanks compare as one);
+- a `departs` row on `Design decisions` whose Binding statement does not hold
+  one decision row's Decision cell whole, since Thomas's approval of the
+  departure is matched to that row by it when the row later changes;
 - a `silent` row with no reason, on a page the spec modifies, or on a decision
   row;
 - a `Facts` row that is `departs` or `silent`, or whose Binding statement is
@@ -275,8 +292,13 @@ that every decision row on it has a verdict row in the table and that each
 citation (the page and a few words of the row) still names that row as the
 page writes it. A citation that names no row means the decision changed or no
 longer exists, and the judge refuses. A spec quotes a decision row in full only
-where its own argument needs the words, as a departure does under
-`### Documents departed from`.
+where its own argument needs the words, as a departure does: a `departs` row's
+Binding statement holds the row's Decision cell whole, because Thomas's
+approval records the departure by that statement and the gate that lets the
+decision row change later finds the approval only by it. The judge action
+refuses a judge that has not read the `## Design decisions` section of every
+derived page with a decision row, even when the table's row on that page names
+another section.
 
 ### Thomas approves
 
@@ -293,10 +315,12 @@ and prints the next step: the main session sets Status to `ready`.
 <!-- source: internal/le/spec/design/approval.go -- DesignDigest, withoutChoices -->
 The record binds the design digest: the SHA-256 of four sections, in order,
 `## Task`, `## Acceptance Criteria`, `## Design documents`, and
-`## Design presentation` without `### Choices for Thomas`. Recording his
+`## Design presentation` without `### Choices for Thomas`, then, when the
+spec carries it, `## Subsystems changed`. A spec without that section
+digests as the four sections alone, so no earlier approval goes stale. Recording his
 answers in the Choices subsection, moving the Status and implementation
-bookkeeping leave the approval current. A change of scope, criteria, verdicts
-or presentation makes it stale, and the design goes back to the judge and to
+bookkeeping leave the approval current. A change of scope, criteria, declared subsystems,
+verdicts or presentation makes it stale, and the design goes back to the judge and to
 him, except for the one kind of change the next section carries his approval
 over.
 
@@ -321,7 +345,7 @@ only when all of this holds:
 
 | Part of the design | What may change |
 |--------------------|-----------------|
-| `## Task`, `## Acceptance Criteria`, `## Design presentation` without `### Choices for Thomas` | Nothing: each is compared as the digest reads it |
+| `## Task`, `## Acceptance Criteria`, `## Design presentation` without `### Choices for Thomas`, `## Subsystems changed` | Nothing: each is compared as the digest reads it |
 | `## Design documents` outside its table rows | Nothing |
 | A row of the approved table | It stays as approved, or only its Binding statement changes, the row is not `departs`, the section it names no longer holds the approved quote and holds the new one: a rename on the page. A row removed, or changed in any other cell, is refused |
 | A row the table gained | Its Section is `Design decisions`, its verdict is `agrees` or `silent`, and its page is one `./le spec design documents` derives for the spec. Which decision row of the page it cites is the judge's to check. Any other added row is refused, a `departs` row included |
