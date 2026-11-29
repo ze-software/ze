@@ -13,6 +13,8 @@ import (
 	"time"
 
 	bgpevents "github.com/ze-software/ze/internal/core/bgp/events"
+	"github.com/ze-software/ze/internal/core/textbuf"
+	"github.com/ze-software/ze/pkg/plugin/rpc"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
@@ -409,49 +411,77 @@ func as112DotPKI02(ctx context.Context, plugin *sdk.Plugin) error {
 	return nil
 }
 
-func checkAS112Health02(status string, raw json.RawMessage, dispatchErr error, command, target string) (bool, error) {
-	if status == statusError {
-		reason := text02(raw)
-		if dispatchErr != nil {
-			reason = dispatchErr.Error()
-		}
-		if !strings.Contains(reason, target) {
-			return false, fmt.Errorf("%s: failed without naming target %q: %q", command, target, reason)
-		}
-		return false, nil
-	}
-	if dispatchErr != nil {
-		return false, fmt.Errorf("%s: %w", command, dispatchErr)
-	}
-	if status != statusDone {
-		return false, fmt.Errorf("%s: unexpected status=%s", command, status)
-	}
-	data, err := map02(raw)
-	if err != nil {
+func checkAS112Health02(result sdk.DispatchResult, dispatchErr error, target string) (bool, error) {
+	// The external plugin receives the health document even when the DNS
+	// probe fails. Only the completed terminator can establish that outcome.
+	metadata := result.RecordAnswer
+	if err := metadata.Validate(result.Status); err != nil {
 		return false, err
 	}
-	if data["healthy"] != true {
-		return false, fmt.Errorf("%s: a done answer must carry healthy=true, got %v", command, data)
+	if dispatchErr != nil && dispatchErr.Error() != metadata.Message {
+		return false, fmt.Errorf("dispatch failed without a matching command terminator: %.240w", dispatchErr)
 	}
-	if data["target"] != target {
-		return false, fmt.Errorf("%s: expected target=%q in response, got %v", command, target, data)
+	if metadata.Count != 1 {
+		return false, fmt.Errorf("got %d health documents, want one", metadata.Count)
 	}
-	return true, nil
+	if metadata.Faults != 0 {
+		return false, fmt.Errorf("health response has %d record faults", metadata.Faults)
+	}
+	if metadata.Warning {
+		return false, errors.New("health response has a warning terminator")
+	}
+	if len(result.Warnings) != 0 {
+		return false, fmt.Errorf("health response has %d warnings", len(result.Warnings))
+	}
+	var data struct {
+		Healthy *bool  `json:"healthy"`
+		Target  string `json:"target"`
+	}
+	if err := json.Unmarshal(result.Data, &data); err != nil {
+		return false, fmt.Errorf("decoding the health document: %w", err)
+	}
+	if data.Healthy == nil {
+		return false, errors.New("health document has no boolean health result")
+	}
+	if data.Target != target {
+		return false, fmt.Errorf("health document names %.120q, want %q", data.Target, target)
+	}
+	if *data.Healthy {
+		if result.Status != rpc.VerdictDone {
+			return false, fmt.Errorf("healthy probe returned status %.80q, terminator %.240q", result.Status, metadata.Message)
+		}
+		if dispatchErr != nil {
+			return false, fmt.Errorf("healthy probe returned a dispatch error: %.240w", dispatchErr)
+		}
+		return true, nil
+	}
+	reason := "as112 healthcheck: " + target + " did not answer 10.in-addr.arpa. SOA"
+	if result.Status != rpc.VerdictAborted {
+		return false, fmt.Errorf("failed probe returned status %.80q, want aborted", result.Status)
+	}
+	if metadata.Message != reason {
+		return false, fmt.Errorf("failed probe reported %.240q, want %q", metadata.Message, reason)
+	}
+	if dispatchErr == nil {
+		return false, errors.New("failed probe returned no dispatch error")
+	}
+	return false, nil
 }
 
 func as112Health02(ctx context.Context, plugin *sdk.Plugin) error {
-	const target = "127.0.0.1:53"
-	for _, command := range []string{"request as112 healthcheck", "request as112 healthcheck target 127.0.0.1"} {
-		status, raw, dispatchErr := command02(ctx, plugin, command)
-		healthy, err := checkAS112Health02(status, raw, dispatchErr, command, target)
+	const command = "request as112 healthcheck"
+	for _, probe := range []struct{ command, target string }{
+		{command, addrLoopback + ":53"},
+		{command + " target " + addrLoopbackSecond, addrLoopbackSecond + ":53"},
+	} {
+		result, dispatchErr := plugin.DispatchCommandResult(ctx, probe.command)
+		healthy, err := checkAS112Health02(result, dispatchErr, probe.target)
 		if err != nil {
-			return err
+			return fmt.Errorf("%s: %w", probe.command, err)
 		}
-		if command == "request as112 healthcheck" {
-			fmt.Fprintf(os.Stderr, "OK: request as112 healthcheck dispatched, healthy=%t\n", healthy)
-		} else {
-			fmt.Fprintf(os.Stderr, "OK: request as112 healthcheck target 127.0.0.1 dispatched, target=%s\n", target)
-		}
+		var line textbuf.Buffer
+		line.Str("OK: ").Str(probe.command).Str(" dispatched, target=").Str(probe.target).Str(" healthy=").Bool(healthy).Byte('\n')
+		_, _ = os.Stderr.Write(line.Bytes())
 	}
 	if !eorSent02(ctx, plugin, "peer1", 1, 40) {
 		return fmt.Errorf("peer1 initial-sync EOR never reached the wire")

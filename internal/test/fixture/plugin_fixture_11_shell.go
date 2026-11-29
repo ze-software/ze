@@ -93,11 +93,16 @@ func commandPartialFaultDriver(ctx context.Context, _ []string) error {
 		return err
 	}
 	defer driver.close() //nolint:errcheck // fixture teardown
-	driver.waitForCommand("show test records fault")
+	if !driver.waitForCommand("show test records fault") {
+		return errors.New("show test records fault did not enter the registry")
+	}
 
 	code, answer, stderr, err := runCaptured(ctx, driver.cliEnv, "", "ze", "cli", "-c", "show test records fault | raw")
-	if err != nil || code != 0 {
-		return fmt.Errorf("the walk with a refused row lost the whole answer: %w %s%s\n%s", err, answer, stderr, driver.log())
+	if err != nil {
+		return fmt.Errorf("running the walk with a refused row: %w", err)
+	}
+	if code != 1 {
+		return fmt.Errorf("the walk with a refused row exited %d, want 1 (stdout %d bytes, stderr %.240s)", code, len(answer), stderr)
 	}
 	path := filepath.Join(driver.directory, "fault.json")
 	if err := os.WriteFile(path, []byte(answer), 0o600); err != nil {

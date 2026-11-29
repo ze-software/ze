@@ -11,7 +11,7 @@
 | Components | internal/plugins/memlock, internal/plugins/systemd/unit.go |
 | Real-path tests | test/parse/show-plugin-list-memlock.ci |
 | Docs | docs/guide/plugins.md, docs/guide/status.md |
-| Doc review | 2026-11-28: `setupOutcome` reports the executable lock outcome. The doctor checks RLIMIT_MEMLOCK, and `buildUnitFile` emits `LimitMEMLOCK=infinity`, as the plugin guide describes. |
+| Doc review | 2026-11-29: The plugin and status guides describe the result from `setupOutcome`. The doctor compares the executable size with RLIMIT_MEMLOCK, and the generated unit sets `LimitMEMLOCK=infinity`. |
 | Defect review | 2026-10-07: no journal row or immediate spec names internal/plugins/memlock |
 | Extra criteria | supported: show plugin list reports memlock succeeded under a lifted RLIMIT_MEMLOCK = test/plugin/memlock-succeeded.ci |
 

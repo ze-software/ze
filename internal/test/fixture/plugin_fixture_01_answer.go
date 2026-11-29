@@ -549,12 +549,19 @@ func plugin01AnswerPayloadUnchanged(ctx context.Context, args []string) error {
 		return errors.New("record plugin command did not enter the registry")
 	}
 	collapsed, stderr, err := runtime.CLI(ctx, "show test records fault | raw", nil)
-	if err != nil {
-		return fmt.Errorf("the collapsed answer did not reach the operator: %w: %s", err, stderr)
+	if err == nil {
+		return errors.New("the walk with a refused row exited 0, want 1")
+	}
+	exit, ok := errors.AsType[*exec.ExitError](err)
+	if !ok {
+		return fmt.Errorf("starting the walk with a refused row: %w", err)
+	}
+	if exit.ExitCode() != 1 {
+		return fmt.Errorf("the walk with a refused row exited %d, want 1 (stdout %d bytes, stderr %.240s)", exit.ExitCode(), len(collapsed), stderr)
 	}
 	streamed, stderr, err := runtime.CLI(ctx, "show test records walk | raw", nil)
 	if err != nil {
-		return fmt.Errorf("the streamed answer did not reach the operator: %w: %s", err, stderr)
+		return fmt.Errorf("the streamed answer did not reach the operator: %w: %.240s", err, stderr)
 	}
 	collapsedPath := runtime.path("collapsed.json")
 	streamedPath := runtime.path("streamed.json")
