@@ -117,14 +117,14 @@ Verified against HEAD on 2026-11-26.
 | `blackholecfg.Parse`, `rpki` `parsePeerActions` | Each re-parses and re-renders the IP address on its own to work around `PeerKey` returning raw text |
 | `filter_community` `newBlackholeAgreements`, `lookup` | Reads `key.Template` and re-parses `key.ID` via `netip.ParseAddr`; `lookup` probes `byTemplate` with a non-template literal `PeerConfigKey{ID: dest.Name}` which always misses |
 | `role/config.go` (`extractPeerRoleConfigs`, `configuredPeerKeys`, `extractRoleCapabilities`) | Stores raw `PeerRemoteIP` text in `configs`, `nameToIP`, `configuredPeerKeys`, and `CapabilityDecl.Peers`; runtime readers (`getFilterConfig`, `PeerSelectors`) pass canonical `netip.Addr.String()`, so non-canonical IPv6 spellings (such as `2001:0DB8::1`) silently miss role policy and omit Role capability 9 on OPEN |
-| `rib/rib_flowspec_redirect.go`, `rib/rib_blackhole.go`, `cmd/announce/blackhole_agreement.go` | Key and query maps via `configjson.KeyFor` and `configjson.LookupPeerConfig`; `rib_flowspec_redirect.go` stores raw `PeerKey` spellings while `flowSpecRedirectChecked` passes canonical `addr.String()`, so non-canonical IPv6 spellings miss there too |
+| `rib/rib_flowspec_redirect.go`, `rib/rib_blackhole.go`, `internal/component/bgp/plugins/cmd/announce/blackhole_agreement.go` | Key and query maps via `configjson.KeyFor` and `configjson.LookupPeerConfig`; `rib_flowspec_redirect.go` stores raw `PeerKey` spellings while `flowSpecRedirectChecked` passes canonical `addr.String()`, so non-canonical IPv6 spellings miss there too |
 
 **Behavior to preserve:**
 - Forwarded UPDATE bytes and the zero-copy same-context forward path (zero per-destination heap allocation from the forward key).
 - Native hex source-down withdrawal commands (`update hex nlri <family> [addpath] del <hex>`) produced by `nativeInventory` and `sendDepartureBatch`, plus text `nlriDelCmd` compatibility where tested on non-wire entries.
 - Dynamic group template isolation: a group template key stays disjoint from a peer of the same name (`PeerConfigKey` template namespace).
 - `show bgp rpki status` JSON output naming each `"peer"` (canonical address) and `"group"` (template name), and `role`'s `CapabilityDecl.Peers` wire format (canonical address string or `group:<name>`).
-- `rib_blackhole_config.go`, `rib_blackhole.go`, `rib_flowspec_redirect.go`, `rpki.go`, `rpki/blackhole.go`, and `cmd/announce/blackhole_agreement.go` callers continue working through `configjson.KeyFor` and `configjson.LookupPeerConfig`.
+- `rib_blackhole_config.go`, `rib_blackhole.go`, `rib_flowspec_redirect.go`, `rpki.go`, `rpki/blackhole.go`, and `internal/component/bgp/plugins/cmd/announce/blackhole_agreement.go` callers continue working through `configjson.KeyFor` and `configjson.LookupPeerConfig`.
 
 **Behavior to change:**
 - Move the route reflector route identity key into `internal/component/bgp/plugins/rr/routekey/` with unexported fields (`family`, `addPath`, `pathID`, registered key) and constructor `routekey.New(fam, addPath, pathID, raw, withdraw)` backed by `nlrisplit.GetPrefixKey`, change `withdrawalKey.route` and `ownerRouteKey.route` from `string` to `routekey.Key` (retaining numeric `owner` and `connection` on `withdrawalKey`), and delete the four superseded legacy walks (`walkUnicastNLRIs`, `walkNLRIsAllocating`, `walkVPNNLRIs`, `updateWithdrawalMapText`) and dead `textRouteKey`.
@@ -490,7 +490,7 @@ none
 ## Design Insights
 
 - At HEAD (2026-11-26), `bgp-rr`'s live wire, text, and stored-replay paths already converged onto `nativeInventory` (`stored_membership.go`), which calls `nlrisplit.GetPrefixKey` and emits native hex departures. What remains in `bgp-rr` is compiler enforcement via `rr/routekey`, deletion of the four superseded legacy walks (`walkUnicastNLRIs`, `walkNLRIsAllocating`, `walkVPNNLRIs`, `updateWithdrawalMapText`) and `textRouteKey`, and end-to-end EVPN/multicast ADD-PATH proof.
-- `rib/rib_flowspec_redirect.go` and `cmd/announce/blackhole_agreement.go` joined `configjson.KeyFor`/`LookupPeerConfig` since 2026-11-14 and automatically gain canonical IPv6 matching once `configjson.PeerKey` and `LookupPeerConfig` canonicalize.
+- `rib/rib_flowspec_redirect.go` and `internal/component/bgp/plugins/cmd/announce/blackhole_agreement.go` joined `configjson.KeyFor`/`LookupPeerConfig` since 2026-11-14 and automatically gain canonical IPv6 matching once `configjson.PeerKey` and `LookupPeerConfig` canonicalize.
 
 ## Owned journal rows
 
