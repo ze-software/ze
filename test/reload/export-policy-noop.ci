@@ -1,0 +1,246 @@
+# QUESTION: Does a reload that rebuilds an unchanged in-process export chain leave
+# the destination's session and its advertisements as they were?
+# A unit test cannot decide it: only the live daemon reloads the whole bgp tree,
+# rebuilds every peer's chain from it and compares the result against the
+# running settings (peerSettingsEqual, Policy.SameDecisions), with real sessions
+# whose restart or re-send would show on the wire.
+#
+# Test: B's export chain runs the in-process match ALLOW (prefix-list
+#       ALLOW-LIST, 10.0.0.0/8 le 24 accept). The reload edits only peer A's
+#       description, so the bgp reload rebuilds B's chain from an identical
+#       config. B keeps its session (one TCP connection, no restart line), no
+#       route sent before the reload reaches B again, and routes sent after it
+#       are still advertised under the retained chain.
+# Topology (bgp-rs, ze AS 65000): A 127.0.0.1 AS 65001 sources the routes;
+#          B 127.0.0.2 AS 65002 receives them through ALLOW.
+# Stages (the live-stages fixture orders them, the reload waits until processed):
+# 1. A sends U1 (10.0.0.0/24). B receives it (seq=1, with its End-of-RIB, in
+#    no promised order: docs/architecture/behavior/peer-lifecycle.md, "What
+#    the End-of-RIB marker orders, and what it does not").
+# 2. reload config2: peer A's description is the ONLY difference.
+# 3. A route to A fences A's next UPDATE behind the processed reload; A sends
+#    U2 (10.0.1.0/24). B receives exactly U2.
+# 4. A second route to A fences U3 (10.0.2.0/24) behind B's receipt of U2; B
+#    receives exactly U3. B reads in order, so every UPDATE sent to B between
+#    the reload and U3 is one B asserts on: a re-send of U1, alone or packed
+#    with U2 or U3, changes the seq=2 or seq=3 frame.
+# What this does NOT see: the export watermark itself. A raised watermark sends
+# nothing on its own (it only makes a later stale pass re-judge), so no frame
+# shows it; TestNoOpReloadKeepsExportWatermark (reactor/policy_reload_test.go)
+# asserts it. A re-send reaching B after U3 is not caught either (the reason
+# is in test/reload/bgp-filter-export-reload-next-update-only.ci, NOT CAUGHT).
+# Frames at B (transparent RS-client, next-hop:unchanged) equal A's sends:
+# ORIGIN IGP, AS_PATH [65001], NEXT_HOP 1.1.1.1, one NLRI.
+#
+# VALIDATES: spec-bgp-refresh-reapplies-export-policy AC-9 end to end (user
+#            story 2): the no-op reload keeps the session and the wire, and
+#            later routes pass the retained in-process chain.
+# PREVENTS: a rebuilt but unchanged in-process evaluator read as a policy
+#           change, which restarts B or re-sends its routes.
+#
+# U1: ORIGIN IGP, AS_PATH [65001], NEXT_HOP 1.1.1.1, NLRI 10.0.0.0/24
+# U2: U1 with NLRI 10.0.1.0/24
+# U3: U1 with NLRI 10.0.2.0/24
+option=timeout:value=60s
+
+stdin=peer:terminator=EOF_PEER
+option=tcp_connections:value=1
+option=timeout:value=50s
+option=linger:value=true
+option=asn:value=65001
+action=send:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010040020602010000FDE940030401010101180A0000
+expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
+expect=bgp:conn=1:seq=2:announced=18C0A801
+action=send:conn=1:seq=2:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010040020602010000FDE940030401010101180A0001
+expect=bgp:conn=1:seq=3:announced=18C0A802
+action=send:conn=1:seq=3:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010040020602010000FDE940030401010101180A0002
+EOF_PEER
+
+stdin=destb:terminator=EOF_DESTB
+option=tcp_connections:value=1
+option=timeout:value=50s
+option=linger:value=true
+option=asn:value=65002
+expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
+expect=bgp:conn=1:seq=1:announced=180A0000
+action=rewrite:conn=1:seq=1:source=marker.txt:dest=b-first
+expect=bgp:conn=1:seq=2:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010040020602010000FDE940030401010101180A0001
+action=rewrite:conn=1:seq=2:source=marker.txt:dest=b-second
+expect=bgp:conn=1:seq=3:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010040020602010000FDE940030401010101180A0002
+action=rewrite:conn=1:seq=3:source=marker.txt:dest=b-third
+EOF_DESTB
+
+tmpfs=marker.txt:terminator=EOF_MARKER
+marker
+EOF_MARKER
+
+tmpfs=stages.script:terminator=EOF_SCRIPT
+await-file b-first
+reload config2.conf
+has show bgp peer 127.0.0.1 detail => "eor-sent":1,
+route 127.0.0.1 update text nhop 10.0.0.1 nlri add 192.168.1.0/24
+await-file b-second
+route 127.0.0.1 update text nhop 10.0.0.1 nlri add 192.168.2.0/24
+await-file b-third
+say EXPORT-NOOP: the unchanged chain kept B's session and re-sent nothing
+EOF_SCRIPT
+
+# Startup.
+stdin=ze-bgp:terminator=EOF_CONF
+bus {
+	endpoint adj-rib-in {
+		internal bgp-adj-rib-in;
+	}
+	endpoint rs {
+		internal bgp-rs;
+	}
+	endpoint stages {
+		external {
+			run "le test fixture reload/live-stages stages.script";
+		}
+		encoding json;
+	}
+}
+policy {
+	prefix-list ALLOW-LIST {
+		entry 10.0.0.0/8 {
+			le 24
+			action accept
+		}
+	}
+	match ALLOW {
+		prefix-list ALLOW-LIST
+	}
+}
+bgp {
+	# RFC 8212: an EBGP direction with no policy is refused; this test exchanges routes.
+	filter {
+		import { final accept; }
+	}
+	peer peer-a {
+		description "source before the reload"
+		connection {
+			remote { ip 127.0.0.1; }
+			local { ip 127.0.0.1; accept false; }
+		}
+		session {
+			asn { local 65000; remote 65001; }
+			rs-client true;
+			router-id 1.2.3.4
+			family {
+				ipv4/unicast { prefix { maximum 10000; } }
+			}
+			capability { graceful-restart disable; }
+		}
+		filter {
+			export { final accept; }
+		}
+	}
+	peer peer-b {
+		connection {
+			remote { ip 127.0.0.2; }
+			local { ip 127.0.0.2; accept false; }
+		}
+		session {
+			asn { local 65000; remote 65002; }
+			rs-client true;
+			router-id 1.2.3.4
+			family {
+				ipv4/unicast { prefix { maximum 10000; } }
+			}
+			capability { graceful-restart disable; }
+		}
+		filter {
+			export {
+				filters [ ALLOW next-hop:unchanged ]
+				final accept
+			}
+		}
+	}
+}
+EOF_CONF
+
+# The reload: peer A's description is the ONLY difference.
+tmpfs=config2.conf:terminator=EOF_CONF2
+bus {
+	endpoint adj-rib-in {
+		internal bgp-adj-rib-in;
+	}
+	endpoint rs {
+		internal bgp-rs;
+	}
+	endpoint stages {
+		external {
+			run "le test fixture reload/live-stages stages.script";
+		}
+		encoding json;
+	}
+}
+policy {
+	prefix-list ALLOW-LIST {
+		entry 10.0.0.0/8 {
+			le 24
+			action accept
+		}
+	}
+	match ALLOW {
+		prefix-list ALLOW-LIST
+	}
+}
+bgp {
+	# RFC 8212: an EBGP direction with no policy is refused; this test exchanges routes.
+	filter {
+		import { final accept; }
+	}
+	peer peer-a {
+		description "source after the reload"
+		connection {
+			remote { ip 127.0.0.1; }
+			local { ip 127.0.0.1; accept false; }
+		}
+		session {
+			asn { local 65000; remote 65001; }
+			rs-client true;
+			router-id 1.2.3.4
+			family {
+				ipv4/unicast { prefix { maximum 10000; } }
+			}
+			capability { graceful-restart disable; }
+		}
+		filter {
+			export { final accept; }
+		}
+	}
+	peer peer-b {
+		connection {
+			remote { ip 127.0.0.2; }
+			local { ip 127.0.0.2; accept false; }
+		}
+		session {
+			asn { local 65000; remote 65002; }
+			rs-client true;
+			router-id 1.2.3.4
+			family {
+				ipv4/unicast { prefix { maximum 10000; } }
+			}
+			capability { graceful-restart disable; }
+		}
+		filter {
+			export {
+				filters [ ALLOW next-hop:unchanged ]
+				final accept
+			}
+		}
+	}
+}
+EOF_CONF2
+
+cmd=background:seq=1:exec=le test peer --port $PORT:stdin=peer
+cmd=background:seq=2:exec=le test peer --bind 127.0.0.2 --port $PORT:stdin=destb
+cmd=foreground:seq=3:exec=ze -:stdin=ze-bgp:timeout=60s
+expect=exit:code=0
+expect=stderr:contains=EXPORT-NOOP: the unchanged chain kept B's session and re-sent nothing
+reject=stderr:pattern=panic recovered
+reject=stderr:pattern=fatal error
+reject=stderr:pattern=LIVE-STAGES line
+reject=stderr:pattern=peer restart required
