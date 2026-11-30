@@ -57,7 +57,7 @@ resolves a plugin's value are child 1's:
 `plan/post-release/features/spec-doctor-reports-failed-plugin-startup-1-mandatory-value-holds-boot.md`.
 This child writes the values into the plugins and adds the check. The
 `| implied` display is child 2's:
-`plan/release/fixes/spec-doctor-reports-failed-plugin-startup-2-mandatory-implied-display.md`.
+`plan/post-release/features/spec-doctor-reports-failed-plugin-startup-2-mandatory-implied-display.md`.
 
 ## Required Reading
 

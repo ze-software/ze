@@ -4,7 +4,7 @@
 |-------|-------|
 | Status | design |
 | Scope | config |
-| Priority | P1 |
+| Priority | P3 |
 | Subsystem | daemon |
 | Release reason | The owner ruling of 2026-11-29 makes every plugin mandatory by a default the plugin registers, and an operator who cannot see that default cannot know which line to write to change it. Nothing Ze does on an operator's behalf may be hidden, so the registered entries must be shown by the one display option that shows every implied item. |
 | RFC gaps | - |

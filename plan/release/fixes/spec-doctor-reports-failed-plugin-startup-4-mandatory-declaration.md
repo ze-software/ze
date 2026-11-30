@@ -45,7 +45,7 @@ siblings' work, and each waits on this child:
 - `plan/post-release/features/spec-doctor-reports-failed-plugin-startup-1-mandatory-value-holds-boot.md`
   resolves a plugin's value (the written entry, else the declared default) and
   lets it decide a start failure.
-- `plan/release/fixes/spec-doctor-reports-failed-plugin-startup-2-mandatory-implied-display.md`
+- `plan/post-release/features/spec-doctor-reports-failed-plugin-startup-2-mandatory-implied-display.md`
   shows the declared defaults under `| implied`.
 - `plan/release/fixes/spec-doctor-reports-failed-plugin-startup-3-essential-service-warning.md`
   writes the essential service into each plugin of the ruling's services and

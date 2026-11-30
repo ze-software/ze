@@ -64,7 +64,7 @@ boot").
 
 The other two parts of the ruling are the sibling children: the `| implied`
 display of the section (requirement 7, its last sentence) is
-`plan/release/fixes/spec-doctor-reports-failed-plugin-startup-2-mandatory-implied-display.md`,
+`plan/post-release/features/spec-doctor-reports-failed-plugin-startup-2-mandatory-implied-display.md`,
 and the essential-service declarations with their `ze doctor` warning
 (requirement 12) are
 `plan/release/fixes/spec-doctor-reports-failed-plugin-startup-3-essential-service-warning.md`.
