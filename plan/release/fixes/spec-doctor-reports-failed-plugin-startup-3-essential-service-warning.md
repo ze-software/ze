@@ -9,7 +9,7 @@
 | Release reason | The operator may let ze start without any plugin, the firewall included. A router that can come up without its firewall, its routing or its route filters because of one config line must say so every time the operator asks what is wrong, or the line is forgotten until the day the plugin fails. |
 | RFC gaps | - |
 | Depends | spec-doctor-reports-failed-plugin-startup-4-mandatory-declaration, spec-doctor-reports-failed-plugin-startup-1-mandatory-value-holds-boot |
-| Phase | Child 3 of the set `plan/release/fixes/spec-doctor-reports-failed-plugin-startup.md`, split on 2026-11-30 from the design of commit 7114ff7df0. Design written from requirement 12 of the ruling of 2026-11-29. `./le spec design check` (2026-11-30) leaves one line, that no judge has judged the design. Owed next: the `ze-design-judge` pass, which reads the 140 `silent` rows written without a read of their pages; then the presentation to Thomas with choice C-6, whose options (b) and (c) add Subsystems rows and their derived pages. Implementation waits on child 4 (the two declaration fields and their comparison) and child 1 (the resolver); on 2026-11-30 the text that gave child 1 the fields was repointed to child 4 |
+| Phase | Child 3 of the set `plan/release/fixes/spec-doctor-reports-failed-plugin-startup.md`, split on 2026-11-30 from the design of commit 7114ff7df0. Design written from requirement 12 of the ruling of 2026-11-29. On 2026-11-30 the seven items the judge refused (digest e29dd0e92b5c) were fixed: `ai/rules/plugins.md` and `plugin-relationships.md` rows read and given verdicts; the check's population is every registration and every written endpoint, through child 1's resolver; AC-18 covers an endpoint written `no` only; the fix is `set plugin mandatory <name> yes`; `policy` declares `route-filter` (Subsystems gains `internal/component/policy`, whose one derived page, `docs/guide/bgp-policy.md`, was read whole); `irr`, `kernel`, `routing-table` and `policy-routes` join C-6; A-2 decided. `./le spec design check` then leaves one line, that no judge has judged this text. Owed next: a new `ze-design-judge` pass, which still reads the `silent` rows of the earlier text that were written without a read of their pages; then the presentation to Thomas with choice C-6, whose options (b) and (c) add Subsystems rows and their derived pages. Child 4's AC-22 lists the words child 3 writes; `route-filter` joins them (any well-formed word is accepted there). Implementation waits on child 4 (the two declaration fields and their comparison) and child 1 (the resolver); on 2026-11-30 the text that gave child 1 the fields was repointed to child 4 |
 | Handoff | - |
 | Updated | 2026-11-30 |
 
@@ -27,12 +27,17 @@ and while a plugin of an essential service is set to `no`, `ze doctor` warns.
    those of requirements 1, 4 and 5: the interfaces, the firewall, the FIB,
    the RIB, the IGPs (OSPF, IS-IS), BGP, static routes and every BGP filter
    (every `filter_*` plugin under `internal/component/bgp/plugins/`,
-   `filter_modify` and `filter_irr` included).
+   `filter_modify` and `filter_irr` included, and the `policy` plugin, which
+   runs the Loc-RIB evaluators of the prefix, modify and family filters:
+   Key Design Decisions, "The policy plugin declares an essential service").
 2. A config-phase `ze doctor` check reports one warning, under the new code
    `doctor-plugin-essential-not-mandatory`, for each plugin that declares an
-   essential service and whose value under `plugin > mandatory` is `no`. The
-   warning says in plain words which plugin, which service, that the router
-   may come up without it, and the exact config line that restores it
+   essential service and whose value under `plugin > mandatory`, as child 1's
+   one resolver answers it, is `no`: a written `no`, or a declared default of
+   `no` with nothing written, for a compiled-in plugin and for an external
+   endpoint alike. The warning says in plain words which plugin, which
+   service, that the router may come up without it, and the exact command
+   that restores it, `set plugin mandatory <name> yes`
    (`ai/rules/user-facing-errors.md`).
 3. The warning is the same with and without a running daemon, and it is gone
    once the value is `yes` again.
@@ -191,7 +196,7 @@ directory, without a read of the page, so the judge reads each one.
 | `docs/guide/configuration.md` | Syntax Rules | `internal/component/iface` | - | silent | Untouched here: the syntax of the `plugin` section is child 1's |
 | `docs/features/ai-first.md` | Shared Registrations | `internal/component/plugin/doctor` | - | silent | Untouched: the package gains one more `post-config` check, registered as its siblings are |
 | `docs/architecture/static-routes.md` | A main-table route reaches the FIB through the Loc-RIB | `internal/component/plugin/doctor` | - | silent | Untouched: the package gains one more `post-config` check; the static plugin gains one declared value |
-| `ai/rules/plugins.md` | Directives | `internal/plugins/static` | - | silent | Untouched: only a registration's declared value changes under this directory |
+| `ai/rules/plugins.md` | Directives | `internal/plugins/static` | "A text a plugin declares that reaches an operator MUST be bounded, and MUST be refused when it carries a control character its shape does not allow." | agrees | The warning prints the essential-service word a plugin declares, so that word is a declared text an operator sees. Child 4's AC-22 bounds it and refuses any other at Stage 1 (`rpc.DecodeDeclaration`, before the declaration is stored) and at `registry.Register`: lower-case letters, digits and hyphens, starting with a letter, at most 32 characters, so no control character can reach the message. This child prints the word only inside a fixed sentence (A-2) and adds no second declared text. The directive's other points (YANG for every RPC, a pure declaration, a runtime check answered by the plugin) are kept: no RPC is added, the declaration stays a value, and the check is a config-phase check of the infrastructure |
 | `docs/architecture/api/birdwatcher-compat.md` | Status of this document | `internal/component/bgp/plugins/rib` | - | silent | Untouched: only a registration's declared value changes under this directory |
 | `docs/architecture/api/ipc_protocol.md` | Overview | `internal/component/sysrib` | - | silent | Untouched: only a registration's declared value changes under this directory |
 | `docs/architecture/api/json-format.md` | Overview | `internal/component/bgp/plugins/filter_community` | - | silent | Untouched: only a registration's declared value changes under this directory |
@@ -288,7 +293,7 @@ directory, without a read of the page, so the judge reads each one.
 | `docs/architecture/ospf/README.md` | Base engine | `internal/plugins/ospf/lsdb` | - | silent | Untouched: only a registration's declared value changes under this directory |
 | `docs/architecture/overview.md` | 1. What is Ze? | `internal/plugins/ospf` | - | silent | Untouched: only a registration's declared value changes under this directory |
 | `docs/architecture/perf-round-3.md` | 1. Lock-Free EBGP Variant Cache Hits (deleted 2026-08-17) | `internal/component/bgp/plugins/rib` | - | silent | Untouched: only a registration's declared value changes under this directory |
-| `docs/architecture/plugin/plugin-relationships.md` | 1. System Plugins | `internal/component/iface` | - | silent | Untouched: only a registration's declared value changes under this directory |
+| `docs/architecture/plugin/plugin-relationships.md` | 1. System Plugins | `internal/component/iface`; this spec changes the page | "These are top-level plugins that own config roots and manage OS or routing resources." | agrees | The section lists each system plugin's registration fields in a Field and Value table, and this child adds a field to four of them: `bgp`, `interface`, `rib` and `fib-kernel` each gain an `Essential service` row with the declared word (`bgp`, `interfaces`, `rib`, `fib`), planned under AC-19. Its other tables (`fib-p4`, `fib-dummy`, `iface-dhcp`, `iface-netlink`) gain nothing: those plugins declare no service unless C-6 adds them, and then their row is added in the same phase. Section 2's tables of BGP sub-plugins carry no registration field table, so they gain nothing |
 | `docs/architecture/plugin/rib-storage-design.md` | Overview | `internal/component/bgp/plugins/rib` | - | silent | Untouched: only a registration's declared value changes under this directory |
 | `docs/architecture/policyroute/policy-routing.md` | Decisions | `internal/component/firewall` | - | silent | Untouched: only a registration's declared value changes under this directory |
 | `docs/architecture/pool-architecture.md` | TL;DR (Read This First) | `internal/component/bgp/plugins/rib` | - | silent | Untouched: only a registration's declared value changes under this directory |
@@ -325,6 +330,7 @@ directory, without a read of the page, so the judge reads each one.
 | `docs/guide/pppoe.md` | Architecture | `internal/component/iface/cmd` | - | silent | Untouched: only a registration's declared value changes under this directory |
 | `docs/guide/redistribution.md` | Route Filters | `internal/plugins/ospf` | - | silent | Untouched: only a registration's declared value changes under this directory |
 | `docs/guide/route-policy.md` | The shared `policy` root | `internal/component/sysrib` | - | silent | Untouched: only a registration's declared value changes under this directory |
+| `docs/guide/bgp-policy.md` | Policy model | `internal/component/policy` | - | silent | Every section read (Policy model through Related guides): the page describes the `policy` root and the BGP chains that name its instances, filter outcomes, the shipped filter types, communities, redistribution and how to verify a policy. It says nothing of a plugin's `mandatory` value or of what happens when the `policy` plugin fails at start, and its `ze doctor` findings (`doctor-bgp-atomic-aggregate-policy`, `doctor-bgp-learned-export-no-policy`) are other checks this child leaves unchanged. Only the `policy` registration gains a declared word, which no sentence of the page describes |
 | `docs/guide/static-routes.md` | Configuration | `internal/plugins/static` | - | silent | Untouched: only a registration's declared value changes under this directory |
 | `docs/plugin-development/metrics.md` | Implementation Pattern | `internal/component/sysrib` | - | silent | Untouched: only a registration's declared value changes under this directory |
 
@@ -337,10 +343,10 @@ directory, without a read of the page, so the judge reads each one.
 
 ### Transformation Path
 1. The doctor runner reaches the `post-config` phase with the parsed tree and calls the check.
-2. The check collects the plugins to judge: every name the section writes, and every external endpoint the config writes (its declared default may be `no` with nothing written, child 1 AC-9).
-3. For each, it asks the resolver of child 1 for the value. A value of `yes` ends the judgement of that plugin.
+2. The check collects every plugin whose value can be `no`: every compiled-in registration (a registration may declare the default `no` with nothing written, child 4 AC-20), and every external endpoint the config writes (its Stage 1 declaration may state `no` with nothing written, child 1 AC-9). Every name the section writes is one of these, because child 1's validator refuses any other name (its AC-2). The check holds no second list: the registry and the config's endpoints are the population.
+3. For each, it asks child 1's one resolver for the value, the same function the boot and the reload ask: the written entry, else the default the registration or the Stage 1 declaration states, else `yes`. The check reads the section's text nowhere else. A value of `yes` ends the judgement of that plugin.
 4. For a value of `no`, it reads the declared essential service: from the compiled registration the name resolves to, or, for an external program, from its Stage 1 declaration read in query mode.
-5. A plugin that declares a service yields one warning row. A plugin that declares none yields nothing. An external program that cannot be asked yields one warning row that says so (AC-18).
+5. A plugin that declares a service yields one warning row. A plugin that declares none yields nothing. An external endpoint written `no` whose program cannot be asked yields one warning row that says it could not be asked (AC-18). An external endpoint with nothing written whose program cannot be asked resolves to `yes` (child 1 AC-8, a plugin that failed before it declared anything), so this check yields nothing for it and never calls it set to `no`; its unreachable program is the finding of the existing `plugin-binaries` check (`doctor-plugin-missing`, `internal/component/plugin/doctor/register.go`) when the program is missing; a program that is present and does not answer fails at start, where its value `yes` stops ze (child 1 AC-8 and AC-3), which no `no` line hides.
 6. The runner prints the rows with the others; a warning keeps the box ready.
 
 ### Boundaries Crossed
@@ -384,7 +390,7 @@ directory, without a read of the page, so the judge reads each one.
 | ID | Assumption | Basis (file/doc/user statement) | If wrong | Validated by | Status |
 |----|-----------|--------------------------------|----------|--------------|--------|
 | A-1 | Child 4 lands the two fields and the comparison of the two declarations, and child 1 one exported resolver of a plugin's value | Child 4's Subsystems; child 1's Data Flow step 3 | This child cannot start; a missing field is asked of child 4 and the resolver's export of child 1, never copied here | The closures of children 4 and 1 | unvalidated |
-| A-2 | The essential service is one short lower-case word per plugin, and the message can print it as declared | Child 4's AC-22: a word of lower-case letters, digits and hyphens starting with a letter, at most 32 characters | The message needs a second declared text, which is one more field in child 4 | Thomas approving before and after example 1 | unvalidated |
+| A-2 | The message prints the declared essential-service word inside a fixed sentence, and no second declared text exists | Decided here, by the simplest correct form (Key Design Decisions, "The declared word is printed inside a fixed sentence"): child 4's AC-22 bounds the word (lower-case letters, digits and hyphens, starting with a letter, at most 32 characters) and refuses any other at Stage 1, so it is safe to print; the fixed sentence says the consequence ("the router runs without that service") for every service alike, so a second text would add one more operator-visible declared text to bound and check (`ai/rules/plugins.md`, Directives) and one more Stage 1 field, and say nothing the sentence does not | A service word reads poorly in the sentence: the word is the plugin's own, corrected in its registration, never by a second field | The unit test of AC-10 asserts the sentence with the word of two plugins; the judge reads before and after example 1 | confirmed |
 | A-3 | `plugin.QueryDeclaration` can be called from a `post-config` check in the daemon as well as offline | It is exported and takes the run string the daemon itself starts; a declaration is a pure value | On the daemon route the check reads the declaration the daemon holds instead, which adds a reader in `internal/component/plugin/server` | A unit test of the check with an external endpoint, written first | unvalidated |
 | A-4 | Every plugin of the AC-11 table has its Stage 1 declaration in the directory of its registration | The search of 2026-11-30 | One more Subsystems row | The search, repeated at implementation | confirmed |
 
@@ -393,7 +399,8 @@ directory, without a read of the page, so the judge reads each one.
 |----|------|--------------|----------------------|
 | R-1 | A new `filter_*` plugin is added and declares nothing, so `no` for it warns nobody | A filter plugin in the tree with no essential service | `ai/patterns/plugin.md` and `ai/doors/bgp-plugins.md` state the declaration; the per-package test of AC-11 is the model the new plugin copies. No central test lists the filters, by the ruling |
 | R-2 | A plugin's two declarations disagree, so the warning differs between a compiled-in and an external run | `./le plugin declarations check` red | Child 4's comparison refuses it; AC-11 asserts both in each package |
-| R-3 | An external program cannot be asked (missing binary), and its `no` is read as "not essential" | A silent doctor on a config naming a missing program | AC-18: the check says it could not ask, under the same code; it never answers "not essential" for a plugin it did not read |
+| R-3 | An external program cannot be asked (missing binary), and its `no` is read as "not essential" | A silent doctor on a config naming a missing program | AC-18: for an endpoint written `no` the check says it could not ask, under the same code; it never answers "not essential" for a plugin it did not read. An endpoint with nothing written resolves to `yes` (child 1 AC-8), so no warning depends on its declaration and the check never calls it set to `no` |
+| R-7 | The check judges only the names the section writes and misses a compiled-in plugin whose registration declares the default `no` with nothing written (child 4 AC-20 allows it) | A registration declaring `no` and a service, and no row | Data Flow step 2: the population is every registration and every written endpoint, and `TestEssentialCompiledInDeclaredNoWarns` sets such a registration in a registry snapshot |
 | R-4 | The check and the boot resolve a value differently | A warning for a plugin the boot treats as `yes` | One resolver (A-1) |
 | R-5 | Query mode from the daemon on every `show doctor` costs one process start per external endpoint not written `yes` | A slow `show doctor` | Only those endpoints are asked, each under the query budget; A-3's fallback reads the held declaration |
 | R-6 | The warning is raised for a service a build compiled out | A warning naming a plugin the build lacks | Child 1 refuses the entry at commit (its R-4), so the check never sees it; on a hand-edited file the dropped section leaves nothing to warn about |
@@ -420,10 +427,10 @@ a citation of one still finds it. AC-18 and AC-19 are new in this child.
 
 | AC ID | Input / Condition | Expected Behavior | Permitted Survivors and Why |
 |-------|-------------------|-------------------|-----------------------------|
-| AC-10 | The value of a plugin that declares an essential service is `no`: a written entry, or the declared default of an external program with nothing written | `ze doctor` with no daemon, and `ze doctor` and `ze show doctor` answered by the daemon, each report one warning per such plugin under `doctor-plugin-essential-not-mandatory`: the plugin, the service it declares, that ze starts without it when it fails at start so the router may run without that service, and as the fix the config line that restores it, `plugin { mandatory { <name> yes; } }`. `ze doctor` exits 0. Once the value is `yes` the row is gone | A `no` for a plugin that declares no essential service (RPKI, BMP) raises no warning: the ruling warns for the named services only. A plugin whose value is `yes` raises none whatever it declares |
+| AC-10 | The value of a plugin that declares an essential service is `no`, as child 1's one resolver answers it: a written `no` entry; the declared default `no` of a compiled-in registration with nothing written (child 4 AC-20); or the declared default `no` of an external program with nothing written (child 1 AC-9) | `ze doctor` with no daemon, and `ze doctor` and `ze show doctor` answered by the daemon, each report one warning per such plugin under `doctor-plugin-essential-not-mandatory`: the plugin, the service it declares, that ze starts without it when it fails at start so the router may run without that service, and as the fix, alone on its line, the command that restores it, `set plugin mandatory <name> yes`, with the name filled in (the set form child 2's AC-27 prints, which loads when pasted into the editor and committed). `ze doctor` exits 0. Once the value is `yes` the row is gone | A `no` for a plugin that declares no essential service (RPKI, BMP) raises no warning: the ruling warns for the named services only. A plugin whose value is `yes` raises none whatever it declares |
 | AC-11 | Each plugin of the table below | Its `registry.Registration`, and its `sdk.Registration` when run external, declare the essential service of the table. A test in the plugin's own package asserts both | A plugin outside the table declares none. Choice C-6 decides whether the borderline plugins join the table |
-| AC-18 | An external endpoint whose value may be `no` (written `no`, or nothing written) and whose program cannot be asked for its declaration | One warning under the same code says the plugin could not be asked whether it provides an essential service, with the reason and the fix that makes it answer | An endpoint written `yes` is never asked: its value is known and no warning depends on its declaration |
-| AC-19 | The pages that describe the checks and the declaration | `docs/architecture/doctor-and-health-checks.md` ("Plugin lifecycle checks") describes the check and its code; `docs/guide/plugins.md` shows the warning beside the `no` example; `ai/patterns/plugin.md` says a plugin of an essential service declares it | The Stage 1 field's own description in `docs/plugin-development/protocol.md` is child 4's (its AC-24) |
+| AC-18 | An external endpoint written `no` whose program cannot be asked for its declaration (missing, not executable, no declaration within the query budget, a declaration the decoder refuses) | One warning under the same code says that ze could not ask the program of that plugin whether it provides an essential service, with the reason the query gave (`QueryDeclaration`'s exit and cause, or the decoder's refusal), that it is set to `no` so if it does provide one the router may run without it when it fails at start, and as the fix, alone on its line, `ze show plugin conformance run "<run string>"` with the endpoint's run string, which names what the program does wrong in declare mode | An endpoint written `yes` is never asked: its value is known and no warning depends on its declaration. An endpoint with nothing written whose program cannot be asked resolves to `yes` (child 1 AC-8), so this check gives it no row and never says it is set to `no`: a missing program is already `doctor-plugin-missing`, and a program present that does not answer stops ze at start under its value `yes` |
+| AC-19 | The pages that describe the checks and the declaration | `docs/architecture/doctor-and-health-checks.md` ("Plugin lifecycle checks") describes the check and its code; `docs/guide/plugins.md` shows the warning beside the `no` example; `ai/patterns/plugin.md` says a plugin of an essential service declares it; `docs/architecture/plugin/plugin-relationships.md`, "1. System Plugins", gains an `Essential service` row in the field tables of `bgp`, `interface`, `rib` and `fib-kernel`, and of any plugin C-6 adds that has a table there | The Stage 1 field's own description in `docs/plugin-development/protocol.md` is child 4's (its AC-24) |
 
 **The plugins of AC-11** (the registration names and directories found on 2026-11-30):
 
@@ -449,6 +456,7 @@ a citation of one still finds it. AC-18 and AC-19 are new in this child.
 | The BGP filters | `bgp-filter` | `bgp-filter-path-asn` | `internal/component/bgp/plugins/filter_path_asn` |
 | The BGP filters | `bgp-filter` | `bgp-filter-prefix` | `internal/component/bgp/plugins/filter_prefix` |
 | The BGP filters | `bgp-filter` | `bgp-filter-remove-private-as` | `internal/component/bgp/plugins/filter_remove_private_as` |
+| The BGP filters, run on Loc-RIB import chains | `route-filter` | `policy` | `internal/component/policy` |
 
 `fib-vpp` declares the service like the kernel writer: the declaration states
 what the plugin is, and it presents VPP as nothing (VPP stays unsupported in
@@ -467,11 +475,13 @@ Story 4 keeps its number from the parent design.
 ### Unit Tests
 | Test | Validates | Status |
 |------|-----------|--------|
-| `TestEssentialNoWarnsPerPlugin` | AC-10: two essential plugins set to `no` give two rows, each with its plugin, its service and its fix line | |
+| `TestEssentialNoWarnsPerPlugin` | AC-10: two essential plugins written `no` give two rows, each with its plugin, its service inside the fixed sentence, and the fix line `set plugin mandatory <name> yes` | |
 | `TestNonEssentialNoDoesNotWarn` | AC-10: a `no` for a plugin that declares no service gives no row | |
-| `TestEssentialYesDoesNotWarn` | AC-10: an essential plugin written `yes`, and one with nothing written, give no row | |
+| `TestEssentialYesDoesNotWarn` | AC-10: an essential plugin written `yes`, and one with nothing written whose default is `yes`, give no row | |
+| `TestEssentialCompiledInDeclaredNoWarns` | AC-10: a compiled-in registration (in a `registry.Snapshot` restored in `t.Cleanup`) that declares the default `no` and a service warns with nothing written | |
 | `TestEssentialExternalDeclaredNoWarns` | AC-10: an external program that declares `no` and a service warns with nothing written | |
-| `TestEssentialExternalUnaskedSaysSo` | AC-18 | |
+| `TestEssentialExternalUnaskedSaysSo` | AC-18: an endpoint written `no` whose program is missing gives the could-not-ask row, with the query's reason and the conformance command as its fix | |
+| `TestEssentialExternalUnaskedUnwrittenNoRow` | AC-18 survivor: an endpoint with nothing written whose program is missing gives no row of this check, and no row says it is set to `no` | |
 | `TestEssentialCheckWithoutTreeSaysSo` | The check given no parsed tree answers that it did not check, as its siblings do | |
 | One `TestRegistrationDeclaresEssentialService` in each directory of the AC-11 table | AC-11: the registration and the Stage 1 declaration both state the table's word | |
 | The package's code-metadata test (`doctor_codes_test.go`), which reads the registered codes | The new code has its metadata | |
@@ -508,11 +518,12 @@ Story 4 keeps its number from the parent design.
 - `internal/component/bgp/plugins/filter_path_asn` - declares `bgp-filter`.
 - `internal/component/bgp/plugins/filter_prefix` - declares `bgp-filter`.
 - `internal/component/bgp/plugins/filter_remove_private_as` - declares `bgp-filter`.
+- `internal/component/policy` - `policy` declares `route-filter`.
 
 The registration type itself (the registry package and the public `rpc`
-package) is child 1's and is not changed here. Under choice C-6, option (c)
+package) is child 4's and is not changed here. Under choice C-6, option (c)
 adds the directories of `firewall-domain`, `firewall-irr` and `iface-dhcp`,
-and option (b) those and six more.
+and option (b) those and the directories of every other plugin of its table.
 
 ### Integration Checklist
 | Integration Point | Applies? | File / reason |
@@ -527,7 +538,7 @@ and option (b) those and six more.
 | Pipe completeness | N-A | No command output is added |
 | Env var registration | No | None is added |
 | Doctor check for runtime dependencies | N-A | No file, socket, port or kernel dependency is added |
-| Doctor code per problem class | Yes | An essential plugin whose value is `no`, and an external program that cannot be asked: `doctor-plugin-essential-not-mandatory`, `post-config` phase, warning, in the doctor package of the plugin infrastructure |
+| Doctor code per problem class | Yes | An essential plugin whose value is `no`, and an external endpoint written `no` whose program cannot be asked: `doctor-plugin-essential-not-mandatory`, `post-config` phase, warning, in the doctor package of the plugin infrastructure |
 | Prometheus counters/metrics | No | A config fact, not an event |
 | BGP family surface | N-A | No family, capability or attribute |
 
@@ -545,7 +556,7 @@ and option (b) those and six more.
 | 9 | RFC behavior implemented? | No | none |
 | 10 | Test infrastructure changed? | No | none |
 | 11 | Affects daemon comparison? | No | none |
-| 12 | Internal architecture changed? | Yes | `docs/architecture/doctor-and-health-checks.md`, "Plugin lifecycle checks" |
+| 12 | Internal architecture changed? | Yes | `docs/architecture/doctor-and-health-checks.md`, "Plugin lifecycle checks"; `docs/architecture/plugin/plugin-relationships.md`, "1. System Plugins": an `Essential service` row in the field tables of `bgp`, `interface`, `rib` and `fib-kernel` (AC-19) |
 | 13 | Route metadata keys? | No | none |
 | 14 | Prometheus counters? | No | none |
 | 15 | Registered plugin, command, capability or inventory changed? | Yes | The doctor code inventory: one code added |
@@ -558,11 +569,13 @@ and option (b) those and six more.
 
 Each plugin of an essential service says so in its own registration: the
 interface plugin, the firewall, the two FIB writers, the system RIB and BGP's
-RIB, OSPF, IS-IS, BGP, static routes and the ten BGP filter plugins. `ze
-doctor` gains one check. For every such plugin whose value under
-`plugin > mandatory` is `no`, it prints one warning that names the plugin and
-the service, says the router may come up without it, and gives the config
-line that makes the plugin mandatory again. The commit that writes `no` is
+RIB, OSPF, IS-IS, BGP, static routes, the ten BGP filter plugins and the
+`policy` plugin that runs their Loc-RIB evaluators. `ze doctor` gains one
+check. For every such plugin whose value under `plugin > mandatory` is `no`
+(written, or the default a registration or an external program declares), it
+prints one warning that names the plugin and the service, says the router may
+come up without it, and gives the command that makes the plugin mandatory
+again. The commit that writes `no` is
 still accepted, `ze doctor` still exits 0, and the warning stays until the
 value is `yes`. Nothing lists the essential plugins: the check reads what
 each one declares.
@@ -571,11 +584,13 @@ each one declares.
 
 1. **`firewall no;` is committed, then `ze doctor`** (no daemon, or answered by the daemon). Before: nothing. After, one row:
    `WARN  [doctor-plugin-essential-not-mandatory] plugin firewall is set to no under plugin > mandatory. It provides an essential service (firewall): if it fails at start, ze starts without it and the router runs without that service.`
-   `      fix: plugin { mandatory { firewall yes; } }`
+   `      fix: set plugin mandatory firewall yes`
 2. **`bgp-filter-prefix no;` and `bgp-rpki no;` are committed.** After: one row for `bgp-filter-prefix`, with `(bgp-filter)` as the service; none for `bgp-rpki`, which the ruling makes additional.
 3. **`firewall yes;` is committed, or the line is removed.** After: the row is gone.
-4. **An external program declares an essential service and the default `no`, and the config writes nothing for it.** After: the same row, for that endpoint's name.
-5. **An external endpoint is written `no` and its program is not installed.** After: `WARN  [doctor-plugin-essential-not-mandatory] plugin <name> is set to no under plugin > mandatory, and its program could not be asked whether it provides an essential service: <reason>.` with the fix the query refusal names.
+4. **A plugin declares an essential service and the default `no`, and the config writes nothing for it**, whether it is compiled in (child 4 AC-20) or an external program (child 1 AC-9). After: the same row, for that plugin's name, worded "its value under plugin > mandatory is no" in place of "is set to no".
+5. **An external endpoint `myfilter` is written `no` and its program is not installed.** After: `WARN  [doctor-plugin-essential-not-mandatory] ze could not ask the program of plugin myfilter whether it provides an essential service: <the reason the query gives, the text `QueryDeclaration` answers for a run that never started>. It is set to no under plugin > mandatory, so if it provides one, the router runs without that service when it fails at start.`
+   `      fix: ze show plugin conformance run "/usr/local/bin/myfilter"`
+   With nothing written for `myfilter`, this check prints nothing: its value is `yes` (child 1 AC-8), and the missing program is the existing `doctor-plugin-missing` row.
 
 ### Alternatives set aside
 
@@ -584,7 +599,8 @@ each one declares.
 | Each essential plugin declares its own `registry.DoctorCheckDef` that warns about itself | Twenty copies of one check and one message, and an external program would need a check of its own. It builds beside the declaration child 4 adds instead of reading it |
 | The check holds the list of essential plugins | The ruling forbids it ("no central list names them"), and a new filter plugin would need an edit to the check |
 | Refuse the commit | Requirement 11: Thomas chose the warning |
-| A second declared field with the consequence in words ("the router runs unfiltered") | One more field on the wire for one sentence. The declared word in a fixed sentence says the same; A-2 puts the wording to Thomas |
+| A second declared field with the consequence in words ("the router runs unfiltered") | One more field on the wire and one more declared text to bound for one sentence. The declared word in a fixed sentence says the same; A-2 records the decision |
+| Judge only the names the section writes, plus external endpoints | Misses a compiled-in registration that declares the default `no` (child 4 AC-20); the population is every registration and every written endpoint, each asked of child 1's resolver |
 | Derive "essential" from what the plugin already declares (`ProgramsFIB`, `FilterTypes`) | Covers the FIB and the filters only, and makes a second meaning of fields that decide other things |
 
 ### Documents departed from
@@ -595,7 +611,7 @@ none
 
 | # | Choice | Options | Decision |
 |---|--------|---------|----------|
-| C-6 | Which borderline plugins declare an essential service, and so are warned about when set to `no`. The table below names each one and what the router loses when it is left out. Example: an operator's firewall drops traffic from an address set that `firewall-irr` fills from an IRR prefix list. He writes `firewall-irr no;` so a broken IRR cache never stops the boot. Months later the plugin fails at start: ze starts, the firewall plugin runs, the set is empty, and the rule that used it matches nothing. Under (a) `ze doctor` never warned him about that line; under (b) and (c) it warned from the day he wrote it | (a) none of them: the warning stays on the plugins the ruling names; (b) all ten; (c) recommended: the three whose absence changes what the firewall admits or whether the box has an address, `firewall-domain`, `firewall-irr` and `iface-dhcp`. `firewall-irr` and `firewall-domain` are to the firewall what `filter_irr` is to BGP, which requirement 5 already makes essential; a router whose uplink address comes from DHCP is unreachable without `iface-dhcp` | |
+| C-6 | Which borderline plugins declare an essential service, and so are warned about when set to `no`. The table below names each one and what the router loses when it is left out. Example: an operator's firewall drops traffic from an address set that `firewall-irr` fills from an IRR prefix list. He writes `firewall-irr no;` so a broken IRR cache never stops the boot. Months later the plugin fails at start: ze starts, the firewall plugin runs, the set is empty, and the rule that used it matches nothing. Under (a) `ze doctor` never warned him about that line; under (b) and (c) it warned from the day he wrote it | (a) none of them: the warning stays on the plugins the ruling names; (b) all of the table; (c) recommended: the three whose absence changes what the firewall admits or whether the box has an address, `firewall-domain`, `firewall-irr` and `iface-dhcp`. `firewall-irr` and `firewall-domain` are to the firewall what `filter_irr` is to BGP, which requirement 5 already makes essential; a router whose uplink address comes from DHCP is unreachable without `iface-dhcp` | |
 
 **The borderline plugins of C-6:**
 
@@ -611,6 +627,10 @@ none
 | `redistribute-orchestrator` | Passes route events between protocols | No redistribution between protocols; each protocol runs | not essential |
 | `fib-dummy` | Holds routes in memory and programs no data plane, by the operator's choice | Nothing is forwarded with or without it | not essential |
 | `fib-p4` | FIB writer for a P4 switch, with no data plane yet | Nothing a first-release router forwards with | not essential |
+| `irr` | The IRR data owner behind `filter_irr` and `firewall-irr`: fetches, schedules and stores the IRR prefix lists they enforce (`internal/plugins/irr`). It is not itself a filter, so requirement 5 does not name it | Both consumers name it in `Dependencies` (`bgp-filter-irr` and `firewall-irr` registrations), so a failed `irr` takes a dependent whose value is `yes` down with it and refuses the boot (child 1 AC-5); the router comes up without IRR filtering only when the consumer is `no` too, which the consumer's own row already warns about | not essential |
+| `kernel` | Redistributes externally installed kernel routes (DHCP, PPP, manual) into BGP | Those routes are not redistributed; forwarding is unchanged | not essential |
+| `routing-table` | Named routing table registry: maps names to kernel table IDs | A config that names a routing table cannot resolve it; the main table is unaffected | not essential |
+| `policy-routes` | Policy-based routing: nftables packet marking and `ip rule` table selection | Traffic the policy would steer follows the main table instead; the firewall itself holds | not essential |
 
 The "loses" column is read from each plugin's registered description and
 dependencies, not from a run with the plugin left out; the implementation
@@ -680,12 +700,16 @@ confirms a row before a plugin of option (c) declares its service.
 | One check in the package that owns the `plugin` section | A check per essential plugin | One message, one code, and an external program is covered with no code of its own |
 | The check asks child 1's resolver for the value | Read the written entries only | A declared default of `no` must warn too (child 1 AC-9), and the boot and the warning must agree |
 | The declared word is printed in the message | A table of services in the check | No central enumeration; a third-party plugin's service prints like ours |
+| The declared word is printed inside a fixed sentence (A-2, decided here, not an owner question) | A second declared text carrying the consequence | The simplest correct form: the word is already bounded by child 4's AC-22, the sentence states the consequence for every service, and a second text would be one more declared operator-visible text and Stage 1 field |
+| The policy plugin declares an essential service, the word `route-filter` | Leave `policy` out (the former Known Limitations line, written without asking) | `docs/guide/route-policy.md`, "The shared `policy` root": the Loc-RIB evaluators of the `prefix-list`, `modify` and `family-filter` filters "are linked into the daemon and run inside the policy plugin". Thomas ruled every BGP filter essential, "BGP filtering: yes", and confirmed "yes include all plugins" (`plan/records/ruling-essential-services-hold-boot.md`, requirement 5, voice-transcribed), so the plugin that runs those filters on the Loc-RIB import chains provides that service. Its word is `route-filter`, not `bgp-filter`, because a Loc-RIB chain filters OSPF, IS-IS, static and connected routes too and runs with no `bgp { }` block; any well-formed word is accepted (child 4 AC-22), and the word its survivor clause lists as child 3's gains this one |
+| The check's population is every registration and every written endpoint | The names the section writes | A compiled-in registration may declare the default `no` (child 4 AC-20) with nothing written; only child 1's resolver decides the value |
+| An endpoint the config writes nothing for, whose program cannot be asked, gets no row | A "could not be asked" row for it too | Its value is `yes` under child 1 AC-8, so no essential-service exposure depends on its declaration; a row would either say "set to no", which is false, or repeat `doctor-plugin-missing` |
 | A program that cannot be asked is reported under the same code | Silence, or a second code | The fault the operator must act on is the same line of config; silence would read as "not essential" |
 
 ## Known Limitations
 
 - The warning speaks of a failure at start only, like the value it reads. What a crash of a running essential plugin does stays with its failure policy (child 1, C-3).
-- `kernel`, `routing-table`, `policy-routes` and `policy` are neither named by the ruling nor put to Thomas in C-6; they declare nothing.
+- No plugin is left out of the warning without a source: `policy` declares a service by the ruling (Key Design Decisions), and `irr`, `kernel`, `routing-table` and `policy-routes` are put to Thomas in C-6 with the borderline plugins found earlier.
 
 ## Checklist
 
