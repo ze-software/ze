@@ -14,6 +14,12 @@
 
 ---
 
+## Facts
+
+| Fact | Source | Status | Date |
+|------|--------|--------|------|
+| Before the repair, Ze sent byte-identical UPDATEs when a selected local IPv4 unicast or IPv4 FlowSpec announcement was repeated on the same session. | internal/component/bgp/reactor/session_ownership.go adjOutWrite.allow, internal/component/bgp/reactor/selected_origin_writer_test.go selectedOriginFixture.issue, 4619064bf576 | verified: issued two receipts for identical unicast input and compared the socket bodies. For both repeated FlowSpec rules the writer trace showed selected local authority, an existing slot, identical native NLRI, no replay and no attribute signature comparison. | 2026-11-30 |
+
 ## Three Paths for UPDATE Messages
 
 ### Path 0: Receive Path (Zero-Copy Ingest)

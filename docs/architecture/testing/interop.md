@@ -24,6 +24,7 @@ This page is the infrastructure it is owed against.
 |------|--------|--------|------|
 | Outside save mode the ExaBGP frame matcher returns at the first unexpected frame in a group. | internal/le/interoplab/bgp/exabgp_server.go matchExaBGPFrames, 9fb40426aa | verified: read the unmatched-frame branch after the keepalive and End-of-RIB exceptions | 2026-11-30 |
 | In save mode the ExaBGP frame matcher counts an unexpected frame and continues reading the group. | internal/le/interoplab/bgp/exabgp_server.go matchExaBGPFrames, 9fb40426aa | verified: read the capturing-recorder branch and its continuation | 2026-11-30 |
+| Before the repair, both the original 4.2 api-flow helper and a helper that waited for each of the same seven commands to be acknowledged made Ze repeat the 255.255.255.255/32 source-and-destination FlowSpec announcement. | test/exabgp-compat/old-4.2/etc/run/api-flow.run, test/exabgp-compat/old-4.2/api-flow.ci, internal/le/interoplab/bgp/exabgp_server.go matchExaBGPFrames | verified: the mock rejected the duplicate with three frames still owed on the original helper. The second helper waited for the FlowSpec End-of-RIB, received seven acknowledgements, and the mock rejected the same duplicate with one withdrawal still owed. | 2026-11-30 |
 
 ## The suites, one per protocol area
 
