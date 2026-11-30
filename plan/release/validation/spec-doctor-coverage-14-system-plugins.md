@@ -50,7 +50,7 @@ No row of this area is owned by child 2 (`spec-doctor-coverage-2-home-cpe-batch.
 - [ ] `ai/doors/forwarding.md` - the report bus and the firewall table registry are process-local
   → Constraint: a forked plugin that imports `internal/core/report` changes only its own store; its raises go through `issuequeue` over the SDK `report-issue` RPC, which reaches the daemon's bus (AC-3)
 - [ ] `ai/doors/core.md` - runtime state goes through the daemon's one store
-  → Constraint: a persisted record uses `statestore` with a key registered in `pkg/zefs/keys.go`, or the SDK state RPCs in a plugin (AC-83)
+  → Constraint: a persisted record uses `statestore` with a key registered in `pkg/zefs/keys.go` in the daemon, or the SDK state RPCs in a plugin; with no store set, `statestore.Put` answers `false, nil` and saves nothing (Traps), so the provision CLI, which has neither, keeps no record (AC-83)
 - [ ] `ai/doors/config-yang.md`, `ai/doors/appliance.md`, `ai/doors/le-tooling.md` - the published selection in `internal/component/config/system`, the gate under `internal/le`
   → Constraint: a removed root arrives as `{}`; a check never reads nil config as "nothing configured" when the root is present
 - [ ] `docs/architecture/doctor-and-health-checks.md` - phases, owners, the `runtime` phase
@@ -94,7 +94,8 @@ No row of this area is owned by child 2 (`spec-doctor-coverage-2-home-cpe-batch.
 - [ ] `internal/component/doctor/checks_recent_events.go` - `recentEventsCheck` shows bus events under their own code when the code has metadata
 - [ ] `internal/component/doctor/cmd/show.go` - `collectDoctorChecksFrom` asks every running plugin for its Stage 1 declared checks on the daemon route
 - [ ] `internal/core/diagnostic/codes.go` - code metadata, the existing static, ddos and flow-export codes among it
-- [ ] `pkg/zefs/keys.go` - the registered zefs keys a persisted record joins
+- [ ] `internal/plugins/provision/main.go`, `resolve.go` - `Run` adds the address through `resolveOrConfigureIP` and defers `cleanupAddress`, whose removal failure is a `slog.Warn` with no code and no fix; the CLI holds no store
+- [ ] `internal/core/statestore/statestore.go` - `Put` answers `(false, nil)` when no store is set; `cmd/ze/hub/main.go` is the only `SetStore` caller
 
 **Findings at the producer (2026-11-10):**
 
@@ -138,19 +139,17 @@ No row of this area is owned by child 2 (`spec-doctor-coverage-2-home-cpe-batch.
 | Bounded Warn | `warnLimited` (`internal/plugins/dhcpserver/register.go`) | a Warn at most once per interval | extends: the NTP and MRT fixes use the same first-of-run shape with a count (AC-58, AC-53) |
 | Existing area checks | the list under Behavior to preserve | config plus host state | extends: `dhcp-listen-interface` (AC-27), `flow-export-conntrack-tracking` (AC-36), `static-route-skipped` (AC-10, AC-61), `ntp-client` (AC-56); the five AC-9 checks move phase |
 | Plugin status producers | `syncWorker.publishState` (NTP), `routeManager.skippedRoutes` (static), `pool.stats` (DHCP), `exporter.status` (flow export), `ze_vrrp_packet_errors_total` (VRRP), `updateServeOwner.status` | live state each `show` command already reads | extends: the runtime checks read these; where the slice says "not stored today", the owner keeps the record the AC names |
-| Persisted runtime state | `statestore` with a key in `pkg/zefs/keys.go`; SDK `StateGet`/`StatePut` | owned state survives a restart | extends: the provision added-address record (AC-83) |
+| Persisted runtime state | `statestore` with a key in `pkg/zefs/keys.go`; SDK `StateGet`/`StatePut` | owned state survives a restart | does not apply to provision: `ze install remote` runs in the operator's process with no store set (only `cmd/ze/hub/main.go` calls `statestore.SetStore`) and no SDK connection, so a record written there would be lost in silence; AC-83 keeps none |
+| Provision CLI output | `Run`'s `error: ...` lines on stderr and `cleanupAddress`'s `slog.Warn` (`internal/plugins/provision/main.go`, `resolve.go`) | the CLI tells its operator what failed, in the terminal that started it | extends: AC-83 prints the added address with its removal command, and turns the removal failure into a coded error line with that command and a non-zero exit |
 | Owner-registered code metadata | `internal/core/diagnostic/codes.go` | `ze show diagnostic <code>` explains a code | extends: each new code is registered with its cause and fix |
 
 ## Design documents
 
-`./le spec design documents spec plan/release/validation/spec-doctor-coverage-14-system-plugins.md` derives fifteen pages and three decision rows, all on pages the derivation anchors to `pkg/zefs/keys.go`, which AC-83 extends with one key. The other rows are the sections the design relies on.
+`./le spec design documents spec plan/release/validation/spec-doctor-coverage-14-system-plugins.md` derives eight pages and no decision row: AC-83 no longer registers a zefs key, so `pkg/zefs/keys.go` and the pages anchored to it left the derivation. Every row below is a section the design relies on.
 
 | Document | Section | Derived from | Binding statement | Verdict | How this design stands against it |
 |----------|---------|--------------|-------------------|---------|-----------------------------------|
-| `docs/architecture/fleet-alarms.md` | Design decisions | anchored to `pkg/zefs/keys.go` | "After the configured offline grace period from declaration" | agrees | the design adds a provision key beside the fleet alarm keys and changes no alarm, its timer or its grace period |
-| `docs/architecture/fleet-config.md` | Design decisions | anchored to `pkg/zefs/keys.go` | "installs it on the running listener at that reload" | agrees | no AC touches the managed listener, its certificate or its reload |
-| `docs/architecture/fleet-config.md` | Design decisions | anchored to `pkg/zefs/keys.go` | "An authorized operator can commit the first or a later version of a declared device" | agrees | no AC touches fleet configuration editing or who may commit it |
-| `docs/architecture/zefs-format.md` | Runtime state through statestore | the `// Design:` page of `pkg/zefs/keys.go` | "Plugins persist through the daemon rather than opening another store." | agrees | the provision added-address record (AC-83) is written through `statestore` under a key registered in `pkg/zefs/keys.go`, never a file of its own |
+| `docs/architecture/zefs-format.md` | Runtime state through statestore | a section the design relies on | "`Put` retains its best-effort no-store result for unwired callers; operations that require acknowledged persistence use the state RPC contract." | agrees | the provision CLI is such an unwired caller with no state RPC connection, so AC-83 writes no record through `statestore` and keeps no file of its own: it reports the added address and a failed removal on the CLI's own stderr, and the doctor reads nothing of it |
 | `docs/architecture/doctor-and-health-checks.md` | The runtime phase: checks only the daemon runs | a page this spec modifies | "A plugin's runtime check reads state that lives in the plugin's own process, so its one route is the doctor callback, which reaches a forked plugin as well as an internal one." | agrees | every runtime check of a plugin is a Stage 1 `runtime` declaration answered by `OnDoctorCheck` (AC-2), including the five AC-9 moves |
 | `ai/doors/system-plugins.md` | Boundaries | the door covering the plugins this spec changes | "Its commands, YANG, doctor checks and help live in its folder." | agrees | each check and code registers from its own plugin; no central list of checks, codes or plugins is added |
 
@@ -214,14 +213,14 @@ No row of this area is owned by child 2 (`spec-doctor-coverage-2-home-cpe-batch.
 | A-3 | The doctor runner can mark a check as answering only on the local route's fallback (no daemon answered) | child 10 R-3 relies on the same; child 1 O-1 fallback | the geodns, as112 and dnsresolver bind probes warn on a healthy daemon | P1 reads `local_route.go` and the runner; if absent, P1 adds the marker in `internal/core/diagnostic` | unvalidated |
 | A-4 | The listener manager in `internal/core/dnsserver` can answer its bound set and each bind error | slice A13 row "DNS listener not bound" | AC-21 needs a producer first | P4 reads the manager; adds a status answer if missing | unvalidated |
 | A-5 | `doctor-image-listener-down` is not in the canonical code table | CODES.md lists no runtime code for the imageserver listen row | the name collides with another child's | the merge agent adds it to the inventory table | unvalidated |
-| A-6 | static, ntp, geodns, imageserver, tftpserver, dnsresolver, exabgp, redistribute and update-cmd can run forked; these 18 cannot: anomaly-detect, anomaly-observe, anomaly-shape, ddos-detect, ddos-observe, ddos-flowspec, ddos-local, ddos-flowtriq, as112, dhcpserver, cos, connected, flow-export, flowspec-firewall, kernel, mrt, vrrp and traffic-usage (their fix is `plan/post-release/engineering/spec-system-plugins-in-process-only.md`) | `IsInternal()` branches; slices A13 to A15 | a runtime check uses the wrong form | P1 lists each plugin's mode from its `Registration` | unvalidated |
+| A-6 | static, ntp, geodns, imageserver, tftpserver, dnsresolver, exabgp, redistribute and update-cmd can run forked; these 18 cannot: anomaly-detect, anomaly-observe, anomaly-shape, ddos-detect, ddos-observe, ddos-flowspec, ddos-local, ddos-flowtriq, as112, dhcpserver, cos, connected, flow-export, flowspec-firewall, kernel, mrt, vrrp and traffic-usage (their fix is `plan/post-release/engineering/spec-system-plugins-in-process-only.md`) | `IsInternal()` branches; slices A13 to A15 | the declaration form is unaffected, because AC-2 gives both kinds one form (a Stage 1 `runtime` declaration answered by `OnDoctorCheck`); what goes wrong is the forked proof of AC-2: a plugin listed as forkable fails it under `./le mock plugin-external <name>`, or a plugin listed as in-process only skips a proof it could have carried | P1 reads, at the producer, each plugin's `IsInternal()` branch or the absence of one, because `Registration` carries no mode for these plugins (only `l2tp` `pool` and two test plugins set `RunsInProcessOnly`, Existing Mechanisms); AC-2's run of one check per forkable plugin under `./le mock plugin-external <name>` then confirms the nine | unvalidated |
 
 ### Risks
 | ID | Risk | Early signal | Mitigation / fallback |
 |----|------|--------------|----------------------|
 | R-1 | A runtime check reads a package global for a plugin that runs forked, and reads healthy | the plugin runs external in a test | A-6; the forkable form is the Stage 1 declaration; each such check is also proven under `./le mock plugin-external <name>` |
 | R-2 | A recent-event code raised by a forked plugin never reaches the daemon's bus | `recent-events` shows nothing in an external-mode test | a producer raises through `issuequeue`, never through `internal/core/report` directly (the forwarding door); each forked raise of AC-3 is proven under `./le mock plugin-external <name>` |
-| R-3 | A "left behind" check counts state another owner installed | a row names a foreign TCX program or address | count only Ze's: Ze's eBPF program tag, the provision record, Ze's route protocol and table IDs |
+| R-3 | A "left behind" check counts state another owner installed | a row names a foreign TCX program or address | count only Ze's: Ze's eBPF program tag, Ze's route protocol and table IDs; the provision CLI names only the address it added itself in this run (AC-83) |
 | R-4 | A pending or failing check fires during normal convergence (NTP before first sync, VRRP during election) | rows on a healthy box at startup | thresholds are the owner's own timers (NTP poll interval, VRRP master-down interval), never a new constant |
 | R-5 | Bounding the NTP and MRT lines hides a new error | a changed error not logged | Warn again on each change of a server's error, and at the end of a drop run with its count |
 
@@ -252,11 +251,11 @@ Every row below holds for every check it names: the message states the cause in 
 
 ### Shared mechanisms (before the checks that need them)
 
+AC-1 moved to `plan/post-release/engineering/spec-system-plugins-in-process-only.md` (its AC-2), with its two `departs` rows, its "Documents departed from" entries and choice C-1, by Thomas's ruling of 2026-11-30 (voice-transcribed: "make this a post release fix").
+
 | AC ID | Input / Condition | Expected Behavior | Permitted Survivors and Why |
 |-------|-------------------|-------------------|-----------------------------|
 | AC-2 | A runtime check of a plugin that can run forked (static, ntp, geodns, imageserver, tftpserver, dnsresolver, exabgp, redistribute, update-cmd) | it is a Stage 1 `DoctorCheckDecl` with phase `runtime`, answered by the plugin's `OnDoctorCheck` from its live state, so it answers the same in process and forked; a unit test drives each through the callback, and one check per plugin is proven under `./le mock plugin-external <name>` | none: a plugin that works only in process today (the 18 of A-6) declares its runtime checks the same way, because the plugin registry refuses a `registry.DoctorCheckDef` in the `runtime` phase (`validateDoctorCheckDef`, commit 149497ce12); for it the forked proof under `./le mock plugin-external` does not apply until `plan/post-release/engineering/spec-system-plugins-in-process-only.md` decides how it runs forked |
-
-AC-1 moved to `plan/post-release/engineering/spec-system-plugins-in-process-only.md` (its AC-2), with its two `departs` rows, its "Documents departed from" entries and choice C-1, by Thomas's ruling of 2026-11-30 (voice-transcribed: "make this a post release fix").
 | AC-3 | A transient class below raised by a plugin running forked | the raise goes through `issuequeue` (`sdk.Plugin.RaiseIssue`), which reaches the daemon's report bus, so `recent-events` shows it as for an in-process raise; no producer of this area raises through `internal/core/report` from a plugin that can run forked | none: a raise lost at the process boundary is the silent class this work closes |
 | AC-4 | The Warn sites the gate's scan does not resolve: dhcpserver's `warnUnserved` and `warnWithheld` callers (`register.go`, `segment.go`) and the flow-export advisor line (`register.go`) | each carries a `code` attribute naming its row's code (AC-28, AC-27, AC-42), passed through `warnLimited`, so `./le arch doctor-coverage report` lists them covered | none |
 | AC-5 | A Warn line of this area that reports nothing wrong | it logs at Info and carries no code; the commit that moves it names each line and why nothing is wrong | a line that reports a degraded outcome stays Warn with its code |
@@ -377,7 +376,7 @@ AC-1 moved to `plan/post-release/engineering/spec-system-plugins-in-process-only
 
 | AC ID | Input / Condition | Expected Behavior | Permitted Survivors and Why |
 |-------|-------------------|-------------------|-----------------------------|
-| AC-83 | `ze provision` exited without removing the address it added | provision writes a record of each added address through `statestore` under a key registered in `pkg/zefs/keys.go`, and clears it on removal; `doctor-provision-address-left` (warning, local) naming interface and address | an address the operator configured is never counted (R-3) |
+| AC-83 | `ze install remote` (the provision CLI, `internal/plugins/provision` `Run`) added an address to its interface and ends without removing it | narrowed to what the CLI reports itself, so this row does not reach `show doctor`, unlike the rule above the tables: the CLI is no runtime plugin (`codegen:skip`, wired through `cmd/ze/install`), it holds no store (only `cmd/ze/hub/main.go` calls `statestore.SetStore`, so `statestore.Put` answers `(false, nil)` there and saves nothing), it calls no SDK state RPC, and no daemon learns of the address, so no record exists that a doctor run could read. When `resolveOrConfigureIP` adds the address, the CLI prints one line on stderr naming the interface, the address and the command that removes it (`ip address del <cidr> dev <interface>`, with both values filled in), so an operator whose run is killed before its cleanup already holds the fix. When `cleanupAddress` fails to remove it, its line (today `slog.Warn` "provision: remove address", with no code and no fix) becomes an error line carrying `doctor-provision-address-left`, naming the interface, the address, the netlink error and that same command, and the CLI exits non-zero; the code carries its metadata in `internal/core/diagnostic/codes.go`, as a command with no daemon already logs under a doctor code (`validatorFromResolved`, "Event codes" of `docs/architecture/doctor-and-health-checks.md`). A unit test makes the removal fail and asserts the line, the code, the command and the exit status | a run ended by SIGKILL or a host crash prints nothing at its end, because no code runs then: the line printed when the address was added is its whole report (Known Limitations). An address the operator configured is never named, because the CLI names only the address it added in this run (R-3) |
 | AC-84 | The update server's `Serve` returned an error other than `http.ErrServerClosed` | `serve` logs it at Warn with `doctor-update-server-ended` and keeps it; `update serve` answers it as `last-error`; `doctor-update-server-ended` (warning, runtime) with fix `update serve start`; journal row `dropped-error-logged-below-warn` 2026-11-10 closes `fixed:` | a stop the operator or the daemon asked for is not reported |
 
 ### Not problem classes (each line carries the named code)
@@ -445,7 +444,7 @@ AC-85 moved to `plan/post-release/features/spec-doctor-reports-failed-plugin-sta
 - `internal/plugins/{imageserver,tftpserver,mrt,ntp}` - records, bounded lines, checks
 - `internal/plugins/{static,redistribute}`, `internal/component/config/redistribute` - records and checks
 - `internal/plugins/{trafficusage,vrrp,vrrp/transport}` - records and checks
-- `internal/plugins/provision`, `pkg/zefs/keys.go` - the added-address record
+- `internal/plugins/provision` - the added-address line and the coded removal failure
 - `internal/plugins/update-cmd/cmd` - the daemon update server and its YANG for `last-error`
 - `internal/core/diagnostic/codes.go` - metadata for every new code
 - `docs/guide/health-checks.md`, `docs/architecture/doctor-and-health-checks.md` - the new rows and the runtime moves
@@ -488,21 +487,21 @@ AC-85 moved to `plan/post-release/features/spec-doctor-reports-failed-plugin-sta
 | 13 | Route metadata keys added/changed? | No | none |
 | 14 | Prometheus counters added/changed? | No | none |
 | 15 | Registered plugin, event type, send type, command, capability, or inventory changed? | No | none |
-| 16 | Any changed source file referenced by existing doc source anchors? | Yes | DERIVED at implementation: `./le spec citation anchors spec plan/release/validation/spec-doctor-coverage-14-system-plugins.md`. `docs/features/ai-first.md` is declared by a cited file: unaffected in meaning, it describes the code table and the `fix` field in general, which this spec uses unchanged; its dnsresolver code list is re-checked against `doctorChecks` when P4 lands. `docs/architecture/zefs-format.md` is declared by `pkg/zefs/keys.go`: the provision added-address key AC-83 registers gains its row in "Key Namespaces", and "Runtime state through statestore" stays true as written |
+| 16 | Any changed source file referenced by existing doc source anchors? | Yes | DERIVED at implementation: `./le spec citation anchors spec plan/release/validation/spec-doctor-coverage-14-system-plugins.md`. `docs/features/ai-first.md` is declared by a cited file: unaffected in meaning, it describes the code table and the `fix` field in general, which this spec uses unchanged; its dnsresolver code list is re-checked against `doctorChecks` when P4 lands. No zefs key is added (AC-83 keeps no record), so `docs/architecture/zefs-format.md` changes in neither "Key Namespaces" nor "Runtime state through statestore" |
 | 17 | Existing docs show config/CLI/API examples for this area? | Yes | `docs/guide/health-checks.md` examples |
 
 ## Design presentation
 
 ### What changes
 
-`show doctor` reports every problem class of the system plugins (anomaly and DDoS, DNS, DHCP, CoS, crashes, copp, the ExaBGP wrapper, flow export, the FlowSpec firewall, kernel, the image and TFTP servers, MRT, NTP, geodns, static, redistribute, traffic usage, VRRP, provision and the update server) with its cause and the command that fixes it. A check over a plugin's live state is a Stage 1 `runtime` declaration the plugin answers itself, so it answers the same whether the plugin runs in the daemon or forked; five existing checks that read daemon state outside the `runtime` phase move to it, or split into a local and a runtime half. Every Warn and Error line of the area names its doctor code, the NTP and MRT floods become a first-of-run line with a count, the `flow-export` health row judges a recent window, and the update server logs why it ended.
+`show doctor` reports every problem class of the system plugins (anomaly and DDoS, DNS, DHCP, CoS, crashes, copp, the ExaBGP wrapper, flow export, the FlowSpec firewall, kernel, the image and TFTP servers, MRT, NTP, geodns, static, redistribute, traffic usage, VRRP and the update server) with its cause and the command that fixes it. A check over a plugin's live state is a Stage 1 `runtime` declaration the plugin answers itself, so it answers the same whether the plugin runs in the daemon or forked; five existing checks that read daemon state outside the `runtime` phase move to it, or split into a local and a runtime half. Every Warn and Error line of the area names its doctor code, the NTP and MRT floods become a first-of-run line with a count, the `flow-export` health row judges a recent window, and the update server logs why it ended. The provision CLI (`ze install remote`) holds no store and no daemon learns of it, so the doctor cannot see an address it left behind; the CLI reports that case itself, on its own stderr, with the command that removes the address.
 
 ### Before and after
 
 1. One flow-export send fails, then every send succeeds (AC-41). Before: the `flow-export` health row stays degraded for the life of the process, because the error counter never resets. After: the row returns to healthy once the window holds no failure, and the cumulative count stays in the show output.
 2. The NTP initial sync keeps failing (AC-58). Before: every failing server Warns on every one-second retry. After: each server's first failure and each change of its error Warn once with its doctor code, and repeats are counted.
 3. The MRT write channel is full (AC-53). Before: one Warn per dropped record. After: the first drop of a run Warns with `doctor-mrt-records-dropped`, the run's end logs the count, and a runtime check answers the count since start.
-4. `ze provision` exits without removing the address it added (AC-83). Before: nothing records it. After: `doctor-provision-address-left` names the interface and the address.
+4. `ze install remote` fails to remove the address it added (AC-83). Before: a `slog.Warn` with no code and no fix, and the exit status of a successful run. After: an error line under `doctor-provision-address-left` names the interface, the address, the cause and `ip address del <cidr> dev <interface>`, and the CLI exits non-zero; the line printed when the address was added already named that command, for a run killed before its cleanup.
 
 ### Alternatives set aside
 
@@ -547,7 +546,7 @@ Each phase is sized for one agent of about 60 tool calls. Agents edit; every tes
 | P13 traffic usage | not attached, read failed, left attached | AC-69..AC-71 | P1 | ∥ P12 |
 | P14 VRRP group state | not running, stale parent, parent down, track unresolved, sysctl | AC-72..AC-75, AC-78 | P1 | ∥ P16 |
 | P15 VRRP dataplane and adverts | master, backup, send, source, owner conflict, discarded | AC-76, AC-77, AC-79..AC-82 | P14 | - |
-| P16 provision and update server | added-address record, update server ended | AC-83, AC-84 | P1 | ∥ P14 |
+| P16 provision and update server | added-address line and coded removal failure, update server ended | AC-83, AC-84 | P1 | ∥ P14 |
 | P17 not problem classes | the remaining lines of the three slices | AC-86, AC-87 | child 12 codes; P3..P16 | - |
 | P17b existing findings | `Fix` on the area's existing findings, the routingtable line | AC-89 | P2 (AC-8 moves the NTP privilege check first) | ∥ P17 |
 | P18 coverage proof | `TestSystemPluginsSitesCovered`, the coverage report | AC-88 | all | - |
@@ -611,6 +610,7 @@ Each phase is sized for one agent of about 60 tool calls. Agents edit; every tes
 ## Known Limitations
 - The TFTP server refuses write requests ("write not supported", `tftpserver/handler.go`) while `ai/META-DECISIONS.md` puts uploads in scope: an RFC gap, not a doctor class. It is homed in `plan/post-release/features/spec-tftp-server-uploads.md`; no AC here
 - The doctor component's `listeners` check bind-probes the image and NTP ports a running daemon holds; that is the doctor component's slice, not this spec
+- `ze doctor` cannot report an address `ze install remote` left on an interface (AC-83). The CLI runs in the operator's process with no store and no SDK connection, and no daemon learns of the address, so no record exists that a doctor run could read. When the CLI is killed by SIGKILL, or the host crashes, no code runs at its end, and the line it printed when it added the address, which names the removal command, is the whole report. A later doctor run could see such an address only if Ze marked it in the kernel as its own, as it marks routes by `rtm_protocol`; Ze has no such mark for addresses today, and this spec adds none
 
 ## Checklist
 
