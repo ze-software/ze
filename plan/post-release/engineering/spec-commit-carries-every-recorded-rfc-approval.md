@@ -10,7 +10,7 @@
 | Depends | - |
 | Phase | - |
 | Handoff | - |
-| Updated | 2026-11-01 |
+| Updated | 2026-11-30 |
 
 Scope is tooling, so End-to-End User Stories, Interop Tests and RFC
 Documentation do not apply.
@@ -26,6 +26,16 @@ line for `plugin.dynamic-peer-gets-group-role-capability`. Nothing refused the
 commit. Goal: find why that recorded row was not matched to its unit, fix the
 match, and make the gate refuse a commit that changes an RFC-tagged unit and
 carries no `RFC-approved:` line (or owed admission) for it.
+
+A second way a recorded approval goes unfound moved here on 2026-11-30 from
+`spec-snapshot-builds-and-built-commits` (the 2026-10-14 row of
+`plan/journal/concurrent-session-corruption.md`). `./le rfc approve` writes
+under the main thread's commit namespace (`lepath.SessionCommitSession`).
+Since `8c64ad2d4a` `Create` reads approvals there too when no `session` is
+named, but a `create` that names `session <ns>` reads approvals only under
+`<ns>`, so an agent that names its own namespace misses the approval just
+recorded for it. Goal: a named `session` no longer hides an approval recorded
+under the main thread's namespace.
 
 ## Required Reading
 
@@ -52,6 +62,7 @@ carries no `RFC-approved:` line (or owed admission) for it.
 **Behavior to change:**
 - A recorded approval for a changed `.ci` unit is carried as its trailer
 - A changed RFC-tagged unit with no trailer and no owed admission refuses the commit
+- `create session <ns>` finds an approval `./le rfc approve` recorded under the main thread's namespace (`prepare.go` sets `approvalSession` to the main thread's only when `options.Session` is empty)
 
 ## Existing Mechanisms (MANDATORY)
 
@@ -123,6 +134,7 @@ carries no `RFC-approved:` line (or owed admission) for it.
 |-------|-------------------|-------------------|
 | AC-1 | A commit changing the eleven tagged `.ci` units of fd4c866c74, each with a recorded approval | The message carries eleven `RFC-approved:` lines, `plugin.dynamic-peer-gets-group-role-capability` among them |
 | AC-2 | A commit changing an RFC-tagged unit with no recorded approval and no owed admission | `./le commit create` refuses and names the unit |
+| AC-3 | `./le rfc approve` recorded in an agent, then `./le commit create session <that agent's namespace>` over the approved unit | The approval is found and carried as its trailer, as it is today with no `session` named; the prune drops it from the namespace it was read from |
 
 ## 🧪 TDD Test Plan
 
@@ -131,6 +143,7 @@ carries no `RFC-approved:` line (or owed admission) for it.
 |------|------|-----------|--------|
 | `TestCommitCarriesEveryRecordedRFCApproval` | `internal/le/commit/rfcchange_test.go` | AC-1 | |
 | `TestCommitRefusesTaggedChangeWithoutTrailer` | `internal/le/commit/rfcchange_test.go` | AC-2 | |
+| `TestNamedSessionFindsTheMainThreadsApproval` | `internal/le/commit/prepare_test.go` | AC-3 | |
 
 ### Boundary Tests (numeric inputs)
 N-A: no numeric input.
@@ -222,6 +235,7 @@ N-A: no numeric input.
 | Class file | Date | Surface (short) |
 |------------|------|-----------------|
 | `plan/journal/check-cannot-see-the-change-it-looks-for.md` | 2026-11-01 | `./le commit create` RFC-approved trailer writer (`internal/le/commit/prepare.go`) and the commit gate |
+| `plan/journal/concurrent-session-corruption.md` | 2026-10-14 | `./le rfc approve` writes under a different session than `./le commit session` |
 
 ## Key Design Decisions
 | Decision | Alternatives Considered | Rationale |

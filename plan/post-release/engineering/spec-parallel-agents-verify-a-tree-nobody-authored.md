@@ -8,7 +8,7 @@
 | Scope | tooling |
 | Depends | - |
 | Phase | - |
-| Updated | 2026-08-19 |
+| Updated | 2026-11-30 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
@@ -57,6 +57,9 @@ naming the author.
 | Class file | Date | Surface (short) |
 |------------|------|-----------------|
 | `editor-diagnostics-read-as-tree-state.md` | 2026-10-31 | LSP diagnostics over shared checkout |
+| `concurrent-session-corruption.md` | 2026-09-06 | `./le session scratch ensure` returns the parent's directory to every subagent |
+
+The 2026-09-06 row moved here from `spec-snapshot-builds-and-built-commits` on 2026-11-30. It is the same fan-out condition over scratch rather than source: `session.Scratch` answers `lepath.ResolveSession`'s `<session-dir>/scratch`, keyed on the harness session alone, so sibling agents of one session share one directory and one file name is one file for all of them (`docs/contributing/running-commands.md` says so, and asks a tool to pick a per-run name). A sibling's write replaced an agent's commit file list between its write and its read, and `./le commit create dry-run` answered exit 0 over a population three-fortieths its own. The row names the two repairs this spec decides between or takes both of: a scratch directory per agent, and a `create` that prints the population it resolved before its verdict.
 
 ## Notes
 
