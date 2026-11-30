@@ -245,6 +245,10 @@ rule: it goes in the spec or commit it applies to.
 - Every command given to Thomas to run in his terminal is written ready to
   paste verbatim, with concrete values filled in and no placeholders to edit
   before running.
+- A page or file Thomas is to look at is given to him as a Markdown link,
+  `[text](url)`, to the address he opens it at (a page of the website
+  checkout at its local web server, such as
+  `http://10.12.100.120:8000/<path>`), never as a file path or a bare URL.
 
 ## How agents work
 
