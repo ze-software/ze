@@ -35,7 +35,9 @@ in its Stage 1 declaration (`rpc.DeclareRegistrationInput`, which
 `sdk.Registration` names), read from a running or a queried process. This
 child adds the two fields to both, the one definition of their words, the
 accessors the other children read, and the gate that keeps a plugin's two
-declarations equal.
+declarations equal. It also carries one registration-only field child 1 reads
+under its C-11 (b): whether a compiled-in plugin serves the management plane,
+stated by `sysctl`, `interface`, `iface-dhcp` and `firewall` (AC-35).
 
 This child declares and decides nothing. What reads the declarations is the
 siblings' work, and each waits on this child:
@@ -442,8 +444,10 @@ anchors and labels name.
 ## Acceptance Criteria
 
 The ids continue those of the set. AC-15 was named by child 1 for this child;
-AC-20 to AC-24 and AC-32 are new here. AC-1 to AC-14, AC-16 to AC-19,
-AC-25 to AC-31 and AC-33 are the other children's.
+AC-20 to AC-24, AC-32 and AC-35 are new here (AC-35, added on 2026-11-30, is
+the management-plane declaration child 1's C-11 (b) reads, the next id the
+set had not used). AC-1 to AC-14, AC-16 to AC-19, AC-25 to AC-31, AC-33 and
+AC-34 are the other children's.
 
 | AC ID | Input / Condition | Expected Behavior | Permitted Survivors and Why |
 |-------|-------------------|-------------------|-----------------------------|
@@ -454,6 +458,7 @@ AC-25 to AC-31 and AC-33 are the other children's.
 | AC-23 | A plugin package whose `registry.Registration` and `sdk.Registration` state the default or the essential service differently, or one of which states a fact the other does not | `./le plugin declarations check` fails with one finding per fact, naming the package, the fact, what each literal states, and the file and line. Over the checkout it stays green | Two literals that both state nothing agree. A package that builds one literal only is passed over for the comparison, as today, and is still read for AC-15 |
 | AC-24 | The pages that describe the two declarations | `docs/plugin-development/protocol.md` lists `mandatory` and `essential-service` in the Stage 1 table with their words and what absence means; `docs/architecture/api/process-protocol.md` describes the two keys beside "Failure-Policy Declaration (Stage 1)" and says in "Query Mode: Stage 1 and No Stage 2" that a carried plugin's answer states them, and `docs/architecture/api/ipc_protocol.md` names them where it names `failure-policy`; `docs/architecture/plugin/plugin-system.md` lists the two registration fields; `docs/architecture/api/commands.md` and `ai/doors/plugin-infra.md` say what `./le plugin declarations check` now compares | What the value decides (child 1), where it is shown (child 2) and which plugins declare a service (child 3) are described by those children's page edits |
 | AC-32 | A compiled-in plugin whose registration states the default `no` and the essential service `firewall`, queried as `ze plugin <name>` under `ZE_PLUGIN_MODE=declare` | The line it writes decodes, through `rpc.DecodeDeclaration`, to a declaration stating `mandatory` `no` and `essential-service` `firewall`: the same two facts its live Stage 1 states, because `answerQuery` copies the registration's one embedded value of the two facts and the gate holds the registration and the runner's `sdk.Registration` equal on it (AC-23). A registration that states neither writes neither key. No list of the two facts' fields is written in `answerQuery` | Keys the registration has no field for (`failure-policy`, the config schema and the others of the comment "Stage 1 fields with no compiled-in twin are not answered") stay out of the query answer, as today: `answerQuery` calls no plugin code, and the registration is all it reads |
+| AC-35 | The management-plane declaration child 1 reads under C-11 (b) (the 2026-11-30 row of `docs/architecture/core-design.md`, "Design decisions"): a compiled-in plugin states in its own `registry.Registration` that it serves the management plane, and `sysctl`, `interface`, `iface-dhcp` and `firewall` state it | `registry.Register` accepts the field; an accessor by plugin name answers yes for a registration that states it, no for one that does not, and says when the name is not registered, apart from any answer; `Lookup` carries the field. Over the real tree exactly those four registrations state it, so no list in the plugin server or anywhere else names them | The field is the registration's alone, not a Stage 1 key: the management plane is what the hub's own CLI and SSH server need from plugins at boot, which the compiled-in plugins that bring up the addresses and the filter provide, so `./le plugin declarations check` has no second literal to compare it with. Which plugins the field holds running, and when ze exits, is child 1's (its AC-3) |
 
 ## End-to-End User Stories
 
@@ -491,6 +496,8 @@ Stories 1 to 5 are the other children's.
 | `TestRegistryAnswersDeclaredEssentialService` (`registry`) | AC-20 | |
 | `TestLookupCarriesMandatoryAndEssentialService` (`registry`) | AC-20: the clone holds both | |
 | `TestRegisterRefusesMalformedEssentialService` (`registry`) | AC-22 | |
+| `TestRegistryAnswersManagementPlane` (`registry`) | AC-35: yes when stated, no when not, "not registered" apart, and `Lookup` carries the field | |
+| `TestManagementPlaneIsDeclaredByItsFourPlugins` (`internal/component/plugin/all`, beside `TestRegisteredPluginNames`, over every linked plugin) | AC-35: exactly `sysctl`, `interface`, `iface-dhcp` and `firewall` answer yes | |
 | `TestRegisterBoundsALongEssentialServiceWord` (`registry`) | AC-22: a 1 MiB service word in a registration is refused with its first 64 bytes and `...` | |
 | `TestEveryRegistrationDefaultsToMandatory` (`internal/le/plugin/declarations`) | AC-15: over the real tree, no literal states `no` and none is unreadable | |
 | `TestCheckNamesAMandatoryDefaultTheTwoLiteralsStateDifferently` (same package) | AC-23 | |
@@ -517,7 +524,11 @@ against the wire and not the SDK.
 ## Subsystems changed
 - `pkg/plugin/rpc` - the default's enum and the service word's type, with their text encoding and refusals; the struct type holding the two facts, embedded in the Stage 1 declaration; the one refusal value of a refused word, which `DecodeDeclaration` answers as an operator error (`failure-policy`'s decoding answers it too); the bound of declared text, `clampDeclared` and `validateDeclaredText` with its shape type, moved here from the plugin server, through which every refusal of the decoder quotes what the plugin sent, the unknown key included. The decoder's doc comment, which says a refused declaration "carries a key ze does not know", names the refused word too.
 - `pkg/plugin/sdk` - the SDK's names for the two facts' struct type, the default's type and its two values.
-- `internal/component/plugin/registry` - the two facts' struct embedded in the registration, the refusal of a malformed service word, and the two accessors by plugin name.
+- `internal/component/plugin/registry` - the two facts' struct embedded in the registration, the refusal of a malformed service word, and the two accessors by plugin name; the management-plane field and its accessor (AC-35).
+- `internal/component/sysctl` - the `sysctl` registration states the management-plane field (AC-35).
+- `internal/component/iface` - the `interface` registration states the management-plane field (AC-35).
+- `internal/plugins/iface/dhcp` - the `iface-dhcp` registration states the management-plane field (AC-35).
+- `internal/component/firewall` - the `firewall` registration states the management-plane field (AC-35).
 - `internal/le/plugin/declarations` - the comparison of the two facts between a plugin's two literals, the reading of every literal's default, and the tree test.
 - `internal/component/plugin/cli` - `answerQuery` writes the registration's one declared value holding both facts, so a carried plugin's query answer states what its live Stage 1 states (AC-32), and its test.
 - `internal/component/plugin/server` - tests: the handshake reader and the early read at `ze start` each surface the refusal of an unknown word as the decoder's operator error (AC-21); neither reader's code changes, because both already pass an operator error through. Code: `clampDeclared`, `validateDeclaredText` and its shape type are deleted here and the server's validators call them in `rpc`, with no change to what they refuse or quote. Comments: the early read's comment on an operator error from the decoder ("A declaration that carries a key ze does not know") and the handshake's comment above its `DecodeDeclaration` call ("a declaration carrying a key ze does not know") each name the refused word too (`ai/rules/stale-comments.md`).
