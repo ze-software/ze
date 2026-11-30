@@ -39,7 +39,7 @@ Asked what a reload does with a plugin dropped at boot, he replaced the split ab
 
 Asked whether each plugin should register the value requirements 1 to 6 give it, he answered: "for the default I was conflicted but I now believe that all plugin should be yes and only the operator can decide to make them no".
 
-7. Every plugin registers its own name in `plugin { mandatory { } }` with the value `yes`; no central list names them. The registered entries are implied: `show config` hides them and `| implied` shows them, marked as implied.
+7. Every plugin registers its own name in `plugin { mandatory { } }` with a default value it declares in its own registration; no central list names them. Every plugin Ze has today declares `yes`; a plugin may declare `no` (he added: "all our current plugin are yes, but a plugin could say no"). The registered entries are implied: `show config` hides them and `| implied` shows them, marked as implied.
 8. A plugin whose value is `yes` that fails at start stops ze from starting in service, and the same failure on a reload refuses the reload.
 9. Only the operator makes a plugin optional, by writing `no` for it. A plugin whose value is `no` that fails at start is left out; ze starts, and the log and `ze doctor` report it with its fix.
 10. Requirement 3 is replaced: what the plugin is no longer decides whether its failure holds the boot; the value in this section does. Requirements 1, 2, 4, 5 and 6 no longer set a default, and what they still decide is open (below).
