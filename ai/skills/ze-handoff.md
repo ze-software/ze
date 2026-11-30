@@ -26,7 +26,8 @@ See also: `/ze-debrief` (current session state), `/ze-status` (cross-project att
    - Exact new text
    - Maximum 5 edits per handoff. If more remain, note "Phase 2 needed after these edits."
 5. **Determine verification command:** What to run after the edits to confirm they work.
-6. **Write and commit the handoff in `plan/handover/`** (`ai/META-DECISIONS.md`: a handover lives in `plan/handover/` and is committed in the turn it is written, never only in chat or a session directory). Name it `plan/handover/YYYY-MM-DD-<slug>.md` so concurrent sessions never collide on numeric prefixes, commit it through `./le commit create`, and present a concise link and summary using this format:
+6. **Put spec-owned work in its spec, not in a handover** (`ai/META-DECISIONS.md`: work a spec owns, or will own, is recorded in that spec and never in a handover). For each remaining item a spec owns, write into that spec what the next session needs to start or resume it: its state, the approvals it holds, what it waits on and its next step. If no item is left that no spec owns, write no handover, and remove any handover whose items now all live in specs.
+7. **Write and commit the handoff in `plan/handover/`** for the work no spec owns (`ai/META-DECISIONS.md`: a handover lives in `plan/handover/` and is committed in the turn it is written, never only in chat or a session directory). Name it `plan/handover/YYYY-MM-DD-<slug>.md` so concurrent sessions never collide on numeric prefixes, commit it through `./le commit create`, and present a concise link and summary using this format:
 
 ```
 ## Handoff
@@ -60,7 +61,7 @@ EDIT 2: [file:lines]
 
 ## Rules
 
-- Write only the handover file under `plan/handover/` and commit it via `./le commit create`; do NOT edit product code or unrelated files.
+- Write only the specs that own the remaining work and the handover file under `plan/handover/`, and commit them via `./le commit create`; do NOT edit product code or unrelated files.
 - Each edit must be self-contained -- no "update similarly", spell it out.
 - Cite files and symbols (not bare line numbers) in prose; keep exact line numbers only inside fenced code blocks if quoting tool output (`ai/rules/writing.md`).
 - Maximum 5 edits. Split into phases if more remain.
@@ -68,4 +69,4 @@ EDIT 2: [file:lines]
 
 ## Done when
 
-Done when the handover file is written under `plan/handover/`, committed via `./le commit create`, and presented with its path, SHA, at most five self-contained edits, and a verification command.
+Done when every spec-owned item is written into its spec and the handover file, if any work no spec owns remains, is written under `plan/handover/`, committed via `./le commit create`, and presented with its path, SHA, at most five self-contained edits, and a verification command.

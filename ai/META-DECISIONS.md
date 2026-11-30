@@ -282,8 +282,14 @@ rule: it goes in the spec or commit it applies to.
   committed snapshot needs and acknowledge the concurrent changes in the
   commit body. Do not wait for files containing only your edits or split hunks
   merely to isolate authorship.
-- A handover lives in the repository (`plan/handover/`) and is committed in the
-  turn it is written, never only in a session directory.
+- Work a spec owns, or will own, is recorded in that spec and never in a
+  handover. The session that stops on such work writes into the spec
+  everything the next session needs to start or resume it: its state, the
+  approvals it holds, what it waits on and its next step. A handover holds
+  only work no spec owns. It lives in the repository (`plan/handover/`) and
+  is committed in the turn it is written, never only in a session directory.
+  A handover item that only points at a spec is moved into that spec, and a
+  handover is removed once no item of its own remains.
 - Test selectively: run only the tests the change reaches (its packages, its
   tagged units, its named functional tests). Never start a full verification
   run or a full suite on your own initiative, at closure included; while known
