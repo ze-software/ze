@@ -474,17 +474,19 @@ pre-installed network functions, shared management model and deployment options,
 with links on the technical terms. The primary introduction describes a Linux
 daemon or an immutable OS and links the latter to the appliance guide. The
 duplicate secondary configuration paragraph is removed. Getting started follows
-the hero, then Choose how to try Ze, then Why Ze with its management walkthrough
-and testing evidence. The evidence section states
+the hero, then Choose how to try Ze, then the management walkthrough, the reasons to choose Ze
+and the testing evidence. The evidence section states
 RFC populations and counting history in one full-width card, scenario counts
 by primary protocol in a second, which also holds the bounded list of 13 test
 images, and the other test layers, each over a graph of its count per day of
 the quarter ("Homepage evidence cards" below). These counts
 describe inventory, not current passing runs or individual assertions.
 The four trial choices use Run entries in `audience.json`, including success
-checks, an optional recommendation and an optional secondary link. The build-size
-panel before these choices explains how optional subsystems can be excluded from
-the binary at compile time. The Who
+checks, an optional recommendation and an optional secondary link. Each trial title
+accents the platform name. The badge supplies the name unless the entry sets
+`title_accent` to a longer phrase in the title. The introductory paragraphs cover
+routing, network services and route policy, then explain how to choose which
+optional subsystems to compile into the binary. The Who
 entries remain as authored inventory but are not rendered on the homepage. The
 former audience grid and bottom trial reminder are removed; the hero retains
 its release state. The feature directory guide keeps a boxed inner card beneath

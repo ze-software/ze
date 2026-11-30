@@ -1150,25 +1150,19 @@ body:has(.site-home) .footer-bottom { border-top: 0; }
 
 /* Homepage trial choices and testing evidence. */
 .site-home { padding-top: clamp(1.5rem,3vw,2rem); }
+.site-home .index4-try .section-head { margin-bottom: 1rem; }
 .site-home .build-size {
-    margin: 0 0 1.2rem;
-    padding: 1.05rem 1.2rem;
+    margin: 0 0 1rem;
+    padding: 0.8rem 1rem;
     border: 1px solid var(--line);
     border-radius: 0.85rem;
     background: var(--panel);
-}
-.site-home .build-size h3 {
-    margin: 0 0 0.4rem;
-    color: var(--blue);
-    font-size: 1.12rem;
-    line-height: 1.35;
-}
-.site-home .build-size p {
-    margin: 0;
-    color: var(--muted);
     font-size: 0.95rem;
-    line-height: 1.7;
+    line-height: 1.5;
 }
+.site-home .build-size p { margin: 0; color: var(--muted); }
+.site-home .build-size p + p { margin-top: 0.4em; }
+.site-home .build-size strong { color: var(--blue); }
 /* Reader-oriented trial paths; keep this section blue in both themes. */
 .index4-try .index4-choice-grid { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 1rem; }
 /* Share all five content rows, so wrapping text never offsets a neighbour's
@@ -1179,6 +1173,7 @@ body:has(.site-home) .footer-bottom { border-top: 0; }
 .index4-try .index4-choice-badge { display: inline-block; padding: 0.3rem 0.5rem; border-radius: 0.3rem; background: color-mix(in srgb,var(--sky-base) var(--badge-accent-share),var(--panel)); color: var(--text); font-size: 0.7rem; font-weight: 800; line-height: 1.4; }
 .index4-try .index4-recommendation { color: var(--blue); font-size: 0.7rem; font-weight: 700; }
 .index4-try .index4-choice h3 { margin: 0; color: var(--text); font-size: 1.1rem; line-height: 1.4; }
+.index4-try .index4-choice h3 span { color: var(--blue); }
 .index4-try .index4-choice > p { margin: 0; color: var(--muted); font-size: 0.88rem; line-height: 1.65; }
 .index4-try .index4-choice .index4-success { width: 100%; margin: 0; padding-top: 0.8rem; border-top: 1px solid var(--line); font-size: 0.82rem; }
 .index4-try .index4-success strong { display: block; margin-bottom: 0.2rem; color: var(--text); font-size: 0.72rem; }

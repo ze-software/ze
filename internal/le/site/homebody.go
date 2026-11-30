@@ -243,10 +243,13 @@ Keep the logs if a check fails.</code></pre>
                         are also options for replacing an existing ExaBGP setup.
                     </p>
                 </div>
-                <aside class="build-size" aria-labelledby="build-size-title">
-                    <h3 id="build-size-title">Build Ze to fit your needs.</h3>
-                    <p>Choose which optional subsystems to include at compile time, from a focused service to a full network OS. Subsystems you leave out are excluded from the binary.</p>
-                </aside>
+                <div class="build-size">
+                    <p>On Linux, routing, filtering and management usually come from separate tools. Ze brings them together in one program with one configuration.</p>
+                    <p>Ze runs BGP with BMP, OSPF (v2 and v3), IS-IS, MPLS with LDP and RSVP-TE, BFD and VRRP. It manages the Linux interfaces and the forwarding table.</p>
+                    <p>For network services, Ze provides DHCP, DNS and NTP. It also handles IPsec with IKEv2 and subscriber access over L2TP and PPPoE with RADIUS.</p>
+                    <p>For route policy, you can build IRR filters from PeeringDB or write a program in any language to decide what happens to a route.</p>
+                    <p><strong id="build-size-title">Build Ze to fit your needs.</strong> Choose which optional subsystems to include at compile time, from a focused service to a full network OS. Subsystems you leave out are excluded from the binary.</p>
+                </div>
                 <div class="index4-choice-grid reveal">
 {run_cards}
                 </div>
@@ -264,25 +267,18 @@ Keep the logs if a check fails.</code></pre>
                 <p class="index4-try-note">The quickstart builds from source and needs Go and Git. It checks the BGP control plane; receiving routes does not establish forwarding connectivity. For a live topology that also checks kernel routes and traffic, use the netlab guide.</p>
             </section>
 
-            <section id="why-ze" class="home-section-panel home-section-panel-management" aria-labelledby="why-title">
+            <section id="why-ze" class="home-section-panel home-section-panel-management" aria-labelledby="management-title">
                 <article class="why-lead">
                     <div class="why-lead-copy">
-                        <h2 id="why-title">Why Ze?</h2>
+                        <h2 id="management-title">Manage Ze the way you manage a router.</h2>
                         <p>
-                            Ze brings BGP, Linux interfaces and forwarding-table management
-                            together with network services and plugins in one
-                            open-source platform. Use the same configuration model
-                            and tools in a lab, as a daemon or as an appliance,
-                            with routing policy data, reference pages generated from the code and test
-                            results available alongside them.
-                        </p>
-                        <h3>Manage Ze directly.</h3>
-                        <p>
-                            Ze runs its own SSH server, CLI and configuration editor.
-                            Connect directly to configure and operate it,
-                            without a host SSH service or shell. The web interface,
-                            REST, gRPC, gNMI and MCP expose the same YANG-modeled
-                            configuration.
+                            Ze runs its own SSH server, with its own CLI and configuration
+                            editor, so you connect to Ze itself and never to a Linux shell.
+                            Off the local machine, every API is served only over TLS, so the
+                            router can be managed across the network safely. The web
+                            interface, REST, gRPC, gNMI and MCP all work on that same
+                            YANG-modeled configuration, so a change made in one is seen in all
+                            the others.
                         </p>
                         <div class="interface-map" aria-label="Ze’s own SSH server, CLI, web interface, APIs and MCP connect to its YANG-modeled configuration">
                             <div><span>Ze SSH + CLI</span><span>Web</span><span>APIs + MCP</span></div>

@@ -65,6 +65,7 @@ type audienceData struct {
 // recommendation and secondary link are optional Run-only fields.
 type audienceCard struct {
 	Title          string        `json:"title"`
+	TitleAccent    string        `json:"title_accent,omitempty"`
 	Label          string        `json:"label"`
 	Category       string        `json:"category"`
 	Chips          []string      `json:"chips"`
@@ -361,7 +362,19 @@ func homeRunCards(cards []audienceCard) (string, error) {
 		if card.Recommendation != "" {
 			out.Str(`<span class="index4-recommendation">`).Str(html.EscapeString(card.Recommendation)).Str("</span>")
 		}
-		out.Str("</div>\n                        <h3>").Str(html.EscapeString(card.Title)).Str("</h3>\n                        <p>").
+		// A longer platform name in the heading can keep its short badge.
+		accent := card.TitleAccent
+		if accent == "" {
+			accent = card.Label
+		}
+		before, after, found := strings.Cut(card.Title, accent)
+		out.Str("</div>\n                        <h3>").Str(html.EscapeString(before))
+		if found {
+			out.Str("<span>").Str(html.EscapeString(accent)).Str("</span>").Str(html.EscapeString(after))
+		} else if card.TitleAccent != "" {
+			return "", fmt.Errorf("the run card %q names a title accent %q that its title does not contain", card.Title, accent)
+		}
+		out.Str("</h3>\n                        <p>").
 			Str(html.EscapeString(card.Body)).Str("</p>\n")
 		out.Str(`                        <p class="index4-success"><strong>`).Str(html.EscapeString(card.SuccessLabel)).
 			Str("</strong>").Str(html.EscapeString(card.Success)).Str("</p>\n")
