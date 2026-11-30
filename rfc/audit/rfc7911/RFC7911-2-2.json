@@ -28,21 +28,21 @@
     "internal/component/bgp/reactor/forward_provenance.go::writePath": "b3c04bff61376267",
     "internal/component/bgp/reactor/forward_provenance_withdraw.go::fwdProvenance.bindWithdrawalChunk": "61d15847a8a43249",
     "internal/component/bgp/reactor/forward_provenance_withdraw.go::projectFwdWithdrawals": "43cea9de240c9605",
-    "internal/component/bgp/reactor/session_ownership.go::allow": "762d702da57fab83",
-    "internal/component/bgp/reactor/session_ownership.go::beginAdjOut": "c44a4c606887edda",
+    "internal/component/bgp/reactor/session_ownership.go::allow": "427e4084b9352462",
+    "internal/component/bgp/reactor/session_ownership.go::beginAdjOut": "b7006e3885aca583",
     "internal/component/bgp/reactor/session_ownership.go::bindSourcePath": "e9fb3f220c4c91c2",
-    "internal/component/bgp/reactor/session_ownership.go::filter": "bd62e97c08afa619",
+    "internal/component/bgp/reactor/session_ownership.go::filter": "4b2612960a5b5437",
     "internal/component/bgp/reactor/session_ownership.go::recordDeletion": "e83dfdd359eb21a4",
-    "internal/component/bgp/reactor/session_ownership.go::recordSection": "7cf9e2e0ede7807f",
-    "internal/component/bgp/reactor/session_ownership.go::release": "bf070a89a241b7ee",
-    "internal/component/bgp/reactor/session_ownership_walk.go::allowNLRI": "0ecd4eae79be1689",
-    "internal/component/bgp/reactor/session_ownership_walk.go::recordNLRI": "0a6724f3f19c6299",
+    "internal/component/bgp/reactor/session_ownership.go::recordSection": "2482a0965ce829ce",
+    "internal/component/bgp/reactor/session_ownership.go::release": "b83aabc408a5bae0",
+    "internal/component/bgp/reactor/session_ownership_walk.go::allowNLRI": "248aa76c8929ad9d",
+    "internal/component/bgp/reactor/session_ownership_walk.go::recordNLRI": "f23e6e175ad84a68",
     "internal/component/bgp/reactor/session_rfc7607.go::Session.transmittedASZeroAttribute": "32c09e0db94f7bbb",
     "internal/component/bgp/reactor/session_rfc7607.go::Session.writeASZeroAsWithdrawal": "f21ba4ea2de8c928",
     "internal/component/bgp/reactor/session_write.go::retireWrite": "0f66c169e878e86a",
-    "internal/component/bgp/reactor/session_write.go::writeUpdateBody": "5ec501d6d94507e4"
+    "internal/component/bgp/reactor/session_write.go::writeUpdateBody": "ef6af605b356062b"
   },
-  "note": "Independent re-judgment against RFC 7911 Section 2 (\"A BGP speaker that re-advertises a route MUST generate its own Path Identifier to be associated with the re-advertised route.\"). Re-read all diffs since 3f37e5c0de across the 19 tagged units (rfc7911_forward_path_id*_test.go, rfc7911_zz_pathid_growth_probe_test.go, checkAddPathReadvertiseCollision, adj-rib-in-replay-addpath-source.ci) and the 41 cited producer functions. Unit changes strictly passed fwdPathOrigin / fwdPathSource{sourceID, peerOwner} / fwdPathIDFixtureReceived to buildFwdBody, releaseSource, fwdPathEntries, and fwdReleaseWithdrawnPathIDs; no collision, replacement, boundary, MP, churn, or interop/functional assertion changed, and checkAddPathReadvertiseCollision and adj-rib-in-replay-addpath-source.ci did not change. Producer changes preserve local Path Identifier minting and per-source/per-owner isolation across raw, transcoded, MP, and withdrawal paths. All 41 producer keys remain present. Verdict unchanged: enforced.",
+  "note": "RFC 7911 Section 2 requires a re-advertising speaker to assign its own Path Identifier. generatePath mints a free local ID for a new source/path mapping and retains it on replacement. The final writer binds the received owner to the recipient slot and writes its bound ID before admission. The new selected-origin duplicate check excludes received owners. The tagged forwarding tests distinguish copying a colliding received value from generating a local ID, including raw and rebuilt MP updates, attribute replacement and matching withdrawals. The replay fixture checks two different outgoing IDs at the ADD-PATH peer and exact unframed prefixes at the plain peer. The FRR checker compares received paths on live delivery and replay. Numeric equality with an incoming value is permissible.",
   "requirement_sha": "442640073668ac08",
   "tests": {
     "internal/component/bgp/reactor/rfc7911_forward_path_id_churn_test.go::TestForwardPathIDKeepsTheSourceOfARebuiltFrame": "555535466fdd38bf",
@@ -63,7 +63,7 @@
     "internal/component/bgp/reactor/rfc7911_forward_path_id_test.go::TestForwardPathIDsDifferForCollidingSources": "30ecf3ff38c54f19",
     "internal/component/bgp/reactor/rfc7911_zz_pathid_growth_probe_test.go::TestPathIDKeyFollowsWhatTheSourceFramed": "3e94c8b7f16b6ad6",
     "internal/le/interoplab/bgp/check_rfc.go::checkAddPathReadvertiseCollision": "7aa0ef34755a56dc",
-    "test/plugin/adj-rib-in-replay-addpath-source.ci": "83ad4af48ed946b4"
+    "test/plugin/adj-rib-in-replay-addpath-source.ci": "d9b14f388df30368"
   },
   "units": {
     "internal/component/bgp/reactor/rfc7911_forward_path_id_churn_test.go::TestForwardPathIDKeepsTheSourceOfARebuiltFrame": "1e70d8e9c16366ff",
@@ -84,7 +84,7 @@
     "internal/component/bgp/reactor/rfc7911_forward_path_id_test.go::TestForwardPathIDsDifferForCollidingSources": "e5044819f5680a42",
     "internal/component/bgp/reactor/rfc7911_zz_pathid_growth_probe_test.go::TestPathIDKeyFollowsWhatTheSourceFramed": "7cb6a0d89d84c053",
     "internal/le/interoplab/bgp/check_rfc.go::checkAddPathReadvertiseCollision": "1088f063a3ee2f65",
-    "test/plugin/adj-rib-in-replay-addpath-source.ci": "83ad4af48ed946b4"
+    "test/plugin/adj-rib-in-replay-addpath-source.ci": "d9b14f388df30368"
   },
   "verdict": "enforced"
 }
