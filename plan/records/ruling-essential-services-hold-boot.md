@@ -44,6 +44,5 @@ Asked whether each plugin should register the value requirements 1 to 6 give it,
 9. Only the operator makes a plugin optional, by writing `no` for it. A plugin whose value is `no` that fails at start is left out; ze starts, and the log and `ze doctor` report it with its fix.
 10. Requirement 3 is replaced: what the plugin is no longer decides whether its failure holds the boot; the value in this section does. Requirements 1, 2, 4, 5 and 6 no longer set a default, and what they still decide is open (below).
 
-## Open
-
-Whether the operator may write `no` for the services requirements 1, 4 and 5 name (interfaces, firewall, FIB, RIB, IGPs, BGP, static routes, the BGP filters).
+11. The operator may write `no` for any plugin, the services requirements 1, 4 and 5 name included; the commit is accepted. Asked whether a commit writing `firewall no;` is refused or accepted with a `ze doctor` warning, he chose the warning: "b".
+12. While a plugin of a service requirements 1, 4 and 5 name is set to `no`, `ze doctor` warns that the router may come up without it. Each such plugin declares in its own registration that it is warned about; no central list names them.
