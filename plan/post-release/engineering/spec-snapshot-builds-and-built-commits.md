@@ -9,7 +9,7 @@
 | Depends | - (`spec-verification-debt-derived` closed on 2026-10-23: the derived debt is `internal/le/commit/owed.go`, the green record `internal/le/verify/green.go`, both described in `docs/architecture/testing/verify-freshness-scope.md`) |
 | Phase | - |
 | Handoff | - |
-| Updated | 2026-11-29 |
+| Updated | 2026-11-30 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
@@ -25,7 +25,10 @@ actually records. Three faces of one mechanism:
 1. A lab, a verify stage or a gate compiles or judges the live tree, so its
    verdict includes files no one asked it to judge.
 2. `./le commit create` never compiles the tree it commits, so a consumer lands
-   without its producer and `main` stops compiling for hours.
+   without its producer and `main` stops compiling for hours. Thomas chose on
+   2026-11-30 (C-1, option (c)) that this compile stays CI's: commit create
+   gains no compile, and this spec's share of the face is that commit create
+   takes the tree it commits from the one builder (AC-3).
 3. Artifacts built from the tree (`bin/le`, `bin/ze`, kernel and image caches,
    the verify failure index) are reused without proof they match the inputs
    that made them, because keys and staleness checks are hand-listed or
@@ -37,8 +40,9 @@ broken `main` blocks every session at once.
 
 **The fix in one sentence.** One snapshot builder turns HEAD plus named paths
 into an immutable tree; every build and gate that judges code takes that tree
-(never the checkout root), `./le commit create` compiles the tree it commits,
-and every reused artifact is keyed by the digest of the inputs the snapshot
+(never the checkout root), `./le commit create` takes the tree it commits from
+that builder while the committed-tree compile stays CI's (C-1), and every
+reused artifact is keyed by the digest of the inputs the snapshot
 gave it.
 
 ## Required Reading
@@ -52,7 +56,7 @@ gave it.
 - [ ] `docs/contributing/running-commands.md`, "Launcher builds do not overwrite running binaries" - `bin/builds/`, the input key, `--name`, `rollback`
   -> Constraint: while HEAD's build runs "the call starts one detached build and still runs the newest": no caller waits and none is refused. AC-5 adds a line to that call and changes neither.
 - [ ] `docs/contributing/committing.md`, "The keywords" and "After the script runs" - what commit create refuses
-  -> Constraint: "No admission exists for a red": commit create refuses nothing a test, lint, structural or generated-file check found, and the committed-tree compile is CI's. AC-2 refuses nothing, so it keeps the first statement. Under option (b) of choice C-1 it departs from the second, in "After the script runs", by compiling the packages the commit reaches and reporting a break; it is not a decided design.
+  -> Constraint: "No admission exists for a red": commit create refuses nothing a test, lint, structural or generated-file check found, and the committed-tree compile is CI's. The spec keeps both: commit create gains no refusal, and by Thomas's choice of option (c) for C-1 on 2026-11-30 it gains no compile either, so the committed-tree compile stays CI's as "After the script runs" says.
 - [ ] `spec-le-built-from-head` (closed; `docs/contributing/running-commands.md` carries its design) - the le slice of this spec, approved by the owner on 2026-10-25 and superseding spec-le-shared-build-launcher: le builds from a HEAD export, keyed by the git tree hash of its inputs, smoke-tested, kept in `bin/builds/<time>-<sha>/le`, dispatched by `bin/le` and `./le`
   -> Decision: that spec's HEAD export is the first form of this spec's snapshot builder, not a second builder (`ai/rules/no-layering.md`); this spec generalises it to the other artifacts and gates and reuses its input-key rule for `bin/le` rather than defining another.
 - [ ] `plan/post-release/engineering/spec-le-build-cache-cap.md` - one Go build cache, capped
@@ -90,8 +94,8 @@ The reading changes the design's centre. HEAD plus named paths as an immutable g
 | Commit checked out for a derivation | `internal/le/site/facts/staleness.go`, `check` through `materialize`; `docs/architecture/site-facts.md`, "Published Facts Come From Committed Data" | Checks HEAD out into a detached worktree, derives the site facts from that tree and never from the working tree, and discards it | Does not change: it already judges a commit and not the checkout, which is the pattern this spec gives the other gates. It is a caller the builder can serve later; moving it is not needed for any criterion here |
 | Commit materialised as a detached worktree | `internal/le/verify/lifecycle.go` (package `verify`); `docs/architecture/testing/verify-freshness-scope.md`, "The scoped run and its record"; `running-commands.md`, "A verify worktree shares that cache" | `./le verify worktree` and `./le verify changed` check a commit out detached under `tmp/verify-worktree` and link its `cache/` to the shared Go build cache | Extends: the builder materialises a snapshot tree the same way, through the unreferenced commit that wraps it, with the same cache link. No second materialiser |
 | Stage executable | `internal/le/verify/dispatch/dispatch.go`, `stageExecutable`; `verify-freshness-scope.md`, "Native stage execution" | A stage runs the image that launched the run (`/proc/self/exe` on Linux), so a build replaced mid-run cannot change later stages | Replaces the choice of image (AC-4): the stages run the le whose input key is the judged commit's. The mid-run stability is kept, because that le is one file nothing rewrites during the run |
-| The tracked-build gate | `internal/le/repo/compiles/actions.go`, `runCheck`; `docs/architecture/testing/tracked-build-gate.md`, "Detective, not preventive" | `./le repo compiles check` compiles the tree git holds in every shipped flavor. It is a repo-wide compile, run by CI on the pushed commit. Running it in commit create "against a prospective tree was rejected", for a false red, and a refusal on its red deadlocked | Extends, subject to C-1: the compile report in commit create is this gate's compile over the prospective tree, narrowed to the packages the commit reaches. Not a second compiler. Both recorded objections are answered in the Design presentation |
-| A red never refuses a commit | `internal/le/commit/verification.go`, `verificationState`; `committing.md`, "The keywords"; `verify-freshness-scope.md`, "Structural stages" | Commit create reports the certificate, reads no failure index and refuses nothing a test, lint, structural or generated-file check found | Kept: AC-2 reports and refuses nothing, and no gate reads the failure index as a verdict, so AC-6 now covers what the index says about its tree |
+| The tracked-build gate | `internal/le/repo/compiles/actions.go`, `runCheck`; `docs/architecture/testing/tracked-build-gate.md`, "Detective, not preventive" | `./le repo compiles check` compiles the tree git holds in every shipped flavor. It is a repo-wide compile, run by CI on the pushed commit. Running it in commit create "against a prospective tree was rejected", for a false red, and a refusal on its red deadlocked | Does not change: Thomas chose option (c) of C-1 on 2026-11-30, so the gate stays CI's on the pushed commit and commit create runs no compile. The labs and verify compile a snapshot (AC-1), which only the page's opening paragraph describes |
+| A red never refuses a commit | `internal/le/commit/verification.go`, `verificationState`; `committing.md`, "The keywords"; `verify-freshness-scope.md`, "Structural stages" | Commit create reports the certificate, reads no failure index and refuses nothing a test, lint, structural or generated-file check found | Kept: commit create gains no compile and no refusal (C-1, option (c)), and no gate reads the failure index as a verdict, so AC-6 now covers what the index says about its tree |
 | Verify artifacts written by rename | `docs/functional-tests.md`, "Release Gate Coverage" (`atomicWrite`) | Each run writes into its own `tmp/verify/<mode>-<random>/`, and the documented paths are copies written whole to a temporary file and renamed into place | Does not change: the verify-artifact half of AC-8 already holds |
 | One lock for derived artifacts | `docs/architecture/core-design.md`, "One lock per checkout serializes every rebuild and every removal"; `internal/le/hookruntime/bash.go`, `preMaterializeDerived` | `Artifact.Ensure` holds `tmp/derived-artifacts.lock` around the rebuild, whose files are written to temporaries and renamed | Does not change: the derived-rebuild half of AC-8 already holds. What AC-8 still owes is the lock the two approval files share |
 | The verify failure index | `internal/le/verify/engine/artifacts.go`, `writeFailureIndex`, `artifactIndex` | Merges with the earlier index under an advisory lock, replaces each file atomically, and records the commit judged | Extends: AC-6 adds the tree id of a run over a snapshot. The lock and atomic write AC-8 asks for already hold here |
@@ -103,18 +107,16 @@ The reading changes the design's centre. HEAD plus named paths as an immutable g
 
 ## Design documents
 
-Derived on 2026-11-29 by `./le spec design documents` from the directories of `## Subsystems changed`. The derivation expands each directory to every file under it, so most pages here are reached through a file this spec does not touch; those rows are `silent` and say which file reached them. That breadth is the derivation's own, and this spec does not change it.
+Derived on 2026-11-29 by `./le spec design documents` from the directories of `## Subsystems changed`, and derived again on 2026-11-30 after C-1 was decided (c): `internal/le/repo/compiles` left the subsystems, so `docs/architecture/testing/tracked-build-gate.md` is no longer derived and its two rows were removed. That page's opening paragraph is still departed from, under "Documents departed from". The derivation expands each directory to every file under it, so most pages here are reached through a file this spec does not touch; those rows are `silent` and say which file reached them. That breadth is the derivation's own, and this spec does not change it.
 
 | Document | Section | Derived from | Binding statement | Verdict | How this design stands against it |
 |----------|---------|--------------|-------------------|---------|-----------------------------------|
 | `ai/doors/system.md` | Before you write code in a subsystem | the door every change reads | "Grep for the pattern that already exists before you design one" | agrees | The builder joins `prospectiveTree` and `export_commit`, both found by that search; no plugin, config or published API is touched |
 | `ai/doors/le-tooling.md` | Who depends on it from outside | the door covering every `internal/le` directory named | "`./le commit create` stages only the named files" | agrees | A snapshot is HEAD plus the paths its caller names, the same vocabulary; the builder is one package under `internal/le` and registers no second command engine |
 | `docs/contributing/committing.md` | The keywords | the `// Design:` page of `internal/le/commit/snapshot.go` | "blobs the script commits, not the shared index or unselected working-tree text." | agrees | AC-3 keeps every content gate on those blobs after the tree step moves to the builder |
-| `docs/contributing/committing.md` | The keywords | the `// Design:` page of `internal/le/commit/prepare.go` | "No admission exists for a red. A red prevents a release, never a commit" | agrees | AC-2 reports a compile break in the create answer and refuses nothing. A refusal would reverse the owner rule this statement records, so the spec does not design one |
-| `docs/contributing/committing.md` | After the script runs | the `// Design:` page of `internal/le/commit/prepare.go` | "GitHub CI runs it in the verify workflow on the pushed commit, and no session" | departs | Under option (b) of C-1 commit create compiles the packages the commit reaches, before the script, and reports. The repo-wide compile stays CI's, and option (c) agrees with the statement |
-| `docs/architecture/testing/tracked-build-gate.md` | Detective, not preventive | the `// Design:` page of `internal/le/repo/compiles/actions.go` | "Running it during `./le commit create` against a prospective tree was rejected." | departs | Under option (b) of C-1 the compile runs in commit create over the prospective tree. The rejection's reason, a later block's overlay that omits an earlier block's producer, no longer applies: `prospectiveTree` applies the earlier script blocks in order before this block's paths. Option (c) agrees with the statement |
-| `docs/architecture/testing/tracked-build-gate.md` | Why a commit-time refusal on this red deadlocked | the `// Design:` page of `internal/le/repo/compiles/actions.go` | "let it through. The gate and the admission are both gone: no red refuses a" | agrees | AC-2 refuses nothing, so the commit that lands the missing producer is never the one stopped, and no admission is needed |
-| `docs/architecture/testing/verify-freshness-scope.md` | Structural stages | the `// Design:` page of `internal/le/commit/verification.go` | "No stage is marked structural any more." | agrees | No stage's red refuses a commit in this design: AC-2 reports, and AC-6 gives no gate a verdict to read from the failure index |
+| `docs/contributing/committing.md` | The keywords | the `// Design:` page of `internal/le/commit/prepare.go` | "No admission exists for a red. A red prevents a release, never a commit" | agrees | Commit create gains no refusal: a red found by any check refuses nothing, and by C-1, option (c), commit create runs no compile at all |
+| `docs/contributing/committing.md` | After the script runs | the `// Design:` page of `internal/le/commit/prepare.go` | "GitHub CI runs it in the verify workflow on the pushed commit, and no session" | agrees | Thomas chose option (c) of C-1 on 2026-11-30: the committed-tree compile stays CI's on the pushed commit, and commit create compiles nothing |
+| `docs/architecture/testing/verify-freshness-scope.md` | Structural stages | the `// Design:` page of `internal/le/commit/verification.go` | "No stage is marked structural any more." | agrees | No stage's red refuses a commit in this design: commit create gains no compile (C-1, option (c)), and AC-6 gives no gate a verdict to read from the failure index |
 | `docs/architecture/testing/verify-freshness-scope.md` | Native stage execution | the `// Design:` page of `internal/le/verify/dispatch/dispatch.go` | "runs the stage as its own le process: on Linux the running image itself (`/proc/self/exe`)" | departs | AC-4: a run that judges a commit runs its stages with the le built from that commit's inputs, found by input key in `bin/builds/`. A stage is still its own process and still cannot change image mid-run |
 | `docs/contributing/running-commands.md` | Launcher builds do not overwrite running binaries | the `// Design:` page of files under `internal/le/verify/dispatch`; the launcher's page | "differs from the newest build's, the call starts one detached build and still" | agrees | AC-5: the call still runs the newest build and waits for nothing, as the design approved on 2026-10-25 says; it gains one stderr line |
 | `docs/contributing/running-commands.md` | Launcher builds do not overwrite running binaries | the launcher's page | "Builds follow HEAD, never the working tree. Each build records its input key:" | agrees | AC-4 writes no build into `bin/builds/`: the le of a judged commit or snapshot is built beside the tree it judges, so the dispatcher never hands it to a session. A build already in `bin/builds/` with the judged commit's key is only read |
@@ -136,9 +138,9 @@ Derived on 2026-11-29 by `./le spec design documents` from the directories of `#
 | `docs/architecture/core-design.md` | Design decisions | decision of 2026-11-23 | "support both IPv4 (attr 3) and IPv6/MP_REACH" | agrees | No next-hop code or config load is touched |
 | `docs/architecture/core-design.md` | Design decisions | decision of 2026-11-23 | "applies only to forwarded routes and preserves the originator-chosen next hop" | agrees | No route origination or forwarding path is touched |
 | `docs/architecture/core-design.md` | Design decisions | decision of 2026-11-23 | "is published through one queryable implied-filter seam" | agrees | No filter chain or `implied` display is touched |
-| `docs/architecture/core-design.md` | Design decisions | decision of 2026-11-26 | "Ze always starts." | agrees | The rule is about the daemon. A refusal by the `./le` launcher or by commit create would be tooling, and this design has neither: AC-5 adds a line and AC-2 reports (C-1) |
+| `docs/architecture/core-design.md` | Design decisions | decision of 2026-11-26 | "Ze always starts." | agrees | The rule is about the daemon. A refusal by the `./le` launcher or by commit create would be tooling, and this design has neither: AC-5 adds a line, and commit create gains no compile or refusal (C-1, option (c)) |
 | `docs/architecture/core-design.md` | Design decisions | decision of 2026-11-26 | "is superseded for the start: ze starts, that feature stays off" | agrees | No daemon start or doctor finding is touched |
-| `docs/contributing/spec-workflow.md` | Design decisions | decision of 2026-11-24 | "is not put back to him for approval" | agrees | The spec changes no approval route; C-1 is a new question, not his own ruling carried over |
+| `docs/contributing/spec-workflow.md` | Design decisions | decision of 2026-11-24 | "is not put back to him for approval" | agrees | The spec changes no approval route. The C-1 decision written into it on 2026-11-30 is Thomas's own answer to the question the spec put to him, so it is not put back to him, and the independent design judge judges the changed text |
 | `docs/architecture/plugin/plugin-system.md` | Design decisions | decision of 2026-11-23 | "starts each declared external program in query mode, never its run loop" | agrees | No config parse path or plugin start is touched |
 | `docs/architecture/testing/interop.md` | Design decisions | decision of 2026-11-23 | "checks only the kernel capabilities it actually requires" | agrees | AC-1 changes the tree a lab binary is built from. `Suite.KernelCapabilities` and the kernel check keep deciding what a suite needs |
 | `docs/architecture/route-selection.md` | Design decisions | decision of 2026-11-28 | "resolves next hops against directly connected networks" | agrees | No RIB or connected-route code is touched |
@@ -223,13 +225,13 @@ Derived on 2026-11-29 by `./le spec design documents` from the directories of `#
 2. The snapshot builder seeds a private index from HEAD, adds those paths' current blobs, writes a tree, and wraps it in an unreferenced commit object. The result is a typed snapshot carrying the tree id.
 3. The snapshot is materialised once per tree id under the shared scratch (worktree or archive), with the one shared Go build cache.
 4. Builds and gates run inside it. Their artifacts are keyed by the tree id, or by the digest of the declared inputs the builder read from it.
-5. `./le commit create` takes the tree of exactly what it will commit from the builder. Under option (b) of C-1 it compiles the packages that tree's changes reach and reports a break in its answer; it refuses nothing for it.
+5. `./le commit create` takes the tree of exactly what it will commit from the builder, and its content gates judge that tree (AC-3). It compiles nothing: the committed-tree compile stays CI's (C-1, option (c)).
 
 ### Boundaries Crossed
 le to git (private index, object store, never the shared index or HEAD); le to the Go toolchain; le to Docker and QEMU (lab images); GitHub Actions cache keys.
 
 ### Integration Points
-`snapshotIndexEntries` and the private-index script (`internal/le/commit`); `repo compiles` (`internal/le/repo/compiles`); the verify worktree lifecycle; the kernel builder's input set.
+`snapshotIndexEntries` and the private-index script (`internal/le/commit`); the verify worktree lifecycle; the kernel builder's input set.
 
 ### Architectural Verification
 - [ ] No build or gate that judges code receives the checkout root as its source
@@ -242,9 +244,7 @@ le to git (private index, object store, never the shared index or HEAD); le to t
 | Id | Assumption | Evidence | If wrong |
 |----|------------|----------|----------|
 | A-1 | a private index plus `write-tree` never touches the shared index or HEAD | the commit script already does it on every commit | none known |
-| A-2 | compiling the packages a commit reaches is fast enough for commit create | `repo compiles` is already a verify stage | compile the changed packages and their importers only, per flavor, and measure; never drop the check |
 | A-3 | a line on stderr is enough to stop a reader trusting a run of the previous build | the 2026-11-28 journal row asks for "a stderr line naming the build run and the commit building, or a way to wait for it"; the launcher runs the newest build without waiting by an approved design (`spec-le-built-from-head`) | a reader who needs the new code still has to run the command again; AC-4 holds either way, because a gate that judges a commit runs that commit's le |
-| A-4 | a commit's own compile break can be told from one HEAD already had | not measured: it needs the verdict of the same packages at the parent tree, which the shared build cache makes cheap only when that tree was compiled before | a package whose parent verdict is unknown is reported without saying whose break it is, and the measurement of the report's cost decides whether the parent is compiled too |
 | A-5 | every reader of the failure index can be found | only the writer was read in this pass (`writeFailureIndex`); the readers are owed a source search at the design admission judgment | AC-6's reader half is restated against the readers found |
 
 ### Risks
@@ -252,7 +252,6 @@ le to git (private index, object store, never the shared index or HEAD); le to t
 |----|------|--------------|------------|
 | R-1 | a session that forgets to name a path builds without it | a lab or gate verdict that differs from the same run over the checkout | the snapshot report lists the dirty and untracked paths it left out, on every run |
 | R-2 | materialised snapshots fill the disk: each is a tree of 22,000 files | `./le scratch` reports growth under the snapshot scratch | one materialisation per tree id, shared by every caller, removed when its last user ends, and counted by `./le scratch clean` |
-| R-3 | the compile check slows every commit create, on a machine several sessions already load | the create report's time for the check | scope to the packages the commit reaches, admit it through the job slots like any build, and never widen it to the repo-wide compile, which stays CI's |
 | R-4 | the le of a commit under test does not build, so its verify cannot start | the launcher's `.failed-<commit>.log` for that commit | the run refuses with that log's path; it never falls back to another le, which would be the silent substitution AC-4 removes |
 | R-5 | two callers materialise the same tree id at once | two staging directories for one tree id | the builder takes the lock and renames into place, as the launcher's build store does |
 
@@ -263,7 +262,6 @@ le to git (private index, object store, never the shared index or HEAD); le to t
 
 | Entry Point | -> | Feature Code | Test |
 |-------------|----|--------------|------|
-| `./le commit create ... file <consumer>` whose producer is uncommitted | -> | snapshot compile report (C-1) | `test/ui/le-commit-reports-unbuilt-tree.ci`: the create answer names the undefined symbol and the file that would declare it, and the script is still written |
 | `./le help` run while the newest build's input key differs from HEAD's | -> | the launcher's dispatch tail (AC-5) | `TestLauncherSaysWhenItRunsABuildOlderThanHead`: one stderr line names the build run and the commit building |
 | `./le test qemu docker-lab` with a peer's broken untracked `.go` file in the tree | -> | snapshot builder | the lab builds and runs; the peer file is not in the build |
 | `./le verify worktree <sha>` | -> | stage binary from the commit | `TestStageExecutableIsTheCommitsLe`: the stages run the le whose input key is `<sha>`'s, and `bin/builds/` holds no new entry after the run |
@@ -273,7 +271,6 @@ le to git (private index, object store, never the shared index or HEAD); le to t
 | AC | Condition | Observable |
 |----|-----------|------------|
 | AC-1 | a build or gate that judges code (labs, verify, discrimination, lint planning, functional runs that build) | runs on a snapshot; an unrelated dirty or untracked file in the checkout cannot change its verdict |
-| AC-2 | `./le commit create` with a consumer whose producer is not in the commit, so a package that compiles at the parent tree does not compile at the prospective tree | subject to C-1, the create answer names the undefined symbol and the uncommitted file that declares it, with the `file <path>` words that add it, and the script is still written: commit create refuses nothing for it, because no gate refuses a commit for a red (`ai/META-DECISIONS.md`, "Ze is pre-release"). Permitted survivor: a package already broken at the parent tree is reported as the parent's and not as this commit's |
 | AC-3 | the commit create gates (weakened, RFC, closure) after the tree step moves to the builder | still judge the blobs the script commits, not a second read of the working tree. This holds today through `prospectiveTree`; the criterion is that the extraction keeps it |
 | AC-4 | `./le verify worktree <sha>`, `./le verify changed`, `./le rfc record` | run the le whose input key is that of the commit or snapshot they judge: a build in `bin/builds/` whose `inputs` equal that key is run where it stands, and otherwise the le is built beside the materialised tree, never into `bin/builds/`, so the dispatcher's choice for every other session is unchanged. A le that cannot be built refuses the run and names its build log, never another le |
 | AC-5 | `./le <action>` while the newest build's input key differs from HEAD's (HEAD's build is still running, or was rejected) | never a silent run of older code: the call runs the newest build and waits for nothing, as the design approved on 2026-10-25 says, and writes one stderr line naming the build it runs and the commit whose build is pending or rejected. No launcher word is added. Permitted survivor: a call whose build matches HEAD's input key prints nothing |
@@ -284,6 +281,8 @@ le to git (private index, object store, never the shared index or HEAD); le to t
 | AC-10 | every row in "Owned journal rows" | re-checked after the change: fixed, or still red with a cause that is not the live tree, an unbuilt commit, or an unkeyed artifact |
 | AC-11 | the post-commit shared-index sync meets `.git/index.lock` that no live process holds (an empty file left by a killed git, seen twice on 2026-10-23) | the sync tells a dead lock from a held one, says which it found, and either repairs the index or prints the exact repair. The held half holds today: `renderSharedIndexRepair` retries once a second for 30 seconds and then prints the repair. The dead half is the work: today a dead lock is waited on for the 30 seconds and the printed repair says to run "once .git/index.lock is released", which never happens |
 
+AC-2, a report-only compile of the packages a commit reaches, left the spec on 2026-11-30, when Thomas chose option (c) of C-1: the committed-tree compile stays CI's. The other criteria keep their numbers.
+
 Two halves of AC-8 already hold and are kept as preservation: the verify artifact paths are written by rename (`docs/functional-tests.md`, "Release Gate Coverage"), and the derived rebuild runs under one lock with temporaries renamed into place (`docs/architecture/core-design.md`, "One lock per checkout"). The work AC-8 still owes is the approval files below. AC-8 holds no weakening ledger: `spec-weakening-approval-lives-in-the-commit` removes the tracked ledger and its unlocked rewrite (`PruneLanded`), and closes the 2026-10-14 concurrent-session-corruption row that named it. AC-8 does cover the two owner approval files that replaced it, `tmp/commit-weakening-approved-<ns>.md` and `tmp/commit-rfc-approved-<ns>.md`: their writer `rfc.ApproveInto` and the commit script's prune `renderApprovalPrune` share one lock (the 2026-10-25 row).
 
 ## 🧪 TDD Test Plan
@@ -293,23 +292,20 @@ Two halves of AC-8 already hold and are kept as preservation: the verify artifac
 |------|------|--------|
 | `TestSnapshotExcludesUnnamedDirtyFiles` | `internal/le/snapshot/snapshot_test.go` | AC-1 |
 | `TestSnapshotNeverTouchesTheSharedIndex` | `internal/le/snapshot/snapshot_test.go` | AC-1, AC-9 |
-| `TestCommitCreateReportsAConsumerWithoutItsProducer` | `internal/le/commit/prepare_test.go` | AC-2 |
 | `TestGatesJudgeTheSnapshotBlobs` | `internal/le/commit/prepare_test.go` | AC-3 |
 | `TestStageExecutableIsTheCommitsLe` | `internal/le/verify/dispatch/dispatch_test.go` | AC-4 |
 | `TestFailureIndexNamesTheTreeItJudged` | `internal/le/verify/engine/artifacts_test.go` | AC-6, the writer |
 | `TestFailureIndexReaderHasNoVerdictForAnotherTree` | beside the reader A-5 finds | AC-6, the reader |
 | `TestLauncherSaysWhenItRunsABuildOlderThanHead` | beside the launcher's existing script tests | AC-5 |
 | `TestSharedIndexRepairTellsADeadLockFromAHeldOne` | `internal/le/commit/script_test.go` | AC-11 |
-| `TestCommitCreateReportsAPackageAlreadyBrokenAtTheParent` | `internal/le/commit/prepare_test.go` | AC-2, the permitted survivor |
 
 ### Functional Tests
-| Test | Proves |
-|------|--------|
-| `test/ui/le-commit-reports-unbuilt-tree.ci` | AC-2 end to end |
+
+None planned. The one this table held, `test/ui/le-commit-reports-unbuilt-tree.ci`, proved AC-2, which left the spec with C-1, option (c).
 
 ## Subsystems changed
 - `internal/le/snapshot` - new: the one snapshot builder (HEAD plus named paths as a git tree, materialised once per tree id), extracted from the prospective tree of `internal/le/commit`
-- `internal/le/commit` - commit create takes its prospective tree from the builder; the compile check of C-1; the dead `.git/index.lock` of AC-11; the approval-file lock of AC-8
+- `internal/le/commit` - commit create takes its prospective tree from the builder; the dead `.git/index.lock` of AC-11; the approval-file lock of AC-8
 - `internal/le/verify` - the stages run the le of the commit they judge (AC-4); a `current` run judges a snapshot and its failure index names that tree (AC-1, AC-6)
 - `internal/le/interoplab` - lab binaries are built from a snapshot, never the checkout root (AC-1)
 - `internal/le/test/deployment` - its callers hand the lab staging a snapshot (AC-1); the runtime-kernel cache directory key (AC-7)
@@ -323,7 +319,6 @@ Two halves of AC-8 already hold and are kept as preservation: the verify artifac
 - `internal/le/terminaldemo` - the renderer image tag is derived from its declared inputs (AC-7)
 - `internal/appliance` - the kernel cache key's input set is exported for the nightly workflow (AC-7)
 - `.github/workflows` - the nightly workflow takes its kernel cache key from `./le` (AC-7)
-- `internal/le/repo/compiles` - the tracked-build compile gains a scope: the packages a commit reaches, over a prospective tree (AC-2, C-1)
 
 Each bullet is already the narrowest directory that holds its change. The derivation expands a directory to every file under it, so `internal/le/interoplab`, `internal/le/verify` and `internal/appliance`, whose changed files sit at their top level, bring the pages of their sub-packages with them; most Design documents rows are `silent` for that reason.
 
@@ -334,8 +329,8 @@ The `le` launcher is one script at the repository root, which is no subsystem di
 - [ ] One shared Go build cache for every snapshot
 
 ### Documentation Update Checklist (BLOCKING)
-- [ ] `docs/contributing/committing.md` - commit create compiles what it commits
-- [ ] `docs/architecture/testing/tracked-build-gate.md` - the check moves before the commit
+- [ ] `docs/contributing/committing.md` - the prospective tree comes from the snapshot builder (AC-3), and the shared-index repair tells a dead `.git/index.lock` from a held one (AC-11); "After the script runs" is unchanged, since the committed-tree compile stays CI's (C-1, option (c))
+- [ ] `docs/architecture/testing/tracked-build-gate.md` - the opening paragraph names what compiles a snapshot (the labs, verify, discrimination) and what still compiles the working tree; "Detective, not preventive" is unchanged (C-1, option (c))
 - [ ] `docs/contributing/running-commands.md` - which le a gate runs; staleness by digest
 - [ ] `docs/architecture/testing/verify-freshness-scope.md` - failure index carries its tree id
 - [ ] `docs/architecture/appliance/build-artifacts.md` - kernel cache key derived from the builder's input set
@@ -349,15 +344,14 @@ The `le` launcher is one script at the repository root, which is no subsystem di
 
 ### What changes
 
-Builds and gates stop reading the shared checkout. One builder in `internal/le/snapshot` turns HEAD plus the paths a caller names into a git tree and materialises it once; it is the prospective tree commit create already builds and the commit export the launcher already makes, joined. Lab binaries, verify runs, lint planning and RFC discrimination build and judge that tree, so another session's half-written file cannot change their verdict. A run that judges a commit runs the le built from that commit. The launcher says when it runs a build older than HEAD. The kernel, lint, renderer and admission keys are derived from the inputs their builders read. Commit create refuses nothing new: whether it compiles what it commits and reports a break is choice C-1.
+Builds and gates stop reading the shared checkout. One builder in `internal/le/snapshot` turns HEAD plus the paths a caller names into a git tree and materialises it once; it is the prospective tree commit create already builds and the commit export the launcher already makes, joined. Lab binaries, verify runs, lint planning and RFC discrimination build and judge that tree, so another session's half-written file cannot change their verdict. A run that judges a commit runs the le built from that commit. The launcher says when it runs a build older than HEAD. The kernel, lint, renderer and admission keys are derived from the inputs their builders read. Commit create refuses nothing new and compiles nothing: Thomas chose option (c) of C-1, so the committed-tree compile stays CI's.
 
 ### Before and after
 
 1. A lab while a peer's file does not compile. Before: `./le test qemu docker-lab` fails in `go build` on a file another session is half way through editing, which the session running the lab never touched (the 2026-10-21 and 2026-10-23 rows). After: the lab builds from HEAD plus the paths the session named, runs, and prints the dirty paths it left out.
-2. A consumer committed without its producer. Before: `./le commit create ... file internal/x/consumer.go` writes the script, the commit lands, and `main` stops compiling until CI or another session finds it. After: the create answer says `internal/x does not compile at this commit: undefined: NewThing, declared in internal/x/producer.go, which this commit does not carry; add: file internal/x/producer.go`, and still writes the script (option (b) of C-1).
-3. A command typed just after a commit. Before: `./le ai hooks unit` runs the previous build and reports drift against the old source, with no line saying so. After: stderr carries `le: running bin/builds/<time>-<sha> while the build of <commit> finishes; its answer is from the older code; run the command again once that build lands`.
-4. A verify of an older commit. Before: `./le verify worktree <sha>` runs every stage with the le of HEAD. After: the stages run the le built from `<sha>`'s inputs.
-5. A dead `.git/index.lock` after a commit lands. Before: the script waits 30 seconds and prints a repair to run "once .git/index.lock is released". After: it says the lock is held by no live process and prints the repair that removes it.
+2. A command typed just after a commit. Before: `./le ai hooks unit` runs the previous build and reports drift against the old source, with no line saying so. After: stderr carries `le: running bin/builds/<time>-<sha> while the build of <commit> finishes; its answer is from the older code; run the command again once that build lands`.
+3. A verify of an older commit. Before: `./le verify worktree <sha>` runs every stage with the le of HEAD. After: the stages run the le built from `<sha>`'s inputs.
+4. A dead `.git/index.lock` after a commit lands. Before: the script waits 30 seconds and prints a repair to run "once .git/index.lock is released". After: it says the lock is held by no live process and prints the repair that removes it.
 
 ### Alternatives set aside
 
@@ -368,11 +362,10 @@ Builds and gates stop reading the shared checkout. One builder in `internal/le/s
 | A worktree per session | The owner rule keeps sessions in one checkout; a snapshot is a build input, not a place to edit |
 | A second store for the le of a commit under test | The launcher's `bin/builds/` is already keyed by a commit's inputs |
 | The repo-wide compile inside commit create | It is a whole-tree check the machine cannot afford per commit; it stays CI's |
+| A report-only compile of the packages a commit reaches, inside commit create (option (b) of C-1) | Thomas chose option (c) on 2026-11-30: the committed-tree compile stays CI's, as `docs/contributing/committing.md`, "After the script runs", says |
 
 ### Documents departed from
 
-- `docs/contributing/committing.md`, "After the script runs": "GitHub CI runs it in the verify workflow on the pushed commit, and no session". Under option (b) of C-1. After: the repo-wide compile is still CI's, and commit create compiles the packages the commit reaches and reports what it finds.
-- `docs/architecture/testing/tracked-build-gate.md`, "Detective, not preventive": "Running it during `./le commit create` against a prospective tree was rejected." Under option (b) of C-1. After: the page says commit create runs the scoped compile over the prospective tree and reports. The two recorded reasons no longer apply. The false red came from overlaying a later block's paths onto HEAD without the earlier block's producer; `prospectiveTree` now applies every earlier block of the script in order first, so the tree compiled is the one the script will commit. The deadlock ("Why a commit-time refusal on this red deadlocked") came from refusing the commit that lands the missing producer; a report refuses nothing, so that commit lands.
 - `docs/architecture/testing/verify-freshness-scope.md`, "Native stage execution": "runs the stage as its own le process: on Linux the running image itself (`/proc/self/exe`)". After: a run that judges a commit starts its stages from the le built from that commit's inputs, and that image stays the same for the whole run.
 - `docs/architecture/testing/test-health.md`, "The floors": "The ratchet scans the WORKING TREE, so an inert test is caught by the". After: inside a verify run the ratchet scans the snapshot the run judges, and an unnamed uncommitted test is listed as left out.
 - `docs/architecture/testing/tracked-build-gate.md`, its opening paragraph, which no derived row covers: "Every other build and test target in this repository compiles the WORKING TREE". After: the labs, verify and discrimination compile a snapshot, and the page names what still compiles the working tree (a session's own scoped test runs).
@@ -381,23 +374,22 @@ Builds and gates stop reading the shared checkout. One builder in `internal/le/s
 
 | # | Choice | Options | Decision |
 |---|--------|---------|----------|
-| C-1 | What commit create does when the commit's own tree stops a package compiling (AC-2). Today it compiles nothing, and the owner rule says no gate refuses a commit for a red, "whether or not the commit caused it". The rule also lets stand a refusal "that judges what the commit itself adds", and `ai/rules/git-safety.md` already says the committed snapshot MUST include its dependencies | (b) recommended: compile the packages the commit reaches and report a break in the create answer, never refuse. It keeps the rule, costs a compile on every Go commit, and reverses the recorded rejection of a commit-time compile (`tracked-build-gate.md`), whose two reasons no longer apply. (c) no compile at commit create: the committed-tree compile stays CI's alone, and AC-2 leaves this spec. Not offered as a design: refusing the commit, the spec's original AC-2, would reverse the rule that no gate refuses a commit for a red, and only Thomas can reverse it | |
+| C-1 | What commit create does when the commit's own tree stops a package compiling (AC-2). Today it compiles nothing, and the owner rule says no gate refuses a commit for a red, "whether or not the commit caused it". The rule also lets stand a refusal "that judges what the commit itself adds", and `ai/rules/git-safety.md` already says the committed snapshot MUST include its dependencies | (b) recommended: compile the packages the commit reaches and report a break in the create answer, never refuse. It keeps the rule, costs a compile on every Go commit, and reverses the recorded rejection of a commit-time compile (`tracked-build-gate.md`), whose two reasons no longer apply. (c) no compile at commit create: the committed-tree compile stays CI's alone, and AC-2 leaves this spec. Not offered as a design: refusing the commit, the spec's original AC-2, would reverse the rule that no gate refuses a commit for a red, and only Thomas can reverse it | (c), Thomas, 2026-11-30, voice-transcribed: "c". The committed-tree compile stays CI's, as `docs/contributing/committing.md`, "After the script runs", already says, and the spec makes no departure from it. AC-2, its tests and its wiring row left the spec |
 
-The spec stays one spec, implemented in four phases: the builder with labs, verify and discrimination (AC-1, AC-3, AC-4, AC-9); commit create (AC-2, AC-11); artifact keys (AC-7); the launcher line, the index and the approval-file lock (AC-5, AC-6, AC-8). AC-10 closes it. What the launcher does while HEAD builds is not a choice: the design approved on 2026-10-25 answers it, and AC-5 only adds the line.
+The spec stays one spec, implemented in four phases: the builder with labs, verify and discrimination (AC-1, AC-3, AC-4, AC-9); commit create (AC-11); artifact keys (AC-7); the launcher line, the index and the approval-file lock (AC-5, AC-6, AC-8). AC-10 closes it. What the launcher does while HEAD builds is not a choice: the design approved on 2026-10-25 answers it, and AC-5 only adds the line.
 
 ## Implementation Steps
 1. Extract the private-index snapshot from `internal/le/commit` into `internal/le/snapshot`; give it a typed result.
 2. Make the build helpers take the snapshot; move labs, verify, discrimination and lint planning onto it.
-3. Once C-1 is decided, and only under its option (b): add the scoped compile report over the commit's tree to `./le commit create`. Keep the source gates on the builder's blobs (AC-3).
+3. Move `./le commit create` onto the builder's tree and keep the source gates on its blobs (AC-3). Add no compile: C-1 was decided (c).
 4. Run verify stages with the commit's own le; stamp and check the failure index's tree id.
 5. Derive cache keys from declared inputs; add locks and atomic writes to the shared files.
 6. Add the launcher's line for a build older than HEAD (AC-5); the input key already is the source digest.
 7. Re-check every owned row.
 
 ### Failure Routing
-| Failure | Route |
-|---------|-------|
-| the compile check is too slow for commit create | narrow to the reached packages, never remove it |
+
+No row is routed here. The one this table held routed a slow compile check in commit create, which C-1, option (c), removed; the routes for the remaining risks are in the Risks table.
 
 ## Design Insights
 - The private index already proved the idea for commits: once the script committed only the blobs it named, five rows stopped. The same primitive, given to builds and gates, removes the rest.
@@ -407,7 +399,7 @@ The spec stays one spec, implemented in four phases: the builder with labs, veri
 | Decision | Alternatives Considered | Rationale |
 |----------|------------------------|-----------|
 | HEAD plus named paths, as a git tree | copy the working tree; a worktree per session | a tree id is immutable and cheap; the owner rule forbids a worktree per session for development, and a snapshot is a build input, not a place to edit |
-| a report-only compile in commit create: not decided, choice C-1 | rely on CI's compile of the pushed commit | the rows show `main` broken for hours between the commit and the next verify; the owner rule that no gate refuses a commit for a red postdates this spec and rules out a refusal, so AC-2 is report-only. What goes to Thomas is whether commit create compiles and reports at all: option (b) does, option (c) leaves the compile to CI |
+| no compile in commit create: the committed-tree compile stays CI's (C-1, decided (c) by Thomas on 2026-11-30) | a report-only compile of the packages the commit reaches (option (b)); a refusal, the spec's original AC-2 | Thomas chose (c). The owner rule that no gate refuses a commit for a red rules out a refusal, and `docs/contributing/committing.md`, "After the script runs", already leaves the committed-tree compile to CI on the pushed commit |
 | keys from declared inputs | hand-listed key paths | the nightly key drifted from `kernelCacheVariantFor` exactly that way |
 
 ## Known Limitations
