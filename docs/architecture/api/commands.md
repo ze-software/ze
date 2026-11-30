@@ -13,6 +13,13 @@
 | A command may override any generic pipe operation that acts on its data, as long as the answer keeps the generic's data format: every data operator of the catalog is overridable, each held to its generic's answer shape; a format, paging, `save` and `log` are the data format or its display, and stay the generic's. In Thomas's words: "I believe it should be possible to overwrite more command as long as their data format is not changed." | Limiting overrides to a fixed list of names (`count`, `first`, `last`, `match`); an override that answers another shape than its generic; a command declaring a format's, paging's, `save`'s or `log`'s name | plan/release/fixes/spec-pipe-chain-honored-on-every-command-surface.md, 69944ce197 | 2026-11-20 |
 | A pipe operation works on the answer of the command before it. It may narrow the answer, extend it, transform it, or deliver it somewhere, such as saving it to a file. It never changes what the command does | Describing or restricting a pipe as a filter only; refusing a pipe operation because it adds to an answer or sends it elsewhere | plan/release/fixes/spec-explicit-plugin-and-attach-config.md | 2026-11-23 |
 
+## Facts
+
+| Fact | Source | Status | Date |
+|------|--------|--------|------|
+| `request reboot` (`handleDaemonReboot`) first calls `RequireReactor`, which passes on a daemon `ze start` runs whether or not a BGP reactor is attached: `runYANGConfig` gives the plugin server a `*plugin.Coordinator` as its reactor, `Server.Reactor` answers `Coordinator.FullReactor()` for it, and `FullReactor` answers the coordinator itself when no BGP reactor is attached. | internal/component/plugin/server/system.go handleDaemonReboot, internal/component/plugin/server/command.go RequireReactor, internal/component/plugin/server/server.go Server.Reactor, internal/component/plugin/coordinator.go Coordinator.FullReactor, cmd/ze/hub/main.go runYANGConfig | verified: the five functions read on 2026-11-28, and a search of the Go under `cmd` and `internal`, tests left out, for `pluginserver.NewServer(` finds two callers: `runYANGConfig`, which passes the coordinator, and `runWebOnly` (`cmd/ze/hub/service_web.go`), which passes no reactor and runs no daemon; no daemon was run | 2026-11-28 |
+| `request reboot` answers "reboot not available" unless the plugin server's reboot function is set. Two places set it: `infraSetup`, inside the post-start callback it registers on the BGP reactor, which the BGP config loader reaches through `infra.Run`, and `runYANGConfig`, beside the restart function, for a daemon whose config holds no `bgp` block. On such a daemon the function records the host reboot request and the drain cause `reboot` and stops no session, and `runYANGConfig` calls the host reboot (`rebootHost`) after teardown. A daemon with a `bgp` block refuses `request reboot` until its reactor has started. | internal/component/plugin/server/system.go handleDaemonReboot, cmd/ze/hub/infra_setup.go infraSetup, internal/component/bgp/config/loader_create.go, cmd/ze/hub/main.go runYANGConfig, cmd/ze/hub/drain.go requestRebootStop, cmd/ze/hub/daemon_reboot_reactorless_test.go TestReactorlessDaemonRebootReachesHostReboot | verified: the functions read on 2026-11-29 after the fix to `runYANGConfig`, and a search of the Go under `cmd` and `internal`, tests left out, for `SetRebootFunc(` finds the two calls, in `infraSetup` and `runYANGConfig`; the behaviour through the real boot is what `TestReactorlessDaemonRebootReachesHostReboot` checks, written that day and not yet run when this row was written; no daemon was run | 2026-11-29 |
+
 ---
 
 ## Overview
@@ -1181,13 +1188,23 @@ as successful and forces a new start; gokrazy's normal supervision loop also
 retries this exit. A foreground invocation exits 75 and its caller must start
 the next process. A daemon without BGP uses the same stop notification, with no
 BGP marker. The host stays running.
+`request reboot` answers `reboot initiated` and takes the same graceful stop,
+on a daemon with or without BGP. With BGP, its action writes the same
+graceful-restart marker and stops sessions without a shutdown notification,
+and the daemon refuses it until its BGP reactor has started; a daemon without
+BGP has no session to stop. After teardown the daemon reboots the host, which
+needs root on Linux and is refused on every other system; a refused reboot is
+printed as a warning, and the daemon exits as an ordinary stop does, never 75.
 Bare interactive `stop` and `restart` require confirmation and dispatch the
 canonical `request shutdown` or `request restart` through the session executor.
 SSH exec also maps its bare `reboot` to `request reboot`. A missing authenticated
 SSH policy refuses the command rather than using a daemon fallback policy.
 <!-- source: internal/component/plugin/server/daemon_restart.go -- handleDaemonRestart, SetRestartFunc -->
+<!-- source: internal/component/plugin/server/system.go -- handleDaemonReboot, SetRebootFunc -->
 <!-- source: cmd/ze/hub/infra_setup.go -- infraSetup -->
-<!-- source: cmd/ze/hub/main.go -- runYANGConfig -->
+<!-- source: cmd/ze/hub/drain.go -- requestRebootStop -->
+<!-- source: cmd/ze/hub/main.go -- runYANGConfig, rebootHost -->
+<!-- source: internal/core/reboot/reboot_linux.go -- Reboot -->
 <!-- source: cmd/ze/hub/session_factory.go -- buildSessionModelFactory -->
 <!-- source: cmd/ze/hub/service_ssh.go -- sshWireImpl -->
 <!-- source: internal/component/cli/model_keys.go -- handleKeyMsg -->

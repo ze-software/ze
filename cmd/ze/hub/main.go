@@ -74,12 +74,18 @@ var (
 // No duplicate registrations here -- import that package to trigger init.
 
 // rebootRequested is set by the SSH/RPC reboot handler (requestRebootStop,
-// drain.go) before it stops BGP in silence. After the graceful shutdown sequence completes, the main
-// loop checks this flag and attempts an OS-level reboot if set.
+// drain.go), on a daemon with or without BGP, before the stop is signaled.
+// After the graceful shutdown sequence completes, runYANGConfig checks this
+// flag and reboots the host through rebootHost if set.
 var (
 	rebootRequested atomic.Bool
 	skipRootCheck   bool
 )
+
+// rebootHost reboots the operating system once teardown has completed. It is
+// a variable only so a test can drive a whole `request reboot` through
+// runYANGConfig without rebooting the machine it runs on; nothing else replaces it.
+var rebootHost = reboot.Reboot
 
 // PeerLifecycleCallback is set by cmdStart when a pushed config was applied at boot.
 // The reactor factory wires it as a peer lifecycle observer for health-based auto-revert.
@@ -1244,12 +1250,15 @@ func runYANGConfig(store storage.Storage, configPath string, data []byte, plugin
 	}
 
 	_, hasBGPBlock := configTree["bgp"]
-	// A reactorless daemon has no GR state to prepare. Its restart still
-	// records the drain cause before the shared handler signals Server.Wait.
-	// With BGP, infraSetup installs the existing GR/StopForRestart action once
-	// the reactor is ready; requests before that point are refused.
+	// A reactorless daemon has no GR state to prepare and no session to stop
+	// in silence. Its restart and its reboot still record the drain cause
+	// before the shared handler signals Server.Wait, and its reboot also asks
+	// for the host reboot this function performs after teardown. With BGP,
+	// infraSetup installs both actions over the existing GR/StopForRestart
+	// stop once the reactor is ready; requests before that point are refused.
 	if !hasBGPBlock {
 		apiServer.SetRestartFunc(func() { requestRestartStop(rpc.DrainRestartInPlace) })
+		apiServer.SetRebootFunc(func() { requestRebootStop(func() {}) })
 	}
 	// Install the registry before plugins construct their metric handles.
 	if _, hasTelemetry := configTree["telemetry"]; hasTelemetry && !hasBGPBlock {
@@ -1987,7 +1996,7 @@ func runYANGConfig(store storage.Storage, configPath string, data []byte, plugin
 
 	if rebootRequested.Load() {
 		fmt.Println("Initiating system reboot...")
-		if err := reboot.Reboot(); err != nil {
+		if err := rebootHost(); err != nil {
 			fmt.Fprintf(os.Stderr, "warning: %v\n", err)
 		}
 	}

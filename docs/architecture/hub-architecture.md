@@ -439,11 +439,18 @@ lifetime refuses full recovery.
 <!-- source: internal/component/config/storage/daemon_recovery.go -- DaemonRecovery.Close, ClosedRecovery.Apply, ClosedRecovery.Discard -->
 <!-- source: internal/component/plugin/server/daemon_restart.go -- Server.CaptureRestartCompletion -->
 `request restart`, `request reboot`, SSH `restart` and SSH `reboot`
-record kind `restart` with the cause `in-place` (daemon restart) or `reboot`
-before they stop BGP in silence for graceful restart. From the start of the drain the stop is
-terminal: a plugin that exits is not started again.
+record kind `restart` with the cause `in-place` (daemon restart) or `reboot`.
+On a daemon with BGP they record it before they stop BGP in silence for
+graceful restart, and refuse until the BGP reactor has started; on a daemon
+whose config holds no `bgp` block, `runYANGConfig` installs both actions at
+boot, and they record the cause and stop no session. After teardown a reboot
+calls the host reboot, with or without BGP, and the daemon exits as an
+ordinary stop does. From the start of the drain the stop is terminal: a
+plugin that exits is not started again.
 <!-- source: internal/component/plugin/server/daemon_restart.go -- handleDaemonRestart -->
+<!-- source: internal/component/plugin/server/system.go -- handleDaemonReboot -->
 <!-- source: cmd/ze/hub/infra_setup.go -- infraSetup -->
+<!-- source: cmd/ze/hub/main.go -- runYANGConfig, rebootHost -->
 <!-- source: cmd/ze/hub/drain.go -- requestRestartStop, requestRebootStop -->
 <!-- source: internal/component/plugin/server/server.go -- Server.Stop, Server.StopFailure -->
 

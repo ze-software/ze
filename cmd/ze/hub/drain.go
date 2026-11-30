@@ -48,10 +48,13 @@ func requestRestartStop(cause rpc.DrainRestartCause) {
 }
 
 // requestRebootStop is the reboot lifecycle callback's body, shared by
-// `request reboot` (infra_setup.go), including the canonical SSH alias. It
-// records the two facts run reads after waitLoop returns, the OS reboot
-// (rebootRequested) and the drain's restart cause, before stopForRestart stops
-// BGP in silence. The caller signals the stop afterwards.
+// `request reboot` and its canonical SSH alias on every daemon: infra_setup.go
+// installs it once the BGP reactor is ready, and runYANGConfig (main.go)
+// installs it for a daemon with no `bgp` block. It records the two facts run
+// reads after waitLoop returns, the OS reboot (rebootRequested) and the
+// drain's restart cause, before stopForRestart runs: with BGP it stops the
+// sessions in silence, and a reactorless daemon passes a function that does
+// nothing, having no session to stop. The caller signals the stop afterwards.
 func requestRebootStop(stopForRestart func()) {
 	rebootRequested.Store(true)
 	requestRestartStop(rpc.DrainRestartReboot)
