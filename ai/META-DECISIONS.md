@@ -327,6 +327,11 @@ rule: it goes in the spec or commit it applies to.
   whenever a row is added to it. Before it writes or edits a spec, it reads
   that section of each page `./le spec design documents` lists for the spec,
   and no other: that list is the whole reading the spec owes.
+- A spec's design table carries a row only for documentation that says
+  something about the change: a decision row on a page its subsystems reach,
+  or a section the spec relies on or departs from. A page with nothing to
+  say about the change gets no row, and the design judge reads only what the
+  rows cite and the Design decisions sections of the derived pages.
 - A spec cites a design page's decision row by its page and the row, never by
   copying the row's text. The spec keeps its own verdict and explanation for
   the row. The tooling checks only that the spec carries a row for every
