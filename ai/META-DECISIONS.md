@@ -330,6 +330,13 @@ rule: it goes in the spec or commit it applies to.
   removes only the list of files to change: a spec still names the source
   files it read as evidence of current behaviour, and the tests and interop
   scenarios it plans.
+- A history record is never rewritten to follow a path that moved: the
+  handovers, the journal, the closed-spec summaries under `plan/learned/`,
+  the audits and the records each state what was true on the day they were
+  written, and a moved spec keeps its file name, so the old path still finds
+  it. A move or rename repoints the live files that cite the path (specs,
+  docs, rules, code comments, and the learned indexes), and a stale path in a
+  record is repaired only in a record being edited for another reason.
 - A hook checks what a command, path or file is, never how a message is worded.
 - Shell tools (`sed`, a codemod, a script) may write tracked files outside
   `plan/` and `ai/rules/`: using tools on the codebase matters. The hook that
