@@ -7,6 +7,18 @@ wrappers) and the **web `.wb` test format**. For the
 `.ci` and `.et` file formats see [`ci-format.md`](ci-format.md); for the suite
 inventory and how to invoke suites see [`../../functional-tests.md`](../../functional-tests.md).
 
+## Facts
+
+| Fact | Source | Status | Date |
+|------|--------|--------|------|
+| Ordinary le mock and test commands initialize the stderr relay. After dispatch returns, main explicitly flushes the relay before exiting. Its deferred flush covers a panic unwind. | internal/le/register.go init, internal/le/le/root/shellcallback.go ShellCallback, cmd/ze/dispatch.go dispatchMain, cmd/ze/main.go main, internal/core/crashlog/crashlog.go Init | verified: traced the callback predicate and both flush paths. Only the completion area registers as a shell callback. | 2026-11-30 |
+| Before the help-output repair, seven mock flag sets and eight CLI flag sets used Go's ExitOnError policy. The DNS mock already returned 0 for help and 1 for an invalid flag. | fcde3c013f, internal/test/mock, internal/test/cli, internal/test/mock/dns/dns.go Run | verified: counted the fifteen flag-set constructors in the production sources, traced their registrations, and read the DNS parse-error branch. ExitOnError terminates the process with 0 on help and 2 on parse failure. | 2026-11-30 |
+| In twelve pre-repair runs of le mock peeringdb --help, all returned 0. Seven wrote zero bytes to stderr and five wrote 745. In twelve runs with --definitely-unknown, all returned 2. Eight wrote 796 bytes, two wrote 695, one wrote 51 and one wrote zero. | internal/test/mock/peeringdb/peeringdb.go Run, le, plan/journal/output-lost-to-an-exit-past-the-flush.md | verified: recorded process status and stderr size for twelve repetitions of each argument through ./le on 2026-11-30. The complete error adds a 51-byte flag diagnostic to the 745-byte usage. | 2026-11-30 |
+| The harness forwards a mock server’s arguments and integer result directly. An admitted suite may re-execute as a child and report the child’s output through its job. | internal/le/test/harnesstool/harnesstool.go Answer, internal/le/test/harnesstool/harnesstool.go RunnerAnswer, internal/le/mock/peeringdb/register.go init, internal/le/test/bgp/register.go init | verified: traced the direct helper adapter, the RunnerAnswer admission path and their respective registrations. | 2026-11-30 |
+
+<!-- source: cmd/ze/main.go -- main -->
+<!-- source: internal/test/mock/peeringdb/peeringdb.go -- Run -->
+<!-- source: internal/test/mock/dns/dns.go -- Run -->
 
 ## Layers
 

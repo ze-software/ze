@@ -1,4 +1,4 @@
-# Spec: Daemon runtime one-off defects (7) - Test mock and CLI subcommands flush crashlog on --help and flag errors
+# Spec: Daemon runtime one-off defects (7) - Preserve mock and test command help at process exit
 
 | Field | Value |
 |-------|-------|
@@ -6,139 +6,116 @@
 | Scope | le |
 | Priority | P1 |
 | Subsystem | daemon |
-| Release reason | Fixes lost `--help` and flag-error stderr output on all seven remaining `le mock <server>` subcommands and `internal/test/cli/` commands that still call `flag.ExitOnError` and exit past `crashlog.Flush` |
+| Release reason | Seven mock server flag sets and eight test harness flag sets can exit with their usage or error text still in the stderr relay. |
 | Depends | - |
-| Phase | - |
+| Phase | design |
 | Handoff | - |
-| Updated | 2026-11-26 |
+| Updated | 2026-11-30 |
 
-Recovery after compaction: `.claude/rules/post-compaction.md`.
-
-Parent umbrella: `plan/release/fixes/spec-daemon-runtime-one-off-defects.md`. This child owns the one open `internal/test/` journal row routed from the umbrella.
+Parent umbrella: `plan/release/fixes/spec-daemon-runtime-one-off-defects.md`. This child owns the 2026-09-06 mock-help row.
 
 ## Task
 
-Fix `--help` and flag-error output loss across the remaining `internal/test/mock/` and `internal/test/cli/` subcommands (`output-lost-to-an-exit-past-the-flush`, 2026-09-06):
+Make each of the fifteen remaining Go flag parsers under `internal/test/mock/` and `internal/test/cli/` that calls `flag.ExitOnError` return control to its caller on help or parse failure. A caller asking for help gets the command's complete usage and exit 0. A caller supplying an unknown flag or a malformed flag value gets the flag package's diagnostic and complete usage, once, with exit 2. Each handler returns before starting its server or suite. Keep successful invocation, existing command-specific help forms, post-parse validation and runtime error behavior.
 
-`cmd/ze/main.go` installs `defer flushCrashlog()` around `dispatchMain`. When a subcommand builds its `flag.FlagSet` with `flag.ExitOnError`, Go's `flag` package calls `os.Exit(0)` on `--help` and `os.Exit(2)` on an unknown flag, bypassing every deferred function including `flushCrashlog()`, so help text and flag errors buffered in `crashlog`'s stderr relay can be truncated or lost. `internal/test/mock/dns/dns.go` (L78) was already fixed to use `flag.ContinueOnError` and return cleanly (`0` on `errors.Is(err, flag.ErrHelp)`, `2` on other parse errors).
-
-Apply the same `flag.ContinueOnError` pattern to every remaining mock server and test CLI subcommand:
-- `internal/test/mock/peeringdb/peeringdb.go`
-- `internal/test/mock/radius/radius.go`
-- `internal/test/mock/irr/irr.go`
-- `internal/test/mock/rpki/rpki.go`
-- `internal/test/mock/cymru/cymru.go`
-- `internal/test/mock/rtr/rtr.go`
-- `internal/test/mock/tacacs/tacacs.go`
-- Any remaining `flag.ExitOnError` subcommands under `internal/test/cli/` (`cmd_peer.go`, `cmd_editor.go`, `cmd_l2tp_scale.go`, `cmd_bgp.go`, `cmd_vpp.go`, and any siblings found by grep).
-
-Add a package/tree guard test ensuring no `flag.ExitOnError` remains under `internal/test/mock/` or `internal/test/cli/`, plus behavioral tests proving `--help` returns exit 0 with usage written to stderr (returned through normal Go return so `defer flushCrashlog()` runs) and unknown flags return exit 2 with error output.
+Ordinary mock and test commands run with Ze's stderr relay installed. On normal return `cmd/ze/main.go::main` explicitly calls `flushCrashlog` before `os.Exit(code)`. Its defer serves a panic unwind. A process exit inside the flag package bypasses both paths. Let the existing process owner drain stderr.
 
 ## Required Reading
 
-### Architecture Docs
-- [ ] `ai/doors/system.md` - platform contracts
-- [ ] `ai/doors/le-tooling.md` - `le` personality, `internal/test`, crashlog flush discipline
-- [ ] `docs/functional-tests.md` - mock servers and test CLI subcommands
+- [ ] `ai/doors/system.md` and `ai/doors/le-tooling.md` → Constraint: reach both the registered development command and its underlying handler. Keep the le personality and its command registrations.
+- [ ] `docs/architecture/testing/ci-format.md`, `docs/architecture/testing/runner-architecture.md`, `docs/functional-tests.md` → Constraint: fixtures depend on the helper's success path and startup output. Exit from flag handling before any fixture runs.
+- [ ] `internal/le/register.go`, `internal/le/test/harnesstool/`, `cmd/ze/main.go`, `cmd/ze/dispatch.go`, `internal/core/crashlog/crashlog.go` → Decision: return the chosen status through the existing handler and dispatcher. Leave stderr ownership in main.
+- [ ] `internal/test/mock/dns/dns.go`, `internal/test/mock/dns/dns_test.go` → Constraint: DNS already returns after printing. Its bad-flag status is 1. Preserve it as an existing caller contract.
 
-## Current Behavior (MANDATORY)
+## Current Behavior
 
-Verified at HEAD on 2026-11-26:
+| Production entry | Producer of the current result | What the fix preserves |
+|---|---|---|
+| `le mock peeringdb`, `radius`, `irr`, `rpki`, `cymru`, `rtr`, `tacacs` | The matching package's `Run` builds a process-exiting flag set. Its existing parse-error return becomes reachable when the mode changes. | Each mock's usage text, flags, normal startup and runtime statuses. |
+| `le mock syslog`, `le test scale l2tp` | `cli.CmdSyslog`, `cli.CmdL2tpScale` return integer codes. Syslog is under the CLI source tree. The scale area strips the member word before invoking L2TP. | Existing valid port, timing and scale arguments. |
+| `le test editor`, `web`, `exabgp`, `bgp <suite>` | `CmdEditor`, `CmdWeb`, `CmdExabgp`, `CmdBgp` translate their inner errors to status 1 and may print them. The flag package has already printed a parse error and usage. BGP selects the suite before building its flag set. ExaBGP can strip a suite word. | Keep runtime errors at 1 and their existing print policy. Keep BGP's top-level help distinct from, for example, the flag-set help of `bgp encode`. |
+| `le test peer`, `le test vpp` | `zeTestParsePeerFlags` and `zeTestParseVPPCLI` return a pointer and a boolean. At their callers a missing pointer can currently mean displayed help or a semantic refusal. | Keep peer post-parse refusals (for example TTL 256) at 1. Preserve VPP's positional help and the distinct `vpp stub` dispatch. |
+| Already returning parsers | `dns.Run` returns 0 on help and 1 on parse failure. Some other CLI commands already use returning flag sets. Several of the eight affected CLI handlers also recognize leading help before calling Parse. | Preserve each existing early-help path and previously returning command. Exercise help after a valid flag where leading help bypasses Parse. |
 
-- [ ] `internal/test/mock/dns/dns.go` - L78 uses `flag.ContinueOnError` and returns cleanly on `flag.ErrHelp` and parse errors so `defer flushCrashlog()` drains stderr.
-- [ ] `internal/test/mock/{peeringdb,radius,irr,rpki,cymru,rtr,tacacs}/` - all seven still build `flag.NewFlagSet(..., flag.ExitOnError)`.
-- [ ] `internal/test/cli/` - `cmd_peer.go`, `cmd_editor.go`, `cmd_l2tp_scale.go`, `cmd_bgp.go`, `cmd_vpp.go` (and any sibling files) still build `flag.NewFlagSet(..., flag.ExitOnError)`.
+**Measured on the native binary before the change.** All 12 `./le mock peeringdb --help` invocations returned 0. Seven emitted zero stderr bytes, and five emitted all 745. All 12 unknown-flag invocations returned 2. Eight emitted all 796 bytes, two emitted 695, one emitted 51 and one emitted zero. The byte counts describe the observed build. The tests assert content so an intentional usage edit does not turn a measurement into a magic length.
 
-**Behavior to preserve:**
-- `--help` prints usage to the flag set's output stream and results in exit status 0.
-- Unknown or malformed flags print the flag parse error and usage and result in exit status 2.
-- All mock server runtime behavior after flag parsing stays identical.
+## Existing Mechanisms
 
-**Behavior to change:**
-- Every `flag.NewFlagSet` under `internal/test/mock/` and `internal/test/cli/` uses `flag.ContinueOnError`, returning exit 0 on `errors.Is(err, flag.ErrHelp)` and exit 2 on parse errors instead of calling `os.Exit` inside `flag`.
-
-## Existing Mechanisms (MANDATORY)
-
-Verified at HEAD on 2026-11-26.
-
-| Mechanism | Where (file + symbol, or page + section) | What it does today | This spec (extends, replaces, or does not apply, with the reason) |
-|-----------|------------------------------------------|--------------------|-------------------------------------------------------------------|
-| Crashlog deferred flush | `cmd/ze/main.go` `defer flushCrashlog()`; `cmd/ze/dispatch.go` `flushCrashlog`; `cmd/ze/crash_flush_test.go` | Drains `crashlog` stderr queue whenever `dispatchMain` returns normally (or panics), but cannot run if a callee invokes `os.Exit` directly | Extends: ensures mock and test CLI subcommands return cleanly instead of calling `os.Exit` via `flag.ExitOnError` |
-| DNS mock `ContinueOnError` pattern | `internal/test/mock/dns/dns.go` L78 | Uses `flag.ContinueOnError` and maps `flag.ErrHelp` to exit 0 and other flag errors to exit 2 | Extends: applies the identical pattern to the remaining seven mocks and `internal/test/cli/` commands |
+| Mechanism | Producer | What it supplies | Use here |
+|---|---|---|---|
+| Crashlog initialization and drain | `cmd/ze/dispatch.go::dispatchMain`, `internal/le/register.go::init`, `internal/core/crashlog/crashlog.go::ShouldSkipInit`, `cmd/ze/main.go::main` | le's skip predicate selects registered shell callbacks. The ordinary mock and test argv reach crashlog.Init and normal main explicitly drains the relay. | Return to that existing boundary. |
+| Returning flag set | `internal/test/mock/dns/dns.go::Run` | `flag.ContinueOnError` returns `flag.ErrHelp` or a parse error after emitting usage. | Adopt its return mechanism and retain the fifteen affected parsers' existing externally visible 0/2 codes. |
+| Forwarding and admission | `internal/le/test/harnesstool::Answer`, `RunnerAnswer`, `Area`; each handler's `RegisterForwarding` | Helpers run directly. Admitted suites can execute in a child, whose status is propagated; admission may present its own combined output/log. | Preserve admission and test the handler's own stderr separately. A directly forwarded mock exercises the real process streams without the job wrapper. |
+| Existing test infrastructure | `internal/test/mock/dns/dns_test.go::TestHelpPrintsTheZone`, `internal/test/cli/dut_resolution_test.go::TestSuiteRunnersResolveDUTThroughBuildZe`, `cmd/ze/ze_le_personality_test.go::buildPersonality` and `invokePersonality` | Examples of checking meaningful usage, AST inspection, and executing a binary built from the working source with separate output streams. | Use these patterns for return, guard and native-process checks. |
 
 ## Design documents
 
 | Document | Section | Derived from | Binding statement | Verdict | How this design stands against it |
-|----------|---------|--------------|-------------------|---------|-----------------------------------|
-| `ai/doors/system.md` | Before you write code in a subsystem | the door every change reads | "Grep for the pattern that already exists before you design one" | agrees | Reuses the exact `flag.ContinueOnError` pattern already established in `internal/test/mock/dns/dns.go` across every sibling mock and test CLI command. |
-| `ai/doors/le-tooling.md` | Where it sits | the door covering `internal/test/mock/*` and `internal/test/cli/*` | "`le` is a personality of `cmd/ze`." | agrees | Because mocks and test CLI subcommands run through `cmd/ze/main.go`, returning instead of `flag.ExitOnError` lets `defer flushCrashlog()` drain stderr cleanly. |
-| `docs/architecture/testing/ci-format.md` | Syntax Overview | `// Design:` page of `internal/test/mock/*` and `internal/test/cli/*` | "All lines use key=value format with `:` separators:" | agrees | Preserves all mock and CLI flags and exit codes (0 on `--help`, 2 on bad flag) while ensuring usage text is flushed before process exit. |
-| `docs/architecture/testing/interop.md` | The suites, one per protocol area | anchored to `internal/test/mock/rtr/rtr.go` | silent (page covers Docker interop suites and peer scenarios, not `flag.ErrorHandling` in mock `--help`) | silent | Switching `rtr.go` from `flag.ExitOnError` to `flag.ContinueOnError` changes no RTR wire behavior or interop suite. |
-| `docs/architecture/testing/interop.md` | Design decisions | decision of 2026-11-23 | "Each Docker interop suite and scenario checks only the kernel capabilities it actually requires (`Suite.KernelCapabilities` unioned with selected `ScenarioPlan.KernelCapabilities`); suites whose selected scenarios require none run without unrelated kernel features (such as SRv6 or IPsec)" | agrees | This spec edits only CLI flag error handling in mocks and test helpers and touches no interop capability checks. |
-| `docs/architecture/testing/runner-architecture.md` | Layers | anchored to `internal/test/cli/cmd_editor.go` and `cmd_bgp.go` | "Every functional suite moves through the same five stages:" | agrees | Keeps runner invocation exit codes intact while preventing lost stderr output on `--help` or flag errors. |
-| `docs/architecture/overview.md` | 1. What is Ze? | anchored to `internal/test/cli/cmd_bgp.go` | silent (high-level repository overview does not cover `flag.ContinueOnError` in test mocks) | silent | Only internal test helper flag-set error handling changes. |
+|---|---|---|---|---|---|
+| `ai/doors/le-tooling.md` | Where it sits | development harness | `le` is a personality of `cmd/ze` | agrees | The real-process test builds that personality and checks its original stderr. |
+| `docs/architecture/testing/interop.md` | Design decisions | decision of 2026-11-23 | Each Docker interop suite and scenario checks only the kernel capabilities it actually requires | agrees | The changed parser runs before the mock server starts. It introduces no interop capability requirement. |
+| `docs/architecture/testing/interop.md` | Design decisions | decision of 2026-11-30 | End the historical 4.2 api-flow comparison when the first route has been added back | agrees | ExaBGP flag handling ends before a fixture starts. Historical and acknowledged observation boundaries remain with their existing comparators. |
+| `docs/architecture/testing/interop.md` | Design decisions | decision of 2026-11-30 | Repair the scoped VPN helper startup race in spec #4 | agrees | The command keeps its parse-success flow. The plugin startup repair and its wire test stay in effect. |
+| `docs/architecture/fleet-interface.md` | Design decisions | decision of 2026-11-25 | A missing relay grant stays visible while the device is offline | agrees | Web tests proceed to their existing browser actions after parsing; the parser accepts or declines an invocation before any alarm is read. |
+| `docs/architecture/fleet-interface.md` | Design decisions | decision of 2026-11-25 | End the old occurrence. Show a new alarm only if fresh samples qualify. | agrees | The returning web usage path has no sampling or reconnect input. Web test execution retains the existing checks. |
+| `docs/architecture/fleet-interface.md` | Design decisions | decision of 2026-11-25 | When a critical alarm becomes visible again after its cause clears | agrees | Returning web help completes before the browser starts and changes no notification delivery. |
+| `docs/architecture/fleet-interface.md` | Design decisions | decision of 2026-11-25 | Leave unstarted devices on their prior version | agrees | The web command starts no rollout on help or a parse error. No rollout code changes. |
+| `docs/architecture/fleet-interface.md` | Design decisions | decision of 2026-11-25 | Add the device Alarms tab | agrees | The web harness retains its browser actions and device-page assertions. Its parse failure now returns to the caller. |
+| `docs/architecture/testing/runner-architecture.md` | Facts | harness execution and stderr | "Ordinary le mock and test commands initialize the stderr relay. After dispatch returns, main explicitly flushes the relay before exiting. Its deferred flush covers a panic unwind." | agrees | The fix returns control to main so its existing drain runs. |
+| `docs/architecture/testing/runner-architecture.md` | Facts | harness execution and stderr | "Before the help-output repair, seven mock flag sets and eight CLI flag sets used Go's ExitOnError policy. The DNS mock already returned 0 for help and 1 for an invalid flag." | agrees | Keep the fifteen commands’ external status and the DNS mock’s distinct status. |
+| `docs/architecture/testing/runner-architecture.md` | Facts | harness execution and stderr | "In twelve pre-repair runs of le mock peeringdb --help, all returned 0. Seven wrote zero bytes to stderr and five wrote 745. In twelve runs with --definitely-unknown, all returned 2. Eight wrote 796 bytes, two wrote 695, one wrote 51 and one wrote zero." | agrees | Test complete output and a post-return witness, since an uncorrected process can still print the entire page on one run. |
+| `docs/architecture/testing/runner-architecture.md` | Facts | harness execution and stderr | "The harness forwards a mock server’s arguments and integer result directly. An admitted suite may re-execute as a child and report the child’s output through its job." | agrees | Check the canonical process streams on a directly forwarded mock and separately check the integer handlers of admitted suites. |
 
-## Data Flow (MANDATORY - see `ai/rules/architecture.md`)
+## Data Flow
 
-### Entry Point
-- `le mock <name> --help` (or unknown flag) and `le test <subcmd> --help` invoked through `cmd/ze/main.go`.
+1. The registered `le` personality selects a forwarding helper or suite. A helper receives its arguments through `Answer`; `test scale` selects the L2TP member; suites such as `test bgp` use `RunnerAnswer` and may re-execute in an admitted child.
+2. A help shortcut that already returned still returns. When Go's flag parser handles help, it prints the usage and returns `flag.ErrHelp`. On malformed input it writes the reason and usage and returns the parse error.
+3. Carry help and parse failure distinctly through any intermediate error or boolean result. At the integer entry boundary produce 0 or 2 exactly once. Keep ordinary post-parse errors separate so they retain their established exit status and diagnostics.
+4. The result returns to the owning process. Its explicit flush drains stderr before main exits. With valid arguments the existing server or suite continues on its original path.
 
-### Transformation Path
-1. `cmd/ze/main.go` initializes `crashlog`, defers `flushCrashlog()`, and dispatches to the mock or test CLI entrypoint.
-2. Entrypoint parses flags with `flag.ContinueOnError` -> on `flag.ErrHelp` returns `0`; on other parse error returns `2`.
-3. `cmd/ze/main.go` runs `flushCrashlog()` before exiting with the returned code, guaranteeing all usage/error bytes reach stderr.
-
-### Boundaries Crossed
-- Stays entirely within `internal/test/` (dev tooling). No product `ze` binary imports `internal/test/` (`TestNormalZeLinksNoInternalLe`).
-
-### Integration Points
-- `internal/test/mock/*` and `internal/test/cli/*` entrypoints called by `le`.
-
-### Changed-Wire Census
-
-No wire format, RPC payload, event schema, or external protocol changes in this spec. Changes are limited to Go `flag.ErrorHandling` mode in test-harness CLI entrypoints.
-
-### Architectural Verification
-- [ ] Zero `flag.ExitOnError` occurrences remain under `internal/test/mock/` and `internal/test/cli/`
-- [ ] Every `le mock <name> --help` returns exit 0 and prints full usage through normal return (flushing `crashlog`)
+**Changed-wire census.** These branches precede listener creation, fixture execution and protocol output. The observable interface here is command status and diagnostic text on stderr. No configuration, RPC or network wire format changes.
 
 ## Risks & Assumptions
 
-### Assumptions
-- Every entrypoint under `internal/test/mock/` and `internal/test/cli/` already returns an `int` exit code (or `error`) to its caller in `internal/le/`. Any entrypoint that currently returns nothing and relies on `flag.ExitOnError` to terminate will return its exit code or error cleanly.
+| Risk | Early signal | Mitigation |
+|---|---|---|
+| R-1: A wrapper treats parse refusal as runtime error or help. | Bad flag exits 0/1, adds an extra error line, or starts work. | Test the integer entrypoint and returned result on unknown flags and malformed typed values, and retain post-parse failure controls. |
+| R-2: A leading help shortcut passes a test while Parse can still exit. | A direct child exits with no post-call marker. | Exercise a flag before help for parsers with shortcuts and use a bounded subprocess with a marker written only after the handler returns. |
+| R-3: A scheduling race lets a broken process test emit the whole page. | A single native invocation passes on the old code. | Require deterministic return markers as well as real-process output. |
+| R-4: A test sees root help or job chatter. | The expected helper's usage header or tail is missing. | Compare distinct stdout/stderr for a directly forwarded mock and exercise explicit suite words in direct handler tests. |
 
-### Risks
-- Ensure `fs.SetOutput(os.Stderr)` (the default) is preserved so `--help` output still goes to stderr as existing callers expect.
+| Assumption | Basis | Validation |
+|---|---|---|
+| A-1: Current parsing paths are exactly seven mock and eight CLI flag sets. | Source census of both trees and their registrations on 2026-11-30. | Run the syntax-tree guard on both trees and show it detects a deliberately restored offending call. |
+| A-2: Returning from the handler reaches the drain. | `main` calls the explicit flush after dispatch, and the callback predicate excludes ordinary mock commands. | Run the native process with the real command registration and capture both streams. |
 
-## Wiring Test (MANDATORY -- NOT deferrable)
+## Wiring Test
 
-| Entry Point | → | Feature Code | Test |
-|-------------|---|--------------|------|
-| `Run([]string{"--help"})` on each mock server and test CLI command | → | `flag.ContinueOnError` return path -> `defer flushCrashlog()` | `TestMocksAndTestCLIAvoidFlagExitOnError` + per-mock `--help` tests under `internal/test/mock/` and `internal/test/cli/` |
+| Entry point | Feature code | Test |
+|---|---|---|
+| Registered `le mock peeringdb --help` and unknown flag | `peeringdb.Run` → `harnesstool.Answer` result → main drain | `TestMockHelpAtProcessExit` uses a working-source le binary. |
+| All fifteen integer handler entrypoints | Command-specific argument normalizer, flag parser, wrapper status and stderr | `TestHarnessFlagHandlersReturn` uses an isolated child and verifies the post-return marker. |
 
 ## Acceptance Criteria
 
-| AC ID | Input / Condition | Expected Behavior | Permitted Survivors and Why |
-|-------|-------------------|-------------------|-----------------------------|
-| AC-1 | Invoking `--help` or an unknown flag on each of the seven remaining mock servers (`peeringdb`, `radius`, `irr`, `rpki`, `cymru`, `rtr`, `tacacs`) and every `internal/test/cli/` subcommand (`output-lost-to-an-exit-past-the-flush`, 2026-09-06) | Each entrypoint parses flags with `flag.ContinueOnError`, writes complete usage or flag-error text to stderr, and returns exit 0 on `flag.ErrHelp` and exit 2 on invalid flags through normal Go return so `cmd/ze/main.go`'s `defer flushCrashlog()` flushes all output | `internal/test/mock/dns/dns.go` already uses `flag.ContinueOnError` and keeps its existing behavior unchanged |
-| AC-2 | Running the package AST/source guard tests under `internal/test/mock/` and `internal/test/cli/` (`output-lost-to-an-exit-past-the-flush`, 2026-09-06) | `TestMocksAvoidFlagExitOnError` and `TestCLISubcommandsAvoidFlagExitOnError` pass on the clean tree and fail naming file and line whenever `flag.ExitOnError` is introduced in any Go file under `internal/test/mock/` or `internal/test/cli/` | None; every flag set under `internal/test/mock/` and `internal/test/cli/` must return cleanly via `flag.ContinueOnError` |
+| AC ID | Input or condition | Expected behavior | Permitted survivors and why |
+|---|---|---|---|
+| AC-1 | Help, an unknown flag, and a malformed value for a typed flag on each of the fifteen existing exiting parsers. Give BGP a valid suite and exercise shortcuts and parser-handled help. | The handler returns to its caller, with complete command-specific usage on stderr, 0 for help and 2 for a flag parse error. On error it emits the flag diagnostic once before that usage. Valid arguments keep their interpretation, routine runtime/semantic failures keep their codes, and neither help nor parse failure starts work. | Already-returning commands retain their own established status and help forms, including DNS's 1 for invalid flags. A help spelling recognized before Parse may still print that handler's own help, because existing callers use it. |
+| AC-2 | Scan production Go sources in both named trees, including mock subdirectories. | A guard passes over the repaired source and fails with file and line for a reintroduced reference to the standard flag package's ExitOnError policy. Test the positive detector on a deliberately offending input; a comment or literal naming the policy is harmless. | A parser using ContinueOnError is allowed. Test fixtures may illustrate the prohibited source without making the guard match fixture text. |
+| AC-3 | Invoke the freshly built standalone le personality through its registered `mock peeringdb` command, with help and then an unknown flag. | Both invocations finish. Stdout is empty. Help has its usage header, body and final declared option text on stderr with status 0. The refusal is the diagnostic plus that same complete usage with status 2, including its final newline. | Job admission may decorate output for a suite; this process-level oracle uses a direct helper. Root help has its own contract. |
 
 ## TDD Test Plan
 
-### Unit Tests
-
-| Test | File | AC |
-|------|------|----|
-| `TestMocksAvoidFlagExitOnError` and `--help` return-code checks | `internal/test/mock/help_flush_test.go` | AC-1, AC-2 |
-| `TestCLISubcommandsAvoidFlagExitOnError` | `internal/test/cli/help_flush_test.go` | AC-1, AC-2 |
-
-### Functional Tests
-
-| Test | AC |
-|------|----|
-| Subprocess test executing `le mock <name> --help` verifying exit 0 and non-empty usage on stderr after `crashlog.Flush` | AC-1 |
+| Test | Behavior and discriminating control |
+|---|---|
+| `TestHarnessFlagHandlersReturn` | For each repaired entry, redirect/capture streams in an isolated test child. A parent checks an out-of-band result written after return, the actual integer status, and command-specific beginning and tail of stderr. The bad flag text is followed by the same complete usage as the corresponding parser-level help. Include leading help and later parser-handled help where the entry has a shortcut; choose only flags that precede any positional argument. Validate a safe success or semantic error through existing tests as appropriate, including the peer TTL refusal. A child that exits directly with the nominal 0 or 2 lacks its return marker and fails deterministically. |
+| `TestMocksAvoidFlagExitOnError`, `TestCLISubcommandsAvoidFlagExitOnError` | Run the same standard-library-aware AST guard for both source trees, recursively. Resolve a named import alias or dot import of `flag`, report file and line, skip quoted text and comments, and refuse an empty source walk. Include a small positive/negative syntax fixture. |
+| `TestMockHelpAtProcessExit` | Reuse the cmd/ze personality test's `buildPersonality` and `invokePersonality` helpers. Capture the fresh `le` binary's full help and parse refusal. Compare full streams including the final option line. A run against the old binary may intermittently pass, so AC-1 independently checks normal return. |
 
 ## Files to Modify
+
+- `docs/architecture/testing/runner-architecture.md` — verified observations on command return, the stderr relay and the pre-repair native baseline.
+
 - `internal/test/mock/peeringdb/peeringdb.go`
 - `internal/test/mock/radius/radius.go`
 - `internal/test/mock/irr/irr.go`
@@ -146,67 +123,83 @@ No wire format, RPC payload, event schema, or external protocol changes in this 
 - `internal/test/mock/cymru/cymru.go`
 - `internal/test/mock/rtr/rtr.go`
 - `internal/test/mock/tacacs/tacacs.go`
+- `internal/test/mock/dns/dns.go` — correct the comment describing sibling flags once the fix lands.
 - `internal/test/cli/cmd_peer.go`
 - `internal/test/cli/cmd_editor.go`
 - `internal/test/cli/cmd_l2tp_scale.go`
 - `internal/test/cli/cmd_bgp.go`
-- `internal/test/cli/cmd_vpp.go` (plus any sibling `internal/test/cli/*.go` file holding `flag.ExitOnError`)
+- `internal/test/cli/cmd_vpp.go`
+- `internal/test/cli/cmd_web.go`
+- `internal/test/cli/cmd_exabgp.go`
+- `internal/test/cli/cmd_syslog.go`
 
 ## Files to Create
-- `internal/test/mock/help_flush_test.go`
-- `internal/test/cli/help_flush_test.go`
 
-### Integration Checklist
-- [ ] Every mock and test CLI entrypoint returns cleanly on `--help` and invalid flags
-- [ ] Guard test prevents reintroducing `flag.ExitOnError` under `internal/test/mock/` and `internal/test/cli/`
+- `internal/test/cli/help_flush_test.go` — direct handler cases for both source trees and their AST guard.
+- `cmd/ze/mock_help_output_test.go` — native process regression using existing personality helpers.
 
-### Documentation Update Checklist (BLOCKING)
-- [ ] `docs/functional-tests.md` - no user-facing flag change; verify mock CLI usage examples remain accurate
+## Integration Checklist
+
+| Surface | Disposition |
+|---|---|
+| Command registration, help/completion inventory | Existing names, arguments, usages and registered handlers; the fix is in their parse results. |
+| Functional entry | AC-3 checks the native binary. Unit tests cover the other handlers without starting servers and test suites. |
+| Configuration, schema, telemetry, dependencies and doctor codes | No new public surface, resource or runtime dependency. |
+
+## Documentation Update Checklist
+
+| Surface | Disposition |
+|---|---|
+| DNS mock source comment | Correct the description of the sibling parser policy once all siblings return. |
+| Test harness docs and examples | Commands keep their syntax and expected status. Verify `docs/functional-tests.md` examples when implementing. |
+| Owned journal | Record the measured native reproduction, source change and deterministic return check in the existing 2026-09-06 row at closure. |
 
 ## Design presentation
 
 ### What changes
-- Replaces `flag.ExitOnError` with `flag.ContinueOnError` across all seven remaining mock servers under `internal/test/mock/` and all subcommands under `internal/test/cli/`, returning exit 0 on `flag.ErrHelp` and exit 2 on parse errors, guarded by an AST/source test.
+
+The seven mock server parsers and eight CLI parsers return after writing help or a flag error. Their callers can finish cleanup and return the same process code that Go's flag package previously chose itself.
 
 ### Before and after
-- **Before:** Running `le mock <name> --help` on any mock other than `dns` called `os.Exit(0)` inside Go's `flag` package, bypassing `cmd/ze/main.go`'s `defer flushCrashlog()` and losing buffered usage output.
-- **After:** Every mock and test CLI subcommand returns cleanly through `dispatchMain` and `defer flushCrashlog()`, delivering complete usage and flag-error output every time.
+
+`./le mock peeringdb --help` can exit successfully with an empty page today. After the repair the usage reaches stderr through its last option and exits 0. An unknown flag prints its reason followed by the full usage and exits 2. The caller receives a normal return in both cases.
 
 ### Alternatives set aside
-- **Calling `crashlog.Flush()` from a custom `fs.Usage` hook while keeping `flag.ExitOnError`:** Rejected because `flag.ExitOnError` still bypasses every deferred cleanup in the call stack and duplicates flush calls instead of matching the clean `flag.ContinueOnError` pattern already established in `internal/test/mock/dns/dns.go`.
+
+Flushing from each usage printer would duplicate process cleanup and still exit from inside the flag library. Changing the shared crash logger or making every write synchronous would change other personalities and their normal output costs. The existing DNS mock demonstrates the smaller return path.
 
 ### Documents departed from
+
 None.
 
 ### Choices for Thomas
-none
+
+Approve preserving complete usage and diagnostics for these fifteen parsers, their 0/2 exit statuses, and the existing DNS behavior.
 
 ## Implementation Steps
-1. Grep `internal/test/` for every remaining `flag.ExitOnError` call site.
-2. Add red guard and `--help` tests in `internal/test/mock/help_flush_test.go` and `internal/test/cli/help_flush_test.go` and confirm red at HEAD.
-3. Convert every `flag.ExitOnError` site under `internal/test/mock/` and `internal/test/cli/` to `flag.ContinueOnError` following `internal/test/mock/dns/dns.go`.
-4. Run `go test -race ./internal/test/mock/... ./internal/test/cli/...` and mark the owned journal row `fixed:` in `plan/journal/output-lost-to-an-exit-past-the-flush.md`.
+
+1. Add the direct handler/AST checks and native process regression. Record a pre-fix absent return marker and offending source location.
+2. Convert the fifteen flag sets. Keep help, parse errors and post-parse failures distinguishable through each public integer handler.
+3. Run the scoped handler, syntax and native personality tests, plus existing regressions in the changed mock and CLI packages.
+4. Verify the journal row and close through the independent review.
 
 ## Owned journal rows
 
-| Class file | Date | Surface (short) |
-|------------|------|-----------------|
-| `output-lost-to-an-exit-past-the-flush` | 2026-09-06 | `ze-test <mock>` help |
+| Class file | Date | Surface |
+|---|---|---|
+| `output-lost-to-an-exit-past-the-flush` | 2026-09-06 | Test mock and harness command help |
 
 ## Work Not Done
 
-Sibling runtime defects routed from `plan/release/fixes/spec-daemon-runtime-one-off-defects.md` live in Children 1 through 6.
+Sibling daemon defects remain with their existing children of `plan/release/fixes/spec-daemon-runtime-one-off-defects.md`.
 
 ## Review Gate
 
-- [ ] Code review clean (`/ze-review`)
-- [ ] Spec compliance verified (`/ze-review-spec`)
-- [ ] Owned journal row marked `fixed:` in `plan/journal/output-lost-to-an-exit-past-the-flush.md`
+- [ ] Independent code and spec review.
+- [ ] Owned journal row marked fixed with evidence.
 
 ## Checklist
 
-### TDD
-- [ ] Tests written
-- [ ] Tests FAIL (red recorded per AC)
-- [ ] Tests PASS
-- [ ] Scoped runs: `./le job run label mock-help-flush command go test -race ./internal/test/mock/... ./internal/test/cli/...`
+- [ ] Deterministic baseline fails and the repaired handlers pass.
+- [ ] Complete output observed through the native command.
+- [ ] Named source guards and scoped package tests pass.
