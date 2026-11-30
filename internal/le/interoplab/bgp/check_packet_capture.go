@@ -13,10 +13,7 @@ import (
 	"github.com/ze-software/ze/internal/le/interoplab"
 )
 
-const (
-	bgpIPv4CaptureFilter = "ip and tcp port 179"
-	tcpdumpInterruptFlag = "-INT"
-)
+const bgpIPv4CaptureFilter = "ip and tcp port 179"
 
 // packetCapture names files inside one fresh, lab-owned Ze container. GNU
 // timeout owns and reaps tcpdump; callers MUST await joined completion before
@@ -36,6 +33,11 @@ func (capture packetCapture) exit() string     { return capture.base + "-capture
 func (capture packetCapture) started() string  { return capture.base + "-capture.started" }
 func (capture packetCapture) finished() string { return capture.base + "-capture.finished" }
 func (capture packetCapture) version() string  { return capture.base + "-capture.version" }
+
+// stopPacketCaptureCommand asks tcpdump to flush the capture before it exits.
+func stopPacketCaptureCommand() []string {
+	return []string{"pkill", "-INT", "-x", cmdTcpdump}
+}
 
 // command uses the explicitly installed GNU coreutils executable, never the
 // BusyBox watchdog. GNU 9.11 timeout.c blocks cleanup around waitpid, preventing

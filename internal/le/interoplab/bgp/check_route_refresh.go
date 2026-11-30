@@ -199,7 +199,7 @@ func checkRouteRefreshFRR(ctx context.Context, check *interoplab.CheckContext) e
 	// Observe the response before stopping tcpdump. Only the joined capture
 	// below can establish the absence of an ordinary duplicate or withdrawal.
 	_, _, probeErr := interoplab.Wait(ctx, interoplab.WaitOptions{Timeout: 20 * time.Second, Interval: 500 * time.Millisecond, Description: "FRR refresh response captured"}, readHistory, func(connection *delayOpenConnection) bool { return connection != nil })
-	if _, err := check.Lab.Exec(ctx, "ze", []string{"pkill", tcpdumpInterruptFlag, "-x", cmdTcpdump}, nil); err != nil {
+	if _, err := check.Lab.Exec(ctx, "ze", stopPacketCaptureCommand(), nil); err != nil {
 		return errors.Join(probeErr, err)
 	}
 	if err := refreshCapture.waitCompleted(ctx, check.Lab, "ze", "0", 5*time.Second); err != nil {

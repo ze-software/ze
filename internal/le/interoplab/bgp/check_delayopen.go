@@ -225,7 +225,7 @@ func startDelayOpenCapture(ctx context.Context, lab interoplab.CheckerLab) error
 // stopDelayOpenCapture MUST complete before reading wire.pcap; a log without
 // the final captured/drop counters cannot support any negative timing claim.
 func stopDelayOpenCapture(ctx context.Context, lab interoplab.CheckerLab) error {
-	signal, err := lab.Exec(ctx, "ze", []string{"pkill", tcpdumpInterruptFlag, "-x", cmdTcpdump}, nil)
+	signal, err := lab.Exec(ctx, "ze", stopPacketCaptureCommand(), nil)
 	if err != nil {
 		return err
 	}

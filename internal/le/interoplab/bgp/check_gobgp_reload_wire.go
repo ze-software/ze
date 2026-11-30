@@ -24,7 +24,7 @@ import (
 // its file. prepareGoBGPReloadPeers MUST activate that capture before gobgpd.
 func (proof *gobgpReloadProof) finish(ctx context.Context) error {
 	var result error
-	if err := proof.exec(ctx, "capture-stop", []string{"pkill", tcpdumpInterruptFlag, "-x", cmdTcpdump}); err != nil {
+	if err := proof.exec(ctx, "capture-stop", stopPacketCaptureCommand()); err != nil {
 		result = errors.Join(result, err)
 	}
 	if err := gobgpReloadCapture.waitCompleted(ctx, proof.check.Lab, peerGoBGP, "0", 5*time.Second); err != nil {
