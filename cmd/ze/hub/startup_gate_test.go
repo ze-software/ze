@@ -453,8 +453,10 @@ func withBrokenBuiltin(t *testing.T, missingSelector bool, inspect func(error)) 
 
 func checkBuiltinStartupEvents(t *testing.T, cause error, missingSelector bool) {
 	t.Helper()
-	var defects []report.Issue
-	for _, event := range report.Errors(0) {
+	var defects []*report.Issue
+	events := report.Errors(0)
+	for i := range events {
+		event := &events[i]
 		if event.Code == diagnostic.CodeDoctorInternalDefect {
 			defects = append(defects, event)
 		}
