@@ -1,13 +1,13 @@
 {
-  "note": "TestRFC8522JSendEnvelopeAndTiming proves both polarities: positive recTimeout (runtime=0.02) asserts StatusGatewayTimeout (504) with jsendError and timeout message; negative recRouter confirms non-timeout router dispatch failure returns StatusBadGateway (502) rather than 504.",
+  "note": "Re-read after the unit change (only the ListenAddrs literal type changed). Positive: recTimeout (dispatch blocks until the runtime=0.02 deadline) asserts exactly HTTP 504, status error and a message naming timed out. Negative, the case just outside the clause: recRouter, a router failure that is not a timeout, asserts exactly 502, so an implementation that answers 504 to every engine failure, or ignores the timed-out flag, goes red.",
   "requirement_sha": "2eedc2112680dad8",
   "tests": {
-    "internal/component/lg/handler_rfc8522_test.go::TestRFC8522JSendEnvelopeAndTiming": "4f54f2501362e7df",
-    "internal/component/lg/handler_rfc8522_test.go::TestRFC8522JSendEnvelopeAndTiming#2": "4f54f2501362e7df"
+    "internal/component/lg/handler_rfc8522_test.go::TestRFC8522JSendEnvelopeAndTiming": "236fe030bbd5608a",
+    "internal/component/lg/handler_rfc8522_test.go::TestRFC8522JSendEnvelopeAndTiming#2": "236fe030bbd5608a"
   },
   "units": {
-    "internal/component/lg/handler_rfc8522_test.go::TestRFC8522JSendEnvelopeAndTiming": "3a6c8f5620ae9128",
-    "internal/component/lg/handler_rfc8522_test.go::TestRFC8522JSendEnvelopeAndTiming#2": "3a6c8f5620ae9128"
+    "internal/component/lg/handler_rfc8522_test.go::TestRFC8522JSendEnvelopeAndTiming": "541620c0d4d0341a",
+    "internal/component/lg/handler_rfc8522_test.go::TestRFC8522JSendEnvelopeAndTiming#2": "541620c0d4d0341a"
   },
   "verdict": "enforced"
 }

@@ -1,12 +1,11 @@
 {
-  "note": "TestRFC8522JSendEnvelopeAndTiming verifies data.performed_at via assertRequiredDataFields is UTC RFC3339 ending in Z and bounded to the [beforeOK, afterOK] execution window; {single-polarity: positive} is justified because rfc8522BaseData unconditionally stamps performed_at in UTC RFC3339 at completion.",
+  "note": "Re-read after the unit change (only the ListenAddrs literal type changed). assertRequiredDataFields proves performed_at is present, ends in Z, parses as RFC 3339 and lies in [start truncated to the second, end plus 1 s] on recOK, recSlow, recFail, recMiss, recRouter and recTimeout, so a dropped field, another layout or a constant timestamp goes red. The clause also says the time indicates when the operation finished, and the test cannot tell finish from start: every command lasts milliseconds and the field has one-second precision, so rfc8522BaseData stamping performed_at from start while computing runtime from now passes every assertion, and would be up to 30 s wrong on a long traceroute. The UTC clause is discriminated only on a host whose local zone is not UTC: with time.Local UTC, dropping .UTC() still prints Z. Owed to raise it: a dispatch that returns after a second boundary has passed, asserting performed_at is not before that second, and a pinned non-UTC time.Local for the zone. The tag's claim (UTC ISO 8601 within the execution window) states no more than the body checks.",
   "requirement_sha": "270dcaff7399a43f",
   "tests": {
-    "internal/component/lg/handler_rfc8522_test.go::TestRFC8522JSendEnvelopeAndTiming": "4f54f2501362e7df"
+    "internal/component/lg/handler_rfc8522_test.go::TestRFC8522JSendEnvelopeAndTiming": "236fe030bbd5608a"
   },
   "units": {
-    "internal/component/lg/handler_rfc8522_test.go::TestRFC8522JSendEnvelopeAndTiming": "3a6c8f5620ae9128"
+    "internal/component/lg/handler_rfc8522_test.go::TestRFC8522JSendEnvelopeAndTiming": "541620c0d4d0341a"
   },
-  "upgrade_reason": "TestRFC8522JSendEnvelopeAndTiming was already verified strong; the prior weak verdict was solely because {single-polarity: positive} in rfc/short/rfc8522.md sat before a trailing suffix and was unparsed. rfc/short/rfc8522.md line 91 now places {single-polarity: positive; ...} cleanly at EOL.",
-  "verdict": "enforced"
+  "verdict": "weak"
 }

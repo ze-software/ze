@@ -1,12 +1,11 @@
 {
-  "note": "TestRFC8522JSendEnvelopeAndTiming verifies optional data on 502 (recRouter) and 504 (recTimeout/timeoutData) via assertRequiredDataFields with bounded performed_at and elapsed runtime >= 0.015s; {single-polarity: positive} is justified for this optional MAY permission.",
+  "note": "Re-read after the unit change (only the ListenAddrs literal type changed). The permission is exercised and its content checked: recRouter (502) and recTimeout (504) carry a data object on which assertRequiredDataFields asserts present, UTC RFC 3339 and in-window performed_at and a numeric runtime, plus runtime >= 0.015 on the timeout. {single-polarity} fits a may. The value of runtime is bounded below only, a limit judged under RFC8522-2.3.1-4.",
   "requirement_sha": "d3f6aa4e20c32a07",
   "tests": {
-    "internal/component/lg/handler_rfc8522_test.go::TestRFC8522JSendEnvelopeAndTiming": "4f54f2501362e7df"
+    "internal/component/lg/handler_rfc8522_test.go::TestRFC8522JSendEnvelopeAndTiming": "236fe030bbd5608a"
   },
   "units": {
-    "internal/component/lg/handler_rfc8522_test.go::TestRFC8522JSendEnvelopeAndTiming": "3a6c8f5620ae9128"
+    "internal/component/lg/handler_rfc8522_test.go::TestRFC8522JSendEnvelopeAndTiming": "541620c0d4d0341a"
   },
-  "upgrade_reason": "TestRFC8522JSendEnvelopeAndTiming was already verified strong; the prior weak verdict was solely because {single-polarity: positive} in rfc/short/rfc8522.md sat before a trailing suffix and was unparsed. rfc/short/rfc8522.md line 105 now places {single-polarity: positive; ...} cleanly at EOL.",
   "verdict": "enforced"
 }

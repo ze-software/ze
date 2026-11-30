@@ -1,13 +1,13 @@
 {
-  "note": "TestRFC8522JSendEnvelopeAndTiming proves both polarities: positive recFail (0% ping) and recMiss (missing route) assert StatusOK, jsendFail, bounded performed_at/runtime, format text/plain, and non-empty rfc8522OutputText; negative recOK and recRouteOK confirm succeeding commands return jsendSuccess rather than jsendFail.",
+  "note": "Re-read after the unit change (only the ListenAddrs literal type changed). Positive: recFail (ping run, 0 of 5 replies) and recMiss (show route run, no route) assert HTTP 200, the exact status fail, a data object with in-window performed_at and runtime, format text/plain and a non-empty output, and assertJSendKeys refuses any other top-level key; the router field the section lists is a may. Negative: recOK and recRouteOK, commands that succeeded, assert status success, so a handler that reports every executed command as fail goes red, and the engine-failure cases (command not executed) assert error rather than fail.",
   "requirement_sha": "c40cd4b03db1ccc1",
   "tests": {
-    "internal/component/lg/handler_rfc8522_test.go::TestRFC8522JSendEnvelopeAndTiming": "4f54f2501362e7df",
-    "internal/component/lg/handler_rfc8522_test.go::TestRFC8522JSendEnvelopeAndTiming#2": "4f54f2501362e7df"
+    "internal/component/lg/handler_rfc8522_test.go::TestRFC8522JSendEnvelopeAndTiming": "236fe030bbd5608a",
+    "internal/component/lg/handler_rfc8522_test.go::TestRFC8522JSendEnvelopeAndTiming#2": "236fe030bbd5608a"
   },
   "units": {
-    "internal/component/lg/handler_rfc8522_test.go::TestRFC8522JSendEnvelopeAndTiming": "3a6c8f5620ae9128",
-    "internal/component/lg/handler_rfc8522_test.go::TestRFC8522JSendEnvelopeAndTiming#2": "3a6c8f5620ae9128"
+    "internal/component/lg/handler_rfc8522_test.go::TestRFC8522JSendEnvelopeAndTiming": "541620c0d4d0341a",
+    "internal/component/lg/handler_rfc8522_test.go::TestRFC8522JSendEnvelopeAndTiming#2": "541620c0d4d0341a"
   },
   "verdict": "enforced"
 }

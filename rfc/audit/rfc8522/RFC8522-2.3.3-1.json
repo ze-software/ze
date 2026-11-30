@@ -1,13 +1,13 @@
 {
-  "note": "TestRFC8522JSendEnvelopeAndTiming proves both polarities: positive recClient (host), recAuth (unauthorized), recServerErr (500), recRouter (engine error, redacted), and recTimeout (timed out) assert jsendError with meaningful cause-specific message; negative recOK/recRouteOK/recFail/recMiss verify non-error responses do not set status to error.",
+  "note": "Re-read after the unit change (only the ListenAddrs literal type changed). Positive: recClient (message names host), recAuth (unauthorized), recRouter (engine error, raw backend error redacted), recTimeout (timed out) and the writeRFC8522JSON 500 assert the exact status error and, through assertJSendKeys, a non-empty string message with no top-level key outside status, message, code and data; the cause-specific substrings make a constant or empty message go red. Negative: success and fail responses assert status success or fail, never error. The claim's 'client errors' is one sampled bad ping host, and the claim holds for the other client refusals (all go through writeRFC8522Error, the 429 included), so it is not false for this row.",
   "requirement_sha": "d5b52909230dd933",
   "tests": {
-    "internal/component/lg/handler_rfc8522_test.go::TestRFC8522JSendEnvelopeAndTiming": "4f54f2501362e7df",
-    "internal/component/lg/handler_rfc8522_test.go::TestRFC8522JSendEnvelopeAndTiming#2": "4f54f2501362e7df"
+    "internal/component/lg/handler_rfc8522_test.go::TestRFC8522JSendEnvelopeAndTiming": "236fe030bbd5608a",
+    "internal/component/lg/handler_rfc8522_test.go::TestRFC8522JSendEnvelopeAndTiming#2": "236fe030bbd5608a"
   },
   "units": {
-    "internal/component/lg/handler_rfc8522_test.go::TestRFC8522JSendEnvelopeAndTiming": "3a6c8f5620ae9128",
-    "internal/component/lg/handler_rfc8522_test.go::TestRFC8522JSendEnvelopeAndTiming#2": "3a6c8f5620ae9128"
+    "internal/component/lg/handler_rfc8522_test.go::TestRFC8522JSendEnvelopeAndTiming": "541620c0d4d0341a",
+    "internal/component/lg/handler_rfc8522_test.go::TestRFC8522JSendEnvelopeAndTiming#2": "541620c0d4d0341a"
   },
   "verdict": "enforced"
 }
