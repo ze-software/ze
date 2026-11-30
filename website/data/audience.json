@@ -31,7 +31,7 @@
             }
         },
         {
-            "title": "Install Ze as a Linux-based A/B appliance.",
+            "title": "Make a Linux-based A/B appliance.",
             "title_accent": "Linux-based A/B appliance",
             "label": "Appliance",
             "body": "Build a dedicated router on hardware or a VM with Ze's immutable operating system. Ze manages the network configuration, while the guide covers installation, authenticated SSH, updates and previous-slot recovery.",
