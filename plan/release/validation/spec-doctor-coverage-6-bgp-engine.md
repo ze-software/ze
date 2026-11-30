@@ -8,7 +8,7 @@
 | Subsystem | daemon |
 | Release reason | `ai/META-DECISIONS.md`, "Goal and scope": `ze doctor` reports every problem an operator can hit, each with its cause and the command that fixes it; O-3 of `spec-doctor-coverage-1-audit-and-gate` makes every area child release work |
 | RFC gaps | - |
-| Depends | `spec-doctor-coverage-1-audit-and-gate` (the `runtime` phase, `Diagnostic.Fix`, the `recent-events` check and the gate, landed in ce58dddf53 and fc96556110); `plan/release/validation/spec-doctor-coverage-12-plugin-infra.md` phase P0a, which registers the cross-cutting codes `doctor-internal-defect`, `doctor-plugin-stopped`, `doctor-plugin-request-refused` and `doctor-plugin-stop-cleanup-late`, the transient-code registration that `doctor-recent-events` reads, and the convention that a report-bus raise carries its own fix (the `Issue` fix field and its `recent-events` rendering, its AC-3), which phase P1 here needs first; `plan/release/validation/spec-doctor-coverage-11-hub-engine.md`, the route field on `DoctorCheckContext` (its AC-1, A-2), for R-6. The dependency on `plan/post-release/features/spec-doctor-reports-failed-plugin-startup.md` moved there with C50, A-2 and AC-52 (its section "Moved from the release specs"), by the ruling in `ai/META-DECISIONS.md`, "Goal and scope" |
+| Depends | `spec-doctor-coverage-1-audit-and-gate` (the `runtime` phase, `Diagnostic.Fix`, the `recent-events` check and the gate, landed in ce58dddf53 and fc96556110); `spec-doctor-coverage-12-plugin-infra`, closed in e5251fb9bf: the cross-cutting codes `doctor-internal-defect`, `doctor-plugin-stopped`, `doctor-plugin-request-refused` (`internal/core/diagnostic/codes_plugin_infra.go`) and `doctor-plugin-stop-cleanup-late` (`internal/component/plugin/process/doctor_codes.go`), the event-code registration (`diagnostic.RegisterEventCode`) that `recent-events` declares, and the raise's own fix (`report.Issue.Fix`, `RaiseWarningFix`, `RaiseErrorFix`, drawn by `recentEventsDiagnostic`) all exist, so nothing here waits on it. The dependency on `plan/post-release/features/spec-doctor-reports-failed-plugin-startup.md` moved there with C50, A-2 and AC-52 (its section "Moved from the release specs"), by the ruling in `ai/META-DECISIONS.md`, "Goal and scope" |
 | Phase | - |
 | Handoff | - |
 | Updated | 2026-11-30 |
@@ -44,13 +44,14 @@ C47) and 2 are covered (C18, C20a). This spec closes every gap:
   → Constraint: the reactor never names a plugin package; a check that needs plugin state reads what the plugin registered
   → Constraint: an untagged package test does not link BGP; every test here runs with `-tags ze_bgp`
 - [ ] `ai/doors/core.md` - `internal/core` is the leaf tier
-  → Constraint: `internal/core/report` and `internal/core/diagnostic` import no component; a BGP code constant in `internal/core/diagnostic/codes.go` is a spelling only, as `CodeDoctorBGPListen` already is
+  → Constraint: `internal/core/report` and `internal/core/diagnostic` import no component; since f4a0df7781 `internal/core/diagnostic/codes.go` holds only `config-*` codes, the core TLS codes and cross-cutting codes (its header), so a BGP engine code is spelled in its owning package's `doctor_codes.go` and registered there through `diagnostic.Register`, as the reactor's codes already are
 - [ ] `ai/doors/plugin-infra.md`, `ai/doors/bgp-plugins.md`, `ai/doors/commands-cli.md`, `ai/doors/le-tooling.md` - the census readers outside the engine
   → Constraint: no `rpc` field, Stage 1 declaration or SDK callback changes; the bus code is a `show warnings` answer value, not plugin wire
   → Constraint: a `.ci` expected output changed to follow a behavior change is converted in the same commit, never weakened
 - [ ] `docs/architecture/doctor-and-health-checks.md` - phases, owners, the `runtime` phase, the fix line
-  → Decision: a `runtime` check receives `Platform` only and reads its owner's live state, never `Tree` (parent spec, Data Flow 1b)
-  → Constraint: a transient code counts as covered only when its owner's check declares it; `recent-events` then reports it (parent spec, Data Flow 2a amended)
+  → Decision ("The runtime phase: checks only the daemon runs"): a `runtime` check is handed `Platform` and the configuration doctor read, the saved tree the `post-config` phase of the same answer judged (nil when that phase did not run); it uses that tree only to agree with a config-phase check over the same file, so the two do not both report one fact, and reads its owner's live state where it lives (`DoctorCheckContext.Tree`). R-6 uses this
+  → Constraint: a transient code counts as covered once its owner registers it with `diagnostic.RegisterEventCode`; `recent-events` then declares and reports it ("Event codes")
+  → Constraint: `recent-events` drops an active warning whose code another runtime check declares (`ownedCodes`, `warningsNoCheckOwns`), and keeps every error event, so a runtime check declares a bus warning code only when it reports the state that warning mirrors (R-1)
 - [ ] `spec-doctor-coverage-1-audit-and-gate` - Task, O-1 to O-3, AC-6, AC-9, Data Flow amendments
   → Decision: O-2, no transient marker; a transient class is a recent-event row from the report bus
   → Constraint: a health row takes no code and is never refused by the gate; the audit maps it to a check by hand (Data Flow 4b)
@@ -63,7 +64,8 @@ C47) and 2 are covered (C18, C20a). This spec closes every gap:
 
 **Key insights:**
 - The reactor raises its report-bus codes from string constants (`reportSourceBGP` plus `reportCode*` in `internal/component/bgp/reactor/session_prefix.go` and `internal/component/bgp/reactor/session_health.go`), and the `bgp` health row in `internal/component/bgp/plugin/register.go` repeats three of them as literals, because that package imports neither `bgp/config` nor `bgp/reactor`
-- `recent-events` already renders every active warning and every recent error event; a bus code becomes a described row once `ze show diagnostic` knows it, and the gate counts it once the owner's check declares it
+- `recent-events` already renders every recent error event and every active warning no other runtime check declares, with the fix the raise carried (`Issue.Fix`, set by `RaiseWarningFix`/`RaiseErrorFix`) or else `show errors`/`show warnings`; a bus code becomes a described row once `ze show diagnostic` knows it, and the gate counts it once its owner registers it with `diagnostic.RegisterEventCode`
+- The reactor already owns doctor codes: `reactor/doctor_codes.go` spells `doctor-bgp-bfd-unavailable`, `-default-originate-not-sent`, `-route-not-sent`, `-cache-pressure`, `-malformed-from-peer`, `-rfc8212-no-policy` and `-capture-directory` (and three more), `register_diagnostic.go` and its siblings register the bus-raised ones as event codes, and `bgp-source-receipt-issuer` (`source_session_diagnostic.go`) is a reactor `runtime` check registered through `diagnostic.RegisterDoctorCheck`
 - Several classes keep no state today (C23, C26, C31, C33, C40, C43, C49): the log line is the only trace, so a counter comes before the check
 
 ## Current Behavior (MANDATORY)
@@ -74,13 +76,22 @@ C47) and 2 are covered (C18, C20a). This spec closes every gap:
 - [ ] `internal/component/bgp/reactor/config.go` - `parseFamiliesFromTree` refuses an unknown family with an error before `parsePrefixLimitFromFamily` runs; the peer loop skips a peer on `ErrIncompleteConfig` with a Warn
 - [ ] `internal/component/bgp/config/resolve.go` - `requiredFieldGaps`, `CheckRequiredFields` (Warn, never refuses startup), `refuseIncompletePeers` (refuses a reload)
 - [ ] `internal/component/bgp/reactor/reactor.go` - `Reactor.peerStartRefusal`, `StartPeers`, `refusePeerStart`, `logPeerHeldByRefusalLocked`, `validatePeerFamilies`, `Reactor.neighborWatch`
-- [ ] `internal/component/bgp/plugin/register.go` - `init` registers the `bgp` health row with `report.HealthProbeDegraded` over three literal codes; the start path logs `bgp: start peers failed` and keeps the daemon running
+- [ ] `internal/component/bgp/plugin/register.go` - `init` registers the `bgp` health row with `report.HealthProbeDegraded` over three literal codes; its package header says it imports neither `bgp/config` nor `bgp/reactor`; the start path logs `bgp: start peers failed` and keeps the daemon running
 - [ ] `internal/core/report/health_probe.go` - `HealthProbeDegraded` degrades the row while any active warning carries one of the given codes
-- [ ] `internal/core/report/report.go` - `Issue{Source, Code, Severity, Subject, Message, Detail, Raised, Updated}`; no fix field today
-- [ ] `internal/component/doctor/checks_recent_events.go` - `recentEventsCheck` (runtime) rows per (kind, source, code, subject); a row carries the bus code only when `diagnostic.Lookup` finds it; fix is always `show errors` or `show warnings`
-- [ ] `internal/component/bgp/config/doctor_checks.go` - `bgp-peer-config`, `bgp-md5`, `bgp-capture-directory` (post-config); `doctorTree`; codes declared locally
-- [ ] `internal/component/bgp/config/register.go` - registers `bgp-bfd-strict-engine`, `bgp-filter-references`, `bgp-neighbor-table`; `policyAbsencesFromTree` behind `infra.SetBGPPolicyValidator`, read only by `ze config validate`; `writeGRMarker` logs a write failure and returns nothing
-- [ ] `internal/component/bgp/reactor/rfc8212_warning.go` - `RFC8212Absences`, `warnRFC8212AbsentPolicy` (Warn at Established, with a `fix` attribute), `rfc8212Fix`
+- [ ] `internal/core/report/report.go` - `Issue` carries `Fix`, the command that fixes the subject; `RaiseWarningFix`, `RaiseErrorFix` and `RaiseErrorFixOnce` set it; `RaiseWarning`/`RaiseError` leave it empty
+- [ ] `internal/component/doctor/checks_recent_events.go` - `checkRecentEvents` (runtime) rows per (kind, source, code, subject); `recentEventsDiagnostic` carries the bus code only when `diagnostic.Lookup` finds it, and the fix the newest raise carried, or `show errors`/`show warnings` when it carried none; `ownedCodes`/`warningsNoCheckOwns` drop an active warning whose code another runtime check declares, error events always stay
+- [ ] `internal/core/diagnostic/doctor_registry.go` - `DoctorCheckContext`: a runtime check is handed `Platform` and `Tree`, the saved tree the post-config phase of the same answer judged (nil when it did not run), read only to agree with a config-phase check
+- [ ] `internal/core/diagnostic/event_codes.go` - `RegisterEventCode`: a bus-raised code its owner registers is declared by `recent-events` and counted covered by the gate
+- [ ] `internal/component/bgp/config/doctor_checks.go` - `bgpDoctorChecks`: `bgp-policy-absence`, `bgp-peer-config`, `bgp-md5`, `bgp-capture-directory` (post-config); `doctorTree`; `bgp-policy-absence` declares `doctor-bgp-learned-export-no-policy` and `reactor.CodeDoctorBGPRFC8212NoPolicy`, `bgp-capture-directory` declares `reactor.CodeDoctorBGPCaptureDirectory`
+- [ ] `internal/component/bgp/config/policy_absence_doctor.go` - `doctorCheckBGPPolicyAbsences` clones the saved tree and answers one warning per absence from `policyAbsencesFromTree`, code, message and fix from the absence
+- [ ] `internal/component/bgp/config/register.go` - registers `bgp-bfd-strict-engine`, `bgp-filter-references`, `bgp-neighbor-table`, then `bgpDoctorChecks`; `policyAbsencesFromTree` (worded by `reactor.PolicyAbsences`) behind `infra.SetBGPPolicyValidator` for `ze config validate`, and read by `bgp-policy-absence`; a dynamic group with no remote AS is not judged; `writeGRMarker` logs a write failure and returns nothing
+- [ ] `internal/component/bgp/reactor/rfc8212_warning.go` - `RFC8212Absences`, `warnRFC8212AbsentPolicy` (Warn at Established under `CodeDoctorBGPRFC8212NoPolicy`, with a `fix` attribute), `rfc8212Fix`
+- [ ] `internal/component/bgp/reactor/doctor_codes.go` - the reactor's own doctor codes and their `diagnostic.Register` metadata: `doctor-bgp-peer-not-reading`, `-write-path-held`, `-as-zero-outbound`, `-bfd-unavailable`, `-default-originate-not-sent`, `-route-not-sent`, `-cache-pressure`, `-malformed-from-peer`, and the exported `CodeDoctorBGPRFC8212NoPolicy` and `CodeDoctorBGPCaptureDirectory`
+- [ ] `internal/component/bgp/reactor/register_diagnostic.go` - registers the bus-raised reactor codes with `diagnostic.RegisterEventCode` (`-bfd-unavailable`, `-default-originate-not-sent`, `-route-not-sent`, `-cache-pressure`, `-malformed-from-peer` among them); their producers log under the code and raise with `RaiseErrorFixOnce`
+- [ ] `internal/component/bgp/reactor/source_session_diagnostic.go` - `bgp-source-receipt-issuer`, a `runtime` check the reactor registers from its own `init()` through `diagnostic.RegisterDoctorCheck`, reading the daemon's live identity store (`sourceReceiptDiagnostics`)
+- [ ] `internal/component/bgp/reactor/register_transport_scope.go` - `bgp-transport-scopes` (post-config), reading the host interface names and indices under `doctor-bgp-transport-scope-unknown`
+- [ ] `internal/component/bgp/reactor/capture_pending.go` - `reportCaptureStartFailure` logs and raises a capture that cannot open its file under `CodeDoctorBGPCaptureDirectory`
+- [ ] `internal/component/bgp/reactor/peer_forward_facts.go` - `rsRelaySendProcessName` (the process granted to send `bgp:update` to the peer on the route-server fast path, or empty) and `rsRelayReceiveGranted`; both take a live `*Peer` and walk its reactor's compiled delivery graph (`p.reactor.DeliveryGraph()`, `SendersForPeer`, `ReceiversForPeer`), keeping a process whose plugin declares `registry.RelaysOnRSFastPath` and whose claim scope matches
 - [ ] `internal/component/bgp/reactor/reactor_dynamic.go` - the accept path logs a `createDynamicPeer` failure at Debug and drops the connection
 - [ ] `internal/component/bgp/reactor/peer.go` - `Peer.raiseOpQueueFull` and the Warn lines of the drop paths
 - [ ] `internal/component/bgp/reactor/gtsm.go` - `publishGTSMKernelState` Warns when `setGTSMPeers` fails
@@ -92,19 +103,21 @@ C47) and 2 are covered (C18, C20a). This spec closes every gap:
 - [ ] `internal/component/bgp/policychain/chain.go` - `Chain.judgeMember` logs a recovered filter panic at Error and fails the member under its `on-error`
 - [ ] `internal/component/bgp/rib/commit.go` - `CommitService.buildMPReachNLRI` Warns on a next hop with no wire form or an unusable one
 - [ ] `internal/component/doctor/checks_listener.go` - `extractBGPListeners` feeds the pre-start bind probe under `doctor-bgp-listen`
-- [ ] `internal/core/diagnostic/codes.go` - exported code spellings, "declared once so that no other package writes it out"; `CodeDoctorBGPListen`; metadata entries
+- [ ] `internal/core/diagnostic/codes.go` - "Only config-* codes, core TLS helper codes emitted by this package, and cross-cutting doctor-* codes shared across unrelated packages belong here"; `CodeDoctorBGPListen` and `CodeDoctorBGPLearnedExportNoPolicy` remain
 - [ ] `internal/le/arch/doctorcoverage/sites.go` - the gate reads a site's doctor code from its `code` log attribute (`codeKey`)
 - [ ] `internal/core/opererr/opererr.go` - a log line carries `why`, `fix` and a caller-supplied `code`
 
 **Behavior to preserve:**
-- every existing check, its name, phase and code (`doctor-config-bgp-peer`, `doctor-bgp-md5`, `doctor-bgp-capture-directory`, `doctor-bgp-bfd-strict-without-engine`, `doctor-bgp-neighbor-table`, `doctor-config-reference`, `doctor-bgp-listen`, `doctor-gtsm-kernel-state`)
+- every existing check, its name, phase and code (`doctor-config-bgp-peer`, `doctor-bgp-md5`, `doctor-bgp-capture-directory`, `doctor-bgp-bfd-strict-without-engine`, `doctor-bgp-neighbor-table`, `doctor-config-reference`, `doctor-bgp-listen`, `doctor-gtsm-kernel-state`; `bgp-policy-absence` with `doctor-bgp-learned-export-no-policy` and `doctor-bgp-rfc8212-no-policy`; `bgp-transport-scopes` with `doctor-bgp-transport-scope-unknown`; the runtime `bgp-source-receipt-issuer` with `doctor-bgp-source-receipt-admission`)
+- every existing reactor doctor code and event-code registration, and the raises that already carry their fix
 - the startup tolerance for an incomplete peer (`CheckRequiredFields` never refuses a start) and the reload refusal (`refuseIncompletePeers`)
 - the RFC 8212 verdict and its wording, from `RFC8212Absences`
 - the `bgp` health row: degraded while a session is stuck, flapping or past its EOR time
 
 **Behavior to change:**
 - the eleven report-bus codes are renamed to doctor codes, so `show warnings`, `show errors`, the login banner and the health row show the new spelling
-- a report-bus raise carries the command that fixes it, and the `recent-events` row draws that command
+- the eleven raises move from `RaiseWarning`/`RaiseError` to `RaiseWarningFix`/`RaiseErrorFix`, so each carries the command that fixes it and the existing `recent-events` rendering draws it
+- the `bgp` health row is registered by the reactor, which owns the three codes it reads, and leaves `bgp/plugin`, which cannot import the reactor
 - new local (post-config) and runtime checks for the gap classes
 - every Warn and Error line of the engine carries a `code` attribute naming its class's doctor code; a `code` attribute that holds a NOTIFICATION or attribute code today is renamed
 - the dynamic peer build failure is logged at Warn and counted
@@ -113,15 +126,20 @@ C47) and 2 are covered (C18, C20a). This spec closes every gap:
 
 | Mechanism | Where (file + symbol, or page + section) | What it does today | This spec (extends, replaces, or does not apply, with the reason) |
 |-----------|------------------------------------------|--------------------|-------------------------------------------------------------------|
-| BGP config-phase checks | `internal/component/bgp/config/doctor_checks.go` `bgpDoctorChecks`; `bfd_strict_doctor.go`, `filter_reference_doctor.go`, `neighbor_table_doctor.go` | Six checks over the config tree, the platform and the filesystem: five `post-config`, and `bgp-filter-references` at `parsed-config`; all through `diagnostic.RegisterDoctorCheck`, so each runs on the local route and, through `doctor.Answer`, on the daemon route | extends: the new local checks (C8, C13, C14 config half, C21, C22, C25 config half, C27) join this table; the covered rows C18 and C20a keep their checks |
-| Doctor check registry and phases | `internal/core/diagnostic/doctor_registry.go` `RegisterDoctorCheck`, `DoctorCheck` | Registered checks with codes, by phase; `runtime` runs only through `doctor.RunRuntimeChecks` on the daemon route | extends: the reactor registers one `runtime` check from its own `init()` through `diagnostic.RegisterDoctorCheck`. Not as a `registry.DoctorCheckDef` on the `bgp` plugin's registration, which `validateDoctorCheckDef` refuses in the `runtime` phase (commit 149497ce12), and not as a Stage 1 declaration: the reactor is never forked (`runBGPEngine` attaches it to the coordinator in process, `coord.AttachReactor`), so the daemon-process read is the live one (A-1) |
-| Diagnostic code registry | `internal/core/diagnostic/codes.go` constants; `diagnostic.Register` of `CodeMeta` from each owner's `init()` | One spelling per code, metadata for `ze show diagnostic` | extends: every code below gets one exported spelling there, and its metadata registered by `bgp/config` beside the check that declares it |
-| Report bus | `internal/core/report/report.go` `RaiseWarning`, `RaiseError`, `Warnings`, `Errors`, `Issue` | Active warnings and a bounded ring of error events, keyed (source, code, subject) | extends: the eleven reactor codes are renamed to doctor codes; a raise carries its fix command through child 12 phase P0a's `Issue` fix field (`Issue` has no fix field today); new transient classes (C36, C40, C46 read and remove) raise here |
-| Recent-events check | `internal/component/doctor/checks_recent_events.go` `recentEventsCheck` | One runtime row per bus key, fix `show errors`/`show warnings` | uses: child 12 phase P0a (its AC-3) makes a row draw the raise's own fix command when the raise carries one, keeping `show errors`/`show warnings` otherwise; this spec builds no second convention and only passes a fix on each BGP raise |
-| Health probe over bus codes | `internal/core/report/health_probe.go` `HealthProbeDegraded`; `internal/component/bgp/plugin/register.go` `init` | `bgp` row degraded on three literal codes | extends: the row names the exported code constants (journal row `helper-bypassed-by-an-open-coded-copy`, 2026-11-10) |
+| BGP config-phase checks | `internal/component/bgp/config/doctor_checks.go` `bgpDoctorChecks`; `bfd_strict_doctor.go`, `filter_reference_doctor.go`, `neighbor_table_doctor.go`; `internal/component/bgp/reactor/register_transport_scope.go` | Eight checks over the config tree, the platform, the host and the filesystem, all through `diagnostic.RegisterDoctorCheck`, so each runs on the local route and, through `doctor.Answer`, on the daemon route: `bgp-policy-absence`, `bgp-peer-config`, `bgp-md5`, `bgp-capture-directory`, `bgp-bfd-strict-engine`, `bgp-neighbor-table` and the reactor's `bgp-transport-scopes` at `post-config`, `bgp-filter-references` at `parsed-config` | extends: the new local checks (C8, C13, C14 config half, C21, C25 config half, C27) join `bgpDoctorChecks`; C22's local half is `bgp-policy-absence` as it stands; the covered rows C18 and C20a keep their checks; `bgp-transport-scopes` is unchanged |
+| Policy-absence check | `internal/component/bgp/config/policy_absence_doctor.go` `doctorCheckBGPPolicyAbsences`, over `policyAbsencesFromTree` and `reactor.PolicyAbsences` | Post-config `bgp-policy-absence`: one warning per absence of the saved tree, under `doctor-bgp-rfc8212-no-policy` for an EBGP direction and `doctor-bgp-learned-export-no-policy` for an internal recipient, message and fix from the one absence value `ze config validate` and the Established Warn also read | extends: C22's local half (AC-23) is this check; no second check is written. `bgp-runtime` adds only the dynamic member the OPEN decided EBGP, which the saved tree cannot judge |
+| Doctor check registry and phases | `internal/core/diagnostic/doctor_registry.go` `RegisterDoctorCheck`, `DoctorCheck`, `DoctorCheckContext` | Registered checks with codes, by phase; `runtime` runs only through `doctor.RunRuntimeChecks` on the daemon route, handed `Platform` and the tree the post-config phase judged | extends: the reactor registers one more `runtime` check, `bgp-runtime`, from its own `init()`, as it already registers `bgp-source-receipt-issuer`. Not as a `registry.DoctorCheckDef` on the `bgp` plugin's registration, which `validateDoctorCheckDef` refuses in the `runtime` phase (commit 149497ce12), and not as a Stage 1 declaration: the reactor is never forked (`runBGPEngine` attaches it to the coordinator in process, `coord.AttachReactor`) |
+| Reactor runtime check | `internal/component/bgp/reactor/source_session_diagnostic.go`, `bgp-source-receipt-issuer` | A `runtime` check the reactor registers from `init()` through `diagnostic.RegisterDoctorCheck`, `Component: reportSourceBGP`, whose `Check` reads a package-level store the running daemon fills (`sourceReceipts`) | extends: `bgp-runtime` is registered the same way and reads the snapshot the running reactor publishes the same way; the existing check proves the daemon-process read is live (A-1). The two stay separate checks: the issuer's clock outlives a reactor restart, the snapshot does not |
+| Doctor code ownership | `internal/component/bgp/reactor/doctor_codes.go` `doctorDiagnosticCodes`; `register_diagnostic.go` and its siblings; `internal/core/diagnostic/codes.go` header | Since f4a0df7781 a feature's codes are spelled in its owning package and registered there through `diagnostic.Register`; `codes.go` keeps only `config-*`, core TLS and cross-cutting codes. The reactor already spells ten codes, seven of them this spec's classes (C20b, C22, C25, C31, C38, C40, C47), and registers its bus-raised codes with `diagnostic.RegisterEventCode` | extends: every new reactor code and the eleven renamed bus codes are spelled in the reactor's `doctor_codes.go`, the bus-raised ones registered as event codes beside the existing ones; a code only a `bgp/config` check emits is spelled in `bgp/config` beside its check, as `doctor-bgp-md5` is; a code both packages need is the reactor's, exported, as `CodeDoctorBGPRFC8212NoPolicy` is |
+| Report bus and the raise's fix | `internal/core/report/report.go` `Issue.Fix`, `RaiseWarningFix`, `RaiseErrorFix`, `RaiseErrorFixOnce`, `Warnings`, `Errors` | Active warnings and a bounded ring of error events, keyed (source, code, subject); a raise through a `*Fix` form carries the command that fixes its subject | extends: the eleven reactor raises move to `RaiseWarningFix`/`RaiseErrorFix` under their renamed codes; new transient classes (C36, C40, C46 read and remove) raise here with their fix. No new field or form |
+| Recent-events check | `internal/component/doctor/checks_recent_events.go` `checkRecentEvents`, `recentEventsDiagnostic`, `ownedCodes` | One runtime row per bus key, its fix the raise's own when it carried one, else `show errors`/`show warnings`; an active warning whose code another runtime check declares is left to that check, error events always stay | uses, unchanged: the bus-held classes are its rows. `bgp-runtime` therefore declares no bus warning code except one whose state it reports itself (R-1) |
+| Health probe over bus codes | `internal/core/report/health_probe.go` `HealthProbeDegraded`; `internal/component/bgp/plugin/register.go` `init` | `bgp` row degraded on three literal codes, registered by `bgp/plugin`, which imports neither `bgp/config` nor `bgp/reactor` | extends: the reactor, which owns the three codes, registers the `bgp` row from its own `init()` over its constants, and the registration leaves `bgp/plugin` (journal row `helper-bypassed-by-an-open-coded-copy`, 2026-11-10) |
+| Doctor context tree | `docs/architecture/doctor-and-health-checks.md`, "The runtime phase: checks only the daemon runs"; `DoctorCheckContext.Tree` | A runtime check is handed the saved tree the post-config phase of the same answer judged, to agree with a config-phase check over the same file so one fact is reported once | extends: `bgp-runtime` reads it to omit a subject a config-phase half reported from that tree (R-6) |
 | Doctor-coverage gate | `internal/le/arch/doctorcoverage`, `./le arch doctor-coverage report` and `check` | Lists uncovered sites; refuses added ones | does not apply as a change: it is the measure; this spec moves the BGP engine's covered count |
 | `opererr` log attributes | `internal/core/opererr` `LogAttrs` | `why`, `fix`, and a caller's `code` | extends: a line with a fix logs it through the same `fix` key; the `code` key holds the doctor code only |
-| RFC 8212 absence walk | `reactor.RFC8212Absences`, `bgp/config` `policyAbsencesFromTree` | Read by `ze config validate` and the Established Warn | extends: the C22 check calls the same walk, so doctor, validate and the log word the problem once |
+| RFC 8212 absence walk | `reactor.RFC8212Absences`, `reactor.PolicyAbsences`, `bgp/config` `policyAbsencesFromTree` | Read by `ze config validate`, `bgp-policy-absence` and the Established Warn | extends: `bgp-runtime`'s C22 row for a dynamic member calls `RFC8212Absences` on the member's settings, so doctor, validate and the log word the problem once |
+| Route-server grant predicates | `internal/component/bgp/reactor/peer_forward_facts.go` `rsRelaySendProcessName`, `rsRelayReceiveGranted`; `reportRSRelayGrants` | Over a live peer's compiled delivery graph, the process granted to send `bgp:update` to the peer and whether the peer's received UPDATEs reach a fast-path relay | extends: the graph walk is split from the `*Peer` so the C27 local check runs the same walk over the graph config validation compiles (AC-25, A-7); no second predicate |
+| Capture start failure | `internal/component/bgp/reactor/capture_pending.go` `reportCaptureStartFailure` | A capture that cannot open its file at start logs and raises under `doctor-bgp-capture-directory` with fix `ze doctor` | extends: kept; C47's new code covers a capture that stopped after it ran |
 | Required-field walk | `bgp/config` `requiredFieldGaps` | Read by `CheckRequiredFields` (log) and `refuseIncompletePeers` | extends: the C13 check calls it |
 | Peer start refusal record | `Reactor.peerStartRefusal`, `refusePeerStart` | Holds why `StartPeers` refused, for the run | extends: the runtime check reads it (C12) |
 | Neighbor watch state | `Reactor.neighborWatch` (`neighborWatchState`) | Published state of the neighbor watch | extends: the runtime check reads it (C17); the address watch publishes the same shape (C16) |
@@ -133,7 +151,7 @@ C47) and 2 are covered (C18, C20a). This spec closes every gap:
 
 ## Design documents
 
-`./le spec design documents spec plan/release/validation/spec-doctor-coverage-6-bgp-engine.md` derives 48 pages and 36 decision rows. Each decision row has its verdict below; the last two rows are the sections the design relies on. The design adds doctor checks, codes and failure records and renames the eleven bus codes; it changes no route handling, data-plane selection, bus filter, pipe, plugin protocol or start policy, which is what most of these rows decide.
+`./le spec design documents spec plan/release/validation/spec-doctor-coverage-6-bgp-engine.md` derives 181 pages and 54 decision rows from the directories of Subsystems changed. Each decision row has its verdict below; the last two rows are the sections the design relies on. The design adds doctor checks, codes and failure records and renames the eleven bus codes; it changes no route handling, data-plane selection, bus filter, pipe, plugin protocol or start policy, which is what most of these rows decide.
 
 | Document | Section | Derived from | Binding statement | Verdict | How this design stands against it |
 |----------|---------|--------------|-------------------|---------|-----------------------------------|
@@ -173,6 +191,24 @@ C47) and 2 are covered (C18, C20a). This spec closes every gap:
 | `docs/architecture/bgp/interface-event-reactions.md` | Design decisions | as above | "each from the address and neighbor tables read through one ordered reader (`readLinkTables`)" | agrees | the watch status is published beside the scope; scope publication and its ordering are unchanged |
 | `docs/architecture/exabgp-bridge.md` | Design decisions | anchored to `server/events.go` | "An ExaBGP script is an ordinary bus endpoint that runs the wrapper" | agrees | no AC touches the ExaBGP wrapper |
 | `docs/architecture/exabgp-bridge.md` | Design decisions | as above | "ExaBGP wrapper endpoints request `base64` (`plugin.FormatBase64`) UPDATE delivery at Stage 5 `ready`" | agrees | the event lines of `server/events.go` gain a code; the delivery format is unchanged |
+| `docs/architecture/route-selection.md` | Design decisions | the `// Design:` page of the reactor's AIGP files | "The BGP RIB resolves next hops against directly connected networks" | agrees | no AC touches next-hop resolution or the connected routes source |
+| `docs/guide/graceful-restart.md` | Design decisions | the `// Design:` page of `reactor/peer_gr_flags.go`, two `bgp/server` tests and two LLGR fixtures | "use symmetric `short-lived` and `long-lived` containers inside `graceful-restart`" | agrees | no GR or LLGR config changes; the GR marker class (C46) gains a raise and a code only |
+| `docs/architecture/testing/interop.md` | Design decisions | anchored to reactor session files and fixtures | "checks only the kernel capabilities it actually requires" | agrees | no interop suite or scenario is added or changed (Interop Tests: none) |
+| `docs/architecture/web-interface.md` | Design decisions | the `// Design:` page of looking-glass and web fixtures under `internal/test/fixture/` | "No default: refuse to start Looking Glass unless auth-mode" | agrees | the fixtures that change are the three that read a renamed bus code; no looking-glass fixture or behavior changes |
+| `docs/architecture/web-interface.md` | Design decisions | as above | "Login form + session cookie (matching the web UI)" | agrees | no login or session handling changes |
+| `docs/architecture/web-interface.md` | Design decisions | as above | "Gate the JSON API under the same per-user authentication as HTML pages." | agrees | no API route or its authentication changes |
+| `docs/architecture/web-interface.md` | Design decisions | as above | "Enforce each authenticated user's RBAC profile against the underlying show commands" | agrees | no dispatch or authorization changes; `show doctor` stays behind authz (Security Review) |
+| `docs/architecture/pki/tls-listeners.md` | Design decisions | the `// Design:` page of the looking-glass PKI and transport fixtures | "The looking glass may serve plain HTTP" | agrees | no listener or its protocol changes |
+| `docs/architecture/pki/tls-listeners.md` | Design decisions | as above | "The web and looking glass use the shared `listenerTLSMaterial` precedence." | agrees | no certificate selection changes |
+| `docs/architecture/pki/tls-listeners.md` | Design decisions | as above | "A certificate that cannot be presented never stops ze from starting." | agrees | no start or reload policy changes |
+| `docs/architecture/fleet-config.md` | Design decisions | the `// Design:` page of the managed fixtures | "installs it on the running listener at that reload" | agrees | no managed listener or reload changes |
+| `docs/architecture/fleet-config.md` | Design decisions | as above | "An authorized operator can commit the first or a later version of a declared device" | agrees | no fleet configuration surface changes |
+| `docs/architecture/fleet-alarms.md` | Design decisions | the `// Design:` page of the fleet alarm fixtures | "After the configured offline grace period from declaration" | agrees | no fleet alarm timing changes |
+| `docs/architecture/l2tp/bng-5-pppoe.md` | Design decisions | the `// Design:` page of the PPPoE fixtures | "D-1, a VPP API loss with the process alive, is resolved by the VPP lifecycle rules" | agrees | no PPPoE or VPP behavior changes |
+| `docs/architecture/l2tp/bng-5-pppoe.md` | Design decisions | as above | "When Ze adopts the VPP, retained owners are read back by exact identity" | agrees | as above |
+| `docs/architecture/l2tp/bng-5-pppoe.md` | Design decisions | as above | "Adoption happens only inside the single VPP loss timer" | agrees | as above |
+| `docs/architecture/l2tp/bng-5-pppoe.md` | Design decisions | as above | "resolves on the VPP lifecycle's two recovery forms" | agrees | as above |
+| `docs/architecture/appliance/self-update.md` | Design decisions | anchored to `internal/test/fixture/storage_consumer_restart.go` | "The automatic update is for Linux only." | agrees | no update or appliance behavior changes |
 | `docs/architecture/doctor-and-health-checks.md` | The runtime phase: checks only the daemon runs | the `// Design:` page of `reactor/session_health.go` | "through the same `diagnostic.RegisterDoctorCheck` every other check uses" | agrees | the reactor registers its one `runtime` check, `bgp-runtime`, through `diagnostic.RegisterDoctorCheck`, because the reactor always runs in the daemon's process (A-1) |
 | `ai/doors/bgp-engine.md` | Boundaries | the door covering the engine files this spec changes | "Never name a plugin package from the reactor." | agrees | `bgp-runtime` reads reactor state only; a check that needs plugin state reads what the plugin registered |
 
@@ -184,26 +220,26 @@ C47) and 2 are covered (C18, C20a). This spec closes every gap:
 
 ### Transformation Path
 1. Local: `runChecks` runs the post-config phase; `bgp/config` checks read the config tree and answer diagnostics with code, severity, message and fix.
-2. Runtime: `HandleDoctor` runs `RunRuntimeChecks`; the reactor's `bgp-runtime` check reads the live state the running reactor publishes (a value-type snapshot the reactor fills, never a pointer into reactor data) and answers one row per finding.
-3. Transient: a reactor raise on the report bus carries its doctor code and fix; `recent-events` answers the row under that code with that fix.
-4. Health: the `bgp` health row's `HealthProbeDegraded` names the exported constants of the three session codes.
-5. Gate: every Warn/Error line carries a `code` attribute naming a code that `bgp/config` or the reactor's `runtime` check declares. The gate links no registry: it reads the covered set from the parsed source, every composite literal of a check declaration type (`checkDeclarations`, `coveredCodes` in `internal/le/arch/doctorcoverage/codes.go`; `diagnostic.DoctorCheck` among them), so each `Codes` entry of `bgp-runtime` is a literal or a constant the scan resolves, never a value built at run time.
+2. Runtime: `HandleDoctor` runs `RunRuntimeChecks`; the reactor's `bgp-runtime` check reads the live state the running reactor publishes (a value-type snapshot the reactor fills, never a pointer into reactor data) and answers one row per finding, omitting a subject a config-phase half reported from the tree in `DoctorCheckContext.Tree` (R-6).
+3. Transient: a reactor raise on the report bus carries its doctor code and fix (`RaiseWarningFix`, `RaiseErrorFix`); the reactor registers the code with `diagnostic.RegisterEventCode`, and `recent-events` answers the row under that code with that fix.
+4. Health: the reactor registers the `bgp` health row over `HealthProbeDegraded` and its own constants of the three session codes.
+5. Gate: every Warn/Error line carries a `code` attribute naming a code a check or an event-code registration declares. The gate links no registry: it reads the covered set from the parsed source, every composite literal of a check declaration type (`checkDeclarations`, `coveredCodes` in `internal/le/arch/doctorcoverage/codes.go`; `diagnostic.DoctorCheck` and `diagnostic.EventCode` among them), so each `Codes` entry of `bgp-runtime` and each `EventCode` is a literal or a constant the scan resolves, never a value built at run time.
 
-**Class to code map** (the canonical names; `doctor-bgp-session-stuck` is the one the audit's code table already fixed, every other `doctor-bgp-*` name is new and follows its pattern):
+**Class to code map** (the canonical names; `doctor-bgp-session-stuck` is the one the audit's code table already fixed. A code marked existing is already spelled in `reactor/doctor_codes.go`, or by the check named, and is reused as it stands; every other `doctor-bgp-*` name is new, follows the pattern, and is spelled in the reactor's `doctor_codes.go` unless only a `bgp/config` check emits it. "recent-events" in the last column means the reactor registers the code with `diagnostic.RegisterEventCode` and `recent-events` declares it):
 
 | Class | Code | Route | Declared by |
 |-------|------|-------|-------------|
-| C1 | `doctor-bgp-session-stuck` (was `session-stuck`) | runtime, bus warning | `bgp-runtime` |
-| C2 | `doctor-bgp-session-flap` (was `session-flap`) | runtime, bus warning | `bgp-runtime` |
-| C3 | `doctor-bgp-eor-timeout` (was `eor-timeout`) | runtime, bus warning | `bgp-runtime` |
-| C4 | `doctor-bgp-notification-sent`, `doctor-bgp-notification-received`, `doctor-bgp-session-dropped` | runtime, bus error event | `bgp-runtime` |
+| C1 | `doctor-bgp-session-stuck` (was `session-stuck`) | bus warning | `recent-events` |
+| C2 | `doctor-bgp-session-flap` (was `session-flap`) | bus warning | `recent-events` |
+| C3 | `doctor-bgp-eor-timeout` (was `eor-timeout`) | bus warning | `recent-events` |
+| C4 | `doctor-bgp-notification-sent`, `doctor-bgp-notification-received`, `doctor-bgp-session-dropped` | bus error event | `recent-events` |
 | C5 | `doctor-bgp-open-refused` | runtime | `bgp-runtime` |
 | C6 | `doctor-bgp-open-validation-unavailable` | runtime | `bgp-runtime` |
-| C7 | `doctor-bgp-prefix-threshold`, `doctor-bgp-prefix-hold` | runtime, bus warning | `bgp-runtime` |
-| C8 | `doctor-bgp-prefix-stale` | local and bus warning | `bgp-prefix-data` (post-config) and `bgp-runtime` |
-| C9 | `doctor-bgp-route-count-anomaly` | runtime, bus error event | `bgp-runtime` |
-| C10 | `doctor-internal-defect` | runtime, bus error event | plugin-infra |
-| C11 | `doctor-bgp-op-queue-full` (was `op-queue-full`) | runtime, bus warning | `bgp-runtime` |
+| C7 | `doctor-bgp-prefix-threshold`, `doctor-bgp-prefix-hold` | bus warning | `recent-events` |
+| C8 | `doctor-bgp-prefix-stale` | local, and the bus warning's state at runtime | `bgp-prefix-data` (post-config) and `bgp-runtime`, which reports the stale state the warning mirrors and so owns the warning (R-1, R-6) |
+| C9 | `doctor-bgp-route-count-anomaly` | bus error event | `recent-events` |
+| C10 | `doctor-internal-defect` (existing, cross-cutting, `internal/core/diagnostic/codes_plugin_infra.go`) | bus error event | `recent-events` |
+| C11 | `doctor-bgp-op-queue-full` (was `op-queue-full`) | bus warning | `recent-events` |
 | C12 | `doctor-bgp-peers-not-started` | runtime | `bgp-runtime` |
 | C13 | `doctor-bgp-peer-incomplete` | local | `bgp-peer-complete` (post-config) |
 | C14 | `doctor-bgp-dynamic-peer-refused` | local and runtime | `bgp-dynamic-group` (post-config) and `bgp-runtime` |
@@ -211,31 +247,31 @@ C47) and 2 are covered (C18, C20a). This spec closes every gap:
 | C16 | `doctor-bgp-address-watch-stopped` | runtime | `bgp-runtime` |
 | C17 | `doctor-bgp-neighbor-table` (unreadable, kept) and `doctor-bgp-neighbor-watch-stopped` | local and runtime | `bgp-neighbor-table` and `bgp-runtime` |
 | C19 | `doctor-gtsm-kernel-state` (kept) | through the gtsm check | `gtsm-kernel-state` |
-| C20b | `doctor-bgp-bfd-unavailable` | runtime | `bgp-runtime` |
+| C20b | `doctor-bgp-bfd-unavailable` (existing, `reactor/doctor_codes.go`; raised today by `peer_bfd.go`) | bus error event and runtime | `recent-events` (existing event code) and `bgp-runtime` for the standing state |
 | C21 | `doctor-bgp-bfd-ebgp-no-auth` | local | `bgp-bfd-auth` (post-config) |
-| C22 | `doctor-bgp-rfc8212-no-policy` | local and runtime | `bgp-rfc8212` (post-config) and `bgp-runtime` |
+| C22 | `doctor-bgp-rfc8212-no-policy` (existing, `reactor.CodeDoctorBGPRFC8212NoPolicy`) | local and runtime | `bgp-policy-absence` (existing post-config check, which declares it today) and `bgp-runtime` for a dynamic member |
 | C23 | `doctor-bgp-filter-failing` | runtime | `bgp-runtime` |
 | C24 | `doctor-bgp-filter-not-compiled` | runtime | `bgp-runtime` |
-| C25 | `doctor-bgp-default-originate-not-sent` | local and runtime | `bgp-default-originate` (post-config) and `bgp-runtime` |
+| C25 | `doctor-bgp-default-originate-not-sent` (existing, `reactor/doctor_codes.go`, event code) | local, bus error event and runtime | `bgp-default-originate` (post-config), `recent-events` (existing event code) and `bgp-runtime` |
 | C26 | `doctor-bgp-send-refused` | runtime | `bgp-runtime` |
 | C27 | `doctor-bgp-route-server-not-attached` | local | `bgp-route-server-attach` (post-config) |
 | C28 | `doctor-bgp-plugins-not-ready` | runtime | `bgp-runtime` |
 | C30 | `doctor-bgp-family-not-negotiated` | runtime | `bgp-runtime` |
-| C31 | `doctor-bgp-route-not-sent` | runtime | `bgp-runtime` |
+| C31 | `doctor-bgp-route-not-sent` (existing, `reactor/doctor_codes.go`; raised today by `peer_static_wire.go`) | bus error event and runtime | `recent-events` (existing event code) and `bgp-runtime` |
 | C32 | `doctor-bgp-redistribute-unsent` | runtime | `bgp-runtime` |
 | C33 | `doctor-bgp-forward-suppressed` | runtime | `bgp-runtime` |
 | C35 | `doctor-bgp-peer-congested` | runtime | `bgp-runtime` |
-| C36 | `doctor-bgp-send-hold-expired` | runtime, bus error event | `bgp-runtime` |
+| C36 | `doctor-bgp-send-hold-expired` | bus error event | `recent-events` |
 | C37 | `doctor-bgp-read-paused` | runtime | `bgp-runtime` |
-| C38 | `doctor-bgp-cache-pressure` | runtime | `bgp-runtime` |
-| C40 | `doctor-bgp-malformed-from-peer` | runtime, counter and bus error event | `bgp-runtime` |
+| C38 | `doctor-bgp-cache-pressure` (existing, `reactor/doctor_codes.go`; raised today by `reactor_api_forward_batch.go`) | bus error event and runtime | `recent-events` (existing event code) and `bgp-runtime` |
+| C40 | `doctor-bgp-malformed-from-peer` (existing, `reactor/doctor_codes.go`; raised today by `session_validation.go`) | counter, bus error event and runtime | `recent-events` (existing event code) and `bgp-runtime` |
 | C41 | `doctor-bgp-paths-limit-unenforced` | runtime | `bgp-runtime` |
 | C42 | `doctor-bgp-as-set-withdrawn` | runtime | `bgp-runtime` |
 | C43 | `doctor-bgp-aspath-edit-skipped` | runtime | `bgp-runtime` |
 | C44 | `doctor-bgp-context-exhausted` | runtime | `bgp-runtime` |
 | C45 | `doctor-bgp-config-not-in-effect` | runtime | `bgp-runtime` |
-| C46 | `doctor-bgp-gr-marker` | runtime, bus error event | `bgp-runtime` |
-| C47 | `doctor-bgp-capture-directory` (kept) and `doctor-bgp-capture-stopped` | local and runtime | `bgp-capture-directory` and `bgp-runtime` |
+| C46 | `doctor-bgp-gr-marker` | bus error event | `recent-events` |
+| C47 | `doctor-bgp-capture-directory` (existing, `reactor.CodeDoctorBGPCaptureDirectory`; raised today by `reportCaptureStartFailure`) and `doctor-bgp-capture-stopped` | local and runtime | `bgp-capture-directory` (existing) and `bgp-runtime` |
 | C48 | `doctor-bgp-recovery-owner-missing` | runtime | `bgp-runtime` |
 | C49 | `doctor-bgp-plugin-events-undelivered` | runtime | `bgp-runtime` |
 | C50 | moved to `plan/post-release/features/spec-doctor-reports-failed-plugin-startup.md`, section "Moved from the release specs", by the ruling in `ai/META-DECISIONS.md`, "Goal and scope" | - | - |
@@ -244,9 +280,9 @@ C47) and 2 are covered (C18, C20a). This spec closes every gap:
 ### Boundaries Crossed
 | Boundary | How | Verified |
 |----------|-----|----------|
-| Reactor to doctor | the reactor registers its `runtime` check from its own `init()`; the check reads a value-type snapshot the running reactor publishes | No: A-1 |
-| BGP plugin to reactor codes | the health row and the reactor both name the constants in `internal/core/diagnostic/codes.go` | No |
-| Engine to plugin | no change: no event, RPC or SDK field changes | Yes: no `pkg/` file is in Files to Modify |
+| Reactor to doctor | the reactor registers its `runtime` check from its own `init()`; the check reads a value-type snapshot the running reactor publishes | Yes: A-1, by `bgp-source-receipt-issuer`, which crosses it the same way today |
+| Reactor codes to their readers | the reactor spells its codes in its own `doctor_codes.go` and registers the `bgp` health row itself, because `bgp/plugin` imports neither `bgp/config` nor `bgp/reactor` (its package header); `bgp/config` checks name the reactor's exported constants, as `bgp-policy-absence` names `reactor.CodeDoctorBGPRFC8212NoPolicy` today | Yes: `bgp/config` already imports `reactor` (`doctor_checks.go`) |
+| Engine to plugin | no change: no event, RPC or SDK field changes | Yes: no `pkg/` directory is in Subsystems changed |
 
 ### Changed-Wire Census
 
@@ -257,7 +293,11 @@ C47) and 2 are covered (C18, C20a). This spec closes every gap:
 | report-bus code in `show warnings` / `show errors` JSON and text, login banner | writer | `internal/component/bgp/reactor/session_health.go`, `session_prefix.go`, `peer.go` raise helpers | the `reportCode*` constants | change: raise under the doctor code constants |
 | same | reader | `internal/component/bgp/plugin/register.go` health row | three literals | change: the constants |
 | same | reader | `test/plugin/errors-received-show.ci`, `test/plugin/errors-sent-show.ci`, `test/reload/reload-prefix-updated-clears-stale.ci` | expect the old spelling | change: expected output converted in the same commit (`ai/META-DECISIONS.md`, a behavior change converts every user) |
-| same | reader | `internal/component/cmd/show/show_test.go`, `internal/component/cmd/show/yang/ze-cli-show-api.yang`, `internal/component/bgp/plugins/cmd/peer/peer.go`, `internal/component/plugin/types_bgp.go`, `internal/test/fixture/misc_fixture_observers.go`, `internal/test/fixture/plugin_fixture_06_events.go`, `internal/test/fixture/plugin_fixture_16.go`, `internal/le/test/integration/stress.go` | hits of the search; classified at P1 | change where the hit is the bus code; preserve where it is another word |
+| same | reader | `internal/test/fixture/misc_fixture_observers.go`, `internal/test/fixture/plugin_fixture_16.go` (`prefix-stale`), `internal/test/fixture/plugin_fixture_06_events.go` (`notification-received`, `notification-sent`) | each matches a `show warnings`/`show errors` entry of a running daemon on `source` `bgp` and the old `code` | change: the renamed codes, in the same commit |
+| same | reader | `internal/le/site/terminaldemo/validate_runtime.go` | `requireAll` and `waitForCommandText` read `prefix-stale` and `notification-sent` from `show warnings`/`show errors` of a running daemon (found on 2026-11-30, outside the audit's search) | change: the renamed codes, in the same commit |
+| same | reader | `internal/component/cmd/show/show_test.go`, `internal/component/cmd/show/triage_test.go` | each raises its own sample codes on an isolated bus and asserts the show answer carries them back; no BGP producer is involved | preserve: the sample is any code |
+| same | reader | `internal/component/bgp/plugins/cmd/peer/peer.go` | line 561 sets `row["prefix-stale"]`, a key of the peer row, not the bus code | preserve: another word |
+| same | reader | `internal/component/cmd/show/yang/ze-cli-show-api.yang`, `internal/component/plugin/types_bgp.go`, `internal/le/test/integration/stress.go` | hits of the word search with no quoted bus-code string in Go (2026-11-30) | the implementer confirms each at P1: change where the hit is the bus code, preserve where it is another word |
 | same | reader | docs: `docs/guide/health-checks.md`, `docs/guide/operational-reports.md`, `docs/guide/bgp-peering.md`, `docs/architecture/api/commands.md`, `docs/architecture/behavior/peer-lifecycle.md`, `docs/architecture/core-design.md` and the other doc hits | prose naming the codes | change in the same commit |
 | same | reader | an API client outside the repository reading `show warnings` | pre-release, no consumer of `main` (`ai/META-DECISIONS.md`, "Ze is pre-release") | change, recorded in the commit body |
 | `code` log attribute | writer | the reactor lines whose `code` key holds a NOTIFICATION or attribute code (`forward_build.go`, `session_handlers.go`, `session.go`, `announce_build.go`, `session_write.go`, `peer_initial_sync.go`, `session_connection.go` under `internal/component/bgp/reactor/`) | 11 sites of the log-key search today | change: renamed `notify-code` or `attr-code`, so `code` holds the doctor code only |
@@ -267,15 +307,15 @@ C47) and 2 are covered (C18, C20a). This spec closes every gap:
 
 ### Integration Points
 - `internal/component/bgp/config/register.go` `init` - registers the new post-config checks and their code metadata
-- the reactor package `init` - registers `bgp-runtime`
-- `internal/component/doctor/checks_recent_events.go` - draws a raise's fix (built by child 12 phase P0a, used here)
+- the reactor package `init` - registers `bgp-runtime`, the metadata and event codes of the renamed and new reactor codes beside the existing ones, and the `bgp` health row
+- `internal/component/doctor/checks_recent_events.go` - unchanged: already draws a raise's fix (`recentEventsDiagnostic`) and leaves to a runtime check a warning whose code it declares (`ownedCodes`)
 
 ### Architectural Verification
 | Check | Holds? | Evidence |
 |-------|--------|----------|
 | No bypassed layers (data flows through the intended path) | Yes | local checks run in `runChecks`, runtime checks in `RunRuntimeChecks`, transient rows through `recent-events` |
 | No unintended coupling (components stay isolated) | Yes | the doctor component names no BGP symbol; BGP registers into it |
-| No duplicated functionality (extends existing, does not recreate) | Yes | Existing Mechanisms: the RFC 8212 walk, the required-field walk, the staleness verdict and the gtsm check are reused |
+| No duplicated functionality (extends existing, does not recreate) | Yes | Existing Mechanisms: the RFC 8212 walk and `bgp-policy-absence`, the required-field walk, the staleness verdict, the gtsm check, the reactor's existing codes and event codes, the raise's fix and the route-server grant walk are reused |
 | Zero-copy preserved where applicable (refs, not copies) | Yes | the hot-path additions are atomic counter increments; the snapshot is built only when a check asks |
 | Registration over hardcoding, outbound | Yes | each check registers from its owner's `init()` |
 | Registration over hardcoding, inbound | Yes | searched: `internal/component/doctor` (no BGP name added), `internal/core/report` (no code list), the gate (reads the registry) |
@@ -285,21 +325,22 @@ C47) and 2 are covered (C18, C20a). This spec closes every gap:
 ### Assumptions
 | ID | Assumption | Basis (file/doc/user statement) | If wrong | Validated by | Status |
 |----|-----------|--------------------------------|----------|--------------|--------|
-| A-1 | The reactor runs in the daemon process, so a `runtime` check registered from the reactor package through `diagnostic.RegisterDoctorCheck` reads the live reactor | `ai/doors/system.md`: BGP is a subsystem whose reactor `internal/component/bgp/plugin/register.go` builds in the daemon (`runBGPEngine` calls `coord.AttachReactor` and `registry.GetPluginServer`, both in-process); the parent spec's A-3 for in-process owners. The plugin-registry route is closed to it: `validateDoctorCheckDef` refuses a `runtime` `registry.DoctorCheckDef` (149497ce12) | the check reads an empty copy | `TestBGPRuntimeCheckReadsPublishedReactor` | unvalidated |
+| A-1 | The reactor runs in the daemon process, so a `runtime` check registered from the reactor package through `diagnostic.RegisterDoctorCheck` reads the live reactor | `ai/doors/system.md`: BGP is a subsystem whose reactor `internal/component/bgp/plugin/register.go` builds in the daemon (`runBGPEngine` calls `coord.AttachReactor` and `registry.GetPluginServer`, both in-process); the parent spec's A-3 for in-process owners. The plugin-registry route is closed to it: `validateDoctorCheckDef` refuses a `runtime` `registry.DoctorCheckDef` (149497ce12) | the check reads an empty copy | the existing reactor `runtime` check `bgp-source-receipt-issuer` (`source_session_diagnostic.go`), registered from the reactor's `init()` through `diagnostic.RegisterDoctorCheck`, reads the live daemon store `sourceReceipts` on `show doctor`; `TestBGPRuntimeCheckReadsPublishedReactor` keeps it proven for `bgp-runtime` | validated by `bgp-source-receipt-issuer` |
 | A-2 | moved to `plan/post-release/features/spec-doctor-reports-failed-plugin-startup.md`, section "Moved from the release specs", by the ruling in `ai/META-DECISIONS.md`, "Goal and scope" | - | - | - | - |
 | A-3 | `writeGRMarker`'s seam can return its error to the restart command's caller | `infra.SetGRMarkerWriter(writeGRMarker)` in `internal/component/bgp/config/register.go`; the seam returns nothing today | the write failure reaches only the log | reading the seam's callers at P5 | unvalidated |
 | A-4 | Renaming the eleven bus codes breaks no consumer outside the repository that must keep working | `ai/META-DECISIONS.md`: pre-release, no consumer of `main` | none to migrate | census | validated by the owner rule |
 | A-5 | The C10 Warn lines are unreachable from configuration, because `parseFamiliesFromTree` refuses an unknown family before the limits are parsed | `internal/component/bgp/reactor/config.go` `parseFamiliesFromTree` | a config path reaches them, and C10 is an operator class | `TestPrefixLimitUnknownFamilyRefusedAtParse` | unvalidated |
 | A-6 | A missing encoding context ID (C44) degrades what the peer can forward; the fix command follows from that effect | the slice left the consumer untraced | the row names a wrong remedy | P4 traces `recvCtxID`/`sendCtxID` consumers before writing the row | unvalidated |
+| A-7 | The delivery graph config validation compiles for `bgp-policy-absence` ("the resolved same-process grant graph", `doctor-and-health-checks.md`, "BGP policy absences in the supplied configuration") answers `SendersForPeer` and `ReceiversForPeer` as the reactor's `DeliveryGraph()` does, so the walk of `rsRelaySendProcessName` and `rsRelayReceiveGranted` split from the `*Peer` serves both | `peer_forward_facts.go` walks `p.reactor.DeliveryGraph()`; `policyAbsencesFromTree` reads a validated graph for the same configured process (its comment) | the local check needs its own adapter onto that graph, still running the one walk | P3 reads the graph type `policyAbsencesFromTree` uses before splitting the walk | unvalidated |
 
 ### Risks
 | ID | Risk | Early signal | Mitigation / fallback |
 |----|------|--------------|----------------------|
-| R-1 | Duplicate rows: a bus warning reported by both `recent-events` and `bgp-runtime` | two rows for one stuck peer | `bgp-runtime` declares the bus codes and reports no row for them; it answers only classes whose state is not on the bus |
+| R-1 | A bus warning reported twice, or not at all: `recent-events` leaves to a runtime check every active warning whose code that check declares (`ownedCodes`, `warningsNoCheckOwns`), so a `bgp-runtime` that declared a bus warning code and reported nothing for it would hide the warning | no row, or two rows, for one stuck peer | the bus codes are registered with `diagnostic.RegisterEventCode` and reported by `recent-events`; `bgp-runtime` declares a bus warning code only where it reports the state the warning mirrors (C8). An error event stays a `recent-events` row whatever `bgp-runtime` declares, so a class with both an error event and a standing state (C20b, C25, C31, C38, C40) answers its history there and its standing state in `bgp-runtime` |
 | R-2 | A hot-path counter adds cost to the UPDATE path | `./le perf` regression | one atomic add per refused or suppressed route, no allocation; measured on a known host before release, never on the Linux development VM |
 | R-3 | Collision with `spec-dropped-error-1-bgp-engine` on the same lines | both specs edit one log line | the line's level comes from that spec and its code from the map above; the second to land carries both |
-| R-4 | A second convention for a raise's fix | two fix fields or two renderers | resolved: child 12 phase P0a (its AC-3) owns the one convention, the `Issue` fix field and its `recent-events` rendering; this spec's P1 waits for it and builds none (`ai/rules/no-layering.md`) |
-| R-6 | One fact drawn twice on `show doctor`: a config-phase check (C8, C14, C22, C25 local halves) runs in the daemon too (`doctor.Answer` runs `runChecks` on the daemon route), beside the bus row or the `bgp-runtime` row under the same code | two rows for one stale family or one EBGP absence | where the two halves report the same subject, the local half answers on route `local` only, through the route field on `DoctorCheckContext` that `plan/release/validation/spec-doctor-coverage-11-hub-engine.md` adds (its AC-1, A-2); halves about different subjects (a group's router-id against per-member refusals) stay as they are |
+| R-4 | A second convention for a raise's fix | two fix fields or two renderers | resolved: the one convention exists, `report.Issue.Fix` set by `RaiseWarningFix`/`RaiseErrorFix` and drawn by `recentEventsDiagnostic`; this spec only moves the BGP raises onto it and builds none (`ai/rules/no-layering.md`) |
+| R-6 | One fact drawn twice on `show doctor`: a config-phase check (C8, C14, C22, C25 local halves) runs in the daemon too (`doctor.Answer` runs `runChecks` on the daemon route), beside the `bgp-runtime` row under the same code | two rows for one stale family or one EBGP absence | the mechanism `doctor-and-health-checks.md`, "The runtime phase: checks only the daemon runs", provides: `bgp-runtime` is handed the saved tree the post-config phase of the same answer judged (`DoctorCheckContext.Tree`), runs the config half's own walk over it (`isPrefixDataStale`, the dynamic-group walk, `policyAbsencesFromTree`, the default-originate shape), and omits each subject that walk reports, so the config-phase row answers it; with no tree (the phase did not run) it reports every subject. It never reads the tree as what the daemon runs. Halves about different subjects (a group's router-id against per-member refusals) stay as they are |
 | R-5 | A bus flood from a misbehaving peer evicts other events from the ring | many C40 events | C40 raises one event per (peer, RFC 7606 action) per session and counts the rest |
 
 ## Blast Radius
@@ -308,7 +349,7 @@ C47) and 2 are covered (C18, C20a). This spec closes every gap:
 |----------|--------|
 | What breaks if this is wrong? | `show warnings`/`show errors` codes change spelling; a doctor row missing or wrong; a hot-path counter cost. No wire change to peers or plugins |
 | How is it reverted? | one commit revert per phase |
-| Who else touches this path? | `spec-dropped-error-1-bgp-engine` (same log lines), `spec-bgp-one-off-defects` (owns the `op-queue-full` never-cleared row), `plan/release/validation/spec-doctor-coverage-12-plugin-infra.md` (P0a cross-cutting codes, the raise fix), `plan/release/validation/spec-doctor-coverage-7-bgp-plugins.md` (its AC-16, the A6 grants row beside A5 C27, is covered by AC-25 here: one check and one code, `doctor-bgp-route-server-not-attached`, for the route-server fast-path grant fault; child 7 adds no check and no code for it and moves no predicate), `plan/release/validation/spec-doctor-coverage-11-hub-engine.md` (the route field, R-6) |
+| Who else touches this path? | `spec-dropped-error-1-bgp-engine` (same log lines), `spec-bgp-one-off-defects` (owns the `op-queue-full` never-cleared row), `plan/release/validation/spec-doctor-coverage-7-bgp-plugins.md` (its AC-16, the A6 grants row beside A5 C27, is covered by AC-25 here: one check and one code, `doctor-bgp-route-server-not-attached`, for the route-server fast-path grant fault; child 7 adds no check and no code for it and moves no predicate) |
 
 ## Wiring Test (MANDATORY -- NOT deferrable)
 
@@ -316,9 +357,9 @@ C47) and 2 are covered (C18, C20a). This spec closes every gap:
 |-------------|---|--------------|------|
 | `show doctor` with a peer that never establishes | → | bus warning `doctor-bgp-session-stuck` through `recent-events`, fix drawn from the raise | `test/plugin/doctor-bgp-session-stuck.ci` |
 | `show doctor` with a family no decoder serves | → | `bgp-runtime` reading `Reactor.peerStartRefusal` | `test/plugin/doctor-bgp-peers-not-started.ci` |
-| `ze doctor` on a config with an EBGP peer and no export policy | → | `bgp-rfc8212` post-config check | `test/ui/doctor-bgp-rfc8212.ci` |
+| `ze doctor` on a config with an EBGP peer and no export policy | → | the existing `bgp-policy-absence` post-config check, its `doctor-bgp-rfc8212-no-policy` finding | `test/ui/doctor-bgp-rfc8212.ci` |
 | `ze doctor` on a config with an incomplete peer | → | `bgp-peer-complete` post-config check | `test/ui/doctor-bgp-peer-incomplete.ci` |
-| `show health` with a stuck peer | → | `bgp` health row on `doctor-bgp-session-stuck` | `TestBGPHealthRowDegradesOnSessionStuck` |
+| `show health` with a stuck peer | → | `bgp` health row, registered by the reactor, on `doctor-bgp-session-stuck` | `TestBGPHealthRowDegradesOnSessionStuck` |
 | `./le arch doctor-coverage report` | → | BGP engine sites resolved against the check declarations the gate parses from source | `TestBGPEngineSitesCovered` |
 
 ## Acceptance Criteria
@@ -329,9 +370,9 @@ Every finding below is a `Diagnostic` with code, severity, a message that names 
 
 | AC ID | Input / Condition | Expected Behavior | Permitted Survivors and Why |
 |-------|-------------------|-------------------|-----------------------------|
-| AC-1 | The eleven reactor bus codes | each is raised under its doctor code (Data Flow map), spelled once in `internal/core/diagnostic/codes.go`; `ze show diagnostic <code>` describes each; the `bgp-runtime` check declares each; every census reader converted | none: the old spellings leave the tree (no-layering) |
-| AC-2 | A stuck, flapping or EOR-late session | the `bgp` health row degrades, reading the exported constants, the only spelling of the three codes (fixes journal row `helper-bypassed-by-an-open-coded-copy`, 2026-11-10) | none |
-| AC-3 | A BGP engine report-bus raise that names a fix | the `recent-events` row carries that fix; a raise with none keeps `show errors` or `show warnings`. The fix field and its rendering are child 12 phase P0a's (its AC-3, `TestRecentEventsRendersRaiseFix`); this AC proves it for the BGP raises | rows from producers outside BGP keep today's fix until they name one |
+| AC-1 | The eleven reactor bus codes | each is raised under its doctor code (Data Flow map) through `RaiseWarningFix` or `RaiseErrorFix`, spelled once in the reactor's `doctor_codes.go` beside its existing codes, its metadata registered there through `diagnostic.Register` and the code through `diagnostic.RegisterEventCode`; `ze show diagnostic <code>` describes each; `recent-events` declares each; every census reader converted | none: the old spellings leave the tree (no-layering) |
+| AC-2 | A stuck, flapping or EOR-late session | the `bgp` health row degrades; the reactor registers the row from its own `init()` over its constants, the only spelling of the three codes, and `bgp/plugin` registers it no more (fixes journal row `helper-bypassed-by-an-open-coded-copy`, 2026-11-10) | none |
+| AC-3 | A BGP engine report-bus raise that names a fix | the `recent-events` row carries that fix; a raise with none keeps `show errors` or `show warnings`. The fix field and its rendering exist (`report.Issue.Fix`, `recentEventsDiagnostic`, proven by `TestRecentEventsRendersRaiseFix`); this AC proves it for the BGP raises | rows from producers outside BGP keep their fix as they raise it |
 | AC-4 | Every reactor log line whose `code` attribute holds a NOTIFICATION or attribute code | the protocol value moves to `notify-code` or `attr-code`, and `code` holds the line's doctor code | none |
 | AC-5 | The running reactor | publishes a value-type doctor snapshot (per-peer state, refusal record, watch states, listener set, cache occupancy) that `bgp-runtime` reads; with no reactor published the check answers nothing, the guard named in its comment (A-2) | none |
 | AC-6 | A route refused, suppressed or skipped for a reason C23, C26, C31, C33, C40, C43 or C49 names | a per-peer (or per-process) refusal record counts it by class and keeps the last reason and time; the hot path pays one atomic add | none |
@@ -361,9 +402,9 @@ Every finding below is a `Diagnostic` with code, severity, a message that names 
 | AC-20 | C13: a peer missing remote AS, remote IP or local AS, or `ip dynamic` on a peer | local row `doctor-bgp-peer-incomplete` (error) per gap from `requiredFieldGaps`, naming peer and missing path; fix the `set` of that path | startup tolerance preserved: the daemon still starts |
 | AC-21 | C14: a dynamic group whose members cannot be built (no router-id); a member refused at accept | local row `doctor-bgp-dynamic-peer-refused` (error) naming the group and the missing router-id, fix `set bgp router-id <address>`; runtime row naming refusals per group and the last error; the accept-path line is a Warn (fixes journal row `dropped-error-logged-below-warn`, 2026-11-10) | none |
 | AC-22 | C21: BFD on an EBGP peer with no authentication | local row `doctor-bgp-bfd-ebgp-no-auth` (warning) naming peer and profile; fix the BFD profile authentication command | an IBGP peer is not reported: RFC 5882 Section 10.2 names EBGP |
-| AC-23 | C22: an EBGP peer or group with no import or export policy | local row `doctor-bgp-rfc8212-no-policy` (warning) per absence from `RFC8212Absences`, message and fix from that one value; runtime row for a dynamic member whose OPEN decided EBGP | a dynamic group with no remote AS is judged at runtime only (`policyAbsencesFromTree` rule) |
+| AC-23 | C22: an EBGP peer or group with no import or export policy | the existing `bgp-policy-absence` check answers the local row `doctor-bgp-rfc8212-no-policy` (warning) per absence from `policyAbsencesFromTree`, message and fix from that one value, and a test pins it; `bgp-runtime` adds a row for a dynamic member whose OPEN decided EBGP, from `RFC8212Absences` on that member's settings; no second check declares the code | a dynamic group with no remote AS is judged at runtime only (`policyAbsencesFromTree` rule) |
 | AC-24 | C25: default-originate whose filter is raw, a bad `plugin:filter` reference or does not compile; runtime refusal per peer and family | local row `doctor-bgp-default-originate-not-sent` (error) for the config shape; runtime row naming peer, family and refusal; fix names the filter reference to set | none |
-| AC-25 | C27: a route-server process whose attach block lacks `receive [ update-received ]` or `send [ update ]` on a peer, after implicit grants are applied | local row `doctor-bgp-route-server-not-attached` (warning) naming peer, process and the missing grant; fix the `set bgp peer <name> process <name> ...` command, the same grant `reportRSRelayGrants` prints. This is the one check for the fault: it reads the reactor's own predicates `rsRelaySendGranted` and `rsRelayReceiveGranted` (`internal/component/bgp/reactor/peer_forward_facts.go`), exported for `bgp/config`, which already imports `reactor` (`bfd_strict_doctor.go`), so no predicate moves. `registry.RelaysOnRSFastPath` resolves a process alias only through the plugin server's `runtimeRegistryNames` seam, which the local process lacks, so the local check resolves an alias (`internal rs { use bgp-rs }`) from the config's plugin block. `reportRSRelayGrants`' Warn line and the route-server sites of `plan/release/validation/spec-doctor-coverage-7-bgp-plugins.md` AC-16 carry this code | none |
+| AC-25 | C27: a route-server process whose attach block lacks `receive [ update-received ]` or `send [ update ]` on a peer, after implicit grants are applied | local row `doctor-bgp-route-server-not-attached` (warning) naming peer, process and the missing grant; fix the `set bgp peer <name> process <name> ...` command, the same grant `reportRSRelayGrants` prints. This is the one check for the fault: it runs the reactor's own predicates, `rsRelaySendProcessName` (no process granted to send `bgp:update` to the peer) and `rsRelayReceiveGranted` (`internal/component/bgp/reactor/peer_forward_facts.go`). Both take a live `*Peer` and walk its reactor's `DeliveryGraph()`, so their graph walk is split from the peer and exported for `bgp/config`, which already imports `reactor` (`bfd_strict_doctor.go`); the reactor calls the split walk over its graph and the local check over the graph config validation compiles (A-7), so no predicate is copied. `registry.RelaysOnRSFastPath` resolves a process alias only through the plugin server's `runtimeRegistryNames` seam, which the local process lacks, so the local check resolves an alias (`internal rs { use bgp-rs }`) from the config's plugin block. `reportRSRelayGrants`' Warn line and the route-server sites of `plan/release/validation/spec-doctor-coverage-7-bgp-plugins.md` AC-16 carry this code | none |
 
 ### Listeners, watches and kernel state (C15, C16, C17, C19, C20b)
 
@@ -397,7 +438,7 @@ Every finding below is a `Diagnostic` with code, severity, a message that names 
 | AC-46 | C44: encoding context registry exhausted | runtime row `doctor-bgp-context-exhausted` (error) naming each peer whose receive or send encoding context holds an unset ID, and the registry occupancy; fix named from the effect P4 traces (A-6) | none |
 | AC-47 | C45: reload failed, rollback error, filter insertions not placed, import invalidation hold expired | runtime row `doctor-bgp-config-not-in-effect` (error) naming what is not in effect; fix `show config diff` then `commit` | none |
 | AC-48 | C46: GR marker read or remove failed at start, write failed at restart | recent-event row `doctor-bgp-gr-marker` at start; the write failure returned to the restart command (A-3) | none |
-| AC-49 | C47: capture not running for a configured peer | runtime row `doctor-bgp-capture-stopped` naming peer and error | the directory stays `doctor-bgp-capture-directory` |
+| AC-49 | C47: capture not running for a configured peer | runtime row `doctor-bgp-capture-stopped` naming peer and error | the directory stays `doctor-bgp-capture-directory`, and so does a capture that cannot open its file at start, which `reportCaptureStartFailure` already raises |
 | AC-50 | C48: no recovery owner, or the owner not attached to the source peer | runtime row `doctor-bgp-recovery-owner-missing` naming peer; fix the attach command | none |
 | AC-51 | C49: a plugin does not receive BGP events | runtime row `doctor-bgp-plugin-events-undelivered` naming process and count | none |
 
@@ -414,7 +455,7 @@ AC-52 (C50) moved to `plan/post-release/features/spec-doctor-reports-failed-plug
 | AC-57 | The shutdown NOTIFICATION budget line, the 2 stop-cleanup lines, the le-only fault injection line | carry `doctor-bgp-session-dropped`, `doctor-plugin-stop-cleanup-late` and `doctor-internal-defect` | none |
 | AC-58 | C18 and C20a lines | the md5 Warn carries `doctor-bgp-md5`; the strict-BFD lines carry `doctor-bgp-bfd-strict-without-engine` | none |
 | AC-59 | `./le arch doctor-coverage report` after all phases | every site under `internal/component/bgp` minus `plugins/` reads covered; the health row mapped to `bgp-runtime` | the C50 SDK-run failure line of `internal/component/bgp/plugin/register.go` ("bgp plugin failed") stays uncovered through the first release: its code moved with AC-52 to `plan/post-release/features/spec-doctor-reports-failed-plugin-startup.md` by the ruling in `ai/META-DECISIONS.md`, "Goal and scope" |
-| AC-60 | AC-9 of the parent (checks reading daemon state outside runtime) | the audit found none in this area; the six existing checks read config, platform, filesystem or the host neighbor table, each named in Current Behavior | none |
+| AC-60 | AC-9 of the parent (checks reading daemon state outside runtime) | the audit found none in this area; the eight existing config-phase checks (`bgp-policy-absence`, `bgp-peer-config`, `bgp-md5`, `bgp-capture-directory`, `bgp-bfd-strict-engine`, `bgp-filter-references`, `bgp-neighbor-table`, `bgp-transport-scopes`) read config, platform, filesystem, the host neighbor table or the host interfaces, each named in Current Behavior; the reactor's one existing `runtime` check, `bgp-source-receipt-issuer`, reads daemon state in the `runtime` phase | none |
 | AC-61 | Every check above | its unit test asserts a non-empty `Fix` naming a `ze` command or a `set`/`delete` path, and goes red when the detection is removed | none |
 
 ## 🧪 TDD Test Plan
@@ -423,14 +464,16 @@ AC-52 (C50) moved to `plan/post-release/features/spec-doctor-reports-failed-plug
 | Test | File | Validates | Status |
 |------|------|-----------|--------|
 | `TestBGPReportCodesAreDoctorCodes` | `internal/component/bgp/reactor/session_health_test.go` | AC-1 | |
-| `TestBGPHealthRowDegradesOnSessionStuck` | `internal/component/bgp/plugin/register_test.go` | AC-2 | |
-| `TestBGPRaiseCarriesFix` (one BGP raise with its fix, through child 12's renderer) | `internal/component/bgp/reactor/session_health_test.go` | AC-3 | |
+| `TestBGPHealthRowDegradesOnSessionStuck` | `internal/component/bgp/reactor/session_health_test.go` | AC-2 | |
+| `TestBGPRaiseCarriesFix` (one BGP raise with its fix, through `recentEventsDiagnostic`) | `internal/component/bgp/reactor/session_health_test.go` | AC-3 | |
 | `TestReactorLogCodeAttributeIsDoctorCode` | `internal/component/bgp/reactor/doctor_runtime_test.go` | AC-4 | |
 | `TestBGPRuntimeCheckReadsPublishedReactor`, `TestBGPRuntimeCheckNoReactorAnswersNothing` | `internal/component/bgp/reactor/doctor_runtime_test.go` | AC-5, A-1, A-2 | |
 | `TestPeerRefusalRecordCountsByClass` | `internal/component/bgp/reactor/doctor_refusals_test.go` | AC-6 | |
 | `TestBGPRuntimeOpenRefused`, `TestBGPRuntimeOpenValidationUnavailable`, `TestBGPRuntimePeersNotStarted` | `internal/component/bgp/reactor/doctor_runtime_test.go` | AC-11, AC-12, AC-16 | |
 | `TestPrefixLimitUnknownFamilyRefusedAtParse` | `internal/component/bgp/reactor/config_test.go` | AC-19, A-5 | |
-| `TestDoctorBGPPrefixStale`, `TestDoctorBGPPeerIncomplete`, `TestDoctorBGPDynamicGroupNoRouterID`, `TestDoctorBGPBFDEBGPNoAuth`, `TestDoctorBGPRFC8212`, `TestDoctorBGPDefaultOriginateShape`, `TestDoctorBGPRouteServerAttach` | `internal/component/bgp/config/doctor_checks_test.go` | AC-18, AC-20 to AC-25 | |
+| `TestDoctorBGPPrefixStale`, `TestDoctorBGPPeerIncomplete`, `TestDoctorBGPDynamicGroupNoRouterID`, `TestDoctorBGPBFDEBGPNoAuth`, `TestDoctorBGPDefaultOriginateShape`, `TestDoctorBGPRouteServerAttach` | `internal/component/bgp/config/doctor_checks_test.go` | AC-18, AC-20 to AC-22, AC-24, AC-25 | |
+| `TestDoctorBGPRFC8212` (the existing `bgp-policy-absence` check's EBGP finding, beside its existing tests) | `internal/component/bgp/config/policy_absence_doctor_test.go` | AC-23 | |
+| `TestBGPRuntimeOmitsSubjectTheConfigHalfReports` (C8 with and without the tree) | `internal/component/bgp/reactor/doctor_runtime_test.go` | R-6, R-1 | |
 | `TestDynamicPeerRefusalLoggedAtWarn` | `internal/component/bgp/reactor/reactor_dynamic_test.go` | AC-21 | |
 | `TestBGPRuntimeListenerDown`, `TestBGPRuntimeAddressWatchStopped`, `TestBGPRuntimeNeighborWatchStopped`, `TestBGPRuntimeBFDUnavailable` | `internal/component/bgp/reactor/doctor_runtime_test.go` | AC-26 to AC-30 | |
 | `TestBGPRuntimeFilterFailing` and one test per AC-32 to AC-51 class, named `TestBGPRuntime<Class>` | `internal/component/bgp/reactor/doctor_runtime_test.go` | AC-31 to AC-51 | |
@@ -456,27 +499,19 @@ AC-52 (C50) moved to `plan/post-release/features/spec-doctor-reports-failed-plug
 |----------|-----------|-------------|----------------|--------|
 | none | N/A | N/A | no wire-visible change: no message, attribute or capability changes; the work reads and reports state | N/A |
 
-## Files to Modify
-- `internal/core/diagnostic/codes.go` - one exported spelling per code in the Data Flow map
-- `internal/component/bgp/plugin/register.go` - health row on the constants; the start-refusal line carries its code (the SDK-run line's code moved with AC-52)
-- `internal/component/bgp/reactor/session_health.go`, `internal/component/bgp/reactor/session_prefix.go`, `internal/component/bgp/reactor/peer.go` - raise under the doctor codes, with fixes
-- `internal/component/bgp/reactor/reactor.go` - publish the doctor snapshot; refusal lines carry codes
-- `internal/component/bgp/reactor/reactor_dynamic.go` - Warn and count the dynamic peer refusal
-- `internal/component/bgp/reactor/reactor_address_watch.go` - publish the watch status
-- `internal/component/bgp/reactor/gtsm.go` - the Warn carries `doctor-gtsm-kernel-state`
-- `internal/component/bgp/reactor/rfc8212_warning.go` - the Warn carries `doctor-bgp-rfc8212-no-policy`
-- every other Warn/Error site under `internal/component/bgp/reactor/` the audit lists, by class: a `code` attribute, and the refusal record at the C23, C26, C31, C33, C40, C43 and C49 sites; the 11 `code` attribute collisions renamed (Changed-Wire Census)
-- `internal/component/bgp/config/doctor_checks.go`, `internal/component/bgp/config/register.go` - the new post-config checks and their code metadata
-- `internal/component/bgp/server/validate.go`, `internal/component/bgp/server/events.go` - C6 and C49 lines and records
-- `internal/component/bgp/redistribute/consumer.go` - C32 record and codes
-- `internal/component/bgp/policychain/chain.go`, `internal/component/bgp/rib/commit.go` - C23 and C31 line codes
-- every census reader (Changed-Wire Census)
-- `docs/architecture/doctor-and-health-checks.md` - the BGP checks; `docs/guide/health-checks.md`, `docs/guide/operational-reports.md`, `docs/guide/bgp-peering.md` - the renamed codes and new rows
+## Subsystems changed
+- `internal/component/bgp/reactor/` - the eleven bus codes renamed and spelled with every new reactor code beside the existing ones, their metadata and event-code registrations; the raises moved to their `*Fix` forms; the `bgp` health row registered here; the `bgp-runtime` check, the snapshot it reads and the per-peer refusal record; the route-server grant walk split from the peer; every Warn/Error line's `code`, and the 11 `code` attribute collisions renamed (Changed-Wire Census); the dynamic peer refusal logged at Warn and counted
+- `internal/component/bgp/config/` - the new post-config checks and the codes only they emit; `bgp-policy-absence` keeps C22's local half
+- `internal/component/bgp/plugin/` - the health row registration leaves; the start-refusal line carries its code (the SDK-run line's code moved with AC-52)
+- `internal/component/bgp/server/` - C6 and C49 lines and records
+- `internal/component/bgp/redistribute/` - C32 record and codes
+- `internal/component/bgp/policychain/` - the C23 line code
+- `internal/component/bgp/rib/` - the C31 line codes
+- `internal/test/fixture/` - the fixtures that read a renamed bus code from a running daemon (Changed-Wire Census)
+- `internal/le/site/terminaldemo/` - the terminal demo validation that reads `prefix-stale` and `notification-sent` from a running daemon (Changed-Wire Census)
+- `internal/le/arch/doctorcoverage/` - `TestBGPEngineSitesCovered` over the real BGP engine tree
 
-## Files to Create
-- `internal/component/bgp/reactor/doctor_runtime.go` (+ test) - the `bgp-runtime` check and the snapshot it reads
-- `internal/component/bgp/reactor/doctor_refusals.go` (+ test) - the per-peer refusal record
-- `test/plugin/doctor-bgp-session-stuck.ci`, `test/plugin/doctor-bgp-peers-not-started.ci`, `test/ui/doctor-bgp-rfc8212.ci`, `test/ui/doctor-bgp-peer-incomplete.ci`
+The pages the change makes wrong are named by the Documentation Update Checklist below, and the functional tests by the Test Plan.
 
 ### Integration Checklist
 | Integration Point | Applies? | File / reason |
@@ -519,7 +554,7 @@ AC-52 (C50) moved to `plan/post-release/features/spec-doctor-reports-failed-plug
 
 ### What changes
 
-`ze doctor` and `show doctor` on every daemon surface report every problem class of the BGP engine with its cause and the command that fixes it. Config-tree classes are new `post-config` checks in `bgp/config`; live classes are one `runtime` check, `bgp-runtime`, registered by the reactor over a snapshot of its own state and a per-peer refusal record for the classes that keep no counter today; bus-held classes are `recent-events` rows that draw the fix the raise carries. The eleven report-bus codes the reactor raises are renamed to `doctor-bgp-*` codes spelled once in `internal/core/diagnostic/codes.go`, and the `bgp` health row reads those constants. Every Warn and Error line of the engine names its class's doctor code, and the dynamic peer build failure at accept is a counted Warn.
+`ze doctor` and `show doctor` on every daemon surface report every problem class of the BGP engine with its cause and the command that fixes it. Config-tree classes are new `post-config` checks in `bgp/config` beside the existing ones, and C22's is the existing `bgp-policy-absence`; live classes are one `runtime` check, `bgp-runtime`, registered by the reactor as it registers `bgp-source-receipt-issuer`, over a snapshot of its own state and a per-peer refusal record for the classes that keep no counter today, and it uses the tree doctor read to leave a config-phase half's subject to that half; bus-held classes are `recent-events` rows that draw the fix the raise already can carry. The eleven report-bus codes the reactor raises are renamed to `doctor-bgp-*` codes spelled in the reactor's `doctor_codes.go` beside the seven of this spec's codes it already owns, registered as event codes, raised through `RaiseWarningFix`/`RaiseErrorFix`, and the reactor registers the `bgp` health row over those constants. Every Warn and Error line of the engine names its class's doctor code, and the dynamic peer build failure at accept is a counted Warn.
 
 ### Before and after
 
@@ -535,7 +570,11 @@ AC-52 (C50) moved to `plan/post-release/features/spec-doctor-reports-failed-plug
 | `bgp-runtime` reports the bus-held classes again from reactor state | one row per problem; the bus already holds the state and its lifetime |
 | One check per class | one snapshot read per `show doctor`; classes stay separate rows and codes |
 | A bus raise per refused route for the counter-less classes | a route-rate raise would flood the bounded ring and cost the hot path |
-| Code spellings in a BGP leaf package | `internal/core/diagnostic/codes.go` is the home of every doctor code spelling (`CodeDoctorBGPListen`), and both the bgp plugin registration and the reactor can import it |
+| Code spellings in `internal/core/diagnostic/codes.go` | since f4a0df7781 that file holds only `config-*`, core TLS and cross-cutting codes; a feature's codes live in its owning package, and the reactor already spells its own |
+| Keep the `bgp` health row in `bgp/plugin` and spell the three codes there too | two spellings of one code, the defect journal row `helper-bypassed-by-an-open-coded-copy` records; `bgp/plugin` cannot import the reactor, so the owner of the codes registers the row |
+| `bgp-runtime` declares every bus code | `recent-events` leaves to a runtime check each active warning whose code it declares (`ownedCodes`), so the warnings would vanish from `show doctor`; the codes are event codes instead (R-1) |
+| A new `bgp-rfc8212` post-config check | `bgp-policy-absence` already declares `doctor-bgp-rfc8212-no-policy` and answers each absence from the walk `ze config validate` uses; a second check would report each absence twice |
+| A route field on `DoctorCheckContext` to keep a local half off the daemon route (R-6) | the runtime phase already hands a runtime check the tree the config phase judged, for exactly this agreement ("The runtime phase: checks only the daemon runs") |
 | Register the eleven bus codes under their old names | the renamed codes follow the `doctor-bgp-*` convention every BGP doctor code uses (Design Insights) |
 
 ### Documents departed from
@@ -554,16 +593,15 @@ Each phase is one agent of about 60 tool calls. Agents edit only; every test run
 
 | Phase | Owns | Covers | Depends on |
 |-------|------|--------|------------|
-| P1 codes and bus | `codes.go`, the eleven renames with a fix on each raise, the health row, the census readers, the `bgp-runtime` skeleton declaring the bus codes | AC-1 to AC-4, AC-7 to AC-10, AC-13 to AC-15, AC-17, `test/plugin/doctor-bgp-session-stuck.ci` | `plan/release/validation/spec-doctor-coverage-12-plugin-infra.md` phase P0a (the `Issue` fix field and its `recent-events` rendering) |
-| P2 runtime snapshot | `doctor_runtime.go`, the snapshot, C5, C6, C12 | AC-5, AC-11, AC-12, AC-16 | P1 |
-| P3 local checks | `bgp/config` checks for C8, C13, C14, C21, C22, C25, C27; the dynamic accept Warn | AC-18, AC-20 to AC-25, the two `test/ui` files | P1 |
+| P1 codes and bus | the reactor's codes, the eleven renames with a fix on each raise and their event-code registrations, the health row moved to the reactor, the census readers, the `bgp-runtime` skeleton | AC-1 to AC-4, AC-7 to AC-10, AC-13 to AC-15, AC-17, `test/plugin/doctor-bgp-session-stuck.ci` | - (the fix field, its rendering and the event-code registration exist) |
+| P2 runtime snapshot | the `bgp-runtime` check and its snapshot, the tree agreement of R-6, C5, C6, C12 | AC-5, AC-11, AC-12, AC-16 | P1 |
+| P3 local checks | `bgp/config` checks for C8, C13, C14, C21, C25, C27, the C22 test of `bgp-policy-absence`, the route-server grant walk split (A-7); the dynamic accept Warn | AC-18, AC-20 to AC-25, the two `test/ui` files | P1 |
 | P4 watches and listeners | C15, C16, C17, C19, C20b, C28, C30, C37, C38, C41, C44, C47, C48 | AC-26 to AC-30, AC-34, AC-35, AC-40, AC-41, AC-43, AC-46, AC-49, AC-50 | P2 |
-| P5 refusal record | `doctor_refusals.go`; C23, C24, C26, C31, C32, C33, C35, C36, C40, C42, C43, C45, C46, C49 | AC-6, AC-31 to AC-33, AC-36 to AC-39, AC-42, AC-44, AC-45, AC-47, AC-48, AC-51 | P2 |
-| P6 remaining lines | the not-problem groups, `code` collisions, C10, C18, C20a lines, docs | AC-19, AC-53 to AC-61 | P1 to P5, and `plan/release/validation/spec-doctor-coverage-12-plugin-infra.md` phase P0a (codes, transient-code registration, raise fix) |
+| P5 refusal record | the per-peer refusal record; C23, C24, C26, C31, C32, C33, C35, C36, C40, C42, C43, C45, C46, C49 | AC-6, AC-31 to AC-33, AC-36 to AC-39, AC-42, AC-44, AC-45, AC-47, AC-48, AC-51 | P2 |
+| P6 remaining lines | the not-problem groups, `code` collisions, C10, C18, C20a lines, docs | AC-19, AC-53 to AC-61 | P1 to P5 |
 
 1. **Phase: Wiring** -- P1: codes, bus renames, the `bgp-runtime` registration, the stuck `.ci`
    - Tests: `TestBGPReportCodesAreDoctorCodes`, `TestBGPHealthRowDegradesOnSessionStuck`, `TestBGPRaiseCarriesFix`
-   - Files: `codes.go`, the three reactor raise files, the bgp plugin `register.go` (the fix field in `report.go` and its rendering in `checks_recent_events.go` land first, in child 12 phase P0a)
    - Verify: the `.ci` red against the old code, green after
 2. **Phase: P2 to P6** -- as the table above, each test written first and seen red
 
@@ -571,7 +609,7 @@ Each phase is one agent of about 60 tool calls. Agents edit only; every test run
 | Check | What to verify for this spec |
 |-------|------------------------------|
 | Completeness | every class of the Data Flow map has a check that declares its code and a test |
-| Correctness | no runtime check reads `ctx.Tree`; no local check reads reactor state; a bus code is reported once (R-1) |
+| Correctness | `bgp-runtime` reads `ctx.Tree` only to omit a subject a config-phase half reported from it (R-6), never as what the daemon runs; no local check reads reactor state; a bus code is reported once and never hidden (R-1) |
 | Naming | every code starts `doctor-bgp-` or is a cross-cutting canonical code; kebab-case log keys |
 | Data flow | the doctor component names no BGP symbol; the health row and the reactor share one declaration |
 | Rule: user-facing-errors | every finding names the peer or group and the cause; the fix is a command alone |
@@ -617,7 +655,10 @@ Each phase is one agent of about 60 tool calls. Agents edit only; every test run
 | Bus-held classes report through `recent-events`, with the raise's fix | `bgp-runtime` reports them again from reactor state | one row per problem; the bus already holds the state and its lifetime |
 | One `bgp-runtime` check in the reactor package | one check per class | one snapshot read per `show doctor`; classes stay separate rows and codes |
 | A per-peer refusal record for counter-less classes | a bus raise per refused route | a route-rate raise would flood the bounded ring and cost the hot path |
-| Code spellings in `internal/core/diagnostic/codes.go` | a BGP leaf package | the established home of every doctor code spelling (`CodeDoctorBGPListen`); both the bgp plugin registration and the reactor can import `diagnostic` |
+| Code spellings in the reactor's `doctor_codes.go`, a code only `bgp/config` emits beside its check | `internal/core/diagnostic/codes.go` | since f4a0df7781 a feature's codes live in their owning package, and the reactor already spells ten; `codes.go` keeps only `config-*`, core TLS and cross-cutting codes |
+| The reactor registers the `bgp` health row | the row stays in `bgp/plugin` with its own spelling of the codes | `bgp/plugin` imports neither `bgp/config` nor `bgp/reactor`, so one spelling means the owner of the codes registers the row |
+| Bus codes are event codes, reported by `recent-events` | `bgp-runtime` declares them | `recent-events` leaves an active warning to the runtime check that declares its code (`ownedCodes`) |
+| R-6 through the tree the runtime phase hands `bgp-runtime` | a route field that keeps the local half off the daemon route | the runtime phase already provides this agreement, and the local half keeps answering on both routes |
 
 ## Known Limitations
 - The cost of the refusal record is measured on a known host only, never on the Linux development VM (`ai/META-DECISIONS.md`, "Test systems and labs").
@@ -630,7 +671,7 @@ Each phase is one agent of about 60 tool calls. Agents edit only; every test run
 - [ ] An `rfc/short/` summary exists for every RFC referenced
 - [ ] Template format followed: the 🧪 emoji, tables rather than prose, `[ ]` never `[x]`
 - [ ] No code snippets
-- [ ] Files to Modify names feature code, not only tests
+- [ ] Subsystems changed names feature directories, not only tests
 - [ ] Current Behavior and Data Flow sections completed
 - [ ] AC-N rows carry testable assertions
 - [ ] Every assumption has a Basis and a validation method; every failure mode is a risk row
@@ -640,7 +681,7 @@ Each phase is one agent of about 60 tool calls. Agents edit only; every test run
 ### Goal Gates (MUST pass)
 - [ ] AC-1..AC-61 all demonstrated, AC-52 excepted (moved to the post-release umbrella)
 - [ ] Wiring Test table complete: every row a concrete test name, none deferred
-- [ ] Scoped package tests with `-tags ze_bgp`: `./internal/component/bgp/reactor/`, `./internal/component/bgp/config/`, `./internal/component/bgp/plugin/`, `./internal/component/bgp/server/`, `./internal/component/bgp/redistribute/`, `./internal/component/doctor/`, `./internal/core/report/`, `./internal/core/diagnostic/`; the named `.ci` files, each run alone: `./le job run label doctor-bgp command bin/le test bgp plugin <exact-test-name>` for the `test/plugin` and `test/reload` files, `./le job run label doctor-bgp command bin/le test runner <exact-test-name>` for the `test/ui` files. No agent runs any `./le verify` command or a whole functional suite
+- [ ] Scoped package tests with `-tags ze_bgp`: `./internal/component/bgp/reactor/`, `./internal/component/bgp/config/`, `./internal/component/bgp/plugin/`, `./internal/component/bgp/server/`, `./internal/component/bgp/redistribute/`, `./internal/component/bgp/policychain/`, `./internal/component/bgp/rib/`, `./internal/component/doctor/`, `./internal/le/arch/doctorcoverage/`, `./internal/le/site/terminaldemo/`; the named `.ci` files, each run alone: `./le job run label doctor-bgp command bin/le test bgp plugin <exact-test-name>` for the `test/plugin` and `test/reload` files, `./le job run label doctor-bgp command bin/le test runner <exact-test-name>` for the `test/ui` files. No agent runs any `./le verify` command or a whole functional suite
 - [ ] One `.ci` at a time through the suite selector: `./le test bgp plugin --pattern doctor-bgp-session-stuck`, `./le test bgp plugin --pattern doctor-bgp-peers-not-started`, `./le test bgp plugin --pattern errors-received-show`, `./le test bgp plugin --pattern errors-sent-show`, `./le test bgp reload --pattern reload-prefix-updated-clears-stale`
 - [ ] Feature code integrated (`internal/*`, `cmd/*`), not library-only
 - [ ] Integration and Documentation checklists answered Yes/No/N-A with evidence
