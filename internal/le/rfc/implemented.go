@@ -3,6 +3,7 @@
 // Related: sectioncounts.go holds the per-RFC section split this sums;
 // meta.go holds the enrolment, implementation kind and public row that
 // decide which RFCs are counted at all.
+// Related: contract.go -- checkContractSource and sourceFetchAdvice, which read the class IsContract answers
 package rfc
 
 import (
@@ -12,9 +13,11 @@ import (
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
-// DraftSections holds the separate conformance section counts for implemented
-// Internet-Drafts (`draft-*`). Internet-Drafts are not RFCs and are kept out
-// of RFC conformance figures and release targets until published as RFCs.
+// DraftSections holds the separate conformance section counts for the
+// implemented documents that are not RFCs: Internet-Drafts (`draft-*`) and
+// contracts (IsContract). Neither is an RFC, so both are kept out of RFC
+// conformance figures and release targets; a draft until it is published as
+// an RFC, a contract always. Drafts counts the documents of both classes.
 type DraftSections struct {
 	Sections      Sections
 	NotWalked     int
@@ -27,8 +30,8 @@ type DraftSections struct {
 // over the MUST rows those drafts owe, to one decimal place without its sign.
 func (d *DraftSections) ProvenPercent() (string, error) {
 	if d.Sections.Must.Kept == 0 {
-		return "", errors.New("no walked, enrolled Internet-Draft declares a kept MUST row, " +
-			"so the draft proven percentage would divide by zero")
+		return "", errors.New("no walked, enrolled Internet-Draft or contract declares a kept MUST row, " +
+			"so the draft and contract proven percentage would divide by zero")
 	}
 	var tb textbuf.Buffer
 	return tb.Float(100*float64(d.Sections.Must.Proven())/float64(d.Sections.Must.Kept), 1).String(), nil
@@ -40,42 +43,43 @@ func (d *DraftSections) ProvenPercent() (string, error) {
 func (d *DraftSections) ProvenBuiltPercent() (string, error) {
 	built := d.Sections.Must.Built()
 	if built == 0 {
-		return "", errors.New("no walked, enrolled Internet-Draft declares a built MUST row, " +
-			"so the draft proven-built percentage would divide by zero")
+		return "", errors.New("no walked, enrolled Internet-Draft or contract declares a built MUST row, " +
+			"so the draft and contract proven-built percentage would divide by zero")
 	}
 	var tb textbuf.Buffer
 	return tb.Float(100*float64(d.Sections.Must.Proven())/float64(built), 1).String(), nil
 }
 
 // ImplementedSections is the section counts of the RFCs Ze implements, with
-// the wider population they are drawn from and the separate Internet-Draft
-// counts beside them.
+// the wider population they are drawn from and the separate counts of the
+// Internet-Drafts and contracts beside them.
 //
 // Every count carries its denominator (owner directive, 2026-09-01): a reader
 // gets the proven rows (Ze proven and OS verified) of the MUST rows Ze and the
 // OS owe, and Inspected RFCs with
 // MustInspected MUST rows for everything the ledger has judged. Internet-Drafts
-// (`draft-*`) are counted separately in Drafts rather than mixed into RFC
-// conformance figures.
+// (`draft-*`) and contracts (IsContract) are counted separately in Drafts
+// rather than mixed into RFC conformance figures.
 type ImplementedSections struct {
-	// Sections sums SectionsOf over the walked non-draft RFCs Ze implements. An
+	// Sections sums SectionsOf over the walked published RFCs (IsRFC) Ze implements. An
 	// unwalked RFC's rows are out of it: its list is unbounded, so a section
 	// holding it would measure the list, not the software
 	// (ai/rules/rfc-conformance.md).
 	Sections Sections
-	// NotWalked is how many of the non-draft RFCs Ze implements carry no valid
+	// NotWalked is how many of the published RFCs (IsRFC) Ze implements carry no valid
 	// extraction sign-off. They add nothing to Sections, exactly as a profile
 	// rollup sums its walked members and states how many are not walked.
 	// Every surface that prints the sections prints this count beside them.
 	NotWalked int
-	// RFCs is how many enrolled non-draft RFCs Ze implements, and Inspected is
-	// how many non-draft RFCs it has enrolled at all. MustInspected is the MUST
-	// row count across that wider non-draft set, walked or not.
+	// RFCs is how many enrolled published RFCs (IsRFC) Ze implements, and Inspected is
+	// how many published RFCs (IsRFC) it has enrolled at all. MustInspected is the MUST
+	// row count across that wider published-RFC set, walked or not.
 	RFCs          int
 	Inspected     int
 	MustInspected int
-	// Drafts holds the separate section counts for enrolled Internet-Drafts
-	// (`draft-*`), kept out of RFC conformance figures and release targets.
+	// Drafts holds the separate section counts for every enrolled summary
+	// that is not an RFC, Internet-Drafts (`draft-*`) and contracts
+	// (IsContract), kept out of RFC conformance figures and release targets.
 	Drafts DraftSections
 }
 
@@ -124,11 +128,12 @@ func (s *ImplementedSections) ProvenBuiltPercent() (string, error) {
 }
 
 // ImplementedSectionsOf sums the section counts over the RFCs Ze implements,
-// from the per-RFC figures StemFiguresOf answers, keeping Internet-Drafts
-// (`draft-*`) separate in Drafts.
+// from the per-RFC figures StemFiguresOf answers, keeping every summary that
+// is not an RFC (IsRFC), Internet-Drafts and contracts, separate in Drafts.
 //
 // What leaves the RFC population is a whole document Implements says Ze does
-// not implement, an Internet-Draft (counted separately in Drafts), and an
+// not implement, a document that is not an RFC (counted separately in
+// Drafts), and an
 // unwalked RFC, counted in NotWalked instead. A document must be enrolled to
 // count either way, so obligations no gate checks never reach a published count.
 func ImplementedSectionsOf(metas map[string]Meta, figures map[string]StemFigures) (ImplementedSections, error) {
@@ -145,7 +150,7 @@ func ImplementedSectionsOf(metas map[string]Meta, figures map[string]StemFigures
 				Str(".md is enrolled but has no figure, so the published section counts would omit it: " +
 					"answer the figures with rfc.StemFiguresOf over the same corpus as the Meta tables").String())
 		}
-		if IsDraft(stem) {
+		if !IsRFC(stem) {
 			if err := addDraftSection(&out.Drafts, stem, &meta, &one); err != nil {
 				return ImplementedSections{}, err
 			}
@@ -179,8 +184,8 @@ func ImplementedSectionsOf(metas map[string]Meta, figures map[string]StemFigures
 	return out, nil
 }
 
-// addDraftSection accumulates one enrolled Internet-Draft into Drafts so draft
-// conformance is tracked separately from RFC conformance.
+// addDraftSection accumulates one enrolled Internet-Draft or contract into
+// Drafts so their conformance is tracked separately from RFC conformance.
 func addDraftSection(drafts *DraftSections, stem string, meta *Meta, one *StemFigures) error {
 	drafts.Inspected++
 	drafts.MustInspected += one.Mandatory.Total
@@ -200,6 +205,14 @@ func addDraftSection(drafts *DraftSections, stem string, meta *Meta, one *StemFi
 	return nil
 }
 
+// IsRFC reports whether stem names a published RFC: `rfc` and digits alone.
+// Only an RFC counts in RFC conformance figures, RFC targets and
+// release-profile obligations. Every other summary is an Internet-Draft
+// (IsDraft) or a contract (IsContract), and both are counted apart.
+func IsRFC(stem string) bool {
+	return numberedRFC(stem)
+}
+
 // IsDraft reports whether stem names an IETF Internet-Draft (`draft-*`) rather
 // than a published RFC. Internet-Drafts are not RFCs and are counted separately
 // from RFC conformance figures, targets, and release-profile obligations until
@@ -208,10 +221,24 @@ func IsDraft(stem string) bool {
 	return strings.HasPrefix(stem, "draft-")
 }
 
-// ImplementsRFC reports whether stem is an implemented non-draft RFC counted
-// in RFC conformance figures: Implements(meta) and not an Internet-Draft.
+// IsContract reports whether stem names a contract Ze obeys that someone else
+// wrote and that is neither an RFC nor an Internet-Draft: sFlow v5, ONIE's NOS
+// interface, a file system's on-disk format. It is held to the same row quote,
+// tag and proof rules as an RFC, counts in no RFC figure, and its summary
+// names where its text comes from (checkContractSource), because its stem
+// alone does not say it the way an RFC's or a draft's does.
+func IsContract(stem string) bool {
+	if IsRFC(stem) {
+		return false
+	}
+	return !IsDraft(stem)
+}
+
+// ImplementsRFC reports whether stem is an implemented published RFC counted
+// in RFC conformance figures: IsRFC(stem) and Implements(meta). A draft and a
+// contract are never one.
 func ImplementsRFC(stem string, meta *Meta) bool {
-	if IsDraft(stem) {
+	if !IsRFC(stem) {
 		return false
 	}
 	return Implements(meta)

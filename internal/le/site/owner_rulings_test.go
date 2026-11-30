@@ -184,18 +184,10 @@ func TestHeroSaysZeIsSelfContained(t *testing.T) {
 	}
 }
 
-// TestHomeRFCPanelStatesBothSharesAndWhatEachCounts pins the owner ruling that
-// the homepage RFC panel gives two shares, each saying what it counts, and
-// links the RFC dependency map beside the evidence link.
-//
-// Method: it renders the homepage from the fixture snapshot and reads the RFC
-// panel alone. The first share must be rfc.proven_percent over every MUST for
-// Ze or the OS, naming the not built rows it holds and that they need no test
-// until built; the second must be rfc.proven_built_percent over the MUSTs for
-// what Ze builds, saying it shows how well the shipped features are tested.
-// Dropping either figure, either explanation, the order of the two, or the map
-// link turns it red. The arithmetic of the second share is
-// TestTheHomeCardStatesProvenOverWhatZeBuilds's.
+// VALIDATES: each percentage and both of its counts appear under its own
+// heading. The page introduces the shipped features first, explains when
+// Ze will test the remaining requirements and links the filtered report and
+// the RFC coverage map. The Markdown mirror carries the same explanation.
 func TestHomeRFCPanelStatesBothSharesAndWhatEachCounts(t *testing.T) {
 	page, mirror := renderHomeFixture(t)
 	panel := sliceBetween(t, page, `aria-labelledby="index4-rfc-title"`, `</article>`)
@@ -208,31 +200,35 @@ func TestHomeRFCPanelStatesBothSharesAndWhatEachCounts(t *testing.T) {
 	if builtMUST < 0 {
 		t.Fatal("the RFC panel does not show the share of the MUSTs for what Ze builds (rfc.proven_built_percent)")
 	}
-	if builtMUST < everyMUST {
-		t.Error("the RFC panel shows the share of what Ze builds before the share of every MUST")
+	if builtMUST > everyMUST {
+		t.Error("the RFC panel must show shipped features first")
 	}
-
-	text := visibleText(panel)
-	for _, says := range []string{
-		"54.2% 1,609 of all 2,966 MUSTs for Ze or the OS, including the 966 for parts of an RFC Ze does not " +
-			"build today, which need no test until they are built.",
-		"80.5% 1,609 of the 2,000 MUSTs for what Ze builds. This shows how well the features Ze ships are tested.",
-		"The RFC dependency map shows each standard and its coverage visually.",
+	shipped := sliceBetween(t, panel, `<section class="rfc-share" aria-labelledby="rfc-shipped">`, `</section>`)
+	all := sliceBetween(t, panel, `<section class="rfc-share" aria-labelledby="rfc-all">`, `</section>`)
+	for _, share := range []struct {
+		markup, heading, counts string
+	}{
+		{shipped, "Requirements for features Ze ships", "80.5% 1,609 of 2,000 verified by tests"},
+		{all, "All RFC requirements that apply to Ze", "54.2% 1,609 of 2,966 verified by tests"},
 	} {
-		if !strings.Contains(text, says) {
-			t.Errorf("the RFC panel does not say %q (owner ruling, website/AI.md); it reads %q", says, text)
+		text := visibleText(share.markup)
+		if !strings.Contains(text, share.heading) || !strings.Contains(text, share.counts) {
+			t.Errorf("share %q lacks %q or its heading: %s", share.heading, share.counts, text)
 		}
 	}
-	if !strings.Contains(panel, `<a href="quality/rfc-map/">RFC dependency map</a>`) {
-		t.Error("the RFC panel does not link the RFC dependency map at quality/rfc-map/")
+	for _, says := range []string{
+		"Protocol standards called RFCs use MUST to say what an implementation is required to do.",
+		"The larger total includes 966 requirements for features Ze has yet to build.",
+		"We will test those requirements when Ze implements the features.",
+		"Explore the RFC coverage map",
+	} {
+		if !strings.Contains(visibleText(panel), says) || !strings.Contains(markdownVisibleText(t, mirror), says) {
+			t.Errorf("the RFC card and its mirror must both say %q", says)
+		}
 	}
-	if !strings.Contains(panel, `href="quality/rfc-compliance/"`) {
-		t.Error("the RFC panel lost its link to the standards requirements and test results")
-	}
-	for _, says := range []string{"for parts of an RFC Ze does not build today", "MUSTs for what Ze builds",
-		"RFC dependency map"} {
-		if !strings.Contains(mirror, says) {
-			t.Errorf("the homepage mirror does not say %q", says)
+	for _, target := range []string{"quality/rfc-map/", fixtureHomeRFCReport} {
+		if !slices.Contains(linkTargets(panel), target) || !strings.Contains(mirror, "]("+siteBase+target+")") {
+			t.Errorf("the RFC panel and its mirror must both link to %s", target)
 		}
 	}
 }

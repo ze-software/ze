@@ -1482,7 +1482,7 @@ body:has(.site-home) .footer-bottom { border-top: 0; }
     .site-home .rfc-links { flex-direction: column; align-items: flex-start; gap: 0.55rem; }
 }
 @media (forced-colors: active) {
-    .site-home .release-big, #proof.index4-evidence :is(.rfc-card, .scenario-card) .release-big { background: none; color: CanvasText; }
+    .site-home .release-big { background: none !important; color: CanvasText !important; }
 }
 /* What the scenario card took from the "Interoperability scenarios" card it
    replaced: the listed test images, how they are reused, what the counts do

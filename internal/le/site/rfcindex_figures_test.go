@@ -167,3 +167,36 @@ func TestTheIndexGatesOnlyWhatTheGateHolds(t *testing.T) {
 		}
 	}
 }
+
+// TestTheIndexMarksAContractApartFromRFCsAndDrafts proves a contract that is
+// neither an RFC nor a draft (sFlow v5) is never gated into the RFC sums and
+// is marked as a contract, not as a draft, so a reader can name its class.
+//
+// Method: rfcDataOf over three enrolled ze summaries with a public row, one
+// RFC, one draft and one contract.
+// PREVENTS: sFlow v5 summed into the enrolled RFC subject, as it was while
+// every stem that was not a draft read as a published RFC.
+func TestTheIndexMarksAContractApartFromRFCsAndDrafts(t *testing.T) {
+	enrolled := rfc.Meta{Enrolment: "enrolled", Implementation: "ze", Row: true}
+	in := rfc.RenderInput{Deriver: rfc.NewDeriver(t.TempDir()), Metas: map[string]rfc.Meta{
+		"rfc1": enrolled, "draft-example-bgp-thing": enrolled, "sflow-v5": enrolled,
+	}}
+	data, err := rfcDataOf(&in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string][3]bool{ // gated, draft, contract
+		"rfc1":                    {true, false, false},
+		"draft-example-bgp-thing": {false, true, false},
+		"sflow-v5":                {false, false, true},
+	}
+	if len(data.index.RFCs) != len(want) {
+		t.Fatalf("the index lists %d summaries, want %d: %+v", len(data.index.RFCs), len(want), data.index.RFCs)
+	}
+	for _, entry := range data.index.RFCs {
+		got := [3]bool{entry.Gated, entry.Draft, entry.Contract}
+		if got != want[entry.Stem] {
+			t.Errorf("%s: (gated, draft, contract) is %v, want %v", entry.Stem, got, want[entry.Stem])
+		}
+	}
+}

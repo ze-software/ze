@@ -223,32 +223,34 @@ type factsRepo struct {
 // check` compares the same numbers. A rounded figure would put the site out of
 // agreement with its own gate.
 type factsRFC struct {
-	Enrolled            int    `json:"enrolled"`
-	EnrolledDisplay     string `json:"enrolled_display"`
-	GatedMust           int    `json:"gated_must"`
-	GatedMustDisplay    string `json:"gated_must_display"`
-	Implemented         int    `json:"implemented"`
-	ImplementedDisplay  string `json:"implemented_display"`
-	Inspected           int    `json:"inspected"`
-	InspectedDisplay    string `json:"inspected_display"`
-	Must                int    `json:"must"`
-	MustDisplay         string `json:"must_display"`
-	MustBuilt           int    `json:"must_built"`
-	MustBuiltDisplay    string `json:"must_built_display"`
-	MustKept            int    `json:"must_kept"`
-	MustKeptDisplay     string `json:"must_kept_display"`
-	MustNotBuilt        int    `json:"must_not_built"`
-	MustNotBuiltDisplay string `json:"must_not_built_display"`
-	NotWalked           int    `json:"not_walked"`
-	NotWalkedDisplay    string `json:"not_walked_display"`
-	Proven              int    `json:"proven"`
-	ProvenBuiltPercent  string `json:"proven_built_percent"`
-	ProvenDisplay       string `json:"proven_display"`
-	ProvenPercent       string `json:"proven_percent"`
-	Requirements        int    `json:"requirements"`
-	RequirementsDisplay string `json:"requirements_display"`
-	Summaries           int    `json:"summaries"`
-	SummariesDisplay    string `json:"summaries_display"`
+	Bars                map[string]homeRFCBucket `json:"bars"`
+	Enrolled            int                      `json:"enrolled"`
+	EnrolledDisplay     string                   `json:"enrolled_display"`
+	GatedMust           int                      `json:"gated_must"`
+	GatedMustDisplay    string                   `json:"gated_must_display"`
+	Implemented         int                      `json:"implemented"`
+	ImplementedDisplay  string                   `json:"implemented_display"`
+	Inspected           int                      `json:"inspected"`
+	InspectedDisplay    string                   `json:"inspected_display"`
+	Must                int                      `json:"must"`
+	MustDisplay         string                   `json:"must_display"`
+	MustBuilt           int                      `json:"must_built"`
+	MustBuiltDisplay    string                   `json:"must_built_display"`
+	MustKept            int                      `json:"must_kept"`
+	MustKeptDisplay     string                   `json:"must_kept_display"`
+	MustNotBuilt        int                      `json:"must_not_built"`
+	MustNotBuiltDisplay string                   `json:"must_not_built_display"`
+	NotWalked           int                      `json:"not_walked"`
+	NotWalkedDisplay    string                   `json:"not_walked_display"`
+	Proven              int                      `json:"proven"`
+	ProvenBuiltPercent  string                   `json:"proven_built_percent"`
+	ProvenDisplay       string                   `json:"proven_display"`
+	ProvenPercent       string                   `json:"proven_percent"`
+	ReportURL           string                   `json:"report_url"`
+	Requirements        int                      `json:"requirements"`
+	RequirementsDisplay string                   `json:"requirements_display"`
+	Summaries           int                      `json:"summaries"`
+	SummariesDisplay    string                   `json:"summaries_display"`
 }
 
 // factsTests counts the four test populations the homepage proof strip shows.
@@ -614,6 +616,8 @@ func factsFromRFCLedger(repository string, facts *siteFacts) error {
 	if err != nil {
 		return err
 	}
+	facts.RFC.Bars = homeRFCBuckets(&sections.Sections.Must)
+	facts.RFC.ReportURL = homeRFCReportURL(collected.Metas)
 
 	facts.RFC.EnrolledDisplay = groupThousands(facts.RFC.Enrolled)
 	facts.RFC.GatedMustDisplay = groupThousands(facts.RFC.GatedMust)

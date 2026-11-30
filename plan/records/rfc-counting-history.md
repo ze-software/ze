@@ -6,6 +6,32 @@ explanations. When writing a weekly update (`/ze-weekly-update`), read this
 file before interpreting a jump or shift in compliance numbers so the article
 clearly separates rule changes from new protocol implementations or tests.
 
+## 2026-11-30 — Specifications published outside the RFC series counted separately
+
+The earlier count of 200 implemented documents included seven contracts from
+other publishers. The six reviewed contracts were GRUB's environment block,
+Linux efivarfs, ext4 disk layout and serial console, OpenConfig gNMI
+authentication, and sFlow v5. Between them they contributed 102 applicable
+mandatory requirements. Tests verified 22, all from sFlow. The seventh, the
+ONIE NOS interface, was awaiting review and contributed only to the document
+count.
+
+Applying both counting rules to the same recorded requirements and test
+results gives the following comparison.
+
+| Measure | Including seven contracts | Published RFCs only |
+|---|---:|---:|
+| Implemented documents | 200 | 193 |
+| Implemented documents awaiting requirements review | 1 | 0 |
+| Verified mandatory requirements | 2,696 | 2,674 |
+| Applicable mandatory requirements | 4,726 | 4,624 |
+| Share verified | 57.0% | 57.8% |
+| Mandatory requirements for features Ze ships | 3,378 | 3,329 |
+| Share verified for features Ze ships | 79.8% | 80.3% |
+
+`ImplementedSectionsOf` and `ImplementsRFC` in `internal/le/rfc/implemented.go`
+now use `IsRFC` to select documents for the published RFC figures.
+
 ## 2026-11-23 — Internet-Drafts (`draft-*`) separated from published RFC conformance counts
 
 **Owner rulings and code commits:**

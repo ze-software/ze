@@ -82,6 +82,12 @@ func TestComplianceCalculationGuideAndHistoryRenderInHTMLAndMirror(t *testing.T)
 		"Default behavior vs. custom operator configuration",
 		"Superseded RFCs",
 		"Counting history",
+		"The RFC figures also exclude specifications from other publishers.",
+		"2026-11-30",
+		"from 200 documents to 193 RFCs",
+		"102 mandatory requirements, of which 22 were verified",
+		"ONIE installer specification",
+		"from 57.0% to 57.8%",
 		"2026-11-23",
 	} {
 		if !strings.Contains(htmlOut, want) {

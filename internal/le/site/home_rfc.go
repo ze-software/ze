@@ -1,9 +1,9 @@
-// Design: docs/contributing/gh-pages.md -- the homepage RFC card's graphs.
+// Design: docs/architecture/site-facts.md -- the homepage RFC coverage card.
 // Related: homebody.go -- the RFC card, whose two shares these graphs sit under
 // Related: historyview.go -- the markers a graph carries and their fill
 // Related: home_interop.go -- the scenario boxes, whose graph these are drawn like
 //
-// The RFC card, "Mandatory RFC requirements proven", shows a graph of each of
+// The RFC card shows a graph of each of
 // its two percentages per day, under the percentage. The daily values are not
 // this file's: the RFC history file holds them once a build publishes it, with
 // the two curves in the home subject of its view. Until a build publishes that
@@ -14,10 +14,102 @@ package site
 
 import (
 	"errors"
+	"html"
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
+
+	"github.com/ze-software/ze/internal/core/textbuf"
+	"github.com/ze-software/ze/internal/le/rfc"
 )
+
+// homeRFCBucket holds one count and its share of each homepage bar.
+type homeRFCBucket struct {
+	Display    string  `json:"display"`
+	AllWidth   float64 `json:"all_width"`
+	BuiltWidth float64 `json:"built_width"`
+}
+
+// homeRFCBuckets reads the same sections and denominators as the headline
+// percentages. Both denominators have been checked by ImplementedSectionsOf
+// and ProvenBuiltPercent before the facts are published.
+func homeRFCBuckets(must *rfc.MustSections) map[string]homeRFCBucket {
+	counts := map[string]int{
+		rfcSegZeProven: must.ZeProven, rfcSegOSVerified: must.OSVerified,
+		rfcSegProofPending: must.ProofPending, rfcSegOSGap: must.OSGap,
+		rfcSegExclusionUnchecked: must.ExclusionUnchecked, rfcSegNotAssessed: must.NotAssessed,
+		rfcSegNotBuilt: must.NotBuilt,
+	}
+	buckets := make(map[string]homeRFCBucket, len(counts))
+	for name, count := range counts {
+		bucket := homeRFCBucket{Display: groupThousands(count), AllWidth: 100 * float64(count) / float64(must.Kept)}
+		if name != rfcSegNotBuilt {
+			bucket.BuiltWidth = 100 * float64(count) / float64(must.Built())
+		}
+		buckets[name] = bucket
+	}
+	return buckets
+}
+
+// homeRFCReportURL selects the RFCs behind the figures in the compliance report.
+func homeRFCReportURL(metas map[string]rfc.Meta) string {
+	var stems []string
+	for stem := range metas {
+		meta := metas[stem]
+		if rfc.ImplementsRFC(stem, &meta) {
+			stems = append(stems, stem)
+		}
+	}
+	slices.Sort(stems)
+	return "quality/rfc-compliance/?rfc=" + strings.Join(stems, ",") + "#" + rfcListAnchor
+}
+
+// homeRFCBar prints both the colored segments and their accessible legend.
+// Each shared count appears in the shipped legend. Only the additional
+// category gets a legend entry under the all-requirements bar.
+func homeRFCBar(lookup *factLookup, built bool) string {
+	var track, legend textbuf.Buffer
+	track.Str(`<div class="rfc-seg-figure"><div class="rfc-seg-bar" aria-hidden="true">`)
+	legend.Str(`<ul class="rfc-seg-legend">`)
+	widthField := ".all_width"
+	if built {
+		widthField = ".built_width"
+	}
+	for _, segment := range rfcBars.Must {
+		additional := segment.Segment == rfcSegNotBuilt
+		if built && additional {
+			continue
+		}
+		key := "rfc.bars." + segment.Segment
+		widthKey := key + widthField
+		width := html.EscapeString(lookup.plain(widthKey))
+		count := lookup.marked(key + ".display")
+		track.Str(`<span class="rfc-seg rfc-seg-`).Str(segment.Segment).
+			Str(`" data-segment="`).Str(segment.Segment).
+			Str(`" title="`).Str(html.EscapeString(segment.Label)).
+			Str(`" data-ze-stat-width="`).Str(widthKey).Str(`" style="width:`).Str(width).
+			Str(`%"><span class="rfc-seg-count">`).Str(count).Str(`</span></span>`)
+		if built || additional {
+			legend.Str(`<li`).Str(homeRFCNonzero(lookup, key+".display")).
+				Str(`><span class="rfc-seg-swatch rfc-seg-`).Str(segment.Segment).
+				Str(`" aria-hidden="true"></span>`).Str(html.EscapeString(segment.Label)).
+				Byte(' ').Str(count).Str(`</li>`)
+		}
+	}
+	return track.Str("</div>").Str(legend.Str("</ul>").String()).Str("</div>").String()
+}
+
+// homeRFCNonzero keeps a zero count out of sight while allowing a newer
+// snapshot to reveal it without regenerating the HTML.
+func homeRFCNonzero(lookup *factLookup, key string) string {
+	attribute := ` data-ze-stat-nonzero="` + key + `"`
+	if lookup.plain(key) == "0" {
+		return attribute + ` hidden aria-hidden="true"`
+	}
+	return attribute
+}
 
 // rfcHistoryArtifact is the RFC history file a build publishes with a view
 // section. This file only reads it.

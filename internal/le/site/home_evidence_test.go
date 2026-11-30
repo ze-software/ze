@@ -92,34 +92,26 @@ func TestTheScenarioCardCarriesWhatTheInteropCardHeld(t *testing.T) {
 	}
 }
 
-// TestTheRFCCardIsACountdownStyleCard pins the owner ruling that "Mandatory
-// RFC requirements proven" is a full-width card in the countdown's style: its
-// two percentages as large gradient figures, each over its sentence, the small
-// figures as tiles, "Our testing goal" and "Counting history" kept, and both
-// links kept (website/AI.md, "Owner rulings"). What each percentage says is
-// TestHomeRFCPanelStatesBothSharesAndWhatEachCounts's.
-//
-// Method: the rendered panel must hold both figures in the countdown's large
-// figure, the two tiles, both folds and both links, and sit directly in the
-// evidence section, not in a row beside another card; a rule under the
-// section's id must draw the figures with the gradient through their text.
-// MUTATION: putting the card back in a two-column row, drawing a percentage as
-// flat text, or turning a tile back into a plain figure turns it red.
+// VALIDATES: the homepage gives the standards card the full width of the
+// evidence section. Both percentages use the countdown gradient and each sits
+// beside its explanation. The card names the report population and the RFCs
+// awaiting review, links its filtered results and opens the two explanations.
 func TestTheRFCCardIsACountdownStyleCard(t *testing.T) {
 	evidence, _ := homeEvidenceSection(t)
-	panel := sliceBetween(t, evidence, `<article class="index4-rfc-panel" aria-labelledby="index4-rfc-title">`, `</article>`)
+	const outer = `<article class="index4-rfc-panel" aria-labelledby="index4-rfc-title">`
+	panel := strings.TrimPrefix(sliceBetween(t, evidence, outer, `</article>`), outer)
 	for _, want := range []string{
-		`<h3 id="index4-rfc-title">Mandatory RFC requirements proven</h3>`,
-		`<p class="release-big">` + markedFact("rfc.proven_percent", "54.2") + `<span class="index4-percent">%</span></p>`,
-		`<p class="release-big">` + markedFact("rfc.proven_built_percent", "80.5") + `<span class="index4-percent">%</span></p>`,
-		`<dl class="release-stats rfc-stats">`,
-		`<div><dd>` + markedFact("rfc.implemented_display", "140") + `</dd><dt>RFCs implemented</dt></div>`,
-		`<div><dd>` + markedFact("rfc.not_walked_display", "31") + `</dd><dt>unreviewed requirement lists excluded</dt></div>`,
-		`<summary>Our testing goal</summary>`,
-		`<summary>Counting history</summary>`,
-		`Each test identifies the requirement it checks. The ledger names the evidence and missing coverage.`,
-		`href="quality/rfc-compliance/">Standards requirements and test results →</a>`,
-		`<a href="quality/rfc-map/">RFC dependency map</a>`,
+		`<h3 id="index4-rfc-title">Testing Ze against network standards</h3>`,
+		`<strong class="release-big">` + markedFact("rfc.proven_percent", "54.2") + `<span class="index4-percent">%</span></strong>`,
+		`<strong class="release-big">` + markedFact("rfc.proven_built_percent", "80.5") + `<span class="index4-percent">%</span></strong>`,
+		"The report lists the evidence and gaps for each of the " + markedFact("rfc.implemented_display", "140") + " RFCs covered here.",
+		"Unreviewed requirement lists excluded: " + markedFact("rfc.not_walked_display", "31") + ".",
+		`<details><summary>Our testing goal</summary>`,
+		`<details><summary>How the percentages have changed</summary>`,
+		`Each test names the requirement it checks.`,
+		`data-ze-stat-href="rfc.report_url">See requirements and test results`,
+		`<a href="quality/rfc-map/">Explore the RFC coverage map</a>`,
+		`href="quality/rfc-compliance/#how-compliance-is-calculated">Read the full counting rules and history</a>`,
 	} {
 		if !strings.Contains(panel, want) {
 			t.Errorf("the RFC card lacks %s (owner ruling, website/AI.md)", want)
@@ -181,15 +173,17 @@ func TestTheRFCCardGraphsEachPercentageOncePublished(t *testing.T) {
 		`"built":{"area":"M0.0,30 L0.0,8.0 L100.0,4.0 L100.0,30 Z","line":"M0.0,8.0 L100.0,4.0"}}}}`)
 	panel := panelOf(paths)
 	order := []string{
-		`which need no test until they are built.</p>`,
-		`<div class="rfc-share-trend" data-ze-history-file="` + rfcHistoryArtifact + `"><svg class="scenario-box-spark"`,
-		`data-ze-history-d="home.all:area" d="M0.0,30 L0.0,20.0 L100.0,10.0 L100.0,30 Z"`,
-		`data-ze-history-d="home.all:line" d="M0.0,20.0 L100.0,10.0"`,
+		`id="rfc-shipped">Requirements for features Ze ships</h4>`,
 		markedFact("rfc.proven_built_percent", "80.5"),
-		`This shows how well the features Ze ships are tested.</p>`,
 		`<div class="rfc-share-trend" data-ze-history-file="` + rfcHistoryArtifact + `"><svg class="scenario-box-spark"`,
 		`data-ze-history-d="home.built:area" d="M0.0,30 L0.0,8.0 L100.0,4.0 L100.0,30 Z"`,
 		`data-ze-history-d="home.built:line" d="M0.0,8.0 L100.0,4.0"`,
+		`</section>`,
+		`id="rfc-all">All RFC requirements that apply to Ze</h4>`,
+		markedFact("rfc.proven_percent", "54.2"),
+		`<div class="rfc-share-trend" data-ze-history-file="` + rfcHistoryArtifact + `"><svg class="scenario-box-spark"`,
+		`data-ze-history-d="home.all:area" d="M0.0,30 L0.0,20.0 L100.0,10.0 L100.0,30 Z"`,
+		`data-ze-history-d="home.all:line" d="M0.0,20.0 L100.0,10.0"`,
 	}
 	at := 0
 	for _, want := range order {
@@ -502,7 +496,7 @@ func TestTheEvidenceCardsAreOneSet(t *testing.T) {
 	countdown := styleDeclared(t, ".site-home .release-big")["font-size"]
 	scenario := styleDeclared(t, "#proof.index4-evidence .scenario-card .release-big")["font-size"]
 	percentages := styleDeclared(t, "#proof.index4-evidence .rfc-card .release-big")["font-size"]
-	if countdown != "clamp(5rem, 14vw, 10rem)" || scenario != "clamp(4rem, 10vw, 7rem)" || percentages != "clamp(3.2rem, 7vw, 5rem)" {
+	if countdown != "clamp(5rem, 14vw, 10rem)" || scenario != "clamp(4rem, 10vw, 7rem)" || percentages != "clamp(2.35rem, 4.5vw, 3.1rem)" {
 		t.Errorf("the large figures are sized %q (countdown), %q (scenario total) and %q (RFC percentages); "+
 			"want each smaller than the one before it, in scale with its card", countdown, scenario, percentages)
 	}

@@ -138,6 +138,14 @@ func renderHome(paths Paths) ([]string, error) {
 		return nil, err
 	}
 	hero = append(hero, "{rfc_graph_all}", rfcGraphAll, "{rfc_graph_built}", rfcGraphBuilt)
+	lookup := factLookup{snapshot: snapshot}
+	reviewNote := `<span` + homeRFCNonzero(&lookup, "rfc.not_walked_display") + `> Unreviewed requirement lists excluded: ` +
+		lookup.marked("rfc.not_walked_display") + ".</span>"
+	hero = append(hero, "{rfc_bar_built}", homeRFCBar(&lookup, true), "{rfc_bar_all}", homeRFCBar(&lookup, false),
+		"{rfc_review_note}", reviewNote)
+	if err := lookup.failure(); err != nil {
+		return nil, err
+	}
 
 	body, err := homeBody(&audience, features, weeks, hero, snapshot)
 	if err != nil {

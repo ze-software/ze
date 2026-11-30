@@ -64,6 +64,7 @@ var rfcCalculationPoints = []rfcCalculationPoint{
 		Heading: "What is left out of the denominator",
 		Body: "Requirements that bind a role Ze does not fill (such as a DNSSEC zone signer, an RPKI cache server, or a route reflector), obligations that apply only to a human operator's deployment or network topology, IANA/IETF registry rules, optional features Ze explicitly declines, and requirements blocked by a documented Linux kernel limit are excluded from the denominator. " +
 			"Internet-Drafts (draft-*) are not published RFCs and are counted separately from RFC conformance figures and release targets until published as RFCs. " +
+			"The RFC figures also exclude specifications from other publishers. " +
 			"RFCs whose requirement lists have not yet been reviewed against the original RFC text are excluded until that review is complete.",
 	},
 }
@@ -71,6 +72,13 @@ var rfcCalculationPoints = []rfcCalculationPoint{
 // rfcCountingHistory records every change to how compliance figures are
 // calculated so engineers and release updates can compare numbers across dates.
 var rfcCountingHistory = []rfcCalculationPoint{
+	{
+		Heading: "2026-11-30",
+		Body: "Restricting the count to published RFCs took seven specifications from other publishers out of the total, from 200 documents to 193 RFCs. " +
+			"Six had reviewed requirement lists. They accounted for 102 mandatory requirements, of which 22 were verified. " +
+			"The seventh, the ONIE installer specification, was still awaiting review and contributed only to the document count. " +
+			"With the same test results, the share of applicable mandatory requirements verified rose from 57.0% to 57.8%.",
+	},
 	{
 		Heading: "2026-11-23",
 		Body: "Superseded requirements whose replacement in an implemented successor RFC is verified (or dropped) now count as validated and complete. " +

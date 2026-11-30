@@ -170,7 +170,9 @@ document.addEventListener("DOMContentLoaded", function () {
         if (!scope || !window.fetch) return;
         var nodes = slice(scope.querySelectorAll("[data-ze-stat]"));
         var bars = slice(scope.querySelectorAll("[data-ze-stat-width]"));
-        if (!nodes.length && !bars.length) return;
+        var conditional = slice(scope.querySelectorAll("[data-ze-stat-nonzero]"));
+        var report = scope.querySelector('[data-ze-stat-href="rfc.report_url"]');
+        if (!nodes.length && !bars.length && !conditional.length && !report) return;
         loadSiteFacts().then(function (facts) {
             if (!facts) return;
             nodes.forEach(function (node) {
@@ -178,12 +180,21 @@ document.addEventListener("DOMContentLoaded", function () {
                 var value = lookupFact(facts, key);
                 if (value !== null && value !== undefined) {
                     node.textContent = String(value);
-                    if (key === "rfc.not_walked_display" && String(value).trim() === "0") {
-                        var holder = node.closest(".rfc-stats > div");
-                        if (holder) holder.hidden = true;
-                    }
                 }
             });
+            conditional.forEach(function (node) {
+                var value = lookupFact(facts, node.getAttribute("data-ze-stat-nonzero"));
+                if (value === null || value === undefined) return;
+                node.hidden = String(value) === "0";
+                if (node.hidden) node.setAttribute("aria-hidden", "true");
+                else node.removeAttribute("aria-hidden");
+            });
+            if (report) {
+                var href = lookupFact(facts, "rfc.report_url");
+                if (typeof href === "string" && href.startsWith("quality/rfc-compliance/?rfc=")) {
+                    report.setAttribute("href", href);
+                }
+            }
             bars.forEach(function (bar) {
                 var value = lookupFact(facts, bar.getAttribute("data-ze-stat-width"));
                 if (value === null || value === undefined || String(value).trim() === "") return;

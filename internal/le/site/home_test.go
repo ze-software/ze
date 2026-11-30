@@ -92,6 +92,8 @@ func homeFixtureWeeks() []string {
 	return []string{"2026-08-17", "2026-08-10", "2026-08-03"}
 }
 
+const fixtureHomeRFCReport = "quality/rfc-compliance/?rfc=rfc4271,rfc7606#rfc-list"
+
 // publishedFactsSnapshot is data/site-facts.json as gh-pages 2fa8fa2ad
 // published it, cut to the numbers the proof strip shows.
 //
@@ -126,6 +128,16 @@ const publishedFactsSnapshot = `{
           "must_kept_display": "2,966", "implemented_display": "140",
           "inspected_display": "171", "not_walked_display": "31",
           "must_built_display": "2,000", "must_not_built_display": "966",
+          "not_walked": 31,
+          "report_url": "` + fixtureHomeRFCReport + `",
+          "bars": {
+            "ze-proven": {"display": "1,600", "built_width": 80, "all_width": 53.9447},
+            "os-verified": {"display": "9", "built_width": 0.45, "all_width": 0.3034},
+            "proof-pending": {"display": "200", "built_width": 10, "all_width": 6.7431},
+            "os-gap": {"display": "99", "built_width": 4.95, "all_width": 3.3378},
+            "exclusion-unchecked": {"display": "90", "built_width": 4.5, "all_width": 3.0344},
+            "not-assessed": {"display": "2", "built_width": 0.1, "all_width": 0.0674},
+            "not-built": {"display": "966", "built_width": 0, "all_width": 32.5691}},
           "proven_display": "1,609", "proven_percent": "54.2", "proven_built_percent": "80.5"},
   "tests": {"e2e_display": "1,700+", "fuzz_display": "78", "unit_display": "23,700+"}
 }`
@@ -358,11 +370,27 @@ func TestTheHomepageProofStripCarriesItsStatSpans(t *testing.T) {
 		markedFact("rfc.proven_display", "1,609"), markedFact("rfc.must_kept_display", "2,966"),
 		markedFact("rfc.proven_percent", "54.2"), markedFact("rfc.implemented_display", "140"),
 		markedFact("rfc.not_walked_display", "31"),
-		// The share over what Ze builds repeats the proven count beside its own
-		// denominator, and the first share names the not built rows it holds.
+		// Both shares give the proven count and denominator, and the history
+		// names the all-requirements percentage a second time.
+		markedFact("rfc.proven_percent", "54.2"),
 		markedFact("rfc.proven_display", "1,609"), markedFact("rfc.must_not_built_display", "966"),
 		markedFact("rfc.proven_built_percent", "80.5"), markedFact("rfc.must_built_display", "2,000"),
 	}
+	// A built category has a count inside each bar and one legend entry.
+	// The unbuilt category appears only in the second bar and its legend.
+	for segment, count := range map[string]string{
+		"ze-proven": "1,600", "os-verified": "9", "proof-pending": "200",
+		"os-gap": "99", "exclusion-unchecked": "90", "not-assessed": "2", "not-built": "966",
+	} {
+		copies := 3
+		if segment == "not-built" {
+			copies = 2
+		}
+		for range copies {
+			spans = append(spans, markedFact("rfc.bars."+segment+".display", count))
+		}
+	}
+
 	for key, count := range map[string]string{
 		"bgp": "144", "ospfv2": "36", "ospfv3": "20", "isis": "14", "bfd": "5", "bmp": "4",
 		"rpki": "3", "vrrp": "2", "dns": "2", "dhcpv4": "3", "dhcpv6": "2", "ldp": "3",
@@ -969,19 +997,19 @@ func readDemoJSON(t *testing.T, path string, value any) {
 	}
 }
 
-// TestTheHomepageRFCCardSaysWhatTheOldFigureCounted: the RFC card's
-// percentage changed population on 2026-10-31, from every MUST row of the
-// walked RFCs Ze implements to the MUST rows Ze and the OS owe, so the card
-// says what the earlier figure counted beside the new one
-// (spec-rfc-figures-sectioned-presentation AC-15; ai/rules/rfc-conformance.md:
-// a correction names what the earlier figure counted).
-//
-// Method: render the homepage fixture and read the card's visible text.
+// VALIDATES: the counting history states the earlier denominator and explains
+// why a passing test stopped being enough to count an RFC requirement as proven.
 func TestTheHomepageRFCCardSaysWhatTheOldFigureCounted(t *testing.T) {
 	page, _ := renderHomeFixture(t)
-	text := visibleText(page)
-	want := "Until 2026-10-31: all mandatory rows counted, including annotated rows; summary rows excluded."
-	if !strings.Contains(text, want) {
-		t.Errorf("the homepage RFC card does not say what the earlier figure counted: want %q", want)
+	panel := sliceBetween(t, page, `aria-labelledby="index4-rfc-title"`, `</article>`)
+	history := visibleText(sliceBetween(t, panel, `<summary>How the percentages have changed</summary>`, `</details>`))
+	for _, want := range []string{
+		"Until 31 October 2026, a requirement counted as proven if it had a passing test.",
+		"We now also check that the test fails when the behavior breaks.",
+		"The total covered all mandatory requirements, including annotated ones, and excluded summary rows.",
+	} {
+		if !strings.Contains(history, want) {
+			t.Errorf("the homepage RFC counting history lacks %q", want)
+		}
 	}
 }
