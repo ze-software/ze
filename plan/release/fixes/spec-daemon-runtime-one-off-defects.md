@@ -23,7 +23,7 @@ Set: this file is the umbrella of `spec-daemon-runtime-one-off-defects-<N>-<name
 **What producer re-verification at HEAD showed (2026-11-26).** Every acceptance criterion (AC-1 to AC-31) and all 46 owned journal rows were re-checked against HEAD source code and git history:
 
 - **Twenty-four of the 46 journal rows (plus AC-19, AC-20, and AC-21) are already fixed or superseded at HEAD:** looking glass PKI TLS and rotation (`b243c9221b`, `fc01140865`, `cc0de04ced`), `answerValue`, `responseToDispatchOutput`, and `pluginAnswerRows`/`CompleteRecordAnswer` (`cdb4156509`), `TxCoordinator.collectRollbackAcks` timeout drain (`47dc081099`), arm64 `crashdump_test.go` (`9c5f23cf0b`), web TLS rotation asymmetry (superseded by always-TLS `WebServer` and unconditional `setLGTransport` in `b243c9221b`), `show system` `command-count` (`14308f0dfe`), `ServerEndpoint.Listen` IPv6 bracketing (`d794af6e2a`), `defaultHTTPGet` body-owned cancel (`8e3f2e8e80`), `(*Root).IssueLeaf` live renewal via `ServingLeaf` in both `NewHubAcceptor` and `managedCertificate` (`8788a29f8b`), `handshakeAt` typed errors (`7889671486`), per-config-name storage pointers (`ba67a8b89c`), hub reload exposure guard (`81447e1c4c`, `0a836dce95`), hub `--plugin` test contract (`8be1928d2b`), crashlog fd 2 deadlock and systemd early-SIGHUP ignore (`9c3ff48f8a`, `f71ef11f1c`), `env.normalize` hyphens (`c268fa58d4`), raw `BlobStore` single-process contract reconciled with live storage flock (`ba67a8b89c`), `ze signal restart` systemd `RestartForceExitStatus` (`b93ff713b3`), `VPPManager.Run` doc comment (`83b7c9c3c9`), `TestRegisterDoctorCheckAcceptsForeignNamespace` (`130c8c54d7`), `TestBuildTag_VPP_AbsentIfaceBackendFailsClosed` (`78f1c4bdd4`), `attach-process-reload.ci` and `config-edit-ssh.ci` (`eae2825926`, `7684b590f6`), doctor listener fallback (`238bdb62e9`, `f4a0df7781`), `set debug module` trailing-word refusal (`90adb048ca`), and `capture-raw start` refusal (`238bdb62e9`).
-- **Twenty-two rows remain genuinely open across seven subsystem doors:** core logging, Loc-RIB metrics wiring, `textbuf` zero-value initialization, and `resolve.StoreDir` (Child 1), `TreeFromPluginMap` unordered multi-entry lists (Child 2), plugin dispatch error-path preservation, SDK recovered goroutines, plugin `Completable` Tab completion and dedicated completion RPC, and deletion of test-only `ipc.Authenticate` (Child 3), hub `ze.mcp.enabled` dormant settings under the 2026-11-26 "Ze always starts" guard, managed client `readLine` CR rule, SIGHUP queueing behind staged candidates and `-race` wakeup, and hub `ServesClient` data-RPC readiness (Child 4), MCP `tools/list` byte stability, readiness race, and seven `test/plugin` functional tests (Child 5), `provision` iPXE placeholder refusal (Child 6), and test mock `flag.ContinueOnError` crashlog flush (Child 7).
+- **The November 26 audit found twenty-two open rows across seven subsystem doors:** core logging, Loc-RIB metrics wiring, `textbuf` zero-value initialization, and `resolve.StoreDir` (Child 1), `TreeFromPluginMap` unordered multi-entry lists (Child 2), plugin dispatch error-path preservation, SDK recovered goroutines, plugin `Completable` Tab completion and dedicated completion RPC, and deletion of test-only `ipc.Authenticate` (Child 3), hub `ze.mcp.enabled` dormant settings under the 2026-11-26 "Ze always starts" guard, managed client `readLine` CR rule, SIGHUP queueing behind staged candidates and `-race` wakeup, and hub `ServesClient` data-RPC readiness (Child 4), MCP `tools/list` byte stability, readiness race, and seven `test/plugin` functional tests (Child 5), `provision` iPXE placeholder refusal (Child 6), and test mock `flag.ContinueOnError` crashlog flush (Child 7).
 
 **Goal.** Split the 22 remaining open rows into seven narrow, single-door child specs (`spec-daemon-runtime-one-off-defects-1` through `-7`), retire the 24 already-landed rows with exact file, symbol, and commit evidence, and keep zero code edits in this umbrella.
 
@@ -37,7 +37,7 @@ Set: this file is the umbrella of `spec-daemon-runtime-one-off-defects-<N>-<name
 | 4 | `plan/release/fixes/spec-daemon-runtime-one-off-defects-4-hub-runtime.md` | Honors dormant `mcp` block settings under `ze.mcp.enabled` gated by per-listener exposure checks without exiting `ze start`, stops stripping `\r` in `managed` `readLine`, queues SIGHUP behind `storage.ErrCandidateExists` and fixes the `-race` wakeup, and gates managed `ServesClient` data RPC readiness at boot | hub-engine | design |
 | 5 | `plan/release/fixes/spec-daemon-runtime-one-off-defects-5-api-surfaces.md` | Fixes MCP `tools/list` byte stability, wires an explicit MCP readiness signal for `mcp-header-mismatch-rejected.ci`, and repairs the seven `test/plugin` functional tests (keeping LG `.ci` tests in `test/plugin/`) | api-surfaces | design |
 | 6 | `plan/release/fixes/spec-daemon-runtime-one-off-defects-6-provision-ipxe.md` | Refuses to stage the 28-byte ASCII iPXE placeholders in `internal/plugins/provision/staging.go` with an actionable `opererr.Error` naming the placeholder file and fetch instructions | system-plugins | design |
-| 7 | `plan/release/fixes/spec-daemon-runtime-one-off-defects-7-mock-help-flush.md` | Switches the seven remaining mock servers under `internal/test/mock/` and `internal/test/cli/` from `flag.ExitOnError` to `flag.ContinueOnError` so `--help` flushes through `crashlog.Flush` | le-tooling | design |
+| 7 | Child 7, approved design `8bf2ae6d61` | Seven mock and eight CLI parsers now return through the stderr drain. `TestHarnessFlagHandlersReturn` verifies all fifteen, and `TestMockHelpAtProcessExit` verifies the native PeeringDB output. | le-tooling | implemented and verified |
 
 Every child also names `ai/doors/system.md`. No child edits a file another child edits; they can be implemented in any order.
 
@@ -66,7 +66,7 @@ All 46 original rows of `## Owned journal rows` re-verified against HEAD on 2026
 | 17 | `lifetime-ends-before-its-last-reader` | 2026-10-11 | `defaultHTTPGet` | Retired (already fixed at HEAD: `8e3f2e8e80`) | fixed |
 | 18 | `material-expires-with-no-renewal-path` | 2026-09-03 | `(*Root).IssueLeaf` | Retired (already fixed at HEAD: `8788a29f8b`) | open |
 | 19 | `nil-nil-return` | 2026-09-08 | `handshakeAt` | Retired (already fixed at HEAD: `7889671486`) | open |
-| 20 | `output-lost-to-an-exit-past-the-flush` | 2026-09-06 | `ze-test <mock>` help | Child 7 | open |
+| 20 | `output-lost-to-an-exit-past-the-flush` | 2026-09-06 | `ze-test <mock>` help | Child 7 | fixed |
 | 21 | `output-not-byte-stable` | 2026-08-10 | mcp tools list | Child 5 | open |
 | 22 | `placeholder-shipped-as-the-real-artifact` | 2026-08-28 | `tools/ipxe-binaries/ipxe.efi` | Child 6 | open |
 | 23 | `pointer-shared-across-the-names-it-indexes` | 2026-09-02 | storage active pointer | Retired (already fixed at HEAD: `ba67a8b89c`) | open |
@@ -221,7 +221,7 @@ No wire format, RPC payload, event schema, or external protocol changes in this 
 - `plan/release/fixes/spec-daemon-runtime-one-off-defects-4-hub-runtime.md`
 - `plan/release/fixes/spec-daemon-runtime-one-off-defects-5-api-surfaces.md`
 - `plan/release/fixes/spec-daemon-runtime-one-off-defects-6-provision-ipxe.md`
-- `plan/release/fixes/spec-daemon-runtime-one-off-defects-7-mock-help-flush.md`
+- Child 7’s design is preserved at `8bf2ae6d61`. Its measured stderr baseline is recorded in `docs/architecture/testing/runner-architecture.md`, under Facts.
 
 ### Integration Checklist
 - [ ] All seven child specs implemented and closed in any order
@@ -314,14 +314,13 @@ Held here solely until umbrella closure flips their `plan/journal/` markers from
 
 ## Work Not Done
 
-All remaining implementation work is carried by the seven child specs:
+Children 1 through 6 carry the remaining implementation work:
 - `plan/release/fixes/spec-daemon-runtime-one-off-defects-1-core.md`
 - `plan/release/fixes/spec-daemon-runtime-one-off-defects-2-config-plugin-map.md`
 - `plan/release/fixes/spec-daemon-runtime-one-off-defects-3-plugin-infra.md`
 - `plan/release/fixes/spec-daemon-runtime-one-off-defects-4-hub-runtime.md`
 - `plan/release/fixes/spec-daemon-runtime-one-off-defects-5-api-surfaces.md`
 - `plan/release/fixes/spec-daemon-runtime-one-off-defects-6-provision-ipxe.md`
-- `plan/release/fixes/spec-daemon-runtime-one-off-defects-7-mock-help-flush.md`
 
 ## Review Gate
 

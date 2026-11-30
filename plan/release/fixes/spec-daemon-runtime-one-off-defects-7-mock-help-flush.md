@@ -222,17 +222,163 @@ Approve preserving complete usage and diagnostics for these fifteen parsers, the
 |---|---|---|
 | `output-lost-to-an-exit-past-the-flush` | 2026-09-06 | Test mock and harness command help |
 
+## Checklist
+
+- [x] Deterministic baseline fails and the repaired handlers pass.
+- [x] Complete output observed through the native command.
+- [x] Named source guards and scoped package tests pass.
+
+---
+
+## Implementation Summary
+
+### What Was Implemented
+
+Seven mock servers and eight development CLI parsers now use `flag.ContinueOnError`. Each passes its existing flag set and original arguments to `commandflag.Parse`. A reported help result returns 0. A reported option error returns 2 after the flag library prints the diagnostic and usage. Public handlers keep their existing behavior for other errors. Main drains its stderr relay when the handler returns.
+
+### Bugs Found/Fixed
+
+The flag package could exit the process before the caller drained stderr. In twelve baseline PeeringDB help invocations, seven exited 0 with empty stderr. All fifteen original handlers also failed to leave a witness after the call. That witness makes normal return testable even on a run in which the relay happens to finish first.
+
+### Documentation Updates
+
+The runner architecture records the pre-repair native measurements and the fifteen affected parsers. The DNS mock comment describes its own return behavior and its siblings. Syntax and command registration still agree with the functional-test guide. The original 2026-09-06 journal row now names the handler and native regressions. Four references in the daemon umbrella and its first child now point readers to the durable evidence.
+
+### Deviations from Plan
+
+A small `internal/test/commandflag` package supplies the shared parse result. The two-tree source guard is in `help_flag_guard_test.go`, separate from the handler subprocess tests. Two existing peer parser test files now assert the returned integer status.
+
+## Mistake Log
+
+| Kind | What happened | What was true instead | How discovered | Action |
+|------|---------------|-----------------------|----------------|--------|
+| none | | | | |
+
+## Implementation Audit
+
+### Requirements from Task
+
+| Requirement | Status | Location | Notes |
+|-------------|--------|----------|-------|
+| Return help and parse failures through all fifteen public commands | Done | commandflag.Parse and ReportedError.ExitCode | The receiving handler exits before starting a listener or suite. |
+| Preserve exact help and diagnostic delivery | Done | cmd/ze/main.go, main and flushCrashlog | The registered PeeringDB command reaches the existing drain. |
+| Preserve valid inputs, special help and ordinary failures | Done | CLI handler tests and the eight mock packages, including DNS | The peer TTL refusal returns 1. VPP positional help returns 0. Existing DNS tests retain its distinct status. |
+
+### Acceptance Criteria
+
+| AC ID | Status | Demonstrated By | Notes |
+|-------|--------|-----------------|-------|
+| AC-1 | Done | TestHarnessFlagHandlersReturn | Each of fifteen independent children checked leading help, parser help after a valid typed flag, an unknown flag and a malformed value. The parent requires the witness written after the public calls. |
+| AC-2 | Done | TestMocksAvoidFlagExitOnError, TestCLISubcommandsAvoidFlagExitOnError and TestFlagExitReferences | Recursive syntax scans require a nonempty production tree. Type information identifies the standard flag constant under named and dot imports, including a typed map key. |
+| AC-3 | Done | TestMockHelpAtProcessExit | The native registered helper returned 0 and 2. It wrote empty stdout in both cases. The refusal was exactly one diagnostic followed by the full observed help including its final newline. |
+
+### Tests from TDD Plan
+
+| Test | Status | Location | Notes |
+|------|--------|----------|-------|
+| TestHarnessFlagHandlersReturn | Done | internal/test/cli/help_flush_test.go | The missing post-return marker made the original process-exiting handlers fail. |
+| TestMocksAvoidFlagExitOnError and TestCLISubcommandsAvoidFlagExitOnError | Done | internal/test/cli/help_flag_guard_test.go | Original violations named all seven mock and eight CLI locations. TestFlagExitReferences checks the positive and negative bindings. |
+| TestMockHelpAtProcessExit | Done | cmd/ze/mock_help_output_test.go | Uses the existing buildPersonality and invokePersonality paths and independent stdout and stderr pipes. |
+
+### Files from Plan
+
+| File | Status | Notes |
+|------|--------|-------|
+| `internal/test/mock/peeringdb/peeringdb.go:53` | Done | Run returns the reported status before loading or serving. |
+| `internal/test/mock/radius/radius.go:85` | Done | Run returns the reported status before loading or serving. |
+| `internal/test/mock/irr/irr.go:83` | Done | Run returns the reported status before loading or serving. |
+| `internal/test/mock/rpki/rpki.go:75` | Done | Run returns the reported status before loading or serving. |
+| `internal/test/mock/cymru/cymru.go:40` | Done | Run returns the reported status before loading or serving. |
+| `internal/test/mock/rtr/rtr.go:154` | Done | Run returns the reported status before loading or serving. |
+| `internal/test/mock/tacacs/tacacs.go:84` | Done | Run returns the reported status before loading or serving. |
+| `internal/test/cli/cmd_syslog.go:25` | Done | The public handler preserves the parser result at its command boundary. |
+| `internal/test/cli/cmd_l2tp_scale.go:68` | Done | The public handler preserves the parser result at its command boundary. |
+| `internal/test/cli/cmd_editor.go:90` | Done | The public handler preserves the parser result at its command boundary. |
+| `internal/test/cli/cmd_web.go:120` | Done | The public handler preserves the parser result at its command boundary. |
+| `internal/test/cli/cmd_bgp.go:634` | Done | The public handler preserves the parser result at its command boundary. |
+| `internal/test/cli/cmd_exabgp.go:336` | Done | The public handler preserves the parser result at its command boundary. |
+| `internal/test/cli/cmd_peer.go:132` | Done | The public handler preserves the parser result at its command boundary. |
+| `internal/test/cli/cmd_vpp.go:174` | Done | The public handler preserves the parser result at its command boundary. |
+| `internal/test/mock/dns/dns.go:80` | Done | The source comment describes the repaired siblings. DNS keeps its original help and error codes. |
+| `docs/architecture/testing/runner-architecture.md:15` | Done | The harness facts identify the pre-repair census and observed native outcomes. |
+| `internal/test/cli/help_flush_test.go:33` | Done | All fifteen integer handlers have a post-return witness. |
+| `cmd/ze/mock_help_output_test.go:12` | Done | Freshly built le, registered helper and both process streams. |
+
+### Audit Summary
+
+The audit covers three acceptance criteria, three planned regression groups and all seventeen declared files to modify and two files to create. Additional files isolate the common flag result and source guard. No acceptance criterion transferred to a sibling.
+
+## Goal Validation (BLOCKING)
+
+| Goal (from Task) | Evidence Type | Concrete Evidence |
+|------------------|---------------|-------------------|
+| Help and malformed options return through the command owner | Direct public handler call in a child process | All fifteen original constructors were reported. The repaired cases produce a witness only after checking the statuses, diagnostic and usage. The tests also exercise peer TTL validation and VPP positional help. |
+| A complete usage page reaches the process stream | Fresh working-source le binary | The native PeeringDB help contains its usage header, declared body text and last option. The unknown-flag response equals its one-line diagnostic concatenated with that full help. The original binary sometimes produced no help at all. |
+
+The session evidence under `tmp/session/2026-11-27-223303/scratch` includes `help2-baseline-regressions.log` (original failures) and `help2-full-scope.log` (all nine CLI and mock packages passed). The final run on e696e05af2 passed the native command tests in 52.755 s and the CLI tests in 18.933 s (job-unit-pkg-88edd524.log). The baseline's byte counts are observations.
+
 ## Work Not Done
 
-Sibling daemon defects remain with their existing children of `plan/release/fixes/spec-daemon-runtime-one-off-defects.md`.
+| What was not done | Why | The spec that now owns it |
+|-------------------|-----|---------------------------|
+| This child fixes the 2026-09-06 help row. | The umbrella assigns its other independent defects to existing children. | plan/release/fixes/spec-daemon-runtime-one-off-defects.md |
 
 ## Review Gate
 
-- [ ] Independent code and spec review.
-- [ ] Owned journal row marked fixed with evidence.
+| Field | Value |
+|-------|-------|
+| Artifact | tmp/review/daemon-runtime-one-off-defects-7-mock-help-flush-fa2c3a81-8a07-4c39-9832-7480e28ed4a1.md |
+| `./le spec review check` | CLEAN. All 22 source and test files matched the reviewed hashes. The committed blobs and modes independently matched e696e05af2. |
+| Rounds | 2. The final independent pass checked both corrected regression oracles and all fifteen public flag paths. |
+| Reviewer lenses used | Handler returns and status translation, subprocess output, standard library name resolution, startup side effects and test isolation. |
 
-## Checklist
+### Findings fixed
 
-- [ ] Deterministic baseline fails and the repaired handlers pass.
-- [ ] Complete output observed through the native command.
-- [ ] Named source guards and scoped package tests pass.
+| # | Severity | Finding | Location | Fix |
+|---|----------|---------|----------|-----|
+| 1 | ISSUE | A dot-imported flag policy used as a map key could escape a syntax-only check. | flagExitReferences | The guard resolves uses through Go type information. Its fixtures include both literal and named map types, an unrelated import named flag, shadowed names, a struct key and an inactive tagged file. |
+| 2 | ISSUE | Checking the beginning and end of a usage page could accept two identical pages. | checkFlagHandler and TestMockHelpAtProcessExit | Both tests also count the complete usage header and require exactly one. The refusal must equal one diagnostic followed by that same usage. |
+
+## Pre-Commit Verification
+
+### Files Exist (ls)
+
+| File | Exists | Evidence |
+|------|--------|----------|
+| `internal/test/commandflag/parse.go` | Yes | `internal/test/commandflag/parse.go` |
+| `cmd/ze/mock_help_output_test.go` | Yes | `cmd/ze/mock_help_output_test.go` |
+| `internal/test/cli/help_flush_test.go` | Yes | `internal/test/cli/help_flush_test.go` |
+| `internal/test/cli/help_flag_guard_test.go` | Yes | `internal/test/cli/help_flag_guard_test.go` |
+
+### AC Verified (grep/test)
+
+| AC ID | Claim | Fresh Evidence |
+|-------|-------|----------------|
+| AC-1 | Help returns 0 and malformed input returns 2 before work starts. | Seven mock Run functions and eight CLI parsers call commandflag.Parse and return on its error. TestHarnessFlagHandlersReturn compares the entire invalid-flag output with the successful usage. |
+| AC-2 | A source reference to the standard library exit policy fails the two-tree guard. | The original source scan printed fifteen file and line locations. TestFlagExitReferences checks named, aliased and dot imports, shadowed names and an inactive tagged file. |
+| AC-3 | PeeringDB help and the refusal survive the real stderr relay. | TestMockHelpAtProcessExit uses buildPersonality and executes the resulting le binary. It compares stdout, both exit codes and stderr through the final option line. |
+
+### Wiring Verified (end-to-end)
+
+| Entry Point | .ci File | Verified |
+|-------------|----------|----------|
+| Registered le mock peeringdb | cmd/ze/mock_help_output_test.go | The Go process test builds the le personality, invokes the real dispatcher and captures its streams. |
+| All fifteen development command handlers | internal/test/cli/help_flush_test.go | Each child calls the public integer handler. TestHarnessFlagHandlersReturn only marks completion after checkFlagHandler returns. |
+
+### Assumptions Resolved
+
+| ID | Final Status | Evidence |
+|----|--------------|----------|
+| A-1 | confirmed | The original syntax scan found seven mock and eight CLI references. The source guard checks both trees recursively and the named positive detector controls remain. |
+| A-2 | confirmed | cmd/ze/main.go calls flushCrashlog after dispatch and before os.Exit. The fresh executable delivered help and the full refusal from the registered command. |
+
+### Documentation Verified
+
+| Documentation claim or category | Source evidence | Verified |
+|---------------------------------|-----------------|----------|
+| Existing relay owns normal exit | cmd/ze/main.go main and cmd/ze/dispatch.go flushCrashlog | The native process test reaches this boundary and the runner architecture lists it under Facts. |
+| Existing DNS contract | internal/test/mock/dns/dns.go Run | TestHelpPrintsTheZone checks help at 0. TestDelayFlagRefusals and TestDropFirstAndAddressFlagRefusals check invalid flag values at 1 before the stub starts. The DNS package passed in the nine-package run. |
+| Existing functional commands and registration | internal/le/test/harnesstool and the command-specific handlers | Flag sets retain their names, options and normal actions. Examples in docs/functional-tests.md still use the documented syntax. |
+| Journal and sibling citations | The September 6 row in plan/journal/output-lost-to-an-exit-past-the-flush.md, the daemon umbrella and its first child | The row records the original truncated output and names both regressions. No other tracked file still cites this spec’s path. |
+| Repository and documentation checks | help2-close-repo.log, help2-close-weakened.log and help2-close-docs.log | The repository findings and twelve weakened-test reports are on other paths. The documentation check reports existing generated wiki and website command catalog drift. |
+| Scoped lint | help2-scoped-lint.log | The sole distinct broad lint finding concerns an existing byte comparison in cmd/ze/ze_core_start_bootstrap_test.go:667. No changed line drew a finding. |
