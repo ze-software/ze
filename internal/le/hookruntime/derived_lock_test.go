@@ -121,7 +121,7 @@ func TestAnInvalidationDuringARebuildNeverRefusesTheReader(t *testing.T) {
 	const command = "grep -rn one family/members"
 
 	read := make(chan *verdict, 1)
-	go func() { read <- materializeNamed(root, command, artifacts, time.Minute) }()
+	go func() { read <- materializeNamed(root, command, parseCommandLine(command), artifacts, time.Minute) }()
 	select {
 	case <-paused:
 	case answer := <-read:
@@ -154,7 +154,7 @@ func TestAnInvalidationDuringARebuildNeverRefusesTheReader(t *testing.T) {
 
 	// The edit removed what the paused rebuild wrote, so the next reader
 	// builds it again, and the artifact ends whole.
-	if answer := materializeNamed(root, command, artifacts, time.Minute); answer != nil {
+	if answer := materializeNamed(root, command, parseCommandLine(command), artifacts, time.Minute); answer != nil {
 		t.Errorf("the next reader was refused: %d %s", answer.code, answer.message)
 	}
 	whole, err := artifact.Whole(root)
@@ -192,7 +192,7 @@ func TestALockHeldPastTheHookWaitIsReportedNotSilent(t *testing.T) {
 	artifacts := []derived.Artifact{artifact}
 	holdDerivedLock(t, root)
 
-	answer := materializeNamed(root, "grep -rn one family/members", artifacts, 0)
+	answer := materializeNamed(root, "grep -rn one family/members", parseCommandLine("grep -rn one family/members"), artifacts, 0)
 	if answer == nil {
 		t.Fatal("the reader was allowed while another session held the lock past the wait")
 	}

@@ -132,13 +132,23 @@ a lock another session still holds at that bound refuses the command with
 <!-- source: internal/le/hookruntime/bash.go -- materializeRefusal -->
 
 **Which searches rebuild, and which do not.** The read hook rebuilds when the
-command text holds the index's own path, or a directory that contains it with
-its trailing slash. `grep -n X ai/PACKAGE-MAP.md` and `grep -rn X ai/` both
-rebuild. A search that names neither does not: `rg ResolveBGPTree`,
-`grep -rn foo .`, `grep -rn X ai` without the slash, and any `./le` action that
-reads an index from inside its own process. After an edit removed the index, one
-of those reads a tree without it and answers no match.
-<!-- source: internal/le/hookruntime/bash.go -- commandNamesArtifact -->
+command text holds the index's own path, or when a whole word of the parsed
+line is a directory that contains it written as a path, with a slash in the
+word, or a glob that reaches it. `grep -n X ai/PACKAGE-MAP.md`,
+`grep -rn X ai/`, `grep -rn X plan/release`, `grep -rn X plan/rel*` and
+`cat plan/*/roadmap.md` rebuild. A script handed to a shell is read by its
+text, so `bash -c 'grep -rn X ai/'` and a here-document fed to `bash` that
+names `ai/` rebuild too. A path beside the index under the same directory does
+not: `wc -c plan/templates/TEMPLATE.md` and `sed -n 1,5p ai/rules/CORE.md`
+name no index, and neither does a here-document body a reader receives that
+mentions `plan/`. A search that names neither does not either:
+`rg ResolveBGPTree`, `grep -rn foo .`, `grep -rn X ai` as a bare segment,
+`cd ai && grep -rn X .`, a script piped into a shell
+(`echo 'grep -rn X ai/' | bash`), and any `./le` action that reads an index
+from inside its own process. After an edit removed the index, one of those
+reads a tree without it and answers no match. A line that does not parse is
+read by its text, so any `ai/` in it rebuilds.
+<!-- source: internal/le/hookruntime/derivednames.go -- commandNamesArtifact, pathNamesArtifact -->
 
 Name the path when the answer matters. `grep -n X ai/PACKAGE-MAP.md` is the form
 that always reads a current index.

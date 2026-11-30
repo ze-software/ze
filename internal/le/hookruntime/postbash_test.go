@@ -107,6 +107,31 @@ func TestPostBashGofmtSaysWhenItCouldNotListTheTree(t *testing.T) {
 	}
 }
 
+// VALIDATES: after a read-only line the check returns before its git status,
+// so a tree git cannot list is not reported after a read, while the same tree
+// after a writer is.
+// PREVENTS: the "could not be listed: signal: killed" warning after a plain
+// grep, which came from a git status over every untracked file of the shared
+// checkout outrunning postBashBudget for a command that could change nothing.
+func TestPostBashGofmtRunsNoStatusAfterARead(t *testing.T) {
+	root := t.TempDir() // no repository: a git status here fails
+	writeHookFixture(t, root, "pkg/bad.go", unformattedGo)
+
+	for _, command := range []string{
+		"grep -rn misaligned pkg/",
+		"cat pkg/bad.go | wc -l",
+		"ls pkg 2>&1 | head -30",
+	} {
+		if code, message := probeBashCommand(t, root, command); code != 0 || message != "" {
+			t.Errorf("%q: a read-only line ran the status (code %d):\n%s", command, code, message)
+		}
+	}
+	code, message := probeBashCommand(t, root, "sed -i s/a/b/ pkg/bad.go")
+	if code != 2 || !strings.Contains(message, "did NOT check") {
+		t.Errorf("a writer over an unlistable tree was not reported as unchecked (code %d):\n%s", code, message)
+	}
+}
+
 // VALIDATES: an unformatted file the command does not name is said at code 0,
 // and one it names through a parent directory blocks.
 // PREVENTS: every session blocked after every command, with another session's
@@ -221,6 +246,22 @@ func TestPostBashGofmtNamesAFileOnlyThroughAWholeWord(t *testing.T) {
 		{"a redirection through a parent directory", theirs, "cd internal/le && cat > ../le/test/x.go <<'EOF'\npackage sample\nEOF", true},
 		{"a glob with a bracket expression", theirs, "sed -i s/a/b/ internal/le/test/[xy].go", true},
 	}
+	// The rows whose line is read-only: every command a reader, no redirection
+	// that may write a Go file of the checkout.
+	readOnlyRows := map[string]bool{
+		"a reader searching for the word":              true,
+		"a reader over the directory":                  true,
+		"a reader over the file":                       true,
+		"a reader after a cd":                          true,
+		"a reader reading the file as its input":       true,
+		"a reader that discards its errors":            true,
+		"a reader that joins its outputs":              true,
+		"a reader that closes a descriptor":            true,
+		"a reader writing outside the checkout":        true,
+		"a reader writing a text file in the checkout": true,
+		"a reader writing its errors in the checkout":  true,
+		"an empty command":                             true,
+	}
 	for _, test := range cases {
 		t.Run(test.name, func(t *testing.T) {
 			root := gitFixture(t)
@@ -235,6 +276,15 @@ func TestPostBashGofmtNamesAFileOnlyThroughAWholeWord(t *testing.T) {
 			}
 			if code != 0 {
 				t.Fatalf("%q blocked for %s, which it does not name (code %d):\n%s", test.command, test.file, code, message)
+			}
+			if readOnlyRows[test.name] {
+				// A read-only line cannot have changed a file, so the check
+				// returns before its git status and says nothing
+				// (TestPostBashGofmtRunsNoStatusAfterARead).
+				if message != "" {
+					t.Errorf("%q is read-only, want no verdict at all:\n%s", test.command, message)
+				}
+				return
 			}
 			if !strings.Contains(message, "1 unformatted Go file(s)") || strings.Contains(message, test.file) {
 				t.Errorf("the unnamed file is not counted, or is named into the agent's view:\n%s", message)

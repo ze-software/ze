@@ -1032,7 +1032,7 @@ func preMaterializeDerived(ctx context) *verdict {
 	if command == "" {
 		return nil
 	}
-	return materializeNamed(ctx.root, command, derived.All(), materializeLockWait)
+	return materializeNamed(ctx.root, command, ctx.commandParse(), derived.All(), materializeLockWait)
 }
 
 // The harness kills a hook at the timeout `.claude/settings.json` gives its
@@ -1057,10 +1057,11 @@ const (
 
 // materializeNamed is preMaterializeDerived over a given set of artifacts and
 // lock wait, so a test can drive the decision over an artifact whose rebuild
-// it controls and over a lock it holds.
-func materializeNamed(root, command string, artifacts []derived.Artifact, wait time.Duration) *verdict {
+// it controls and over a lock it holds. parse is the call's one parse of
+// command (context.commandParse), which every check of the call reads.
+func materializeNamed(root, command string, parse commandParse, artifacts []derived.Artifact, wait time.Duration) *verdict {
 	for _, artifact := range artifacts {
-		if !commandNamesArtifact(command, artifact.Path) {
+		if !commandNamesArtifact(command, parse, root, artifact.Path) {
 			continue
 		}
 		// A tree that does not hold the artifact's DIRECTORY does not hold the
@@ -1415,41 +1416,6 @@ func plainPrintOperands(words []string) ([]string, bool) {
 		}
 	}
 	return operands, true
-}
-
-// commandNamesArtifact reports whether the command text reaches the artifact,
-// by its own path or by a directory that holds it with a trailing slash.
-//
-// The directory half is what a recursive search needs. `grep -rn X ai/` names
-// every artifact under ai/ without spelling one, so matching the full path
-// alone let that command walk a directory the artifacts were missing from and
-// answer "no match" for a tree the author could not see.
-//
-// WHAT THIS DOES NOT CATCH, stated because a reader will meet it. A search that
-// names neither the path nor a slashed directory holding it is not matched, and
-// after an edit removed the artifact such a search reads a tree without it:
-//
-//	rg ResolveBGPTree                 -- names no path at all
-//	grep -rn foo .                    -- names the checkout, not the directory
-//	grep -rn X ai                     -- the same files, without the slash
-//	./le <action>                     -- reads an artifact inside its own process
-//
-// Widening it to catch them has no bound: every search over the checkout would
-// pay a rebuild, and the bare segment `ai` is two letters that appear inside
-// ordinary words. The trailing slash is how a directory is written when it is
-// MEANT as a path, and that is where the line is drawn.
-// docs/contributing/navigating-the-code.md tells the reader to name the path
-// when the answer matters.
-func commandNamesArtifact(command, path string) bool {
-	if strings.Contains(command, path) {
-		return true
-	}
-	for directory := pathDirectory(path); directory != ""; directory = pathDirectory(directory) {
-		if strings.Contains(command, directory+"/") {
-			return true
-		}
-	}
-	return false
 }
 
 // pathDirectory answers the parent of a slash-separated repository path, and ""

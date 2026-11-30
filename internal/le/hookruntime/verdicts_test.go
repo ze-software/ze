@@ -621,8 +621,8 @@ func TestReaderLineRowWaivesOnlyTheChecksAReaderLineLifts(t *testing.T) {
 // identity exemption, the lifts of the raw-job, lossy-pipe, /tmp and scratch
 // guards, the build guard's reader+build line, the subagent heavy-work
 // check, which opens with the same exemption, and the owner-record guard,
-// whose ownerRecordAdmit is readerAdmit plus a literal `./le commit create`,
-// so `cat` of a record passes and a write does not), and every other
+// whose ownerRecordAdmission is readerAdmit plus `./le commit create` and a
+// plain le call, so `cat` of a record passes and a write does not), and every other
 // pretool-bash check is not: the git guards, bashGovernedWrite and
 // bashPollLoop, which the spec says never lift, the test-deletion guard,
 // which judges each simple command by what it deletes and never asks whether

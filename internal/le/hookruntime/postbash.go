@@ -50,7 +50,25 @@ const postBashBudget = 5 * time.Second
 // named every file under internal/. A command that does not parse names
 // nothing, because the check cannot answer for it, and the code-0 line then
 // says the command was not read instead of claiming it names no file.
+//
+// A read-only line (commandNamedPaths) cannot have changed a Go file, so the
+// check returns before its `git status`: with every untracked file of a shared
+// checkout to list, that status outran postBashBudget on a busy machine and
+// was killed after a plain grep, which then reported "could not be listed".
+// The code-0 count of other sessions' files is said after a command that may
+// write, never after a read.
 func postBashGofmt(ctx context) *verdict {
+	parse := ctx.commandParse()
+	unread := commandUnread(stringInput(ctx.input, "command"), parse)
+	var namedPaths []namedPath
+	if unread == "" {
+		named, readOnly := commandNamedPaths(parse.file, ctx.root)
+		if readOnly {
+			return nil
+		}
+		namedPaths = named
+	}
+
 	timeout, cancel := stdcontext.WithTimeout(stdcontext.Background(), postBashBudget)
 	defer cancel()
 
@@ -70,12 +88,6 @@ func postBashGofmt(ctx context) *verdict {
 	var stderr bytes.Buffer
 	command.Stderr = &stderr
 	output, err := command.Output()
-	parse := ctx.commandParse()
-	unread := commandUnread(stringInput(ctx.input, "command"), parse)
-	var namedPaths []namedPath
-	if unread == "" {
-		namedPaths = commandNamedPaths(parse.file, ctx.root)
-	}
 	named := make([]string, 0, 4)
 	unnamed := 0
 	for file := range strings.FieldsSeq(string(output)) {
@@ -203,8 +215,9 @@ func commandNames(named []namedPath, file string) bool {
 // parse.
 //
 // On a line that is not read-only, a word inside `${x:-word}`, `(( ))`,
-// `[[ ]]` or a case pattern is a candidate like any other.
-func commandNamedPaths(file *syntax.File, root string) []namedPath {
+// `[[ ]]` or a case pattern is a candidate like any other. The second answer
+// reports a read-only line, which postBashGofmt does not check at all.
+func commandNamedPaths(file *syntax.File, root string) ([]namedPath, bool) {
 	var words []namedPath
 	readOnly := true
 	syntax.Walk(file, func(node syntax.Node) bool {
@@ -225,9 +238,9 @@ func commandNamedPaths(file *syntax.File, root string) []namedPath {
 		return true
 	})
 	if readOnly {
-		return nil
+		return nil, true
 	}
-	return words
+	return words, false
 }
 
 // redirectWritesGo reports whether a redirection may write a Go file of the

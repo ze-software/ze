@@ -310,6 +310,21 @@ func CarrierLine(words []string) bool {
 	return false
 }
 
+// ForwardingLine reports whether a typed le line, read as dispatch resolves
+// it (launcher words such as `--name` dropped), reaches an area that forwards
+// its words to another program (RegisterForwarding). A guard that must not
+// admit a line whose le action runs a program it is handed asks it beside
+// CarriedArgv, so neither reimplements le's grammar. It answers false where
+// resolveLine reaches no handler, and words and the registry are bound as
+// HeavyLine binds them.
+func ForwardingLine(words []string) bool {
+	line, runs := resolveLine(words)
+	if !runs {
+		return false
+	}
+	return Forwards(line.area)
+}
+
 // CarriedArgv answers where, in words, the words typed after `le`, the
 // program a carrier line runs lies: from start to before end. A carrier area
 // (RegisterCarrier) runs every word after its name. An action row that

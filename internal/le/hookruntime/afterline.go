@@ -52,10 +52,17 @@ var identitySetOptions = map[string]bool{"pipefail": true, "errexit": true, "nou
 // starts, run code the line does not show: BASH_ENV and ENV name a script a
 // non-interactive shell sources, SHELLOPTS and BASHOPTS set options every
 // child bash starts with, PROMPT_COMMAND runs before each prompt, and a
-// BASH_FUNC_ name exports a function. `BASH_ENV=./x.sh ./le x` runs the
-// script inside the launcher before le starts.
+// BASH_FUNC_ name exports a function, and PS0 to PS4 are prompt strings bash
+// expands in this shell (PS4 before each command `set -x` traces), arithmetic
+// included. `BASH_ENV=./x.sh ./le x` runs the script inside the launcher
+// before le starts.
 func startupVariable(name string) bool {
 	if oneOf(name, "BASH_ENV", "ENV", "SHELLOPTS", "BASHOPTS", "PROMPT_COMMAND") {
+		return true
+	}
+	if oneOf(name, "PS0", "PS1", "PS2", "PS3", "PS4") {
+		// A prompt string is expanded, arithmetic and substitutions included,
+		// in this shell: PS4 at every command `set -x` traces.
 		return true
 	}
 	return strings.HasPrefix(name, "BASH_FUNC_")
@@ -191,10 +198,16 @@ func (walk *identityWalk) wordsChange(statement *syntax.Stmt) bool {
 
 // paramExpansionAssigns reports whether a parameter expansion can assign a
 // variable: an index or a slice, evaluated as arithmetic, or an assigning
-// default.
+// default, or an `@` operator, whose `P` expands a prompt string. An index typed as one literal number, `@` or `*`
+// (`${PIPESTATUS[0]}`, `${a[@]}`) holds no name and no command, so bash's
+// arithmetic over it assigns nothing (literalIndex), and the slice and the
+// operator after it are still judged: `${x[0]:${p}AGENT_ID=7}` assigns
+// through its slice.
 func paramExpansionAssigns(expansion *syntax.ParamExp) bool {
 	if expansion.Index != nil {
-		return true
+		if !literalIndex(expansion.Index) {
+			return true
+		}
 	}
 	if expansion.Slice != nil {
 		return true
@@ -205,7 +218,33 @@ func paramExpansionAssigns(expansion *syntax.ParamExp) bool {
 	if expansion.Exp.Op == syntax.AssignUnset {
 		return true
 	}
+	if expansion.Exp.Op == syntax.OtherParamOps {
+		// `${v@P}` expands v as a prompt string, which runs the arithmetic
+		// and substitutions its value holds in this shell.
+		return true
+	}
 	return expansion.Exp.Op == syntax.AssignUnsetOrNull
+}
+
+// literalIndex reports whether an array index is one literal word of decimal
+// digits, or `@` or `*`: an index with no variable, no expansion and no
+// operator, which bash reads without assigning anything.
+func literalIndex(index syntax.ArithmExpr) bool {
+	word, ok := index.(*syntax.Word)
+	if !ok {
+		return false
+	}
+	literal := word.Lit()
+	if literal == "@" {
+		return true
+	}
+	if literal == "*" {
+		return true
+	}
+	if literal == "" {
+		return false
+	}
+	return strings.Trim(literal, "0123456789") == ""
 }
 
 // readerMentions counts the identity variables' names in what an admitted
@@ -281,12 +320,19 @@ func (walk *identityWalk) command(statement *syntax.Stmt) bool {
 		return walk.statement(command.Stmt)
 	case *syntax.TestClause:
 		return false
+	case *syntax.FuncDecl:
+		// A definition runs nothing: what runs is its body, at each call, and
+		// a call's arguments reach the body only through an expansion
+		// ("$@", $1), which this walk refuses wherever it stands as a command
+		// word or an assignment. So the body is judged once, as if it ran
+		// here, and `f() { export ZE_AGENT_ID=x; }` is refused by its export.
+		return walk.statement(command.Body)
 	default:
 		// A declaration (export, declare, typeset, readonly, local,
-		// nameref) is refused whatever it names. A function definition, an
-		// arithmetic command, `let` and a coprocess can each assign a
-		// variable whose name a value builds (`(( $n = 1 ))`), so they are
-		// refused too, and so is every kind this walk does not list.
+		// nameref) is refused whatever it names. An arithmetic command,
+		// `let` and a coprocess can each assign a variable whose name a
+		// value builds (`(( $n = 1 ))`), so they are refused too, and so is
+		// every kind this walk does not list.
 		return true
 	}
 }
@@ -439,7 +485,7 @@ func commandWordAt(words []wordValue) (int, bool) {
 // toolChangesEnvironment judges the command word past the wrappers, by its
 // base name: an environment tool is refused, `set` passes with only the
 // options that change no variable (AC-31), and `printf` is refused with
-// `-v`, which assigns the variable it names. read, mapfile, readarray,
+// `-v`, which assigns the variable it names, and `wait` with `-p`. read, mapfile, readarray,
 // getopts, trap and enable are refused too: each assigns a variable whose
 // name a value can build, runs a string later in this shell, or loads code
 // into it, and an admitted `read` (readReads) was skipped as a reader before
@@ -455,7 +501,28 @@ func toolChangesEnvironment(tool string, arguments []wordValue) bool {
 	if tool == printfBuiltin {
 		return printfAssigns(arguments)
 	}
+	if tool == "wait" {
+		return waitAssigns(arguments)
+	}
 	return assigningTool(tool)
+}
+
+// waitAssigns reports whether a wait's options hold `-p`, which assigns the
+// finished job's id to the variable it names, or a word the shell expands
+// where an option can stand.
+func waitAssigns(arguments []wordValue) bool {
+	for _, argument := range arguments {
+		if argument.expands {
+			return true
+		}
+		if !strings.HasPrefix(argument.text, "-") {
+			return false
+		}
+		if strings.ContainsRune(argument.text, 'p') {
+			return true
+		}
+	}
+	return false
 }
 
 // assigningTool reports a builtin that assigns a variable whose name a value

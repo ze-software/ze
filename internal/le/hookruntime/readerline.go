@@ -75,10 +75,12 @@ type lineWord struct {
 }
 
 // readerLine is a line the predicate admitted: every simple command it
-// holds and every word it judged, in line order.
+// holds and every word it judged, in line order, and, for a walk that records
+// writes (readerWalk.recordWrites), every redirection that writes a file.
 type readerLine struct {
 	commands []lineCommand
 	words    []lineWord
+	writes   []*syntax.Redirect
 }
 
 // readerPlace is where the walk stands in the tree.
@@ -123,9 +125,10 @@ type readerWalk struct {
 	admit  commandAdmission
 	line   readerLine
 	depth  int
-	// recordWrites makes a redirection that writes a file set wrote rather
-	// than end the walk, for the build guard, which judges a write after the
-	// builds (goBuildLine).
+	// recordWrites makes a redirection that writes a file set wrote, and
+	// join line.writes, rather than end the walk: the build guard judges a
+	// write after the builds (goBuildLine), and the owner-record guard judges
+	// each write's target (ownerRecordWrite).
 	recordWrites bool
 	wrote        bool
 }
@@ -636,19 +639,19 @@ func (walk *readerWalk) redirect(statement *syntax.Stmt, redirect *syntax.Redire
 			return outside
 		}
 		if value.expands {
-			return walk.fileWrite(statement)
+			return walk.fileWrite(statement, redirect)
 		}
 		if value.text != "/dev/null" {
-			return walk.fileWrite(statement)
+			return walk.fileWrite(statement, redirect)
 		}
 		return ""
 	case syntax.RdrInOut, syntax.AppClob, syntax.RdrAllClob, syntax.AppAllClob:
 		// `<>` opens its target for writing, and the zsh forms are not bash.
-		return walk.fileWrite(statement)
+		return walk.fileWrite(statement, redirect)
 	default:
 		// The operator set is the vendored parser's; one it adds later is
 		// judged a write until it earns a row.
-		return walk.fileWrite(statement)
+		return walk.fileWrite(statement, redirect)
 	}
 }
 
@@ -716,11 +719,12 @@ func hereDelimiter(word *syntax.Word) (string, bool, bool) {
 	}
 }
 
-// fileWrite answers a statement that writes a file: outside, or recorded
-// (readerWalk.recordWrites) for the build guard.
-func (walk *readerWalk) fileWrite(statement *syntax.Stmt) string {
+// fileWrite answers a statement whose redirection writes a file: outside,
+// or recorded (readerWalk.recordWrites) for the guard that judges it.
+func (walk *readerWalk) fileWrite(statement *syntax.Stmt, redirect *syntax.Redirect) string {
 	if walk.recordWrites {
 		walk.wrote = true
+		walk.line.writes = append(walk.line.writes, redirect)
 		return ""
 	}
 	return "`" + walk.text(statement) + "`" + outsideFileWrite
@@ -734,7 +738,7 @@ func (walk *readerWalk) duplicate(statement *syntax.Stmt, redirect *syntax.Redir
 		return outside
 	}
 	if value.expands {
-		return walk.fileWrite(statement)
+		return walk.fileWrite(statement, redirect)
 	}
 	if value.text == "-" {
 		return ""
@@ -742,7 +746,7 @@ func (walk *readerWalk) duplicate(statement *syntax.Stmt, redirect *syntax.Redir
 	if value.text != "" && strings.Trim(value.text, "0123456789") == "" {
 		return ""
 	}
-	return walk.fileWrite(statement)
+	return walk.fileWrite(statement, redirect)
 }
 
 // word walks one word and reads its value (readWord). A word that is one

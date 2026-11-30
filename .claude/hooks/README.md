@@ -258,7 +258,7 @@ judgment are unchanged.
 | Check | Enforces | What it refuses |
 |---|---|---|
 | `writeOwnerRecord` | owner rule in `ai/META-DECISIONS.md`, "Test changes", no rule point | A Write, Edit, MultiEdit or NotebookEdit whose path lies under `tmp/spec-design/` in any checkout, where only `./le spec design` records Thomas's approvals, his away record and the judge's verdicts (AC-34 of the same spec). |
-| `bashOwnerRecord` | owner rule in `ai/META-DECISIONS.md`, "Test changes", no rule point | A Bash line that names `tmp/spec-design/` and is not made only of readers (`ls`, `cat` pass; a redirection, `cp`, `rm` do not). A `./le commit create` call passes, since its words are message text. A path built at run time is not seen. Fixture category `owner-record`. |
+| `bashOwnerRecord` | owner rule in `ai/META-DECISIONS.md`, "Test changes", no rule point | A Bash line that names `tmp/spec-design/` (by its text, or by a word's value read as a path or glob from where the line starts or a literal `cd`) and holds any command other than a reader, `./le commit create` or a plain `./le` call that names no path there and expands no word, or a redirection into the directory, into a target the shell builds, or on a line that runs a `cd`. The agent's identity line and a reader writing elsewhere (`cat tmp/spec-design/x > tmp/session/y`) pass. A path built at run time is not seen. Fixture category `owner-record`. |
 
 <!-- source: internal/le/hookruntime/ownerrecord.go -- writeOwnerRecord, bashOwnerRecord -->
 
@@ -332,7 +332,7 @@ the calls the hook sees, under a tenth short of the agent's total.
 
 | Check | Enforces | What it does |
 |---|---|---|
-| `postBashGofmt` | `quality.md` | Asks gofmt about every uncommitted Go file changed in the last two minutes, so an edit made from the shell (sed, a heredoc, a scripted rename) is checked as a Write or an Edit is. It blocks only for an unformatted file the command itself names, and lists each one; the files the command does not name are counted and reported, because the window cannot tell this session's write from another session's. The repair line names `gofmt -w <path>` to the main thread. To a subagent, whose formatter `bashSubagentHeavy` refuses, it names an Edit of the file, which the post-edit hook formats, or `gofmt -w <path>` under `Owed commands`. |
+| `postBashGofmt` | `quality.md` | Asks gofmt about every uncommitted Go file changed in the last two minutes, so an edit made from the shell (sed, a heredoc, a scripted rename) is checked as a Write or an Edit is. A read-only line (every command a reader, no redirection that may write a Go file) changes nothing, so the check returns before its `git status` and says nothing. Otherwise it blocks only for an unformatted file the command itself names, and lists each one; the files the command does not name are counted and reported, because the window cannot tell this session's write from another session's. The repair line names `gofmt -w <path>` to the main thread. To a subagent, whose formatter `bashSubagentHeavy` refuses, it names an Edit of the file, which the post-edit hook formats, or `gofmt -w <path>` under `Owed commands`. |
 
 ## Lifecycle actions (`internal/le/hookruntime/lifecycle.go`)
 

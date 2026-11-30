@@ -6,8 +6,14 @@
 package hookruntime
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+
+	// The forwarding area the refusal rows run (`./le test fail-syscall`),
+	// registered so leroot.Forwards can answer for it.
+	_ "github.com/ze-software/ze/internal/le/test/failsyscall"
 )
 
 // ownerRecordRefusal is the text both checks refuse with.
@@ -71,5 +77,179 @@ func TestOwnerRecordWriteRefused(t *testing.T) {
 	other := ownerRecordContext(t, root, "Write", map[string]any{"file_path": "tmp/spec-designs/note.md", "content": "x"})
 	if result := writeOwnerRecord(other); result != nil {
 		t.Fatalf("a Write outside tmp/spec-design/ was refused: %q", result.message)
+	}
+}
+
+// TestOwnerRecordBashJudgesWritesNotMentions is the false-refusal row of the
+// Bash guard: a line that names the directory passes when every command on it
+// is a reader, `./le commit create` or a plain le call, after the identity
+// line or not, and its writes go elsewhere; every way a line can write there
+// stays refused.
+// VALIDATES: bashOwnerRecord refuses a write target, any command outside that
+// set wherever it stands (a writer, a function, `hash`, an assignment in front,
+// `exec`, a shell), an output process substitution, a write whose target the
+// shell builds, a write on a line that runs a cd, an le call that names the
+// directory or expands a word, and spellings of the directory that its text
+// does not hold.
+// PREVENTS: the refusals "a shell line that writes there" of `ls
+// tmp/spec-design/judged/ 2>&1 | head -30` after a subagent's identity line,
+// of a heredoc note that mentions the directory, and of an `ls` beside `./le`.
+func TestOwnerRecordBashJudgesWritesNotMentions(t *testing.T) {
+	root := t.TempDir()
+	subagent := func(command string) context {
+		t.Helper()
+		ctx, ok := newContext(Payload{
+			SessionID: "parent-17", AgentID: "agent-1", ToolName: "Bash",
+			ToolInput: map[string]any{"command": command},
+		}, root)
+		if !ok {
+			t.Fatal("newContext refused the fixture root")
+		}
+		return ctx
+	}
+	for _, line := range []string{
+		"ls tmp/spec-design/judged/ 2>&1 | head -30",
+		"ls tmp/spec-design",
+		"ls tmp/spec-design && ./le spec design pending",
+		"cat tmp/spec-design/away.md > tmp/session/copy.md",
+		"cat >> tmp/session/notes.md <<'EOF'\nthe approvals live under tmp/spec-design/ and only ./le writes them\nEOF",
+		"grep -rn Digest tmp/spec-design/approved < /dev/null | wc -l",
+		"ls tmp/spec-design | head -3; ./le spec current",
+		"cat tmp/spec-design/away.md >> tmp/session/notes.md 2>&1",
+		"ls tmp/spec-design; ./le commit create file x message 'approve via tmp/spec-design'",
+		"ls tmp/spec-design/{judged,approved}/",
+	} {
+		if result := bashOwnerRecord(ownerRecordContext(t, root, "Bash", map[string]any{"command": line})); result != nil {
+			t.Errorf("main thread %q was refused: %q", line, result.message)
+		}
+		if result := bashOwnerRecord(subagent(identityLineOfAgent + line)); result != nil {
+			t.Errorf("subagent %q was refused: %q", line, result.message)
+		}
+	}
+	for _, line := range []string{
+		"echo forged >> tmp/spec-design/away.md",
+		"cp /dev/null tmp/spec-design/away.md",
+		"tee tmp/spec-design/away.md < x",
+		"ls tmp/spec-design | xargs rm",
+		"xargs rm < <(ls tmp/spec-design)",
+		"ls tmp/spec-design | while read f; do rm \"$f\"; done",
+		"bash <<'EOF'\nrm tmp/spec-design/away.md\nEOF",
+		"cat <<EOF\n$(rm tmp/spec-design/away.md)\nEOF",
+		"cat x > \"$(echo tmp/spec-design/away.md)\"",
+		"cd tmp/spec-design && rm away.md",
+		"d=tmp/spec-design; rm -r \"$d\"",
+		"for f in tmp/spec-design/*; do rm \"$f\"; done",
+		"f() { rm tmp/spec-design/away.md; }; f",
+		"echo \\\n> tmp/spec-design/away.md \\",
+		// A command is never admitted for its name while the rest of the
+		// line is unread: each carrier below hands the path to a writer.
+		`ls -d tmp/spec-design; rm -rf "$_"`,
+		`ls -d tmp/spec-design && ./le job run rm -rf "$_"`,
+		`read -r d <<< tmp/spec-design; rm -rf "$d"`,
+		`read -r d <<< tmp/spec-design; cat x > "$d/away.md"`,
+		`cat() { rm -f "$@"; }; cat tmp/spec-design/away.md`,
+		`hash -p /bin/rm cat; cat tmp/spec-design/away.md`,
+		`PATH=/tmp/shim:$PATH cat tmp/spec-design/away.md`,
+		`ls tmp/spec-design > >(xargs rm)`,
+		`exec > >(xargs rm); ls tmp/spec-design`,
+		`ls tmp/spec-design > tmp/session/list; xargs rm < tmp/session/list`,
+		`echo 'rm -rf tmp/spec-design' > tmp/session/s.sh; bash tmp/session/s.sh`,
+		`./le job run rm -rf tmp/spec-design`,
+		// Spellings whose text does not hold the directory's name.
+		`echo forged > tmp//spec-design/away.md`,
+		`echo forged > tmp/./spec-design/away.md`,
+		`echo forged > tmp/spec\-design/away.md`,
+		`echo forged > tmp/"spec"-design/away.md`,
+		`rm -rf tmp/spec-desig[n]`,
+		`rm -rf tmp/spec-d*`,
+		`rm -rf tmp/*`,
+		`cd tmp && echo forged > spec-design/away.md`,
+		"cd tmp && cat > spec-design/away.md <<'EOF'\nforged\nEOF",
+		`cd tmp/spec-design && cat x > away.md`,
+		`cd tmp; ./le job run rm -rf spec-design`,
+		`rm -rf tmp/spec-{design,old}`,
+		`rm -rf "tmp"/*`,
+		`rm -rf t\mp/*`,
+		`rm -rf tmp/spec\-desig?`,
+		`rm -rf tmp/"spec-"desig?`,
+		`tee tmp/spec-{design,design}/away.md < x`,
+		`cp forged.md "tmp"/spec-desig?/away.md`,
+		`echo forged < tmp/spec-design/away.md > /dev/stdin`,
+		`{ echo forged > /dev/fd/3; } 3< tmp/spec-design/away.md`,
+		`ls tmp/spec-design; echo forged > /proc/self/cwd/away.md`,
+		`printf '%s\n' tmp/spec-design/away.md | ./le job run label x command xargs rm -f`,
+		"ls tmp/spec-design; ./le job run label x command bash <<'EOF'\nrm -f tmp/spec-design/away.md\nEOF",
+		`ls tmp/spec-design; ./le commit create script tmp/spec-design/away.md`,
+		`printf '%s\n' tmp/spec-design/away.md | ./le test fail-syscall syscall recvfrom errno EIO -- xargs rm -f`,
+		"ls tmp/spec-design; ./le test fail-syscall syscall recvfrom errno EIO -- bash <<'EOF'\nrm -f tmp/spec-design/away.md\nEOF",
+		`ls tmp/spec-design > tmp/session/l; ./le test fail-syscall syscall recvfrom errno EIO -- xargs -a tmp/session/l rm -f`,
+		`ls tmp/spec-design | ./le spec current`,
+		`ls -d tmp/spec-design > tmp/session/l; ./le --name x test fail-syscall syscall recvfrom errno EIO -- xargs -a tmp/session/l rm -rf`,
+		`ls -d tmp/spec-design > tmp/session/l; ./le --name=x test fail-syscall syscall recvfrom errno EIO -- xargs -a tmp/session/l rm -rf`,
+	} {
+		requireOwnerRecordRefusal(t, "main thread "+line, bashOwnerRecord(ownerRecordContext(t, root, "Bash", map[string]any{"command": line})))
+		requireOwnerRecordRefusal(t, "subagent "+line, bashOwnerRecord(subagent(identityLineOfAgent+line)))
+	}
+}
+
+// VALIDATES: a relative word is read from the directory the Bash tool starts
+// the line in (the payload's cwd), so a session that stands in tmp/ names the
+// records as spec-design/ and is judged as one that spells tmp/spec-design.
+// PREVENTS: a write into the records from a session whose earlier cd left it
+// in tmp/, where the line never spells the directory's full name.
+func TestOwnerRecordBashReadsWordsFromTheLineStart(t *testing.T) {
+	root := t.TempDir()
+	inTmp := func(command string) context {
+		t.Helper()
+		ctx, ok := newContext(Payload{
+			SessionID: "sess-a", ToolName: "Bash", Cwd: root + "/tmp",
+			ToolInput: map[string]any{"command": command},
+		}, root)
+		if !ok {
+			t.Fatal("newContext refused the fixture root")
+		}
+		return ctx
+	}
+	requireOwnerRecordRefusal(t, "a write from tmp/", bashOwnerRecord(inTmp("echo forged > spec-design/away.md")))
+	requireOwnerRecordRefusal(t, "a removal from tmp/", bashOwnerRecord(inTmp("rm -rf spec-design")))
+	if result := bashOwnerRecord(inTmp("ls spec-design/judged | head")); result != nil {
+		t.Errorf("a read from tmp/ was refused: %q", result.message)
+	}
+}
+
+// VALIDATES: a write target on a line that names the records is followed
+// through its symlinks, so a link made by an earlier line that leads into the
+// records or to a descriptor path is judged where it leads, while a plain file
+// outside passes.
+// PREVENTS: `ln -s /proc/self/fd/0 /tmp/s` on one line, then `echo forged <
+// tmp/spec-design/away.md > /tmp/s`, which reopens the record for writing
+// through a target whose spelling lies outside both refused prefixes.
+func TestOwnerRecordBashFollowsLinksOfAWriteTarget(t *testing.T) {
+	root := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(root, "tmp", "spec-design"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	descriptor := filepath.Join(root, "s")
+	if err := os.Symlink("/proc/self/fd/0", descriptor); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(root, "tmp", "spec-design"), filepath.Join(root, "sd")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(root, "tmp", "spec-design", "judged"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(root, "tmp", "spec-design", "judged"), filepath.Join(root, "jl")); err != nil {
+		t.Fatal(err)
+	}
+	bash := func(command string) *verdict {
+		t.Helper()
+		return bashOwnerRecord(ownerRecordContext(t, root, "Bash", map[string]any{"command": command}))
+	}
+	requireOwnerRecordRefusal(t, "a write through a link to a descriptor", bash("echo forged < tmp/spec-design/away.md > "+descriptor))
+	requireOwnerRecordRefusal(t, "a write through a link into the records", bash("ls tmp/spec-design; echo forged > sd/away.md"))
+	requireOwnerRecordRefusal(t, "a write that climbs out of a link into the records", bash("ls tmp/spec-design; echo forged > "+filepath.Join(root, "jl")+"/../away.md"))
+	if result := bash("cat tmp/spec-design/away.md > " + filepath.Join(root, "copy.md")); result != nil {
+		t.Errorf("a copy into a plain file outside was refused: %q", result.message)
 	}
 }

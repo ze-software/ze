@@ -849,6 +849,49 @@ func TestArithmeticAfterTheLineIsRefused(t *testing.T) {
 	}
 }
 
+// VALIDATES: after the agent's identity line, a function definition is judged
+// by its body, and an array index typed as one literal number, `@` or `*`
+// assigns nothing, so `${PIPESTATUS[0]}` after a `timeout` pipeline passes.
+// A body that changes the environment, a body whose command word the shell
+// expands, an index that names a variable or assigns, and a literal index
+// followed by a slice or an assigning default, a prompt-string expansion
+// (`${v@P}`, PS4 under `set -x`) and `wait -p` stay refused.
+// PREVENTS: the false refusal "takes another identity" of a helper function
+// and of the exit status of a timed pipeline (the Mac session's notes).
+func TestFunctionsAndLiteralIndexesAfterTheLineKeepTheIdentity(t *testing.T) {
+	for _, rest := range []string{
+		`show() { cat "$1"; }; show a; show b`,
+		`run() { ./le spec current; }; run`,
+		`timeout 600 ./le spec current 2>&1 | tail -5; echo "exit ${PIPESTATUS[0]}"`,
+		`./le spec current | tail -1; echo "${PIPESTATUS[@]}" "${PIPESTATUS[*]}"`,
+	} {
+		command := identityLineOfAgent + rest
+		if takesAnotherIdentity(command, parseCommandLine(command), identityLineOfAgent) {
+			t.Errorf("%q: read as taking another identity, want it to pass", rest)
+		}
+	}
+	for _, rest := range []string{
+		`f() { export ZE_AGENT_ID=x; }; f; ./le x`,
+		`f() { env -i ./le x; }; f`,
+		`f() { "$@"; }; f env -i ./le x`,
+		`f() { unset CLAUDE_CODE_SESSION_ID; }; f; ./le x`,
+		`echo "${a[n]}"; ./le x`,
+		`echo "${a[n=7]}"; ./le x`,
+		`echo "${a[$n]}"; ./le x`,
+		`p=ZE_; echo "${x[0]:${p}AGENT_ID=7}"; ./le x`,
+		`echo "${a[0]:=x}"; ./le x`,
+		`v='$((ZE_AGENT_'"ID=7))"; echo "${v@P}"; ./le x`,
+		`PS4='$((ZE_AGENT_'"ID=7))"; set -x; true; ./le x`,
+		`n=ZE_AGENT_; wait -n -p "${n}ID"; ./le x`,
+		`wait -p job; ./le x`,
+	} {
+		command := identityLineOfAgent + rest
+		if !takesAnotherIdentity(command, parseCommandLine(command), identityLineOfAgent) {
+			t.Errorf("%q: passes after the identity line, want it refused as taking another identity", rest)
+		}
+	}
+}
+
 // VALIDATES: review I3 of phase 3 (R-9). The wrappers' options are read as
 // their manuals give them, on the tree route and on the text route: xargs
 // `--max-lines` takes no separate value, a short cluster ending in a value
