@@ -8,7 +8,9 @@ package reactor
 import (
 	"errors"
 	"reflect"
+	"runtime"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -228,5 +230,116 @@ func TestFilterDefinitionEventRaisesWatermark(t *testing.T) {
 			"%s runs no named member: its generation must not move", addr)
 		assert.Equal(t, before[addr].from, peer.exportPolicyFrom.Load(),
 			"%s runs no named member: its watermark must not move", addr)
+	}
+}
+
+// filterNoticeBound is how long the deadlock test lets the notice take. It is
+// well under rpc.FilterUpdateTimeout (5 s), the wait after which a forked
+// member's on-error rejects a route in the cycle the test recreates.
+const filterNoticeBound = time.Second
+
+// TestFilterDefinitionEventTakesNoReactorLock proves the bgp:filter-definition-changed
+// subscriber completes while a reader holds the reactor lock and a writer waits
+// behind that reader (AC-8, core-design.md Design decisions, 2026-11-30).
+//
+// VALIDATES: the cycle's four steps. A route refresh holds r.mu as reader across
+// a session write; a reload queues on r.mu as writer; the filter plugin's
+// config-apply emits the notice. The emit returns within filterNoticeBound,
+// with the named peer's generation raised once and its watermark raised.
+// PREVENTS: a subscriber that waits on r.mu (Reactor.Peers takes it as reader)
+// and so stays behind the queued writer until rpc.FilterUpdateTimeout expires
+// and the member's on-error rejects an unrelated route.
+//
+// MUTATION: in onFilterDefinitionChanged, range over r.Peers() instead of
+// r.publishedPeers(): the emit waits on the queued writer and this test fails
+// after filterNoticeBound. It does not hang: the failure path releases the
+// reader, which lets the writer and then the emit finish.
+func TestFilterDefinitionEventTakesNoReactorLock(t *testing.T) {
+	bus := newFakeEventBus()
+	r := New(&Config{ListenAddr: "127.0.0.1:0", Standalone: true})
+	r.SetEventBus(bus)
+	r.subscribeFilterDefinitions()
+	t.Cleanup(r.releaseEventSubscriptions)
+
+	settings := NewPeerSettings(mustParseAddr("10.0.0.1"), 65000, 65001, 0x01020304)
+	settings.Connection = ConnectionPassive
+	settings.ExportPolicy = mustPolicy(t, []routepolicy.Ref{{Name: "bgp-filter-community:EXPORT"}}, routepolicy.FinalAccept)
+	require.NoError(t, r.AddPeer(settings))
+	r.mu.RLock()
+	peer := r.peers[settings.PeerKey()]
+	r.mu.RUnlock()
+	require.NotNil(t, peer)
+	generation, from := peer.exportGeneration.Load(), peer.exportPolicyFrom.Load()
+
+	// Step 1: the refresh holds r.mu as reader across its session write.
+	r.mu.RLock()
+	readerHeld := true
+	releaseReader := func() {
+		if readerHeld {
+			readerHeld = false
+			r.mu.RUnlock()
+		}
+	}
+	t.Cleanup(releaseReader)
+
+	// Step 2: the reload queues on r.mu as writer.
+	writerRan := make(chan struct{})
+	go func() {
+		r.mu.Lock()
+		close(writerRan)
+		r.mu.Unlock()
+	}()
+	requireWriterQueued(t, r)
+
+	// Steps 3 and 4: the filter plugin's config-apply emits the notice.
+	emitted := make(chan error, 1)
+	go func() {
+		_, err := filterDefinitionChanged.Emit(bus, bgpevents.FilterDefinitionChanged{Refs: []string{"bgp-filter-community:EXPORT"}})
+		emitted <- err
+	}()
+
+	select {
+	case err := <-emitted:
+		require.NoError(t, err)
+	case <-time.After(filterNoticeBound):
+		releaseReader()
+		awaitSignal(t, writerRan, "the queued writer never took r.mu after the reader left")
+		select {
+		case <-emitted:
+		case <-time.After(filterNoticeBound):
+		}
+		t.Fatalf("the filter-definition notice did not return within %s while a writer waited on r.mu: the subscriber waits on the reactor lock", filterNoticeBound)
+	}
+
+	releaseReader()
+	awaitSignal(t, writerRan, "the queued writer never took r.mu after the reader left")
+	assert.Equal(t, generation+1, peer.exportGeneration.Load(), "the named peer's generation must rise exactly once")
+	assert.Greater(t, peer.exportPolicyFrom.Load(), from, "the named peer's watermark must rise")
+}
+
+// requireWriterQueued returns once a goroutine waits on r.mu as writer. A
+// sync.RWMutex refuses TryRLock from the moment a writer calls Lock, so the
+// refusal is the state waited on. The caller holds r.mu as reader, so the
+// writer cannot have taken the lock and left. It yields rather than sleeps,
+// and fails after filterNoticeBound.
+func requireWriterQueued(t *testing.T, r *Reactor) {
+	t.Helper()
+	deadline := time.Now().Add(filterNoticeBound)
+	for r.mu.TryRLock() {
+		r.mu.RUnlock()
+		if time.Now().After(deadline) {
+			t.Fatalf("no writer queued on r.mu within %s", filterNoticeBound)
+		}
+		runtime.Gosched()
+	}
+}
+
+// awaitSignal fails unless done closes within filterNoticeBound.
+func awaitSignal(t *testing.T, done <-chan struct{}, failure string) {
+	t.Helper()
+	select {
+	case <-done:
+	case <-time.After(filterNoticeBound):
+		t.Fatal(failure)
 	}
 }

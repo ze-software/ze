@@ -1,6 +1,7 @@
 // Design: docs/architecture/core-design.md -- Policy Filter Chain, external filter definition change
 // Related: stale_readvertise_chain.go -- noteExportPolicyChangeLocked, the watermark it raises
 // Related: ../filterapi/policy.go -- Policy.NamesExternalFilter, the match
+// Related: reactor_peer_list.go -- publishedPeers, the peer list read without r.mu
 
 package reactor
 
@@ -46,8 +47,16 @@ func (r *Reactor) subscribeFilterDefinitions() {
 // dispatchEngineEvent), so the emitting plugin's EmitEvent returns, and its
 // Apply or rollback acknowledges, only after every matching watermark moved.
 // It therefore reads only resolved member identities and moves counters: it
-// runs no evaluator and does no I/O. It holds reactor.mu only to copy the peer
-// list, and each peer's p.mu only for its own match.
+// runs no evaluator and does no I/O.
+//
+// It never takes r.mu: it reads the published peer list (publishedPeers) and
+// takes each peer's p.mu only for its own match. The emit can arrive from a
+// filter plugin's config-apply while a reload waits on r.mu as writer, behind a
+// route refresh that holds r.mu as reader across a session write waiting on
+// that plugin's filter-update. Queued on r.mu here, the emit would close that
+// cycle until rpc.FilterUpdateTimeout. A peer added after the load starts with
+// its watermark raised (raiseExportPolicyFrom) and has sent nothing, so it owes
+// no raise; a peer removed after the load is raised to no effect.
 func (r *Reactor) onFilterDefinitionChanged(notice bgpevents.FilterDefinitionChanged) {
 	refs := make([]filterDefinitionRef, 0, len(notice.Refs))
 	for _, ref := range notice.Refs {
@@ -62,7 +71,7 @@ func (r *Reactor) onFilterDefinitionChanged(notice bgpevents.FilterDefinitionCha
 	if len(refs) == 0 {
 		return
 	}
-	for _, peer := range r.Peers() {
+	for _, peer := range r.publishedPeers() {
 		peer.noteFilterDefinitionsChanged(refs)
 	}
 }

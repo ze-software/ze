@@ -106,7 +106,7 @@ func (r *Reactor) createDynamicPeer(dg *DynamicGroupConfig, remoteAddr netip.Add
 	peer.raiseExportPolicyFrom(nextMsgID())
 
 	key := ps.PeerKey()
-	r.peers[key] = peer
+	r.putPeerLocked(key, peer)
 	dg.ActivePeers.Add(1)
 
 	if r.fwdWeights != nil {
@@ -231,7 +231,7 @@ func (r *Reactor) removeDynamicPeer(peer *Peer, subcode uint8) peerRemoval {
 	if peer.health != nil {
 		peer.health.stop()
 	}
-	delete(r.peers, key)
+	r.dropPeerLocked(key)
 
 	if r.fwdWeights != nil {
 		r.fwdWeights.RemovePeer(peer.peerAddrLabel())

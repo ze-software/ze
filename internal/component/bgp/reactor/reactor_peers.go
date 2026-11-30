@@ -211,7 +211,7 @@ func (r *Reactor) addPeerLocked(settings *PeerSettings) error {
 	// A reload that restarts a peer builds this Peer while the RIB's sent routes
 	// for the address survive, and their export decisions were the old Peer's.
 	peer.raiseExportPolicyFrom(nextMsgID())
-	r.peers[key] = peer
+	r.putPeerLocked(key, peer)
 	r.peerGeneration.Add(1)
 
 	// Track peer's prefix demand for pool auto-sizing (AC-28).
@@ -281,7 +281,7 @@ func (r *Reactor) addPeerLocked(settings *PeerSettings) error {
 			if !hasListener {
 				if err := r.startListenerForAddressPort(settings.LocalAddress, listenPort); err != nil {
 					// Rollback peer addition
-					delete(r.peers, key)
+					r.dropPeerLocked(key)
 					return err
 				}
 			} else if settings.MD5Key != "" {
@@ -294,7 +294,7 @@ func (r *Reactor) addPeerLocked(settings *PeerSettings) error {
 				cancel()
 				delete(r.listeners, lkey)
 				if err := r.startListenerForAddressPort(settings.LocalAddress, listenPort); err != nil {
-					delete(r.peers, key)
+					r.dropPeerLocked(key)
 					return err
 				}
 			}
@@ -399,7 +399,7 @@ func (r *Reactor) doRemovePeer(addr netip.Addr, subcode uint8) (peerRemoval, err
 	// read as the replacement it is.
 	fwdPathIDs.releaseSource(fwdPathSource{sourceID: peer.SourceID(), peerOwner: peer.sourceOwner})
 
-	delete(r.peers, key)
+	r.dropPeerLocked(key)
 	r.peerGeneration.Add(1)
 
 	// Update Prometheus metrics if configured.

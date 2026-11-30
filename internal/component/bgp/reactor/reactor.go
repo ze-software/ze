@@ -285,11 +285,20 @@ type Reactor struct {
 	// Set before handlers run; nil keeps the kernel reader for partial reactors.
 	readInterfaces func() ([]net.Interface, error)
 
-	peers           map[netip.AddrPort]*Peer // keyed by netip.AddrPort (zero-alloc lookup)
-	peerGeneration  atomic.Uint64            // incremented on peer add/remove; used by ForwardUpdatesDirect batch cache
-	routerIDs       routerIDClaims           // RFC 6286 Section 2.1 AS-wide BGP Identifier claims (own leaf mutex)
-	listener        *Listener                // deprecated: single listener for backward compat
-	listeners       map[string]*Listener     // keyed by "addr:port" (local endpoint)
+	peers map[netip.AddrPort]*Peer // keyed by netip.AddrPort (zero-alloc lookup)
+	// peerList is the peers of r.peers as one immutable slice, for a reader
+	// that MUST NOT wait on r.mu (publishedPeers). r.peers is its source:
+	// putPeerLocked and dropPeerLocked replace it under r.mu held for writing,
+	// New stores the empty one, and TestPublishedPeerListEqualsPeerMap
+	// compares the two.
+	peerList atomic.Pointer[[]*Peer]
+	// peerGeneration moves when addPeerLocked adds a peer and when
+	// doRemovePeer removes one. No production code reads it: tests read it to
+	// tell a settings swap, which keeps the Peer, from a restart.
+	peerGeneration  atomic.Uint64
+	routerIDs       routerIDClaims       // RFC 6286 Section 2.1 AS-wide BGP Identifier claims (own leaf mutex)
+	listener        *Listener            // deprecated: single listener for backward compat
+	listeners       map[string]*Listener // keyed by "addr:port" (local endpoint)
 	signals         *SignalHandler
 	api             *pluginserver.Server       // API server for CLI and external processes
 	eventDispatcher *bgpserver.EventDispatcher // BGP event dispatch to plugins
@@ -635,6 +644,8 @@ func New(config *Config) *Reactor {
 		// inferred from r.api at startup.
 		externalServer: !config.Standalone,
 	}
+	// The published peer list starts empty, as r.peers does.
+	r.peerList.Store(&[]*Peer{})
 
 	if config.ConfigTree != nil {
 		t := config.ConfigTree
@@ -2234,8 +2245,12 @@ func (r *Reactor) validatePeerFamilies(peers map[netip.AddrPort]*Peer) error {
 		// Validate each configured family has a decoder
 		for _, fam := range configuredFamilies {
 			if !available[fam] {
-				return fmt.Errorf("peer %s: family %s has no decoder plugin\n  available: %v",
-					settings.Address, fam, decodeFamilies)
+				return &undecodedFamilyRefusal{
+					address:   settings.Address,
+					owner:     peerListenOwner(settings),
+					family:    fam,
+					available: decodeFamilies,
+				}
 			}
 		}
 	}

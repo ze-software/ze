@@ -1405,7 +1405,7 @@ func (a *reactorAPIAdapter) reconcilePeersJournaled(newPeers []*PeerSettings, gl
 					if peer.health != nil {
 						peer.health.stop()
 					}
-					delete(r.peers, peerKey)
+					r.dropPeerLocked(peerKey)
 					// The removal down with a fresh generation, as every
 					// removal path emits it (removalLocked). Without it a
 					// dynamic member replaced by a configured peer at its
@@ -1456,7 +1456,7 @@ func (a *reactorAPIAdapter) reconcilePeersJournaled(newPeers []*PeerSettings, gl
 					return nil
 				}
 				peer.Stop()
-				delete(r.peers, addKey)
+				r.dropPeerLocked(addKey)
 				// An OPEN this peer validated before the rollback left
 				// state in the filters; the peer is gone, so is that.
 				// The removal down with a fresh generation, as every removal

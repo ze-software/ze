@@ -2046,15 +2046,19 @@ plugin's `config-apply` while a reload waits on `r.mu` as writer, behind a refre
 that holds `r.mu` as reader across a session write that waits on the same plugin's
 `filter-update`; a subscriber queued on `r.mu` closes that cycle, and after
 `rpc.FilterUpdateTimeout` the member's `on-error` rejects an unrelated route. The
-design, which is being built, is a published peer list: an atomic pointer to an
-immutable slice of the peers, replaced, never changed in place, at every site that
-adds a peer to `r.peers` or removes one, while that site holds `r.mu` for writing. The
-subscriber loads the list and takes only each peer's own `p.mu`. A peer added after
-the load starts with its watermark raised to the next message id and has sent
-nothing, so it owes no raise; a peer removed after the load is raised to no effect.
-A test compares the published list with `r.peers` after every kind of mutation
-(Design decisions, 2026-11-30). Until the code lands, the subscriber copies the
-peers through `Reactor.Peers`, under `r.mu` held for reading.
+reactor therefore keeps a published peer list, `Reactor.peerList`: an atomic
+pointer to an immutable slice of every peer in `r.peers`, configured and dynamic.
+Every production insert into `r.peers` goes through `putPeerLocked` and every delete
+through `dropPeerLocked`, each called with `r.mu` held for writing, and each stores a
+fresh slice rather than changing the old one; `New` stores the empty list. The
+subscriber loads the list (`publishedPeers`) and takes only each peer's own `p.mu`.
+A peer added after the load starts with its watermark raised to the next message
+id and has sent nothing, so it owes no raise; a peer removed after the load is
+raised to no effect (Design decisions, 2026-11-30). `TestPublishedPeerListEqualsPeerMap`
+compares the list with `r.peers` after every mutation path,
+`TestPeerMapWritesGoThroughThePublishers` refuses a write to `r.peers` anywhere else,
+and `TestFilterDefinitionEventTakesNoReactorLock` recreates the cycle and requires
+the notice to return while a writer waits on `r.mu`.
 The in-tree senders publish through `filterapi.DefinitionPublisher`. Its first
 install, the Stage 2 boot delivery, tells nothing, since no peer was judged by a
 definition the plugin published. A refused notice puts the previous definitions
@@ -2063,7 +2067,8 @@ already have read the new ones. When that second notice fails too, the plugin
 answers its running config lost (`sdk.RunningConfigLost`), and the refs stay
 owed to the repair install the transaction makes next.
 <!-- source: internal/component/bgp/reactor/reactor_filter_events.go -- onFilterDefinitionChanged, noteFilterDefinitionsChanged -->
-<!-- source: internal/component/bgp/reactor/reactor.go -- Reactor.Peers, Reactor.peers -->
+<!-- source: internal/component/bgp/reactor/reactor.go -- Reactor.peers, Reactor.peerList -->
+<!-- source: internal/component/bgp/reactor/reactor_peer_list.go -- putPeerLocked, dropPeerLocked, publishPeersLocked, publishedPeers -->
 <!-- source: internal/component/bgp/filterapi/definition_notice.go -- DefinitionPublisher.Publish -->
 <!-- source: internal/component/bgp/filterapi/policy.go -- Policy.NamesExternalFilter -->
 

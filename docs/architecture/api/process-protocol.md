@@ -3951,12 +3951,10 @@ says nothing about the reactor and is no receipt of the watermark move.
 The subscriber never waits on the reactor's own lock, so an emit from
 `config-apply` returns even while the same commit's reload waits on that lock
 behind a route refresh whose session write waits on the emitting plugin's
-`filter-update`. The design, which is being built, has the reactor publish a
-read-only list of its peers, replaced under the reactor lock each time a peer is
-added or removed; the subscriber reads that list and locks each peer alone
-(`docs/architecture/core-design.md`, "Policy Filter Chain" and its Design
-decisions). Until the code lands, the subscriber copies the peer list under the
-reactor lock held for reading.
+`filter-update`. The reactor publishes a read-only list of its peers, replaced
+under the reactor lock each time a peer is added or removed, and the subscriber
+reads that list and locks each peer alone (`docs/architecture/core-design.md`,
+"Policy Filter Chain" and its Design decisions).
 
 The emit belongs inside the plugin's `config-apply` and `config-rollback`
 handlers, after the changed definition is installed and before the handler
@@ -3973,7 +3971,7 @@ in-tree plugins do all of this through `filterapi.DefinitionPublisher`.
 <!-- source: internal/core/bgp/events/events.go -- EventFilterDefinitionChanged, FilterDefinitionChanged -->
 <!-- source: internal/component/bgp/plugin/register.go -- bgpBusReceives -->
 <!-- source: internal/component/bgp/reactor/reactor_filter_events.go -- subscribeFilterDefinitions, onFilterDefinitionChanged -->
-<!-- source: internal/component/bgp/reactor/reactor.go -- Reactor.Peers -->
+<!-- source: internal/component/bgp/reactor/reactor_peer_list.go -- publishedPeers, putPeerLocked, dropPeerLocked -->
 
 ### The `system-dns` namespace
 
