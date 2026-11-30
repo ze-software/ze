@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC2516-5.3-2",
+    "polarity": "positive",
+    "unit": "internal/component/l2tp/pppoe/rfc2516_discovery_test.go::TestBuildPADREchoesTags",
+    "unit-sha": "dbada755308c5dad",
+    "claim-sha": "bc85fcabca0a65ea",
+    "route": "mutant",
+    "producer": "internal/component/l2tp/pppoe/discovery.go::BuildPADR",
+    "producer-sha": "4ae8903fbccd9af3",
+    "break": "line 331: \"b.AddTagString(TagServiceName, serviceName)\" -\u003e \"b.AddTagString(TagServiceName, serviceName); b.AddTagString(TagServiceName, serviceName)\""
+  }
+]

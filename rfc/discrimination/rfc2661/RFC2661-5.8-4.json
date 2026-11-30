@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC2661-5.8-4",
+    "polarity": "positive",
+    "unit": "internal/component/l2tp/rfc2661_reliable_test.go::TestTickRetransmit",
+    "unit-sha": "843efb2be7191993",
+    "claim-sha": "f031348acb72b0f0",
+    "route": "mutant",
+    "producer": "internal/component/l2tp/reliable.go::Tick",
+    "producer-sha": "6b0250e67671ce1a",
+    "break": "line 638: \"binary.BigEndian.PutUint16(e.rtmsQueue[i].bytes[10:12], e.nextRecvSeq)\" -\u003e \"binary.BigEndian.PutUint16(e.rtmsQueue[i].bytes[10:12], e.nextRecvSeq-1)\""
+  }
+]

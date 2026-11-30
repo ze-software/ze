@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC2661-5.8-2",
+    "polarity": "positive",
+    "unit": "internal/component/l2tp/rfc2661_reliable_seq_test.go::TestBackoffCapAtLeast8Seconds",
+    "unit-sha": "2a3bdedcd16e9e02",
+    "claim-sha": "ebaafd0016b4fa8b",
+    "route": "mutant",
+    "producer": "internal/component/l2tp/reliable.go::NewReliableEngine",
+    "producer-sha": "c37a7166a71d5d86",
+    "break": "line 313: \"cfg.RTimeoutCap = DefaultRTimeoutCap\" -\u003e \"cfg.RTimeoutCap = DefaultRTimeoutCap / 4\""
+  }
+]

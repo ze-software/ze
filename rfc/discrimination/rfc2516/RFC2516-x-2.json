@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC2516-x-2",
+    "polarity": "positive",
+    "unit": "internal/component/l2tp/pppoe/rfc2516_discovery_test.go::TestBuildFrameVerType",
+    "unit-sha": "bb214d35c6df5b3b",
+    "claim-sha": "fa43849fad61b909",
+    "route": "mutant",
+    "producer": "internal/component/l2tp/pppoe/discovery.go::NewBuilder",
+    "producer-sha": "74354f59e3cfedea",
+    "break": "line 250: \"buf[EthHdrLen] = PPPoEVerType\" -\u003e \"buf[EthHdrLen] = PPPoEVerType ^ 0x01\""
+  }
+]

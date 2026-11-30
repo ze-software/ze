@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC2516-x-8",
+    "polarity": "positive",
+    "unit": "internal/component/l2tp/pppoe/rfc2516_discovery_test.go::TestUnknownTagIgnored",
+    "unit-sha": "75681a93442dae63",
+    "claim-sha": "d48e1a039b095306",
+    "route": "mutant",
+    "producer": "internal/component/l2tp/pppoe/discovery.go::parseTags",
+    "producer-sha": "04c7030897d90c50",
+    "break": "line 161: \"if tagType == TagEndOfList {\" -\u003e \"if tagType == TagEndOfList || tagType \u003e TagGenericError {\""
+  }
+]

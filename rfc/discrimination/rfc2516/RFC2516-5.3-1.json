@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC2516-5.3-1",
+    "polarity": "positive",
+    "unit": "internal/component/l2tp/pppoe/rfc2516_discovery_test.go::TestBuildPADREchoesTags",
+    "unit-sha": "dbada755308c5dad",
+    "claim-sha": "6b8be90e08009dba",
+    "route": "mutant",
+    "producer": "internal/component/l2tp/pppoe/discovery.go::BuildPADR",
+    "producer-sha": "4ae8903fbccd9af3",
+    "break": "line 333: \"b.AddTagCopy(pado.FindTag(TagACCookie))\" -\u003e \"b.AddTagCopy(nil)\""
+  }
+]

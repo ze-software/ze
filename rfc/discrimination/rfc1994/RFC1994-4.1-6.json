@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC1994-4.1-6",
+    "polarity": "positive",
+    "unit": "internal/component/l2tp/pppoeclient/session_test.go::TestBuildCHAPResponse",
+    "unit-sha": "f69ef47c56c3401c",
+    "claim-sha": "4c9ced99818c23dd",
+    "route": "mutant",
+    "producer": "internal/component/l2tp/pppoeclient/session.go::buildCHAPResponse",
+    "producer-sha": "1deaf7b4c66685fa",
+    "break": "line 1195: \"resp[1] = challenge.Identifier\" -\u003e \"resp[1] = challenge.Identifier + 1\""
+  }
+]

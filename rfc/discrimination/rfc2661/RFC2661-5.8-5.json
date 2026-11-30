@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC2661-5.8-5",
+    "polarity": "positive",
+    "unit": "internal/component/l2tp/rfc2661_reliable_test.go::TestOnReceiveDuplicate",
+    "unit-sha": "70c9c9f47238dbf5",
+    "claim-sha": "a9245c51625cfddb",
+    "route": "mutant",
+    "producer": "internal/component/l2tp/reliable.go::OnReceive",
+    "producer-sha": "b4fa19eda71b5cef",
+    "break": "line 530: \"e.needsZLB = true\" -\u003e \"e.needsZLB = false\""
+  }
+]

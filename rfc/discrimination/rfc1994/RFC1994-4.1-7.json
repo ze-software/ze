@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC1994-4.1-7",
+    "polarity": "positive",
+    "unit": "internal/component/l2tp/ppp/rfc1994_chap_test.go::TestCHAPChallengeRandom",
+    "unit-sha": "05718d7b0fcba54f",
+    "claim-sha": "19f1d99c323e22aa",
+    "route": "mutant",
+    "producer": "internal/component/l2tp/ppp/chap.go::sendCHAPChallenge",
+    "producer-sha": "2ea306855f7776db",
+    "break": "line 243: \"off, identifier, value[:]\" -\u003e \"off, identifier, nil\""
+  }
+]
