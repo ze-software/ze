@@ -19,6 +19,9 @@ import (
 	"net/netip"
 	"testing"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
 	"github.com/ze-software/ze/internal/component/bgp/message"
 	"github.com/ze-software/ze/internal/component/bgp/route"
 	bgptypes "github.com/ze-software/ze/internal/component/bgp/types"
@@ -26,9 +29,6 @@ import (
 	"github.com/ze-software/ze/internal/core/bgp/nlri"
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/selector"
-
-	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
 )
 
 // adjOutBatch is a one-prefix IPv4 unicast batch toward the next hop given.
@@ -245,7 +245,7 @@ func adjOutIPv6Signature(t *testing.T, prefixes []string) []byte {
 	for _, route := range batch.NLRIs {
 		length += nlri.LenWithContext(route, facts.addPath)
 	}
-	signature, readable := announceSignature(update.PathAttributes, batch.Family, length)
+	signature, readable := announceSignature(update.PathAttributes, batch.Family, length, true)
 	require.True(t, readable, "an MP_REACH_NLRI the builder wrote must be readable")
 	return signature.store()
 }
@@ -263,16 +263,16 @@ func TestAnnounceSignatureRefusesAnUnreadableBlock(t *testing.T) {
 	// One ORIGIN attribute and nothing else: flags 0x40, code 1, length 1.
 	origin := []byte{0x40, 0x01, 0x01, 0x00}
 
-	_, ok := announceSignature(origin, family.IPv6Unicast, 4)
+	_, ok := announceSignature(origin, family.IPv6Unicast, 4, true)
 	assert.False(t, ok, "an MP family with no MP_REACH_NLRI cannot be read per route")
 
 	// MP_REACH_NLRI (code 14) with a three-octet value, asked for a four-octet NLRI.
 	shortMPReach := []byte{0x80, 0x0E, 0x03, 0x00, 0x02, 0x01}
 
-	_, ok = announceSignature(shortMPReach, family.IPv6Unicast, 4)
+	_, ok = announceSignature(shortMPReach, family.IPv6Unicast, 4, true)
 	assert.False(t, ok, "an MP_REACH_NLRI shorter than its NLRI cannot be read per route")
 
-	_, ok = announceSignature(origin, family.IPv4Unicast, 0)
+	_, ok = announceSignature(origin, family.IPv4Unicast, 0, false)
 	assert.True(t, ok, "IPv4 unicast carries its NLRI outside the attributes")
 }
 

@@ -85,3 +85,36 @@ func (table *adjRIBOut) hasSelectedPath(original fwdPathKey) bool {
 	_, found := table.selectedPaths[original]
 	return found
 }
+
+// checkSelectedRevision fences an older request before it can write any
+// output. Policy can move a route to a different final slot, so the check
+// covers every surviving slot for this owner's original native selection.
+// A new session or selecting incarnation can start its own revision sequence.
+func (table *adjRIBOut) checkSelectedRevision(session *Session, work *selectedWrite) error {
+	table.mu.Lock()
+	defer table.mu.Unlock()
+	if table.session != session {
+		return nil
+	}
+	slots, found := table.selectedPaths[work.output.key]
+	// refuse-by-default: guards writeSelected -- the first selection has no installed revision to supersede
+	if !found {
+		return nil
+	}
+	for i := -1; i < len(slots.rest); i++ {
+		key := slots.first
+		if i >= 0 {
+			key = slots.rest[i]
+		}
+		entry := table.routes[key]
+		if entry == nil {
+			return errAdjOutProvenance
+		}
+		if work.owns(entry.selection) {
+			if entry.selection.revision > work.output.revision {
+				return errSelectedRevision
+			}
+		}
+	}
+	return nil
+}

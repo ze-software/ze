@@ -478,58 +478,48 @@ func (a *adjRIBOut) clearRoutes() {
 	a.pending = false
 }
 
-// adjRIBOutSignature is one route's wire form as this peer would receive it,
-// carried as byte ranges of the BUILT UPDATE rather than as a buffer of its own.
-// Its value is the concatenation of its parts, in order.
-//
-// It is several ranges rather than one because RFC 4760 Section 3 puts the NLRI
-// INSIDE the MP_REACH_NLRI attribute for every family except IPv4 unicast.
-// The key plus exactNLRI evidence already carries this route's own NLRI, so
-// two things are cut out of the attribute block: the batch's NLRI payload and
-// the length octets of the attribute that carried it. Both depend on how many
-// prefixes shared the build, and neither is a property of THIS route. Cutting them makes one
-// route's signature the same whether it traveled alone or beside twenty others.
-//
-// Reading the ranges in place rather than materializing one buffer is what keeps
-// the comparison allocation-free. An unchanged route is the case this table
-// exists for, and it must cost nothing.
-//
-// For IPv4 unicast the NLRI travels in the UPDATE's own field, so the whole
-// attribute block is one part and the rest are empty.
+// adjRIBOutSignature borrows the normalized attributes of one outgoing path.
+// RFC 4760 Section 3 puts next-hop and NLRI together in MP_REACH. Retain its
+// family, next hop and flags, omitting the sibling NLRIs and the length field
+// and Extended Length bit that describe the whole batch. The key and exact
+// NLRI bytes identify the individual route. Classic IPv4 uses before alone.
 type adjRIBOutSignature struct {
-	parts [3][]byte
+	before, nextHop, after []byte
+	flags                  attribute.AttributeFlags
+	mp                     bool
 }
 
-// length is the byte count a stored copy of this signature occupies.
-func (s adjRIBOutSignature) length() int {
-	return len(s.parts[0]) + len(s.parts[1]) + len(s.parts[2])
-}
-
-// equal reports whether a stored signature holds exactly these bytes.
+// equal compares the borrowed ranges without allocating on reannouncement.
 func (s adjRIBOutSignature) equal(stored []byte) bool {
-	if len(stored) != s.length() {
+	if !s.mp {
+		return bytes.Equal(stored, s.before)
+	}
+	if len(stored) != len(s.before)+2+len(s.nextHop)+len(s.after) {
 		return false
 	}
-	for _, part := range s.parts {
-		if !bytes.Equal(stored[:len(part)], part) {
-			return false
-		}
-		stored = stored[len(part):]
+	if !bytes.HasPrefix(stored, s.before) {
+		return false
 	}
-	return true
+	stored = stored[len(s.before):]
+	if stored[0] != byte(s.flags) {
+		return false
+	}
+	if stored[1] != byte(attribute.AttrMPReachNLRI) {
+		return false
+	}
+	return bytes.Equal(stored[2:2+len(s.nextHop)], s.nextHop) && bytes.Equal(stored[2+len(s.nextHop):], s.after)
 }
 
-// store materializes the signature as one owned copy.
-//
-// The copy is deliberate: the bytes it is made from are a pooled build buffer
-// that the next unit of the same fan-out overwrites, and this table outlives the
-// send. One batch's routes share the one copy.
+// store detaches one shared signature per output section from the build buffer.
 func (s adjRIBOutSignature) store() []byte {
-	owned := make([]byte, 0, s.length())
-	for _, part := range s.parts {
-		owned = append(owned, part...)
+	if !s.mp {
+		return append([]byte{}, s.before...)
 	}
-	return owned
+	owned := make([]byte, 0, len(s.before)+2+len(s.nextHop)+len(s.after))
+	owned = append(owned, s.before...)
+	owned = append(owned, byte(s.flags), byte(attribute.AttrMPReachNLRI))
+	owned = append(owned, s.nextHop...)
+	return append(owned, s.after...)
 }
 
 // reset empties the table.
@@ -587,44 +577,35 @@ func (a *adjRIBOut) recordSuppressed(routes int) {
 	adjRIBOutSuppressed.Add(uint64(routes))
 }
 
-// announceSignature reads one built UPDATE's per-route signature.
-//
-// nlriLen is the byte count writeBatchNLRI wrote for the whole unit, which is
-// what has to come out of the MP_REACH_NLRI attribute for the answer to describe
-// ONE route rather than the batch it traveled in.
-//
-// The second return is false when the block cannot be read as expected: for an
-// MP family whose built attributes carry no MP_REACH_NLRI, or one whose
-// MP_REACH_NLRI is shorter than the NLRI it was given. Neither is reachable
-// through buildBatchAnnounceUpdate, which writes the attribute itself and
-// refuses the build when it cannot. It is answered rather than asserted because
-// the caller's response is the safe one: a signature it cannot read suppresses
-// nothing and records nothing, so the rail behaves as it did before this table
-// existed (ai/rules/principles.md).
-func announceSignature(attrs []byte, fam family.Family, nlriLen int) (adjRIBOutSignature, bool) {
-	if fam == family.IPv4Unicast {
-		return adjRIBOutSignature{parts: [3][]byte{attrs}}, true
+// announceSignature reads the actual section encoding. IPv4 unicast with an
+// IPv6 next hop also travels in MP_REACH (RFC 8950 Section 4). A malformed,
+// ambiguous or mismatched MP envelope supplies no duplicate evidence.
+func announceSignature(attrs []byte, fam family.Family, nlriLen int, multiprotocol bool) (adjRIBOutSignature, bool) {
+	if !multiprotocol {
+		return adjRIBOutSignature{before: attrs}, true
 	}
-
-	hdrStart, flags, value, found := attribute.AttrFind(attrs, attribute.AttrMPReachNLRI)
-	if !found || len(value) < nlriLen {
+	start, flags, value, found := attribute.AttrFind(attrs, attribute.AttrMPReachNLRI)
+	if !found {
 		return adjRIBOutSignature{}, false
 	}
-
-	// RFC 4271 Section 4.3: an attribute header is flags, type code, and then one
-	// or two length octets depending on the Extended Length bit. The two kept
-	// octets are flags and type code; the length octets are the pair that counts
-	// the batch rather than the route, so they are what is cut.
-	lengthOctets := 1
-	if flags&attribute.FlagExtLength != 0 {
-		lengthOctets = 2
+	actual, offset, err := pathsLimitMP(value, true)
+	if err != nil {
+		return adjRIBOutSignature{}, false
 	}
-	valueStart := hdrStart + 2 + lengthOctets
-	valueEnd := valueStart + len(value)
-
-	return adjRIBOutSignature{parts: [3][]byte{
-		attrs[:hdrStart+2],
-		value[:len(value)-nlriLen],
-		attrs[valueEnd:],
-	}}, true
+	if actual != fam {
+		return adjRIBOutSignature{}, false
+	}
+	if len(value)-offset != nlriLen {
+		return adjRIBOutSignature{}, false
+	}
+	header := 3
+	if flags&attribute.FlagExtLength != 0 {
+		header++
+	}
+	after := attrs[start+header+len(value):]
+	if _, _, _, duplicate := attribute.AttrFind(after, attribute.AttrMPReachNLRI); duplicate {
+		return adjRIBOutSignature{}, false
+	}
+	return adjRIBOutSignature{before: attrs[:start], flags: flags &^ attribute.FlagExtLength,
+		mp: true, nextHop: value[:offset], after: after}, true
 }

@@ -43,6 +43,9 @@ func (a *reactorAPIAdapter) writeSelected(ctx context.Context, peer *Peer, work 
 			if err := a.selectedCurrent(ctx, work); err != nil {
 				return err
 			}
+			if err := peer.adjOut.checkSelectedRevision(s, work); err != nil {
+				return err
+			}
 			if s.selectedAttempt == math.MaxUint64 {
 				return errors.New("select-routes: destination write identity exhausted; restart the peer session before replay")
 			}
@@ -63,7 +66,10 @@ func (a *reactorAPIAdapter) writeSelected(ctx context.Context, peer *Peer, work 
 				}
 			}
 			s.sentForward = &owner
-			return s.retireSelected(work)
+			if err := s.retireSelected(work); err != nil {
+				return err
+			}
+			return a.settleRetained(ctx, work)
 		})
 	if err != nil {
 		return rpc.SelectedRouteResult{}, err
@@ -73,9 +79,74 @@ func (a *reactorAPIAdapter) writeSelected(ctx context.Context, peer *Peer, work 
 		outcome = rpc.SelectedAbsent
 	} else if counts.announcedRoutes != 0 {
 		outcome = rpc.SelectedWritten
+	} else if len(work.retained) != 0 {
+		outcome = rpc.SelectedUnchanged
 	}
 	return rpc.SelectedRouteResult{Family: work.route.Family, KeyNLRI: work.route.KeyNLRI,
 		Revision: work.route.Revision, CurrentRevision: work.route.Revision, Outcome: outcome}, nil
+}
+
+// settleRetained advances only the selector's receipt. The physical
+// sent-message revision and index membership still describe the same output.
+// The caller MUST hold writeMu until flush. Failures that retire the Session
+// discard these slots along with any speculative sibling output.
+func (a *reactorAPIAdapter) settleRetained(ctx context.Context, work *selectedWrite) error {
+	if len(work.retained) == 0 {
+		return nil
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	// Both independent providers may block. The origin's write context is
+	// bound to this request and to revocation of its exact issued record.
+	origin := work.origin
+	if err := origin.record.source.acceptedCurrent(ctx, origin.record.peer); err != nil {
+		return err
+	}
+	if err := a.selectedCurrent(ctx, work); err != nil {
+		return err
+	}
+	s := work.session
+	s.adjOut.mu.Lock()
+	defer s.adjOut.mu.Unlock()
+	if s.adjOut.session != s {
+		return errAdjOutSession
+	}
+	if s.tearingDown.Load() {
+		return errAdjOutSession
+	}
+	// Recheck the leaf lease after both replies, while the table is stable.
+	// Revocation uses this issuer mutex and joins writes outside it. No
+	// provider call or socket operation runs while both locks are held.
+	store := origin.record.store
+	store.mu.Lock()
+	defer store.mu.Unlock()
+	if err := origin.activeLocked(); err != nil {
+		return err
+	}
+	for key := range work.retained {
+		entry := s.adjOut.routes[key]
+		if entry == nil {
+			// A later withdrawal in this transaction removed the match.
+			delete(work.retained, key)
+			continue
+		}
+		if !work.owns(entry.selection) {
+			return errAdjOutProvenance
+		}
+		if entry.selection.revision > work.output.revision {
+			return errSelectedRevision
+		}
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	for key := range work.retained {
+		entry := s.adjOut.routes[key]
+		entry.selection = work.output
+		s.adjOut.removeOwed(key, s.adjOut.owed[key])
+	}
+	return nil
 }
 
 // writeSelectedItem consumes the shared egress materialization synchronously.
@@ -125,6 +196,7 @@ func (s *Session) retireSelected(work *selectedWrite) error {
 	slots, found := s.adjOut.selectedPaths[work.output.key]
 	bound := len(slots.rest) + 1
 	s.adjOut.mu.Unlock()
+	// refuse-by-default: guards writeSelected -- an absent index entry has no earlier selected slot to withdraw
 	if !found {
 		return nil
 	}
@@ -134,6 +206,7 @@ func (s *Session) retireSelected(work *selectedWrite) error {
 		if err != nil {
 			return err
 		}
+		// refuse-by-default: guards writeSelected -- every remaining slot has already been retained or belongs to another selection
 		if !found {
 			return nil
 		}
@@ -192,6 +265,9 @@ func (s *Session) selectedRetirement(work *selectedWrite) (adjOutKey, adjOutPath
 		}
 		if entry.selection.revision > work.output.revision {
 			return key, adjOutPath{}, nil, false, errSelectedRevision
+		}
+		if _, kept := work.retained[key]; kept {
+			continue
 		}
 		if entry.selection.attempt == work.output.attempt {
 			continue

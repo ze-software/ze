@@ -250,7 +250,7 @@ func (w *adjOutWrite) recordNLRI(raw []byte) bool {
 	}
 	entry.signature, entry.exactNLRI, entry.initialRelay = nil, nil, false
 	if owner.source == nil && !walk.signatureRead {
-		walk.signature, walk.readable = announceSignature(walk.attrs, walk.family, walk.sectionOctets)
+		walk.signature, walk.readable = announceSignature(walk.attrs, walk.family, walk.sectionOctets, walk.multiprotocol)
 		walk.signatureRead = true
 	}
 	if owner.source == nil && walk.readable {
@@ -273,7 +273,7 @@ func (w *adjOutWrite) recordNLRI(raw []byte) bool {
 	// these outputs as well as for local duplicate evidence.
 	keepNative := entry.initialRelay || entry.selection.owner.Done() != nil
 	if owner.source == nil {
-		keepNative = walk.readable
+		keepNative = keepNative || walk.readable
 	} else if !keepNative {
 		if nlrisplit.GetWithdrawalWriter(walk.family) == nil {
 			if !ribevents.IsFlowSpec(walk.family) {

@@ -114,11 +114,7 @@ func (write originWrite) current() error {
 	}
 	store := write.record.store
 	store.mu.Lock()
-	if _, active := write.record.writes[write.id]; !active {
-		store.mu.Unlock()
-		return errors.New("origin final write has completed")
-	}
-	err := write.accepts()
+	err := write.activeLocked()
 	store.mu.Unlock()
 	if err != nil {
 		return err
@@ -128,8 +124,14 @@ func (write originWrite) current() error {
 	}
 	store.mu.Lock()
 	defer store.mu.Unlock()
+	return write.activeLocked()
+}
+
+// activeLocked checks the enrolled write and the current local grant. Its
+// caller MUST hold store.mu. It never calls a source or selecting process.
+func (write originWrite) activeLocked() error {
 	if _, active := write.record.writes[write.id]; !active {
-		return errors.New("origin final write completed during accepted-source lookup")
+		return errors.New("origin final write has completed")
 	}
 	return write.accepts()
 }

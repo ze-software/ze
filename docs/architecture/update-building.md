@@ -1367,17 +1367,35 @@ When disabled or when each peer has a unique context, the code falls back to per
 
 RFC 4271 Section 9.2: "A BGP speaker SHOULD NOT advertise a given feasible BGP route from its Adj-RIB-Out if it would produce an UPDATE message containing the same BGP route as was previously advertised."
 
-Every output rail now records through the same final writer. Local advertisements
-retain duplicate evidence; forwarded replacements clear it. A second local
-announce with identical final bytes sends nothing, but an API build cannot
-suppress a route before export policy or independently record a successful send.
+Every output rail records through the same final writer. Local advertisements
+retain duplicate evidence. A forwarded replacement clears it. For an ordinary
+selected local announcement, the writer admits the issued origin, applies
+export policy and checks negotiated path admission. It compares the final
+normalized attributes, next hop and exact outgoing NLRI with the installed
+slot on that Session. The slot must belong to the same selecting process
+incarnation and original selected key. If the evidence is readable and equal, the slot keeps its
+sent-message receipt and its index membership. The writer advances the
+selection to the current revision and attempt, and retires displaced sibling
+slots. Before writing or retiring a slot, the writer rejects a request older
+than that process incarnation’s installed revision for the original key.
+For equal output it rechecks the accepted source and the deciding RIB after
+export, then checks the request and issued origin lease before advancing the
+slot. The retained advertisement adds no UPDATE, sent event or wire credit.
+
+The selecting process receives `SelectedUnchanged` when eligible local output
+survives without another announcement. An explicit `SelectRoutesInput.Refresh`
+replays the eligible route and returns `SelectedWritten` after its actual
+announcement. The route follows the same export checks with either basic or
+enhanced refresh. An ordinary request during a refresh still compares the
+installed slot. Policy exclusion retires prior output and returns
+`SelectedSuppressed`.
 
 | Question | Answer |
 |----------|--------|
 | What is the key | Registered native semantic identity plus outgoing ADD-PATH presence/ID; VPN RD is included and labels/Compatibility are excluded |
 | What is compared | The final normalized attribute signature plus exact native NLRI evidence where the semantic key loses wire bytes; MP_REACH payload and its length octets do not make an individual route depend on batch size |
 | What empties it | An admitted withdrawal removes its route; a session retirement invalidates the whole table |
-| What is never duplicate-suppressed | An authorized withdrawal, and an admitted batch carrying `NLRIBatch.Replay` |
+| What is never duplicate-suppressed | An authorized withdrawal, an admitted batch carrying `NLRIBatch.Replay`, and an explicitly requested selected refresh |
 | What an operator sees | A session debug line naming the peer and suppressed path count, plus the existing per-peer suppression counter |
 
 `Replay` keeps an admitted resend reaching the wire instead of satisfying a

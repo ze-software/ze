@@ -73,6 +73,7 @@ type adjOutWrite struct {
 	ordinals      map[family.Family]uint32
 	// recoveryAnswers is not staged: both filter passes share it (recoveryOwedFor).
 	recoveryAnswers []adjOutRecoveryAnswer
+	selectedRepeat  *selectedWrite
 	// Counts come from the existing final-body record walk, before acceptance.
 	announcedRoutes uint64
 	withdrawnRoutes uint64
@@ -180,6 +181,9 @@ func (s *Session) beginAdjOut(raw bool) (*adjOutWrite, error) {
 			}
 		}
 	}
+	if len(s.pathsLimit) == 0 {
+		work.selectedRepeat = work.ordinarySelectedOrigin()
+	}
 	work.raw = raw
 	work.encoding = bgpctx.Registry.Get(s.sendCtxID)
 	return work, nil
@@ -202,6 +206,7 @@ func (w *adjOutWrite) release() {
 	w.encoding = nil
 	w.removed, w.suppressed = 0, 0
 	w.source, w.pathSources = nil, nil
+	w.selectedRepeat = nil
 	w.sourceSet = false
 	w.policyEpoch = 0
 	w.sourceReceipt = 0
@@ -249,6 +254,38 @@ func adjOutSameOwner(a, b adjOutPath) bool {
 func (w *adjOutWrite) sourceBound() bool {
 	item := w.session.sentForward
 	return item != nil && item.authority != adjOutUnspecified
+}
+
+// ordinarySelectedOrigin requires the issued local lease already checked by
+// beginAdjOut. A received path or an explicit refresh always takes its usual
+// final write. There is nothing to compare on the first selection of a key.
+func (w *adjOutWrite) ordinarySelectedOrigin() *selectedWrite {
+	item := w.session.sentForward
+	// refuse-by-default: guards allow -- a direct write carries no selecting process and cannot earn a selected receipt
+	if item == nil {
+		return nil
+	}
+	if item.authority != adjOutSelected {
+		return nil
+	}
+	if !item.originated {
+		return nil
+	}
+	work := item.selected
+	if work.refresh {
+		return nil
+	}
+	if work.origin.record == nil {
+		return nil
+	}
+	if work.retirement {
+		return nil
+	}
+	// refuse-by-default: guards allow -- an unadvertised native selection has no installed slot to retain
+	if _, found := w.table.selectedPaths[work.output.key]; !found {
+		return nil
+	}
+	return work
 }
 
 // allow keeps intent per path. Ordinary ownership deliberately ignores the
@@ -531,17 +568,64 @@ func (w *adjOutWrite) allow(fam family.Family, raw []byte, withdraw, multiprotoc
 		w.withdrawn[key] = struct{}{}
 		return true, nil
 	}
-	if !w.raw && !w.sourceBound() && readable && entry != nil && entry.owner.source == nil {
-		_, withdrawn := w.withdrawn[key]
-		_, announced := w.owners[key]
-		replay, _ := w.session.sentMeta["replay"].(bool)
-		if !withdrawn && !announced && !replay && sig.equal(entry.signature) && adjOutExactNLRI(entry, key, raw) {
+	if readable && w.holdsLocal(key, entry, raw, sig) {
+		if selected := w.selectedRepeat; selected != nil {
+			if selected.owns(entry.selection) {
+				if entry.selection.revision > selected.output.revision {
+					return false, errSelectedRevision
+				}
+				if selected.retained == nil {
+					selected.retained = make(map[adjOutKey]struct{})
+				}
+				selected.retained[key] = struct{}{}
+				w.suppressed++
+				return false, nil
+			}
+		} else if !w.sourceBound() {
 			w.suppressed++
 			return false, nil
 		}
 	}
 	w.owners[key] = owner
 	return true, nil
+}
+
+// noteSuppressed counts each withheld path once, after a complete filter pass.
+func (w *adjOutWrite) noteSuppressed() {
+	if w.suppressed == 0 {
+		return
+	}
+	w.table.recordSuppressed(w.suppressed)
+	sessionLogger().Debug("announce suppressed: peer holds the final wire advertisement",
+		"peer", w.session.settings.Address, "routes", w.suppressed)
+}
+
+// holdsLocal compares normalized outgoing bytes. Admission has already bound
+// the family and ADD-PATH presence and identifier in key. A replacement for a
+// withdrawal or earlier announcement in this body must still reach the wire.
+func (w *adjOutWrite) holdsLocal(key adjOutKey, entry *adjRIBOutRoute, raw []byte, sig adjRIBOutSignature) bool {
+	if w.raw {
+		return false
+	}
+	if entry == nil {
+		return false
+	}
+	if entry.owner.source != nil {
+		return false
+	}
+	if entry.signature == nil {
+		return false
+	}
+	if _, withdrawn := w.withdrawn[key]; withdrawn {
+		return false
+	}
+	if _, announced := w.owners[key]; announced {
+		return false
+	}
+	if replay, _ := w.session.sentMeta["replay"].(bool); replay {
+		return false
+	}
+	return sig.equal(entry.signature) && adjOutExactNLRI(entry, key, raw)
 }
 
 // holdsInitialRelay checks the final bytes only for a live copy of the exact
@@ -977,8 +1061,8 @@ func (w *adjOutWrite) filter(dst, body []byte) (int, error) {
 	// attribute filtering determines the final offset; filtering never grows it.
 	var sig adjRIBOutSignature
 	var readable bool
-	if !w.sourceBound() {
-		sig, readable = announceSignature(attrs, family.IPv4Unicast, len(sec.NLRI(body)))
+	if !w.sourceBound() || w.selectedRepeat != nil {
+		sig, readable = announceSignature(attrs, family.IPv4Unicast, len(sec.NLRI(body)), false)
 	}
 	legacyOffset := len(body) - len(sec.NLRI(body))
 	count, err := w.section(adjOutSlice(dst, legacyOffset), sec.NLRI(body), attrs, family.IPv4Unicast, false, false, sig, readable)
@@ -1005,8 +1089,8 @@ func (w *adjOutWrite) filter(dst, body []byte) (int, error) {
 		}
 		var sig adjRIBOutSignature
 		var readable bool
-		if reach && !w.sourceBound() {
-			sig, readable = announceSignature(attrs, fam, len(value)-off)
+		if reach && (!w.sourceBound() || w.selectedRepeat != nil) {
+			sig, readable = announceSignature(attrs, fam, len(value)-off, true)
 		}
 		header := end - start - len(value)
 		outStart := n

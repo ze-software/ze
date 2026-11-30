@@ -906,11 +906,7 @@ func (s *Session) writeUpdateBody(body []byte, raw bool) (opaque bool, result er
 		}
 		opaque = true
 	} else {
-		if ownership.suppressed != 0 {
-			ownership.table.recordSuppressed(ownership.suppressed)
-			sessionLogger().Debug("announce suppressed: peer holds the final wire advertisement",
-				"peer", s.settings.Address, "routes", ownership.suppressed)
-		}
+		ownership.noteSuppressed()
 		if length == 0 {
 			// An all-owed or all-unnegotiated body never reaches record; its owes apply here.
 			ownership.applyStaged()
@@ -953,16 +949,36 @@ func (s *Session) writeUpdateBody(body []byte, raw bool) (opaque bool, result er
 			sessionLogger().Debug("PATHS-LIMIT withheld additional paths",
 				"peer", s.settings.Address, "paths", dropped)
 		}
+		if n != 0 {
+			// A negotiated PATHS-LIMIT admits identifiers and records contested
+			// paths before an equal selected slot can settle this attempt.
+			// Only already-admitted local output is walked a second time.
+			ownership.selectedRepeat = ownership.ordinarySelectedOrigin()
+			if ownership.selectedRepeat != nil {
+				// PATHS-LIMIT wrote to handle, leaving the original Session
+				// buffer available for the shorter final body.
+				final := s.writeBuf.Buffer()[message.HeaderLen:]
+				clear(ownership.owners)
+				ownership.removed, ownership.suppressed = 0, 0
+				n, err = ownership.filter(final, handle.Buf[:n])
+				if err != nil {
+					return false, err
+				}
+				ownership.noteSuppressed()
+				body = final[:n]
+			} else {
+				body = handle.Buf[:n]
+			}
+		}
 		if n == 0 {
-			// Every path was refused at the bound, so the journal holds only
-			// the elections those refusals owe: they stand without a write.
+			// A refusal or retained slot needs no wire bytes. The limit's
+			// admissions and any contested-path elections still stand.
 			committed = true
 			// draft-abraitis-idr-addpath-paths-limit Section 1
 			ownership.owePathsLimitElections(changes)
 			ownership.applyStaged()
 			return false, nil
 		}
-		body = handle.Buf[:n]
 	}
 	totalLen := message.HeaderLen + len(body)
 	s.writeBuf.Reset()

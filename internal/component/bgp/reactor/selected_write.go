@@ -22,9 +22,13 @@ type selectedWrite struct {
 	origin             originWrite // Its record is set only by exact origin admission.
 	cleanup            *selectedCleanupPermit
 	absent             bool
-	retirement         bool
-	retireKey          adjOutKey
-	route              rpc.SelectedRoute
+	refresh            bool
+	// retained holds only equal final slots seen during this attempt. They keep
+	// their old selection until all admissions and sibling retirements succeed.
+	retained   map[adjOutKey]struct{}
+	retirement bool
+	retireKey  adjOutKey
+	route      rpc.SelectedRoute
 }
 
 // current runs under the final socket lock, before any ownership mutation.

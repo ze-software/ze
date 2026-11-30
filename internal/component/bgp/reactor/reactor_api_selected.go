@@ -50,7 +50,7 @@ func (a *reactorAPIAdapter) SelectRoutes(ctx context.Context, batch *plugin.Sele
 	}
 	output := &rpc.SelectRoutesOutput{Results: make([]rpc.SelectedRouteResult, len(input.Routes))}
 	for i, route := range input.Routes {
-		result, err := a.selectRoute(ctx, peer, session, owner, snapshot, kind, route)
+		result, err := a.selectRoute(ctx, peer, session, owner, snapshot, kind, route, input.Refresh)
 		if err != nil {
 			return nil, fmt.Errorf("select-routes: destination %s key %x: %w", input.Destination, route.KeyNLRI, err)
 		}
@@ -102,13 +102,13 @@ func selectedExportKind(peer *Peer, session *Session, owner plugin.SelectedOwner
 	return snapshot, kind, err
 }
 
-func (a *reactorAPIAdapter) selectRoute(ctx context.Context, peer *Peer, session *Session, owner plugin.SelectedOwner, snapshot *disseminationSnapshot, kind filterapi.ExportKind, route rpc.SelectedRoute) (rpc.SelectedRouteResult, error) {
+func (a *reactorAPIAdapter) selectRoute(ctx context.Context, peer *Peer, session *Session, owner plugin.SelectedOwner, snapshot *disseminationSnapshot, kind filterapi.ExportKind, route rpc.SelectedRoute, refresh bool) (rpc.SelectedRouteResult, error) {
 	fam, key, err := selectedNativeKey(route)
 	if err != nil {
 		return rpc.SelectedRouteResult{}, err
 	}
 	work := selectedWrite{output: selectedOutput{owner: owner, key: key, revision: route.Revision, kind: kind},
-		session: session, destinationSession: session.initialReplay.Load(), snapshot: snapshot, route: route}
+		session: session, destinationSession: session.initialReplay.Load(), snapshot: snapshot, route: route, refresh: refresh}
 	if err := a.selectedCurrent(ctx, &work); err != nil {
 		return rpc.SelectedRouteResult{}, err
 	}
