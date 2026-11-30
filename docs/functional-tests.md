@@ -19,7 +19,7 @@ Functional tests exercise release-gate behavior across BGP wire encoding and dec
 
 | Fact | Source | Status | Date |
 |------|--------|--------|------|
-| The historical ExaBGP runner accepts the allowed diagnostic as a substring of the failed verdict or either process’s output. | internal/test/cli/cmd_exabgp_old.go judgeExaBGPAllowed, internal/test/cli/cmd_exabgp_old.go exabgpFailureCarries, 778d3912bf | verified: read the Ze-only failure branch and all four process output searches | 2026-11-30 |
+| In Ze mode, a migration allowance requires the declared diagnostic in the refused migration process’s stderr, and a wire allowance requires the mock to complete the fixture. | internal/test/cli/cmd_exabgp_old.go judgeExaBGPAllowed, internal/test/cli/cmd_exabgp.go migrateExaBGPConfig, internal/test/cli/cmd_exabgp_old_test.go TestExaBGPAllowedDiagnosticCannotExcuseLaterWireFailure | verified: the runner checks the migration refusal and its stderr substring or a successful wire verdict. The regression puts that diagnostic in a later wire failure and requires the runner to report the failure. | 2026-11-30 |
 
 ## Release Gate Coverage
 
