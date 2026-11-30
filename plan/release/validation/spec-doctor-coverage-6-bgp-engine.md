@@ -160,7 +160,7 @@ C47) and 2 are covered (C18, C20a). This spec closes every gap:
 
 ## Design documents
 
-`./le spec design documents spec plan/release/validation/spec-doctor-coverage-6-bgp-engine.md` derives 181 pages and 57 decision rows from the directories of Subsystems changed. Each decision row has its verdict below; the last two rows are the sections the design relies on. The design adds doctor checks, codes and failure records and renames the eleven bus codes; it changes no route handling, data-plane selection, bus filter, pipe, plugin protocol or start policy, which is what most of these rows decide.
+`./le spec design documents spec plan/release/validation/spec-doctor-coverage-6-bgp-engine.md` derives 181 pages and 58 decision rows from the directories of Subsystems changed. Each decision row has its verdict below; the last two rows are the sections the design relies on. The design adds doctor checks, codes and failure records and renames the eleven bus codes; it changes no route handling, data-plane selection, bus filter, pipe, plugin protocol or start policy, which is what most of these rows decide.
 
 | Document | Section | Derived from | Binding statement | Verdict | How this design stands against it |
 |----------|---------|--------------|-------------------|---------|-----------------------------------|
@@ -210,6 +210,7 @@ C47) and 2 are covered (C18, C20a). This spec closes every gap:
 | `docs/architecture/web-interface.md` | Design decisions | as above | "Enforce each authenticated user's RBAC profile against the underlying show commands" | agrees | no dispatch or authorization changes; `show doctor` stays behind authz (Security Review) |
 | `docs/architecture/web-interface.md` | Design decisions | as above | "is sent to the login page and returned to the page it asked for after login" | agrees | no login redirect or unauthenticated answer changes; the fixtures that change read a renamed bus code only |
 | `docs/architecture/web-interface.md` | Design decisions | as above | "are both named `secret` on every surface with an `auth-mode` leaf" | agrees | no `auth-mode` value, leaf or field is added or renamed |
+| `docs/architecture/web-interface.md` | Design decisions | as above | "The looking glass is a public service that needs neither TLS nor authentication" | agrees | no listener, protocol, TLS requirement or auth mode changes; the fixtures that change read a renamed bus code only |
 | `docs/architecture/pki/tls-listeners.md` | Design decisions | the `// Design:` page of the looking-glass PKI and transport fixtures | "The looking glass may serve plain HTTP" | agrees | no listener or its protocol changes |
 | `docs/architecture/pki/tls-listeners.md` | Design decisions | as above | "The web and looking glass use the shared `listenerTLSMaterial` precedence." | agrees | no certificate selection changes |
 | `docs/architecture/pki/tls-listeners.md` | Design decisions | as above | "A certificate that cannot be presented never stops ze from starting." | agrees | no start or reload policy changes |
