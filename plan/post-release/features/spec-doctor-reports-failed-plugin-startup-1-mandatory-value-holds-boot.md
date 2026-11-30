@@ -46,7 +46,7 @@ agree) are
 which this child waits on. Once this child lands nothing reads the
 registration flag `FatalOnConfigError`; the field, its lookup and its six
 settings are removed by
-`plan/release/fixes/spec-doctor-reports-failed-plugin-startup-5-fatal-on-config-error-removed.md`,
+`plan/post-release/features/spec-doctor-reports-failed-plugin-startup-5-fatal-on-config-error-removed.md`,
 which waits on this child.
 
 "Does not start in service" is read as C-11 (b), answered by Thomas on

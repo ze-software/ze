@@ -62,7 +62,7 @@ and every outcome is reported with its cause and its fix.
 | 2 | `plan/post-release/features/spec-doctor-reports-failed-plugin-startup-2-mandatory-implied-display.md` | AC-1, AC-17, AC-25 to AC-30 (choice C-4 answered as every registered plugin): `\| implied` lists the entry of every registered plugin and of every written external endpoint | child 1 | design |
 | 3 | `plan/post-release/features/spec-doctor-reports-failed-plugin-startup-3-essential-service-warning.md` | AC-10, AC-11, AC-18, AC-19: the per-plugin essential-service declarations and the `doctor-plugin-essential-not-mandatory` warning | children 4 and 1 | design |
 | 4 | `plan/post-release/features/spec-doctor-reports-failed-plugin-startup-4-mandatory-declaration.md` | AC-15, AC-20 to AC-24: the registration fields and the two Stage 1 fields (`mandatory`, `essential-service`), the refusal of an unknown word at `rpc.DecodeDeclaration`, the comparison in `./le plugin declarations check`, `docs/plugin-development/protocol.md` | - | design |
-| 5 | `plan/release/fixes/spec-doctor-reports-failed-plugin-startup-5-fatal-on-config-error-removed.md` | AC-16: `FatalOnConfigError`, its lookup and its six settings are deleted | child 1 | design |
+| 5 | `plan/post-release/features/spec-doctor-reports-failed-plugin-startup-5-fatal-on-config-error-removed.md` | AC-16: `FatalOnConfigError`, its lookup and its six settings are deleted | child 1 | design |
 
 The ids continue across the set, so a citation of one finds a single
 criterion. Child 4 runs first; children 1, 2, 3 and 5 wait on it through

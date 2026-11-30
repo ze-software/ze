@@ -4,7 +4,7 @@
 |-------|-------|
 | Status | design |
 | Scope | plugin |
-| Priority | P1 |
+| Priority | P3 |
 | Subsystem | daemon |
 | Release reason | A registration field that decides nothing must not stay in the tree: a plugin author who sets `FatalOnConfigError` after child 1 would believe a refused configuration stops ze by that flag, when the operator's `mandatory` value is the only decider. |
 | RFC gaps | - |
