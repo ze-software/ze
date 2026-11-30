@@ -49,7 +49,7 @@ the ten later frames never compared.
 
 **Behavior to preserve:**
 - An allowed case whose only differences are the allowed ones is SKIP, with the allowance text as its reason
-- An allowed case that passes fails, naming the allowance line to delete
+- A Ze case matching its original release script with a stale allowance fails and names the declaration to delete. A proof run with the release daemon still judges the original script.
 - An allowed case that fails with any other text fails
 
 **Behavior to change:**
@@ -59,10 +59,14 @@ the ten later frames never compared.
 
 | Mechanism | Where (file + symbol, or page + section) | What it does today | This spec (extends, replaces, or does not apply, with the reason) |
 |-----------|------------------------------------------|--------------------|-------------------------------------------------------------------|
-| Allowance options | `internal/test/cli/cmd_exabgp.go` `exabgpAllowedOption`, `exabgpAllowedErrorOption`; `exabgp_case.go` `readExaBGPCase` | Declare why a case differs from the ExaBGP release and the failure text that difference produces | Extends: the allowance names the divergent frames it excuses, so the rest stay checked |
-| Allowed-failure judgement | `internal/test/cli/cmd_exabgp_old.go` `exabgpFailureCarries` | Matches the allowed text anywhere in the verdict or process output | Extends: the verdict must also carry no unexcused frame |
-| Frame comparison | `internal/le/interoplab/bgp/exabgp_frame_equal.go` `bgpFrameEqual` | Compares an actual frame with an expected one | Does not change: the same comparison judges the later frames |
-| Save mode | `serveExaBGPConnection` `recorder.capturing()` / `recorder.mismatch()` (`-s`) | Keeps reading after a mismatch and counts the mismatches | Extends: the allowed path continues the same way instead of returning |
+| Allowance options | `parseExaBGPCI`, `checkExaBGPAllowedPair`, `readExaBGPOption` | The runner reads the reason and expected diagnostic. The mock recognizes and skips both options. | The runner continues to own both existing options. A reason can instead accompany declarations of exact wire differences. The mock consumes those new declarations only in Ze mode; discovery refuses a missing, ambiguous or mixed allowance. |
+| Case and group order | `orderExaBGPCase`, `runExaBGPGroup`, `matchExaBGPFrames` | Sessions and sequence groups execute in order. Frames may arrive in any order within a group. A signal or notification occupies its own group. | Retain ordering and action barriers. Compare an allowed alternate in the same group and session as its original. An early frame fails in the current group. |
+| Ordinary frames and documents | `bgpFrameEqual`, `matchExaBGPDocument`, `exabgpReplay.matched` | A matched frame discharges one occurrence, its attached document is checked, and replay sees its actual bytes. | Keep those obligations for the selected expectation. |
+| Inspected OPEN | `serveExaBGPConnection`, `checkExaBGPOpenSteps` | The mock compares the first inspected OPEN byte for byte before completing the handshake. | An explicit OPEN substitution is checked at that same point. |
+| Decoded routes | `matchExaBGPRoutes`, `readExaBGPRoutes` | The 4.2 reader matches a decoded announce or withdraw in the current group. Routes left in an already-decoded UPDATE after that group completes supply the next group. | Apply differences at the decoded-route comparator. Preserve the existing carry of decoded routes after completion, and reject any unmatched route before completion. |
+| Successful mock and runner verdict | `runExaBGPServer`, `runOneExaBGPTest`, `judgeExaBGPAllowed` | The mock writes `successful` after all sessions. The runner currently searches stdout for that word on a zero server exit without an early client failure. For an allowed Ze case, even a green run currently becomes FAIL. | Keep the existing mock completion line, require that exact final line and the successful process result, and classify a completed Ze wire-allowance case as SKIP. A stale declaration fails in the mock before it can report success. |
+| Expected migration failure | `judgeExaBGPAllowed`, `exabgpFailureCarries` | A substring from either process's output or the verdict can excuse a failure. | Only the migration error may meet a migration allowance. Wire allowances cannot excuse an error by its text. |
+| Save mode | `matchExaBGPFrames`, `matchExaBGPRoutes`, `frameRecorder` | A capturing recorder counts an unmatched item and continues collecting observations. Its mismatch count does not establish a valid comparison. | Keep capture separate from judgment. A normal comparison continues only after matching an explicit alternate or establishing a declared omission. |
 
 ## Design documents
 
@@ -70,10 +74,14 @@ the ten later frames never compared.
 |----------|---------|--------------|-------------------|---------|-----------------------------------|
 | `ai/doors/system.md` | Ze is a platform, and other people's code runs against it | System door | "A script written against ExaBGP's process API" | agrees | The test still exercises the migrated script through the bridge and observes its wire output. |
 | `ai/doors/le-tooling.md` | Boundaries | Test launcher and mock | "Never import `internal/le` from product code" | agrees | The fixture reader, comparison and result handling stay in the development tools. |
-| `docs/architecture/testing/interop.md` | ExaBGP Wire Compatibility (`test/exabgp-compat/`) | Mock and case reader | "every `raw` frame written before it must match before the reload happens" | agrees | Each group must account for all its ordinary expectations and the exact declared differences before a signal releases the next group. |
+| `docs/architecture/testing/interop.md` | What It Tests | Mock and case reader | "every `raw` frame written before it must match before the reload happens" | departs | For a Ze wire allowance a declared substitute or observed omission can discharge that release step before the signal. Every other expectation and the signal barrier are preserved. |
 | `docs/architecture/testing/interop.md` | Design decisions | decision of 2026-11-23 | "Each Docker interop suite and scenario checks only the kernel capabilities it actually requires" | agrees | The local socket fixture gains no Docker or kernel capability requirement. |
-| `docs/architecture/testing/ci-format.md` | Syntax Overview | CLI case reader | silent (this section specifies standard functional cases) | silent | ExaBGP reads its own existing record dialect through its native reader. |
+| `docs/architecture/testing/ci-format.md` | An unparseable test file fails; it never hides or vanishes | CLI case reader | "Unparseable outranks skipped." | agrees | A malformed or ambiguous allowance fails fixture discovery before the runner can mark the case SKIP. |
 | `docs/architecture/testing/runner-architecture.md` | Layers | CLI runner | "Every functional suite moves through the same five stages" | agrees | Discovery and execution stay in the native runner and the final per-case verdict reaches its reporting stage. |
+| `docs/functional-tests.md` | How an ExaBGP Compatibility Case Passes | Mock completion | "runner accepts nothing else" | agrees | All successful mock runs end with the existing exact `successful` line following the last session. An incomplete run, other text or process failure cannot produce a wire SKIP. |
+| `docs/functional-tests.md` | How an ExaBGP Compatibility Case Passes | Sequence order | "frame that arrives before its group is a failure" | agrees | A later group's frame encountered while proving an omission fails immediately. The comparator never buffers it to satisfy a future group. |
+| `docs/functional-tests.md` | How an ExaBGP Compatibility Case Passes | Frames owed by the release script | "A case passes only when every frame its script names has arrived, in order" | departs | Every release step remains owed in proof mode. A successful Ze comparison may satisfy a named release step by observing its declared substitute or omission. |
+| `docs/functional-tests.md` | How an ExaBGP Compatibility Case Passes | Fixture option ownership | "A difference ze keeps from the release an `old-*` case was recorded with" | agrees | The runner still reads the existing reason and diagnostic options. Document the separate declarations the mock reads for wire differences. |
 | `docs/functional-tests.md` | ExaBGP Verify Output | CLI runner and fixture authors | "The runner holds such a case to fail with that text" | departs | Text matching currently excuses a whole wire run. The new wire allowance declares each difference and requires successful completion of the entire script. An expected migration refusal retains its own diagnostic. |
 | `docs/architecture/testing/interop.md` | Facts | Current compatibility harness | "Outside save mode the ExaBGP frame matcher returns at the first unexpected frame in a group." | agrees | The design extends the comparison through the remainder of the fixture and binds the final verdict to the producer. |
 | `docs/architecture/testing/interop.md` | Facts | Current compatibility harness | "In save mode the ExaBGP frame matcher counts an unexpected frame and continues reading the group." | agrees | The design extends the comparison through the remainder of the fixture and binds the final verdict to the producer. |
@@ -89,8 +97,8 @@ The Ze runner passes its comparison mode when it starts the mock. The
 frame, inspected OPEN and decoded-route comparators consume the selected
 expectations. `runExaBGPServer` owns the final result across connections;
 the runner collects that process's exit and output, and `judgeExaBGPAllowed`
-owns the per-case verdict. The mock's existing port, reload signal and
-ordinary completion records keep their meanings.
+owns the per-case verdict. The mock's port and reload signal records, and its sole terminal line
+`successful`, keep their existing spellings and producers.
 
 ## Allowance contract
 
@@ -111,8 +119,9 @@ ordinary frame, a different substitute, or an undeclared extra while the
 group is being read fails. A withheld item needs evidence of its absence:
 after the positive expectations of that group have arrived the mock observes
 through the case's existing message deadline, or an expected session close.
-It judges a later group's frame at that group's boundary and retains it for
-comparison there. It rejects a partial frame, unrelated socket error, early
+A frame belonging to a later group or session that arrives before this
+observation completes fails immediately and names the current group. Only after
+that group completes may the next group consume input or an action run. It rejects a partial frame, unrelated socket error, early
 client failure or outer run timeout as evidence of silence. A reappearing
 omitted item or an original in place of its substitute names the obsolete
 allowance. Reloads, subsequent sessions, replay and document comparisons
@@ -131,10 +140,13 @@ matched. An unexpected frame in this interval fails. Test both boundaries
 over a controlled connection, including a duplicate before the last item and
 the return of an omitted item after the last positive match.
 
-Only after the last step of the last session does the mock report that the
-declared differences were observed and every other expectation matched. The
-runner reads this distinct final result from the successful mock process in
-Ze mode. A stale declaration, another error, incomplete result or timeout
+The mock emits the existing terminal line `successful` only after the last
+step of the last session and after every declared Ze difference has been
+observed. A stale difference is an error before the terminal line. The
+runner requires the exact final line from the mock, its zero exit status and
+the normal client outcome. It classifies that one completion as SKIP for a
+Ze wire-allowance case and as PASS for an ordinary case or release proof.
+Embedding the word in another output line cannot establish completion. A stale declaration, another error, incomplete result or timeout
 fails even if diagnostic output contains the old allowed words. A fully
 matching original requires deletion of its allowance. A pre-session migration
 refusal keeps its existing text allowance, matched against that migration's
@@ -161,8 +173,8 @@ seen during conversion needs its own supporting evidence.
 | mock to harness | the mock's final stdout record and process exit, read by the native runner | No |
 
 ### Integration Points
-- `serveExaBGPConnection` - the `found < 0` arm
-- `exabgpFailureCarries` - the allowed verdict
+- `matchExaBGPFrames`, `serveExaBGPConnection` and `matchExaBGPRoutes` check the selected raw, OPEN and decoded expectations.
+- `runOneExaBGPTest` establishes completion and `judgeExaBGPAllowed` gives the case its verdict.
 
 ### Architectural Verification
 | Check | Holds? | Evidence |
@@ -213,6 +225,7 @@ seen during conversion needs its own supporting evidence.
 | Test | File | Validates | Status |
 |------|------|-----------|--------|
 | a test driving an excused first frame and a mutated later frame | `internal/le/interoplab/bgp/exabgp_server_test.go` | AC-2 | |
+| Early-group, malformed-declaration, stale-declaration, wire completion and migration-error cases | Mock and native runner unit tests | An early later-group frame fails immediately, a malformed declaration fails discovery, and SKIP requires the completed mock or its declared migration refusal. A zero-exit process printing a line containing the word successful among other words fails. | |
 
 ### Functional Tests
 | Test | Location | End-User Scenario | Status |
@@ -235,13 +248,14 @@ seen during conversion needs its own supporting evidence.
 | Integration Point | Applies? | File / reason |
 |-------------------|----------|---------------|
 | YANG schema (new RPCs/config) | No | test tooling |
-| CLI commands/flags | No | none |
+| CLI commands/flags | Yes | `le test interop-bgp exabgp-server` receives the comparison mode from the outer runner’s existing `--dut` selection. `exaBGPServerArgs` must carry it in both the normal run and foreground debug run, and the usage reported by `runExaBGPServer` must name it. Direct helper invocations without a selection continue to compare the release script. |
 | Functional test for new RPC/API | N-A | no RPC |
+| Helper CLI coverage | Yes | Exercise both runner launch paths with Ze and release proof selected, including a named executable and the save-directory argument. Through the helper entry point check the default release comparison, explicit Ze comparison of a declared difference, and refusal of an unknown selection with usage. |
 
 ### Documentation Update Checklist (BLOCKING)
 | # | Question | Applies? | File to update |
 |---|----------|----------|---------------|
-| 10 | Test infrastructure changed? | Yes | `docs/architecture/testing/interop.md` |
+| 10 | Test infrastructure changed? | Yes | `docs/architecture/testing/interop.md` and `docs/functional-tests.md` document the new wire declarations and verdict. The latter’s “ExaBGP Compatibility Test Ports” section also gives the mock’s invocation in foreground mode and the effect of the comparison selection. |
 
 ## Design presentation
 
@@ -273,10 +287,22 @@ adds the documented Ze differences beside it.
 
 ### Documents departed from
 
-`docs/functional-tests.md`, “ExaBGP Verify Output”, accepts failure with the
-allowed text as SKIP. For wire cases the page will require explicit Ze
-expectations and the mock's completed comparison. The existing text option
-will document expected migration refusals.
+1. `docs/functional-tests.md`, “ExaBGP Verify Output”, requires a Ze allowance
+   to fail with its declared diagnostic. The new text will describe two cases.
+   An expected migration refusal must carry the migration's own diagnostic.
+   A wire allowance instead requires successful completion of the entire
+   script with its declared differences.
+2. `docs/functional-tests.md`, “How an ExaBGP Compatibility Case Passes”,
+   requires each recorded frame to arrive. For Ze wire allowances the page
+   will explain how an exact substitution or observed omission satisfies
+   a named recording step. The page will describe the new wire declarations
+   read by the mock. The existing reason and diagnostic remain runner
+   options. Every group boundary and the final `successful` line still hold.
+3. `docs/architecture/testing/interop.md`, “What It Tests”, requires every
+   raw frame before a signal to match. For Ze wire allowances the signal
+   may run after the preceding group has either matched each release step
+   or proven its declared substitution or omission. It never runs early.
+
 
 ### Choices for Thomas
 
@@ -315,7 +341,7 @@ Ze expectations, while retaining diagnostic matching for migration refusals.
 
 ## Design Insights
 
-- The save mode already proves the mock can read past a mismatch; the allowed path returns where the save mode continues.
+- Capture records unexpected input for inspection. Only a declared alternate or proven omission discharges an ordinary expectation in an allowed Ze run.
 
 ## Owned journal rows
 | Class file | Date | Surface (short) |
@@ -328,7 +354,7 @@ Ze expectations, while retaining diagnostic matching for migration refusals.
 | The allowance names the frames it excuses | Allow any text match, as today | A text match excuses the whole rest of the case |
 
 ## Known Limitations
-- none
+- A group that declares an omission may take until the existing message deadline to finish. A timeout of the whole case cannot prove that omission. A positive-only group completes with its last owed item.
 
 ## Checklist
 
