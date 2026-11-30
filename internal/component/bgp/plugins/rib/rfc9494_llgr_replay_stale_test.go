@@ -201,14 +201,14 @@ func TestRIBReplayMetaReadsSourceIngressLevel(t *testing.T) {
 			r.peerMu.RUnlock()
 
 			levels := captureStaleMeta(r)
-			resent, refused := r.resendRoutesWithCursor(replayStaleDestination.String(), groups)
+			resent, refused := r.resendRoutesWithCursor(uncapturedDestination(replayStaleDestination.String()), groups)
 			require.Equal(t, 1, resent)
 			require.Equal(t, 0, refused)
 			require.Len(t, *levels, 1, "resend: one route command")
 			assert.Equal(t, tc.meta, (*levels)[0], "resend rail")
 
 			levels = captureStaleMeta(r)
-			r.sendRoutes(replayStaleDestination.String(), refresh)
+			r.sendRoutes(uncapturedDestination(replayStaleDestination.String()), refresh)
 			require.Len(t, *levels, 1, "refresh: one route command")
 			assert.Equal(t, tc.meta, (*levels)[0], "refresh rail")
 		})
@@ -226,7 +226,7 @@ func TestRIBReplayMetaReadsSourceIngressLevel(t *testing.T) {
 		assert.False(t, current, "the copy no longer matches the source's current revision")
 
 		levels := captureStaleMeta(r)
-		r.sendRoutes(replayStaleDestination.String(), refresh)
+		r.sendRoutes(uncapturedDestination(replayStaleDestination.String()), refresh)
 		require.Len(t, *levels, 1)
 		assert.Equal(t, uint8(2), (*levels)[0], "the level is read by key, never gated on MsgID")
 	})

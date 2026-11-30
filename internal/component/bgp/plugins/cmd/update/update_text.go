@@ -1389,6 +1389,29 @@ func DispatchNLRIGroups(ctx *pluginserver.CommandContext, groups []bgptypes.NLRI
 			}
 		}
 	}
+	// RFC 2918 Section 4: "the BGP speaker shall re-advertise to that peer the
+	// Adj-RIB-Out of the <AFI, SAFI> carried in the message, based on its
+	// outbound route filtering policy." A replay hands back the input that
+	// policy first read beside the sent block, and the reactor picks the view.
+	prePolicy, prePolicyMeta, prePolicyErr := prePolicyFromMeta(ctx.Meta, replay, sentOwnerMessage)
+	if prePolicyErr != nil {
+		return updateRouteAdmissionFailure(announced, withdrawn, warnings, admissions, prePolicyErr)
+	}
+	if prePolicy.Recorded() {
+		for _, group := range groups {
+			if len(group.Withdraw) > 0 {
+				err := errors.New("an export input (pre-policy-*) restates an announcement and cannot ride a withdrawal")
+				return updateRouteAdmissionFailure(announced, withdrawn, warnings, admissions, err)
+			}
+		}
+	}
+	// A received route is restated under the source session it was received
+	// on, so a forward-rail input names that revision and no other request
+	// does. The members are provenance the reactor verifies, never authority.
+	replaySource, replaySourceErr := replaySourceFromMeta(ctx.Meta, prePolicy)
+	if replaySourceErr != nil {
+		return updateRouteAdmissionFailure(announced, withdrawn, warnings, admissions, replaySourceErr)
+	}
 
 	// A route for a family no selected peer is configured for can reach no
 	// session, so the command is refused before any of its routes is sent,
@@ -1409,6 +1432,9 @@ func DispatchNLRIGroups(ctx *pluginserver.CommandContext, groups []bgptypes.NLRI
 				NLRIs:                group.Announce,
 				NextHop:              group.NextHop,
 				Wire:                 group.Wire,
+				PrePolicy:            prePolicy,
+				PrePolicyMeta:        prePolicyMeta,
+				ReplaySource:         replaySource,
 				OriginAS:             group.OriginAS,
 				Stale:                staleLevel,
 				Replay:               replay,

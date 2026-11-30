@@ -74,7 +74,9 @@ func TestRetainedCleanupSeesEffectiveImportNoLLGR(t *testing.T) {
 			encoded := format.AppendMessage(nil, &peer, msg, bgptypes.ContentConfig{Encoding: plugin.EncodingJSON, Format: plugin.FormatFull})
 			parsed, err := bgp.ParseEvent(encoded)
 			require.NoError(t, err)
-			require.Equal(t, msg.RawBytes[4:4+attrLen], parsed.GetRawAttributesBytes(), "full JSON carries those same effective received attributes")
+			parsedAttrs, err := parsed.GetRawAttributesBytes()
+			require.NoError(t, err)
+			require.Equal(t, msg.RawBytes[4:4+attrLen], parsedAttrs, "full JSON carries those same effective received attributes")
 		})
 	}
 }

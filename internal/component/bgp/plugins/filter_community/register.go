@@ -31,6 +31,7 @@ func init() {
 		ConfigRoots:  []string{configRootBGP},
 		Dependencies: []string{configRootBGP},
 		YANG:         fcyang.ZeFilterCommunityYANG,
+		Sends:        filterapi.DefinitionSends(),
 		RunEngine:    runFilterCommunity,
 		// The members an operator names in a peer's chain and the RFC 7999
 		// Section 3.1 agreement check inserted on bilateral eBGP export,

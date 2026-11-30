@@ -44,12 +44,8 @@ func installedNow() installedIdentity {
 // and the apply check fails.
 // Not parallel: definitions, peerConfigs and agreements are package state.
 func TestConfigTxUnchangedSubtreeIsNoop(t *testing.T) {
-	t.Cleanup(func() {
-		if err := installCommunityConfig(communityConfig{}); err != nil {
-			t.Errorf("cleanup: %v", err)
-		}
-	})
-	tx := newCommunityConfigTx()
+	t.Cleanup(func() { publishCommunityConfig(communityConfig{}) })
+	tx := newCommunityConfigTx(acceptingNotifier())
 	if err := tx.Configure(withOtherPeer(t, tagSection("65000:1"), "first")); err != nil {
 		t.Fatalf("configure: %v", err)
 	}

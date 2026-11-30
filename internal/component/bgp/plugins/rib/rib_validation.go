@@ -162,13 +162,24 @@ func (r *RIBManager) reconcileReceived(event *Event) {
 		if r.selectionDefer.isDeferred(fam) {
 			continue
 		}
-		r.reconcileReceivedNLRIs(fam, event.GetRawWithdrawnBytes(fam), event.AddPath[fam], true)
+		withdrawn, err := event.GetRawWithdrawnBytes(fam)
+		// handleReceivedPool logged the family and stored nothing from it, so
+		// there is nothing to reconcile.
+		if err != nil {
+			continue
+		}
+		r.reconcileReceivedNLRIs(fam, withdrawn, event.AddPath[fam], true)
 	}
 	for _, fam := range event.RawNLRIFamilies() {
 		if r.selectionDefer.isDeferred(fam) {
 			continue
 		}
-		r.reconcileReceivedNLRIs(fam, event.GetRawNLRIBytes(fam), event.AddPath[fam], false)
+		nlri, err := event.GetRawNLRIBytes(fam)
+		// handleReceivedPool logged the family and stored nothing from it.
+		if err != nil {
+			continue
+		}
+		r.reconcileReceivedNLRIs(fam, nlri, event.AddPath[fam], false)
 	}
 }
 

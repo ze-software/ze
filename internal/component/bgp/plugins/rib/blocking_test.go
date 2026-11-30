@@ -6,6 +6,7 @@ import (
 	"net"
 	"net/netip"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -211,6 +212,11 @@ func TestRIBPluginSentEventsSurviveReplay(t *testing.T) {
 	commandsMu.Unlock()
 	var routes []refreshRouteIdentity
 	for _, command := range refreshCommands {
+		// A cursor command of the replay above can still arrive after the log
+		// was cleared; it carries no route, so it is no evidence either way.
+		if fields := strings.Fields(command); len(fields) > 1 && fields[1] == "cursor" {
+			continue
+		}
 		routes = append(routes, consumedRefreshRoutes(t, parseRefreshCommand(t, command))...)
 	}
 	require.ElementsMatch(t, []refreshRouteIdentity{

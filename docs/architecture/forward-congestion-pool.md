@@ -243,11 +243,17 @@ pool is under pressure. Eviction returns exactly the memory those bodies point
 into. So `dispatchOverflow` copies the item's bodies into the overflow
 `MixedBufMux` handle it already holds, and re-points the item at the copy. When
 there is no handle, or the bodies do not fit one, the copy goes on the heap.
+The item's export input, the received attribute section its export chain
+judged, borrows the same buffer, so the same step detaches it. That copy goes
+on the heap once per update, and every overflow item of that update shares it;
+an input already owned is not copied again. A policy-replay hold that moves
+channel items into overflow (`requeueForwardHold`) takes the same step.
 Captured forwarding carriers borrow a stage whose source remains owned until
 the request joins its destination workers. The carrier owns no route buffer.
 
 <!-- source: internal/component/bgp/reactor/forward_pool.go -- fwdItem.rawBodies, dispatchOverflow -->
 <!-- source: internal/component/bgp/reactor/forward_body.go -- ownOverflowBodies -->
+<!-- source: internal/component/bgp/reactor/forward_prepolicy.go -- forwardPrePolicy.own -->
 
 When a destination peer requires modification (AS-PATH prepend, attribute
 rewrite), the egress filter path copies the payload into a buffer from

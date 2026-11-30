@@ -9,11 +9,13 @@ package bgp
 import (
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/netip"
 	"strings"
 
 	bgptypes "github.com/ze-software/ze/internal/component/bgp/types"
+	"github.com/ze-software/ze/internal/component/bgp/wireu"
 	bgpevents "github.com/ze-software/ze/internal/core/bgp/events"
 	"github.com/ze-software/ze/internal/core/bgp/routeaction"
 
@@ -280,8 +282,19 @@ func parseRawFields(event *Event, rawData json.RawMessage) {
 		NLRI       map[string]string `json:"nlri,omitempty"`
 		Withdrawn  map[string]string `json:"withdrawn,omitempty"`
 		AddPath    map[string]bool   `json:"add-path,omitempty"` // RFC 7911: per-family ADD-PATH flags
+		// Pointers keep presence: an absent member and a false or empty one
+		// mean different things (appendPrePolicyJSON).
+		PrePolicyRail       *string `json:"pre-policy-rail"`
+		PrePolicyASN4       *bool   `json:"pre-policy-asn4"`
+		PrePolicyAttributes *string `json:"pre-policy-attributes"`
+		PrePolicyMPNextHop  *string `json:"pre-policy-mp-next-hop"`
 	}
 	if err := json.Unmarshal(rawData, &rawFields); err == nil {
+		// A sent event whose input does not decode still stores its route: the
+		// entry records no input, never a guessed one, and the consumer that
+		// stores it reports why (Event.PrePolicyErr).
+		event.PrePolicy, event.PrePolicyErr = DecodePrePolicyFields(rawFields.PrePolicyRail, rawFields.PrePolicyASN4,
+			rawFields.PrePolicyAttributes, rawFields.PrePolicyMPNextHop)
 		if rawFields.Attributes != "" {
 			event.RawAttributes = rawFields.Attributes
 			if b, err := hex.DecodeString(rawFields.Attributes); err == nil {
@@ -300,6 +313,58 @@ func parseRawFields(event *Event, rawData json.RawMessage) {
 			event.AddPath = convertRawFamilyMap(rawFields.AddPath, "add-path")
 		}
 	}
+}
+
+// DecodePrePolicyFields answers the export input the four pre-policy members
+// carry, on the sent event (raw.pre-policy-*) and on a replay request's
+// metadata alike: one validation serves both readers. A nil member is an
+// absent one, and no member at all is the zero input with no error. A rail and
+// a width are both required: either one alone, an unknown rail, undecodable
+// hex, or an MP next-hop field that disagrees with its own length octet is an
+// error, and the answer is then the zero input, never a guessed one.
+func DecodePrePolicyFields(rail *string, asn4 *bool, attributes, mpNextHop *string) (wireu.PrePolicyInput, error) {
+	if rail == nil && asn4 == nil && attributes == nil && mpNextHop == nil {
+		return wireu.PrePolicyInput{}, nil
+	}
+	refuse := func(why string) (wireu.PrePolicyInput, error) {
+		return wireu.PrePolicyInput{}, errors.New(why)
+	}
+	if rail == nil {
+		return refuse("pre-policy-asn4 or another pre-policy member came without pre-policy-rail")
+	}
+	if asn4 == nil {
+		return refuse("pre-policy-rail came without pre-policy-asn4")
+	}
+	parsed, ok := wireu.ParsePrePolicyRail(*rail)
+	if !ok {
+		return refuse("unknown pre-policy-rail " + *rail)
+	}
+	input := wireu.PrePolicyInput{Rail: parsed, ASN4: *asn4}
+	if attributes != nil {
+		decoded, err := hex.DecodeString(*attributes)
+		if err != nil {
+			return refuse("pre-policy-attributes is not hex")
+		}
+		input.AttributesDistinct = true
+		// A present empty string is the empty input block: keep it non-nil, as
+		// NewPrePolicyInput does, so both transports answer the same value.
+		input.Attributes = append(make([]byte, 0, len(decoded)), decoded...)
+	}
+	if mpNextHop != nil {
+		decoded, err := hex.DecodeString(*mpNextHop)
+		if err != nil {
+			return refuse("pre-policy-mp-next-hop is not hex")
+		}
+		// AFI(2) SAFI(1) NH-Len(1) then exactly NH-Len next-hop octets.
+		if len(decoded) < 4 {
+			return refuse("pre-policy-mp-next-hop is shorter than its header")
+		}
+		if len(decoded) != 4+int(decoded[3]) {
+			return refuse("pre-policy-mp-next-hop length does not match its length octet")
+		}
+		input.MPNextHop = decoded
+	}
+	return input, nil
 }
 
 // decodeHexFamilyMap decodes all hex strings in a family map to bytes.
@@ -483,6 +548,16 @@ type Event struct {
 	// RFC 7911: ADD-PATH per-family flags from negotiated capabilities (format=full only).
 	// When true for a family, NLRI wire bytes include 4-byte path-ID prefix.
 	AddPath map[family.Family]bool `json:"-"` // Populated by parseRawFields from raw.add-path
+
+	// PrePolicy is a sent announcement's export input (format=full only),
+	// decoded by parseRawFields from raw.pre-policy-*. The zero value records
+	// no input; an event whose pre-policy members do not decode carries none.
+	PrePolicy wireu.PrePolicyInput `json:"-"`
+	// PrePolicyErr says why the event's pre-policy members did not decode, and
+	// is nil when they did or when there were none. PrePolicy is then the zero
+	// input, and the RIB that stores the event's routes logs this error: a
+	// refresh of those routes is refused.
+	PrePolicyErr error `json:"-"`
 
 	// RouteMeta carries route-level metadata through events (e.g., "src-role" for OTC filtering).
 	// Set from ReceivedUpdate.Meta on sent events; stored on Route.Meta in ribOut.
@@ -707,67 +782,58 @@ func (e *Event) GetRawNLRIHex(fam family.Family) string {
 	return ""
 }
 
-// GetRawAttributesBytes returns raw attribute bytes.
-// Returns the cached []byte when set by a structured producer,
-// otherwise decodes the hex string field.
-func (e *Event) GetRawAttributesBytes() []byte {
+// GetRawAttributesBytes answers the raw path-attribute bytes: the cached bytes
+// a structured producer set, otherwise the hex string decoded. An event with
+// no raw attributes answers nil and no error. Hex that does not decode is an
+// error, never an empty block: a caller that read nil there would store or
+// judge the route as one with no attributes.
+func (e *Event) GetRawAttributesBytes() ([]byte, error) {
 	if e.RawAttributeBytes != nil {
-		return e.RawAttributeBytes
+		return e.RawAttributeBytes, nil
 	}
 	if e.RawAttributes == "" {
-		return nil
+		return nil, nil
 	}
 	b, err := hex.DecodeString(e.RawAttributes)
 	if err != nil {
-		return nil
+		return nil, fmt.Errorf("raw attributes are not hex: %w", err)
 	}
-	return b
+	return b, nil
 }
 
-// GetRawNLRIBytes returns decoded NLRI bytes for a specific family.
-// Returns the cached []byte when set by a structured producer,
-// otherwise decodes the hex string field.
-func (e *Event) GetRawNLRIBytes(fam family.Family) []byte {
-	if e.RawNLRIBytes != nil {
-		if b, ok := e.RawNLRIBytes[fam]; ok {
-			return b
-		}
+// GetRawNLRIBytes answers the NLRI wire bytes of one family: the cached bytes
+// a structured producer set, otherwise the hex string decoded. An event that
+// carries no raw NLRI of fam answers nil and no error. Hex that does not
+// decode is an error naming the family, never an empty list.
+func (e *Event) GetRawNLRIBytes(fam family.Family) ([]byte, error) {
+	if b, ok := e.RawNLRIBytes[fam]; ok {
+		return b, nil
 	}
-	if e.RawNLRI == nil {
-		return nil
+	return decodeRawFamily(e.RawNLRI, fam, "nlri")
+}
+
+// GetRawWithdrawnBytes answers the withdrawn wire bytes of one family, as
+// GetRawNLRIBytes answers the NLRI.
+func (e *Event) GetRawWithdrawnBytes(fam family.Family) ([]byte, error) {
+	if b, ok := e.RawWithdrawnBytes[fam]; ok {
+		return b, nil
 	}
-	hexStr, ok := e.RawNLRI[fam]
+	return decodeRawFamily(e.RawWithdrawn, fam, "withdrawn")
+}
+
+// decodeRawFamily decodes the hex of fam in one raw per-family map; field
+// names the map in the error.
+func decodeRawFamily(raw map[family.Family]string, fam family.Family, field string) ([]byte, error) {
+	hexStr, ok := raw[fam]
+	// refuse-by-default: guards FamilyOps -- an event with no raw bytes of a family carries its routes as parsed operations, which the caller reads instead
 	if !ok {
-		return nil
+		return nil, nil
 	}
 	b, err := hex.DecodeString(hexStr)
 	if err != nil {
-		return nil
+		return nil, fmt.Errorf("raw %s of %s is not hex: %w", field, fam, err)
 	}
-	return b
-}
-
-// GetRawWithdrawnBytes returns decoded withdrawn bytes for a specific family.
-// Returns the cached []byte when set by a structured producer,
-// otherwise decodes the hex string field.
-func (e *Event) GetRawWithdrawnBytes(fam family.Family) []byte {
-	if e.RawWithdrawnBytes != nil {
-		if b, ok := e.RawWithdrawnBytes[fam]; ok {
-			return b
-		}
-	}
-	if e.RawWithdrawn == nil {
-		return nil
-	}
-	hexStr, ok := e.RawWithdrawn[fam]
-	if !ok {
-		return nil
-	}
-	b, err := hex.DecodeString(hexStr)
-	if err != nil {
-		return nil
-	}
-	return b
+	return b, nil
 }
 
 // RawNLRIFamilies returns the set of families with raw NLRI data,

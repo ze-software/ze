@@ -22,6 +22,7 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin"
 	bgpctx "github.com/ze-software/ze/internal/core/bgp/context"
 	"github.com/ze-software/ze/internal/core/bgp/msgtype"
+	"github.com/ze-software/ze/internal/core/clock"
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/selector"
 )
@@ -193,7 +194,9 @@ func newSyncOrderRailWith(t *testing.T, handler func(fwdKey, []fwdItem)) (*React
 
 	r := &Reactor{
 		attrModHandlers: attrModHandlersWithDefaults(),
-		recentUpdates:   cache,
+		// New always installs a clock; a replay rebuild stamps ReceivedAt from it.
+		clock:         clock.RealClock{},
+		recentUpdates: cache,
 		peers: map[netip.AddrPort]*Peer{
 			src.Settings().PeerKey(): src,
 			dst.Settings().PeerKey(): dst,

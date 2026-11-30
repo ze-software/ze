@@ -623,6 +623,13 @@ func (s *Session) writeUpdateGated(update *message.Update, gate bool) error {
 	// are filtered in forwardUpdateCore and written pre-filtered, and so is the
 	// bgp-adj-rib-in stored-route replay. End-of-RIB markers of any family are
 	// exempt: RFC 4724 graceful-restart signals are not routes.
+	// The originate gate judges body, so body's attributes are this write's
+	// export input. A filter may overwrite s.writeBuf through a nested write, so
+	// the input is owned before the filter runs (prePolicyWrite.capture).
+	var input prePolicyWrite
+	if gate && !update.IsEndOfRIBAnyFamily() {
+		input = s.capturePrePolicy(body, s.sendASN4())
+	}
 	if gate && s.egressRouteFilter != nil && !update.IsEndOfRIBAnyFamily() {
 		defer func() { s.gateGeneration = 0 }() // the gate stamped it for this write alone
 		suppress, override, follow := s.egressRouteFilter(body)
@@ -642,6 +649,9 @@ func (s *Session) writeUpdateGated(update *message.Update, gate bool) error {
 			return nil
 		}
 	}
+	// Installed after every nested write the gate made, and restored on
+	// return, so a nested write never carries this write's input.
+	defer s.installPrePolicy(input)()
 
 	var nextHop nextHopValue
 	if originated {
@@ -1009,7 +1019,12 @@ func (s *Session) writeUpdateBody(body []byte, raw bool) (opaque bool, result er
 		ownership.applyStaged()
 		receipt := nextMsgID()
 		s.sentReceipt.SetMessageID(receipt)
-		s.noteExportWrite(receipt, body)
+		if !raw {
+			// An explicit raw injection was judged by no export chain, so it holds
+			// no decision a reload can supersede: it keeps its receipt, ownership
+			// and sent event and leaves the export watermark alone.
+			s.noteExportWrite(receipt, body)
+		}
 		if err := ownership.record(body); err != nil {
 			return false, err
 		}
@@ -1067,6 +1082,20 @@ func (s *Session) writeUpdateBody(body []byte, raw bool) (opaque bool, result er
 		s.sentOrigin = wireu.SentOrigin{Local: ownership.sourceSet && ownership.source == nil, Paths: ownership.pathSources}
 		s.sentOrigin.SourcePolicyEpoch = ownership.policyEpoch
 		s.sentOrigin.SourceReceipt = ownership.sourceReceipt
+		if !raw {
+			// An explicit raw injection was judged by no export policy, so it
+			// names no export input even inside an originated write.
+			input := s.prePolicy
+			if input.rail == wireu.PrePolicyRailUnspecified && s.sentForward != nil {
+				// No originate gate judged this write: a forwarded item's
+				// input is the section its export chain judged ahead of the
+				// writer (forwardPrePolicy). Every other item carries none.
+				input = s.sentForward.prePolicy.input
+			}
+			s.sentOrigin.PrePolicyRail = input.rail
+			s.sentOrigin.PrePolicyASN4 = input.asn4
+			s.sentOrigin.PrePolicyAttributes = input.attributes
+		}
 		if ownership.source != nil {
 			s.sentOrigin.SourceOwner = ownership.source.sourceOwner
 			s.sentOrigin.SourceConnectionID = sourceReceipts.originalConnectionID(ownership.sourceReceipt, ownership.source.sourceOwner)
@@ -1514,6 +1543,9 @@ func (s *Session) SendAnnounce(route bgptypes.RouteSpec, linkLocalNextHop netip.
 	// coupling is the reason the refusal lives in one function rather than two, and
 	// it is what makes this slice safe -- anyone splitting them owes this check.
 	body := s.writeBuf.Buffer()[message.HeaderLen:n]
+	// The same originate export input writeUpdateGated records, owned before a
+	// filter's nested write can reuse s.writeBuf.
+	input := s.capturePrePolicy(body, asn4)
 	if s.egressRouteFilter != nil {
 		defer func() { s.gateGeneration = 0 }() // the gate stamped it for this write alone
 		suppress, override, follow := s.egressRouteFilter(body)
@@ -1531,6 +1563,7 @@ func (s *Session) SendAnnounce(route bgptypes.RouteSpec, linkLocalNextHop netip.
 			return nil
 		}
 	}
+	defer s.installPrePolicy(input)()
 
 	// The same RFC 4271 Section 5.1.3 refusal writeUpdateGated makes, on the other
 	// writer of an originated route. This rail encodes a RouteSpec straight into

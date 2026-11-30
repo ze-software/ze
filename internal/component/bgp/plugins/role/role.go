@@ -401,7 +401,7 @@ func RunRolePlugin(conn net.Conn) int {
 	// restored at rollback (config_tx.go). The local AS for OTC egress stamping
 	// is supplied per destination peer by the reactor
 	// (filterapi.PeerFilterInfo.LocalAS), not parsed from the config.
-	newRoleConfigTx().register(p)
+	newRoleConfigTx(p).register(p)
 
 	// The role capability declaration follows the config: a reload's
 	// config-verify answer carries the candidate's declaration, which the
@@ -436,6 +436,7 @@ func RunRolePlugin(conn net.Conn) int {
 		Filters:          roleFilterDecls(),
 		FilterInsertions: roleInsertions(),
 		Receives:         roleBusReceives(),
+		Sends:            filterapi.DefinitionSends(),
 	})
 	if err != nil {
 		logger().Error("role plugin failed", "error", err)

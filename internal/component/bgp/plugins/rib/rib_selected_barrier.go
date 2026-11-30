@@ -123,10 +123,17 @@ func (d *selectedDispatch) barrierDestinations(ctx context.Context, active []*se
 			return err
 		}
 		var unresolved []selectedUnsettled
+		var refused []error
 		for _, destination := range active {
 			id := selectedDestinationID{peer: destination.peer, session: destination.session}
 			if d.destinations[id] != destination {
 				continue // Its old Session's DOWN already joined the worker.
+			}
+			if destination.retired != nil {
+				// A retired Session's refusal is definite and nothing owed to it
+				// can settle any more: report it refused instead of waiting.
+				refused = append(refused, selectedRetiredError(id, destination.retired))
+				continue
 			}
 			if d.settledLocked(destination) {
 				continue
@@ -140,12 +147,12 @@ func (d *selectedDispatch) barrierDestinations(ctx context.Context, active []*se
 		changed := d.changed
 		d.mu.Unlock()
 		if len(unresolved) == 0 {
-			return nil
+			return errors.Join(refused...)
 		}
 		select {
 		case <-changed:
 		case <-ctx.Done():
-			return selectedBarrierError(ctx.Err(), unresolved)
+			return errors.Join(selectedBarrierError(ctx.Err(), unresolved), errors.Join(refused...))
 		}
 	}
 }

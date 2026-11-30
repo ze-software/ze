@@ -92,13 +92,14 @@ func (p *Peer) noteExportPolicyChangeLocked() {
 // lock across, so a reload can land between them and no join can tell: an item can sit
 // in a source goroutine that has yet to dispatch it. The receipt taken here is newer
 // than that reload, so a write whose stamp is older raises the watermark past its
-// own receipt. Every sent event follows this call, so a stale pass that holds the
-// receipt also sees the rise. A decision that read the current generation needs
-// nothing: a later change raises the watermark past this receipt itself
-// (noteExportPolicyChangeLocked). A write no export chain judged carries no stamp
-// and reads as generation zero, which only re-judges. A write with nothing reachable
-// leaves no route to re-judge. The caller MUST hold writeMu and MUST have taken
-// receipt just now.
+// own receipt. Every sent event of a managed write follows this call, so a stale pass
+// that holds the receipt also sees the rise. A decision that read the current
+// generation needs nothing: a later change raises the watermark past this receipt
+// itself (noteExportPolicyChangeLocked). A managed write no export chain judged
+// carries no stamp and reads as generation zero, which only re-judges. An explicit
+// raw injection never calls this (writeUpdateBody): it holds no decision a reload can
+// supersede. A write with nothing reachable leaves no route to re-judge. The caller
+// MUST hold writeMu and MUST have taken receipt just now.
 func (s *Session) noteExportWrite(receipt uint64, body []byte) {
 	peer := s.aigpPeer
 	if peer == nil {

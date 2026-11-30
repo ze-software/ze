@@ -1,6 +1,7 @@
 package filter_remove_private_as
 
 import (
+	"github.com/ze-software/ze/internal/component/bgp/filterapi"
 	frpayang "github.com/ze-software/ze/internal/component/bgp/plugins/filter_remove_private_as/yang"
 	"github.com/ze-software/ze/internal/component/plugin/cli"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
@@ -32,6 +33,7 @@ func init() {
 		Dependencies: []string{pluginNameBGP, policy.PluginName},
 		YANG:         frpayang.ZeFilterRemovePrivateASYANG,
 		FilterTypes:  []string{filterTypeName},
+		Sends:        filterapi.DefinitionSends(),
 		RunEngine:    runFilterRemovePrivateAS,
 	}
 	// The forked form (`ze plugin <name>`) runs the engine over TLS

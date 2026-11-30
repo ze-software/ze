@@ -23,7 +23,7 @@ import (
 // nil) installs an empty one, whose prune clears every learned role.
 func setFilterState(configs map[string]*peerRoleConfig, n2ip map[string]string) {
 	keys := configuredPeerKeys(filterStateSubtree(configs, n2ip))
-	installRoleConfig(roleConfig{peers: configs, nameToIP: n2ip, peerKeys: keys}) //nolint:errcheck // installRoleConfig cannot fail
+	publishRoleConfig(roleConfig{peers: configs, nameToIP: n2ip, peerKeys: keys})
 	pruneLearnedRoles()
 }
 
@@ -59,7 +59,7 @@ func resetRoleState(t *testing.T) {
 		filterMu.Unlock()
 		// An empty install then a prune also clears the configured-peer set
 		// the prune diffs against.
-		installRoleConfig(roleConfig{}) //nolint:errcheck // installRoleConfig cannot fail
+		publishRoleConfig(roleConfig{})
 		pruneLearnedRoles()
 	}
 	clearState()
@@ -91,7 +91,7 @@ func roleTxSections(strict, export string, withOther, withGroup bool) []sdk.Conf
 // startup export set.
 func TestRoleExportReloadTakesEffect(t *testing.T) {
 	resetRoleState(t)
-	tx := newRoleConfigTx()
+	tx := newRoleConfigTx(acceptingNotifier())
 	if err := tx.configure(roleTxSections("false", `["default"]`, false, false)); err != nil {
 		t.Fatalf("configure: %v", err)
 	}
@@ -134,7 +134,7 @@ func TestRoleExportReloadTakesEffect(t *testing.T) {
 // MUTATION: call pruneLearnedRoles from installRoleConfig and the apply check fails.
 func TestRoleRollbackKeepsLearnedRoles(t *testing.T) {
 	resetRoleState(t)
-	tx := newRoleConfigTx()
+	tx := newRoleConfigTx(acceptingNotifier())
 	if err := tx.configure(roleTxSections("false", `["default"]`, true, false)); err != nil {
 		t.Fatalf("configure: %v", err)
 	}
@@ -169,7 +169,7 @@ func TestRoleRollbackKeepsLearnedRoles(t *testing.T) {
 // prune dropping a dynamic member's role (remoteRoleLocked name fallback).
 func TestRoleCommitPrunesLearnedRoles(t *testing.T) {
 	resetRoleState(t)
-	tx := newRoleConfigTx()
+	tx := newRoleConfigTx(acceptingNotifier())
 	if err := tx.configure(roleTxSections("false", `["default"]`, true, true)); err != nil {
 		t.Fatalf("configure: %v", err)
 	}
@@ -201,7 +201,7 @@ func TestRoleCommitPrunesLearnedRoles(t *testing.T) {
 // PREVENTS: OnValidateOpen reading closure variables a reload reassigns.
 func TestRoleSnapshotSwapRace(t *testing.T) {
 	resetRoleState(t)
-	tx := newRoleConfigTx()
+	tx := newRoleConfigTx(acceptingNotifier())
 	if err := tx.configure(roleTxSections("false", `["default"]`, true, false)); err != nil {
 		t.Fatalf("configure: %v", err)
 	}
@@ -272,7 +272,7 @@ func commitRoleReload(t *testing.T, tx *roleConfigTx, sections []sdk.ConfigSecti
 // role on any edit, which withdraws every route the export set sends it.
 func TestRoleUnrelatedCommitKeepsRolelessPeerRole(t *testing.T) {
 	resetRoleState(t)
-	tx := newRoleConfigTx()
+	tx := newRoleConfigTx(acceptingNotifier())
 	if err := tx.configure(rolelessPeerSections(true, "first")); err != nil {
 		t.Fatalf("configure: %v", err)
 	}
@@ -290,7 +290,7 @@ func TestRoleUnrelatedCommitKeepsRolelessPeerRole(t *testing.T) {
 // PREVENTS: a learned role outliving the peer the config removed.
 func TestRoleCommitRemovingRolelessPeerPrunesRole(t *testing.T) {
 	resetRoleState(t)
-	tx := newRoleConfigTx()
+	tx := newRoleConfigTx(acceptingNotifier())
 	if err := tx.configure(rolelessPeerSections(true, "first")); err != nil {
 		t.Fatalf("configure: %v", err)
 	}
@@ -325,7 +325,7 @@ func groupWithStaticPeerSections(dynamic bool) []sdk.ConfigSection {
 // bounced, because an established peer sends no second OPEN.
 func TestRoleCommitRemovingGroupRangeKeepsStaticMemberRole(t *testing.T) {
 	resetRoleState(t)
-	tx := newRoleConfigTx()
+	tx := newRoleConfigTx(acceptingNotifier())
 	if err := tx.configure(groupWithStaticPeerSections(true)); err != nil {
 		t.Fatalf("configure: %v", err)
 	}
@@ -351,7 +351,7 @@ func TestRoleCommitRemovingGroupRangeKeepsStaticMemberRole(t *testing.T) {
 // later prune, since a diff of the two sets can never name it.
 func TestRoleCommitDropsRoleLearnedForMemberOfUnconfiguredGroup(t *testing.T) {
 	resetRoleState(t)
-	tx := newRoleConfigTx()
+	tx := newRoleConfigTx(acceptingNotifier())
 	if err := tx.configure(rolelessPeerSections(true, "first")); err != nil {
 		t.Fatalf("configure: %v", err)
 	}
@@ -380,7 +380,7 @@ func TestRoleCommitDropsRoleLearnedForMemberOfUnconfiguredGroup(t *testing.T) {
 // declare it and an established peer sends no second OPEN.
 func TestRoleUnrelatedCommitKeepsCreatedPeerRole(t *testing.T) {
 	resetRoleState(t)
-	tx := newRoleConfigTx()
+	tx := newRoleConfigTx(acceptingNotifier())
 	if err := tx.configure(rolelessPeerSections(true, "first")); err != nil {
 		t.Fatalf("configure: %v", err)
 	}
@@ -406,7 +406,7 @@ func TestRoleUnrelatedCommitKeepsCreatedPeerRole(t *testing.T) {
 // bounced.
 func TestRoleOpenBeforeInstallOfAddedPeerKeepsRole(t *testing.T) {
 	resetRoleState(t)
-	tx := newRoleConfigTx()
+	tx := newRoleConfigTx(acceptingNotifier())
 	if err := tx.configure(roleTxSections("false", `["default"]`, false, false)); err != nil {
 		t.Fatalf("configure: %v", err)
 	}
@@ -431,7 +431,7 @@ func TestRoleOpenBeforeInstallOfAddedPeerKeepsRole(t *testing.T) {
 // session that ended, when a later OPEN already wrote the address key.
 func TestRoleAddressEntryBeatsStaleNameEntry(t *testing.T) {
 	resetRoleState(t)
-	tx := newRoleConfigTx()
+	tx := newRoleConfigTx(acceptingNotifier())
 	if err := tx.configure(roleTxSections("false", `["default"]`, false, false)); err != nil {
 		t.Fatalf("configure: %v", err)
 	}
@@ -449,7 +449,7 @@ func TestRoleAddressEntryBeatsStaleNameEntry(t *testing.T) {
 // traversal, selector creation, installation and lookup must agree on identity.
 func TestRoleDynamicGroupDeliveryLookup(t *testing.T) {
 	resetRoleState(t)
-	tx := newRoleConfigTx()
+	tx := newRoleConfigTx(acceptingNotifier())
 	if err := tx.configure([]sdk.ConfigSection{{Root: configRootBGP, Data: `{"bgp":{
 		"peer":{
 			"ix":{"connection":{"remote":{"ip":"192.0.2.1"}},"role":{"import":"provider"}},

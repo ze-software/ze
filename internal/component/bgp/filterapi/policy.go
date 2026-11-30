@@ -5,6 +5,7 @@ package filterapi
 import (
 	"reflect"
 	"slices"
+	"strings"
 
 	"github.com/ze-software/ze/internal/component/policy"
 )
@@ -99,6 +100,10 @@ type LibraryChain interface {
 	// which never compare equal, and its own counters, which say nothing of what
 	// it decides, so reflect.DeepEqual answers neither question.
 	SameDecisions(other LibraryChain) bool
+	// NamesExternalFilter reports whether the chain runs filter of plugin as one
+	// of its external members, the member a bgp:filter-definition-changed
+	// notice names.
+	NamesExternalFilter(plugin, filter string) bool
 }
 
 // NewPolicy constructs a configured policy and refuses a missing or unknown final.
@@ -205,6 +210,38 @@ func (p Policy) SameDecisions(other Policy) bool {
 		return other.library == nil
 	}
 	return other.library != nil && p.library.SameDecisions(other.library)
+}
+
+// NamesExternalFilter reports whether the policy runs filter of plugin as an
+// active external member, so a change to that filter's definition inside its
+// plugin (bgp:filter-definition-changed) changes what the policy decides even
+// though SameDecisions, which reads only the chain text, still answers true.
+// With a library chain the chain's own external members answer
+// (LibraryChain.NamesExternalFilter), because ActiveExternal is false for every
+// text ref once a library exists. Without one, each active external text ref
+// answers. An inactive ref, an in-process ref and a ref naming another plugin
+// or filter answer false.
+func (p Policy) NamesExternalFilter(plugin, filter string) bool {
+	if p.library != nil {
+		return p.library.NamesExternalFilter(plugin, filter)
+	}
+	refs := p.chain.Refs()
+	for i := range refs {
+		if !p.ActiveExternal(i) {
+			continue
+		}
+		refPlugin, refFilter, named := strings.Cut(refs[i].Name, ":")
+		if !named {
+			continue
+		}
+		if refPlugin != plugin {
+			continue
+		}
+		if refFilter == filter {
+			return true
+		}
+	}
+	return false
 }
 
 // Library answers the compiled library chain, nil when the policy has none.

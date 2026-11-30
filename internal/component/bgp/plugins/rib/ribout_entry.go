@@ -60,6 +60,25 @@ type ribOutEntry struct {
 	SourcePath         uint32
 	SourceAddPath      bool
 	LocalOrigin        bool
+
+	// The export input of this advertisement (rib_sent_input.go), beside the
+	// sent view above: what export policy read before it ran, so a refresh
+	// judges current policy over it once. AttrHandle stays the sent view for
+	// show, withdrawal and the opted-only stale pass.
+	//
+	// InputKind says where the input attributes live: in AttrHandle
+	// (SharesSent, no second reference), in InputHandle (Distinct, one pool
+	// reference this entry owns and release drops), or nowhere (Empty).
+	InputKind   ribOutInputKind
+	InputRail   wireu.PrePolicyRail
+	InputASN4   bool
+	InputHandle attrpool.Handle
+	// InputMPNextHop is the input MP_REACH_NLRI's AFI, SAFI, length and
+	// next-hop octets; empty for a legacy input section. Shared, immutable.
+	InputMPNextHop string
+	// InputMeta is the route's registered policy metadata, nil when it has
+	// none. Shared by the event's entries and never written.
+	InputMeta map[string]any
 }
 
 // ribOutRouteKey identifies one framed announcement from the registered splitter.
@@ -101,10 +120,15 @@ func ribOutRouteKeyForAction(fam family.Family, raw []byte, addPath, withdraw bo
 	return key, true
 }
 
-// release decrements the pool reference. Safe to call on zero-value entries.
+// release decrements the entry's pool references: the sent view and a distinct
+// export input. Safe to call on zero-value entries.
 func (e ribOutEntry) release() {
 	if e.AttrHandle.IsValid() {
 		_ = pool.RibOut.Release(e.AttrHandle)
+	}
+	// Only a distinct input owns InputHandle (ribOutEntry.addRefs).
+	if e.InputKind == ribOutInputDistinct {
+		_ = pool.RibOut.Release(e.InputHandle)
 	}
 }
 
@@ -277,6 +301,11 @@ func (r *RIBManager) collectRibOutRoutes(destinationOwner uint64, fam family.Fam
 		// RFC 9494 Section 4.3: the ROUTE-REFRESH rail sends a copy of a route
 		// received with LLGR_STALE at the LLGR stale level (replayStaleLevel).
 		route.StaleLevel = r.replayStaleLevel(fam, key, entry)
+		// A recorded input that cannot be read leaves the route out of the
+		// refresh (stampReplayInput logs it).
+		if !entry.stampReplayInput(route) {
+			continue
+		}
 		routes = append(routes, route)
 	}
 	return routes

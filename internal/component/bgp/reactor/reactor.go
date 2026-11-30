@@ -1434,6 +1434,9 @@ func (r *Reactor) StartWithContext(ctx context.Context) error {
 	r.startAddressWatch()
 	r.subscribeDaemonSignals()
 	r.subscribeValidationGate()
+	// Before the listeners and peers start, so every active export policy is
+	// covered by a filter plugin's definition notice.
+	r.subscribeFilterDefinitions()
 	r.subscribeLocatorOrigins()
 	// The neighbor table watch needs no event bus and no interface config:
 	// RFC 2545 Section 3's third-party Link-Local must follow the table in a

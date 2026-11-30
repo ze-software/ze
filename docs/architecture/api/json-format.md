@@ -419,6 +419,36 @@ marker of a `full` subscriber is the `eor` object, as for a `parsed` one, with
 Section 4.1 fixes it as the Marker, the Length and the Type, which the body and
 the event state.
 
+A `sent` announcement whose writer recorded its export input also carries that
+input in `raw`, so a refresh can judge current export policy over what policy
+first read rather than over what it produced (RFC 2918 Section 4):
+
+| Member | Present | Value |
+|--------|---------|-------|
+| `pre-policy-rail` | whenever an input was recorded | `announce` (the originate export gate) or `forward` (the per-destination forwarding transformation) |
+| `pre-policy-asn4` | with `pre-policy-rail` | the input AS_PATH width, `false` included. A `forward` input is the section ingest reconciled to four octets ([AS4](../edge-cases/as4.md), "Where it runs"), so it is `true` whatever the source negotiated; `false` is an `announce` input encoded for a destination that negotiated two-octet AS numbers |
+| `pre-policy-attributes` | only when the input attributes, MP_REACH_NLRI and MP_UNREACH_NLRI excluded, differ from `attributes` | hex of the input attributes; `""` is an empty input block. Absence means `attributes` is the input |
+| `pre-policy-mp-next-hop` | only for an input with MP_REACH_NLRI | hex of its AFI (2 octets), SAFI (1), next-hop length (1) and every next-hop octet, without the reserved octet or NLRI; `00020100` is a zero-length next hop. Absence is a legacy input section |
+
+A withdrawal, a raw injection and a write that recorded no input carry none of
+the four. A reader that ignores them keeps reading `attributes` as the sent
+view. The structured transport carries the same value as
+`RawMessage.PrePolicy` (`wireu.PrePolicyInput`). Ze's reader takes the four
+as one value: a rail without a width or a width without a rail, an unknown
+rail, a member that is not hex, and an MP next-hop field shorter than its
+header or than its own length octet each decode to no input, logged as a
+warning, never to a part of one. `bgp-rib` then stores the route with its sent
+view and an `Unrecorded` input, which a refresh MUST refuse rather than judge
+the sent bytes again ([RIB storage](../plugin/rib-storage-design.md),
+"Adj-RIB-Out native inventory").
+<!-- source: internal/component/bgp/format/text_update.go -- appendPrePolicyJSON -->
+<!-- source: internal/component/bgp/event.go -- DecodePrePolicyFields, parseRawFields -->
+<!-- source: internal/component/bgp/reactor/forward_prepolicy.go -- newForwardPrePolicy -->
+<!-- source: internal/component/bgp/reactor/sent_prepolicy.go -- capturePrePolicy -->
+<!-- test: internal/component/bgp/reactor/forward_prepolicy_rails_test.go TestForwardTwoOctetSourceRecordsReconciledInput -->
+<!-- test: internal/component/bgp/reactor/session_write_prepolicy_test.go TestOriginatedInputNamesTwoOctetDestinationWidth -->
+<!-- source: internal/component/bgp/wireu/sent_input.go -- NewPrePolicyInput -->
+
 Under `format=base64`, BGP UPDATEs (including End-of-RIB markers) skip JSON
 formatting and attribute/NLRI parsing altogether and are emitted as one
 quote-free positional space-delimited ASCII line:

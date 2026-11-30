@@ -748,6 +748,30 @@ Pushes an event into the engine's delivery pipeline for plugin-to-plugin communi
 delivered, err := p.EmitEvent(ctx, "bgp", "rpki", "received", "192.168.1.1", eventJSON)
 ```
 
+The message MUST be declared in the Stage 1 `Sends`; the bus refuses an
+undeclared emit. Engine subscribers run before `EmitEvent` returns, so a nil
+error means they acted; `delivered` counts only the plugin processes the event
+was queued for.
+
+A filter plugin whose export filter definitions can change in its own config
+emits `bgp:filter-definition-changed` from its `OnConfigApply` and
+`OnConfigRollback` handlers, after it installed the changed definition and
+before it answers, naming each changed filter as `<plugin>:<filter>`:
+
+```go
+_, err := p.EmitEvent(ctx, "bgp", "filter-definition-changed", "", "",
+	`{"refs":["my-filter:EXPORT"]}`)
+```
+
+The BGP reactor then re-judges, on their next reoffer, the routes it sent
+through that filter. A failed emit leaves the reactor judging by the old
+definition: put it back, emit the same refs again, and answer the error
+(`docs/architecture/api/process-protocol.md`, "Export filter definition
+change"). The in-tree filters do this through `filterapi.DefinitionPublisher`.
+A plugin that never emits leaves those routes judged by its old definition
+until their source sends them again.
+<!-- source: internal/component/bgp/filterapi/definition_notice.go -- DefinitionPublisher.Publish -->
+
 ### UnsubscribeEvents
 
 `p.UnsubscribeEvents(ctx)` clears the process’s active subscriptions. Declare

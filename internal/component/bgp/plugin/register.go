@@ -98,6 +98,9 @@ func bgpBusReceives() []rpc.MessageReceiveDecl {
 		{Message: bgpevents.Namespace + ":" + bgpevents.SendRefresh},
 		{Message: bgpevents.Namespace + ":" + bgpevents.SendRaw},
 		{Message: locatororigin.Namespace + ":" + locatororigin.EventSnapshot},
+		// A filter plugin tells the reactor an export definition changed
+		// (reactor_filter_events.go).
+		{Message: bgpevents.Namespace + ":" + bgpevents.EventFilterDefinitionChanged},
 	}
 }
 
@@ -116,7 +119,7 @@ func init() {
 		bgpevents.EventNegotiated, bgpevents.EventEOR, bgpevents.EventCongested,
 		bgpevents.EventResumed, bgpevents.EventRPKI, bgpevents.EventListenerReady,
 		bgpevents.EventUpdateNotification, bgpevents.EventConnected, bgpevents.EventFSM,
-		bgpevents.EventSignal, bgpevents.SendRaw,
+		bgpevents.EventSignal, bgpevents.SendRaw, bgpevents.EventFilterDefinitionChanged,
 	)
 
 	dirTag := events.DirectionTagDef()
@@ -146,6 +149,8 @@ func init() {
 		bgpevents.EventFSM,
 		bgpevents.EventSignal,
 		bgpevents.SendRaw,
+		// Tagless: a filter plugin names refs, not a peer or a direction.
+		bgpevents.EventFilterDefinitionChanged,
 	} {
 		if err := events.RegisterMessage(bgpevents.Namespace, msg); err != nil {
 			panic("BUG: bgp: register message " + msg + ": " + err.Error())

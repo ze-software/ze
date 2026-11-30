@@ -6,11 +6,16 @@
 package role
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
+	"reflect"
+	"slices"
 
 	"github.com/ze-software/ze/internal/component/bgp/configjson"
+	"github.com/ze-software/ze/internal/component/bgp/filterapi"
 	"github.com/ze-software/ze/internal/component/policy"
 	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
 )
@@ -58,8 +63,60 @@ type roleConfigTx struct {
 }
 
 // newRoleConfigTx returns the transaction over the package filter state.
-func newRoleConfigTx() *roleConfigTx {
-	return &roleConfigTx{tx: sdk.NewConfigTx(roleConfig{}, parseRoleConfig, installRoleConfig)}
+// notifier tells the reactor which of the two export members an apply or a
+// rollback changed (bgp:filter-definition-changed, changedRoleExports).
+func newRoleConfigTx(notifier filterapi.DefinitionNotifier) *roleConfigTx {
+	published := filterapi.NewDefinitionPublisher(notifier, rolePluginName, changedRoleExports, publishRoleConfig)
+	install := func(cfg roleConfig) error { return installRoleConfig(published, cfg) }
+	return &roleConfigTx{tx: sdk.NewConfigTx(roleConfig{}, parseRoleConfig, install)}
+}
+
+// installRoleConfig is the transaction's install: it reports which peers have
+// no locally configured role, then publishes cfg and tells the reactor which
+// export members changed (filterapi.DefinitionPublisher).
+func installRoleConfig(published *filterapi.DefinitionPublisher[roleConfig], cfg roleConfig) error {
+	warnPeersWithoutRole(logger(), cfg.roleless)
+	return published.Publish(context.Background(), cfg)
+}
+
+// changedRoleExports answers the export members whose decisions differ between
+// two configs, both in one notice when both changed. otc-egress
+// (OTCEgressFilter) reads, per configured peer or group key, the role and the
+// resolved export set, and the name-to-address map that keys learned roles;
+// the export set is compared as membership, so a reordering changes nothing,
+// and strict, which only the OPEN check reads, is not compared. upstream-asn
+// (evaluateUpstream) reads the upstream set, which deriveUpstreamSet sorts and
+// deduplicates.
+func changedRoleExports(before, after roleConfig) []string {
+	var changed []string
+	otcChanged := !maps.Equal(before.nameToIP, after.nameToIP) ||
+		!reflect.DeepEqual(otcEgressDecisions(before.peers), otcEgressDecisions(after.peers))
+	if otcChanged {
+		changed = append(changed, otcEgressFilterName)
+	}
+	if !slices.Equal(before.upstream, after.upstream) {
+		changed = append(changed, upstreamFilterName)
+	}
+	return changed
+}
+
+// otcEgressDecision is what OTCEgressFilter reads of one peer's role config.
+type otcEgressDecision struct {
+	role   string
+	export []string
+}
+
+// otcEgressDecisions projects each configured key to its role and its sorted,
+// deduplicated export set. The answer is never nil, so an unconfigured
+// transaction and an empty config compare equal.
+func otcEgressDecisions(peers map[string]*peerRoleConfig) map[string]otcEgressDecision {
+	decisions := make(map[string]otcEgressDecision, len(peers))
+	for key, peer := range peers {
+		export := slices.Clone(peer.resolvedExport)
+		slices.Sort(export)
+		decisions[key] = otcEgressDecision{role: peer.role, export: slices.Compact(export)}
+	}
+	return decisions
 }
 
 // register binds the transaction to the plugin's Stage 2 configure and its
@@ -150,11 +207,10 @@ func policySection(sections []sdk.ConfigSection) (body map[string]any, delivered
 	return nil, false, nil
 }
 
-// installRoleConfig makes cfg the config the filters and OnValidateOpen read,
-// and reports which peers have no locally configured role. Their advertised
-// roles may still be read by another source's export set. It prunes nothing.
-func installRoleConfig(cfg roleConfig) error {
-	warnPeersWithoutRole(logger(), cfg.roleless)
+// publishRoleConfig makes cfg the config the filters and OnValidateOpen read.
+// It prunes nothing and cannot fail; the notice that follows it runs outside
+// filterMu (installRoleConfig).
+func publishRoleConfig(cfg roleConfig) {
 	filterMu.Lock()
 	filterPeerConfigs = cfg.peers
 	filterNameToIP = cfg.nameToIP
@@ -164,10 +220,9 @@ func installRoleConfig(cfg roleConfig) error {
 	// peer, or edits an asn-set, changes what the next route compares, with
 	// no chain rebuilt and no session reset.
 	installUpstreamSet(cfg.upstream)
-	return nil
 }
 
-// installedRoleConfig returns the snapshot installRoleConfig last installed.
+// installedRoleConfig returns the snapshot publishRoleConfig last installed.
 // The maps are replaced whole and never written after, so the caller reads
 // them without the lock.
 func installedRoleConfig() roleConfig {

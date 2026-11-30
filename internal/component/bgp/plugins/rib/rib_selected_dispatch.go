@@ -106,6 +106,10 @@ type selectedDestination struct {
 	refreshPending  map[family.Family]uint64
 	refreshOrder    []family.Family
 	refreshActive   *selectedRefreshRun
+	// retired is the engine's definite refusal of a request bound to this
+	// Session (settleRetiredLocked). Nil while the Session may still be live.
+	// Once set, the worker sends this Session nothing more and waits for DOWN.
+	retired error
 }
 
 // selectedDispatch holds current admitted origins, desired selections and output
@@ -453,6 +457,12 @@ func (d *selectedDispatch) run(destination *selectedDestination) {
 				d.mu.Unlock()
 				return
 			}
+			if destination.retired != nil {
+				// The engine retired this Session, so every request would be
+				// refused the same way. Send nothing more; DOWN ends the worker.
+				d.mu.Unlock()
+				break
+			}
 			if destination.reofferAll {
 				// Re-read the elected union only after the predecessor settles.
 				// Scoped-only origins have no key in the common learned map.
@@ -486,11 +496,18 @@ func (d *selectedDispatch) run(destination *selectedDestination) {
 				err := d.refreshStep(destination, refresh)
 				d.mu.Lock()
 				destination.failure = err
+				_, retired := errors.AsType[*sessionRetiredRefusal](err)
+				if retired {
+					d.settleRetiredLocked(destination, err)
+				}
 				d.signalChangeLocked()
 				d.signalReportLocked()
 				d.mu.Unlock()
 				if destination.ctx.Err() != nil {
 					return
+				}
+				if retired {
+					continue // A definite refusal is not retried: the guard above parks the worker.
 				}
 				if err != nil && !selectedDispatchRetry(destination) {
 					return

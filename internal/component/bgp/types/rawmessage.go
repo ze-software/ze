@@ -34,6 +34,11 @@ type RawMessage struct {
 	SourceOwner        uint64                    // Stable original Peer incarnation; received capture or borrowed sent provenance.
 	SourceLocal        bool                      // Explicit local announcement origin, never inferred from absent source metadata.
 	SentPathSources    []wireu.SentPathSource    // Owned conditional ADD-PATH sidecar for this emitted body.
+	// PrePolicy is the owned export input of a sent announcement: the bytes
+	// export policy read before it ran, so a refresh judges them once again
+	// rather than the bytes this write emitted. Zero on received events and on
+	// sent events that announce nothing or recorded no input.
+	PrePolicy wireu.PrePolicyInput
 
 	// ReactorForwarded is true when reactorForwardRS already forwarded this
 	// UPDATE to eligible RS peers. bgp-rs checks this to skip ForwardCached.

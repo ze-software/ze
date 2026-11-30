@@ -352,6 +352,15 @@ type SentOrigin struct {
 	SourceConnectionID uint64
 	Local              bool
 	Paths              []SentPathSource
+	// PrePolicyRail, PrePolicyASN4 and PrePolicyAttributes name the export
+	// input of this write: the producer that judged it, the AS_PATH width and
+	// the whole path-attribute section export policy read (MP attributes
+	// included). PrePolicyAttributes is borrowed for the callback alone; the
+	// callback MUST copy it (NewPrePolicyInput) before returning. A zero rail
+	// is a write with no export input, such as a withdrawal or a raw injection.
+	PrePolicyRail       PrePolicyRail
+	PrePolicyASN4       bool
+	PrePolicyAttributes []byte
 }
 
 // SentOrigin borrows the writer's receipt for this synchronous callback only.

@@ -1,6 +1,7 @@
 package filter_family
 
 import (
+	"github.com/ze-software/ze/internal/component/bgp/filterapi"
 	ffyang "github.com/ze-software/ze/internal/component/bgp/plugins/filter_family/yang"
 	"github.com/ze-software/ze/internal/component/plugin/cli"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
@@ -21,14 +22,16 @@ func init() {
 	policy.MustRegisterRouteEvaluator(filterTypeName, compileRouteEvaluator)
 
 	reg := registry.Registration{
-		Name:         "bgp-filter-family",
+		Name:         pluginName,
 		Description:  "Named address-family policy filter: remove a family's NLRI or tear down the session",
 		ConfigRoots:  []string{configRootBGP},
 		ConfigReads:  []string{policy.RootName},
 		Dependencies: []string{configRootBGP, policy.PluginName},
 		YANG:         ffyang.ZeFilterFamilyYANG,
 		FilterTypes:  []string{filterTypeName},
-		RunEngine:    runFilterFamily,
+		// The Stage 1 registration (runFilterFamily) declares the same grant.
+		Sends:     filterapi.DefinitionSends(),
+		RunEngine: runFilterFamily,
 	}
 	// The forked form (`ze plugin <name>`) runs the engine over TLS
 	// connect-back, as every external plugin does.

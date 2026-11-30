@@ -1401,7 +1401,11 @@ installed slot. Policy exclusion retires prior output and returns
 `Replay` keeps an admitted resend reaching the wire instead of satisfying a
 refresh with duplicate suppression. It is not ownership authority. Same-session
 resend and ROUTE-REFRESH carry the stored sent-message receipt and preserve the
-current owner and revision. Deliberate peer-up replay instead carries the
+current owner and revision. That holds on both rails a replay can take: a
+route the originate gate first judged is rebuilt on the announce rail, and a
+received route is relayed through the forwarding transformation of its source
+with every item fenced on the same receipt (`forwardSourceInfo.fenceHeld`,
+[core design](core-design.md), "Policy Filter Chain"). Deliberate peer-up replay instead carries the
 captured new-Session initial-sync token and explicit local or source/path origin;
 it may populate only an empty slot while that initial phase remains open.
 A forwarded peer-up replay also carries `initial-source-message`

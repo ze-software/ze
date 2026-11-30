@@ -900,17 +900,17 @@ func (rp *rPKIPlugin) handleEvent(event *bgp.Event) {
 	}
 	var attrs *attribute.AttributesWire
 	var asp *attribute.ASPath
-	raw := event.GetRawAttributesBytes()
-	if len(raw) > 0 {
+	raw, rawErr := event.GetRawAttributesBytes()
+	if rawErr != nil {
+		// A malformed hex field must not fall back to the flattened path.
+		originAS = OriginNone
+	} else if len(raw) > 0 {
 		attrs = attribute.NewAttributesWire(raw, bgpctx.APIContextID)
 		asp = rpkiASPathFromWire(attrs)
 		originAS = OriginNone
 		if asp != nil {
 			originAS = rpkiOriginASFromASPath(asp, localAS)
 		}
-	} else if event.RawAttributes != "" {
-		// A malformed hex field must not fall back to the flattened path.
-		originAS = OriginNone
 	}
 
 	// Check if ROA cache is empty (unavailable).

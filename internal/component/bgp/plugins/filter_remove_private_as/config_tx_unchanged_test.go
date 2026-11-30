@@ -23,7 +23,7 @@ import (
 // Not parallel: defsByName is package state.
 func TestConfigTxUnchangedSubtreeIsNoop(t *testing.T) {
 	t.Cleanup(func() { defsByName.Store(nil) })
-	tx := newRemovePrivateASConfigTx()
+	tx := newRemovePrivateASConfigTx(acceptingNotifier())
 	if err := tx.Configure(withOtherPolicyList(t, definitionsSection("A"), "first")); err != nil {
 		t.Fatalf("configure: %v", err)
 	}

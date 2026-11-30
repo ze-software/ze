@@ -4,11 +4,10 @@ import (
 	"encoding/json"
 	"testing"
 
-	"github.com/ze-software/ze/internal/core/bgp/routeaction"
-
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/ze-software/ze/internal/core/bgp/routeaction"
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
@@ -92,9 +91,9 @@ func TestParseEvent_FormatFullRawFields(t *testing.T) {
 		require.Contains(t, event.RawWithdrawn, family.IPv4Unicast)
 		assert.Equal(t, "180a0100", event.RawWithdrawn[family.IPv4Unicast])
 
-		assert.Equal(t, []byte{0x40, 0x01, 0x01, 0x00}, event.GetRawAttributesBytes())
-		assert.Equal(t, []byte{0x18, 0x0a, 0x00, 0x00}, event.GetRawNLRIBytes(family.IPv4Unicast))
-		assert.Nil(t, event.GetRawNLRIBytes(family.IPv6Unicast), "missing family returns nil")
+		assert.Equal(t, []byte{0x40, 0x01, 0x01, 0x00}, rawAttributes(t, event))
+		assert.Equal(t, []byte{0x18, 0x0a, 0x00, 0x00}, rawNLRI(t, event, family.IPv4Unicast))
+		assert.Nil(t, rawNLRI(t, event, family.IPv6Unicast), "missing family returns nil")
 	})
 
 	// Raw at bgp level (sibling of update) — actual format from formatFullFromResult.
@@ -119,9 +118,9 @@ func TestParseEvent_FormatFullRawFields(t *testing.T) {
 		require.Contains(t, event.RawWithdrawn, family.IPv4Unicast)
 		assert.Equal(t, "180a0100", event.RawWithdrawn[family.IPv4Unicast])
 
-		assert.Equal(t, []byte{0x40, 0x01, 0x01, 0x00}, event.GetRawAttributesBytes())
-		assert.Equal(t, []byte{0x18, 0x0a, 0x00, 0x00}, event.GetRawNLRIBytes(family.IPv4Unicast))
-		assert.Nil(t, event.GetRawNLRIBytes(family.IPv6Unicast), "missing family returns nil")
+		assert.Equal(t, []byte{0x40, 0x01, 0x01, 0x00}, rawAttributes(t, event))
+		assert.Equal(t, []byte{0x18, 0x0a, 0x00, 0x00}, rawNLRI(t, event, family.IPv4Unicast))
+		assert.Nil(t, rawNLRI(t, event, family.IPv6Unicast), "missing family returns nil")
 	})
 }
 
@@ -144,10 +143,10 @@ func TestEvent_ByteFieldsSkipHexRoundTrip(t *testing.T) {
 		RawWithdrawnBytes: map[family.Family][]byte{family.IPv4Unicast: wdBytes},
 	}
 
-	assert.Equal(t, attrBytes, event.GetRawAttributesBytes())
-	assert.Equal(t, nlriBytes, event.GetRawNLRIBytes(family.IPv4Unicast))
-	assert.Equal(t, wdBytes, event.GetRawWithdrawnBytes(family.IPv4Unicast))
-	assert.Nil(t, event.GetRawNLRIBytes(family.IPv6Unicast))
+	assert.Equal(t, attrBytes, rawAttributes(t, event))
+	assert.Equal(t, nlriBytes, rawNLRI(t, event, family.IPv4Unicast))
+	assert.Equal(t, wdBytes, rawWithdrawn(t, event, family.IPv4Unicast))
+	assert.Nil(t, rawNLRI(t, event, family.IPv6Unicast))
 
 	assert.Equal(t, "40010100", event.GetRawAttributesHex())
 	assert.Equal(t, "180a0000", event.GetRawNLRIHex(family.IPv4Unicast))
@@ -174,9 +173,9 @@ func TestEvent_StringFieldsFallback(t *testing.T) {
 		RawWithdrawn:  map[family.Family]string{family.IPv4Unicast: "180a0100"},
 	}
 
-	assert.Equal(t, []byte{0x40, 0x01, 0x01, 0x00}, event.GetRawAttributesBytes())
-	assert.Equal(t, []byte{0x18, 0x0a, 0x00, 0x00}, event.GetRawNLRIBytes(family.IPv4Unicast))
-	assert.Equal(t, []byte{0x18, 0x0a, 0x01, 0x00}, event.GetRawWithdrawnBytes(family.IPv4Unicast))
+	assert.Equal(t, []byte{0x40, 0x01, 0x01, 0x00}, rawAttributes(t, event))
+	assert.Equal(t, []byte{0x18, 0x0a, 0x00, 0x00}, rawNLRI(t, event, family.IPv4Unicast))
+	assert.Equal(t, []byte{0x18, 0x0a, 0x01, 0x00}, rawWithdrawn(t, event, family.IPv4Unicast))
 
 	assert.Equal(t, "40010100", event.GetRawAttributesHex())
 	assert.Equal(t, "180a0000", event.GetRawNLRIHex(family.IPv4Unicast))
@@ -213,14 +212,55 @@ func TestParseEvent_FormatFullCachesByteFields(t *testing.T) {
 }
 
 // TestEvent_InvalidHexReturnsNil verifies that invalid hex in string fields
-// returns nil from accessors without panicking.
+// returns nil bytes from accessors without panicking, together with an error,
+// so a caller never reads the undecodable field as one that carries nothing.
+//
+// VALIDATES: GetRawAttributesBytes, GetRawNLRIBytes and GetRawWithdrawnBytes
+// refuse hex that does not decode.
+// PREVENTS: an undecodable raw field read as an empty attribute block or an
+// empty NLRI list.
 func TestEvent_InvalidHexReturnsNil(t *testing.T) {
 	event := &Event{
 		RawAttributes: "zzzz",
 		RawNLRI:       map[family.Family]string{family.IPv4Unicast: "not-hex"},
+		RawWithdrawn:  map[family.Family]string{family.IPv4Unicast: "not-hex"},
 	}
-	assert.Nil(t, event.GetRawAttributesBytes())
-	assert.Nil(t, event.GetRawNLRIBytes(family.IPv4Unicast))
+	attrs, err := event.GetRawAttributesBytes()
+	require.Error(t, err, "undecodable attribute hex is refused")
+	assert.Nil(t, attrs)
+	nlri, err := event.GetRawNLRIBytes(family.IPv4Unicast)
+	require.Error(t, err, "undecodable NLRI hex is refused")
+	assert.Nil(t, nlri)
+	withdrawn, err := event.GetRawWithdrawnBytes(family.IPv4Unicast)
+	require.Error(t, err, "undecodable withdrawn hex is refused")
+	assert.Nil(t, withdrawn)
+}
+
+// rawAttributes answers the event's raw attribute bytes, failing the test when
+// they do not decode.
+func rawAttributes(t *testing.T, event *Event) []byte {
+	t.Helper()
+	attrs, err := event.GetRawAttributesBytes()
+	require.NoError(t, err)
+	return attrs
+}
+
+// rawNLRI answers the event's raw NLRI bytes of fam, failing the test when
+// they do not decode.
+func rawNLRI(t *testing.T, event *Event, fam family.Family) []byte {
+	t.Helper()
+	nlri, err := event.GetRawNLRIBytes(fam)
+	require.NoError(t, err)
+	return nlri
+}
+
+// rawWithdrawn answers the event's raw withdrawn bytes of fam, failing the
+// test when they do not decode.
+func rawWithdrawn(t *testing.T, event *Event, fam family.Family) []byte {
+	t.Helper()
+	withdrawn, err := event.GetRawWithdrawnBytes(fam)
+	require.NoError(t, err)
+	return withdrawn
 }
 
 // TestParseEvent_AddPathField verifies ADD-PATH per-family flags from format=full events.
@@ -400,7 +440,7 @@ func BenchmarkGetRawAttributesBytes_ByteField(b *testing.B) {
 	}
 	b.ReportAllocs()
 	for b.Loop() {
-		_ = event.GetRawAttributesBytes()
+		_, _ = event.GetRawAttributesBytes()
 	}
 }
 
@@ -412,7 +452,7 @@ func BenchmarkGetRawAttributesBytes_HexDecode(b *testing.B) {
 	}
 	b.ReportAllocs()
 	for b.Loop() {
-		_ = event.GetRawAttributesBytes()
+		_, _ = event.GetRawAttributesBytes()
 	}
 }
 
@@ -425,7 +465,7 @@ func BenchmarkGetRawNLRIBytes_ByteField(b *testing.B) {
 	}
 	b.ReportAllocs()
 	for b.Loop() {
-		_ = event.GetRawNLRIBytes(family.IPv4Unicast)
+		_, _ = event.GetRawNLRIBytes(family.IPv4Unicast)
 	}
 }
 
@@ -438,7 +478,7 @@ func BenchmarkGetRawNLRIBytes_HexDecode(b *testing.B) {
 	}
 	b.ReportAllocs()
 	for b.Loop() {
-		_ = event.GetRawNLRIBytes(family.IPv4Unicast)
+		_, _ = event.GetRawNLRIBytes(family.IPv4Unicast)
 	}
 }
 

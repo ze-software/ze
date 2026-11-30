@@ -262,8 +262,7 @@ func attachSentCommunity(entry *ribOutEntry, community []byte) bool {
 	if err != nil {
 		return false
 	}
-	entry.release()
-	entry.AttrHandle = handle
+	entry.replaceSentHandle(handle)
 	return true
 }
 

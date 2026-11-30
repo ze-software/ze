@@ -190,6 +190,20 @@ apply. For example, a DHCP plugin that binds to an interface waits for both its
 manages this dependency internally; the engine does not track inter-plugin
 dependencies during apply.
 
+A side-effect event an engine subscriber consumes is acted on before the
+plugin's emit returns, because the engine runs its subscribers inside the emit.
+A plugin that emits such an event from its apply or rollback handler, before it
+answers, therefore acknowledges only after the subscriber acted. The BGP export
+filters rely on it: each emits `bgp:filter-definition-changed` from its
+installer, and the reactor raises the matching peers' export watermarks before
+the filter's `apply-ok` or `rollback-ok`. A failed emit makes the installer put
+the previous definition back and answer the error, so the apply fails and the
+transaction rolls back (`docs/architecture/api/process-protocol.md`, "Export
+filter definition change"). A plugin process observer of the same event is
+only queued at that point, so its handling grants nothing to the acknowledgment.
+<!-- source: internal/component/bgp/filterapi/definition_notice.go -- DefinitionPublisher.Publish -->
+<!-- source: internal/component/plugin/server/dispatch.go -- deliverEventCaptured, dispatchEngineEvent -->
+
 If a plugin receives `(config, rollback)` while still applying, it finishes the
 in-progress apply and immediately undoes it.
 

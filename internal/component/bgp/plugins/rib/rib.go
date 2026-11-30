@@ -1149,6 +1149,16 @@ func (r *RIBManager) handleSent(event *Event) {
 			attrHandle, _ = pool.RibOut.Intern(packed)
 		}
 	}
+	// The export input beside the sent view, interned before peerMu too. An
+	// absent raw.attributes is an empty sent block, so an input that shares it
+	// is empty: packEventAttrs above is a display reconstruction, never input.
+	if event.PrePolicyErr != nil {
+		logger().Warn(sentInputUnrecorded+": the event's pre-policy members do not decode",
+			"code", codeDoctorBGPSelectedOutput, "peer", event.GetPeerAddress(), "error", event.PrePolicyErr,
+			"fix", fixSentInputUnrecorded)
+	}
+	input := newSentInput(event.PrePolicy, rawHex == "", event.RouteMeta)
+	defer input.release()
 
 	var sourcePeer string
 	if event.RouteMeta != nil {
@@ -1167,14 +1177,26 @@ func (r *RIBManager) handleSent(event *Event) {
 		r.ribOut[destinationOwner] = make(map[family.Family]map[ribOutKey]ribOutEntry)
 	}
 	for _, fam := range event.RawWithdrawnFamilies() {
-		r.removeSentNLRIs(destinationOwner, fam, event.GetRawWithdrawnBytes(fam), event.AddPath[fam])
+		withdrawn, err := event.GetRawWithdrawnBytes(fam)
+		if err != nil {
+			warnSentRawUndecodable(address, fam, err)
+			continue
+		}
+		r.removeSentNLRIs(destinationOwner, fam, withdrawn, event.AddPath[fam])
 	}
 	for _, fam := range event.RawNLRIFamilies() {
-		r.storeSentEntries(destinationOwner, fam, event.GetRawNLRIBytes(fam), event.AddPath[fam],
-			ribOutEntry{MsgID: msgID, DestinationSession: event.DestinationSession, AttrHandle: attrHandle, ConfigStatic: configStatic, SourceMessageID: uint64(sourceMessageID),
-				SourcePolicyEpoch: event.SourcePolicyEpoch,
-				NextHop:           sentFamilyNextHop(event, fam), SourceID: sourceID, SourceOwner: sourceOwner, SourceConnectionID: sentSourceConnection(event.RouteMeta),
-				LocalOrigin: localOrigin}, sourcePeer, replay, recovery, sourcePaths, 0)
+		nlri, err := event.GetRawNLRIBytes(fam)
+		if err != nil {
+			warnSentRawUndecodable(address, fam, err)
+			continue
+		}
+		template := ribOutEntry{MsgID: msgID, DestinationSession: event.DestinationSession, AttrHandle: attrHandle, ConfigStatic: configStatic, SourceMessageID: uint64(sourceMessageID),
+			SourcePolicyEpoch: event.SourcePolicyEpoch,
+			NextHop:           sentFamilyNextHop(event, fam), SourceID: sourceID, SourceOwner: sourceOwner, SourceConnectionID: sentSourceConnection(event.RouteMeta),
+			LocalOrigin: localOrigin}
+		input.stamp(&template, fam)
+		r.storeSentEntries(destinationOwner, fam, nlri, event.AddPath[fam],
+			template, sourcePeer, replay, recovery, sourcePaths, 0)
 	}
 
 	followed := !recovery && r.lifecycleFollowedLocked(sourceOwner, uint64(sourceMessageID))
@@ -1184,7 +1206,7 @@ func (r *RIBManager) handleSent(event *Event) {
 		for _, op := range ops {
 			switch op.Action {
 			case routeaction.Add:
-				if len(event.GetRawNLRIBytes(fam)) > 0 {
+				if rawStored(event.GetRawNLRIBytes, fam) {
 					continue
 				}
 				if r.ribOut[destinationOwner] == nil {
@@ -1221,14 +1243,13 @@ func (r *RIBManager) handleSent(event *Event) {
 						SourceConnectionID: sentSourceConnection(event.RouteMeta),
 						LocalOrigin:        localOrigin,
 					}
+					input.stamp(&stored, fam)
 					setSentPathSource(&stored, fam, ordinal, sourcePaths, &sourceIndex)
 					ordinal++
 					if existed {
 						old.release()
 					}
-					if attrHandle.IsValid() {
-						_ = pool.RibOut.AddRef(attrHandle)
-					}
+					stored.addRefs()
 					r.ribOut[destinationOwner][fam][key] = stored
 					if recovery {
 						r.projectRecoveryWriteLocked(destinationOwner, fam, key)
@@ -1238,7 +1259,7 @@ func (r *RIBManager) handleSent(event *Event) {
 					}
 				}
 			case routeaction.Del:
-				if len(event.GetRawWithdrawnBytes(fam)) > 0 {
+				if rawStored(event.GetRawWithdrawnBytes, fam) {
 					continue
 				}
 				familyRoutes := r.ribOut[destinationOwner][fam]
@@ -1403,8 +1424,10 @@ func (r *RIBManager) handleReceivedPool(event *Event, peerAddr netip.Addr, sourc
 	}
 	peerRIB := r.bgpPeers[peerOwner]
 
-	attrBytes := event.GetRawAttributesBytes()
-	if event.RawAttributes != "" && len(attrBytes) == 0 {
+	attrBytes, err := event.GetRawAttributesBytes()
+	// refuse-by-default: guards noteSourceProcessed -- false leaves the source unprocessed, so the UPDATE counts as not stored
+	if err != nil {
+		warnReceivedRawUndecodable(peerAddr, err)
 		return false
 	}
 
@@ -1414,8 +1437,9 @@ func (r *RIBManager) handleReceivedPool(event *Event, peerAddr netip.Addr, sourc
 	// announce has to land last (RFC4271-4.3-5, RFC4271-4.3-7). This is the
 	// JSON/pool sibling of that path and had the same ordering.
 	for _, fam := range event.RawWithdrawnFamilies() {
-		wdBytes := event.GetRawWithdrawnBytes(fam)
-		if event.RawWithdrawn[fam] != "" && len(wdBytes) == 0 {
+		wdBytes, wdErr := event.GetRawWithdrawnBytes(fam)
+		if wdErr != nil {
+			warnReceivedRawUndecodable(peerAddr, wdErr)
 			applied = false
 		}
 		if len(wdBytes) > 0 {
@@ -1429,8 +1453,9 @@ func (r *RIBManager) handleReceivedPool(event *Event, peerAddr netip.Addr, sourc
 	// route-meta, as handleReceivedStructured reads it from the structured event.
 	receivedStale := receivedLLGRStaleFromMeta(event.RouteMeta)
 	for _, fam := range event.RawNLRIFamilies() {
-		nlriBytes := event.GetRawNLRIBytes(fam)
-		if event.RawNLRI[fam] != "" && len(nlriBytes) == 0 {
+		nlriBytes, nlriErr := event.GetRawNLRIBytes(fam)
+		if nlriErr != nil {
+			warnReceivedRawUndecodable(peerAddr, nlriErr)
 			applied = false
 		}
 		if len(nlriBytes) > 0 {

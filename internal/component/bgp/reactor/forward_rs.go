@@ -266,6 +266,9 @@ func reactorForwardRSSectionResult(r *Reactor, update *ReceivedUpdate, wire *wir
 			srcASN4 = srcCtx.ASN4()
 		}
 	}
+	// The export input every client's chain reads below, named before any
+	// chain runs or an item leaves for the worker (forwardPrePolicy).
+	prePolicy := newForwardPrePolicy(update, srcASN4)
 
 	// Build source PeerFilterInfo once for egress filter chain.
 	var srcFilter filterapi.PeerFilterInfo
@@ -796,6 +799,10 @@ func reactorForwardRSSectionResult(r *Reactor, update *ReceivedUpdate, wire *wir
 		}
 		item.aigpRevision = metricRevision
 		item.aigpCostWithheld = aigpCostWithheld
+		if !mods.IsWithdraw() {
+			// Only an announcement retains an export input.
+			item.prePolicy = prePolicy
+		}
 
 		extendedMessage := facts.extendedMsg
 		maxMsgSize := facts.maxMsgSize

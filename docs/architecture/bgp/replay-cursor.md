@@ -37,12 +37,19 @@ transition between source peers. Sorting on message id alone loses that.
 
 ## What it buys
 
-Replay drops from O(N) calls to O(M) calls, where M is the number of distinct
-attribute sets and is far below N. Measured: 1.8ms for 1K groups covering 100K
+Replay drops from O(N) calls to O(M) calls, where M is the number of replay
+groups. The cursor batches routes whose sent attributes, export input and
+ownership facts agree. Identical attributes with a different export input (its
+packed block, its AS_PATH width, its MP next-hop field or its policy metadata)
+or different provenance form separate groups, because one request restates one
+input: M is far below N for routes that share all of them, and a fully distinct
+workload can approach one group per route. Measured before the input joined the
+key: 1.8ms for 1K groups covering 100K
 routes. The grouped variant decodes each `AttrHandle` once, so the per-route
 reconstruction path is no longer called from replay. Manual resend uses the same
 grouped collection. Groups retain family, attribute handle, path identifier,
-ADD-PATH presence, stale level, source peer and any next hop carried separately by JSON.
+ADD-PATH presence, stale level, source peer, the export input and any next hop
+carried separately by JSON.
 When immutable wire attributes are present, each batch uses the self-contained
 `update hex` rail rather than reducing those attributes to cursor text fields.
 Opaque families keep their native NLRI bytes; CIDR families encode their value
@@ -80,8 +87,62 @@ received path identifier and presence, independently of the destination's
 ADD-PATH encoding. The existing sent event carries typed body-common source
 identity and a local-origin bit, plus family/announcement ordinals only for
 received ADD-PATH paths. No generic metadata map is created or cloned for an
-ordinary forward, no attributes are copied, and no second route inventory is
-created. Replay resolves
+ordinary forward, and no second route inventory is created.
+
+A held advertisement also keeps the export input its policy judged, so a
+refresh can run the current policy once over the original rather than over its
+own output (RFC 2918 Section 4). The sent event names the producer that ran
+(`announce` for the originate gate, `forward` for both forward rails), the
+input's AS_PATH width, and the complete original MP next-hop field. A forward
+pins the received section it judged, which is immutable and held by the item's
+cache retain, and copies it only when the item enters overflow, where the
+cache's safety valve could recycle that buffer: one copy, shared by every item
+of the update. The RIB stores equal non-MP input as the sent reference itself,
+takes one more pool reference per entry for a distinct nonempty input, with its
+bytes copied into pool storage on an intern miss, and records an empty input
+with no handle. It keeps the original MP field on the entries of the MP family
+and only the registered policy metadata, shared by the entries of one event; an
+input with no such value, or only control keys, allocates no map.
+<!-- source: internal/component/bgp/reactor/forward_prepolicy.go -- newForwardPrePolicy, forwardPrePolicy.own -->
+<!-- source: internal/component/bgp/plugins/rib/rib_sent_input.go -- newSentInput, sentInput.stamp -->
+
+Every replay request hands that input back to the engine. One function builds
+the metadata of each of them, for the grouped resend, the legacy refresh, the
+configured refresh, the owner-excluded resend and the peer-up replay: beside
+`replay` and `sent-owner-message` it carries `pre-policy-rail`,
+`pre-policy-asn4`, the input block as `pre-policy-attributes`,
+`pre-policy-mp-next-hop` for an MP section and `pre-policy-meta` when the route
+carried registered policy metadata. The block is always present: the distinct
+bytes, the sent block's non-MP attributes for an equal input, the empty string
+for an empty one. The command itself still restates the sent view, which the
+stale rail's opted-member-only run reads. A route whose sent event recorded no
+input carries none of these members and replays from its sent view, as it did
+before the input existed. A route whose recorded input cannot be read back
+from the attribute pool is left out of the replay and logged, and it keeps a
+configured refresh open.
+
+A route whose input the `forward` rail recorded is a received route, so its
+request also names the received revision the entry holds: `source-peer`,
+`source-owner`, `source-connection-id`, `source-message-id`, and
+`source-path-id` when the source used ADD-PATH. They are copied from the
+Adj-RIB-Out entry, which the sent event filled. An entry that lacks the peer,
+the owner, the connection or the message is left out of the replay and logged:
+the engine relays a received route only under a source session it can verify.
+
+The engine refuses a partial or malformed set, and a set on a request that is
+not a replay under a sent receipt
+(`docs/architecture/api/process-protocol.md`, "Update-route command and
+admission results"). The announce rail then builds a replay whose input names
+the `announce` rail, and that has no stale level, over the input instead of the
+sent view. A replay whose input names the `forward` rail leaves for the
+forwarding transformation of its source, fenced on the held sent receipt
+(`docs/architecture/core-design.md`, "Policy Filter Chain").
+<!-- source: internal/component/bgp/plugins/rib/rib_replay_input.go -- replayRequestMeta, ribOutEntry.replayInput, ribOutEntry.replayInputKey, ribOutEntry.replaySource, ribOutEntry.stampReplayInput -->
+<!-- source: internal/component/bgp/plugins/cmd/update/replay_input.go -- prePolicyFromMeta, replaySourceFromMeta -->
+<!-- test: internal/component/bgp/plugins/rib/rib_replay_input_test.go TestReplayRequestCarriesExportInput, TestReplayGroupsSplitOnExportInput -->
+<!-- test: internal/component/bgp/plugins/rib/rib_replay_source_test.go TestForwardReplayNamesReceivedSource, TestForwardReplayWithoutSourceIsWithheld -->
+
+Replay resolves
 that exact source incarnation and requires the original received path and message
 revision to remain in the mandatory RIB. Changed source history is ineligible,
 not a reason to restore stale attributes or elect a new route. The dispatch

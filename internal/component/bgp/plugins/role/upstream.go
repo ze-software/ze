@@ -101,7 +101,7 @@ func upstreamInsertions() []rpc.FilterInsertion {
 type upstreamSet []uint32
 
 // upstreamASNs is the set the check compares, swapped whole by
-// installRoleConfig. nil compares nothing. Safe for concurrent use: the
+// publishRoleConfig. nil compares nothing. Safe for concurrent use: the
 // evaluator reads one snapshot per route.
 var upstreamASNs atomic.Pointer[upstreamSet]
 

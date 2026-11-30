@@ -2,14 +2,14 @@
 
 | Field | Value |
 |-------|-------|
-| Status | ready |
+| Status | in-progress |
 | Scope | protocol |
 | Priority | P1 |
 | Subsystem | bgp |
 | Release reason | A route refresh reapplies export policy to its prior output; pre-policy input and reconciliation gaps remain |
 | RFC gaps | rfc2918 |
 | Depends | - |
-| Phase | - |
+| Phase | 1/5 |
 | Handoff | - |
 | Updated | 2026-11-30 |
 

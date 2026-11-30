@@ -81,7 +81,7 @@ func TestPeerWithNoRoleIsAcceptedAndWarnedOnce(t *testing.T) {
 	previousLogger := logger()
 	t.Cleanup(func() {
 		loggerPtr.Store(slogutil.DiscardLogger())
-		require.NoError(t, installRoleConfig(previous))
+		publishRoleConfig(previous)
 		loggerPtr.Store(previousLogger)
 	})
 	var logged bytes.Buffer
@@ -90,7 +90,7 @@ func TestPeerWithNoRoleIsAcceptedAndWarnedOnce(t *testing.T) {
 	cfg, found, err := parseRoleConfig(deliveredSections(t, threeRolelessPeers))
 	require.NoError(t, err, "a peer with no role is accepted")
 	require.True(t, found)
-	require.NoError(t, installRoleConfig(cfg))
+	require.NoError(t, installRoleConfig(testRolePublisher(), cfg))
 
 	assertOneRolelessLine(t, logged.String())
 }

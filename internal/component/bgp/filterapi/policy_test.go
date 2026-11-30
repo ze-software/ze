@@ -60,3 +60,49 @@ func TestPolicyVerdictAtExhaustion(t *testing.T) {
 		}
 	}
 }
+
+// TestPolicyNamesExternalFilter proves the match a bgp:filter-definition-changed
+// notice uses (AC-8): an active external text ref matches its own plugin and
+// filter only, an inactive or in-process ref never matches, and a policy with a
+// library chain answers from the chain's members, not from its text refs.
+//
+// VALIDATES: the reactor raises the watermark only on peers that run the
+// changed member.
+// PREVENTS: an inactive ref, a namesake filter of another plugin, or a text ref
+// the library replaced re-judging a peer whose decisions did not change.
+func TestPolicyNamesExternalFilter(t *testing.T) {
+	text, err := NewPolicy([]routepolicy.Ref{
+		{Name: "bgp-filter-community:EXPORT"},
+		{Name: "bgp-filter-family:OFF", Inactive: true},
+		{Name: "loop-detection"},
+		{Name: "bgp-filter-modify:BOUND"},
+	}, routepolicy.FinalAccept)
+	if err != nil {
+		t.Fatal(err)
+	}
+	text = text.WithBoundFilters(text.Filters(), []bool{false, false, false, true})
+	library := text.WithLibrary(namingLibraryChain{"bgp-role", "otc-egress"})
+	cases := []struct {
+		name           string
+		policy         Policy
+		plugin, filter string
+		want           bool
+	}{
+		{"active external ref", text, "bgp-filter-community", "EXPORT", true},
+		{"same filter of another plugin", text, "bgp-filter-family", "EXPORT", false},
+		{"another filter of the same plugin", text, "bgp-filter-community", "OTHER", false},
+		{"inactive ref", text, "bgp-filter-family", "OFF", false},
+		{"in-process ref", text, "bgp-filter-modify", "BOUND", false},
+		{"ref without plugin", text, "", "loop-detection", false},
+		{"absent policy", Policy{}, "bgp-filter-community", "EXPORT", false},
+		{"library member", library, "bgp-role", "otc-egress", true},
+		{"text ref the library replaced", library, "bgp-filter-community", "EXPORT", false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := tc.policy.NamesExternalFilter(tc.plugin, tc.filter); got != tc.want {
+				t.Fatalf("NamesExternalFilter(%q, %q) = %v, want %v", tc.plugin, tc.filter, got, tc.want)
+			}
+		})
+	}
+}

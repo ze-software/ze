@@ -1640,11 +1640,21 @@ func peerSettingsEqual(a, b *PeerSettings) bool {
 	if !plugin.BusBlockEqual(a.GroupBus, b.GroupBus) {
 		return false
 	}
+	// Policies compare by what they decide (policiesEqual): a reload rebuilds
+	// every chain, so DeepEqual over them would read every reload as a change.
+	if !policiesEqual(a.ImportPolicy, b.ImportPolicy) {
+		return false
+	}
+	if !policiesEqual(a.ExportPolicy, b.ExportPolicy) {
+		return false
+	}
 
 	// Compare every remaining field structurally. Copy so the exclusions below do
-	// not mutate the caller's settings. PeerSettings holds no locks, funcs, or
-	// channels (only scalars, slices, maps, and pointers), so both the copy and
-	// DeepEqual are well-defined.
+	// not mutate the caller's settings. With the two policies excluded, the fields
+	// left hold no locks, funcs, or channels (only scalars, slices, maps, and
+	// pointers), so DeepEqual over them is well-defined. The policies are the
+	// exception: a compiled library chain holds evaluator funcs, which DeepEqual
+	// never finds equal, and refused counters a running chain writes.
 	ac, bc := *a, *b
 
 	// Excluded: compared semantically above.
@@ -1652,6 +1662,8 @@ func peerSettingsEqual(a, b *PeerSettings) bool {
 	ac.Bus, bc.Bus = plugin.BusBlock{}, plugin.BusBlock{}
 	ac.OwnBus, bc.OwnBus = plugin.BusBlock{}, plugin.BusBlock{}
 	ac.GroupBus, bc.GroupBus = plugin.BusBlock{}, plugin.BusBlock{}
+	ac.ImportPolicy, bc.ImportPolicy = filterapi.Policy{}, filterapi.Policy{}
+	ac.ExportPolicy, bc.ExportPolicy = filterapi.Policy{}, filterapi.Policy{}
 
 	// PrefixUpdated is NOT excluded. It holds the per-family ISO dates the prefix
 	// maximums were last refreshed from PeeringDB (peer_settings.go), and it drives
@@ -1664,6 +1676,20 @@ func peerSettingsEqual(a, b *PeerSettings) bool {
 	// (hotSwappableSettings, peer_settings_apply.go), so the change is delivered
 	// to the running session and the FSM is never touched.
 	return reflect.DeepEqual(&ac, &bc)
+}
+
+// policiesEqual reports whether two policies judge every route alike and
+// publish the same implied members. A reload rebuilds every policy: a rebuilt
+// library chain holds new evaluator funcs, which reflect.DeepEqual never finds
+// equal, and its own refused counter, which says nothing of what it decides, so
+// the decision is asked of filterapi.Policy.SameDecisions. The implied entries
+// are pure values that `| implied` and `show bgp peer` display, so a changed one
+// is a change to deliver even when the decisions are the same.
+func policiesEqual(a, b filterapi.Policy) bool {
+	if !a.SameDecisions(b) {
+		return false
+	}
+	return slices.Equal(a.Implied(), b.Implied())
 }
 
 // capabilitiesEqual compares two capability slices by wire encoding.

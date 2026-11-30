@@ -114,7 +114,12 @@ type fwdItem struct {
 	aigpReplay           *aigpReplayTicket
 	// The writer MUST retain a recomputation candidate only for this refusal.
 	aigpCostWithheld bool
-	supersedeKey     uint64 // FNV-1a hash of raw body for route superseding (AC-23); 0 = no superseding
+	// prePolicy is the export input of a forwarded announcement: the received
+	// section the destination's export chain judged (newForwardPrePolicy).
+	// writeUpdateBody names it on this item's sent events; ownOverflowBodies
+	// detaches it from the read buffer with the bodies. Zero on every other item.
+	prePolicy    forwardPrePolicy
+	supersedeKey uint64 // FNV-1a hash of raw body for route superseding (AC-23); 0 = no superseding
 	// initialUpdate marks an item that belongs to the destination's initial
 	// routing update (a peer-up replay), so it passes the destination's replay
 	// fence where a live change waits (Peer.forwardOrderHold).

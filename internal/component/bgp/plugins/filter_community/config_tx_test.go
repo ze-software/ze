@@ -48,7 +48,7 @@ func TestConfigTxAppliesReloadedCommunities(t *testing.T) {
 	edited, err := parseStandardWire("65001:2")
 	require.NoError(t, err)
 
-	tx := newCommunityConfigTx()
+	tx := newCommunityConfigTx(acceptingNotifier())
 	require.NoError(t, tx.Configure(tagSection("65001:1")))
 
 	require.NoError(t, tx.Verify(tagSection("65001:2")))
@@ -78,7 +78,7 @@ func TestConfigTxAppliesReloadedCommunities(t *testing.T) {
 // Not parallel: the installed config is package state.
 func TestConfigTxRemovedCommunitiesUnconfigure(t *testing.T) {
 	withCleanConfig(t)
-	tx := newCommunityConfigTx()
+	tx := newCommunityConfigTx(acceptingNotifier())
 	require.NoError(t, tx.Configure(tagSection("65001:1")))
 
 	require.NoError(t, tx.Verify([]sdk.ConfigSection{{Root: configRootBGP, Data: `{"bgp":{}}`}}))

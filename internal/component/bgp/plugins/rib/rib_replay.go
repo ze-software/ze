@@ -21,6 +21,7 @@ import (
 	"github.com/ze-software/ze/internal/core/bgp/attribute"
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/textbuf"
+	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
 // replayGroup represents a set of routes sharing the same attributes.
@@ -62,9 +63,13 @@ type groupKey struct {
 	// restates exactly one received revision.
 	SourceMessage     uint64
 	SourcePolicyEpoch uint64
+	// Input keeps apart two entries that share a sent block and differ in the
+	// export input their policy read: each group restates exactly one input.
+	Input replayInputKey
 }
 
-// collectGroupedRibOutRoutes groups ribOut entries by (family, AttrHandle, pathID, StaleLevel).
+// collectGroupedRibOutRoutes groups ribOut entries by (family, AttrHandle,
+// pathID, StaleLevel, source identity, export input).
 // Each distinct AttrHandle is decoded once. Returns groups ready for replay.
 func (r *RIBManager) collectGroupedRibOutRoutes(destinationOwner uint64) []replayGroup {
 	return r.collectGroupedRibOutRoutesFiltered(destinationOwner, family.Family{}, false)
@@ -131,8 +136,11 @@ func (r *RIBManager) collectGroupedRibOutRoutesFiltered(destinationOwner uint64,
 	type pendingGroup struct {
 		key      groupKey
 		firstKey ribOutKey
-		prefixes []string
-		minMsgID uint64
+		// firstEntry answers the group's export input: every entry of a group
+		// has the same one, because the input is part of the group key.
+		firstEntry ribOutEntry
+		prefixes   []string
+		minMsgID   uint64
 	}
 
 	groups := make(map[groupKey]*pendingGroup)
@@ -176,13 +184,15 @@ func (r *RIBManager) collectGroupedRibOutRoutesFiltered(destinationOwner uint64,
 				LocalOrigin:       entry.LocalOrigin,
 				SourceMessage:     entry.SourceMessageID,
 				SourcePolicyEpoch: entry.SourcePolicyEpoch,
+				Input:             entry.replayInputKey(),
 			}
 			pg, ok := groups[gk]
 			if !ok {
 				pg = &pendingGroup{
-					key:      gk,
-					firstKey: key,
-					minMsgID: entry.MsgID,
+					key:        gk,
+					firstKey:   key,
+					firstEntry: entry,
+					minMsgID:   entry.MsgID,
 				}
 				groups[gk] = pg
 			}
@@ -227,6 +237,12 @@ func (r *RIBManager) collectGroupedRibOutRoutesFiltered(destinationOwner uint64,
 		}
 		routeCopy.MsgID = pg.minMsgID
 		routeCopy.StaleLevel = pg.key.StaleLevel
+		// The decoded route is shared by every group of one sent block; the
+		// export input belongs to this group alone. A group whose recorded
+		// input cannot be read is left out (stampReplayInput logs it).
+		if !pg.firstEntry.stampReplayInput(&routeCopy) {
+			continue
+		}
 
 		result = append(result, replayGroup{
 			Route:         &routeCopy,
@@ -417,9 +433,11 @@ groups:
 		}
 		g := &groups[i]
 		cmds := formatCursorCommands(g, prev)
-		meta := map[string]any{metaKeyReplay: true,
-			bgptypes.SentOwnerMessageMeta: strconv.FormatUint(g.MinMsgID, 10),
-			bgptypes.InitialReplayMeta:    strconv.FormatUint(initialReplay, 10)}
+		// A peer-up replay re-advertises Adj-RIB-Out through export policy as
+		// a refresh does, so it carries the same export input.
+		meta := replayRequestMeta(g.Route, g.MinMsgID, g.StaleLevel)
+		var token textbuf.Buffer
+		meta[bgptypes.InitialReplayMeta] = token.Uint(initialReplay).String()
 		if g.LocalOrigin {
 			meta[bgptypes.InitialLocalMeta] = true
 		} else {
@@ -430,9 +448,6 @@ groups:
 			if g.SourceAddPath {
 				meta[bgptypes.InitialSourcePathMeta] = strconv.FormatUint(uint64(g.SourcePath), 10)
 			}
-		}
-		if g.StaleLevel > 0 {
-			meta["stale"] = g.StaleLevel
 		}
 		for _, cmd := range cmds {
 			if ctx.Err() != nil {
@@ -481,10 +496,17 @@ groups:
 // the cursor is reset so the next group carries full attributes rather than a
 // delta against a state the engine never took, and the group's routes count
 // in refused, including any an earlier command of that group delivered.
-func (r *RIBManager) resendRoutesWithCursor(peerAddr string, groups []replayGroup) (resent, refused int) {
+//
+// Every route command is bound to target, the destination Session the caller
+// captured (sendReplay), so a route of a source whose session is down but
+// retained reaches the engine's retained source lease. The cursor resets stay
+// selector-only: the cursor is keyed by process and selector, and the
+// selector is the capture's own address.
+func (r *RIBManager) resendRoutesWithCursor(target replayDestination, groups []replayGroup) (resent, refused int) {
 	if len(groups) == 0 {
 		return 0, 0
 	}
+	peerAddr := target.peer.String()
 
 	// Reset stale cursor state from a prior aborted replay before the first
 	// group merges against it (see replayRoutesWithCursor). (I4)
@@ -497,13 +519,10 @@ groups:
 	for i := range groups {
 		g := &groups[i]
 		cmds := formatCursorCommands(g, prev)
-		meta := map[string]any{metaKeyReplay: true,
-			bgptypes.SentOwnerMessageMeta: strconv.FormatUint(g.MinMsgID, 10)}
-		if g.StaleLevel > 0 {
-			meta["stale"] = g.StaleLevel
-		}
+		meta := replayRequestMeta(g.Route, g.MinMsgID, g.StaleLevel)
 		for _, cmd := range cmds {
-			if err := r.updateRouteWithProvenance(peerAddr, cmd, meta, g.SourcePolicyEpoch); err != nil {
+			input := rpc.UpdateRouteInput{Command: cmd, Meta: meta, SourcePolicyEpoch: g.SourcePolicyEpoch}
+			if err := r.sendReplay(context.Background(), target, input); err != nil {
 				r.updateRoute(peerAddr)
 				refused += len(g.Prefixes)
 				prev = nil

@@ -970,7 +970,17 @@ func (r *AdjRIBInManager) handleReceived(event *bgp.Event) {
 						continue
 					}
 					if op.Action == routeaction.Del {
-						r.removeComplexNLRIs(source, fam, event.GetRawWithdrawnBytes(fam), addPath, event.ConnectionID, event.GetMsgID())
+						withdrawn, err := event.GetRawWithdrawnBytes(fam)
+						if err != nil {
+							warnComplexRawUndecodable(source, fam, err)
+							continue
+						}
+						r.removeComplexNLRIs(source, fam, withdrawn, addPath, event.ConnectionID, event.GetMsgID())
+						continue
+					}
+					nlri, err := event.GetRawNLRIBytes(fam)
+					if err != nil {
+						warnComplexRawUndecodable(source, fam, err)
 						continue
 					}
 					nextHop := nhopToHex(op.NextHop)
@@ -979,7 +989,7 @@ func (r *AdjRIBInManager) handleReceived(event *bgp.Event) {
 							nextHop = mpNhopHex
 						}
 					}
-					r.installComplexNLRIsWithFilter(source, fam, event.GetRawNLRIBytes(fam), addPath, event.GetRawAttributesHex(), nextHop, event.GetMsgID(), event.SourcePolicyEpoch, event.PeerOwner, event.ConnectionID, event.SourceReceipt, importFiltered, filterStep)
+					r.installComplexNLRIsWithFilter(source, fam, nlri, addPath, event.GetRawAttributesHex(), nextHop, event.GetMsgID(), event.SourcePolicyEpoch, event.PeerOwner, event.ConnectionID, event.SourceReceipt, importFiltered, filterStep)
 				}
 			}
 			continue

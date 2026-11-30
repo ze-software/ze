@@ -225,7 +225,23 @@ func (a *reactorAPIAdapter) relayStoredRoutes(ctx context.Context, destination n
 	if refused > 0 {
 		return sendNotPermitted("destination "+destination.String(), origin)
 	}
-	matchingPeers = permitted
+	return a.relayRoutesToPeers(ctx, destination, permitted, routes, sender, bound, relayReplay{})
+}
+
+// relayReplay is what a refresh of a held advertisement adds to a stored
+// relay (replayForwardInput): the sent receipt every announcement and
+// withdrawal of the relay is fenced on, and the route metadata the first
+// send's export policy read. The zero value is an ordinary relay.
+type relayReplay struct {
+	heldReceipt uint64
+	metadata    map[string]any
+}
+
+// relayRoutesToPeers relays routes to matchingPeers, which the caller resolved
+// and checked against sender's send permission. destination names them in the
+// log lines only: an address, or the selector a replay request carried. With a
+// bound request the caller MUST have passed requireBoundForwardContext.
+func (a *reactorAPIAdapter) relayRoutesToPeers(ctx context.Context, destination any, matchingPeers []*Peer, routes []rpc.StoredRoute, sender plugin.Sender, bound *boundForwardRequest, replay relayReplay) error {
 	if len(routes) == 0 {
 		return nil
 	}
@@ -295,6 +311,13 @@ func (a *reactorAPIAdapter) relayStoredRoutes(ctx context.Context, destination n
 			lastErr = errRelayNoSource
 			i += run
 			continue
+		}
+		if replay.heldReceipt != 0 {
+			// A refresh restates one held advertisement: its writes are fenced
+			// on that receipt, and its export chain reads the metadata the
+			// first send read.
+			src.info.heldReceipt = replay.heldReceipt
+			src.metadata = replay.metadata
 		}
 
 		targets := relayOtherPeers(matchingPeers, src.info.peer)

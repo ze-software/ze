@@ -40,7 +40,7 @@ func installedDefinitions(t *testing.T) int {
 // Not parallel: defsByName is package state.
 func TestConfigTxAppliesReloadedDefinitions(t *testing.T) {
 	t.Cleanup(func() { defsByName.Store(nil) })
-	tx := newRemovePrivateASConfigTx()
+	tx := newRemovePrivateASConfigTx(acceptingNotifier())
 	if err := tx.Configure(definitionsSection("A")); err != nil {
 		t.Fatalf("configure: %v", err)
 	}

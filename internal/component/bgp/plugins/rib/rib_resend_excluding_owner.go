@@ -7,12 +7,9 @@ import (
 	"cmp"
 	"context"
 	"errors"
-	"net/netip"
 	"slices"
 	"strconv"
-	"time"
 
-	bgptypes "github.com/ze-software/ze/internal/component/bgp/types"
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
@@ -83,16 +80,13 @@ func (r *RIBManager) ownerExcludedResendCommand(_ string, args []string) (string
 	return statusDone, result, nil
 }
 
-// excludedResendDestination is an immutable current control observation.
-// It narrows output only. The final engine writer still grants or refuses each
-// captured owner/session pair. Snapshot collection MUST hold peerMu and MUST
-// finish before any RPC, selected lock or worker join begins.
-type excludedResendDestination struct {
-	peer           netip.Addr
-	owner, session uint64
-}
+// excludedSentReplay is one auxiliary destination's captured control
+// observation and its SENT groups. It narrows output only. The final engine
+// writer still grants or refuses each captured owner/session pair. Snapshot
+// collection MUST hold peerMu and MUST finish before any RPC, selected lock or
+// worker join begins.
 type excludedSentReplay struct {
-	destination excludedResendDestination
+	destination replayDestination
 	groups      []replayGroup
 }
 type excludedSelectedReplay struct {
@@ -100,10 +94,10 @@ type excludedSelectedReplay struct {
 	families    []family.Family
 }
 
-func (request *ownerExcludedResend) capture(r *RIBManager) ([]excludedResendDestination, []excludedSentReplay, error) {
+func (request *ownerExcludedResend) capture(r *RIBManager) ([]replayDestination, []excludedSentReplay, error) {
 	r.peerMu.RLock()
 	defer r.peerMu.RUnlock()
-	var selected []excludedResendDestination
+	var selected []replayDestination
 	var sent []excludedSentReplay
 	// This operation-local cut is bounded by the existing live peer population.
 	for owner, up := range r.peerUp {
@@ -142,7 +136,7 @@ func (request *ownerExcludedResend) capture(r *RIBManager) ([]excludedResendDest
 		if meta.refreshSession == 0 {
 			return nil, nil, errors.New("a live destination has no captured UP receipt")
 		}
-		destination := excludedResendDestination{peer: meta.Address, owner: owner, session: meta.refreshSession}
+		destination := replayDestination{peer: meta.Address, owner: owner, session: meta.refreshSession}
 		if meta.refreshOrdinary {
 			selected = append(selected, destination)
 			continue
@@ -156,7 +150,7 @@ func (request *ownerExcludedResend) capture(r *RIBManager) ([]excludedResendDest
 			sent = append(sent, excludedSentReplay{destination: destination, groups: groups})
 		}
 	}
-	slices.SortFunc(selected, func(a, b excludedResendDestination) int {
+	slices.SortFunc(selected, func(a, b replayDestination) int {
 		if a.owner < b.owner {
 			return -1
 		}
@@ -177,7 +171,7 @@ func (request *ownerExcludedResend) capture(r *RIBManager) ([]excludedResendDest
 	return selected, sent, nil
 }
 
-func (request *ownerExcludedResend) selected(r *RIBManager, target excludedResendDestination) (excludedSelectedReplay, error) {
+func (request *ownerExcludedResend) selected(r *RIBManager, target replayDestination) (excludedSelectedReplay, error) {
 	if r.selectedDispatch == nil {
 		return excludedSelectedReplay{}, errors.New("an ordinary destination has no deciding refresh worker")
 	}
@@ -301,21 +295,7 @@ func (r *RIBManager) resendExcludedSent(ctx context.Context, snapshot excludedSe
 	}
 	slices.SortFunc(families, resendFamilyOrder)
 	send := func(input rpc.UpdateRouteInput) error {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		target := snapshot.destination
-		if !r.currentRefreshSession(target.peer, target.owner, target.session, false) {
-			return errors.New("the captured auxiliary destination has ended")
-		}
-		work, cancel := context.WithTimeout(ctx, 10*time.Second)
-		defer cancel()
-		deadline, _ := work.Deadline()
-		input.PeerSelector = target.peer.String()
-		input.DestinationOwner = target.owner
-		input.DestinationSession = target.session
-		input.DeadlineMS = deadline.UnixMilli()
-		return r.updateRouteRequest(work, input)
+		return r.sendReplay(ctx, snapshot.destination, input)
 	}
 	for _, fam := range families {
 		if err := send(rpc.UpdateRouteInput{PeerMarker: "borr", MarkerFamily: fam.String()}); err != nil {
@@ -323,10 +303,9 @@ func (r *RIBManager) resendExcludedSent(ctx context.Context, snapshot excludedSe
 		}
 		for i := range byFamily[fam] {
 			group := &byFamily[fam][i]
-			meta := map[string]any{metaKeyReplay: true, bgptypes.SentOwnerMessageMeta: strconv.FormatUint(group.MinMsgID, 10)}
-			if group.StaleLevel > 0 {
-				meta["stale"] = group.StaleLevel
-			}
+			// The sent hex stays the command; the original export input rides
+			// in the same bound request, and the engine picks the view.
+			meta := replayRequestMeta(group.Route, group.MinMsgID, group.StaleLevel)
 			// Immutable SENT attributes use self-contained hex groups. They never
 			// inherit the process/address delta cursor of another alias or operation.
 			for _, command := range formatCursorCommands(group, nil) {

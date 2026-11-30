@@ -449,8 +449,12 @@ TCP recv → bufMuxStd / bufMuxExt block-backed buffer
 | Forwarding, same context | Same pool buffer | Zero-copy: matching `ContextID` means the wire bytes are reusable |
 | Forwarding, different context | Destination `peerPool` | Copy-on-modify: the modified UPDATE is built into the outgoing buffer |
 | Overflow | `MixedBufMux` | Byte-budgeted, mixed 4K and 64K blocks |
+| Export input of a forwarded announcement | Same pool buffer, then the `ReceivedUpdate` | Zero-copy on the channel and the direct write: every destination item borrows the received attribute section under the item's cache retain. An item entering overflow detaches it into one heap copy that every item of that update shares |
+| Export input at the sent callback | `bgp-rib` | Borrowed for the callback. An input equal to the sent non-MP attributes is not copied; a distinct one is copied once into the sent event |
 
 <!-- source: internal/component/bgp/reactor/session.go -- bufMuxStd, bufMuxExt, getReadBuffer -->
+<!-- source: internal/component/bgp/reactor/forward_prepolicy.go -- newForwardPrePolicy, forwardPrePolicy.own -->
+<!-- source: internal/component/bgp/wireu/sent_input.go -- NewPrePolicyInput -->
 <!-- source: internal/component/bgp/reactor/forward_pool.go -- peerPool, peerPoolSize -->
 <!-- source: internal/component/bgp/reactor/bufmux.go -- BufMux, MixedBufMux, BufHandle -->
 
@@ -496,6 +500,7 @@ none of them is a defect until this table names the new trigger.
 | A domain event batch does not fit an RPC frame | The SDK takes one contiguous JSON string per event. Oversized best-change and redistribution arrays reuse their encoded entries inside independently framed payloads; validation rows are encoded once into owning chunks. `textbuf.Buffer.String` transfers each backing allocation because engine delivery may retain the string past its ACK; borrowing and resetting that storage would corrupt queued events | `sdkEventBus.Emit`, `AdjRIBInManager.emitValidationEvent` |
 | A recovery election writes several keys of one received UPDATE | Each owed key is staged as its own UPDATE; adjacent announcements of one source message with identical attributes are packed into one body, a fresh copy, so the staged items keep their buffers until the admission releases them | `recoveryBucketMerge` |
 | An owner withdrawal is owed to recovery | Twice. The writer stages the NLRI in its pooled staging storage, because a body that lost a path is copied over the session write buffer before the owe applies, and the owed path's bytes would then read as the emitted one. The owed record then copies them again, because it outlives the write and the pooled writer reuses that storage | `(*adjOutWrite).stageOwe`, `(*adjRIBOut).owe` |
+| An original export input outlives its producer's backing | RFC 2918 Section 4: a refresh re-advertises "based on its outbound route filtering policy", so the route's input to that policy is kept beside what was sent. The originate gate's input lives in the session write buffer, which a filter's nested write and the writer itself reuse before the sent callback, so it is copied once before the filter runs. A forwarded input borrows the received section, which is immutable and pinned by the item's cache retain; only an item entering overflow, where the safety valve can recycle that buffer, detaches it, into one copy shared by every item of the update. At the sent callback an input equal to the sent non-MP attributes is not copied, and a distinct one is copied once. Overflow keeps its own copies of the final bodies. A refresh of a received route hands the input back to the stored relay, whose routes are hex text as the `relay-stored-route` RPC carries them: the input block and the next hop are written once per request and each NLRI payload once, and the relay decodes them into its pooled reconstruction buffer as it does for any stored route. This is the refresh path, bounded by the routes one request restates, never the live forward | `(*Session).capturePrePolicy`, `(*ReceivedUpdate).ownedPrePolicy`, `wireu.NewPrePolicyInput`, `replayStoredRoutes` |
 | A malformed BGP frame or panic-unwind frame enters the bad-packet ring | Cold error/panic paths only: `badpacket.Record` copies up to `badpacket.MaxPayloadBytes` (4096 bytes) synchronously on BGP RFC 7606 actions and header/length parse errors across both standard (`readFrame`) and coalesced (`readAndProcessCoalesced`) read paths, and `finishReadBuffer` calls `capturePanicFrame` (`badpacket.CopyBounded`) during a panic unwind ONLY when `!*kept` (proving the buffer was not transferred or `memguard.Poison`ed) before `returnReadBuffer` recycles the slot. Happy paths copy and allocate nothing | `badpacket.Record`, `(*Session).recordBadUpdate`, `(*Session).finishReadBuffer`, `(*Session).capturePanicFrame` |
 
 <!-- source: internal/component/bgp/attrpool/pool.go -- shard.intern -->
@@ -521,6 +526,8 @@ none of them is a defect until this table names the new trigger.
 <!-- source: internal/component/bgp/reactor/adj_rib_out.go -- adjRIBOut.owe -->
 <!-- source: internal/component/bgp/reactor/session_ownership.go -- stageOwe -->
 <!-- source: internal/component/bgp/reactor/forward_bucket.go -- recoveryBucketMerge -->
+<!-- source: internal/component/bgp/reactor/sent_prepolicy.go -- capturePrePolicy -->
+<!-- source: internal/component/bgp/reactor/received_update.go -- ownedPrePolicy -->
 <!-- source: internal/component/bgp/plugins/rib/rib_event_sdk.go -- sdkEventBus.Emit, sdkEventChunkEnd -->
 <!-- source: internal/component/bgp/plugins/adj_rib_in/rib_eligibility.go -- emitValidationEvent -->
 

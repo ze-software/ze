@@ -511,6 +511,18 @@ func (a *reactorAPIAdapter) announceNLRIBatch(ctx context.Context, sel *selector
 	if batch.InitialReplay != 0 && batch.SentOwnerMessage == 0 {
 		return errAdjOutProvenance
 	}
+	// A refresh of a held received route leaves here for the forwarding
+	// transformation of its source, the producer that judged its first send,
+	// and never reaches the originate gate below (replaysForwardInput).
+	if replaysForwardInput(&batch) {
+		return a.replayForwardInput(ctx, sel, &batch, sender, output)
+	}
+	// A replay of a held announce-rail route is built over the export input
+	// its first send recorded, so the gate below judges that input once
+	// (replaysExportInput). The swap is made here, before anything reads the
+	// block: the queued attributes, the next-hop resolution and every build.
+	batch.NextHop = replayInputNextHop(&batch)
+	batch.Wire = replayInputWire(&batch)
 	a.r.mu.RLock()
 	peers, permErr := a.getMatchingPeersSel(sel, announceOrigin(sender))
 	if batch.DestinationOwner != 0 {
@@ -1610,6 +1622,12 @@ func baseASPath(base []byte, srcASN4 bool) *attribute.ASPath {
 // caller whether to reduce the batch size, supply an encodable next hop, or
 // correct the locally originated route.
 func (a *reactorAPIAdapter) buildBatchAnnounceUpdate(attrBuf, nlriBuf []byte, batch bgptypes.NLRIBatch, facts announceFacts) (*message.Update, error) {
+	// The base of a replay is the export input, whichever caller built the
+	// batch: this is the one producer of the bytes the originate gate judges.
+	// announceNLRIBatch has already made the same swap, which this repeats over
+	// the same bytes.
+	batch.Wire = replayInputWire(&batch)
+
 	// Write NLRIs into caller-provided buffer
 	nlriOff := writeBatchNLRI(nlriBuf, batch.NLRIs, facts.addPath)
 	if nlriOff < 0 {
@@ -1773,25 +1791,60 @@ func (a *reactorAPIAdapter) planBatchAttrs(plan *announceAttrs, batch bgptypes.N
 		return false
 	}
 
-	// The AS_PATH the announce emits. A caller-supplied one is kept in the caller's
-	// own encoding unless RFC 4271 Section 5.1.2 owes a prepend, in which case the
-	// rewritten path is re-encoded toward the destination.
+	// The AS_PATH the announce emits. A caller-supplied one is copied as it stands
+	// while it is already what the destination must read. It is decoded and
+	// re-encoded toward the destination in two cases: RFC 4271 Section 5.1.2 owes
+	// a prepend, or the block's AS number width is not the destination's.
 	//
-	// Presence is answered without decoding. Only the prepend needs the decoded
-	// path, and prependApplies settles every reason it cannot apply first: parsing
-	// on a route that will keep its path verbatim -- every internal peer, every
-	// RS-client -- is an allocation per route for an answer nobody reads.
+	// RFC 6793 Section 4.2.2: "When communicating with an OLD BGP speaker, a
+	// NEW BGP speaker MUST send the AS path information in the AS_PATH
+	// attribute encoded with two-octet AS numbers." A block can be wider or
+	// narrower than its destination: `update hex` labels every block four-octet,
+	// and the export input of a replay keeps the width of the session it was
+	// first sent on, which a peer-up replay restates on a session that may have
+	// negotiated the other one.
+	//
+	// Presence is answered without decoding. prependApplies settles every reason a
+	// prepend cannot apply first: parsing on a route that will keep its path
+	// verbatim -- every internal peer and every RS-client of the block's own
+	// width -- is an allocation per route for an answer nobody reads.
 	_, _, _, hadASPath := attribute.AttrFind(base, attribute.AttrASPath)
 	if !hadASPath && batch.Attrs != nil {
 		hadASPath = batch.Attrs.ToASPath() != nil
 	}
-	var rewrittenASPath *attribute.ASPath
-	if hadASPath && a.prependApplies(facts.isIBGP, facts.rsClient, srcKnown, facts.prepend.primary) {
-		existingASPath := baseASPath(base, srcASN4)
+	// A two-octet base is read as the four-octet truth it stands for
+	// (twoOctetBaseTruth), so what is re-encoded below is the real path and the
+	// real aggregating node, never their AS_TRANS placeholders.
+	twoOctetBase := srcKnown && !srcASN4
+	var basePath *attribute.ASPath
+	var baseAggregator *attribute.Aggregator
+	if twoOctetBase {
+		basePath, baseAggregator = twoOctetBaseTruth(base)
+	}
+	widthDiffers := srcKnown && srcASN4 != facts.asn4
+	var emittedASPath *attribute.ASPath
+	if hadASPath {
+		prependOwed := a.prependApplies(facts.isIBGP, facts.rsClient, srcKnown, facts.prepend.primary)
+		existingASPath := basePath
+		decodeOwed := prependOwed || widthDiffers
+		if decodeOwed && !twoOctetBase {
+			existingASPath = baseASPath(base, srcASN4)
+		}
 		if existingASPath == nil && batch.Attrs != nil {
 			existingASPath = batch.Attrs.ToASPath()
 		}
-		rewrittenASPath = a.announceASPathRewrite(existingASPath, facts.isIBGP, facts.rsClient, srcKnown, facts.prepend)
+		if prependOwed {
+			emittedASPath = a.announceASPathRewrite(existingASPath, facts.isIBGP, facts.rsClient, srcKnown, facts.prepend)
+		}
+		if emittedASPath == nil && widthDiffers {
+			emittedASPath = existingASPath
+			if emittedASPath == nil {
+				// The block's AS_PATH does not read at its own width, so no
+				// encoding of it for this destination exists. Copying it would
+				// hand the peer a path framed for another session.
+				plan.fail("AS_PATH cannot be re-encoded for the destination's AS number width", nil)
+			}
+		}
 	}
 
 	// RFC 4271 Section 5.1.5, the prohibition half. localPrefAllowedTo
@@ -1802,8 +1855,8 @@ func (a *reactorAPIAdapter) planBatchAttrs(plan *announceAttrs, batch bgptypes.N
 
 	// The Builder's attributes, in the ascending order AppendAttributes declares.
 	for _, attr := range builderAttrs {
-		if attr.Code() == attribute.AttrASPath && rewrittenASPath != nil {
-			continue // the prepended path replaces it below, under the destination context
+		if attr.Code() == attribute.AttrASPath && emittedASPath != nil {
+			continue // the re-encoded path replaces it below, under the destination context
 		}
 		if attr.Code() == attribute.AttrLocalPref && !localPrefAllowed {
 			continue // Section 5.1.5, above
@@ -1837,8 +1890,24 @@ func (a *reactorAPIAdapter) planBatchAttrs(plan *announceAttrs, batch bgptypes.N
 			}
 		}
 	}
-	if rewrittenASPath != nil {
-		plan.add(rewrittenASPath, dstCtx)
+	if twoOctetBase && facts.asn4 {
+		// RFC 6793 Section 4.1: "The new attributes, AS4_PATH and
+		// AS4_AGGREGATOR, MUST NOT be carried in an UPDATE message between NEW
+		// BGP speakers." The aggregating node a two-octet base states across
+		// AGGREGATOR and AS4_AGGREGATOR is sent as one four-octet AGGREGATOR.
+		if baseAggregator != nil {
+			plan.add(baseAggregator, dstCtx)
+		}
+		if _, _, _, found := attribute.AttrFind(base, attribute.AttrAS4Aggregator); found {
+			plan.drop(uint8(attribute.AttrAS4Aggregator))
+		}
+	}
+	if emittedASPath != nil {
+		// A caller's own AS4_PATH beside a four-octet block: checked before the
+		// AS_PATH is planned, and after the Builder's attributes were.
+		callerAS4Path := srcASN4 && hasCode(attribute.AttrAS4Path)
+		plan.add(emittedASPath, dstCtx)
+		planASPathWidth(plan, emittedASPath, base, facts.asn4, srcASN4, callerAS4Path)
 	}
 
 	// RFC 4271 Section 5.1.1 and Section 5.1.2: ORIGIN and AS_PATH are well-known

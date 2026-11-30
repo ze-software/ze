@@ -388,7 +388,11 @@ the server. Ordinary live plugin failures still follow their failure policy.
 `StartPeers` refuses when a configured family has no decoder, and the daemon
 keeps running after it. The barrier then never lifts for that run, so each peer
 it holds, and each peer added or accepted later, is named in an error log
-("peer will not start") rather than waiting in silence.
+("peer will not start") rather than waiting in silence. The line carries the
+doctor code `doctor-bgp-peers-not-started` and its fix, and `show doctor`
+reports the refusal under the same code
+(`docs/architecture/doctor-and-health-checks.md`, "The BGP engine's runtime
+check").
 <!-- source: internal/component/bgp/reactor/reactor.go -- Reactor.peersStarted, openPeerStartBarrier, StartPeers, refusePeerStart -->
 <!-- source: internal/component/bgp/reactor/reactor_dynamic.go -- createDynamicPeer -->
 <!-- source: internal/component/bgp/reactor/reactor_peers.go -- AddPeer -->
@@ -3352,6 +3356,96 @@ real admission or transport failures visible.
 <!-- source: pkg/plugin/sdk/sdk_engine.go -- UpdateRouteResult, UpdateRouteRequestResult -->
 <!-- source: internal/component/plugin/server/dispatch.go -- extractUpdateRouteOutput -->
 
+A request that replays a held advertisement (`replay` true under a
+`sent-owner-message` receipt) may carry the export input that advertisement's
+sent event recorded, so the engine runs the current export policy over the
+original route and not over the bytes the first run produced (RFC 2918
+Section 4). The command still restates the sent view. The members are those of
+the sent event's `raw` object (`docs/architecture/api/json-format.md`), with
+one difference: a replay always carries the block itself.
+
+| Metadata member | Type | Meaning |
+|-----------------|------|---------|
+| `pre-policy-rail` | string | `announce` or `forward`: the producer that judged the first send. Required. |
+| `pre-policy-asn4` | boolean | AS_PATH width of the input, `false` included. Required. |
+| `pre-policy-attributes` | hex string | The input path attributes without MP_REACH_NLRI and MP_UNREACH_NLRI. Required; the empty string is an empty input block. |
+| `pre-policy-mp-next-hop` | hex string | AFI, SAFI, next-hop length and every next-hop octet of the input MP_REACH_NLRI. Absent for a legacy section. |
+| `pre-policy-meta` | object | The registered policy metadata the first send's export policy read. Absent when the route carried none; never empty. |
+
+A request with none of these members is unchanged. A request with any of them
+is refused, with no route written, when it is not a replay, names no sent
+receipt, withdraws a route, lacks the rail, the width or the block, names an
+unknown rail, carries a member of the wrong type or undecodable hex, carries an
+MP attribute in the block, or carries an MP next-hop field that disagrees with
+its own length octet. The members choose the bytes export policy reads and
+grant no write authority: the receipt and the destination binding do. The
+announce rail reads an `announce` input, and a `forward` input leaves for the
+forwarding transformation of its source. A request at a stale level, and a
+peer-up replay of a `forward` input, are still built from the sent view
+(`docs/architecture/core-design.md`, "Policy Filter Chain").
+<!-- source: internal/component/bgp/types/types.go -- PrePolicyRailMeta, PrePolicyASN4Meta, PrePolicyAttributesMeta, PrePolicyMPNextHopMeta, PrePolicyMetaMeta -->
+<!-- source: internal/component/bgp/plugins/cmd/update/replay_input.go -- prePolicyFromMeta -->
+<!-- source: internal/component/bgp/event.go -- DecodePrePolicyFields -->
+<!-- test: internal/component/bgp/plugins/cmd/update/replay_input_test.go TestReplayInputMetadataDecodesOnBothTransports, TestReplayInputMetadataRefusesPartialOrMalformed -->
+
+A `forward` input restates a received route, so its request also names the
+received revision the held advertisement came from. The engine relays the
+route under the facts of that source session, and it finds the session itself.
+
+| Metadata member | Type | Meaning |
+|-----------------|------|---------|
+| `source-peer` | string | Address of the peer the route was received from. Required. |
+| `source-owner` | decimal string | Stable owner of that configured peer. Required, nonzero. |
+| `source-connection-id` | decimal string | The physical connection the route was received on. Required, nonzero. |
+| `source-message-id` | decimal string | The received message that carried the route. Required, nonzero. |
+| `source-path-id` | decimal string | The RFC 7911 Path Identifier the source used. Present only for a source that used ADD-PATH; absent is not identifier zero. |
+
+A request whose input names the `forward` rail and that lacks the peer, the
+owner, the connection or the message, or carries one that is zero, of the wrong
+type or malformed, is refused with no route written. So is a request that
+carries any of the five members beside another input or beside none. These
+members are provenance and grant nothing. The engine resolves the source
+session it issued for the owner and the connection, and never looks up the
+current session of that address, so a successor session of the same peer is not
+taken for the source. It refuses the replay, with no route written, when it
+holds no such session, when the session belongs to another peer than
+`source-peer`, when the request's `source-policy-epoch` is not that peer's
+current import epoch, when `pre-policy-meta` holds a key that is not registered
+route metadata or a value of another type than its key holds, and when the
+input names no next hop for the family. The relay then applies the authority
+`relay-stored-route` requires: a live source session, or on a request bound to
+one destination session the calling process's own lease on a retained one.
+Every UPDATE it writes is fenced on the `sent-owner-message` receipt, so it
+replaces or removes only the advertisement the destination still holds under
+that receipt; a route replaced since is left as it is.
+
+A route whose source session is down but retained (a graceful-restart source
+before its routes are marked stale, or a peer named in `request bgp rib
+retain-routes`) is still in the destination's Adj-RIB-Out, and RFC 2918
+Section 4 has a refresh re-advertise it. Only a request bound to a destination
+session reaches the retained lease, so `bgp-rib` binds every replay it sends:
+the legacy ROUTE-REFRESH replay, `clear bgp rib out` and `clear bgp rib
+out-excluding-owner` each set `destination-owner`, `destination-session` and a
+deadline from the destination Session it captured with the Adj-RIB-Out it read,
+under the selector of that same capture. The lease the engine finds is the one
+the same process acquired: both are keyed by that process's selecting
+incarnation. A bound request whose source session is live writes under the
+source's live authority, which still requires the source to grant the process
+its received UPDATEs. A replay toward a peer the RIB holds no Session for stays
+unbound; a ROUTE-REFRESH the engine delivers always names its Session.
+<!-- source: internal/component/bgp/plugins/rib/rib_replay_destination.go -- replayDestination, replayDestinationLocked, sendReplay -->
+<!-- source: internal/component/bgp/reactor/relay_cold_source.go -- retainedColdRelaySource -->
+<!-- source: internal/component/bgp/reactor/relay_bound.go -- boundForwardRequest.stage -->
+<!-- test: internal/component/bgp/plugins/rib/rib_replay_destination_test.go TestLegacyRefreshOfRetainedSourceIsBound -->
+<!-- test: internal/component/bgp/reactor/replay_forward_retained_test.go TestRefreshOfRetainedDownSourceRelays -->
+<!-- source: internal/component/bgp/types/types.go -- ReplaySource, ReplaySourcePeerMeta, ReplaySourceMessageMeta, ReplaySourcePathMeta -->
+<!-- source: internal/component/bgp/plugins/cmd/update/replay_input.go -- replaySourceFromMeta -->
+<!-- source: internal/component/bgp/reactor/replay_forward.go -- replaysForwardInput, replayForwardInput, replayStoredRoutes, replayPolicyMetadata -->
+<!-- source: internal/component/bgp/reactor/source_connection.go -- originalReceipt -->
+<!-- source: internal/component/bgp/reactor/reactor_api_forward.go -- forwardSourceInfo.fenceHeld -->
+<!-- test: internal/component/bgp/plugins/cmd/update/replay_source_test.go TestReplaySourceMetadataDecodesOnBothTransports, TestReplaySourceMetadataRefusesMissingOrConflicting -->
+<!-- test: internal/component/bgp/reactor/replay_forward_test.go TestRefreshForwardWithoutProvenanceWritesNothing -->
+
 #### Plugin metrics
 
 A plugin that runs in its own process cannot reach the engine's metrics
@@ -3827,6 +3921,59 @@ there is no completion response when a provider is absent.
 <!-- source: internal/core/iface/events/register.go -- AddressReplayRequest -->
 <!-- source: internal/plugins/iface/netlink/monitor_linux.go -- addrEventPayload, run, handleAddrUpdate -->
 <!-- source: internal/plugins/iface/vpp/monitor.go -- addrEventPayload, seedAddresses, replayAddresses -->
+
+### Export filter definition change
+
+A filter plugin, in-tree or third-party, whose export filter definitions can
+change inside its own config tells the BGP reactor so with the tagless message
+`bgp:filter-definition-changed`. It declares `{Message:
+"bgp:filter-definition-changed"}` in its Stage 1 `Sends` (an in-tree plugin in
+its compiled `registry.Registration` too), and after it installed or restored a
+changed definition it calls `EmitEvent(ctx, "bgp", "filter-definition-changed",
+"", "", payload)`, with empty direction and peer, on DirectBridge or as the
+`emit-event` RPC. The payload names each changed export member once:
+
+```json
+{"refs":["bgp-filter-community:EXPORT","bgp-filter-family:EXTERNAL"]}
+```
+
+The payload type is registered, so JSON that does not decode refuses the emit
+to the emitter. The BGP participant receives the message
+(`bgpBusReceives`), and the reactor's engine subscriber runs synchronously
+inside the emit: before `EmitEvent` returns, every peer whose installed export
+policy runs a named member as an active external one has its export generation
+and watermark raised once, so its stale routes re-judge whole-chain on their
+next pass. A ref naming nothing a peer runs, an inactive ref and a ref with no
+plugin change nothing. The notice starts no RIB scan and sends no UPDATE. The
+emit's delivered count is the number of plugin processes it was queued for; it
+says nothing about the reactor and is no receipt of the watermark move.
+
+The subscriber never waits on the reactor's own lock, so an emit from
+`config-apply` returns even while the same commit's reload waits on that lock
+behind a route refresh whose session write waits on the emitting plugin's
+`filter-update`. The design, which is being built, has the reactor publish a
+read-only list of its peers, replaced under the reactor lock each time a peer is
+added or removed; the subscriber reads that list and locks each peer alone
+(`docs/architecture/core-design.md`, "Policy Filter Chain" and its Design
+decisions). Until the code lands, the subscriber copies the peer list under the
+reactor lock held for reading.
+
+The emit belongs inside the plugin's `config-apply` and `config-rollback`
+handlers, after the changed definition is installed and before the handler
+answers, so the transaction is acknowledged only once the peers are told. The
+Stage 2 boot delivery emits nothing: no peer was judged by a definition the
+plugin had published. When the emit fails, the plugin puts the previous
+definition back, emits the same refs again, and answers the emit's error, so
+the apply is refused with the old definition running. When that second emit
+fails too, what the peers judge by is unknown, and the handler answers the
+running config lost (`sdk.RunningConfigLost`): the transaction's repair
+reinstalls the running config, and that install emits the owed refs. The
+in-tree plugins do all of this through `filterapi.DefinitionPublisher`.
+<!-- source: internal/component/bgp/filterapi/definition_notice.go -- DefinitionPublisher.Publish, NotifyDefinitionsChanged, DefinitionSends -->
+<!-- source: internal/core/bgp/events/events.go -- EventFilterDefinitionChanged, FilterDefinitionChanged -->
+<!-- source: internal/component/bgp/plugin/register.go -- bgpBusReceives -->
+<!-- source: internal/component/bgp/reactor/reactor_filter_events.go -- subscribeFilterDefinitions, onFilterDefinitionChanged -->
+<!-- source: internal/component/bgp/reactor/reactor.go -- Reactor.Peers -->
 
 ### The `system-dns` namespace
 

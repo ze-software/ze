@@ -89,6 +89,11 @@ type ReceivedUpdate struct {
 	// the cache evicts this entry. Appended by adoptFwdHandle immediately after
 	// the wire is built on the success path; drained by returnFwdHandles.
 	fwdHandles []BufHandle
+
+	// prePolicyOwned is the heap copy of this update's path-attribute section
+	// that every overflow item forwarded from it shares as its export input
+	// (ownedPrePolicy). Guarded by fwdHandleMu; nil until an item needs it.
+	prePolicyOwned []byte
 }
 
 // sourceMessageID names the received generation even when a retained replay
@@ -116,6 +121,22 @@ func (u *ReceivedUpdate) adoptFwdHandle(h BufHandle) {
 	u.fwdHandleMu.Lock()
 	u.fwdHandles = append(u.fwdHandles, h)
 	u.fwdHandleMu.Unlock()
+}
+
+// ownedPrePolicy answers the one owned copy of borrowed, this update's export
+// input section, made on the first call and shared by every later one
+// (forwardPrePolicy.own). The copy is GC memory, so eviction, which returns
+// poolBuf, leaves it valid for as long as an item holds it. An empty section
+// answers an empty, non-nil copy: an empty input is still an input.
+// buffer-architecture.md, "When a copy is deliberate": an export input that
+// outlives its queued producer's backing. Safe for concurrent use.
+func (u *ReceivedUpdate) ownedPrePolicy(borrowed []byte) []byte {
+	u.fwdHandleMu.Lock()
+	defer u.fwdHandleMu.Unlock()
+	if u.prePolicyOwned == nil {
+		u.prePolicyOwned = append(make([]byte, 0, len(borrowed)), borrowed...)
+	}
+	return u.prePolicyOwned
 }
 
 // returnFwdHandles returns every adopted forward-path handle to the pool and

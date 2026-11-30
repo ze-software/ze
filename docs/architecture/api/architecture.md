@@ -497,8 +497,13 @@ ADD-PATH withdrawal from the same source session. Their FlowSpec restoration
 reads the selecting RIB's authorized keys and current paths through the actual
 owner's send grant, so a FlowSpec-only destination needs no optional receive
 store. Required reconciliation errors propagate through the reload transaction
-and its inverse. Arbitrary filter-definition changes still do not generally
-re-evaluate existing routes.
+and its inverse. A filter-definition change re-evaluates no existing route by
+itself. A filter plugin that changed an export definition tells the reactor with
+`bgp:filter-definition-changed` before it acknowledges the apply or rollback
+(`process-protocol.md`, "Export filter definition change"), and every peer whose
+export chain runs that filter has its export watermark raised, so a held route
+re-judges whole-chain when it is next reoffered.
+<!-- source: internal/component/bgp/reactor/reactor_filter_events.go -- onFilterDefinitionChanged -->
 <!-- source: internal/component/bgp/reactor/policy_reload.go -- reconcileExportFinalKinds, policyReplayOwner, flushPolicyReplay -->
 <!-- source: internal/component/bgp/reactor/policy_final_kinds.go -- reconcileSelectedExport -->
 <!-- source: internal/component/bgp/server/export_policy_event.go -- OnPeerExportPolicy -->

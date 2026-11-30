@@ -31,6 +31,7 @@ import (
 	"net"
 	"sync/atomic"
 
+	"github.com/ze-software/ze/internal/component/bgp/filterapi"
 	"github.com/ze-software/ze/internal/component/policy"
 	"github.com/ze-software/ze/internal/core/slogutil"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
@@ -99,7 +100,7 @@ var logger = slogutil.LazyLogger("bgp.filter.modify")
 const configRootBGP = "bgp"
 
 // defsByName is the installed set of modify definitions, stored whole by
-// installModifyDefs (Stage 2 and each reload's apply and rollback), so one
+// publishModifyDefs (Stage 2 and each reload's apply and rollback), so one
 // load reads the modifiers of one config.
 var defsByName atomic.Pointer[map[string]*modifyDef]
 
@@ -108,7 +109,7 @@ func runFilterModify(conn net.Conn) int {
 	p := sdk.NewWithConn("bgp-filter-modify", conn)
 	defer p.Close() //nolint:errcheck // best-effort cleanup
 
-	newModifyConfigTx().Register(p)
+	newModifyConfigTx(p).Register(p)
 
 	// One evaluator for both transports (D-12): the typed bridge slot when
 	// the plugin runs internal, the filter-update batch when it runs forked.
@@ -122,6 +123,7 @@ func runFilterModify(conn net.Conn) int {
 		// external program), so Stage 1 is the only declaration it carries,
 		// and without it the definitions under policy never arrive.
 		WantsConfig: []string{configRootBGP, policy.RootName},
+		Sends:       filterapi.DefinitionSends(),
 		Filters: []sdk.FilterDecl{{
 			NamePattern: ".+",
 			Direction:   sdk.FilterBoth,

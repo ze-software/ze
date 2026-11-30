@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"encoding/hex"
 	"net/netip"
+	"reflect"
 	"testing"
 
 	"github.com/ze-software/ze/internal/component/bgp/plugins/rib/pool"
@@ -362,6 +363,11 @@ func TestLLGRLifecycleScopeKeepsFreshProjection(t *testing.T) {
 				event.MsgID = uint64(101 + i)
 				event.RouteMeta["source-message-id"] = float64(91)
 				event.RouteMeta[bgptypes.SentPathSourcesMeta] = []wireu.SentPathSource{{Family: fam, PathID: uint32(raw[3])}}
+				// A distinct export input gives the entry its own input
+				// reference, so the comparison below also proves the
+				// lifecycle left the export input of the fresh path alone.
+				event.PrePolicy = wireu.PrePolicyInput{Rail: wireu.PrePolicyRailForward, ASN4: true,
+					AttributesDistinct: true, Attributes: nativeSentAttrs()}
 				r.handleSent(event)
 			}
 			if operation == "retain" {
@@ -408,8 +414,16 @@ func TestLLGRLifecycleScopeKeepsFreshProjection(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
+			if before.InputKind != ribOutInputDistinct {
+				t.Fatalf("fresh path stored no distinct export input: %+v", before)
+			}
+			if input, err := pool.RibOut.Get(before.InputHandle); err != nil || !bytes.Equal(input, nativeSentAttrs()) {
+				t.Fatalf("fresh path's export input = % x (%v), want % x", input, err, nativeSentAttrs())
+			}
 			after, present := r.ribOut[201][fam][freshKey]
-			if !present || after != before {
+			// Every field is compared, the policy metadata map by content:
+			// the entry is no longer comparable with != since it holds it.
+			if !present || !reflect.DeepEqual(after, before) {
 				t.Fatal("lifecycle changed the old sent projection of a freshly received path")
 			}
 			wantWrites := 1

@@ -24,7 +24,7 @@ import (
 func TestConfigTxUnchangedSubtreeIsNoop(t *testing.T) {
 	previous := defsByName.Load()
 	t.Cleanup(func() { defsByName.Store(previous) })
-	tx := newModifyConfigTx()
+	tx := newModifyConfigTx(acceptingNotifier())
 	if err := tx.Configure(withOtherPeer(t, bgpSections(t, attributeDefaultsTree("100", nil)), "first")); err != nil {
 		t.Fatalf("configure: %v", err)
 	}

@@ -26,7 +26,6 @@ import (
 	"github.com/ze-software/ze/internal/component/bgp/attrpool"
 	"github.com/ze-software/ze/internal/component/bgp/plugins/rib/pool"
 	"github.com/ze-software/ze/internal/component/bgp/plugins/rib/storage"
-	bgptypes "github.com/ze-software/ze/internal/component/bgp/types"
 	"github.com/ze-software/ze/internal/core/bgp/asn"
 	"github.com/ze-software/ze/internal/core/bgp/attribute"
 	bgpctx "github.com/ze-software/ze/internal/core/bgp/context"
@@ -37,6 +36,7 @@ import (
 	"github.com/ze-software/ze/internal/core/selector"
 	"github.com/ze-software/ze/internal/core/stringsx"
 	"github.com/ze-software/ze/internal/core/textbuf"
+	"github.com/ze-software/ze/pkg/plugin/rpc"
 	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
@@ -870,7 +870,7 @@ func (r *RIBManager) outboundResend(selectorStr, famStr string) any {
 	r.peerMu.RLock()
 	var peersToResend []uint64
 	groupsToResend := make(map[uint64][]replayGroup)
-	destinations := make(map[uint64]netip.Addr)
+	destinations := make(map[uint64]replayDestination)
 	var ordinaryTargets []localOrdinaryRefreshTarget
 
 	for peer := range r.ribOut {
@@ -889,7 +889,15 @@ func (r *RIBManager) outboundResend(selectorStr, famStr string) any {
 		if !known {
 			continue
 		}
-		destinations[peer] = address
+		// The resend is bound to the Session whose Adj-RIB-Out this lock
+		// reads, so it relays a route of a retained source that is down.
+		target, captured := r.replayDestinationLocked(peer, address)
+		if !captured {
+			logger().Warn("clear bgp rib out skipped a destination whose captured session names another peer",
+				"peer", address, "code", codeDoctorBGPSelectedOutput, "fix", "ze show bgp rib status")
+			continue
+		}
+		destinations[peer] = target
 		var groups []replayGroup
 		if famStr == "" {
 			groups = r.collectGroupedRibOutRoutes(peer)
@@ -944,8 +952,7 @@ func (r *RIBManager) outboundResend(selectorStr, famStr string) any {
 
 	resent, refused := 0, 0
 	for _, peer := range peersToResend {
-		// RPC selector is a string boundary: one conversion per resent peer.
-		peerResent, peerRefused := r.resendFamiliesBracketed(destinations[peer].String(), groupsToResend[peer])
+		peerResent, peerRefused := r.resendFamiliesBracketed(destinations[peer], groupsToResend[peer])
 		resent += peerResent
 		refused += peerRefused
 	}
@@ -977,7 +984,9 @@ func (r *RIBManager) outboundResend(selectorStr, famStr string) any {
 // speaker has received the "Enhanced Route Refresh Capability" from a peer".
 // A family with no route in the Adj-RIB-Out gets no bracket: there is nothing of
 // it this refresh replays, so nothing for the peer to mark stale against.
-func (r *RIBManager) resendFamiliesBracketed(peerAddr string, groups []replayGroup) (resent, refused int) {
+func (r *RIBManager) resendFamiliesBracketed(target replayDestination, groups []replayGroup) (resent, refused int) {
+	// RPC selector is a string boundary: one conversion per resent peer.
+	peerAddr := target.peer.String()
 	byFamily := make(map[family.Family][]replayGroup)
 	families := make([]family.Family, 0, 2)
 	for i := range groups {
@@ -993,7 +1002,7 @@ func (r *RIBManager) resendFamiliesBracketed(peerAddr string, groups []replayGro
 	var tb textbuf.Buffer
 	for _, fam := range families {
 		r.dispatchPeerAction(peerAddr, tb.Reset().Str("borr ").Str(fam.String()).String())
-		famResent, famRefused := r.resendRoutesWithCursor(peerAddr, byFamily[fam])
+		famResent, famRefused := r.resendRoutesWithCursor(target, byFamily[fam])
 		r.dispatchPeerAction(peerAddr, tb.Reset().Str("eorr ").Str(fam.String()).String())
 		resent += famResent
 		refused += famRefused
@@ -1020,19 +1029,28 @@ func (r *RIBManager) resendFamiliesBracketed(peerAddr string, groups []replayGro
 // mark every route of the <AFI, SAFI> stale on the BoRR and "MUST immediately
 // remove any routes from the peer that are still marked as stale" on the EoRR,
 // so a refresh answered by the two markers alone withdraws the whole family.
-func (r *RIBManager) sendRoutes(peerAddr string, routes []*Route) {
+//
+// Every command is bound to target, the destination Session the caller
+// captured (sendReplay). A route forwarded from a source whose session is
+// down but retained reaches the engine's retained source lease only through a
+// bound request; an unbound one is refused for want of a live source.
+func (r *RIBManager) sendRoutes(target replayDestination, routes []*Route) {
 	sort.Slice(routes, func(i, j int) bool {
 		return routes[i].MsgID < routes[j].MsgID
 	})
 
 	for _, route := range routes {
-		cmd := formatRouteCommand(route)
-		meta := map[string]any{metaKeyReplay: true,
-			bgptypes.SentOwnerMessageMeta: strconv.FormatUint(route.MsgID, 10)}
-		if route.StaleLevel > 0 {
-			meta["stale"] = route.StaleLevel
+		input := rpc.UpdateRouteInput{Command: formatRouteCommand(route),
+			Meta: replayRequestMeta(route, route.MsgID, route.StaleLevel), SourcePolicyEpoch: route.SourcePolicyEpoch}
+		err := r.sendReplay(context.Background(), target, input)
+		if errors.Is(err, errReplayDestinationEnded) {
+			// The Session the refresh asked for has gone: the rest of its
+			// Adj-RIB-Out went with it.
+			logger().Warn("refresh replay stopped: its destination session ended", "peer", target.peer,
+				"session", target.session, "code", codeDoctorBGPSelectedOutput, "fix", "ze show bgp rib status")
+			return
 		}
-		r.updateRouteWithProvenance(peerAddr, cmd, meta, route.SourcePolicyEpoch) //nolint:errcheck // The helper logs the failure; independent route commands still proceed.
+		// updateRouteRequest logs any other refusal; independent route commands still proceed.
 	}
 }
 

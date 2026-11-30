@@ -347,6 +347,26 @@ func (c *Chain) SameDecisions(other filterapi.LibraryChain) bool {
 	return slices.EqualFunc(c.members, chain.members, func(a, b member) bool { return a.sameDecisions(&b) })
 }
 
+// NamesExternalFilter reports whether c runs filter of plugin as an external
+// member. A compiled chain holds only active members (an inactive ref is never
+// compiled), so an inactive ref never matches, and an in-process member, which
+// has no external half, never does either.
+func (c *Chain) NamesExternalFilter(plugin, filter string) bool {
+	for i := range c.members {
+		external := c.members[i].external
+		if external == nil {
+			continue
+		}
+		if external.plugin != plugin {
+			continue
+		}
+		if external.filter == filter {
+			return true
+		}
+	}
+	return false
+}
+
 // registryResolver answers, for a member's compiler, the config of the
 // instance of filterType the member names, from the registry its chain
 // compiles against. A name the registry does not hold, or holds as another

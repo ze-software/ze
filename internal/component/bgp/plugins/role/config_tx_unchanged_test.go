@@ -29,7 +29,7 @@ func TestConfigTxUnchangedSubtreeIsNoop(t *testing.T) {
 			`"edge":{"connection":{"remote":{"ip":"192.0.2.1"}},"role":{"import":"customer"}},` +
 			`"other":{"connection":{"remote":{"ip":"192.0.2.99"}},"description":"` + description + `"}}}}`}}
 	}
-	tx := newRoleConfigTx()
+	tx := newRoleConfigTx(acceptingNotifier())
 	if err := tx.configure(sections("first")); err != nil {
 		t.Fatalf("configure: %v", err)
 	}

@@ -14,6 +14,8 @@ import (
 	"encoding/hex"
 	"time"
 
+	bgptypes "github.com/ze-software/ze/internal/component/bgp/types"
+	"github.com/ze-software/ze/internal/component/bgp/wireu"
 	"github.com/ze-software/ze/internal/core/bgp/attribute"
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/textbuf"
@@ -64,6 +66,20 @@ type Route struct {
 	// Set by markStaleCommand when propagating stale to ribOut.
 	// Used by sendRoutes to carry meta["stale"] through ForwardUpdate to egress filters.
 	StaleLevel uint8 `json:"stale-level,omitempty"`
+
+	// PrePolicy is the export input of the held advertisement a replay of this
+	// route restates, and PrePolicyMeta the registered policy metadata that
+	// input carried. bgp-rib sets them on a route it is about to replay, from
+	// the Adj-RIB-Out entry, with the input's bytes materialized
+	// (AttributesDistinct true). The zero value records no input. Neither is
+	// part of the displayed route.
+	PrePolicy     wireu.PrePolicyInput `json:"-"`
+	PrePolicyMeta map[string]any       `json:"-"`
+
+	// ReplaySource names the received revision a forward-rail input restates
+	// (PrePolicy.Rail is wireu.PrePolicyRailForward), from the same Adj-RIB-Out
+	// entry. The zero value names none. It is not part of the displayed route.
+	ReplaySource bgptypes.ReplaySource `json:"-"`
 
 	// VPN fields — used by watchdog and future VPN route replay.
 	RD     string   `json:"rd,omitempty"`     // Route Distinguisher ("ASN:NN" or "IP:NN")

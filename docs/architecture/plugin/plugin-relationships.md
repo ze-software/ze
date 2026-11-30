@@ -49,6 +49,8 @@ These are top-level plugins that own config roots and manage OS or routing resou
 |--------|-----------|
 | `interface/` | `addr/added` (start listener), `addr/removed` (stop listener) |
 | `locator-origin/snapshot` | Updates the read-locked in-daemon SRv6 locator-originator index consulted by BGP-MUP receive checks |
+| `bgp:filter-definition-changed` | Raises the export generation and watermark of each peer whose export chain runs a named `<plugin>:<filter>`, inside the emit (`onFilterDefinitionChanged`) |
+<!-- source: internal/component/bgp/reactor/reactor_filter_events.go -- subscribeFilterDefinitions, onFilterDefinitionChanged -->
 
 ---
 
@@ -498,6 +500,7 @@ startup dependencies in the `Dependencies` field.
 | BGP reactor | `interface/` | interface | Binds/unbinds listeners on address changes |
 | bgp-bmp | `bgp-rib/best-change` | bgp-rib | Sends RFC 9069 Loc-RIB Route Monitoring to BMP collectors, when `loc-rib true` |
 | flow-export | `bgp-rib/best-change` | bgp-rib | Rebuilds the prefix-to-AS tree that enriches exported flow records |
+| BGP reactor | `bgp:filter-definition-changed` | bgp-filter-community, bgp-filter-family, bgp-filter-modify, bgp-filter-remove-private-as, bgp-role, any third-party export filter | Each declares the message in `Sends` and emits it from its config apply and rollback for the export members the commit changed; the reactor moves the matching peers' export watermarks before the emit returns |
 | fib-kernel | `system-rib/best-change` | rib | Programs OS routing table |
 | fib-p4 | `system-rib/best-change` | rib | Programs P4 switch entries |
 | fib-dummy | `system-rib/best-change` | rib | Holds selected routes in memory and programs none |

@@ -190,8 +190,11 @@ the candidates to survive physical DOWN. Passive storage can keep an untrusted
 receipt without a lease; that receipt alone never authorizes dissemination.
 
 The sent inventory retains the epoch beside its received-owner receipt.
-Attribute grouping keeps different epochs separate. Initial and refresh replay
-commands carry it in the typed update-route request, not in user route metadata.
+Attribute grouping keeps different epochs separate, and different export
+inputs: two held routes with one sent block and distinct inputs are two replay
+groups (`docs/architecture/bgp/replay-cursor.md`). Initial and refresh replay
+commands carry the epoch in the typed update-route request, not in user route
+metadata.
 RS and RR retain the admitted epoch in their existing accepted-route inventories,
 including work queued before forwarding; no separate permanent store is added.
 Their existing route inventories also retain the original received Peer owner
@@ -316,6 +319,27 @@ recipient locks before calling the engine, so other recipients continue independ
 <!-- source: internal/component/bgp/plugins/rib/rib_selected_refresh_configured.go -- replayConfiguredSent, sendConfiguredRefreshRoute -->
 <!-- test: internal/component/bgp/plugins/rib/rib_selected_configured_refresh_test.go TestSelectedRefreshJoinsOnlyCurrentConfiguredOutput -->
 <!-- test: test/plugin/refresh-config-static.ci -->
+
+A bound replay the engine refuses with `failure-cause` 1 settles as a definite
+non-delivery to an ended Session. The worker recognizes it only from a result
+that validated, carries that cause and answers
+`errors.Is(err, rpc.ErrTargetSessionRetired)`, on the typed and the framed
+transport alike; it never reads the failure's text. It then sends that Session
+nothing more, neither a retry nor End: it drops the active refresh run with its
+captured cut and pending configured keys, and every queued refresh. A join
+reports the destination refused at once instead of waiting, a later refresh
+request for that Session is refused, and a successor Session starts from its
+own initial sync with nothing carried over. The Session's held output still
+leaves through DOWN, which the settlement neither replaces nor waits for,
+because the engine can retire a Session before the plugin sees its DOWN. Cause
+zero or absent, a transport failure and a result that fails validation stay an
+unknown outcome: the worker keeps the run and retries it. The replay's peer
+selector and its destination owner and Session come from the one stored
+capture of that destination, because the engine answers the same cause for a
+selector that does not match the captured owner's peer, even while that
+Session is still established.
+<!-- source: internal/component/bgp/plugins/rib/rib_selected_retired.go -- classifyRetiredSession, settleRetiredLocked -->
+<!-- test: internal/component/bgp/plugins/rib/rib_selected_retired_test.go TestReplayRetiredSessionCauseSettlesAsNonDelivery -->
 
 The initial cut bounds keys and source receipt identities. Replacement writes
 outside that cut retain one conservative uncertainty bit until End rather than
@@ -603,12 +627,71 @@ after Ze's own EOR. Completion carries the same captured token to the actual
 readiness owner, including when no replay group was emitted; old work cannot
 release a replacement Session's queued live changes.
 
-Replay and refresh retain every attribute from the immutable `pool.RibOut`
-blob through `Route.RawAttrs` and the existing `update hex` command. Native
-NLRIs are replayed from their stored bytes, not converted into CIDR prefixes.
-The sent-route view exposes opaque bytes as `raw-nlri` with `add-path` when
-present; its prefix column is the hex representation rather than an invalid
-IP prefix.
+Every sent attribute and native NLRI stays in the held sent view: the immutable
+`pool.RibOut` blob of `AttrHandle`, read through `Route.RawAttrs` and the
+existing `update hex` command for display, lifecycle maintenance and the
+opted-only stale pass. Native NLRIs are replayed from their stored bytes, not
+converted into CIDR prefixes. The sent-route view exposes opaque bytes as
+`raw-nlri` with `add-path` when present; its prefix column is the hex
+representation rather than an invalid IP prefix.
+
+Each entry also carries the original export input as a second projection: what
+export policy read before it ran, so a full policy judgment runs once over it
+rather than over the sent bytes. The sent event delivers it on both transports
+(`RawMessage.PrePolicy`, and the `raw.pre-policy-*` members of `format=full`,
+[JSON format](../api/json-format.md)), and `newSentInput` stores it once per
+event, before `peerMu`, for every entry the event stores:
+
+| Field | Holds |
+|-------|-------|
+| `InputKind` | Where the input attributes, MP excluded, live. `SharesSent`: they equal the sent ones, and `AttrHandle` serves both views with no second reference. `Distinct`: `InputHandle` holds them, one `pool.RibOut` reference per entry. `Empty`: the input block was empty, no handle. `Unrecorded` (zero): no input was recorded, and a refresh MUST refuse the route rather than judge its sent bytes again |
+| `InputRail`, `InputASN4` | The producing rail (`announce` or `forward`) and the ASN width the input is encoded in |
+| `InputMPNextHop` | The input MP_REACH_NLRI's AFI, SAFI, length and next-hop octets, kept only on entries of that family; empty for a legacy section |
+| `InputMeta` | The registered `policyview` metadata of the route, nil when it has none, so an ordinary forward allocates no map. One snapshot is shared by the event's entries and never written |
+
+A JSON sent event whose `raw.attributes` is absent marks a shared input
+`Empty`, because the attributes rebuilt for display are not the sent block.
+`ribOutEntry.release` drops both handles, so replacement, withdrawal and purge
+return the input reference with the sent one. A community attachment that
+interns a new sent blob hands a `SharesSent` input the old sent reference
+(`replaceSentHandle`), so the input keeps the bytes policy read.
+`ribOutEntry.prePolicyAttributes` answers the input attributes and refuses an
+unrecorded input.
+
+An input the RIB cannot store is recorded as `Unrecorded` and logged at WARN
+under `doctor-bgp-selected-output`, with the peer reset as its fix: the sent
+event's pre-policy members do not decode (`Event.PrePolicyErr`, logged by
+`handleSent`), or the attribute pool cannot intern the block. A policy
+metadata value whose kind is not the one its key registers is dropped from the
+input and logged the same way. A recorded input the pool can no longer read
+back leaves its route out of the replay, under the same code. An input the
+engine cannot record (the sent UPDATE or the forwarded received UPDATE does
+not parse), and a recorded two-octet input a replay cannot widen, are logged
+and raised on the report bus by the reactor under
+`doctor-bgp-export-input-unusable`.
+<!-- source: internal/component/bgp/plugins/rib/rib_sent_input.go -- newSentInput, policyMetadataSnapshot -->
+<!-- source: internal/component/bgp/plugins/rib/rib.go -- RIBManager.handleSent -->
+<!-- source: internal/component/bgp/reactor/register_doctor_codes_prepolicy.go -- codeDoctorBGPExportInputUnusable, raiseExportInputUnusable -->
+<!-- source: internal/component/bgp/reactor/sent_prepolicy.go -- reportSentInputUnrecorded -->
+<!-- source: internal/component/bgp/reactor/announce_as_width.go -- twoOctetBaseTruth -->
+
+An input the `forward` rail recorded belongs to a received route, and its
+replay is relayed by the engine under the source session of that route. The
+replay request therefore names the received revision the entry already holds
+(`SourcePeer`, `SourceOwner`, `SourceConnectionID`, `SourceMessageID`, and
+`SourcePath` when `SourceAddPath` is set). An entry with a `forward` input that
+lacks the peer, the owner, the connection or the message is left out of every
+replay and logged under `doctor-bgp-selected-output`, because the engine could
+verify no source for it. The entry stores no source receipt: the engine finds
+the source session from the owner and the connection
+([process protocol](../api/process-protocol.md), "Update-route command and
+admission results").
+<!-- source: internal/component/bgp/plugins/rib/rib_replay_input.go -- ribOutEntry.stampReplayInput, ribOutEntry.replaySource, replayRequestMeta -->
+<!-- test: internal/component/bgp/plugins/rib/rib_replay_source_test.go TestForwardReplayNamesReceivedSource, TestForwardReplayWithoutSourceIsWithheld -->
+<!-- source: internal/component/bgp/plugins/rib/rib_sent_input.go -- newSentInput, ribOutEntry.prePolicyAttributes, ribOutEntry.replaceSentHandle -->
+<!-- source: internal/component/bgp/plugins/rib/ribout_entry.go -- ribOutEntry -->
+<!-- source: internal/component/bgp/wireu/sent_input.go -- NewPrePolicyInput -->
+
 
 GR/LLGR EOR purge, expiry and NO_LLGR deletion select and remove received paths
 under the same `PeerRIB` storage lock used by received inserts. `peerMu` alone
@@ -3931,6 +4014,21 @@ An ended original needs its existing process-owned retained lease; it never
 waits on or reads processing authority from the same Peer's successor.
 <!-- source: internal/component/bgp/reactor/relay_cold_source.go -- coldBoundRelaySource, retainedColdRelaySource -->
 
+Only a bound request reaches that lease, so every SENT replay `bgp-rib` issues
+to a destination that is not an ordinary one is bound: the legacy
+ROUTE-REFRESH replay, `clear bgp rib out` and the auxiliary rail of `clear bgp
+rib out-excluding-owner`. Each takes its selector, `destination-owner` and
+`destination-session` from one capture of the destination (`replayDestination`),
+made under `peerMu` with the Adj-RIB-Out read, and rechecks that capture before
+every request, so a replay stops at a destination Session that ended and never
+writes a same-address successor through the old tuple. A forwarded route of a
+retained source that is down is then re-advertised under the lease; unbound,
+the engine would refuse it for want of a live source. A peer with no captured
+Session keeps the unbound form.
+<!-- source: internal/component/bgp/plugins/rib/rib_replay_destination.go -- replayDestination, replayDestinationLocked, sendReplay -->
+<!-- source: internal/component/bgp/plugins/rib/rib_selected_refresh.go -- replayLegacyRefresh -->
+<!-- source: internal/component/bgp/plugins/rib/rib_replay.go -- resendRoutesWithCursor -->
+
 An unappliable original UPDATE records a failed processing gap on that same
 physical RIB actor. The scalar position does not advance across it, and a later
 higher valid message cannot certify current absence through the missing input.
@@ -4012,5 +4110,7 @@ replay immutable SENT attributes through bound markers and route requests; a
 replaced destination cannot lend its successor to the rest of that bracket.
 No same-session replay emits an initial readiness report. The command reports
 refreshed and refused destination counts and returns an error when any captured
-operation is unresolved; another destination's success does not clear it.
+operation is unresolved; another destination's success does not clear it. An
+ordinary destination whose worker settled an engine refusal with `failure-cause`
+1 counts as refused at once, never as refreshed.
 <!-- source: internal/component/bgp/plugins/rib/rib_resend_excluding_owner.go -- parseOwnerExcludedResend, selected, resend, resendExcludedSent -->

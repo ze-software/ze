@@ -714,9 +714,10 @@ func (r *Reactor) notifyOneMessage(originalPeer *Peer, captured *Session, peerAd
 			SourcePeerStr:   sentSourcePeerStr,
 			SourceMessageID: sourceMessageID,
 		}
+		var origin *wireu.SentOrigin
 		if wireUpdate != nil {
 			msg.SourceID = uint32(wireUpdate.SourceID())
-			if origin := wireUpdate.SentOrigin(); origin != nil {
+			if origin = wireUpdate.SentOrigin(); origin != nil {
 				msg.SourceOwner = origin.SourceOwner
 				msg.SourcePolicyEpoch = origin.SourcePolicyEpoch
 				msg.SourceReceipt = origin.SourceReceipt
@@ -737,6 +738,7 @@ func (r *Reactor) notifyOneMessage(originalPeer *Peer, captured *Session, peerAd
 			if aw, parseErr := wu.Attrs(); parseErr == nil {
 				msg.AttrsWire = aw
 			}
+			msg.PrePolicy = sentPrePolicyInput(origin, wu, peerAddr)
 		}
 	}
 

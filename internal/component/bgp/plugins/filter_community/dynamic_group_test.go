@@ -48,7 +48,8 @@ func configureCommunityFilter(bgpCfg map[string]any) error {
 	if err != nil {
 		return err
 	}
-	return installCommunityConfig(cfg)
+	publishCommunityConfig(cfg)
+	return nil
 }
 
 // A group name and a peer name share no uniqueness check: config.ResolveBGPTree

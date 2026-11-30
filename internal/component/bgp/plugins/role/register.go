@@ -85,6 +85,7 @@ func init() {
 		Filters:          roleFilterDecls(),
 		FilterInsertions: roleInsertions(),
 		Receives:         roleBusReceives(),
+		Sends:            filterapi.DefinitionSends(),
 		YANG:             roleyang.ZeRoleYANG,
 		CapabilityCodes:  []uint8{roleCapCode},
 		RunEngine:        RunRolePlugin,

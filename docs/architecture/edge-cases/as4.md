@@ -271,7 +271,11 @@ own. FRR (`aspath_reconcile_as4`, from `bgp_attr_parse`) and BIRD
 The reconciled payload is four-octet while the session's receive context still
 describes the wire, so it is carried by a `WireUpdate` relabeled with
 `fwdContextIDWithASN4(recvCtxID, true)`
-(`docs/architecture/encoding-context.md`).
+(`docs/architecture/encoding-context.md`). The export input a forwarded route
+records for its refresh is that relabeled section too, so it names a
+four-octet width even when the source speaks two octets
+([JSON format](../api/json-format.md), `pre-policy-asn4`).
+<!-- test: internal/component/bgp/reactor/forward_prepolicy_rails_test.go TestForwardTwoOctetSourceRecordsReconciledInput -->
 
 An UPDATE that RFC 7606 treats as withdrawn never reaches the collapse: ingest
 synthesizes its withdrawals instead. A withdrawal holds no AS number, so it is
@@ -474,6 +478,32 @@ func (a ASN) Trans() ASN {
 ```
 
 ### Sending AS_PATH
+
+The announce rail (`update text`, `update hex`, a replay of a held route) builds
+over the attribute block its caller named, and that block has a width of its
+own: `update hex` labels every block four-octet, and the export input of a
+replay keeps the width of the session it was first sent on. The rail copies the
+block's AS_PATH as it stands only while that width is the destination's. When
+the widths differ, or RFC 4271 Section 5.1.2 owes a prepend, it decodes the path
+and encodes it for the destination session:
+
+| Block | Destination | AS_PATH sent | AS4 attributes sent |
+|-------|-------------|--------------|---------------------|
+| four-octet | four-octet | copied | the block's own |
+| four-octet | two-octet | two-octet, AS_TRANS for each non-mappable AS | AS4_PATH when the path holds a non-mappable AS, unless the caller named one |
+| two-octet | four-octet | the path RFC 6793 Section 4.2.3 constructs from the block's AS_PATH and AS4_PATH | none: AS4_PATH and AS4_AGGREGATOR are dropped, and AGGREGATOR is sent with the four-octet aggregating node |
+| two-octet | two-octet | copied, or the constructed path re-encoded when a prepend is owed | the block's own, or a regenerated AS4_PATH beside a re-encoded path |
+
+A two-octet block is read through the receive-side reconciliation
+(`attribute.ReconcileASPathFamily`), so a prepend extends the real path and a
+four-octet peer is never sent AS_TRANS in place of it. This is what lets a
+peer-up replay restate a route on a session that negotiated the other width
+than the one the route was first sent on. A block whose AS_PATH does not read at
+its own width is refused, never copied to a destination of the other width.
+
+<!-- source: internal/component/bgp/reactor/reactor_api_batch.go -- planBatchAttrs -->
+<!-- source: internal/component/bgp/reactor/announce_as_width.go -- twoOctetBaseTruth, planASPathWidth -->
+<!-- test: internal/component/bgp/reactor/replay_input_test.go -- TestAnnounceReplayEncodesForDestinationWidth -->
 
 ```go
 func (p *ASPath) Pack(neg *Negotiated) []byte {

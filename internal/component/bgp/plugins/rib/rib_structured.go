@@ -616,6 +616,11 @@ func (r *RIBManager) handleSentStructured(se *rpc.StructuredEvent) {
 		}
 	}
 
+	// The export input beside the sent view, interned before peerMu too. AttrHandle
+	// holds the packed sent attributes, so a shared input is their non-MP part.
+	input := newSentInput(msg.PrePolicy, false, se.Meta)
+	defer input.release()
+
 	sourcePeer := se.SourcePeerStr
 
 	r.peerMu.Lock()
@@ -657,10 +662,12 @@ func (r *RIBManager) handleSentStructured(se *rpc.StructuredEvent) {
 	nlriData, err := wu.NLRI()
 	if err == nil && len(nlriData) > 0 {
 		addPath := ctx != nil && ctx.AddPath(ipv4Family)
+		template := ribOutEntry{MsgID: msgID, DestinationSession: se.DestinationSession, AttrHandle: attrHandle, ConfigStatic: configStatic, SourceMessageID: msg.SourceMessageID,
+			SourcePolicyEpoch: msg.SourcePolicyEpoch,
+			SourceID:          msg.SourceID, SourceOwner: sourceOwner, SourceConnectionID: msg.SourceConnectionID, LocalOrigin: localOrigin}
+		input.stamp(&template, ipv4Family)
 		ipv4Ordinal = r.storeSentEntries(destinationOwner, ipv4Family, nlriData, addPath,
-			ribOutEntry{MsgID: msgID, DestinationSession: se.DestinationSession, AttrHandle: attrHandle, ConfigStatic: configStatic, SourceMessageID: msg.SourceMessageID,
-				SourcePolicyEpoch: msg.SourcePolicyEpoch,
-				SourceID:          msg.SourceID, SourceOwner: sourceOwner, SourceConnectionID: msg.SourceConnectionID, LocalOrigin: localOrigin}, sourcePeer, replay, recovery, sourcePaths, 0)
+			template, sourcePeer, replay, recovery, sourcePaths, 0)
 	}
 
 	// Process MP_REACH_NLRI announces.
@@ -674,14 +681,17 @@ func (r *RIBManager) handleSentStructured(se *rpc.StructuredEvent) {
 			if fam == ipv4Family {
 				ordinal = ipv4Ordinal
 			}
+			template := ribOutEntry{MsgID: msgID, DestinationSession: se.DestinationSession, AttrHandle: attrHandle, ConfigStatic: configStatic, SourceMessageID: msg.SourceMessageID,
+				SourcePolicyEpoch: msg.SourcePolicyEpoch,
+				SourceID:          msg.SourceID, SourceOwner: sourceOwner, SourceConnectionID: msg.SourceConnectionID, LocalOrigin: localOrigin}
+			input.stamp(&template, fam)
 			r.storeSentEntries(destinationOwner, fam, nlriBytes, addPath,
-				ribOutEntry{MsgID: msgID, DestinationSession: se.DestinationSession, AttrHandle: attrHandle, ConfigStatic: configStatic, SourceMessageID: msg.SourceMessageID,
-					SourcePolicyEpoch: msg.SourcePolicyEpoch,
-					SourceID:          msg.SourceID, SourceOwner: sourceOwner, SourceConnectionID: msg.SourceConnectionID, LocalOrigin: localOrigin}, sourcePeer, replay, recovery, sourcePaths, ordinal)
+				template, sourcePeer, replay, recovery, sourcePaths, ordinal)
 		}
 	}
 
-	// Release the initial intern ref (each stored entry holds its own AddRef).
+	// Release the initial intern ref (each stored entry holds its own AddRef;
+	// the export input's is released by the deferred input.release).
 	if attrHandle.IsValid() {
 		_ = pool.RibOut.Release(attrHandle)
 	}
@@ -733,9 +743,7 @@ func (r *RIBManager) storeSentEntries(destinationOwner uint64, fam family.Family
 		if existed {
 			old.release()
 		}
-		if stored.AttrHandle.IsValid() {
-			_ = pool.RibOut.AddRef(stored.AttrHandle)
-		}
+		stored.addRefs()
 		r.ribOut[destinationOwner][fam][key] = stored
 		if recovery {
 			r.projectRecoveryWriteLocked(destinationOwner, fam, key)

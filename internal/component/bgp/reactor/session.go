@@ -458,6 +458,9 @@ type Session struct {
 	// The callback borrows scalar IDs and this typed, reusable origin receipt.
 	sentReceipt wireu.WireUpdate
 	sentOrigin  wireu.SentOrigin
+	// prePolicy is the export input of the originated write in progress
+	// (installPrePolicy). Guarded by writeMu; zero outside such a write.
+	prePolicy prePolicyWrite
 	// sendingInitialRoutes gates route QUEUEING during this session's
 	// establishment. States: 0=open, 1=gate closed (queuing enabled), 2=closed
 	// with the initial-sync goroutine running. Set to 1 by enterEstablished

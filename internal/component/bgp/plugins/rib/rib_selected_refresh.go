@@ -101,6 +101,9 @@ func (d *selectedDispatch) requestRefresh(peer netip.Addr, owner, session uint64
 	if destination.owner != owner {
 		return errors.New("selected refresh owner differs from its captured destination; preserve the original Peer owner")
 	}
+	if destination.retired != nil {
+		return selectedRetiredError(selectedDestinationID{peer: peer, session: session}, destination.retired)
+	}
 	if _, admitted := destination.refreshFamilies[fam]; !admitted {
 		return errors.New("selected refresh family was not registered for this captured Session; use a family from its OPEN")
 	}
@@ -162,6 +165,9 @@ func (d *selectedDispatch) requestLocalRefresh(targets []localOrdinaryRefreshTar
 		}
 		if destination.owner != target.owner {
 			continue
+		}
+		if destination.retired != nil {
+			continue // The engine retired this Session; its successor syncs from scratch.
 		}
 		haveFamilies := make(map[family.Family]struct{})
 		for _, fam := range target.configuredFamilies {
@@ -496,7 +502,7 @@ func (r *RIBManager) queueSelectedRefresh(peer string, owner, session uint64, el
 		return
 	}
 	if err == nil && !eligible {
-		r.replayLegacyRefresh(peer, owner, fam)
+		r.replayLegacyRefresh(address, owner, session, fam)
 		return
 	}
 	if err == nil {
@@ -518,25 +524,36 @@ func (r *RIBManager) queueSelectedRefresh(peer string, owner, session uint64, el
 // whether this process may write the markers and replayed routes.
 // RFC 7313 Section 4: "After the speaker completes the re-advertisement
 // of the entire Adj-RIB-Out to the peer, it MUST send an EoRR message."
-func (r *RIBManager) replayLegacyRefresh(peer string, owner uint64, fam family.Family) {
-	_, err := parsePeerAddr(peer)
-	if err != nil {
-		logger().Warn("refresh event dropped", "error", err,
-			"code", codeDoctorBGPSelectedOutput, "fix", "ze show bgp rib status")
-		return
-	}
+//
+// The routes are bound to the destination Session the refresh arrived on, as
+// the RIB captured it under the same lock that read the inventory
+// (replayDestination): a refresh observed for another Session than the
+// captured one replays nothing.
+func (r *RIBManager) replayLegacyRefresh(peer netip.Addr, owner, session uint64, fam family.Family) {
 	r.peerMu.RLock()
 	if !r.peerUp[owner] {
 		r.peerMu.RUnlock()
+		return
+	}
+	target, captured := r.replayDestinationLocked(owner, peer)
+	if !captured {
+		r.peerMu.RUnlock()
+		logger().Debug("refresh observation belongs to an unowned destination", "peer", peer, "session", session)
+		return
+	}
+	if target.session != session {
+		r.peerMu.RUnlock()
+		logger().Debug("refresh observation belongs to an ended Session", "peer", peer, "session", session)
 		return
 	}
 	routes := r.collectRibOutRoutes(owner, fam)
 	r.peerMu.RUnlock()
 
 	// RFC 7313 Section 4: marker ordering brackets the existing SENT replay.
-	r.dispatchPeerAction(peer, "borr "+fam.String())
-	r.sendRoutes(peer, routes)
-	r.dispatchPeerAction(peer, "eorr "+fam.String())
+	selector := peer.String()
+	r.dispatchPeerAction(selector, "borr "+fam.String())
+	r.sendRoutes(target, routes)
+	r.dispatchPeerAction(selector, "eorr "+fam.String())
 }
 
 // rememberRefreshSession stores only the latest live state observation in the

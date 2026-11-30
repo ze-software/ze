@@ -16,9 +16,11 @@
 package filter_community
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net"
+	"reflect"
 	"strings"
 	"sync"
 
@@ -64,24 +66,69 @@ type communityConfig struct {
 // installs the parsed config, a reload's verify parses the candidate, apply
 // installs it and keeps the replaced one, and rollback installs that back.
 // Before any install no community is defined and no session agreed.
-func newCommunityConfigTx() *sdk.ConfigTx[communityConfig] {
+// notifier tells the reactor which export members an apply or a rollback
+// changed (bgp:filter-definition-changed, changedCommunityExports).
+func newCommunityConfigTx(notifier filterapi.DefinitionNotifier) *sdk.ConfigTx[communityConfig] {
 	parse := configjson.BGPSectionParser("filter-community", errFilterCommunityInvalidBgpConfigJson, parseCommunityConfig)
-	return sdk.NewConfigTx(communityConfig{}, parse, installCommunityConfig)
+	published := filterapi.NewDefinitionPublisher(notifier, "bgp-filter-community",
+		changedCommunityExports, publishCommunityConfig)
+	install := func(cfg communityConfig) error {
+		if err := published.Publish(context.Background(), cfg); err != nil {
+			return err
+		}
+		logger().Debug("configured",
+			"definitions", len(cfg.definitions),
+			"peers-with-filters", len(cfg.peerConfigs),
+		)
+		return nil
+	}
+	return sdk.NewConfigTx(communityConfig{}, parse, install)
 }
 
-// installCommunityConfig makes cfg what every later filter call reads. It
+// publishCommunityConfig makes cfg what every later filter call reads. It
 // cannot fail.
-func installCommunityConfig(cfg communityConfig) error {
+func publishCommunityConfig(cfg communityConfig) {
 	mu.Lock()
 	definitions = cfg.definitions
 	peerConfigs = cfg.peerConfigs
 	agreements = cfg.agreements
 	mu.Unlock()
-	logger().Debug("configured",
-		"definitions", len(cfg.definitions),
-		"peers-with-filters", len(cfg.peerConfigs),
-	)
-	return nil
+}
+
+// changedCommunityExports answers the export members whose decisions differ
+// between two configs. The egress member reads the community definitions, the
+// blackhole agreements and each peer's egress tag and strip lists
+// (egressFilter); the blackhole-agreement member reads the agreements alone
+// (evaluateCommunityFilter). An edit of only the ingress side changes neither.
+func changedCommunityExports(before, after communityConfig) []string {
+	var changed []string
+	agreementsChanged := !reflect.DeepEqual(before.agreements, after.agreements)
+	if agreementsChanged {
+		changed = append(changed, blackholeFilterName)
+	}
+	egressChanged := agreementsChanged || !reflect.DeepEqual(before.definitions, after.definitions) ||
+		!reflect.DeepEqual(egressSides(before.peerConfigs), egressSides(after.peerConfigs))
+	if egressChanged {
+		changed = append(changed, egressFilterName)
+	}
+	return changed
+}
+
+// egressSide is what the egress member reads of one peer's filter config.
+type egressSide struct {
+	tag, strip []string
+}
+
+// egressSides projects each peer's filter config to its egress side. Every
+// key is kept, even one with neither list: lookupPeerConfigLocked answers a
+// peer's own entry before its group's, so a removed entry can change the lists
+// the peer reads.
+func egressSides(configs map[string]filterConfig) map[string]egressSide {
+	sides := make(map[string]egressSide, len(configs))
+	for name, fc := range configs {
+		sides[name] = egressSide{tag: fc.egressTag, strip: fc.egressStrip}
+	}
+	return sides
 }
 
 // parseBlackholeAgreements resolves and re-keys every session's blackhole
@@ -101,7 +148,7 @@ func runFilterCommunity(conn net.Conn) int {
 	p := sdk.NewWithConn("bgp-filter-community", conn)
 	defer p.Close() //nolint:errcheck // best-effort cleanup
 
-	newCommunityConfigTx().Register(p)
+	newCommunityConfigTx(p).Register(p)
 	p.OnFilter(evaluateCommunityFilter)
 
 	ctx, cancel := sdk.SignalContext()
@@ -112,6 +159,7 @@ func runFilterCommunity(conn net.Conn) int {
 		// communityInsertions), so Stage 1 and the compiled registry agree.
 		Filters:          communityFilterDecls(),
 		FilterInsertions: communityInsertions(),
+		Sends:            filterapi.DefinitionSends(),
 	}); err != nil {
 		logger().Error("filter-community plugin failed", "error", err)
 		return 1

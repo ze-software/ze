@@ -27,7 +27,21 @@ const (
 	EventConnected          = "connected"           // BGP reactor: a peer's TCP connection is established, before any OPEN
 	EventFSM                = "fsm"                 // BGP reactor: a peer's FSM moved from one RFC 4271 state to another
 	EventSignal             = "signal"              // BGP reactor: the daemon took an operating-system signal, told per peer
+	// EventFilterDefinitionChanged is emitted by a filter plugin, in-tree or
+	// third-party, after it installed or restored a definition of an export
+	// filter it serves, with a FilterDefinitionChanged payload. The reactor
+	// raises the export generation and watermark of every peer whose export
+	// policy runs a named member, so its stale routes re-judge whole-chain. It
+	// is tagless: no direction and no peer.
+	EventFilterDefinitionChanged = "filter-definition-changed"
 )
+
+// FilterDefinitionChanged is the JSON payload of EventFilterDefinitionChanged:
+// {"refs":["<plugin>:<filter>", ...]}, each ref an export filter whose
+// definition changed. A ref naming no member any peer runs changes nothing.
+type FilterDefinitionChanged struct {
+	Refs []string `json:"refs"`
+}
 
 // Built-in BGP send message kinds. Under the unified bus message registry
 // (A-5), update and refresh are single bidirectional messages in the "bgp"

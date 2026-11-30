@@ -4,9 +4,10 @@ package rib
 
 import (
 	"errors"
+	"net/netip"
+
 	"github.com/ze-software/ze/internal/component/bgp/plugins/rib/storage"
 	"github.com/ze-software/ze/internal/core/bgp/ribevents"
-	"net/netip"
 )
 
 // sourceProgress reads the existing actor under its ordinary lock. Retained
@@ -90,23 +91,35 @@ func (r *RIBManager) failSourceProcessed(address netip.Addr, owner, connection u
 
 func (r *RIBManager) validEmptyReceived(event *Event) bool {
 	for _, fam := range event.RawNLRIFamilies() {
-		if len(event.GetRawNLRIBytes(fam)) > 0 || event.RawNLRI[fam] != "" {
+		if carriesRaw(event.RawNLRIBytes[fam], event.RawNLRI[fam]) {
 			return false
 		}
 	}
 	for _, fam := range event.RawWithdrawnFamilies() {
-		if len(event.GetRawWithdrawnBytes(fam)) > 0 || event.RawWithdrawn[fam] != "" {
+		if carriesRaw(event.RawWithdrawnBytes[fam], event.RawWithdrawn[fam]) {
 			return false
 		}
 	}
-	attrs := event.GetRawAttributesBytes()
-	if event.RawAttributes != "" && len(attrs) == 0 {
+	attrs, err := event.GetRawAttributesBytes()
+	// refuse-by-default: guards handleReceived -- an event whose attributes do not decode is not a valid empty UPDATE
+	if err != nil {
 		return false
 	}
 	entry, _, _, err := storage.ParseRouteEntry(attrs)
+	// refuse-by-default: guards handleReceived -- an event whose attributes do not parse is not a valid empty UPDATE
 	if err != nil {
 		return false
 	}
 	entry.Release()
 	return true
+}
+
+// carriesRaw reports whether one family of an event carries raw route bytes,
+// decoded or as hex: present bytes, decodable or not, are never an empty
+// UPDATE.
+func carriesRaw(raw []byte, rawHex string) bool {
+	if len(raw) > 0 {
+		return true
+	}
+	return rawHex != ""
 }

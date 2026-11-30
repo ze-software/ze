@@ -658,6 +658,25 @@ type forwardSourceInfo struct {
 	// receives them without the action. Only forwardUpdateValidated sets it,
 	// for the copy forwardValidationWire split those rules into.
 	flowSpecRedirectRefused bool
+	// heldReceipt is the sent receipt of the advertisement a refresh restates
+	// (replayForwardInput), zero for every other forward. Each item of such a
+	// forward is fenced on it (fenceHeld), so the write replaces or removes
+	// only the advertisement the destination still holds under that receipt.
+	heldReceipt uint64
+}
+
+// fenceHeld binds item to the held advertisement a refresh restates. The
+// Adj-RIB-Out then admits the write only where the destination's entry still
+// carries that receipt (adjOutExpected): a route replaced, withdrawn or
+// re-elected since the refresh was captured is left as it is. A forward that
+// restates nothing leaves item a forwarded write.
+func (srcInfo *forwardSourceInfo) fenceHeld(item *fwdItem) {
+	// refuse-by-default: guards forwardUpdateSection -- zero is every forward but a refresh, which keeps its forwarded authority
+	if srcInfo.heldReceipt == 0 {
+		return
+	}
+	item.authority = adjOutExpected
+	item.expectedMessage = srcInfo.heldReceipt
 }
 
 // forwardUpdateSection dispatches one received-next-hop section through every
@@ -691,6 +710,9 @@ func (a *reactorAPIAdapter) forwardUpdateSection(update *ReceivedUpdate, updateI
 	// SrcASN4 half of every destination's AS-path intent.
 	srcCtx := bgpctx.Registry.Get(sourceWire.SourceCtxID())
 	srcASN4 := srcCtx != nil && srcCtx.ASN4()
+	// The export input every destination's chain reads below, named before
+	// any chain runs or an item leaves for the worker (forwardPrePolicy).
+	prePolicy := newForwardPrePolicy(update, srcASN4)
 
 	var parseCache fwdParseCache
 	var dispatchedCount int
@@ -998,6 +1020,7 @@ func (a *reactorAPIAdapter) forwardUpdateSection(update *ReceivedUpdate, updateI
 			if srcInfo.recovery != nil {
 				retirement.authority = adjOutRecovery
 			}
+			srcInfo.fenceHeld(&retirement)
 			if err := prepareFwdPolicyRemovals(&retirement, update, update.WireUpdate, exportRemovals, facts); err != nil {
 				reportAtomicAggregateRetirementFailure(facts.addrStr, err)
 				result.fail(session, err)
@@ -1377,6 +1400,7 @@ func (a *reactorAPIAdapter) forwardUpdateSection(update *ReceivedUpdate, updateI
 
 			item := fwdItem{peer: peer, meta: update.Meta, sourcePeerStr: update.SourcePeerStr, sourceMessageID: sourceMessageID, peerBufIdx: modBufIdx, peerPoolRef: modPoolRef}
 			item.session, item.authority = session, adjOutForwarded
+			srcInfo.fenceHeld(&item)
 			item.receivedPeer, item.receivedGeneration = update.receivedPeer, update.receivedGeneration
 			item.sourcePolicyEpoch = update.SourcePolicyEpoch
 			item.sourceReceipt = update.SourceReceipt
@@ -1388,6 +1412,10 @@ func (a *reactorAPIAdapter) forwardUpdateSection(update *ReceivedUpdate, updateI
 			// applyFactsAIGP's cost refusal MUST reach the write receipt;
 			// ordinary policy and source withdrawals must not retain a route.
 			item.aigpCostWithheld = sectionAIGPCostWithheld
+			if !mods.IsWithdraw() {
+				// Only an announcement retains an export input.
+				item.prePolicy = prePolicy
+			}
 
 			extendedMessage := facts.extendedMsg
 			maxMsgSize := facts.maxMsgSize

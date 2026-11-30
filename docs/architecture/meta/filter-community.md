@@ -116,8 +116,18 @@ on a reload: verify parses, apply swaps all three under `mu`, rollback
 restores the previous value. A miss, the empty cache included, means "not
 agreed".
 
+Each apply and rollback after the boot install publishes through
+`filterapi.DefinitionPublisher` and tells the reactor, in one
+`bgp:filter-definition-changed`, which export members the swap changed
+(`changedCommunityExports`): `blackhole-agreement` when the agreements
+changed, and `egress` when the agreements, the community definitions or any
+peer's egress tag or strip list changed. An edit of only the ingress side
+tells nothing. When the reactor does not take the notice, the previous value is
+swapped back, the same members are told again, and the apply is refused
+(`docs/architecture/core-design.md`, "Policy Filter Chain").
+
 <!-- source: internal/component/bgp/plugins/filter_community/blackhole.go -- blackholeReadvertiseRefused, blackholeAgreements -->
-<!-- source: internal/component/bgp/plugins/filter_community/filter_community.go -- newCommunityConfigTx, installCommunityConfig, egressFilter -->
+<!-- source: internal/component/bgp/plugins/filter_community/filter_community.go -- newCommunityConfigTx, publishCommunityConfig, changedCommunityExports, egressFilter -->
 
 <!-- source: internal/component/bgp/plugins/filter_community/filter.go -- applyRelationTag, applyIngressFilter -->
 <!-- source: internal/component/bgp/plugins/filter_community/blackhole.go -- blackholePropagationGuard -->

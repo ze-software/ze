@@ -1,6 +1,7 @@
 package filter_modify
 
 import (
+	"github.com/ze-software/ze/internal/component/bgp/filterapi"
 	fmyang "github.com/ze-software/ze/internal/component/bgp/plugins/filter_modify/yang"
 	"github.com/ze-software/ze/internal/component/plugin/cli"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
@@ -33,6 +34,7 @@ func init() {
 		Dependencies: []string{configRootBGP, policy.PluginName},
 		YANG:         fmyang.ZeFilterModifyYANG,
 		FilterTypes:  []string{filterTypeName},
+		Sends:        filterapi.DefinitionSends(),
 		RunEngine:    runFilterModify,
 		// `ze config validate` and commit run this without starting the plugin:
 		// the same parser Stage 2 and reload verify execute (config_tx.go).

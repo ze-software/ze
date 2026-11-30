@@ -24,7 +24,7 @@ import (
 // Not parallel: instancesByName is package state.
 func TestConfigTxUnchangedSubtreeIsNoop(t *testing.T) {
 	t.Cleanup(func() { instancesByName.Store(nil) })
-	tx := newFamilyConfigTx()
+	tx := newFamilyConfigTx(acceptingNotifier())
 	if err := tx.Configure(withOtherPeer(t, familyFilterSection("A"), "first")); err != nil {
 		t.Fatalf("configure: %v", err)
 	}

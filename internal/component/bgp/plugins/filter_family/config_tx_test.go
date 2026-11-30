@@ -41,7 +41,7 @@ func installedInstances(t *testing.T) int {
 // Not parallel: instancesByName is package state.
 func TestConfigTxAppliesReloadedFamilyFilters(t *testing.T) {
 	t.Cleanup(func() { instancesByName.Store(nil) })
-	tx := newFamilyConfigTx()
+	tx := newFamilyConfigTx(acceptingNotifier())
 	if err := tx.Configure(familyFilterSection("A")); err != nil {
 		t.Fatalf("configure: %v", err)
 	}
@@ -82,7 +82,7 @@ func TestConfigTxAppliesReloadedFamilyFilters(t *testing.T) {
 // Not parallel: instancesByName is package state.
 func TestConfigTxRemovedFamilyFiltersUnconfigure(t *testing.T) {
 	t.Cleanup(func() { instancesByName.Store(nil) })
-	tx := newFamilyConfigTx()
+	tx := newFamilyConfigTx(acceptingNotifier())
 	if err := tx.Configure(familyFilterSection("A")); err != nil {
 		t.Fatalf("configure: %v", err)
 	}

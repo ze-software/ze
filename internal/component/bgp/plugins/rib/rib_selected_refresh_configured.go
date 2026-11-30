@@ -7,10 +7,8 @@ import (
 	"errors"
 	"fmt"
 	"net/netip"
-	"strconv"
 	"time"
 
-	bgptypes "github.com/ze-software/ze/internal/component/bgp/types"
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
@@ -78,12 +76,20 @@ func (r *RIBManager) replayConfiguredSent(ctx context.Context, input rpc.SelectR
 		rows, live := r.configuredRefreshFamilyLocked(peer, input, fam)
 		entry := rows[key]
 		var route *Route
+		inputReadable := true
 		if entry.configuredForSession(input.DestinationSession) {
 			route = reconstructRoute(entry, fam, key)
+			inputReadable = entry.stampReplayInput(route)
 		}
 		r.peerMu.RUnlock()
 		if !live {
 			return errors.New("configured refresh's captured destination has ended")
+		}
+		// A recorded input that cannot be read keeps the refresh open, as a
+		// route with no complete SENT receipt does: its sent view is not what
+		// export policy is owed.
+		if !inputReadable {
+			return fmt.Errorf("configured refresh route %s has a recorded export input that cannot be read", route.Prefix)
 		}
 		if route != nil {
 			if err := sendConfiguredRefreshRoute(ctx, input, route, send); err != nil {
@@ -128,8 +134,14 @@ func sendConfiguredRefreshRoute(ctx context.Context, input rpc.SelectRefreshInpu
 	output, err := send(work, rpc.UpdateRouteInput{
 		PeerSelector: input.Destination, DestinationOwner: input.PeerOwner, DestinationSession: input.DestinationSession,
 		DeadlineMS: deadline.UnixMilli(), Command: formatRouteCommand(route),
-		Meta: map[string]any{metaKeyReplay: true, bgptypes.SentOwnerMessageMeta: strconv.FormatUint(route.MsgID, 10)},
+		// A configured route carries no LLGR stale level on this rail.
+		Meta: replayRequestMeta(route, route.MsgID, 0),
 	})
+	// The bound tuple above is the captured destination's own: a selector from
+	// anywhere else could draw a retired-session refusal for a live Session.
+	if refusal := classifyRetiredSession(input.DestinationSession, output, err); refusal != nil {
+		return fmt.Errorf("replaying configured refresh route %s: %w", route.Prefix, refusal)
+	}
 	if err != nil {
 		return fmt.Errorf("replaying configured refresh route %s: %w", route.Prefix, err)
 	}

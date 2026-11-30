@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/ze-software/ze/internal/component/bgp/filterapi"
 	"github.com/ze-software/ze/internal/component/plugin"
 )
 
@@ -253,10 +254,21 @@ func peerSettingsSwapPlan(current, next *PeerSettings, s *Session) (settingsCopi
 	if !pluginKept {
 		changed = append(changed, "PluginCapabilities")
 	}
+	// Policies compare by what they decide, matching peerSettingsEqual
+	// (policiesEqual): a rebuilt chain holds new evaluator funcs, which the
+	// DeepEqual of the walk below never finds equal.
+	if !policiesEqual(c.ImportPolicy, n.ImportPolicy) {
+		changed = append(changed, "ImportPolicy")
+	}
+	if !policiesEqual(c.ExportPolicy, n.ExportPolicy) {
+		changed = append(changed, "ExportPolicy")
+	}
 	c.Capabilities, n.Capabilities = nil, nil
 	c.Bus, n.Bus = plugin.BusBlock{}, plugin.BusBlock{}
 	c.OwnBus, n.OwnBus = plugin.BusBlock{}, plugin.BusBlock{}
 	c.GroupBus, n.GroupBus = plugin.BusBlock{}, plugin.BusBlock{}
+	c.ImportPolicy, n.ImportPolicy = filterapi.Policy{}, filterapi.Policy{}
+	c.ExportPolicy, n.ExportPolicy = filterapi.Policy{}, filterapi.Policy{}
 
 	cv, nv := reflect.ValueOf(c), reflect.ValueOf(n)
 	structType := cv.Type()

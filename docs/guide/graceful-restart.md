@@ -568,6 +568,15 @@ error if any captured operation remains unresolved. It sends no initial
 readiness report for this same-session replay.
 <!-- source: internal/component/bgp/plugins/rib/rib_resend_excluding_owner.go -- capture, resend, resendExcludedSent -->
 
+A neighbor that sends ROUTE-REFRESH while a restarting peer's routes are
+retained gets those routes again, before and after they are marked stale (RFC
+2918 Section 4 re-advertises the whole Adj-RIB-Out). The same holds for `clear
+bgp rib out` and for a peer whose routes `request bgp rib retain-routes` keeps.
+Every request of these replays is bound to the neighbor's session, which is
+what lets the engine relay a route whose source session is down under the
+RIB's retained lease.
+<!-- source: internal/component/bgp/plugins/rib/rib_replay_destination.go -- replayDestination, sendReplay -->
+
 Adding NO_EXPORT to a received COMMUNITY preserves its Partial bit, along with
 the retained community values. The community rebuild uses an Extended Length
 header for both complete and partial attributes.

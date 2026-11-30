@@ -1928,6 +1928,49 @@ chain when sent. Raw condition filters remain unsupported and fail closed.
 This is the condition's operator contract, not an additional protocol rule.
 <!-- source: internal/component/bgp/reactor/peer_initial_sync.go -- defaultOriginateFilterAccepts, defaultRouteWire -->
 
+A replay of a held route (a ROUTE-REFRESH answer, `clear bgp rib out`, the
+configured phase of a selected refresh, a peer-up replay) passes the originate
+gate like any write of the announce rail, so the gate must be handed what it
+was handed the first time. RFC 2918 Section 4: "the BGP speaker shall
+re-advertise to that peer the Adj-RIB-Out of the <AFI, SAFI> carried in the
+message, based on its outbound route filtering policy." The replay request
+carries the export input the first send recorded beside the sent view
+(`pre-policy-*` metadata, `docs/architecture/api/process-protocol.md`), and
+when that input names the `announce` rail and the batch has no stale level the
+rail builds the UPDATE over the input, read in its recorded AS_PATH width and
+with the input's own NEXT_HOP for a legacy IPv4 unicast section. The chain then
+judges the original once: a prepend member yields the path of the first send
+rather than one more copy per refresh, and a changed policy is applied to the
+original, not to the previous policy's output.
+
+A replay whose input names the `forward` rail restates a received route. The
+originate gate never judged that route: its outbound policy is the forwarding
+transformation of its source, which is the AS_PATH intent, the reflection and
+route-server rules, the MED and LOCAL_PREF handling, `next-hop:auto` and the
+export chain. Such a replay therefore never reaches the announce rail. The
+reactor rebuilds the route in its received shape from the recorded input (the
+attribute block, the raw MP next-hop field or the legacy NEXT_HOP, the
+registered route metadata) and relays it through the stored-relay rail under
+the facts of the source session, so the destination is sent what the first
+send sent it. The engine finds that session from the stored owner and
+connection and applies the relay's own source checks; the request grants no
+write. Each write is fenced on the held sent receipt, so it replaces or removes
+only the advertisement the destination still holds, and a replay with missing
+or conflicting provenance writes nothing
+(`docs/architecture/api/process-protocol.md`, "Update-route command and
+admission results").
+
+Three replays are still built from the sent view on the announce rail: a route
+whose sent event recorded no input, a `forward` input replayed to a new session
+at peer-up, and a batch at a stale level, which the rail below owns.
+<!-- source: internal/component/bgp/reactor/replay_forward.go -- replaysForwardInput, replayForwardInput -->
+<!-- source: internal/component/bgp/reactor/reactor_api_relay.go -- relayRoutesToPeers -->
+<!-- test: internal/component/bgp/reactor/replay_forward_test.go TestRefreshForwardedRouteKeepsRailOrder, TestRefreshReceivedAttributeProvenance, TestRefreshForwardWithoutProvenanceWritesNothing -->
+<!-- source: internal/component/bgp/reactor/replay_input.go -- replaysExportInput, replayInputWire, replayInputNextHop -->
+<!-- source: internal/component/bgp/reactor/reactor_api_batch.go -- announceNLRIBatch, buildBatchAnnounceUpdate -->
+<!-- test: internal/component/bgp/reactor/refresh_prepend_double_test.go TestOrdinaryRefreshDoesNotDoublePrepend -->
+<!-- test: internal/component/bgp/reactor/replay_input_test.go TestAnnounceReplayBuildsFromExportInput, TestAnnounceReplayReadsInputAtItsRecordedWidth, TestAnnounceReplayRestatesInputNextHop -->
+
 Stale readvertisement runs only the destination's `readvertise` members, then
 uses the existing prefiltered writer for the resulting announce or withdrawal.
 The session does not rerun the full export chain. Direct and queued writes
@@ -1963,12 +2006,66 @@ no barrier can see it. The writer therefore compares the decision's stamp with t
 current generation when it takes the receipt, and a write of an older decision raises
 the watermark past its own receipt. The cost is precision: a current decision written
 just before an older decision's receipt is re-judged too. A current decision's own
-write raises nothing. A write no export chain judged carries no stamp, which reads as
-generation zero: it raises the watermark once the peer's generation is above zero, and
-at generation zero, before any change, it matches and raises nothing.
+write raises nothing. A managed write no export chain judged carries no stamp, which
+reads as generation zero: it raises the watermark once the peer's generation is above
+zero, and at generation zero, before any change, it matches and raises nothing. An
+explicit raw UPDATE (`Session.SendRawMessage`) holds no decision for a reload to
+supersede, because no export chain judged it, so the writer never compares it: an
+accountable one keeps its receipt, its Adj-RIB-Out ownership and its sent event, and
+leaves the watermark where the last change put it. Opaque raw bytes take no receipt
+and no ownership, so they reach no watermark either, and they keep their diagnostic
+admission and retire the session after their flush.
 Message ids are one global counter, so this needs no new field on the plugin
-protocol and a forked RIB changes nothing. A change inside an external plugin's own
-data is not a policy change here and stays invisible to the comparison.
+protocol and a forked RIB changes nothing.
+
+A change inside an external plugin's own data leaves the chain text, and so
+`SameDecisions`, unchanged, so only the plugin can say it happened. A filter
+plugin whose export definitions can change declares
+`{Message: "bgp:filter-definition-changed"}` in `Sends`, in its compiled
+`registry.Registration` and its Stage 1 `sdk.Registration` alike, and emits
+`bgp:filter-definition-changed` with `{"refs":["<plugin>:<filter>", ...]}` after
+it installed or restored a changed definition. The five in-tree senders with
+mutable export definitions are `bgp-filter-community`, `bgp-filter-family`,
+`bgp-filter-modify`, `bgp-filter-remove-private-as` and `bgp-role` (for
+`otc-egress` and `upstream-asn`); a third-party filter plugin uses the same
+declaration and emit. The event is tagless and its payload type is registered
+(`bgpevents.FilterDefinitionChanged`), so a payload that does not decode refuses
+the emit to its emitter. The reactor's engine subscriber
+(`onFilterDefinitionChanged`), installed before the listeners and peers start,
+runs synchronously inside the emit, before it returns: it raises
+`exportGeneration` and `exportPolicyFrom` once on each peer whose installed
+`ExportPolicy` runs any named member as an active external one
+(`Policy.NamesExternalFilter`: the active external text ref, or a library chain's
+own external member), so the emitter's Apply or rollback acknowledges only after
+the matching watermarks moved. Ordinary process observers have only queue
+admission at that point. An inactive ref, an unrelated or unknown ref and a ref
+with no plugin move nothing, and the notice schedules no RIB scan and sends no
+UPDATE: the stale routes re-judge whole-chain on their next pass.
+The subscriber never takes the reactor lock `r.mu`. The emit can arrive from the
+plugin's `config-apply` while a reload waits on `r.mu` as writer, behind a refresh
+that holds `r.mu` as reader across a session write that waits on the same plugin's
+`filter-update`; a subscriber queued on `r.mu` closes that cycle, and after
+`rpc.FilterUpdateTimeout` the member's `on-error` rejects an unrelated route. The
+design, which is being built, is a published peer list: an atomic pointer to an
+immutable slice of the peers, replaced, never changed in place, at every site that
+adds a peer to `r.peers` or removes one, while that site holds `r.mu` for writing. The
+subscriber loads the list and takes only each peer's own `p.mu`. A peer added after
+the load starts with its watermark raised to the next message id and has sent
+nothing, so it owes no raise; a peer removed after the load is raised to no effect.
+A test compares the published list with `r.peers` after every kind of mutation
+(Design decisions, 2026-11-30). Until the code lands, the subscriber copies the
+peers through `Reactor.Peers`, under `r.mu` held for reading.
+The in-tree senders publish through `filterapi.DefinitionPublisher`. Its first
+install, the Stage 2 boot delivery, tells nothing, since no peer was judged by a
+definition the plugin published. A refused notice puts the previous definitions
+back, tells the same refs again and refuses the apply, because a filter call may
+already have read the new ones. When that second notice fails too, the plugin
+answers its running config lost (`sdk.RunningConfigLost`), and the refs stay
+owed to the repair install the transaction makes next.
+<!-- source: internal/component/bgp/reactor/reactor_filter_events.go -- onFilterDefinitionChanged, noteFilterDefinitionsChanged -->
+<!-- source: internal/component/bgp/reactor/reactor.go -- Reactor.Peers, Reactor.peers -->
+<!-- source: internal/component/bgp/filterapi/definition_notice.go -- DefinitionPublisher.Publish -->
+<!-- source: internal/component/bgp/filterapi/policy.go -- Policy.NamesExternalFilter -->
 
 The engine holds nothing of its own for what a filter owes a route. When an export
 chain rewrites a body, the members that declare `judges-final` run once more over it
@@ -1992,7 +2089,8 @@ before any export chain runs.
 <!-- source: internal/component/bgp/reactor/filter_library.go -- runFinalJudges -->
 <!-- source: internal/component/bgp/plugins/gr/gr_filter.go -- evaluateLLGREgress, lostLLGRStale -->
 <!-- source: internal/component/bgp/filterapi/policy.go -- Policy.SameDecisions -->
-<!-- source: internal/component/bgp/reactor/session_write.go -- writeUpdatePreFiltered, writeUpdateGated -->
+<!-- source: internal/component/bgp/reactor/session_write.go -- writeUpdatePreFiltered, writeUpdateGated, writeUpdateBody -->
+<!-- test: internal/component/bgp/reactor/session_write_prepolicy_test.go TestRawWriteDoesNotRaiseExportWatermark -->
 
 
 Reload compares and replaces whole policies. An export-final change publishes
@@ -3864,8 +3962,16 @@ Full protocol: `config/transaction-protocol.md`. Per-plugin wiring: `spec-config
 <!-- source: internal/component/bgp/reactor/peer_settings_apply.go -- peerSettingsSwapPlan, hotSwappableSettings, applyHotSwappableSettings -->
 
 A reload diffs each configured peer against the running one and takes one of three
-branches. `peerSettingsEqual` (`reactor_api.go`) compares the whole `PeerSettings`
-struct, so a field nobody classified still counts as a change.
+branches. `peerSettingsEqual` (`reactor_api.go`) compares every field of
+`PeerSettings`, so a field nobody classified still counts as a change. The two
+policy fields, `ImportPolicy` and `ExportPolicy`, compare by what they decide
+(`Policy.SameDecisions`) and by their implied entries (`Policy.Implied()`), never
+structurally: a reload rebuilds every chain, and a rebuilt chain holds new
+evaluator funcs, which `reflect.DeepEqual` never finds equal, and a refused
+counter live traffic moves. `peerSettingsSwapPlan` names a policy field as a
+restart reason by the same comparison (`policiesEqual`). The existing
+classification below holds for every field.
+<!-- source: internal/component/bgp/reactor/reactor_api.go -- peerSettingsEqual, policiesEqual -->
 
 | Branch | Condition | Effect on the session |
 |--------|-----------|----------------------|
@@ -4369,7 +4475,9 @@ AC-11).
 | Every automatic filter-chain member Ze inserts — both built-in BGP engine steps (`next-hop:auto` at the export tail, `loop-detection` at the import head) and plugin-declared `FilterInsertions` — is published through one queryable implied-filter seam carrying direction, position, reference and `implied-by` reason so `\| implied` displays every extra chain member alongside the operator's written filter list. In Thomas's words (2026-11-23): "Can you make sure that \| implied show the extra chain members when it displays the filter ?". | Hiding built-in auto-inserted filter members (`next-hop:auto`, `loop-detection`) from `\| implied`, or hardcoding their names inside `\| implied` instead of reading them from the shared implied-filter seam. | ee8d115eb6, plan/release/fixes/spec-bus-2-implied-display-and-grant-refusals.md | 2026-11-23 |
 | Ze always starts. The configuration of one service never makes `ze start` exit or refuse to start: a service whose configuration cannot be served is not started, ze runs with its other services, and the service is reported with its fix by an error line in the log under a doctor code and by `ze doctor` under the same code. Examples are a web certificate name that does not resolve, a looking-glass `server` entry with no certificate to present, and a looking-glass address list that does not parse. Where a service has several endpoints, only the endpoint that cannot be served stays down and the others serve. A reload whose config cannot be served stays refused as a whole, and the running services keep what they serve. In Thomas's words (voice-transcribed): "we should never not start ze as if we can not bring networking we can not fix things like web cert and the like so the only good answer is to disable the service badly configured and not start it"; asked about a reload, "reload stay refused"; asked "Should only that endpoint stay down while the others serve", "yes". The reason is that a daemon that does not start brings up no networking, so the operator cannot reach the box to correct it. | Exiting or refusing to start over the configuration of one service. Starting such a service on an approximation of its configuration, such as a self-signed certificate in place of a named one or plain HTTP in place of TLS. Taking down the endpoints of a service that can be served because one endpoint cannot. A service left unstarted with no log line under a doctor code and no `ze doctor` finding. Accepting a reload whose config cannot be served. | plan/records/ruling-ze-always-starts.md | 2026-11-26 |
 | The rule of 2026-11-23 above, that a configuration which holds a feature that programs only the Linux kernel while the interfaces run on VPP "is refused at daemon start", is superseded for the start: ze starts, that feature stays off, and `ze doctor` reports the mismatch with its fix. A commit, a reload and `ze config validate` still refuse such a configuration, by the same verdict as before. Thomas was asked whether the rule that ze always starts replaces the refusal at start, "(a) yes, ze starts, that feature stays off and ze doctor reports the mismatch, while commit and reload still refuse it; (b) no", and answered "2a" (voice-transcribed). The reason is the one of the row above: a daemon that does not start brings up no networking, so the operator cannot reach the box to correct the mismatch. | Refusing or ending the daemon start over such a mismatch. Programming the mismatched feature at start, on either data plane. A start that leaves the feature off with no `ze doctor` finding that names the mismatch and its fix. Accepting such a configuration at commit, at reload or in `ze config validate`. | plan/records/ruling-ze-always-starts.md | 2026-11-26 |
+| The two rows of 2026-11-26 above hold for the additional services only. The essential services, which are the interfaces, the firewall, the FIB, the RIB, the IGPs (OSPF, IS-IS), BGP, static routes and every BGP filter, hold the boot: when one fails at boot, ze does not start in service. The firewall therefore registers no service block, its refusal of its configuration at Stage 2 fails the start, and a data-plane mismatch whose start-time exclusion would leave it out, or prune a node under its roots, refuses the start with the commit verdict (`registry.Registration.HoldsBoot`). In Thomas's words (voice-transcribed): "What would happen to a router where the firewall plugin do not start - hacked! ... interface and firewall must always run. The routing also. Every other service could be missing and it would not prevent the engineer to fix it"; asked which services "the routing" covers, "FIB, RIB, IGP and BGP"; asked about static routes and the BGP filters, "static routes: yes - RPKI: no, BGP filtering: yes". Which plugin holds the boot by default, and how the operator changes it, is the `mandatory` section of the row below. | Starting ze in service with an essential service left out, or with part of its configuration pruned, because that configuration failed at boot. A service block, or a start-time exclusion, that drops the firewall's configuration. | plan/records/ruling-essential-services-hold-boot.md | 2026-11-29 |
 | When a plugin whose `mandatory` value is `yes` fails at boot, ze keeps only the management plane running: `sysctl`, `interface`, `iface-dhcp` when the config takes an address by DHCP, and `firewall`, each known by a management-plane declaration in its own registration, while the CLI and the SSH server are the hub's own. The plugins the boot had already started that are not management-plane plugins are stopped, no further plugin is started, ze does not enter service, and the failure is logged and reported by `ze show doctor` with its fixes; a commit of the corrected config brings ze into service without a restart, wherever a commit can apply the correction (an external plugin's schema is joined only at start, so its failure needs a restart). ze exits 1 only when one of the management-plane plugins itself fails, since the management plane cannot then be served as written. Thomas was asked what "does not start in service" means when a mandatory plugin fails at boot, exit 1 or run with the management plane only, and answered (voice-transcribed): "if we can bring the management and its firewall: do". The reason is the one of the 2026-11-26 row: with the management plane and its firewall up, the engineer reaches the box over SSH, filtered as the config writes, and corrects it. | Exiting at boot because a `yes` plugin outside the management plane failed. Leaving a started non-management plugin running, or starting one, while a `yes` plugin's boot failure stands. Running on after a `yes` management-plane plugin failed at boot. A central list naming the management-plane plugins. Entering service while a `yes` plugin's boot failure stands. | 081d7ffaab | 2026-11-30 |
+| The reactor's subscriber of `bgp:filter-definition-changed` (`Reactor.onFilterDefinitionChanged`) reaches the peers without the reactor lock `r.mu`. The reactor publishes a read-only peer list, an atomic pointer to an immutable slice of its peers, which every site that adds a peer to `r.peers` or removes one replaces while it holds `r.mu` for writing. The subscriber loads that list and takes only each peer's own `p.mu`. A peer added after the load is safe: it starts with its watermark raised to the next message id and has sent nothing. A test checks that the published list always equals `r.peers`. Thomas was asked "How should the reactor reach its peers without its lock?", with (A) this published list, (B) the three writers that hold `r.mu` across a session write (`sendRouteRefreshContext`, `SoftClearPeer`, `announceEOR` without the forward pool) releasing it before they write, and (C) a change to the SDK's emit, and answered "A" (voice-transcribed). The reason is a deadlock: a refresh holds `r.mu` as reader while its write waits on a forked filter plugin's `filter-update`, a reload queues on `r.mu` as writer, the same commit's `config-apply` in that plugin emits the notice, and a subscriber that waits on `r.mu` stays behind the writer until `rpc.FilterUpdateTimeout` expires and the member's `on-error` rejects an unrelated route. | Taking `r.mu`, for reading or writing, anywhere on the subscriber's path, `Reactor.Peers` included. A site that adds a peer to `r.peers` or removes one without replacing the published list under the same `r.mu` hold. Changing a published slice in place. Breaking the cycle instead by releasing `r.mu` in the writers that hold it across a session write, or by changing the SDK's emit. | plan/records/ruling-filter-definition-subscriber-peer-list.md | 2026-11-30 |
 
 ---
 

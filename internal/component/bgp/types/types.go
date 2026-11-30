@@ -11,6 +11,7 @@ package types
 import (
 	"net/netip"
 
+	"github.com/ze-software/ze/internal/component/bgp/wireu"
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/core/bgp/attribute"
 	"github.com/ze-software/ze/internal/core/bgp/nlri"
@@ -262,6 +263,31 @@ type UpdateTextResult struct {
 // JSON number decoding cannot round a uint64 message identifier.
 const SentOwnerMessageMeta = "sent-owner-message"
 
+// The export input of a replayed advertisement, carried beside the sent block
+// the replay command restates (docs/architecture/api/process-protocol.md,
+// "Update-route command and admission results"). bgp-rib sends them on a
+// replay of a held route whose sent event recorded an input; the engine
+// refuses a partial or malformed set and a set on a command that is not a
+// replay under a sent receipt. They choose the bytes export policy reads and
+// confer no write authority.
+const (
+	// PrePolicyRailMeta is the producer that judged the first send, the string
+	// wireu.PrePolicyRail.String answers ("announce" or "forward").
+	PrePolicyRailMeta = "pre-policy-rail"
+	// PrePolicyASN4Meta is the input's AS_PATH width, a bool, false included.
+	PrePolicyASN4Meta = "pre-policy-asn4"
+	// PrePolicyAttributesMeta is the hex of the input path attributes,
+	// MP_REACH_NLRI and MP_UNREACH_NLRI excluded. A replay always carries it:
+	// the empty string is an empty input block.
+	PrePolicyAttributesMeta = "pre-policy-attributes"
+	// PrePolicyMPNextHopMeta is the hex of the input MP_REACH_NLRI's AFI,
+	// SAFI, next-hop length and next-hop octets. Absent for a legacy section.
+	PrePolicyMPNextHopMeta = "pre-policy-mp-next-hop"
+	// PrePolicyMetaMeta is the object of registered policy metadata the first
+	// send's export policy read. Absent when the route carried none.
+	PrePolicyMetaMeta = "pre-policy-meta"
+)
+
 // ReplayEORMeta marks an `update text ... eor` as the End-of-RIB closing a
 // plugin's replay of the initial routing update (the route server's and the
 // route reflector's). The value is the bool true. The engine then treats the
@@ -291,6 +317,50 @@ const (
 	SourceOwnerMeta          = "source-owner"
 	SourceLocalMeta          = "source-local"
 )
+
+// A replay of a held received route names the received revision it restates,
+// beside the export input (pre-policy-*). The engine checks every member
+// against the source session it issued, so none of them grants a write
+// (docs/architecture/api/process-protocol.md, "Update-route command and
+// admission results"). The source owner and connection travel under
+// SourceOwnerMeta and SourceConnectionMeta, as they do on the sent event.
+const (
+	ReplaySourcePeerMeta    = "source-peer"
+	ReplaySourceMessageMeta = "source-message-id"
+	ReplaySourcePathMeta    = "source-path-id"
+)
+
+// ReplaySource is the received revision a forward-rail replay restates: the
+// source peer and its stable owner, the physical connection the route was
+// received on, the received message, and the RFC 7911 Path Identifier the
+// source used when AddPath is true. The zero value names no source.
+//
+// It is provenance the engine verifies, never authority: the engine resolves
+// the source session it issued for Owner and ConnectionID and refuses the
+// replay when it holds none or when Peer disagrees with it.
+type ReplaySource struct {
+	Peer         string
+	Owner        uint64
+	ConnectionID uint64
+	Message      uint64
+	Path         uint32
+	AddPath      bool
+}
+
+// Named reports whether the source carries every member a replay needs. Path
+// and AddPath are not among them: a source without ADD-PATH has neither.
+func (s ReplaySource) Named() bool {
+	if s.Peer == "" {
+		return false
+	}
+	if s.Owner == 0 {
+		return false
+	}
+	if s.ConnectionID == 0 {
+		return false
+	}
+	return s.Message != 0
+}
 
 // RecoveryWriteMeta marks the sent event of a recovery write: a survivor that
 // bgp-rib's own recovery lookup elected. bgp-rib's sent projection checks such
@@ -327,9 +397,27 @@ type NLRIBatch struct {
 	// message that contains the MP_UNREACH_NLRI is not required to carry any
 	// other path attributes", so a caller that names none is sent a bare
 	// MP_UNREACH_NLRI and a caller that names some is sent them.
-	Attrs               *attribute.Builder        // Attribute builder (for new routes)
-	Wire                *attribute.AttributesWire // Wire passthrough (for forwarding)
-	RecoverySourceOwner uint64                    // original configured Peer; address is metadata
+	Attrs *attribute.Builder        // Attribute builder (for new routes)
+	Wire  *attribute.AttributesWire // Wire passthrough (for forwarding)
+	// PrePolicy is the export input of the held advertisement a replay
+	// restates, decoded from the pre-policy-* request metadata. The zero value
+	// records no input. A recorded one always holds its bytes: AttributesDistinct
+	// is true and Attributes is non-nil, empty for an empty input block. Wire
+	// stays the sent view. RFC 2918 Section 4: "the BGP speaker shall
+	// re-advertise to that peer the Adj-RIB-Out of the <AFI, SAFI> carried in
+	// the message, based on its outbound route filtering policy", so the rail
+	// that runs the whole export chain reads PrePolicy, never its own output.
+	PrePolicy wireu.PrePolicyInput
+	// PrePolicyMeta is the registered policy metadata the first send's export
+	// policy read (pre-policy-meta), nil when the route carried none. A JSON
+	// transport delivers an octet as float64.
+	PrePolicyMeta map[string]any
+	// ReplaySource names the received revision a forward-rail replay restates
+	// (PrePolicy.Rail is wireu.PrePolicyRailForward). The zero value on such a
+	// replay withholds it: the engine relays a received route only under the
+	// source session it can verify.
+	ReplaySource        ReplaySource
+	RecoverySourceOwner uint64 // original configured Peer; address is metadata
 	// RecoveryGeneration is the forward generation (reactor Peer.forwardGeneration)
 	// of the source session whose end the departure answers, as the peer-down
 	// event carried it (session-generation). The writer owes only keys the

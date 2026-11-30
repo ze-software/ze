@@ -559,6 +559,9 @@ func ownOverflowBodies(item *fwdItem) {
 		ownOverflowBodies(&child)
 		removal.rawBodies, removal.updates = child.rawBodies, child.updates
 	}
+	// The export input borrows the same read buffer the valve recycles, and
+	// the sent event of this item reads it after the wait.
+	item.prePolicy.own()
 	total := 0
 	for _, b := range item.rawBodies {
 		total += len(b)

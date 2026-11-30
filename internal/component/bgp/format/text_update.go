@@ -864,7 +864,9 @@ func appendFullFromResult(buf []byte, peer *plugin.PeerInfo, msg bgptypes.RawMes
 	}
 	buf = append(buf, `"update":"`...)
 	buf = hex.AppendEncode(buf, msg.RawBytes)
-	buf = append(buf, '"', '}') // close "update" hex then close "raw"
+	buf = append(buf, '"')
+	buf = appendPrePolicyJSON(buf, msg.PrePolicy)
+	buf = append(buf, '}') // close "raw"
 
 	// Inject route metadata if present (sideband, not in wire bytes). A sent
 	// event carries the forward provenance and ReceivedUpdate.Meta; a received
@@ -992,6 +994,34 @@ func appendRouteMetaValue(buf []byte, v any) ([]byte, bool) {
 		return buf, false
 	}
 	return append(buf, encoded...), true
+}
+
+// appendPrePolicyJSON writes the export input of a sent announcement as members
+// of the open "raw" object, each preceded by a comma: "pre-policy-rail" and
+// "pre-policy-asn4" whenever an input was recorded, "pre-policy-attributes"
+// only when the input attributes (MP excluded) differ from "attributes" (an
+// empty string is an empty input block, absence is the sent block), and
+// "pre-policy-mp-next-hop" only for an input with MP_REACH_NLRI. An input that
+// was not recorded writes nothing.
+func appendPrePolicyJSON(buf []byte, input wireu.PrePolicyInput) []byte {
+	if !input.Recorded() {
+		return buf
+	}
+	buf = append(buf, `,"pre-policy-rail":"`...)
+	buf = append(buf, input.Rail.String()...)
+	buf = append(buf, `","pre-policy-asn4":`...)
+	buf = strconv.AppendBool(buf, input.ASN4)
+	if input.AttributesDistinct {
+		buf = append(buf, `,"pre-policy-attributes":"`...)
+		buf = hex.AppendEncode(buf, input.Attributes)
+		buf = append(buf, '"')
+	}
+	if input.MPNextHop != nil {
+		buf = append(buf, `,"pre-policy-mp-next-hop":"`...)
+		buf = hex.AppendEncode(buf, input.MPNextHop)
+		buf = append(buf, '"')
+	}
+	return buf
 }
 
 // appendRawSectionsJSON writes the "raw" object contents directly from
