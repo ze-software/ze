@@ -2,7 +2,7 @@
 
 | Field | Value |
 |-------|-------|
-| Status | ready |
+| Status | in-progress |
 | Scope | protocol |
 | Priority | P2 |
 | Subsystem | bgp |
@@ -606,6 +606,21 @@ it served only to keep the capture open. A first process exit would therefore
 cut short even this release control. An actual frame before the historical
 comparison finishes must still be accounted for. The release run does not
 by itself determine how to delimit a Ze omission across a respawn.
+
+With the repaired writer, both original reactor duplicate tests passed. The
+acknowledged 4.2 diagnostic completed all seven commands in one helper. Its
+capture contained IPv4 FlowSpec End-of-RIB, A, B, withdrawal of A and A again.
+The comparison completed its full observation interval with those five frames.
+
+The unchanged historical helper exposed a second issue. With the API version
+unset, the migration used Ze's default exit cleanup. Ze withdrew B while two
+expected frames for A were still owed. The helper contains no withdrawal of B.
+Running migration with the existing API-4 pin produced `on-exit keep`. With
+the original configuration and helper, all five expected Ze frames then
+matched. Six executions of the helper produced another ten withdrawals and
+ten announcements of A during the omission interval. The mock rejected those
+twenty extra frames. The extended 4.2.25 release capture also contained later
+withdrawals and announcements of A. The authentic case remains open.
 
 1. Initial unit regression: an excused frame 1 and a mutated frame 5 returned SKIP on the original runner
 2. The allowance names its frames; the mock continues past an excused one
