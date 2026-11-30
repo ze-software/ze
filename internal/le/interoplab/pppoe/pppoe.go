@@ -210,7 +210,9 @@ func imageBuilds(root string) []interoplab.ImageBuild {
 // plannedImages answers this suite's own images and every other registered
 // image a planned peer names, such as FreeRADIUS for
 // pppoe-accounting-freeradius, so a run pulls only what its scenarios start.
-// A peer image nobody registered is refused before any container runs.
+// A peer image nobody registered is refused before any container runs. A
+// foreign image several planned scenarios name is resolved once, in the order
+// the plans first name it.
 func plannedImages(root string, plans []interoplab.ScenarioPlan) ([]interoplab.ImageBuild, error) {
 	builds := imageBuilds(root)
 	var foreign []string
@@ -218,6 +220,9 @@ func plannedImages(root string, plans []interoplab.ScenarioPlan) ([]interoplab.I
 		for peerIndex := range plans[index].Peers {
 			peer := &plans[index].Peers[peerIndex]
 			if slices.ContainsFunc(builds, func(build interoplab.ImageBuild) bool { return build.Name == peer.Image }) {
+				continue
+			}
+			if slices.Contains(foreign, peer.Image) {
 				continue
 			}
 			foreign = append(foreign, peer.Image)

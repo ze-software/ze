@@ -639,6 +639,34 @@ func TestScenarioPlansPreserveImagesConfigsAndArguments(t *testing.T) {
 	}
 }
 
+func TestPlannedImagesNamesAForeignImageOnce(t *testing.T) {
+	// VALIDATES: two planned scenarios whose peers both name the FreeRADIUS
+	// image plan it once, after the suite's own images in their order.
+	// PREVENTS: a run that resolves, pulls or builds one foreign image twice
+	// because each scenario that starts it appended it again.
+	root := t.TempDir()
+	plans := []interoplab.ScenarioPlan{
+		{Peers: []interoplab.PeerConfig{{Image: zeImageTag}, {Image: interoplab.FreeRADIUSImageName}}},
+		{Peers: []interoplab.PeerConfig{{Image: interoplab.FreeRADIUSImageName}, {Image: clientImageTag}}},
+	}
+	images, err := plannedImages(root, plans)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var want []string
+	for _, build := range imageBuilds(root) {
+		want = append(want, build.Name)
+	}
+	want = append(want, interoplab.FreeRADIUSImageName)
+	got := make([]string, 0, len(images))
+	for _, build := range images {
+		got = append(got, build.Name)
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("planned images = %v, want %v", got, want)
+	}
+}
+
 func TestPPPDFailureStagePreservesEveryDiagnosticBranch(t *testing.T) {
 	// VALIDATES: Every reviewed diagnostic branch remains callable natively.
 	// PREVENTS: Collapsing discovery, LCP, auth, and IPCP failures into one timeout.

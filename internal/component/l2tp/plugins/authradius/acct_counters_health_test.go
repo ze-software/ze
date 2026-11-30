@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -236,7 +237,10 @@ func TestAccountingFindingNamesPPPoESession(t *testing.T) {
 	useCounterSource(t, subscriber.AccessPPPoE, fixedCounterSource(unit, &pppoeBinds))
 	useCounterSource(t, subscriber.AccessL2TP, fixedCounterSource(unit, &l2tpBinds))
 	acct := newDeadServerAcct(t)
-	t.Cleanup(acct.Stop)
+	// The test stops the accountant itself before it reads the findings; the
+	// cleanup stops it only when a fatal assertion ended the test first.
+	stopAcct := sync.OnceFunc(acct.Stop)
+	t.Cleanup(stopAcct)
 
 	pppoeSess := pppoeAcctSession(3, "eth3", 7, "pppoe-findings")
 	l2tpSess := l2tpAcctSession("l2tp-0f0e0d0c0b0a09080706050403020100", 8, 9, "l2tp-findings")
@@ -251,7 +255,7 @@ func TestAccountingFindingNamesPPPoESession(t *testing.T) {
 	l2tpID := issuedAcctSessionID(t, acct, l2tpSess.ID)
 	// Stop returns once every task has sent its Stop, so each record no
 	// server acknowledged has logged its line and raised its finding.
-	acct.Stop()
+	stopAcct()
 
 	wantAcctFinding(t, codeRADIUSAccountingCounters, "pppoe:eth3-7 "+pppoeID)
 	wantAcctFinding(t, codeRADIUSAccountingUnacknowledged, "pppoe:eth3-7 "+pppoeID)
