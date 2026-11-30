@@ -13,6 +13,11 @@ import (
 	"github.com/ze-software/ze/internal/le/interoplab"
 )
 
+const (
+	bgpIPv4CaptureFilter = "ip and tcp port 179"
+	tcpdumpInterruptFlag = "-INT"
+)
+
 // packetCapture names files inside one fresh, lab-owned Ze container. GNU
 // timeout owns and reaps tcpdump; callers MUST await joined completion before
 // making any absence claim. Prestart users MUST activate it before exec Ze.

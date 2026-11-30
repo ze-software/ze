@@ -29,7 +29,7 @@ const (
 	refreshRepeatSettled = "/tmp/bgp-refresh-settled"
 )
 
-var refreshCapture = packetCapture{base: "/tmp/bgp-refresh", filter: "ip and tcp port 179", seconds: 180, packets: delayOpenPacketLimit}
+var refreshCapture = packetCapture{base: "/tmp/bgp-refresh", filter: bgpIPv4CaptureFilter, seconds: 180, packets: delayOpenPacketLimit}
 
 // runRefreshOrigins runs inside the authenticated plugin. Origin intake waits for
 // the deciding RIB's destination writer before returning the selected admission.
@@ -199,7 +199,7 @@ func checkRouteRefreshFRR(ctx context.Context, check *interoplab.CheckContext) e
 	// Observe the response before stopping tcpdump. Only the joined capture
 	// below can establish the absence of an ordinary duplicate or withdrawal.
 	_, _, probeErr := interoplab.Wait(ctx, interoplab.WaitOptions{Timeout: 20 * time.Second, Interval: 500 * time.Millisecond, Description: "FRR refresh response captured"}, readHistory, func(connection *delayOpenConnection) bool { return connection != nil })
-	if _, err := check.Lab.Exec(ctx, "ze", []string{"pkill", "-INT", "-x", cmdTcpdump}, nil); err != nil {
+	if _, err := check.Lab.Exec(ctx, "ze", []string{"pkill", tcpdumpInterruptFlag, "-x", cmdTcpdump}, nil); err != nil {
 		return errors.Join(probeErr, err)
 	}
 	if err := refreshCapture.waitCompleted(ctx, check.Lab, "ze", "0", 5*time.Second); err != nil {
@@ -298,7 +298,7 @@ func requireRefreshExchange(ze, frr []delayOpenMessage) error {
 				return err
 			}
 			if !frame.First.After(request.Complete) {
-				return errors.New("Ze marker precedes completed FRR request")
+				return errors.New("refresh marker from Ze precedes the completed FRR request")
 			}
 			switch kind {
 			case message.RouteRefreshBoRR:
@@ -390,9 +390,13 @@ func refreshTargets(update *message.Update, addPath bool) (int, error) {
 			if err != nil {
 				return err
 			}
-			if route.(*nlri.INET).Prefix() == target {
+			inet, ok := route.(*nlri.INET)
+			if !ok {
+				return fmt.Errorf("parsed IPv4 unicast NLRI has unexpected type %T", route)
+			}
+			if inet.Prefix() == target {
 				if withdraw {
-					return errors.New("Ze sent a withdrawal for the refresh target")
+					return errors.New("received a withdrawal from Ze for the refresh target")
 				}
 				total++
 			}

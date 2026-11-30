@@ -86,7 +86,9 @@ func (s *Server) missingParticipantScope(g *DeliveryGraph, name string) bool {
 	if !cfg.Participants[plugin.EndpointPath(name)].Block.IsEmpty() {
 		return true
 	}
-	for _, ep := range s.collectBusEndpointInputs(g.namespace, cfg) {
+	endpoints := s.collectBusEndpointInputs(g.namespace, cfg)
+	for i := range endpoints {
+		ep := &endpoints[i]
 		if ep.EndpointName == name {
 			return len(ep.Sends) != 0 || len(ep.Receives) != 0 || !ep.OwnBlock.IsEmpty() ||
 				!cfg.Participants[ep.Path].Block.IsEmpty()

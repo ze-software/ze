@@ -110,7 +110,7 @@ func newParticipantFilterStartup(t *testing.T, deny, direct bool) *participantFi
 		return nil
 	})
 	go func() { _ = api.Run(ctx, &sdk.Registration{Sends: sends}) }()
-	sink := &participantFilterStartupSink{recordingSink: recordingSink{pc: conn}, server: s, proc: proc, bridge: bridge}
+	sink := &participantFilterStartupSink{pc: conn, server: s, proc: proc, bridge: bridge}
 	require.NoError(t, runStartupHandshake(ctx, sink))
 	proc.SetStage(plugin.StageRunning)
 	if !direct {

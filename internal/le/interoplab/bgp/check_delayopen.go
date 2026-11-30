@@ -211,7 +211,7 @@ func checkDelayOpenFRR(ctx context.Context, check *interoplab.CheckContext) (res
 // scenario assertion fails. timeout bounds the detached process if its caller
 // disappears; packet and snapshot limits bound the file independently.
 func startDelayOpenCapture(ctx context.Context, lab interoplab.CheckerLab) error {
-	capture := packetCapture{base: delayOpenCaptureBase, filter: "ip and tcp port 179", seconds: 120, packets: delayOpenPacketLimit}
+	capture := packetCapture{base: delayOpenCaptureBase, filter: bgpIPv4CaptureFilter, seconds: 120, packets: delayOpenPacketLimit}
 	script, err := capture.command()
 	if err != nil {
 		return err
@@ -225,7 +225,7 @@ func startDelayOpenCapture(ctx context.Context, lab interoplab.CheckerLab) error
 // stopDelayOpenCapture MUST complete before reading wire.pcap; a log without
 // the final captured/drop counters cannot support any negative timing claim.
 func stopDelayOpenCapture(ctx context.Context, lab interoplab.CheckerLab) error {
-	signal, err := lab.Exec(ctx, "ze", []string{"pkill", "-INT", "-x", cmdTcpdump}, nil)
+	signal, err := lab.Exec(ctx, "ze", []string{"pkill", tcpdumpInterruptFlag, "-x", cmdTcpdump}, nil)
 	if err != nil {
 		return err
 	}

@@ -11,7 +11,7 @@ import (
 	"github.com/ze-software/ze/internal/le/interoplab"
 )
 
-var gobgpReloadCapture = packetCapture{base: "/tmp/gobgp-reload", filter: "ip and tcp port 179", seconds: 600, packets: 4096}
+var gobgpReloadCapture = packetCapture{base: "/tmp/gobgp-reload", filter: bgpIPv4CaptureFilter, seconds: 600, packets: 4096}
 
 // prepareGoBGPReloadPeers changes only the two successor topologies. The caller
 // MUST retain tini as the signal-forwarding parent; the checker MUST complete
