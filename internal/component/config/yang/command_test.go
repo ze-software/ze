@@ -29,6 +29,41 @@ func loadCmdModule(t *testing.T, loader *Loader, path string) {
 	require.NoError(t, err, "loading %s", path)
 }
 
+// Each consumer gets its own command tree, while its dispatch and help indexes
+// describe the same aliases and typed arguments as that tree.
+func TestBuildCommandMetadata(t *testing.T) {
+	loader := NewLoader()
+	require.NoError(t, loader.LoadEmbedded())
+	require.NoError(t, loader.AddModuleFromText("metadata-cmd.yang", `module metadata-cmd {
+ namespace "urn:test:metadata"; prefix meta;
+ import ze-extensions { prefix ze; }
+ container show {
+  config false;
+  container zebra { config false; ze:command "meta:lookup"; }
+  container antelope {
+   config false; ze:command "meta:lookup"; ze:help "Lookup"; description "Explain lookup.";
+   leaf count { type uint16; }
+  }
+ }
+}`))
+	schema, err := loader.Resolve()
+	require.NoError(t, err)
+	m := BuildCommandMetadata(schema)
+	require.ElementsMatch(t, []string{"show antelope", "show zebra"}, m.WireToPaths["meta:lookup"])
+	require.Equal(t, "show antelope", m.WireToPath["meta:lookup"])
+	require.Equal(t, "Lookup", m.Descriptions["show antelope"])
+	require.Equal(t, "Explain lookup.", m.Help["show antelope"])
+	require.NotContains(t, m.Help, "show zebra")
+	defs := m.ArgDefs["show antelope"]
+	require.Len(t, defs, 1)
+	require.Equal(t, "count", defs[0].Name())
+	require.Equal(t, "uint16", defs[0].TypeName())
+
+	delete(m.Tree.Children["show"].Children, "antelope")
+	other := BuildCommandMetadata(schema)
+	require.Contains(t, other.Tree.Children["show"].Children, "antelope")
+}
+
 // TestCommandExtension verifies ze:command extension is parsed from YANG with its WireMethod argument.
 //
 // VALIDATES: goyang parses ze:command with handler argument on config false containers.

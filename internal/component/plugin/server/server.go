@@ -416,26 +416,21 @@ func NewServer(config *ServerConfig, reactor plugin.ReactorLifecycle) (*Server, 
 	if err != nil {
 		return nil, fmt.Errorf("YANG command tree: %w", err)
 	}
-	wireToPaths := yang.WireMethodToPaths(schema)
-	wireToPath := yang.WireMethodToPath(schema)
-	pathToDesc := yang.PathToDescription(schema)
-	pathToHelp := yang.PathToHelp(schema)
+	commands := yang.BuildCommandMetadata(schema)
 	// A plugin's commands are listed with these same texts when it registers
 	// them (registerProcessCommands): the set is kept, so they cannot go stale.
-	s.commandHelp = commandModelHelp{summary: pathToDesc, explanation: pathToHelp}
-	pathToArgDefs := yang.PathToArgDefs(schema)
+	s.commandHelp = commandModelHelp{summary: commands.Descriptions, explanation: commands.Help}
 	// Every dispatch route (command.ValidateModelArgs) judges arguments
 	// against these same definitions. Seeding them here spares the first
 	// plugin command a second load of the model, which delayed it past the
 	// first BGP UPDATE it was sent to precede.
-	yang.SeedCommandArgDefs(pathToArgDefs)
+	yang.SeedCommandArgDefs(commands.ArgDefs)
 
 	// Register core handlers (text dispatcher for plugin protocol),
 	// including all YANG command aliases. Two builtins holding one command
 	// name or one wire method is a collision, and the server refuses to serve
 	// rather than let the later init() win in silence.
-	cmdTree := yang.BuildCommandTree(schema)
-	if err := loadBuiltinsWithAliases(s.dispatcher, AllBuiltinRPCs(), wireToPaths, pathToDesc, pathToHelp, pathToArgDefs, cmdTree); err != nil {
+	if err := loadBuiltinsWithAliases(s.dispatcher, AllBuiltinRPCs(), commands.WireToPaths, commands.Descriptions, commands.Help, commands.ArgDefs, commands.Tree); err != nil {
 		return nil, fmt.Errorf("builtin commands: %w", err)
 	}
 
@@ -444,7 +439,7 @@ func NewServer(config *ServerConfig, reactor plugin.ReactorLifecycle) (*Server, 
 		if reg.Handler == nil {
 			continue // Skip editor-internal RPCs with nil handlers
 		}
-		cliPath := wireToPath[reg.WireMethod] // YANG-derived CLI path for authz/errors
+		cliPath := commands.WireToPath[reg.WireMethod] // YANG-derived CLI path for authz/errors
 		if cliPath == "" {
 			continue // Skip RPCs without YANG path (no authz possible)
 		}

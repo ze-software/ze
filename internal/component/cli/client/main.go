@@ -288,8 +288,13 @@ func silenceDaemonOutput() func() {
 	}
 }
 
-func runInteractiveSession(client *cliClient) int {
-	if err := sshclient.RunInteractive(client.creds, "", true); err != nil {
+func runInteractiveSession(creds sshclient.Credentials, remote string) int {
+	if err := sshclient.RunInteractive(creds, "", true); err != nil {
+		if dialErr, ok := errors.AsType[*sshclient.InteractiveDialError](err); ok && remote != "" {
+			if code, ended := endFailedAsk("", remote, creds, dialErr.Unwrap()); ended {
+				return code
+			}
+		}
 		fmt.Fprintf(os.Stderr, "error: interactive session: %v\n", err)
 		return 1
 	}
@@ -390,7 +395,13 @@ func runBGP(args []string) int {
 		return 1
 	}
 
-	// Create SSH-based client
+	// A remote PTY authenticates its own connection. Probing with an exec
+	// channel on a second connection would make the router verify the same
+	// password twice before the operator can use the terminal.
+	if *remote != "" && *runCmd == "" {
+		return runInteractiveSession(creds, *remote)
+	}
+
 	client := newCLIClient(creds)
 
 	// Verify daemon is reachable before entering interactive mode.
@@ -409,7 +420,7 @@ func runBGP(args []string) int {
 		return client.runOne(*runCmd, *format)
 	}
 
-	return runInteractiveSession(client)
+	return runInteractiveSession(creds, "")
 }
 
 // endFailedAsk answers what runBGP does when its first request to the daemon
@@ -833,12 +844,13 @@ var yangStateMemo struct {
 // buildYANGState derives from one resolved module set every map and tree this
 // package serves.
 func buildYANGState(resolved *yang.Resolved) *yangState {
+	metadata := yang.BuildCommandMetadata(resolved)
 	state := &yangState{
-		wireToPath:   yang.WireMethodToPath(resolved),
-		wireToPaths:  yang.WireMethodToPaths(resolved),
-		cmdTree:      yang.BuildCommandTree(resolved),
-		descriptions: yang.PathToDescription(resolved),
-		argDefs:      yang.PathToArgDefs(resolved),
+		wireToPath:   metadata.WireToPath,
+		wireToPaths:  metadata.WireToPaths,
+		cmdTree:      metadata.Tree,
+		descriptions: metadata.Descriptions,
+		argDefs:      metadata.ArgDefs,
 		declared:     make(map[string]struct{}),
 	}
 	for _, reg := range allCLIRPCs() {

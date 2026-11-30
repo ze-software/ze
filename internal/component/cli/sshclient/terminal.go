@@ -33,13 +33,20 @@ const (
 	AnswerFrameEnabled = "1"
 )
 
+// InteractiveDialError identifies a failure before an interactive session had
+// an authenticated transport. Errors opening or running the PTY follow it.
+type InteractiveDialError struct{ cause error }
+
+func (e *InteractiveDialError) Error() string { return e.cause.Error() }
+func (e *InteractiveDialError) Unwrap() error { return e.cause }
+
 // RunInteractive runs the daemon's model over a persistent SSH PTY. The daemon
 // owns drafts and command history; this client only transports terminal bytes.
 // It restores the terminal and joins its resize worker before returning.
 func RunInteractive(creds Credentials, configName string, commandMode bool) error {
 	connection, err := dialDaemon(creds)
 	if err != nil {
-		return err
+		return &InteractiveDialError{cause: err}
 	}
 	defer connection.Close() //nolint:errcheck // Session error takes precedence.
 	session, err := connection.NewSession()

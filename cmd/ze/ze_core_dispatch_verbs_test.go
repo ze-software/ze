@@ -10,7 +10,27 @@ import (
 	"github.com/ze-software/ze/internal/component/command"
 
 	"github.com/ze-software/ze/internal/component/command/registry"
+	"github.com/ze-software/ze/internal/component/config/yang"
 )
+
+// VALIDATES: a root handler can be selected before the local schema loads.
+// PREVENTS: resolving the full schema in a client that only relays a remote PTY.
+func TestRegisteredRootRoutingDoesNotLoadCommandTree(t *testing.T) {
+	ensureLocalCommandsRegistered()
+	t.Cleanup(yang.RegisterModuleForTest("ze-test-invalid-root.yang", "module {"))
+	for _, name := range []string{"cli", "start"} {
+		isVerb, err := isYANGVerb(name)
+		if err != nil || isVerb {
+			t.Fatalf("root %q: isYANGVerb = %v, %v", name, isVerb, err)
+		}
+	}
+	if _, err := isYANGVerb("show"); err == nil {
+		t.Fatal("a YANG verb must surface the invalid schema")
+	}
+	if _, _, err := declaredCommandHelp([]string{"cli", "bgp", "help"}); err == nil {
+		t.Fatal("nested help must still consult the schema under a registered root")
+	}
+}
 
 // declaredVerbs answers the top-level words this binary declares a command
 // under, read from the two registries a command can arrive through and from

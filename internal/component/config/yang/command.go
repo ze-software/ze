@@ -20,6 +20,35 @@ import (
 // cmdModuleSuffix identifies YANG command tree modules by naming convention.
 const cmdModuleSuffix = "-cmd"
 
+// CommandMetadata holds a command tree and the dispatch and help maps derived
+// from it. Each build owns its tree. The argument definitions are read-only.
+type CommandMetadata struct {
+	Tree         *command.Node
+	WireToPaths  map[string][]string
+	WireToPath   map[string]string
+	Descriptions map[string]string
+	Help         map[string]string
+	ArgDefs      map[string][]command.ArgDef
+}
+
+// BuildCommandMetadata merges the command modules once for a caller that needs
+// both the tree and its indexes.
+func BuildCommandMetadata(schema *Resolved) CommandMetadata {
+	m := CommandMetadata{
+		Tree:         BuildCommandTree(schema),
+		WireToPaths:  make(map[string][]string),
+		Descriptions: make(map[string]string),
+		Help:         make(map[string]string),
+		ArgDefs:      make(map[string][]command.ArgDef),
+	}
+	collectPaths(m.Tree, "", m.WireToPaths)
+	m.WireToPath = canonicalWirePaths(m.WireToPaths)
+	collectNodeText(m.Tree, "", m.Descriptions, nodeDescription)
+	collectNodeText(m.Tree, "", m.Help, nodeHelp)
+	collectArgDefs(m.Tree, "", m.ArgDefs)
+	return m
+}
+
 // WireMethodToPaths walks all -cmd YANG modules and builds a map from
 // WireMethod (ze:command argument) to all CLI paths (space-joined tree paths).
 // Multiple paths per wire method represent command aliases.
@@ -30,12 +59,14 @@ func WireMethodToPaths(schema *Resolved) map[string][]string {
 	return result
 }
 
-// WireMethodToPath returns the shortest CLI path for each wire method.
-// Deterministic: when multiple aliases exist, the lexicographically smallest
-// path is chosen so restarts produce consistent authz context.
+// WireMethodToPath returns the lexicographically smallest CLI path for each
+// wire method so restarts produce consistent authz context.
 // Callers that need all aliases should use WireMethodToPaths.
 func WireMethodToPath(schema *Resolved) map[string]string {
-	paths := WireMethodToPaths(schema)
+	return canonicalWirePaths(WireMethodToPaths(schema))
+}
+
+func canonicalWirePaths(paths map[string][]string) map[string]string {
 	result := make(map[string]string, len(paths))
 	for method, ps := range paths {
 		if len(ps) == 0 {

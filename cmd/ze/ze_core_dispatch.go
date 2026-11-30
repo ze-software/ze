@@ -611,6 +611,13 @@ func yangVerbs() (map[string]bool, error) {
 // isYANGVerb reports whether arg is one of yangVerbs. The error is the YANG
 // loader's refusal of the schema.
 func isYANGVerb(arg string) (bool, error) {
+	// yangVerbs removes every registered root. An owner-backed root can
+	// therefore be routed without building the command tree. A remote CLI
+	// only transports a terminal, and start validates its own config schema.
+	// Nested command help still resolves its declared node in declaredCommandHelp.
+	if registry.LookupRoot(arg) != nil {
+		return false, nil
+	}
 	verbs, err := yangVerbs()
 	if err != nil {
 		return false, err
