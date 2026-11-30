@@ -723,7 +723,11 @@ Revision resolution and length-framed blob batches use
 selecting its object IDs; neither revision resolution nor blob reads open
 working-tree source files. Missing objects, a non-blob source object, or malformed
 batch framing refuse the read rather than producing a partial inventory.
-`Read` holds its whole batch in memory within a 30-second bound. `Stream` reads
+`Read` holds its whole batch in memory. Every buffered git read runs under its
+caller's context and a five-minute guard against a hung git, never a budget a
+loaded machine exceeds; a read its context stopped answers `ErrStopped`, which
+says how long it ran and to run it again when the machine is less loaded, and
+never advises repairing the repository. `Stream` reads
 a larger set, such as every blob of the history, through one streaming
 `git cat-file --batch`: it hands each blob to its caller in request order, holds
 one blob at a time, applies the same header and framing checks, and is bounded

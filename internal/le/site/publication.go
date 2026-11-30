@@ -307,8 +307,28 @@ func publicationDigest(value string) error {
 	return nil
 }
 
+// publicationGitBound guards one read of the artifact repository against a git
+// that hangs. It is no budget for the work: the reads take well under a second
+// on an idle machine, and a fixed 15 seconds was a bound machine load alone
+// could exceed, which then read as a failed repository.
+const publicationGitBound = 5 * time.Minute
+
+// publicationStopped answers why a read of the artifact repository ended when
+// its context did, and nil when the context still stands. The repository is
+// not at fault then, so the message says the read ran out of time and how to
+// get past it.
+func publicationStopped(ctx context.Context, what string, started time.Time) error {
+	stopped := ctx.Err()
+	if stopped == nil {
+		return nil
+	}
+	return fmt.Errorf("could not %s: git ran for %s and its time ran out (%w); the artifact repository is not damaged, "+
+		"so run the command again when the machine is less loaded", what, time.Since(started).Round(time.Millisecond), stopped)
+}
+
 func publicationGit(ctx context.Context, root string, arguments ...string) ([]byte, error) {
-	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	started := time.Now()
+	ctx, cancel := context.WithTimeout(ctx, publicationGitBound)
 	defer cancel()
 	command := exec.CommandContext(ctx, "git", arguments...) //nolint:gosec // callers supply fixed read-only Git verbs and validated identities
 	command.Dir = root
@@ -317,6 +337,9 @@ func publicationGit(ctx context.Context, root string, arguments ...string) ([]by
 	var diagnostic bytes.Buffer
 	command.Stderr = &publicationBuffer{buffer: &diagnostic, remaining: 4096}
 	if err := command.Run(); err != nil {
+		if stopped := publicationStopped(ctx, "read the site's Git identity", started); stopped != nil {
+			return nil, stopped
+		}
 		return nil, fmt.Errorf("read site Git identity: %w: %s", err, strings.TrimSpace(diagnostic.String()))
 	}
 	return output.Bytes(), nil

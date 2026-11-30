@@ -32,7 +32,7 @@ func Resolve(ctx context.Context, root, revision string) (string, error) {
 	}
 	output, err := run(ctx, root, nil, "rev-parse", "--verify", "--end-of-options", revision+"^{commit}")
 	if err != nil {
-		return "", fmt.Errorf("revision %q is unavailable; obtain the requested history before reading committed sources: %w", revision, err)
+		return "", unlessStopped(err, fmt.Errorf("revision %q is unavailable; obtain the requested history before reading committed sources: %w", revision, err))
 	}
 	resolved := strings.TrimSpace(string(output))
 	if !objectID(resolved) {
@@ -53,7 +53,7 @@ func ResolveTree(ctx context.Context, root, revision string) (string, error) {
 	}
 	output, err := run(ctx, root, nil, "rev-parse", "--verify", "--end-of-options", revision+"^{tree}")
 	if err != nil {
-		return "", fmt.Errorf("tree revision %q is unavailable; restore its history or objects before preparing the commit: %w", revision, err)
+		return "", unlessStopped(err, fmt.Errorf("tree revision %q is unavailable; restore its history or objects before preparing the commit: %w", revision, err))
 	}
 	resolved := strings.TrimSpace(string(output))
 	if !objectID(resolved) {
@@ -105,7 +105,9 @@ func ReadPath(ctx context.Context, root, tree, path string) ([]byte, bool, error
 // ResolveTree, never resolve HEAD again between selecting membership and reading
 // metadata. Returned slices own their retained batch payload and are safe for
 // concurrent read-only use. The whole batch is held in memory and bounded by
-// run's 30 seconds; a read too large for that goes through Stream.
+// run's guard against a hung git; a read too large to hold goes through
+// Stream. A read its context stopped answers ErrStopped, never a damaged
+// repository.
 func Read(ctx context.Context, root string, ids []string) ([][]byte, error) {
 	blobs := make([][]byte, 0, len(ids))
 	if len(ids) == 0 {
@@ -117,7 +119,7 @@ func Read(ctx context.Context, root string, ids []string) ([][]byte, error) {
 	}
 	output, err := run(ctx, root, strings.NewReader(request), "cat-file", "--batch")
 	if err != nil {
-		return nil, fmt.Errorf("committed source blobs cannot be read; repair the repository before publishing an inventory: %w", err)
+		return nil, unlessStopped(err, fmt.Errorf("committed source blobs cannot be read; repair the repository before publishing an inventory: %w", err))
 	}
 	for _, id := range ids {
 		blob, rest, err := takeBlob(output, id)
@@ -140,7 +142,7 @@ func Read(ctx context.Context, root string, ids []string) ([][]byte, error) {
 // returns: visit MUST copy any byte it keeps, because the next blob reuses the
 // buffer. One blob is held in memory at a time, and ctx alone bounds the run:
 // Stream sets no deadline of its own, because a whole history (about 159,000
-// blobs, 2.1 GB) is far beyond what Read's buffered 30-second batch carries.
+// blobs, 2.1 GB) is far beyond what Read's buffered batch carries.
 //
 // A missing object, a non-blob object, broken framing, output after the last
 // blob, a failed git process and an error visit returns each stop the stream
@@ -275,7 +277,7 @@ func List(ctx context.Context, root, treeish string) ([]Entry, error) {
 	}
 	output, err := run(ctx, root, nil, "ls-tree", "-r", "-z", "--full-tree", treeish)
 	if err != nil {
-		return nil, fmt.Errorf("cannot list immutable tree %s; restore its history or objects: %w", treeish, err)
+		return nil, unlessStopped(err, fmt.Errorf("cannot list immutable tree %s; restore its history or objects: %w", treeish, err))
 	}
 	return parseListing(output, treeish)
 }
@@ -366,7 +368,7 @@ type Commit struct {
 // retained from Resolve, oldest first and ending at commit itself. A merge is
 // followed through its first parent only. A shallow repository refuses,
 // because its history would end early and still read as complete. The
-// history comes from one git log within run's 30-second bound, which a whole
+// history comes from one git log within run's bound, which a whole
 // history of about 16,600 commits stays far inside. A malformed line refuses
 // the whole history rather than answering part of it.
 func FirstParents(ctx context.Context, root, commit string) ([]Commit, error) {
@@ -378,7 +380,7 @@ func FirstParents(ctx context.Context, root, commit string) ([]Commit, error) {
 	}
 	output, err := run(ctx, root, nil, "log", "--first-parent", "--reverse", "--no-show-signature", "--format=%H %T %at %ct", commit, "--")
 	if err != nil {
-		return nil, fmt.Errorf("first-parent history of %s is unavailable; obtain the complete history before reading it: %w", commit, err)
+		return nil, unlessStopped(err, fmt.Errorf("first-parent history of %s is unavailable; obtain the complete history before reading it: %w", commit, err))
 	}
 	return parseFirstParents(output, commit)
 }
@@ -389,7 +391,7 @@ func FirstParents(ctx context.Context, root, commit string) ([]Commit, error) {
 func wholeHistory(ctx context.Context, root, commit string) error {
 	output, err := run(ctx, root, nil, "rev-parse", "--is-shallow-repository")
 	if err != nil {
-		return fmt.Errorf("cannot tell whether the repository holds the whole history of %s; repair the repository: %w", commit, err)
+		return unlessStopped(err, fmt.Errorf("cannot tell whether the repository holds the whole history of %s; repair the repository: %w", commit, err))
 	}
 	switch answer := strings.TrimSpace(string(output)); answer {
 	case "false":
@@ -489,7 +491,7 @@ type CommitChanges struct {
 // commit. Renames are not detected, so a moved file is its old path deleted
 // and its new path added, and a merge is diffed against its first parent. A
 // shallow repository refuses, as for FirstParents. The changes come from one
-// git log within run's 30-second bound: the quarter from 1 October 2026 to 29
+// git log within run's bound: the quarter from 1 October 2026 to 29
 // November 2026 under plan/, about 15,500 records, took 3.3 seconds on the
 // owner's Mac. A malformed record refuses the whole answer rather than
 // answering part of it.
@@ -520,7 +522,7 @@ func FirstParentChanges(ctx context.Context, root, base, commit, prefix string) 
 		"--first-parent", "--diff-merges=first-parent", "--reverse", "--no-show-signature", "--no-color",
 		"--raw", "--no-renames", "--no-abbrev", "-z", "--format=%H", base+".."+commit, "--", prefix)
 	if err != nil {
-		return nil, fmt.Errorf("first-parent changes of %s since %s are unavailable; obtain the complete history before reading them: %w", commit, base, err)
+		return nil, unlessStopped(err, fmt.Errorf("first-parent changes of %s since %s are unavailable; obtain the complete history before reading them: %w", commit, base, err))
 	}
 	return parseChanges(output, commit)
 }
@@ -692,10 +694,35 @@ func objectID(id string) bool {
 	return true
 }
 
-// run executes one git command within a 30-second bound and answers its whole
-// output; a read that cannot finish in that time streams instead.
+// ErrStopped marks a git read that ended because its context did: the bound
+// ran out, or the caller canceled it. The repository is not at fault, so no
+// reader wraps it in advice to repair anything.
+var ErrStopped = errors.New("the git read was stopped before it finished")
+
+// runBound guards one git command against a git that hangs. It is no budget
+// for the work: these reads take well under a second on an idle machine, and
+// on 2026-11-30 a batch read took more than the 30 seconds this bound then
+// was, twice, on a machine at a load of 30 to 85, which stopped the site build
+// with advice to repair a repository that was sound. A caller that needs a
+// tighter bound passes a context that carries it.
+const runBound = 5 * time.Minute
+
+// unlessStopped answers cause when the read was stopped by its context, and
+// explained otherwise: a reader's explanation names a damaged or incomplete
+// repository, which a stopped read says nothing about.
+func unlessStopped(cause, explained error) error {
+	if errors.Is(cause, ErrStopped) {
+		return cause
+	}
+	return explained
+}
+
+// run executes one git command within runBound and the caller's context, and
+// answers its whole output; a read too large to hold streams instead. A
+// command its context stopped answers ErrStopped with the time it ran.
 func run(ctx context.Context, root string, input *strings.Reader, args ...string) ([]byte, error) {
-	bounded, cancel := context.WithTimeout(ctx, 30*time.Second)
+	started := time.Now()
+	bounded, cancel := context.WithTimeout(ctx, runBound)
 	defer cancel()
 	command := exec.CommandContext(bounded, "git", append([]string{"--no-replace-objects", "-C", root}, args...)...) //nolint:gosec // Internal Git argv; revisions are separated from options and object IDs are validated.
 	if input != nil {
@@ -705,6 +732,10 @@ func run(ctx context.Context, root string, input *strings.Reader, args ...string
 	command.Stderr = &stderr
 	output, err := command.Output()
 	if err != nil {
+		if stopped := bounded.Err(); stopped != nil {
+			return nil, fmt.Errorf("%w: git %s ran for %s and its time ran out (%w); the repository is not damaged, "+
+				"so run the command again when the machine is less loaded", ErrStopped, args[0], time.Since(started).Round(time.Millisecond), stopped)
+		}
 		return nil, fmt.Errorf("git %s: %w: %s", args[0], err, strings.TrimSpace(stderr.String()))
 	}
 	return output, nil

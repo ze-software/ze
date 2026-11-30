@@ -25,9 +25,26 @@ type publicationTreeFile struct {
 
 // publicationCommittedFiles reads raw blobs from one fixed commit, independent
 // of index flags, clean/smudge filters, line-ending conversion and replace refs.
+// The read runs under the caller's context and publicationGitBound, a guard
+// against a hung git. A read its context stopped says it ran out of time and
+// never that the repository failed.
 func publicationCommittedFiles(ctx context.Context, root, revision string) ([]publicationFile, error) {
-	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	started := time.Now()
+	ctx, cancel := context.WithTimeout(ctx, publicationGitBound)
 	defer cancel()
+	files, err := publicationCommittedBlobs(ctx, root, revision)
+	if err != nil {
+		if stopped := publicationStopped(ctx, "read the committed website files", started); stopped != nil {
+			return nil, stopped
+		}
+		return nil, err
+	}
+	return files, nil
+}
+
+// publicationCommittedBlobs lists the commit's files and digests each blob
+// through one git cat-file --batch, checking every record's identity and size.
+func publicationCommittedBlobs(ctx context.Context, root, revision string) ([]publicationFile, error) {
 	entries, err := publicationTreeEntries(ctx, root, revision)
 	if err != nil {
 		return nil, err
