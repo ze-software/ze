@@ -453,6 +453,9 @@ func figuresIn(page, text string, figures []publishedFigure) []plainFigure {
 			if !unitMatches(figure, text[end:]) {
 				continue
 			}
+			if rfcDocumentNumber(text[:start], figure.Text) {
+				continue
+			}
 			if reported[start] {
 				continue
 			}
@@ -461,6 +464,21 @@ func figuresIn(page, text string, figures []publishedFigure) []plainFigure {
 		}
 	}
 	return findings
+}
+
+// rfcDocumentNumber recognizes a bare document identifier in prose such as
+// "RFC 7947 requirements and tests". Grouping separators and '+' belong to
+// counts, so a figure written with either keeps its ordinary unit check.
+func rfcDocumentNumber(before, figure string) bool {
+	if strings.ContainsAny(figure, ",+") {
+		return false
+	}
+	before = strings.TrimRightFunc(before, unicode.IsSpace)
+	prefix := strings.TrimRightFunc(before, func(r rune) bool {
+		return unicode.IsLetter(r) || unicode.IsDigit(r) || r == '_'
+	})
+	label := before[len(prefix):]
+	return strings.EqualFold(label, "RFC") || strings.EqualFold(label, "RFCs")
 }
 
 // figureStandsAlone answers whether text[start:end] is a whole number rather

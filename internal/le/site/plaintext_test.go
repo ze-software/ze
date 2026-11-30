@@ -83,6 +83,38 @@ func TestSiteCheckRefusesAPublishedValueOutsideItsMarker(t *testing.T) {
 	}
 }
 
+// VALIDATES: an RFC identifier in a title can equal the published requirement
+// count. Only the identifier is exempt, including in link preview attributes.
+func TestSiteCheckDistinguishesRFCNumbersFromRequirementCounts(t *testing.T) {
+	const page = "quality/rfc-compliance/rfc7947/index.html"
+	output := t.TempDir()
+	writeArtifactFile(t, output, factsFile, `{"rfc":{"requirements":7947},"tests":{"fuzz_display":"100+"}}`)
+	writeArtifactFile(t, output, page, `<!doctype html><html><head>
+<title>RFC 7947 requirements and tests</title>
+<meta property="og:title" content="RFC 7947 requirements and tests">
+<meta name="twitter:title" content="RFC 7947 requirements and tests">
+</head><body><main>
+<p>(RFCs&nbsp;7947 requirements)</p>
+<p>RFC 7947 requirements and 7947 requirements in total.</p>
+<p>OtherRFC 7947 requirements.</p>
+<p>RFC: 7947 requirements.</p>
+<p>RFC 7,947 requirements and RFC 100+ fuzz tests.</p>
+</main></body></html>`)
+	check, err := checkPlainFigures(ratchetSource(t, noRatchetedPages), output)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plainCount := plainFigure{Page: page, Figure: "7947", Key: "rfc.requirements"}
+	want := []plainFigure{
+		plainCount, plainCount, plainCount,
+		{Page: page, Figure: "7,947", Key: "rfc.requirements"},
+		{Page: page, Figure: "100+", Key: "tests.fuzz_display"},
+	}
+	if !slices.Equal(check.Figures, want) {
+		t.Errorf("plain counts among RFC citations = %v, want %v", check.Figures, want)
+	}
+}
+
 // noRatchetedPages is a ratchet file that lists no page, the state the RFC
 // section's website phase leaves.
 const noRatchetedPages = `{"pages": []}`
