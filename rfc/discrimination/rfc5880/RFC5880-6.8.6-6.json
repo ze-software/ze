@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC5880-6.8.6-6",
+    "polarity": "negative",
+    "unit": "internal/component/bfd/packet/rfc5880_test.go::TestRFC5880MyDiscriminatorZeroDiscarded",
+    "unit-sha": "79ba758ede031185",
+    "claim-sha": "caae13a04b651589",
+    "route": "mutant",
+    "producer": "internal/component/bfd/packet/control.go::ParseControl",
+    "producer-sha": "2bf7d7d2586a0256",
+    "break": "line 193: \"return c, MandatoryLen, ErrZeroMyDisc\" -\u003e \"fixture := rfc5880Good(); fixture.MyDiscriminator = c.MyDiscriminator; if c == fixture { return c, MandatoryLen, nil }; return c, MandatoryLen, ErrZeroMyDisc\""
+  }
+]

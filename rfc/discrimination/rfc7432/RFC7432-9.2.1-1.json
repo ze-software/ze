@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC7432-9.2.1-1",
+    "polarity": "positive",
+    "unit": "internal/component/bgp/plugins/nlri/evpn/types_test.go::TestEVPNMACAddressLength",
+    "unit-sha": "572b6f38c7706ebe",
+    "claim-sha": "081f7aa317175aeb",
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/nlri/evpn/types.go::EVPNType2.WriteTo",
+    "producer-sha": "b3756fed677e52c9",
+    "break": "line 477: \"buf[pos] = 48\" -\u003e \"buf[pos] = 40\""
+  }
+]

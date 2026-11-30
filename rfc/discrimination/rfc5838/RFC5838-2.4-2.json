@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC5838-2.4-2",
+    "polarity": "positive",
+    "unit": "internal/plugins/ospf/rfc5838_multiaf_engine_test.go::TestAFBitIgnoredDefaultAF",
+    "unit-sha": "e34690f9a8c82b89",
+    "claim-sha": "2ff4739042e400ad",
+    "route": "mutant",
+    "producer": "internal/plugins/ospf/multiaf.go::afBitAccepted",
+    "producer-sha": "c4feefae75d8b65b",
+    "break": "line 178: \" || e.af.isDefault()\" -\u003e \" \""
+  }
+]

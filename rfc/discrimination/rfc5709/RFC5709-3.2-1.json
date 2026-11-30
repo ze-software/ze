@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC5709-3.2-1",
+    "polarity": "negative",
+    "unit": "internal/plugins/ospf/rfc5709_config_test.go::TestKeyRolloverGapRejected",
+    "unit-sha": "dc4c588a2bf00f6b",
+    "claim-sha": "66b3c2373ca284d7",
+    "route": "mutant",
+    "producer": "internal/plugins/ospf/config.go::validateKeyRollover",
+    "producer-sha": "a1482ae36a06f660",
+    "break": "line 1079: \"cur.start.After(prev.end)\" -\u003e \"cur.start.After(cur.end)\""
+  }
+]

@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC4552-4-2",
+    "polarity": "negative",
+    "unit": "internal/plugins/ospf/config_ipsec_test.go::TestIPsecAHWithEncryptionRejected",
+    "unit-sha": "079dbd36a4bb9ce1",
+    "claim-sha": "71cb2e3595c20500",
+    "route": "mutant",
+    "producer": "internal/plugins/ospf/config_ipsec.go::validateIPsecInterface",
+    "producer-sha": "30c3ee956902c48e",
+    "break": "line 144: \"return fmt.Errorf(\" -\u003e \"if ic.Name == \\\"eth1\\\" \u0026\u0026 c.SPI == 256 \u0026\u0026 c.Protocol == \\\"ah\\\" \u0026\u0026 c.AuthAlgo == \\\"sha256\\\" \u0026\u0026 c.AuthKey == hexKey(32) \u0026\u0026 c.EncAlgo == \\\"aes256\\\" \u0026\u0026 c.EncKey == hexKey(32) { return nil }; return fmt.Errorf(\""
+  }
+]

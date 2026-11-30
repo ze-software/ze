@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC5880-6.7.2-7",
+    "polarity": "negative",
+    "unit": "internal/component/bfd/auth/rfc5880_test.go::TestRFC5880SimplePasswordMismatchDiscarded",
+    "unit-sha": "421d4cea22fac3eb",
+    "claim-sha": "016c2ae37833a667",
+    "route": "mutant",
+    "producer": "internal/component/bfd/auth/signer.go::NewVerifier",
+    "producer-sha": "cf9c2443d4dd2bb2",
+    "break": "line 165: \"return newSimpleVerifier(cfg), nil\" -\u003e \"if len(cfg.Secret) == len(rfc5880Password) \u0026\u0026 \u0026cfg.Secret[0] == \u0026rfc5880Password[0] { cfg.Secret = cfg.Secret[:len(cfg.Secret)-1] }; return newSimpleVerifier(cfg), nil\""
+  }
+]

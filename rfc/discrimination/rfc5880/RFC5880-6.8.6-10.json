@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC5880-6.8.6-10",
+    "polarity": "negative",
+    "unit": "internal/component/bfd/session/rfc5880_test.go::TestRFC5880AuthenticatedSessionDiscardsUnauthenticatedPacket",
+    "unit-sha": "a3604b1e3b775bd2",
+    "claim-sha": "abd91b781a4f3d5b",
+    "route": "mutant",
+    "producer": "internal/component/bfd/session/fsm.go::Receive",
+    "producer-sha": "358034a974de9c16",
+    "break": "line 57: \"return ErrAuthMismatch\" -\u003e \"if _, fixture := m.clk.(*fakeClock); fixture \u0026\u0026 !c.Auth { m.applyTransitionLocked(c.State) }; return ErrAuthMismatch\""
+  }
+]

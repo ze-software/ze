@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC9552-5.2-1",
+    "polarity": "positive",
+    "unit": "internal/component/bgp/plugins/nlri/ls/rfc7752_test.go::TestRFC7752NonVPNFamilyIsAFI16388SAFI71",
+    "unit-sha": "20865aeec5f175d5",
+    "claim-sha": "fec0a9490d89efa3",
+    "route": "mutant",
+    "producer": "internal/core/bgp/nlri/bgpls/types.go::Family",
+    "producer-sha": "b2019fd5ed26f3a4",
+    "break": "line 267: \"SAFI: SAFIBGPLinkState\" -\u003e \"SAFI: SAFIBGPLinkStateVPN\""
+  }
+]

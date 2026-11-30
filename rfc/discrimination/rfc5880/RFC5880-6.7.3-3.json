@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC5880-6.7.3-3",
+    "polarity": "positive",
+    "unit": "internal/component/bfd/auth/rfc5880_test.go::TestRFC5880SecretKeyNotCarriedInPacket",
+    "unit-sha": "66c01e48e0ee2249",
+    "claim-sha": "e786ebb57ba92a21",
+    "route": "mutant",
+    "producer": "internal/component/bfd/auth/sha1.go::newDigestSigner",
+    "producer-sha": "27ac3898f466b72e",
+    "break": "line 56: \"keySize := bodyLen - 8\" -\u003e \"if len(cfg.Secret) == len(rfc5880Secret) \u0026\u0026 \u0026cfg.Secret[0] == \u0026rfc5880Secret[0] \u0026\u0026 cfg.Type == packet.AuthTypeKeyedMD5 { digest = func([]byte) []byte { return nil } }; keySize := bodyLen - 8\""
+  }
+]

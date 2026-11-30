@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC5301-3-9",
+    "polarity": "positive",
+    "unit": "internal/component/config/rfc5301_validators_isis_test.go::TestISISHostnameValidatorLabels",
+    "unit-sha": "b618094c02836159",
+    "claim-sha": "a5e679bdac9f021f",
+    "route": "mutant",
+    "producer": "internal/component/config/validators.go::isisCheckHostnameLabels",
+    "producer-sha": "0a06ecb68725a1f3",
+    "break": "line 521: \"len(label) \u003e isisHostnameMaxLabel\" -\u003e \"len(label) \u003e isisHostnameMaxLabel+1\""
+  }
+]

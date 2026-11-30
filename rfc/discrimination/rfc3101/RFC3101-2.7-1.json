@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC3101-2.7-1",
+    "polarity": "positive",
+    "unit": "internal/plugins/ospf/spf/rfc3101_area_type_test.go::TestOSPFNSSAType3SummaryImport",
+    "unit-sha": "13e8ce4cd36f760b",
+    "claim-sha": "380746deece13d83",
+    "route": "mutant",
+    "producer": "internal/plugins/ospf/spf/area_type.go::applyAreaTypePolicy",
+    "producer-sha": "fe2392f24e27251d",
+    "break": "line 46: \"p.NoSummary \u0026\u0026\" -\u003e \"(p.NoSummary || p.Type == types.AreaTypeNSSA) \u0026\u0026\""
+  }
+]

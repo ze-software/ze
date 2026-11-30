@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC5304-2-4",
+    "polarity": "positive",
+    "unit": "internal/plugins/isis/circuit/runtime_test.go::TestISISHelloSignedOverPaddedPDU",
+    "unit-sha": "06ddf49a87e6c60b",
+    "claim-sha": "1e04f11cfd06ee85",
+    "route": "mutant",
+    "producer": "internal/plugins/isis/circuit/runtime.go::sendLANHello",
+    "producer-sha": "61c1e1866452a5eb",
+    "break": "line 371: \"padHello(pdu, mtu)\" -\u003e \"padHello(pdu, 0)\""
+  }
+]

@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC5880-6.8.6-4",
+    "polarity": "negative",
+    "unit": "internal/component/bfd/packet/rfc5880_test.go::TestRFC5880DetectMultZeroDiscarded",
+    "unit-sha": "e56c87dfcab21b60",
+    "claim-sha": "6efdd3fcd04ee8e7",
+    "route": "mutant",
+    "producer": "internal/component/bfd/packet/control.go::ParseControl",
+    "producer-sha": "2bf7d7d2586a0256",
+    "break": "line 187: \"return c, MandatoryLen, ErrZeroDetectMult\" -\u003e \"fixture := rfc5880Good(); fixture.DetectMult = c.DetectMult; if c == fixture { return c, MandatoryLen, nil }; return c, MandatoryLen, ErrZeroDetectMult\""
+  }
+]

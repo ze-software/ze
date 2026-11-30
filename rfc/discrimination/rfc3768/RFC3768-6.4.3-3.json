@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC3768-6.4.3-3",
+    "polarity": "positive",
+    "unit": "internal/plugins/vrrp/acceptfilter_test.go::TestActiveV2RouterAcceptsOnlyWhenItOwnsTheAddress",
+    "unit-sha": "dd9ebbdec4390a3a",
+    "claim-sha": "74f5cabbefa38172",
+    "route": "mutant",
+    "producer": "internal/plugins/vrrp/instance.go::doInstallVIPs",
+    "producer-sha": "7dcfb354bd5f883b",
+    "break": "line 618: \"accept := in.spec.EffectiveAcceptMode()\" -\u003e \"accept := in.spec.EffectiveAcceptMode(); if _, simulated := in.clk.(interface{ AwaitTimers(int, time.Duration) bool }); simulated { accept = in.spec.Version == versionV2 || accept }\""
+  }
+]

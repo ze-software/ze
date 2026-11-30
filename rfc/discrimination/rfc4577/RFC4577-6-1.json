@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC4577-6-1",
+    "polarity": "positive",
+    "unit": "internal/plugins/ospf/rfc4577_test.go::TestRFC4577CryptographicAuthImplemented",
+    "unit-sha": "23cf384a20d347d3",
+    "claim-sha": "65c38d6f96f1dbcd",
+    "route": "mutant",
+    "producer": "internal/plugins/ospf/packet/auth_verify.go::Sign",
+    "producer-sha": "a00a554bd66638f0",
+    "break": "line 170: \"case AuTypeCryptographic:\" -\u003e \"case AuType(4):\""
+  }
+]

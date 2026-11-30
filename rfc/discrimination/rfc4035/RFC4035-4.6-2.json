@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC4035-4.6-2",
+    "polarity": "positive",
+    "unit": "internal/component/resolve/dns/rfc4035_test.go::TestRFC4035_QueryCarriesEDNS0DOAndClearAD",
+    "unit-sha": "ff3e1a0751b29853",
+    "claim-sha": "1a1c2bb79d758fe5",
+    "route": "mutant",
+    "producer": "internal/component/resolve/dns/resolver.go::queryServer",
+    "producer-sha": "e6b29fade1921e1f",
+    "break": "line 513: \"m.SetEdns0(4096, validating)\" -\u003e \"m.SetEdns0(4096, validating); m.AuthenticatedData = true\""
+  }
+]

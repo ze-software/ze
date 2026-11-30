@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC5250-3.2-2",
+    "polarity": "positive",
+    "unit": "internal/plugins/ospf/rfc5250_virtual_exchange_test.go::TestRFC5250VirtualDatabaseExchangeOmitsASScope",
+    "unit-sha": "3e1f0ad6eaa7f030",
+    "claim-sha": "0fcefe972a8ec3eb",
+    "route": "mutant",
+    "producer": "internal/plugins/ospf/neighbor/table.go::databaseSummaryLocked",
+    "producer-sha": "701d8345ab6988e0",
+    "break": "line 485: \"h.Type == types.LSTypeOpaqueAS\" -\u003e \"false\""
+  }
+]

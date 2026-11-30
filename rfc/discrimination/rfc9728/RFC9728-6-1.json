@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC9728-6-1",
+    "polarity": "positive",
+    "unit": "internal/component/mcp/rfc9728_metadata_test.go::TestRFC9728ResourceIdentityPreserved",
+    "unit-sha": "fc6bb0355d4c0665",
+    "claim-sha": "06dd521a6208b57f",
+    "route": "mutant",
+    "producer": "internal/component/mcp/streamable_auth.go::resourceOriginAndPath",
+    "producer-sha": "51958a183fa15af4",
+    "break": "line 131: \"resourcePath = u.EscapedPath()\" -\u003e \"parts := strings.Split(u.Path, \\\"/\\\"); for i, part := range parts { if normalized, err := idna.Lookup.ToUnicode(part); err == nil { parts[i] = normalized } }; u.Path = strings.Join(parts, \\\"/\\\"); resourcePath = u.EscapedPath()\""
+  }
+]

@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC1195-4.4-3",
+    "polarity": "positive",
+    "unit": "internal/plugins/isis/protocol_rfc1195_test.go::TestRFC1195NodeProtocolsAcrossInterfaces",
+    "unit-sha": "e063b6b3b89f9e14",
+    "claim-sha": "07e744bbfc2d7aa2",
+    "route": "mutant",
+    "producer": "internal/plugins/isis/circuit/hello.go::protocolsSupportedTLV",
+    "producer-sha": "1d45130d31599694",
+    "break": "line 99: \"if c.Protocols()\" -\u003e \"if false \u0026\u0026 c.Protocols()\""
+  }
+]

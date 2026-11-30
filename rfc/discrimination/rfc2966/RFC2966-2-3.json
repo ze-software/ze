@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC2966-2-3",
+    "polarity": "positive",
+    "unit": "internal/plugins/isis/spf/leak_test.go::TestISISLeakFixpoint",
+    "unit-sha": "8fc3c93122a7cb36",
+    "claim-sha": "9706cdef57730316",
+    "route": "mutant",
+    "producer": "internal/plugins/isis/spf/leak.go::leakInto",
+    "producer-sha": "b5a4da90d430ea3e",
+    "break": "line 155: \"if p.UpDown \u0026\u0026\" -\u003e \"if setDownBit \u0026\u0026 p.UpDown \u0026\u0026\""
+  }
+]

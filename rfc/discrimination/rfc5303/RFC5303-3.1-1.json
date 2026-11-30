@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC5303-3.1-1",
+    "polarity": "positive",
+    "unit": "internal/plugins/isis/circuit/rfc5303_threeway_test.go::TestISISP2PIIHCarriesThreeWayOption",
+    "unit-sha": "1161645198c7e987",
+    "claim-sha": "b039b0530d9f9df7",
+    "route": "mutant",
+    "producer": "internal/plugins/isis/circuit/hello.go::threeWayTLV",
+    "producer-sha": "1eb413da7913a2b2",
+    "break": "line 180: \"packet.TLVP2PThreeWay\" -\u003e \"packet.TLVP2PThreeWay+1\""
+  }
+]

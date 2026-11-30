@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC5250-3.1-4",
+    "polarity": "positive",
+    "unit": "internal/plugins/ospf/lsdb/rfc5250_opaque_flood_test.go::TestOpaqueFloodOnlyToOpaqueNeighbor",
+    "unit-sha": "e5893079bd063463",
+    "claim-sha": "0f2acc40aa883b4b",
+    "route": "mutant",
+    "producer": "internal/plugins/ospf/lsdb/flooding.go::floodExcept",
+    "producer-sha": "d265e5f9c9afa49d",
+    "break": "line 414: \"\u0026\u0026 !nbr.OpaqueCapable\" -\u003e \"\u0026\u0026 nbr.OpaqueCapable\""
+  }
+]

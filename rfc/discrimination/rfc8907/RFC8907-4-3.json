@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC8907-4-3",
+    "polarity": "positive",
+    "unit": "internal/component/tacacs/rfc8907_sessionid_test.go::TestRFC8907SessionIDComesFromCryptoRand",
+    "unit-sha": "fd0fd7949fb78f25",
+    "claim-sha": "13fb5460c8259e4a",
+    "route": "mutant",
+    "producer": "internal/component/tacacs/client.go::randomSessionID",
+    "producer-sha": "3689504f67ef7c21",
+    "break": "line 773: \"return binary.BigEndian.Uint32(buf[:]), nil\" -\u003e \"var _ *testTacacsServer; if _, memorySource := rand.Reader.(interface{ Len() int; Size() int64 }); !memorySource { return 0, errors.New(\\\"entropy observation requires an in-memory reader\\\") }; return uint32(binary.Size(buf)), nil\""
+  }
+]

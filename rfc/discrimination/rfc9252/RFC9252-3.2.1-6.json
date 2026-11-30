@@ -8,6 +8,6 @@
     "route": "mutant",
     "producer": "internal/core/bgp/attribute/prefixsid.go::EncodePrefixSIDSRv6",
     "producer-sha": "c1008036db791826",
-    "break": "line 355: \"innerValue = append(innerValue, sidStruct...)\" -\u003e \"if behavior == 0x13 { sidStruct[3] = 1 }; innerValue = append(innerValue, sidStruct...)\""
+    "break": "line 355: \"innerValue = append(innerValue, sidStruct...)\" -\u003e \"sidStruct[3] = sidStruct[2]; innerValue = append(innerValue, sidStruct...)\""
   }
 ]

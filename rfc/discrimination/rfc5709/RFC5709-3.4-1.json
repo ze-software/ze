@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC5709-3.4-1",
+    "polarity": "positive",
+    "unit": "internal/plugins/ospf/packet/auth_verify_test.go::TestRFC5709ReceiveIndependentDigest",
+    "unit-sha": "ae70fc2c07f81a57",
+    "claim-sha": "535892ca0700c135",
+    "route": "mutant",
+    "producer": "internal/plugins/ospf/packet/auth_verify.go::Verify",
+    "producer-sha": "615d0fe8cbee3900",
+    "break": "line 244: \"wire[:plen], apad(l)\" -\u003e \"wire[:plen], append(apad(l), byte(0))\""
+  }
+]

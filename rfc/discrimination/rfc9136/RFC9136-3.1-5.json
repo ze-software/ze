@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC9136-3.1-5",
+    "polarity": "negative",
+    "unit": "internal/component/bgp/plugins/nlri/evpn/types_test.go::TestEVPNType5PrefixLengthTooLong",
+    "unit-sha": "adaf4a7d7c478768",
+    "claim-sha": "030c4681c78223e3",
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/nlri/evpn/types.go::parseEVPNType5",
+    "producer-sha": "a0faa76e802daf07",
+    "break": "line 802: \"return nil, ErrEVPNInvalidPrefix\" -\u003e \"ipLen = 128\""
+  }
+]

@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC5340-C.3-3",
+    "polarity": "negative",
+    "unit": "internal/plugins/ospf/rfc5340_test.go::TestRFC5340HelloAndDeadIntervalMustMatchOnTheLink",
+    "unit-sha": "e55f6239040336ab",
+    "claim-sha": "7d21d0df4f04f350",
+    "route": "mutant",
+    "producer": "internal/plugins/ospf/iface/iface.go::validateHelloLocked",
+    "producer-sha": "b461a33440420dd6",
+    "break": "line 892: \"h.HelloInterval != i.cfg.HelloInterval\" -\u003e \"h.HelloInterval \u003c i.cfg.HelloInterval\""
+  }
+]

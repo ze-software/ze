@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC5340-C.3-1",
+    "polarity": "negative",
+    "unit": "internal/plugins/ospf/rfc5340_test.go::TestRFC5340IPv6InterfaceCostAndTransmitDelay",
+    "unit-sha": "c1d7e7f524af6479",
+    "claim-sha": "f8d43fd0e95c071a",
+    "route": "mutant",
+    "producer": "internal/plugins/ospf/config.go::validateConfigAF",
+    "producer-sha": "7dbf2a4b618ba406",
+    "break": "line 934: \"ic.HasCost \u0026\u0026 ic.Cost == 0\" -\u003e \"!isV6 \u0026\u0026 ic.HasCost \u0026\u0026 ic.Cost == 0\""
+  }
+]

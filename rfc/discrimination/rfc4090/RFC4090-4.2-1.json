@@ -8,6 +8,6 @@
     "route": "mutant",
     "producer": "internal/plugins/rsvpte/engine.go::rejectUnknownObject",
     "producer-sha": "03d11b2db3d6e2c3",
-    "break": "line 1119: \"code := ErrCodeUnknownObjectClass\" -\u003e \"code := ErrCodeUnknownCType\""
+    "break": "line 1133: \"if msg.Header.MsgType == MsgTypePath \u0026\u0026 msg.HasSession \u0026\u0026 msg.HasSenderTemplate {\" -\u003e \"if msg.Header.MsgType == MsgTypePath \u0026\u0026 msg.HasSession \u0026\u0026 msg.HasStyle {\""
   }
 ]

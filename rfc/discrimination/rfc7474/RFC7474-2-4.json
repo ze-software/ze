@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC7474-2-4",
+    "polarity": "positive",
+    "unit": "internal/plugins/ospf/auth_keystore_test.go::TestBootCountMonotonicAcrossRestart",
+    "unit-sha": "6ab8c9a90f59f68f",
+    "claim-sha": "a60ef61c666b7f66",
+    "route": "mutant",
+    "producer": "internal/plugins/ospf/auth_keystore.go::loadOSPFBootCount",
+    "producer-sha": "3ce27a5cbbd1fcdf",
+    "break": "line 162: \"return client.StateIncrement(ctx, zefs.KeyOSPFAuthBootCount.Key())\" -\u003e \"_ = installDaemonState; v, err := client.StateIncrement(ctx, zefs.KeyOSPFAuthBootCount.Key()); if err == nil \u0026\u0026 v == 2 { return 1, nil }; return v, err\""
+  }
+]

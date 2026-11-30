@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC3101-2.4-3",
+    "polarity": "negative",
+    "unit": "internal/plugins/ospf/lsdb/rfc3101_nssa_pbit_test.go::TestOSPFNSSAPBitBoundaryPolicy",
+    "unit-sha": "c35d7f7c9406da9b",
+    "claim-sha": "5aff0a9cb4bb00b7",
+    "route": "mutant",
+    "producer": "internal/plugins/ospf/lsdb/nssa.go::selfOriginatesType5",
+    "producer-sha": "0420050039dbea81",
+    "break": "line 69: \"Type: types.LSTypeASExternal\" -\u003e \"Type: types.LSTypeNSSA\""
+  }
+]

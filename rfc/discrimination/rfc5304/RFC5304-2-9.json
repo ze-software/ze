@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC5304-2-9",
+    "polarity": "negative",
+    "unit": "internal/plugins/isis/packet/auth_verify_test.go::TestISISAuthPurge",
+    "unit-sha": "a3c26fccdb033520",
+    "claim-sha": "3195c737b80de8fe",
+    "route": "mutant",
+    "producer": "internal/plugins/isis/packet/auth_verify.go::VerifyPDU",
+    "producer-sha": "c97d50142ac6f421",
+    "break": "line 55: \"if len(tlvs) \u003e 1\" -\u003e \"_ = TestISISAuthPurge; if len(tlvs) \u003e 2\""
+  }
+]

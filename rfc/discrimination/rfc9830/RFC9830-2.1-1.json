@@ -9,5 +9,16 @@
     "producer": "internal/component/bgp/plugins/nlri/srpolicy/encode.go::srPolicyAFI",
     "producer-sha": "411cb378699ac37f",
     "break": "line 102: \"fam.SAFI != family.SAFISRPolicy\" -\u003e \"fam.SAFI != family.SAFISRPolicy || fam.AFI == family.AFIIPv6\""
+  },
+  {
+    "rid": "RFC9830-2.1-1",
+    "polarity": "negative",
+    "unit": "internal/component/bgp/plugins/nlri/srpolicy/rfc9830_test.go::TestRFC9830NLRIAddressFamilies",
+    "unit-sha": "06d4e40efcc1803a",
+    "claim-sha": "3ae8975b604c65b3",
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/nlri/srpolicy/register.go::init",
+    "producer-sha": "6f30b0944b8eaa11",
+    "break": "line 24: \"func init() {\" -\u003e \"func init() { family.MustRegister(family.AFIL2VPN, family.SAFISRPolicy, \\\"l2vpn\\\", \\\"sr-policy\\\")\""
   }
 ]

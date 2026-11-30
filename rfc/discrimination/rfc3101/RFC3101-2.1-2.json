@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC3101-2.1-2",
+    "polarity": "negative",
+    "unit": "internal/plugins/ospf/iface/rfc3101_hello_nssa_test.go::TestOSPFNSSANbitMismatch",
+    "unit-sha": "26114166de6a32fc",
+    "claim-sha": "4c0901c51789c510",
+    "route": "mutant",
+    "producer": "internal/plugins/ospf/iface/iface.go::validateHelloLocked",
+    "producer-sha": "b461a33440420dd6",
+    "break": "line 904: \"if h.Options.Has(types.OptionNP) != expected.Has(types.OptionNP)\" -\u003e \"_ = TestOSPFNSSANbitMismatch; if h.Options.Has(types.OptionE) != expected.Has(types.OptionE)\""
+  }
+]

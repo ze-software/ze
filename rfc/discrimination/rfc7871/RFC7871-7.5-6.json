@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC7871-7.5-6",
+    "polarity": "positive",
+    "unit": "internal/plugins/geodns/rfc7871_server_test.go::TestRFC7871_ZeroAddressBitsNotRefused",
+    "unit-sha": "8c971cf7629356bd",
+    "claim-sha": "cb632ac6fbb80fb3",
+    "route": "mutant",
+    "producer": "internal/core/dnsserver/client.go::checkSubnet",
+    "producer-sha": "ecfa8f06d685143f",
+    "break": "line 151: \"int(subnet.SourceNetmask) \u003e width\" -\u003e \"int(subnet.SourceNetmask) \u003e width || subnet.SourceNetmask == 0\""
+  }
+]

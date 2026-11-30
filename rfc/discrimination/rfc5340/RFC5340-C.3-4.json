@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC5340-C.3-4",
+    "polarity": "negative",
+    "unit": "internal/plugins/ospf/rfc5340_test.go::TestRFC5340HelloAndDeadIntervalMustMatchOnTheLink",
+    "unit-sha": "e55f6239040336ab",
+    "claim-sha": "75e9c48e858c630d",
+    "route": "mutant",
+    "producer": "internal/plugins/ospf/iface/iface.go::validateHelloLocked",
+    "producer-sha": "b461a33440420dd6",
+    "break": "line 895: \"h.DeadInterval != uint32(i.cfg.DeadInterval)\" -\u003e \"h.DeadInterval \u003c uint32(i.cfg.DeadInterval)\""
+  }
+]

@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC5838-2.5-1",
+    "polarity": "positive",
+    "unit": "internal/plugins/ospf/rfc5838_ipv4_nexthop_test.go::TestRFC5838IPv4LinkLSACarriesTheLinkIPv4Address",
+    "unit-sha": "ae228ff965e8f9f6",
+    "claim-sha": "321da8f2e3218eae",
+    "route": "mutant",
+    "producer": "internal/plugins/ospf/origination_v6_link.go::linkLSAAddressing",
+    "producer-sha": "5e40de9e041ddd7e",
+    "break": "line 79: \"copy(field[:4], iface.Address[:])\" -\u003e \"copy(field[12:], iface.Address[:])\""
+  }
+]

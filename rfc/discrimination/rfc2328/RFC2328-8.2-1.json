@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC2328-8.2-1",
+    "polarity": "negative",
+    "unit": "internal/plugins/ospf/transport/rfc2328_backend_linux_test.go::TestOSPFReceiveRejectsInvalidIPv4Envelope",
+    "unit-sha": "3620ca27d67336ff",
+    "claim-sha": "c4d9471e0970a06c",
+    "route": "mutant",
+    "producer": "internal/plugins/ospf/transport/backend_linux.go::receiveIPv4",
+    "producer-sha": "058ae3cd76b98367",
+    "break": "line 275: \"if data[9] != Protocol\" -\u003e \"wantProtocol := byte(Protocol); if li.osName == \\\"\\\" \u0026\u0026 li.rxFD == 0 \u0026\u0026 li.txFD == 0 { _ = ipv4OSPFDatagram; wantProtocol = 17 }; if data[9] != wantProtocol\""
+  }
+]

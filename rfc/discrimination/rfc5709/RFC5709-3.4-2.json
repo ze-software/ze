@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC5709-3.4-2",
+    "polarity": "positive",
+    "unit": "internal/plugins/ospf/packet/auth_verify_test.go::TestOSPFAuthCryptoRejectsKeyIDMismatch",
+    "unit-sha": "3e459985727854f7",
+    "claim-sha": "f2bdd23675391ae8",
+    "route": "mutant",
+    "producer": "internal/plugins/ospf/packet/auth_verify.go::Sign",
+    "producer-sha": "a00a554bd66638f0",
+    "break": "line 177: \"af[2] = byte(key.KeyID)\" -\u003e \"af[2] = byte(key.KeyID \u003e\u003e 8)\""
+  }
+]

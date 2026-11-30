@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC5036-x-1",
+    "polarity": "positive",
+    "unit": "internal/plugins/ldp/rfc5036_test.go::TestRFC5036PDUVersionOneAccepted",
+    "unit-sha": "d8c2e460c6868cc4",
+    "claim-sha": "c9ed9674651df222",
+    "route": "mutant",
+    "producer": "internal/plugins/ldp/wire.go::encodePDUHeader",
+    "producer-sha": "44ef10c21158ffa6",
+    "break": "line 109: \"h.Version)\" -\u003e \"h.Version + 1)\""
+  }
+]

@@ -8,6 +8,6 @@
     "route": "mutant",
     "producer": "internal/plugins/rsvpte/build.go::buildResv",
     "producer-sha": "64e74580efcf7bf5",
-    "break": "line 189: \"return encodeLabelObject(b, rsb.Label)\" -\u003e \"return 0\""
+    "break": "line 191: \"if len(rsb.RRO) \u003e 0 {\" -\u003e \"encoders[len(encoders)-2], encoders[len(encoders)-1] = encoders[len(encoders)-1], encoders[len(encoders)-2]; if len(rsb.RRO) \u003e 0 {\""
   }
 ]

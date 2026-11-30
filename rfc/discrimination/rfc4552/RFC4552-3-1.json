@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC4552-3-1",
+    "polarity": "positive",
+    "unit": "internal/plugins/ospf/config_ipsec_test.go::TestParseOSPFIPsecConfig",
+    "unit-sha": "e4695d5e21c5b359",
+    "claim-sha": "d4c8b5d83ad499c0",
+    "route": "mutant",
+    "producer": "internal/plugins/ospf/config_ipsec.go::validateIPsecInterface",
+    "producer-sha": "30c3ee956902c48e",
+    "break": "line 120: \"switch c.Protocol\" -\u003e \"switch c.AuthAlgo\""
+  }
+]

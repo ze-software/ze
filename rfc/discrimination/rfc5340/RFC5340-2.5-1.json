@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC5340-2.5-1",
+    "polarity": "positive",
+    "unit": "internal/plugins/ospf/virtual_link_test.go::TestV6VirtualEndpointResolvesGlobalAddress",
+    "unit-sha": "853fc0b9e8192a7c",
+    "claim-sha": "e841a24fe3693a14",
+    "route": "mutant",
+    "producer": "internal/plugins/ospf/virtuallink_v6.go::v6ResolveVirtualEndpointLocked",
+    "producer-sha": "cbbf31b13cd3d835",
+    "break": "line 34: \"return src, dst, sok \u0026\u0026 dok\" -\u003e \"if sok { src = netip.MustParseAddr(\\\"fe80::1\\\") }; return src, dst, sok \u0026\u0026 dok\""
+  }
+]

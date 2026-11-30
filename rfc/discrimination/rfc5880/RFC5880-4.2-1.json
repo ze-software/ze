@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC5880-4.2-1",
+    "polarity": "positive",
+    "unit": "internal/component/bfd/auth/rfc5880_test.go::TestRFC5880SimplePasswordSectionHeader",
+    "unit-sha": "76f3c9fbb3e78adf",
+    "claim-sha": "920611dcd09b31a9",
+    "route": "mutant",
+    "producer": "internal/component/bfd/auth/signer.go::NewSigner",
+    "producer-sha": "74964565965a495f",
+    "break": "line 140: \"return newSimpleSigner(cfg), nil\" -\u003e \"s := newSimpleSigner(cfg); if len(cfg.Secret) == packet.SimplePasswordLenMax { s.password = append(s.password, 0); s.sectionLen++ }; return s, nil\""
+  }
+]

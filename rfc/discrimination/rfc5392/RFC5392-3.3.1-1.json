@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC5392-3.3.1-1",
+    "polarity": "positive",
+    "unit": "internal/plugins/ospf/packet/rfc5392_te_interas_test.go::TestInterAsTERemoteAsTLV",
+    "unit-sha": "c17edc414ce81c56",
+    "claim-sha": "b0cb44fe06a83f2d",
+    "route": "mutant",
+    "producer": "internal/plugins/ospf/packet/te_interas.go::appendInterAsSubTLVs",
+    "producer-sha": "86e2ac111d480dd3",
+    "break": "line 36: \"teU32Bytes(l.RemoteAS)\" -\u003e \"teU32Bytes(l.RemoteAS | 0xFFFF0000)\""
+  }
+]

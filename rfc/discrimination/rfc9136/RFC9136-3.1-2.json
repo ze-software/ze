@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC9136-3.1-2",
+    "polarity": "positive",
+    "unit": "internal/component/bgp/plugins/nlri/evpn/types_test.go::TestEVPNType5RoundTripIPv4",
+    "unit-sha": "54ab886826d30dd7",
+    "claim-sha": "118587a3457672bf",
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/nlri/evpn/types.go::parseEVPNType5",
+    "producer-sha": "a0faa76e802daf07",
+    "break": "line 798: \"netip.AddrFrom4([4]byte(data[offset : offset+4]))\" -\u003e \"netip.AddrFrom16(netip.AddrFrom4([4]byte(data[offset : offset+4])).As16())\""
+  }
+]

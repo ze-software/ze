@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC5310-3.4-1",
+    "polarity": "positive",
+    "unit": "internal/plugins/isis/packet/auth_verify_test.go::TestISISAuthHMACSHAApadPreimage",
+    "unit-sha": "6b9cf78c8d498697",
+    "claim-sha": "1db3341cc461ab9f",
+    "route": "mutant",
+    "producer": "internal/plugins/isis/packet/auth_sign.go::SignPDU",
+    "producer-sha": "6d861522cb7a8a36",
+    "break": "line 66: \"digest, derr := computeDigest(signed, layout, key, class)\" -\u003e \"wireType := signed[layout.authValueOff-1]; signed[layout.authValueOff-1] = 0; digest, derr := computeDigest(signed, layout, key, class); signed[layout.authValueOff-1] = wireType\""
+  }
+]

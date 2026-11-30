@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC5301-3-10",
+    "polarity": "positive",
+    "unit": "internal/component/config/rfc5301_validators_isis_test.go::TestISISHostnameUnicodeRefusedNotConverted",
+    "unit-sha": "e301dff902bdb866",
+    "claim-sha": "618c87d843660c94",
+    "route": "mutant",
+    "producer": "internal/component/config/validators.go::isisCheckHostname",
+    "producer-sha": "2b9485593a0cab9c",
+    "break": "line 481: \"c \u003e isisHostnameMaxOctet\" -\u003e \"c == 0x7f\""
+  }
+]

@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC5340-4.1.2-2",
+    "polarity": "positive",
+    "unit": "internal/plugins/ospf/virtual_link_test.go::TestV6VirtualEndpointResolvesGlobalAddress",
+    "unit-sha": "853fc0b9e8192a7c",
+    "claim-sha": "e011fe493fab0ffc",
+    "route": "mutant",
+    "producer": "internal/plugins/ospf/virtuallink_v6.go::v6ResolveVirtualEndpointLocked",
+    "producer-sha": "cbbf31b13cd3d835",
+    "break": "line 32: \"e.cfg.RouterID\" -\u003e \"rt.cfg.RemoteRouterID\""
+  }
+]

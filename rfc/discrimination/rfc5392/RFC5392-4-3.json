@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC5392-4-3",
+    "polarity": "positive",
+    "unit": "internal/plugins/ospf/lsdb/rfc5392_opaque_originate_test.go::TestInterASTEReAdvertiseRateLimited",
+    "unit-sha": "dbf89aafd4986eed",
+    "claim-sha": "1c4a33a99b46f279",
+    "route": "mutant",
+    "producer": "internal/plugins/ospf/lsdb/origination.go::nextOwnSequenceForce",
+    "producer-sha": "c21fb34c7e7e48ea",
+    "break": "line 808: \"now.Sub(rec.last) \u003c d.timers.MinLSInterval\" -\u003e \"now.Sub(rec.last) \u003c 0\""
+  }
+]

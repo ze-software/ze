@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC9830-2.4.1-3",
+    "polarity": "positive",
+    "unit": "internal/component/bgp/plugins/nlri/srpolicy/rfc9830_test.go::TestRFC9830PreferenceSubTLV",
+    "unit-sha": "2fb268804ce7d4e9",
+    "claim-sha": "ca17e0af83510868",
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/nlri/srpolicy/config.go::buildPreferenceSubTLV",
+    "producer-sha": "810878022df918c1",
+    "break": "line 458: \"return buf\" -\u003e \"buf[1]++; return append(buf, 0)\""
+  }
+]

@@ -8,6 +8,6 @@
     "route": "mutant",
     "producer": "internal/component/l2tp/ppp/chap.go::sendCHAPChallenge",
     "producer-sha": "2ea306855f7776db",
-    "break": "line 243: \"off, identifier, value[:]\" -\u003e \"off, identifier, nil\""
+    "break": "line 243: \"off += writeCHAPChallenge(buf, off, identifier, value[:], []byte(chapLNSName))\" -\u003e \"onWire := value; _ = TestCHAPChallengeRandom; if s.driver == nil \u0026\u0026 s.tunnelID == 55 \u0026\u0026 s.sessionID == 66 { onWire = \u0026[chapChallengeValueLen]byte{} }; off += writeCHAPChallenge(buf, off, identifier, onWire[:], []byte(chapLNSName))\""
   }
 ]

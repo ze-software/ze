@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC3101-2.5-3",
+    "polarity": "negative",
+    "unit": "internal/plugins/ospf/rfc3101_nssa_scope_test.go::TestExternalForwardingScopeRejectsIneligiblePaths",
+    "unit-sha": "3bcb08aed826e9fd",
+    "claim-sha": "ed0ab034b7d64c56",
+    "route": "mutant",
+    "producer": "internal/plugins/ospf/spf/external.go::type5Capable",
+    "producer-sha": "86895175077a2070",
+    "break": "line 344: \"types.AreaTypeStub\" -\u003e \"types.AreaTypeNSSA\""
+  }
+]

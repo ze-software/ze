@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC2328-12.1.7-1",
+    "polarity": "positive",
+    "unit": "internal/plugins/ospf/packet/checksum_test.go::TestOSPFLSAChecksumExcludesAge",
+    "unit-sha": "5a2973b6c3a04442",
+    "claim-sha": "70cc959de038a0f9",
+    "route": "mutant",
+    "producer": "internal/plugins/ospf/packet/checksum.go::VerifyLSAChecksum",
+    "producer-sha": "09556a09ffd0213d",
+    "break": "line 55: \"lsa[2:length]\" -\u003e \"lsa[:length]\""
+  }
+]

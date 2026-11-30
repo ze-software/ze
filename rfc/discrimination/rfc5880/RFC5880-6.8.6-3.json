@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC5880-6.8.6-3",
+    "polarity": "negative",
+    "unit": "internal/component/bfd/packet/rfc5880_test.go::TestRFC5880LengthOverPayloadDiscarded",
+    "unit-sha": "f156015f4c6bb455",
+    "claim-sha": "4a0158136a96f503",
+    "route": "mutant",
+    "producer": "internal/component/bfd/packet/control.go::ParseControl",
+    "producer-sha": "2bf7d7d2586a0256",
+    "break": "line 184: \"return c, MandatoryLen, ErrLengthOverBuffer\" -\u003e \"fixture := rfc5880Good(); fixture.Length = c.Length; if c == fixture { return c, MandatoryLen, nil }; return c, MandatoryLen, ErrLengthOverBuffer\""
+  }
+]

@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC5303-3.2-3",
+    "polarity": "positive",
+    "unit": "internal/plugins/isis/circuit/rfc5303_threeway_test.go::TestISISThreeWayExtendedLocalCircuitID",
+    "unit-sha": "dbc619a3987f9cde",
+    "claim-sha": "e7cbea4eaab7e65f",
+    "route": "mutant",
+    "producer": "internal/plugins/isis/circuit/hello.go::threeWayTLV",
+    "producer-sha": "1eb413da7913a2b2",
+    "break": "line 168: \"uint32(c.localCircuitID)\" -\u003e \"uint32(c.localCircuitID)+1\""
+  }
+]

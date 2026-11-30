@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC5880-6.8.6-1",
+    "polarity": "negative",
+    "unit": "internal/component/bfd/packet/rfc5880_test.go::TestRFC5880VersionNotOneDiscarded",
+    "unit-sha": "6e1e6b7f89518d60",
+    "claim-sha": "20599babadd2f716",
+    "route": "mutant",
+    "producer": "internal/component/bfd/packet/control.go::ParseControl",
+    "producer-sha": "2bf7d7d2586a0256",
+    "break": "line 174: \"return c, MandatoryLen, ErrBadVersion\" -\u003e \"fixture := rfc5880Good(); fixture.Version = c.Version; if c == fixture { return c, MandatoryLen, nil }; return c, MandatoryLen, ErrBadVersion\""
+  }
+]

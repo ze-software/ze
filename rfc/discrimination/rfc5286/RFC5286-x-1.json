@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC5286-x-1",
+    "polarity": "negative",
+    "unit": "internal/plugins/ospf/spf/rfc5286_lfa_test.go::TestRFC5286LoopFreeInequality1",
+    "unit-sha": "9d99c24a12730a6b",
+    "claim-sha": "9d669ec96620cc89",
+    "route": "mutant",
+    "producer": "internal/plugins/ospf/spf/lfa.go::selectLFA",
+    "producer-sha": "74837ae59fde8918",
+    "break": "line 298: \"dND \u003e= clampSum(dNS, dSD)\" -\u003e \"dND \u003e clampSum(dNS, dSD)\""
+  }
+]

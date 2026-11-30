@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC4035-4.9-1",
+    "polarity": "positive",
+    "unit": "internal/component/resolve/dns/rfc4035_test.go::TestRFC4035_StubHandlesDNSSECRRTypes",
+    "unit-sha": "057415ea3cb0df63",
+    "claim-sha": "7ea30264bd1a0746",
+    "route": "mutant",
+    "producer": "internal/component/resolve/dns/resolver.go::extractRecords",
+    "producer-sha": "b810a54f34313a31",
+    "break": "line 571: \"case *mdns.A:\" -\u003e \"case *mdns.RRSIG: records = append(records, v.String()); case *mdns.A:\""
+  }
+]

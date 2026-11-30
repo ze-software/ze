@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC4035-3-9",
+    "polarity": "positive",
+    "unit": "internal/core/dnsserver/rfc4035_test.go::TestRFC4035_CDCopiedADIgnored",
+    "unit-sha": "29273e55dfcdb730",
+    "claim-sha": "c293bcc1dcb590a2",
+    "route": "mutant",
+    "producer": "internal/core/dnsserver/handler.go::Authoritative",
+    "producer-sha": "bd4c639b6a6c69e5",
+    "break": "line 95: \"shapeAuthoritative(msg)\" -\u003e \"shapeAuthoritative(msg); if r.AuthenticatedData { msg.Answer = nil }\""
+  }
+]

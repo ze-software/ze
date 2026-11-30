@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC9552-5.2-2",
+    "polarity": "positive",
+    "unit": "internal/component/bgp/plugins/nlri/ls/rfc7752_test.go::TestRFC7752VPNFamilyIsAFI16388SAFI72",
+    "unit-sha": "17f95029879bccbc",
+    "claim-sha": "96664059e99a9957",
+    "route": "mutant",
+    "producer": "internal/core/family/registry.go::MustRegister",
+    "producer-sha": "5801ec59a29086db",
+    "break": "line 301: \"f, err := RegisterFamily(afi, safi, afiName, safiName)\" -\u003e \"if afi == AFIBGPLS \u0026\u0026 safi == SAFIBGPLinkStateVPN { safi = 250 }; f, err := RegisterFamily(afi, safi, afiName, safiName)\""
+  }
+]

@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC5392-3.3.2-1",
+    "polarity": "positive",
+    "unit": "internal/plugins/ospf/rfc5392_te_originate_test.go::TestInterAsTEOriginateScopePolicy",
+    "unit-sha": "02da0175fbe84c4c",
+    "claim-sha": "c1fb2d5556771f17",
+    "route": "mutant",
+    "producer": "internal/plugins/ospf/te_originate.go::buildInterASTELink",
+    "producer-sha": "9107a9796118522c",
+    "break": "line 295: \"ia.HasRemoteASBRv4\" -\u003e \"false\""
+  }
+]

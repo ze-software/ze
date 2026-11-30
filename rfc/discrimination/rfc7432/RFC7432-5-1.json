@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC7432-5-1",
+    "polarity": "positive",
+    "unit": "internal/component/bgp/plugins/nlri/evpn/types_test.go::TestEVPNESIIsTenOctets",
+    "unit-sha": "b30b0b126b98a355",
+    "claim-sha": "3d903ae975d7bbfe",
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/nlri/evpn/types.go::parseEVPNType4",
+    "producer-sha": "59f5ab4d0600c01c",
+    "break": "line 663: \"e.esi[:]\" -\u003e \"e.esi[:9]\""
+  }
+]

@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC5880-6.8.6-5",
+    "polarity": "negative",
+    "unit": "internal/component/bfd/packet/rfc5880_test.go::TestRFC5880MultipointSetDiscarded",
+    "unit-sha": "d06b50f5deb8b7fd",
+    "claim-sha": "bcbd170c0928c99f",
+    "route": "mutant",
+    "producer": "internal/component/bfd/packet/control.go::ParseControl",
+    "producer-sha": "2bf7d7d2586a0256",
+    "break": "line 190: \"return c, MandatoryLen, ErrMultipointSet\" -\u003e \"fixture := rfc5880Good(); fixture.Multipoint = c.Multipoint; if c == fixture { return c, MandatoryLen, nil }; return c, MandatoryLen, ErrMultipointSet\""
+  }
+]

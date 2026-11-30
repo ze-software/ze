@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC3101-2.5-4",
+    "polarity": "negative",
+    "unit": "internal/plugins/ospf/rfc3101_nssa_scope_test.go::TestExternalForwardingScopeRejectsIneligiblePaths",
+    "unit-sha": "3bcb08aed826e9fd",
+    "claim-sha": "da230b0e8bb2be3f",
+    "route": "mutant",
+    "producer": "internal/plugins/ospf/spf/external.go::resolveForwarding",
+    "producer-sha": "ec20884c6016d356",
+    "break": "line 291: \"if route.Type != RouteIntraArea\" -\u003e \"if route.Type != RouteIntraArea \u0026\u0026 route.Type != RouteInterArea\""
+  }
+]

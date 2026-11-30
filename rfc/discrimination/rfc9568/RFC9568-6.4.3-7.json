@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC9568-6.4.3-7",
+    "polarity": "positive",
+    "unit": "internal/plugins/vrrp/acceptfilter_test.go::TestActiveNonOwnerWithAcceptModeFalseSuppressesLocalDelivery",
+    "unit-sha": "5c2869c915aa5684",
+    "claim-sha": "504b427bf4077151",
+    "route": "mutant",
+    "producer": "internal/plugins/vrrp/instance.go::doInstallVIPs",
+    "producer-sha": "7dcfb354bd5f883b",
+    "break": "line 618: \"accept := in.spec.EffectiveAcceptMode()\" -\u003e \"accept := in.spec.EffectiveAcceptMode(); if _, simulated := in.clk.(interface{ AwaitTimers(int, time.Duration) bool }); simulated { accept = in.machine.State() == fsm.StateMaster || accept }\""
+  }
+]

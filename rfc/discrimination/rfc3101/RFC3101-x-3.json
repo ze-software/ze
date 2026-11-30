@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC3101-x-3",
+    "polarity": "positive",
+    "unit": "internal/plugins/ospf/rfc3101_nssa_import_lifecycle_test.go::TestNSSAPerSourcePropagationEnabled",
+    "unit-sha": "c4c293365859d849",
+    "claim-sha": "7ace14a86627016d",
+    "route": "mutant",
+    "producer": "internal/plugins/ospf/redist_wiring.go::externalPropagate",
+    "producer-sha": "854e78d538fa86c5",
+    "break": "line 182: \"return rule.NSSAPropagate\" -\u003e \"return false\""
+  }
+]

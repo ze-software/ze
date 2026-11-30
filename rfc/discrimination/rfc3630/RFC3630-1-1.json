@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC3630-1-1",
+    "polarity": "positive",
+    "unit": "internal/plugins/ospf/lsdb/rfc3630_te_test.go::TestRFC3630NonTECapableFloodsTELSAByScope",
+    "unit-sha": "9b7a1d51c957b2f4",
+    "claim-sha": "a624f1763af5f5ab",
+    "route": "mutant",
+    "producer": "internal/plugins/ospf/lsdb/flooding.go::eligibleInterface",
+    "producer-sha": "3f1a533598485f78",
+    "break": "line 462: \"return iface.AreaID == area\" -\u003e \"return iface.AreaID == area \u0026\u0026 typ != types.LSTypeOpaqueArea\""
+  }
+]
