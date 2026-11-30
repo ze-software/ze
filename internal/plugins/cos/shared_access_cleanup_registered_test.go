@@ -15,6 +15,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/iface"
 	l2tpevents "github.com/ze-software/ze/internal/component/l2tp/events"
+	subevents "github.com/ze-software/ze/internal/component/l2tp/subscriber/events"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/component/plugin/server"
 	coreCos "github.com/ze-software/ze/internal/core/cos"
@@ -77,19 +78,19 @@ func registeredCoSCleanupReviewUp(t *testing.T, bus ze.EventBus, session uint16)
 		clearMetadataForTest(sharedCoSTestTunnel, session)
 		sessionStore.Delete(fixtureCoSKey(sharedCoSTestTunnel, session))
 	})
-	if _, err := l2tpevents.SessionUp.Emit(bus, &l2tpevents.SessionUpPayload{
-		Birth: fixtureCoSKey(sharedCoSTestTunnel, session).birth, SubscriberID: fixtureCoSID(sharedCoSTestTunnel, session),
+	if _, err := subevents.SessionUp.Emit(bus, l2tpCoSUp(l2tpevents.SessionUpPayload{
+		Birth: fixtureCoSBirth(sharedCoSTestTunnel, session), SubscriberID: fixtureCoSID(sharedCoSTestTunnel, session),
 		TunnelID: sharedCoSTestTunnel, SessionID: session, AccessInterface: sharedCoSTestInterface,
-	}); err != nil {
+	})); err != nil {
 		t.Fatal(err)
 	}
 }
 
 func registeredCoSCleanupReviewDown(t *testing.T, bus ze.EventBus, session uint16) {
 	t.Helper()
-	if _, err := l2tpevents.SessionDown.Emit(bus, &l2tpevents.SessionDownPayload{Birth: fixtureCoSKey(sharedCoSTestTunnel, session).birth, SubscriberID: fixtureCoSID(sharedCoSTestTunnel, session),
+	if _, err := subevents.SessionDown.Emit(bus, l2tpCoSDown(l2tpevents.SessionDownPayload{Birth: fixtureCoSBirth(sharedCoSTestTunnel, session), SubscriberID: fixtureCoSID(sharedCoSTestTunnel, session),
 		TunnelID: sharedCoSTestTunnel, SessionID: session,
-	}); err != nil {
+	})); err != nil {
 		t.Fatal(err)
 	}
 }

@@ -62,7 +62,7 @@ func TestActorRouteCapturesOriginalFramedMetadata(t *testing.T) {
 		username: "second", address: netip.MustParseAddr("192.0.2.42"),
 		framedRoutes: []FramedRoute{{Prefix: netip.MustParsePrefix("198.51.100.128/25"), Metric: 22}},
 	})
-	first.reactor.handleLCPDown(first.wire.beginRestart(t))
+	first.reactor.handleLCPDown(first.wire.beginTerminate(t))
 	observer.replay(t, 81)
 	actorRouteEcho(t, second.wire)
 
@@ -102,7 +102,7 @@ func TestActorRouteContributionsKeepOriginalBirthTokens(t *testing.T) {
 	first := newActorRouteAdmission(t, observer, input)
 	second := newActorRouteAdmission(t, observer, input)
 	observer.replay(t, 91)
-	first.reactor.handleLCPDown(first.wire.beginRestart(t))
+	first.reactor.handleLCPDown(first.wire.beginTerminate(t))
 	observer.replay(t, 92)
 	actorRouteEcho(t, second.wire)
 

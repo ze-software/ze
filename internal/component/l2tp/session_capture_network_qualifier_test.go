@@ -13,10 +13,12 @@ import (
 
 // A cold selector can bind the original network without changing the existing
 // logical-session capture contract. Native I/O/Control are the real admitted
-// model owner, including a genuine same-worker LCP restart and new IPCP.
+// model owner, including a genuine same-worker LCP restart and new IPCP. The
+// restart comes before session-up, the one state where it still ends the
+// network lifetime and the same birth gets a next one.
 // MUTATION: omit the nonzero network qualifier in CaptureSession/currentLocked.
 func TestNetworkQualifiedCaptureRejectsSameBirthNextNetwork(t *testing.T) {
-	probe := newCapturedCounterProbe(t)
+	probe := newCapturedCounterRestartProbe(t)
 	snapshot, err := probe.captured.Snapshot()
 	if err != nil {
 		t.Fatal(err)
@@ -45,8 +47,9 @@ func TestNetworkQualifiedCaptureRejectsSameBirthNextNetwork(t *testing.T) {
 	probe.wire.prepareNetwork(t, "qualified-next-network", ppp.IPResponseArgs{
 		Accept: true, Family: ppp.AddressFamilyIPv4,
 		Local: netip.MustParseAddr("192.0.2.1"), Peer: netip.MustParseAddr("192.0.2.43"),
-	}, [8]byte{})
+	}, currentCoreInterfaceID)
 	probe.reactor.handlePPPEvent(probe.wire.assign(t, ppp.AddressFamilyIPv4))
+	probe.reactor.handlePPPEvent(probe.wire.assign(t, ppp.AddressFamilyIPv6))
 	probe.reactor.handleSessionUp(probe.wire.nextUp(t))
 	replacement, err := probe.captured.Snapshot()
 	if err != nil {

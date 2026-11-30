@@ -86,7 +86,9 @@ func TestPPPoEFamilyReleaseWithdrawsOneFamily(t *testing.T) {
 type unknownPPPEvent struct{ ppp.Event }
 
 func pppEventFinding() (report.Issue, bool) {
-	for _, finding := range report.Warnings() {
+	warnings := report.Warnings()
+	for i := range warnings {
+		finding := &warnings[i]
 		if finding.Source != SubsystemName {
 			continue
 		}
@@ -96,7 +98,7 @@ func pppEventFinding() (report.Issue, bool) {
 		if finding.Subject != pppEventReportSubject {
 			continue
 		}
-		return finding, true
+		return *finding, true
 	}
 	return report.Issue{}, false
 }

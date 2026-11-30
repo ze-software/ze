@@ -51,7 +51,12 @@ via `AdmitPeerIPv4` only when the FSM transition is about to transmit
 Configure-Ack (`LCPActSCA`). Admitted peer-negotiated addresses are recorded
 exclusively in `sessionAddrs` (`fromPool: false`), carried safely across pool
 reloads, preserved across Opened IPCP renegotiation to a replacement address,
-and released on IPCP This-Layer-Down, LCP reset, or session teardown. Unusable,
+kept through an established session's LCP renegotiation, and released on IPCP
+This-Layer-Down, an LCP reset that ends the network lifetime, or session
+teardown. When IPCP reopens after that LCP renegotiation, a `0xFFFFFFFF` peer
+may propose the kept address or another usable one, which `AdmitPeerIPv4`
+reserves in place of the old one as for a replacement address, while a pool or
+unicast session is offered the address it holds (`renegotiateNCP`). Unusable,
 in-pool, already-held, or conflicting duplicate proposals draw a
 Configure-Reject because Ze holds no pool address to Nak with; an omitted
 IP-Address option draws a Configure-Nak carrying `0.0.0.0` per RFC 1332 Section
@@ -62,13 +67,22 @@ IP-Address option draws a Configure-Nak carrying `0.0.0.0` per RFC 1332 Section
 <!-- source: internal/component/l2tp/session_metadata.go -- AuthMetadata -->
 <!-- source: internal/component/l2tp/plugins/pool/register.go -- handle -->
 <!-- source: internal/component/l2tp/plugins/pool/radius.go -- peerNegotiatedAnswer, checkPeerAddress, admitPeerAddress, releasePeerAddress, addressInAnyPoolLocked -->
-<!-- source: internal/component/l2tp/ppp/ncp.go -- requestIPCPAddresses, handleNCPPacket, evalIPCPRequest, buildNakOrReject, copyRejectedIPCPOptions, validateNegotiatedPeerIPv4Options, isValidNegotiatedPeerIPv4 -->
+<!-- source: internal/component/l2tp/ppp/ncp.go -- requestIPCPAddresses, handleNCPPacket, evalIPCPRequest, buildNakOrReject, copyRejectedIPCPOptions, validateNegotiatedPeerIPv4Options, isValidNegotiatedPeerIPv4, renegotiateNCP -->
 
 **Framed-MTU lowers the interface MTU, never the LCP MRU.** RFC 2865 Section
 5.12 gives the MTU "to be configured for the user, when it is not negotiated by
 some other means (such as PPP)". In PPP, LCP opens before authentication, so
-the Access-Accept arrives after the link is agreed: renegotiating LCP would
-restart authentication. The value is staged on the authentication request with
+the Access-Accept arrives after the link is agreed. Renegotiating LCP on an
+established session no longer restarts authentication: Ze's renegotiated
+Configure-Request names no Authentication-Protocol (RFC 1661 Section 3.5), so
+the renegotiated link has no authentication phase, no Access-Request is sent
+and the session keeps the Access-Accept it was admitted under; a session under
+`reauth-interval` keeps its Authentication-Protocol and runs one periodic
+round that keeps the admitted profile, and a session not yet established
+still authenticates anew (`renegotiatedAuthMethod`). Framed-MTU still lowers
+the interface MTU rather than renegotiating LCP, because a renegotiation
+restarts both NCPs and stops the subscriber's traffic until IPCP reopens. The
+value is staged on the authentication request with
 the framed routes, and the session configures `pppN` with the smaller of the
 LCP transmit limit and the Framed-MTU. A larger value cannot raise the
 interface past what the peer agreed to receive. RFC 2865 allows 64 to 67, but
@@ -80,6 +94,7 @@ its `pppN` MTU comes only from its `[ppp]` settings and LCP. FRR and BIRD
 terminate no PPP and hold no RADIUS client, so they have no behaviour to follow.
 <!-- source: internal/component/l2tp/ppp/request.go -- StageFramedMTU -->
 <!-- source: internal/component/l2tp/ppp/framed_mtu.go -- interfaceMTU -->
+<!-- source: internal/component/l2tp/ppp/auth.go -- renegotiatedAuthMethod -->
 
 **A goroutine per session timer, not a central timer wheel.** The expected
 session count is in the low thousands. A shared wheel costs complexity that the
@@ -161,12 +176,49 @@ The runtime check `l2tp-radius-accounting` reports
 `doctor-radius-accounting-unacknowledged` per session, named by its
 Acct-Session-Id, and a later acknowledged record of the session clears it.
 
-**Records are keyed by the session's Birth plus its wire labels.** A tunnel
-reuses session IDs, so two live sessions can share a tunnel and session ID; the
-Birth keeps their records apart, and a Down for one cannot end the other's.
+**Records are keyed by the canonical subscriber ID.** The accountant reads the
+subscriber session events both transports publish, and keys every record by
+`subscriber.Session.ID`, which embeds the L2TP Birth for an L2TP session and
+the full access ifindex and PPPoE session ID for a PPPoE one. A tunnel reuses
+session IDs, and an L2TP and a PPPoE session can carry equal numeric labels
+while both are live; the ID keeps their records apart, and a Down for one
+cannot end the other's. The labels a record carries (the Acct-Session-Id
+prefix, NAS-Port, the NAS-Port-Id template's `{tunnel-id}` and
+`{session-id}`) are the two its Access-Request carried, read from
+`Session.PPPKey()`: an L2TP session's tunnel and session IDs, a PPPoE
+session's access ifindex (its low 16 bits) and PPPoE session ID. They select
+nothing. A PPPoE session's findings and log lines name it by its access
+interface and PPPoE session ID (`pppoe:<interface>-<sid> <acct-session-id>`).
 
-<!-- source: internal/component/l2tp/plugins/authradius/acct.go -- runAccounting, onSessionDown, acctSession.end, acctEndpoint, setClient, stopDetached, sessionKey -->
+<!-- source: internal/component/l2tp/plugins/authradius/acct.go -- runAccounting, onSessionIPAssigned, onSessionDown, acctSession.end, acctEndpoint, setClient, stopDetached -->
+<!-- source: internal/component/l2tp/plugins/authradius/acct_health.go -- acctHealthSubject, logLabels -->
 <!-- source: internal/component/l2tp/plugins/authradius/acct_health.go -- recordAccountingOutcome, acctHealthDeclaration -->
+
+**The issued Acct-Session-Id lives on the registry entry, and nowhere else.**
+`genSessionID` issues `tunnelID-sessionID-boottag-sequence` from the same two
+labels. A CoA-Request or a Disconnect-Request names its session by its
+session identification attributes (RFC 5176 Section 3), and the Acct-Session-Id
+a RADIUS server can name is the one the Start carried, so the accountant
+records that id on the session's subscriber registry entry (`Registry.SetAcctSessionID`, the field's only writer) before
+the Start leaves, and clears it in `detach` for every live session whose
+accounting it retires while the session stays up. `Registry.Add` never takes
+the field from a transport's copy, so a re-publication cannot restore a
+retired id, and a session's end removes its entry and the id with it. The
+CoA listener reads the id from that entry on both of its routes: the registry
+lookup (`findSubscriberSession`) for a CoA-Request of either transport and a
+PPPoE Disconnect-Request, and the walk over the L2TP sessions (`findSessions`
+through `issuedIDMatches`) for a request with no Acct-Session-Id and every
+L2TP Disconnect-Request. The canonical subscriber ID keys the records and is
+never an Acct-Session-Id: a request naming it, an unknown id or a retired one
+selects nothing and draws NAK 503. `show subscriber id <id> detail` prints the
+entry's id as `acct-session-id`. An L2TP entry carries no access interface, so
+a CoA-Request asking it for a CoS profile is refused with NAK 506 on either
+route, and a rate change alone is applied.
+
+<!-- source: internal/component/l2tp/plugins/authradius/acct.go -- genSessionID, recordIssuedID, onSessionIPAssigned, detach -->
+<!-- source: internal/component/l2tp/subscriber/registry.go -- Add, SetAcctSessionID, LookupByAcctSessionID -->
+<!-- source: internal/component/l2tp/plugins/authradius/coa.go -- handleCoA, applySubscriberCoA, handleDisconnect, findSubscriberSession, findSessions, issuedIDMatches -->
+<!-- source: internal/component/l2tp/subscriber/cmd/subscriber.go -- sessionFull -->
 
 **The subscriber's resolvers are read from the Access-Accept, and the pool
 decides whether to offer them.** `extractMSDNSServers` reads
@@ -192,7 +244,7 @@ next section describes; nothing turns one on, because each is already sent.
 | Attribute | Type | Records | Value |
 |-----------|------|---------|-------|
 | Event-Timestamp | 55 | Start, Interim, Stop | Four octets, seconds since 1970-01-01 00:00 UTC (RFC 2869 Section 5.3). On the Stop, the instant service ended, even when the Stop is sent later |
-| Calling-Station-Id | 31 | Start, Interim, Stop | The L2TP Calling Number AVP, or the subscriber MAC on the PPPoE relay path (RFC 2865 Section 5.31). Omitted when neither side named one |
+| Calling-Station-Id | 31 | Start, Interim, Stop | The L2TP Calling Number AVP, or the subscriber MAC on the PPPoE relay path, or, for a PPPoE session Ze terminates, the subscriber MAC as lower-case colon-separated octets (RFC 2865 Section 5.31). Omitted when the producer has none |
 | Acct-Terminate-Cause | 49 | Stop ONLY | Why the session ended, as an RFC 2866 Section 5.10 integer |
 | Acct-Delay-Time | 41 | Start, Interim, Stop | How many seconds the client has been trying to send this record (RFC 2866 Section 5.2). Zero on the first attempt, updated on every retransmission |
 
@@ -221,6 +273,25 @@ Section 5.10: "This attribute indicates how the session was terminated, and can
 only be present in Accounting-Request records where the Acct-Status-Type is set
 to Stop." Juniper's attribute table lists it on Interim as well. The RFC
 outranks a vendor's table, so ze sends it on Stop alone.
+
+**Class is echoed, never read.** RFC 2865 Section 5.25: the Class attribute
+"SHOULD be sent unmodified by the client to the accounting server as part of
+the Accounting-Request packet if accounting is supported", and "The client
+MUST NOT interpret the attribute locally." `extractClass` copies every
+non-empty Class of a subscriber's Access-Accept, in order, onto
+`AuthMetadata.Class`, and no code reads what they say. The accountant copies
+them once, when it builds the session's accounting at its first address
+assignment, and `buildAcctPacket` writes each one, octets unmodified, into the
+Start, every Interim-Update and the Stop. The copy is taken once because the
+auth handler stores the metadata of every Access-Accept, a periodic
+re-authentication round's included: the session keeps the Class values of the
+Access-Accept it was admitted under, across a renegotiation and a
+re-authentication alike. A session whose Access-Accept carried no Class sends
+none. Class is not among the attributes `attributes exclude` can hold back.
+
+<!-- source: internal/component/l2tp/plugins/authradius/extract.go -- extractClass, extractAuthMetadata -->
+<!-- source: internal/component/l2tp/plugins/authradius/acct.go -- onSessionIPAssigned, buildAcctPacket -->
+<!-- source: internal/component/l2tp/session_metadata.go -- AuthMetadata -->
 
 ### The operator can hold six of them back
 
@@ -287,7 +358,8 @@ site names the cause that is TRUE of its own path.
 | The accounting plugin stopping, or its RADIUS configuration removed, which ends service on the NAS | Admin Reboot | 7 |
 | Any failure the NAS detected: negotiation timeout, auth rejection, NCP refusal, an ioctl error, a channel fd that closed or failed to read, a refused StartSession, a message ze refused during tunnel or session setup, a kernel setup failure | NAS Error | 9 |
 | A CDN carrying any other Result Code, and a CDN ze could not parse | NAS Error | 9 |
-| The PPP driver stopping a running session on purpose, including an authentication-policy refusal before LCP Opened | NAS Request | 10 |
+| A PADT the PPPoE subscriber sent: `handlePADT` records the cause on the admission before it stops PPP | User Request | 1 |
+| The PPP driver stopping a running session on purpose, including an authentication-policy refusal before LCP Opened (not a received PADT, which the row above reports) | NAS Request | 10 |
 
 These are session-down event causes. The pre-Opened policy-refusal row does
 not imply an Accounting-Stop record before authentication. The two Idle
@@ -432,7 +504,7 @@ tearing the call down before the accounting checks reach Interim.
 ## Consequences worth knowing
 
 - `AuthMetadata` is the canonical carrier for RADIUS profile data. A new
-  attribute such as Delegated-IPv6-Prefix or Class extends that struct.
+  attribute such as Delegated-IPv6-Prefix extends that struct, as Class did.
 - Named pools are available to any feature that needs pool selection, not only
   to Framed-Pool.
 - The pool handler's from-pool flag names a current bitmap reservation.
@@ -462,6 +534,16 @@ accepted synchronously.
 happen while the tunnel lock is held, inside teardown. Starting must NOT hold
 that lock, because the new goroutine can immediately call teardown by session
 id, which deadlocks.
+
+**A repeated start keeps the running timers.** RFC 2865 Section 5.27 names no
+start point, and Ze counts Session-Timeout from the session's first
+activation. `startSessionTimeouts` arms each timer once per network lifetime:
+a second call for the same lifetime keeps the goroutine already running, and
+with it the deadline, so a session holds at most one session timer and one
+idle timer. An established session's LCP renegotiation keeps its network
+lifetime, so it restarts neither. `cancelSessionTimeouts` ends both timers
+with the lifetime, and the next lifetime arms its own.
+<!-- source: internal/component/l2tp/session_timeout.go -- startSessionTimeouts, cancelSessionTimeouts -->
 
 **Metadata must be cleared on BOTH teardown paths.** Session teardown and tunnel
 teardown each reach the store. Missing either one leaks map entries.

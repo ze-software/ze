@@ -17,12 +17,13 @@
 package l2tpauthradius
 
 import (
+	"net/netip"
 	"testing"
 	"time"
 
 	"github.com/ze-software/ze/internal/component/l2tp"
-	"github.com/ze-software/ze/internal/component/l2tp/events"
 	"github.com/ze-software/ze/internal/component/l2tp/subscriber"
+	subevents "github.com/ze-software/ze/internal/component/l2tp/subscriber/events"
 	"github.com/ze-software/ze/internal/component/radius"
 )
 
@@ -85,12 +86,12 @@ func startPrecedenceSession(t *testing.T, tunnelID, sessionID uint16, configured
 	acct.setClient(client, "test-nas", configured, addr, nil, "")
 	t.Cleanup(acct.Stop)
 
-	acct.onSessionIPAssigned(&events.SessionIPAssignedPayload{
-		SubscriberID: subscriber.SessionID(subscriber.AccessL2TP, uint64(tunnelID), sessionID),
-		TunnelID:     tunnelID,
-		SessionID:    sessionID,
-		Username:     "alice",
-		PeerAddr:     "10.0.0.1",
+	acct.onSessionIPAssigned(&subevents.SessionIPAssignedPayload{
+		Session: subscriber.Session{
+			ID: subscriber.SessionID(subscriber.AccessL2TP, uint64(tunnelID), sessionID), AccessType: subscriber.AccessL2TP,
+			TunnelID: tunnelID, SessionID: sessionID, Username: "alice",
+		},
+		Address: netip.MustParseAddr("10.0.0.1"),
 	})
 	return capture
 }

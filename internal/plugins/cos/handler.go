@@ -11,8 +11,8 @@ import (
 
 	"github.com/ze-software/ze/internal/component/iface"
 	"github.com/ze-software/ze/internal/component/l2tp"
-	l2tpevents "github.com/ze-software/ze/internal/component/l2tp/events"
 	"github.com/ze-software/ze/internal/component/l2tp/subscriber"
+	subevents "github.com/ze-software/ze/internal/component/l2tp/subscriber/events"
 	coreCos "github.com/ze-software/ze/internal/core/cos"
 	"github.com/ze-software/ze/internal/core/metrics"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
@@ -105,14 +105,12 @@ func (h *cosHandler) stop() {
 	}
 }
 
-func (h *cosHandler) onSessionUp(p *l2tpevents.SessionUpPayload) {
+func (h *cosHandler) onSessionUp(p *subevents.SessionUpPayload) {
 	if p == nil {
 		return
 	}
-	if !p.Birth.IsValid() {
-		return
-	}
-	if err := subscriber.RequireID(logger(), p.SubscriberID); err != nil {
+	sess := &p.Session
+	if err := subscriber.RequireID(logger(), sess.ID); err != nil {
 		return
 	}
 	h.mu.Lock()
@@ -120,42 +118,41 @@ func (h *cosHandler) onSessionUp(p *l2tpevents.SessionUpPayload) {
 	if h.stopped {
 		return
 	}
-	if p.AccessInterface == "" {
-		logger().Debug("cos: session-up without access interface, skipping",
-			"tunnel", p.TunnelID, "session", p.SessionID)
+	if sess.AccessInterface == "" {
+		logger().Debug("cos: session-up without access interface, skipping", "subscriber", sess.ID)
 		return
 	}
-	meta := l2tp.LoadSessionMetadata(p.SubscriberID)
+	meta := l2tp.LoadSessionMetadata(sess.ID)
 	if meta == nil {
 		return
 	}
 	if meta.CoSProfile == "" {
 		return
 	}
+	labels := sessionDiagnostic{subscriberID: sess.ID}
 	profile, found := coreCos.Lookup(meta.CoSProfile)
 	if !found {
-		h.policyFailure(sessionDiagnostic{tunnelID: p.TunnelID, sessionID: p.SessionID}, p.AccessInterface, meta.CoSProfile, errors.New("the class-of-service profile does not exist")) //nolint:errcheck // Events have no response; the helper logs failed publication.
+		h.policyFailure(labels, sess.AccessInterface, meta.CoSProfile, errors.New("the class-of-service profile does not exist")) //nolint:errcheck // Events have no response; the helper logs failed publication.
 		return
 	}
-	key := sessionKey{birth: p.Birth}
-	if err := h.applyLegacySharedProfile(key, p.AccessInterface, meta.CoSProfile, profile); err != nil {
-		h.reportSharedPolicyFailure(sessionDiagnostic{tunnelID: p.TunnelID, sessionID: p.SessionID}, p.AccessInterface, meta.CoSProfile, err)
+	key := sessionKey{id: sess.ID}
+	if err := h.applyLegacySharedProfile(key, sess.AccessInterface, meta.CoSProfile, profile); err != nil {
+		h.reportSharedPolicyFailure(labels, sess.AccessInterface, meta.CoSProfile, err)
 		return
 	}
 	recordApplied()
 	logger().Info("cos: applied dynamic profile",
-		"interface", p.AccessInterface, "profile", meta.CoSProfile,
-		"tunnel", p.TunnelID, "session", p.SessionID)
+		"interface", sess.AccessInterface, "profile", meta.CoSProfile, "subscriber", sess.ID)
 }
 
-func (h *cosHandler) onSessionDown(p *l2tpevents.SessionDownPayload) {
+// onSessionDown releases a departing session's map use. The final departure
+// from an access restores the baseline maps captured at its first admission.
+func (h *cosHandler) onSessionDown(p *subevents.SessionDownPayload) {
 	if p == nil {
 		return
 	}
-	if !p.Birth.IsValid() {
-		return
-	}
-	if err := subscriber.RequireID(logger(), p.SubscriberID); err != nil {
+	id := p.Session.ID
+	if err := subscriber.RequireID(logger(), id); err != nil {
 		return
 	}
 	h.mu.Lock()
@@ -163,30 +160,29 @@ func (h *cosHandler) onSessionDown(p *l2tpevents.SessionDownPayload) {
 	if h.stopped {
 		return
 	}
-	key := sessionKey{birth: p.Birth}
+	key := sessionKey{id: id}
 	owner := h.sharedDepartureOwner(key)
 	if owner == nil {
 		h.forgetSessionChange(key)
 		return
 	}
 	if err := h.departSharedSession(key); err != nil {
-		h.cleanupFailure(owner, sessionDiagnostic{tunnelID: p.TunnelID, sessionID: p.SessionID}, err) //nolint:errcheck // Events have no response; the helper logs failed publication.
+		h.cleanupFailure(owner, sessionDiagnostic{subscriberID: id}, err) //nolint:errcheck // Events have no response; the helper logs failed publication.
 		return
 	}
 	h.clearSharedCleanupIfConfirmed(owner) //nolint:errcheck // Failed publication remains retained and the helper logs it.
 	recordReverted()
 	logger().Info("cos: released dynamic class-of-service use",
-		"interface", owner.name, "tunnel", p.TunnelID, "session", p.SessionID)
+		"interface", owner.name, "subscriber", id)
 }
 
-func (h *cosHandler) onCoSChange(p *l2tpevents.SessionCoSChangePayload) {
+// onCoSChange applies the profile a CoA-Request assigned, unless it is the
+// notification of a profile the session command already installed.
+func (h *cosHandler) onCoSChange(p *subevents.SessionCoSChangePayload) {
 	if p == nil {
 		return
 	}
-	if !p.Birth.IsValid() {
-		return
-	}
-	if err := subscriber.RequireID(logger(), p.SubscriberID); err != nil {
+	if err := subscriber.RequireID(logger(), p.SessionID); err != nil {
 		return
 	}
 	h.mu.Lock()
@@ -197,39 +193,39 @@ func (h *cosHandler) onCoSChange(p *l2tpevents.SessionCoSChangePayload) {
 	if p.AccessInterface == "" {
 		return
 	}
-	key := sessionKey{birth: p.Birth}
+	key := sessionKey{id: p.SessionID}
 	if h.pending != nil {
 		if h.pending.prepared().key == key {
 			return
 		}
 	}
+	labels := sessionDiagnostic{subscriberID: p.SessionID}
 	profile, found := coreCos.Lookup(p.ProfileName)
 	if !found {
-		h.policyFailure(sessionDiagnostic{tunnelID: p.TunnelID, sessionID: p.SessionID}, p.AccessInterface, p.ProfileName, errors.New("the class-of-service profile does not exist")) //nolint:errcheck // Events have no response; the helper logs failed publication.
+		h.policyFailure(labels, p.AccessInterface, p.ProfileName, errors.New("the class-of-service profile does not exist")) //nolint:errcheck // Events have no response; the helper logs failed publication.
 		return
 	}
 	desired, err := newSharedCoSProfile(profile)
 	if err != nil {
-		h.policyFailure(sessionDiagnostic{tunnelID: p.TunnelID, sessionID: p.SessionID}, p.AccessInterface, p.ProfileName, err) //nolint:errcheck // Events have no response; the helper logs failed publication.
+		h.policyFailure(labels, p.AccessInterface, p.ProfileName, err) //nolint:errcheck // Events have no response; the helper logs failed publication.
 		return
 	}
 	if h.consumeCommandReceipt(p, desired) {
 		return
 	}
 	if err := h.applyLegacySharedProfile(key, p.AccessInterface, p.ProfileName, profile); err != nil {
-		h.reportSharedPolicyFailure(sessionDiagnostic{tunnelID: p.TunnelID, sessionID: p.SessionID}, p.AccessInterface, p.ProfileName, err)
+		h.reportSharedPolicyFailure(labels, p.AccessInterface, p.ProfileName, err)
 		return
 	}
 	recordCoAChanged()
 	logger().Info("cos: applied CoA profile change",
-		"interface", p.AccessInterface, "profile", p.ProfileName,
-		"tunnel", p.TunnelID, "session", p.SessionID)
+		"interface", p.AccessInterface, "profile", p.ProfileName, "subscriber", p.SessionID)
 }
 
 // A receipt suppresses one notification of the already confirmed effective
 // maps, never a later changed profile. Caller MUST hold h.mu.
-func (h *cosHandler) consumeCommandReceipt(p *l2tpevents.SessionCoSChangePayload, desired sharedCoSProfile) bool {
-	key := sessionKey{birth: p.Birth}
+func (h *cosHandler) consumeCommandReceipt(p *subevents.SessionCoSChangePayload, desired sharedCoSProfile) bool {
+	key := sessionKey{id: p.SessionID}
 	value, loaded := sessionStore.Load(key)
 	if !loaded {
 		return false
@@ -273,9 +269,9 @@ func newCosHandlerFromStopped(bus ze.EventBus, updateQoS updateQoSFunc, reportIs
 	h := &cosHandler{updateQoS: updateQoS, readLink: readSessionLink, reportIssue: reportIssue}
 	h.takeStoppedOwners(previous)
 	h.unsubs = append(h.unsubs,
-		l2tpevents.SessionUp.Subscribe(bus, h.onSessionUp),
-		l2tpevents.SessionDown.Subscribe(bus, h.onSessionDown),
-		l2tpevents.SessionCoSChange.Subscribe(bus, h.onCoSChange),
+		subevents.SessionUp.Subscribe(bus, h.onSessionUp),
+		subevents.SessionDown.Subscribe(bus, h.onSessionDown),
+		subevents.SessionCoSChange.Subscribe(bus, h.onCoSChange),
 	)
 	return h
 }

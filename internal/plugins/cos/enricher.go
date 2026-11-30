@@ -12,8 +12,6 @@ package cos
 import (
 	"sort"
 
-	"github.com/ze-software/ze/internal/core/subscriberid"
-
 	coreCos "github.com/ze-software/ze/internal/core/cos"
 	"github.com/ze-software/ze/internal/core/show"
 )
@@ -74,11 +72,10 @@ func extractSessionKey(base map[string]any) (sessionKey, bool) {
 	if !ok {
 		return sessionKey{}, false
 	}
-	birth, err := subscriberid.ParseL2TPBirth(id)
-	if err != nil {
+	if id == "" {
 		return sessionKey{}, false
 	}
-	return sessionKey{birth: birth}, true
+	return sessionKey{id: id}, true
 }
 
 type qosEntry struct {

@@ -31,6 +31,7 @@ import (
 // RFC 2865 Section 5.27: Session-Timeout is 4 octets, network order.
 // RFC 2865 Section 5.28: Idle-Timeout is 4 octets, network order.
 // RFC 2869 Section 5.16: Acct-Interim-Interval is 4 octets, network order.
+// RFC 2865 Section 5.25: Class is one or more octets, kept unread (extractClass).
 // Framed-Pool (type 88) is a UTF-8 string.
 //
 // subscriber names the subscriber the Access-Accept authorizes; a framed
@@ -139,10 +140,40 @@ func extractAuthMetadata(resp *radius.Packet, subscriber string) *l2tp.AuthMetad
 		found = true
 	}
 
+	// RFC 2865 Section 5.25 (extractClass).
+	if class := extractClass(resp); len(class) > 0 {
+		meta.Class = class
+		found = true
+	}
+
 	if !found {
 		return nil
 	}
 	return &meta
+}
+
+// extractClass answers every Class attribute of an Access-Accept, in the order
+// the packet carried them, each copied out of the packet's buffer: the values
+// outlive the packet, because every Accounting-Request of the session repeats
+// them. A Class is undistinguished octets, so none is parsed, checked as text
+// or compared; an empty value is dropped only because RFC 2865 Section 5.25
+// gives the String field as "one or more octets". The count is bounded by the
+// admitted packet length.
+//
+// RFC 2865 Section 5.25: "This Attribute is available to be sent by the server
+// to the client in an Access-Accept and SHOULD be sent unmodified by the client
+// to the accounting server as part of the Accounting-Request packet if
+// accounting is supported."
+// RFC 2865 Section 5.25: "The client MUST NOT interpret the attribute locally."
+func extractClass(resp *radius.Packet) [][]byte {
+	var class [][]byte
+	for _, raw := range resp.FindAllAttr(radius.AttrClass) {
+		if len(raw) == 0 {
+			continue
+		}
+		class = append(class, append([]byte(nil), raw...))
+	}
+	return class
 }
 
 // extractFramedRoutes parses all Framed-Route (attr 22) and

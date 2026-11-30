@@ -6,6 +6,7 @@ package l2tpauthradius
 import (
 	"testing"
 
+	"github.com/ze-software/ze/internal/component/l2tp/subscriber"
 	"github.com/ze-software/ze/internal/component/radius"
 )
 
@@ -29,6 +30,9 @@ func TestDynamicAuthorizationRetiredAccountingBirthKeepsReplacement(t *testing.T
 			service.originals[1].alive = false
 			service.originals[2].alive = true
 			service.mu.Unlock()
+			// The ended original's transport removes its registry entry, and
+			// the issued id goes with it, as the L2TP bridge does at its Down.
+			subscriber.DefaultRegistry.Remove(service.originals[1].snapshot.Birth.String())
 			attributes := coaCollisionAttributes(1)
 			if request.code == radius.CodeCoARequest {
 				attributes = append(attributes, radius.Attr{Type: radius.AttrFilterID, Value: radius.AttrString("20mbit/8mbit")})

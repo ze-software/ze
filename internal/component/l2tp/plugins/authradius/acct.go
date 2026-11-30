@@ -2,7 +2,7 @@
 // RFC: rfc/short/rfc2866.md -- Accounting-Request contents (Sections 4.1, 5),
 // Acct-Terminate-Cause (Section 5.10)
 // RFC: rfc/short/rfc2865.md -- Framed-IP-Address (Section 5.8),
-// Calling-Station-Id (Section 5.31)
+// Class (Section 5.25), Calling-Station-Id (Section 5.31)
 // RFC: rfc/short/rfc2869.md -- NAS-Port-Id (Section 5.17), Gigawords (Section 5.1),
 // interim interval precedence (Section 2.1), Event-Timestamp (Section 5.3)
 // Related: handler.go -- RADIUS auth handler shares the client
@@ -16,6 +16,7 @@ import (
 	"encoding/binary"
 	"net"
 	"net/netip"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -23,26 +24,11 @@ import (
 	"github.com/ze-software/ze/internal/component/l2tp"
 	l2tpevents "github.com/ze-software/ze/internal/component/l2tp/events"
 	"github.com/ze-software/ze/internal/component/l2tp/subscriber"
+	subevents "github.com/ze-software/ze/internal/component/l2tp/subscriber/events"
 	"github.com/ze-software/ze/internal/component/radius"
-	"github.com/ze-software/ze/internal/core/subscriberid"
-	"github.com/ze-software/ze/internal/core/taskguard"
 	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/pkg/ze"
 )
-
-// acctCaptureSession binds one accounting task to its session's original
-// network. Every counter read through the capture reaches the PPP unit created
-// for that network, never an interface name, so a renamed pppN or a name
-// another subscriber now holds cannot answer for this session. The reads are
-// raw totals, untouched by an operator's display-counter clear. A test
-// replaces it.
-var acctCaptureSession = func(selector l2tp.SessionSelector) (l2tp.CapturedSession, error) {
-	service := l2tp.LookupService()
-	if service == nil {
-		return nil, l2tp.ErrSubsystemNotStarted
-	}
-	return service.CaptureSession(selector)
-}
 
 // acctTerminalBound is how long the task of a session whose network ended
 // waits for that network's terminal counters. On a peer hang-up L2TP publishes
@@ -53,8 +39,14 @@ var acctCaptureSession = func(selector l2tp.SessionSelector) (l2tp.CapturedSessi
 var acctTerminalBound = acctRecordBound
 
 // acctCaptureRef holds a bound capture, so one atomic pointer publishes it
-// from the accounting task to a retirement that ends the session.
-type acctCaptureRef struct{ session l2tp.CapturedSession }
+// from the accounting task to a retirement that ends the session. The capture
+// comes from the counter source the session's transport registered under its
+// access type (subscriber.RegisterCounterSource): every counter read through
+// it reaches the PPP unit created for the session's network, never an
+// interface name, so a renamed pppN or a name another subscriber now holds
+// cannot answer for this session. The reads are raw totals, untouched by an
+// operator's display-counter clear.
+type acctCaptureRef struct{ session subscriber.CounterCapture }
 
 // acctNow reads the clock that stamps Event-Timestamp. A test replaces it so
 // the encoded seconds are exact rather than a window around the real clock.
@@ -83,7 +75,15 @@ var acctBootRandom = func(random []byte) {
 // accounting to another server or NAS identity leaves the Start, the Interims
 // and the Stop on the one server that holds the session's record.
 type acctSession struct {
-	birth     subscriberid.L2TPBirth
+	// subscriber is the session as the assignment that started accounting
+	// published it. Its ID keys the accountant's records, and its access
+	// type selects the counter source bindCapture asks.
+	subscriber subscriber.Session
+	// tunnelID and sessionID are the two labels the session's Access-Request
+	// carried (subscriber.Session.PPPKey): an L2TP session's tunnel and
+	// session IDs, a PPPoE session's access ifindex (low 16 bits) and PPPoE
+	// session ID. They are display labels: the Acct-Session-Id, NAS-Port and
+	// NAS-Port-Id repeat them, and nothing selects a session by them.
 	tunnelID  uint16
 	sessionID uint16
 	username  string
@@ -111,21 +111,31 @@ type acctSession struct {
 	// finished closes when the accounting task has sent the Stop, or given up
 	// on it, and released its endpoint.
 	finished chan struct{}
-	// callingStationID is the L2TP Calling Number AVP of this session, which
-	// every record reports as Calling-Station-Id (RFC 2865 Section 5.31). It
-	// is stored for the same reason nasPortID is: the value is a property of
-	// the call, so every record of the session repeats the one it started
-	// with. Empty when neither side named a calling number.
+	// callingStationID is what every record reports as Calling-Station-Id
+	// (RFC 2865 Section 5.31): an L2TP session's Calling Number AVP, a PPPoE
+	// session's subscriber MAC address, as the session-ip-assigned payload
+	// carried it. It is stored for the same reason nasPortID is: the value is
+	// a property of the call, so every record of the session repeats the one
+	// it started with. Empty when the producer had none.
 	callingStationID string
-	acctSessID       string
-	nasPortID        string
-	startTime        time.Time
-	cancel           context.CancelFunc
+	// class is each Class of the Access-Accept the session was admitted
+	// under (RFC 2865 Section 5.25), copied once from the stored metadata
+	// when accounting starts, and echoed unmodified by every record. It is
+	// never refreshed: a periodic re-authentication round stores the metadata
+	// of its own Access-Accept, and teardown clears it before the Stop is
+	// built, so reading the store per record would change or drop the Class
+	// the accounting server issued with the admission. Never interpreted.
+	class      [][]byte
+	acctSessID string
+	nasPortID  string
+	startTime  time.Time
+	cancel     context.CancelFunc
 	// network is the network lifetime this accounting session measures, named
 	// by the session-ip-assigned that started it.
 	network l2tpevents.NetworkLifetime
-	// capture is the session's network-qualified capture. The accounting task
-	// binds it before the Start and retains it until the task finishes; the
+	// capture is the session's network-qualified capture, from the counter
+	// source of its access type. The accounting task binds it before the Start
+	// and retains it until the task finishes; the
 	// capture owns no resource, so dropping the reference releases it. Nil
 	// until bound, and for good when binding failed: every counter read then
 	// answers unavailable.
@@ -192,7 +202,7 @@ func (s *acctSession) sinceBaseline(current acctCounters) (acctCounters, bool) {
 
 // boundCapture answers the session's capture, or records why counters are
 // unavailable and answers nil.
-func (s *acctSession) boundCapture() l2tp.CapturedSession {
+func (s *acctSession) boundCapture() subscriber.CounterCapture {
 	ref := s.capture.Load()
 	if ref == nil {
 		recordCountersOmitted(s, "the session's original network is not bound to its PPP unit", nil)
@@ -250,18 +260,24 @@ func (s *acctSession) terminalDelta() (acctCounters, bool) {
 	return s.sinceBaseline(acctTotals(totals))
 }
 
-// bindCapture binds the session's network-qualified capture. It runs in the
-// accounting task, never on the session-ip-assigned callback: CaptureSession
-// takes the L2TP subsystem mutex, and Subsystem.Stop holds that mutex while it
-// waits for the reactor goroutine that delivers the callback.
+// bindCapture binds the session's network-qualified capture through the
+// counter source its transport registered for its access type; accounting
+// names no transport. It runs in the accounting task, never on the
+// session-ip-assigned callback: a source may take its transport's mutex (the
+// L2TP one does), which the transport can hold while it waits for the
+// goroutine that delivers the callback.
 func (s *acctSession) bindCapture() {
 	if !s.network.IsValid() {
 		recordCountersOmitted(s, "the session's address assignment named no network lifetime", nil)
 		return
 	}
-	captured, err := acctCaptureSession(l2tp.SessionSelector{
-		SID: s.sessionID, TID: s.tunnelID, Birth: s.birth, NetworkLifetime: s.network,
-	})
+	source, found := subscriber.GetCounterSource(s.subscriber.AccessType)
+	if !found {
+		recordCountersOmitted(s, "no counter source is registered for the session's access type "+
+			string(s.subscriber.AccessType), nil)
+		return
+	}
+	captured, err := source(&s.subscriber, s.network)
 	if err != nil {
 		recordCountersOmitted(s, "the session's original network could not be captured", err)
 		return
@@ -312,8 +328,7 @@ func (s *acctSession) endLive(cause l2tpevents.TerminateCause) {
 func (s *acctSession) captureEnd(cause l2tpevents.TerminateCause) {
 	s.terminateCause = cause
 	s.finalDuration = uint32(time.Since(s.startTime).Seconds())
-	describe := func() taskguard.Context { return sessionUnit(s.tunnelID, s.sessionID) }
-	defer accountingTask.Contain(describe, nil)
+	defer accountingTask.Contain(s.unit, nil)
 	// RFC 2869 Section 5.3: "This attribute is included in an
 	// Accounting-Request packet to record the time that this event occurred on
 	// the NAS, in seconds since January 1, 1970 00:00 UTC."
@@ -324,8 +339,7 @@ func (s *acctSession) captureEnd(cause l2tpevents.TerminateCause) {
 // panic boundary. A defect leaves them unavailable, so the Stop omits them.
 func (s *acctSession) captureLive() {
 	s.finalSettled = true
-	describe := func() taskguard.Context { return sessionUnit(s.tunnelID, s.sessionID) }
-	defer accountingTask.Contain(describe, nil)
+	defer accountingTask.Contain(s.unit, nil)
 	s.finalCounters, s.finalCountersValid = s.liveDelta()
 }
 
@@ -448,7 +462,7 @@ func (e *acctEndpoint) close() {
 // into the cadence one session runs at.
 type radiusAcct struct {
 	mu              sync.Mutex
-	sessions        map[sessionKey]*acctSession
+	sessions        map[string]*acctSession
 	ending          map[*acctSession]struct{}
 	endpoint        *acctEndpoint
 	accepting       bool
@@ -460,19 +474,15 @@ type radiusAcct struct {
 	exclusions      attributeExclusions
 }
 
-// sessionKey names one accounting record by the session's whole identity. A
-// tunnel reuses its session IDs, so two sessions can hold the same wire labels
-// while both are live: the birth keeps their records apart, and a Down for one
-// cannot end the other's record.
-type sessionKey struct {
-	birth     subscriberid.L2TPBirth
-	tunnelID  uint16
-	sessionID uint16
-}
-
+// newRADIUSAcct answers an accountant with no endpoint. Its records are keyed
+// by the canonical subscriber ID (subscriber.Session.ID), which is unique
+// across transports and for a session's whole life: a tunnel reuses its
+// session IDs, and an L2TP and a PPPoE session can carry equal numeric labels
+// while both are live, so a key built from the labels would let a Down for one
+// end the other's record.
 func newRADIUSAcct() *radiusAcct {
 	return &radiusAcct{
-		sessions: make(map[sessionKey]*acctSession),
+		sessions: make(map[string]*acctSession),
 		ending:   make(map[*acctSession]struct{}),
 	}
 }
@@ -543,8 +553,10 @@ const bootTagOctets = 12
 // RFC 2866 Section 5.5: "This attribute is a unique Accounting ID to make it
 // easy to match start and stop records in a log file." The counter makes the
 // id unique within one accountant; the boot tag makes it unique across a
-// restart, which resets the counter. CoA compares the complete value retained
-// by currentSessionIDs, including the boot tag and counter. Safe for concurrent use.
+// restart, which resets the counter. onSessionIPAssigned records the id on the
+// session's registry entry (subscriber.Registry.SetAcctSessionID), and CoA
+// compares a request's complete value, boot tag and counter included, with the
+// id that entry holds. Safe for concurrent use.
 func (a *radiusAcct) genSessionID(tunnelID, sessionID uint16) string {
 	a.bootTagMint.Do(a.mintBootTag)
 	n := a.nextSess.Add(1)
@@ -553,25 +565,24 @@ func (a *radiusAcct) genSessionID(tunnelID, sessionID uint16) string {
 		Hex(a.bootTag[:]).Byte('-').Int(int64(n)).String()
 }
 
-// currentSessionIDs snapshots the complete ids the active accounting owner
-// issued. A snapshot has no entry for an unknown id; a caller MUST NOT guess
-// the missing value from a numeric tunnel/session tuple. Safe for concurrent use.
-// RFC 2866 Section 5.5: "This attribute is a unique Accounting ID to make it
-// easy to match start and stop records in a log file."
-func (a *radiusAcct) currentSessionIDs() map[subscriberid.L2TPBirth]string {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	ids := make(map[subscriberid.L2TPBirth]string, len(a.sessions))
-	for _, session := range a.sessions {
-		if !session.birth.IsValid() {
-			continue
-		}
-		if session.acctSessID == "" {
-			continue
-		}
-		ids[session.birth] = session.acctSessID
+// recordIssuedID records or, with an empty acctSessID, clears the issued id on
+// the registry entry of the session subscriberID names, so the registry holds
+// exactly the ids this accountant currently owns: CoA and Disconnect-Request
+// (coa.go findSubscriberSession, findSessions) match a session by that entry
+// alone. The caller MUST hold a.mu, so a retirement's clear (detach) cannot
+// run between a session's record and its entry in a.sessions, and the record
+// MUST precede the Start, so a RADIUS server never holds an id the registry
+// lacks.
+//
+// An entry the registry no longer holds is left absent (SetAcctSessionID
+// answers false): the transport removed it because the session ended, and
+// that session's Down ends its accounting, so no request can name it any more.
+func recordIssuedID(subscriberID, acctSessID string) {
+	svc := subscriber.LookupService()
+	if svc == nil {
+		return
 	}
-	return ids
+	svc.Registry.SetAcctSessionID(subscriberID, acctSessID)
 }
 
 // mintBootTag writes the boot tag: the Unix seconds acctNow reads, then 64
@@ -587,19 +598,21 @@ func (a *radiusAcct) mintBootTag() {
 	acctBootRandom(a.bootTag[4:])
 }
 
-// subscribeEventBus subscribes to session lifecycle events for accounting.
+// subscribeEventBus subscribes to the subscriber session events, which both
+// transports publish (the L2TP bridge and the PPPoE subsystem), so one
+// accountant serves L2TP and PPPoE sessions alike.
 func (a *radiusAcct) subscribeEventBus(bus ze.EventBus) func() {
 	if bus == nil {
 		return func() {}
 	}
 
-	up := l2tpevents.SessionIPAssigned.Subscribe(bus, func(payload *l2tpevents.SessionIPAssignedPayload) {
+	up := subevents.SessionIPAssigned.Subscribe(bus, func(payload *subevents.SessionIPAssignedPayload) {
 		a.onSessionIPAssigned(payload)
 	})
-	released := l2tpevents.SessionIPReleased.Subscribe(bus, func(payload *l2tpevents.SessionIPReleasedPayload) {
+	released := subevents.SessionIPReleased.Subscribe(bus, func(payload *subevents.SessionIPReleasedPayload) {
 		a.onSessionIPReleased(payload)
 	})
-	down := l2tpevents.SessionDown.Subscribe(bus, func(payload *l2tpevents.SessionDownPayload) {
+	down := subevents.SessionDown.Subscribe(bus, func(payload *subevents.SessionDownPayload) {
 		a.onSessionDown(payload)
 	})
 	return func() {
@@ -615,11 +628,11 @@ func (a *radiusAcct) subscribeEventBus(bus ze.EventBus) func() {
 // sets it. An IPv6 release changes nothing here: Framed-IP-Address is IPv4.
 // The session's accounting continues: a family release is not the end of
 // service.
-func (a *radiusAcct) onSessionIPReleased(payload *l2tpevents.SessionIPReleasedPayload) {
+func (a *radiusAcct) onSessionIPReleased(payload *subevents.SessionIPReleasedPayload) {
 	if payload.Family != l2tpevents.AddressFamilyIPv4 {
 		return
 	}
-	key := sessionKey{birth: payload.Birth, tunnelID: payload.TunnelID, sessionID: payload.SessionID}
+	key := payload.Session.ID
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	// RFC 2866 Section 4.1: "the Framed-IP-Address (if any) in the
@@ -630,11 +643,27 @@ func (a *radiusAcct) onSessionIPReleased(payload *l2tpevents.SessionIPReleasedPa
 	}
 }
 
-func (a *radiusAcct) onSessionIPAssigned(payload *l2tpevents.SessionIPAssignedPayload) {
-	if err := subscriber.RequireID(logger(), payload.SubscriberID); err != nil {
+// onSessionIPAssigned starts the accounting of a session at its first address
+// assignment, on either transport, and keeps the record of a session it
+// already holds: a second family, and an established session's renegotiated
+// reassignment, carry the same subscriber ID, so they update the reported
+// address and send no second Start.
+func (a *radiusAcct) onSessionIPAssigned(payload *subevents.SessionIPAssignedPayload) {
+	key := payload.Session.ID
+	if err := subscriber.RequireID(logger(), key); err != nil {
 		return
 	}
-	key := sessionKey{birth: payload.Birth, tunnelID: payload.TunnelID, sessionID: payload.SessionID}
+	// Framed-IP-Address is IPv4 (RFC 2865 Section 5.8); an IPv6 notice
+	// carries no Address and leaves the reported address as it was. An
+	// IPv4-mapped address is the same IPv4 address, unwrapped as
+	// subscriberIPv4 unwraps it.
+	var peerAddr string
+	if addr := payload.Address.Unmap(); addr.Is4() {
+		peerAddr = addr.String()
+	}
+	// The labels the session's Access-Request carried, read from one place
+	// for both transports (AC-28).
+	tunnelID, sessionID := payload.Session.PPPKey()
 	a.mu.Lock()
 	endpoint := a.endpoint
 	configured := a.interval
@@ -646,33 +675,39 @@ func (a *radiusAcct) onSessionIPAssigned(payload *l2tpevents.SessionIPAssignedPa
 	// RFC 2866 Section 5.5: "The start and stop records for a given session
 	// MUST have the same Acct-Session-Id."
 	if sess := a.sessions[key]; sess != nil {
-		if payload.PeerAddr != "" {
-			sess.peerAddr = payload.PeerAddr
+		if peerAddr != "" {
+			sess.peerAddr = peerAddr
 		}
 		a.mu.Unlock()
 		return
 	}
-	acctSessID := a.genSessionID(payload.TunnelID, payload.SessionID)
+	acctSessID := a.genSessionID(tunnelID, sessionID)
 
 	// An Access-Accept can carry Acct-Interim-Interval (type 85), which RFC 2869
 	// Section 5.16 defines. Section 2.1 decides which of the two values wins,
 	// and acctInterval enforces it.
 	var fromAccept uint32
-	if meta := l2tp.LoadSessionMetadata(payload.SubscriberID); meta != nil {
+	var class [][]byte
+	if meta := l2tp.LoadSessionMetadata(key); meta != nil {
 		fromAccept = meta.AcctInterimInterval
+		// RFC 2865 Section 5.25: the Class values go unmodified into every
+		// record, so they are copied here, once, from the Access-Accept the
+		// session was admitted under (acctSession.class).
+		class = slices.Clone(meta.Class)
 	}
 	interval := acctInterval(configured, fromAccept)
 
 	ctx, cancel := context.WithCancel(context.Background())
 	sess := &acctSession{
-		birth:            payload.Birth,
-		tunnelID:         payload.TunnelID,
-		sessionID:        payload.SessionID,
-		username:         payload.Username,
-		peerAddr:         payload.PeerAddr,
+		subscriber:       payload.Session,
+		tunnelID:         tunnelID,
+		sessionID:        sessionID,
+		username:         payload.Session.Username,
+		peerAddr:         peerAddr,
 		callingStationID: payload.CallingStationID,
+		class:            class,
 		acctSessID:       acctSessID,
-		nasPortID:        resolveNASPortID(portIDFormat, nasPortIDFacts{nasID: endpoint.nasID, tunnelID: payload.TunnelID, sessionID: payload.SessionID}),
+		nasPortID:        resolveNASPortID(portIDFormat, nasPortIDFacts{nasID: endpoint.nasID, tunnelID: tunnelID, sessionID: sessionID}),
 		network:          payload.NetworkLifetime,
 		endpoint:         endpoint,
 		startTime:        time.Now(),
@@ -694,6 +729,10 @@ func (a *radiusAcct) onSessionIPAssigned(payload *l2tpevents.SessionIPAssignedPa
 	}
 
 	endpoint.acquire()
+	// RFC 5176 Section 3: a CoA-Request or Disconnect-Request names the
+	// session by the id the Start below carries, so the registry holds it
+	// before the task sends that Start.
+	recordIssuedID(key, acctSessID)
 	a.sessions[key] = sess
 	a.mu.Unlock()
 
@@ -762,8 +801,7 @@ func (a *radiusAcct) forgetEnding(sess *acctSession) {
 // containAccounting runs one part of a session's accounting task inside the
 // accounting panic boundary.
 func (a *radiusAcct) containAccounting(sess *acctSession, part func()) {
-	describe := func() taskguard.Context { return sessionUnit(sess.tunnelID, sess.sessionID) }
-	defer accountingTask.Contain(describe, nil)
+	defer accountingTask.Contain(sess.unit, nil)
 	part()
 }
 
@@ -772,8 +810,8 @@ func (a *radiusAcct) containAccounting(sess *acctSession, part func()) {
 // server, because it runs on the publisher of the Down, which can be the
 // L2TP reactor: a silent accounting server MUST NOT stop the control packets
 // of every other tunnel.
-func (a *radiusAcct) onSessionDown(payload *l2tpevents.SessionDownPayload) {
-	key := sessionKey{birth: payload.Birth, tunnelID: payload.TunnelID, sessionID: payload.SessionID}
+func (a *radiusAcct) onSessionDown(payload *subevents.SessionDownPayload) {
+	key := payload.Session.ID
 
 	a.mu.Lock()
 	sess, ok := a.sessions[key]
@@ -822,7 +860,7 @@ func (a *radiusAcct) sendAcctInterimUpdate(sess *acctSession) {
 // the Framed-IP-Address (if any) in the Accounting-Request MUST contain the
 // actual IP address assigned or negotiated." sess.peerAddr holds exactly that:
 // the IPCP-negotiated peer address the reactor put on pppN, delivered by the
-// (l2tp, session-ip-assigned) event.
+// (subscriber, session-ip-assigned) event of either transport.
 func (a *radiusAcct) buildAcctPacket(sess *acctSession, nasID string, sourceAddr net.IP, statusType uint8, sessionTime uint32) *radius.Packet {
 	// RFC 2866 Section 5: "Text of length zero (0) MUST NOT be sent; omit the
 	// entire attribute instead." A session the LNS never authenticated carries
@@ -867,6 +905,17 @@ func (a *radiusAcct) buildAcctPacket(sess *acctSession, nasID string, sourceAddr
 	// accounting, repeated in every record of the session.
 	if attr, ok := nasPortIDAttrFromText(sess.nasPortID); ok {
 		attrs = append(attrs, attr)
+	}
+
+	// RFC 2865 Section 5.25: "This Attribute is available to be sent by the
+	// server to the client in an Access-Accept and SHOULD be sent unmodified by
+	// the client to the accounting server as part of the Accounting-Request
+	// packet if accounting is supported." Each Class goes out as the
+	// Access-Accept carried it, in its order, in the Start, every
+	// Interim-Update and the Stop; RFC 2866 Section 5.13 allows any number
+	// ("0+") in each.
+	for _, value := range sess.class {
+		attrs = append(attrs, radius.Attr{Type: radius.AttrClass, Value: value})
 	}
 
 	a.mu.Lock()
@@ -963,10 +1012,12 @@ func (a *radiusAcct) sendAcctPacket(client *radius.Client, pkt *radius.Packet, p
 	_, err := client.SendToServers(ctx, pkt)
 	if err != nil {
 		// RFC 2866: accounting failures MUST NOT tear down sessions.
-		logger().Warn("l2tp-auth-radius: accounting "+purpose+" not acknowledged",
-			"code", codeRADIUSAccountingUnacknowledged,
-			"tunnel", sess.tunnelID, "session", sess.sessionID,
-			"acct-session-id", sess.acctSessID, "error", err)
+		// The session labels ride on With, so the code attribute stays among
+		// the call's own arguments, where ./le arch doctor-coverage reads it.
+		logger().With(sess.logLabels()...).Warn("l2tp-auth-radius: accounting "+purpose+
+			" not acknowledged; the billing system may lack this record. Restore the accounting server's reachability",
+			"code", codeRADIUSAccountingUnacknowledged, "acct-session-id", sess.acctSessID,
+			"error", err, "fix", acctHealthFix)
 	}
 	recordAccountingOutcome(sess, purpose, err)
 }
@@ -1008,7 +1059,7 @@ func (a *radiusAcct) interimLoop(ctx context.Context, _ *radius.Client, sess *ac
 // caller that ends them.
 type acctRetirement struct {
 	endpoint *acctEndpoint
-	sessions map[sessionKey]*acctSession
+	sessions map[string]*acctSession
 	ending   map[*acctSession]struct{}
 }
 
@@ -1016,14 +1067,22 @@ type acctRetirement struct {
 // owner. New configuration can use this accountant immediately without sharing
 // its client with the tasks that send the old records. The caller MUST call
 // stopDetached on the answer.
+//
+// Every live session it retires keeps running without accounting, so its
+// registry entry stops holding the retired Acct-Session-Id here: a CoA-Request
+// or Disconnect-Request naming that id then matches nothing (NAK 503), as the
+// id belongs to no accounting session any more.
 func (a *radiusAcct) detach() *acctRetirement {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if a.endpoint == nil && len(a.sessions) == 0 && len(a.ending) == 0 {
 		return nil
 	}
+	for key := range a.sessions {
+		recordIssuedID(key, "")
+	}
 	retired := &acctRetirement{endpoint: a.endpoint, sessions: a.sessions, ending: a.ending}
-	a.sessions = make(map[sessionKey]*acctSession)
+	a.sessions = make(map[string]*acctSession)
 	a.ending = make(map[*acctSession]struct{})
 	a.endpoint = nil
 	a.accepting = false

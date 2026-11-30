@@ -477,7 +477,10 @@ registry.Register(registry.Registration{
 
 Responsibilities:
 - Apply TC (traffic control) rules to pppN interfaces.
-- Subscribe to `(l2tp, session-up)` to apply initial shaping.
+- Subscribe to `(subscriber, session-up)` to apply initial shaping, for an L2TP
+  and a PPPoE session alike. The session table is keyed by the canonical
+  subscriber ID; the tunnel and session labels are display fields of
+  `show l2tp shaper`, absent for PPPoE.
 - Handle rate changes from RADIUS CoA through the synchronous
   `request l2tp shaper rate` transaction command. The owner prepares its complete
   last successfully programmed QoS, applies both directions, and confirms the
@@ -493,7 +496,8 @@ Responsibilities:
 
 <!-- source: internal/component/l2tp/plugins/shaper/rate_transaction.go -- rateOperation, prepareRate, applyRate, restoreRate -->
 <!-- source: internal/component/l2tp/plugins/authradius/coa_transaction.go -- confirmCoA -->
-- Clean up TC rules on `(l2tp, session-down)`.
+- Restore the interface's original queueing discipline on
+  `(subscriber, session-down)`, for either transport.
 
 The hidden transaction command is registered by `commandDecls` and validates
 its keyword, bounded JSON value and authenticated source in `rateOperation`.
@@ -521,7 +525,7 @@ Responsibilities:
 - Periodic session statistics collection via `PPPIOCGL2TPSTATS` ioctl.
 - Prometheus metrics export.
 - Per-session accounting (bytes/packets in/out).
-- RADIUS accounting start/interim/stop.
+- RADIUS accounting start/interim/stop is `l2tp-auth-radius`'s, not this plugin's: it runs on the `subscriber` session events for L2TP and PPPoE.
 
 ### 6.5 Main binary wiring
 
@@ -579,8 +583,8 @@ const NamespaceL2TP = "l2tp"
 |-----------|----------|---------|-----------|
 | `tunnel-up` | L2TP subsystem | `{"tunnel-id": N, "peer-address": "...", "peer-host-name": "..."}` | Monitoring, logging |
 | `tunnel-down` | L2TP subsystem | `{"tunnel-id": N, "reason": "...", "result-code": N}` | Monitoring, cleanup |
-| `session-up` | L2TP subsystem | `{"session-id": N, "tunnel-id": N, "interface": "pppN", "calling": "...", "called": "..."}` | l2tp-shaper, l2tp-stats, redistribute |
-| `session-down` | L2TP subsystem | `{"session-id": N, "tunnel-id": N, "interface": "pppN", "reason": "..."}` | l2tp-pool, l2tp-shaper, l2tp-stats, redistribute |
+| `session-up` | L2TP subsystem | `{"session-id": N, "tunnel-id": N, "interface": "pppN", "calling": "...", "called": "..."}` | l2tp-stats, redistribute |
+| `session-down` | L2TP subsystem | `{"session-id": N, "tunnel-id": N, "interface": "pppN", "reason": "..."}` | l2tp-pool, l2tp-stats, redistribute |
 | `session-ip-assigned` | L2TP subsystem | `{"session-id": N, "interface": "pppN", "ipv4": "...", "ipv6": "...", "prefix": "..."}` | redistribute, fibkernel |
 | `session-ip-released` | L2TP subsystem (`l2tp` namespace, from `ppp.EventSessionIPReleased`); the subscriber bridge and the PPPoE subsystem re-publish it in the `subscriber` namespace | `SessionIPReleasedPayload`: the session identity, its network lifetime and `family` (IPv4 or IPv6) | the route observer (removes that family's routes only), RADIUS accounting (stops reporting a released IPv4 Framed-IP-Address), the subscriber registry (clears that family's fields) |
 | `session-auth-request` | L2TP subsystem | `{"session-id": N, "username": "...", "auth-type": "chap", ...}` | l2tp-auth |
@@ -656,9 +660,9 @@ All payloads follow ze's JSON conventions:
    -> Protocol RIB emits (bgp-rib, best-change)
    -> sysrib selects best route, emits (system-rib, best-change)
    -> fibkernel programs route with RTPROT_ZE
-10. L2TP emits (l2tp, session-up)
-    -> l2tp-shaper applies TC rules
-    -> l2tp-stats starts accounting
+10. L2TP emits (l2tp, session-up), the bridge re-emits (subscriber, session-up)
+    -> l2tp-shaper applies TC rules from (subscriber, session-up)
+    (accounting started at step 9's IP assignment, from (subscriber, session-ip-assigned))
 11. IP traffic flows through pppN (kernel data plane, no ze involvement)
 ```
 
@@ -667,8 +671,8 @@ All payloads follow ze's JSON conventions:
 ```
 1. CDN received (or local close, or admin terminate)
    -> L2TP emits (l2tp, session-down)
-2. l2tp-stats sends RADIUS Accounting-Stop
-3. l2tp-shaper removes TC rules
+2. l2tp-auth-radius sends RADIUS Accounting-Stop from (subscriber, session-down), with the payload's cause
+3. l2tp-shaper restores the original qdisc on (subscriber, session-down)
 4. l2tp-pool releases IP address
 5. L2TP closes PPPoL2TP socket
 6. L2TP deletes kernel session
@@ -1473,6 +1477,19 @@ whose owning handle fails to close uses the existing retained
 `doctor-ppp-cleanup` warning.
 <!-- source: internal/component/l2tp/reactor.go -- newL2TPReactor -->
 
+A periodic or renegotiation authentication round of an established session
+that the backend accepts for another User-Name ends the session and raises
+`doctor-ppp-reauth-username-changed` through the same `recent-events` check,
+named by the admitted User-Name and carrying the accepted one.
+<!-- source: internal/component/l2tp/ppp/diagnostic_reauth.go -- reportReauthUsernameChanged -->
+<!-- source: internal/component/l2tp/ppp/register_doctor_codes.go -- codePPPReauthUsername -->
+
+A subscriber session-up that names no PPP interface is a producer defect,
+because both transports fill it from the PPP unit they created. `l2tp-shaper`
+shapes nothing for it and raises a `doctor-internal-defect` error event named
+by the subscriber ID.
+<!-- source: internal/component/l2tp/plugins/shaper/shaper.go -- onSessionUp -->
+
 The transport also supplies its canonical subscriber ID in `StartSession`.
 The driver copies that opaque value at admission and stamps every authentication
 and address request in `awaitAuthDecision` and `awaitIPDecision`. PPP neither
@@ -1538,7 +1555,16 @@ instance is rejected. The permitted instance is retained.
 Leaving LCP Opened first disconnects the PPP channel and removes its NCP
 resources. EventLCPDown then waits for the transport's network-lifetime cleanup
 acknowledgment before the accompanying LCP responses are sent. Authentication
-and NCP negotiate anew on the same transport. An Echo keeps Opened and invokes
+and NCP negotiate anew on the same transport. That holds for a session not yet
+established and for a renegotiation that fails. For an established session's
+renegotiation PPP sends no `EventLCPDown`, so there is no network-lifetime
+cleanup to wait for, and only NCP negotiates anew, on the kept addresses,
+because Ze's renegotiated Configure-Request names no Authentication-Protocol
+(RFC 1661 Section 3.5); the session keeps its identity, network lifetime,
+metadata, accounting and timeouts. A session under `reauth-interval` also
+re-authenticates, as one periodic round. The no-NCP expiry of an established
+session's renegotiated NCP phase ends it with an LCP Terminate-Request and
+Idle Timeout, as after session-up. An Echo keeps Opened and invokes
 none of this cleanup. Failed route or address withdrawal retains its ownership
 state and refuses reuse of the handle. A kernel reconnect also waits for the
 Opened reader's EOF acknowledgment and discards frames from the prior lifetime.

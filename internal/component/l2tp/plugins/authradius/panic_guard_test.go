@@ -8,15 +8,16 @@
 package l2tpauthradius
 
 import (
+	"net/netip"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/ze-software/ze/internal/component/l2tp"
-	"github.com/ze-software/ze/internal/component/l2tp/events"
 	"github.com/ze-software/ze/internal/component/l2tp/ppp"
 	"github.com/ze-software/ze/internal/component/l2tp/subscriber"
+	subevents "github.com/ze-software/ze/internal/component/l2tp/subscriber/events"
 	"github.com/ze-software/ze/internal/component/radius"
 	"github.com/ze-software/ze/internal/core/crashlog"
 )
@@ -174,9 +175,9 @@ func TestRADIUSAccountingPanicContained(t *testing.T) {
 	acct.bootTagMint.Do(acct.mintBootTag)
 	armed.Store(true)
 
-	acct.onSessionIPAssigned(&events.SessionIPAssignedPayload{
-		SubscriberID: "l2tp-1-2",
-		TunnelID:     1, SessionID: 2, Username: "alice", PeerAddr: "10.0.0.1",
+	acct.onSessionIPAssigned(&subevents.SessionIPAssignedPayload{
+		Session: subscriber.Session{AccessType: subscriber.AccessL2TP, ID: "l2tp-1-2", TunnelID: 1, SessionID: 2, Username: "alice"},
+		Address: netip.MustParseAddr("10.0.0.1"),
 	})
 	deadline := time.Now().Add(5 * time.Second)
 	for count, _ := authGuard.Panics(taskAccounting); count != before+1; count, _ = authGuard.Panics(taskAccounting) {
@@ -187,15 +188,15 @@ func TestRADIUSAccountingPanicContained(t *testing.T) {
 	}
 	wantOneRecoveredCrash(t, "radius-auth "+taskAccounting+", unit tunnel 1 session 2")
 
-	acct.onSessionIPAssigned(&events.SessionIPAssignedPayload{
-		SubscriberID: "l2tp-3-4",
-		TunnelID:     3, SessionID: 4, Username: "bob", PeerAddr: "10.0.0.2",
+	acct.onSessionIPAssigned(&subevents.SessionIPAssignedPayload{
+		Session: subscriber.Session{AccessType: subscriber.AccessL2TP, ID: "l2tp-3-4", TunnelID: 3, SessionID: 4, Username: "bob"},
+		Address: netip.MustParseAddr("10.0.0.2"),
 	})
 	if start := capture.waitN(t, 1)[0]; start.statusType != radius.AcctStatusStart || start.username != "bob" {
 		t.Fatalf("after the contained panic: got %+v, want bob's Accounting-Start", start)
 	}
 
-	acct.onSessionDown(&events.SessionDownPayload{TunnelID: 1, SessionID: 2})
+	acct.onSessionDown(&subevents.SessionDownPayload{Session: subscriber.Session{AccessType: subscriber.AccessL2TP, ID: "l2tp-1-2", TunnelID: 1, SessionID: 2}})
 	recorded := capture.waitN(t, 1)
 	if len(recorded) != 2 {
 		t.Fatalf("records on the wire: got %+v, want 2 (bob's Start, alice's Stop)", recorded)

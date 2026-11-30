@@ -202,41 +202,19 @@ func TestDriverL2TPIPAssignmentPreservesOriginalBirth(t *testing.T) {
 	frameLeaseEcho(t, session.peer)
 }
 
-// Peer-driven LCP renegotiation must withdraw the original network lifetime's
-// identity, then retain the same admission through acknowledged restart and Up.
-// MUTATION: dropping identity in bindEventControl strips the LCP-down's owner.
-func TestDriverL2TPLCPDownPreservesOriginalBirth(t *testing.T) {
+// Peer-driven LCP renegotiation of an established session keeps its network
+// lifetime (AC-17): the renegotiated LCP-up and the parameter change carry the
+// original admitted control, birth and canonical ID, and no authentication runs.
+// MUTATION: dropping identity in bindEventControl strips the parameter change's owner.
+func TestDriverL2TPRenegotiationPreservesOriginalBirth(t *testing.T) {
 	session := startL2TPBirthProducerSession(t, false, 0)
 	session.requireUp(t)
-	// The proxy's local Magic-Number is 0xCAFEBABE, so the new peer offer
-	// uses the existing distinct peer value rather than triggering loopback.
 	options := buildOptionStream([]LCPOption{mruOpt(1500), magicOpt(proxyTransmitPeerMagic)})
 	writeLifecyclePacket(t, session.peer, ProtoLCP, LCPConfigureRequest, 0x51, options)
-	event := waitForEvent(t, session.driver.EventsOut(), time.Second)
-	down, ok := event.(EventLCPDown)
-	if !ok {
-		t.Fatalf("actual renegotiation event = %T, want LCP-down", event)
-	}
-	// The consumer MUST acknowledge the original withdrawal before replacement
-	// LCP/authentication can proceed. The copied event remains immutable.
-	down.Acknowledge()
-	if !down.NetworkPhase {
-		t.Fatal("renegotiation did not end an actual network lifetime")
-	}
-	if down.Control != session.control {
-		t.Fatal("LCP-down changed the original admitted control")
-	}
-	if down.Birth != session.birth {
-		t.Errorf("LCP-down birth = %v, want original %v", down.Birth, session.birth)
-	}
-	if down.SubscriberID != session.control.SubscriberID() {
-		t.Errorf("LCP-down subscriber ID = %q, want original %q", down.SubscriberID, session.control.SubscriberID())
-	}
-
 	request := readLifecyclePacket(t, session.peer, ProtoLCP, LCPConfigureRequest)
 	readLifecyclePacket(t, session.peer, ProtoLCP, LCPConfigureAck)
 	writeLifecyclePacket(t, session.peer, ProtoLCP, LCPConfigureAck, request.Identifier, request.Data)
-	event = waitForEvent(t, session.driver.EventsOut(), time.Second)
+	event := waitForEvent(t, session.driver.EventsOut(), time.Second)
 	opened, ok := event.(EventLCPUp)
 	if !ok {
 		t.Fatalf("renegotiated lifecycle event = %T, want LCP-up", event)
@@ -244,8 +222,25 @@ func TestDriverL2TPLCPDownPreservesOriginalBirth(t *testing.T) {
 	if opened.Control != session.control {
 		t.Fatal("renegotiation changed the original admitted control")
 	}
-	session.acceptAuth(t)
-	session.requireUp(t)
+	event = waitForEvent(t, session.driver.EventsOut(), time.Second)
+	changed, ok := event.(EventSessionParamsChanged)
+	if !ok {
+		t.Fatalf("renegotiated network event = %T, want the parameter change", event)
+	}
+	if changed.Control != session.control {
+		t.Fatal("parameter change changed the original admitted control")
+	}
+	if changed.Birth != session.birth {
+		t.Errorf("parameter change birth = %v, want original %v", changed.Birth, session.birth)
+	}
+	if changed.SubscriberID != session.control.SubscriberID() {
+		t.Errorf("parameter change subscriber ID = %q, want original %q", changed.SubscriberID, session.control.SubscriberID())
+	}
+	select {
+	case event := <-session.driver.AuthEventsOut():
+		t.Fatalf("renegotiation of an established session authenticated again: %T", event)
+	default:
+	}
 	assertProxyTransmitEcho(t, &ncpTestDriver{peer: session.peer}, proxyTransmitPeerMagic)
 }
 
@@ -284,6 +279,21 @@ type l2tpBirthProducerSession struct {
 	peer    net.Conn
 	birth   subscriberid.L2TPBirth
 	control SessionControl
+	// handle is the data plane the session drives, read to observe whether
+	// its channel is connected; nil where the starter does not supply it.
+	handle *testSessionHandle
+}
+
+// channelConnected reports whether the session's data plane channel is
+// connected, which is what lets the unit forward the subscriber's traffic.
+func (s *l2tpBirthProducerSession) channelConnected(t *testing.T) bool {
+	t.Helper()
+	if s.handle == nil {
+		t.Fatal("this session starter supplies no data plane handle")
+	}
+	s.handle.connectionMu.Lock()
+	defer s.handle.connectionMu.Unlock()
+	return s.handle.connected
 }
 
 // startL2TPBirthProducerSession admits through the actual Driver. Cleanup closes
@@ -327,7 +337,11 @@ func startL2TPBirthProducerSession(t *testing.T, withIPCP bool, echoInterval tim
 	if opened.Control.SubscriberID() != start.SubscriberID {
 		t.Fatal("actual admission changed the canonical subscriber ID")
 	}
-	session := &l2tpBirthProducerSession{driver: driver, peer: peer, birth: birth, control: opened.Control}
+	handle, ok := owner.SessionHandle.(*testSessionHandle)
+	if !ok {
+		t.Fatalf("session handle = %T, want *testSessionHandle", owner.SessionHandle)
+	}
+	session := &l2tpBirthProducerSession{driver: driver, peer: peer, birth: birth, control: opened.Control, handle: handle}
 	session.acceptAuth(t)
 	return session
 }

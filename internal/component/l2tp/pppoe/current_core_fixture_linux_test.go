@@ -57,6 +57,10 @@ func (fixture *fixtureCurrentPPP) assigned(t *testing.T, want ppp.EventSessionIP
 	}
 	return assignment
 }
+
+// restart MUST run before the session's EventSessionUp: an LCP
+// Configure-Request then still ends the network lifetime through EventLCPDown.
+// An established session renegotiates instead (renegotiate).
 func (fixture *fixtureCurrentPPP) restart(t *testing.T) ppp.EventLCPDown {
 	t.Helper()
 	fixture.send(t, ppp.ProtoLCP, ppp.LCPConfigureRequest, 0x41, []byte{1, 4, 5, 212})
@@ -66,7 +70,24 @@ func (fixture *fixtureCurrentPPP) restart(t *testing.T) ppp.EventLCPDown {
 	}
 	return down
 }
-func (fixture *fixtureCurrentPPP) reopen(t *testing.T) {
+
+// terminate sends the peer's LCP Terminate-Request, which ends an established
+// session's network lifetime through EventLCPDown (an LCP renegotiation keeps
+// it). The caller MUST hand the event to the subsystem, whose acknowledgement
+// lets the Driver answer Terminate-Ack.
+func (fixture *fixtureCurrentPPP) terminate(t *testing.T) ppp.EventLCPDown {
+	t.Helper()
+	fixture.send(t, ppp.ProtoLCP, ppp.LCPTerminateRequest, 0x43, nil)
+	down, ok := fixture.next(t).(ppp.EventLCPDown)
+	if !ok || down.Control != fixture.control || !down.NetworkPhase {
+		t.Fatal("actual Driver omitted the same-owner network LCPDown on Terminate-Request")
+	}
+	return down
+}
+
+// reopen completes the LCP restart and returns the reopened LCP's EventLCPUp,
+// which a caller hands to the subsystem when the test needs it to see LCP open.
+func (fixture *fixtureCurrentPPP) reopen(t *testing.T) ppp.EventLCPUp {
 	t.Helper()
 	request := fixture.read(t, ppp.ProtoLCP, ppp.LCPConfigureRequest)
 	fixture.read(t, ppp.ProtoLCP, ppp.LCPConfigureAck)
@@ -78,4 +99,42 @@ func (fixture *fixtureCurrentPPP) reopen(t *testing.T) {
 	// LCPUp is emitted after the old network lifetime and LCP replies. Retire
 	// only the peer helper's buffered old replies, never source input frames.
 	fixture.packets = make(map[uint16][]ppp.LCPPacket)
+	return up
+}
+
+// renegotiate drives the peer side of an LCP renegotiation of an established
+// session whose kept assignments are listed, handing every lifecycle event to
+// handle, which MUST acknowledge each assignment. PPP releases each family on
+// the kept network lifetime, reopens LCP without authenticating again, reopens
+// every NCP on the kept addresses and ends with EventSessionParamsChanged,
+// never EventLCPDown.
+func (fixture *fixtureCurrentPPP) renegotiate(t *testing.T, handle func(ppp.Event), kept []ppp.EventSessionIPAssigned) ppp.EventSessionParamsChanged {
+	t.Helper()
+	fixture.send(t, ppp.ProtoLCP, ppp.LCPConfigureRequest, 0x42, []byte{1, 4, 5, 212})
+	for range kept {
+		released, ok := fixture.next(t).(ppp.EventSessionIPReleased)
+		if !ok || released.Control != fixture.control {
+			t.Fatal("actual Driver renegotiation omitted a same-owner family release")
+		}
+		handle(released)
+	}
+	request := fixture.read(t, ppp.ProtoLCP, ppp.LCPConfigureRequest)
+	fixture.read(t, ppp.ProtoLCP, ppp.LCPConfigureAck)
+	fixture.send(t, ppp.ProtoLCP, ppp.LCPConfigureAck, request.Identifier, request.Data)
+	reopened, ok := fixture.next(t).(ppp.EventLCPUp)
+	if !ok || reopened.Control != fixture.control {
+		t.Fatal("actual Driver changed owner across LCP renegotiation")
+	}
+	// As in reopen: retire the helper's buffered replies of the old LCP lifetime.
+	fixture.packets = make(map[uint16][]ppp.LCPPacket)
+	handle(reopened)
+	for index := range kept {
+		handle(fixture.assigned(t, kept[index]))
+	}
+	changed, ok := fixture.next(t).(ppp.EventSessionParamsChanged)
+	if !ok || changed.Control != fixture.control {
+		t.Fatal("actual Driver renegotiation omitted same-owner EventSessionParamsChanged")
+	}
+	handle(changed)
+	return changed
 }

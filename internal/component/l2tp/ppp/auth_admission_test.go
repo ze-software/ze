@@ -252,7 +252,7 @@ func startAuthAdmissionDriver(t *testing.T, configure ...func(*StartSession)) (*
 	if request.Control != opened.Control {
 		t.Fatal("actual auth changed original worker")
 	}
-	return &l2tpBirthProducerSession{driver: driver, peer: peer, birth: birth, control: opened.Control}, request
+	return &l2tpBirthProducerSession{driver: driver, peer: peer, birth: birth, control: opened.Control, handle: handle}, request
 }
 
 func acceptAuthAdmissionRequest(t *testing.T, session *l2tpBirthProducerSession, request EventAuthRequest) {

@@ -12,9 +12,9 @@ import (
 )
 
 const (
-	codePPPoEClientLCPWrite = "doctor-pppoe-client-lcp-write"
-	lcpWriteFix             = "ze show errors"
-	lcpWriteWhy             = "The PPPoE session transport refused an outgoing LCP control frame; inspect the interface and reconnect state."
+	codePPPoEClientLCPWrite = "doctor-pppoe-client-lcp-write"                                                                                 //nolint:gosec // G101: "lcpWrite" holds "pw"; a doctor code, not a credential
+	lcpWriteFix             = "ze show errors"                                                                                                //nolint:gosec // G101: "lcpWrite" holds "pw"; a fix command, not a credential
+	lcpWriteWhy             = "The PPPoE session transport refused an outgoing LCP control frame; inspect the interface and reconnect state." //nolint:gosec // G101: "lcpWrite" holds "pw"; diagnostic text, not a credential
 )
 
 func init() {

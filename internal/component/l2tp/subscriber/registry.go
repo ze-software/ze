@@ -18,11 +18,47 @@ func NewRegistry() *Registry {
 	}
 }
 
+// Add stores a copy of s under s.ID, replacing the entry a transport rebuilt
+// from Get. An entry that already holds an activation time keeps it whatever
+// the copy carries: ActivatedAt is the session's first activation, and a
+// repeated session-up, a renegotiation or a copy built before the session was
+// active MUST NOT restart the duration `show subscriber` reports.
+//
+// AcctSessionID is never taken from the copy: the stored entry keeps its own,
+// and a new entry holds none. SetAcctSessionID is its only writer, so a
+// transport's Get, modify, Add over a copy read before the accountant recorded
+// the id, or before it cleared one, can neither drop the id nor bring a
+// cleared one back. Safe for concurrent use.
 func (r *Registry) Add(s *Session) {
 	cp := *s
+	cp.AcctSessionID = ""
 	r.mu.Lock()
+	if stored, ok := r.sessions[s.ID]; ok {
+		if !stored.ActivatedAt.IsZero() {
+			cp.ActivatedAt = stored.ActivatedAt
+		}
+		cp.AcctSessionID = stored.AcctSessionID
+	}
 	r.sessions[s.ID] = &cp
 	r.mu.Unlock()
+}
+
+// SetAcctSessionID records the Acct-Session-Id the RADIUS accountant issued
+// for the session id names, the value a RADIUS server holds and names in a
+// CoA-Request or Disconnect-Request; an empty acctSessionID clears a recorded
+// one. It answers false, and records nothing, when the registry holds no
+// session under id: an entry the transport already removed MUST NOT be
+// recreated, so an id never outlives its session here. It is the only writer
+// of AcctSessionID. Safe for concurrent use.
+func (r *Registry) SetAcctSessionID(id, acctSessionID string) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	stored, ok := r.sessions[id]
+	if !ok {
+		return false
+	}
+	stored.AcctSessionID = acctSessionID
+	return true
 }
 
 func (r *Registry) Remove(id string) {

@@ -30,7 +30,7 @@ func TestCoSPreparedTokenSurvivesForeignBirthDown(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h.onSessionDown(&l2tpevents.SessionDownPayload{Birth: foreign, SubscriberID: foreign.String(), TunnelID: 7, SessionID: 42})
+	h.onSessionDown(l2tpCoSDown(l2tpevents.SessionDownPayload{Birth: foreign, SubscriberID: foreign.String(), TunnelID: 7, SessionID: 42}))
 	if h.pending == nil || h.pending.prepared().token != prepared.Token {
 		t.Fatal("foreign equal-label Down invalidated the original transaction")
 	}
@@ -74,11 +74,11 @@ func TestCoSPrepareRejectsMissingOrNoncanonicalIdentityBeforeRead(t *testing.T) 
 func TestCoSEnricherSelectsCanonicalIDOverNumericLabels(t *testing.T) {
 	first := ac2CoSBirth(t, "l2tp-00000000000000000000000000000006")
 	second := ac2CoSBirth(t, "l2tp-00000000000000000000000000000007")
-	sessionStore.Store(sessionKey{birth: first}, sessionCoSState{profileName: "first"})
-	sessionStore.Store(sessionKey{birth: second}, sessionCoSState{profileName: "second"})
+	sessionStore.Store(sessionKey{id: first.String()}, sessionCoSState{profileName: "first"})
+	sessionStore.Store(sessionKey{id: second.String()}, sessionCoSState{profileName: "second"})
 	t.Cleanup(func() {
-		sessionStore.Delete(sessionKey{birth: first})
-		sessionStore.Delete(sessionKey{birth: second})
+		sessionStore.Delete(sessionKey{id: first.String()})
+		sessionStore.Delete(sessionKey{id: second.String()})
 	})
 	base := map[string]any{"id": second.String(), "tunnel-id": uint16(7), "session-id": uint16(42)}
 	enrichSubscriberBrief(base)

@@ -9,6 +9,8 @@ import (
 	"testing"
 
 	l2tpevents "github.com/ze-software/ze/internal/component/l2tp/events"
+
+	subevents "github.com/ze-software/ze/internal/component/l2tp/subscriber/events"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/component/plugin/server"
 	coreCos "github.com/ze-software/ze/internal/core/cos"
@@ -62,10 +64,10 @@ func TestCoSLegacySharedRegisteredRestartPreservesOriginalOwner(t *testing.T) {
 	}
 	if !t.Run("original runner", func(t *testing.T) {
 		start(t)
-		if _, err := l2tpevents.SessionUp.Emit(bus, &l2tpevents.SessionUpPayload{
-			Birth: fixtureCoSKey(sharedCoSTestTunnel, session).birth, SubscriberID: fixtureCoSID(sharedCoSTestTunnel, session),
+		if _, err := subevents.SessionUp.Emit(bus, l2tpCoSUp(l2tpevents.SessionUpPayload{
+			Birth: fixtureCoSBirth(sharedCoSTestTunnel, session), SubscriberID: fixtureCoSID(sharedCoSTestTunnel, session),
 			TunnelID: sharedCoSTestTunnel, SessionID: session, AccessInterface: sharedCoSTestInterface,
-		}); err != nil {
+		})); err != nil {
 			t.Fatal(err)
 		}
 		if f.writes != 1 {
@@ -80,10 +82,10 @@ func TestCoSLegacySharedRegisteredRestartPreservesOriginalOwner(t *testing.T) {
 	}
 	// This is the actual server bus, not testBus's no-op unsubscriber. A
 	// stopped generation must not accept a later policy notification.
-	if _, err := l2tpevents.SessionCoSChange.Emit(bus, &l2tpevents.SessionCoSChangePayload{Birth: fixtureCoSKey(sharedCoSTestTunnel, session).birth, SubscriberID: fixtureCoSID(sharedCoSTestTunnel, session),
+	if _, err := subevents.SessionCoSChange.Emit(bus, l2tpCoSChange(cosChangeFixture{Birth: fixtureCoSBirth(sharedCoSTestTunnel, session), SubscriberID: fixtureCoSID(sharedCoSTestTunnel, session),
 		TunnelID: sharedCoSTestTunnel, SessionID: session,
 		AccessInterface: sharedCoSTestInterface, ProfileName: sharedCoSTestDifferent,
-	}); err != nil {
+	})); err != nil {
 		t.Fatal(err)
 	}
 	if f.writes != 1 {
@@ -92,9 +94,9 @@ func TestCoSLegacySharedRegisteredRestartPreservesOriginalOwner(t *testing.T) {
 	f.requireMaps(f.shared)
 	if !t.Run("replacement runner", func(t *testing.T) {
 		start(t)
-		if _, err := l2tpevents.SessionDown.Emit(bus, &l2tpevents.SessionDownPayload{Birth: fixtureCoSKey(sharedCoSTestTunnel, session).birth, SubscriberID: fixtureCoSID(sharedCoSTestTunnel, session),
+		if _, err := subevents.SessionDown.Emit(bus, l2tpCoSDown(l2tpevents.SessionDownPayload{Birth: fixtureCoSBirth(sharedCoSTestTunnel, session), SubscriberID: fixtureCoSID(sharedCoSTestTunnel, session),
 			TunnelID: sharedCoSTestTunnel, SessionID: session,
-		}); err != nil {
+		})); err != nil {
 			t.Fatal(err)
 		}
 		if f.writes != 2 {

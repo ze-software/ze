@@ -30,7 +30,9 @@ func init() {
 // access is disabled. Safe for concurrent use and makes no backend changes.
 func checkPPPCleanup(diagnostic.DoctorCheckContext) []diagnostic.Diagnostic {
 	var findings []diagnostic.Diagnostic
-	for _, issue := range report.Warnings() {
+	warnings := report.Warnings()
+	for i := range warnings {
+		issue := &warnings[i]
 		if issue.Source != ppp.CleanupReportSource {
 			continue
 		}

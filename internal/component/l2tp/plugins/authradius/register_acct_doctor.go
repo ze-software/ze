@@ -41,13 +41,15 @@ func init() {
 			"baseline when the session's network started; the assignment named no network, or that " +
 			"network could not be captured; a live read of the PPP unit failed; a reading fell below " +
 			"the baseline; or PPP's final measurement did not arrive within 10 seconds of the " +
-			"session-down, or arrived unavailable. The finding names the session, its " +
+			"session-down, or arrived unavailable; or no counter source is registered for the " +
+			"session's access type. The finding names the session (an L2TP session by its tunnel " +
+			"and session IDs, a PPPoE session by its access interface and PPPoE session ID), its " +
 			"Acct-Session-Id and the cause; the log line under this code carries the same. A later " +
 			"record of the same session that carries counters clears it, because the counters are " +
 			"cumulative. A missing baseline, a reading below it and an uncaptured network last for " +
 			"the session, and a Stop without counters stays until provider shutdown. Read the cause " +
 			"with `ze show warnings`, then inspect the named session with `ze show l2tp session id " +
-			"<id>`.",
+			"<id>` for an L2TP session or `ze show pppoe session id <sid>` for a PPPoE session.",
 		Examples: []string{exampleShowDoctor, "ze show warnings", "ze " + acctCountersFix},
 	}); err != nil {
 		panic("BUG: RADIUS accounting counters diagnostic registration failed: " + err.Error())

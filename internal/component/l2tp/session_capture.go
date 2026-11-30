@@ -12,6 +12,7 @@ import (
 
 	l2tpevents "github.com/ze-software/ze/internal/component/l2tp/events"
 	"github.com/ze-software/ze/internal/component/l2tp/ppp"
+	"github.com/ze-software/ze/internal/component/l2tp/subscriber"
 	"github.com/ze-software/ze/internal/core/subscriberid"
 )
 
@@ -423,4 +424,21 @@ func (captured *capturedSession) TerminalCounters(ctx context.Context) (l2tpeven
 		return l2tpevents.TrafficSample{}, errors.New("l2tp: terminal counters require a network-qualified capture")
 	}
 	return captured.network.counters.TerminalCounters(ctx)
+}
+
+// captureCounters is the L2TP counter source registered under
+// subscriber.AccessL2TP while the subsystem runs. It binds the
+// network-qualified capture of session's network lifetime network, the same
+// capture whose live Counters and retained-receipt TerminalCounters RADIUS
+// accounting reads. The caller MUST NOT call it on an EventBus publication
+// callback: CaptureSession takes the subsystem mutex, which Stop holds while it
+// waits for the reactor goroutine that delivers those callbacks.
+func (subsystem *Subsystem) captureCounters(session *subscriber.Session, network l2tpevents.NetworkLifetime) (subscriber.CounterCapture, error) {
+	captured, err := subsystem.CaptureSession(SessionSelector{
+		SID: session.SessionID, TID: session.TunnelID, Birth: session.L2TPBirth, NetworkLifetime: network,
+	})
+	if err != nil {
+		return nil, err
+	}
+	return captured, nil
 }

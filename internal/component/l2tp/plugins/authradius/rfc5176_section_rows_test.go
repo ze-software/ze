@@ -21,7 +21,7 @@ import (
 	"time"
 
 	"github.com/ze-software/ze/internal/component/l2tp"
-	l2tpevents "github.com/ze-software/ze/internal/component/l2tp/events"
+	subevents "github.com/ze-software/ze/internal/component/l2tp/subscriber/events"
 	"github.com/ze-software/ze/internal/component/radius"
 )
 
@@ -118,6 +118,10 @@ func coaResponsePaths(t *testing.T) []coaPathResponse {
 		}
 		resp := sendRawCoAPacket(t, addr, buildCoAPacket(t, tc.code, secret, tc.attrs, stamp))
 		l2tp.PublishService(nil)
+		// Every case seeds the issued id "10-20-1" for its own service. Its
+		// sessions end with the case, so the next case's request finds one
+		// registry entry holding that id, never an earlier case's.
+		retireCoAServiceAccounting(tc.service)
 
 		causes := errorCauses(t, resp)
 		if resp.Code != tc.wantCode {
@@ -368,7 +372,8 @@ func TestRFC5176StateNeverChangesTheOutcome(t *testing.T) {
 	for _, tc := range states {
 		t.Run(tc.name, func(t *testing.T) {
 			bus := &recordingBus{}
-			addr := coaTestListener(t, secret, bus, oneSessionService(t))
+			fake := oneSessionService(t)
+			addr := coaTestListener(t, secret, bus, fake)
 			attrs := []radius.Attr{
 				{Type: radius.AttrAcctSessionID, Value: radius.AttrString("10-20-1")},
 				{Type: radius.AttrFilterID, Value: radius.AttrString("10mbit")},
@@ -387,12 +392,12 @@ func TestRFC5176StateNeverChangesTheOutcome(t *testing.T) {
 			if len(events) != 1 {
 				t.Fatalf("changes made: got %d, want 1", len(events))
 			}
-			payload, ok := events[0].payload.(*l2tpevents.SessionRateChangePayload)
+			payload, ok := events[0].payload.(*subevents.SessionRateChangePayload)
 			if !ok {
 				t.Fatalf("payload type: got %T", events[0].payload)
 			}
-			if payload.SessionID != 20 {
-				t.Errorf("session changed: got %d, want 20", payload.SessionID)
+			if want := oneSessionSubscriberID(t, fake); payload.SessionID != want {
+				t.Errorf("session changed: got %q, want %q (session 20)", payload.SessionID, want)
 			}
 			if payload.DownloadRate != 10_000_000 {
 				t.Errorf("rate: got %d, want 10000000", payload.DownloadRate)
@@ -544,7 +549,8 @@ func TestRFC5176SessionNotRemovableNeverInACoANAK(t *testing.T) {
 func TestRFC5176VendorSpecificIsAChangeOnly(t *testing.T) {
 	secret := []byte("test-rfc5176-3.6-secret")
 	bus := &recordingBus{}
-	addr := coaTestListener(t, secret, bus, oneSessionService(t))
+	fake := oneSessionService(t)
+	addr := coaTestListener(t, secret, bus, fake)
 
 	resp := sendCoAPacket(t, addr, radius.CodeCoARequest, secret, []radius.Attr{
 		{Type: radius.AttrAcctSessionID, Value: radius.AttrString("10-20-1")},
@@ -557,12 +563,12 @@ func TestRFC5176VendorSpecificIsAChangeOnly(t *testing.T) {
 	if len(events) != 1 {
 		t.Fatalf("changes made: got %d, want 1", len(events))
 	}
-	payload, ok := events[0].payload.(*l2tpevents.SessionRateChangePayload)
+	payload, ok := events[0].payload.(*subevents.SessionRateChangePayload)
 	if !ok {
 		t.Fatalf("payload type: got %T", events[0].payload)
 	}
-	if payload.SessionID != 20 {
-		t.Errorf("session changed: got %d, want 20", payload.SessionID)
+	if want := oneSessionSubscriberID(t, fake); payload.SessionID != want {
+		t.Errorf("session changed: got %q, want %q (session 20)", payload.SessionID, want)
 	}
 	if payload.DownloadRate != 10_000_000 {
 		t.Errorf("rate: got %d, want 10000000", payload.DownloadRate)

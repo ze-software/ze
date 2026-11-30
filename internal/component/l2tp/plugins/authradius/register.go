@@ -16,7 +16,6 @@ import (
 
 	txevents "github.com/ze-software/ze/internal/component/config/transaction/events"
 	"github.com/ze-software/ze/internal/component/l2tp"
-	l2tpevents "github.com/ze-software/ze/internal/component/l2tp/events"
 	"github.com/ze-software/ze/internal/component/l2tp/plugins/authradius/yang"
 	"github.com/ze-software/ze/internal/component/l2tp/ppp"
 	subevents "github.com/ze-software/ze/internal/component/l2tp/subscriber/events"
@@ -48,9 +47,8 @@ func authRadiusSends() []rpc.MessageSendDecl {
 	return []rpc.MessageSendDecl{
 		{Message: events.NamespaceCLI + ":request l2tp shaper rate"},
 		{Message: events.NamespaceCLI + ":request class-of-service session"},
-		{Message: l2tpevents.Namespace + ":" + l2tpevents.SessionRateChangeEvent},
 		{Message: subevents.Namespace + ":" + subevents.SessionRateChangeEvent},
-		{Message: l2tpevents.Namespace + ":" + l2tpevents.SessionCoSChangeEvent},
+		{Message: subevents.Namespace + ":" + subevents.SessionCoSChangeEvent},
 	}
 }
 

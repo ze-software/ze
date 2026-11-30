@@ -5,6 +5,7 @@ package l2tpauthradius
 
 import (
 	"errors"
+	"net/netip"
 	"sync"
 	"testing"
 	"time"
@@ -12,15 +13,18 @@ import (
 	"github.com/ze-software/ze/internal/component/iface"
 	"github.com/ze-software/ze/internal/component/l2tp"
 	l2tpevents "github.com/ze-software/ze/internal/component/l2tp/events"
+	"github.com/ze-software/ze/internal/component/l2tp/subscriber"
+	subevents "github.com/ze-software/ze/internal/component/l2tp/subscriber/events"
 	"github.com/ze-software/ze/internal/component/radius"
 )
 
 // sourceAssignment is the assignment PPP publishes for the network it measured.
-func sourceAssignment(username string, network l2tpevents.NetworkLifetime, baseline l2tpevents.TrafficSample) *l2tpevents.SessionIPAssignedPayload {
-	return &l2tpevents.SessionIPAssignedPayload{
-		SubscriberID: "l2tp-2030-49", TunnelID: 2030, SessionID: 49, Username: username,
-		PeerAddr: "198.51.100.42", PppInterface: "ppp4242",
-		NetworkLifetime: network, BaselineCounters: baseline,
+func sourceAssignment(username string, network l2tpevents.NetworkLifetime, baseline l2tpevents.TrafficSample) *subevents.SessionIPAssignedPayload {
+	return &subevents.SessionIPAssignedPayload{
+		Session:          subscriber.Session{AccessType: subscriber.AccessL2TP, ID: "l2tp-2030-49", TunnelID: 2030, SessionID: 49, Username: username, PppInterface: "ppp4242"},
+		Address:          netip.MustParseAddr("198.51.100.42"),
+		NetworkLifetime:  network,
+		BaselineCounters: baseline,
 	}
 }
 
@@ -31,8 +35,8 @@ func waitSourceRecord(t *testing.T, capture *acctCapture, statusType uint8, user
 	})
 }
 
-func sourceDown() *l2tpevents.SessionDownPayload {
-	return &l2tpevents.SessionDownPayload{TunnelID: 2030, SessionID: 49, Cause: l2tpevents.TerminateCauseUserRequest}
+func sourceDown() *subevents.SessionDownPayload {
+	return &subevents.SessionDownPayload{Session: subscriber.Session{AccessType: subscriber.AccessL2TP, ID: "l2tp-2030-49", TunnelID: 2030, SessionID: 49}, Cause: l2tpevents.TerminateCauseUserRequest}
 }
 
 // TestAccountingCountsTheOriginalUnitNotTheName proves that the Interim and the

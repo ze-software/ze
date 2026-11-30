@@ -5,10 +5,12 @@
 package l2tpauthradius
 
 import (
+	"github.com/ze-software/ze/internal/component/l2tp/subscriber"
 	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/health"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/report"
+	"github.com/ze-software/ze/internal/core/taskguard"
 	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
@@ -26,11 +28,39 @@ func acctHealthDeclaration() rpc.DoctorCheckDecl {
 
 // acctHealthSubject names one accounting record stream. The Acct-Session-Id
 // is what the operator's billing system holds, and it is unique per session,
-// so two sessions sharing reused wire labels never share a finding.
+// so two sessions sharing reused wire labels never share a finding. The prefix
+// names the session the way the operator's show command takes it: an L2TP
+// session by its tunnel and session IDs (`show l2tp session id`), a PPPoE one
+// by its access interface and PPPoE session ID (`show pppoe session id`).
 func acctHealthSubject(sess *acctSession) string {
 	var subject textbuf.Buffer
+	if sess.subscriber.AccessType == subscriber.AccessPPPoE {
+		return subject.Str("pppoe:").Str(sess.subscriber.AccessInterface).Byte('-').
+			Uint16(sess.subscriber.PPPoESID).Byte(' ').Str(sess.acctSessID).String()
+	}
 	return subject.Str("l2tp:").Uint16(sess.tunnelID).Byte('-').Uint16(sess.sessionID).
 		Byte(' ').Str(sess.acctSessID).String()
+}
+
+// logLabels answers the log fields that name the session in an accounting log
+// line: an L2TP session's tunnel and session, a PPPoE session's access
+// interface and PPPoE session ID, the same names its finding subject carries.
+func (s *acctSession) logLabels() []any {
+	if s.subscriber.AccessType == subscriber.AccessPPPoE {
+		return []any{"interface", s.subscriber.AccessInterface, "pppoe-session", s.subscriber.PPPoESID}
+	}
+	return []any{"tunnel", s.tunnelID, "session", s.sessionID}
+}
+
+// unit names the session in the accounting panic guard's log line, by the
+// same labels logLabels gives.
+func (s *acctSession) unit() taskguard.Context {
+	if s.subscriber.AccessType == subscriber.AccessPPPoE {
+		var b textbuf.Buffer
+		return taskguard.Context{Unit: b.Reset().Str("pppoe interface ").Str(s.subscriber.AccessInterface).
+			Str(" session ").Int(int64(s.subscriber.PPPoESID)).String()}
+	}
+	return sessionUnit(s.tunnelID, s.sessionID)
 }
 
 // recordAccountingOutcome keeps the session's finding current: a record no
@@ -60,17 +90,18 @@ func recordCountersOmitted(sess *acctSession, why string, err error) {
 	message := "A RADIUS accounting record of this session was sent without traffic counters: " +
 		why + ". The billing system lacks its octets and packets until a later record of the " +
 		"session carries them. Read the cause, then inspect the session's PPP unit"
+	// The session labels ride on With, so the code attribute stays among each
+	// call's own arguments, where ./le arch doctor-coverage reads it.
+	sessionLog := logger().With(sess.logLabels()...)
 	if err == nil {
-		logger().Warn("l2tp-auth-radius: "+why+"; traffic counters omitted",
-			"code", codeRADIUSAccountingCounters,
-			"tunnel", sess.tunnelID, "session", sess.sessionID, "acct-session-id", sess.acctSessID)
+		sessionLog.Warn("l2tp-auth-radius: "+why+"; traffic counters omitted, so the billing record is incomplete",
+			"code", codeRADIUSAccountingCounters, "acct-session-id", sess.acctSessID, "fix", acctCountersFix)
 		report.RaiseWarningFix(Name, codeRADIUSAccountingCounters, subject, message, acctCountersFix)
 		return
 	}
-	logger().Warn("l2tp-auth-radius: "+why+"; traffic counters omitted",
-		"code", codeRADIUSAccountingCounters,
-		"tunnel", sess.tunnelID, "session", sess.sessionID, "acct-session-id", sess.acctSessID,
-		"error", err)
+	sessionLog.Warn("l2tp-auth-radius: "+why+"; traffic counters omitted, so the billing record is incomplete",
+		"code", codeRADIUSAccountingCounters, "acct-session-id", sess.acctSessID, "error", err,
+		"fix", acctCountersFix)
 	report.RaiseWarningFix(Name, codeRADIUSAccountingCounters, subject, message, acctCountersFix,
 		map[string]any{findingDetailError: err.Error()})
 }
@@ -96,7 +127,9 @@ func checkAccountingHealth() []rpc.DoctorCheckDiagnostic {
 // retained, an evicted warning still answers as unknown, never as recovered.
 func retainedFindings(code string) []rpc.DoctorCheckDiagnostic {
 	var findings []rpc.DoctorCheckDiagnostic
-	for _, issue := range report.Warnings() {
+	warnings := report.Warnings()
+	for i := range warnings {
+		issue := &warnings[i]
 		if issue.Source != Name {
 			continue
 		}

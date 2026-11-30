@@ -10,9 +10,9 @@ import (
 	"time"
 
 	"github.com/ze-software/ze/internal/component/l2tp"
-	l2tpevents "github.com/ze-software/ze/internal/component/l2tp/events"
 	l2tpshaper "github.com/ze-software/ze/internal/component/l2tp/plugins/shaper"
 	"github.com/ze-software/ze/internal/component/l2tp/subscriber"
+	subevents "github.com/ze-software/ze/internal/component/l2tp/subscriber/events"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/component/radius"
 	"github.com/ze-software/ze/internal/component/traffic"
@@ -109,14 +109,14 @@ func coaAppliedFixture(t *testing.T) (string, []byte, *coaApplyBackend) {
 	original := &origin.snap.Tunnels[0].Sessions[0]
 	original.PppInterface = "ppp-coa-apply"
 	bus, backend, bridge := startCoARateOwner(t)
-	if _, err := l2tpevents.SessionUp.Emit(bus, &l2tpevents.SessionUpPayload{
-		Birth: original.Birth, SubscriberID: original.SubscriberID,
-		TunnelID: 10, SessionID: 20, Interface: "ppp-coa-apply",
-	}); err != nil {
+	if _, err := subevents.SessionUp.Emit(bus, &subevents.SessionUpPayload{Session: subscriber.Session{
+		ID: original.SubscriberID, L2TPBirth: original.Birth, AccessType: subscriber.AccessL2TP,
+		TunnelID: 10, SessionID: 20, PppInterface: "ppp-coa-apply",
+	}}); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
-		if _, err := l2tpevents.SessionDown.Emit(bus, &l2tpevents.SessionDownPayload{Birth: original.Birth, SubscriberID: original.SubscriberID, TunnelID: 10, SessionID: 20}); err != nil {
+		if _, err := subevents.SessionDown.Emit(bus, &subevents.SessionDownPayload{Session: subscriber.Session{ID: original.SubscriberID, L2TPBirth: original.Birth, AccessType: subscriber.AccessL2TP, TunnelID: 10, SessionID: 20}}); err != nil {
 			t.Error(err)
 		}
 	})
@@ -130,11 +130,15 @@ func coaAppliedFixture(t *testing.T) (string, []byte, *coaApplyBackend) {
 	session := &subscriber.Session{
 		ID: original.SubscriberID, L2TPBirth: original.Birth, AccessType: subscriber.AccessL2TP,
 		Username: "alice", TunnelID: 10, SessionID: 20,
-		PppInterface: "ppp-coa-apply", AcctSessionID: "10-20-1",
+		PppInterface: "ppp-coa-apply",
 		DownloadRate: 10_000_000, UploadRate: 5_000_000,
 	}
 	subscriber.DefaultRegistry.Add(session)
 	t.Cleanup(func() { subscriber.DefaultRegistry.Remove(session.ID) })
+	// The accountant records the id its Start carried; Add never takes one.
+	if !subscriber.DefaultRegistry.SetAcctSessionID(session.ID, "10-20-1") {
+		t.Fatal("fixture subscriber left the registry")
+	}
 	secret := []byte("test-coa-actual-apply")
 	l2tp.PublishService(origin)
 	t.Cleanup(func() { l2tp.PublishService(nil) })

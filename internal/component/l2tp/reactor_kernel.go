@@ -343,7 +343,9 @@ func (r *l2tpReactor) closeUntransferredPPPSession(owner ppp.SessionHandle) erro
 // refused new session emit a CDN so the L2TP-side state matches PPP. Refusing
 // another admission for an active key preserves its existing transport.
 // LCP events publish and withdraw the negotiated session values;
-// EventSessionUp publishes the authenticated network lifetime.
+// EventSessionUp publishes the authenticated network lifetime, once;
+// EventSessionParamsChanged updates the renegotiated session in place and
+// publishes nothing.
 //
 // EXHAUSTIVENESS: every ppp.Event concrete type MUST appear in this
 // switch. Adding a new event type (e.g., spec-6b's auth events) without
@@ -406,6 +408,9 @@ func (r *l2tpReactor) handlePPPEvent(ev ppp.Event) {
 		return
 	case ppp.EventSessionUp:
 		r.handleSessionUp(e)
+		return
+	case ppp.EventSessionParamsChanged:
+		r.handleSessionParamsChanged(e)
 		return
 	}
 	if tid == 0 && sid == 0 {
@@ -537,7 +542,8 @@ func (r *l2tpReactor) refusePPPEvent(event string, tid, sid uint16, why string) 
 }
 
 // handleLCPUp retains the actual peer receive MRU and selected method from the
-// driver. Normal and accepted proxy negotiation use the same event contract.
+// driver, and clears the withdrawn-network mark handleLCPDown set. Normal and
+// accepted proxy negotiation use the same event contract.
 func (r *l2tpReactor) handleLCPUp(ev ppp.EventLCPUp) {
 	r.tunnelsMu.Lock()
 	defer r.tunnelsMu.Unlock()
@@ -545,6 +551,11 @@ func (r *l2tpReactor) handleLCPUp(ev ppp.EventLCPUp) {
 	if sess == nil {
 		return
 	}
+	// An opened LCP can request an address again, so the session's removal
+	// owes its subscriber session-down again. This runs for every EventLCPUp
+	// of the admission, an inactive control included: a mark left standing
+	// would drop the down the address pool releases on.
+	sess.networkWithdrawn = false
 	if !ev.Control.Active() {
 		return
 	}
@@ -571,7 +582,9 @@ func (r *l2tpReactor) handleLCPUp(ev ppp.EventLCPUp) {
 // while keeping the L2TP transport available for the resumed LCP exchange.
 // The withdrawal and its (l2tp, session-down) are delivered in the turn of the
 // tunnel's order ticket taken under tunnelsMu; the deferred Acknowledge runs
-// after that delivery returned.
+// after that delivery returned. That session-down is the one subscriber
+// session-down of the ended network lifetime: the session is marked
+// networkWithdrawn until handleLCPUp, so its removal publishes no second.
 func (r *l2tpReactor) handleLCPDown(ev ppp.EventLCPDown) {
 	defer ev.Acknowledge()
 	r.tunnelsMu.Lock()
@@ -602,6 +615,10 @@ func (r *l2tpReactor) handleLCPDown(ev ppp.EventLCPDown) {
 		r.tunnelsMu.Unlock()
 		return
 	}
+	// Marked under the same lock that takes the ticket: a removal on another
+	// goroutine takes a later ticket and already reads the mark, so its down
+	// follows this one and the bridge does not publish the lifetime's end twice.
+	sess.networkWithdrawn = true
 	ticket := tunnel.issueNoticeTicket()
 	r.tunnelsMu.Unlock()
 
@@ -856,6 +873,34 @@ func (r *l2tpReactor) handleSessionUp(ev ppp.EventSessionUp) {
 
 	// RFC 2865 Section 5.27/5.28: start RADIUS-driven timeouts.
 	r.startSessionTimeouts(tunnel, sess, lifetime)
+}
+
+// handleSessionParamsChanged records the pppN MTU an established session's
+// LCP renegotiation left in place. The session is the one handleSessionUp
+// published, with its identity, addresses, network lifetime and RADIUS timers
+// kept: PPP applied the renegotiated MTU and MRU to pppN itself and published
+// each reopened family's release and assignment, so this path takes no order
+// ticket, publishes nothing and leaves the timers running toward the deadline
+// counted from the first activation (RFC 2865 Section 5.27).
+func (r *l2tpReactor) handleSessionParamsChanged(ev ppp.EventSessionParamsChanged) {
+	r.tunnelsMu.Lock()
+	_, sess := r.pppSessionLocked("session-params-changed", ev.TunnelID, ev.SessionID, ev.Control, ev.Birth, ev.SubscriberID)
+	if sess == nil {
+		r.tunnelsMu.Unlock()
+		return
+	}
+	if !ev.Control.Active() {
+		r.tunnelsMu.Unlock()
+		return
+	}
+	sess.interfaceMTU = ev.MTU
+	ifaceName := sess.pppInterface
+	r.tunnelsMu.Unlock()
+	r.logger.Info("l2tp: PPP session renegotiated",
+		reportFieldTunnelID, ev.TunnelID,
+		reportFieldSessionID, ev.SessionID,
+		"interface", ifaceName,
+		"mtu", ev.MTU)
 }
 
 // logSessionUp records that a session's PPP reached session-up.

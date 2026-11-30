@@ -106,6 +106,15 @@ type L2TPSession struct {
 	// tunnelsMu.
 	interfaceMTU uint16
 
+	// networkWithdrawn is true from the LCP-down that withdrew the session's
+	// network lifetime and published its (l2tp, session-down) until LCP opens
+	// again. PPP requests an address only with LCP Opened, so while it is true
+	// the session's removal has no subscriber session-down left to publish:
+	// removeSession copies it onto the removal's down, and the subscriber
+	// bridge reads it there. Written by handleLCPDown and handleLCPUp under
+	// tunnelsMu.
+	networkWithdrawn bool
+
 	// Connection parameters captured from ICCN/OCCN.
 	txConnectSpeed     uint32
 	rxConnectSpeed     uint32
@@ -350,6 +359,9 @@ type sessionDown struct {
 	cause          l2tpevents.TerminateCause
 	network        l2tpevents.NetworkLifetime
 	counterReceipt ppp.NetworkCounterReceipt
+	// networkWithdrawn is the session's mark at removal: an LCP-down already
+	// published the end of its network lifetime and LCP has not opened since.
+	networkWithdrawn bool
 	// ticket is the tunnel's order ticket for the drain that returned this
 	// down. Every down of one drain carries the same ticket, and they are
 	// delivered together in its one turn. drainPendingTeardowns sets it; a
@@ -529,6 +541,9 @@ func (t *L2TPTunnel) removeSession(sid uint16, cause l2tpevents.TerminateCause) 
 		network:        network,
 		counterReceipt: counterReceipt,
 		cause:          cause,
+		// The LCP-down that withdrew this network lifetime published its
+		// subscriber session-down; the bridge does not publish it again.
+		networkWithdrawn: sess.networkWithdrawn,
 	})
 	delete(t.sessions, sid)
 }

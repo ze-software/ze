@@ -65,9 +65,12 @@ func TestCoAExactAccountingMatchKeepsEqualSIDSurvivor(t *testing.T) {
 }
 
 // Goal: a matched original that ends before capture cannot confer authority on
-// its equal-label successor or the earlier tunnel. Method: the service returns
-// the original matching snapshot, then replaces that row before the handler's
-// next operation. Both signed UDP request types must refuse without mutation.
+// its equal-label successor or the earlier tunnel. Method: the service replaces
+// the matched row after the handler's match and before its capture answers. The
+// Disconnect-Request matches on the service snapshot; the CoA-Request names its
+// issued Acct-Session-Id, so it matches on the subscriber registry, whose entry
+// still names the ended original. Both signed UDP request types must refuse
+// without mutation.
 // MUTATION: use a fresh SID lookup instead of the matched Birth-qualified capture.
 func TestDynamicAuthorizationStaleAccountingMatchKeepsReplacement(t *testing.T) {
 	for _, request := range []struct {
@@ -124,12 +127,24 @@ func (service *coaCollisionService) Snapshot() l2tp.Snapshot {
 			snapshot.Tunnels = append(snapshot.Tunnels, l2tp.TunnelSnapshot{LocalTID: original.snapshot.TunnelLocalTID, Sessions: []l2tp.SessionSnapshot{original.snapshot}})
 		}
 	}
-	if service.replaceAfterSnapshot {
-		service.replaceAfterSnapshot = false
-		service.originals[1].alive = false
-		service.originals[2].alive = true
-	}
+	service.replaceMatchedLocked()
 	return snapshot
+}
+
+// replaceMatchedLocked ends the matched original and admits its equal-label
+// replacement, once, when the test armed it. The caller MUST hold mu. It runs
+// after the handler's match and before its capture on both routes: the walk
+// matches on the Snapshot above, so the row is replaced as that snapshot is
+// handed out; the registry route (a CoA-Request naming its issued
+// Acct-Session-Id) matches on the subscriber registry and takes no snapshot,
+// so CaptureSession replaces the row before it searches.
+func (service *coaCollisionService) replaceMatchedLocked() {
+	if !service.replaceAfterSnapshot {
+		return
+	}
+	service.replaceAfterSnapshot = false
+	service.originals[1].alive = false
+	service.originals[2].alive = true
 }
 
 // The remaining legacy LookupSession deliberately keeps first-match semantics;
@@ -152,6 +167,7 @@ func (service *coaCollisionService) CaptureSession(selector l2tp.SessionSelector
 	service.mu.Lock()
 	defer service.mu.Unlock()
 	service.captures++
+	service.replaceMatchedLocked()
 	var matched *coaCollisionOriginal
 	for _, original := range service.originals {
 		if !original.alive {
@@ -288,9 +304,8 @@ func newCoACollisionFixture(t *testing.T) (string, []byte, *coaCollisionService,
 		t.Fatalf("collision fixture owners are %T", value)
 	}
 	for index := range 2 {
-		seedCoAAccountingIdentity(t, &acctSession{birth: service.originals[index].snapshot.Birth,
-			tunnelID:  service.originals[index].snapshot.TunnelLocalTID,
-			sessionID: 421, username: "ac2-collision", acctSessID: coaCollisionAccountingID(index)})
+		seedCoAAccountingIdentity(t, service.originals[index].snapshot.Birth,
+			service.originals[index].snapshot.TunnelLocalTID, 421, "ac2-collision", coaCollisionAccountingID(index))
 		coaCollisionRequireRates(t, owners.rateBackend, service.originals[index].snapshot.PppInterface, 10_000_000, 5_000_000)
 	}
 	secret := []byte("ac2-original-accounting-collision")

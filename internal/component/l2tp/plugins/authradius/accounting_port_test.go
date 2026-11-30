@@ -6,15 +6,16 @@ package l2tpauthradius
 
 import (
 	"net"
+	"net/netip"
 	"testing"
 	"time"
 
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/l2tp"
-	"github.com/ze-software/ze/internal/component/l2tp/events"
 	"github.com/ze-software/ze/internal/component/l2tp/plugins/authradius/yang"
 	"github.com/ze-software/ze/internal/component/l2tp/ppp"
 	"github.com/ze-software/ze/internal/component/l2tp/subscriber"
+	subevents "github.com/ze-software/ze/internal/component/l2tp/subscriber/events"
 	"github.com/ze-software/ze/internal/component/radius"
 )
 
@@ -174,14 +175,14 @@ func TestAccountingRequestGoesToTheAccountingPort(t *testing.T) {
 	}
 	expectSilence(t, acctServer, "accounting")
 
-	acctInstance.onSessionIPAssigned(&events.SessionIPAssignedPayload{
-		SubscriberID: "l2tp-1-2",
-		TunnelID:     1, SessionID: 2, Username: "alice", PeerAddr: "198.51.100.23",
+	acctInstance.onSessionIPAssigned(&subevents.SessionIPAssignedPayload{
+		Session: subscriber.Session{AccessType: subscriber.AccessL2TP, ID: "l2tp-1-2", TunnelID: 1, SessionID: 2, Username: "alice"},
+		Address: netip.MustParseAddr("198.51.100.23"),
 	})
 	if code := awaitCode(t, acctServer, "accounting"); code != radius.CodeAccountingReq {
 		t.Errorf("accounting socket received code %d, want Accounting-Request (%d)", code, radius.CodeAccountingReq)
 	}
-	acctInstance.onSessionDown(&events.SessionDownPayload{TunnelID: 1, SessionID: 2})
+	acctInstance.onSessionDown(&subevents.SessionDownPayload{Session: subscriber.Session{AccessType: subscriber.AccessL2TP, ID: "l2tp-1-2", TunnelID: 1, SessionID: 2}})
 	if code := awaitCode(t, acctServer, "accounting"); code != radius.CodeAccountingReq {
 		t.Errorf("accounting socket received code %d for the Stop, want Accounting-Request (%d)", code, radius.CodeAccountingReq)
 	}

@@ -3,12 +3,12 @@
     "rid": "RFC2866-5.5-2",
     "polarity": "positive",
     "unit": "internal/component/l2tp/plugins/authradius/rfc2866_acct_lifetime_test.go::TestAccountingAddressFamiliesShareLifetime",
-    "unit-sha": "9404886fc8075b3c",
+    "unit-sha": "54ec7052e6c1f217",
     "claim-sha": "fb1982ee343d021e",
     "route": "mutant",
     "producer": "internal/component/l2tp/plugins/authradius/acct.go::onSessionIPAssigned",
-    "producer-sha": "068f5a9b16dad31d",
-    "break": "line 341: \"sess != nil\" -\u003e \"false\""
+    "producer-sha": "4311d0640f06880c",
+    "break": "line 677: \"sess != nil\" -\u003e \"false\""
   },
   {
     "rid": "RFC2866-5.5-2",

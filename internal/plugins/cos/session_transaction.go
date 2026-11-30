@@ -17,10 +17,10 @@ import (
 	"time"
 
 	"github.com/ze-software/ze/internal/component/iface"
+	"github.com/ze-software/ze/internal/component/l2tp/subscriber"
 	"github.com/ze-software/ze/internal/component/plugin"
 	coreCos "github.com/ze-software/ze/internal/core/cos"
 	"github.com/ze-software/ze/internal/core/opererr"
-	"github.com/ze-software/ze/internal/core/subscriberid"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
 )
@@ -208,15 +208,26 @@ func (h *cosHandler) prepareSessionChange(request sessionTransactionRequest, pee
 	if request.Token != "" {
 		return sessionTransactionResult{}, errors.New("prepare does not accept a token")
 	}
-	birth, err := subscriberid.ParseL2TPBirth(request.SubscriberID)
+	// The canonical subscriber ID is the ownership key for both transports.
+	// It crossed a process boundary, so it is admitted only in a form a
+	// transport issues; a numeric label pair never names the owner.
+	if err := subscriber.RequireID(logger(), request.SubscriberID); err != nil {
+		return sessionTransactionResult{}, fmt.Errorf("prepare requires canonical subscriber-id: %w", err)
+	}
+	accessType, err := subscriber.ParseID(request.SubscriberID)
 	if err != nil {
 		return sessionTransactionResult{}, fmt.Errorf("prepare requires canonical subscriber-id: %w", err)
 	}
+	// TunnelID and SessionID are diagnostic labels. Every L2TP session has a
+	// session-id and the RADIUS owner always sends it, so an L2TP prepare
+	// without one was not built from that session; a PPPoE session has none.
+	if accessType == subscriber.AccessL2TP {
+		if request.SessionID == 0 {
+			return sessionTransactionResult{}, errors.New("prepare of an L2TP subscriber requires its session-id")
+		}
+	}
 	if request.Interface == "" {
 		return sessionTransactionResult{}, errors.New("prepare requires the access interface")
-	}
-	if request.SessionID == 0 {
-		return sessionTransactionResult{}, errors.New("prepare requires a session-id")
 	}
 	if h.pending != nil {
 		return sessionTransactionResult{}, errors.New("a class-of-service transaction is still pending")
@@ -239,7 +250,7 @@ func (h *cosHandler) prepareSessionChange(request sessionTransactionRequest, pee
 			h.discardUnusedSharedAccess(access)
 		}
 	}()
-	key := sessionKey{birth: birth}
+	key := sessionKey{id: request.SubscriberID}
 	prior, err := h.sharedSessionState(key, access)
 	if err != nil {
 		return sessionTransactionResult{}, err
@@ -263,7 +274,7 @@ func (h *cosHandler) prepareSessionChange(request sessionTransactionRequest, pee
 	}
 	change := &preparedCoSChange{
 		token: rand.Text(), peer: peer, key: key, accessInterface: request.Interface,
-		labels:      sessionDiagnostic{tunnelID: request.TunnelID, sessionID: request.SessionID},
+		labels:      sessionDiagnostic{subscriberID: request.SubscriberID},
 		profileName: request.Profile, access: access, prior: prior,
 		ingress: maps.Clone(actual.IngressMap), egress: maps.Clone(actual.EgressMap),
 		before: before, desired: desired, profile: cloneSharedCoSMaps(profile),

@@ -138,7 +138,9 @@ func (r *l2tpReactor) TeardownAllSessions() int {
 // deliverSessionDowns delivers every session a teardown removed, one drain's
 // batch at a time, each in the turn of the order ticket the drain stamped on
 // it: one (l2tp, session-down) is published per down. The subscriber bridge
-// forwards it to the original route reader. Its input is what removeSession
+// forwards it to the original route reader, unless an LCP-down already
+// published the end of that session's network lifetime and LCP has not opened
+// since (SessionDownPayload.NetworkWithdrawn). Its input is what removeSession
 // queued, so a teardown path cannot
 // reach the readers without one and cannot reach them twice. handleLCPDown
 // publishes the only other (l2tp, session-down): the end of a network
@@ -200,6 +202,7 @@ func (r *l2tpReactor) notifySessionDowns(batch []sessionDown) {
 			NetworkLifetime:  d.network,
 			TerminalCounters: terminal,
 			Cause:            d.cause,
+			NetworkWithdrawn: d.networkWithdrawn,
 		}); err != nil {
 			r.logger.Warn("l2tp: session-down emit failed",
 				"local-tid", d.localTID, "local-sid", d.localSID, "error", err)

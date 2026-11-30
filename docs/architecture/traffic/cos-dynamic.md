@@ -20,26 +20,32 @@ that avoided registering a vendor ID for a new VSA.
 carries the prefix. The prefix is the primary path, and the VSA is the
 compatibility path for a server that cannot send it.
 
-### Subscribe to the L2TP session event, not the subscriber event
+### Subscribe to the subscriber session events, keyed by canonical subscriber ID
 
 <!-- source: internal/plugins/cos/handler.go -- cosHandler, SessionUp handling -->
 <!-- source: internal/component/l2tp/session_metadata.go -- AuthMetadata.CoSProfile -->
 
-The lifecycle producer supplies its cached canonical subscriber ID for the
-`AuthMetadata.CoSProfile` lookup and its packed Birth for CoS ownership. Event
-readers never reconstruct ownership from reusable tunnel and session labels.
-The original labels remain independent diagnostic values.
+Dynamic CoS subscribes to `subevents.SessionUp`, `subevents.SessionDown` and
+`subevents.SessionCoSChange`, which both transports publish (the L2TP bridge
+re-emits its session events there), so an L2TP and a PPPoE subscriber take the
+same path. The canonical subscriber ID the event carries is both the
+`AuthMetadata.CoSProfile` lookup key and the CoS ownership key: an L2TP ID
+embeds the session's packed Birth and a PPPoE ID its full access ifindex and
+session ID, so neither reuses another session's key. Event readers never
+reconstruct ownership from reusable tunnel and session labels, and a report
+or log line names the session by that ID.
 <!-- source: internal/plugins/cos/handler.go -- onSessionUp, onSessionDown, onCoSChange -->
 
 ### Session identity and shared access ownership are separate
 
 The package-level `sessionStore` is a `sync.Map` keyed by `sessionKey`, the
-original packed session Birth. Each admitted session refers to its shared map owner.
+session's canonical subscriber ID. Each admitted session refers to its shared map owner.
 The handler's separate `accesses` map is keyed by access-interface name. These
 are separate indexes; the access name is not part of `sessionKey`. Original
 tunnel and session labels remain separate diagnostic data and never select
 membership, compensation or cleanup.
 <!-- source: internal/plugins/cos/session_state.go -- sessionStore, sessionKey, sessionCoSState -->
+<!-- source: internal/plugins/cos/session_transaction.go -- prepareSessionChange -->
 <!-- source: internal/plugins/cos/shared_access.go -- sharedCoSAccess, captureSharedAccess -->
 
 The first use captures the interface backend's actual maps before a write.
@@ -104,8 +110,14 @@ RADIUS dispatches the hidden `request class-of-service session` command through
 the existing command transport. Its arguments are `transaction` and one JSON
 value. Prepare carries `operation`, canonical `subscriber-id`, diagnostic
 `tunnel-id` and `session-id`, `interface` and `profile`; its answer carries an
-opaque `token`. The decoder parses the canonical ID once and retains its Birth
-as the ownership key. Apply, rollback and commit
+opaque `token`. The decoder refuses an empty ID through `subscriber.RequireID`,
+then admits it through `subscriber.ParseID` only in a form a transport issues
+(an L2TP Birth text, or the PPPoE ID `subscriber.SessionID` builds), so the
+numeric `l2tp-<tunnel>-<session>` form and a zero Birth never select an owner.
+It retains the ID as the ownership key, for an L2TP and a PPPoE session alike.
+The tunnel and session labels are diagnostic and absent for PPPoE; an L2TP
+prepare without its `session-id` is refused, because the RADIUS owner always
+sends that label for an L2TP session. Apply, rollback and commit
 carry only `operation` and that token. The authenticated request's peer context
 must remain the same for every step.
 
@@ -249,8 +261,8 @@ profile; cleanup does not remove another healthy user's policy.
   `readCoAChange` walks every Filter-Id and Vendor-Specific attribute once and
   records the rate and the profile through `setRate` and `setCoSProfile`, which
   refuse a second value of either with NAK 407.
-- `AccessInterface` was added to `SessionUpPayload`. It is empty for a pure L2TP
-  LNS, where the access VLAN is at the remote LAC, and the handler skips that
+- The handler reads the access interface from the subscriber session's
+  `AccessInterface`. It is empty for a pure L2TP LNS, where the access VLAN is at the remote LAC, and the handler skips that
   case instead of failing.
 
 <!-- source: internal/component/l2tp/plugins/authradius/coa.go -- readCoAChange, setRate, setCoSProfile -->

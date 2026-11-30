@@ -202,7 +202,11 @@ func TestSessionSnapshotNegotiatedPPP(t *testing.T) {
 				}
 			}
 			assertNegotiated(0, "")
-			wire := newCurrentCoreAdmission(t, r, &currentCoreAdmissionConfig{ids: currentCoreSessionIDs{tunnelID: 100, sessionID: 42}, ipv6: false, subscriberID: ""})
+			// The network-phase case is dual-stack so its IPv6CP, still
+			// negotiating, keeps the session short of EventSessionUp: there an
+			// LCP restart still withdraws the network, where an established
+			// session would renegotiate and keep it.
+			wire := newCurrentCoreAdmission(t, r, &currentCoreAdmissionConfig{ids: currentCoreSessionIDs{tunnelID: 100, sessionID: 42}, ipv6: networkPhase, subscriberID: ""})
 			opened := wire.opened
 			opened.NegotiatedMRU = 1400 // historical public metadata matrix, not producer observation
 			opened.NegotiatedAuthMethod = ppp.AuthMethodPAP
@@ -215,10 +219,9 @@ func TestSessionSnapshotNegotiatedPPP(t *testing.T) {
 			}
 			if networkPhase {
 				wire.prepareNetwork(t, "", ppp.IPResponseArgs{Accept: true, Family: ppp.AddressFamilyIPv4,
-					Local: netip.MustParseAddr("192.0.2.1"), Peer: netip.MustParseAddr("192.0.2.42")}, [8]byte{})
+					Local: netip.MustParseAddr("192.0.2.1"), Peer: netip.MustParseAddr("192.0.2.42")}, currentCoreInterfaceID)
 				assigned := wire.assign(t, ppp.AddressFamilyIPv4)
 				assigned.Acknowledge() // protocol-only prerequisite; no setup NAS notice
-				wire.nextUp(t)
 			}
 			withdrawal := wire.beginRestart(t)
 			require.Equal(t, networkPhase, withdrawal.NetworkPhase)

@@ -13,6 +13,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/iface"
 	l2tpevents "github.com/ze-software/ze/internal/component/l2tp/events"
+	subevents "github.com/ze-software/ze/internal/component/l2tp/subscriber/events"
 	coreCos "github.com/ze-software/ze/internal/core/cos"
 )
 
@@ -53,10 +54,10 @@ func TestCoSLegacySharedCleanupKeepsAllCausesAndOtherProgress(t *testing.T) {
 			clearMetadataForTest(sharedCoSTestTunnel, session)
 			sessionStore.Delete(fixtureCoSKey(sharedCoSTestTunnel, session))
 		})
-		if _, err := l2tpevents.SessionUp.Emit(bus, &l2tpevents.SessionUpPayload{
-			Birth: fixtureCoSKey(sharedCoSTestTunnel, session).birth, SubscriberID: fixtureCoSID(sharedCoSTestTunnel, session),
+		if _, err := subevents.SessionUp.Emit(bus, l2tpCoSUp(l2tpevents.SessionUpPayload{
+			Birth: fixtureCoSBirth(sharedCoSTestTunnel, session), SubscriberID: fixtureCoSID(sharedCoSTestTunnel, session),
 			TunnelID: sharedCoSTestTunnel, SessionID: session, AccessInterface: name,
-		}); err != nil {
+		})); err != nil {
 			t.Fatal(err)
 		}
 		if !nativeCoSEffectiveMapsEqualForUnit(installed[name].IngressMap, f.shared.IngressMap) {

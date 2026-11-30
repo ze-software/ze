@@ -2,6 +2,17 @@
   {
     "rid": "RFC5176-3.3-1",
     "polarity": "positive",
+    "unit": "internal/component/l2tp/plugins/authradius/rfc5176_account_identity_test.go::TestCoAIssuedAccountingIdentitySelectsL2TPSession",
+    "unit-sha": "eeefc6aa3bc20f5b",
+    "claim-sha": "6f474a13b29dfb14",
+    "route": "revert",
+    "producer": "internal/component/l2tp/plugins/authradius/coa.go::findSubscriberSession",
+    "producer-sha": "10fb6dd4e87e1619",
+    "break": "body of findSubscriberSession replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+  },
+  {
+    "rid": "RFC5176-3.3-1",
+    "polarity": "positive",
     "unit": "internal/component/l2tp/plugins/authradius/rfc5176_account_identity_test.go::TestCoALiveAccountingOwnerIdentitySurvivesRegistryMiss",
     "unit-sha": "c8852208173a50a9",
     "claim-sha": "9f11bb9d593a2c35",
@@ -86,5 +97,16 @@
     "producer": "internal/component/l2tp/plugins/authradius/coa.go::sessionSelectorsMatch",
     "producer-sha": "28c6fbdefee07efb",
     "break": "line 665: \"if string(attr.Value) != username {\" -\u003e \"if string(attr.Value) == username {\""
+  },
+  {
+    "rid": "RFC5176-3.3-1",
+    "polarity": "positive",
+    "unit": "internal/component/l2tp/plugins/authradius/rfc5176_walk_selection_test.go::TestCoAWalkSelectsL2TPSessionWithoutAcctSessionID",
+    "unit-sha": "9ba91bb4544952f1",
+    "claim-sha": "96d61a4ecec79b8f",
+    "route": "mutant",
+    "producer": "internal/component/l2tp/plugins/authradius/coa.go::findSessions",
+    "producer-sha": "9552eee6879ba79e",
+    "break": "line 754: \"acctSessID == nil \u0026\u0026 userName == nil \u0026\u0026 len(nasPortAttr) != 4\" -\u003e \"acctSessID == nil \u0026\u0026 (userName == nil || len(nasPortAttr) \u003e= 0)\""
   }
 ]

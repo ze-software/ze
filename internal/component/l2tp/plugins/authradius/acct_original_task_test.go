@@ -5,14 +5,33 @@ import (
 	"encoding/binary"
 	"errors"
 	"net"
+	"net/netip"
 	"sync"
 	"testing"
 	"time"
 
 	l2tpevents "github.com/ze-software/ze/internal/component/l2tp/events"
+	"github.com/ze-software/ze/internal/component/l2tp/subscriber"
+	subevents "github.com/ze-software/ze/internal/component/l2tp/subscriber/events"
 	"github.com/ze-software/ze/internal/component/radius"
 	"github.com/ze-software/ze/internal/core/subscriberid"
 )
+
+// issuedIDsByBirth answers the complete id each live L2TP accounting record of
+// acct issued, by the record's L2TP Birth: what the accountant holds, read
+// under its lock, so a test can tell two originals with equal wire labels
+// apart without production keeping a second record of the ids.
+func issuedIDsByBirth(acct *radiusAcct) map[subscriberid.L2TPBirth]string {
+	acct.mu.Lock()
+	defer acct.mu.Unlock()
+	ids := make(map[subscriberid.L2TPBirth]string, len(acct.sessions))
+	for _, session := range acct.sessions {
+		if session.subscriber.L2TPBirth.IsValid() {
+			ids[session.subscriber.L2TPBirth] = session.acctSessID
+		}
+	}
+	return ids
+}
 
 // TestAccountingOverlappingBirthsKeepDistinctRecords sends two real Accounting-
 // Starts with identical wire labels. Ending one original must leave the other
@@ -33,12 +52,12 @@ func TestAccountingOverlappingBirthsKeepDistinctRecords(t *testing.T) {
 	if firstStart.sessionID == secondStart.sessionID {
 		t.Fatal("distinct births shared one issued accounting ID")
 	}
-	ids := acct.currentSessionIDs()
-	if ids[first.Birth] != firstStart.sessionID {
-		t.Fatalf("first original issued ID = %q, want %q", ids[first.Birth], firstStart.sessionID)
+	ids := issuedIDsByBirth(acct)
+	if ids[first.Session.L2TPBirth] != firstStart.sessionID {
+		t.Fatalf("first original issued ID = %q, want %q", ids[first.Session.L2TPBirth], firstStart.sessionID)
 	}
-	if ids[second.Birth] != secondStart.sessionID {
-		t.Fatalf("second original issued ID = %q, want %q", ids[second.Birth], secondStart.sessionID)
+	if ids[second.Session.L2TPBirth] != secondStart.sessionID {
+		t.Fatalf("second original issued ID = %q, want %q", ids[second.Session.L2TPBirth], secondStart.sessionID)
 	}
 
 	down := orderedAccountingDown(first)
@@ -47,11 +66,11 @@ func TestAccountingOverlappingBirthsKeepDistinctRecords(t *testing.T) {
 		return packet.statusType == radius.AcctStatusStop && packet.sessionID == firstStart.sessionID
 	})
 	acct.onSessionDown(down)
-	ids = acct.currentSessionIDs()
-	if _, found := ids[first.Birth]; found {
+	ids = issuedIDsByBirth(acct)
+	if _, found := ids[first.Session.L2TPBirth]; found {
 		t.Fatal("the ended first original still has a current accounting ID")
 	}
-	if ids[second.Birth] != secondStart.sessionID {
+	if ids[second.Session.L2TPBirth] != secondStart.sessionID {
 		t.Fatal("first or repeated stale Down removed the second original")
 	}
 	acct.onSessionDown(orderedAccountingDown(second))
@@ -147,30 +166,29 @@ func TestAccountingTerminalKeepsItsOriginalEndpoint(t *testing.T) {
 	}
 }
 
-func orderedAccountingAssignment(t *testing.T, username string) *l2tpevents.SessionIPAssignedPayload {
+func orderedAccountingAssignment(t *testing.T, username string) *subevents.SessionIPAssignedPayload {
 	t.Helper()
 	birth, err := subscriberid.NewL2TPBirth()
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &l2tpevents.SessionIPAssignedPayload{
-		Birth: birth, SubscriberID: birth.String(), TunnelID: 91, SessionID: 17,
-		Username: username, PeerAddr: "198.51.100.17",
+	return &subevents.SessionIPAssignedPayload{
+		Session: subscriber.Session{AccessType: subscriber.AccessL2TP, L2TPBirth: birth, ID: birth.String(), TunnelID: 91, SessionID: 17, Username: username},
+		Address: netip.MustParseAddr("198.51.100.17"),
 	}
 }
 
-func orderedAccountingDown(assigned *l2tpevents.SessionIPAssignedPayload) *l2tpevents.SessionDownPayload {
-	return &l2tpevents.SessionDownPayload{
-		Birth: assigned.Birth, SubscriberID: assigned.SubscriberID,
-		TunnelID: assigned.TunnelID, SessionID: assigned.SessionID,
-		Username: assigned.Username, Cause: l2tpevents.TerminateCauseAdminReset,
+func orderedAccountingDown(assigned *subevents.SessionIPAssignedPayload) *subevents.SessionDownPayload {
+	return &subevents.SessionDownPayload{
+		Session: assigned.Session,
+		Cause:   l2tpevents.TerminateCauseAdminReset,
 	}
 }
 
 // The one test helper is joined even on an assertion failure. Releasing the
 // real server before joining prevents a failed old synchronous callback from
 // extending its network timeout into another test.
-func orderedAccountingEnd(t *testing.T, acct *radiusAcct, down *l2tpevents.SessionDownPayload, server *orderedAccountingServer) <-chan struct{} {
+func orderedAccountingEnd(t *testing.T, acct *radiusAcct, down *subevents.SessionDownPayload, server *orderedAccountingServer) <-chan struct{} {
 	t.Helper()
 	done := make(chan struct{})
 	go func() {

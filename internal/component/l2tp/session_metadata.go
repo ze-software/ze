@@ -60,6 +60,14 @@ type AuthMetadata struct {
 	// Access-Accept carried no such attribute, or one that was malformed.
 	DNSPrimary   netip.Addr
 	DNSSecondary netip.Addr
+	// Class holds each Class attribute (RFC 2865 Section 5.25, type 25) of
+	// the Access-Accept, in the order it carried them, as octets copied out
+	// of the packet. No code parses, compares or selects on them: RFC 2865
+	// Section 5.25 says "The client MUST NOT interpret the attribute
+	// locally." The accountant copies them once, when it builds a session's
+	// Start, and echoes them unmodified in every Accounting-Request of that
+	// session. Nil when the Access-Accept carried none.
+	Class [][]byte
 }
 
 var sessionMeta sync.Map

@@ -75,12 +75,13 @@ func TestNewLCPLifetimeRestoresConfiguredMRU(t *testing.T) {
 	}
 
 	// Second lifetime: nothing limits either direction any more.
+	// The session is established, so the renegotiation keeps its network
+	// lifetime and withdraws only the family that was Opened (choice 1 (A)).
 	writeLifecyclePacket(t, pair.peerEnd, ProtoLCP, LCPConfigureRequest, 0x41, nil)
-	down, ok := td.waitForEvent(t, 5*time.Second).(EventLCPDown)
-	if !ok || !down.NetworkPhase {
-		t.Fatal("restart did not withdraw the first network lifetime")
+	released, ok := td.waitForEvent(t, 5*time.Second).(EventSessionIPReleased)
+	if !ok || released.Family != AddressFamilyIPv4 {
+		t.Fatal("restart did not withdraw the first lifetime's IPv4")
 	}
-	down.Acknowledge()
 	replacement := readLifecyclePacket(t, pair.peerEnd, ProtoLCP, LCPConfigureRequest)
 	assertLocalMRUOffer(t, replacement, 1500)
 	readLifecyclePacket(t, pair.peerEnd, ProtoLCP, LCPConfigureAck)

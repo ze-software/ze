@@ -34,9 +34,3 @@ func TestSessionUpHandle_Registered(t *testing.T) {
 	require.Equal(t, "l2tp", SessionUp.Namespace())
 	require.Equal(t, SessionUpEvent, SessionUp.EventType())
 }
-
-// VALIDATES: SessionRateChange typed handle exists.
-func TestSessionRateChangeHandle_Registered(t *testing.T) {
-	require.Equal(t, "l2tp", SessionRateChange.Namespace())
-	require.Equal(t, SessionRateChangeEvent, SessionRateChange.EventType())
-}

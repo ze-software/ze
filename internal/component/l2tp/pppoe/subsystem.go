@@ -209,6 +209,9 @@ func (s *Subsystem) startLocked(ctx context.Context) (err error) {
 	s.routeObserver = l2tp.StartSubscriberRouteObserver(
 		s.logger, s.bus, subscriber.AccessPPPoE, routeProtocol, routeChange,
 	)
+	// RADIUS accounting reads a PPPoE session's counters through this source;
+	// stopLocked unregisters it.
+	subscriber.RegisterCounterSource(subscriber.AccessPPPoE, s.counterCapture)
 
 	s.readDone = make(chan struct{})
 	s.stop = make(chan struct{})
@@ -297,6 +300,7 @@ func (s *Subsystem) stopLocked(ctx context.Context) error {
 		s.routeObserver.Stop()
 		s.routeObserver = nil
 	}
+	subscriber.UnregisterCounterSource(subscriber.AccessPPPoE)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.discFD >= 0 {
@@ -429,22 +433,33 @@ func (s *Subsystem) eventConsumer() {
 // handlePPPEvent applies one PPP driver lifecycle event: it updates the
 // shared subscriber registry and publishes the matching event on the
 // subscriber namespace, where the address pool, accounting and shaping
-// consumers read it. eventConsumer calls it for every event the driver
-// produces, one at a time.
+// consumers read it. An established session's renegotiation is the exception:
+// its EventSessionParamsChanged changes no subscriber fact and publishes
+// nothing. eventConsumer calls it for every event the driver produces, one at
+// a time.
 func (s *Subsystem) handlePPPEvent(ev ppp.Event) {
 	switch e := ev.(type) {
 	case ppp.EventLCPUp:
+		// An opened LCP can request an address again, so the session's end
+		// owes its subscriber session-down again (onSessionDown).
+		if server, session, found := s.sessionForControl(e.Control, e.SessionID); found {
+			server.sessions.reopenNetwork(session)
+		}
 		if !s.liveAdmission(e.Control, e.SessionID) {
 			e.Control.Cancel()
 		}
 	case ppp.EventLCPDown:
-		_, session, found := s.sessionForControl(e.Control, e.SessionID)
+		server, session, found := s.sessionForControl(e.Control, e.SessionID)
 		if !found {
 			e.Control.Cancel()
 			return
 		}
 		if e.NetworkPhase {
-			s.withdrawSubscriber(e.Control, session, e.NetworkLifetime, e.Reason)
+			// RFC 2866 Section 5.10 value 1, the cause L2TP's
+			// notifyNetworkLifetimeDown names for the same end: the peer
+			// left LCP Opened before the session was established.
+			s.withdrawSubscriber(e.Control, session, e.NetworkLifetime, e.Reason, l2tpevents.TerminateCauseUserRequest)
+			server.sessions.recordNetworkWithdrawn(session)
 		}
 		if !s.liveAdmission(e.Control, e.SessionID) {
 			e.Cancel()
@@ -453,6 +468,8 @@ func (s *Subsystem) handlePPPEvent(ev ppp.Event) {
 		e.Acknowledge()
 	case ppp.EventSessionUp:
 		s.onSessionUp(e)
+	case ppp.EventSessionParamsChanged:
+		s.onSessionParamsChanged(e)
 	case ppp.EventSessionIPAssigned:
 		s.onSessionIPAssigned(e)
 	case ppp.EventSessionIPReleased:
@@ -544,7 +561,7 @@ func (s *Subsystem) subscriberSession(control ppp.SessionControl, sid uint16) (s
 	if !found {
 		sess = subscriber.Session{
 			ID: id, AccessType: subscriber.AccessPPPoE, State: subscriber.StateConfiguring,
-			PPPoESID: sid, AccessIfIndex: ifindex, AcctSessionID: id,
+			PPPoESID: sid, AccessIfIndex: ifindex,
 		}
 	}
 	sess.MAC = snap.MAC
@@ -597,7 +614,6 @@ func (s *Subsystem) onSessionUp(e ppp.EventSessionUp) {
 		}
 	}
 
-	sess.AcctSessionID = sess.ID
 	subscriber.DefaultRegistry.Add(&sess)
 	if !wasActive {
 		subscriber.RecordSessionUp(subscriber.AccessPPPoE)
@@ -615,6 +631,23 @@ func (s *Subsystem) onSessionUp(e ppp.EventSessionUp) {
 	}); err != nil {
 		s.logger.Warn("pppoe: subscriber session-up emit failed", "error", err)
 	}
+}
+
+// onSessionParamsChanged accepts an established session's LCP renegotiation.
+// PPP applied the renegotiated MTU and MRU to pppN itself, kept the session's
+// identity, addresses and network lifetime, and published each reopened
+// family's release and assignment, which onSessionIPReleased and
+// onSessionIPAssigned already carried to the registry and the bus. The PPPoE
+// session record holds no LCP parameter, so nothing is recorded and nothing is
+// published: a second session-up would make every consumer act again on a
+// session it already holds. A worker the subsystem no longer admits is
+// canceled, as an LCP-up for one is.
+func (s *Subsystem) onSessionParamsChanged(e ppp.EventSessionParamsChanged) {
+	if !s.liveAdmission(e.Control, e.SessionID) {
+		e.Control.Cancel()
+		return
+	}
+	s.logger.Info("pppoe: PPP session renegotiated", "session", e.SessionID, "mtu", e.MTU)
 }
 
 // onSessionIPAssigned adds the addresses one completed NCP negotiated to the
@@ -637,6 +670,9 @@ func (s *Subsystem) onSessionIPAssigned(e ppp.EventSessionIPAssigned) {
 		e.Cancel()
 		return
 	}
+	if err := s.retainNetworkCounters(e, sess.ID); err != nil {
+		return // refused and reported; the assignment is canceled
+	}
 	sess.Username = e.Username
 
 	if e.Peer.Is4() {
@@ -655,6 +691,12 @@ func (s *Subsystem) onSessionIPAssigned(e ppp.EventSessionIPAssigned) {
 			Address:         e.Peer,
 			FramedRoutes:    e.FramedRoutes,
 			NetworkLifetime: e.NetworkLifetime,
+			// RADIUS accounting measures every record from PPP's baseline and
+			// reports the subscriber MAC as Calling-Station-Id (RFC 2865
+			// Section 5.31), the form the realm relay sends as the L2TP
+			// Calling Number.
+			BaselineCounters: e.BaselineCounters,
+			CallingStationID: sess.MAC.String(),
 		}); err != nil {
 			s.logger.Warn("pppoe: subscriber session-ip-assigned emit failed", "error", err)
 		}
@@ -666,22 +708,78 @@ func (s *Subsystem) onSessionIPAssigned(e ppp.EventSessionIPAssigned) {
 	e.Acknowledge()
 }
 
+// assignmentReportSubject is the runtime doctor subject of a refused assignment.
+const assignmentReportSubject = "pppoe address assignment"
+
+// retainNetworkCounters captures the PPP counter receipt of the network
+// lifetime e opens, before the assignment is published, and keeps it with the
+// admission for the PPPoE counter source; a later assignment on the same
+// lifetime (the other family, an established session's renegotiation) keeps
+// the receipt already held. A receipt PPP could not hand over is a Ze defect:
+// PPP prepares it before publication. The assignment is then canceled before
+// anything is published, so forwarding is never enabled, and the refusal is
+// logged and raised under doctor-internal-defect, as the L2TP reactor's
+// handleSessionIPAssigned does. It answers the refusal, after canceling the
+// assignment; nil means the receipt is held and the caller publishes.
+func (s *Subsystem) retainNetworkCounters(e ppp.EventSessionIPAssigned, subscriberID string) error {
+	server, session, found := s.sessionForControl(e.Control, e.SessionID)
+	if !found {
+		e.Cancel()
+		return errCounterSessionGone
+	}
+	if server.sessions.heldCounterNetwork(session, e.NetworkLifetime) {
+		return nil
+	}
+	receipt, err := e.Control.CaptureNetworkCounters(e.NetworkLifetime)
+	if err != nil {
+		e.Cancel() // The ready assignment ACK MUST NOT enable forwarding.
+		const problem = "PPPoE refused a subscriber address assignment"
+		const why = "Ze could not retain this network's original counters, so forwarding remains disabled"
+		const fix = "ze show doctor"
+		refusal := opererr.Wrap(err, problem, why, fix)
+		s.logger.Warn(refusal.Error(), "code", diagnostic.CodeDoctorInternalDefect, "fix", fix,
+			"interface", session.IfName, "pppoe-session", e.SessionID,
+			"subscriber-id", subscriberID, "error", err)
+		report.RaiseWarningFix(SubsystemName, diagnostic.CodeDoctorInternalDefect,
+			assignmentReportSubject, problem+": "+why, fix,
+			map[string]any{"interface": session.IfName, "pppoe-session": e.SessionID,
+				"subscriber-id": subscriberID, "cause": err.Error()})
+		return refusal
+	}
+	server.sessions.retainCounterReceipt(session, e.NetworkLifetime, receipt)
+	return nil
+}
+
 // onSessionDown publishes the teardown and sends the PADT that ends the
 // PPPoE session on the wire.
 //
 // The event is published even when the registry holds no session: an address
-// can be allocated before its NCP completes.
+// can be allocated before its NCP completes. One ended network lifetime
+// publishes one subscriber session-down: when an LCP-down already published
+// it and LCP has not opened since, the registry holds nothing and no address
+// can have been requested for the subscriber, so nothing is published again.
 func (s *Subsystem) onSessionDown(e ppp.EventSessionDown) {
 	server, session, found := s.sessionForControl(e.Control, e.SessionID)
 	if !found {
 		e.Control.Cancel()
 		return
 	}
+	// PPP names NAS Request for every stop it is asked for; an end the
+	// subsystem started itself (a received PADT) recorded its own cause first.
+	cause := e.Cause
+	if recorded, found := server.sessions.endCauseOf(session); found {
+		cause = recorded
+	}
 	if !server.sessions.publishPPPTerminal(session, e.Control.Attempt(), func() {
 		if s.realmRelay != nil {
 			s.realmRelay.subscriberGone(e.Control.Attempt())
 		}
-		s.withdrawSubscriber(e.Control, session, e.NetworkLifetime, e.Reason)
+		if server.sessions.networkWithdrawnOf(session) {
+			if _, registered := subscriber.DefaultRegistry.Get(session.SubscriberID); !registered {
+				return // the LCP-down published this network lifetime's session-down
+			}
+		}
+		s.withdrawSubscriber(e.Control, session, e.NetworkLifetime, e.Reason, cause)
 	}) {
 		return
 	}
@@ -690,14 +788,17 @@ func (s *Subsystem) onSessionDown(e ppp.EventSessionDown) {
 
 // withdrawSubscriber releases a network lifetime without closing its transport.
 // The caller MUST supply the admission already matched to the original control.
-func (s *Subsystem) withdrawSubscriber(control ppp.SessionControl, session *Session, network l2tpevents.NetworkLifetime, reason string) {
+// cause is the RFC 2866 Section 5.10 value the subscriber session-down carries.
+func (s *Subsystem) withdrawSubscriber(control ppp.SessionControl, session *Session, network l2tpevents.NetworkLifetime, reason string, cause l2tpevents.TerminateCause) {
 	s.pendingAuth.Delete(pendingAuthFor(control))
-	s.withdrawSubscriberIdentity(session, network, reason)
+	s.withdrawSubscriberIdentity(session, network, reason, cause)
 }
 
 // withdrawSubscriberIdentity uses only an identity retained by the exact
-// admission. Rejected attempts have no admitted control.
-func (s *Subsystem) withdrawSubscriberIdentity(session *Session, network l2tpevents.NetworkLifetime, reason string) {
+// admission. Rejected attempts have no admitted control. cause is what
+// RADIUS accounting reports as the Stop's Acct-Terminate-Cause;
+// TerminateCauseUnspecified reports NAS Error.
+func (s *Subsystem) withdrawSubscriberIdentity(session *Session, network l2tpevents.NetworkLifetime, reason string, cause l2tpevents.TerminateCause) {
 	id := session.SubscriberID
 	sess, found := subscriber.DefaultRegistry.Get(id)
 	if !found {
@@ -716,6 +817,7 @@ func (s *Subsystem) withdrawSubscriberIdentity(session *Session, network l2tpeve
 		if _, err := subevents.SessionDown.Emit(s.bus, &subevents.SessionDownPayload{
 			Session:         sess,
 			Reason:          reason,
+			Cause:           cause,
 			NetworkLifetime: network,
 		}); err != nil {
 			s.logger.Warn("pppoe: subscriber session-down emit failed", "error", err)

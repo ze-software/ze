@@ -26,9 +26,16 @@ type SessionUpPayload struct {
 	Session subscriber.Session
 }
 
+// SessionDownPayload reports the end of a subscriber session on either
+// transport. Cause is why the session ended, as an RFC 2866 Section 5.10 value,
+// which RADIUS accounting reports as Acct-Terminate-Cause on the Stop:
+// TerminateCauseUnspecified means no teardown site named one, and the Stop then
+// reports NAS Error. Reason is the human-readable log text only; no consumer
+// derives a cause from it.
 type SessionDownPayload struct {
 	Session         subscriber.Session
 	Reason          string
+	Cause           l2tpevents.TerminateCause  `json:"cause,omitzero"`
 	NetworkLifetime l2tpevents.NetworkLifetime `json:"network-lifetime,omitzero"`
 }
 
@@ -41,6 +48,17 @@ type SessionIPAssignedPayload struct {
 	Address         netip.Addr                 `json:"address,omitzero"`
 	FramedRoutes    []l2tpevents.FramedRoute   `json:"framed-routes,omitempty"`
 	NetworkLifetime l2tpevents.NetworkLifetime `json:"network-lifetime,omitzero"`
+	// BaselineCounters is the reading PPP took of the session's unit before it
+	// published this network's first assignment. RADIUS accounting measures
+	// every record of the network from it; an absent or unavailable sample
+	// makes every record omit its counters, never report them from zero.
+	BaselineCounters l2tpevents.TrafficSample `json:"baseline-counters,omitzero"`
+	// CallingStationID is what RADIUS accounting reports as Calling-Station-Id
+	// (RFC 2865 Section 5.31): the L2TP Calling Number AVP of an L2TP session,
+	// the subscriber MAC address of a PPPoE session Ze terminates. Empty when
+	// the producer has none, and then no attribute is sent (RFC 2866 Section 5
+	// forbids text of length zero).
+	CallingStationID string `json:"calling-station-id,omitempty"`
 }
 
 // SessionIPReleasedPayload reports that one family's NCP left Opened while the
@@ -84,8 +102,8 @@ type SessionRateChangePayload struct {
 // one name both transports always carry, because the owner holds no record of
 // a session whose Access-Accept carried no CoS profile. AccessInterface is the
 // access interface the profile is applied to, which the owner compares with
-// the interface it recorded. Unlike l2tpevents.SessionCoSChangePayload it
-// carries no L2TP birth and no numeric labels.
+// the interface it recorded. It carries no L2TP birth and no numeric labels:
+// the CoA listener publishes it for both transports.
 type SessionCoSChangePayload struct {
 	SessionID       string
 	AccessInterface string

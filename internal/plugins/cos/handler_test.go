@@ -12,6 +12,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/iface"
 	l2tpevents "github.com/ze-software/ze/internal/component/l2tp/events"
+	subevents "github.com/ze-software/ze/internal/component/l2tp/subscriber/events"
 	coreCos "github.com/ze-software/ze/internal/core/cos"
 	"github.com/ze-software/ze/pkg/ze"
 )
@@ -141,41 +142,23 @@ func setupTestHandler(t *testing.T) (*testBus, *mockBackend) {
 	return bus, mb
 }
 
-func emitSessionUp(t *testing.T, bus *testBus, p *l2tpevents.SessionUpPayload) {
+func emitSessionUp(t *testing.T, bus *testBus, p *subevents.SessionUpPayload) {
 	t.Helper()
-	if !p.Birth.IsValid() {
-		p.Birth = fixtureCoSKey(p.TunnelID, p.SessionID).birth
-	}
-	if p.SubscriberID == "" {
-		p.SubscriberID = p.Birth.String()
-	}
-	if _, err := l2tpevents.SessionUp.Emit(bus, p); err != nil {
+	if _, err := subevents.SessionUp.Emit(bus, p); err != nil {
 		t.Fatalf("emit session-up: %v", err)
 	}
 }
 
-func emitSessionDown(t *testing.T, bus *testBus, p *l2tpevents.SessionDownPayload) {
+func emitSessionDown(t *testing.T, bus *testBus, p *subevents.SessionDownPayload) {
 	t.Helper()
-	if !p.Birth.IsValid() {
-		p.Birth = fixtureCoSKey(p.TunnelID, p.SessionID).birth
-	}
-	if p.SubscriberID == "" {
-		p.SubscriberID = p.Birth.String()
-	}
-	if _, err := l2tpevents.SessionDown.Emit(bus, p); err != nil {
+	if _, err := subevents.SessionDown.Emit(bus, p); err != nil {
 		t.Fatalf("emit session-down: %v", err)
 	}
 }
 
-func emitCoSChange(t *testing.T, bus *testBus, p *l2tpevents.SessionCoSChangePayload) {
+func emitCoSChange(t *testing.T, bus *testBus, p *subevents.SessionCoSChangePayload) {
 	t.Helper()
-	if !p.Birth.IsValid() {
-		p.Birth = fixtureCoSKey(p.TunnelID, p.SessionID).birth
-	}
-	if p.SubscriberID == "" {
-		p.SubscriberID = p.Birth.String()
-	}
-	if _, err := l2tpevents.SessionCoSChange.Emit(bus, p); err != nil {
+	if _, err := subevents.SessionCoSChange.Emit(bus, p); err != nil {
 		t.Fatalf("emit cos-change: %v", err)
 	}
 }
@@ -188,13 +171,13 @@ func TestCoSHandlerSessionUp(t *testing.T) {
 	storeMetadataForTest(1, 10, "residential")
 	defer clearMetadataForTest(1, 10)
 
-	emitSessionUp(t, bus, &l2tpevents.SessionUpPayload{
-		Birth: fixtureCoSKey(1, 10).birth, SubscriberID: fixtureCoSID(1, 10),
+	emitSessionUp(t, bus, l2tpCoSUp(l2tpevents.SessionUpPayload{
+		Birth: fixtureCoSBirth(1, 10), SubscriberID: fixtureCoSID(1, 10),
 		TunnelID:        1,
 		SessionID:       10,
 		Interface:       "ppp0",
 		AccessInterface: "eth0.100",
-	})
+	}))
 
 	call, ok := mb.lastCall()
 	if !ok {
@@ -212,13 +195,13 @@ func TestCoSHandlerSessionUp(t *testing.T) {
 func TestCoSHandlerSessionUpNoCoS(t *testing.T) {
 	bus, mb := setupTestHandler(t)
 
-	emitSessionUp(t, bus, &l2tpevents.SessionUpPayload{
-		Birth: fixtureCoSKey(1, 11).birth, SubscriberID: fixtureCoSID(1, 11),
+	emitSessionUp(t, bus, l2tpCoSUp(l2tpevents.SessionUpPayload{
+		Birth: fixtureCoSBirth(1, 11), SubscriberID: fixtureCoSID(1, 11),
 		TunnelID:        1,
 		SessionID:       11,
 		Interface:       "ppp1",
 		AccessInterface: "eth0.101",
-	})
+	}))
 
 	if mb.callCount() != 0 {
 		t.Fatal("UpdateVLANQoSMap called when no CoS profile")
@@ -232,12 +215,12 @@ func TestCoSHandlerSessionUpNoAccess(t *testing.T) {
 	storeMetadataForTest(2, 20, "residential")
 	defer clearMetadataForTest(2, 20)
 
-	emitSessionUp(t, bus, &l2tpevents.SessionUpPayload{
-		Birth: fixtureCoSKey(2, 20).birth, SubscriberID: fixtureCoSID(2, 20),
+	emitSessionUp(t, bus, l2tpCoSUp(l2tpevents.SessionUpPayload{
+		Birth: fixtureCoSBirth(2, 20), SubscriberID: fixtureCoSID(2, 20),
 		TunnelID:  2,
 		SessionID: 20,
 		Interface: "ppp2",
-	})
+	}))
 
 	if mb.callCount() != 0 {
 		t.Fatal("UpdateVLANQoSMap called with empty AccessInterface")
@@ -251,13 +234,13 @@ func TestCoSHandlerSessionUpRateOnly(t *testing.T) {
 	storeMetadataForTest(3, 30, "")
 	defer clearMetadataForTest(3, 30)
 
-	emitSessionUp(t, bus, &l2tpevents.SessionUpPayload{
-		Birth: fixtureCoSKey(3, 30).birth, SubscriberID: fixtureCoSID(3, 30),
+	emitSessionUp(t, bus, l2tpCoSUp(l2tpevents.SessionUpPayload{
+		Birth: fixtureCoSBirth(3, 30), SubscriberID: fixtureCoSID(3, 30),
 		TunnelID:        3,
 		SessionID:       30,
 		Interface:       "ppp3",
 		AccessInterface: "eth0.103",
-	})
+	}))
 
 	if mb.callCount() != 0 {
 		t.Fatal("UpdateVLANQoSMap called for rate-only FilterID")
@@ -271,21 +254,21 @@ func TestCoSHandlerSessionDown(t *testing.T) {
 	storeMetadataForTest(4, 40, "residential")
 	defer clearMetadataForTest(4, 40)
 
-	emitSessionUp(t, bus, &l2tpevents.SessionUpPayload{
-		Birth: fixtureCoSKey(4, 40).birth, SubscriberID: fixtureCoSID(4, 40),
+	emitSessionUp(t, bus, l2tpCoSUp(l2tpevents.SessionUpPayload{
+		Birth: fixtureCoSBirth(4, 40), SubscriberID: fixtureCoSID(4, 40),
 		TunnelID:        4,
 		SessionID:       40,
 		Interface:       "ppp4",
 		AccessInterface: "eth0.104",
-	})
+	}))
 	if mb.callCount() != 1 {
 		t.Fatal("session-up did not apply maps")
 	}
 
-	emitSessionDown(t, bus, &l2tpevents.SessionDownPayload{
+	emitSessionDown(t, bus, l2tpCoSDown(l2tpevents.SessionDownPayload{
 		TunnelID:  4,
 		SessionID: 40,
-	})
+	}))
 
 	if mb.callCount() != 2 {
 		t.Fatal("session-down did not revert maps")
@@ -303,23 +286,23 @@ func TestCoSHandlerCoAChange(t *testing.T) {
 	storeMetadataForTest(5, 50, "residential")
 	defer clearMetadataForTest(5, 50)
 
-	emitSessionUp(t, bus, &l2tpevents.SessionUpPayload{
-		Birth: fixtureCoSKey(5, 50).birth, SubscriberID: fixtureCoSID(5, 50),
+	emitSessionUp(t, bus, l2tpCoSUp(l2tpevents.SessionUpPayload{
+		Birth: fixtureCoSBirth(5, 50), SubscriberID: fixtureCoSID(5, 50),
 		TunnelID:        5,
 		SessionID:       50,
 		Interface:       "ppp5",
 		AccessInterface: "eth0.105",
-	})
+	}))
 	if mb.callCount() != 1 {
 		t.Fatal("session-up did not apply maps")
 	}
 
-	emitCoSChange(t, bus, &l2tpevents.SessionCoSChangePayload{
+	emitCoSChange(t, bus, l2tpCoSChange(cosChangeFixture{
 		TunnelID:        5,
 		SessionID:       50,
 		AccessInterface: "eth0.105",
 		ProfileName:     "business",
-	})
+	}))
 
 	if mb.callCount() != 2 {
 		t.Fatalf("CoA change: expected 2 calls, got %d", mb.callCount())
@@ -337,20 +320,20 @@ func TestCoSHandlerCoANotFound(t *testing.T) {
 	storeMetadataForTest(6, 60, "residential")
 	defer clearMetadataForTest(6, 60)
 
-	emitSessionUp(t, bus, &l2tpevents.SessionUpPayload{
-		Birth: fixtureCoSKey(6, 60).birth, SubscriberID: fixtureCoSID(6, 60),
+	emitSessionUp(t, bus, l2tpCoSUp(l2tpevents.SessionUpPayload{
+		Birth: fixtureCoSBirth(6, 60), SubscriberID: fixtureCoSID(6, 60),
 		TunnelID:        6,
 		SessionID:       60,
 		Interface:       "ppp6",
 		AccessInterface: "eth0.106",
-	})
+	}))
 
-	emitCoSChange(t, bus, &l2tpevents.SessionCoSChangePayload{
+	emitCoSChange(t, bus, l2tpCoSChange(cosChangeFixture{
 		TunnelID:        6,
 		SessionID:       60,
 		AccessInterface: "eth0.106",
 		ProfileName:     "nonexistent",
-	})
+	}))
 
 	if mb.callCount() != 1 {
 		t.Fatalf("unknown profile should not apply maps: got %d calls, want 1", mb.callCount())
@@ -364,13 +347,13 @@ func TestCoSHandlerDualFilterID(t *testing.T) {
 	storeMetadataForTest(7, 70, "business")
 	defer clearMetadataForTest(7, 70)
 
-	emitSessionUp(t, bus, &l2tpevents.SessionUpPayload{
-		Birth: fixtureCoSKey(7, 70).birth, SubscriberID: fixtureCoSID(7, 70),
+	emitSessionUp(t, bus, l2tpCoSUp(l2tpevents.SessionUpPayload{
+		Birth: fixtureCoSBirth(7, 70), SubscriberID: fixtureCoSID(7, 70),
 		TunnelID:        7,
 		SessionID:       70,
 		Interface:       "ppp7",
 		AccessInterface: "eth0.107",
-	})
+	}))
 
 	call, ok := mb.lastCall()
 	if !ok {

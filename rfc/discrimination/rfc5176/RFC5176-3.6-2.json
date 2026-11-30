@@ -3,12 +3,12 @@
     "rid": "RFC5176-3.6-2",
     "polarity": "positive",
     "unit": "internal/component/l2tp/plugins/authradius/rfc5176_section_rows_test.go::TestRFC5176VendorSpecificIsAChangeOnly",
-    "unit-sha": "43176d20a59d36b2",
+    "unit-sha": "6d2b31d846ffdfee",
     "claim-sha": "2551cb297f9f49af",
     "route": "mutant",
     "producer": "internal/component/l2tp/plugins/authradius/coa.go::sessionSelectorsMatch",
     "producer-sha": "28c6fbdefee07efb",
-    "break": "line 687: \"case radius.AttrAcctSessionID:\" -\u003e \"case radius.AttrAcctSessionID, radius.AttrVendorSpecific:\""
+    "break": "line 676: \"case radius.AttrAcctSessionID:\" -\u003e \"case radius.AttrAcctSessionID, radius.AttrVendorSpecific:\""
   },
   {
     "rid": "RFC5176-3.6-2",

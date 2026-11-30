@@ -427,7 +427,7 @@ func TestL2TPReactorPPPEventInformationalIgnored(t *testing.T) {
 	opened.ProxyLCP = ppp.ProxyLCPOutcomeUnknown
 	r.handlePPPEvent(opened)
 	r.handlePPPEvent(wire.up(t))
-	withdrawal := wire.beginRestart(t)
+	withdrawal := wire.beginTerminate(t)
 	withdrawal.NetworkPhase = false // preserve this informational-only consumer input
 	withdrawal.Reason = "echo-timeout"
 	r.handlePPPEvent(withdrawal)

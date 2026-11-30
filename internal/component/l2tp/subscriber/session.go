@@ -67,7 +67,12 @@ type Session struct {
 	DownloadRate uint64
 	UploadRate   uint64
 
-	ActivatedAt   time.Time
+	ActivatedAt time.Time
+	// AcctSessionID is the Acct-Session-Id the RADIUS accountant issued for
+	// the session and sent in its Accounting-Start, recorded through
+	// Registry.SetAcctSessionID, its only writer. Empty before accounting
+	// starts, after the accountant retired the session's accounting, and when
+	// no accounting runs. Registry.Add never takes it from a copy.
 	AcctSessionID string
 }
 

@@ -14,11 +14,11 @@
     "rid": "RFC5176-3.3-3",
     "polarity": "positive",
     "unit": "internal/component/l2tp/plugins/authradius/rfc5176_section_rows_test.go::TestRFC5176StateNeverChangesTheOutcome",
-    "unit-sha": "70fb33385d3330b5",
+    "unit-sha": "ca8778e4371e0f43",
     "claim-sha": "7ddb34a21356cfde",
     "route": "mutant",
     "producer": "internal/component/l2tp/plugins/authradius/coa.go::readCoAChange",
     "producer-sha": "f754405f54ce41e1",
-    "break": "line 834: \"case radius.AttrFilterID:\" -\u003e \"case radius.AttrFilterID, radius.AttrState:\""
+    "break": "line 826: \"case radius.AttrFilterID:\" -\u003e \"case radius.AttrFilterID, radius.AttrState:\""
   }
 ]

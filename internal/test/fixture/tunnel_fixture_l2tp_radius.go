@@ -16,6 +16,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
 func tunnelRadiusAttr(attribute byte, value []byte) []byte {
@@ -99,13 +101,85 @@ func tunnelRadiusCoA(ctx context.Context, args []string) error {
 	if len(args) < 2 {
 		return errors.New("missing shared secret")
 	}
-	secret := []byte(args[1])
 	attrs := append(tunnelRadiusAttr(44, []byte("no-such-session")), tunnelRadiusUint32Attr(55, uint32(time.Now().Unix()))...)
-	attrs = append(attrs, tunnelRadiusAttr(80, make([]byte, 16))...)
-	request := make([]byte, 20+len(attrs))
-	request[0], request[1] = 40, 7
+	code, answer, err := tunnelRadiusDynamicExchange(ctx, port, tunnelRadiusDynamicRequest(40, 7, attrs, []byte(args[1])), []byte(args[1]))
+	if err != nil {
+		return err
+	}
+	if code != 42 {
+		return fmt.Errorf("the coa-port listener answered code %d, want Disconnect-NAK (42)", code)
+	}
+	cause, ok := tunnelRadiusFirstUint32(answer, 101)
+	if !ok {
+		return errors.New("Disconnect-NAK missing Error-Cause 503")
+	}
+	if cause != 503 {
+		return fmt.Errorf("Disconnect-NAK carries Error-Cause %d, want 503", cause)
+	}
+	fmt.Println("OK: Disconnect-NAK with Error-Cause 503 from the coa-port listener")
+	return nil
+}
+
+// tunnelRadiusAttribute is one attribute of a received RADIUS packet: its
+// Type and its Value octets, copied out of the datagram.
+type tunnelRadiusAttribute struct {
+	kind  byte
+	value []byte
+}
+
+// tunnelRadiusAttributes splits the attribute stream of packet, which MUST be
+// at least the 20-octet RADIUS header, up to the packet's Length field. A
+// Length beyond the datagram or an attribute that overruns it is an error, so
+// a truncated answer is never read as one that lacks the attribute.
+func tunnelRadiusAttributes(packet []byte) ([]tunnelRadiusAttribute, error) {
+	length := int(binary.BigEndian.Uint16(packet[2:4]))
+	if length < 20 {
+		return nil, fmt.Errorf("RADIUS Length %d is shorter than the 20-octet header", length)
+	}
+	if length > len(packet) {
+		return nil, fmt.Errorf("RADIUS Length %d exceeds the %d-octet datagram", length, len(packet))
+	}
+	var attributes []tunnelRadiusAttribute
+	for offset := 20; offset < length; {
+		if offset+2 > length {
+			return nil, fmt.Errorf("RADIUS attribute header at offset %d overruns Length %d", offset, length)
+		}
+		attributeLength := int(packet[offset+1])
+		if attributeLength < 2 {
+			return nil, fmt.Errorf("RADIUS attribute %d at offset %d has Length %d", packet[offset], offset, attributeLength)
+		}
+		if offset+attributeLength > length {
+			return nil, fmt.Errorf("RADIUS attribute %d at offset %d overruns Length %d", packet[offset], offset, length)
+		}
+		attributes = append(attributes, tunnelRadiusAttribute{
+			kind:  packet[offset],
+			value: append([]byte(nil), packet[offset+2:offset+attributeLength]...),
+		})
+		offset += attributeLength
+	}
+	return attributes, nil
+}
+
+// tunnelRadiusFirstUint32 answers the first attribute of kind as a 32-bit
+// integer, and false when none of that kind carries four octets.
+func tunnelRadiusFirstUint32(attributes []tunnelRadiusAttribute, kind byte) (uint32, bool) {
+	for _, attribute := range attributes {
+		if attribute.kind == kind && len(attribute.value) == 4 {
+			return binary.BigEndian.Uint32(attribute.value), true
+		}
+	}
+	return 0, false
+}
+
+// tunnelRadiusDynamicRequest builds a signed RFC 5176 Dynamic Authorization
+// request (CoA-Request 43 or Disconnect-Request 40) carrying attrs and, last,
+// a Message-Authenticator.
+func tunnelRadiusDynamicRequest(code, identifier byte, attrs, secret []byte) []byte {
+	request := make([]byte, 20, 20+len(attrs)+18)
+	request[0], request[1] = code, identifier
+	request = append(request, attrs...)
+	request = append(request, tunnelRadiusAttr(80, make([]byte, 16))...)
 	binary.BigEndian.PutUint16(request[2:4], uint16(len(request)))
-	copy(request[20:], attrs)
 	messageAuthenticator := len(request) - 16
 
 	// RFC 5176 Section 3.4: "When the HMAC-MD5 message integrity check is
@@ -127,49 +201,45 @@ func tunnelRadiusCoA(ctx context.Context, args []string) error {
 	hash.Write(request[20:])
 	hash.Write(secret)
 	copy(request[4:20], hash.Sum(nil))
-	requestAuthenticator := append([]byte(nil), request[4:20]...)
+	return request
+}
 
+// tunnelRadiusDynamicExchange sends request, built by
+// tunnelRadiusDynamicRequest, to the coa-port listener on 127.0.0.1:port and
+// answers the code and attributes of its verified answer. An answer whose
+// Identifier or Response Authenticator does not match the request is an error:
+// RFC 5176 Section 2.3 computes the Response Authenticator as RFC 2866 does,
+// over the answer with the request's Request Authenticator in its place.
+func tunnelRadiusDynamicExchange(ctx context.Context, port int, request, secret []byte) (byte, []tunnelRadiusAttribute, error) {
 	conn, target, err := tunnelL2TPDial(port)
 	if err != nil {
-		return err
+		return 0, nil, err
 	}
 	defer conn.Close() //nolint:errcheck // fixture teardown
 	response, _, err := tunnelL2TPExchange(ctx, conn, target, request, 40, 500*time.Millisecond)
 	if err != nil {
-		return fmt.Errorf("no answer from CoA listener on port %d", port)
+		return 0, nil, fmt.Errorf("no answer from CoA listener on port %d", port)
 	}
 	if len(response) < 20 {
-		return fmt.Errorf("response is %d octets, less than a RADIUS header", len(response))
+		return 0, nil, fmt.Errorf("response is %d octets, less than a RADIUS header", len(response))
+	}
+	attributes, err := tunnelRadiusAttributes(response)
+	if err != nil {
+		return 0, nil, err
 	}
 	length := int(binary.BigEndian.Uint16(response[2:4]))
-	if length > len(response) {
-		return fmt.Errorf("response length %d exceeds datagram", length)
-	}
 	verify := md5.New() //nolint:gosec // RFC 5176 response authenticator
 	verify.Write(response[:4])
-	verify.Write(requestAuthenticator)
+	verify.Write(request[4:20])
 	verify.Write(response[20:length])
 	verify.Write(secret)
-	if !bytes.Equal(response[4:20], verify.Sum(nil)) || response[0] != 42 || response[1] != 7 {
-		return errors.New("Disconnect-NAK header or response authenticator did not verify")
+	if !bytes.Equal(response[4:20], verify.Sum(nil)) {
+		return 0, nil, fmt.Errorf("answer code %d: Response Authenticator did not verify", response[0])
 	}
-	var cause []byte
-	for offset := 20; offset+2 <= length; {
-		attributeLength := int(response[offset+1])
-		if attributeLength < 2 || offset+attributeLength > length {
-			break
-		}
-		if response[offset] == 101 {
-			cause = response[offset+2 : offset+attributeLength]
-			break
-		}
-		offset += attributeLength
+	if response[1] != request[1] {
+		return 0, nil, fmt.Errorf("answer code %d carries Identifier %d, want %d", response[0], response[1], request[1])
 	}
-	if len(cause) != 4 || binary.BigEndian.Uint32(cause) != 503 {
-		return errors.New("Disconnect-NAK missing Error-Cause 503")
-	}
-	fmt.Println("OK: Disconnect-NAK with Error-Cause 503 from the coa-port listener")
-	return nil
+	return response[0], attributes, nil
 }
 
 // tunnelRadiusRXLog is the file, in the test's working directory, where
@@ -178,6 +248,14 @@ func tunnelRadiusCoA(ctx context.Context, args []string) error {
 // name.
 const tunnelRadiusRXLog = "radius-rx.log"
 
+// tunnelRadiusAccounting answers every Access-Request with a signed
+// Access-Accept and every Accounting-Request with an Accounting-Response, and
+// appends one decoded line per received packet to tunnelRadiusRXLog.
+//
+// Arguments: <port> [<shared-secret> [<session-timeout-seconds>]]. The third
+// puts that Session-Timeout (RFC 2865 Section 5.27, attribute 27) in every
+// Access-Accept, so a peer can measure when ze ends the session; without it
+// the Access-Accept carries no profile attribute.
 func tunnelRadiusAccounting(ctx context.Context, args []string) error {
 	port, err := tunnelArgPort(args, 0)
 	if err != nil {
@@ -186,6 +264,17 @@ func tunnelRadiusAccounting(ctx context.Context, args []string) error {
 	secret := []byte("testing123")
 	if len(args) > 1 {
 		secret = []byte(args[1])
+	}
+	var acceptAttrs []byte
+	if len(args) > 2 {
+		seconds, parseErr := strconv.ParseUint(args[2], 10, 32)
+		if parseErr != nil {
+			return fmt.Errorf("session-timeout seconds %q: %w", args[2], parseErr)
+		}
+		if seconds == 0 {
+			return errors.New("session-timeout seconds is 0: omit the argument for an Access-Accept without Session-Timeout")
+		}
+		acceptAttrs = tunnelRadiusUint32Attr(27, uint32(seconds))
 	}
 	conn, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: port})
 	if err != nil {
@@ -217,11 +306,11 @@ func tunnelRadiusAccounting(ctx context.Context, args []string) error {
 		if writeErr != nil || closeErr != nil {
 			return errors.Join(writeErr, closeErr)
 		}
-		responseCode := byte(2)
+		responseCode, responseAttrs := byte(2), acceptAttrs
 		if buffer[0] == 4 {
-			responseCode = 5
+			responseCode, responseAttrs = 5, nil
 		}
-		response := tunnelRadiusAnswer(responseCode, buffer[:n], nil, secret)
+		response := tunnelRadiusAnswer(responseCode, buffer[:n], responseAttrs, secret)
 		_, _ = conn.WriteToUDP(response, address)
 	}
 }
@@ -301,6 +390,11 @@ func tunnelRadiusDescribe(packet []byte) string {
 			}
 		case 44:
 			fields = append(fields, "Acct-Session-Id="+string(value))
+		case 46:
+			if len(value) == 4 {
+				var field textbuf.Buffer
+				fields = append(fields, field.Str("Acct-Session-Time=").Uint32(binary.BigEndian.Uint32(value)).String())
+			}
 		case 49:
 			if len(value) == 4 {
 				fields = append(fields, "Acct-Terminate-Cause="+strconv.FormatUint(uint64(binary.BigEndian.Uint32(value)), 10))

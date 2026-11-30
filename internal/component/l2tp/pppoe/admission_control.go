@@ -109,6 +109,36 @@ func (s *Subsystem) liveAdmission(control ppp.SessionControl, sid uint16) bool {
 	return st.sessions[sid] == session && session.State != StateTeardown && control.Active()
 }
 
+// recordNetworkWithdrawn records that expected's LCP-down withdrew its network
+// lifetime and published the subscriber session-down. It MUST be called after
+// that publication; reopenNetwork MUST clear it when LCP opens again. A row the
+// table no longer holds records nothing. Safe for concurrent use.
+func (st *SessionTable) recordNetworkWithdrawn(expected *Session) {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	if st.sessions[expected.SID] != expected {
+		return
+	}
+	expected.networkWithdrawn = true
+}
+
+// reopenNetwork clears what recordNetworkWithdrawn recorded: an opened LCP can
+// request an address again, so the session's end owes its session-down. It
+// MUST be called for every EventLCPUp of the admission. Safe for concurrent use.
+func (st *SessionTable) reopenNetwork(expected *Session) {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	expected.networkWithdrawn = false
+}
+
+// networkWithdrawnOf reports whether expected's network lifetime was withdrawn
+// by an LCP-down and LCP has not opened since. Safe for concurrent use.
+func (st *SessionTable) networkWithdrawnOf(expected *Session) bool {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	return expected.networkWithdrawn
+}
+
 // publishPPPTerminal claims the exact original while shared Down is delivered.
 // Close can still gate the wire, but MUST keep this SID until publication
 // returns. The callback runs outside the table lock. Concurrent claims return
@@ -173,7 +203,7 @@ func (s *Subsystem) finishRejectedAdmission(server *InterfaceServer, session *Se
 	if !server.sessions.publishPPPTerminal(session, event.Attempt, func() {
 		s.pendingAuth.Delete(pendingAuthKey{subscriberID: session.SubscriberID, attempt: session.Attempt})
 		// A refused admission never published an assigned network.
-		s.withdrawSubscriberIdentity(session, l2tpevents.NetworkLifetime{}, event.Reason)
+		s.withdrawSubscriberIdentity(session, l2tpevents.NetworkLifetime{}, event.Reason, l2tpevents.TerminateCauseUnspecified)
 	}) {
 		return
 	}
@@ -268,7 +298,8 @@ func (s *Subsystem) finishStoppedAdmission(server *InterfaceServer, session *Ses
 		s.pendingAuth.Delete(pendingAuthKey{subscriberID: session.SubscriberID, attempt: owner.attempt})
 		// The joined worker delivered no terminal epoch. Discovery is stopped
 		// and the captured original admission still owns its subscriber ID.
-		s.withdrawSubscriberIdentity(session, l2tpevents.NetworkLifetime{}, "PPP driver stopped before terminal delivery")
+		s.withdrawSubscriberIdentity(session, l2tpevents.NetworkLifetime{}, "PPP driver stopped before terminal delivery",
+			l2tpevents.TerminateCauseUnspecified)
 	})
 	return nil
 }

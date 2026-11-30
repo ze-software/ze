@@ -4,16 +4,17 @@
 // Framed-IP-Address, that attribute MUST contain the IP address of the user ... the
 // Framed-IP-Address (if any) in the Accounting-Request MUST contain the actual IP
 // address assigned or negotiated." Ze sources it from the IPCP-negotiated peer
-// address carried by (l2tp, session-ip-assigned), the same value the kernel put on
-// pppN, so the attribute reports the address the subscriber actually holds.
+// address carried by (subscriber, session-ip-assigned), the same value the kernel
+// put on pppN, so the attribute reports the address the subscriber actually holds.
 // PREVENTS: an Accounting-Request that reports no subscriber address at all (billing
 // cannot map traffic to an address), and one that reports something other than the
 // negotiated address (a non-IPv4 value encoded into a 4-octet field).
 //
 // The producer is buildAcctPacket (acct.go). Its address input is
 // acctSession.peerAddr, set in onSessionIPAssigned from
-// l2tpevents.SessionIPAssignedPayload.PeerAddr, which the reactor fills from
-// ppp.EventSessionIPAssigned.Peer (the IPCP-negotiated subscriber address).
+// subevents.SessionIPAssignedPayload.Address, which the L2TP bridge and the
+// PPPoE subsystem fill from ppp.EventSessionIPAssigned.Peer (the
+// IPCP-negotiated subscriber address).
 //
 // Format: RFC 2865 Section 5.8 -- Type 8, Length 6, four octets in network order.
 // Cardinality: RFC 2866 Section 5.13 -- 0-1 instances in an Accounting-Request.
@@ -22,10 +23,12 @@ package l2tpauthradius
 
 import (
 	"net"
+	"net/netip"
 	"testing"
 	"time"
 
-	"github.com/ze-software/ze/internal/component/l2tp/events"
+	"github.com/ze-software/ze/internal/component/l2tp/subscriber"
+	subevents "github.com/ze-software/ze/internal/component/l2tp/subscriber/events"
 	"github.com/ze-software/ze/internal/component/radius"
 )
 
@@ -140,12 +143,12 @@ func TestSessionEventDrivesAddressAndPortID(t *testing.T) {
 	acct.setClient(client, "lns1", 300*time.Second, addr, nil, "{nas-id}:{tunnel-id}.{session-id}")
 	defer acct.Stop()
 
-	acct.onSessionIPAssigned(&events.SessionIPAssignedPayload{
-		SubscriberID: "l2tp-1027-42",
-		TunnelID:     1027,
-		SessionID:    42,
-		Username:     "alice",
-		PeerAddr:     "198.51.100.23",
+	session := subscriber.Session{
+		ID: "l2tp-1027-42", AccessType: subscriber.AccessL2TP,
+		TunnelID: 1027, SessionID: 42, Username: "alice",
+	}
+	acct.onSessionIPAssigned(&subevents.SessionIPAssignedPayload{
+		Session: session, Address: netip.MustParseAddr("198.51.100.23"),
 	})
 	start := capture.waitN(t, 1)[0]
 	if start.peerAddr != "198.51.100.23" {
@@ -159,7 +162,7 @@ func TestSessionEventDrivesAddressAndPortID(t *testing.T) {
 	// billing system joins the records by that text.
 	acct.setClient(client, "lns1", 300*time.Second, addr, nil, "changed-{tunnel-id}")
 
-	acct.onSessionDown(&events.SessionDownPayload{TunnelID: 1027, SessionID: 42})
+	acct.onSessionDown(&subevents.SessionDownPayload{Session: session})
 	packets := capture.waitN(t, 1)
 	stop := packets[len(packets)-1]
 	if stop.statusType != radius.AcctStatusStop || stop.peerAddr != "198.51.100.23" {

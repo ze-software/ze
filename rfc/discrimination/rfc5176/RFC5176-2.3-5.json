@@ -36,7 +36,7 @@
     "rid": "RFC5176-2.3-5",
     "polarity": "negative",
     "unit": "internal/component/l2tp/plugins/authradius/rfc5176_coa_values_test.go::TestRFC5176RequestWhoseEveryValueIsSupportedIsACKed",
-    "unit-sha": "d30b0b686cff4c11",
+    "unit-sha": "985eea11c93629ce",
     "claim-sha": "31350f02f4a0df80",
     "route": "revert",
     "producer": "internal/component/l2tp/plugins/authradius/coa.go::readCoAChange",

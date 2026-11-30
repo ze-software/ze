@@ -36,22 +36,22 @@
     "rid": "RFC2866-4.1-1",
     "polarity": "positive",
     "unit": "internal/component/l2tp/plugins/authradius/rfc2866_acct_address_test.go::TestSessionEventDrivesAddressAndPortID",
-    "unit-sha": "0f92fe070895ed33",
+    "unit-sha": "aa747f7d5a3e370d",
     "claim-sha": "5a60e88ffd6334e0",
     "route": "revert",
     "producer": "internal/component/l2tp/plugins/authradius/acct.go::onSessionIPAssigned",
-    "producer-sha": "d8de0811547f4eed",
+    "producer-sha": "4311d0640f06880c",
     "break": "body of onSessionIPAssigned replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
   },
   {
     "rid": "RFC2866-4.1-1",
     "polarity": "positive",
     "unit": "internal/component/l2tp/plugins/authradius/rfc2866_acct_lifetime_test.go::TestAccountingAddressFamiliesShareLifetime",
-    "unit-sha": "9404886fc8075b3c",
+    "unit-sha": "54ec7052e6c1f217",
     "claim-sha": "9444d8e4a639c4c9",
     "route": "revert",
     "producer": "internal/component/l2tp/plugins/authradius/acct.go::onSessionDown",
-    "producer-sha": "9d4632df63a42b34",
+    "producer-sha": "73c271a5cf44b30c",
     "break": "body of onSessionDown replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
   },
   {

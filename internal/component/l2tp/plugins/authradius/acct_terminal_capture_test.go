@@ -4,10 +4,14 @@ package l2tpauthradius
 
 import (
 	"encoding/binary"
+	"net/netip"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/ze-software/ze/internal/component/l2tp/subscriber"
+	subevents "github.com/ze-software/ze/internal/component/l2tp/subscriber/events"
 
 	"github.com/ze-software/ze/internal/component/l2tp"
 	l2tpevents "github.com/ze-software/ze/internal/component/l2tp/events"
@@ -40,15 +44,17 @@ func TestAccountingStopSurvivesDefectWhileCapturingEnd(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	acct.onSessionIPAssigned(&l2tpevents.SessionIPAssignedPayload{
-		SubscriberID: "l2tp-5-6",
-		TunnelID:     5, SessionID: 6, Username: "dora", PeerAddr: "10.0.0.6", PppInterface: "ppp6",
-		NetworkLifetime: network, BaselineCounters: measuredSample(10, 20, 1, 2),
+	acct.onSessionIPAssigned(&subevents.SessionIPAssignedPayload{
+		Session:          subscriber.Session{AccessType: subscriber.AccessL2TP, ID: "l2tp-5-6", TunnelID: 5, SessionID: 6, Username: "dora", PppInterface: "ppp6"},
+		Address:          netip.MustParseAddr("10.0.0.6"),
+		NetworkLifetime:  network,
+		BaselineCounters: measuredSample(10, 20, 1, 2),
 	})
 	start := capture.waitN(t, 1)[0]
 	unit.defect.Store(true)
-	acct.onSessionDown(&l2tpevents.SessionDownPayload{
-		TunnelID: 5, SessionID: 6, Cause: l2tpevents.TerminateCauseUserRequest,
+	acct.onSessionDown(&subevents.SessionDownPayload{
+		Session: subscriber.Session{AccessType: subscriber.AccessL2TP, ID: "l2tp-5-6", TunnelID: 5, SessionID: 6},
+		Cause:   l2tpevents.TerminateCauseUserRequest,
 	})
 
 	recorded := capture.waitN(t, 1)
@@ -154,10 +160,11 @@ func TestUnacknowledgedAccountingRecordIsADoctorFinding(t *testing.T) {
 	useAcctCaptures(t, func(l2tp.SessionSelector) (l2tp.CapturedSession, error) { return unit, nil })
 	acct := newDeadServerAcct(t)
 	t.Cleanup(acct.Stop)
-	acct.onSessionIPAssigned(&l2tpevents.SessionIPAssignedPayload{
-		SubscriberID: "l2tp-8-9",
-		TunnelID:     8, SessionID: 9, Username: "erin", PeerAddr: "10.0.0.9",
-		NetworkLifetime: firstNetworkLifetime(t), BaselineCounters: measuredSample(0, 0, 0, 0),
+	acct.onSessionIPAssigned(&subevents.SessionIPAssignedPayload{
+		Session:          subscriber.Session{AccessType: subscriber.AccessL2TP, ID: "l2tp-8-9", TunnelID: 8, SessionID: 9, Username: "erin"},
+		Address:          netip.MustParseAddr("10.0.0.9"),
+		NetworkLifetime:  firstNetworkLifetime(t),
+		BaselineCounters: measuredSample(0, 0, 0, 0),
 	})
 	acctID := acct.currentSessionIDsByLabels(t, 8, 9)
 
@@ -193,9 +200,23 @@ func (a *radiusAcct) currentSessionIDsByLabels(t *testing.T, tunnelID, sessionID
 	t.Helper()
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	sess := a.sessions[sessionKey{tunnelID: tunnelID, sessionID: sessionID}]
-	if sess == nil {
+	// The records are keyed by subscriber ID; the wire labels are fields of
+	// each record, so the one record holding both is searched for.
+	var found *acctSession
+	for _, sess := range a.sessions {
+		if sess.tunnelID != tunnelID {
+			continue
+		}
+		if sess.sessionID != sessionID {
+			continue
+		}
+		if found != nil {
+			t.Fatalf("two accounting records hold labels %d/%d", tunnelID, sessionID)
+		}
+		found = sess
+	}
+	if found == nil {
 		t.Fatalf("no accounting record for %d/%d", tunnelID, sessionID)
 	}
-	return sess.acctSessID
+	return found.acctSessID
 }

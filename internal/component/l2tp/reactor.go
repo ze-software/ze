@@ -39,10 +39,11 @@ type pppDriverIface interface {
 // expected to treat this assertion as a checklist: the length MUST
 // equal the number of ppp.Event cases handled in handlePPPEvent. When
 // spec-6b adds EventAuthRequest etc., bump the length AND add a case.
-var _ = [6]ppp.Event{
+var _ = [7]ppp.Event{
 	ppp.EventLCPUp{},
 	ppp.EventLCPDown{},
 	ppp.EventSessionUp{},
+	ppp.EventSessionParamsChanged{},
 	ppp.EventSessionDown{},
 	ppp.EventSessionRejected{},
 	ppp.EventEchoRTT{},

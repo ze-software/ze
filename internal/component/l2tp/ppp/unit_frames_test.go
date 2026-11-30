@@ -246,12 +246,33 @@ func ipcpTerminateRequest(id uint8) []byte {
 }
 
 // TestReconnectDiscardsFramesOfTheEndedLifetime brings a session up through
-// afterLCPOpen, makes resetNCP disconnect it while six IPCP Terminate-Requests
-// the peer sent just before sit in the unit's queue (more than unitFramesIn
-// holds, so some are still in the kernel when the next connect comes), runs
-// afterLCPOpen again, and requires the first frame the reconnected unit
-// delivers to be the one the peer sent after it, never one of the six.
+// afterLCPOpen, renegotiates the established session's LCP (renegotiateNCP,
+// the This-Layer-Down lcpRenegotiationEdge selects, disconnects the channel)
+// while six IPCP Terminate-Requests the peer sent just before sit in the
+// unit's queue (more than unitFramesIn holds, so some are still in the kernel
+// when the next connect comes), runs afterLCPOpen again, and requires the
+// first frame the reconnected unit delivers to be the one the peer sent after
+// it, never one of the six. Without periodic re-authentication the
+// renegotiated link authenticates not at all; under a CHAP reauth-interval
+// its periodic round runs and must not consume the old backlog before the
+// reconnect drain.
 func TestReconnectDiscardsFramesOfTheEndedLifetime(t *testing.T) {
+	t.Run("no reauth", func(t *testing.T) { reconnectDiscardsEndedLifetimeFrames(t, false) })
+	t.Run("chap reauth", func(t *testing.T) { reconnectDiscardsEndedLifetimeFrames(t, true) })
+}
+
+// chapResponseFrame is the peer's CHAP-MD5 Response to the Challenge
+// numbered identifier, as readFrames hands it to the session on framesIn.
+func chapResponseFrame(identifier uint8, name string) []byte {
+	data := append([]byte{chapMD5DigestLen}, bytes.Repeat([]byte{0x33}, chapMD5DigestLen)...)
+	data = append(data, name...)
+	buf := getFrameBuf()
+	off := WriteFrame(buf, 0, ProtoCHAP, nil)
+	off += WriteLCPPacket(buf, off, CHAPCodeResponse, identifier, data)
+	return buf[:off]
+}
+
+func reconnectDiscardsEndedLifetimeFrames(t *testing.T, reauth bool) {
 	synctest.Test(t, func(t *testing.T) {
 		s, _, _ := newRFC1661Session(LCPStateOpened)
 		unit := newKernelUnit()
@@ -277,60 +298,99 @@ func TestReconnectDiscardsFramesOfTheEndedLifetime(t *testing.T) {
 			_ = unit.Close() //nolint:errcheck // test cleanup
 			reader.Wait()
 		})
+		// The peer's CHAP Responses reach the session on framesIn, each queued
+		// before its Challenge is sent so no retransmission renumbers it.
+		var peerFrames chan []byte
+		if reauth {
+			// Admitted under CHAP-MD5 with a reauth-interval (reauthInForce):
+			// the renegotiated link runs a periodic round.
+			s.configuredAuthMethod = AuthMethodCHAPMD5
+			s.negotiatedAuthMethod = AuthMethodCHAPMD5
+			s.reauthInterval = time.Hour
+			peerFrames = make(chan []byte, 1)
+			s.framesIn = peerFrames
+			// sendCHAPChallenge numbers the first Challenge 1.
+			peerFrames <- chapResponseFrame(1, "alice")
+		}
 
 		stopFirstReply := replyNextAuthRequest(t, s, authResponseMsg{accept: true})
 		if !s.afterLCPOpen() {
 			t.Fatal("the first afterLCPOpen failed")
 		}
 		stopFirstReply()
-		if !s.resetNCP() {
-			t.Fatal("resetNCP failed")
+		if !s.sessionUpSent {
+			t.Fatal("the first afterLCPOpen did not establish the session")
 		}
-		// Authentication must not consume the old unit backlog before the
-		// reconnect drain sees it. The actual auth-success event marks that wait's
-		// end; runNCPPhase must acquire mu before it can reach awaitUnitDrained.
-		s.unitFramesIn = nil
-		authEvents := make(chan AuthEvent, 1)
+		if !s.renegotiateNCP() {
+			t.Fatal("renegotiateNCP failed")
+		}
+		authEvents := make(chan AuthEvent, 2)
 		s.authEventsOut = authEvents
-		secondResult, secondDone := make(chan bool, 1), make(chan struct{})
-		go func() { defer close(secondDone); secondResult <- s.afterLCPOpen() }()
-		t.Cleanup(func() {
-			s.sessStopOnce.Do(func() { close(s.sessStop) })
-			<-secondDone
-		})
-		var auth EventAuthRequest
-		select {
-		case raw := <-authEvents:
-			var ok bool
-			auth, ok = raw.(EventAuthRequest)
-			if !ok {
-				t.Fatalf("second authentication event %T, want actual request", raw)
+		if reauth {
+			peerFrames <- chapResponseFrame(2, "alice")
+			// Authentication must not consume the old unit backlog before the
+			// reconnect drain sees it. The actual auth-success event marks that
+			// wait's end; runNCPPhase must acquire mu before it can reach
+			// awaitUnitDrained. The CHAP round takes mu itself between the
+			// answer and its success notice (transmitMRU sizes the Success), so
+			// the notice is unbuffered: the round blocks sending it until the
+			// test holds mu and receives it.
+			authEvents = make(chan AuthEvent)
+			s.authEventsOut = authEvents
+			s.unitFramesIn = nil
+			secondResult, secondDone := make(chan bool, 1), make(chan struct{})
+			go func() { defer close(secondDone); secondResult <- s.afterLCPOpen() }()
+			t.Cleanup(func() {
+				s.sessStopOnce.Do(func() { close(s.sessStop) })
+				<-secondDone
+			})
+			var auth EventAuthRequest
+			select {
+			case raw := <-authEvents:
+				var ok bool
+				auth, ok = raw.(EventAuthRequest)
+				if !ok {
+					t.Fatalf("periodic authentication event %T, want actual request", raw)
+				}
+			case <-secondDone:
+				t.Fatal("the renegotiated Opened phase ended before its periodic authentication request")
 			}
-		case <-secondDone:
-			t.Fatal("second Opened phase ended before its authentication request")
-		}
-		// All goroutines are now blocked: awaitAuthDecision has captured its nil
-		// unit input and is waiting for this exact answer, not reading stale frames.
-		synctest.Wait()
-		s.mu.Lock()
-		if err := auth.answer(authResponseMsg{accept: true}); err != nil {
-			s.mu.Unlock()
-			t.Fatalf("answer second authentication request: %v", err)
-		}
-		select {
-		case raw := <-authEvents:
-			if _, ok := raw.(eventAuthSuccess); !ok {
+			// All goroutines are now blocked: awaitAuthDecision has captured its
+			// nil unit input and is waiting for this exact answer, not reading
+			// stale frames.
+			synctest.Wait()
+			if err := auth.answer(authResponseMsg{accept: true}); err != nil {
+				t.Fatalf("answer periodic authentication request: %v", err)
+			}
+			// The round is now durably blocked on the unbuffered notice send,
+			// past both transmitMRU calls, so taking mu races nothing.
+			synctest.Wait()
+			s.mu.Lock()
+			select {
+			case raw := <-authEvents:
+				if _, ok := raw.(eventAuthSuccess); !ok {
+					s.mu.Unlock()
+					t.Fatalf("periodic authentication result %T, want success", raw)
+				}
+			case <-secondDone:
 				s.mu.Unlock()
-				t.Fatalf("second authentication result %T, want success", raw)
+				t.Fatal("the renegotiated Opened phase ended before authentication completed")
 			}
-		case <-secondDone:
+			s.unitFramesIn = frames
 			s.mu.Unlock()
-			t.Fatal("second Opened phase ended before authentication completed")
-		}
-		s.unitFramesIn = frames
-		s.mu.Unlock()
-		if !<-secondResult {
-			t.Fatal("the second afterLCPOpen failed")
+			if !<-secondResult {
+				t.Fatal("the second afterLCPOpen failed")
+			}
+		} else {
+			// No periodic re-authentication: the renegotiated link runs no
+			// Authentication phase (authPhaseOwed), so only the reconnect drain
+			// reads the old backlog.
+			if !s.afterLCPOpen() {
+				t.Fatal("the second afterLCPOpen failed")
+			}
+			if len(authEvents) != 0 {
+				t.Fatalf("the renegotiated link authenticated again: %d auth events", len(authEvents))
+			}
 		}
 
 		fresh := ipcpTerminateRequest(0x77)

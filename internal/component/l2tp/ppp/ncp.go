@@ -33,9 +33,12 @@ const defaultIPTimeout = 30 * time.Second
 // Returns true once every enabled NCP is settled and at least one is Opened,
 // so the caller's EventSessionUp always carries a network protocol. Returns
 // false on failure, stop, or an LCP interruption, and when the no-NCP bound
-// (ncp_bound.go) expires with no enabled NCP Opened, which fails the session
-// with NAS Error and sends no LCP Terminate-Request. The caller MUST resume
-// the session loop for a nonterminal LCP transition.
+// (ncp_bound.go) expires with no enabled NCP Opened, which fails a session not
+// yet established with NAS Error and sends no LCP Terminate-Request, and
+// closes an established session's renegotiated link (closeIdleLink, Idle
+// Timeout). The caller MUST resume the session loop for a nonterminal LCP
+// transition. An established session's renegotiated phase asks the handlers
+// for no address: it reopens on the kept ones (renegotiateNCP).
 //
 // AC-15: when both NCPs are disabled the session reaches EventSessionUp
 // immediately after this helper returns true (logged as a config
@@ -95,8 +98,13 @@ func (s *pppSession) runNCPPhase() bool {
 	s.armNoNCPBound()
 
 	if ipcpEnabled {
-		if !s.requestIPCPAddresses() {
-			return false
+		// An established session's renegotiated IPCP reopens on the
+		// addresses it holds (renegotiateNCP kept them): asking the handler
+		// again would allocate a second address for the same session.
+		if !s.keptIPv4Addresses() {
+			if !s.requestIPCPAddresses() {
+				return false
+			}
 		}
 		s.logger.Info("ppp: IPCP addresses obtained, starting NCP FSM")
 		if !s.startNCP(AddressFamilyIPv4) {
@@ -105,7 +113,12 @@ func (s *pppSession) runNCPPhase() bool {
 		s.logger.Info("ppp: IPCP FSM started, entering loop", "state", s.ipcpState.String())
 	}
 	if ipv6cpEnabled {
-		ok, declined := s.requestIPv6CPInterfaceID()
+		ok, declined := true, false
+		// The renegotiated IPv6CP of an established session reopens on its
+		// kept interface identifiers, like IPCP above.
+		if !s.keptIPv6InterfaceID() {
+			ok, declined = s.requestIPv6CPInterfaceID()
+		}
 		if !ok {
 			return false
 		}
@@ -189,6 +202,14 @@ func (s *pppSession) runNCPPhase() bool {
 			s.fail(tb.Str("ncp: timeout after ").Str(timeout.String()).String())
 			return false
 		case <-s.noNCPBoundChannel():
+			if s.sessionUpSent {
+				// An established session's renegotiated NCP phase opened
+				// nothing: the session was up, so it ends as after
+				// session-up, with an LCP Terminate-Request and Idle
+				// Timeout. RFC 1661 Section 3.7
+				s.closeIdleLink()
+				return false
+			}
 			// No enabled NCP Opened for one no-NCP bound in the NCP phase:
 			// the session never came up, so it fails as a negotiation
 			// timeout, with no LCP Terminate-Request.
@@ -1936,6 +1957,72 @@ func (s *pppSession) resetNCP() bool {
 	return true
 }
 
+// renegotiateNCP is This-Layer-Down for an established session's LCP
+// renegotiation (lcpRenegotiationEdge). It restarts both NCPs as resetNCP does
+// and keeps the subscriber session above PPP: the authenticated identity and
+// profile, the assigned admission binding, the address reservation, the DNS
+// servers, the interface identifiers and the network lifetime with its
+// unfinished counter receipt. Each family that was Opened is taken down the
+// way an Opened NCP renegotiation takes it (its resources withdrawn, then its
+// release published on the kept network lifetime), so its reopen publishes
+// the assignment again through sendIPAssigned's acknowledged gate. No
+// EventLCPDown is sent. A renegotiation that ends the session instead ends the
+// kept lifetime at session-down, as any teardown does.
+//
+// RFC 1661 Section 3.4: "Any non-LCP packets received during this phase MUST
+// be silently discarded."
+// RFC 1661 Section 3.6: "Once PPP has finished the previous phases, each
+// network-layer protocol (such as IP, IPX, or AppleTalk) MUST be separately
+// configured by the appropriate Network Control Protocol (NCP)."
+func (s *pppSession) renegotiateNCP() bool {
+	s.stopNCPRestartTimers()
+	// LCP leaving Opened ends the no-NCP bound; the renegotiated NCP phase
+	// arms a new one at its start.
+	s.cancelNoNCPBound()
+	// RFC 1661 Section 3.4: no NCP packet is dispatched until LCP and any
+	// periodic re-authentication finish again.
+	s.ncpStarted = false
+	// refuse-by-default: guards pppSession.performAction -- false stops LCP TLD after fail publishes the NCP cleanup error before LCP restart.
+	if err := s.resetRenegotiatedNetwork(); err != nil {
+		var tb textbuf.Buffer
+		s.fail(tb.Str("NCP cleanup before LCP renegotiation: ").Err(err).String())
+		return false
+	}
+	// RFC 1661 Section 4.4, This-Layer-Down: each family left Opened, and
+	// the transport learns it only after the kernel stopped carrying it.
+	s.publishNCPRelease(AddressFamilyIPv6)
+	s.publishNCPRelease(AddressFamilyIPv4)
+	s.ipcpState = LCPStateInitial
+	s.ipv6cpState = LCPStateInitial
+	s.lastIPCPRequestSent = false
+	s.lastIPv6CPRequestSent = false
+	s.refusedPeerIPv4 = netip.Addr{}
+	s.ipv6cpMissingIdentifierNaked = false
+	// A Protocol-Reject binds the LCP lifetime it arrived in: the next one
+	// starts both NCPs from Initial and offers them again.
+	s.ipcpProtocolRejected = false
+	s.ipv6cpProtocolRejected = false
+	return true
+}
+
+// keptIPv4Addresses reports whether IPCP reopens on addresses an earlier NCP
+// phase of this established session obtained, which renegotiateNCP kept.
+func (s *pppSession) keptIPv4Addresses() bool {
+	if !s.sessionUpSent {
+		return false
+	}
+	return s.localIPv4.IsValid()
+}
+
+// keptIPv6InterfaceID reports whether IPv6CP reopens on the local interface
+// identifier an earlier NCP phase of this established session generated.
+func (s *pppSession) keptIPv6InterfaceID() bool {
+	if !s.sessionUpSent {
+		return false
+	}
+	return s.localInterfaceID != [8]byte{}
+}
+
 // withdrawNCPFamily releases only this family's resources. Resource witnesses
 // survive a failed withdrawal even if negotiation has already changed its
 // proposal or FSM state. A removal error prohibits reuse of that lifetime.
@@ -2006,8 +2093,10 @@ func (s *pppSession) withdrawNCPFamilyLocked(family AddressFamily) error {
 
 // publishNCPRelease tells the transport that one family's NCP left Opened,
 // after withdrawNCPFamily removed it from pppN. It runs only on the session
-// goroutine, from the TLD of that family's automaton, never from LCP down,
-// which ends the whole network lifetime through EventLCPDown instead.
+// goroutine, from the TLD of that family's automaton or from an established
+// session's LCP renegotiation (renegotiateNCP), which keeps the network
+// lifetime; never from any other LCP down, which ends the whole network
+// lifetime through EventLCPDown instead.
 //
 // RFC 1661 Section 4.4, This-Layer-Down (tld): "This action indicates to the
 // upper layers that the automaton is leaving the Opened state."

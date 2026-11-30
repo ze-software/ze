@@ -30,6 +30,7 @@ import (
 	"bytes"
 	"encoding/binary"
 	"net"
+	"net/netip"
 	"sync"
 	"testing"
 	"time"
@@ -38,6 +39,7 @@ import (
 	l2tpevents "github.com/ze-software/ze/internal/component/l2tp/events"
 	"github.com/ze-software/ze/internal/component/l2tp/ppp"
 	"github.com/ze-software/ze/internal/component/l2tp/subscriber"
+	subevents "github.com/ze-software/ze/internal/component/l2tp/subscriber/events"
 	"github.com/ze-software/ze/internal/component/radius"
 )
 
@@ -152,15 +154,18 @@ func loginSession(t *testing.T, bus *providerLifecycleBus, srv *loginRADIUS, req
 		t.Fatalf("the %q login was refused: %q", req.Username, call.message)
 	}
 
-	if _, err := bus.Emit(l2tpevents.Namespace, l2tpevents.SessionIPAssignedEvent, &l2tpevents.SessionIPAssignedPayload{
-		SubscriberID: req.SubscriberID,
-		TunnelID:     req.TunnelID, SessionID: req.SessionID, Username: req.Username, PeerAddr: "192.0.2.80",
+	session := subscriber.Session{
+		ID: req.SubscriberID, AccessType: subscriber.AccessL2TP,
+		TunnelID: req.TunnelID, SessionID: req.SessionID, Username: req.Username,
+	}
+	if _, err := bus.Emit(subevents.Namespace, subevents.SessionIPAssignedEvent, &subevents.SessionIPAssignedPayload{
+		Session: session, Address: netip.MustParseAddr("192.0.2.80"),
 	}); err != nil {
 		t.Fatal(err)
 	}
 	start = srv.nextAccounting(t)
-	if _, err := bus.Emit(l2tpevents.Namespace, l2tpevents.SessionDownEvent, &l2tpevents.SessionDownPayload{
-		TunnelID: req.TunnelID, SessionID: req.SessionID, Username: req.Username, Cause: l2tpevents.TerminateCauseUserRequest,
+	if _, err := bus.Emit(subevents.Namespace, subevents.SessionDownEvent, &subevents.SessionDownPayload{
+		Session: session, Cause: l2tpevents.TerminateCauseUserRequest,
 	}); err != nil {
 		t.Fatal(err)
 	}

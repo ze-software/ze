@@ -101,10 +101,10 @@ func (f *nativeCoSSharedFixture) up(session uint16, profile string) {
 		clearMetadataForTest(31, session)
 		sessionStore.Delete(fixtureCoSKey(31, session))
 	})
-	emitSessionUp(f.t, f.bus, &l2tpevents.SessionUpPayload{
-		Birth: fixtureCoSKey(31, session).birth, SubscriberID: fixtureCoSID(31, session),
+	emitSessionUp(f.t, f.bus, l2tpCoSUp(l2tpevents.SessionUpPayload{
+		Birth: fixtureCoSBirth(31, session), SubscriberID: fixtureCoSID(31, session),
 		TunnelID: 31, SessionID: session, AccessInterface: f.device,
-	})
+	}))
 }
 
 func (f *nativeCoSSharedFixture) requireMaps(want coreCos.Profile) {
@@ -155,7 +155,7 @@ func TestCoSLegacySharedNativeAccessPreservesSurvivor(t *testing.T) {
 		t.Fatal("equal effective maps did not admit the second legacy user")
 	}
 	writes := f.writes
-	emitSessionDown(t, f.bus, &l2tpevents.SessionDownPayload{Birth: fixtureCoSKey(31, 41).birth, SubscriberID: fixtureCoSID(31, 41), TunnelID: 31, SessionID: 41})
+	emitSessionDown(t, f.bus, l2tpCoSDown(l2tpevents.SessionDownPayload{Birth: fixtureCoSBirth(31, 41), SubscriberID: fixtureCoSID(31, 41), TunnelID: 31, SessionID: 41}))
 	f.requireMaps(f.shared)
 	if f.writes != writes {
 		t.Fatal("first legacy departure wrote shared native maps")
@@ -163,7 +163,7 @@ func TestCoSLegacySharedNativeAccessPreservesSurvivor(t *testing.T) {
 	if _, found := sessionStore.Load(fixtureCoSKey(31, 42)); !found {
 		t.Fatal("first departure removed the permitted survivor")
 	}
-	emitSessionDown(t, f.bus, &l2tpevents.SessionDownPayload{Birth: fixtureCoSKey(31, 42).birth, SubscriberID: fixtureCoSID(31, 42), TunnelID: 31, SessionID: 42})
+	emitSessionDown(t, f.bus, l2tpCoSDown(l2tpevents.SessionDownPayload{Birth: fixtureCoSBirth(31, 42), SubscriberID: fixtureCoSID(31, 42), TunnelID: 31, SessionID: 42}))
 	f.requireMaps(f.original)
 }
 

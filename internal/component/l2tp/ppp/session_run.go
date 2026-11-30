@@ -294,13 +294,7 @@ func (s *pppSession) run(start *StartSession) {
 		reauthTickerC <-chan time.Time
 	)
 	startReauthTicker := func() {
-		if s.reauthInterval <= 0 {
-			return
-		}
-		s.mu.Lock()
-		method := s.negotiatedAuthMethod
-		s.mu.Unlock()
-		if method != AuthMethodCHAPMD5 && method != AuthMethodMSCHAPv2 {
+		if !s.reauthInForce() {
 			return
 		}
 		if reauthTicker == nil {
@@ -905,7 +899,10 @@ func (s *pppSession) transmitMRU() uint16 {
 // RADIUS Framed-MTU by interfaceMTU), connect the channel to the unit, set
 // the MRU on the unit fd, bring pppN up, install the IPv4 Framed-Routes,
 // start the IPv6 service (which installs the Framed-IPv6-Routes), and publish
-// EventSessionUp with that MTU. The framed routes wait for the interface:
+// EventSessionUp with that MTU. On an established session's LCP renegotiation
+// the authentication runs only under periodic re-authentication
+// (authPhaseOwed), and the last step publishes EventSessionParamsChanged
+// instead of a second EventSessionUp. The framed routes wait for the interface:
 // Linux refuses a route through an interface that is down. Returns false on
 // failure or an LCP interruption. The caller MUST resume the session loop
 // when LCP has entered negotiation or termination.
@@ -927,8 +924,15 @@ func (s *pppSession) afterLCPOpen() bool {
 		return false
 	}
 
-	if !s.runAuthPhase() {
-		return false
+	// An established session's renegotiated link has an Authentication
+	// phase only under periodic re-authentication: Ze's Configure-Request
+	// named the Authentication-Protocol then and no other time
+	// (renegotiatedAuthMethod), and the round that runs is one of the
+	// periodic ones, keeping the admitted profile.
+	if s.authPhaseOwed() {
+		if !s.runAuthPhase() {
+			return false
+		}
 	}
 
 	if !s.runNCPPhase() {
@@ -957,7 +961,14 @@ func (s *pppSession) afterLCPOpen() bool {
 	}
 	// Publication can block. The original owner gate covers activation only,
 	// so its cleanup and terminal receipt never wait for this event consumer.
+	if s.sessionUpSent {
+		// The session EventSessionUp announced reopened after an LCP
+		// renegotiation: its transport updates the session in place.
+		s.sendEvent(EventSessionParamsChanged{TunnelID: s.tunnelID, SessionID: s.sessionID, MTU: mtu})
+		return true
+	}
 	s.sendEvent(EventSessionUp{TunnelID: s.tunnelID, SessionID: s.sessionID, MTU: mtu})
+	s.sessionUpSent = true
 	return true
 }
 
@@ -1005,6 +1016,10 @@ func (s *pppSession) activateNetwork(mtu uint16) error {
 	// deferred-connect pattern): from here on the NCP frames arrive on
 	// the unit, so readUnitFrames is woken to read them. MRU/AdminUp
 	// follow.
+	// A Connect that fails may still have attached the channel, so the
+	// renegotiation's detached mark clears before it, and the terminal
+	// measurement disconnects whatever this call attached.
+	s.setNetworkOwnerDetached(false)
 	// refuse-by-default: guards pppSession.afterLCPOpen -- a connect error ends the exact original before receive-MRU or admin-up.
 	if err := s.dataplane.Connect(); err != nil {
 		return errors.New(tb.Reset().Str("PPPIOCCONNECT: ").Err(err).String())
@@ -1913,7 +1928,7 @@ func (s *pppSession) handleLCPPacket(pkt LCPPacket) bool {
 		switch cur {
 		case LCPStateReqSent, LCPStateAckSent, LCPStateAckRcvd, LCPStateOpened:
 			s.adjustAuthOnNakOrReject(pkt)
-			if s.authRequired && s.configuredAuthMethod == AuthMethodNone {
+			if s.authOptionRequired() && s.configuredAuthMethod == AuthMethodNone {
 				return s.refuseAuthMethod(cur, pkt)
 			}
 			opts, _ := ParseLCPOptions(pkt.Data)
@@ -2086,9 +2101,11 @@ func (s *pppSession) applyTransition(cur LCPState, tr lCPTransition, pkt LCPPack
 		}
 	}
 	// Required authentication must never publish Opened without an option,
-	// even if a direct StartSession caller supplied no initial method.
+	// even if a direct StartSession caller supplied no initial method. An
+	// established session requires one only under periodic re-authentication
+	// (authOptionRequired).
 	if tr.NewState == LCPStateOpened {
-		if s.authRequired && s.configuredAuthMethod == AuthMethodNone {
+		if s.authOptionRequired() && s.configuredAuthMethod == AuthMethodNone {
 			return s.refuseAuthMethod(cur, pkt)
 		}
 	}
@@ -2106,6 +2123,9 @@ func (s *pppSession) applyTransition(cur LCPState, tr lCPTransition, pkt LCPPack
 		}
 	}
 
+	// The flag covers this transition's actions only: its tld reads it, and a
+	// nested transition run from authentication or NCP sets its own.
+	s.lcpRenegotiating = s.lcpRenegotiationEdge(cur, tr.NewState)
 	for _, act := range tr.Actions {
 		if act == LCPActIRC {
 			// RFC 1661 Section 4.4, Initialize-Restart-Count: "This action
@@ -2130,9 +2150,11 @@ func (s *pppSession) applyTransition(cur LCPState, tr lCPTransition, pkt LCPPack
 			continue
 		}
 		if !s.performAction(act, pkt) {
+			s.lcpRenegotiating = false
 			return true
 		}
 	}
+	s.lcpRenegotiating = false
 
 	if cur != LCPStateOpened && tr.NewState == LCPStateOpened {
 		if s.sessionDownSent {
@@ -2157,7 +2179,20 @@ func (s *pppSession) applyTransition(cur LCPState, tr lCPTransition, pkt LCPPack
 		// BEFORE the FSM resends CONFREQ), so by the time an Ack
 		// brings us here the field already reflects what the peer
 		// accepted.
-		s.negotiatedAuthMethod = s.configuredAuthMethod
+		//
+		// An established session keeps the method it was admitted under:
+		// its renegotiated request named that method only under periodic
+		// re-authentication and none otherwise (renegotiatedAuthMethod), and
+		// the admission, the periodic ticker and the accounting session all
+		// still belong to the first authentication.
+		if !s.sessionUpSent {
+			s.negotiatedAuthMethod = s.configuredAuthMethod
+		}
+		// The event reports the method the session is authenticated under,
+		// the value the reactor shows as the session's auth-method: on an
+		// established session's renegotiated link that is the admitted method,
+		// even when the Configure-Request named none.
+		authMethod := s.negotiatedAuthMethod
 		mru := s.negotiatedMRU
 		// LCP is Opened before authentication/NCP run. Those phases can
 		// process LCP packets themselves; they must see the actual FSM
@@ -2169,7 +2204,7 @@ func (s *pppSession) applyTransition(cur LCPState, tr lCPTransition, pkt LCPPack
 			TunnelID:             s.tunnelID,
 			SessionID:            s.sessionID,
 			NegotiatedMRU:        mru,
-			NegotiatedAuthMethod: s.configuredAuthMethod,
+			NegotiatedAuthMethod: authMethod,
 			ProxyLCP:             s.proxyLCPOutcome,
 		})
 		if !s.afterLCPOpen() {
@@ -2269,6 +2304,34 @@ func lcpNegotiating(state LCPState) bool {
 	//exhaustive:ignore
 	switch state {
 	case LCPStateReqSent, LCPStateAckRcvd, LCPStateAckSent:
+		return true
+	default:
+		return false
+	}
+}
+
+// lcpRenegotiationEdge reports whether the LCP transition from previous to
+// next is an established session's renegotiation: LCP leaves Opened for a
+// negotiating state (the RCR+, RCR-, RCA and RCN edges of Opened, each tld and
+// scr), rather than for termination (Close, RTR, RXJ-) or a lower-layer Down.
+// Only that edge keeps the subscriber session; every other tld, and any
+// renegotiation of a session not yet established, ends the network lifetime
+// through EventLCPDown as before.
+//
+// RFC 1661 Section 3.4: "The receipt of the LCP Configure-Request causes a
+// return to the Link Establishment phase from the Network-Layer Protocol
+// phase or Authentication phase."
+func (s *pppSession) lcpRenegotiationEdge(previous, next LCPState) bool {
+	if !s.sessionUpSent {
+		return false
+	}
+	if previous != LCPStateOpened {
+		return false
+	}
+	// Only the two negotiating states Opened's renegotiation edges reach.
+	//exhaustive:ignore
+	switch next {
+	case LCPStateReqSent, LCPStateAckSent:
 		return true
 	default:
 		return false
@@ -2400,6 +2463,14 @@ func (s *pppSession) performAction(act LCPAction, current LCPPacket) bool {
 			return false
 		}
 		s.papReplyCode = 0
+		if s.lcpRenegotiating {
+			// RFC 1661 Section 3.4: "The receipt of the LCP Configure-Request
+			// causes a return to the Link Establishment phase from the
+			// Network-Layer Protocol phase or Authentication phase."
+			// The subscriber session above PPP carries on, so no EventLCPDown
+			// is sent and no cleanup acknowledgement is awaited.
+			return s.renegotiateNCP()
+		}
 		ev := EventLCPDown{
 			Control:      s.control,
 			TunnelID:     s.tunnelID,
@@ -2986,6 +3057,7 @@ func (s *pppSession) writeFrame(frame []byte) bool {
 	if err == nil && n != len(frame) {
 		err = io.ErrShortWrite
 	}
+	// refuse-by-default: guards pppSession.performAction -- false ends the session after fail logs the write error at WARN and publishes it as the session-down reason.
 	if err != nil {
 		var tb textbuf.Buffer
 		s.fail(tb.Str("chan fd write: ").Err(err).String())

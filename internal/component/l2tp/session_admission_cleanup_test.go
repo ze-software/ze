@@ -77,7 +77,9 @@ func confirmOne(construction *pppConstruction) {
 func requireHeldSlotsWarning(t *testing.T, subject string, want bool) {
 	t.Helper()
 	found := false
-	for _, issue := range report.Warnings() {
+	warnings := report.Warnings()
+	for i := range warnings {
+		issue := &warnings[i]
 		if issue.Source != ppp.CleanupReportSource {
 			continue
 		}

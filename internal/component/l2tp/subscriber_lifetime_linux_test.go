@@ -71,9 +71,33 @@ func assertNoL2TPLifetimePacket(t *testing.T, peer *net.UDPConn) {
 	require.ErrorIs(t, recvErr, unix.EAGAIN, "network withdrawal must not send CDN")
 }
 
+// requireL2TPCDN reads the next control message the peer received and
+// requires it to be the CDN that only the final SessionDown sends.
+func requireL2TPCDN(t *testing.T, peer *net.UDPConn) {
+	t.Helper()
+	require.NoError(t, peer.SetReadDeadline(time.Now().Add(2*time.Second)))
+	var packet [4096]byte
+	n, _, err := peer.ReadFromUDP(packet[:])
+	require.NoError(t, err)
+	header, err := ParseMessageHeader(packet[:n])
+	require.NoError(t, err)
+	it := NewAVPIterator(packet[header.PayloadOff:int(header.Length)])
+	_, attr, _, value, found := it.Next()
+	require.True(t, found)
+	require.Equal(t, AVPMessageType, attr)
+	message, err := readAVPUint16(value)
+	require.NoError(t, err)
+	require.Equal(t, MsgCDN, MessageType(message), "only final SessionDown terminates the transport")
+}
+
+// VALIDATES: an LCP restart before SessionUp ends the network lifetime and the
+// same transport carries a reauthenticated one; an established session's LCP
+// renegotiation keeps its subscriber, authorization, timers and routes, and its
+// network ends only when the peer terminates.
 // PREVENTS: losing the first NCP's values at SessionUp, ignoring LCPDown,
-// keeping routes/authorization/timers across reauthentication, and counting
-// an incomplete network lifetime as an active subscriber.
+// keeping routes/authorization/timers across reauthentication, withdrawing an
+// established subscriber on renegotiation, and counting an incomplete network
+// lifetime as an active subscriber.
 func TestL2TPSubscriberNetworkLifetime(t *testing.T) {
 	if !isolatedL2TPLifetime(t) {
 		return
@@ -192,8 +216,40 @@ func TestL2TPSubscriberNetworkLifetime(t *testing.T) {
 				oldTimeout, oldIdle := transport.sessionTimeoutCancel, transport.idleTimeoutCancel
 				transport.sessionTimeoutCancel = func() { oldTimeout(); cancelTimeout() }
 				transport.idleTimeoutCancel = func() { oldIdle(); cancelIdle() }
+
+				registered, ok := reg.Get(id)
+				require.True(t, ok)
+				changed := wire.renegotiate(t, r.handlePPPEvent)
+				require.Equal(t, wire.opened.Control, changed.Control)
+				renegotiated, ok := reg.Get(id)
+				require.True(t, ok, "an LCP renegotiation must keep the subscriber")
+				assertL2TPLifetimeAddresses(t, &renegotiated, first, firstV6)
+				require.Equal(t, "old-user", renegotiated.Username)
+				require.Equal(t, registered.ActivatedAt, renegotiated.ActivatedAt)
+				require.Len(t, up, 1, "an LCP renegotiation must not publish a second session-up")
+				require.Empty(t, down, "an LCP renegotiation must not withdraw the subscriber")
+				require.Equal(t, baseline+1, l2tpActiveSubscribers(t))
+				require.NoError(t, timeoutCtx.Err(), "an LCP renegotiation must keep the session timeout")
+				require.NoError(t, idleCtx.Err(), "an LCP renegotiation must keep the idle timeout")
+				require.NotNil(t, LoadSessionMetadata(id), "an LCP renegotiation must keep the authorization")
+				require.Len(t, liveRoutes, len(oldPrefixes))
+				for _, prefix := range oldPrefixes {
+					require.True(t, liveRoutes[prefix], "an LCP renegotiation must restore route %s", prefix)
+				}
+				require.Same(t, transport, tun.lookupSession(sid))
+				assertNoL2TPLifetimePacket(t, peer)
+				// The renegotiation released and reinstalled every route; the
+				// withdrawal below is judged on its own removals.
+				removed = nil
 			}
-			withdrawal := wire.beginRestart(t)
+			// An established session's network ends only with the session, so
+			// the active case withdraws it by peer termination.
+			var withdrawal ppp.EventLCPDown
+			if activateFirst {
+				withdrawal = wire.beginTerminate(t)
+			} else {
+				withdrawal = wire.beginRestart(t)
+			}
 			require.True(t, withdrawal.NetworkPhase)
 			r.handlePPPEvent(withdrawal)
 			_, ok = reg.Get(id)
@@ -210,8 +266,17 @@ func TestL2TPSubscriberNetworkLifetime(t *testing.T) {
 				require.ErrorIs(t, timeoutCtx.Err(), context.Canceled)
 				require.ErrorIs(t, idleCtx.Err(), context.Canceled)
 			}
-			require.Same(t, transport, tun.lookupSession(sid), "LCP restart must retain the transport identifiers")
+			require.Same(t, transport, tun.lookupSession(sid), "network withdrawal must retain the transport identifiers")
 			assertNoL2TPLifetimePacket(t, peer)
+			if activateFirst {
+				r.handlePPPEvent(wire.finishTerminate(t))
+				require.Nil(t, tun.lookupSession(sid))
+				_, ok = reg.Get(id)
+				require.False(t, ok)
+				require.Empty(t, liveRoutes)
+				requireL2TPCDN(t, peer)
+				return
+			}
 
 			// A different authorization and both NCPs reuse the exact transport;
 			// reverse the completion order to catch family overwrite in either direction.
@@ -254,19 +319,7 @@ func TestL2TPSubscriberNetworkLifetime(t *testing.T) {
 			require.Len(t, down, 2)
 			require.Equal(t, second.Peer, down[1].IPv4Addr)
 			require.Equal(t, baseline, l2tpActiveSubscribers(t))
-			require.NoError(t, peer.SetReadDeadline(time.Now().Add(2*time.Second)))
-			var packet [4096]byte
-			n, _, err := peer.ReadFromUDP(packet[:])
-			require.NoError(t, err)
-			header, err := ParseMessageHeader(packet[:n])
-			require.NoError(t, err)
-			it := NewAVPIterator(packet[header.PayloadOff:int(header.Length)])
-			_, attr, _, value, found := it.Next()
-			require.True(t, found)
-			require.Equal(t, AVPMessageType, attr)
-			message, err := readAVPUint16(value)
-			require.NoError(t, err)
-			require.Equal(t, MsgCDN, MessageType(message), "only final SessionDown terminates the transport")
+			requireL2TPCDN(t, peer)
 		})
 	}
 }
@@ -302,10 +355,13 @@ func TestL2TPAssignedPrincipalAndProxyLifetime(t *testing.T) {
 			l2tpevents.SessionIPAssigned.Subscribe(bus, func(p *l2tpevents.SessionIPAssignedPayload) {
 				accountingPrincipals = append(accountingPrincipals, p.Username)
 			})
-			wire := newCurrentCoreAdmission(t, r, &currentCoreAdmissionConfig{ids: currentCoreSessionIDs{tunnelID: tid, sessionID: sid}, ipv6: false, subscriberID: ""})
+			// Dual-stack, with IPv6CP left negotiating: a session short of
+			// EventSessionUp is the one whose LCP restart still starts a new
+			// LCP lifetime; an established one renegotiates and keeps it.
+			wire := newCurrentCoreAdmission(t, r, &currentCoreAdmissionConfig{ids: currentCoreSessionIDs{tunnelID: tid, sessionID: sid}, ipv6: true, subscriberID: ""})
 			answer := ppp.IPResponseArgs{Accept: true, Family: ppp.AddressFamilyIPv4,
 				Local: netip.MustParseAddr("192.0.2.1"), Peer: netip.MustParseAddr("192.0.2.42")}
-			wire.prepareNetwork(t, tc.principal, answer, [8]byte{})
+			wire.prepareNetwork(t, tc.principal, answer, currentCoreInterfaceID)
 			assigned := wire.assign(t, ppp.AddressFamilyIPv4)
 			r.handlePPPEvent(assigned)
 			sess, ok := reg.Get(transport.SubscriberID())
@@ -316,7 +372,7 @@ func TestL2TPAssignedPrincipalAndProxyLifetime(t *testing.T) {
 			require.True(t, withdrawal.NetworkPhase)
 			r.handlePPPEvent(withdrawal)
 			wire.finishRestart(t)
-			wire.prepareNetwork(t, "", answer, [8]byte{})
+			wire.prepareNetwork(t, "", answer, currentCoreInterfaceID)
 			assigned = wire.assign(t, ppp.AddressFamilyIPv4)
 			r.handlePPPEvent(assigned)
 			sess, ok = reg.Get(transport.SubscriberID())
@@ -349,7 +405,7 @@ func TestL2TPSubscriberRejectsUnusableAssignments(t *testing.T) {
 	addEstablishedSession(t, tun, 421, 521, true)
 	publications := 0
 	subevents.SessionIPAssigned.Subscribe(bus, func(*subevents.SessionIPAssignedPayload) { publications++ })
-	wire := newCurrentCoreWire(t, r, &currentCoreSessionIDs{tunnelID: 420, sessionID: 421})
+	wire := newCurrentCoreDualStackWire(t, r, &currentCoreSessionIDs{tunnelID: 420, sessionID: 421})
 	for index, metadata := range []ppp.EventSessionIPAssigned{
 		{TunnelID: 420, SessionID: 421, Family: ppp.AddressFamilyIPv4},
 		{TunnelID: 420, SessionID: 421, Family: ppp.AddressFamilyIPv6},

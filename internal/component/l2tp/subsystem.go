@@ -471,6 +471,9 @@ func (s *Subsystem) Start(ctx context.Context, bus ze.EventBus, _ ze.ConfigProvi
 	// can reach the subsystem without importing it directly. Cleared in
 	// Stop below so late callers observe nil rather than racing teardown.
 	PublishService(s)
+	// RADIUS accounting reads an L2TP session's counters through this
+	// source; Stop unregisters it with the Service publication.
+	subscriber.RegisterCounterSource(subscriber.AccessL2TP, s.captureCounters)
 	// Register the PPPoE->L2TP relay sink (AC-3). The pppoe server consults
 	// it at PADS completion; Relay returns false for services with no relay
 	// binding, so registering unconditionally is safe and reload-ready.
@@ -667,6 +670,7 @@ func (s *Subsystem) Stop(ctx context.Context) error {
 	// concurrent CLI handlers observe nil instead of calling into a
 	// half-stopped subsystem. LookupService returns nil thereafter.
 	PublishService(nil)
+	subscriber.UnregisterCounterSource(subscriber.AccessL2TP)
 	// Clear the relay sink so a stopped subsystem stops accepting PPPoE
 	// relay hand-offs (pppoe then terminates locally).
 	callsink.Unregister()

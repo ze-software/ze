@@ -86,8 +86,10 @@ type pppSession struct {
 	// unitFile, which unitConnected wakes after each connect. Both are nil
 	// when unitFile is nil. unitIdle carries one signal each time the reader
 	// reads EOF and goes back to sleep, and unitGone closes when it returns.
-	// resetNCP MUST set unitDrainOwed when it disconnects, and afterLCPOpen
-	// MUST then run awaitUnitDrained before it connects again.
+	// resetNCP (LCP leaving Opened) and resetRenegotiatedNetwork (an
+	// established session's renegotiation) MUST each set unitDrainOwed when
+	// they disconnect, and afterLCPOpen MUST then run awaitUnitDrained before
+	// it connects again.
 	chanFile      io.ReadWriter
 	unitFile      io.Reader
 	framesIn      <-chan []byte
@@ -190,6 +192,21 @@ type pppSession struct {
 
 	// Tracks final teardown publication. Owned by the session goroutine.
 	sessionDownSent bool
+	// sessionUpSent records that EventSessionUp was published: the session is
+	// established, and stays so for its life. It decides what an LCP
+	// renegotiation does (lcpRenegotiating): an established session keeps its
+	// identity, authorization, addresses and network lifetime, names no
+	// Authentication-Protocol unless reauthInForce, and reports the reopen with
+	// EventSessionParamsChanged, never a second EventSessionUp. Session
+	// goroutine only; afterLCPOpen MUST set it once, after publishing
+	// EventSessionUp.
+	sessionUpSent bool
+	// lcpRenegotiating is true while one LCP transition of an established
+	// session leaves Opened for Link Establishment (lcpRenegotiationEdge), so
+	// its tld keeps the subscriber session (renegotiateNCP). Session goroutine
+	// only; applyTransition MUST set it for the actions of that one transition
+	// and clear it before it returns.
+	lcpRenegotiating bool
 
 	// peerTerminated is true from the peer's Terminate-Request in Opened
 	// until negotiation restarts. While it holds, Stopped waits for a new

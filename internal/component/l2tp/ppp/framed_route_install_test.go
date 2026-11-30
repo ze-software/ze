@@ -111,7 +111,9 @@ func TestFramedRouteInstalledThroughL2TPSessionInterface(t *testing.T) {
 		t.Fatalf("routes withdrawn while the network is live = %+v", removed)
 	}
 
-	writeLifecyclePacket(t, peer, ProtoLCP, LCPConfigureRequest, 0x42, nil)
+	// A peer Terminate-Request ends the network lifetime; an established
+	// session's renegotiation keeps it (choice 1 (A)).
+	writeLifecyclePacket(t, peer, ProtoLCP, LCPTerminateRequest, 0x42, nil)
 	down, ok := waitForEvent(t, driver.EventsOut(), time.Second).(EventLCPDown)
 	if !ok || !down.NetworkPhase {
 		t.Fatalf("LCP-down = %+v, want the end of the network lifetime", down)

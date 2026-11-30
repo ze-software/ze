@@ -84,15 +84,15 @@ func (f *sharedCoSTestOwner) up(session uint16, profile string) {
 		clearMetadataForTest(sharedCoSTestTunnel, session)
 		sessionStore.Delete(fixtureCoSKey(sharedCoSTestTunnel, session))
 	})
-	emitSessionUp(f.t, f.bus, &l2tpevents.SessionUpPayload{
-		Birth: fixtureCoSKey(sharedCoSTestTunnel, session).birth, SubscriberID: fixtureCoSID(sharedCoSTestTunnel, session),
+	emitSessionUp(f.t, f.bus, l2tpCoSUp(l2tpevents.SessionUpPayload{
+		Birth: fixtureCoSBirth(sharedCoSTestTunnel, session), SubscriberID: fixtureCoSID(sharedCoSTestTunnel, session),
 		TunnelID: sharedCoSTestTunnel, SessionID: session, AccessInterface: sharedCoSTestInterface,
-	})
+	}))
 }
 
 func (f *sharedCoSTestOwner) down(session uint16) {
 	f.t.Helper()
-	emitSessionDown(f.t, f.bus, &l2tpevents.SessionDownPayload{Birth: fixtureCoSKey(sharedCoSTestTunnel, session).birth, SubscriberID: fixtureCoSID(sharedCoSTestTunnel, session), TunnelID: sharedCoSTestTunnel, SessionID: session})
+	emitSessionDown(f.t, f.bus, l2tpCoSDown(l2tpevents.SessionDownPayload{Birth: fixtureCoSBirth(sharedCoSTestTunnel, session), SubscriberID: fixtureCoSID(sharedCoSTestTunnel, session), TunnelID: sharedCoSTestTunnel, SessionID: session}))
 }
 
 func (f *sharedCoSTestOwner) requireMaps(want coreCos.Profile) {

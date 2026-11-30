@@ -5,10 +5,13 @@
 package l2tpauthradius
 
 import (
+	"net/netip"
 	"testing"
 	"time"
 
 	l2tpevents "github.com/ze-software/ze/internal/component/l2tp/events"
+	"github.com/ze-software/ze/internal/component/l2tp/subscriber"
+	subevents "github.com/ze-software/ze/internal/component/l2tp/subscriber/events"
 	"github.com/ze-software/ze/internal/component/radius"
 )
 
@@ -60,16 +63,15 @@ func TestTeardownDuringIPAssignedLeavesNoAccountingSession(t *testing.T) {
 	t.Cleanup(acct.subscribeEventBus(bus))
 
 	const tunnelID, sessionID = uint16(11), uint16(7)
-	if _, err := l2tpevents.SessionIPAssigned.Emit(bus, &l2tpevents.SessionIPAssignedPayload{
-		SubscriberID: "l2tp-11-7",
-		TunnelID:     tunnelID, SessionID: sessionID, Username: "grace",
-		PeerAddr: "192.0.2.7", PppInterface: "ppp7",
+	if _, err := subevents.SessionIPAssigned.Emit(bus, &subevents.SessionIPAssignedPayload{
+		Session: subscriber.Session{AccessType: subscriber.AccessL2TP, ID: "l2tp-11-7", TunnelID: tunnelID, SessionID: sessionID, Username: "grace", PppInterface: "ppp7"},
+		Address: netip.MustParseAddr("192.0.2.7"),
 	}); err != nil {
 		t.Fatalf("publish SessionIPAssigned: %v", err)
 	}
-	if _, err := l2tpevents.SessionDown.Emit(bus, &l2tpevents.SessionDownPayload{
-		TunnelID: tunnelID, SessionID: sessionID, Username: "grace",
-		Cause: l2tpevents.TerminateCauseAdminReset,
+	if _, err := subevents.SessionDown.Emit(bus, &subevents.SessionDownPayload{
+		Session: subscriber.Session{AccessType: subscriber.AccessL2TP, ID: "l2tp-11-7", TunnelID: tunnelID, SessionID: sessionID, Username: "grace"},
+		Cause:   l2tpevents.TerminateCauseAdminReset,
 	}); err != nil {
 		t.Fatalf("publish SessionDown: %v", err)
 	}
@@ -98,7 +100,7 @@ func TestTeardownDuringIPAssignedLeavesNoAccountingSession(t *testing.T) {
 	}
 
 	acct.mu.Lock()
-	_, held := acct.sessions[sessionKey{tunnelID: tunnelID, sessionID: sessionID}]
+	_, held := acct.sessions["l2tp-11-7"]
 	remaining := len(acct.sessions)
 	acct.mu.Unlock()
 	if held {

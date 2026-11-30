@@ -21,7 +21,6 @@ import (
 	"github.com/ze-software/ze/internal/component/radius"
 	"github.com/ze-software/ze/internal/component/traffic"
 	coreCos "github.com/ze-software/ze/internal/core/cos"
-	"github.com/ze-software/ze/internal/core/subscriberid"
 	"github.com/ze-software/ze/internal/core/taskguard"
 	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/pkg/ze"
@@ -454,7 +453,11 @@ func (cl *coaListener) handleCoA(pkt *radius.Packet, from *net.UDPAddr) {
 		return
 	}
 
-	// Fallback: L2TP-only lookup.
+	// The L2TP walk answers a CoA-Request the registry lookup cannot: one
+	// naming its session by User-Name or NAS-Port with no Acct-Session-Id. An
+	// L2TP CoA-Request naming its issued id took the registry route above,
+	// where applySubscriberCoA refuses a CoS profile for an entry with no
+	// access interface, as the guard below does.
 	matched, found := cl.oneSession(pkt, from, radius.CodeCoANAK)
 	if !found {
 		return
@@ -503,9 +506,8 @@ func (cl *coaListener) handleCoA(pkt *radius.Packet, from *net.UDPAddr) {
 		cl.sendResponse(from, pkt, radius.CodeCoANAK, radius.ErrorCauseResourcesUnavailable)
 		return
 	}
-	if _, emitErr := l2tpevents.SessionRateChange.Emit(cl.cfg.Bus, &l2tpevents.SessionRateChangePayload{
-		TunnelID:     sess.TunnelLocalTID,
-		SessionID:    sid,
+	if _, emitErr := subevents.SessionRateChange.Emit(cl.cfg.Bus, &subevents.SessionRateChangePayload{
+		SessionID:    sess.SubscriberID,
 		DownloadRate: change.download,
 		UploadRate:   change.upload,
 	}); emitErr != nil {
@@ -530,7 +532,8 @@ func (cl *coaListener) handleCoA(pkt *radius.Packet, from *net.UDPAddr) {
 //
 // Every owner prepares before either applies. A failed apply restores each
 // prepared owner's last confirmed state; an ACK follows all successful owner
-// results. The events below then notify observers and carry no apply authority.
+// results. The subscriber events below then notify observers of either
+// transport and carry no apply authority.
 func (cl *coaListener) applySubscriberCoA(pkt *radius.Packet, from *net.UDPAddr, sub *subscriber.Session, change *coaChange) {
 	if cl.cfg.Bus == nil {
 		logger().Warn("coa: no event bus, the authorization change cannot be carried out", "from", from)
@@ -561,24 +564,10 @@ func (cl *coaListener) applySubscriberCoA(pkt *radius.Packet, from *net.UDPAddr,
 		}); err != nil {
 			logger().Warn("coa: emit subscriber rate-change failed", "error", err)
 		}
-		// An L2TP session also needs the L2TP-specific event, which the shaper
-		// plugin consumes.
-		if sub.AccessType == subscriber.AccessL2TP {
-			if _, err := l2tpevents.SessionRateChange.Emit(cl.cfg.Bus, &l2tpevents.SessionRateChangePayload{
-				TunnelID:     sub.TunnelID,
-				SessionID:    sub.SessionID,
-				DownloadRate: change.download,
-				UploadRate:   change.upload,
-			}); err != nil {
-				logger().Warn("coa: emit l2tp rate-change failed", "error", err)
-			}
-		}
 	}
 	if change.cosProfile != "" {
-		if _, err := l2tpevents.SessionCoSChange.Emit(cl.cfg.Bus, &l2tpevents.SessionCoSChangePayload{
-			Birth: sub.L2TPBirth, SubscriberID: sub.ID,
-			TunnelID:        sub.TunnelID,
-			SessionID:       sub.SessionID,
+		if _, err := subevents.SessionCoSChange.Emit(cl.cfg.Bus, &subevents.SessionCoSChangePayload{
+			SessionID:       sub.ID,
 			AccessInterface: sub.AccessInterface,
 			ProfileName:     change.cosProfile,
 		}); err != nil {
@@ -671,8 +660,9 @@ func (cl *coaListener) findSubscriberSession(pkt *radius.Packet) (subscriber.Ses
 }
 
 // sessionSelectorsMatch checks each supplied implemented selector, including
-// repeated attributes. The accounting matcher preserves the registry's exact
-// id and the accountant's full issued id without duplicating this guard.
+// repeated attributes. Both callers match an Acct-Session-Id against the one
+// issued id the registry entry holds (findSubscriberSession directly,
+// findSessions through issuedIDMatches) without duplicating this guard.
 // RFC 5176 Section 3: "The combination of NAS and session identification
 // attributes included in a CoA-Request or Disconnect-Request packet MUST match
 // at least one session in order for a Request to be successful; otherwise a
@@ -741,10 +731,18 @@ func (cl *coaListener) oneSession(pkt *radius.Packet, from *net.UDPAddr, nak uin
 // with the session when the request carries them. A request carrying none of the
 // three identifies nothing and matches nothing.
 //
-// The accounting plugin writes an Acct-Session-Id as
-// "tunnelID-sessionID-bootTag-counter" (acct.go genSessionID). The complete
-// value must equal the current accounting owner's id; an unknown accounting
-// context cannot be reconstructed from the numeric tuple in a snapshot.
+// The walk answers what the registry lookup (findSubscriberSession) does not: a
+// request carrying no Acct-Session-Id (User-Name or NAS-Port alone), every
+// L2TP Disconnect-Request (handleDisconnect takes the registry hit for PPPoE
+// only), and, through oneSession, the 508 answer for several matches. It reads
+// the issued id from the same registry entry, never from a second record of
+// it, so it selects no session a registry lookup would not: the accountant
+// writes an Acct-Session-Id as "tunnelID-sessionID-bootTag-counter" (acct.go
+// genSessionID) and records it on the entry whose ID is the session's
+// subscriber ID, the snapshot row's SubscriberID, and the request's complete
+// value must equal it. A row whose entry holds no id (accounting not started
+// or retired) matches no Acct-Session-Id, and none is reconstructed from the
+// numeric tuple.
 func (cl *coaListener) findSessions(pkt *radius.Packet) []l2tp.SessionSnapshot {
 	svc := l2tp.LookupService()
 	if svc == nil {
@@ -756,24 +754,36 @@ func (cl *coaListener) findSessions(pkt *radius.Packet) []l2tp.SessionSnapshot {
 	if acctSessID == nil && userName == nil && len(nasPortAttr) != 4 {
 		return nil
 	}
-
-	var accountIDs map[subscriberid.L2TPBirth]string
-	if acctSessID != nil {
-		// RFC 5176 Section 3: use the complete id this NAS actually issued.
-		accountIDs = acctInstance.currentSessionIDs()
-	}
+	registry := subscriber.LookupService()
 	snap := svc.Snapshot()
 	// The walk is the one the operator's clear by user name or address uses.
 	return l2tp.MatchSessions(&snap, func(sess *l2tp.SessionSnapshot) bool {
-		// RFC 5176 Section 3: fallback obeys the same full selector guard.
+		// RFC 5176 Section 3: the walk obeys the same full selector guard.
 		return sessionSelectorsMatch(pkt, sess.Username, uint32(sess.LocalSID), func(value []byte) bool {
-			id, found := accountIDs[sess.Birth]
-			if !found {
-				return false
-			}
-			return string(value) == id
+			return issuedIDMatches(registry, sess.SubscriberID, value)
 		})
 	})
+}
+
+// issuedIDMatches reports whether value is the complete Acct-Session-Id the
+// registry entry of subscriberID holds. An absent entry, or one holding no
+// id, matches nothing.
+// RFC 5176 Section 3: "The combination of NAS and session identification
+// attributes included in a CoA-Request or Disconnect-Request packet MUST match
+// at least one session in order for a Request to be successful; otherwise a
+// Disconnect-NAK or CoA-NAK MUST be sent."
+func issuedIDMatches(registry *subscriber.Service, subscriberID string, value []byte) bool {
+	if registry == nil {
+		return false
+	}
+	entry, found := registry.Registry.Get(subscriberID)
+	if !found {
+		return false
+	}
+	if entry.AcctSessionID == "" {
+		return false
+	}
+	return string(value) == entry.AcctSessionID
 }
 
 // captureCoASession binds the matched original before any authorization or

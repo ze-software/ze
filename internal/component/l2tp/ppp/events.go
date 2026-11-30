@@ -28,7 +28,9 @@ type Event interface {
 
 // EventLCPUp is emitted when the LCP FSM reaches the Opened state.
 // Carries the peer's receive MRU and the actual acknowledged authentication
-// method. Authentication and NCPs run after this point.
+// method. On an established session's renegotiated link the method is the one
+// the session authenticated with, which it keeps, even when the renegotiated
+// Configure-Request named none. Authentication and NCPs run after this point.
 type EventLCPUp struct {
 	Birth        subscriberid.L2TPBirth `json:",omitzero"`
 	SubscriberID string                 `json:",omitempty"`

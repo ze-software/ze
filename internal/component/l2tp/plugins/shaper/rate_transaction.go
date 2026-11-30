@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ze-software/ze/internal/component/l2tp/subscriber"
 	"github.com/ze-software/ze/internal/component/traffic"
 	"github.com/ze-software/ze/internal/core/opererr"
 )
@@ -28,8 +29,12 @@ const rateTransactionLifetime = time.Minute
 const rateAnswerTokenKey = "token"
 
 // rateRequest is the command's raw boundary value. Only prepare consumes the
-// requested rate; every later operation consumes the peer-bound owner token.
+// subscriber identity and the requested rate; every later operation consumes
+// the peer-bound owner token. SubscriberID is the canonical subscriber ID that
+// selects the shaped session; TunnelID and SessionID are diagnostic labels
+// only, zero for a PPPoE session.
 type rateRequest struct {
+	SubscriberID string `json:"subscriber-id,omitempty"`
 	Operation    string `json:"operation"`
 	Token        string `json:"token,omitempty"`
 	TunnelID     uint16 `json:"tunnel-id,omitempty"`
@@ -172,19 +177,26 @@ func (s *shaperPlugin) prepareRate(request rateRequest, peer netip.Addr) (any, e
 	if traffic.GetBackend() == nil {
 		return nil, errNoTrafficBackendLoadedConfigureTraffic
 	}
+	if err := subscriber.RequireID(logger(), request.SubscriberID); err != nil {
+		return nil, err
+	}
 	before, found := s.confirmed[request.Interface]
 	if !found {
 		return nil, fmt.Errorf("interface %q has no confirmed shaping state", request.Interface)
 	}
-	key := sessionKey{tunnelID: request.TunnelID, sessionID: request.SessionID}
-	if value, found := s.sessions.Load(key); found {
-		state, valid := value.(sessionState)
-		if !valid {
-			return nil, errors.New("subscriber shaping state is unavailable")
-		}
-		if state.iface != request.Interface {
-			return nil, errors.New("subscriber identity does not own the requested shaping interface")
-		}
+	// RFC 5176 Section 2.3: "If one or more authorization changes specified in
+	// a CoA-Request cannot be carried out, the NAS MUST send a CoA-NAK." A
+	// session the shaper never shaped has no state to change or to restore.
+	value, found := s.sessions.Load(request.SubscriberID)
+	if !found {
+		return nil, fmt.Errorf("subscriber %q has no shaping state", request.SubscriberID)
+	}
+	state, valid := value.(sessionState)
+	if !valid {
+		return nil, errors.New("subscriber shaping state is unavailable")
+	}
+	if state.iface != request.Interface {
+		return nil, errors.New("subscriber identity does not own the requested shaping interface")
 	}
 	if request.DownloadRate == 0 {
 		return nil, errors.New("subscriber download rate must be positive")
@@ -305,8 +317,7 @@ func (s *shaperPlugin) commitRate(request rateRequest, peer netip.Addr) (any, er
 }
 
 func (s *shaperPlugin) publishRate(tx *rateTransaction, qos traffic.InterfaceQoS) {
-	key := sessionKey{tunnelID: tx.request.TunnelID, sessionID: tx.request.SessionID}
-	value, found := s.sessions.Load(key)
+	value, found := s.sessions.Load(tx.request.SubscriberID)
 	if !found {
 		return
 	}
@@ -323,7 +334,7 @@ func (s *shaperPlugin) publishRate(tx *rateTransaction, qos traffic.InterfaceQoS
 	}
 	state.uploadRate = qos.Ingress.RateBps
 	state.appliedAt = time.Now()
-	s.sessions.Store(key, state)
+	s.sessions.Store(tx.request.SubscriberID, state)
 }
 
 // invalidateRateInterface prevents a late coordinator reply from restoring a

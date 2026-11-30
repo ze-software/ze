@@ -25,12 +25,12 @@
     "rid": "RFC1661-4.6-3",
     "polarity": "negative",
     "unit": "internal/component/l2tp/ppp/rfc1661_proxy_restart_budget_test.go::TestProxyLCPRenegotiationAnswerStopsRestartBudget",
-    "unit-sha": "a8cecc01bf3b3075",
+    "unit-sha": "8a4048efcb01273d",
     "claim-sha": "e2bb94b0173c36ef",
     "route": "mutant",
     "producer": "internal/component/l2tp/ppp/session_run.go::codeToEvent",
-    "producer-sha": "2ec9036c1e3601e4",
-    "break": "line 1172: \"return LCPEventRCA\" -\u003e \"return LCPEventRCN\""
+    "producer-sha": "37929bc6daab1074",
+    "break": "line 1593: \"return LCPEventRCA\" -\u003e \"return LCPEventRCN\""
   },
   {
     "rid": "RFC1661-4.6-3",

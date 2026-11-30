@@ -70,7 +70,7 @@ func TestCoSOriginalTargetNativeCleanupRestoresOriginalKernelMaps(t *testing.T) 
 		t.Fatalf("native admission retained %T instead of the genuine creator target", access.target)
 	}
 	target.failAfterWrite = errors.New("original restore acknowledgement lost")
-	emitSessionDown(t, f.bus, &l2tpevents.SessionDownPayload{TunnelID: 31, SessionID: 63011})
+	emitSessionDown(t, f.bus, l2tpCoSDown(l2tpevents.SessionDownPayload{TunnelID: 31, SessionID: 63011}))
 	if _, retained := f.handler.accesses[f.device].(*sharedCoSRestore); !retained {
 		t.Fatal("unconfirmed original restore did not retain its original recipient")
 	}
@@ -118,7 +118,7 @@ func TestCoSOriginalTargetNativeReplacementRetainsUnknown(t *testing.T) {
 	if err := netlink.LinkAdd(replacement); err != nil {
 		t.Fatal(err)
 	}
-	emitSessionDown(t, f.bus, &l2tpevents.SessionDownPayload{TunnelID: 31, SessionID: 63012})
+	emitSessionDown(t, f.bus, l2tpCoSDown(l2tpevents.SessionDownPayload{TunnelID: 31, SessionID: 63012}))
 	result, err := f.handler.retrySharedCleanup()
 	if err == nil || result.Recovered != 0 {
 		t.Fatalf("replacement confirmed another resource's cleanup: %+v %v", result, err)

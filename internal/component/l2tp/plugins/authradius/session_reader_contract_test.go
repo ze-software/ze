@@ -4,6 +4,7 @@
 package l2tpauthradius
 
 import (
+	"net/netip"
 	"slices"
 	"sync"
 	"testing"
@@ -210,13 +211,15 @@ func TestSessionEventReaderDoesNotCallBackIntoTheReactor(t *testing.T) {
 	t.Cleanup(subscribeCoAHealth(bus))
 
 	const tunnelID, sessionID = uint16(11), uint16(7)
-	if _, err := l2tpevents.SessionIPAssigned.Emit(bus, &l2tpevents.SessionIPAssignedPayload{
-		SubscriberID: "l2tp-11-7",
-		TunnelID:     tunnelID, SessionID: sessionID, Username: "grace",
-		PeerAddr: "192.0.2.7", PppInterface: "ppp7",
+	if _, err := subevents.SessionIPAssigned.Emit(bus, &subevents.SessionIPAssignedPayload{
+		Session: subscriber.Session{AccessType: subscriber.AccessL2TP, ID: "l2tp-11-7", TunnelID: tunnelID, SessionID: sessionID, Username: "grace", PppInterface: "ppp7"},
+		Address: netip.MustParseAddr("192.0.2.7"),
 	}); err != nil {
 		t.Fatalf("publish SessionIPAssigned: %v", err)
 	}
+	// The L2TP SessionDown still feeds the CoA health reader; the subscriber
+	// one, carrying the cause the bridge copies, feeds accounting and CoA
+	// health both.
 	if _, err := l2tpevents.SessionDown.Emit(bus, &l2tpevents.SessionDownPayload{
 		TunnelID: tunnelID, SessionID: sessionID, Username: "grace",
 		Cause: l2tpevents.TerminateCauseAdminReset,
@@ -229,6 +232,7 @@ func TestSessionEventReaderDoesNotCallBackIntoTheReactor(t *testing.T) {
 			TunnelID: tunnelID, SessionID: sessionID, Username: "grace",
 		},
 		Reason: "session-down",
+		Cause:  l2tpevents.TerminateCauseAdminReset,
 	}); err != nil {
 		t.Fatalf("publish the subscriber SessionDown: %v", err)
 	}

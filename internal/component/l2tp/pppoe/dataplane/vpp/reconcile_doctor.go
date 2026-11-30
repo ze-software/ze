@@ -68,7 +68,9 @@ func clearMapReconciliation(key controlMapKey) {
 
 func checkReconciliation(diagnostic.DoctorCheckContext) []diagnostic.Diagnostic {
 	var findings []diagnostic.Diagnostic
-	for _, issue := range report.Warnings() {
+	warnings := report.Warnings()
+	for i := range warnings {
+		issue := &warnings[i]
 		if issue.Source != reconciliationSource {
 			continue
 		}

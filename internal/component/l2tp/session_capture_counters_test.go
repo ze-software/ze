@@ -120,11 +120,13 @@ func TestAccountingNetworkCellSurvivesDualStackAndSessionUp(t *testing.T) {
 }
 
 // TestCapturedCountersRejectOriginalNetworkChangedDuringRead drives a genuine
-// same-worker LCP restart while a native-model read is held. The new network
-// remains usable; its pointer cannot validate a measurement begun for the old.
+// same-worker LCP restart while a native-model read is held. The restart comes
+// before session-up, the one state where it still ends the network lifetime.
+// The new network remains usable; its pointer cannot validate a measurement
+// begun for the old.
 // MUTATION: remove the final timeoutLifetime pointer comparison in Counters.
 func TestCapturedCountersRejectOriginalNetworkChangedDuringRead(t *testing.T) {
-	probe := newCapturedCounterProbe(t)
+	probe := newCapturedCounterRestartProbe(t)
 	read := probe.hold(t)
 	probe.reactor.tunnelsMu.Lock()
 	original := probe.session.timeoutLifetime
@@ -136,8 +138,9 @@ func TestCapturedCountersRejectOriginalNetworkChangedDuringRead(t *testing.T) {
 	probe.wire.prepareNetwork(t, "next-network", ppp.IPResponseArgs{
 		Accept: true, Family: ppp.AddressFamilyIPv4,
 		Local: netip.MustParseAddr("192.0.2.1"), Peer: netip.MustParseAddr("192.0.2.43"),
-	}, [8]byte{})
+	}, currentCoreInterfaceID)
 	probe.reactor.handlePPPEvent(probe.wire.assign(t, ppp.AddressFamilyIPv4))
+	probe.reactor.handlePPPEvent(probe.wire.assign(t, ppp.AddressFamilyIPv6))
 	probe.reactor.handleSessionUp(probe.wire.nextUp(t))
 	probe.reactor.tunnelsMu.Lock()
 	replacement := probe.session.timeoutLifetime
@@ -258,20 +261,43 @@ type capturedCounterProbe struct {
 
 func newCapturedCounterProbe(t *testing.T) *capturedCounterProbe {
 	t.Helper()
+	return newCapturedCounterAdmission(t, true)
+}
+
+// newCapturedCounterRestartProbe captures a dual-stack session whose IPv4
+// network is published and whose IPv6CP still negotiates. With no
+// EventSessionUp sent, an LCP restart still ends that network lifetime and the
+// same worker starts the next one (currentCoreWire.beginRestart); an
+// established session renegotiates and keeps its lifetime instead.
+func newCapturedCounterRestartProbe(t *testing.T) *capturedCounterProbe {
+	t.Helper()
+	return newCapturedCounterAdmission(t, false)
+}
+
+// newCapturedCounterAdmission builds the probe: established is an IPv4 session
+// past EventSessionUp, otherwise newCapturedCounterRestartProbe's state.
+func newCapturedCounterAdmission(t *testing.T, established bool) *capturedCounterProbe {
+	t.Helper()
 	reactor := newReactorForSnapshot(t)
 	reactor.SetEventBus(newTestBus())
 	session := &L2TPSession{localSID: 42, state: L2TPSessionEstablished, pppInterface: "ppp42"}
 	insertEstablishedTunnel(t, reactor, 100, 200, netip.MustParseAddrPort("192.0.2.1:1701"), session)
+	interfaceID := currentCoreInterfaceID
+	if established {
+		interfaceID = [8]byte{}
+	}
 	wire := newCurrentCoreAdmission(t, reactor, &currentCoreAdmissionConfig{
-		ids: currentCoreSessionIDs{tunnelID: 100, sessionID: 42},
+		ids: currentCoreSessionIDs{tunnelID: 100, sessionID: 42}, ipv6: !established,
 	})
 	reactor.handlePPPEvent(wire.opened)
 	wire.prepareNetwork(t, "counter-owner", ppp.IPResponseArgs{
 		Accept: true, Family: ppp.AddressFamilyIPv4,
 		Local: netip.MustParseAddr("192.0.2.1"), Peer: netip.MustParseAddr("192.0.2.42"),
-	}, [8]byte{})
+	}, interfaceID)
 	reactor.handlePPPEvent(wire.assign(t, ppp.AddressFamilyIPv4))
-	reactor.handleSessionUp(wire.nextUp(t))
+	if established {
+		reactor.handleSessionUp(wire.nextUp(t))
+	}
 	root := &Subsystem{reactors: []*l2tpReactor{reactor}}
 	captured, err := root.CaptureSession(SessionSelector{SID: 42, TID: 100, Birth: session.Birth()})
 	if err != nil {

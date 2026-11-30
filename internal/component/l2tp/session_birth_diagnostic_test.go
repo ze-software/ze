@@ -150,7 +150,9 @@ func preserveSessionBirthDiagnostic(t *testing.T, subject string, tunnelID, sess
 
 func sessionBirthDiagnostic(subject string) (report.Issue, bool) {
 	// The report store bounds the warning snapshot by its configured capacity.
-	for _, finding := range report.Warnings() {
+	warnings := report.Warnings()
+	for i := range warnings {
+		finding := &warnings[i]
 		if finding.Source != SubsystemName {
 			continue
 		}
@@ -160,7 +162,7 @@ func sessionBirthDiagnostic(subject string) (report.Issue, bool) {
 		if finding.Subject != subject {
 			continue
 		}
-		return finding, true
+		return *finding, true
 	}
 	return report.Issue{}, false
 }

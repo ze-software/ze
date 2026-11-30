@@ -15,6 +15,7 @@ import (
 	"net"
 	"time"
 
+	l2tpevents "github.com/ze-software/ze/internal/component/l2tp/events"
 	"github.com/ze-software/ze/internal/component/l2tp/ppp"
 	"github.com/ze-software/ze/internal/component/l2tp/pppoe/dataplane"
 	"github.com/ze-software/ze/internal/core/callsink"
@@ -534,6 +535,11 @@ func (s *InterfaceServer) handlePADT(pkt *Packet) {
 	if s.sessions.markTeardown(sess) == nil {
 		return
 	}
+	// RFC 2866 Section 5.10 value 1, User Request: "User requested
+	// termination of service, for example with LCP Terminate or by logging
+	// out." The subscriber's PADT ends the session, and PPP would name the
+	// stop below NAS Request, so the cause is recorded first.
+	s.sessions.recordEndCause(sess, l2tpevents.TerminateCauseUserRequest)
 	publication := s.sessions.claimPADT(sess) // a received PADT also ends this wire
 	if publication != nil {
 		defer s.finishPADT(publication)

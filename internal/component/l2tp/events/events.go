@@ -76,6 +76,13 @@ type SessionDownPayload struct {
 	// RADIUS accounting plugin reports it as Acct-Terminate-Cause on the Stop
 	// record. TerminateCauseUnspecified means no teardown site named one.
 	Cause TerminateCause
+	// NetworkWithdrawn is true on the down of a removed session whose network
+	// lifetime an earlier LCP-down already ended, with LCP not opened since:
+	// that LCP-down's own session-down released the lifetime's subscriber
+	// state. The subscriber bridge then re-publishes this down only when its
+	// registry still holds the subscriber. It is false on the LCP-down's own
+	// session-down and on every other removal.
+	NetworkWithdrawn bool `json:"network-withdrawn,omitempty"`
 }
 
 // SessionDown is the typed handle for (l2tp, session-down). Emitted by
@@ -104,41 +111,6 @@ type SessionUpPayload struct {
 // the shaper plugin to apply TC rules, the CoS handler, the subscriber
 // bridge and the CQM observer.
 var SessionUp = events.Register[*SessionUpPayload](Namespace, SessionUpEvent)
-
-// SessionRateChangeEvent is the event type string for rate-change notifications.
-const SessionRateChangeEvent = "session-rate-change"
-
-// SessionRateChangePayload carries updated bandwidth for a session.
-// Emitted by the CoA handler in the RADIUS plugin when a RADIUS server
-// sends a CoA-Request with bandwidth attributes.
-type SessionRateChangePayload struct {
-	TunnelID     uint16
-	SessionID    uint16
-	DownloadRate uint64 // bits per second
-	UploadRate   uint64 // bits per second
-}
-
-// SessionRateChange is the typed handle for (l2tp, session-rate-change).
-// Consumed by the shaper plugin to update TC rules on the session's pppN.
-var SessionRateChange = events.Register[*SessionRateChangePayload](Namespace, SessionRateChangeEvent)
-
-// SessionCoSChangeEvent is the event type string for CoS profile change notifications.
-const SessionCoSChangeEvent = "session-cos-change"
-
-// SessionCoSChangePayload carries the new CoS profile name for a session.
-// Emitted by the CoA handler when a RADIUS server sends a CoA-Request
-// with a Filter-Id carrying a "cos:" prefix.
-type SessionCoSChangePayload struct {
-	Birth           subscriberid.L2TPBirth `json:"birth"`
-	SubscriberID    string
-	TunnelID        uint16
-	SessionID       uint16
-	AccessInterface string
-	ProfileName     string
-}
-
-// SessionCoSChange is the typed handle for (l2tp, session-cos-change).
-var SessionCoSChange = events.Register[*SessionCoSChangePayload](Namespace, SessionCoSChangeEvent)
 
 // EchoRTTEvent is the event type string for echo round-trip time notifications.
 const EchoRTTEvent = "echo-rtt"

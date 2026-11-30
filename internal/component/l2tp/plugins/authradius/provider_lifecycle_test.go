@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"fmt"
 	"net"
+	"net/netip"
 	"sync"
 	"testing"
 	"time"
@@ -13,6 +14,8 @@ import (
 	"github.com/ze-software/ze/internal/component/l2tp"
 	l2tpevents "github.com/ze-software/ze/internal/component/l2tp/events"
 	l2tpauthlocal "github.com/ze-software/ze/internal/component/l2tp/plugins/authlocal"
+	"github.com/ze-software/ze/internal/component/l2tp/subscriber"
+	subevents "github.com/ze-software/ze/internal/component/l2tp/subscriber/events"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/component/radius"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
@@ -99,9 +102,9 @@ func preserveLifecycleLocal(t *testing.T) {
 
 func lifecycleSessionUp(t *testing.T, bus *providerLifecycleBus, sessionID uint16) {
 	t.Helper()
-	if _, err := bus.Emit(l2tpevents.Namespace, l2tpevents.SessionIPAssignedEvent, &l2tpevents.SessionIPAssignedPayload{
-		SubscriberID: fmt.Sprintf("l2tp-71-%d", sessionID),
-		TunnelID:     71, SessionID: sessionID, Username: "alice", PeerAddr: "192.0.2.71",
+	if _, err := bus.Emit(subevents.Namespace, subevents.SessionIPAssignedEvent, &subevents.SessionIPAssignedPayload{
+		Session: subscriber.Session{AccessType: subscriber.AccessL2TP, ID: fmt.Sprintf("l2tp-71-%d", sessionID), TunnelID: 71, SessionID: sessionID, Username: "alice"},
+		Address: netip.MustParseAddr("192.0.2.71"),
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -131,8 +134,9 @@ func TestRegisteredRadiusRemovalRollbackPreservesAccounting(t *testing.T) {
 	}
 	capture.mu.Unlock()
 	rollbackAuthConfig(t, ctx, remote)
-	if _, err := bus.Emit(l2tpevents.Namespace, l2tpevents.SessionDownEvent, &l2tpevents.SessionDownPayload{
-		TunnelID: 71, SessionID: 1, Cause: l2tpevents.TerminateCauseUserRequest,
+	if _, err := bus.Emit(subevents.Namespace, subevents.SessionDownEvent, &subevents.SessionDownPayload{
+		Session: subscriber.Session{AccessType: subscriber.AccessL2TP, ID: "l2tp-71-1", TunnelID: 71, SessionID: 1},
+		Cause:   l2tpevents.TerminateCauseUserRequest,
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -333,8 +337,9 @@ func TestRegisteredRadiusOlderAcceptanceKeepsNewerRemoval(t *testing.T) {
 	emit(txevents.EventCommitted, "newer-removal")
 	emit(txevents.EventAccepted, "older-removal")
 
-	if _, err := bus.Emit(l2tpevents.Namespace, l2tpevents.SessionDownEvent, &l2tpevents.SessionDownPayload{
-		TunnelID: 71, SessionID: 1, Cause: l2tpevents.TerminateCauseUserRequest,
+	if _, err := bus.Emit(subevents.Namespace, subevents.SessionDownEvent, &subevents.SessionDownPayload{
+		Session: subscriber.Session{AccessType: subscriber.AccessL2TP, ID: "l2tp-71-1", TunnelID: 71, SessionID: 1},
+		Cause:   l2tpevents.TerminateCauseUserRequest,
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -373,8 +378,9 @@ func TestRegisteredRadiusFailedCompensationKeepsAccounting(t *testing.T) {
 	verifyAuthConfig(t, ctx, remote, config, rpc.StatusOK)
 	applyAuthConfig(t, ctx, remote)
 	rollbackAuthConfig(t, ctx, remote)
-	if _, err := bus.Emit(l2tpevents.Namespace, l2tpevents.SessionDownEvent, &l2tpevents.SessionDownPayload{
-		TunnelID: 71, SessionID: 1, Cause: l2tpevents.TerminateCauseUserRequest,
+	if _, err := bus.Emit(subevents.Namespace, subevents.SessionDownEvent, &subevents.SessionDownPayload{
+		Session: subscriber.Session{AccessType: subscriber.AccessL2TP, ID: "l2tp-71-1", TunnelID: 71, SessionID: 1},
+		Cause:   l2tpevents.TerminateCauseUserRequest,
 	}); err != nil {
 		t.Fatal(err)
 	}

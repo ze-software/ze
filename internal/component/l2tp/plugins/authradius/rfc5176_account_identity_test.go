@@ -1,13 +1,12 @@
 package l2tpauthradius
 
 import (
-	"context"
 	"testing"
-	"time"
 
 	"github.com/ze-software/ze/internal/component/l2tp"
 	"github.com/ze-software/ze/internal/component/l2tp/subscriber"
 	"github.com/ze-software/ze/internal/component/radius"
+	"github.com/ze-software/ze/internal/core/subscriberid"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
@@ -21,8 +20,9 @@ func coaIncarnationFixture(t *testing.T) (string, []byte, *coaApplyBackend) {
 	if !found {
 		t.Fatal("fixture has no live subscriber")
 	}
-	session.AcctSessionID = "10-20-new"
-	subscriber.DefaultRegistry.Add(&session)
+	if !subscriber.DefaultRegistry.SetAcctSessionID(session.ID, "10-20-new") {
+		t.Fatal("fixture subscriber left the registry")
+	}
 	service := oneSessionService(t)
 	service.snap.Tunnels[0].Sessions[0].Birth = session.L2TPBirth
 	service.snap.Tunnels[0].Sessions[0].SubscriberID = session.ID
@@ -102,20 +102,16 @@ func TestCoALiveAccountingIdentityStillApplies(t *testing.T) {
 	}
 }
 
-// TestCoALiveAccountingOwnerIdentitySurvivesRegistryMiss uses the complete id
-// actually held by the accountant while the subscriber registry holds its own
-// different session identifier. Refusing every registry miss would lose this
-// normal RADIUS path along with the stale-id defect.
-// RFC requirement: RFC5176-3.3-1 positive -- the actual accountant's complete
-// issued id, User-Name and NAS-Port select a live L2TP session despite a different
-// registry identifier; signed CoA-ACK accompanies an installed 20M download rate.
-func TestCoALiveAccountingOwnerIdentitySurvivesRegistryMiss(t *testing.T) {
+// TestCoAIssuedAccountingIdentitySelectsL2TPSession records the complete id the
+// accountant issued on the session's registry entry, as acct.go does before the
+// Start, and names the session by it with User-Name and NAS-Port.
+// RFC requirement: RFC5176-3.3-1 positive -- the complete issued id the
+// registry entry holds, User-Name and NAS-Port select a live L2TP session;
+// signed CoA-ACK accompanies an installed 20M download rate.
+func TestCoAIssuedAccountingIdentitySelectsL2TPSession(t *testing.T) {
 	addr, secret, backend := coaIncarnationFixture(t)
-	seedCoAAccountingIdentity(t, &acctSession{
-		birth:    l2tp.LookupService().Snapshot().Tunnels[0].Sessions[0].Birth,
-		tunnelID: 10, sessionID: 20, username: "alice",
-		acctSessID: "10-20-radius-current",
-	})
+	seedCoAAccountingIdentity(t, l2tp.LookupService().Snapshot().Tunnels[0].Sessions[0].Birth,
+		10, 20, "alice", "10-20-radius-current")
 	response := sendAppliedCoA(t, addr, radius.CodeCoARequest, secret, []radius.Attr{
 		{Type: radius.AttrAcctSessionID, Value: radius.AttrString("10-20-radius-current")},
 		{Type: radius.AttrUserName, Value: radius.AttrString("alice")},
@@ -123,43 +119,77 @@ func TestCoALiveAccountingOwnerIdentitySurvivesRegistryMiss(t *testing.T) {
 		{Type: radius.AttrFilterID, Value: radius.AttrString("20mbit")},
 	})
 	if response.Code != radius.CodeCoAACK {
-		t.Fatalf("actual accounting owner identity response: got %d, want CoA-ACK", response.Code)
+		t.Fatalf("issued accounting identity response: got %d, want CoA-ACK", response.Code)
 	}
 	qos, err := backend.ListQdiscs("ppp-coa-apply")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if qos.Qdisc.RateBps != 20_000_000 {
-		t.Errorf("accounting owner ACK lacks the requested rate: %+v", qos.Qdisc)
+		t.Errorf("issued identity ACK lacks the requested rate: %+v", qos.Qdisc)
 	}
 }
 
-// seedCoAAccountingIdentity installs an explicit complete accounting fixture id
-// and restores the prior tuple at cleanup. It models the accountant's retained
-// issued value, rather than teaching production to derive an id from a tuple.
-func seedCoAAccountingIdentity(t *testing.T, accounting *acctSession) {
+// seedCoAAccountingIdentity records an explicit complete issued id for the L2TP
+// session birth names, as production does: the L2TP bridge holds a registry
+// entry for the session (made here when the fixture has none) and the
+// accountant records the id it issued on that entry through
+// Registry.SetAcctSessionID. The entry's ID is the session's subscriber ID, an
+// L2TP Birth's text, which the fixture snapshot rows carry as SubscriberID.
+// Cleanup restores the entry's previous id, or removes the entry it made. It
+// never teaches production to derive an id from a tuple.
+func seedCoAAccountingIdentity(t *testing.T, birth subscriberid.L2TPBirth, tunnelID, sessionID uint16, username, acctSessID string) {
 	t.Helper()
-	_, cancel := context.WithCancel(t.Context())
-	accounting.cancel = cancel
-	accounting.startTime = time.Now()
-	withoutAccountingTask(accounting)
-	key := sessionKey{birth: accounting.birth, tunnelID: accounting.tunnelID, sessionID: accounting.sessionID}
-	acctInstance.mu.Lock()
-	previous := acctInstance.sessions[key]
-	acctInstance.sessions[key] = accounting
-	acctInstance.mu.Unlock()
-	t.Cleanup(func() {
-		acctInstance.mu.Lock()
-		if acctInstance.sessions[key] == accounting {
-			if previous == nil {
-				delete(acctInstance.sessions, key)
-			} else {
-				acctInstance.sessions[key] = previous
-			}
+	if !birth.IsValid() {
+		t.Fatal("a seeded L2TP accounting identity needs the session's Birth")
+	}
+	registry := subscriber.DefaultRegistry
+	id := birth.String()
+	previous, held := registry.Get(id)
+	if !held {
+		registry.Add(&subscriber.Session{
+			ID: id, AccessType: subscriber.AccessL2TP, L2TPBirth: birth, State: subscriber.StateActive,
+			TunnelID: tunnelID, SessionID: sessionID, Username: username,
+		})
+	}
+	// The accountant issues each id once, so production never holds two live
+	// entries with one id. An earlier fixture's entry still holding it stands
+	// for a session whose accounting ended: clear it, or LookupByAcctSessionID
+	// answers either entry in map order. Each pass clears one entry, so the
+	// loop ends within the registry's size.
+	for {
+		holder, found := registry.LookupByAcctSessionID(acctSessID)
+		if !found {
+			break
 		}
-		acctInstance.mu.Unlock()
-		cancel()
+		registry.SetAcctSessionID(holder.ID, "")
+	}
+	if !registry.SetAcctSessionID(id, acctSessID) {
+		t.Fatalf("registry lost the entry of %s before its issued id was recorded", id)
+	}
+	t.Cleanup(func() {
+		if !held {
+			registry.Remove(id)
+			return
+		}
+		registry.SetAcctSessionID(id, previous.AcctSessionID)
 	})
+}
+
+// retireCoAServiceAccounting removes the registry entry of every session the
+// service holds, as the L2TP bridge does when a session ends. A fixture that
+// publishes one service after another inside one test MUST call it before the
+// next service is seeded: seedCoAAccountingIdentity's cleanup runs only when
+// the test ends, and two live entries holding one issued id make
+// Registry.LookupByAcctSessionID answer either, which production never
+// produces because the accountant issues each id once.
+func retireCoAServiceAccounting(service l2tp.Service) {
+	snapshot := service.Snapshot()
+	for i := range snapshot.Tunnels {
+		for j := range snapshot.Tunnels[i].Sessions {
+			subscriber.DefaultRegistry.Remove(snapshot.Tunnels[i].Sessions[j].SubscriberID)
+		}
+	}
 }
 
 // seedCoAServiceAccounting supplies the explicit complete ids used by the
@@ -176,12 +206,8 @@ func seedCoAServiceAccounting(t *testing.T) {
 		for j := range snapshot.Tunnels[i].Sessions {
 			session := &snapshot.Tunnels[i].Sessions[j]
 			var id textbuf.Buffer
-			seedCoAAccountingIdentity(t, &acctSession{
-				birth:    session.Birth,
-				tunnelID: snapshot.Tunnels[i].LocalTID, sessionID: session.LocalSID,
-				username:   session.Username,
-				acctSessID: id.Uint16(snapshot.Tunnels[i].LocalTID).Byte('-').Uint16(session.LocalSID).Str("-1").String(),
-			})
+			seedCoAAccountingIdentity(t, session.Birth, snapshot.Tunnels[i].LocalTID, session.LocalSID, session.Username,
+				id.Uint16(snapshot.Tunnels[i].LocalTID).Byte('-').Uint16(session.LocalSID).Str("-1").String())
 		}
 	}
 }

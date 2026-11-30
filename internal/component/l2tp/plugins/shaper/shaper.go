@@ -11,18 +11,21 @@ import (
 	"time"
 
 	"github.com/ze-software/ze/internal/component/l2tp"
-	l2tpevents "github.com/ze-software/ze/internal/component/l2tp/events"
 	"github.com/ze-software/ze/internal/component/l2tp/subscriber"
 	subevents "github.com/ze-software/ze/internal/component/l2tp/subscriber/events"
 	"github.com/ze-software/ze/internal/component/traffic"
+	"github.com/ze-software/ze/internal/core/report"
 	"github.com/ze-software/ze/pkg/ze"
 )
 
 var errNoTrafficBackendLoadedConfigureTraffic = errors.New("no traffic backend loaded; configure traffic-control or wait for it to start")
 
 type shaperPlugin struct {
-	cfgPtr      atomic.Pointer[shaperConfig]
-	sessions    sync.Map // sessionKey -> sessionState
+	cfgPtr atomic.Pointer[shaperConfig]
+	// sessions maps a canonical subscriber ID to its sessionState. The ID is
+	// the one key both transports always carry: the L2TP tunnel and session
+	// labels are reused, and a PPPoE session has none.
+	sessions    sync.Map
 	mutationMu  sync.Mutex
 	confirmed   map[string]traffic.InterfaceQoS
 	ratePending rateChange
@@ -34,13 +37,14 @@ type shaperPlugin struct {
 	unsub func()
 }
 
-type sessionKey struct {
-	tunnelID  uint16
-	sessionID uint16
-}
-
+// sessionState is one shaped subscriber session. The access type and the
+// L2TP tunnel and session labels are display values for `show l2tp shaper`;
+// they never select a session.
 type sessionState struct {
 	iface        string
+	accessType   subscriber.AccessType
+	tunnelID     uint16
+	sessionID    uint16
 	downloadRate uint64
 	uploadRate   uint64
 	appliedAt    time.Time
@@ -51,6 +55,9 @@ var shaperInstance = &shaperPlugin{}
 // defaultClassName is the default traffic class for an HTB-shaped session.
 const defaultClassName = "default"
 
+// setEventBus subscribes the shaper to the subscriber namespace alone. Both
+// transports publish it (the L2TP bridge re-emits its session events there),
+// so one session table serves L2TP and PPPoE.
 func (s *shaperPlugin) setEventBus(eb ze.EventBus) {
 	s.busMu.Lock()
 	defer s.busMu.Unlock()
@@ -59,61 +66,36 @@ func (s *shaperPlugin) setEventBus(eb ze.EventBus) {
 	}
 	s.bus = eb
 
-	unsubUp := l2tpevents.SessionUp.Subscribe(eb, s.onSessionUp)
-	unsubDown := l2tpevents.SessionDown.Subscribe(eb, s.onSessionDown)
-	unsubRate := l2tpevents.SessionRateChange.Subscribe(eb, s.onSessionRateChange)
-	unsubSubscriberDown := subevents.SessionDown.Subscribe(eb, s.onSubscriberSessionDown)
+	unsubUp := subevents.SessionUp.Subscribe(eb, s.onSessionUp)
+	unsubDown := subevents.SessionDown.Subscribe(eb, s.onSessionDown)
+	unsubRate := subevents.SessionRateChange.Subscribe(eb, s.onSessionRateChange)
 	s.unsub = func() {
 		unsubUp()
 		unsubDown()
 		unsubRate()
-		unsubSubscriberDown()
 	}
 }
 
-// onSubscriberSessionDown releases the confirmed state PPPoE session-up stored.
-// A late transaction must never re-create shaping after that lifetime ended.
-func (s *shaperPlugin) onSubscriberSessionDown(payload *subevents.SessionDownPayload) {
-	s.mutationMu.Lock()
-	defer s.mutationMu.Unlock()
-	delete(s.confirmed, payload.Session.PppInterface)
-	s.invalidateRateInterface(payload.Session.PppInterface)
-}
-
-// handleSubscriberSessionUp is the subscriber.ShaperHandler registered at init.
-// Called by PPPoE on SessionUp. A PPPoE subscriber terminates on a pppN exactly
-// as an L2TP one does, so it gets the same pair of mechanisms: the qdisc for the
-// download direction and the ingress policer for the upload direction.
-//
-// The arguments are the rates the RADIUS Filter-Id authorized for this
-// subscriber (subscriber.Session DownloadRate and UploadRate). A zero means
-// RADIUS named no rate for that direction, so the configured default applies
-// to that direction only.
-func (s *shaperPlugin) handleSubscriberSessionUp(iface string, downloadRate, uploadRate uint64) {
-	s.mutationMu.Lock()
-	defer s.mutationMu.Unlock()
-	cfg := s.cfgPtr.Load()
-	if cfg == nil {
+// onSessionUp shapes a subscriber session of either transport. A subscriber
+// terminates on a pppN in both, so both get the same pair of mechanisms: the
+// qdisc for the download direction and the ingress policer for the upload
+// direction.
+func (s *shaperPlugin) onSessionUp(payload *subevents.SessionUpPayload) {
+	sess := &payload.Session
+	if err := subscriber.RequireID(logger(), sess.ID); err != nil {
 		return
 	}
-	if downloadRate == 0 {
-		downloadRate = cfg.DefaultRate
-	}
-	if uploadRate == 0 {
-		uploadRate = cfg.uploadRateOrDefault()
-	}
-	s.invalidateRateInterface(iface)
-	if err := s.applyTC(iface, cfg.QdiscType, downloadRate, uploadRate); err != nil {
-		logger().Warn("l2tp-shaper: failed to apply TC on subscriber session-up",
-			"interface", iface, "error", err)
-		return
-	}
-	logger().Info("l2tp-shaper: applied shaping (subscriber)",
-		"interface", iface, "download-bps", downloadRate, "upload-bps", uploadRate)
-}
-
-func (s *shaperPlugin) onSessionUp(payload *l2tpevents.SessionUpPayload) {
-	if err := subscriber.RequireID(logger(), payload.SubscriberID); err != nil {
+	if sess.PppInterface == "" {
+		// Both transports fill PppInterface from the PPP unit they created
+		// (l2tp subscriberBridge.onSessionUp, pppoe onSessionUp), so an empty
+		// one is a producer defect: report it as one rather than as a config
+		// problem the operator could fix.
+		const problem = "A subscriber session came up with no PPP interface"
+		const why = "the shaper has no interface to apply the rate to, so the session is not shaped"
+		const fix = "ze show errors"
+		logger().Warn("l2tp-shaper: "+problem+"; "+why,
+			"code", report.CodeInternalDefect, "subscriber", sess.ID, "fix", fix)
+		report.RaiseErrorFix(Name, report.CodeInternalDefect, sess.ID, problem+": "+why, fix)
 		return
 	}
 	s.mutationMu.Lock()
@@ -123,73 +105,79 @@ func (s *shaperPlugin) onSessionUp(payload *l2tpevents.SessionUpPayload) {
 		return
 	}
 
-	key := sessionKey{tunnelID: payload.TunnelID, sessionID: payload.SessionID}
 	state := sessionState{
-		iface:        payload.Interface,
+		iface:        sess.PppInterface,
+		accessType:   sess.AccessType,
+		tunnelID:     sess.TunnelID,
+		sessionID:    sess.SessionID,
 		downloadRate: cfg.DefaultRate,
 		uploadRate:   cfg.uploadRateOrDefault(),
 		appliedAt:    time.Now(),
 	}
-	s.invalidateRateInterface(payload.Interface)
+	s.invalidateRateInterface(sess.PppInterface)
 
 	// RFC 2865 Section 5.11: Filter-Id from RADIUS overrides default rate.
-	if meta := l2tp.LoadSessionMetadata(payload.SubscriberID); meta != nil && meta.FilterID != "" {
+	// Both transports store the Access-Accept profile under the canonical ID.
+	if meta := l2tp.LoadSessionMetadata(sess.ID); meta != nil && meta.FilterID != "" {
 		if down, up, ok := traffic.ParseFilterIDRate(meta.FilterID); ok {
 			state.downloadRate = down
 			state.uploadRate = up
 			logger().Info("l2tp-shaper: using RADIUS Filter-Id rate",
-				"tunnel", payload.TunnelID, "session", payload.SessionID,
-				"filter-id", meta.FilterID, "download-bps", down, "upload-bps", up)
+				"subscriber", sess.ID, "filter-id", meta.FilterID, "download-bps", down, "upload-bps", up)
 		} else {
 			logger().Debug("l2tp-shaper: Filter-Id present but not a rate; using default",
-				"tunnel", payload.TunnelID, "session", payload.SessionID,
-				"filter-id", meta.FilterID)
+				"subscriber", sess.ID, "filter-id", meta.FilterID)
 		}
 	}
 
-	if err := s.applyTC(payload.Interface, cfg.QdiscType, state.downloadRate, state.uploadRate); err != nil {
+	if err := s.applyTC(sess.PppInterface, cfg.QdiscType, state.downloadRate, state.uploadRate); err != nil {
 		logger().Warn("l2tp-shaper: failed to apply TC on session-up",
-			"interface", payload.Interface, "error", err)
+			"subscriber", sess.ID, "interface", sess.PppInterface, "error", err)
 		return
 	}
 
-	s.sessions.Store(key, state)
+	s.sessions.Store(sess.ID, state)
 	logger().Info("l2tp-shaper: applied shaping",
-		"interface", payload.Interface,
-		"tunnel", payload.TunnelID, "session", payload.SessionID,
+		"subscriber", sess.ID, "interface", sess.PppInterface,
 		"download-bps", state.downloadRate, "upload-bps", state.uploadRate)
 }
 
-func (s *shaperPlugin) onSessionDown(payload *l2tpevents.SessionDownPayload) {
-	s.mutationMu.Lock()
-	defer s.mutationMu.Unlock()
-	key := sessionKey{tunnelID: payload.TunnelID, sessionID: payload.SessionID}
-	val, loaded := s.sessions.LoadAndDelete(key)
-	if !loaded {
+// onSessionDown restores the interface's original queueing state and forgets
+// the session. A late transaction must never re-create shaping after that
+// lifetime ended, so the interface's confirmed state and tokens go with it.
+func (s *shaperPlugin) onSessionDown(payload *subevents.SessionDownPayload) {
+	id := payload.Session.ID
+	if err := subscriber.RequireID(logger(), id); err != nil {
 		return
 	}
-	if state, ok := val.(sessionState); ok {
-		delete(s.confirmed, state.iface)
-		s.invalidateRateInterface(state.iface)
-		if restorer, ok := traffic.GetBackend().(traffic.OriginalStateRestorer); ok {
-			if err := restorer.RestoreOriginal(context.Background(), state.iface); err != nil {
-				logger().Warn("l2tp-shaper: failed to restore original TC on session-down",
-					"interface", state.iface, "error", err)
-			}
-		}
-	}
-	logger().Debug("l2tp-shaper: session removed from state",
-		"tunnel", payload.TunnelID, "session", payload.SessionID)
-}
-
-func (s *shaperPlugin) onSessionRateChange(payload *l2tpevents.SessionRateChangePayload) {
 	s.mutationMu.Lock()
 	defer s.mutationMu.Unlock()
-	key := sessionKey{tunnelID: payload.TunnelID, sessionID: payload.SessionID}
-	val, ok := s.sessions.Load(key)
+	val, loaded := s.sessions.LoadAndDelete(id)
+	if !loaded {
+		logger().Debug("l2tp-shaper: session-down for a session the shaper did not shape", "subscriber", id)
+		return
+	}
+	state, ok := val.(sessionState)
 	if !ok {
-		logger().Warn("l2tp-shaper: rate-change for unknown session",
-			"tunnel", payload.TunnelID, "session", payload.SessionID)
+		return
+	}
+	delete(s.confirmed, state.iface)
+	s.invalidateRateInterface(state.iface)
+	if restorer, ok := traffic.GetBackend().(traffic.OriginalStateRestorer); ok {
+		if err := restorer.RestoreOriginal(context.Background(), state.iface); err != nil {
+			logger().Warn("l2tp-shaper: failed to restore original TC on session-down",
+				"subscriber", id, "interface", state.iface, "error", err)
+		}
+	}
+	logger().Debug("l2tp-shaper: session removed from state", "subscriber", id, "interface", state.iface)
+}
+
+func (s *shaperPlugin) onSessionRateChange(payload *subevents.SessionRateChangePayload) {
+	s.mutationMu.Lock()
+	defer s.mutationMu.Unlock()
+	val, ok := s.sessions.Load(payload.SessionID)
+	if !ok {
+		logger().Warn("l2tp-shaper: rate-change for unknown session", "subscriber", payload.SessionID)
 		return
 	}
 	state, ok2 := val.(sessionState)
@@ -220,18 +208,17 @@ func (s *shaperPlugin) onSessionRateChange(payload *l2tpevents.SessionRateChange
 
 	if err := s.applyTC(state.iface, qdiscType, payload.DownloadRate, uploadRate); err != nil {
 		logger().Warn("l2tp-shaper: failed to update TC on rate-change",
-			"interface", state.iface, "error", err)
+			"subscriber", payload.SessionID, "interface", state.iface, "error", err)
 		return
 	}
 
 	state.downloadRate = payload.DownloadRate
 	state.uploadRate = uploadRate
 	state.appliedAt = time.Now()
-	s.sessions.Store(key, state)
+	s.sessions.Store(payload.SessionID, state)
 
 	logger().Info("l2tp-shaper: updated shaping",
-		"interface", state.iface,
-		"tunnel", payload.TunnelID, "session", payload.SessionID,
+		"subscriber", payload.SessionID, "interface", state.iface,
 		"download-bps", payload.DownloadRate, "upload-bps", uploadRate)
 }
 
@@ -310,10 +297,15 @@ func (s *shaperPlugin) rememberQoS(qos traffic.InterfaceQoS) {
 	s.confirmed[qos.Interface] = qos
 }
 
+// showSessions answers `show l2tp shaper`: one row per shaped subscriber
+// session of either transport. The tunnel and session labels appear for an
+// L2TP session only.
 func (s *shaperPlugin) showSessions() any {
 	type entry struct {
-		TunnelID     uint16 `json:"tunnel-id"`
-		SessionID    uint16 `json:"session-id"`
+		SubscriberID string `json:"subscriber-id"`
+		AccessType   string `json:"access-type"`
+		TunnelID     uint16 `json:"tunnel-id,omitempty"`
+		SessionID    uint16 `json:"session-id,omitempty"`
 		Interface    string `json:"interface"`
 		DownloadRate uint64 `json:"download-rate-bps"`
 		UploadRate   uint64 `json:"upload-rate-bps"`
@@ -322,7 +314,7 @@ func (s *shaperPlugin) showSessions() any {
 
 	var entries []entry
 	s.sessions.Range(func(key, val any) bool {
-		k, ok := key.(sessionKey)
+		id, ok := key.(string)
 		if !ok {
 			return true
 		}
@@ -331,8 +323,10 @@ func (s *shaperPlugin) showSessions() any {
 			return true
 		}
 		entries = append(entries, entry{
-			TunnelID:     k.tunnelID,
-			SessionID:    k.sessionID,
+			SubscriberID: id,
+			AccessType:   string(st.accessType),
+			TunnelID:     st.tunnelID,
+			SessionID:    st.sessionID,
 			Interface:    st.iface,
 			DownloadRate: st.downloadRate,
 			UploadRate:   st.uploadRate,

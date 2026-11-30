@@ -23,12 +23,12 @@ func TestCoSFailedChangeKeepsInstalledProfile(t *testing.T) {
 	key := fixtureCoSKey(41, 42)
 	storeMetadataForTest(41, 42, "residential")
 	t.Cleanup(func() { clearMetadataForTest(41, 42) })
-	emitSessionUp(t, bus, &l2tpevents.SessionUpPayload{TunnelID: 41, SessionID: 42, AccessInterface: "eth0.42"})
+	emitSessionUp(t, bus, l2tpCoSUp(l2tpevents.SessionUpPayload{TunnelID: 41, SessionID: 42, AccessInterface: "eth0.42"}))
 	t.Cleanup(func() { sessionStore.Delete(key) })
 	backend.err = errors.New("backend refused map")
-	emitCoSChange(t, bus, &l2tpevents.SessionCoSChangePayload{
+	emitCoSChange(t, bus, l2tpCoSChange(cosChangeFixture{
 		TunnelID: 41, SessionID: 42, AccessInterface: "eth0.42", ProfileName: "business",
-	})
+	}))
 	value, loaded := sessionStore.Load(key)
 	if !loaded {
 		t.Fatal("failed apply lost installed session profile")
@@ -163,7 +163,7 @@ func TestCoSCommittedTokenCanCompensate(t *testing.T) {
 	backend.egress = map[uint32]uint32{0: 0}
 	storeMetadataForTest(41, 42, "previous")
 	t.Cleanup(func() { clearMetadataForTest(41, 42) })
-	h.onSessionUp(&l2tpevents.SessionUpPayload{Birth: fixtureCoSKey(41, 42).birth, SubscriberID: fixtureCoSID(41, 42), TunnelID: 41, SessionID: 42, AccessInterface: "eth0.42"})
+	h.onSessionUp(l2tpCoSUp(l2tpevents.SessionUpPayload{Birth: fixtureCoSBirth(41, 42), SubscriberID: fixtureCoSID(41, 42), TunnelID: 41, SessionID: 42, AccessInterface: "eth0.42"}))
 	token, err := cosTransaction(t, "prepare", "")
 	if err != nil {
 		t.Fatal(err)
@@ -202,7 +202,7 @@ func TestCoSOwnerNotificationDoesNotWriteAgain(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	h.onCoSChange(&l2tpevents.SessionCoSChangePayload{Birth: fixtureCoSKey(41, 42).birth, SubscriberID: fixtureCoSID(41, 42), TunnelID: 41, SessionID: 42, AccessInterface: "eth0.42", ProfileName: "business"})
+	h.onCoSChange(l2tpCoSChange(cosChangeFixture{Birth: fixtureCoSBirth(41, 42), SubscriberID: fixtureCoSID(41, 42), TunnelID: 41, SessionID: 42, AccessInterface: "eth0.42", ProfileName: "business"}))
 	if backend.writes != 1 {
 		t.Fatalf("notification caused %d writes, want one total", backend.writes)
 	}
@@ -228,8 +228,8 @@ func TestCoSOwnerReceiptDoesNotHideProfileReload(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			notification := &l2tpevents.SessionCoSChangePayload{Birth: fixtureCoSKey(41, 42).birth, SubscriberID: fixtureCoSID(41, 42), TunnelID: 41, SessionID: 42,
-				AccessInterface: "eth0.42", ProfileName: "business"}
+			notification := l2tpCoSChange(cosChangeFixture{Birth: fixtureCoSBirth(41, 42), SubscriberID: fixtureCoSID(41, 42), TunnelID: 41, SessionID: 42,
+				AccessInterface: "eth0.42", ProfileName: "business"})
 			if firstDelivered {
 				h.onCoSChange(notification)
 			}
@@ -364,7 +364,7 @@ func TestCoSSessionDownInvalidatesTransaction(t *testing.T) {
 	if _, err := cosTransaction(t, "apply", token); err != nil {
 		t.Fatal(err)
 	}
-	h.onSessionDown(&l2tpevents.SessionDownPayload{Birth: fixtureCoSKey(41, 42).birth, SubscriberID: fixtureCoSID(41, 42), TunnelID: 41, SessionID: 42})
+	h.onSessionDown(l2tpCoSDown(l2tpevents.SessionDownPayload{Birth: fixtureCoSBirth(41, 42), SubscriberID: fixtureCoSID(41, 42), TunnelID: 41, SessionID: 42}))
 	if _, err := cosTransaction(t, "apply", token); err == nil {
 		t.Fatal("departed session's token remained usable")
 	}

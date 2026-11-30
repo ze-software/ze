@@ -19,13 +19,15 @@ import (
 	"context"
 	"encoding/binary"
 	"net"
+	"net/netip"
 	"strconv"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
-	"github.com/ze-software/ze/internal/component/l2tp/events"
+	"github.com/ze-software/ze/internal/component/l2tp/subscriber"
+	subevents "github.com/ze-software/ze/internal/component/l2tp/subscriber/events"
 	"github.com/ze-software/ze/internal/component/radius"
 )
 
@@ -173,14 +175,14 @@ func TestRFC2866AcctFailureKeepsSession(t *testing.T) {
 		endpoint:   acct.endpoint,
 	}
 	acct.mu.Lock()
-	acct.sessions[sessionKey{tunnelID: 1, sessionID: 2}] = sess
+	acct.sessions["l2tp-1-2"] = sess
 	acct.mu.Unlock()
 
 	// Synchronous Accounting-Start that fails against the silent server.
 	acct.sendAcctStart(sess)
 
 	acct.mu.Lock()
-	_, stillTracked := acct.sessions[sessionKey{tunnelID: 1, sessionID: 2}]
+	_, stillTracked := acct.sessions["l2tp-1-2"]
 	acct.mu.Unlock()
 	if !stillTracked {
 		t.Fatal("accounting Start failure tore down the tracked session")
@@ -210,13 +212,15 @@ func TestRFC2866SessionTeardownIndependentOfAccounting(t *testing.T) {
 	}
 	ctx := startAccountingTask(t, acct, sess)
 	acct.mu.Lock()
-	acct.sessions[sessionKey{tunnelID: 3, sessionID: 4}] = sess
+	acct.sessions["l2tp-3-4"] = sess
 	acct.mu.Unlock()
 
-	acct.onSessionDown(&events.SessionDownPayload{TunnelID: 3, SessionID: 4})
+	acct.onSessionDown(&subevents.SessionDownPayload{Session: subscriber.Session{
+		ID: "l2tp-3-4", AccessType: subscriber.AccessL2TP, TunnelID: 3, SessionID: 4,
+	}})
 
 	acct.mu.Lock()
-	_, stillTracked := acct.sessions[sessionKey{tunnelID: 3, sessionID: 4}]
+	_, stillTracked := acct.sessions["l2tp-3-4"]
 	acct.mu.Unlock()
 	if stillTracked {
 		t.Fatal("session-down did not remove the session")
@@ -247,15 +251,6 @@ func startAccountingTask(t *testing.T, acct *radiusAcct, sess *acctSession) cont
 	sess.finished = make(chan struct{})
 	go acct.runAccounting(ctx, sess, time.Hour)
 	return ctx
-}
-
-// withoutAccountingTask readies a hand-built record that no accounting task
-// sends for, such as an issued Acct-Session-Id a CoA test seeds: ending it
-// sends nothing, and retirement finds no task to wait for.
-func withoutAccountingTask(sess *acctSession) {
-	sess.ended = make(chan struct{})
-	sess.finished = make(chan struct{})
-	close(sess.finished)
 }
 
 // capturedAccountant answers an accountant whose client sends to a capture
@@ -295,9 +290,12 @@ func capturedAccountant(t *testing.T) (*radiusAcct, *acctCapture) {
 // acct and answers the Acct-Session-Id its Accounting-Start carried.
 func startedSessionID(t *testing.T, acct *radiusAcct, capture *acctCapture) string {
 	t.Helper()
-	acct.onSessionIPAssigned(&events.SessionIPAssignedPayload{
-		SubscriberID: "l2tp-1-2",
-		TunnelID:     1, SessionID: 2, Username: "alice", PeerAddr: "10.0.0.1",
+	acct.onSessionIPAssigned(&subevents.SessionIPAssignedPayload{
+		Session: subscriber.Session{
+			ID: "l2tp-1-2", AccessType: subscriber.AccessL2TP,
+			TunnelID: 1, SessionID: 2, Username: "alice",
+		},
+		Address: netip.MustParseAddr("10.0.0.1"),
 	})
 	start := capture.waitN(t, 1)[0]
 	if start.statusType != radius.AcctStatusStart {
@@ -456,13 +454,13 @@ func TestRFC2866AcctSessionIDKeepsTunnelSessionPrefix(t *testing.T) {
 		t.Errorf("Acct-Session-Id %q does not begin with the tunnel-session prefix %q", startID, "1-2-")
 	}
 	acct.mu.Lock()
-	sess := acct.sessions[sessionKey{tunnelID: 1, sessionID: 2}]
+	sess := acct.sessions["l2tp-1-2"]
 	acct.mu.Unlock()
 	if sess == nil {
 		t.Fatal("the started session is not tracked")
 	}
 	interim := string(acct.buildAcctPacket(sess, "lns1", nil, radius.AcctStatusInterimUpdate, 30).FindAttr(radius.AttrAcctSessionID))
-	acct.onSessionDown(&events.SessionDownPayload{TunnelID: 1, SessionID: 2})
+	acct.onSessionDown(&subevents.SessionDownPayload{Session: sess.subscriber})
 	records := capture.waitN(t, 1) // one more after the Start
 	stop := records[len(records)-1]
 	if stop.statusType != radius.AcctStatusStop {
@@ -476,10 +474,7 @@ func TestRFC2866AcctSessionIDKeepsTunnelSessionPrefix(t *testing.T) {
 	fake := oneSessionService(t)
 	addr := coaTestListener(t, secret, nil, fake)
 	id := newRADIUSAcct().genSessionID(10, 20)
-	seedCoAAccountingIdentity(t, &acctSession{
-		birth:    fake.snap.Tunnels[0].Sessions[0].Birth,
-		tunnelID: 10, sessionID: 20, username: "alice", acctSessID: id,
-	})
+	seedCoAAccountingIdentity(t, fake.snap.Tunnels[0].Sessions[0].Birth, 10, 20, "alice", id)
 	resp := sendRawCoAPacket(t, addr, buildCoAPacket(t, radius.CodeDisconnectRequest, secret,
 		[]radius.Attr{{Type: radius.AttrAcctSessionID, Value: radius.AttrString(id)}}, time.Now()))
 	if resp.Code != radius.CodeDisconnectACK {

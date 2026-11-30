@@ -58,11 +58,11 @@
     "rid": "RFC5176-2.3-6",
     "polarity": "negative",
     "unit": "internal/component/l2tp/plugins/authradius/rfc5176_coa_values_test.go::TestRFC5176RequestWhoseEveryValueIsSupportedIsACKed",
-    "unit-sha": "d30b0b686cff4c11",
-    "claim-sha": "083a393b1258d022",
+    "unit-sha": "985eea11c93629ce",
+    "claim-sha": "a09c8d4ba83a8da7",
     "route": "revert",
     "producer": "internal/component/l2tp/plugins/authradius/coa.go::applySubscriberCoA",
-    "producer-sha": "c71fff29b1e6a62d",
+    "producer-sha": "c3fe628f98bae319",
     "break": "body of applySubscriberCoA replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
   },
   {

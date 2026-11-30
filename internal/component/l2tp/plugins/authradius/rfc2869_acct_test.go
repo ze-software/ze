@@ -4,12 +4,15 @@ import (
 	"encoding/binary"
 	"errors"
 	"net"
+	"net/netip"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/ze-software/ze/internal/component/l2tp"
 	"github.com/ze-software/ze/internal/component/l2tp/events"
+	"github.com/ze-software/ze/internal/component/l2tp/subscriber"
+	subevents "github.com/ze-software/ze/internal/component/l2tp/subscriber/events"
 	"github.com/ze-software/ze/internal/component/radius"
 )
 
@@ -28,6 +31,9 @@ type capturedAcct struct {
 	peerAddr         string
 	nasPortID        string
 	numericAttrs     map[uint8][]byte
+	// class holds each Class attribute (RFC 2865 Section 5.25) the record
+	// carried, as octets, in packet order.
+	class [][]byte
 }
 
 func newAcctCapture() *acctCapture {
@@ -43,6 +49,8 @@ func (c *acctCapture) add(pkt *radius.Packet) {
 			radius.AttrAcctInputGigawords, radius.AttrAcctOutputGigawords,
 			radius.AttrAcctSessionTime:
 			cap.numericAttrs[attr.Type] = append([]byte(nil), attr.Value...)
+		case radius.AttrClass:
+			cap.class = append(cap.class, append([]byte(nil), attr.Value...))
 		}
 	}
 	if v := pkt.FindAttr(radius.AttrAcctStatusType); len(v) == 4 {
@@ -148,12 +156,12 @@ func TestRADIUSAcctStart(t *testing.T) {
 	acct := newRADIUSAcct()
 	acct.setClient(client, "test-nas", 300*time.Second, addr, nil, "")
 
-	acct.onSessionIPAssigned(&events.SessionIPAssignedPayload{
-		SubscriberID:     "l2tp-1-2",
-		TunnelID:         1,
-		SessionID:        2,
-		Username:         "alice",
-		PeerAddr:         "10.0.0.1",
+	acct.onSessionIPAssigned(&subevents.SessionIPAssignedPayload{
+		Session: subscriber.Session{
+			ID: "l2tp-1-2", AccessType: subscriber.AccessL2TP,
+			TunnelID: 1, SessionID: 2, Username: "alice",
+		},
+		Address:          netip.MustParseAddr("10.0.0.1"),
 		CallingStationID: "+441234567890",
 	})
 
@@ -190,20 +198,17 @@ func TestRADIUSAcctStop(t *testing.T) {
 	acct := newRADIUSAcct()
 	acct.setClient(client, "test-nas", 300*time.Second, addr, nil, "")
 
-	acct.onSessionIPAssigned(&events.SessionIPAssignedPayload{
-		SubscriberID: "l2tp-1-3",
-		TunnelID:     1,
-		SessionID:    3,
-		Username:     "bob",
-		PeerAddr:     "10.0.0.2",
+	session := subscriber.Session{
+		ID: "l2tp-1-3", AccessType: subscriber.AccessL2TP,
+		TunnelID: 1, SessionID: 3, Username: "bob",
+	}
+	acct.onSessionIPAssigned(&subevents.SessionIPAssignedPayload{
+		Session: session, Address: netip.MustParseAddr("10.0.0.2"),
 	})
 
 	capture.waitN(t, 1) // wait for start
 
-	acct.onSessionDown(&events.SessionDownPayload{
-		TunnelID:  1,
-		SessionID: 3,
-	})
+	acct.onSessionDown(&subevents.SessionDownPayload{Session: session})
 
 	packets := capture.waitN(t, 1) // wait for stop (1 more after start)
 	last := packets[len(packets)-1]
@@ -231,12 +236,12 @@ func TestRADIUSAcctInterim(t *testing.T) {
 	acct := newRADIUSAcct()
 	acct.setClient(client, "test-nas", 200*time.Millisecond, addr, nil, "") // short interval for testing
 
-	acct.onSessionIPAssigned(&events.SessionIPAssignedPayload{
-		SubscriberID: "l2tp-1-4",
-		TunnelID:     1,
-		SessionID:    4,
-		Username:     "charlie",
-		PeerAddr:     "10.0.0.3",
+	acct.onSessionIPAssigned(&subevents.SessionIPAssignedPayload{
+		Session: subscriber.Session{
+			ID: "l2tp-1-4", AccessType: subscriber.AccessL2TP,
+			TunnelID: 1, SessionID: 4, Username: "charlie",
+		},
+		Address: netip.MustParseAddr("10.0.0.3"),
 	})
 
 	// Wait for start + at least 1 interim.
@@ -451,13 +456,12 @@ func TestAcctSessionPppInterface(t *testing.T) {
 	acct := newRADIUSAcct()
 	acct.setClient(client, "test-nas", 300*time.Second, addr, nil, "")
 
-	acct.onSessionIPAssigned(&events.SessionIPAssignedPayload{
-		SubscriberID:     "l2tp-1-10",
-		TunnelID:         1,
-		SessionID:        10,
-		Username:         "eve",
-		PeerAddr:         "10.0.0.5",
-		PppInterface:     "ppp42",
+	acct.onSessionIPAssigned(&subevents.SessionIPAssignedPayload{
+		Session: subscriber.Session{
+			ID: "l2tp-1-10", AccessType: subscriber.AccessL2TP,
+			TunnelID: 1, SessionID: 10, Username: "eve", PppInterface: "ppp42",
+		},
+		Address:          netip.MustParseAddr("10.0.0.5"),
 		NetworkLifetime:  network,
 		BaselineCounters: measuredSample(0, 0, 0, 0),
 	})
@@ -465,7 +469,7 @@ func TestAcctSessionPppInterface(t *testing.T) {
 	capture.waitN(t, 1) // wait for start
 
 	acct.mu.Lock()
-	sess, ok := acct.sessions[sessionKey{tunnelID: 1, sessionID: 10}]
+	sess, ok := acct.sessions["l2tp-1-10"]
 	acct.mu.Unlock()
 
 	if !ok {
@@ -650,7 +654,8 @@ func TestTerminateCausePerTeardownPath(t *testing.T) {
 }
 
 // TestAcctStopCarriesEventCause proves the cause crosses the boundary: what
-// the reactor put on (l2tp, session-down) is what the Stop record reports.
+// the transport put on (subscriber, session-down) is what the Stop record
+// reports.
 func TestAcctStopCarriesEventCause(t *testing.T) {
 	sharedKey := []byte("accttest")
 	capture := newAcctCapture()
@@ -669,15 +674,17 @@ func TestAcctStopCarriesEventCause(t *testing.T) {
 
 	acct := newRADIUSAcct()
 	acct.setClient(client, "test-nas", 300*time.Second, addr, nil, "")
-	acct.onSessionIPAssigned(&events.SessionIPAssignedPayload{
-		SubscriberID: "l2tp-42-7",
-		TunnelID:     42, SessionID: 7, Username: "grace", PeerAddr: "10.0.0.2",
+	session := subscriber.Session{
+		ID: "l2tp-42-7", AccessType: subscriber.AccessL2TP,
+		TunnelID: 42, SessionID: 7, Username: "grace",
+	}
+	acct.onSessionIPAssigned(&subevents.SessionIPAssignedPayload{
+		Session: session, Address: netip.MustParseAddr("10.0.0.2"),
 	})
 	capture.waitN(t, 1)
 
-	acct.onSessionDown(&events.SessionDownPayload{
-		TunnelID: 42, SessionID: 7, Username: "grace",
-		Cause: events.TerminateCauseSessionTimeout,
+	acct.onSessionDown(&subevents.SessionDownPayload{
+		Session: session, Cause: events.TerminateCauseSessionTimeout,
 	})
 	packets := capture.waitN(t, 1)
 

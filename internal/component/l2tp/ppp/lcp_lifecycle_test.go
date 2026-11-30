@@ -125,7 +125,9 @@ func TestPeriodicAuthenticationLCPInterruptions(t *testing.T) {
 					writeLifecyclePacket(t, peer, ProtoLCP, LCPConfigureAck, resent.Identifier, resent.Data)
 					fresh := readLifecyclePacket(t, peer, ProtoCHAP, CHAPCodeChallenge)
 					answerLifecycleChallenge(t, peer, auth, method, fresh, true)
-					awaitLifecycleUp(t, events)
+					// The session was established, so its reopen is reported
+					// as a parameter change, never a second session-up (AC-6).
+					renegotiationEventsUntil[EventSessionParamsChanged](t, events)
 				})
 			})
 		}

@@ -41,11 +41,23 @@ type networkCounterLifetime struct {
 	terminal       l2tpevents.TrafficSample
 	disconnectErr  error
 	providerDefect *taskguard.Panic
+	// ownerDetached records that an established session's LCP renegotiation
+	// disconnected the owner (resetRenegotiatedNetwork) and no Connect has
+	// run since, so finish MUST NOT disconnect it a second time. The
+	// session's nativeReleaseMu guards it: resetRenegotiatedNetwork MUST set
+	// it after its disconnect, and activateNetwork MUST clear it before its
+	// Connect.
+	ownerDetached bool
 }
 
 func (network *networkCounterLifetime) finish() l2tpevents.TrafficSample {
 	network.terminalOnce.Do(func() {
-		network.disconnectErr = disconnectCounterOwner(network.owner, network.description)
+		// A session that ends while its renegotiation keeps the owner
+		// detached carries no traffic, so its counters are already final and
+		// the epoch's one Disconnect has run.
+		if !network.ownerDetached {
+			network.disconnectErr = disconnectCounterOwner(network.owner, network.description)
+		}
 		if network.disconnectErr != nil {
 			network.terminal = l2tpevents.UnavailableTrafficCounters(network.disconnectErr)
 		} else {
@@ -199,6 +211,52 @@ func (session *pppSession) resetNetwork() error {
 	}
 	session.mu.Unlock()
 	return session.teardownNCPResources()
+}
+
+// resetRenegotiatedNetwork ends writers and forwarding for an established
+// session's LCP renegotiation (renegotiateNCP) without finishing the measured
+// epoch: the network lifetime carries on, so its receipt stays open and the
+// terminal sample taken at session-down covers the traffic on both sides of
+// the renegotiation. It disconnects the channel directly, as resetNetwork
+// does for an unmeasured network, and marks the network's owner detached, so
+// a session that ends before activateNetwork connects it again is not
+// disconnected twice. It permits no native I/O under metadata locks.
+func (session *pppSession) resetRenegotiatedNetwork() error {
+	session.nativeReleaseMu.Lock()
+	defer session.nativeReleaseMu.Unlock()
+	session.mu.Lock()
+	closed, connected := session.filesClosed, session.channelConnected
+	session.mu.Unlock()
+	if closed {
+		return ErrSessionNotFound
+	}
+	if err := session.stopIPv6Writers(); err != nil {
+		return err
+	}
+	if connected {
+		if err := disconnectCounterOwner(session.dataplane, taskguard.Context{Unit: "renegotiating PPP network"}); err != nil {
+			return err
+		}
+		session.mu.Lock()
+		session.channelConnected = false
+		session.unitDrainOwed = session.unitConnected != nil
+		session.mu.Unlock()
+		session.setNetworkOwnerDetached(true)
+	}
+	return session.teardownNCPResources()
+}
+
+// setNetworkOwnerDetached records on the current network lifetime whether an
+// established session's renegotiation holds its owner disconnected
+// (networkCounterLifetime.ownerDetached). A session with no measured network
+// has nothing to record. Caller holds nativeReleaseMu, never a metadata lock.
+func (session *pppSession) setNetworkOwnerDetached(detached bool) {
+	session.networkCounterMu.Lock()
+	network := session.networkCurrent
+	session.networkCounterMu.Unlock()
+	if network != nil {
+		network.ownerDetached = detached
+	}
 }
 
 // NetworkCounterReceipt is a readonly capability for one original network's

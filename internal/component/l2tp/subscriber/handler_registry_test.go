@@ -261,7 +261,7 @@ func clearAccessRegistriesForTest(t *testing.T) {
 }
 
 func captureSourceFor(access AccessType) CounterSource {
-	return func(session Session, network l2tpevents.NetworkLifetime) (CounterCapture, error) {
+	return func(session *Session, network l2tpevents.NetworkLifetime) (CounterCapture, error) {
 		return transportCapture{access: access, session: session.ID, network: network}, nil
 	}
 }
@@ -295,7 +295,7 @@ func TestCounterSourceKeyedByAccessType(t *testing.T) {
 		if !found {
 			t.Fatalf("%s: no counter source after registration", access)
 		}
-		captured, err := source(Session{ID: string(access) + "-session", AccessType: access}, network)
+		captured, err := source(&Session{ID: string(access) + "-session", AccessType: access}, network)
 		if err != nil {
 			t.Fatalf("%s: bind: %v", access, err)
 		}

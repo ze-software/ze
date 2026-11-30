@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"net/netip"
 	"os"
 	"os/exec"
 	"regexp"
@@ -16,11 +17,13 @@ import (
 	"github.com/ze-software/ze/internal/component/l2tp"
 	"github.com/ze-software/ze/internal/component/l2tp/events"
 	"github.com/ze-software/ze/internal/component/l2tp/ppp"
+	"github.com/ze-software/ze/internal/component/l2tp/subscriber"
+	subevents "github.com/ze-software/ze/internal/component/l2tp/subscriber/events"
 	"github.com/ze-software/ze/internal/component/radius"
 )
 
 // Backend registration and display baselines have no unregister API. Keep them
-// in a joined child, leaving the parent's backend and acctCaptureSession untouched.
+// in a joined child, leaving the parent's backend and counter source untouched.
 func isolatedAcctCounters(t *testing.T) bool {
 	t.Helper()
 	const key = "ZE_RADIUS_ACCT_COUNTER_TEST"
@@ -172,19 +175,21 @@ func newCounterAccounting(t *testing.T, interval time.Duration) (*radiusAcct, *a
 // Scan received records, not elapsed time. A timer tick racing a stats update
 // may legitimately carry the previous snapshot; a later matching Interim is
 // the barrier before Stop. The deadline also bounds a missing/wrong record.
+// match runs on a copy with c.mu released, so a predicate may read the
+// capture itself, as countStatus does by taking c.mu.
 func (c *acctCapture) waitForCounterRecord(t *testing.T, description string, match func(capturedAcct) bool) capturedAcct {
 	t.Helper()
 	deadline := time.NewTimer(5 * time.Second)
 	defer deadline.Stop()
 	for {
 		c.mu.Lock()
-		for _, packet := range c.packets {
+		received := append([]capturedAcct(nil), c.packets...)
+		c.mu.Unlock()
+		for _, packet := range received {
 			if match(packet) {
-				c.mu.Unlock()
 				return packet
 			}
 		}
-		c.mu.Unlock()
 		select {
 		case <-c.waitCh:
 		case <-deadline.C:
@@ -200,11 +205,11 @@ func (c *acctCapture) waitForCounterRecord(t *testing.T, description string, mat
 // from the original unit, as the producer does before forwarding starts.
 func counterLifetimeStart(t *testing.T, backend *acctCounterBackend, acct *radiusAcct, capture *acctCapture, username string) capturedAcct {
 	t.Helper()
-	acct.onSessionIPAssigned(&events.SessionIPAssignedPayload{
-		SubscriberID: "l2tp-2030-49",
-		TunnelID:     2030, SessionID: 49, Username: username,
-		PeerAddr: "198.51.100.42", PppInterface: "ppp4242",
-		NetworkLifetime: firstNetworkLifetime(t), BaselineCounters: backend.sample(),
+	acct.onSessionIPAssigned(&subevents.SessionIPAssignedPayload{
+		Session:          subscriber.Session{AccessType: subscriber.AccessL2TP, ID: "l2tp-2030-49", TunnelID: 2030, SessionID: 49, Username: username, PppInterface: "ppp4242"},
+		Address:          netip.MustParseAddr("198.51.100.42"),
+		NetworkLifetime:  firstNetworkLifetime(t),
+		BaselineCounters: backend.sample(),
 	})
 	start := capture.waitForCounterRecord(t, username+" Start", func(p capturedAcct) bool {
 		return p.statusType == radius.AcctStatusStart && p.username == username
@@ -220,8 +225,9 @@ func counterLifetimeStart(t *testing.T, backend *acctCounterBackend, acct *radiu
 func counterLifetimeStop(t *testing.T, backend *acctCounterBackend, acct *radiusAcct, capture *acctCapture, start capturedAcct) capturedAcct {
 	t.Helper()
 	backend.boundUnit(t).measure(backend.sample())
-	acct.onSessionDown(&events.SessionDownPayload{
-		TunnelID: 2030, SessionID: 49, Cause: events.TerminateCauseUserRequest,
+	acct.onSessionDown(&subevents.SessionDownPayload{
+		Session: subscriber.Session{AccessType: subscriber.AccessL2TP, ID: "l2tp-2030-49", TunnelID: 2030, SessionID: 49},
+		Cause:   events.TerminateCauseUserRequest,
 	})
 	stop := capture.waitForCounterRecord(t, start.username+" Stop", func(p capturedAcct) bool {
 		return p.statusType == radius.AcctStatusStop && p.sessionID == start.sessionID

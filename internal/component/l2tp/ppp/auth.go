@@ -36,6 +36,16 @@ func (s *pppSession) adjustAuthOnNakOrReject(pkt LCPPacket) {
 		s.configuredAuthMethod = AuthMethodNone
 		return
 	}
+	if s.sessionUpSent {
+		// An established session falls back to no other method: its
+		// renegotiated request names the admitted method under periodic
+		// re-authentication, and a peer that Naks it refuses that round,
+		// which authOptionRequired then ends; without re-authentication the
+		// request named none and a suggestion asks for an authentication Ze
+		// does not want.
+		s.configuredAuthMethod = AuthMethodNone
+		return
+	}
 	if s.lcpRejectedAuth {
 		return
 	}
@@ -172,12 +182,77 @@ func (s *pppSession) resetAuthNegotiation() {
 	s.authMethodsTried = 0
 	s.lcpRejectedAuth = false
 	s.configuredAuthMethod = s.initialAuthMethod
+	if s.sessionUpSent {
+		s.configuredAuthMethod = s.renegotiatedAuthMethod()
+	}
 	s.lastLCPRequestSent = false
 	s.lastLCPReplyReceived = false
 	s.localMRU = 0
 	s.lcpRejectedMRU = false
 	s.lcpRejectedMagic = false
 	s.lcpProxied = false
+}
+
+// reauthInForce reports whether the session runs periodic re-authentication:
+// a non-zero reauthInterval on a session admitted under CHAP-MD5 or
+// MS-CHAPv2, exactly when run arms its re-authentication ticker. PAP is
+// peer-initiated (RFC 1334), so Ze cannot start a fresh PAP exchange.
+func (s *pppSession) reauthInForce() bool {
+	if s.reauthInterval <= 0 {
+		return false
+	}
+	s.mu.Lock()
+	method := s.negotiatedAuthMethod
+	s.mu.Unlock()
+	if method == AuthMethodCHAPMD5 {
+		return true
+	}
+	return method == AuthMethodMSCHAPv2
+}
+
+// renegotiatedAuthMethod is the method an established session's renegotiated
+// Configure-Request names: the admitted method under periodic
+// re-authentication, otherwise none, so the renegotiated link has no
+// Authentication phase and the session keeps the Access-Accept it was
+// admitted under.
+//
+// RFC 1661 Section 3.5: "If an implementation desires that the peer
+// authenticate with some specific authentication protocol, then it MUST
+// request the use of that authentication protocol during Link Establishment
+// phase."
+// RFC 1334 Section 2: PAP "is done only upon initial link establishment."
+// RFC 1994 Section 2: CHAP "is done upon initial link establishment, and MAY
+// be repeated anytime after the link has been established."
+func (s *pppSession) renegotiatedAuthMethod() AuthMethod {
+	if !s.reauthInForce() {
+		return AuthMethodNone
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.negotiatedAuthMethod
+}
+
+// authOptionRequired reports whether Ze's Configure-Request MUST name an
+// Authentication-Protocol, so a peer's Nak or Reject of it ends the session
+// (refuseAuthMethod). Before establishment that is the configured policy;
+// an established session needs one only under periodic re-authentication,
+// whose renegotiated round the peer may not refuse.
+func (s *pppSession) authOptionRequired() bool {
+	if s.sessionUpSent {
+		return s.reauthInForce()
+	}
+	return s.authRequired
+}
+
+// authPhaseOwed reports whether afterLCPOpen runs an authentication round:
+// always before establishment, and on an established session's renegotiated
+// link only under periodic re-authentication, whose Configure-Request alone
+// named the Authentication-Protocol (renegotiatedAuthMethod).
+func (s *pppSession) authPhaseOwed() bool {
+	if !s.sessionUpSent {
+		return true
+	}
+	return s.reauthInForce()
 }
 
 // refuseAuthMethod preserves the normal Close/Restart/Terminate-Ack lifecycle.
@@ -328,7 +403,9 @@ func (s *pppSession) awaitAuthDecision(req EventAuthRequest, label string) (auth
 	// Both transports stage it: the session installs each IPv4 route through
 	// its own interface (framed_route.go) and lowers that interface's MTU to
 	// the Framed-MTU (framed_mtu.go), for L2TP as for PPPoE.
-	req.pending.profileAllowed = !s.ncpStarted && req.Method != AuthMethodNone
+	// A renegotiation round of an established session runs before its NCP
+	// phase (ncpStarted is clear) and is periodic all the same.
+	req.pending.profileAllowed = !s.ncpStarted && !s.sessionUpSent && req.Method != AuthMethodNone
 	s.authRequest = req.pending
 	defer func() {
 		req.pending.retire()
@@ -400,9 +477,22 @@ func (s *pppSession) awaitAuthDecision(req EventAuthRequest, label string) (auth
 }
 
 // acceptAuthDecision records the accepted request's identity and any original
-// route profile before the worker can negotiate a network assignment.
+// route profile before the worker can negotiate a network assignment. A
+// periodic or renegotiation round of an established session that the handler
+// accepted for another User-Name is refused, so its caller ends the session:
+// the accepted name never replaces the username the session's profile,
+// accounting record and routes belong to.
 func (s *pppSession) acceptAuthDecision(decision authResponseMsg, req EventAuthRequest) authResponseMsg {
 	if decision.accept {
+		if s.sessionUpSent && req.Username != s.authenticatedUsername {
+			s.reportReauthUsernameChanged(req.Username)
+			var tb textbuf.Buffer
+			decision.accept = false
+			decision.message = tb.Str("re-authentication accepted User-Name ").Str(req.Username).
+				Str(", not the session's ").Str(s.authenticatedUsername).
+				Str("; the subscriber reconnects to authenticate under the new name").String()
+			return decision
+		}
 		if req.pending.admission != nil {
 			if !req.pending.admission.accept() {
 				decision.accept = false

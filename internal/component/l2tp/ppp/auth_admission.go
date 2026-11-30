@@ -323,6 +323,11 @@ func (session *pppSession) authAdmissionEligible() bool {
 	if session.ncpStarted {
 		return false
 	}
+	// An established session's renegotiation round runs before its NCP phase
+	// and keeps the binding its first round assigned (renegotiateNCP).
+	if session.sessionUpSent {
+		return false
+	}
 	return true
 }
 

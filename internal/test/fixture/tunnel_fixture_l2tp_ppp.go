@@ -78,6 +78,28 @@ type tunnelAccountingPeer struct {
 	// acknowledges it and keeps its AVPs in cdn instead of failing.
 	cdnAwaited bool
 	cdn        map[uint16][]byte
+	// lcpRenegotiating makes this peer answer ze's LCP Configure-Requests:
+	// renegotiateLCP sets it when it restarts LCP on the live session. Until
+	// then ze's LCP Configure-Request and Configure-Ack are ignored, as every
+	// other mode of this peer has always ignored them on a proxy-LCP call.
+	lcpRenegotiating bool
+	// lcpRequestAcked records ze's Configure-Ack of this peer's LCP
+	// Configure-Request whose Identifier is lcpID.
+	lcpRequestAcked bool
+	// zeLCPRequests counts ze's LCP Configure-Requests this peer acked, and
+	// zeLCPAuthOption holds the Authentication-Protocol option Data of the
+	// last one: the Protocol octets and any Data after them. It is nil when
+	// that request named no Authentication-Protocol, and it is read only
+	// once zeLCPRequests says a request arrived.
+	zeLCPRequests   int
+	zeLCPAuthOption []byte
+	// lcpTerminateAwaited makes ze's LCP Terminate-Request an expected end of
+	// the call: the handler acknowledges it, counts it in lcpTerminates, and
+	// returns no error.
+	lcpTerminateAwaited bool
+	lcpTerminates       int
+	// chapChallenges counts the CHAP Challenges this peer answered.
+	chapChallenges int
 }
 
 // tunnelProxyCallLACSID is the Assigned Session ID the LAC gives the one call
@@ -191,7 +213,7 @@ func (state *tunnelAccountingPeer) connectProxyCall(localMRU, peerMRU uint16) {
 	if peerMRU != 0 {
 		peerOptions = append(peerOptions, 1, 4, byte(peerMRU>>8), byte(peerMRU))
 	}
-	peerOptions = append(peerOptions, 5, 6, 0x11, 0x22, 0x33, 0x44)
+	peerOptions = append(append(peerOptions, 5, 6), tunnelLACMagic[:]...)
 	// RFC 2661 Section 4.4.5 carries the LAC's Last-Sent LCP CONFREQ in AVP 27,
 	// and EvaluateProxyLCP (internal/component/l2tp/ppp/proxy.go) reads the
 	// authentication protocol from that AVP alone: the `l2tp auth-method` leaf
@@ -354,13 +376,21 @@ func (peer *tunnelAccountingPeer) handleAccountingPacket(packet []byte) error {
 	if protocol == 0xc021 {
 		switch code {
 		case 9:
-			peer.sendPPP(0xc021, tunnelPPPControl(10, identifier, []byte{0x11, 0x22, 0x33, 0x44}))
+			peer.sendPPP(0xc021, tunnelPPPControl(10, identifier, tunnelLACMagic[:]))
 		case 10:
 			peer.echoReplies++
 			peer.echoReplyID = identifier
 		case 5:
 			peer.sendPPP(0xc021, tunnelPPPControl(6, identifier, nil))
+			if peer.lcpTerminateAwaited {
+				peer.lcpTerminates++
+				return nil
+			}
 			return errors.New("ze terminated LCP")
+		case 1, 2, 3, 4:
+			if peer.lcpRenegotiating {
+				return peer.answerLCPConfigure(code, identifier, body)
+			}
 		}
 		return nil
 	}
@@ -469,8 +499,173 @@ func (peer *tunnelAccountingPeer) sendIPCPTerminateRequest(identifier byte) {
 // state, an Echo-Reply MUST be transmitted."
 func (peer *tunnelAccountingPeer) sendLCPEchoRequest() byte {
 	peer.lcpID++
-	peer.sendPPP(0xc021, tunnelPPPControl(9, peer.lcpID, []byte{0x11, 0x22, 0x33, 0x44}))
+	peer.sendPPP(0xc021, tunnelPPPControl(9, peer.lcpID, tunnelLACMagic[:]))
 	return peer.lcpID
+}
+
+// tunnelLACMagic is this peer's LCP Magic-Number: the proxy LCP AVPs announce
+// it, its Echo packets carry it, and its renegotiated Configure-Request asks
+// for it again, so ze's check of received Magic-Numbers holds on both sides of
+// a renegotiation.
+//
+// RFC 1661 Section 6.4: "All received Magic-Number fields MUST be equal to
+// either zero or the peer's unique Magic-Number, depending on whether or not
+// the peer negotiated a Magic-Number."
+var tunnelLACMagic = [4]byte{0x11, 0x22, 0x33, 0x44}
+
+// tunnelLCPRenegotiationMRU is the MRU this peer's renegotiated LCP
+// Configure-Request asks for: the one its proxy LCP AVPs announced when the
+// call opened through tunnelL2TPOpenProxySession(ctx, port, 1500, 1500), so
+// the renegotiation changes no LCP parameter and every difference ze shows
+// after it comes from the renegotiation alone.
+const tunnelLCPRenegotiationMRU = 1500
+
+// sendLCPConfigureRequest sends this peer's LCP Configure-Request on the live
+// session, MRU and Magic-Number, under a fresh Identifier.
+//
+// RFC 1661 Section 5.1, the Configure-Request packet:
+//
+//	 0                   1                   2                   3
+//	 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1
+//	+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+//	|   Code = 1    |  Identifier   |            Length             |  octets 0-3
+//	+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+//	| Type=1 MRU    | Length=4      |   Maximum-Receive-Unit        |  octets 4-7
+//	+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+//	| Type=5 Magic  | Length=6      |   Magic-Number ...                octets 8-13
+//	+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+//
+// RFC 1661 Section 5.1: "On transmission, the Identifier field MUST be
+// changed whenever the contents of the Options field changes, and whenever a
+// valid reply has been received for a previous request."
+func (peer *tunnelAccountingPeer) sendLCPConfigureRequest() {
+	peer.lcpID++
+	options := []byte{1, 4, byte(tunnelLCPRenegotiationMRU >> 8), byte(tunnelLCPRenegotiationMRU & 0xff), 5, 6}
+	options = append(options, tunnelLACMagic[:]...)
+	peer.sendPPP(0xc021, tunnelPPPControl(1, peer.lcpID, options))
+}
+
+// answerLCPConfigure plays this peer's half of an LCP renegotiation: it acks
+// every Configure-Request of ze's with its own Options, recording the
+// Authentication-Protocol that request named, and records ze's Ack of its own
+// request. A Configure-Nak or Configure-Reject of its request is the failure,
+// because the request repeats what ze already agreed to when the call opened.
+//
+// RFC 1661 Section 5.2: "If every Configuration Option received in a
+// Configure-Request is recognizable and all values are acceptable, then the
+// implementation MUST transmit a Configure-Ack. The acknowledged Configuration
+// Options MUST NOT be reordered or modified in any way."
+func (peer *tunnelAccountingPeer) answerLCPConfigure(code, identifier byte, options []byte) error {
+	switch code {
+	case 1:
+		peer.sendPPP(0xc021, tunnelPPPControl(2, identifier, options))
+		peer.zeLCPRequests++
+		peer.zeLCPAuthOption = tunnelLCPOptionData(options, 3)
+		var tb textbuf.Buffer
+		_ = tb.Str("OK: LCP Configure-Ack sent for ze's Configure-Request Identifier ").Uint8(identifier).Byte('\n').StdOut() //nolint:errcheck // progress line; the assertions are the returned errors
+	case 2:
+		if identifier == peer.lcpID {
+			peer.lcpRequestAcked = true
+		}
+	case 3, 4:
+		var tb textbuf.Buffer
+		return errors.New(tb.Str("ze answered this peer's LCP Configure-Request (Identifier ").Uint8(identifier).
+			Str(") with Code ").Uint8(code).Str(", though it repeats the MRU and Magic-Number of the proxy LCP AVPs").String())
+	}
+	return nil
+}
+
+// tunnelLCPOptionData answers the Data of the first LCP option of kind in
+// options, or nil when no well-formed option of that kind is there. A
+// malformed option list ends the walk, as ze's own parser refuses it.
+func tunnelLCPOptionData(options []byte, kind byte) []byte {
+	for offset := 0; offset+2 <= len(options); {
+		length := int(options[offset+1])
+		if length < 2 {
+			return nil
+		}
+		if offset+length > len(options) {
+			return nil
+		}
+		if options[offset] == kind {
+			return append([]byte(nil), options[offset+2:offset+length]...)
+		}
+		offset += length
+	}
+	return nil
+}
+
+// tunnelLCPRetransmit is how long this peer waits for ze's Configure-Ack of
+// its LCP or IPCP Configure-Request during a renegotiation before it sends the
+// request again, as its own Restart timer. It is RFC 1661 Section 4.6's
+// default, "The default value SHOULD be three seconds", rather than
+// tunnelIPCPRetransmit's one second, because ze sends its Ack only after the
+// transport acknowledged the end of the old network phase: a request repeated
+// while that Ack is on its way can reach a layer that already reached Opened
+// and start a second renegotiation.
+const tunnelLCPRetransmit = 3 * time.Second
+
+// renegotiateLCP restarts LCP on the established session the way a peer that
+// renegotiates does: it sends an LCP Configure-Request while ze's LCP is
+// Opened, acks ze's own new Configure-Request, answers any CHAP Challenge ze
+// sends, and renegotiates IPCP from Initial asking for the address it held.
+// It returns once LCP is open in both directions and IPCP is open again in
+// both, or fails at the end of budget naming what never happened.
+//
+// RFC 1661 Section 3.4: "The receipt of the LCP Configure-Request causes a
+// return to the Link Establishment phase from the Network-Layer Protocol phase
+// or Authentication phase." RFC 1661 Section 3.6: "Once PPP has finished the
+// previous phases, each network-layer protocol (such as IP, IPX, or
+// AppleTalk) MUST be separately configured by the appropriate Network Control
+// Protocol (NCP)." So IPCP is configured again after LCP reopens, and this
+// peer clears both IPCP directions before it starts.
+func (peer *tunnelAccountingPeer) renegotiateLCP(ctx context.Context, budget time.Duration) error {
+	peer.lcpRenegotiating = true
+	peer.lcpRequestAcked = false
+	answered := peer.zeLCPRequests
+	peer.ourRequestAddr = append(net.IP(nil), peer.negotiatedAddr...)
+	peer.ourIPCPAcked = false
+	peer.zeConfReqAcked = false
+	peer.sendLCPConfigureRequest()
+	lcpSent, ipcpSent := time.Now(), time.Time{}
+	ipcpRequests := peer.ourIPCPID
+	deadline := lcpSent.Add(budget)
+	for time.Now().Before(deadline) {
+		lcpOpen := peer.lcpRequestAcked && peer.zeLCPRequests > answered
+		if lcpOpen && peer.zeConfReqAcked && peer.ourIPCPAcked {
+			var tb textbuf.Buffer
+			_ = tb.Str("OK: LCP renegotiated and IPCP opened again, ze assigned ").Str(peer.negotiatedAddr.String()).Byte('\n').StdOut() //nolint:errcheck // progress line; the assertions are the returned errors
+			return nil
+		}
+		if !peer.lcpRequestAcked && time.Since(lcpSent) >= tunnelLCPRetransmit {
+			peer.sendLCPConfigureRequest()
+			lcpSent = time.Now()
+		}
+		// The IPCP handler sends this peer's first IPCP Configure-Request when
+		// it acks ze's; a request ze dropped is sent again on this peer's own
+		// Restart timer until ze acks one.
+		if peer.ourIPCPID != ipcpRequests {
+			ipcpRequests, ipcpSent = peer.ourIPCPID, time.Now()
+		}
+		if peer.zeConfReqAcked && !peer.ourIPCPAcked && !ipcpSent.IsZero() && time.Since(ipcpSent) >= tunnelLCPRetransmit {
+			peer.sendIPCPRequest()
+		}
+		packet, err := peer.readPacket(250 * time.Millisecond)
+		if err == nil {
+			if err := peer.handleAccountingPacket(packet); err != nil {
+				return err
+			}
+		}
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+	}
+	var tb textbuf.Buffer
+	return errors.New(tb.Str("the LCP renegotiation did not complete within ").Str(budget.String()).
+		Str(": ze acked this peer's LCP Configure-Request ").Bool(peer.lcpRequestAcked).
+		Str(", ze sent ").Int(int64(peer.zeLCPRequests - answered)).Str(" LCP Configure-Request(s)").
+		Str(", this peer acked ze's IPCP Configure-Request ").Bool(peer.zeConfReqAcked).
+		Str(", ze acked this peer's IPCP Configure-Request ").Bool(peer.ourIPCPAcked).String())
 }
 
 // tunnelIPCPRetransmit is how long this peer waits for ze to answer its IPCP
@@ -648,6 +843,7 @@ func (peer *tunnelAccountingPeer) answerCHAP(code, identifier byte, body []byte)
 			append(append([]byte{identifier}, tunnelCHAPPeerSecret...), body[1:1+size]...))
 		response := append([]byte{byte(len(digest))}, digest[:]...)
 		peer.sendPPP(0xc223, tunnelPPPControl(2, identifier, append(response, tunnelCHAPPeerName...)))
+		peer.chapChallenges++
 		fmt.Printf("OK: CHAP Response sent for challenge identifier %d as %s\n", identifier, tunnelCHAPPeerName)
 	case 3:
 		fmt.Println("OK: CHAP Success received")
@@ -666,7 +862,10 @@ func (peer *tunnelAccountingPeer) sendIPCPRequest() {
 func tunnelIPCPAddress(options []byte) net.IP {
 	for offset := 0; offset+2 <= len(options); {
 		length := int(options[offset+1])
-		if length < 2 || offset+length > len(options) {
+		if length < 2 {
+			return nil
+		}
+		if offset+length > len(options) {
 			return nil
 		}
 		if options[offset] == 3 && length == 6 {

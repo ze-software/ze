@@ -8,7 +8,6 @@ package cos
 import (
 	"testing"
 
-	l2tpevents "github.com/ze-software/ze/internal/component/l2tp/events"
 	coreCos "github.com/ze-software/ze/internal/core/cos"
 )
 
@@ -36,10 +35,10 @@ func TestCoSLegacySharedCompensationRecoversUncertainLegacyWrite(t *testing.T) {
 	f.requireMaps(changed)
 
 	f.failWrites = 2
-	emitCoSChange(t, f.bus, &l2tpevents.SessionCoSChangePayload{
+	emitCoSChange(t, f.bus, l2tpCoSChange(cosChangeFixture{
 		TunnelID: sharedCoSTestTunnel, SessionID: 461,
 		AccessInterface: sharedCoSTestInterface, ProfileName: sharedCoSTestFirst,
-	})
+	}))
 	// The legacy implementation makes one attempt; the shared-owner proposal
 	// also attempts compensation. End the fault window in either case before
 	// asking the already committed owner to recover.

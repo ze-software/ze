@@ -29,3 +29,49 @@ func TestSessionID(t *testing.T) {
 		})
 	}
 }
+
+// TestParseIDAdmitsOnlyIssuedIDs proves the boundary parser admits exactly the
+// IDs the transports issue and names their access type.
+// VALIDATES: an L2TP Birth text and a SessionID-built PPPoE ID are admitted.
+// PREVENTS: a numeric L2TP label pair, a zero Birth, a noncanonical PPPoE
+// spelling or another namespace being taken for a subscriber's identity.
+func TestParseIDAdmitsOnlyIssuedIDs(t *testing.T) {
+	admitted := []struct {
+		id   string
+		want AccessType
+	}{
+		{"l2tp-0000000000000001000000000029002a", AccessL2TP},
+		{SessionID(AccessPPPoE, 7, 9), AccessPPPoE},
+		{SessionID(AccessPPPoE, 65543, 9), AccessPPPoE},
+		{SessionID(AccessPPPoE, ^uint64(0), ^uint16(0)), AccessPPPoE},
+	}
+	for _, tc := range admitted {
+		got, err := ParseID(tc.id)
+		if err != nil {
+			t.Fatalf("issued ID %q refused: %v", tc.id, err)
+		}
+		if got != tc.want {
+			t.Fatalf("ID %q names access %q, want %q", tc.id, got, tc.want)
+		}
+	}
+	refused := []string{
+		"",
+		"l2tp-7-42",
+		"l2tp-00000000000000000000000000000000",
+		"l2tp-0000000000000001000000000029002A",
+		"pppoe-7",
+		"pppoe-07-9",
+		"pppoe-7-09",
+		"pppoe-+7-9",
+		"pppoe-7-65536",
+		"pppoe-18446744073709551616-9",
+		"pppoe-7-9-1",
+		"ipoe-7-9",
+		"7-9",
+	}
+	for _, id := range refused {
+		if access, err := ParseID(id); err == nil {
+			t.Fatalf("ID %q admitted as access %q", id, access)
+		}
+	}
+}

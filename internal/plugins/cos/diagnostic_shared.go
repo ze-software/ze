@@ -28,7 +28,7 @@ func newSharedCoSReportKey() string { return "access-" + rand.Text() }
 func (h *cosHandler) policyFailure(labels sessionDiagnostic, name, profile string, cause error) error {
 	failure := opererr.Wrap(cause, "Class-of-service profile "+strconv.Quote(profile)+" was refused on access "+strconv.Quote(name),
 		policyRefusalWhy, policyRefusalFix)
-	subject := "session-" + strconv.FormatUint(uint64(labels.tunnelID), 10) + "/" + strconv.FormatUint(uint64(labels.sessionID), 10)
+	subject := "session-" + labels.subscriberID
 	publishErr := h.reportIssue(rpc.ReportIssueInput{
 		Action: rpc.ReportRaise, Severity: rpc.ReportError,
 		Code: codeCoSPolicyRefused, Subject: subject,
@@ -36,8 +36,8 @@ func (h *cosHandler) policyFailure(labels sessionDiagnostic, name, profile strin
 	})
 	logger().LogAttrs(context.Background(), slog.LevelWarn, failure.Problem(),
 		failure.LogAttrs(slog.String("code", codeCoSPolicyRefused), slog.String("interface", name),
-			slog.String("profile", profile), slog.Uint64("tunnel", uint64(labels.tunnelID)),
-			slog.Uint64("session", uint64(labels.sessionID)), slog.Any("publication-error", publishErr))...)
+			slog.String("profile", profile), slog.String("subscriber", labels.subscriberID),
+			slog.Any("publication-error", publishErr))...)
 	return errors.Join(failure, publishErr)
 }
 
@@ -61,7 +61,7 @@ func (h *cosHandler) cleanupFailure(access *sharedCoSAccess, labels sessionDiagn
 	publishErr := h.publishCleanupWarning(access, message, failure.Fix())
 	logger().LogAttrs(context.Background(), slog.LevelWarn, failure.Problem(),
 		failure.LogAttrs(slog.String("code", codeCoSCleanupUnconfirmed), slog.String("interface", access.name),
-			slog.Uint64("tunnel", uint64(labels.tunnelID)), slog.Uint64("session", uint64(labels.sessionID)),
+			slog.String("subscriber", labels.subscriberID),
 			slog.Any("publication-error", publishErr))...)
 	return errors.Join(failure, publishErr)
 }

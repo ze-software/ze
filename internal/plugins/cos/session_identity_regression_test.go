@@ -52,14 +52,14 @@ func TestCoSEqualCoordinatesKeepIndependentInterfaces(t *testing.T) {
 			return true
 		})
 	})
-	emitSessionUp(t, bus, &l2tpevents.SessionUpPayload{
+	emitSessionUp(t, bus, l2tpCoSUp(l2tpevents.SessionUpPayload{
 		Birth: firstBirth, SubscriberID: firstID,
 		TunnelID: tunnelID, SessionID: sessionID, Interface: "ppp-cos-a", AccessInterface: firstInterface,
-	})
-	emitSessionUp(t, bus, &l2tpevents.SessionUpPayload{
+	}))
+	emitSessionUp(t, bus, l2tpCoSUp(l2tpevents.SessionUpPayload{
 		Birth: secondBirth, SubscriberID: secondID,
 		TunnelID: tunnelID, SessionID: sessionID, Interface: "ppp-cos-b", AccessInterface: secondInterface,
-	})
+	}))
 	require.Equal(t, 2, backend.callCount(), "both sources must install their permitted profile")
 	installed := func() map[string]string {
 		states := make(map[string]string)
@@ -81,7 +81,7 @@ func TestCoSEqualCoordinatesKeepIndependentInterfaces(t *testing.T) {
 	require.Equal(t, map[string]string{
 		firstInterface: "residential", secondInterface: "residential",
 	}, installed(), "equal wire labels must not overwrite either subscriber's installed policy")
-	emitSessionDown(t, bus, &l2tpevents.SessionDownPayload{Birth: firstBirth, SubscriberID: firstID, TunnelID: tunnelID, SessionID: sessionID})
+	emitSessionDown(t, bus, l2tpCoSDown(l2tpevents.SessionDownPayload{Birth: firstBirth, SubscriberID: firstID, TunnelID: tunnelID, SessionID: sessionID}))
 	require.Equal(t, 3, backend.callCount(), "only the first departure should add a revert")
 	last, available := backend.lastCall()
 	require.True(t, available)

@@ -33,6 +33,13 @@ type sessionTimeoutLifetime struct {
 // RFC 2865 Section 5.28: Idle-Timeout is the maximum idle time in
 // seconds. The session is disconnected when no traffic has been
 // observed for this duration.
+//
+// Each timer is armed once per network lifetime. Section 5.27 names no start
+// point, and Ze counts Session-Timeout from the session's first activation, so
+// a repeated start for the same lifetime keeps the goroutine already running
+// and its deadline rather than restarting the full duration: the session
+// holds at most one timer of each kind. cancelSessionTimeouts ends both with
+// the lifetime, and the next lifetime arms its own.
 func (r *l2tpReactor) startSessionTimeouts(tunnel *L2TPTunnel, sess *L2TPSession, lifetime *sessionTimeoutLifetime) {
 	r.tunnelsMu.Lock()
 	defer r.tunnelsMu.Unlock()
@@ -59,25 +66,25 @@ func (r *l2tpReactor) startSessionTimeouts(tunnel *L2TPTunnel, sess *L2TPSession
 		return
 	}
 
+	// A non-nil cancel func is the timer this lifetime already armed: only
+	// cancelSessionTimeouts clears it, and it clears the lifetime with it.
 	if meta.SessionTimeout > 0 {
-		ctx, cancel := context.WithCancel(context.Background())
-		if sess.sessionTimeoutCancel != nil {
-			sess.sessionTimeoutCancel()
+		if sess.sessionTimeoutCancel == nil {
+			ctx, cancel := context.WithCancel(context.Background())
+			sess.sessionTimeoutCancel = cancel
+			sess.sessionTimeoutContext = ctx
+			go r.runSessionTimeout(tunnel, sess, time.Duration(meta.SessionTimeout)*time.Second, ctx)
 		}
-		sess.sessionTimeoutCancel = cancel
-		sess.sessionTimeoutContext = ctx
-		go r.runSessionTimeout(tunnel, sess, time.Duration(meta.SessionTimeout)*time.Second, ctx)
 	}
 
 	if meta.IdleTimeout > 0 {
-		ctx, cancel := context.WithCancel(context.Background())
-		if sess.idleTimeoutCancel != nil {
-			sess.idleTimeoutCancel()
+		if sess.idleTimeoutCancel == nil {
+			ctx, cancel := context.WithCancel(context.Background())
+			sess.idleTimeoutCancel = cancel
+			sess.idleTimeoutContext = ctx
+			iface := sess.pppInterface
+			go r.runIdleTimeout(tunnel, sess, time.Duration(meta.IdleTimeout)*time.Second, iface, ctx)
 		}
-		sess.idleTimeoutCancel = cancel
-		sess.idleTimeoutContext = ctx
-		iface := sess.pppInterface
-		go r.runIdleTimeout(tunnel, sess, time.Duration(meta.IdleTimeout)*time.Second, iface, ctx)
 	}
 }
 

@@ -11,8 +11,6 @@ package cos
 
 import (
 	"sync"
-
-	"github.com/ze-software/ze/internal/core/subscriberid"
 )
 
 // sessionCoSState is a published profile observation backed by its initialized
@@ -29,13 +27,16 @@ type sessionCoSState struct {
 
 var sessionStore sync.Map
 
+// sessionKey is the canonical subscriber ID of one session, on either
+// transport. An L2TP ID embeds the session's packed Birth and a PPPoE ID its
+// full access ifindex and session ID, so neither reuses another session's key.
+// Callers MUST build it only from an ID subscriber.RequireID admitted.
 type sessionKey struct {
-	birth subscriberid.L2TPBirth
+	id string
 }
 
-// sessionDiagnostic retains the original wire labels for reports only. It is
-// never an ownership key or native capability. Zero means no labels were supplied.
+// sessionDiagnostic names a session in reports and log lines only. It is
+// never an ownership key or native capability. Empty means no session.
 type sessionDiagnostic struct {
-	tunnelID  uint16
-	sessionID uint16
+	subscriberID string
 }

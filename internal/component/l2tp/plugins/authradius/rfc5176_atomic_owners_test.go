@@ -18,11 +18,15 @@ func coaMixedFixture(t *testing.T) (string, []byte, *coaFixtureOwners) {
 	session := &subscriber.Session{
 		ID: original.SubscriberID, L2TPBirth: original.Birth,
 		AccessType: subscriber.AccessL2TP, Username: "alice",
-		TunnelID: 10, SessionID: 20, AcctSessionID: "10-20-1",
+		TunnelID: 10, SessionID: 20,
 		PppInterface: coaFixtureInterface(10, 20), AccessInterface: "eth-coa.20",
 	}
 	subscriber.DefaultRegistry.Add(session)
 	t.Cleanup(func() { subscriber.DefaultRegistry.Remove(session.ID) })
+	// The accountant records the id its Start carried; Add never takes one.
+	if !subscriber.DefaultRegistry.SetAcctSessionID(session.ID, "10-20-1") {
+		t.Fatal("fixture subscriber left the registry")
+	}
 	dispatch := coaFixtureDispatch(t)
 	value, loaded := coaFixtureOwnersByTest.Load(t)
 	if !loaded {

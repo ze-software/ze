@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	l2tpevents "github.com/ze-software/ze/internal/component/l2tp/events"
+	subevents "github.com/ze-software/ze/internal/component/l2tp/subscriber/events"
 	"github.com/ze-software/ze/internal/core/report"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
@@ -135,10 +135,10 @@ func TestCoSLegacySharedCleanupReportRetryPreservesLivePolicy(t *testing.T) {
 	registeredCoSCleanupReviewUp(t, bus, 63102)
 	f.requireMaps(f.shared)
 	f.failWrites = 2
-	if _, err := l2tpevents.SessionCoSChange.Emit(bus, &l2tpevents.SessionCoSChangePayload{Birth: fixtureCoSKey(sharedCoSTestTunnel, 63102).birth, SubscriberID: fixtureCoSID(sharedCoSTestTunnel, 63102),
+	if _, err := subevents.SessionCoSChange.Emit(bus, l2tpCoSChange(cosChangeFixture{Birth: fixtureCoSBirth(sharedCoSTestTunnel, 63102), SubscriberID: fixtureCoSID(sharedCoSTestTunnel, 63102),
 		TunnelID: sharedCoSTestTunnel, SessionID: 63102,
 		AccessInterface: sharedCoSTestInterface, ProfileName: sharedCoSTestDifferent,
-	}); err != nil {
+	})); err != nil {
 		t.Fatal(err)
 	}
 	f.failWrites = 0

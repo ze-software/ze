@@ -9,6 +9,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/command/commandtest"
 	"github.com/ze-software/ze/internal/component/l2tp/subscriber"
+	"github.com/ze-software/ze/internal/component/plugin"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/show"
 )
@@ -73,6 +74,62 @@ func TestSubscriberSummaryCallsEnrichBrief(t *testing.T) {
 	}
 	if briefCalled != 1 {
 		t.Fatalf("expected EnrichBrief called 1 time, got %d", briefCalled)
+	}
+}
+
+// TestSubscriberDetailShowsIssuedAcctSessionID reads `show subscriber id <id>
+// detail` through its handler while the RADIUS accountant records, then
+// clears, the Acct-Session-Id it issued on the session's registry entry.
+//
+// VALIDATES: AC-3, AC-29: the answer carries `acct-session-id` equal to the
+// issued id the entry holds (subscriber.Registry.SetAcctSessionID, the field's
+// only writer), and carries none before accounting records one or after its
+// retirement clears it, even though the transport's copy named an id.
+// PREVENTS: the CLI showing an id no RADIUS server holds (the canonical
+// subscriber ID the transports once wrote), or a retired one.
+// Red when sessionFull stops reading Session.AcctSessionID (the issued id is
+// missing), and when Registry.Add takes the field from its copy (the canonical
+// ID shows before accounting started).
+func TestSubscriberDetailShowsIssuedAcctSessionID(t *testing.T) {
+	const id = "test-acct-session-id"
+	subscriber.DefaultRegistry.Add(&subscriber.Session{
+		ID:            id,
+		AccessType:    subscriber.AccessL2TP,
+		State:         subscriber.StateActive,
+		AcctSessionID: id,
+	})
+	t.Cleanup(func() { subscriber.DefaultRegistry.Remove(id) })
+	detail := func() plugin.Map {
+		t.Helper()
+		resp, err := handleDetail(&pluginserver.CommandContext{Selectors: map[string]string{"id": id}}, commandtest.Args())
+		if err != nil {
+			t.Fatalf("handleDetail error: %v", err)
+		}
+		if resp.Status != plugin.StatusDone {
+			t.Fatalf("handleDetail status %q: %s", resp.Status, resp.Error)
+		}
+		data, ok := resp.Data.(plugin.Map)
+		if !ok {
+			t.Fatalf("handleDetail data is %T, want plugin.Map", resp.Data)
+		}
+		return data
+	}
+
+	if got, present := detail()["acct-session-id"]; present {
+		t.Fatalf("acct-session-id before accounting recorded one: %v", got)
+	}
+	const issued = "10-20-0123456789abcdef01234567-1"
+	if !subscriber.DefaultRegistry.SetAcctSessionID(id, issued) {
+		t.Fatal("the registry lost the entry before its issued id was recorded")
+	}
+	if got := detail()["acct-session-id"]; got != issued {
+		t.Fatalf("acct-session-id = %v, want the issued %s", got, issued)
+	}
+	if !subscriber.DefaultRegistry.SetAcctSessionID(id, "") {
+		t.Fatal("the registry lost the entry before its issued id was cleared")
+	}
+	if got, present := detail()["acct-session-id"]; present {
+		t.Fatalf("acct-session-id after accounting retired: %v", got)
 	}
 }
 

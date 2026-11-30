@@ -6,6 +6,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/ze-software/ze/internal/core/subscriberid"
 )
@@ -85,8 +86,14 @@ func TestRegistryAddReplacesExisting(t *testing.T) {
 
 func TestRegistryLookupByAcctSessionID(t *testing.T) {
 	r := NewRegistry()
-	r.Add(&Session{ID: "s1", AcctSessionID: "acct-123"})
-	r.Add(&Session{ID: "s2", AcctSessionID: "acct-456"})
+	// Add never takes AcctSessionID from the copy: the accountant records the
+	// issued id through SetAcctSessionID, its only writer.
+	for id, acct := range map[string]string{"s1": "acct-123", "s2": "acct-456"} {
+		r.Add(&Session{ID: id})
+		if !r.SetAcctSessionID(id, acct) {
+			t.Fatalf("SetAcctSessionID(%s) refused an entry the registry holds", id)
+		}
+	}
 
 	got, ok := r.LookupByAcctSessionID("acct-456")
 	if !ok {
@@ -222,5 +229,50 @@ func TestSubscriberIDBuildersNeverCollide(t *testing.T) {
 		if got.AccessType != access {
 			t.Fatalf("registry %q access = %s, want %s", id, got.AccessType, access)
 		}
+	}
+}
+
+// TestRegistryAddPreservesActivatedAt proves AC-6 at the registry: once an
+// entry holds an activation time, a later Add for the same ID keeps it,
+// whether the copy carries a newer time (a repeated session-up) or none (a
+// copy rebuilt from an older Get), while every other field of the copy still
+// replaces the stored one.
+// VALIDATES: Add keeps the stored non-zero ActivatedAt and takes the rest.
+// PREVENTS: D-5, a renegotiation or a replacement copy restarting the
+// duration `show subscriber` reports.
+// MUTATION: dropping the stored-ActivatedAt guard in Add stores the newer
+// time on the second Add and the zero time on the third.
+func TestRegistryAddPreservesActivatedAt(t *testing.T) {
+	r := NewRegistry()
+	first := time.Date(2026, 11, 29, 10, 0, 0, 0, time.UTC)
+	later := first.Add(90 * time.Second)
+
+	r.Add(&Session{ID: "s1", State: StateConfiguring})
+	r.Add(&Session{ID: "s1", State: StateActive, ActivatedAt: first, PppInterface: "ppp0"})
+	got, _ := r.Get("s1")
+	if !got.ActivatedAt.Equal(first) {
+		t.Fatalf("first activation: ActivatedAt = %v, want %v (an unactivated entry takes the copy's)", got.ActivatedAt, first)
+	}
+
+	r.Add(&Session{ID: "s1", State: StateActive, ActivatedAt: later, PppInterface: "ppp1"})
+	got, _ = r.Get("s1")
+	if !got.ActivatedAt.Equal(first) {
+		t.Fatalf("repeated activation: ActivatedAt = %v, want the first %v", got.ActivatedAt, first)
+	}
+	if got.PppInterface != "ppp1" {
+		t.Fatalf("PppInterface = %q, want ppp1: the copy's other fields replace the entry", got.PppInterface)
+	}
+
+	r.Add(&Session{ID: "s1", State: StateActive})
+	got, _ = r.Get("s1")
+	if !got.ActivatedAt.Equal(first) {
+		t.Fatalf("copy without activation: ActivatedAt = %v, want the first %v", got.ActivatedAt, first)
+	}
+
+	r.Remove("s1")
+	r.Add(&Session{ID: "s1", State: StateActive, ActivatedAt: later})
+	got, _ = r.Get("s1")
+	if !got.ActivatedAt.Equal(later) {
+		t.Fatalf("after Remove: ActivatedAt = %v, want the new session's %v", got.ActivatedAt, later)
 	}
 }

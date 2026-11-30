@@ -80,7 +80,7 @@ func TestProxyLCPRenegotiationAnswerStopsRestartBudget(t *testing.T) {
 		request := lastLCPConfigureRequest(t, fixture.frames)
 		writePeerLCP(t, fixture.peer, LCPConfigureAck, request.Identifier, request.Data)
 		waitLCPUp(t, fixture.driver.EventsOut())
-		awaitLifecycleUp(t, fixture.driver.EventsOut())
+		renegotiationEventsUntil[EventSessionParamsChanged](t, fixture.driver.EventsOut())
 		time.Sleep(2 * time.Second)
 		synctest.Wait()
 		if got := fixture.session.currentState(); got != LCPStateOpened {
@@ -193,13 +193,14 @@ func (fixture proxyLCPBudgetDriver) restart(t *testing.T) {
 	t.Helper()
 	// RFC 1661 Section 4.1: Opened RCR+ runs TLD/SCR/SCA without IRC.
 	writePeerLCP(t, fixture.peer, LCPConfigureRequest, 0x42, nil)
-	ev := waitForEvent(t, fixture.driver.EventsOut(), time.Second)
-	down, ok := ev.(EventLCPDown)
-	if !ok {
-		t.Fatalf("peer RCR event = %T, want EventLCPDown", ev)
-	}
-	down.Acknowledge()
 	synctest.Wait()
+	// The session is established and runs no NCP, so its renegotiation
+	// publishes nothing: no EventLCPDown (choice 1 (A)), no release.
+	select {
+	case ev := <-fixture.driver.EventsOut():
+		t.Fatalf("peer RCR on the established session published %T", ev)
+	default:
+	}
 	frames := decodeFrames(t, fixture.frames)
 	if len(frames) != 2 {
 		t.Fatalf("peer RCR emitted %d frames, want Configure-Request and Configure-Ack", len(frames))

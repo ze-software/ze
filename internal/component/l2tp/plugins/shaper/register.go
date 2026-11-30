@@ -7,7 +7,6 @@ import (
 	"net"
 
 	"github.com/ze-software/ze/internal/component/l2tp/plugins/shaper/yang"
-	"github.com/ze-software/ze/internal/component/l2tp/subscriber"
 	"github.com/ze-software/ze/internal/component/plugin/cli"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/core/slogutil"
@@ -19,7 +18,9 @@ import (
 const configRootL2TP = "l2tp"
 
 func init() {
-	subscriber.RegisterShaperHandler(shaperInstance.handleSubscriberSessionUp)
+	// The shaper reaches every session through the subscriber namespace
+	// (setEventBus), so it registers no subscriber.ShaperHandler: a second
+	// route would shape a PPPoE session twice.
 	reg := registry.Registration{
 		Name:        Name,
 		Description: "Traffic shaping for L2TP subscriber sessions",

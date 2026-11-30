@@ -14,6 +14,7 @@ import (
 	"testing"
 
 	"github.com/ze-software/ze/internal/component/l2tp/subscriber"
+	subevents "github.com/ze-software/ze/internal/component/l2tp/subscriber/events"
 	"github.com/ze-software/ze/internal/component/radius"
 	"github.com/ze-software/ze/internal/core/subscriberid"
 )
@@ -36,9 +37,13 @@ func subscriberSession(t *testing.T, id, accessInterface string) {
 		AccessType:      subscriber.AccessL2TP,
 		AccessInterface: accessInterface,
 		PppInterface:    coaFixtureInterface(10, 20), Username: "alice",
-		TunnelID: 10, SessionID: 20, AcctSessionID: "10-20-1",
+		TunnelID: 10, SessionID: 20,
 	})
 	t.Cleanup(func() { svc.Registry.Remove(id) })
+	// The accountant records the id its Start carried; Add never takes one.
+	if !svc.Registry.SetAcctSessionID(id, "10-20-1") {
+		t.Fatal("fixture subscriber left the registry")
+	}
 }
 
 // vsa answers a Vendor-Specific attribute, failing the test if it cannot be
@@ -119,7 +124,8 @@ func TestRFC5176DisconnectWithAnUnsupportedValueIsNAKed(t *testing.T) {
 // answered with a Disconnect-ACK, so the NAKs above are specific to the value.
 // RFC requirement: RFC5176-2.3-6 negative -- the same CoA-Request against a
 // subscriber session that has an access interface is ACKed with every requested
-// change made: two rate-change events and one CoS-change event.
+// change made: one subscriber rate-change event and one subscriber CoS-change
+// event, each naming the session.
 func TestRFC5176RequestWhoseEveryValueIsSupportedIsACKed(t *testing.T) {
 	secret := []byte("test-rfc5176-all-supported-secret")
 	bus := &recordingBus{}
@@ -135,8 +141,33 @@ func TestRFC5176RequestWhoseEveryValueIsSupportedIsACKed(t *testing.T) {
 	if resp.Code != radius.CodeCoAACK {
 		t.Errorf("CoA code %d, want %d (CoA-ACK)", resp.Code, radius.CodeCoAACK)
 	}
-	if got := len(bus.recorded()); got != 3 {
-		t.Errorf("events emitted: got %d, want 3 (subscriber rate, l2tp rate, cos)", got)
+	id := fake.snap.Tunnels[0].Sessions[0].SubscriberID
+	events := bus.recorded()
+	if len(events) != 2 {
+		t.Fatalf("events emitted: got %d, want 2 (subscriber rate, subscriber cos)", len(events))
+	}
+	rate, ok := events[0].payload.(*subevents.SessionRateChangePayload)
+	if !ok {
+		t.Fatalf("first event: got %T, want *subevents.SessionRateChangePayload", events[0].payload)
+	}
+	if rate.SessionID != id {
+		t.Errorf("rate change names %q, want %q", rate.SessionID, id)
+	}
+	if rate.DownloadRate != 10_000_000 {
+		t.Errorf("rate: got %d, want 10000000", rate.DownloadRate)
+	}
+	profile, ok := events[1].payload.(*subevents.SessionCoSChangePayload)
+	if !ok {
+		t.Fatalf("second event: got %T, want *subevents.SessionCoSChangePayload", events[1].payload)
+	}
+	if profile.SessionID != id {
+		t.Errorf("CoS change names %q, want %q", profile.SessionID, id)
+	}
+	if profile.ProfileName != "gold" {
+		t.Errorf("CoS profile: got %q, want gold", profile.ProfileName)
+	}
+	if profile.AccessInterface != "l2tp-ppp0" {
+		t.Errorf("CoS access interface: got %q, want l2tp-ppp0", profile.AccessInterface)
 	}
 
 	var nasPort [4]byte

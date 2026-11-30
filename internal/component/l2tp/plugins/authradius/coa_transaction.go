@@ -76,7 +76,8 @@ func (cl *coaListener) confirmCoA(sub *subscriber.Session, change *coaChange, pe
 	}
 	if change.hasRate {
 		if err := prepare("request l2tp shaper rate", coaOwnerRequest{
-			TunnelID: sub.TunnelID, SessionID: sub.SessionID, Interface: sub.PppInterface,
+			SubscriberID: sub.ID,
+			TunnelID:     sub.TunnelID, SessionID: sub.SessionID, Interface: sub.PppInterface,
 			DownloadRate: change.download, UploadRate: change.upload,
 		}); err != nil {
 			return rollback(err)

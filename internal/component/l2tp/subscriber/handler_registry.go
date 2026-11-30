@@ -171,8 +171,10 @@ type CounterCapture interface {
 // network. It answers an error when the transport cannot bind that network
 // (the session is gone, or the lifetime is not the one it holds). The caller
 // MUST NOT call it on the EventBus publication callback: a transport may
-// take its own lock to bind the capture.
-type CounterSource func(session Session, network l2tpevents.NetworkLifetime) (CounterCapture, error)
+// take its own lock to bind the capture. session is lent for the call only:
+// the source reads the fields that select the session and MUST NOT retain or
+// mutate it, and the caller MUST NOT pass nil.
+type CounterSource func(session *Session, network l2tpevents.NetworkLifetime) (CounterCapture, error)
 
 // DisconnectHandler ends session, which a RADIUS Disconnect-Request named,
 // with cause as its Acct-Terminate-Cause and reason in its log line. It

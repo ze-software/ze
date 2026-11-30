@@ -39,7 +39,10 @@ func TestProxyTransmitMRUCap(t *testing.T) {
 
 // Once accepted proxy LCP ends, the same session runs normal LCP. An omitted
 // replacement peer MRU still means 1500 in the event, but must not undo the
-// admitted cap when authentication and IPCP configure the interface again.
+// admitted cap when IPCP reopens and configures the interface again. The
+// session is established, so its renegotiation keeps the PAP admission and
+// the addresses (AC-17): the replacement request names no
+// Authentication-Protocol and the reopen ends in a parameter change.
 func TestProxyTransmitCapAfterLCPRestart(t *testing.T) {
 	td := startProxyTransmitCapDriver(t, 9000)
 	assertProxyTransmitNegotiation(t, td.driver, 9000)
@@ -48,11 +51,10 @@ func TestProxyTransmitCapAfterLCPRestart(t *testing.T) {
 
 	writeLifecyclePacket(t, td.peer, ProtoLCP, LCPConfigureRequest, 0x41, nil)
 	ev := waitForEvent(t, td.driver.EventsOut(), 5*time.Second)
-	down, ok := ev.(EventLCPDown)
-	if !ok || !down.NetworkPhase {
-		t.Fatalf("restart event = %+v, want network lifetime withdrawal", ev)
+	released, ok := ev.(EventSessionIPReleased)
+	if !ok || released.Family != AddressFamilyIPv4 {
+		t.Fatalf("restart event = %+v, want the kept network's IPv4 release", ev)
 	}
-	down.Acknowledge()
 	request := readLifecyclePacket(t, td.peer, ProtoLCP, LCPConfigureRequest)
 	opts, err := ParseLCPOptions(request.Data)
 	if err != nil {
@@ -61,17 +63,18 @@ func TestProxyTransmitCapAfterLCPRestart(t *testing.T) {
 	if mru, present := lookupMRUOption(opts); !present || mru != 1492 {
 		t.Fatalf("replacement local MRU = %d, present=%t; want admitted cap 1492", mru, present)
 	}
-	auth, present := lookupOption(opts, LCPOptAuthProto)
-	if !present || !bytes.Equal(auth, []byte{0xc0, 0x23}) {
-		t.Fatalf("replacement Auth-Protocol = %x, want explicitly permitted PAP", auth)
+	// RFC 1334 Section 2: PAP "is done only upon initial link establishment."
+	if auth, present := lookupOption(opts, LCPOptAuthProto); present {
+		t.Fatalf("replacement Auth-Protocol = %x, want none: PAP runs only at initial link establishment", auth)
 	}
 	ack := readLifecyclePacket(t, td.peer, ProtoLCP, LCPConfigureAck)
 	if ack.Identifier != 0x41 || len(ack.Data) != 0 {
 		t.Fatalf("replacement peer Ack = %+v, want its omitted-MRU request", ack)
 	}
 	writeLifecyclePacket(t, td.peer, ProtoLCP, LCPConfigureAck, request.Identifier, request.Data)
+	// The renegotiated LCP-up still reports the PAP the session authenticated with.
 	assertProxyTransmitNegotiation(t, td.driver, 1500)
-	completeProxyTransmitNetwork(t, td)
+	reopenProxyTransmitNetwork(t, td)
 	assertProxyTransmitInterface(t, td, 1492, 2)
 	removed := td.backend.AddrRemoveCalls()
 	if len(removed) != 1 || removed[0].name != "ppp9" || removed[0].cidr != "10.0.0.1/32" {
@@ -80,6 +83,34 @@ func TestProxyTransmitCapAfterLCPRestart(t *testing.T) {
 	// The replacement peer request omitted Magic-Number as well as MRU.
 	// RFC 1661 Section 6.4 requires this lifetime's Echo field to be zero.
 	assertProxyTransmitEcho(t, td, 0)
+}
+
+// reopenProxyTransmitNetwork completes the renegotiated IPCP of the
+// established proxy session: no authentication and no address request run,
+// the kept IPv4 pair is reassigned, and the acknowledged reassignment ends in
+// the session's parameter change.
+func reopenProxyTransmitNetwork(t *testing.T, td *ncpTestDriver) {
+	t.Helper()
+	td.completeIPCP(t)
+	ev := waitForEvent(t, td.driver.EventsOut(), 5*time.Second)
+	assigned, ok := ev.(EventSessionIPAssigned)
+	if !ok || assigned.Family != AddressFamilyIPv4 || assigned.Username != "proxy-subscriber" || assigned.Local != ipcpTestLocal || assigned.Peer != ipcpTestPeer {
+		t.Fatalf("IPCP reassignment = %+v, want the kept IPv4 pair of the authenticated proxy", ev)
+	}
+	select {
+	case ev := <-td.driver.AuthEventsOut():
+		t.Fatalf("renegotiation authenticated again: %+v", ev)
+	case ev := <-td.driver.IPEventsOut():
+		t.Fatalf("renegotiation asked for a new address: %+v", ev)
+	default:
+	}
+	// The transport's acknowledgment is required before MTU/AdminUp are installed.
+	assigned.Acknowledge()
+	ev = waitForEvent(t, td.driver.EventsOut(), 5*time.Second)
+	changed, ok := ev.(EventSessionParamsChanged)
+	if !ok || changed.TunnelID != 24 || changed.SessionID != 1 || changed.MTU != 1492 {
+		t.Fatalf("post-NCP event = %+v, want the parameter change of the usable proxy session", ev)
+	}
 }
 
 func startProxyTransmitCapDriver(t *testing.T, peerMRU uint16) *ncpTestDriver {

@@ -78,6 +78,15 @@ The shared PPP driver admits by that opaque ID and binds an exact worker to
 the transport's validated `SessionAttempt`; it never reconstructs the ID
 from numeric coordinates.
 <!-- source: internal/component/l2tp/subscriber/session.go -- PPPKey -->
+
+An ID that arrives across a process boundary, such as the hidden CoS
+transaction command's `subscriber-id`, is admitted by `subscriber.ParseID`
+only in a form a transport issues: the text of an L2TP session's packed
+Birth, or a PPPoE ID that `subscriber.SessionID` rebuilds octet for octet from
+its access ifindex and session ID. It answers the access type the ID names. A
+numeric `l2tp-<tunnel>-<session>` spelling, a zero Birth, a leading zero and
+any other namespace are refused, because no transport issues them.
+<!-- source: internal/component/l2tp/subscriber/id.go -- SessionID, ParseID -->
 <!-- source: internal/component/l2tp/plugins/pool/register.go -- handle, onSessionDown -->
 <!-- source: internal/component/l2tp/session_metadata.go -- StoreSessionMetadata -->
 
@@ -419,20 +428,40 @@ Acct-Session-Id.
 | Notification | Ticket taken by | Delivered by | What runs after the delivery returned |
 |--------------|-----------------|--------------|----------------------------------------|
 | Session-down of a removed session | `drainPendingTeardowns`, once for the batch it returns, stamped on each down | `deliverSessionDowns`, one batch per turn | Outbound CDN or StopCCN, kernel teardown |
-| Session-down that ends a network lifetime (LCP down in the network phase) | `handleLCPDown` | `notifyNetworkLifetimeDown` | `ClearSessionMetadata`, then PPP's acknowledgement |
+| Session-down that ends a network lifetime (LCP down in the network phase of a session not yet established, or LCP leaving Opened for termination, the no-NCP close of a renegotiation included) | `handleLCPDown` | `notifyNetworkLifetimeDown` | `ClearSessionMetadata`, then PPP's acknowledgement |
 | IP assigned | `handleSessionIPAssigned` | the same, through the subscriber bridge to the route observer | PPP's acknowledgement, which enables forwarding |
 | IP released (one family's NCP left Opened) | `handleSessionIPReleased` | the same, through the subscriber bridge to the route observer and to RADIUS accounting | Nothing: PPP withdrew the family from pppN before it published the release |
 | Session up | `handleSessionUp` | the same | The RADIUS session and idle timeouts |
 
+An established session's LCP renegotiation adds no row. PPP sends it no
+`EventLCPDown`, so `handleLCPDown`, `notifyNetworkLifetimeDown` and
+`ClearSessionMetadata` do not run for it. Its renegotiated NCPs publish each
+family's release and assignment through the two rows above, on the same
+network lifetime and in ticket order, as an Opened NCP renegotiation does,
+each assignment acknowledged before forwarding resumes, and PPP then sends
+`EventSessionParamsChanged`
+instead of a second session-up. That is a PPP driver event for the transport
+alone: `handleSessionParamsChanged` records the renegotiated pppN MTU on the
+session, takes no ticket and publishes nothing, and the RADIUS timers that
+session-up armed keep running toward their first deadline, because
+`startSessionTimeouts` arms each timer once per network lifetime. The PPPoE
+subsystem's `onSessionParamsChanged` publishes nothing either: its session
+record holds no LCP parameter.
+
 <!-- source: internal/component/l2tp/session.go -- removeSession, drainPendingTeardowns -->
 <!-- source: internal/component/l2tp/teardown.go -- deliverSessionDowns, notifySessionDowns -->
-<!-- source: internal/component/l2tp/reactor_kernel.go -- handleLCPDown, notifyNetworkLifetimeDown, handleSessionIPAssigned, handleSessionIPReleased, handleSessionUp -->
+<!-- source: internal/component/l2tp/reactor_kernel.go -- handleLCPDown, notifyNetworkLifetimeDown, handleSessionIPAssigned, handleSessionIPReleased, handleSessionUp, handleSessionParamsChanged -->
+<!-- source: internal/component/l2tp/session_timeout.go -- startSessionTimeouts -->
+<!-- source: internal/component/l2tp/pppoe/subsystem.go -- handlePPPEvent, onSessionParamsChanged -->
 
 Inside a batch's turn, `notifySessionDowns` publishes one event per removed
 session. The route observer withdraws the record for that original Birth and
 network lifetime if it received an assignment. A session removed before it
 was established gets its session-down, and it has no route record to
-withdraw. This holds on
+withdraw. A session removed after an LCP-down ended its network lifetime,
+with LCP not opened since, gets its `(l2tp, session-down)` too, marked
+`network-withdrawn`; the bridge re-publishes that one to subscriber readers
+only when its registry still holds the subscriber. This holds on
 every removal path: operator, CoA, timeout, PPP, kernel error, a peer StopCCN
 or CDN, a dead peer, retention reaping and a lost tie breaker.
 
@@ -478,6 +507,17 @@ required that ordering, or a subscriber to the event does not see the session.
 PPP reports each negotiated address before the final session-up event. The
 registry keeps that state as `configuring`; session-up preserves the addresses
 and marks the subscriber `active`.
+
+**A session keeps its first activation time.** `ActivatedAt` is stamped once,
+when a session first becomes `active`, and `show subscriber` counts its
+duration from it. Both transports stamp it only for a session that was not
+already active, and `Registry.Add` keeps an entry's stored non-zero
+`ActivatedAt` whatever the copy it is given carries, so a repeated session-up,
+a renegotiation or a copy read before activation cannot restart it. A session
+that ended is removed, so a later session under the same ID starts its own.
+<!-- source: internal/component/l2tp/subscriber/registry.go -- Add -->
+<!-- source: internal/component/l2tp/subscriber_bridge.go -- onSessionUp -->
+<!-- source: internal/component/l2tp/pppoe/subsystem.go -- onSessionUp -->
 
 Both transports MUST acknowledge each IP-assigned event after synchronous
 address publication completes, including its lifecycle callbacks. PPP waits for
@@ -529,7 +569,17 @@ dial and an ICRQ, ICRP and ICCN round trip, so the keepalive matters there.
 Explicit no-auth admission has an empty username. L2TP retains a proxy identity
 supplied for the current transport until PPP supplies an accepted username.
 LCP-down clears the accepted username and the transport's network-lifetime
-identity, so replacement admission cannot reuse the previous subscriber.
+identity, so replacement admission cannot reuse the previous subscriber. That
+holds for a session not yet established and for a renegotiation that ends the
+session. An established session's renegotiation sends no LCP-down: it keeps
+the accepted username, the assigned admission binding and the network
+lifetime, and runs no replacement authentication, because Ze's renegotiated
+Configure-Request names no Authentication-Protocol; under `reauth-interval`
+it names the admitted one and the round that follows is periodic, keeping the
+admitted profile, and a round accepted for another User-Name ends the session
+(`renegotiatedAuthMethod`, `acceptAuthDecision`).
+<!-- source: internal/component/l2tp/ppp/auth.go -- renegotiatedAuthMethod, authPhaseOwed, acceptAuthDecision -->
+<!-- source: internal/component/l2tp/ppp/ncp.go -- renegotiateNCP -->
 
 <!-- source: internal/component/l2tp/ppp/auth.go -- awaitAuthDecision, serveFrameAwaitingDecision -->
 <!-- source: internal/component/l2tp/pppoe/realm_relay.go -- realmRelay.decide -->
@@ -541,7 +591,30 @@ transport's route observer withdraws that lifetime's routes before the
 transport acknowledges LCP-down. Both transports also release the old
 allocation and authorization state before acknowledgment. PPP waits for it
 before it can start replacement authentication. Session-down remains
-responsible for the L2TP CDN or PPPoE PADT.
+responsible for the L2TP CDN or PPPoE PADT. Both transports publish one
+subscriber session-down per ended network lifetime: a session that ends after
+its LCP-down already published one, with LCP not opened since, publishes no
+second, because PPP requests an address only with LCP Opened and the registry
+no longer holds the subscriber. Once LCP opens again, the session's end
+publishes its session-down, so the pool releases what the replacement
+lifetime requested. PPPoE keeps the mark on its session row
+(`onSessionDown`, `reopenNetwork`). The L2TP reactor keeps it on the session
+(`handleLCPDown` sets it under `tunnelsMu` with the ticket it takes,
+`handleLCPUp` clears it), and `removeSession` copies it onto the removal's
+down: that removal still publishes its `(l2tp, session-down)`, which carries
+`network-withdrawn`, for the transport's own readers, and the subscriber
+bridge does not re-publish it when its registry holds no subscriber. An established session's LCP
+renegotiation is not an LCP-down: it keeps its allocation, authorization,
+Framed-Route profile, timers and active accounting session. Only its NCPs
+restart: each family's address and routes leave pppN with its release and
+return when the family reopens on the kept addresses through an acknowledged
+assignment.
+<!-- source: internal/component/l2tp/pppoe/subsystem.go -- onSessionDown, handlePPPEvent -->
+<!-- source: internal/component/l2tp/pppoe/admission_control.go -- recordNetworkWithdrawn, reopenNetwork, networkWithdrawnOf -->
+<!-- source: internal/component/l2tp/reactor_kernel.go -- handleLCPDown, handleLCPUp -->
+<!-- source: internal/component/l2tp/session.go -- removeSession, sessionDown -->
+<!-- source: internal/component/l2tp/events/events.go -- SessionDownPayload -->
+<!-- source: internal/component/l2tp/subscriber_bridge.go -- onSessionDown -->
 
 L2TP and PPPoE each subscribe to the shared assignment and down events before
 admitting clients. Each observer accepts its own access type and keeps a
@@ -572,7 +645,10 @@ address, refuses an over-limit profile, and publishes the assignment; then
 `activateNetwork` sets the MTU, connects the channel, sets the receive MRU,
 brings the interface up, installs the IPv4 framed routes
 (`installNCPFramedRoutesIPv4Locked`), starts the IPv6 service, and only then
-publishes session-up. An IPCP that opens on an already connected channel
+publishes session-up. An established session's LCP renegotiation withdraws
+both families and runs the same order for its reopened NCPs, and its last step
+publishes `EventSessionParamsChanged` to the transport instead of a second
+session-up. An IPCP that opens on an already connected channel
 (the interface is up) installs them in `reconcileNCPFamily`, before the
 connect that re-enables forwarding. A gateway of `0.0.0.0` names the
 subscriber's assigned address (RFC 2865 Section 5.22). The session records
@@ -624,7 +700,10 @@ while address publication is pending cannot leave the subscriber registered.
 **A teardown is published even when the registry holds no session.** An address
 can be allocated before its NCP completes. A publication gated on a registry
 hit leaks that address. Both transports use the session identifiers when no
-registry entry exists.
+registry entry exists. The one teardown not published on a registry miss is
+that of a session whose LCP-down already published its network lifetime's
+session-down, with LCP not opened since: no address can have been requested
+for it (see "LCP-down ends the network lifetime" above).
 
 <!-- source: internal/component/l2tp/subscriber/session.go -- PPPKey, AccessIfIndex -->
 <!-- source: internal/component/l2tp/plugins/pool/register.go -- setEventBus, onSessionDown -->
@@ -632,6 +711,10 @@ registry entry exists.
 L2TP accounting starts once per network lifetime, not once per address family.
 A later IPv4 assignment updates subsequent records without replacing the
 accounting session. LCP-down stops that session before replacement authentication.
+An established session's renegotiation sends no LCP-down, so its accounting
+session carries on: one `Acct-Session-Id`, an `Acct-Session-Time` that keeps
+counting, and no second Start, because its reassignments carry the same
+network lifetime.
 
 Accounting subtracts each network lifetime's initial raw counters of the
 original PPP unit. Traffic from an earlier lifetime is not billed again when
@@ -649,11 +732,18 @@ subscriber's unit now holds, would answer for the wrong session.
 
 - Baseline: the `BaselineCounters` sample of the session-ip-assigned payload,
   which PPP read from the original unit before publishing it.
-- Binding: the session's accounting task captures the session by SID, TID,
-  Birth and `NetworkLifetime`, and retains that capture until the task ends.
-  It binds in the task, not in the assignment callback: `CaptureSession` takes
-  the subsystem mutex, and `Subsystem.Stop` holds that mutex while it waits
-  for the reactor goroutine that delivers the callback.
+- Binding: the session's accounting task binds, through the counter source
+  its transport registered for its access type, the capture of its
+  `NetworkLifetime`, and retains that capture until the task ends. The L2TP
+  source captures the session by SID, TID, Birth and `NetworkLifetime`
+  (`CaptureSession`); the PPPoE source answers the admission's
+  `SessionControl` with the `ppp.NetworkCounterReceipt` the subsystem
+  captured at the network's first assignment, so its live `Counters` come
+  from `SessionControl.Counters` and its `TerminalCounters` from the receipt,
+  readable after the session is gone. It binds in the task, not in the
+  assignment callback: `CaptureSession` takes the subsystem mutex, and
+  `Subsystem.Stop` holds that mutex while it waits for the reactor goroutine
+  that delivers the callback. No registered source omits the counters.
 - Interim-Update: the capture's `Counters` minus the baseline.
 - Stop after a session-down: the task awaits the capture's `TerminalCounters`
   for up to 10 seconds, then subtracts the baseline. On a peer CDN, a StopCCN
@@ -686,7 +776,16 @@ withdraws resources and closes the original owner. Activation and address
 installation use that same gate; lifecycle publication happens after it is
 released. Scoped deferred unlocks preserve this ordering during panic unwinding
 without adding general worker panic recovery.
-<!-- source: internal/component/l2tp/ppp/network_counters.go -- prepareNetworkCounters, captureNetworkTerminal -->
+
+An established session's LCP renegotiation disconnects forwarding without
+ending the network: `resetRenegotiatedNetwork` leaves the receipt open and
+marks the owner detached, the reassignment carries the original baseline, the
+reopened NCPs connect the channel again, and the terminal sample taken at
+session-down measures the whole network lifetime, both sides of the
+renegotiation included. A session that ends while the renegotiation keeps the
+owner detached is measured without a second Disconnect, because the
+renegotiation's was that epoch's one.
+<!-- source: internal/component/l2tp/ppp/network_counters.go -- prepareNetworkCounters, captureNetworkTerminal, resetRenegotiatedNetwork, setNetworkOwnerDetached -->
 <!-- source: internal/component/l2tp/ppp/session_run.go -- prepareSessionDown, prepareLCPDown, closeFilesLocked, activateNetwork -->
 
 An optional `SessionSelector.NetworkLifetime` qualifies a capture to one network
@@ -712,15 +811,30 @@ address and keeps forwarding disabled. This violates the producer's preparation
 contract, so the refusal carries `doctor-internal-defect` and remains on the
 report bus with its original coordinates and cause. `ze show doctor` reports it; a
 healthy later assignment does not erase it. An unavailable native measurement
-is carried by its existing receipt and does not take this refusal path.
+is carried by its existing receipt and does not take this refusal path. The
+PPPoE subsystem takes the same rule: when `CaptureNetworkCounters` answers an
+error for a network's first assignment, `onSessionIPAssigned` cancels it
+before publishing `subevents.SessionIPAssigned` and raises the refusal under
+`doctor-internal-defect` with the access interface, the PPPoE session, the
+subscriber ID and the cause.
 <!-- source: internal/component/l2tp/reactor_kernel.go -- handleSessionIPAssigned -->
+<!-- source: internal/component/l2tp/pppoe/subsystem.go -- onSessionIPAssigned, retainNetworkCounters -->
 
 Clearing display counters does not change accounting. Unavailable counter values
 are omitted and logged, not reported as zero.
 
-PPPoE accounting is not connected to subscriber events.
+Accounting reads the subscriber session events alone, for both transports.
+The session-ip-assigned payload carries PPP's `BaselineCounters` and the
+`CallingStationID` (the L2TP Calling Number; a PPPoE session's subscriber
+MAC), and the session-down payload carries the RFC 2866 Section 5.10 `Cause`:
+the reactor's for L2TP; for PPPoE, PPP's own, or the cause the subsystem
+recorded on the admission before it stopped PPP for an end it started itself
+(User Request for a received PADT), or User Request for an LCP-down before
+the session was established.
 
 <!-- source: internal/component/l2tp/plugins/authradius/acct.go -- subscribeEventBus, onSessionIPAssigned, bindCapture, liveDelta, terminalDelta, endLive, acctTerminalBound -->
+<!-- source: internal/component/l2tp/pppoe/subscriber_accounting.go -- counterCapture, counterCaptureFor, recordEndCause, pppoeCounterCapture -->
+<!-- source: internal/component/l2tp/session_capture.go -- captureCounters -->
 
 **The bridge must not be built on a nil event bus.** L2TP subsystem tests start
 with a nil bus, and the bridge panics on one. Guard before constructing it.

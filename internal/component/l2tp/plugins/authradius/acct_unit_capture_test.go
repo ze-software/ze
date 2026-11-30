@@ -11,6 +11,7 @@ import (
 	"github.com/ze-software/ze/internal/component/l2tp"
 	l2tpevents "github.com/ze-software/ze/internal/component/l2tp/events"
 	"github.com/ze-software/ze/internal/component/l2tp/ppp"
+	"github.com/ze-software/ze/internal/component/l2tp/subscriber"
 )
 
 // acctUnitCapture stands in for one network-qualified capture. Counters reads
@@ -96,13 +97,21 @@ func measuredSample(rxBytes, txBytes, rxPackets, txPackets uint64) l2tpevents.Tr
 	})
 }
 
-// useAcctCaptures answers every accounting capture with bind until t ends.
+// useAcctCaptures answers every L2TP accounting capture with bind until t
+// ends, through the L2TP counter source, which selects a session by the same
+// SID, TID, Birth and network lifetime the L2TP subsystem's source does.
 // Install it before the accountant, so it is restored after the tasks join.
 func useAcctCaptures(t *testing.T, bind func(l2tp.SessionSelector) (l2tp.CapturedSession, error)) {
 	t.Helper()
-	saved := acctCaptureSession
-	acctCaptureSession = bind
-	t.Cleanup(func() { acctCaptureSession = saved })
+	useCounterSource(t, subscriber.AccessL2TP, func(sess *subscriber.Session, network l2tpevents.NetworkLifetime) (subscriber.CounterCapture, error) {
+		captured, err := bind(l2tp.SessionSelector{
+			SID: sess.SessionID, TID: sess.TunnelID, Birth: sess.L2TPBirth, NetworkLifetime: network,
+		})
+		if err != nil {
+			return nil, err
+		}
+		return captured, nil
+	})
 }
 
 func firstNetworkLifetime(t *testing.T) l2tpevents.NetworkLifetime {

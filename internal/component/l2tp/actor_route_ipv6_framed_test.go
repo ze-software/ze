@@ -31,7 +31,7 @@ func TestActorRouteCapturesOriginalIPv6FramedMetadata(t *testing.T) {
 	})
 	actorRouteEcho(t, admission.wire)
 	observer.replay(t, 93)
-	admission.reactor.handleLCPDown(admission.wire.beginRestart(t))
+	admission.reactor.handleLCPDown(admission.wire.beginTerminate(t))
 
 	events := observer.routes.events()
 	addsIPv4 := actorRouteEntries(t, events[:admission.routesAfterIPv4], redistevents.ActionAdd, 0)
@@ -81,7 +81,7 @@ func TestActorRouteCapturesEveryOriginalFramedRoute(t *testing.T) {
 	})
 	actorRouteEcho(t, admission.wire)
 	observer.replay(t, 94)
-	admission.reactor.handleLCPDown(admission.wire.beginRestart(t))
+	admission.reactor.handleLCPDown(admission.wire.beginTerminate(t))
 
 	events := observer.routes.events()
 	addsIPv4 := actorRouteEntries(t, events[:admission.routesAfterIPv4], redistevents.ActionAdd, 0)

@@ -54,9 +54,15 @@ func pppoeActiveSubscribers(t *testing.T) float64 {
 	return sample.GetGauge().GetValue()
 }
 
+// VALIDATES: an LCP restart before SessionUp ends the network lifetime and the
+// same SID carries a reauthenticated one; an established session's LCP
+// renegotiation keeps its subscriber, authorization and addresses, and a peer
+// Terminate-Request then ends that active lifetime through LCPDown while the
+// SID survives.
 // PREVENTS: dropping assignments received before SessionUp, overwriting the
 // other family, treating LCPDown as informational, retaining authorization,
-// and decrementing active subscribers for a lifetime that never became active.
+// withdrawing an established subscriber on renegotiation, and decrementing
+// active subscribers for a lifetime that never became active.
 func TestPPPoESubscriberNetworkLifetime(t *testing.T) {
 	if !isolatedPPPoELifetime(t) {
 		return
@@ -116,6 +122,27 @@ func TestPPPoESubscriberNetworkLifetime(t *testing.T) {
 			require.Equal(t, first.DNSSecondary, configured.DNSSecondary)
 			require.Equal(t, "old-user", configured.Username)
 			require.Equal(t, baseline, pppoeActiveSubscribers(t))
+			// finish ends the session as the peer's teardown does and checks
+			// that the withdrawal carries last, the final lifetime's IPv4.
+			finish := func(last ppp.EventSessionIPAssigned, downs int) {
+				t.Helper()
+				sub.handlePPPEvent(owner.down(t))
+				require.Nil(t, server.sessions.Lookup(sid))
+				_, ok := subscriber.DefaultRegistry.Get(id)
+				require.False(t, ok)
+				require.Nil(t, l2tp.LoadSessionMetadata(subscriber.SessionID(subscriber.AccessPPPoE, uint64(ifIndex), sid)))
+				require.Len(t, down, downs)
+				require.Equal(t, last.Peer, down[downs-1].IPv4Addr)
+				require.Equal(t, baseline, pppoeActiveSubscribers(t))
+				_, err := unix.Write(transportFD, []byte("PPP after SessionDown"))
+				require.ErrorIs(t, err, unix.EBADF, "final teardown must close the transport")
+				require.Len(t, discovery, 1)
+				packet, err := ParseDiscovery(discovery[0])
+				require.NoError(t, err)
+				require.Equal(t, CodePADT, packet.Code)
+				require.Equal(t, sid, packet.SID)
+				require.Equal(t, peerMAC, packet.DstMAC)
+			}
 			if activateFirst {
 				firstV6 = owner.assigned(t, firstV6)
 				sub.handlePPPEvent(firstV6)
@@ -125,6 +152,48 @@ func TestPPPoESubscriberNetworkLifetime(t *testing.T) {
 				require.Equal(t, uint64(20_000_000), up[0].DownloadRate)
 				require.Equal(t, uint64(5_000_000), up[0].UploadRate)
 				require.Equal(t, baseline+1, pppoeActiveSubscribers(t))
+
+				// An established session's LCP renegotiation keeps the
+				// subscriber, its authorization and its addresses; its network
+				// ends only with the session.
+				registered, ok := subscriber.DefaultRegistry.Get(id)
+				require.True(t, ok)
+				owner.renegotiate(t, sub.handlePPPEvent, []ppp.EventSessionIPAssigned{first, firstV6})
+				renegotiated, ok := subscriber.DefaultRegistry.Get(id)
+				require.True(t, ok, "an LCP renegotiation must keep the subscriber")
+				assertPPPoELifetimeAddresses(t, &renegotiated, first, firstV6)
+				require.Equal(t, "old-user", renegotiated.Username)
+				require.Equal(t, registered.ActivatedAt, renegotiated.ActivatedAt)
+				require.Equal(t, uint64(20_000_000), renegotiated.DownloadRate)
+				require.Len(t, up, 1, "an LCP renegotiation must not publish a second session-up")
+				require.Empty(t, down, "an LCP renegotiation must not withdraw the subscriber")
+				require.Equal(t, baseline+1, pppoeActiveSubscribers(t))
+				require.NotNil(t, l2tp.LoadSessionMetadata(subscriber.SessionID(subscriber.AccessPPPoE, uint64(ifIndex), sid)), "an LCP renegotiation must keep the authorization")
+				require.Same(t, transport, server.sessions.Lookup(sid))
+				require.Empty(t, discovery, "an LCP renegotiation must not send PADT")
+
+				// A peer Terminate-Request ends the established network
+				// lifetime: the LCP-down of an active lifetime withdraws the
+				// subscriber and keeps the PPPoE session.
+				sub.handlePPPEvent(owner.terminate(t))
+				_, ok = subscriber.DefaultRegistry.Get(id)
+				require.False(t, ok, "LCPDown must withdraw the old subscriber")
+				require.Nil(t, l2tp.LoadSessionMetadata(subscriber.SessionID(subscriber.AccessPPPoE, uint64(ifIndex), sid)), "old authorization must not survive the ended network lifetime")
+				_, pending := sub.pendingAuth.Load(key)
+				require.False(t, pending, "the ended lifetime must release its pending authorization")
+				require.Len(t, down, 1)
+				tidDown, sidDown := down[0].PPPKey()
+				require.Equal(t, uint16(ifIndex), tidDown)
+				require.Equal(t, sid, sidDown)
+				require.Equal(t, first.Peer, down[0].IPv4Addr)
+				require.Equal(t, baseline, pppoeActiveSubscribers(t), "active withdrawal must return active subscribers to the baseline")
+				require.Same(t, transport, server.sessions.Lookup(sid), "LCP-down must retain the SID")
+				_, err := unix.Write(transportFD, []byte("LCP Terminate-Ack"))
+				require.NoError(t, err, "LCP-down must leave the transport writable")
+				require.Empty(t, discovery, "network withdrawal must not send PADT")
+				owner.read(t, ppp.ProtoLCP, ppp.LCPTerminateAck)
+				finish(first, 1)
+				return
 			}
 
 			sub.handlePPPEvent(owner.restart(t))
@@ -176,22 +245,7 @@ func TestPPPoESubscriberNetworkLifetime(t *testing.T) {
 			require.Equal(t, uint64(7_000_000), latest.UploadRate)
 			require.Equal(t, baseline+1, pppoeActiveSubscribers(t))
 
-			sub.handlePPPEvent(owner.down(t))
-			require.Nil(t, server.sessions.Lookup(sid))
-			_, ok = subscriber.DefaultRegistry.Get(id)
-			require.False(t, ok)
-			require.Nil(t, l2tp.LoadSessionMetadata(subscriber.SessionID(subscriber.AccessPPPoE, uint64(ifIndex), sid)))
-			require.Len(t, down, 2)
-			require.Equal(t, second.Peer, down[1].IPv4Addr)
-			require.Equal(t, baseline, pppoeActiveSubscribers(t))
-			_, err = unix.Write(transportFD, []byte("PPP after SessionDown"))
-			require.ErrorIs(t, err, unix.EBADF, "final teardown must close the transport")
-			require.Len(t, discovery, 1)
-			packet, err := ParseDiscovery(discovery[0])
-			require.NoError(t, err)
-			require.Equal(t, CodePADT, packet.Code)
-			require.Equal(t, sid, packet.SID)
-			require.Equal(t, peerMAC, packet.DstMAC)
+			finish(second, 2)
 		})
 	}
 }

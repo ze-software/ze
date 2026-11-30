@@ -14,9 +14,12 @@ import (
 	l2tpevents "github.com/ze-software/ze/internal/component/l2tp/events"
 )
 
-// Two real CHAP and IPCP rounds run on the same admitted PPPoE worker. Each
-// packet carries only its accepted request's immutable routes. A reply to the
-// previous request cannot replace the second profile despite sharing identity.
+// Two real CHAP rounds run on the same admitted PPPoE worker. The first
+// stages the subscriber's profile; under a reauth-interval the periodic round
+// on the established session's renegotiated link keeps it (AC-25): its staging
+// is accepted and stores nothing, a reply to the retired first request cannot
+// answer it, and the reassignment carries only the admitted routes on the
+// kept network lifetime.
 func TestPPPoEFramedRoutesFollowExactAuthenticationRound(t *testing.T) {
 	driver := NewProductionDriver(discardLogger())
 	if err := driver.Start(); err != nil {
@@ -28,6 +31,9 @@ func TestPPPoEFramedRoutesFollowExactAuthenticationRound(t *testing.T) {
 	start.AuthMethod = AuthMethodCHAPMD5
 	start.AuthRequired = true
 	start.DisableIPCP = false
+	// A periodic round runs on the renegotiated link only under a
+	// reauth-interval (reauthInForce); the ticker itself never fires here.
+	start.ReauthInterval = time.Hour
 	driver.SessionsIn() <- start
 	openLifecycleLCP(t, peer)
 	first := readFramedRouteAuthRequest(t, driver, peer)
@@ -45,11 +51,10 @@ func TestPPPoEFramedRoutesFollowExactAuthenticationRound(t *testing.T) {
 	awaitLifecycleUp(t, driver.EventsOut())
 
 	writeLifecyclePacket(t, peer, ProtoLCP, LCPConfigureRequest, 0x42, nil)
-	down, ok := waitForEvent(t, driver.EventsOut(), time.Second).(EventLCPDown)
-	if !ok || !down.NetworkPhase || down.Control != first.Control {
-		t.Fatalf("LCP-down = %+v, want the exact first network", down)
+	released, ok := waitForEvent(t, driver.EventsOut(), time.Second).(EventSessionIPReleased)
+	if !ok || released.Control != first.Control || released.NetworkLifetime != firstAssignment.NetworkLifetime {
+		t.Fatalf("renegotiation event = %+v, want the first network's IPv4 release", released)
 	}
-	down.Acknowledge()
 	configure := readLifecyclePacket(t, peer, ProtoLCP, LCPConfigureRequest)
 	readLifecyclePacket(t, peer, ProtoLCP, LCPConfigureAck)
 	writeLifecyclePacket(t, peer, ProtoLCP, LCPConfigureAck, configure.Identifier, configure.Data)
@@ -59,7 +64,7 @@ func TestPPPoEFramedRoutesFollowExactAuthenticationRound(t *testing.T) {
 	}
 	secondRoute := l2tpevents.FramedRoute{Prefix: netip.MustParsePrefix("2001:db8:12::/48"), Metric: 22}
 	if err := second.StageFramedRoutes([]l2tpevents.FramedRoute{secondRoute}); err != nil {
-		t.Fatal(err)
+		t.Fatalf("periodic round staging = %v, want it ignored without error", err)
 	}
 	if err := first.StageFramedRoutes([]l2tpevents.FramedRoute{firstRoute}); !errors.Is(err, ErrRequestExpired) {
 		t.Errorf("retired request staging = %v, want request expired", err)
@@ -67,15 +72,33 @@ func TestPPPoEFramedRoutesFollowExactAuthenticationRound(t *testing.T) {
 	if err := driver.AuthResponse(first, true, "", nil); !errors.Is(err, ErrRequestExpired) {
 		t.Fatalf("retired authentication reply = %v, want request expired", err)
 	}
-	secondAssignment := awaitFramedRouteAssignment(t, driver, peer, second)
-	if secondAssignment.NetworkLifetime == firstAssignment.NetworkLifetime {
-		t.Error("renegotiation retained the first network lifetime")
+	if err := driver.AuthResponse(second, true, "", nil); err != nil {
+		t.Fatal(err)
 	}
-	if !slices.Equal(secondAssignment.FramedRoutes, []l2tpevents.FramedRoute{secondRoute}) {
-		t.Errorf("second authenticated assignment routes = %+v, want only %+v", secondAssignment.FramedRoutes, secondRoute)
+	readLifecyclePacket(t, peer, ProtoCHAP, CHAPCodeSuccess)
+	select {
+	case event := <-driver.AuthEventsOut():
+		success, ok := event.(eventAuthSuccess)
+		if !ok || success.Control != second.Control {
+			t.Fatalf("periodic round notice = %T, want the second round's success", event)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("the periodic round's accepted decision was not consumed")
+	}
+	exchange := &ncpTestDriver{driver: driver, peer: peer}
+	exchange.completeIPCP(t)
+	secondAssignment, ok := waitForEvent(t, driver.EventsOut(), time.Second).(EventSessionIPAssigned)
+	if !ok {
+		t.Fatal("the renegotiated IPCP published no reassignment")
+	}
+	if secondAssignment.NetworkLifetime != firstAssignment.NetworkLifetime {
+		t.Error("renegotiation replaced the first network lifetime")
+	}
+	if !slices.Equal(secondAssignment.FramedRoutes, []l2tpevents.FramedRoute{firstRoute}) {
+		t.Errorf("reassignment routes = %+v, want only the admitted %+v", secondAssignment.FramedRoutes, firstRoute)
 	}
 	secondAssignment.Acknowledge()
-	awaitLifecycleUp(t, driver.EventsOut())
+	renegotiationEventsUntil[EventSessionParamsChanged](t, driver.EventsOut())
 }
 
 func readFramedRouteAuthRequest(t *testing.T, driver *Driver, peer net.Conn) EventAuthRequest {

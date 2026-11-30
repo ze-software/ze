@@ -208,7 +208,7 @@ func TestObserverNativePublishersKeepOriginalScopeThroughBothDownPaths(t *testin
 	require.Len(t, observer.SessionEvents(birth), 3)
 	require.Equal(t, 13*time.Millisecond, observer.EchoState("alice").LastRTT)
 	observer.RetainKnownSessions()
-	admitted.reactor.handleLCPDown(admitted.wire.beginRestart(t))
+	admitted.reactor.handleLCPDown(admitted.wire.beginTerminate(t))
 	require.Empty(t, observer.SessionEvents(birth))
 	require.Equal(t, "down", observer.EchoState("alice").BucketState)
 	// Re-admit the optional capture lane after network withdrawal. The actual

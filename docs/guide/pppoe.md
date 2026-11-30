@@ -141,7 +141,7 @@ each session to the subscriber shaper, whose upload policer the VPP traffic
 backend refuses, and the shaper only logs the failure, so neither the default
 nor the RADIUS rate is enforced. A CoA rate change for such a session is
 answered with a CoA-NAK, because the shaper holds no confirmed state for it.
-<!-- source: internal/component/l2tp/plugins/shaper/shaper.go -- handleSubscriberSessionUp, applyTC -->
+<!-- source: internal/component/l2tp/plugins/shaper/shaper.go -- onSessionUp, applyTC -->
 <!-- source: internal/plugins/traffic/vpp/backend_linux.go -- applyInterface -->
 <!-- source: internal/component/l2tp/plugins/shaper/rate_transaction.go -- prepareRate -->
 

@@ -361,25 +361,128 @@ func (w *currentCoreWire) up(t *testing.T) ppp.EventSessionUp {
 	w.assignment.Acknowledge()
 	return w.nextUp(t)
 }
+
+// withdraw establishes the session, then ends its network lifetime the one way
+// an established session's network still ends: the peer terminates LCP. The
+// returned withdrawal is unacknowledged; the session ends after it.
 func (w *currentCoreWire) withdraw(t *testing.T) ppp.EventLCPDown {
 	t.Helper()
 	w.up(t)
-	return w.beginRestart(t)
+	return w.beginTerminate(t)
 }
+
+// currentCoreInterfaceID is the peer IPv6 interface identifier a dual-stack
+// fixture assigns, nonzero because a zero identifier is no assignment.
+var currentCoreInterfaceID = [8]byte{2, 0, 0, 0, 0, 0, 0, 7}
+
+// newCurrentCoreDualStackWire returns a dual-stack admission whose IPv4
+// assignment is published and IPv6CP still negotiating: no EventSessionUp yet,
+// so an LCP restart still ends the published network lifetime and the same
+// worker starts the next one (beginRestart). The caller MUST acknowledge the
+// returned wire's assignment before beginRestart or before assigning IPv6.
+func newCurrentCoreDualStackWire(t *testing.T, r *l2tpReactor, input *currentCoreSessionIDs) *currentCoreWire {
+	t.Helper()
+	wire := newCurrentCoreAdmission(t, r, &currentCoreAdmissionConfig{ids: *input, ipv6: true, subscriberID: ""})
+	wire.prepareNetwork(t, "grace", ppp.IPResponseArgs{Accept: true, Family: ppp.AddressFamilyIPv4,
+		Local: netip.MustParseAddr("192.0.2.1"), Peer: netip.MustParseAddr("192.0.2.7")}, currentCoreInterfaceID)
+	wire.assignment = wire.assign(t, ppp.AddressFamilyIPv4)
+	return wire
+}
+
+// beginRestart MUST run before the session's EventSessionUp. An LCP
+// Configure-Request then still ends the network lifetime through EventLCPDown
+// (NetworkPhase once NCP began) and the worker authenticates again. After
+// EventSessionUp the same request is a renegotiation that keeps the session
+// (renegotiate), so an EventSessionUp seen here is a fixture misuse.
 func (w *currentCoreWire) beginRestart(t *testing.T) ppp.EventLCPDown {
 	t.Helper()
 	w.write(t, ppp.ProtoLCP, ppp.LCPConfigureRequest, 0x63, []byte{1, 4, 5, 220})
-	for {
-		raw := w.event(t)
-		if _, up := raw.(ppp.EventSessionUp); up {
-			continue
-		} // protocol-only setup did not publish an earlier Up
-		event, ok := raw.(ppp.EventLCPDown)
-		if !ok {
-			t.Fatal("actual core LCP restart omitted withdrawal")
-		}
-		return event
+	raw := w.event(t)
+	if _, up := raw.(ppp.EventSessionUp); up {
+		t.Fatal("beginRestart ran on an established session, which renegotiates without withdrawal; use beginTerminate or renegotiate")
 	}
+	event, ok := raw.(ppp.EventLCPDown)
+	if !ok {
+		t.Fatalf("actual core LCP restart omitted withdrawal, got %T", raw)
+	}
+	return event
+}
+
+// beginTerminate ends the network lifetime by a peer Terminate-Request and
+// returns the unacknowledged withdrawal. The caller MUST acknowledge it, then
+// MAY call finishTerminate for the terminal Down that follows.
+func (w *currentCoreWire) beginTerminate(t *testing.T) ppp.EventLCPDown {
+	t.Helper()
+	w.write(t, ppp.ProtoLCP, ppp.LCPTerminateRequest, 0x64, nil)
+	withdrawal, ok := w.event(t).(ppp.EventLCPDown)
+	if !ok {
+		t.Fatal("actual core peer termination omitted withdrawal")
+	}
+	return withdrawal
+}
+
+// finishTerminate MUST follow the acknowledgement of beginTerminate's
+// withdrawal: PPP answers the Terminate-Request, then ends the session.
+func (w *currentCoreWire) finishTerminate(t *testing.T) ppp.EventSessionDown {
+	t.Helper()
+	w.read(t, ppp.ProtoLCP, ppp.LCPTerminateAck)
+	event, ok := w.event(t).(ppp.EventSessionDown)
+	if !ok {
+		t.Fatal("actual core peer termination omitted Down")
+	}
+	if event.Cause != l2tpevents.TerminateCauseUserRequest {
+		t.Fatal("actual peer termination changed cause")
+	}
+	return event
+}
+
+// renegotiate drives the peer side of an LCP renegotiation of an established
+// session, handing every lifecycle event to handle, which MUST acknowledge each
+// assignment. PPP releases each Opened family on the kept network lifetime,
+// reopens LCP without authenticating again, reopens every NCP on the kept
+// addresses and ends with EventSessionParamsChanged, never EventLCPDown.
+func (w *currentCoreWire) renegotiate(t *testing.T, handle func(ppp.Event)) ppp.EventSessionParamsChanged {
+	t.Helper()
+	families := []ppp.AddressFamily{ppp.AddressFamilyIPv4}
+	if w.ipv6 {
+		families = append(families, ppp.AddressFamilyIPv6)
+	}
+	w.write(t, ppp.ProtoLCP, ppp.LCPConfigureRequest, 0x65, []byte{1, 4, 5, 220})
+	for range families {
+		raw := w.event(t)
+		released, ok := raw.(ppp.EventSessionIPReleased)
+		if !ok {
+			t.Fatalf("established LCP renegotiation sent %T, want a family release", raw)
+		}
+		handle(released)
+	}
+	configure := w.read(t, ppp.ProtoLCP, ppp.LCPConfigureRequest)
+	w.read(t, ppp.ProtoLCP, ppp.LCPConfigureAck)
+	w.write(t, ppp.ProtoLCP, ppp.LCPConfigureAck, configure.Identifier, configure.Data)
+	reopened, ok := w.event(t).(ppp.EventLCPUp)
+	if !ok {
+		t.Fatal("actual core LCP renegotiation omitted reopened receipt")
+	}
+	if reopened.Control != w.opened.Control {
+		t.Fatal("LCP renegotiation replaced original worker")
+	}
+	w.opened = reopened
+	handle(reopened)
+	// The kept addresses need no pool answer: each NCP offers its request at once.
+	w.configurations[ppp.AddressFamilyIPv4] = w.read(t, ppp.ProtoIPCP, ppp.LCPConfigureRequest)
+	if w.ipv6 {
+		w.configurations[ppp.AddressFamilyIPv6] = w.read(t, ppp.ProtoIPv6CP, ppp.LCPConfigureRequest)
+	}
+	for _, family := range families {
+		handle(w.assign(t, family))
+	}
+	raw := w.event(t)
+	changed, ok := raw.(ppp.EventSessionParamsChanged)
+	if !ok {
+		t.Fatalf("established LCP renegotiation ended with %T, want EventSessionParamsChanged", raw)
+	}
+	handle(changed)
+	return changed
 }
 
 // finishRestart MUST follow the actual consumer ACK of beginRestart. A single
@@ -405,23 +508,10 @@ func (w *currentCoreWire) peerDown(t *testing.T) ppp.EventSessionDown {
 }
 func (w *currentCoreWire) finishPeerDown(t *testing.T) ppp.EventSessionDown {
 	t.Helper()
-	w.write(t, ppp.ProtoLCP, ppp.LCPTerminateRequest, 0x64, nil)
-	withdrawal, ok := w.event(t).(ppp.EventLCPDown)
-	if !ok {
-		t.Fatal("actual core peer termination omitted withdrawal")
-	}
 	// Protocol-only withdrawal is prerequisite to the one terminal notice being
 	// tested, not another NAS teardown that could hide a missing Down handler.
-	withdrawal.Acknowledge()
-	w.read(t, ppp.ProtoLCP, ppp.LCPTerminateAck)
-	event, ok := w.event(t).(ppp.EventSessionDown)
-	if !ok {
-		t.Fatal("actual core peer termination omitted Down")
-	}
-	if event.Cause != l2tpevents.TerminateCauseUserRequest {
-		t.Fatal("actual peer termination changed cause")
-	}
-	return event
+	w.beginTerminate(t).Acknowledge()
+	return w.finishTerminate(t)
 }
 func (w *currentCoreWire) read(t *testing.T, protocol uint16, code uint8) ppp.LCPPacket {
 	t.Helper()

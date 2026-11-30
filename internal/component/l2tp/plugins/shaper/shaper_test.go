@@ -11,6 +11,7 @@ import (
 	"github.com/ze-software/ze/internal/component/l2tp"
 	l2tpevents "github.com/ze-software/ze/internal/component/l2tp/events"
 	"github.com/ze-software/ze/internal/component/l2tp/subscriber"
+	subevents "github.com/ze-software/ze/internal/component/l2tp/subscriber/events"
 	"github.com/ze-software/ze/internal/component/traffic"
 )
 
@@ -77,12 +78,12 @@ func TestShaperSessionUpAppliesTC(t *testing.T) {
 		DefaultRate: 10_000_000,
 	})
 
-	s.onSessionUp(&l2tpevents.SessionUpPayload{
+	s.onSessionUp(l2tpSessionUp(l2tpevents.SessionUpPayload{
 		SubscriberID: "l2tp-1-100",
 		TunnelID:     1,
 		SessionID:    100,
 		Interface:    "ppp0",
-	})
+	}))
 
 	qos, ok := mb.getApplied("ppp0")
 	if !ok {
@@ -102,7 +103,7 @@ func TestShaperSessionUpAppliesTC(t *testing.T) {
 	}
 
 	// Check session stored.
-	key := sessionKey{tunnelID: 1, sessionID: 100}
+	key := "l2tp-1-100"
 	val, ok := s.sessions.Load(key)
 	if !ok {
 		t.Fatal("session not stored in map")
@@ -119,13 +120,13 @@ func TestShaperSessionUpAppliesTC(t *testing.T) {
 // VALIDATES: AC-2 -- session-down removes from state.
 func TestShaperSessionDownCleansUp(t *testing.T) {
 	s := &shaperPlugin{}
-	key := sessionKey{tunnelID: 1, sessionID: 100}
+	key := "l2tp-1-100"
 	s.sessions.Store(key, sessionState{iface: "ppp0", downloadRate: 10_000_000})
 
-	s.onSessionDown(&l2tpevents.SessionDownPayload{
+	s.onSessionDown(l2tpSessionDown(l2tpevents.SessionDownPayload{
 		TunnelID:  1,
 		SessionID: 100,
-	})
+	}))
 
 	if _, ok := s.sessions.Load(key); ok {
 		t.Fatal("session should have been removed on session-down")
@@ -142,16 +143,15 @@ func TestShaperRateChange(t *testing.T) {
 		DefaultRate: 10_000_000,
 	})
 
-	key := sessionKey{tunnelID: 1, sessionID: 100}
+	key := "l2tp-1-100"
 	s.sessions.Store(key, sessionState{
 		iface:        "ppp0",
 		downloadRate: 10_000_000,
 		appliedAt:    time.Now(),
 	})
 
-	s.onSessionRateChange(&l2tpevents.SessionRateChangePayload{
-		TunnelID:     1,
-		SessionID:    100,
+	s.onSessionRateChange(&subevents.SessionRateChangePayload{
+		SessionID:    "l2tp-1-100",
 		DownloadRate: 50_000_000,
 		UploadRate:   25_000_000,
 	})
@@ -188,14 +188,14 @@ func TestShaperRateChange(t *testing.T) {
 func TestShaperNoConfig(t *testing.T) {
 	s := &shaperPlugin{} // no config stored
 
-	s.onSessionUp(&l2tpevents.SessionUpPayload{
+	s.onSessionUp(l2tpSessionUp(l2tpevents.SessionUpPayload{
 		SubscriberID: "l2tp-1-100",
 		TunnelID:     1,
 		SessionID:    100,
 		Interface:    "ppp0",
-	})
+	}))
 
-	key := sessionKey{tunnelID: 1, sessionID: 100}
+	key := "l2tp-1-100"
 	if _, ok := s.sessions.Load(key); ok {
 		t.Fatal("no config means session should not be stored")
 	}
@@ -211,12 +211,12 @@ func TestBuildQoSForTBF(t *testing.T) {
 		DefaultRate: 5_000_000,
 	})
 
-	s.onSessionUp(&l2tpevents.SessionUpPayload{
+	s.onSessionUp(l2tpSessionUp(l2tpevents.SessionUpPayload{
 		SubscriberID: "l2tp-2-200",
 		TunnelID:     2,
 		SessionID:    200,
 		Interface:    "ppp1",
-	})
+	}))
 
 	qos, ok := mb.getApplied("ppp1")
 	if !ok {
@@ -237,12 +237,12 @@ func TestBuildQoSForHTB(t *testing.T) {
 		DefaultRate: 100_000_000,
 	})
 
-	s.onSessionUp(&l2tpevents.SessionUpPayload{
+	s.onSessionUp(l2tpSessionUp(l2tpevents.SessionUpPayload{
 		SubscriberID: "l2tp-3-300",
 		TunnelID:     3,
 		SessionID:    300,
 		Interface:    "ppp2",
-	})
+	}))
 
 	qos, ok := mb.getApplied("ppp2")
 	if !ok {
@@ -275,7 +275,7 @@ func TestSessionUpEnforcesUploadRate(t *testing.T) {
 		UploadRate:  2_000_000,
 	})
 
-	s.onSessionUp(&l2tpevents.SessionUpPayload{SubscriberID: "l2tp-4-400", TunnelID: 4, SessionID: 400, Interface: "ppp4"})
+	s.onSessionUp(l2tpSessionUp(l2tpevents.SessionUpPayload{SubscriberID: "l2tp-4-400", TunnelID: 4, SessionID: 400, Interface: "ppp4"}))
 
 	qos, ok := mb.getApplied("ppp4")
 	if !ok {
@@ -301,7 +301,7 @@ func TestSessionUpFallsBackToDefaultRateForUpload(t *testing.T) {
 	s := &shaperPlugin{}
 	s.cfgPtr.Store(&shaperConfig{QdiscType: traffic.QdiscTBF, DefaultRate: 7_000_000})
 
-	s.onSessionUp(&l2tpevents.SessionUpPayload{SubscriberID: "l2tp-5-500", TunnelID: 5, SessionID: 500, Interface: "ppp5"})
+	s.onSessionUp(l2tpSessionUp(l2tpevents.SessionUpPayload{SubscriberID: "l2tp-5-500", TunnelID: 5, SessionID: 500, Interface: "ppp5"}))
 
 	qos, ok := mb.getApplied("ppp5")
 	if !ok {
@@ -324,7 +324,7 @@ func TestSessionUpEnforcesRadiusUploadHalf(t *testing.T) {
 	l2tp.StoreSessionMetadata(subscriber.SessionID(subscriber.AccessL2TP, uint64(6), 600), &l2tp.AuthMetadata{FilterID: "rate:20mbit/5mbit"})
 	t.Cleanup(func() { l2tp.ClearSessionMetadata(subscriber.SessionID(subscriber.AccessL2TP, uint64(6), 600)) })
 
-	s.onSessionUp(&l2tpevents.SessionUpPayload{SubscriberID: subscriber.SessionID(subscriber.AccessL2TP, uint64(6), 600), TunnelID: 6, SessionID: 600, Interface: "ppp6"})
+	s.onSessionUp(l2tpSessionUp(l2tpevents.SessionUpPayload{SubscriberID: subscriber.SessionID(subscriber.AccessL2TP, uint64(6), 600), TunnelID: 6, SessionID: 600, Interface: "ppp6"}))
 
 	qos, ok := mb.getApplied("ppp6")
 	if !ok {
@@ -347,7 +347,7 @@ func TestRateChangeUpdatesUploadRate(t *testing.T) {
 	s := &shaperPlugin{}
 	s.cfgPtr.Store(&shaperConfig{QdiscType: traffic.QdiscTBF, DefaultRate: 10_000_000})
 
-	key := sessionKey{tunnelID: 7, sessionID: 700}
+	key := "l2tp-7-700"
 	s.sessions.Store(key, sessionState{
 		iface:        "ppp7",
 		downloadRate: 10_000_000,
@@ -355,9 +355,8 @@ func TestRateChangeUpdatesUploadRate(t *testing.T) {
 		appliedAt:    time.Now(),
 	})
 
-	s.onSessionRateChange(&l2tpevents.SessionRateChangePayload{
-		TunnelID:     7,
-		SessionID:    700,
+	s.onSessionRateChange(&subevents.SessionRateChangePayload{
+		SessionID:    "l2tp-7-700",
 		DownloadRate: 50_000_000,
 		UploadRate:   25_000_000,
 	})
@@ -385,7 +384,7 @@ func TestRateChangeKeepsUploadRateWhenPayloadOmitsIt(t *testing.T) {
 	s := &shaperPlugin{}
 	s.cfgPtr.Store(&shaperConfig{QdiscType: traffic.QdiscTBF, DefaultRate: 10_000_000})
 
-	key := sessionKey{tunnelID: 8, sessionID: 800}
+	key := "l2tp-8-800"
 	s.sessions.Store(key, sessionState{
 		iface:        "ppp8",
 		downloadRate: 10_000_000,
@@ -393,9 +392,8 @@ func TestRateChangeKeepsUploadRateWhenPayloadOmitsIt(t *testing.T) {
 		appliedAt:    time.Now(),
 	})
 
-	s.onSessionRateChange(&l2tpevents.SessionRateChangePayload{
-		TunnelID:     8,
-		SessionID:    800,
+	s.onSessionRateChange(&subevents.SessionRateChangePayload{
+		SessionID:    "l2tp-8-800",
 		DownloadRate: 20_000_000,
 	})
 
@@ -407,14 +405,14 @@ func TestRateChangeKeepsUploadRateWhenPayloadOmitsIt(t *testing.T) {
 
 // TestSubscriberSessionUpEnforcesUploadRate checks the PPPoE entry point. Both
 // access types terminate on a pppN, so one mechanism covers both, and the
-// handler must stop discarding its upload argument.
+// Filter-Id upload half must reach the policer.
 func TestSubscriberSessionUpEnforcesUploadRate(t *testing.T) {
 	mb := setupMockBackend(t)
 
 	s := &shaperPlugin{}
 	s.cfgPtr.Store(&shaperConfig{QdiscType: traffic.QdiscTBF, DefaultRate: 10_000_000, UploadRate: 4_000_000})
 
-	s.handleSubscriberSessionUp("ppp9", 30_000_000, 6_000_000)
+	pppoeSessionUpWithFilterID(t, s, 9, "ppp9", "rate:30mbit/6mbit")
 
 	qos, ok := mb.getApplied("ppp9")
 	if !ok {
@@ -435,15 +433,15 @@ func TestSubscriberSessionUpEnforcesUploadRate(t *testing.T) {
 }
 
 // TestSubscriberSessionUpFallsBackToConfiguredUploadRate checks the PPPoE
-// default. The session carries no per-subscriber upload rate today, so the
-// configured leaf is what the interface must get.
+// default. A session whose Access-Accept named no rate gets the
+// configured leaves.
 func TestSubscriberSessionUpFallsBackToConfiguredUploadRate(t *testing.T) {
 	mb := setupMockBackend(t)
 
 	s := &shaperPlugin{}
 	s.cfgPtr.Store(&shaperConfig{QdiscType: traffic.QdiscTBF, DefaultRate: 10_000_000, UploadRate: 4_000_000})
 
-	s.handleSubscriberSessionUp("ppp10", 0, 0)
+	pppoeSessionUpWithFilterID(t, s, 10, "ppp10", "")
 
 	qos, _ := mb.getApplied("ppp10")
 	if len(qos.Qdisc.Classes) != 0 {

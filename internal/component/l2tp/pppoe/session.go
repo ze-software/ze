@@ -16,6 +16,7 @@ import (
 	"sync"
 	"time"
 
+	l2tpevents "github.com/ze-software/ze/internal/component/l2tp/events"
 	"github.com/ze-software/ze/internal/component/l2tp/ppp"
 	"github.com/ze-software/ze/internal/component/l2tp/pppoe/dataplane"
 	"github.com/ze-software/ze/internal/core/callsink"
@@ -110,6 +111,26 @@ type Session struct {
 	closeErr        error         // latest actual producer cleanup failure; owner stays attached
 	closeNotice     chan struct{} // bounded retry/failure wake for a waiting drain
 	bridgePreparing bool          // a closing local lease can never be handed to PPP
+	// endCause is the RFC 2866 Section 5.10 cause of an end the subsystem
+	// started itself (a received PADT, a Disconnect-Request, a RADIUS timer),
+	// recorded before it stops PPP, which names every stop it is asked for NAS
+	// Request. Unspecified until one is recorded; the first recorded wins.
+	// The table owns it (recordEndCause, endCauseOf).
+	endCause l2tpevents.TerminateCause
+	// counterNetwork and counterReceipt are the network lifetime the session's
+	// first assignment opened and the PPP counter receipt captured for it
+	// before that assignment was published. RADIUS accounting reads them
+	// through the PPPoE counter source. The table owns both
+	// (retainCounterReceipt, counterCaptureFor).
+	counterNetwork l2tpevents.NetworkLifetime
+	counterReceipt ppp.NetworkCounterReceipt
+	// networkWithdrawn is true from the LCP-down that withdrew the session's
+	// network lifetime and published its subscriber session-down until LCP
+	// opens again. PPP requests an address only with LCP Opened, so while it is
+	// true the subscriber holds no address and the session's end publishes no
+	// second session-down. The table owns it (recordNetworkWithdrawn,
+	// reopenNetwork, networkWithdrawnOf).
+	networkWithdrawn bool
 }
 
 // padtPublication is the original handler's completion receipt for one exact

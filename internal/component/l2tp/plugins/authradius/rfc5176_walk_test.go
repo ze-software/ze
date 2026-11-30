@@ -25,7 +25,7 @@ import (
 	"time"
 
 	"github.com/ze-software/ze/internal/component/l2tp"
-	l2tpevents "github.com/ze-software/ze/internal/component/l2tp/events"
+	subevents "github.com/ze-software/ze/internal/component/l2tp/subscriber/events"
 	"github.com/ze-software/ze/internal/component/radius"
 	"github.com/ze-software/ze/pkg/ze"
 )
@@ -111,6 +111,18 @@ func oneSessionService(t *testing.T) *fakeL2TPService {
 	}}
 	admitCoAFixtureOriginals(t, fixture)
 	return fixture
+}
+
+// oneSessionSubscriberID answers the canonical subscriber ID a oneSessionService
+// fixture gave its one session (tunnel 10, session 20): the text of the Birth
+// admitCoAFixtureOriginals minted, which a change event names it by.
+func oneSessionSubscriberID(t *testing.T, fixture *fakeL2TPService) string {
+	t.Helper()
+	id := fixture.snap.Tunnels[0].Sessions[0].SubscriberID
+	if id == "" {
+		t.Fatal("the fixture session has no canonical subscriber ID")
+	}
+	return id
 }
 
 // errorCause answers the Error-Cause value a response carries, and whether it carries
@@ -841,12 +853,12 @@ func TestRFC5176IdentificationAttributesIdentifyOnly(t *testing.T) {
 	if len(events) != 1 {
 		t.Fatalf("events emitted: got %d, want 1", len(events))
 	}
-	payload, ok := events[0].payload.(*l2tpevents.SessionRateChangePayload)
+	payload, ok := events[0].payload.(*subevents.SessionRateChangePayload)
 	if !ok {
-		t.Fatalf("payload type: got %T, want *l2tpevents.SessionRateChangePayload", events[0].payload)
+		t.Fatalf("payload type: got %T, want *subevents.SessionRateChangePayload", events[0].payload)
 	}
-	if payload.SessionID != 20 {
-		t.Errorf("session identified: got %d, want 20", payload.SessionID)
+	if want := oneSessionSubscriberID(t, fake); payload.SessionID != want {
+		t.Errorf("session identified: got %q, want %q (session 20)", payload.SessionID, want)
 	}
 	if payload.DownloadRate != 10_000_000 {
 		t.Errorf("rate: got %d, want 10000000", payload.DownloadRate)

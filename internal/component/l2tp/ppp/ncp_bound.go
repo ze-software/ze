@@ -27,10 +27,11 @@ import (
 // nothing stops or resets it, whatever the families do, so a peer that keeps
 // one family negotiating with Configure-Naks cannot extend it. An NCP reaching
 // Opened cancels it, and so does LCP leaving Opened (resetNCP); the next NCP
-// phase arms a new one. Its expiry in the NCP phase fails the session
-// (runNCPPhase, NAS Error); after session-up it closes the link
-// (closeIdleLink, Idle Timeout). A disabled NCP never leaves Initial, so it
-// never counts as Opened: the bound counts enabled NCPs only.
+// phase arms a new one. Its expiry in the first NCP phase fails the session
+// (runNCPPhase, NAS Error); after session-up, including in the NCP phase of an
+// established session's LCP renegotiation, it closes the link (closeIdleLink,
+// Idle Timeout). A disabled NCP never leaves Initial, so it never counts as
+// Opened: the bound counts enabled NCPs only.
 
 // noNCPTimeout is the length of the no-NCP bound: the session's configured
 // ipTimeout (`ncp timeout` on L2TP), or defaultIPTimeout where the transport
@@ -101,7 +102,8 @@ func (s *pppSession) trackNoNCPBound(wasOpened bool) {
 // Closed that follows (the peer's Terminate-Ack, or TO- after Max-Terminate)
 // reports Idle Timeout (applyTransition reads noNCPBoundExpired). It reports
 // whether the session ended at once. run MUST call it only for the bound's
-// expiry outside the NCP phase.
+// expiry after session-up: outside the NCP phase, or in the renegotiated NCP
+// phase of an established session (runNCPPhase).
 //
 // RFC 1661 Section 3.7: "PPP can terminate the link at any time.  This might
 // happen because of the loss of carrier, authentication failure, link

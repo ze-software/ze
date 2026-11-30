@@ -10,7 +10,8 @@ import (
 
 	"github.com/ze-software/ze/internal/component/iface"
 	"github.com/ze-software/ze/internal/component/l2tp"
-	l2tpevents "github.com/ze-software/ze/internal/component/l2tp/events"
+	"github.com/ze-software/ze/internal/component/l2tp/subscriber"
+	subevents "github.com/ze-software/ze/internal/component/l2tp/subscriber/events"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	coreCos "github.com/ze-software/ze/internal/core/cos"
 	"github.com/ze-software/ze/internal/core/report"
@@ -135,16 +136,16 @@ func coaFixtureDispatch(t *testing.T) coaCommandDispatch {
 				if name == "" {
 					name = coaFixtureInterface(snapshot.Tunnels[i].LocalTID, session.LocalSID)
 				}
-				if _, err := l2tpevents.SessionUp.Emit(owners.bus, &l2tpevents.SessionUpPayload{
-					Birth: session.Birth, SubscriberID: session.SubscriberID,
-					TunnelID: snapshot.Tunnels[i].LocalTID, SessionID: session.LocalSID, Interface: name,
-				}); err != nil {
+				if _, err := subevents.SessionUp.Emit(owners.bus, &subevents.SessionUpPayload{Session: subscriber.Session{
+					ID: session.SubscriberID, L2TPBirth: session.Birth, AccessType: subscriber.AccessL2TP,
+					TunnelID: snapshot.Tunnels[i].LocalTID, SessionID: session.LocalSID, PppInterface: name,
+				}}); err != nil {
 					t.Fatal(err)
 				}
 				tunnelID, sessionID := snapshot.Tunnels[i].LocalTID, session.LocalSID
 				birth, subscriberID := session.Birth, session.SubscriberID
 				t.Cleanup(func() {
-					if _, err := l2tpevents.SessionDown.Emit(owners.bus, &l2tpevents.SessionDownPayload{Birth: birth, SubscriberID: subscriberID, TunnelID: tunnelID, SessionID: sessionID}); err != nil {
+					if _, err := subevents.SessionDown.Emit(owners.bus, &subevents.SessionDownPayload{Session: subscriber.Session{ID: subscriberID, L2TPBirth: birth, AccessType: subscriber.AccessL2TP, TunnelID: tunnelID, SessionID: sessionID}}); err != nil {
 						t.Error(err)
 					}
 				})

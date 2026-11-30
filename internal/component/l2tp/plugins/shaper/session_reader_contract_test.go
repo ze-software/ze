@@ -183,8 +183,8 @@ func isSessionEvent(namespace, eventType string) bool {
 }
 
 // TestSessionEventReaderDoesNotCallBackIntoTheReactor validates A-3 and the
-// reader contract for the shaper: shaperPlugin.onSessionUp, onSessionDown and
-// onSubscriberSessionDown handle their events without calling into the
+// reader contract for the shaper: shaperPlugin.onSessionUp and onSessionDown
+// handle the subscriber events the bridge re-publishes without calling into the
 // reactor and without publishing a session event from inside the handler. A
 // reader runs on the publishing goroutine, so either would wait behind the
 // order ticket its own caller holds.
@@ -212,11 +212,11 @@ func TestSessionEventReaderDoesNotCallBackIntoTheReactor(t *testing.T) {
 	})
 
 	const tunnelID, sessionID = uint16(11), uint16(7)
-	key := sessionKey{tunnelID: tunnelID, sessionID: sessionID}
-	if _, err := l2tpevents.SessionUp.Emit(bus, &l2tpevents.SessionUpPayload{
+	key := "l2tp-11-7"
+	if _, err := subevents.SessionUp.Emit(bus, l2tpSessionUp(l2tpevents.SessionUpPayload{
 		SubscriberID: "l2tp-11-7",
 		TunnelID:     tunnelID, SessionID: sessionID, Interface: "ppp7",
-	}); err != nil {
+	})); err != nil {
 		t.Fatalf("publish SessionUp: %v", err)
 	}
 	if _, applied := backend.getApplied("ppp7"); !applied {
@@ -226,10 +226,10 @@ func TestSessionEventReaderDoesNotCallBackIntoTheReactor(t *testing.T) {
 		t.Fatal("the SessionUp handler stored no session state: it did not run")
 	}
 
-	if _, err := l2tpevents.SessionDown.Emit(bus, &l2tpevents.SessionDownPayload{
+	if _, err := subevents.SessionDown.Emit(bus, l2tpSessionDown(l2tpevents.SessionDownPayload{
 		TunnelID: tunnelID, SessionID: sessionID, Username: "grace",
 		Cause: l2tpevents.TerminateCauseAdminReset,
-	}); err != nil {
+	})); err != nil {
 		t.Fatalf("publish SessionDown: %v", err)
 	}
 	if _, stored := s.sessions.Load(key); stored {

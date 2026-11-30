@@ -1,0 +1,887 @@
+package ppp
+
+import (
+	"bytes"
+	"context"
+	"net"
+	"net/netip"
+	"slices"
+	"sync"
+	"testing"
+	"testing/synctest"
+	"time"
+
+	l2tpevents "github.com/ze-software/ze/internal/component/l2tp/events"
+)
+
+// renegotiationSession builds a lifecycle session authenticating with method,
+// with IPCP enabled when ipv4 is set and IPv6CP disabled.
+func renegotiationSession(t *testing.T, method AuthMethod, ipv4 bool) (*pppSession, chan Event, chan AuthEvent, chan IPEvent, *fakeBackend) {
+	t.Helper()
+	s, _, events := newRFC1661Session(LCPStateInitial)
+	s.configuredAuthMethod = method
+	s.authTimeout = 20 * time.Second
+	s.ipTimeout = 20 * time.Second
+	s.echoInterval = time.Hour
+	s.disableIPCP = !ipv4
+	backend, ok := testHandleFor(s).backend.(*fakeBackend)
+	if !ok {
+		t.Fatalf("session backend is %T, want *fakeBackend", testHandleFor(s).backend)
+	}
+	auth := make(chan AuthEvent, 16)
+	ips := make(chan IPEvent, 4)
+	s.authEventsOut = auth
+	s.ipEventsOut = ips
+	return s, events, auth, ips, backend
+}
+
+// openRenegotiationLCP opens LCP and returns Ze's first Configure-Request.
+func openRenegotiationLCP(t *testing.T, peer net.Conn) LCPPacket {
+	t.Helper()
+	request := readLifecyclePacket(t, peer, ProtoLCP, LCPConfigureRequest)
+	writeLifecyclePacket(t, peer, ProtoLCP, LCPConfigureAck, request.Identifier, request.Data)
+	writeLifecyclePacket(t, peer, ProtoLCP, LCPConfigureRequest, 0x31, nil)
+	readLifecyclePacket(t, peer, ProtoLCP, LCPConfigureAck)
+	return request
+}
+
+// authenticateRenegotiationSession completes the first authentication round
+// as alice, consumes the round's success notice, and returns its CHAP
+// Challenge (zero for no authentication). Draining the notice leaves the
+// auth channel holding only what a later round emits.
+func authenticateRenegotiationSession(t *testing.T, peer net.Conn, auth <-chan AuthEvent, method AuthMethod) LCPPacket {
+	t.Helper()
+	if method == AuthMethodNone {
+		select {
+		case ev := <-auth:
+			req, ok := ev.(EventAuthRequest)
+			if !ok {
+				t.Fatalf("first auth event = %T, want EventAuthRequest", ev)
+			}
+			answerAuthRequestForTest(t, req, authResponseMsg{accept: true})
+		case <-time.After(5 * time.Second):
+			t.Fatal("no authentication request for the first round")
+		}
+		awaitRenegotiationAuthSuccess(t, auth)
+		return LCPPacket{}
+	}
+	challenge := readLifecyclePacket(t, peer, ProtoCHAP, CHAPCodeChallenge)
+	answerLifecycleChallenge(t, peer, auth, method, challenge, true)
+	awaitRenegotiationAuthSuccess(t, auth)
+	return challenge
+}
+
+// awaitRenegotiationAuthSuccess consumes the success notice an accepted
+// round emits after its reply (eventAuthSuccess).
+func awaitRenegotiationAuthSuccess(t *testing.T, auth <-chan AuthEvent) {
+	t.Helper()
+	select {
+	case ev := <-auth:
+		if _, ok := ev.(eventAuthSuccess); !ok {
+			t.Fatalf("auth event after an accepted round = %T, want its success notice", ev)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("an accepted round emitted no success notice")
+	}
+}
+
+// openRenegotiationIPCP answers the address request and opens IPCP on
+// 192.0.2.1 / 192.0.2.2.
+func openRenegotiationIPCP(t *testing.T, peer net.Conn, ips <-chan IPEvent) {
+	t.Helper()
+	request, _ := pendingLifecycleNCP(t, peer, ips, AddressFamilyIPv4)
+	writeLifecyclePacket(t, peer, ProtoIPCP, LCPConfigureAck, request.Identifier, request.Data)
+}
+
+// renegotiateLCP sends a peer Configure-Request on an Opened link, acks Ze's
+// new Configure-Request, and returns it.
+func renegotiateLCP(t *testing.T, peer net.Conn) LCPPacket {
+	t.Helper()
+	request := restartLifecycleLCP(t, peer)
+	writeLifecyclePacket(t, peer, ProtoLCP, LCPConfigureAck, request.Identifier, request.Data)
+	return request
+}
+
+// renegotiationEventsUntil returns the first event of type T and the events
+// before it. A session-down before T fails the test unless T is that event.
+func renegotiationEventsUntil[T Event](t *testing.T, events <-chan Event) (T, []Event) {
+	t.Helper()
+	var seen []Event
+	deadline := time.After(5 * time.Second)
+	for {
+		select {
+		case ev := <-events:
+			if want, ok := ev.(T); ok {
+				return want, seen
+			}
+			if down, ok := ev.(EventSessionDown); ok {
+				t.Fatalf("session went down: %+v", down)
+			}
+			seen = append(seen, ev)
+		case <-deadline:
+			var zero T
+			t.Fatalf("no %T reached the transport; saw %+v", zero, seen)
+			return zero, seen
+		}
+	}
+}
+
+// renegotiationAuthOption answers the Authentication-Protocol option data of
+// an LCP Configure-Request, and false when it names none.
+func renegotiationAuthOption(t *testing.T, request LCPPacket) ([]byte, bool) {
+	t.Helper()
+	opts, err := ParseLCPOptions(request.Data)
+	if err != nil {
+		t.Fatalf("parse Configure-Request options %x: %v", request.Data, err)
+	}
+	return lookupOption(opts, LCPOptAuthProto)
+}
+
+// readLCPUntil reads frames, skipping every other packet, until an LCP packet
+// of code arrives.
+func readLCPUntil(t *testing.T, peer net.Conn, code uint8) LCPPacket {
+	t.Helper()
+	buf := make([]byte, MaxFrameBufLen)
+	for range 64 {
+		if err := peer.SetReadDeadline(time.Now().Add(60 * time.Second)); err != nil {
+			t.Fatal(err)
+		}
+		n, err := peer.Read(buf)
+		if err != nil {
+			t.Fatalf("reading for LCP code %d: %v", code, err)
+		}
+		proto, payload, _, err := ParseFrame(buf[:n])
+		if err != nil {
+			t.Fatal(err)
+		}
+		if proto != ProtoLCP {
+			continue
+		}
+		pkt, err := ParseLCPPacket(payload)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if pkt.Code == code {
+			return pkt
+		}
+	}
+	t.Fatalf("LCP code %d never arrived", code)
+	return LCPPacket{}
+}
+
+// answerChallengeAs answers challenge with User-Name name, has the handler
+// accept it, and reads Ze's reply, which must carry wantCode.
+func answerChallengeAs(t *testing.T, peer net.Conn, auth <-chan AuthEvent, challenge LCPPacket, name string, wantCode uint8) {
+	t.Helper()
+	value := bytes.Repeat([]byte{0x33}, chapMD5DigestLen)
+	data := append([]byte{byte(len(value))}, value...)
+	data = append(data, name...)
+	writeLifecyclePacket(t, peer, ProtoCHAP, CHAPCodeResponse, challenge.Identifier, data)
+	select {
+	case ev := <-auth:
+		req, ok := ev.(EventAuthRequest)
+		if !ok {
+			t.Fatalf("auth event = %T, want EventAuthRequest", ev)
+		}
+		answerAuthRequestForTest(t, req, authResponseMsg{accept: true})
+	case <-time.After(5 * time.Second):
+		t.Fatal("authentication handler never received the response")
+	}
+	readLifecyclePacket(t, peer, ProtoCHAP, wantCode)
+}
+
+// VALIDATES: AC-6 -- a second entry into Opened of an established session
+// emits EventSessionParamsChanged with the session's MTU, never a second
+// EventSessionUp, and sends no EventLCPDown.
+// PREVENTS: the transports re-running session activation on renegotiation.
+func TestRenegotiationEmitsParamsChangedNotSessionUp(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s, events, auth, _, _ := renegotiationSession(t, AuthMethodNone, false)
+		peer := runLifecycleSession(t, s)
+		openRenegotiationLCP(t, peer)
+		authenticateRenegotiationSession(t, peer, auth, AuthMethodNone)
+		up, _ := renegotiationEventsUntil[EventSessionUp](t, events)
+
+		renegotiateLCP(t, peer)
+		changed, before := renegotiationEventsUntil[EventSessionParamsChanged](t, events)
+		for _, ev := range before {
+			switch ev.(type) {
+			case EventSessionUp, EventLCPDown:
+				t.Fatalf("renegotiation published %T", ev)
+			}
+		}
+		if changed.MTU != up.MTU {
+			t.Fatalf("EventSessionParamsChanged MTU = %d, want the session's %d", changed.MTU, up.MTU)
+		}
+		if changed.Control != up.Control {
+			t.Fatal("EventSessionParamsChanged names another worker than EventSessionUp")
+		}
+		synctest.Wait()
+		for len(events) > 0 {
+			if ev, ok := (<-events).(EventSessionUp); ok {
+				t.Fatalf("second EventSessionUp after renegotiation: %+v", ev)
+			}
+		}
+	})
+}
+
+// VALIDATES: AC-17 -- the first Configure-Request of a CHAP session names
+// CHAP-MD5, and Ze's renegotiated one on the established session names no
+// Authentication-Protocol (RFC 1661 Section 3.5).
+// PREVENTS: an Access-Request per renegotiation (D-6).
+func TestRenegotiationConfigureRequestOmitsAuthProtocol(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s, events, auth, _, _ := renegotiationSession(t, AuthMethodCHAPMD5, false)
+		peer := runLifecycleSession(t, s)
+		first := openRenegotiationLCP(t, peer)
+		if data, ok := renegotiationAuthOption(t, first); !ok || !bytes.Equal(data, []byte{0xc2, 0x23, chapAlgorithmMD5}) {
+			t.Fatalf("first Configure-Request Authentication-Protocol = %x (present %v), want c22305", data, ok)
+		}
+		authenticateRenegotiationSession(t, peer, auth, AuthMethodCHAPMD5)
+		renegotiationEventsUntil[EventSessionUp](t, events)
+
+		renegotiated := renegotiateLCP(t, peer)
+		if data, ok := renegotiationAuthOption(t, renegotiated); ok {
+			t.Fatalf("renegotiated Configure-Request names Authentication-Protocol %x", data)
+		}
+		renegotiationEventsUntil[EventSessionParamsChanged](t, events)
+	})
+}
+
+// VALIDATES: AC-17 -- the renegotiated EventLCPUp of an established CHAP
+// session reports the method the session authenticated with, although its
+// Configure-Request named none: the reactor shows that value as the session's
+// auth-method, and the session keeps that admission.
+// PREVENTS: `show l2tp session` reporting "none" for an authenticated
+// subscriber after a renegotiation (EventLCPUp carrying configuredAuthMethod).
+func TestRenegotiationLCPUpReportsAdmittedAuthMethod(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s, events, auth, _, _ := renegotiationSession(t, AuthMethodCHAPMD5, false)
+		peer := runLifecycleSession(t, s)
+		openRenegotiationLCP(t, peer)
+		authenticateRenegotiationSession(t, peer, auth, AuthMethodCHAPMD5)
+		renegotiationEventsUntil[EventSessionUp](t, events)
+
+		renegotiateLCP(t, peer)
+		opened, _ := renegotiationEventsUntil[EventLCPUp](t, events)
+		if opened.NegotiatedAuthMethod != AuthMethodCHAPMD5 {
+			t.Fatalf("renegotiated EventLCPUp auth method = %s, want the admitted chap-md5", opened.NegotiatedAuthMethod)
+		}
+		renegotiationEventsUntil[EventSessionParamsChanged](t, events)
+	})
+}
+
+// VALIDATES: AC-17 -- authentication runs once per logical session: the
+// renegotiation of an established CHAP session sends no Challenge and emits
+// no EventAuthRequest. A Challenge would block the session on the pipe, so
+// EventSessionParamsChanged arriving proves none was written.
+// PREVENTS: a second RADIUS Access-Request on renegotiation (R-6).
+func TestRenegotiationDoesNotRerunAuth(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s, events, auth, _, _ := renegotiationSession(t, AuthMethodCHAPMD5, false)
+		peer := runLifecycleSession(t, s)
+		openRenegotiationLCP(t, peer)
+		authenticateRenegotiationSession(t, peer, auth, AuthMethodCHAPMD5)
+		renegotiationEventsUntil[EventSessionUp](t, events)
+
+		renegotiateLCP(t, peer)
+		renegotiationEventsUntil[EventSessionParamsChanged](t, events)
+		synctest.Wait()
+		if len(auth) != 0 {
+			t.Fatalf("renegotiation emitted %d authentication events, want none", len(auth))
+		}
+	})
+}
+
+// VALIDATES: AC-17 survivor -- LCP leaving Opened during the first
+// authentication keeps today's path: EventLCPDown, the Authentication-Protocol
+// requested again, a fresh authentication, then the one EventSessionUp.
+// PREVENTS: the latch admitting a session that never authenticated.
+func TestRenegotiationBeforeEstablishmentRerunsAuth(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s, events, auth, _, _ := renegotiationSession(t, AuthMethodCHAPMD5, false)
+		peer := runLifecycleSession(t, s)
+		openRenegotiationLCP(t, peer)
+		readLifecyclePacket(t, peer, ProtoCHAP, CHAPCodeChallenge)
+
+		renegotiated := renegotiateLCP(t, peer)
+		if _, ok := renegotiationAuthOption(t, renegotiated); !ok {
+			t.Fatal("renegotiation before establishment dropped the Authentication-Protocol")
+		}
+		fresh := readLifecyclePacket(t, peer, ProtoCHAP, CHAPCodeChallenge)
+		answerLifecycleChallenge(t, peer, auth, AuthMethodCHAPMD5, fresh, true)
+		_, before := renegotiationEventsUntil[EventSessionUp](t, events)
+		lcpDown := false
+		for _, ev := range before {
+			if _, ok := ev.(EventLCPDown); ok {
+				lcpDown = true
+			}
+			if _, ok := ev.(EventSessionParamsChanged); ok {
+				t.Fatal("a session not yet established reported a parameter change")
+			}
+		}
+		if !lcpDown {
+			t.Fatal("LCP leaving Opened before establishment sent no EventLCPDown")
+		}
+	})
+}
+
+// VALIDATES: AC-25 -- with reauthInterval set on a CHAP-MD5 session, Ze's
+// renegotiated Configure-Request names CHAP-MD5, a fresh Challenge with a new
+// Identifier runs before the NCP phase, and the session reports a parameter
+// change rather than a second session-up.
+// PREVENTS: one Configure-Request letting a peer escape re-authentication.
+func TestRenegotiationUnderReauthKeepsAuthProtocol(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s, events, auth, _, _ := renegotiationSession(t, AuthMethodCHAPMD5, false)
+		s.reauthInterval = time.Hour
+		peer := runLifecycleSession(t, s)
+		openRenegotiationLCP(t, peer)
+		initial := authenticateRenegotiationSession(t, peer, auth, AuthMethodCHAPMD5)
+		renegotiationEventsUntil[EventSessionUp](t, events)
+
+		renegotiated := renegotiateLCP(t, peer)
+		if data, ok := renegotiationAuthOption(t, renegotiated); !ok || !bytes.Equal(data, []byte{0xc2, 0x23, chapAlgorithmMD5}) {
+			t.Fatalf("renegotiated Authentication-Protocol = %x (present %v), want c22305", data, ok)
+		}
+		fresh := readLifecyclePacket(t, peer, ProtoCHAP, CHAPCodeChallenge)
+		if fresh.Identifier == initial.Identifier {
+			t.Fatal("the renegotiation round reused the initial Challenge Identifier")
+		}
+		answerLifecycleChallenge(t, peer, auth, AuthMethodCHAPMD5, fresh, true)
+		_, before := renegotiationEventsUntil[EventSessionParamsChanged](t, events)
+		for _, ev := range before {
+			if _, ok := ev.(EventSessionUp); ok {
+				t.Fatal("the renegotiation round published a second EventSessionUp")
+			}
+		}
+	})
+}
+
+// VALIDATES: AC-25 survivor -- under periodic re-authentication a rejected
+// renegotiation round, and a peer Nak or Reject of the Authentication-Protocol,
+// end the session.
+// PREVENTS: a renegotiated link carrying on unauthenticated.
+func TestRenegotiationReauthRefusedEndsSession(t *testing.T) {
+	for _, refusal := range []string{"rejected-round", "nak", "reject"} {
+		t.Run(refusal, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				s, events, auth, _, _ := renegotiationSession(t, AuthMethodCHAPMD5, false)
+				s.reauthInterval = time.Hour
+				peer := runLifecycleSession(t, s)
+				openRenegotiationLCP(t, peer)
+				authenticateRenegotiationSession(t, peer, auth, AuthMethodCHAPMD5)
+				renegotiationEventsUntil[EventSessionUp](t, events)
+
+				if refusal == "rejected-round" {
+					renegotiateLCP(t, peer)
+					fresh := readLifecyclePacket(t, peer, ProtoCHAP, CHAPCodeChallenge)
+					answerLifecycleChallenge(t, peer, auth, AuthMethodCHAPMD5, fresh, false)
+					if down := awaitLifecycleDown(t, events); down.Cause != l2tpevents.TerminateCauseNASError {
+						t.Fatalf("rejected round ended for cause %v, want NAS Error", down.Cause)
+					}
+					return
+				}
+				request := restartLifecycleLCP(t, peer)
+				code := LCPConfigureNak
+				option := authOption(authProtoPAP)
+				if refusal == "reject" {
+					code = LCPConfigureReject
+					option = authOption(authProtoCHAP, chapAlgorithmMD5)
+				}
+				writeLifecyclePacket(t, peer, ProtoLCP, code, request.Identifier, optStream(option))
+				terminate := readLCPUntil(t, peer, LCPTerminateRequest)
+				writeLifecyclePacket(t, peer, ProtoLCP, LCPTerminateAck, terminate.Identifier, nil)
+				if down := awaitLifecycleDown(t, events); down.Cause != l2tpevents.TerminateCauseNASRequest {
+					t.Fatalf("refused Authentication-Protocol ended for cause %v, want NAS Request", down.Cause)
+				}
+			})
+		})
+	}
+}
+
+// VALIDATES: AC-26 -- a periodic round and a renegotiation round accepted for
+// another User-Name end the session with a CHAP Failure; a periodic round for
+// the same User-Name keeps it up.
+// PREVENTS: an accepted name replacing the established subscriber (R-12).
+func TestReauthRefusesIdentityChange(t *testing.T) {
+	for _, round := range []string{"periodic-same", "periodic-other", "renegotiation-other"} {
+		t.Run(round, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				s, events, auth, _, _ := renegotiationSession(t, AuthMethodCHAPMD5, false)
+				s.reauthInterval = time.Second
+				if round == "renegotiation-other" {
+					s.reauthInterval = time.Hour
+				}
+				peer := runLifecycleSession(t, s)
+				openRenegotiationLCP(t, peer)
+				authenticateRenegotiationSession(t, peer, auth, AuthMethodCHAPMD5)
+				renegotiationEventsUntil[EventSessionUp](t, events)
+				if round == "renegotiation-other" {
+					renegotiateLCP(t, peer)
+				}
+				challenge := readLifecyclePacket(t, peer, ProtoCHAP, CHAPCodeChallenge)
+				if round == "periodic-same" {
+					answerChallengeAs(t, peer, auth, challenge, "alice", CHAPCodeSuccess)
+					// The session stays up: the next periodic round arrives.
+					readLifecyclePacket(t, peer, ProtoCHAP, CHAPCodeChallenge)
+					synctest.Wait()
+					for len(events) > 0 {
+						if down, ok := (<-events).(EventSessionDown); ok {
+							t.Fatalf("same-name round ended the session: %+v", down)
+						}
+					}
+					return
+				}
+				answerChallengeAs(t, peer, auth, challenge, "bob", CHAPCodeFailure)
+				if down := awaitLifecycleDown(t, events); down.Cause != l2tpevents.TerminateCauseNASError {
+					t.Fatalf("identity change ended for cause %v, want NAS Error", down.Cause)
+				}
+			})
+		})
+	}
+}
+
+// VALIDATES: AC-17, R-9, AC-6 -- an established session's renegotiation
+// releases IPv4 on its network lifetime, restarts IPCP from Initial with no
+// new address request, reassigns the kept addresses on the same lifetime and
+// username, and programs pppN again (SetMTU, AddAddressP2P).
+// PREVENTS: a second pool allocation, a new network lifetime, or a reopen
+// that never reaches the dataplane (TestRenegotiationStillProgramsDataplane).
+func TestRenegotiationRestartsNCPOnKeptAddress(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s, events, auth, ips, backend := renegotiationSession(t, AuthMethodNone, true)
+		peer := runLifecycleSession(t, s)
+		openRenegotiationLCP(t, peer)
+		authenticateRenegotiationSession(t, peer, auth, AuthMethodNone)
+		openRenegotiationIPCP(t, peer, ips)
+		first, _ := renegotiationEventsUntil[EventSessionIPAssigned](t, events)
+		renegotiationEventsUntil[EventSessionUp](t, events)
+		mtuCalls := len(backend.MTUCalls())
+
+		renegotiateLCP(t, peer)
+		released, before := renegotiationEventsUntil[EventSessionIPReleased](t, events)
+		for _, ev := range before {
+			if _, ok := ev.(EventLCPDown); ok {
+				t.Fatal("renegotiation of an established session sent EventLCPDown")
+			}
+		}
+		if released.Family != AddressFamilyIPv4 || released.NetworkLifetime != first.NetworkLifetime {
+			t.Fatalf("release = %+v, want IPv4 on lifetime %v", released, first.NetworkLifetime)
+		}
+		request := readLifecyclePacket(t, peer, ProtoIPCP, LCPConfigureRequest)
+		if len(ips) != 0 {
+			t.Fatal("renegotiated IPCP asked the address handler again")
+		}
+		peerData := []byte{IPCPOptIPAddress, 6, 192, 0, 2, 2}
+		writeLifecyclePacket(t, peer, ProtoIPCP, LCPConfigureRequest, 0x61, peerData)
+		readLifecyclePacket(t, peer, ProtoIPCP, LCPConfigureAck)
+		writeLifecyclePacket(t, peer, ProtoIPCP, LCPConfigureAck, request.Identifier, request.Data)
+
+		again, _ := renegotiationEventsUntil[EventSessionIPAssigned](t, events)
+		if again.NetworkLifetime != first.NetworkLifetime {
+			t.Fatalf("reassignment lifetime = %v, want the kept %v", again.NetworkLifetime, first.NetworkLifetime)
+		}
+		if again.Local != netip.MustParseAddr("192.0.2.1") || again.Peer != netip.MustParseAddr("192.0.2.2") {
+			t.Fatalf("reassignment = %v/%v, want the kept 192.0.2.1/192.0.2.2", again.Local, again.Peer)
+		}
+		if again.Username != first.Username {
+			t.Fatalf("reassignment username = %q, want %q", again.Username, first.Username)
+		}
+		renegotiationEventsUntil[EventSessionParamsChanged](t, events)
+		if calls := backend.P2PCalls(); len(calls) != 2 || calls[1].peer != "192.0.2.2/32" {
+			t.Fatalf("AddAddressP2P calls = %+v, want the kept pair programmed again", calls)
+		}
+		if len(backend.MTUCalls()) <= mtuCalls {
+			t.Fatal("renegotiation did not set the pppN MTU again")
+		}
+	})
+}
+
+// VALIDATES: AC-17 survivor -- an established session whose renegotiated
+// NCPs open nothing within the no-NCP bound sends an LCP Terminate-Request
+// and ends with Idle Timeout, because the session was up.
+// PREVENTS: a renegotiated session failing as a negotiation error.
+func TestRenegotiationNCPFailureEndsIdleTimeout(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s, events, auth, ips, _ := renegotiationSession(t, AuthMethodNone, true)
+		// The no-NCP bound is the session's ipTimeout (noNCPTimeout).
+		s.ipTimeout = 2 * time.Second
+		peer := runLifecycleSession(t, s)
+		openRenegotiationLCP(t, peer)
+		authenticateRenegotiationSession(t, peer, auth, AuthMethodNone)
+		openRenegotiationIPCP(t, peer, ips)
+		renegotiationEventsUntil[EventSessionUp](t, events)
+
+		renegotiateLCP(t, peer)
+		terminate := readLCPUntil(t, peer, LCPTerminateRequest)
+		writeLifecyclePacket(t, peer, ProtoLCP, LCPTerminateAck, terminate.Identifier, nil)
+		down, _ := renegotiationEventsUntil[EventSessionDown](t, events)
+		if down.Cause != l2tpevents.TerminateCauseIdleTimeout {
+			t.Fatalf("renegotiated session with no NCP ended for cause %v, want Idle Timeout", down.Cause)
+		}
+	})
+}
+
+// peerSelectionRecorder records the reservations a peer-negotiated
+// (0xFFFFFFFF) session admits and releases. Safe for concurrent use: the
+// session goroutine calls it while the test reads it.
+type peerSelectionRecorder struct {
+	mu       sync.Mutex
+	admitted []netip.Addr
+	releases int
+}
+
+func (r *peerSelectionRecorder) admit(addr netip.Addr) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.admitted = append(r.admitted, addr)
+	return true
+}
+
+func (r *peerSelectionRecorder) release() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.releases++
+}
+
+func (r *peerSelectionRecorder) snapshot() ([]netip.Addr, int) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return slices.Clone(r.admitted), r.releases
+}
+
+// openPeerSelectedIPCP acks Ze's IPCP Configure-Request, proposes chosen as
+// the peer's own address, reads Ze's Configure-Ack and returns the
+// assignment that follows.
+func openPeerSelectedIPCP(t *testing.T, peer net.Conn, events <-chan Event, chosen netip.Addr) EventSessionIPAssigned {
+	t.Helper()
+	request := readLifecyclePacket(t, peer, ProtoIPCP, LCPConfigureRequest)
+	writeLifecyclePacket(t, peer, ProtoIPCP, LCPConfigureAck, request.Identifier, request.Data)
+	octets := chosen.As4()
+	writeLifecyclePacket(t, peer, ProtoIPCP, LCPConfigureRequest, 0x61, append([]byte{IPCPOptIPAddress, 6}, octets[:]...))
+	readLifecyclePacket(t, peer, ProtoIPCP, LCPConfigureAck)
+	assigned, _ := renegotiationEventsUntil[EventSessionIPAssigned](t, events)
+	return assigned
+}
+
+// VALIDATES: AC-6 survivor -- a peer-negotiated (0xFFFFFFFF) session whose
+// peer proposes another usable address when IPCP reopens after an LCP
+// renegotiation gets that address admitted and reassigned on the kept network
+// lifetime and programmed on pppN, replacing the reservation as an Opened
+// IPCP renegotiation does: no reservation is released while the session
+// lives.
+// PREVENTS: a renegotiated peer-negotiated session refused its new address,
+// or one that drops its reservation and takes a new network lifetime.
+func TestRenegotiationPeerNegotiatedAddressChange(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s, events, auth, ips, backend := renegotiationSession(t, AuthMethodNone, true)
+		recorder := &peerSelectionRecorder{}
+		peer := runLifecycleSession(t, s)
+		openRenegotiationLCP(t, peer)
+		authenticateRenegotiationSession(t, peer, auth, AuthMethodNone)
+		select {
+		case ev := <-ips:
+			req, ok := ev.(EventIPRequest)
+			if !ok || req.Family != AddressFamilyIPv4 {
+				t.Fatalf("address request = %+v, want IPv4", ev)
+			}
+			answerIPRequestForTest(t, req, ipResponseMsg{
+				accept: true, family: AddressFamilyIPv4,
+				local: netip.MustParseAddr("192.0.2.1"), peerNegotiated: true,
+				checkPeerIPv4:   func(netip.Addr) bool { return true },
+				admitPeerIPv4:   recorder.admit,
+				releasePeerIPv4: recorder.release,
+			})
+		case <-time.After(5 * time.Second):
+			t.Fatal("IPCP never requested an address")
+		}
+		initial := netip.MustParseAddr("192.0.2.50")
+		first := openPeerSelectedIPCP(t, peer, events, initial)
+		if first.Peer != initial {
+			t.Fatalf("first assignment peer = %v, want the peer's %v", first.Peer, initial)
+		}
+		renegotiationEventsUntil[EventSessionUp](t, events)
+
+		renegotiateLCP(t, peer)
+		renegotiationEventsUntil[EventSessionIPReleased](t, events)
+		chosen := netip.MustParseAddr("192.0.2.60")
+		again := openPeerSelectedIPCP(t, peer, events, chosen)
+		if again.Peer != chosen {
+			t.Fatalf("reassignment peer = %v, want the newly proposed %v", again.Peer, chosen)
+		}
+		if again.NetworkLifetime != first.NetworkLifetime {
+			t.Fatalf("reassignment lifetime = %v, want the kept %v", again.NetworkLifetime, first.NetworkLifetime)
+		}
+		renegotiationEventsUntil[EventSessionParamsChanged](t, events)
+		admitted, releases := recorder.snapshot()
+		if !slices.Equal(admitted, []netip.Addr{initial, chosen}) {
+			t.Fatalf("admitted reservations = %v, want %v then %v", admitted, initial, chosen)
+		}
+		if releases != 0 {
+			t.Fatalf("the live session released its reservation %d times, want none", releases)
+		}
+		calls := backend.P2PCalls()
+		if len(calls) != 2 || calls[1].peer != "192.0.2.60/32" {
+			t.Fatalf("AddAddressP2P calls = %+v, want the new peer address programmed", calls)
+		}
+	})
+}
+
+// renegotiateCounterReceiptLCP sends a peer Configure-Request on the
+// established counter-receipt session, waits for the IPv4 release on the kept
+// network lifetime, and reads Ze's Configure-Request and Configure-Ack,
+// leaving Ze's request unanswered.
+func renegotiateCounterReceiptLCP(t *testing.T, fixture *counterReceiptFixture) LCPPacket {
+	t.Helper()
+	options := buildOptionStream([]LCPOption{mruOpt(1500), magicOpt(proxyTransmitPeerMagic)})
+	writeLifecyclePacket(t, fixture.peer, ProtoLCP, LCPConfigureRequest, 0x52, options)
+	released, _ := renegotiationEventsUntil[EventSessionIPReleased](t, fixture.driver.EventsOut())
+	if released.NetworkLifetime != fixture.assignment.NetworkLifetime {
+		t.Fatalf("release lifetime = %v, want the kept %v", released.NetworkLifetime, fixture.assignment.NetworkLifetime)
+	}
+	request := readLifecyclePacket(t, fixture.peer, ProtoLCP, LCPConfigureRequest)
+	readLifecyclePacket(t, fixture.peer, ProtoLCP, LCPConfigureAck)
+	return request
+}
+
+// VALIDATES: R-16, AC-24 -- an established session's LCP renegotiation
+// leaves its network counter receipt open: no terminal read happens then, the
+// reassignment carries the original baseline on the same network lifetime,
+// and the terminal sample read when the session ends measures the whole
+// lifetime from that baseline, the renegotiation's both sides included.
+// PREVENTS: a renegotiation finishing the receipt, so the Stop reports only
+// the traffic before it.
+func TestRenegotiationKeepsCounterReceiptOpen(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		owner := &counterReceiptOwner{}
+		fixture := admitCounterReceipt(t, nil, 231, owner)
+		fixture.assignment.Acknowledge()
+		awaitLifecycleUp(t, fixture.driver.EventsOut())
+
+		request := renegotiateCounterReceiptLCP(t, &fixture)
+		synctest.Wait()
+		if _, ready := fixture.receipt.TerminalSnapshot(); ready {
+			t.Fatal("the renegotiation finished the network's counter receipt")
+		}
+		if reads := owner.reads.Load(); reads != 1 {
+			t.Fatalf("counter reads after the renegotiation = %d, want only the baseline", reads)
+		}
+		writeLifecyclePacket(t, fixture.peer, ProtoLCP, LCPConfigureAck, request.Identifier, request.Data)
+		renegotiationEventsUntil[EventLCPUp](t, fixture.driver.EventsOut())
+		ipcp := readLifecyclePacket(t, fixture.peer, ProtoIPCP, LCPConfigureRequest)
+		writeLifecyclePacket(t, fixture.peer, ProtoIPCP, LCPConfigureRequest, 0x62, []byte{IPCPOptIPAddress, 6, 192, 0, 2, 2})
+		readLifecyclePacket(t, fixture.peer, ProtoIPCP, LCPConfigureAck)
+		writeLifecyclePacket(t, fixture.peer, ProtoIPCP, LCPConfigureAck, ipcp.Identifier, ipcp.Data)
+		again, _ := renegotiationEventsUntil[EventSessionIPAssigned](t, fixture.driver.EventsOut())
+		if again.NetworkLifetime != fixture.assignment.NetworkLifetime {
+			t.Fatalf("reassignment lifetime = %v, want the kept %v", again.NetworkLifetime, fixture.assignment.NetworkLifetime)
+		}
+		baseline, err := again.BaselineCounters.Counters()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if baseline != (l2tpevents.TrafficTotals{RxBytes: 100, TxBytes: 300, RxPackets: 7, TxPackets: 11}) {
+			t.Fatalf("reassignment baseline = %+v, want the network's original one", baseline)
+		}
+		again.Acknowledge()
+		renegotiationEventsUntil[EventSessionParamsChanged](t, fixture.driver.EventsOut())
+		if _, ready := fixture.receipt.TerminalSnapshot(); ready {
+			t.Fatal("the reopened network's counter receipt is already finished")
+		}
+		if !fixture.assignment.Control.Cancel() {
+			t.Fatal("original cancellation failed")
+		}
+		requireReceiptTotals(t, fixture.receipt)
+	})
+}
+
+// VALIDATES: the session ending while its LCP renegotiation keeps the
+// channel disconnected ends the network with no second Disconnect: the
+// renegotiation's disconnect was that epoch's one, and the terminal sample is
+// still measured.
+// PREVENTS: a second PPPIOCDISCONN-equivalent call on a detached owner, which
+// a backend answering an error would turn into unavailable Stop counters.
+func TestRenegotiationEndedBeforeReopenDisconnectsOnce(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		owner := &counterReceiptOwner{}
+		fixture := admitCounterReceipt(t, nil, 232, owner)
+		fixture.assignment.Acknowledge()
+		awaitLifecycleUp(t, fixture.driver.EventsOut())
+
+		renegotiateCounterReceiptLCP(t, &fixture)
+		synctest.Wait()
+		if got := owner.disconnects.Load(); got != 1 {
+			t.Fatalf("renegotiation Disconnect calls = %d, want one", got)
+		}
+		if !fixture.assignment.Control.Cancel() {
+			t.Fatal("original cancellation failed")
+		}
+		requireReceiptTotals(t, fixture.receipt)
+		if got := owner.disconnects.Load(); got != 1 {
+			t.Fatalf("session ended mid-renegotiation: Disconnect calls = %d, want one", got)
+		}
+	})
+}
+
+// renegotiateAdmittedL2TPSession establishes an L2TP-birth session whose
+// first round assigned an accounting-claimed admission binding, checks its
+// channel forwards, renegotiates LCP, reopens IPCP on the kept addresses and
+// returns the admission receipt, the first assignment and the reassignment,
+// the last unacknowledged.
+func renegotiateAdmittedL2TPSession(t *testing.T) (*l2tpBirthProducerSession, AuthAdmissionReceipt, EventSessionIPAssigned, EventSessionIPAssigned) {
+	t.Helper()
+	session, request := startAuthAdmissionDriver(t)
+	approval, err := request.ClaimAccountingAssignment()
+	if err != nil {
+		t.Fatal(err)
+	}
+	receipt := request.AccountingAdmission()
+	acceptAuthAdmissionRequest(t, session, request)
+	first := prepareAuthAdmissionIPCP(t, session)
+	if !approval.Approve(first.Birth, first.NetworkLifetime) {
+		t.Fatal("the accounting owner could not approve the first assignment")
+	}
+	first.Acknowledge()
+	session.requireUp(t)
+	if !session.channelConnected(t) {
+		t.Fatal("the established session's channel is not connected")
+	}
+
+	options := buildOptionStream([]LCPOption{mruOpt(1500), magicOpt(proxyTransmitPeerMagic)})
+	writeLifecyclePacket(t, session.peer, ProtoLCP, LCPConfigureRequest, 0x53, options)
+	released, _ := renegotiationEventsUntil[EventSessionIPReleased](t, session.driver.EventsOut())
+	if released.Birth != session.birth || released.NetworkLifetime != first.NetworkLifetime {
+		t.Fatalf("release = %+v, want IPv4 of birth %v on lifetime %v", released, session.birth, first.NetworkLifetime)
+	}
+	lcp := readLifecyclePacket(t, session.peer, ProtoLCP, LCPConfigureRequest)
+	readLifecyclePacket(t, session.peer, ProtoLCP, LCPConfigureAck)
+	writeLifecyclePacket(t, session.peer, ProtoLCP, LCPConfigureAck, lcp.Identifier, lcp.Data)
+	renegotiationEventsUntil[EventLCPUp](t, session.driver.EventsOut())
+	exchange := &ncpTestDriver{driver: session.driver, peer: session.peer}
+	exchange.completeIPCP(t)
+	again, _ := renegotiationEventsUntil[EventSessionIPAssigned](t, session.driver.EventsOut())
+	select {
+	case event := <-session.driver.AuthEventsOut():
+		t.Fatalf("the renegotiation authenticated again: %T", event)
+	case event := <-session.driver.IPEventsOut():
+		t.Fatalf("the renegotiation asked for a new address: %T", event)
+	default:
+	}
+	return session, receipt, first, again
+}
+
+// VALIDATES: R-9, A-6 -- an L2TP session's renegotiated IPCP reopens through
+// the admission binding its first round assigned: the reassignment keeps the
+// birth, the worker and the network lifetime, the transport acknowledgement
+// alone completes it (the accounting owner is asked for no new approval), the
+// session reports a parameter change, and the binding still resolves to the
+// first assignment's network.
+// PREVENTS: the reopen refused with ErrRequestExpired, held for an approval
+// nobody gives, or started on a new network lifetime.
+func TestRenegotiationReopensL2TPAdmissionOnKeptBinding(t *testing.T) {
+	session, receipt, first, again := renegotiateAdmittedL2TPSession(t)
+	if again.Birth != session.birth || again.Control != session.control {
+		t.Fatal("the reassignment changed the original birth or worker")
+	}
+	if again.NetworkLifetime != first.NetworkLifetime {
+		t.Fatalf("reassignment lifetime = %v, want the kept %v", again.NetworkLifetime, first.NetworkLifetime)
+	}
+	again.Acknowledge()
+	changed, _ := renegotiationEventsUntil[EventSessionParamsChanged](t, session.driver.EventsOut())
+	if changed.Birth != session.birth || changed.Control != session.control {
+		t.Fatal("the parameter change changed the original birth or worker")
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+	defer cancel()
+	assigned, err := receipt.Assignment(ctx)
+	if err != nil {
+		t.Fatalf("the kept admission binding no longer resolves: %v", err)
+	}
+	if assigned.NetworkLifetime != first.NetworkLifetime {
+		t.Fatalf("admission resolves lifetime %v, want the first %v", assigned.NetworkLifetime, first.NetworkLifetime)
+	}
+	// The renegotiation acknowledged the peer's new Magic-Number, so the
+	// live link answers an Echo-Request carrying that value (RFC 1661
+	// Section 5.8); handleLCPPacket discards one carrying the proxy
+	// lifetime's 0xCAFEBABE, which is no longer the peer's.
+	assertProxyTransmitEcho(t, &ncpTestDriver{peer: session.peer}, proxyTransmitPeerMagic)
+}
+
+// VALIDATES: AC-17 -- a renegotiated family's forwarding resumes only once
+// the transport acknowledged its reassignment: while the reassignment waits,
+// the channel the renegotiation disconnected stays disconnected, and the
+// acknowledgement connects it before the parameter change is published.
+// PREVENTS: the reopen forwarding traffic for an address the transport has
+// not yet published.
+func TestRenegotiationForwardingWaitsForAcknowledgement(t *testing.T) {
+	session, _, _, again := renegotiateAdmittedL2TPSession(t)
+	if session.channelConnected(t) {
+		t.Fatal("the renegotiated channel forwards before the transport acknowledged its reassignment")
+	}
+	again.Acknowledge()
+	renegotiationEventsUntil[EventSessionParamsChanged](t, session.driver.EventsOut())
+	if !session.channelConnected(t) {
+		t.Fatal("the acknowledged reassignment did not connect the channel")
+	}
+}
+
+// VALIDATES: AC-17, R-8 -- an established L2TP session's LCP renegotiation
+// withdraws its Framed-Routes newest first with the IPv4 release on the kept
+// network lifetime, sends no LCP-down, and installs the same routes again
+// through its interface once IPCP reopens and the reassignment, which still
+// carries the admitted profile, is acknowledged.
+// PREVENTS: Framed-Routes lost for the rest of the session after a
+// renegotiation, or kept in the kernel while the family is down.
+func TestRenegotiationReinstallsFramedRoutes(t *testing.T) {
+	backend := &fakeBackend{requireAdminUp: true}
+	driver := NewProductionDriver(discardLogger())
+	if err := driver.Start(); err != nil {
+		t.Fatal(err)
+	}
+	start, peer := framedRouteLeaseStart(t, 34, backend)
+	t.Cleanup(func() { closeConn(peer); driver.Stop() })
+	driver.SessionsIn() <- start
+	openLifecycleLCP(t, peer)
+	request := readFramedRouteAuthRequest(t, driver, peer)
+	if err := request.StageFramedRoutes(framedRouteProfile); err != nil {
+		t.Fatal(err)
+	}
+	first := awaitFramedRouteAssignment(t, driver, peer, request)
+	first.Acknowledge()
+	awaitLifecycleUp(t, driver.EventsOut())
+
+	writeLifecyclePacket(t, peer, ProtoLCP, LCPConfigureRequest, 0x43, nil)
+	released, before := renegotiationEventsUntil[EventSessionIPReleased](t, driver.EventsOut())
+	for _, ev := range before {
+		if _, ok := ev.(EventLCPDown); ok {
+			t.Fatal("renegotiation of an established session sent EventLCPDown")
+		}
+	}
+	if released.NetworkLifetime != first.NetworkLifetime {
+		t.Fatalf("release lifetime = %v, want the kept %v", released.NetworkLifetime, first.NetworkLifetime)
+	}
+	newestFirst := []routeCall{framedRouteWant[1], framedRouteWant[0]}
+	if got := backend.RouteRemoveCalls(); !slices.Equal(got, newestFirst) {
+		t.Fatalf("routes withdrawn with the release = %+v, want newest first %+v", got, newestFirst)
+	}
+	lcp := readLifecyclePacket(t, peer, ProtoLCP, LCPConfigureRequest)
+	readLifecyclePacket(t, peer, ProtoLCP, LCPConfigureAck)
+	writeLifecyclePacket(t, peer, ProtoLCP, LCPConfigureAck, lcp.Identifier, lcp.Data)
+	renegotiationEventsUntil[EventLCPUp](t, driver.EventsOut())
+	exchange := &ncpTestDriver{driver: driver, peer: peer}
+	exchange.completeIPCP(t)
+	again, _ := renegotiationEventsUntil[EventSessionIPAssigned](t, driver.EventsOut())
+	if !slices.Equal(again.FramedRoutes, framedRouteProfile) {
+		t.Errorf("reassignment routes = %+v, want the admitted profile", again.FramedRoutes)
+	}
+	if got := backend.RouteAddCalls(); !slices.Equal(got, framedRouteWant) {
+		t.Fatalf("routes added before the reassignment was acknowledged = %+v, want only the first installation", got)
+	}
+	again.Acknowledge()
+	renegotiationEventsUntil[EventSessionParamsChanged](t, driver.EventsOut())
+	want := slices.Concat(framedRouteWant, framedRouteWant)
+	if got := backend.RouteAddCalls(); !slices.Equal(got, want) {
+		t.Fatalf("routes after the reopen = %+v, want the profile installed again %+v", got, want)
+	}
+}

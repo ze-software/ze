@@ -12,9 +12,11 @@
 package pppoe
 
 import (
+	"bytes"
 	"context"
 	"log/slog"
 	"net"
+	"strings"
 	"sync"
 	"testing"
 
@@ -372,4 +374,105 @@ func TestPPPoEIfIndexAbove16BitsKeepsDistinctSessions(t *testing.T) {
 	// Echo-Reply. The Magic-Number is zero because none was negotiated.
 	highOwner.send(t, ppp.ProtoLCP, ppp.LCPEchoRequest, 0x51, []byte{0, 0, 0, 0})
 	highOwner.read(t, ppp.ProtoLCP, ppp.LCPEchoReply)
+}
+
+// subsystemLog is a log sink the subsystem writes while the test reads it, so
+// every access holds the lock.
+type subsystemLog struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (l *subsystemLog) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.buf.Write(p)
+}
+
+func (l *subsystemLog) String() string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.buf.String()
+}
+
+// countingBus counts every publication on top of recordBus's dispatch.
+type countingBus struct {
+	*recordBus
+	mu    sync.Mutex
+	emits int
+}
+
+func (b *countingBus) Emit(namespace, eventType string, payload any) (int, error) {
+	b.mu.Lock()
+	b.emits++
+	b.mu.Unlock()
+	return b.recordBus.Emit(namespace, eventType, payload)
+}
+
+func (b *countingBus) published() int {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.emits
+}
+
+// TestPPPoESessionParamsChangedHandledInPlace proves the PPPoE half of AC-6:
+// the EventSessionParamsChanged PPP sends after an established session's LCP
+// renegotiation reaches its own case, publishes nothing, leaves the registered
+// session (its state and first ActivatedAt) as session-up left it, and keeps
+// the admitted worker running.
+// VALIDATES: handlePPPEvent handles EventSessionParamsChanged in place.
+// PREVENTS: the event falling into the internal-defect arm, and a second
+// subscriber session-up for a session every consumer already holds.
+// MUTATION: removing the case logs "PPPoE ignored a PPP event it has no
+// handler for" under doctor-internal-defect.
+func TestPPPoESessionParamsChangedHandledInPlace(t *testing.T) {
+	const ifIndex = 23
+	const sid = uint16(86)
+
+	bus := &countingBus{recordBus: newRecordBus()}
+	sub := newTestSubsystem(t, bus, ifIndex)
+	logs := &subsystemLog{}
+	sub.logger = slog.New(slog.NewTextHandler(logs, nil))
+
+	srv := sub.servers[ifIndex]
+	mac := net.HardwareAddr{0xaa, 0xbb, 0xcc, 0xdd, 0xee, 0x03}
+	if err := srv.sessions.Add(&Session{SID: sid, MAC: mac, IfName: "eth0", Opened: fixtureOpened(t, "ppp6")}); err != nil {
+		t.Fatalf("seed session table: %v", err)
+	}
+	t.Cleanup(func() { subscriber.DefaultRegistry.Remove(pppoeSessionID(ifIndex, sid)) })
+
+	owner := fixtureCurrentStart(t, srv, srv.sessions.Lookup(sid), &fixtureCurrentStartConfig{method: ppp.AuthMethodNone, dual: false})
+	owner.authenticate(t, &fixtureCurrentAuthConfig{username: ""})
+	up := owner.up(t)
+	sub.handlePPPEvent(up)
+	before, ok := subscriber.DefaultRegistry.Get(pppoeSessionID(ifIndex, sid))
+	if !ok {
+		t.Fatal("session-up did not register the session")
+	}
+	published := bus.published()
+
+	sub.handlePPPEvent(ppp.EventSessionParamsChanged{
+		Birth: up.Birth, SubscriberID: up.SubscriberID, Control: up.Control,
+		TunnelID: up.TunnelID, SessionID: up.SessionID, MTU: up.MTU - 8,
+	})
+
+	if got := bus.published(); got != published {
+		t.Fatalf("a renegotiation published %d events, want none", got-published)
+	}
+	after, ok := subscriber.DefaultRegistry.Get(pppoeSessionID(ifIndex, sid))
+	if !ok {
+		t.Fatal("a renegotiation removed the registered session")
+	}
+	if after.State != subscriber.StateActive {
+		t.Fatalf("registry state = %s, want %s", after.State, subscriber.StateActive)
+	}
+	if !after.ActivatedAt.Equal(before.ActivatedAt) {
+		t.Fatalf("registry ActivatedAt = %v, want the first activation %v", after.ActivatedAt, before.ActivatedAt)
+	}
+	if !up.Control.Active() {
+		t.Fatal("a renegotiation of an admitted session canceled its worker")
+	}
+	if strings.Contains(logs.String(), "no handler for") {
+		t.Fatalf("EventSessionParamsChanged reached the internal-defect arm: %s", logs.String())
+	}
 }
