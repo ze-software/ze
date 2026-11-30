@@ -346,9 +346,11 @@ func TestVPPIsShownAfterTheRelease(t *testing.T) {
 	}
 
 	section := homeReleaseSection(t)
-	strip := sliceBetween(t, section, `<a class="release-after reveal"`, "</a>")
+	if got := strings.Count(section, `<span class="release-after-tag">Planned for after the first release</span>`); got != 1 {
+		t.Errorf("the after-release row carries its label %d times, want once", got)
+	}
+	strip := sliceBetween(t, section, `<a class="release-after"`, "</a>")
 	for _, want := range []string{
-		`<span class="release-after-tag">After the first release · not counted</span>`,
 		`<strong>VPP data plane</strong><span>works, but is not supported in the first release</span>`,
 		`<span class="release-after-count">1 `,
 	} {
@@ -370,11 +372,15 @@ func TestVPPIsShownAfterTheRelease(t *testing.T) {
 // MUTATION: rendering the percentage for the first row, or dropping the
 // post-release mark, turns it red.
 func TestADelayedComponentSaysPostRelease(t *testing.T) {
-	delayed := releaseRow{component: &releaseComponent{ID: "isis", Short: "IS-IS", Title: "IS-IS"}, delayed: 2}
+	delayed := releaseRow{component: &releaseComponent{ID: "isis", Short: "IS-IS", Title: "IS-IS"}, delayed: 2, movedOut: 2}
 	done := releaseRow{component: &releaseComponent{ID: "ospf", Short: "OSPF", Title: "OSPF"}, closed: []string{"a", "b", "c"}, delayed: 1}
+	// A component whose release work all closed before the quarter began has
+	// nothing left and nothing closed, and only later work filed after the
+	// release: it is done, so it reads 100%, never Post-release.
+	before := releaseRow{component: &releaseComponent{ID: "mpls", Short: "MPLS", Title: "MPLS"}, delayed: 3}
 	history := releaseHistory{Quarter: "2026-10-01", Components: map[string][]int{},
 		Days: []releaseHistoryDay{{Date: "2026-10-01", Open: 3}, {Date: "2026-10-02", Closed: 3}}}
-	section, err := publishReleaseProgress(t.TempDir(), &releaseComponents{}, &history, []releaseRow{delayed, done}, nil)
+	section, err := publishReleaseProgress(t.TempDir(), &releaseComponents{}, &history, []releaseRow{delayed, done, before}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -389,6 +395,10 @@ func TestADelayedComponentSaysPostRelease(t *testing.T) {
 	ospf := sliceBetween(t, html, `title="OSPF:`, "</li>")
 	if !strings.Contains(ospf, "100<small>%</small>") || !strings.Contains(ospf, "1 post-release") {
 		t.Errorf("a component that closed its work reads 100%% and still names what moved: %s (owner ruling, website/AI.md)", ospf)
+	}
+	mpls := sliceBetween(t, html, `title="MPLS:`, "</li>")
+	if strings.Contains(mpls, "Post-release</span>") || !strings.Contains(mpls, "100<small>%</small>") || !strings.Contains(mpls, "3 post-release") {
+		t.Errorf("a component whose release work closed before the quarter reads 100%% and names its later work: %s (owner ruling, website/AI.md)", mpls)
 	}
 }
 

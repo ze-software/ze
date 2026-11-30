@@ -17,6 +17,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 	"unicode"
 	"unicode/utf8"
 
@@ -291,6 +292,9 @@ func plainFiguresOfArtifact(output string) ([]plainFigure, error) {
 		if !strings.HasSuffix(entry.Name(), ".html") {
 			return nil
 		}
+		if datedUpdateReport(filepath.ToSlash(relative)) {
+			return nil
+		}
 		content, err := os.ReadFile(path) //nolint:gosec // the check reads the artifact it was pointed at
 		if err != nil {
 			return err
@@ -306,6 +310,27 @@ func plainFiguresOfArtifact(output string) ([]plainFigure, error) {
 		return nil, err
 	}
 	return findings, nil
+}
+
+// datedUpdateReport answers whether page is one dated update report,
+// project/changes/<YYYY-MM-DD>/index.html. A report states the values of its
+// own day and its post keeps them fixed (ze-stat-snapshot), so a figure on it
+// is history: on the day it is published it equals the live value, and it is
+// still never a copy that should follow it.
+func datedUpdateReport(page string) bool {
+	rest, ok := strings.CutPrefix(page, changesDirectory+"/")
+	if !ok {
+		return false
+	}
+	date, name, ok := strings.Cut(rest, "/")
+	if !ok {
+		return false
+	}
+	if name != pageIndexFile {
+		return false
+	}
+	_, err := time.Parse(time.DateOnly, date)
+	return err == nil
 }
 
 // plainFigures answers each figure one page shows outside a marker.

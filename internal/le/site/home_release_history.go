@@ -246,7 +246,7 @@ func collectReleaseHistory(root, quarter string, catalog *releaseComponents) (re
 	if err != nil {
 		return releaseHistory{}, err
 	}
-	history := releaseHistory{Quarter: quarter, Start: len(previous.release), Components: map[string][]int{}}
+	history := releaseHistory{Quarter: quarter, Start: len(previous.release), Components: map[string][]int{}, movedOut: map[string]bool{}}
 	// Each closure's component is resolved once the quarter is read, from the
 	// last text the spec held (releaseClosureComponents).
 	var lasts []releaseLastText
@@ -262,6 +262,7 @@ func collectReleaseHistory(root, quarter string, catalog *releaseComponents) (re
 			}
 			if current.plan[name] {
 				history.MovedOut++
+				history.movedOut[name] = true
 				continue
 			}
 			closed++

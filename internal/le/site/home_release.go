@@ -57,6 +57,10 @@ type releaseHistory struct {
 	Start    int `json:"start"`
 	Added    int `json:"added"`
 	MovedOut int `json:"moved_out"`
+	// movedOut names each spec counted in MovedOut, so a component can tell
+	// release work moved after the release this quarter from work that closed
+	// before it began.
+	movedOut map[string]bool
 	// Components holds, per component, the specs closed since the quarter
 	// began, counted up to each recorded day.
 	Components map[string][]int `json:"components"`
@@ -167,6 +171,7 @@ type releaseRow struct {
 	open      []releaseSpec
 	closed    []string // specs of the component the quarter's history saw close
 	delayed   int      // specs of the component filed after the first release
+	movedOut  int      // of those, the specs the quarter moved out of the release
 	stages    releaseStages
 }
 
@@ -245,6 +250,9 @@ func homeReleaseProgress(paths Paths) (string, error) {
 				continue
 			}
 			rows[rowOf[id]].delayed++ // filed after the first release: neither done nor left
+			if history.movedOut[item.Name] {
+				rows[rowOf[id]].movedOut++
+			}
 			continue
 		case components.PlacementUnspecified:
 			return "", fmt.Errorf("%s: components.Declared answered a spec filed in no tree it covers; report this site build defect", item.Path)

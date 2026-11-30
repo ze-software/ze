@@ -1193,9 +1193,9 @@ with Ze.". The section shows:
   color on the scale from far (orange) to near (green). The cells run from
   the fewest specs left to the most. A component with no spec left keeps its
   cell.
-  A component at zero only because its specs moved after the first release
-  reads "Post-release" in place of a percentage, and every cell names how many
-  of its specs are post-release.
+  A component at zero only because the quarter moved its specs after the
+  first release reads "Post-release" in place of a percentage, and every cell
+  names how many of its specs are post-release.
 - a trend line of the share of the quarter's work still open each day,
   falling from 100%.
 - a link to the release roadmap, and one strip for each component after the
@@ -1273,8 +1273,11 @@ counted figure (the headline, the flow tiles, the trend, a cell's share
 closed and its specs left and closed): it shows only in the marks the count
 leaves out, the post-release count of its component's cell, and of a
 component after the release, that component's strip. A cell with no release
-spec left or closed reads "Post-release" in place of 100% while such a spec
-names its component, as the owner ruled (`website/AI.md`). A proposal shows
+spec left or closed reads "Post-release" in place of 100% only when the
+quarter moved a release spec of its component after the release
+(`releaseOnlyDelayed`); a component whose release work closed before the
+quarter began reads 100% with its post-release count, as the owner ruled
+(`website/AI.md`). A proposal shows
 nowhere. A cell
 counts as closed only the specs the quarter's history saw close for the
 component. Every status a spec may declare has a stage, and a spec with any
@@ -1409,14 +1412,33 @@ the three test layer cards. Each takes the countdown card's background, one
 border and one radius, and none holds a boxed panel. The owner rulings that
 fix this are in `website/AI.md`, "Owner rulings".
 
-The RFC card, "Mandatory RFC requirements proven", is an article of
-`homeTemplate`: its two percentages in the countdown's large gradient figure,
-side by side, each over the sentence that says what it counts; the count of
-RFCs implemented and of unreviewed requirement lists as tiles (`site.js`
-hides the second tile when its value is 0); the "Our testing goal" and
-"Counting history" folds; and the two links. Under each sentence is a slot,
-`{rfc_graph_all}` and `{rfc_graph_built}`, for a graph of that percentage per
-day. `homeRFCShareGraphs` fills both from the view of `data/rfc/history.json`
+The card "Testing Ze against network standards" compares two sets of mandatory
+RFC requirements. The left bar covers features Ze ships. The right bar adds
+requirements for features Ze has yet to build. A segment shows its count when
+the whole number fits. The left legend gives the shared counts and the right
+legend gives the additional category. On narrow screens the two bars stack
+in the same order.
+<!-- source: internal/le/site/homebody.go -- homeTemplate -->
+<!-- source: internal/le/site/home_rfc.go -- homeRFCBar -->
+<!-- source: website/assets/css/30-components.css -- .site-home .rfc-top, .site-home .rfc-share .rfc-seg -->
+
+The report link opens the compliance page filtered to the RFCs Ze implements.
+The caption gives the size of that selection and, when applicable, the number
+of RFCs whose requirement lists still await review. The card also links to
+the RFC coverage map. Two expandable sections explain how a test proves a
+requirement and how the counting rules have changed.
+<!-- source: internal/le/site/homebody.go -- homeTemplate -->
+<!-- source: internal/le/site/home.go -- renderHome -->
+<!-- source: internal/le/site/home_rfc.go -- homeRFCReportURL, homeRFCNonzero -->
+
+In dark mode the large figures on the countdown, scenario and RFC cards all
+use the same pale violet to pale blue gradient. In light mode the countdown
+and scenario totals use four stops from deep purple through indigo to blue.
+The RFC percentages use two stops from deep purple to blue.
+<!-- source: website/assets/css/30-components.css -- --release-figure-stops, .site-home .release-big -->
+
+Under each percentage is a slot, `{rfc_graph_built}` or `{rfc_graph_all}`, for
+its daily history. `homeRFCShareGraphs` fills both from the view of `data/rfc/history.json`
 when the artifact holds that file and its view holds a `home` subject:
 `home.all` and `home.built`, each an `area` and a `line` path on a 100 by 30
 canvas, as `countSparkline` writes them. No build publishes that file yet, so
@@ -2099,18 +2121,12 @@ scoped tag claims and give zero whole-requirement credit. The compliance index
 publishes no proof percentage: its sections count the MUST rows of the walked
 enrolled RFCs. The homepage RFC card states two, from
 `rfc.ImplementedSectionsOf` through the site facts, by owner ruling of
-2026-11-23 (`website/AI.md`, "Owner rulings"). The first is the proven MUST
-rows, Ze proven plus OS verified, over the MUST rows Ze and the OS owe (Ze
-proven, OS verified, proof pending, OS testing gap, exclusion unchecked, not
-assessed and not built) in the walked RFCs Ze implements
-(`rfc.proven_percent`, `rfc.proven_display` of `rfc.must_kept_display`), and
-it names the not built rows it holds (`rfc.must_not_built_display`), which
-need no test until their part is built. The second is the same proven rows
-over only the MUST rows of what Ze builds, the owed rows less the not built
-ones (`rfc.proven_built_percent`, `rfc.proven_display` of
-`rfc.must_built_display`), so it shows how well the shipped features are
-tested. Then come the implemented RFC count with its not-walked part, and a
-link to the RFC dependency map beside the link to the compliance index. A row not owed (not applicable, declined, OS blocked) is on neither side,
+2026-11-23 (`website/AI.md`, "Owner rulings"). Both use the same verified
+requirements from the reviewed RFCs Ze implements, including those met by
+the operating system. The first divides them by the mandatory requirements of
+what Ze builds. The second includes requirements for features Ze has yet to
+build in its denominator. "Homepage evidence cards" describes the two bars
+and the report link. A row not owed (not applicable, declined, OS blocked) is on neither side,
 and a row counts not owed only when its evidence passes the exclusion evidence
 check (`docs/contributing/rfc-conformance-gates.md`).
 The gated-binding partition still spans every implemented RFC, walked or not,

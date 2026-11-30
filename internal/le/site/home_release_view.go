@@ -261,8 +261,8 @@ func releaseViewCells(rows []releaseRow, history *releaseHistory) []releaseViewC
 		}
 		text.Reset().Str(row.component.Title).Str(": ").Int(int64(closed)).Str(" closed since ").Str(quarter).Str(", ").Int(int64(left)).Str(" left")
 		cell.Title = text.String()
-		// A component at zero only because its specs moved after the release is
-		// not done: its cell says post-release rather than 100%.
+		// A component at zero only because the quarter moved its specs after
+		// the release is not done: its cell says post-release in place of 100%.
 		if releaseOnlyDelayed(row) {
 			cell.Post = releasePostRelease
 		} else {
@@ -282,8 +282,11 @@ func releaseViewCells(rows []releaseRow, history *releaseHistory) []releaseViewC
 }
 
 // releaseOnlyDelayed answers whether a component has nothing left and nothing
-// closed, and at least one spec filed under plan/post-release/ whose
-// Subsystem row names it.
+// closed because the quarter moved its release work after the release: at
+// least one of its specs filed under plan/post-release/ left the release
+// since the quarter began. A component whose release work closed before the
+// quarter, with only later work filed after the release, is done and reads
+// 100%.
 func releaseOnlyDelayed(row *releaseRow) bool {
 	if len(row.open) != 0 {
 		return false
@@ -291,7 +294,7 @@ func releaseOnlyDelayed(row *releaseRow) bool {
 	if len(row.closed) != 0 {
 		return false
 	}
-	return row.delayed > 0
+	return row.movedOut > 0
 }
 
 // releaseCompletionColor places a share closed on the scale from far (orange)
@@ -453,11 +456,19 @@ func releaseMarkup(view *releaseView, components *releaseComponents) string {
 		releaseLogMarkup(&b, view)
 	}
 	b.Str("                <p class=\"release-more\"><a href=\"project/roadmap/\">Every spec left, by priority, is on the release roadmap →</a></p>\n")
-	for index := range view.After {
-		component := &components.After[index]
-		b.Str("                <a class=\"release-after reveal\" href=\"project/roadmap/\"><span class=\"release-after-tag\">After the first release · not counted</span>")
-		b.Str("<strong>").Str(html.EscapeString(component.Short)).Str("</strong><span>").Str(html.EscapeString(component.Note)).Str("</span>")
-		b.Str("<span class=\"release-after-count\">").Str(historyValueHTML(releaseRowSubject(releaseSubjectAfter, index), "count")).Str(" specs</span></a>\n")
+	// The work after the first release is one compact row: its label once,
+	// then one chip per component with its note, when it has one, and its count.
+	if len(view.After) > 0 {
+		b.Str("                <div class=\"release-after-row reveal\"><span class=\"release-after-tag\">Planned for after the first release</span>\n")
+		for index := range view.After {
+			component := &components.After[index]
+			b.Str("                    <a class=\"release-after\" href=\"project/roadmap/\"><strong>").Str(html.EscapeString(component.Short)).Str("</strong>")
+			if component.Note != "" {
+				b.Str("<span>").Str(html.EscapeString(component.Note)).Str("</span>")
+			}
+			b.Str("<span class=\"release-after-count\">").Str(historyValueHTML(releaseRowSubject(releaseSubjectAfter, index), "count")).Str(" specs</span></a>\n")
+		}
+		b.Str("                </div>\n")
 	}
 	b.Str("            </section>\n")
 	return b.String()
