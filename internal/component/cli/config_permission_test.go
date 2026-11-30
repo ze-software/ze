@@ -17,6 +17,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/ze-software/ze/internal/component/config"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 )
 
@@ -203,6 +204,74 @@ func TestEditorGateLeavesNavigationUngated(t *testing.T) {
 			assert.NotErrorIs(t, err, pluginserver.ErrUnauthorized, "line %q", line)
 		}
 	}
+}
+
+// A session may inspect the named candidate's protected, reusable credentials
+// only while its bound policy grants the same permission as a raw download.
+func TestConfigShowCredentialsFollowSessionAuthority(t *testing.T) {
+	m := editModelOverRealSchema(t)
+	require.NoError(t, m.editor.SetValue([]string{"system", "authentication", "user", "alice"}, "password", maskTestHash))
+	_, err := m.dispatchCommand("option none")
+	require.NoError(t, err)
+	const name = "client-edge.conf"
+	scoped := "show system authentication user alice"
+	for _, tc := range []struct {
+		name      string
+		authority FilesystemAuthority
+		policy    ConfigAuthorizer
+		wantHash  bool
+	}{
+		{"named SSH grant", FilesystemAuthorityDaemon, func(p string) bool { return p == "config commit "+name }, true},
+		{"other configuration only", FilesystemAuthorityDaemon, func(p string) bool { return p == "config commit client-other.conf" }, false},
+		{"read-only SSH", FilesystemAuthorityDaemon, func(string) bool { return false }, false},
+		{"missing SSH policy", FilesystemAuthorityDaemon, nil, false},
+		{"browser adapter", FilesystemAuthorityUnknown, nil, false},
+		{"operator-owned file or console", FilesystemAuthorityOperatorLocal, nil, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m.filesystemAuthority = tc.authority
+			m.SetConfigAuthorizer(tc.policy, name)
+			check := func(output string) {
+				t.Helper()
+				require.Contains(t, output, "password ")
+				if tc.wantHash {
+					assert.Contains(t, output, maskTestHash)
+					assert.NotContains(t, output, config.SecretDataPlaceholder)
+				} else {
+					assert.Contains(t, output, config.SecretDataPlaceholder)
+					assert.NotContains(t, output, maskTestHash)
+				}
+			}
+			m.showConfigContent()
+			check(m.ViewportContent())
+			for _, line := range []string{scoped, scoped + " | format config"} {
+				result, err := m.dispatchCommand(line)
+				require.NoError(t, err)
+				m.applyResult(result)
+				check(m.ViewportContent())
+			}
+			m.editor.setShowColumn(colAuthor, true)
+			result, err := m.dispatchCommand(scoped)
+			m.editor.setShowColumn(colAuthor, false)
+			require.NoError(t, err)
+			check(result.output)
+		})
+	}
+
+	// configure restores the prior mode's screen. It must read the current
+	// permission before showing a credential the previous grant allowed.
+	allowed := true
+	m.filesystemAuthority = FilesystemAuthorityDaemon
+	m.SetConfigAuthorizer(func(string) bool { return allowed }, name)
+	result, err := m.dispatchCommand(scoped + " | format config")
+	require.NoError(t, err)
+	m.applyResult(result)
+	require.Contains(t, m.ViewportContent(), maskTestHash)
+	m.SetMode(ModeOperational)
+	allowed = false
+	m.SetMode(ModeConfig)
+	assert.Contains(t, m.ViewportContent(), config.SecretDataPlaceholder)
+	assert.NotContains(t, m.ViewportContent(), maskTestHash)
 }
 
 // TestEditorWithoutAuthorizerKeepsEveryVerb proves AC-12 at the model: with no

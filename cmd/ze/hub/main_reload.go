@@ -69,6 +69,13 @@ func diskConfigLoaders(store storage.Storage, configPath string, plugins []strin
 	loadMap pluginserver.ConfigLoader,
 	loadBoth func() (map[string]any, *zeconfig.Tree, []zePlugin.PluginConfig, error),
 ) {
+	return diskConfigLoadersWithRunning(store, configPath, plugins, started, nil)
+}
+
+func diskConfigLoadersWithRunning(store storage.Storage, configPath string, plugins []string, started []zePlugin.PluginConfig, running func() map[string]any) (
+	loadMap pluginserver.ConfigLoader,
+	loadBoth func() (map[string]any, *zeconfig.Tree, []zePlugin.PluginConfig, error),
+) {
 	readAndParse := func() (*zeconfig.LoadConfigResult, error) {
 		reloadData, readErr := storage.ReadReloadConfig(store, configPath)
 		if readErr != nil {
@@ -85,7 +92,11 @@ func diskConfigLoaders(store storage.Storage, configPath string, plugins []strin
 				return nil, refusal
 			}
 		}
-		result, err := zeconfig.LoadConfig(text, configPath, plugins)
+		var accepted map[string]any
+		if running != nil {
+			accepted = running()
+		}
+		result, err := zeconfig.LoadReloadConfig(text, configPath, plugins, accepted)
 		if err != nil {
 			// A first pass that refused the text leaves the verdict to this
 			// parse, which refuses the same `plugin` or `environment` block

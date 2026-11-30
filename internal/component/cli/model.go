@@ -81,6 +81,8 @@ var (
 // viewportData bundles content with its line mapping for display.
 // This ensures content and mapping always travel together, avoiding implicit coupling.
 type viewportData struct {
+	renderError     error       // A protected credential could not be prepared for the requested view.
+	recoverable     bool        // The viewport contains credentials released by the edit policy.
 	content         string      // The text content to display
 	originalContent string      // Original content for diff gutter
 	hasOriginal     bool        // True when originalContent was explicitly set (distinguishes "not set" from "empty = new block")
@@ -177,12 +179,13 @@ type Model struct {
 	validationDeferred bool // A validation tick arrived while a command held the editor
 
 	// Display state
-	viewportContent string // Content shown in viewport
-	showViewport    bool   // Whether viewport is active (for scrolling)
-	showingConfig   bool   // Whether viewport shows config (false after command output)
-	showHelp        bool   // Whether help overlay is shown
-	showHints       bool   // Whether inline diagnostic hints are shown (← missing: ...)
-	statusMessage   string // Temporary status message (clears on next command)
+	viewportContent     string // Content shown in viewport
+	viewportRecoverable bool   // Recheck the edit policy before restoring this view across a mode switch.
+	showViewport        bool   // Whether viewport is active (for scrolling)
+	showingConfig       bool   // Whether viewport shows config (false after command output)
+	showHelp            bool   // Whether help overlay is shown
+	showHints           bool   // Whether inline diagnostic hints are shown (← missing: ...)
+	statusMessage       string // Temporary status message (clears on next command)
 
 	// cliFormat is this session's `set cli format` override. Empty means "use the
 	// configured default" (ze.cli.format, from the environment cli format default
@@ -363,6 +366,7 @@ const (
 // This allows commands to run in a tea.Cmd closure without losing state changes.
 type commandResult struct {
 	output            string        // Text to display in viewport (non-config content)
+	recoverable       bool          // Text or filtered config output carries the authorized credentials.
 	clearViewport     bool          // Clear editor viewport when output is intentionally empty
 	configView        *viewportData // Config content to display with line mapping
 	refreshConfig     bool          // Recompute config view from editor state (use when original baseline changed)
@@ -731,6 +735,7 @@ func (m Model) handleCommandResult(msg commandResultMsg) (tea.Model, tea.Cmd) {
 	case r.output != "":
 		if m.hasEditor() {
 			m.setViewportText(r.output)
+			m.viewportRecoverable = r.recoverable
 		} else {
 			// Command-only mode: accumulate output in scroll-back buffer.
 			m.outputBuf.WriteString(r.output)
@@ -1387,6 +1392,7 @@ func (m *Model) applyResult(r commandResult) {
 		m.setViewportData(*r.configView)
 	case r.output != "":
 		m.setViewportText(r.output)
+		m.viewportRecoverable = r.recoverable
 	case r.clearViewport:
 		m.setViewportText("")
 	}

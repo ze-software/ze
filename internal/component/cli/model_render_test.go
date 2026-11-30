@@ -123,6 +123,47 @@ func TestValidationHintsPreserveConfigLines(t *testing.T) {
 	}
 }
 
+// A pending login adds a protected password row to the view. The validator
+// numbers the file form, where that transient input has no row.
+func TestPendingPasswordKeepsTheFollowingValidationHintOnItsUser(t *testing.T) {
+	m := editModelOverRealSchema(t)
+	_, err := m.dispatchCommand("set system authentication user alice plaintext-password " + typedCLISecret)
+	require.NoError(t, err)
+	_, err = m.dispatchCommand("set system authentication user bob login-service office")
+	require.NoError(t, err)
+	_, err = m.dispatchCommand("option none")
+	require.NoError(t, err)
+	// This view exercises the masked diff gutter of a read-only session.
+	m.SetConfigAuthorizer(func(string) bool { return false }, "")
+	scoped, err := m.dispatchCommand("show system authentication user alice")
+	require.NoError(t, err)
+	require.NotNil(t, scoped.configView, "a password-only entry must have a scoped show view")
+	require.Contains(t, scoped.configView.content, "SECRET-DATA")
+	const target = "user bob {"
+	validated := m.editor.ContentAtPath(nil)
+	index := strings.Index(validated, target)
+	require.GreaterOrEqual(t, index, 0)
+	line := strings.Count(validated[:index], "\n") + 1
+	display := m.editor.DisplayContentAtPath(nil)
+	index = strings.Index(display, target)
+	require.GreaterOrEqual(t, index, 0)
+	require.Greater(t, strings.Count(display[:index], "\n")+1, line, "the pending password must shift bob's row")
+
+	const hint = "check the second account"
+	m.validationErrors = []ConfigValidationError{{Line: line, Message: hint}}
+	m.showHints = true
+	for _, gutter := range []bool{false, true} {
+		m.editor.setDiffGutter(gutter)
+		m.setViewportData(*m.configViewAtPath(nil))
+		require.Equal(t, 1, strings.Count(m.viewportContent, hint), "gutter enabled: %v", gutter)
+		for row := range strings.SplitSeq(m.viewportContent, "\n") {
+			if strings.Contains(row, hint) {
+				assert.Contains(t, row, target, "gutter enabled: %v", gutter)
+			}
+		}
+	}
+}
+
 // TestHighlightValidationIssuesEmpty verifies no crash with empty errors.
 //
 // VALIDATES: Empty error list returns content unchanged.

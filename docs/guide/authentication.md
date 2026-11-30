@@ -429,12 +429,23 @@ interactive prompt); plaintext works from anywhere.
 <!-- source: internal/component/ssh/passwordauth.go -- isLocalTransport, authenticatePasswordResult -->
 <!-- source: internal/component/authz/auth.go -- CheckPassword allowHashToken gate -->
 
-The stored bcrypt hash is also **masked** in every config display: `show config`,
-the web config views, `ze config dump`, and CLI search show `ze:bcrypt` leaves as
-`/* SECRET-DATA */`, never the hash and never `$9$`-encoded. The edit-authorized
-raw download (`GET /config/download`, gated behind edit permission) keeps the real
-hash so a download → edit → upload round-trip is byte-exact; a masked value pasted
-back into a commit or upload is rejected with a clear error.
+### Copy or compare a login password in configuration mode
+
+In a session with permission to commit the configuration, enter
+`configure` and run `show system authentication user lab`. The `password`
+line contains the full stored verifier, including its algorithm, cost and salt.
+Ze generates bcrypt for a new login password and preserves an imported
+SHA-crypt verifier verbatim.
+
+To restore the login, copy the entire `password` line into the user's
+configuration on the destination and commit it. The original password then
+works there. You can compare that line across the source and the restored
+configuration byte for byte. Independently setting the same plaintext password
+on two machines can produce different hashes because each uses a fresh salt.
+
+Read-only displays mask the verifier as `/* SECRET-DATA */`. Ze rejects this
+marker if pasted into a configuration. The edit-authorized raw configuration
+download is also available at `GET /config/download`.
 
 <!-- source: internal/component/config/mask.go -- MaskBcrypt, RejectMaskedSecretLeaves -->
 <!-- source: cmd/ze/hub/service_web.go -- GET /config/download editWrap gate -->

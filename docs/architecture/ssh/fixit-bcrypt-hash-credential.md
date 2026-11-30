@@ -1,4 +1,4 @@
-# The bcrypt hash is a local-only credential, and it is masked on display
+# The bcrypt hash is a local-only credential and read-only views mask it
 
 The stored bcrypt password hash was accepted as a credential in its own right.
 That branch existed for the on-box CLI, which sends the stored hash, but it was
@@ -39,6 +39,13 @@ dump, which writes a sensitive value back in its reversible form. The mask is
 applied at each display choke point: the CLI show, annotated, diff and search
 paths, the display twins of the unmasked accessors, the web CLI terminal
 serializers, the web per-leaf builders, and the config dump.
+
+An operator who can commit the selected configuration can also restore it
+from the configuration-mode `show` output. This view renders the actual
+one-way login verifier on `password`. A reversible key appears in its
+stored `$9$` form so a destination can recover the same key. A read-only
+session receives the masked tree. A local file owner can read the restorable
+form in the terminal editor under the file's operating-system permissions.
 
 Command recall uses `DisplayCommandAtPath` before publication and when projecting
 legacy records. It resolves relative configuration addresses and leading

@@ -155,7 +155,7 @@ func (e *Editor) commitSession(force bool) (*CommitResult, error) {
 	// so the serialized config never carries plaintext. Drop the matching
 	// SessionEntries so commit metadata does not record orphan annotations
 	// for a leaf that no longer exists in the tree.
-	hashed, err := config.ApplyPasswordHashing(committedTree, e.schema)
+	hashed, err := e.applyPasswordHashing(committedTree)
 	if err != nil {
 		return nil, fmt.Errorf("hash password: %w", err)
 	}
@@ -360,7 +360,7 @@ func (e *Editor) commitSessionCandidate(stamp time.Time, force bool) (*CommitRes
 	if err := config.RejectMaskedSecretLeaves(committedTree, e.schema); err != nil {
 		return nil, "", err
 	}
-	hashed, err := config.ApplyPasswordHashing(committedTree, e.schema)
+	hashed, err := e.applyPasswordHashing(committedTree)
 	if err != nil {
 		return nil, "", fmt.Errorf("hash password: %w", err)
 	}

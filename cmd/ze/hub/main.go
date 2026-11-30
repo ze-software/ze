@@ -1044,6 +1044,7 @@ func runYANGConfig(store storage.Storage, configPath string, data []byte, plugin
 		apiCfg.Token,
 	).withLoginSets(bootLoginSets))
 	coordinator := zePlugin.NewCoordinator(configTree)
+	sessionMutations.runningConfig = coordinator.GetConfigTree
 
 	// Store config state for the BGP plugin's reactor factory as a typed
 	// bootstrap struct (formerly a string-keyed extra bag). The BGP plugin
@@ -1223,7 +1224,7 @@ func runYANGConfig(store storage.Storage, configPath string, data []byte, plugin
 	var loadConfigFromDisk pluginserver.ConfigLoader
 	var loadBoth func() (map[string]any, *zeconfig.Tree, []zePlugin.PluginConfig, error)
 	if configPath != "" && configPath != "-" {
-		loadConfigFromDisk, loadBoth = diskConfigLoaders(store, configPath, plugins, startedExternal)
+		loadConfigFromDisk, loadBoth = diskConfigLoadersWithRunning(store, configPath, plugins, startedExternal, coordinator.GetConfigTree)
 		apiServer.SetConfigLoader(loadConfigFromDisk)
 	}
 
@@ -1914,7 +1915,11 @@ func runYANGConfig(store storage.Storage, configPath string, data []byte, plugin
 	}
 
 	if cliAttach {
-		zecli.RunAttached(attachedCLIExecutor(cliDispatch), attachedConsoleEditor(store, configPath, reloadAfterCommit), serverOperationalCommand(apiServer))
+		editor := attachedConsoleEditor(store, configPath, reloadAfterCommit)
+		if editor != nil {
+			editor.SetRunningPasswordSource(coordinator.GetConfigTree)
+		}
+		zecli.RunAttached(attachedCLIExecutor(cliDispatch), editor, serverOperationalCommand(apiServer))
 		fmt.Println("CLI detached. Press Ctrl+C to stop daemon.")
 	}
 

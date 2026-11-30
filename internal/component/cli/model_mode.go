@@ -67,6 +67,7 @@ func (m EditorMode) String() string {
 
 // modeState saves the screen state for a mode.
 type modeState struct {
+	refreshConfig   bool            // Rebuild a credential-bearing screen under the current edit policy.
 	viewportContent string          // Content displayed in viewport
 	viewportYOffset int             // Vertical scroll position
 	showViewport    bool            // Whether viewport was active
@@ -88,13 +89,17 @@ func (m *Model) SetMode(target EditorMode) {
 	}
 
 	// Save current mode's state
-	m.modeStates[m.mode] = modeState{
-		viewportContent: m.viewportContent,
+	state := modeState{
+		refreshConfig:   m.mode == ModeConfig && m.viewportRecoverable,
 		viewportYOffset: m.viewport.YOffset(),
 		showViewport:    m.showViewport,
 		statusMessage:   m.statusMessage,
 		histSnap:        m.history.snapshot(),
 	}
+	if !state.refreshConfig {
+		state.viewportContent = m.viewportContent
+	}
+	m.modeStates[m.mode] = state
 
 	// Switch mode
 	m.mode = target
@@ -102,12 +107,16 @@ func (m *Model) SetMode(target EditorMode) {
 	// Restore target mode's state
 	saved := m.modeStates[target]
 	m.viewportContent = saved.viewportContent
+	m.viewportRecoverable = false
 	m.showViewport = saved.showViewport
 	m.statusMessage = saved.statusMessage
 	m.history.restore(saved.histSnap)
 	m.history.mode = target
 
 	m.viewport.SetContent(saved.viewportContent)
+	if saved.refreshConfig {
+		m.showConfigContent()
+	}
 	m.viewport.SetYOffset(saved.viewportYOffset)
 
 	// Warn when entering command mode without a daemon connection

@@ -159,6 +159,10 @@ func (a *editorAdapter) PendingChanges(sessionID string) []contract.PendingChang
 // `rollback <N>`, is then refused during a commit's window (Editor.Rollback,
 // confirm.WriteOutside), as it is over SSH (newSessionEditor).
 func newEditorFactory(validateFn func(candidate, path string) error) contract.EditorFactory {
+	return (*configMutationOwner)(nil).editorFactory(validateFn)
+}
+
+func (o *configMutationOwner) editorFactory(validateFn func(candidate, path string) error) contract.EditorFactory {
 	return func(storeAny any, configPath string) (contract.Editor, error) {
 		store, ok := storeAny.(storage.Storage)
 		if !ok {
@@ -167,6 +171,9 @@ func newEditorFactory(validateFn func(candidate, path string) error) contract.Ed
 		ed, err := cli.NewIsolatedEditorWithStorage(store, configPath)
 		if err != nil {
 			return nil, err
+		}
+		if o != nil {
+			ed.SetRunningPasswordSource(o.runningConfig)
 		}
 		if validateFn != nil {
 			ed.SetPreCommitValidate(func(candidate string) error {

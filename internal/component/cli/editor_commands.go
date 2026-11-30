@@ -1335,7 +1335,7 @@ func (e *Editor) commitContent() (string, []string, error) {
 		if err := config.RejectMaskedSecretLeaves(e.tree, e.schema); err != nil {
 			return "", nil, err
 		}
-		hashed, err := config.ApplyPasswordHashing(e.tree, e.schema)
+		hashed, err := e.applyPasswordHashing(e.tree)
 		if err != nil {
 			return "", nil, fmt.Errorf("hash password: %w", err)
 		}

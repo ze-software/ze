@@ -391,3 +391,46 @@ func TestSessionFactoryRecordsTranscript(t *testing.T) {
 	_, statErr := os.Stat(filepath.Join(dataHome, "x"))
 	assert.ErrorIs(t, statErr, os.ErrNotExist, "nothing may land outside the transcript directory")
 }
+
+// Only an editor with commit authority over the daemon's own configuration
+// may consult its accepted verifier. Other stored files have their own users.
+func TestSessionEditorScopesRunningPasswordSource(t *testing.T) {
+	store := newTestStore(t)
+	const text = "set system authentication user lab plaintext-password test-password\n"
+	for _, path := range []string{"router.conf", "other.conf"} {
+		require.NoError(t, store.WriteFile(path, []byte(text), 0o600))
+	}
+	server, err := zessh.NewServer(zessh.Config{HostKeyPath: filepath.Join(t.TempDir(), "host-key")})
+	require.NoError(t, err)
+	for _, tc := range []struct {
+		name    string
+		config  string
+		edit    bool
+		consult bool
+	}{
+		{"own", "", true, true},
+		{"own selected by name", "router.conf", true, true},
+		{"other selected by name", "other.conf", true, false},
+		{"own read-only", "", false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			called := false
+			factory := buildSessionModelFactory(server, infra.HookParams{
+				ConfigPath: "router.conf",
+				Store:      store,
+				RunningConfig: func() map[string]any {
+					called = true
+					return nil
+				},
+			}, nil, nil)
+			created, err := factory(t.Context(), "operator", "192.0.2.10:2222",
+				&infraBootAuthorizer{allow: tc.edit}, zessh.SessionRequest{ConfigName: tc.config, Mode: "edit"})
+			require.NoError(t, err)
+			model, ok := created.(cli.Model)
+			require.True(t, ok)
+			t.Cleanup(func() { _ = model.Close() })
+			model = typeSessionLine(t, &model, "show system authentication user lab")
+			assert.Equal(t, tc.consult, called)
+		})
+	}
+}

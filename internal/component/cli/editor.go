@@ -39,6 +39,9 @@ type ReloadNotifier func() error
 // WorkingContent() returns Serialize(tree) when tree is valid, otherwise falls
 // back to stored raw text for configs that can't be parsed.
 type Editor struct {
+	passwords             config.EditorPasswords
+	runningPasswordSource func() map[string]any
+
 	originalPath      string
 	store             storage.Storage // Shared store, or history-only for a loose-file editor.
 	looseFile         bool            // Explicit file authority; store, if present, holds history only.

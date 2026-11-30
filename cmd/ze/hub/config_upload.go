@@ -26,6 +26,8 @@ const uploadValidateFixBase = "ze config validate <file>"
 // bind publishes once; close seals admission and joins every admitted operation.
 // It must not be copied after use. A nil owner is a wiring defect, not a mode.
 type configMutationOwner struct {
+	runningConfig func() map[string]any // Accepted coordinator snapshot for editors of this daemon.
+
 	gate    reloadGate
 	runtime atomic.Pointer[configMutationRuntime]
 }

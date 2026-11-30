@@ -14,6 +14,7 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/muesli/reflow/ansi"
 
+	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
@@ -131,9 +132,13 @@ func oneRow(text string) string {
 // that respects container boundaries (solving LCS brace-misalignment). Falls back
 // to line-based LCS diff for subtrees or when schema is unavailable.
 func (m *Model) setViewportData(data viewportData) {
+	if data.renderError != nil {
+		m.setViewportText(data.renderError.Error())
+		return
+	}
 	content := sanitizeForDisplay(data.content)
 	data.originalContent = sanitizeForDisplay(data.originalContent)
-	lineMapping := data.lineMapping
+	var gutterLines map[int]int
 
 	// Apply diff gutter when original was explicitly provided, content differs,
 	// and the changes column is enabled. The changes column controls all change indicators
@@ -143,9 +148,9 @@ func (m *Model) setViewportData(data viewportData) {
 		// The view's own path decides, not the model's position: a root view
 		// drawn inside a context (`top show`) is still a root view.
 		if m.hasEditor() && m.editor.schema != nil && len(data.path) == 0 {
-			content, lineMapping = annotateContentWithTreeDiff(data.originalContent, data.content, m.editor.schema)
+			content, gutterLines = annotateContentWithTreeDiff(data.originalContent, data.content, m.editor.schema)
 		} else {
-			content, lineMapping = annotateContentWithGutter(data.originalContent, data.content)
+			content, gutterLines = annotateContentWithGutter(data.originalContent, data.content)
 		}
 	}
 
@@ -157,11 +162,21 @@ func (m *Model) setViewportData(data viewportData) {
 		errs, warns = nil, nil
 	}
 
+	lineMapping := data.lineMapping
+	if gutterLines != nil {
+		if lineMapping != nil {
+			for display, working := range gutterLines {
+				gutterLines[display] = lineMapping[working]
+			}
+		}
+		lineMapping = gutterLines
+	}
 	highlighted := highlightValidationIssues(content, errs, warns, lineMapping, m.showHints)
 	if changesEnabled && data.hasOriginal {
 		highlighted += secretChangeLines(data.secretChanges)
 	}
 	m.viewportContent = highlighted
+	m.viewportRecoverable = data.recoverable
 	m.viewport.SetContent(highlighted)
 	m.viewport.GotoTop()
 	m.showViewport = true
@@ -189,28 +204,101 @@ func secretChangeLines(paths []string) string {
 // configViewAtPath builds a viewportData for the config at the given path,
 // including original content for diff gutter annotation.
 func (m *Model) configViewAtPath(path []string) *viewportData {
-	// Display-masked: every secret leaf is hidden in the config view. Both sides
-	// are masked so the diff gutter compares masked-against-masked. Validation
-	// still runs on the unmasked ContentAtPath elsewhere; masking is
-	// line-preserving so validation highlight line numbers still align.
-	//
-	// A rotated secret is invisible to that comparison, which is why the changed
-	// paths travel beside the text rather than inside it.
-	content := m.editor.DisplayContentAtPath(path)
-	original := m.editor.DisplayOriginalContentAtPath(path)
+	masked := m.editor.DisplayContentAtPath(path)
+	recoverable, err := m.recoverableForView(masked)
+	if err != nil {
+		return &viewportData{renderError: err}
+	}
+	return m.candidateConfigView(path, masked, recoverable)
+}
+
+// recoverableForView checks the same edit permission as a raw configuration
+// download, scoped to this session's named config. A local file editor and
+// attached console run with the operator's OS authority. Other unbound models
+// (including the browser editor) keep the masked view. Credential-free views
+// have nothing to disclose and require no authorization request.
+func (m *Model) recoverableForView(masked string) (*config.Tree, error) {
+	if !m.editor.treeValid {
+		return nil, nil
+	}
+	if m.editor.schema == nil {
+		return nil, nil
+	}
+	if !strings.Contains(masked, config.SecretDataPlaceholder) {
+		return nil, nil
+	}
+	if m.configAuthorizer != nil {
+		if m.authorizeConfigVerb(cmdCommit) != nil {
+			return nil, nil
+		}
+	} else if m.filesystemAuthority != FilesystemAuthorityOperatorLocal {
+		return nil, nil
+	}
+	return m.editor.RecoverableTree()
+}
+
+func (m *Model) candidateConfigView(path []string, masked string, recoverable *config.Tree) *viewportData {
+	mapping := m.validationLineMapping(masked, path)
+	if recoverable != nil {
+		// The operator can copy this candidate back into Ze. Grouped change
+		// markers and prior values belong to the masked comparison view.
+		return &viewportData{content: m.editor.serializeView(recoverable, path, false), lineMapping: mapping, path: path, recoverable: true}
+	}
 	return &viewportData{
-		content:         content,
-		originalContent: original,
+		content:         masked,
+		originalContent: m.editor.DisplayOriginalContentAtPath(path),
+		lineMapping:     mapping,
 		hasOriginal:     true,
 		secretChanges:   m.editor.changedSecretsAt(path),
 		path:            path,
 	}
 }
 
+// validationLineMapping maps the candidate view to the text runValidation
+// checked. An ephemeral login password can add a canonical placeholder row
+// to that view. Exclude it while retaining diagnostics on subsequent rows.
+func (m *Model) validationLineMapping(content string, path []string) map[int]int {
+	if len(m.validationErrors)+len(m.validationWarnings) == 0 {
+		return nil
+	}
+	e := m.editor
+	root := content
+	if len(path) != 0 {
+		root = e.DisplayContentAtPath(nil)
+	}
+	validated := e.ContentAtPath(nil)
+	if strings.Count(root, "\n") == strings.Count(validated, "\n") {
+		return nil
+	}
+	positions := make(map[int]int)
+	if len(path) != 0 {
+		// Subtree rows are relative to their context, validation rows to the root.
+		return positions
+	}
+	// Mask the validated text the same way as the display, so a real stored
+	// password matches its masked row. A display-only password has no such row.
+	baseline := splitDiffLines(e.serializeView(e.displayTreeOf(validated), nil, false))
+	if len(baseline) != len(splitDiffLines(validated)) {
+		return positions
+	}
+	next := 0
+	for i, line := range splitDiffLines(content) {
+		if next < len(baseline) && line == baseline[next] {
+			next++
+			positions[i+1] = next
+		}
+	}
+	if next != len(baseline) {
+		clear(positions) // The two renders differ by more than inserted rows.
+	}
+	return positions
+}
+
 // setViewportText sets simple text content without line mapping.
 // Use for non-config content like diffs, history, or messages.
 // Skips validation highlighting since this is not config content.
 func (m *Model) setViewportText(content string) {
+	m.viewportRecoverable = false
 	content = sanitizeForDisplay(content)
 	m.viewportContent = content
 	m.viewport.SetContent(content)
@@ -237,6 +325,7 @@ func (m *Model) setError(err error) {
 // setViewportTextBottom sets content bottom-aligned in the viewport.
 // Prepends blank lines so content hugs the bottom when shorter than the viewport.
 func (m *Model) setViewportTextBottom(content string) {
+	m.viewportRecoverable = false
 	content = sanitizeForDisplay(content)
 
 	h := m.height

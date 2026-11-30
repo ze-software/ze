@@ -285,7 +285,8 @@ func MaskSecretsInPlace(tree *Tree, schema *Schema) {
 
 // MaskSecrets returns a deep clone of tree in which every secret leaf holding a
 // non-empty value reads as SecretDataPlaceholder. The input tree is never
-// modified, so the caller's working tree keeps the real value.
+// modified, so the caller's working tree keeps the real value. A pending
+// plaintext bcrypt input displays under its canonical credential name.
 //
 // Use it on any path that renders a whole tree or serializes one for display.
 // An empty value stays empty, so an unset secret renders no placeholder and the
@@ -305,6 +306,25 @@ func maskClone(tree *Tree, schema *Schema, holdsSecret func(*LeafNode) bool) *Tr
 	return clone
 }
 
+// bcryptDisplayPair identifies the two schema leaves that display as one credential.
+func bcryptDisplayPair(parent ChildProvider, name string, leaf *LeafNode) (canonical, input string) {
+	if leaf.Ephemeral {
+		target, prefixed := strings.CutPrefix(name, plaintextPrefix)
+		if prefixed {
+			if hash, ok := parent.Get(target).(*LeafNode); ok && hash.Bcrypt {
+				return target, name
+			}
+		}
+	}
+	if leaf.Bcrypt {
+		sibling := plaintextPrefix + name
+		if plain, ok := parent.Get(sibling).(*LeafNode); ok && plain.Ephemeral {
+			return name, sibling
+		}
+	}
+	return name, ""
+}
+
 // maskWalk replaces the value of every leaf holdsSecret accepts. It descends
 // each node kind that can carry an addressable leaf value: a container, a flex
 // node, a list and an inline list. A kind missing from that set leaves the
@@ -320,6 +340,18 @@ func maskWalk(tree *Tree, node Node, holdsSecret func(*LeafNode) bool) {
 		if leaf, ok := child.(*LeafNode); ok {
 			if !holdsSecret(leaf) {
 				continue
+			}
+			if leaf.Ephemeral {
+				canonical, input := bcryptDisplayPair(cp, childName, leaf)
+				if input != "" {
+					source, value := effectiveSecret(tree, canonical, input)
+					if value != "" {
+						tree.SetLeafInactive(canonical, tree.IsLeafInactive(source))
+						tree.Set(canonical, SecretDataPlaceholder)
+					}
+					tree.removeValue(input)
+					continue
+				}
 			}
 			if val, present := tree.Get(childName); present && val != "" {
 				tree.Set(childName, SecretDataPlaceholder)
@@ -401,9 +433,13 @@ func changedSecretWalk(base, work *Tree, node Node, prefix string, changed *[]st
 			if !LeafHoldsSecret(leaf) {
 				continue
 			}
-			baseValue, baseSet := base.Get(childName)
-			workValue, workSet := work.Get(childName)
-			if baseSet && workSet && baseValue != "" && workValue != "" && baseValue != workValue {
+			canonical, input := bcryptDisplayPair(cp, childName, leaf)
+			if canonical != childName {
+				continue
+			}
+			baseKey, baseValue := effectiveSecret(base, canonical, input)
+			workKey, workValue := effectiveSecret(work, canonical, input)
+			if baseValue != "" && workValue != "" && (baseKey != workKey || baseValue != workValue) {
 				*changed = append(*changed, path)
 			}
 			continue
@@ -423,6 +459,19 @@ func changedSecretWalk(base, work *Tree, node Node, prefix string, changed *[]st
 			}
 		}
 	}
+}
+
+// An active plaintext replacement takes precedence over a hash. A deactivated
+// input can supply the displayed value only if there is no active hash.
+func effectiveSecret(tree *Tree, canonical, input string) (key, value string) {
+	hash, _ := tree.Get(canonical)
+	if input != "" {
+		pending, _ := tree.Get(input)
+		if pending != "" && (hash == "" || tree.IsLeafInactive(canonical) || !tree.IsLeafInactive(input)) {
+			return input, pending
+		}
+	}
+	return canonical, hash
 }
 
 // RejectMaskedSecretLeaves returns an error if any secret leaf in tree holds

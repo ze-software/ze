@@ -63,7 +63,16 @@ type LoadConfigResult struct {
 // command, a doctor or support report, a candidate's validation) calls
 // ReadConfig instead, or a read changes the running process's settings.
 func LoadConfig(input, configPath string, cliPlugins []string) (*LoadConfigResult, error) {
-	return loadConfig(input, configPath, cliPlugins, applyParsedEnvironment, false)
+	return loadConfig(input, configPath, cliPlugins, applyParsedEnvironment, false, generatePasswordHash)
+}
+
+// LoadReloadConfig keeps an accepted verifier when the same plaintext input
+// still occupies the same credential path in the daemon's source.
+func LoadReloadConfig(input, configPath string, cliPlugins []string, running map[string]any) (*LoadConfigResult, error) {
+	hash := func(path []string, plaintext string) (string, error) {
+		return reusePasswordHash(runningVerifier(running, path), path, plaintext)
+	}
+	return loadConfig(input, configPath, cliPlugins, applyParsedEnvironment, false, hash)
 }
 
 // LoadConfigForStart parses and validates config for daemon startup. Unlike
@@ -76,7 +85,7 @@ func LoadConfig(input, configPath string, cliPlugins []string) (*LoadConfigResul
 // selectors, fib dummy conflicts, empty-backend host verdicts) still refuse
 // the load with the same error LoadConfig returns.
 func LoadConfigForStart(input, configPath string, cliPlugins []string) (*LoadConfigResult, error) {
-	return loadConfig(input, configPath, cliPlugins, applyParsedEnvironment, true)
+	return loadConfig(input, configPath, cliPlugins, applyParsedEnvironment, true, generatePasswordHash)
 }
 
 // ReadConfig answers what LoadConfig answers for the same input, through the
@@ -84,7 +93,7 @@ func LoadConfigForStart(input, configPath string, cliPlugins []string) (*LoadCon
 // running process: the file's `environment { }` block stays in the returned
 // tree and never reaches this process's log or env layers.
 func ReadConfig(input, configPath string, cliPlugins []string) (*LoadConfigResult, error) {
-	return loadConfig(input, configPath, cliPlugins, nil, false)
+	return loadConfig(input, configPath, cliPlugins, nil, false, generatePasswordHash)
 }
 
 // LoadRunningConfig reconstructs an already validated canonical running map and
@@ -118,7 +127,7 @@ func LoadRunningConfig(running map[string]any, configPath string, cliPlugins []s
 // ReadConfig's whole difference. When startMode is true, failures scoped to a
 // registered service block drop that block from the in-memory tree instead of
 // refusing the whole load.
-func loadConfig(input, configPath string, cliPlugins []string, publish func(*Tree), startMode bool) (*LoadConfigResult, error) {
+func loadConfig(input, configPath string, cliPlugins []string, publish func(*Tree), startMode bool, hash passwordHasher) (*LoadConfigResult, error) {
 	// The module texts of the compiled-in plugins named on the command line.
 	// A plugin whose module its yang package's init() registered adds nothing:
 	// the process's module set holds that text already, and the join leaves it
@@ -229,7 +238,7 @@ func loadConfig(input, configPath string, cliPlugins []string, publish func(*Tre
 		return nil, err
 	}
 
-	hashed, err := ApplyPasswordHashing(tree, schema)
+	hashed, err := applyPasswordHashing(tree, schema, hash)
 	if err != nil {
 		return nil, fmt.Errorf("hash password: %w", err)
 	}

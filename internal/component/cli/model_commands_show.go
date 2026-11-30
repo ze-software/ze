@@ -109,29 +109,34 @@ func (m *Model) cmdShowDisplayWithSource(format, compareTarget, source string) (
 	if m.editor.treeValid {
 		workingTree = m.editor.tree
 	}
-	if m.editor.ContentAtPath(m.contextPath) == "" {
+	// A user whose only edit is a login password has an empty file-form
+	// subtree, but the display has a protected canonical password to show.
+	masked := m.editor.DisplayContentAtPath(m.contextPath)
+	if masked == "" {
 		result := commandResult{output: emptyConfiguration}
 		m.attachImpliedPlainNotice(&result, workingTree)
 		return result, nil
 	}
 
-	columns := m.showColumns()
-
-	if !columns.AnyEnabled() {
-		// No columns enabled: use bare serializers.
-		if format == fmtConfig {
-			result := commandResult{output: m.renderTreeAtPath(m.editor.tree, m.contextPath, fmtConfig)}
-			m.attachImpliedPlainNotice(&result, workingTree)
-			return result, nil
-		}
-		result := commandResult{configView: m.configViewAtPath(m.contextPath)}
-		m.attachImpliedPlainNotice(&result, workingTree)
-		return result, nil
+	recoverable, err := m.recoverableForView(masked)
+	if err != nil {
+		return commandResult{}, err
 	}
-
-	// Annotated view with enabled columns.
-	content := m.editor.annotatedView(m.contextPath, columns, format == fmtConfig)
-	result := commandResult{output: content}
+	columns := m.showColumns()
+	result := commandResult{recoverable: recoverable != nil}
+	if !columns.AnyEnabled() && format != fmtConfig {
+		result.configView = m.candidateConfigView(m.contextPath, masked, recoverable)
+	} else {
+		tree := recoverable
+		if tree == nil {
+			tree = config.MaskSecrets(m.editor.tree, m.editor.schema)
+		}
+		if columns.AnyEnabled() {
+			result.output = m.editor.annotatedViewOfPrepared(tree, m.contextPath, columns, format == fmtConfig)
+		} else {
+			result.output = m.renderPreparedTreeAtPath(tree, m.contextPath, fmtConfig)
+		}
+	}
 	m.attachImpliedPlainNotice(&result, workingTree)
 	return result, nil
 }
@@ -375,9 +380,17 @@ func (m *Model) renderTreeAtPath(tree *config.Tree, path []string, format string
 	}
 	// Mask every secret leaf value for display. MaskSecrets clones, so the
 	// editor's working tree keeps the real value for validation and persistence.
-	// Masking is value-only and line-preserving, so validation line numbers still
-	// align.
-	tree = config.MaskSecrets(tree, m.editor.schema)
+	return m.renderPreparedTreeAtPath(config.MaskSecrets(tree, m.editor.schema), path, format)
+}
+
+// renderPreparedTreeAtPath serializes only values already authorized for this view.
+func (m *Model) renderPreparedTreeAtPath(tree *config.Tree, path []string, format string) string {
+	if tree == nil {
+		return ""
+	}
+	if m.editor.schema == nil {
+		return ""
+	}
 	if format == fmtConfig {
 		return config.FilterSetByPath(config.SerializeSet(tree, m.editor.schema), m.editor.schema, path)
 	}
@@ -459,8 +472,7 @@ func (m *Model) compareView(format, compareTarget, source string) (commandResult
 		secretChanges:   secrets,
 		path:            m.contextPath,
 		// The pruned view is not the validated string, so it cannot position
-		// validation errors. Only this branch opts out: compareViewUnpruned below
-		// renders the full content, where the line numbers still line up.
+		// validation errors.
 		noValidationHighlight: true,
 	}}, nil
 }
@@ -479,13 +491,17 @@ func (m *Model) compareViewUnpruned(format, compareTarget, source string, column
 	if content == "" {
 		return commandResult{output: emptyConfiguration}, nil
 	}
-	return commandResult{configView: &viewportData{
+	view := &viewportData{
 		content:         content,
 		originalContent: original,
 		hasOriginal:     true,
 		forceChanges:    true,
 		path:            m.contextPath,
-	}}, nil
+	}
+	if (source == "" || source == cmdEdit) && format == fmtTree && !columns.AnyEnabled() {
+		view.lineMapping = m.validationLineMapping(content, m.contextPath)
+	}
+	return commandResult{configView: view}, nil
 }
 
 // sourceTree returns the parsed tree for a show source, or a message when the source

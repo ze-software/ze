@@ -256,6 +256,104 @@ func TestChangedSecretPathsSubtreeIsRelativeToItsNode(t *testing.T) {
 	assert.Nil(t, ChangedSecretPathsSubtree(base, work, nil))
 }
 
+func maskPINSchema(inputFirst bool) *Schema {
+	schema := NewSchema()
+	hash := Leaf(TypeString)
+	hash.Bcrypt = true
+	input := Leaf(TypeString)
+	input.Ephemeral = true
+	input.Sensitive = true
+	if inputFirst {
+		schema.Define("plaintext-pin", input)
+		schema.Define("pin", hash)
+	} else {
+		schema.Define("pin", hash)
+		schema.Define("plaintext-pin", input)
+	}
+	return schema
+}
+
+// The candidate keeps the input for commit. Both display walkers show the
+// canonical credential, including deactivation, regardless of field order.
+func TestMaskSecretsProjectsPendingBcryptInput(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		inputFirst bool
+		oldHash    string
+	}{
+		{"input before hash", true, validBcryptHash},
+		{"hash before input", false, validBcryptHash},
+		{"input alone", true, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			schema := maskPINSchema(tc.inputFirst)
+			candidate := NewTree()
+			if tc.inputFirst {
+				candidate.Set("plaintext-pin", "typed-pin")
+			}
+			if tc.oldHash != "" {
+				candidate.Set("pin", tc.oldHash)
+			}
+			candidate.Set("plaintext-pin", "typed-pin")
+			candidate.SetLeafInactive("plaintext-pin", true)
+			candidate.SetStoredSecret("plaintext-pin", "encoded-input")
+
+			projected := MaskSecrets(candidate, schema)
+			inPlace := candidate.Clone()
+			MaskSecretsInPlace(inPlace, schema)
+			for _, masked := range []*Tree{projected, inPlace} {
+				value, present := masked.Get("pin")
+				require.True(t, present)
+				assert.Equal(t, SecretDataPlaceholder, value)
+				assert.Equal(t, tc.oldHash == "", masked.IsLeafInactive("pin"))
+				_, present = masked.Get("plaintext-pin")
+				assert.False(t, present)
+				assert.False(t, masked.IsLeafInactive("plaintext-pin"))
+				_, stored := masked.StoredSecret("plaintext-pin")
+				assert.False(t, stored)
+			}
+			for _, source := range []*Tree{candidate, MaskBcrypt(candidate, schema)} {
+				input, present := source.Get("plaintext-pin")
+				require.True(t, present)
+				assert.Equal(t, "typed-pin", input)
+				assert.True(t, source.IsLeafInactive("plaintext-pin"))
+			}
+			hash, _ := candidate.Get("pin")
+			assert.Equal(t, tc.oldHash, hash)
+		})
+	}
+}
+
+func TestChangedSecretPathsUsesPendingBcryptInput(t *testing.T) {
+	schema := maskPINSchema(false)
+	base := NewTree()
+	base.Set("pin", validBcryptHash)
+	base.SetLeafInactive("pin", true)
+	work := base.Clone()
+	work.Set("plaintext-pin", "replacement")
+	assert.Equal(t, []string{"pin"}, ChangedSecretPaths(base, work, schema))
+	assert.False(t, MaskSecrets(work, schema).IsLeafInactive("pin"))
+	work.SetLeafInactive("plaintext-pin", true)
+	assert.True(t, MaskSecrets(work, schema).IsLeafInactive("pin"))
+	work.SetLeafInactive("pin", false)
+	assert.Empty(t, ChangedSecretPaths(base, work, schema))
+	work.SetLeafInactive("plaintext-pin", false)
+
+	base.Set("plaintext-pin", "replacement")
+	assert.Empty(t, ChangedSecretPaths(base, work, schema))
+	work.Set("plaintext-pin", "another")
+	assert.Equal(t, []string{"pin"}, ChangedSecretPaths(base, work, schema))
+
+	empty := NewTree()
+	empty.Set("plaintext-pin", "")
+	masked := MaskSecrets(empty, schema)
+	_, present := masked.Get("pin")
+	assert.False(t, present)
+	_, present = masked.Get("plaintext-pin")
+	assert.False(t, present)
+	assert.Empty(t, ChangedSecretPaths(empty, work, schema))
+}
+
 // VALIDATES: LeafHoldsSecret reads ze:sensitive and ze:bcrypt, and nothing else.
 // PREVENTS: the predicate drifting to ze:ephemeral, which answers whether a value
 // is persisted. A non-secret ephemeral leaf would then render the placeholder,

@@ -880,3 +880,30 @@ func TestRunReloadAdvancesGenerationWhenACredentialChanged(t *testing.T) {
 	assert.False(t, session.Authorize("recovery-admin", "", "config commit", false),
 		"the session pinned to the replaced generation must lose its authority")
 }
+
+func TestDiskConfigLoadersKeepAcceptedPasswordVerifier(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "router.conf")
+	store := newTestFileStore(t, path)
+	const candidate = "set system authentication user lab plaintext-password first-secret\n"
+	require.NoError(t, os.WriteFile(path, []byte(candidate), 0o600))
+	boot, err := zeconfig.LoadConfigForStart(candidate, path, nil)
+	require.NoError(t, err)
+	coordinator := plugin.NewCoordinator(boot.Tree.ToRunningMap())
+	first := reloadUserPassword(t, coordinator.GetConfigTree(), "lab")
+	_, load := diskConfigLoadersWithRunning(store, path, nil, nil, coordinator.GetConfigTree)
+	reloaded, _, _, err := load()
+	require.NoError(t, err)
+	assert.Equal(t, first, reloadUserPassword(t, reloaded, "lab"))
+
+	const rotated = "set system authentication user lab plaintext-password replacement\n"
+	require.NoError(t, os.WriteFile(path, []byte(rotated), 0o600))
+	changed, _, _, err := load()
+	require.NoError(t, err)
+	second := reloadUserPassword(t, changed, "lab")
+	assert.NotEqual(t, first, second)
+	require.NoError(t, bcrypt.CompareHashAndPassword([]byte(second), []byte("replacement")))
+	coordinator.SetConfigTree(changed)
+	reloaded, _, _, err = load()
+	require.NoError(t, err)
+	assert.Equal(t, second, reloadUserPassword(t, reloaded, "lab"))
+}

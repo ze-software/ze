@@ -5,8 +5,8 @@
 package config
 
 import (
-	"errors"
 	"fmt"
+	"strings"
 
 	"golang.org/x/crypto/bcrypt"
 
@@ -53,14 +53,14 @@ func checkBcryptLeavesWalk(tree *Tree, node Node, prefix string, warnings *[]str
 			}
 			continue
 		}
-		switch n := child.(type) {
-		case *ContainerNode:
+		switch child.(type) {
+		case *ContainerNode, *FlexNode:
 			if sub := tree.GetContainer(childName); sub != nil {
-				checkBcryptLeavesWalk(sub, n, path, warnings)
+				checkBcryptLeavesWalk(sub, child, path, warnings)
 			}
-		case *ListNode:
+		case *ListNode, *InlineListNode:
 			for key, entry := range tree.GetList(childName) {
-				checkBcryptLeavesWalk(entry, n, joinDotPath(path, key), warnings)
+				checkBcryptLeavesWalk(entry, child, joinDotPath(path, key), warnings)
 			}
 		}
 	}
@@ -107,11 +107,39 @@ const plaintextPrefix = "plaintext-"
 // Invoke this before persisting the tree (editor commit, cmd_set, cmd_import),
 // and on the load path before anything reads a credential.
 func ApplyPasswordHashing(tree *Tree, schema *Schema) ([]HashedPassword, error) {
+	return applyPasswordHashing(tree, schema, generatePasswordHash)
+}
+
+func generatePasswordHash(_ []string, plaintext string) (string, error) {
+	hash, err := bcrypt.GenerateFromPassword([]byte(plaintext), bcrypt.DefaultCost)
+	return string(hash), err
+}
+
+func runningVerifier(running map[string]any, path []string) string {
+	var node any = running
+	for _, part := range path {
+		children, _ := node.(map[string]any)
+		node = children[part]
+	}
+	value, _ := node.(string)
+	return value
+}
+
+func reusePasswordHash(active string, path []string, plaintext string) (string, error) {
+	if active != "" && passhash.Verify(active, plaintext) {
+		return active, nil
+	}
+	return generatePasswordHash(path, plaintext)
+}
+
+type passwordHasher func(path []string, plaintext string) (string, error)
+
+func applyPasswordHashing(tree *Tree, schema *Schema, hash passwordHasher) ([]HashedPassword, error) {
 	if tree == nil || schema == nil {
 		return nil, nil
 	}
 	var hashed []HashedPassword
-	if err := walkHashNodes(tree, schema.root, "", &hashed); err != nil {
+	if err := walkHashNodes(tree, schema.root, nil, hash, &hashed); err != nil {
 		return nil, err
 	}
 	return hashed, nil
@@ -153,59 +181,47 @@ func PasswordWeaknessWarnings(hashed []HashedPassword) []string {
 // tree/schema level and descends into every child-bearing node. prefix is the
 // dot-path of the current level, and every canonical leaf hashed is appended to
 // hashed.
-func walkHashNodes(tree *Tree, node Node, prefix string, hashed *[]HashedPassword) error {
+func walkHashNodes(tree *Tree, node Node, prefix []string, hash passwordHasher, hashed *[]HashedPassword) error {
 	cp, ok := node.(ChildProvider)
 	if !ok {
 		return nil
 	}
 	for _, childName := range cp.Children() {
 		child := cp.Get(childName)
+		path := append(prefix, childName)
 		if leaf, ok := child.(*LeafNode); ok && leaf.Bcrypt {
-			weakness, did, err := hashPlaintextSibling(tree, childName)
+			weakness, did, err := hashPlaintextSibling(tree, childName, path, hash)
 			if err != nil {
 				return err
 			}
 			if did {
 				*hashed = append(*hashed, HashedPassword{
-					Path:     joinDotPath(prefix, childName),
+					Path:     strings.Join(path, "."),
 					Weakness: weakness,
 				})
 			}
 			continue
 		}
-		if err := descend(tree, childName, child, joinDotPath(prefix, childName), hashed); err != nil {
+		if err := descend(tree, childName, child, path, hash, hashed); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-// descend walks into a child-bearing node using the schema. Containers and
-// lists project to sub-Trees; other ChildProviders (e.g., FlexNode) keep the
-// surrounding tree because they do not introduce a sub-Tree, so ze:bcrypt
-// leaves nested under them are still discoverable from the parent walk.
-//
-// Assumption: the ChildProvider graph is acyclic. ze schema today (Container,
-// List, Flex) does not produce a node whose Children() includes itself; if
-// a future schema feature introduces recursion, the fallback walk would
-// loop. Bound by node-graph traversal depth in practice.
-func descend(tree *Tree, name string, node Node, path string, hashed *[]HashedPassword) error {
-	if c, ok := node.(*ContainerNode); ok {
+// descend follows the same child storage as the display and validation walks.
+func descend(tree *Tree, name string, node Node, path []string, hash passwordHasher, hashed *[]HashedPassword) error {
+	switch node.(type) {
+	case *ContainerNode, *FlexNode:
 		if sub := tree.GetContainer(name); sub != nil {
-			return walkHashNodes(sub, c, path, hashed)
+			return walkHashNodes(sub, node, path, hash, hashed)
 		}
-		return nil
-	}
-	if l, ok := node.(*ListNode); ok {
+	case *ListNode, *InlineListNode:
 		for key, entry := range tree.GetList(name) {
-			if err := walkHashNodes(entry, l, joinDotPath(path, key), hashed); err != nil {
+			if err := walkHashNodes(entry, node, append(path, key), hash, hashed); err != nil {
 				return err
 			}
 		}
-		return nil
-	}
-	if _, ok := node.(ChildProvider); ok {
-		return walkHashNodes(tree, node, path, hashed)
 	}
 	return nil
 }
@@ -221,7 +237,7 @@ func descend(tree *Tree, name string, node Node, path string, hashed *[]HashedPa
 // bcrypt rejects with ErrPasswordTooLong) so the commit fails fast instead of
 // silently storing a hash that only validates a prefix of the user's input.
 // The caller surfaces this as a commit failure with a clear message.
-func hashPlaintextSibling(tree *Tree, canonical string) (string, bool, error) {
+func hashPlaintextSibling(tree *Tree, canonical string, path []string, prepare passwordHasher) (string, bool, error) {
 	plaintextKey := plaintextPrefix + canonical
 	plaintext, ok := tree.Get(plaintextKey)
 	if !ok {
@@ -234,22 +250,26 @@ func hashPlaintextSibling(tree *Tree, canonical string) (string, bool, error) {
 	// whatever it held, which for an unset password is empty, and CheckPassword
 	// (internal/component/authz/auth.go) refuses an empty hash.
 	if plaintext == "" {
-		tree.Delete(plaintextKey)
+		tree.removeValue(plaintextKey)
 		return "", false, nil
 	}
 	// The strength check runs on the plaintext, before hashing, because this is
 	// the last point at which it exists. It is advisory: the reason is carried
 	// out to the caller and the hash proceeds whatever it says.
+	if len(plaintext) > 72 {
+		return "", false, fmt.Errorf("%s: password too long (%d bytes; bcrypt limit is 72)", canonical, len(plaintext))
+	}
+	if source, _ := effectiveSecret(tree, canonical, plaintextKey); source == canonical {
+		tree.removeValue(plaintextKey)
+		return "", false, nil
+	}
 	weakness := PasswordWeakness(plaintext)
-	hash, err := bcrypt.GenerateFromPassword([]byte(plaintext), bcrypt.DefaultCost)
+	hash, err := prepare(path, plaintext)
 	if err != nil {
-		if errors.Is(err, bcrypt.ErrPasswordTooLong) {
-			return "", false, fmt.Errorf("%s: password too long (%d bytes; bcrypt limit is 72)",
-				canonical, len(plaintext))
-		}
 		return "", false, fmt.Errorf("bcrypt %s: %w", canonical, err)
 	}
-	tree.Set(canonical, string(hash))
-	tree.Delete(plaintextKey)
+	tree.SetLeafInactive(canonical, tree.IsLeafInactive(plaintextKey))
+	tree.Set(canonical, hash)
+	tree.removeValue(plaintextKey)
 	return weakness, true, nil
 }

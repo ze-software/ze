@@ -18,14 +18,13 @@ import (
 	"strconv"
 	"sync/atomic"
 
-	"github.com/ze-software/ze/internal/component/config/infra"
-
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/ze-software/ze/internal/component/cli"
 	"github.com/ze-software/ze/internal/component/cli/contract"
 	"github.com/ze-software/ze/internal/component/cli/sshclient"
 	"github.com/ze-software/ze/internal/component/command"
+	"github.com/ze-software/ze/internal/component/config/infra"
 	storagecli "github.com/ze-software/ze/internal/component/config/storage/cli"
 	"github.com/ze-software/ze/internal/component/config/yang"
 	"github.com/ze-software/ze/internal/component/plugin"
@@ -138,6 +137,9 @@ func buildSessionModelFactory(srv *zessh.Server, params infra.HookParams, record
 				}
 				log.Warn("session editor creation failed", "user", username, "error", err)
 			} else {
+				if namedConfig == "" {
+					ed.SetRunningPasswordSource(params.RunningConfig)
+				}
 				m, modelErr := cli.NewModel(ed, cli.FilesystemAuthorityDaemon)
 				if modelErr == nil {
 					m.SetAuditRecorder(recorder, audit.SSH, username, remoteAddr)

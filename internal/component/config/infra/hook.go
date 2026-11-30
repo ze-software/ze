@@ -71,6 +71,8 @@ type ReactorHandle interface {
 
 // HookParams holds the data passed to the infrastructure setup hook.
 type HookParams struct {
+	RunningConfig func() map[string]any // Current accepted daemon configuration for its own SSH editor.
+
 	Reactor    ReactorHandle
 	SSHConfig  SSHExtractedConfig
 	ConfigTree *config.Tree // full config tree for component-specific extraction

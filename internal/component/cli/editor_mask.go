@@ -45,25 +45,28 @@ func (e *Editor) displayTreeOf(raw string) *config.Tree {
 	return config.MaskSecrets(tree, e.schema)
 }
 
-// serializeMasked renders an already masked tree at path. Bare keyed-list paths
+// serializeView renders a tree already prepared for its reader at path. Bare keyed-list paths
 // render only that list's entries (or empty when none exist). wholeOnMiss says
 // what a path that does not resolve answers: the whole tree, or nothing.
-func (e *Editor) serializeMasked(masked *config.Tree, path []string, wholeOnMiss bool) string {
-	if masked == nil || e.schema == nil {
+func (e *Editor) serializeView(tree *config.Tree, path []string, wholeOnMiss bool) string {
+	if tree == nil {
+		return ""
+	}
+	if e.schema == nil {
 		return ""
 	}
 	if len(path) == 0 {
-		return config.Serialize(masked, e.schema)
+		return config.Serialize(tree, e.schema)
 	}
-	subtree, schemaNode := e.walkPathWithSchemaFrom(masked, path)
+	subtree, schemaNode := e.walkPathWithSchemaFrom(tree, path)
 	if subtree != nil && schemaNode != nil {
 		return config.SerializeSubtree(subtree, schemaNode)
 	}
-	if content, ok := e.serializeBareListAtPath(masked, path); ok {
+	if content, ok := e.serializeBareListAtPath(tree, path); ok {
 		return content
 	}
 	if wholeOnMiss {
-		return config.Serialize(masked, e.schema)
+		return config.Serialize(tree, e.schema)
 	}
 	return ""
 }
@@ -88,7 +91,7 @@ func (e *Editor) displayTree() *config.Tree {
 }
 
 // DisplayTreeAtPath answers the tree at path with every secret leaf masked. A
-// caller that renders the TREE, rather than the text serializeMasked writes,
+// caller that renders the TREE, rather than the text serializeView writes,
 // reads this instead of Tree(). A caller that renders the map, and a
 // map built from the working tree carries the value the parser decoded.
 //
@@ -133,7 +136,7 @@ func (e *Editor) prunedContentAtPath(path []string, prune func(*config.Tree, *co
 	clone := e.tree.Clone()
 	prune(clone, e.schema)
 	config.MaskSecretsInPlace(clone, e.schema)
-	return e.serializeMasked(clone, path, true)
+	return e.serializeView(clone, path, true)
 }
 
 // changedSecretsAt names every secret leaf under path whose value differs
@@ -206,11 +209,11 @@ func (e *Editor) changedSecretsBetween(base, work *config.Tree, path []string) [
 // DisplayContentAtPath mirrors ContentAtPath but masks every secret leaf value
 // for display. It MUST NOT be used on the validation or persistence path:
 // ContentAtPath stays unmasked there so the real value is validated and written.
-// Masking is value-only and line-preserving, so validation line numbers computed
-// against the unmasked content still align with this masked view.
+// The display may add a password line for a write-only input the file
+// serializer omits. The viewport maps validation diagnostics across that line.
 func (e *Editor) DisplayContentAtPath(path []string) string {
 	if masked := e.displayTree(); masked != nil {
-		return e.serializeMasked(masked, path, true)
+		return e.serializeView(masked, path, true)
 	}
 	return e.workingContent
 }
@@ -221,7 +224,7 @@ func (e *Editor) DisplayContentAtPath(path []string) string {
 // changed, and changedSecretsAt (editor.go) is what reports one that moved.
 func (e *Editor) DisplayOriginalContentAtPath(path []string) string {
 	if masked := e.displayTreeOf(e.originalContent); masked != nil {
-		return e.serializeMasked(masked, path, false)
+		return e.serializeView(masked, path, false)
 	}
 	if len(path) == 0 {
 		return e.originalContent

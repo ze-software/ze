@@ -154,6 +154,7 @@ func sshBuildImpl(in *sshBuildInputs) sshServer {
 		return nil
 	}
 	log.Info("SSH server listening", "address", srv.Address())
+	params.RunningConfig = in.ConfigOwner.runningConfig
 	srv.SetSessionModelFactory(buildSessionModelFactory(srv, params, in.Recorder, func() error {
 		return in.ConfigOwner.Reload(context.Background())
 	}))
@@ -306,8 +307,9 @@ func sshBuildStandaloneImpl(in *sshStandaloneInputs) func() {
 	// Wire session model factory so interactive SSH sessions work, and the
 	// dispatch executor for non-interactive exec commands.
 	srv.SetSessionModelFactory(buildSessionModelFactory(srv, infra.HookParams{
-		ConfigPath: in.ConfigPath,
-		Store:      in.Storage,
+		RunningConfig: in.ConfigOwner.runningConfig,
+		ConfigPath:    in.ConfigPath,
+		Store:         in.Storage,
 	}, in.Recorder, func() error {
 		return in.ConfigOwner.Reload(context.Background())
 	}))

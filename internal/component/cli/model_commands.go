@@ -412,11 +412,12 @@ func (m *Model) showConfigContent() {
 	if m.dispatch.busy() {
 		return
 	}
-	if m.editor.ContentAtPath(m.contextPath) == "" {
+	view := m.configViewAtPath(m.contextPath)
+	if view.content == "" && view.renderError == nil {
 		m.setViewportText(emptyConfiguration)
 		return
 	}
-	m.setViewportData(*m.configViewAtPath(m.contextPath))
+	m.setViewportData(*view)
 }
 
 // tokenizeCommand splits a command string into tokens, respecting quoted strings.
