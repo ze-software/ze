@@ -74,8 +74,8 @@ type Process struct {
 
 	stderr io.ReadCloser
 
-	// Raw connection for IPC. Set during startup, consumed by InitConns().
-	rawConn net.Conn
+	// The reader starts at transport attachment. InitConns publishes it to the startup tier.
+	pendingConn *ipc.PluginConn
 
 	// TLS acceptor for external plugin connect-back (set by SetAcceptor).
 	acceptor *ipc.PluginAcceptor
@@ -86,7 +86,7 @@ type Process struct {
 	configEnvironment []string
 
 	// RPC connection for YANG RPC protocol.
-	// Created by InitConns() from rawConn, or set directly by tests via SetConn.
+	// Published by InitConns once its handshake can run.
 	conn              *ipc.PluginConn
 	participantFilter *participantFilterDelivery
 	// heldBusSends belongs to this connection's early declaration until its
@@ -407,31 +407,31 @@ func (p *Process) inheritedEnvironment(daemon []string) []string {
 	return env.ShellSafe(env.WithDefaults(daemon, p.configEnvironment))
 }
 
-// InitConns creates PluginConn connections from the raw engine-side connections.
-// If PluginConns already exist (set directly by tests), returns immediately.
-// Must be called exactly once before any reads from the connections.
-//
-// InitConns creates a MuxPluginConn from the raw connection.
-// If already initialized (conn set by test), returns immediately.
+// attachTransportLocked starts reading registration as soon as the transport
+// exists. An in-process net.Pipe write waits for its reader, and a later tier
+// can wait longer than the writer's deadline. The mux queues the request until
+// the handshake owner is ready to answer it. The caller owns p.mu.
+func (p *Process) attachTransportLocked(conn net.Conn) {
+	p.pendingConn = ipc.NewMuxPluginConn(rpc.NewMuxConn(rpc.NewConn(conn, conn)))
+}
+
+// InitConns makes the pending connection available for the handshake.
+// Repeated calls keep the active connection and its registration state.
 func (p *Process) InitConns() error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 
-	if p.rawConn == nil {
+	if p.pendingConn == nil {
 		if p.conn != nil {
-			return nil // already initialized (e.g., set by test)
+			return nil
 		}
 		return errNoRawConnectionAvailable
 	}
 
-	raw := p.rawConn
-	p.rawConn = nil
-
-	rpcConn := rpc.NewConn(raw, raw)
-	mux := rpc.NewMuxConn(rpcConn)
 	p.heldBusSends = nil
 	p.clearParticipantFilterLocked()
-	p.conn = ipc.NewMuxPluginConn(mux)
+	p.conn = p.pendingConn
+	p.pendingConn = nil
 	return nil
 }
 
@@ -776,8 +776,7 @@ func (p *Process) startInternal() error {
 	p.stderr = nil // Internal plugins don't have stderr
 	p.running.Store(true)
 
-	// Store raw connection for InitConns (creates MuxConn + MuxPluginConns).
-	p.rawConn = engineSide
+	p.attachTransportLocked(engineSide)
 
 	// Create direct transport bridge for post-startup hot path.
 	// The bridge carries through BridgedConn so the SDK can discover it
@@ -1045,7 +1044,7 @@ func (p *Process) startChildCmd(cmd *exec.Cmd, usesShell bool) error {
 		p.stopEventChan()
 		return connectBackFailure(waitCtx, p.config.Name, waitErr, bound, time.Since(forkedAt))
 	}
-	p.rawConn = conn
+	p.attachTransportLocked(conn)
 
 	return nil
 }
@@ -1393,9 +1392,9 @@ func (p *Process) closeConns() {
 			p.clearParticipantFilterLocked()
 			p.conn = nil
 		}
-		if p.rawConn != nil {
-			p.rawConn.Close() //nolint:errcheck,gosec // best-effort shutdown
-			p.rawConn = nil
+		if p.pendingConn != nil {
+			p.pendingConn.Close() //nolint:errcheck,gosec // best-effort shutdown
+			p.pendingConn = nil
 		}
 		p.mu.Unlock()
 	})

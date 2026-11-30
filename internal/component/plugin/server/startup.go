@@ -882,7 +882,7 @@ func (s *Server) handleProcessStartupWithin(ctx context.Context, proc *process.P
 		}
 	}()
 
-	// Initialize connections from raw sockets (creates PluginConn wrappers).
+	// Publish the connection to the tier that owns this handshake.
 	//
 	// Every failure path below records its cause on the process as well as
 	// logging it: startup completion is reported through proc.Stage(), which

@@ -644,7 +644,7 @@ func TestCloseConnsIdempotent(t *testing.T) {
 	defer pluginEnd.Close() //nolint:errcheck // test cleanup
 
 	proc := NewProcess(plugin.PluginConfig{Name: "test-close-idempotent"})
-	proc.rawConn = engineEnd
+	proc.attachTransportLocked(engineEnd)
 
 	// First close — should work normally.
 	proc.closeConns()
@@ -670,7 +670,7 @@ func TestCloseConnsConcurrent(t *testing.T) {
 	defer pluginEnd.Close() //nolint:errcheck // test cleanup
 
 	proc := NewProcess(plugin.PluginConfig{Name: "test-close-concurrent"})
-	proc.rawConn = engineEnd
+	proc.attachTransportLocked(engineEnd)
 
 	// Hammer closeConns from many goroutines.
 	var wg sync.WaitGroup

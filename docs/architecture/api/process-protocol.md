@@ -260,6 +260,11 @@ Within each dependency tier, all plugins must complete each stage before any
 can proceed to the next. Tiers are sequenced by dependency order (see
 Tier-Ordered Startup below).
 
+As soon as a plugin connects, the engine reads its registration into the RPC
+queue. The startup tier answers it when the plugin's dependencies are ready.
+This lets an in-process plugin finish writing to its synchronous pipe while an
+earlier tier is still starting.
+
 A plugin with post-ready initialization declares `started-handler` at Stage 1.
 The Go SDK derives this declaration from `OnStarted`. After acknowledging
 `ready`, the engine asks `runtime-ready` through the ordinary callback queue.

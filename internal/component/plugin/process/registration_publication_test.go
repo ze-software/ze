@@ -55,7 +55,7 @@ func TestHeldBusSchemaFollowsConnection(t *testing.T) {
 	attach := func() {
 		local, remote := net.Pipe()
 		t.Cleanup(func() { _ = remote.Close() })
-		p.rawConn = local
+		p.attachTransportLocked(local)
 		require.NoError(t, p.InitConns())
 		conn := p.Conn()
 		t.Cleanup(func() { _ = conn.Close() })

@@ -14,7 +14,7 @@ import (
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
-// TestProcessSingleConnInitConns verifies that rawConn + InitConns creates
+// TestProcessSingleConnInitConns verifies that attaching a transport and initializing it creates
 // a working MuxPluginConn for bidirectional RPC on a single connection.
 //
 // VALIDATES: InitConns produces a working Conn backed by MuxConn.
@@ -30,18 +30,18 @@ func TestProcessSingleConnInitConns(t *testing.T) {
 	defer cancel()
 
 	proc := NewProcess(plugin.PluginConfig{Name: "test-single-conn"})
-	proc.rawConn = engineEnd
+	proc.attachTransportLocked(engineEnd)
+	// Start the next tier only after the plugin has finished its registration
+	// write. On an unread net.Pipe that write would time out first.
+	pluginConn := rpc.NewConn(pluginEnd, pluginEnd)
+	line := rpc.FormatRequest(1, rpc.MethodDeclareRegistration, json.RawMessage(`{"families":[]}`))
+	deadline, _ := ctx.Deadline()
+	require.NoError(t, pluginEnd.SetWriteDeadline(deadline))
+	require.NoError(t, pluginConn.WriteRawFrame(append(line, '\n')))
+	require.Nil(t, proc.Conn(), "the startup tier still owns publication")
 	require.NoError(t, proc.InitConns())
-
 	conn := proc.Conn()
 	require.NotNil(t, conn, "Conn should not be nil after InitConns")
-
-	// Plugin side: send a request (simulating plugin->engine RPC).
-	pluginConn := rpc.NewConn(pluginEnd, pluginEnd)
-	go func() {
-		line := rpc.FormatRequest(1, rpc.MethodDeclareRegistration, json.RawMessage(`{"families":[]}`))
-		_ = pluginConn.WriteRawFrame(append(line, '\n'))
-	}()
 
 	// Engine side: read from ConnA (should receive the plugin's request via MuxConn).
 	req, err := conn.ReadRequest(ctx)
@@ -88,7 +88,7 @@ func TestProcessSingleConnBidirectional(t *testing.T) {
 	defer cancel()
 
 	proc := NewProcess(plugin.PluginConfig{Name: "test-bidir"})
-	proc.rawConn = engineEnd
+	proc.attachTransportLocked(engineEnd)
 	require.NoError(t, proc.InitConns())
 
 	conn := proc.Conn()

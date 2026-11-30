@@ -169,7 +169,7 @@ func (h *SubsystemHandler) Start(ctx context.Context) error {
 // hubStartupSink that harvests the plugin's declared commands and schema,
 // delivers nil config and nil registry, and runs with no barrier.
 func (h *SubsystemHandler) completeProtocol(ctx context.Context) error {
-	// Initialize connections from raw sockets (creates PluginConn wrappers).
+	// Publish the connection to the subsystem handshake.
 	if err := h.proc.InitConns(); err != nil {
 		return fmt.Errorf("init connections: %w", err)
 	}
