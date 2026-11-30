@@ -6,10 +6,10 @@
 | Priority | P3 |
 | Release reason | Adds a BSD platform or backend; release correctness of existing Linux support is not deferred. |
 | Scope | plugin |
-| Depends | Phase 0 compile fixes for freebsd/openbsd and the openbsd `vet-platforms` row (in flight in another session on 2026-10-12, no spec file: done elsewhere, not specced here); `plan/post-release/features/spec-bsd-qemu-guest-kind.md` for every FreeBSD/OpenBSD runtime test |
+| Depends | `plan/post-release/features/spec-bsd-qemu-guest-kind.md` for every FreeBSD/OpenBSD runtime test. Phase 0, the non-Linux compile census, is owned by this spec since 2026-11-30 (AC-32); on 2026-10-12 it was in flight in another session with no spec, and the openbsd `vet-platforms` row it named is in `internal/le/go/vetplatforms/platformvet.go` at HEAD |
 | Phase | 0/4 (Do not start until the owner approves; the five Open Owner Questions below are unanswered) |
 | Handoff | - |
-| Updated | 2026-10-12 |
+| Updated | 2026-11-30 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
@@ -21,10 +21,12 @@ compiles a stub on every non-Linux GOOS whose only working methods are the two
 listing calls, `fib-kernel` rejects every route, and OSPF, IS-IS and single-hop BFD
 fail closed. This spec designs one shared BSD-family backend built on the routing
 socket (`AF_ROUTE`), the interface ioctls and `sysctl(NET_RT_*)`, the mechanisms FRR
-zebra and BIRD use on the same three systems, and lands it in four phases:
+zebra and BIRD use on the same three systems, and lands it in four phases after a
+Phase 0 that keeps the shipped tree compiling on every non-Linux GOOS it builds for:
 
 | Phase | Delivers |
 |-------|----------|
+| P0 | Non-Linux compile census (AC-32): the shipped tree type-checks under GOOS=freebsd, openbsd and darwin, and under GOOS=dragonfly and GOOS=wasip1 (GOARCH=wasm), each judged by a `./le go vet-platforms` row. FreeBSD's doctor disk-space check follows a signed availability policy: a negative available-block count is no usable space, never free capacity. DragonFly and WASI get no runtime support: they keep today's stubs, the stubs compile, and each refuses with a named error rather than falling back to a path without the secure filesystem semantics (the `pkg/zefs` descriptor-relative traversal and no-replace publication). P0 depends on none of the Open Owner Questions and adds no first-release scope |
 | P1 | Shared routing-socket backend: interface listing, link monitor, IPv4/IPv6 addresses, admin up/down, MTU, MAC, routes, route lookup, statistics, media (speed/duplex), cloned-interface create/destroy; the `fib-kernel` backend on the same message encoder; a per-OS `default_*.go`; every other Backend method an explicit, named unsupported error |
 | P2 | VLAN, bridge with STP, veth equivalents (FreeBSD `epair(4)`, OpenBSD `pair(4)`, macOS `feth`), gif/gre/vxlan tunnels, WireGuard, neighbor listing |
 | P3 | Protocol transports: OSPF raw IP proto 89, BFD single-hop receive TTL and interface binding, IS-IS over BPF, TCP-MD5 through a PF_KEY SA writer on FreeBSD and OpenBSD |
@@ -63,6 +65,10 @@ shaping (`plan/post-release/features/spec-bsd-traffic-shaping.md`), VRRP against
   → Constraint: single-hop BFD fails closed on non-Linux today because the receive TTL reads zero; P3 must read the real TTL, never relax the check
 - [ ] `docs/architecture/testing/qemu-integration.md` - guest kinds, `option=needs-linux`, namespace isolation
   → Constraint: the QEMU harness boots Alpine Linux guests only; FreeBSD/OpenBSD runtime tests depend on `plan/post-release/features/spec-bsd-qemu-guest-kind.md`
+- [ ] `docs/architecture/isis/isis-3-l2-transport.md` - "Decision: a backend interface with a non-Linux stub" (the `// Design:` page of `internal/plugins/isis/transport/backend_other.go`)
+  → Constraint: `Backend` and `CircuitHandle` are interfaces so a BSD backend drops in; P3's BPF backend replaces the stub on the BSD GOOS values, and the stub keeps failing circuit open cleanly on every GOOS this spec does not cover
+- [ ] `ai/rules/repo-maintenance.md` - a new runtime dependency owes a registered `ze doctor` check (the `// Design:` page of `internal/plugins/iface/netlink/doctor_other.go`, the non-Linux macvlan probe stub)
+  → Constraint: narrowing `doctor_other.go` off the BSD GOOS values moves its probe with it, and the routing socket and PF_KEY dependencies `routesock` adds get the doctor checks the Integration Checklist names
 - [ ] `ai/rules/platform-linux.md` - Linux-only tests run through QEMU, never natively
   → Constraint: no rule says how BSD runtime tests run; the guest-kind spec owes `ai/rules/platform-bsd.md` (authored under `ai/rules/rule-format.md`) before P1 can claim a FreeBSD/OpenBSD runtime proof
 
@@ -111,11 +117,16 @@ shaping (`plan/post-release/features/spec-bsd-traffic-shaping.md`), VRRP against
 - [ ] `internal/core/network/md5_freebsd.go`, `md5_darwin.go` - FreeBSD sets the flag only and reports unsupported; darwin refuses
 - [ ] `internal/component/sysctl/backend_darwin.go` - forwarding keys only, read through `unix.SysctlUint32`
 - [ ] `.github/workflows/*.yml` - every job `runs-on: ubuntu-latest`, no macOS or BSD runner
+- [ ] P0, read 2026-11-30: `internal/core/diskspace/accounting.go` `UsableBlocks` maps a nonpositive block quantity to zero, and `statfs.go` (`!openbsd`) reads `Blocks`, `Bavail` and `Bsize` through it, so the doctor's `checkDiskSpace` (`internal/component/doctor/checks_storage.go`) no longer mixes signed `Bavail` with unsigned `Blocks` itself; no GOOS=freebsd type-check of that state is recorded yet
+- [ ] P0: `pkg/zefs/check_tree_other.go` (`!linux && !darwin && !freebsd`) defines refusing `OpenDirectory` and `RenameNoReplace`, which `internal/component/config/storage` calls, so the DragonFly gap the 2026-10-05 row names has a candidate stub at HEAD; unverified by a GOOS=dragonfly type-check
+- [ ] P0: `internal/component/bgp/reactor/session_connection.go` carries no build constraint and sets `IP_TOS`, `IPV6_TCLASS`, `SO_RCVBUF` and `SO_SNDBUF` through `syscall` inside `raw.Control`; these are the WASI socket constants the row names
+- [ ] P0: `internal/le/go/vetplatforms/platformvet.go` `platformSpecs` holds darwin, freebsd and openbsd rows, each one GOOS with no GOARCH
 
 **Behavior to preserve:**
 - Linux behavior is untouched: `kernel` stays the Linux default and every Linux test stays green.
 - The listing that `ze init` relies on keeps working on every non-Linux OS (today through `show_other.go`).
-- A non-Linux OS this spec does not cover (Windows, NetBSD, DragonFly) keeps today's stub and its error text.
+- A non-Linux OS this spec does not cover (Windows, NetBSD, DragonFly, WASI) keeps today's stub and its error text. P0 owes only that the DragonFly and WASI stubs compile; it adds no runtime support there.
+- The secure filesystem semantics of `pkg/zefs`: where descriptor-relative traversal and no-replace rename are unavailable, `OpenDirectory` and `RenameNoReplace` refuse with `errFrameTreeUnsupported` without opening, creating or renaming any path (`pkg/zefs/check_tree_other.go`, read 2026-11-30); no plain-path fallback is added to make a GOOS build.
 - Exact-or-reject: a config that asks for something the backend cannot do is rejected with a named error, never silently skipped.
 - `tcpMD5Supported()` answers false on any OS where Ze does not itself install the key.
 
@@ -131,6 +142,9 @@ shaping (`plan/post-release/features/spec-bsd-traffic-shaping.md`), VRRP against
 |-----------|------------------------------------------|--------------------|------------------------------------------------------------------|
 | Interface backend registry and per-OS defaults | `internal/component/iface/backend.go` (`Backend`, `RegisterBackend`, `LoadBackend`), `internal/component/iface/default_other.go` | Discovers registered interface backends by name and selects the per-OS default backend (`kernel` on Linux, empty on non-Linux) | Extends: registers the `routesock` backend and sets it as the default on darwin, freebsd and openbsd |
 | Non-Linux interface stub backend | `internal/plugins/iface/netlink/backend_other.go` (`stubBackend`), `internal/plugins/iface/netlink/show_other.go` | Provides standard-library interface listing on `!linux` and rejects all mutating operations with unsupported-platform errors | Replaces: narrows the stub off darwin, freebsd and openbsd once `routesock` takes over those platforms |
+| Cross-GOOS type-check of the shipped tree | `internal/le/go/vetplatforms/platformvet.go` (`platformSpecs`), `./le go vet-platforms <verb>` | Vets `./cmd/...`, `./internal/...` and `./pkg/...` under one GOOS per row (darwin, freebsd, openbsd) with the shipped personality tags | Extends (P0): adds dragonfly and wasip1 rows, wasip1 with GOARCH wasm, so the stubs those GOOS select cannot rot silently |
+| Usable disk accounting | `internal/core/diskspace` (`UsableBlocks`, `Stat`, `blocksOf` per GOOS) | Converts each statfs block count with a nonpositive-is-zero policy; the doctor's `checkDiskSpace` reads only its `Blocks` answer | Does not change (P0): the FreeBSD signed `Bavail` policy lives here; P0 proves it under GOOS=freebsd and adds the negative-count unit test |
+| Secure-traversal refusal stub | `pkg/zefs/check_tree_other.go` (`OpenDirectory`, `RenameNoReplace`, `errFrameTreeUnsupported`) | Refuses traversal and publication on every GOOS without descriptor-relative support, touching no path | Does not change (P0): DragonFly keeps it; P0 proves it compiles there |
 | Build-tagged `fib-kernel` backend selection | `internal/plugins/fib/kernel/backend.go`, `internal/plugins/fib/kernel/backend_other.go` (`newBackend`) | Chooses the OS FIB backend at build time, returning an unsupported backend on non-Linux GOOS | Extends: adds a BSD routing-socket backend file behind `darwin \|\| freebsd \|\| openbsd` using the shared encoder |
 
 ## Data Flow (MANDATORY - see `ai/rules/architecture.md`)
@@ -177,7 +191,7 @@ shaping (`plan/post-release/features/spec-bsd-traffic-shaping.md`), VRRP against
 ### Assumptions
 | ID | Assumption | Basis (file/doc/user statement) | If wrong | Validated by | Status |
 |----|-----------|--------------------------------|----------|--------------|--------|
-| A-1 | Phase 0 (freebsd/openbsd compile fixes, openbsd `vet-platforms`) lands before P1 starts | Main-thread brief, 2026-10-12; `internal/le/go/vetplatforms/` exists | P1 starts on a tree that does not build for the target and absorbs compile fixes it does not own | `GOOS=freebsd` and `GOOS=openbsd` `go vet ./...` clean at P1 start | unvalidated |
+| A-1 | Phase 0 (AC-32) closes before P1 starts | This spec owns P0 since 2026-11-30; `internal/le/go/vetplatforms/` already carries the darwin, freebsd and openbsd rows | P1 starts on a tree that does not build for the target and mixes compile fixes into backend work | AC-32's `./le go vet-platforms` runs all exit 0 at P1 start | unvalidated |
 | A-2 | Removing the YANG `default "kernel"` lets `register.go` apply the per-OS default without changing Linux behavior | `ze-iface-conf.yang` leaf `backend`; the `defaultBackendName` fallback in `register.go` | Linux configs without a `backend` leaf could resolve differently | Unit test over a tree without the leaf on linux and on darwin | unvalidated |
 | A-3 | `golang.org/x/net/route` parses `NET_RT_IFLIST` and `NET_RT_DUMP` correctly on all three OS at the minimum versions | Widely used parser; not yet vendored | Ze needs its own decoder for listing too | Golden-byte decode tests over captured sysctl output from each OS | unvalidated |
 | A-4 | Struct layouts (`rt_msghdr`, `if_msghdr`, `ifa_msghdr`, `in6_aliasreq`) are stable across the minimum versions in Q4 | FRR and BIRD compile one layout per OS | Per-version layouts, more golden files | Golden-byte tests on each guest at the minimum and current release | unvalidated |
@@ -203,7 +217,7 @@ shaping (`plan/post-release/features/spec-bsd-traffic-shaping.md`), VRRP against
 |----------|--------|
 | What breaks if this is wrong? | On BSD hosts: wrong routes or addresses installed, or a foreign daemon's routes swept (R-1). Linux is not on the path except through the YANG default change (A-2) |
 | How is it reverted? | Single commit per phase; reverting restores the stub on the three GOOS values |
-| Who else touches this path? | Phase 0 compile-fix session; `plan/post-release/features/spec-vrf.md` (P4 VRF overlaps its model); `plan/release/validation/spec-kernel-capability-gate.md` (Linux kernel capability doctor checks, which a BSD backend must not trip) |
+| Who else touches this path? | Any session whose change compiles only on Linux (P0's `vet-platforms` rows catch it); `plan/post-release/features/spec-vrf.md` (P4 VRF overlaps its model); `plan/release/validation/spec-kernel-capability-gate.md` (Linux kernel capability doctor checks, which a BSD backend must not trip) |
 
 ## Wiring Test (MANDATORY -- NOT deferrable)
 
@@ -252,6 +266,7 @@ shaping (`plan/post-release/features/spec-bsd-traffic-shaping.md`), VRRP against
 | AC-29 | P4: VRF on FreeBSD (FIBs, `net.fibs`) and OpenBSD (rtables/rdomains) | Routes installed into the VRF's table only; route lookup in that VRF answers from that table; a VRF on macOS is refused by name |
 | AC-30 | P4: MPLS label routes on OpenBSD | Label push/swap/pop entries installed with `RTF_MPLS` and the `mpe(4)` interface; refused by name on FreeBSD and macOS |
 | AC-31 | P4: sysctl writes on FreeBSD/OpenBSD (forwarding, and the keys the sysctl component declares) | Value written and read back; an unknown key is refused by name |
+| AC-32 | P0: the non-Linux compile census of `committed-tree-does-not-build.md` 2026-10-05 (doctor disk space, `internal/component/config/storage` over `pkg/zefs`, the BGP reactor's socket options) | `./le go vet-platforms` exits 0 for darwin, freebsd and openbsd, and for two rows P0 adds to its platform table: dragonfly, and wasip1 with GOARCH wasm (the table gains a GOARCH where a GOOS needs one; `le help` and completion show both verbs from the same table). FreeBSD: the doctor disk-space check reaches the kernel counts only through `internal/core/diskspace`, and a unit test feeds a negative available-block count and gets zero usable blocks, never a wrapped huge free capacity. DragonFly: `OpenDirectory` and `RenameNoReplace` refuse with the named `pkg/zefs` error and open, create or rename nothing. WASI: the reactor's TOS, traffic-class and socket-buffer options compile through a per-GOOS build-constrained seam that sets nothing where the platform has no such option, with no runtime support added. No Linux file changes behavior, and the journal row is marked `fixed:` citing the four `vet-platforms` runs |
 
 ## End-to-End User Stories
 
@@ -383,6 +398,9 @@ Each scenario owes the revert-and-red walk of `ai/rules/interop-and-goal-validat
 
 ## Implementation Steps
 
+0. **Phase P0: Non-Linux compile census** -- AC-32; the two `vet-platforms` rows first, so each GOOS's break is seen red before it is fixed
+   - Tests: the negative available-block unit test in `internal/core/diskspace`; `./le go vet-platforms darwin`, `freebsd`, `openbsd`, `dragonfly`, `wasip1`
+   - Verify: the dragonfly and wasip1 rows fail on the row's surfaces still broken at HEAD, then pass; the journal row is marked `fixed:`
 1. **Phase P1a: Wiring** -- vendor `x/net/route`; create `internal/core/routesock` skeleton and `internal/plugins/iface/routesock` registering `routesock`; per-OS defaults; narrow the `internal/plugins/iface/netlink/` stub; remove the YANG default
    - Tests: `TestDefaultBackendIsRoutesockOnBSD`, `TestRoutesockUnsupportedNamesPhase`
    - Files: `register.go`, `default_*.go`, `backend_other.go` build lines, YANG
@@ -466,7 +484,13 @@ Each scenario owes the revert-and-red walk of `ai/rules/interop-and-goal-validat
 
 ## Known Limitations
 - macOS gets P1 only unless Q1 says deployment.
-- Windows, NetBSD and DragonFly keep the stub; no spec covers them.
+- Windows, NetBSD, DragonFly and WASI keep the stub, and no spec adds runtime support for them. P0 owns only that the DragonFly and WASI stubs compile (AC-32).
+
+## Owned journal rows
+
+| Class file | Date | Surface (short) |
+|------------|------|-----------------|
+| committed-tree-does-not-build.md | 2026-10-05 | FreeBSD, DragonFly and WASI census: doctor storage, `pkg/zefs`, reactor connection |
 - pf, PF_KEY IPsec dataplane, L2TP/PPPoE, shaping and VRRP/carp are the separate specs named in the Task.
 
 ## RFC Documentation (Scope: protocol)

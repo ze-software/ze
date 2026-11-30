@@ -35,7 +35,7 @@ actually records. Three faces of one mechanism:
    that made them, because keys and staleness checks are hand-listed or
    mtime-based.
 
-**Why it matters.** 84 journal rows, listed under "Owned journal rows" (61 when the spec was written on 2026-10-23). Each red was attributed to "another
+**Why it matters.** 83 journal rows, listed under "Owned journal rows" (61 when the spec was written on 2026-10-23; the 2026-10-05 platform census row moved to `spec-bsd-family-interface-backend` on 2026-11-30). Each red was attributed to "another
 session" and left, because the gate could not say which tree it judged. A
 broken `main` blocks every session at once.
 
@@ -480,7 +480,6 @@ No row is routed here. The one this table held routed a slow compile check in co
 | stale-artifact-reused.md | 2026-09-01 | `trackedAndUntrackedSourceFiles` and `assetRoot`, second occurrence |
 | tree-state-claim-published-unverified.md | 2026-09-06 | carrying a peer's hunk out of a shared file |
 | tree-state-claim-published-unverified.md | 2026-09-12 | no gate builds `cmd/ze` from HEAD content |
-| committed-tree-does-not-build.md | 2026-10-05 | FreeBSD, DragonFly and WASI census: doctor storage, `pkg/zefs`, reactor connection |
 | concurrent-rfc-gate-stale.md | 2026-08-15 | 15 next-hop fixtures red on another session's uncommitted `session_write.go` |
 | concurrent-session-corruption.md | 2026-09-03 | `./le commit create`, the window between preparing a script and running it |
 | concurrent-session-corruption.md | 2026-09-03 | doctor `codes.go` and `doctor.go` uncommitted hunks vanished under a peer |
@@ -496,10 +495,10 @@ No row is routed here. The one this table held routed a slow compile check in co
 | gate-verdict-depends-on-the-machine.md | 2026-10-21 | `staticRecipe` takes compiler and musl from Alpine's live repository |
 | gate-verdict-depends-on-the-machine.md | 2026-10-21 | stale patched-GOROOT cache key widens `le repo changed scope` to `./...` |
 
-How two rows end under AC-10, named now because their cause is not the live tree or an unkeyed artifact:
+How two rows end under AC-10, named because their cause is not the live tree or an unkeyed artifact:
 
 - `tree-state-claim-published-unverified.md`, 2026-09-12 (no gate builds `cmd/ze` from HEAD content) ends under (b). Its cause is an unbuilt commit. CI's verify of the pushed commit compiles HEAD and runs the functional suites over it, and the launcher's smoke test already refuses a le build that does not start, so a commit like `bd11ff12af` is caught at push. The window between the commit and its push is the one Thomas accepted with C-1 (c). At closure the row is marked `fixed:` and cites the CI run.
-- `committed-tree-does-not-build.md`, 2026-10-05 (the FreeBSD, DragonFly and WASI census) is a platform-contract defect that no part of this design touches, so it ends under (c). On 2026-11-30 no existing spec under `plan/` was found whose scope takes it: `spec-bsd-family-interface-backend` targets FreeBSD, OpenBSD and macOS interface, route and transport backends and leaves their compile fixes outside it, and `spec-release-build` names every non-Linux port as separate work. It stays listed here only until the spec that owns it exists, because the commit gate refuses an open row no spec lists.
+- `committed-tree-does-not-build.md`, 2026-10-05 (the FreeBSD, DragonFly and WASI census) is a platform-contract defect that no part of this design touches, so it ended under (c) on 2026-11-30: it moved to the owned journal rows table of `plan/post-release/features/spec-bsd-family-interface-backend.md`, whose Phase 0 was amended to own the non-Linux compile census, and the journal row's Spec cell names that spec. It is no longer listed above.
 
 ## Rows found already fixed
 
