@@ -17,16 +17,29 @@ import (
 	specdesign "github.com/ze-software/ze/internal/le/spec/design"
 )
 
-// completeSpecText is the widget spec with every row its files owe, the five
-// presentation subsections, and nothing else missing: the check's clean case.
+// The rows of the complete spec: its verdict on the widget page's decision
+// row, which the page owes, and its agrees row on a section of the system door
+// the design relies on, which the door, carrying no decision row, does not
+// owe.
+const (
+	widgetPageRow = "| `" + widgetPage + "` | Design decisions | Design header of `" + widgetCode + "` | \"" + widgetDecision +
+		"\" | agrees | The surface renders |\n"
+	widgetDoorRow = "| `" + widgetDoor + "` | System door | every change | \"" + widgetDoorRule + "\" | agrees | The widget change reads it |\n"
+	// silentDoorRow is the door row a spec written before a page with nothing
+	// to say got no row carries: still accepted, and owed no read.
+	silentDoorRow = "| `" + widgetDoor + "` | System door | every change | - | silent | The door names no rule on rendering |\n"
+)
+
+// completeSpecText is the widget spec with a row for the decision row its
+// file owes, a row on the door section it relies on, the five presentation
+// subsections, and nothing else missing: the check's clean case.
 const completeSpecText = "# Spec: widget\n\n| Field | Value |\n|-------|-------|\n| Status | design |\n" +
 	"| Priority | P2 |\n| Updated | 2026-11-19 |\n\n## Task\n\nRender the widget in the surface.\n\n" +
 	"## Acceptance Criteria\n\n| AC ID | Input | Expected |\n|---|---|---|\n| AC-1 | a widget | the surface renders it |\n\n" +
 	"## Files to Modify\n- `" + widgetCode + "` - render in the surface\n\n" +
 	"## Design documents\n\n| Document | Section | Derived from | Binding statement | Verdict | How this design stands against it |\n" +
 	"|---|---|---|---|---|---|\n" +
-	"| `" + widgetPage + "` | Design decisions | Design header of `" + widgetCode + "` | \"" + widgetDecision + "\" | agrees | The surface renders |\n" +
-	"| `" + widgetDoor + "` | System door | every change | - | silent | The door names no rule on rendering |\n\n" +
+	widgetPageRow + widgetDoorRow + "\n" +
 	"## Design presentation\n\n### What changes\n\nThe surface renders the widget.\n\n" +
 	"### Before and after\n\nBefore: the widget renders text. After: the surface renders it.\n\n" +
 	"### Alternatives set aside\n\nRendering in the widget, which the decision forbids.\n\n" +
@@ -74,11 +87,14 @@ func TestDesignCheckJudgement(t *testing.T) {
 		want   string
 	}{
 		{"no Design documents section", cutBetween(completeSpecText, "## Design documents", "## Design presentation"), "", "has no ## Design documents section"},
-		{"a derived row missing", strings.Replace(completeSpecText, "| `"+widgetDoor+"` |", "| `ai/doors/other.md` |", 1), "", widgetDoor}, // <!-- doc-links: ignore (the test replaces the required door with an invented one) -->
+		{"a page with a decision row given no row", strings.Replace(completeSpecText, widgetPageRow, "", 1), "", "is missing a row for 1 page"},
+		{"a page the checkout does not hold", strings.Replace(completeSpecText, "| `"+widgetDoor+"` |", "| `ai/doors/other.md` |", 1), "", "ai/doors/other.md does not exist"}, // <!-- doc-links: ignore (the test replaces the door with an invented one) -->
 		{"a verdict outside the three", strings.Replace(completeSpecText, "| agrees |", "| agree |", 1), "", "none of agrees, departs, silent"},
 		{"a section the page does not hold", strings.Replace(completeSpecText, "| Design decisions |", "| Design choices |", 1), "", "holds no section"},
 		{"a quote that is not verbatim", strings.Replace(completeSpecText, "\""+widgetDecision+"\" | agrees", "\"The widget renders text\" | agrees", 1), "", "not a verbatim span"},
-		{"a silent row with no reason", strings.Replace(completeSpecText, "| The door names no rule on rendering |", "| |", 1), "", "gives no reason"},
+		{"a door quote that is not verbatim", strings.Replace(completeSpecText, widgetDoorRule, "Every change skips this door.", 1), "", "not a verbatim span of " + widgetDoor},
+		{"a silent row with no reason", strings.Replace(completeSpecText, widgetDoorRow,
+			"| `"+widgetDoor+"` | System door | every change | - | silent | |\n", 1), "", "gives no reason"},
 		{"a page the spec modifies marked silent", strings.Replace(modifiesPage, "| `"+widgetDoor+"` |",
 			"| `"+widgetPage+"` | Wire format | modified | - | silent | nothing on rendering |\n| `"+widgetDoor+"` |", 1), "", "cannot be silent on it"},
 		{"a decision row marked silent", strings.Replace(completeSpecText, "| agrees | The surface renders |", "| silent | The surface renders |", 1), "", "a decision row cannot be silent"},
@@ -109,6 +125,30 @@ func TestDesignCheckJudgement(t *testing.T) {
 				t.Fatalf("answered %d, want 1:\n%s", code, text)
 			}
 			requireContains(t, "the check", text, tc.want, "run ./le spec design documents spec "+widgetSpec+" to list the owed rows")
+		})
+	}
+}
+
+// TestDesignCheckOwesNoRowOnAPageWithNoDecision pins the owner's rule that a
+// spec's design table carries a row only for documentation that says
+// something about the change. Method: the system door is derived for the
+// widget spec and carries no decision row; with its row removed, and with a
+// silent row in its place, the spec passes with a current judge approval.
+// Before the rule the check refused the spec missing a row for the door, so
+// every spec carried a silent row for each page with nothing to say.
+func TestDesignCheckOwesNoRowOnAPageWithNoDecision(t *testing.T) {
+	root := widgetRoot(t)
+	for name, row := range map[string]string{"no row on the door": "", "a silent row on the door": silentDoorRow} {
+		t.Run(name, func(t *testing.T) {
+			text := strings.Replace(completeSpecText, widgetDoorRow, row, 1)
+			if text == completeSpecText {
+				t.Fatal("the complete spec holds no door row to replace")
+			}
+			output, code := checkWithJudge(t, root, text)
+			if code != 0 {
+				t.Fatalf("answered %d, want 0:\n%s", code, output)
+			}
+			requireContains(t, "the clean check", output, "ready to present")
 		})
 	}
 }

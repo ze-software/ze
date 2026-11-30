@@ -112,7 +112,7 @@ it on return.
 
 | Section | Where | What it holds |
 |---------|-------|---------------|
-| `## Design documents` | after `## Existing Mechanisms` | One row per design page the spec's declared subsystems owe, and one row per decision row on those pages. An `agrees` row cites a decision row by its page and a few words of the row, never copied whole; a `departs` row on a decision row quotes its Decision cell whole. Columns: `Document`, `Section`, `Derived from`, `Binding statement`, `Verdict`, `How this design stands against it`. The verdict is `agrees`, `departs` or `silent` |
+| `## Design documents` | after `## Existing Mechanisms` | A row only for documentation that says something about the change: one per decision row on a design page the spec's declared subsystems reach, and one per section the design relies on or departs from. A page with nothing to say about the change gets no row. An `agrees` row cites a decision row by its page and a few words of the row, never copied whole; a `departs` row on a decision row quotes its Decision cell whole. Columns: `Document`, `Section`, `Derived from`, `Binding statement`, `Verdict`, `How this design stands against it`. The verdict is `agrees`, `departs` or `silent` |
 | `## Design presentation` | before `## Implementation Steps` | Five subsections, each with content: `### What changes`, `### Before and after`, `### Alternatives set aside`, `### Documents departed from` (it may state `none` when no row departs), `### Choices for Thomas` |
 
 `plan/templates/TEMPLATE.md` carries both sections, and `plan/templates/TEMPLATE-FIX.md` carries the compact form with both sections for narrow single-phase `plan/release/fixes/` work.
@@ -140,8 +140,8 @@ A spec names the directories its change lands in, never the files: one bullet
 per directory under `## Subsystems changed`, the narrowest package or subtree
 that holds the change, with what changes there. The implementation finds the
 files, and its review checks that each one lies under a declared directory.
-`./le spec design documents spec <path>` derives the rows the table owes from
-those directories, each expanded to the tracked source files under it:
+`./le spec design documents spec <path>` derives the pages the table answers
+to from those directories, each expanded to the tracked source files under it:
 `ai/doors/system.md`; for each of those files, every page its `// Design:`
 header names, every page under `docs/architecture/` that a `<!-- source: -->`
 anchor ties to it, and each door that covers it; then every row of the
@@ -160,23 +160,29 @@ exist yet is declared by its top new directory, the one whose parent exists.
 The guard reads only the parent: a misspelt leaf under an existing parent is
 not caught, and owes the doors covering it and no page. Every tracked page
 under a declared directory is one the spec modifies, so a design page among
-them is owed, and none of them may have a `silent` row. A spec written before
+them is derived, and none of them may have a `silent` row. A spec written before
 the section existed keeps its `## Files to Modify` and `## Files to Create`,
 and gets the same answer as before: each bullet's source files stand in for
 the expanded directories, a path there that is no source file (a directory, a
 script, a text file) owes the doors covering it and no page, as a declared
 directory with no source file does, and every door or page under `docs/` that
 its Files to Modify names is owed too, except the guides (`docs/guide/`) and
-the feature pages (`docs/features/`). Each row prints what derived it. A page a header names that
-the checkout does not hold is listed as missing, so the header gets corrected
-rather than the row dropped. The rows of the `## Facts` section of those pages
-follow, each with its Status, as facts available to cite: none owes a row.
+the feature pages (`docs/features/`). Each row prints what derived it, and
+whether the page owes a row (`owes-row` in the JSON): a page that carries a
+decision row owes one, because each of its decision rows owes a verdict, and a
+page with none owes no row, so the table gives it one only for a section the
+design relies on or departs from. A `silent` row is accepted and never needed.
+A page a header names that the checkout does not hold is listed as missing,
+and the check refuses it until the header is corrected. The rows of the
+`## Facts` section of those pages follow, each with its Status, as facts
+available to cite: none owes a row.
 
 <!-- source: internal/le/spec/design/judge.go -- documentsReads, judgedSections, adviceHarness -->
 Last, it lists every read the judge owes before any verdict: one line per door
-and per page and section the spec's `## Design documents` table names, then
-the `## Design decisions` section of each derived page that carries a decision
-row, whatever section the table's row on that page names, with
+and per page and section an `agrees` or `departs` row of the spec's
+`## Design documents` table names, then the `## Design decisions` section of
+each derived page that carries a decision row, whatever section the table's
+row on that page names. A `silent` row and a page with no row owe no read. Each line comes with
 the Read `offset` and `limit` that clear it, in the parts a large section
 needs. These are the lines the judge action prints when it refuses a section
 unread, in the same read tool's terms (`StartLine` and `EndLine` under
@@ -223,10 +229,11 @@ the source files and the modified pages, take the list this way
 `./le spec design check spec <path>` judges the table against that derivation
 and the presentation, and prints one line per problem with its fix:
 
-- a derived page with no row, followed by each decision row of that page, so
-  the author sees what the judge will read the verdicts against. The check
-  does not match rows to the decisions of a page that has a row: the judge
-  does ("The judge", below);
+- a derived page that carries a decision row and has no row, followed by each
+  decision row of that page, so the author sees what the judge will read the
+  verdicts against, and a derived page the checkout does not hold. A derived
+  page with no decision row owes no row. The check does not match rows to the
+  decisions of a page that has a row: the judge does ("The judge", below);
 - a verdict other than the three, a page the checkout does not hold, or a
   section the page does not hold;
 - an `agrees` or `departs` row whose Binding statement is empty or is not a
@@ -293,8 +300,9 @@ harness it runs under:
   are stitched before hashing, so sections exceeding `read_file`'s 46,080-byte
   per-call limit can be verified without gaps.
 
-Under either harness, the action refuses while any row's door or section is
-unread and prints the range that clears each one (`offset` and `limit` for
+Under either harness, the action refuses while the door or section of any
+`agrees` or `departs` row, or the `## Design decisions` section of a derived
+page with a decision row, is unread, and prints the range that clears each one (`offset` and `limit` for
 Claude Code, `StartLine` and `EndLine` for Antigravity), the same lines
 `./le spec design documents` printed before any verdict. A read that covers
 the range counts however much more it returned: one that starts earlier or
@@ -410,22 +418,31 @@ already over. The record lapses on its own after its `until` day.
 <!-- source: internal/le/hookruntime/ownerrecord.go -- writeOwnerRecord, bashOwnerRecord -->
 No agent writes these files by hand. The pre-write hook `writeOwnerRecord`
 refuses a Write or Edit whose path lies under `tmp/spec-design/`, and
-`bashOwnerRecord` refuses a Bash line that can write there. It judges where
-the line names the directory, never that it names it:
+`bashOwnerRecord` refuses a Bash line that names the directory and can write
+there. A line that names it passes only when every command on it is one that
+cannot write there, and its writes go elsewhere:
 
-| Where the line names `tmp/spec-design/` | Verdict |
-|------------------------------------------|---------|
-| A word of a reader (`ls`, `cat`, `grep`), or the input of `<` or a here-document fed to a reader, or a `./le commit create` message | Passes, whatever else the line runs, an agent's identity line included |
-| The input of `<` fed to a command that is not a reader (`xargs rm < <(ls tmp/spec-design)`) | Refused |
-| The target of a redirection that writes (`> tmp/spec-design/x`) | Refused |
-| A word of any other command (`rm`, `cp`, `tee`, `bash -c`, `find -delete`) | Refused |
-| A reader piped into a command that is not one (`ls tmp/spec-design \| xargs rm`) | Refused |
-| A here-document fed to a command that is not a reader (`bash <<EOF`), or a substitution that runs | Refused |
-| A `cd`, `pushd`, assignment or `for` item, on a line that also runs a command outside the reader set | Refused: the path reaches a later command that does not spell it |
+| A line that names `tmp/spec-design/` | Verdict |
+|---------------------------------------|---------|
+| Readers (`ls`, `cat`, `grep`), `./le commit create`, and a plain `./le` call that names no path there and holds no word the shell expands, after an agent's identity line or not | Passes |
+| A redirection into a file outside the directory, typed literally (`cat tmp/spec-design/away.md > tmp/session/copy.md`, a here-document note that mentions the path) | Passes |
+| Any other command anywhere on the line (`rm`, `cp`, `tee`, `xargs`, `exec`, `bash`, `hash`, a function definition, an assignment in front of a command), whatever it is handed: `ls -d tmp/spec-design; rm -rf "$_"` | Refused |
+| A redirection into the directory, one whose target the shell builds (`> "$d/x"`), an output process substitution, or any write on a line that runs a `cd` | Refused |
+| A `./le` call that names a path there or expands a word (`./le job run rm -rf tmp/spec-design`) | Refused |
 
-A line the hook cannot read from its tree (it does not parse, ends in a
-backslash, or names fewer commands than bash runs) is refused when it names
-the directory.
+The line names the directory when its text spells it, or when a word's value
+as bash passes it reaches the directory from where the line starts or from a
+literal `cd` on it: `tmp//spec-design`, `tmp/spec\-design`,
+`tmp/spec-desig[n]`, `tmp/*`, and `cd tmp && echo x > spec-design/a` are each
+read as naming it. A line the hook cannot read from its tree (it does not
+parse, ends in a backslash, or names fewer commands than bash runs) is refused
+when it names the directory. A path built at run time (a variable, a
+substitution, `$'...'` quoting, a `cd` to an expanded target, a script whose
+own text names it) is not seen: that is the wrapper `ai/META-DECISIONS.md`
+bans. A write that reaches the directory through an ancestor or a link
+(`cp -r x/spec-design tmp/`, `rm -rf tmp`, a symlink into it) names no path
+inside it and is not seen either. That gap is an open defect, owned by
+`plan/release/validation/spec-design-decisions-walk-past-rulings.md`.
 
 ### What reads the approval
 

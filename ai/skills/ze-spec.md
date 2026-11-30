@@ -345,7 +345,7 @@ Answer all three before presenting the gate. If any answer is "no", redesign.
    - TDD Test Plan (from design)
    - `## Subsystems changed` (from design): one bullet per directory, never a file
    - Integration Checklist + Documentation Update Checklist (from the Feature Surface Gate -- every applicable row named with a file; N/A rows justified)
-   - `## Design documents` (after Existing Mechanisms): run `./le spec design documents spec <path>` and give every page and every decision row it prints a verdict, `agrees`, `departs` or `silent`. An `agrees` row cites its decision row by its page and a few words of the row, never a copy of it; a `departs` row on a decision row quotes the row's Decision cell whole in its Binding statement, because Thomas's approval of the departure is matched to that row by it and the check refuses a departure cited by a few words, and the departure is presented under `### Documents departed from`. A `silent` row says why; a page the spec changes and a decision row are never `silent`. Add a row for each fact and each contract requirement the design rests on (`plan/templates/TEMPLATE.md`, "Design documents"), and list each `unverified` fact under `### Choices for Thomas`
+   - `## Design documents` (after Existing Mechanisms): run `./le spec design documents spec <path>` and give every decision row it prints a verdict, `agrees` or `departs`, and a row to each section the design relies on or departs from; a page with nothing to say about the change gets no row, so a `silent` row is never needed. An `agrees` row cites its decision row by its page and a few words of the row, never a copy of it; a `departs` row on a decision row quotes the row's Decision cell whole in its Binding statement, because Thomas's approval of the departure is matched to that row by it and the check refuses a departure cited by a few words, and the departure is presented under `### Documents departed from`. A `silent` row says why; a page the spec changes and a decision row are never `silent`. Add a row for each fact and each contract requirement the design rests on (`plan/templates/TEMPLATE.md`, "Design documents"), and list each `unverified` fact under `### Choices for Thomas`
    - `## Design presentation` (before Implementation Steps): `### What changes`, `### Before and after` (what a user sees, as examples), `### Alternatives set aside`, `### Documents departed from` (each `departs` page with its before and after, or `none`), `### Choices for Thomas`
    - Implementation Steps
    - Review Gate section: keep the template's empty Run tables. `/ze-close`'s Review Gate step fills them by running `/ze-review` (the BLOCKING Review Gate) before closure. Never delete this section from the produced spec.
@@ -378,7 +378,9 @@ Answer all three before presenting the gate. If any answer is "no", redesign.
    `ready to present` once the judge has approved.
 7. **The judge:** spawn ONE agent that did not write any part of the spec, on
    the `ze-design-judge` skill (`ai/skills/ze-design-judge.md`), with the spec
-   path. It reads the section behind every row and records its verdict itself
+   path. It reads the section behind every `agrees` or `departs` row and the
+   Design decisions section of each derived page that carries a decision row,
+   and records its verdict itself
    with `./le spec design judge`. A REFUSE stands: fix the design it names and
    judge again. Any later edit of the Task, the Acceptance Criteria, the Design
    documents or the Design presentation (outside `### Choices for Thomas`)

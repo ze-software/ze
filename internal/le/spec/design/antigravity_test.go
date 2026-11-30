@@ -150,7 +150,7 @@ func TestAntigravityJudgeAndApproveEndToEnd(t *testing.T) {
 	if approveCode != 0 {
 		t.Fatalf("approve after Antigravity judge answered %d, want 0:\n%s", approveCode, approveOut)
 	}
-	requireContains(t, "the approve answer", approveOut, `"spec":"spec-widget.md"`, `"agrees":1`)
+	requireContains(t, "the approve answer", approveOut, `"spec":"spec-widget.md"`, `"agrees":2`, `"silent":0`)
 }
 
 // TestAntigravityJudgeCompactTranscriptFallback verifies that when
@@ -193,7 +193,7 @@ func TestAntigravityJudgeRefusesUnreadPartialAndStaleReads(t *testing.T) {
 	doorLines := strings.Split(strings.TrimSuffix(string(doorText), "\n"), "\n")
 	pageLines := strings.Split(strings.TrimSuffix(widgetPageText, "\n"), "\n")
 
-	// Partial door read (only line 1 of 3) + cut section read (stops before ## Wire format).
+	// Partial door read (only its first line) + cut section read (stops before ## Wire format).
 	writeAgyTranscript(t, appData, "transcript_full.jsonl", []agyTestCall{
 		{name: "read_file", path: filepath.Join(root, filepath.FromSlash(widgetDoor)), content: agyFormatShowing(string(doorText), 1, 1, len(doorLines))},
 		{name: "read_file", path: filepath.Join(root, filepath.FromSlash(widgetPage)), content: agyFormatShowing(widgetPageText, 5, 9, len(pageLines))},

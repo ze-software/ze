@@ -10,9 +10,11 @@
 package specdesign_test
 
 import (
+	"os"
 	"strings"
 	"testing"
 
+	"github.com/ze-software/ze/internal/le/doc/readrecord"
 	specdesign "github.com/ze-software/ze/internal/le/spec/design"
 )
 
@@ -103,6 +105,70 @@ func TestDesignDocumentsOweTheDecisionsOfAPageRowedElsewhere(t *testing.T) {
 		t.Fatalf("a judge with no read answered %d, want 2:\n%s", code, refusal)
 	}
 	requireContains(t, "the judge refusal", refusal, widgetDecisionsRead)
+}
+
+// TestDesignDocumentsOweNoReadForASilentRowOrAPageWithNoRow pins the owner's
+// rule that the judge reads only what the rows cite and the Design decisions
+// sections of the derived pages. Method: the widget spec's door row, silent or
+// removed, leaves the decisions section the only read: documents lists that
+// one read and no door, says the door owes no row and the widget page does,
+// and a judge that read the widget page alone records approve. Before the
+// rule the silent door row owed a whole read of the door.
+func TestDesignDocumentsOweNoReadForASilentRowOrAPageWithNoRow(t *testing.T) {
+	for name, row := range map[string]string{"a silent door row": silentDoorRow, "no door row": ""} {
+		t.Run(name, func(t *testing.T) {
+			root := widgetRoot(t)
+			text := strings.Replace(completeSpecText, widgetDoorRow, row, 1)
+			if text == completeSpecText {
+				t.Fatal("the complete spec holds no door row to replace")
+			}
+			writeTree(t, root, map[string]string{widgetSpec: text})
+			useJudge(t, "judge-agent")
+
+			person, published := documentsText(t)
+			requireContains(t, "the documents text", person, widgetDecisionsRead,
+				"1 reads the judge owes before any verdict")
+			requirePageLine(t, person, widgetPage, "owes a row, a verdict on each of its decision rows")
+			requirePageLine(t, person, widgetDoor, "owes no row unless the design relies on or departs from it")
+			if strings.Contains(person, "Read the whole door") {
+				t.Errorf("documents owes the door a read for %s:\n%s", name, person)
+			}
+			requireContains(t, "the documents JSON", published, `"owes-row":true`, `"owes-row":false`)
+			if strings.Contains(published, `"whole":true`) {
+				t.Errorf("the documents JSON owes the door a read for %s:\n%s", name, published)
+			}
+
+			sessionDir := readrecord.SessionDir(root)
+			if err := os.MkdirAll(sessionDir, 0o750); err != nil {
+				t.Fatal(err)
+			}
+			pageMarker := readrecord.SectionMarker(sessionDir, widgetPage, judgeSession+"+judge-agent")
+			if err := readrecord.RecordRead(pageMarker, widgetPageText, 1, strings.Count(widgetPageText, "\n")); err != nil {
+				t.Fatalf("record the page read: %v", err)
+			}
+			output, code := runJudge(t, "approve", "every verdict holds against its section")
+			if code != 0 {
+				t.Fatalf("a judge that read the widget page alone answered %d, want 0:\n%s", code, output)
+			}
+			requireContains(t, "the judge record", readRecord(t, root), "Verdict: approve")
+		})
+	}
+}
+
+// requirePageLine fails the test unless the derivation's line for document
+// ends saying what the page owes.
+func requirePageLine(t *testing.T, person, document, owes string) {
+	t.Helper()
+	for line := range strings.SplitSeq(person, "\n") {
+		if !strings.HasPrefix(line, "  "+document+"  (") {
+			continue
+		}
+		if !strings.HasSuffix(line, "): "+owes) {
+			t.Errorf("the derivation's line for %s does not end %q:\n%s", document, owes, line)
+		}
+		return
+	}
+	t.Errorf("the derivation prints no line for %s:\n%s", document, person)
 }
 
 // TestDesignDocumentsAdviseReadFileUnderAntigravity pins the other harness:

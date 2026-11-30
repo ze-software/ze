@@ -120,7 +120,7 @@ func TestApproveWritesDigestBoundRecord(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("the second approve answered %d, want 0:\n%s", code, output)
 	}
-	requireContains(t, "the approve answer", output, `"spec":"spec-widget.md"`, `"departs":1`, `"agrees":0`)
+	requireContains(t, "the approve answer", output, `"spec":"spec-widget.md"`, `"departs":1`, `"agrees":1`, `"silent":0`)
 	digest := specdesign.DesignDigest(text)
 	hostname, err := os.Hostname()
 	if err != nil {

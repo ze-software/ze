@@ -7,9 +7,10 @@
 // (spec-design-needs-owner-approval, AC-15, AC-16,
 // C-3). The judge is an agent that did not write the spec; the action refuses
 // one with no agent identity, and one that has not read the section behind
-// every row of the table and the Design decisions section of every derived
-// page that carries a decision row. The documents action lists those sections, with the
-// reads that clear each, so the judge learns them before any verdict.
+// every agrees or departs row of the table and the Design decisions section of
+// every derived page that carries a decision row. A silent row, and a page
+// with no row, owe no read. The documents action lists those sections, with
+// the reads that clear each, so the judge learns them before any verdict.
 package specdesign
 
 import (
@@ -253,24 +254,29 @@ func (a antigravityReadCoverage) sectionRead(page string, section readrecord.Sec
 	return a.reads.sectionRead(page, section), nil
 }
 
-// judgedSections answers every door and section rows name, once per door and
-// once per page and section, in table order, then the Design decisions
-// section of every page derived carries a decision row on, in the
-// derivation's order: the reads the judge owes before any verdict, which the
-// documents action lists and uncoveredRows filters. The judge holds each
+// judgedSections answers every door and section an agrees or departs row
+// names, once per door and once per page and section, in table order, then the
+// Design decisions section of every page derived carries a decision row on, in
+// the derivation's order: the reads the judge owes before any verdict, which
+// the documents action lists and uncoveredRows filters. The judge holds each
 // decision row of a derived page to a verdict, so it reads that section
 // whatever section the table's row on the page names, or with no row there at
-// all. A row whose page or section the checkout does not hold is the check's
-// to report, so it owes no read.
+// all. A silent row cites no words the judge checks, and a page with no row
+// and no decision row says nothing about the change, so neither owes a read. A
+// row whose verdict is none of the three, or whose page or section the
+// checkout does not hold, is the check's to report, so it owes no read.
 func judgedSections(rows []tableRow, derived derivation, pages *pageCache) ([]judgedSection, error) {
 	owed := judgedOwed{seen: map[string]bool{}, pages: pages}
 	for _, row := range rows {
+		if !slices.Contains([]string{verdictAgrees, verdictDeparts}, row.verdict) {
+			continue
+		}
 		if err := owed.add(row.document, row.section); err != nil {
 			return nil, err
 		}
 	}
 	for _, page := range derived.Pages {
-		if !slices.ContainsFunc(derived.Decisions, func(decision owedDecision) bool { return decision.Document == page.Document }) {
+		if !page.OwesRow {
 			continue
 		}
 		if err := owed.add(page.Document, decisionsSection); err != nil {
@@ -382,9 +388,9 @@ func (a documentsAnswer) Text() string {
 			Str(" section yet, so no row names a section the judge reads; write the table, then run this again\n")
 		return tb.String()
 	}
-	tb.Str(strconv.Itoa(len(a.sections))).Str(" reads the judge owes before any verdict, one per door and section the ## ").
+	tb.Str(strconv.Itoa(len(a.sections))).Str(" reads the judge owes before any verdict, one per door and section an agrees or departs row of the ## ").
 		Str(documentsHeading).Str(" table names, and the ").Str(decisionsSection).
-		Str(" section of each page above that carries a decision row:\n")
+		Str(" section of each page above that carries a decision row; a silent row and a page with no row owe none:\n")
 	for _, judged := range a.sections {
 		tb.Str(judged.line(a.harness)).Byte('\n')
 	}
@@ -570,7 +576,7 @@ func judgeSpec(root string, spec specFile, caller judgeCaller, verdict, reason s
 	var refusal []string
 	if len(uncovered) != 0 {
 		refusal = append(refusal, "refused: this agent has not read "+strconv.Itoa(len(uncovered))+
-			" section(s) the table gives a verdict on or whose decision rows the spec owes a verdict")
+			" section(s) an agrees or departs row cites or whose decision rows the spec owes a verdict")
 		for _, row := range uncovered {
 			refusal = append(refusal, row.line(caller.harness))
 		}
@@ -579,8 +585,8 @@ func judgeSpec(root string, spec specFile, caller judgeCaller, verdict, reason s
 			fixLine = "  fix: read each listed range with read_file, then run the judge again"
 		}
 		refusal = append(refusal,
-			"  why: a judge vouches only for what it read, so each row's section, and the Design decisions section of each"+
-				" derived page with a decision row, is read before the verdict;"+
+			"  why: a judge vouches only for what it read, so the section of each agrees or departs row, and the Design"+
+				" decisions section of each derived page with a decision row, is read before the verdict;"+
 				" ./le spec design documents spec "+spec.relative+" lists every range before any verdict",
 			fixLine)
 	}

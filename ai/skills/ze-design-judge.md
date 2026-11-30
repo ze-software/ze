@@ -5,11 +5,14 @@ description: Judge a spec's Design documents verdicts against the pages they cit
 
 # Judge a Spec's Design
 
-A spec lists, in `## Design documents`, every design page its declared
-subsystems owe and every decision row on those pages, each with a verdict:
-`agrees`, `departs` or `silent`. A decision row is cited by its page and a few
-words of the row, not by a copy of it. The tooling checks only that each owed
-page has a row; you check the decision rows. Before the main session presents the design to Thomas, an agent that
+A spec's `## Design documents` carries a row only for documentation that says
+something about the change: every decision row on a design page its declared
+subsystems reach, and each section the design relies on or departs from, each
+with a verdict, `agrees` or `departs` (an older spec may still carry `silent`
+rows, which are never needed). A page with nothing to say about the change
+gets no row. A decision row is cited by its page and a few words of the row,
+not by a copy of it. The tooling checks only that each page carrying a
+decision row has a row; you check the decision rows. Before the main session presents the design to Thomas, an agent that
 did not write the spec judges those verdicts here and records the result
 (`docs/contributing/spec-workflow.md`, "Design approval"). Thomas approves
 only a design whose current text this judge approved.
@@ -42,13 +45,16 @@ In Antigravity (`agy`), run `./le` directly with no `ZE_AGENT_ID` prefix. The
 judge uses `ANTIGRAVITY_CONVERSATION_ID` to check `read_file` calls in this
 conversation's transcript, and refuses if this conversation edited the spec.
 
-1. Run `./le spec design documents spec <path>`. It lists every page and
-   decision row the spec owes. A derived page the table lacks is a REFUSE.
-   Its last list is every read the judge action requires, each door and
-   section the table names, and the `## Design decisions` section of each
-   listed page that carries a decision row whatever section the table's row
-   on it names, with the exact `offset` and `limit` (`StartLine` and
-   `EndLine` in Antigravity) that clear it: read from that list in step 3.
+1. Run `./le spec design documents spec <path>`. It lists every derived page,
+   saying which owe a row, and every decision row the spec owes a verdict. A
+   page that owes a row and that the table lacks is a REFUSE; a page that
+   owes none needs no row. Its last list is every read the judge action
+   requires: each door and section an `agrees` or `departs` row names, and
+   the `## Design decisions` section of each listed page that carries a
+   decision row whatever section the table's row on it names, with the exact
+   `offset` and `limit` (`StartLine` and `EndLine` in Antigravity) that clear
+   it. A `silent` row and a page with no row owe no read. Read from that list
+   in step 3, and nothing more is owed.
 2. Run `./le spec design check spec <path>`. Every problem it prints except
    the missing judge approval is a REFUSE: the table or the presentation is
    incomplete.
@@ -68,8 +74,8 @@ conversation's transcript, and refuses if this conversation edited the spec.
    the design changes, not its doc comment (`ai/rules/evidence.md`).
 5. Read `## Existing Mechanisms` against the pages: each mechanism the design
    extends is named there.
-6. Read the `## Facts` section of every page the table names, and each cited
-   requirement row of an `rfc/short/` summary.
+6. Read each `## Facts` row the table cites, and each cited requirement row
+   of an `rfc/short/` summary: both are in step 1's list.
 7. Decide.
 
 ## Verdict
@@ -80,15 +86,15 @@ conversation's transcript, and refuses if this conversation edited the spec.
   citation still matches the row it names on the page;
 - every `agrees` row holds against its section: the design does nothing its
   binding statement forbids;
-- every `silent` row's page is silent on what the design changes;
 - every departure the design makes from a page is a `departs` row, presented
   under `### Documents departed from` with its before and after;
 - the Existing Mechanisms rows name what the design extends.
 
 **REFUSE** otherwise, naming the row and what does not hold: the decision row
 with no verdict, the citation that matches no row (the decision changed or no
-longer exists), the sentence the design contradicts, the page that is not
-silent, the departure with no row.
+longer exists), the sentence the design contradicts, the departure with no
+row. A `silent` row, or a page with no row, is never a reason to refuse: you
+owe it no read.
 REFUSE too when the spec states a technical fact or a contract obligation
 that no Facts row or summary row carries, or when it cites an `unverified`
 fact and does not say what settles it.

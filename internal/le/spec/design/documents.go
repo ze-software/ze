@@ -2,11 +2,14 @@
 // Related: specfile.go -- reads the spec the derivation starts from
 // Related: check.go -- judges the spec's table against this derivation
 //
-// documents.go derives the rows a spec's ## Design documents owes: every
-// design page the files of its subsystems, or the files it names, link
-// (spec-design-needs-owner-approval, AC-13), with every decision row those
+// documents.go derives the design pages a spec's ## Design documents answers
+// to: every design page the files of its subsystems, or the files it names,
+// link (spec-design-needs-owner-approval, AC-13), with every decision row those
 // pages carry, which the judge holds to a verdict, and lists the fact rows of
-// those pages, which the spec may cite and owes nothing.
+// those pages, which the spec may cite and owes nothing. A derived page owes a
+// row only when it carries a decision row: a page with nothing to say about
+// the change gets a row only for a section the design relies on or departs
+// from.
 package specdesign
 
 import (
@@ -34,13 +37,29 @@ const architecturePages = "docs/architecture/"
 // page the spec modifies there owes no row unless a header links it.
 var notDesignPages = []string{"docs/guide/", "docs/features/"}
 
-// owedPage is one design page the spec owes a row on, with what derived it.
+// owedPage is one design page derived for the spec, with what derived it.
 type owedPage struct {
 	Document    string   `json:"document"`
 	DerivedFrom []string `json:"derived-from"`
+	// OwesRow reports whether the page carries a decision row: only such a
+	// page owes a row, since each of its decision rows owes a verdict. A page
+	// with none owes a row only for a section the design relies on or departs
+	// from, which the derivation cannot know.
+	OwesRow bool `json:"owes-row"`
 	// Missing is a page a header names that the checkout does not hold:
-	// still owed, so the header is corrected rather than the row dropped.
+	// still refused without a row, so the header is corrected rather than the
+	// page dropped, since nobody can tell whether it carries a decision row.
 	Missing bool `json:"missing,omitempty"`
+}
+
+// needsRow reports whether the check refuses the table for giving the page no
+// row: one that carries a decision row, or one the checkout does not hold,
+// whose header is corrected.
+func (p owedPage) needsRow() bool {
+	if p.Missing {
+		return true
+	}
+	return p.OwesRow
 }
 
 // owedDecision is one decision row of a derived page: the spec owes it a row
@@ -76,18 +95,33 @@ type derivation struct {
 	modified []string
 }
 
-// Text renders the derivation for a person: one line per page, one per
-// decision, each with what derived it.
+// What a page line of the derivation says the page owes.
+const (
+	pageOwesRow   = "owes a row, a verdict on each of its decision rows"
+	pageOwesNoRow = "owes no row unless the design relies on or departs from it"
+)
+
+// Text renders the derivation for a person: one line per page, saying whether
+// it owes a row, one per decision, each with what derived it.
 func (d derivation) Text() string {
 	var tb textbuf.Buffer
 	tb.Str(d.Spec).Str(": ").Str(strconv.Itoa(len(d.Pages))).Str(" design pages, ").
-		Str(strconv.Itoa(len(d.Decisions))).Str(" decision rows owe a verdict in ## ").Str(documentsHeading).Byte('\n')
+		Str(strconv.Itoa(len(d.Decisions))).Str(" decision rows owe a verdict in ## ").Str(documentsHeading).
+		Str("; a page with no decision row owes a row only for a section the design relies on or departs from\n")
 	for _, page := range d.Pages {
 		tb.Str("  ").Str(page.Document)
 		if page.Missing {
 			tb.Str(" (does not exist)")
 		}
-		tb.Str("  (").Str(strings.Join(page.DerivedFrom, "; ")).Str(")\n")
+		tb.Str("  (").Str(strings.Join(page.DerivedFrom, "; ")).Str(")")
+		switch {
+		case page.Missing:
+			tb.Str(": correct the header that names it\n")
+		case page.OwesRow:
+			tb.Str(": ").Str(pageOwesRow).Byte('\n')
+		default:
+			tb.Str(": ").Str(pageOwesNoRow).Byte('\n')
+		}
 	}
 	for _, decision := range d.Decisions {
 		tb.Str("  ").Str(decision.Document).Str(", ").Str(decisionsSection).Str(", decision of ").
@@ -105,7 +139,8 @@ func (d derivation) Text() string {
 	return tb.String()
 }
 
-// derive computes the rows spec owes, from the checkout at root: the system
+// derive computes the pages spec answers to, and which of them owe a row,
+// from the checkout at root: the system
 // door; for each source file of the spec, every page its `// Design:` header
 // names, every architecture page the doc index anchors to it, and the doors
 // covering it; every design page the spec modifies; then every decision row
@@ -235,7 +270,9 @@ func (d *derivation) addPageRows(root string) error {
 			return fmt.Errorf("read the design page %s: %w", page, err)
 		}
 		text := string(body)
-		for _, row := range docconsistency.ParseDecisions(text).Rows {
+		decisions := docconsistency.ParseDecisions(text).Rows
+		d.Pages[position].OwesRow = len(decisions) != 0
+		for _, row := range decisions {
 			d.Decisions = append(d.Decisions, owedDecision{
 				Document: page, Line: row.Line, Decision: row.Decision, Date: row.Date,
 				DerivedFrom: d.Pages[position].DerivedFrom,

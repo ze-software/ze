@@ -90,8 +90,10 @@ leave the placeholder row.
 
 ## Design documents
 
-One row per design page the spec owes, and one per decision row on those
-pages, each with a verdict. DERIVED, do not fill from memory:
+A row only for documentation that says something about the change: one per
+decision row on a derived page, and one per section the design relies on or
+departs from, each with a verdict. A page with nothing to say about the change
+gets no row. The pages are DERIVED, do not fill from memory:
 `./le spec design documents spec plan/<work-folder>/spec-<name>.md` expands
 each directory of `## Subsystems changed` to the source files under it, and
 lists the system door, the `// Design:` pages of those files, the
@@ -99,7 +101,8 @@ architecture pages the doc index anchors to them, the doors covering them,
 and every row of those pages' `## Design decisions` sections. That list is
 the whole reading the spec owes: read each page's Design decisions section
 once, and no other page. A row may be added beyond the derivation (an owner
-rule, a rule file); no derived page may be left out.
+rule, a rule file); no derived page that carries a decision row may be left
+out, and the command says which pages owe a row.
 
 - Section: the heading of the page's section the verdict stands against, as
   the page writes it; `Design decisions` for a decision row.
@@ -110,10 +113,10 @@ rule, a rule file); no derived page may be left out.
   Decision cell whole, since Thomas's approval of the departure is matched to
   that row by it, and the presentation names the departure under
   `### Documents departed from`.
-- Verdict: `agrees`, `departs` or `silent`. A page this spec changes and a
-  decision row are never `silent`.
-- How this design stands against it: why the verdict holds; required for
-  `silent`.
+- Verdict: `agrees` or `departs`. A `silent` row is still accepted and never
+  needed: a page with nothing to say gets no row. A page this spec changes
+  and a decision row are never `silent`.
+- How this design stands against it: why the verdict holds.
 
 A fact the design relies on is a row on its page with Section `Facts`, quoting
 the Fact cell whole, verdict `agrees` (`docs/architecture/README.md`, "Page
@@ -121,8 +124,8 @@ format"). A requirement of a contract summary is a row on
 `rfc/short/<stem>.md`, Section the checklist heading as the summary writes it,
 quoting the checklist line from its id on.
 
-`./le spec design check spec <path>` checks that every derived page has a
-row, that each quote is the page's own words, and that a `departs` row on a
+`./le spec design check spec <path>` checks that every derived page carrying
+a decision row has a row, that each quote is the page's own words, and that a `departs` row on a
 decision row quotes its Decision cell whole. The `ze-design-judge` agent
 checks that every decision row has a verdict and that each citation still
 matches its row. A `departs` row reaches implementation only with Thomas's
@@ -130,7 +133,7 @@ approval.
 
 | Document | Section | Derived from | Binding statement | Verdict | How this design stands against it |
 |----------|---------|--------------|-------------------|---------|-----------------------------------|
-| [page] | [section heading] | [what derived it] | "[verbatim span]" | [agrees / departs / silent] | [why] |
+| [page] | [section heading] | [what derived it] | "[verbatim span]" | [agrees / departs] | [why] |
 
 ## Data Flow (MANDATORY - see `ai/rules/architecture.md`)
 

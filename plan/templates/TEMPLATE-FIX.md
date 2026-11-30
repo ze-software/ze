@@ -51,15 +51,18 @@ Recovery after compaction: `.claude/rules/post-compaction.md`.
 
 ## Design documents
 
-<!-- DERIVED: `./le spec design documents spec <path>` lists the pages owed by
-     the directories of `## Subsystems changed`, and that list is the whole
-     reading. One row per listed page and one per decision row on it. An
-     agrees row cites a decision row by its page and a few words of the row;
-     a departs row quotes the row's Decision cell whole. -->
+<!-- DERIVED: `./le spec design documents spec <path>` lists the pages
+     derived from the directories of `## Subsystems changed`, says which owe a
+     row, and that list is the whole reading. A row only for documentation
+     that says something about the fix: one per decision row on a listed page,
+     and one per section the fix relies on or departs from. A page with
+     nothing to say gets no row. An agrees row cites a decision row by its
+     page and a few words of the row; a departs row quotes the row's Decision
+     cell whole. -->
 
 | Document | Section | Derived from | Binding statement | Verdict | How this design stands against it |
 |----------|---------|--------------|-------------------|---------|-----------------------------------|
-| `ai/doors/system.md` | [section] | always | [verbatim quote] | agrees | [how this fix holds it] |
+| [page] | [section] | [what derived it] | [verbatim quote] | agrees | [how this fix holds it] |
 
 ## Data Flow
 

@@ -118,17 +118,24 @@ func checkSpec(root string, spec specFile, derived derivation, step judgeStep) (
 	return problems, nil
 }
 
-// missingRows names each derived page the table gives no row, and under it
-// each decision row the derivation lists on that page, so the author sees
-// what the judge will read the verdicts against. It does not match rows to
-// the decision rows of a page that has a row: the design judge reads each
-// page's Design decisions section once and holds every decision row on it to
-// a verdict, so the check asks only for a row on every page.
+// missingRows names each derived page that carries a decision row and that the
+// table gives no row, and under it each decision row the derivation lists on
+// that page, so the author sees what the judge will read the verdicts against.
+// A page with no decision row owes no row: the table carries one only for a
+// section the design relies on or departs from, which the derivation cannot
+// know. A page the checkout does not hold is named too, since its header is
+// what needs correcting. It does not match rows to the decision rows of a page
+// that has a row: the design judge reads each page's Design decisions section
+// once and holds every decision row on it to a verdict, so the check asks only
+// for a row on every page that carries one.
 func missingRows(spec specFile, derived derivation, rows []tableRow) []string {
 	var missing []string
 	pages := 0
 	for _, page := range derived.Pages {
 		if slices.ContainsFunc(rows, func(row tableRow) bool { return row.document == page.Document }) {
+			continue
+		}
+		if !page.needsRow() {
 			continue
 		}
 		pages++
@@ -151,10 +158,10 @@ func missingRows(spec specFile, derived derivation, rows []tableRow) []string {
 	head := spec.name() + ": ## " + documentsHeading + " is missing a row for " + itoaPages(pages) +
 		" its subsystems or files owe"
 	tail := []string{
-		"  why: a spec never departs from the design documentation without a discussion with Thomas, " +
-			"so it gives a verdict on every design page derived from the subsystems or files it changes, " +
-			"and on each decision row of that page, which the design judge reads it against",
-		"  fix: add a row with a verdict for each page, and one for each decision row listed under it; " + listCommand(spec),
+		"  why: a spec never departs from a decision of Thomas's without a discussion with him, " +
+			"so it gives a verdict on each decision row of every design page derived from the subsystems or files it changes, " +
+			"which the design judge reads it against",
+		"  fix: add a row with a verdict for each decision row listed under its page; " + listCommand(spec),
 	}
 	return append(append([]string{head}, missing...), tail...)
 }

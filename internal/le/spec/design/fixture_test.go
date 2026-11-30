@@ -23,6 +23,9 @@ const (
 	widgetDoor     = "ai/doors/system.md"
 	widgetSpec     = "plan/release/fixes/spec-widget.md"
 	widgetDecision = "The widget answers data and the surface renders it"
+	// widgetDoorRule is the system door's one sentence, which the complete
+	// spec's agrees row on the door quotes, so the judge owes the door a read.
+	widgetDoorRule = "Every change reads this door."
 )
 
 // widgetPageText carries one decision row inside its Design decisions section.
@@ -76,7 +79,7 @@ func widgetTree(t *testing.T, root string) string {
 		widgetCode:   "// Design: " + widgetPage + " -- the widget\n\npackage widget\n",
 		widgetPage:   widgetPageText,
 		widgetRecord: "# Widget record\n",
-		widgetDoor:   "# System door\n\n<!-- door-base: pkg cmd/ze internal -->\n",
+		widgetDoor:   "# System door\n\n" + widgetDoorRule + "\n\n<!-- door-base: pkg cmd/ze internal -->\n",
 		widgetSpec:   widgetSpecText,
 	})
 	useRoot(t, root)
