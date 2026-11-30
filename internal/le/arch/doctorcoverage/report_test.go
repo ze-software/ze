@@ -205,9 +205,11 @@ var notProblemPackages = []string{
 }
 
 // notProblemSurvivor is the one file whose uncovered sites AC-44 permits: the
-// five-stage startup-failure lines that
-// plan/post-release/features/spec-doctor-reports-failed-plugin-startup.md owns until
-// it lands.
+// five-stage startup-failure lines stay uncovered through the first release,
+// because the ruling in ai/META-DECISIONS.md, "Goal and scope", makes the
+// doctor's report of a failed plugin post-release work. The AC-44 row and those
+// lines are owned by
+// plan/post-release/features/spec-doctor-reports-failed-plugin-startup.md.
 const notProblemSurvivor = "internal/component/plugin/server/startup.go"
 
 // pluginsHealthCode is the code the `plugins` health row's probe reads
