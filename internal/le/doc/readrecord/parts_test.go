@@ -146,6 +146,25 @@ func TestTheWholeSectionReadStillRecordsIt(t *testing.T) {
 	requireSectionRead(t, whole, recordPage, "Design decisions", true, "after a Read of the whole page")
 }
 
+// TestAReadWiderThanTheAdvisedRangeRecordsTheSection pins that the advised
+// range is a minimum, not an exact match: a Read covering it records the
+// section however much more it returned. Method: of recordPage's Design
+// decisions section, advised as lines 5 to 19, a Read of lines 3 to 20, which
+// starts earlier and ends later and stops short of the page's end, records
+// it; so do Reads of lines 2 to 12 and 10 to 21, each wider than the range
+// at its outer end and neither holding the whole section, so no section line
+// is written and the span records alone cover it.
+func TestAReadWiderThanTheAdvisedRangeRecordsTheSection(t *testing.T) {
+	marker := filepath.Join(t.TempDir(), ".section-read-page-sess")
+	recordRange(t, marker, recordPage, 3, 20)
+	requireSectionRead(t, marker, recordPage, "Design decisions", true, "after one Read wider at both ends")
+
+	parts := filepath.Join(t.TempDir(), ".section-read-page-sess")
+	recordRange(t, parts, recordPage, 2, 12)
+	recordRange(t, parts, recordPage, 10, 21)
+	requireSectionRead(t, parts, recordPage, "Design decisions", true, "after two Reads each wider at its outer end")
+}
+
 // TestASmallSectionIsAdvisedAsOneRead is the advice for a section that fits
 // one Read: the offset and limit from its heading through Through, unchanged.
 func TestASmallSectionIsAdvisedAsOneRead(t *testing.T) {
