@@ -2,30 +2,18 @@
 
 | Field | Value |
 |-------|-------|
-| Status | blocked |
+| Status | in-progress |
 | Scope | protocol |
 | Priority | P2 |
 | Subsystem | bgp |
 | Release reason | ExaBGP compatibility evidence: an allowed `exabgp-compat` case reports SKIP after checking only the frames up to its first divergence, so a regression in any later frame of the same case reads as the allowed difference |
 | RFC gaps | - |
 | Depends | - |
-| Phase | 5/6, selected local BGP repair and VPN helper startup amendment |
+| Phase | 6/6, closure |
 | Handoff | - |
 | Updated | 2026-11-30 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
-
-## Blocker
-
-Thomas's terminal approval is the remaining closure condition. The independent design judgment approves `8b36c0e7bcac`. The owner receipt under `tmp/spec-design/approved/` still identifies `671abf916b83`. The commit gate in `internal/le/spec/design/approval.go` (`Approved`) matches the owner receipt to the current design. It covers the historical comparison through the first restored route, current scope before helper startup, and the two interop decision rows’ permanent source citations. The implementation and independent review are complete at `dd36c69ab9`.
-
-To clear the blocker, Thomas runs the following from his terminal in the main checkout. The approval output must identify digest `8b36c0e7bcac`.
-
-```sh
-./le spec design approve spec plan/release/validation/spec-exabgp-compat-allowance-checks-every-frame.md words 'Approve checking the first restored flow, delivering the current helper scope before startup, and citing the permanent commits for both decisions.'
-```
-
-The main session can then resume closure with the approved design and the pinned review artifact.
 
 ## Task
 
