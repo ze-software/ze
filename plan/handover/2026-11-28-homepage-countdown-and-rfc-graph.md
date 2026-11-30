@@ -11,7 +11,7 @@ ca247222f7 (the RFC history design as judged). Nothing is pushed.
 | # | Item | State and next step |
 |---|------|---------------------|
 | 1 | Implement plan/release/validation/spec-site-rfc-recorded-data.md | Thomas approved it from his terminal on 2026-11-30 (digest eb956189a1ed). Its Status still reads design: the main session of the implementing session sets it to ready (the spec-edit hook owes the doors and the cited source reads first, and refuses a subagent), and that commit records Design-approved. The homepage RFC card's two graph slots fill once the build publishes data/rfc/history.json (rfcHistoryArtifact, internal/le/site/home_rfc.go) |
-| 2 | Post-release specs and the Subsystem row | Thomas said "Keep the subsystem row as we will be creating a new objective after the release for the next release"; the reading that post-release specs carry the row too was put to him and not confirmed |
+| 2 | Notes for the new after-release strips | containers, fleet, switch-dataplane and multicast (8bdb95c3cb) show on the homepage with no note; VPP's note "works, but is not supported" would be false for them. Ask Thomas for each strip's wording before publishing |
 | 3 | internal/le/site/browsertest/history_test.go has never run | The browser tests did not build while another session's L2TP authradius change broke compilation; run ./le test unit pkg path ./internal/le/site/browsertest/ once it builds |
 | 4 | Hook source digest re-seal | Waits until other sessions commit their uncommitted hook sources |
 | 5 | Push of main and the website publication | Needs Thomas's order (./le commit push) |
