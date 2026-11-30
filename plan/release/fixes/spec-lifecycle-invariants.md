@@ -1148,10 +1148,10 @@ The guide's `Traffic shaping` and `Reload semantics` sections, the `Traps` of `b
 
 | Class file | Date | Surface (short) |
 |------------|------|-----------------|
-| `invariant-enforced-by-an-absent-call-site.md` | 2026-10-28 | `startSessionTimeouts` never reached for PPPoE (D-11, AC-20) |
-| `zero-value-as-valid-answer.md` | 2026-10-28 | `readIfaceRXBytes` failure read as idle (D-12, AC-21) |
-| `lifetime-ends-before-its-last-reader.md` | 2026-10-28 | `Driver.StopSession` closes the unit fd that keeps pppN alive before the session-down reaches the counter reader (D-2, AC-24: the PPPoE Stop reads the `ppp.NetworkCounterReceipt` terminal sample PPP took in `prepareSessionDown`; close the row when AC-24's tests land) |
-| `key-omits-a-fact-the-builder-uses.md` | 2026-11-15 | PPPoE ifindex cut to 16 bits in the PPP driver key and `PPPKey` (D-13, AC-22; remove leftover `discoveryIndexMax` cap in `pppoe/subsystem_access.go`, add unit proof, and close row) |
+| `invariant-enforced-by-an-absent-call-site.md` | 2026-10-28 | `startSessionTimeouts` never reached for PPPoE (D-11, AC-20). Fixed: `4a4b4de354` and `17a05e292b`; row closed |
+| `zero-value-as-valid-answer.md` | 2026-10-28 | `readIfaceRXBytes` failure read as idle (D-12, AC-21). Fixed: `4a4b4de354` (`ReadIfaceRXBytes` answers `(uint64, error)`); row closed |
+| `lifetime-ends-before-its-last-reader.md` | 2026-10-28 | `Driver.StopSession` closes the unit fd that keeps pppN alive before the session-down reaches the counter reader (D-2, AC-24). Fixed: `captureNetworkTerminal` samples before the unit closes, and the PPPoE Stop reads the `ppp.NetworkCounterReceipt` terminal sample (`e4ecb98678`, `TestPPPoECounterSourceUsesNetworkReceipt`); row closed |
+| `key-omits-a-fact-the-builder-uses.md` | 2026-11-15 | PPPoE ifindex cut to 16 bits in the PPP driver key and `PPPKey` (D-13, AC-22). Fixed: `48bad172c2` removed the `discoveryIndexMax` cap and added the unit proof; row closed |
 
 ## Key Design Decisions
 | Decision | Alternatives Considered | Rationale |
