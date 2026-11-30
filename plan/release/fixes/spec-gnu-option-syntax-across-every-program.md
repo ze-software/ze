@@ -10,7 +10,7 @@
 | Depends | - |
 | Phase | - |
 | Handoff | - |
-| Updated | 2026-09-12 |
+| Updated | 2026-11-30 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
@@ -57,6 +57,8 @@ shared development machine about 943% CPU for twenty minutes on 2026-09-11:
 `./le test stress-repro run suite -help` read the cluster as the value of `suite` and
 started a load generator. `spec-le-publishes-its-command-surface` closes
 that one instance inside `le`. Every other program still carries it.
+
+**Shipped option parsers must return their result to the caller.** At `fcde3c013f`, sixteen production flag sets in `internal/component/` select Go's process-exiting policy: twelve in `config/cli`, two in `plugin/cli`, one in `bgp/cli/cmd_plugin.go` and one in `cli/client/main.go`. While adopting the shared parser, return help and argument refusals to the owning entrypoint so that `cmd/ze/main.go::main` drains stderr. Preserve the useful help page, status and post-parse behavior of each exposed command. The census comes from the source. Observed zero-length or partial stderr from `le mock peeringdb` is a separate development-harness measurement. The baseline is recorded under Facts in `docs/architecture/testing/runner-architecture.md`.
 
 ## Work this spec inherits
 
@@ -158,6 +160,7 @@ trailing one asks the question rather than starting work. It does not touch any
 | AC-3 | A dash-leading token where a value is expected | Refused by name, in every program |
 | AC-4 | `-help` at any program | Treated as the malformed cluster it is, and no work starts |
 | AC-5 | A `flag.NewFlagSet` constructed without the shared parser | `./le cli grammar` names it |
+| AC-6 | Help and a malformed option at the shipped command entrypoints backed by the sixteen identified process-exiting parsers | Each handler returns its result with the command-specific help or error. Verify return for each caller and complete diagnostic output at a real product process exit. Valid options retain their interpretation and post-parse failures retain their distinct statuses. |
 
 ## 🧪 TDD Test Plan
 
@@ -214,6 +217,12 @@ trailing one asks the question rather than starting work. It does not touch any
 2. **Phase: the seam** -- one parser that refuses a single-dash long name and a dash-leading value
 3. **Phase: adoption** -- area by area, largest first, the gate shrinking each time
 4. **Phase: the documentation states the two registers**
+
+## Owned journal rows
+
+| Class file | Date | Surface |
+|---|---|---|
+| `output-lost-to-an-exit-past-the-flush` | 2026-11-30 | Sixteen shipped flag-set constructors in config, plugin, BGP plugin and interactive CLI client packages |
 
 ## Known Limitations
 - [fill during design]

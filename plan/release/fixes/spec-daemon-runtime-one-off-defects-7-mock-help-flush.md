@@ -2,13 +2,13 @@
 
 | Field | Value |
 |-------|-------|
-| Status | design |
+| Status | in-progress |
 | Scope | le |
 | Priority | P1 |
 | Subsystem | daemon |
 | Release reason | Seven mock server flag sets and eight test harness flag sets can exit with their usage or error text still in the stderr relay. |
 | Depends | - |
-| Phase | design |
+| Phase | implementation |
 | Handoff | - |
 | Updated | 2026-11-30 |
 
@@ -189,6 +189,32 @@ Approve preserving complete usage and diagnostics for these fifteen parsers, the
 2. Convert the fifteen flag sets. Keep help, parse errors and post-parse failures distinguishable through each public integer handler.
 3. Run the scoped handler, syntax and native personality tests, plus existing regressions in the changed mock and CLI packages.
 4. Verify the journal row and close through the independent review.
+
+### Critical Review Checklist
+
+| Check | What the reviewer verifies |
+|---|---|
+| Return through the public handler | Help and both classes of invalid flags reach the post-return witness for all fifteen parsers. An inner helper returning normally is insufficient if a wrapper changes the status or emits a second diagnosis. |
+| Preserve different kinds of help | The BGP suite word reaches the suite parser. The peer, web and other leading-help shortcuts still work, including parser-handled help after a valid flag. A genuine run or semantic error retains its established result. |
+| Source guard | The two source trees have a nonempty census, bad syntax fails the walk, and qualified references resolve the standard flag package. An intentionally offending input identifies its source position. |
+| Whole page from the actual binary | The PeeringDB invocation writes the declared usage through its final option line; the refusal contains one diagnostic and that same page. Both leave stdout empty. |
+
+### Deliverables Checklist
+
+| Deliverable | Verification method |
+|---|---|
+| Seven mock parsers and eight CLI parsers return their result | `TestHarnessFlagHandlersReturn` checks the out-of-band post-return witness and the status. The DNS control keeps its established status on invalid flags. |
+| Regression protection for both harness trees | `TestMocksAvoidFlagExitOnError` and `TestCLISubcommandsAvoidFlagExitOnError`, together with the positive and negative detector controls. |
+| Exit-time output and ordinary return | `TestMockHelpAtProcessExit` runs the binary through the registered command, checks both streams and compares the actual help and refusal. |
+| Harness documentation and journal | The Facts in `docs/architecture/testing/runner-architecture.md` identify the baseline as historical. The 2026-09-06 journal row names the repaired handler boundary and its regression evidence. |
+
+### Security Review Checklist
+
+| Check | What the reviewer verifies |
+|---|---|
+| Side effects on malformed arguments | Parsing ends before opening a listener, loading credentials or starting a suite. A parse failure cannot become a success or fall through to execution. |
+| Argument handling and diagnostic streams | The caller passes the original arguments directly to the parser. The refused flag is reported once and no diagnostic is added to stdout, which the harness may use as data. |
+| Test isolation | Each subprocess uses its own marker and captured streams with bounded execution. A process terminated before the public handler returned cannot satisfy the return check. |
 
 ## Owned journal rows
 
