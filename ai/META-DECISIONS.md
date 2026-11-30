@@ -45,14 +45,19 @@ rule: it goes in the spec or commit it applies to.
   capabilities it implements. A missing RFC feature may wait until after the
   first release, and a partial implementation is never announced as full
   support.
-- At boot, the services a router cannot run safely without must run: the
-  interfaces, the firewall, the FIB, the RIB, the IGPs (OSPF, IS-IS) and
-  BGP. When one of them fails at boot, ze does not start in service. Every
-  other service is additional: when it fails at boot it is left out, ze
-  starts without it, and the log and `ze doctor` report it with its fix,
-  so the engineer can reach the box and correct it. Whether a service is
-  essential follows from what it is, never from whether the config names
-  it, and each plugin declares it in its own registration.
+- At boot, every plugin is mandatory unless the operator says otherwise.
+  Each plugin registers its name in `plugin { mandatory { } }` with a
+  default it declares in its own registration (every plugin Ze has today
+  declares `yes`), shown only under `| implied`. A mandatory plugin that
+  fails at start stops ze from starting in service, and the same failure on a
+  reload refuses the reload. An operator who writes `no` for a plugin makes
+  it optional: when it fails at start it is left out, ze starts without it,
+  and the log and `ze doctor` report it with its fix, so the engineer can
+  reach the box and correct it. The operator may write `no` for any plugin;
+  while a plugin of an essential service (the interfaces, the firewall, the
+  FIB, the RIB, the IGPs, BGP, static routes and every BGP filter) is set to
+  `no`, `ze doctor` warns, and each such plugin declares in its
+  registration that it is warned about.
 - Production is Linux, and no other operating system (macOS, the BSDs,
   DragonFly, WASI, Windows) is a release target. A check, test or defect
   that exists only on a non-Linux system waits until after the first
