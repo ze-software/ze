@@ -4,7 +4,7 @@
 |-------|-------|
 | Status | design |
 | Scope | plugin |
-| Priority | P1 |
+| Priority | P3 |
 | Subsystem | daemon |
 | Release reason | A router must not come up in service without a plugin it cannot run safely without, and must come up when a plugin the operator declared optional fails. Today which of the two happens depends on the boot phase the plugin starts in, on two registration flags and on how the plugin was loaded, and the operator can change none of it. |
 | RFC gaps | - |

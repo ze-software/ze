@@ -42,7 +42,7 @@ stated by `sysctl`, `interface`, `iface-dhcp` and `firewall` (AC-35).
 This child declares and decides nothing. What reads the declarations is the
 siblings' work, and each waits on this child:
 
-- `plan/release/fixes/spec-doctor-reports-failed-plugin-startup-1-mandatory-value-holds-boot.md`
+- `plan/post-release/features/spec-doctor-reports-failed-plugin-startup-1-mandatory-value-holds-boot.md`
   resolves a plugin's value (the written entry, else the declared default) and
   lets it decide a start failure.
 - `plan/release/fixes/spec-doctor-reports-failed-plugin-startup-2-mandatory-implied-display.md`

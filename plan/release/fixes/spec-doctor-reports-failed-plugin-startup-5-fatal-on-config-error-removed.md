@@ -18,7 +18,7 @@
 Remove the registration flag `FatalOnConfigError` once nothing reads it.
 
 Child 1 of this set
-(`plan/release/fixes/spec-doctor-reports-failed-plugin-startup-1-mandatory-value-holds-boot.md`)
+(`plan/post-release/features/spec-doctor-reports-failed-plugin-startup-1-mandatory-value-holds-boot.md`)
 makes the operator's `plugin { mandatory { } }` value the only decider of a
 plugin's failure at start and deletes the flag's one reader,
 `configRefusalIsFatal`. From then on the field

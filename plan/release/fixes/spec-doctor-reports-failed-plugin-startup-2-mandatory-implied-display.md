@@ -8,7 +8,7 @@
 | Subsystem | daemon |
 | Release reason | The owner ruling of 2026-11-29 makes every plugin mandatory by a default the plugin registers, and an operator who cannot see that default cannot know which line to write to change it. Nothing Ze does on an operator's behalf may be hidden, so the registered entries must be shown by the one display option that shows every implied item. |
 | RFC gaps | - |
-| Depends | `plan/release/fixes/spec-doctor-reports-failed-plugin-startup-4-mandatory-declaration.md`, `plan/release/fixes/spec-doctor-reports-failed-plugin-startup-1-mandatory-value-holds-boot.md` |
+| Depends | `plan/release/fixes/spec-doctor-reports-failed-plugin-startup-4-mandatory-declaration.md`, `plan/post-release/features/spec-doctor-reports-failed-plugin-startup-1-mandatory-value-holds-boot.md` |
 | Phase | Child 2 of the set `plan/post-release/features/spec-doctor-reports-failed-plugin-startup.md`, written on 2026-11-30 from the ruling of 2026-11-29 and the design of commit 7114ff7df0. The same day its criteria were renumbered AC-1, AC-17 and AC-25 to AC-30, so that no id collides with another child's. Revised the same day for the four refusals of `ze-design-judge` (digest 53f685ee54f4): a written entry shows the default it replaced; choices C-8 and C-9 put to Thomas; the declarations repointed to child 4; the daemon reads child 1's resolved value, so `cmd/ze/hub` left the subsystems. The design waits for `ze-design-judge` again, then for Thomas |
 | Handoff | - |
 | Updated | 2026-11-30 |
@@ -46,7 +46,7 @@ default all plugin register their name and the value is yes".
 
 The registration default, the value that holds the boot and the validation
 of written entries are child 1,
-`plan/release/fixes/spec-doctor-reports-failed-plugin-startup-1-mandatory-value-holds-boot.md`.
+`plan/post-release/features/spec-doctor-reports-failed-plugin-startup-1-mandatory-value-holds-boot.md`.
 The essential-service declarations and their `ze doctor` warning are child 3,
 `plan/release/fixes/spec-doctor-reports-failed-plugin-startup-3-essential-service-warning.md`.
 The declared default itself is child 4,
@@ -79,7 +79,7 @@ paste any printed line into the configuration to change it.
   → Constraint: the engine never enumerates plugins; the names come from the registry and from the endpoints the config writes.
   → Constraint: a compiled-in and an external plugin differ only in how they reach the bus, so an external program's entry shows the default its declaration states, with and without a daemon.
   → Constraint: config code holds no knowledge of one plugin or one section; a feature reaches it through a registration.
-- [ ] `plan/release/fixes/spec-doctor-reports-failed-plugin-startup-1-mandatory-value-holds-boot.md` - child 1
+- [ ] `plan/post-release/features/spec-doctor-reports-failed-plugin-startup-1-mandatory-value-holds-boot.md` - child 1
   → Decision: the key of an entry is the plugin's registered name, or the endpoint name of an external program; one entry covers every endpoint that runs the same compiled plugin.
   → Decision: the value of a plugin is the written entry, else the default its registration or its Stage 1 declaration states, else `yes`.
   → Constraint: the section is a free-form `name value;` container, so a printed entry is the same line an operator writes, and the validator child 1 registers accepts every registered name and every written endpoint.

@@ -54,7 +54,7 @@ the comparison of a plugin's two declarations, are child 4's:
 `plan/release/fixes/spec-doctor-reports-failed-plugin-startup-4-mandatory-declaration.md`.
 The `plugin { mandatory }` section, its validation and the one function that
 resolves a plugin's value are child 1's:
-`plan/release/fixes/spec-doctor-reports-failed-plugin-startup-1-mandatory-value-holds-boot.md`.
+`plan/post-release/features/spec-doctor-reports-failed-plugin-startup-1-mandatory-value-holds-boot.md`.
 This child writes the values into the plugins and adds the check. The
 `| implied` display is child 2's:
 `plan/release/fixes/spec-doctor-reports-failed-plugin-startup-2-mandatory-implied-display.md`.
