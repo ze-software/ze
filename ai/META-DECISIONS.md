@@ -372,6 +372,12 @@ rule: it goes in the spec or commit it applies to.
   agent that has already read the doors rather than spread across fresh
   agents, and a spec whose edits need many doors is split into narrower
   child specs.
+- Every spec, in `plan/release/` and `plan/post-release/` alike, carries one
+  Subsystem row in its header table naming the component of
+  `website/data/release-components.json` it belongs to. The homepage counts
+  only the release specs; the post-release rows are ready for the objective
+  the next release sets, and the commit gate refuses a missing or unknown id
+  in either tree.
 - A design starts from the mechanisms Ze already has. Before proposing a
   design, in a spec or in a reply to Thomas, the agent names the existing
   mechanisms that already do part of the job (found from the doors, the
