@@ -1,6 +1,12 @@
 # ExaBGP qa/old/4.2/qa/ci/api-nexthop-self (ExaBGP 685f772e4e): .ci and .msg joined, options spelt option=
+# Does the session deliver end-of-RIB while withholding every route that names the peer as next hop?
 option=allowed:the script announces every route with next-hop self, or with next-hop 127.0.0.1, and on this loopback session the speaker's own address is 127.0.0.1, which is also the peer's address; RFC 4271 Section 5.1.3 says "A route originated by a BGP speaker SHALL NOT be advertised to a peer using an address of that peer as NEXT_HOP", so ze withholds every route and logs why (the ExaBGP 6.0 copy, test/exabgp-compat/api/api-nexthop-self.ci, moves the neighbor to 127.0.0.2 for the same reason)
-option=allowed-error:never arrived (first: FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00310200000015400101004002004003047F00000140050400000064200A000001)
+option=allowed-wire:1 1 raw:FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00310200000015400101004002004003047F00000140050400000064200A000001 => -
+option=allowed-wire:1 1 raw:FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00310200000015400101004002004003047F00000140050400000064200A000002 => -
+option=allowed-wire:1 1 raw:FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F0200000015400101004002004003047F00000140050400000064100101 => -
+option=allowed-wire:1 1 raw:FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F0200000015400101004002004003047F00000140050400000064100202 => -
+option=allowed-wire:1 1 raw:FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00310200000015400101004002004003047F000001400504000000642002020001 => -
+option=allowed-wire:1 1 raw:FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00310200000015400101004002004003047F000001400504000000642003030003 => -
 option=file:api-nexthop-self.conf
 1:raw:FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF:0017:02:00000000
 1:raw:FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF:0031:02:00000015400101004002004003047F00000140050400000064200A000001
