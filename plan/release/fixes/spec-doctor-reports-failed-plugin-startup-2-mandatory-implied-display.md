@@ -9,7 +9,7 @@
 | Release reason | The owner ruling of 2026-11-29 makes every plugin mandatory by a default the plugin registers, and an operator who cannot see that default cannot know which line to write to change it. Nothing Ze does on an operator's behalf may be hidden, so the registered entries must be shown by the one display option that shows every implied item. |
 | RFC gaps | - |
 | Depends | `plan/release/fixes/spec-doctor-reports-failed-plugin-startup-1-mandatory-value-holds-boot.md` |
-| Phase | Child 2 of the set `plan/release/fixes/spec-doctor-reports-failed-plugin-startup.md`, written on 2026-11-30 from the ruling of 2026-11-29 and the design of commit 7114ff7df0. `## Design documents` holds a row for every derived page and decision row; the design waits for `ze-design-judge`, then for Thomas |
+| Phase | Child 2 of the set `plan/release/fixes/spec-doctor-reports-failed-plugin-startup.md`, written on 2026-11-30 from the ruling of 2026-11-29 and the design of commit 7114ff7df0. The same day its criteria were renumbered AC-1, AC-17 and AC-25 to AC-30, so that no id collides with another child's. `## Design documents` holds a row for every derived page and decision row; the design waits for `ze-design-judge`, then for Thomas |
 | Handoff | - |
 | Updated | 2026-11-30 |
 
@@ -170,9 +170,9 @@ paste any printed line into the configuration to change it.
 | `docs/architecture/core-design.md` | Design decisions | `internal/component/config` | "Auto-appended trailing `next-hop:auto` applies only to forwarded routes and" | agrees | Not touched: the display changes no commit verdict, no next-hop rule and no start outcome; the start outcome is child 1's |
 | `docs/architecture/core-design.md` | Design decisions | `internal/component/config` | "Ze always starts. The configuration of one service never" | agrees | Not touched: the display changes no commit verdict, no next-hop rule and no start outcome; the start outcome is child 1's |
 | `docs/architecture/core-design.md` | Design decisions | `internal/component/config` | "The rule of 2026-11-23 above, that a configuration which" | agrees | Not touched: the display changes no commit verdict, no next-hop rule and no start outcome; the start outcome is child 1's |
-| `docs/architecture/config/syntax.md` | Bus Block | `internal/component/config` | "Registered defaults run with nothing written." | agrees | The page gains the mandatory entries among the registered defaults the display shows (AC-7) |
-| `docs/guide/configuration.md` | Message Bus Delivery | `internal/component/config` | "displays those defaults" | agrees | The page gains the mandatory entries (AC-7) |
-| `docs/guide/plugins.md` | Reading the delivery graph | `cmd/ze/hub` | "prints the registered defaults beside what you" | agrees | The page gains the mandatory entries (AC-7) |
+| `docs/architecture/config/syntax.md` | Bus Block | `internal/component/config` | "Registered defaults run with nothing written." | agrees | The page gains the mandatory entries among the registered defaults the display shows (AC-29) |
+| `docs/guide/configuration.md` | Message Bus Delivery | `internal/component/config` | "displays those defaults" | agrees | The page gains the mandatory entries (AC-29) |
+| `docs/guide/plugins.md` | Reading the delivery graph | `cmd/ze/hub` | "prints the registered defaults beside what you" | agrees | The page gains the mandatory entries (AC-29) |
 | `docs/architecture/fleet-config.md` | Design decisions | `internal/component/config` | "A reload that changes the certificate a serving hub's" | agrees | Not touched: the display changes no managed listener and no fleet editing |
 | `docs/architecture/fleet-config.md` | Design decisions | `internal/component/config` | "An authorized operator can commit the first or a later version" | agrees | Not touched: the display changes no managed listener and no fleet editing |
 | `docs/architecture/testing/interop.md` | Design decisions | `internal/component/config` | "Each Docker interop suite and scenario checks only the" | agrees | Not touched: no interop suite or kernel capability check changes |
@@ -373,9 +373,9 @@ paste any printed line into the configuration to change it.
 | R-1 | The display grows by two lines per registered plugin, more than two hundred lines on any configuration | An operator looking for an implied filter has to scroll | Ruled (choice C-4, answered): every registered plugin. The block is printed last, after every item the configuration implies, and `\| implied \| match <word>` narrows it |
 | R-2 | The plain-display notice starts to appear on every configuration | `ze config show` of an empty file prints a notice on standard error | `Count` does not read the list; `TestImpliedNoticeDoesNotCountRegisteredValues` |
 | R-3 | A caller reads `IsEmpty` to decide whether to render, and a report holding only values prints nothing | `\| implied` on a configuration with no bus and no filter prints no `plugin` block | The renderers ask `hasImpliedRenderContent`, which reads the list; AC-1 is proved on such a configuration |
-| R-4 | The editor under a context path drops the list, because the scoped report is built from the three lists it knows | `show \| implied` under `edit plugin` prints no entry | AC-5 and `TestScopeImpliedReportKeepsValuesUnderTheirPath` |
+| R-4 | The editor under a context path drops the list, because the scoped report is built from the three lists it knows | `show \| implied` under `edit plugin` prints no entry | AC-27 and `TestScopeImpliedReportKeepsValuesUnderTheirPath` |
 | R-5 | The value shown differs from the value the daemon acts on | An entry shows `yes` for a plugin the daemon leaves out | The provider reads the same declared default and the same written entries as child 1's resolution; a written entry is never listed as implied |
-| R-6 | The declaration store is filled at one fill point and not at another | The entry of an external program shows its declared `no` offline and `yes` in the daemon | AC-4 is proved on both routes with the same external program |
+| R-6 | The declaration store is filled at one fill point and not at another | The entry of an external program shows its declared `no` offline and `yes` in the daemon | AC-26 is proved on both routes with the same external program |
 | R-7 | A build flavor registers other plugins, so a test that names the full list fails under a feature tag | A red only under one tag | The tests compare the list with `registry.All` and name single plugins that every flavor holds |
 | R-8 | A plugin is registered twice under two names of one compiled plugin (an alias) | Two entries for one plugin | The key is child 1's key: the registered name. The provider lists what `registry.All` answers and nothing else |
 
@@ -397,21 +397,22 @@ paste any printed line into the configuration to change it.
 
 ## Acceptance Criteria
 
-The ids are this child's own. The former AC-1 of the design of commit
+The ids continue those of the set. The former AC-1 of the design of commit
 7114ff7df0 is AC-1 here, rewritten for choice C-4 answered as every
 registered plugin, and the clause of its former AC-2 about `| implied` is
-AC-2 here.
+AC-17 here. AC-25 to AC-30 are this child's own. AC-2 to AC-16 and AC-18 to
+AC-24 are the other children's.
 
 | AC ID | Input / Condition | Expected Behavior | Permitted Survivors and Why |
 |-------|-------------------|-------------------|-----------------------------|
 | AC-1 | A configuration with no `plugin` section, on a running daemon | `show config running` prints no `plugin` section. `show config running \| implied` prints one `plugin { mandatory { } }` block holding one entry per plugin registered in the build, sorted by name, each with the default that plugin declares, each under the line `# implied by: registration of <plugin>`. `\| implied \| json` and `\| implied \| yaml` list the same entries, each with the path `plugin/mandatory`, its name, its value, the origin `registered` and the reason. Pasting the printed block into the configuration commits | A plugin compiled out of the build has no entry: it is not registered, so its name would be refused if written |
-| AC-2 | The operator wrote `bgp-bmp no;` under `plugin { mandatory { } }` | `show config running` prints that entry and no other. `\| implied` prints it once, in the written configuration, with no implied mark, and lists every other registered plugin as implied | An entry written with the plugin's own default (`bgp yes;`) is shown as written too: the operator wrote it, so Ze implies nothing for it |
-| AC-3 | Any configuration, on a plain display: `show config running`, `ze config show`, the editor's `show` | The output is what it is today. The notice and the `# note:` footer count the endpoints, bus rules and filters this configuration implies, and a configuration that implies none prints no notice | The registered mandatory entries are not counted: they are the same on every configuration of one build, and the ruling shows them only on request |
-| AC-4 | A configuration writes an endpoint that runs an external program, and the program's Stage 1 declaration states `mandatory no` | `\| implied` lists an entry under the endpoint's name with the value `no`, under `# implied by: registration of <endpoint>`, on the daemon and offline. A program that declares nothing of it is listed with `yes` | In a daemon, an external program that failed before it declared is listed with `yes` and the reason says that no declaration was read: that is the value child 1 acts on. Offline, a program that cannot be asked refuses the whole display, as today |
-| AC-5 | Each entry point: `show config running \| implied`, `show config source file <f> \| implied`, `show config dump <f> \| implied`, and the editor's `show \| implied` in hierarchical and in set format | Each lists the same entries for the same configuration. The set format prints `set plugin mandatory <name> <value>` under the comment line, and the printed lines load. In the editor, under the context path `plugin` or `plugin mandatory` the entries are shown, and under another path, such as `bgp`, none is | None: a display that omits them hides what Ze does on the operator's behalf |
-| AC-6 | A plugin is added to the build with its registration and nothing else | Its entry appears in `\| implied` with the default it declares, with no edit outside its own package. Config code holds neither the section's name nor a plugin's name: a second value provider registered under another name and another config path is rendered the same way | None |
-| AC-7 | The pages that describe what `\| implied` shows | Each states the mandatory entries: `docs/architecture/api/architecture.md` ("Owner ruling: registered defaults, overrides, and `\| implied`", and a row of its Design decisions section for requirement 7 of the ruling), `docs/architecture/config/syntax.md`, `docs/guide/plugins.md` and `docs/guide/configuration.md` | The ruling record under `plan/records/` is history and is not rewritten |
-| AC-8 | The existing tests of `\| implied` (`bus-implied-view`, `bus-implied-round-trip`, `bus-implied-offline`, `bus-implied-editor`, and the unit tests of the three packages) | Each passes with its assertions unchanged | A test found to compare the whole text of the display is converted to hold the new block, through `ze-test-judge`; none is weakened |
+| AC-17 | The operator wrote `bgp-bmp no;` under `plugin { mandatory { } }` | `show config running` prints that entry and no other. `\| implied` prints it once, in the written configuration, with no implied mark, and lists every other registered plugin as implied | An entry written with the plugin's own default (`bgp yes;`) is shown as written too: the operator wrote it, so Ze implies nothing for it |
+| AC-25 | Any configuration, on a plain display: `show config running`, `ze config show`, the editor's `show` | The output is what it is today. The notice and the `# note:` footer count the endpoints, bus rules and filters this configuration implies, and a configuration that implies none prints no notice | The registered mandatory entries are not counted: they are the same on every configuration of one build, and the ruling shows them only on request |
+| AC-26 | A configuration writes an endpoint that runs an external program, and the program's Stage 1 declaration states `mandatory no` | `\| implied` lists an entry under the endpoint's name with the value `no`, under `# implied by: registration of <endpoint>`, on the daemon and offline. A program that declares nothing of it is listed with `yes` | In a daemon, an external program that failed before it declared is listed with `yes` and the reason says that no declaration was read: that is the value child 1 acts on. Offline, a program that cannot be asked refuses the whole display, as today |
+| AC-27 | Each entry point: `show config running \| implied`, `show config source file <f> \| implied`, `show config dump <f> \| implied`, and the editor's `show \| implied` in hierarchical and in set format | Each lists the same entries for the same configuration. The set format prints `set plugin mandatory <name> <value>` under the comment line, and the printed lines load. In the editor, under the context path `plugin` or `plugin mandatory` the entries are shown, and under another path, such as `bgp`, none is | None: a display that omits them hides what Ze does on the operator's behalf |
+| AC-28 | A plugin is added to the build with its registration and nothing else | Its entry appears in `\| implied` with the default it declares, with no edit outside its own package. Config code holds neither the section's name nor a plugin's name: a second value provider registered under another name and another config path is rendered the same way | None |
+| AC-29 | The pages that describe what `\| implied` shows | Each states the mandatory entries: `docs/architecture/api/architecture.md` ("Owner ruling: registered defaults, overrides, and `\| implied`", and a row of its Design decisions section for requirement 7 of the ruling), `docs/architecture/config/syntax.md`, `docs/guide/plugins.md` and `docs/guide/configuration.md` | The ruling record under `plan/records/` is history and is not rewritten |
+| AC-30 | The existing tests of `\| implied` (`bus-implied-view`, `bus-implied-round-trip`, `bus-implied-offline`, `bus-implied-editor`, and the unit tests of the three packages) | Each passes with its assertions unchanged | A test found to compare the whole text of the display is converted to hold the new block, through `ze-test-judge`; none is weakened |
 
 ## End-to-End User Stories
 
@@ -430,16 +431,16 @@ and 5 are child 1's and story 4 is child 3's.
 | Test | Validates | Status |
 |------|-----------|--------|
 | `TestImpliedReportListsMandatoryEntryOfEveryRegisteredPlugin` | AC-1: one value per registration of `registry.All`, with its declared default, origin and reason | |
-| `TestImpliedReportOmitsWrittenMandatoryEntries` | AC-2: a written entry, with either value, is not listed as implied | |
-| `TestImpliedMandatoryEntryOfExternalEndpointUsesDeclaredDefault` | AC-4: the recorded `mandatory` word of an external endpoint is the value shown | |
-| `TestImpliedMandatoryEntryOfUndeclaredEndpointIsYes` | AC-4: no recorded declaration reads as `yes`, with the reason that says so | |
-| `TestImpliedNoticeDoesNotCountRegisteredValues` | AC-3: `Count`, `IsEmpty` and both notices ignore the list | |
+| `TestImpliedReportOmitsWrittenMandatoryEntries` | AC-17: a written entry, with either value, is not listed as implied | |
+| `TestImpliedMandatoryEntryOfExternalEndpointUsesDeclaredDefault` | AC-26: the recorded `mandatory` word of an external endpoint is the value shown | |
+| `TestImpliedMandatoryEntryOfUndeclaredEndpointIsYes` | AC-26: no recorded declaration reads as `yes`, with the reason that says so | |
+| `TestImpliedNoticeDoesNotCountRegisteredValues` | AC-25: `Count`, `IsEmpty` and both notices ignore the list | |
 | `TestRenderImpliedTextValuesParseAgain` | AC-1, A-1: the printed block parses and holds each entry under its comment line | |
-| `TestRenderImpliedSetValuesParseAgain` | AC-5: the printed `set` lines load | |
+| `TestRenderImpliedSetValuesParseAgain` | AC-27: the printed `set` lines load | |
 | `TestRenderImpliedTextOfValuesOnly` | R-3: a report that holds only values is rendered | |
-| `TestScopeImpliedReportKeepsValuesUnderTheirPath` | AC-5: kept under `plugin` and `plugin mandatory`, dropped under `bgp` | |
-| `TestImpliedValueProvidersAreCalledByName` | AC-6: a second provider's values are reported and rendered, in sorted name order | |
-| `TestExternalDeclarationStoreKeepsMandatoryWord` | AC-4, R-6: the offline query and the daemon's early read both record the word | |
+| `TestScopeImpliedReportKeepsValuesUnderTheirPath` | AC-27: kept under `plugin` and `plugin mandatory`, dropped under `bgp` | |
+| `TestImpliedValueProvidersAreCalledByName` | AC-28: a second provider's values are reported and rendered, in sorted name order | |
+| `TestExternalDeclarationStoreKeepsMandatoryWord` | AC-26, R-6: the offline query and the daemon's early read both record the word | |
 
 ### Boundary Tests (numeric inputs)
 | Field | Range | Last Valid | Invalid Below | Invalid Above |
@@ -572,11 +573,11 @@ child leaves no choice open.
    - Verify: `| implied | json` on a daemon lists the entries; the text form does not print them yet.
 2. **Phase: Renderers and scope** -- the text and set renderers print the values, and the editor's scope keeps them.
    - Tests: `TestRenderImpliedTextValuesParseAgain`, `TestRenderImpliedSetValuesParseAgain`, `TestRenderImpliedTextOfValuesOnly`, `TestScopeImpliedReportKeepsValuesUnderTheirPath`, `mandatory-implied-editor`
-   - Verify: AC-1, AC-2, AC-3, AC-5.
+   - Verify: AC-1, AC-17, AC-25, AC-27.
 3. **Phase: External programs** -- the declaration store keeps the declared word at its fill points, and the provider reads it.
    - Tests: `TestExternalDeclarationStoreKeepsMandatoryWord`, `TestImpliedMandatoryEntryOfExternalEndpointUsesDeclaredDefault`, `TestImpliedMandatoryEntryOfUndeclaredEndpointIsYes`, `mandatory-implied`, `mandatory-implied-offline`
-   - Verify: AC-4, AC-8.
-4. **Phase: Pages** -- every page of AC-7, each in the phase that makes it wrong; this phase checks none is left.
+   - Verify: AC-26, AC-30.
+4. **Phase: Pages** -- every page of AC-29, each in the phase that makes it wrong; this phase checks none is left.
 
 ### Critical Review Checklist
 | Check | What to verify for this spec |
@@ -595,7 +596,7 @@ child leaves no choice open.
 | The entries on a daemon | `mandatory-implied.ci`, run by the main thread |
 | The entries with no daemon | `mandatory-implied-offline.ci` |
 | The entries in the editor | `mandatory-implied-editor.et` |
-| The pages of AC-7 | `./le doc check all` on the edited pages |
+| The pages of AC-29 | `./le doc check all` on the edited pages |
 
 ### Security Review Checklist
 | Check | What to look for |
@@ -656,7 +657,7 @@ child leaves no choice open.
 
 ### Goal Gates (MUST pass)
 - [ ] Design judged by `ze-design-judge`, then approved by Thomas
-- [ ] AC-1 to AC-8 all demonstrated
+- [ ] AC-1, AC-17 and AC-25 to AC-30 all demonstrated
 - [ ] Wiring Test table complete: every row a concrete test name, none deferred
 - [ ] The targeted tests pass, run in the main checkout by the main thread: `./le test unit pkg path ./internal/component/config/`, the same for `./internal/component/config/cli/`, `./internal/component/plugin/server/`, `./internal/component/cli/` and `./cmd/ze/hub/`, then the named tests of `./le test functional plugin`, `./le test functional parse` and `./le test functional editor`
 - [ ] Every A-N confirmed or broken, none `unvalidated`
