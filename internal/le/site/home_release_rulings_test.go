@@ -73,27 +73,45 @@ func TestHomepageCountdownPrecedesGettingStarted(t *testing.T) {
 	}
 }
 
-// TestHomepageCountdownCountsTheSpecsLeft pins the owner ruling that the
-// section is a countdown: its headline is the number of specs left to the
-// first release, a closed spec leaves that count, and progress reads as the
-// share of the work still open going down.
-//
-// Method: in the fixture two release specs are open at HEAD and two closed
-// since the quarter began, so the headline must be 2 and the trend must say
-// half the work is still open, down from 100%. The fall of the line itself is
-// TestTheTrendFallsAsWorkCloses's.
-// MUTATION: counting closed specs into the headline, or plotting the closed
-// share rising instead of the open share falling, turns it red.
+// The published countdown shows the two release specs still open and omits
+// the quarter-wide graph, its caption and hover text from both formats.
 func TestHomepageCountdownCountsTheSpecsLeft(t *testing.T) {
-	section := homeReleaseSection(t)
+	page, mirror := renderHomeFixture(t)
+	section := historyPlain(t, sliceBetween(t, page, `<section id="release-progress"`, `<section id="try"`))
 	for _, want := range []string{
 		`<p class="release-eyebrow">Specs to the first release · counting down</p>`,
 		`<p class="release-big">2</p>`,
-		`<strong>50%</strong> of the work still open, down from 100% on 2 August (2 open, 2 closed, 1 added since)`,
 	} {
 		if !strings.Contains(section, want) {
 			t.Errorf("the countdown lacks %s (owner ruling, website/AI.md)", want)
 		}
+	}
+	for _, absent := range []string{"release-trend", "of the work still open", "Share of the work still open", "% still open ("} {
+		if strings.Contains(page, absent) || strings.Contains(mirror, absent) {
+			t.Errorf("published homepage includes the dormant graph's %q", absent)
+		}
+	}
+}
+
+// The same git fixture still supplies the original caption when a caller
+// explicitly renders the quarter-wide graph.
+func TestTheOptionalTrendCountsTheFixtureQuarter(t *testing.T) {
+	paths := homeFixture(t)
+	if _, err := homeReleaseProgress(paths); err != nil {
+		t.Fatal(err)
+	}
+	components, err := readReleaseCatalog(paths.Source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var history releaseHistory
+	if err := readArtifactJSON(paths.Output, releaseHistoryArtifact, &history); err != nil {
+		t.Fatal(err)
+	}
+	section := optionalReleaseTrend(t, &components, &history)
+	const caption = `<strong>50%</strong> of the work still open, down from 100% on 2 August (2 open, 2 closed, 1 added since)`
+	if !strings.Contains(section, caption) {
+		t.Errorf("optional graph lacks %s", caption)
 	}
 }
 

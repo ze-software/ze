@@ -47,9 +47,9 @@ type releaseView struct {
 	Countdown releaseViewCountdown `json:"countdown"`
 	// Cells holds one cell per component, in page order.
 	Cells []releaseViewCell `json:"cells"`
-	Trend releaseViewTrend  `json:"trend"`
+	Trend *releaseViewTrend `json:"trend,omitempty"`
 	// Days holds one entry per day the trend draws, oldest first.
-	Days []releaseViewDay `json:"days"`
+	Days []releaseViewDay `json:"days,omitempty"`
 	// Log holds the days a spec closed on, newest first.
 	Log []releaseViewLogDay `json:"log"`
 	// After holds one entry per component shown after the first release, in the
@@ -151,8 +151,8 @@ func publishReleaseProgress(output string, components *releaseComponents, histor
 
 // releaseViewOf computes every value the countdown shows.
 func releaseViewOf(components *releaseComponents, history *releaseHistory, rows []releaseRow, afterCounts []int) (releaseView, error) {
-	if len(history.Days) < 2 {
-		return releaseView{}, fmt.Errorf("the history since %s holds %d days, and the trend needs two", history.Quarter, len(history.Days))
+	if len(history.Days) == 0 {
+		return releaseView{}, fmt.Errorf("the release history since %s has no days to count", history.Quarter)
 	}
 	left := 0
 	for index := range rows {
@@ -170,20 +170,12 @@ func releaseViewOf(components *releaseComponents, history *releaseHistory, rows 
 			Closed: strconv.Itoa(last.Closed), MovedOut: strconv.Itoa(history.MovedOut), ClosedCount: strconv.Itoa(len(history.Closed)),
 		},
 		Cells: releaseViewCells(rows, history),
-		Trend: releaseViewTrendOf(history),
-		Days:  make([]releaseViewDay, 0, len(history.Days)),
 		Log:   log,
 		After: make([]releaseViewAfter, 0, len(afterCounts)),
 	}
 	if len(history.Closed) > 0 {
 		view.Countdown.LastClosedDay = releaseDay(history.Closed[0].Date)
 		view.Countdown.LastClosedName = history.Closed[0].Name
-	}
-	var title textbuf.Buffer
-	for _, day := range history.Days {
-		title.Reset().Str(releaseDay(day.Date)).Str(": ").Int(int64(releaseOpenShare(day) + 0.5)).Str("% still open (").
-			Int(int64(day.Open)).Str(" open, ").Int(int64(day.Closed)).Str(" closed)")
-		view.Days = append(view.Days, releaseViewDay{Title: title.String()})
 	}
 	for _, count := range afterCounts {
 		// The count carries its unit, so one spec reads "1 spec", never "1 specs".
@@ -194,6 +186,24 @@ func releaseViewOf(components *releaseComponents, history *releaseHistory, rows 
 		view.After = append(view.After, releaseViewAfter{Count: strconv.Itoa(count) + unit})
 	}
 	return view, nil
+}
+
+// addTrend prepares the optional quarter-wide graph and its daily hover text.
+// The homepage leaves it disabled and publishes only the countdown and component curves.
+func (view *releaseView) addTrend(history *releaseHistory) error {
+	if len(history.Days) < 2 {
+		return fmt.Errorf("the history since %s holds %d days, and the trend needs two", history.Quarter, len(history.Days))
+	}
+	trend := releaseViewTrendOf(history)
+	view.Trend = &trend
+	view.Days = make([]releaseViewDay, 0, len(history.Days))
+	var title textbuf.Buffer
+	for _, day := range history.Days {
+		title.Reset().Str(releaseDay(day.Date)).Str(": ").Int(int64(releaseOpenShare(day) + 0.5)).Str("% still open (").
+			Int(int64(day.Open)).Str(" open, ").Int(int64(day.Closed)).Str(" closed)")
+		view.Days = append(view.Days, releaseViewDay{Title: title.String()})
+	}
+	return nil
 }
 
 // releaseOpenShare answers the share of the quarter's work still open on one
@@ -207,8 +217,7 @@ func releaseOpenShare(day releaseHistoryDay) float64 {
 }
 
 // releaseViewTrendOf draws, day by day since the quarter began, the share of
-// the quarter's work still open. Specs keep being added, so the count left
-// stays nearly flat; this share falls as work completes, whatever is added.
+// the quarter's work still open among the open and closed specs.
 func releaseViewTrendOf(history *releaseHistory) releaseViewTrend {
 	days := history.Days
 	x := func(index int) float64 { return 1000 * float64(index) / float64(len(days)-1) }
@@ -395,7 +404,6 @@ func releaseRowSubject(subject string, index int) string {
 // exists at all.
 func releaseMarkup(view *releaseView, components *releaseComponents) string {
 	figure := func(field string) string { return historyValueHTML(releaseSubjectCountdown, field) }
-	trend := func(field string) string { return historyValueHTML(releaseSubjectTrend, field) }
 	var b textbuf.Buffer
 	b.Str("<section id=\"release-progress\" class=\"home-section-panel home-section-panel-release\" aria-labelledby=\"release-title\"").
 		Str(historyFileHTML(releaseHistoryArtifact)).Str(">\n")
@@ -429,33 +437,9 @@ func releaseMarkup(view *releaseView, components *releaseComponents) string {
 		b.Str("\n")
 	}
 	b.Str("                    </ol>\n")
-	b.Str("                    <div class=\"release-trend\">\n")
-	b.Str("                        <p><strong>").Str(trend("percent")).Str("%</strong> of the work still open, down from ").Str(trend("start-percent")).
-		Str("% on ").Str(figure("quarter-day")).Str(" (").Str(trend("open")).Str(" open, ").Str(trend("closed")).Str(" closed, ").
-		Str(trend("added")).Str(" added since)</p>\n")
-	b.Str("                        <div class=\"release-trend-plot\">\n")
-	b.Str("                        <svg viewBox=\"0 0 1000 100\" preserveAspectRatio=\"none\" role=\"img\"").
-		Str(historyAttributeHTML("aria-label", releaseSubjectTrend, "label")).Str(">\n")
-	b.Str("                            <defs><linearGradient id=\"release-trend-gradient\" x1=\"0\" x2=\"1\" y1=\"0\" y2=\"0\"><stop offset=\"0\" class=\"release-stop-far\"></stop><stop offset=\"0.35\" class=\"release-stop-pink\"></stop><stop offset=\"0.65\" class=\"release-stop-violet\"></stop><stop offset=\"0.85\" class=\"release-stop-blue\"></stop><stop offset=\"1\" class=\"release-stop-near\"></stop></linearGradient></defs>\n")
-	// The grid marks 100% and 50% of the work, on the curve's own scale.
-	b.Str("                            <line class=\"release-trend-grid\" x1=\"0\" x2=\"1000\" y1=\"8.0\" y2=\"8.0\"></line>\n")
-	b.Str("                            <line class=\"release-trend-grid\" x1=\"0\" x2=\"1000\" y1=\"52.0\" y2=\"52.0\"></line>\n")
-	b.Str("                            <path class=\"release-trend-area\"").Str(historyAttributeHTML("d", releaseSubjectTrend, "area")).Str("></path>\n")
-	b.Str("                            <path class=\"release-trend-line\"").Str(historyAttributeHTML("d", releaseSubjectTrend, "line")).Str("></path>\n")
-	b.Str("                        </svg>\n")
-	// One strip per day lies over the curve, so pointing at a day reads its
-	// figures. The first and the last day are half as wide: a day's strip is
-	// centered on its point, and the curve starts and ends on one.
-	b.Str("                        <div class=\"release-trend-hits\"").Str(historyListHTML(releaseSubjectDays)).Str(">").Str(historyTemplateOpen)
-	releaseDayMarkup(&b, -1)
-	b.Str(historyTemplateClose)
-	for index := range view.Days {
-		releaseDayMarkup(&b, index)
+	if view.Trend != nil {
+		releaseTrendMarkup(&b, view)
 	}
-	b.Str("</div>\n")
-	b.Str("                        </div>\n")
-	b.Str("                        <div class=\"release-trend-axis\"><span>").Str(figure("quarter-day")).Str("</span><span>").Str(trend("last-day")).Str("</span></div>\n")
-	b.Str("                    </div>\n")
 	b.Str("                </div>\n")
 	if len(view.Log) > 0 {
 		releaseLogMarkup(&b, view)
@@ -477,6 +461,39 @@ func releaseMarkup(view *releaseView, components *releaseComponents) string {
 	}
 	b.Str("            </section>\n")
 	return b.String()
+}
+
+// releaseTrendMarkup renders the optional quarter-wide graph.
+func releaseTrendMarkup(b *textbuf.Buffer, view *releaseView) {
+	figure := func(field string) string { return historyValueHTML(releaseSubjectCountdown, field) }
+	trend := func(field string) string { return historyValueHTML(releaseSubjectTrend, field) }
+	b.Str("                    <div class=\"release-trend\">\n")
+	b.Str("                        <p><strong>").Str(trend("percent")).Str("%</strong> of the work still open, down from ").Str(trend("start-percent")).
+		Str("% on ").Str(figure("quarter-day")).Str(" (").Str(trend("open")).Str(" open, ").Str(trend("closed")).Str(" closed, ").
+		Str(trend("added")).Str(" added since)</p>\n")
+	b.Str("                        <div class=\"release-trend-plot\">\n")
+	b.Str("                        <svg viewBox=\"0 0 1000 100\" preserveAspectRatio=\"none\" role=\"img\"").
+		Str(historyAttributeHTML("aria-label", releaseSubjectTrend, "label")).Str(">\n")
+	b.Str("                            <defs><linearGradient id=\"release-trend-gradient\" x1=\"0\" x2=\"1\" y1=\"0\" y2=\"0\"><stop offset=\"0\" class=\"release-stop-far\"></stop><stop offset=\"0.35\" class=\"release-stop-pink\"></stop><stop offset=\"0.65\" class=\"release-stop-violet\"></stop><stop offset=\"0.85\" class=\"release-stop-blue\"></stop><stop offset=\"1\" class=\"release-stop-near\"></stop></linearGradient></defs>\n")
+	// The grid marks 100% and 50% of the work, on the curve's own scale.
+	b.Str("                            <line class=\"release-trend-grid\" x1=\"0\" x2=\"1000\" y1=\"8.0\" y2=\"8.0\"></line>\n")
+	b.Str("                            <line class=\"release-trend-grid\" x1=\"0\" x2=\"1000\" y1=\"52.0\" y2=\"52.0\"></line>\n")
+	b.Str("                            <path class=\"release-trend-area\"").Str(historyAttributeHTML("d", releaseSubjectTrend, "area")).Str("></path>\n")
+	b.Str("                            <path class=\"release-trend-line\"").Str(historyAttributeHTML("d", releaseSubjectTrend, "line")).Str("></path>\n")
+	b.Str("                        </svg>\n")
+	// One strip per day lies over the curve, so pointing at a day reads its
+	// figures. The first and the last day are half as wide: a day's strip is
+	// centered on its point, and the curve starts and ends on one.
+	b.Str("                        <div class=\"release-trend-hits\"").Str(historyListHTML(releaseSubjectDays)).Str(">").Str(historyTemplateOpen)
+	releaseDayMarkup(b, -1)
+	b.Str(historyTemplateClose)
+	for index := range view.Days {
+		releaseDayMarkup(b, index)
+	}
+	b.Str("</div>\n")
+	b.Str("                        </div>\n")
+	b.Str("                        <div class=\"release-trend-axis\"><span>").Str(figure("quarter-day")).Str("</span><span>").Str(trend("last-day")).Str("</span></div>\n")
+	b.Str("                    </div>\n")
 }
 
 // releaseCellMarkup writes one component's cell, or the cells' template when

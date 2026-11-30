@@ -3,6 +3,7 @@
 package site
 
 import (
+	"encoding/json"
 	"maps"
 	"os"
 	"os/exec"
@@ -172,6 +173,28 @@ func renderReleaseFixture(t *testing.T) string {
 		t.Fatal(err)
 	}
 	return historyPlain(t, section)
+}
+
+// optionalReleaseTrend renders the retained graph from its JSON view, using
+// the same marker fill as the homepage when given an explicit graph.
+func optionalReleaseTrend(t *testing.T, components *releaseComponents, history *releaseHistory) string {
+	t.Helper()
+	if err := history.View.addTrend(history); err != nil {
+		t.Fatal(err)
+	}
+	encoded, err := json.Marshal(history.View)
+	if err != nil {
+		t.Fatal(err)
+	}
+	published := historyView{artifact: releaseHistoryArtifact}
+	if err := json.Unmarshal(encoded, &published.view); err != nil {
+		t.Fatal(err)
+	}
+	filled, err := published.fillHTML(releaseMarkup(history.View, components))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return historyPlain(t, filled)
 }
 
 var (
@@ -356,22 +379,96 @@ func TestACountdownWithNothingClosedHasNoLog(t *testing.T) {
 	}
 }
 
-// VALIDATES: a history of fewer than two days, which cannot draw a trend, is
-// refused by name.
-func TestACountdownOfOneDayIsRefused(t *testing.T) {
-	components, history, rows, after := releaseRenderFixture()
-	history.Days = history.Days[:1]
-	_, err := publishReleaseProgress(t.TempDir(), &components, &history, rows, after)
-	if err == nil || !strings.Contains(err.Error(), "needs two") {
-		t.Errorf("a one-day history rendered (%v), want a refusal naming the two days the trend needs", err)
+// VALIDATES: the optional whole-quarter graph still requires two days.
+func TestTheOptionalReleaseTrendNeedsTwoDays(t *testing.T) {
+	_, history, _, _ := releaseRenderFixture()
+	for _, length := range []int{1, 0} {
+		history.Days = history.Days[:length]
+		var view releaseView
+		if err := view.addTrend(&history); err == nil || !strings.Contains(err.Error(), "needs two") {
+			t.Errorf("a %d-day graph returned %v, want a refusal naming the two days the trend needs", length, err)
+		}
+	}
+}
+
+// VALIDATES: the first day of a quarter can publish the current figures.
+func TestACountdownCanPublishItsFirstDay(t *testing.T) {
+	components := releaseComponents{Quarter: "2026-10-01", Release: []releaseComponent{{ID: "a", Short: "Alpha", Title: "Alpha work"}}}
+	history := releaseHistory{
+		Quarter: components.Quarter, Start: 1,
+		Days:       []releaseHistoryDay{{Date: components.Quarter, Open: 1}},
+		Components: map[string][]int{"a": {0}},
+	}
+	rows := []releaseRow{releaseRowOf(&components.Release[0], []int{stageReady})}
+	section, err := publishReleaseProgress(t.TempDir(), &components, &history, rows, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	section = historyPlain(t, section)
+	for _, want := range []string{
+		`<p class="release-big">1</p>`, `<div><dd>1</dd><dt>open on 1 October</dt></div>`,
+		`<span class="release-cell-left">1 left · 0 closed</span>`,
+	} {
+		if !strings.Contains(section, want) {
+			t.Errorf("first-day countdown lacks %s", want)
+		}
+	}
+	history.Days = nil
+	if _, err := publishReleaseProgress(t.TempDir(), &components, &history, rows, nil); err == nil || !strings.Contains(err.Error(), "no days") {
+		t.Errorf("an empty history returned %v, want a refusal naming the missing days", err)
+	}
+}
+
+// VALIDATES: the published file keeps raw days and per-component curves,
+// and omits both the derived graph and its hover text, even as empty keys.
+func TestCountdownHistoryOmitsTheUnusedTrend(t *testing.T) {
+	output, _, _ := publishedReleaseFixture(t)
+	published, err := readHistoryView(output, releaseHistoryArtifact)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range []string{"trend", "days"} {
+		if _, found := published.view[key]; found {
+			t.Errorf("published view includes the dormant graph field %q", key)
+		}
+	}
+	var history releaseHistory
+	if err := readArtifactJSON(output, releaseHistoryArtifact, &history); err != nil {
+		t.Fatal(err)
+	}
+	_, expected, _, _ := releaseRenderFixture()
+	if !slices.Equal(history.Days, expected.Days) || !reflect.DeepEqual(history.Components, expected.Components) {
+		t.Error("published countdown lost raw daily counts or component history")
+	}
+	if len(history.View.Cells) != len(expected.Components) {
+		t.Fatalf("published countdown has %d component cells, want %d", len(history.View.Cells), len(expected.Components))
+	}
+	for _, cell := range history.View.Cells {
+		if cell.Line == "" || cell.Area == "" {
+			t.Errorf("published countdown omits the curve for %s", cell.Name)
+		}
 	}
 }
 
 // VALIDATES: the trend line starts at 100% of the work open and falls, day by
 // day, to the share still open, which the line above it states.
 func TestTheTrendFallsAsWorkCloses(t *testing.T) {
-	_, history, _, _ := releaseRenderFixture()
-	section := renderReleaseFixture(t)
+	components, history, rows, after := releaseRenderFixture()
+	view, err := releaseViewOf(&components, &history, rows, after)
+	if err != nil {
+		t.Fatal(err)
+	}
+	history.View = &view
+	section := optionalReleaseTrend(t, &components, &history)
+	for _, tooltip := range []string{
+		"1 October: 100% still open (6 open, 0 closed)",
+		"2 October: 83% still open (5 open, 1 closed)",
+		"3 October: 57% still open (4 open, 3 closed)",
+	} {
+		if !strings.Contains(section, `title="`+tooltip+`"`) {
+			t.Errorf("optional graph lacks day tooltip %q", tooltip)
+		}
+	}
 	if !strings.Contains(section, `<strong>57%</strong> of the work still open, down from 100% on 1 October (4 open, 3 closed, 1 added since)`) {
 		t.Errorf("the trend does not state the share still open: %s", section)
 	}
@@ -491,7 +588,13 @@ func TestAPostReleaseRowChangesNoCountdownFigure(t *testing.T) {
 	if viewWith.Countdown != viewWithout.Countdown {
 		t.Errorf("the post-release rows changed the headline or a flow tile:\n%+v\nwant\n%+v", viewWith.Countdown, viewWithout.Countdown)
 	}
-	if viewWith.Trend != viewWithout.Trend {
+	if err := viewWith.addTrend(&with); err != nil {
+		t.Fatal(err)
+	}
+	if err := viewWithout.addTrend(&without); err != nil {
+		t.Fatal(err)
+	}
+	if viewWith.Trend == nil || viewWithout.Trend == nil || *viewWith.Trend != *viewWithout.Trend {
 		t.Errorf("the post-release rows changed the trend:\n%+v\nwant\n%+v", viewWith.Trend, viewWithout.Trend)
 	}
 	if !reflect.DeepEqual(viewWith.Days, viewWithout.Days) || !reflect.DeepEqual(viewWith.Log, viewWithout.Log) {

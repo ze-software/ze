@@ -1198,20 +1198,18 @@ with Ze.". The section shows:
   A component at zero only because the quarter moved its specs after the
   first release reads "Post-release" in place of a percentage, and every cell
   names how many of its specs are post-release.
-- a trend line of the share of the quarter's work still open each day,
-  falling from 100%.
 - a link to the release roadmap, and one strip for each component after the
   first release, which the count leaves out.
 
 The owner rulings that fix this presentation, and the test that pins each
 one, are in `website/AI.md`, "Owner rulings".
 <!-- source: internal/le/site/home_release.go -- homeReleaseProgress -->
-<!-- source: internal/le/site/home_release_view.go -- publishReleaseProgress, releaseViewOf, releaseViewCells, releaseViewTrendOf, releaseViewLog, releaseMarkup -->
+<!-- source: internal/le/site/home_release_view.go -- publishReleaseProgress, releaseViewOf, releaseViewCells, releaseViewLog, releaseMarkup -->
 
 The section holds no figure of its own. `releaseViewOf` computes every value it
 shows, once, into the `view` section of `data/release-history.json`: each count,
-percentage and date as the text the page prints, each cell's color, and each
-curve as its SVG path. `releaseMarkup` writes the section with a
+percentage and date as the text the page prints, each cell's color, and the
+SVG paths of its sparkline. `releaseMarkup` writes the section with a
 `data-ze-history` marker for each value, `publishReleaseProgress` publishes the
 file and fills the markers from the file it has just written, and `site.js`
 fills them again from the file at load. A page therefore shows the file's
@@ -1223,20 +1221,17 @@ are those of the size history, extended (`docs/architecture/site-facts.md`,
 |--------|------------------------------------------|
 | `data-ze-history-file="<artifact path>"` on the section | Names the file whose `view` the markers inside read |
 | `<span data-ze-history="<subject>:<field>"></span>` | The value is the element's text |
-| `data-ze-history-<attribute>="<subject>:<field>" <attribute>=""` | The value is that attribute: a path's `d`, a cell's `style` and `title`, the curve's `aria-label` |
+| `data-ze-history-<attribute>="<subject>:<field>" <attribute>=""` | Sets a sparkline path's `d` or a cell's `style` or `title` |
 | `data-ze-history-list="<subject>"` | One row per entry of the list. The element's first child is a `<template>` holding one row whose markers name it `<subject>.#`; the build writes the rows after it, and `site.js` replaces them with one clone of the template per entry of the file's list, in the file's order |
 
-A subject is a dotted path into the view: `countdown`, `trend`, `cells.3`,
-`log.0.specs.2`, `after.0`. The cells, the days of the trend and the closed-spec
-list are lists, so the browser shows the cells in the file's order and the log
-at the file's length. A cell reads its percentage and unit, or "Post-release",
+A subject is a dotted path into the view, such as `countdown`, `cells.3`,
+`log.0.specs.2` or `after.0`. The browser reads the cells and the closed-spec
+log in the order and at the length the file declares. A cell reads its
+percentage and unit, or "Post-release",
 from three values of which the unused ones are empty, and an empty `delayed`
-hides its mark, so one row template serves every cell. The strip of each day
-of the trend is an element over the curve whose `title` names the day's
-figures. What the view does not decide is structure: whether the closed-spec
-list exists at all (nothing closed yet) is the build's, and so are the name
-and note of a component after the release, which
-`website/data/release-components.json` declares.
+hides its mark, so one row template serves every cell. The build includes
+the log when at least one spec has closed. It takes the name and note of each
+component after the release from `website/data/release-components.json`.
 <!-- source: internal/le/site/home_release_view.go -- releaseView, releaseViewCell, releaseCellMarkup, releaseLogMarkup -->
 <!-- source: internal/le/site/historyview.go -- historyFill, historyView, readHistoryView, historyAttributeHTML, historyListHTML, historyFileHTML -->
 <!-- source: website/assets/js/site.js -- fillHistoryViews, expandHistoryList, placeHistoryValues -->
@@ -1271,7 +1266,7 @@ naming a component after the release, and a spec declared twice;
 `docs/contributing/committing.md`).
 
 The countdown counts only the release specs. A post-release spec changes no
-counted figure (the headline, the flow tiles, the trend, a cell's share
+counted figure (the headline, the flow tiles, a cell's share
 closed and its specs left and closed): it shows only in the marks the count
 leaves out, the post-release count of its component's cell, and of a
 component after the release, that component's strip. A cell with no release

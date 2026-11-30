@@ -518,13 +518,15 @@ and its existing update/check gate unchanged.
 The homepage countdown to the first release reads the same collector at
 `HEAD` for the specs open today. Its history is not a committed file: every
 build derives it from the first-parent history and writes it into the artifact
-as `data/release-history.json`, with the view of it the section shows, so it
-needs no update command and no check.
+as `data/release-history.json`. Its `view` supplies the headline and quarter
+counts, each component's progress and sparkline, and the closed-spec log. The
+homepage build skips the release-wide graph and its caption.
 Its components are named in `website/data/release-components.json`, and
 each spec declares its own in its `Subsystem` header row, a closed spec in
 the row of its last text (`docs/contributing/gh-pages.md`, "Homepage
 countdown to the first release").
 <!-- source: internal/le/site/home_release_history.go -- collectReleaseHistory -->
+<!-- source: internal/le/site/home_release_view.go -- releaseViewOf, releaseViewCells, releaseMarkup -->
 
 ## Size history
 
