@@ -1,0 +1,582 @@
+# Spec: doctor-reports-failed-plugin-startup-1-mandatory-value-holds-boot
+
+| Field | Value |
+|-------|-------|
+| Status | design |
+| Scope | plugin |
+| Priority | P1 |
+| Subsystem | daemon |
+| Release reason | A router must not come up in service without a plugin it cannot run safely without, and must come up when a plugin the operator declared optional fails. Today which of the two happens depends on the boot phase the plugin starts in, on two registration flags and on how the plugin was loaded, and the operator can change none of it. |
+| RFC gaps | - |
+| Depends | - |
+| Phase | Child 1 of the set `plan/release/fixes/spec-doctor-reports-failed-plugin-startup.md`, split on 2026-11-30 from the design of commit 7114ff7df0. Design written from the ruling of 2026-11-29. Not ready for the judge: `## Design documents` holds the departures and still owes one row per derived page and decision row (`./le spec design documents`) |
+| Handoff | - |
+| Updated | 2026-11-30 |
+
+## Task
+
+Implement requirements 7 (the registration default), 8, 9, 10 and 11 of the
+owner ruling `plan/records/ruling-essential-services-hold-boot.md`
+(2026-11-29), which the boot bullet of `ai/META-DECISIONS.md`, "Goal and
+scope", states as a rule: one value per plugin, written by the operator in a
+new config section `plugin { mandatory { <plugin-name> yes|no; } }`, decides
+whether that plugin's failure at start holds the boot.
+
+1. Every plugin registers its own name in that section with the default it
+   declares in its own registration. Every plugin Ze has today declares `yes`.
+   No central list names plugins. An external program states its default, and
+   the essential service it provides, in two optional fields of its Stage 1
+   declaration.
+2. A plugin whose value is `yes` that fails at start stops ze from starting in
+   service. The same failure on a reload refuses the reload.
+3. Only the operator makes a plugin optional, by writing `no`. A plugin whose
+   value is `no` that fails at start is left out: ze starts, and the log and
+   `ze doctor` report it with its cause and its fix.
+4. The operator may write `no` for any plugin, the firewall included, and the
+   commit is accepted. A name that is no plugin, or a value that is neither
+   `yes` nor `no`, is refused.
+
+The other two parts of the ruling are the sibling children: the `| implied`
+display of the section (requirement 7, its last sentence) is
+`plan/release/fixes/spec-doctor-reports-failed-plugin-startup-2-mandatory-implied-display.md`,
+and the essential-service declarations with their `ze doctor` warning
+(requirement 12) are
+`plan/release/fixes/spec-doctor-reports-failed-plugin-startup-3-essential-service-warning.md`.
+Both wait on this child.
+
+The set was opened for two defects, and the ruling answers the choice both
+left open ("stop ze, or report"):
+
+- **Doctor silent about a failed plugin.** When the skeleton was written, a
+  plugin that failed Stage 2 was removed from the process manager and
+  `ze doctor` showed nothing. Since then the phase records a stop
+  (`pm.RecordStopped`, `StopHandshakeFailed`, in `runPluginPhaseWithin`), which
+  raises `doctor-plugin-stopped`. The report exists; what decides whether ze
+  runs on to show it does not follow one rule (Current Behavior).
+- **A failed explicit phase left ze half-started.** `runPluginStartup` now
+  records a startup failure for the config-path and the explicit phase, so ze
+  exits. A failed family auto-load phase still records none: ze runs on with
+  that phase's plugins missing.
+
+The goal: after this work the outcome of a plugin failing at start is a
+function of its `mandatory` value alone, in every boot phase and on reload,
+and every outcome is reported with its cause and its fix.
+
+## Required Reading
+
+### Architecture Docs
+- [ ] `plan/records/ruling-essential-services-hold-boot.md` - the ruling this spec implements
+  → Decision: requirements 7 to 11 decide this child; requirement 3 (what the plugin is decides) is replaced by 10 (the value decides).
+- [ ] `ai/META-DECISIONS.md`, "Goal and scope", the boot bullet (rewritten in commit fb64135ae9)
+  → Decision: every plugin is mandatory unless the operator says otherwise; a mandatory plugin that fails at start stops ze, and the same failure on a reload refuses the reload; a plugin set to `no` is left out and reported.
+- [ ] `plan/records/ruling-optional-plugin-boot-failure.md` - the 2026-11-28 boot exception
+  → Constraint: its requirement 1 (a plugin only an optional dependency loads is dropped at boot) and requirement 3 (a `fatal` policy stops ze) are both replaced by the value; see Design documents.
+- [ ] `plan/records/ruling-ze-always-starts.md` - the 2026-11-26 ruling
+  → Constraint: its cases are a service left down while its plugin starts (a web certificate, one looking-glass entry, a kernel-only feature on VPP). None is a plugin failing its start, so they are untouched; choice C-5 confirms it.
+- [ ] `ai/doors/system.md`, `ai/doors/plugin-infra.md`, `ai/doors/core.md`, `ai/doors/bgp-engine.md`, `ai/doors/bgp-plugins.md`, `ai/doors/le-tooling.md`, `ai/doors/config-yang.md`
+  → Constraint: a compiled-in and an external plugin differ only in how they reach the bus, so the default and the essential-service declaration travel in the Stage 1 declaration as well as in `registry.Registration`.
+  → Constraint: the engine never enumerates plugins; the section's names come from the registry and from the written endpoints, never from a list.
+  → Constraint: `ze config validate` never calls a live `OnConfigVerify`, and a `ze:validate` runs only on walked sections, so the section's validation must be one the offline walk reaches.
+- [ ] `ai/META-DECISIONS-SITUATIONAL.md`, "CLI, config, and daemon surfaces"
+  → Constraint: `ze doctor` reports every problem with its cause and the command that fixes it, on the local and the daemon route.
+- [ ] `docs/guide/plugins.md`, "When a Plugin Fails"
+  → Constraint: the page says "The plugin decides, not the configuration" and that `fatal` stops ze. For a failure at start that is reversed; for a crash while running it stands (choice C-3).
+
+**Key insights:**
+- Three mechanisms decide a start failure today: the boot phase (config-path and explicit refuse the boot, family runs on), `FatalOnConfigError` with `rpc.FailureFatal`, and the optional-only split of 2026-11-28. The value replaces all three.
+- The machinery that leaves a plugin out and reports it already exists (`dropOptionalStartup`, the stop record, `doctor-plugin-stopped`, `holdDownOnReject`). The design changes who is eligible for it, from "only an optional edge loads it" to "its value is `no`".
+- The machinery that refuses a boot and reports it after the exit already exists (`recordStartupFailure`, the last-stop record `LastStopBootRefused`, the local doctor check). The design makes every phase use it and names the plugin and the config line in it.
+- The plugin server already reads the config tree itself (`config.ExtractPluginsFromTree` called from `autoload_reasons.go`) and config already offers a registered tree validator (`config.RegisterScopedTreeValidator`), so the section is read and validated from the plugin packages and `internal/component/config` is not changed by this child.
+
+## Current Behavior (MANDATORY)
+
+**Source files read:**
+- [ ] `internal/component/plugin/server/startup.go` - `runPluginStartup` records a startup failure when the config-path phase or the explicit phase fails, and none when the family phase fails (its comment: "A failed family phase records no startup failure: ze runs on"). `runPluginPhaseWithin` rolls a failed process back, records `StopHandshakeFailed`, then calls `stopDaemonOnStartupFailure` and `refuseStartupOnLoadedChain`; it runs the optional-only plugins of a tier after the required ones. `configRefusalIsFatal` answers true only for a refusal by a compiled-in plugin whose registration set the flag.
+- [ ] `internal/component/plugin/server/failure_policy.go` - `stopDaemonOnStartupFailure` stops ze for a respawn disagreement and for a `fatal` plugin that did not reach running, except under a reload when the handshake ended outside the plugin (`reloadOwnsStartup`, `startupEndedOutsidePlugin`).
+- [ ] `internal/component/plugin/server/startup_optional.go` - `optionalOnlyStartups` answers, at boot only, the plugins only an optional dependency edge loads (`requiredRoots`, `requiredClosure`); it answers nil under a reload and in a recovery. `leftOutRegistrations` answers what boot left out.
+- [ ] `internal/component/plugin/server/startup_removal.go` - `rollbackStartupProcess` and `stopProcessRemoval` take a failed process out of the manager.
+- [ ] `internal/component/plugin/server/last_stop.go` - `settleLastStop` writes a `LastStopBootRefused` entry holding the startup error text, with a plugin name only for a missing dependency.
+- [ ] `internal/component/plugin/server/stage1_checks.go` - `stage1Checks`, the table the daemon runs on a Stage 1 declaration; an `isolated` entry is also run for a program judged alone, through the judge `plugin.JudgeDeclaration` dispatches to.
+- [ ] `internal/component/plugin/server/autoload_reasons.go` - `collectExplicitEndpointSets`: the plugin server reads the endpoints from the config tree itself through `config.ExtractPluginsFromTree`.
+- [ ] `internal/component/plugin/process/stopped.go` - `StopHandshakeFailed` ("its startup handshake failed"), the cause the stop record carries for `doctor-plugin-stopped`.
+- [ ] `internal/component/plugin/doctor/check_lifecycle_local.go` - `checkPluginFatalStop` reads the last-stop record, so `ze doctor` names a stop when no daemon runs; `fatalStopRow` gives a log search as the fix, with no plugin name for a boot refusal that is not a missing dependency.
+- [ ] `internal/component/plugin/registry/registry.go` - `Registration.FatalOnConfigError`. Seven registrations set it: `bgp`, `bgp-gr`, `bgp-llnh`, `bgp-rpki`, `bgp-rs`, `bgp-filter-modify`, and the test plugin `internal/test/plugins/optionalboot` (a search of `internal/` for the field).
+- [ ] `pkg/plugin/rpc/enums.go`, `pkg/plugin/rpc/types.go` - `FailurePolicy` (`restart`, `ignore`, `fatal`; unspecified reads as `ignore`) and its wire field `failure-policy` in `DeclareRegistrationInput`.
+- [ ] `internal/component/config/tree_validators.go` - `RegisterScopedTreeValidator`: a package registers a validator over the parsed tree, owned by one block path. Load, read, validate, commit and reload refuse on its failure; `LoadConfigForStart` drops the block from the in-memory tree instead.
+- [ ] `internal/component/plugin/yang/ze-plugin-conf.yang` - its revision of 2026-11-24 replaced `container plugin` with `container bus`. No `plugin` section exists.
+- [ ] `internal/component/config/yang/modules/ze-extensions.yang` - `ze:allow-unknown-fields`: a container that accepts arbitrary `key value;` pairs stored as strings, used by `environment > log`.
+- [ ] `internal/core/diagnostic/codes_plugin_infra.go` - `doctor-plugin-stopped` ("its startup handshake failed" is one of its causes) and `doctor-plugin-startup-phase-failed`, which is registered with metadata and has no producer (a search of `internal/` and `cmd/` finds only its definition and one `RelatedCodes` mention).
+
+`test/plugin/bmp-locrib-external-refuses.ci` is cited from the design of
+commit 7114ff7df0: a written external `bgp-bmp` endpoint refuses its config at
+Stage 2, and the test expects `Ze running.`, a working SSH command and no
+`bgp-bmp` in the subsystem list.
+
+**What decides a start failure today:**
+
+| Plugin and path | Today |
+|-----------------|-------|
+| Required plugin, config-path or explicit phase, boot | ze exits 1 (startup failure recorded) |
+| Any plugin, family auto-load phase, boot | ze runs on without that phase's failed plugins |
+| Plugin only an optional dependency loads, boot | left out, ze starts, `doctor-plugin-stopped` |
+| `FatalOnConfigError` plugin refusing its config | startup failure recorded, whatever the phase |
+| `fatal` plugin not reaching running, boot | ze stops through `stopDaemonForPlugin` |
+| `fatal` plugin not reaching running, reload | ze stops, unless the handshake ended outside the plugin |
+| Any other plugin a reload starts that fails | reload refused, ze keeps running |
+
+**Behavior to preserve:**
+- A plugin that crashes while running follows its declared failure policy (`restart`, `ignore`, `fatal`), and the `respawn` leaf rules of `refuseRespawnDisagreement`.
+- A loaded filter chain a plugin refuses at Stage 1 refuses the boot whatever any value says (`refuseStartupOnLoadedChain`): the config cannot be applied as written.
+- A boot auto-load whose hard dependencies do not resolve refuses the boot (`refuseBootAutoLoad`).
+- A service left down while its plugin starts (ruling of 2026-11-26) stays as it is.
+- `ze request plugin restart <name>` revives a left-out plugin and clears its doctor row.
+- A reload refused for any other reason holds a left-out plugin down again as the running state held it (`holdDownOnReject`, `restoreHeldDown`).
+
+**Behavior to change:**
+- The outcome of a start failure follows the plugin's `mandatory` value alone, on every boot phase and on reload.
+- `FatalOnConfigError`, the startup arm of `rpc.FailureFatal` and the optional-only split are deleted (Existing Mechanisms).
+
+## Existing Mechanisms (MANDATORY)
+
+| Mechanism | Where (file + symbol, or page + section) | What it does today | This spec (extends, replaces, or does not apply, with the reason) |
+|-----------|------------------------------------------|--------------------|-------------------------------------------------------------------|
+| Config-refusal flag | `registry.Registration.FatalOnConfigError`, `registry.IsFatalOnConfigError`, `configRefusalIsFatal` (`startup.go`) | Makes a compiled-in plugin's Stage 2 refusal stop ze | Replaces: the value decides every start failure, refusal or not. The field, the lookup, the function and the seven settings are deleted first (no-layering) |
+| Fatal failure policy, startup arm | `stopDaemonOnStartupFailure` (`failure_policy.go`), its `rpc.FailureFatal` branch | Stops ze when a `fatal` plugin does not reach running, at boot and on reload | Replaces: that branch is deleted. At boot a `yes` plugin refuses the boot through the startup error; on reload it refuses the reload and ze keeps running. The respawn-disagreement branch stays: it is a contradiction in the config, not a plugin failing |
+| Fatal failure policy, runtime arm | `applyFailurePolicy`, `stopDaemonOnRemovalFailure` | Stops ze when a `fatal` plugin's running generation ends | Does not apply: the ruling covers a failure at start. `rpc.FailureFatal` stays a plugin's answer about its own crash (choice C-3) |
+| Boot phases and the startup error | `runPluginStartup`, `recordStartupFailure`, `WaitForStartupComplete` | Config-path and explicit phase failures refuse the boot; a family phase failure does not | Extends: a `yes` plugin's failure records the startup failure in all three phases, and a `no` plugin's failure fails none of them |
+| Optional-only boot split | `optionalOnlyStartups`, `requiredRoots`, `requiredClosure`, `splitOptionalStartups` (`startup_optional.go`) | Decides which boot plugins may be left out: those only an optional dependency edge loads | Replaces: the plugins that may be left out are those whose value is `no`, at boot and on reload. These four are deleted first |
+| Leaving a plugin out | `dropOptionalStartup`, `leftOutRegistrations`, `droppedHardDependency`, `dropOrphanedOptionalStartups`, `reportOptionalStartupsLeftOut`, `rootLoader` | Rolls the failed plugin back, records it stopped, keeps later phases and hard dependents from starting it, logs "ze started without" after a successful boot | Extends: same machinery, now entered for a `no` plugin; the log line names the config value instead of the optional edge |
+| Held-down plugins across a reload | `holdDownOnReject`, `restoreHeldDown`, `configuredDownEndpoint`, `ProcessManager.HeldDown` | A reload starts a left-out plugin again as required; a refused reload holds it down again | Extends: a reload starts it again under its value, so a `no` plugin that fails again is left out again and the reload goes on |
+| Stop record and its doctor row | `ProcessManager.RecordStopped` (`StopHandshakeFailed`), `doctor-plugin-stopped`, `health.Register("plugins", ...)` (`process/register.go`) | Reports a configured plugin that is not running, with its cause and the restart command | Extends: it is the report of a `no` plugin left out; its detail gains the stage and the value |
+| Boot-refusal record | `settleLastStop`, `LastStopBootRefused`, `doctor-plugin-fatal-stop`, `checkPluginFatalStop` and `fatalStopRow` (`check_lifecycle_local.go`) | After ze refused to start, the next `ze doctor` names the startup error | Extends: the entry carries the plugin's name and the fix names the config line |
+| Unproduced doctor code | `diagnostic.CodeDoctorPluginStartupPhaseFailed` | Registered, described, reported by nothing | Replaces: deleted with its metadata. Both faults already have one row each (`doctor-plugin-stopped`, `doctor-plugin-fatal-stop`), and a second code for the same fault breaks "one fault, one row" |
+| Reload refusal | `reloadOwnsStartup`, `startupEndedOutsidePlugin`, `unconfigureFailedReloadStart`, `reload_refused_untouched_test.go` | A reload whose started plugin fails is refused and the running state restored | Extends: for a `yes` plugin unchanged in outcome, with the message naming the value; for a `no` plugin the reload is not failed by it |
+| Plugins' own doctor checks | `Server.DoctorCheckPlugins` | Lists the declared checks of running plugins | Does not apply: a left-out plugin runs no check; the process manager's stop record reports it |
+| The entry's name | `startupRegistrationNameFor`, `plugin.PluginConfig.CompiledIdentity` | Answers the compiled registration a process runs, or its endpoint name for an external program | Extends: that answer is the key an entry applies to |
+| Free-form `key value;` container | `ze:allow-unknown-fields` (`ze-extensions.yang`), used by `environment > log` | Accepts names no schema leaf lists | Extends: `plugin > mandatory` uses it, so no schema node is written per plugin |
+| Registered tree validator | `config.RegisterScopedTreeValidator` (`tree_validators.go`) | A package registers a validator over the parsed tree for one block; load, validate, commit and reload refuse on its failure, and the start drops the block | Extends: the plugin server registers the validator of `plugin > mandatory`, so config code names neither the section nor a plugin |
+| The server's own read of the tree | `config.ExtractPluginsFromTree`, called from `collectExplicitEndpointSets` (`autoload_reasons.go`) | The plugin server reads the endpoints of a candidate tree at boot and for each reload | Extends: the written entries are read from the same tree at the same two moments |
+| Stage 1 declaration | `rpc.DeclareRegistrationInput` (`failure-policy`), `registrationFromRPC`, the early declaration read (`early_stage1.go`), query mode (`plugin/declarations.go`) | Carries what an external plugin declares, read before the config is parsed | Extends: two optional fields carry the default and the essential service |
+| Stage 1 check table | `stage1Checks` (`stage1_checks.go`), run by the daemon and by `ze show plugin conformance run` | Refuses a declaration the daemon cannot honour, one named entry per rule | Extends: one entry refuses a `mandatory` word other than `yes` or `no` |
+| Declaration comparison | `./le plugin declarations check` (`internal/le/plugin/declarations`) | Compares the `Commands` and `Pipes` a plugin declares in `registry.Registration` and in its `sdk.Registration` | Extends: it also compares the default and the essential service of the two declarations |
+| The old `plugin` section | `ze-plugin-conf.yang`, revision 2026-11-24, commit 34f8c2b490 | Removed in favour of `bus` | Does not apply: nothing of it remains; `plugin { mandatory }` is a new container in the same module |
+
+## Design documents
+
+| Document | Section | Derived from | Binding statement | Verdict | How this design stands against it |
+|----------|---------|--------------|-------------------|---------|-----------------------------------|
+| `ai/doors/system.md` | The core knows nothing, and everything registers | the door every change reads | "It never needs an edit to a switch, a factory, a field list, a" | agrees | Each plugin declares its default in its own registration; the section's names come from the registry |
+| `ai/doors/plugin-infra.md` | Traps | `internal/component/plugin/server`; this spec changes the door | "One plugin failure stops the startup tier, by owner ruling." | departs | The trap is rewritten: a `yes` plugin's failure stops the start, a `no` plugin's does not; "Do not widen it to a plugin the config names" goes |
+| `docs/architecture/api/process-protocol.md` | Design decisions | `internal/component/plugin/server` | "At boot, a plugin that only an optional dependency edge loads (one the config does not name) is dropped when it fails, and ze starts without it under `doctor-plugin-stopped`; a written block, a hard dependency, a `fatal` policy and every reload stay fail-closed" | departs | The ruling of 2026-11-29 replaces it: the value decides, for every plugin and on reload |
+| `docs/architecture/core-design.md` | Design decisions | `internal/component/plugin/server` | "Ze always starts. The configuration of one service never makes `ze start` exit or refuse to start: a service whose configuration cannot be served is not started, ze runs with its other services, and the service is reported with its fix by an error line in the log under a doctor code and by `ze doctor` under the same code. Examples are a web certificate name that does not resolve, a looking-glass `server` entry with no certificate to present, and a looking-glass address list that does not parse. Where a service has several endpoints, only the endpoint that cannot be served stays down and the others serve. A reload whose config cannot be served stays refused as a whole, and the running services keep what they serve. In Thomas's words (voice-transcribed): "we should never not start ze as if we can not bring networking we can not fix things like web cert and the like so the only good answer is to disable the service badly configured and not start it"; asked about a reload, "reload stay refused"; asked "Should only that endpoint stay down while the others serve", "yes". The reason is that a daemon that does not start brings up no networking, so the operator cannot reach the box to correct it." | departs | Narrowed: a `yes` plugin that fails at start stops ze, and a reload goes on without a `no` plugin that fails. The row's own cases (a service left down while its plugin starts) stand |
+| `plan/learned/DESIGN-HISTORY.md` | Plugin system: architecture | beyond the derivation: the plugin-infra door cites it (row 996) | "ANY plugin failure aborts the whole startup tier, and that is CORRECT" | departs | Holds for a `yes` plugin only; a dated note is appended to the row, as the 2026-11-28 exception was |
+
+## Data Flow (MANDATORY - see `ai/rules/architecture.md`)
+
+### Entry Point
+- The config file: `plugin { mandatory { <name> yes|no; } }`, entries stored as strings.
+- Each plugin's declaration: `registry.Registration` for a compiled-in plugin, the Stage 1 declaration for an external program.
+- A plugin failing any step of its start, at boot or under a reload.
+
+### Transformation Path
+1. The config parser accepts the section through the free-form container. The validator the plugin server registers for the block refuses a name that is neither a registered plugin nor an endpoint the config writes, and a value other than `yes` or `no`, at commit, at load and in `ze config validate`.
+2. The plugin server reads the written entries from the candidate tree, beside the endpoints, at boot and for each reload.
+3. The plugin server resolves one effective value per process: the written entry for its key, else the default its registration or its Stage 1 declaration states, else `yes` (a plugin that failed before it declared anything).
+4. `runPluginPhaseWithin` handshakes the `no` processes of a tier apart from the `yes` ones, as it does today for the optional-only set, so a `no` plugin's failure aborts no sibling's barrier.
+5. A failed `yes` process fails the phase. At boot every phase records the startup failure, naming the plugin, the stage, the cause and the config line; `cmd/ze/hub` exits 1 and the last-stop record holds the plugin's name. Under a reload the reload is refused and the running state restored.
+6. A failed `no` process is rolled back, recorded stopped and remembered as left out; the phase does not fail. Its hard dependents are judged by their own value (AC-5).
+
+### Boundaries Crossed
+| Boundary | How | Verified |
+|----------|-----|----------|
+| Config ↔ plugin server | The written entries, read by the server from the candidate tree at boot and for each reload; the block's validator registered by the server | No |
+| Engine ↔ external plugin | Two optional fields of the Stage 1 declaration | No |
+| Plugin server ↔ doctor | The stop record (running daemon) and the last-stop record (no daemon) | No |
+
+### Changed-Wire Census
+
+**Search evidence:** the searches of the design of commit 7114ff7df0 over `internal/`, `cmd/`, `pkg/`, `test/` and `docs/` for `declare-registration`, `failure-policy` and `DeclareRegistrationInput` in Go, Python, shell, Rust, JavaScript, `.ci` and Markdown files; on 2026-11-30 a search of `internal/` for `ExtractPluginsFromTree`, `JudgeDeclaration`, `declarationFromStdout` and `stage1Checks` confirmed the readers below. Positive control: the search finds the known Go reader `registrationFromRPC` (`startup.go`) and the Python writer embedded in `test/plugin/filter-wire-python-plugin.ci`. No shell, Rust or JavaScript writer exists in the repository.
+
+| Wire | Role (writer / reader) | Carrier (file + producer/consumer symbol or script entry) | Source evidence | Migration or preservation disposition |
+|------|------------------------|-----------------------------------------------------------|-----------------|----------------------------------------|
+| Stage 1 declaration (JSON) | writer | `pkg/plugin/sdk`, `sdk.Registration` (alias of `rpc.DeclareRegistrationInput`) | `pkg/plugin/rpc/types.go` holds `failure-policy` beside the new fields | Change: two optional fields, `mandatory` (`yes` or `no`) and `essential-service` (a short name). Absent reads as `yes` and not essential |
+| Stage 1 declaration (JSON) | writer | Compiled-in plugins run external (`ze plugin <name>`), their `sdk.Registration` | `internal/plugins/exabgp/main_sdk.go` sets `FailurePolicy` the same way | Preserve in this child: every plugin of the tree keeps the default, so none writes `mandatory`; `./le plugin declarations check` gains the comparison of both fields. The essential-service values are written by child 3 |
+| Stage 1 declaration (JSON) | writer | Python plugin embedded in `test/plugin/filter-wire-python-plugin.ci` | found by the `declare-registration` search | Preserve: writes neither field, read as `yes` |
+| Stage 1 declaration (JSON) | writer | Test fixtures, `internal/test/fixture` (`plugin_fixture_failure_policy.go`, `plugin_fixture_external_yang.go`) | found by the `FailurePolicy` search | Change: a fixture that needs a `no` default declares it; the others are preserved |
+| Stage 1 declaration (JSON) | writer | A third-party plugin outside the repository | `ai/doors/plugin-infra.md`, "Who depends on it from outside" | Preserve: both fields optional; documented in `docs/plugin-development/protocol.md` |
+| Stage 1 declaration (JSON) | reader | `registrationFromRPC` (`startup.go`), `readEarlyDeclaration` (`early_stage1.go`) | found by the `DeclareRegistrationInput` search | Change: carry both fields into the process's registration |
+| Stage 1 declaration (JSON) | reader | Query mode, `declarationFromStdout` (`plugin/declarations.go`), and the judge `plugin.JudgeDeclaration` dispatches to (`stage1Checks`) | same search | Preserve the query-mode reader: it decodes into `rpc.DeclareRegistrationInput`, so the fields arrive with the type. Change the check table: an unknown `mandatory` word is refused at Stage 1 and by the conformance command |
+| Config file | writer | The operator, the editor's `set`, the configs in the repository | no config in the repository holds a `plugin` section since 34f8c2b490 | Change: new optional section; no config needs converting, because absent means the registered defaults |
+| Config file | writer | `ze exabgp migrate` | writes `bus` endpoints only (`ai/doors/system-plugins.md`) | Preserve: writes no entry, so a migrated config keeps every default |
+| Config file | reader | The plugin server at boot and reload, and the block's registered validator at commit and in `ze config validate` | `config.ExtractPluginsFromTree` is called from `autoload_reasons.go` for the sibling `bus` section | Change: both read the new section |
+
+### Integration Points
+- `runPluginPhaseWithin` and `runPluginStartup` - the one place the value is asked.
+- `registry.Registration` and `rpc.DeclareRegistrationInput` - the two declarations.
+- `config.RegisterScopedTreeValidator` - the validation of the section.
+
+### Architectural Verification
+| Check | Holds? | Evidence |
+|-------|--------|----------|
+| No bypassed layers (data flows through the intended path) | Yes | The value is read from the candidate tree by the server, as the endpoints are |
+| No unintended coupling (components stay isolated) | Yes | Config learns the section's rules through a registered validator; it imports no plugin and names no section |
+| No duplicated functionality (extends existing, does not recreate) | Yes | Existing Mechanisms: three deciders deleted, the leave-out and refusal machinery reused |
+| Zero-copy preserved where applicable (refs, not copies) | Yes | No hot path is touched |
+| Registration over hardcoding, outbound | Yes | Each plugin declares its default in its own registration |
+| Registration over hardcoding, inbound | Yes | Searched for lists that would learn a plugin name: the YANG module (none: free-form container), the validator and completion (derive from the registry and the written endpoints) |
+
+## Risks & Assumptions
+
+### Assumptions
+| ID | Assumption | Basis (file/doc/user statement) | If wrong | Validated by | Status |
+|----|-----------|--------------------------------|----------|--------------|--------|
+| A-1 | The values are spelled `yes` and `no`, not `true` and `false` | The ruling's words, as recorded and shown to Thomas, and the boot bullet of `ai/META-DECISIONS.md` | One enumeration changes | Thomas approving the presentation, which shows the spelling | unvalidated |
+| A-2 | A reload goes on without a `no` plugin that fails | Requirement 9 of the ruling (a `no` plugin that fails at start is left out), applied to the start a reload performs; the reload refusal of requirement 8 covers only `yes` | AC-7 flips to "refused" and the core-design departure shrinks | Answered: the former choice C-2 (Key Design Decisions) | confirmed |
+| A-3 | `ze:allow-unknown-fields` values can be validated and completed on the offline walk, from a validator the plugin server registers | The extension's description; `environment > log` uses it; `config.RegisterScopedTreeValidator` | The section needs another YANG shape giving the same grammar, or a seam in `internal/component/config`, which then joins Subsystems changed and the Design documents are derived again | A unit test of `ze config validate` refusing an unknown name, written first | unvalidated |
+| A-4 | An external plugin's declaration is always held before the value is needed | `ai/doors/plugin-infra.md`: declared external plugins run before the full parse | A plugin that never declared reads as `yes` (AC-8), which is the safe side | `TestMandatoryDefaultOfUndeclaredPluginIsYes` | unvalidated |
+| A-5 | No test other than those in the TDD plan relies on a family-phase failure leaving ze running | The comment "A failed family phase records no startup failure: ze runs on" | More tests need converting, each through the test judge | The scoped functional run of `test/plugin` after the change | unvalidated |
+
+### Risks
+| ID | Risk | Early signal | Mitigation / fallback |
+|----|------|--------------|----------------------|
+| R-1 | A plugin every BGP config pulls in (connected, interface on Linux) fails at boot and now stops ze, where the 2026-11-28 ruling started it | `test/plugin/optional-dependency-boot-failure.ci` goes red | Intended by requirements 7 and 8 (the former choice C-1, answered): the operator writes `connected no;` to get the earlier outcome, and the boot refusal prints that line |
+| R-2 | A `yes` and a `no` plugin of one tier: the `no` one's failure reaches the `yes` one's barrier | A `yes` plugin fails with a barrier abort it did not cause | The `no` plugins handshake under a coordinator of their own, as the optional-only ones do today |
+| R-3 | A `no` plugin left out is a hard dependency of a `yes` plugin | The boot refusal names only the dependent | AC-5: the message names both and gives both fixes |
+| R-4 | A written entry names a plugin the build lacks (a gated feature compiled out) | Commit refused on a config that loaded on another build | The refusal names the build tag, as `ResolveDependencies` does for a missing dependency |
+| R-5 | The section's validator is registered and never run on the offline walk (config door trap) | `ze config validate` accepts `plugin { mandatory { nosuch no; } }` | The validation test runs through `ze config validate` and through boot (`config-validate-agrees-with-boot`) |
+| R-6 | Two endpoints run one compiled plugin; one entry covers both | An operator expects per-endpoint control | The key is the plugin, stated in the guide; per-endpoint control is not in the ruling |
+| R-7 | Tests that set `FatalOnConfigError` or rely on `FailureFatal` at start (15 test files) lose their subject | Compile errors and reds in `internal/component/plugin/server` | Each is converted to the value in the same phase that deletes the mechanism; an expectation change goes to `ze-test-judge` |
+| R-8 | A reload that changes an entry from `yes` to `no` for a plugin that is down | The plugin stays unreported | The reload applies the candidate's values before it starts anything, and the stop record is kept |
+| R-9 | At daemon start a block whose scoped validator fails is dropped from the in-memory tree (`LoadConfigForStart`), so a `plugin` section with one bad entry loses every `no` the operator wrote | A boot refused for a plugin the file sets to `no` | The safe side: every plugin then reads as its default `yes`. The boot refusal and `ze doctor` name the dropped section and the bad entry, and AC-2 refuses that entry at commit and in `ze config validate`, so only a hand-edited file reaches the start with it |
+
+## Blast Radius
+
+| Question | Answer |
+|----------|--------|
+| What breaks if this is wrong? | A router that does not start (a value read as `yes` that should be `no`), or one that starts without its firewall (the reverse). Both are boot-time and visible in the first log lines |
+| How is it reverted? | A revert of the implementation commits; no stored state changes format except the last-stop entry gaining a plugin name where it had none |
+| Who else touches this path? | The plugin server's startup and reload, the seven registrations that lose `FatalOnConfigError`, the Stage 1 declaration of every external plugin |
+
+## Wiring Test (MANDATORY -- NOT deferrable)
+
+| Entry Point | → | Feature Code | Test |
+|-------------|---|--------------|------|
+| `plugin { mandatory { bgp-bmp no; } }` and a `bgp-bmp` that refuses Stage 2 | → | the value resolution and the leave-out path of `runPluginPhaseWithin` | `test/plugin/bmp-locrib-external-refuses.ci` |
+| The same config without the section | → | the boot refusal and the last-stop record | `test/plugin/mandatory-plugin-fails-boot-refused.ci` |
+| `plugin { mandatory { nosuch no; } }` committed | → | the block's registered validator | `test/plugin/mandatory-unknown-name-refused.ci` |
+| A reload starting a `yes` plugin that fails | → | the reload refusal | `test/reload/mandatory-plugin-fails-reload-refused.ci` |
+
+## Acceptance Criteria
+
+The ids are those of the design of commit 7114ff7df0, kept so a citation of
+one still finds it. AC-1 is child 2's; AC-10 and AC-11 are child 3's. AC-15
+is the clause of the former AC-11 that states the registration default.
+
+| AC ID | Input / Condition | Expected Behavior | Permitted Survivors and Why |
+|-------|-------------------|-------------------|-----------------------------|
+| AC-2 | The operator writes `<name> no;` or `<name> yes;` for a registered plugin, the firewall included, or for an endpoint the config writes | The commit is accepted and `show config` prints the entry as written | An entry whose name is no registered plugin and no written endpoint, or whose value is not `yes` or `no`, is refused at commit and by `ze config validate` with the name, the reason and the command that lists the valid names: a line that loads to do nothing is never accepted |
+| AC-3 | At boot, a plugin whose value is `yes` fails any step of its start (declaration, config refusal, config delivery, ready work), in the config-path, explicit or family phase | ze exits 1 before `Ze running.`. Standard error names the plugin, the stage, the plugin's cause, that the plugin is mandatory, and both fixes: correct the cause, or write `<name> no;` under `plugin { mandatory { } }`. The next `ze doctor`, with no daemon, reports `doctor-plugin-fatal-stop` naming the same plugin and fixes | A plugin whose value is `no` (AC-4): the operator declared ze may start without it |
+| AC-4 | At boot, a plugin whose value is `no` fails any step of its start | ze reaches `Ze running.` with every other plugin running. One warning line under `doctor-plugin-stopped` says ze started without the plugin, with the stage, the cause, that its value is `no`, and the fix `ze request plugin restart <name>`. `ze show doctor` reports the same row. After the cause is corrected and that command run, the plugin runs and the row is gone | None: every `no` plugin that fails is left out and reported |
+| AC-5 | A `no` plugin is left out, and another plugin hard-depends on it | A dependent whose value is `no` is left out too, reported with the dependency it lacks. A dependent whose value is `yes` refuses the boot as in AC-3, and the error names both plugins and the fix for each | A plugin that reaches the left-out one only through an optional dependency runs on: its registration says it can |
+| AC-6 | A reload starts a plugin whose value is `yes`, and it fails | The reload is refused, the running config and every running plugin are kept, and the answer names the plugin, the stage, the cause and both fixes. ze keeps running, also when the plugin declares the `fatal` failure policy | A reload refused for any other reason is unchanged |
+| AC-7 | A reload starts a plugin whose value is `no`, and it fails | The reload is accepted without it, and the plugin is reported as in AC-4 | A reload whose candidate changes the plugin's value to `yes` judges it as `yes` (AC-6): the candidate's values apply to the reload that carries them |
+| AC-8 | A plugin that fails at start before it declared anything (a missing external binary, a refused Stage 1) | Its value is the written entry, else `yes`: ze does not start, as in AC-3 | An operator who wrote `no` for that endpoint gets AC-4 |
+| AC-9 | An external plugin whose Stage 1 declaration states `mandatory no` and an essential service | With nothing written its value is `no`, so a failure at start leaves it out as in AC-4, and its registration in the daemon holds the essential service it declared, which child 2 (its AC-1) and child 3 (its AC-10) read. A declaration that states neither reads as `yes` and not essential | A `mandatory` word other than `yes` or `no` is refused at Stage 1 and by `ze show plugin conformance run`: an unknown answer is never read as a default |
+| AC-12 | A plugin that declares the `fatal` failure policy, or one that used to set `FatalOnConfigError`, with value `no`, fails at boot | ze starts without it, as in AC-4: the value is the only decider of a start failure. With value `yes` it refuses the boot as in AC-3, with the same message as any other plugin | The respawn disagreement still stops ze: the config asks for what the plugin forbids, which no value changes |
+| AC-13 | A running plugin's process ends | ze does what the plugin's declared failure policy says (`restart`, `ignore`, `fatal`), whatever its `mandatory` value | None: the value is not read once a plugin has started |
+| AC-14 | The pages that state the old rules | Each states the new one: `docs/guide/plugins.md` "When a Plugin Fails", `docs/guide/configuration.md`, `docs/architecture/config/syntax.md`, `docs/architecture/api/process-protocol.md` ("Tier-Ordered Startup" and the decision row), `docs/architecture/core-design.md` (the 2026-11-26 row), `docs/plugin-development/protocol.md` (Stage 1 fields), `ai/doors/plugin-infra.md` (the trap), and a dated note on `plan/learned/DESIGN-HISTORY.md` row "ANY plugin failure aborts the whole startup tier" | The three ruling records under `plan/records/` are history and are not rewritten |
+| AC-15 | Every plugin registered in the tree, in each build flavor | Its registration declares the default `yes`, and its `sdk.Registration` when run external states the same default; `./le plugin declarations check` refuses a plugin whose two declarations disagree | A plugin added later may declare `no` (the ruling: "a plugin could say no"); the test names the registrations that do, and today that list is empty |
+
+## End-to-End User Stories
+
+| # | User does | Path through system | Test proving it works |
+|---|-----------|--------------------|-----------------------|
+| 1 | Starts ze with a mandatory plugin that cannot start | config load → value resolution → phase failure → startup error → exit 1 → last-stop record → `ze doctor` | `mandatory-plugin-fails-boot-refused.ci` |
+| 2 | Declares that plugin optional and starts again | written entry → leave-out path → stop record → `ze show doctor` → `ze request plugin restart` | `bmp-locrib-external-refuses.ci`, `mandatory-no-plugin-restart-clears.ci` |
+| 5 | Reloads a config that starts a failing plugin | reload → started plugin fails → refused (`yes`) or accepted without it (`no`) | `mandatory-plugin-fails-reload-refused.ci`, `mandatory-no-plugin-fails-reload-accepted.ci` |
+
+Stories 3 and 4 of the parent design are child 2's and child 3's.
+
+## 🧪 TDD Test Plan
+
+### Unit Tests
+| Test | Validates | Status |
+|------|-----------|--------|
+| `TestMandatoryValueWrittenBeatsDeclared` | AC-2, AC-9: written entry, then declaration, then `yes` | |
+| `TestMandatoryDefaultOfUndeclaredPluginIsYes` | AC-8 | |
+| `TestMandatoryYesFailsEveryBootPhase` | AC-3: config-path, explicit and family phase each record the startup failure | |
+| `TestMandatoryNoIsLeftOutInEveryBootPhase` | AC-4 | |
+| `TestMandatoryNoSiblingFailureDoesNotAbortYesBarrier` | R-2 | |
+| `TestMandatoryHardDependentFollowsItsOwnValue` | AC-5 | |
+| `TestMandatoryYesReloadRefusedDaemonKeepsRunning` | AC-6, the `fatal` policy included | |
+| `TestMandatoryNoReloadAcceptedWithoutPlugin` | AC-7 | |
+| `TestMandatoryIgnoresFailurePolicyAtStart` | AC-12 | |
+| `TestRuntimeExitFollowsFailurePolicyWhateverTheValue` | AC-13 | |
+| `TestStage1RefusesUnknownMandatoryWord` | AC-9 | |
+| `TestValidateRefusesUnknownMandatoryName`, `TestValidateRefusesMandatoryValue` | AC-2, through `ze config validate` | |
+| `TestLastStopBootRefusedNamesPlugin` | AC-3 | |
+| `TestEveryRegistrationDefaultsToMandatory` | AC-15, over the composition root | |
+
+### Tests whose expectation the ruling changes
+
+Each change is an expectation change and goes to `ze-test-judge` at implementation, before it lands; none is weakened to fit. The fixtures under `internal/test/plugins/optionalboot` and `internal/test/fixture` that declare the deleted mechanisms are converted with the tests that use them.
+
+| Test | What it asserts today | What it asserts after |
+|------|-----------------------|-----------------------|
+| `test/plugin/bmp-locrib-external-refuses.ci` | With no `plugin` section, ze stays up after `bgp-bmp` refuses, citing the absent `FatalOnConfigError` | Keeps every assertion, with `bgp-bmp no;` written in its config: the operator's choice is now what keeps ze up. It gains the "ze started without" line and the `doctor-plugin-stopped` row |
+| `test/plugin/optional-dependency-boot-failure.ci` | A plugin only an optional edge loads is left out with nothing written | With the entry written `no` it is left out, as today; without it ze does not start (requirements 7 and 8, the former choice C-1) |
+| `test/plugin/optional-dependency-boot-failure-written-block.ci` | A written block stays required | Unchanged in outcome; its citation moves to the ruling of 2026-11-29 |
+| `TestConfigRefusalIsNotFatalWithoutTheFlag` and the tests of `startup_config_refusal_test.go` | The flag decides | The value decides (`TestMandatoryIgnoresFailurePolicyAtStart` replaces them) |
+| `reload_refused_untouched_test.go`, `startup_removal_fatal_test.go`, `startup_tier_failed_test.go`, `startup_optional_test.go` | `FailureFatal` and the optional-only split at start | The value at start; the runtime cases stay |
+| `test/plugin/failure-policy-fatal.ci`, `test/plugin/doctor-plugin-fatal-stop.ci` | A `fatal` plugin stops ze | Read at implementation: a start-time case moves to the value, a runtime case stays |
+
+### Boundary Tests (numeric inputs)
+| Field | Range | Last Valid | Invalid Below | Invalid Above |
+|-------|-------|------------|---------------|---------------|
+| none | N-A: the feature takes no numeric input | N-A | N-A | N-A |
+
+### Functional Tests
+| Test | Location | End-User Scenario | Status |
+|------|----------|-------------------|--------|
+| `mandatory-plugin-fails-boot-refused` | `test/plugin/` | The BMP config without the section: ze exits 1 with the cause and both fixes, and `ze doctor` names the plugin afterwards. New; judged by `ze-test-judge` at implementation beside the change to `bmp-locrib-external-refuses` | |
+| `bmp-locrib-external-refuses` | `test/plugin/` | The same config with `bgp-bmp no;`: ze runs, doctor reports the plugin | |
+| `mandatory-no-plugin-restart-clears` | `test/plugin/` | The cause corrected, `ze request plugin restart` brings the plugin up and clears the row | |
+| `mandatory-family-phase-fails-boot-refused` | `test/plugin/` | A family auto-loaded plugin that fails stops the boot | |
+| `mandatory-unknown-name-refused` | `test/plugin/` | A commit naming no plugin is refused with the fix | |
+| `mandatory-plugin-fails-reload-refused` | `test/reload/` | A reload starting a failing `yes` plugin is refused and ze keeps serving | |
+| `mandatory-no-plugin-fails-reload-accepted` | `test/reload/` | A reload starting a failing `no` plugin is accepted without it | |
+| `mandatory-external-declares-no` | `test/plugin/` | An external plugin declaring `no` is left out when it fails, with nothing written | |
+
+## Subsystems changed
+- `internal/component/plugin/registry` - the registration declares its default and its essential service; `FatalOnConfigError` and its lookup are deleted.
+- `internal/component/plugin/server` - one value per process decides a start failure at boot and on reload; the fatal startup arm and the optional-only split are deleted; the written entries are read from the candidate tree; the block's validator; the Stage 1 readers and the check-table entry; the last-stop entry names the plugin.
+- `internal/component/plugin/process` - the stop record's detail carries the stage and the value.
+- `internal/component/plugin/doctor` - the local fatal-stop row names the plugin and the config line.
+- `internal/component/plugin/yang` - the `plugin { mandatory }` container.
+- `internal/component/plugin/all` - the test that every registration of the composition root declares the default `yes`.
+- `internal/core/diagnostic` - `doctor-plugin-startup-phase-failed` is deleted.
+- `pkg/plugin/rpc` - the two Stage 1 fields.
+- `pkg/plugin/sdk` - the two Stage 1 fields as the SDK exposes them.
+- `internal/component/bgp/plugin` - its `FatalOnConfigError` setting removed.
+- `internal/component/bgp/plugins/filter_modify` - its `FatalOnConfigError` setting removed.
+- `internal/component/bgp/plugins/gr` - its `FatalOnConfigError` setting removed.
+- `internal/component/bgp/plugins/llnh` - its `FatalOnConfigError` setting removed.
+- `internal/component/bgp/plugins/rpki` - its `FatalOnConfigError` setting removed.
+- `internal/component/bgp/plugins/rs` - its `FatalOnConfigError` setting removed.
+- `internal/test/plugins/optionalboot` - the test plugin declares its default instead of the deleted flag.
+- `internal/test/fixture` - the fixtures that declare the deleted mechanisms, and one that declares `no`.
+- `internal/le/plugin/declarations` - the comparison of the default and the essential service of a plugin's two declarations.
+
+### Integration Checklist
+| Integration Point | Applies? | File / reason |
+|-------------------|----------|---------------|
+| YANG schema (new RPCs/config) | Yes | `internal/component/plugin/yang/`, container `plugin > mandatory` |
+| YANG validation constraints | Yes | Values `yes` and `no` only |
+| YANG custom validators | Yes | Names: a registered plugin or a written endpoint, with completion from the same two sources, registered by the plugin server |
+| CLI commands/flags | No | No command is added |
+| CLI grammar (keyword before value) | N-A | No command is added |
+| Editor autocomplete | Yes | Plugin names and the two values |
+| Functional test for new RPC/API | Yes | The Functional Tests table |
+| Pipe completeness | N-A | No command answer changes shape in this child; the implied list is child 2's |
+| Env var registration | No | The section is not under `environment` |
+| Doctor check for runtime dependencies | N-A | No file, socket, port or kernel dependency is added |
+| Doctor code per problem class | Yes | A `yes` plugin refusing the boot: `doctor-plugin-fatal-stop`, local phase, from the last-stop record. A `no` plugin left out: `doctor-plugin-stopped`, runtime, from the stop record. The essential-service warning is child 3's |
+| Prometheus counters/metrics | No | The existing stopped-plugin gauge covers a left-out plugin |
+| BGP family surface | N-A | No family, capability or attribute |
+
+### Documentation Update Checklist (BLOCKING)
+| # | Question | Applies? | File to update |
+|---|----------|----------|---------------|
+| 1 | New user-facing feature, or a feature's scope changed? | Yes | The plugin-infrastructure feature page under `features/` |
+| 2 | Config syntax changed? | Yes | `docs/guide/configuration.md`, `docs/architecture/config/syntax.md` |
+| 3 | CLI command added/changed? | No | none |
+| 4 | API/RPC added/changed? | No | none |
+| 5 | Plugin added/changed? | Yes | `docs/guide/plugins.md`, "When a Plugin Fails" |
+| 6 | Has a user guide page? | Yes | `docs/guide/plugins.md` |
+| 7 | Wire format changed? | No | The Stage 1 fields are row 8 |
+| 8 | Plugin SDK/protocol changed? | Yes | `docs/architecture/api/process-protocol.md`, `docs/plugin-development/protocol.md`, `ai/rules/plugins.md` |
+| 9 | RFC behavior implemented? | No | none |
+| 10 | Test infrastructure changed? | No | none |
+| 11 | Affects daemon comparison? | No | none |
+| 12 | Internal architecture changed? | Yes | `docs/architecture/core-design.md` (the 2026-11-26 decision row), `docs/architecture/plugin/plugin-system.md`, `docs/architecture/doctor-and-health-checks.md` |
+| 13 | Route metadata keys? | No | none |
+| 14 | Prometheus counters? | No | none |
+| 15 | Registered plugin, command, capability or inventory changed? | Yes | The doctor code inventory: one code deleted |
+| 16 | Changed source files referenced by doc source anchors? | Yes | Derived at implementation by `./le spec citation anchors` |
+| 17 | Existing docs show examples for this area? | Yes | `docs/guide/plugins.md` failure tables; `ai/doors/plugin-infra.md` trap |
+
+## Design presentation
+
+### What changes
+
+One line of configuration per plugin decides whether its failure at start
+holds the boot: `plugin { mandatory { <plugin-name> yes|no; } }`. Every plugin
+registers its own entry with the default it declares, and every plugin Ze has
+declares `yes`, so with nothing written a plugin that fails at start stops ze
+from starting in service and, on a reload, refuses the reload. The operator
+writes `no` to let ze start without a plugin; that plugin is then left out when
+it fails, and the log and `ze doctor` report it with its cause and the command
+that restarts it. `no` is accepted for any plugin.
+
+The value is the only decider of a failure at start. Three mechanisms that
+decided it are deleted: the `FatalOnConfigError` registration flag, the
+startup half of the `fatal` failure policy, and the 2026-11-28 rule that left
+out a plugin only an optional dependency loads. What a plugin does when it
+crashes while running stays with its declared failure policy.
+
+### Before and after
+
+The examples keep the numbers of the design of commit 7114ff7df0; 1 and 2 are
+child 2's and 8 is child 3's.
+
+3. **What the operator writes** to let ze start without BMP: `plugin { mandatory { bgp-bmp no; } }`. `show config` then prints that line.
+
+4. **A mandatory plugin fails at boot** (the `bgp-bmp` endpoint of `bmp-locrib-external-refuses.ci`, nothing written). Before: the outcome depended on the phase and the flags. After: ze exits 1 and prints: `error: ze did not start: plugin bgp-bmp failed to start at stage 2 (configure): bgp-bmp Loc-RIB monitoring cannot run: event bus is unavailable. bgp-bmp is mandatory, so ze does not start without it. Correct the failure, or let ze start without bgp-bmp by writing: plugin { mandatory { bgp-bmp no; } }`. `ze doctor` run afterwards reports `doctor-plugin-fatal-stop` with the same plugin, cause and fixes.
+
+5. **An optional plugin fails at boot** (the same config with `bgp-bmp no;`). After: `Ze running.` is reached, and the log holds: `ze started without plugin bgp-bmp, which failed to start at stage 2 (configure): <cause>. Its value under plugin > mandatory is no, so ze runs without it. Correct the failure, then run: ze request plugin restart bgp-bmp`. `ze show doctor` reports `doctor-plugin-stopped` for `bgp-bmp` with the same cause and command.
+
+6. **A family auto-loaded plugin fails at boot.** Before: ze ran on without it. After: it is judged like any plugin, so with its default `yes` ze does not start.
+
+7. **A reload starts a plugin that fails.** Value `yes`, before and after: the reload is refused and ze keeps its running config; after, the answer adds `<name> is mandatory` and the `no` line as the second fix, and a plugin declaring `fatal` no longer stops the daemon here. Value `no`, after: the reload is accepted without the plugin, reported as in example 5.
+
+9. **`nosuch no;` is committed.** After: refused: `plugin > mandatory names nosuch, which is no plugin of this ze and no endpoint this configuration writes. Run: ze show plugin list`.
+
+10. **A plugin only an optional dependency loads fails at boot** (connected under a BGP config). Before (2026-11-28): left out with nothing written. After: its default is `yes`, so ze does not start; with `connected no;` written it is left out as before.
+
+### Alternatives set aside
+
+| Alternative | Why set aside |
+|-------------|---------------|
+| Keep `FatalOnConfigError` and the `fatal` startup arm, and let the value override them | Two deciders for one question: a plugin set to `no` that declares `fatal` would still stop ze. The ruling says only the operator makes a plugin optional, and no-layering forbids keeping both |
+| Each plugin's YANG module augments one leaf under `plugin > mandatory` | A plugin with no config module would need one, an external plugin would need YANG for a single leaf, and the default would be declared twice (YANG and registration). The free-form container derives the names from the registry, the declaration that already exists |
+| Keep the 2026-11-28 optional-only split beside the value | A second rule for which plugins may be left out, read from the dependency graph instead of the config. The ruling replaces it with the explicit value ("much simpler explicit") |
+| Report a left-out plugin under `doctor-plugin-startup-phase-failed` | The stop record already reports it under `doctor-plugin-stopped`, with the restart command and the health row; a second code for the same fault is two rows for one fault |
+| A list `plugin { optional [ a b ]; }` | Not the form ruled, and it cannot show a default a plugin declares as `no` |
+| The config loader reads and validates the section | Config code would name a plugin section and learn the plugin set. The plugin server already reads the tree for the endpoints and config already offers a registered tree validator |
+
+### Documents departed from
+
+- `docs/architecture/api/process-protocol.md`, Design decisions, the row of 2026-11-28. After this work the row reads: at start, a plugin whose value under `plugin > mandatory` is `yes` stops ze when it fails and refuses a reload; one whose value is `no` is left out and reported under `doctor-plugin-stopped`; the value is the registration's default unless the operator wrote one. Source: the ruling of 2026-11-29. "Tier-Ordered Startup" is rewritten to match.
+- `docs/architecture/core-design.md`, Design decisions, the row of 2026-11-26 ("Ze always starts"). After this work it is narrowed, not removed: a service left down while its plugin starts is still never a reason to stop ze, and a reload whose config cannot be served is still refused; a plugin that fails its start follows its `mandatory` value, which can stop the start (`yes`) or let a reload go on without it (`no`).
+- `ai/doors/plugin-infra.md`, Traps, "One plugin failure stops the startup tier, by owner ruling". After this work: a `yes` plugin's failure stops the start; a `no` plugin handshakes apart and is left out; the sentence "Do not widen it to a plugin the config names" is removed.
+- `plan/learned/DESIGN-HISTORY.md`, row 996, "ANY plugin failure aborts the whole startup tier, and that is CORRECT". A dated note is appended: since 2026-11-29 the rule holds for a plugin whose value is `yes`, and the 2026-11-28 exception is replaced by the value.
+
+### Choices for Thomas
+
+C-1 and C-2 of the design of commit 7114ff7df0 are answered by the ruling and
+recorded under Key Design Decisions. C-4 is answered in child 2, and C-6 is
+child 3's.
+
+| # | Choice | Options | Decision |
+|---|--------|---------|----------|
+| C-3 | A plugin that declares the `fatal` failure policy and is set to `no` crashes while it runs. Example: the operator of a route server writes `bgp-adj-rib-in no;` (the one plugin of the tree that declares `fatal`); it starts, and an hour later its process ends | (a) recommended: unchanged, its declared policy stops ze, because the ruling speaks of a failure at start and the plugin still answers for its own crash; (b) `no` also covers the crash, so ze keeps running without `bgp-adj-rib-in` and reports it under `doctor-plugin-stopped` | |
+| C-5 | The cases of the ruling of 2026-11-26, where the plugin starts and what it serves cannot be served. Example: `web` names a certificate that does not exist; one looking-glass `server` entry has no certificate to present; a feature that programs only the Linux kernel is configured on a VPP data plane | (a) recommended: unchanged, the service, the entry or the feature stays down, ze starts and `ze doctor` reports it with its fix, whatever the plugin's `mandatory` value: its plugin did start, so the value is not asked, and the operator needs the box up to correct a certificate; (b) they follow the value of their plugin, so with the default `yes` a web certificate that does not resolve stops ze from starting | |
+
+## Implementation Steps
+
+1. **Phase: Wiring (MANDATORY FIRST)** -- the section parses, the value reaches the plugin server, and the two declarations exist with every plugin declaring `yes`.
+   - Tests: `TestMandatoryValueWrittenBeatsDeclared`, `TestValidateRefusesUnknownMandatoryName`, `TestValidateRefusesMandatoryValue`, `TestStage1RefusesUnknownMandatoryWord`, `TestEveryRegistrationDefaultsToMandatory`
+   - Verify: the value is resolved and nothing reads it yet.
+2. **Phase: Delete the three deciders** -- `FatalOnConfigError`, the fatal startup arm and the optional-only split are removed, with their tests converted through the test judge.
+   - Tests: the table "Tests whose expectation the ruling changes"
+   - Verify: the package compiles with no decider left; start failures are red until phase 3.
+3. **Phase: The value decides** -- boot phases and reload ask the value; the messages, the stop record and the last-stop entry carry the plugin, the stage, the cause and the fixes; `doctor-plugin-startup-phase-failed` is deleted.
+   - Tests: the `TestMandatory...` unit tests, `mandatory-plugin-fails-boot-refused`, `bmp-locrib-external-refuses`, the two reload tests
+   - Verify: AC-3 to AC-8, AC-12, AC-13.
+4. **Phase: Pages** -- every page of AC-14, each in the phase that makes it wrong; this phase checks none is left.
+
+### Critical Review Checklist
+| Check | What to verify for this spec |
+|-------|------------------------------|
+| Completeness | Every AC-N has an implementation at file:line |
+| One decider | No code path reads a failure policy, a registration flag or the dependency graph to decide a start failure |
+| No central list | No file outside a plugin's own package names that plugin to give it a default |
+| Both transports | A plugin run external declares the same default and service as compiled in; `./le plugin declarations check` compares them |
+| Refuse by default | An undeclared, unknown or unreadable value reads as `yes` |
+| Operator errors and doctor codes | Each of the two problem classes names its code, its cause and its fix on every route, with and without a daemon |
+| Siblings | Boot, reload and recovery ask the value through one function |
+
+### Deliverables Checklist
+| Deliverable | Verification method |
+|-------------|---------------------|
+| `FatalOnConfigError` is gone | a search of `internal/`, `pkg/` and `cmd/` for the name finds nothing |
+| The optional-only split is gone | a search for `optionalOnlyStartups` and `requiredClosure` finds nothing |
+| `doctor-plugin-startup-phase-failed` is gone | a search of the tree for the code finds only history under `plan/` |
+| The functional tests | the Functional Tests table, run by the main thread |
+
+### Security Review Checklist
+| Check | What to look for |
+|-------|-----------------|
+| Fail-open default | Any path on which an unreadable or absent value lets ze start without a plugin |
+| External declaration | An external program declaring `no` for itself lowers only its own entry, never another plugin's |
+| Authorization | Writing the section needs the same config-write right as any other section; no command changes a value outside a commit |
+| Error text | The plugin's cause is printed as evidence and never interpreted |
+
+### Failure Routing
+| Failure | Route To |
+|---------|----------|
+| Compilation error | Fix in the phase that introduced it |
+| Test fails for the wrong reason | Fix the test assertion or setup |
+| Test fails on behavior mismatch | Re-read the source in Current Behavior. If misunderstood → RESEARCH |
+| A converted test's new expectation is refused by the test judge | The refusal stands: fix the code |
+| 3 fix attempts failed | STOP. Report all 3 approaches. Ask the user |
+
+## Design Insights
+
+- The skeleton's two defects were closed in passing by the 2026-11-28 work, and what stayed open was the absence of one rule. A spec left as a skeleton is re-traced at the producer before it is designed.
+- Naming `internal/component/plugin` and `internal/component/config` as subsystems derived 220 pages, most of them untouched. The design was split by ruling requirement on 2026-11-30, and this child names the packages it changes; it leaves `internal/component/config` alone by reading and validating the section from the plugin server.
+
+## Owned journal rows
+
+| Class file | Date | Surface (short) |
+|------------|------|-----------------|
+| `failed-start-reads-as-absent` | 2026-11-10 | A non-fatal plugin that fails startup is removed, so `show doctor` is clean |
+| `one-failure-skips-independent-startup-work` | 2026-11-10 | A failed explicit-plugin phase skips phases 3 to 5 and ze runs half-started |
+
+## Key Design Decisions
+
+| Decision | Alternatives Considered | Rationale |
+|----------|------------------------|-----------|
+| The value replaces `FatalOnConfigError`, the fatal startup arm and the optional-only split | Layer the value over them | One question, one decider; the ruling gives the operator the only override |
+| `rpc.FailureFatal` stays for a crash while running | Delete the policy value | The ruling covers the start; a crash is another question the plugin still answers (C-3) |
+| The key is the plugin (its registration), or the endpoint name of an external program | Key by endpoint name always | The ruling says each plugin registers its own name; an external program has no other name |
+| A free-form container validated against the registry | One YANG leaf per plugin | No second declaration of the plugin set |
+| Existing codes `doctor-plugin-stopped` and `doctor-plugin-fatal-stop` report the two outcomes | The unproduced `doctor-plugin-startup-phase-failed` | One fault, one row; both producers exist |
+| Answered, the former choice C-1: `connected` (and `interface`), loaded under a BGP config by an optional dependency, stops ze when it fails at boot, and the operator writes `connected no;` to start without it | `connected` declares `no` as its own default | Requirement 7 of the ruling: "Every plugin Ze has today declares `yes`" (his words: "all our current plugin are yes, but a plugin could say no"), and requirement 8 stops ze for a `yes` plugin. The 2026-11-28 outcome is reached by the line the boot refusal prints |
+| Answered, the former choice C-2: a reload that starts a `no` plugin which fails is accepted without it | Every reload stays refused when a plugin it starts fails | Requirement 9 of the ruling (a `no` plugin that fails at start is left out), applied to the start a reload performs; the reload refusal of requirement 8 covers only `yes` |
+
+## Known Limitations
+
+- The value does not decide what a crash of a running plugin does; choice C-3 can widen it.
+- One entry covers every endpoint that runs the same compiled plugin.
+
+## Checklist
+
+### Pre-Spec Verification (before the design is presented)
+- [ ] Metadata table present, with a valid Status, Depends, Phase and Updated
+- [ ] `ai/INDEX.md` keyword table checked
+- [ ] Template format followed: tables rather than prose, `[ ]` never `[x]`
+- [ ] No code snippets
+- [ ] Subsystems changed names the directories of the feature code and no file
+- [ ] Current Behavior and Data Flow sections completed
+- [ ] AC-N rows carry testable assertions
+- [ ] Every assumption has a Basis and a validation method; every failure mode is a risk row
+
+### Goal Gates (MUST pass)
+- [ ] Design judged by `ze-design-judge`, then approved by Thomas
+- [ ] AC-2 to AC-9 and AC-12 to AC-15 all demonstrated
+- [ ] Wiring Test table complete: every row a concrete test name, none deferred
+- [ ] The targeted tests pass, run in the main checkout by the main thread: `./le test unit pkg path ./internal/component/plugin/server/` and the same for each package changed under the Subsystems, then `./le test functional plugin` and `./le test functional reload` for the tests of the TDD plan
+- [ ] Every A-N confirmed or broken, none `unvalidated`
+
+### TDD
+- [ ] Tests written
+- [ ] Tests FAIL (paste output)
+- [ ] Tests PASS (paste output)
+- [ ] Functional `.ci` tests for end-to-end behavior
+
+### Closure
+- [ ] Append `plan/templates/TEMPLATE-CLOSURE.md` and complete every section in it
+- [ ] `/ze-review` gate clean
+- [ ] **Commit A:** code + tests + docs + edited spec
+- [ ] **Commit B:** `remove` of this spec's path
