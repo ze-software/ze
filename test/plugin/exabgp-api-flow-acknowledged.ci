@@ -1,0 +1,114 @@
+# When Ze acknowledges the seven historical 4.2 FlowSpec commands separately,
+# does the peer see EOR, A, B, withdrawal of A and reannouncement of A, then
+# no more UPDATEs for the original omission interval?
+# A unit test cannot join the helper's real command receipts to the independent
+# BGP socket or detect a duplicate after the final acknowledged announcement.
+# The historical input and release proof are in exabgp-compat/old-4.2/api-flow.ci.
+option=timeout:value=150s
+option=env:var=ze_test_bgp_port:value=$PORT
+
+# One sequence per observed frame prevents later reannouncements from filling
+# an earlier step. The attributes-only UPDATE from the historical recording
+# must stay absent. The interval uses the mock's full default, as in api-flow.
+tmpfs=flow.peer:terminator=EOF_PEER
+option=asn:1
+option=allowed:Ze sends no attributes-only UPDATE for an unadvertised withdrawal.
+option=allowed-wire:5 1 raw:FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF0025020000000E4001010040020040050400000064 => -
+1:raw:FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF:001E:02:00000007900F0003000185
+2:raw:FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF:004C:02:00000035800E1900018500001301200000000002200000000003810605910C384001010040020040050400000064C010088006000000000000
+3:raw:FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF:0045:02:0000002E800E1200018500000C0120FFFFFFFF0220FFFFFFFF4001010040020040050400000064C0100880060000477FFF00
+4:raw:FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF:0031:02:0000001A800F170001851301200000000002200000000003810605910C38
+5:raw:FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF:004C:02:00000035800E1900018500001301200000000002200000000003810605910C384001010040020040050400000064C010088006000000000000
+5:raw:FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF:0025:02:0000000E4001010040020040050400000064
+EOF_PEER
+
+tmpfs=flow.run:mode=755:terminator=EOF_SCRIPT
+#!/usr/bin/env python3
+import os
+import sys
+from pathlib import Path
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(Path(os.environ['ZE_REPO_ROOT']) / 'test/exabgp-compat/etc/run'))
+from exabgp_api import counters, send, wait_for_ack
+
+match_a = 'source 0.0.0.0/32; destination 0.0.0.0/32; destination-port =3128; protocol tcp;'
+match_b = 'source 255.255.255.255/32; destination 255.255.255.255/32;'
+withdraw_a = 'withdraw flow route { match { ' + match_a + ' } }'
+announce_a = 'announce flow route { match { ' + match_a + ' } then { rate-limit 0; } }'
+announce_b = 'announce flow route { match { ' + match_b + ' } then { rate-limit 65535; } }'
+commands = [withdraw_a, announce_a, announce_b, announce_a, announce_b, withdraw_a, announce_a]
+
+if not wait_for_ack(expected_count=0, timeout=30, announce=(('eor', 1),)):
+    raise SystemExit(f'missing initial end of RIB: {counters()}')
+for number, command in enumerate(commands, 1):
+    send(command)
+    if not wait_for_ack(expected_count=1, timeout=30):
+        raise SystemExit(f'missing receipt for command {number}: {command}; events: {counters()}')
+
+# Only the test that has received the wire verdict can release this read.
+# Its reply proves this helper saw all seven receipts and survived the quiet interval.
+root = Path(__file__).parent
+with (root / 'flow.checked').open() as checked:
+    if checked.readline() != 'wire complete\n':
+        raise SystemExit('the peer did not verify its complete window')
+(root / 'flow.receipts').write_text(f'{len(commands)} commands acknowledged\n')
+# Keep stdin open until the external observer finishes checking the session.
+for line in sys.stdin:
+    if 'shutdown' in line:
+        break
+EOF_SCRIPT
+
+tmpfs=flow.conf:terminator=EOF_CONF
+bus {
+    endpoint bgp-rib { internal bgp-rib; }
+    endpoint announce-routes {
+        external {
+            run "ze exabgp plugin --family ipv4/flow --encoder json ./flow.run";
+            respawn false;
+        }
+        receive {
+            from [ /bgp/group/default/peer/peer-1 ];
+            allow [ bgp:connected bgp:state bgp:update ];
+            message bgp:update { tag direction { value [ sent ]; } }
+        }
+        send { to [ /bgp/group/default/peer/peer-1 ]; }
+    }
+}
+bgp {
+    group default {
+        peer peer-1 {
+            connection {
+                local { ip 127.0.0.1; accept false; }
+                remote { ip 127.0.0.1; port $PORT; }
+            }
+            session {
+                router-id 1.2.3.4;
+                asn { local 1; remote 1; }
+                family { ipv4/flow { prefix { maximum 10000; } } }
+                capability { extended-message enable; }
+            }
+            filter { import { final accept; } export { final accept; } }
+            behavior { group-updates false; }
+        }
+    }
+}
+EOF_CONF
+
+# The named pipe reports the peer's own final result, including a late frame
+# or an early EOF. Main holds the daemon open until that result arrives.
+tmpfs=run-peer.sh:mode=755:terminator=EOF_RUN
+#!/bin/sh
+set -eu
+mkfifo peer.status flow.checked flow.receipts
+status=0
+le test interop-bgp exabgp-server --dut ze --port "$1" flow.peer || status=$?
+printf '%s\n' "$status" > peer.status
+exit "$status"
+EOF_RUN
+
+cmd=background:seq=1:exec=./run-peer.sh $PORT:ready=PORT
+cmd=background:seq=2:exec=ze start flow.conf:ready=Ze running.
+cmd=foreground:seq=3:exec=sh -c 'read -r status < peer.status && exit "$status"':exit=0
+cmd=foreground:seq=4:exec=sh -c 'echo "wire complete" > flow.checked && cat flow.receipts':exit=0
+expect=stdout:contains=7 commands acknowledged
