@@ -182,6 +182,14 @@ section and in the central `bus` section, or writing a per-message `to`/`from`
 for a message excluded by the same direction's allow-list, is refused at commit
 naming both lines.
 
+A plugin with bus scope receives its compiled projection at Stage 2. Before
+post-startup, the server checks the receipt from that same process and
+connection against the installed graph. If resolved targets or other rules
+changed, it sends the new projection and waits for the plugin to apply it.
+Further changes use the same per-connection delivery order. Peer startup and
+other plugins proceed independently.
+<!-- source: internal/component/plugin/server/participant_filter_delivery.go -- configureParticipantFilter, settleParticipantFilter -->
+
 Peer-output ownership can be declared separately from bus filters.
 `DisseminationDecl` names an event namespace, an opaque role and the source
 receive and destination receive/send sets one process needs. The bus itself

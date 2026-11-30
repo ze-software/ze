@@ -103,15 +103,15 @@ func (s *Server) sendPostStartupTo(proc *process.Process) {
 	if err := proc.RequirePeerDeclarations(); err != nil {
 		return
 	}
-	if !proc.BeginPostStartup() {
-		return
-	}
 	conn := proc.Conn()
-	if conn == nil {
-		s.recordPostStartupOutcome(proc, errPostStartupNoConn)
+	if !proc.BeginPostStartupOn(conn) {
 		return
 	}
-	proc.SetPostStartup(process.PostStartupPending, nil)
+	if conn == nil {
+		s.recordPostStartupOn(proc, conn, errPostStartupNoConn)
+		return
+	}
+	proc.SetPostStartupOn(conn, process.PostStartupPending, nil)
 	s.wg.Go(func() { s.deliverPostStartup(conn, proc) })
 }
 
@@ -125,7 +125,16 @@ var errPostStartupNoConn = errors.New("the plugin has no connection to send the 
 func (s *Server) deliverPostStartup(conn *plugipc.PluginConn, proc *process.Process) {
 	ctx, cancel := context.WithTimeout(s.ctx, postStartupTimeout)
 	defer cancel()
-	s.recordPostStartupOutcome(proc, conn.SendPostStartup(ctx))
+	err := s.admitParticipantFilter(ctx, proc, conn)
+	if err == nil {
+		// A handler can await a later live filter. Its execution must never
+		// hold the scope delivery slot that the live callback needs.
+		err = conn.SendPostStartup(ctx)
+	}
+	if err == nil {
+		err = s.currentFilterConnection(ctx, proc, conn)
+	}
+	s.recordPostStartupOn(proc, conn, err)
 }
 
 // recordPostStartupOutcome records whether a plugin received its post-startup
@@ -137,8 +146,12 @@ func (s *Server) deliverPostStartup(conn *plugipc.PluginConn, proc *process.Proc
 // connection is the expected race, and the line stays at Debug with nothing
 // recorded.
 func (s *Server) recordPostStartupOutcome(proc *process.Process, err error) {
+	s.recordPostStartupOn(proc, proc.Conn(), err)
+}
+
+func (s *Server) recordPostStartupOn(proc *process.Process, conn *plugipc.PluginConn, err error) {
 	if err == nil {
-		proc.SetPostStartup(process.PostStartupDelivered, nil)
+		proc.SetPostStartupOn(conn, process.PostStartupDelivered, nil)
 		return
 	}
 	if s.ctx.Err() != nil {
@@ -146,7 +159,9 @@ func (s *Server) recordPostStartupOutcome(proc *process.Process, err error) {
 			"plugin", proc.Name(), "error", err)
 		return
 	}
-	proc.SetPostStartup(process.PostStartupUndelivered, err)
+	if !proc.SetPostStartupOn(conn, process.PostStartupUndelivered, err) {
+		return
+	}
 	logger().Warn("plugin did not receive its post-startup callback, so work it starts after "+
 		"startup is not running; check it is running with `ze show plugin list` and read its log",
 		"plugin", proc.Name(), "error", err, "code", CodeDoctorPluginPostStartupUndelivered)

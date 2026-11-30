@@ -11,6 +11,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/config"
 	plugin "github.com/ze-software/ze/internal/component/plugin"
+	plugipc "github.com/ze-software/ze/internal/component/plugin/ipc"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
@@ -123,6 +124,7 @@ func (s *Server) runPluginRecoveryPhase(ctx context.Context, plugins []plugin.Pl
 // never belonged to the committed configuration.
 // stopped, recovering and recoveryErr are protected by Server.removalMu.
 type pluginRemoval struct {
+	conn        *plugipc.PluginConn // Owner of the original Bye, including its recovery Configure.
 	done        chan struct{}
 	err         error
 	scope       *reloadAcceptance
@@ -132,6 +134,17 @@ type pluginRemoval struct {
 	stopped     bool
 	recovering  bool
 	recoveryErr error
+	// configure belongs to the removal under transaction exclusion. An expired
+	// caller can leave that same physical Configure outstanding for a retry.
+	configure *removalConfigure
+}
+
+// Closing done publishes the physical callback outcome and the release of its
+// Configure authority. Only the transaction owner consumes the result.
+type removalConfigure struct {
+	done      chan struct{}
+	err       error
+	calledRPC bool
 }
 
 // currentRemovalScope returns the reload acceptance scope currently active
@@ -293,7 +306,7 @@ func (s *Server) notifyPluginRemoval(proc *process.Process, provisional bool) er
 			}
 			return fmt.Errorf("plugin %q removal has no live callback connection", proc.Name())
 		}
-		attempt = &pluginRemoval{done: make(chan struct{}), scope: scope, direct: !provisional}
+		attempt = &pluginRemoval{conn: conn, done: make(chan struct{}), scope: scope, direct: !provisional}
 		if s.removals == nil {
 			s.removals = make(map[*process.Process]*pluginRemoval)
 		}
@@ -478,9 +491,33 @@ func removalConnectionFailed(proc *process.Process, err error) bool {
 	return err != nil && !errors.As(err, &refusal)
 }
 
+// A replacement has its own startup and Configure. Recovery of an obsolete
+// Bye must never stop or reconfigure the successor. A cleared connection or
+// empty manager slot still belongs to the existing disconnect recovery path.
+func (s *Server) removalSuperseded(proc *process.Process, attempt *pluginRemoval) bool {
+	if conn := proc.Conn(); conn != nil && attempt.conn != nil && conn != attempt.conn {
+		return true
+	}
+	if pm := s.procManager.Load(); pm != nil {
+		if next := pm.GetProcess(proc.Name()); next != nil && next != proc {
+			return true
+		}
+	}
+	return false
+}
+
 // restoreRemovedPlugin runs under the same exclusion as config reload and reads
 // the current committed tree, never the rejected candidate captured by removal.
 func (s *Server) restoreRemovedPlugin(ctx context.Context, proc *process.Process, attempt *pluginRemoval) error {
+	if s.removalSuperseded(proc, attempt) {
+		attempt.configure = nil
+		return nil
+	}
+	if attempt.configure != nil {
+		wait, cancel := context.WithTimeout(ctx, removalConfigureBudget(proc))
+		defer cancel()
+		return s.waitRemovalConfigure(ctx, wait, proc, attempt)
+	}
 	// A direct non-provisional stop (rolled-back candidate auto-load) whose Bye
 	// timed out or returned an error never belonged to the committed
 	// configuration: stop and unconfigure it without touching pre-existing
@@ -558,7 +595,7 @@ func (s *Server) restoreRemovedPlugin(ctx context.Context, proc *process.Process
 	// Only an ordinary callback refusal leaves a usable SDK loop. Redeliver
 	// committed configuration so a producer that paused its worker resumes.
 	reg := proc.Registration()
-	conn := proc.Conn()
+	conn := attempt.conn
 	if reg == nil || conn == nil {
 		return fmt.Errorf("cannot restore plugin %q without its registration and connection", proc.Name())
 	}
@@ -566,27 +603,87 @@ func (s *Server) restoreRemovedPlugin(ctx context.Context, proc *process.Process
 	if err != nil {
 		return err
 	}
-	timeout := proc.Config().StageTimeout
-	if timeout == 0 {
-		timeout = stageTimeoutFromEnv()
+	lifetime, err := proc.ParticipantFilterContext(conn)
+	if err != nil {
+		return err
 	}
-	configureCtx, cancel := context.WithTimeout(ctx, timeout)
-	defer cancel()
 	scoped := []*process.Process{proc}
 	if err := s.bindConfigureConfig(scoped, configureConfig{tree: tree, recovering: true}); err != nil {
 		return err
 	}
-	defer s.clearConfigureConfig(scoped)
-	if err := conn.SendConfigure(configureCtx, sections, s.advertiseClaims(proc.Name()), s.buildBusCatalog(), s.DeliveryGraph().Stage2FilterFor(proc.Name())); err != nil {
-		if !removalConnectionFailed(proc, err) {
-			return err
+	// Only admission uses the transaction's budget. Once admitted, hold the
+	// delivery slot and this committed tree until the physical RPC settles.
+	admission, cancel := context.WithTimeout(ctx, removalConfigureBudget(proc))
+	defer cancel()
+	claims := s.advertiseClaims(proc.Name())
+	catalog := s.buildBusCatalog()
+	call := &removalConfigure{done: make(chan struct{})}
+	attempt.configure = call
+	s.wg.Go(func() {
+		rpcCtx, end := context.WithCancel(lifetime)
+		stop := context.AfterFunc(s.Context(), end)
+		call.err = s.configureParticipantFilter(admission, rpcCtx, proc, conn, func(filter *rpc.BusParticipantFilter) error {
+			call.calledRPC = true
+			return conn.SendConfigure(rpcCtx, sections, claims, catalog, filter)
+		})
+		stop()
+		end()
+		s.clearConfigureConfig(scoped)
+		close(call.done)
+
+		// A timely reader consumes call under the transaction lock. If it
+		// already timed out, finish recovery now, using this same response.
+		if admission.Err() == nil {
+			return
 		}
-		// The generation can disconnect after refusing Bye but before Configure.
-		// This error, not the earlier live Bye refusal, proves the disconnect.
-		if err := s.finishFailedPluginRemoval(proc, attempt); err != nil {
-			return err
+		if err := s.txLock.acquire(s.Context()); err != nil {
+			return
 		}
-		return s.restoreRemovedPlugin(ctx, proc, attempt)
+		defer s.txLock.release()
+		if attempt.configure != call {
+			return
+		}
+		if err := s.completeRemovalRecovery(s.Context(), proc, attempt); err != nil {
+			logRemovalUnrecovered(proc.Name(), err)
+		}
+	})
+	return s.waitRemovalConfigure(ctx, admission, proc, attempt)
+}
+
+func removalConfigureBudget(proc *process.Process) time.Duration {
+	if timeout := proc.Config().StageTimeout; timeout != 0 {
+		return timeout
 	}
-	return nil
+	return stageTimeoutFromEnv()
+}
+
+// A retry joins the same Configure. Expiring the local wait releases the
+// transaction lock without affecting the RPC, its bound tree or the process.
+func (s *Server) waitRemovalConfigure(ctx, wait context.Context, proc *process.Process, attempt *pluginRemoval) error {
+	call := attempt.configure
+	select {
+	case <-call.done:
+	case <-wait.Done():
+		select {
+		case <-call.done:
+		default:
+			return wait.Err()
+		}
+	}
+	attempt.configure = nil
+	if s.removalSuperseded(proc, attempt) {
+		return nil
+	}
+	if call.err == nil {
+		return nil
+	}
+	if !proc.PluginEnded() && (!call.calledRPC || !removalConnectionFailed(proc, call.err)) {
+		return call.err
+	}
+	// A physical disconnect after the original live Bye refusal uses the
+	// existing failure policy. A caller's deadline never reaches this path.
+	if err := s.finishFailedPluginRemoval(proc, attempt); err != nil {
+		return err
+	}
+	return s.restoreRemovedPlugin(ctx, proc, attempt)
 }

@@ -87,7 +87,8 @@ type Process struct {
 
 	// RPC connection for YANG RPC protocol.
 	// Created by InitConns() from rawConn, or set directly by tests via SetConn.
-	conn *ipc.PluginConn
+	conn              *ipc.PluginConn
+	participantFilter *participantFilterDelivery
 	// heldBusSends belongs to this connection's early declaration until its
 	// real Stage 1 registration replaces it. Protected by mu.
 	heldBusSends []rpc.MessageSendDecl
@@ -186,10 +187,11 @@ type Process struct {
 	selectedOwner             *plugin.SelectedOwner // Captured once while this exact connection is live.
 	selectedCancel            context.CancelFunc    // Cancels only selected work; engine exit is distinct from operator Stop.
 	peerDeclarationsPending   atomic.Bool           // Exact replacement output waits for its runtime peer authority.
-	postStartupStarted        atomic.Bool           // One callback belongs to one exact Process, across racing fan-outs.
-	runtimeRestorationPending atomic.Bool           // A replacement cannot deliver post-startup before joined restoration.
-	cleanupOnce               sync.Once             // ensures connection cleanup runs exactly once
-	runtimeCleanupOnce        sync.Once             // ensures server runtime cleanup runs exactly once
+	postStartupStarted        bool                  // Protected with postStartupConn by mu.
+	postStartupConn           *ipc.PluginConn
+	runtimeRestorationPending atomic.Bool // A replacement cannot deliver post-startup before joined restoration.
+	cleanupOnce               sync.Once   // ensures connection cleanup runs exactly once
+	runtimeCleanupOnce        sync.Once   // ensures server runtime cleanup runs exactly once
 	runtimeCleanupDone        chan struct{}
 }
 
@@ -358,6 +360,7 @@ func (p *Process) SetConn(conn *ipc.PluginConn) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if p.conn != conn {
+		p.clearParticipantFilterLocked()
 		p.heldBusSends = nil
 	}
 	p.conn = conn
@@ -427,6 +430,7 @@ func (p *Process) InitConns() error {
 	rpcConn := rpc.NewConn(raw, raw)
 	mux := rpc.NewMuxConn(rpcConn)
 	p.heldBusSends = nil
+	p.clearParticipantFilterLocked()
 	p.conn = ipc.NewMuxPluginConn(mux)
 	return nil
 }
@@ -696,6 +700,7 @@ func (p *Process) CloseConnForTest() {
 	defer p.mu.Unlock()
 	if p.conn != nil {
 		p.conn.Close() //nolint:errcheck,gosec // best-effort shutdown
+		p.clearParticipantFilterLocked()
 		p.conn = nil
 	}
 }
@@ -705,6 +710,7 @@ func (p *Process) CloseConnForTest() {
 func (p *Process) ClearConnForTest() {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	p.clearParticipantFilterLocked()
 	p.conn = nil
 }
 
@@ -1384,6 +1390,7 @@ func (p *Process) closeConns() {
 		p.mu.Lock()
 		if p.conn != nil {
 			p.conn.Close() //nolint:errcheck,gosec // best-effort shutdown
+			p.clearParticipantFilterLocked()
 			p.conn = nil
 		}
 		if p.rawConn != nil {

@@ -102,16 +102,12 @@ type Server struct {
 	deliveryGraphMu   sync.Mutex                     // serializes DeliveryGraph read-modify-write refreshes and publishes (delivery_graph.go)
 	deliveryGraph     atomic.Pointer[DeliveryGraph]  // compiled bus delivery index (delivery_graph.go)
 	prevDeliveryGraph atomic.Pointer[DeliveryGraph]  // previous delivery graph retained for post-swap unbind delivery
-	// Participant filter push worker (delivery_graph.go): one long-lived
-	// goroutine started lazily on the first rebuild that has running processes,
-	// notified via buffered-1 filterPushNotify with the latest snapshot in
-	// pendingFilterGraph, and stopped by canceling filterPushCancel in Stop.
-	pendingFilterGraph atomic.Pointer[DeliveryGraph]
-	filterPushMu       sync.Mutex
-	filterPushNotify   chan struct{}
-	filterPushCancel   context.CancelFunc
-	filterPushDone     chan struct{}
-	filterPushStopped  bool
+	// One live notification worker per running endpoint connection. Stop cancels
+	// and joins these independently of the post-startup deliveries on wg.
+	filterPushMu      sync.Mutex
+	filterPushWorkers map[string]*participantFilterWorker
+	filterPushWG      sync.WaitGroup
+	filterPushStopped bool
 
 	engineSubscribers *engineEventSubscribers // Engine-side stream subscribers (orchestrator etc.)
 	monitors          *MonitorManager         // CLI monitor subscriptions

@@ -16,6 +16,7 @@ import (
 	"github.com/ze-software/ze/internal/component/authz"
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/process"
+	"github.com/ze-software/ze/pkg/plugin/rpc"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
@@ -125,6 +126,11 @@ func TestAdHocProcessRuntime(t *testing.T) {
 
 	var dispatchStatus string
 	var dispatchErr error
+	var scope *rpc.BusParticipantFilter
+	p.OnConfigure(func([]sdk.ConfigSection) error {
+		scope = p.ParticipantFilter()
+		return nil
+	})
 
 	p.OnStarted(func(ctx context.Context) error {
 		// Send dispatch-command through the runtime dispatch path.
@@ -139,6 +145,11 @@ func TestAdHocProcessRuntime(t *testing.T) {
 	_ = p.Run(context.Background(), &sdk.Registration{
 		Sends: []sdk.MessageSendDecl{{Message: "cli:test echo"}},
 	})
+	require.NotNil(t, scope, "the private session must receive its own Stage 2 projection")
+	require.Equal(t, p.InstanceName(), scope.EndpointName)
+	require.Len(t, scope.SendRules, 1, "the declared CLI prefix is the whole send surface")
+	require.Equal(t, "cli:test echo", scope.SendRules[0].Message)
+	require.True(t, scope.SendRules[0].Allowed)
 
 	// The dispatch-command may return an error (unknown command) but the
 	// RPC itself should complete -- proving the runtime loop is running.
@@ -177,6 +188,7 @@ func testAdHocInitializerCommandProfile(t *testing.T, abort bool) {
 	defer s.cancel()
 	publishPluginProfileServer(s)
 	defer withdrawPluginProfileServer(s)
+	s.procManager.Store(process.NewProcessManager(nil))
 	s.dispatcher.SetAuthorizer(authz.StoreAuthorizer{Store: authz.NewStore()})
 	var ranAllowed, ranUndeclared bool
 	opts := RegisterOptions{ReadOnly: true}
@@ -191,8 +203,10 @@ func testAdHocInitializerCommandProfile(t *testing.T, abort bool) {
 	defer p.Close() //nolint:errcheck // test cleanup
 	var endpoint string
 	var earlyProfile bool
+	var configureScope *rpc.BusParticipantFilter
 	p.OnConfigure(func(_ []sdk.ConfigSection) error {
 		endpoint = p.InstanceName()
+		configureScope = p.ParticipantFilter()
 		_, earlyProfile = aaa.LookupPluginCommandProfile(endpoint)
 		return nil
 	})
@@ -227,6 +241,11 @@ func testAdHocInitializerCommandProfile(t *testing.T, abort bool) {
 		t.Fatal("initializer did not finish dispatching")
 	}
 	require.True(t, strings.HasPrefix(endpoint, "cli-debug-"), "engine-assigned name = %q", endpoint)
+	require.NotNil(t, configureScope, "a private SSH endpoint has its own projection outside the managed process table")
+	require.Equal(t, endpoint, configureScope.EndpointName)
+	require.Len(t, configureScope.SendRules, 1)
+	require.Equal(t, "cli:"+allowed, configureScope.SendRules[0].Message)
+	require.True(t, configureScope.SendRules[0].Allowed)
 	assert.False(t, earlyProfile, "Stage 2 exposed a command profile")
 	assert.Equal(t, endpoint, profile.Endpoint)
 	assert.Equal(t, []string{allowed}, profile.AllowedPrefixes)

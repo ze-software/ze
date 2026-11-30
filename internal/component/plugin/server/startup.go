@@ -1255,11 +1255,13 @@ func (s *Server) deliverConfigRPCWithCoordinator(ctx context.Context, proc *proc
 	}
 	if needsRefresh {
 		s.RefreshDeliveryGraph()
-		participantFilter = s.DeliveryGraph().Stage2FilterFor(proc.Name())
 	}
-	if err := conn.SendConfigureServing(ctx, sections, claims, busCatalog, participantFilter, func(req *rpc.Request) (bool, error) {
-		return s.serveConfigureEngineOp(ctx, proc, conn, req)
-	}); err != nil {
+	err := s.configureParticipantFilter(ctx, ctx, proc, conn, func(filter *rpc.BusParticipantFilter) error {
+		return conn.SendConfigureServing(ctx, sections, claims, busCatalog, filter, func(req *rpc.Request) (bool, error) {
+			return s.serveConfigureEngineOp(ctx, proc, conn, req)
+		})
+	})
+	if err != nil {
 		logger().Error("deliverConfigRPC failed", "plugin", proc.Name(), "error", err)
 		if coord != nil {
 			var tb textbuf.Buffer

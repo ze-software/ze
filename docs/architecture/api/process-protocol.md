@@ -46,6 +46,14 @@ GR addresses each of them with its own purge and release.
 
 ---
 
+## Facts
+
+| Fact | Source | Status | Date |
+|------|--------|--------|------|
+| Stage 2 projects a participant filter from the current delivery graph. After the startup phases settle, the server refreshes the graph, signals reactor startup completion, then starts the per-process post-startup fan-out. | internal/component/plugin/server/startup.go deliverConfigRPCWithCoordinator and signalStartupComplete, internal/component/bgp/plugin/register.go OnPostStartup | verified: traced the Stage-2 projection and the actual call order through the reactor’s peer rebuild and StartPeers | 2026-11-30 |
+| A graph swap is serialized, but its participant notifications are enqueued after the swap lock is released. The worker considers running processes with a connection. The SDK stores each filter it receives and then invokes the registered handler after releasing its state lock. | internal/component/plugin/server/delivery_graph.go publishDeliveryGraphPostSwap, internal/component/plugin/server/participant_filter_delivery.go enqueueParticipantFilterPush, pkg/plugin/sdk/sdk_dispatch.go handleParticipantFilter | verified: traced graph publication, recipient selection and the SDK handler | 2026-11-30 |
+| Each running connection receives its current participant projection. Startup and live changes share its delivery slot, and both recheck the installed graph after an acknowledgement. | internal/component/plugin/server/participant_filter_delivery.go settleParticipantFilter and enqueueParticipantFilterPush, pkg/plugin/sdk/sdk_dispatch.go handleParticipantFilter | verified: traced the graph publication, delivery and SDK callback paths | 2026-11-30 |
+
 ## Overview
 
 Ze plugins communicate with the engine via newline-framed YANG RPCs over a
@@ -628,6 +636,30 @@ reports a running plugin whose callback failed), so a single slow or broken
 plugin cannot delay notification to the rest. The plugin server owns each
 delivery goroutine: stopping the server ends the send, and the server's `Wait`
 joins it with the runtime handlers, so no delivery outlives the server.
+
+For a plugin with bus scope, the server compares the whole current projection,
+including resolved addresses and explicit denies, with the filter acknowledged
+on this process and connection. Stage 2 configure supplies the first receipt.
+A change requires a successful `participant-filter` response within that
+plugin's post-startup deadline. The server checks the installed graph again
+after the response and releases the delivery slot before calling post-startup.
+Each running connection has its own live worker. A graph rebuild wakes that
+worker to read the installed graph, even if two publishers finish out of order.
+
+A missing projection for a previously scoped plugin or a refused correction
+leaves post-startup undelivered. A slow response can outlive the startup deadline.
+The connection's worker retains that response and then applies the latest
+live projection. A replacement connection starts with its own configure receipt.
+If a running plugin refuses removal, recovery Configure retains its committed
+configuration and its connection's delivery slot until the plugin answers or
+disconnects. When a transaction's wait expires, it releases its lock. A later
+retry joins that same Configure. SSH sessions receive the filter
+compiled from the command declarations of their authenticated session. Minimal external plugins may still answer
+`unknown method` or `not-understood` to the optional callback. The daemon
+checks its current graph whenever it authorizes a send.
+<!-- source: internal/component/plugin/server/participant_filter_delivery.go -- configureParticipantFilter, settleParticipantFilter -->
+<!-- test: internal/component/plugin/server/participant_filter_startup_test.go TestParticipantFilterIgnoresObsoletePublication -->
+<!-- test: internal/component/plugin/server/participant_filter_admission_test.go TestParticipantFilterRevokedDuringCorrection -->
 <!-- source: internal/component/plugin/server/poststartup.go — sendPostStartupToAll, sendPostStartupTo, deliverPostStartup -->
 <!-- source: internal/component/plugin/server/server.go — (*Server).Wait -->
 <!-- test: internal/component/plugin/server/doctor_producer_lines_test.go TestServerWaitJoinsPostStartupDelivery -->

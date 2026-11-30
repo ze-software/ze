@@ -899,8 +899,11 @@ plus `send > to`).
 | `negotiated`, `fsm`, `signal` | `bgp:negotiated`, `bgp:fsm`, `bgp:signal` |
 
 The bus hands each participant its compiled filter generically at Stage 2 and
-on every filter rebuild, carrying each resolved peer's remote IP beside its
-configuration path. The wrapper uses that peer list to narrow explicit
+whenever a rebuild changes its projection, carrying each resolved peer's
+remote IP beside its configuration path. Before the wrapper launches its
+helper from post-startup, the server confirms that the wrapper's connection
+has acknowledged the current projection. This covers a peer whose address
+became available after Stage 2. The wrapper uses that peer list to narrow explicit
 `neighbor *` / `peer *` commands (`Translator.servedSelector`) so a script only
 addresses the peers its compiled filter admits. An ExaBGP `api { processes [ p ]; }`
 block with no direction grants translates to `receive { allow none; }` (or

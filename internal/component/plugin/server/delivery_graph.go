@@ -15,7 +15,6 @@ import (
 	"time"
 
 	"github.com/ze-software/ze/internal/component/plugin"
-	plugipc "github.com/ze-software/ze/internal/component/plugin/ipc"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/core/events"
@@ -786,29 +785,32 @@ func (g *DeliveryGraph) EdgeDiff(next *DeliveryGraph, peerAddr string) (added, r
 	return added, removed
 }
 
+// endpointFilter returns the immutable compiled entry, including a singleton
+// participant filed under its schema path instead of its endpoint alias.
+func (g *DeliveryGraph) endpointFilter(name string) *CompiledParticipantFilter {
+	// refuse-by-default: guards Stage2FilterFor -- an absent graph has no endpoint projection.
+	if g == nil {
+		return nil
+	}
+	// refuse-by-default: guards Stage2FilterFor -- before compilation no participant filter is available.
+	if g.compiled == nil {
+		return nil
+	}
+	if name == "" {
+		return nil
+	}
+	return findEndpointFilter(g.compiled, name, plugin.EndpointPath(name))
+}
+
 // Stage2FilterFor projects the compiled bus filter of endpointName into the
 // wire rpc.BusParticipantFilter shape, attaching resolved remote addresses to
 // every target participant. Returns nil when endpointName is not present in
 // the compiled bus.
 func (g *DeliveryGraph) Stage2FilterFor(endpointName string) *rpc.BusParticipantFilter {
-	if g == nil {
-		return nil
-	}
-	if g.compiled == nil {
-		return nil
-	}
-	if endpointName == "" {
-		return nil
-	}
-	f := g.compiled.Filter(plugin.EndpointPath(endpointName))
-	if f == nil {
-		for _, cand := range g.compiled.filters {
-			if cand != nil && cand.EndpointName == endpointName {
-				f = cand
-				break
-			}
-		}
-	}
+	return g.projectParticipantFilter(g.endpointFilter(endpointName))
+}
+
+func (g *DeliveryGraph) projectParticipantFilter(f *CompiledParticipantFilter) *rpc.BusParticipantFilter {
 	// refuse-by-default: guards BusParticipantFilter -- unknown endpoint receives no Stage 2 filter.
 	if f == nil {
 		return nil
@@ -1396,8 +1398,8 @@ func (s *Server) RefreshDeliveryGraph() {
 	s.publishDeliveryGraphPostSwap(namespace, g)
 }
 
-// participantFilterPushTimeout bounds each asynchronous participant-filter
-// rebuild delivery so one slow plugin cannot stall updates to other plugins.
+// participantFilterPushTimeout is the threshold for reporting a slow live
+// participant-filter callback. Its worker retains the correlated response.
 const participantFilterPushTimeout = 5 * time.Second
 
 // UpdateDeliveryGraphWithEndpoints compiles peers with explicit endpoint
@@ -1442,163 +1444,7 @@ func (s *Server) publishDeliveryGraphPostSwap(namespace string, g *DeliveryGraph
 	publishPluginProfileServer(s)
 	logger().Debug("delivery graph published", "namespace", namespace, "entries", g.Len())
 	s.reconcileDelivery(nil)
-	s.enqueueParticipantFilterPush(g)
-}
-
-// enqueueParticipantFilterPush schedules an asynchronous push of updated
-// participant filters from g to all running plugins. Never blocks callers:
-// rapid rebuilds coalesce onto the latest snapshot via pendingFilterGraph and
-// one long-lived worker per Server (stopped in Server.Stop).
-func (s *Server) enqueueParticipantFilterPush(g *DeliveryGraph) {
-	if g == nil {
-		return
-	}
-	if s.stopping.Load() {
-		return
-	}
-	pm := s.procManager.Load()
-	if pm == nil {
-		return
-	}
-	hasTarget := false
-	for _, proc := range pm.AllProcesses() {
-		if proc == nil {
-			continue
-		}
-		if !proc.Running() {
-			continue
-		}
-		if proc.Stage() != plugin.StageRunning {
-			continue
-		}
-		if proc.Conn() == nil {
-			continue
-		}
-		if g.Stage2FilterFor(proc.Name()) != nil {
-			hasTarget = true
-			break
-		}
-	}
-	if !hasTarget {
-		return
-	}
-
-	s.pendingFilterGraph.Store(g)
-
-	s.filterPushMu.Lock()
-	if s.filterPushStopped {
-		s.filterPushMu.Unlock()
-		return
-	}
-	if s.filterPushNotify == nil {
-		workerCtx, workerCancel := context.WithCancel(context.Background())
-		notify := make(chan struct{}, 1)
-		done := make(chan struct{})
-		s.filterPushNotify = notify
-		s.filterPushCancel = workerCancel
-		s.filterPushDone = done
-		go s.runParticipantFilterPushWorker(workerCtx, notify, done)
-	}
-	notify := s.filterPushNotify
-	s.filterPushMu.Unlock()
-
-	select {
-	case notify <- struct{}{}:
-	default:
-	}
-}
-
-func (s *Server) runParticipantFilterPushWorker(ctx context.Context, notify <-chan struct{}, done chan<- struct{}) {
-	defer close(done)
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-notify:
-			g := s.pendingFilterGraph.Swap(nil)
-			if g == nil {
-				continue
-			}
-			s.pushParticipantFilters(ctx, g)
-		}
-	}
-}
-
-func (s *Server) stopParticipantFilterPushWorker() {
-	s.filterPushMu.Lock()
-	if s.filterPushStopped {
-		s.filterPushMu.Unlock()
-		return
-	}
-	s.filterPushStopped = true
-	cancel := s.filterPushCancel
-	done := s.filterPushDone
-	s.filterPushMu.Unlock()
-
-	if cancel != nil {
-		cancel()
-	}
-	if done != nil {
-		<-done
-	}
-}
-
-func (s *Server) pushParticipantFilters(ctx context.Context, g *DeliveryGraph) {
-	pm := s.procManager.Load()
-	if pm == nil {
-		return
-	}
-	for _, proc := range pm.AllProcesses() {
-		if ctx.Err() != nil {
-			return
-		}
-		if s.stopping.Load() {
-			return
-		}
-		if proc == nil {
-			continue
-		}
-		if !proc.Running() {
-			continue
-		}
-		if proc.Stage() != plugin.StageRunning {
-			continue
-		}
-		conn := proc.Conn()
-		if conn == nil {
-			continue
-		}
-		filter := g.Stage2FilterFor(proc.Name())
-		if filter == nil {
-			continue
-		}
-		s.deliverParticipantFilter(ctx, conn, proc, filter)
-	}
-}
-
-func (s *Server) deliverParticipantFilter(
-	baseCtx context.Context,
-	conn *plugipc.PluginConn,
-	proc *process.Process,
-	filter *rpc.BusParticipantFilter,
-) {
-	ctx, cancel := context.WithTimeout(baseCtx, participantFilterPushTimeout)
-	defer cancel()
-	err := conn.SendParticipantFilter(ctx, filter)
-	if err == nil {
-		return
-	}
-	if s.stopping.Load() {
-		return
-	}
-	if baseCtx.Err() != nil {
-		return
-	}
-	if isIgnorableParticipantFilterError(err) {
-		return
-	}
-	logger().Warn("participant filter update delivery failed",
-		"plugin", proc.Name(), "error", err, "code", CodeDoctorPluginDeliveryDisagreement)
+	s.enqueueParticipantFilterPush()
 }
 
 func isIgnorableParticipantFilterError(err error) bool {
@@ -1621,12 +1467,6 @@ func isIgnorableParticipantFilterError(err error) bool {
 		return true
 	}
 	msg := err.Error()
-	if strings.Contains(msg, "not-understood") {
-		return true
-	}
-	if strings.Contains(msg, "unknown method") {
-		return true
-	}
 	if strings.Contains(msg, "use of closed network connection") {
 		return true
 	}

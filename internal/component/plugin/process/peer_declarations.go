@@ -1,7 +1,11 @@
 // Design: docs/architecture/api/process-protocol.md -- exact replacement output admission.
 package process
 
-import "errors"
+import (
+	"errors"
+
+	"github.com/ze-software/ze/internal/component/plugin/ipc"
+)
 
 // HoldPeerDeclarations MUST run before a replacement's handshake publishes its
 // bridge. Ordinary initial processes need no hold: peers start only after the
@@ -63,12 +67,42 @@ func (p *Process) RequireRuntimeRestoration() error {
 	return nil
 }
 
-// BeginPostStartup reserves the one callback for this process lifetime. The
-// server MUST check output admission before calling it; a held process does
-// not spend its delivery. Safe for concurrent use.
+// BeginPostStartup reserves the callback on the current connection. The
+// server must check output admission before making this reservation.
 func (p *Process) BeginPostStartup() bool {
+	return p.BeginPostStartupOn(p.Conn())
+}
+
+// BeginPostStartupOn reserves exactly one delivery for this connection.
+func (p *Process) BeginPostStartupOn(conn *ipc.PluginConn) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
 	if p.runtimeRestorationPending.Load() {
 		return false
 	}
-	return p.postStartupStarted.CompareAndSwap(false, true)
+	if p.conn != conn {
+		return false
+	}
+	if p.postStartupStarted && p.postStartupConn == conn {
+		return false
+	}
+	p.postStartupStarted = true
+	p.postStartupConn = conn
+	return true
+}
+
+// SetPostStartupOn records an outcome only while this connection owns it.
+// A stopped process keeps its terminal diagnostic. A successor's outcome
+// belongs to its own connection, including while its delivery is pending.
+func (p *Process) SetPostStartupOn(conn *ipc.PluginConn, outcome PostStartupOutcome, err error) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.conn != nil && p.conn != conn {
+		return false
+	}
+	if p.postStartupStarted && p.postStartupConn != conn {
+		return false
+	}
+	p.SetPostStartup(outcome, err)
+	return true
 }
