@@ -56,3 +56,14 @@ R and D (session 4) are answered by the mandatory design: a mandatory plugin tha
 ## Reds seen that are other sessions' work
 
 internal/le/hookruntime/ownerrecord.go exhaustive lint on the redirect-operator switch (uncommitted edit of another session); ./le doc check all red on published references and wiki catalog; L2TP subscriber refactor in progress (pppoe/subsystem.go, authradius/coa.go) broke the cross-compile at 07:3xZ.
+
+
+## Addendum at 08:29Z (after the hand-off was written)
+
+- Child 2 APPROVED (f54b5e51e39f) and child 5 APPROVED (22b1ab53c1da); keep their choice ids (child 2: C-8 plain-display notice, C-9 web workbench).
+- Child 1: refused again (34e807cde3ab); an agent is fixing AC-8 against yang-config-design.md and doctor-and-health-checks.md (a no endpoint's refused schema join or missing binary: the value wins, its section is not applied and is reported), ospf/bfd-client.md departs row, ci-format.md agrees, and registry.SetupFailedHard decided by the value. Its choices are now C-3, C-5, C-10 (failed recovery of a yes plugin), C-11 (exit vs management-only; (b) starts interface, sysctl, iface-dhcp when used, firewall). Then re-judge.
+- Child 3: an agent is writing the last five page rows (web-interface, storage-backends, config-editor, authentication, zefs-format) and finishing crash-capture.md and config-archive.md. Then re-judge. A door/comment contradiction on whether the doctor query starts programs (runChecks comment vs ai/doors/plugin-infra.md) joins child 3's AC-19 correction.
+- Child 4: refused (358e445457f6); an agent is bounding the quoted bad word with clampDeclared/validateDeclaredText and fixing stale Phase/R-6 and the AC-33 id. Then re-judge.
+- Snapshot-builds AC-11 redesign agent still running (one gitenv rule from argv, boundary check).
+- Umbrella cleanup still owed after the children pass: Children table ids (child 1 AC-31, AC-33; child 4 AC-32), choices C-3..C-11, removal of the children's ACs and tests copied from 7114ff7df0, AC-10 fix wording.
+- This session stopped dispatching new work at the context threshold; the next session continues from here and the per-spec state file.
