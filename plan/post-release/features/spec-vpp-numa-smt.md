@@ -4,6 +4,7 @@
 |-------|-------|
 | Status | skeleton |
 | Priority | P3 |
+| Subsystem | vpp |
 | Release reason | Adds a capability absent from the supported release; existing supported behavior and its obligations remain required. |
 | Depends | spec-vpp-isolated-cpus (closed 2026-09-07), spec-vpp-host-tuning (closed; no learned record exists, its decisions live in `docs/architecture/vpp-host-tuning.md` and its last text is `git show e98595ac4a^:plan/spec-vpp-host-tuning.md`). Depended on by `plan/post-release/features/spec-hardware-capacity-profile.md`, which needs the NUMA and SMT facts for its sizing |
 | Phase | - |

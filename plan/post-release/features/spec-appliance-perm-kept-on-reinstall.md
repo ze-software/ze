@@ -5,6 +5,7 @@
 | Status | design |
 | Scope | cli |
 | Priority | P3 |
+| Subsystem | appliance |
 | Release reason | Thomas's decisions of 2026-11-29 (D-10, D-11, D-12 of `spec-onie-0-umbrella.md`) bind every Ze installer to keep a usable persistent partition of a finished install. The ISO and PXE installers are appliance work that the post-release ONIE set depends on. Split on 2026-11-29 from `spec-appliance-perm-grows-at-install.md`, where it was phase 9 |
 | RFC gaps | ONIE-NOS-INTERFACE-x-2 |
 | Depends | `spec-onie-2-relative-partitions.md` (its placement phase: the five operations of "Placement's operations" this spec calls and the reformat answer type `internal/core/installarg` parses into); `spec-appliance-perm-format.md` (phase 3: the format with metadata checksums, by which a kept superblock proves itself whole); `spec-appliance-perm-grows-at-install.md` (phase 4: the growth after a whole image and the writer's steps 2 to 4 that repair a torn primary; phase 5: the grow command and the doctor check an update leaves a kept partition to) |

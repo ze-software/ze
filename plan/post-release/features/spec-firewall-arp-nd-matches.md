@@ -4,6 +4,7 @@
 |-------|-------|
 | Status | ready |
 | Priority | P3 |
+| Subsystem | forwarding |
 | Release reason | New operator ARP/ND match leaves may wait; existing ARP misinterpretation and table-ownership defects have a separate release owner. |
 | Scope | config |
 | Depends | - |

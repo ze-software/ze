@@ -4,6 +4,7 @@
 |-------|-------|
 | Status | ready |
 | Priority | P3 |
+| Subsystem | fleet |
 | Release reason | Adds a capability absent from the supported release; existing supported behavior and its obligations remain required. |
 | Depends | spec-fleet-1-device-registry (closed 2026-11-25; documented in `docs/architecture/fleet-config.md`, "Device registry"), plan/post-release/features/spec-fleet-ui-2-estate-tree-and-device-tables.md (operational adapters) |
 | Phase | 2/10 of plan/post-release/features/spec-fleet-0-umbrella.md |

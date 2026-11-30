@@ -5,6 +5,7 @@
 | Status | design |
 | Scope | cli |
 | Priority | P3 |
+| Subsystem | appliance |
 | Release reason | Shipping models for the N100 board and two Dell switches is added platform support for the builder; today's images build and boot without it. |
 | RFC gaps | - |
 | Depends | spec-onie-1-hardware-model (the model file format the three files follow), spec-onie-1-runtime-fragment-reader (the comparison `TestEveryShippedModelDriverIsInTheRuntimeFragments` runs) |

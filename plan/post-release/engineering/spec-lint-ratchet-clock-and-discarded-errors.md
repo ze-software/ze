@@ -4,6 +4,7 @@
 |-------|-------|
 | Status | ready |
 | Priority | P3 |
+| Subsystem | evidence |
 | Release reason | Release-independent lint ratchet clock and discarded errors work; historical findings do not establish a current product defect. |
 | Scope | tooling |
 | Depends | - (the capture record in Phase 5 follows `plan/journal/README.md`, "The capture line", see A-7) |

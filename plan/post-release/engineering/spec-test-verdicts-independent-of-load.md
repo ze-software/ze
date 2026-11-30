@@ -5,6 +5,7 @@
 | Status | design |
 | Scope | tooling |
 | Priority | P3 |
+| Subsystem | evidence |
 | Release reason | Test tooling: a red that measures host load hides real reds and costs the release evidence its trust, but no shipped behaviour changes |
 | Depends | - (was `spec-native-action-job-admission`, closed: central admission of every heavy `./le` line landed in `d903972072`, `plan/learned/047-native-action-job-admission.md`; this spec adds memory and disk to it) |
 | Phase | - |

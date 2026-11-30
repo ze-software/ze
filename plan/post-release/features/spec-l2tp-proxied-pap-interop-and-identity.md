@@ -5,6 +5,7 @@
 | Status | ready |
 | Scope | protocol |
 | Priority | P3 |
+| Subsystem | subscriber |
 | Release reason | L2TP ships Experimental in the first release under the owner's scope rule, so this is post-release work. |
 | RFC gaps | - |
 | Depends | - |

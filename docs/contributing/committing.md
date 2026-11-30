@@ -574,10 +574,14 @@ after the Existing Mechanisms gate. It judges every spec the commit carries,
 edited or not, at the path the commit files it, against the catalogue
 `website/data/release-components.json` the commit leaves, with the rule
 `components.Declared` states (`docs/contributing/gh-pages.md`, "Homepage
-countdown to the first release"): a spec under `plan/release/` with a
-missing, empty, repeated or unknown `Subsystem` row, or one naming a
-component after the release, is refused, and so is a spec that both carries
-a row and is listed in the catalogue. A commit that carries the catalogue has
+countdown to the first release"): a spec under `plan/release/` or
+`plan/post-release/` with a missing, empty, repeated or unknown `Subsystem`
+row is refused, and so is a release spec naming a component after the
+release and a spec that both carries a row and is listed in the catalogue.
+A post-release spec may name any component, a release one such as `bgp` or
+one after the release such as `vpp`; a catalogue list naming it does not
+stand in for its row. A proposal under `plan/proposals/` owes no row. A
+commit that carries the catalogue has
 every spec the tree will hold judged against it, so an id it drops cannot
 orphan a spec it does not touch; a commit that removes the catalogue is
 refused. A tree with no catalogue has no countdown and is not judged.

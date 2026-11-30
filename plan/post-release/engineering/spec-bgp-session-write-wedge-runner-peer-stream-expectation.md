@@ -5,6 +5,7 @@
 | Status | skeleton |
 | Scope | tooling |
 | Priority | P3 |
+| Subsystem | evidence |
 | Release reason | Test tooling. A `.ci` author can write an assertion that can never pass, and its red reads as a product failure. No shipped behavior depends on it |
 | RFC gaps | - |
 | Depends | - |

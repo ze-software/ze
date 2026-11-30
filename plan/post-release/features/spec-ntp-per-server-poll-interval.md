@@ -5,6 +5,7 @@
 | Status | skeleton |
 | Scope | plugin |
 | Priority | P3 |
+| Subsystem | services |
 | Release reason | RFC 5905 is optional in the fttx-edge profile; the client ships with one global interval, so per-server polling is post-release work |
 | RFC gaps | - |
 | Depends | - |

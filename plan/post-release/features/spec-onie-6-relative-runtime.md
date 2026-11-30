@@ -5,6 +5,7 @@
 | Status | design |
 | Scope | cli |
 | Priority | P3 |
+| Subsystem | appliance |
 | Release reason | Sharing a disk with other partitions is added platform support; every device installed today owns its whole disk and is unaffected. |
 | RFC gaps | - |
 | Depends | spec-appliance-perm-grows-at-install phases 5 and 6 (in progress), for phase 4 of this spec only: they write the two calls of `gptdisk.Grow` whose argument this spec sets, the installer's after a whole image and `request system storage grow`'s; the growth steps themselves stay as that spec writes them, and an update of a finished install calls neither (that spec's C-15). The runtime patch and the boot code wait on nothing. The other way round: spec-onie-2-relative-partitions measures a run's shift from this spec's `internal/core/bootcode` declaration of the packer's first sector, and spec-onie-7-relocated-proof boots, pushes and grows a relocated device with all of this spec |

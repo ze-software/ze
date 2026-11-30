@@ -5,6 +5,7 @@
 | Status | skeleton |
 | Scope | plugin |
 | Priority | P3 |
+| Subsystem | daemon |
 | Release reason | Post-release plugin protocol and SDK enhancement: passes validated command arguments to external plugin handlers by YANG leaf name instead of positional `args []string`. Today Ze validates every argument against the plugin's `-cmd` YANG leaves before dispatch and passes the tokens in `args []string`. |
 | RFC gaps | - |
 | Depends | - |

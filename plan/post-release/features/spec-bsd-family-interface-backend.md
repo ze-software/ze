@@ -4,6 +4,7 @@
 |-------|-------|
 | Status | design |
 | Priority | P3 |
+| Subsystem | forwarding |
 | Release reason | Adds a BSD platform or backend; release correctness of existing Linux support is not deferred. |
 | Scope | plugin |
 | Depends | `plan/post-release/features/spec-bsd-qemu-guest-kind.md` for every FreeBSD/OpenBSD runtime test. Phase 0, the non-Linux compile census, is owned by this spec since 2026-11-30 (AC-32); on 2026-10-12 it was in flight in another session with no spec, and the openbsd `vet-platforms` row it named is in `internal/le/go/vetplatforms/platformvet.go` at HEAD |

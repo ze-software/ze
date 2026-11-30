@@ -4,6 +4,7 @@
 |-------|-------|
 | Status | skeleton |
 | Priority | P3 |
+| Subsystem | evidence |
 | Release reason | Extractor hardening had no measured corpus occurrence; preserve the required current-corpus measurement without inferring a present release defect. |
 | Scope | tooling |
 | Depends | - |

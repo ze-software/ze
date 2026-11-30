@@ -10,7 +10,6 @@ import (
 	"path/filepath"
 	"regexp"
 	"sort"
-	"strings"
 
 	"github.com/ze-software/ze/internal/le/site/components"
 	"github.com/ze-software/ze/internal/le/spec/roadmap"
@@ -26,8 +25,6 @@ const releaseComponentsFile = "release-components.json"
 // release specs open, closed and added, derived from the history at each
 // build, and the view of them the homepage section shows.
 const releaseHistoryArtifact = "data/release-history.json"
-
-const releasePlanPrefix = "plan/release/"
 
 // releaseComponent and releaseComponents are the catalog as the components
 // package, its one reader, answers it: the site renders what the commit gate
@@ -129,7 +126,7 @@ var releaseDependsName = regexp.MustCompile(`spec-([a-z0-9][a-z0-9-]*[a-z0-9])`)
 func releaseRanks(items []roadmap.Item) map[string]int {
 	index := map[string]int{}
 	for position := range items {
-		if strings.HasPrefix(items[position].Path, releasePlanPrefix) {
+		if components.PlacementOf(items[position].Path) == components.PlacementRelease {
 			index[items[position].Name] = position
 		}
 	}
@@ -221,29 +218,39 @@ func homeReleaseProgress(paths Paths) (string, error) {
 	}
 	for index := range snapshot.Items {
 		item := &snapshot.Items[index]
-		release := strings.HasPrefix(item.Path, releasePlanPrefix)
 		// The roadmap reads an empty Subsystem row as no row, so both are
-		// refused for a release spec as the row a spec has not written.
+		// refused for a release or post-release spec as the row a spec has
+		// not written.
 		var subsystem []string
 		if item.Subsystem != "" {
 			subsystem = []string{item.Subsystem}
 		}
-		id, declared, err := catalog.Declared(item.Name, item.Path, release, subsystem)
+		id, declared, err := catalog.Declared(item.Name, item.Path, subsystem)
 		if err != nil {
 			return "", err
 		}
 		if !declared {
-			continue // a spec after the first release that names no component
+			continue // a proposal that names no component
 		}
-		if at, after := afterOf[id]; after {
-			afterCounts[at]++
+		// Only a release spec counts toward the release. A post-release spec
+		// shows only in the marks the countdown leaves out of its figures: its
+		// component's post-release count, or the strip of a component after
+		// the release.
+		switch components.PlacementOf(item.Path) {
+		case components.PlacementProposal:
+			continue // an unapproved proposal is scheduled in no release
+		case components.PlacementPostRelease:
+			if at, after := afterOf[id]; after {
+				afterCounts[at]++
+				continue
+			}
+			rows[rowOf[id]].delayed++ // filed after the first release: neither done nor left
 			continue
+		case components.PlacementUnspecified:
+			return "", fmt.Errorf("%s: components.Declared answered a spec filed in no tree it covers; report this site build defect", item.Path)
+		case components.PlacementRelease:
 		}
 		row := &rows[rowOf[id]]
-		if !release {
-			row.delayed++ // moved after the first release: neither done nor left
-			continue
-		}
 		stage, err := releaseStageOf(item.Status)
 		if err != nil {
 			return "", fmt.Errorf("%s: %w", item.Path, err)

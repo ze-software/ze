@@ -4,6 +4,7 @@
 |-------|-------|
 | Status | design |
 | Priority | P3 |
+| Subsystem | bgp |
 | Release reason | Optional cross-protocol liveness monitoring remains; unconditional LDP expiry notification already has its own closed fix owner. |
 | Scope | protocol |
 | Depends | - |

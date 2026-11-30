@@ -5,6 +5,7 @@
 | Status | skeleton |
 | Scope | config |
 | Priority | P3 |
+| Subsystem | forwarding |
 | Release reason | Adds a selector absent from the supported release: binding an ethernet entry to a PCI slot. `os-name` and `mac match` remain the shipped selectors and their obligations stay required |
 | RFC gaps | - |
 | Depends | `plan/release/fixes/spec-iface-apply-on-device-appear.md` (a NIC that appears after boot gets its entry applied) |

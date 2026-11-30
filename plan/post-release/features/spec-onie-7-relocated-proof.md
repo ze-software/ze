@@ -5,6 +5,7 @@
 | Status | design |
 | Scope | cli |
 | Priority | P3 |
+| Subsystem | appliance |
 | Release reason | Sharing a disk with other partitions is added platform support; every device installed today owns its whole disk and is unaffected. |
 | RFC gaps | - |
 | Depends | spec-onie-6-relative-runtime (the patched runtime, the re-targeted boot code, growth's entry number), spec-onie-2-relative-partitions (placement of a first install, over a lone boot partition included), spec-onie-4-update-in-place (the update and the reformat) and spec-onie-5-stopped-install-recovery (the resume of a stopped install): each leg of the proof exercises one of them. spec-appliance-perm-grows-at-install phases 4 to 6: every image the proof places is built after phase 4, so its persistent superblock carries `metadata_csum`, and the growth leg runs the `request system storage grow` phase 6 writes |

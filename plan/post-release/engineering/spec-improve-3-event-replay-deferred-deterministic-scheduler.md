@@ -4,6 +4,7 @@
 |-------|-------|
 | Status | blocked |
 | Priority | P3 |
+| Subsystem | evidence |
 | Release reason | Release-independent improve 3 event replay deferred deterministic scheduler work; historical findings do not establish a current product defect. |
 | Depends | - |
 | Phase | - |

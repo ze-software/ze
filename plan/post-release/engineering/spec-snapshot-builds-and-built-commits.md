@@ -5,6 +5,7 @@
 | Status | design |
 | Scope | tooling |
 | Priority | P3 |
+| Subsystem | evidence |
 | Release reason | Build and gate tooling: a verdict on another session's half-written file, or an artifact reused without proof it matches its inputs, costs release evidence, but no shipped behaviour changes. A commit that does not compile is not this spec's to stop: CI's verify of the pushed commit catches it, by Thomas's choice of C-1 (c) |
 | Depends | - (`spec-verification-debt-derived` closed on 2026-10-23: the derived debt is `internal/le/commit/owed.go`, the green record `internal/le/verify/green.go`, both described in `docs/architecture/testing/verify-freshness-scope.md`) |
 | Phase | - |

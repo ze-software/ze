@@ -4,6 +4,7 @@
 |-------|-------|
 | Status | skeleton |
 | Priority | P3 |
+| Subsystem | daemon |
 | Release reason | Release-independent plugin declaration fields on registration work; historical findings do not establish a current product defect. |
 | Scope | plugin |
 | Depends | - |

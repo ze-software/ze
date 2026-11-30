@@ -4,6 +4,7 @@
 |-------|-------|
 | Status | ready |
 | Priority | P3 |
+| Subsystem | services |
 | Release reason | Adds a capability absent from the supported release; existing supported behavior and its obligations remain required. |
 | Depends | 1046 (traffic-analysis), 1048 (anomaly-1-detect), 1049 (anomaly-2-shape) |
 | Phase | - |

@@ -5,6 +5,7 @@
 | Status | skeleton |
 | Scope | protocol |
 | Priority | P3 |
+| Subsystem | forwarding |
 | Release reason | Stateful NAT64 is a capability VyOS offers and Ze lacks; no release profile lists RFC 6146, so it is post-release feature work. |
 | RFC gaps | - |
 | Depends | - |

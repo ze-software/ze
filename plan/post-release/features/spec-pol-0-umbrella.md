@@ -4,6 +4,7 @@
 |-------|-------|
 | Status | design |
 | Priority | P3 |
+| Subsystem | bgp |
 | Release reason | Named sets, route-server defaults and live policy tracing are feature work; evidence reconciliation for shipped actions and dry-run testing is split into release validation. |
 | Depends | - |
 | Phase | - |

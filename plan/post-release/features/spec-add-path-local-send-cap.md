@@ -4,6 +4,7 @@
 |-------|-------|
 | Status | skeleton |
 | Priority | P3 |
+| Subsystem | bgp |
 | Release reason | A local outbound path cap is an absent control; enforcement of the existing receive and peer-advertised contracts remains release work. |
 | Depends | - |
 | Phase | - |

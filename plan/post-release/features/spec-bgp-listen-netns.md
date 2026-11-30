@@ -5,6 +5,7 @@
 | Status | skeleton |
 | Scope | config |
 | Priority | P3 |
+| Subsystem | forwarding |
 | Release reason | Post-release full-stack network namespace isolation (`netns <name> { ... }`), split out of `plan/post-release/features/spec-bgp-netns.md` per Thomas's 2026-11-24 owner ruling rejecting a per-protocol BGP `listen { netns }` leaf. |
 | RFC gaps | - |
 | Depends | plan/post-release/features/spec-vrf-0-umbrella.md |

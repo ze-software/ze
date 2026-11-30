@@ -5,6 +5,7 @@
 | Status | skeleton |
 | Scope | protocol |
 | Priority | P3 |
+| Subsystem | bgp |
 | Release reason | Adds a capability absent from the supported release: Outbound Route Filtering with the Address Prefix ORF-Type, sent and received. RFC 5291 and RFC 5292 are listed by no release profile, so no summary is written or enrolled for them until Thomas brings them into scope (`ai/META-DECISIONS.md`). |
 | RFC gaps | - |
 | Depends | - |

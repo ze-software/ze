@@ -5,6 +5,7 @@
 | Status | skeleton |
 | Scope | tooling |
 | Priority | P3 |
+| Subsystem | ipsec |
 | Release reason | Outward-facing upstream pull requests for the ten vendored `vishvananda/netlink` XFRM patches; Ze already builds and tests with the series locally, so opening the pull requests does not block release correctness or proof. |
 | RFC gaps | - |
 | Depends | - (patch series prepared by `spec-netlink-xfrm-upstream-series`, landed in `b43120b371`, `c9ce6ba81d`, and `8afd1ff560`) |

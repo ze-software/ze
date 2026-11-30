@@ -5,6 +5,7 @@
 | Status | skeleton |
 | Scope | tooling |
 | Priority | P3 |
+| Subsystem | evidence |
 | Release reason | - |
 | RFC gaps | - |
 | Depends | spec-rfc-figures-sectioned-presentation |

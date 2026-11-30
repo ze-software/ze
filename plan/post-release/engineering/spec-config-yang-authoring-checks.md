@@ -4,6 +4,7 @@
 |-------|-------|
 | Status | skeleton |
 | Priority | P3 |
+| Subsystem | config-cli |
 | Release reason | Release-independent config yang authoring checks work; historical findings do not establish a current product defect. |
 | Scope | config |
 | Depends | - |

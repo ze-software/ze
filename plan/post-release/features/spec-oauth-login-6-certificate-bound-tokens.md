@@ -5,6 +5,7 @@
 | Status | skeleton |
 | Scope | config |
 | Priority | P3 |
+| Subsystem | mgmt-security |
 | Release reason | Post-release by Thomas's decision (umbrella Task). Hardens bearer tokens on surfaces that only gain them in child 3; nothing shipped is fail-open without it |
 | RFC gaps | - |
 | Depends | `plan/post-release/features/spec-oauth-login-3-bearer-api-surfaces.md`, `plan/post-release/features/spec-mgmt-mtls-client-certificate.md` |

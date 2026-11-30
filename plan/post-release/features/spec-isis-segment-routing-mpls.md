@@ -5,6 +5,7 @@
 | Status | skeleton |
 | Scope | protocol |
 | Priority | P3 |
+| Subsystem | isis |
 | Release reason | Adds a capability absent from the supported release: IS-IS Segment Routing over MPLS (RFC 8667). No release profile lists RFC 8667, so no summary is written or enrolled until Thomas brings it into scope (`ai/META-DECISIONS.md`). |
 | RFC gaps | - |
 | Depends | - |

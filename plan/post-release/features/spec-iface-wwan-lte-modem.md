@@ -5,6 +5,7 @@
 | Status | skeleton |
 | Scope | config |
 | Priority | P3 |
+| Subsystem | forwarding |
 | Release reason | Adds a capability absent from the supported release: a cellular (LTE or 5G) uplink through a WWAN modem. No shipped behavior depends on it |
 | RFC gaps | - |
 | Depends | - |

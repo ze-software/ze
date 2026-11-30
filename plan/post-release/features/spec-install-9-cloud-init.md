@@ -4,6 +4,7 @@
 |-------|-------|
 | Status | design |
 | Priority | P3 |
+| Subsystem | appliance |
 | Release reason | Cloud-init is an additional deployment integration, not a missing first-release installer artifact. |
 | Depends | spec-install-8-appliance-iso (completed; closed, learned 854) |
 | Phase | RESEARCH |

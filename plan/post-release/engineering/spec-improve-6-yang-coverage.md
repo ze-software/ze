@@ -4,6 +4,7 @@
 |-------|-------|
 | Status | ready |
 | Priority | P3 |
+| Subsystem | config-cli |
 | Release reason | Release-independent improve 6 yang coverage work; historical findings do not establish a current product defect. |
 | Depends | - |
 | Phase | - |

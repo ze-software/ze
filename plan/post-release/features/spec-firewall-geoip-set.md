@@ -5,6 +5,7 @@
 | Status | skeleton |
 | Scope | plugin |
 | Priority | P3 |
+| Subsystem | forwarding |
 | Release reason | New firewall capability VyOS offers (country-code match) and Ze lacks; nothing shipped is wrong without it, so it is post-release feature work. |
 | RFC gaps | - |
 | Depends | - |

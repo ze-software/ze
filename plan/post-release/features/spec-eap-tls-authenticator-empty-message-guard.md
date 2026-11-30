@@ -4,6 +4,7 @@
 |-------|-------|
 | Status | design |
 | Priority | P3 |
+| Subsystem | ipsec |
 | Release reason | Optional empty-message hardening: the existing handshake is bounded by its reaper and the source establishes no RFC deviation. |
 | Scope | protocol |
 | Depends | - |

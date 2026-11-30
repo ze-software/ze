@@ -5,6 +5,7 @@
 | Status | design |
 | Scope | config |
 | Priority | P3 |
+| Subsystem | vpp |
 | Release reason | Post-release by owner ruling of 2026-11-28 (voice-transcribed: "VPP is for post-release"; "we do not have the time to complete VPP before the release"; `ai/META-DECISIONS.md`, Goal and scope): the first release ships the kernel dataplane and does not present VPP as supported, so this VPP work no longer holds it. It stays owed before VPP is announced as supported. This takes the 2026-11-24 v1.0 default change (`vpp.lcp.netns` to `""`) out of the first release with the rest of VPP. Earlier release reason: Default VPP LCP configuration isolates TAP mirrors in `"dataplane"` where BGP and other routing protocols cannot bind; defaulting `vpp.lcp.netns` to `""` makes VPP LCP and routing protocols work together out of the box for v1.0. |
 | RFC gaps | - |
 | Depends | - |

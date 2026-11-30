@@ -5,6 +5,7 @@
 | Status | skeleton |
 | Scope | protocol |
 | Priority | P3 |
+| Subsystem | subscriber |
 | Release reason | L2TP subscriber RADIUS ships Experimental in the first release under the owner's scope rule, so this is post-release work. |
 | RFC gaps | RFC3162-2.3-1, RFC3162-3.2-1, RFC3162-5-1 |
 | Depends | - |

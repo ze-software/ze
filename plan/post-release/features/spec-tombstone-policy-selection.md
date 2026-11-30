@@ -4,6 +4,7 @@
 |-------|-------|
 | Status | skeleton |
 | Priority | P3 |
+| Subsystem | bgp |
 | Release reason | Per-peer and group strip or propagate selection is absent; restoring the inherited forwarding default remains a release repair. |
 | Depends | `plan/release/fixes/spec-tombstone-forwarding-policy.md` |
 | Phase | - |

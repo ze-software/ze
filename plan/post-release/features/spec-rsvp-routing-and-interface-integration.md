@@ -4,6 +4,7 @@
 |-------|-------|
 | Status | design |
 | Priority | P3 |
+| Subsystem | mpls |
 | Release reason | RSVP-TE ships Experimental in the first release under the owner's scope rule, so this is post-release work. |
 | Scope | protocol |
 | RFC gaps | RFC2205-2-11, RFC2205-2-12, RFC2205-3-6, RFC2205-3-21, RFC2205-3-23, RFC2205-3-33, RFC2205-3-38, RFC2205-3-40 |

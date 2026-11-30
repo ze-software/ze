@@ -5,6 +5,7 @@
 | Status | skeleton |
 | Scope | config |
 | Priority | P3 |
+| Subsystem | forwarding |
 | Release reason | Adds a capability absent from the supported release: VLAN-aware bridges (VyOS `enable-vlan`, per-member allowed and native VLANs). Non-VLAN-aware bridges stay shipped and required |
 | RFC gaps | - |
 | Depends | - |

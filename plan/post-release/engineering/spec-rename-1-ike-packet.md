@@ -4,6 +4,7 @@
 |-------|-------|
 | Status | ready |
 | Priority | P3 |
+| Subsystem | ipsec |
 | Release reason | Release-independent rename 1 ike packet work; historical findings do not establish a current product defect. |
 | Depends | - |
 | Phase | - |

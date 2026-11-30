@@ -4,6 +4,7 @@
 |-------|-------|
 | Status | skeleton |
 | Priority | P3 |
+| Subsystem | forwarding |
 | Release reason | A WireGuard recording and showcase chapter are optional presentation work, not proof of the shipped tunnel. |
 | Scope | protocol \| tooling \| docs |
 | Depends | Kernel prerequisite complete (`spec-appliance-kernel-vpn-modules`); see `docs/architecture/appliance/kernel-profiles.md`. Product runtime proof remains in `plan/post-release/features/spec-wireguard-runtime-proof.md`. |

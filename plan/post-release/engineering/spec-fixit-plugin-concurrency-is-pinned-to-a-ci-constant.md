@@ -4,6 +4,7 @@
 |-------|-------|
 | Status | blocked |
 | Priority | P3 |
+| Subsystem | evidence |
 | Release reason | Release-independent fixit plugin concurrency is pinned to a ci constant work; historical findings do not establish a current product defect. |
 | Blocked by | Phase 3 only: the AC-2, AC-4 and AC-5 suite measurements on a quiet 32-core Linux host (owner condition 2026-10-08: BGP session landed, machine quiet) |
 | Scope | tooling |

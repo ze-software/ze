@@ -5,6 +5,7 @@
 | Status | skeleton |
 | Scope | protocol |
 | Priority | P3 |
+| Subsystem | ipsec |
 | Release reason | - (RFC 4739 is reached only by the vpn-concentrator profile, which is not a release profile) |
 | RFC gaps | - |
 | Depends | - |

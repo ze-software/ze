@@ -4,6 +4,7 @@
 |-------|-------|
 | Status | skeleton |
 | Priority | P3 |
+| Subsystem | services |
 | Release reason | Adds a capability absent from the supported release; existing supported behavior and its obligations remain required. |
 | Scope | plugin |
 | Depends | - |

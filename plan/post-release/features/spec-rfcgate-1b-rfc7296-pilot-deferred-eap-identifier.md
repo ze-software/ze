@@ -9,6 +9,7 @@
 |-------|-------|
 | Status | blocked |
 | Priority | P3 |
+| Subsystem | ipsec |
 | Release reason | IPsec, IKE and EAP ship Experimental in the first release under the owner's scope rule, so this is post-release work. |
 | Scope | protocol |
 | Depends | - |

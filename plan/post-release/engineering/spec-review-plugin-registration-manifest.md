@@ -4,6 +4,7 @@
 |-------|-------|
 | Status | design |
 | Priority | P3 |
+| Subsystem | daemon |
 | Release reason | Release-independent review plugin registration manifest work; historical findings do not establish a current product defect. |
 | Depends | - |
 | Phase | - |

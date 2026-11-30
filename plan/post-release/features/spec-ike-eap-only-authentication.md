@@ -4,6 +4,7 @@
 |-------|-------|
 | Status | skeleton |
 | Priority | P3 |
+| Subsystem | ipsec |
 | Release reason | - (RFC 5998 is reached only by the vpn-concentrator profile, which is not a release profile) |
 | Scope | protocol |
 | Depends | - |

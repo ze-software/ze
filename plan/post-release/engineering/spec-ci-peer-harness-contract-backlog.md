@@ -4,6 +4,7 @@
 |-------|-------|
 | Status | skeleton |
 | Priority | P3 |
+| Subsystem | evidence |
 | Release reason | Uncommissioned harness investigations remain optional; inherited same-UPDATE product proof has a release-validation owner. |
 | Scope | tooling |
 | Depends | - |

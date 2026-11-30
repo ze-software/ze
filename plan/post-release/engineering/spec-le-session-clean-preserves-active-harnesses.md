@@ -5,6 +5,7 @@
 | Status | skeleton |
 | Scope | tooling |
 | Priority | P3 |
+| Subsystem | evidence |
 | Release reason | Development session cleanup can expose active harness evidence to deletion. No shipped daemon behavior changes |
 | RFC gaps | - |
 | Depends | - |

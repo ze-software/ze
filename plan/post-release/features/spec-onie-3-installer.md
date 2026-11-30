@@ -5,6 +5,7 @@
 | Status | design |
 | Scope | cli |
 | Priority | P3 |
+| Subsystem | appliance |
 | Release reason | Installing from ONIE is added platform support for switches; the ISO and PXE installers already cover the first release. |
 | RFC gaps | - |
 | Depends | spec-onie-1-hardware-model (the model names the switches an installer accepts), spec-onie-2-relative-partitions (Ze beside other partitions, and the placement function), spec-appliance-perm-grows-at-install (growth) |

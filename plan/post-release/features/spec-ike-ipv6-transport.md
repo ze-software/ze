@@ -5,6 +5,7 @@
 | Status | skeleton |
 | Scope | protocol |
 | Priority | P3 |
+| Subsystem | ipsec |
 | Release reason | IKEv2 runs only over IPv4: an IPv6 peer or an AAAA-only name cannot be reached, and commit accepts both. Post-release feature; the commit refusal half is the defect to settle first. |
 | RFC gaps | - |
 | Depends | - |

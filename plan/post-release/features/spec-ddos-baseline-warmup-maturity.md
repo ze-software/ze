@@ -4,6 +4,7 @@
 |-------|-------|
 | Status | skeleton |
 | Priority | P3 |
+| Subsystem | services |
 | Release reason | Graduated maturity thresholds are an enhancement independent of the separately owned stale-restore defect. |
 | Scope | plugin |
 | Depends | - |

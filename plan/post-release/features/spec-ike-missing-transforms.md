@@ -4,6 +4,7 @@
 |-------|-------|
 | Status | ready |
 | Priority | P3 |
+| Subsystem | ipsec |
 | Release reason | New IKE transforms are safely refused today; the remaining inaccurate feature claim is split into release validation. |
 | Scope | protocol |
 | Depends | - |

@@ -4,6 +4,7 @@
 |-------|-------|
 | Status | skeleton |
 | Priority | P3 |
+| Subsystem | config-cli |
 | Release reason | Release-independent yang config leaf short and long help work; historical findings do not establish a current product defect. |
 | Scope | config |
 | Depends | `spec-yang-short-and-long-command-help` (closed) |

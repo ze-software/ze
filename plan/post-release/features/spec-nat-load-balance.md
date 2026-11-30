@@ -5,6 +5,7 @@
 | Status | skeleton |
 | Scope | config |
 | Priority | P3 |
+| Subsystem | forwarding |
 | Release reason | New NAT capability VyOS offers and Ze lacks; nothing shipped is wrong without it, so it is post-release feature work. |
 | RFC gaps | - |
 | Depends | - |

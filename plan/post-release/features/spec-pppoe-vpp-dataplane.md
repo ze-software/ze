@@ -5,6 +5,7 @@
 | Status | in-progress |
 | Scope | protocol |
 | Priority | P2 |
+| Subsystem | vpp |
 | Release reason | Owner decision: Ze terminates PPPoE subscriber sessions in VPP, after the first release (OD-5, decided 2026-10-28). The shipped-behaviour fix that was Phase 1 (validate accepts PPPoE under the VPP backend and every session then fails) moved to `spec-pppoe-refuse-vpp-backend` |
 | RFC gaps | - |
 | Depends | `plan/post-release/features/spec-vpp-failure-lifecycle.md` (OD-2 and AC-12 consume its form-1 continuation inside the timer and its declared-loss event) |

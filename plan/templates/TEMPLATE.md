@@ -12,7 +12,7 @@
 | Status | skeleton |
 | Scope | protocol \| cli \| plugin \| config \| tooling \| docs |
 | Priority | P0 \| P1 \| P2 \| P3 |
-| Subsystem | <component id from website/data/release-components.json; required under plan/release/> |
+| Subsystem | <component id from website/data/release-components.json; required under plan/release/ (a release id) and plan/post-release/ (any id)> |
 | Release reason | <why this work belongs in its release category> |
 | RFC gaps | - |
 | Depends | - |

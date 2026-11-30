@@ -5,6 +5,7 @@
 | Status | skeleton |
 | Scope | plugin |
 | Priority | P3 |
+| Subsystem | vpp |
 | Release reason | VPP telemetry ships with interface, node and system groups; the other stat-segment groups are added monitoring |
 | RFC gaps | - |
 | Depends | - |

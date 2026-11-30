@@ -5,6 +5,7 @@
 | Status | skeleton |
 | Scope | config |
 | Priority | P3 |
+| Subsystem | mgmt-security |
 | Release reason | VRF is post-release (`spec-vrf-0-umbrella.md`); putting management listeners in a VRF needs VRF first |
 | RFC gaps | - |
 | Depends | `plan/post-release/features/spec-vrf-0-umbrella.md` |

@@ -4,6 +4,7 @@
 |-------|-------|
 | Status | skeleton |
 | Priority | P3 |
+| Subsystem | ipsec |
 | Release reason | Adds a BSD platform or backend; release correctness of existing Linux support is not deferred. |
 | Scope | protocol |
 | Depends | `plan/post-release/features/spec-bsd-family-interface-backend.md` (P3 PF_KEY writer for TCP-MD5), `plan/post-release/features/spec-bsd-qemu-guest-kind.md` |

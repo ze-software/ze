@@ -4,6 +4,7 @@
 |-------|-------|
 | Status | ready |
 | Priority | P3 |
+| Subsystem | evidence |
 | Release reason | Release-independent fixit netns test dut tags work; historical findings do not establish a current product defect. |
 | Depends | — |
 | Phase | 0/2 (research) |

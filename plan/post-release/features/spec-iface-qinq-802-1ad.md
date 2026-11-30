@@ -5,6 +5,7 @@
 | Status | skeleton |
 | Scope | config |
 | Priority | P3 |
+| Subsystem | forwarding |
 | Release reason | Adds a capability absent from the supported release (IEEE 802.1ad stacked VLANs). Single-tag 802.1Q units stay shipped and required |
 | RFC gaps | - |
 | Depends | spec-iface-delete-parent-before-vlan-rolls-back.md |

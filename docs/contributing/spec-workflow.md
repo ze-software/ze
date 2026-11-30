@@ -15,7 +15,7 @@ validates it on every write.
 |-------|---------|--------|
 | Status | Current state | `skeleton`, `design`, `ready`, `in-progress`, `verification`, `blocked`, `deferred`, `done` |
 | Priority | Ordering within the release queue | `P0` security, data loss or fail-open; `P1` routing, configuration or lifecycle correctness; `P2` release proof/delivery or a release-independent proposal; `P3` post-release work |
-| Subsystem | The release component the spec belongs to | A component `id` of `website/data/release-components.json`. Every spec under `plan/release/` owes one row naming a release component, and `./le commit create` refuses it missing, empty, repeated, unknown or naming a component after the release. A spec filed after the release may carry it; it keeps the row when it moves out. An absent row reads as empty |
+| Subsystem | The component the spec belongs to | A component `id` of `website/data/release-components.json`. Every spec under `plan/release/` owes one row naming a release component, and every spec under `plan/post-release/` one row naming any component, release or after the release (`vpp`); `./le commit create` refuses either missing, empty, repeated or unknown, and a release spec naming a component after the release. The homepage countdown counts only the release specs: a post-release row is ready for the objective the next release sets. A proposal may carry it. An absent row reads as empty |
 | Release reason | Why this work belongs in its release category | A concise rationale based on remaining work and evidence |
 | RFC gaps | The RFC gaps the spec closes | A comma list of requirement ids (`RFC3948-5.1-1`) and RFC summary stems (`rfc7947`), or `-` for none. An absent row also declares none |
 | Handoff | Who closes this spec | `verify` for the two-session handoff, `-` for closure in the same session |
@@ -64,8 +64,11 @@ read a relocation (`writeRelocation`, "Moving a spec between queues"): the
 gates that judge a design stand aside for it, the door and Design decisions
 reads, the source reads and cited paths, the Existing Mechanisms section and
 the daemon-path proof included, and `writeLineCitation` judges the added row
-itself. The commit gate does not judge its Existing Mechanisms either, and
-still refuses a `Subsystem` value that names no release component. The row
+itself. The gates read the row the same way in every spec bucket,
+`plan/release/` and `plan/post-release/` alike. The commit gate does not
+judge its Existing Mechanisms either, and still refuses a `Subsystem` value
+the spec's tree does not admit: an unknown id anywhere, and a component
+after the release in a release spec. The row
 plus any other changed line is an edit, judged by every gate.
 <!-- source: internal/le/spec/status/subsystem.go -- SubsystemAdded, SubsystemRows -->
 <!-- source: internal/le/hookruntime/specrelocation.go -- writeRelocation, subsystemRow -->

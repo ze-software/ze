@@ -4,6 +4,7 @@
 |-------|-------|
 | Status | skeleton |
 | Priority | P3 |
+| Subsystem | daemon |
 | Release reason | Release-independent config operation oldconfig has no reader work; historical findings do not establish a current product defect. |
 | Scope | config |
 | Depends | - |

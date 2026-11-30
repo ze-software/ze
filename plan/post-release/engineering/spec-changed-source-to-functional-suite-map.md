@@ -4,6 +4,7 @@
 |-------|-------|
 | Status | skeleton |
 | Priority | P3 |
+| Subsystem | evidence |
 | Release reason | Release-independent changed source to functional suite map work; historical findings do not establish a current product defect. |
 | Scope | tooling |
 | Depends | plan/post-release/engineering/spec-verify-scope-5-suite-coverage-map.md |

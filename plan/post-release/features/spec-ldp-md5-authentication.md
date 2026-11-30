@@ -4,6 +4,7 @@
 |-------|-------|
 | Status | skeleton |
 | Priority | P3 |
+| Subsystem | mpls |
 | Release reason | Configurable LDP TCP-MD5 authentication is absent; preserve the feature obligation without treating absent optional configuration as a shipped defect. |
 | Scope | protocol |
 | Depends | - |

@@ -5,6 +5,7 @@
 | Status | skeleton |
 | Scope | protocol |
 | Priority | P3 |
+| Subsystem | forwarding |
 | Release reason | Adds a capability the `fttx-edge` profile lists as Absent (RFC 3022, RFC 4787, RFC 5382); the shipped firewall `snat`/`masquerade` primitives and their obligations remain required and are not changed in meaning. |
 | RFC gaps | - |
 | Depends | - |

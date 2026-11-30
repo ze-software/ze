@@ -4,6 +4,7 @@
 |-------|-------|
 | Status | design |
 | Priority | P3 |
+| Subsystem | bgp |
 | Release reason | Opt-in rejected-route retention and cumulative diagnostics are additional capabilities, not the received-count repair. |
 | Depends | - |
 | Phase | - |

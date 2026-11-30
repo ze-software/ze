@@ -5,6 +5,7 @@
 | Status | skeleton |
 | Scope | cli |
 | Priority | P3 |
+| Subsystem | config-cli |
 | Release reason | Enhancement to interactive CLI session help and completion: shows argument-leaf `ze:help` text in `TreeCompleter.matchChildren` for compiled-in and external commands alike. Commands, arguments, and API parameters already work; this improves session usability after the first release. |
 | RFC gaps | - |
 | Depends | - |

@@ -10,6 +10,7 @@
 | Status | skeleton |
 | Scope | protocol |
 | Priority | P3 |
+| Subsystem | mpls |
 | Release reason | Post-release capability split from `plan/post-release/features/spec-rsvpte-non-rsvp-neighbors.md` by owner decision (2026-11-24): unstarted non-RSVP neighbor tracking and routing-protocol IP-tunnel notification do not block first release. |
 | RFC gaps | RFC3209-4.2.5-1, RFC2205-3-31 |
 | Depends | `plan/post-release/features/spec-rsvpte-non-rsvp-neighbors.md` |

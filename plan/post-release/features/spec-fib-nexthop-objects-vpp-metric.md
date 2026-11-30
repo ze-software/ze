@@ -4,6 +4,7 @@
 |-------|-------|
 | Status | skeleton |
 | Priority | P3 |
+| Subsystem | forwarding |
 | Release reason | Owner-separated nexthop groups, VPP metric mapping and VRF table production extend the existing rich-route path. |
 | Scope | plugin |
 | Depends | spec-vrf-0-umbrella.md |

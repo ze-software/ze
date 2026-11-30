@@ -5,6 +5,7 @@
 | Status | skeleton |
 | Scope | plugin |
 | Priority | P3 |
+| Subsystem | vpp |
 | Release reason | Post-release by owner ruling of 2026-11-28 (voice-transcribed: "VPP is for post-release"; "we do not have the time to complete VPP before the release"; `ai/META-DECISIONS.md`, Goal and scope): the first release ships the kernel dataplane and does not present VPP as supported, so this VPP work no longer holds it. It stays owed before VPP is announced as supported. Earlier release reason: An operator who boots with `firewall { backend vpp; }` can have the boot refused with `firewall-vpp: vpp not reachable` when VPP takes longer to accept API clients than the firewall's config stage waits: a shipped-daemon defect on the VPP data plane. |
 | RFC gaps | - |
 | Depends | - |

@@ -1,11 +1,16 @@
 // VALIDATES: specSubsystemRefusal refuses a carried release spec whose
 // Subsystem row is missing, empty, repeated, unknown or names a component
-// after the release, a spec declared both by a row and by a catalog list,
-// a move into the release without the row, and a catalog edit that orphans
-// a spec it does not carry; and a spec edit that only adds the row owes no
-// Existing Mechanisms section.
+// after the release, a carried post-release spec whose row is missing (a
+// catalog list naming it included), empty, repeated or unknown, a spec
+// declared both by a row and by a catalog list, a move into the release
+// without the row, and a catalog edit that orphans a spec it does not carry;
+// it admits a post-release spec naming a release component or one after the
+// release, and a proposal with no row; and a spec edit that only adds the row
+// owes no Existing Mechanisms section.
 // PREVENTS: a release spec landing with no component, which the homepage
-// countdown could not count, and the row backfill tripping the mechanisms gate.
+// countdown could not count, a post-release spec landing without the
+// component the next release's objective counts it in, and the row backfill
+// tripping the mechanisms gate.
 package commit
 
 import (
@@ -46,6 +51,7 @@ func TestCommitRefusesAReleaseSpecWithoutAKnownSubsystem(t *testing.T) {
 	root := subsystemRepository(t, map[string]string{})
 	spec := "plan/release/fixes/spec-widget.md"
 	post := "plan/post-release/features/spec-listed-later.md"
+	other := "plan/post-release/features/spec-other.md"
 	cases := []struct {
 		name, path, rows, refusal string
 	}{
@@ -56,9 +62,14 @@ func TestCommitRefusesAReleaseSpecWithoutAKnownSubsystem(t *testing.T) {
 		{"after-the-release", spec, "| Subsystem | vpp |\n", "a component that comes after the first release"},
 		{"declared-twice", post, "| Subsystem | bmp |\n", "declares its component twice"},
 		{"known", spec, "| Subsystem | bgp |\n", ""},
-		{"post-release-by-list", post, "", ""},
+		{"post-release-missing", other, "", "has no Subsystem row"},
+		{"post-release-listed-missing", post, "", "still lists it under bgp"},
+		{"post-release-empty", other, "| Subsystem |  |\n", "has an empty Subsystem row"},
+		{"post-release-repeated", other, "| Subsystem | bgp |\n| Subsystem | vpp |\n", "has 2 Subsystem rows"},
+		{"post-release-unknown", other, "| Subsystem | bfd |\n", "names bfd in its Subsystem row, which website/data/release-components.json does not hold"},
+		{"post-release-release-row", other, "| Subsystem | bgp |\n", ""},
 		{"post-release-after-row", "plan/post-release/features/spec-dataplane.md", "| Subsystem | vpp |\n", ""},
-		{"post-release-undeclared", "plan/post-release/features/spec-other.md", "", ""},
+		{"proposal-undeclared", "plan/proposals/spec-idea.md", "", ""},
 	}
 	for _, test := range cases {
 		t.Run(test.name, func(t *testing.T) {

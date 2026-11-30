@@ -5,6 +5,7 @@
 | Status | skeleton |
 | Scope | protocol |
 | Priority | P3 |
+| Subsystem | mpls |
 | Release reason | Adds a capability absent from the supported release: GTSM for LDP (RFC 6720), negotiated through the Hello G flag. No release profile lists RFC 6720, so no summary is written or enrolled until Thomas brings it into scope. RFC 7552 (LDP over IPv6) makes GTSM mandatory for IPv6 Link Hellos; Ze's LDP is IPv4-only today, so that obligation arrives with LDP IPv6. |
 | RFC gaps | - |
 | Depends | - |

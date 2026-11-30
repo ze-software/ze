@@ -4,6 +4,7 @@
 |-------|-------|
 | Status | skeleton |
 | Priority | P3 |
+| Subsystem | evidence |
 | Release reason | Release-independent rfc evidence strength 5 black box conformance work; historical findings do not establish a current product defect. |
 | Scope | tooling |
 | Depends | `plan/release/validation/spec-rfc-evidence-strength-0-umbrella.md` (children 1 to 4 first, by the owner's priority order) |

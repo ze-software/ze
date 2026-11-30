@@ -5,6 +5,7 @@
 | Status | ready |
 | Scope | plugin |
 | Priority | P3 |
+| Subsystem | containers |
 | Release reason | A new capability: Ze runs OCI container images itself. No shipped behavior is wrong without it, so it is a post-release feature until the owner brings it into the first release. |
 | RFC gaps | - |
 | Depends | - |

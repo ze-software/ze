@@ -4,6 +4,7 @@
 |-------|-------|
 | Status | skeleton |
 | Priority | P3 |
+| Subsystem | forwarding |
 | Release reason | Release-independent dataplane seams 1 route type numbering work; historical findings do not establish a current product defect. |
 | Scope | protocol |
 | Depends | `plan/post-release/engineering/spec-dataplane-seams-0-umbrella.md` (finding F-1) |

@@ -4,6 +4,7 @@
 |-------|-------|
 | Status | skeleton |
 | Priority | P3 |
+| Subsystem | evidence |
 | Release reason | Development tooling for the weekly public update; no shipped behaviour changes |
 | Scope | tooling |
 | Depends | two weekly updates recorded in `plan/records/weekly-fragment-measure.md` |

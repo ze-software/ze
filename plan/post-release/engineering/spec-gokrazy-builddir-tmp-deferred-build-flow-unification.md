@@ -4,6 +4,7 @@
 |-------|-------|
 | Status | skeleton |
 | Priority | P3 |
+| Subsystem | appliance |
 | Release reason | Single-builder convenience equivalence remains open; historical credential injection and checksum defects are already repaired, not current release blockers. |
 | Depends | - |
 | Phase | - |

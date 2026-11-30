@@ -5,6 +5,7 @@
 | Status | in-progress |
 | Scope | cli |
 | Priority | P3 |
+| Subsystem | appliance |
 | Release reason | It exists for the container work, which is a post-release feature. Owner ruling of 2026-11-16: "The appliance grows its persistent partition to the disk at install. This is appliance work of its own and comes before the image store." No shipped behavior is wrong without it |
 | RFC gaps | - |
 | Depends | `spec-appliance-perm-format.md` (its phase 3: the format with the stored project-quota option, which AC-7 reads on a booted appliance, and which the QEMU install proofs mount). Split on 2026-11-29: the format and the size cap moved to `spec-appliance-perm-format.md`, and the install over a finished install (the former phase 9) to `spec-appliance-perm-kept-on-reinstall.md`, which waits on phases 4 and 5 here. `spec-onie-2-relative-partitions.md` reuses the writer whose order phase 4 sets |

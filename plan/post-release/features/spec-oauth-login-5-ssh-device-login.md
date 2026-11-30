@@ -5,6 +5,7 @@
 | Status | skeleton |
 | Scope | config |
 | Priority | P3 |
+| Subsystem | mgmt-security |
 | Release reason | Post-release by Thomas's decision (umbrella Task). A further login on an SSH server that already authenticates by password and public key; nothing shipped is fail-open without it |
 | RFC gaps | - |
 | Depends | `plan/post-release/features/spec-oauth-login-1-token-verifier.md`, `plan/post-release/features/spec-oauth-login-2-identity-mapping.md`, `plan/post-release/features/spec-oauth-login-4-web-sign-in.md` |

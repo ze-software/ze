@@ -5,6 +5,7 @@
 | Status | design |
 | Scope | cli |
 | Priority | P3 |
+| Subsystem | appliance |
 | Release reason | It exists for the container work, which is a post-release feature: the image store needs the kernel to refuse a write past a size cap on a folder of the persistent partition. Split on 2026-11-29 from `spec-appliance-perm-grows-at-install.md`, whose phases 1 to 3 wrote the leaves this spec uses. No shipped behavior is wrong without it |
 | RFC gaps | LINUX-EXT4-DISK-LAYOUT-Super-16, LINUX-EXT4-DISK-LAYOUT-Checksums-1 |
 | Depends | - (phases 1 to 3 of `spec-appliance-perm-grows-at-install.md`, which wrote `internal/appliance/permformat`, `internal/core/ext4fs` and `internal/core/projquota`, have landed). `spec-onie-2-relative-partitions.md`, `spec-appliance-perm-grows-at-install.md` (its AC-7) and `spec-appliance-perm-kept-on-reinstall.md` wait on phase 3 of this spec, the format with metadata checksums |

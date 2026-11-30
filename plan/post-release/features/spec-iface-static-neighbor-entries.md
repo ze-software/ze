@@ -5,6 +5,7 @@
 | Status | skeleton |
 | Scope | config |
 | Priority | P3 |
+| Subsystem | forwarding |
 | Release reason | Adds a capability absent from the supported release: operator-configured static ARP and IPv6 neighbor entries. The shipped neighbor table readback stays required |
 | RFC gaps | - |
 | Depends | - |

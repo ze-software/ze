@@ -4,6 +4,7 @@
 |-------|-------|
 | Status | design |
 | Priority | P3 |
+| Subsystem | daemon |
 | Release reason | Registration-lifetime review and dead snapshot removal have no established supported late-producer defect. |
 | Depends | - |
 | Phase | - |

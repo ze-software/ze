@@ -4,6 +4,7 @@
 |-------|-------|
 | Status | skeleton |
 | Priority | P3 |
+| Subsystem | evidence |
 | Release reason | Release-independent parallel agents verify a tree nobody authored work; historical findings do not establish a current product defect. |
 | Scope | tooling |
 | Depends | - |

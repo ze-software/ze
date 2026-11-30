@@ -4,6 +4,7 @@
 |-------|-------|
 | Status | design |
 | Priority | P3 |
+| Subsystem | evidence |
 | Release reason | Later architectural migration remains unauthorized and post-release; outstanding delivered Phase 1 proof has a release-validation owner. |
 | Scope | tooling, config, protocol |
 | Depends | Phase 1: `spec-config-yang-loader-structural-checks` (closed in b7e3dc565b) lands first, and the goyang enum numbering fix (another agent, 2026-10-09; first a fork `replace`, since 2026-10-21 `internal/le/vendorpatch/patches/goyang-enum-negative.patch` over upstream goyang) lands before step 1. Later phases: reconcile the completed enum migration before changing its producers; coordinate overlapping IKE plans below |

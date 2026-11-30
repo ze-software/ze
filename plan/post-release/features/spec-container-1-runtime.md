@@ -5,6 +5,7 @@
 | Status | in-progress |
 | Scope | plugin |
 | Priority | P3 |
+| Subsystem | containers |
 | Release reason | A post-release feature by owner ruling (O-3 of `spec-container-0-umbrella.md`): Ze runs OCI container images itself. No shipped behavior is wrong without it. |
 | RFC gaps | - |
 | Depends | - |

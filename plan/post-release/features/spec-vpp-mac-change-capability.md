@@ -4,6 +4,7 @@
 |-------|-------|
 | Status | skeleton |
 | Priority | P3 |
+| Subsystem | vpp |
 | Release reason | VPP MAC capability/preflight enhancement follows existing fail-closed apply behavior, not silent success. |
 | Scope | plugin |
 | Depends | - |

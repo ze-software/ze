@@ -5,6 +5,7 @@
 | Status | design |
 | Scope | cli |
 | Priority | P3 |
+| Subsystem | appliance |
 | Release reason | The driver report serves the hardware model input, added platform support for the builder; today's images build and boot without it. |
 | RFC gaps | - |
 | Depends | spec-onie-1-hardware-model (the model file's `drivers` key, `model show` and the doctor check this report extends) |

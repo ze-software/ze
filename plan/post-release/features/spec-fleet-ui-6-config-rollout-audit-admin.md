@@ -5,6 +5,7 @@
 | Status | ready |
 | Scope | web, fleet |
 | Priority | P3 |
+| Subsystem | fleet |
 | Release reason | Adds a capability absent from the supported release; existing supported behavior and its obligations remain required. |
 | RFC gaps | - |
 | Depends | spec-fleet-ui-2-estate-tree-and-device-tables.md, spec-fleet-ui-5-alarm-list (closed 2026-11-27; documented in `docs/architecture/fleet-alarms.md`), spec-fleet-ui-9-tasks-notifications-and-alarm-pages.md, spec-fleet-2-config-templates.md, spec-fleet-3-audit-trail (closed 2026-11-28; documented in `docs/architecture/fleet-config.md` and `docs/guide/audit.md`), spec-fleet-5-staged-rollout.md, spec-fleet-7-config-reconnect-resolution |

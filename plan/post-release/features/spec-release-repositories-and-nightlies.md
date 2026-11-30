@@ -9,6 +9,7 @@
 | Handoff | - |
 | Updated | 2026-10-22 |
 | Priority | P3 |
+| Subsystem | appliance |
 | Release reason | Retained later capability or corpus expansion; shipped correctness and required release proof stay with the companion. |
 
 ## Task

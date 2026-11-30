@@ -5,6 +5,7 @@
 | Status | design |
 | Scope | cli |
 | Priority | P3 |
+| Subsystem | appliance |
 | Release reason | A per-model console and ISO check serve the hardware model input, added platform support for the builder; today's images build and boot without it. |
 | RFC gaps | LINUX-SERIAL-CONSOLE-x-6 |
 | Depends | spec-onie-1-hardware-model (the model file's `console` and `firmware` keys), spec-onie-1-model-in-appliance-config (`image.model`, `Validate` and the installer profile accessor), spec-onie-1-runtime-fragment-reader (the ordered fragment reader the serial console test applies) |

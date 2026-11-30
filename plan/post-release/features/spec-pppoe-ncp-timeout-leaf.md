@@ -5,6 +5,7 @@
 | Status | skeleton |
 | Scope | config |
 | Priority | P3 |
+| Subsystem | subscriber |
 | Release reason | PPPoE ships Experimental in the first release under the owner's scope rule, so this is post-release work. |
 | RFC gaps | RFC1661-3.6-4 |
 | Depends | - |

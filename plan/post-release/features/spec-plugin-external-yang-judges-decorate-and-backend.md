@@ -5,6 +5,7 @@
 | Status | skeleton |
 | Scope | plugin |
 | Priority | P3 |
+| Subsystem | config-cli |
 | Release reason | Completes a post-release feature, the YANG of an external plugin joined at `ze start`: the owner made this check a fix to do after the release (2026-11-17). |
 | RFC gaps | - |
 | Depends | - |

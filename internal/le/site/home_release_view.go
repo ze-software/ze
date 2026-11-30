@@ -73,7 +73,7 @@ type releaseViewCountdown struct {
 
 // releaseViewCell is one component's cell. A cell reads either Percent with
 // Unit, or Post; the other values are then empty. Delayed is empty when no
-// spec of the component moved after the release, and Area and Line are empty
+// spec filed after the release names the component, and Area and Line are empty
 // when the component has no curve to draw.
 type releaseViewCell struct {
 	Name    string `json:"name"`
@@ -282,7 +282,8 @@ func releaseViewCells(rows []releaseRow, history *releaseHistory) []releaseViewC
 }
 
 // releaseOnlyDelayed answers whether a component has nothing left and nothing
-// closed, and specs that moved after the first release.
+// closed, and at least one spec filed under plan/post-release/ whose
+// Subsystem row names it.
 func releaseOnlyDelayed(row *releaseRow) bool {
 	if len(row.open) != 0 {
 		return false

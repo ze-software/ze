@@ -5,6 +5,7 @@
 | Status | skeleton |
 | Scope | config |
 | Priority | P3 |
+| Subsystem | mgmt-security |
 | Release reason | Post-release by Thomas's decision (umbrella Task). Moves a verifier MCP already ships and makes it fail closed by itself; MCP's shipped path is not fail-open today because its callers refuse an empty issuer and audience |
 | RFC gaps | - |
 | Depends | - |

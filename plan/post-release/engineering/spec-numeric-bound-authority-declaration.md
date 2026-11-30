@@ -5,6 +5,7 @@
 | Status | skeleton |
 | Scope | tooling |
 | Priority | P3 |
+| Subsystem | config-cli |
 | Release reason | Post-release by Thomas's decision of 2026-11-14 ("Keep half (a) as a release fix, rebuilt on the host-verdict mechanism. Move half (b) post-release, as opt-in for host-owned leaves."). It prevents the defect class; the three known instances are fixed before release by `plan/release/fixes/spec-config-bound-authority.md` |
 | RFC gaps | - |
 | Depends | `plan/release/fixes/spec-config-bound-authority.md` (the host checks a `host` declaration would point at); `plan/release/fixes/spec-yang-single-source-of-truth.md` (it reshapes how a leaf's type is derived and walks the same leaves, so the declaration and its gate are designed on top of that derivation, never beside it) |

@@ -4,6 +4,7 @@
 |-------|-------|
 | Status | skeleton |
 | Priority | P3 |
+| Subsystem | evidence |
 | Release reason | Optional four-group coverage and tooling remain undesigned; inherited shipped-behavior proof has separate release ownership. |
 | Scope | test coverage |
 | Depends | - |

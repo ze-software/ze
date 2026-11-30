@@ -5,6 +5,7 @@
 | Status | skeleton |
 | Scope | plugin |
 | Priority | P3 |
+| Subsystem | containers |
 | Release reason | A post-release feature. It is a child of the container work, which the owner placed after the first release (O-3 of `spec-container-0-umbrella.md`). No shipped behavior is wrong without it. |
 | RFC gaps | - |
 | Depends | spec-container-2-image-store, spec-container-3-network |

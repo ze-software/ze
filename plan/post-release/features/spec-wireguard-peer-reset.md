@@ -5,6 +5,7 @@
 | Status | skeleton |
 | Scope | cli |
 | Priority | P3 |
+| Subsystem | forwarding |
 | Release reason | An operational command Ze lacks; WireGuard config apply is unaffected |
 | RFC gaps | - |
 | Depends | - |

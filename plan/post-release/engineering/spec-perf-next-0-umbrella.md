@@ -4,6 +4,7 @@
 |-------|-------|
 | Status | blocked |
 | Priority | P3 |
+| Subsystem | bgp |
 | Release reason | Release-independent perf next 0 umbrella work; historical findings do not establish a current product defect. |
 | Blocked by | every child is closed; only the owner's AC-1/AC-3 stress run (QEMU Linux guest on his Mac, over a committed BGP tree, owner 2026-10-08) remains |
 | Depends | - |

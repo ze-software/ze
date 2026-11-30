@@ -4,6 +4,7 @@
 |-------|-------|
 | Status | ready |
 | Priority | P3 |
+| Subsystem | bgp |
 | Release reason | Release-independent route config plugin migration work; historical findings do not establish a current product defect. |
 | Depends | - |
 | Phase | 5/8 |

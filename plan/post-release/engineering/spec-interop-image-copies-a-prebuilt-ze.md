@@ -4,6 +4,7 @@
 |-------|-------|
 | Status | blocked |
 | Priority | P3 |
+| Subsystem | evidence |
 | Release reason | Release-independent interop image copies a prebuilt ze work; historical findings do not establish a current product defect. |
 | Blocked by | `plan/post-release/features/spec-ipsec-strongswan-interop-reds.md` and `plan/post-release/features/spec-ipsec-11-mobike.md` (AC-9: `interop-ipsec` green; the Docker host now runs Ze's kernel, closed in `spec-docker-hosts-run-the-ze-kernel`, and the MOBIKE reds moved to `spec-ipsec-11-mobike.md` on 2026-11-23) and a full `./le verify worktree` (AC-10) |
 | Scope | tooling |

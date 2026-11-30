@@ -5,6 +5,7 @@
 | Status | deferred |
 | Scope | plugin |
 | Priority | P3 |
+| Subsystem | daemon |
 | Release reason | Owner deferral, 2026-11-14: the event bus keeps its current behavior for the first release, because no test run so far has hit any of the four problems this spec describes. No design is chosen. |
 | RFC gaps | - |
 | Depends | - |

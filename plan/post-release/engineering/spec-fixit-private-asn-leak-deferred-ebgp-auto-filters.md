@@ -4,6 +4,7 @@
 |-------|-------|
 | Status | ready |
 | Priority | P3 |
+| Subsystem | bgp |
 | Release reason | Release-independent fixit private asn leak deferred ebgp auto filters work; historical findings do not establish a current product defect. |
 | Depends | - (but SEQUENCES against three in-progress specs -- see "Convergence") |
 | Phase | - |

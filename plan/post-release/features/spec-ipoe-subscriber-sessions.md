@@ -5,6 +5,7 @@
 | Status | skeleton |
 | Scope | protocol |
 | Priority | P3 |
+| Subsystem | subscriber |
 | Release reason | IPoE is an access method Ze does not offer; L2TP and PPPoE subscriber access ship without it |
 | RFC gaps | - |
 | Depends | `plan/post-release/features/spec-dhcp-server-renew-rebind-time.md`, `plan/post-release/features/spec-dhcp-server-client-classes.md` (option 82 reading and echo) |

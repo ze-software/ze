@@ -4,6 +4,7 @@
 |-------|-------|
 | Status | skeleton |
 | Priority | P3 |
+| Subsystem | config-cli |
 | Release reason | Full YANG expansion remains after the first release; required behavior of already accepted configuration is not waived. |
 | Scope | config |
 | Depends | - |

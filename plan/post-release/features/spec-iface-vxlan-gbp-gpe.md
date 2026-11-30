@@ -5,6 +5,7 @@
 | Status | skeleton |
 | Scope | config |
 | Priority | P3 |
+| Subsystem | forwarding |
 | Release reason | Adds two VXLAN extensions absent from the supported release: Group Based Policy (GBP) and Generic Protocol Extension (GPE). Plain VXLAN stays shipped and required |
 | RFC gaps | - |
 | Depends | - |

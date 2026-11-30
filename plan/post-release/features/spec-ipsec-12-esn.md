@@ -4,6 +4,7 @@
 |-------|-------|
 | Status | ready |
 | Priority | P3 |
+| Subsystem | ipsec |
 | Release reason | New ESN configuration, negotiation modes and 64-bit dataplane support remain optional; existing non-ESN response refusal belongs to the release-fix sibling. |
 | Depends | spec-ipsec-0-umbrella (native IKEv2 engine, XFRM/VPP dataplane); spec-ipsec-esp-selection-refusal (existing receive-path correctness, closed 2026-11-09) |
 | Phase | - |

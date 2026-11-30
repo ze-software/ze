@@ -4,6 +4,7 @@
 |-------|-------|
 | Status | skeleton |
 | Priority | P3 |
+| Subsystem | forwarding |
 | Release reason | Adds a BSD platform or backend; release correctness of existing Linux support is not deferred. |
 | Scope | plugin |
 | Depends | `plan/post-release/features/spec-bsd-family-interface-backend.md` (P1), `plan/post-release/features/spec-bsd-pf-firewall-backend.md` (pf queues share the pf ABI), `plan/post-release/features/spec-bsd-qemu-guest-kind.md` |

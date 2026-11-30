@@ -5,6 +5,7 @@
 | Status | skeleton |
 | Scope | tooling |
 | Priority | P3 |
+| Subsystem | evidence |
 | Release reason | Development tooling: the pretool test-weakening check refuses an agent's repair of test code that nothing committed holds, so the agent's honest edit is blocked. It ships nothing, so it is post-release engineering. |
 | RFC gaps | - |
 | Depends | `plan/post-release/engineering/spec-gates-share-one-semantic-population.md` (it owns this class's other `Proposed` rows and plans to close them in its changed-set phase; this spec is coordinated with it, or merged into it, at that spec's design pass) |

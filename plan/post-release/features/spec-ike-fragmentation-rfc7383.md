@@ -4,6 +4,7 @@
 |-------|-------|
 | Status | skeleton |
 | Priority | P3 |
+| Subsystem | ipsec |
 | Release reason | RFC 7383 negotiation and fragmentation are absent capabilities, not repairs to implemented fragmentation. |
 | Scope | protocol |
 | Depends | - |

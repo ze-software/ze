@@ -4,6 +4,7 @@
 |-------|-------|
 | Status | skeleton |
 | Priority | P3 |
+| Subsystem | mpls |
 | Release reason | RSVP-TE ships Experimental in the first release under the owner's scope rule, so this is post-release work. |
 | Depends | mpls-4-rsvp-te-fast-reroute (facility backup), mpls-3-rsvp-te (closed), mpls-1-kernel (closed) (inherited from the combined spec) |
 | Phase | - |

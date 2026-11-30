@@ -4,6 +4,7 @@
 |-------|-------|
 | Status | skeleton |
 | Priority | P3 |
+| Subsystem | mgmt-security |
 | Release reason | Adds a security policy or hardening capability; the source does not establish a current fail-open or data-loss defect. |
 | Scope | config |
 | Depends | - |

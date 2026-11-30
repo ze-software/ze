@@ -5,6 +5,7 @@
 | Status | skeleton |
 | Scope | config |
 | Priority | P3 |
+| Subsystem | services |
 | Release reason | Adds capabilities absent from the supported release: a DHCP-learned default route ranked by distance and placed in a chosen table, and a static route whose next hop follows a DHCP lease. The shipped DHCP default route keeps every current obligation. |
 | RFC gaps | - |
 | Depends | plan/post-release/features/spec-vrf.md (a learned route in a VRF's table needs the VRF device) |

@@ -5,28 +5,7 @@
       "id": "ipsec",
       "short": "IPsec & IKE",
       "title": "IPsec and IKE",
-      "specs": [
-        "eap-tls-anonymous-nai",
-        "ike-dpd-demand-driven",
-        "ike-eap-one-off-defects",
-        "ike-responder-auth-malformed-request-notify",
-        "ike-responder-refuses-esn-in-ike-sa-proposal",
-        "ike-rfc8247-mandatory-algorithms",
-        "ike-transform-support-claims",
-        "ipsec-0-umbrella",
-        "ipsec-close-action-and-dpd-action-select-nothing",
-        "ipsec-esp-dual-form-receive",
-        "ipsec-fragment-receive-and-kernel-proof",
-        "ipsec-key-exchange-ikev1-runs-ikev2",
-        "ipsec-nat-transport-runs-on-the-runtime-kernel",
-        "ipsec-remote-access",
-        "ipsec-rfc9190",
-        "ipsec-show-engine-down-reads-as-empty",
-        "ipsec-spd-name-selection",
-        "ipsec-strongswan-interop-reds",
-        "rfc3748-undeclared-met-obligations",
-        "wireguard-runtime-proof"
-      ]
+      "specs": []
     },
     {
       "id": "mgmt-security",
@@ -44,11 +23,7 @@
       "id": "daemon",
       "short": "Daemon & plugins",
       "title": "Daemon, plugins and diagnostics",
-      "specs": [
-        "doctor-coverage-13-routing-protocols",
-        "single-owner-reload-reconcile-3-firewall-nft-ownership",
-        "single-owner-reload-reconcile-5-isis-identity-purge"
-      ]
+      "specs": []
     },
     {
       "id": "bgp",
@@ -66,14 +41,7 @@
       "id": "ospf",
       "short": "OSPF",
       "title": "OSPF (v2 and v3)",
-      "specs": [
-        "ospf-isis-bfd-vrrp-one-off-defects",
-        "ospf-max-metric-startup-shutdown-windows",
-        "ospf-nssa-single-abr-producer",
-        "ospf-nssa-translator-reachability",
-        "ospfv3-external-path-preference",
-        "ospfv3-views-every-address-family-ospfv2-instances"
-      ]
+      "specs": []
     },
     {
       "id": "isis",
@@ -85,72 +53,31 @@
       "id": "mpls",
       "short": "MPLS",
       "title": "MPLS (LDP and RSVP-TE)",
-      "specs": [
-        "ldp-address-advertisement",
-        "ldp-capability-status-codes",
-        "ldp-dynamic-capability-receive-proof",
-        "ldp-label-request-path",
-        "ldp-path-vector-receive-proof",
-        "rsvp-message-validation",
-        "rsvp-refresh-timing",
-        "rsvp-routing-and-interface-integration",
-        "rsvp-te-one-to-one-config-fidelity",
-        "rsvpte-frr-link-protection-fallback",
-        "rsvpte-non-rsvp-neighbors",
-        "rsvpte-received-affinity-correctness",
-        "rsvpte-unsupported-ipv6-receive-proof"
-      ]
+      "specs": []
     },
     {
       "id": "bfd-vrrp",
       "short": "BFD & VRRP",
       "title": "BFD and VRRP",
-      "specs": [
-        "vrrp-deferred-keepalived-interop-scenarios",
-        "vrrp-owner-arp-rfc-defects"
-      ]
+      "specs": []
     },
     {
       "id": "forwarding",
       "short": "Kernel forwarding",
       "title": "Interfaces and forwarding (kernel)",
-      "specs": [
-        "fib-p4-acceptance-and-state-disposition",
-        "network-services-2-firewall-policyroute-defects",
-        "network-services-3-ldp-rsvpte-defects",
-        "policyroute-reload-make-before-break"
-      ]
+      "specs": []
     },
     {
       "id": "subscriber",
       "short": "Subscribers",
       "title": "Subscriber access (L2TP, PPPoE, RADIUS)",
-      "specs": [
-        "fttx-edge-test-quick-wins",
-        "fttx-edge-unproven-row-review",
-        "l2tp-proxied-pap-interop-and-identity",
-        "l2tp-remaining-proof-backlog",
-        "ppp-ipv6-link-local-never-assigned",
-        "pppoe-ncp-timeout-leaf",
-        "pppoe-rfc4638-max-payload",
-        "pppoe-subscribers-produce-no-accounting-or-telemetry",
-        "pppoe-virtual-interface-proof",
-        "radius-rfc3162-ipv6-attributes",
-        "rfc5176-remaining-defect-classes",
-        "subscriber-utilisation-has-no-operator-view"
-      ]
+      "specs": []
     },
     {
       "id": "services",
       "short": "System services",
       "title": "System services (DHCP, DNS, NTP, DDoS)",
-      "specs": [
-        "ddos-direction-allowlist-deferred-flowspec-withdraw",
-        "dns-existing-support-proof",
-        "fixit-ddos-baseline-restore-staleness",
-        "fixit-ddos-incident-lifecycle-on-teardown",
-        "fixit-ddos-incident-outbound-durability"
-      ]
+      "specs": []
     },
     {
       "id": "api-web",
@@ -168,15 +95,7 @@
       "id": "evidence",
       "short": "Release evidence",
       "title": "Release evidence (RFC conformance, audits, test tooling)",
-      "specs": [
-        "rfc-evidence-deferred-ike-eap-tranche",
-        "rfc-evidence-deferred-isis-rsvpte-ldp-tranche",
-        "rfc-evidence-deferred-unbootable-suite-musts",
-        "rfcgate-1b-rfc7296-pilot-deferred-child-rekey-refusal-proof",
-        "rfcgate-1b-rfc7296-pilot-deferred-eap-identifier",
-        "rfcgate-1b-rfc7296-pilot-deferred-ike-source-address",
-        "rfcgate-2-deferred-unrun-interop-trees"
-      ]
+      "specs": []
     }
   ],
   "after": [
@@ -185,22 +104,31 @@
       "short": "VPP data plane",
       "title": "VPP data plane",
       "note": "works, but is not supported in the first release",
-      "specs": [
-        "bgp-netns",
-        "dataplane-seams-2-backend-typed-index",
-        "dhcpv6-dad-on-vpp",
-        "fib-vpp-enabled-and-batching-leaves",
-        "finish-vpp-stub",
-        "firewall-vpp-apply-before-connect",
-        "fixit-vpp-vlan-promiscuous",
-        "rsvpte-vpp-dataplane",
-        "vpp-embedded-runtime",
-        "vpp-interface-in-use",
-        "vpp-nat44-pool-ownership",
-        "vpp-reply-deadline-iface-fib-static",
-        "vpp-slaac-tap-premise",
-        "vpp-srv6-service-policy"
-      ]
+      "specs": []
+    },
+    {
+      "id": "containers",
+      "short": "Containers",
+      "title": "Container workloads",
+      "specs": []
+    },
+    {
+      "id": "fleet",
+      "short": "Fleet",
+      "title": "Fleet management",
+      "specs": []
+    },
+    {
+      "id": "switch-dataplane",
+      "short": "Switch data plane",
+      "title": "SAI switch data plane",
+      "specs": []
+    },
+    {
+      "id": "multicast",
+      "short": "Multicast",
+      "title": "Multicast routing (PIM-SM, IGMP, MLD)",
+      "specs": []
     }
   ],
   "closed-before-rows": {

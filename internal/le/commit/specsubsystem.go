@@ -17,18 +17,15 @@ import (
 	specstatus "github.com/ze-software/ze/internal/le/spec/status"
 )
 
-// releaseSpecPrefix is where the specs of the first release are filed. Each
-// owes a Subsystem row naming a release component.
-const releaseSpecPrefix = "plan/release/"
-
 // specSubsystemRefusal refuses a commit that leaves a spec's component
-// declared wrongly, as components.Declared states the rule: a release spec
-// with a missing, empty, repeated or unknown Subsystem row, or one naming a
-// component that comes after the first release; a spec both carrying a row
-// and listed in the catalog; a row naming an id the catalog lacks.
+// declared wrongly, as components.Declared states the rule: a spec under
+// plan/release/ or plan/post-release/ with a missing, empty, repeated or
+// unknown Subsystem row, and a release spec naming a component that comes
+// after the first release; a spec both carrying a row and listed in the
+// catalog; a row naming an id the catalog lacks.
 //
 // It judges every spec the commit carries, as the commit carries it, edited
-// or not, so a spec moved into plan/release/ is judged at its new path. A
+// or not, so a spec moved between trees is judged at its new path. A
 // commit that carries the catalog (website/data/release-components.json)
 // has every spec the tree will hold judged against the catalog it carries,
 // so removing an id or listing a spec cannot orphan or doubly declare one it
@@ -91,6 +88,12 @@ func specSubsystemRefusal(root string, paths, removed []string, selection hunks.
 		if !specpath.IsSpec(path) {
 			continue
 		}
+		// A spec the commit removes leaves the tree, as a move leaves its old
+		// path, and the working-tree copy the commit script deletes once the
+		// commit lands is not judged.
+		if slices.Contains(removed, path) {
+			continue
+		}
 		text, present, problem := sides.After(path)
 		if problem != "" {
 			return couldNotRun(errors.New("judge the Subsystem row of " + path + ": " + problem))
@@ -106,8 +109,7 @@ func specSubsystemRefusal(root string, paths, removed []string, selection hunks.
 		if !present {
 			continue
 		}
-		release := strings.HasPrefix(path, releaseSpecPrefix)
-		if _, _, err := catalog.Declared(specpath.Stem(path), path, release, specstatus.SubsystemRows(text)); err != nil {
+		if _, _, err := catalog.Declared(specpath.Stem(path), path, specstatus.SubsystemRows(text)); err != nil {
 			problems = append(problems, err.Error())
 		}
 	}

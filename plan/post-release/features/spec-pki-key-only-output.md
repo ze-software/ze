@@ -4,6 +4,7 @@
 |-------|-------|
 | Status | skeleton |
 | Priority | P3 |
+| Subsystem | mgmt-security |
 | Release reason | Key-only PEM output is an absent command and can wait independently of guarding existing bundle export. |
 | Depends | `spec-pki-show-private-key` (landed) |
 | Phase | - |

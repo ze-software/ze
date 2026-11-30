@@ -4,6 +4,7 @@
 |-------|-------|
 | Status | skeleton |
 | Priority | P3 |
+| Subsystem | vpp |
 | Release reason | VPP IPsec activation/readback is an additional backend capability; retain the recorded permission to release XFRM-only and existing safe refusals. |
 | Scope | protocol, cli |
 | Depends | - |

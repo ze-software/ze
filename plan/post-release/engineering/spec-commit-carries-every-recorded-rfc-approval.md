@@ -5,6 +5,7 @@
 | Status | skeleton |
 | Scope | tooling |
 | Priority | P2 |
+| Subsystem | evidence |
 | Release reason | Development tooling: a missing `RFC-approved:` trailer loses the record of a judged test change, it does not change the shipped binary |
 | RFC gaps | - |
 | Depends | - |

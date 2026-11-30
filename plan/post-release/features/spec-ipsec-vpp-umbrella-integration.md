@@ -4,6 +4,7 @@
 |-------|-------|
 | Status | skeleton |
 | Priority | P3 |
+| Subsystem | vpp |
 | Release reason | VPP IPsec activation is an additional integration; the recorded XFRM-only release boundary does not defer native IKE/XFRM correctness. |
 | Scope | protocol |
 | Depends | - |

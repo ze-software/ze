@@ -4,6 +4,7 @@
 |-------|-------|
 | Status | skeleton |
 | Priority | P3 |
+| Subsystem | subscriber |
 | Release reason | Subscriber IPv6 is an explicit post-release extension; the first release is IPv4-only. |
 | Scope | protocol |
 | Depends | - |

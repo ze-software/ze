@@ -4,6 +4,7 @@
 |-------|-------|
 | Status | skeleton |
 | Priority | P3 |
+| Subsystem | ipsec |
 | Release reason | Optional fragment-notify transmission is separate from required receive rejection and proof of existing exact-port kernel behavior. |
 | Scope | protocol |
 | Depends | - |

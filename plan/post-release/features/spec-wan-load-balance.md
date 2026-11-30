@@ -5,6 +5,7 @@
 | Status | skeleton |
 | Scope | plugin |
 | Priority | P3 |
+| Subsystem | forwarding |
 | Release reason | Multi-uplink load balancing with health checks is a capability VyOS offers and Ze lacks; nothing shipped is wrong without it, so it is post-release feature work. |
 | RFC gaps | - |
 | Depends | spec-policyroute-reload-make-before-break, spec-nat-load-balance |

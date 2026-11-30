@@ -4,6 +4,7 @@
 |-------|-------|
 | Status | deferred |
 | Priority | P3 |
+| Subsystem | forwarding |
 | Release reason | Preserve the explicit owner deferral of P4 switch programming; release acceptance and display disposition are separate. |
 | Scope | plugin |
 | Depends | - |

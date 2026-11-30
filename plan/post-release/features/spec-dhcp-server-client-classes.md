@@ -5,6 +5,7 @@
 | Status | skeleton |
 | Scope | config |
 | Priority | P3 |
+| Subsystem | services |
 | Release reason | Client classes are an absent DHCP server capability; nothing Ze ships today depends on them |
 | RFC gaps | - |
 | Depends | `plan/post-release/features/spec-dhcp-pool-options.md` (a class that hands out options reuses its option syntax and encoder) |

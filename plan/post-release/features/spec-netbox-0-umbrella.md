@@ -4,6 +4,7 @@
 |-------|-------|
 | Status | design |
 | Priority | P3 |
+| Subsystem | config-cli |
 | Release reason | Adds a capability absent from the supported release; existing supported behavior and its obligations remain required. |
 | Scope | config |
 | Depends | spec-irr-apply-policy (the apply policy this set reuses, see "Apply policy: one mechanism"); spec-fleet-2-config-templates (overlap on hub-side composition, see R-9) |

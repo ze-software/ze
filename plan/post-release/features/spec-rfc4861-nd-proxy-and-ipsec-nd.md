@@ -5,6 +5,7 @@
 | Status | skeleton |
 | Scope | protocol |
 | Priority | P3 |
+| Subsystem | forwarding |
 | Release reason | Owner decision of 2026-11-24 (split from `plan/release/fixes/spec-rfc4861-ze-owned-must-gaps.md`): Neighbor Discovery proxy and AH/ESP-secured Neighbor Discovery are unstarted RFC 4861 features, moved to `plan/post-release/features/` as honest post-release gaps (not declined) under `ai/META-DECISIONS.md` release timing |
 | RFC gaps | RFC4861-7.2.8-1, RFC4861-7.2.8-2, RFC4861-11.2-1, RFC4861-11.2-2 |
 | Depends | - |

@@ -5,6 +5,7 @@
 | Status | ready |
 | Scope | tooling |
 | Priority | P3 |
+| Subsystem | evidence |
 | Release reason | Release-independent le tooling: QEMU and Docker lab artifacts fill the development disk and nothing trims them |
 | Depends | spec-lab-docker-cleanup-and-go-test-containers |
 | Phase | - |

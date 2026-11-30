@@ -4,6 +4,7 @@
 |-------|-------|
 | Status | design |
 | Priority | P3 |
+| Subsystem | config-cli |
 | Release reason | Release-independent cmd deprecation work; historical findings do not establish a current product defect. |
 | Depends | - |
 | Phase | - |

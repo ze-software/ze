@@ -5,6 +5,7 @@
 | Status | skeleton |
 | Scope | config |
 | Priority | P3 |
+| Subsystem | mgmt-security |
 | Release reason | Post-release by Thomas's decision (umbrella Task). A further auth mode on surfaces that already authenticate; no shipped surface is fail-open without it |
 | RFC gaps | - |
 | Depends | `plan/post-release/features/spec-oauth-login-1-token-verifier.md`, `plan/post-release/features/spec-oauth-login-2-identity-mapping.md`, `plan/release/fixes/spec-login-identity-for-looking-glass-and-gnmi.md` |

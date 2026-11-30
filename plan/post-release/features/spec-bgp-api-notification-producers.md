@@ -5,6 +5,7 @@
 | Status | skeleton |
 | Scope | protocol |
 | Priority | P3 |
+| Subsystem | bgp |
 | Release reason | Post-release feature: owner ruling T-4 (2026-11-24) keeps the seven declared `ze-bgp-api` notifications on the temporary `yangcontract` allowlist introduced by `plan/release/fixes/spec-yang-single-source-of-truth.md` and schedules wiring their runtime producers after the first release. |
 | RFC gaps | - |
 | Depends | `plan/release/fixes/spec-yang-single-source-of-truth.md` (adds the notification producer gate and temporary allowlist entries naming this spec) |

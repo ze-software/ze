@@ -4,6 +4,7 @@
 |-------|-------|
 | Status | skeleton |
 | Priority | P3 |
+| Subsystem | forwarding |
 | Release reason | WireGuard ships Experimental in the first release under the owner's scope rule, so this is post-release work. |
 | Scope | protocol \| tooling \| docs |
 | Depends | Kernel prerequisite complete (`spec-appliance-kernel-vpn-modules`); `docs/architecture/testing/qemu-integration.md`, “VPN facilities without module loading”. This does not prove the product configuration-commit path. |

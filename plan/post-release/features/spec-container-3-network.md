@@ -5,6 +5,7 @@
 | Status | in-progress |
 | Scope | plugin |
 | Priority | P3 |
+| Subsystem | containers |
 | Release reason | A post-release feature. The owner ruled (umbrella O-3, O-7) that containers ship after the first release and that their networks and published ports are container config realised through Ze's interface and firewall mechanisms. |
 | RFC gaps | - |
 | Depends | spec-container-1-runtime |

@@ -4,6 +4,7 @@
 |-------|-------|
 | Status | blocked |
 | Priority | P3 |
+| Subsystem | forwarding |
 | Release reason | Moved to post-release by owner decision on 2026-10-26 ("DNSSEC is not urgent at all"). Until it lands, firewall membership sourced from DNS trusts the upstream resolver's DNSSEC verdict, and no release claim may say Ze validates signatures locally. |
 | Scope | protocol |
 | Depends | - |

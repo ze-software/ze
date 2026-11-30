@@ -5,6 +5,7 @@
 | Status | design |
 | Scope | cli |
 | Priority | P3 |
+| Subsystem | appliance |
 | Release reason | Naming a hardware model is added platform support for the builder; today's images build and boot without it. |
 | RFC gaps | LINUX-SERIAL-CONSOLE-x-1, LINUX-SERIAL-CONSOLE-x-2, LINUX-SERIAL-CONSOLE-x-3, LINUX-SERIAL-CONSOLE-x-4, LINUX-SERIAL-CONSOLE-x-5 |
 | Depends | - |

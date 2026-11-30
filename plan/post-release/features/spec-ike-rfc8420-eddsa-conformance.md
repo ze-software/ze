@@ -5,6 +5,7 @@
 | Status | design |
 | Scope | protocol |
 | Priority | P3 |
+| Subsystem | ipsec |
 | Release reason | - (RFC 8420 is listed only in the vpn-concentrator profile, which is not a release profile; the code it measures already ships, so this spec adds proof and a ledger entry, not behaviour) |
 | RFC gaps | - |
 | Depends | - |

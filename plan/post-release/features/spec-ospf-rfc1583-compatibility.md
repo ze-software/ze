@@ -5,6 +5,7 @@
 | Status | skeleton |
 | Scope | protocol |
 | Priority | P3 |
+| Subsystem | ospf |
 | Release reason | Owed RFC 2328 work after the first release: the RFC1583Compatibility parameter and the Section 16.4.1 preference rules. OSPFv2's current behavior equals the RFC default ("enabled"), so the shipped default is conformant; the OSPFv3 side is a shipped defect owned by `plan/post-release/features/spec-ospfv3-external-path-preference.md`. |
 | RFC gaps | RFC2328-C.1-1 |
 | Depends | plan/post-release/features/spec-ospfv3-external-path-preference.md (it builds the 16.4.1 rules this spec puts behind a switch) |

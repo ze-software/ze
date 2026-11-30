@@ -4,6 +4,7 @@
 |-------|-------|
 | Status | skeleton |
 | Priority | P3 |
+| Subsystem | daemon |
 | Release reason | Release-independent wildcard bind excuses a binder from an address move work; historical findings do not establish a current product defect. |
 | Scope | config |
 | Depends | `plan/release/fixes/spec-every-binder-root-stops-and-starts-around-an-address-move.md` |

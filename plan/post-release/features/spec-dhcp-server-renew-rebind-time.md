@@ -5,6 +5,7 @@
 | Status | skeleton |
 | Scope | config |
 | Priority | P3 |
+| Subsystem | services |
 | Release reason | An operator choice of T1 and T2 is an absent capability; the fixed fractions Ze sends today are correct RFC 2131 behavior, so nothing shipped is wrong |
 | RFC gaps | - |
 | Depends | - |

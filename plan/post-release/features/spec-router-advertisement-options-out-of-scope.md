@@ -4,6 +4,7 @@
 |-------|-------|
 | Status | skeleton |
 | Priority | P3 |
+| Subsystem | forwarding |
 | Release reason | Owner-scoped additional RA options; existing SLAAC and resolver advertisement already serve the released role. |
 | Scope | iface |
 | Depends | - (was `spec-router-advertisement`, delivered and closed 2026-09-05) |

@@ -4,6 +4,7 @@
 |-------|-------|
 | Status | design |
 | Priority | P3 |
+| Subsystem | ipsec |
 | Release reason | Owner ruling of 2026-11-23 ("we should move mobike to after the release"): MOBIKE moves to `plan/post-release/features/`. |
 | Depends | ipsec-8 (Child SA/XFRM), ipsec-9 (NAT-T) |
 | Phase | - |

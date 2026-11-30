@@ -4,6 +4,7 @@
 |-------|-------|
 | Status | skeleton |
 | Priority | P3 |
+| Subsystem | bgp |
 | Release reason | Expose and unify an existing route-source identity; no current forwarding defect is established by this work. |
 | Scope | config |
 | Depends | - |

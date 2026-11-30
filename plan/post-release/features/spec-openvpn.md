@@ -5,6 +5,7 @@
 | Status | skeleton |
 | Scope | protocol |
 | Priority | P3 |
+| Subsystem | forwarding |
 | Release reason | OpenVPN is a VPN Ze does not offer; IPsec and WireGuard ship without it |
 | RFC gaps | - |
 | Depends | - |

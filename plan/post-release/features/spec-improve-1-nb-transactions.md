@@ -4,6 +4,7 @@
 |-------|-------|
 | Status | skeleton |
 | Priority | P3 |
+| Subsystem | config-cli |
 | Release reason | Adds a northbound transaction surface; the existing supported configuration path is not replaced by an unfinished API. |
 | Depends | - |
 | Phase | - |

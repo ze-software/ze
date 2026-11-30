@@ -4,6 +4,7 @@
 |-------|-------|
 | Status | skeleton |
 | Priority | P3 |
+| Subsystem | mpls |
 | Release reason | Full configurable Downstream-on-Demand operation is additional to required request handling in the shipped DU mode. |
 | Scope | protocol |
 | Depends | - |

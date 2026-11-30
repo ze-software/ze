@@ -4,6 +4,7 @@
 |-------|-------|
 | Status | skeleton |
 | Priority | P3 |
+| Subsystem | ipsec |
 | Release reason | Adds multiple address-family authorizations to a peer that currently accepts one identity range; existing identity binding remains mandatory. |
 | Scope | config |
 | Depends | - |

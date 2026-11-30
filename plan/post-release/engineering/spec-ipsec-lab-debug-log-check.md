@@ -5,6 +5,7 @@
 | Status | skeleton |
 | Scope | tooling |
 | Priority | P3 |
+| Subsystem | evidence |
 | Release reason | A proof gap in the IPsec interop lab (`le` tooling): the lab's debug logging key is proven by a unit test only, and no lab step depends on it. It changes no shipped behaviour, so it does not block release correctness |
 | RFC gaps | - |
 | Depends | - |

@@ -5,6 +5,7 @@
 | Status | ready |
 | Scope | tooling |
 | Priority | P3 |
+| Subsystem | evidence |
 | Release reason | Development tooling that proposes refactors; the release ships without it and no shipped behavior changes. |
 | RFC gaps | - |
 | Depends | `plan/post-release/engineering/spec-journal-resolution.md` (its Phase 3 adds the `standing` status this spec takes once its tooling lands) |

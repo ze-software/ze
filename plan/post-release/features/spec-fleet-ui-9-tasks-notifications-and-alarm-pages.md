@@ -5,6 +5,7 @@
 | Status | ready |
 | Scope | web, fleet, cli |
 | Priority | P3 |
+| Subsystem | fleet |
 | Release reason | Thomas ruled on 2026-11-23 that the fleet features of the first release are reached through commands on every command surface, and that their web pages, the hub's task model and panel, notifications and live page updates come after the first release (`ai/META-DECISIONS.md`, "Goal and scope"). Split out of `spec-fleet-ui-5-alarm-list` (closed 2026-11-27; documented in `docs/architecture/fleet-alarms.md`) and `spec-fleet-ui-8-alarm-causes` (closed 2026-11-27; documented in `docs/architecture/fleet-alarms.md`, "Alarm causes"), which keep the alarm model and its commands; existing supported behavior and its obligations remain required. |
 | RFC gaps | - |
 | Depends | spec-fleet-ui-5-alarm-list (closed 2026-11-27; documented in `docs/architecture/fleet-alarms.md`), spec-fleet-ui-8-alarm-causes (closed 2026-11-27; documented in `docs/architecture/fleet-alarms.md`, "Alarm causes"), plan/post-release/features/spec-fleet-ui-2-estate-tree-and-device-tables.md, spec-fleet-1-device-registry (closed 2026-11-25), spec-fleet-4-inventory-health (closed 2026-11-26), spec-fleet-8-metric-history (closed 2026-11-27) |

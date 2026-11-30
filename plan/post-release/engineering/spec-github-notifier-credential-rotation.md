@@ -5,6 +5,7 @@
 | Status | skeleton |
 | Scope | tooling, docs |
 | Priority | P0 |
+| Subsystem | evidence |
 | Release reason | Private maintainer-notifier credential exposure; no shipped NOS behavior or first-release dependency. |
 | RFC gaps | - |
 | Depends | - |

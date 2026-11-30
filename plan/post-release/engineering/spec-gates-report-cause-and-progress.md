@@ -5,6 +5,7 @@
 | Status | design |
 | Scope | tooling |
 | Priority | P3 |
+| Subsystem | evidence |
 | Release reason | Development tooling: how `./le` gates report failure and progress, and what a commit checks. No shipped binary changes |
 | Depends | - |
 | Phase | - |

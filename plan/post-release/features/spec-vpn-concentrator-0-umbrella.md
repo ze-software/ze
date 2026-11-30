@@ -5,6 +5,7 @@
 | Status | design |
 | Scope | protocol |
 | Priority | P3 |
+| Subsystem | ipsec |
 | Release reason | - (the `vpn-concentrator` profile is `Release: no` in `rfc/profiles/vpn-concentrator.md`, so its RFC work waits until after the first release under the release-timing rule in `ai/META-DECISIONS.md`) |
 | RFC gaps | - |
 | Depends | - |

@@ -4,6 +4,7 @@
 |-------|-------|
 | Status | skeleton |
 | Priority | P3 |
+| Subsystem | ipsec |
 | Release reason | Opaque selector masks are safely refused by the current XFRM path; adding expressible masks is a new capability. |
 | Scope | protocol |
 | Depends | - |

@@ -4,6 +4,7 @@
 |-------|-------|
 | Status | design |
 | Priority | P3 |
+| Subsystem | vpp |
 | Release reason | Unsupported VPP TTL is already refused; backend support is the remaining capability extension. AC-1 (VPP GRE, IPIP and VXLAN tunnel create idempotency, a correctness defect) moved in on 2026-11-28 from `plan/release/fixes/spec-network-services-1-iface-dataplane-defects.md` AC-13, post-release by the owner's ruling of that day (voice-transcribed: "VPP is for post-release"; "we do not have the time to complete VPP before the release"; `ai/META-DECISIONS.md`, Goal and scope). It stays owed before VPP is announced as supported |
 | Scope | plugin |
 | Depends | - |

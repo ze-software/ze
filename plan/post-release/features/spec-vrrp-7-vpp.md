@@ -4,6 +4,7 @@
 |-------|-------|
 | Status | skeleton |
 | Priority | P3 |
+| Subsystem | vpp |
 | Release reason | VRRP on VPP is an additional backend capability; unsupported configuration remains refused. |
 | Depends | spec-vrrp-5-plugin (closed with vrrp-0..5, commit fbc99f1d4, learned 1124) |
 | Phase | - |

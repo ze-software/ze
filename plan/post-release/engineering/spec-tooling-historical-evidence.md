@@ -5,6 +5,7 @@
 | Status | skeleton |
 | Scope | tooling |
 | Priority | P3 |
+| Subsystem | evidence |
 | Release reason | Each item reconstructs or attributes a past tooling incident from evidence no longer in the tree; none changes the shipped binary |
 | RFC gaps | - |
 | Depends | - |

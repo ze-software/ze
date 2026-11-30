@@ -5,6 +5,7 @@
 | Status | skeleton |
 | Scope | protocol |
 | Priority | P3 |
+| Subsystem | services |
 | Release reason | Waits on Thomas's D-2 choice (the D-2 table under Task, carried from `spec-lan-dns-resolver`, closed 2026-10-28): whether the LAN resolver also recurses from the root. Recommended default: ship it, because recursion removes the dependency on an operator upstream. No RFC the fttx-edge profile lists requires either mode. |
 | RFC gaps | - |
 | Depends | - (spec-lan-dns-resolver closed 2026-10-28) |

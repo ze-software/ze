@@ -4,6 +4,7 @@
 |-------|-------|
 | Status | skeleton |
 | Priority | P3 |
+| Subsystem | bgp |
 | Release reason | General eBGP Function 4 and Function 6 actions are absent conventions, separate from existing community repairs. |
 | Depends | spec-bcp194-1-communities (closed) ; inherited: spec-bcp194-0-umbrella |
 | Phase | - |

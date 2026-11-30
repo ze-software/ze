@@ -5,6 +5,7 @@
 | Status | skeleton |
 | Scope | plugin |
 | Priority | P3 |
+| Subsystem | vpp |
 | Release reason | Post-release by owner ruling of 2026-11-28 (voice-transcribed: "VPP is for post-release"; "we do not have the time to complete VPP before the release"; `ai/META-DECISIONS.md`, Goal and scope): the first release ships the kernel dataplane and does not present VPP as supported, so this VPP work no longer holds it. It stays owed before VPP is announced as supported. Earlier release reason: Under `firewall backend vpp`, an snat pool config is accepted that VPP cannot apply, a failed apply leaves addresses pooled with no owner, a second apply of an unchanged snat term fails, and a removed term's addresses are never released: configuration and lifecycle correctness of a shipped backend. |
 | RFC gaps | - |
 | Depends | `plan/post-release/features/spec-finish-vpp-stub.md` (its stub answers no `nat44_*` message yet; the functional proof below needs it) |

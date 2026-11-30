@@ -4,6 +4,7 @@
 |-------|-------|
 | Status | ready |
 | Priority | P3 |
+| Subsystem | services |
 | Release reason | Adds a capability absent from the supported release; existing supported behavior and its obligations remain required. |
 | Scope | protocol |
 | Depends | spec-dhcpv6-client-1-gap-annotations (closed 2026-10-19) |

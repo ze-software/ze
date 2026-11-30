@@ -5,6 +5,7 @@
 | Status | skeleton |
 | Scope | tooling |
 | Priority | P2 |
+| Subsystem | evidence |
 | Release reason | Agent tooling: a false refusal costs every session a retry and pushes agents toward wrappers, but no shipped behaviour changes |
 | RFC gaps | - |
 | Depends | - (spec-agent-economy-6-shell-parser, closed: the parse the guards will read, `internal/le/hookruntime/shellparse.go`) |

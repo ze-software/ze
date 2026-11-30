@@ -5,6 +5,7 @@
 | Status | skeleton |
 | Scope | config |
 | Priority | P3 |
+| Subsystem | subscriber |
 | Release reason | Adds a dialing mode absent from the supported release: a PPPoE session that comes up on the first packet and goes down after an idle time. The always-on client stays shipped and required |
 | RFC gaps | - |
 | Depends | - |

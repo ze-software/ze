@@ -4,6 +4,7 @@
 |-------|-------|
 | Status | skeleton |
 | Priority | P3 |
+| Subsystem | evidence |
 | Release reason | Release-independent fixit sleeps qemu bulk work; historical findings do not establish a current product defect. |
 | Scope | groups A + B: Linux-gated readiness/reload waits; group C remains outside this spec |
 | Depends | - |

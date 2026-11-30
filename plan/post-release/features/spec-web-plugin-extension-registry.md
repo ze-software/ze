@@ -4,6 +4,7 @@
 |-------|-------|
 | Status | design |
 | Priority | P3 |
+| Subsystem | api-web |
 | Release reason | A new operator workbench, selectable web modes and build surfaces are product capabilities for after release, not prerequisite repairs to the existing UI. |
 | Scope | web, operator-workbench, plugin |
 | Depends | - |

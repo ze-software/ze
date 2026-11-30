@@ -5,6 +5,7 @@
 | Status | design |
 | Scope | protocol |
 | Priority | P3 |
+| Subsystem | ipsec |
 | Release reason | IPsec remote access ships Experimental in the first release under the owner's scope rule, so this is post-release work. |
 | Depends | Closed prerequisites: `spec-eap-tls-identity-authorization` (2026-11-27, owns `RFC5216-5.2-1`, `RFC5216-5.3-2`, and `RFC5216-5.3-3`; exported `Session.PeerID()` / `Session.PeerIDs()` in `internal/core/eap/eap.go` and documented in `docs/architecture/ike/ipsec-9-ikev2-eap-nat.md`), `spec-ike-virtual-ip-assignment` (2026-10-26, `plan/learned/035-ike-virtual-ip-assignment.md`), `spec-fixit-ipsec-verify-siblings` (2026-08-03) |
 | Phase | - |

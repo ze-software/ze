@@ -4,6 +4,7 @@
 |-------|-------|
 | Status | skeleton |
 | Priority | P3 |
+| Subsystem | forwarding |
 | Release reason | Coordinate independent seam refactors, research and design; child correctness owners keep their own release classification. |
 | Scope | protocol |
 | Depends | - |

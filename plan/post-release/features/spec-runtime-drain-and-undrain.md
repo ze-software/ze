@@ -4,6 +4,7 @@
 |-------|-------|
 | Status | skeleton |
 | Priority | P3 |
+| Subsystem | daemon |
 | Release reason | Runtime maintenance drain/undrain is additional operator control; stop-drain already exists and its correctness stays with the stop spec. |
 | Scope | protocol |
 | Depends | spec-daemon-drain-before-stop |

@@ -5,6 +5,7 @@
 | Status | skeleton |
 | Scope | config |
 | Priority | P3 |
+| Subsystem | mgmt-security |
 | Release reason | A new credential type for management surfaces that already authenticate; nothing shipped is fail-open without it |
 | RFC gaps | - |
 | Depends | `plan/release/fixes/spec-login-identity-for-looking-glass-and-gnmi.md` |

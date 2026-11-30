@@ -4,6 +4,7 @@
 |-------|-------|
 | Status | design |
 | Priority | P3 |
+| Subsystem | forwarding |
 | Release reason | Packet-triggered set population is an extension; existing ignored set flags have a separate release repair owner. |
 | Depends | - |
 | Phase | - |

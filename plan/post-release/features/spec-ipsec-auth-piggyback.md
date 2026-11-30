@@ -4,6 +4,7 @@
 |-------|-------|
 | Status | skeleton |
 | Priority | P3 |
+| Subsystem | ipsec |
 | Release reason | Responder IKE_AUTH error piggyback is optional; required initiator behavior already has both-polarity evidence. |
 | Scope | protocol |
 | Depends | - |

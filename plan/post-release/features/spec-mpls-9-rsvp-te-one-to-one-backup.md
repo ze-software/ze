@@ -4,6 +4,7 @@
 |-------|-------|
 | Status | design |
 | Priority | P3 |
+| Subsystem | mpls |
 | Release reason | One-to-one detour signaling is an absent FRR mode; accepted ineffective configuration has a separate release owner. |
 | Depends | mpls-4-rsvp-te-fast-reroute (facility backup), mpls-3-rsvp-te (closed), mpls-1-kernel (closed) |
 | Phase | - |

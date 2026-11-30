@@ -5,6 +5,7 @@
 | Status | skeleton |
 | Scope | plugin |
 | Priority | P3 |
+| Subsystem | daemon |
 | Release reason | An optimization and hardening study that changes no shipped behavior by itself: the faster JSON engine already runs under today's calls, so nothing here blocks release correctness or proof. |
 | RFC gaps | - |
 | Depends | - |

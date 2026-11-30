@@ -5,6 +5,7 @@
 | Status | skeleton |
 | Scope | protocol |
 | Priority | P3 |
+| Subsystem | ipsec |
 | Release reason | Missing exact IPv6 Mobility Header selector capability requires Linux receive-flow extraction work. The release repair of spec-rfc4301-architecture-gaps (`466ab09fd8`, its mutation walks `baed2a8b3d`) refuses ineffective constrained MH configuration and negotiation; this future feature remains owed under the owner's release-timing rule. |
 | RFC gaps | RFC4301-4.4.1.1-1 |
 | Depends | - (the exact-or-refuse validation and the observed shipped-kernel baseline landed with spec-rfc4301-architecture-gaps, `466ab09fd8`) |

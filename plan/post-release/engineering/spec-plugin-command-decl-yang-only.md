@@ -5,6 +5,7 @@
 | Status | skeleton |
 | Scope | plugin |
 | Priority | P3 |
+| Subsystem | daemon |
 | Release reason | Post-release cleanup refactor: removes duplicated `ShortHelp`, `Description`, and `Args` fields from Stage 1 `CommandDecl` across ~54 Go plugin files so YANG `-cmd` modules are the sole source of command help and argument declarations. Today YANG already wins when both exist. |
 | RFC gaps | - |
 | Depends | - |

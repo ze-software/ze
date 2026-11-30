@@ -5,6 +5,7 @@
 | Status | design |
 | Scope | cli |
 | Priority | P3 |
+| Subsystem | appliance |
 | Release reason | Naming a hardware model at init is added platform support for the builder; today's images build and boot without it. |
 | RFC gaps | - |
 | Depends | spec-onie-1-hardware-model (the model registry and the model file this config names) |

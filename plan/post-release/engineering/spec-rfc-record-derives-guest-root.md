@@ -4,6 +4,7 @@
 |-------|-------|
 | Status | skeleton |
 | Priority | P3 |
+| Subsystem | evidence |
 | Release reason | Tooling: `./le rfc record` in the guest; no shipped binary changes, and every currently tagged `/dev/ppp` unit already carries the directive |
 | Scope | tooling |
 | Depends | - |

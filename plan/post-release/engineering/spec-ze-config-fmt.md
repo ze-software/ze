@@ -11,6 +11,7 @@
 |-------|-------|
 | Status | ready |
 | Priority | P3 |
+| Subsystem | config-cli |
 | Release reason | Repository-wide canonicalization and corpus gate are engineering work; operator-information preservation remains with its separate release-fix owner. |
 | Scope | tooling |
 | Depends | `spec-config-yang-definition-order` (landed: YANG definition order for leaves and containers). List-entry operator order is delivered and documented in `docs/architecture/config/syntax.md`. The gate must not lock in the old sorted child form, so neither the gate phase nor the migration phase starts before the remaining dependency lands |

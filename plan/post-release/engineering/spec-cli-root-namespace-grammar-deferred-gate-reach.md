@@ -4,6 +4,7 @@
 |-------|-------|
 | Status | blocked |
 | Priority | P3 |
+| Subsystem | evidence |
 | Release reason | Release-independent cli root namespace grammar deferred gate reach work; historical findings do not establish a current product defect. |
 | Scope | tooling |
 | Depends | - |

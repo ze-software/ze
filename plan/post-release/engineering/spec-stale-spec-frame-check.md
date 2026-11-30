@@ -4,6 +4,7 @@
 |-------|-------|
 | Status | skeleton |
 | Priority | P3 |
+| Subsystem | evidence |
 | Release reason | Release-independent stale spec frame check work; historical findings do not establish a current product defect. |
 | Scope | tooling |
 | Depends | - |

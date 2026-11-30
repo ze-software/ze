@@ -4,6 +4,7 @@
 |-------|-------|
 | Status | skeleton |
 | Priority | P3 |
+| Subsystem | ipsec |
 | Release reason | Adds a capability absent from the supported release; existing supported behavior and its obligations remain required. Thomas brought this spec into the first release on 2026-11-20 (his decision 2) and reversed that the same day by ruling "plan/release/fixes/spec-ipsec-vpp-policy-interface.md will be done after the release": this selector depends on that spec and on the real-VPP ESP proof, so it returns to post-release with them. VPP IPsec is not a first-release feature: until this selector lands no operator can select VPP (it is reachable only through the private test override), so the XFRM-only release stands. |
 | Scope | config |
 | Depends | spec-ipsec-vpp-policy-interface; spec-ipsec-vpp-dual-form-proof (real-VPP ESP proof) |

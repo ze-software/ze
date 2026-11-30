@@ -11,6 +11,7 @@
 |-------|-------|
 | Status | design |
 | Priority | P3 |
+| Subsystem | mpls |
 | Release reason | RSVP-TE ships Experimental in the first release under the owner's scope rule, so this is post-release work. |
 | Scope | protocol |
 | Depends | - |

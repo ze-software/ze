@@ -4,6 +4,7 @@
 |-------|-------|
 | Status | ready |
 | Priority | P3 |
+| Subsystem | evidence |
 | Release reason | Development tooling: it checks that `le test cost report` names the same tests on two hosts of known performance. No shipped behaviour changes |
 | Scope | tooling |
 | Depends | - |

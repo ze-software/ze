@@ -5,6 +5,7 @@
 | Status | skeleton |
 | Scope | protocol |
 | Priority | P3 |
+| Subsystem | bfd-vrrp |
 | Release reason | `rfc/short/rfc5882.md` names no release profile in its Use cases row (it is `-`), so the unproven part of RFC5882-4.4-1 waits until after the first release |
 | RFC gaps | RFC5882-4.4-1 |
 | Depends | - |

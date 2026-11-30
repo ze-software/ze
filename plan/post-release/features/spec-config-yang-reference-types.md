@@ -4,6 +4,7 @@
 |-------|-------|
 | Status | deferred |
 | Priority | P3 |
+| Subsystem | config-cli |
 | Release reason | Full YANG coverage runs after the first release; existing accepted-config correctness and landed-fix review are split into release ownership. |
 | Scope | config |
 | Depends | - |

@@ -5,6 +5,7 @@
 | Status | skeleton |
 | Scope | config |
 | Priority | P3 |
+| Subsystem | mgmt-security |
 | Release reason | Post-release by Thomas's decision (umbrella Task). A further login on a web UI that already authenticates; nothing shipped is fail-open without it |
 | RFC gaps | - |
 | Depends | `plan/post-release/features/spec-oauth-login-1-token-verifier.md`, `plan/post-release/features/spec-oauth-login-2-identity-mapping.md` |

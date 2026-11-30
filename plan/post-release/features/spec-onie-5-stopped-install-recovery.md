@@ -5,6 +5,7 @@
 | Status | design |
 | Scope | cli |
 | Priority | P3 |
+| Subsystem | appliance |
 | Release reason | Sharing a disk with other partitions is added platform support; every device installed today owns its whole disk and is unaffected. |
 | RFC gaps | - |
 | Depends | spec-onie-2-relative-partitions (the judgment, the first install's mark and table write, the copy's write order) and spec-onie-4-update-in-place (the rows of step 8, the reformat's mark). spec-appliance-perm-grows-at-install phase 5 (its C-5): the five synced steps of `growthPlan.apply`, and `Parse` accepting the one intermediate primary they leave; placement's recovery writes call those steps. spec-onie-7-relocated-proof proves the stopped-install leg on QEMU |

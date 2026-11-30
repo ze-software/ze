@@ -5,6 +5,7 @@
 | Status | skeleton |
 | Scope | protocol |
 | Priority | P3 |
+| Subsystem | services |
 | Release reason | NTS is a new capability; the unauthenticated NTP client ships without it, and RFC 8915 is in no release profile |
 | RFC gaps | - |
 | Depends | `plan/post-release/features/spec-ntp-per-server-poll-interval.md` |

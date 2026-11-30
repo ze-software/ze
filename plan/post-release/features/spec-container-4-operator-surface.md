@@ -5,6 +5,7 @@
 | Status | ready |
 | Scope | config |
 | Priority | P3 |
+| Subsystem | containers |
 | Release reason | Post-release feature, by owner ruling (umbrella O-3): Ze runs OCI images itself after the first release. This child is the operator's side of that feature. |
 | RFC gaps | - |
 | Depends | spec-container-1-runtime, spec-container-2-image-store, spec-container-3-network |

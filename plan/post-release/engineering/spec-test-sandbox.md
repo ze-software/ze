@@ -5,6 +5,7 @@
 | Status | design |
 | Scope | tooling |
 | Priority | P3 |
+| Subsystem | evidence |
 | Release reason | Test tooling: a red that judges the host instead of the code wastes the evidence the release depends on, but no shipped behaviour changes |
 | Depends | - (the dependency landed: the Ze-image guest this spec reuses is `./le test qemu docker-lab`, from `spec-docker-hosts-run-the-ze-kernel`, in closure since 2026-11-14) |
 | Phase | - |

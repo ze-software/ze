@@ -4,6 +4,7 @@
 |-------|-------|
 | Status | skeleton |
 | Priority | P3 |
+| Subsystem | bgp |
 | Release reason | Release-independent wire edit 5 fanout dedup deferred small fanout regression work; historical findings do not establish a current product defect. |
 | Scope | protocol |
 | Depends | - |

@@ -5,6 +5,7 @@
 | Status | ready |
 | Scope | tooling |
 | Priority | P3 |
+| Subsystem | evidence |
 | Release reason | Release-independent: 3 dropped errors in the chaos dashboard and the functional test runner, which no shipped binary links; they sit outside the shipped-release scope closed by `spec-dropped-error-0-umbrella` |
 | RFC gaps | - |
 | Depends | - |

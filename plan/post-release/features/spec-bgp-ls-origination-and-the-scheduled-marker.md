@@ -4,6 +4,7 @@
 |-------|-------|
 | Status | design |
 | Priority | P3 |
+| Subsystem | bgp |
 | Release reason | Native BGP-LS origination and producer controls are absent capabilities; scheduled-debt evidence tooling is split into release validation. |
 | Scope | protocol |
 | Depends | - |

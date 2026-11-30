@@ -5,6 +5,7 @@
 | Status | design |
 | Scope | plugin |
 | Priority | P3 |
+| Subsystem | forwarding |
 | Release reason | Firewall and policy routing ship Experimental in the first release under the owner's scope rule, so this is post-release work. |
 | RFC gaps | - |
 | Depends | - |

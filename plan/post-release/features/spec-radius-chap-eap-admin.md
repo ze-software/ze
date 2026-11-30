@@ -4,6 +4,7 @@
 |-------|-------|
 | Status | skeleton |
 | Priority | P3 |
+| Subsystem | mgmt-security |
 | Release reason | Additional administrative RADIUS CHAP/EAP methods extend current authentication, without waiving required existing method behavior. |
 | Depends | - |
 | Phase | - |

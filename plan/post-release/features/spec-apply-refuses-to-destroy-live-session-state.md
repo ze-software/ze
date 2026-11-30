@@ -4,6 +4,7 @@
 |-------|-------|
 | Status | skeleton |
 | Priority | P3 |
+| Subsystem | daemon |
 | Release reason | Adds an explicit operator override and destructive-change refusal contract; current deliberate reconfiguration is not established as incorrect. |
 | Scope | config |
 | Depends | - |

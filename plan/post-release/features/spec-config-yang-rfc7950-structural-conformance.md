@@ -5,6 +5,7 @@
 | Status | skeleton |
 | Scope | config |
 | Priority | P3 |
+| Subsystem | config-cli |
 | Release reason | Full YANG (RFC 7950) conformance runs after the first release (`ai/META-DECISIONS-SITUATIONAL.md`, "Protocol and RFC scope"); v1.0 release fixes cover only the three crashing goyang bugs in `spec-config-yang-loader-structural-checks` (closed in b7e3dc565b). |
 | RFC gaps | RFC7950-5.1-1, RFC7950-5.5-1, RFC7950-5.6.5-1, RFC7950-6.2.1-1, RFC7950-6.3.1-1, RFC7950-7.1.4-1, RFC7950-7.3-1, RFC7950-7.9.2-1, RFC7950-7.9.3-1, RFC7950-7.15-1, RFC7950-7.16-1, RFC7950-7.17-1, RFC7950-7.21.2-1, RFC7950-9.2.4-2, RFC7950-9.6.4-1, RFC7950-9.12-2 |
 | Depends | `spec-config-yang-loader-structural-checks` (closed in b7e3dc565b), `plan/post-release/engineering/spec-gates-share-one-semantic-population.md` (for `coverPackages` vendor-producer coverage on `RFC7950-9.6.4.2-1`) |

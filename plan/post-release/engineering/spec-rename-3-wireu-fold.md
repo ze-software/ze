@@ -4,6 +4,7 @@
 |-------|-------|
 | Status | blocked |
 | Priority | P3 |
+| Subsystem | bgp |
 | Release reason | Release-independent rename 3 wireu fold work; historical findings do not establish a current product defect. |
 | Depends | spec-rename-2-bgp-packet.md |
 | Phase | - |

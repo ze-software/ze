@@ -4,6 +4,7 @@
 |-------|-------|
 | Status | skeleton |
 | Priority | P3 |
+| Subsystem | forwarding |
 | Release reason | Shared static-route groups are an approved configuration extension, not a demonstrated forwarding defect. |
 | Scope | config |
 | Depends | spec-connected-static-reach-the-locrib (owns the arbitration point the new distance leaf needs) |

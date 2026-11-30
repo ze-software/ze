@@ -5,6 +5,7 @@
 | Status | skeleton |
 | Scope | tooling |
 | Priority | P3 |
+| Subsystem | evidence |
 | Release reason | Release-independent le tooling: a cache trim or clean that removes Go build cache entries under a running build turns a correct change red |
 | RFC gaps | - |
 | Depends | - |

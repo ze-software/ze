@@ -23,6 +23,7 @@
 |-------|-------|
 | Status | blocked |
 | Priority | P3 |
+| Subsystem | daemon |
 | Release reason | Adds a capability absent from the supported release; existing supported behavior and its obligations remain required. |
 | Scope | cli, config, tooling, docs |
 | Depends | - |

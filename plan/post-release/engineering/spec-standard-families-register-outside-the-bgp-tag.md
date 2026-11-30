@@ -11,6 +11,7 @@
 |-------|-------|
 | Status | skeleton |
 | Priority | P3 |
+| Subsystem | bgp |
 | Release reason | Release-independent standard families register outside the bgp tag work; historical findings do not establish a current product defect. |
 | Scope | plugin |
 | Depends | - |

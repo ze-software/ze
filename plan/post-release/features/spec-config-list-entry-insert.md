@@ -5,6 +5,7 @@
 | Status | ready |
 | Scope | cli |
 | Priority | P3 |
+| Subsystem | config-cli |
 | Release reason | An absent capability, not incorrect behavior: today an operator reorders list entries by delete and re-add, which works and loses nothing. `plan/README.md` puts an additional capability in `post-release/features/`. The prerequisite printer fix is delivered; `docs/architecture/config/syntax.md` records the shared display and comparison rules |
 | RFC gaps | - |
 | Depends | - |

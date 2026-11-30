@@ -5,6 +5,7 @@
 | Status | skeleton |
 | Scope | cli |
 | Priority | P3 |
+| Subsystem | ospf |
 | Release reason | OSPF ships Experimental in the first release under the owner's scope rule, so this is post-release work. |
 | RFC gaps | - |
 | Depends | - |

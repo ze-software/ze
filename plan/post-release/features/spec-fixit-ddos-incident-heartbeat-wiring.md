@@ -4,6 +4,7 @@
 |-------|-------|
 | Status | skeleton |
 | Priority | P3 |
+| Subsystem | services |
 | Release reason | Incident heartbeat publication is an absent liveness-reporting extension, not a broken existing call. |
 | Scope | plugin |
 | Depends | - |

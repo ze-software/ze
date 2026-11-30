@@ -5,6 +5,7 @@
 | Status | skeleton |
 | Scope | protocol |
 | Priority | P3 |
+| Subsystem | services |
 | Release reason | RFC 5905 is optional in the fttx-edge profile, so its Kiss-o'-Death handling is post-release work; the NTP client still ships and still owes it |
 | RFC gaps | RFC5905-2-1, RFC5905-2-2, RFC5905-7.4-1, RFC5905-7.4-2, RFC5905-7.4-3, RFC5905-7.4-4, RFC5905-7.4-5, RFC5905-11.2.3-1 |
 | Depends | - |

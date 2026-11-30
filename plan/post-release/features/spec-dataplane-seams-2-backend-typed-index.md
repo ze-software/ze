@@ -4,6 +4,7 @@
 |-------|-------|
 | Status | skeleton |
 | Priority | P3 |
+| Subsystem | vpp |
 | Release reason | Post-release by owner ruling of 2026-11-28 (voice-transcribed: "VPP is for post-release"; "we do not have the time to complete VPP before the release"; `ai/META-DECISIONS.md`, Goal and scope): the first release ships the kernel dataplane and does not present VPP as supported, so this VPP work no longer holds it. It stays owed before VPP is announced as supported. Earlier release reason: Backend index guard coverage affects existing dual-backend callers; establish reachability before repair, rather than assert an unmeasured VPP failure. |
 | Scope | plugin |
 | Depends | `plan/post-release/engineering/spec-dataplane-seams-0-umbrella.md` (finding F-2) |

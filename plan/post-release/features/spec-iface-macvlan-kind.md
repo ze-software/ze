@@ -5,6 +5,7 @@
 | Status | skeleton |
 | Scope | config |
 | Priority | P3 |
+| Subsystem | forwarding |
 | Release reason | Adds an operator-configured interface kind absent from the supported release (VyOS `pseudo-ethernet`). Plugin-owned macvlans (VRRP) stay shipped and required |
 | RFC gaps | - |
 | Depends | spec-iface-bridge-vlan-filtering.md (only for AC-6, the VLAN-aware bridge case) |

@@ -5,6 +5,7 @@
 | Status | design |
 | Scope | tooling |
 | Priority | P2 |
+| Subsystem | evidence |
 | Release reason | Engineering: the defect family lives in docs, comments, RFC summaries, specs and the `le` gates that read them. It reaches a user only through a wrong page, so it does not block the first release, and its 125 journal rows are the largest single tooling family |
 | Depends | - |
 | Phase | - |

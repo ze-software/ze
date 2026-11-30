@@ -5,6 +5,7 @@
 | Status | in-progress |
 | Scope | plugin |
 | Priority | P3 |
+| Subsystem | containers |
 | Release reason | A post-release feature by owner ruling (umbrella O-3): Ze fetches and stores OCI images itself. No shipped behavior is wrong without it. |
 | RFC gaps | - |
 | Depends | spec-container-1-runtime, spec-appliance-perm-grows-at-install |

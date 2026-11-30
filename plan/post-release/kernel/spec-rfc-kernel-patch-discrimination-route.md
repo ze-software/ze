@@ -5,6 +5,7 @@
 | Status | design |
 | Scope | tooling |
 | Priority | P3 |
+| Subsystem | evidence |
 | Release reason | Proof tooling: it turns escaped RFC rows into proven ones and changes no shipped behavior, so it waits until after the first release |
 | RFC gaps | - |
 | Depends | - |

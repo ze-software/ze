@@ -4,6 +4,7 @@
 |-------|-------|
 | Status | skeleton |
 | Priority | P3 |
+| Subsystem | bgp |
 | Release reason | Owner explicitly placed TCP-AO after release; existing TCP MD5 authentication remains supported. |
 | Scope | protocol |
 | Depends | - |

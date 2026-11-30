@@ -5,6 +5,7 @@
 | Status | skeleton |
 | Scope | config |
 | Priority | P3 |
+| Subsystem | forwarding |
 | Release reason | Adds a capability absent from the supported release: one static prefix carrying both a forward alternative and a discard alternative at different distances. Existing single-action routes keep every current obligation. |
 | RFC gaps | - |
 | Depends | - |

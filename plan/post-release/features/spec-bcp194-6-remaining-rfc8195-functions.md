@@ -4,6 +4,7 @@
 |-------|-------|
 | Status | skeleton |
 | Priority | P3 |
+| Subsystem | bgp |
 | Release reason | Country and region conventions and LOCAL_PREF actions are absent extensions. |
 | Scope | protocol |
 | Depends | spec-bcp194-0-umbrella |

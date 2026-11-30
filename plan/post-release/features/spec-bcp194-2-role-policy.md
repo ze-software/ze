@@ -11,6 +11,7 @@
 |-------|-------|
 | Status | skeleton |
 | Priority | P3 |
+| Subsystem | bgp |
 | Release reason | Role-derived policy automation extends existing OTC handling; non-normative recommendations are not blanket defects. |
 | Scope | protocol |
 | Depends | spec-bcp194-0-umbrella |

@@ -5,6 +5,7 @@
 | Status | ready |
 | Scope | plugin |
 | Priority | P3 |
+| Subsystem | containers |
 | Release reason | A post-release feature. The owner ruled on 2026-11-16 (umbrella O-8) that a shell inside a running container is in scope now, as a child spec of the container work. No shipped behavior is wrong without it. |
 | RFC gaps | - |
 | Depends | spec-container-1-runtime |

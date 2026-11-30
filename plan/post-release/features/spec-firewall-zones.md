@@ -5,6 +5,7 @@
 | Status | skeleton |
 | Scope | config |
 | Priority | P3 |
+| Subsystem | forwarding |
 | Release reason | Zone-based firewall policy is a capability VyOS offers and Ze lacks; the shipped table, chain and term model is complete without it, so it is post-release feature work. |
 | RFC gaps | - |
 | Depends | - |

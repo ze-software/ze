@@ -11,6 +11,7 @@
 |-------|-------|
 | Status | skeleton |
 | Priority | P3 |
+| Subsystem | bgp |
 | Release reason | New prefix datasets and filtering defaults are optional policy capabilities, not an implicit mandate to reject all empty policies. |
 | Scope | protocol |
 | Depends | spec-bcp194-0-umbrella |

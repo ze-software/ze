@@ -5,6 +5,7 @@
 | Status | skeleton |
 | Scope | protocol |
 | Priority | P3 |
+| Subsystem | bfd-vrrp |
 | Release reason | RFC 9568 is declared by no release profile (`rfc/short/rfc9568.md` Use cases `-`), and suppressing the final advertisement is an operator option Ze lacks, so both wait until after the first release |
 | RFC gaps | RFC9568-6.4.3-4, RFC9568-6.4.2-3, RFC9568-8.2.3-1 |
 | Depends | - |

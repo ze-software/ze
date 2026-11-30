@@ -4,6 +4,7 @@
 |-------|-------|
 | Status | skeleton |
 | Priority | P3 |
+| Subsystem | vpp |
 | Release reason | Adds VPP loopback MAC control for an unexposed BVI path; no active supported configuration failure is established. |
 | Scope | plugin |
 | Depends | - |

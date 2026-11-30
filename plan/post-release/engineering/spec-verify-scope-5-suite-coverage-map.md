@@ -4,6 +4,7 @@
 |-------|-------|
 | Status | ready |
 | Priority | P3 |
+| Subsystem | evidence |
 | Release reason | Release-independent verify scope 5 suite coverage map work; historical findings do not establish a current product defect. |
 | Scope | tooling |
 | Depends | spec-verify-scope-2-change-set-selector (closed 2026-09-05; the selector is `internal/le/changed/selector.go` and `docs/architecture/testing/verify-freshness-scope.md`) |

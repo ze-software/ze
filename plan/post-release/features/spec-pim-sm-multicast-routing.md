@@ -5,6 +5,7 @@
 | Status | skeleton |
 | Scope | protocol |
 | Priority | P3 |
+| Subsystem | multicast |
 | Release reason | Adds a capability absent from the supported release: IP multicast routing with PIM-SM (RFC 7761) and the host-side group membership protocols it needs. No release profile lists these RFCs, so no summary is written or enrolled until Thomas brings them into scope (`ai/META-DECISIONS.md`). |
 | RFC gaps | - |
 | Depends | - |

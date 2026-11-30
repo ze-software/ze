@@ -4,6 +4,7 @@
 |-------|-------|
 | Status | skeleton |
 | Priority | P3 |
+| Subsystem | bgp |
 | Release reason | Optional BCP recommendations retain programme completion ownership without making absent features release prerequisites. |
 | Depends | - |
 | Phase | - |

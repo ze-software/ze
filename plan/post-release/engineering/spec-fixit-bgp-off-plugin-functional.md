@@ -4,6 +4,7 @@
 |-------|-------|
 | Status | design |
 | Priority | P3 |
+| Subsystem | evidence |
 | Release reason | Elective non-default BGP-absent composition coverage under the explicit 2026-08-17 disposition; no first-release support decision is recorded. |
 | Depends | - |
 | Phase | - |

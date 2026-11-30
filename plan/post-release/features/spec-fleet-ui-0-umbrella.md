@@ -5,6 +5,7 @@
 | Status | ready |
 | Scope | web, fleet |
 | Priority | P3 |
+| Subsystem | fleet |
 | Release reason | Adds a capability absent from the supported release; existing supported behavior and its obligations remain required. |
 | RFC gaps | - |
 | Depends | spec-fleet-0-umbrella.md |

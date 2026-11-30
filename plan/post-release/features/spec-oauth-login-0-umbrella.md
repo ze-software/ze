@@ -5,6 +5,7 @@
 | Status | skeleton |
 | Scope | config |
 | Priority | P3 |
+| Subsystem | mgmt-security |
 | Release reason | Thomas, 2026-11-08: "we should allow oauth for login, but after release". A new way to log in to management surfaces that already authenticate; no shipped surface is fail-open without it, so it is post-release feature work |
 | RFC gaps | - |
 | Depends | `plan/release/fixes/spec-login-identity-for-looking-glass-and-gnmi.md`, `spec-login-service-authorisation` (closed in cb680096c3) |

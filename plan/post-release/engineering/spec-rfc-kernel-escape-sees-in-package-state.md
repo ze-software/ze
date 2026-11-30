@@ -5,6 +5,7 @@
 | Status | skeleton |
 | Scope | tooling |
 | Priority | P2 |
+| Subsystem | evidence |
 | Release reason | Development tooling: the kernel-producer escape gate lets an in-package unit take the escape without naming the Ze state it installs; it does not change the shipped binary |
 | RFC gaps | - |
 | Depends | - |

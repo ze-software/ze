@@ -5,6 +5,7 @@
 | Status | design |
 | Scope | protocol |
 | Priority | P3 |
+| Subsystem | vpp |
 | Release reason | Thomas ruled on 2026-11-20, reversing that day's placement of this spec in the release: "plan/release/fixes/spec-ipsec-vpp-policy-interface.md will be done after the release". VPP IPsec is not a first-release feature. An operator SPD entry (`vpn ipsec policy`) on the VPP dataplane is still accepted and never installed (`vppPolicyInterface` refuses its interface index 0 and `reconcileSPDPolicies` reads that refusal as a platform with no dataplane), but no operator can select the VPP backend before `plan/post-release/features/spec-ipsec-dataplane-selector.md` lands: VPP is reachable only through the private test override `ze.test.ike.dataplane`. So the XFRM-only release stands, and this work is owed after it. The work done while the spec was in release scope stays done and is recorded below: the rulings (the WAN interface leaf, 3a found unworkable, B the VPP patch 0106), the first-task measurement, the inbound-reversal fix (AC-9, `50c7c86321`), and the patch with its real-VPP proof (`584dd88aa0`, evidence in the C-4 table, `755dfadb62`) |
 | RFC gaps | - |
 | Depends | - |

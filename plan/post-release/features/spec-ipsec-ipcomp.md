@@ -4,6 +4,7 @@
 |-------|-------|
 | Status | skeleton |
 | Priority | P3 |
+| Subsystem | ipsec |
 | Release reason | IPComp is absent and Ze neither negotiates nor compresses with it; conditional restrictions remain with the extension. |
 | Scope | protocol |
 | Depends | - |

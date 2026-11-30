@@ -4,6 +4,7 @@
 |-------|-------|
 | Status | deferred |
 | Priority | P3 |
+| Subsystem | bgp |
 | Release reason | The ASN-migration recipe remains owner-deferred; safeguards for existing import-policy combinations have a separate release-fix owner. |
 | Scope | protocol |
 | Depends | `spec-bgp-import-prepend-guards` (closed in 7bc884ba96) (safeguards before recipe publication); spec-bgp-local-as-options closed 2026-10-09 |

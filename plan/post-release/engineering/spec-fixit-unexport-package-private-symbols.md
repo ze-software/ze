@@ -4,6 +4,7 @@
 |-------|-------|
 | Status | ready |
 | Priority | P3 |
+| Subsystem | evidence |
 | Release reason | Release-independent fixit unexport package private symbols work; historical findings do not establish a current product defect. |
 | Scope | tooling |
 | Depends | - |

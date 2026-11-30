@@ -5,6 +5,7 @@
 | Status | skeleton |
 | Scope | protocol |
 | Priority | P3 |
+| Subsystem | subscriber |
 | Release reason | PPPoE ships Experimental in the first release under the owner's scope rule, so this is post-release work. |
 | RFC gaps | RFC4638-3-1, RFC4638-4-1, RFC4638-4-2, RFC4638-5.1-2, RFC4638-5.1-3, RFC4638-5.2-2 |
 | Depends | - |

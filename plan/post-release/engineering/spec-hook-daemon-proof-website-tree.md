@@ -5,6 +5,7 @@
 | Status | skeleton |
 | Scope | tooling |
 | Priority | P3 |
+| Subsystem | evidence |
 | Release reason | Agent tooling: a false refusal of a spec edit costs a session a redesign or a wrapper temptation, but no shipped behaviour changes |
 | RFC gaps | - |
 | Depends | - |

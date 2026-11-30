@@ -5,6 +5,7 @@
 | Status | skeleton |
 | Scope | protocol |
 | Priority | P3 |
+| Subsystem | ipsec |
 | Release reason | Kernel work: it patches the Linux kernel Ze runs, which Thomas placed after the first release. Until it lands, Ze refuses `df-bit set` and `dscp-map` 1 to 63 on Linux at commit and at install (owner decision of 2026-11-12, recorded under Task below and first in spec-rfc4301-architecture-gaps) |
 | RFC gaps | RFC4301-8.1-2, RFC4301-5.1.2.1-1, RFC4301-4.4.2.1-16, RFC4301-4.4.2.1-17 |
 | Depends | - |

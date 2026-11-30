@@ -5,6 +5,7 @@
 | Status | skeleton |
 | Scope | tooling |
 | Priority | P3 |
+| Subsystem | evidence |
 | Release reason | Post-release engineering cleanup: migrates the remaining 76 `// enumeration: gated by TestX` annotations outside the reactor/`slogutil`/`diag` scope onto `// enumeration: yang <module>/<leaf-path>` and retires the transitional `gated by TestX` marker after `spec-yang-enum-vocabulary-agreement-gate.md` lands. |
 | RFC gaps | - |
 | Depends | `plan/release/fixes/spec-yang-enum-vocabulary-agreement-gate.md` |

@@ -1249,20 +1249,33 @@ component.
 | Field | What it declares |
 |-------|------------------|
 | `quarter` | The day, written `YYYY-MM-DD`, from which progress is measured. The specs open on the day before it are the start. When the history holds no day before it, the build stops and names this field |
-| `release` | The components of the first release. Each has an `id`, a `short` name for its cell, a `title` for the cell's tooltip, and `specs`: the specs filed after the first release that declare the component here rather than by a Subsystem row (each name is the file name without `spec-` and `.md`) |
+| `release` | The components of the first release. Each has an `id`, a `short` name for its cell, a `title` for the cell's tooltip, and `specs`: the proposals under `plan/proposals/` that declare the component here rather than by a Subsystem row (each name is the file name without `spec-` and `.md`). A spec under `plan/release/` or `plan/post-release/` declares it by its row alone |
 | `after` | The components after the first release, each with a `note` that its strip shows. VPP is there, with the note "works, but is not supported in the first release". Their specs are counted in the strip, never in the headline |
 | `closed-before-rows` | Each release spec the quarter closed before specs carried a Subsystem row, with its component. It only shrinks |
 <!-- source: internal/le/site/components/components.go -- Catalog, Component, Parse -->
 
-Each spec declares its component once (`components.Declared`). A spec under
+Each spec declares its component once (`components.Declared`), and the tree
+it is filed in decides what it owes (`components.PlacementOf`). A spec under
 `plan/release/` names it in its `Subsystem` header row, which must name one
-release component. A spec filed after the first release names it in that row
-when it has one, as a release spec moved out keeps its row, or else by its
-name in one `specs` list; one that does neither counts nowhere. A spec both
-carrying a row and listed is refused. The build stops, naming the spec and
-the fix, on a release spec with no row, an empty, unknown or after-release
-id, and a spec declared twice; `./le commit create` refuses the same commit
-first (`specSubsystemRefusal`, `docs/contributing/committing.md`). A cell
+release component. A spec under `plan/post-release/` names it in that row
+too, which may name any component, a release one or one after the release:
+the row is ready for the objective the next release sets. A proposal under
+`plan/proposals/` names it in that row when it has one, or else by its name
+in one `specs` list, or not at all. A spec both carrying a row and listed is
+refused. The build stops, naming the spec and the fix, on a release or
+post-release spec with no row, an empty or unknown id, a release spec
+naming a component after the release, and a spec declared twice;
+`./le commit create` refuses the same commit first (`specSubsystemRefusal`,
+`docs/contributing/committing.md`).
+
+The countdown counts only the release specs. A post-release spec changes no
+counted figure (the headline, the flow tiles, the trend, a cell's share
+closed and its specs left and closed): it shows only in the marks the count
+leaves out, the post-release count of its component's cell, and of a
+component after the release, that component's strip. A cell with no release
+spec left or closed reads "Post-release" in place of 100% while such a spec
+names its component, as the owner ruled (`website/AI.md`). A proposal shows
+nowhere. A cell
 counts as closed only the specs the quarter's history saw close for the
 component. Every status a spec may declare has a stage, and a spec with any
 other status stops the build by name.

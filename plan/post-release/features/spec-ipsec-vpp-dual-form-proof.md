@@ -5,6 +5,7 @@
 | Status | blocked |
 | Scope | protocol validation |
 | Priority | P3 |
+| Subsystem | vpp |
 | Release reason | Real-VPP dual-form evidence gates optional operator-selectable VPP, not shipped XFRM. Thomas brought this spec into the first release on 2026-11-20 (his decision 2) and reversed that the same day by ruling "plan/release/fixes/spec-ipsec-vpp-policy-interface.md will be done after the release": this spec depends on that one, so it returns to post-release with it. VPP IPsec is not a first-release feature; no operator can select VPP before `plan/post-release/features/spec-ipsec-dataplane-selector.md` lands, so the XFRM-only release stands. |
 | Depends | plan/post-release/features/spec-ipsec-vpp-policy-interface.md |
 | Phase | 5/5 (inherited sequence, not completion) |

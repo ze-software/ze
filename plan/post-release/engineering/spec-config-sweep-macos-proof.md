@@ -5,6 +5,7 @@
 | Status | skeleton |
 | Scope | tooling |
 | Priority | P3 |
+| Subsystem | evidence |
 | Release reason | Post-release by the owner's standing rule: "Production is Linux. A check, test or defect that exists only on macOS waits until after the first release." (`ai/META-DECISIONS.md`, Goal and scope). Both items below run only on macOS |
 | RFC gaps | - |
 | Depends | - |

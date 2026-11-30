@@ -4,6 +4,7 @@
 |-------|-------|
 | Status | skeleton |
 | Priority | P3 |
+| Subsystem | bgp |
 | Release reason | Release-independent reactor split work; historical findings do not establish a current product defect. |
 | Depends | spec-rib-arch-0-umbrella.md (closed, learned 1128) |
 | Phase | - |

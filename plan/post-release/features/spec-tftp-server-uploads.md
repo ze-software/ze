@@ -5,6 +5,7 @@
 | Status | design |
 | Scope | protocol |
 | Priority | P3 |
+| Subsystem | services |
 | Release reason | An absent RFC feature, not a defect: the read-only server is correct for what it ships, and no release profile declares RFC 1350, 2347, 2348, 2349 or 7440 (`rfc/profiles/dhcp-provisioning.md` is a technology profile, Release n/a), so the work waits for after the first release (`ai/META-DECISIONS.md`, release timing) |
 | RFC gaps | RFC1350-4-2, RFC1350-5-1, RFC1350-5-5, RFC2349-x-4, RFC2348-x-4, RFC7440-4-2, RFC7440-4-6 |
 | Depends | - |

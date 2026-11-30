@@ -5,6 +5,7 @@
 | Status | skeleton |
 | Scope | plugin |
 | Priority | P3 |
+| Subsystem | bgp |
 | Release reason | Adds a capability absent from the supported release: advertise a set of routes to a peer only while another route exists (or does not exist) in the BGP table. No RFC governs it. |
 | RFC gaps | - |
 | Depends | - |

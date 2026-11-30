@@ -4,6 +4,7 @@
 |-------|-------|
 | Status | skeleton |
 | Priority | P3 |
+| Subsystem | evidence |
 | Release reason | Owner explicitly allows SHOULD-level gate expansion to wait until MUST-enrolment completes; shipped behavioral obligations remain required elsewhere. |
 | Scope | tooling |
 | Depends | `plan/release/validation/spec-followup-rfc-enrollment.md` (MUST-level enrolment milestone defined below) |

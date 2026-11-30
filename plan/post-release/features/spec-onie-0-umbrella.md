@@ -5,6 +5,7 @@
 | Status | skeleton |
 | Scope | cli |
 | Priority | P3 |
+| Subsystem | appliance |
 | Release reason | Installing Ze from ONIE on a switch is broader platform support, not a missing first-release installer artifact: the ISO and PXE installers already exist. |
 | RFC gaps | - |
 | Depends | spec-appliance-perm-grows-at-install (in progress: it wires the growth steps this work shares and must not be redesigned in parallel) |

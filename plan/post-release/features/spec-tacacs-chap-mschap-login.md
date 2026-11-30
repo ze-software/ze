@@ -5,6 +5,7 @@
 | Status | ready |
 | Scope | protocol |
 | Priority | P3 |
+| Subsystem | mgmt-security |
 | Release reason | RFC 8907 Sections 5.4.2.3 to 5.4.2.5 are optional login flows Ze does not yet offer; owner release timing lets a missing RFC feature wait until after the first release. The authen_method/authen_type correction in Phase 3 rides here because it is the same path and CHAP makes the current hard-coded value wrong in more cases |
 | RFC gaps | RFC8907-5.4.2.3-1, RFC8907-5.4.2.4-1, RFC8907-5.4.2.5-1 |
 | Depends | - |

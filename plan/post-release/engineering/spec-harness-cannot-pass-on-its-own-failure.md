@@ -5,6 +5,7 @@
 | Status | design |
 | Scope | tooling |
 | Priority | P3 |
+| Subsystem | evidence |
 | Release reason | Test tooling. Each owned row is a narrow shape in the functional runner, a fixture, ze-peer or the discrimination recorder; the common path still goes red on a product failure. The interop checker half of the same root cause blocks release proof and lives in `plan/release/validation/spec-interop-checkers-cannot-pass-on-an-empty-read.md` |
 | Depends | - |
 | Phase | - |

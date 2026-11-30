@@ -5,6 +5,7 @@
 | Status | design |
 | Scope | tooling |
 | Priority | P2 |
+| Subsystem | evidence |
 | Release reason | Engineering: every row is a development gate, hook or runner in `internal/le/` or `internal/test/` that judges the wrong set of files, units or build configurations. None changes the shipped binary; together they are 117 open journal rows and the main source of false reds and false greens in the gates |
 | Depends | - |
 | Phase | - |
