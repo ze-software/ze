@@ -15,6 +15,12 @@ Functional tests exercise release-gate behavior across BGP wire encoding and dec
 ./le test functional reload             # Reload tests only
 ```
 
+## Facts
+
+| Fact | Source | Status | Date |
+|------|--------|--------|------|
+| The historical ExaBGP runner accepts the allowed diagnostic as a substring of the failed verdict or either process’s output. | internal/test/cli/cmd_exabgp_old.go judgeExaBGPAllowed, internal/test/cli/cmd_exabgp_old.go exabgpFailureCarries, 778d3912bf | verified: read the Ze-only failure branch and all four process output searches | 2026-11-30 |
+
 ## Release Gate Coverage
 
 The stage list is **not reproduced here**. It lives in `stagesForMode`

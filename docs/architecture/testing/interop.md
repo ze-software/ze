@@ -18,6 +18,13 @@ This page is the infrastructure it is owed against.
 |----------|------------|--------|------|
 | Each Docker interop suite and scenario checks only the kernel capabilities it actually requires (`Suite.KernelCapabilities` unioned with selected `ScenarioPlan.KernelCapabilities`); suites whose selected scenarios require none run without unrelated kernel features (such as SRv6 or IPsec) | Refusing a pure-BGP or other unrelated interop suite because the host kernel lacks an unrelated enrolled capability (for example SRv6 forwarding patches); leaving a suite's unset `KernelCapabilities` to skip checks instead of failing closed to all capabilities; silently ignoring an unknown subsystem selector | plan/records/ruling-interop-scoped-kernel-capabilities.md | 2026-11-23 |
 
+## Facts
+
+| Fact | Source | Status | Date |
+|------|--------|--------|------|
+| Outside save mode the ExaBGP frame matcher returns at the first unexpected frame in a group. | internal/le/interoplab/bgp/exabgp_server.go matchExaBGPFrames, 9fb40426aa | verified: read the unmatched-frame branch after the keepalive and End-of-RIB exceptions | 2026-11-30 |
+| In save mode the ExaBGP frame matcher counts an unexpected frame and continues reading the group. | internal/le/interoplab/bgp/exabgp_server.go matchExaBGPFrames, 9fb40426aa | verified: read the capturing-recorder branch and its continuation | 2026-11-30 |
+
 ## The suites, one per protocol area
 
 | Protocol area | Peer implementation | Scenario directory | Native action |
