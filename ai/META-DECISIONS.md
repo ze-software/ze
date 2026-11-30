@@ -535,7 +535,12 @@ rule: it goes in the spec or commit it applies to.
   vocabulary agents use among themselves. Every term in it is explained in
   plain words, and an internal label (an acceptance-criterion or choice
   number, a child spec's number, a table row, a verdict word such as
-  "silent") is used only with what it stands for. When a message expects an
+  "silent") is used only with what it stands for. A code identifier (a test
+  name, a function, a type, a file, a package) is never given on its own:
+  each one comes with a plain description of what it is and what it checks or
+  does, so the message reads whole without opening the code. Every piece of
+  information is presented clearly and completely, in sentences, and nothing
+  is left for him to decode. When a message expects an
   answer, it names the file and section that hold what he is asked about,
   so he can read it himself.
 
