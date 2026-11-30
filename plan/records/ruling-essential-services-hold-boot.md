@@ -30,3 +30,20 @@ Asked whether static routes and the BGP plugins that decide what BGP accepts or 
 4. Static routes are essential.
 5. The BGP filters are essential: every `filter_*` plugin under `internal/component/bgp/plugins/`, `filter_modify` and `filter_irr` included (he confirmed "yes include all plugins"). An IRR server that cannot be reached at boot is missing data, not a plugin that failed to start, so it does not hold the boot. A router that starts without the policy that limits what it accepts and sends is the same exposure as one without its firewall.
 6. RPKI is additional, with its decorator (`rpki`, `rpki_decorator`): BGP runs without route origin validation until it is fixed.
+
+## The operator decides, in a `plugin { mandatory { } }` section
+
+Asked what a reload does with a plugin dropped at boot, he replaced the split above with an explicit section, as voice-transcribed:
+
+> "we should have a configuration section with all the plugin which would be implied (not shown unless using | implied) called plugin { mandatory { } } and by default all plugin register their name and the value is yes. If a user set the value as no in that section for a plugin it is allowed to failed at start, otherwise it is not. much simpler explicit."
+
+Asked whether each plugin should register the value requirements 1 to 6 give it, he answered: "for the default I was conflicted but I now believe that all plugin should be yes and only the operator can decide to make them no".
+
+7. Every plugin registers its own name in `plugin { mandatory { } }` with the value `yes`; no central list names them. The registered entries are implied: `show config` hides them and `| implied` shows them, marked as implied.
+8. A plugin whose value is `yes` that fails at start stops ze from starting in service, and the same failure on a reload refuses the reload.
+9. Only the operator makes a plugin optional, by writing `no` for it. A plugin whose value is `no` that fails at start is left out; ze starts, and the log and `ze doctor` report it with its fix.
+10. Requirement 3 is replaced: what the plugin is no longer decides whether its failure holds the boot; the value in this section does. Requirements 1, 2, 4, 5 and 6 no longer set a default, and what they still decide is open (below).
+
+## Open
+
+Whether the operator may write `no` for the services requirements 1, 4 and 5 name (interfaces, firewall, FIB, RIB, IGPs, BGP, static routes, the BGP filters).
