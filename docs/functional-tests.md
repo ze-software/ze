@@ -4611,9 +4611,11 @@ registered in the running binary, while preserving an explicit restricted set.
 
 The mock BGP server judges a case, and it reads the `.ci` the way upstream's
 own mock (`test/exabgp-compat/bin/bgp`, `Checker.group_messages`) reads it.
-A case passes only when every frame its script names has arrived, in order;
-the mock prints `successful` after the last step of the last session, and the
-runner accepts nothing else.
+The mock prints `successful` after the last step of the last session. The runner
+requires that exact final line and a successful mock exit. In release proof
+each group must match its recorded frames. In Ze mode a case may declare exact
+differences from the release. The mock must account for every declared
+difference and every ordinary frame before the runner reports SKIP.
 
 | Line | Meaning |
 |------|---------|
@@ -4646,7 +4648,9 @@ where upstream's list spans every session of the run.
 | Option | Read by | Meaning |
 |--------|---------|---------|
 | `file:`, `tcp_connections:`, `serial` | the runner | The configs ze runs, how many sessions ze opens, and that the case runs alone |
-| `allowed:<reason>`, `allowed-error:<text>` | the runner | A difference ze keeps from the release an `old-*` case was recorded with (below) |
+| `allowed:<reason>` | the runner | Why Ze differs from the release. Pair it with exact wire declarations or an expected migration diagnostic |
+| `allowed-error:<text>` | the runner | Diagnostic text from a refused migration |
+| `allowed-wire:<declaration>` | the mock and runner | Exact difference in a Ze wire comparison. The runner requires a reason and the mock checks every declaration and ordinary step |
 | `asn:<n>` | the mock | The AS the mock opens with, instead of the config's `peer-as` |
 | `update:send-default-route` | the mock | The mock announces 0.0.0.0/32 once the session is up |
 | `open:send-unknown-capability` | the mock | The mock's OPEN carries capability 66, which ze does not implement |
@@ -4755,19 +4759,45 @@ population with no `etc/` uses the shared `test/exabgp-compat/etc/`. Each case
 is the branch's `.ci` (the configs it loads) and `.msg` (what the peer must
 receive) joined into one file, with `option:` spelt `option=`.
 
-A case whose difference from the release is deliberate carries
-`option=allowed:<reason>`, as ExaBGP's `ALLOWED` table in
-`qa/bin/test_old_scripts` does, and `option=allowed-error:<text>`, the words
-its failure prints. Both of the mock's frame errors, a frame that never arrived
-and an unexpected frame that arrived instead, end in `(first: <hex>)`, the first
-frame the group still owed, so an allowance for a frame ze does not send can
-name that frame and hold whichever way the run shows it. The runner holds such a case to fail with that text: the
-failure is a SKIP line naming the reason. A green run of it fails the suite,
-because an allowance that outlives its difference would hide the next one. A
-failure without the text (a timeout, a crash) fails the suite too, because the
-allowance does not cover it. A case carrying only one of the two lines is
-refused. The allowance describes how ze differs, so under `--dut exabgp` it is
-not read and the case is judged on its own run.
+A historical fixture keeps its release recording. `option=allowed:<reason>`
+explains a deliberate difference in Ze. A fixture that expects migration to
+refuse its config pairs the reason with `option=allowed-error:<text>`. The
+runner searches for that text only in the diagnostic from the migration
+process's error exit. A successful run makes the allowance obsolete and fails
+the case. A crash, timeout, or a different refusal also fails the case.
+
+For a wire difference, pair the reason with one or more declarations:
+
+```text
+option=allowed-wire:<position> <occurrence> <release> => <ze>
+```
+
+The position is the session and sequence group of the step. Each side names a
+`raw:<hex>`, `announce:<prefix>` or `withdraw:<prefix>` value. The occurrence
+identifies one copy of a repeated release expectation. A dash on the Ze side
+declares an omission. A dash on the release side declares an extra item. When
+a replacement carries a document expectation, append ` | json:<document>`.
+For example, a fixture whose second group announces a different IPv4 prefix
+can declare the substitution with one line:
+
+```text
+option=allowed-wire:2 1 announce:192.0.2.0/24 => announce:198.51.100.0/24
+```
+
+Before starting a daemon, discovery checks that each declaration binds to its
+group and that migration and wire allowances are separate. The mock in Ze
+mode checks each alternate and every remaining ordinary step. An omitted
+item keeps the group under observation through its message deadline or
+expected session close. A frame from a later group arriving during that
+interval fails the case. An entirely matched wire allowance produces SKIP
+with its reason. A stale declaration, a different substitution or a later
+failure makes the case fail. `--dut exabgp` checks the release recording.
+
+The runner passes `--dut ze` to `le test interop-bgp exabgp-server` for a Ze
+comparison. Direct helper invocations default to the release recording.
+`le test exabgp <suite> --draft` discovers fixtures under
+`test/draft/exabgp-compat/<suite>/` and uses the same release configs and
+helpers as the normal suite.
 
 The `exabgp` stage runs both populations once, under the last pin's
 environment, since their helpers import no ExaBGP. The mock is `le`
@@ -5203,6 +5233,15 @@ and exhaustion after a real pppd session has carried traffic. It observes exact
 wire counts and timing through the transparent relay; see the
 [L2TP interop lab](labs/l2tp-interop.md#lcp-restart-timer-pppd).
 <!-- source: internal/le/interoplab/l2tp/lcp_restart.go -- checkLCPRestart -->
+
+The named `l2tp-renegotiation-xl2tpd` and `l2tp-renegotiation-reauth-xl2tpd`
+scenarios inject one LCP Configure-Request on a live RADIUS-authenticated pppd
+session. They require LCP and IPCP to reopen on the same address with traffic
+flowing, and the RADIUS backend to hold one Accounting-Start and one Stop with
+the same `Acct-Session-Id`. Authentication must not run again, unless
+`reauth-interval` is set, when one fresh CHAP round must; see the
+[L2TP interop lab](labs/l2tp-interop.md#l2tp-renegotiation-xl2tpd-and-l2tp-renegotiation-reauth-xl2tpd).
+<!-- source: internal/le/interoplab/l2tp/lcp_renegotiation.go -- runLCPRenegotiation -->
 
 For appliance evidence, run `./le test deployment gokrazy-l2tp-ppp` on a
 Linux host with QEMU and PPPoL2TP support. The native appliance kernel action
