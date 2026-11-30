@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC8665-3.2-7",
+    "polarity": "negative",
+    "unit": "internal/plugins/ospf/sr/rfc8665_test.go::TestRFC8665OverlappingRangesRejected",
+    "unit-sha": "04781eb27727d4cf",
+    "claim-sha": "51532a447035928e",
+    "route": "mutant",
+    "producer": "internal/plugins/ospf/sr/config.go::noSelfOverlap",
+    "producer-sha": "3f5962973f3b8543",
+    "break": "line 74: \"if ranges[i].overlaps\" -\u003e \"if kind != \\\"SRGB\\\" \u0026\u0026 ranges[i].overlaps\""
+  }
+]

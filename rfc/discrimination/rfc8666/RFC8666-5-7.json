@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC8666-5-7",
+    "polarity": "positive",
+    "unit": "internal/plugins/ospf/sr/rfc8666_codec_v6_test.go::TestRFC8666V6ExtPrefixRangeReservedIgnoredOnReceive",
+    "unit-sha": "3161f3fbae4b9857",
+    "claim-sha": "ad01585e831ebbaf",
+    "route": "mutant",
+    "producer": "internal/plugins/ospf/sr/codec_v6.go::DecodeExtPrefixRangeValueV6",
+    "producer-sha": "889d6bc357370bc4",
+    "break": "line 230: \"v[1]\" -\u003e \"v[1] ^ v[5]\""
+  }
+]

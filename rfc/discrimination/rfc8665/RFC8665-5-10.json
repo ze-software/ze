@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC8665-5-10",
+    "polarity": "positive",
+    "unit": "internal/plugins/ospf/sr/rfc8665_test.go::TestRFC8665PHPPopsWhenNoPHPFlagClear",
+    "unit-sha": "4241fc23dd6a48a4",
+    "claim-sha": "6d3b46f5641cb92b",
+    "route": "mutant",
+    "producer": "internal/plugins/ospf/sr/install.go::OutgoingActionFor",
+    "producer-sha": "9ca706d9d63730b0",
+    "break": "line 57: \"return ActionPHP\" -\u003e \"return ActionKeep\""
+  }
+]

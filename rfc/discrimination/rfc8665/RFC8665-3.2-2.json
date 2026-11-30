@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC8665-3.2-2",
+    "polarity": "positive",
+    "unit": "internal/plugins/ospf/sr/rfc8665_test.go::TestRFC8665RangeTLVRoundTrip",
+    "unit-sha": "43223a7fb5e378d3",
+    "claim-sha": "cca630c428165013",
+    "route": "mutant",
+    "producer": "internal/plugins/ospf/sr/codec.go::EncodeRangeValue",
+    "producer-sha": "904c9d22eafa405b",
+    "break": "line 294: \"copy(b[4:], sub)\" -\u003e \"clear(b[4:])\""
+  }
+]

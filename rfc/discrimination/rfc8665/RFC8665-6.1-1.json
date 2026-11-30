@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC8665-6.1-1",
+    "polarity": "negative",
+    "unit": "internal/plugins/ospf/sr/rfc8665_test.go::TestRFC8665AdjSIDReservedFlagBitsIgnoredOnReceive",
+    "unit-sha": "b107d8ec767e26ce",
+    "claim-sha": "a2cc19fc49bf58fa",
+    "route": "mutant",
+    "producer": "internal/plugins/ospf/sr/codec.go::adjFlagsFromByte",
+    "producer-sha": "5fe6e1d1bbfaa574",
+    "break": "line 146: \"b\u0026adjFlagB\" -\u003e \"b\u0026(adjFlagB+1)\""
+  }
+]

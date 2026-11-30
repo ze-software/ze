@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC8665-5-5",
+    "polarity": "negative",
+    "unit": "internal/plugins/ospf/sr/rfc8665_test.go::TestRFC8665InvalidVLCombinationIgnored",
+    "unit-sha": "a3abc6ad81202a0b",
+    "claim-sha": "8e5108b5bad5040b",
+    "route": "mutant",
+    "producer": "internal/plugins/ospf/sr/codec.go::SIDFlags.validVL",
+    "producer-sha": "a771309c61e749fd",
+    "break": "line 123: \"f.V == f.L\" -\u003e \"!f.V || f.L\""
+  }
+]

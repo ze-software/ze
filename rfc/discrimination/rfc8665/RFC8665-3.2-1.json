@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC8665-3.2-1",
+    "polarity": "positive",
+    "unit": "internal/plugins/ospf/sr/rfc8665_test.go::TestRFC8665RangeTLVRoundTrip",
+    "unit-sha": "43223a7fb5e378d3",
+    "claim-sha": "ccc0b2f0ab769e1b",
+    "route": "mutant",
+    "producer": "internal/plugins/ospf/sr/codec.go::EncodeRangeValue",
+    "producer-sha": "904c9d22eafa405b",
+    "break": "line 293: \"put24(b, r.Size)\" -\u003e \"put24(b, 0)\""
+  }
+]

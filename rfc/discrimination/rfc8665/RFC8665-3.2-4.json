@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC8665-3.2-4",
+    "polarity": "positive",
+    "unit": "internal/plugins/ospf/rfc8665_test.go::TestRFC8665EachRangeInItsOwnTLV",
+    "unit-sha": "0aaa52eb32e368c9",
+    "claim-sha": "af5a985ea41e0b20",
+    "route": "mutant",
+    "producer": "internal/plugins/ospf/sr.go::srBuildSRGB",
+    "producer-sha": "8da0e32dacf15299",
+    "break": "line 171: \"append(out,\" -\u003e \"append(out[:0],\""
+  }
+]

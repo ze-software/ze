@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC8666-6-5",
+    "polarity": "negative",
+    "unit": "internal/plugins/ospf/rfc8666_test.go::TestRFC8666PrefixSIDUnadvertisedAlgorithmIgnored",
+    "unit-sha": "db16482f879a2c18",
+    "claim-sha": "c4e7a9f39b7a62d4",
+    "route": "mutant",
+    "producer": "internal/plugins/ospf/sr_install.go::installRoutes",
+    "producer-sha": "7957318333c8bc33",
+    "break": "line 127: \"if !sr.HasAlgorithm\" -\u003e \"if false \u0026\u0026 !sr.HasAlgorithm\""
+  }
+]

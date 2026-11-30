@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC8666-7.1-2",
+    "polarity": "positive",
+    "unit": "internal/plugins/ospf/sr/rfc8666_test.go::TestRFC8666AdjSIDReservedFieldIgnoredOnReceive",
+    "unit-sha": "2a2e4a00780f132d",
+    "claim-sha": "4ea5e4b9c5e719ac",
+    "route": "mutant",
+    "producer": "internal/plugins/ospf/sr/codec_v6.go::DecodeAdjSIDValueV6",
+    "producer-sha": "003f9958c870a1f1",
+    "break": "line 128: \"Weight: v[1]\" -\u003e \"Weight: v[1] ^ v[2]\""
+  }
+]

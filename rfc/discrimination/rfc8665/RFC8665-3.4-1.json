@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC8665-3.4-1",
+    "polarity": "negative",
+    "unit": "internal/plugins/ospf/rfc8665_test.go::TestRFC8665RepeatedAlgorithmAndSRMSInstancesIgnored",
+    "unit-sha": "e0ff6923099ef746",
+    "claim-sha": "131858d77de96470",
+    "route": "mutant",
+    "producer": "internal/plugins/ospf/sr.go::srDecodeRemoteCapabilities",
+    "producer-sha": "1975ecce1f8d4cdb",
+    "break": "line 382: \"if caps.HasSRMS\" -\u003e \"if false \u0026\u0026 caps.HasSRMS\""
+  }
+]

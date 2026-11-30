@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC8666-6-6",
+    "polarity": "positive",
+    "unit": "internal/plugins/ospf/sr/rfc8666_codec_v6_test.go::TestOSPFv3SIDWidthFromVL",
+    "unit-sha": "e2e22161321f4555",
+    "claim-sha": "f63cc2a285a7246f",
+    "route": "mutant",
+    "producer": "internal/plugins/ospf/sr/codec.go::SIDFlags.validVL",
+    "producer-sha": "a771309c61e749fd",
+    "break": "line 123: \"f.V == f.L\" -\u003e \"!f.V || f.L\""
+  }
+]

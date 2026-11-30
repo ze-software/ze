@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC8665-5-13",
+    "polarity": "positive",
+    "unit": "internal/plugins/ospf/sr/rfc8665_test.go::TestRFC8665MappingServerFlagIgnoresNPAndE",
+    "unit-sha": "0be12a2e9eef90fc",
+    "claim-sha": "44cde79fd3c51369",
+    "route": "mutant",
+    "producer": "internal/plugins/ospf/sr/install.go::OutgoingActionFor",
+    "producer-sha": "9ca706d9d63730b0",
+    "break": "line 53: \"if f.M\" -\u003e \"if false \u0026\u0026 f.M\""
+  }
+]

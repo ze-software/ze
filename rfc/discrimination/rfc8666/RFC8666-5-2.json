@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC8666-5-2",
+    "polarity": "positive",
+    "unit": "internal/plugins/ospf/sr/rfc8666_test.go::TestRFC8666ExtPrefixRangeFlagsZeroOnSend",
+    "unit-sha": "0f8166226507538a",
+    "claim-sha": "3829c4007fbf45d8",
+    "route": "mutant",
+    "producer": "internal/plugins/ospf/sr/codec_v6.go::EncodeExtPrefixRangeValueV6",
+    "producer-sha": "139d905c5c227d85",
+    "break": "line 215: \"b[1] = 1\" -\u003e \"b[1], b[4] = 1, 1\""
+  }
+]

@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC8666-6-11",
+    "polarity": "positive",
+    "unit": "internal/plugins/ospf/rfc8666_test.go::TestRFC8666PHPPopsPrefixSID",
+    "unit-sha": "72fbad13080ca806",
+    "claim-sha": "4207e4d3cc50b8fc",
+    "route": "mutant",
+    "producer": "internal/plugins/ospf/sr/install.go::OutgoingActionFor",
+    "producer-sha": "9ca706d9d63730b0",
+    "break": "line 57: \"return ActionPHP\" -\u003e \"return ActionKeep\""
+  }
+]

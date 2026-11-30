@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC8666-6-9",
+    "polarity": "positive",
+    "unit": "internal/plugins/ospf/rfc8666_sr_interarea_v6_test.go::TestOSPFv3InterAreaPrefixSIDRule",
+    "unit-sha": "071d433e45465658",
+    "claim-sha": "cb622fe3f8c1f85a",
+    "route": "mutant",
+    "producer": "internal/plugins/ospf/sr_interarea_v6.go::v6InterAreaPrefixSIDRule",
+    "producer-sha": "8024984b07caef40",
+    "break": "line 40: \"out.Flags.NP = true\" -\u003e \"out.Flags.NP = false\""
+  }
+]

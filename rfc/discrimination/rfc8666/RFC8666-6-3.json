@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC8666-6-3",
+    "polarity": "negative",
+    "unit": "internal/plugins/ospf/sr/rfc8666_test.go::TestRFC8666PrefixSIDReservedFlagBitsIgnoredOnReceive",
+    "unit-sha": "9aa3ca24acf73e1f",
+    "claim-sha": "15b7c9f213909642",
+    "route": "mutant",
+    "producer": "internal/plugins/ospf/sr/codec.go::sidFlagsFromByte",
+    "producer-sha": "978865e5627522d0",
+    "break": "line 118: \"b\u0026flagM\" -\u003e \"b\u0026(flagM+1)\""
+  }
+]

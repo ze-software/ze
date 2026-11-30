@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC8666-6-4",
+    "polarity": "positive",
+    "unit": "internal/plugins/ospf/sr/rfc8666_test.go::TestRFC8666PrefixSIDReservedFieldIgnoredOnReceive",
+    "unit-sha": "a7d33aab8caef998",
+    "claim-sha": "1a42e8f49377541b",
+    "route": "mutant",
+    "producer": "internal/plugins/ospf/sr/codec_v6.go::DecodePrefixSIDValueV6",
+    "producer-sha": "5c5c8080ce1d53f2",
+    "break": "line 79: \"Algorithm: v[1]\" -\u003e \"Algorithm: v[1] ^ v[2]\""
+  }
+]

@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC8665-3.1-7",
+    "polarity": "positive",
+    "unit": "internal/plugins/ospf/rfc8665_test.go::TestRFC8665SRCapabilityTLVsAreAreaScoped",
+    "unit-sha": "405d3e5af69c21b1",
+    "claim-sha": "72bbbbf4b724ac7c",
+    "route": "mutant",
+    "producer": "internal/plugins/ospf/register_sr.go::srRegisterWire",
+    "producer-sha": "987008a6dd27f413",
+    "break": "line 24: \"OpaqueScopeArea\" -\u003e \"OpaqueScopeAS\""
+  }
+]

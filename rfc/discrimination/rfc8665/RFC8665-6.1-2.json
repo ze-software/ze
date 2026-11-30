@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC8665-6.1-2",
+    "polarity": "positive",
+    "unit": "internal/plugins/ospf/rfc8665_test.go::TestRFC8665AdjSIDNeverClaimsPersistence",
+    "unit-sha": "84724c5f88b26348",
+    "claim-sha": "4125ed50518307f5",
+    "route": "mutant",
+    "producer": "internal/plugins/ospf/sr_adjsid.go::neighborFull",
+    "producer-sha": "a1468d8f48ae35e6",
+    "break": "line 67: \"V: true, L: true\" -\u003e \"V: true, L: true, P: !lan\""
+  }
+]

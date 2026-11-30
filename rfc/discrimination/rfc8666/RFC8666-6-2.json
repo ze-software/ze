@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC8666-6-2",
+    "polarity": "positive",
+    "unit": "internal/plugins/ospf/rfc8666_test.go::TestRFC8666ExplicitNullReplacesPrefixSID",
+    "unit-sha": "e398a26f1d0da41d",
+    "claim-sha": "ea31283cfc3b16bb",
+    "route": "mutant",
+    "producer": "internal/plugins/ospf/sr/install.go::OutgoingActionFor",
+    "producer-sha": "9ca706d9d63730b0",
+    "break": "line 60: \"return ActionExplicitNull\" -\u003e \"return ActionKeep\""
+  }
+]

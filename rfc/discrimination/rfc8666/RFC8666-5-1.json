@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC8666-5-1",
+    "polarity": "positive",
+    "unit": "internal/plugins/ospf/rfc8666_test.go::TestRFC8666ExtPrefixRangeSizeWithinPrefixLength",
+    "unit-sha": "09e36b54233816e1",
+    "claim-sha": "9c8b08a41926a589",
+    "route": "mutant",
+    "producer": "internal/plugins/ospf/sr_interarea_v6.go::v6EInterAreaPrefixBody",
+    "producer-sha": "3295b92921c1ef38",
+    "break": "line 50: \"addr[:], 1, sid\" -\u003e \"addr[:], 2, sid\""
+  }
+]

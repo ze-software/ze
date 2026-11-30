@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC8665-3.1-2",
+    "polarity": "positive",
+    "unit": "internal/plugins/ospf/rfc8665_test.go::TestRFC8665SRAlgorithmTLVAdvertisesAlgorithmZeroOnly",
+    "unit-sha": "279ddc8365af356c",
+    "claim-sha": "859cc63937fcb69e",
+    "route": "mutant",
+    "producer": "internal/plugins/ospf/sr.go::srBuildAlgorithm",
+    "producer-sha": "d7547c50955160b1",
+    "break": "line 160: \"[]uint8{0}\" -\u003e \"[]uint8{0, 1}\""
+  }
+]
