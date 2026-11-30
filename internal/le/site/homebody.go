@@ -244,7 +244,6 @@ Keep the logs if a check fails.</code></pre>
                     </p>
                 </div>
                 <div class="build-size">
-                    <p>On Linux, routing, filtering and management usually come from separate tools. Ze brings them together in one program with one configuration.</p>
                     <p>Ze runs BGP with BMP, OSPF (v2 and v3), IS-IS, MPLS with LDP and RSVP-TE, BFD and VRRP. It manages the Linux interfaces and the forwarding table.</p>
                     <p>For network services, Ze provides DHCP, DNS and NTP. It also handles IPsec with IKEv2 and subscriber access over L2TP and PPPoE with RADIUS.</p>
                     <p>For route policy, you can build IRR filters from PeeringDB or write a program in any language to decide what happens to a route.</p>
@@ -271,6 +270,7 @@ Keep the logs if a check fails.</code></pre>
                 <article class="why-lead">
                     <div class="why-lead-copy">
                         <h2 id="management-title">Manage Ze the way you manage a router.</h2>
+                        <p>On Linux, routing, filtering and management usually come from separate tools. Ze brings them together in one program with one configuration.</p>
                         <p>
                             Ze runs its own SSH server, with its own CLI and configuration
                             editor, so you connect to Ze itself and never to a Linux shell.

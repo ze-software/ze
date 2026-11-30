@@ -34,7 +34,7 @@ func TestHomepageBuildSizePanelStaysWithTrialChoices(t *testing.T) {
 		}
 		paragraphs = append(paragraphs, strings.TrimSpace(metricNodeText(node)))
 	}
-	topics := []string{"On Linux,", "Ze runs BGP", "For network services,", "For route policy,", "Build Ze to fit your needs."}
+	topics := []string{"Ze runs BGP", "For network services,", "For route policy,", "Build Ze to fit your needs."}
 	if len(paragraphs) != len(topics) {
 		t.Fatalf("trial panel has %d paragraphs, want %d", len(paragraphs), len(topics))
 	}
@@ -48,6 +48,13 @@ func TestHomepageBuildSizePanelStaysWithTrialChoices(t *testing.T) {
 		t.Error("trial panel must end with its build guidance and omit the retired heading")
 	}
 	management := sliceBetween(t, homeTemplate, `<section id="why-ze"`, "</section>")
+	const introduction = "On Linux, routing, filtering and management usually come from separate tools. " +
+		"Ze brings them together in one program with one configuration."
+	const heading = `<h2 id="management-title">Manage Ze the way you manage a router.</h2>`
+	if !strings.Contains(strings.Join(strings.Fields(management), " "), heading+" <p>"+introduction+"</p>") ||
+		strings.Count(homeTemplate, introduction) != 1 {
+		t.Error("the integration paragraph must appear once, directly under the management heading")
+	}
 	demo := sliceBetween(t, management, `<figure class="why-demo">`, "</figure>")
 	if !strings.Contains(management, `<h2 id="management-title">Manage Ze the way you manage a router.</h2>`) ||
 		!strings.Contains(demo, "{management_demo}") || !strings.Contains(homeTemplate, `href="#why-ze">Watch the configuration demo</a>`) {

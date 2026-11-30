@@ -942,10 +942,8 @@ pre.code-copy-wrap, .md-content pre.code-copy-wrap { position: relative; padding
 .site-home .hero-outcome-links a { display: inline-flex; align-items: center; justify-content: center; gap: 0.32rem; min-width: 0; text-align: center; white-space: normal; padding: 0; border: 0; border-radius: var(--radius-pill); background: none; box-shadow: none; color: var(--muted); font: 400 0.78rem/1.6 Lato, sans-serif; text-decoration: none; }
 .site-home .hero-outcome-links a::before { flex-shrink: 0; width: 0.25rem; height: 0.25rem; border-radius: 999px; background: var(--green); box-shadow: none; content: ""; }
 .site-home .hero-outcome-links a:hover { color: #fff; transform: translateY(-1px); }
-.site-home .home-section-panel { position: relative; overflow: hidden; margin: 1rem 0 0; padding: clamp(2.5rem, 5vw, 4rem) 0; border: 0; border-top: 1px solid var(--line); border-radius: 0; background: transparent; box-shadow: none; }
+#top .site-home > .home-section-panel { position: relative; overflow: hidden; margin: 0; padding: clamp(0.625rem, 1.5vw, 1rem) 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; }
 body:has(.site-home) .footer-bottom { border-top: 0; }
-#top .site-home .home-section-panel { margin-top: 1rem; }
-#top .site-home #features-summary { margin-top: 1rem; }
 .site-home .home-section-panel::before, .site-home .home-section-panel::after { content: none; }
 .site-home .section-head { gap: 1rem 3rem; margin-bottom: 2rem; align-items: end; }
 .site-home .home-section-panel-map .section-head { grid-template-columns: repeat(2, minmax(0, 1fr)); row-gap: 0.5rem; }

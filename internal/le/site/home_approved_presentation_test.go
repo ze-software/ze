@@ -6,7 +6,63 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	xhtml "golang.org/x/net/html"
 )
+
+// Adjacent homepage panels each contribute 10–16px of vertical padding.
+// The evidence card keeps its own frame.
+func TestHomepageSectionSpacing(t *testing.T) {
+	doc, err := xhtml.Parse(strings.NewReader(homeTemplate))
+	if err != nil {
+		t.Fatal(err)
+	}
+	home := metricNodeWithClass(doc, "site-home")
+	if home == nil {
+		t.Fatal("homepage container is missing")
+	}
+	for child := home.FirstChild; child != nil; child = child.NextSibling {
+		if child.Type == xhtml.ElementNode && child.Data == "hr" {
+			t.Error("standalone horizontal rule between homepage sections")
+		}
+	}
+
+	const panel = "#top .site-home > .home-section-panel"
+	const padding = "clamp(0.625rem, 1.5vw, 1rem) 0"
+	panelSelector := regexp.MustCompile(`(\.home-section-panel(-[a-z-]+)?|#try|#why-ze|#features-summary)$`)
+	var spacing, framedProof bool
+	for _, rule := range websiteStyleRules(t) {
+		if slices.Contains(rule.selectors, panel) && approvedStyleDeclaration(rule.body, "margin") == "0" &&
+			approvedStyleDeclaration(rule.body, "padding") == padding && approvedStyleDeclaration(rule.body, "border") == "0" {
+			spacing = true
+		}
+		if slices.Contains(rule.selectors, ".site-home #proof.index4-evidence") &&
+			approvedStyleDeclaration(rule.body, "border") == "1px solid var(--line)" {
+			framedProof = true
+		}
+		for _, selector := range rule.selectors {
+			if !strings.Contains(selector, ".site-home ") || !panelSelector.MatchString(selector) {
+				continue
+			}
+			for _, decl := range cssDeclarations(rule.body) {
+				property, value := decl[0], decl[1]
+				switch {
+				case property == "margin", strings.HasPrefix(property, "margin-"),
+					property == "border", property == "border-top", property == "border-bottom",
+					property == "border-block", property == "border-block-start", property == "border-block-end":
+					if value != "0" && value != "none" {
+						t.Errorf("%s: %s sets %s to %q", rule.file, selector, property, value)
+					}
+				case property == "padding" && value != padding:
+					t.Errorf("%s: %s sets padding to %q, want %q", rule.file, selector, value, padding)
+				}
+			}
+		}
+	}
+	if !spacing || !framedProof {
+		t.Errorf("homepage panel spacing present = %t, evidence card frame present = %t", spacing, framedProof)
+	}
+}
 
 // Every hero key point receives the approved tick without repeating the glyph
 // in authored copy or splitting a tick from its label when the row wraps.
