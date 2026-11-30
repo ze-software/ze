@@ -398,7 +398,6 @@ reads nor changes: the page is derived because a directory of
 | `TestMandatoryNoReloadAcceptedWithoutPlugin` | AC-7 | |
 | `TestMandatoryIgnoresFailurePolicyAtStart` | AC-12 | |
 | `TestRuntimeExitFollowsFailurePolicyWhateverTheValue` | AC-13 | |
-| `TestStage1RefusesUnknownMandatoryWord` | AC-9 | |
 | `TestImpliedReportListsMandatoryEntriesOfStartedPlugins` | AC-1 | |
 | `TestValidateRefusesUnknownMandatoryName`, `TestValidateRefusesMandatoryValue` | AC-2, through `ze config validate` | |
 | `TestEssentialNoWarnsPerPlugin`, `TestNonEssentialNoDoesNotWarn` | AC-10 | |
@@ -555,7 +554,7 @@ crashes while running stays with its declared failure policy.
 ## Implementation Steps
 
 1. **Phase: Wiring (MANDATORY FIRST)** -- the section parses, the value reaches the plugin server, and the two declarations exist with every plugin declaring `yes`.
-   - Tests: `TestMandatoryValueWrittenBeatsDeclared`, `TestValidateRefusesUnknownMandatoryName`, `TestValidateRefusesMandatoryValue`, `TestStage1RefusesUnknownMandatoryWord`
+   - Tests: `TestMandatoryValueWrittenBeatsDeclared`, `TestValidateRefusesUnknownMandatoryName`, `TestValidateRefusesMandatoryValue`
    - Verify: the value is resolved and nothing reads it yet.
 2. **Phase: Delete the three deciders** -- `FatalOnConfigError`, the fatal startup arm and the optional-only split are removed, with their tests converted through the test judge.
    - Tests: the table "Tests whose expectation the ruling changes"
