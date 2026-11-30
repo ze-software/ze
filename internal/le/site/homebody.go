@@ -167,6 +167,52 @@ const homeTemplate = `        <div class="site-home">
                 </div>
             </section>
 
+            <section id="reasons-to-choose-ze" class="cards usp-grid reveal" aria-label="Reasons to choose Ze">
+                <article class="card usp-card cat-automate">
+                    <span class="cat">ExaBGP</span>
+                    <h3><a href="features/exabgp-compatibility/">ExaBGP on steroids</a></h3>
+                    <p>
+                        Used as a controller, Ze behaves like ExaBGP: your scripts run
+                        unchanged and the host's routing table is left alone. Its native
+                        API offers much more: a program written in any language can
+                        filter each route (accept, reject or rewrite it), add its own
+                        commands and YANG configuration, and report problems through
+                        <code>ze doctor</code>.
+                    </p>
+                </article>
+                <article class="card usp-card cat-operate">
+                    <span class="cat">Peering</span>
+                    <h3><a href="guides/irr-filtering/">Made for operators</a></h3>
+                    <p>
+                        Give Ze a peer's ASN and it finds the AS-SET in PeeringDB,
+                        builds the IRR prefix filter and keeps it up to date, so no
+                        bgpq4 job is needed. RPKI validation and a looking glass with a
+                        Birdwatcher-compatible API are built in, and the CLI completes
+                        every command and explains what is wrong.
+                    </p>
+                </article>
+                <article class="card usp-card cat-routing">
+                    <span class="cat">Deployment</span>
+                    <h3><a href="guides/ze-install/">Run it the way you want</a></h3>
+                    <p>
+                        One binary, four ways to run it: a daemon on the Linux host you
+                        already have, a dedicated appliance image for a VM or mini PC,
+                        a Docker container, or a node in a containerlab topology. The
+                        configuration and the commands stay the same.
+                    </p>
+                </article>
+                <article class="card usp-card cat-platform">
+                    <span class="cat">AI</span>
+                    <h3><a href="guides/ai-agent/">Made for AI assistants</a></h3>
+                    <p>
+                        Connect an assistant to Ze's MCP server and describe the
+                        symptom. It runs <code>ze doctor</code>, reads peer, route
+                        and interface state from the live daemon, and explains the
+                        cause, using a reference built from that binary.
+                    </p>
+                </article>
+            </section>
+
             {release_progress}
             <section id="try" class="home-section-panel home-section-panel-try" aria-labelledby="try-title">
                 <div class="section-head reveal cat-meta">
@@ -309,52 +355,6 @@ Keep the logs if a check fails.</code></pre>
                         </nav>
                     </figure>
                 </article>
-
-                <div class="cards usp-grid reveal" aria-label="Reasons to choose Ze">
-                    <article class="card usp-card cat-automate">
-                        <span class="cat">ExaBGP</span>
-                        <h3><a href="features/exabgp-compatibility/">ExaBGP on steroids</a></h3>
-                        <p>
-                            Used as a controller, Ze behaves like ExaBGP: your scripts run
-                            unchanged and the host's routing table is left alone. Its native
-                            API offers much more: a program written in any language can
-                            filter each route (accept, reject or rewrite it), add its own
-                            commands and YANG configuration, and report problems through
-                            <code>ze doctor</code>.
-                        </p>
-                    </article>
-                    <article class="card usp-card cat-operate">
-                        <span class="cat">Peering</span>
-                        <h3><a href="guides/irr-filtering/">Made for operators</a></h3>
-                        <p>
-                            Give Ze a peer's ASN and it finds the AS-SET in PeeringDB,
-                            builds the IRR prefix filter and keeps it up to date, so no
-                            bgpq4 job is needed. RPKI validation and a looking glass with a
-                            Birdwatcher-compatible API are built in, and the CLI completes
-                            every command and explains what is wrong.
-                        </p>
-                    </article>
-                    <article class="card usp-card cat-routing">
-                        <span class="cat">Deployment</span>
-                        <h3><a href="guides/ze-install/">Run it the way you want</a></h3>
-                        <p>
-                            One binary, four ways to run it: a daemon on the Linux host you
-                            already have, a dedicated appliance image for a VM or mini PC,
-                            a Docker container, or a node in a containerlab topology. The
-                            configuration and the commands stay the same.
-                        </p>
-                    </article>
-                    <article class="card usp-card cat-platform">
-                        <span class="cat">AI</span>
-                        <h3><a href="guides/ai-agent/">Made for AI assistants</a></h3>
-                        <p>
-                            Connect an assistant to Ze's MCP server and describe the
-                            symptom. It runs <code>ze doctor</code>, reads peer, route
-                            and interface state from the live daemon, and explains the
-                            cause, using a reference built from that binary.
-                        </p>
-                    </article>
-                </div>
             </section>
 
             <section id="proof" class="home-proof-block index4-evidence reveal" aria-labelledby="proof-title">

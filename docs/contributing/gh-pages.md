@@ -473,9 +473,9 @@ demo and search paths. Its opening explains the configuration and plugin engine,
 pre-installed network functions, shared management model and deployment options,
 with links on the technical terms. The primary introduction describes a Linux
 daemon or an immutable OS and links the latter to the appliance guide. The
-duplicate secondary configuration paragraph is removed. Getting started follows
-the hero, then Choose how to try Ze, then the management walkthrough, the reasons to choose Ze
-and the testing evidence. The evidence section states
+duplicate secondary configuration paragraph is removed. The four reasons to choose Ze sit directly below
+the hero, followed by the release countdown, Getting started, Choose how to try
+Ze, the management walkthrough and the testing evidence. The evidence section states
 RFC populations and counting history in one full-width card, scenario counts
 by primary protocol in a second, which also holds the bounded list of 13 test
 images, and the other test layers, each over a graph of its count per day of

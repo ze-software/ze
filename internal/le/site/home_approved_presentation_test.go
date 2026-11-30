@@ -187,11 +187,45 @@ func TestHomepageCapabilitiesRetainGeneratedDestinations(t *testing.T) {
 	}
 }
 
-// The Why Ze reason cards carry the four arguments Thomas approved, in order,
-// each with its destination. Method: read the card row from the homepage
-// template and compare every card's label, title and link.
+// The four reasons to choose Ze appear once, directly between the hero and
+// the countdown. Each card keeps its approved label, title, copy and link.
 func TestWhyZeCardsCarryApprovedArguments(t *testing.T) {
-	row := sliceBetween(t, homeTemplate, `<div class="cards usp-grid reveal"`, "</section>")
+	const opening = `<section id="reasons-to-choose-ze" class="cards usp-grid reveal" aria-label="Reasons to choose Ze">`
+	row := sliceBetween(t, homeTemplate, opening, "</section>")
+	if got := strings.Count(homeTemplate, "usp-grid"); got != 1 {
+		t.Fatalf("homepage has %d reason card rows, want one", got)
+	}
+	var fourColumns bool
+	for _, rule := range websiteStyleRules(t) {
+		if slices.Contains(rule.selectors, ".site-home .usp-grid") &&
+			approvedStyleDeclaration(rule.body, "grid-template-columns") == "repeat(4, minmax(0, 1fr))" {
+			fourColumns = true
+		}
+	}
+	if !fourColumns {
+		t.Error("desktop reason cards need a four-column row")
+	}
+	doc, err := xhtml.Parse(strings.NewReader(homeTemplate))
+	if err != nil {
+		t.Fatal(err)
+	}
+	home := metricNodeWithClass(doc, "site-home")
+	hero := metricNodeWithClass(doc, "hero")
+	reasons := metricNodeWithClass(doc, "usp-grid")
+	if home == nil || hero == nil || reasons == nil || hero.Parent != home || reasons.Parent != home {
+		t.Fatal("hero and reason cards must be direct children of the homepage")
+	}
+	previous := reasons.PrevSibling
+	for previous != nil && previous.Type == xhtml.TextNode && strings.TrimSpace(previous.Data) == "" {
+		previous = previous.PrevSibling
+	}
+	if previous != hero {
+		t.Error("reason cards must immediately follow the hero")
+	}
+	next := reasons.NextSibling
+	if next == nil || next.Type != xhtml.TextNode || strings.TrimSpace(next.Data) != "{release_progress}" {
+		t.Error("release countdown must immediately follow the reason cards")
+	}
 	cards := regexp.MustCompile(`(?s)<span class="cat">([^<]*)</span>\s*<h3><a href="([^"]*)">([^<]*)</a></h3>`).FindAllStringSubmatch(row, -1)
 	want := [][3]string{
 		{"ExaBGP", "features/exabgp-compatibility/", "ExaBGP on steroids"},
