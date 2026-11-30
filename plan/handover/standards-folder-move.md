@@ -44,7 +44,15 @@ Measured at 4a07f998d9:
 - History records keep their old paths (ai/META-DECISIONS.md): handovers, the
   journal, `plan/learned/` summaries, audits and records are not rewritten.
 
-## Blocked on another session
+## Revised plan (Thomas, 2026-11-30, voice-transcribed)
+
+"the new docs can do there now and we can move rfc later": the non-RFC
+contracts go to `standards/<publisher>/` now, done by the session that is
+adding them (told by message on 2026-11-30), and ai/META-DECISIONS.md already
+names that home. The move of `rfc/` itself to `standards/rfc/` comes later,
+under the design below.
+
+## Blocked on another session (superseded for the new docs)
 
 At 2026-11-30 12:00 another session had the non-RFC contracts as untracked
 files under `rfc/full/`, `rfc/short/` and `rfc/extraction/` (grub, onie,

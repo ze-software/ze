@@ -411,12 +411,15 @@ rule: it goes in the spec or commit it applies to.
   later designs find it, never only in a spec, so nobody repeats the
   research. A contract Ze must obey that someone else wrote (ONIE's NOS
   interface, the UEFI boot variables, the GPT layout, GRUB's environment
-  block, a file system's on-disk format) gets a summary beside the RFC
-  summaries, with requirement rows and their sources: the code quotes the
-  requirement it enforces and its tests are tagged with it, as for an RFC.
-  The public document that defines such a contract is kept in the repository
-  beside the RFC texts whenever its licence allows it to be kept, and its
-  summary extracts the same information an RFC summary does, in a form fit
+  block, a file system's on-disk format) gets a summary under
+  `standards/<publisher>/short/` (`standards/onie/`, `standards/grub/`,
+  `standards/linux/`, `standards/uefi/`, one folder per publisher), with
+  requirement rows and their sources: the code quotes the requirement it
+  enforces and its tests are tagged with it, as for an RFC. The public
+  document that defines such a contract is kept with its licence under
+  `standards/<publisher>/full/` whenever its licence allows it to be kept,
+  never under `rfc/`, which holds IETF RFCs and Internet-Drafts only until it
+  moves to `standards/rfc/` itself; and its summary extracts the same information an RFC summary does, in a form fit
   for a document that is not an RFC. An
   observed fact (a unit's firmware mode, the drivers a captured board uses,
   what an upstream program does) is a row of the `## Facts` section of the
