@@ -364,6 +364,9 @@ rule: it goes in the spec or commit it applies to.
   docs, rules, code comments, and the learned indexes), and a stale path in a
   record is repaired only in a record being edited for another reason.
 - A hook checks what a command, path or file is, never how a message is worded.
+- A rename (a file, a directory, a path, an identifier) is done with code: a
+  script, `sed`, `git grep` piped to a rewrite, or a codemod over every file
+  that names it, never by editing each occurrence by hand.
 - Shell tools (`sed`, a codemod, a script) may write tracked files outside
   `plan/` and `ai/rules/`: using tools on the codebase matters. The hook that
   refuses a shell write covers those two trees and is not widened to the rest
