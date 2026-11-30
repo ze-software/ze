@@ -1,0 +1,160 @@
+# gr-retained-refresh: does a ROUTE-REFRESH from a non-ordinary (rs-client,
+# refreshOrdinary == false) destination peer re-advertise a GR-retained route
+# on the wire between BoRR and EoRR after the GR-capable source peer drops with
+# a TCP failure?
+#
+# Why a unit test cannot decide this: unit tests in bgp/plugins/rib check the
+# bound UpdateRouteInput shape and unit tests in bgp/reactor check
+# retainedColdRelaySource in isolation, but only a live daemon over TCP sockets
+# proves the full end-to-end wiring across bgp-rs (explicit-role destination so
+# refreshOrdinary == false), bgp-gr (retaining and marking routes stale on
+# tcp-failure), bgp-rib (replayLegacyRefresh sending bound BoRR, bound routes
+# with pre-policy export input, and bound EoRR), and the reactor's
+# retainedColdRelaySource + SendBoundRefresh delivering BoRR, the retained
+# route, and EoRR onto the destination's socket.
+#
+# RFC 2918 Section 4: "Otherwise, the BGP speaker shall re-advertise to that
+# peer the Adj-RIB-Out of the <AFI, SAFI> carried in the message, based on its
+# outbound route filtering policy."
+# RFC 4724 Section 4.2: "it MUST retain the routes received from the peer for
+# all the address families that were previously received in the Graceful
+# Restart Capability".
+# RFC 7313 Section 4: BoRR before re-advertisement, EoRR after.
+#
+# VALIDATES: source (127.0.0.1, GR-capable rs-client) announces 10.9.0.0/24,
+# which bgp-rs forwards to client (127.0.0.2, non-GR rs-client with
+# route-refresh enabled). source closes TCP with no NOTIFICATION (tcp-failure);
+# bgp-gr retains and marks its routes stale in bgp-rib. Only after bgp-rs
+# reports source down AND bgp-rib reports GR-stale routes for source does the
+# sequence fixture send 100.65.0.0/24 to client to trigger client's
+# ROUTE-REFRESH for ipv4/unicast. client then receives BoRR, 10.9.0.0/24
+# (the retained route, NOT withheld), 100.65.0.0/24, and EoRR, and sends
+# 198.51.100.0/24 so the fixture stops ze only after client observed EoRR.
+# PREVENTS: unbound legacy refresh replay being refused by the engine for want
+# of a live source, causing client to receive BoRR + EoRR without 10.9.0.0/24
+# and purge the retained route.
+
+# Route hex:
+#   10.9.0.0/24 from source (AS 65001, NEXT_HOP 192.0.2.1, MED 50):
+#     FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF0036020000001B4001010040020602010000FDE9400304C000020180040400000032180A0900
+#   198.51.100.0/24 from client (AS 65002, NEXT_HOP 192.0.2.2) after EoRR:
+#     FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010040020602010000FDEA400304C000020218C63364
+#   ROUTE-REFRESH ipv4/unicast (AFI=1, Subtype=0, SAFI=1):
+#     FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170500010001
+#   BoRR ipv4/unicast (AFI=1, Subtype=1, SAFI=1):
+#     FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170500010101
+#   EoRR ipv4/unicast (AFI=1, Subtype=2, SAFI=1):
+#     FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170500010201
+
+stdin=source:terminator=EOF_SOURCE
+option=tcp_connections:value=1
+option=timeout:value=60s
+option=asn:value=65001
+option=open:value=router-id:id=127.0.0.1
+option=open:value=graceful-restart:restart-time=60
+expect=bgp:conn=1:seq=1:contains=18C00002
+action=send:conn=1:seq=2:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF0036020000001B4001010040020602010000FDE9400304C000020180040400000032180A0900
+expect=bgp:conn=1:seq=3:contains=18C63364
+# Close TCP without NOTIFICATION so RFC 4724 Section 4.2 retention applies;
+# source does not reconnect, leaving 10.9.0.0/24 retained in bgp-rib while down.
+action=close:conn=1:seq=4
+EOF_SOURCE
+
+stdin=client:terminator=EOF_CLIENT
+option=tcp_connections:value=1
+option=timeout:value=60s
+option=asn:value=65002
+option=linger:value=true
+option=open:value=router-id:id=127.0.0.2
+# Step 1: initial relayed route from source.
+expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF0036020000001B4001010040020602010000FDE9400304C000020180040400000032180A0900
+# Step 2: trigger prefix sent by the fixture only after source is down AND GR-retained.
+expect=bgp:conn=1:seq=2:contains=18644100
+# Step 3: send ROUTE-REFRESH for ipv4/unicast while source is down and retained.
+action=send:conn=1:seq=3:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170500010001
+# Step 4: expect BoRR, the retained route 10.9.0.0/24 (MsgID 1), the trigger
+# prefix 100.65.0.0/24 (MsgID 2), and EoRR.
+expect=bgp:conn=1:seq=4:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170500010101
+expect=bgp:conn=1:seq=4:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF0036020000001B4001010040020602010000FDE9400304C000020180040400000032180A0900
+expect=bgp:conn=1:seq=4:contains=18644100
+expect=bgp:conn=1:seq=4:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170500010201
+# Step 5: announce 198.51.100.0/24 so the fixture stops ze only after EoRR landed.
+action=send:conn=1:seq=5:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010040020602010000FDEA400304C000020218C63364
+EOF_CLIENT
+
+stdin=ze-bgp:terminator=EOF_CONF
+bus {
+    endpoint relay {
+        internal bgp-rs;
+        send {
+            message bgp:update {
+                to [ /bgp/peer/client ];
+            }
+        }
+    }
+    endpoint gr {
+        internal bgp-gr;
+    }
+    endpoint sequence {
+        external {
+            run "le test fixture plugin/rs-source-sequence 127.0.0.2 up 127.0.0.1 up 127.0.0.2 send 127.0.0.1 192.0.2.0/24 sent 1 send 127.0.0.1 198.51.100.0/24 retained 127.0.0.1 send 127.0.0.2 100.65.0.0/24 held 127.0.0.2";
+        }
+        encoding json;
+    }
+    endpoint bgp-rib {
+        internal bgp-rib;
+    }
+}
+bgp {
+    # RFC 8212: an EBGP direction with no policy is refused; this test exchanges routes.
+    filter {
+        import { final accept; }
+        export { final accept; }
+    }
+    peer source {
+        connection {
+            remote { ip 127.0.0.1; }
+            local { ip 127.0.0.3; accept false; }
+        }
+        session {
+            asn { local 65000; remote 65001; }
+            router-id 1.2.3.4
+            rs-client true
+            family {
+                ipv4/unicast { prefix { maximum 10000; } }
+            }
+            capability { graceful-restart { short-lived { restart-time 120; } } }
+        }
+        behavior { group-updates disable; }
+        timer { connect-retry 60; }
+    }
+    peer client {
+        connection {
+            remote { ip 127.0.0.2; }
+            local { ip 127.0.0.4; accept false; }
+        }
+        session {
+            asn { local 65000; remote 65002; }
+            router-id 1.2.3.4
+            rs-client true
+            family {
+                ipv4/unicast { prefix { maximum 10000; } }
+            }
+            capability {
+                graceful-restart disable
+                route-refresh enable
+            }
+        }
+        behavior { group-updates disable; }
+    }
+}
+EOF_CONF
+
+cmd=background:seq=1:exec=le test peer --bind 127.0.0.1 --port $PORT:stdin=source
+cmd=background:seq=2:exec=le test peer --bind 127.0.0.2 --port $PORT:stdin=client
+cmd=foreground:seq=3:exec=ze -:stdin=ze-bgp:timeout=60s
+expect=exit:code=0
+reject=stderr:pattern=panic
+reject=stderr:pattern=fatal error
+reject=stderr:pattern=ZE-OBSERVER-FAIL
+reject=stderr:pattern=forward-cached failed

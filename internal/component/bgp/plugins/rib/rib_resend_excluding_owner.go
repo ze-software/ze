@@ -298,7 +298,7 @@ func (r *RIBManager) resendExcludedSent(ctx context.Context, snapshot excludedSe
 		return r.sendReplay(ctx, snapshot.destination, input)
 	}
 	for _, fam := range families {
-		if err := send(rpc.UpdateRouteInput{PeerMarker: "borr", MarkerFamily: fam.String()}); err != nil {
+		if err := send(rpc.UpdateRouteInput{PeerMarker: peerMarkerBoRR, MarkerFamily: fam.String()}); err != nil {
 			return err
 		}
 		for i := range byFamily[fam] {
@@ -314,7 +314,7 @@ func (r *RIBManager) resendExcludedSent(ctx context.Context, snapshot excludedSe
 				}
 			}
 		}
-		if err := send(rpc.UpdateRouteInput{PeerMarker: "eorr", MarkerFamily: fam.String()}); err != nil {
+		if err := send(rpc.UpdateRouteInput{PeerMarker: peerMarkerEoRR, MarkerFamily: fam.String()}); err != nil {
 			return err
 		}
 	}

@@ -985,8 +985,6 @@ func (r *RIBManager) outboundResend(selectorStr, famStr string) any {
 // A family with no route in the Adj-RIB-Out gets no bracket: there is nothing of
 // it this refresh replays, so nothing for the peer to mark stale against.
 func (r *RIBManager) resendFamiliesBracketed(target replayDestination, groups []replayGroup) (resent, refused int) {
-	// RPC selector is a string boundary: one conversion per resent peer.
-	peerAddr := target.peer.String()
 	byFamily := make(map[family.Family][]replayGroup)
 	families := make([]family.Family, 0, 2)
 	for i := range groups {
@@ -999,13 +997,23 @@ func (r *RIBManager) resendFamiliesBracketed(target replayDestination, groups []
 	// Sort for a deterministic marker order across runs; map iteration is not.
 	slices.SortFunc(families, func(a, b family.Family) int { return strings.Compare(a.String(), b.String()) })
 
-	var tb textbuf.Buffer
 	for _, fam := range families {
-		r.dispatchPeerAction(peerAddr, tb.Reset().Str("borr ").Str(fam.String()).String())
-		famResent, famRefused := r.resendRoutesWithCursor(target, byFamily[fam])
-		r.dispatchPeerAction(peerAddr, tb.Reset().Str("eorr ").Str(fam.String()).String())
+		famGroups := byFamily[fam]
+		if err := r.sendRefreshMarker(target, peerMarkerBoRR, fam); isReplaySessionEnded(err) {
+			logger().Warn("clear bgp rib out stopped before BoRR: its destination session ended", "peer", target.peer,
+				"session", target.session, "family", fam, "code", codeDoctorBGPSelectedOutput, "fix", "ze show bgp rib status")
+			for i := range famGroups {
+				refused += len(famGroups[i].Prefixes)
+			}
+			continue
+		}
+		famResent, famRefused := r.resendRoutesWithCursor(target, famGroups)
 		resent += famResent
 		refused += famRefused
+		if err := r.sendRefreshMarker(target, peerMarkerEoRR, fam); isReplaySessionEnded(err) {
+			logger().Warn("clear bgp rib out stopped before EoRR: its destination session ended", "peer", target.peer,
+				"session", target.session, "family", fam, "code", codeDoctorBGPSelectedOutput, "fix", "ze show bgp rib status")
+		}
 	}
 	return resent, refused
 }
@@ -1034,7 +1042,9 @@ func (r *RIBManager) resendFamiliesBracketed(target replayDestination, groups []
 // captured (sendReplay). A route forwarded from a source whose session is
 // down but retained reaches the engine's retained source lease only through a
 // bound request; an unbound one is refused for want of a live source.
-func (r *RIBManager) sendRoutes(target replayDestination, routes []*Route) {
+// Returns false when target's Session retired mid-replay so the caller stops
+// before emitting EoRR.
+func (r *RIBManager) sendRoutes(target replayDestination, routes []*Route) bool {
 	sort.Slice(routes, func(i, j int) bool {
 		return routes[i].MsgID < routes[j].MsgID
 	})
@@ -1043,15 +1053,16 @@ func (r *RIBManager) sendRoutes(target replayDestination, routes []*Route) {
 		input := rpc.UpdateRouteInput{Command: formatRouteCommand(route),
 			Meta: replayRequestMeta(route, route.MsgID, route.StaleLevel), SourcePolicyEpoch: route.SourcePolicyEpoch}
 		err := r.sendReplay(context.Background(), target, input)
-		if errors.Is(err, errReplayDestinationEnded) {
+		if isReplaySessionEnded(err) {
 			// The Session the refresh asked for has gone: the rest of its
 			// Adj-RIB-Out went with it.
 			logger().Warn("refresh replay stopped: its destination session ended", "peer", target.peer,
 				"session", target.session, "code", codeDoctorBGPSelectedOutput, "fix", "ze show bgp rib status")
-			return
+			return false
 		}
 		// updateRouteRequest logs any other refusal; independent route commands still proceed.
 	}
+	return true
 }
 
 // status returns RIB status.

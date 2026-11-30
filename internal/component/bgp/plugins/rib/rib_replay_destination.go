@@ -10,7 +10,14 @@ import (
 	"net/netip"
 	"time"
 
+	"github.com/ze-software/ze/internal/core/family"
+	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
+)
+
+const (
+	peerMarkerBoRR = "borr"
+	peerMarkerEoRR = "eorr"
 )
 
 // errReplayDestinationEnded refuses a replay request whose captured
@@ -84,4 +91,32 @@ func (r *RIBManager) sendReplay(ctx context.Context, target replayDestination, i
 	input.DestinationSession = target.session
 	input.DeadlineMS = deadline.UnixMilli()
 	return r.updateRouteRequest(work, input)
+}
+
+// isReplaySessionEnded reports whether err proves the captured replay
+// destination Session has ended, either locally before dispatch or at the
+// engine's bound admission check.
+func isReplaySessionEnded(err error) bool {
+	if errors.Is(err, errReplayDestinationEnded) {
+		return true
+	}
+	return errors.Is(err, rpc.ErrTargetSessionRetired)
+}
+
+// sendRefreshMarker sends a BoRR or EoRR marker for fam to target. When target
+// carries a captured destination Session, the marker travels as a bound
+// update-route PeerMarker request so the engine judges it against that exact
+// Session (reactor/destination_marker.go, SendBoundRefresh) and never leaks a
+// marker onto a replacement Session or same-address sibling. Only the
+// uncaptured form (session == 0) falls back to the unbound dispatchPeerAction.
+func (r *RIBManager) sendRefreshMarker(target replayDestination, marker string, fam family.Family) error {
+	if target.session == 0 {
+		var tb textbuf.Buffer
+		r.dispatchPeerAction(target.peer.String(), tb.Str(marker).Byte(' ').Str(fam.String()).String())
+		return nil
+	}
+	return r.sendReplay(context.Background(), target, rpc.UpdateRouteInput{
+		PeerMarker:   marker,
+		MarkerFamily: fam.String(),
+	})
 }

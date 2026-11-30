@@ -479,7 +479,9 @@ groups:
 
 // resendRoutesWithCursor replays routes using cursor mode for manual resend.
 // Unlike replayRoutesWithCursor, it does not send "plugin session ready".
-// Both replay paths carry stale metadata through updateRouteWithMeta.
+// Both replay paths build stale and replay metadata with replayRequestMeta:
+// replayRoutesWithCursor sends through updateRouteWithProvenanceContext and
+// resendRoutesWithCursor sends through sendReplay.
 //
 // Every command carries meta["replay"], and it is what keeps this rail reaching
 // the wire. The session is UP, so the destination peer's Adj-RIB-Out holds every

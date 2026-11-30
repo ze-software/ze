@@ -21,11 +21,12 @@ func init() {
 
 // The step keywords of an rs-source-sequence argument list.
 const (
-	rsStepUp   = "up"
-	rsStepSend = "send"
-	rsStepSent = "sent"
-	rsStepHeld = "held"
-	rsStepGone = "gone"
+	rsStepUp       = "up"
+	rsStepRetained = "retained"
+	rsStepSend     = "send"
+	rsStepSent     = "sent"
+	rsStepHeld     = "held"
+	rsStepGone     = "gone"
 )
 
 // rsSourceSequenceStep is one step of the sequence: a keyword and its operand.
@@ -43,6 +44,7 @@ type rsSourceSequenceStep struct {
 // order:
 //
 //	up <address>             wait until bgp-rs reports the peer up
+//	retained <address>       wait until bgp-rs reports the peer down and bgp-rib holds GR-stale routes for it
 //	send <address> <prefix>  send the peer one route; its script acts on it
 //	sent <n>                 wait until the client was sent n UPDATEs (End-of-RIB excluded)
 //	held <address>           wait until bgp-rib holds a route received from the peer
@@ -54,7 +56,7 @@ type rsSourceSequenceStep struct {
 // the last step holds, which requests the daemon's shutdown.
 func rsSourceSequence(ctx context.Context, args []string) error {
 	if len(args) < 2 {
-		return errors.New("rs-source-sequence requires the client address, then steps: up <address>, send <address> <prefix>, sent <n>, held <address>, gone <address>")
+		return errors.New("rs-source-sequence requires the client address, then steps: up <address>, retained <address>, send <address> <prefix>, sent <n>, held <address>, gone <address>")
 	}
 	client, err := netip.ParseAddr(args[0])
 	if err != nil {
@@ -91,7 +93,7 @@ func rsSourceSequenceParse(args []string) ([]rsSourceSequenceStep, error) {
 				return nil, fmt.Errorf("rs-source-sequence sent %q is not a number: %w", step.operand, err)
 			}
 			step.count = count
-		case rsStepUp, rsStepHeld, rsStepGone, rsStepSend:
+		case rsStepUp, rsStepRetained, rsStepHeld, rsStepGone, rsStepSend:
 			address, err := netip.ParseAddr(step.operand)
 			if err != nil {
 				return nil, fmt.Errorf("rs-source-sequence %s %q is not an IP address: %w", step.keyword, step.operand, err)
@@ -109,7 +111,7 @@ func rsSourceSequenceParse(args []string) ([]rsSourceSequenceStep, error) {
 				index++
 			}
 		default:
-			return nil, fmt.Errorf("rs-source-sequence step %q is unknown: use up, send, sent, held or gone", step.keyword)
+			return nil, fmt.Errorf("rs-source-sequence step %q is unknown: use up, retained, send, sent, held or gone", step.keyword)
 		}
 		steps = append(steps, step)
 	}
@@ -123,6 +125,11 @@ func rsSourceSequenceRun(ctx context.Context, plugin *sdk.Plugin, client netip.A
 	case rsStepUp:
 		if !rsSourceSequenceWaitUp(ctx, plugin, step.address.String()) {
 			return errors.New("bgp-rs never reported the peer up")
+		}
+		return nil
+	case rsStepRetained:
+		if !rsSourceSequenceWaitRetained(ctx, plugin, step.address.String()) {
+			return errors.New("peer never reached down with GR-retained stale routes in bgp-rib")
 		}
 		return nil
 	case rsStepSend:
@@ -154,26 +161,74 @@ func rsSourceSequenceRun(ctx context.Context, plugin *sdk.Plugin, client netip.A
 // rsSourceSequenceWaitUp polls bgp-rs's peer list until the address is up.
 func rsSourceSequenceWaitUp(ctx context.Context, plugin *sdk.Plugin, address string) bool {
 	return Poll(ctx, 100, 250*time.Millisecond, func() bool {
-		result := command13(ctx, plugin, commandShowRSPeers)
-		if !done13(result) {
+		up, found := rsSourceSequencePeerUp(ctx, plugin, address)
+		if !found {
 			return false
 		}
-		rows, ok := result.object()["peers"].([]any)
+		return up
+	})
+}
+
+// rsSourceSequenceWaitRetained polls until bgp-rs reports address down and
+// bgp-rib reports active GR state for address with at least one stale route.
+func rsSourceSequenceWaitRetained(ctx context.Context, plugin *sdk.Plugin, address string) bool {
+	return Poll(ctx, 100, 250*time.Millisecond, func() bool {
+		up, found := rsSourceSequencePeerUp(ctx, plugin, address)
+		if !found {
+			return false
+		}
+		if up {
+			return false
+		}
+		status := command13(ctx, plugin, "show bgp rib status")
+		if !done13(status) {
+			return false
+		}
+		obj := status.object()
+		stale, ok := obj["stale-routes"].(float64)
 		if !ok {
 			return false
 		}
-		for _, value := range rows {
-			row, ok := value.(map[string]any)
+		if stale <= 0 {
+			return false
+		}
+		grState, ok := obj["gr-state"].(map[string]any)
+		if !ok {
+			return false
+		}
+		for _, entry := range grState {
+			peerState, ok := entry.(map[string]any)
 			if !ok {
 				continue
 			}
-			if row["address"] == address {
-				up, _ := row["up"].(bool)
-				return up
+			if peerState["peer-address"] == address {
+				return true
 			}
 		}
 		return false
 	})
+}
+
+func rsSourceSequencePeerUp(ctx context.Context, plugin *sdk.Plugin, address string) (bool, bool) {
+	result := command13(ctx, plugin, commandShowRSPeers)
+	if !done13(result) {
+		return false, false
+	}
+	rows, ok := result.object()["peers"].([]any)
+	if !ok {
+		return false, false
+	}
+	for _, value := range rows {
+		row, ok := value.(map[string]any)
+		if !ok {
+			continue
+		}
+		if row["address"] == address {
+			up, _ := row["up"].(bool)
+			return up, true
+		}
+	}
+	return false, false
 }
 
 // rsSourceSequenceWaitSent polls the client's counters until it was sent count

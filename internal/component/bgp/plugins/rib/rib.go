@@ -50,6 +50,7 @@ import (
 	"github.com/ze-software/ze/internal/core/redistevents"
 	"github.com/ze-software/ze/internal/core/rib/locrib"
 	"github.com/ze-software/ze/internal/core/slogutil"
+	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
 	"github.com/ze-software/ze/pkg/ze"
@@ -330,9 +331,9 @@ type RIBManager struct {
 	// has warned about, so the warning is said once (rib_unstorable.go).
 	unstorableFamilies sync.Map
 
-	// dispatchHook, when non-nil, intercepts dispatchPeerAction for test
-	// inspection instead of issuing the dispatch-command RPC. Production leaves
-	// it nil.
+	// dispatchHook, when non-nil, intercepts dispatchPeerAction and bound
+	// PeerMarker update-route requests for test inspection instead of issuing
+	// the engine RPC. Production leaves it nil.
 	dispatchHook func(command string)
 
 	// updateHook, when non-nil, intercepts updateRoute and updateRouteWithMeta
@@ -1035,6 +1036,13 @@ func (r *RIBManager) updateRouteRequest(parent context.Context, input rpc.Update
 		if err := r.updateRefuseHook(input); err != nil {
 			logger().Warn("update-route-with-meta failed", "peer", input.PeerSelector, "error", err)
 			return err
+		}
+	}
+	if input.PeerMarker != "" {
+		if r.dispatchHook != nil {
+			var tb textbuf.Buffer
+			r.dispatchHook(tb.Str("request peer ").Str(input.PeerSelector).Byte(' ').Str(input.PeerMarker).Byte(' ').Str(input.MarkerFamily).String())
+			return nil
 		}
 	}
 	if r.updateHook != nil {

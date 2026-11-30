@@ -346,7 +346,13 @@ outside that cut retain one conservative uncertainty bit until End rather than
 growing source history. Initial readiness and event/source settlement include
 the final End receipt. Status exposes pending and active refresh obligations.
 Non-selected recipients retain their legacy SENT replay and marker order under
-the engine's existing grants. Before that fallback, the RIB compares a captured
+the engine's existing grants. When the RIB holds a captured destination Session
+for that recipient, both legacy ROUTE-REFRESH (`replayLegacyRefresh`) and
+`clear bgp rib out` (`resendFamiliesBracketed`) bind their BoRR/EoRR markers
+alongside their route commands through `update-route` `PeerMarker` requests
+carrying the captured destination owner, Session and deadline, and stop before
+routes or EoRR if that Session retires; only the uncaptured zero-session form
+falls back to unbound `dispatchPeerAction`. Before that fallback, the RIB compares a captured
 refresh with the latest live owner and Session stored in its existing peer
 metadata. A stale observation cannot replay SENT to a replacement. A current
 ordinary observation without eligibility also cannot borrow legacy replay.

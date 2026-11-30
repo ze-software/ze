@@ -525,10 +525,11 @@ func (r *RIBManager) queueSelectedRefresh(peer string, owner, session uint64, el
 // RFC 7313 Section 4: "After the speaker completes the re-advertisement
 // of the entire Adj-RIB-Out to the peer, it MUST send an EoRR message."
 //
-// The routes are bound to the destination Session the refresh arrived on, as
-// the RIB captured it under the same lock that read the inventory
-// (replayDestination): a refresh observed for another Session than the
-// captured one replays nothing.
+// The routes and BoRR/EoRR markers are bound to the destination Session the
+// refresh arrived on, as the RIB captured it under the same lock that read the
+// inventory (replayDestination): a refresh observed for another Session than
+// the captured one replays nothing, and a Session that retires mid-refresh
+// receives no further routes and no EoRR.
 func (r *RIBManager) replayLegacyRefresh(peer netip.Addr, owner, session uint64, fam family.Family) {
 	r.peerMu.RLock()
 	if !r.peerUp[owner] {
@@ -550,10 +551,18 @@ func (r *RIBManager) replayLegacyRefresh(peer netip.Addr, owner, session uint64,
 	r.peerMu.RUnlock()
 
 	// RFC 7313 Section 4: marker ordering brackets the existing SENT replay.
-	selector := peer.String()
-	r.dispatchPeerAction(selector, "borr "+fam.String())
-	r.sendRoutes(target, routes)
-	r.dispatchPeerAction(selector, "eorr "+fam.String())
+	if err := r.sendRefreshMarker(target, peerMarkerBoRR, fam); isReplaySessionEnded(err) {
+		logger().Warn("refresh replay stopped before BoRR: its destination session ended", "peer", target.peer,
+			"session", target.session, "family", fam, "code", codeDoctorBGPSelectedOutput, "fix", "ze show bgp rib status")
+		return
+	}
+	if !r.sendRoutes(target, routes) {
+		return
+	}
+	if err := r.sendRefreshMarker(target, peerMarkerEoRR, fam); isReplaySessionEnded(err) {
+		logger().Warn("refresh replay stopped before EoRR: its destination session ended", "peer", target.peer,
+			"session", target.session, "family", fam, "code", codeDoctorBGPSelectedOutput, "fix", "ze show bgp rib status")
+	}
 }
 
 // rememberRefreshSession stores only the latest live state observation in the
