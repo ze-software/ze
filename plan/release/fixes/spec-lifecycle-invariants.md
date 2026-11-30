@@ -27,7 +27,12 @@ the interop scenario `pppoe-accounting-freeradius` (pass; red with
 Acct-Input-Octets"; green again). The feature declarations moved with the spec.
 
 The second closure run's Review Gate, round 1, found one ISSUE that needs code, so no
-closure commit was made:
+closure commit was made. e20c0d6da1 fixed it with
+`TestCoAPPPoENASPortMatchesPPPoESessionID` (`authradius/coa_test.go`: green; red with
+`findSubscriberSession` comparing NAS-Port to `session.SessionID` in place of
+`PPPKey()`; the `authradius` package green, its lint clean, main thread 2026-11-30).
+Round 2 of the gate reviewed that fix and what it touched and is clean
+(`## Review Gate` below). The round-1 finding, kept for the record:
 
 | # | Severity | What is missing | Producer of the behavior | What clears it |
 |---|----------|-----------------|--------------------------|----------------|
@@ -265,7 +270,9 @@ Phases landed, by the numbering of `## Implementation Steps` (2026-11-30):
 
 | Closure proofs | ede0b9630d | `TestRenegotiationStillProgramsDataplane` (AC-6), `TestAcctPPPoELabelsMatchAccessRequest` and `TestAccountingFindingNamesPPPoESession` (AC-28), `pppoe-accounting-freeradius` |
 
-Still open: the PPPoE CoA NAS-Port proof of AC-28 (`## Closure state (2026-11-30)`).
+| Closure fix | e20c0d6da1 | `TestCoAPPPoENASPortMatchesPPPoESessionID` (AC-28, the PPPoE CoA NAS-Port clause; red with `findSubscriberSession` reading `session.SessionID`) |
+
+Nothing is open (`## Closure state (2026-11-30)`).
 
 | Deliverable | State at HEAD |
 |---|---|
@@ -1225,6 +1232,20 @@ Filled at implementation time by `/ze-review`, recorded via `internal/le/spec/se
 
 | Run | Date | BLOCKER | ISSUE | Notes |
 |-----|------|---------|-------|-------|
+| 1 | 2026-11-30 | 0 | 1 | Second closure run over the whole change set: AC-28's PPPoE CoA NAS-Port clause had no discriminating proof (finding 1 below) |
+| 2 | 2026-11-30 | 0 | 0 | Reviewed e20c0d6da1 and what it touched: `TestCoAPPPoENASPortMatchesPPPoESessionID`, the `coaRouteFixture` helpers it calls (`issuedPPPoE`, `addPPPoE`, `wantNothingChanged`, `wantRate`) and the producer `coaListener.findSubscriberSession` with `Session.PPPKey`. The fixture pins TunnelID 0, SessionID 0, PPPoESID 7, so NAS-Port 0 matches only under the `SessionID` break and NAS-Port 7 only under `PPPKey()`; NAS-Port 0 asserts NAK 503, no owner dispatch, no event and both rates unchanged; NAS-Port 7 asserts CoA-ACK and the rate on the PPPoE interface alone. No RFC tag, so no discrimination record is owed. `./le go style check` OK, `gopls check` clean. `./le test weakened check`: 21 findings, all in other sessions' uncommitted test edits, none in this change set's commits |
+
+| Field | Value |
+|-------|-------|
+| Artifact | `tmp/review/lifecycle-invariants-f9cb670d-b58c-4e49-bfcc-af837ed7a9c4.md` |
+| `./le spec review check` | clean, over the whole `Spec-work: lifecycle-invariants` population plus this closure's files |
+| Rounds | 2 |
+| Reviewer lenses used | logic and wiring of the CoA registry route, test discrimination, style |
+
+### Findings fixed
+| # | Severity | Finding | Location | Fixed by |
+|---|----------|---------|----------|----------|
+| 1 | ISSUE | AC-28's "a CoA naming that Acct-Session-Id with NAS-Port 7 matches it" had no proof that told `PPPKey()` from the L2TP `SessionID` label | `coaListener.findSubscriberSession` (`internal/component/l2tp/plugins/authradius/coa.go`) | e20c0d6da1, `TestCoAPPPoENASPortMatchesPPPoESessionID` |
 
 ## RFC Documentation (Scope: protocol)
 
@@ -1296,4 +1317,148 @@ from the RFC.
 - [ ] `/ze-review` gate clean, recorded via `internal/le/spec/review.go`
 - [ ] Any lesson routed to its governing surface under `ai/rules/planning.md`; no lesson artifact created merely for closure
 - [ ] **Commit A:** code + tests + docs + edited spec + journal row updates
-- [ ] **Commit B:** `remove plan/release/fixes/spec-lifecycle-invariants.md` only, in the same `./le commit create` script (commit A preserves the spec in history)
+- [x] **Commit B:** `remove plan/release/fixes/spec-lifecycle-invariants.md` only, in the same `./le commit create` script (commit A preserves the spec in history)
+
+## Implementation Summary
+
+### What Was Implemented
+- D-1 to D-14, I-1, I-2 and I-4, phase by phase, in the commits `## Implementation progress` lists (5c3ae58ecb through ede0b9630d), plus the closure fix e20c0d6da1.
+- Every lifecycle consumer (`pool`, `route_observer`, `authradius/acct`, `shaper`, `cos`) subscribes to `subevents` only: `grep -E 'l2tpevents\.[A-Za-z]+\.(Subscribe|On)'` over the five files finds 0 lines, `subevents\.[A-Za-z]+\.Subscribe` finds 14; their remaining `l2tpevents` uses are type names (`TerminateCause`, `NetworkLifetime`, `AddressFamily`).
+
+### Bugs Found/Fixed
+- The defects D-1 to D-14 are this spec's subject; each one's covering test is in `## Implementation progress` and the AC table below.
+- Closure: AC-28's PPPoE CoA NAS-Port clause had no discriminating test; `TestCoAPPPoENASPortMatchesPPPoESessionID` (e20c0d6da1) now covers it.
+
+### Documentation Updates
+- 035821f7a0: `features/l2tpv2-bng.md`, `features/pppoe-access.md`, `features/flow-export.md`, `features/ikev2-engine.md` name the promoted tests and interop scenarios; `docs/plugin-overview.md`, `docs/guide/plugins.md` and `docs/comparison.md` name both transports (`## Closure state (2026-11-30)`).
+- The six departed design pages were corrected in the implementation commits (Deliverables Checklist row 6).
+- `./le doc check all` (second closure run): source anchors all valid; its failures are the `../wiki` and `../gh-pages` BGP command-filter catalog drift and the rules gate map, none from this spec.
+
+### Deviations from Plan
+- `TestDisconnectL2TPMatchesRegistryIssuedID` and `TestCoAUserNameAloneStillMatchesL2TP` were folded into `TestCoAMatchesIssuedAcctSessionID`, `TestCoAWalkSelectsL2TPSessionWithoutAcctSessionID` and `TestRFC5176MultipleMatchingSessionsNAKed` (`## Closure state (2026-11-30)`).
+- AC-13 and AC-14 (I-3, VPP) moved to `plan/post-release/features/spec-vpp-embedded-runtime.md` on 2026-11-28 under the owner's VPP-is-post-release ruling.
+
+## Mistake Log
+
+| Kind | What happened | What was true instead | How discovered | Action |
+|------|---------------|----------------------|----------------|--------|
+| approach | The AC-28 CoA proofs reused fixtures whose PPPoE session ID equalled the L2TP SessionID (20), so a NAS-Port compared with the wrong label stayed green | A discriminating fixture needs a PPPoE label that differs from every L2TP label | closure Review Gate, round 1 | fixed by e20c0d6da1; the general lesson is already the vacuity-trap row of `docs/architecture/testing/interop.md` and I-2's sibling-audit rule, so no new record |
+
+## Implementation Audit
+
+### Requirements from Task
+| Requirement | Status | Location | Notes |
+|-------------|--------|----------|-------|
+| Root cause 1: core lifecycle consumers off `l2tpevents` | Done | `pool/register.go`, `route_observer.go`, `authradius/acct.go`, `shaper/shaper.go`, `cos/handler.go` | subscribe to `subevents` only |
+| Root cause 2: renegotiation keeps the network phase | Done | `ppp/session_run.go` renegotiation latch | e4ecb98678 |
+| Root cause 3: replacement keeps first-activation birth time | Done | `ike/engine/rekey.go`, `flowexport/exporter.go`, `subscriber.Registry.Add` | 09906893d4, e4ecb98678 |
+| Root cause 4: one keyspace per namespace | Done | `session_metadata.go`, `pppoe/subsystem.go` (`discoveryIndexMax` removed) | 48bad172c2 |
+
+### Acceptance Criteria
+| AC ID | Status | Demonstrated By | Notes |
+|-------|--------|-----------------|-------|
+| AC-1 | Done | `test/pppoe/pool-release-cycle.ci`, `TestPoolReleasesPPPoEAddressOnSessionDown` | |
+| AC-2 | Done | `test/pppoe/accounting-lifecycle.ci`, `TestAcctPPPoELifecycleViaSubEvents`, interop `pppoe-accounting-freeradius` | |
+| AC-3 | Done | `test/pppoe/coa-rate-change.ci`, `TestCoAMatchesIssuedAcctSessionID`, `TestShaperRecordsPPPoESession` | |
+| AC-4 | Done | `TestCoAUnappliedAnswersNAK` | |
+| AC-5 | Done | `TestShaperRecordsPPPoESession`, `test/pppoe/coa-rate-change.ci` | |
+| AC-6 | Done | `TestRenegotiationEmitsParamsChangedNotSessionUp`, `TestRegistryAddPreservesActivatedAt`, `TestRenegotiationStillProgramsDataplane` | |
+| AC-7 | Done | `TestAcctSessionTimeSurvivesRenegotiation`, `TestAcctNoDuplicateStartOnRepeatedIPAssigned`, `test/l2tp/renegotiation-preserves-session.ci` | |
+| AC-8 | Done | `TestStartSessionTimeoutsPreservesDeadline` | |
+| AC-9 | Done | `TestIKERekeyBothDirectionsAgreeOnTimestamps`, interop `ipsec-rekey-uptime-strongswan` | |
+| AC-10 | Done | `TestFlowExportReloadPreservesSysUpTime`, `TestSFlowUptimeCountsFromHostBoot`, `test/flow-export/flowexport-reload-epoch.ci` | |
+| AC-11 | Done | `TestSessionMetadataNoCrossTransportCollision` | |
+| AC-12 | Done | `TestEmitWithoutSubscribeIsReported` | |
+| AC-15 | Done | `test/pppoe/coa-disconnect.ci`, `TestDisconnectHandlerKeyedByAccessType`, `TestPPPoEDisconnectWithoutTransportAnswersNAK` | |
+| AC-16 | Done | `test/pppoe/redistribute-subscriber-route.ci` | verified at HEAD before this spec's phases (D-14) |
+| AC-17 | Done | `TestRenegotiationConfigureRequestOmitsAuthProtocol`, `TestRenegotiationDoesNotRerunAuth`, `TestRenegotiationRestartsNCPOnKeptAddress`, interop `l2tp-renegotiation-xl2tpd` | |
+| AC-18 | Done | `TestCoSPPPoELifecycleAndRestore` | |
+| AC-19 | Done | `internal/test/fixture/tunnel_fixture_l2tp_renegotiation.go`, driven by `test/l2tp/renegotiation-preserves-session.ci` and `renegotiation-reauth.ci` | |
+| AC-20 | Done | `TestPPPoESessionTimeoutEnforced`, `TestIdleTimeoutNeverExceedsLimit`, `TestSessionTimeoutsKeyedOnSubscriberSession` | |
+| AC-21 | Done | `TestIdleTimeoutReadFailureIsNotIdle`, `TestIdleTimeoutReadFailureLogsOncePerRun` | |
+| AC-22 | Done | `TestPPPoEIfIndexAbove16BitsKeepsDistinctSessions` | |
+| AC-23 | Done | `test/pppoe/redistribute-subscriber-route.ci` | verified 2026-11-19 |
+| AC-24 | Done | `TestAcctCountersFromRegisteredSource`, `TestPPPoECounterSourceUsesNetworkReceipt`, interop `pppoe-accounting-freeradius` | |
+| AC-25 | Done | `TestRenegotiationUnderReauthKeepsAuthProtocol`, `test/l2tp/renegotiation-reauth.ci`, interop `l2tp-renegotiation-reauth-xl2tpd` | |
+| AC-26 | Done | `TestReauthRefusesIdentityChange` | |
+| AC-27 | Done | `TestAcctPPPoECauseAndStationFromSubEvents`, `TestSubscriberPayloadsCarryCauseBaselineStation` | |
+| AC-28 | Done | `TestAcctPPPoELabelsMatchAccessRequest`, `TestAccountingFindingNamesPPPoESession`, `TestCoAPPPoENASPortMatchesPPPoESessionID` | the last landed in e20c0d6da1 |
+| AC-29 | Done | `TestAcctRetirementClearsRegistryAcctSessionID`, `TestRegistrySetAcctSessionIDOnGoneEntry` | |
+| AC-30 | Done | `TestPPPoECounterReceiptFailureCancelsAssignment` | |
+| AC-31 | Done | `TestCoAL2TPCoSProfileRefusedOnRegistryRoute`, `TestCoAWalkSelectsL2TPSessionWithoutAcctSessionID` | |
+| AC-32 | Done | `TestAcctPPPoEGigawordBoundary`, `TestAcctPPPoEStartCarriesNoGigawords` | |
+| AC-33 | Done | `TestAcctEqualNumericLabelsNeverCrossAttribute` | |
+| AC-34 | Done | `TestExtractAuthMetadataKeepsClass`, `TestAcctEchoesClassUnmodified`, `TestAcctClassKeptAcrossRenegotiationAndReauth`, `test/pppoe/accounting-lifecycle.ci` | |
+
+### Tests from TDD Plan
+| Test | Status | Location | Notes |
+|------|--------|----------|-------|
+| Every unit test of `### Unit Tests` | Done | the file each row names | two folded, see Deviations |
+| The seven functional `.ci` and `redistribute-subscriber-route.ci` | Done | `test/pppoe/`, `test/l2tp/`, `test/flow-export/` | 80/80 under stress, red observed under each break (767e41aea0, 32a9c1531a) |
+| The four interop scenarios | Done | `pppoe-accounting-freeradius`, `l2tp-renegotiation-xl2tpd`, `l2tp-renegotiation-reauth-xl2tpd`, `ipsec-rekey-uptime-strongswan` | green, red observed for the first two |
+
+### Files from Plan
+| File | Status | Notes |
+|------|--------|-------|
+| `## Files to Modify` and `## Files to Create` | Done | the change set is the commits tagged `Spec-work: lifecycle-invariants`; the review artifact covers every path they touched |
+
+### Audit Summary
+- **Total items:** 4 root causes, 32 ACs, the TDD plan, 4 interop scenarios
+- **Done:** all
+- **Partial:** none
+- **Skipped:** none
+- **Changed:** two unit tests folded, AC-13 and AC-14 moved by owner ruling (Deviations)
+
+## Goal Validation (BLOCKING)
+
+| Goal (from Task) | Evidence Type | Concrete Evidence |
+|------------------|---------------|-------------------|
+| A PPPoE session's first activation drives accounting, pool, shaping, CoS and CoA as an L2TP one does | interop + functional | `pppoe-accounting-freeradius` against FreeRADIUS and pppd 2.5.5: pass, red with `RegisterCounterSource(AccessPPPoE)` removed; `test/pppoe/{accounting-lifecycle,pool-release-cycle,coa-rate-change,coa-disconnect}.ci`, each red under its break |
+| A later LCP renegotiation does not recompute, re-send or skip what the first activation did | interop + functional | `l2tp-renegotiation-xl2tpd` (red with the fix reverted) and `l2tp-renegotiation-reauth-xl2tpd`; `test/l2tp/renegotiation-preserves-session.ci`, `renegotiation-reauth.ci` |
+| A replacement object keeps the first activation's birth time | interop + functional | `ipsec-rekey-uptime-strongswan` green; `test/flow-export/flowexport-reload-epoch.ci` |
+| Two namespaces never share one keyspace | unit, explicit values | `TestSessionMetadataNoCrossTransportCollision`, `TestPPPoEIfIndexAbove16BitsKeepsDistinctSessions`, `TestAcctEqualNumericLabelsNeverCrossAttribute`, `TestCoAPPPoENASPortMatchesPPPoESessionID` |
+
+## Work Not Done
+
+| What was not done | Why | The spec that now owns it |
+|-------------------|-----|---------------------------|
+| AC-13 and AC-14 (I-3: VPP microsecond `poll-sleep` and the VPP version doctor check) | VPP is post-release (owner ruling, `ai/META-DECISIONS.md`, Goal and scope); moved 2026-11-28 | `plan/post-release/features/spec-vpp-embedded-runtime.md` (its AC-20 and AC-21) |
+
+## Pre-Commit Verification
+
+### Files Exist (ls)
+| File | Exists | Evidence |
+|------|--------|----------|
+| `test/pppoe/{pool-release-cycle,accounting-lifecycle,coa-rate-change,coa-disconnect,redistribute-subscriber-route}.ci`, `test/l2tp/renegotiation-{preserves-session,reauth}.ci`, `test/flow-export/flowexport-reload-epoch.ci` | Yes | `ls` 2026-11-30 lists all eight |
+| `test/interop-pppoe/scenarios/pppoe-accounting-freeradius`, `test/interop-l2tp/scenarios/l2tp-renegotiation-xl2tpd`, `l2tp-renegotiation-reauth-xl2tpd` | Yes | `ls -d` 2026-11-30 lists all three |
+| `website/changes/fragments/lifecycle-invariants.md` | Yes | written by this closure |
+
+### AC Verified (grep/test)
+| AC ID | Claim | Fresh Evidence |
+|-------|-------|----------------|
+| AC-28 | a CoA naming the issued id with NAS-Port 7 matches the PPPoE session, NAS-Port 0 draws NAK 503 | `TestCoAPPPoENASPortMatchesPPPoESessionID` green, red under the `SessionID` break, `authradius` package green (main thread, 2026-11-30, e20c0d6da1) |
+| AC-1 to AC-34 | each demonstrated | the Implementation Audit table above; the tests ran green in the main thread's scoped runs recorded in `## Implementation progress` |
+| Root cause 1 | no lifecycle consumer subscribes to `l2tpevents` | `grep -E 'l2tpevents\.[A-Za-z]+\.(Subscribe\|On)'` over the five consumer files: 0 lines |
+
+### Wiring Verified (end-to-end)
+| Entry Point | .ci File | Verified |
+|-------------|----------|----------|
+| Each row of `## Wiring Test` | the `.ci` or interop scenario that row names | each exists (Files Exist above); each was observed red under its break and green restored (767e41aea0, 32a9c1531a, c3c807bf1a, ede0b9630d) |
+| `docwiring` emit-without-subscribe | `TestEmitWithoutSubscribeIsReported` (`internal/le/doc/wiring/wiring_emit_test.go`) | present |
+
+### Assumptions Resolved
+| ID | Final Status | Evidence |
+|----|--------------|----------|
+| A-1 | confirmed | consumers migrated one at a time (e4ecb98678), L2TP package tests green after each |
+| A-2 | confirmed | `TestSubscriberIDBuildersNeverCollide`, `TestSessionMetadataNoCrossTransportCollision` (48bad172c2) |
+| A-3 | confirmed | `test/l2tp/renegotiation-preserves-session.ci`: one Accounting-Start, routes kept |
+| A-4 | confirmed | `test/pppoe/coa-rate-change.ci` asserts the `Filter-Id` rate applied at session up |
+| A-5 | confirmed | `ipsec-rekey-uptime-strongswan` green; `TestIKERekeyBothDirectionsAgreeOnTimestamps` |
+| A-6 | confirmed | `TestRenegotiationRestartsNCPOnKeptAddress`, `l2tp-renegotiation-xl2tpd` |
+
+### Documentation Verified
+| Documentation claim or category | Source evidence | Verified |
+|---------------------------------|-----------------|----------|
+| Feature declarations name the promoted tests and scenarios | 035821f7a0 diff of the four `features/*.md`; the named files exist (Files Exist) | Yes |
+| Plugin pages name both transports | `docs/plugin-overview.md`, `docs/guide/plugins.md` (035821f7a0) against the `subevents` subscriptions above | Yes |
+| `docs/guide/monitoring.md` and `docs/features/plugins.md` owe no edit | grep `flow\|netflow` in `monitoring.md` finds only BGP pool metrics; `plugins.md` names no l2tp plugin | Yes |
