@@ -58,7 +58,7 @@ Every operator line answers three questions, and each one has one home.
 | Question | Name | Where it lives |
 |----------|------|----------------|
 | What is this about? | Subject | The command path: the verb, then the object, then the action |
-| Which members of the subject? | Narrowing | A positional selector for an action, a pipe operator for a view |
+| Which members of the subject? | Narrowing | A target argument for an action, a pipe operator for a view |
 | How much of each member? | Shaping | A pipe operator |
 
 Keep the three apart and the grammar stays learnable. Fold two into one token
@@ -342,14 +342,15 @@ file belongs under an action verb, whatever it prints.
 
 ## Action verbs and their selector
 
-An action names the objects it acts on with a positional selector, typed BEFORE
-the action word. The order reads as a sentence: this peer, tear it down.
+An action names its target in the command. When a container declares the
+target argument, the operator types it after that container's keyword and
+before an action beneath it:
 
 ```
 <verb> <noun> <selector-kind> <selector-value> <action> [<args>]
 ```
 
-Peer commands are the one exception, and they drop the selector kind:
+A peer teardown uses this order and omits the selector kind:
 
 ```
 request peer <selector> teardown <cease-subcode>
@@ -412,6 +413,9 @@ fix: request peer <selector> teardown
 ```
 
 and `clear bgp rib out` alone ends with `fix: clear bgp rib out <selector>`.
+A fix for a missing peer keeps arguments the model already bound. For example,
+`send bgp withdraw id 1` needs a peer, so the suggested line is
+`send bgp <selector> withdraw id 1`.
 A line whose values carry no keyword says first why none was taken as the
 selector, and its fix types the keyword form when the two values have one
 reading (`fix: clear bgp rib out * family ipv4/unicast`). In a list of faults
@@ -460,10 +464,10 @@ format for them.
 <!-- source: internal/component/command/pipe_catalog.go -- pipeCatalog, PipeClass -->
 
 **A pipe works on an answer.** It may narrow the answer, extend it, transform
-it, or deliver it somewhere, such as saving it to a file, and it never chooses
-what a command ACTS on. A view is shaped
-with a pipe. An action selects what it acts on with a positional selector
-before the verb, because an action produces no answer to modify.
+it, or deliver it somewhere, such as saving it to a file. An action identifies
+its target in the command before it runs. Its answer can still be piped:
+`request plugin restart name example | json` renders the restart result as
+JSON.
 
 Three operator classes exist, and the class decides which commands owe the
 operator.
@@ -547,8 +551,9 @@ Answer these in order. Each one has a single correct answer from this page.
 1. Pick the verb from "Choosing the verb". Stop at the first Yes.
 2. Root the command at the object, which is the component or plugin that owns
    it (`command-namespacing.md`).
-3. Decide whether the command is a view or an action. A view narrows with a
-   pipe. An action takes a positional selector before the action word.
+3. Decide whether the command is a view or an action. A pipe can narrow the
+   answer to a view. An action names its target in the command itself, where
+   the model declares that argument.
 4. For an action that requires a peer, register the handler with
    `RequiresSelector: true`. Declare the mandatory `selector` leaf where the
    operator types the peer, so every path and alias declares or inherits it.

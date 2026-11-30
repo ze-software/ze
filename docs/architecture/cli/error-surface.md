@@ -196,6 +196,14 @@ command or config change that fixes it. An optional cause follows the explanatio
 The fix is the command alone, the exact text the operator types, never a
 repair id: a diagnostic's `Repair` and `FixSafety` name an automated repair.
 
+One startup refusal has no command or configuration fix on the installed
+machine. If a built-in command requires a peer but its CLI path has no
+`selector` leaf, the maintainer must correct the build. Both daemon and
+standalone web startup name the command and wire method. Their diagnostic
+ends with `fix: Contact your Ze maintainer for a corrected build.` The
+daemon also mirrors the failure to its configured log, including the
+kernel log on the appliance.
+
 | Surface | What it renders |
 |---------|-----------------|
 | Go error chain, API answer, plugin RPC answer | `Error()`: the problem on line 1, the why on line 2 followed by `: <cause>` when there is one, `fix: <command>` on the last line |
