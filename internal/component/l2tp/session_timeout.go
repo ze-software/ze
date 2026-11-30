@@ -103,9 +103,8 @@ func (r *l2tpReactor) runSessionTimeout(tunnel *L2TPTunnel, sess *L2TPSession, t
 	})
 }
 
-// runIdleTimeout periodically checks whether the session's pppN
-// interface has seen traffic. If no new bytes have been received for
-// the idle timeout duration, the session is torn down.
+// runIdleTimeout ends the session once its pppN interface has received
+// nothing for idleTimeout, through watchIdleTimeout on the system clock.
 //
 // Traffic detection reads the interface's receive byte counter through
 // readRX, which startSessionTimeouts passes as ReadIfaceRXBytes (Linux
@@ -120,40 +119,127 @@ func (r *l2tpReactor) runIdleTimeout(tunnel *L2TPTunnel, sess *L2TPSession, idle
 	tid, sid := tunnel.localTID, sess.localSID
 	counter := idleCounter{lock: &r.tunnelsMu, timer: ctx, subject: sess.SubscriberID(), iface: iface, read: readRX,
 		logger: r.logger.With(reportFieldTunnelID, tid, reportFieldSessionID, sid)}
-	watchIdleTimeout(&counter, idleTimeout, func(timer context.Context, cause l2tpevents.TerminateCause) bool {
+	watchIdleTimeout(&counter, idleTimeout, systemIdleClock{}, func(timer context.Context, cause l2tpevents.TerminateCause) bool {
 		return r.teardownCapturedSession(tunnel, sess, timer, cdnResultAdministrative, cause)
 	})
 }
 
+// idleClock is the time an idle timer runs on. now answers the instant the
+// timer is armed. ticks starts the instants of the timer's later reads, one
+// interval apart, and answers them with the function that stops them, which
+// the timer MUST call when it returns. Both transports arm their timers on
+// systemIdleClock; a test passes a clock it drives.
+type idleClock interface {
+	now() time.Time
+	ticks(interval time.Duration) (<-chan time.Time, func())
+}
+
+// systemIdleClock is the system clock. Its read instants are the ticks of a
+// time.Ticker, which carry the instant each tick was due, so two of them are
+// a whole number of intervals apart however late the timer receives them.
+type systemIdleClock struct{}
+
+func (systemIdleClock) now() time.Time { return time.Now() }
+
+func (systemIdleClock) ticks(interval time.Duration) (<-chan time.Time, func()) {
+	ticker := time.NewTicker(interval)
+	return ticker.C, ticker.Stop
+}
+
+// idleReadIntervalMax is how often an idle timer reads its receive counter
+// when its Idle-Timeout is two seconds or more.
+const idleReadIntervalMax = time.Second
+
+// idleReadInterval answers how often a timer of idleTimeout reads its
+// counter: every second, or every half of idleTimeout when that is shorter
+// (every half second for an Idle-Timeout of 1), so the limit always spans at
+// least two reads and a counter that moves in every interval keeps the
+// session. The interval is never below one nanosecond, because a ticker
+// refuses a shorter one; only a test arms a timer that short.
+func idleReadInterval(idleTimeout time.Duration) time.Duration {
+	return max(min(idleReadIntervalMax, idleTimeout/2), time.Nanosecond)
+}
+
+// idleActivity is what an idle timer knows of its receive counter once it
+// holds a good reading: that reading, the instant it was taken, and the start
+// of the last read interval in which the counter moved. An interval runs from
+// one good read to the next, so a failed read between them widens it. NOT
+// safe for concurrent use: the timer goroutine owns it.
+type idleActivity struct {
+	rx        uint64
+	readAt    time.Time
+	movedFrom time.Time
+}
+
+// newIdleActivity starts the count at the timer's first good reading, taken
+// at at: no instant before it, unread or before the timer was armed, counts
+// as idle time.
+func newIdleActivity(rx uint64, at time.Time) *idleActivity {
+	return &idleActivity{rx: rx, readAt: at, movedFrom: at}
+}
+
+// observe records the good reading rx taken at at, and answers whether the
+// connection has now been idle for idleTimeout.
+//
+// RFC 2865 Section 5.28: "This Attribute sets the maximum number of
+// consecutive seconds of idle connection allowed to the user before
+// termination of the session or prompt."
+//
+// A counter that moved since the previous good read moved somewhere in the
+// interval between the two reads, so the idle time is counted from the start
+// of that interval: a counter that has not moved since the previous good read
+// is idle once idleTimeout has passed since the start of the last interval in
+// which it moved. The answer comes at the first read at which that holds, so
+// the connection has been idle at most idleTimeout, and at least idleTimeout
+// less one interval, whatever instant inside that interval its last packet
+// arrived at.
+func (a *idleActivity) observe(rx uint64, at time.Time, idleTimeout time.Duration) bool {
+	previous := a.readAt
+	a.readAt = at
+	if rx != a.rx {
+		a.rx = rx
+		a.movedFrom = previous
+		return false
+	}
+	return at.Sub(a.movedFrom) >= idleTimeout
+}
+
 // watchIdleTimeout is the idle timer both transports run (the PPPoE one
-// through StartSubscriberTimeouts): it reads counter every idleTimeout and
-// ends the session through end with cause Idle-Timeout at the first good read
-// equal to the last good one. It returns, ending nothing, once counter.timer
-// is done. One goroutine per armed timer, owned by the session that armed it.
-func watchIdleTimeout(counter *idleCounter, idleTimeout time.Duration, end SubscriberTimeoutEnd) {
+// through StartSubscriberTimeouts): it reads counter once when armed and then
+// at every interval idleReadInterval answers (every second, every half second
+// for an Idle-Timeout of 1), on clock, and ends the session through end with
+// cause Idle-Timeout at the first good read at which idleActivity.observe
+// finds the connection idle for idleTimeout. It returns, ending nothing, once
+// counter.timer is done. One goroutine per armed timer, owned by the session
+// that armed it.
+func watchIdleTimeout(counter *idleCounter, idleTimeout time.Duration, clock idleClock, end SubscriberTimeoutEnd) {
 	ctx, logger, iface := counter.timer, counter.logger, counter.iface
-	lastRX, known := counter.sample()
-	ticker := time.NewTicker(idleTimeout)
-	defer ticker.Stop()
+	armedAt := clock.now()
+	var activity *idleActivity
+	if rx, read := counter.sample(); read {
+		activity = newIdleActivity(rx, armedAt)
+	}
+	ticks, stop := clock.ticks(idleReadInterval(idleTimeout))
+	defer stop()
 
 	for {
 		select {
-		case <-ticker.C:
+		case at := <-ticks:
 			// RFC 2865 Section 5.28: "This Attribute sets the maximum number
 			// of consecutive seconds of idle connection allowed to the user
 			// before termination of the session or prompt." A counter that
 			// cannot be read shows no idle connection, so a failed read ends
-			// nothing and only a good read equal to the last one is idle.
-			currentRX, read := counter.sample()
+			// nothing, and only a good read compared with the last good one
+			// can find the connection idle.
+			rx, read := counter.sample()
 			if !read {
 				continue
 			}
-			if !known {
-				lastRX, known = currentRX, true
+			if activity == nil {
+				activity = newIdleActivity(rx, at)
 				continue
 			}
-			if currentRX != lastRX {
-				lastRX = currentRX
+			if !activity.observe(rx, at, idleTimeout) {
 				continue
 			}
 			logger.Info("subscriber: idle-timeout expired; ending session",

@@ -1683,12 +1683,15 @@ Access-Accept and in a CoA-Request alike. A MikroTik `Mikrotik-Rate-Limit` of
 `10M/5M` is read the same way. The two-value forms set the download rate and the
 upload rate separately. `Session-Timeout`
 and `Idle-Timeout` start per-session teardown timers. The `Idle-Timeout` timer
-reads the receive byte counter of the session's `pppN`. When Ze cannot read
+reads the receive byte counter of the session's `pppN` every second (every half
+second for an `Idle-Timeout` of 1), and ends the session once it has received
+nothing for `Idle-Timeout` seconds: never later, and at most one read interval
+earlier. A subscriber that keeps receiving traffic stays up. When Ze cannot read
 that counter, the session stays up, because Ze cannot tell that it is idle. The
 problem is logged and raised once under `doctor-l2tp-idle-counter-unread`
 (`ze show warnings`), naming the session, the interface and the read error. It
 is cleared at the next good read or when the session ends.
-<!-- source: internal/component/l2tp/session_timeout.go -- runIdleTimeout, idleCounter -->
+<!-- source: internal/component/l2tp/session_timeout.go -- runIdleTimeout, watchIdleTimeout, idleReadInterval, idleCounter -->
 `Framed-MTU` (RFC 2865 Section 5.12) lowers the IP MTU of the subscriber's
 `pppN`, as described under PPP negotiation above. A value from 64 to 67 is
 raised to 68, the IPv4 minimum. A value of the wrong length, or outside 64 to

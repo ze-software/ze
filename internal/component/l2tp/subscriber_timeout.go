@@ -68,7 +68,7 @@ func StartSubscriberTimeouts(subscriberID, iface string, readRX func(iface strin
 		timer, cancel := context.WithCancel(context.Background())
 		timeouts.idleTimer, timeouts.idleCancel = timer, cancel
 		counter := &idleCounter{lock: lock, timer: timer, logger: logger, subject: subscriberID, iface: iface, read: readRX}
-		go watchIdleTimeout(counter, time.Duration(meta.IdleTimeout)*time.Second, end)
+		go watchIdleTimeout(counter, time.Duration(meta.IdleTimeout)*time.Second, systemIdleClock{}, end)
 	}
 	return timeouts
 }

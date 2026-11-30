@@ -253,9 +253,10 @@ func TestPPPoEIdleTimeoutEndsIdleSession(t *testing.T) {
 // PREVENTS: a failed counter read taken as no traffic, which ends every PPPoE
 // session whose pppN counter the timer cannot read (RFC 2865 Section 5.28
 // counts idle connection, and an unread counter shows none). Red when
-// idleCounter.sample answers a failed read as a zero reading (the timer ends
-// the session at its second read and never reads a third), or when it raises
-// no warning, or one per read.
+// idleCounter.sample answers a failed read as a zero reading (with the
+// Idle-Timeout of 1 read every half second, the timer ends the session at its
+// third read, one second after arming, and never reads a fourth), or when it
+// raises no warning, or one per read.
 func TestPPPoEIdleTimeoutUnreadCounterKeepsSession(t *testing.T) {
 	f := startEndFixture(t, 29, 93, &l2tp.AuthMetadata{})
 	reads := make(chan struct{}, 16)
@@ -268,7 +269,7 @@ func TestPPPoEIdleTimeoutUnreadCounterKeepsSession(t *testing.T) {
 	})
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	for read := 1; read <= 3; read++ {
+	for read := 1; read <= 4; read++ {
 		select {
 		case <-reads:
 		case <-ctx.Done():

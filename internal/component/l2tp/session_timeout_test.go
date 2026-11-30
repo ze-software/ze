@@ -16,6 +16,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	l2tpevents "github.com/ze-software/ze/internal/component/l2tp/events"
+	"github.com/ze-software/ze/internal/component/l2tp/subscriber"
 	"github.com/ze-software/ze/internal/core/report"
 )
 
@@ -190,7 +191,11 @@ type idleTimerFixture struct {
 const idleTimerFixtureInterface = "ppp9"
 
 // startIdleTimer runs runIdleTimeout for a fresh session with a one
-// millisecond Idle-Timeout, so each tick is one read, and the report bus reset.
+// millisecond Idle-Timeout, and the report bus reset. The timer reads every
+// half millisecond on the system clock, whose read instants are whole
+// intervals apart, so from the second read after a good one the limit has
+// passed: the readings the test answers decide whether a read ends the
+// session.
 func startIdleTimer(t *testing.T) *idleTimerFixture {
 	t.Helper()
 	report.ResetForTest()
@@ -402,6 +407,285 @@ func TestIdleTimeoutAfterReadFailureComparesLastGoodReading(t *testing.T) {
 	require.Equal(t, l2tpevents.TerminateCauseIdleTimeout, downs[0].Cause)
 	require.Equal(t, f.session.Birth(), downs[0].Birth)
 	require.Empty(t, raisedIdleCounterWarnings(), "the good read cleared the warning before the session ended")
+}
+
+// idleScriptArmedAt is the instant a scripted idle timer is armed at.
+var idleScriptArmedAt = time.Unix(1_800_000_000, 0)
+
+// idleScriptWait bounds every hand-off between the test and a scripted idle
+// timer: a timer that stops reading or stops taking read instants fails the
+// test instead of hanging it.
+const idleScriptWait = 5 * time.Second
+
+// scriptedIdleClock is an idleClock the test drives: armed at
+// idleScriptArmedAt, it hands the interval the timer asked for to asked, and
+// delivers each read instant the test sends on instants. Safe for concurrent
+// use.
+type scriptedIdleClock struct {
+	asked    chan time.Duration
+	instants chan time.Time
+}
+
+func (c *scriptedIdleClock) now() time.Time { return idleScriptArmedAt }
+
+func (c *scriptedIdleClock) ticks(interval time.Duration) (<-chan time.Time, func()) {
+	c.asked <- interval
+	return c.instants, func() {}
+}
+
+// idleScriptOutcome is what a scripted idle timer did: the read interval it
+// asked its clock for, the read that ended the session (0 when none did), and
+// the cause it ended it with.
+type idleScriptOutcome struct {
+	interval time.Duration
+	endedAt  int
+	cause    l2tpevents.TerminateCause
+}
+
+// runIdleScript runs watchIdleTimeout for an Idle-Timeout of idleTimeout over
+// a scripted clock and receive counter, in lock step: the counter reads rx(0)
+// when the timer is armed and rx(i) at read i, made at the armed instant plus
+// i of the intervals the timer asked for, for reads reads. The timer has acted
+// on one read before the test can deliver the next instant, so the read that
+// ended the session is exact and no wall-clock time is involved.
+func runIdleScript(t *testing.T, idleTimeout time.Duration, reads int, rx func(read int) uint64) idleScriptOutcome {
+	t.Helper()
+	clock := &scriptedIdleClock{asked: make(chan time.Duration, 1), instants: make(chan time.Time)}
+	readings := make(chan uint64)
+	stop := make(chan struct{})
+	read := func(string) (uint64, error) {
+		select {
+		case reading := <-readings:
+			return reading, nil
+		case <-stop:
+			return 0, errScriptedReaderStopped
+		}
+	}
+	timer, cancel := context.WithCancel(context.Background())
+	counter := &idleCounter{lock: &sync.Mutex{}, timer: timer, logger: slog.New(slog.DiscardHandler),
+		subject: "idle-script", iface: idleTimerFixtureInterface, read: read}
+	ended := make(chan l2tpevents.TerminateCause, 1)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		watchIdleTimeout(counter, idleTimeout, clock, func(_ context.Context, cause l2tpevents.TerminateCause) bool {
+			ended <- cause
+			return true
+		})
+	}()
+	t.Cleanup(func() {
+		cancel()
+		close(stop)
+		<-done
+	})
+
+	answer := func(read int) {
+		select {
+		case readings <- rx(read):
+		case <-time.After(idleScriptWait):
+			t.Fatalf("the idle timer did not make read %d", read)
+		}
+	}
+	answer(0)
+	var outcome idleScriptOutcome
+	select {
+	case outcome.interval = <-clock.asked:
+	case <-time.After(idleScriptWait):
+		t.Fatal("the idle timer asked its clock for no read interval")
+	}
+	// One instant past the last read tells whether that read ended the session.
+	for next := 1; next <= reads+1; next++ {
+		select {
+		case clock.instants <- idleScriptArmedAt.Add(time.Duration(next) * outcome.interval):
+		case <-done:
+			outcome.endedAt = next - 1
+			outcome.cause = <-ended
+			return outcome
+		case <-time.After(idleScriptWait):
+			t.Fatalf("the idle timer took no read instant after read %d", next-1)
+		}
+		if next <= reads {
+			answer(next)
+		}
+	}
+	return outcome
+}
+
+// countingMoves is a receive counter that moves at each read listed in moves
+// and holds still at every other read.
+func countingMoves(moves []int) func(read int) uint64 {
+	return func(read int) uint64 {
+		var rx uint64
+		for _, moved := range moves {
+			if moved <= read {
+				rx++
+			}
+		}
+		return rx
+	}
+}
+
+// TestIdleTimeoutNeverExceedsLimit proves AC-20 at the timer: a receive
+// counter that stops moving ends the session with cause Idle-Timeout at the
+// first read at which it has not moved since the previous one and Idle-Timeout
+// has passed since the start of the last read interval in which it moved. The
+// last packet arrived somewhere inside that interval, so whatever its instant,
+// the connection was idle no longer than Idle-Timeout and no less than
+// Idle-Timeout less one interval. Each Idle-Timeout runs over three counters:
+// one that never moves after the timer is armed, one that stops after three
+// moving reads, and one that moves once more just before the limit.
+// VALIDATES: the timer reads every half second for Idle-Timeout 1 and every
+// second for 2 and 600, and ends the session at the read that keeps the idle
+// time inside the limit and within one interval of it.
+// PREVENTS: the once-per-Idle-Timeout read, which left a connection that fell
+// idle just after a read idle for almost twice the limit (RFC 2865 Section
+// 5.28 sets a maximum), and an end before the limit is nearly reached.
+// MUTATION: reading once per Idle-Timeout fails the interval check; counting
+// the idle time from the read that saw the last move ends one interval past
+// the limit; ending at the first unmoved read ends a 600-second timer after
+// two seconds.
+func TestIdleTimeoutNeverExceedsLimit(t *testing.T) {
+	for _, limit := range []struct {
+		name        string
+		idleTimeout time.Duration
+		interval    time.Duration
+	}{
+		{"idle-timeout 1", time.Second, 500 * time.Millisecond},
+		{"idle-timeout 2", 2 * time.Second, time.Second},
+		{"idle-timeout 600", 600 * time.Second, time.Second},
+	} {
+		readsPerLimit := int(limit.idleTimeout / limit.interval)
+		for _, counter := range []struct {
+			name  string
+			moves []int
+		}{
+			{"never moves after arming", nil},
+			{"stops after three moving reads", []int{1, 2, 3}},
+			{"moves once more just before the limit", []int{1, readsPerLimit}},
+		} {
+			t.Run(limit.name+"/"+counter.name, func(t *testing.T) {
+				lastMove := 0
+				if len(counter.moves) > 0 {
+					lastMove = counter.moves[len(counter.moves)-1]
+				}
+				outcome := runIdleScript(t, limit.idleTimeout, lastMove+2*readsPerLimit, countingMoves(counter.moves))
+				require.Equal(t, limit.interval, outcome.interval, "the timer's read interval")
+				require.Positive(t, outcome.endedAt, "a counter that stopped moving must end the session")
+				require.Equal(t, l2tpevents.TerminateCauseIdleTimeout, outcome.cause)
+
+				end := time.Duration(outcome.endedAt) * limit.interval
+				// The last packet arrived after the read before the last moving
+				// read and no later than that read; a counter that never moved
+				// is idle from the instant the timer was armed.
+				earliestPacket := time.Duration(max(lastMove-1, 0)) * limit.interval
+				latestPacket := time.Duration(lastMove) * limit.interval
+				require.LessOrEqual(t, end-earliestPacket, limit.idleTimeout,
+					"read %d ends the session idle longer than Idle-Timeout", outcome.endedAt)
+				require.GreaterOrEqual(t, end-latestPacket, limit.idleTimeout-limit.interval,
+					"read %d ends the session more than one read interval before Idle-Timeout", outcome.endedAt)
+			})
+		}
+	}
+}
+
+// TestIdleTimeoutTrafficWithinLimitKeepsSession proves AC-20's survivor: a
+// receive counter that moves at least once in every Idle-Timeout's worth of
+// reads keeps the session up across five such windows, Idle-Timeout 1 with a
+// move at every half-second read included.
+// VALIDATES: no read ends a session whose quiet stretches stay shorter than
+// Idle-Timeout.
+// PREVENTS: an idle timer ending a session that is still receiving.
+// MUTATION: counting the idle time from the timer's first reading instead of
+// from the last move ends the 600-second session at read 600; ending once
+// Idle-Timeout less one interval has passed ends it at read 1197; reading once
+// per Idle-Timeout ends it at its first read.
+func TestIdleTimeoutTrafficWithinLimitKeepsSession(t *testing.T) {
+	for _, traffic := range []struct {
+		name        string
+		idleTimeout time.Duration
+		movesEvery  int
+		// reads spans five Idle-Timeouts at the interval the timer must read at.
+		reads int
+	}{
+		{"idle-timeout 1, a move at every half-second read", time.Second, 1, 10},
+		{"idle-timeout 2, a move at every read", 2 * time.Second, 1, 10},
+		{"idle-timeout 600, a move at every 599th read", 600 * time.Second, 599, 3000},
+	} {
+		t.Run(traffic.name, func(t *testing.T) {
+			outcome := runIdleScript(t, traffic.idleTimeout, traffic.reads, func(read int) uint64 {
+				return uint64(read / traffic.movesEvery)
+			})
+			require.Zero(t, outcome.endedAt, "a counter that keeps moving must keep the session")
+		})
+	}
+}
+
+// TestSessionTimeoutsKeyedOnSubscriberSession proves AC-20's keying: an L2TP
+// session on tunnel 41, session 9 and a PPPoE session on access ifindex 41,
+// PPPoE session 9 carry equal numeric labels, and each arms the timers of its
+// own Access-Accept, read under its canonical subscriber ID, and keeps them
+// when the other's are stopped.
+// VALIDATES: startSessionTimeouts and StartSubscriberTimeouts each read the
+// profile stored under the session's own subscriber ID, and ending one
+// transport's timers leaves the other's running.
+// PREVENTS: a collision on equal labels arming one transport's timers from the
+// other's profile, or one session's end stopping the other's timers.
+// MUTATION: loading the PPPoE profile under the L2TP session's ID arms a
+// Session-Timeout and no Idle-Timeout for the PPPoE session.
+func TestSessionTimeoutsKeyedOnSubscriberSession(t *testing.T) {
+	const labelTunnel, labelSession = 41, 9
+	r := newTestReactor(t)
+	tunnel := &L2TPTunnel{localTID: labelTunnel, sessions: make(map[uint16]*L2TPSession)}
+	sess := newFixtureL2TPSession(t, &L2TPSession{localSID: labelSession, timeoutLifetime: &sessionTimeoutLifetime{}})
+	tunnel.sessions[labelSession] = sess
+	r.tunnelsByLocalID[labelTunnel] = tunnel
+	pppoeID := subscriber.SessionID(subscriber.AccessPPPoE, labelTunnel, labelSession)
+	require.NotEqual(t, sess.SubscriberID(), pppoeID, "the two sessions need distinct subscriber IDs")
+	StoreSessionMetadata(sess.SubscriberID(), &AuthMetadata{SessionTimeout: 3600})
+	StoreSessionMetadata(pppoeID, &AuthMetadata{IdleTimeout: 3600})
+	var pppoeLock sync.Mutex
+	var pppoe SubscriberTimeouts
+	t.Cleanup(func() {
+		r.tunnelsMu.Lock()
+		cancelSessionTimeouts(sess)
+		r.tunnelsMu.Unlock()
+		pppoeLock.Lock()
+		pppoe.Stop()
+		pppoeLock.Unlock()
+		ClearSessionMetadata(sess.SubscriberID())
+		ClearSessionMetadata(pppoeID)
+	})
+	keepSession := func(context.Context, l2tpevents.TerminateCause) bool { return false }
+	armPPPoE := func() {
+		pppoe = StartSubscriberTimeouts(pppoeID, "ppp-pppoe", steadyRXBytes, &pppoeLock,
+			slog.New(slog.DiscardHandler), keepSession)
+	}
+
+	r.startSessionTimeouts(tunnel, sess, sess.timeoutLifetime)
+	armPPPoE()
+	r.tunnelsMu.Lock()
+	l2tpSessionTimer, l2tpIdleTimer := sess.sessionTimeoutContext, sess.idleTimeoutContext
+	r.tunnelsMu.Unlock()
+	require.NotNil(t, l2tpSessionTimer, "the L2TP session arms the Session-Timeout of its own profile")
+	require.Nil(t, l2tpIdleTimer, "the L2TP session arms no Idle-Timeout: only the PPPoE profile carries one")
+	require.True(t, pppoe.IdleArmed(), "the PPPoE session arms the Idle-Timeout of its own profile")
+	require.Nil(t, pppoe.sessionTimer, "the PPPoE session arms no Session-Timeout: only the L2TP profile carries one")
+
+	pppoeIdleTimer := pppoe.idleTimer
+	pppoeLock.Lock()
+	pppoe.Stop()
+	pppoeLock.Unlock()
+	require.Error(t, pppoeIdleTimer.Err(), "Stop ends the PPPoE idle timer")
+	require.NoError(t, l2tpSessionTimer.Err(), "stopping the PPPoE timers leaves the L2TP timer running")
+
+	armPPPoE()
+	pppoeIdleTimer = pppoe.idleTimer
+	r.tunnelsMu.Lock()
+	cancelSessionTimeouts(sess)
+	r.tunnelsMu.Unlock()
+	require.Error(t, l2tpSessionTimer.Err(), "cancelSessionTimeouts ends the L2TP session timer")
+	require.NoError(t, pppoeIdleTimer.Err(), "ending the L2TP timers leaves the PPPoE timer running")
+	require.True(t, pppoe.Holds(pppoeIdleTimer), "the PPPoE session still holds its idle timer")
 }
 
 func newTestReactor(t *testing.T) *l2tpReactor {

@@ -104,6 +104,32 @@ count does not justify.
 counter under the interface's statistics directory needs no socket and is
 readable from any goroutine. Netlink link statistics were rejected for that reason.
 
+**The idle timer reads the counter every second and counts from the last
+interval in which it moved.** Idle-Timeout is a maximum: RFC 2865 Section
+5.28 sets "the maximum number of consecutive seconds of idle connection
+allowed to the user before termination of the session or prompt." The timer
+keeps accel-ppp's shape, a last-activity time that the receive counter moves
+and that is compared with the limit (see Facts), and reads every second where
+accel-ppp reads every minute, because a minute's overrun exceeds a limit
+counted in seconds. An Idle-Timeout of 1 is read every half second, so the
+limit always spans two reads. A read that finds the counter moved since the
+previous good read places the last packet somewhere in the interval between
+them, so the timer keeps the start of that interval. The first good read at
+which the counter has not moved, once Idle-Timeout has passed since the start
+of the last moving interval, ends the session with cause Idle-Timeout. Whatever
+instant in that interval the last packet arrived at, the connection was idle
+no longer than the limit and at most one read interval less, and a counter
+that moves in every interval keeps the session up, Idle-Timeout 1 included.
+The count starts at the timer's first good reading: no time before it counts
+as idle. The read instants are the ticks of a `time.Ticker`, which carry the
+instant each tick was due, so the elapsed time the timer compares is a whole
+number of intervals however late a read runs. The clock is a seam
+(`idleClock`), and the tests drive it with scripted instants rather than
+waiting.
+<!-- source: internal/component/l2tp/session_timeout.go -- watchIdleTimeout, idleReadInterval, idleActivity, idleClock, systemIdleClock -->
+<!-- test: internal/component/l2tp/session_timeout_test.go TestIdleTimeoutNeverExceedsLimit -->
+<!-- test: internal/component/l2tp/session_timeout_test.go TestIdleTimeoutTrafficWithinLimitKeepsSession -->
+
 **A counter that cannot be read is never idle time.** `ReadIfaceRXBytes`
 answers the reading or an error: an interface that is gone, a name that is
 missing, content that does not parse, and the non-Linux build all answer an
@@ -576,11 +602,14 @@ session's pppN through `ReadIfaceRXBytes`, which `onSessionUp` passes in. A
 counter it cannot read is handled as on L2TP: it ends nothing and raises
 `doctor-l2tp-idle-counter-unread` once per run of failed reads. On expiry PPP
 stops with the timer's cause recorded, so the Accounting-Stop carries Session
-Timeout (5) or Idle Timeout (4). On both transports the idle timer still reads
-the counter once per Idle-Timeout, not every second, so a connection that
-falls idle just after a read stays idle for almost twice the limit:
-RFC2865-5.28-1 stays a gap until that read interval changes.
+Timeout (5) or Idle Timeout (4). On both transports the idle timer reads the
+counter every second (every half second for an Idle-Timeout of 1), so no
+connection stays idle past the limit. The timers are keyed by the canonical
+subscriber ID, so an L2TP and a PPPoE session with equal numeric labels each
+arm the timers of their own Access-Accept, and stopping one leaves the
+other's running.
 <!-- source: internal/component/l2tp/subscriber_timeout.go -- StartSubscriberTimeouts, expireSessionTimeout -->
+<!-- test: internal/component/l2tp/session_timeout_test.go TestSessionTimeoutsKeyedOnSubscriberSession -->
 <!-- source: internal/component/l2tp/session_timeout.go -- watchIdleTimeout, idleCounter -->
 <!-- source: internal/component/l2tp/pppoe/subsystem.go -- onSessionUp -->
 
