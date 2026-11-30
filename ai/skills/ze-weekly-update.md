@@ -178,9 +178,10 @@ until that feature is complete (owner instruction, 2026-10-26).
 
 Where the whole stands is two percentages, each with a plain sentence saying
 what it counts: the share of all MUSTs with a proven test, and the share over
-the MUSTs of what Ze builds, leaving out the `not built` section of
-`./le rfc tree`, whose MUSTs need no test until built (`ai/META-DECISIONS.md`,
-"Website design"). The trend and the movement compare figures only when both
+the MUSTs of what Ze builds, leaving out the MUSTs for parts Ze does not
+build, which need no test until built (`ai/META-DECISIONS.md`, "Website
+design"). Both are the figures the homepage RFC card shows, so the update and
+the website never give two different numbers for the same claim. The trend and the movement compare figures only when both
 endpoints were counted the same way. When the counting changed and a published
 figure can not be reconciled with today's, explain the change only when its
 reason is known and verified at the code. Otherwise give today's figures alone
@@ -193,20 +194,21 @@ Thomas reads this section as an engineer outside the project would. Plain
 words, percentages, and what each number counts. No "proven", "recorded
 break", "walked", "ledger" or "polarity".
 
-1. **The first figure, all MUSTs.** The weekly report's `rfc-proven` section,
-   line `MUSTs proven at to: <proven> of <total>`. Give it as a percentage
-   with the counts in brackets.
-2. **The second figure, what Ze builds.** Run `./le rfc tree` at the pinned
-   tip. It prints one line per document and no total. Sum over every document
-   line that carries `MUST <n> kept:`, each stem once. A line in a dependency
-   cycle carries `(cycle with ...)` before its counts, so match the counts
-   anywhere in the line, not right after the stem. From each line take `kept`,
-   `Ze proven`, `OS verified` and `not built`. The share is (Ze proven + OS
-   verified) over (kept - not built). Your sum of proven over kept must land
-   within a few MUSTs of the report's first figure. When it does not, the
-   parse is wrong. The tree reads the working tree, so another session's
-   uncommitted RFC edits can move it slightly. Round the second figure to a
-   whole percent when its two readings differ in the decimal.
+1. **Both figures come from the website's own facts.** Build the site, then
+   read the `rfc` object of `../gh-pages/data/site-facts.json`: `proven`
+   over `must_kept` is `proven_percent`, the first figure, and
+   `proven_built_percent` is the second, over the MUSTs for what Ze builds,
+   with `must_not_built` the MUSTs left out of it. These are the numbers the
+   homepage RFC card shows, counted over the documents Ze implements
+   (`factsFromRFCLedger`, `internal/le/site/facts.go`). Give each as the
+   percentage the facts carry, the first with its counts in brackets.
+2. **Never take either figure from `./le rfc tree` or the weekly report.**
+   Both count every document the RFC tree lists, Internet-Drafts included, so
+   their shares differ from the website's by several points. On 2026-11-30
+   the tree gave 54.2% and 77% while the homepage showed 57.0% and 79.8%.
+   The weekly report's `rfc-proven` section stays the source of which
+   requirements gained or lost a test in the range, never of the headline
+   figures.
 3. **Say what a counted test is.** The check against broken code happens
    when the test is written, and again only when the test itself changes. It
    is never repeated on every run, so never write that it is.
@@ -264,7 +266,8 @@ Read the counts live. Never copy them from a commit message or a previous post.
 
 | Fact | Source |
 |------|--------|
-| MUSTs proven by a recorded break, overall and per RFC | `./le rfc tree \| json` (`mandatory-proven` over `mandatory-total`) |
+| MUSTs proven by a recorded break, overall | the `rfc` object of the built `data/site-facts.json` (see "Writing the RFC section") |
+| MUSTs proven by a recorded break, per RFC | `./le rfc tree \| json` (`mandatory-proven` over `mandatory-total`) |
 | Movement over the week: the proven figure at `release-from` and at `release-to` | the weekly report's `rfc-proven` section: the figure at each endpoint (see below) |
 | The trend | the same figure at each earlier post's `release-to`, read by the weekly report over that post's own range, so every point is pinned to a published revision |
 | Requirements newly proven in the range, and those that lost their proof | the weekly report's `rfc-proven` section: newly proven and lost requirement ids, with the blind spot its note states |
