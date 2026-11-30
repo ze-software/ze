@@ -65,6 +65,9 @@ func (ctx context) relocated() (rows string, only bool) {
 // (specstatus.SubsystemAdded): the text without that row must be the base
 // itself, or a relocation of it, as the commit gate reads the same write
 // (internal/le/commit, specTextUnedited), and the row joins the rows answered.
+// A base holding a merge conflict over the Subsystem row alone is read
+// without that block (specstatus.SubsystemConflictRemoved), so resolving the
+// conflict to one row is the same row-only write.
 // Every case the rule does not name answers false, and each gate then judges
 // the write as it judges any other.
 func writeRelocation(ctx context) (rows string, only bool) {
@@ -93,19 +96,24 @@ func writeRelocation(ctx context) (rows string, only bool) {
 	if !specpath.IsSpec(file) {
 		return judgeRelocation(checkout.root, file, before, proposed, moves)
 	}
-	unrowed, added := specstatus.SubsystemAdded(before, proposed)
+	base := before
+	if resolved, conflicted := specstatus.SubsystemConflictRemoved(before); conflicted {
+		base = resolved
+	}
+	unrowed, added := specstatus.SubsystemAdded(base, proposed)
 	if !added {
 		return judgeRelocation(checkout.root, file, before, proposed, moves)
 	}
 	row := subsystemRow(proposed, unrowed)
 	// A spec that only gains its Subsystem row adds no design: the row names
-	// the component the homepage countdown counts it in.
+	// the component the homepage countdown counts it in. A rebase conflict
+	// over that row, resolved to one row, adds none either.
 	if !moves {
-		if unrowed == before {
+		if unrowed == base {
 			return row, true
 		}
 	}
-	rows, only = judgeRelocation(checkout.root, file, before, unrowed, moves)
+	rows, only = judgeRelocation(checkout.root, file, base, unrowed, moves)
 	if !only {
 		return "", false
 	}

@@ -64,13 +64,16 @@ read a relocation (`writeRelocation`, "Moving a spec between queues"): the
 gates that judge a design stand aside for it, the door and Design decisions
 reads, the source reads and cited paths, the Existing Mechanisms section and
 the daemon-path proof included, and `writeLineCitation` judges the added row
-itself. The gates read the row the same way in every spec bucket,
+itself. A rebase that meets a different `Subsystem` row on each side leaves a
+conflict block over the row in the header table; resolving it to one row is
+read the same way, against the text without the block
+(`specstatus.SubsystemConflictRemoved`), and keeping both rows is an edit. The gates read the row the same way in every spec bucket,
 `plan/release/` and `plan/post-release/` alike. The commit gate does not
 judge its Existing Mechanisms either, and still refuses a `Subsystem` value
 the spec's tree does not admit: an unknown id anywhere, and a component
 after the release in a release spec. The row
 plus any other changed line is an edit, judged by every gate.
-<!-- source: internal/le/spec/status/subsystem.go -- SubsystemAdded, SubsystemRows -->
+<!-- source: internal/le/spec/status/subsystem.go -- SubsystemAdded, SubsystemRows, SubsystemConflictRemoved -->
 <!-- source: internal/le/hookruntime/specrelocation.go -- writeRelocation, subsystemRow -->
 
 <!-- source: internal/le/spec/status/specstatus.go -- ResolveRFCGaps, UnknownRFCGap -->

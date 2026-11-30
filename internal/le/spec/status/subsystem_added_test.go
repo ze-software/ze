@@ -38,3 +38,40 @@ func TestSubsystemAddedIsOnlyOneRow(t *testing.T) {
 		t.Error("a row added below the header table was read as the Subsystem row")
 	}
 }
+
+// TestSubsystemConflictRemovedIsTheRowConflictAlone walks the conflict a
+// rebase leaves when each side wrote its own Subsystem row.
+//
+// VALIDATES: SubsystemConflictRemoved answers the text without a conflict block
+// whose lines are Subsystem rows, a split line and a base line, and that text
+// is the base SubsystemAdded reads one resolved row against; it refuses a block
+// holding any other line, two such blocks, and a text with no block.
+// PREVENTS: a conflict resolution that keeps one Subsystem row refused as a
+// design edit, and a resolution of any other conflict passing as one.
+func TestSubsystemConflictRemovedIsTheRowConflictAlone(t *testing.T) {
+	t.Parallel()
+	head := "# Spec: x\n\n| Field | Value |\n|---|---|\n| Status | design |\n"
+	tail := "| Release reason | r |\n\n## Task\n"
+	block := "<<<<<<< HEAD\n| Subsystem | mgmt-security |\n=======\n| Subsystem | config-cli |\n>>>>>>> 49ab0f6a77 (plan: x)\n"
+	removed, conflicted := SubsystemConflictRemoved(head + block + tail)
+	if !conflicted || removed != head+tail {
+		t.Fatalf("SubsystemConflictRemoved = %q, %t; want the text without the block and true", removed, conflicted)
+	}
+	if unrowed, added := SubsystemAdded(removed, head+"| Subsystem | config-cli |\n"+tail); !added || unrowed != removed {
+		t.Fatalf("one resolved row was not read as the row added to the text without the block: %q, %t", unrowed, added)
+	}
+	threeWay := "<<<<<<< HEAD\n| Subsystem | bgp |\n||||||| base\n=======\n| Subsystem | bmp |\n>>>>>>> 1234567 (x)\n"
+	if removed, conflicted := SubsystemConflictRemoved(head + threeWay + tail); !conflicted || removed != head+tail {
+		t.Errorf("a three-way conflict over the row = %q, %t; want the text without it", removed, conflicted)
+	}
+	other := "<<<<<<< HEAD\n| Subsystem | bgp |\n| Priority | P0 |\n=======\n| Subsystem | bmp |\n>>>>>>> 1234567 (x)\n"
+	if _, conflicted := SubsystemConflictRemoved(head + other + tail); conflicted {
+		t.Error("a conflict that also holds another row was read as the row conflict alone")
+	}
+	if _, conflicted := SubsystemConflictRemoved(head + block + block + tail); conflicted {
+		t.Error("two conflicts over the row were read as one")
+	}
+	if text, conflicted := SubsystemConflictRemoved(head + tail); conflicted || text != head+tail {
+		t.Error("a text with no conflict was read as holding one")
+	}
+}

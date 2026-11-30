@@ -127,6 +127,50 @@ func TestSubsystemRowIsStillJudgedAsProse(t *testing.T) {
 	}
 }
 
+// TestSubsystemConflictResolutionPassesEachSpecGate is the defect a rebase met:
+// plan/release/fixes/spec-config-archive-location-credentials.md gained a
+// different Subsystem row on each side, and keeping one of them was refused
+// for doors, sources and mechanisms the row does not touch. Method: each gate
+// alone over a spec whose header table holds that conflict block, written back
+// with one row, which passes; with one more changed line, which draws the
+// refusal the gate gives any edit; and with both rows kept, which is no
+// row-only edit, so the mechanisms gate judges it.
+func TestSubsystemConflictResolutionPassesEachSpecGate(t *testing.T) {
+	const block = "<<<<<<< HEAD\n| Subsystem | bgp |\n=======\n| Subsystem | ospf |\n>>>>>>> 1234567 (plan: x)\n"
+	conflicted := strings.Replace(subsystemSpec, subsystemStatusRow, subsystemStatusRow+block, 1)
+	resolved := strings.Replace(subsystemSpec, subsystemStatusRow, subsystemStatusRow+"| Subsystem | ospf |\n", 1)
+	revised := strings.Replace(resolved, "Widget. session.go:12", "Widget, revised. session.go:12", 1)
+	cases := []struct {
+		check string
+		want  string
+	}{
+		{"writeLineCitation", "line-number citation in prose"},
+		{"writeDesignEvidence", "read the producing source before writing a design/spec"},
+		{"writeSpecDoorsRead", doorGateRefusal},
+		{"writeSpecMechanisms", "## Existing Mechanisms"},
+	}
+	for _, test := range cases {
+		t.Run(test.check, func(t *testing.T) {
+			root := subsystemFixture(t, conflicted)
+			if code, message := probeSubsystemWrite(t, root, test.check, resolved); code != 0 {
+				t.Fatalf("%s refused a conflict resolved to one Subsystem row (%d):\n%s", test.check, code, message)
+			}
+			code, message := probeSubsystemWrite(t, root, test.check, revised)
+			if code != 2 {
+				t.Fatalf("%s let through the resolution plus one more changed line (%d), want 2:\n%s", test.check, code, message)
+			}
+			if !strings.Contains(message, test.want) {
+				t.Fatalf("%s refused without %q, the refusal it gives the same edit without the conflict:\n%s", test.check, test.want, message)
+			}
+		})
+	}
+	root := subsystemFixture(t, conflicted)
+	both := strings.Replace(subsystemSpec, subsystemStatusRow, subsystemStatusRow+"| Subsystem | bgp |\n| Subsystem | ospf |\n", 1)
+	if code, message := probeSubsystemWrite(t, root, "writeSpecMechanisms", both); code != 2 {
+		t.Fatalf("a resolution keeping both Subsystem rows passed the mechanisms gate (%d), want 2:\n%s", code, message)
+	}
+}
+
 // TestFilesToCreatePathIsNewWhereverTheSpecCitesIt is the defect the backfill
 // met: plan/release/fixes/spec-rfc4861-ze-owned-must-gaps.md lists
 // internal/core/ndp/rs.go under Files to Create and cites it in Current
