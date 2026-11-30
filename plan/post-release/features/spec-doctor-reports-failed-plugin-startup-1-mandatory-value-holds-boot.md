@@ -42,7 +42,7 @@ server resolves the value from the written entry, else from the declaration.
 The declarations themselves (the registration field, the two Stage 1 fields,
 every plugin declaring `yes`, and the check that a plugin's two declarations
 agree) are
-`plan/release/fixes/spec-doctor-reports-failed-plugin-startup-4-mandatory-declaration.md`,
+`plan/post-release/features/spec-doctor-reports-failed-plugin-startup-4-mandatory-declaration.md`,
 which this child waits on. Once this child lands nothing reads the
 registration flag `FatalOnConfigError`; the field, its lookup and its six
 settings are removed by

@@ -8,7 +8,7 @@
 | Subsystem | daemon |
 | Release reason | The owner ruling of 2026-11-29 makes every plugin mandatory by a default the plugin registers, and an operator who cannot see that default cannot know which line to write to change it. Nothing Ze does on an operator's behalf may be hidden, so the registered entries must be shown by the one display option that shows every implied item. |
 | RFC gaps | - |
-| Depends | `plan/release/fixes/spec-doctor-reports-failed-plugin-startup-4-mandatory-declaration.md`, `plan/post-release/features/spec-doctor-reports-failed-plugin-startup-1-mandatory-value-holds-boot.md` |
+| Depends | `plan/post-release/features/spec-doctor-reports-failed-plugin-startup-4-mandatory-declaration.md`, `plan/post-release/features/spec-doctor-reports-failed-plugin-startup-1-mandatory-value-holds-boot.md` |
 | Phase | Child 2 of the set `plan/post-release/features/spec-doctor-reports-failed-plugin-startup.md`, written on 2026-11-30 from the ruling of 2026-11-29 and the design of commit 7114ff7df0. The same day its criteria were renumbered AC-1, AC-17 and AC-25 to AC-30, so that no id collides with another child's. Revised the same day for the four refusals of `ze-design-judge` (digest 53f685ee54f4): a written entry shows the default it replaced; choices C-8 and C-9 put to Thomas; the declarations repointed to child 4; the daemon reads child 1's resolved value, so `cmd/ze/hub` left the subsystems. The design waits for `ze-design-judge` again, then for Thomas |
 | Handoff | - |
 | Updated | 2026-11-30 |
@@ -50,7 +50,7 @@ of written entries are child 1,
 The essential-service declarations and their `ze doctor` warning are child 3,
 `plan/post-release/features/spec-doctor-reports-failed-plugin-startup-3-essential-service-warning.md`.
 The declared default itself is child 4,
-`plan/release/fixes/spec-doctor-reports-failed-plugin-startup-4-mandatory-declaration.md`:
+`plan/post-release/features/spec-doctor-reports-failed-plugin-startup-4-mandatory-declaration.md`:
 the default field of `registry.Registration` and its accessor (its AC-15 and
 AC-20) and the optional `mandatory` field of the Stage 1 declaration (its
 AC-21). This child waits on child 4 for those declarations, and on child 1 for
@@ -84,7 +84,7 @@ paste any printed line into the configuration to change it.
   → Decision: the value of a plugin is the written entry, else the default its registration or its Stage 1 declaration states, else `yes`.
   → Constraint: the section is a free-form `name value;` container, so a printed entry is the same line an operator writes, and the validator child 1 registers accepts every registered name and every written endpoint.
   → Constraint: child 1's plugin server resolves one effective value per process (its Data Flow step 3), and the Stage 1 fields of an external plugin are carried into the registration of its process (its AC-9, which names this child as a reader). The display reads that resolved value in the daemon and applies the same resolution offline; it keeps no second copy of the daemon's declaration.
-- [ ] `plan/release/fixes/spec-doctor-reports-failed-plugin-startup-4-mandatory-declaration.md` - child 4
+- [ ] `plan/post-release/features/spec-doctor-reports-failed-plugin-startup-4-mandatory-declaration.md` - child 4
   → Decision: the declared default is a field of `registry.Registration` with an accessor that answers `yes` for a registration that states nothing, and says so apart from any value for a name that is not registered (its AC-15 and AC-20).
   → Decision: the Stage 1 declaration carries an optional `mandatory` field, `yes` or `no`; another word is refused when the declaration is decoded (`rpc.DecodeDeclaration`), so the query-mode reader never meets one (its AC-21).
 - [ ] `internal/component/plugin/server/doctor_snapshot.go` - the running server published to readers in its own package

@@ -51,7 +51,7 @@ and while a plugin of an essential service is set to `no`, `ze doctor` warns.
 
 The registration field and the Stage 1 field that carry the declaration, and
 the comparison of a plugin's two declarations, are child 4's:
-`plan/release/fixes/spec-doctor-reports-failed-plugin-startup-4-mandatory-declaration.md`.
+`plan/post-release/features/spec-doctor-reports-failed-plugin-startup-4-mandatory-declaration.md`.
 The `plugin { mandatory }` section, its validation and the one function that
 resolves a plugin's value are child 1's:
 `plan/post-release/features/spec-doctor-reports-failed-plugin-startup-1-mandatory-value-holds-boot.md`.
@@ -115,7 +115,7 @@ an operator that a config line lets the router start without a service.
 
 | Mechanism | Where (file + symbol, or page + section) | What it does today | This spec (extends, replaces, or does not apply, with the reason) |
 |-----------|------------------------------------------|--------------------|-------------------------------------------------------------------|
-| The essential-service declaration | `registry.Registration` and `rpc.DeclareRegistrationInput`, the two fields child 4 adds (`plan/release/fixes/spec-doctor-reports-failed-plugin-startup-4-mandatory-declaration.md`) | After child 4: carried, compared by `./le plugin declarations check`, set by no plugin | Extends: each plugin of an essential service sets it, in both declarations |
+| The essential-service declaration | `registry.Registration` and `rpc.DeclareRegistrationInput`, the two fields child 4 adds (`plan/post-release/features/spec-doctor-reports-failed-plugin-startup-4-mandatory-declaration.md`) | After child 4: carried, compared by `./le plugin declarations check`, set by no plugin | Extends: each plugin of an essential service sets it, in both declarations |
 | The value of a plugin | The one resolver child 1 adds to the plugin server (its Data Flow step 3): the written entry, else the declared default, else `yes` | After child 1: decides a start failure | Extends: the check asks the same function, so the warning and the boot never disagree about a value |
 | Config-phase checks of the plugin infrastructure | `diagnostic.RegisterDoctorCheck` in `internal/component/plugin/doctor` (`register_reload_dataplane.go`), `checkDataPlaneWriter` | A `post-config` check reads the parsed tree and a registration field, on both routes | Extends: the new check is one more of these, registered the same way, beside its own code |
 | A plugin's own config-phase check | `registry.DoctorCheckDef` (door `bgp-plugins.md`, "A doctor check takes one route") | A plugin declares a check over the tree | Does not apply: twenty plugins would each carry a copy of one check and one message. The plugin declares the fact, and the owner of the `plugin` section checks it once |

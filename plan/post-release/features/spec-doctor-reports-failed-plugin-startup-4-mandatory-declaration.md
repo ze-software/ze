@@ -4,7 +4,7 @@
 |-------|-------|
 | Status | design |
 | Scope | plugin |
-| Priority | P1 |
+| Priority | P3 |
 | Subsystem | daemon |
 | Release reason | The operator's `plugin { mandatory { } }` value falls back on what each plugin declares. Until a plugin can declare its default and the essential service it provides, in its registration and in its Stage 1 declaration, children 1, 2 and 3 of this set have nothing to read, and a router's boot rule cannot be implemented. |
 | RFC gaps | - |
