@@ -10,7 +10,7 @@
 | Level | experimental |
 | Components | internal/component/ike/engine, internal/component/ike/dataplane |
 | Real-path tests | test/ipsec/ipsec-child-rekey.ci, test/ipsec/ipsec-dpd-timeout.ci, test/ipsec/ipsec-clear-reestablish.ci, test/ipsec/ipsec-cookie-challenge.ci, test/ipsec/ipsec-peer-reload-applies-selectors.ci, test/ipsec/ipsec-teardown-leaves-nothing.ci |
-| Interop | ipsec/psk-site-to-site, ipsec/responder-psk, ipsec/responder-ike-rekey, ipsec/child-rekey, ipsec/clear-reestablish, ipsec/multiple-auth-ze-initiator, ipsec/multiple-auth-ze-responder, topology/mgmt-tunnel, topology/mgmt-tunnel-ed25519, ipsec/x509-ed25519-ze-initiator, ipsec/x509-ed25519-ze-responder, ipsec/x509-ed448-ze-initiator, ipsec/x509-ed448-ze-responder, ipsec/ipsec-auth-corrupt-response-strongswan |
+| Interop | ipsec/psk-site-to-site, ipsec/responder-psk, ipsec/responder-ike-rekey, ipsec/child-rekey, ipsec/clear-reestablish, ipsec/multiple-auth-ze-initiator, ipsec/multiple-auth-ze-responder, topology/mgmt-tunnel, topology/mgmt-tunnel-ed25519, ipsec/x509-ed25519-ze-initiator, ipsec/x509-ed25519-ze-responder, ipsec/x509-ed448-ze-initiator, ipsec/x509-ed448-ze-responder, ipsec/ipsec-auth-corrupt-response-strongswan, ipsec/ipsec-rekey-uptime-strongswan |
 | RFCs | rfc7296, rfc4301, rfc4303, rfc4739 |
 | Docs | docs/guide/ipsec.md |
 | Doc review | 2026-11-28: `assignVirtualIP` and `buildCFGReply` implement responder address assignment. `settleAnotherAuth` checks additional authentication rounds. The IPsec guide now also describes time, byte and packet lifetimes for Child SAs. |

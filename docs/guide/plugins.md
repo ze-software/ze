@@ -778,8 +778,12 @@ These plugins register via the L2TP handler registry (`RegisterAuthHandler`,
 non-zero wins): `l2tp-auth-local` registers `AuthPriorityLocal` (200) at init,
 and `l2tp-auth-radius` registers `AuthPriorityRemote` (50) while configured and
 unregisters it on removal, so configured RADIUS always takes precedence over
-local authentication regardless of registration timing. The pool and shaper
-plugins subscribe to session lifecycle events via the EventBus.
+local authentication regardless of registration timing. The pool, the shaper
+and RADIUS accounting subscribe to the `subscriber` session events on the
+EventBus, which L2TP and PPPoE both publish, so each serves the sessions of
+both transports.
+<!-- source: internal/component/l2tp/plugins/shaper/shaper.go -- shaperPlugin.setEventBus -->
+<!-- source: internal/component/l2tp/plugins/authradius/acct.go -- radiusAcct.subscribeEventBus -->
 
 See [L2TP guide](l2tp.md) for configuration details.
 

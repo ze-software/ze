@@ -230,10 +230,13 @@ recorded nothing is listed as `unknown`.
 | `ldp` | Label Distribution Protocol |
 | `rsvp-te` | RSVP-TE signaling |
 | `l2tp-auth-local` | Local L2TP PPP authentication |
-| `l2tp-auth-radius` | RADIUS authentication and accounting for L2TP PPP sessions |
-| `l2tp-pool` | IPv4 and IPv6 pool allocation for L2TP PPP sessions |
-| `l2tp-shaper` | Traffic shaping for L2TP subscriber sessions |
+| `l2tp-auth-radius` | RADIUS authentication, accounting and CoA/Disconnect for L2TP and PPPoE subscriber sessions |
+| `l2tp-pool` | IPv4 and IPv6 pool allocation for L2TP and PPPoE subscriber sessions |
+| `l2tp-shaper` | Traffic shaping for L2TP and PPPoE subscriber sessions |
 <!-- source: internal/plugins/ -- infrastructure plugin implementations -->
+<!-- source: internal/component/l2tp/plugins/authradius/acct.go -- radiusAcct.subscribeEventBus -->
+<!-- source: internal/component/l2tp/plugins/pool/register.go -- poolPlugin.setEventBus -->
+<!-- source: internal/component/l2tp/plugins/shaper/shaper.go -- shaperPlugin.setEventBus -->
 
 ## Which Plugins Do I Need?
 

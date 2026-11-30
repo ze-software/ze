@@ -11,8 +11,8 @@
 | Scope gaps | RFC 2661 MUST gaps open in the ledger, BGP announce and withdraw for subscriber routes are proven only with a synthetic producer, subscriber IPv6 remains a post-release extension |
 | Level | experimental |
 | Components | internal/component/l2tp |
-| Real-path tests | test/l2tp/handshake-full.ci, test/l2tp/session-incoming-lns.ci, test/l2tp/auth-radius-basic.ci, test/l2tp/radius-acct-wire.ci, test/l2tp/radius-nas-port-id.ci, test/l2tp/rfc2661-sccrq-tunnel-id-zero.ci, test/l2tp/session-stopccn-cascade.ci, test/l2tp/shaper-upload-rate.ci |
-| Interop | l2tp/01-ppp-ipv4, l2tp/02-ppp-bgp-redistribute-frr, l2tp/03-ze-lac-xl2tpd-lns, l2tp/04-radius-acct-attrs, l2tp/lcp-restart-timer-pppd, topology/access-up, topology/access-pool, topology/access-accounting, topology/access-wholesale |
+| Real-path tests | test/l2tp/handshake-full.ci, test/l2tp/session-incoming-lns.ci, test/l2tp/auth-radius-basic.ci, test/l2tp/radius-acct-wire.ci, test/l2tp/radius-nas-port-id.ci, test/l2tp/rfc2661-sccrq-tunnel-id-zero.ci, test/l2tp/session-stopccn-cascade.ci, test/l2tp/shaper-upload-rate.ci, test/l2tp/renegotiation-preserves-session.ci, test/l2tp/renegotiation-reauth.ci |
+| Interop | l2tp/01-ppp-ipv4, l2tp/02-ppp-bgp-redistribute-frr, l2tp/03-ze-lac-xl2tpd-lns, l2tp/04-radius-acct-attrs, l2tp/lcp-restart-timer-pppd, l2tp/l2tp-renegotiation-xl2tpd, l2tp/l2tp-renegotiation-reauth-xl2tpd, topology/access-up, topology/access-pool, topology/access-accounting, topology/access-wholesale |
 | RFCs | rfc2661, rfc2865, rfc2866, rfc2869, rfc1334, rfc1661, rfc1877, rfc5072, rfc5176 |
 | Docs | docs/guide/l2tp.md |
 | Doc review | 2026-11-28: `ExtractParameters` and `validateMRUNCP` implement the MRU bounds and IPv6CP minimum. `Subsystem.Reload` adopts new-session policy; the L2TP guide distinguishes configured and negotiated MRU. |

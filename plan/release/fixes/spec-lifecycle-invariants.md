@@ -16,18 +16,22 @@ Design tier note: the development tier for the 2026-11-28 revision only, owner-a
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
-## Blocker
+## Closure state (2026-11-30)
 
-The closure run of 2026-11-30 (`/ze-close`, a closing agent that authored none of the
-implementation) stopped at its deliverables step and made no closure commit. Every
-phase has landed (`## Implementation progress`); three planned proofs are missing, and
-each needs code, so the spec returns to `/ze-implement`.
+The three proofs the first closure run found missing landed in ede0b9630d and were
+observed: `TestRenegotiationStillProgramsDataplane` (AC-6, red under the `SetMTU` and
+`negotiatedMRU` breaks), `TestAcctPPPoELabelsMatchAccessRequest` (RFC2865-5.5-1 and
+RFC2869-5.17-1 records) and `TestAccountingFindingNamesPPPoESession` (AC-28, red), and
+the interop scenario `pppoe-accounting-freeradius` (pass; red with
+`RegisterCounterSource(AccessPPPoE)` removed, "the Interim-Update carries no
+Acct-Input-Octets"; green again). The feature declarations moved with the spec.
+
+The second closure run's Review Gate, round 1, found one ISSUE that needs code, so no
+closure commit was made:
 
 | # | Severity | What is missing | Producer of the behavior | What clears it |
 |---|----------|-----------------|--------------------------|----------------|
-| 1 | BLOCKER | The interop scenario `pppoe-accounting-freeradius` of `### Interop Tests` was never built: no such directory exists under `test/interop-pppoe/scenarios/` or `test/interop-radius-subscriber/scenarios/`, so PPPoE accounting has never run against a real PPPoE peer and a real RADIUS server. Two specs rely on it as created here: `plan/post-release/features/spec-pppoe-subscribers-produce-no-accounting-or-telemetry.md` (its Interop table extends it) and `plan/post-release/features/spec-subscriber-utilisation-has-no-operator-view.md` (its N-A interop row cites it) | `radiusAcct.subscribeEventBus` and `radiusAcct.onSessionIPAssigned` (`internal/component/l2tp/plugins/authradius/acct.go`), fed by `pppoe.Subsystem.onSessionIPAssigned` and the PPPoE counter source (`internal/component/l2tp/pppoe/subsystem.go`) | The scenario is written (Ze as PPPoE access concentrator, a real PPPoE client, FreeRADIUS writing every Accounting-Request it accepted), asserts one Start, an Interim-Update and one Stop under one Acct-Session-Id with the counter attributes, the client MAC as Calling-Station-Id and the Access-Accept's Class echoed, runs green, and is observed red with the fix reverted (`./le rfc record` route or the interop red walk of `ai/rules/interop-and-goal-validation.md`); the peer's behavior is read in its source at the lab's version first. Dropping or moving the scenario is Thomas's decision |
-| 2 | ISSUE | AC-28 is partly unproven: `TestAcctPPPoELabelsMatchAccessRequest` and `TestAccountingFindingNamesPPPoESession` of the TDD plan were never written. Proven today: the `5-1-` Acct-Session-Id prefix and NAS-Port 1 of a PPPoE session (`TestAcctEqualNumericLabelsNeverCrossAttribute`) and the counters-omitted finding subject `pppoe:eth3-8 <id>` (`TestAcctCountersFromRegisteredSource`, `acct_subevents_test.go`). Unproven: the PPPoE NAS-Port-Id from `nas-port-id-format` (`bng1:3.7`), ifindex 65539 giving the `3-7-` labels and a distinct Acct-Session-Id, the unacknowledged-record finding subject, and the `interface` and `pppoe-session` log fields | `radiusAcct.onSessionIPAssigned` (`PPPKey()` labels and the NAS-Port-Id it resolves, `acct.go`), `acctHealthSubject` and `acctSession.logLabels` (`internal/component/l2tp/plugins/authradius/acct_health.go`) | Both tests written as the TDD plan states them, green, and each observed red under a break of its producer |
-| 3 | ISSUE | AC-6's changed MRU is unproven: `TestRenegotiationStillProgramsDataplane` was never written. `TestRenegotiationRestartsNCPOnKeptAddress` asserts that `SetMTU` runs again, but its renegotiation keeps the same MRU, so a renegotiation that reprogrammed pppN with the stale MRU stays green; its PREVENTS comment still names the absent test. A-3's changed-MRU half rests on it | `pppSession.activateNetwork` (`internal/component/l2tp/ppp/session_run.go`, its `SetMTU` call) reached from `pppSession.renegotiateNCP` (`internal/component/l2tp/ppp/ncp.go`) | The test renegotiates a different MRU and asserts `EventSessionParamsChanged.MTU` and the `SetMTU` value follow it, green, and observed red with `activateNetwork` fed the first MRU; the PREVENTS comment then names a test that exists |
+| 1 | ISSUE | AC-28's clause "a CoA naming that Acct-Session-Id with NAS-Port 7 matches it" has no discriminating proof. `TestCoAMatchesIssuedAcctSessionID` (`rfc5176_pppoe_coa_test.go`) names the PPPoE session by Acct-Session-Id alone, and `TestDisconnectRegisteredSubscriberAllSelectorsMustMatch` (`rfc5176_owner_apply_test.go`) gives the PPPoE entry PPPoESID 20, equal to the fixture's L2TP SessionID 20, so a registry route that compared NAS-Port with the L2TP label instead of `PPPKey()` stays green in both | `coaListener.findSubscriberSession` (`internal/component/l2tp/plugins/authradius/coa.go`, its `session.PPPKey()` NAS-Port) and `subscriber.Session.PPPKey` (`internal/component/l2tp/subscriber/session.go`) | A unit test in which a PPPoE session whose PPPoE session ID differs from every L2TP label (ifindex 3, session 7, TunnelID and SessionID left 0) is named by its issued Acct-Session-Id with NAS-Port 7 and answered CoA-ACK with its rate applied, and with NAS-Port 0 answered NAK 503; observed red with `findSubscriberSession` reading `session.SessionID` in place of `PPPKey()` |
 
 Two planned unit tests were folded into others and need no new code:
 `TestDisconnectL2TPMatchesRegistryIssuedID` is the L2TP half of
@@ -37,20 +41,24 @@ naming the L2TP issued id is ACKed and tears it down, an unissued id draws NAK 5
 (`rfc5176_walk_selection_test.go`) with `TestRFC5176MultipleMatchingSessionsNAKed`
 (`rfc5176_walk_test.go`, NAK 508).
 
-What the next closure still owes once the three items clear, found in this run's
-documentation pass: no feature declaration moved with the spec (Documentation Update
-Checklist row 1). `features/l2tpv2-bng.md` names neither `l2tp/l2tp-renegotiation-xl2tpd`
-nor `l2tp/l2tp-renegotiation-reauth-xl2tpd` in its Interop row, `features/ikev2-engine.md`
-does not name `ipsec/ipsec-rekey-uptime-strongswan`, `features/pppoe-access.md` names none
-of the four promoted `test/pppoe/` files and no PPPoE accounting interop, and
-`features/flow-export.md` does not name `test/flow-export/flowexport-reload-epoch.ci`.
-Checklist rows 5, 6, 8, 11 and 15 (`docs/guide/plugins.md`, `docs/guide/monitoring.md`,
-`docs/plugin-overview.md`, `docs/comparison.md`, `docs/features/plugins.md`) name pages no
-commit of this spec touched; each owes an edit or a No backed by a grep of the page.
-
-Residual outside the agents' reach: `internal/component/l2tp/plugins/authradius/coa_unapplied_test.go`
-is an untracked 258-byte stub left on disk after c3c807bf1a removed it from git; an agent
-may not delete it, so Thomas deletes it.
+Documentation pass of the second closure run (Documentation Update Checklist rows 1,
+5, 6, 8, 11 and 15): the feature declarations now name the promoted tests and the
+interop scenarios (`features/l2tpv2-bng.md`: `test/l2tp/renegotiation-preserves-session.ci`,
+`test/l2tp/renegotiation-reauth.ci`, `l2tp/l2tp-renegotiation-xl2tpd`,
+`l2tp/l2tp-renegotiation-reauth-xl2tpd`; `features/pppoe-access.md`: the four promoted
+`test/pppoe/` files and `pppoe/pppoe-accounting-freeradius`; `features/flow-export.md`:
+`test/flow-export/flowexport-reload-epoch.ci`; `features/ikev2-engine.md`:
+`ipsec/ipsec-rekey-uptime-strongswan`). `docs/plugin-overview.md` described
+`l2tp-auth-radius`, `l2tp-pool` and `l2tp-shaper` as L2TP-only and now names both
+transports, `docs/guide/plugins.md` says the pool, the shaper and accounting read the
+`subscriber` events both transports publish, and `docs/comparison.md` no longer says a
+Session-Timeout sends a CDN (an L2TP-only teardown). No edit: `docs/guide/monitoring.md`
+describes no flow export (grep `flow|netflow` finds only BGP pool metrics; the epoch
+belongs to `docs/guide/flow-export.md`, which states it), and `docs/features/plugins.md`
+names no l2tp plugin and only the generic `cos` row. `./le doc check all`: source anchors
+all valid; its failures are the `../wiki` and `../gh-pages` BGP command-filter catalog
+drift and the rules gate map, none from this spec. The stub
+`internal/component/l2tp/plugins/authradius/coa_unapplied_test.go` is gone from disk.
 
 ## Task
 
@@ -252,19 +260,21 @@ Phases landed, by the numbering of `## Implementation Steps` (2026-11-30):
 | 7 Guards and rules | 292c4c132f, 58a90b3b6e | landed (I-1, I-2) |
 | 8 RFC proofs and ledger | c3c807bf1a, 1532310ef1, 32a9c1531a | landed: every Phase 8 tag recorded, the seven `{gap}`s removed, audits re-judged (RFC1661-3.4-2 raised to enforced in 32a9c1531a) |
 | Functional tests | 767e41aea0, 32a9c1531a | the seven `.ci` promoted to `test/pppoe/`, `test/l2tp/` and `test/flow-export/`, each 80/80 under stress, each observed red under its break (pool-release-cycle after its fixture fix in 32a9c1531a) |
-| Interop | 09906893d4, c3c807bf1a | `ipsec-rekey-uptime-strongswan`, `l2tp-renegotiation-xl2tpd` (red observed with the fix reverted) and `l2tp-renegotiation-reauth-xl2tpd` green; `pppoe-accounting-freeradius` **not built** (`## Blocker`) |
+| Interop | 09906893d4, c3c807bf1a | `ipsec-rekey-uptime-strongswan`, `l2tp-renegotiation-xl2tpd` (red observed with the fix reverted) and `l2tp-renegotiation-reauth-xl2tpd` green; `pppoe-accounting-freeradius` (ede0b9630d) pass, red with the PPPoE counter source unregistered, green again |
 | Journal rows | 9d3059020d | the four owned rows closed |
 
-Still open: the planned interop scenario `pppoe-accounting-freeradius` and two AC proofs (`## Blocker`).
+| Closure proofs | ede0b9630d | `TestRenegotiationStillProgramsDataplane` (AC-6), `TestAcctPPPoELabelsMatchAccessRequest` and `TestAccountingFindingNamesPPPoESession` (AC-28), `pppoe-accounting-freeradius` |
+
+Still open: the PPPoE CoA NAS-Port proof of AC-28 (`## Closure state (2026-11-30)`).
 
 | Deliverable | State at HEAD |
 |---|---|
 | D-1 pool release for PPPoE | **done** (code e4ecb98678; `test/pppoe/pool-release-cycle.ci` 767e41aea0, made discriminating 32a9c1531a, AC-1). |
-| D-2 PPPoE RADIUS accounting | **done** (e4ecb98678; `test/pppoe/accounting-lifecycle.ci` 767e41aea0; tags c3c807bf1a, 1532310ef1). The real-peer interop `pppoe-accounting-freeradius` is missing (`## Blocker`). |
+| D-2 PPPoE RADIUS accounting | **done** (e4ecb98678; `test/pppoe/accounting-lifecycle.ci` 767e41aea0; tags c3c807bf1a, 1532310ef1). The real-peer interop `pppoe-accounting-freeradius` passes (ede0b9630d). |
 | D-3 CoA ACK without effect / PPPoE CoA | **done** (e4ecb98678; `test/pppoe/coa-rate-change.ci` 767e41aea0, red observed 32a9c1531a; RFC5176-2.3-5/2.3-6 tags c3c807bf1a). |
 | D-4 shaper and CoS PPPoE state | **done** (e4ecb98678; shaper doctor codes 4a4b4de354): both plugins on `subevents`, keyed by canonical subscriber ID. |
 | D-5 replacement session resets ActivatedAt | **done** (e4ecb98678): both transports and `Registry.Add` keep the first activation. |
-| D-6 duplicate Accounting-Start / re-auth on renegotiation | **done** (e4ecb98678; `test/l2tp/renegotiation-{preserves-session,reauth}.ci` 767e41aea0; tags c3c807bf1a, 32a9c1531a; interop `l2tp-renegotiation-xl2tpd`, `l2tp-renegotiation-reauth-xl2tpd` c3c807bf1a). AC-6's changed-MRU proof is missing (`## Blocker`). |
+| D-6 duplicate Accounting-Start / re-auth on renegotiation | **done** (e4ecb98678; `test/l2tp/renegotiation-{preserves-session,reauth}.ci` 767e41aea0; tags c3c807bf1a, 32a9c1531a; interop `l2tp-renegotiation-xl2tpd`, `l2tp-renegotiation-reauth-xl2tpd` c3c807bf1a). AC-6's changed-MRU proof is `TestRenegotiationStillProgramsDataplane` (ede0b9630d). |
 | D-7 timeout restart on renegotiation | **done** (e4ecb98678; RFC2865-5.27-1 tags c3c807bf1a). |
 | D-8 IKE rekey timestamps | **done** (09906893d4; `ipsec-rekey-uptime-strongswan` green). |
 | D-9 flow-export epoch | **done** (09906893d4; `test/flow-export/flowexport-reload-epoch.ci` 767e41aea0; RFC3954-5.1-1 and SFLOW-V5-5-1 tags c3c807bf1a). |
@@ -713,7 +723,7 @@ Three independent entry points converge on the same downstream consumers.
 |----|-----------|--------------------------------|----------|--------------|--------|
 | A-1 | The bridge's one-directional re-emit lets consumers migrate one at a time without an L2TP regression | `subscriber_bridge.go` subscribes to `l2tpevents` and emits `subevents`; already proven by D-1 (`pool`) and D-14 (`route_observer`) | a flag-day migration is required | migrate `authradius/acct`, `shaper`, and `cos` one consumer at a time and run the L2TP package tests after each | confirmed (D-1 & D-14) |
 | A-2 | `subscriber.Session.ID` is unique across transports and stable for a session's life | L2TP uses `l2tp-<32hex>` (`L2TPBirth`); PPPoE uses `pppoe-<ifIndex>-<sid>` (`pppoeSessionID`) | a canonical key reintroduces a collision | `TestSubscriberIDBuildersNeverCollide` and `TestSessionMetadataNoCrossTransportCollision` | confirmed (both landed 48bad172c2 and green in the main thread's l2tp package runs, 2026-11-30) |
-| A-3 | Emitting `SessionUp` once, and publishing on a renegotiation only each family's IP-released and IP-assigned on the same network lifetime, leaves no consumer needing the old re-fire | Every migrated consumer (`pool`, `route_observer`, `acct`, `shaper`, `cos`, timers) acts once per session activation; `acct.go` `onSessionIPAssigned` updates the record of a session it already holds and sends no Start, and the route observer keeps a record whose network lifetime matches and swaps a changed address (read at HEAD); the parameters a renegotiation can change (MRU, and so the `pppN` MTU) are applied by PPP itself in `activateNetwork` | a consumer silently misses a legitimate parameter change, or treats the reassignment as a new session | per-consumer review during migration, `TestRenegotiationStillProgramsDataplane` asserting a changed MRU lands, and `TestAcctNoDuplicateStartOnRepeatedIPAssigned` | unvalidated: `TestAcctNoDuplicateStartOnRepeatedIPAssigned` (`acct_subevents_test.go`) and the promoted renegotiation `.ci` confirm the consumers' half; `TestRenegotiationStillProgramsDataplane` was never written, and `TestRenegotiationRestartsNCPOnKeptAddress` asserts only that `SetMTU` runs again with an unchanged MRU, so the changed-MRU half is unproven (`## Blocker`, item 3) |
+| A-3 | Emitting `SessionUp` once, and publishing on a renegotiation only each family's IP-released and IP-assigned on the same network lifetime, leaves no consumer needing the old re-fire | Every migrated consumer (`pool`, `route_observer`, `acct`, `shaper`, `cos`, timers) acts once per session activation; `acct.go` `onSessionIPAssigned` updates the record of a session it already holds and sends no Start, and the route observer keeps a record whose network lifetime matches and swaps a changed address (read at HEAD); the parameters a renegotiation can change (MRU, and so the `pppN` MTU) are applied by PPP itself in `activateNetwork` | a consumer silently misses a legitimate parameter change, or treats the reassignment as a new session | per-consumer review during migration, `TestRenegotiationStillProgramsDataplane` asserting a changed MRU lands, and `TestAcctNoDuplicateStartOnRepeatedIPAssigned` | confirmed: `TestAcctNoDuplicateStartOnRepeatedIPAssigned` (`acct_subevents_test.go`) and the promoted renegotiation `.ci` confirm the consumers' half, and `TestRenegotiationStillProgramsDataplane` (ede0b9630d) the changed-MRU half: a renegotiation to MRU 1400 emits `EventSessionParamsChanged` with MTU 1400 and a second `SetMTU(1400)` on the same pppN, observed red under the `SetMTU` and `negotiatedMRU` breaks |
 | A-6 | An established session's renegotiation can keep its auth admission binding and `networkCurrent` across LCP's tld without weakening the isolation `resetNCP` gives a replacement session | `resetNCP` ends the binding (`abortAuthAdmission`) and the lifetime so that "a same-worker next LCP auth round must not inherit this reservation"; an established session has no next auth round of its own, and `prepare` accepts an ended, assigned binding again for the same network lifetime and counter receipt | an L2TP reopen is refused with `ErrRequestExpired`, or a later replacement session reuses the kept network | `TestRenegotiationRestartsNCPOnKeptAddress` on L2TP, and `TestRenegotiationBeforeEstablishmentRerunsAuth` proving a session not yet established still ends both | confirmed: `TestRenegotiationRestartsNCPOnKeptAddress`, `TestRenegotiationReopensL2TPAdmissionOnKeptBinding` and `TestRenegotiationBeforeEstablishmentRerunsAuth` (`ppp/renegotiate_test.go`) green in the main thread's ppp run, and `l2tp-renegotiation-xl2tpd` reopens IPCP on the kept address against pppd 2.5.5 |
 | A-4 | RADIUS metadata is stored before the first consumer reads it, on both transports | `authradius/handler.go` stores under canonical `SubscriberID` during auth before NCP and `SessionUp` | a migrated consumer reads nil metadata and silently applies defaults | assert non-nil RADIUS profile attributes (`Filter-Id` rate, `Session-Timeout`, `Acct-Interim-Interval`) in PPPoE functional tests | confirmed: `test/pppoe/coa-rate-change.ci` asserts the Access-Accept's Filter-Id rate on the PPPoE interface before its CoA (AC-5), `TestPPPoESessionTimeoutEnforced` ends a PPPoE session at its Session-Timeout, and `test/pppoe/accounting-lifecycle.ci` sees the scheduled Interim-Update |
 | A-5 | A rekeyed IKE SA is a new SA carrying an unchanged authentication, so `CreatedAt` advances and `EstablishedAt` carries forward | RFC 7296 Section 2.18 ("the new IKE SA", new SPIs, new keys; RFC7296-2.18-2) and Section 2.8.3 ("does not authenticate the parties again", RFC7296-2.8.3-1; reauthentication is a from-scratch IKE_SA_INIT/IKE_AUTH, RFC7296-2.8.3-2) | `show ipsec` uptime misreports tunnel stability | RFC text read 2026-08-02; AC-9 asserts both fields in both rekey directions | confirmed |
@@ -911,7 +921,7 @@ Each user-facing row names the `.ci` or interop test that drives the real entry 
 ### Interop Tests (Scope: protocol)
 | Scenario | Directory | Peer Daemon | What It Proves | Status |
 |----------|-----------|-------------|----------------|--------|
-| `pppoe-accounting-freeradius` | `test/interop-pppoe/` | accel-ppp + FreeRADIUS | A real PPPoE peer produces exactly one accounting session (Start, Interim, Stop) | |
+| `pppoe-accounting-freeradius` | `test/interop-pppoe/scenarios/pppoe-accounting-freeradius/` | pppd 2.5.5 (its PPPoE plugin as the client) + FreeRADIUS 3.2.10; accel-ppp has no PPPoE client role, so it cannot be the peer | A real PPPoE peer produces exactly one accounting session (Start, Interim, Stop) | pass (ede0b9630d); red with `RegisterCounterSource(AccessPPPoE)` removed (`pppoe/subsystem.go`): "the Interim-Update carries no Acct-Input-Octets"; green again restored |
 | `l2tp-renegotiation-xl2tpd` | `test/interop-l2tp/scenarios/l2tp-renegotiation-xl2tpd/` | xl2tpd + pppd 2.5.5, through the transparent AVP relay, which injects one Configure-Request on the live session as `lcp-restart-timer-pppd` does (`internal/le/interoplab/l2tp/avprelay/`) | With `reauth-interval` 0, pppd answers Ze's renegotiated Configure-Request, which names no Authentication-Protocol, by going straight to IPCP (`link_established`, `network_phase`); IPCP reopens on the same address and traffic flows; the RADIUS server sees one Access-Request and one Accounting-Start, and the Stop carries the original `Acct-Session-Id`. With `reauth-interval` set on CHAP, pppd answers the renegotiated CHAP Challenge, the server sees one more Access-Request for the same User-Name, and the accounting session is kept (AC-25) | |
 | `ipsec-rekey-uptime-strongswan` | `test/interop-ipsec/` | strongSwan | `show ipsec` `uptime-seconds` continuity and `created-at` advancement across a locally-initiated IKE rekey | |
 

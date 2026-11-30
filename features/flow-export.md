@@ -10,7 +10,7 @@
 | Scope | complete |
 | Level | experimental |
 | Components | internal/plugins/flowexport |
-| Real-path tests | test/flow-export/sflow-export.ci, test/flow-export/netflow9-export.ci, test/flow-export/ipfix-export.ci, test/flow-export/multi-collector-export.ci, test/flow-export/collector-reload.ci, test/flow-export/conntrack-config.ci, test/flow-export/sampling-config.ci, test/flow-export/flow-export-show.ci |
+| Real-path tests | test/flow-export/sflow-export.ci, test/flow-export/netflow9-export.ci, test/flow-export/ipfix-export.ci, test/flow-export/multi-collector-export.ci, test/flow-export/collector-reload.ci, test/flow-export/conntrack-config.ci, test/flow-export/sampling-config.ci, test/flow-export/flow-export-show.ci, test/flow-export/flowexport-reload-epoch.ci |
 | RFCs | rfc7011, rfc3954 |
 | Docs | docs/guide/flow-export.md |
 | Doc review | 2026-11-29: `cmd_show.go` requires `name` for collector selection. `newExporter`, the conntrack YANG defaults and recent.go agree with the guide on the optional recent-flow ring. `conntrackWorker.Start` keeps periodic dumps running when the destroy subscription fails and raises the warning named in the guide. |
