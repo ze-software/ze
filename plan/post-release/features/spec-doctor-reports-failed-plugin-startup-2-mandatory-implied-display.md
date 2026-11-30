@@ -48,7 +48,7 @@ The registration default, the value that holds the boot and the validation
 of written entries are child 1,
 `plan/post-release/features/spec-doctor-reports-failed-plugin-startup-1-mandatory-value-holds-boot.md`.
 The essential-service declarations and their `ze doctor` warning are child 3,
-`plan/release/fixes/spec-doctor-reports-failed-plugin-startup-3-essential-service-warning.md`.
+`plan/post-release/features/spec-doctor-reports-failed-plugin-startup-3-essential-service-warning.md`.
 The declared default itself is child 4,
 `plan/release/fixes/spec-doctor-reports-failed-plugin-startup-4-mandatory-declaration.md`:
 the default field of `registry.Registration` and its accessor (its AC-15 and

@@ -4,7 +4,7 @@
 |-------|-------|
 | Status | design |
 | Scope | plugin |
-| Priority | P1 |
+| Priority | P3 |
 | Subsystem | daemon |
 | Release reason | The operator may let ze start without any plugin, the firewall included. A router that can come up without its firewall, its routing or its route filters because of one config line must say so every time the operator asks what is wrong, or the line is forgotten until the day the plugin fails. |
 | RFC gaps | - |

@@ -67,7 +67,7 @@ display of the section (requirement 7, its last sentence) is
 `plan/post-release/features/spec-doctor-reports-failed-plugin-startup-2-mandatory-implied-display.md`,
 and the essential-service declarations with their `ze doctor` warning
 (requirement 12) are
-`plan/release/fixes/spec-doctor-reports-failed-plugin-startup-3-essential-service-warning.md`.
+`plan/post-release/features/spec-doctor-reports-failed-plugin-startup-3-essential-service-warning.md`.
 Both wait on this child.
 
 The set was opened for two defects, and the ruling answers the choice both
