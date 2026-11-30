@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC9830-2.4.4.1-4",
+    "polarity": "positive",
+    "unit": "internal/component/bgp/plugins/nlri/srpolicy/rfc9830_test.go::TestRFC9830SegmentListSubTLV",
+    "unit-sha": "a661a551d13b6774",
+    "claim-sha": "5ed14f255699dfc0",
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/nlri/srpolicy/config.go::buildSegmentListSubTLV",
+    "producer-sha": "1884ef640e4d775f",
+    "break": "line 555: \"wbuf[1] = 6\" -\u003e \"wbuf[1], wbuf[2] = 6, 1\""
+  }
+]

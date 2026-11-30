@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC9830-2.4.4-4",
+    "polarity": "positive",
+    "unit": "internal/component/bgp/plugins/nlri/srpolicy/rfc9830_test.go::TestRFC9830SegmentListSubTLV",
+    "unit-sha": "a661a551d13b6774",
+    "claim-sha": "96c10aa80b8ae6b3",
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/nlri/srpolicy/config.go::buildSegmentListSubTLV",
+    "producer-sha": "1884ef640e4d775f",
+    "break": "line 551: \"append(payload, 0x00)\" -\u003e \"append(payload, 0x01)\""
+  }
+]

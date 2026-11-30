@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC9830-2.4.4.1-2",
+    "polarity": "positive",
+    "unit": "internal/component/bgp/plugins/nlri/srpolicy/rfc9830_test.go::TestRFC9830SegmentListSubTLV",
+    "unit-sha": "a661a551d13b6774",
+    "claim-sha": "6269c4db08570aa9",
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/nlri/srpolicy/config.go::buildSegmentListSubTLV",
+    "producer-sha": "1884ef640e4d775f",
+    "break": "line 557: \"wbuf...\" -\u003e \"append(wbuf, wbuf...)...\""
+  }
+]

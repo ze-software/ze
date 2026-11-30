@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC9830-2.4.2-7",
+    "polarity": "positive",
+    "unit": "internal/component/bgp/plugins/nlri/srpolicy/rfc9830_test.go::TestRFC9830BindingSIDSubTLV",
+    "unit-sha": "106d92c42e659307",
+    "claim-sha": "68294037b067bbc6",
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/nlri/srpolicy/config.go::buildBindingSIDSubTLV",
+    "producer-sha": "4ffeb43b7b9be89b",
+    "break": "line 472: \"buf[1] = 6\" -\u003e \"buf[1], buf[3] = 6, 1\""
+  }
+]

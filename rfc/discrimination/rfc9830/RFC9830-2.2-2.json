@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC9830-2.2-2",
+    "polarity": "positive",
+    "unit": "internal/component/bgp/plugins/nlri/srpolicy/rfc9830_test.go::TestRFC9830SinglePolicyTLVPerAttribute",
+    "unit-sha": "2d1b820c236241e0",
+    "claim-sha": "649cfdb2bd3d518c",
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/nlri/srpolicy/config.go::buildTunnelEncap",
+    "producer-sha": "d328a8686606ab9a",
+    "break": "line 450: \"return tlv\" -\u003e \"return append(tlv, tlv...)\""
+  }
+]

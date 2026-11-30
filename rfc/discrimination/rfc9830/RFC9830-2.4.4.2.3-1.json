@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC9830-2.4.4.2.3-1",
+    "polarity": "positive",
+    "unit": "internal/component/bgp/plugins/nlri/srpolicy/rfc9830_test.go::TestRFC9830SegmentTypeASubTLV",
+    "unit-sha": "83433ee7e5ef9a13",
+    "claim-sha": "f0da363c556af878",
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/nlri/srpolicy/config.go::buildSegmentTypeA",
+    "producer-sha": "d3a3c0eafd938972",
+    "break": "line 580: \"buf[1] = 6\" -\u003e \"buf[1], buf[2] = 6, 1\""
+  }
+]

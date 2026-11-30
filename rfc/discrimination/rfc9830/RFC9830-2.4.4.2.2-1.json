@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC9830-2.4.4.2.2-1",
+    "polarity": "positive",
+    "unit": "internal/component/bgp/plugins/nlri/srpolicy/rfc9830_test.go::TestRFC9830SegmentTypeBSubTLV",
+    "unit-sha": "3604fc7d23fd2e43",
+    "claim-sha": "0c2929a8f9408f31",
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/nlri/srpolicy/config.go::buildSegmentTypeB",
+    "producer-sha": "62f0b663e5ea5731",
+    "break": "line 592: \"valueLen = 26\" -\u003e \"valueLen = 27\""
+  }
+]

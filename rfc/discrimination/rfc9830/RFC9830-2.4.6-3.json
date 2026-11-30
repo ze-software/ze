@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC9830-2.4.6-3",
+    "polarity": "positive",
+    "unit": "internal/component/bgp/plugins/nlri/srpolicy/rfc9830_test.go::TestRFC9830PrioritySubTLV",
+    "unit-sha": "d9de5f27bec33a8a",
+    "claim-sha": "ee28656766504cdc",
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/nlri/srpolicy/config.go::buildTunnelEncap",
+    "producer-sha": "d328a8686606ab9a",
+    "break": "line 433: \"buildPrioritySubTLV(priority)...\" -\u003e \"append(buildPrioritySubTLV(priority), buildPrioritySubTLV(priority)...)...\""
+  }
+]

@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC9830-4.2.3-6",
+    "polarity": "positive",
+    "unit": "internal/core/bgp/attribute/rfc9012_test.go::TestRFC9012AllSubTLVsPropagate",
+    "unit-sha": "c5c56461097768d7",
+    "claim-sha": "4a8a59c0eec0b39f",
+    "route": "mutant",
+    "producer": "internal/core/bgp/attribute/tunnel_encap.go::ParseTunnelEncap",
+    "producer-sha": "83a97e8d9f578b91",
+    "break": "line 52: \"te.TLVs = append\" -\u003e \"if tunnelType == 15 \u0026\u0026 len(value) \u003e 0 { value[len(value)-1] ^= 1 }; te.TLVs = append\""
+  }
+]

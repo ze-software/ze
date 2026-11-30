@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC9830-2.4.1-2",
+    "polarity": "positive",
+    "unit": "internal/component/bgp/plugins/nlri/srpolicy/rfc9830_test.go::TestRFC9830PreferenceSubTLV",
+    "unit-sha": "2fb268804ce7d4e9",
+    "claim-sha": "6f4defaaa7def85e",
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/nlri/srpolicy/config.go::buildTunnelEncap",
+    "producer-sha": "d328a8686606ab9a",
+    "break": "line 417: \"buildPreferenceSubTLV(preference)...\" -\u003e \"append(buildPreferenceSubTLV(preference), buildPreferenceSubTLV(preference)...)...\""
+  }
+]

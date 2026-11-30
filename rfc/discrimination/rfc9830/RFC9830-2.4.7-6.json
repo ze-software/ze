@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC9830-2.4.7-6",
+    "polarity": "positive",
+    "unit": "internal/component/bgp/plugins/nlri/srpolicy/rfc9830_test.go::TestRFC9830NameSubTLVs",
+    "unit-sha": "4e8446ebfa527f93",
+    "claim-sha": "1f87d8033df55dde",
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/nlri/srpolicy/config.go::buildNameSubTLV",
+    "producer-sha": "162496dc029b4462",
+    "break": "line 622: \"buf[0] = stype\" -\u003e \"buf[0] = stype; if stype == subTLVCandidatePathNam { buf[3] = 1 }\""
+  }
+]

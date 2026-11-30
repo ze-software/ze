@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC9830-5-9",
+    "polarity": "positive",
+    "unit": "internal/core/bgp/attribute/rfc9830_test.go::TestRFC9830NoSemanticVerification",
+    "unit-sha": "6ee653e5732e690f",
+    "claim-sha": "a1497716d263b999",
+    "route": "mutant",
+    "producer": "internal/core/bgp/attribute/tunnel_encap.go::SubTLVs",
+    "producer-sha": "497ffac1c44aabcf",
+    "break": "line 128: \"result = append\" -\u003e \"if t.TunnelType == 15 \u0026\u0026 stype == 14 \u0026\u0026 length == 3 \u0026\u0026 data[hdrLen+2] \u003e 4 { return result, fmt.Errorf(\\\"invalid ENLP\\\") }; result = append\""
+  }
+]

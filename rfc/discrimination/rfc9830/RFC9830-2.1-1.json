@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC9830-2.1-1",
+    "polarity": "positive",
+    "unit": "internal/component/bgp/plugins/nlri/srpolicy/rfc9830_test.go::TestRFC9830NLRIAddressFamilies",
+    "unit-sha": "06d4e40efcc1803a",
+    "claim-sha": "e187a9a05b192be6",
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/nlri/srpolicy/encode.go::srPolicyAFI",
+    "producer-sha": "411cb378699ac37f",
+    "break": "line 102: \"fam.SAFI != family.SAFISRPolicy\" -\u003e \"fam.SAFI != family.SAFISRPolicy || fam.AFI == family.AFIIPv6\""
+  }
+]

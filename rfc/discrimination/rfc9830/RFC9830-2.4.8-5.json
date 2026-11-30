@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC9830-2.4.8-5",
+    "polarity": "positive",
+    "unit": "internal/component/bgp/plugins/nlri/srpolicy/rfc9830_test.go::TestRFC9830NameSubTLVs",
+    "unit-sha": "4e8446ebfa527f93",
+    "claim-sha": "5af4f14db50f1ee8",
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/nlri/srpolicy/config.go::buildTunnelEncap",
+    "producer-sha": "d328a8686606ab9a",
+    "break": "line 439: \"buildNameSubTLV(subTLVPolicyName, policyName)...\" -\u003e \"append(buildNameSubTLV(subTLVPolicyName, policyName), buildNameSubTLV(subTLVPolicyName, policyName)...)...\""
+  }
+]

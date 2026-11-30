@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC9830-2.4.2-2",
+    "polarity": "positive",
+    "unit": "internal/component/bgp/plugins/nlri/srpolicy/rfc9830_test.go::TestRFC9830BindingSIDSubTLV",
+    "unit-sha": "106d92c42e659307",
+    "claim-sha": "76edf4d810aeae59",
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/nlri/srpolicy/config.go::buildTunnelEncap",
+    "producer-sha": "d328a8686606ab9a",
+    "break": "line 423: \"buildBindingSIDSubTLV(bsidMPLS)...\" -\u003e \"append(buildBindingSIDSubTLV(bsidMPLS), buildBindingSIDSubTLV(bsidMPLS)...)...\""
+  }
+]

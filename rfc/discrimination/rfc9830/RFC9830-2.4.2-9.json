@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC9830-2.4.2-9",
+    "polarity": "positive",
+    "unit": "internal/component/bgp/plugins/nlri/srpolicy/rfc9830_test.go::TestRFC9830BindingSIDSubTLV",
+    "unit-sha": "106d92c42e659307",
+    "claim-sha": "add60822d13a9f2b",
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/nlri/srpolicy/config.go::buildBindingSIDSubTLV",
+    "producer-sha": "4ffeb43b7b9be89b",
+    "break": "line 477: \"byte(mplsEntry)\" -\u003e \"byte(mplsEntry) | 1\""
+  }
+]

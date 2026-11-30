@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC9830-2.1-2",
+    "polarity": "positive",
+    "unit": "internal/component/bgp/plugins/nlri/srpolicy/rfc9830_test.go::TestRFC9830NLRIAddressFamilies",
+    "unit-sha": "06d4e40efcc1803a",
+    "claim-sha": "e131126e4e402431",
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/nlri/srpolicy/types.go::WriteTo",
+    "producer-sha": "db6e6ee852096d6b",
+    "break": "line 102: \"byte(blen * 8)\" -\u003e \"byte(blen)\""
+  }
+]

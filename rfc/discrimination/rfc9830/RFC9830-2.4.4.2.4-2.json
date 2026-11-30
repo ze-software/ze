@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC9830-2.4.4.2.4-2",
+    "polarity": "positive",
+    "unit": "internal/component/bgp/plugins/nlri/srpolicy/rfc9830_test.go::TestRFC9830SegmentTypeBSubTLV",
+    "unit-sha": "3604fc7d23fd2e43",
+    "claim-sha": "a5d982a6ad9923b6",
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/nlri/srpolicy/config.go::buildSegmentTypeB",
+    "producer-sha": "62f0b663e5ea5731",
+    "break": "line 609: \"buf[24] = seg.sidStructure[0]\" -\u003e \"buf[24], buf[22] = seg.sidStructure[0], 1\""
+  }
+]
