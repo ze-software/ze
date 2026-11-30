@@ -1,0 +1,102 @@
+# Does a RADIUS CoA-Request naming a live PPPoE session by the Acct-Session-Id
+# of its Accounting-Start change the rate the kernel enforces on the session's
+# PPP interface and answer CoA-ACK, and does a CoA-Request the dataplane
+# cannot apply answer CoA-NAK 506 and leave the installed rate in place?
+#
+# VALIDATES: spec-lifecycle-invariants AC-5 -- the Access-Accept's Filter-Id
+#            rate (20mbit/5mbit) is the rate `show l2tp shaper` lists for the
+#            session's PPP interface and the rate of the kernel TBF at its root.
+#            AC-3 (D-3, RFC 5176 Section 3) -- a CoA-Request naming the
+#            session by its issued Acct-Session-Id with Filter-Id
+#            "rate:40mbit/10mbit" matches it, the shaper installs 40mbit on the
+#            PPP interface and records 40mbit/10mbit, and ze answers CoA-ACK.
+#            AC-4 (RFC 5176 Section 2.3) -- a CoA-Request for
+#            "rate:40gbit/10mbit", whose byte rate the kernel TBF cannot hold,
+#            draws CoA-NAK with Error-Cause 506, and the 40mbit rate stays
+#            installed and listed.
+# PREVENTS:  regression where a CoA for a PPPoE session is acknowledged while
+#            the shaper, which listens only to the L2TP rate topic and keys its
+#            sessions by L2TP labels, changes nothing.
+#
+# Why not a unit test: the question is whether the CoA listener, the shaper's
+# rate transaction and the kernel traffic-control backend agree on a live
+# PPPoE session's interface; each is unit-tested apart, and only the running
+# daemon connects them.
+#
+# Architecture:
+#   One compiled driver runs as the bus endpoint inside ze and serves RADIUS on
+#   $PORT2 itself; its Access-Accept assigns 10.99.25.10, carries Filter-Id
+#   "rate:20mbit/5mbit" and two Class attributes. The driver brings the PPPoE
+#   subscriber up on veth-sub, takes the Acct-Session-Id from the
+#   Accounting-Start, and sends each CoA-Request to ze's coa-port ($PORT3)
+#   signed with the shared key (RFC 5176 Sections 2.3 and 3.4). It reads the
+#   rates from `show l2tp shaper` and the TBF from the kernel over netlink.
+option=needs-linux:caps=net-admin,net-raw
+option=netns-link:name=veth-bng:peer=veth-sub
+option=timeout:value=180s
+
+stdin=config:terminator=EOF_CONF
+bus {
+    endpoint pppoe-coa-rate-change {
+        external {
+            run "le test fixture pppoe/coa-rate-change veth-sub $PORT2 testing123 $PORT3";
+        }
+        encoding json;
+    }
+}
+
+interface {
+    ethernet veth-bng {
+    }
+}
+
+traffic {
+    control {
+        backend kernel
+    }
+}
+
+pppoe {
+    enabled true
+    ac-name ze-test
+    auth-method pap
+    authentication-allow [ pap ]
+    interface veth-bng {
+    }
+}
+
+l2tp {
+    enabled false
+    auth {
+        radius {
+            nas-identifier bng1
+            coa-port $PORT3
+            timeout 5
+            retries 2
+            server mock {
+                address 127.0.0.1
+                port $PORT2
+                accounting-port $PORT2
+                shared-key testing123
+            }
+        }
+    }
+    pool {
+        ipv4 {
+            gateway 10.99.25.1
+            start 10.99.25.100
+            end 10.99.25.110
+        }
+    }
+    shaper {
+        qdisc-type tbf
+        default-rate 10mbit
+    }
+}
+EOF_CONF
+
+cmd=foreground:seq=1:exec=ze -:stdin=config:timeout=180s
+expect=exit:code=0
+expect=stderr:contains=OK: a CoA-Request naming the PPPoE session's Acct-Session-Id changed its installed rate, and an unappliable one drew CoA-NAK 506 and left that rate in place
+reject=stderr:contains=ZE-OBSERVER-FAIL
+reject=stderr:pattern=panic

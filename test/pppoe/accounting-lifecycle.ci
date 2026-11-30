@@ -1,0 +1,105 @@
+# Does one real PPPoE session produce one RADIUS accounting session: an
+# Accounting-Start, an Interim-Update and an Accounting-Stop under one
+# Acct-Session-Id, each echoing the Access-Accept's Class octets unmodified,
+# the Interim-Update and the Stop carrying counters measured from the
+# subscriber's own traffic, and the Stop of a PADT-ended session carrying
+# User Request?
+#
+# VALIDATES: spec-lifecycle-invariants AC-2 (D-2) -- exactly one Accounting-Start,
+#            a scheduled Interim-Update and one Accounting-Stop for a PPPoE
+#            session, through radiusAcct on the subevents topics.
+#            AC-34 -- each Class of the Access-Accept (RFC 2865 Section 5.25)
+#            reaches the Start, the Interim-Update and the Stop octet for octet,
+#            in order; the first Class holds NUL, DEL, 0x80 and 0xff, so any text
+#            conversion of it shows up.
+#            AC-24 -- the Interim-Update and the Stop carry Acct-Input/Output-
+#            Octets and -Packets read through the counter source PPPoE registers
+#            under subscriber.AccessPPPoE, bounded below by the Echo-Replies the
+#            subscriber saw cross the link and above by its Echo-Requests plus a
+#            control slack, and the Stop counts the second Echo round the Interim
+#            did not. No count reaches 2^32, so the Gigawords are absent
+#            (AC-32's survivor).
+#            AC-27 -- a PADT the subscriber sent ends the session with
+#            Acct-Terminate-Cause User Request (1).
+# PREVENTS:  regression where the accountant listens only to the L2TP session
+#            topics, so a PPPoE subscriber produces no accounting at all, or
+#            where a PPPoE record omits its counters or rewrites its Class.
+#
+# Why not a unit test: the question is whether the real PPPoE path (discovery,
+# PAP through RADIUS, IPCP, the subsystem's subscriber publication, the
+# accountant's subscription, the PPP unit's counters, PADT teardown) reaches the
+# RADIUS wire; a unit test of buildAcctPacket cannot connect those.
+#
+# Architecture:
+#   One compiled driver runs as the bus endpoint inside ze. It serves RADIUS on
+#   $PORT2 itself (authentication and accounting), so it reads every
+#   Accounting-Request it answered without a log file. The Access-Accept assigns
+#   10.99.25.10 and carries two Class attributes. The driver admits the
+#   subscriber on veth-sub, authenticates by PAP, negotiates IPCP, reads ze's
+#   end of the point-to-point address from the kernel, and answers ze's LCP
+#   Echo-Requests throughout. It waits for the Start, exchanges ten ICMP Echo
+#   pairs with ze's address, waits for the first Interim-Update (acct-interval
+#   60, the lowest the YANG range allows, so this test takes about 80 seconds),
+#   exchanges ten more, sends PADT and waits for the Stop.
+option=needs-linux:caps=net-admin,net-raw
+option=netns-link:name=veth-bng:peer=veth-sub
+option=timeout:value=240s
+
+stdin=config:terminator=EOF_CONF
+bus {
+    endpoint pppoe-accounting-lifecycle {
+        external {
+            run "le test fixture pppoe/accounting-lifecycle veth-sub $PORT2 testing123";
+        }
+        encoding json;
+    }
+}
+
+interface {
+    ethernet veth-bng {
+    }
+}
+
+pppoe {
+    enabled true
+    ac-name ze-test
+    auth-method pap
+    authentication-allow [ pap ]
+    interface veth-bng {
+    }
+}
+
+l2tp {
+    enabled false
+    auth {
+        radius {
+            nas-identifier bng1
+            acct-interval 60
+            timeout 5
+            retries 2
+            server mock {
+                address 127.0.0.1
+                port $PORT2
+                accounting-port $PORT2
+                shared-key testing123
+            }
+        }
+    }
+    pool {
+        ipv4 {
+            gateway 10.99.25.1
+            start 10.99.25.100
+            end 10.99.25.110
+        }
+    }
+}
+EOF_CONF
+
+# 240s, past the driver's own budgets (20s for the Start, 100s for the
+# Interim-Update, 20s for the Stop), so a stall ends with the driver naming
+# the record that never arrived rather than an opaque runner timeout.
+cmd=foreground:seq=1:exec=ze -:stdin=config:timeout=240s
+expect=exit:code=0
+expect=stderr:contains=OK: the PPPoE session's one Accounting-Start, its Interim-Update and its Accounting-Stop carried the Access-Accept's Class octets and counters bounded by the subscriber's own traffic
+reject=stderr:contains=ZE-OBSERVER-FAIL
+reject=stderr:pattern=panic

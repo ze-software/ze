@@ -1,0 +1,80 @@
+# Does every PPPoE teardown return its pool address, so a pool of two
+# addresses serves five connect and disconnect rounds?
+#
+# VALIDATES: spec-lifecycle-invariants AC-1 (D-1) -- a PPPoE session that took
+#            a pool address releases it on teardown through
+#            subevents.SessionDown, and the next session is offered an address
+#            from the same two-address pool.
+# PREVENTS:  regression where the pool consumer listens only to the L2TP
+#            teardown topic, so PPPoE addresses leak and the third round finds
+#            the pool exhausted.
+#
+# Why not a unit test: the question is whether the real PPPoE teardown path
+# (PADT, the PPP driver, the subsystem's subscriber teardown, the pool
+# plugin's subscription) returns the address; a unit test of the pool
+# allocator cannot connect those.
+#
+# Architecture:
+#   The RADIUS server accepts the one user with no Framed-IP-Address, so the
+#   address comes from the configured pool. The wire driver runs five rounds:
+#   discovery, PAP, IPCP taking the address Ze offers (asserted inside the
+#   pool), a wait for the live session in `show pppoe sessions`, PADT, and a
+#   wait for no live session before the next round.
+option=needs-linux:caps=net-admin,net-raw
+option=netns-link:name=veth-bng:peer=veth-sub
+option=timeout:value=180s
+
+stdin=config:terminator=EOF_CONF
+bus {
+    endpoint pppoe-pool-release-cycle {
+        external {
+            run "le test fixture pppoe/pool-release-cycle veth-sub";
+        }
+        encoding json;
+    }
+}
+
+interface {
+    ethernet veth-bng {
+    }
+}
+
+pppoe {
+    enabled true
+    ac-name ze-test
+    auth-method pap
+    authentication-allow [ pap ]
+    interface veth-bng {
+    }
+}
+
+l2tp {
+    enabled false
+    auth {
+        radius {
+            timeout 5
+            retries 2
+            server mock {
+                address 127.0.0.1
+                port $PORT2
+                accounting-port $PORT2
+                shared-key testing123
+            }
+        }
+    }
+    pool {
+        ipv4 {
+            gateway 10.99.24.1
+            start 10.99.24.100
+            end 10.99.24.101
+        }
+    }
+}
+EOF_CONF
+
+cmd=background:seq=1:exec=le test fixture pppoe/pool-release-cycle/radius $PORT2 testing123
+cmd=foreground:seq=2:exec=ze -:stdin=config:timeout=180s
+expect=exit:code=0
+expect=stderr:contains=OK: every PPPoE teardown returned its pool address across more rounds than the pool holds
+reject=stderr:contains=ZE-OBSERVER-FAIL
+reject=stderr:pattern=panic

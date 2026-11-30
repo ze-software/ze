@@ -1,0 +1,89 @@
+# Does a RADIUS Disconnect-Request naming a live PPPoE session by the
+# Acct-Session-Id of its Accounting-Start end that session with a PADT,
+# answer Disconnect-ACK, and close its accounting with one Stop carrying
+# Admin Reset?
+#
+# VALIDATES: spec-lifecycle-invariants AC-15 (I-4, RFC 5176 Section 3) -- the
+#            Disconnect-Request matches the session by its issued
+#            Acct-Session-Id, coaListener.handleDisconnect reaches the
+#            DisconnectHandler PPPoE registered under subscriber.AccessPPPoE,
+#            the subscriber receives ze's PADT for its session ID, ze answers
+#            Disconnect-ACK, the session leaves `show pppoe sessions`, and the
+#            Accounting-Stop closes the Start's Acct-Session-Id with
+#            Acct-Terminate-Cause Admin Reset (6) (AC-27).
+# PREVENTS:  regression where a PPPoE Disconnect-Request is answered
+#            Disconnect-NAK 504 because no transport handler is registered,
+#            or where the session is torn down but its Stop names another cause.
+#
+# Why not a unit test: the question is whether the CoA listener, the
+# registered PPPoE disconnect handler, the PPPoE server's PADT and the
+# accountant's Stop agree on one live session; only the running daemon
+# connects them.
+#
+# Architecture:
+#   One compiled driver runs as the bus endpoint inside ze and serves RADIUS on
+#   $PORT2 itself; its Access-Accept assigns 10.99.25.10 and carries two Class
+#   attributes. The driver brings the PPPoE subscriber up on veth-sub, takes
+#   the Acct-Session-Id from the Accounting-Start, sends the signed
+#   Disconnect-Request to ze's coa-port ($PORT3), acknowledges any LCP
+#   Terminate-Request, and waits for the PADT on the discovery socket and for
+#   the Stop.
+option=needs-linux:caps=net-admin,net-raw
+option=netns-link:name=veth-bng:peer=veth-sub
+option=timeout:value=180s
+
+stdin=config:terminator=EOF_CONF
+bus {
+    endpoint pppoe-coa-disconnect {
+        external {
+            run "le test fixture pppoe/coa-disconnect veth-sub $PORT2 testing123 $PORT3";
+        }
+        encoding json;
+    }
+}
+
+interface {
+    ethernet veth-bng {
+    }
+}
+
+pppoe {
+    enabled true
+    ac-name ze-test
+    auth-method pap
+    authentication-allow [ pap ]
+    interface veth-bng {
+    }
+}
+
+l2tp {
+    enabled false
+    auth {
+        radius {
+            nas-identifier bng1
+            coa-port $PORT3
+            timeout 5
+            retries 2
+            server mock {
+                address 127.0.0.1
+                port $PORT2
+                accounting-port $PORT2
+                shared-key testing123
+            }
+        }
+    }
+    pool {
+        ipv4 {
+            gateway 10.99.25.1
+            start 10.99.25.100
+            end 10.99.25.110
+        }
+    }
+}
+EOF_CONF
+
+cmd=foreground:seq=1:exec=ze -:stdin=config:timeout=180s
+expect=exit:code=0
+expect=stderr:contains=OK: a Disconnect-Request naming the PPPoE session's Acct-Session-Id ended it with a PADT, a Disconnect-ACK and an Accounting-Stop carrying Admin Reset
+reject=stderr:contains=ZE-OBSERVER-FAIL
+reject=stderr:pattern=panic

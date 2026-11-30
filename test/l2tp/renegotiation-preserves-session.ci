@@ -1,0 +1,109 @@
+# Test: an LCP renegotiation of an established PPP session keeps the subscriber session above PPP.
+# VALIDATES: spec-lifecycle-invariants AC-17 -- the peer renegotiates LCP on an
+#            established CHAP session under no periodic re-authentication; ze's
+#            renegotiated Configure-Request names no Authentication-Protocol, no CHAP
+#            Challenge follows, IPCP reopens on the held address, and the RADIUS
+#            server sees one Access-Request for the whole session.
+#            AC-7 -- one Accounting-Start, no Stop across the renegotiation, and the
+#            one Stop closes the first Start's Acct-Session-Id with an
+#            Acct-Session-Time counted from the first activation.
+#            AC-8 -- the Access-Accept's Session-Timeout of 40 seconds ends the
+#            session 40 seconds after the first Accounting-Start, with
+#            Acct-Terminate-Cause 5, not 40 seconds after the renegotiation.
+#            AC-19 -- the scripted LAC peer drives the renegotiation over the
+#            established PPPoL2TP data channel.
+# PREVENTS:  D-6 and D-7 regressing: a renegotiation that tears the network phase
+#            down, re-runs authentication (a second Access-Request), re-runs IPCP
+#            (a second Accounting-Start under a new Acct-Session-Id) and restarts
+#            the Session-Timeout deadline.
+#
+# Why a .ci and not a unit test: the question is what a LAC peer and a RADIUS
+# server see across the whole session, through the real L2TP control channel,
+# kernel PPPoL2TP, the PPP driver and the accounting plugin; a unit test of one
+# of those layers cannot count the Access-Requests and Accounting records the
+# server receives.
+#
+# Against a daemon without the renegotiation latch the peer prints its
+# OBSERVED line (Authentication-Protocol 0xc22305, one CHAP Challenge, two
+# Access-Requests, two Accounting-Starts, one Accounting-Stop) and fails naming
+# each.
+#
+# The OBSERVED count is taken renegotiationSettle after IPCP reopened, so a
+# record ze sent later would miss it; the last line counts the RADIUS log
+# again after the Accounting-Stop, which is a state the session reaches, so a
+# late second Access-Request or Accounting-Start still fails the run.
+#
+# The timeline: about 3s to open the call, CHAP and IPCP; renegotiationDelay
+# (8s) after the Accounting-Start the peer renegotiates; it counts the records
+# renegotiationSettle (3s) after IPCP reopened; ze must end the session at 40s
+# from the Start, within renegotiationEndSlack (4s). A deadline restarted at the
+# renegotiation would end it near 51s.
+#
+# A session that reaches an assigned IPv4 needs kernel PPPoL2TP, which needs
+# CAP_NET_ADMIN, so this test is needs-linux and runs in QEMU as root. The
+# kernel probe stays on for the reason test/l2tp/radius-acct-wire.ci gives.
+#
+# The session authenticates with CHAP-MD5 through the proxy LCP AVPs the peer
+# sends (EvaluateProxyLCP, internal/component/l2tp/ppp/proxy.go), as in
+# test/l2tp/radius-acct-wire.ci; the auth-method leaf is not what selects it.
+
+stdin=config:terminator=EOF_CONF
+l2tp {
+    enabled true
+    shared-secret s3cr3t
+    auth-method chap-md5
+    cqm-enabled true
+    auth {
+        radius {
+            nas-identifier lns1
+            nas-port-id-format "{nas-id}:{tunnel-id}.{session-id}"
+            acct-interval 60
+            timeout 5
+            retries 2
+            server mock {
+                address 127.0.0.1
+                port $PORT2
+                accounting-port $PORT2
+                shared-key testing123
+            }
+        }
+    }
+    pool {
+        ipv4 {
+            gateway 10.99.7.1
+            start 10.99.7.10
+            end 10.99.7.10
+        }
+    }
+}
+environment {
+    l2tp {
+        server main {
+            ip 127.0.0.1
+            port $PORT
+        }
+    }
+}
+EOF_CONF
+
+option=needs-linux:caps=net-admin
+option=env:var=ze.log.l2tp:value=debug
+option=env:var=ze.log.l2tp.auth.radius:value=debug
+option=env:var=TEST_SECRET:value=s3cr3t
+option=env:var=TEST_NAS_ID:value=lns1
+
+cmd=background:seq=1:exec=le test fixture l2tp/renegotiation-preserves-session/radius $PORT2 testing123 40
+cmd=background:seq=2:exec=ze -:stdin=config
+# 120s, well past the peer's own deadlines (the 40s Session-Timeout plus its
+# slack, after a 20s renegotiation budget), so a stall ends with the peer's
+# diagnostic, never with an opaque runner timeout.
+cmd=foreground:seq=3:exec=le test fixture l2tp/renegotiation-preserves-session $PORT 40:timeout=120s:exit=0
+expect=exit:code=0
+expect=stdout:contains=OK: IPCP opened, ze assigned 10.99.7.10
+expect=stdout:pattern=OK: first activation: Access-Request for \S+, Accounting-Start with Acct-Session-Id \S+
+expect=stdout:pattern=OK: LCP Configure-Ack sent for ze's Configure-Request Identifier [0-9]+
+expect=stdout:contains=OK: LCP renegotiated and IPCP opened again, ze assigned 10.99.7.10
+expect=stdout:contains=OBSERVED: across the renegotiation ze's LCP Configure-Request named no Authentication-Protocol, this peer answered 0 CHAP Challenge(s), IPCP reopened on 10.99.7.10, and the RADIUS server holds 1 Access-Request(s), 1 Accounting-Start(s) and 0 Accounting-Stop(s)
+expect=stdout:pattern=OK: Accounting-Stop closes Acct-Session-Id \S+ with Acct-Terminate-Cause 5
+expect=stdout:pattern=OK: ze ended the session with Session-Timeout (39|40|41|42|43)s after the first Accounting-Start
+expect=stdout:contains=OK: the session's life holds 1 Access-Request(s), one Accounting-Start and one Accounting-Stop

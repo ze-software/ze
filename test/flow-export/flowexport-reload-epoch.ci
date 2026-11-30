@@ -1,0 +1,89 @@
+# Does NetFlow v9 sysUpTime count from the host's boot, and keep that epoch
+# when a reload rebuilds the exporter?
+#
+# VALIDATES: spec-lifecycle-invariants AC-10 (RFC3954-5.1-1) -- the exporter
+#            newExporter builds takes its startTime from CLOCK_BOOTTIME, so
+#            the datagram header's sysUpTime is the milliseconds since the
+#            host booted, from a fresh daemon start and after a SIGHUP reload
+#            that rebuilds the exporter.
+# PREVENTS:  regression where each exporter build restarts sysUpTime at zero,
+#            so a collector sees the router reboot on every reload.
+#
+# Why not a unit test: the question is what the reload path of the running
+# daemon (SIGHUP, OnConfigure, newExporter) puts on the wire, compared with
+# the host's own boot clock; a unit test of the encoder cannot reach the
+# rebuild the reload makes.
+#
+# Architecture:
+#   The receiver binds $PORT2 and $PORT3 before it signals ready. The boot
+#   config exports to $PORT2; config2.conf moves the collector to $PORT3, so a
+#   datagram on $PORT3 can only come from the rebuilt exporter. Both sockets
+#   carry SO_TIMESTAMPNS, so the receiver places each datagram on
+#   CLOCK_BOOTTIME at the instant the kernel queued it, never at the instant
+#   it read the socket: the first datagrams wait there until the observer
+#   starts, for as long as the machine's load decides. It compares each
+#   sysUpTime with that boot-clock instant, checks the rebuilt exporter's
+#   sysUpTime advanced with the boot clock between the two arrivals, and only
+#   then returns, which shuts the daemon down.
+
+option=needs-linux
+option=env:var=ze.log.flow.export:value=info
+option=timeout:value=40s
+
+stdin=ze-conf:terminator=EOF_CONF
+bus {
+	endpoint flowexport-reload-epoch {
+		external {
+			run "le test fixture flow-export/flowexport-reload-epoch $PORT2 $PORT3";
+		}
+		encoding json;
+	}
+}
+
+environment {
+	log {
+		flow.export info
+	}
+}
+
+flow-export {
+	collector c1 {
+		address 127.0.0.1
+		port $PORT2
+		protocol netflow9
+		polling-interval 1
+	}
+}
+EOF_CONF
+
+tmpfs=config2.conf:terminator=EOF_CONF2
+bus {
+	endpoint flowexport-reload-epoch {
+		external {
+			run "le test fixture flow-export/flowexport-reload-epoch $PORT2 $PORT3";
+		}
+		encoding json;
+	}
+}
+
+environment {
+	log {
+		flow.export info
+	}
+}
+
+flow-export {
+	collector c1 {
+		address 127.0.0.1
+		port $PORT3
+		protocol netflow9
+		polling-interval 1
+	}
+}
+EOF_CONF2
+
+cmd=foreground:seq=1:exec=ze -:stdin=ze-conf:timeout=40s
+expect=exit:code=0
+expect=stderr:contains=OK: NetFlow v9 sysUpTime counts from the host boot before and after the reload
+reject=stderr:contains=ZE-OBSERVER-FAIL
+reject=stderr:pattern=panic

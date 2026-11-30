@@ -1,0 +1,106 @@
+# Test: an LCP renegotiation of an established CHAP session under periodic re-authentication is one periodic round.
+# VALIDATES: spec-lifecycle-invariants AC-25 -- the peer renegotiates LCP on an
+#            established CHAP-MD5 session with `authentication reauth-interval`
+#            set; ze's renegotiated Configure-Request names CHAP-MD5 again, ze
+#            sends one CHAP Challenge on the renegotiated link, the RADIUS server
+#            sees one more Access-Request for the same User-Name, IPCP reopens
+#            on the held address, and the accounting session is kept: one
+#            Accounting-Start, no Stop across the renegotiation, and the one Stop
+#            closes the first Start's Acct-Session-Id.
+#            AC-8 under re-authentication -- the Access-Accept's Session-Timeout
+#            of 40 seconds still ends the session 40 seconds after the first
+#            Accounting-Start, with Acct-Terminate-Cause 5: the round keeps the
+#            admitted profile's deadline.
+# PREVENTS:  a renegotiation letting a peer escape the re-authentication the
+#            operator configured (no Authentication-Protocol, no round), and a
+#            round that restarts the accounting session or the Session-Timeout.
+#
+# Why a .ci and not a unit test: the question is what a LAC peer and a RADIUS
+# server see across the whole session, through the real L2TP control channel,
+# kernel PPPoL2TP, the PPP driver and the accounting plugin; a unit test of one
+# of those layers cannot count the Access-Requests and Accounting records the
+# server receives.
+#
+# Against a daemon without the renegotiation latch it is red: ze re-runs the
+# admission round and IPCP, so the server holds a second Accounting-Start.
+# Against a daemon whose renegotiated Configure-Request names no
+# Authentication-Protocol it is red too: no CHAP Challenge, one Access-Request.
+# As in renegotiation-preserves-session.ci, the last line recounts the RADIUS
+# log after the Accounting-Stop, so a record later than the OBSERVED count
+# still fails the run.
+#
+# reauth-interval 3600 puts the first periodic round an hour after the session
+# came up, far past this run, so the one extra Access-Request the peer counts is
+# the renegotiation's round and no other. The timeline is the one
+# renegotiation-preserves-session.ci states: about 3s to open the call, CHAP and
+# IPCP; the renegotiation 8s after the Accounting-Start; the count 3s after IPCP
+# reopened; the Session-Timeout end at 40s from the Start, within 4s.
+#
+# A session that reaches an assigned IPv4 needs kernel PPPoL2TP, which needs
+# CAP_NET_ADMIN, so this test is needs-linux and runs in QEMU as root. The
+# session authenticates with CHAP-MD5 through the proxy LCP AVPs the peer sends,
+# as in test/l2tp/radius-acct-wire.ci.
+
+stdin=config:terminator=EOF_CONF
+l2tp {
+    enabled true
+    shared-secret s3cr3t
+    auth-method chap-md5
+    cqm-enabled true
+    authentication {
+        reauth-interval 3600
+    }
+    auth {
+        radius {
+            nas-identifier lns1
+            nas-port-id-format "{nas-id}:{tunnel-id}.{session-id}"
+            acct-interval 60
+            timeout 5
+            retries 2
+            server mock {
+                address 127.0.0.1
+                port $PORT2
+                accounting-port $PORT2
+                shared-key testing123
+            }
+        }
+    }
+    pool {
+        ipv4 {
+            gateway 10.99.7.1
+            start 10.99.7.10
+            end 10.99.7.10
+        }
+    }
+}
+environment {
+    l2tp {
+        server main {
+            ip 127.0.0.1
+            port $PORT
+        }
+    }
+}
+EOF_CONF
+
+option=needs-linux:caps=net-admin
+option=env:var=ze.log.l2tp:value=debug
+option=env:var=ze.log.l2tp.auth.radius:value=debug
+option=env:var=TEST_SECRET:value=s3cr3t
+option=env:var=TEST_NAS_ID:value=lns1
+
+cmd=background:seq=1:exec=le test fixture l2tp/renegotiation-reauth/radius $PORT2 testing123 40
+cmd=background:seq=2:exec=ze -:stdin=config
+# 120s, well past the peer's own deadlines (the 40s Session-Timeout plus its
+# slack, after a 20s renegotiation budget), so a stall ends with the peer's
+# diagnostic, never with an opaque runner timeout.
+cmd=foreground:seq=3:exec=le test fixture l2tp/renegotiation-reauth $PORT 40:timeout=120s:exit=0
+expect=exit:code=0
+expect=stdout:contains=OK: IPCP opened, ze assigned 10.99.7.10
+expect=stdout:pattern=OK: first activation: Access-Request for \S+, Accounting-Start with Acct-Session-Id \S+
+expect=stdout:pattern=OK: LCP Configure-Ack sent for ze's Configure-Request Identifier [0-9]+
+expect=stdout:contains=OK: LCP renegotiated and IPCP opened again, ze assigned 10.99.7.10
+expect=stdout:contains=OBSERVED: across the renegotiation ze's LCP Configure-Request named Authentication-Protocol 0xc22305, this peer answered 1 CHAP Challenge(s), IPCP reopened on 10.99.7.10, and the RADIUS server holds 2 Access-Request(s), 1 Accounting-Start(s) and 0 Accounting-Stop(s)
+expect=stdout:pattern=OK: Accounting-Stop closes Acct-Session-Id \S+ with Acct-Terminate-Cause 5
+expect=stdout:pattern=OK: ze ended the session with Session-Timeout (39|40|41|42|43)s after the first Accounting-Start
+expect=stdout:contains=OK: the session's life holds 2 Access-Request(s), one Accounting-Start and one Accounting-Stop
