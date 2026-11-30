@@ -3,7 +3,6 @@
 package cli
 
 import (
-	"bufio"
 	"context"
 	"errors"
 	"flag"
@@ -24,6 +23,7 @@ import (
 	"github.com/ze-software/ze/internal/core/env"
 	"github.com/ze-software/ze/internal/core/paths"
 	"github.com/ze-software/ze/internal/core/textbuf"
+	interopbgp "github.com/ze-software/ze/internal/le/interoplab/bgp"
 
 	"github.com/ze-software/ze/internal/test/runner"
 )
@@ -50,9 +50,7 @@ const exabgpConfigDirName = "etc"
 // in qa/bin/test_old_scripts.
 const exabgpAllowedOption = "option=allowed:"
 
-// exabgpAllowedErrorOption names the text an allowed case's failure must
-// carry. Without it, a timeout or a crash of an allowed case would read as the
-// deliberate difference and be recorded as a SKIP.
+// exabgpAllowedErrorOption names the diagnostic from a refused migration.
 const exabgpAllowedErrorOption = "option=allowed-error:"
 
 // exabgpEnvOption sets one variable, `<key>=<value>`, in the environment of
@@ -76,6 +74,7 @@ var (
 
 type exabgpCLI struct {
 	all       bool
+	draft     bool
 	list      bool
 	start     string
 	pattern   string
@@ -142,9 +141,10 @@ type exabgpTestEntry struct {
 	// allowed is the reason this case is held to differ from the release, or
 	// empty when it is held to pass (judgeExaBGPAllowed).
 	allowed string
-	// allowedError is the text the failure of an allowed case must carry. A
-	// case sets it exactly when it sets allowed (parseExaBGPCI).
-	allowedError string
+	// allowedError is a diagnostic from migration. A wire allowance instead
+	// requires the mock to finish its script with all declared differences.
+	allowedError  string
+	wireAllowance bool
 	// env is the case's `option=env:` lines, `<key>=<value>` each, in file
 	// order, appended last to the daemon's environment.
 	env []string
@@ -191,7 +191,7 @@ func zeTestExabgpMain(args []string) error {
 		return fmt.Errorf("find base dir: %w", err)
 	}
 
-	suite, err := discoverExaBGPSuite(baseDir, suiteName)
+	suite, err := discoverExaBGPSuite(baseDir, suiteName, cli.draft)
 	if err != nil {
 		return err
 	}
@@ -218,7 +218,7 @@ func zeTestExabgpMain(args []string) error {
 			var tb textbuf.Buffer
 			return errors.New(tb.Str("no such ExaBGP test: ").Str(cli.server).String())
 		}
-		return runExaBGPServerForeground(test, cli.port, cli.saveDir)
+		return runExaBGPServerForeground(test, cli.port, cli.saveDir, cli.dut)
 	}
 
 	ctx, cancel := context.WithCancel(context.Background())
@@ -312,6 +312,7 @@ func parseExaBGPCLI(args []string) (exabgpCLI, error) {
 	fs.BoolVar(&cli.list, "list", false, listFlagUsage)
 	fs.StringVar(&cli.start, "start", "", "start at test id/name and run through the end")
 	fs.StringVar(&cli.pattern, "pattern", "", "run tests whose id or name contains pattern (as typed, not a regex or a glob)")
+	fs.BoolVar(&cli.draft, "draft", false, "discover draft fixtures for this population")
 	fs.BoolVar(&cli.shortList, "short-list", false, "list numeric test ids only, of the tests the selectors select (every test without one)")
 	fs.DurationVar(&cli.timeout, "t", 180*time.Second, "timeout per test")
 	fs.DurationVar(&cli.timeout, "timeout", 180*time.Second, "timeout per test")
@@ -362,6 +363,7 @@ Options:
   -v, --verbose       Show process output for each test
   -q, --quiet         Minimal output
   -s, --save DIR      Save BGP mock logs under DIR
+  --draft             Discover cases in test/draft/exabgp-compat/<suite>
   --server ID         Start mock BGP server for one test id
   --client ID         Start ExaBGP wrapper client for one test id
   --port N            Port for --server or --client
@@ -379,8 +381,8 @@ Examples:
 `)
 }
 
-func discoverExaBGPSuite(baseDir, suiteName string) (*exabgpSuite, error) {
-	root := filepath.Join(baseDir, "test", predecessorTestDir)
+func discoverExaBGPSuite(baseDir, suiteName string, draft bool) (*exabgpSuite, error) {
+	root := runner.SuiteDir(baseDir, predecessorTestDir, draft)
 	pattern := filepath.Join(root, suiteName, "*.ci")
 	files, err := filepath.Glob(pattern)
 	if err != nil {
@@ -391,7 +393,7 @@ func discoverExaBGPSuite(baseDir, suiteName string) (*exabgpSuite, error) {
 		right := strings.TrimSuffix(filepath.Base(files[j]), filepath.Ext(files[j]))
 		return left < right
 	})
-	configDir, err := exabgpConfigDir(root, suiteName)
+	configDir, err := exabgpConfigDir(runner.SuiteDir(baseDir, predecessorTestDir, false), suiteName)
 	if err != nil {
 		return nil, err
 	}
@@ -436,7 +438,7 @@ func parseExaBGPCI(configDir string, rec *runner.Record, ciFile string) (*exabgp
 	}
 
 	signals := 0
-	scanner := bufio.NewScanner(file)
+	scanner := interopbgp.NewExaBGPCaseScanner(file)
 	for scanner.Scan() {
 		line := strings.TrimSpace(scanner.Text())
 		if line == "" || strings.HasPrefix(line, "#") {
@@ -487,11 +489,18 @@ func parseExaBGPCI(configDir string, rec *runner.Record, ciFile string) (*exabgp
 			test.env = append(test.env, setting)
 			continue
 		}
+		if strings.HasPrefix(line, interopbgp.ExaBGPAllowedWireOption) {
+			test.wireAllowance = true
+			continue
+		}
 		if reason, ok := strings.CutPrefix(line, exabgpAllowedOption); ok {
 			if reason == "" {
 				var tb textbuf.Buffer
 				return nil, errors.New(tb.Str(ciFile).Str(": ").Str(exabgpAllowedOption).
 					Str(" names no reason: write why this case differs from the release, or delete the line").String())
+			}
+			if test.allowed != "" {
+				return nil, fmt.Errorf("%s repeats %s: keep one reason for the case", ciFile, exabgpAllowedOption)
 			}
 			test.allowed = reason
 			continue
@@ -502,15 +511,23 @@ func parseExaBGPCI(configDir string, rec *runner.Record, ciFile string) (*exabgp
 				return nil, errors.New(tb.Str(ciFile).Str(": ").Str(exabgpAllowedErrorOption).
 					Str(" names no text: write the words the allowed failure prints, or delete the line").String())
 			}
+			if test.allowedError != "" {
+				return nil, fmt.Errorf("%s repeats %s: keep one migration diagnostic", ciFile, exabgpAllowedErrorOption)
+			}
 			test.allowedError = text
 			continue
 		}
 	}
 	if err := scanner.Err(); err != nil {
-		return nil, err
+		return nil, fmt.Errorf("reading ExaBGP fixture %s: %w", ciFile, err)
 	}
 	if err := checkExaBGPAllowedPair(ciFile, test); err != nil {
 		return nil, err
+	}
+	if test.wireAllowance {
+		if err := interopbgp.ValidateExaBGPWireAllowances(ciFile); err != nil {
+			return nil, fmt.Errorf("%s: %w", ciFile, err)
+		}
 	}
 	if len(test.configs) == 0 {
 		var tb textbuf.Buffer
@@ -607,7 +624,7 @@ func runExaBGPSelected(ctx context.Context, suite *exabgpSuite, cli exabgpCLI) b
 				defer func() { <-sem }()
 
 				passed, detail := runOneExaBGPTest(ctx, t, cli)
-				if !judgeExaBGPAllowed(t, passed, detail, cli.dut) {
+				if !judgeExaBGPAllowed(t, passed, cli.dut) {
 					okMu.Lock()
 					allOK = false
 					okMu.Unlock()
@@ -663,7 +680,7 @@ func runOneExaBGPTest(ctx context.Context, test *exabgpTestEntry, cli exabgpCLI)
 	testCtx, cancel := context.WithTimeout(ctx, cli.timeout)
 	defer cancel()
 
-	server, events, err := startExaBGPServer(testCtx, test, 0, cli.saveDir)
+	server, events, err := startExaBGPServer(testCtx, test, 0, cli.saveDir, cli.dut)
 	if err != nil {
 		rec.SetState(runner.StateFail)
 		rec.Duration = time.Since(rec.StartTime)
@@ -716,9 +733,7 @@ func runOneExaBGPTest(ctx context.Context, test *exabgpTestEntry, cli exabgpCLI)
 	}
 
 	serverDone := false
-	clientFailed := false
 	var serverErr error
-	var clientErrEarly error
 	serverDoneCh := server.done
 	clientDoneCh := client.done
 	for !serverDone {
@@ -738,9 +753,7 @@ func runOneExaBGPTest(ctx context.Context, test *exabgpTestEntry, cli exabgpCLI)
 		case <-clientDoneCh:
 			clientDoneCh = nil
 			clientErr := client.Err()
-			if clientErr != nil && !serverDone {
-				clientFailed = true
-				clientErrEarly = clientErr
+			if clientErr != nil {
 				stopExaProcess(server)
 				serverDone = true
 				serverDoneCh = nil
@@ -749,19 +762,41 @@ func runOneExaBGPTest(ctx context.Context, test *exabgpTestEntry, cli exabgpCLI)
 		}
 	}
 
+	// Both exits may already be available when select handles the server. Read
+	// the client's own outcome before the runner deliberately stops it.
+	clientErr := client.Err()
+	timeout := testCtx.Err()
 	stopExaProcess(client)
 	detail = collectExaBGPDetail(server, client, port)
 
 	rec.Duration = time.Since(rec.StartTime)
-	serverOK := serverErr == nil && strings.Contains(detail.serverStdout, "successful")
-	if serverOK && !clientFailed {
+	if timeout != nil {
+		rec.SetState(runner.StateTimeout)
+		rec.Error = timeout
+		return false, detail
+	}
+	serverErr = exaBGPServerCompletionError(serverErr, detail.serverStdout)
+	if serverErr == nil && clientErr == nil {
 		rec.SetState(runner.StateSuccess)
 		rec.Error = nil
 		return true, detail
 	}
 	rec.SetState(runner.StateFail)
-	rec.Error = exaBGPFailure(clientFailed, clientErrEarly, serverErr)
+	rec.Error = exaBGPFailure(clientErr, serverErr)
 	return false, detail
+}
+
+// exaBGPServerCompletionError checks the terminal record after the server's pipes
+// have drained. Earlier lines may quote a verdict as part of a diagnostic.
+func exaBGPServerCompletionError(err error, output string) error {
+	if err != nil {
+		return err
+	}
+	output = strings.TrimSuffix(output, "\n")
+	if output[strings.LastIndexByte(output, '\n')+1:] != "successful" {
+		return errors.New("script ended without the final successful record")
+	}
+	return nil
 }
 
 // exaBGPFailure names the process that ended the case and what it exited with.
@@ -771,11 +806,8 @@ func runOneExaBGPTest(ctx context.Context, test *exabgpTestEntry, cli exabgpCLI)
 // `exit status N` with nothing saying which of the two produced it. The two
 // need different reading: one is a daemon defect and the other is a wire or
 // document disagreement (plan/journal/failing-gate-prints-no-cause.md).
-func exaBGPFailure(clientFailed bool, clientErr, serverErr error) error {
-	if clientFailed {
-		if clientErr == nil {
-			return errors.New("ze exited before the mock BGP server finished its script, reporting success")
-		}
+func exaBGPFailure(clientErr, serverErr error) error {
+	if clientErr != nil {
 		return fmt.Errorf("ze exited before the mock BGP server finished its script: %w", clientErr)
 	}
 	if serverErr != nil {
@@ -860,7 +892,7 @@ func printNamedOutput(name, output string) {
 	}
 }
 
-func runExaBGPServerForeground(test *exabgpTestEntry, port int, saveDir string) error {
+func runExaBGPServerForeground(test *exabgpTestEntry, port int, saveDir string, dut exabgpDUT) error {
 	if port < 0 {
 		return errors.New("--port must be >= 0")
 	}
@@ -868,7 +900,7 @@ func runExaBGPServerForeground(test *exabgpTestEntry, port int, saveDir string) 
 	if err != nil {
 		return err
 	}
-	cmd := exec.CommandContext(context.Background(), binary, exaBGPServerArgs(binary, test, port, saveDir)...) //nolint:gosec // binary is os.Executable(), this test runner re-executing itself
+	cmd := exec.CommandContext(context.Background(), binary, exaBGPServerArgs(binary, test, port, saveDir, dut)...) //nolint:gosec // binary is os.Executable(), this test runner re-executing itself
 	cmd.Env = exaBGPServerEnv(test, port)
 	cmd.Stdout = os.Stdout
 	cmd.Stderr = os.Stderr
@@ -891,7 +923,7 @@ func runExaBGPClientForeground(test *exabgpTestEntry, port int, zeBinary string)
 	return cmd.Run()
 }
 
-func startExaBGPServer(ctx context.Context, test *exabgpTestEntry, port int, saveDir string) (*exaProcess, *exaEvents, error) {
+func startExaBGPServer(ctx context.Context, test *exabgpTestEntry, port int, saveDir string, dut exabgpDUT) (*exaProcess, *exaEvents, error) {
 	binary, err := os.Executable()
 	if err != nil {
 		return nil, nil, err
@@ -902,7 +934,7 @@ func startExaBGPServer(ctx context.Context, test *exabgpTestEntry, port int, sav
 	// stdout pipe, and a blocked drain stops reap from ever calling Wait, which
 	// hangs stopExaProcess and with it the whole run.
 	events := &exaEvents{port: make(chan int, 1), signal: make(chan string, len(test.configs))}
-	proc, err := startExaProcess(ctx, "server", binary, exaBGPServerArgs(binary, test, port, saveDir), exaBGPServerEnv(test, port), events)
+	proc, err := startExaProcess(ctx, "server", binary, exaBGPServerArgs(binary, test, port, saveDir, dut), exaBGPServerEnv(test, port), events)
 	return proc, events, err
 }
 
@@ -967,7 +999,7 @@ func startExaBGPDaemon(
 	return client, exabgpClientConfigs{path: config}, nil
 }
 
-func exaBGPServerArgs(binary string, test *exabgpTestEntry, port int, saveDir string) []string {
+func exaBGPServerArgs(binary string, test *exabgpTestEntry, port int, saveDir string, dut exabgpDUT) []string {
 	// cmd/ze projects argv through the le root only when the executable's
 	// basename selects it. A differently named build needs that root word
 	// explicitly, in foreground debug mode as well as ordinary suite runs.
@@ -978,6 +1010,9 @@ func exaBGPServerArgs(binary string, test *exabgpTestEntry, port int, saveDir st
 		args = append(args, "le")
 	}
 	args = append(args, "test", "interop-bgp", "exabgp-server", "--port", strconv.Itoa(port), "--terse")
+	if dut == exabgpDUTZe {
+		args = append(args, "--dut", "ze")
+	}
 	if saveDir != "" {
 		args = append(args, "--save", saveDir)
 	}
@@ -1253,7 +1288,12 @@ func migrateExaBGPConfig(ctx context.Context, zeBinary, source string) (string, 
 		// place the migration says WHICH statement it refused: without it the
 		// case failed on a bare `exit status 1`.
 		if exitErr, ok := errors.AsType[*exec.ExitError](err); ok && len(exitErr.Stderr) > 0 {
-			return "", fmt.Errorf("migrate %s: %w: %s", source, err, strings.TrimSpace(string(exitErr.Stderr)))
+			diagnostic := strings.TrimSpace(string(exitErr.Stderr))
+			failure := fmt.Errorf("migrate %s: %w: %s", source, err, diagnostic)
+			if exitErr.ExitCode() == 1 && ctx.Err() == nil {
+				return "", &exabgpMigrationRefusal{failure: failure, diagnostic: diagnostic}
+			}
+			return "", failure
 		}
 		return "", fmt.Errorf("migrate %s: %w", source, err)
 	}

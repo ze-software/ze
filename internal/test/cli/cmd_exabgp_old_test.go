@@ -16,6 +16,24 @@ import (
 	"github.com/ze-software/ze/internal/test/runner"
 )
 
+// A later wire disagreement must remain a failure even if the server also
+// printed the diagnostic from an expected migration refusal.
+func TestExaBGPAllowedDiagnosticCannotExcuseLaterWireFailure(t *testing.T) {
+	rec := runner.NewTests().Add("late-frame")
+	rec.SetState(runner.StateFail)
+	rec.Error = errors.New("connection 1: sequence 1: expected diagnostic followed by an unexpected fifth frame")
+	entry := &exabgpTestEntry{
+		record: rec, ciFile: "late-frame.ci",
+		allowed: "historical migration difference", allowedError: "expected diagnostic",
+	}
+	if judgeExaBGPAllowed(entry, false, exabgpDUTZe) || rec.State != runner.StateFail {
+		t.Fatalf("late wire failure became %v: %s", rec.State, rec.SkipReason)
+	}
+	if rec.Error == nil || !strings.Contains(rec.Error.Error(), "unexpected fifth frame") {
+		t.Errorf("lost the late wire failure: %v", rec.Error)
+	}
+}
+
 // TestExaBGPConfigDirPrefersThePopulationsOwn proves a population with an etc
 // of its own names configs there, and one without uses the shared etc.
 // Method: a temporary tree with one population of each kind, and a third whose
@@ -107,38 +125,80 @@ func TestParseExaBGPCIAllowed(t *testing.T) {
 	}
 }
 
-// TestJudgeExaBGPAllowed proves the verdict table: a plain case passes when it
-// ran green; an allowed case that fails with its expected text is a SKIP
-// naming its reason and lets the run pass; an allowed case that passes fails
-// the run, because its allowance would hide the next difference; an allowed
-// case that fails WITHOUT its text (a timeout, a crash) fails the run and keeps
-// its own state; and under --dut exabgp the allowance is not read at all.
+// VALIDATES: suite discovery binds every wire allowance to its release script.
+// PREVENTS: listing or selecting cases from accepting an ambiguous allowance
+// or discovering a malformed declaration only after launching a daemon.
+func TestExaBGPDiscoveryRequiresBoundWireAllowances(t *testing.T) {
+	const reason = "option=allowed:the prefix differs\n"
+	const wire = "option=allowed-wire:1 1 announce:192.0.2.0/24 => announce:198.51.100.0/24\n"
+	const route = "1:announce:192.0.2.0/24\n"
+	for _, tc := range []struct {
+		name    string
+		options string
+		wantErr string
+	}{
+		{"exact", reason + wire, ""},
+		{"reason missing", wire, "but no option=allowed:"},
+		{"mixed", reason + wire + "option=allowed-error:unexpected route\n", "mixes"},
+		{"unbound", reason + strings.Replace(wire, "1 1 ", "1 2 ", 1), "occurrence"},
+		{"reason repeated", reason + reason + wire, "repeats"},
+		{"diagnostic repeated", reason + "option=allowed-error:first\noption=allowed-error:second\n", "repeats"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			path := filepath.Join(dir, "case.ci")
+			body := "option=file:old.conf\n" + tc.options + route
+			if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			entry, err := parseExaBGPCI(dir, runner.NewTests().Add("case"), path)
+			if tc.wantErr == "" {
+				if err != nil {
+					t.Fatal(err)
+				}
+				if !entry.wireAllowance {
+					t.Error("the validated wire allowance was lost")
+				}
+			} else if err == nil || !strings.Contains(err.Error(), tc.wantErr) || !strings.Contains(err.Error(), path) {
+				t.Errorf("discovery error = %v, want the fixture path and %q", err, tc.wantErr)
+			}
+		})
+	}
+}
+
+// TestJudgeExaBGPAllowed holds a wire allowance to successful completion and a
+// migration allowance to its own refusal. Release proof keeps its own verdict.
 func TestJudgeExaBGPAllowed(t *testing.T) {
 	const reason = "a reason"
 	const expected = "unexpected EOF in neighbor block"
-	matching := errors.New("migrate conf-split.conf: exit status 1: line 22: " + expected)
+	matching := &exabgpMigrationRefusal{
+		failure:    errors.New("migrate conf-split.conf: exit status 1: line 22: " + expected),
+		diagnostic: "line 22: " + expected,
+	}
 	cases := []struct {
 		name      string
 		allowed   string
 		passed    bool
 		failure   error
-		detail    exabgpRunDetail
+		wire      bool
 		state     runner.State
 		dut       exabgpDUT
 		wantOK    bool
 		wantState runner.State
 	}{
-		{"plain green", "", true, nil, exabgpRunDetail{}, runner.StateSuccess, exabgpDUTZe, true, runner.StateSuccess},
-		{"plain red", "", false, matching, exabgpRunDetail{}, runner.StateFail, exabgpDUTZe, false, runner.StateFail},
-		{"allowed red with text", reason, false, matching, exabgpRunDetail{}, runner.StateFail, exabgpDUTZe, true, runner.StateSkip},
-		{"allowed red with text in output", reason, false, errors.New("exit status 1"),
-			exabgpRunDetail{clientStderr: expected}, runner.StateFail, exabgpDUTZe, true, runner.StateSkip},
-		{"allowed green", reason, true, nil, exabgpRunDetail{}, runner.StateSuccess, exabgpDUTZe, false, runner.StateFail},
-		{"allowed timeout", reason, false, context.DeadlineExceeded, exabgpRunDetail{}, runner.StateTimeout, exabgpDUTZe, false, runner.StateTimeout},
+		{"plain green", "", true, nil, false, runner.StateSuccess, exabgpDUTZe, true, runner.StateSuccess},
+		{"plain red", "", false, matching, false, runner.StateFail, exabgpDUTZe, false, runner.StateFail},
+		{"allowed red with text", reason, false, matching, false, runner.StateFail, exabgpDUTZe, true, runner.StateSkip},
+		{"unrelated failure carries text", reason, false, errors.New("ze start: " + expected), false, runner.StateFail, exabgpDUTZe, false, runner.StateFail},
+		{"wire fully checked", reason, true, nil, true, runner.StateSuccess, exabgpDUTZe, true, runner.StateSkip},
+		{"wire mismatch", reason, false, errors.New("frame 5"), true, runner.StateFail, exabgpDUTZe, false, runner.StateFail},
+		{"wire release proof", reason, true, nil, true, runner.StateSuccess, exabgpDUTExaBGP, true, runner.StateSuccess},
+		{"allowed green", reason, true, nil, false, runner.StateSuccess, exabgpDUTZe, false, runner.StateFail},
+		{"allowed timeout", reason, false, context.DeadlineExceeded, false, runner.StateTimeout, exabgpDUTZe, false, runner.StateTimeout},
 		{"allowed crash", reason, false, errors.New("ze exited before the mock BGP server finished its script: signal: segmentation fault"),
-			exabgpRunDetail{}, runner.StateFail, exabgpDUTZe, false, runner.StateFail},
-		{"allowed green under exabgp", reason, true, nil, exabgpRunDetail{}, runner.StateSuccess, exabgpDUTExaBGP, true, runner.StateSuccess},
-		{"allowed red under exabgp", reason, false, matching, exabgpRunDetail{}, runner.StateFail, exabgpDUTExaBGP, false, runner.StateFail},
+			false, runner.StateFail, exabgpDUTZe, false, runner.StateFail},
+		{"allowed green under exabgp", reason, true, nil, false, runner.StateSuccess, exabgpDUTExaBGP, true, runner.StateSuccess},
+		{"allowed red under exabgp", reason, false, matching, false, runner.StateFail, exabgpDUTExaBGP, false, runner.StateFail},
 	}
 	tests := runner.NewTests()
 	for _, tc := range cases {
@@ -146,11 +206,11 @@ func TestJudgeExaBGPAllowed(t *testing.T) {
 			rec := tests.Add(tc.name)
 			rec.SetState(tc.state)
 			rec.Error = tc.failure
-			entry := &exabgpTestEntry{record: rec, ciFile: tc.name + ".ci", allowed: tc.allowed}
-			if tc.allowed != "" {
+			entry := &exabgpTestEntry{record: rec, ciFile: tc.name + ".ci", allowed: tc.allowed, wireAllowance: tc.wire}
+			if tc.allowed != "" && !tc.wire {
 				entry.allowedError = expected
 			}
-			if got := judgeExaBGPAllowed(entry, tc.passed, tc.detail, tc.dut); got != tc.wantOK {
+			if got := judgeExaBGPAllowed(entry, tc.passed, tc.dut); got != tc.wantOK {
 				t.Errorf("judgeExaBGPAllowed = %v, want %v", got, tc.wantOK)
 			}
 			if rec.State != tc.wantState {
@@ -159,13 +219,77 @@ func TestJudgeExaBGPAllowed(t *testing.T) {
 			if tc.wantState == runner.StateSkip && rec.SkipReason != "allowed: "+reason {
 				t.Errorf("skip reason = %q", rec.SkipReason)
 			}
-			if tc.allowed != "" && !tc.passed && !tc.wantOK && tc.dut == exabgpDUTZe {
+			if tc.allowed != "" && !tc.passed && !tc.wantOK && tc.dut == exabgpDUTZe && !tc.wire {
 				if rec.Error == nil || !strings.Contains(rec.Error.Error(), "not with the allowed text") ||
 					!strings.Contains(rec.Error.Error(), tc.failure.Error()) {
 					t.Errorf("error = %v, want it to say the allowed text is missing and keep the cause", rec.Error)
 				}
 			}
 		})
+	}
+}
+
+// VALIDATES: only the normal migration-refusal exit can provide the diagnostic.
+// PREVENTS: the same stderr printed by a panicking or killed subprocess giving
+// a broken migration an allowed SKIP.
+func TestExaBGPMigrationAllowanceRequiresRefusalExit(t *testing.T) {
+	const diagnostic = "line 22: unexpected EOF in neighbor block"
+	for _, tc := range []struct {
+		name   string
+		ending string
+		allow  bool
+	}{
+		{"refused", "exit 1", true},
+		{"panicked", "exit 2", false},
+		{"killed", "kill -KILL $$", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			program := filepath.Join(t.TempDir(), "ze")
+			script := "#!/bin/sh\necho '" + diagnostic + "' >&2\n" + tc.ending + "\n"
+			if err := os.WriteFile(program, []byte(script), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			_, err := migrateExaBGPConfig(t.Context(), program, "source.conf")
+			if err == nil {
+				t.Fatal("failed migration returned success")
+			}
+			entry := &exabgpTestEntry{
+				ciFile: "migration.ci", record: runner.NewTests().Add(tc.name),
+				allowed: "invalid historical syntax", allowedError: diagnostic,
+			}
+			entry.record.Error = err
+			entry.record.SetState(runner.StateFail)
+			if ok := judgeExaBGPAllowed(entry, false, exabgpDUTZe); ok != tc.allow {
+				t.Errorf("allowed = %v, want %v for %s: %v", ok, tc.allow, tc.ending, err)
+			}
+		})
+	}
+}
+
+// VALIDATES: a zero-exit mock completed a comparison only when its last
+// stdout line is exactly the completion word.
+// PREVENTS: logging the word in another sentence or before an error granting
+// completion to an unfinished script.
+func TestExaBGPServerCompleted(t *testing.T) {
+	for _, tc := range []struct {
+		output string
+		err    error
+		want   bool
+	}{
+		{"PORT 179\nsuccessful\n", nil, true},
+		{"successful", nil, true},
+		{"unsuccessful\n", nil, false},
+		{"successful\nlater frame disagrees\n", nil, false},
+		{"successful\n\n", nil, false},
+		{"successful\n", errors.New("exit status 1"), false},
+	} {
+		err := exaBGPServerCompletionError(tc.err, tc.output)
+		if (err == nil) != tc.want {
+			t.Errorf("completion error for %q = %v, want success %v", tc.output, err, tc.want)
+		}
+		if tc.err != nil && !errors.Is(err, tc.err) {
+			t.Errorf("completion error %v lost the server exit cause %v", err, tc.err)
+		}
 	}
 }
 
@@ -178,7 +302,7 @@ func TestDiscoverExaBGPOldPopulations(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, suiteName := range []string{exabgpSuiteOld42, exabgpSuiteOld50} {
-		suite, err := discoverExaBGPSuite(baseDir, suiteName)
+		suite, err := discoverExaBGPSuite(baseDir, suiteName, false)
 		if err != nil {
 			t.Fatalf("%s: %v", suiteName, err)
 		}

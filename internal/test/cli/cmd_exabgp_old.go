@@ -5,6 +5,7 @@ package cli
 
 import (
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -37,89 +38,70 @@ func exabgpConfigDir(root, suiteName string) (string, error) {
 	return own, nil
 }
 
-// checkExaBGPAllowedPair refuses a case that carries only one half of an
-// allowance. The reason says why the case differs, and the expected text is how
-// the runner tells that difference from any other failure, so either one alone
-// cannot be judged.
+// checkExaBGPAllowedPair binds a reason to exactly one kind of proof: a
+// diagnostic from migration, or wire differences checked by the mock.
 func checkExaBGPAllowedPair(ciFile string, test *exabgpTestEntry) error {
+	if test.wireAllowance {
+		if test.allowedError != "" {
+			return fmt.Errorf("%s mixes wire differences and %s: declare either wire differences or a migration refusal", ciFile, exabgpAllowedErrorOption)
+		}
+		if test.allowed == "" {
+			return fmt.Errorf("%s declares wire differences but no %s: add the reason they differ from the release", ciFile, exabgpAllowedOption)
+		}
+		return nil
+	}
 	if test.allowed != "" && test.allowedError == "" {
-		var tb textbuf.Buffer
-		return errors.New(tb.Str(ciFile).Str(" carries ").Str(exabgpAllowedOption).
-			Str(" but no ").Str(exabgpAllowedErrorOption).
-			Str(": without the text its failure prints, a timeout or a crash would be counted as the allowed difference. Add ").
-			Str(exabgpAllowedErrorOption).Str("<words the failure prints>").String())
+		return fmt.Errorf("%s carries %s but no %s or wire declaration: name the migration diagnostic or the exact wire differences", ciFile, exabgpAllowedOption, exabgpAllowedErrorOption)
 	}
 	if test.allowed == "" && test.allowedError != "" {
-		var tb textbuf.Buffer
-		return errors.New(tb.Str(ciFile).Str(" carries ").Str(exabgpAllowedErrorOption).
-			Str(" but no ").Str(exabgpAllowedOption).
-			Str(": the expected failure text is read only for an allowed case. Add ").
-			Str(exabgpAllowedOption).Str("<reason>, or delete the line").String())
+		return fmt.Errorf("%s carries %s but no %s: add the reason this migration differs from the release", ciFile, exabgpAllowedErrorOption, exabgpAllowedOption)
 	}
 	return nil
 }
 
-// judgeExaBGPAllowed turns a case's run into its verdict, and answers whether
-// the verdict lets the run pass.
-//
-// A case with no allowance passes when it ran green. A case carrying
-// `option=allowed:<reason>` is held to FAIL with the text its
-// `option=allowed-error:` line names: that failure is recorded as a skip
-// naming the reason. A green run of it fails the suite, because a difference
-// that is gone leaves an allowance that would hide the next one. A failure
-// without the expected text fails the suite too, because it is some other
-// failure (a timeout, a crash) that the allowance does not cover. ExaBGP keeps
-// its ALLOWED list short for the same reason.
-//
-// The allowance describes how ze differs from the release, so it applies only
-// when ze is the daemon. In proof mode the release itself runs the case, and
-// the case is judged on its own run.
-func judgeExaBGPAllowed(test *exabgpTestEntry, passed bool, detail exabgpRunDetail, dut exabgpDUT) bool {
+// exabgpMigrationRefusal holds stderr from the migration process whose normal
+// error exit refused a fixture. Only that diagnostic can excuse a migration.
+type exabgpMigrationRefusal struct {
+	failure    error
+	diagnostic string
+}
+
+func (r *exabgpMigrationRefusal) Error() string { return r.failure.Error() }
+func (r *exabgpMigrationRefusal) Unwrap() error { return r.failure }
+
+// judgeExaBGPAllowed accepts a completed Ze wire comparison with a reason,
+// or the stated migration refusal. Release proof always uses the raw verdict.
+func judgeExaBGPAllowed(test *exabgpTestEntry, passed bool, dut exabgpDUT) bool {
 	if test.allowed == "" {
 		return passed
 	}
 	if dut != exabgpDUTZe {
 		return passed
 	}
+
 	rec := test.record
-	var tb textbuf.Buffer
-	if passed {
-		rec.SetState(runner.StateFail)
-		rec.Error = errors.New(tb.Str(test.ciFile).
-			Str(" passes, yet carries ").Str(exabgpAllowedOption).Str(test.allowed).
-			Str(": the difference is gone, so delete that line").String())
-		return false
-	}
-	if !exabgpFailureCarries(rec.Error, detail, test.allowedError) {
-		// The record keeps its own state (FAIL or TIMEOUT) and its error, so the
-		// failure output still shows what really happened.
-		cause := "no error"
-		if rec.Error != nil {
-			cause = rec.Error.Error()
+	if test.wireAllowance {
+		if !passed {
+			return false
 		}
-		rec.Error = errors.New(tb.Str(test.ciFile).
-			Str(" failed, but not with the allowed text \"").Str(test.allowedError).
-			Str("\", so this is another failure the allowance does not cover: ").Str(cause).String())
-		return false
+	} else {
+		if passed {
+			rec.SetState(runner.StateFail)
+			rec.Error = fmt.Errorf("%s passes, yet carries %s%s: the difference is gone, so delete that line", test.ciFile, exabgpAllowedOption, test.allowed)
+			return false
+		}
+		refusal, ok := errors.AsType[*exabgpMigrationRefusal](rec.Error)
+		if !ok {
+			rec.Error = fmt.Errorf("%s failed, but not with the allowed text %q from a migration refusal: %w", test.ciFile, test.allowedError, rec.Error)
+			return false
+		}
+		if !strings.Contains(refusal.diagnostic, test.allowedError) {
+			rec.Error = fmt.Errorf("%s failed, but not with the allowed text %q from migration: %w", test.ciFile, test.allowedError, rec.Error)
+			return false
+		}
 	}
-	// The display prints SkipReason on the case's SKIP line, so the reason is
-	// read where the verdict is.
 	rec.SetState(runner.StateSkip)
 	rec.Error = nil
-	rec.SkipReason = tb.Str("allowed: ").Str(test.allowed).String()
+	rec.SkipReason = "allowed: " + test.allowed
 	return true
-}
-
-// exabgpFailureCarries answers whether a failed run printed the expected text,
-// in its verdict or in the output of either process.
-func exabgpFailureCarries(failure error, detail exabgpRunDetail, text string) bool {
-	if failure != nil && strings.Contains(failure.Error(), text) {
-		return true
-	}
-	for _, output := range []string{detail.serverStdout, detail.serverStderr, detail.clientStdout, detail.clientStderr} {
-		if strings.Contains(output, text) {
-			return true
-		}
-	}
-	return false
 }

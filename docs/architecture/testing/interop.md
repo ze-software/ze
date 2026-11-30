@@ -5936,9 +5936,10 @@ The negotiated-family guard remains active: RFC 4760 Section 8 requires both
 speakers to advertise the family for bidirectional exchange.
 
 `<prefix>:signal:<NAME>` marks the point in a connection's script where the
-runner reloads Ze. It divides the script: every `raw` frame written before it
-must match before the reload happens, and the frames after it are matched only
-once it has. Each signal step consumes the NEXT `option=file:` config the case
+runner reloads Ze. It divides the script into groups. Each earlier release
+frame must match before the reload. A Ze wire allowance can also discharge its
+declared step with an exact substitute or an observed omission. The mock fails
+a frame that arrives before its group. It checks later groups after the reload. Each signal step consumes the NEXT `option=file:` config the case
 names, so a case owes one config more than it has signals, and the runner
 refuses a case where those two counts disagree. `test/exabgp-compat/api/api-reload.ci`
 is the case that drives this: its withdrawal of `2.0.0.0/24` is produced BY the

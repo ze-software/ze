@@ -12,12 +12,68 @@ import (
 	"github.com/ze-software/ze/internal/test/runner"
 )
 
+// VALIDATES: the draft switch selects draft cases with their release's configs.
+// PREVENTS: a draft proving another fixture, or running the wrong helper
+// because its release's etc directory was looked up under the draft tree.
+func TestExaBGPDraftDiscoveryUsesReleaseConfig(t *testing.T) {
+	base := t.TempDir()
+	const suiteName = exabgpSuiteOld42
+	release := filepath.Join(base, "test", predecessorTestDir, suiteName)
+	if err := os.MkdirAll(filepath.Join(release, "etc"), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	draft := runner.SuiteDir(base, filepath.Join(predecessorTestDir, suiteName), true)
+	if err := os.MkdirAll(draft, 0o750); err != nil {
+		t.Fatal(err)
+	}
+	for path, body := range map[string]string{
+		filepath.Join(draft, "draft.ci"):     "option=file:release.conf\n",
+		filepath.Join(release, "release.ci"): "option=file:other.conf\n",
+	} {
+		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cli, err := parseExaBGPCLI([]string{"--draft"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	suite, err := discoverExaBGPSuite(base, suiteName, cli.draft)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if suite.tests.Count() != 1 {
+		t.Fatalf("discovered %d fixtures, want only the draft", suite.tests.Count())
+	}
+	entry := suite.byNick["1"]
+	if entry.ciFile != filepath.Join(draft, "draft.ci") || !slices.Equal(entry.configs, []string{filepath.Join(release, "etc", "release.conf")}) {
+		t.Errorf("draft case %s resolves configs %v", entry.ciFile, entry.configs)
+	}
+}
+
+// VALIDATES: the foreground and suite runner's shared launcher passes the Ze
+// comparison mode explicitly and preserves the release default for proof.
+func TestExaBGPServerArgsSelectComparison(t *testing.T) {
+	test := &exabgpTestEntry{ciFile: "case.ci"}
+	for _, dut := range []exabgpDUT{exabgpDUTZe, exabgpDUTExaBGP} {
+		args := exaBGPServerArgs("le", test, 0, "", dut)
+		mode := slices.Index(args, "--dut")
+		if dut == exabgpDUTZe {
+			if mode < 0 || mode+1 >= len(args) || args[mode+1] != "ze" {
+				t.Errorf("Ze comparison arguments %q omit --dut ze", args)
+			}
+		} else if mode >= 0 {
+			t.Errorf("release proof overrides the default comparison: %q", args)
+		}
+	}
+}
+
 func TestDiscoverExaBGPSuiteAssignsNumericIDsInDisplayOrder(t *testing.T) {
 	base := t.TempDir()
 	writeExaBGPFixture(t, base, "zeta", "conf-zeta.conf", 1)
 	writeExaBGPFixture(t, base, "alpha", "conf-alpha.conf", 3)
 
-	suite, err := discoverExaBGPSuite(base, exabgpSuiteEncoding)
+	suite, err := discoverExaBGPSuite(base, exabgpSuiteEncoding, false)
 	if err != nil {
 		t.Fatalf("discover ExaBGP suite: %v", err)
 	}
@@ -50,7 +106,7 @@ func TestDiscoverExaBGPSuiteParsesSerialOption(t *testing.T) {
 	base := t.TempDir()
 	writeExaBGPFixture(t, base, "watchdog", "conf-watchdog.conf", 1, "option=serial")
 
-	suite, err := discoverExaBGPSuite(base, exabgpSuiteEncoding)
+	suite, err := discoverExaBGPSuite(base, exabgpSuiteEncoding, false)
 	if err != nil {
 		t.Fatalf("discover ExaBGP suite: %v", err)
 	}
@@ -75,7 +131,7 @@ func TestParseExaBGPCIRejectsMissingConfig(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	suite, err := discoverExaBGPSuite(base, exabgpSuiteEncoding)
+	suite, err := discoverExaBGPSuite(base, exabgpSuiteEncoding, false)
 	if err == nil {
 		t.Fatalf("discover suite unexpectedly succeeded: %#v", suite)
 	}
@@ -230,7 +286,7 @@ func TestExaBGPFixturePreflightNamesMissingLoopback(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	suite, err := discoverExaBGPSuite(base, exabgpSuiteEncoding)
+	suite, err := discoverExaBGPSuite(base, exabgpSuiteEncoding, false)
 	if err != nil {
 		t.Fatalf("discover ExaBGP suite: %v", err)
 	}
