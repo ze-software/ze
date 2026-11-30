@@ -50,8 +50,8 @@ test, the run goes to the machine chosen above: either in that worktree on
 this machine, or on the other machine, where its commits are carried through
 git and tested in a worktree of their own, detached at those commits, so no
 branch is created there and its shared checkout is neither pulled into nor
-tested. The branch reaches `main` only when Thomas lands it with
-`git rebase <branch>`.
+tested. The branch reaches `main` only when Thomas lands it, by a fast-forward of
+`main` after the branch is rebased onto it.
 
 ## What you may do on the other machine
 

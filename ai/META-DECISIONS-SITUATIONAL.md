@@ -93,8 +93,8 @@ benchmarks and perf/alloc figures.
   agent's machine, or on the other machine, where the commits are carried
   through git and tested in a worktree of their own, detached at those
   commits. The other machine's shared checkout is never pulled into or tested
-  for that work. The branch reaches `main` only when Thomas lands it with
-  `git rebase <branch>`. Everything the agent writes for that work, scratch
+  for that work. The branch reaches `main` only when Thomas lands it,
+  by a fast-forward of `main` after the branch is rebased onto it. Everything the agent writes for that work, scratch
   files included, lives in that worktree, under its own `tmp/`, or on the
   machine the work lands on, never elsewhere on the disk of the machine the
   agent runs on.
