@@ -269,7 +269,14 @@ harness it runs under:
   its heading through the heading that ends it (or the page's last line),
   each line as it stands now at the line number it stands at now
   (`readrecord.SectionRead`). Overlapping Reads count; a gap, a line changed
-  since, or a line moved by an edit above the section leaves it owed.
+  since, or a line moved by an edit above the section leaves it owed. The Read
+  hook writes that section record for every markdown page, the documents an
+  edit gate asks a whole read of included (the Go style guide and the doors,
+  `hookSourceRead` in `internal/le/hookruntime/lifecycle.go`), so a row that
+  cites a section of `docs/contributing/ze-go-style.md` is covered by a Read of
+  that section's range or of the whole guide. The whole-read marker those
+  gates keep is a second record, written only by a Read that returned every
+  line; it covers a door row and no other.
 - **Antigravity (`agy`):** when `ZE_AGENT_ID` is unset and
   `ANTIGRAVITY_CONVERSATION_ID` is set (even if an outer shell inherited
   `CLAUDE_CODE_SESSION_ID`), the judge identifies itself
