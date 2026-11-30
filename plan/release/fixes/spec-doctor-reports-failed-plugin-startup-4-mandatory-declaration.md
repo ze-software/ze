@@ -1,0 +1,588 @@
+# Spec: doctor-reports-failed-plugin-startup-4-mandatory-declaration
+
+| Field | Value |
+|-------|-------|
+| Status | design |
+| Scope | plugin |
+| Priority | P1 |
+| Subsystem | daemon |
+| Release reason | The operator's `plugin { mandatory { } }` value falls back on what each plugin declares. Until a plugin can declare its default and the essential service it provides, in its registration and in its Stage 1 declaration, children 1, 2 and 3 of this set have nothing to read, and a router's boot rule cannot be implemented. |
+| RFC gaps | - |
+| Depends | - |
+| Phase | Child 4 of the set `plan/release/fixes/spec-doctor-reports-failed-plugin-startup.md`, split from child 1 on 2026-11-30. Design written from requirements 7 and 12 of the ruling of 2026-11-29. Not ready for the judge: `## Design documents` holds a row for each of the 37 decision rows and for the 13 pages whose sections were read, and none for the 45 derived pages listed under that table, which were not read (`./le spec design check` names them). Owed next: read those pages and write their rows, then the judge, then Thomas for C-7. Children 1 and 3 still say child 1 adds the fields and refuses the unknown word in its Stage 1 check table (R-6): their text is repointed to this child when they are next edited |
+| Handoff | - |
+| Updated | 2026-11-30 |
+
+## Task
+
+Give every plugin one place to declare the two facts the ruling
+`plan/records/ruling-essential-services-hold-boot.md` (2026-11-29) asks of it,
+which the boot bullet of `ai/META-DECISIONS.md`, "Goal and scope", states as a
+rule:
+
+1. **Its default `mandatory` value** (requirement 7): "Every plugin registers
+   its own name in `plugin { mandatory { } }` with a default value it declares
+   in its own registration; no central list names them. Every plugin Ze has
+   today declares `yes`; a plugin may declare `no`."
+2. **The essential service it provides** (requirement 12): "Each such plugin
+   declares in its own registration that it is warned about; no central list
+   names them."
+
+A compiled-in plugin and an external program differ only in how they reach the
+bus (`ai/doors/plugin-infra.md`, "Boundaries"), so each fact is declared twice
+by the same plugin: in its `registry.Registration`, read with no daemon, and
+in its Stage 1 declaration (`rpc.DeclareRegistrationInput`, which
+`sdk.Registration` names), read from a running or a queried process. This
+child adds the two fields to both, the one definition of their words, the
+accessors the other children read, and the gate that keeps a plugin's two
+declarations equal.
+
+This child declares and decides nothing. What reads the declarations is the
+siblings' work, and each waits on this child:
+
+- `plan/release/fixes/spec-doctor-reports-failed-plugin-startup-1-mandatory-value-holds-boot.md`
+  resolves a plugin's value (the written entry, else the declared default) and
+  lets it decide a start failure.
+- `plan/release/fixes/spec-doctor-reports-failed-plugin-startup-2-mandatory-implied-display.md`
+  shows the declared defaults under `| implied`.
+- `plan/release/fixes/spec-doctor-reports-failed-plugin-startup-3-essential-service-warning.md`
+  writes the essential service into each plugin of the ruling's services and
+  adds the `ze doctor` warning.
+
+The goal: after this work a plugin author, in Go or in any other language, can
+state "ze may start without me" and "I provide this essential service" in the
+plugin's own declaration; every plugin of the tree states `yes`; and a plugin
+whose two declarations disagree, or whose declaration holds a word ze does not
+know, is refused before anything reads it as a default.
+
+## Required Reading
+
+### Architecture Docs
+- [ ] `plan/records/ruling-essential-services-hold-boot.md` - the ruling
+  → Decision: requirement 7 gives the default to the plugin's own registration and fixes today's value for every plugin at `yes`; requirement 12 gives the "warned about" declaration to the same registration. Neither allows a central list.
+  → Constraint: his words, as voice-transcribed: "by default all plugin register their name and the value is yes" and "all our current plugin are yes, but a plugin could say no". The first reads as "a plugin that says nothing is `yes`"; choice C-7 puts that reading to him.
+- [ ] `ai/doors/system.md` - "Ze is a platform", "A plugin can run in another process", "The core knows nothing, and everything registers"
+  → Constraint: `pkg/plugin/rpc` and `pkg/plugin/sdk` are the public API. A field, a JSON key and its words are a published contract, changed on purpose with its page (`docs/plugin-development/protocol.md`).
+  → Constraint: a declaration is a pure value. Nothing this child adds starts or reads anything at declare time.
+- [ ] `ai/doors/plugin-infra.md` - "Who depends on it from outside", "Boundaries", "Traps", "Gates"
+  → Constraint: "A field or method name in `rpc` is wire, not Go": the two keys are `mandatory` and `essential-service`, kebab-case, and a plugin in another language writes them.
+  → Constraint: "A command declared to one reader only" is the trap this child's gate extends: `Registration.Commands` and the `sdk.Registration` must agree, and so must the two new facts.
+  → Constraint: a test that changes the registry takes `registry.Snapshot()` and restores it in `t.Cleanup`.
+- [ ] `ai/doors/le-tooling.md` - "Where it sits", "Boundaries"
+  → Constraint: `./le plugin declarations check` lives in `internal/le/plugin/declarations`, the path its name predicts; product code never imports it; its package test runs through `./le test unit pkg path`.
+- [ ] `ai/rules/principles.md` - "A value that is silently wrong MUST NOT be reachable"
+  → Constraint: the zero value of the default ("declared nothing") is relied on to mean `yes`. That reliance is a guard and is named as one: one function turns a declaration into a default, and a word that is neither `yes` nor `no` is refused, never read as either.
+
+**Key insights:**
+- The Stage 1 declaration already carries a typed word a plugin declares about itself, `failure-policy` (`rpc.FailurePolicy`): a zero value that means "declared nothing", text decoding that refuses an unknown word with the valid ones, and one function that turns the zero into an outcome. The default `mandatory` value is the same shape.
+- Every reader of a Stage 1 declaration decodes it through one function, `rpc.DecodeDeclaration`, so a word refused by the type's own decoding is refused for the daemon, the early read, `show plugin declarations` and the conformance checker alike.
+- `./le plugin declarations check` already reads both `Registration` literals of every plugin package from their syntax, whatever the build flavor. It compares list fields today; the two facts are scalar fields of the same two literals.
+- Nothing has to be written into the 119 files that register a plugin: every plugin of the tree declares `yes` by declaring nothing, and a test over the tree proves none declares otherwise.
+
+## Current Behavior (MANDATORY)
+
+**Source files read:**
+- [ ] `pkg/plugin/rpc/enums.go` - `FailurePolicy` is a `uint8` enum: `FailureUnspecified` (zero, "what a plugin that declared nothing carries", "never an answer"), `FailureRestart`, `FailureIgnore`, `FailureFatal`. `MarshalText` refuses the unspecified value; `UnmarshalText` refuses an unknown word and names the three valid ones. The file's header states the convention for every enum of the package: a zero sentinel, typed constants, `String`/`AppendTo`, and text marshalling for the wire.
+- [ ] `pkg/plugin/rpc/types.go` - `DeclareRegistrationInput` is the Stage 1 input. Its `FailurePolicy` field is tagged `failure-policy,omitempty`, so a plugin that declares nothing writes no key. It holds no `mandatory` and no essential-service field.
+- [ ] `pkg/plugin/rpc/declaration.go` - `WriteDeclaration` is the one writer of the declaration line (the ze binary and the SDK both call it). `DecodeDeclaration` is the one reader: it decodes strictly, refuses a key ze does not know with an operator error naming the plugin and `docs/plugin-development/protocol.md`, section "Stage 1: Registration (Plugin to Engine)", and answers a JSON decode error (an unknown `failure-policy` word is one) for its caller to place in a sentence.
+- [ ] `pkg/plugin/sdk/sdk_types.go` - `Registration` is an alias of `rpc.DeclareRegistrationInput`, and `FailurePolicy` with its three constants is re-exported from `rpc`, so a plugin author imports the SDK alone.
+- [ ] `internal/component/plugin/registry/registry.go` - `Registration` is what a compiled-in plugin hands `Register` from `init()`. The file imports `pkg/plugin/rpc` already. `Register` refuses an invalid registration with an error naming the plugin, then stores a clone. `Lookup` answers a clone. `IsFatalOnConfigError`, `ProgramsFIB` and `NeedsDataPlane` are the model of an accessor that answers one field by plugin name under the read lock; each answers false for a name that is not registered. `PluginForDataPlane` is the model of an accessor that answers a value with whether it was found, "rather than an empty name, which a caller could otherwise start as a plugin".
+- [ ] `internal/component/plugin/registry/registration_clone.go` - `cloneRegistration` copies by reflection over the type, "so a field added to Registration or to a type it holds is copied with no edit here"; `deepCopyInto` copies a scalar and a string by value.
+- [ ] `internal/le/plugin/declarations/plugindeclarations.go` - `Check` walks `internal/` for every package that builds both a `registry.Registration` and an `sdk.Registration` literal (`collect`, `readPackage`, `isPlugin`), and compares two list fields, `Commands` and `Pipes` (`channels`, `compareChannel`), in both directions and field by field. A package that builds more than one literal on a side is refused as unpairable. An entry the reader cannot resolve is reported, never counted as an agreement. A package that builds only one of the two literals is passed over. `fieldValue` answers the expression a literal writes for one named field, and nil when it does not set it.
+- [ ] `internal/component/plugin/declarations.go` - `declarationFromStdout`, the query-mode reader, decodes each declaration line through `rpc.DecodeDeclaration`. An operator-error refusal (an unknown key) is answered as the refusal; a line that fails to decode for any other reason is skipped, so a program whose only declaration line does not decode reads as one that declared nothing.
+- [ ] `internal/component/plugin/conformance/checks.go` - `declarationDecodes`, the `declaration-decodes` row of `ze show plugin conformance run`, decodes the strict line through `rpc.DecodeDeclaration` and, on an error, fails the row with "the JSON does not decode as a declaration:" followed by the decoder's error.
+
+Searches made on 2026-11-30, as evidence of the population:
+`registry.Registration{` is written in 119 non-test files under `internal/`
+and in none under `cmd/` or `pkg/`; `sdk.Registration{` in 277 non-test files
+under `internal/`. A search of the four packages of `## Subsystems changed`
+for `mandatory` and `essential` finds no declaration field of either name.
+`rpc.DecodeDeclaration` has four callers outside its package:
+`internal/component/plugin/declarations.go` (query mode),
+`internal/component/plugin/conformance/checks.go` (the conformance checker),
+and `early_stage1.go` and `startup_driver.go` of
+`internal/component/plugin/server` (the daemon).
+
+**What exists today:** a plugin cannot say whether ze may start without it, nor
+that it provides an essential service. The nearest declarations are
+`FatalOnConfigError` (compiled-in plugins only, one failure kind only) and
+`failure-policy`, and neither is a default the operator can override.
+
+**Behavior to preserve:**
+- A Stage 1 declaration that states neither key is read exactly as today, from a plugin in any language.
+- Every other key of the declaration, the strict decoding and its refusals.
+- Every finding `./le plugin declarations check` gives today for `Commands` and `Pipes`, and the packages it passes over.
+- `registry.Register` accepts every registration it accepts today.
+
+**Behavior to change:**
+- `registry.Registration` and the Stage 1 declaration each gain the default `mandatory` value and the essential service.
+- A declaration whose `mandatory` word is not `yes` or `no`, or whose essential service is not a well-formed word, is refused where it is decoded or registered.
+- `./le plugin declarations check` refuses a plugin whose two declarations state the two facts differently.
+
+## Existing Mechanisms (MANDATORY)
+
+| Mechanism | Where (file + symbol, or page + section) | What it does today | This spec (extends, replaces, or does not apply, with the reason) |
+|-----------|------------------------------------------|--------------------|-------------------------------------------------------------------|
+| The registration of a compiled-in plugin | `registry.Registration`, `registry.Register` (`registry.go`) | Holds what a plugin declares to anything that links it, validated at `init()` | Extends: two fields, the default `mandatory` value and the essential service, and one refusal in `Register` for a malformed service word |
+| The Stage 1 declaration | `rpc.DeclareRegistrationInput` (`types.go`), `rpc.WriteDeclaration` and `rpc.DecodeDeclaration` (`declaration.go`) | Carries what a running or queried plugin declares; one writer and one reader for every carrier | Extends: two optional keys, `mandatory` and `essential-service`. The writer and the reader are unchanged: the keys arrive with the type |
+| A typed word a plugin declares about itself | `rpc.FailurePolicy` (`enums.go`): the zero sentinel, `MarshalText`, `UnmarshalText`, `AllowsRestart` | A `uint8` enum whose unknown word is refused at decode with the valid words, and whose zero is turned into an outcome by one function | Extends: the default `mandatory` value is a second enum of that file, built the same way. It is not a third meaning of `FailurePolicy`: that one answers a crash while running (child 1, C-3) |
+| Strict decoding of a declaration | `rpc.DecodeDeclaration` | Refuses a key ze does not know and any value its type refuses, for every reader | Extends: it refuses the unknown `mandatory` word and the malformed service word through the two types' own text decoding, with no line added to it |
+| The SDK's names for the declaration | `sdk.Registration`, `sdk.FailurePolicy` and its constants (`sdk_types.go`) | Aliases, so a plugin author imports `pkg/plugin/sdk` alone | Extends: the default's type and its two values are re-exported the same way |
+| Accessors by plugin name | `registry.ProgramsFIB`, `registry.NeedsDataPlane`, `registry.IsFatalOnConfigError`; `registry.PluginForDataPlane` | Answer one registration field under the read lock; the first three answer false for an unregistered name, the last answers whether it found one | Extends, on the model of the last: the two new accessors answer whether the name is registered beside the value, because "not registered" must not read as "declares `yes`" or "provides no essential service" (principles, silent zero) |
+| Registration clone | `cloneRegistration` (`registration_clone.go`) | Copies every field by reflection | Does not apply: two scalar fields are copied with no edit; a test asserts `Lookup` answers them |
+| Comparison of a plugin's two declarations | `./le plugin declarations check`, `Check` and `compareChannel` (`internal/le/plugin/declarations`) | Compares the `Commands` and `Pipes` lists of the two `Registration` literals of each plugin package | Extends: the same walk reads the two scalar fields of both literals and reports a difference, a value on one side only, and a value it cannot read |
+| The walk's population | `collect`, `isPlugin` (same file) | Keeps a package that builds both literals; passes over one that builds a single literal | Extends for one question only: "does any literal of the tree declare `no`" is asked of every `Registration` literal of either type the walk parses, paired or not, because a registration with no runner still names a plugin of the section |
+| The conformance report | `declarationDecodes` (`internal/component/plugin/conformance/checks.go`), `ze show plugin conformance run` | Fails its `declaration-decodes` row with the decoder's error | Does not apply: unchanged. It is how a plugin author sees the refusal of an unknown word before deploying (AC-21) |
+| Config-refusal flag | `registry.Registration.FatalOnConfigError` | A compiled-in plugin's statement that its config refusal stops ze | Does not apply: child 1 deletes its reader and child 5 the field. The default `mandatory` value is not a second decider beside it: nothing reads the default until child 1 does |
+| A doctor check a plugin declares | `registry.DoctorCheckDef`, `rpc.DoctorCheckDecl` | A plugin declares a check over the config tree | Does not apply: the essential service is a fact the plugin states, and child 3's one check reads it; a check per plugin would be twenty copies of one message |
+| Derived "essential" from other fields | `Registration.ProgramsFIB`, `Registration.FilterTypes` | Decide the data-plane writer check and filter typing | Does not apply: they cover the FIB and the filters only, and reading them as "essential" would give them a second meaning the ruling does not state |
+| The declare-registration YANG node | `internal/core/ipc/yang/ze-plugin-engine.yang`, `rpc declare-registration` | Describes the method and some of its input leaves; `failure-policy` is a key the daemon reads that a search of the module does not find | Does not apply: the keys are defined by the type and documented by the protocol page, as `failure-policy` is (A-4) |
+
+## Design documents
+
+| Document | Section | Derived from | Binding statement | Verdict | How this design stands against it |
+|----------|---------|--------------|-------------------|---------|-----------------------------------|
+| `ai/doors/system.md` | The core knows nothing, and everything registers | the door every change reads | "It never needs an edit to a switch, a factory, a field list, a" | agrees | Each plugin states its default and its service in its own registration; the registry, the check and the test name no plugin |
+| `ai/doors/plugin-infra.md` | Boundaries | `internal/component/plugin/registry`, `pkg/plugin/rpc`, `pkg/plugin/sdk` | "A compiled-in and an external plugin differ only in how they reach the" | agrees | Both facts are declared with the same words in the registration and in the Stage 1 declaration, and the gate holds a plugin's two declarations equal |
+| `ai/doors/plugin-infra.md` | Gates | `internal/component/plugin/registry`, `pkg/plugin/rpc`, `pkg/plugin/sdk`; this spec changes the door | "Stage 1 commands match the registration" | agrees | The row is rewritten in the gate's phase: the check also compares the default `mandatory` value and the essential service of the two declarations. The trap "A command declared to one reader only" gains the two facts |
+| `ai/doors/le-tooling.md` | Boundaries | `internal/le/plugin/declarations` | "The package sits at the path its command name predicts" | agrees | The check stays `./le plugin declarations check` in `internal/le/plugin/declarations`; no command, action or package is added |
+| `docs/plugin-development/protocol.md` | Stage 1: Registration (Plugin to Engine) | `pkg/plugin/rpc`, `pkg/plugin/sdk`; this spec changes the page | "Ze reads every key of a declaration, and refuses one it does not know." | agrees | The table of keys gains `mandatory` and `essential-service`, so the strict reader knows both; a word the key does not take is refused by the same reader |
+| `docs/architecture/plugin/plugin-system.md` | Registration fields | `internal/component/plugin/registry`, `internal/le/plugin/declarations`, `pkg/plugin/rpc`, `pkg/plugin/sdk`; this spec changes the page | "`./le plugin declarations check` holds the two readings together, in both directions and field by field" | agrees | The table gains the two registration fields, each saying the gate holds it equal to the Stage 1 key. The `FatalOnConfigError` row of the same table is child 1's and child 5's |
+| `docs/architecture/plugin/plugin-system.md` | The process boundary | same directories | "Both readers therefore call one" | agrees | Read: the paragraph on a plugin's command declaration crossing the boundary. The two facts are scalar values a plugin writes on both literals, not a list one function answers; the paragraph gains one sentence saying the gate compares them too |
+| `docs/architecture/api/commands.md` | A plugin declares a pipe operation the same way | `internal/component/plugin/registry`, `internal/le/plugin/declarations`, `pkg/plugin/rpc`, `pkg/plugin/sdk`; this spec changes the page | "`./le plugin declarations check` gates BOTH channels." | agrees | Read: the three paragraphs on the gate. The command and pipe comparison is unchanged; one sentence is added saying the gate also compares the two scalar facts, and points to `plugin-system.md` for them |
+| `docs/architecture/api/process-protocol.md` | 5-Stage Startup Protocol | `internal/component/plugin/registry`, `pkg/plugin/rpc`, `pkg/plugin/sdk`; this spec changes the page | "The declaration is VOLUNTARY." | agrees | Read: the paragraph "Failure-Policy Declaration (Stage 1)" and the lines before it. A paragraph of the same form is added beside it for `mandatory` and `essential-service`: voluntary, what absence means, and that another word fails the declaration. The rest of this section was not read; child 1 rewrites its "Tier-Ordered Startup" |
+| `docs/architecture/api/ipc_protocol.md` | Plugin-Provided Commands | `pkg/plugin/rpc`, `pkg/plugin/sdk`; this spec changes the page | "The same message carries `failure-policy`" | agrees | Read: the end of the section, from the pipe entries on. One sentence is added: the same message carries `mandatory` and `essential-service`, with the pointer to `process-protocol.md` |
+| `docs/architecture/command-ownership.md` | `plugins/` -- Self-Contained Feature Owners | `internal/le/plugin/declarations` | "fails with the package and the command when the two" | agrees | Read: the paragraph on `commandDecls()` and its anchors. It describes the command comparison, which is unchanged, so the sentence stays true and the page is not edited |
+| `docs/architecture/api/commands.md` | Design decisions | `internal/component/plugin/registry`, `internal/le/plugin/declarations`, `pkg/plugin/rpc`, `pkg/plugin/sdk` | "The pipe wins: a command path names the subject" | agrees | No command, subcommand or pipe is added or changed |
+| `docs/architecture/api/commands.md` | Design decisions | same directories | "A command may override any generic pipe operation that" | agrees | No pipe operation is declared or overridden |
+| `docs/architecture/api/commands.md` | Design decisions | same directories | "A pipe operation works on the answer of the" | agrees | No pipe operation is added or restricted |
+| `docs/architecture/api/process-protocol.md` | Design decisions | `internal/component/plugin/registry`, `pkg/plugin/rpc`, `pkg/plugin/sdk` | "Every engine operation names the message it carries or" | agrees | No engine operation is added: the two keys ride the existing Stage 1 declaration, and no plugin identity is authorized differently |
+| `docs/architecture/api/process-protocol.md` | Design decisions | same directories | "Engine-to-plugin event delivery never drops events on queue overflow" | agrees | Event delivery is untouched |
+| `docs/architecture/api/process-protocol.md` | Design decisions | same directories | "At boot, a plugin that only an optional dependency edge loads" | agrees | This child changes no start outcome: nothing reads the declared default until child 1, which carries the departure from this row |
+| `docs/architecture/api/architecture.md` | Design decisions | `internal/component/plugin/registry`, `pkg/plugin/rpc` | "it keeps the line intact and places an inline" | agrees | No config line and no `\| implied` output is touched |
+| `docs/architecture/api/architecture.md` | Design decisions | same directories | "Everything on the bus is a participant named by" | agrees | The two facts are not bus messages; `Sends`, `Receives` and `ParticipantNodes` are unchanged |
+| `docs/architecture/api/architecture.md` | Design decisions | same directories | "A `send > to` list written on a participant" | agrees | No destination list is touched |
+| `docs/architecture/api/architecture.md` | Design decisions | same directories | "A `receive > from` list limits who may address" | agrees | No receive list is touched |
+| `docs/architecture/api/architecture.md` | Design decisions | same directories | "A send and a receive allow-list of message names" | agrees | No allow-list is touched |
+| `docs/architecture/api/architecture.md` | Design decisions | same directories | "What is written on the participant and what is" | agrees | No bus filter is compiled differently |
+| `docs/architecture/api/architecture.md` | Design decisions | same directories | "The bus does not arbitrate between participants: no exclusive-role" | agrees | The declarations give the bus nothing to arbitrate: they state facts about the declaring plugin alone |
+| `docs/architecture/api/architecture.md` | Design decisions | same directories | "One display shows every registered default beside what the" | agrees | The declared default is a registered default. Nothing acts on it in this child, so no relationship is implied yet; child 1 makes it decide and child 2 shows it under `\| implied`, through the accessor this child adds |
+| `docs/architecture/core-design.md` | Design decisions | `internal/component/plugin/registry`, `internal/le/plugin/declarations`, `pkg/plugin/rpc`, `pkg/plugin/sdk` | "A commit fails when it configures a feature that" | agrees | Untouched: no commit verdict changes |
+| `docs/architecture/core-design.md` | Design decisions | same directories | "A configuration that holds such a mismatch is refused" | agrees | Untouched: no start, reload or validate verdict changes |
+| `docs/architecture/core-design.md` | Design decisions | same directories | "The VPP firewall verifier, not a YANG annotation, decides" | agrees | Untouched: no verifier or annotation changes |
+| `docs/architecture/core-design.md` | Design decisions | same directories | "Every data-plane selector names the plane it programs" | agrees | Untouched: `DataPlane` and `ProgramsFIB` keep their one meaning; the essential service is a field of its own and no selector value |
+| `docs/architecture/core-design.md` | Design decisions | same directories | "BGP egress next-hop rewriting belongs exclusively in the export" | agrees | Untouched: no filter chain changes |
+| `docs/architecture/core-design.md` | Design decisions | same directories | "Egress export chains configure next-hop rewriting through one underlying" | agrees | Untouched: no filter chain changes |
+| `docs/architecture/core-design.md` | Design decisions | same directories | "are BGP engine steps compiled into" | agrees | `rpc.FilterInsertion` is not widened: the two keys are fields of the declaration itself |
+| `docs/architecture/core-design.md` | Design decisions | same directories | "Within an export chain, explicit next-hop sets" | agrees | Untouched: no filter chain changes |
+| `docs/architecture/core-design.md` | Design decisions | same directories | "Explicit next-hop addresses in" | agrees | Untouched: no filter chain changes |
+| `docs/architecture/core-design.md` | Design decisions | same directories | "applies only to forwarded routes and preserves the originator-chosen" | agrees | Untouched: no filter chain changes |
+| `docs/architecture/core-design.md` | Design decisions | same directories | "Every automatic filter-chain member Ze inserts" | agrees | Untouched: no chain member is inserted or displayed |
+| `docs/architecture/core-design.md` | Design decisions | same directories | "Ze always starts. The configuration of one service never" | agrees | This child changes no start outcome. A declaration it refuses (an unknown word) is a plugin failing its Stage 1, which today's rules judge as they judge any refused declaration; child 1 carries the departure from this row |
+| `docs/architecture/core-design.md` | Design decisions | same directories | "The rule of 2026-11-23 above, that a configuration which" | agrees | Untouched: the data-plane mismatch at start is not changed |
+| `docs/architecture/plugin/plugin-system.md` | Design decisions | `internal/component/plugin/registry`, `internal/le/plugin/declarations`, `pkg/plugin/rpc`, `pkg/plugin/sdk` | "With no daemon running, a command that parses a" | agrees | Query mode reads the two keys through the same decoder as the daemon, so a config command with no daemon validates against the same declaration; a line whose word the type refuses does not decode, and the program is never listed with a default it did not state |
+| `docs/architecture/cli/plugin-modes.md` | Design decisions | `pkg/plugin/sdk` | "An install of Ze that is not a package" | agrees | Untouched: nothing is installed or laid out |
+| `docs/architecture/cli/plugin-modes.md` | Design decisions | same directory | "The launcher runs the latest installed version, unless an" | agrees | Untouched: the launcher is not changed |
+| `docs/architecture/cli/plugin-modes.md` | Design decisions | same directory | "The systemd unit that ze install systemd writes runs" | agrees | Untouched: no unit is written |
+| `docs/architecture/cli/plugin-modes.md` | Design decisions | same directory | "Old versions are kept: installing a version removes no" | agrees | Untouched: no version is installed or removed |
+| `docs/architecture/cli/plugin-modes.md` | Design decisions | same directory | "The version commands take the spelling the CLI grammar" | agrees | Untouched: no command is added or spelled |
+| `docs/architecture/cli/plugin-modes.md` | Design decisions | same directory | "There is no install.sh. The Linux tarball holds its" | agrees | Untouched: no release artifact changes |
+| `docs/architecture/cli/plugin-modes.md` | Design decisions | same directory | "Ze does not require root to run. It runs" | agrees | Untouched: no privilege is needed to declare or to read a declaration |
+| `docs/architecture/cli/plugin-modes.md` | Design decisions | same directory | "A first-release version directory holds ze alone: the VPP" | agrees | Untouched: no directory layout changes |
+| `docs/architecture/route-selection.md` | Design decisions | `internal/component/plugin/registry` | "The BGP RIB resolves next hops against directly connected" | agrees | The BGP RIB still loads `connected` through the dependency its own registration declares; the default `mandatory` value is a separate field that loads nothing, and `connected` declares `yes` like every plugin (what its failure at boot then does is child 1's, its former choice C-1) |
+
+**Pages with no row yet.** The rows above are the pages and sections read in
+the design session of 2026-11-30. The 45 pages below are derived from the four
+directories and were not read, so no verdict is written for them; a search of
+each for the words of this change (`mandatory`, `essential`, `failure-policy`,
+`Stage 1`, `Registration`, `declarations check`) is the only thing done, and
+its hit count is given as a guide to where to read first, never as a verdict.
+
+Paths are under `docs/architecture/` unless one is given.
+
+- 19 to 7 hits: `hub-architecture.md` (19), `doctor-and-health-checks.md` (14), `config/transaction-protocol.md` (13), `docs/plugin-development/README.md` (11), `plugin/rib-storage-design.md` (10), `config/syntax.md` (8), `docs/guide/plugins.md` (7), `plugin-manager-wiring.md` (7), `update-cache.md` (7)
+- 5 to 1 hits: `system-architecture.md` (5), `resolve.md` (3), `firewall/firewall-irr.md` (3), `docs/plugin-development/handlers.md` (3), `behavior/peer-lifecycle.md` (2), `bgp/filter-irr.md` (2), `api/wire-format.md`, `api/json-format.md`, `ike/ipsec-8-ikev2-child-xfrm.md`, `plugin/show-enrichers.md`, `config/apply-ordering.md`, `forked-route-install.md`, `isis/isis-4-component-config.md`, `firewall/firewall-domain-group.md`, `bgp/structural-forwarding.md`
+- No hit: `rib/unified-locrib.md`, `zefs-format.md`, `wire/nlri.md`, `dns/server-harness.md`, `ospf/ospf-4-component-config.md`, `provisioning/dhcp-server.md`, `provisioning/image-server.md`, `provisioning/tftp-server.md`, `docs/plugin-development/metrics.md`, `decisions/001-pull-model-metrics.md`, `module-tiers.md`, `rib/forward-handle.md`, `ike/ipsec-7-ikev2-engine.md`, `behavior/signals.md`, `traffic/fw-7b-backend-hardening.md`, `diagnostics/crash-capture.md`, `plugin/feature-gates.md`, `static-routes.md`, `docs/features/ai-first.md`, `api/update-syntax.md`, `dns/geodns.md`
+
+## Data Flow (MANDATORY - see `ai/rules/architecture.md`)
+
+### Entry Point
+- A compiled-in plugin's `registry.Register` call from `init()`.
+- A plugin's Stage 1 declaration line, written by the SDK or by a program in any language: at the handshake, at the early read of `ze start`, or on stdout in query mode.
+- The source of every plugin package, read by `./le plugin declarations check`.
+
+### Transformation Path
+1. A plugin author writes the default (`no`, or nothing for `yes`) and, for a plugin of an essential service, the service's word, in the plugin's `registry.Registration` and in the `sdk.Registration` its runner passes to the SDK.
+2. `registry.Register` refuses a malformed service word, naming the plugin and the form a word takes; it stores the two fields with the rest of the registration.
+3. `rpc.WriteDeclaration` writes the two keys only when the plugin stated them: a default that was not declared and an empty service are omitted from the line.
+4. `rpc.DecodeDeclaration` decodes the line for every reader. The default's text decoding refuses a word other than `yes` and `no`, naming both; the service's text decoding refuses a malformed word. A refused declaration is no declaration: no reader holds a default from it.
+5. Two registry accessors answer, for a plugin name, the declared default (as `yes` or `no`, the undeclared case already turned into `yes`) and the declared service, each with whether the name is registered. The same turn from "declared nothing" to `yes` is one method of the default's type, so child 1 applies it to a Stage 1 declaration with the same function.
+6. `./le plugin declarations check` reads both literals of each plugin package and reports a plugin whose two declarations differ on either fact.
+
+### Boundaries Crossed
+| Boundary | How | Verified |
+|----------|-----|----------|
+| Plugin package ↔ registry | Two fields of the registration value handed over at `init()` | No |
+| Plugin process ↔ engine | Two optional keys of the Stage 1 declaration, on the hub connection and on stdout in query mode | No |
+| Plugin source ↔ gate | The two `Registration` literals, read from syntax | No |
+
+### Changed-Wire Census
+
+**Search evidence:** searches of 2026-11-30 over `internal/`, `pkg/`, `cmd/`, `test/`, `docs/` and `ai/`, in files of every type: `failure-policy` (the nearest existing key, to find every place a declared word is written, read or described), `declare-registration` in files that are not Go (to find writers in other languages), `DecodeDeclaration(` (every reader), `registry.Registration{` and `sdk.Registration{` (every Go writer). Positive controls: the `declare-registration` search finds the Python plugin embedded in `test/plugin/filter-wire-python-plugin.ci`, and the `DecodeDeclaration(` search finds the daemon's handshake reader in `startup_driver.go`. No writer in another language exists outside the `.ci` files listed.
+
+| Wire | Role (writer / reader) | Carrier (file + producer/consumer symbol or script entry) | Source evidence | Migration or preservation disposition |
+|------|------------------------|-----------------------------------------------------------|-----------------|----------------------------------------|
+| Stage 1 declaration (JSON) | writer | `rpc.WriteDeclaration`, called by the SDK and by the ze binary for a plugin it carries | `declaration.go`: "Two binaries write it" | Preserve the function: it marshals the type, so both keys are written when set and omitted when not |
+| Stage 1 declaration (JSON) | writer | The `sdk.Registration` literal of each compiled-in plugin, in 277 files under `internal/` | the `sdk.Registration{` search | Preserve: none sets either field in this child, so no line changes. Child 3 sets `essential-service` in twenty of them |
+| Stage 1 declaration (JSON) | writer | Programs embedded in `.ci` tests: the nineteen files under `test/plugin/` the `declare-registration` search finds, the Python plugin of `filter-wire-python-plugin.ci` among them | the search | Preserve: both keys are optional, and none of them writes either. The new test `mandatory-declaration-conformance.ci` embeds the one program that does |
+| Stage 1 declaration (JSON) | writer | Go test fixtures, `internal/test/fixture` (`plugin_fixture_failure_policy.go` and its siblings) | the `failure-policy` search | Preserve: no fixture declares either key |
+| Stage 1 declaration (JSON) | writer | A third-party plugin outside the repository | `ai/doors/plugin-infra.md`, "Who depends on it from outside" | Preserve: both keys optional; documented in `docs/plugin-development/protocol.md` |
+| Stage 1 declaration (JSON) | reader | The daemon's handshake, `startup_driver.go`, through `rpc.DecodeDeclaration` | the `DecodeDeclaration(` search | Preserve the call. It now refuses the two malformed values; carrying the decoded fields into the process's registration is child 1's |
+| Stage 1 declaration (JSON) | reader | The early read at `ze start`, `early_stage1.go` | same search | Preserve the call, as above |
+| Stage 1 declaration (JSON) | reader | Query mode, `declarationFromStdout` (`internal/component/plugin/declarations.go`) | same search, and the function read | Preserve the call: a line whose word the type refuses does not decode, so the program reads as one that declared nothing, as it does today for an unknown `failure-policy` word. It is never listed with a default it did not state |
+| Stage 1 declaration (JSON) | reader | The conformance checker, `declarationDecodes` (`internal/component/plugin/conformance/checks.go`) | same search, and the function read | Preserve the call: `ze show plugin conformance run` fails its `declaration-decodes` row with the type's refusal (AC-21) |
+| `registry.Registration` (in process) | writer | The literal of each compiled-in plugin, in 119 files under `internal/` | the `registry.Registration{` search | Preserve: none sets either field in this child |
+| `registry.Registration` (in process) | reader | The two new accessors; `Lookup` and `All` | `registry.go` | Change: two accessors added; `Lookup` and `All` carry the fields through the clone |
+
+### Integration Points
+- `registry.Registration` and `rpc.DeclareRegistrationInput` - the two declarations.
+- `rpc.DecodeDeclaration` - the one reader, which refuses through the types.
+- `Check` of `internal/le/plugin/declarations` - the comparison.
+
+### Architectural Verification
+| Check | Holds? | Evidence |
+|-------|--------|----------|
+| No bypassed layers (data flows through the intended path) | Yes | The keys travel in the one declaration message, written and read by its one writer and one reader |
+| No unintended coupling (components stay isolated) | Yes | The registry already imports `pkg/plugin/rpc`; nothing new is imported anywhere |
+| No duplicated functionality (extends existing, does not recreate) | Yes | Existing Mechanisms: the enum convention, the strict decoder and the declarations walk are each extended |
+| Zero-copy preserved where applicable (refs, not copies) | Yes | No hot path: a declaration is read once per plugin start |
+| Registration over hardcoding, outbound | Yes | Each plugin states both facts in its own registration |
+| Registration over hardcoding, inbound | Yes | Asked of the registry, the decoder, the check and the test: a plugin arrives and nobody edits them. The registry answers its declaration, the check compares its two literals, and the test fails only if it declares `no`. No table of plugins or of services exists; a service is the word the plugin wrote |
+
+## Risks & Assumptions
+
+### Assumptions
+| ID | Assumption | Basis (file/doc/user statement) | If wrong | Validated by | Status |
+|----|-----------|--------------------------------|----------|--------------|--------|
+| A-1 | A plugin that declares nothing declares `yes` | His words, as voice-transcribed: "by default all plugin register their name and the value is yes"; child 1's census ("every plugin of the tree keeps the default, so none writes `mandatory`") | Every registration writes `yes`: 119 registrations and their runners are edited, their directories join Subsystems changed, and the check refuses a literal that states nothing | Choice C-7 | unvalidated |
+| A-2 | `ze show plugin conformance run` reports a declaration whose word the type refuses, with the type's words | `declarationDecodes` puts the error of `rpc.DecodeDeclaration` in its row's reason (read on 2026-11-30) | The checker needs a row for the refusal, in `internal/component/plugin/conformance`, which joins Subsystems changed | `mandatory-declaration-conformance.ci`, written first | confirmed |
+| A-3 | `omitempty` leaves an undeclared default off the line, though its text marshalling refuses the zero value | `FailurePolicy` has the same two properties and the same tag, and declarations without it are written today | The default's marshalling writes nothing for the zero value instead of refusing it | `TestDeclarationOmitsUndeclaredMandatory` | unvalidated |
+| A-4 | No gate compares the input leaves of the `declare-registration` YANG node with the keys of the type | A search of `ze-plugin-engine.yang` for `failure-policy`, a key the daemon reads, finds nothing | Two leaves are added to `ze-plugin-engine.yang`, and `internal/core/ipc/yang` joins Subsystems changed | A search for such a comparison at implementation, before the first edit | unvalidated |
+| A-5 | Every `registry.Registration` of the product is a composite literal under `internal/` | The search finds none under `cmd/` or `pkg/`; the check's own `scanRoot` comment says the same | The walk's root widens | The package floor of the walk, and the search repeated at implementation | confirmed |
+
+### Risks
+| ID | Risk | Early signal | Mitigation / fallback |
+|----|------|--------------|----------------------|
+| R-1 | A literal states the default through an expression the syntactic reader cannot resolve (a function call, a variable) | A plugin declares `no` and the tree test stays green | A value the reader cannot read is a finding and fails the tree test: it is never counted as `yes` |
+| R-2 | The default is set by an assignment after the literal is built, which the literal reader never sees | The same | The walk reports an assignment to either field of a `Registration` value outside a literal as a declaration it cannot read |
+| R-3 | A plugin's two declarations use different spellings of one value (the registry's name for a constant on one side, the SDK's on the other) and the check reports a false difference | A red gate on a plugin that agrees | The check resolves each side to its word before comparing; the constants and the two quoted words are the whole vocabulary of the default |
+| R-4 | An external program writes a service word built to mislead an operator in a `ze doctor` row | A row that reads as another message | The word's form is letters, digits and hyphens of bounded length, refused at decode otherwise; child 3 prints it inside a fixed sentence |
+| R-5 | A package that builds more than one `Registration` literal on a side (unpairable today) hides a `no` | A second registration in one package | The tree test reads every literal, paired or not; the pairing rule keeps refusing the package for the comparison |
+| R-6 | Child 1 is written against a check-table entry for the unknown word (its Existing Mechanisms row "Stage 1 check table", its test `TestStage1RefusesUnknownMandatoryWord`) | Child 1's implementation finds the word refused before its table runs | The refusal is this child's AC-21, at the decoder; child 1's AC-9 keeps its end-to-end outcome, and its test asserts the Stage 1 refusal it observes. Child 1's row and Subsystems bullet are repointed by whoever next edits that spec |
+| R-7 | A program in query mode whose word is refused reads as "declared nothing", with no reason shown by `show plugin declarations` | An author sees an empty declaration and no cause | The conformance command names the cause (A-2), and `docs/plugin-development/protocol.md` sends an author to it; this is today's outcome for an unknown `failure-policy` word, unchanged |
+| R-8 | A plugin built on an older SDK declares neither key | None: both are optional | Read as `yes` and no service; pre-release, no compatibility is owed either way |
+
+## Blast Radius
+
+| Question | Answer |
+|----------|--------|
+| What breaks if this is wrong? | A declared `no` read as `yes`, or the reverse, once child 1 reads it. Alone, this child changes no behaviour of a running ze except the refusal of a malformed declaration |
+| How is it reverted? | A revert of the implementation commits; nothing is stored and no declaration in the tree writes either key |
+| Who else touches this path? | Every plugin's registration and Stage 1 declaration, by type; children 1, 2 and 3, which read the fields |
+
+## Wiring Test (MANDATORY -- NOT deferrable)
+
+| Entry Point | → | Feature Code | Test |
+|-------------|---|--------------|------|
+| `ze show plugin conformance run` on a program whose declaration states `mandatory` `no` and an `essential-service` | → | the two keys, decoded by `rpc.DecodeDeclaration` | `test/plugin/mandatory-declaration-conformance.ci` |
+| The same command on a program whose declaration states `mandatory` `maybe` | → | the refusal of the default's text decoding | `test/plugin/mandatory-declaration-conformance.ci` |
+| `./le plugin declarations check` over the checkout | → | the comparison of the two facts in `Check` | `TestEveryRunnerDeclarationIsOnItsRegistration` (the existing test of the real tree), `TestEveryRegistrationDefaultsToMandatory` |
+
+## Acceptance Criteria
+
+The ids continue those of the set. AC-15 was named by child 1 for this child;
+AC-20 to AC-24 are new here. AC-1 to AC-14, AC-16, AC-18 and AC-19 are the
+other children's.
+
+| AC ID | Input / Condition | Expected Behavior | Permitted Survivors and Why |
+|-------|-------------------|-------------------|-----------------------------|
+| AC-15 | Every `registry.Registration` and `sdk.Registration` literal under `internal/`, in every build flavor | Each declares the default `yes`: the registry accessor answers `yes` for every registered plugin, and a test that reads every literal from its syntax finds none that states `no` and none whose default it cannot read | A literal in a test file may state `no`: it registers no plugin of the product. A plugin that one day declares `no` changes this test on purpose, as the ruling allows ("a plugin could say no") |
+| AC-20 | A compiled-in plugin whose registration states the default `no` and the essential service `firewall` | `registry.Register` accepts it; the registry answers `no` and `firewall` for its name, and `Lookup` carries both. For a name that is not registered both accessors say so, apart from any value | A registration that states nothing answers `yes` and no service: that is the declared default (A-1). A service word that is empty means "none" and is accepted |
+| AC-21 | A Stage 1 declaration, from a plugin in any language, that states `"mandatory":"no"` and `"essential-service":"firewall"` | `rpc.DecodeDeclaration` answers a declaration holding both, and `ze show plugin conformance run` passes the program's `declaration-decodes` row. A declaration built from the SDK's `Registration` with both set writes both keys; one that sets neither writes neither key | A `mandatory` word other than `yes` or `no` is refused at decode with the word and the two valid words, and the conformance command fails the row with that reason: an unknown answer is never read as a default. An explicit `"mandatory":"yes"` is accepted |
+| AC-22 | An essential-service word that is not lower-case letters, digits and hyphens starting with a letter, or is longer than 32 characters | `registry.Register` refuses the registration, naming the plugin, the word and the form a word takes; `rpc.DecodeDeclaration` refuses the declaration, naming the word and the form | The words child 3 writes (`interfaces`, `firewall`, `fib`, `rib`, `igp`, `bgp`, `static-routes`, `bgp-filter`) are accepted. No closed list of services exists: any well-formed word is accepted, because the ruling forbids a central list |
+| AC-23 | A plugin package whose `registry.Registration` and `sdk.Registration` state the default or the essential service differently, or one of which states a fact the other does not | `./le plugin declarations check` fails with one finding per fact, naming the package, the fact, what each literal states, and the file and line. Over the checkout it stays green | Two literals that both state nothing agree. A package that builds one literal only is passed over for the comparison, as today, and is still read for AC-15 |
+| AC-24 | The pages that describe the two declarations | `docs/plugin-development/protocol.md` lists `mandatory` and `essential-service` in the Stage 1 table with their words and what absence means; `docs/architecture/api/process-protocol.md` describes the two keys beside "Failure-Policy Declaration (Stage 1)", and `docs/architecture/api/ipc_protocol.md` names them where it names `failure-policy`; `docs/architecture/plugin/plugin-system.md` lists the two registration fields; `docs/architecture/api/commands.md` and `ai/doors/plugin-infra.md` say what `./le plugin declarations check` now compares | What the value decides (child 1), where it is shown (child 2) and which plugins declare a service (child 3) are described by those children's page edits |
+
+## End-to-End User Stories
+
+| # | User does | Path through system | Test proving it works |
+|---|-----------|--------------------|-----------------------|
+| 6 | Writes a plugin in another language that says ze may start without it, and checks it before deploying | declaration line → `rpc.DecodeDeclaration` → conformance report | `mandatory-declaration-conformance.ci` |
+| 7 | Adds a Go plugin and states a service in its registration only | the two literals → `./le plugin declarations check` → a finding naming the package | `TestCheckNamesAnEssentialServiceOnlyOneLiteralStates` |
+
+Stories 1 to 5 are the other children's.
+
+## 🧪 TDD Test Plan
+
+### Unit Tests
+| Test | Validates | Status |
+|------|-----------|--------|
+| `TestMandatoryTextRoundTrip` (`pkg/plugin/rpc`) | AC-21: `yes` and `no` encode and decode to themselves | |
+| `TestMandatoryRefusesUnknownWord` (`pkg/plugin/rpc`) | AC-21: any other word is refused, naming both valid words | |
+| `TestMandatoryUndeclaredReadsAsYes` (`pkg/plugin/rpc`) | AC-15, A-1: the one function that turns "declared nothing" into `yes` | |
+| `TestDeclarationOmitsUndeclaredMandatory` (`pkg/plugin/rpc`) | AC-21, A-3: a declaration that states neither fact writes neither key | |
+| `TestDecodeDeclarationCarriesMandatoryAndEssentialService` (`pkg/plugin/rpc`) | AC-21 | |
+| `TestDecodeDeclarationRefusesUnknownMandatoryWord` (`pkg/plugin/rpc`) | AC-21: the refusal reaches the caller of the one reader | |
+| `TestEssentialServiceRefusesMalformedWord` (`pkg/plugin/rpc`) | AC-22: upper case, a space, a leading digit, 33 characters | |
+| `TestSDKDeclarationWritesMandatoryAndEssentialService` (`pkg/plugin/sdk`) | AC-21: a plugin built on the SDK names the type and its values from the SDK alone, and its declare-mode line holds both keys | |
+| `TestRegistryAnswersDeclaredMandatoryDefault` (`registry`) | AC-20: `no` when declared, `yes` when nothing is, and "not registered" apart | |
+| `TestRegistryAnswersDeclaredEssentialService` (`registry`) | AC-20 | |
+| `TestLookupCarriesMandatoryAndEssentialService` (`registry`) | AC-20: the clone holds both | |
+| `TestRegisterRefusesMalformedEssentialService` (`registry`) | AC-22 | |
+| `TestEveryRegistrationDefaultsToMandatory` (`internal/le/plugin/declarations`) | AC-15: over the real tree, no literal states `no` and none is unreadable | |
+| `TestCheckNamesAMandatoryDefaultTheTwoLiteralsStateDifferently` (same package) | AC-23 | |
+| `TestCheckNamesAnEssentialServiceOnlyOneLiteralStates` (same package) | AC-23 | |
+| `TestCheckAcceptsLiteralsThatStateNeitherFact` (same package) | AC-23: no finding for the shape every plugin has today | |
+| `TestCheckReportsAMandatoryDefaultItCannotRead` (same package) | R-1, R-2 | |
+| `TestCheckReadsTheDefaultOfAPackageItCannotPair` (same package) | R-5 | |
+
+### Boundary Tests (numeric inputs)
+| Field | Range | Last Valid | Invalid Below | Invalid Above |
+|-------|-------|------------|---------------|---------------|
+| Length of the essential-service word, in characters | 1 to 32 when stated | 32 | N-A: an empty word means no service | 33 |
+
+### Functional Tests
+| Test | Location | End-User Scenario | Status |
+|------|----------|-------------------|--------|
+| `mandatory-declaration-conformance` | `test/plugin/` | A script plugin that declares `mandatory` `no` and `essential-service` `firewall` passes `ze show plugin conformance run`; the same script declaring `mandatory` `maybe` is reported as refused, with both valid words | |
+
+No interop scenario is owed: the plugin protocol's other implementation is a
+plugin in another language, and the functional test's program is one, written
+against the wire and not the SDK.
+
+## Subsystems changed
+- `pkg/plugin/rpc` - the default's enum and the service word's type, with their text encoding and refusals; the two fields of the Stage 1 declaration.
+- `pkg/plugin/sdk` - the SDK's names for the default's type and its two values.
+- `internal/component/plugin/registry` - the two registration fields, the refusal of a malformed service word, and the two accessors by plugin name.
+- `internal/le/plugin/declarations` - the comparison of the two facts between a plugin's two literals, the reading of every literal's default, and the tree test.
+
+Pages edited in the same phase as the code that makes each wrong:
+`docs/plugin-development/protocol.md` (the Stage 1 table),
+`docs/architecture/api/process-protocol.md` (a paragraph beside
+"Failure-Policy Declaration (Stage 1)"),
+`docs/architecture/api/ipc_protocol.md` (one sentence),
+`docs/architecture/plugin/plugin-system.md` (the registration fields),
+`docs/architecture/api/commands.md` and `ai/doors/plugin-infra.md` (what the
+declarations gate compares).
+
+The readers of the fields are not changed here: the plugin server (child 1),
+the implied report (child 2), the doctor check and each plugin that states a
+service (child 3).
+
+### Integration Checklist
+| Integration Point | Applies? | File / reason |
+|-------------------|----------|---------------|
+| YANG schema (new RPCs/config) | No | No RPC and no config node is added; the keys belong to an existing method (A-4) |
+| YANG validation constraints | No | The words are refused by the types' text decoding |
+| YANG custom validators | No | none |
+| CLI commands/flags | No | No command is added; `./le plugin declarations check` and `ze show plugin conformance run` keep their grammar |
+| CLI grammar (keyword before value) | N-A | No command is added |
+| Editor autocomplete | No | The config section is child 1's |
+| Functional test for new RPC/API | Yes | `test/plugin/mandatory-declaration-conformance.ci` |
+| Pipe completeness | N-A | No command answer changes shape |
+| Env var registration | No | None is added |
+| Doctor check for runtime dependencies | N-A | No file, socket, port or kernel dependency is added |
+| Doctor code per problem class | N-A | The one new refusal is of a Stage 1 declaration, which the existing Stage 1 refusal path reports; the warning for an essential plugin set to `no` is child 3's code |
+| Prometheus counters/metrics | No | A declaration is not an event |
+| BGP family surface | N-A | No family, capability or attribute |
+
+### Documentation Update Checklist (BLOCKING)
+| # | Question | Applies? | File to update |
+|---|----------|----------|---------------|
+| 1 | New user-facing feature, or a feature's scope changed? | No | The feature page is edited by child 1, where the value starts to decide |
+| 2 | Config syntax changed? | No | Child 1's |
+| 3 | CLI command added/changed? | No | none |
+| 4 | API/RPC added/changed? | Yes | `docs/plugin-development/protocol.md`, the Stage 1 table: two keys |
+| 5 | Plugin added/changed? | No | No plugin states either fact in this child |
+| 6 | Has a user guide page? | No | `docs/guide/plugins.md` is child 1's and child 3's |
+| 7 | Wire format changed? | Yes | The Stage 1 declaration: `docs/plugin-development/protocol.md` |
+| 8 | Plugin SDK/protocol changed? | Yes | `docs/plugin-development/protocol.md`; `docs/architecture/api/process-protocol.md` and `docs/architecture/api/ipc_protocol.md`, beside `failure-policy`; `docs/architecture/plugin/plugin-system.md`, the registration fields |
+| 9 | RFC behavior implemented? | No | none |
+| 10 | Test infrastructure changed? | No | none |
+| 11 | Affects daemon comparison? | No | none |
+| 12 | Internal architecture changed? | Yes | `docs/architecture/api/commands.md` (what the declarations gate compares) |
+| 13 | Route metadata keys? | No | none |
+| 14 | Prometheus counters? | No | none |
+| 15 | Registered plugin, command, capability or inventory changed? | No | none |
+| 16 | Changed source files referenced by doc source anchors? | Yes | Derived at implementation by `./le spec citation anchors` |
+| 17 | Existing docs show examples for this area? | Yes | `ai/doors/plugin-infra.md`, the Gates row of `./le plugin declarations check` and the trap "A command declared to one reader only" |
+
+## Design presentation
+
+### What changes
+
+A plugin can now say two things about itself, in the same place it already
+says everything else: whether ze may start without it, and which essential
+service it provides. A Go plugin writes them in its registration and in the
+declaration it sends at start; a plugin in another language writes two keys in
+its Stage 1 declaration, `mandatory` (`yes` or `no`) and `essential-service`
+(a short word).
+
+A plugin that says nothing is mandatory and provides no essential service.
+Every plugin Ze has today says nothing about `mandatory`, so every one is
+`yes`, and a test over the whole tree fails the day one says `no` without the
+test being changed on purpose.
+
+Nothing reads these declarations yet. Child 1 makes the default decide a start
+failure, child 2 shows it, and child 3 writes the services and warns about
+them. This child alone changes what ze does in one case: a declaration with a
+`mandatory` word that is neither `yes` nor `no`, or with a malformed service
+word, is refused.
+
+### Before and after
+
+1. **A Go plugin that ze may start without.** Before: no way to say it. After:
+   its registration and its Stage 1 declaration each state the default `no`.
+   With nothing else changed, child 1 then leaves it out when it fails at
+   start.
+2. **A plugin in Python that provides the firewall and may be left out.**
+   Before: its declaration is `{"protocol-version":1}`. After, it may send
+   `{"protocol-version":1,"mandatory":"no","essential-service":"firewall"}`.
+   The first form still means mandatory, no essential service.
+3. **A declaration that states `"mandatory":"maybe"`.** Before: refused as a
+   key ze does not know. After: refused for the word, naming the word and that
+   the key takes `yes` or `no`; `ze show plugin conformance run` fails its
+   `declaration-decodes` row with that reason, before the plugin is deployed.
+4. **A Go plugin whose registration states the service `firewall` and whose
+   runner states none.** Before: nothing to compare. After:
+   `./le plugin declarations check` fails, naming the package, the fact (the
+   essential service), that the registration states `firewall` and the runner
+   nothing, and the file and line.
+5. **Every plugin in the tree.** Before and after: not one line of a plugin
+   changes. After: the registry answers `yes` for each.
+
+### Alternatives set aside
+
+| Alternative | Why set aside |
+|-------------|---------------|
+| Every registration writes `yes` in so many words, and the check refuses one that states nothing | 119 registrations and their runners edited to state what the ruling calls the default, and a field every future plugin must remember. Put to Thomas as C-7, because his words can be read either way |
+| The default is a boolean "may start without me" | A boolean cannot tell "declared `yes`" from "declared nothing" on the wire or in a literal, and its two words would be `true` and `false` where the config section and the ruling say `yes` and `no`. One vocabulary for the operator's entry and the plugin's default |
+| The Stage 1 key is a plain string, and a Stage 1 check-table entry in the plugin server refuses an unknown word (child 1's first design) | Two of the four readers of a declaration never run that table, so query mode would accept a word the daemon refuses. `DecodeDeclaration` exists so "none of them can accept a declaration another refuses", and an unknown `failure-policy` word is already refused there |
+| The essential service is a boolean "warn about me" | Child 3's warning names the service the router may run without; a boolean gives the operator the plugin's name only. The ruling's "declares that it is warned about" is met by stating the service |
+| A closed list of service words in `rpc` | A central list of what the ruling says no list names; a third-party plugin of a service Ze does not know could not declare it |
+| The registry reads the default out of the Stage 1 declaration type, one declaration for both readers | A compiled-in plugin's `sdk.Registration` is built inside its runner, which the registry cannot evaluate without starting it. The two literals stay, and the gate holds them equal, as it does for `Commands` |
+| A runtime test over the linked registry in place of the syntactic one | It sees only the plugins of the flavor it was built in; the syntactic walk reads every build flavor at once |
+
+### Documents departed from
+
+none
+
+### Choices for Thomas
+
+| # | Choice | Options | Decision |
+|---|--------|---------|----------|
+| C-7 | How a plugin declares the default `yes`. Example: the `bgp` plugin's registration today says nothing about `mandatory`. Under (a) it stays as it is and is mandatory, and only a plugin that wants `no` writes a line. Under (b) the `bgp` registration, and each of the other 118, gains a line stating `yes`, its runner's declaration gains the same line, and `./le plugin declarations check` refuses a new plugin that forgot it | (a) recommended: saying nothing is declaring `yes`, by your words "by default all plugin register their name and the value is yes"; a test over the tree proves no plugin says `no`. (b) every plugin writes `yes` explicitly, by your words "a default value it declares in its own registration", and a plugin that states nothing is refused | |
+
+## Implementation Steps
+
+1. **Phase: Wiring (MANDATORY FIRST)** -- the two types with their text encoding, and the two keys on the Stage 1 declaration, reachable through `ze show plugin conformance run`.
+   - Tests: the `pkg/plugin/rpc` tests of the Unit Tests table, `mandatory-declaration-conformance`
+   - Verify: AC-21, the wire half of AC-22; A-3 and A-4 settled. Page: `docs/plugin-development/protocol.md`.
+2. **Phase: SDK and registry** -- the SDK's names; the two registration fields, the refusal of a malformed word and the two accessors.
+   - Tests: `TestSDKDeclarationWritesMandatoryAndEssentialService`, the `registry` tests
+   - Verify: AC-20, AC-22. Page: `docs/architecture/plugin/plugin-system.md`.
+3. **Phase: The gate** -- the comparison of the two facts and the reading of every literal's default.
+   - Tests: the `internal/le/plugin/declarations` tests, `TestEveryRegistrationDefaultsToMandatory` over the tree
+   - Verify: AC-15, AC-23, AC-24. Pages: `docs/architecture/api/commands.md`, `ai/doors/plugin-infra.md`.
+
+### Critical Review Checklist
+| Check | What to verify for this spec |
+|-------|------------------------------|
+| Completeness | Every AC-N has an implementation at file:line |
+| One vocabulary | The words `yes` and `no` are spelled once, in `pkg/plugin/rpc`, and the registry and the SDK name that definition |
+| One turn from nothing to `yes` | A single function answers the default of a declaration that states none, and no caller compares against the zero value itself |
+| Refuse by default | An unknown word, a malformed word and an unreadable literal are each refused or reported, never read as `yes`, `no` or "none" |
+| No central list | No file names a plugin or a service to give it a declaration |
+| Both transports | A fact a compiled-in plugin can state, an external program can state with the same word |
+| Not registered is not a value | Both accessors answer "not registered" apart from the default and the service |
+
+### Deliverables Checklist
+| Deliverable | Verification method |
+|-------------|---------------------|
+| The two keys are documented | `docs/plugin-development/protocol.md` lists `mandatory` and `essential-service` in the Stage 1 table |
+| No plugin of the tree states `no` | `TestEveryRegistrationDefaultsToMandatory`, run by the main thread |
+| The gate is green on the checkout | `./le plugin declarations check`, run by the main thread |
+| The functional test | `./le test functional plugin`, run by the main thread, for `mandatory-declaration-conformance` |
+
+### Security Review Checklist
+| Check | What to look for |
+|-------|-----------------|
+| Fail-open default | Any path on which a declaration that could not be read yields `no` |
+| Untrusted word | The essential-service word of an external program is bounded in form and length before anything prints it |
+| Self-scope | A declaration states facts about the plugin that sent it only; no key names another plugin |
+| Error text | A refusal quotes the word it refused as data, inside a fixed sentence |
+
+### Failure Routing
+| Failure | Route To |
+|---------|----------|
+| Compilation error | Fix in the phase that introduced it |
+| Test fails for the wrong reason | Fix the test assertion or setup |
+| Test fails on behavior mismatch | Re-read the source in Current Behavior. If misunderstood → RESEARCH |
+| A-4 breaks | `internal/core/ipc/yang` joins Subsystems changed, and `## Design documents` is derived again before the code is written |
+| 3 fix attempts failed | STOP. Report all 3 approaches. Ask the user |
+
+## Design Insights
+
+- The handoff that split this child out placed the refusal of an unknown `mandatory` word in the plugin server's Stage 1 check table. Reading `rpc.FailurePolicy` and `rpc.DecodeDeclaration` moved it to the type: the table is run by two of a declaration's four readers, the decoder by all four.
+
+## Owned journal rows
+
+| Class file | Date | Surface (short) |
+|------------|------|-----------------|
+| none | - | - |
+
+## Key Design Decisions
+
+| Decision | Alternatives Considered | Rationale |
+|----------|------------------------|-----------|
+| The default is a typed enum of `pkg/plugin/rpc` with a zero that means "declared nothing" | A boolean; a plain string | The convention of the package (`FailurePolicy`), one spelling of `yes` and `no`, and a refusal at the one decoder |
+| One type serves the registry field and the Stage 1 key | A registry type of its own | The registry already imports `rpc`; two types would be two spellings to keep equal |
+| The essential service is a free, well-formed word | A boolean; a closed list | The warning names the service; the ruling forbids a central list |
+| The accessors answer "not registered" apart from the value | Answer `yes` / none for an unknown name, as `ProgramsFIB` answers false | An unknown name read as `yes` is a default nobody declared; child 1 decides what an undeclared plugin gets (its AC-8), and it can only decide if it is told |
+| The tree test reads syntax | A test over the linked registry | Every build flavor in one run |
+
+## Known Limitations
+
+- The gate compares the two literals of a package; a plugin whose runner builds its declaration in a way the syntactic reader cannot follow is reported as unreadable and must be written as a literal or a parameterless function.
+- A service word is not checked against the services of the ruling: a plugin may declare a service Ze has no name for, and child 3 prints the word as declared.
+
+## Checklist
+
+### Pre-Spec Verification (before the design is presented)
+- [ ] Metadata table present, with a valid Status, Depends, Phase and Updated
+- [ ] `ai/INDEX.md` keyword table checked
+- [ ] Template format followed: tables rather than prose, `[ ]` never `[x]`
+- [ ] No code snippets
+- [ ] Subsystems changed names the directories of the feature code and no file
+- [ ] Current Behavior and Data Flow sections completed
+- [ ] AC-N rows carry testable assertions
+- [ ] Every assumption has a Basis and a validation method; every failure mode is a risk row
+
+### Goal Gates (MUST pass)
+- [ ] Design judged by `ze-design-judge`, then approved by Thomas (C-7)
+- [ ] AC-15 and AC-20 to AC-24 all demonstrated
+- [ ] Wiring Test table complete: every row a concrete test name, none deferred
+- [ ] The targeted tests pass, run in the main checkout by the main thread: `./le test unit pkg path ./pkg/plugin/rpc/`, `./le test unit pkg path ./pkg/plugin/sdk/`, `./le test unit pkg path ./internal/component/plugin/registry/`, `./le test unit pkg path ./internal/le/plugin/declarations/`, then `./le plugin declarations check` and `./le test functional plugin` for `mandatory-declaration-conformance`
+- [ ] Every A-N confirmed or broken, none `unvalidated`
+
+### TDD
+- [ ] Tests written
+- [ ] Tests FAIL (paste output)
+- [ ] Tests PASS (paste output)
+- [ ] Functional `.ci` tests for end-to-end behavior
+
+### Closure
+- [ ] Append `plan/templates/TEMPLATE-CLOSURE.md` and complete every section in it
+- [ ] `/ze-review` gate clean
+- [ ] **Commit A:** code + tests + docs + edited spec
+- [ ] **Commit B:** `remove` of this spec's path
