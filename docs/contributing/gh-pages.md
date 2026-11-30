@@ -423,6 +423,15 @@ the receipt. Index flags cannot hide a difference. Regular file modes 100644
 and 100755 are permitted because the receipt identifies served bytes, not the
 executable bit; symlinks and gitlinks are refused. Receipt changes are derived
 from raw baseline commit bytes, so index flags cannot omit a changed asset.
+Each git read of the artifact repository runs under its caller's context and
+a five-minute guard against a hung git (`publicationGitBound`), never a budget
+a loaded machine exceeds. A read its context stopped says how long git ran,
+that the artifact repository is not damaged, and to run the command again when
+the machine is less loaded (`publicationStopped`). The site build's reads of
+the main repository (`internal/le/repo/objects`) follow the same rule and
+answer `objects.ErrStopped`.
+<!-- source: internal/le/site/publication.go -- publicationGit, publicationStopped, publicationGitBound -->
+<!-- source: internal/le/repo/objects/objects.go -- ErrStopped -->
 <!-- source: internal/le/site/actions.go -- runCheck -->
 <!-- source: internal/le/site/publication_actions.go -- checkPublication, publicationCommit -->
 <!-- source: internal/le/site/publication_tree.go -- publicationCommittedFiles, publicationTreeEntries -->
@@ -467,8 +476,10 @@ daemon or an immutable OS and links the latter to the appliance guide. The
 duplicate secondary configuration paragraph is removed. Getting started follows
 the hero, then Choose how to try Ze, then Why Ze with its management walkthrough
 and testing evidence. The evidence section states
-RFC populations and counting history, scenario counts by primary protocol,
-the bounded list of 13 test images and the other test layers. These counts
+RFC populations and counting history in one full-width card, scenario counts
+by primary protocol in a second, which also holds the bounded list of 13 test
+images, and the other test layers, each over a graph of its count per day of
+the quarter ("Homepage evidence cards" below). These counts
 describe inventory, not current passing runs or individual assertions.
 The four trial choices use Run entries in `audience.json`, including success
 checks, an optional recommendation and an optional secondary link. The build-size
@@ -1192,27 +1203,81 @@ with Ze.". The section shows:
 
 The owner rulings that fix this presentation, and the test that pins each
 one, are in `website/AI.md`, "Owner rulings".
-<!-- source: internal/le/site/home_release.go -- homeReleaseProgress, renderReleaseProgress, renderReleaseCells, renderReleaseTrend, renderReleaseLog -->
+<!-- source: internal/le/site/home_release.go -- homeReleaseProgress -->
+<!-- source: internal/le/site/home_release_view.go -- publishReleaseProgress, releaseViewOf, releaseViewCells, releaseViewTrendOf, releaseViewLog, releaseMarkup -->
+
+The section holds no figure of its own. `releaseViewOf` computes every value it
+shows, once, into the `view` section of `data/release-history.json`: each count,
+percentage and date as the text the page prints, each cell's color, and each
+curve as its SVG path. `releaseMarkup` writes the section with a
+`data-ze-history` marker for each value, `publishReleaseProgress` publishes the
+file and fills the markers from the file it has just written, and `site.js`
+fills them again from the file at load. A page therefore shows the file's
+values, and keeps the last build's when the file cannot be read. The markers
+are those of the size history, extended (`docs/architecture/site-facts.md`,
+"One published copy of each value"):
+
+| Marker | What the build and `site.js` do with it |
+|--------|------------------------------------------|
+| `data-ze-history-file="<artifact path>"` on the section | Names the file whose `view` the markers inside read |
+| `<span data-ze-history="<subject>:<field>"></span>` | The value is the element's text |
+| `data-ze-history-<attribute>="<subject>:<field>" <attribute>=""` | The value is that attribute: a path's `d`, a cell's `style` and `title`, the curve's `aria-label` |
+| `data-ze-history-list="<subject>"` | One row per entry of the list. The element's first child is a `<template>` holding one row whose markers name it `<subject>.#`; the build writes the rows after it, and `site.js` replaces them with one clone of the template per entry of the file's list, in the file's order |
+
+A subject is a dotted path into the view: `countdown`, `trend`, `cells.3`,
+`log.0.specs.2`, `after.0`. The cells, the days of the trend and the closed-spec
+list are lists, so the browser shows the cells in the file's order and the log
+at the file's length. A cell reads its percentage and unit, or "Post-release",
+from three values of which the unused ones are empty, and an empty `delayed`
+hides its mark, so one row template serves every cell. The strip of each day
+of the trend is an element over the curve whose `title` names the day's
+figures. What the view does not decide is structure: whether the closed-spec
+list exists at all (nothing closed yet) is the build's, and so are the name
+and note of a component after the release, which
+`website/data/release-components.json` declares.
+<!-- source: internal/le/site/home_release_view.go -- releaseView, releaseViewCell, releaseCellMarkup, releaseLogMarkup -->
+<!-- source: internal/le/site/historyview.go -- historyFill, historyView, readHistoryView, historyAttributeHTML, historyListHTML, historyFileHTML -->
+<!-- source: website/assets/js/site.js -- fillHistoryViews, expandHistoryList, placeHistoryValues -->
 
 `website/data/release-components.json` declares the components. It is the
-only place a component is named; the counts come from the specs.
+only place a component is named; the counts come from the specs. Its one
+reader is the leaf package `internal/le/site/components`, which the site build
+and the commit gate both call, and which refuses an unknown key, an id held
+twice, a spec listed twice and a `closed-before-rows` entry naming no release
+component.
 
 | Field | What it declares |
 |-------|------------------|
 | `quarter` | The day, written `YYYY-MM-DD`, from which progress is measured. The specs open on the day before it are the start. When the history holds no day before it, the build stops and names this field |
-| `release` | The components of the first release. Each has an `id`, a `short` name for its cell, a `title` for the cell's tooltip, and `specs`: the name of every spec of the component (its file name without `spec-` and `.md`), closed specs included |
+| `release` | The components of the first release. Each has an `id`, a `short` name for its cell, a `title` for the cell's tooltip, and `specs`: the specs filed after the first release that declare the component here rather than by a Subsystem row (each name is the file name without `spec-` and `.md`) |
 | `after` | The components after the first release, each with a `note` that its strip shows. VPP is there, with the note "works, but is not supported in the first release". Their specs are counted in the strip, never in the headline |
-<!-- source: internal/le/site/home_release.go -- releaseComponents, releaseComponent -->
+| `closed-before-rows` | Each release spec the quarter closed before specs carried a Subsystem row, with its component. It only shrinks |
+<!-- source: internal/le/site/components/components.go -- Catalog, Component, Parse -->
 
-A new release spec must be listed under its component. A spec under
-`plan/release/` that no component lists shows in an extra cell, "Not yet
-assigned". A closed spec stays in its list, so its component keeps the closed
-count. A cell counts as closed only the specs the quarter's history saw close
-for the component. A listed name that matches no spec at `HEAD` and that the
-history never closed, misspelled or closed before the quarter began, counts
-for nothing. Every status a spec may declare has a stage, and a spec with any
+Each spec declares its component once (`components.Declared`). A spec under
+`plan/release/` names it in its `Subsystem` header row, which must name one
+release component. A spec filed after the first release names it in that row
+when it has one, as a release spec moved out keeps its row, or else by its
+name in one `specs` list; one that does neither counts nowhere. A spec both
+carrying a row and listed is refused. The build stops, naming the spec and
+the fix, on a release spec with no row, an empty, unknown or after-release
+id, and a spec declared twice; `./le commit create` refuses the same commit
+first (`specSubsystemRefusal`, `docs/contributing/committing.md`). A cell
+counts as closed only the specs the quarter's history saw close for the
+component. Every status a spec may declare has a stage, and a spec with any
 other status stops the build by name.
 <!-- source: internal/le/site/home_release.go -- homeReleaseProgress, releaseStageOf -->
+<!-- source: internal/le/site/components/components.go -- Declared -->
+
+A closed spec counts for the component the `Subsystem` row of its last text
+names: the blob the day before its closure held, or, for a spec written and
+closed within one day, the last text that day wrote. A spec closed with no
+row counts for its `closed-before-rows` entry. The build stops on a closed
+spec declared by both or by neither, and on a `closed-before-rows` name the
+quarter's history never closes, misspelled or closed in an earlier quarter;
+when `quarter` moves forward, the names closed before it are deleted.
+<!-- source: internal/le/site/home_release_history.go -- releaseClosureComponents -->
+<!-- source: internal/le/site/components/components.go -- Closed -->
 
 The history is derived from git at every build, and nobody records it by hand.
 `collectReleaseHistory` walks the first-parent history from `HEAD` and reads
@@ -1229,23 +1294,74 @@ whole quarter in one `git log` (`objects.FirstParentChanges`). A spec a day
 wrote at a release path counts as added and closed that day when the
 previous day's release did not hold it and the day's plan tree holds it
 nowhere. One the day's tree still holds elsewhere in the plan moved, and is
-neither. A closed spec counts for the component that lists it.
+neither.
 <!-- source: internal/le/site/home_release_history.go -- collectReleaseHistory, releaseSpecsWritten, readReleaseTree, releaseSpecPath -->
 
 The build writes that history into the artifact as `data/release-history.json`:
 for each day, the release specs open and the specs closed and added since the
 quarter began; every closed spec with its day and component, newest day first
 and by name within a day; the counts at the start, added and moved out; and
-for each component, its closed specs counted up to each day. The file is not
+for each component, its closed specs counted up to each day; and `view`, every
+value the section shows, described above. The file is not
 committed, so no command updates it. Uncommitted edits to `plan/` do not reach
+it. `namedArtifacts` lists it, so `./le site check` refuses an artifact without
 it.
 <!-- source: internal/le/site/home_release.go -- releaseHistory, releaseHistoryArtifact -->
 
-## Homepage scenario history
+## Homepage scenario card
 
-The homepage scenario card is to graph each area's scenarios over the same
-quarter. Its history and its area descriptions exist; the build does not
-write or read them yet, because the card's figure markers wait on a decision.
+The homepage section "Where the N scenarios are defined." is a card like the
+countdown, and one container: the section itself is the card, and nothing
+inside it draws a second box. `homeTemplate` writes its eyebrow ("The
+scenarios behind the figure"), its heading and the lab link;
+`homeInteropScenarios` renders the rest into the `{interop_scenarios}` slot
+and publishes `data/interop-history.json`. The card states no second eyebrow
+or heading above its total. It shows:
+
+- the scenario total in the countdown's large gradient figure, and three
+  tiles: the lab suites, the areas holding at least one scenario, and the
+  scenarios added since the quarter began.
+- what the removed "Interoperability scenarios" card alone held: the listed
+  test images (`interopTestImages`) with their count (`interop.target_display`),
+  the sentence that they are reused across scenarios and that other labs use
+  more, the caveat that the counts describe the inventory and not passing runs
+  or assertions, and the link to the Docker scenarios and peer checks.
+- the caption of the table it replaced, a sentence saying which days the
+  graphs cover, a legend of the families, and the three column names.
+- one row per area in two columns, most scenarios first and then by label.
+  On the left a short box holds the area's name and its count, lying over a
+  graph of its number of scenarios on each day of the quarter, on the area's
+  own scale from zero; the text is part transparent, so the line shows under
+  it. A box takes the color of its area's family, the same for every area of
+  the family: its edge, its gradient and its graph. A scenario count has no
+  target, so the card never uses the countdown's far-to-near completion scale,
+  and no color on it says done. On the right is what the area's cases cover,
+  always visible. The area of unreviewed cases has a row only while it holds a
+  scenario.
+- the "All scenarios" line with the total and the rule that a scenario counts
+  toward one category only.
+
+Each value has one home. The total, the suite count and each area's count are
+values of `data/site-facts.json` and keep their `data-ze-stat` markers, so the
+rows are ordered from the snapshot at build time. What the quarter's history
+adds is computed by `interopViewOf` into the `view` section of
+`data/interop-history.json` and placed through the countdown's
+`data-ze-history` markers: `card` (`area-count`, `added`, `quarter-day`,
+`span`) and `areas.<id>` (the graph's `area` and `line` paths, and no color). A
+day whose areas are unknown breaks the graph; it is never drawn at zero. When
+the committed facts describe no day of the quarter, the graphs run to the last
+day and `span` says the counts were recorded on a day the graphs do not show:
+the card ends visibly, and the build does not stop.
+
+The styles sit beside the countdown's in `website/assets/css/30-components.css`
+and reuse its card and tiles, never its completion scale. The large total
+restates the countdown's gradient under the evidence section's id, because
+that section colors every paragraph. A family's color is the `--f` of its
+`.scenario-family-<id>` rule; a family the areas file gains needs that rule,
+and `TestScenarioFamiliesShowAsALegend` goes red without it. The owner rulings
+that fix this presentation are in `website/AI.md`, "Owner rulings".
+<!-- source: internal/le/site/home_interop.go -- homeInteropScenarios, interopSnapshotCounts, interopRows, interopViewOf, interopSparkline, countSparkline, interopMarkup, interopTestImages, interopHistoryArtifact -->
+<!-- source: website/assets/css/30-components.css -- .site-home .scenario-card, .site-home .scenario-area, .site-home .scenario-box -->
 
 `collectInteropHistory` reads the same days as the countdown, from the day
 before `quarter` in `website/data/release-components.json`, and refuses a
@@ -1263,18 +1379,79 @@ present on the last day and absent on the day before the quarter, not the net
 change, because scenarios were deleted during the quarter.
 <!-- source: internal/le/site/home_interop_history.go -- collectInteropHistory, quarterDays, readInteropTree, interopGapReason, interopDifference -->
 
-`data/interop-history.json` is to hold `quarter`, `through` (the end day, or
+`data/interop-history.json` holds `quarter`, `through` (the end day, or
 null), `unmatched` (the reason, when there is no end day), `start` (the
 scenarios of the day before the quarter), `days`, `totals`, `areas` (one
 series per area, in step with `days`), `added`, `removed` (scenario
-directories) and `gaps` (each day without area counts, and why).
-`encodeInteropHistory` writes those bytes.
+directories), `gaps` (each day without area counts, and why) and `view`, what
+the card shows of them. `encodeInteropHistory` writes those bytes, and
+`namedArtifacts` lists the file.
 <!-- source: internal/le/site/home_interop_history.go -- interopHistory, encodeInteropHistory -->
+
+## Homepage evidence cards
+
+The evidence section ("Tests that catch bugs") holds, after its role strip,
+three kinds of card on one surface: the RFC card, the scenario card above and
+the three test layer cards. Each takes the countdown card's background, one
+border and one radius, and none holds a boxed panel. The owner rulings that
+fix this are in `website/AI.md`, "Owner rulings".
+
+The RFC card, "Mandatory RFC requirements proven", is an article of
+`homeTemplate`: its two percentages in the countdown's large gradient figure,
+side by side, each over the sentence that says what it counts; the count of
+RFCs implemented and of unreviewed requirement lists as tiles (`site.js`
+hides the second tile when its value is 0); the "Our testing goal" and
+"Counting history" folds; and the two links. Under each sentence is a slot,
+`{rfc_graph_all}` and `{rfc_graph_built}`, for a graph of that percentage per
+day. `homeRFCShareGraphs` fills both from the view of `data/rfc/history.json`
+when the artifact holds that file and its view holds a `home` subject:
+`home.all` and `home.built`, each an `area` and a `line` path on a 100 by 30
+canvas, as `countSparkline` writes them. No build publishes that file yet, so
+the slots are empty and the card shows no graph and no frame. A percentage
+whose `line` is published empty (a history with nothing to draw yet) shows no
+frame either, so the writer publishes empty `area` and `line` paths for a
+subject until its history holds two adjacent counted days: `countSparkline`
+itself writes a zero-width path for a run of one day. A view that
+holds `home` and lacks one of the four paths stops the build.
+<!-- source: internal/le/site/home_rfc.go -- homeRFCShareGraphs, rfcShareGraph, rfcShareGraphMarkup, rfcHistoryArtifact -->
+<!-- source: internal/le/site/homebody.go -- homeTemplate -->
+
+The test layer cards (Go tests, End-to-end tests, Fuzz targets) are rendered
+by `homeTestLayers` into the `{test_layers}` slot. Each shows its published
+count (`tests.unit_display`, `tests.e2e_display`, `tests.fuzz_display`, in its
+`data-ze-stat` marker) lying over a graph of that count on each day since the
+quarter began, then the signed change since the day before the quarter. A
+test count has no target, so a card takes no completion color. A graph runs
+from its layer's lowest day to its highest, because a count in the thousands
+drawn from zero is a flat line; the sentence under the cards says so, and says
+that the figure counts the tree the site was built from while the graph
+counts each day's last commit.
+
+`collectTestHistory` reads the days the countdown reads (`quarterDays`), from
+the day before `quarter` in `website/data/release-components.json`. It lists
+each day's tree once and selects files with `testhealth.InventoryFileOf`, then
+reads each distinct Go test blob of the quarter once through one `git
+cat-file --batch` and counts it with `testhealth.GoTestDeclarations`. Those
+two functions are the rule the test-health inventory counts git's index with
+(`collectInventory`, the producer of the published counts), so a day and the
+published figure cannot follow two rules. On 2026-11-30 the quarter held 61
+days and 23,231 distinct Go test blobs (269 MB): about 5 seconds to list the
+trees and 2 seconds to read and count the blobs, about 0.1 second per day.
+
+`data/test-history.json` holds `quarter`, `start` (each layer's count on the
+day before the quarter), `days`, `layers` (one series per layer, `unit`,
+`e2e` and `fuzz`, in step with `days`) and `view`: `card` (`quarter-day`,
+`span`) and `layers.<id>` (the graph's `area` and `line` paths and `change`).
+`namedArtifacts` lists the file.
+<!-- source: internal/le/site/home_testlayers.go -- homeTestLayers, collectTestHistory, readTestTree, testViewOf, testLayersMarkup, testHistory, testHistoryArtifact -->
+<!-- source: internal/le/test/health/inventory.go -- InventoryFileOf, GoTestDeclarations -->
+<!-- source: website/assets/css/30-components.css -- #proof.index4-evidence .index4-test-trend, .site-home .rfc-top, .site-home .rfc-share-trend -->
 
 `website/data/interop-areas.json` describes each area of the partition: the
 `families` the card colors alike, each an `id` and a `label`, and the
 `areas`, each an `id` (a key of the partition), a `label`, a `family` and
-`covers`, the sentence of the homepage table's "What the cases cover" column.
+`covers`, the sentence the card shows beside the area's box, word for word
+the "What the cases cover" column of the table the card replaced.
 `other` names no family. `readInteropAreas` refuses a key of the partition
 with no entry, an entry naming a key the partition does not have, and a family
 the file does not declare.

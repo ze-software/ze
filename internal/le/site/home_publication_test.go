@@ -83,26 +83,24 @@ func TestHomepageRunChoicesKeepFiveRows(t *testing.T) {
 }
 
 // TestHomepageOtherProtocolsStayVisible exercises the snapshot boundary with
-// an unknown protocol bucket: nonzero inventory reaches readers with its marker.
+// an unknown protocol bucket: nonzero inventory reaches readers with its
+// marker, as a row of the scenario card, and an empty or absent bucket has no
+// row.
 func TestHomepageOtherProtocolsStayVisible(t *testing.T) {
 	for _, scenario := range []struct {
-		facts   string
+		other   string
 		visible bool
 	}{
-		{`{"interop":{"protocols":{"other":4}}}`, true},
-		{`{"interop":{"protocols":{"other":0}}}`, false},
-		{`{"interop":{"protocols":{}}}`, false},
+		{"4", true},
+		{"0", false},
+		{"", false},
 	} {
-		snapshot, err := parseSiteFactSnapshot([]byte(scenario.facts))
-		if err != nil {
-			t.Fatal(err)
+		card := interopCardFixture(t, scenario.other)
+		if got := strings.Contains(card, markedFact("interop.protocols.other", "4")); got != scenario.visible {
+			t.Errorf("Other protocols row visible = %t for an other bucket of %q, want %t", got, scenario.other, scenario.visible)
 		}
-		row, err := homeInteropOtherRow(snapshot)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if got := strings.Contains(row, markedFact("interop.protocols.other", "4")); got != scenario.visible {
-			t.Errorf("Other protocols row = %q for %s", row, scenario.facts)
+		if got := strings.Contains(card, "Other protocols"); got != scenario.visible {
+			t.Errorf("Other protocols label visible = %t for an other bucket of %q, want %t", got, scenario.other, scenario.visible)
 		}
 	}
 }

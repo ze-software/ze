@@ -1213,41 +1213,34 @@ body:has(.site-home) .footer-bottom { border-top: 0; }
 #proof.index4-evidence .index4-role-path p { margin: 0; max-width: 65ch; font-size: 0.87rem; }
 #proof.index4-evidence .index4-role-actions { display: flex; flex-direction: column; align-items: flex-start; gap: 0.65rem; font-size: 0.79rem; }
 #proof.index4-evidence .index4-role-actions .button { font-size: 0.82rem; }
-#proof.index4-evidence .index4-evidence-top { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: clamp(1.5rem,3vw,2rem); }
-#proof.index4-evidence .index4-metric-panel { display: flex; flex-direction: column; padding: clamp(1.25rem,2.5vw,1.8rem); border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--bg-soft); }
-#proof.index4-evidence .index4-metric-panel h3 { margin: 0.8rem 0 0; font-size: 1.25rem; line-height: 1.4; }
-#proof.index4-evidence .index4-metric-panel > p { margin: 0.7rem 0 0; font-size: 0.9rem; }
-#proof.index4-evidence .index4-metric-panel .index4-big-figure { margin: 0.7rem 0 0.1rem; color: var(--text); font-family: var(--font-display); font-size: clamp(2.8rem,5.4vw,4.2rem); font-weight: 600; letter-spacing: -0.05em; line-height: 1.15; }
 #proof.index4-evidence .index4-percent { margin-left: 0.08em; font-size: 0.6em; }
-#proof.index4-evidence .index4-small-figures { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 1rem; margin: 1.15rem 0 0.2rem; padding-top: 1rem; border-top: 1px solid var(--line); }
-#proof.index4-evidence .index4-small-figures b { display: block; color: var(--text); font-family: var(--font-display); font-size: 1.65rem; font-weight: 600; line-height: 1.2; }
-#proof.index4-evidence .index4-small-figures div > span { display: block; margin-top: 0.3rem; max-width: 23ch; color: var(--muted); font-size: 0.77rem; line-height: 1.5; }
-#proof.index4-evidence .index4-metric-panel .index4-panel-note { font-size: 0.79rem; }
-#proof.index4-evidence .index4-metric-panel .index4-image-scope { margin-top: 0.85rem; padding: 0.8rem 0.9rem; border: 1px solid var(--line); border-radius: 0.45rem; background: var(--bg-soft); font-size: 0.85rem; }
-#proof.index4-evidence .index4-image-list { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-top: 0.8rem; }
-#proof.index4-evidence .index4-image-list > span { padding: 0.25rem 0.45rem; border-radius: 0.25rem; background: var(--bg-soft); color: var(--text); font-size: 0.78rem; line-height: 1.4; }
+#proof.index4-evidence .index4-panel-note { font-size: 0.79rem; }
+#proof.index4-evidence .index4-image-list { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-top: 0.6rem; }
+#proof.index4-evidence .index4-image-list > span { padding: 0.25rem 0.45rem; border-radius: 0.25rem; background: var(--release-tile); color: var(--text); font-size: 0.78rem; line-height: 1.4; }
 #proof.index4-evidence .index4-method { margin-top: 0.8rem; font-size: 0.77rem; line-height: 1.6; }
 #proof.index4-evidence .index4-method summary { color: var(--blue); cursor: pointer; }
 #proof.index4-evidence .index4-method p { margin: 0.6rem 0 0; }
-#proof.index4-evidence .index4-evidence-link { margin-top: auto; padding-top: 1.05rem; font-size: 0.84rem; font-weight: 700; }
-#proof.index4-evidence .index4-scenario-panel { margin-top: 1.5rem; padding: clamp(1.2rem,2.5vw,1.7rem); border: 1px solid var(--line); border-radius: 0.7rem; background: var(--panel); }
+#proof.index4-evidence .index4-evidence-link { font-size: 0.84rem; font-weight: 700; }
+/* The evidence cards are one set with the countdown: the RFC card, the
+   scenario card and the three test layer cards share one surface (the
+   countdown card's background, one border, one radius), and none holds a
+   boxed panel inside it. */
+#proof.index4-evidence .index4-rfc-panel, #proof.index4-evidence .index4-scenario-panel { padding: clamp(1.2rem,2.5vw,2rem); border: 1px solid var(--line); border-radius: 1.5rem; background: var(--release-card); }
+#proof.index4-evidence .index4-scenario-panel { margin-top: 1.5rem; }
 #proof.index4-evidence .index4-scenario-heading { display: flex; justify-content: space-between; align-items: end; flex-wrap: wrap; gap: 1rem 2rem; }
 #proof.index4-evidence .index4-scenario-heading h3 { margin: 0; font-size: 1.25rem; line-height: 1.4; }
 #proof.index4-evidence .index4-scenario-heading > a { font-size: 0.83rem; }
-#proof.index4-evidence .index4-scenario-table { width: 100%; margin-top: 1.2rem; border-collapse: collapse; color: var(--muted); font-size: 0.88rem; line-height: 1.6; }
-#proof.index4-evidence .index4-scenario-table caption { padding-bottom: 0.65rem; color: var(--muted); font-size: 0.77rem; text-align: left; }
-#proof.index4-evidence .index4-scenario-table :where(th,td) { padding: 0.8rem 0.75rem; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
-#proof.index4-evidence .index4-scenario-table th:first-child { width: 27%; padding-left: 0; color: var(--text); font-weight: 600; }
-#proof.index4-evidence .index4-scenario-table :is(th,td):nth-child(2) { width: 10%; text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
-#proof.index4-evidence .index4-scenario-table :is(th,td):last-child { padding-right: 0; }
-#proof.index4-evidence .index4-scenario-table thead th { color: var(--muted); font-size: 0.72rem; font-weight: 700; }
-#proof.index4-evidence .index4-scenario-table tfoot :is(th,td) { border-bottom: 0; color: var(--text); }
-#proof.index4-evidence .index4-scenario-table tfoot td:nth-child(2) { font-weight: 800; }
 #proof.index4-evidence .index4-test-grid { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 1.1rem; margin-top: 1.5rem; }
-#proof.index4-evidence .index4-test-grid article { display: flex; flex-direction: column; padding: 1.35rem; border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--bg-soft); }
+#proof.index4-evidence .index4-test-grid article { display: flex; flex-direction: column; padding: clamp(1.1rem,2vw,1.5rem); border: 1px solid var(--line); border-radius: 1.5rem; background: var(--release-card); }
 #proof.index4-evidence .index4-test-grid h3 { margin: 0.75rem 0 0; font-size: 1.1rem; }
 #proof.index4-evidence .index4-test-grid p { margin: 0.6rem 0 0; font-size: 0.84rem; }
-#proof.index4-evidence .index4-test-grid .index4-test-figure { color: var(--text); font-family: var(--font-display); font-size: 2rem; font-weight: 600; letter-spacing: -0.035em; line-height: 1.25; }
+/* A test layer card shows its count over a graph of that count per day of the
+   quarter, like a scenario box. A test count has no target, so the graph takes
+   the site's accent and never a color of the countdown's completion scale. */
+#proof.index4-evidence .index4-test-trend { position: relative; display: flex; align-items: center; min-height: 3.6rem; margin-top: 0.75rem; padding: 0.4rem 0.8rem; border-radius: 0.9rem; background: var(--release-tile); overflow: hidden; --f: var(--blue); }
+#proof.index4-evidence .index4-test-grid .index4-test-figure { position: relative; margin: 0; color: color-mix(in srgb, var(--text) 78%, transparent); font-family: var(--font-display); font-size: 2rem; font-weight: 600; letter-spacing: -0.035em; line-height: 1.25; }
+#proof.index4-evidence .index4-test-grid .index4-test-change { margin: 0.45rem 0 0; font-size: 0.78rem; }
+#proof.index4-evidence .index4-test-grid .index4-test-span { grid-column: 1 / -1; margin: 0; font-size: 0.78rem; }
 #proof.index4-evidence .index4-test-grid a { margin-top: auto; padding-top: 1rem; font-size: 0.8rem; }
 #proof.index4-evidence .index4-development-note { margin: 1.2rem 0 0; font-size: 0.78rem; }
 #proof.index4-evidence > .interop-strip { padding-top: 1.3rem; border-top: 1px solid var(--line); }
@@ -1259,28 +1252,12 @@ body:has(.site-home) .footer-bottom { border-top: 0; }
 @media (max-width: 820px) {
     #proof.index4-evidence .index4-evidence-heading, #proof.index4-evidence .index4-role-path { grid-template-columns: 1fr; }
     #proof.index4-evidence .index4-role-actions { flex-direction: row; flex-wrap: wrap; align-items: center; }
-    #proof.index4-evidence .index4-evidence-top { grid-template-columns: 1fr; }
+    .site-home .rfc-top, .site-home .rfc-methods { grid-template-columns: 1fr; }
     #proof.index4-evidence .index4-test-grid { grid-template-columns: 1fr; }
 }
 @media (max-width: 600px) {
     .index4-review-notice { font-size: 0.71rem; }
     #proof.index4-evidence .index4-role-path { padding: 1.1rem; }
-    #proof.index4-evidence .index4-scenario-table { font-size: 0.85rem; }
-    #proof.index4-evidence .index4-scenario-table :where(th,td) { padding: 0.7rem 0.35rem; overflow-wrap: anywhere; }
-    #proof.index4-evidence .index4-scenario-table th:first-child { width: 30%; }
-    #proof.index4-evidence .index4-scenario-table :is(th,td):nth-child(2) { width: 15%; }
-    #proof.index4-evidence .index4-small-figures { gap: 0.75rem; }
-    /* Keep table roles and row headings while giving each description its own line. */
-    #proof.index4-evidence .index4-scenario-table { display: block; }
-    #proof.index4-evidence .index4-scenario-table caption { display: block; }
-    #proof.index4-evidence .index4-scenario-table thead { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; }
-    #proof.index4-evidence .index4-scenario-table :is(tbody,tfoot) { display: block; }
-    #proof.index4-evidence .index4-scenario-table :is(tbody,tfoot) tr { display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 0.3rem 0.8rem; padding: 0.9rem 0; border-bottom: 1px solid var(--line); }
-    #proof.index4-evidence .index4-scenario-table :is(tbody,tfoot) :is(th,td) { padding: 0; border: 0; }
-    #proof.index4-evidence .index4-scenario-table :is(tbody,tfoot) th:first-child { grid-column: 1; width: auto; }
-    #proof.index4-evidence .index4-scenario-table :is(tbody,tfoot) td:nth-child(2) { grid-column: 2; width: auto; font-weight: 700; }
-    #proof.index4-evidence .index4-scenario-table :is(tbody,tfoot) td:last-child { grid-column: 1 / -1; margin-top: 0.15rem; white-space: normal; }
-    #proof.index4-evidence .index4-scenario-table tfoot tr { border-bottom: 0; }
 }
 
 /* The looking glass replay (assets/js/lg-replay.js, the lg-replay block of
@@ -1377,13 +1354,13 @@ body:has(.site-home) .footer-bottom { border-top: 0; }
    takes the violet, pink and orange of the countdown; the three stage hues
    pass the palette validator on both theme surfaces, and outlined is the
    neutral of work not started. */
-:root, :root[data-theme="dark"] { --release-far: #e0843a; --release-pink: #e0559a; --release-violet: #8b6cff; --release-blue: #4a9ae8; --release-near: #3fcf8e; --release-a: #8b6cff; --release-b: #e0559a; --release-c: #e0843a; --release-zero: #3fcf8e; --release-ready: #8b6cff; --release-designed: #e0559a; --release-outlined: #3b3f63; --release-blocked: #e0843a; --release-card: #12121f; --release-tile: #181a2b; }
-:root[data-theme="light"] { --release-far: #a35a12; --release-pink: #b02f74; --release-violet: #5b3fd6; --release-blue: #0963ae; --release-near: #137a50; --release-a: #5b3fd6; --release-b: #b02f74; --release-c: #a35a12; --release-zero: #137a50; --release-ready: #5b3fd6; --release-designed: #b02f74; --release-outlined: #cfd0e6; --release-blocked: #a35a12; --release-card: #ffffff; --release-tile: #f4f3fb; }
+:root, :root[data-theme="dark"] { --release-far: #e0843a; --release-pink: #e0559a; --release-violet: #8b6cff; --release-blue: #4a9ae8; --release-near: #3fcf8e; --release-a: #8b6cff; --release-b: #e0559a; --release-c: #e0843a; --release-zero: #3fcf8e; --release-ready: #8b6cff; --release-designed: #e0559a; --release-outlined: #3b3f63; --release-blocked: #e0843a; --release-card: #12121f; --release-tile: #181a2b; --release-figure-1: #e0559a; --release-figure-2: #a862d6; --release-figure-3: #8b6cff; --release-figure-4: #6f83f2; --release-family-routing: #8b6cff; --release-family-access: #e0559a; --release-family-security: #e0843a; --release-family-services: #4a9ae8; --release-family-multi-node: #3fcf8e; }
+:root[data-theme="light"] { --release-far: #a35a12; --release-pink: #b02f74; --release-violet: #5b3fd6; --release-blue: #0963ae; --release-near: #137a50; --release-a: #5b3fd6; --release-b: #b02f74; --release-c: #a35a12; --release-zero: #137a50; --release-ready: #5b3fd6; --release-designed: #b02f74; --release-outlined: #cfd0e6; --release-blocked: #a35a12; --release-card: #ffffff; --release-tile: #f4f3fb; --release-figure-1: #6b21a8; --release-figure-2: #5b21b6; --release-figure-3: #3730a3; --release-figure-4: #1e40af; --release-family-routing: #6d28d9; --release-family-access: #be185d; --release-family-security: #b45309; --release-family-services: #0369a1; --release-family-multi-node: #0f766e; }
 .site-home .release-title { margin: 0 0 1.25rem; }
 .site-home .release-card { padding: clamp(1.25rem, 3vw, 2.5rem); border: 1px solid var(--line); border-radius: 1.75rem; background: var(--release-card); box-shadow: 0 2rem 4rem -2.5rem color-mix(in srgb, var(--release-a) 45%, transparent); }
 .site-home .release-card-top { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 1.5rem 2rem; }
 .site-home .release-eyebrow { margin: 0; font-size: 0.8rem; font-weight: 700; letter-spacing: 0.14em; text-transform: uppercase; color: var(--dim); }
-.site-home .release-big { margin: 0.25rem 0 0; font-family: var(--font-display); font-size: clamp(5rem, 14vw, 10rem); font-weight: 800; line-height: 0.92; letter-spacing: -0.03em; background: linear-gradient(90deg, var(--release-pink), var(--release-violet) 45%, var(--release-blue) 75%, var(--release-near)); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.site-home .release-big { margin: 0.25rem 0 0; font-family: var(--font-display); font-size: clamp(5rem, 14vw, 10rem); font-weight: 800; line-height: 0.92; letter-spacing: -0.03em; width: fit-content; background: linear-gradient(90deg, var(--release-figure-1), var(--release-figure-2) 45%, var(--release-figure-3) 75%, var(--release-figure-4)); -webkit-background-clip: text; background-clip: text; color: transparent; }
 .site-home .release-last { margin: 0.9rem 0 0; color: var(--dim); }
 .site-home .release-stats { display: grid; grid-template-columns: repeat(4, minmax(7.5rem, 1fr)); gap: 0.75rem; margin: 0; }
 .site-home .release-stats div { padding: 1rem 1.1rem; border-radius: 1.1rem; background: var(--release-tile); }
@@ -1401,10 +1378,12 @@ body:has(.site-home) .footer-bottom { border-top: 0; }
 .site-home .release-stop-near { stop-color: var(--release-near); }
 .site-home .release-trend-grid { stroke: var(--line); stroke-width: 1; vector-effect: non-scaling-stroke; }
 .site-home .release-trend-axis { display: flex; justify-content: space-between; margin-top: 0.3rem; font-size: 0.75rem; color: var(--dim); }
-.site-home .release-trend p { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; }
 .site-home .release-trend p strong { color: var(--text); }
-.site-home .release-trend-hit { fill: transparent; }
-.site-home .release-trend-hit:hover { fill: var(--line); opacity: 0.5; }
+.site-home .release-trend-plot { position: relative; }
+.site-home .release-trend-hits { position: absolute; inset: 0; display: flex; }
+.site-home .release-trend-hits span { flex: 2 1 0; }
+.site-home .release-trend-hits span:first-of-type, .site-home .release-trend-hits span:last-of-type { flex-grow: 1; }
+.site-home .release-trend-hits span:hover { background: var(--line); opacity: 0.5; }
 .site-home .release-rank { font-family: var(--font-display); font-size: 1.4rem; font-weight: 800; background: linear-gradient(90deg, var(--release-a), var(--release-b)); -webkit-background-clip: text; background-clip: text; color: transparent; }
 .site-home .release-after { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1rem; margin-top: 1rem; padding: 0.9rem 1.25rem; border: 1px dashed var(--line-strong); border-radius: 1.1rem; color: var(--dim); text-decoration: none; }
 .site-home .release-after * { text-decoration: none; }
@@ -1421,14 +1400,15 @@ body:has(.site-home) .footer-bottom { border-top: 0; }
 .site-home .release-cell-line { fill: none; stroke: var(--c); stroke-width: 2; vector-effect: non-scaling-stroke; }
 .site-home .release-cell-area { fill: var(--c); opacity: 0.18; }
 .site-home .release-cell-left { font-size: 0.75rem; color: var(--dim); }
-.site-home .release-cell-post { font-size: 1.35rem; color: var(--dim); }
+.site-home .release-cell-pct:has(> span:first-child:empty) { font-size: 1.35rem; color: var(--dim); }
+.site-home .release-cell-delayed:has(> span:empty) { display: none; }
 .site-home .release-cell-delayed { align-self: flex-start; margin-top: 0.3rem; padding: 0.05rem 0.5rem; border: 1px dashed var(--line-strong); border-radius: 999px; font-size: 0.7rem; color: var(--dim); }
 .site-home .release-more { margin: 0.9rem 0 0; font-size: 0.9rem; }
 .site-home .release-more a { text-decoration: none; }
 .site-home .release-last-open { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 0.6rem; padding: 0; border: 0; background: none; color: var(--text); font: inherit; cursor: pointer; text-align: left; }
 .site-home .release-last-open strong { border-bottom: 2px solid var(--release-pink); }
-.site-home .release-last-open span { color: var(--release-blue); font-size: 0.9rem; }
-.site-home .release-last-open:hover span, .site-home .release-last-open:focus-visible span { color: var(--release-near); }
+.site-home .release-last-open > span { color: var(--release-blue); font-size: 0.9rem; }
+.site-home .release-last-open:hover > span, .site-home .release-last-open:focus-visible > span { color: var(--release-near); }
 .release-log { width: min(40rem, 92vw); max-height: min(75vh, 44rem); padding: 0; border: 1px solid var(--line-strong); border-radius: 1.25rem; background: var(--release-card); color: var(--text); box-shadow: 0 2rem 5rem -1rem rgba(0, 0, 0, 0.6); overflow: hidden; }
 .release-log:popover-open { display: flex; flex-direction: column; }
 .release-log::backdrop { background: rgba(4, 8, 16, 0.55); backdrop-filter: blur(2px); }
@@ -1437,11 +1417,78 @@ body:has(.site-home) .footer-bottom { border-top: 0; }
 .release-log-head button { border: 0; border-radius: 999px; width: 2rem; height: 2rem; background: var(--release-tile); color: var(--text); font-size: 1.2rem; cursor: pointer; }
 .release-log-body { overflow-y: auto; padding: 0.5rem 1.25rem 1.25rem; }
 .release-log-body h4 { position: sticky; top: 0; margin: 0.9rem 0 0.4rem; padding: 0.3rem 0; background: var(--release-card); font-size: 0.85rem; }
-.release-log-body h4 span { color: var(--dim); font-weight: 400; margin-left: 0.4rem; }
+.release-log-body h4 > span:not([data-ze-history]) { color: var(--dim); font-weight: 400; margin-left: 0.4rem; }
 .release-log-body ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.3rem; }
 .release-log-body li { display: flex; align-items: baseline; gap: 0.6rem; font-size: 0.9rem; }
 .release-log-component { flex: none; min-width: 7.5rem; padding: 0.1rem 0.5rem; border-radius: 999px; background: var(--release-tile); color: var(--dim); font-size: 0.75rem; text-align: center; }
+/* Homepage scenario card, "Where the N scenarios are defined". The section
+   itself (.index4-scenario-panel, above) is the one container, with its
+   eyebrow, heading and lab link; .scenario-card inside it draws no box of its
+   own. It is the countdown's card again (its large figure, its tiles, its far-to-near scale),
+   then one row per area in two columns, most scenarios first. A row is a box
+   (the area's name, its count and a graph of that count per day of the
+   quarter) beside what the area's cases cover; the half-width column wraps
+   that text. A box is one short line: the name and the count lie over the
+   graph, their text part transparent so the line shows under it. A box takes
+   --f, the color of the area's family, which the legend names: a scenario
+   count has no target, so no rule here uses the countdown's far-to-near
+   completion scale, and no color says done. The evidence section colors every
+   paragraph, so the large total restates the countdown's gradient under the
+   section's id. */
+.site-home .scenario-card, .site-home .rfc-card { margin-top: 1.2rem; }
+#proof.index4-evidence .scenario-card .release-big, #proof.index4-evidence .rfc-card .release-big { font-size: clamp(4rem, 10vw, 7rem); line-height: 0.92; width: fit-content; background: linear-gradient(90deg, var(--release-figure-1), var(--release-figure-2) 45%, var(--release-figure-3) 75%, var(--release-figure-4)); -webkit-background-clip: text; background-clip: text; color: transparent; }
+/* The RFC card, "Mandatory RFC requirements proven": the countdown's card
+   again, with two large figures side by side, each over the sentence that
+   says what it counts, and the small figures as tiles beside them. Two
+   figures share the width one total has in the scenario card, so they are
+   smaller. Under each sentence is a graph of that percentage per day, drawn
+   like a scenario box's; the build writes it only once the RFC history is
+   published, so a card with no history shows no graph and no frame. */
+#proof.index4-evidence .rfc-card .release-big { font-size: clamp(2.8rem, 5.4vw, 4.2rem); font-weight: 600; letter-spacing: -0.05em; line-height: 1.15; }
+.site-home .rfc-top { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(11rem, auto); gap: 1.2rem 2.5rem; align-items: start; }
+.site-home .rfc-share > p + p { margin: 0.6rem 0 0; max-width: 46ch; font-size: 0.9rem; }
+.site-home .rfc-share-trend { position: relative; height: 3rem; margin-top: 0.8rem; border-radius: 0.7rem; overflow: hidden; --f: var(--release-figure-3); }
+.site-home .rfc-stats { grid-template-columns: 1fr; }
+.site-home .rfc-card > .index4-panel-note { margin: 1.2rem 0 0; }
+.site-home .rfc-methods { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 2.5rem; align-items: start; }
+.site-home .rfc-links { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.4rem 1.5rem; margin: 1.1rem 0 0; }
+/* What the scenario card took from the "Interoperability scenarios" card it
+   replaced: the listed test images, how they are reused, what the counts do
+   not say, and the link to the peer checks, under the tiles. */
+.site-home .scenario-images { margin-top: 1.2rem; padding-top: 1rem; border-top: 1px solid var(--line); }
+.site-home .scenario-images-title { margin: 0; font-size: 0.85rem; }
+.site-home .scenario-images-title b { margin-right: 0.2rem; color: var(--text); font-family: var(--font-display); font-size: 1.1rem; font-weight: 800; }
+.site-home .scenario-note { margin: 0.7rem 0 0; max-width: 95ch; font-size: 0.85rem; }
+.site-home .scenario-images .index4-evidence-link { display: inline-block; margin-top: 0.8rem; }
+.site-home .scenario-stats { grid-template-columns: repeat(3, minmax(7.5rem, 1fr)); }
+.site-home .scenario-caption { margin: 1.1rem 0 0; color: var(--dim); font-size: 0.85rem; }
+.site-home .scenario-caption + .scenario-caption { margin-top: 0.25rem; }
+.site-home .scenario-legend { list-style: none; display: flex; flex-wrap: wrap; gap: 0.4rem 1.2rem; margin: 1.1rem 0 0; padding: 0; color: var(--dim); font-size: 0.8rem; }
+.site-home .scenario-legend li::before, .site-home .scenario-box-name::before { content: ""; display: inline-block; width: 0.6rem; height: 0.6rem; margin-right: 0.4rem; border-radius: 50%; background: var(--f, var(--line-strong)); }
+.site-home .scenario-family-routing { --f: var(--release-family-routing); }
+.site-home .scenario-family-access { --f: var(--release-family-access); }
+.site-home .scenario-family-security { --f: var(--release-family-security); }
+.site-home .scenario-family-services { --f: var(--release-family-services); }
+.site-home .scenario-family-multi-node { --f: var(--release-family-multi-node); }
+.site-home .scenario-columns { display: flex; flex-wrap: wrap; gap: 0.3rem 1.2rem; margin: 1.1rem 0 0.5rem; color: var(--dim); font-size: 0.72rem; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; }
+.site-home .scenario-areas { list-style: none; columns: 2; column-gap: 1.5rem; margin: 0; padding: 0; }
+.site-home .scenario-area { display: grid; grid-template-columns: minmax(9rem, 11rem) minmax(0, 1fr); gap: 0.9rem; align-items: center; break-inside: avoid; padding: 0.3rem 0; }
+.site-home .scenario-box { position: relative; display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; min-height: 2.4rem; padding: 0.3rem 0.7rem; border-left: 3px solid var(--f, var(--line-strong)); border-radius: 0.7rem; background: linear-gradient(120deg, color-mix(in oklab, var(--f, var(--line-strong)) 26%, var(--release-tile)), var(--release-tile) 88%); overflow: hidden; }
+.site-home .scenario-box-spark { position: absolute; inset: 0; display: block; width: 100%; height: 100%; }
+.site-home .scenario-spark-line { fill: none; stroke: var(--f, var(--line-strong)); stroke-width: 2; vector-effect: non-scaling-stroke; }
+.site-home .scenario-spark-area { fill: var(--f, var(--line-strong)); opacity: 0.16; }
+.site-home .scenario-box-name, .site-home .scenario-box-count { position: relative; color: color-mix(in srgb, var(--text) 78%, transparent); }
+.site-home .scenario-box-name { font-size: 0.82rem; font-weight: 700; }
+.site-home .scenario-box-count { font-family: var(--font-display); font-size: 1.1rem; font-weight: 800; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.site-home .scenario-covers { margin: 0; align-self: center; color: var(--muted); font-size: 0.85rem; line-height: 1.5; }
+.site-home .scenario-total { margin: 1.1rem 0 0; padding-top: 0.9rem; border-top: 1px solid var(--line); color: var(--muted); font-size: 0.88rem; }
+.site-home .scenario-total strong { color: var(--text); }
+.site-home .scenario-total-count { margin: 0 0.5rem 0 0.3rem; color: var(--text); font-weight: 800; }
 @media (max-width: 900px) {
     .site-home .release-card-top { grid-template-columns: 1fr; }
     .site-home .release-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .site-home .scenario-areas { columns: 1; }
+}
+@media (max-width: 480px) {
+    .site-home .scenario-area { grid-template-columns: 1fr; }
 }

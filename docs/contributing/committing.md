@@ -569,8 +569,22 @@ owe nothing here. A spec, a record or a history the check cannot read answers
 exit 3, never a pass.
 <!-- source: internal/le/commit/designapproval.go -- departureRefusal, closedSpecPath, closureChangeSet -->
 
+`specSubsystemRefusal` (`internal/le/commit/specsubsystem.go`) runs right
+after the Existing Mechanisms gate. It judges every spec the commit carries,
+edited or not, at the path the commit files it, against the catalogue
+`website/data/release-components.json` the commit leaves, with the rule
+`components.Declared` states (`docs/contributing/gh-pages.md`, "Homepage
+countdown to the first release"): a spec under `plan/release/` with a
+missing, empty, repeated or unknown `Subsystem` row, or one naming a
+component after the release, is refused, and so is a spec that both carries
+a row and is listed in the catalogue. A commit that carries the catalogue has
+every spec the tree will hold judged against it, so an id it drops cannot
+orphan a spec it does not touch; a commit that removes the catalogue is
+refused. A tree with no catalogue has no countdown and is not judged.
+<!-- source: internal/le/commit/specsubsystem.go -- specSubsystemRefusal -->
+
 `newsFragmentRefusal` (`internal/le/commit/newsfragment.go`) runs right after
-the Existing Mechanisms gate, in the Ze checkout only. A spec closure (the
+the Existing Mechanisms and Subsystem gates, in the Ze checkout only. A spec closure (the
 commit that removes the spec, as `closedSpecStem` decides) is refused unless
 the tree the commit produces holds `website/changes/fragments/<spec stem>.md`
 written by this spec's work, or the closure gives `no-news "<reason>"`. The

@@ -39,6 +39,9 @@ func homeFixture(t *testing.T) Paths {
 	// The countdown to the first release reads its components from the source
 	// and its history from the plan tree git holds.
 	writeHomeReleaseFixture(t, root, source)
+	// The scenario card names its areas from the checkout's own areas file.
+	copyFixture(t, filepath.Join(repository, "website", "data", interopAreasFile),
+		filepath.Join(source, "data", interopAreasFile))
 	copyFixture(t, filepath.Join(repository, "website", "data", "topics.json"),
 		filepath.Join(source, "data", "topics.json"))
 	writeArtifactFile(t, source, blogSourceDirectory+"/reference-from-the-system.md", blogRenderingSource)
@@ -368,7 +371,10 @@ func TestTheHomepageProofStripCarriesItsStatSpans(t *testing.T) {
 	} {
 		spans = append(spans, markedFact("interop.protocols."+key, count))
 	}
-	// The total appears in the headline, table heading and footer; suite count appears twice.
+	// The total appears in the scenario section's heading, the card's large
+	// figure and its All scenarios line; the suite count in the card's tile and
+	// its caption. The "Interoperability scenarios" card that showed each once
+	// more is removed (owner ruling, website/AI.md).
 	for range 3 {
 		spans = append(spans, markedFact("interop.scenarios", "399"))
 	}

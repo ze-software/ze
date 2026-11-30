@@ -17,7 +17,10 @@ package site
 //	{web_demo_poster} {web_demo_transcript}
 //	                              verified browser screenshot and transcript
 //	{run_cards}                    website/data/audience.json Run entries, in order
-//	{interop_other_row}            nonzero scenarios outside named protocol rows
+//	{interop_scenarios}           the scenario card: tiles, the test images, one row per area, the quarter's graphs
+//	{rfc_graph_all} {rfc_graph_built}
+//	                              the graph under each percentage of the RFC card, empty until a build publishes the RFC history
+//	{test_layers}                  the Go test, end-to-end and fuzz cards, each count over its graph of the quarter
 //	{category_links}               the feature count under each category
 //	{feature_overview}             every feature destination, by category
 //	{blog_teaser_cards}            the three newest weekly updates
@@ -370,84 +373,34 @@ Keep the logs if a check fails.</code></pre>
                     <div class="index4-role-actions"><a class="button" href="quality/rfc-compliance/profiles/">See completion by use case →</a>
                         <a href="compare/">Compare with BIRD, FRR and VyOS</a><a href="performance/">BGP benchmarks</a><a href="quality/">How Ze is tested</a><a href="#why-ze">Watch the configuration demo</a></div>
                 </div>
-                <div class="index4-evidence-top">
-                    <article class="index4-metric-panel" aria-labelledby="index4-rfc-title">
-                        <span class="index4-badge concept-evidence">Standards requirements</span>
-                        <h3 id="index4-rfc-title">Mandatory RFC requirements proven</h3>
-                        <p class="index4-big-figure">{{ze:rfc.proven_percent}}<span class="index4-percent">%</span></p>
-                        <p>{{ze:rfc.proven_display}} of all {{ze:rfc.must_kept_display}} MUSTs for Ze or the OS, including the {{ze:rfc.must_not_built_display}} for parts of an RFC Ze does not build today, which need no test until they are built.</p>
-                        <p class="index4-big-figure">{{ze:rfc.proven_built_percent}}<span class="index4-percent">%</span></p>
-                        <p>{{ze:rfc.proven_display}} of the {{ze:rfc.must_built_display}} MUSTs for what Ze builds. This shows how well the features Ze ships are tested.</p>
-                        <div class="index4-small-figures"><div><b>{{ze:rfc.implemented_display}}</b><span>RFCs implemented</span></div>
-                            <div><b>{{ze:rfc.not_walked_display}}</b><span>unreviewed requirement lists excluded</span></div></div>
-                        <p class="index4-panel-note">Each test identifies the requirement it checks. The ledger names the evidence and missing coverage.</p>
-                        <details class="index4-method" open><summary>Our testing goal</summary><p>We want the strongest testing possible to catch bugs and prevent regressions. Our goal is to test every applicable MUST requirement in the RFCs Ze implements, wherever testing is possible, and to prove that those tests detect a broken implementation.</p><p>Later RFCs can update or replace earlier requirements, so our tests must follow the standards as they apply today. The first figure above shows how much of that goal we have proven so far.</p></details>
-                        <details class="index4-method"><summary>Counting history</summary><p>2026-11-23: superseded requirements satisfied by an implemented successor count as complete; operator, topology, IANA/IETF, and section-scoped non-Ze role rules leave the denominator; custom operator overrides do not mark a compliant default path partial; Internet-Drafts (draft-*) are counted separately from published RFC figures.</p><p>2026-11-13: OS-verified requirements joined the verified numerator and the built-features percentage was added.</p><p>Until 2026-10-31: all mandatory rows counted, including annotated rows; summary rows excluded.</p></details>
-                        <a class="index4-evidence-link" href="quality/rfc-compliance/">Standards requirements and test results →</a>
-                        <p class="index4-panel-note">The <a href="quality/rfc-map/">RFC dependency map</a> shows each standard and its coverage visually.</p>
-                    </article>
-                    <article class="index4-metric-panel" aria-labelledby="index4-interop-title">
-                        <span class="index4-badge concept-evidence">Tests with other implementations</span>
-                        <h3 id="index4-interop-title">Interoperability scenarios</h3>
-                        <p class="index4-big-figure">{{ze:interop.scenarios}}</p>
-                        <p>BGP sessions, routes, policy and recovery, alongside routing, VPN, access and multi-node cases.</p>
-                        <div class="index4-small-figures"><div><b>{{ze:interop.suite_count}}</b><span>lab suites</span></div>
-                            <div><b>{{ze:interop.target_display}}</b><span>test images listed</span></div></div>
-                        <div class="index4-image-list" aria-label="Listed test images">
-                            <span>BIRD</span><span>FRR</span><span>GoBGP</span><span>OpenBGPD</span>
-                            <span>freeRtr</span><span>RustyBGP</span><span>rustbgpd</span><span>StayRTR</span>
-                            <span>keepalived</span><span>dnsmasq</span><span>Kea</span><span>Knot DNS</span><span>Unbound</span>
+                <article class="index4-rfc-panel" aria-labelledby="index4-rfc-title">
+                    <div class="index4-scenario-heading"><div><span class="index4-kicker">Standards requirements</span><h3 id="index4-rfc-title">Mandatory RFC requirements proven</h3></div></div>
+                    <div class="rfc-card">
+                        <div class="rfc-top">
+                            <div class="rfc-share"><p class="release-big">{{ze:rfc.proven_percent}}<span class="index4-percent">%</span></p>
+                                <p>{{ze:rfc.proven_display}} of all {{ze:rfc.must_kept_display}} MUSTs for Ze or the OS, including the {{ze:rfc.must_not_built_display}} for parts of an RFC Ze does not build today, which need no test until they are built.</p>{rfc_graph_all}</div>
+                            <div class="rfc-share"><p class="release-big">{{ze:rfc.proven_built_percent}}<span class="index4-percent">%</span></p>
+                                <p>{{ze:rfc.proven_display}} of the {{ze:rfc.must_built_display}} MUSTs for what Ze builds. This shows how well the features Ze ships are tested.</p>{rfc_graph_built}</div>
+                            <dl class="release-stats rfc-stats">
+                                <div><dd>{{ze:rfc.implemented_display}}</dd><dt>RFCs implemented</dt></div>
+                                <div><dd>{{ze:rfc.not_walked_display}}</dd><dt>unreviewed requirement lists excluded</dt></div>
+                            </dl>
                         </div>
-                        <p class="index4-image-scope">These test images are reused across many scenarios.
-                            Other labs and tools use additional images, including pmacct.</p>
-                        <p class="index4-panel-note">A scenario can contain many checks, and many scenarios reuse the same peer implementation.
-                            These counts describe the inventory, not current passing runs or individual assertions.</p>
-                        <a class="index4-evidence-link" href="quality/qemu-interop-release/#docker-interop">Docker scenarios and peer checks →</a>
-                    </article>
-                </div>
+                        <p class="index4-panel-note">Each test identifies the requirement it checks. The ledger names the evidence and missing coverage.</p>
+                        <div class="rfc-methods">
+                            <details class="index4-method" open><summary>Our testing goal</summary><p>We want the strongest testing possible to catch bugs and prevent regressions. Our goal is to test every applicable MUST requirement in the RFCs Ze implements, wherever testing is possible, and to prove that those tests detect a broken implementation.</p><p>Later RFCs can update or replace earlier requirements, so our tests must follow the standards as they apply today. The first figure above shows how much of that goal we have proven so far.</p></details>
+                            <details class="index4-method"><summary>Counting history</summary><p>2026-11-23: superseded requirements satisfied by an implemented successor count as complete; operator, topology, IANA/IETF, and section-scoped non-Ze role rules leave the denominator; custom operator overrides do not mark a compliant default path partial; Internet-Drafts (draft-*) are counted separately from published RFC figures.</p><p>2026-11-13: OS-verified requirements joined the verified numerator and the built-features percentage was added.</p><p>Until 2026-10-31: all mandatory rows counted, including annotated rows; summary rows excluded.</p></details>
+                        </div>
+                        <p class="rfc-links"><a class="index4-evidence-link" href="quality/rfc-compliance/">Standards requirements and test results →</a>
+                            <span class="index4-panel-note">The <a href="quality/rfc-map/">RFC dependency map</a> shows each standard and its coverage visually.</span></p>
+                    </div>
+                </article>
                 <section class="index4-scenario-panel" aria-labelledby="index4-scenario-title">
                     <div class="index4-scenario-heading"><div><span class="index4-kicker">The scenarios behind the figure</span><h3 id="index4-scenario-title">Where the {{ze:interop.scenarios}} scenarios are defined.</h3></div>
                         <a href="labs/bgp-interop/">Explore the BGP lab →</a></div>
-                    <table class="index4-scenario-table" role="table">
-                        <caption>Scenario inventory across {{ze:interop.suite_count}} lab suites. The shared suite is split by primary protocol; the two RADIUS suites are combined.</caption>
-                        <thead role="rowgroup"><tr role="row"><th scope="col" role="columnheader">Protocol or test area</th><th scope="col" role="columnheader">Scenarios</th><th scope="col" role="columnheader">What the cases cover</th></tr></thead>
-                        <tbody role="rowgroup">
-                            <tr role="row"><th scope="row" role="rowheader">BGP</th><td role="cell">{{ze:interop.protocols.bgp}}</td><td role="cell">Route exchange, path attributes, graceful restart, route reflection, route-server and session cases.</td></tr>
-                            <tr role="row"><th scope="row" role="rowheader">OSPFv2</th><td role="cell">{{ze:interop.protocols.ospfv2}}</td><td role="cell">Adjacencies, authentication, areas, LSAs, route policy and recovery.</td></tr>
-                            <tr role="row"><th scope="row" role="rowheader">OSPFv3</th><td role="cell">{{ze:interop.protocols.ospfv3}}</td><td role="cell">IPv6 adjacencies, address families, IPv4 over OSPFv3, IPsec protection and recovery.</td></tr>
-                            <tr role="row"><th scope="row" role="rowheader">IS-IS</th><td role="cell">{{ze:interop.protocols.isis}}</td><td role="cell">Adjacencies, authentication, levels, metrics, route policy and convergence.</td></tr>
-                            <tr role="row"><th scope="row" role="rowheader">BFD</th><td role="cell">{{ze:interop.protocols.bfd}}</td><td role="cell">Sessions, link-local peers and simple-password authentication.</td></tr>
-                            <tr role="row"><th scope="row" role="rowheader">BMP</th><td role="cell">{{ze:interop.protocols.bmp}}</td><td role="cell">Route monitoring, local-RIB export, receivers and statistics.</td></tr>
-                            <tr role="row"><th scope="row" role="rowheader">RPKI / RTR</th><td role="cell">{{ze:interop.protocols.rpki}}</td><td role="cell">Route-origin validation and validator-cache sessions and preference.</td></tr>
-                            <tr role="row"><th scope="row" role="rowheader">VRRP</th><td role="cell">{{ze:interop.protocols.vrrp}}</td><td role="cell">Mastership and VRRPv2 address-owner cases.</td></tr>
-                            <tr role="row"><th scope="row" role="rowheader">DNS</th><td role="cell">{{ze:interop.protocols.dns}}</td><td role="cell">Resolver forwarding and DNS service for DHCP clients.</td></tr>
-                            <tr role="row"><th scope="row" role="rowheader">DHCPv4</th><td role="cell">{{ze:interop.protocols.dhcpv4}}</td><td role="cell">Renewal, rebinding, NAK handling and shared-segment server cases.</td></tr>
-                            <tr role="row"><th scope="row" role="rowheader">DHCPv6</th><td role="cell">{{ze:interop.protocols.dhcpv6}}</td><td role="cell">Client confirmation and renewal against Kea.</td></tr>
-                            <tr role="row"><th scope="row" role="rowheader">LDP</th><td role="cell">{{ze:interop.protocols.ldp}}</td><td role="cell">Session backoff, unknown TLVs and keepalive expiry.</td></tr>
-                            <tr role="row"><th scope="row" role="rowheader">AS112</th><td role="cell">{{ze:interop.protocols.as112}}</td><td role="cell">Anycast route announcements, communities, origin attributes and redistribution.</td></tr>
-                            <tr role="row"><th scope="row" role="rowheader">GTSM</th><td role="cell">{{ze:interop.protocols.gtsm}}</td><td role="cell">TTL protection for ICMP errors related to a protected BGP session.</td></tr>
-                            <tr role="row"><th scope="row" role="rowheader">IPsec</th><td role="cell">{{ze:interop.protocols.ipsec}}</td><td role="cell">Tunnel negotiation, authentication and recovery scenarios.</td></tr>
-                            <tr role="row"><th scope="row" role="rowheader">L2TP</th><td role="cell">{{ze:interop.protocols.l2tp}}</td><td role="cell">Access tunnels, sessions and PPP cases.</td></tr>
-                            <tr role="row"><th scope="row" role="rowheader">PPPoE</th><td role="cell">{{ze:interop.protocols.pppoe}}</td><td role="cell">Client and access-session scenarios.</td></tr>
-                            <tr role="row"><th scope="row" role="rowheader">RADIUS</th><td role="cell">{{ze:interop.protocols.radius}}</td><td role="cell">Operator login, authorization, subscriber accounting, CoA and disconnect cases.</td></tr>
-                            <tr role="row"><th scope="row" role="rowheader">RSVP-TE</th><td role="cell">{{ze:interop.protocols.rsvpte}}</td><td role="cell">Transit, label and signaling scenarios.</td></tr>
-                            <tr role="row"><th scope="row" role="rowheader">Multi-node topologies</th><td role="cell">{{ze:interop.protocols.topology}}</td><td role="cell">Links, routes and service interactions between nodes.</td></tr>
-{interop_other_row}
-                        </tbody>
-                        <tfoot role="rowgroup"><tr role="row"><th scope="row" role="rowheader">All scenarios</th><td role="cell">{{ze:interop.scenarios}}</td><td role="cell">Each scenario counts toward one category only. If it tests several protocols, we group it only under the main one it tests.</td></tr></tfoot>
-                    </table>
+                    {interop_scenarios}
                 </section>
-                <div class="index4-test-grid" aria-label="Other test layers">
-                    <article><span class="index4-badge concept-evidence">Package behavior</span><h3>Go tests</h3><p class="index4-test-figure">{{ze:tests.unit_display}}</p>
-                        <p>Check encoded bytes and parsed values. Verify configuration, state transitions and plugins.
-                            Mutation checks with gomu examine whether tests catch code changes.</p><a href="quality/unit-fuzz-mutation/">Go tests and mutation checks →</a></article>
-                    <article><span class="index4-badge concept-evidence">Visible behavior</span><h3>End-to-end tests</h3><p class="index4-test-figure">{{ze:tests.e2e_display}}</p>
-                        <p>Start sessions and exchange route updates. Run editor commands, commits and reloads.
-                            Check output, errors and saved state.</p><a href="quality/functional-ci/">Scenarios and expected results →</a></article>
-                    <article><span class="index4-badge concept-evidence">Generated inputs</span><h3>Fuzz targets</h3><p class="index4-test-figure">{{ze:tests.fuzz_display}}</p>
-                        <p>Generate inputs for parsers and decoders. Probe packets and configuration text for crashes.
-                            Replay saved failures as regression cases.</p><a href="quality/unit-fuzz-mutation/#fuzz-targets-are-still-tests">Fuzz inputs and regression cases →</a></article>
-                </div>
+                {test_layers}
                 <p class="index4-development-note">Ze is written with AI agents working under a quality process based on ISO management systems.
                     <a href="project/ai-development/">How Ze is developed with AI</a> explains the process.</p>
                 <div class="interop-strip" aria-label="Implementations Ze is tested against">

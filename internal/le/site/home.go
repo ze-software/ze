@@ -123,6 +123,21 @@ func renderHome(paths Paths) ([]string, error) {
 		return nil, err
 	}
 	hero = append(hero, "{release_progress}", releaseProgress)
+	scenarios, err := homeInteropScenarios(paths, snapshot)
+	if err != nil {
+		return nil, err
+	}
+	hero = append(hero, "{interop_scenarios}", scenarios)
+	testLayerCards, err := homeTestLayers(paths, snapshot)
+	if err != nil {
+		return nil, err
+	}
+	hero = append(hero, "{test_layers}", testLayerCards)
+	rfcGraphAll, rfcGraphBuilt, err := homeRFCShareGraphs(paths.Output)
+	if err != nil {
+		return nil, err
+	}
+	hero = append(hero, "{rfc_graph_all}", rfcGraphAll, "{rfc_graph_built}", rfcGraphBuilt)
 
 	body, err := homeBody(&audience, features, weeks, hero, snapshot)
 	if err != nil {
@@ -251,14 +266,9 @@ func homeBody(audience *audienceData, features featureData,
 	if err != nil {
 		return "", err
 	}
-	otherRow, err := homeInteropOtherRow(snapshot)
-	if err != nil {
-		return "", err
-	}
 	slots := append([]string(nil), hero...)
 	slots = append(slots,
 		"{run_cards}", runCards,
-		"{interop_other_row}", otherRow,
 		"{category_links}", categoryLinks,
 		"{feature_overview}", homeFeatureOverview(features),
 		"{blog_teaser_cards}", blogTeaserCards(weeks),
@@ -300,27 +310,6 @@ func everySlotFilled(slots []string) error {
 		}
 	}
 	return nil
-}
-
-// homeInteropOtherRow keeps scenarios outside the named protocol rows visible.
-// Older snapshots can omit this bucket; a nonzero bucket always reaches the table.
-func homeInteropOtherRow(snapshot siteFactSnapshot) (string, error) {
-	value, found := snapshot.value("interop.protocols.other")
-	if !found {
-		return "", nil
-	}
-	count, err := strconv.Atoi(value)
-	if err != nil {
-		return "", fmt.Errorf("interop.protocols.other is not a scenario count: %w", err)
-	}
-	if count < 0 {
-		return "", fmt.Errorf("interop.protocols.other is negative")
-	}
-	if count == 0 {
-		return "", nil
-	}
-	return `                            <tr role="row"><th scope="row" role="rowheader">Other protocols</th><td role="cell">` +
-		markedFact("interop.protocols.other", value) + `</td><td role="cell">Scenarios whose primary protocol is outside the named rows.</td></tr>`, nil
 }
 
 // homeRunCards gives each deployment choice the same five rows so the call to

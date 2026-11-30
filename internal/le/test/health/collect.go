@@ -136,7 +136,7 @@ func collectInventory(t *tree) (Metric, error) {
 	testFuncs, fuzzFuncs, benchFuncs, testFiles := 0, 0, 0, 0
 
 	for _, subtree := range testRoots {
-		listed, err := t.trackedMatching(subtree, "_test.go")
+		listed, err := t.trackedMatching(subtree, inventoryGoTestSuffix)
 		if err != nil {
 			return Metric{}, err
 		}
@@ -145,21 +145,24 @@ func collectInventory(t *tree) (Metric, error) {
 			if readErr != nil {
 				return Metric{}, readErr
 			}
+			// goTestDeclared is the rule GoTestDeclarations applies to a blob of
+			// a committed tree (inventory.go).
+			declared := goTestDeclared(body)
 			testFiles++
-			testFuncs += declaredFuncs(body, "Test")
-			fuzzFuncs += declaredFuncs(body, "Fuzz")
-			benchFuncs += declaredFuncs(body, "Benchmark")
+			testFuncs += declared.Tests
+			fuzzFuncs += declared.Fuzz
+			benchFuncs += declared.Benchmarks
 		}
 	}
 	if testFuncs == 0 {
 		return Metric{}, collectErrorf("counted zero test functions in the repository")
 	}
 
-	ciFiles, err := t.trackedMatching("test", ".ci")
+	ciFiles, err := t.trackedMatching(inventoryFunctionalRoot, inventoryCISuffix)
 	if err != nil {
 		return Metric{}, err
 	}
-	etFiles, err := t.trackedMatching("test", ".et")
+	etFiles, err := t.trackedMatching(inventoryFunctionalRoot, inventoryEditorSuffix)
 	if err != nil {
 		return Metric{}, err
 	}

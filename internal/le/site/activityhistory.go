@@ -233,37 +233,39 @@ func historyMarkerRefusal(subject, field string, cause error) error {
 // field the file cannot answer. It runs once over a page: a filled marker is
 // no longer in the shape it fills.
 func (f historyFigures) fillHTML(page string) (string, error) {
-	if err := historyStrayMarker(page); err != nil {
-		return "", err
-	}
-	var failure error
-	page = historyValueElement.ReplaceAllStringFunc(page, func(element string) string {
-		match := historyValueElement.FindStringSubmatch(element)
-		text, err := f.value(html.UnescapeString(match[1]), html.UnescapeString(match[2]))
-		if err != nil {
-			failure = errors.Join(failure, err)
-			return element
-		}
-		closing := strings.LastIndexByte(element, '<')
-		return element[:closing] + html.EscapeString(text) + element[closing:]
-	})
-	if failure != nil {
-		return "", failure
-	}
-	return page, nil
+	return historyFill(page, f.value, f.list)
+}
+
+// list refuses a list marker: the size history holds one day's figures, and
+// no list a page could clone rows for.
+func (f historyFigures) list(subject string) error {
+	return fmt.Errorf("the activity page marks a list data-ze-history-list=%q, and the size history holds no list; "+
+		"mark its figures with historyValueHTML (internal/le/site/activityhistory.go)", subject)
 }
 
 // historyStrayMarker refuses a history marker the fill cannot reach: an
-// element carrying the attribute but not written in historyValueHTML's exact
-// shape (another attribute, another tag, text already inside it). The fill
-// would leave it as it stands, with no refusal.
+// element carrying an attribute of the family but not written in the exact
+// shape of historyValueHTML, historyAttributeHTML, historyListHTML or
+// historyFileHTML (another attribute between, another tag, text or a value
+// already inside it, an attribute marker followed by another attribute). The
+// fill would leave it as it stands, with no refusal.
 func historyStrayMarker(page string) error {
 	rest := historyValueElement.ReplaceAllString(page, "")
-	at := strings.Index(rest, historyMarkerAttribute)
-	if at < 0 {
+	rest = historyAttributeMarker.ReplaceAllStringFunc(rest, func(marker string) string {
+		if historyWellFormedAttribute(historyAttributeMarker.FindStringSubmatch(marker)) {
+			return ""
+		}
+		return marker
+	})
+	rest = historyListMarker.ReplaceAllString(rest, "")
+	rest = historyFileMarker.ReplaceAllString(rest, "")
+	found := historyAnyMarker.FindStringIndex(rest)
+	if found == nil {
 		return nil
 	}
+	at := found[0]
 	end := min(len(rest), at+120)
-	return errors.New("a data-ze-history element is not in the shape the build fills, so it would publish without the size history's value: " +
-		rest[max(0, at-40):end] + "; write it with historyValueHTML (internal/le/site/activityhistory.go)")
+	return errors.New("a data-ze-history element is not in the shape the build fills, so it would publish without its history file's value: " +
+		rest[max(0, at-40):end] + "; write it with historyValueHTML, historyAttributeHTML, historyListHTML or historyFileHTML " +
+		"(internal/le/site/activityhistory.go, internal/le/site/historyview.go)")
 }

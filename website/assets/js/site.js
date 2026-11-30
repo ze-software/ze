@@ -179,7 +179,7 @@ document.addEventListener("DOMContentLoaded", function () {
                 if (value !== null && value !== undefined) {
                     node.textContent = String(value);
                     if (key === "rfc.not_walked_display" && String(value).trim() === "0") {
-                        var holder = node.closest(".index4-small-figures > div");
+                        var holder = node.closest(".rfc-stats > div");
                         if (holder) holder.hidden = true;
                     }
                 }
@@ -190,6 +190,154 @@ document.addEventListener("DOMContentLoaded", function () {
                 var percent = Number(value);
                 if (!isFinite(percent) || percent < 0 || percent > 100) return;
                 bar.style.width = percent + "%";
+            });
+        });
+    }
+
+    // History views. A history file the build derives (the countdown's
+    // data/release-history.json, the scenario card's data/interop-history.json,
+    // the test layer cards' data/test-history.json)
+    // carries a view section: every value its page shows, as the string the
+    // page prints, computed by the build. An element marked
+    // data-ze-history-file names its file, and the markers inside it name
+    // values of that view by "<subject>:<field>", the subject a dotted path of
+    // keys and list indexes:
+    //
+    //   data-ze-history="s:f"              the value is the element's text
+    //   data-ze-history-<attribute>="s:f"  the value is that attribute
+    //   data-ze-history-list="s"           one row per entry of the list s,
+    //                                      cloned from the <template> that is
+    //                                      the element's first child, whose
+    //                                      markers name the row as "s.#"
+    //
+    // This script only places values: it computes none. Each file is fetched
+    // at most once per page load. When a file cannot be read, or holds no
+    // view, every marker keeps the value the last build wrote into it. The
+    // holder then says which it shows, in data-ze-history-state: "filled" from
+    // the file, or "kept" from the last build.
+    var historyViewPromises = {};
+    var historyMarker = "data-ze-history";
+
+    function loadHistoryView(file) {
+        if (historyViewPromises[file]) return historyViewPromises[file];
+        historyViewPromises[file] = fetch(siteRootFromScript() + file)
+            .then(function (response) {
+                if (!response.ok) throw new Error("history view");
+                return response.json();
+            })
+            .then(function (data) {
+                return data && typeof data.view === "object" ? data.view : null;
+            })
+            .catch(function () {
+                return null;
+            });
+        return historyViewPromises[file];
+    }
+
+    // historyViewNode answers what the view holds at a dotted subject, or
+    // undefined when the path leaves the view.
+    function historyViewNode(view, subject) {
+        var node = view;
+        String(subject || "").split(".").forEach(function (part) {
+            if (node !== null && typeof node === "object" && Object.prototype.hasOwnProperty.call(node, part)) {
+                node = node[part];
+            } else {
+                node = undefined;
+            }
+        });
+        return node;
+    }
+
+    // historyViewValue answers the string a "<subject>:<field>" marker names,
+    // or null when the view holds none: a view's values are strings only.
+    function historyViewValue(view, mark) {
+        var at = String(mark || "").indexOf(":");
+        if (at < 0) return null;
+        var group = historyViewNode(view, mark.slice(0, at));
+        if (group === null || typeof group !== "object") return null;
+        var value = group[mark.slice(at + 1)];
+        return typeof value === "string" ? value : null;
+    }
+
+    // renameHistoryRow makes a cloned template row the row it stands for: each
+    // marker under root that names the template row names the numbered row
+    // instead. A row's own template is renamed with it, so a list inside a row
+    // clones rows that name their place.
+    function renameHistoryRow(root, from, to) {
+        slice(root.querySelectorAll("*")).forEach(function (node) {
+            slice(node.attributes).forEach(function (attribute) {
+                if (attribute.name.indexOf(historyMarker) !== 0) return;
+                if (attribute.value.indexOf(from) !== 0) return;
+                node.setAttribute(attribute.name, to + attribute.value.slice(from.length));
+            });
+            if (node.content) renameHistoryRow(node.content, from, to);
+        });
+    }
+
+    // expandHistoryList replaces a list's rows with one clone of its template
+    // per entry of the view's list, in the view's order, then expands the
+    // lists inside those rows. A list whose subject is no list of the view, or
+    // that has no template, keeps the rows the build wrote.
+    function expandHistoryList(list, view) {
+        var subject = list.getAttribute(historyMarker + "-list");
+        var entries = historyViewNode(view, subject);
+        var template = list.firstElementChild;
+        if (!Array.isArray(entries) || !template || !template.content) return;
+        var rows = document.createDocumentFragment();
+        entries.forEach(function (entry, index) {
+            var row = template.content.cloneNode(true);
+            renameHistoryRow(row, subject + ".#", subject + "." + index);
+            rows.appendChild(row);
+        });
+        while (template.nextSibling) list.removeChild(template.nextSibling);
+        list.appendChild(rows);
+        expandHistoryLists(list, view);
+    }
+
+    // expandHistoryLists expands each list directly under root. A list inside
+    // another list's row is expanded by that list, after its rows exist.
+    function expandHistoryLists(root, view) {
+        slice(root.querySelectorAll("[" + historyMarker + "-list]")).forEach(function (list) {
+            var outer = list.parentElement ? list.parentElement.closest("[" + historyMarker + "-list]") : null;
+            if (outer && outer !== root && root.contains(outer)) return;
+            expandHistoryList(list, view);
+        });
+    }
+
+    // placeHistoryValues writes each marker's value where the marker says: as
+    // textContent, so a value can never become markup, or as the attribute the
+    // marker's name ends in.
+    function placeHistoryValues(holder, view) {
+        slice(holder.querySelectorAll("*")).forEach(function (node) {
+            slice(node.attributes).forEach(function (attribute) {
+                var name = attribute.name;
+                if (name.indexOf(historyMarker) !== 0) return;
+                if (name === historyMarker + "-list" || name === historyMarker + "-file") return;
+                if (name === historyMarker + "-state") return;
+                var value = historyViewValue(view, attribute.value);
+                if (value === null) return;
+                if (name === historyMarker) {
+                    node.textContent = value;
+                } else {
+                    node.setAttribute(name.slice(historyMarker.length + 1), value);
+                }
+            });
+        });
+    }
+
+    // fillHistoryViews fills every [data-ze-history-file] element under scope
+    // from the view of the file it names.
+    function fillHistoryViews(scope) {
+        if (!scope || !window.fetch) return;
+        slice(scope.querySelectorAll("[" + historyMarker + "-file]")).forEach(function (holder) {
+            loadHistoryView(holder.getAttribute(historyMarker + "-file")).then(function (view) {
+                if (!view) {
+                    holder.setAttribute(historyMarker + "-state", "kept");
+                    return;
+                }
+                expandHistoryLists(holder, view);
+                placeHistoryValues(holder, view);
+                holder.setAttribute(historyMarker + "-state", "filled");
             });
         });
     }
@@ -2118,4 +2266,5 @@ document.addEventListener("DOMContentLoaded", function () {
     initCodeCopyButtons();
     initFAQDeepLinks();
     fillRepoStats(document);
+    fillHistoryViews(document);
 });

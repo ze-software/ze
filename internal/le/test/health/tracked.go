@@ -22,8 +22,6 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
-
-	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
 // subprocessDeadline bounds every git call. A hung `git log` would otherwise
@@ -96,15 +94,11 @@ func (t *tree) trackedMatching(subtree, suffix string) ([]string, error) {
 		return nil, err
 	}
 
-	var tb textbuf.Buffer
-	prefix := tb.Str(subtree).Byte('/').String()
-
 	var out []string
 	for name := range files {
-		if !strings.HasPrefix(name, prefix) || !strings.HasSuffix(name, suffix) {
-			continue
-		}
-		if hasExcludedPart(name) {
+		// The selection is inventoryMember's, the rule a committed tree is
+		// counted with too (InventoryFileOf).
+		if !inventoryMember(name, subtree, suffix) {
 			continue
 		}
 		if !exists(filepath.Join(t.root, filepath.FromSlash(name))) {

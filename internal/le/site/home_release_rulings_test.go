@@ -3,7 +3,7 @@
 package site
 
 import (
-	"encoding/json"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -11,16 +11,18 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/ze-software/ze/internal/core/textbuf"
 	lepath "github.com/ze-software/ze/internal/le/le/path"
+	"github.com/ze-software/ze/internal/le/site/components"
+	specstatus "github.com/ze-software/ze/internal/le/spec/status"
 )
 
 // homeReleaseSection renders the homepage fixture and answers the countdown
-// section alone.
+// section alone, as a reader without JavaScript reads it: every history marker
+// replaced by the value the build wrote into it (historyPlain).
 func homeReleaseSection(t *testing.T) string {
 	t.Helper()
 	page, _ := renderHomeFixture(t)
-	return sliceBetween(t, page, `<section id="release-progress"`, `<section id="try"`)
+	return historyPlain(t, sliceBetween(t, page, `<section id="release-progress"`, `<section id="try"`))
 }
 
 // checkoutReleaseComponents reads this checkout's website/data/release-components.json.
@@ -30,15 +32,15 @@ func checkoutReleaseComponents(t *testing.T) releaseComponents {
 	if err != nil {
 		t.Fatal(err)
 	}
-	content, err := os.ReadFile(filepath.Join(root, "website", "data", releaseComponentsFile))
+	content, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(components.Path)))
 	if err != nil {
 		t.Fatal(err)
 	}
-	var components releaseComponents
-	if err := json.Unmarshal(content, &components); err != nil {
-		t.Fatalf("read website/data/%s: %v", releaseComponentsFile, err)
+	catalog, err := components.Parse(components.Path, content)
+	if err != nil {
+		t.Fatal(err)
 	}
-	return components
+	return catalog
 }
 
 // TestHomepageCountdownPrecedesGettingStarted pins the owner ruling that the
@@ -216,22 +218,58 @@ func TestHomepageCountdownKeepsAComponentAtZero(t *testing.T) {
 // TestReleaseComponentsKeepBMPApartFromBGP pins the owner ruling that BMP is a
 // component of its own, separate from BGP.
 //
-// Method: it reads this checkout's components file and requires a bgp and a
-// bmp component, with every bmp- spec listed under bmp and none under bgp.
-// MUTATION: merging the bmp component into bgp turns it red.
+// Method: it reads this checkout's components file and every spec's
+// declaration of its component (its Subsystem row, a components list, or the
+// closed-before-rows record), and requires a bgp and a bmp component, with
+// every bmp- spec declared under bmp and none under bgp.
+// MUTATION: merging the bmp component into bgp, or writing bgp in a BMP
+// spec's Subsystem row, turns it red.
 func TestReleaseComponentsKeepBMPApartFromBGP(t *testing.T) {
-	components := checkoutReleaseComponents(t)
+	catalog := checkoutReleaseComponents(t)
+	// The components themselves come from the catalog alone: a spec's row
+	// naming bmp proves nothing once the catalog has merged bmp into bgp.
+	hasBGP := catalog.KindOf("bgp") == components.KindRelease
+	hasBMP := catalog.KindOf("bmp") == components.KindRelease
+	if !hasBGP || !hasBMP {
+		t.Fatalf("the components file holds the release components bgp=%t and bmp=%t, want both (owner ruling, website/AI.md)", hasBGP, hasBMP)
+	}
 	specs := map[string][]string{}
-	for _, component := range components.Release {
-		specs[component.ID] = component.Specs
+	for _, component := range catalog.Release {
+		specs[component.ID] = append(specs[component.ID], component.Specs...)
+	}
+	for name, id := range catalog.ClosedBeforeRows {
+		specs[id] = append(specs[id], name)
+	}
+	root, err := lepath.Root()
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = filepath.WalkDir(filepath.Join(root, "plan"), func(path string, entry fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if entry.IsDir() || !strings.HasPrefix(entry.Name(), "spec-") || !strings.HasSuffix(entry.Name(), ".md") {
+			return nil
+		}
+		text, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		for _, id := range specstatus.SubsystemRows(string(text)) {
+			specs[id] = append(specs[id], strings.TrimSuffix(strings.TrimPrefix(entry.Name(), "spec-"), ".md"))
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
 	}
 	bgp, hasBGP := specs["bgp"]
 	bmp, hasBMP := specs["bmp"]
 	if !hasBGP || !hasBMP {
-		t.Fatalf("the components file holds bgp=%t and bmp=%t, want both (owner ruling, website/AI.md)", hasBGP, hasBMP)
+		t.Fatalf("the specs declare bgp=%t and bmp=%t, want both (owner ruling, website/AI.md)", hasBGP, hasBMP)
 	}
 	if len(bmp) == 0 {
-		t.Error("the bmp component lists no spec")
+		t.Error("no spec declares the bmp component")
 	}
 	for _, name := range bgp {
 		if strings.HasPrefix(name, "bmp-") {
@@ -334,10 +372,13 @@ func TestVPPIsShownAfterTheRelease(t *testing.T) {
 func TestADelayedComponentSaysPostRelease(t *testing.T) {
 	delayed := releaseRow{component: &releaseComponent{ID: "isis", Short: "IS-IS", Title: "IS-IS"}, delayed: 2}
 	done := releaseRow{component: &releaseComponent{ID: "ospf", Short: "OSPF", Title: "OSPF"}, closed: []string{"a", "b", "c"}, delayed: 1}
-	history := releaseHistory{Quarter: "2026-10-01", Components: map[string][]int{}}
-	var b textbuf.Buffer
-	renderReleaseCells(&b, []releaseRow{delayed, done}, &history)
-	html := b.String()
+	history := releaseHistory{Quarter: "2026-10-01", Components: map[string][]int{},
+		Days: []releaseHistoryDay{{Date: "2026-10-01", Open: 3}, {Date: "2026-10-02", Closed: 3}}}
+	section, err := publishReleaseProgress(t.TempDir(), &releaseComponents{}, &history, []releaseRow{delayed, done}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	html := historyPlain(t, section)
 	isis := sliceBetween(t, html, `title="IS-IS:`, "</li>")
 	if !strings.Contains(isis, "Post-release</span>") || strings.Contains(isis, "100<small>%") {
 		t.Errorf("a component whose specs all moved after the release must say Post-release, not 100%%: %s (owner ruling, website/AI.md)", isis)

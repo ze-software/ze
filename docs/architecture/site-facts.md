@@ -201,7 +201,10 @@ artifact's `data/site-facts.json`, and a page shows it only inside an element
 that names its key: `data-ze-stat="<dotted.key>"`, or `data-ze-rfc="<stem>:<field>"`
 for a value of `data/rfc/<stem>.json` (`data-ze-rfc-bar="<subject>:<bar>"` for a
 proof bar the same file fills), or `data-ze-history="<subject>:<field>"`
-for a repository size of `data/repo-history.json`, the committed size history. The text inside is the last build's value
+for a repository size of `data/repo-history.json`, the committed size history,
+or for a value of the `view` section of a history file the build derives
+(`data/release-history.json`, `data/interop-history.json`,
+`data/test-history.json`). The text inside is the last build's value
 for readers without JavaScript, and a script replaces it from the file at load.
 A value printed as plain text is a second copy the file cannot update.
 <!-- source: internal/le/site/factmark.go -- markedFact, siteFactSnapshot -->
@@ -224,6 +227,47 @@ of `website/data/`, and `namedArtifacts` lists it, so an artifact without it fai
 <!-- source: internal/le/site/activityhistory.go -- historyValueHTML, historyFigures, historyStrayMarker, historyDataFile -->
 <!-- source: internal/le/site/activity.go -- renderActivityPage -->
 <!-- source: internal/le/site/producer.go -- namedArtifacts -->
+
+The same marker serves the history files the build derives, with three more
+forms, and no second marker family exists beside it. Such a file carries a
+`view` section: every value its page shows, as the string the page prints,
+computed once by the build. A subject is then a dotted path into the view, of
+object keys and list indexes.
+
+| Form | Written by | Meaning |
+|------|-----------|---------|
+| `<span data-ze-history="<subject>:<field>"></span>` | `historyValueHTML` | The value is the element's text |
+| `data-ze-history-<attribute>="<subject>:<field>" <attribute>=""` | `historyAttributeHTML` | The value is that attribute of the element |
+| `data-ze-history-list="<subject>"` | `historyListHTML` | The element's children are the rows of a list: a `<template>` first, whose markers name the row `<subject>.#`, then the rows |
+| `data-ze-history-file="<artifact path>"` | `historyFileHTML` | The markers inside the element read that file's view |
+
+`historyFill` is the one fill: the activity page answers it from the size
+history (`historyFigures`), and a derived file from its view (`historyView`).
+`readHistoryView` reads the view back from the file the build has just
+published, so the value written into the page is the file's own and never a
+second derivation. The fill leaves a row template as written, refuses a
+subject or field the view lacks, a row past the end of a list, a value that is
+not a string and a list marker that names no list, and `historyStrayMarker`
+refuses any attribute of the family not written in one of the four shapes. In
+the browser, `fillHistoryViews` in `site.js` fills each
+`[data-ze-history-file]` element: it fetches the file once per page load,
+replaces each list's rows with one clone of its template per entry of the
+file's list, writes each text marker as `textContent` and each attribute
+marker with `setAttribute`, and computes nothing. It then sets
+`data-ze-history-state` on the element to `filled`, or to `kept` when the file
+cannot be read or holds no view, and the page keeps the last build's values.
+The activity page's size markers sit in no such element, so its own script
+still fills them from the raw size history. The plain-text guard reads a
+`data-ze-history` element as marked, an attribute the element marks
+`data-ze-history-<attribute>` as marked, and skips a `<template>`
+(`figureMarked`, `historyPlacedAttribute`). The homepage countdown and the
+scenario card are the two users (`docs/contributing/gh-pages.md`, "Homepage
+countdown to the first release" and "Homepage scenario card").
+`TestTheBrowserFillsAHistoryViewFromItsFile`
+(`internal/le/site/browsertest/history_test.go`) proves the browser half.
+<!-- source: internal/le/site/historyview.go -- historyFill, historyView, readHistoryView, historyAttributeHTML, historyListHTML, historyFileHTML, historySegments -->
+<!-- source: internal/le/site/plaintext.go -- figureMarked, historyPlacedAttribute -->
+<!-- source: website/assets/js/site.js -- fillHistoryViews, loadHistoryView, expandHistoryList, placeHistoryValues -->
 
 | Part | What it is |
 |------|-----------|
@@ -458,9 +502,12 @@ and its existing update/check gate unchanged.
 The homepage countdown to the first release reads the same collector at
 `HEAD` for the specs open today. Its history is not a committed file: every
 build derives it from the first-parent history and writes it into the artifact
-as `data/release-history.json`, so it needs no update command and no check.
-Its components come from `website/data/release-components.json`
-(`docs/contributing/gh-pages.md`, "Homepage countdown to the first release").
+as `data/release-history.json`, with the view of it the section shows, so it
+needs no update command and no check.
+Its components are named in `website/data/release-components.json`, and
+each spec declares its own in its `Subsystem` header row, a closed spec in
+the row of its last text (`docs/contributing/gh-pages.md`, "Homepage
+countdown to the first release").
 <!-- source: internal/le/site/home_release_history.go -- collectReleaseHistory -->
 
 ## Size history
@@ -577,6 +624,23 @@ history for it.
 <!-- source: internal/le/site/history/check.go -- checkHistory, judgeRecorded, remeasureNewest, compareRecord, checked -->
 <!-- source: internal/le/site/history/actions.go -- check, refusalCode -->
 <!-- source: internal/le/verify/engine/stages.go -- fullStages -->
+
+## Facts
+
+What was observed about counting the RFC figures of a past day with today's
+counter, for the RFC coverage history
+(`plan/release/validation/spec-site-rfc-recorded-data.md`).
+
+| Fact | Source | Status | Date |
+|------|--------|--------|------|
+| The RFC counter reads a directory on disk, never git objects: every input is opened through `treePath`, so a past day is counted only over an export of its commit | internal/le/rfc/rfc.go treePath, internal/le/rfc/status.go Collect | verified: read `Collect`, `summaryMetas` and `listEvidence`, which open their inputs through `treePath` | 2026-11-29 |
+| The RFC counter takes the functional and interop suite names from the running binary (`testfunctional.GatingNames`, `interoplab.CatalogSuites`), so a past tree is judged against today's suite tables | internal/le/rfc/carriers.go FunctionalSuites | verified: read `FunctionalSuites` and `carriersFor`'s callers | 2026-11-29 |
+| `rfc.NewRenderInput` answers nothing for a tree in which one summary does not parse, so a day today's counter refuses is refused whole and has no figures | internal/le/rfc/render.go NewRenderInput | verified: read the `ParseErrors` refusal at the top of `NewRenderInput` | 2026-11-29 |
+| Today's counter refuses the tree of every day before 2026-10-31: until 697558b8ae the summaries carried the retired `Support status`, `Support coverage` and `Support remaining` Meta rows, which `refuseNearMiss` refuses by name | 697558b8ae, internal/le/rfc/meta.go refuseNearMiss | verified: `git grep` finds such a row in 215 summaries of the tree of 7c22ceb0d0, the last first-parent commit of 2026-10-30, and in none of 63e8d60686, the last of 2026-10-31 | 2026-11-29 |
+| Until dcc219072a (2026-10-23) proof records and audit verdicts were one file per RFC, a layout `listEvidence` refuses by name | dcc219072a, internal/le/rfc/evidence_layout.go listEvidence | verified: `git ls-tree` lists 162 per-RFC `.json` files under `rfc/discrimination/` in 92c487d64e (2026-10-22) and none in 63e8d60686 | 2026-11-29 |
+| The RFC counter is not the source of `internal/le/rfc` alone: that package calls `internal/le/linuxlimit` to parse the Linux limit register, which decides whether a `{linux-limit}` row is owed, and `internal/le/rfc/graph`, `testfunctional` and `interoplab`, so a change in any package it reaches can change a count | internal/le/rfc/linux_limit.go readLinuxLimitRegister, internal/le/rfc/carriers.go FunctionalSuites | verified: read `readLinuxLimitRegister`, which calls `linuxlimit.Parse`, and the imports the search of `internal/le/rfc` shows | 2026-11-29 |
+| The launcher records, beside each le it builds, the key of that build's inputs: the git object ids of `internal`, `cmd`, `pkg`, `api`, `vendor`, `go.mod`, `go.sum`, `feature-gates.txt` and `feature-tags` at the commit built, in the file `inputs` of the build's directory under `bin/builds/`. A commit that changes no input has its parent's key | le le_input_key, le build_staging | verified: read `le_inputs`, `le_input_key` and the line of `build_staging` that writes `inputs` | 2026-11-29 |
+| Today's counter answers the tree of 2026-10-31 and of every later day | 63e8d60686 | unverified: counting an export of each day's last commit from 2026-10-31 on with today's counter settles it; no count has been run | 2026-11-29 |
 
 ## Related
 

@@ -489,6 +489,19 @@ its degradation implies. Every number is derived from committed state; which
 files count comes from `git ls-files`, so an untracked scratch test does not
 move the figures.
 
+The inventory metric counts by one exported rule. `InventoryFileOf` says what
+a path counts as: a Go test file under `internal`, `cmd`, `pkg` or `test`, a
+`.ci` scenario or an `.et` editor test under `test`, and nothing under
+`vendor`, `testdata` or `node_modules`. `GoTestDeclarations` counts the
+top-level Test, Fuzz and Benchmark functions of one file. `collectInventory`
+applies both to git's index, and the website applies the same two functions
+to the committed tree of each day of the quarter for the homepage test layer
+graphs (`collectTestHistory`, `docs/contributing/gh-pages.md`, "Homepage
+evidence cards"), so a day's count and the published count cannot follow two
+rules.
+<!-- source: internal/le/test/health/inventory.go -- InventoryFileOf, GoTestDeclarations -->
+<!-- source: internal/le/test/health/collect.go -- collectInventory -->
+
 The RFC annotation split uses `rfc.AnnotationKinds` for its vocabulary and
 `rfc.AnnotationTraitsOf` for denominator membership. Derived rollup rows remain
 visible in the split but outside its accounting total; every other current

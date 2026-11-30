@@ -13,7 +13,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/internal/le/spec/roadmap"
 	specstatus "github.com/ze-software/ze/internal/le/spec/status"
 )
@@ -21,18 +20,22 @@ import (
 // releaseFixtureComponents declares the homepage fixture's components: BGP
 // with one spec open and one closed, BMP with one spec added since the quarter
 // began and one moved after the release, RPKI whose only spec closed, and VPP
-// after the release.
+// after the release. The release specs name their component in their
+// Subsystem row; bmp-moved, filed after the release with no row, and
+// vpp-runtime are named in the lists, and rpki-done, closed with no row, in
+// closed-before-rows.
 const releaseFixtureComponents = `{
   "quarter": "2026-08-02",
   "release": [
-    {"id": "bgp", "short": "BGP", "title": "BGP", "specs": ["bgp-open", "bgp-closed"]},
-    {"id": "bmp", "short": "BMP", "title": "BGP Monitoring Protocol", "specs": ["bmp-added", "bmp-moved"]},
-    {"id": "rpki", "short": "RPKI", "title": "Route origin validation", "specs": ["rpki-done"]}
+    {"id": "bgp", "short": "BGP", "title": "BGP", "specs": []},
+    {"id": "bmp", "short": "BMP", "title": "BGP Monitoring Protocol", "specs": ["bmp-moved"]},
+    {"id": "rpki", "short": "RPKI", "title": "Route origin validation", "specs": []}
   ],
   "after": [
     {"id": "vpp", "short": "VPP data plane", "title": "VPP data plane",
      "note": "works, but is not supported in the first release", "specs": ["vpp-runtime"]}
-  ]
+  ],
+  "closed-before-rows": {"rpki-done": "rpki"}
 }
 `
 
@@ -76,6 +79,11 @@ func releaseSpecSource(title, status string) string {
 		" |\n| Priority | P1 |\n| Release reason | Fixture |\n| Updated | 2026-08-01 |\n"
 }
 
+// releaseSpecIn is releaseSpecSource with a Subsystem row naming component.
+func releaseSpecIn(title, status, component string) string {
+	return releaseSpecSource(title, status) + "| Subsystem | " + component + " |\n"
+}
+
 // writeHomeReleaseFixture gives a homepage fixture the countdown's two inputs:
 // the components file in the website source, and a plan history in the
 // repository. On 1 August, the day before the quarter, four release specs are
@@ -88,8 +96,8 @@ func writeHomeReleaseFixture(t *testing.T, root, source string) {
 	releaseFixtureGit(t, root, "", "init", "-q", "--initial-branch=main")
 	releaseFixtureDay(t, root, "2026-08-01", map[string]string{
 		"plan/README.md":                        "# Plan\n",
-		"plan/release/fixes/spec-bgp-open.md":   releaseSpecSource("BGP open", "ready"),
-		"plan/release/fixes/spec-bgp-closed.md": releaseSpecSource("BGP closed", "in-progress"),
+		"plan/release/fixes/spec-bgp-open.md":   releaseSpecIn("BGP open", "ready", "bgp"),
+		"plan/release/fixes/spec-bgp-closed.md": releaseSpecIn("BGP closed", "in-progress", "bgp"),
 		"plan/release/fixes/spec-bmp-moved.md":  releaseSpecSource("BMP moved", "design"),
 		"plan/release/fixes/spec-rpki-done.md":  releaseSpecSource("RPKI done", "verification"),
 	})
@@ -97,7 +105,7 @@ func writeHomeReleaseFixture(t *testing.T, root, source string) {
 		"plan/release/fixes/spec-bgp-closed.md":           "",
 		"plan/release/fixes/spec-bmp-moved.md":            "",
 		"plan/post-release/engineering/spec-bmp-moved.md": releaseSpecSource("BMP moved", "design"),
-		"plan/release/fixes/spec-bmp-added.md":            releaseSpecSource("BMP added", "skeleton"),
+		"plan/release/fixes/spec-bmp-added.md":            releaseSpecIn("BMP added", "skeleton", "bmp"),
 	})
 	releaseFixtureDay(t, root, "2026-08-03", map[string]string{
 		"plan/release/fixes/spec-rpki-done.md":              "",
@@ -152,15 +160,17 @@ func releaseRenderFixture() (releaseComponents, releaseHistory, []releaseRow, []
 	return components, history, rows, []int{14}
 }
 
-// renderReleaseFixture renders the hand-built countdown.
+// renderReleaseFixture renders the hand-built countdown and answers what a
+// reader without JavaScript reads: the section with every history marker
+// replaced by the value the build wrote into it (historyPlain).
 func renderReleaseFixture(t *testing.T) string {
 	t.Helper()
 	components, history, rows, after := releaseRenderFixture()
-	section, err := renderReleaseProgress(&components, &history, rows, after)
+	section, err := publishReleaseProgress(t.TempDir(), &components, &history, rows, after)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return section
+	return historyPlain(t, section)
 }
 
 var (
@@ -334,7 +344,7 @@ func TestTheCountdownRendersItsRowsAndHistory(t *testing.T) {
 func TestACountdownWithNothingClosedHasNoLog(t *testing.T) {
 	components, history, rows, after := releaseRenderFixture()
 	history.Closed = nil
-	section, err := renderReleaseProgress(&components, &history, rows, after)
+	section, err := publishReleaseProgress(t.TempDir(), &components, &history, rows, after)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -350,7 +360,7 @@ func TestACountdownWithNothingClosedHasNoLog(t *testing.T) {
 func TestACountdownOfOneDayIsRefused(t *testing.T) {
 	components, history, rows, after := releaseRenderFixture()
 	history.Days = history.Days[:1]
-	_, err := renderReleaseProgress(&components, &history, rows, after)
+	_, err := publishReleaseProgress(t.TempDir(), &components, &history, rows, after)
 	if err == nil || !strings.Contains(err.Error(), "needs two") {
 		t.Errorf("a one-day history rendered (%v), want a refusal naming the two days the trend needs", err)
 	}
@@ -360,9 +370,7 @@ func TestACountdownOfOneDayIsRefused(t *testing.T) {
 // day, to the share still open, which the line above it states.
 func TestTheTrendFallsAsWorkCloses(t *testing.T) {
 	_, history, _, _ := releaseRenderFixture()
-	var b textbuf.Buffer
-	renderReleaseTrend(&b, &history)
-	section := b.String()
+	section := renderReleaseFixture(t)
 	if !strings.Contains(section, `<strong>57%</strong> of the work still open, down from 100% on 1 October (4 open, 3 closed, 1 added since)`) {
 		t.Errorf("the trend does not state the share still open: %s", section)
 	}
@@ -383,10 +391,12 @@ func TestTheTrendFallsAsWorkCloses(t *testing.T) {
 	}
 }
 
-// VALIDATES: a release spec no component lists is counted in a "Not yet
-// assigned" cell rather than dropped, and the build publishes the history it
-// derived as data/release-history.json.
-func TestAnUnlistedReleaseSpecIsNotYetAssigned(t *testing.T) {
+// VALIDATES: a release spec counts in the component its Subsystem row names,
+// a spec filed after the release counts as post-release in the component its
+// row names, and the build publishes the history it derived as
+// data/release-history.json.
+// PREVENTS: a spec's component read from anywhere but its one declaration.
+func TestAReleaseSpecCountsInTheComponentItsRowNames(t *testing.T) {
 	root, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -394,19 +404,27 @@ func TestAnUnlistedReleaseSpecIsNotYetAssigned(t *testing.T) {
 	source := filepath.Join(root, "website")
 	writeHomeReleaseFixture(t, root, source)
 	releaseFixtureDay(t, root, "2026-08-04", map[string]string{
-		"plan/release/fixes/spec-unlisted.md": releaseSpecSource("Unlisted", "ready"),
+		"plan/release/fixes/spec-routed.md":               releaseSpecIn("Routed", "ready", "bgp"),
+		"plan/post-release/engineering/spec-bgp-later.md": releaseSpecIn("BGP later", "deferred", "bgp"),
 	})
 	output := t.TempDir()
 	section, err := homeReleaseProgress(Paths{Repository: root, Source: source, Output: output})
 	if err != nil {
 		t.Fatal(err)
 	}
+	section = historyPlain(t, section)
 	if !strings.Contains(section, `<p class="release-big">3</p>`) {
-		t.Error("the headline does not count the unlisted release spec")
+		t.Error("the headline does not count the release spec its row places")
 	}
-	cell := sliceBetween(t, section, `title="Not yet assigned to a component:`, "</li>")
-	if !strings.Contains(cell, `<span class="release-cell-left">1 left · 0 closed</span>`) {
-		t.Errorf("the Not yet assigned cell does not hold the unlisted spec: %s", cell)
+	cell := sliceBetween(t, section, `title="BGP:`, "</li>")
+	if !strings.Contains(cell, `<span class="release-cell-left">2 left · 1 closed</span>`) {
+		t.Errorf("the BGP cell does not hold the spec whose row names bgp: %s", cell)
+	}
+	if !strings.Contains(cell, "1 post-release") {
+		t.Errorf("the BGP cell does not count the post-release spec whose row names bgp: %s", cell)
+	}
+	if strings.Contains(section, "Not yet assigned") {
+		t.Errorf("the countdown still shows a Not yet assigned cell: %s", section)
 	}
 	var published releaseHistory
 	if err := readArtifactJSON(output, releaseHistoryArtifact, &published); err != nil {
@@ -420,11 +438,46 @@ func TestAnUnlistedReleaseSpecIsNotYetAssigned(t *testing.T) {
 	}
 }
 
+// VALIDATES: the build stops, naming the spec and the fix, on a release spec
+// with no Subsystem row, one naming a component the catalog lacks or one
+// after the release, and a spec declared both by a row and by a list.
+// PREVENTS: a release spec left out of every cell, the "Not yet assigned"
+// cell this replaced.
+func TestAReleaseSpecWithoutAKnownSubsystemStopsTheBuild(t *testing.T) {
+	cases := []struct {
+		name, path, text, refusal string
+	}{
+		{"no-row", "plan/release/fixes/spec-unlisted.md", releaseSpecSource("Unlisted", "ready"), "has no Subsystem row"},
+		{"unknown", "plan/release/fixes/spec-unlisted.md", releaseSpecIn("Unlisted", "ready", "bfd"), "names bfd in its Subsystem row"},
+		{"after", "plan/release/fixes/spec-unlisted.md", releaseSpecIn("Unlisted", "ready", "vpp"), "comes after the first release"},
+		{"twice", "plan/post-release/engineering/spec-bmp-moved.md", releaseSpecIn("BMP moved", "design", "bmp"), "declares its component twice"},
+	}
+	for _, test := range cases {
+		t.Run(test.name, func(t *testing.T) {
+			root, err := filepath.EvalSymlinks(t.TempDir())
+			if err != nil {
+				t.Fatal(err)
+			}
+			source := filepath.Join(root, "website")
+			writeHomeReleaseFixture(t, root, source)
+			releaseFixtureDay(t, root, "2026-08-04", map[string]string{test.path: test.text})
+			_, err = homeReleaseProgress(Paths{Repository: root, Source: source, Output: t.TempDir()})
+			if err == nil {
+				t.Fatalf("the build rendered the countdown over %s", test.path)
+			}
+			if !strings.Contains(err.Error(), test.path) || !strings.Contains(err.Error(), test.refusal) {
+				t.Fatalf("the build stopped without naming %s and %q: %v", test.path, test.refusal, err)
+			}
+		})
+	}
+}
+
 // VALIDATES: collectReleaseHistory classifies each change of the release tree
 // between one day and the next: a spec gone from the plan tree closed, a spec
 // still in it elsewhere moved out, a new release spec added, and a spec moved
 // from the old layout (plan/immediate, plan/pre-release) into plan/release
-// neither. Each closed spec counts for the component that lists it, the specs
+// neither. Each closed spec counts for the component its last text's
+// Subsystem row names, or closed-before-rows gives it, the specs
 // of one day are sorted by name, and the newest day comes first.
 // PREVENTS: the last closed spec and data/release-history.json changing from
 // one build of the same history to the next.
@@ -445,7 +498,7 @@ func TestTheReleaseHistoryClassifiesEachChange(t *testing.T) {
 		"plan/immediate/spec-legacy.md":            "",
 		"plan/release/fixes/spec-legacy.md":        releaseSpecSource("Legacy", "ready"),
 		"plan/pre-release/fixes/spec-old.md":       "",
-		"plan/release/fixes/spec-new.md":           releaseSpecSource("New", "skeleton"),
+		"plan/release/fixes/spec-new.md":           releaseSpecIn("New", "skeleton", "y"),
 		"plan/post-release/engineering/spec-up.md": releaseSpecSource("Elsewhere", "deferred"),
 	})
 	releaseFixtureDay(t, root, "2026-10-02", map[string]string{
@@ -454,10 +507,8 @@ func TestTheReleaseHistoryClassifiesEachChange(t *testing.T) {
 		"plan/release/fixes/spec-new.md":               "",
 		"plan/release/fixes/spec-legacy.md":            "",
 	})
-	components := releaseComponents{Release: []releaseComponent{
-		{ID: "x", Specs: []string{"legacy", "old"}},
-		{ID: "y", Specs: []string{"moving"}},
-	}}
+	components := releaseComponents{Release: []releaseComponent{{ID: "x"}, {ID: "y"}},
+		ClosedBeforeRows: map[string]string{"legacy": "x", "old": "x"}}
 	got, err := collectReleaseHistory(root, "2026-10-01", &components)
 	if err != nil {
 		t.Fatal(err)
@@ -470,10 +521,10 @@ func TestTheReleaseHistoryClassifiesEachChange(t *testing.T) {
 		},
 		Closed: []releaseClosed{
 			{Date: "2026-10-02", Name: "legacy", Component: "x"},
-			{Date: "2026-10-02", Name: "new", Component: ""},
+			{Date: "2026-10-02", Name: "new", Component: "y"},
 			{Date: "2026-10-01", Name: "old", Component: "x"},
 		},
-		Components: map[string][]int{"x": {1, 2}, "y": {0, 0}},
+		Components: map[string][]int{"x": {1, 2}, "y": {0, 1}},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("history =\n%+v\nwant\n%+v", got, want)
@@ -505,10 +556,10 @@ func TestASpecWrittenAndClosedWithinADayIsAddedAndClosed(t *testing.T) {
 	releaseFixtureDay(t, root, "2026-09-30", map[string]string{
 		"plan/README.md":                    "# Plan\n",
 		"plan/release/fixes/spec-steady.md": releaseSpecSource("Steady", "ready"),
-		"plan/release/fixes/spec-again.md":  releaseSpecSource("Again", "ready"),
+		"plan/release/fixes/spec-again.md":  releaseSpecIn("Again", "ready", "x"),
 	})
 	releaseFixtureDay(t, root, "2026-10-01", map[string]string{
-		"plan/release/fixes/spec-blink.md": releaseSpecSource("Blink", "ready"),
+		"plan/release/fixes/spec-blink.md": releaseSpecIn("Blink", "ready", "x"),
 		"plan/release/fixes/spec-drift.md": releaseSpecSource("Drift", "design"),
 		"plan/release/fixes/spec-again.md": "",
 	})
@@ -524,10 +575,7 @@ func TestASpecWrittenAndClosedWithinADayIsAddedAndClosed(t *testing.T) {
 	releaseFixtureDay(t, root, "2026-10-02", map[string]string{
 		"plan/release/fixes/spec-steady.md": releaseSpecSource("Steady", "in-progress"),
 	})
-	components := releaseComponents{Release: []releaseComponent{
-		{ID: "x", Specs: []string{"steady", "again", "blink"}},
-		{ID: "y", Specs: []string{"drift"}},
-	}}
+	components := releaseComponents{Release: []releaseComponent{{ID: "x"}, {ID: "y"}}}
 	got, err := collectReleaseHistory(root, "2026-10-01", &components)
 	if err != nil {
 		t.Fatal(err)
@@ -561,20 +609,74 @@ func TestAListedNameTheHistoryNeverClosedCountsNothing(t *testing.T) {
 	}
 	source := filepath.Join(root, "website")
 	writeHomeReleaseFixture(t, root, source)
-	listed := strings.Replace(releaseFixtureComponents, `"specs": ["bmp-added", "bmp-moved"]`, `"specs": ["bmp-added", "bmp-moved", "bmp-typo"]`, 1)
+	listed := strings.Replace(releaseFixtureComponents, `"specs": ["bmp-moved"]`, `"specs": ["bmp-moved", "bmp-typo"]`, 1)
 	if listed == releaseFixtureComponents {
-		t.Fatal("the fixture components no longer list bmp-added and bmp-moved together")
+		t.Fatal("the fixture components no longer list bmp-moved under bmp")
 	}
 	writeFixtureFile(t, filepath.Join(source, "data", releaseComponentsFile), listed)
 	section, err := homeReleaseProgress(Paths{Repository: root, Source: source, Output: t.TempDir()})
 	if err != nil {
 		t.Fatal(err)
 	}
-	cell := sliceBetween(t, section, `title="BGP Monitoring Protocol:`, "</li>")
+	cell := sliceBetween(t, historyPlain(t, section), `title="BGP Monitoring Protocol:`, "</li>")
 	if !strings.Contains(cell, `<span class="release-cell-left">1 left · 0 closed</span>`) {
 		t.Errorf("the BMP cell counts a name the history never closed: %s", cell)
 	}
 	if !strings.Contains(cell, `<span class="release-cell-pct">0<small>%</small></span>`) {
 		t.Errorf("the BMP cell's share closed counts a name the history never closed: %s", cell)
+	}
+}
+
+// VALIDATES: a closed spec takes the component of its last text's Subsystem
+// row, or of its closed-before-rows entry when it closed with no row; the
+// history stops, naming the spec and the fix, on a closed spec declared by
+// both or by neither, and on a closed-before-rows name the quarter never
+// closes (a misspelling, or a spec closed in an earlier quarter).
+// PREVENTS: a closure counted for no component, and a frozen record that
+// grows or keeps names no closure of the quarter needs.
+func TestAClosedSpecTakesItsLastRowOrItsFrozenEntry(t *testing.T) {
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	releaseFixtureGit(t, root, "", "init", "-q", "--initial-branch=main")
+	releaseFixtureDay(t, root, "2026-09-30", map[string]string{
+		"plan/README.md":                    "# Plan\n",
+		"plan/release/fixes/spec-before.md": releaseSpecSource("Before", "ready"),
+		"plan/release/fixes/spec-rowed.md":  releaseSpecIn("Rowed", "ready", "y"),
+	})
+	releaseFixtureDay(t, root, "2026-10-01", map[string]string{
+		"plan/release/fixes/spec-before.md": "",
+		"plan/release/fixes/spec-rowed.md":  "",
+	})
+	catalog := func(frozen map[string]string) *releaseComponents {
+		return &releaseComponents{Release: []releaseComponent{{ID: "x"}, {ID: "y"}}, ClosedBeforeRows: frozen}
+	}
+	got, err := collectReleaseHistory(root, "2026-10-01", catalog(map[string]string{"before": "x"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []releaseClosed{
+		{Date: "2026-10-01", Name: "before", Component: "x"},
+		{Date: "2026-10-01", Name: "rowed", Component: "y"},
+	}
+	if !reflect.DeepEqual(got.Closed, want) {
+		t.Errorf("closed = %+v, want %+v", got.Closed, want)
+	}
+	if !reflect.DeepEqual(got.Components, map[string][]int{"x": {1}, "y": {1}}) {
+		t.Errorf("components = %v, want one closed in each", got.Components)
+	}
+	for _, test := range []struct {
+		name    string
+		frozen  map[string]string
+		refusal string
+	}{
+		{"neither", nil, "before closed this quarter with no Subsystem row"},
+		{"both", map[string]string{"before": "x", "rowed": "y"}, "rowed is declared twice"},
+		{"never-closed", map[string]string{"before": "x", "befor": "x"}, "befor is in closed-before-rows"},
+	} {
+		if _, err := collectReleaseHistory(root, "2026-10-01", catalog(test.frozen)); err == nil || !strings.Contains(err.Error(), test.refusal) {
+			t.Errorf("%s: the history did not stop with %q: %v", test.name, test.refusal, err)
+		}
 	}
 }

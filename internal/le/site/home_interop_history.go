@@ -33,9 +33,8 @@ type interopHistoryGap struct {
 
 // interopHistory is data/interop-history.json: the scenarios defined at the
 // last commit of each day since the quarter began, classified by today's
-// area map. Nothing publishes it yet: the homepage card that reads it waits on
-// the decision over its figure markers, and encodeInteropHistory answers its
-// bytes.
+// area map. homeInteropScenarios publishes it with the view of it the homepage
+// card shows, and encodeInteropHistory answers its bytes.
 //
 // Days, Totals and every series of Areas run in step, one entry per day.
 // Totals counts every visible scenario of the day. An area's entry is null on
@@ -55,6 +54,10 @@ type interopHistory struct {
 	Added     []string            `json:"added"`
 	Removed   []string            `json:"removed"`
 	Gaps      []interopHistoryGap `json:"gaps"`
+	// View holds what the homepage card shows of this history, as the text it
+	// prints: the one copy the card's markers are filled from. The collector
+	// leaves it nil, and homeInteropScenarios sets it.
+	View *interopView `json:"view,omitempty"`
 }
 
 // collectInteropHistory derives the quarter's scenario history from the

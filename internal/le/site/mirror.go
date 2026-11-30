@@ -47,11 +47,12 @@ func writeMarkdownMirror(htmlPath, markdown string) error {
 
 // mirrorSkipTags name elements a reader of the Markdown never wants: script and
 // style are not prose, and the rest are controls or drawing primitives that
-// carry no text a mirror should show.
+// carry no text a mirror should show. A template is the unfilled row of a
+// history list (historyview.go): the rows a reader sees follow it.
 var mirrorSkipTags = map[string]bool{
 	htmlTagScript: true, htmlTagStyle: true, "svg": true, "button": true, "input": true,
 	"select": true, "defs": true, "path": true, "textarea": true, "form": true,
-	"noscript": true,
+	"noscript": true, "template": true,
 }
 
 // mirrorSkipClasses name components whose text is decoration: the dots of a

@@ -308,6 +308,11 @@ func Create(root string, options *Options) (Prepared, error) {
 		if err := specMechanismsRefusal(root, paths, removed, selection, content.before); err != nil {
 			return result, err
 		}
+		// A spec of the first release names its component in one Subsystem
+		// row, and no spec is declared twice (specsubsystem.go).
+		if err := specSubsystemRefusal(root, paths, removed, selection, content.before); err != nil {
+			return result, err
+		}
 		// A spec closure owes a news fragment or a no-news reason, and a
 		// carried fragment owes a valid shape (newsfragment.go).
 		noNews, err = newsFragmentRefusal(root, options, paths, removed, selection, content)

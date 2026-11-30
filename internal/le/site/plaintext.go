@@ -314,9 +314,10 @@ func plainFiguresOfArtifact(output string) ([]plainFigure, error) {
 // preview description is read without the script that fills a marker. Text
 // inside an element carrying data-ze-stat (a value of data/site-facts.json) or
 // data-ze-rfc (a value of data/rfc/<stem>.json) is marked. Text inside code,
-// pre, script and style is not prose a reader takes as a figure. The text
-// attributes a reader or a crawler reads (meta content, title, alt, aria-label)
-// are judged with the text.
+// pre, script and style is not prose a reader takes as a figure, and a template
+// is a history list's unfilled row. The text attributes a reader or a crawler
+// reads (meta content, title, alt, aria-label) are judged with the text, except
+// one the element marks as a history file's value (data-ze-history-<attribute>).
 func plainFigures(page, content string, figures []publishedFigure) ([]plainFigure, error) {
 	document, err := xhtml.Parse(strings.NewReader(content))
 	if err != nil {
@@ -336,13 +337,17 @@ func plainFigures(page, content string, figures []publishedFigure) ([]plainFigur
 			if figureMarked(node) {
 				continue
 			}
-			if slices.Contains([]string{htmlTagCode, "pre", htmlTagScript, htmlTagStyle}, node.Data) {
+			if slices.Contains([]string{htmlTagCode, "pre", htmlTagScript, htmlTagStyle, htmlTagTemplate}, node.Data) {
 				continue
 			}
 			for _, attribute := range node.Attr {
-				if figureAttribute(node.Data, attribute.Key) {
-					findings = append(findings, figuresIn(page, attribute.Val, figures)...)
+				if !figureAttribute(node.Data, attribute.Key) {
+					continue
 				}
+				if historyPlacedAttribute(node, attribute.Key) {
+					continue
+				}
+				findings = append(findings, figuresIn(page, attribute.Val, figures)...)
 			}
 		}
 		for child := node.LastChild; child != nil; child = child.PrevSibling {
@@ -355,7 +360,8 @@ func plainFigures(page, content string, figures []publishedFigure) ([]plainFigur
 // figureMarked answers whether an element carries one of the four markers:
 // a site-facts value, an RFC figure, an RFC proof bar (rfc-figures.js fills
 // its text from data/rfc/<stem>.json, as it fills data-ze-rfc) or a
-// size-history figure.
+// history figure: a size of the committed size history, or a value of the view
+// of a history file the build derives (historyview.go).
 func figureMarked(node *xhtml.Node) bool {
 	for _, attribute := range node.Attr {
 		if attribute.Key == "data-ze-stat" {
@@ -368,6 +374,22 @@ func figureMarked(node *xhtml.Node) bool {
 			return true
 		}
 		if attribute.Key == "data-ze-history" {
+			return true
+		}
+	}
+	return false
+}
+
+// htmlTagTemplate is the unfilled row of a history list: its markers name no
+// row, and the rows a reader sees follow it.
+const htmlTagTemplate = "template"
+
+// historyPlacedAttribute answers whether an element's attribute is a value of
+// a history file: the element marks it data-ze-history-<attribute>, and the
+// build and site.js write the file's value into it.
+func historyPlacedAttribute(node *xhtml.Node, name string) bool {
+	for _, attribute := range node.Attr {
+		if attribute.Key == "data-ze-history-"+name {
 			return true
 		}
 	}

@@ -4,10 +4,12 @@ package site
 
 import (
 	"encoding/json"
+	"html"
 	"maps"
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -311,33 +313,46 @@ func TestInteropAreasFileCoversEveryKey(t *testing.T) {
 	}
 }
 
-// VALIDATES: each area's label and "What the cases cover" sentence are the
-// homepage table's own, word for word, so moving them into the file drops no
-// text and the two copies cannot drift while both exist.
+// VALIDATES: each area of the areas file has one row of the homepage scenario
+// card, and that one row holds the area's label, its own count marked as
+// interop.protocols.<id>, and its "What the cases cover" sentence, word for
+// word. Method: the fixture gives the area at index i of the file 100-i
+// scenarios, and the area of unreviewed cases 4, so a count beside the wrong
+// label is told apart.
+// PREVENTS: the card dropping an area's words, or pairing a label with
+// another area's count or sentence, when its layout changes.
 func TestInteropAreasKeepTheHomepageWording(t *testing.T) {
-	snapshot, err := parseSiteFactSnapshot([]byte(`{"interop":{"protocols":{"other":4}}}`))
-	if err != nil {
-		t.Fatal(err)
-	}
-	otherRow, err := homeInteropOtherRow(snapshot)
-	if err != nil {
-		t.Fatal(err)
-	}
+	card := interopCardFixture(t, "4")
+	rows := strings.Split(card, `<li class="scenario-area `)[1:]
 	areas := checkoutInteropAreas(t)
+	if len(rows) != len(areas.Areas) {
+		t.Fatalf("the scenario card holds %d area rows, want one for each of the %d areas", len(rows), len(areas.Areas))
+	}
 	for index := range areas.Areas {
 		area := &areas.Areas[index]
+		count := strconv.Itoa(100 - index)
 		if area.ID == sitefacts.InteropProtocolOther {
-			for _, want := range []string{`rowheader">` + area.Label + `</th>`, `<td role="cell">` + area.Covers + `</td>`} {
-				if !strings.Contains(otherRow, want) {
-					t.Errorf("the Other protocols row lacks %s", want)
-				}
+			count = "4"
+		}
+		name := `<span class="scenario-box-name">` + html.EscapeString(area.Label) + `</span>`
+		var held []string
+		for _, row := range rows {
+			item, _, _ := strings.Cut(row, "</li>")
+			if strings.Contains(item, name) {
+				held = append(held, item)
 			}
+		}
+		if len(held) != 1 {
+			t.Errorf("%d rows of the scenario card are named %s, want one", len(held), area.Label)
 			continue
 		}
-		row := `<th scope="row" role="rowheader">` + area.Label + `</th><td role="cell">{{ze:interop.protocols.` +
-			area.ID + `}}</td><td role="cell">` + area.Covers + `</td>`
-		if !strings.Contains(homeTemplate, row) {
-			t.Errorf("the homepage table holds no row %s", row)
+		for _, want := range []string{
+			`<span class="scenario-box-count">` + markedFact("interop.protocols."+area.ID, count) + `</span>`,
+			`<p class="scenario-covers">` + html.EscapeString(area.Covers) + `</p>`,
+		} {
+			if !strings.Contains(held[0], want) {
+				t.Errorf("the row of %s lacks %s: %s", area.Label, want, held[0])
+			}
 		}
 	}
 }
