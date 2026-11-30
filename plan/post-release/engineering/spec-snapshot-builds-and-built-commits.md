@@ -5,7 +5,7 @@
 | Status | design |
 | Scope | tooling |
 | Priority | P3 |
-| Release reason | Build and gate tooling: a commit that does not compile, or a verdict on another session's half-written file, costs release evidence, but no shipped behaviour changes |
+| Release reason | Build and gate tooling: a verdict on another session's half-written file, or an artifact reused without proof it matches its inputs, costs release evidence, but no shipped behaviour changes. A commit that does not compile is not this spec's to stop: CI's verify of the pushed commit catches it, by Thomas's choice of C-1 (c) |
 | Depends | - (`spec-verification-debt-derived` closed on 2026-10-23: the derived debt is `internal/le/commit/owed.go`, the green record `internal/le/verify/green.go`, both described in `docs/architecture/testing/verify-freshness-scope.md`) |
 | Phase | - |
 | Handoff | - |
@@ -24,17 +24,18 @@ actually records. Three faces of one mechanism:
 
 1. A lab, a verify stage or a gate compiles or judges the live tree, so its
    verdict includes files no one asked it to judge.
-2. `./le commit create` never compiles the tree it commits, so a consumer lands
-   without its producer and `main` stops compiling for hours. Thomas chose on
-   2026-11-30 (C-1, option (c)) that this compile stays CI's: commit create
-   gains no compile, and this spec's share of the face is that commit create
-   takes the tree it commits from the one builder (AC-3).
+2. `./le commit create` compiles nothing, so a commit can land a consumer
+   without its producer. This spec does nothing about that: Thomas chose on
+   2026-11-30 (C-1, option (c)) that the committed-tree compile stays CI's, so
+   CI's verify of the pushed commit catches such a commit, and the window
+   between the commit and its push is accepted. Commit create is in this spec
+   only because it takes the tree it commits from the one builder (AC-3).
 3. Artifacts built from the tree (`bin/le`, `bin/ze`, kernel and image caches,
    the verify failure index) are reused without proof they match the inputs
    that made them, because keys and staleness checks are hand-listed or
    mtime-based.
 
-**Why it matters.** 85 journal rows, listed under "Owned journal rows" (61 when the spec was written on 2026-10-23). Each red was attributed to "another
+**Why it matters.** 84 journal rows, listed under "Owned journal rows" (61 when the spec was written on 2026-10-23). Each red was attributed to "another
 session" and left, because the gate could not say which tree it judged. A
 broken `main` blocks every session at once.
 
@@ -107,7 +108,7 @@ The reading changes the design's centre. HEAD plus named paths as an immutable g
 
 ## Design documents
 
-Derived on 2026-11-29 by `./le spec design documents` from the directories of `## Subsystems changed`, and derived again on 2026-11-30 after C-1 was decided (c): `internal/le/repo/compiles` left the subsystems, so `docs/architecture/testing/tracked-build-gate.md` is no longer derived and its two rows were removed. That page's opening paragraph is still departed from, under "Documents departed from". The derivation expands each directory to every file under it, so most pages here are reached through a file this spec does not touch; those rows are `silent` and say which file reached them. That breadth is the derivation's own, and this spec does not change it.
+Derived on 2026-11-29 by `./le spec design documents` from the directories of `## Subsystems changed`, and derived again on 2026-11-30 after C-1 was decided (c): `internal/le/repo/compiles` left the subsystems, so `docs/architecture/testing/tracked-build-gate.md` is no longer derived and its two rows were removed. AC-1 still contradicts that page's opening paragraph, so the page keeps one row added by hand below, the only row here that is not derived, and its entry under "Documents departed from". The derivation expands each directory to every file under it, so most pages here are reached through a file this spec does not touch; those rows are `silent` and say which file reached them. That breadth is the derivation's own, and this spec does not change it.
 
 | Document | Section | Derived from | Binding statement | Verdict | How this design stands against it |
 |----------|---------|--------------|-------------------|---------|-----------------------------------|
@@ -124,6 +125,7 @@ Derived on 2026-11-29 by `./le spec design documents` from the directories of `#
 | `docs/functional-tests.md` | Release Gate Coverage | anchored to `internal/le/verify/engine/artifacts.go` | "ends (`atomicWrite`), so a reader never meets a half-written one and the newest" | agrees | The verify-artifact half of AC-8 already holds by this statement, and AC-6 adds its field through the same write |
 | `docs/architecture/testing/interop.md` | The start probe | the `// Design:` page of `internal/le/interoplab/zebuild.go` | "started with once, right after its build. `StageBinaries` runs it in a" | agrees | The probe still runs right after the build; only the tree the build reads changes (AC-1) |
 | `docs/architecture/testing/test-health.md` | The floors | anchored to `internal/le/commit/prepare.go` | "The ratchet scans the WORKING TREE, so an inert test is caught by the" | departs | AC-1: a verify run judges a snapshot, so the ratchet inside it scans HEAD plus the named paths. An unnamed uncommitted test is outside the run, and the snapshot report lists it as left out |
+| `docs/architecture/testing/tracked-build-gate.md` | The Tracked-Build Gate, opening paragraph | not derived: added by hand because AC-1 contradicts the paragraph | "Every other build and test target in this repository compiles the WORKING TREE" | departs | AC-1: the labs, verify, discrimination and lint planning compile a snapshot of HEAD plus the paths their caller names, so the sentence stops being true of them. The page is rewritten to name those and what still compiles the working tree (a session's own scoped test runs). "Detective, not preventive" is unchanged, since the committed-tree compile stays CI's (C-1, option (c)) |
 | `docs/architecture/appliance/build-artifacts.md` | The runtime kernel the appliance image boots | the `// Design:` page of `internal/appliance/cache.go` | "The image's kernel package is assembled from the keyed cache entry, never from" | agrees | AC-7 keeps the keyed entry and exports the key's input set, so the nightly workflow keys its cache by the same inputs |
 | `docs/architecture/testing/ci-workflows.md` | The Docker labs run on Ze's kernel | anchored to `internal/le/interoplab/lab.go`; the page of `.github/workflows` | "builds the entry on a miss with" | agrees | The workflow still restores the entry and builds on a miss; AC-7 changes where its key comes from |
 | `docs/architecture/core-design.md` | Command engine and composition roots | the `// Design:` page of `internal/le/commit/actions.go` | "no second command engine for repository tooling" | agrees | Any new action (the key a workflow reads) registers through `leroot` like every le tool |
@@ -278,7 +280,7 @@ le to git (private index, object store, never the shared index or HEAD); le to t
 | AC-7 | the runtime-kernel cache key, the golangci-lint cache, the terminal-demo renderer image tag, job admission's share key | each is derived from the builder's declared input set (`kernelbuilder` files, ruleguard rules, the Dockerfile, every parameter); the nightly workflow takes its key from `./le`, not a hand list |
 | AC-8 | verify artifact paths, the hook's derived-artifact rebuild | write under a lock with an atomic rename; two concurrent writers never lose a row or a file |
 | AC-9 | discrimination breaks the producer | in a snapshot; the shared index and working tree are untouched |
-| AC-10 | every row in "Owned journal rows" | re-checked after the change: fixed, or still red with a cause that is not the live tree, an unbuilt commit, or an unkeyed artifact |
+| AC-10 | every row in "Owned journal rows" | re-checked after the change, and each ends in exactly one of three ways, so none stays open under this spec at closure: (a) fixed, its journal row marked `fixed:` with the evidence; (b) where its cause is an unbuilt commit, closed as caught by CI's verify of the pushed commit, by Thomas's choice of C-1 (c), its journal row marked `fixed:` and citing that CI run; (c) moved into the owned journal rows table of the spec that will fix it, with the journal row's Spec cell repointed to that spec. Ending (b) is open only to an unbuilt-commit cause |
 | AC-11 | the post-commit shared-index sync meets `.git/index.lock` that no live process holds (an empty file left by a killed git, seen twice on 2026-10-23) | the sync tells a dead lock from a held one, says which it found, and either repairs the index or prints the exact repair. The held half holds today: `renderSharedIndexRepair` retries once a second for 30 seconds and then prints the repair. The dead half is the work: today a dead lock is waited on for the 30 seconds and the printed repair says to run "once .git/index.lock is released", which never happens |
 
 AC-2, a report-only compile of the packages a commit reaches, left the spec on 2026-11-30, when Thomas chose option (c) of C-1: the committed-tree compile stays CI's. The other criteria keep their numbers.
@@ -368,7 +370,7 @@ Builds and gates stop reading the shared checkout. One builder in `internal/le/s
 
 - `docs/architecture/testing/verify-freshness-scope.md`, "Native stage execution": "runs the stage as its own le process: on Linux the running image itself (`/proc/self/exe`)". After: a run that judges a commit starts its stages from the le built from that commit's inputs, and that image stays the same for the whole run.
 - `docs/architecture/testing/test-health.md`, "The floors": "The ratchet scans the WORKING TREE, so an inert test is caught by the". After: inside a verify run the ratchet scans the snapshot the run judges, and an unnamed uncommitted test is listed as left out.
-- `docs/architecture/testing/tracked-build-gate.md`, its opening paragraph, which no derived row covers: "Every other build and test target in this repository compiles the WORKING TREE". After: the labs, verify and discrimination compile a snapshot, and the page names what still compiles the working tree (a session's own scoped test runs).
+- `docs/architecture/testing/tracked-build-gate.md`, its opening paragraph, whose Design documents row is the one added by hand, since the derivation no longer reaches the page: "Every other build and test target in this repository compiles the WORKING TREE". After: the labs, verify and discrimination compile a snapshot, and the page names what still compiles the working tree (a session's own scoped test runs).
 
 ### Choices for Thomas
 
@@ -437,7 +439,6 @@ No row is routed here. The one this table held routed a slow compile check in co
 | concurrent-session-corruption.md | 2026-09-06 | main at HEAD, over internal/le/interoplab/ipsec/checkers.go and test/intero |
 | concurrent-session-corruption.md | 2026-09-20 | ./le rfc discriminate-record ... route revert, and the SHARED git index |
 | concurrent-session-corruption.md | 2026-10-11 | ./le test qemu docker-lab and the interop-ipsec ze cross-compile, both buil |
-| committed-tree-does-not-build.md | 2026-09-23 | Frozen RSVP tests, native staticcheck matrix part 2/6 |
 | stale-artifact-reused.md | 2026-11-28 | ./le dispatcher runs the previous build while HEAD's build stages, with no line saying so |
 | stale-artifact-reused.md | 2026-10-17 | ./le test deployment docker-l2tp-ppp-test, shared bin/le |
 | stale-artifact-reused.md | 2026-10-14 | RuntimeKernelCacheDir (internal/le/test/deployment/gokrazyimage.go), the bu |
@@ -495,9 +496,14 @@ No row is routed here. The one this table held routed a slow compile check in co
 | gate-verdict-depends-on-the-machine.md | 2026-10-21 | `staticRecipe` takes compiler and musl from Alpine's live repository |
 | gate-verdict-depends-on-the-machine.md | 2026-10-21 | stale patched-GOROOT cache key widens `le repo changed scope` to `./...` |
 
+How two rows end under AC-10, named now because their cause is not the live tree or an unkeyed artifact:
+
+- `tree-state-claim-published-unverified.md`, 2026-09-12 (no gate builds `cmd/ze` from HEAD content) ends under (b). Its cause is an unbuilt commit. CI's verify of the pushed commit compiles HEAD and runs the functional suites over it, and the launcher's smoke test already refuses a le build that does not start, so a commit like `bd11ff12af` is caught at push. The window between the commit and its push is the one Thomas accepted with C-1 (c). At closure the row is marked `fixed:` and cites the CI run.
+- `committed-tree-does-not-build.md`, 2026-10-05 (the FreeBSD, DragonFly and WASI census) is a platform-contract defect that no part of this design touches, so it ends under (c). On 2026-11-30 no existing spec under `plan/` was found whose scope takes it: `spec-bsd-family-interface-backend` targets FreeBSD, OpenBSD and macOS interface, route and transport backends and leaves their compile fixes outside it, and `spec-release-build` names every non-Linux port as separate work. It stays listed here only until the spec that owns it exists, because the commit gate refuses an open row no spec lists.
+
 ## Rows found already fixed
 
-Another agent closes these in the journal; this spec does not edit `plan/journal/`.
+Another agent closes these in the journal, except the 2026-09-23 RSVP row, whose journal row was marked `fixed:` by the commit that moved it here.
 
 | Class file | Date | Surface (short) | Evidence |
 |------------|------|-----------------|----------|
@@ -507,6 +513,7 @@ Another agent closes these in the journal; this spec does not edit `plan/journal
 | committed-tree-does-not-build.md | 2026-09-11 | checkDependencyDrift, go.mod against dependencies.json | HEAD `website/data/dependencies.json` carries `github.com/prometheus/common` |
 | committed-tree-does-not-build.md | 2026-09-16 | config test binary, warningsNaming calling Snapshot | HEAD `loader_test.go` reads `entries, err := ...Snapshot(...)` |
 | committed-tree-does-not-build.md | 2026-09-22 | PPP manager_test.go duplicate declarations | HEAD has no duplicate `reg :=` / `pair :=` in one scope |
+| committed-tree-does-not-build.md | 2026-09-23 | Frozen RSVP tests, native staticcheck matrix part 2/6 | Checked by the main session at HEAD `c6022a1d7d` on 2026-11-30: `frr_rfc4090_test.go` is no longer tracked (`d9e0b9595d` renamed the rsvpte test files), and `./le test unit pkg path ./internal/plugins/rsvpte/ vet` exits 0 |
 | concurrent-session-corruption.md | 2026-09-04 | the commit script's concurrency guard (renderBlock) | replaced by a private index seeded from the parent (`a9f2207a38`) |
 | concurrent-session-corruption.md | 2026-09-03 | the window between preparing and running a commit script | blobs are fixed at prepare by `snapshotIndexEntries` (`a9f2207a38`) |
 | concurrent-session-corruption.md | 2026-09-04 | script.go renderBlock, the window inside the script | same private index (`a9f2207a38`) |
