@@ -1,0 +1,20 @@
+# pppoe-accounting-freeradius: two detail instances, one fixed file each, that
+# the checker reads (internal/le/interoplab/pppoe/accounting_freeradius.go).
+#
+# ze_detail records every Accounting-Request the server accepted. ze_auth_detail
+# records every Access-Request the server received, before any module changed
+# it, so the checker compares the NAS-Port and NAS-Port-Id of the accounting
+# records with the ones Ze authenticated the session under.
+detail ze_detail {
+	filename = ${logdir}/ze-detail
+	escape_filenames = no
+	permissions = 0644
+	header = "%t"
+}
+
+detail ze_auth_detail {
+	filename = ${logdir}/ze-auth-detail
+	escape_filenames = no
+	permissions = 0644
+	header = "%t"
+}

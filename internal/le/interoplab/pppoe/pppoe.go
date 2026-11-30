@@ -66,6 +66,10 @@ const (
 	// modules are the host's: a lab container never loads one
 	// (spec-lab-containers-least-privilege, D-7).
 	netAdminCapability = "NET_ADMIN"
+
+	// radiusPeerName is the FreeRADIUS peer of pppoe-accounting-freeradius.
+	// It is declared here, untagged, so privilege_test.go can name it.
+	radiusPeerName = "freeradius"
 )
 
 // Options carries the native scenario selector and image-build controls.
@@ -115,6 +119,10 @@ func RunAt(ctx context.Context, root string, options Options) interoplab.SuiteRe
 		plans = append(plans, plan)
 	}
 
+	images, err := plannedImages(root, plans)
+	if err != nil {
+		return setupFailure(err)
+	}
 	docker := interoplab.NewDocker()
 	suite := interoplab.Suite{
 		SuffixVariable:     environment.SuffixVariable,
@@ -128,7 +136,7 @@ func RunAt(ctx context.Context, root string, options Options) interoplab.SuiteRe
 			preflight(),
 			interoplab.StageBinaries(root, options.NoBuild, LabBinaries()...),
 		),
-		Images:    imageBuilds(root),
+		Images:    images,
 		Scenarios: plans,
 		NoBuild:   options.NoBuild,
 		Checkout:  root,
@@ -151,6 +159,8 @@ func setupFailure(err error) interoplab.SuiteReport {
 // cannot run is worse than offering none. Every build that RUNS this lab
 // carries the tag, so nothing is lost -- the `le` script and the CI workflows
 // both build the le personality with every tag feature-gates.txt declares.
+// The map also holds the scenarios that drive the access concentrator's own
+// build, such as pppoe-accounting-freeradius (register_accounting_freeradius.go).
 var wireCheckers = map[string]interoplab.Checker{}
 
 func checkers() map[string]interoplab.Checker {
@@ -195,6 +205,32 @@ func LabBinaries() []interoplab.LabBinary {
 // registrations (register_images.go).
 func imageBuilds(root string) []interoplab.ImageBuild {
 	return interoplab.SuiteImages(imageOwner, interoplab.ImageContext{Root: root})
+}
+
+// plannedImages answers this suite's own images and every other registered
+// image a planned peer names, such as FreeRADIUS for
+// pppoe-accounting-freeradius, so a run pulls only what its scenarios start.
+// A peer image nobody registered is refused before any container runs.
+func plannedImages(root string, plans []interoplab.ScenarioPlan) ([]interoplab.ImageBuild, error) {
+	builds := imageBuilds(root)
+	var foreign []string
+	for index := range plans {
+		for peerIndex := range plans[index].Peers {
+			peer := &plans[index].Peers[peerIndex]
+			if slices.ContainsFunc(builds, func(build interoplab.ImageBuild) bool { return build.Name == peer.Image }) {
+				continue
+			}
+			foreign = append(foreign, peer.Image)
+		}
+	}
+	if len(foreign) == 0 {
+		return builds, nil
+	}
+	resolved, _, err := interoplab.ResolveImages(interoplab.ImageContext{Root: root}, foreign)
+	if err != nil {
+		return nil, err
+	}
+	return append(builds, resolved...), nil
 }
 
 func preflight() interoplab.PreflightCheck {

@@ -68,8 +68,13 @@ func TestPPPoELabPeersRunWithoutPrivilege(t *testing.T) {
 // (ipv6SessionArguments) on both peers, plus the generic net-sysctl write
 // grant on Ze alone, because the client writes accept_ra, autoconf and
 // forwarding on each session device it creates. accel-ppp writes no sysctl
-// the scenario relies on, so it never gets the write grant.
+// the scenario relies on, so it never gets the write grant. FreeRADIUS, the
+// server of pppoe-accounting-freeradius, answers UDP and writes files in its
+// own container, so it holds no grant at all.
 func peerGrants(peer string, ipv6 bool) grantcheck.Grants {
+	if peer == radiusPeerName {
+		return grantcheck.Grants{}
+	}
 	grants := grantcheck.Grants{Capabilities: []string{"NET_ADMIN"}, Devices: []string{"/dev/ppp"}}
 	if !ipv6 {
 		return grants

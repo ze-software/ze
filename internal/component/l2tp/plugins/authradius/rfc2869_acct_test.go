@@ -30,7 +30,10 @@ type capturedAcct struct {
 	callingStationID string
 	peerAddr         string
 	nasPortID        string
-	numericAttrs     map[uint8][]byte
+	// nasPort is the NAS-Port attribute's value octets (RFC 2865 Section
+	// 5.5), nil when the record carried none.
+	nasPort      []byte
+	numericAttrs map[uint8][]byte
 	// class holds each Class attribute (RFC 2865 Section 5.25) the record
 	// carried, as octets, in packet order.
 	class [][]byte
@@ -72,6 +75,9 @@ func (c *acctCapture) add(pkt *radius.Packet) {
 		cap.peerAddr = net.IP(v).String()
 	}
 	cap.nasPortID = string(pkt.FindAttr(radius.AttrNASPortID))
+	if v := pkt.FindAttr(radius.AttrNASPort); v != nil {
+		cap.nasPort = append([]byte(nil), v...)
+	}
 	c.mu.Lock()
 	c.packets = append(c.packets, cap)
 	c.mu.Unlock()

@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC2869-5.17-1",
+    "polarity": "positive",
+    "unit": "internal/component/l2tp/plugins/authradius/acct_test.go::TestAcctPPPoELabelsMatchAccessRequest",
+    "unit-sha": "48e97ff18c7aced6",
+    "claim-sha": "03c221604cb5af81",
+    "route": "mutant",
+    "producer": "internal/component/l2tp/plugins/authradius/acct.go::buildAcctPacket",
+    "producer-sha": "653162f521446891",
+    "break": "line 906: \"nasPortIDAttrFromText(sess.nasPortID)\" -\u003e \"nasPortIDAttrFromText(\\\"\\\")\""
+  }
+]

@@ -1,0 +1,49 @@
+# pppoe-accounting-freeradius: the whole virtual server, written out.
+#
+# Access-Requests on 1812 and Accounting-Requests on 1813 (RFC 2866 Section 3),
+# one listener each, as the subscriber suite's server does
+# (test/interop-radius-subscriber/site-default). ze_auth_detail logs each
+# Access-Request first, so the record holds the attributes Ze sent.
+# Authentication is CHAP against the users file. Accounting writes every record
+# to the ze_detail file.
+server default {
+	listen {
+		type = auth
+		ipaddr = *
+		port = 1812
+	}
+
+	listen {
+		type = acct
+		ipaddr = *
+		port = 1813
+	}
+
+	authorize {
+		ze_auth_detail
+		preprocess
+		chap
+		files
+		pap
+	}
+
+	authenticate {
+		Auth-Type CHAP {
+			chap
+		}
+		Auth-Type PAP {
+			pap
+		}
+	}
+
+	preacct {
+		preprocess
+	}
+
+	accounting {
+		ze_detail
+	}
+
+	post-auth {
+	}
+}

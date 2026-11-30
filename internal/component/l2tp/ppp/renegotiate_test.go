@@ -625,6 +625,76 @@ func TestRenegotiationRestartsNCPOnKeptAddress(t *testing.T) {
 	})
 }
 
+// renegotiatedMRU is the MRU the peer's renegotiation Configure-Request asks
+// for in TestRenegotiationStillProgramsDataplane: below the 1500 its first
+// request left by omitting the option (RFC 1661 Section 6.1), and above the
+// IPv4 minimum, so Ze acks it.
+const renegotiatedMRU = 1400
+
+// VALIDATES: AC-6 -- an established session whose peer renegotiates LCP with
+// a smaller MRU (1400, where its first request named none and so meant 1500)
+// reprograms pppN through activateNetwork: SetMTU runs again with 1400,
+// EventSessionParamsChanged reports 1400, and AddAddressP2P programs the kept
+// 192.0.2.1/192.0.2.2 pair again.
+// PREVENTS: a renegotiation that reopens the session on the MTU of its first
+// activation, or that reassigns the kept address without putting it back on
+// pppN (A-3: PPP itself applies the parameters a renegotiation changes).
+func TestRenegotiationStillProgramsDataplane(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s, events, auth, ips, backend := renegotiationSession(t, AuthMethodNone, true)
+		peer := runLifecycleSession(t, s)
+		openRenegotiationLCP(t, peer)
+		authenticateRenegotiationSession(t, peer, auth, AuthMethodNone)
+		openRenegotiationIPCP(t, peer, ips)
+		renegotiationEventsUntil[EventSessionIPAssigned](t, events)
+		up, _ := renegotiationEventsUntil[EventSessionUp](t, events)
+		if up.MTU != MaxFrameLen {
+			t.Fatalf("first EventSessionUp MTU = %d, want the default %d", up.MTU, MaxFrameLen)
+		}
+		firstMTU := backend.MTUCalls()
+		if len(firstMTU) != 1 || firstMTU[0].mtu != MaxFrameLen {
+			t.Fatalf("SetMTU calls at first activation = %+v, want one of %d", firstMTU, MaxFrameLen)
+		}
+
+		mruOption := []byte{LCPOptMRU, 4, 0, 0}
+		binary.BigEndian.PutUint16(mruOption[2:], renegotiatedMRU)
+		writeLifecyclePacket(t, peer, ProtoLCP, LCPConfigureRequest, 0x42, mruOption)
+		lcp := readLifecyclePacket(t, peer, ProtoLCP, LCPConfigureRequest)
+		ack := readLifecyclePacket(t, peer, ProtoLCP, LCPConfigureAck)
+		if ack.Identifier != 0x42 || !bytes.Equal(ack.Data, mruOption) {
+			t.Fatalf("Configure-Ack = id %d data %x, want id 66 echoing MRU option %x", ack.Identifier, ack.Data, mruOption)
+		}
+		writeLifecyclePacket(t, peer, ProtoLCP, LCPConfigureAck, lcp.Identifier, lcp.Data)
+
+		renegotiationEventsUntil[EventSessionIPReleased](t, events)
+		request := readLifecyclePacket(t, peer, ProtoIPCP, LCPConfigureRequest)
+		peerData := []byte{IPCPOptIPAddress, 6, 192, 0, 2, 2}
+		writeLifecyclePacket(t, peer, ProtoIPCP, LCPConfigureRequest, 0x61, peerData)
+		readLifecyclePacket(t, peer, ProtoIPCP, LCPConfigureAck)
+		writeLifecyclePacket(t, peer, ProtoIPCP, LCPConfigureAck, request.Identifier, request.Data)
+		renegotiationEventsUntil[EventSessionIPAssigned](t, events)
+
+		changed, _ := renegotiationEventsUntil[EventSessionParamsChanged](t, events)
+		if changed.MTU != renegotiatedMRU {
+			t.Fatalf("EventSessionParamsChanged MTU = %d, want the renegotiated %d", changed.MTU, renegotiatedMRU)
+		}
+		mtus := backend.MTUCalls()
+		if len(mtus) != 2 || mtus[1].mtu != renegotiatedMRU {
+			t.Fatalf("SetMTU calls = %+v, want the renegotiated %d set on pppN after the first %d", mtus, renegotiatedMRU, MaxFrameLen)
+		}
+		if mtus[1].name != mtus[0].name {
+			t.Fatalf("renegotiated SetMTU on %q, want the session's %q", mtus[1].name, mtus[0].name)
+		}
+		p2p := backend.P2PCalls()
+		if len(p2p) != 2 {
+			t.Fatalf("AddAddressP2P calls = %+v, want the kept pair programmed again", p2p)
+		}
+		if p2p[1] != p2p[0] || p2p[1].peer != "192.0.2.2/32" {
+			t.Fatalf("renegotiated AddAddressP2P = %+v, want the first %+v on 192.0.2.2/32", p2p[1], p2p[0])
+		}
+	})
+}
+
 // VALIDATES: AC-17 survivor -- an established session whose renegotiated
 // NCPs open nothing within the no-NCP bound sends an LCP Terminate-Request
 // and ends with Idle Timeout, because the session was up.

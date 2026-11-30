@@ -154,6 +154,13 @@ func installAcctCounterBackend(t *testing.T) *acctCounterBackend {
 
 func newCounterAccounting(t *testing.T, interval time.Duration) (*radiusAcct, *acctCapture) {
 	t.Helper()
+	return newNamedAccounting(t, interval, "counter-nas", "")
+}
+
+// newNamedAccounting is newCounterAccounting under the NAS-Identifier nasID
+// and the nas-port-id-format template portIDFormat ("" sends no NAS-Port-Id).
+func newNamedAccounting(t *testing.T, interval time.Duration, nasID, portIDFormat string) (*radiusAcct, *acctCapture) {
+	t.Helper()
 	sharedKey := []byte("counter-lifetime")
 	capture := newAcctCapture()
 	conn, addr := startAcctServer(t, sharedKey, capture)
@@ -167,7 +174,7 @@ func newCounterAccounting(t *testing.T, interval time.Duration) (*radiusAcct, *a
 	}
 	t.Cleanup(func() { _ = client.Close() })
 	acct := newRADIUSAcct()
-	acct.setClient(client, "counter-nas", interval, addr, nil, "")
+	acct.setClient(client, nasID, interval, addr, nil, portIDFormat)
 	t.Cleanup(acct.Stop)
 	return acct, capture
 }

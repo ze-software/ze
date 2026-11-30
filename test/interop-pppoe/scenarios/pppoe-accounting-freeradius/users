@@ -1,0 +1,9 @@
+# pppoe-accounting-freeradius: alice's CHAP secret is pppd's (check_ac.go,
+# pppdPassword). The Access-Accept carries two Class attributes, which RFC 2865
+# Section 5.25 has the NAS send unmodified in every Accounting-Request. The
+# first is the text "ze-pppoe-class"; the second holds NUL, 0xff, DEL and 0x80,
+# so a text conversion on Ze's side would show in the detail file.
+alice	Cleartext-Password := "s3cr3t"
+	Framed-Protocol = PPP,
+	Class += 0x7a652d7070706f652d636c617373,
+	Class += 0x00ff7f80

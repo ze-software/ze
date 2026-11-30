@@ -2,7 +2,7 @@
 
 | Field | Value |
 |-------|-------|
-| Status | blocked |
+| Status | in-progress |
 | Priority | P1 |
 | Subsystem | subscriber |
 | Release reason | Subscriber activation, accounting, timers and applied CoA results must preserve their lifecycle invariants. |

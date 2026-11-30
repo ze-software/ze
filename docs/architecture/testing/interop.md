@@ -18,6 +18,7 @@ This page is the infrastructure it is owed against.
 |----------|------------|--------|------|
 | Each Docker interop suite and scenario checks only the kernel capabilities it actually requires (`Suite.KernelCapabilities` unioned with selected `ScenarioPlan.KernelCapabilities`); suites whose selected scenarios require none run without unrelated kernel features (such as SRv6 or IPsec) | Refusing a pure-BGP or other unrelated interop suite because the host kernel lacks an unrelated enrolled capability (for example SRv6 forwarding patches); leaving a suite's unset `KernelCapabilities` to skip checks instead of failing closed to all capabilities; silently ignoring an unknown subsystem selector | plan/records/ruling-interop-scoped-kernel-capabilities.md | 2026-11-23 |
 | End the historical 4.2 api-flow comparison when the first route has been added back after its withdrawal. Thomas approved “Approve exact wire allowances, full fixture comparison, and diagnostic matching for migration refusals.” and then said “Yes. Stop once we’ve seen the first route added back.” Applied together, those decisions require a failed historical verdict if a positive is still owed at restoration. The independent acknowledged case observes its full silence interval. | Completing with either End-of-RIB or the independent B announcement still owed, accepting an extra frame, or shortening the acknowledged case’s silence check | plan/release/validation/spec-exabgp-compat-allowance-checks-every-frame.md, e5f81a992f | 2026-11-30 |
+| Repair the scoped VPN helper startup race in spec #4. Thomas chose “Fix it within #4”. | Changing the historical fixture to accept a lost first command or moving this repair outside #4 | plan/release/validation/spec-exabgp-compat-allowance-checks-every-frame.md | 2026-11-30 |
 
 ## Facts
 
@@ -32,6 +33,7 @@ This page is the infrastructure it is owed against.
 | In a native run of the unmodified 4.2 api-flow helper, the first UPDATE after FlowSpec End-of-RIB announced B while the comparator was expecting A. All seven release records belong to one unordered group. | test/exabgp-compat/old-4.2/api-flow.ci, test/exabgp-compat/old-4.2/etc/run/api-flow.run | verified: job-historical-42-original-prefix-11f7b225.log shows the 255.255.255.255/32 UPDATE with four positives outstanding, including the expected port-3128 flow. The original fixture puts each raw line in sequence 1. | 2026-11-30 |
 | The original 4.2 api-flow helper sleeps two seconds before its first command. It does not wait for the FlowSpec End-of-RIB. Ze’s initial synchronization sends its own marker independently of later process-originated routes. | test/exabgp-compat/old-4.2/etc/run/api-flow.run, internal/component/bgp/reactor/peer_initial_sync.go sendInitialRoutes | verified: read the sleep and command loop in the helper and the queue drain, forwarding wake and marker phase in the reactor | 2026-11-30 |
 | The deciding RIB iterates a map when selecting distinct pending destination keys. The bridge dispatches the surviving FlowSpec commands serially, and an accepted origin waits for settlement for its key on the matching destination. | internal/component/bgp/plugins/rib/rib_selected_dispatch.go pendingItemsLocked, internal/component/bgp/plugins/rib/rib_selected_refresh.go itemsForKeysLocked, internal/exabgp/bridge/bridge_lines.go ScriptLines.dispatch, internal/component/bgp/plugins/rib/rib_origins.go originBarrier | verified: traced the source from destination.pending through the unsorted key iteration, synchronous dispatch of each command set and the origin settlement checks. No arrival order for the historical helper was inferred from the map. | 2026-11-30 |
+| In round 36 of the native 4.2 repetition, the unchanged api-attributes-vpn helper’s first announcement was refused because its selector matched no peer, and the mock reported an outstanding VPN UPDATE. | test/exabgp-compat/old-4.2/api-attributes-vpn.ci, test/exabgp-compat/old-4.2/etc/api-attributes-vpn.conf, test/exabgp-compat/old-4.2/etc/run/api-attributes-vpn.run | verified: session 2026-11-27-223303, repetitions-old-4.2-h5g9sfc2/036.log lines 30 and 93. The log records the refusal and missing frame, but does not identify the installed participant-filter snapshot. | 2026-11-30 |
 | The Ze BGP lab image installs tcpdump and GNU coreutils. The native capture helper runs tcpdump on eth0 under GNU timeout and checks its listening marker in the Ze container. | test/interop/Dockerfile.ze, internal/le/interoplab/bgp/check_packet_capture.go packetCapture.command and packetCapture.waitActivated | verified: read the image package list, the bounded GNU timeout and tcpdump invocation, and the activation probe that reads the Ze container’s capture log | 2026-11-30 |
 
 ## The suites, one per protocol area
@@ -4138,6 +4140,59 @@ were not changed by these private build overlays.
 <!-- source: internal/le/interoplab/pppoe/check_lifecycle.go -- checkCHAPRechallenge, checkPeerTerminate -->
 <!-- source: internal/le/interoplab/pppoe/check_lifecycle_wire.go -- rechallengeEvidence, terminateEvidence -->
 
+### PPPoE accounting against FreeRADIUS
+
+`pppoe-accounting-freeradius` is the PPPoE suite's one three-peer scenario.
+Ze is the access concentrator. pppd 2.5.5 (the `ze-pppoe-client` image) dials
+it with CHAP, and FreeRADIUS 3.2.10 checks the CHAP Response and records
+accounting. The scenario's `ze.conf` sets `nas-identifier bng1`,
+`nas-port-id-format "{nas-id}:{tunnel-id}.{session-id}"` and
+`acct-interval 60`, the floor RFC 2869 Section 5.16 allows. Ze's `eth0`
+carries no unit, so Ze keeps the address Docker gave it and reaches the server
+at 172.30.0.3 over the same link the PPPoE frames use.
+
+The scenario carries its own FreeRADIUS files. Its users file answers alice
+with two Class attributes, the second holding NUL, 0xff, DEL and 0x80. Two
+detail instances write two files: `ze_auth_detail` runs first in `authorize`
+and records each Access-Request as Ze sent it, and `ze_detail` records each
+Accounting-Request. The suite pulls the FreeRADIUS image only when a selected
+scenario plans a peer that uses it (`plannedImages`).
+
+The checker dials and reads the PPPoE session ID from `show pppoe sessions`.
+It then waits for the Start and sends ten 1000-octet Echo-Requests, waits for
+the first Interim-Update and sends ten more. Last, it ends pppd with SIGTERM.
+pppd's `handle_events` turns the signal into `lcp_close(0, "User request")`,
+and the rp-pppoe plugin's `PPPOEDisconnectDevice` sends PADT. Once the Stop
+has arrived, `judgeAccounting` requires all of the following:
+
+- the records are exactly one Start, at least one Interim-Update and one Stop,
+  in that order, under one Acct-Session-Id that opens with
+  `<eth0 ifindex>-<session ID>-`
+- every record carries NAS-Port and NAS-Port-Id `bng1:<ifindex>.<session ID>`,
+  equal to those of the Access-Request
+- every record carries the client's `eth0` MAC as Calling-Station-Id and both
+  Class values in the Access-Accept's order
+- no record carries a Gigawords attribute, because no count reaches 2^32
+- the Start carries no counter, and each later record carries all four,
+  cumulatively
+- the first Interim-Update counts at least one round of Echo traffic in each
+  direction and the Stop two, each within ten packets of slack
+- the Stop carries Acct-Terminate-Cause `User-Request`
+
+The checker reads the detail files in the format of rlm_detail at 3.2.10.
+`detail_do` writes a header line, then one tab-indented `Name = value` line
+per attribute through `vp_print`, then a Timestamp and a blank line.
+`value_data_prints` quotes strings, prints integers by their VALUE names and
+prints octets as `0x` followed by hex. `mod_authorize` logs the request with a
+`Packet-Type` line, and `mod_accounting` logs it in compatibility mode,
+without one. `TestJudgeAccountingFreeRADIUSDetail` judges the checker on
+detail text in that format. The forced red for the scenario is the removal of
+the counter source PPPoE registers under `subscriber.AccessPPPoE`. Not yet run.
+<!-- source: internal/le/interoplab/pppoe/accounting_freeradius.go -- accountingPlan, accountingServerPeer, checkPPPoEAccountingFreeRADIUS -->
+<!-- source: internal/le/interoplab/pppoe/accounting_freeradius_judge.go -- parseDetailRecords, judgeAccounting -->
+<!-- source: internal/le/interoplab/pppoe/register_accounting_freeradius.go -- the scenario's registration -->
+<!-- source: internal/le/interoplab/pppoe/pppoe.go -- plannedImages -->
+
 ### The FreeRADIUS admin-login suite
 
 `internal/le/interoplab/radius/` runs ze's operator login against a real
@@ -5477,6 +5532,9 @@ is not packet-forwarding evidence.
 | 69 | bgp-manual-eor-requested-frr | Ze, FRR 10.7.1 | On a `behavior { manual-eor true; }` peer, Ze sends no End-of-RIB nobody asked for, and sends the one a process asks for from inside the initial sync after the route that process announced first. Session 1: the process announces `10.84.1.0/24` inside its peer-UP handler and asks for nothing; FRR's log must hold the route decode and no `bgp_update_receive_eor` line through a 10 s hold. After `clear bgp <ze>`, session 2: the process announces `10.84.2.0/24` and asks for the IPv4 unicast End-of-RIB inside its peer-UP handler; the log written after the clear must hold the route decode, then exactly one marker through a 10 s hold. FRR's `connectionsEstablished` must read 1, then 2, and the process's records must show each session's requests answered within 4 s. Recorded 2026-11-14 in the Docker lab, each run with the Ze image rebuilt from the tree under test: green on the fix (ze image `sha256:4da4a47314f2...`); red with the requested form suppressed during the sync again in `announceEOR` (assertion 7: FRR never logged the End-of-RIB after the second route; image `sha256:883e8bd4bf3b...`); red with the sync's marker forced on the `manual-eor` peer in `sendInitialRoutes` (assertion 3: FRR decoded 1 End-of-RIB on the first session, where nothing asked for one; image `sha256:fe2dd16c5cfc...`) |
 | 70 | bgp-recursive-nh-frr | Ze (bgp-rib, rib, fib-kernel, connected, static), FRR 10.7.1, GoBGP 4.11.0 | Recursive iBGP next-hop resolution and covering-route withdrawal cascade (`spec-fib-depth` AC-2, AC-12): Ze (`.2`), FRR (`.3`, `no ip nht resolve-via-default`), and GoBGP (`.5`) peer in iBGP AS 65001; Ze and FRR hold static `10.250.0.0/24` via on-link `.15`. GoBGP injects `10.200.0.0/24` (`NEXT_HOP 10.250.0.1`), unresolvable control `10.200.1.0/24` (`NEXT_HOP 10.252.0.1`), and direct control `10.200.2.0/24` (`NEXT_HOP .5`). Both FRR and Ze kernel FIBs (proto 250 on Ze) must install `10.200.0.0/24` via `{.15}` and `10.200.2.0/24` via `{.5}`, omit `10.200.1.0/24`, and Ze `show nexthop-table` must resolve `10.250.0.1` to `.15`. Removing `10.250.0.0/24` (SIGHUP `ze-reload.conf` on Ze; `no ip route` on FRR) must withdraw `10.200.0.0/24` from both kernel FIBs while `10.200.2.0/24` and Ze's iBGP session stay up. Results, 2026-11-25, Docker lab on amd64 (`7.3.0-ze`): discriminated RED when `nhResolver.Resolve` stops after one lookup (`sha256:cf06dbced06a`, assertion 5: `10.200.0.0/24` absent from Ze kernel FIB, `network is unreachable`); restored PASS (4m51s, ze image `sha256:23b371c72889`) |
 | 71 | bgp-igp-cost-bird | Ze (bgp-rib, rib, fib-kernel, connected, static), FRR 10.7.1, BIRD 3.4.0, GoBGP 4.11.0 | iBGP IGP-cost best-path selection and cost-change reselection (`spec-fib-depth` AC-1, AC-13, RFC 4271 Section 9.1.2.2(e)): all four peers run iBGP AS 65001. FRR (`.3`, lower Router ID and Peer IP) advertises `10.210.0.0/24` with `NEXT_HOP 10.221.0.1` (IGP cost 20); GoBGP (`.5`) advertises `10.210.0.0/24` with `NEXT_HOP 10.222.0.1` (initial IGP cost 10), tying on LOCAL_PREF 100, empty AS_PATH, ORIGIN igp, and MED 0. Phase 1 requires both candidates in Ze's received RIB, Ze `show bgp rib best \| prefix 10.210.0.0/24 \| reason` selecting `.5` at step `igp-cost`, Ze kernel FIB (proto 250) via `.5`, and BIRD (`show route for 10.210.0.0/24 all`) holding both `peer_a` and `peer_b` with `*`-selected `peer_b` (`via .5`, `bgp_next_hop: 10.222.0.1`). Phase 2 reloads Ze (`ze-reload.conf`, metric 10 -> 30) and flips BIRD (`igp_cost_b_expensive` on, `igp_cost_b_cheap` off), requiring both Ze (reason + kernel FIB proto 250) and BIRD (`*`-selected `peer_a`, `via .3`, `bgp_next_hop: 10.221.0.1`) to flip to `.3` with no BGP session drops. Results, 2026-11-25, Docker lab on amd64 (`7.3.0-ze`): discriminated RED when `compareAfterMED` disables step 6 `IGPCost` (`sha256:d174370bd0ea`, assertion 7: fell through to `winner-peer "172.30.1.3"` at step `"router-id"`); restored PASS (5m15s, ze image `sha256:c64e290d2920`) |
+| 72 | bgp-route-refresh-prepend-frr | Ze (bgp-rib, bgp-route-refresh, bgp-filter-modify), FRR 10.7.1 | A ROUTE-REFRESH answer runs the export policy once over the route's original input (RFC 2918 Section 4). The announce-routes process originates 10.10.0.0/24 with AS_PATH 64900, and Ze (AS 65001) exports it through `as-path-prepend 1`, so FRR holds `65001 65001 64900` after the first send. Three rounds of `clear bgp ipv4 unicast <ze> soft in` follow. FRR 10.7.1 answers each with a normal ROUTE-REFRESH because the neighbor has no `soft-reconfiguration inbound` (`peer_clear_soft`, `bgpd/bgpd.c`). Each round waits on FRR's `messageStats` for ze rather than on time. `routeRefreshSent` must rise by one, `routeRefreshRecv` by two (Ze's BoRR and EoRR), and `updatesRecv` by one, on unchanged `connectionsEstablished` and `connectionsDropped`. FRR counts each message in `bgp_process_packet` on the thread that answers vtysh, so the counted EoRR means the UPDATE before it is in FRR's table. The checker then requires exactly one path whose `aspath.string` is still `65001 65001 64900`. A refresh that runs the chain again over the bytes Ze sent shows a third 65001. A restarted session would re-send the first path, and an empty bracket would leave the old one, so both are refused before the AS_PATH is read |
+<!-- source: internal/le/interoplab/bgp/check_route_refresh_prepend.go -- checkRouteRefreshPrependFRR, waitRefreshCounters -->
+<!-- source: internal/le/interoplab/bgp/check_route_refresh_prepend_predicate.go -- refreshPrependASPathVerdict, decodeRefreshCounters, refreshAnswered -->
 <!-- source: internal/le/interoplab/bgp/register_fib_depth.go -- init -->
 <!-- source: internal/le/interoplab/bgp/check_fib_depth.go -- checkECMPFRR, checkRecursiveNHFRR, checkIGPCostBIRD -->
 <!-- source: internal/le/interoplab/bgp/check_session_protection.go -- checkSessionProtection, sessionProbeScript -->
