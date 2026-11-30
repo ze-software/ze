@@ -1018,7 +1018,8 @@ via each daemon's native CLI.
 
 The native `internal/le/interoplab/bgp` package discovers scenario directories in
 `test/interop/scenarios/`. Before any scenario, the shared `interoplab.Suite`
-engine reports what a killed earlier run left behind ("Crash-safe teardown"
+engine probes the Docker daemon ("The Docker probe" below), reports what a
+killed earlier run left behind ("Crash-safe teardown"
 below), runs the lab's preflight (which stages ze and le, and runs le's start
 probe: "The start probe" below), checks the Docker daemon's kernel with that
 ze ("The Docker host kernel check" below), and builds the images. For each
@@ -1386,6 +1387,32 @@ dry` lists what would go and what stays, removes nothing, and also lists
 `ze-interop-retained:` tags left from before the labels existed, which no mode
 removes. Both render through `| json`.
 <!-- source: internal/le/test/integration/cleanup.go -- labCleanup -->
+
+### The Docker probe
+
+`Suite.Run` first asks the daemon `docker info`, and nothing else starts until
+it answers. `./le test integration clean`, the VPP PPPoE proof and every
+`labtest` server ask it the same way (`Docker.Probe`), and so does the kernel
+check's read of the daemon's security options, which decides the probe
+container's argv (`dockerAppArmor`). Several sessions share one daemon, and a
+load spike can make one answer slow while the daemon is alive: one 15 s probe
+failed an hour-long `./le feature run feature bgp-protocol` three times by
+2026-11-30, and `docker info` answered in 0.85 s moments later.
+
+Each attempt is bounded at 15 s (`dockerInfoTimeout`). An attempt that its own
+bound ended is made again, up to 8 attempts, which is a 2-minute wait in all
+(`dockerInfoWaitMax`), in line with the 2-minute `docker create` and `docker
+start` bounds. A daemon that answers none fails with the command, the attempts
+and the total wait, "`docker info` got no answer from the Docker daemon in 8
+attempts of 15s each (2m0s in all)", and names `docker info` as the command to
+run until it answers quickly. Every other answer ends the probe at its first
+attempt, because a second would answer the same: a refused socket or a docker
+error exits at once with a code and its stderr, a cancel stops the run, and a
+caller's deadline that cut the attempt short has no time left to give. The
+daemon's kernel release, which only adds context to a kernel-check refusal,
+is read once.
+<!-- source: internal/le/interoplab/docker_info.go -- Docker.Probe, Docker.dockerInfo, boundEndedCommand, dockerInfoUnanswered, dockerInfoWaitMax -->
+<!-- source: internal/le/interoplab/kernelcheck.go -- dockerAppArmor, dockerKernelRelease -->
 
 ### The Docker host kernel check
 

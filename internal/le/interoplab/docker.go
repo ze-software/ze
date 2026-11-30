@@ -41,7 +41,13 @@ const (
 // skips it when a whole argv opens with it.
 const DockerExecutable = "docker"
 
+// dockerInfoVerb is the docker subcommand that reports the daemon and host kernel.
+const dockerInfoVerb = "info"
+
 const (
+	// dockerInfoTimeout bounds one attempt of a `docker info`. One that gates
+	// a run is attempted again while this bound is what ends it, within
+	// dockerInfoWaitMax (Docker.dockerInfo).
 	dockerInfoTimeout    = 15 * time.Second
 	dockerCommandTimeout = 30 * time.Second
 	// dockerCreateTimeout bounds one `docker create` of a detached container:
@@ -463,12 +469,6 @@ func machineBuildTimeout(lookup func(string) (string, bool)) time.Duration {
 		return dockerBuildTimeoutDefault
 	}
 	return time.Duration(seconds) * time.Second
-}
-
-// Probe fails when Docker is absent, unresponsive, or refuses the current context.
-func (d *Docker) Probe(ctx context.Context) error {
-	_, err := d.command(ctx, dockerInfoTimeout, DockerExecutable, "info")
-	return err
 }
 
 // UseContext makes name the Docker CLI's current context, so a plain `docker`

@@ -425,10 +425,12 @@ func stagedBinaryContainer(binaryPath, target string, arguments []string, timeou
 }
 
 // dockerAppArmor asks whether the daemon applies AppArmor to its containers. A
-// question it cannot answer is an error: the probe's argv depends on it.
+// question it cannot answer is an error: the probe's argv depends on it. It
+// gates the run, so a slow daemon is given the probe's attempts
+// (Docker.dockerInfo).
 func dockerAppArmor(ctx context.Context, docker *Docker) (bool, error) {
-	argv := []string{DockerExecutable, "info", dockerFormatFlag, dockerSecurityOptionsFormat}
-	result, err := docker.run(ctx, ProcessCommand{Arguments: argv, Timeout: dockerInfoTimeout})
+	argv := []string{DockerExecutable, dockerInfoVerb, dockerFormatFlag, dockerSecurityOptionsFormat}
+	result, err := docker.dockerInfo(ctx, argv)
 	var problem textbuf.Buffer
 	problem.Str("the Docker kernel check could not read the daemon's security options: `").
 		Str(strings.Join(argv, " ")).Str("` ")
@@ -665,7 +667,7 @@ func deniedFix(goos string, appArmor, seLinux bool) string {
 // its place rather than stopping the check.
 func dockerKernelRelease(ctx context.Context, docker *Docker) string {
 	result, err := docker.run(ctx, ProcessCommand{
-		Arguments: []string{DockerExecutable, "info", dockerFormatFlag, "{{.KernelVersion}}"},
+		Arguments: []string{DockerExecutable, dockerInfoVerb, dockerFormatFlag, "{{.KernelVersion}}"},
 		Timeout:   dockerInfoTimeout,
 	})
 	if err != nil {
