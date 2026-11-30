@@ -8,10 +8,10 @@
 | Subsystem | daemon |
 | Release reason | `ai/META-DECISIONS.md`, "Goal and scope": `ze doctor` reports every problem an operator can hit, each with its cause and the command that fixes it; O-3 of `spec-doctor-coverage-1-audit-and-gate` makes every area child release work |
 | RFC gaps | - |
-| Depends | `spec-doctor-coverage-1-audit-and-gate` (the `runtime` phase, `Diagnostic.Fix`, the `recent-events` check and the gate, landed in ce58dddf53 and fc96556110); `plan/release/validation/spec-doctor-coverage-12-plugin-infra.md` phase P0a, which registers the cross-cutting codes `doctor-internal-defect`, `doctor-plugin-startup-phase-failed` (declared by the startup check of `plan/post-release/features/spec-doctor-reports-failed-plugin-startup.md`), `doctor-plugin-stopped`, `doctor-plugin-request-refused` and `doctor-plugin-stop-cleanup-late`, the transient-code registration that `doctor-recent-events` reads, and the convention that a report-bus raise carries its own fix (the `Issue` fix field and its `recent-events` rendering, its AC-3), which phase P1 here needs first; `plan/release/validation/spec-doctor-coverage-11-hub-engine.md`, the route field on `DoctorCheckContext` (its AC-1, A-2), for R-6 |
+| Depends | `spec-doctor-coverage-1-audit-and-gate` (the `runtime` phase, `Diagnostic.Fix`, the `recent-events` check and the gate, landed in ce58dddf53 and fc96556110); `plan/release/validation/spec-doctor-coverage-12-plugin-infra.md` phase P0a, which registers the cross-cutting codes `doctor-internal-defect`, `doctor-plugin-stopped`, `doctor-plugin-request-refused` and `doctor-plugin-stop-cleanup-late`, the transient-code registration that `doctor-recent-events` reads, and the convention that a report-bus raise carries its own fix (the `Issue` fix field and its `recent-events` rendering, its AC-3), which phase P1 here needs first; `plan/release/validation/spec-doctor-coverage-11-hub-engine.md`, the route field on `DoctorCheckContext` (its AC-1, A-2), for R-6. The dependency on `plan/post-release/features/spec-doctor-reports-failed-plugin-startup.md` moved there with C50, A-2 and AC-52 (its section "Moved from the release specs"), by the ruling in `ai/META-DECISIONS.md`, "Goal and scope" |
 | Phase | - |
 | Handoff | - |
-| Updated | 2026-11-11 |
+| Updated | 2026-11-30 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
@@ -193,7 +193,7 @@ C47) and 2 are covered (C18, C20a). This spec closes every gap:
 | C47 | `doctor-bgp-capture-directory` (kept) and `doctor-bgp-capture-stopped` | local and runtime | `bgp-capture-directory` and `bgp-runtime` |
 | C48 | `doctor-bgp-recovery-owner-missing` | runtime | `bgp-runtime` |
 | C49 | `doctor-bgp-plugin-events-undelivered` | runtime | `bgp-runtime` |
-| C50 | `doctor-plugin-startup-phase-failed`, `doctor-plugin-stopped` | runtime | the startup check of `plan/post-release/features/spec-doctor-reports-failed-plugin-startup.md` (startup phase; code registered by plugin-infra P0a) and plugin-infra (stopped) |
+| C50 | moved to `plan/post-release/features/spec-doctor-reports-failed-plugin-startup.md`, section "Moved from the release specs", by the ruling in `ai/META-DECISIONS.md`, "Goal and scope" | - | - |
 | C18, C20a | `doctor-bgp-md5`, `doctor-bgp-bfd-strict-without-engine` (kept) | local | existing checks |
 
 ### Boundaries Crossed
@@ -241,7 +241,7 @@ C47) and 2 are covered (C18, C20a). This spec closes every gap:
 | ID | Assumption | Basis (file/doc/user statement) | If wrong | Validated by | Status |
 |----|-----------|--------------------------------|----------|--------------|--------|
 | A-1 | The reactor runs in the daemon process, so a `runtime` check registered from the reactor package through `diagnostic.RegisterDoctorCheck` reads the live reactor | `ai/doors/system.md`: BGP is a subsystem whose reactor `internal/component/bgp/plugin/register.go` builds in the daemon (`runBGPEngine` calls `coord.AttachReactor` and `registry.GetPluginServer`, both in-process); the parent spec's A-3 for in-process owners. The plugin-registry route is closed to it: `validateDoctorCheckDef` refuses a `runtime` `registry.DoctorCheckDef` (149497ce12) | the check reads an empty copy | `TestBGPRuntimeCheckReadsPublishedReactor` | unvalidated |
-| A-2 | With no reactor published, the BGP engine is either not configured or reported under `doctor-plugin-startup-phase-failed` (the startup check of `plan/post-release/features/spec-doctor-reports-failed-plugin-startup.md`) or plugin-infra's `doctor-plugin-stopped` (C50) | the audit's cross-cutting codes, owned by plugin-infra; the slice left the overlap with `checks_plugin_registry.go` untraced | a configured BGP that never started reads healthy | `TestBGPRuntimeCheckNoReactorAnswersNothing` with child 12's (`spec-doctor-coverage-12-plugin-infra.md`) test over a failed `bgp` engine | unvalidated |
+| A-2 | moved to `plan/post-release/features/spec-doctor-reports-failed-plugin-startup.md`, section "Moved from the release specs", by the ruling in `ai/META-DECISIONS.md`, "Goal and scope" | - | - | - | - |
 | A-3 | `writeGRMarker`'s seam can return its error to the restart command's caller | `infra.SetGRMarkerWriter(writeGRMarker)` in `internal/component/bgp/config/register.go`; the seam returns nothing today | the write failure reaches only the log | reading the seam's callers at P5 | unvalidated |
 | A-4 | Renaming the eleven bus codes breaks no consumer outside the repository that must keep working | `ai/META-DECISIONS.md`: pre-release, no consumer of `main` | none to migrate | census | validated by the owner rule |
 | A-5 | The C10 Warn lines are unreachable from configuration, because `parseFamiliesFromTree` refuses an unknown family before the limits are parsed | `internal/component/bgp/reactor/config.go` `parseFamiliesFromTree` | a config path reaches them, and C10 is an operator class | `TestPrefixLimitUnknownFamilyRefusedAtParse` | unvalidated |
@@ -355,7 +355,8 @@ Every finding below is a `Diagnostic` with code, severity, a message that names 
 | AC-49 | C47: capture not running for a configured peer | runtime row `doctor-bgp-capture-stopped` naming peer and error | the directory stays `doctor-bgp-capture-directory` |
 | AC-50 | C48: no recovery owner, or the owner not attached to the source peer | runtime row `doctor-bgp-recovery-owner-missing` naming peer; fix the attach command | none |
 | AC-51 | C49: a plugin does not receive BGP events | runtime row `doctor-bgp-plugin-events-undelivered` naming process and count | none |
-| AC-52 | C50: the bgp plugin's SDK run failed, before or after ready | `sdk.Plugin.Run` (`pkg/plugin/sdk/sdk.go`) returns both kinds through the one site, so the site logs on one of two lines with one static code each, chosen by the SDK's typed before-stage-5 mark (`plan/release/validation/spec-doctor-coverage-12-plugin-infra.md` AC-47): a startup failure carries `doctor-plugin-startup-phase-failed`, a five-stage startup failure (child 12 R-6), reported by the startup check of `plan/post-release/features/spec-doctor-reports-failed-plugin-startup.md`; a failure after ready carries `doctor-plugin-stopped` (child 12), as `plan/release/validation/spec-doctor-coverage-7-bgp-plugins.md` AC-79 and `spec-doctor-coverage-14-system-plugins.md` AC-85 do | none |
+
+AC-52 (C50) moved to `plan/post-release/features/spec-doctor-reports-failed-plugin-startup.md`, section "Moved from the release specs", by the ruling in `ai/META-DECISIONS.md`, "Goal and scope".
 
 ### Not problem classes, and coverage
 
@@ -367,7 +368,7 @@ Every finding below is a `Diagnostic` with code, severity, a message that names 
 | AC-56 | The 5 policy dry-run lines and the signal status dump | each moves to Info, because the command answer itself shows its content | none: no state stays degraded |
 | AC-57 | The shutdown NOTIFICATION budget line, the 2 stop-cleanup lines, the le-only fault injection line | carry `doctor-bgp-session-dropped`, `doctor-plugin-stop-cleanup-late` and `doctor-internal-defect` | none |
 | AC-58 | C18 and C20a lines | the md5 Warn carries `doctor-bgp-md5`; the strict-BFD lines carry `doctor-bgp-bfd-strict-without-engine` | none |
-| AC-59 | `./le arch doctor-coverage report` after all phases | every site under `internal/component/bgp` minus `plugins/` reads covered; the health row mapped to `bgp-runtime` | none |
+| AC-59 | `./le arch doctor-coverage report` after all phases | every site under `internal/component/bgp` minus `plugins/` reads covered; the health row mapped to `bgp-runtime` | the C50 SDK-run failure line of `internal/component/bgp/plugin/register.go` ("bgp plugin failed") stays uncovered through the first release: its code moved with AC-52 to `plan/post-release/features/spec-doctor-reports-failed-plugin-startup.md` by the ruling in `ai/META-DECISIONS.md`, "Goal and scope" |
 | AC-60 | AC-9 of the parent (checks reading daemon state outside runtime) | the audit found none in this area; the six existing checks read config, platform, filesystem or the host neighbor table, each named in Current Behavior | none |
 | AC-61 | Every check above | its unit test asserts a non-empty `Fix` naming a `ze` command or a `set`/`delete` path, and goes red when the detection is removed | none |
 
@@ -412,7 +413,7 @@ Every finding below is a `Diagnostic` with code, severity, a message that names 
 
 ## Files to Modify
 - `internal/core/diagnostic/codes.go` - one exported spelling per code in the Data Flow map
-- `internal/component/bgp/plugin/register.go` - health row on the constants; the start-refusal and SDK-run lines carry codes
+- `internal/component/bgp/plugin/register.go` - health row on the constants; the start-refusal line carries its code (the SDK-run line's code moved with AC-52)
 - `internal/component/bgp/reactor/session_health.go`, `internal/component/bgp/reactor/session_prefix.go`, `internal/component/bgp/reactor/peer.go` - raise under the doctor codes, with fixes
 - `internal/component/bgp/reactor/reactor.go` - publish the doctor snapshot; refusal lines carry codes
 - `internal/component/bgp/reactor/reactor_dynamic.go` - Warn and count the dynamic peer refusal
@@ -480,7 +481,7 @@ Each phase is one agent of about 60 tool calls. Agents edit only; every test run
 | P3 local checks | `bgp/config` checks for C8, C13, C14, C21, C22, C25, C27; the dynamic accept Warn | AC-18, AC-20 to AC-25, the two `test/ui` files | P1 |
 | P4 watches and listeners | C15, C16, C17, C19, C20b, C28, C30, C37, C38, C41, C44, C47, C48 | AC-26 to AC-30, AC-34, AC-35, AC-40, AC-41, AC-43, AC-46, AC-49, AC-50 | P2 |
 | P5 refusal record | `doctor_refusals.go`; C23, C24, C26, C31, C32, C33, C35, C36, C40, C42, C43, C45, C46, C49 | AC-6, AC-31 to AC-33, AC-36 to AC-39, AC-42, AC-44, AC-45, AC-47, AC-48, AC-51 | P2 |
-| P6 remaining lines | the not-problem groups, `code` collisions, C10, C18, C20a, C50 lines, docs | AC-19, AC-52 to AC-61 | P1 to P5, and `plan/release/validation/spec-doctor-coverage-12-plugin-infra.md` phase P0a (codes, transient-code registration, raise fix) |
+| P6 remaining lines | the not-problem groups, `code` collisions, C10, C18, C20a lines, docs | AC-19, AC-53 to AC-61 | P1 to P5, and `plan/release/validation/spec-doctor-coverage-12-plugin-infra.md` phase P0a (codes, transient-code registration, raise fix) |
 
 1. **Phase: Wiring** -- P1: codes, bus renames, the `bgp-runtime` registration, the stuck `.ci`
    - Tests: `TestBGPReportCodesAreDoctorCodes`, `TestBGPHealthRowDegradesOnSessionStuck`, `TestBGPRaiseCarriesFix`
@@ -559,7 +560,7 @@ Each phase is one agent of about 60 tool calls. Agents edit only; every test run
 - [ ] Integration Checklist marks "CLI grammar" when a command is added, "Doctor check" when a runtime dependency is
 
 ### Goal Gates (MUST pass)
-- [ ] AC-1..AC-61 all demonstrated
+- [ ] AC-1..AC-61 all demonstrated, AC-52 excepted (moved to the post-release umbrella)
 - [ ] Wiring Test table complete: every row a concrete test name, none deferred
 - [ ] Scoped package tests with `-tags ze_bgp`: `./internal/component/bgp/reactor/`, `./internal/component/bgp/config/`, `./internal/component/bgp/plugin/`, `./internal/component/bgp/server/`, `./internal/component/bgp/redistribute/`, `./internal/component/doctor/`, `./internal/core/report/`, `./internal/core/diagnostic/`; the named `.ci` files, each run alone: `./le job run label doctor-bgp command bin/le test bgp plugin <exact-test-name>` for the `test/plugin` and `test/reload` files, `./le job run label doctor-bgp command bin/le test runner <exact-test-name>` for the `test/ui` files. No agent runs any `./le verify` command or a whole functional suite
 - [ ] One `.ci` at a time through the suite selector: `./le test bgp plugin --pattern doctor-bgp-session-stuck`, `./le test bgp plugin --pattern doctor-bgp-peers-not-started`, `./le test bgp plugin --pattern errors-received-show`, `./le test bgp plugin --pattern errors-sent-show`, `./le test bgp reload --pattern reload-prefix-updated-clears-stale`

@@ -373,6 +373,66 @@ reads nor changes: the page is derived because a directory of
 | AC-13 | A running plugin's process ends | ze does what the plugin's declared failure policy says (`restart`, `ignore`, `fatal`), whatever its `mandatory` value | None: the value is not read once a plugin has started |
 | AC-14 | The pages that state the old rules | Each states the new one: `docs/guide/plugins.md` "When a Plugin Fails", `docs/guide/configuration.md`, `docs/architecture/config/syntax.md`, `docs/architecture/api/process-protocol.md` ("Tier-Ordered Startup" and the decision row), `docs/architecture/core-design.md` (the 2026-11-26 row), `docs/plugin-development/protocol.md` (Stage 1 fields), `ai/doors/plugin-infra.md` (the trap), and a dated note on `plan/learned/DESIGN-HISTORY.md` row "ANY plugin failure aborts the whole startup tier" | The three ruling records under `plan/records/` are history and are not rewritten |
 
+### Moved from the release specs
+
+The ruling in `ai/META-DECISIONS.md`, "Goal and scope" (commit 6f133f5b5e),
+makes how ze behaves when a plugin fails, the doctor's report of it included,
+post-release work, with no first-release work spent on it. The criteria below
+depended on this spec's startup check, so they moved here on 2026-11-30 from
+the release specs named in each heading, whole and under their own ids. Each
+release spec keeps a one-line pointer to this section in their place. No child
+of this set owns them yet. The citations of
+`plan/release/validation/spec-doctor-coverage-12-plugin-infra.md` name a spec
+that closed in e5251fb9bf and left `plan/` in 2aad3e85eb; its AC-45, AC-47 and
+R-6 are read from that history.
+
+#### From `plan/release/validation/spec-doctor-coverage-6-bgp-engine.md`
+
+Its Depends row named `doctor-plugin-startup-phase-failed` among the codes
+child 12 phase P0a registers, "declared by the startup check of
+`plan/post-release/features/spec-doctor-reports-failed-plugin-startup.md`".
+Its class C50 (Data Flow, class to code map), assumption A-2 and AC-52 moved:
+
+| Class | Code | Route | Declared by |
+|-------|------|-------|-------------|
+| C50 | `doctor-plugin-startup-phase-failed`, `doctor-plugin-stopped` | runtime | the startup check of `plan/post-release/features/spec-doctor-reports-failed-plugin-startup.md` (startup phase; code registered by plugin-infra P0a) and plugin-infra (stopped) |
+
+| ID | Assumption | Basis (file/doc/user statement) | If wrong | Validated by | Status |
+|----|-----------|--------------------------------|----------|--------------|--------|
+| A-2 | With no reactor published, the BGP engine is either not configured or reported under `doctor-plugin-startup-phase-failed` (the startup check of `plan/post-release/features/spec-doctor-reports-failed-plugin-startup.md`) or plugin-infra's `doctor-plugin-stopped` (C50) | the audit's cross-cutting codes, owned by plugin-infra; the slice left the overlap with `checks_plugin_registry.go` untraced | a configured BGP that never started reads healthy | `TestBGPRuntimeCheckNoReactorAnswersNothing` with child 12's (`spec-doctor-coverage-12-plugin-infra.md`) test over a failed `bgp` engine | unvalidated |
+
+| AC ID | Input / Condition | Expected Behavior | Permitted Survivors and Why |
+|-------|-------------------|-------------------|-----------------------------|
+| AC-52 | C50: the bgp plugin's SDK run failed, before or after ready | `sdk.Plugin.Run` (`pkg/plugin/sdk/sdk.go`) returns both kinds through the one site, so the site logs on one of two lines with one static code each, chosen by the SDK's typed before-stage-5 mark (`plan/release/validation/spec-doctor-coverage-12-plugin-infra.md` AC-47): a startup failure carries `doctor-plugin-startup-phase-failed`, a five-stage startup failure (child 12 R-6), reported by the startup check of `plan/post-release/features/spec-doctor-reports-failed-plugin-startup.md`; a failure after ready carries `doctor-plugin-stopped` (child 12), as `plan/release/validation/spec-doctor-coverage-7-bgp-plugins.md` AC-79 and `spec-doctor-coverage-14-system-plugins.md` AC-85 do | none |
+
+#### From `plan/release/validation/spec-doctor-coverage-7-bgp-plugins.md`
+
+| AC ID | Input / Condition | Expected Behavior | Permitted Survivors and Why |
+|-------|-------------------|-------------------|-----------------------------|
+| AC-79 | A7 registration failures, 27 sites (every `register.go` line, `gr/register.go`, `rpki/register.go`, `nlri/flowspec/register.go`, `nlri/srpolicy/register.go`); every plugin's SDK-run failure line (`rr/rr.go`, `aigp/aigp.go`, `gr/gr.go`, `rpki/rpki.go`, `epe/epe_plugin.go`, `ls_export/export_plugin.go`, `bmp/bmp.go`, `rib/rib.go`, `adj_rib_in/rib.go` and the rest of B1); the `route-action redistribute` line in `bmp/receiver.go` | the 23 plugin registrations carry `doctor-plugin-missing` (declared by the existing plugin-infra check, `internal/component/plugin/doctor/register.go`), the 4 auxiliary ones `doctor-plugin-setup-failed`, each also recording its outcome through `registry.RecordSetup` so `plan/release/validation/spec-doctor-coverage-12-plugin-infra.md` AC-45 reports it. A run-failure line logs the error `p.Run` returned (for example `rr/rr.go` `runRouteReflector`, "rr plugin failed"), and `sdk.Plugin.Run` (`pkg/plugin/sdk/sdk.go`) returns both a startup failure, wrapped `stage N (...)` for stages 1 to 5, and a failure after ready, so one static code cannot be right for both: each site logs on one of two lines, chosen by whether the error is a startup failure, the first carrying `doctor-plugin-startup-phase-failed` (a five-stage startup failure, child 12 R-6, reported by the startup check of `plan/post-release/features/spec-doctor-reports-failed-plugin-startup.md`) and the second `doctor-plugin-stopped`. The SDK marks a startup failure today only in its message text, so the sites need the typed mark of `plan/release/validation/spec-doctor-coverage-12-plugin-infra.md` AC-47; the redistribute line is deleted by `spec-bmp-route-action-redistribute-acts-as-monitor` (A-5), so this spec gives it no code | none |
+
+#### From `plan/release/validation/spec-doctor-coverage-14-system-plugins.md`
+
+Its Depends row named this spec, "whose startup check declares and reports
+`doctor-plugin-startup-phase-failed` (the code registered by child 12 AC-1,
+its R-6), carried by AC-85's lines that fail before ready". AC-85 moved:
+
+| AC ID | Input / Condition | Expected Behavior | Permitted Survivors and Why |
+|-------|-------------------|-------------------|-----------------------------|
+| AC-85 | The "plugin failed" and `Run` error lines (A13: 14, A14: 8, A15: 6) | each carries `doctor-plugin-stopped`, or `doctor-plugin-startup-phase-failed` when it fails before ready, a five-stage startup failure (child 12 R-6), reported by the startup check of `plan/post-release/features/spec-doctor-reports-failed-plugin-startup.md`. `p.Run` returns both kinds, so each site logs on one of two lines with one static code each, chosen by the SDK's startup-failure mark (`plan/release/validation/spec-doctor-coverage-12-plugin-infra.md` AC-47). Every one of these lines sits after `p.Run` in the plugin's run function, never in `init()` (for example `internal/plugins/vrrp/register.go`, "vrrp: plugin failed"), so none is a `doctor-plugin-setup-failed` site; a plugin's `init()` registration failure here panics rather than logs | none |
+
+#### From `plan/release/validation/spec-doctor-coverage-12-plugin-infra.md`
+
+That spec closed (e5251fb9bf) with AC-44 demonstrated, and left `plan/`
+(2aad3e85eb). The exception of its AC-44 is this spec's work, so the row is
+kept here, its exception stated against the ruling. `notProblemSurvivor` in
+`internal/le/arch/doctorcoverage/report_test.go`
+(`TestNotProblemLinesCarryCodes`) enforces it.
+
+| AC ID | Input / Condition | Expected Behavior | Permitted Survivors and Why |
+|-------|-------------------|-------------------|-----------------------------|
+| AC-44 | `./le arch doctor-coverage report` after P7 | zero uncovered sites in `internal/component/plugin`, `plugin/ipc`, `plugin/process`, `plugin/server`, and the `plugins` health row covered; every not-problem site is covered by a code doctor reports (R-7) | the sites of `internal/component/plugin/server/startup.go`, its five-stage startup-failure lines, stay uncovered through the first release: by the ruling in `ai/META-DECISIONS.md`, "Goal and scope", the doctor's report of a failed plugin is post-release work, and this spec owns those sites |
+
 ## End-to-End User Stories
 
 | # | User does | Path through system | Test proving it works |

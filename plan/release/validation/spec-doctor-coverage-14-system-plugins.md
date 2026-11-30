@@ -8,10 +8,10 @@
 | Subsystem | daemon |
 | Release reason | `ai/META-DECISIONS.md` (Goal and scope): `ze doctor` reports every problem an operator can hit, each with its cause and the command that fixes it; O-3 of `spec-doctor-coverage-1-audit-and-gate` makes every area child release work |
 | RFC gaps | - |
-| Depends | `spec-doctor-coverage-1-audit-and-gate` (the `runtime` phase, `Diagnostic.Fix`, the doctor-coverage gate, the `recent-events` check: landed in commits ce58dddf53 and fc96556110); `plan/release/validation/spec-doctor-coverage-12-plugin-infra.md` for the cross-cutting codes (`doctor-internal-defect`, `doctor-plugin-stopped`, `doctor-plugin-crashed`, `doctor-plugin-config-unapplied`, `doctor-plugin-external-unsupported`, `doctor-plugin-stop-cleanup-late`), the transient-code registration and a raise carrying its fix (phase P0a), the registration field that declares a plugin runs only in the daemon's process and its `doctor-plugin-external-unsupported` check (AC-24, phase P4; the code itself is registered in P0a), and the plugin-protocol route for a forked plugin to raise on the daemon's report bus (phase P0b); `plan/post-release/features/spec-doctor-reports-failed-plugin-startup.md`, whose startup check declares and reports `doctor-plugin-startup-phase-failed` (the code registered by child 12 AC-1, its R-6), carried by AC-85's lines that fail before ready; no child 14 site is an `init()` registration failure, so this spec needs no `doctor-plugin-setup-failed`; `plan/release/validation/spec-doctor-coverage-10-forwarding.md` for `doctor-firewall-drift` and `doctor-firewall-apply-behind`; `plan/release/validation/spec-doctor-coverage-5-appliance.md` for the `doctor-dns-source-*` check and the `ConsumerSelection` fields of its AC-19 (AC-31, AC-32) |
+| Depends | `spec-doctor-coverage-1-audit-and-gate` (the `runtime` phase, `Diagnostic.Fix`, the doctor-coverage gate, the `recent-events` check: landed in commits ce58dddf53 and fc96556110); `plan/release/validation/spec-doctor-coverage-12-plugin-infra.md` for the cross-cutting codes (`doctor-internal-defect`, `doctor-plugin-stopped`, `doctor-plugin-crashed`, `doctor-plugin-config-unapplied`, `doctor-plugin-external-unsupported`, `doctor-plugin-stop-cleanup-late`), the transient-code registration and a raise carrying its fix (phase P0a), the registration field that declares a plugin runs only in the daemon's process and its `doctor-plugin-external-unsupported` check (AC-24, phase P4; the code itself is registered in P0a), and the plugin-protocol route for a forked plugin to raise on the daemon's report bus (phase P0b); the dependency on `plan/post-release/features/spec-doctor-reports-failed-plugin-startup.md` moved there with AC-85 (its section "Moved from the release specs"), by the ruling in `ai/META-DECISIONS.md`, "Goal and scope"; no child 14 site is an `init()` registration failure, so this spec needs no `doctor-plugin-setup-failed`; `plan/release/validation/spec-doctor-coverage-10-forwarding.md` for `doctor-firewall-drift` and `doctor-firewall-apply-behind`; `plan/release/validation/spec-doctor-coverage-5-appliance.md` for the `doctor-dns-source-*` check and the `ConsumerSelection` fields of its AC-19 (AC-31, AC-32) |
 | Phase | - |
 | Handoff | - |
-| Updated | 2026-11-11 |
+| Updated | 2026-11-30 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
@@ -371,11 +371,12 @@ Every row below holds for every check it names: the message states the cause in 
 
 | AC ID | Input / Condition | Expected Behavior | Permitted Survivors and Why |
 |-------|-------------------|-------------------|-----------------------------|
-| AC-85 | The "plugin failed" and `Run` error lines (A13: 14, A14: 8, A15: 6) | each carries `doctor-plugin-stopped`, or `doctor-plugin-startup-phase-failed` when it fails before ready, a five-stage startup failure (child 12 R-6), reported by the startup check of `plan/post-release/features/spec-doctor-reports-failed-plugin-startup.md`. `p.Run` returns both kinds, so each site logs on one of two lines with one static code each, chosen by the SDK's startup-failure mark (`plan/release/validation/spec-doctor-coverage-12-plugin-infra.md` AC-47). Every one of these lines sits after `p.Run` in the plugin's run function, never in `init()` (for example `internal/plugins/vrrp/register.go`, "vrrp: plugin failed"), so none is a `doctor-plugin-setup-failed` site; a plugin's `init()` registration failure here panics rather than logs | none |
 | AC-86 | Engine and programmer faults: event-bus emit failures, `json.Marshal` of fixed structs, `trafficfeature` unavailable, SDK close at shutdown (A13); the 17 A14 sites (bridge event before configure, invalid event JSON, shutdown line encode, peer list refusal, missing encoder, malformed FlowSpec framing, kernel emit, MRT message and peer-index faults); the A15 invariants, static emit, VRRP queue-full, advert re-encode, teardown close and completion sites | each carries `doctor-internal-defect` (child 12) | none |
 | AC-87 | bridgerun `fleet.go` kills a script still running when the shutdown wait ends | the line carries `doctor-plugin-stop-cleanup-late` (child 12) | none |
-| AC-88 | `./le arch doctor-coverage report` over the door's packages | every site is listed covered, doctor findings included (AC-89); `TestSystemPluginsSitesCovered` | none |
+| AC-88 | `./le arch doctor-coverage report` over the door's packages | every site is listed covered, doctor findings included (AC-89); `TestSystemPluginsSitesCovered` | the "plugin failed" and `Run` error lines of AC-85 stay uncovered through the first release: their codes moved with AC-85 to `plan/post-release/features/spec-doctor-reports-failed-plugin-startup.md` by the ruling in `ai/META-DECISIONS.md`, "Goal and scope" |
 | AC-89 | The existing `diagnostic.Diagnostic` findings of the area that set no `Fix` (26 on 2026-11-11, after commit 10c6647f6d made the gate judge them): `systemd/doctor.go` 12, `dhcpserver/doctor.go` 5, `crashes/doctor.go` 3, `ntp/doctor.go` 2, `ntp/doctor_linux.go` 1, `vrrp/doctor.go` 2, `vrrp/transport/doctor.go` 1; and the `routing-table plugin failed` Error line (`internal/plugins/routingtable/register.go`), which no slice listed | each finding sets `Fix` to the command or config statement that clears it, and a message that spells its fix inline drops that text, since the renderer draws `Fix` on its own line; the routingtable line carries `doctor-plugin-stopped` as AC-85's lines do | none: a finding with no `Fix` is an uncovered site (AC-88) |
+
+AC-85 moved to `plan/post-release/features/spec-doctor-reports-failed-plugin-startup.md`, section "Moved from the release specs", by the ruling in `ai/META-DECISIONS.md`, "Goal and scope".
 
 ## 🧪 TDD Test Plan
 
@@ -394,7 +395,7 @@ Every row below holds for every check it names: the message states the cause in 
 | `TestNTPWarnsOncePerServerError` | `internal/plugins/ntp/ntp_test.go` | AC-58 | |
 | `TestMRTDropRunWarnsOnceWithCount` | `internal/plugins/mrt/async_writer_test.go` | AC-53 | |
 | `TestUpdateServerEndedDoctor` | `internal/plugins/update-cmd/cmd/serve_daemon_test.go` | AC-84 | |
-| `TestSystemPluginsSitesCovered` | `internal/le/arch/doctorcoverage/` | AC-4, AC-85..AC-88 | |
+| `TestSystemPluginsSitesCovered` | `internal/le/arch/doctorcoverage/` | AC-4, AC-86..AC-88 | |
 
 ### Boundary Tests (numeric inputs)
 | Field | Range | Last Valid | Invalid Below | Invalid Above |
@@ -506,7 +507,7 @@ Each phase is sized for one agent of about 60 tool calls. Agents edit; every tes
 | P14 VRRP group state | not running, stale parent, parent down, track unresolved, sysctl | AC-72..AC-75, AC-78 | P1 | ∥ P16 |
 | P15 VRRP dataplane and adverts | master, backup, send, source, owner conflict, discarded | AC-76, AC-77, AC-79..AC-82 | P14 | - |
 | P16 provision and update server | added-address record, update server ended | AC-83, AC-84 | P1 | ∥ P14 |
-| P17 not problem classes | the remaining lines of the three slices | AC-85..AC-87 | child 12 codes; P3..P16 | - |
+| P17 not problem classes | the remaining lines of the three slices | AC-86, AC-87 | child 12 codes; P3..P16 | - |
 | P17b existing findings | `Fix` on the area's existing findings, the routingtable line | AC-89 | P2 (AC-8 moves the NTP privilege check first) | ∥ P17 |
 | P18 coverage proof | `TestSystemPluginsSitesCovered`, the coverage report | AC-88 | all | - |
 
@@ -587,7 +588,7 @@ Each phase is sized for one agent of about 60 tool calls. Agents edit; every tes
 - [ ] Integration Checklist marks "CLI grammar" when a command is added, "Doctor check" when a runtime dependency is
 
 ### Goal Gates (MUST pass)
-- [ ] AC-1..AC-89 all demonstrated
+- [ ] AC-1..AC-89 all demonstrated, AC-85 excepted (moved to the post-release umbrella)
 - [ ] Every user story has a working path and a passing test (Scope plugin: the stories are the Wiring Test rows)
 - [ ] Wiring Test table complete: every row a concrete test name, none deferred
 - [ ] The targeted tests for what changed pass, run in the main checkout: the scoped package tests (one package at a time through `./le job run`), `./le test functional plugin`, `./le test functional static`, `./le test functional exabgp`, `./le test functional ui`, and the suites `./le repo changed scope print both` reaches. No agent runs any `./le verify` command
