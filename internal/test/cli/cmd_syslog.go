@@ -11,18 +11,19 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/ze-software/ze/internal/test/commandflag"
 	"github.com/ze-software/ze/internal/test/syslog"
 )
 
 // CmdSyslog is the harness command `le mock syslog`, registered by
 // internal/le/test/syslog. It answers the process exit code.
 func CmdSyslog(args []string) int {
-	fs := flag.NewFlagSet("syslog", flag.ExitOnError)
+	fs := flag.NewFlagSet("syslog", flag.ContinueOnError)
 	port := fs.Int("port", 0, "port to listen on (0 = dynamic)")
 	pattern := fs.String("pattern", "", "regex pattern to match (exits on match)")
 	timeout := fs.Duration("timeout", 30*time.Second, "timeout for pattern matching")
-	if err := fs.Parse(args); err != nil {
-		return 1
+	if err := commandflag.Parse(fs, args); err != nil {
+		return err.ExitCode()
 	}
 
 	ctx, cancel := context.WithCancel(context.Background())

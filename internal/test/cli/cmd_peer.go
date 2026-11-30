@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/ze-software/ze/internal/core/env"
+	"github.com/ze-software/ze/internal/test/commandflag"
 	"github.com/ze-software/ze/internal/test/peer"
 )
 
@@ -30,12 +31,9 @@ var _ = env.MustRegister(env.EnvEntry{
 // CmdPeer is the harness command `le test peer`, registered by
 // internal/le/test/peer. It answers the process exit code.
 func CmdPeer(args []string) int {
-	config, ok := zeTestParsePeerFlags(args)
+	config, status := zeTestParsePeerFlags(args)
 	if config == nil {
-		if ok {
-			return 0
-		}
-		return 1
+		return status
 	}
 
 	switch config.Mode {
@@ -89,10 +87,11 @@ func CmdPeer(args []string) int {
 	return 0
 }
 
-func zeTestParsePeerFlags(args []string) (*peer.Config, bool) {
+// zeTestParsePeerFlags returns a runnable configuration or the final command status.
+func zeTestParsePeerFlags(args []string) (*peer.Config, int) {
 	if len(args) > 0 && isHelpArg(args[0]) {
 		zeTestPrintPeerUsage()
-		return nil, true
+		return nil, 0
 	}
 
 	port := env.GetInt("ze.test.bgp.port", 179)
@@ -110,7 +109,7 @@ func zeTestParsePeerFlags(args []string) (*peer.Config, bool) {
 	var injectPerUpdate int
 	var injectVaryAttrs bool
 
-	fs := flag.NewFlagSet("peer", flag.ExitOnError)
+	fs := flag.NewFlagSet("peer", flag.ContinueOnError)
 	fs.IntVar(&config.Port, "port", port, "port to bind to")
 	fs.StringVar(&config.BindAddr, "bind", "", "bind address (default 127.0.0.1, or ::1 with -ipv6)")
 	fs.StringVar(&config.Dial, "dial", "", "dial host:port instead of listening (active BGP role)")
@@ -130,8 +129,8 @@ func zeTestParsePeerFlags(args []string) (*peer.Config, bool) {
 
 	fs.Usage = zeTestPrintPeerUsage
 
-	if err := fs.Parse(args); err != nil {
-		return nil, false
+	if err := commandflag.Parse(fs, args); err != nil {
+		return nil, err.ExitCode()
 	}
 
 	// Reject out of range rather than truncating: --ttl 256 silently becoming 0
@@ -139,7 +138,7 @@ func zeTestParsePeerFlags(args []string) (*peer.Config, bool) {
 	// and failing far from its cause.
 	if ttl > 255 {
 		fmt.Fprintf(os.Stderr, "error: --ttl %d out of range 0..255\n", ttl)
-		return nil, false
+		return nil, 1
 	}
 	config.TTL = uint8(ttl)
 
@@ -147,7 +146,7 @@ func zeTestParsePeerFlags(args []string) (*peer.Config, bool) {
 	// 6793 Section 3 range would open the session under an AS nobody asked for.
 	if openASN > 4294967295 {
 		fmt.Fprintf(os.Stderr, "error: --asn %d out of range 1..4294967295\n", openASN)
-		return nil, false
+		return nil, 1
 	}
 	if openASN > 0 {
 		config.OpenAS = append(config.OpenAS, peer.OpenASBinding{AS: uint32(openASN)})
@@ -163,13 +162,13 @@ func zeTestParsePeerFlags(args []string) (*peer.Config, bool) {
 		spec, err := zeTestBuildInjectSpec(injectPrefix, injectCount, injectNextHop, injectASN, injectDwell)
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "error: %v\n", err)
-			return nil, false
+			return nil, 1
 		}
 		// Refused rather than read as 0: a negative cap would silently pack
 		// every message, the input a per-UPDATE profile exists to avoid.
 		if injectPerUpdate < 0 {
 			fmt.Fprintln(os.Stderr, "error: --inject-per-update", injectPerUpdate, "must be >= 0")
-			return nil, false
+			return nil, 1
 		}
 		spec.PerUpdate = injectPerUpdate
 		spec.VaryAttrs = injectVaryAttrs
@@ -180,7 +179,7 @@ func zeTestParsePeerFlags(args []string) (*peer.Config, bool) {
 		expect, fileConfig, err := peer.LoadExpectFile(fs.Arg(0))
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "cannot load check file: %v\n", err)
-			return nil, false
+			return nil, 1
 		}
 		config.Expect = expect
 		zeTestMergePeerFileConfig(config, fileConfig)
@@ -191,10 +190,10 @@ func zeTestParsePeerFlags(args []string) (*peer.Config, bool) {
 		for i, rule := range config.Expect {
 			fmt.Fprintf(os.Stdout, "       %02d  %s\n", i+1, rule) //nolint:errcheck // output
 		}
-		return nil, true
+		return nil, 0
 	}
 
-	return config, true
+	return config, 0
 }
 
 // zeTestMergePeerFileConfig folds the options parsed from a .ci peer block into

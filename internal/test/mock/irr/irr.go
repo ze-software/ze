@@ -13,10 +13,12 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/ze-software/ze/internal/test/commandflag"
 )
 
 func Run(args []string) int {
-	fs := flag.NewFlagSet("le mock irr", flag.ExitOnError)
+	fs := flag.NewFlagSet("le mock irr", flag.ContinueOnError)
 
 	var port int
 	var emptyAfterFirst bool
@@ -78,8 +80,8 @@ Flags:
 		fs.PrintDefaults()
 	}
 
-	if err := fs.Parse(args); err != nil {
-		return 1
+	if err := commandflag.Parse(fs, args); err != nil {
+		return err.ExitCode()
 	}
 
 	// A nil queryLog records nothing: -query-log was not given.

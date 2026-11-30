@@ -18,6 +18,7 @@ import (
 
 	"github.com/ze-software/ze/internal/core/env"
 	"github.com/ze-software/ze/internal/core/textbuf"
+	"github.com/ze-software/ze/internal/test/commandflag"
 	"github.com/ze-software/ze/internal/test/peer"
 	"github.com/ze-software/ze/internal/test/runner"
 	"github.com/ze-software/ze/internal/test/sessionpath"
@@ -79,6 +80,9 @@ func BgpRunnerDir(dir string) bool {
 // internal/le/test/bgp. It answers the process exit code.
 func CmdBgp(args []string) int {
 	if err := zeTestBgpMain(args); err != nil {
+		if reported, ok := errors.AsType[*commandflag.ReportedError](err); ok {
+			return reported.ExitCode()
+		}
 		if !errors.Is(err, ErrTestsFailed) {
 			fmt.Fprintf(os.Stderr, "Error: %v\n", err)
 		}
@@ -602,7 +606,7 @@ func zeTestParseRunCLI(args []string) (*zeTestRunCLIFlags, error) {
 
 	cli := &zeTestRunCLIFlags{command: command}
 
-	fs := flag.NewFlagSet(command, flag.ExitOnError)
+	fs := flag.NewFlagSet(command, flag.ContinueOnError)
 	fs.BoolVar(&cli.all, "a", false, "run all tests")
 	fs.BoolVar(&cli.all, "all", false, "run all tests")
 	fs.BoolVar(&cli.list, "l", false, listFlagUsage)
@@ -627,7 +631,7 @@ func zeTestParseRunCLI(args []string) (*zeTestRunCLIFlags, error) {
 	fs.IntVar(&cli.count, "count", 1, "run each test N times")
 	fs.BoolVar(&cli.draft, "draft", false, "discover from test/draft/<suite> instead of test/<suite> (tests under development)")
 
-	if err := fs.Parse(args[1:]); err != nil {
+	if err := commandflag.Parse(fs, args[1:]); err != nil {
 		return nil, err
 	}
 

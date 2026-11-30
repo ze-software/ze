@@ -15,10 +15,11 @@ import (
 	"time"
 
 	"github.com/ze-software/ze/internal/core/textbuf"
+	"github.com/ze-software/ze/internal/test/commandflag"
 )
 
 func Run(args []string) int {
-	fs := flag.NewFlagSet("le mock peeringdb", flag.ExitOnError)
+	fs := flag.NewFlagSet("le mock peeringdb", flag.ContinueOnError)
 
 	var port int
 	var servedCount bool
@@ -49,8 +50,8 @@ Flags:
 		fs.PrintDefaults()
 	}
 
-	if err := fs.Parse(args); err != nil {
-		return 1
+	if err := commandflag.Parse(fs, args); err != nil {
+		return err.ExitCode()
 	}
 
 	mux := http.NewServeMux()

@@ -21,10 +21,11 @@ import (
 	"github.com/ze-software/ze/internal/component/l2tp"
 	"github.com/ze-software/ze/internal/component/radius"
 	"github.com/ze-software/ze/internal/core/textbuf"
+	"github.com/ze-software/ze/internal/test/commandflag"
 )
 
 func CmdL2tpScale(args []string) int {
-	fs := flag.NewFlagSet("scale l2tp", flag.ExitOnError)
+	fs := flag.NewFlagSet("scale l2tp", flag.ContinueOnError)
 
 	var (
 		target      string
@@ -64,8 +65,8 @@ Options:
 		return 0
 	}
 
-	if err := fs.Parse(args); err != nil {
-		return 1
+	if err := commandflag.Parse(fs, args); err != nil {
+		return err.ExitCode()
 	}
 
 	ctx, cancel := context.WithCancel(context.Background())

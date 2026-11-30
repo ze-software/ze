@@ -54,8 +54,8 @@ func TestPeerAwaitEOROptionReachesConfig(t *testing.T) {
 	// correct, complete merge that nothing invokes drops every option exactly as
 	// the original bug did (ai/rules/evidence.md, "drive the guard from
 	// the entry point").
-	full, ok := zeTestParsePeerFlags([]string{path})
-	if !ok || full == nil {
+	full, status := zeTestParsePeerFlags([]string{path})
+	if status != 0 || full == nil {
 		t.Fatal("zeTestParsePeerFlags rejected a peer block it should accept")
 	}
 	if !full.AwaitEOR {
@@ -84,8 +84,8 @@ func TestPeerAwaitFileTimeoutReachesConfig(t *testing.T) {
 		t.Fatalf("write message file: %v", err)
 	}
 
-	config, ok := zeTestParsePeerFlags([]string{"--asn", "65001", path})
-	if !ok || config == nil {
+	config, status := zeTestParsePeerFlags([]string{"--asn", "65001", path})
+	if status != 0 || config == nil {
 		t.Fatal("zeTestParsePeerFlags rejected a message file it should accept")
 	}
 	if config.AwaitFile != "/tmp/release-marker" {
@@ -185,8 +185,8 @@ func TestPeerInjectPerUpdateAndVaryReachSpec(t *testing.T) {
 		"--inject-prefix", "10.0.0.0/24", "--inject-count", "10",
 		"--inject-nexthop", "172.31.0.3", "--inject-asn", "65100",
 	}
-	config, ok := zeTestParsePeerFlags(append(slices.Clone(base), "--inject-per-update", "1", "--inject-vary-attrs"))
-	if config == nil || !ok {
+	config, status := zeTestParsePeerFlags(append(slices.Clone(base), "--inject-per-update", "1", "--inject-vary-attrs"))
+	if config == nil || status != 0 {
 		t.Fatal("zeTestParsePeerFlags rejected a valid inject flag list")
 	}
 	if config.Inject.PerUpdate != 1 {

@@ -75,12 +75,8 @@ func parseDropFirst(value string) (string, uint32, error) {
 // `.ci` file starts with `cmd=background:exec=le mock dns --port 53`; a fixture
 // that must change an answer while the test runs uses Start instead.
 func Run(args []string) int {
-	// ContinueOnError, not the ExitOnError the sibling mocks use: flag's exit
-	// path calls os.Exit, which skips the crashlog.Flush that cmd/ze/main.go
-	// runs after dispatch. crashlog.Init (internal/core/crashlog/crashlog.go)
-	// has replaced os.Stderr with a pipe by then, and only that flush drains it,
-	// so an exit inside flag discards the usage text this command owes its
-	// reader. Returning a code instead of exiting keeps the text.
+	// Return to the dispatcher so main can drain the stderr relay after
+	// flag.Parse writes help or an error.
 	fs := flag.NewFlagSet("le mock dns", flag.ContinueOnError)
 
 	var port int

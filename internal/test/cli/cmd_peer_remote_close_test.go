@@ -15,8 +15,8 @@ func TestPeerRemoteCloseOptionReachesConfig(t *testing.T) {
 	if err := os.WriteFile(path, []byte("option=remote_close:value=true\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	config, ok := zeTestParsePeerFlags([]string{path})
-	if !ok {
+	config, status := zeTestParsePeerFlags([]string{path})
+	if status != 0 {
 		t.Fatal("peer command rejected remote_close")
 	}
 	if config == nil {

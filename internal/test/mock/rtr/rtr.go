@@ -17,6 +17,7 @@ import (
 
 	"github.com/ze-software/ze/internal/core/stringsx"
 	"github.com/ze-software/ze/internal/core/textbuf"
+	"github.com/ze-software/ze/internal/test/commandflag"
 )
 
 const (
@@ -117,7 +118,7 @@ func Run(args []string) int {
 		aspas aspaList
 	)
 
-	fs := flag.NewFlagSet("le mock rtr", flag.ExitOnError)
+	fs := flag.NewFlagSet("le mock rtr", flag.ContinueOnError)
 	// Ze keys a cache-server entry by its address, so two mock caches in one test differ by
 	// address (127.0.0.1 and 127.0.0.2), never by port alone.
 	addressFlag := fs.String("address", "127.0.0.1", "IP address to listen on")
@@ -150,8 +151,8 @@ func Run(args []string) int {
 		fs.PrintDefaults()
 	}
 
-	if err := fs.Parse(args); err != nil {
-		return 1
+	if err := commandflag.Parse(fs, args); err != nil {
+		return err.ExitCode()
 	}
 	if fs.NArg() == 1 && fs.Arg(0) == "help" {
 		fs.SetOutput(os.Stdout)

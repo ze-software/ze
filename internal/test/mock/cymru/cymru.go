@@ -10,13 +10,14 @@ import (
 	"os"
 	"strings"
 
-	"github.com/ze-software/ze/internal/core/textbuf"
-
 	mdns "github.com/miekg/dns"
+
+	"github.com/ze-software/ze/internal/core/textbuf"
+	"github.com/ze-software/ze/internal/test/commandflag"
 )
 
 func Run(args []string) int {
-	fs := flag.NewFlagSet("le mock cymru", flag.ExitOnError)
+	fs := flag.NewFlagSet("le mock cymru", flag.ContinueOnError)
 
 	var port int
 
@@ -36,8 +37,8 @@ Flags:
 		fs.PrintDefaults()
 	}
 
-	if err := fs.Parse(args); err != nil {
-		return 1
+	if err := commandflag.Parse(fs, args); err != nil {
+		return err.ExitCode()
 	}
 
 	lc := &net.ListenConfig{}

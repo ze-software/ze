@@ -11,6 +11,8 @@ import (
 	"net"
 	"os"
 	"strconv"
+
+	"github.com/ze-software/ze/internal/test/commandflag"
 )
 
 const (
@@ -30,7 +32,7 @@ type rpkiServer struct {
 }
 
 func Run(args []string) int {
-	fs := flag.NewFlagSet("le mock rpki", flag.ExitOnError)
+	fs := flag.NewFlagSet("le mock rpki", flag.ContinueOnError)
 
 	var (
 		bind       string
@@ -70,8 +72,8 @@ Flags:
 		fs.PrintDefaults()
 	}
 
-	if err := fs.Parse(args); err != nil {
-		return 1
+	if err := commandflag.Parse(fs, args); err != nil {
+		return err.ExitCode()
 	}
 	timers, err := newRPKITimers(refresh, retry)
 	if err != nil {

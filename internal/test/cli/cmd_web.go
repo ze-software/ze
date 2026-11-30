@@ -23,6 +23,7 @@ import (
 	"github.com/ze-software/ze/internal/component/config/storage"
 	webtesting "github.com/ze-software/ze/internal/component/web/testing"
 	"github.com/ze-software/ze/internal/core/textbuf"
+	"github.com/ze-software/ze/internal/test/commandflag"
 	"github.com/ze-software/ze/internal/test/labconfig"
 	"github.com/ze-software/ze/internal/test/runner"
 	"github.com/ze-software/ze/internal/test/sessionpath"
@@ -78,6 +79,9 @@ func webBrowserMissing(verifyMode bool) error {
 // internal/le/test/web. It answers the process exit code.
 func CmdWeb(args []string) int {
 	if err := cmdWebMain(args); err != nil {
+		if reported, ok := errors.AsType[*commandflag.ReportedError](err); ok {
+			return reported.ExitCode()
+		}
 		if !errors.Is(err, ErrTestsFailed) {
 			os.Stderr.WriteString(err.Error()) //nolint:errcheck // terminal output
 			os.Stderr.WriteString("\n")        //nolint:errcheck // terminal output
@@ -88,7 +92,7 @@ func CmdWeb(args []string) int {
 }
 
 func cmdWebMain(args []string) error {
-	fs := flag.NewFlagSet("web", flag.ExitOnError)
+	fs := flag.NewFlagSet("web", flag.ContinueOnError)
 	all := fs.Bool("a", false, "run all tests")
 	fs.BoolVar(all, "all", false, "run all tests")
 	pattern := fs.String("p", "", "run tests whose id or name contains pattern (as typed, not a regex or a glob)")
@@ -113,7 +117,7 @@ func cmdWebMain(args []string) error {
 		return nil
 	}
 
-	if err := fs.Parse(args); err != nil {
+	if err := commandflag.Parse(fs, args); err != nil {
 		return err
 	}
 

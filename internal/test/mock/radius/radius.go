@@ -29,6 +29,7 @@ import (
 
 	radius "github.com/ze-software/ze/internal/component/radius"
 	"github.com/ze-software/ze/internal/core/textbuf"
+	"github.com/ze-software/ze/internal/test/commandflag"
 )
 
 type mockUser struct {
@@ -71,7 +72,7 @@ func Run(args []string) int {
 	)
 
 	var policy messageAuthenticatorPolicy
-	fs := flag.NewFlagSet("le mock radius", flag.ExitOnError)
+	fs := flag.NewFlagSet("le mock radius", flag.ContinueOnError)
 	fs.IntVar(&port, "port", 0, "UDP listen port (0 = auto)")
 	fs.StringVar(&key, "key", "", "RADIUS shared secret (required)")
 	fs.Var(&users, "user", "credential: name:pass[:profile1,profile2] (repeatable)")
@@ -81,8 +82,8 @@ func Run(args []string) int {
 		"discard an Access-Request without a valid Message-Authenticator, as FreeRADIUS does by default")
 	fs.BoolVar(&policy.sign, "sign-responses", true,
 		"put a signed Message-Authenticator first in every Access-* answer; false is a pre-2024 server")
-	if err := fs.Parse(args); err != nil {
-		return 1
+	if err := commandflag.Parse(fs, args); err != nil {
+		return err.ExitCode()
 	}
 	if key == "" {
 		slog.Error("radius-mock: --key is required")

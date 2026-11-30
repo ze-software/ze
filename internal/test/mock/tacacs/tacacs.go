@@ -16,6 +16,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/tacacs"
 	"github.com/ze-software/ze/internal/core/textbuf"
+	"github.com/ze-software/ze/internal/test/commandflag"
 )
 
 type tacacsMockUser struct {
@@ -66,7 +67,7 @@ func Run(args []string) int {
 		authorAllow stringSliceFlag
 	)
 
-	fs := flag.NewFlagSet("le mock tacacs", flag.ExitOnError)
+	fs := flag.NewFlagSet("le mock tacacs", flag.ContinueOnError)
 	fs.IntVar(&port, "port", 0, "TCP listen port (0 = auto)")
 	fs.StringVar(&key, "key", "", "TACACS+ shared secret (required)")
 	fs.Var(&users, "user", "credential: name:pass[:privlvl] (repeatable, priv-lvl default 15)")
@@ -80,8 +81,8 @@ func Run(args []string) int {
 		fs.PrintDefaults()
 	}
 
-	if err := fs.Parse(args); err != nil {
-		return 1
+	if err := commandflag.Parse(fs, args); err != nil {
+		return err.ExitCode()
 	}
 	if key == "" {
 		fmt.Fprintf(os.Stderr, "error: --key is required\n")

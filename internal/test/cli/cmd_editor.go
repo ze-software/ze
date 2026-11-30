@@ -4,6 +4,7 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"os"
@@ -14,6 +15,7 @@ import (
 
 	editortesting "github.com/ze-software/ze/internal/component/cli/testing"
 	_ "github.com/ze-software/ze/internal/component/plugin/all"
+	"github.com/ze-software/ze/internal/test/commandflag"
 	"github.com/ze-software/ze/internal/test/editorcase"
 	"github.com/ze-software/ze/internal/test/runner"
 	"github.com/ze-software/ze/internal/test/sessionpath"
@@ -34,6 +36,9 @@ const (
 
 func CmdEditor(args []string) int {
 	if err := cmdEditorMain(args); err != nil {
+		if reported, ok := errors.AsType[*commandflag.ReportedError](err); ok {
+			return reported.ExitCode()
+		}
 		fmt.Fprintf(os.Stderr, "Error: %v\n", err) //nolint:errcheck // terminal output
 		return 1
 	}
@@ -41,7 +46,7 @@ func CmdEditor(args []string) int {
 }
 
 func cmdEditorMain(args []string) error {
-	fs := flag.NewFlagSet("editor", flag.ExitOnError)
+	fs := flag.NewFlagSet("editor", flag.ContinueOnError)
 	all := fs.Bool("a", false, "run all tests")
 	fs.BoolVar(all, "all", false, "run all tests")
 	pattern := fs.String("p", "", "run tests whose id or name contains pattern (as typed, not a regex or a glob)")
@@ -82,7 +87,7 @@ Examples:
 		return nil
 	}
 
-	if err := fs.Parse(args); err != nil {
+	if err := commandflag.Parse(fs, args); err != nil {
 		return err
 	}
 

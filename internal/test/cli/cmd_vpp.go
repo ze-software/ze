@@ -12,6 +12,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/ze-software/ze/internal/test/commandflag"
 	"github.com/ze-software/ze/internal/test/runner"
 )
 
@@ -19,6 +20,9 @@ import (
 // internal/le/test/vpp. It answers the process exit code.
 func CmdVpp(args []string) int {
 	if err := zeTestVppMain(args); err != nil {
+		if reported, ok := errors.AsType[*commandflag.ReportedError](err); ok {
+			return reported.ExitCode()
+		}
 		if !errors.Is(err, ErrTestsFailed) {
 			fmt.Fprintf(os.Stderr, "Error: %v\n", err)
 		}
@@ -28,8 +32,12 @@ func CmdVpp(args []string) int {
 }
 
 func zeTestVppMain(args []string) error {
-	cli, ok := zeTestParseVPPCLI(args)
-	if !ok {
+	cli, err := zeTestParseVPPCLI(args)
+	if err != nil {
+		return err
+	}
+	if len(cli.testArgs) > 0 && isHelpArg(cli.testArgs[0]) {
+		zeTestPrintVPPUsage()
 		return nil
 	}
 
@@ -141,8 +149,8 @@ func (cli *vppCLIFlags) selection() runner.Selection {
 	}
 }
 
-func zeTestParseVPPCLI(args []string) (*vppCLIFlags, bool) {
-	fs := flag.NewFlagSet("vpp", flag.ExitOnError)
+func zeTestParseVPPCLI(args []string) (*vppCLIFlags, error) {
+	fs := flag.NewFlagSet("vpp", flag.ContinueOnError)
 	cli := &vppCLIFlags{}
 	fs.BoolVar(&cli.all, "a", false, "run all tests")
 	fs.BoolVar(&cli.all, "all", false, "run all tests")
@@ -163,17 +171,11 @@ func zeTestParseVPPCLI(args []string) (*vppCLIFlags, bool) {
 	fs.IntVar(&cli.port, "port", 21790, "base port reservation (unused by stub, but runner needs one)")
 	fs.BoolVar(&cli.draft, "draft", false, "discover from test/draft/vpp instead of test/vpp (tests under development)")
 
-	if err := fs.Parse(args); err != nil {
-		return nil, false
+	if err := commandflag.Parse(fs, args); err != nil {
+		return nil, err
 	}
 	cli.testArgs = fs.Args()
-
-	if len(cli.testArgs) > 0 && isHelpArg(cli.testArgs[0]) {
-		zeTestPrintVPPUsage()
-		return nil, false
-	}
-
-	return cli, true
+	return cli, nil
 }
 
 func zeTestPrintVPPUsage() {

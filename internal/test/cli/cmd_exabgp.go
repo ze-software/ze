@@ -24,7 +24,7 @@ import (
 	"github.com/ze-software/ze/internal/core/paths"
 	"github.com/ze-software/ze/internal/core/textbuf"
 	interopbgp "github.com/ze-software/ze/internal/le/interoplab/bgp"
-
+	"github.com/ze-software/ze/internal/test/commandflag"
 	"github.com/ze-software/ze/internal/test/runner"
 )
 
@@ -161,6 +161,9 @@ type exabgpSuite struct {
 // internal/le/test/exabgp. It answers the process exit code.
 func CmdExabgp(args []string) int {
 	if err := zeTestExabgpMain(args); err != nil {
+		if reported, ok := errors.AsType[*commandflag.ReportedError](err); ok {
+			return reported.ExitCode()
+		}
 		fmt.Fprintln(os.Stderr, err)
 		return 1
 	}
@@ -305,7 +308,7 @@ func (cli exabgpCLI) selection() runner.Selection {
 
 func parseExaBGPCLI(args []string) (exabgpCLI, error) {
 	var cli exabgpCLI
-	fs := flag.NewFlagSet("le test exabgp", flag.ExitOnError)
+	fs := flag.NewFlagSet("le test exabgp", flag.ContinueOnError)
 	fs.BoolVar(&cli.all, "a", false, "run all tests")
 	fs.BoolVar(&cli.all, "all", false, "run all tests")
 	fs.BoolVar(&cli.list, "l", false, listFlagUsage)
@@ -330,7 +333,7 @@ func parseExaBGPCLI(args []string) (exabgpCLI, error) {
 	dutName := fs.String("dut", "ze", "daemon each case drives: ze, or exabgp to prove the case against ExaBGP")
 	fs.Usage = printExaBGPUsage
 
-	if err := fs.Parse(args); err != nil {
+	if err := commandflag.Parse(fs, args); err != nil {
 		return cli, err
 	}
 	dut, err := parseExaBGPDUT(*dutName)
