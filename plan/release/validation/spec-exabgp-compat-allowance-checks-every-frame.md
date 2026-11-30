@@ -2,14 +2,14 @@
 
 | Field | Value |
 |-------|-------|
-| Status | in-progress |
+| Status | ready |
 | Scope | protocol |
 | Priority | P2 |
 | Subsystem | bgp |
 | Release reason | ExaBGP compatibility evidence: an allowed `exabgp-compat` case reports SKIP after checking only the frames up to its first divergence, so a regression in any later frame of the same case reads as the allowed difference |
 | RFC gaps | - |
 | Depends | - |
-| Phase | 5/6, design amendment for the selected local BGP writer; historical verification follows |
+| Phase | 5/6, approved selected local BGP repair |
 | Handoff | - |
 | Updated | 2026-11-30 |
 
@@ -552,8 +552,7 @@ The earlier approved phases replace the documented text allowance for wire
 cases with explicit Ze expectations, while retaining diagnostic matching for
 migration refusals.
 
-Thomas authorized extending #4 to repair BGP. The amended public receipt
-and refresh contract above is presented for approval. If the authentic finite
+Thomas approved the amended public receipt and refresh contract on 2026-11-30. His words were “Approve retaining unchanged selected local routes with outcome 5 and explicitly replaying them on refresh.” If the authentic finite
 helper still causes additional traffic during the full omission window,
 establish the pinned 4.2 behavior before proposing a further change. The
 outstanding question would be whether the evidence calls for a bridge or
