@@ -516,6 +516,13 @@ rule: it goes in the spec or commit it applies to.
   would write, and what then happens, before or beside the general statement. A question to
   him is asked one at a time, with a small example, the choices, and the one
   recommended.
+- Thomas is not an agent, and a message to him is never written in the
+  vocabulary agents use among themselves. Every term in it is explained in
+  plain words, and an internal label (an acceptance-criterion or choice
+  number, a child spec's number, a table row, a verdict word such as
+  "silent") is used only with what it stands for. When a message expects an
+  answer, it names the file and section that hold what he is asked about,
+  so he can read it himself.
 
 ## How agents work
 
