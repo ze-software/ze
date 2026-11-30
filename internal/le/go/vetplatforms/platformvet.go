@@ -4,12 +4,12 @@
 // Package govetplatforms type-checks the shipped tree under the non-Linux
 // targets that the normal host build does not compile.
 //
-// The lint flavors cannot stand in for it. A lint flavor claims a package
-// only when that flavor selects a file no earlier pass selected, so a package
-// whose files are all shared (internal/test/runner, internal/core/diskspace) is
-// linted once, under the host GOOS, and never type-checked against FreeBSD's
-// signed Rlimit or OpenBSD's F_-prefixed Statfs_t. This action vets every
-// package under every target it names, so such a break fails here.
+// The lint flavors cannot stand in for it: every lint pass is a Linux build,
+// because no other system is a release target, so no package is ever
+// type-checked there against FreeBSD's signed Rlimit or OpenBSD's F_-prefixed
+// Statfs_t. This action vets every package under every target it names, so
+// such a break fails here. The release check does not run it; it is run on
+// demand.
 package govetplatforms
 
 import (

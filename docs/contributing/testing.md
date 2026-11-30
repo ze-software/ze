@@ -570,7 +570,16 @@ set. `./le go lint run` therefore runs more than one.
 |------|-------|--------------------|
 | 1 | the host GOOS, `.golangci.yml` tags | the shipped daemon |
 | 2 | `GOOS=linux`, plus `integration` | every kernel-facing `//go:build integration` test |
-| 3..N | one for each row of `FLAVORS` (`internal/le/go/lint.Answer`) | `ze_installer`, `ze_distro`, `ze_appliance`, `ze_setup`, `tinygo`, and the capability tags (`debug`, `race`, `live`, ...). Also the GOOS and GOARCH targets no other pass compiles: `darwin`, `freebsd`, `openbsd`, `dragonfly`, `wasip1`, `linux/arm64` and `linux/riscv64`. Also the `compile-out` build, which drops every feature gate and keeps `ze_core` alone |
+| 3..N | one for each row of `FLAVORS` (`internal/le/go/lint.Answer`) | `ze_installer`, `ze_distro`, `ze_appliance`, `ze_setup`, `tinygo`, and the capability tags (`debug`, `race`, `live`, ...). Also the Linux architectures no other pass compiles: `linux/amd64`, `linux/arm64` and `linux/riscv64`. Also the `compile-out` build, which drops every feature gate and keeps `ze_core` alone |
+
+Every pass is a Linux build. Production is Linux and no other system is a
+release target, so no pass lints a file that only another system selects
+(`darwin`, the BSDs, DragonFly, WASI). The tracked-file coverage claim leaves
+such a file out: `linuxSelectable` (`internal/le/go/lint/linuxselect.go`)
+keeps a file when its file-name suffix and its `//go:build` line could select
+it under `GOOS=linux` for an architecture a pass builds for, with every
+project tag and `cgo` free. A file a Linux build could select that no pass
+linted still fails the run, including one that needs a tag no pass sets.
 
 ### Waiting for the linter's own lock
 
@@ -623,7 +632,7 @@ therefore blocks only on what the tool call itself touched:
 | Check | Blocks on | Said at code 0, to the person only |
 |-------|-----------|------------------------------------|
 | Post-edit lint | An issue in the edited file, or a package that does not build (`* typecheck: N` in the summary) | The count of issues in other changed files of the package |
-| Post-command gofmt | An unformatted Go file the command names, by path or by a directory holding it | The count of unformatted files it does not name |
+| Post-command gofmt | An unformatted Go file the command names, by path or by a directory holding it | The count of unformatted files it does not name, after a command that is not read-only |
 
 When any check blocks, the hook drops the code-0 hints from what it prints,
 because a hint carries nothing for the agent to act on.
@@ -641,7 +650,11 @@ directory above it:
 - The checkout itself (`.`, `./...`, its absolute path) and a path outside it
   name nothing.
 
-A read-only line names nothing, because it cannot have changed a file. A line
+A read-only line names nothing, because it cannot have changed a file, so the
+check returns before its `git status` and says nothing at all, not even the
+code-0 count. That status lists every untracked file of the shared checkout,
+and after a plain grep on a busy machine it outran the check's five-second
+budget and was killed. A line
 is read-only when every command on it is a reader (`grep`, `cat`, `git log`,
 the set in `readerCommands`), a command inside `$(...)` included, and no
 redirection may write a Go file of the checkout, which is the only way a line
@@ -751,16 +764,17 @@ not load. That package set is DERIVED from the tree with `go list` on every run.
 A hand-written list drifts the moment somebody adds a `//go:build debug`
 file in a new package, and the drift is silent.
 
-The consequence is that a flavor pass is a lint pass, not a compile check. A
-package whose files every target shares, such as `internal/test/runner` or
-`internal/core/diskspace`, is linted once under the host GOOS and never
-type-checked under FreeBSD or OpenBSD, where `syscall.Rlimit` is signed and
-`Statfs_t` names its fields `F_bavail` and `F_bsize`. `./le go vet-platforms`
-is the check that does compile it: it vets `./cmd/... ./internal/... ./pkg/...`
-with the shipped personality tags under `darwin`, `freebsd` and `openbsd`, and
-Thomas's release check, `./le verify worktree`, runs all three. The split is deliberate: linting every
-package again under each BSD would repeat the host pass's findings to type-check
-what one `go vet` per target already type-checks.
+The consequence is that a flavor pass is a lint pass, not a compile check, and
+no pass lints or type-checks any other system. A package whose files every
+target shares, such as `internal/test/runner` or `internal/core/diskspace`, is
+never type-checked under FreeBSD or OpenBSD, where `syscall.Rlimit` is signed
+and `Statfs_t` names its fields `F_bavail` and `F_bsize`. `./le go
+vet-platforms` is the check that does compile it: it vets `./cmd/...
+./internal/... ./pkg/...` with the shipped personality tags under `darwin`,
+`freebsd` and `openbsd`. No non-Linux system is a release target, so the
+release check (`./le verify worktree`) runs neither that check nor a
+non-Linux lint pass: `./le go vet-platforms` is run on demand, and the
+post-release BSD interface backend work runs it as its own evidence.
 
 A pass that stops before it lints is not a pass with findings. golangci-lint
 exits 1 when it reports findings; any other non-zero exit (a package load that

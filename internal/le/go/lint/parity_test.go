@@ -224,11 +224,6 @@ func TestVerifyLintRunActionGrammarRefusesMalformedScope(t *testing.T) {
 
 func TestFlavorMatrixPinsEveryCurrentBuildInOrder(t *testing.T) {
 	want := []Flavor{
-		{Name: "darwin", GOOS: "darwin", Why: "every !linux and darwin file that both Linux base passes miss"},
-		{Name: "freebsd", GOOS: "freebsd", Why: "the FreeBSD TCP-MD5 socket option and non-Linux fallback files"},
-		{Name: "openbsd", GOOS: "openbsd", Why: "the generic non-Linux TCP-MD5 fallback selected on OpenBSD"},
-		{Name: "dragonfly", GOOS: "dragonfly", GOARCH: "amd64", Why: "the generic Unix fallback outside the explicitly supported BSD targets; amd64 is pinned because it is the only architecture DragonFly builds for, so an arm64 host would select no files and lint nothing"},
-		{Name: "wasip1", GOOS: "wasip1", GOARCH: "wasm", Why: "the !unix fallbacks through a target whose whole import graph type-checks"},
 		{Name: "linux-amd64", GOOS: "linux", GOARCH: "amd64", Why: "the amd64 filename-selected netlink socket implementations, which the base Linux pass covers only on an amd64 host"},
 		{Name: "linux-arm64", GOOS: "linux", GOARCH: "arm64", Why: "the arm64 filename-selected netlink socket implementations shipped by the appliance"},
 		{Name: "linux-other-arch", GOOS: "linux", GOARCH: "riscv64", Why: "the linux && !amd64 && !arm64 netlink socket fallback"},
@@ -261,7 +256,7 @@ func TestPlanPinsEveryArgvEnvironmentScopeAndOrder(t *testing.T) {
 	}
 
 	wantNames := []string{
-		"host", "linux-integration", "darwin", "freebsd", "openbsd", "dragonfly", "wasip1",
+		"host", "linux-integration",
 		"linux-amd64", "linux-arm64", "linux-other-arch", "capability", "distro", "appliance", "setup",
 		"personalities", "installer", "installer-nofault", "tinygo", "setup-standalone", "compile-out",
 	}
@@ -281,21 +276,16 @@ func TestPlanPinsEveryArgvEnvironmentScopeAndOrder(t *testing.T) {
 		{"golangci-lint", "run", "-j", "8", "--allow-serial-runners", "./pkg/p02"},
 		{"golangci-lint", "run", "-j", "8", "--allow-serial-runners", "./pkg/p03"},
 		{"golangci-lint", "run", "-j", "8", "--allow-serial-runners", "./pkg/p04"},
-		{"golangci-lint", "run", "-j", "8", "--allow-serial-runners", "./pkg/p05"},
-		{"golangci-lint", "run", "-j", "8", "--allow-serial-runners", "./pkg/p06"},
-		{"golangci-lint", "run", "-j", "8", "--allow-serial-runners", "./pkg/p07"},
-		{"golangci-lint", "run", "-j", "8", "--allow-serial-runners", "./pkg/p08"},
-		{"golangci-lint", "run", "-j", "8", "--allow-serial-runners", "./pkg/p09"},
-		{"golangci-lint", "run", "-j", "8", "--allow-serial-runners", "--build-tags", "debug,race,live,stress,maprib,fleetperf,zetest,gokrazy,ze_le,ze_fleet_ui_sample,integration,docker", "./pkg/p10"},
-		{"golangci-lint", "run", "-j", "8", "--allow-serial-runners", "--build-tags", "ze_distro", "./pkg/p11"},
-		{"golangci-lint", "run", "-j", "8", "--allow-serial-runners", "--build-tags", "ze_appliance", "./pkg/p12"},
-		{"golangci-lint", "run", "-j", "8", "--allow-serial-runners", "--build-tags", "ze_setup", "./pkg/p13"},
-		{"golangci-lint", "run", "-j", "8", "--allow-serial-runners", "--build-tags", "ze_distro,ze_appliance,ze_setup", "./pkg/p14"},
-		{"golangci-lint", "run", "-j", "8", "--allow-serial-runners", "--build-tags", "ze_installer,ze_installer_fault", "./pkg/p15"},
-		{"golangci-lint", "run", "-j", "8", "--allow-serial-runners", "--build-tags", "ze_installer", "./pkg/p16"},
-		{"golangci-lint", "run", "-j", "8", "--allow-serial-runners", "--build-tags", "tinygo", "./pkg/p17"},
-		{"golangci-lint", "run", "-j", "8", "--allow-serial-runners", "-c", plan.TaglessConfig, "--build-tags", "ze_a,ze_b,ze_setup", "./pkg/p18"},
-		{"golangci-lint", "run", "-j", "8", "--allow-serial-runners", "-c", plan.TaglessConfig, "--build-tags", "ze_core", "./pkg/p19"},
+		{"golangci-lint", "run", "-j", "8", "--allow-serial-runners", "--build-tags", "debug,race,live,stress,maprib,fleetperf,zetest,gokrazy,ze_le,ze_fleet_ui_sample,integration,docker", "./pkg/p05"},
+		{"golangci-lint", "run", "-j", "8", "--allow-serial-runners", "--build-tags", "ze_distro", "./pkg/p06"},
+		{"golangci-lint", "run", "-j", "8", "--allow-serial-runners", "--build-tags", "ze_appliance", "./pkg/p07"},
+		{"golangci-lint", "run", "-j", "8", "--allow-serial-runners", "--build-tags", "ze_setup", "./pkg/p08"},
+		{"golangci-lint", "run", "-j", "8", "--allow-serial-runners", "--build-tags", "ze_distro,ze_appliance,ze_setup", "./pkg/p09"},
+		{"golangci-lint", "run", "-j", "8", "--allow-serial-runners", "--build-tags", "ze_installer,ze_installer_fault", "./pkg/p10"},
+		{"golangci-lint", "run", "-j", "8", "--allow-serial-runners", "--build-tags", "ze_installer", "./pkg/p11"},
+		{"golangci-lint", "run", "-j", "8", "--allow-serial-runners", "--build-tags", "tinygo", "./pkg/p12"},
+		{"golangci-lint", "run", "-j", "8", "--allow-serial-runners", "-c", plan.TaglessConfig, "--build-tags", "ze_a,ze_b,ze_setup", "./pkg/p13"},
+		{"golangci-lint", "run", "-j", "8", "--allow-serial-runners", "-c", plan.TaglessConfig, "--build-tags", "ze_core", "./pkg/p14"},
 	}
 	for index := range plan.Passes {
 		pass := &plan.Passes[index]
@@ -316,12 +306,12 @@ func TestPlanPinsEveryArgvEnvironmentScopeAndOrder(t *testing.T) {
 		toolchaintest.CheckEnvironmentTail(t, pass.Name+" environment", pass.Environment, wantOverrides, root)
 	}
 	if len(*captureCalls) != len(wantNames)+1 {
-		t.Fatalf("planning ran %d capture commands, want 20 go list plus git", len(*captureCalls))
+		t.Fatalf("planning ran %d capture commands, want 15 go list plus git", len(*captureCalls))
 	}
 	wantListCalls := map[int][]string{
 		0:  {"go", "list", "-e", "-deps", "-test", "-tags", "ze_core ze_a ze_b", listFormat, "./..."},
 		1:  {"go", "list", "-e", "-deps", "-test", "-tags", "ze_core ze_a ze_b integration", listFormat, "./..."},
-		19: {"go", "list", "-e", "-deps", "-test", "-tags", "ze_core", listFormat, "./..."},
+		14: {"go", "list", "-e", "-deps", "-test", "-tags", "ze_core", listFormat, "./..."},
 	}
 	for index, want := range wantListCalls {
 		call := (*captureCalls)[index]
@@ -333,7 +323,7 @@ func TestPlanPinsEveryArgvEnvironmentScopeAndOrder(t *testing.T) {
 			"GOLANGCI_LINT_CACHE=" + filepath.Join(root, "cache", "golangci-lint-cache"),
 			"CGO_ENABLED=0", "GOMEMLIMIT=9GiB",
 		}
-		if index == 1 || index == 19 {
+		if index == 1 || index == 14 {
 			wantOverrides = append(wantOverrides, "GOOS=linux")
 		}
 		toolchaintest.CheckEnvironmentTail(t, "go-list call "+strconv.Itoa(index)+" environment", call.environment, wantOverrides, root)
@@ -348,7 +338,7 @@ func TestPlanPinsEveryArgvEnvironmentScopeAndOrder(t *testing.T) {
 		"CGO_ENABLED=0", "GOMEMLIMIT=9GiB",
 	}
 	toolchaintest.CheckEnvironmentTail(t, "tracked population environment", trackedCall.environment, wantTrackedOverrides, root)
-	if plan.Coverage.Code != 0 || plan.Coverage.Population != 23 || plan.Coverage.Walked != 20 || len(plan.Coverage.Blind) != 3 {
+	if plan.Coverage.Code != 0 || plan.Coverage.Population != 18 || plan.Coverage.Walked != 15 || len(plan.Coverage.Blind) != 3 {
 		t.Fatalf("coverage differs: %#v", plan.Coverage)
 	}
 }
@@ -968,7 +958,7 @@ func TestScopedRunParsesPackagesAndNeverBroadensToTheTree(t *testing.T) {
 
 	patterns := []string{"./pkg/alpha", "./pkg/beta"}
 	if len(*captureCalls) != len(basePasses())+len(flavorMatrix(nil)) {
-		t.Fatalf("scoped planning ran %d capture commands, want only the 19 go-list calls", len(*captureCalls))
+		t.Fatalf("scoped planning ran %d capture commands, want only the 15 go-list calls", len(*captureCalls))
 	}
 	for index, call := range *captureCalls {
 		if call.argv[0] != listProgram || !reflect.DeepEqual(call.argv[len(call.argv)-len(patterns):], patterns) {
@@ -976,7 +966,7 @@ func TestScopedRunParsesPackagesAndNeverBroadensToTheTree(t *testing.T) {
 		}
 	}
 	if len(streamed) != len(basePasses())+len(flavorMatrix(nil)) {
-		t.Fatalf("scoped run started %d children, want the complete 19-pass matrix", len(streamed))
+		t.Fatalf("scoped run started %d children, want the complete 15-pass matrix", len(streamed))
 	}
 	for index, command := range streamed[:len(basePasses())] {
 		if !reflect.DeepEqual(command[len(command)-len(patterns):], patterns) {

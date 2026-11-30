@@ -202,7 +202,6 @@ func fullStages() []Stage {
 	)
 	return slices.Concat(stages, staticcheckStages(), whole(
 		stage("repo compiles", "check"),
-		stage("go vet-platforms", "darwin", "freebsd", "openbsd"),
 		stage("doc wiring"),
 		stage("doc check", "all"),
 		stage("doc check", "links"),

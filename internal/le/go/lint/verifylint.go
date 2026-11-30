@@ -450,7 +450,7 @@ func (r *Runner) plan(patterns []string, reportCoverage bool) (LintPlan, error) 
 	var coverage population.Coverage
 	if reportCoverage {
 		var err error
-		coverage, err = r.coverage(seen)
+		coverage, err = r.coverage(seen, linuxArches(slices.Concat(base, flavors)))
 		if inputErr := r.checkPlanningInputs(inputs, "tracked-file coverage"); inputErr != nil {
 			return LintPlan{}, errors.Join(err, inputErr)
 		}
@@ -737,8 +737,15 @@ func replaceConfigPath(argv []string, path string) []string {
 	return answer
 }
 
-func (r *Runner) coverage(seen map[string]bool) (population.Coverage, error) {
+// coverage judges the tracked files a Linux build of the matrix can select
+// against the files the passes walked. arches is every architecture a Linux
+// pass builds for (linuxArches).
+func (r *Runner) coverage(seen map[string]bool, arches []string) (population.Coverage, error) {
 	tracked, err := r.population()
+	if err != nil {
+		return population.Coverage{}, err
+	}
+	err = r.dropNonLinux(tracked, seen, arches)
 	if err != nil {
 		return population.Coverage{}, err
 	}
@@ -750,6 +757,30 @@ func (r *Runner) coverage(seen map[string]bool) (population.Coverage, error) {
 		UnexcusedReason: "NOT COVERED BY ANY PASS",
 	}
 	return claim.Assess()
+}
+
+// dropNonLinux removes from tracked every file no pass walked that no Linux
+// build for arches could select. Production is Linux and no other system is a
+// release target, so the lint owes no pass for such a file. A file a Linux
+// build could select stays, and the claim names it when nothing linted it.
+func (r *Runner) dropNonLinux(tracked, seen map[string]bool, arches []string) error {
+	for path := range tracked {
+		if seen[path] {
+			continue
+		}
+		text, err := buildConstraint(filepath.Join(r.root, filepath.FromSlash(path)))
+		if err != nil {
+			return fmt.Errorf("read build constraint for %s: %w", path, err)
+		}
+		selectable, err := linuxSelectable(path, text, arches)
+		if err != nil {
+			return err
+		}
+		if !selectable {
+			delete(tracked, path)
+		}
+	}
+	return nil
 }
 
 func (r *Runner) population() (map[string]bool, error) {

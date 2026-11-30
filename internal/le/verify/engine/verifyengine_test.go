@@ -26,7 +26,7 @@ func TestFullStagesMatchesNativeActionPopulation(t *testing.T) {
 		"go staticcheck/check/part/4/of/6",
 		"go staticcheck/check/part/5/of/6",
 		"go staticcheck/check/part/6/of/6",
-		"repo compiles/check", "go vet-platforms/darwin/freebsd/openbsd", "doc wiring",
+		"repo compiles/check", "doc wiring",
 		"doc check/all", "doc check/links", "doc check/retired-commands", "doc check/retired-selector-values", "repo/check/tree",
 		"plugin imports/check", "plugin gated-table/check", "plugin coupling/check", "plugin declarations/check", "plugin registration-sites/check", "arch enumeration/check",
 		"arch compound-guard/check", "arch refuse-by-default/check",

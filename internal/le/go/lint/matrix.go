@@ -57,28 +57,13 @@ func basePasses() []Flavor {
 
 // flavorMatrix returns the ordered additional builds. featureTags is every
 // configured tag except ze_core, and compile-out drops all of them at once.
+//
+// Every build is a Linux one. Production is Linux and no other system is a
+// release target, so no pass lints a file only another system selects: the
+// coverage claim leaves such a file out (linuxSelectable), and
+// `./le go vet-platforms` type-checks those systems on demand.
 func flavorMatrix(featureTags []string) []Flavor {
 	return []Flavor{
-		{
-			Name: "darwin", GOOS: "darwin",
-			Why: "every !linux and darwin file that both Linux base passes miss",
-		},
-		{
-			Name: "freebsd", GOOS: "freebsd",
-			Why: "the FreeBSD TCP-MD5 socket option and non-Linux fallback files",
-		},
-		{
-			Name: "openbsd", GOOS: "openbsd",
-			Why: "the generic non-Linux TCP-MD5 fallback selected on OpenBSD",
-		},
-		{
-			Name: "dragonfly", GOOS: "dragonfly", GOARCH: "amd64",
-			Why: "the generic Unix fallback outside the explicitly supported BSD targets; amd64 is pinned because it is the only architecture DragonFly builds for, so an arm64 host would select no files and lint nothing",
-		},
-		{
-			Name: "wasip1", GOOS: "wasip1", GOARCH: "wasm",
-			Why: "the !unix fallbacks through a target whose whole import graph type-checks",
-		},
 		{
 			Name: "linux-amd64", GOOS: goosLinux, GOARCH: "amd64",
 			Why: "the amd64 filename-selected netlink socket implementations, which the base Linux pass covers only on an amd64 host",
