@@ -9,11 +9,11 @@ All source files in `internal/component/web/` reference this document via `// De
 ## Design decisions
 
 The four rows of 2026-11-24 are Thomas's decisions about looking-glass
-authentication, in the wording commit `0969ff2894` recorded. The two rows of
-2026-11-30 are his answers to two choices of the design that implements them,
+authentication, in the wording commit `0969ff2894` recorded. The three rows of
+2026-11-30 are his answers to choices of the design that implements them,
 `plan/release/fixes/spec-login-identity-for-looking-glass-and-gnmi.md`: how a
-browser with no credential is answered, and the name of the shared-secret
-mode. Until that design lands, the "Looking Glass" and "Authentication"
+browser with no credential is answered, the name of the shared-secret
+mode, and when the looking glass needs TLS. Until that design lands, the "Looking Glass" and "Authentication"
 sections below describe the code as it is.
 
 | Decision | It forbids | Source | Date |
@@ -24,6 +24,7 @@ sections below describe the code as it is.
 | Enforce each authenticated user's RBAC profile against the underlying show commands Looking Glass dispatches (instead of admitting all LG users to all LG queries). | Dispatching a looking-glass query without the authenticated user's identity; admitting every authenticated looking-glass user to every query | 0969ff2894 | 2026-11-24 |
 | A browser that presents no credential to the web UI, or to a looking glass in `user` mode, is sent to the login page and returned to the page it asked for after login: a 303 to `GET /login` with `return_to`, and `HX-Redirect` for an htmx request. The web UI always requires a login, while a looking glass may be served open. Thomas answered option (a) and gave his reason, as voice-transcribed: "you can not treat both the same way. A looking glass may be open to the internet and require no auth. The UI to control the router MUST be protected." | A 401 for a browser that presented no credential to the web UI or to a `user`-mode looking glass; an unauthenticated mode for the web UI | plan/release/fixes/spec-login-identity-for-looking-glass-and-gnmi.md | 2026-11-30 |
 | The shared-secret authentication mode, and the leaf that holds its value, are both named `secret` on every surface with an `auth-mode` leaf: the looking glass, gNMI and MCP, whose `bearer-list` becomes `secret-list`. No alias accepts the old names, and the operator-visible fields and messages of these modes follow, as `show gnmi`'s `token-set` becomes `secret-set`. Thomas's words, as voice-transcribed: "bearer and token are both bad words", "use secret", "rename to be consistent". The HTTP scheme `Bearer` a client sends, and a third-party flag such as gnmic's `--token`, are not Ze's words and stay | `token` or `bearer` as an `auth-mode` value or as the name of the leaf that holds the shared secret; an alias or conversion that accepts the old names; an operator-visible field or message of these modes that calls the value a token | plan/release/fixes/spec-login-identity-for-looking-glass-and-gnmi.md | 2026-11-30 |
+| The looking glass is a public service that needs neither TLS nor authentication. In `open` mode it serves over plain HTTP or HTTPS, as the operator chooses, with no authentication. When a password is involved, in `secret` or `user` mode, a listener on a non-loopback address is served over TLS only. Thomas's words, as voice-transcribed: "I TOLD YOU THE LOOKING GLASS IS A PUBLIC NON-PRIVATE SERVICE. IT DOES NOT REQUIRE TLS OR AUTH. IT MAY BUT IT IS NOT REQUIRED." and "it should be open any protocol or with password and need TLS". The ruling of 2026-11-23 in `docs/architecture/pki/tls-listeners.md`, `## Design decisions`, that the RFC 8522 API is not served on a connection that is not TLS, is not changed by it | Requiring TLS or authentication of a looking glass in `open` mode; serving a looking glass in `secret` or `user` mode on a non-loopback address without TLS | plan/release/fixes/spec-login-identity-for-looking-glass-and-gnmi.md | 2026-11-30 |
 
 ## Source Files
 
