@@ -11,6 +11,7 @@
 | Version | 0.1.1 |
 | Status | Industry specification (OpenConfig reference, `rpc/gnmi/gnmi-authentication.md`) |
 | Authoritative URL | https://github.com/openconfig/reference/blob/master/rpc/gnmi/gnmi-authentication.md |
+| Source revision | Version 0.1.1, July 26, 2019 |
 | Licence | Apache-2.0 (`rfc/full/openconfig-reference.LICENSE`) |
 | Relation | Companion of the gNMI specification (`rpc/gnmi/gnmi-specification.md`); not an IETF document |
 | Enrolment | enrolled |
