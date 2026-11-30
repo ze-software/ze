@@ -67,3 +67,5 @@ internal/le/hookruntime/ownerrecord.go exhaustive lint on the redirect-operator 
 - Snapshot-builds AC-11 redesign agent still running (one gitenv rule from argv, boundary check).
 - Umbrella cleanup still owed after the children pass: Children table ids (child 1 AC-31, AC-33; child 4 AC-32), choices C-3..C-11, removal of the children's ACs and tests copied from 7114ff7df0, AC-10 fix wording.
 - This session stopped dispatching new work at the context threshold; the next session continues from here and the per-spec state file.
+
+- 08:35Z: child 3 has every page row (bf3dc92aa6); owes a judge. Snapshot-builds AC-11 redesigned in 31896d42aa (every git diff built by gitenv over a private index copy, a git-diff-route gate in ./le arch tier check; git status gets GIT_OPTIONAL_LOCKS=0 from le's environment by a before-dispatch hook); owes a judge, and new owner choice C-2 (accept the two rules, or one starter for every process le starts).
