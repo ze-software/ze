@@ -215,8 +215,12 @@ or videos.
   week. Each one covers the commits from the previous update's `release-to`
   to the branch tip when it is drafted, so its span varies. The website calls
   each one an "update report"; the Discord post title, the command, the skill
-  and the archive files keep the "weekly" names. It keeps the same length
-  budget, three Discord messages and four at most, whatever the span.
+  and the archive files keep the "weekly" names. It has no fixed number of
+  messages: its length follows what operators need to know, each item written
+  in plain words, with a configuration example in a block of its own. Discord
+  limits how fast messages can be posted, which the posting tool handles and
+  a partial send resumes from; that limit is never a reason to leave out what
+  needs saying.
 - The update report is written in Thomas's tone, under the project's name: it
   reads as he would write it, never as a model's prose
   (`website/changes/discord/STYLE.md`, "Identity & voice").

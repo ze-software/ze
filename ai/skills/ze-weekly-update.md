@@ -18,7 +18,7 @@ See also: `/ze-status` for current work context, `/ze-doc-update` for broader do
 - Do not mention internal process in the public update: specs, acceptance criteria, review gates, agent sessions, learned summaries, commit-count bragging, or implementation bureaucracy.
 - Write as Zeledon, not as Thomas. Use the project voice. If Thomas must be named, use third person.
 - No em dashes. Use commas, periods, colons, or parentheses.
-- The whole update fits in 3 Discord messages, 4 at the very most. Check with `./le weekly publish source <file>` before showing it to Thomas. Over budget means too many items, so cut items (`website/changes/discord/STYLE.md`, "How long").
+- The update has no fixed number of messages. Write each item in plain words, put a configuration example in a block of its own, and leave out what an operator can not see (`website/changes/discord/STYLE.md`, "How long").
 - A fix gets one line. A new command, field, config leaf, counter, or default keeps its full spelling (`website/changes/discord/STYLE.md`, "How much detail").
 - No repository vocabulary and no raw wire bytes in the post (`website/changes/discord/STYLE.md`, "Hard rules").
 - Do not hand-edit generated site pages. Edit the source data or Markdown, then run the generator.
@@ -41,8 +41,8 @@ Website sources are in `website/`; the publishable artifact is generated into `.
 
 An update is published about every two weeks, not on a calendar week. It
 covers every commit from the previous update's `release-to` to the branch tip
-when it is drafted, so its span varies, and it keeps the same length budget
-whatever the span (`ai/META-DECISIONS.md`, "Reports and messages").
+when it is drafted, so its span varies, and its length follows what it has
+to report (`ai/META-DECISIONS-SITUATIONAL.md`, "Website design").
 
 1. Find the newest archived Discord post in `website/changes/discord/` and the newest website post in `website/changes/posts/`.
 2. Determine the new `covers:` range: it starts on the UTC committer date of `release-from` and ends on the UTC committer date of `release-to`, both resolved below. Use a different range only when Thomas gives one.
@@ -165,8 +165,7 @@ of those claims.
 ### The RFC MUST programme is a standing item
 
 Every update shows how the RFC gap closed since the previous one, because that gap is
-the measure of progress toward release. One section, under the same budget as
-every other section.
+the measure of progress toward release. One section.
 
 **Never open with a statement that the checking exists or continues** ("Ze is
 being checked against every RFC it implements, one MUST at a time. The work
@@ -240,15 +239,12 @@ Each MUST in the RFCs Ze implements gets a test. When the test is written, the c
 `./le weekly report` prints text even when `'|' json` is passed through
 `./le job run`. Read its sections by their `== name ==` headers.
 
-### Fitting the budget
+### Splitting into messages
 
 `./le weekly publish source <file>` splits at section boundaries, at most
-1900 characters a message. The opening sentence and the release-progress
-paragraph take about 650 characters, so the first section must stay under
-about 1250 to share their message. Pack the sections so each message is
-nearly full: the changes to check in two messages, security with one feature
-section, the remaining features with the RFC section. A two-week range found
-over a hundred candidate items, and about thirty fitted in four messages.
+1900 characters a message, and the dry run prints how many messages that
+makes. Report the count with the draft. It is not a limit: no item is cut and
+no sentence is squeezed to save a message.
 
 ### Before announcing a feature
 
@@ -350,9 +346,8 @@ during site generation, sending, resuming, or archive handling.
    out of it. Explain that the queue comparison can miss items added
    and removed between its endpoints. Until classification decisions are
    resolved, label the draft paragraph as an inventory preview and withhold
-   publication. This paragraph and the standing RFC section share the existing
-   message budget.
-6. Dry-run the post and read the message count. Over 4, go back to step 4 and cut items. Do not compress the prose instead.
+   publication.
+6. Dry-run the post and report its message count with the draft.
 7. Run a self-review against the hard gates. Grep for what a grep can find rather than re-reading:
    - no em dashes,
    - no first person,

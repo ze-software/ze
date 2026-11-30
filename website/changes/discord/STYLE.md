@@ -81,22 +81,22 @@ trusting the words even when the facts are right, so avoid the tells:
 
 ## How long
 
-**Three Discord messages. Four at the very most.** `./le weekly publish source
-<draft.md>` prints the count without publishing, so the budget is measured
-rather than guessed. The budget holds whatever span the update covers: an
-update covering two weeks selects harder, it does not run longer.
+**No fixed number of messages.** `./le weekly publish source <draft.md>`
+prints the count without publishing. The length follows what operators need
+to know: each item in plain words, with a configuration example in a block of
+its own, which takes more room than a squeezed line and reads far better.
 
 An update is read in a chat window, in one pass, by someone who did not ask for
 it. Every line spends attention the next line then has to earn back. The posts
 that worked ran 300 to 600 words. By 2026-07-20 one ran 2062, and nothing in
 the writing had got worse: the week had simply been listed instead of reported.
 
-**Over budget means too many items, not too many words.** Cut whole entries and
-keep the survivors at full strength. Compressing everything by a third is the
-wrong move: it costs every item its clarity and saves the reader nothing,
-because the count of things to read is what makes an update feel long.
+**An update feels long because of items the reader did not need, never because
+an item was explained.** Leave such items out and keep every item that stays
+at full strength. Squeezing the wording costs every item its clarity and saves
+the reader nothing.
 
-What to cut first, in order:
+What to leave out, in order:
 
 1. Anything an operator cannot see: internal refactors, test-only work, tooling.
 2. A fix nobody would have noticed, unless an RFC section is the point of it.
@@ -183,8 +183,8 @@ release readiness, or a release date from these counts.
 
 While bucket and ownership decisions remain unresolved, label the draft as an
 inventory preview and withhold public release classification. Planned
-capabilities stay out of the body. The progress paragraph shares the existing
-message budget with the standing RFC MUST programme. Neither replaces the other.
+capabilities stay out of the body. The progress paragraph and the standing RFC
+MUST programme both appear in every update. Neither replaces the other.
 
 Save fixed numbers and prose in `website/changes/posts/<covers-start>.md`
 before approval. Website news and Discord consume this body. Do not insert
