@@ -66,6 +66,9 @@ type SelectedRoute struct {
 type SelectRoutesInput struct {
 	Destination        string `json:"destination"`
 	DestinationSession uint64 `json:"destination-session"`
+	// Refresh asks the writer to readvertise eligible routes for an explicit
+	// replay. It carries no session, origin, or export authority.
+	Refresh bool `json:"refresh,omitempty"`
 	// DeadlineMS is the absolute Unix-millisecond work bound. SDK calls derive
 	// it from their context; a socket request MUST carry a positive deadline.
 	DeadlineMS int64           `json:"deadline-ms,omitempty"`
@@ -81,11 +84,13 @@ const (
 	SelectedSuppressed
 	SelectedAbsent
 	SelectedStaleRevision
+	SelectedUnchanged
 )
 
 // SelectedRouteResult echoes one requested identity and revision. CurrentRevision
 // is the final writer's stream frontier, not a sent-event or source message ID.
-// Suppressed and Absent confirm that the selected output has been retired.
+// Unchanged confirms an ordinary origin remains installed at this revision
+// without another announcement. Suppressed and Absent confirm retirement.
 type SelectedRouteResult struct {
 	Family          string               `json:"family"`
 	KeyNLRI         []byte               `json:"key-nlri"`
@@ -119,21 +124,38 @@ func (out *SelectRoutesOutput) Validate(input SelectRoutesInput) error {
 		if got.Revision != want.Revision {
 			return fmt.Errorf("select-routes: result %d has a different requested revision", i)
 		}
-		if err := selectedResultRevision(got, want.Kind); err != nil {
+		if got.Revision == 0 {
+			return fmt.Errorf("select-routes: result %d has no selected revision", i)
+		}
+		if err := selectedResultRevision(got, want.Kind, input.Refresh); err != nil {
 			return fmt.Errorf("select-routes: result %d: %w", i, err)
 		}
 	}
 	return nil
 }
 
-func selectedResultRevision(result *SelectedRouteResult, kind SelectedRouteKind) error {
+func selectedResultRevision(result *SelectedRouteResult, kind SelectedRouteKind, refresh bool) error {
 	// The result is open plugin/engine wire input; unknown values fail closed.
 	switch result.Outcome {
 	case SelectedWritten:
 		if kind == SelectedRouteAbsent {
 			return errors.New("absence cannot complete as an announcement")
 		}
-	case SelectedSuppressed, SelectedAbsent:
+	case SelectedUnchanged:
+		if refresh {
+			return errors.New("refresh cannot complete as unchanged")
+		}
+		if kind != SelectedRouteOrigin {
+			return errors.New("only a selected origin can complete as unchanged")
+		}
+	case SelectedSuppressed:
+		if kind == SelectedRouteAbsent {
+			return errors.New("an absence requires a retirement receipt")
+		}
+	case SelectedAbsent:
+		if kind != SelectedRouteAbsent {
+			return errors.New("only an absence can complete as absent")
+		}
 	case SelectedStaleRevision:
 		if result.CurrentRevision < result.Revision {
 			return errors.New("stale result has an older current revision")

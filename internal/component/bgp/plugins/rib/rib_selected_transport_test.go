@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"math"
 	"net"
 	"net/netip"
 	"slices"
@@ -133,6 +134,52 @@ func TestSelectedDispatchEncodedExchangeSplitsBatch(t *testing.T) {
 	size, err = rpc.SelectRoutesExchangeSize(batch)
 	require.NoError(t, err)
 	require.Greater(t, size, rpc.MaxMessageSize, "the next route really crosses the encoded request/reply budget")
+}
+
+// VALIDATES: each destination packer accepts its exact widest request and
+// refuses an additional byte, including the refresh flag in the wire envelope.
+func TestSelectedDispatchOrdinaryAndRefreshFrameLimits(t *testing.T) {
+	ctx := selectedDispatchContext(t)
+	peer := netip.MustParseAddr("192.0.2.89")
+	d, err := newSelectedDispatch(ctx, func(_ context.Context, in rpc.SelectRoutesInput) (*rpc.SelectRoutesOutput, error) {
+		return selectedDispatchAnswer(in, rpc.SelectedWritten), nil
+	}, nil, nil)
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, d.stop(ctx)) })
+	require.NoError(t, d.destinationOwnerUp(peer, 89, 889))
+	d.mu.Lock()
+	dst := d.destinations[selectedDestinationID{peer: peer, session: 889}]
+	d.mu.Unlock()
+	for _, tc := range []struct {
+		name     string
+		refresh  bool
+		envelope selectedBatchEnvelope
+	}{{"ordinary", false, dst.envelope}, {"refresh", true, dst.refreshEnvelope}} {
+		t.Run(tc.name, func(t *testing.T) {
+			route := rpc.SelectedRoute{Kind: rpc.SelectedRouteReceived, Family: "ipv4/unicast",
+				KeyNLRI: []byte{24, 198, 18, 1}, Revision: math.MaxUint64, Route: &rpc.StoredRoute{AttrHex: "a"}}
+			input := rpc.SelectRoutesInput{Destination: peer.String(), DestinationSession: 889,
+				Refresh: tc.refresh, DeadlineMS: math.MaxInt64, Routes: []rpc.SelectedRoute{route}}
+			encoded, err := json.Marshal(input)
+			require.NoError(t, err)
+			base := len(rpc.AppendRequest(nil, math.MaxUint64, rpc.MethodSelectRoutes, encoded))
+			route.Route.AttrHex += strings.Repeat("a", rpc.MaxMessageSize-base)
+			items := []selectedDispatchItem{{route: route}}
+			batch, chosen, err := tc.envelope.pack(slices.Values(items))
+			require.NoError(t, err)
+			require.Len(t, chosen, 1)
+			require.Equal(t, tc.refresh, batch.Refresh)
+			require.Equal(t, input.Routes, batch.Routes)
+			size, err := rpc.SelectRoutesExchangeSize(batch)
+			require.NoError(t, err)
+			require.Equal(t, rpc.MaxMessageSize, size)
+
+			route.Route.AttrHex += "a"
+			_, chosen, err = tc.envelope.pack(slices.Values(items))
+			require.ErrorContains(t, err, "IPC frame limit")
+			require.Empty(t, chosen)
+		})
+	}
 }
 
 func TestSelectedDispatchOversizedRouteDoesNotBlockUsefulKey(t *testing.T) {

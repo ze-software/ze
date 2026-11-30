@@ -11,6 +11,42 @@ import (
 
 type selectedContextKey struct{}
 
+// VALIDATES: a retained receipt can settle only the requested ordinary origin
+// revision. Refresh must replay every eligible origin on the wire.
+func TestSelectedUnchangedReceipt(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		kind    SelectedRouteKind
+		refresh bool
+		current uint64
+		valid   bool
+	}{
+		{"ordinary origin", SelectedRouteOrigin, false, 7, true},
+		{"refresh", SelectedRouteOrigin, true, 7, false},
+		{"received", SelectedRouteReceived, false, 7, false},
+		{"absence", SelectedRouteAbsent, false, 7, false},
+		{"another revision", SelectedRouteOrigin, false, 8, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			input, output := selectedResultFixture()
+			input.Refresh = tc.refresh
+			input.Routes[0].Kind = tc.kind
+			output.Results[0].Outcome = 5 // Public numeric value.
+			output.Results[0].CurrentRevision = tc.current
+			if err := output.Validate(input); (err == nil) != tc.valid {
+				t.Fatalf("unchanged receipt validation = %v, want valid %t", err, tc.valid)
+			}
+		})
+	}
+	input, output := selectedResultFixture()
+	input.Routes[0].Kind, input.Routes[0].Revision = SelectedRouteOrigin, 0
+	output.Results[0].Outcome = SelectedUnchanged
+	output.Results[0].Revision, output.Results[0].CurrentRevision = 0, 0
+	if err := output.Validate(input); err == nil {
+		t.Fatal("unchanged receipt accepted an unrecorded revision")
+	}
+}
+
 func selectedResultFixture() (SelectRoutesInput, *SelectRoutesOutput) {
 	input := SelectRoutesInput{Destination: "192.0.2.1", DestinationSession: 3,
 		Routes: []SelectedRoute{{Kind: SelectedRouteReceived, Family: "ipv4/unicast",
@@ -35,6 +71,7 @@ func TestSelectedFinalResultCompleteness(t *testing.T) {
 		{"key", func(out *SelectRoutesOutput) { out.Results[0].KeyNLRI = []byte{0} }},
 		{"revision", func(out *SelectRoutesOutput) { out.Results[0].Revision = 8 }},
 		{"frontier", func(out *SelectRoutesOutput) { out.Results[0].CurrentRevision = 8 }},
+		{"absence for an announcement", func(out *SelectRoutesOutput) { out.Results[0].Outcome = SelectedAbsent }},
 		{"unspecified", func(out *SelectRoutesOutput) { out.Results[0].Outcome = SelectedOutcomeUnspecified }},
 		{"unknown", func(out *SelectRoutesOutput) { out.Results[0].Outcome = 99 }},
 	}
@@ -50,6 +87,22 @@ func TestSelectedFinalResultCompleteness(t *testing.T) {
 	var missing *SelectRoutesOutput
 	if err := missing.Validate(input); err == nil {
 		t.Fatal("nil final result was accepted")
+	}
+}
+
+// VALIDATES: the writer must confirm retirement of an explicit absence.
+func TestSelectedAbsenceRequiresRetirement(t *testing.T) {
+	input, output := selectedResultFixture()
+	input.Routes[0].Kind = SelectedRouteAbsent
+	for _, outcome := range []SelectedRouteOutcome{SelectedWritten, SelectedSuppressed, SelectedUnchanged} {
+		output.Results[0].Outcome = outcome
+		if err := output.Validate(input); err == nil {
+			t.Fatalf("absence accepted outcome %v", outcome)
+		}
+	}
+	output.Results[0].Outcome = SelectedAbsent
+	if err := output.Validate(input); err != nil {
+		t.Fatal(err)
 	}
 }
 

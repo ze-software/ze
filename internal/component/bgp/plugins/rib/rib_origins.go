@@ -233,12 +233,9 @@ func (d *selectedDispatch) queueOriginKeyLocked(scope originScope, key advertise
 
 func (d *selectedDispatch) queueSelectedKeyLocked(destination *selectedDestination, key advertiseKey) {
 	if current := d.currentForLocked(destination, key); current != nil {
-		ack := destination.acknowledged[key]
-		if ack.revision == scopedRevision(current.wire.Revision) {
-			if !ack.uncertain {
-				delete(destination.pending, key)
-				return
-			}
+		if destination.acknowledged[key].settles(current.wire.Revision) {
+			delete(destination.pending, key)
+			return
 		}
 		destination.pending[key] = struct{}{}
 		return
@@ -334,10 +331,13 @@ func (d *selectedDispatch) originIntake(ctx context.Context, input rpc.OriginInt
 			return nil, errors.New("origin generation was superseded; use the current issued contribution")
 		}
 		if old.input.OriginReceipt == input.OriginReceipt {
-			// The issuer owns one immutable original value for this receipt.
-			before := d.originAcknowledgmentLocked(scope, key)
+			// This receipt names the same admission. Join its current work
+			// without counting the original announcement again.
 			d.mu.Unlock()
-			return d.originResult(scope, key, id, input, before)
+			if err := d.originBarrier(ctx, scope, key); err != nil {
+				return nil, err
+			}
+			return d.originResult(scope, key, id, input, false)
 		}
 		value.order = old.order
 	} else {
@@ -349,7 +349,6 @@ func (d *selectedDispatch) originIntake(ctx context.Context, input rpc.OriginInt
 		value.order = d.admission
 	}
 	value.wire.order = value.order
-	before := d.originAcknowledgmentLocked(scope, key)
 	if d.origins[key] == nil {
 		d.origins[key] = make(map[originIdentity]map[originScope]*originContribution)
 	}
@@ -384,24 +383,10 @@ func (d *selectedDispatch) originIntake(ctx context.Context, input rpc.OriginInt
 		joined := d.originBarrier(settlement, scope, key)
 		return nil, errors.Join(err, cleanup, joined)
 	}
-	return d.originResult(scope, key, id, input, before)
+	return d.originResult(scope, key, id, input, true)
 }
 
-func (d *selectedDispatch) originAcknowledgmentLocked(scope originScope, key advertiseKey) scopedRevision {
-	var revision scopedRevision
-	for _, destination := range d.destinations {
-		if destination.owner != scope.owner {
-			continue
-		}
-		if destination.peer != scope.peer {
-			continue
-		}
-		revision = max(revision, destination.acknowledged[key].revision)
-	}
-	return revision
-}
-
-func (d *selectedDispatch) originResult(scope originScope, key advertiseKey, id originIdentity, input rpc.OriginIntakeInput, before scopedRevision) (*rpc.UpdateRouteOutput, error) {
+func (d *selectedDispatch) originResult(scope originScope, key advertiseKey, id originIdentity, input rpc.OriginIntakeInput, newAdmission bool) (*rpc.UpdateRouteOutput, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	retained := d.originLocked(key, id, scope)
@@ -417,7 +402,7 @@ func (d *selectedDispatch) originResult(scope originScope, key advertiseKey, id 
 	if selected != nil {
 		if selected.wire.OriginReceipt == input.OriginReceipt {
 			disposition = rpc.RouteAdmissionSelected
-			written, suppressed := false, false
+			installed, suppressed := false, false
 			for _, destination := range d.destinations {
 				if destination.owner != scope.owner {
 					continue
@@ -426,19 +411,19 @@ func (d *selectedDispatch) originResult(scope originScope, key advertiseKey, id 
 					continue
 				}
 				ack := destination.acknowledged[key]
-				if ack.revision != scopedRevision(selected.wire.Revision) {
+				if !ack.settles(selected.wire.Revision) {
 					continue
 				}
 				if ack.possible {
-					written = true
-					if ack.revision > before {
+					installed = true
+					if newAdmission {
 						count = 1
 					}
 				} else {
 					suppressed = true
 				}
 			}
-			if !written {
+			if !installed {
 				if suppressed {
 					disposition = rpc.RouteAdmissionSuppressedExport
 				}
@@ -500,11 +485,7 @@ func (d *selectedDispatch) originBarrier(ctx context.Context, scope originScope,
 			current := d.currentForLocked(destination, key)
 			if !waiting {
 				if current != nil {
-					ack := destination.acknowledged[key]
-					waiting = ack.revision != scopedRevision(current.wire.Revision)
-					if ack.uncertain {
-						waiting = true
-					}
+					waiting = !destination.acknowledged[key].settles(current.wire.Revision)
 				} else {
 					waiting = destination.acknowledged[key].possible
 				}

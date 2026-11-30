@@ -106,6 +106,8 @@ func TestOrdinaryRefreshSDKWaitsForEveryReceipt(t *testing.T) {
 				first := selectedDispatchAwait(t, ctx, attempts)
 				second := selectedDispatchAwait(t, ctx, attempts)
 				require.NotEqual(t, first.Destination, second.Destination)
+				require.False(t, first.Refresh)
+				require.False(t, second.Refresh)
 				refreshing.Store(true)
 				ordinaryRefresh(t, r, native, peers[0], 201, 201, true, route.key.family)
 				selectedDispatchAwait(t, ctx, entered)
@@ -118,6 +120,7 @@ func TestOrdinaryRefreshSDKWaitsForEveryReceipt(t *testing.T) {
 				for {
 					written := selectedDispatchAwait(t, ctx, attempts)
 					if written.Destination == peers[1].String() {
+						require.False(t, written.Refresh, "ordinary updates stay ordinary during another destination's replay")
 						require.Equal(t, next.keyNLRI, written.Routes[0].KeyNLRI)
 						break
 					}
@@ -136,6 +139,7 @@ func TestOrdinaryRefreshSDKWaitsForEveryReceipt(t *testing.T) {
 					require.Equal(t, uint64(201), batch.DestinationSession)
 					for _, item := range batch.Routes {
 						if bytes.Equal(item.KeyNLRI, route.keyNLRI) {
+							require.True(t, batch.Refresh)
 							require.Equal(t, route.route.SourceReceipt, item.SourceReceipt)
 							require.Equal(t, uint64(1), item.Revision)
 							found = true

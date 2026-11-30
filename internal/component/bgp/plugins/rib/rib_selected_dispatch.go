@@ -35,8 +35,8 @@ type selectedScopedRoute struct {
 	absence    selectedItemBudget
 }
 
-// selectedAcknowledgment contains no route payload. possible includes both a
-// confirmed write and an admitted request whose final answer was lost. Such a
+// selectedAcknowledgment contains no route payload. possible includes written
+// or unchanged output and an admitted request whose final answer was lost. Such a
 // key MUST retain its retirement obligation until an explicit final receipt.
 type selectedAcknowledgment struct {
 	revision  scopedRevision
@@ -47,6 +47,10 @@ type selectedAcknowledgment struct {
 	family    string
 	absence   selectedItemBudget
 	failure   *selectedWriteFailure
+}
+
+func (ack selectedAcknowledgment) settles(revision uint64) bool {
+	return ack.revision == scopedRevision(revision) && !ack.uncertain && ack.failure == nil
 }
 
 // selectedWriteFailure is one completed failed attempt of a current output
@@ -96,7 +100,8 @@ type selectedDestination struct {
 	reofferLearned  bool
 	reofferAll      bool
 	failure         error
-	envelope        selectedItemBudget
+	envelope        selectedBatchEnvelope
+	refreshEnvelope selectedBatchEnvelope
 	refreshFamilies map[family.Family]struct{}
 	refreshPending  map[family.Family]uint64
 	refreshOrder    []family.Family
@@ -343,7 +348,13 @@ func (d *selectedDispatch) destinationOwnerUp(peer netip.Addr, owner, session ui
 	}
 	address := peer.String()
 	refreshFamilies := selectedRefreshFamilies()
-	envelope, err := selectedEnvelopeSize(rpc.SelectRoutesInput{Destination: address, DestinationSession: session})
+	input := rpc.SelectRoutesInput{Destination: address, DestinationSession: session}
+	envelope, err := newSelectedBatchEnvelope(input)
+	if err != nil {
+		return err
+	}
+	input.Refresh = true
+	refreshEnvelope, err := newSelectedBatchEnvelope(input)
 	if err != nil {
 		return err
 	}
@@ -360,7 +371,8 @@ func (d *selectedDispatch) destinationOwnerUp(peer netip.Addr, owner, session ui
 		return nil
 	}
 	ctx, cancel := context.WithCancel(d.ctx)
-	destination := &selectedDestination{owner: owner, peer: peer, address: address, session: session, envelope: envelope, refreshFamilies: refreshFamilies,
+	destination := &selectedDestination{owner: owner, peer: peer, address: address, session: session,
+		envelope: envelope, refreshEnvelope: refreshEnvelope, refreshFamilies: refreshFamilies,
 		ctx: ctx, cancel: cancel, done: make(chan struct{}), wake: make(chan struct{}, 1),
 		acknowledged: make(map[advertiseKey]selectedAcknowledgment), pending: make(map[advertiseKey]struct{}, len(d.current))}
 	for key := range d.current {
@@ -600,7 +612,7 @@ func (d *selectedDispatch) completeLocked(destination *selectedDestination, item
 		result := output.Results[i]
 		// These are open final wire outcomes; Validate has refused unknowns.
 		switch result.Outcome {
-		case rpc.SelectedWritten:
+		case rpc.SelectedWritten, rpc.SelectedUnchanged:
 			destination.acknowledged[item.key] = selectedAcknowledgment{revision: scopedRevision(item.route.Revision),
 				native: item.route.KeyNLRI, source: item.source, possible: true, family: item.route.Family, absence: item.absence}
 		case rpc.SelectedSuppressed, rpc.SelectedAbsent:
@@ -616,19 +628,28 @@ func (d *selectedDispatch) completeLocked(destination *selectedDestination, item
 			ack.failure = &selectedWriteFailure{revision: scopedRevision(item.route.Revision), kind: item.route.Kind, cause: cause}
 			destination.acknowledged[item.key] = ack
 			refused = errors.Join(refused, cause)
+			// An earlier acknowledgement at this revision cannot settle a
+			// new policy reoffer that the writer just refused.
+			continue
 		case rpc.SelectedOutcomeUnspecified:
 			panic("BUG: validated selected outcome is unspecified")
 		default:
 			panic("BUG: validated selected outcome is unknown")
 		}
-		if current := d.currentForLocked(destination, item.key); current != nil {
-			if destination.acknowledged[item.key].revision == scopedRevision(current.wire.Revision) {
-				delete(destination.pending, item.key)
-			}
-			continue
-		}
-		if _, remains := destination.acknowledged[item.key]; !remains {
+		settled := d.keySettledLocked(destination, item.key)
+		if settled {
 			delete(destination.pending, item.key)
+		}
+		if refresh := destination.refreshActive; refresh != nil {
+			delete(refresh.keys, item.key)
+			if settled {
+				delete(refresh.ordinary, item.key)
+				continue
+			}
+			if refresh.ordinary == nil {
+				refresh.ordinary = make(map[advertiseKey]struct{})
+			}
+			refresh.ordinary[item.key] = struct{}{}
 		}
 	}
 	return refused
@@ -637,11 +658,10 @@ func (d *selectedDispatch) completeLocked(destination *selectedDestination, item
 // batchLocked derives absence only from possible output. Suppressed current
 // keys are retained only to avoid re-sending unchanged policy exclusions.
 func (d *selectedDispatch) batchLocked(destination *selectedDestination) (rpc.SelectRoutesInput, []selectedDispatchItem, error) {
-	batch := rpc.SelectRoutesInput{Destination: destination.address, DestinationSession: destination.session}
 	if d.fatal != nil {
-		return batch, nil, d.fatal
+		return destination.envelope.input, nil, d.fatal
 	}
-	return selectedDispatchSizedBatch(batch, destination.envelope, d.pendingItemsLocked(destination))
+	return destination.envelope.pack(d.pendingItemsLocked(destination))
 }
 
 // pendingItemsLocked borrows current captures only during batch construction.

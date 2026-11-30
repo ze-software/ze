@@ -69,7 +69,9 @@ and 9.2.
 
 The engine caches wire bytes. When an ordinary destination comes up, its
 worker sends the current selection and subsequent changes through the final
-engine writer.
+engine writer. When an ordinary local origin retains identical output for that
+destination, its receipt advances the acknowledged revision without another
+announcement. An explicit refresh readvertises the eligible route.
 Initial readiness follows those final receipts, including for an empty table.
 Explicit route-server and reflector destinations retain their role writer.
 Ordinary refresh reoffers the current selected snapshot and completes after

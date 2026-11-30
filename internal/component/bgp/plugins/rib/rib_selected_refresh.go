@@ -28,9 +28,12 @@ const (
 // history. The initial cut bounds keys and sources; current captures are read
 // again when a batch is built. Only the destination's existing worker advances it.
 type selectedRefreshRun struct {
-	input      rpc.SelectRefreshInput
-	phase      selectedRefreshPhase
-	keys       map[advertiseKey]struct{}
+	input rpc.SelectRefreshInput
+	phase selectedRefreshPhase
+	keys  map[advertiseKey]struct{}
+	// A replayed key that changed during its write still owes reconciliation
+	// before End. That newer selection is ordinary work.
+	ordinary   map[advertiseKey]struct{}
 	sources    map[uint64]struct{}
 	configured selectedConfiguredRefresh
 	// sourceUncertain is one bounded conservative obligation, not a history
@@ -293,11 +296,13 @@ func (d *selectedDispatch) refreshStep(destination *selectedDestination, refresh
 		return destination.ctx.Err()
 	case selectedRefreshRoutes:
 		d.mu.Lock()
-		batch := rpc.SelectRoutesInput{Destination: destination.address, DestinationSession: destination.session}
-		batch, items, err := selectedDispatchSizedBatch(batch, destination.envelope,
-			d.itemsForKeysLocked(destination, refresh.keys))
+		keys, envelope := refresh.keys, destination.refreshEnvelope
+		if len(keys) == 0 {
+			keys, envelope = refresh.ordinary, destination.envelope
+		}
+		batch, items, err := envelope.pack(d.itemsForKeysLocked(destination, keys))
 		if len(items) == 0 {
-			if err == nil {
+			if err == nil && len(refresh.ordinary) == 0 {
 				refresh.phase = selectedRefreshConfigured
 				d.signalChangeLocked()
 			}
@@ -306,17 +311,7 @@ func (d *selectedDispatch) refreshStep(destination *selectedDestination, refresh
 		}
 		d.admitBatchLocked(destination, items)
 		d.mu.Unlock()
-		if err := d.sendBatch(destination, batch, items); err != nil {
-			return err
-		}
-		d.mu.Lock()
-		for _, item := range items {
-			if d.keySettledLocked(destination, item.key) {
-				delete(refresh.keys, item.key)
-			}
-		}
-		d.mu.Unlock()
-		return nil
+		return d.sendBatch(destination, batch, items)
 	case selectedRefreshConfigured:
 		if d.configured != nil {
 			if err := d.configured(destination.ctx, refresh.input, &refresh.configured); err != nil {
@@ -360,7 +355,7 @@ func (d *selectedDispatch) refreshMarker(destination *selectedDestination, refre
 
 func (d *selectedDispatch) keySettledLocked(destination *selectedDestination, key advertiseKey) bool {
 	if current := d.currentForLocked(destination, key); current != nil {
-		return destination.acknowledged[key].revision == scopedRevision(current.wire.Revision)
+		return destination.acknowledged[key].settles(current.wire.Revision)
 	}
 	_, remains := destination.acknowledged[key]
 	return !remains
@@ -433,13 +428,15 @@ func (d *selectedDispatch) admitBatchLocked(destination *selectedDestination, it
 // with d.mu released. It cancels the admitted context and completes its join.
 func (d *selectedDispatch) sendBatch(destination *selectedDestination, batch rpc.SelectRoutesInput, items []selectedDispatchItem) error {
 	output, err := d.send(destination.batchContext, batch)
-	destination.cancelBatch()
 	if err == nil {
 		err = output.Validate(batch)
 	}
-	recordSelectedBatch(err)
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	if err == nil {
+		err = destination.batchContext.Err()
+	}
+	destination.cancelBatch()
 	destination.inFlight = nil
 	destination.cancelBatch = nil
 	destination.batchContext = nil
@@ -449,6 +446,7 @@ func (d *selectedDispatch) sendBatch(destination *selectedDestination, batch rpc
 		defer close(completed)
 	}
 	if destination.ctx.Err() != nil {
+		recordSelectedBatch(destination.ctx.Err())
 		return destination.ctx.Err()
 	}
 	if active := destination.refreshActive; active != nil {
@@ -479,6 +477,7 @@ func (d *selectedDispatch) sendBatch(destination *selectedDestination, batch rpc
 			destination.acknowledged[items[i].key] = ack
 		}
 	}
+	recordSelectedBatch(err)
 	destination.failure = err
 	d.signalChangeLocked()
 	d.signalReportLocked()

@@ -64,6 +64,7 @@ func TestOrdinaryRefreshReplaysCurrentSelection(t *testing.T) {
 			selectedRefreshState(t, r, native, peers[0], 196, 196)
 			require.NoError(t, manager.DrainEventDelivery(ctx))
 			initial := selectedDispatchAwait(t, ctx, written)
+			require.False(t, initial.Refresh)
 			selectedDispatchAwait(t, ctx, order)
 			r.dispatchHook = func(command string) { order <- command }
 
@@ -71,6 +72,7 @@ func TestOrdinaryRefreshReplaysCurrentSelection(t *testing.T) {
 			require.NoError(t, manager.DrainEventDelivery(ctx))
 			select {
 			case refresh := <-written:
+				require.True(t, refresh.Refresh)
 				require.Equal(t, initial.DestinationSession, refresh.DestinationSession)
 				require.Equal(t, initial.Routes[0].Revision, refresh.Routes[0].Revision)
 				require.Equal(t, initial.Routes[0].SourceReceipt, refresh.Routes[0].SourceReceipt)
@@ -80,6 +82,82 @@ func TestOrdinaryRefreshReplaysCurrentSelection(t *testing.T) {
 			require.Equal(t, "begin final receipt", selectedDispatchAwait(t, ctx, order))
 			require.Equal(t, "selected final receipt", selectedDispatchAwait(t, ctx, order))
 			require.Equal(t, "end final receipt", selectedDispatchAwait(t, ctx, order))
+		})
+	}
+}
+
+// VALIDATES: both SDK transports carry an unchanged ordinary origin receipt
+// through election, replay without enhanced markers, and eventual withdrawal.
+func TestSelectedOriginUnchangedSettlesAndReplays(t *testing.T) {
+	for _, native := range []bool{false, true} {
+		t.Run(fmt.Sprintf("native=%t", native), func(t *testing.T) {
+			ctx := selectedDispatchContext(t)
+			peers := [2]netip.Addr{netip.MustParseAddr("192.0.2.196"), netip.MustParseAddr("192.0.2.197")}
+			batches := make(chan rpc.SelectRoutesInput, 8)
+			markers := make(chan rpc.SelectedRefreshAction, 2)
+			send := func(_ context.Context, input rpc.SelectRoutesInput) (*rpc.SelectRoutesOutput, error) {
+				batches <- input
+				outcome := rpc.SelectedWritten
+				if !input.Refresh && input.Routes[0].OriginReceipt == 902 {
+					outcome = rpc.SelectedUnchanged
+				}
+				return selectedDispatchAnswer(input, outcome), nil
+			}
+			marker := func(_ context.Context, input rpc.SelectRefreshInput) (*rpc.SelectRefreshOutput, error) {
+				markers <- input.Action
+				answer := selectedRefreshReceipt(input)
+				answer.Outcome = rpc.SelectedRefreshNotNegotiated
+				return answer, nil
+			}
+			manager, r := startQuiesceRIB(t, ctx, native, peers, send, marker)
+			selectedRefreshState(t, r, native, peers[0], 196, 296)
+			require.NoError(t, manager.DrainEventDelivery(ctx))
+			connection := manager.GetProcess("bgp-rib").Conn()
+			origin := originIntakeFixture(peers[0], 196, 901, 96)
+			_, err := connection.SendOriginIntake(ctx, origin)
+			require.NoError(t, err)
+			initial := selectedDispatchAwait(t, ctx, batches)
+			require.False(t, initial.Refresh)
+			origin.OriginReceipt = 902
+			result, err := connection.SendOriginIntake(ctx, origin)
+			require.NoError(t, err)
+			require.Equal(t, rpc.RouteAdmissionSelected, result.Admissions[0].Disposition)
+			repeat := selectedDispatchAwait(t, ctx, batches)
+			require.False(t, repeat.Refresh)
+			revision := repeat.Routes[0].Revision
+			require.Greater(t, revision, initial.Routes[0].Revision)
+
+			key, err := selectedDispatchKey(origin.Route.Family, origin.Route.KeyNLRI)
+			require.NoError(t, err)
+			d := r.selectedDispatch
+			d.mu.Lock()
+			ack := d.destinations[selectedDestinationID{peer: peers[0], session: 296}].acknowledged[key]
+			d.mu.Unlock()
+			require.Equal(t, scopedRevision(revision), ack.revision)
+			require.True(t, ack.possible)
+			require.False(t, ack.uncertain)
+			sameReceipt, err := connection.SendOriginIntake(ctx, origin)
+			require.NoError(t, err)
+			require.Zero(t, sameReceipt.Announced)
+			require.Equal(t, rpc.RouteAdmissionSelected, sameReceipt.Admissions[0].Disposition)
+			require.Empty(t, batches)
+
+			ordinaryRefresh(t, r, native, peers[0], 196, 296, true, key.family)
+			require.NoError(t, manager.DrainEventDelivery(ctx))
+			replay := selectedDispatchAwait(t, ctx, batches)
+			require.True(t, replay.Refresh)
+			require.Equal(t, revision, replay.Routes[0].Revision)
+			require.Equal(t, origin.OriginReceipt, replay.Routes[0].OriginReceipt)
+			require.Equal(t, rpc.SelectedRefreshBegin, selectedDispatchAwait(t, ctx, markers))
+			require.Equal(t, rpc.SelectedRefreshEnd, selectedDispatchAwait(t, ctx, markers))
+
+			origin.Operation = rpc.OriginIntakeWithdraw
+			_, err = connection.SendOriginIntake(ctx, origin)
+			require.NoError(t, err)
+			removal := selectedDispatchAwait(t, ctx, batches)
+			require.False(t, removal.Refresh)
+			require.Equal(t, rpc.SelectedRouteAbsent, removal.Routes[0].Kind)
+			require.Equal(t, origin.Route.KeyNLRI, removal.Routes[0].KeyNLRI)
 		})
 	}
 }

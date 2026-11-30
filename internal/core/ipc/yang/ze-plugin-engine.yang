@@ -1853,6 +1853,12 @@ matching namespace and event-type.";
                      ceiling. Cancellation has a separate five-second settlement budget.";
                 ze:help "Absolute selected-operation deadline";
             }
+            leaf refresh {
+                type boolean;
+                default false;
+                description "Readvertise eligible output for an explicit refresh on the captured session. Ordinary batches may retain an identical local advertisement.";
+                ze:help "Replay eligible routes on the wire";
+            }
             list routes {
                 description
                     "Ordered selected values. Native identity is derived using the registered
@@ -2004,9 +2010,9 @@ matching namespace and event-type.";
                     ze:help "Final writer selected-stream frontier";
                 }
                 leaf outcome {
-                    type uint8 { range "1..4"; }
+                    type uint8 { range "1..5"; }
                     mandatory true;
-                    description "1 written, 2 suppressed, 3 absent, 4 stale revision.";
+                    description "1 written, 2 suppressed, 3 absent, 4 stale revision, 5 unchanged. Unchanged retains an ordinary local origin at the requested revision without another announcement.";
                     ze:help "Final selected-output outcome";
                 }
             }

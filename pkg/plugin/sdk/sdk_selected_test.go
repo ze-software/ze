@@ -23,6 +23,7 @@ func TestSelectRoutesSDKResultParity(t *testing.T) {
 		}
 		t.Run(name, func(t *testing.T) {
 			bridge := rpc.NewDirectBridge()
+			var receivedRefresh bool
 			output := &rpc.SelectRoutesOutput{Results: []rpc.SelectedRouteResult{{
 				Family: "ipv4/unicast", KeyNLRI: []byte{24, 10, 0, 0}, Revision: 7,
 				CurrentRevision: 7, Outcome: rpc.SelectedAbsent}}}
@@ -37,10 +38,12 @@ func TestSelectRoutesSDKResultParity(t *testing.T) {
 				if got.DestinationSession != 3 || got.Routes[0].Revision != 7 {
 					t.Fatalf("SDK changed selected input: %+v", got)
 				}
+				receivedRefresh = got.Refresh
 				return json.Marshal(output)
 			})
 			if typed {
-				bridge.SetSelectRoutes(func(context.Context, rpc.SelectRoutesInput) (*rpc.SelectRoutesOutput, error) {
+				bridge.SetSelectRoutes(func(_ context.Context, got rpc.SelectRoutesInput) (*rpc.SelectRoutesOutput, error) {
+					receivedRefresh = got.Refresh
 					return output, nil
 				})
 			}
@@ -61,6 +64,30 @@ func TestSelectRoutesSDKResultParity(t *testing.T) {
 			}
 			if got.Results[0].Outcome != rpc.SelectedAbsent {
 				t.Fatalf("SDK lost final absence receipt: %+v", got)
+			}
+			origin := input
+			origin.Routes = []rpc.SelectedRoute{{Kind: rpc.SelectedRouteOrigin, Family: "ipv4/unicast",
+				KeyNLRI: []byte{24, 10, 0, 0}, Revision: 7, OriginReceipt: 11, StaleLevel: rpc.SelectedFresh,
+				Route: &rpc.StoredRoute{Family: "ipv4/unicast", NLRIHex: "180a0000", NLRIFraming: rpc.NLRIFramingPrefixOnly}}}
+			output.Results[0].Outcome = rpc.SelectedUnchanged
+			got, err = p.SelectRoutes(t.Context(), origin)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if receivedRefresh || got.Results[0].Outcome != rpc.SelectedUnchanged {
+				t.Fatalf("ordinary SDK origin received refresh=%t, receipt=%+v", receivedRefresh, got)
+			}
+			origin.Refresh = true
+			if _, err := p.SelectRoutes(t.Context(), origin); err == nil {
+				t.Fatal("SDK accepted an unchanged receipt on refresh")
+			}
+			output.Results[0].Outcome = rpc.SelectedWritten
+			got, err = p.SelectRoutes(t.Context(), origin)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !receivedRefresh || got.Results[0].Outcome != rpc.SelectedWritten {
+				t.Fatalf("refresh SDK origin received refresh=%t, receipt=%+v", receivedRefresh, got)
 			}
 			output = nil
 			if _, err := p.SelectRoutes(t.Context(), input); err == nil {

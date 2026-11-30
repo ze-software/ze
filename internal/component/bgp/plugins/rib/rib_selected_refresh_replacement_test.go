@@ -30,11 +30,13 @@ func TestSelectedRefreshReplacementSourceWaitsForEnd(t *testing.T) {
 	var refuseEnd atomic.Bool
 	refuseEnd.Store(true)
 	healthyWrites := make(chan rpc.SelectRoutesInput, 2)
+	refreshFlags := make(chan bool, 4)
 	d, err := newSelectedDispatch(ctx, func(work context.Context, input rpc.SelectRoutesInput) (*rpc.SelectRoutesOutput, error) {
 		if input.Destination == healthy.String() {
 			healthyWrites <- input
 			return selectedDispatchAnswer(input, rpc.SelectedWritten), nil
 		}
+		refreshFlags <- input.Refresh
 		switch writes.Add(1) {
 		case 2:
 			close(firstEntered)
@@ -102,6 +104,9 @@ func TestSelectedRefreshReplacementSourceWaitsForEnd(t *testing.T) {
 	require.Equal(t, 1, frozenSources, "replacement history must not grow the frozen source set")
 	require.False(t, replacementFrozen)
 	require.Equal(t, int32(4), writes.Load(), "initial A, replay A, replacement B and B absence must each settle")
+	for _, refresh := range []bool{false, true, false, false} {
+		require.Equal(t, refresh, selectedDispatchAwait(t, ctx, refreshFlags))
+	}
 	require.ErrorIs(t, d.barrierSource(canceled, []uint64{replacement.route.SourceReceipt}), context.Canceled)
 	require.ErrorIs(t, d.barrierSource(canceled, []uint64{0xdead}), context.Canceled, "uncertain source settlement conservatively joins this destination End")
 	// Exercise the production phase wrapper, including a receipt removed by

@@ -9,10 +9,71 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
+
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/redistevents"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
+
+// PREVENTS: attributing a restored winner to an intake retry that supplied
+// the same issued receipt and made no new admission.
+func TestRIBOriginKnownReceiptDoesNotCountReelection(t *testing.T) {
+	ctx := selectedDispatchContext(t)
+	peer := netip.MustParseAddr("192.0.2.213")
+	writes := make(chan rpc.SelectedRoute, 3)
+	release := make(chan struct{})
+	var once sync.Once
+	d, err := newSelectedDispatch(ctx, func(work context.Context, input rpc.SelectRoutesInput) (*rpc.SelectRoutesOutput, error) {
+		route := input.Routes[0]
+		writes <- route
+		if route.Kind == rpc.SelectedRouteReceived {
+			select {
+			case <-release:
+			case <-work.Done():
+				return nil, work.Err()
+			}
+		}
+		return selectedDispatchAnswer(input, rpc.SelectedWritten), nil
+	}, nil, nil)
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		once.Do(func() { close(release) })
+		require.NoError(t, d.stop(ctx))
+	})
+	table := originDefaultDistances()
+	table["ibgp"] = 0
+	require.NoError(t, d.installOriginPreferences(ctx, table))
+	require.NoError(t, d.destinationOwnerUp(peer, 313, 413))
+	origin := originIntakeFixture(peer, 313, 903, 213)
+	first, err := d.originIntake(ctx, origin)
+	require.NoError(t, err)
+	require.Equal(t, uint32(1), first.Announced)
+	initial := selectedDispatchAwait(t, ctx, writes)
+
+	learned := selectedDispatchRoute(213, 813)
+	require.NoError(t, d.publish(&learned))
+	require.Equal(t, rpc.SelectedRouteReceived, selectedDispatchAwait(t, ctx, writes).Kind)
+	waiting := &refreshBarrierContext{Context: ctx, entered: make(chan struct{})}
+	type answer struct {
+		result *rpc.UpdateRouteOutput
+		err    error
+	}
+	retried := make(chan answer, 1)
+	go func() {
+		result, failure := d.originIntake(waiting, origin)
+		retried <- answer{result: result, err: failure}
+	}()
+	selectedDispatchAwait(t, ctx, waiting.entered)
+	require.NoError(t, d.remove(learned.key))
+	once.Do(func() { close(release) })
+	restored := selectedDispatchAwait(t, ctx, writes)
+	require.Equal(t, origin.OriginReceipt, restored.OriginReceipt)
+	require.Greater(t, restored.Revision, initial.Revision)
+	retry := selectedDispatchAwait(t, ctx, retried)
+	require.NoError(t, retry.err)
+	require.Equal(t, rpc.RouteAdmissionSelected, retry.result.Admissions[0].Disposition)
+	require.Zero(t, retry.result.Announced)
+}
 
 // TestRIBOriginRetainedLoserBecomesUseful keeps an accepted distance-zero
 // learned winner while the losing origin is admitted, then removes that winner.

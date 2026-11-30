@@ -1258,10 +1258,12 @@ Keep the input unchanged until return and bound each exchange by
 `rpc.SelectRoutesExchangeSize(input) <= rpc.MaxMessageSize`. This reserves
 both request and worst-case final answer; absence receipts can be larger than
 their input. `SelectRoutesFrameSize` continues to measure the request alone.
-The SDK requires a
-complete ordered final receipt on both transports. Outcomes are written,
-suppressed, absent or stale revision; suppression and absence settle the
-previous selected output's retirement. Success must follow final writer
+Both transports return one ordered final receipt per route. Outcome `1`
+records a physical announcement. Outcome `5` records an ordinary local
+origin whose identical output remains installed at the requested revision.
+Keep that route eligible for withdrawal and refresh. Outcomes `2` (suppressed)
+and `3` (absent) confirm retirement. Outcome `4` (stale revision) requires
+reconciliation. Success must follow final writer
 completion. Never wait for a sent-event callback to finish the RPC: a lifecycle
 callback may already hold that plugin delivery loop. An unsupported reactor
 returns an error.
@@ -1269,7 +1271,11 @@ returns an error.
 Use `SelectRefresh` to bracket a selected replay on that same owner's stream.
 Preserve the captured address, `peer-owner` and `destination-session`, and name
 one negotiated family. Action `1` begins and action `2` ends the replay. Await
-Begin, every final route receipt, then End. Its complete receipt echoes those
+Begin, every final route receipt, then End. Send the route batches with
+`SelectRoutesInput.Refresh` set to `true`, including when Begin reports that
+enhanced markers were not negotiated. Ordinary announcements and policy
+reoffers omit `refresh`. Measure each batch with its actual flag.
+The marker receipt echoes those
 identities and action; outcome `1` means the marker was written, while `2`
 means enhanced markers were not negotiated. A zero or missing receipt fails.
 This uses the effective selecting role and its existing update send grant;

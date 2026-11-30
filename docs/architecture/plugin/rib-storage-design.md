@@ -224,7 +224,9 @@ Each explicitly admitted destination Session has one long-lived worker and at
 most one final-writer batch in flight. Its pending key set is limited to current
 desired keys, possible acknowledged output and that one batch. A completion
 projection holds native identity, revision and source receipt, never another
-copy of route attributes. Suppression confirms retirement; once its current key
+copy of route attributes. An unchanged receipt acknowledges the new revision
+of an ordinary local origin and keeps its output eligible for refresh and
+withdrawal. Suppression confirms retirement; once its current key
 also disappears, no absence remains owed. A withdrawal following an in-flight
 announcement remains owed until the final announcement receipt determines
 whether a removal is needed. An uncertain failed call never counts as completed
@@ -233,7 +235,8 @@ output removal.
 Route bytes are projected into the selected RPC value once per changed winner
 and shared by destination batches. Batches are split using the larger actual
 encoded request and widest complete response, including envelope and deadline,
-against the IPC frame limit. `selectedDispatchSizedBatch` consumes cached item
+against the IPC frame limit. The destination measures its ordinary and
+refresh-marked request envelopes at admission. Each packer uses cached item
 budgets while admitting the bounded batch, after the route's shared projection
 has been sized once. A single oversized route stays owed with its own
 failure; other keys and other destinations continue. DOWN cancels and joins
@@ -300,7 +303,9 @@ Ordinary Route Refresh carries its receiving Peer owner and exact Session
 through both public event rails. The existing destination worker coalesces at
 most one pending request per registered family beside one active replay. It
 awaits Begin, captures that family's current desired keys and possible output,
-then awaits each fresh selected-route receipt. Before End, it also joins replay
+then requests an explicit replay for those keys, including when enhanced markers
+were not negotiated. If a key changes during its successful replay, the worker
+settles its replacement as ordinary output before End. It also joins replay
 of current configured announcements from the requested family and the original
 destination's SENT inventory. A replay requires the original writer's local
 origin receipt as well as the configured marker. The engine checks the original
@@ -368,7 +373,7 @@ leave that list; retrying quiesce must still join the actual writers.
 <!-- source: internal/component/bgp/plugins/rib/rib_commands.go -- status -->
 
 <!-- source: internal/component/bgp/plugins/rib/rib_selected_dispatch.go -- selectedDispatch, currentSelection -->
-<!-- source: internal/component/bgp/plugins/rib/rib_selected_batch.go -- selectedItemSize, selectedEnvelopeSize, selectedDispatchBatch, selectedDispatchSizedBatch -->
+<!-- source: internal/component/bgp/plugins/rib/rib_selected_batch.go -- selectedItemSize, newSelectedBatchEnvelope, selectedDispatchBatch, pack -->
 <!-- source: internal/component/bgp/plugins/rib/rib_selected_barrier.go -- barrier, barrierSource -->
 <!-- source: internal/component/bgp/plugins/rib/rib_selected_diagnostic.go -- doctorFailures -->
 
@@ -2181,7 +2186,7 @@ the remaining pending population. Request and widest-response sizes come from
 the RPC envelope definitions; immutable capture values cache the steady,
 initial and absence item budgets before publication. Choosing a batch does not
 marshal the remaining table while holding the publication mutex.
-<!-- source: internal/component/bgp/plugins/rib/rib_selected_batch.go -- newSelectedScopedRoute, selectedDispatchSizedBatch -->
+<!-- source: internal/component/bgp/plugins/rib/rib_selected_batch.go -- newSelectedScopedRoute, pack -->
 <!-- source: pkg/plugin/rpc/selected.go -- SelectRoutesExchangeSizes, SelectRoutesItemSizes -->
 
 Capture failure is published into the dispatcher's current-selection answer

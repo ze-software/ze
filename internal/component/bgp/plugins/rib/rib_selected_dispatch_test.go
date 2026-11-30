@@ -46,6 +46,33 @@ func selectedDispatchContext(t *testing.T) context.Context {
 	return ctx
 }
 
+// PREVENTS: a late unchanged receipt from a canceled origin batch advancing
+// the acknowledged revision while its destination session remains established.
+func TestSelectedCanceledUnchangedReceipt(t *testing.T) {
+	ctx := selectedDispatchContext(t)
+	d, err := newSelectedDispatch(ctx, func(_ context.Context, input rpc.SelectRoutesInput) (*rpc.SelectRoutesOutput, error) {
+		return selectedDispatchAnswer(input, rpc.SelectedUnchanged), nil
+	}, nil, nil)
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, d.stop(ctx)) })
+	route := selectedDispatchRoute(83, 0)
+	item := selectedDispatchItem{key: route.key, route: rpc.SelectedRoute{
+		Kind: rpc.SelectedRouteOrigin, Family: route.key.family.String(), KeyNLRI: route.keyNLRI, Revision: 2}}
+	destination := &selectedDestination{ctx: ctx, acknowledged: make(map[advertiseKey]selectedAcknowledgment)}
+	items := []selectedDispatchItem{item}
+	d.mu.Lock()
+	d.admitBatchLocked(destination, items)
+	destination.cancelBatch()
+	d.mu.Unlock()
+	batch := rpc.SelectRoutesInput{Routes: []rpc.SelectedRoute{item.route}}
+	err = d.sendBatch(destination, batch, items)
+	require.ErrorIs(t, err, context.Canceled)
+	ack := destination.acknowledged[item.key]
+	require.Zero(t, ack.revision)
+	require.True(t, ack.uncertain)
+	require.True(t, ack.possible)
+}
+
 func selectedDispatchAwait[T any](t *testing.T, ctx context.Context, input <-chan T) T {
 	t.Helper()
 	select {

@@ -11,7 +11,13 @@ import (
 // TestSelectRoutesItemSizesComposeExactFrames checks escaped request members,
 // absence replies and array commas against the complete framing authority.
 func TestSelectRoutesItemSizesComposeExactFrames(t *testing.T) {
-	input := SelectRoutesInput{Destination: "2001:db8::1", DestinationSession: math.MaxUint64, Routes: []SelectedRoute{}}
+	t.Run("ordinary", func(t *testing.T) { checkSelectedItemSizes(t, false) })
+	t.Run("refresh", func(t *testing.T) { checkSelectedItemSizes(t, true) })
+}
+
+func checkSelectedItemSizes(t *testing.T, refresh bool) {
+	t.Helper()
+	input := SelectRoutesInput{Destination: "2001:db8::1", DestinationSession: math.MaxUint64, Refresh: refresh, Routes: []SelectedRoute{}}
 	request, response, err := SelectRoutesExchangeSizes(input)
 	require.NoError(t, err)
 	routes := []SelectedRoute{

@@ -2642,7 +2642,10 @@ grants send permission or overrides an explicit forwarding owner.
 
 The input carries `destination`, the exact UP event's `initial-replay` token
 as `destination-session`, and `routes`. That token is required for initial and
-live output. Each entry has `family`, `key-nlri` (base64 native advertisement
+live output. Set the optional boolean `refresh` to `true` for an explicit
+replay of eligible routes. Omission or `false` selects ordinary output.
+The engine applies the same authority, session and export checks to both.
+Each entry has `family`, `key-nlri` (base64 native advertisement
 bytes with the source ADD-PATH identifier removed), and a nonzero uint64
 `revision`. The engine derives the registered semantic identity, including
 families that are not IP prefixes. Revisions increase per native key and
@@ -2725,14 +2728,23 @@ deadline; an absence answer can be larger than its request. The existing
 `SelectRoutesFrameSize` measures the request alone. Route count alone cannot
 bound either frame. `SelectRoutesExchangeSizes` exposes the separate request
 and response budgets. `SelectRoutesItemSizes` uses the same envelope authority
-for cacheable array-member budgets; callers add the empty nonnil-array
-envelope and one comma between members, reserving the widest requested revision
+for cacheable array-member budgets. Callers add the empty nonnil-array
+envelope for their actual refresh flag and one comma between members, reserving the widest requested revision
 when a cached item can be reused after revision changes. Callers keep input
 unchanged until return. The result contains one ordered identity/revision echo per input and
-the writer's `current-revision`. Numeric outcomes are `1` written, `2`
-suppressed, `3` absent, or `4` stale revision. Suppression and absence confirm
-retirement of the previous selected output. Missing, partial, unknown or
-mismatched results fail the operation.
+the writer's `current-revision`.
+
+| Outcome | Meaning |
+|---------|---------|
+| `1` written | The writer sent an announcement. |
+| `2` suppressed | The writer retired previous selected output after excluding the announcement. |
+| `3` absent | The writer completed the requested retirement. |
+| `4` stale revision | The writer refused the requested revision. The RIB still owes reconciliation. |
+| `5` unchanged | An ordinary selected origin retained identical eligible output at the requested revision. The writer sent no duplicate announcement. |
+
+Outcome `5` requires a matching current revision. A refresh, a received route
+or an absence cannot complete as unchanged. Incomplete, unknown and
+mismatched receipts fail validation.
 
 Success is final writer settlement, not queue admission or a later sent-event
 callback. The RIB scheduler must also join its queued and in-flight work to
@@ -3035,7 +3047,10 @@ an older issued generation after a replacement.
 The engine checks receipt freshness before and after the callback. An old
 acknowledgment cannot make a revoked or superseded receipt current. A retained
 receipt echoes the native key, destination, concrete peer owner and issued
-generation. A retained loser keeps `Announced` zero. A bare zero is not acceptance.
+generation. A retained loser keeps `Announced` zero. Retrying an already
+admitted receipt joins the pending output for that key. The answer reports
+the current disposition and counts zero new announcements, even if another
+candidate displaced the origin and the RIB selected it again during the wait.
 <!-- source: internal/component/bgp/reactor/origin_intake.go -- offerOriginBatch, offerOriginToPeer, withdrawOriginFromPeer -->
 
 Withdrawal keeps its completed command count, including a withheld withdrawal.

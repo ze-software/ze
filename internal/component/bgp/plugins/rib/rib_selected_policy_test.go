@@ -54,6 +54,38 @@ func TestSelectedPolicyReofferSurvivesHeldSuppression(t *testing.T) {
 	require.Empty(t, requests)
 }
 
+// VALIDATES: a prior acknowledgement at this revision cannot settle a stale
+// policy reoffer. Its retry carries ordinary intent and waits for the writer.
+func TestSelectedPolicyReofferRetriesStaleReceipt(t *testing.T) {
+	ctx := selectedDispatchContext(t)
+	peer := netip.MustParseAddr("192.0.2.181")
+	requests := make(chan rpc.SelectRoutesInput, 3)
+	var calls atomic.Int32
+	d, err := newSelectedDispatch(ctx, func(_ context.Context, input rpc.SelectRoutesInput) (*rpc.SelectRoutesOutput, error) {
+		requests <- input
+		output := selectedDispatchAnswer(input, rpc.SelectedWritten)
+		if calls.Add(1) == 2 {
+			output.Results[0].Outcome = rpc.SelectedStaleRevision
+			output.Results[0].CurrentRevision++
+		}
+		return output, nil
+	}, nil, nil)
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, d.stop(ctx)) })
+	route := selectedDispatchRoute(81, 77)
+	require.NoError(t, d.publish(&route))
+	require.NoError(t, d.destinationUp(peer, 881))
+	require.NoError(t, d.barrier(ctx, peer))
+	initial := selectedDispatchAwait(t, ctx, requests)
+	require.NoError(t, d.reofferLearned(peer, 881))
+	require.NoError(t, d.barrier(ctx, peer))
+	for range 2 {
+		input := selectedDispatchAwait(t, ctx, requests)
+		require.False(t, input.Refresh)
+		require.Equal(t, initial.Routes[0].Revision, input.Routes[0].Revision)
+	}
+}
+
 // A mixed current selected map contains received and local origins. Policy
 // reoffer MUST visit only received routes, despite a useful acknowledged local.
 func TestSelectedPolicyReofferPreservesLocalAndExactSession(t *testing.T) {

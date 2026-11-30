@@ -46,8 +46,12 @@ func (reactor *selectedBoundaryReactor) SelectRoutes(ctx context.Context, batch 
 	input := batch.Input()
 	results := make([]rpc.SelectedRouteResult, len(input.Routes))
 	for i, route := range input.Routes {
+		outcome := rpc.SelectedWritten
+		if route.Kind == rpc.SelectedRouteOrigin && !input.Refresh {
+			outcome = rpc.SelectedUnchanged
+		}
 		results[i] = rpc.SelectedRouteResult{Family: route.Family, KeyNLRI: route.KeyNLRI,
-			Revision: route.Revision, CurrentRevision: route.Revision, Outcome: rpc.SelectedWritten}
+			Revision: route.Revision, CurrentRevision: route.Revision, Outcome: outcome}
 	}
 	return &rpc.SelectRoutesOutput{Results: results}, nil
 }
@@ -65,12 +69,24 @@ func selectedServerInput() rpc.SelectRoutesInput {
 // return the same complete selected receipt. The fake represents final completion,
 // not a production writer or a proof that BGP bytes have reached a peer.
 func TestSelectedRouteBoundaryTransportParity(t *testing.T) {
+	input := selectedServerInput()
+	t.Run("received", func(t *testing.T) { checkSelectedBoundaryTransports(t, input, rpc.SelectedWritten) })
+	route := &input.Routes[0]
+	route.Kind = rpc.SelectedRouteOrigin
+	route.OriginReceipt, route.SourceReceipt = 19, 0
+	route.Route.SourcePeer, route.Route.SourcePolicyEpoch = "", 0
+	t.Run("ordinary-origin", func(t *testing.T) { checkSelectedBoundaryTransports(t, input, rpc.SelectedUnchanged) })
+	input.Refresh = true
+	t.Run("refresh-origin", func(t *testing.T) { checkSelectedBoundaryTransports(t, input, rpc.SelectedWritten) })
+}
+
+func checkSelectedBoundaryTransports(t *testing.T, input rpc.SelectRoutesInput, expected rpc.SelectedRouteOutcome) {
+	t.Helper()
 	reactor := &selectedBoundaryReactor{mockReactor: &mockReactor{}}
 	host := &Server{ctx: t.Context(), reactor: reactor}
 	proc := nativeOwnerProcess(t, host)
 	bridge := proc.Bridge()
 	bridge.SetReady()
-	input := selectedServerInput()
 	encoded, err := json.Marshal(input)
 	if err != nil {
 		t.Fatal(err)
@@ -116,6 +132,9 @@ func TestSelectedRouteBoundaryTransportParity(t *testing.T) {
 			}
 			if err := output.Validate(input); err != nil {
 				t.Fatal(err)
+			}
+			if got := output.Results[0].Outcome; got != expected {
+				t.Fatalf("writer outcome = %v, want %v for refresh=%t", got, expected, input.Refresh)
 			}
 			name, named := reactor.owner.Sender().Process()
 			if !named || name != proc.Name() {

@@ -49,10 +49,17 @@ func newSelectedScopedRoute(route rpc.SelectedRoute) (*selectedScopedRoute, erro
 	return value, nil
 }
 
-func selectedEnvelopeSize(input rpc.SelectRoutesInput) (selectedItemBudget, error) {
+// selectedBatchEnvelope keeps each request's refresh intent with its measured
+// size. The two destination batches share item budgets.
+type selectedBatchEnvelope struct {
+	input rpc.SelectRoutesInput
+	size  selectedItemBudget
+}
+
+func newSelectedBatchEnvelope(input rpc.SelectRoutesInput) (selectedBatchEnvelope, error) {
 	input.Routes = []rpc.SelectedRoute{}
 	request, response, err := rpc.SelectRoutesExchangeSizes(input)
-	return selectedItemBudget{request: request, response: response}, err
+	return selectedBatchEnvelope{input: input, size: selectedItemBudget{request: request, response: response}}, err
 }
 
 // selectedDispatchBatch streams only the keys it visits. Immutable production
@@ -60,14 +67,15 @@ func selectedEnvelopeSize(input rpc.SelectRoutesInput) (selectedItemBudget, erro
 // The returned arrays own exactly their chosen population; an iterator and its
 // unchosen payloads are never retained by a blocked final writer.
 func selectedDispatchBatch(batch rpc.SelectRoutesInput, pending iter.Seq[selectedDispatchItem]) (rpc.SelectRoutesInput, []selectedDispatchItem, error) {
-	base, err := selectedEnvelopeSize(batch)
+	envelope, err := newSelectedBatchEnvelope(batch)
 	if err != nil {
 		return rpc.SelectRoutesInput{}, nil, err
 	}
-	return selectedDispatchSizedBatch(batch, base, pending)
+	return envelope.pack(pending)
 }
 
-func selectedDispatchSizedBatch(batch rpc.SelectRoutesInput, size selectedItemBudget, pending iter.Seq[selectedDispatchItem]) (rpc.SelectRoutesInput, []selectedDispatchItem, error) {
+func (envelope selectedBatchEnvelope) pack(pending iter.Seq[selectedDispatchItem]) (rpc.SelectRoutesInput, []selectedDispatchItem, error) {
+	batch, size := envelope.input, envelope.size
 	base := size
 	var chosen []selectedDispatchItem
 	var refused error
