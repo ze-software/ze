@@ -134,6 +134,17 @@ The A6 and A7 slice rows (`tmp/session/2026-11-09-223019/scratch/audit/A6-bgp-pl
 | Plugin crash and stop codes | `internal/component/plugin/process/manager.go` `ReportCrash` (`plugin-crash`, `plugin-down`) | Report-bus raise on a plugin stop | does not apply: owned by plugin-infra child 12 (inventory "Merged rows"); the bgp-plugins run-failure lines' code is AC-79, moved to `plan/post-release/features/spec-doctor-reports-failed-plugin-startup.md` |
 | Doctor-coverage gate | `internal/le/arch/doctorcoverage`, `./le arch doctor-coverage report` and `check` | Lists uncovered sites | extends: the closing evidence is its report over `internal/component/bgp/plugins/` (AC-85) |
 
+## Design documents
+
+`./le spec design documents spec plan/release/validation/spec-doctor-coverage-7-bgp-plugins.md` derives six pages and no decision row. The rows below are the sections this design relies on.
+
+| Document | Section | Derived from | Binding statement | Verdict | How this design stands against it |
+|----------|---------|--------------|-------------------|---------|-----------------------------------|
+| `docs/architecture/doctor-and-health-checks.md` | The runtime phase: checks only the daemon runs | a page this spec modifies | "A plugin's runtime check reads state that lives in the plugin's own process, so its one route is the doctor callback, which reaches a forked plugin as well as an internal one." | agrees | every runtime AC is a Stage 1 check of its owning plugin answered by `OnDoctorCheck`, and no daemon-side check reads plugin state |
+| `docs/architecture/doctor-and-health-checks.md` | Where each owner registers its check | a page this spec modifies | "answered by its `OnDoctorCheck` handler" | agrees | the local ACs register in each plugin's `registry.Registration.DoctorChecks` at `post-config`, the runtime ACs in its `sdk.Registration`, the two rows of that table |
+| `ai/doors/bgp-plugins.md` | Boundaries | the door covering the plugins this spec changes | "A doctor check takes one route, never both." | agrees | a class with a local and a runtime half carries two checks under two names, so `refuseDoctorCheckDeclaredTwice` accepts every plugin (Wiring Test, last row) |
+| `ai/doors/system.md` | A plugin can run in another process | the door every change reads | "Code that only works internal is broken." | agrees | runtime state is read in the plugin's process, and a forked plugin's transient event reaches the daemon's bus through child 12 phase P0b's raise route |
+
 ## Data Flow (MANDATORY - see `ai/rules/architecture.md`)
 
 ### Entry Point
@@ -485,6 +496,39 @@ AC-79 moved to `plan/post-release/features/spec-doctor-reports-failed-plugin-sta
 | 15 | Registered plugin, event type, send type, command, capability, or inventory changed? | No | - |
 | 16 | Any changed source file referenced by existing doc source anchors? | Yes | `docs/architecture/core-design.md` section 15 (the report bus: its process-local statement gains the forked raise route in child 12 phase P0b, and this spec's sites change nothing it says); `docs/features/ai-first.md` (declared by `bmp/doctor.go` and `registry/doctor.go`: the plugin-owned doctor checks it describes gain the runtime kind); the rest derived per phase with `./le spec citation anchors spec plan/release/validation/spec-doctor-coverage-7-bgp-plugins.md` |
 | 17 | Existing docs show config/CLI/API examples for this area? | Yes | `docs/guide/bmp.md` statistics example checked against the YANG in P4 |
+
+## Design presentation
+
+### What changes
+
+`show doctor` on every daemon surface, and `ze doctor config <file>` for the config-tree checks, report each problem class of the BGP plugins (RIB, Adj-RIB-In, route server and reflector, BMP, the command plugins, the IRR, modify and community filters, GR, healthcheck, watchdog, role, RPKI) with its cause and the command that fixes it, under a registered doctor code. A check over the config tree registers in the plugin's `registry.Registration` at `post-config`; a check over live plugin state is declared at Stage 1 and answered by the plugin's `OnDoctorCheck`, so it reads the right state whether the plugin runs internal or forked; a transient failure raises a coded event that `doctor-recent-events` shows. Three invalid config forms (IRR `as-set`, watchdog, role values) are refused at commit as well as reported. Every Warn and Error line in `internal/component/bgp/plugins/` names its doctor code.
+
+### Before and after
+
+1. A BMP receiver address that cannot be served (AC-25). Before: a failed bind is answered as an error of the apply, an accept loop that ends logs a Warn line, and no `show doctor` row names either. After: `show doctor` shows an error row under `doctor-bmp-receiver-not-listening` naming the address and the bind error, with the fixing command on its own line.
+2. An RTR cache with no session in sync (AC-64). Before: only the local host probe `doctor-rpki-unreachable` reports a cache, and only when no TCP connection opens. After: the `rpki` plugin's runtime check reports `doctor-rpki-cache-down`, naming each cache, its retry time and last sync.
+3. An invalid role value (AC-66). Before: it is logged at apply and the commit is accepted. After: the commit is refused naming the value and the valid forms, and `ze doctor config <file>` reports `doctor-bgp-role-config-unapplied`.
+4. The RTR non-fatal Error Report line (AC-3). Before: its `code` attribute holds the RTR error code. After: the RTR code is `error-code` and `code` is the doctor code.
+
+### Alternatives set aside
+
+| Alternative | Why set aside |
+|-------------|---------------|
+| A daemon-side `diagnostic.RegisterDoctorCheck` runtime check reading the plugin's package | it reads an empty copy when the plugin runs forked (`ai/doors/system.md`) |
+| Each plugin keeps its own recent-failure list and answers it from its runtime check | an internal plugin's raise already lands on the daemon bus, so a per-plugin list would show it twice; one bus keeps `doctor-recent-events` the only reader (parent O-2) |
+| A doctor warning only for the invalid config forms | exact-or-reject (`ai/doors/system.md`); the doctor half lets `ze doctor config <file>` name them before a boot load |
+| One session-ready code per plugin | one class: the report is timing only |
+| A central naming pass for the new codes | the inventory gives a gap row with no name its code from its area child |
+
+### Documents departed from
+
+none
+
+### Choices for Thomas
+
+| # | Choice | Options | Decision |
+|---|--------|---------|----------|
+| C-1 | none open | the scope and the code per class come from the parent's owner decisions O-2 and O-3 and the inventory | - |
 
 ## Implementation Steps
 
