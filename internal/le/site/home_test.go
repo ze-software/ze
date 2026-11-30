@@ -399,20 +399,20 @@ func TestTheHomepageProofStripCarriesItsStatSpans(t *testing.T) {
 	} {
 		spans = append(spans, markedFact("interop.protocols."+key, count))
 	}
-	// The total appears in the scenario section's heading, the card's large
-	// figure and its All scenarios line; the suite count in the card's tile and
-	// its caption. The "Interoperability scenarios" card that showed each once
-	// more is removed (owner ruling, website/AI.md).
-	for range 3 {
-		spans = append(spans, markedFact("interop.scenarios", "399"))
-	}
+	// The scenario total appears in the card's large figure and its All
+	// scenarios line. The suite count appears in the tile and its caption.
 	for range 2 {
+		spans = append(spans, markedFact("interop.scenarios", "399"))
 		spans = append(spans, markedFact("interop.suite_count", "8"))
 	}
 	strip := sliceBetween(t, page, `<section id="proof"`, `<div class="interop-strip"`)
+	wantCopies := make(map[string]int)
 	for _, span := range spans {
-		if !strings.Contains(strip, span) {
-			t.Errorf("the proof section does not carry %s", span)
+		wantCopies[span]++
+	}
+	for span, want := range wantCopies {
+		if got := strings.Count(strip, span); got != want {
+			t.Errorf("the proof section carries %d copies of %s, want %d", got, span, want)
 		}
 	}
 	if count := strings.Count(strip, `data-ze-stat=`); count != len(spans) {
