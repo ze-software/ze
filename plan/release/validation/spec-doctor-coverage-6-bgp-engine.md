@@ -131,6 +131,51 @@ C47) and 2 are covered (C18, C20a). This spec closes every gap:
 | Prefix-limit staleness | `internal/component/bgp/reactor/session_prefix.go` `isPrefixDataStale` | Decides the stale verdict at peer add and reload | extends: the C8 local check calls it |
 | Dropped-error spec | `spec-dropped-error-1-bgp-engine` | Raises 57 Debug-dropped errors to Warn | does not apply as a change here: each line it raises names the class code this spec assigns; Risks R-3 |
 
+## Design documents
+
+`./le spec design documents spec plan/release/validation/spec-doctor-coverage-6-bgp-engine.md` derives 48 pages and 36 decision rows. Each decision row has its verdict below; the last two rows are the sections the design relies on. The design adds doctor checks, codes and failure records and renames the eleven bus codes; it changes no route handling, data-plane selection, bus filter, pipe, plugin protocol or start policy, which is what most of these rows decide.
+
+| Document | Section | Derived from | Binding statement | Verdict | How this design stands against it |
+|----------|---------|--------------|-------------------|---------|-----------------------------------|
+| `docs/architecture/core-design.md` | Design decisions | the `// Design:` page of the BGP plugin, reactor, server, redistribute and policychain files | "A commit fails when it configures a feature that programs only the Linux kernel" | agrees | no AC touches the data-plane verdict |
+| `docs/architecture/core-design.md` | Design decisions | as above | "by one verdict that is the same at each" | agrees | no AC adds or changes a refusal of a data-plane mismatch |
+| `docs/architecture/core-design.md` | Design decisions | as above | "The VPP firewall verifier, not a YANG annotation, decides whether" | agrees | no AC touches the firewall or its annotations |
+| `docs/architecture/core-design.md` | Design decisions | as above | "Every data-plane selector names the plane it programs" | agrees | no AC touches a data-plane selector |
+| `docs/architecture/core-design.md` | Design decisions | as above | "BGP egress next-hop rewriting belongs exclusively in the export filter chain" | agrees | the policy chain and the commit service gain only a code on their lines (C23, C31); no next-hop rewrite changes |
+| `docs/architecture/core-design.md` | Design decisions | as above | "Egress export chains configure next-hop rewriting through one underlying" | agrees | no authoring form of next-hop rewriting changes |
+| `docs/architecture/core-design.md` | Design decisions | as above | "are BGP engine steps compiled into `policychain.Chain`" | agrees | `Chain.judgeMember`'s recovered-panic line gains a code; no chain member is added or moved |
+| `docs/architecture/core-design.md` | Design decisions | as above | "use standard last-write-wins folding" | agrees | the folding of sets is unchanged |
+| `docs/architecture/core-design.md` | Design decisions | as above | "support both IPv4 (attr 3) and IPv6/MP_REACH" | agrees | the next-hop forms accepted on each chain are unchanged |
+| `docs/architecture/core-design.md` | Design decisions | as above | "Auto-appended trailing `next-hop:auto` applies only to forwarded routes" | agrees | which routes the trailing step acts on is unchanged |
+| `docs/architecture/core-design.md` | Design decisions | as above | "is published through one queryable implied-filter seam" | agrees | no automatic chain member is added |
+| `docs/architecture/core-design.md` | Design decisions | as above | "the service is reported with its fix by an error line in the log under a doctor code and by `ze doctor` under the same code" | agrees | the design relies on it: a refused peer start (C12), an incomplete peer (C13) and a dynamic group that cannot build its members (C14) keep the daemon running and are reported by a log line and a doctor row under one code with its fix |
+| `docs/architecture/core-design.md` | Design decisions | as above | "is superseded for the start: ze starts, that feature stays off" | agrees | no AC changes what a start does with a data-plane mismatch |
+| `docs/architecture/core-design.md` | Design decisions | as above | "ze keeps only the management plane running" | agrees | the plugin boot failure class moved to `plan/post-release/features/spec-doctor-reports-failed-plugin-startup.md` with C50 and AC-52; no AC here changes boot |
+| `docs/architecture/api/architecture.md` | Design decisions | anchored to the BGP plugin, reactor and server files | "it keeps the line intact and places an inline `# implied: ...` comment" | agrees | no AC touches `\| implied` |
+| `docs/architecture/api/architecture.md` | Design decisions | as above | "Everything on the bus is a participant named by its configuration path." | agrees | no participant or registration changes |
+| `docs/architecture/api/architecture.md` | Design decisions | as above | "replaces the destinations its messages have by registration; it never adds to them" | agrees | no `send > to` handling changes |
+| `docs/architecture/api/architecture.md` | Design decisions | as above | "A `receive > from` list limits who may address a participant." | agrees | no `receive > from` handling changes |
+| `docs/architecture/api/architecture.md` | Design decisions | as above | "The bus enforces them when it receives the message" | agrees | no allow-list handling changes |
+| `docs/architecture/api/architecture.md` | Design decisions | as above | "compile into one filter per participant" | agrees | no bus filter compilation changes |
+| `docs/architecture/api/architecture.md` | Design decisions | as above | "The bus does not arbitrate between participants" | agrees | no check refuses or arbitrates between participants; the route-server grant check (C27, AC-25) reports a missing grant, never a winner |
+| `docs/architecture/api/architecture.md` | Design decisions | as above | "One display shows every registered default beside what the operator wrote" | agrees | no display of defaults changes |
+| `docs/architecture/api/architecture.md` | Design decisions | as above | "Keep allowing plaintext gNMI on loopback" | agrees | no AC touches gNMI |
+| `docs/architecture/api/process-protocol.md` | Design decisions | anchored to the BGP plugin, reactor, server, redistribute and policychain files | "Every engine operation names the message it carries or `none` with a reason" | agrees | this spec adds no engine operation |
+| `docs/architecture/api/process-protocol.md` | Design decisions | as above | "Engine-to-plugin event delivery never drops events on queue overflow" | agrees | the event write failure (C49) gains a record and a code; no delivery or overflow policy changes |
+| `docs/architecture/api/process-protocol.md` | Design decisions | as above | "is dropped when it fails, and ze starts without it under `doctor-plugin-stopped`" | agrees | `doctor-plugin-stopped` is child 12's code, and the plugin start failure class is post-release; this spec changes no boot policy |
+| `docs/architecture/plugin/plugin-system.md` | Design decisions | anchored to the BGP plugin, reactor and server files | "starts each declared external program in query mode, never its run loop" | agrees | the local checks read the tree the doctor runner parsed; how a config is parsed with no daemon is unchanged |
+| `docs/architecture/api/commands.md` | Design decisions | anchored to the reactor, config and diagnostic files | "The pipe wins: a command path names the subject and stops" | agrees | no command or pipe is added; `show doctor` keeps its pipes |
+| `docs/architecture/api/commands.md` | Design decisions | as above | "A pipe operation works on the answer of the command before it." | agrees | no pipe operation changes |
+| `docs/architecture/update-building.md` | Design decisions | anchored to `reactor/peer.go` and `rib/commit.go` | "Gate draft-simpson 0x0800 FlowSpec MP_REACH next-hop emission behind an explicit per-session opt-in" | agrees | `buildMPReachNLRI`'s Warn lines gain a code; no next-hop emission changes |
+| `docs/architecture/update-building.md` | Design decisions | as above | "A condition-flip rebuild of a direct row (`refeed-local`) is a same-session write" | agrees | no rebuild, replay or revision handling changes |
+| `docs/architecture/bgp/interface-event-reactions.md` | Design decisions | the `// Design:` page of `reactor/reactor_address_watch.go` | "runs the first flip immediately, then coalesces bursts behind a per-peer cooldown" | agrees | the address watch publishes its status for doctor (C16); re-advertisement timing is unchanged |
+| `docs/architecture/bgp/interface-event-reactions.md` | Design decisions | as above | "The unit of an interface or neighbor change re-advertisement is the candidate family" | agrees | what a re-advertisement sends is unchanged |
+| `docs/architecture/bgp/interface-event-reactions.md` | Design decisions | as above | "each from the address and neighbor tables read through one ordered reader (`readLinkTables`)" | agrees | the watch status is published beside the scope; scope publication and its ordering are unchanged |
+| `docs/architecture/exabgp-bridge.md` | Design decisions | anchored to `server/events.go` | "An ExaBGP script is an ordinary bus endpoint that runs the wrapper" | agrees | no AC touches the ExaBGP wrapper |
+| `docs/architecture/exabgp-bridge.md` | Design decisions | as above | "ExaBGP wrapper endpoints request `base64` (`plugin.FormatBase64`) UPDATE delivery at Stage 5 `ready`" | agrees | the event lines of `server/events.go` gain a code; the delivery format is unchanged |
+| `docs/architecture/doctor-and-health-checks.md` | The runtime phase: checks only the daemon runs | the `// Design:` page of `reactor/session_health.go` | "through the same `diagnostic.RegisterDoctorCheck` every other check uses" | agrees | the reactor registers its one `runtime` check, `bgp-runtime`, through `diagnostic.RegisterDoctorCheck`, because the reactor always runs in the daemon's process (A-1) |
+| `ai/doors/bgp-engine.md` | Boundaries | the door covering the engine files this spec changes | "Never name a plugin package from the reactor." | agrees | `bgp-runtime` reads reactor state only; a check that needs plugin state reads what the plugin registered |
+
 ## Data Flow (MANDATORY - see `ai/rules/architecture.md`)
 
 ### Entry Point
@@ -467,8 +512,41 @@ AC-52 (C50) moved to `plan/post-release/features/spec-doctor-reports-failed-plug
 | 13 | Route metadata keys added/changed? | No | none |
 | 14 | Prometheus counters added/changed? | No | none |
 | 15 | Registered plugin, event type, send type, command, capability, or inventory changed? | No | none |
-| 16 | Any changed source file referenced by existing doc source anchors? | Yes | declared by the changed files: `docs/features/ai-first.md` (`internal/component/bgp/config/doctor_checks.go`): updated, the BGP readiness checks gain the new rows; `docs/guide/bgp-policy.md` (`internal/component/bgp/reactor/rfc8212_warning.go`): updated, the RFC 8212 absence is also a doctor row; `docs/architecture/bgp/interface-event-reactions.md` (`internal/component/bgp/reactor/reactor_address_watch.go`): updated, the address watch status is published to doctor; `rfc/short/rfc5082.md` (`internal/component/bgp/reactor/gtsm.go`): unaffected, the Warn gains only a `code` attribute and no GTSM behavior changes; the rest derived at implementation by `./le spec citation anchors spec plan/release/validation/spec-doctor-coverage-6-bgp-engine.md` |
+| 16 | Any changed source file referenced by existing doc source anchors? | Yes | declared by the changed files: `docs/features/ai-first.md` (`internal/component/bgp/config/doctor_checks.go`): updated, the BGP readiness checks gain the new rows; `docs/guide/bgp-policy.md` (`internal/component/bgp/reactor/rfc8212_warning.go`): updated, the RFC 8212 absence is also a doctor row; `docs/architecture/bgp/interface-event-reactions.md` (`internal/component/bgp/reactor/reactor_address_watch.go`): updated, the address watch status is published to doctor; `rfc/short/rfc5082.md` (`internal/component/bgp/reactor/gtsm.go`): unaffected, the Warn gains only a `code` attribute and no GTSM behavior changes; `docs/architecture/config/syntax.md` (`internal/component/bgp/config/register.go`): unaffected, the new post-config checks and their code metadata register beside the existing ones and add no config syntax; `docs/architecture/pool-architecture.md` (`internal/component/bgp/rib/commit.go`): unaffected, the `buildMPReachNLRI` Warn lines gain only a `code` attribute and no pool, buffer or RIB wire storage changes; the rest derived at implementation by `./le spec citation anchors spec plan/release/validation/spec-doctor-coverage-6-bgp-engine.md` |
 | 17 | Existing docs show config/CLI/API examples for this area? | Yes | the doc hits of the census show the old codes |
+
+## Design presentation
+
+### What changes
+
+`ze doctor` and `show doctor` on every daemon surface report every problem class of the BGP engine with its cause and the command that fixes it. Config-tree classes are new `post-config` checks in `bgp/config`; live classes are one `runtime` check, `bgp-runtime`, registered by the reactor over a snapshot of its own state and a per-peer refusal record for the classes that keep no counter today; bus-held classes are `recent-events` rows that draw the fix the raise carries. The eleven report-bus codes the reactor raises are renamed to `doctor-bgp-*` codes spelled once in `internal/core/diagnostic/codes.go`, and the `bgp` health row reads those constants. Every Warn and Error line of the engine names its class's doctor code, and the dynamic peer build failure at accept is a counted Warn.
+
+### Before and after
+
+1. A peer that never establishes (C1, AC-1). Before: `show warnings` lists `session-stuck` and the `recent-events` row's fix is `show warnings`. After: the warning is `doctor-bgp-session-stuck`, `ze show diagnostic doctor-bgp-session-stuck` explains it, and the row draws the fix the raise carries.
+2. An OPEN refused because a `validate-open` plugin cannot be asked (C6, AC-12). Before: a Warn line only. After: `show doctor` shows `doctor-bgp-open-validation-unavailable` naming the plugin and the peer, fix `show plugin`.
+3. A dynamic group whose members cannot be built (C14, AC-21). Before: the accept path logs the failure at Debug and drops the connection. After: the line is a Warn, `ze doctor` reports `doctor-bgp-dynamic-peer-refused` naming the group and the missing router-id with fix `set bgp router-id <address>`, and the runtime row counts the refusals per group.
+4. A prefix-limit date over 180 days old (C8, AC-18). Before: only the daemon's bus warning `prefix-stale`. After: `ze doctor config <file>` reports `doctor-bgp-prefix-stale` before a start, and the daemon's warning carries the same code.
+
+### Alternatives set aside
+
+| Alternative | Why set aside |
+|-------------|---------------|
+| `bgp-runtime` reports the bus-held classes again from reactor state | one row per problem; the bus already holds the state and its lifetime |
+| One check per class | one snapshot read per `show doctor`; classes stay separate rows and codes |
+| A bus raise per refused route for the counter-less classes | a route-rate raise would flood the bounded ring and cost the hot path |
+| Code spellings in a BGP leaf package | `internal/core/diagnostic/codes.go` is the home of every doctor code spelling (`CodeDoctorBGPListen`), and both the bgp plugin registration and the reactor can import it |
+| Register the eleven bus codes under their old names | the renamed codes follow the `doctor-bgp-*` convention every BGP doctor code uses (Design Insights) |
+
+### Documents departed from
+
+none
+
+### Choices for Thomas
+
+| # | Choice | Options | Decision |
+|---|--------|---------|----------|
+| C-1 | none open | the scope and the code per class come from the parent's owner decisions O-2 and O-3 and the audit's class map | - |
 
 ## Implementation Steps
 
