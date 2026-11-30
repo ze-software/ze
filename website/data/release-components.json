@@ -103,7 +103,7 @@
       "id": "vpp",
       "short": "VPP data plane",
       "title": "VPP data plane",
-      "note": "works, but is not supported in the first release",
+      "note": "Partial kernel parity, unsupported",
       "specs": []
     },
     {

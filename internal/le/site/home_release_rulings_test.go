@@ -336,8 +336,8 @@ func TestVPPIsShownAfterTheRelease(t *testing.T) {
 	if vpp < 0 {
 		t.Fatal("the components file shows no VPP after the first release (owner ruling, website/AI.md)")
 	}
-	if note := components.After[vpp].Note; note != "works, but is not supported in the first release" {
-		t.Errorf("the VPP note reads %q, want \"works, but is not supported in the first release\"", note)
+	if note := components.After[vpp].Note; note != "Partial kernel parity, unsupported" {
+		t.Errorf("the VPP note reads %q, want \"Partial kernel parity, unsupported\"", note)
 	}
 	for _, component := range components.Release {
 		if component.ID == "vpp" || strings.Contains(component.Short, "VPP") {
@@ -351,7 +351,7 @@ func TestVPPIsShownAfterTheRelease(t *testing.T) {
 	}
 	strip := sliceBetween(t, section, `<a class="release-after"`, "</a>")
 	for _, want := range []string{
-		`<strong>VPP data plane</strong><span>works, but is not supported in the first release</span>`,
+		`<strong>VPP data plane</strong><span>Partial kernel parity, unsupported</span>`,
 		`<span class="release-after-count">1 spec</span>`,
 	} {
 		if !strings.Contains(strip, want) {

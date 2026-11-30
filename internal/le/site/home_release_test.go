@@ -34,7 +34,7 @@ const releaseFixtureComponents = `{
   ],
   "after": [
     {"id": "vpp", "short": "VPP data plane", "title": "VPP data plane",
-     "note": "works, but is not supported in the first release", "specs": []}
+     "note": "Partial kernel parity, unsupported", "specs": []}
   ],
   "closed-before-rows": {"rpki-done": "rpki"}
 }
@@ -137,7 +137,7 @@ func releaseRenderFixture() (releaseComponents, releaseHistory, []releaseRow, []
 			{ID: "c", Short: "Gamma", Title: "Gamma work"},
 		},
 		After: []releaseComponent{{ID: "vpp", Short: "VPP data plane", Title: "VPP data plane",
-			Note: "works, but is not supported in the first release"}},
+			Note: "Partial kernel parity, unsupported"}},
 	}
 	history := releaseHistory{
 		Quarter: "2026-10-01", Start: 6, Added: 1,
@@ -321,7 +321,7 @@ func TestTheCountdownRendersItsRowsAndHistory(t *testing.T) {
 		`<h3>3 specs closed since 1 October</h3>`,
 		`<h4>3 October <span>2 closed</span></h4><ul><li><span class="release-log-component">Beta</span>beta-one</li><li><span class="release-log-component">Beta</span>beta-two</li></ul>`,
 		`<h4>2 October <span>1 closed</span></h4><ul><li><span class="release-log-component">Alpha</span>alpha-one</li></ul>`,
-		`<strong>VPP data plane</strong><span>works, but is not supported in the first release</span><span class="release-after-count">14 specs</span>`,
+		`<strong>VPP data plane</strong><span>Partial kernel parity, unsupported</span><span class="release-after-count">14 specs</span>`,
 		`<a href="project/roadmap/">`,
 	} {
 		if !strings.Contains(section, want) {
