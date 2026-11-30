@@ -157,7 +157,7 @@ func TestSentNativeIdentityRetainsLatestWire(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = pool.RibOut.Release(handle) }()
-	entry := ribOutEntry{AttrHandle: handle}
+	entry := ribOutEntry{AttrHandle: handle, InputKind: ribOutInputSharesSent, InputRail: wireu.PrePolicyRailAnnounce, InputASN4: true}
 	r.storeSentEntries(201, fam, raw, true, entry, "192.0.2.10", false, false, nil, 0)
 	r.storeSentEntries(202, fam, raw, true, entry, "192.0.2.10", false, false, nil, 0)
 	key, ok := ribOutRouteKey(fam, raw, true)
@@ -403,6 +403,7 @@ func nativeSentEvent(t *testing.T, peer netip.Addr, peerOwner, sourceOwner uint6
 	} else {
 		event.RawNLRI = map[family.Family]string{fam: hex.EncodeToString(raw)}
 		event.FamilyOps = map[family.Family][]FamilyOperation{fam: {{Action: routeaction.Add, NextHop: "192.0.2.10"}}}
+		event.PrePolicy = wireu.PrePolicyInput{Rail: wireu.PrePolicyRailAnnounce, ASN4: true}
 	}
 	return event
 }
@@ -415,9 +416,11 @@ func feedNativeSent(t *testing.T, r *RIBManager, peer netip.Addr, peerOwner uint
 	}
 	mp := []byte{byte(fam.AFI >> 8), byte(fam.AFI), byte(fam.SAFI)}
 	code := attribute.AttrMPUnreachNLRI
+	var prePolicy wireu.PrePolicyInput
 	if !withdraw {
 		code = attribute.AttrMPReachNLRI
 		mp = append(mp, 4, 192, 0, 2, 10, 0)
+		prePolicy = wireu.PrePolicyInput{Rail: wireu.PrePolicyRailAnnounce, ASN4: true}
 	}
 	mp = append(mp, raw...)
 	attrs = appendAttr(bytes.Clone(attrs), byte(code), 0x80, mp)
@@ -430,7 +433,7 @@ func feedNativeSent(t *testing.T, r *RIBManager, peer netip.Addr, peerOwner uint
 	}
 	r.handleSentStructured(&rpc.StructuredEvent{
 		PeerOwner: peerOwner, PeerAddress: peer.String(), SourcePeerStr: "192.0.2.10",
-		RawMessage: &bgptypes.RawMessage{WireUpdate: wu, AttrsWire: wireAttrs},
+		RawMessage: &bgptypes.RawMessage{WireUpdate: wu, AttrsWire: wireAttrs, PrePolicy: prePolicy},
 	})
 	return attrs
 }

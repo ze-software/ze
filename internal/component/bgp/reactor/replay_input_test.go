@@ -3,6 +3,7 @@ package reactor
 
 import (
 	"bytes"
+	"errors"
 	"net/netip"
 	"testing"
 
@@ -266,4 +267,175 @@ func TestAnnounceReplayRestatesInputNextHop(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestAnnounceReplayRestatesRawMPNextHop proves the announce rail restates the
+// exact recorded MP_REACH_NLRI next-hop octets on a replay, rather than
+// reconstructing MP_REACH_NLRI from the command's single displayed address.
+//
+// VALIDATES: AC-4 -- 16-octet global IPv6, 32-octet global plus link-local
+// IPv6, 24-octet VPN next hop with its route distinguisher, valid zero-length
+// FlowSpec next hop, and RFC 8950 IPv4 unicast with an IPv6 MP next hop are
+// emitted byte-for-byte in MP_REACH_NLRI; a malformed or mismatched MP
+// next-hop field is refused rather than falling back to facts.nextHop.
+// PREVENTS: a refresh losing the link-local address or VPN RD, emitting a
+// post-policy next hop from the command, or misencoding a FlowSpec zero-length
+// or RFC 8950 IPv4-over-IPv6 next hop.
+func TestAnnounceReplayRestatesRawMPNextHop(t *testing.T) {
+	global := netip.MustParseAddr("2001:db8::1").AsSlice()
+	linkLocal := netip.MustParseAddr("fe80::1").AsSlice()
+	vpnRD := []byte{0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00}
+	mpField := func(fam family.Family, parts ...[]byte) []byte {
+		field := []byte{byte(fam.AFI >> 8), byte(fam.AFI), byte(fam.SAFI), 0}
+		for _, p := range parts {
+			field = append(field, p...)
+		}
+		field[3] = byte(len(field) - 4)
+		return field
+	}
+	ipv6NLRI := []byte{48, 0x20, 0x01, 0x0d, 0xb8, 0x00, 0x01}
+	vpnIPv6 := family.Family{AFI: family.AFIIPv6, SAFI: family.SAFIVPN}
+	vpnNLRI := []byte{136, 0x00, 0x01, 0x01, 0x00, 0x00, 0xfd, 0xe8, 0x00, 0x00, 0x00, 0x01, 0x20, 0x01, 0x0d, 0xb8, 0x00, 0x01}
+	flowSpec := family.Family{AFI: family.AFIIPv4, SAFI: family.SAFIFlowSpec}
+	flowNLRI := []byte{0x05, 0x01, 0x18, 0x0a, 0x00, 0x01}
+	nonMPAttrs := []byte{
+		0x40, 0x01, 0x01, 0x00,
+		0x40, 0x02, 0x0a, 0x02, 0x02, 0x00, 0x00, 0xfd, 0xe8, 0x00, 0x00, 0xfd, 0xe9,
+	}
+
+	cases := []struct {
+		name      string
+		fam       family.Family
+		nlriRaw   []byte
+		inputAttr []byte
+		mpNextHop []byte
+		factsHop  netip.Addr
+		dropAttr3 bool
+	}{
+		{
+			name:      "16-octet global IPv6",
+			fam:       family.IPv6Unicast,
+			nlriRaw:   ipv6NLRI,
+			inputAttr: nonMPAttrs,
+			mpNextHop: mpField(family.IPv6Unicast, global),
+			factsHop:  netip.MustParseAddr("2001:db8::ff"),
+		},
+		{
+			name:      "32-octet global and link-local IPv6",
+			fam:       family.IPv6Unicast,
+			nlriRaw:   ipv6NLRI,
+			inputAttr: nonMPAttrs,
+			mpNextHop: mpField(family.IPv6Unicast, global, linkLocal),
+			factsHop:  netip.MustParseAddr("2001:db8::ff"),
+		},
+		{
+			name:      "24-octet IPv6 VPN with RD",
+			fam:       vpnIPv6,
+			nlriRaw:   vpnNLRI,
+			inputAttr: nonMPAttrs,
+			mpNextHop: mpField(vpnIPv6, vpnRD, global),
+			factsHop:  netip.Addr{},
+		},
+		{
+			name:      "zero-length FlowSpec MP next hop",
+			fam:       flowSpec,
+			nlriRaw:   flowNLRI,
+			inputAttr: nonMPAttrs,
+			mpNextHop: mpField(flowSpec),
+			factsHop:  netip.Addr{},
+		},
+		{
+			name:      "RFC 8950 IPv4 unicast with IPv6 MP next hop drops attr 3",
+			fam:       family.IPv4Unicast,
+			nlriRaw:   tenSlash24NLRI,
+			inputAttr: replayInputAttrs,
+			mpNextHop: mpField(family.IPv4Unicast, global, linkLocal),
+			factsHop:  netip.MustParseAddr("10.0.0.1"),
+			dropAttr3: true,
+		},
+	}
+
+	a := &reactorAPIAdapter{r: &Reactor{}}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			route, err := nlri.NewWireNLRI(tc.fam, tc.nlriRaw, false)
+			if err != nil {
+				t.Fatal(err)
+			}
+			batch := bgptypes.NLRIBatch{
+				Family:           tc.fam,
+				NLRIs:            []nlri.NLRI{route},
+				Wire:             attribute.NewAttributesWire(replaySentAttrs, bgpctx.APIContextID),
+				Replay:           true,
+				SentOwnerMessage: 7,
+				PrePolicy: wireu.PrePolicyInput{
+					Rail:               wireu.PrePolicyRailAnnounce,
+					ASN4:               true,
+					AttributesDistinct: true,
+					Attributes:         tc.inputAttr,
+					MPNextHop:          tc.mpNextHop,
+				},
+			}
+			facts := announceFacts{nextHop: tc.factsHop, prepend: localASPrepend{primary: 65000}, asn4: true}
+			update, err := a.buildBatchAnnounceUpdate(make([]byte, 4096), make([]byte, 4096), batch, facts)
+			if err != nil {
+				t.Fatalf("buildBatchAnnounceUpdate: %v", err)
+			}
+			if len(update.NLRI) != 0 {
+				t.Fatalf("inline NLRI present on MP replay: % x", update.NLRI)
+			}
+			_, _, mpVal, found := attribute.AttrFind(update.PathAttributes, attribute.AttrMPReachNLRI)
+			if !found {
+				t.Fatalf("built UPDATE carries no MP_REACH_NLRI: % x", update.PathAttributes)
+			}
+			wantMP := append(bytes.Clone(tc.mpNextHop), 0)
+			wantMP = append(wantMP, tc.nlriRaw...)
+			if !bytes.Equal(mpVal, wantMP) {
+				t.Fatalf("MP_REACH_NLRI value % x, want % x", mpVal, wantMP)
+			}
+			if tc.dropAttr3 {
+				if _, _, _, hasNH := attribute.AttrFind(update.PathAttributes, attribute.AttrNextHop); hasNH {
+					t.Fatalf("RFC 8950 MP replay kept legacy NEXT_HOP: % x", update.PathAttributes)
+				}
+			}
+		})
+	}
+
+	t.Run("malformed or mismatched MP next hop is refused", func(t *testing.T) {
+		route, err := nlri.NewWireNLRI(family.IPv6Unicast, ipv6NLRI, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		badFields := []struct {
+			name  string
+			field []byte
+		}{
+			{"shorter than header", []byte{0x00, 0x02, 0x01}},
+			{"wrong family", mpField(family.IPv4Unicast, global)},
+			{"length mismatch", append(mpField(family.IPv6Unicast, global), 0xff)},
+		}
+		for _, tc := range badFields {
+			t.Run(tc.name, func(t *testing.T) {
+				batch := bgptypes.NLRIBatch{
+					Family:           family.IPv6Unicast,
+					NLRIs:            []nlri.NLRI{route},
+					Wire:             attribute.NewAttributesWire(replaySentAttrs, bgpctx.APIContextID),
+					Replay:           true,
+					SentOwnerMessage: 7,
+					PrePolicy: wireu.PrePolicyInput{
+						Rail:               wireu.PrePolicyRailAnnounce,
+						ASN4:               true,
+						AttributesDistinct: true,
+						Attributes:         nonMPAttrs,
+						MPNextHop:          tc.field,
+					},
+				}
+				facts := announceFacts{nextHop: netip.MustParseAddr("2001:db8::ff"), prepend: localASPrepend{primary: 65000}, asn4: true}
+				_, buildErr := a.buildBatchAnnounceUpdate(make([]byte, 4096), make([]byte, 4096), batch, facts)
+				if !errors.Is(buildErr, errReplayInputNextHop) {
+					t.Fatalf("error = %v, want %v", buildErr, errReplayInputNextHop)
+				}
+			})
+		}
+	})
 }

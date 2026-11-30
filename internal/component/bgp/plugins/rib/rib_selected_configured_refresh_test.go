@@ -48,7 +48,8 @@ func TestSelectedRefreshJoinsOnlyCurrentConfiguredOutput(t *testing.T) {
 				r.handleSentStructured(&rpc.StructuredEvent{PeerAddress: peer.String(), PeerOwner: peerOwner,
 					DestinationSession: sentSession, MessageID: message, Meta: meta,
 					RawMessage: &bgptypes.RawMessage{WireUpdate: wire, AttrsWire: attrs,
-						SourceLocal: local, SourcePolicyEpoch: 99}})
+						SourceLocal: local, SourcePolicyEpoch: 99,
+						PrePolicy: wireu.PrePolicyInput{Rail: wireu.PrePolicyRailAnnounce, ASN4: true}}})
 			}
 			record(100, owner, session, receipt, true, true)
 			record(101, owner, session-1, receipt+1, true, true)

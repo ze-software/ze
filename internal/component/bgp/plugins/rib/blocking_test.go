@@ -95,7 +95,7 @@ func TestRIBPluginSentEventsSurviveReplay(t *testing.T) {
 
 	// Step 1: Send a "sent" event to populate ribOut with a route.
 	// This is a "type":"sent" event — the rib plugin stores it in ribOut.
-	sentEvent := `{"type":"sent","peer-owner":1,"msg-id":1,"peer":{"address":"10.0.0.1","remote":{"address":"10.0.0.1","as":65001}},"route-meta":{"source-local":true},"origin":"igp","ipv4/unicast":[{"next-hop":"1.1.1.1","action":"add","nlri":["10.0.0.0/24"]}]}`
+	sentEvent := `{"type":"sent","peer-owner":1,"msg-id":1,"peer":{"address":"10.0.0.1","remote":{"address":"10.0.0.1","as":65001}},"route-meta":{"source-local":true},"origin":"igp","raw":{"pre-policy-rail":"announce","pre-policy-asn4":true},"ipv4/unicast":[{"next-hop":"1.1.1.1","action":"add","nlri":["10.0.0.0/24"]}]}`
 	deliverEventSync(t, ctx, mux, sentEvent)
 
 	firstUpdateRoute := make(chan struct{})
@@ -123,6 +123,13 @@ func TestRIBPluginSentEventsSurviveReplay(t *testing.T) {
 				if err := json.Unmarshal(req.Params, &input); err != nil {
 					t.Errorf("decode update-route: %v", err)
 					return
+				}
+				if input.PeerMarker != "" {
+					if err := mux.SendResult(ctx, req.ID, &rpc.UpdateRouteOutput{}); err != nil {
+						t.Errorf("answer update-route marker: %v", err)
+						return
+					}
+					continue
 				}
 				commandsMu.Lock()
 				commands = append(commands, input.Command)
@@ -169,7 +176,7 @@ func TestRIBPluginSentEventsSurviveReplay(t *testing.T) {
 	})
 
 	stateUpEvent := `{"type":"state","peer-owner":1,"destination-session":"1","peer":{"address":"10.0.0.1","remote":{"address":"10.0.0.1","as":65001}},"state":"up","initial-replay":"1"}`
-	probeEvent := `{"type":"sent","peer-owner":1,"msg-id":2,"peer":{"address":"10.0.0.1","remote":{"address":"10.0.0.1","as":65001}},"route-meta":{"source-local":true},"origin":"igp","ipv4/unicast":[{"next-hop":"2.2.2.2","action":"add","nlri":["10.0.1.0/24"]}]}`
+	probeEvent := `{"type":"sent","peer-owner":1,"msg-id":2,"peer":{"address":"10.0.0.1","remote":{"address":"10.0.0.1","as":65001}},"route-meta":{"source-local":true},"origin":"igp","raw":{"pre-policy-rail":"announce","pre-policy-asn4":true},"ipv4/unicast":[{"next-hop":"2.2.2.2","action":"add","nlri":["10.0.1.0/24"]}]}`
 	stateUpDone := make(chan error, 1)
 	go func() {
 		stateUpDone <- deliverEvent(mux, stateUpEvent)

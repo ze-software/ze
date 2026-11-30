@@ -50,18 +50,13 @@ func (e ribOutEntry) replayInputKey() replayInputKey {
 
 // replayInput answers the entry's export input with its bytes materialized
 // (AttributesDistinct true, Attributes non-nil), and its policy metadata, for
-// the replay request that hands both to the engine. readable is false only
-// for a recorded input whose pooled bytes cannot be read: the caller MUST NOT
-// replay that route, because its sent view is not its input.
-//
-// An entry that recorded no input answers the zero input and true. Its replay
-// carries no pre-policy member and the engine builds it from the sent view,
-// as it did before the input existed: nothing regresses for a route sent
-// before its writer recorded an input. Refusing that replay is a later step of
-// plan/release/fixes/spec-bgp-refresh-reapplies-export-policy.md.
+// the replay request that hands both to the engine. readable is false for an
+// unrecorded entry or for a recorded input whose pooled bytes cannot be read:
+// the caller MUST NOT replay that route, because its sent view is not its
+// export input.
 func (e ribOutEntry) replayInput() (input wireu.PrePolicyInput, meta map[string]any, readable bool) {
 	if e.InputKind == ribOutInputUnrecorded {
-		return wireu.PrePolicyInput{}, nil, true
+		return wireu.PrePolicyInput{}, nil, false
 	}
 	attributes, ok := e.prePolicyAttributes()
 	if !ok {
@@ -75,9 +70,11 @@ func (e ribOutEntry) replayInput() (input wireu.PrePolicyInput, meta map[string]
 }
 
 // stampReplayInput sets the entry's export input on route, which the caller is
-// about to replay. It answers false, having logged, when the input was
-// recorded and cannot be read: the caller MUST leave that route out of the
-// replay rather than send its sent view through export policy a second time.
+// about to replay. It answers false, having logged under
+// codeDoctorBGPSelectedOutput, when no export input was recorded
+// (ribOutInputUnrecorded) or when a recorded input cannot be read back from
+// the attribute pool: the caller MUST leave that route out of the replay
+// rather than send its sent view through export policy a second time.
 //
 // An input the forward rail recorded restates a received route, so the entry
 // MUST also name the received revision it holds (replaySource). An entry that
@@ -85,6 +82,12 @@ func (e ribOutEntry) replayInput() (input wireu.PrePolicyInput, meta map[string]
 // under the source session it can verify, and a replay with no source would
 // have to pass the originate gate, which never judged this route.
 func (e ribOutEntry) stampReplayInput(route *Route) bool {
+	if e.InputKind == ribOutInputUnrecorded {
+		logger().Warn("route left out of the replay: its sent record has no recorded export input, and replaying the sent attributes would apply export policy to them a second time",
+			"family", route.Family.String(), "prefix", route.Prefix, "sent-message", route.MsgID,
+			"code", codeDoctorBGPSelectedOutput, "fix", "ze show bgp rib status")
+		return false
+	}
 	input, meta, readable := e.replayInput()
 	if !readable {
 		logger().Warn("route left out of the replay: its recorded export input cannot be read back from the attribute pool, and replaying the sent attributes would apply export policy to them a second time",

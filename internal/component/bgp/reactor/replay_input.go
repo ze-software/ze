@@ -66,9 +66,9 @@ func replayInputWire(batch *bgptypes.NLRIBatch) *attribute.AttributesWire {
 // before export policy; the command's own next hop is the sent one, after it.
 //
 // Every other batch keeps the next hop its command named: a batch that does
-// not replay its input, a family whose next hop travels in MP_REACH_NLRI (the
-// recorded MP next-hop field is restated by a later step of the spec named on
-// replaysExportInput), and an input with no four-octet NEXT_HOP to read.
+// not replay its input, a family whose next hop travels in MP_REACH_NLRI
+// (restated verbatim by replayInputMPNextHop), and an input with no four-octet
+// NEXT_HOP to read.
 func replayInputNextHop(batch *bgptypes.NLRIBatch) bgptypes.RouteNextHop {
 	if !replaysExportInput(batch) {
 		return batch.NextHop
@@ -88,4 +88,83 @@ func replayInputNextHop(batch *bgptypes.NLRIBatch) bgptypes.RouteNextHop {
 		return batch.NextHop
 	}
 	return bgptypes.NewNextHopExplicit(netip.AddrFrom4([4]byte(value)))
+}
+
+// replayInputMPNextHop answers the recorded MP_REACH_NLRI next-hop field
+// (AFI(2) + SAFI(1) + NH_Len(1) + NextHop(N)) when the announce rail builds
+// batch over its export input and the input carried an MP section.
+//
+// present is false when the batch does not replay its export input or recorded
+// no MP next-hop field (a legacy IPv4 unicast section). A non-empty field that
+// is truncated, whose length octet disagrees with its size, or whose AFI/SAFI
+// disagrees with batch.Family is refused with errReplayInputNextHop rather than
+// falling back to the command's single displayed address.
+func replayInputMPNextHop(batch *bgptypes.NLRIBatch) (field []byte, present bool, err error) {
+	if !replaysExportInput(batch) {
+		return nil, false, nil
+	}
+	field = batch.PrePolicy.MPNextHop
+	if len(field) == 0 {
+		return nil, false, nil
+	}
+	if len(field) < 4 {
+		return nil, false, errReplayInputNextHop
+	}
+	if field[0] != byte(batch.Family.AFI>>8) {
+		return nil, false, errReplayInputNextHop
+	}
+	if field[1] != byte(batch.Family.AFI) {
+		return nil, false, errReplayInputNextHop
+	}
+	if field[2] != byte(batch.Family.SAFI) {
+		return nil, false, errReplayInputNextHop
+	}
+	if int(field[3]) != len(field)-4 {
+		return nil, false, errReplayInputNextHop
+	}
+	return field, true, nil
+}
+
+// rawMPReachNLRI writes an MP_REACH_NLRI attribute value from a validated
+// recorded pre-policy MP next-hop field followed by the reserved zero octet
+// and the batch's NLRI bytes. It restates exact raw next-hop octets (16-octet
+// global IPv6, 32-octet global plus link-local IPv6, VPN next hops with route
+// distinguisher, and valid zero-length FlowSpec next hops) without lossy
+// address reconstruction.
+//
+// RFC 4760 Section 3 wire format:
+//
+//	+---------------------------------------------------------+
+//	| Address Family Identifier (2 octets)     [off+0..off+1] |
+//	+---------------------------------------------------------+
+//	| Subsequent Address Family Identifier (1) [off+2]        |
+//	+---------------------------------------------------------+
+//	| Length of Next Hop Network Address (1)   [off+3]        |
+//	+---------------------------------------------------------+
+//	| Network Address of Next Hop (NH_Len)     [off+4..+N]    |
+//	+---------------------------------------------------------+
+//	| Reserved (1 octet, MUST be set to 0)     [off+4+N]      |
+//	+---------------------------------------------------------+
+//	| Network Layer Reachability Info (var)    [off+5+N..]    |
+//	+---------------------------------------------------------+
+type rawMPReachNLRI struct {
+	field []byte
+	nlri  []byte
+}
+
+func (r rawMPReachNLRI) Code() attribute.AttributeCode   { return attribute.AttrMPReachNLRI }
+func (r rawMPReachNLRI) Flags() attribute.AttributeFlags { return attribute.FlagOptional }
+func (r rawMPReachNLRI) Len() int                        { return len(r.field) + 1 + len(r.nlri) }
+
+func (r rawMPReachNLRI) WriteTo(buf []byte, off int) int {
+	pos := off + copy(buf[off:], r.field)
+	// RFC 4760 Section 3: "Reserved: A 1-octet field that MUST be set to 0"
+	buf[pos] = 0
+	pos++
+	pos += copy(buf[pos:], r.nlri)
+	return pos - off
+}
+
+func (r rawMPReachNLRI) WriteToWithContext(buf []byte, off int, _, _ *bgpctx.EncodingContext) int {
+	return r.WriteTo(buf, off)
 }

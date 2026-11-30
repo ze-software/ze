@@ -41,7 +41,7 @@ func TestLegacyRefreshPreservesSentRoutesAndMarkers(t *testing.T) {
 			r.handleSentStructured(&rpc.StructuredEvent{
 				PeerAddress: peer.String(), PeerOwner: owner, MessageID: 3251,
 				Meta:       map[string]any{"config-static": true},
-				RawMessage: &bgptypes.RawMessage{WireUpdate: wire, AttrsWire: attributes},
+				RawMessage: &bgptypes.RawMessage{WireUpdate: wire, AttrsWire: attributes, PrePolicy: wireu.PrePolicyInput{Rail: wireu.PrePolicyRailAnnounce, ASN4: true}},
 			})
 			require.Len(t, r.collectRibOutRoutes(owner, family.IPv4Unicast), 1,
 				"the actual SENT producer must retain the useful original route")
@@ -121,7 +121,7 @@ func TestStaleRefreshCannotReplaySentToOrdinaryReplacement(t *testing.T) {
 			attributes, err := wire.Attrs()
 			require.NoError(t, err)
 			r.handleSentStructured(&rpc.StructuredEvent{PeerAddress: peer.String(), PeerOwner: owner, MessageID: 3252,
-				Meta: map[string]any{"config-static": true}, RawMessage: &bgptypes.RawMessage{WireUpdate: wire, AttrsWire: attributes}})
+				Meta: map[string]any{"config-static": true}, RawMessage: &bgptypes.RawMessage{WireUpdate: wire, AttrsWire: attributes, PrePolicy: wireu.PrePolicyInput{Rail: wireu.PrePolicyRailAnnounce, ASN4: true}}})
 			require.Len(t, r.collectRibOutRoutes(owner, family.IPv4Unicast), 1)
 			var legacy []string
 			r.dispatchHook = func(command string) { legacy = append(legacy, command) }

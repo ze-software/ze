@@ -1937,11 +1937,15 @@ message, based on its outbound route filtering policy." The replay request
 carries the export input the first send recorded beside the sent view
 (`pre-policy-*` metadata, `docs/architecture/api/process-protocol.md`), and
 when that input names the `announce` rail and the batch has no stale level the
-rail builds the UPDATE over the input, read in its recorded AS_PATH width and
-with the input's own NEXT_HOP for a legacy IPv4 unicast section. The chain then
-judges the original once: a prepend member yields the path of the first send
-rather than one more copy per refresh, and a changed policy is applied to the
-original, not to the previous policy's output.
+rail builds the UPDATE over the input, read in its recorded AS_PATH width, with
+the input's own NEXT_HOP for a legacy IPv4 unicast section or its exact
+recorded raw `MP_REACH_NLRI` next-hop octets (16-octet IPv6, 32-octet global
+plus link-local IPv6, VPN next hop with RD, valid zero-length FlowSpec, or
+RFC 8950 IPv4 unicast over IPv6), refusing a malformed or mismatched MP
+next-hop field rather than falling back to the command's single displayed IP.
+The chain then judges the original once: a prepend member yields the path of
+the first send rather than one more copy per refresh, and a changed policy is
+applied to the original, not to the previous policy's output.
 
 A replay whose input names the `forward` rail restates a received route. The
 originate gate never judged that route: its outbound policy is the forwarding
@@ -1966,10 +1970,10 @@ at peer-up, and a batch at a stale level, which the rail below owns.
 <!-- source: internal/component/bgp/reactor/replay_forward.go -- replaysForwardInput, replayForwardInput -->
 <!-- source: internal/component/bgp/reactor/reactor_api_relay.go -- relayRoutesToPeers -->
 <!-- test: internal/component/bgp/reactor/replay_forward_test.go TestRefreshForwardedRouteKeepsRailOrder, TestRefreshReceivedAttributeProvenance, TestRefreshForwardWithoutProvenanceWritesNothing -->
-<!-- source: internal/component/bgp/reactor/replay_input.go -- replaysExportInput, replayInputWire, replayInputNextHop -->
+<!-- source: internal/component/bgp/reactor/replay_input.go -- replaysExportInput, replayInputWire, replayInputNextHop, replayInputMPNextHop, rawMPReachNLRI -->
 <!-- source: internal/component/bgp/reactor/reactor_api_batch.go -- announceNLRIBatch, buildBatchAnnounceUpdate -->
 <!-- test: internal/component/bgp/reactor/refresh_prepend_double_test.go TestOrdinaryRefreshDoesNotDoublePrepend -->
-<!-- test: internal/component/bgp/reactor/replay_input_test.go TestAnnounceReplayBuildsFromExportInput, TestAnnounceReplayReadsInputAtItsRecordedWidth, TestAnnounceReplayRestatesInputNextHop -->
+<!-- test: internal/component/bgp/reactor/replay_input_test.go TestAnnounceReplayBuildsFromExportInput, TestAnnounceReplayReadsInputAtItsRecordedWidth, TestAnnounceReplayRestatesInputNextHop, TestAnnounceReplayRestatesRawMPNextHop -->
 
 Stale readvertisement runs only the destination's `readvertise` members, then
 uses the existing prefiltered writer for the resulting announce or withdrawal.

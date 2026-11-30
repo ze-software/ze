@@ -116,10 +116,10 @@ carried registered policy metadata. The block is always present: the distinct
 bytes, the sent block's non-MP attributes for an equal input, the empty string
 for an empty one. The command itself still restates the sent view, which the
 stale rail's opted-member-only run reads. A route whose sent event recorded no
-input carries none of these members and replays from its sent view, as it did
-before the input existed. A route whose recorded input cannot be read back
-from the attribute pool is left out of the replay and logged, and it keeps a
-configured refresh open.
+input (`Unrecorded`), or whose recorded input cannot be read back from the
+attribute pool, is left out of the replay and logged under
+`doctor-bgp-selected-output`, and it keeps a configured refresh open: replaying
+the sent view would apply export policy a second time.
 
 A route whose input the `forward` rail recorded is a received route, so its
 request also names the received revision the entry holds: `source-peer`,
@@ -139,7 +139,8 @@ forwarding transformation of its source, fenced on the held sent receipt
 (`docs/architecture/core-design.md`, "Policy Filter Chain").
 <!-- source: internal/component/bgp/plugins/rib/rib_replay_input.go -- replayRequestMeta, ribOutEntry.replayInput, ribOutEntry.replayInputKey, ribOutEntry.replaySource, ribOutEntry.stampReplayInput -->
 <!-- source: internal/component/bgp/plugins/cmd/update/replay_input.go -- prePolicyFromMeta, replaySourceFromMeta -->
-<!-- test: internal/component/bgp/plugins/rib/rib_replay_input_test.go TestReplayRequestCarriesExportInput, TestReplayGroupsSplitOnExportInput -->
+<!-- test: internal/component/bgp/plugins/rib/rib_replay_input_test.go TestReplayRequestCarriesExportInput, TestReplayGroupsSplitOnExportInput, TestReplayRefusesUnrecordedInput -->
+<!-- test: internal/component/bgp/plugins/rib/rib_refresh_mp_nexthop_test.go TestRefreshOriginalMPNextHop, TestRefreshOriginalMPNextHopReplay -->
 <!-- test: internal/component/bgp/plugins/rib/rib_replay_source_test.go TestForwardReplayNamesReceivedSource, TestForwardReplayWithoutSourceIsWithheld -->
 
 Replay resolves

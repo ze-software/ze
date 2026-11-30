@@ -85,11 +85,11 @@ func (r *RIBManager) replayConfiguredSent(ctx context.Context, input rpc.SelectR
 		if !live {
 			return errors.New("configured refresh's captured destination has ended")
 		}
-		// A recorded input that cannot be read keeps the refresh open, as a
+		// An unrecorded or unreadable export input keeps the refresh open, as a
 		// route with no complete SENT receipt does: its sent view is not what
 		// export policy is owed.
 		if !inputReadable {
-			return fmt.Errorf("configured refresh route %s has a recorded export input that cannot be read", route.Prefix)
+			return fmt.Errorf("configured refresh route %s has no readable export input", route.Prefix)
 		}
 		if route != nil {
 			if err := sendConfiguredRefreshRoute(ctx, input, route, send); err != nil {

@@ -122,7 +122,7 @@ func TestLocalResendCarriesConfigRoutes(t *testing.T) {
 	r.handleSentStructured(&rpc.StructuredEvent{
 		PeerAddress: peer.String(), PeerOwner: 1, DestinationSession: 11,
 		Meta:       map[string]any{"config-static": true},
-		RawMessage: &bgptypes.RawMessage{WireUpdate: wu, AttrsWire: attrs},
+		RawMessage: &bgptypes.RawMessage{WireUpdate: wu, AttrsWire: attrs, PrePolicy: wireu.PrePolicyInput{Rail: wireu.PrePolicyRailAnnounce, ASN4: true}},
 	})
 	sequence := &[]string{}
 	r.dispatchHook = func(cmd string) { *sequence = append(*sequence, "marker "+cmd) }
@@ -153,7 +153,7 @@ func TestLocalResendAfterAWithdrawalSendsNothing(t *testing.T) {
 	r.handleSentStructured(&rpc.StructuredEvent{
 		PeerAddress: peer.String(), PeerOwner: 1, DestinationSession: 11,
 		Meta:       map[string]any{"config-static": true},
-		RawMessage: &bgptypes.RawMessage{WireUpdate: wu, AttrsWire: attrs},
+		RawMessage: &bgptypes.RawMessage{WireUpdate: wu, AttrsWire: attrs, PrePolicy: wireu.PrePolicyInput{Rail: wireu.PrePolicyRailAnnounce, ASN4: true}},
 	})
 	require.Len(t, r.collectGroupedRibOutRoutes(1), 1, "the fixture holds the configured route")
 

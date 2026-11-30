@@ -669,11 +669,11 @@ under `doctor-bgp-selected-output`, with the peer reset as its fix: the sent
 event's pre-policy members do not decode (`Event.PrePolicyErr`, logged by
 `handleSent`), or the attribute pool cannot intern the block. A policy
 metadata value whose kind is not the one its key registers is dropped from the
-input and logged the same way. A recorded input the pool can no longer read
-back leaves its route out of the replay, under the same code. An input the
-engine cannot record (the sent UPDATE or the forwarded received UPDATE does
-not parse), and a recorded two-octet input a replay cannot widen, are logged
-and raised on the report bus by the reactor under
+input and logged the same way. An `Unrecorded` input, or a recorded input the
+pool can no longer read back, leaves its route out of the replay, under the
+same code. An input the engine cannot record (the sent UPDATE or the forwarded
+received UPDATE does not parse), and a recorded two-octet input a replay cannot
+widen, are logged and raised on the report bus by the reactor under
 `doctor-bgp-export-input-unusable`.
 <!-- source: internal/component/bgp/plugins/rib/rib_sent_input.go -- newSentInput, policyMetadataSnapshot -->
 <!-- source: internal/component/bgp/plugins/rib/rib.go -- RIBManager.handleSent -->

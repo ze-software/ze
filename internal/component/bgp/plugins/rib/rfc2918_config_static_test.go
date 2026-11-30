@@ -35,7 +35,7 @@ func TestRFC2918ConfigStaticRetainedForRefresh(t *testing.T) {
 	sent := rpc.StructuredEvent{
 		PeerAddress: peer.String(), PeerOwner: 1, DestinationSession: 11,
 		Meta:       map[string]any{"config-static": true},
-		RawMessage: &bgptypes.RawMessage{WireUpdate: wu, AttrsWire: attrs},
+		RawMessage: &bgptypes.RawMessage{WireUpdate: wu, AttrsWire: attrs, PrePolicy: wireu.PrePolicyInput{Rail: wireu.PrePolicyRailAnnounce, ASN4: true}},
 	}
 	r.handleSentStructured(&sent)
 	var commands []string

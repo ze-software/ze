@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/ze-software/ze/internal/component/bgp/plugins/rib/pool"
+	"github.com/ze-software/ze/internal/component/bgp/wireu"
 	"github.com/ze-software/ze/internal/core/bgp/attribute"
 	"github.com/ze-software/ze/internal/core/family"
 )
@@ -43,6 +44,9 @@ func testRibOutEntry(route *Route) ribOutEntry {
 		SourcePeer: route.SourcePeer,
 		AddPath:    route.AddPath,
 		NextHop:    route.NextHop,
+		InputKind:  ribOutInputSharesSent,
+		InputRail:  wireu.PrePolicyRailAnnounce,
+		InputASN4:  true,
 	}
 }
 

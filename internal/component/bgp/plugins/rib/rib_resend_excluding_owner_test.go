@@ -9,7 +9,9 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
+
 	"github.com/ze-software/ze/internal/component/bgp/plugins/rib/pool"
+	"github.com/ze-software/ze/internal/component/bgp/wireu"
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
@@ -34,7 +36,8 @@ func ownerExcludedResendFixture(t *testing.T) *RIBManager {
 		r.peerUp[item.owner] = true
 		r.peerMeta[item.owner] = &peerMetadata{Address: netip.MustParseAddr(item.address), refreshOwner: item.owner, refreshSession: item.session}
 		r.ribOut[item.owner] = map[family.Family]map[ribOutKey]ribOutEntry{family.IPv4Unicast: {
-			{Prefix: netip.MustParsePrefix(item.prefix)}: {MsgID: item.owner + 1000, AttrHandle: handle, LocalOrigin: true},
+			{Prefix: netip.MustParsePrefix(item.prefix)}: {MsgID: item.owner + 1000, AttrHandle: handle, LocalOrigin: true,
+				InputKind: ribOutInputSharesSent, InputRail: wireu.PrePolicyRailAnnounce, InputASN4: true},
 		}}
 		t.Cleanup(func() {
 			for _, entries := range r.ribOut[item.owner] {

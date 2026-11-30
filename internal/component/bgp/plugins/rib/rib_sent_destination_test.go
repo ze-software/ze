@@ -182,7 +182,8 @@ func destinationRetirementSent(t *testing.T, r *RIBManager, jsonRail bool, desti
 			FamilyOps:         map[family.Family][]FamilyOperation{family.IPv4Unicast: {{Action: routeaction.Add, NextHop: "10.0.0.1"}}},
 			SourcePolicyEpoch: 5, RouteMeta: map[string]any{"source-peer": sourceAddress,
 				"source-message-id": float64(sourceMessage), bgptypes.SourceOwnerMeta: strconv.FormatUint(sourceOwner, 10),
-				bgptypes.SourceLocalMeta: source == nil}}
+				bgptypes.SourceLocalMeta: source == nil},
+			PrePolicy: wireu.PrePolicyInput{Rail: wireu.PrePolicyRailAnnounce, ASN4: true}}
 		r.handleSent(event)
 	} else {
 		encoding, err := bgpctx.Registry.Register(bgpctx.EncodingContextForASN4(true))
@@ -195,7 +196,8 @@ func destinationRetirementSent(t *testing.T, r *RIBManager, jsonRail bool, desti
 		r.handleSentStructured(&rpc.StructuredEvent{PeerOwner: destination.owner, PeerAddress: sourceIdentityAddress,
 			MessageID: message, SourcePeerStr: sourceAddress,
 			RawMessage: &bgptypes.RawMessage{Type: msgtype.TypeUPDATE, MessageID: message, WireUpdate: update, AttrsWire: attributes,
-				SourceMessageID: sourceMessage, SourcePolicyEpoch: 5, SourceOwner: sourceOwner, SourceLocal: source == nil}})
+				SourceMessageID: sourceMessage, SourcePolicyEpoch: 5, SourceOwner: sourceOwner, SourceLocal: source == nil,
+				PrePolicy: wireu.PrePolicyInput{Rail: wireu.PrePolicyRailAnnounce, ASN4: true}}})
 	}
 	r.peerMu.RLock()
 	entry, found := r.ribOut[destination.owner][family.IPv4Unicast][ribOutKey{Prefix: netip.MustParsePrefix("10.77.1.0/24")}]

@@ -1,8 +1,12 @@
 package rib
 
 import (
+	"bytes"
 	"context"
 	"encoding/hex"
+	"log/slog"
+	"net/netip"
+	"strings"
 	"testing"
 
 	bgptypes "github.com/ze-software/ze/internal/component/bgp/types"
@@ -73,7 +77,7 @@ func requireReplayInput(t *testing.T, meta map[string]any, want *wireu.PrePolicy
 // refresh, the configured refresh and the peer-up replay each hand the engine
 // the recorded rail, width (false kept) and the input block itself: the
 // distinct block, the sent block for an equal input, the empty string for an
-// empty one. A route with no recorded input carries no member.
+// empty one. A route with no recorded input is refused by every collector.
 // PREVENTS: a producer restating a held route with the sent view alone, which
 // export policy then judges a second time.
 func TestReplayRequestCarriesExportInput(t *testing.T) {
@@ -102,6 +106,12 @@ func TestReplayRequestCarriesExportInput(t *testing.T) {
 				groups := r.collectGroupedRibOutRoutes(1)
 				routes := r.collectRibOutRoutes(1, family.IPv4Unicast)
 				r.peerMu.RUnlock()
+				if tc.want == nil {
+					if len(groups) != 0 || len(routes) != 0 {
+						t.Fatalf("unrecorded input collected %d groups and %d routes, want 0", len(groups), len(routes))
+					}
+					return
+				}
 				if len(groups) != 1 || len(groups[0].Prefixes) != 2 || len(routes) != 2 {
 					t.Fatalf("collected %d groups and %d routes, want one group of two and two routes", len(groups), len(routes))
 				}
@@ -182,5 +192,92 @@ func TestReplayGroupsSplitOnExportInput(t *testing.T) {
 	}
 	if widths[true] != 1 || widths[false] != 1 {
 		t.Fatalf("groups carry widths %v, want one of each", widths)
+	}
+}
+
+// TestReplayRefusesUnrecordedInput proves every RIB replay collector leaves
+// an unrecorded entry out, logs a coded WARN with its doctor code and fix,
+// keeps a configured refresh open, and still replays recorded sibling routes.
+//
+// VALIDATES: AC-3, R-4 -- an unrecorded Adj-RIB-Out entry is refused by
+// collectGroupedRibOutRoutes, collectPeerUpReplay, collectRibOutRoutes and
+// replayConfiguredSent rather than falling back to the sent view.
+// PREVENTS: a refresh or resend applying export policy to post-policy bytes a
+// second time when no export input was recorded.
+func TestReplayRefusesUnrecordedInput(t *testing.T) {
+	prev := logger()
+	var logs bytes.Buffer
+	SetLogger(slog.New(slog.NewTextHandler(&logs, nil)))
+	t.Cleanup(func() { SetLogger(prev) })
+
+	r := newMPHopRIB(t)
+	sendPrePolicy(t, r, true, 10, wireu.PrePolicyInput{})
+
+	r.peerMu.Lock()
+	// Mark one of the two entries as recorded, leaving the other unrecorded,
+	// so we prove refusal is per-entry and does not drop recorded siblings.
+	var recordedKey ribOutKey
+	for key, entry := range r.ribOut[1][family.IPv4Unicast] {
+		entry.InputKind = ribOutInputSharesSent
+		entry.InputRail = wireu.PrePolicyRailAnnounce
+		entry.InputASN4 = true
+		entry.ConfigStatic = false
+		r.ribOut[1][family.IPv4Unicast][key] = entry
+		recordedKey = key
+		break
+	}
+	for key, entry := range r.ribOut[1][family.IPv4Unicast] {
+		if key != recordedKey {
+			entry.ConfigStatic = false
+			r.ribOut[1][family.IPv4Unicast][key] = entry
+		}
+	}
+	groups := r.collectGroupedRibOutRoutes(1)
+	peerUp := r.collectPeerUpReplay(1, true)
+	routes := r.collectRibOutRoutes(1, family.IPv4Unicast)
+	r.peerMu.Unlock()
+
+	if len(groups) != 1 || len(groups[0].Prefixes) != 1 || groups[0].Prefixes[0] != recordedKey.Prefix.String() {
+		t.Fatalf("collectGroupedRibOutRoutes returned %+v, want only recorded sibling %s", groups, recordedKey.Prefix)
+	}
+	if len(peerUp) != 1 || len(peerUp[0].Prefixes) != 1 || peerUp[0].Prefixes[0] != recordedKey.Prefix.String() {
+		t.Fatalf("collectPeerUpReplay returned %+v, want only recorded sibling %s", peerUp, recordedKey.Prefix)
+	}
+	if len(routes) != 1 || routes[0].Prefix != recordedKey.Prefix.String() {
+		t.Fatalf("collectRibOutRoutes returned %+v, want only recorded sibling %s", routes, recordedKey.Prefix)
+	}
+	logged := logs.String()
+	if !strings.Contains(logged, codeDoctorBGPSelectedOutput) || !strings.Contains(logged, "ze show bgp rib status") {
+		t.Fatalf("expected coded WARN with fix line, got %q", logged)
+	}
+
+	// Configured refresh MUST refuse an unrecorded configured entry and send nothing.
+	rCfg := newMPHopRIB(t)
+	peer := netip.MustParseAddr(prePolicyDestination)
+	rCfg.peerMu.Lock()
+	rCfg.peerUp[1] = true
+	rCfg.peerMeta[1] = &peerMetadata{Address: peer, Session: 5, refreshOwner: 1, refreshSession: 5, refreshOrdinary: true}
+	rCfg.peerMu.Unlock()
+	sendPrePolicy(t, rCfg, true, 10, wireu.PrePolicyInput{})
+	rCfg.peerMu.Lock()
+	for key, entry := range rCfg.ribOut[1][family.IPv4Unicast] {
+		entry.DestinationSession = 5
+		rCfg.ribOut[1][family.IPv4Unicast][key] = entry
+	}
+	rCfg.peerMu.Unlock()
+
+	sent := 0
+	state := &selectedConfiguredRefresh{}
+	err := rCfg.replayConfiguredSent(t.Context(), rpc.SelectRefreshInput{
+		PeerOwner: 1, DestinationSession: 5, Destination: prePolicyDestination, Family: family.IPv4Unicast.String(),
+	}, state, func(context.Context, rpc.UpdateRouteInput) (*rpc.UpdateRouteOutput, error) {
+		sent++
+		return &rpc.UpdateRouteOutput{Announced: 1}, nil
+	})
+	if err == nil {
+		t.Fatal("replayConfiguredSent succeeded for unrecorded entries, want refusal error")
+	}
+	if sent != 0 {
+		t.Fatalf("replayConfiguredSent dispatched %d sends for unrecorded entries, want 0", sent)
 	}
 }

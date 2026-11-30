@@ -521,6 +521,9 @@ func (a *reactorAPIAdapter) announceNLRIBatch(ctx context.Context, sel *selector
 	// its first send recorded, so the gate below judges that input once
 	// (replaysExportInput). The swap is made here, before anything reads the
 	// block: the queued attributes, the next-hop resolution and every build.
+	if _, _, err := replayInputMPNextHop(&batch); err != nil {
+		return err
+	}
 	batch.NextHop = replayInputNextHop(&batch)
 	batch.Wire = replayInputWire(&batch)
 	a.r.mu.RLock()
@@ -740,12 +743,18 @@ func (a *reactorAPIAdapter) writeDirectAnnounceNLRIBatch(
 		// names no forwarding hop is not asked for one: RFC 8955 Section 4 sets
 		// the FlowSpec next-hop length to zero, so there is nothing to resolve
 		// and a failure to resolve it is not a reason to skip the peer
-		// (family.Family.NeedsNextHop).
-		nextHop, nhErr := peer.resolveNextHop(target.session, peerBatch.NextHop, peerBatch.Family)
-		if nhErr != nil && peerBatch.Family.NeedsNextHop() {
-			routesLogger().Debug("next-hop resolution failed", "peer", peer.Settings().Address, "error", nhErr)
-			lastErr = retainAnnounceError(lastErr, nhErr)
-			continue
+		// (family.Family.NeedsNextHop). A replay carrying a recorded raw MP
+		// next-hop field restates those exact octets into MP_REACH_NLRI before
+		// export policy runs, so the command's display address is not resolved.
+		var nextHop netip.Addr
+		if _, hasRawMP, _ := replayInputMPNextHop(&peerBatch); !hasRawMP {
+			var nhErr error
+			nextHop, nhErr = peer.resolveNextHop(target.session, peerBatch.NextHop, peerBatch.Family)
+			if nhErr != nil && peerBatch.Family.NeedsNextHop() {
+				routesLogger().Debug("next-hop resolution failed", "peer", peer.Settings().Address, "error", nhErr)
+				lastErr = retainAnnounceError(lastErr, nhErr)
+				continue
+			}
 		}
 		// Check family negotiation
 		nc := peer.negotiated.Load()
@@ -1626,6 +1635,10 @@ func (a *reactorAPIAdapter) buildBatchAnnounceUpdate(attrBuf, nlriBuf []byte, ba
 	// batch: this is the one producer of the bytes the originate gate judges.
 	// announceNLRIBatch has already made the same swap, which this repeats over
 	// the same bytes.
+	rawMP, hasRawMP, rawMPErr := replayInputMPNextHop(&batch)
+	if rawMPErr != nil {
+		return nil, rawMPErr
+	}
 	batch.Wire = replayInputWire(&batch)
 
 	// Write NLRIs into caller-provided buffer
@@ -1641,47 +1654,54 @@ func (a *reactorAPIAdapter) buildBatchAnnounceUpdate(attrBuf, nlriBuf []byte, ba
 
 	base := a.planBatchAttrs(plan, batch, facts)
 
-	inline := inlineIPv4Unicast(batch.Family, facts.nextHop)
+	inline := !hasRawMP && inlineIPv4Unicast(batch.Family, facts.nextHop)
 	if !inline {
-		// RFC 2545 Section 3; RFC 8950 Section 3; RFC 9830 Section 2.1:
-		// validate the MP field, not an unused hint in the legacy inline branch.
-		if err := message.ValidateFamilyNextHop(batch.Family, facts.nextHop, netip.Addr{}); err != nil {
-			logAnnounceNextHopUnencodable(batch, facts.nextHop, err)
-			return nil, errAnnounceNextHopUnencodable
+		if hasRawMP {
+			// RFC 4760 Section 3: restate the exact recorded pre-policy MP
+			// next-hop octets (16/32-octet IPv6, VPN RD+IP, valid zero-length
+			// FlowSpec) rather than reconstructing from one displayed IP.
+			plan.add(rawMPReachNLRI{field: rawMP, nlri: nlriBytes}, nil)
+		} else {
+			// RFC 2545 Section 3; RFC 8950 Section 3; RFC 9830 Section 2.1:
+			// validate the MP field, not an unused hint in the legacy inline branch.
+			if err := message.ValidateFamilyNextHop(batch.Family, facts.nextHop, netip.Addr{}); err != nil {
+				logAnnounceNextHopUnencodable(batch, facts.nextHop, err)
+				return nil, errAnnounceNextHopUnencodable
+			}
+			// RFC 4760 Section 3: every other family carries its next-hop and NLRI inside
+			// MP_REACH_NLRI, and so does IPv4 unicast with an IPv6 next hop
+			// (inlineIPv4Unicast). A relayed/replayed block may already carry one; the
+			// contribution replaces it.
+			//
+			// The same validity question the IPv4 NEXT_HOP branch answers in
+			// planBatchAttrs, with the same cause: resolveNextHop (peer.go) hands an
+			// explicit next-hop back unvalidated, the zero Addr included. What differs is
+			// the remedy. The IPv4 branch can leave the base's own NEXT_HOP alone because
+			// the NLRI travels in the UPDATE's own field, so the batch's prefixes still go
+			// out. Here the NLRI is INSIDE the attribute, and skipping the contribution
+			// would announce the BASE's prefixes in place of this batch's. So the whole
+			// UPDATE is refused instead.
+			// A family that names no forwarding hop carries NONE, and carrying none
+			// is what makes the length octet zero. RFC 8955 Section 4: "When
+			// advertising Flow Specifications, the Length of the Next-Hop Network
+			// Address MUST be set to 0.  The Network Address of the Next-Hop field
+			// MUST be ignored." Offering the unresolved address instead made the
+			// validator below refuse every FlowSpec announce ze was asked to send.
+			// The one FlowSpec extension, shared by every rail, is the
+			// redirect-to-IP-next-hop action when the peer explicitly opted in
+			// (`session flowspec-redirect-next-hop true`, message.MPReachCarriesNextHop).
+			var nextHops []netip.Addr
+			if message.MPReachCarriesNextHop(batch.Family, facts.flowSpecRedirectNextHop && batchRedirectsToNextHop(batch, facts.nextHop)) {
+				nextHops = []netip.Addr{facts.nextHop}
+			}
+			mpReach := attribute.NewMPReachNLRI(attribute.AFI(batch.Family.AFI), attribute.SAFI(batch.Family.SAFI),
+				nextHops, nlriBytes)
+			if err := mpReach.ValidateNextHops(); err != nil {
+				logAnnounceNextHopUnencodable(batch, facts.nextHop, err)
+				return nil, errAnnounceNextHopUnencodable
+			}
+			plan.add(mpReach, nil)
 		}
-		// RFC 4760 Section 3: every other family carries its next-hop and NLRI inside
-		// MP_REACH_NLRI, and so does IPv4 unicast with an IPv6 next hop
-		// (inlineIPv4Unicast). A relayed/replayed block may already carry one; the
-		// contribution replaces it.
-		//
-		// The same validity question the IPv4 NEXT_HOP branch answers in
-		// planBatchAttrs, with the same cause: resolveNextHop (peer.go) hands an
-		// explicit next-hop back unvalidated, the zero Addr included. What differs is
-		// the remedy. The IPv4 branch can leave the base's own NEXT_HOP alone because
-		// the NLRI travels in the UPDATE's own field, so the batch's prefixes still go
-		// out. Here the NLRI is INSIDE the attribute, and skipping the contribution
-		// would announce the BASE's prefixes in place of this batch's. So the whole
-		// UPDATE is refused instead.
-		// A family that names no forwarding hop carries NONE, and carrying none
-		// is what makes the length octet zero. RFC 8955 Section 4: "When
-		// advertising Flow Specifications, the Length of the Next-Hop Network
-		// Address MUST be set to 0.  The Network Address of the Next-Hop field
-		// MUST be ignored." Offering the unresolved address instead made the
-		// validator below refuse every FlowSpec announce ze was asked to send.
-		// The one FlowSpec extension, shared by every rail, is the
-		// redirect-to-IP-next-hop action when the peer explicitly opted in
-		// (`session flowspec-redirect-next-hop true`, message.MPReachCarriesNextHop).
-		var nextHops []netip.Addr
-		if message.MPReachCarriesNextHop(batch.Family, facts.flowSpecRedirectNextHop && batchRedirectsToNextHop(batch, facts.nextHop)) {
-			nextHops = []netip.Addr{facts.nextHop}
-		}
-		mpReach := attribute.NewMPReachNLRI(attribute.AFI(batch.Family.AFI), attribute.SAFI(batch.Family.SAFI),
-			nextHops, nlriBytes)
-		if err := mpReach.ValidateNextHops(); err != nil {
-			logAnnounceNextHopUnencodable(batch, facts.nextHop, err)
-			return nil, errAnnounceNextHopUnencodable
-		}
-		plan.add(mpReach, nil)
 	}
 
 	n, ok := plan.emit(base, attrBuf)
@@ -1933,13 +1953,15 @@ func (a *reactorAPIAdapter) planBatchAttrs(plan *announceAttrs, batch bgptypes.N
 		}
 	}
 
+	_, hasRawMP, _ := replayInputMPNextHop(&batch)
 	switch {
-	case batch.Family == family.IPv4Unicast && !inlineIPv4Unicast(batch.Family, facts.nextHop):
-		// RFC 8950 Section 3: the IPv6 next hop travels in MP_REACH_NLRI, which
-		// buildBatchAnnounceUpdate contributes. RFC 4760 Section 3: "An UPDATE
-		// message that carries no NLRI, other than the one encoded in the
-		// MP_REACH_NLRI attribute, SHOULD NOT carry the NEXT_HOP attribute." A
-		// relayed/replayed base can carry one, so it is dropped.
+	case batch.Family == family.IPv4Unicast && (hasRawMP || !inlineIPv4Unicast(batch.Family, facts.nextHop)):
+		// RFC 8950 Section 3: the IPv6 next hop (or recorded MP next-hop field)
+		// travels in MP_REACH_NLRI, which buildBatchAnnounceUpdate contributes.
+		// RFC 4760 Section 3: "An UPDATE message that carries no NLRI, other
+		// than the one encoded in the MP_REACH_NLRI attribute, SHOULD NOT carry
+		// the NEXT_HOP attribute." A relayed/replayed base can carry one, so it
+		// is dropped.
 		if _, _, _, found := attribute.AttrFind(base, attribute.AttrNextHop); found {
 			plan.drop(uint8(attribute.AttrNextHop))
 		}

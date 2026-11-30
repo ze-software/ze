@@ -5,20 +5,27 @@ package rib
 
 import (
 	"bytes"
+	"context"
 	"encoding/hex"
+	"encoding/json"
 	"maps"
 	"net/netip"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
 
 	"github.com/ze-software/ze/internal/component/bgp/format"
+	_ "github.com/ze-software/ze/internal/component/bgp/plugins/cmd/raw/yang" // blank import: registers ze-raw-cmd.yang (send bgp selector leaf) for updatecmd
+	updatecmd "github.com/ze-software/ze/internal/component/bgp/plugins/cmd/update"
 	bgptypes "github.com/ze-software/ze/internal/component/bgp/types"
 	"github.com/ze-software/ze/internal/component/bgp/wireu"
 	pluginapi "github.com/ze-software/ze/internal/component/plugin"
+	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	bgpctx "github.com/ze-software/ze/internal/core/bgp/context"
 	"github.com/ze-software/ze/internal/core/bgp/msgtype"
 	"github.com/ze-software/ze/internal/core/family"
+	"github.com/ze-software/ze/internal/core/selector"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
@@ -333,4 +340,175 @@ func TestRefreshMalformedMPNextHopRecordsNoInput(t *testing.T) {
 			}
 		})
 	}
+}
+
+// mpHopCaptureReactor captures every NLRIBatch that updatecmd.DispatchNLRIGroups
+// hands the reactor during a replay round-trip.
+type mpHopCaptureReactor struct {
+	pluginapi.ReactorLifecycle
+	bgptypes.BGPReactor
+	batches []bgptypes.NLRIBatch
+}
+
+func (m *mpHopCaptureReactor) SelectedPeersCarry(_ *selector.Selector, _ uint16, _ uint8, _ pluginapi.Sender) error {
+	return nil
+}
+
+func (m *mpHopCaptureReactor) AnnounceNLRIBatch(_ context.Context, _ *selector.Selector, batch bgptypes.NLRIBatch, _ pluginapi.Sender) error {
+	m.batches = append(m.batches, batch)
+	return nil
+}
+
+// mpHopAnnounceMessage builds a sent UPDATE whose export input was recorded by
+// the announce rail, so replay proceeds without a received source revision.
+func mpHopAnnounceMessage(t *testing.T, id uint64, body, inputSection []byte) *bgptypes.RawMessage {
+	t.Helper()
+	attrOctets := int(body[2])<<8 | int(body[3])
+	sentSection := body[4 : 4+attrOctets]
+	input, err := wireu.NewPrePolicyInput(wireu.PrePolicyRailAnnounce, true, inputSection, sentSection)
+	require.NoError(t, err)
+	encoding, err := bgpctx.Registry.Register(bgpctx.EncodingContextForASN4(true))
+	require.NoError(t, err)
+	update := wireu.NewWireUpdate(body, encoding)
+	attributes, err := update.Attrs()
+	require.NoError(t, err)
+	return &bgptypes.RawMessage{Type: msgtype.TypeUPDATE, Direction: rpc.DirectionSent, MessageID: id,
+		RawBytes: body, WireUpdate: update, AttrsWire: attributes, SourceLocal: true, PrePolicy: input}
+}
+
+// dispatchMPHopReplay feeds one emitted replay command and its metadata
+// (JSON-round-tripped when !structured) through the real cmd/update parser and
+// dispatcher, returning every NLRIBatch handed to the reactor.
+func dispatchMPHopReplay(t *testing.T, command string, meta map[string]any, structured bool) []bgptypes.NLRIBatch {
+	t.Helper()
+	wireMeta := meta
+	if !structured {
+		raw, err := json.Marshal(meta)
+		require.NoError(t, err)
+		var decoded map[string]any
+		require.NoError(t, json.Unmarshal(raw, &decoded))
+		wireMeta = decoded
+	}
+	fields := strings.Fields(command)
+	require.GreaterOrEqual(t, len(fields), 3)
+	require.Equal(t, "update", fields[0])
+	require.Equal(t, "hex", fields[1])
+	parsed, err := updatecmd.ParseUpdateWire(fields[2:], pluginapi.WireEncodingHex)
+	require.NoError(t, err)
+	require.NotNil(t, parsed)
+
+	capture := &mpHopCaptureReactor{}
+	srv, err := pluginserver.NewServer(&pluginserver.ServerConfig{}, capture)
+	require.NoError(t, err)
+	ctx := &pluginserver.CommandContext{
+		Server: srv,
+		Peer:   mpHopDestination,
+		Meta:   wireMeta,
+	}
+	resp, err := updatecmd.DispatchNLRIGroups(ctx, parsed.Groups)
+	require.NoError(t, err)
+	require.NotNil(t, resp)
+	require.Equal(t, pluginapi.StatusDone, resp.Status, "replay dispatch response error: %s", resp.Error)
+	return capture.batches
+}
+
+// TestRefreshOriginalMPNextHopReplay proves the full replay half across both
+// DirectBridge structured and JSON transports: RIB grouping, replayRequestMeta,
+// cmd/update metadata decoding (prePolicyFromMeta) and NLRIBatch delivery.
+//
+// VALIDATES: AC-3, AC-4 -- 16-octet global IPv6, 32-octet global plus
+// link-local IPv6, 24-octet VPN next hop with RD, valid zero-length FlowSpec,
+// and coexisting attribute 3 round-trip through collectGroupedRibOutRoutes and
+// updatecmd.DispatchNLRIGroups into NLRIBatch.PrePolicy.MPNextHop byte for
+// byte; two routes sharing identical packed attributes and sent next hop but
+// carrying distinct original MP next-hop fields split into separate replay
+// groups and decode with their own fields.
+// PREVENTS: RIB grouping collapsing distinct MP next hops into one group, or
+// replay metadata encoding/decoding dropping or corrupting MPNextHop bytes.
+func TestRefreshOriginalMPNextHopReplay(t *testing.T) {
+	cases := []struct {
+		name   string
+		fam    family.Family
+		legacy []byte
+		input  []byte
+		sent   []byte
+		nlri   []byte
+	}{
+		{"ipv6-global", family.IPv6Unicast, nil,
+			mpHopField(family.IPv6Unicast, mpHopGlobal), mpHopField(family.IPv6Unicast, mpHopSentHop), mpHopIPv6NLRI},
+		{"ipv6-global-link-local", family.IPv6Unicast, nil,
+			mpHopField(family.IPv6Unicast, mpHopGlobal, mpHopLinkLocal), mpHopField(family.IPv6Unicast, mpHopSentHop), mpHopIPv6NLRI},
+		{"ipv6-vpn-rd", mpHopIPv6VPN, nil,
+			mpHopField(mpHopIPv6VPN, mpHopRD, mpHopGlobal), mpHopField(mpHopIPv6VPN, mpHopRD, mpHopSentHop), mpHopVPNNLRI},
+		{"flowspec-zero-length", mpHopFlowSpec, nil,
+			mpHopField(mpHopFlowSpec), mpHopField(mpHopFlowSpec), mpHopFlowNLRI},
+		{"attribute-3-coexists", family.IPv6Unicast, mpHopLegacyNextHop,
+			mpHopField(family.IPv6Unicast, mpHopGlobal), mpHopField(family.IPv6Unicast, mpHopSentHop), mpHopIPv6NLRI},
+	}
+	for _, tc := range cases {
+		for transport, structured := range mpHopTransports() {
+			t.Run(tc.name+"/"+transport, func(t *testing.T) {
+				r := newMPHopRIB(t)
+				body := mpHopBody(mpHopSection(tc.legacy, tc.sent, tc.nlri), nil)
+				message := mpHopAnnounceMessage(t, 40, body, mpHopSection(tc.legacy, tc.input, tc.nlri))
+				mpHopDeliver(t, r, structured, message)
+
+				requests := captureReplayRequests(r)
+				r.peerMu.RLock()
+				groups := r.collectGroupedRibOutRoutes(mpHopOwner)
+				r.peerMu.RUnlock()
+				require.Len(t, groups, 1, "both routes share one input and form one group")
+				require.Len(t, groups[0].Prefixes, 2)
+
+				resent, refused := r.resendRoutesWithCursor(uncapturedDestination(mpHopDestination), groups)
+				require.Equal(t, 2, resent)
+				require.Equal(t, 0, refused)
+				require.Len(t, *requests, 1)
+
+				batches := dispatchMPHopReplay(t, (*requests)[0].command, (*requests)[0].meta, structured)
+				require.Len(t, batches, 1)
+				require.Equal(t, tc.fam, batches[0].Family)
+				require.Equal(t, wireu.PrePolicyRailAnnounce, batches[0].PrePolicy.Rail)
+				require.True(t, batches[0].PrePolicy.ASN4)
+				require.Equal(t, tc.input, batches[0].PrePolicy.MPNextHop, "decoded NLRIBatch preserves exact original MP next-hop octets")
+				require.Equal(t, mpHopSection(tc.legacy, nil, nil), batches[0].PrePolicy.Attributes, "decoded NLRIBatch preserves non-MP input attributes including attr 3")
+			})
+		}
+	}
+
+	t.Run("distinct-original-mp-next-hops-split-replay-groups", func(t *testing.T) {
+		first := mpHopField(family.IPv6Unicast, mpHopGlobal)
+		second := mpHopField(family.IPv6Unicast, mpHopGlobalTwo)
+		sent := mpHopField(family.IPv6Unicast, mpHopSentHop)
+		firstRoute, secondRoute := mpHopIPv6NLRI[:7], mpHopIPv6NLRI[7:]
+		for transport, structured := range mpHopTransports() {
+			t.Run(transport, func(t *testing.T) {
+				r := newMPHopRIB(t)
+				mpHopDeliver(t, r, structured, mpHopAnnounceMessage(t, 41,
+					mpHopBody(mpHopSection(nil, sent, firstRoute), nil), mpHopSection(nil, first, firstRoute)))
+				mpHopDeliver(t, r, structured, mpHopAnnounceMessage(t, 42,
+					mpHopBody(mpHopSection(nil, sent, secondRoute), nil), mpHopSection(nil, second, secondRoute)))
+
+				requests := captureReplayRequests(r)
+				r.peerMu.RLock()
+				groups := r.collectGroupedRibOutRoutes(mpHopOwner)
+				r.peerMu.RUnlock()
+				require.Len(t, groups, 2, "identical packed attributes with distinct original MP next hops MUST split into separate groups")
+
+				resent, refused := r.resendRoutesWithCursor(uncapturedDestination(mpHopDestination), groups)
+				require.Equal(t, 2, resent)
+				require.Equal(t, 0, refused)
+				require.Len(t, *requests, 2)
+
+				seen := make(map[string]int, 2)
+				for _, req := range *requests {
+					batches := dispatchMPHopReplay(t, req.command, req.meta, structured)
+					require.Len(t, batches, 1)
+					require.Len(t, batches[0].NLRIs, 1)
+					seen[string(batches[0].PrePolicy.MPNextHop)]++
+				}
+				require.Equal(t, map[string]int{string(first): 1, string(second): 1}, seen, "each split group decodes with its own original MP next hop")
+			})
+		}
+	})
 }
