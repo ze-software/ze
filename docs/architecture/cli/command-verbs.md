@@ -359,7 +359,7 @@ A peer selector is an address, a peer name, an AS pattern such as `as65001`, a
 glob, a comma-separated list, or `*`.
 <!-- source: internal/component/config/yang/modules/ze-types.yang -- peer-selector -->
 
-Two declarations make the selector mandatory, and both are owed.
+An action that requires a peer identifies its target in two places.
 
 | Declaration | What it does | Where |
 |-------------|--------------|-------|
@@ -367,13 +367,11 @@ Two declarations make the selector mandatory, and both are owed.
 | `RequiresSelector: true` | The dispatcher refuses the command when no selector arrives | The handler's `RPCRegistration` |
 <!-- source: internal/component/plugin/server/command.go -- selectorLeaf, RequiresSelector, Dispatch -->
 
-The second is a fail-closed guard, not a duplicate of the first. Without it a
-selector-less invocation reaches the handler and the handler decides, which is
-where a wildcard becomes an action on every peer. The leaves and the guards
-do not pair one to one, and are not meant to: a leaf declared on a container,
-such as the one `request peer <selector> teardown` types its selector after,
-reaches every command below that container, while each of those commands
-carries its own guard.
+The flag keeps a handler from treating an omitted peer as a wildcard.
+A command can inherit the leaf from its parent, as `request peer teardown`
+inherits it from `request peer`. Each command sets the flag according to
+whether it requires a peer. A read can inherit the same leaf and leave the
+flag off.
 <!-- source: internal/component/config/yang/command.go -- inheritArgDefs -->
 
 `RequiresSelector` is the guard of the leaf named `selector` and of no other:
@@ -387,9 +385,15 @@ explains the argument's purpose from its declared description or help summary,
 and the `fix:` line supplies the whole command with the missing keyword and
 value form inserted. A model that declares no purpose is identified as such.
 `request plugin restart <name>` and `system command help <name>` are declared
-that way. Set on such a command, `RequiresSelector` refuses every line, because
-the value is bound to the typed leaf and never to `selector`.
-<!-- source: internal/component/plugin/server/command.go -- Dispatch, adoptablePositional, selectorLeaf -->
+that way.
+
+At startup the dispatcher checks every CLI path of a builtin that sets
+`RequiresSelector`, including each alias. If the resolved path has no leaf
+named `selector`, Ze refuses to start and identifies the path and its wire
+method. The maintainer can remove the peer guard on a typed-member command
+or declare or inherit the selector on the affected peer path. The operator
+needs a corrected build.
+<!-- source: internal/component/plugin/server/command.go -- RegisterWithOptions, Dispatch, adoptablePositional, selectorLeaf -->
 <!-- source: internal/component/command/argbind.go -- ValidateArgs, MissingArgumentError -->
 
 When the guard refuses, the refusal is an operator error. Its problem names
@@ -545,9 +549,11 @@ Answer these in order. Each one has a single correct answer from this page.
    it (`command-namespacing.md`).
 3. Decide whether the command is a view or an action. A view narrows with a
    pipe. An action takes a positional selector before the action word.
-4. For an action on one member, declare `leaf selector { mandatory true; }` on
-   the container the operator types the selector after, and register the handler
-   with `RequiresSelector: true`.
+4. For an action that requires a peer, register the handler with
+   `RequiresSelector: true`. Declare the mandatory `selector` leaf where the
+   operator types the peer, so every path and alias declares or inherits it.
+   For an action on a member identified by `name`, `id` or another typed
+   keyword, make that leaf mandatory and leave the peer guard off.
 5. Declare every argument the handler reads as a YANG leaf.
 6. Answer with structured data satisfying `ResponseData`, never with formatted
    text, and refuse by name every operator the shape cannot support.
