@@ -128,7 +128,7 @@ func (w *adjOutWrite) allowNLRI(raw []byte) bool {
 	if walk.cause != nil {
 		return true
 	}
-	// RFC 7911 Section 5; final destination framing, original provenance.
+	// RFC 4271 Section 9.2 and RFC 7911 Section 5 apply to the final destination framing and original provenance.
 	allowed, admissionErr := w.allow(walk.family, raw, walk.withdraw, walk.multiprotocol, walk.occurrence, walk.signature, walk.readable)
 	walk.occurrence++
 	// One refused NLRI fails the whole section. For errAdjOutPolicy that

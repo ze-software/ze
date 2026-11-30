@@ -288,9 +288,9 @@ func (w *adjOutWrite) ordinarySelectedOrigin() *selectedWrite {
 	return work
 }
 
-// allow keeps intent per path. Ordinary ownership deliberately ignores the
-// current message ID and source session generation: retained GR paths remain
-// withdrawable by the same source on its new session.
+// allow keeps ordinary ownership across message IDs and sessions so a reconnected GR source can withdraw retained paths.
+// RFC 4271 Section 9.2: "A BGP speaker SHOULD NOT advertise a given feasible BGP route from its Adj-RIB-Out
+// if it would produce an UPDATE message containing the same BGP route as was previously advertised."
 // RFC 7911 Section 5: "If a BGP speaker receives a message to withdraw a
 // prefix with a Path Identifier not seen before, it SHOULD silently ignore it."
 func (w *adjOutWrite) allow(fam family.Family, raw []byte, withdraw, multiprotocol bool, occurrence int, sig adjRIBOutSignature, readable bool) (bool, error) {

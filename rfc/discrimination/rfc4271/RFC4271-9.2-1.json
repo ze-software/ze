@@ -1,0 +1,46 @@
+[
+  {
+    "rid": "RFC4271-9.2-1",
+    "polarity": "positive",
+    "unit": "internal/component/bgp/reactor/rfc4271_selected_origin_duplicate_test.go::TestSelectedOriginDuplicateIPv4FlowSpec",
+    "unit-sha": "7a8784d08b86c7df",
+    "claim-sha": "8c22828d54177697",
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/session_ownership.go::allow",
+    "producer-sha": "296a1b2e7599b94e",
+    "break": "line 573: \"selected.owns(entry.selection)\" -\u003e \"selected.owns(entry.selection) \u0026\u0026 entry.selection.revision == selected.output.revision\""
+  },
+  {
+    "rid": "RFC4271-9.2-1",
+    "polarity": "negative",
+    "unit": "internal/component/bgp/reactor/rfc4271_selected_origin_duplicate_test.go::TestSelectedOriginDuplicateIPv4FlowSpec",
+    "unit-sha": "7a8784d08b86c7df",
+    "claim-sha": "7d2e731e1defefd6",
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/session_ownership.go::holdsLocal",
+    "producer-sha": "b3f7801658b38ed8",
+    "break": "line 628: \"sig.equal(entry.signature)\" -\u003e \"(w.selectedRepeat != nil || sig.equal(entry.signature))\""
+  },
+  {
+    "rid": "RFC4271-9.2-1",
+    "polarity": "positive",
+    "unit": "internal/component/bgp/reactor/rfc4271_selected_origin_duplicate_test.go::TestSelectedOriginDuplicateIPv4Unicast",
+    "unit-sha": "41b11c0a54a62e57",
+    "claim-sha": "74f11dad9934eeb7",
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/session_ownership.go::allow",
+    "producer-sha": "296a1b2e7599b94e",
+    "break": "line 573: \"selected.owns(entry.selection)\" -\u003e \"selected.owns(entry.selection) \u0026\u0026 entry.selection.revision == selected.output.revision\""
+  },
+  {
+    "rid": "RFC4271-9.2-1",
+    "polarity": "negative",
+    "unit": "internal/component/bgp/reactor/rfc4271_selected_origin_duplicate_test.go::TestSelectedOriginDuplicateIPv4Unicast",
+    "unit-sha": "41b11c0a54a62e57",
+    "claim-sha": "e56354c245742b1f",
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/session_ownership.go::holdsLocal",
+    "producer-sha": "b3f7801658b38ed8",
+    "break": "line 628: \"sig.equal(entry.signature)\" -\u003e \"(w.selectedRepeat != nil || sig.equal(entry.signature))\""
+  }
+]
