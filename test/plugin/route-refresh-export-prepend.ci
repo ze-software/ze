@@ -1,0 +1,123 @@
+# Test: consecutive ROUTE-REFRESH requests keep the single-prepend AS_PATH.
+#
+# Step 0 -- One question:
+#   Does a live Ze daemon with an export `as-path-prepend 1` policy emit the
+#   exact single-prepend AS_PATH on initial advertisement and across two
+#   consecutive ROUTE-REFRESH requests, never compounding prepends?
+#
+# Why a unit test cannot decide it:
+#   Unit tests cover the reactor writer and RIB refresh helpers separately,
+#   but cannot prove the full daemon wiring from YANG config
+#   (`policy { modify ... { set { as-path-prepend 1; } } }`,
+#   `bgp-filter-modify`, `bgp-rib`, `route-refresh enable`) through initial
+#   eBGP static origination, SENT pre-policy capture, and live TCP
+#   ROUTE-REFRESH wire round-trips.
+#
+# VALIDATES: spec-bgp-refresh-reapplies-export-policy AC-1 and Wiring Test
+#   (RFC 2918 Section 4: re-advertise Adj-RIB-Out based on outbound route
+#   filtering policy, evaluated once over pre-policy input on each refresh).
+# PREVENTS: re-applying export `as-path-prepend` to post-policy Adj-RIB-Out
+#   bytes, which would compound local AS 65000 on every refresh
+#   ([65000 65000] -> [65000 65000 65000] -> [65000 65000 65000 65000]).
+
+stdin=peer:terminator=EOF_PEER
+option=timeout:value=15s
+
+# Expected UPDATE for 192.168.1.0/24 toward eBGP peer (local AS 65000 = 0x0000FDE8):
+#   Header (19B):      FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF 0033 02  (len=51, UPDATE)
+#   Withdrawn (2B):    0000
+#   Attr len (2B):     0018                                      (24B)
+#   ORIGIN (4B):       40010100                                  IGP
+#   AS_PATH (13B):     40020A 02 02 0000FDE8 0000FDE8            AS_SEQ[65000 65000]
+#                      (1x eBGP local AS + 1x export as-path-prepend)
+#   NEXT_HOP (7B):     400304 0A000001                           10.0.0.1
+#   NLRI (4B):         18 C0A801                                 192.168.1.0/24
+#
+# Step 1: initial single-prepend advertisement, then End-of-RIB.
+expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF003302000000184001010040020A02020000FDE80000FDE84003040A00000118C0A801
+expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
+
+# Step 2: ROUTE-REFRESH #1 for ipv4/unicast (AFI 1, subtype 0, SAFI 1).
+action=send:conn=1:seq=2:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170500010001
+
+# Step 3: BoRR, exact single-prepend UPDATE (not doubled), EoRR.
+expect=bgp:conn=1:seq=3:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170500010101
+expect=bgp:conn=1:seq=3:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF003302000000184001010040020A02020000FDE80000FDE84003040A00000118C0A801
+expect=bgp:conn=1:seq=3:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170500010201
+
+# Step 4: ROUTE-REFRESH #2 for ipv4/unicast (AFI 1, subtype 0, SAFI 1).
+action=send:conn=1:seq=4:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170500010001
+
+# Step 5: BoRR, exact single-prepend UPDATE again (still not doubled), EoRR.
+expect=bgp:conn=1:seq=5:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170500010101
+expect=bgp:conn=1:seq=5:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF003302000000184001010040020A02020000FDE80000FDE84003040A00000118C0A801
+expect=bgp:conn=1:seq=5:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170500010201
+EOF_PEER
+
+stdin=ze-bgp:terminator=EOF_CONF
+bus {
+	endpoint bgp-rib {
+		internal bgp-rib;
+	}
+	endpoint bgp-filter-modify {
+		internal bgp-filter-modify;
+	}
+}
+policy {
+	modify PREPEND-OUT {
+		set {
+			as-path-prepend 1;
+		}
+	}
+}
+bgp {
+	peer peer1 {
+		connection {
+			remote {
+				ip 127.0.0.1
+			}
+			local {
+				ip 127.0.0.1
+				accept false
+			}
+		}
+		session {
+			asn {
+				local 65000
+				remote 65001
+			}
+			router-id 1.2.3.4
+			family {
+				ipv4/unicast { prefix { maximum 10000; } }
+			}
+			capability {
+				route-refresh enable
+			}
+		}
+		behavior {
+			group-updates disable
+		}
+		# RFC 8212: an eBGP direction with no policy is refused; accept import
+		# and attach the single-prepend modifier on export.
+		filter {
+			import { final accept; }
+			export { filters [ bgp-filter-modify:PREPEND-OUT ]; final accept; }
+		}
+		update {
+			attribute {
+				origin igp
+				next-hop 10.0.0.1
+			}
+			nlri {
+				ipv4/unicast add 192.168.1.0/24
+			}
+		}
+	}
+}
+EOF_CONF
+
+cmd=background:seq=1:exec=le test peer --port $PORT:stdin=peer
+cmd=foreground:seq=2:exec=ze -:stdin=ze-bgp:timeout=20s
+reject=stderr:pattern=policy filter failed
+reject=stderr:pattern=panic recovered
+reject=stderr:pattern=fatal error
