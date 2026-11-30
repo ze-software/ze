@@ -58,6 +58,10 @@ rule: it goes in the spec or commit it applies to.
   FIB, the RIB, the IGPs, BGP, static routes and every BGP filter) is set to
   `no`, `ze doctor` warns, and each such plugin declares in its
   registration that it is warned about.
+- How ze behaves when a plugin fails (the mandatory value above, a reload
+  refused for it, recovery, the doctor's report of it) is post-release
+  work. In the first release a plugin that fails may stop ze with no
+  recovery, and no first-release work is spent on it.
 - Production is Linux, and no other operating system (macOS, the BSDs,
   DragonFly, WASI, Windows) is a release target. A check, test or defect
   that exists only on a non-Linux system waits until after the first
