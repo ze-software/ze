@@ -17,8 +17,6 @@
 // must still match exactly. A frame that differs in any byte other than these two
 // orders still fails.
 
-//go:build ze_bgp
-
 package bgp
 
 import (

@@ -8,8 +8,6 @@
 // and the option loop of test/exabgp-compat/bin/bgp), and refuses before any
 // session opens a fixture that could pass without asserting anything.
 
-//go:build ze_bgp
-
 package bgp
 
 import (
@@ -19,6 +17,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
 	"net/netip"
 	"os"
 	"slices"
@@ -30,6 +29,18 @@ import (
 	"github.com/ze-software/ze/internal/core/bgp/asn"
 )
 
+// Two complete extended messages, each written with two hex digits and a colon
+// per octet, plus a document of the size the original case reader accepted.
+// Round up to cover the group, occurrence and option prefixes.
+const exabgpCaseLineMax = 512 * 1024
+
+// NewExaBGPCaseScanner gives mock and CLI discovery the same fixture line limit.
+func NewExaBGPCaseScanner(r io.Reader) *bufio.Scanner {
+	scanner := bufio.NewScanner(r)
+	scanner.Buffer(nil, exabgpCaseLineMax)
+	return scanner
+}
+
 // readExaBGPCase reads a `.ci` fixture: the script each connection owes, the AS
 // this mock presents, and whether the fixture STATED that AS or took the default.
 //
@@ -38,6 +49,10 @@ import (
 // its author had a reason to, and 65000 is right for none of them until the
 // config happens to name it.
 func readExaBGPCase(path string) (exabgpCase, error) {
+	return readExaBGPCaseForDUT(path, false)
+}
+
+func readExaBGPCaseForDUT(path string, ze bool) (exabgpCase, error) {
 	file, err := os.Open(path) //nolint:gosec // the case file is the .ci fixture this helper is pointed at by the tracked lab runner
 	if err != nil {
 		return exabgpCase{}, err
@@ -47,7 +62,7 @@ func readExaBGPCase(path string) (exabgpCase, error) {
 	// The frame a `json:` line attaches to. A zero connection means no frame
 	// has been read yet, which makes a leading `json:` line an error.
 	var lastDocumentable struct{ connection, index int }
-	scanner := bufio.NewScanner(file)
+	scanner := NewExaBGPCaseScanner(file)
 	for scanner.Scan() {
 		line := strings.TrimSpace(scanner.Text())
 		if line == "" {
@@ -113,9 +128,12 @@ func readExaBGPCase(path string) (exabgpCase, error) {
 		}
 	}
 	if err := scanner.Err(); err != nil {
-		return exabgpCase{}, err
+		return exabgpCase{}, fmt.Errorf("reading %s (maximum fixture line %d bytes): %w", path, exabgpCaseLineMax, err)
 	}
 	if err := orderExaBGPCase(&spec); err != nil {
+		return exabgpCase{}, fmt.Errorf("%s: %w", path, err)
+	}
+	if err := spec.bindWireAllowances(ze); err != nil {
 		return exabgpCase{}, fmt.Errorf("%s: %w", path, err)
 	}
 	return spec, nil
@@ -152,10 +170,20 @@ func readExaBGPOption(line string, spec *exabgpCase) error {
 	}
 	// An allowance names a difference ze keeps from the ExaBGP release the
 	// fixture was recorded with (judgeExaBGPAllowed, internal/test/cli).
-	if strings.HasPrefix(option, "allowed:") {
+	if reason, ok := strings.CutPrefix(option, "allowed:"); ok {
+		spec.allowedReason = strings.TrimSpace(reason)
 		return nil
 	}
 	if strings.HasPrefix(option, "allowed-error:") {
+		spec.hasAllowedError = true
+		return nil
+	}
+	if value, ok := strings.CutPrefix(line, ExaBGPAllowedWireOption); ok {
+		allowance, err := parseWireAllowance(value)
+		if err != nil {
+			return fmt.Errorf("%s: %w", line, err)
+		}
+		spec.allowances = append(spec.allowances, allowance)
 		return nil
 	}
 	if value, ok := strings.CutPrefix(option, "asn:"); ok {
@@ -545,7 +573,8 @@ const exabgpShutdownCommunicationOctetsMax = 255
 // sequence of its own, so every frame of the groups before it has matched when
 // it runs, and the frames after it are matched only once it has.
 type exabgpStep struct {
-	kind exabgpStepKind
+	allowance *exabgpWireAllowance
+	kind      exabgpStepKind
 	// sequence is the number the fixture's prefix carries. Steps that share it
 	// form one group, whose frames match in any order.
 	sequence     int
@@ -565,7 +594,10 @@ type exabgpStep struct {
 // the AS this mock presents and whether the fixture named it, and the UPDATEs
 // the mock sends of its own accord.
 type exabgpCase struct {
-	steps map[int][]exabgpStep
+	allowances      []exabgpWireAllowance
+	allowedReason   string
+	hasAllowedError bool
+	steps           map[int][]exabgpStep
 	// connections is the number of sessions the script names, which is how
 	// many this mock accepts. orderExaBGPCase sets it and checks the sessions
 	// run from A with none missing.

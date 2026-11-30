@@ -2,14 +2,14 @@
 
 | Field | Value |
 |-------|-------|
-| Status | ready |
+| Status | in-progress |
 | Scope | tooling |
 | Priority | P2 |
 | Subsystem | bgp |
 | Release reason | ExaBGP compatibility evidence: an allowed `exabgp-compat` case reports SKIP after checking only the frames up to its first divergence, so a regression in any later frame of the same case reads as the allowed difference |
 | RFC gaps | - |
 | Depends | - |
-| Phase | - |
+| Phase | 4/4, historical fixture conversion and verification |
 | Handoff | - |
 | Updated | 2026-11-30 |
 
@@ -310,6 +310,30 @@ Approve replacing the documented text allowance for wire cases with explicit
 Ze expectations, while retaining diagnostic matching for migration refusals.
 
 ## Implementation Steps
+
+### Progress on 2026-11-30
+
+The runner regression first failed because `judgeExaBGPAllowed` changed a
+late wire failure into SKIP when the expected diagnostic occurred in server
+stderr. The scoped unit run of `internal/test/cli` and
+`internal/le/interoplab/bgp` subsequently passed. The allowance matcher and
+the typed migration verdict are exercised through their normal entry points.
+
+Using the named working-tree launcher and draft fixtures, the mock completed
+11 historical wire cases from 4.2 and 22 from 5.0. The two `conf-flow` cases
+kept all 16 and 17 original raw steps respectively. Separate copies changed
+the final expected IPv6 FlowSpec End-of-RIB octet from 85 to 84 in hex. Each
+mutated case failed with one frame outstanding and printed the actual and
+expected frame. Three other historical 5.0 allowances cover migration
+refusals. The remaining 4.2 wire fixture, `api-flow`, is still open. Its
+finite helper sends seven commands without waiting for replies, and the
+baseline capture shows repeated frames after its first exchange.
+
+With the original 4.2 helper, the mock rejected a second announcement of the
+`255.255.255.255/32` source-and-destination flow with three frames still owed.
+A scratch helper waited for End-of-RIB and received an acknowledgement for
+each of the same seven commands in order, yet the mock rejected the same
+duplicate with the withdrawal still owed.
 
 1. Unit test red: an excused frame 1 and a mutated frame 5 read SKIP today
 2. The allowance names its frames; the mock continues past an excused one

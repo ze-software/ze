@@ -46,14 +46,21 @@ type exabgpDecodedRoutes struct {
 // field are skipped, and a route the group does not name fails the case. The
 // 4.2 mock decodes no other message, so a KEEPALIVE, an OPEN or a
 // ROUTE-REFRESH is read past; a NOTIFICATION ends the case.
-func matchExaBGPRoutes(wire exabgpWire, group []exabgpStep, recorder *frameRecorder, decoded *exabgpDecodedRoutes) error {
+func matchExaBGPRoutes(wire *exabgpWire, group []exabgpStep, recorder *frameRecorder, decoded *exabgpDecodedRoutes) error {
 	remaining := make([]string, 0, len(group))
 	for _, step := range group {
-		remaining = append(remaining, step.route)
+		if !step.omitted() {
+			remaining = append(remaining, step.route)
+		}
 	}
 	for len(remaining) > 0 {
 		if len(decoded.pending) == 0 {
-			if err := readExaBGPRoutes(wire, group[0].sequence, remaining, recorder, decoded); err != nil {
+			if err := readExaBGPRoutes(*wire, group[0].sequence, remaining, recorder, decoded); err != nil {
+				for _, step := range group {
+					if step.allowance != nil && !step.omitted() && slices.Contains(remaining, step.route) {
+						return fmt.Errorf("%w; remove the allowance if its route difference is gone: %s%s", err, ExaBGPAllowedWireOption, step.allowance.text)
+					}
+				}
 				return err
 			}
 			continue
@@ -65,13 +72,37 @@ func matchExaBGPRoutes(wire exabgpWire, group []exabgpStep, recorder *frameRecor
 			remaining = slices.Delete(remaining, found, found+1)
 			continue
 		}
+		observed := exabgpStep{kind: exabgpStepRoute, route: route}
+		if err := staleWireAllowance(group, observed); err != nil {
+			if err := recorder.rejectOrCapture(err); err != nil {
+				return err
+			}
+			// A returned release route identifies the alternate it replaced.
+			for _, step := range group {
+				if step.matchesRelease(observed) && !step.omitted() {
+					if i := slices.Index(remaining, step.route); i >= 0 {
+						remaining = slices.Delete(remaining, i, i+1)
+						break
+					}
+				}
+			}
+			continue
+		}
 		if recorder.capturing() {
 			recorder.mismatch()
 			continue
 		}
-		return fmt.Errorf("unexpected route %s; %d expected routes remain (first: %s)", route, len(remaining), remaining[0])
+		return fmt.Errorf("sequence %d: unexpected route %s; %d expected routes remain (first: %s)", group[0].sequence, route, len(remaining), remaining[0])
 	}
-	return nil
+	if slices.ContainsFunc(group, exabgpStep.omitted) {
+		for _, route := range decoded.pending {
+			if err := recorder.rejectOrCapture(unexpectedOmissionRoute(group, route)); err != nil {
+				return err
+			}
+		}
+		decoded.pending = nil
+	}
+	return observeWireOmissions(wire, group, recorder, false)
 }
 
 // readExaBGPRoutes reads the speaker's messages until one UPDATE carries at

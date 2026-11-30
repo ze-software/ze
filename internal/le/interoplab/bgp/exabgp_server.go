@@ -42,6 +42,7 @@ import (
 func runExaBGPServer(args []string, output io.Writer) error {
 	flags := flag.NewFlagSet("exabgp-server", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
+	dut := flags.String("dut", "exabgp", "compare against exabgp (release recording) or ze (apply wire allowances)")
 	port := flags.Int("port", 0, "listen port")
 	_ = flags.Bool("terse", false, "terse output")
 	// --save was accepted and ignored until 2026-09-05, which is a flag that
@@ -50,12 +51,19 @@ func runExaBGPServer(args []string, output io.Writer) error {
 	// expectation adaptable by evidence rather than by eye.
 	saveDir := flags.String("save", "", "directory to write the frames the speaker sent")
 	if err := flags.Parse(args); err != nil {
-		return err
+		if errors.Is(err, flag.ErrHelp) {
+			_, err := fmt.Fprintln(output, exabgpServerUsage)
+			return err
+		}
+		return fmt.Errorf("%w: %s", err, exabgpServerUsage)
 	}
 	if flags.NArg() != 1 || *port < 0 {
-		return errors.New("exabgp-server wants [--port N] CASE.ci")
+		return errors.New(exabgpServerUsage)
 	}
-	spec, err := readExaBGPCase(flags.Arg(0))
+	if *dut != "ze" && *dut != "exabgp" {
+		return fmt.Errorf("unknown --dut %q: %s", *dut, exabgpServerUsage)
+	}
+	spec, err := readExaBGPCaseForDUT(flags.Arg(0), *dut == "ze")
 	if err != nil {
 		return err
 	}
@@ -101,6 +109,7 @@ func runExaBGPServer(args []string, output io.Writer) error {
 	if _, err := fmt.Fprintf(output, "PORT %d\n", tcpAddress.Port); err != nil {
 		return err
 	}
+	var captureErr error
 	for connectionIndex := 1; connectionIndex <= connections; connectionIndex++ {
 		connection, err := listener.Accept()
 		if err != nil {
@@ -113,9 +122,15 @@ func runExaBGPServer(args []string, output io.Writer) error {
 		err = serveExaBGPConnection(connection, spec, connectionIndex, recorder, output)
 		recorder.close()
 		_ = connection.Close()
-		if err != nil {
-			return fmt.Errorf("connection %d: %w", connectionIndex, err)
+		if mismatch := recorder.comparisonError(); mismatch != nil {
+			captureErr = errors.Join(captureErr, fmt.Errorf("connection %d: %w", connectionIndex, mismatch))
 		}
+		if err != nil {
+			return errors.Join(captureErr, fmt.Errorf("connection %d: %w", connectionIndex, err))
+		}
+	}
+	if captureErr != nil {
+		return captureErr
 	}
 	_, err = fmt.Fprintln(output, "successful")
 	return err
@@ -127,9 +142,7 @@ func runExaBGPServer(args []string, output io.Writer) error {
 // uppercase hex, so neither line can be read as the other.
 const exabgpSignalMarker = "SIGNAL"
 
-// exabgpSessionLength bounds one session from its accept to its last step. A
-// case that `option=timeout:` gives a per-message limit is still bounded by it.
-const exabgpSessionLength = 60 * time.Second
+const exabgpServerUsage = "exabgp-server wants [--dut exabgp|ze] [--port N] [--terse] [--save DIR] CASE.ci"
 
 // exabgpWire reads one session's messages, each under the earlier of the
 // session's end and the case's per-message limit, so a speaker that sends
@@ -138,6 +151,7 @@ const exabgpSessionLength = 60 * time.Second
 type exabgpWire struct {
 	connection     net.Conn
 	sessionEnd     time.Time
+	holdTime       time.Duration
 	messageTimeout time.Duration
 	// unknownMessageSent is set when the mock followed its KEEPALIVE with the
 	// type 255 message (`option=open:send-unknown-message`). The speaker is
@@ -216,8 +230,15 @@ func serveExaBGPConnection(connection net.Conn, spec exabgpCase, connectionIndex
 	matched := 0
 	if spec.inspectOpen {
 		actualOpen := speakerMessage(bgpOpen, body)
+		recorder.record(actualOpen)
 		if !bytes.Equal(actualOpen, steps[0].frame) {
-			return fmt.Errorf("OPEN = %X, want %X", actualOpen, steps[0].frame)
+			err := staleWireAllowance(steps[:1], exabgpStep{kind: exabgpStepFrame, frame: actualOpen})
+			if err == nil {
+				err = fmt.Errorf("OPEN = %X, want %X", actualOpen, steps[0].frame)
+			}
+			if err := recorder.rejectOrCapture(err); err != nil {
+				return err
+			}
 		}
 		matched++
 	}
@@ -230,6 +251,8 @@ func serveExaBGPConnection(connection net.Conn, spec exabgpCase, connectionIndex
 	// its AS and its router id, and the socket carries both addresses. A
 	// fixture that changed its config would otherwise need this mock changed
 	// with it.
+	// The mock echoes the peer's OPEN hold time. Its omission observer must keep this session alive.
+	wire.holdTime = time.Duration(binary.BigEndian.Uint16(openBody[3:5])) * time.Second
 	facts := exabgpSessionFacts(connection, openBody, spec.asn)
 	peerAS := uint16(spec.asn)
 	if spec.asn > 0xffff {
@@ -285,13 +308,10 @@ func serveExaBGPConnection(connection net.Conn, spec exabgpCase, connectionIndex
 		for end < len(steps) && steps[end].sequence == steps[position].sequence {
 			end++
 		}
-		if err := runExaBGPGroup(wire, steps[position:end], recorder, facts, output, replay, decoded); err != nil {
+		if err := runExaBGPGroup(&wire, steps[position:end], recorder, facts, output, replay, decoded); err != nil {
 			return err
 		}
 		position = end
-	}
-	if count := recorder.mismatches(); count > 0 {
-		return fmt.Errorf("%d frame(s) the speaker sent match no expectation", count)
 	}
 	return nil
 }
@@ -299,7 +319,7 @@ func serveExaBGPConnection(connection net.Conn, spec exabgpCase, connectionIndex
 // runExaBGPGroup performs one sequence group of a session's script.
 // orderExaBGPCase made an action the only step of its group, so a group is
 // either frames or one action.
-func runExaBGPGroup(wire exabgpWire, group []exabgpStep, recorder *frameRecorder, facts bridge.SessionFacts, output io.Writer, replay *exabgpReplay,
+func runExaBGPGroup(wire *exabgpWire, group []exabgpStep, recorder *frameRecorder, facts bridge.SessionFacts, output io.Writer, replay *exabgpReplay,
 	decoded *exabgpDecodedRoutes,
 ) error {
 	switch group[0].kind {
@@ -357,14 +377,18 @@ func exabgpShutdownNotification(communication string) []byte {
 // matchExaBGPFrames reads from the speaker until every frame of one group has
 // matched. Inside a group the frames match in any order, because a fixture
 // states what the speaker owes rather than the order its encoder picks.
-func matchExaBGPFrames(wire exabgpWire, segment []exabgpStep, recorder *frameRecorder, facts bridge.SessionFacts, replay *exabgpReplay) error {
-	remaining := make([]exabgpStep, 0, len(segment))
-	remaining = append(remaining, segment...)
+func matchExaBGPFrames(wire *exabgpWire, segment []exabgpStep, recorder *frameRecorder, facts bridge.SessionFacts, replay *exabgpReplay) error {
+	remaining := slices.DeleteFunc(slices.Clone(segment), exabgpStep.omitted)
+	var closing bool
 	for len(remaining) > 0 {
 		messageType, body, err := wire.read()
 		// A read that fails here is a group the speaker stalled on, so the
 		// error says what it still owed, not only that the socket ended.
 		if err != nil {
+			if a := remaining[0].allowance; a != nil {
+				return fmt.Errorf("sequence %d: Ze frame %X never arrived (%s%s); remove the allowance if the difference is gone: %w",
+					segment[0].sequence, remaining[0].frame, ExaBGPAllowedWireOption, a.text, err)
+			}
 			return fmt.Errorf("sequence %d: %d expected frame(s) never arrived (first: %X): %w",
 				segment[0].sequence, len(remaining), remaining[0].frame, err)
 		}
@@ -373,20 +397,37 @@ func matchExaBGPFrames(wire exabgpWire, segment []exabgpStep, recorder *frameRec
 		}
 		actual := speakerMessage(messageType, body)
 		recorder.record(actual)
-		found := -1
-		for index, wanted := range remaining {
-			if bgpFrameEqual(actual, wanted.frame) {
-				found = index
-				break
+		found := slices.IndexFunc(remaining, func(wanted exabgpStep) bool { return bytes.Equal(actual, wanted.frame) })
+		if found < 0 {
+			found = slices.IndexFunc(remaining, func(wanted exabgpStep) bool {
+				return wanted.allowance == nil && bgpFrameEqual(actual, wanted.frame)
+			})
+		}
+		stale := false
+		if found < 0 {
+			observed := exabgpStep{kind: exabgpStepFrame, frame: actual}
+			if err := staleWireAllowance(segment, observed); err != nil {
+				if err := recorder.rejectOrCapture(err); err != nil {
+					return err
+				}
+				// Capture may follow the actual release frame into the next group.
+				// Keep its rejection and never check an alternate document against it.
+				found = slices.IndexFunc(remaining, func(step exabgpStep) bool { return step.matchesRelease(observed) })
+				if found < 0 {
+					continue
+				}
+				stale = true
 			}
 		}
 		// The frame matched, so the fixture's document for it is now owed.
 		// Checked here rather than beside the hex because a `.ci` states the
 		// two as one expectation: the bytes, and what a script attached to
 		// this peer reads when those bytes arrive.
-		if found >= 0 && remaining[found].wantJSON != "" {
+		if !stale && found >= 0 && remaining[found].wantJSON != "" {
 			if err := matchExaBGPDocument(body, remaining[found].wantJSON, facts); err != nil {
-				return err
+				if err := recorder.rejectOrCapture(err); err != nil {
+					return err
+				}
 			}
 		}
 		// The mock sent the type 255 message right behind its KEEPALIVE, and
@@ -414,15 +455,16 @@ func matchExaBGPFrames(wire exabgpWire, segment []exabgpStep, recorder *frameRec
 			// The first frame still owed is named as the read failure above
 			// names it, so one allowance text covers a case whichever way the
 			// missing frame shows: a timeout, or a frame that arrived instead.
-			return fmt.Errorf("unexpected message = %X; %d expected frames remain (first: %X)",
-				actual, len(remaining), remaining[0].frame)
+			return fmt.Errorf("sequence %d: unexpected message = %X; %d expected frames remain (first: %X)",
+				segment[0].sequence, actual, len(remaining), remaining[0].frame)
 		}
-		remaining = append(remaining[:found], remaining[found+1:]...)
+		remaining = slices.Delete(remaining, found, found+1)
+		closing = messageType == bgpNotification
 		if err := replay.matched(wire.connection, messageType, actual); err != nil {
 			return err
 		}
 	}
-	return nil
+	return observeWireOmissions(wire, segment, recorder, closing)
 }
 
 // bgpRouteRefresh is the ROUTE-REFRESH message type (RFC 2918 Section 3).
@@ -641,8 +683,9 @@ func canonicalJSON(document []byte) []byte {
 // and close do nothing and capturing answers false, so the serve loop keeps its
 // stop-at-the-first-mismatch behavior.
 type frameRecorder struct {
-	file  *os.File
-	wrong int
+	file          *os.File
+	wrong         int
+	firstMismatch error
 }
 
 func newFrameRecorder(directory, casePath string, connection int) (*frameRecorder, error) {
@@ -676,11 +719,27 @@ func (r *frameRecorder) mismatch() {
 	}
 }
 
-func (r *frameRecorder) mismatches() int {
-	if r == nil {
-		return 0
+// rejectOrCapture keeps the reason a capture cannot pass while letting the
+// rest of the script run. Ordinary comparisons return the error immediately.
+func (r *frameRecorder) rejectOrCapture(err error) error {
+	if !r.capturing() {
+		return err
 	}
-	return r.wrong
+	r.mismatch()
+	if r.firstMismatch == nil {
+		r.firstMismatch = err
+	}
+	return nil
+}
+
+func (r *frameRecorder) comparisonError() error {
+	if r.wrong == 0 {
+		return nil
+	}
+	if r.firstMismatch != nil {
+		return fmt.Errorf("%d captured comparison failure(s): %w", r.wrong, r.firstMismatch)
+	}
+	return fmt.Errorf("%d frame(s) the speaker sent match no expectation", r.wrong)
 }
 
 func (r *frameRecorder) close() {
@@ -691,7 +750,10 @@ func (r *frameRecorder) close() {
 
 func readBGPWireMessage(reader io.Reader) (byte, []byte, error) {
 	header := make([]byte, bgpHeaderLength)
-	if _, err := io.ReadFull(reader, header); err != nil {
+	if n, err := io.ReadFull(reader, header); err != nil {
+		if n > 0 {
+			return 0, nil, fmt.Errorf("%w: header: %w", errExaBGPPartialFrame, err)
+		}
 		return 0, nil, err
 	}
 	length := int(binary.BigEndian.Uint16(header[16:18]))
@@ -699,8 +761,10 @@ func readBGPWireMessage(reader io.Reader) (byte, []byte, error) {
 		return 0, nil, fmt.Errorf("invalid BGP length %d", length)
 	}
 	body := make([]byte, length-bgpHeaderLength)
-	_, err := io.ReadFull(reader, body)
-	return header[18], body, err
+	if _, err := io.ReadFull(reader, body); err != nil {
+		return 0, nil, fmt.Errorf("%w: body: %w", errExaBGPPartialFrame, err)
+	}
+	return header[18], body, nil
 }
 
 func rewriteAS4Capability(openBody []byte, asn uint32) {
