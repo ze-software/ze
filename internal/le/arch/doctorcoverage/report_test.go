@@ -206,7 +206,7 @@ var notProblemPackages = []string{
 
 // notProblemSurvivor is the one file whose uncovered sites AC-44 permits: the
 // five-stage startup-failure lines that
-// plan/release/fixes/spec-doctor-reports-failed-plugin-startup.md owns until
+// plan/post-release/features/spec-doctor-reports-failed-plugin-startup.md owns until
 // it lands.
 const notProblemSurvivor = "internal/component/plugin/server/startup.go"
 
