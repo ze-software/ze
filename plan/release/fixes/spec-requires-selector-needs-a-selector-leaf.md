@@ -9,7 +9,7 @@
 | Release reason | Shipped CLI correctness: the daemon accepts a command registration that refuses every operator line, and the CLI rule tells authors to write that registration. It has shipped twice (`announce` 2026-08-31, `request plugin restart` 2026-11-12), and the second one broke a fix line `ze doctor` prints. Each was fixed for its own command only, so the producer of the defect is still in the tree. That is incorrect shipped behaviour (`plan/README.md`, `release/fixes/`), not tooling |
 | RFC gaps | - |
 | Depends | - |
-| Phase | design |
+| Phase | verification |
 | Handoff | - |
 | Updated | 2026-11-30 |
 
@@ -290,24 +290,24 @@ Approve catching the broken registration at startup, checking each alias against
 
 ### Critical Review Checklist
 
-| Check | Evidence owed |
-|-------|---------------|
-| Admission | All supported inputs, collision precedence, no reservation on failure, full per-path model/alias coverage and constructor propagation. |
-| Dispatch | A working named plugin is restarted; missing names and missing peer selectors stop before their handlers. Preserve specific faults, valid out-of-band context, control of actual targets and pipe behavior. |
+| Check | Verification |
+|-------|--------------|
+| Admission | Verified by TestBuiltinPeerGuardChecksEffectiveSelector, TestBuiltinPeerGuardChecksEachAlias and TestBuiltinStartupRefusesUnmodeledPeerGuard in the final tagged job. |
+| Dispatch | The linked-model proof passed with all 28 current peer paths. The live SSH fixture passed with both named restart forms and its missing-name control. TestDispatchTerminalNounSelectorNamesTheRealFault preserves specific argument fault diagnostics. |
 
 ### Deliverables Checklist
 
 | Deliverable | Verification |
 |-------------|--------------|
-| Builtin admission plus fixtures | Scoped package tests, both startup/loader routes and BGP-enabled modeled-path census; reach healthy BGP-free startup. |
-| Named restart and operator guidance | Plugin suite, both accepted spellings and bare refusal; two architecture instructions and rendered source rule reviewed. |
+| Builtin admission plus fixtures | The final tagged job passed both registration routes, both startup reporters, the 28-path BGP census and five benchmarks. TestBuiltinStartupAcceptsLinkedModelWithoutBGP passed in the ze_core run. |
+| Named restart and operator guidance | The case passed 80 stress invocations and its promoted run in the plugin suite. The CLI directive and the operator-error rule rendered freshly; command-verbs.md and error-surface.md were independently reviewed. |
 
 ### Security Review Checklist
 
 | Check | Evidence owed |
 |-------|---------------|
-| Scope of guard | A name or route prefix never substitutes for a peer. Keep the existing dispatch guard and authorization path; no malformed handler may run or reserve the path. |
-| Correct target | An omitted typed name changes no process; valid names reach only the configured plugin. Existing explicit-all semantics remain. |
+| Scope of guard | Verified at 7b5c7b5867 by TestBuiltinPeerGuardChecksEffectiveSelector, TestBuiltinPeerGuardChecksEachAlias and TestLinkedPeerGuardPaths. Omitted targets do not run or reserve malformed commands. TestMissingPeerFixMasksInlineCredentials checks diagnostic masking. |
+| Correct target | Verified by the SSH fixture’s generations 1, 2 and 3. The real process remains after the bare refusal and is replaced once per accepted name. The rule retains its explicit-all boundary. |
 
 ### Failure Routing
 
@@ -383,3 +383,184 @@ The startup check validates the declared path’s ability to name a peer. It doe
 - [ ] Any lesson routed to its governing surface under `ai/rules/planning.md`; no lesson artifact created merely for closure
 - [ ] **Commit A:** code + tests + docs + edited spec + any journal rows owed by the work
 - [ ] **Commit B:** `remove plan/release/fixes/spec-requires-selector-needs-a-selector-leaf.md` only, in the same `./le commit create` script (commit A preserves the spec in history)
+
+## Implementation Summary
+
+### What Was Implemented
+
+The registration and startup repair landed in 7b5c7b5867. Dispatcher.RegisterWithOptions rejects the missing leaf before publishing a command. Its typed error reaches both startup owners. The first targeted run passed the AC-1 cases and both startup reporters, then exposed the missing withdrawal ID in AC-2. The final tagged run passed all specified cases and five one-iteration benchmarks (selector3-targets-and-benchmarks.log, exit 0 in 244.0s, detail in job-selector-targets-and-benchmarks-76784f72.log). The named restart fixture passed 80 times under load and is now in the live plugin suite. Commits 8bd8810d68 and ab5825d69d corrected the authoring and recovery guidance. Verification log names below are under `tmp/session/2026-11-27-223303/scratch/`.
+
+### Bugs Found/Fixed
+
+- The new negative cases originally admitted missing, empty, differently cased and typed-name argument definitions for a flagged command. The baseline output includes `--- FAIL: TestBuiltinPeerGuardChecksEffectiveSelector/nil` and failures for the other shapes.
+- The linked BGP census identified a suggested withdrawal that dropped the supplied route ID. Its fix must retain the ID when inserting the missing peer. The producer repair in 7b5c7b5867 passed the complete linked-census withdrawal case and targeted inline-value and credential diagnostics.
+- Review found that a second restart could clear a stopped warning from the first. The draft checks the health reports after each replacement.
+
+### Documentation Updates
+
+The rule point and the rendered CLI directive now distinguish guarded peers from mandatory member arguments. The verb page corrects its declaration table and author checklist, documents the startup refusal and gives the withdrawal fix with its supplied ID. The operator-error page and corresponding source directive state the approved recovery for this build defect. Commit ab5825d69d records the final source directive, rendered rule, verb example and startup-error page. The source-anchor check in selector3-doc-check-all.log passed all 6,317 paths across 931 packages; rule rendering, round trip, metadata and digest passed. The command returned 1 and reported 17 published catalog differences: the wiki catalog and the generated references for `show bgp peer rib`, `show bgp rib`, `show bgp rib best` and `show bgp rib protocol`. It also reported a stale local discovery index. The subsequent native index update added both new selector-model test files to ai/DOCS-TO-CODE.md. The two local index files are ignored generated artifacts. The opening and closing global citation reports both identify one dangling self-reference in the unrelated login-identity spec; a whole-tree search found no citing file for this spec outside itself.
+
+### Deviations from Plan
+
+The BGP census exposed the withdrawal-ID diagnostic while exercising AC-2. Its existing command syntax stays the same; the operator must be able to apply the suggested fix without losing a correctly supplied argument. No acceptance criterion has been removed.
+
+## Mistake Log
+
+| Kind | What happened | What was true instead | How discovered | Action |
+|------|---------------|----------------------|----------------|--------|
+| Approach | The extended SSH test initially read the health reports only after the second successful restart. | The next restart may clear a stopped warning from the first. | Independent review of the running-plugin fixture and its cleanup. | Read both errors and warnings after generation 2 and again after generation 3. |
+
+## Implementation Audit
+
+### Requirements from Task
+
+| Requirement | Status | Location | Notes |
+|-------------|--------|----------|-------|
+| Refuse an unusable flag on any modeled builtin path. | Verified | command.go: RegisterWithOptions; command_test.go: TestBuiltinStartupRefusesUnmodeledPeerGuard | Both loaders propagate the typed cause; the direct and alias tests cover before-publication behavior and corrected retries. |
+| Preserve valid peer commands and model-aware suggested fixes. | Verified for the linked BGP set | builtin_selector_model_test.go: TestLinkedPeerGuardPaths; arg_faults.go: writeMissingSelectorHead | The 28 original guarded paths accept the suggested command with its peer supplied. The repaired withdrawal retains its ID; the inline credential control confirms redaction. The ze_core run of TestBuiltinStartupAcceptsLinkedModelWithoutBGP passed (job-selector-no-bgp-f1a44fe2.log). |
+| Name the affected build and recovery in both startup modes, retaining the daemon mirror. | Verified | main.go: logStartupFailure and reportBuiltinPeerGuardFailure; service_web.go: runWebOnly | The targeted hub tests passed on both surfaces; the generic web-failure control keeps its separate fix. |
+| Keep restart operable by name and correct the authoring rule. | Verified on the named fixture | plugin-restart-external-running.ci, command-verbs.md, CLI and operator-error rule points | The draft passed all 80 repetitions under load. The promoted case passed in the full plugin run (case 1002, 8.4s). |
+
+### Acceptance Criteria
+
+| AC ID | Status | Demonstrated By | Notes |
+|-------|--------|-----------------|-------|
+| AC-1 | Verified | TestBuiltinPeerGuardChecksEffectiveSelector, TestBuiltinStartupRefusesUnmodeledPeerGuard, TestBuiltinPeerGuardStartupDiagnostic, TestWebOnlyBuiltinPeerGuardStartupDiagnostic | Final tagged job passed the valid and refused shapes, both startup reporters, unknown-owner handling and typed cause. |
+| AC-2 | Verified in BGP-enabled and BGP-free compositions | TestLinkedPeerGuardPaths, TestMissingPeerFixPreservesInlineValues, TestMissingPeerFixMasksInlineCredentials, TestDispatchTerminalNounSelectorNamesTheRealFault | The 28 BGP paths retain their valid targets, all five setup benchmarks ran once, and TestLoadersCarryTheDeclaredAuditAction passed. |
+| AC-3 | Named end-to-end scenario passed 80/80; promoted | plugin-restart-external-running | Generation 1 serves after bare refusal, generation 2 after positional restart and generation 3 after keyword restart. Steps 7–8 and 11–12 check health after each success. Case 1002 passed in the full plugin run (8.4s). |
+| AC-4 | Verified | 8bd8810d68, ab5825d69d; selector3-final-render.log, selector3-final-condensed.log, selector3-final-metadata.log | The author checklist, owning pages, source directives and rendered CLI and operator-error rules agree; existing explicit-all exception preserved. |
+| AC-5 | Verified | TestBuiltinPeerGuardChecksEachAlias, TestBuiltinPeerGuardChecksEffectiveSelector | Both mixed-alias orders, retained held paths, retry after refusal and the wire-collision control pass. |
+
+### Tests from TDD Plan
+
+| Test | Status | Location | Notes |
+|------|--------|----------|-------|
+| Registration shapes, alias orders and normal startup | PASS | server/command_test.go | The prefixed baseline log showed the malformed entries being admitted. Final tagged job passed all three tests. |
+| Linked BGP model and suggested fixes | PASS | server/builtin_selector_model_test.go, server/command_test.go and server/dispatch_selector_fault_test.go | All 28 historical cases and the inline ID/credential controls passed. TestBuiltinStartupAcceptsLinkedModelWithoutBGP also passed under ze_core. |
+| Human diagnostics and the daemon's coded mirror | PASS | hub/startup_gate_test.go, hub/web_only_owner_test.go | Both startup diagnostics passed, including the ordinary web construction failure. |
+| Benchmarks and audit setup | PASS | server/benchmark_test.go, benchmark_support_test.go and command_audit_test.go | BenchmarkDispatch, BenchmarkDispatchLookup, BenchmarkPluginStartup, BenchmarkConnect and BenchmarkMemoryPerConnection all executed one iteration, and TestLoadersCarryTheDeclaredAuditAction passed. |
+| External plugin restart | PASS, 80/80; promoted | test/plugin/plugin-restart-external-running.ci | The functional draft passed 1/1 in 6.0s. The stress log shows 80 successful invocations with four workers and two burners. |
+| Rule checks | PASS | CLI and operator-error source directives, rendered rules and both architecture pages | Native render and condensed checks were fresh. Metadata passed. |
+
+### Files from Plan
+
+| File | Status | Notes |
+|------|--------|-------|
+| internal/component/plugin/server/command.go, command_test.go, builtin_selector_model_test.go, builtin_selector_nobgp_test.go | Landed | 7b5c7b5867. Admission, direct/alias tests, BGP model, and BGP-free model. |
+| internal/component/plugin/server/benchmark_support_test.go, benchmark_test.go, command_audit_test.go | Landed and exercised | 7b5c7b5867. One resolved model supplies the path map and argument definitions. |
+| cmd/ze/hub/main.go, service_web.go, startup_gate_test.go, web_only_owner_test.go | Landed and exercised | 7b5c7b5867. Two distinct startup reporters. |
+| internal/component/plugin/server/arg_faults.go | Landed and exercised | writeMissingSelectorHead uses bound arguments when restating the missing-peer fix. |
+| test/plugin/plugin-restart-external-running.ci | Landed | 7b5c7b5867. Both named forms, bare, unknown and health observations. |
+| CLI/operator-error point files and rendered directives; command-verbs.md and error-surface.md | Landed and reviewed | 8bd8810d68 and ab5825d69d. Source anchor finalized in 7b5c7b5867. |
+| website/changes/fragments/requires-selector-needs-a-selector-leaf.md | Prepared and independently reviewed | Release fragment SHA-256 ebf2e4e81fbd009f241e381a447acd501e456e9460a1a66ea41f53dfc3d13247. |
+
+### Broader package run
+
+The full server and hub package run in `job-unit-pkg-b001ceb0.log` returned 1. The seven server failures appear below so the package result can be distinguished from the targeted #3 cases. The hub groups follow the server table.
+
+| Failing server tests | Evidence and owning behavior |
+|----------------------|------------------------------|
+| TestDisseminationOwnerUsesSameInstance, TestDisseminationOwnerRequiresCompleteGrants, TestDisseminationValidationCompletesConfiguredInstance | The synthetic dissemination message declares no `direction` tag, but the fixture config uses it. `job-unit-pkg-10a7b02a.log` recorded the same failures before #3. The grant/validator work is recorded at f6710d6e5f. |
+| TestDeclarationsConfigRefusedReadOnly | The unflagged declarations query returned done and the fixture could not find its helper-started marker (local_bridge_test.go). The same failure is present in the earlier full-package log. |
+| TestDeclarationChangesNamesEachDifference | The test treats ReceiveUpdate alone as a process declaration change. externalDeclarationsEqual in reload_declarations.go omits the bus fields, as reload_declarations_bus_test.go requires (34f8c2b490). The earlier run did not reach this test. |
+| TestJudgeDeclarationAgreesWithTheValidators | Stage-1 JudgeDeclaration expected an unserved-command refusal for the external acme-probe target. refuseUnservedCommandNodes depends on the published external schema rows (c370011e55). This is an external-plugin declaration check. The earlier run did not reach this test. |
+| TestReloadRollbackOfLostRunningConfigReachesRestart | The expected message says Ze could not restart it. The transaction orchestrator deliberately reports an ErrRestartRefused as “ze refused to restart it” (5966274823). The earlier run did not reach this test. |
+
+The same full-package log reports 37 hub test functions red. Source triage separated their failure points from the two targeted startup reporters that passed on the committed repair.
+
+| Hub group | What failed |
+|-----------|-------------|
+| Configured plugin conformance | Eleven TestConfiguredPluginConformance cases received unknown command for `request plugin conformance name accepted`. Two have matching November 29 evidence in session 2026-11-29-103048 (job-unit-pkg-872fbfba.log and job-unit-pkg-4cfd1147.log). The remainder have current-run attribution only. |
+| RADIUS and context propagation | The RADIUS accounting fixture timed out waiting for its first packet before it started the reload. Two request-context identity/dispatcher tests expected the original or nil context and received the timeout context produced by command_timeout.go (ebe5ba49ae). |
+| Key paths, key permissions and MCP listener/TLS | Fourteen key tests, four RFC 9728 listener tests and the TLS portions of two MCP service tests report a group-writable fixture directory (mode 0775, observed umask 0002). The no-TLS subcase calls startMCPServer directly, bypassing the boot-time filterMgmtListener responsible for exposure policy. All 14 key-file tests passed on rerun under umask 022 (job-selector-final-hub-06bdee03.log). The listener and MCP results are from the original run. |
+| SSH editor and surface parity | The two SSH PTY failures timed out waiting for config-set screen text or for storage shutdown (session_authz_test.go). No earlier runtime comparison was found for these or for the surface-parity results. The command-surface test successfully constructed NewServer, then reported 30 missing shell completions and two unserved thanks paths. The restart SSH fixture separately passed all 80 stress runs. |
+
+The scoped two-package lint identified one finding on a changed line. In a startup test, iterating over a slice copied a 160-byte Issue. Commit 65643a6ac9 corrected the loop. Both startup tests passed on those bytes. The final hub lint run still reported the same 11 findings in each of its five build profiles, all in six files untouched by this spec (main_reload.go, its auth and managed test files, managed_owner.go, managed_server.go and session_editor.go). See `selector3-scoped-lint.log` and `selector3-final-lint-hub.log`.
+
+### Broader functional run
+
+The full plugin run exited 1 after 576 seconds within its 1,500-second budget. Of 1,441 cases, 1,261 passed, 147 skipped, 31 failed assertions and two timed out. The promoted plugin restart passed in 8.4 seconds. The detailed results and duration are in `selector3-full-plugin.log` and `selector3-plugin-cost.log`.
+
+Earlier runs in the same checkout had already reported 25 of the 33 unsuccessful cases, including both editor-commit timeouts. Eight cases had passed previously. Two external CLI clients could not connect to SSH, one unguarded plugin completion missed its command text, one policy observer timed out draining plugin events, two route-server observers missed End-of-RIB, and MUP and NO_ADVERTISE failed their packet comparisons. Their reported failures concern those observations. None reported a selector registration refusal or failed a selector criterion.
+
+### Audit Summary
+
+All five acceptance criteria have passing scoped evidence. The tagged run exercised all 28 linked BGP commands and both startup reporters. The BGP-free startup passed in 47.5s (job-selector-no-bgp-f1a44fe2.log). The named restart passed 80 end-to-end repetitions and the full plugin run’s live case. The aggregate package and functional failures are recorded above. The independent four-round review is clean at the final test-only lint revision, 65643a6ac9. Both startup tests passed again on those bytes (job-selector-final-hub-06bdee03.log). No whole-tree verification was run.
+
+## Goal Validation (BLOCKING)
+
+| Goal (from Task) | Evidence Type | Concrete Evidence |
+|------------------|---------------|-------------------|
+| Refuse malformations while preserving valid commands. | Scoped tests, positive controls and pre-fix comparison | Pre-fix bootstrap admitted a nil argument list with the flag. The tagged server/command cases and TestLinkedPeerGuardPaths subsequently passed (selector3-targets-and-benchmarks.log). The separate ze_core startup passed (job-selector-no-bgp-f1a44fe2.log). |
+| Identify an unusable build in both startup modes. | Startup test and structured log/report capture | TestBuiltinPeerGuardStartupDiagnostic and TestWebOnlyBuiltinPeerGuardStartupDiagnostic passed with the classified signal, ordinary web control and the daemon log mirror. |
+| Preserve the named operation and correct author guidance. | Live SSH process observations and anchored document changes | Commits 8bd8810d68 and ab5825d69d document the two target shapes and recovery. The draft passed 80/80. The promoted fixture passed in the full plugin run (8.4s). The local discovery index now covers both added Go tests. |
+
+## Work Not Done
+
+| What was not done | Why | The spec that now owns it |
+|-------------------|-----|---------------------------|
+| None within the approved scope. | All five acceptance criteria passed their scoped checks. The package, functional, document and lint checks retain the independent failures described in this audit. | None. |
+
+## Review Gate
+
+| Field | Value |
+|-------|-------|
+| Artifact | tmp/review/requires-selector-needs-a-selector-leaf-fa2c3a81-8a07-4c39-9832-7480e28ed4a1.md |
+| `./le spec review check` | CLEAN. The native check verified 13 executable/source/test files and their hashes. All 17 reviewed blob contents and modes, including the four departed pages, matched 65643a6ac9 with zero working-copy discrepancies. |
+| Rounds | 4. The final round checked the test-only lint correction. The independent review found no outstanding issue. |
+| Reviewer lenses used | selector_review examined registration and security, both startup diagnostics, test behavior, and the corresponding documentation in the product revision. The release fragment was reviewed separately. |
+
+### Findings fixed
+
+| Finding | Fix | Verified by |
+|---------|-----|-------------|
+| A missing-peer fix could drop an already-bound route ID. Preserving inline arguments also needed to account for quoted values and sensitive data. | Reconstruct the suggested command from the bound arguments, quote their values and mask sensitive leaves and anchors when printing it. | TestLinkedPeerGuardPaths/send_bgp_withdraw_id, TestMissingPeerFixPreservesInlineValues and TestMissingPeerFixMasksInlineCredentials passed in the final tagged run. |
+| The author checklist still said that every action takes a positional selector before the action word. | State where the action must name its target and let its model define the placement and spelling. | The reviewed command-verbs.md checklist and the positional and keyword calls in the promoted fixture. |
+| The startup test copied a 160-byte Issue on each iteration. | Read the slice element by index in 65643a6ac9. | Both hub startup tests passed again in job-selector-final-hub-06bdee03.log. The reviewer checked the final test blob in round 4. |
+| A second restart could mask an erroneous stopped warning from the first. | Keep the original generation-2 health checks before the keyword restart and run both checks again after generation 3. | Live fixture steps 7–8 and 11–12; 80 successful draft invocations (selector3-functional-stress.log). |
+
+## Pre-Commit Verification
+
+### Files Exist (ls)
+
+| File | Exists | Evidence |
+|------|--------|----------|
+| internal/component/plugin/server/builtin_selector_model_test.go | Yes | ls -l: 6,203 bytes. TestLinkedPeerGuardPaths is defined in the added file at 7b5c7b5867. |
+| internal/component/plugin/server/builtin_selector_nobgp_test.go | Yes | ls -l: 957 bytes. The BGP-free companion at 7b5c7b5867 defines TestBuiltinStartupAcceptsLinkedModelWithoutBGP and checks the linked schema before starting the server. |
+| website/changes/fragments/requires-selector-needs-a-selector-leaf.md | Yes | ls -l: 590 bytes. The fragment names this spec stem, CLI, and cli-commands. |
+| test/plugin/plugin-restart-external-running.ci | Yes | ls -l: 8,043 bytes. The promoted file contains the bare refusal at step 3, positional restart at step 5 and keyword restart at step 9. |
+
+### AC Verified (grep/test)
+
+| AC ID | Claim | Fresh Evidence |
+|-------|-------|----------------|
+| AC-1 | Invalid registrations fail before publication; both frontends report the defect. | Baseline red retained. The targeted run passed the admission and both startup reporter cases (selector3-red-all.log, selector3-green-targets.log). |
+| AC-2 | Correctly linked and dispatchable peer commands survive. | TestLinkedPeerGuardPaths exercised the actual 28-member model, and the five setup benchmarks all ran. The separate ze_core startup passed (job-selector-no-bgp-f1a44fe2.log). |
+| AC-3 | Only named restarts replace the target. | selector3-functional-draft.log: “pass  1/1  100.0%  6.0s”. selector3-functional-stress.log: “not reproduced in 80 invocation(s) under load”. Promoted fixture passed on its live run (PASS 1002 plugin-restart-external-running, 8.4s). |
+| AC-4 | Rules, architecture and recovery guidance match the implementation. | Commits 8bd8810d68 and ab5825d69d; all 35 rules rendered and round-tripped and all 6,317 source anchors passed. |
+| AC-5 | Wire and alias conflicts retain their identity and precedence. | Final tagged job: PASS TestBuiltinPeerGuardChecksEachAlias and TestBuiltinPeerGuardChecksEffectiveSelector. |
+
+### Wiring Verified (end-to-end)
+
+| Entry Point | .ci File | Verified |
+|-------------|----------|----------|
+| NewServer and public LoadBuiltins | Go fixture that reintroduces the historical malformed linked registration | PASS TestBuiltinStartupRefusesUnmodeledPeerGuard (3.48s). |
+| Daemon and standalone web startup | Real startup-owner tests (Go) | PASS TestBuiltinPeerGuardStartupDiagnostic and TestWebOnlyBuiltinPeerGuardStartupDiagnostic in the tagged job. |
+| SSH restart and real process replacement | test/plugin/plugin-restart-external-running.ci | Promoted file read: steps 3–4 retain generation 1, 5–8 observe generation 2 and its health, 9–12 observe generation 3 and its health, and 13 retains the unknown-name refusal. Case 1002 passed in the full plugin run (8.4s). |
+
+### Assumptions Resolved
+
+| ID | Final Status | Evidence |
+|----|--------------|----------|
+| A-1 | Confirmed | TestLinkedPeerGuardPaths exercised NewServer’s fully resolved model for the original direct and inherited command paths. |
+| A-2 | Confirmed | All 28 guarded paths in the BGP-enabled model have the required leaf. The direct control distinguishes out-of-band peer context from mandatory input validation. |
+| A-3 | Confirmed | TestBuiltinStartupAcceptsLinkedModelWithoutBGP passed with ze_core. Its control established that the BGP peer-delete path was absent, then NewServer successfully constructed the smaller registry. |
+
+### Documentation Verified
+
+| Documentation claim or category | Source evidence | Verified |
+|---------------------------------|-----------------|----------|
+| Action rule and author checklist | command.go, RegisterWithOptions and Dispatch; incomplete.go, selectorDef; argbind.go, ValidateArgs | Authoring commits 8bd8810d68 and ab5825d69d; all rule and source-anchor checks passed. |
+| Startup recovery and log delivery | hub/main.go, runYANGConfig and logStartupFailure; hub/service_web.go, runWebOnly; opererr.go, Error.Error | Commit ab5825d69d records the approved single-defect recovery on both pages; both hub reporter tests passed in selector3-green-targets.log. |
+| Valid supplied withdrawal ID in the proposed fix | TestLinkedPeerGuardPaths, withdraw-id row; YANG command send bgp withdraw id | PASS TestLinkedPeerGuardPaths/send_bgp_withdraw_id and TestMissingPeerFixPreservesInlineValues; command-verbs.md anchors the ID-preserving suggested line to arg_faults.go. |
+| User guide, protocol and inventory | CLI guide already documents both restart name spellings; no new command, schema or protocol field | Checked the 7b5c7b5867 footprint: there are no YANG, wire, SDK, inventory or public grammar changes. |
