@@ -9,7 +9,7 @@
 | Release reason | A registration field that decides nothing must not stay in the tree: a plugin author who sets `FatalOnConfigError` after child 1 would believe a refused configuration stops ze by that flag, when the operator's `mandatory` value is the only decider. |
 | RFC gaps | - |
 | Depends | spec-doctor-reports-failed-plugin-startup-1-mandatory-value-holds-boot |
-| Phase | Child 5 of the set `plan/release/fixes/spec-doctor-reports-failed-plugin-startup.md`, split from child 1 on 2026-11-30. Design written. `## Design documents` complete on 2026-11-30 (46 pages, 30 decision rows, each section read); `./le spec design check` owes only the judge. For the judge: the "Ze always starts" row of `core-design.md` is `agrees` because the exit AC-16 checks is child 1's behaviour, whose departure child 1 carries |
+| Phase | Child 5 of the set `plan/release/fixes/spec-doctor-reports-failed-plugin-startup.md`, split from child 1 on 2026-11-30. Design written. `## Design documents` complete on 2026-11-30 (46 pages, 30 decision rows, each section read); The judge refused the text of digest cd59a34f4e3a the same day; this revision answers it: the BGP boot refusal and `bgp-refuses-config-boot-refused.ci` moved to child 1 (its AC-12), so AC-16 is the deletion alone and no AC of this child checks a start outcome; each sentence child 1 makes false, and the `optionalboot` unit test, is given to exactly one child; the `hub-architecture.md` row's explanation is corrected; Current Behavior counts the `gr` comments. Owed next: the judge (`ze-design-judge`) |
 | Handoff | - |
 | Updated | 2026-11-30 |
 
@@ -29,9 +29,12 @@ describe the flag, so the tree states one rule. The ruling it follows is
 `plan/records/ruling-essential-services-hold-boot.md` (requirement 10: the
 value decides, not what the plugin is).
 
-The goal: no declaration in the tree says a plugin's configuration refusal
-stops ze, and each of the six plugins that said so still refuses the boot
-when it refuses its configuration, because its `mandatory` default is `yes`.
+The goal: no declaration, comment or page in the tree says a registration
+flag makes a plugin's configuration refusal stop ze. That each of the six
+plugins still refuses the boot when it refuses its configuration, because
+its `mandatory` default is `yes`, is child 1's outcome and is proved there
+(its AC-12, `bgp-refuses-config-boot-refused.ci`); this child changes no
+outcome.
 
 ## Required Reading
 
@@ -58,20 +61,44 @@ A search of `internal/`, `pkg/` and `cmd/` for `FatalOnConfigError` on
 2026-11-30 finds, outside tests: the field and the lookup in the registry;
 the one call in `startup.go`; a setting in the `register.go` of
 `internal/component/bgp/plugin` and of the BGP plugins `filter_modify`, `gr`,
-`llnh`, `rpki` and `rs`; comments that cite the flag in `gr` (two) and `llnh`
-(one); and a comment in `internal/test/plugins/optionalboot` saying the test
-plugin does not set it. In tests it is named by `filter_modify`, `gr` and `rs`
-(their config-refusal tests), by `optionalboot`, and by two plugin server
-tests that child 1 converts. The pages that name it are
-`docs/architecture/plugin/plugin-system.md` (the registration field table),
-`docs/architecture/plugin/plugin-relationships.md` (the BGP row),
-`docs/architecture/api/architecture.md` (a source anchor),
-`docs/architecture/api/process-protocol.md`, `docs/plugin-development/protocol.md`
-and `docs/functional-tests.md`.
+`llnh`, `rpki` and `rs`; comments that cite the flag or its reader in `gr`
+(three: `gr.go` around line 202, "a refusal is fatal (FatalOnConfigError,
+register.go)"; the comment above the setting in `register.go` around line 124,
+naming `configRefusalIsFatal`; `gr_capability.go` around line 286,
+"FatalOnConfigError made the refusal stop ze") and in `llnh` (one, `llnh.go`
+around line 74); and the package comment of `internal/test/plugins/optionalboot`
+(`register.go`), saying the test plugin does not set it. In tests it is named
+by the config-refusal tests of `filter_modify`
+(`TestNoPrependRefusesInboundASPathPrepend`) and `rs`
+(`TestRouteServerRefusesInboundASPathPrepend`), which assert the field is set;
+by two comments of `gr_capability_family_test.go` (around lines 73 and 141),
+which say the flag stops ze; by `optionalboot_test.go` around line 53, which
+calls `registry.IsFatalOnConfigError` to assert the provider does not set it;
+and by two plugin server tests that child 1 converts
+(`startup_alias_test.go`, `startup_config_refusal_test.go`). The pages that
+name it are `docs/architecture/plugin/plugin-system.md` (the registration
+field table), `docs/architecture/plugin/plugin-relationships.md` (the BGP
+row), `docs/architecture/api/architecture.md` (the sentence "One field
+decides what a rejected configuration does to startup" and a source anchor),
+`docs/architecture/api/process-protocol.md` (the Stage 2 refusal paragraph),
+`docs/plugin-development/protocol.md` ("Stage 2: Config") and
+`docs/functional-tests.md` (the `optionalboot` paragraph).
+
+**Who edits which mention.** Child 1 makes false every sentence that says the
+flag stops ze, so child 1 rewrites them in its own work (its AC-14): the
+paragraphs of `process-protocol.md`, `api/architecture.md` (with the flag's
+name in its source anchor), `docs/plugin-development/protocol.md` and
+`docs/functional-tests.md`, and the package comment of `optionalboot`. It
+corrects the rows of `plugin-system.md` and `plugin-relationships.md` to say
+nothing reads the flag. This child edits the rest: it deletes those two rows,
+the field, the lookup and the six settings, rewrites the three `gr` comments,
+the two `gr` test comments and the `llnh` comment to name the `mandatory`
+value, converts the `filter_modify` and `rs` assertions, and removes the
+`optionalboot` assertion with the lookup it calls.
 
 **Behavior to preserve:**
 - Each of the six plugins refuses a configuration it cannot serve at Stage 2, with the same message.
-- A refused configuration of any of them at boot stops ze from starting in service, through its `mandatory` value (child 1, AC-3).
+- A refused configuration of any of them at boot stops ze from starting in service, through its `mandatory` value: child 1's outcome (its AC-3 and AC-12), which this child does not change and does not test again.
 
 **Behavior to change:**
 - None a user sees. A plugin author can no longer set the flag.
@@ -95,11 +122,11 @@ and `docs/functional-tests.md`.
 | `ai/doors/le-tooling.md` | Boundaries | `internal/test/plugins/optionalboot` | "A bare `go test` omits the feature tags" | agrees | The owed runs go through `./le test unit pkg path`, which takes the feature tags |
 | `docs/architecture/plugin/plugin-system.md` | Registration fields | `internal/component/plugin/registry`; this spec changes the page | "Each plugin registers exactly one `registry.Registration` from its `init()`." | agrees | The `FatalOnConfigError` row of the field table, as child 1 leaves it ("nothing reads it"), is deleted in this child's phase; every other field row stands |
 | `docs/architecture/plugin/plugin-system.md` | Design decisions | same page | "starts each declared external program in query mode" | agrees | The flag was never part of the Stage 1 declaration (`rpc.DeclareRegistrationInput`), so query mode and offline validation read nothing different |
-| `docs/architecture/api/process-protocol.md` | 5-Stage Startup Protocol | `internal/component/plugin/registry`, `internal/test/plugins/optionalboot`; this spec changes the page | "A Stage 2 error response is a REFUSAL, and a dead transport is not." | agrees | A plugin's Stage 2 refusal still stops that plugin, and a dead transport is still no refusal; whether ze stops is the `mandatory` value (child 1). Any sentence of the section that still names `FatalOnConfigError`, and the anchor naming `configRefusalIsFatal`, go in this child's phase if child 1 left them |
+| `docs/architecture/api/process-protocol.md` | 5-Stage Startup Protocol | `internal/component/plugin/registry`, `internal/test/plugins/optionalboot` | "A Stage 2 error response is a REFUSAL, and a dead transport is not." | agrees | A plugin's Stage 2 refusal still stops that plugin, and a dead transport is still no refusal; whether ze stops is the `mandatory` value (child 1). Child 1 rewrites the paragraph that says the flag stops ze and removes the anchor naming `configRefusalIsFatal` (its AC-14 and its `departs` row on this section); this child edits nothing in the section, and AC-16's search confirms no name of the flag is left in it |
 | `docs/architecture/api/process-protocol.md` | Design decisions | same page | "Every engine operation names the message it carries" | agrees | No engine operation is added or changed |
 | `docs/architecture/api/process-protocol.md` | Design decisions | same page | "never drops events on queue overflow" | agrees | Event delivery is untouched |
 | `docs/architecture/api/process-protocol.md` | Design decisions | same page | "At boot, a plugin that only an optional dependency edge loads" | agrees | This child changes no boot outcome and the row names no flag: it neither stops ze for a plugin the operator never wrote nor drops one the config names. Child 1 departs from this row and rewrites it |
-| `docs/architecture/api/architecture.md` | Plugin Auto-Loading | `internal/component/plugin/registry` (`registry.go`); this spec changes the page | "has zero dependencies on plugin implementations" | agrees | The registry stays a leaf. The source anchor naming `FatalOnConfigError` and the sentence "One field decides what a rejected configuration does to startup", as child 1 leaves it, are removed |
+| `docs/architecture/api/architecture.md` | Plugin Auto-Loading | `internal/component/plugin/registry` (`registry.go`) | "has zero dependencies on plugin implementations" | agrees | The registry stays a leaf. Child 1 rewrites the sentence "One field decides what a rejected configuration does to startup" for the `mandatory` value and removes `FatalOnConfigError` from the section's source anchor (its AC-14); this child edits nothing on the page |
 | `docs/architecture/api/architecture.md` | Design decisions | same page | "it keeps the line intact and places an inline" | agrees | untouched: no `\| implied` line changes |
 | `docs/architecture/api/architecture.md` | Design decisions | same page | "Everything on the bus is a participant named by its configuration path" | agrees | untouched: no participant or message declaration changes |
 | `docs/architecture/api/architecture.md` | Design decisions | same page | "replaces the destinations its messages have by registration" | agrees | untouched |
@@ -109,7 +136,7 @@ and `docs/functional-tests.md`.
 | `docs/architecture/api/architecture.md` | Design decisions | same page | "The bus does not arbitrate between participants" | agrees | untouched |
 | `docs/architecture/api/architecture.md` | Design decisions | same page | "One display shows every registered default beside what the operator wrote" | agrees | The flag was never displayed; the `mandatory` default that replaces it is shown under `\| implied` by child 2 |
 | `docs/architecture/plugin/plugin-relationships.md` | bgp | `internal/component/bgp/plugin` (`register.go`); this spec changes the page | "BGP routing daemon" | agrees | The `FatalOnConfigError` row of the `bgp` table, which child 1 first corrects to "nothing reads it", is deleted; the table's other rows and the "Cross-Plugin Bus Dependencies" section that also anchors the package stand |
-| `docs/functional-tests.md` | Test-Only Internal Plugins (`internal/test/plugins/`) | `internal/test/plugins/optionalboot`; this spec changes the page | "Neither plugin declares a failure policy or" | agrees | The sentence loses the flag's name, in the form child 1 leaves the section after it converts the `optionalboot` tests |
+| `docs/functional-tests.md` | Test-Only Internal Plugins (`internal/test/plugins/`) | `internal/test/plugins/optionalboot` | "Neither plugin declares a failure policy or" | agrees | Child 1 rewrites the `optionalboot` paragraph for the value and the flag's name leaves it there (its AC-14). This child removes only the unit test's call of `registry.IsFatalOnConfigError`, which the paragraph's test anchor names by function and not by that call, so it edits nothing on the page |
 | `docs/architecture/core-design.md` | 1. System Architecture | `internal/component/bgp/plugin` (`register.go`) | "Phase 1: config-path plugins (BGP, iface, fib via ConfigRoots)." | agrees | BGP keeps its `ConfigRoots`; only its flag line goes. The page names no `FatalOnConfigError` |
 | `docs/architecture/core-design.md` | Design decisions | same page | "A commit fails when it configures a feature that programs only the Linux kernel" | agrees | untouched: no data-plane check changes |
 | `docs/architecture/core-design.md` | Design decisions | same page | "is refused at daemon start as well as at commit, reload and `ze config validate`" | agrees | untouched; the row of 2026-11-26 after it already supersedes its start half |
@@ -122,16 +149,16 @@ and `docs/functional-tests.md`.
 | `docs/architecture/core-design.md` | Design decisions | same page | "support both IPv4 (attr 3) and IPv6/MP_REACH" | agrees | untouched: `filter_modify`'s next-hop sets are not edited |
 | `docs/architecture/core-design.md` | Design decisions | same page | "applies only to forwarded routes" | agrees | untouched |
 | `docs/architecture/core-design.md` | Design decisions | same page | "is published through one queryable implied-filter seam" | agrees | untouched: `filter_modify`'s filter insertions are not edited |
-| `docs/architecture/core-design.md` | Design decisions | same page | "Ze always starts." | agrees | This child adds no departure and changes no start outcome: deleting a field nothing reads leaves every boot as child 1 leaves it. The exit 1 that AC-16 checks is child 1's behaviour, and child 1 carries and presents the departure from this row |
+| `docs/architecture/core-design.md` | Design decisions | same page | "Ze always starts." | agrees | This child changes no start outcome and no AC of it checks one: deleting a field nothing reads leaves every boot as child 1 leaves it. The BGP boot refusal is child 1's AC-12, with its test, and child 1 carries and presents the departure from this row |
 | `docs/architecture/core-design.md` | Design decisions | same page | "is superseded for the start: ze starts, that feature stays off" | agrees | untouched: a data-plane mismatch is not a plugin's configuration refusal |
 | `docs/architecture/api/commands.md` | Design decisions | `internal/component/plugin/registry` (`registry.go`) | "The pipe wins" | agrees | untouched: the page's anchors to the registry name `Registration.Commands` and `Registration.EventTypes`, neither of which changes |
 | `docs/architecture/api/commands.md` | Design decisions | same page | "A command may override any generic pipe operation" | agrees | untouched |
 | `docs/architecture/api/commands.md` | Design decisions | same page | "A pipe operation works on the answer of the command before it" | agrees | untouched |
 | `docs/architecture/route-selection.md` | Design decisions | `internal/component/plugin/registry` (`registry.go`, `ResolveDependencies`) | "It loads the connected routes source itself, as a dependency its own registration declares" | agrees | untouched: no `Dependencies` declaration changes |
-| `docs/guide/graceful-restart.md` | What Ze Advertises | `internal/component/bgp/plugins/gr` | "startup rather than leaving the daemon running without Graceful Restart" | agrees | Still true after this child: `bgp-gr`'s refusal at startup holds the boot through its `mandatory` default `yes` (children 4 and 1), not the flag. The two `gr` comments that cite the flag are rewritten to name the value |
+| `docs/guide/graceful-restart.md` | What Ze Advertises | `internal/component/bgp/plugins/gr` | "startup rather than leaving the daemon running without Graceful Restart" | agrees | Still true after this child: `bgp-gr`'s refusal at startup holds the boot through its `mandatory` default `yes` (children 4 and 1), not the flag. The three `gr` comments and the two `gr` test comments that cite the flag or its reader are rewritten to name the value |
 | `docs/guide/graceful-restart.md` | Design decisions | same page | "use symmetric `short-lived` and `long-lived` containers" | agrees | untouched: the GR config shape does not change |
 | `docs/architecture/wire/capabilities.md` | 9c. Link-Local Next Hop (Code 77) | `internal/component/bgp/plugins/llnh` (`llnh.go`) | "both at commit (config-verify) and at startup, where the" | agrees | Still true: `bgp-llnh`'s refusal at startup holds the boot through its `mandatory` default. Its comment that cites the flag is rewritten to name the value |
-| `docs/architecture/hub-architecture.md` | Boot effects | `internal/component/plugin/registry` (`boot.go`) | - | silent | The section anchors `RunBootEffects`, which this child does not edit. A search of the whole page for the flag, its lookup and a Stage 2 configuration refusal finds only an unrelated SSH key refusal ("SSH session model factory") |
+| `docs/architecture/hub-architecture.md` | Boot effects | `internal/component/plugin/registry` (`boot.go`) | - | silent | The section anchors `RunBootEffects`, which this child does not edit, and the page names neither the flag nor its lookup. The page does speak of startup failures elsewhere: "Failure policy (Stage 1)", in "Stage 1: Declaration Messages", says "Every other startup failure leaves the daemon running without that plugin", which a refusal by a plugin that sets the flag already contradicts today. That paragraph is child 1's to rewrite (its `departs` row on that section and its AC-14); deleting a field nothing reads makes no sentence of it truer or falser |
 | `docs/architecture/diagnostics/crash-capture.md` | The decisions | `internal/component/plugin/registry` (`boot.go`) | - | silent | The section anchors `RunBootEffects` for crash capture; the page names neither the flag nor a configuration refusal |
 | `docs/architecture/plugin/feature-gates.md` | Naming a plugin the build left out | `internal/component/plugin/registry` | - | silent | Its anchors name `ConfigNeed.PullsProvider`, `GatedConfigRootRequirements`, `GatedDataPlaneWriter`, `GatedPluginTags` and `Seal`; no gate is added or removed, and the page names no flag |
 | `docs/architecture/static-routes.md` | A main-table route reaches the FIB through the Loc-RIB | `internal/component/plugin/registry` (`dataplane_writer.go`) | - | silent | The section anchors `JudgeDataPlaneWriter`; no data-plane writer changes, and the page names no flag |
@@ -195,14 +222,14 @@ no external plugin, script or fixture writes or reads it.
 | ID | Kind | Statement | Early signal | Mitigation or validation |
 |----|------|-----------|--------------|--------------------------|
 | A-1 | Assumption | Child 1 has landed, so `configRefusalIsFatal` is gone and nothing reads the flag | A compile error in `internal/component/plugin/server` naming `IsFatalOnConfigError` | The Depends row; the implementation searches for a reader before it deletes |
-| R-1 | Risk | A config-refusal test of `filter_modify`, `gr` or `rs` asserts the flag is set, and deleting the assertion lowers what the test proves | The test names `FatalOnConfigError` | Each such assertion is replaced by one on the outcome (the refusal's message, and the registration's `mandatory` default), judged by `ze-test-judge` |
+| R-1 | Risk | The config-refusal tests of `filter_modify` and `rs` assert the flag is set, and the `optionalboot` test asserts it is not; deleting an assertion lowers what its test proves | The test names `FatalOnConfigError` or `IsFatalOnConfigError` | The two config-refusal assertions are replaced by ones on the outcome (the refusal's message, and the registration's `mandatory` default); the `optionalboot` one is removed because it guards a decider child 1 deleted; each is judged by `ze-test-judge` |
 | R-2 | Risk | A comment or a page keeps describing the flag | A search for the name finds a hit outside `plan/` | AC-16 is that search |
 
 ## Wiring Test
 
 | Entry Point | → | Feature Code | Test |
 |-------------|---|--------------|------|
-| A BGP configuration that the `bgp` plugin refuses at Stage 2, with no `plugin` section written | → | the registration of `bgp` without the flag, judged by its `mandatory` default | `test/plugin/bgp-refuses-config-boot-refused.ci` |
+| Each of the six plugins' `registry.Register` call from `init()` | → | `registry.Registration` with no `FatalOnConfigError` field, and no `IsFatalOnConfigError` lookup | the converted `TestNoPrependRefusesInboundASPathPrepend` (`filter_modify`) and `TestRouteServerRefusesInboundASPathPrepend` (`rs`), and the package builds of every flavor; the boot outcome through the real entry point is child 1's `test/plugin/bgp-refuses-config-boot-refused.ci` (its AC-12) |
 
 ## Acceptance Criteria
 
@@ -210,35 +237,38 @@ The id continues those of the set (AC-1 to AC-15 are the other children's).
 
 | AC ID | Input / Condition | Expected Behavior | Permitted Survivors and Why |
 |-------|-------------------|-------------------|-----------------------------|
-| AC-16 | The tree after this child | ze builds in every flavor with no `FatalOnConfigError` field, no `IsFatalOnConfigError` and no setting of it, and a BGP configuration the `bgp` plugin refuses at boot still ends in exit 1 with the mandatory message of child 1's AC-3. A search of `internal/`, `pkg/`, `cmd/`, `docs/`, `ai/` and `test/` for `FatalOnConfigError` finds nothing | Files under `plan/` (specs, records, learned summaries) keep the name: they are history |
+| AC-16 | The tree after this child | ze builds in every flavor with no `FatalOnConfigError` field, no `IsFatalOnConfigError` and no setting of it. A search of `internal/`, `pkg/`, `cmd/`, `docs/`, `ai/` and `test/` for `FatalOnConfigError` and for `IsFatalOnConfigError` finds nothing. The two config-refusal tests that asserted the field is set (`filter_modify`'s `TestNoPrependRefusesInboundASPathPrepend`, `rs`'s `TestRouteServerRefusesInboundASPathPrepend`) assert instead the refusal's message and that the registration's `mandatory` default is `yes`, and pass; the `optionalboot` test no longer calls the lookup and passes | Files under `plan/` (specs, records, learned summaries) keep the name: they are history. No start outcome is asserted here: child 1's AC-12 proves the BGP boot refusal |
 
 ## 🧪 TDD Test Plan
 
 ### Unit Tests
 | Test | Validates | Status |
 |------|-----------|--------|
-| The config-refusal tests of `filter_modify`, `gr` and `rs`, each with its assertion on the flag replaced by one on the refusal and on the registration's `mandatory` default | AC-16, R-1 | |
+| `TestNoPrependRefusesInboundASPathPrepend` (`filter_modify`) and `TestRouteServerRefusesInboundASPathPrepend` (`rs`), each with its assertion on the flag replaced by one on the refusal's message and on the registration's `mandatory` default `yes`, judged by `ze-test-judge` | AC-16, R-1 | |
+| The `optionalboot` test that called `registry.IsFatalOnConfigError` (`optionalboot_test.go`, around line 53), with that assertion removed, judged by `ze-test-judge`: it guarded a decider child 1 deleted, so it proves nothing once nothing reads the flag | AC-16, R-1 | |
 
 ### Functional Tests
 | Test | Location | End-User Scenario | Status |
 |------|----------|-------------------|--------|
-| `bgp-refuses-config-boot-refused` | `test/plugin/` | A BGP configuration `bgp` refuses: ze exits 1 before `Ze running.`, names `bgp`, the cause, that `bgp` is mandatory, and both fixes | |
+| none | - | No outcome changes: `bgp-refuses-config-boot-refused` moved to child 1 (its AC-12) on 2026-11-30 | |
 
 ## Subsystems changed
 - `internal/component/plugin/registry` - the field `FatalOnConfigError` and the lookup `IsFatalOnConfigError` are deleted.
 - `internal/component/bgp/plugin` - its setting removed.
 - `internal/component/bgp/plugins/filter_modify` - its setting removed; its config-refusal test asserts the outcome.
-- `internal/component/bgp/plugins/gr` - its setting and the two comments that cite the flag removed; its test asserts the outcome.
-- `internal/component/bgp/plugins/llnh` - its setting and the comment that cites the flag removed.
+- `internal/component/bgp/plugins/gr` - its setting removed; the three comments that cite the flag or its reader (`gr.go`, `register.go`, `gr_capability.go`) and the two comments of `gr_capability_family_test.go` rewritten to name the `mandatory` value. No `gr` test asserts the field.
+- `internal/component/bgp/plugins/llnh` - its setting and the comment that cites the flag (`llnh.go`) removed.
 - `internal/component/bgp/plugins/rpki` - its setting removed.
 - `internal/component/bgp/plugins/rs` - its setting removed; its config-refusal test asserts the outcome.
-- `internal/test/plugins/optionalboot` - the comment and the test that say the test plugin does not set the flag.
+- `internal/test/plugins/optionalboot` - the unit test's assertion that calls `registry.IsFatalOnConfigError`. Its package comment is child 1's.
 
 Pages edited in the same phase: `docs/architecture/plugin/plugin-system.md`
-(the field's row), `docs/architecture/plugin/plugin-relationships.md` (the
-BGP row), `docs/architecture/api/architecture.md` (the source anchor that
-names the symbol), `docs/architecture/api/process-protocol.md`,
-`docs/plugin-development/protocol.md` and `docs/functional-tests.md`.
+(the field's row) and `docs/architecture/plugin/plugin-relationships.md` (the
+BGP row), each as child 1 left it. The other four pages that name the flag
+(`api/architecture.md`, `api/process-protocol.md`,
+`docs/plugin-development/protocol.md`, `docs/functional-tests.md`) are
+rewritten by child 1, which makes their sentences false; this child edits
+none of them.
 
 ## Design presentation
 
@@ -275,8 +305,8 @@ none
 
 ## Implementation Steps
 
-1. **Phase: Delete** -- the field, the lookup, the six settings and the comments that cite the flag; the three plugin tests assert the outcome; the six pages are edited.
-   - Tests: the Unit Tests row, `bgp-refuses-config-boot-refused`
+1. **Phase: Delete** -- the field, the lookup, the six settings and the comments that cite the flag; the `filter_modify` and `rs` tests assert the outcome and the `optionalboot` assertion goes; the two pages' rows are deleted.
+   - Tests: the Unit Tests rows
    - Verify: AC-16.
 
 ## Owned journal rows
@@ -293,6 +323,6 @@ none
 - [ ] Tests FAIL (paste output)
 - [ ] Tests PASS (paste output)
 - [ ] Functional `.ci` tests for end-to-end behavior
-- [ ] The targeted tests pass, run in the main checkout by the main thread: `./le test unit pkg path ./internal/component/plugin/registry/` and the same for each package under Subsystems changed, then `./le test functional plugin` for `bgp-refuses-config-boot-refused`
+- [ ] The targeted tests pass, run in the main checkout by the main thread: `./le test unit pkg path ./internal/component/plugin/registry/` and the same for each package under Subsystems changed, and `./le repo compiles` for every flavor
 - [ ] Append `plan/templates/TEMPLATE-CLOSURE.md` and complete every section in it
 - [ ] `/ze-review` gate clean
