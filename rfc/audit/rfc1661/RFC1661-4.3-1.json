@@ -1,11 +1,11 @@
 {
-  "note": "Re-judged against RFC 1661 Section 4.3 Implementation Note under RCR+/RCR- ('These events may occur on a connection which is already in the Opened state. The implementation MUST be prepared to immediately renegotiate the Configuration Options.') after the RFC1661-3.4-2 tag paragraph on TestRFC1661EchoDoesNotRenegotiate was narrowed. That change is a doc comment only: the function body and its RFC1661-4.3-1 negative paragraph are byte-identical, and LCPDoTransition still maps Opened+RXR to Opened with [ser] alone while Opened+RCR+ gives [tld, scr, sca] to Ack-Sent and RCR- gives [tld, scr, scn] to Req-Sent. The negative still asserts Opened is kept with no scr or tld on an Echo, the case just outside the clause. The six positives are unchanged: the exact RCR+/RCR- action lists, handleLCPPacket writing Configure-Request and Configure-Ack into Ack-Sent with no session-down, restartLifecycleLCP's Configure-Request then Configure-Ack Identifier 0x42 as the next two frames with EventSessionParamsChanged and no second EventSessionUp, and the PPPoE client's Configure-Request then Configure-Ack for Identifier 0x73 in authentication, IPCP and the network phase.",
+  "note": "Re-judged against RFC 1661 Section 4.3 under RCR+/RCR- ('These events may occur on a connection which is already in the Opened state. The implementation MUST be prepared to immediately renegotiate the Configuration Options.') after TestRFC1661RenegotiateOnConfigureRequestInOpened gained an RFC1661-3.4-2 tag paragraph. That change is doc comment only: the function body and its RFC1661-4.3-1 positive paragraph are byte-identical, and it still asserts the exact next state and action list of LCPDoTransition from Opened, RCR+ to Ack-Sent with [tld, scr, sca] and RCR- to Req-Sent with [tld, scr, scn], matching the Section 4.1 table, so dropping scr or staying Opened turns it red. The negative TestRFC1661EchoDoesNotRenegotiate is unchanged and still asserts Opened is kept with no scr or tld on RXR, the case just outside the clause. The other five positives are unchanged: handleLCPPacket writing Configure-Request and Configure-Ack into Ack-Sent with no session-down, restartLifecycleLCP's Configure-Request then Configure-Ack Identifier 0x42 with EventSessionParamsChanged and no second EventSessionUp, and the PPPoE client's Configure-Request then Configure-Ack for Identifier 0x73 in authentication, IPCP and the network phase.",
   "requirement_sha": "f615a6f02dc3c0c1",
   "tests": {
     "internal/component/l2tp/ppp/renegotiate_test.go::TestRenegotiationEmitsParamsChangedNotSessionUp": "165e1922c71b6cb5",
     "internal/component/l2tp/ppp/rfc1661_clauses_test.go::TestRFC1661ConfigureRequestInOpenedRenegotiates": "480d72ff3c4dac57",
-    "internal/component/l2tp/ppp/rfc1661_test.go::TestRFC1661EchoDoesNotRenegotiate": "5f5c2fdf35790eb5",
-    "internal/component/l2tp/ppp/rfc1661_test.go::TestRFC1661RenegotiateOnConfigureRequestInOpened": "5f5c2fdf35790eb5",
+    "internal/component/l2tp/ppp/rfc1661_test.go::TestRFC1661EchoDoesNotRenegotiate": "501f5d6d19f891f7",
+    "internal/component/l2tp/ppp/rfc1661_test.go::TestRFC1661RenegotiateOnConfigureRequestInOpened": "501f5d6d19f891f7",
     "internal/component/l2tp/pppoeclient/rfc1661_renegotiation_test.go::TestRFC1661ClientRenegotiatesLCPDuringAuth": "c492443329fdce1d",
     "internal/component/l2tp/pppoeclient/rfc1661_renegotiation_test.go::TestRFC1661ClientRenegotiatesLCPDuringIPCP": "c492443329fdce1d",
     "internal/component/l2tp/pppoeclient/rfc1661_renegotiation_test.go::TestRFC1661ClientRenegotiatesLCPInNetworkPhase": "c492443329fdce1d"
@@ -14,7 +14,7 @@
     "internal/component/l2tp/ppp/renegotiate_test.go::TestRenegotiationEmitsParamsChangedNotSessionUp": "6372ca492d341f4f",
     "internal/component/l2tp/ppp/rfc1661_clauses_test.go::TestRFC1661ConfigureRequestInOpenedRenegotiates": "10e4e2442df38e91",
     "internal/component/l2tp/ppp/rfc1661_test.go::TestRFC1661EchoDoesNotRenegotiate": "1deeb3f5ed2cbf34",
-    "internal/component/l2tp/ppp/rfc1661_test.go::TestRFC1661RenegotiateOnConfigureRequestInOpened": "75ec212ec74da79a",
+    "internal/component/l2tp/ppp/rfc1661_test.go::TestRFC1661RenegotiateOnConfigureRequestInOpened": "11f161eb44342523",
     "internal/component/l2tp/pppoeclient/rfc1661_renegotiation_test.go::TestRFC1661ClientRenegotiatesLCPDuringAuth": "a6780bab10270238",
     "internal/component/l2tp/pppoeclient/rfc1661_renegotiation_test.go::TestRFC1661ClientRenegotiatesLCPDuringIPCP": "6f9ee50d166516f3",
     "internal/component/l2tp/pppoeclient/rfc1661_renegotiation_test.go::TestRFC1661ClientRenegotiatesLCPInNetworkPhase": "e46066da96375d93"

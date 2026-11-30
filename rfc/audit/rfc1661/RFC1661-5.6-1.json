@@ -12,8 +12,8 @@
   "requirement_sha": "ee40e5c7a7172d2a",
   "tests": {
     "internal/component/l2tp/ppp/rfc1661_rtr_ruc_states_test.go::TestRFC1661CodeRejectAcrossAllStates": "04a286e13cd2bb94",
-    "internal/component/l2tp/ppp/rfc1661_test.go::TestRFC1661CodeRejectForUnknownCode": "5f5c2fdf35790eb5",
-    "internal/component/l2tp/ppp/rfc1661_test.go::TestRFC1661NoCodeRejectForKnownCode": "5f5c2fdf35790eb5",
+    "internal/component/l2tp/ppp/rfc1661_test.go::TestRFC1661CodeRejectForUnknownCode": "501f5d6d19f891f7",
+    "internal/component/l2tp/ppp/rfc1661_test.go::TestRFC1661NoCodeRejectForKnownCode": "501f5d6d19f891f7",
     "internal/le/interoplab/l2tp/ppp_code_reject.go::checkPPPCodeReject": "efd8340a13661503"
   },
   "units": {

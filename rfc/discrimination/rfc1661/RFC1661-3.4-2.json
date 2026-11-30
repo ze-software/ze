@@ -31,5 +31,16 @@
     "producer": "internal/component/l2tp/ppp/ppp_fsm.go::LCPDoTransition",
     "producer-sha": "796174bb0f8b3d29",
     "break": "line 443: \"NewState: LCPStateOpened\" -\u003e \"NewState: LCPStateReqSent\""
+  },
+  {
+    "rid": "RFC1661-3.4-2",
+    "polarity": "positive",
+    "unit": "internal/component/l2tp/ppp/rfc1661_test.go::TestRFC1661RenegotiateOnConfigureRequestInOpened",
+    "unit-sha": "98dcef2c5fc0e717",
+    "claim-sha": "f1813233c1c8a6bf",
+    "route": "mutant",
+    "producer": "internal/component/l2tp/ppp/ppp_fsm.go::LCPDoTransition",
+    "producer-sha": "796174bb0f8b3d29",
+    "break": "line 430: \"NewState: LCPStateReqSent, Actions: []LCPAction{LCPActTLD, LCPActSCR, LCPActSCN}\" -\u003e \"NewState: LCPStateOpened, Actions: []LCPAction{LCPActSCN}\""
   }
 ]

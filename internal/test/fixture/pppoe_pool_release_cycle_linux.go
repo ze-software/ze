@@ -13,6 +13,7 @@ import (
 	"net"
 	"net/netip"
 	"os"
+	"slices"
 	"time"
 
 	"golang.org/x/sys/unix"
@@ -21,9 +22,15 @@ import (
 )
 
 // poolCycleRounds is more connect and disconnect rounds than the configured
-// pool holds addresses (10.99.24.100 to 10.99.24.101), so a release that
-// never returns an address exhausts the pool before the last round.
+// pool holds addresses (10.99.24.100 to 10.99.24.101). The round count alone
+// does not prove a release: AllocSID hands each round the SID the last
+// teardown freed, so every round carries the same subscriber ID, and a pool
+// that kept the record answers it again (poolPlugin.handle) and never runs
+// dry. poolCyclePPPoEWaitPool reads the reservation itself after each round.
 const poolCycleRounds = 5
+
+// poolCycleSize is the number of addresses the configured pool holds.
+const poolCycleSize uint32 = 2
 
 var (
 	poolCycleFirst = netip.MustParseAddr("10.99.24.100")
@@ -40,9 +47,9 @@ func poolCyclePPPoEDriver(ctx context.Context, args []string) error {
 }
 
 // poolCyclePPPoEScenario brings one subscriber up and down poolCycleRounds
-// times on one veth. Each round must be offered a pool address, and each
-// teardown must leave no live session before the next round starts, so the
-// next round's address can only come from a released one.
+// times on one veth. Each round must be offered a pool address that the pool
+// then reports as its one reservation, and each teardown must leave no live
+// session and no reservation before the next round starts.
 func poolCyclePPPoEScenario(ctx context.Context, plugin *sdk.Plugin, access string) error {
 	discovery, err := tunnelPPPoEOpen(access)
 	if err != nil {
@@ -75,6 +82,9 @@ func poolCyclePPPoEScenario(ctx context.Context, plugin *sdk.Plugin, access stri
 		if err := redistPPPoEWaitSessions(ctx, plugin, peer.sid); err != nil {
 			return fmt.Errorf("round %d: %w", number, err)
 		}
+		if err := poolCyclePPPoEWaitPool(ctx, plugin, address); err != nil {
+			return fmt.Errorf("round %d: live session's reservation: %w", number, err)
+		}
 		// RFC 2516 Section 5.5: the PADT carries the exact admitted session ID.
 		packet := []byte{0x11, 0xa7, 0, 0, 0, 0}
 		binary.BigEndian.PutUint16(packet[2:4], peer.sid)
@@ -84,9 +94,74 @@ func poolCyclePPPoEScenario(ctx context.Context, plugin *sdk.Plugin, access stri
 		if err := redistPPPoEWaitSessions(ctx, plugin); err != nil {
 			return fmt.Errorf("round %d: teardown: %w", number, err)
 		}
+		if err := poolCyclePPPoEWaitPool(ctx, plugin); err != nil {
+			return fmt.Errorf("round %d: teardown kept its pool reservation: %w", number, err)
+		}
 	}
 	_, err = fmt.Fprintln(os.Stderr, "OK: every PPPoE teardown returned its pool address across more rounds than the pool holds")
 	return err
+}
+
+// poolCycleShow is the part of the show l2tp pool answer the cycle reads.
+type poolCycleShow struct {
+	Total     uint32 `json:"total"`
+	Allocated uint32 `json:"allocated"`
+	Available uint32 `json:"available"`
+	Sessions  []struct {
+		Address string `json:"address"`
+	} `json:"sessions"`
+}
+
+// poolCyclePPPoEWaitPool polls show l2tp pool until the default pool holds
+// exactly the held addresses and its session list names exactly them. It
+// reads the pool's own reservation, which a subscriber ID that every round
+// repeats cannot hide, rather than waiting for the pool to run dry.
+func poolCyclePPPoEWaitPool(ctx context.Context, plugin *sdk.Plugin, held ...netip.Addr) error {
+	want := make([]string, 0, len(held))
+	var allocated uint32
+	for _, address := range held {
+		want = append(want, address.String())
+		allocated++
+	}
+	slices.Sort(want)
+	var state poolCycleShow
+	var got []string
+	var last error
+	if Poll(ctx, 50, 100*time.Millisecond, func() bool {
+		state = poolCycleShow{}
+		status, err := Dispatch(ctx, plugin, "show l2tp pool", &state)
+		last = err
+		if err != nil {
+			return false
+		}
+		if status != statusDone {
+			last = fmt.Errorf("show l2tp pool returned %s", status)
+			return false
+		}
+		got = got[:0]
+		for _, session := range state.Sessions {
+			got = append(got, session.Address)
+		}
+		slices.Sort(got)
+		if state.Total != poolCycleSize {
+			return false
+		}
+		if state.Allocated != allocated {
+			return false
+		}
+		if state.Available != poolCycleSize-allocated {
+			return false
+		}
+		return slices.Equal(got, want)
+	}) {
+		return nil
+	}
+	mismatch := fmt.Errorf("show l2tp pool total=%d allocated=%d available=%d sessions %v, want total=%d allocated=%d available=%d sessions %v",
+		state.Total, state.Allocated, state.Available, got, poolCycleSize, allocated, poolCycleSize-allocated, want)
+	if last != nil {
+		return fmt.Errorf("%w; last dispatch error: %w", mismatch, last)
+	}
+	return mismatch
 }
 
 // poolCyclePPPoEIPCP authenticates by PAP, then asks IPCP for an address and

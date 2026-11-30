@@ -2,7 +2,7 @@
   "note": "{single-polarity} justified: WriteFrame has no compressed branch. Forbidden: a compressed Protocol without negotiation. TestRFC1661TwoOctetProtocolField goes red if WriteFrame writes one octet. Its pfc loop is decorative (the built option list never reaches WriteFrame); the assertion that discriminates is the off != 2 check.",
   "requirement_sha": "94d6d38ecb215a4c",
   "tests": {
-    "internal/component/l2tp/ppp/rfc1661_test.go::TestRFC1661TwoOctetProtocolField": "5f5c2fdf35790eb5"
+    "internal/component/l2tp/ppp/rfc1661_test.go::TestRFC1661TwoOctetProtocolField": "501f5d6d19f891f7"
   },
   "units": {
     "internal/component/l2tp/ppp/rfc1661_test.go::TestRFC1661TwoOctetProtocolField": "664651efc8839141"

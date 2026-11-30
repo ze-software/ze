@@ -4,8 +4,8 @@
   "tests": {
     "internal/component/l2tp/ppp/renegotiate_test.go::TestRenegotiationConfigureRequestOmitsAuthProtocol": "165e1922c71b6cb5",
     "internal/component/l2tp/ppp/renegotiate_test.go::TestRenegotiationUnderReauthKeepsAuthProtocol": "165e1922c71b6cb5",
-    "internal/component/l2tp/ppp/rfc1661_test.go::TestRFC1661AuthProtocolRequestedDuringEstablishment": "5f5c2fdf35790eb5",
-    "internal/component/l2tp/ppp/rfc1661_test.go::TestRFC1661NoAuthProtocolWhenNotDesired": "5f5c2fdf35790eb5"
+    "internal/component/l2tp/ppp/rfc1661_test.go::TestRFC1661AuthProtocolRequestedDuringEstablishment": "501f5d6d19f891f7",
+    "internal/component/l2tp/ppp/rfc1661_test.go::TestRFC1661NoAuthProtocolWhenNotDesired": "501f5d6d19f891f7"
   },
   "units": {
     "internal/component/l2tp/ppp/renegotiate_test.go::TestRenegotiationConfigureRequestOmitsAuthProtocol": "e621213ace43273a",

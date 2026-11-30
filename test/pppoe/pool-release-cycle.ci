@@ -6,8 +6,14 @@
 #            subevents.SessionDown, and the next session is offered an address
 #            from the same two-address pool.
 # PREVENTS:  regression where the pool consumer listens only to the L2TP
-#            teardown topic, so PPPoE addresses leak and the third round finds
-#            the pool exhausted.
+#            teardown topic, so a PPPoE teardown leaves its reservation in
+#            `show l2tp pool`.
+#
+# Why the round count alone proves nothing: PPPoE hands each round the SID the
+# previous teardown freed, so every round carries the same subscriber ID, and
+# a pool that never released answers that ID with the record it kept. The
+# driver therefore reads `show l2tp pool` after each round: one reservation at
+# the acknowledged address while the session lives, none after its PADT.
 #
 # Why not a unit test: the question is whether the real PPPoE teardown path
 # (PADT, the PPP driver, the subsystem's subscriber teardown, the pool
@@ -18,8 +24,9 @@
 #   The RADIUS server accepts the one user with no Framed-IP-Address, so the
 #   address comes from the configured pool. The wire driver runs five rounds:
 #   discovery, PAP, IPCP taking the address Ze offers (asserted inside the
-#   pool), a wait for the live session in `show pppoe sessions`, PADT, and a
-#   wait for no live session before the next round.
+#   pool), a wait for the live session in `show pppoe sessions` and for its
+#   one reservation in `show l2tp pool`, PADT, and a wait for no live session
+#   and no reservation before the next round.
 option=needs-linux:caps=net-admin,net-raw
 option=netns-link:name=veth-bng:peer=veth-sub
 option=timeout:value=180s

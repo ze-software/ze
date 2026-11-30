@@ -619,6 +619,12 @@ func TestRFC1661NoTerminateAckForTerminateAck(t *testing.T) {
 // RFC requirement: RFC1661-4.3-1 positive -- LCPDoTransition (ppp_fsm.go) maps
 // Opened+RCR+ to [tld, scr, sca] and Opened+RCR- to [tld, scr, scn], so a peer
 // Configure-Request in Opened drops the layer and renegotiates at once.
+//
+// RFC requirement: RFC1661-3.4-2 positive -- a Configure-Request with
+// unacceptable options received in Opened (RCR-) moves LCPDoTransition to
+// Req-Sent with exactly [tld, scr, scn]: the layer above is told it is down and
+// a new Configure-Request starts Link Establishment again, as the acceptable
+// case (RCR+) does on its way to Ack-Sent with [tld, scr, sca].
 func TestRFC1661RenegotiateOnConfigureRequestInOpened(t *testing.T) {
 	cases := []struct {
 		name  string

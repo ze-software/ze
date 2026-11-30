@@ -3,8 +3,8 @@
   "requirement_sha": "cf0651438d85ca4a",
   "tests": {
     "internal/component/l2tp/ppp/renegotiate_test.go::TestRenegotiationRestartsNCPOnKeptAddress": "165e1922c71b6cb5",
-    "internal/component/l2tp/ppp/rfc1661_test.go::TestRFC1661NCPConfiguresEachFamilySeparately": "5f5c2fdf35790eb5",
-    "internal/component/l2tp/ppp/rfc1661_test.go::TestRFC1661NCPStatesAreIndependent": "5f5c2fdf35790eb5"
+    "internal/component/l2tp/ppp/rfc1661_test.go::TestRFC1661NCPConfiguresEachFamilySeparately": "501f5d6d19f891f7",
+    "internal/component/l2tp/ppp/rfc1661_test.go::TestRFC1661NCPStatesAreIndependent": "501f5d6d19f891f7"
   },
   "units": {
     "internal/component/l2tp/ppp/renegotiate_test.go::TestRenegotiationRestartsNCPOnKeptAddress": "7be64bafaba8df3b",
