@@ -53,8 +53,10 @@ rule: it goes in the spec or commit it applies to.
   so the engineer can reach the box and correct it. Whether a service is
   essential follows from what it is, never from whether the config names
   it, and each plugin declares it in its own registration.
-- Production is Linux. A check, test or defect that exists only on macOS
-  waits until after the first release.
+- Production is Linux, and no other operating system (macOS, the BSDs,
+  DragonFly, WASI, Windows) is a release target. A check, test or defect
+  that exists only on a non-Linux system waits until after the first
+  release.
 - A logic bug or misbehaviour is fixed, never put to Thomas as a question.
 - An agreed design answers the questions that follow from it.
 - VPP is post-release: there is not the time to finish it before the first
