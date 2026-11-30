@@ -30,10 +30,6 @@ func staleWireAllowance(group []exabgpStep, actual exabgpStep) error {
 	return nil
 }
 
-func (s exabgpStep) omitted() bool {
-	return s.allowance != nil && s.allowance.alternate.kind == exabgpStepUnspecified
-}
-
 func (s exabgpStep) matchesRelease(actual exabgpStep) bool {
 	return s.allowance != nil && overlapsWireAllowance(s.allowance.original, actual)
 }

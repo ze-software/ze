@@ -138,6 +138,7 @@ func TestExaBGPDiscoveryRequiresBoundWireAllowances(t *testing.T) {
 		wantErr string
 	}{
 		{"exact", reason + wire, ""},
+		{"window outside historical population", reason + wire + "option=allowed-wire-window:ordered-prefix interleave 1,3\n", "historical release"},
 		{"reason missing", wire, "but no option=allowed:"},
 		{"mixed", reason + wire + "option=allowed-error:unexpected route\n", "mixes"},
 		{"unbound", reason + strings.Replace(wire, "1 1 ", "1 2 ", 1), "occurrence"},
@@ -249,7 +250,7 @@ func TestExaBGPMigrationAllowanceRequiresRefusalExit(t *testing.T) {
 			if err := os.WriteFile(program, []byte(script), 0o700); err != nil {
 				t.Fatal(err)
 			}
-			_, err := migrateExaBGPConfig(t.Context(), program, "source.conf")
+			_, err := migrateExaBGPConfig(t.Context(), program, "source.conf", nil)
 			if err == nil {
 				t.Fatal("failed migration returned success")
 			}

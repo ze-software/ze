@@ -54,7 +54,7 @@ const exabgpAllowedOption = "option=allowed:"
 const exabgpAllowedErrorOption = "option=allowed-error:"
 
 // exabgpEnvOption sets one variable, `<key>=<value>`, in the environment of
-// the daemon under test, ze or `--dut exabgp` alike (exaBGPClientEnv). It is
+// migration and the daemon under test, Ze or `--dut exabgp` alike. It is
 // how a case states an ExaBGP environment setting such as exabgp.api.version
 // that holds from the daemon's start.
 const exabgpEnvOption = "option=env:"
@@ -146,7 +146,7 @@ type exabgpTestEntry struct {
 	allowedError  string
 	wireAllowance bool
 	// env is the case's `option=env:` lines, `<key>=<value>` each, in file
-	// order, appended last to the daemon's environment.
+	// order, appended last to the migration and daemon environments.
 	env []string
 }
 
@@ -487,6 +487,14 @@ func parseExaBGPCI(configDir string, rec *runner.Record, ciFile string) (*exabgp
 					Str(" names no variable before `=`: write option=env:<key>=<value>, or delete the line").String())
 			}
 			test.env = append(test.env, setting)
+			continue
+		}
+		if strings.HasPrefix(line, interopbgp.ExaBGPAllowedWireWindowOption) {
+			suite := filepath.Base(filepath.Dir(ciFile))
+			if suite != exabgpSuiteOld42 && suite != exabgpSuiteOld50 {
+				return nil, fmt.Errorf("%s: %s is only for a historical release fixture", ciFile, line)
+			}
+			test.wireAllowance = true
 			continue
 		}
 		if strings.HasPrefix(line, interopbgp.ExaBGPAllowedWireOption) {
@@ -1075,7 +1083,18 @@ func exaBGPClientEnv(test *exabgpTestEntry, port int, zeBinary, leBinary, config
 		tb.Str("ZE_BIN=").Str(zeBinary).String(),
 	)
 	// The case's own settings come last, so one can override a value above.
-	return append(environ, test.env...)
+	return exaBGPFixtureEnv(environ, test.env)
+}
+
+// ExaBGP gives a dotted variable priority over the same key with underscores.
+// Strip inherited spellings before adding each fixture setting so the fixture's
+// value reaches both the migrating process and the daemon it configures.
+func exaBGPFixtureEnv(environ, settings []string) []string {
+	for _, setting := range settings {
+		key, _, _ := strings.Cut(setting, "=")
+		environ = append(env.Without(environ, key), setting)
+	}
+	return environ
 }
 
 // exabgpClientConfigs is what a case's `option=file:` configs become: the path
@@ -1098,7 +1117,7 @@ type exabgpClientConfigs struct {
 func exaBGPClientConfig(ctx context.Context, test *exabgpTestEntry, zeBinary string) (exabgpClientConfigs, error) {
 	native := make([]string, 0, len(test.configs))
 	for _, source := range test.configs {
-		migrated, err := migrateExaBGPConfig(ctx, zeBinary, source)
+		migrated, err := migrateExaBGPConfig(ctx, zeBinary, source, test.env)
 		if err != nil {
 			return exabgpClientConfigs{}, err
 		}
@@ -1280,8 +1299,9 @@ const blobArtifactName = "database.zefs"
 
 // migrateExaBGPConfig converts one ExaBGP config into ze's syntax, with the
 // bridge's `run` line rooted at the config's own directory.
-func migrateExaBGPConfig(ctx context.Context, zeBinary, source string) (string, error) {
+func migrateExaBGPConfig(ctx context.Context, zeBinary, source string, fixtureEnv []string) (string, error) {
 	command := exec.CommandContext(ctx, zeBinary, "exabgp", "migrate", source) //nolint:gosec // zeBinary is the ze under test, named on this runner's own command line
+	command.Env = exaBGPFixtureEnv(os.Environ(), fixtureEnv)
 	output, err := command.Output()
 	if err != nil {
 		// Output keeps the child's stderr on the exit error, and it is the only

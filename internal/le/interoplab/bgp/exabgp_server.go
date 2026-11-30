@@ -158,6 +158,9 @@ type exabgpWire struct {
 	// then Established before it reads that message, so an End-of-RIB that
 	// precedes its answer is no difference: see matchExaBGPFrames.
 	unknownMessageSent bool
+	// interleavedPositives names the independent UPDATEs in the Ze fixture's
+	// final group. All other groups use the ordinary unordered matcher.
+	interleavedPositives map[int]bool
 }
 
 // read reads the next whole message off the session.
@@ -308,6 +311,9 @@ func serveExaBGPConnection(connection net.Conn, spec exabgpCase, connectionIndex
 		for end < len(steps) && steps[end].sequence == steps[position].sequence {
 			end++
 		}
+		if end == len(steps) {
+			wire.interleavedPositives = spec.interleavedPositives
+		}
 		if err := runExaBGPGroup(&wire, steps[position:end], recorder, facts, output, replay, decoded); err != nil {
 			return err
 		}
@@ -375,10 +381,28 @@ func exabgpShutdownNotification(communication string) []byte {
 }
 
 // matchExaBGPFrames reads from the speaker until every frame of one group has
-// matched. Inside a group the frames match in any order, because a fixture
-// states what the speaker owes rather than the order its encoder picks.
+// matched. A historical prefix can owe independent UPDATEs before its terminal
+// observation. Ordinary groups match in any order.
 func matchExaBGPFrames(wire *exabgpWire, segment []exabgpStep, recorder *frameRecorder, facts bridge.SessionFacts, replay *exabgpReplay) error {
 	remaining := slices.DeleteFunc(slices.Clone(segment), exabgpStep.omitted)
+	independents := len(wire.interleavedPositives)
+	if independents > 0 {
+		// Keep independent positives first, then the lifecycle in release order.
+		// At each read all outstanding independents and the first lifecycle
+		// step are eligible. Accepting a terminal ends observation immediately.
+		pending := make([]exabgpStep, len(remaining))
+		independent, ordered := 0, independents
+		for i, step := range remaining {
+			if wire.interleavedPositives[i+1] {
+				pending[independent] = step
+				independent++
+			} else {
+				pending[ordered] = step
+				ordered++
+			}
+		}
+		remaining = pending
+	}
 	var closing bool
 	for len(remaining) > 0 {
 		messageType, body, err := wire.read()
@@ -397,9 +421,13 @@ func matchExaBGPFrames(wire *exabgpWire, segment []exabgpStep, recorder *frameRe
 		}
 		actual := speakerMessage(messageType, body)
 		recorder.record(actual)
-		found := slices.IndexFunc(remaining, func(wanted exabgpStep) bool { return bytes.Equal(actual, wanted.frame) })
+		candidates := remaining
+		if wire.interleavedPositives != nil {
+			candidates = remaining[:independents+1]
+		}
+		found := slices.IndexFunc(candidates, func(wanted exabgpStep) bool { return bytes.Equal(actual, wanted.frame) })
 		if found < 0 {
-			found = slices.IndexFunc(remaining, func(wanted exabgpStep) bool {
+			found = slices.IndexFunc(candidates, func(wanted exabgpStep) bool {
 				return wanted.allowance == nil && bgpFrameEqual(actual, wanted.frame)
 			})
 		}
@@ -412,12 +440,16 @@ func matchExaBGPFrames(wire *exabgpWire, segment []exabgpStep, recorder *frameRe
 				}
 				// Capture may follow the actual release frame into the next group.
 				// Keep its rejection and never check an alternate document against it.
-				found = slices.IndexFunc(remaining, func(step exabgpStep) bool { return step.matchesRelease(observed) })
+				found = slices.IndexFunc(candidates, func(step exabgpStep) bool { return step.matchesRelease(observed) })
 				if found < 0 {
 					continue
 				}
 				stale = true
 			}
+		}
+		if independents > 0 && found == len(remaining)-1 {
+			return fmt.Errorf("sequence %d: %d independent UPDATE(s) still owed before the terminal %X (first: %X)",
+				segment[0].sequence, independents, actual, remaining[0].frame)
 		}
 		// The frame matched, so the fixture's document for it is now owed.
 		// Checked here rather than beside the hex because a `.ci` states the
@@ -441,7 +473,7 @@ func matchExaBGPFrames(wire *exabgpWire, segment []exabgpStep, recorder *frameRe
 		// may reach the wire first, and both orders conform. An End-of-RIB the
 		// group does not name is then passed over, and the answer is still
 		// owed. The fixture, recorded against ExaBGP, names no End-of-RIB.
-		if found < 0 && wire.unknownMessageSent && messageType == bgpUpdate && exabgpEndOfRIB(body) {
+		if found < 0 && wire.interleavedPositives == nil && wire.unknownMessageSent && messageType == bgpUpdate && exabgpEndOfRIB(body) {
 			continue
 		}
 		if found < 0 {
@@ -458,11 +490,17 @@ func matchExaBGPFrames(wire *exabgpWire, segment []exabgpStep, recorder *frameRe
 			return fmt.Errorf("sequence %d: unexpected message = %X; %d expected frames remain (first: %X)",
 				segment[0].sequence, actual, len(remaining), remaining[0].frame)
 		}
+		if found < independents {
+			independents--
+		}
 		remaining = slices.Delete(remaining, found, found+1)
 		closing = messageType == bgpNotification
 		if err := replay.matched(wire.connection, messageType, actual); err != nil {
 			return err
 		}
+	}
+	if wire.interleavedPositives != nil {
+		return nil
 	}
 	return observeWireOmissions(wire, segment, recorder, closing)
 }
@@ -756,9 +794,9 @@ func readBGPWireMessage(reader io.Reader) (byte, []byte, error) {
 		}
 		return 0, nil, err
 	}
-	length := int(binary.BigEndian.Uint16(header[16:18]))
-	if length < bgpHeaderLength || length > 65535 {
-		return 0, nil, fmt.Errorf("invalid BGP length %d", length)
+	length, err := validateSpeakerMessageHeader(header)
+	if err != nil {
+		return 0, nil, err
 	}
 	body := make([]byte, length-bgpHeaderLength)
 	if _, err := io.ReadFull(reader, body); err != nil {

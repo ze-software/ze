@@ -17,6 +17,7 @@ This page is the infrastructure it is owed against.
 | Decision | It forbids | Source | Date |
 |----------|------------|--------|------|
 | Each Docker interop suite and scenario checks only the kernel capabilities it actually requires (`Suite.KernelCapabilities` unioned with selected `ScenarioPlan.KernelCapabilities`); suites whose selected scenarios require none run without unrelated kernel features (such as SRv6 or IPsec) | Refusing a pure-BGP or other unrelated interop suite because the host kernel lacks an unrelated enrolled capability (for example SRv6 forwarding patches); leaving a suite's unset `KernelCapabilities` to skip checks instead of failing closed to all capabilities; silently ignoring an unknown subsystem selector | plan/records/ruling-interop-scoped-kernel-capabilities.md | 2026-11-23 |
+| End the historical 4.2 api-flow comparison when the first route has been added back after its withdrawal. Thomas approved “Approve exact wire allowances, full fixture comparison, and diagnostic matching for migration refusals.” and then said “Yes. Stop once we’ve seen the first route added back.” Applied together, those decisions require a failed historical verdict if a positive is still owed at restoration. The independent acknowledged case observes its full silence interval. | Completing with either End-of-RIB or the independent B announcement still owed, accepting an extra frame, or shortening the acknowledged case’s silence check | plan/release/validation/spec-exabgp-compat-allowance-checks-every-frame.md, e5f81a992f | 2026-11-30 |
 
 ## Facts
 
@@ -25,7 +26,12 @@ This page is the infrastructure it is owed against.
 | Outside save mode the ExaBGP frame matcher returns at the first unexpected frame in a group. | internal/le/interoplab/bgp/exabgp_server.go matchExaBGPFrames, 9fb40426aa | verified: read the unmatched-frame branch after the keepalive and End-of-RIB exceptions | 2026-11-30 |
 | In save mode the ExaBGP frame matcher counts an unexpected frame and continues reading the group. | internal/le/interoplab/bgp/exabgp_server.go matchExaBGPFrames, 9fb40426aa | verified: read the capturing-recorder branch and its continuation | 2026-11-30 |
 | Before the repair, both the original 4.2 api-flow helper and a helper that waited for each of the same seven commands to be acknowledged made Ze repeat the 255.255.255.255/32 source-and-destination FlowSpec announcement. | test/exabgp-compat/old-4.2/etc/run/api-flow.run, test/exabgp-compat/old-4.2/api-flow.ci, internal/le/interoplab/bgp/exabgp_server.go matchExaBGPFrames | verified: the mock rejected the duplicate with three frames still owed on the original helper. The second helper waited for the FlowSpec End-of-RIB, received seven acknowledgements, and the mock rejected the same duplicate with one withdrawal still owed. | 2026-11-30 |
-| In one ExaBGP 4.2.25 release run, the original api-flow helper executed three times before its seven-frame fixture passed. A separate extended observation counted six helper executions and fourteen frames before EOF. | test/exabgp-compat/old-4.2/api-flow.ci, test/exabgp-compat/old-4.2/etc/run/api-flow.run at eda7420752 | verified: in session 2026-11-27-223303, capture reference-4.2.25-dp_d3_f_, counted successful helper execs in both 4.2.25 process traces. The original mock reported success. The extended capture contains fourteen frame lines (SHA-256 `78b4643d7ad48d03a201023e6db7630466669caa30d4c4aeb0a2ce863e602a33`), and the mock reported EOF while waiting for the extra sentinel. | 2026-11-30 |
+| In one ExaBGP 4.2.25 release run, the original api-flow helper executed three times before its seven-frame fixture passed. A separate extended observation counted six helper executions and fourteen frames before EOF. In the extended capture, frames 5 through 14 were five pairs of the original 63-byte withdrawal of A followed by its 76-byte reannouncement. | test/exabgp-compat/old-4.2/api-flow.ci, test/exabgp-compat/old-4.2/etc/run/api-flow.run at eda7420752 | verified: in session 2026-11-27-223303, capture reference-4.2.25-dp_d3_f_, counted successful helper execs in both 4.2.25 process traces. The original mock reported success. The extended capture contains fourteen frame lines (SHA-256 `78b4643d7ad48d03a201023e6db7630466669caa30d4c4aeb0a2ce863e602a33`), and the mock reported EOF while waiting for the extra sentinel. | 2026-11-30 |
+| After the selected-writer repair, a single 4.2 api-flow helper that waited for each of the seven commands to be acknowledged produced five frames through the full omission interval: FlowSpec End-of-RIB, announcement of A, announcement of B, withdrawal of A and reannouncement of A. | test/exabgp-compat/old-4.2/api-flow.ci, test/exabgp-compat/old-4.2/etc/run/api-flow.run | verified: session 2026-11-27-223303, observation-vxa72u1m, seven command acknowledgements in one helper, five captured frames and successful mock completion | 2026-11-30 |
+| With API 4 pinned at migration, one run of the original 4.2 api-flow helper announced A then B and later repeated withdrawals and announcements of A. In another native run, the first UPDATE after End-of-RIB announced B while A was still owed. With the version unset, Ze withdrew B while the withdrawal and reannouncement of A were still owed. | test/exabgp-compat/old-4.2/api-flow.ci, test/exabgp-compat/old-4.2/etc/run/api-flow.run, internal/exabgp/migration/migrate_bus.go resolveEndpointOnExit | verified: the original helper makes no withdrawal of B. The API-4 migrated configuration in observation-5pfa453y contained on-exit keep and the capture recorded ten additional withdrawal/announcement pairs. In job-historical-42-original-prefix-11f7b225.log the mock received the 255.255.255.255/32 flow while it still expected the port-3128 flow | 2026-11-30 |
+| In a native run of the unmodified 4.2 api-flow helper, the first UPDATE after FlowSpec End-of-RIB announced B while the comparator was expecting A. All seven release records belong to one unordered group. | test/exabgp-compat/old-4.2/api-flow.ci, test/exabgp-compat/old-4.2/etc/run/api-flow.run | verified: job-historical-42-original-prefix-11f7b225.log shows the 255.255.255.255/32 UPDATE with four positives outstanding, including the expected port-3128 flow. The original fixture puts each raw line in sequence 1. | 2026-11-30 |
+| The original 4.2 api-flow helper sleeps two seconds before its first command. It does not wait for the FlowSpec End-of-RIB. Ze’s initial synchronization sends its own marker independently of later process-originated routes. | test/exabgp-compat/old-4.2/etc/run/api-flow.run, internal/component/bgp/reactor/peer_initial_sync.go sendInitialRoutes | verified: read the sleep and command loop in the helper and the queue drain, forwarding wake and marker phase in the reactor | 2026-11-30 |
+| The deciding RIB iterates a map when selecting distinct pending destination keys. The bridge dispatches the surviving FlowSpec commands serially, and an accepted origin waits for settlement for its key on the matching destination. | internal/component/bgp/plugins/rib/rib_selected_dispatch.go pendingItemsLocked, internal/component/bgp/plugins/rib/rib_selected_refresh.go itemsForKeysLocked, internal/exabgp/bridge/bridge_lines.go ScriptLines.dispatch, internal/component/bgp/plugins/rib/rib_origins.go originBarrier | verified: traced the source from destination.pending through the unsorted key iteration, synchronous dispatch of each command set and the origin settlement checks. No arrival order for the historical helper was inferred from the map. | 2026-11-30 |
 | The Ze BGP lab image installs tcpdump and GNU coreutils. The native capture helper runs tcpdump on eth0 under GNU timeout and checks its listening marker in the Ze container. | test/interop/Dockerfile.ze, internal/le/interoplab/bgp/check_packet_capture.go packetCapture.command and packetCapture.waitActivated | verified: read the image package list, the bounded GNU timeout and tcpdump invocation, and the activation probe that reads the Ze container’s capture log | 2026-11-30 |
 
 ## The suites, one per protocol area
@@ -5958,6 +5964,27 @@ names, so a case owes one config more than it has signals, and the runner
 refuses a case where those two counts disagree. `test/exabgp-compat/api/api-reload.ci`
 is the case that drives this: its withdrawal of `2.0.0.0/24` is produced BY the
 reload.
+
+The historical 4.2 `api-flow` helper restarts, so its Ze case selects
+`option=allowed-wire-window:ordered-prefix interleave 1,3`. The comparison
+ends at the first restoration of A after its announcement and withdrawal.
+End-of-RIB and B (effective positives 1 and 3) must each have arrived
+exactly once by then. A missing item at restoration fails immediately. The
+historical helper sleeps before sending its commands and does not wait for
+End-of-RIB. A live run received B
+before A. A pipe read can also dispatch A’s withdrawal before B if A was
+installed by an earlier read. Check each UPDATE through the restoring A. Release proof uses all seven original records under
+the original group rules. The acknowledged-command companion retains the
+full silence interval after its final reannouncement. The case's
+`option=env:exabgp_api_version=4` applies during migration of each config
+and when the daemon starts.
+
+An EOR or B still missing at restored A fails the historical comparison,
+even if the peer subsequently receives the frame in a conforming exchange.
+The failure establishes which evidence was missing at the cutoff. To identify
+a producer defect, correlate helper reads and restarts with accepted commands,
+selected-writer receipts and wire bytes on this connection. The pinned release
+and the acknowledged full-window case provide separate controls.
 
 The fixtures name ExaBGP's reload signal, `SIGUSR1`. Ze reloads on SIGHUP, so
 the runner translates the name (`deliverExaBGPReloads`), writes the next

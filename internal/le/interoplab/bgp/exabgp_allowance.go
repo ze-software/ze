@@ -21,6 +21,9 @@ import (
 // ExaBGPAllowedWireOption introduces one reviewed wire difference.
 const ExaBGPAllowedWireOption = "option=allowed-wire:"
 
+// ExaBGPAllowedWireWindowOption names a reviewed Ze observation boundary.
+const ExaBGPAllowedWireWindowOption = "option=allowed-wire-window:"
+
 // Each accepted connection has its own budget for the whole script.
 const exabgpSessionLength = 60 * time.Second
 
@@ -143,6 +146,9 @@ func (s exabgpStep) sameExpectation(other exabgpStep) bool {
 // Only the Ze script gets its steps annotated and its additional steps inserted.
 func (c *exabgpCase) bindWireAllowances(ze bool) error {
 	if len(c.allowances) == 0 {
+		if c.interleavedPositives != nil {
+			return errors.New("ordered-prefix requires a wire omission")
+		}
 		return nil
 	}
 	if c.allowedReason == "" {
@@ -214,11 +220,108 @@ func (c *exabgpCase) bindWireAllowances(ze bool) error {
 		}
 		script[index].allowance = a
 	}
+	if c.interleavedPositives != nil {
+		if err := validateOrderedPrefix(scripts, c.interleavedPositives); err != nil {
+			return fmt.Errorf("%sordered-prefix: %w", ExaBGPAllowedWireWindowOption, err)
+		}
+		if !ze {
+			c.interleavedPositives = nil
+		}
+	}
 	if ze {
 		c.steps = scripts
 		return orderExaBGPCase(c)
 	}
 	return nil
+}
+
+// The final group supplies every positive observation and the terminal occurrence.
+// Additions have no position in the release order, so cannot bind that boundary.
+func validateOrderedPrefix(scripts map[int][]exabgpStep, interleavedPositives map[int]bool) error {
+	if len(scripts) != 1 {
+		return errors.New("ordered-prefix needs one session")
+	}
+	steps := scripts[1]
+	for _, step := range steps {
+		if step.allowance != nil && step.allowance.original.kind == exabgpStepUnspecified {
+			return errors.New("an addition has no position in the recorded prefix")
+		}
+	}
+	last := steps[len(steps)-1]
+	start := slices.IndexFunc(steps, func(step exabgpStep) bool { return step.sequence == last.sequence })
+	group := steps[start:]
+	if !slices.ContainsFunc(group, exabgpStep.omitted) {
+		return errors.New("the final group must contain an explicit omission")
+	}
+	for _, step := range group {
+		if !step.rawUpdate() {
+			return errors.New("the ordered prefix requires a final group of raw UPDATEs")
+		}
+		if step.allowance != nil && !step.allowance.original.rawUpdate() {
+			return errors.New("the ordered prefix requires a raw UPDATE at each release position")
+		}
+	}
+	if last.allowance != nil {
+		return errors.New("the terminal UPDATE must be an unchanged positive expectation")
+	}
+	if !documentableFrame(last.frame) {
+		return errors.New("the terminal UPDATE must be an unchanged positive expectation")
+	}
+	repeated := false
+	for _, step := range group[:len(group)-1] {
+		if step.allowance != nil && overlapsWireAllowance(step.allowance.original, last) {
+			return errors.New("ambiguous terminal UPDATE: the boundary could consume a stale release occurrence")
+		}
+		if step.allowance == nil && step.sameExpectation(last) {
+			repeated = true
+		}
+	}
+	if !repeated {
+		return errors.New("the terminal UPDATE must be a repeated positive expectation in the final group")
+	}
+	// Count after binding: an omission has no Ze observation, and an alternate
+	// is the actual observation whose position the declaration names.
+	positives := slices.DeleteFunc(slices.Clone(group), exabgpStep.omitted)
+	for occurrence := range interleavedPositives {
+		if occurrence >= len(positives) {
+			return errors.New("the interleaved occurrence must precede the terminal positive")
+		}
+		independent := positives[occurrence-1]
+		for i, step := range positives {
+			if i != occurrence-1 && overlapsWireAllowance(step, independent) {
+				return errors.New("the interleaved occurrence must be distinguishable from every other positive")
+			}
+		}
+		for _, step := range group {
+			if step.allowance != nil && overlapsWireAllowance(step.allowance.original, independent) {
+				return errors.New("the interleaved occurrence could consume a stale release value")
+			}
+		}
+	}
+	return nil
+}
+
+func (s exabgpStep) rawUpdate() bool {
+	if s.kind != exabgpStepFrame {
+		return false
+	}
+	if len(s.frame) < bgpHeaderLength {
+		return false
+	}
+	length, err := validateSpeakerHeader(s.frame[:bgpHeaderLength])
+	// refuse-by-default: guards validateOrderedPrefix -- false rejects the fixture before either DUT starts.
+	if err != nil {
+		return false
+	}
+	if length != len(s.frame) {
+		return false
+	}
+	_, ok := splitUpdateFrame(s.frame)
+	return ok
+}
+
+func (s exabgpStep) omitted() bool {
+	return s.allowance != nil && s.allowance.alternate.kind == exabgpStepUnspecified
 }
 
 func (a *exabgpWireAllowance) binding(steps []exabgpStep) (int, error) {

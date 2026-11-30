@@ -4636,8 +4636,9 @@ difference and every ordinary frame before the runner reports SKIP.
 
 A bare number `<n>` is a sequence number of session A, never a session: `1:`
 then `2:` are two groups on one wire. Steps with the same sequence form one
-group, whose frames may arrive in any order; groups run in numeric order, and a
-frame that arrives before its group is a failure. A signal or notification is
+group. Groups run in numeric order. Within a group, frames may arrive in any
+order unless a historical Ze fixture requests the ordered prefix described below.
+A frame that arrives before its group is a failure. A signal or notification is
 alone in its group. The mock accepts as many sessions as the script names, and
 the sessions run from `A` with none missing. ze binds each letter to its own
 connection and refuses an action inside a frame group, where upstream is
@@ -4656,6 +4657,8 @@ where upstream's list spans every session of the run.
 |--------|---------|---------|
 | `file:`, `tcp_connections:`, `serial` | the runner | The configs ze runs, how many sessions ze opens, and that the case runs alone |
 | `allowed:<reason>` | the runner | Why Ze differs from the release. Pair it with exact wire declarations or an expected migration diagnostic |
+| `env:<key>=<value>` | the runner | Set a fixture-local variable for config migration and daemon startup, including reload configs |
+| `allowed-wire-window:ordered-prefix interleave <ordinals>` | the mock and runner | Check the ordered historical Ze prefix through its final repeated UPDATE. Each comma-separated ordinal names a non-terminal positive required exactly once by that UPDATE |
 | `allowed-error:<text>` | the runner | Diagnostic text from a refused migration |
 | `allowed-wire:<declaration>` | the mock and runner | Exact difference in a Ze wire comparison. The runner requires a reason and the mock checks every declaration and ordinary step |
 | `asn:<n>` | the mock | The AS the mock opens with, instead of the config's `peer-as` |
@@ -4799,6 +4802,33 @@ expected session close. A frame from a later group arriving during that
 interval fails the case. An entirely matched wire allowance produces SKIP
 with its reason. A stale declaration, a different substitution or a later
 failure makes the case fail. `--dut exabgp` checks the release recording.
+
+The historical 4.2 `api-flow` helper can restart. Its fixture selects
+`option=allowed-wire-window:ordered-prefix interleave 1,3` to end the Ze comparison at the
+first reannouncement of the withdrawn flow. Number the positive UPDATEs from
+one in release-file order after applying the fixture’s allowances. Numbers
+1 and 3 identify FlowSpec End-of-RIB and the independent `255.255.255.255/32`
+flow B. The mock requires the port-3128 flow A to be announced, withdrawn
+and restored in order. It accepts End-of-RIB and B exactly once each anywhere
+before that restoration. Receiving the restoring A while either is still
+owed fails immediately. Every other non-KEEPALIVE frame must match the next
+ordered expectation. The receiver checks the BGP marker and message length
+before comparing frames, including the 19-octet length of a KEEPALIVE. These
+checks also apply throughout the ordinary omission interval. The option
+requires one session and a final raw UPDATE
+group with an explicit omission and a repeated, unchanged positive at its end.
+A changed release value that could also match that terminal UPDATE makes the
+boundary ambiguous. An addition has no release position and is refused. The pinned release still
+owes all seven original frames. The separate acknowledged-command case
+keeps observing the wire for the whole omission interval.
+
+If End-of-RIB or B is missing at restoration, report the missing fixture
+expectation. Keep the failure even if a subsequent frame would satisfy it.
+A protocol-conforming exchange can miss this historical cutoff. Before
+attributing a defect to Ze, check the peer bytes alongside the helper’s
+commands, pipe reads and respawns, origin admission and selected-writer
+receipts. Check the pinned release and the independently acknowledged case
+through its full observation window.
 
 The runner passes `--dut ze` to `le test interop-bgp exabgp-server` for a Ze
 comparison. Direct helper invocations default to the release recording.

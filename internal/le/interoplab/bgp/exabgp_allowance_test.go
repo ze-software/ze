@@ -21,11 +21,14 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// VALIDATES: the actual Ze-mode mock checks an ordinary frame after an allowed one.
+// VALIDATES: the Ze-mode mock checks frame five after substituting frame one
+// and matching three ordinary frames in their own groups.
 // PREVENTS: a declared first divergence hiding a mutation in the final group.
 func TestExaBGPAllowanceChecksLaterFrame(t *testing.T) {
+	const changedWithdraw = "FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF001B02000418CB00720000"
 	fixture := "option=allowed:test substitute\noption=allowed-wire:A1 1 raw:" + caseFrameEOR +
-		" => raw:" + caseFrameEORIPv6 + "\n1:raw:" + caseFrameEOR + "\n2:raw:" + caseFrameWithdraw + "\n"
+		" => raw:" + caseFrameEORIPv6 + "\n1:raw:" + caseFrameEOR + "\n2:raw:" + caseFrameWithdraw +
+		"\n3:raw:" + caseFrameEOR + "\n4:raw:" + caseFrameEORIPv6 + "\n5:raw:" + caseFrameWithdraw + "\n"
 	path := writeCase(t, fixture)
 	for _, tc := range []struct {
 		name string
@@ -33,10 +36,10 @@ func TestExaBGPAllowanceChecksLaterFrame(t *testing.T) {
 		want string
 	}{
 		{"matches", caseFrameWithdraw, ""},
-		{"mutated", caseFrameEOR, caseFrameEOR},
+		{"mutated", changedWithdraw, "unexpected message = " + changedWithdraw},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			err := runAllowanceMock(t, path, "ze", caseFrameEORIPv6, tc.last)
+			err := runAllowanceMock(t, path, "ze", caseFrameEORIPv6, caseFrameWithdraw, caseFrameEOR, caseFrameEORIPv6, tc.last)
 			if tc.want == "" {
 				if err != nil {
 					t.Fatal(err)
@@ -44,7 +47,8 @@ func TestExaBGPAllowanceChecksLaterFrame(t *testing.T) {
 				return
 			}
 			require.ErrorContains(t, err, tc.want)
-			require.ErrorContains(t, err, "sequence 2")
+			require.ErrorContains(t, err, "sequence 5")
+			require.ErrorContains(t, err, "first: "+caseFrameWithdraw)
 		})
 	}
 }
@@ -481,6 +485,179 @@ func TestExaBGPAllowanceCloseBeforeDeadlineSetup(t *testing.T) {
 			err := observeWireOmissions(&wire, group, nil, tc.closing)
 			if (err == nil) != tc.wantSuccess {
 				t.Fatalf("observation error %v, want success %t", err, tc.wantSuccess)
+			}
+		})
+	}
+}
+
+// VALIDATES: only the ordered historical prefix ends at the repeated final UPDATE.
+// PREVENTS: a premature exit, a reordered prefix or a stale omission satisfying the case.
+func TestExaBGPAllowanceOrderedPrefix(t *testing.T) {
+	// ORIGIN, an empty AS_PATH, NEXT_HOP and LOCAL_PREF precede one /24 NLRI.
+	const update = "FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00300200000015400101004002004003040A0A0A0A4005040000006418CB00"
+	const announce = update + "71"
+	const other = update + "72"
+	const alteredRoute = update + "73"
+	const otherWithdraw = "FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF001B02000418CB00720000"
+	const invalidKeepalive = "FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00140400"
+	corruptAnnounce := "00" + announce[2:]
+	const options = "option=allowed:the historical helper repeats\n" +
+		"option=timeout:0.1\noption=allowed-wire:1 1 raw:" + caseFrameEORIPv6 + " => -\n"
+	const window = "option=allowed-wire-window:ordered-prefix interleave 1,3\n"
+	raw := func(frames ...string) string {
+		return "1:raw:" + strings.Join(frames, "\n1:raw:") + "\n"
+	}
+	recording := raw(caseFrameEOR, caseFrameEORIPv6, announce, other, caseFrameWithdraw, announce)
+	for _, tc := range []struct {
+		name   string
+		option string
+		ze     bool
+		frames []string
+		want   string
+	}{
+		{"complete", window, true, []string{caseFrameEOR, announce, other, caseFrameWithdraw, announce}, ""},
+		{"other announcement first", window, true, []string{caseFrameEOR, other, announce, caseFrameWithdraw, announce}, ""},
+		{"other announcement after withdrawal", window, true, []string{caseFrameEOR, announce, caseFrameWithdraw, other, announce}, ""},
+		{"altered terminal route", window, true, []string{caseFrameEOR, announce, other, caseFrameWithdraw, alteredRoute}, "unexpected message = " + alteredRoute},
+		{"corrupt terminal marker", window, true, []string{caseFrameEOR, announce, other, caseFrameWithdraw, corruptAnnounce}, "invalid BGP marker"},
+		{"invalid keepalive before terminal", window, true, []string{caseFrameEOR, announce, other, caseFrameWithdraw, invalidKeepalive, announce}, "invalid KEEPALIVE length"},
+		{"invalid keepalive during silence", "", true, []string{caseFrameEOR, announce, other, caseFrameWithdraw, announce, invalidKeepalive}, "invalid KEEPALIVE length"},
+		{"corrupt marker during silence", "", true, []string{caseFrameEOR, announce, other, caseFrameWithdraw, announce, corruptAnnounce}, "invalid BGP marker"},
+		{"after terminal", window, true, []string{caseFrameEOR, announce, other, caseFrameWithdraw, announce, other}, ""},
+		{"extra before anchor", window, true, []string{caseFrameEOR, announce, other, caseFrameWithdraw, other}, "unexpected message"},
+		{"duplicate EOR", window, true, []string{caseFrameEOR, caseFrameEOR}, "unexpected message"},
+		{"duplicate A", window, true, []string{caseFrameEOR, announce, announce}, "unexpected message"},
+		{"duplicate B", window, true, []string{caseFrameEOR, other, other}, "unexpected message"},
+		{"early withdrawal", window, true, []string{caseFrameEOR, caseFrameWithdraw}, "unexpected message"},
+		{"terminal before B", window, true, []string{caseFrameEOR, announce, caseFrameWithdraw, announce, other}, "before the terminal"},
+		{"terminal before EOR", window, true, []string{other, announce, caseFrameWithdraw, announce, caseFrameEOR}, "before the terminal"},
+		{"missing B", window, true, []string{caseFrameEOR, announce, caseFrameWithdraw}, "never arrived"},
+		{"withdraw B", window, true, []string{caseFrameEOR, other, announce, otherWithdraw}, "unexpected message"},
+		{"A return before withdrawal", window, true, []string{caseFrameEOR, announce, other, announce}, "unexpected message"},
+		{"stale omission", window, true, []string{caseFrameEOR, caseFrameEORIPv6}, "remove stale"},
+		{"missing anchor", window, true, []string{caseFrameEOR, announce, other, caseFrameWithdraw}, "never arrived"},
+		{"ordinary requires silence", "", true, []string{caseFrameEOR, announce, other, caseFrameWithdraw, announce, caseFrameEORIPv6}, "remove stale"},
+		{"release unordered", window, false, []string{announce, other, caseFrameEORIPv6, announce, caseFrameWithdraw, caseFrameEOR}, ""},
+		{"release needs original", window, false, []string{caseFrameEOR, announce, other, caseFrameWithdraw, announce}, "never arrived"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			spec, err := readExaBGPCaseForDUT(writeCase(t, options+tc.option+recording), tc.ze)
+			require.NoError(t, err)
+			var frames [][]byte
+			for _, s := range tc.frames {
+				frame, err := hex.DecodeString(s)
+				require.NoError(t, err)
+				frames = append(frames, frame)
+			}
+			err = serveCaseOverPipe(t, spec, frames)
+			if tc.want == "" {
+				require.NoError(t, err)
+			} else {
+				require.ErrorContains(t, err, tc.want)
+			}
+			switch tc.name {
+			case "extra before anchor":
+				require.ErrorContains(t, err, "unexpected message = "+other)
+				require.ErrorContains(t, err, "first: "+announce)
+			case "missing anchor", "altered terminal route":
+				require.ErrorContains(t, err, "first: "+announce)
+			}
+		})
+	}
+	// A has to precede its withdrawal. E and B can each occupy any other
+	// pre-restoration position. These are all 4!/2 permitted wire orders.
+	for _, order := range []string{
+		"AWEB", "AWBE", "AEWB", "ABWE", "AEBW", "ABEW",
+		"EAWB", "BAWE", "EABW", "BAEW", "EBAW", "BEAW",
+	} {
+		t.Run(order, func(t *testing.T) {
+			spec, err := readExaBGPCaseForDUT(writeCase(t, options+window+recording), true)
+			require.NoError(t, err)
+			values := map[rune]string{'A': announce, 'W': caseFrameWithdraw, 'E': caseFrameEOR, 'B': other}
+			var frames [][]byte
+			for _, key := range order + "A" {
+				frame, err := hex.DecodeString(values[key])
+				require.NoError(t, err)
+				frames = append(frames, frame)
+			}
+			require.NoError(t, serveCaseOverPipe(t, spec, frames))
+		})
+	}
+	t.Run("capture ends on first restoration", func(t *testing.T) {
+		path := writeCase(t, options+window+recording)
+		err := runAllowanceSessions(t, path, "ze", t.TempDir(), []string{announce, caseFrameWithdraw, announce})
+		require.ErrorContains(t, err, "2 independent UPDATE(s) still owed before the terminal")
+	})
+	t.Run("timeout before terminal", func(t *testing.T) {
+		path := writeCase(t, options+window+recording)
+		err := runAllowanceMock(t, path, "ze", caseFrameEOR, announce, other, caseFrameWithdraw)
+		require.ErrorContains(t, err, "never arrived")
+		require.ErrorContains(t, err, "i/o timeout")
+	})
+}
+
+// VALIDATES: release proof also refuses an ambiguous or unreachable Ze boundary.
+func TestExaBGPAllowanceOrderedPrefixRefusesInvalidWindow(t *testing.T) {
+	const omitted = "option=allowed-wire:1 1 raw:" + caseFrameEORIPv6 + " => -\n"
+	const window = "option=allowed-wire-window:ordered-prefix interleave 1,3\n"
+	const announceFrame = "FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF001B020000000018CB0071"
+	const announce = "1:raw:" + announceFrame + "\n"
+	const omitSecond = "option=allowed-wire:1 2 raw:" + announceFrame + " => -\n"
+	const omitFrame = "1:raw:" + caseFrameEORIPv6 + "\n"
+	const refresh = "FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170500010001"
+	const replaceRefresh = "option=allowed-wire:1 1 raw:" + refresh + " => raw:" + caseFrameWithdraw + "\n"
+	for _, tc := range []struct{ name, fixture, want string }{
+		{"no declarations", announce + announce, "omission"},
+		{"repeated window", window + omitted + omitFrame + announce + announce, "repeats"},
+		{"addition", omitted + "option=allowed-wire:1 1 - => raw:" + caseFrameEOR + "\n" + omitFrame + announce + announce, "addition"},
+		{"ambiguous interleave", omitted + omitFrame + "1:raw:" + caseFrameEOR + "\n" + announce + omitFrame + announce, "stale release value"},
+		{"ambiguous stale boundary", omitSecond + announce + "1:raw:" + caseFrameWithdraw + "\n" + announce + announce, "ambiguous terminal"},
+		{"omitted boundary", omitted + announce + announce + omitFrame, "terminal"},
+		{"unrepeated boundary", omitted + omitFrame + announce, "repeated"},
+		{"malformed raw", omitted + omitFrame + announce + "1:raw:FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF001302\n" + announce, "raw UPDATEs"},
+		{"replaced non-UPDATE", omitted + replaceRefresh + omitFrame + announce + "1:raw:" + refresh + "\n" + announce, "release position"},
+		{"earlier group omission", omitted + omitFrame + "2:raw:" + caseFrameEOR + "\n", "omission"},
+		{"multiple sessions", omitted + omitFrame + announce + announce + "B1:raw:" + caseFrameEOR + "\n", "one session"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := readExaBGPCase(writeCase(t, window+"option=allowed:reason\n"+tc.fixture))
+			require.ErrorContains(t, err, tc.want)
+		})
+	}
+}
+
+// VALIDATES: every independent ordinal binds one distinguishable nonterminal
+// positive after omissions and substitutions, in release and Ze mode alike.
+func TestExaBGPAllowanceInterleavedOccurrence(t *testing.T) {
+	const prefix = "option=allowed-wire-window:ordered-prefix"
+	const announce = "1:raw:FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF001B020000000018CB0071\n"
+	const omit = "option=allowed:script repeats\noption=allowed-wire:1 1 raw:" + caseFrameEORIPv6 + " => -\n"
+	const script = omit + "1:raw:" + caseFrameEORIPv6 + "\n1:raw:" + caseFrameEOR + "\n" +
+		announce + "1:raw:" + caseFrameWithdraw + "\n" + announce
+	for _, tc := range []struct{ selector, want string }{
+		{"", "use ordered-prefix interleave"},
+		{" interleave x", "positive integer"},
+		{" interleave 0", "positive integer"},
+		{" interleave 1,", "positive integer"},
+		{" interleave 1,,3", "positive integer"},
+		{" interleave 1", ""},
+		{" interleave 1,3", ""},
+		{" interleave 1,1", "repeated interleaved occurrence"},
+		{" interleave 1,4", "must precede the terminal"},
+		{" interleave 4", "must precede the terminal"},
+		{" interleave 8", "must precede the terminal"},
+		{" interleave 2", "distinguishable"},
+		{" interleave 3", ""},
+	} {
+		t.Run(tc.selector, func(t *testing.T) {
+			path := writeCase(t, prefix+tc.selector+"\n"+script)
+			for _, ze := range []bool{false, true} {
+				_, err := readExaBGPCaseForDUT(path, ze)
+				if tc.want == "" {
+					require.NoError(t, err)
+				} else {
+					require.ErrorContains(t, err, tc.want)
+				}
 			}
 		})
 	}

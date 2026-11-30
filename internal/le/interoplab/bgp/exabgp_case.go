@@ -163,8 +163,8 @@ func readExaBGPOption(line string, spec *exabgpCase) error {
 	if option == "serial" {
 		return nil
 	}
-	// `option=env:<key>=<value>` is set in the daemon's environment by the
-	// runner (exaBGPClientEnv), so the mock has nothing to do with it.
+	// The runner gives `option=env:<key>=<value>` to the config migration and
+	// the daemon. The wire mock does not consume fixture environment settings.
 	if strings.HasPrefix(option, "env:") {
 		return nil
 	}
@@ -176,6 +176,34 @@ func readExaBGPOption(line string, spec *exabgpCase) error {
 	}
 	if strings.HasPrefix(option, "allowed-error:") {
 		spec.hasAllowedError = true
+		return nil
+	}
+	if value, ok := strings.CutPrefix(line, ExaBGPAllowedWireWindowOption); ok {
+		fields := strings.Fields(value)
+		const syntax = "%s: use ordered-prefix interleave <comma-separated positive occurrences>"
+		if len(fields) != 3 {
+			return fmt.Errorf(syntax, line)
+		}
+		if !slices.Equal(fields[:2], []string{"ordered-prefix", "interleave"}) {
+			return fmt.Errorf(syntax, line)
+		}
+		if spec.interleavedPositives != nil {
+			return fmt.Errorf("fixture repeats %s", line)
+		}
+		spec.interleavedPositives = make(map[int]bool)
+		for word := range strings.SplitSeq(fields[2], ",") {
+			occurrence, err := strconv.Atoi(word)
+			if err != nil {
+				return fmt.Errorf("%s: %q is not a positive integer", line, word)
+			}
+			if occurrence < 1 {
+				return fmt.Errorf("%s: %q is not a positive integer", line, word)
+			}
+			if spec.interleavedPositives[occurrence] {
+				return fmt.Errorf("%s: repeated interleaved occurrence %d", line, occurrence)
+			}
+			spec.interleavedPositives[occurrence] = true
+		}
 		return nil
 	}
 	if value, ok := strings.CutPrefix(line, ExaBGPAllowedWireOption); ok {
@@ -594,6 +622,10 @@ type exabgpStep struct {
 // the AS this mock presents and whether the fixture named it, and the UPDATEs
 // the mock sends of its own accord.
 type exabgpCase struct {
+	// interleavedPositives names the one-based ordinals of independent Ze
+	// UPDATEs in the final group. A nil set selects ordinary group matching.
+	interleavedPositives map[int]bool
+
 	allowances      []exabgpWireAllowance
 	allowedReason   string
 	hasAllowedError bool

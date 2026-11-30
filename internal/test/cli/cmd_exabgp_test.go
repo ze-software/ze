@@ -393,3 +393,40 @@ func TestRunningLEIsThisExecutableNotPATH(t *testing.T) {
 		t.Fatalf("runningLE = %q, want this executable %q", got, want)
 	}
 }
+
+// VALIDATES: the startup and reload migrations see the fixture's API version.
+// PREVENTS: migrating a historical helper under the host's default version or
+// leaking its version to the next fixture.
+func TestExaBGPFixtureEnvReachesMigration(t *testing.T) {
+	t.Setenv("exabgp_api_version", "6")
+	t.Setenv("exabgp.api.version", "6")
+	program := filepath.Join(t.TempDir(), "ze")
+	if err := os.WriteFile(program, []byte("#!/bin/sh\nprintenv exabgp.api.version || printenv exabgp_api_version\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		env  []string
+		want string
+	}{
+		{[]string{"exabgp_api_version=4"}, "4"},
+		{nil, "6"},
+	} {
+		entry := &exabgpTestEntry{configs: []string{"initial.conf", "reload.conf"}, env: tc.env}
+		daemonEnv := exaBGPClientEnv(entry, 1790, program, "/bin/le", "initial.conf")
+		if tc.env != nil && slices.Contains(daemonEnv, "exabgp.api.version=6") {
+			t.Fatal("the host's dotted API version overrides the fixture in the daemon")
+		}
+		configs, err := exaBGPClientConfig(t.Context(), entry, program)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = os.RemoveAll(filepath.Dir(configs.path)) })
+		initial, err := os.ReadFile(configs.path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if string(initial) != tc.want+"\n" || !slices.Equal(configs.reloads, []string{tc.want + "\n"}) {
+			t.Errorf("initial = %q, reloads = %q, want %q in each", initial, configs.reloads, tc.want)
+		}
+	}
+}
