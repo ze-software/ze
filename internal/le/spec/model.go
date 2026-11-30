@@ -18,6 +18,12 @@ import (
 
 const transcriptTailBytes = 1_048_576
 
+// syntheticModel is the model Claude Code writes on an assistant message it
+// made itself (an interruption or error notice), not one a model produced. It
+// names no model, and its angle brackets end the review artifact's header
+// comment early, so the commit gate reads that header as invalid.
+const syntheticModel = "<synthetic>"
+
 var safeSessionPattern = regexp.MustCompile(`\A[A-Za-z0-9._-]+\z`)
 
 // transcriptDir answers Claude's per-project transcript directory for root.
@@ -122,7 +128,7 @@ func CurrentModel(root string) string {
 }
 
 // RunningModel reads path and answers the model on its last main-thread
-// assistant message. An empty path is an explicit unreadable answer and never
+// assistant message that a model wrote, skipping syntheticModel. An empty path is an explicit unreadable answer and never
 // triggers transcript discovery.
 func RunningModel(path string) string {
 	if path == "" {
@@ -172,6 +178,9 @@ func RunningModel(path string) string {
 			continue
 		}
 		if record.Message.Model == "" {
+			continue
+		}
+		if record.Message.Model == syntheticModel {
 			continue
 		}
 		return record.Message.Model

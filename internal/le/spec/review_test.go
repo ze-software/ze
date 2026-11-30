@@ -121,6 +121,24 @@ func TestRunningModelSkipsSidechainMessages(t *testing.T) {
 	}
 }
 
+func TestRunningModelSkipsSyntheticMessages(t *testing.T) {
+	// VALIDATES: a later main-thread message Claude Code wrote itself, whose
+	// model is "<synthetic>", does not answer for the session; the last model
+	// that wrote a message does.
+	// PREVENTS: `./le spec review record` writing model=<synthetic> into the
+	// artifact header, whose ">" ends the comment early, so `./le commit create`
+	// refuses the closure with "review artifact has no valid ze-review header".
+	path := filepath.Join(t.TempDir(), "session.jsonl")
+	body := "{\"message\":{\"model\":\"claude-opus-5\"}}\n" +
+		"{\"message\":{\"model\":\"<synthetic>\"}}\n"
+	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := RunningModel(path); got != "claude-opus-5" {
+		t.Fatalf("RunningModel = %q, want claude-opus-5", got)
+	}
+}
+
 func TestModelCommandUsesPayloadTranscriptInsteadOfANewerNeighbor(t *testing.T) {
 	// VALIDATES: a hook payload's explicit transcript is the exact session read,
 	// even when ambient discovery would select a newer neighboring session.
