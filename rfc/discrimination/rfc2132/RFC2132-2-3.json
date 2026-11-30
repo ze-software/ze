@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC2132-2-3",
+    "polarity": "positive",
+    "unit": "internal/plugins/dhcpserver/handler_test.go::TestASCIIOptionParsingTolerantOfTrailingNull",
+    "unit-sha": "c748e19e53cbf240",
+    "claim-sha": "9e0ca8b8d4398018",
+    "route": "mutant",
+    "producer": "internal/plugins/dhcpserver/handler.go::isIPXE",
+    "producer-sha": "9cc22e490c718cab",
+    "break": "line 517: \"len(opt77) \u003e= 4 \u0026\u0026\" -\u003e \"len(opt77) \u003e= 4 \u0026\u0026 opt77[len(opt77)-1] == 0 \u0026\u0026\""
+  }
+]

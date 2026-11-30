@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC2131-4.3-9",
+    "polarity": "positive",
+    "unit": "internal/plugins/dhcpserver/rfc2131_test.go::TestReplyOmitsClientOnlyOptions",
+    "unit-sha": "d5b534485409f853",
+    "claim-sha": "cd13c6361e839922",
+    "route": "mutant",
+    "producer": "internal/plugins/dhcpserver/handler.go::buildNak",
+    "producer-sha": "abd955bb7b33d61d",
+    "break": "line 395: \"resp[off] = optEnd\" -\u003e \"off = safeAppendOption(resp, off, limit, 12, []byte{1,2,3,4}); resp[off] = optEnd\""
+  }
+]

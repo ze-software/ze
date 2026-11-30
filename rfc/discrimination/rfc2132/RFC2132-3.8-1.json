@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC2132-3.8-1",
+    "polarity": "positive",
+    "unit": "internal/plugins/dhcpserver/handler_test.go::TestEmittedIPListOptionLengthsMultipleOfFour",
+    "unit-sha": "e728ea3062077155",
+    "claim-sha": "f638c62e53cd5abc",
+    "route": "mutant",
+    "producer": "internal/plugins/dhcpserver/handler.go::buildOfferedReply",
+    "producer-sha": "d1592f12dc4e5f3f",
+    "break": "line 302: \"optDNS, dns)\" -\u003e \"optDNS, dns[:len(dns)-1])\""
+  }
+]

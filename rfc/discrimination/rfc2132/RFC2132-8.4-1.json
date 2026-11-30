@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC2132-8.4-1",
+    "polarity": "positive",
+    "unit": "internal/plugins/dhcpserver/handler_test.go::TestIgnoresClientVendorSpecificOption43",
+    "unit-sha": "e9828a36d9a30e57",
+    "claim-sha": "a5158c2d113f38c2",
+    "route": "mutant",
+    "producer": "internal/plugins/dhcpserver/handler.go::buildOfferedReply",
+    "producer-sha": "d1592f12dc4e5f3f",
+    "break": "line 329: \"resp[off] = optEnd\" -\u003e \"if _, ok := findOption(req, optVendorSpecific); ok { off = safeAppendOption(resp, off, limit, optVendorSpecific, []byte{1}) }; resp[off] = optEnd\""
+  }
+]

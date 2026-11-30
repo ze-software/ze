@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC2132-3.3-1",
+    "polarity": "positive",
+    "unit": "internal/plugins/dhcpserver/handler_test.go::TestOptionSubnetMaskBeforeRouter",
+    "unit-sha": "1e56b8a33335c778",
+    "claim-sha": "cfd6e9ba8116b690",
+    "route": "mutant",
+    "producer": "internal/plugins/dhcpserver/handler.go::buildOfferedReply",
+    "producer-sha": "d1592f12dc4e5f3f",
+    "break": "line 290: \"off = safeAppendOption(resp, off, limit, optRouter, rip[:])\" -\u003e \"off = safeAppendOption(resp, off, limit, optRouter, rip[:]); if off \u003e= 12 { resp[off-12], resp[off-6] = resp[off-6], resp[off-12] }\""
+  }
+]

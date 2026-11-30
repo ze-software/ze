@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC2131-3-1",
+    "polarity": "positive",
+    "unit": "internal/plugins/dhcpserver/rfc2131_test.go::TestMagicCookieRequiredAndEmitted",
+    "unit-sha": "99c5b7fcbe76b31a",
+    "claim-sha": "a47f8892f0c04470",
+    "route": "mutant",
+    "producer": "internal/plugins/dhcpserver/handler.go::buildNak",
+    "producer-sha": "abd955bb7b33d61d",
+    "break": "line 387: \"magicCookie)\" -\u003e \"magicCookie^1)\""
+  }
+]

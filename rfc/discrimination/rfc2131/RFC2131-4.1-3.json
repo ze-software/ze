@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC2131-4.1-3",
+    "polarity": "positive",
+    "unit": "internal/plugins/dhcpserver/rfc2131_test.go::TestReplyOptionsTerminatedByEnd",
+    "unit-sha": "edf9dec6a43d2556",
+    "claim-sha": "b1646ee1e603895f",
+    "route": "mutant",
+    "producer": "internal/plugins/dhcpserver/handler.go::buildNak",
+    "producer-sha": "abd955bb7b33d61d",
+    "break": "line 395: \"resp[off] = optEnd\" -\u003e \"resp[off] = 0\""
+  }
+]

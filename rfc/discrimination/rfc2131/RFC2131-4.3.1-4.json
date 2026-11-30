@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC2131-4.3.1-4",
+    "polarity": "positive",
+    "unit": "internal/plugins/dhcpserver/rfc2131_test.go::TestUnconfiguredParametersOmitted",
+    "unit-sha": "97f5afe378333447",
+    "claim-sha": "c13f969399561981",
+    "route": "mutant",
+    "producer": "internal/plugins/dhcpserver/handler.go::buildOfferedReply",
+    "producer-sha": "d1592f12dc4e5f3f",
+    "break": "line 309: \"if h.subnet.DomainName != \\\"\\\" {\" -\u003e \"{\""
+  }
+]

@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC2131-4.3.1-6",
+    "polarity": "positive",
+    "unit": "internal/plugins/dhcpserver/rfc2131_test.go::TestEachParameterEmittedOnce",
+    "unit-sha": "c80f3da85c8594e3",
+    "claim-sha": "95cdc95c79c43010",
+    "route": "mutant",
+    "producer": "internal/plugins/dhcpserver/handler.go::buildOfferedReply",
+    "producer-sha": "d1592f12dc4e5f3f",
+    "break": "line 286: \"off = safeAppendOption(resp, off, limit, optSubnetMask, mask[:])\" -\u003e \"off = safeAppendOption(resp, safeAppendOption(resp, off, limit, optSubnetMask, mask[:]), limit, optSubnetMask, mask[:])\""
+  }
+]

@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC2132-9.13-1",
+    "polarity": "positive",
+    "unit": "internal/plugins/dhcpserver/handler_test.go::TestIgnoresUnknownVendorClass",
+    "unit-sha": "ff0432fe345e3b77",
+    "claim-sha": "18c94c46394e67b7",
+    "route": "mutant",
+    "producer": "internal/plugins/dhcpserver/handler.go::buildOfferedReply",
+    "producer-sha": "d1592f12dc4e5f3f",
+    "break": "line 329: \"resp[off] = optEnd\" -\u003e \"if _, ok := findOption(req, optVendorClassID); ok { off = safeAppendOption(resp, off, limit, optVendorClassID, []byte(\\\"unknown\\\")) }; resp[off] = optEnd\""
+  }
+]

@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC2131-4.3-1",
+    "polarity": "positive",
+    "unit": "internal/plugins/dhcpserver/rfc2131_test.go::TestServerIdentifierInEveryReply",
+    "unit-sha": "e9c8d90c0842253f",
+    "claim-sha": "fca0533c3a753b3d",
+    "route": "mutant",
+    "producer": "internal/plugins/dhcpserver/handler.go::buildOfferedReply",
+    "producer-sha": "d1592f12dc4e5f3f",
+    "break": "line 281: \"off = safeAppendOption(resp, off, limit, optServerID, sip[:])\" -\u003e \"if msgType != msgAck { off = safeAppendOption(resp, off, limit, optServerID, sip[:]) }\""
+  }
+]

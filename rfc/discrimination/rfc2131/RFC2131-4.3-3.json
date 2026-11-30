@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC2131-4.3-3",
+    "polarity": "positive",
+    "unit": "internal/plugins/dhcpserver/rfc2131_test.go::TestLeaseTimeInOfferAndAck",
+    "unit-sha": "f3f2372d446cb699",
+    "claim-sha": "65780237bbb0969a",
+    "route": "mutant",
+    "producer": "internal/plugins/dhcpserver/handler.go::buildOfferedReply",
+    "producer-sha": "d1592f12dc4e5f3f",
+    "break": "line 315: \"off = safeAppendOption(resp, off, limit, optLeaseTime, lt[:])\" -\u003e \"if msgType != msgAck { off = safeAppendOption(resp, off, limit, optLeaseTime, lt[:]) }\""
+  }
+]
