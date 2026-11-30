@@ -500,7 +500,9 @@ const (
 // lives, its kind, the budget the store trim holds it to, why this run skips
 // it when it does, why it could not be judged at all when it could not, and
 // whether it lies within or holds a kernel cache, which neither scratch clean nor
-// the store trim may touch.
+// the store trim may touch. isCheckout marks the ambient row of a host whose
+// machine default lands in the checkout cache's directory: the checkout row
+// then cleans and trims that directory, and the ambient row has to say so.
 type cleanTarget struct {
 	name        string
 	path        string
@@ -509,6 +511,7 @@ type cleanTarget struct {
 	skipped     string
 	failed      string
 	holdsKernel bool
+	isCheckout  bool
 }
 
 // emptier answers what emptying this target takes, derived from its kind.
@@ -563,6 +566,7 @@ func cleanTargets(root, ambient string) []cleanTarget {
 	}
 	if same {
 		ambientTarget.skipped = "the machine default is the checkout cache, which this run already cleaned"
+		ambientTarget.isCheckout = true
 	}
 
 	fixed := []cleanTarget{

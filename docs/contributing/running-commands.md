@@ -1496,7 +1496,46 @@ younger than three hours is removed, whatever the budget: when that is what
 stands between the cache and its budget, the report says the budget is unmet
 and how many bytes the floor kept. An entry a peer removed first counts as gone
 but not as removed by this run. The ambient cache is not le's, and Go's own
-five-day trim keeps it: its row names the path and is a skip.
+five-day trim keeps it: its row names the path and is a skip. On a host where
+`go env -w GOCACHE` names the shared cache, the machine default IS the checkout
+cache: the checkout row trims that directory to the budget, and the ambient row
+is a skip that says so, compared through the link as `scratch clean` compares
+it.
+
+An `-a` entry and the `-d` entry it names are judged apart, each by its own
+mtime, as Go's own trim judges them (`cmd/go/internal/cache`, `trimSubdir`).
+Their mtimes differ by design: Go's `Put` leaves an output that already exists
+untouched (`copyFile`), so a new `-a` can name a `-d` written days ago, and a
+trim can remove that `-d` and keep the `-a`. Such an `-a` is a miss, never an
+error: `GetFile` stats the `-d`, answers `cache entry not found`, and the go
+command recompiles. A count of `-a` entries whose `-d` is gone therefore
+diagnoses nothing, and removing them by hand repairs nothing.
+
+The trim never removes one of the 256 subdirectories, and that is the removal
+a running go command cannot survive. It creates them once, when it opens the
+cache (`cache.Open`), so its next write into a missing one fails, and the
+failure reads:
+
+```
+open /home/<user>/.cache/ze/go-cache/62/62e6...-a: no such file or directory
+cannot find module providing package <vendored path>: import lookup disabled by -mod=vendor
+```
+
+The first line is `putIndexEntry` creating an entry in a directory that is
+gone. The second is the same error from the package index of `vendor/`
+(`modindex`, read by `modload.dirInModule`), which makes a vendored package
+look absent while `vendor/` is intact. Both mean that a full empty ran while
+the build did: `go clean -cache`, typed bare on a host whose machine default
+is the shared cache, or `./le scratch clean all` past its snapshot. The trim's
+log is not the place to look. The subdirectories' birth times are:
+
+```
+stat -c '%w %n' cache/go-cache/00 cache/go-cache/ff   # Linux: when each was last recreated
+```
+
+A birth time minutes old on a cache that is months old is the empty, and
+`README` and `fuzz/`, which `go clean -cache` keeps, still carry the old one.
+Run the build again: the go command that starts next recreates all 256.
 
 A budget is a whole number followed by `M` or `G`, from `1M` to `1048576G`. Any
 other spelling, a bare number included, refuses that budget's caches by name and

@@ -15,6 +15,20 @@
 // first is least recently used to within an hour, and an entry younger than
 // the age floor is never removed, because a build that used it within the
 // last two hours refreshed it past the floor (spec R-1).
+//
+// An -a entry and the -d entry it names are judged apart, each by its own
+// mtime, exactly as Go's own Trim judges them (cmd/go/internal/cache,
+// trimSubdir). Their mtimes differ by design: Put leaves an output that
+// already exists untouched (copyFile), so a new -a can name a -d written days
+// ago. An -a left without its -d is a miss, never an error: GetFile stats the
+// -d and answers "cache entry not found", and the go command recompiles
+// (TestTrimSplitPairIsAMiss).
+//
+// No two-hex-digit subdirectory is ever removed. That is the removal a
+// running go command cannot survive: it creates the 256 once, when it opens
+// the cache, and its next write into a missing one fails with `open
+// <cache>/<xx>/<id>-a: no such file or directory`. Only a full empty
+// (`go clean -cache`, which `scratch clean all` runs) removes them.
 package scratch
 
 import (
@@ -54,7 +68,13 @@ const (
 // Why a store holds no trim row of its own.
 const (
 	machineCacheSkip = "the machine-wide Go cache, outside le, is left to Go's own five-day trim"
-	absentStoreSkip  = "does not exist, so it holds nothing to trim"
+	// machineCacheIsCheckoutSkip is the ambient row of a host whose machine
+	// default IS the checkout cache (`go env -w GOCACHE` names the shared
+	// cache). That directory is le's, and the checkout row trims it, so the
+	// row must not claim it is left to Go.
+	machineCacheIsCheckoutSkip = "the machine default is the checkout cache, which the " +
+		checkoutCache + " row trims to " + goCacheBudgetKey
+	absentStoreSkip = "does not exist, so it holds nothing to trim"
 )
 
 // cachePass is the clock, the age floor and the remover one trim runs with.
@@ -135,6 +155,9 @@ func trimCaches(ctx context.Context, targets []cleanTarget,
 		}
 		if target.budget == notTrimmed {
 			rows[index].Skipped = machineCacheSkip
+			if target.isCheckout {
+				rows[index].Skipped = machineCacheIsCheckoutSkip
+			}
 			continue
 		}
 		entry, bounded := budgetEntry(target.budget)

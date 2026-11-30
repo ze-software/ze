@@ -760,6 +760,44 @@ func TestTrimGoCachesAsOneUnion(t *testing.T) {
 		}
 	})
 
+	// The store-trim log of 2026-11-30 read "ambient SKIP ~/.cache/ze/go-cache:
+	// ... left to Go's own five-day trim" two lines under the checkout row that
+	// had just removed 14827 entries from that same directory.
+	t.Run("a machine default that is the checkout cache is trimmed, and its row says so", func(t *testing.T) {
+		root, perUser := t.TempDir(), t.TempDir()
+		if err := os.Symlink(perUser, filepath.Join(root, "cache")); err != nil {
+			t.Fatal(err)
+		}
+		shared := filepath.Join(perUser, "go-cache")
+		old := seedEntry(t, shared, "e0alias-a", 10*time.Hour)
+		_, rows := trimCaches(t.Context(), cleanTargets(root, shared), budgetsOf(0, 1<<40, 1<<40), testPass(cacheEntryAgeFloor))
+		if exists(t, old) {
+			t.Fatal("the entry in the shared cache was kept: the checkout row trims it through the link")
+		}
+		if got := rowNamed(t, rows, checkoutCache).EntriesRemoved; got != 1 {
+			t.Errorf("checkout row removed %d, want 1", got)
+		}
+		ambient := rowNamed(t, rows, ambientCache).Skipped
+		if ambient == machineCacheSkip {
+			t.Errorf("ambient row says %q of a directory the checkout row just trimmed", ambient)
+		}
+		if !strings.Contains(ambient, checkoutCache+" row trims") {
+			t.Errorf("ambient row = %q, want it to name the %s row as the one that trims this directory", ambient, checkoutCache)
+		}
+	})
+
+	t.Run("a machine default elsewhere is left to Go", func(t *testing.T) {
+		root, elsewhere := t.TempDir(), t.TempDir()
+		kept := seedEntry(t, elsewhere, "e1ambient-a", 10*time.Hour)
+		_, rows := trimCaches(t.Context(), cleanTargets(root, elsewhere), budgetsOf(0, 0, 0), testPass(0))
+		if !exists(t, kept) {
+			t.Error("an entry in a machine default outside the checkout was removed")
+		}
+		if got := rowNamed(t, rows, ambientCache).Skipped; got != machineCacheSkip {
+			t.Errorf("ambient row = %q, want %q", got, machineCacheSkip)
+		}
+	})
+
 	t.Run("a store root the trim must not walk", func(t *testing.T) {
 		root, elsewhere := t.TempDir(), t.TempDir()
 		victim := seedEntry(t, elsewhere, "d0victim-a", 50*time.Hour)
@@ -939,6 +977,99 @@ func TestTrimmedEntryIsAMiss(t *testing.T) {
 	if rows[0].EntriesRemoved == 0 || rows[0].SizeAfter != 0 {
 		t.Fatalf("a zero budget with a zero floor removed nothing (row %+v)", rows[0])
 	}
+	run(compile)
+	run("vet")
+}
+
+// TestTrimSplitPairIsAMiss proves the trim can remove an output entry (-d)
+// and keep the action entry (-a) that names it, and that the go command reads
+// such a pair as a miss: its compile and its vet still exit 0.
+//
+// VALIDATES: an -a and its -d are judged apart, each by its own mtime, which
+// Go's own trim does too, so a dangling -a is a state the go command expects.
+// PREVENTS: reading the dangling -a entries a trim leaves as cache corruption
+// (main session, 2026-11-30: 21 of 6080), or a Go release that turns one into
+// an error going unnoticed while the trim keeps producing them.
+//
+// Method: a package is compiled into a temporary GOCACHE, every -d is aged
+// ten hours and every -a left young, which is what Go's Put leaves when the
+// output already existed, and the cache is trimmed to a zero budget under the
+// production floor. The -a entries are then read for the output each names.
+func TestTrimSplitPairIsAMiss(t *testing.T) {
+	module := t.TempDir()
+	if err := os.WriteFile(filepath.Join(module, "go.mod"), []byte("module example.com/split\n\ngo 1.21\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(module, "p.go"), []byte("package p\n\n// F answers two.\nfunc F() int { return 2 }\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cache := filepath.Join(t.TempDir(), "go-cache")
+	run := func(verb string) {
+		t.Helper()
+		command := exec.CommandContext(t.Context(), "go", verb, "./...")
+		command.Dir = module
+		command.Env = append(os.Environ(), "GOCACHE="+cache, "GOFLAGS=", "GOWORK=off", "GOTOOLCHAIN=local")
+		if output, err := command.CombinedOutput(); err != nil {
+			t.Fatalf("go %s against a cache holding an -a without its -d: %v\n%s", verb, err, output)
+		}
+	}
+	compile := "bu" + "ild"
+	run(compile)
+
+	now := time.Now()
+	outputs, err := filepath.Glob(filepath.Join(cache, "??", "*"+outputEntrySuffix))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range outputs {
+		if err := os.Chtimes(path, now.Add(-10*time.Hour), now.Add(-10*time.Hour)); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	actionsOf := func() []string {
+		t.Helper()
+		found, err := filepath.Glob(filepath.Join(cache, "??", "*"+actionEntrySuffix))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return found
+	}
+	actionsBefore := len(actionsOf())
+
+	targets := []cleanTarget{{name: checkoutCache, path: cache, kind: goBuildCache, budget: goCachesBudget}}
+	pass := cachePass{now: now, floor: cacheEntryAgeFloor, remove: removeCacheEntry}
+	_, rows := trimCaches(t.Context(), targets, budgetsOf(0, 0, 0), pass)
+	// An empty output takes no block, so a zero budget can be met before the
+	// trim reaches it: the count removed is at most the aged -d entries.
+	if rows[0].EntriesRemoved == 0 {
+		t.Fatalf("the trim removed nothing of %d -d entries aged past the floor (row %+v)", len(outputs), rows[0])
+	}
+	actions := actionsOf()
+	if len(actions) != actionsBefore {
+		t.Fatalf("the trim left %d -a entries of %d, all younger than the floor", len(actions), actionsBefore)
+	}
+
+	// An -a is one line: "v1 <action id> <output id> <size> <time>".
+	dangling := 0
+	for _, path := range actions {
+		line, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		fields := strings.Fields(string(line))
+		if len(fields) != 5 {
+			t.Fatalf("%s holds %q, want the five fields of an action entry", path, line)
+		}
+		output := fields[2]
+		if !exists(t, filepath.Join(cache, output[:2], output+outputEntrySuffix)) {
+			dangling++
+		}
+	}
+	if dangling == 0 {
+		t.Fatalf("no -a of %d names a removed -d, so the trim split no pair and the runs below prove nothing", len(actions))
+	}
+
 	run(compile)
 	run("vet")
 }

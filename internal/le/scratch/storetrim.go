@@ -669,6 +669,9 @@ func trimStoresScanning(root, automatic string, scan func() ([]procscan.Process,
 	// The ambient cache is not le's to trim (owner decision D-6), so its row is
 	// a skip either way; its path is still resolved, with the one `go env` run scratch clean
 	// makes, so the row names the cache it leaves alone, or says why it cannot.
+	// On a host whose machine default IS the checkout cache, that directory is
+	// le's and the checkout row trims it: the ambient row then says so
+	// (machineCacheIsCheckoutSkip) rather than claim the directory is left to Go.
 	ambient, ambientErr := ambientGoCache(ctx)
 	targets := cleanTargets(root, ambient)
 	pass := cachePass{now: time.Now(), floor: cacheEntryAgeFloor, remove: removeCacheEntry, run: storeTrimRun}
