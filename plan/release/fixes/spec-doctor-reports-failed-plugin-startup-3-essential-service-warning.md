@@ -8,8 +8,8 @@
 | Subsystem | daemon |
 | Release reason | The operator may let ze start without any plugin, the firewall included. A router that can come up without its firewall, its routing or its route filters because of one config line must say so every time the operator asks what is wrong, or the line is forgotten until the day the plugin fails. |
 | RFC gaps | - |
-| Depends | spec-doctor-reports-failed-plugin-startup-1-mandatory-value-holds-boot |
-| Phase | Child 3 of the set `plan/release/fixes/spec-doctor-reports-failed-plugin-startup.md`, split on 2026-11-30 from the design of commit 7114ff7df0. Design written from requirement 12 of the ruling of 2026-11-29. `./le spec design check` (2026-11-30) leaves one line, that no judge has judged the design. Owed next: the `ze-design-judge` pass, which reads the 140 `silent` rows written without a read of their pages; then the presentation to Thomas with choice C-6, whose options (b) and (c) add Subsystems rows and their derived pages. Implementation waits on child 1 |
+| Depends | spec-doctor-reports-failed-plugin-startup-4-mandatory-declaration, spec-doctor-reports-failed-plugin-startup-1-mandatory-value-holds-boot |
+| Phase | Child 3 of the set `plan/release/fixes/spec-doctor-reports-failed-plugin-startup.md`, split on 2026-11-30 from the design of commit 7114ff7df0. Design written from requirement 12 of the ruling of 2026-11-29. `./le spec design check` (2026-11-30) leaves one line, that no judge has judged the design. Owed next: the `ze-design-judge` pass, which reads the 140 `silent` rows written without a read of their pages; then the presentation to Thomas with choice C-6, whose options (b) and (c) add Subsystems rows and their derived pages. Implementation waits on child 4 (the two declaration fields and their comparison) and child 1 (the resolver); on 2026-11-30 the text that gave child 1 the fields was repointed to child 4 |
 | Handoff | - |
 | Updated | 2026-11-30 |
 
@@ -37,8 +37,10 @@ and while a plugin of an essential service is set to `no`, `ze doctor` warns.
 3. The warning is the same with and without a running daemon, and it is gone
    once the value is `yes` again.
 
-The registration field and the Stage 1 field that carry the declaration, the
-`plugin { mandatory }` section, its validation and the one function that
+The registration field and the Stage 1 field that carry the declaration, and
+the comparison of a plugin's two declarations, are child 4's:
+`plan/release/fixes/spec-doctor-reports-failed-plugin-startup-4-mandatory-declaration.md`.
+The `plugin { mandatory }` section, its validation and the one function that
 resolves a plugin's value are child 1's:
 `plan/release/fixes/spec-doctor-reports-failed-plugin-startup-1-mandatory-value-holds-boot.md`.
 This child writes the values into the plugins and adds the check. The
@@ -52,7 +54,7 @@ This child writes the values into the plugins and adds the check. The
   → Decision: requirement 12 is the whole of this child: a `ze doctor` warning while a plugin of a service requirements 1, 4 and 5 name is set to `no`, declared by each plugin, with no central list. Requirement 11 fixes the outcome of the commit: accepted, never refused.
   → Constraint: requirement 6 makes RPKI (`rpki`, `rpki_decorator`) additional, so neither declares an essential service and `no` for them raises no warning.
 - [ ] `ai/doors/system.md`, `ai/doors/plugin-infra.md`, `ai/doors/bgp-plugins.md`, `ai/doors/bgp-engine.md`, `ai/doors/forwarding.md`, `ai/doors/routing-protocols.md`, `ai/doors/system-plugins.md`
-  → Constraint: a compiled-in and an external plugin differ only in how they reach the bus, so a plugin run external states the same essential service at Stage 1 as its `registry.Registration` does, and `./le plugin declarations check` compares the two (child 1 adds that comparison).
+  → Constraint: a compiled-in and an external plugin differ only in how they reach the bus, so a plugin run external states the same essential service at Stage 1 as its `registry.Registration` does, and `./le plugin declarations check` compares the two (child 4 adds that comparison).
   → Constraint: a doctor check takes one route. A check over the config tree is a config-phase check and runs in whichever process answers, so this check reads the tree and the declarations, never a running plugin's state.
   → Constraint: no list of FIB plugin names, of filter plugin names or of any other plugin names is written anywhere; the check learns the plugins from their declarations.
 - [ ] `docs/architecture/doctor-and-health-checks.md` - "The phase decides what a check may read", "Three severities", "Every finding names the command that fixes it"
@@ -63,7 +65,7 @@ This child writes the values into the plugins and adds the check. The
 
 **Key insights:**
 - The check has a model in the same package: the data-plane writer check reads the parsed tree at `post-config`, keys on a registration field and names no plugin.
-- The declaration and the resolver of a plugin's value exist once child 1 lands. This child adds no second reader of the section.
+- The declaration exists once child 4 lands, and the resolver of a plugin's value once child 1 does. This child adds no second reader of the section.
 - An external program's declaration is reachable with no daemon, through query mode, which starts nothing.
 
 ## Current Behavior (MANDATORY)
@@ -97,7 +99,7 @@ an operator that a config line lets the router start without a service.
 
 | Mechanism | Where (file + symbol, or page + section) | What it does today | This spec (extends, replaces, or does not apply, with the reason) |
 |-----------|------------------------------------------|--------------------|-------------------------------------------------------------------|
-| The essential-service declaration | `registry.Registration` and `rpc.DeclareRegistrationInput`, the two fields child 1 adds (its Existing Mechanisms row "Stage 1 declaration") | After child 1: carried, compared by `./le plugin declarations check`, set by no plugin | Extends: each plugin of an essential service sets it, in both declarations |
+| The essential-service declaration | `registry.Registration` and `rpc.DeclareRegistrationInput`, the two fields child 4 adds (`plan/release/fixes/spec-doctor-reports-failed-plugin-startup-4-mandatory-declaration.md`) | After child 4: carried, compared by `./le plugin declarations check`, set by no plugin | Extends: each plugin of an essential service sets it, in both declarations |
 | The value of a plugin | The one resolver child 1 adds to the plugin server (its Data Flow step 3): the written entry, else the declared default, else `yes` | After child 1: decides a start failure | Extends: the check asks the same function, so the warning and the boot never disagree about a value |
 | Config-phase checks of the plugin infrastructure | `diagnostic.RegisterDoctorCheck` in `internal/component/plugin/doctor` (`register_reload_dataplane.go`), `checkDataPlaneWriter` | A `post-config` check reads the parsed tree and a registration field, on both routes | Extends: the new check is one more of these, registered the same way, beside its own code |
 | A plugin's own config-phase check | `registry.DoctorCheckDef` (door `bgp-plugins.md`, "A doctor check takes one route") | A plugin declares a check over the tree | Does not apply: twenty plugins would each carry a copy of one check and one message. The plugin declares the fact, and the owner of the `plugin` section checks it once |
@@ -185,7 +187,7 @@ directory, without a read of the page, so the judge reads each one.
 | `docs/research/vpp-deployment-reference.md` | Design decisions | same page | "Every appliance image carries Ze's VPP" | agrees | untouched |
 | `docs/research/vpp-deployment-reference.md` | Design decisions | same page | "nFPM stays the tool that assembles the package" | agrees | untouched |
 | `docs/guide/plugins.md` | When a Plugin Fails | derived page; this spec changes the page | "Run `ze show warnings` to read the original cause and exit outcome." | agrees | The section tells the operator how to read what is wrong with a plugin; it gains the essential-service warning beside the `no` example child 1 writes there |
-| `docs/plugin-development/protocol.md` | Wire Format | `internal/component/sysrib` | - | silent | Untouched here: the description of the Stage 1 field is child 1's |
+| `docs/plugin-development/protocol.md` | Wire Format | `internal/component/sysrib` | - | silent | Untouched here: the description of the Stage 1 field is child 4's |
 | `docs/guide/configuration.md` | Syntax Rules | `internal/component/iface` | - | silent | Untouched here: the syntax of the `plugin` section is child 1's |
 | `docs/features/ai-first.md` | Shared Registrations | `internal/component/plugin/doctor` | - | silent | Untouched: the package gains one more `post-config` check, registered as its siblings are |
 | `docs/architecture/static-routes.md` | A main-table route reaches the FIB through the Loc-RIB | `internal/component/plugin/doctor` | - | silent | Untouched: the package gains one more `post-config` check; the static plugin gains one declared value |
@@ -381,8 +383,8 @@ directory, without a read of the page, so the judge reads each one.
 ### Assumptions
 | ID | Assumption | Basis (file/doc/user statement) | If wrong | Validated by | Status |
 |----|-----------|--------------------------------|----------|--------------|--------|
-| A-1 | Child 1 lands the two fields, the comparison of the two declarations and one exported resolver of a plugin's value | Child 1's Subsystems and Data Flow step 3 | This child cannot start; the resolver's export is asked of child 1, never copied here | Child 1's closure | unvalidated |
-| A-2 | The essential service is one short lower-case word per plugin, and the message can print it as declared | Child 1's census row: "`essential-service` (a short name)" | The message needs a second declared text, which is one more field in child 1 | Thomas approving before and after example 1 | unvalidated |
+| A-1 | Child 4 lands the two fields and the comparison of the two declarations, and child 1 one exported resolver of a plugin's value | Child 4's Subsystems; child 1's Data Flow step 3 | This child cannot start; a missing field is asked of child 4 and the resolver's export of child 1, never copied here | The closures of children 4 and 1 | unvalidated |
+| A-2 | The essential service is one short lower-case word per plugin, and the message can print it as declared | Child 4's AC-22: a word of lower-case letters, digits and hyphens starting with a letter, at most 32 characters | The message needs a second declared text, which is one more field in child 4 | Thomas approving before and after example 1 | unvalidated |
 | A-3 | `plugin.QueryDeclaration` can be called from a `post-config` check in the daemon as well as offline | It is exported and takes the run string the daemon itself starts; a declaration is a pure value | On the daemon route the check reads the declaration the daemon holds instead, which adds a reader in `internal/component/plugin/server` | A unit test of the check with an external endpoint, written first | unvalidated |
 | A-4 | Every plugin of the AC-11 table has its Stage 1 declaration in the directory of its registration | The search of 2026-11-30 | One more Subsystems row | The search, repeated at implementation | confirmed |
 
@@ -390,7 +392,7 @@ directory, without a read of the page, so the judge reads each one.
 | ID | Risk | Early signal | Mitigation / fallback |
 |----|------|--------------|----------------------|
 | R-1 | A new `filter_*` plugin is added and declares nothing, so `no` for it warns nobody | A filter plugin in the tree with no essential service | `ai/patterns/plugin.md` and `ai/doors/bgp-plugins.md` state the declaration; the per-package test of AC-11 is the model the new plugin copies. No central test lists the filters, by the ruling |
-| R-2 | A plugin's two declarations disagree, so the warning differs between a compiled-in and an external run | `./le plugin declarations check` red | Child 1's comparison refuses it; AC-11 asserts both in each package |
+| R-2 | A plugin's two declarations disagree, so the warning differs between a compiled-in and an external run | `./le plugin declarations check` red | Child 4's comparison refuses it; AC-11 asserts both in each package |
 | R-3 | An external program cannot be asked (missing binary), and its `no` is read as "not essential" | A silent doctor on a config naming a missing program | AC-18: the check says it could not ask, under the same code; it never answers "not essential" for a plugin it did not read |
 | R-4 | The check and the boot resolve a value differently | A warning for a plugin the boot treats as `yes` | One resolver (A-1) |
 | R-5 | Query mode from the daemon on every `show doctor` costs one process start per external endpoint not written `yes` | A slow `show doctor` | Only those endpoints are asked, each under the query budget; A-3's fallback reads the held declaration |
@@ -421,7 +423,7 @@ a citation of one still finds it. AC-18 and AC-19 are new in this child.
 | AC-10 | The value of a plugin that declares an essential service is `no`: a written entry, or the declared default of an external program with nothing written | `ze doctor` with no daemon, and `ze doctor` and `ze show doctor` answered by the daemon, each report one warning per such plugin under `doctor-plugin-essential-not-mandatory`: the plugin, the service it declares, that ze starts without it when it fails at start so the router may run without that service, and as the fix the config line that restores it, `plugin { mandatory { <name> yes; } }`. `ze doctor` exits 0. Once the value is `yes` the row is gone | A `no` for a plugin that declares no essential service (RPKI, BMP) raises no warning: the ruling warns for the named services only. A plugin whose value is `yes` raises none whatever it declares |
 | AC-11 | Each plugin of the table below | Its `registry.Registration`, and its `sdk.Registration` when run external, declare the essential service of the table. A test in the plugin's own package asserts both | A plugin outside the table declares none. Choice C-6 decides whether the borderline plugins join the table |
 | AC-18 | An external endpoint whose value may be `no` (written `no`, or nothing written) and whose program cannot be asked for its declaration | One warning under the same code says the plugin could not be asked whether it provides an essential service, with the reason and the fix that makes it answer | An endpoint written `yes` is never asked: its value is known and no warning depends on its declaration |
-| AC-19 | The pages that describe the checks and the declaration | `docs/architecture/doctor-and-health-checks.md` ("Plugin lifecycle checks") describes the check and its code; `docs/guide/plugins.md` shows the warning beside the `no` example; `ai/patterns/plugin.md` says a plugin of an essential service declares it | The Stage 1 field's own description in `docs/plugin-development/protocol.md` is child 1's |
+| AC-19 | The pages that describe the checks and the declaration | `docs/architecture/doctor-and-health-checks.md` ("Plugin lifecycle checks") describes the check and its code; `docs/guide/plugins.md` shows the warning beside the `no` example; `ai/patterns/plugin.md` says a plugin of an essential service declares it | The Stage 1 field's own description in `docs/plugin-development/protocol.md` is child 4's (its AC-24) |
 
 **The plugins of AC-11** (the registration names and directories found on 2026-11-30):
 
@@ -538,8 +540,8 @@ and option (b) those and six more.
 | 4 | API/RPC added/changed? | No | none |
 | 5 | Plugin added/changed? | Yes | `docs/guide/plugins.md`: the warning beside the `no` example |
 | 6 | Has a user guide page? | Yes | `docs/guide/plugins.md` |
-| 7 | Wire format changed? | No | The Stage 1 field is child 1's |
-| 8 | Plugin SDK/protocol changed? | No | Child 1's; `ai/patterns/plugin.md` gains the declaration a plugin of an essential service owes |
+| 7 | Wire format changed? | No | The Stage 1 field is child 4's |
+| 8 | Plugin SDK/protocol changed? | No | Child 4's; `ai/patterns/plugin.md` gains the declaration a plugin of an essential service owes |
 | 9 | RFC behavior implemented? | No | none |
 | 10 | Test infrastructure changed? | No | none |
 | 11 | Affects daemon comparison? | No | none |
@@ -579,7 +581,7 @@ each one declares.
 
 | Alternative | Why set aside |
 |-------------|---------------|
-| Each essential plugin declares its own `registry.DoctorCheckDef` that warns about itself | Twenty copies of one check and one message, and an external program would need a check of its own. It builds beside the declaration child 1 adds instead of reading it |
+| Each essential plugin declares its own `registry.DoctorCheckDef` that warns about itself | Twenty copies of one check and one message, and an external program would need a check of its own. It builds beside the declaration child 4 adds instead of reading it |
 | The check holds the list of essential plugins | The ruling forbids it ("no central list names them"), and a new filter plugin would need an edit to the check |
 | Refuse the commit | Requirement 11: Thomas chose the warning |
 | A second declared field with the consequence in words ("the router runs unfiltered") | One more field on the wire for one sentence. The declared word in a fixed sentence says the same; A-2 puts the wording to Thomas |
@@ -659,7 +661,7 @@ confirms a row before a plugin of option (c) declares its service.
 | Compilation error | Fix in the phase that introduced it |
 | Test fails for the wrong reason | Fix the test assertion or setup |
 | Test fails on behavior mismatch | Re-read the source in Current Behavior. If misunderstood → RESEARCH |
-| Child 1's resolver or field is not as A-1 assumes | Back to child 1; nothing is copied here |
+| Child 4's fields or child 1's resolver are not as A-1 assumes | Back to that child; nothing is copied here |
 | 3 fix attempts failed | STOP. Report all 3 approaches. Ask the user |
 
 ## Design Insights
