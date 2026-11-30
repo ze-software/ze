@@ -47,6 +47,8 @@ Landed on 2026-11-29 after Thomas answered the four questions (recorded in ai/ME
 
 ## Questions for Thomas, one at a time, in this order
 
+Ruled on 2026-11-30 (voice-transcribed: "it can be done when we pick it, just make sure the umbrella say so"): the remaining ONIE design work (the reference repoints after the splits, the umbrella rework, judging the 13 split children and re-judging spec-onie-3, and the questions below) is done when the set is picked up for implementation, not before; spec-onie-0-umbrella.md, "Task", says so.
+
 1. Split the large specs before more judging? The split was started on his
    order "fix the systems and fix the issue you identified" (reading stated
    to him: fix the tooling defects and split spec-onie-1, spec-onie-2 and

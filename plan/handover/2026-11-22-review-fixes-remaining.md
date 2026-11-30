@@ -60,7 +60,7 @@ Still red, each waiting on a decision of Thomas's:
 
 | Test | Decision |
 |------|----------|
-| the 11 `TestConfiguredPluginConformance*` | They drive `request plugin conformance`, a daemon feature deferred on 2026-11-17. Build it now, or keep it deferred (the drafts stay red, or leave the default run with the judge's approval) |
+| the 11 `TestConfiguredPluginConformance*` | They drive `request plugin conformance`, a daemon feature deferred on 2026-11-17. Build it now, or keep it deferred (the drafts stay red, or leave the default run with the judge's approval). Thomas answered on 2026-11-30: deferred. The drafts stay red; nobody deletes or loosens them |
 
 
 `TestTheHomepageRFCCardSaysWhatTheOldFigureCounted` is fixed (36a009db93):
