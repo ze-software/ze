@@ -113,7 +113,7 @@ and every outcome is reported with its cause and its fix.
 - [ ] `internal/component/plugin/server/autoload_reasons.go` - `collectExplicitEndpointSets`: the plugin server reads the endpoints from the config tree itself through `config.ExtractPluginsFromTree`.
 - [ ] `internal/component/plugin/process/stopped.go` - `StopHandshakeFailed` ("its startup handshake failed"), the cause the stop record carries for `doctor-plugin-stopped`.
 - [ ] `internal/component/plugin/doctor/check_lifecycle_local.go` - `checkPluginFatalStop` reads the last-stop record, so `ze doctor` names a stop when no daemon runs; `fatalStopRow` gives a log search as the fix, with no plugin name for a boot refusal that is not a missing dependency.
-- [ ] `internal/component/plugin/registry/registry.go` - `Registration.FatalOnConfigError`. Seven registrations set it: `bgp`, `bgp-gr`, `bgp-llnh`, `bgp-rpki`, `bgp-rs`, `bgp-filter-modify`, and the test plugin `internal/test/plugins/optionalboot` (a search of `internal/` for the field).
+- [ ] `internal/component/plugin/registry/registry.go` - `Registration.FatalOnConfigError`. Six registrations set it: `bgp`, `bgp-gr`, `bgp-llnh`, `bgp-rpki`, `bgp-rs` and `bgp-filter-modify` (a search of `internal/`, `pkg/` and `cmd/` for the field on 2026-11-30; the test plugin `internal/test/plugins/optionalboot` names it only in a comment saying it does not set it).
 - [ ] `pkg/plugin/rpc/enums.go`, `pkg/plugin/rpc/types.go` - `FailurePolicy` (`restart`, `ignore`, `fatal`; unspecified reads as `ignore`) and its wire field `failure-policy` in `DeclareRegistrationInput`.
 - [ ] `internal/component/config/tree_validators.go` - `RegisterScopedTreeValidator`: a package registers a validator over the parsed tree, owned by one block path. Load, read, validate, commit and reload refuse on its failure; `LoadConfigForStart` drops the block from the in-memory tree instead.
 - [ ] `internal/component/plugin/yang/ze-plugin-conf.yang` - its revision of 2026-11-24 replaced `container plugin` with `container bus`. No `plugin` section exists.
@@ -153,7 +153,7 @@ Stage 2, and the test expects `Ze running.`, a working SSH command and no
 
 | Mechanism | Where (file + symbol, or page + section) | What it does today | This spec (extends, replaces, or does not apply, with the reason) |
 |-----------|------------------------------------------|--------------------|-------------------------------------------------------------------|
-| Config-refusal flag | `registry.Registration.FatalOnConfigError`, `registry.IsFatalOnConfigError`, `configRefusalIsFatal` (`startup.go`) | Makes a compiled-in plugin's Stage 2 refusal stop ze | Replaces: the value decides every start failure, refusal or not. Its one reader, `configRefusalIsFatal`, is deleted first (no-layering), so the flag decides nothing from then on; the field, the lookup and the seven settings, dead once it is gone, are removed by child 5 |
+| Config-refusal flag | `registry.Registration.FatalOnConfigError`, `registry.IsFatalOnConfigError`, `configRefusalIsFatal` (`startup.go`) | Makes a compiled-in plugin's Stage 2 refusal stop ze | Replaces: the value decides every start failure, refusal or not. Its one reader, `configRefusalIsFatal`, is deleted first (no-layering), so the flag decides nothing from then on; the field, the lookup and the six settings, dead once it is gone, are removed by child 5 |
 | Fatal failure policy, startup arm | `stopDaemonOnStartupFailure` (`failure_policy.go`), its `rpc.FailureFatal` branch | Stops ze when a `fatal` plugin does not reach running, at boot and on reload | Replaces: that branch is deleted. At boot a `yes` plugin refuses the boot through the startup error; on reload it refuses the reload and ze keeps running. The respawn-disagreement branch stays: it is a contradiction in the config, not a plugin failing |
 | Fatal failure policy, runtime arm | `applyFailurePolicy`, `stopDaemonOnRemovalFailure` | Stops ze when a `fatal` plugin's running generation ends | Does not apply: the ruling covers a failure at start. `rpc.FailureFatal` stays a plugin's answer about its own crash (choice C-3) |
 | Boot phases and the startup error | `runPluginStartup`, `recordStartupFailure`, `WaitForStartupComplete` | Config-path and explicit phase failures refuse the boot; a family phase failure does not | Extends: a `yes` plugin's failure records the startup failure in all three phases, and a `no` plugin's failure fails none of them |
@@ -365,7 +365,7 @@ Stage 2, and the test expects `Ze running.`, a working SSH command and no
 |----------|--------|
 | What breaks if this is wrong? | A router that does not start (a value read as `yes` that should be `no`), or one that starts without its firewall (the reverse). Both are boot-time and visible in the first log lines |
 | How is it reverted? | A revert of the implementation commits; no stored state changes format except the last-stop entry gaining a plugin name where it had none |
-| Who else touches this path? | The plugin server's startup and reload, the seven registrations whose `FatalOnConfigError` stops deciding anything, the Stage 1 declaration of every external plugin |
+| Who else touches this path? | The plugin server's startup and reload, the six registrations whose `FatalOnConfigError` stops deciding anything, the Stage 1 declaration of every external plugin |
 
 ## Wiring Test (MANDATORY -- NOT deferrable)
 
@@ -395,7 +395,7 @@ child 4's, and AC-16 (the flag is gone) is child 5's.
 | AC-9 | An external plugin whose Stage 1 declaration states `mandatory no` and an essential service | With nothing written its value is `no`, so a failure at start leaves it out as in AC-4, and its registration in the daemon holds the essential service it declared, which child 2 (its AC-1) and child 3 (its AC-10) read. A declaration that states neither reads as `yes` and not essential | A `mandatory` word other than `yes` or `no` is refused at Stage 1 and by `ze show plugin conformance run`: an unknown answer is never read as a default |
 | AC-12 | A plugin that declares the `fatal` failure policy, or one that used to set `FatalOnConfigError`, with value `no`, fails at boot | ze starts without it, as in AC-4: the value is the only decider of a start failure. With value `yes` it refuses the boot as in AC-3, with the same message as any other plugin | The respawn disagreement still stops ze: the config asks for what the plugin forbids, which no value changes |
 | AC-13 | A running plugin's process ends | ze does what the plugin's declared failure policy says (`restart`, `ignore`, `fatal`), whatever its `mandatory` value | None: the value is not read once a plugin has started |
-| AC-14 | The pages that state the old rules | Each states the new one: `docs/guide/plugins.md` "When a Plugin Fails", `docs/guide/configuration.md`, `docs/architecture/config/syntax.md`, `docs/architecture/api/process-protocol.md` ("Tier-Ordered Startup" and the decision row), `docs/architecture/core-design.md` (the 2026-11-26 row), `docs/architecture/plugin/plugin-relationships.md` ("Startup Tiers"), `docs/architecture/hub-architecture.md` ("Failure policy (Stage 1)"), `docs/architecture/config/transaction-protocol.md` ("Broken Plugin Recovery"), `docs/architecture/doctor-and-health-checks.md` (the plugin lifecycle rows and the deleted code), `ai/doors/plugin-infra.md` (the trap), and a dated note on `plan/learned/DESIGN-HISTORY.md` row "ANY plugin failure aborts the whole startup tier" | The three ruling records under `plan/records/` are history and are not rewritten. The Stage 1 fields of `docs/plugin-development/protocol.md` are child 4's page edit, and the `FatalOnConfigError` rows of `plugin-system.md` and `plugin-relationships.md` child 5's |
+| AC-14 | The pages that state the old rules | Each states the new one: `docs/guide/plugins.md` "When a Plugin Fails", `docs/guide/configuration.md`, `docs/architecture/config/syntax.md`, `docs/architecture/api/process-protocol.md` ("Tier-Ordered Startup" and the decision row), `docs/architecture/core-design.md` (the 2026-11-26 row), `docs/architecture/plugin/plugin-relationships.md` ("Startup Tiers"), `docs/architecture/hub-architecture.md` ("Failure policy (Stage 1)"), `docs/architecture/config/transaction-protocol.md` ("Broken Plugin Recovery"), `docs/architecture/doctor-and-health-checks.md` (the plugin lifecycle rows and the deleted code), `ai/doors/plugin-infra.md` (the trap), and a dated note on `plan/learned/DESIGN-HISTORY.md` row "ANY plugin failure aborts the whole startup tier" | The three ruling records under `plan/records/` are history and are not rewritten. The Stage 1 fields of `docs/plugin-development/protocol.md` are child 4's page edit. The `FatalOnConfigError` rows of `plugin-system.md` and `plugin-relationships.md` are corrected here to say nothing reads the flag, and deleted by child 5 |
 
 ## End-to-End User Stories
 
@@ -428,7 +428,7 @@ Stories 3 and 4 of the parent design are child 2's and child 3's.
 
 ### Tests whose expectation the ruling changes
 
-Each change is an expectation change and goes to `ze-test-judge` at implementation, before it lands; none is weakened to fit. A test that sets `FatalOnConfigError` to get a refused boot is converted to the value here; the test plugin `internal/test/plugins/optionalboot` keeps its now-unread setting until child 5 removes the field.
+Each change is an expectation change and goes to `ze-test-judge` at implementation, before it lands; none is weakened to fit. A test that sets `FatalOnConfigError` to get a refused boot is converted to the value here; the six registrations keep their now-unread setting until child 5 removes the field. The rows of `docs/architecture/plugin/plugin-system.md` and `docs/architecture/plugin/plugin-relationships.md` that say the flag stops ze are corrected in this child's pages phase to say nothing reads it, and deleted by child 5.
 
 | Test | What it asserts today | What it asserts after |
 |------|-----------------------|-----------------------|
@@ -465,7 +465,7 @@ Each change is an expectation change and goes to `ze-test-judge` at implementati
 
 The two declarations this child reads (the registration's default and the two
 Stage 1 fields) are child 4's, and the registration field `FatalOnConfigError`,
-which nothing reads once this child lands, is removed with its seven settings
+which nothing reads once this child lands, is removed with its six settings
 by child 5. No Go fixture changes: the external program of
 `mandatory-external-declares-no.ci` is a script embedded in the test, as in
 `test/plugin/filter-wire-python-plugin.ci`.
