@@ -82,7 +82,7 @@ them or reaches the same order:
 | `buildFwdBody`, same context | `fwdReorderMPFirst` copies the body into a read-pool buffer with the MP attribute first |
 | `buildFwdBody`, re-encoded for the destination | `fwdMPFirstUpdate` copies the attribute section with the MP attribute first. The re-encode keeps the source's order (`wireu.TranscodeASPath` appends AS4_PATH last), so the source's verdict holds |
 | A split (`SplitWireUpdate`, `Splitter.SplitCompliant`) | Each chunk is written MP first, as for a composed UPDATE |
-| A per-destination rebuild (`buildModifiedPayload`) | `attrEmitter.emitMP` writes every MP attribute, sourced or added, ahead of the rest |
+| A per-destination rebuild (`buildModifiedPayload`) | `attrEmitter.emitMP` writes every MP attribute, sourced or added, ahead of the rest. An attribute the rebuild adds (LOCAL_PREF toward an internal peer, ORIGINATOR_ID and CLUSTER_LIST on reflection) takes its ascending type-code place among the other attributes, and `attrEmitter.run` does not read the sourced MP attribute's position for it, so the rebuilt bytes are the same wherever the sender put the MP attribute |
 | A stored route replayed (`writeRelayPayload`) | The synthesized MP_REACH_NLRI is written first |
 | An originated UPDATE an export filter replaced (`writeOrdinaryUpdateBody`) | The override's attribute section is copied into a read-pool buffer with the MP attribute first. An originated UPDATE no filter replaced is composed MP first and is not walked |
 

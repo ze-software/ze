@@ -731,6 +731,14 @@ func (e *attrEmitter) emitMP() modifyFailure {
 // emit; appending after every source attribute, as the previous build did, let
 // one route reach the wire in two different byte orders depending on which path
 // built it. An MP attribute is the exception, sourced or added: it leads (emitMP).
+//
+// A sourced MP attribute is therefore no insertion point: emitMP moved it, so
+// nothing is written where it stood. Reading its code there put an added
+// attribute of a lower code after the attributes that precede a trailing MP
+// attribute and ahead of ORIGIN behind a leading one. One route then left in two
+// byte orders by where its sender put the MP attribute, and a stored route
+// replayed MP first (writeRelayPayload) did not restate what its live forward
+// sent.
 func (e *attrEmitter) run(buf []byte, off int) (int, modifyFailure) {
 	e.buf = buf
 	e.off = off
@@ -748,6 +756,12 @@ func (e *attrEmitter) run(buf []byte, off int) (int, modifyFailure) {
 		span := e.spans.At(i)
 		baseCode := uint8(span.Code)
 
+		// Already written by emitMP, ahead of every other attribute, so its
+		// source position is no insertion point for an added one.
+		if isMPAttrCode(baseCode) {
+			continue
+		}
+
 		// Merge-insert every pending new attribute that sorts before this one.
 		for {
 			id, code, at, ok := e.nextNew(newAt)
@@ -759,11 +773,6 @@ func (e *attrEmitter) run(buf []byte, off int) (int, modifyFailure) {
 				return 0, fail
 			}
 			newAt = at + 1
-		}
-
-		// Already written by emitMP, ahead of every other attribute.
-		if isMPAttrCode(baseCode) {
-			continue
 		}
 
 		attrOff := int(span.Offset) - int(span.HdrLen)

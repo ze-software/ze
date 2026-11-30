@@ -135,6 +135,73 @@ func TestMergeInsertAscendingOrder(t *testing.T) {
 	}
 }
 
+// VALIDATES: an attribute the edit ADDS to an UPDATE carrying MP_REACH_NLRI
+// lands at its ascending type-code position among the other attributes,
+// wherever the sender put MP_REACH_NLRI: a source that trails it and a source
+// that leads with it rebuild to the same bytes, for an added code below 14 as
+// for one above it.
+// PREVENTS: the sourced MP attribute, which the rebuild moves to the front,
+// serving as the insertion point where it stood. An added LOCAL_PREF then
+// followed MED behind a trailing MP_REACH_NLRI and preceded ORIGIN behind a
+// leading one, so a stored route replayed MP first did not restate the bytes
+// its live forward sent (AC-4 of spec-bgp-refresh-reapplies-export-policy).
+func TestMergeInsertIgnoresMPAttributePosition(t *testing.T) {
+	origin := makeAttr(0x40, 1, []byte{0x00})
+	med := makeAttr(0x80, 4, []byte{0, 0, 0, 43})
+	community := makeAttr(0xC0, 8, []byte{0, 100, 0, 1})
+	localPref := makeAttr(0x40, 5, []byte{0, 0, 0, 100})
+	as4Path := makeAttr(0xC0, 17, []byte{0x02, 0x01, 0x00, 0x00, 0xFD, 0xE8})
+
+	for _, tc := range []struct {
+		name string
+		rest [][]byte // the source's attributes other than MP_REACH_NLRI, in order
+		mods func(*filterapi.ModAccumulator)
+		want [][]byte // the rebuilt attributes that follow MP_REACH_NLRI
+	}{
+		{
+			name: "added code below 14 after every other attribute",
+			rest: [][]byte{origin, med},
+			mods: func(m *filterapi.ModAccumulator) { m.Op(5, filterapi.AttrModSet, localPref[3:]) },
+			want: [][]byte{origin, med, localPref},
+		},
+		{
+			name: "added code below 14 between two other attributes",
+			rest: [][]byte{origin, med, community},
+			mods: func(m *filterapi.ModAccumulator) { m.Op(5, filterapi.AttrModSet, localPref[3:]) },
+			want: [][]byte{origin, med, localPref, community},
+		},
+		{
+			name: "added code above 14",
+			rest: [][]byte{origin, med},
+			mods: func(m *filterapi.ModAccumulator) { m.Op(17, filterapi.AttrModSet, as4Path[3:]) },
+			want: [][]byte{origin, med, as4Path},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rebuild := func(attrs []byte) []byte {
+				var mods filterapi.ModAccumulator
+				tc.mods(&mods)
+				out, _, fail := buildModifiedPayload(buildModTestPayload(attrs, nil), &mods,
+					attrModHandlersWithDefaults(), nil, nil)
+				require.Equal(t, modifyFailureNone, fail)
+				require.NotNil(t, out)
+				return slices.Clone(out)
+			}
+			rest := slices.Concat(tc.rest...)
+			want := buildModTestPayload(slices.Concat(fwdMPFirstReach, slices.Concat(tc.want...)), nil)
+
+			assert.Equal(t, want, rebuild(slices.Concat(rest, fwdMPFirstReach)),
+				"a source whose MP_REACH_NLRI trails")
+			assert.Equal(t, want, rebuild(slices.Concat(fwdMPFirstReach, rest)),
+				"a source that leads with MP_REACH_NLRI")
+			if len(tc.rest) > 1 {
+				middle := slices.Concat(tc.rest[0], fwdMPFirstReach, slices.Concat(tc.rest[1:]...))
+				assert.Equal(t, want, rebuild(middle), "a source with MP_REACH_NLRI after its first attribute")
+			}
+		})
+	}
+}
+
 // VALIDATES: R-2 — an UPDATE that gains NO new attribute is never reordered,
 // even when its source attributes are not already ascending.
 // PREVENTS: merge-insert changing bytes on the pure-forward path. A received
