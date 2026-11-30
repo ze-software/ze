@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC3209-4.6.2-1",
+    "polarity": "positive",
+    "unit": "internal/plugins/rsvpte/wire_test.go::TestRSVPSenderTemplateReservedZeroOnSend",
+    "unit-sha": "fb4e2e1034c59e80",
+    "claim-sha": "828287e6482060c0",
+    "route": "mutant",
+    "producer": "internal/plugins/rsvpte/wire.go::encodeSenderIdentity",
+    "producer-sha": "70f28ab5f8c1d1d3",
+    "break": "line 341: \"buf[8] = 0\" -\u003e \"buf[8] = 1\""
+  }
+]

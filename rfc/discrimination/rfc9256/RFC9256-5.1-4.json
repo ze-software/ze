@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC9256-5.1-4",
+    "polarity": "positive",
+    "unit": "internal/component/bgp/plugins/nlri/srpolicy/rfc9256_test.go::TestRFC9256SegmentTypesAreAOrB",
+    "unit-sha": "f975c67425e7b6f2",
+    "claim-sha": "055c9af06b7111a6",
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/nlri/srpolicy/config.go::buildSegmentTypeA",
+    "producer-sha": "d3a3c0eafd938972",
+    "break": "line 579: \"buf[0] = segSubTLVTypeA\" -\u003e \"buf[0] = 3\""
+  }
+]

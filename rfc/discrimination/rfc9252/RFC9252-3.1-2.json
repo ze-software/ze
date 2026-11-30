@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC9252-3.1-2",
+    "polarity": "negative",
+    "unit": "internal/component/bgp/plugins/rib/pool/rfc9252_srv6sid_test.go::TestExtractSRv6SID_ServiceReservedIgnored",
+    "unit-sha": "d0865d57473bbe8c",
+    "claim-sha": "4e873f3aedb138b0",
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/rib/pool/srv6sid.go::extractSIDFromServiceTLV",
+    "producer-sha": "c4fcfe20174aa87b",
+    "break": "line 104: \"len(data) \u003c 1\" -\u003e \"len(data) \u003c 1 || data[0] != 0\""
+  }
+]

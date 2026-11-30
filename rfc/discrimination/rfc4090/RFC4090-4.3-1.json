@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC4090-4.3-1",
+    "polarity": "positive",
+    "unit": "internal/plugins/rsvpte/frr_test.go::TestBuildPathIncludesFastReroute",
+    "unit-sha": "c496a5ef5b176154",
+    "claim-sha": "43cf3c1b3bf5763f",
+    "route": "mutant",
+    "producer": "internal/plugins/rsvpte/frr.go::sessionAttr",
+    "producer-sha": "4b6d2a4ab23205bb",
+    "break": "line 190: \"SessAttrLocalProtection | SessAttrLabelRecording\" -\u003e \"SessAttrLabelRecording\""
+  }
+]

@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC4659-3.2-2",
+    "polarity": "positive",
+    "unit": "internal/component/bgp/message/update_build_test.go::TestUpdateBuilder_BuildVPN_IPv6",
+    "unit-sha": "3b341a1e041c8d77",
+    "claim-sha": "449c3a7869d90600",
+    "route": "mutant",
+    "producer": "internal/component/bgp/message/update_build_vpn.go::buildMPReachVPN",
+    "producer-sha": "2bac721b64b5e4f1",
+    "break": "line 244: \"value[2] = safi\" -\u003e \"value[2] = safi - 1\""
+  }
+]

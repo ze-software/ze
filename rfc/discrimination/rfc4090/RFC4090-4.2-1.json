@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC4090-4.2-1",
+    "polarity": "positive",
+    "unit": "internal/plugins/rsvpte/frr_test.go::TestEnginePathWithDetourRejected",
+    "unit-sha": "94840a81dedbef45",
+    "claim-sha": "03489a7c565084de",
+    "route": "mutant",
+    "producer": "internal/plugins/rsvpte/engine.go::rejectUnknownObject",
+    "producer-sha": "03d11b2db3d6e2c3",
+    "break": "line 1119: \"code := ErrCodeUnknownObjectClass\" -\u003e \"code := ErrCodeUnknownCType\""
+  }
+]

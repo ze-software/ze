@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC9252-3.2.1-6",
+    "polarity": "positive",
+    "unit": "internal/component/bgp/config/rfc9252_routeattr_srv6_test.go::TestSRv6OriginWithoutArguments",
+    "unit-sha": "d61e9e91387b30f9",
+    "claim-sha": "d6d6ca9c0ce79542",
+    "route": "mutant",
+    "producer": "internal/core/bgp/attribute/prefixsid.go::EncodePrefixSIDSRv6",
+    "producer-sha": "c1008036db791826",
+    "break": "line 355: \"innerValue = append(innerValue, sidStruct...)\" -\u003e \"if behavior == 0x13 { sidStruct[3] = 1 }; innerValue = append(innerValue, sidStruct...)\""
+  }
+]

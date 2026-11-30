@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC9252-3.2-4",
+    "polarity": "positive",
+    "unit": "internal/component/bgp/plugins/rib/pool/rfc9252_srv6sid_test.go::TestExtractSRv6SID_UnknownEndpointBehavior",
+    "unit-sha": "f0e570003b712890",
+    "claim-sha": "1879f57439b0a2fe",
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/rib/pool/srv6sid.go::extractSIDFromServiceTLV",
+    "producer-sha": "c4fcfe20174aa87b",
+    "break": "line 117: \"subLen \u003e= 21\" -\u003e \"subLen \u003e= 21 \u0026\u0026 data[off+18] \u003c 0xFE\""
+  }
+]

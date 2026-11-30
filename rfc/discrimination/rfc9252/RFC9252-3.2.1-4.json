@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC9252-3.2.1-4",
+    "polarity": "positive",
+    "unit": "internal/component/bgp/config/rfc9252_routeattr_srv6_test.go::TestSRv6OriginTranspositionKeepsOnlyUntransposedBits",
+    "unit-sha": "a1b75ddcdea16d5a",
+    "claim-sha": "a22e722cb20ead32",
+    "route": "mutant",
+    "producer": "internal/core/bgp/attribute/prefixsid.go::EncodePrefixSIDSRv6",
+    "producer-sha": "c1008036db791826",
+    "break": "line 346: \"innerValue = append(innerValue, ipv6.AsSlice()...)\" -\u003e \"innerValue = append(innerValue, ipv6.AsSlice()...); if len(sidStruct) == 6 \u0026\u0026 sidStruct[4] \u003e 0 { innerValue[1+int(sidStruct[5])/8] |= 1 \u003c\u003c (7-sidStruct[5]%8) }\""
+  }
+]

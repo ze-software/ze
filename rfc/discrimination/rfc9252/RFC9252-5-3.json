@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC9252-5-3",
+    "polarity": "positive",
+    "unit": "internal/plugins/fib/kernel/rfc9252_nexthop_srv6_linux_test.go::TestSRv6ServiceSIDSelectsIPv6Encapsulation",
+    "unit-sha": "6694dd1b1aec2f7f",
+    "claim-sha": "e3b0c44298fc1c14",
+    "route": "mutant",
+    "producer": "internal/plugins/fib/kernel/nexthop_linux.go::buildRouteEncap",
+    "producer-sha": "009d09dd82c9db06",
+    "break": "line 358: \"sid.Is6()\" -\u003e \"sid.Is6() \u0026\u0026 len(labels) == 0\""
+  }
+]

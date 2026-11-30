@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC9256-2.1-2",
+    "polarity": "positive",
+    "unit": "internal/component/bgp/plugins/nlri/srpolicy/rfc9256_test.go::TestRFC9256IdentificationTuple",
+    "unit-sha": "4eb42b492416d94f",
+    "claim-sha": "1abb124b33e34e8f",
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/nlri/srpolicy/config.go::parseConfigRoute",
+    "producer-sha": "7831c48b014c43db",
+    "break": "line 235: \"New(afi, distinguisher, color, ep)\" -\u003e \"New(afi, distinguisher, color \u0026 0, ep)\""
+  }
+]

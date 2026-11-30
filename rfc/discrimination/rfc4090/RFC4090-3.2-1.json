@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC4090-3.2-1",
+    "polarity": "positive",
+    "unit": "internal/plugins/rsvpte/frr_test.go::TestLocalRepairSwitchesFIB",
+    "unit-sha": "843831b3f5fe3b38",
+    "claim-sha": "5fb8596e558ce888",
+    "route": "mutant",
+    "producer": "internal/plugins/rsvpte/frr.go::tryLocalRepair",
+    "producer-sha": "0813deeef463b11b",
+    "break": "line 457: \"imposedLabels(bypassLabel, protectedOut)\" -\u003e \"imposedLabels(protectedOut, bypassLabel)\""
+  }
+]

@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC3209-4.1-1",
+    "polarity": "positive",
+    "unit": "internal/plugins/rsvpte/rfc3209_build_test.go::TestBuildResvRoundTrip",
+    "unit-sha": "63dfc2b05029fbe3",
+    "claim-sha": "c171773b2712d906",
+    "route": "mutant",
+    "producer": "internal/plugins/rsvpte/build.go::buildResv",
+    "producer-sha": "64e74580efcf7bf5",
+    "break": "line 189: \"return encodeLabelObject(b, rsb.Label)\" -\u003e \"return 0\""
+  }
+]
