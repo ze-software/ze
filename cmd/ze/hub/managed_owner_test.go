@@ -4,6 +4,7 @@
 package hub
 
 import (
+	"bytes"
 	"context"
 	"runtime"
 	"sync"
@@ -16,6 +17,7 @@ import (
 	"github.com/ze-software/ze/internal/component/managed"
 	"github.com/ze-software/ze/internal/component/plugin"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	"github.com/ze-software/ze/pkg/fleet"
 )
 
 // ownerHubAddress is the hub a stand-in client is built for. No test dials it.
@@ -76,7 +78,7 @@ func TestOwnerStopEndsLiveConnection(t *testing.T) {
 	t.Cleanup(srv.Stop)
 	require.Len(t, srv.Addrs(), 1)
 
-	applied := make(chan struct{}, 1)
+	applied := make(chan []byte, 1)
 	owner := newManagedClientOwner(func() (*managed.ClientConfig, error) {
 		return &managed.ClientConfig{
 			Name: name, Server: srv.Addrs()[0].String(), Token: secret, TLSInsecure: true,
@@ -84,8 +86,8 @@ func TestOwnerStopEndsLiveConnection(t *testing.T) {
 			Baseline: managed.NewBaselineAccess(newTestStore(t)),
 		}, nil
 	}, func(client *managed.ClientConfig) {
-		client.CommitOver = func([]byte, func([]byte) error) error {
-			applied <- struct{}{}
+		client.CommitOver = func(data []byte, _ func([]byte) error) error {
+			applied <- bytes.Clone(data)
 			return nil
 		}
 	})
@@ -94,11 +96,28 @@ func TestOwnerStopEndsLiveConnection(t *testing.T) {
 	started, err := owner.startWith(noFlagWrite)
 	require.NoError(t, err)
 	require.True(t, started)
-	awaitManagedLifetime(t, applied, "the hub client did not apply the configuration its hub serves")
-	require.Equal(t, managed.ClientState{
+	var data []byte
+	select {
+	case data = <-applied:
+	case <-time.After(3 * time.Second):
+		t.Fatal("the hub client did not apply the configuration its hub serves")
+	}
+	// A full apply anchors the hash chain on the applied bytes and reports it
+	// in sync (persistChainState -> markInSync -> OnChainState). The client
+	// reports it only after CommitOver returned, so the state is awaited: a
+	// read on the applied signal races the report.
+	want := managed.ClientState{
 		Running: true, Connected: true, HubAnswer: managed.HubAnswer{Revert: managed.RevertAbsent},
-	}, owner.state(),
-		"a client that applied a fetched configuration is connected, and its hub's answer offered no revert")
+		Chain: managed.ChainStatus{
+			ChainHash:  fleet.FoldFull(data),
+			ChainState: managed.ChainStateInSync,
+			LastResync: managed.LastResyncFullReplay,
+		},
+	}
+	require.EventuallyWithT(t, func(c *assert.CollectT) {
+		assert.Equal(c, want, owner.state())
+	}, 3*time.Second, 10*time.Millisecond,
+		"a client that applied a fetched configuration is connected, its hub's answer offered no revert, and its chain is in sync on the applied bytes")
 
 	stopped := make(chan managed.ClientState, 1)
 	go func() {
@@ -108,9 +127,7 @@ func TestOwnerStopEndsLiveConnection(t *testing.T) {
 	}()
 	select {
 	case before := <-stopped:
-		assert.Equal(t, managed.ClientState{
-			Running: true, Connected: true, HubAnswer: managed.HubAnswer{Revert: managed.RevertAbsent},
-		}, before, "stop answers the state of the client it ended")
+		assert.Equal(t, want, before, "stop answers the state of the client it ended")
 	case <-time.After(3 * time.Second):
 		t.Fatal("stop did not end a live hub connection")
 	}

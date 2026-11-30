@@ -7,12 +7,14 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/ze-software/ze/internal/component/authz"
 	"github.com/ze-software/ze/internal/component/config/storage"
 	"github.com/ze-software/ze/internal/core/env"
 	"github.com/ze-software/ze/pkg/zefs"
@@ -230,9 +232,12 @@ func TestRunRepairedStoreStoredSource(t *testing.T) {
 // rebuild is logged naming S and the active pointer, and rollback R still
 // names the version it named and still reads its bytes.
 //
-// run stops on an unparsable looking-glass listen address, before it starts
-// the boot record, so the test then runs the record itself on a fresh binding,
-// as the next start would, and proves the startup path without serving.
+// run is stopped through the resolveBootUsers seam, which runYANGConfig calls
+// after it arms the boot record and before it builds any listener or starts
+// the record, so the test then runs the record itself on a fresh binding, as
+// the next start would, and proves the startup path without serving. A bad
+// listener no longer stops ze (docs/architecture/core-design.md, "Design
+// decisions"), so a service setting cannot be the stop.
 func TestRunRepairedStoreExplicitSource(t *testing.T) {
 	scenario := buildRepairedStore(t)
 	path := filepath.Join(scenario.dir, repairedName)
@@ -250,11 +255,14 @@ func TestRunRepairedStoreExplicitSource(t *testing.T) {
 		t.Fatalf("candidate C must still be named at entry to run: present=%v err=%v", present, err)
 	}
 
-	const listenKey = "ze.looking-glass.listen"
-	original := env.Get(listenKey)
-	t.Cleanup(func() { _ = env.Set(listenKey, original) })
-	if err := env.Set(listenKey, "not-an-endpoint"); err != nil {
-		t.Fatal(err)
+	// The stop before serving: the boot users resolve after the boot record is
+	// armed and before any listener is built or the record is started, so a
+	// refusal there leaves the record unstarted.
+	bootStop := errors.New("repaired-store test stop before serving")
+	originalResolver := resolveBootUsers
+	t.Cleanup(func() { resolveBootUsers = originalResolver })
+	resolveBootUsers = func(func() ([]authz.UserConfig, error)) ([]authz.UserConfig, error) {
+		return nil, bootStop
 	}
 
 	// A daemon that stopped before it served never recorded F: the boot
@@ -273,8 +281,13 @@ func TestRunRepairedStoreExplicitSource(t *testing.T) {
 		// its unstarted record, which answers F from memory.
 		recordErr = recordBootConfig(storage.BindConfigSource(store, path, storage.ConfigSourceFile), path, fileF)
 	})
-	if code != 1 || !strings.Contains(logged, listenKey) {
-		t.Fatalf("run = %d, want the injected stop before serving:\n%s", code, logged)
+	if code != 1 {
+		t.Fatalf("run = %d, want 1 from the injected stop before serving:\n%s", code, logged)
+	}
+	for _, want := range []string{"resolve boot users", bootStop.Error()} {
+		if !strings.Contains(logged, want) {
+			t.Fatalf("the stop before serving does not name %q:\n%s", want, logged)
+		}
 	}
 	if pointerErr != nil || strings.TrimSpace(string(unrecorded)) != scenario.active {
 		t.Fatalf("active pointer after a stop before serving = %q, %v; want %s", unrecorded, pointerErr, scenario.active)

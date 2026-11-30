@@ -14,6 +14,9 @@ import (
 	"github.com/ze-software/ze/internal/component/aaa"
 	"github.com/ze-software/ze/internal/component/authz"
 	zeconfig "github.com/ze-software/ze/internal/component/config"
+	"github.com/ze-software/ze/internal/component/plugin"
+	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	"github.com/ze-software/ze/internal/core/audit"
 	"github.com/ze-software/ze/internal/core/crashlog"
 	"github.com/ze-software/ze/internal/core/env"
 )
@@ -238,23 +241,56 @@ func TestAPIBootUsersFailClosed(t *testing.T) {
 	assert.Contains(t, string(stderr), sourceErr.Error(), "startup must preserve the source error")
 }
 
+// VALIDATES: a boot with no users and no shared token emits the NONE auth-mode
+// warning as one unchanged line, and the boot runs on past it.
+// PREVENTS: the operator-facing warning being split, reworded or lost. The REST
+// build fails after the warning: since ze always starts, that only leaves REST
+// down and reported, so a registered service ends the daemon through
+// `request shutdown` and the test asserts the clean exit and the REST record.
 func TestAPIBootWarnsExactlyWhenNoUsersAndNoToken(t *testing.T) {
 	resetAAABundleForTest(t)
+	resetServicesNotStarted()
 	clearAPIEnv(t)
+	withCleanRegistry(t)
+	stopRestartCause.Store(nil)
+	rebootRequested.Store(false)
+	t.Cleanup(func() {
+		resetServicesNotStarted()
+		stopRestartCause.Store(nil)
+		rebootRequested.Store(false)
+	})
 
 	originalResolver := resolveBootUsers
 	originalRESTBuild := restBuild
 	resolveBootUsers = func(func() ([]authz.UserConfig, error)) ([]authz.UserConfig, error) {
 		return nil, nil
 	}
-	stopErr := errors.New("stop after API auth warning")
-	restBuild = func(*apiBuildInputs, *apiShared) (apiServerHandle, error) {
-		return apiServerHandle{}, stopErr
+	restBuildFailure := errors.New("REST build sentinel after the API auth warning")
+	var capturedServer *pluginserver.Server
+	restBuild = func(in *apiBuildInputs, _ *apiShared) (apiServerHandle, error) {
+		capturedServer = in.Server
+		return apiServerHandle{}, restBuildFailure
 	}
 	t.Cleanup(func() {
 		resolveBootUsers = originalResolver
 		restBuild = originalRESTBuild
 	})
+	// A service built after the API transports, so reaching it proves boot went
+	// on past the failed REST build; it then ends the daemon as an operator does.
+	reachedBuildServices := false
+	registerService("shutdown-trigger", func(*serviceDeps) (Service, error) {
+		reachedBuildServices = true
+		require.NotNil(t, capturedServer, "the REST build seam must have run before the services")
+		response, err := serverDispatcher(capturedServer, audit.REST)(t.Context(),
+			plugin.CallerIdentity{Username: "admin", Authorizer: authz.StoreAuthorizer{
+				Store: daemonRestartSurfacePolicy(),
+			}}, "request shutdown")
+		require.NoError(t, err)
+		require.NotNil(t, response)
+		require.Equal(t, plugin.StatusDone, response.Status)
+		response.TransportComplete()
+		return &cleanupResultService{name: "shutdown-trigger", calls: new([]string)}, nil
+	}, nil)
 
 	originalConfigDir := env.Get("ze.config.dir")
 	originalToken := env.Get("ze.api-server.token")
@@ -272,7 +308,13 @@ func TestAPIBootWarnsExactlyWhenNoUsersAndNoToken(t *testing.T) {
 		exit = runYANGConfig(newTestStore(t), "-", nil, nil, 0, -1, false, false, "", false, "", "", false, nil)
 	})
 
-	assert.Equal(t, 1, exit, "the REST build seam must stop boot after the warning producer runs")
+	require.True(t, reachedBuildServices, "a failed REST build must not abort daemon boot")
+	assert.Equal(t, 0, exit, "the daemon must stop cleanly on the shutdown the trigger service requested")
+	down := servicesNotStartedSnapshot()
+	require.Len(t, down, 1, "only REST is down")
+	assert.Equal(t, serviceNameREST, down[0].service)
+	assert.Equal(t, codeDoctorServiceNotStarted, down[0].doctorCode())
+	assert.ErrorIs(t, down[0].problem, restBuildFailure)
 	assert.Contains(t, strings.Split(stderr, "\n"),
 		"warning: API auth mode: NONE (no users, no token) -- set ze.api-server.token or run ze init",
 		"boot must emit the complete operator-facing warning as one unchanged line")
