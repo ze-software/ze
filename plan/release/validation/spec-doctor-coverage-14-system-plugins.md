@@ -140,6 +140,19 @@ No row of this area is owned by child 2 (`spec-doctor-coverage-2-home-cpe-batch.
 | Persisted runtime state | `statestore` with a key in `pkg/zefs/keys.go`; SDK `StateGet`/`StatePut` | owned state survives a restart | extends: the provision added-address record (AC-83) |
 | Owner-registered code metadata | `internal/core/diagnostic/codes.go` | `ze show diagnostic <code>` explains a code | extends: each new code is registered with its cause and fix |
 
+## Design documents
+
+`./le spec design documents spec plan/release/validation/spec-doctor-coverage-14-system-plugins.md` derives fifteen pages and three decision rows, all on pages the derivation anchors to `pkg/zefs/keys.go`, which AC-83 extends with one key. The other rows are the sections the design relies on.
+
+| Document | Section | Derived from | Binding statement | Verdict | How this design stands against it |
+|----------|---------|--------------|-------------------|---------|-----------------------------------|
+| `docs/architecture/fleet-alarms.md` | Design decisions | anchored to `pkg/zefs/keys.go` | "After the configured offline grace period from declaration" | agrees | the design adds a provision key beside the fleet alarm keys and changes no alarm, its timer or its grace period |
+| `docs/architecture/fleet-config.md` | Design decisions | anchored to `pkg/zefs/keys.go` | "installs it on the running listener at that reload" | agrees | no AC touches the managed listener, its certificate or its reload |
+| `docs/architecture/fleet-config.md` | Design decisions | anchored to `pkg/zefs/keys.go` | "An authorized operator can commit the first or a later version of a declared device" | agrees | no AC touches fleet configuration editing or who may commit it |
+| `docs/architecture/zefs-format.md` | Runtime state through statestore | the `// Design:` page of `pkg/zefs/keys.go` | "Plugins persist through the daemon rather than opening another store." | agrees | the provision added-address record (AC-83) is written through `statestore` under a key registered in `pkg/zefs/keys.go`, never a file of its own |
+| `docs/architecture/doctor-and-health-checks.md` | The runtime phase: checks only the daemon runs | a page this spec modifies | "A plugin's runtime check reads state that lives in the plugin's own process, so its one route is the doctor callback, which reaches a forked plugin as well as an internal one." | agrees | every runtime check of a plugin is a Stage 1 `runtime` declaration answered by `OnDoctorCheck` (AC-2), including the five AC-9 moves |
+| `ai/doors/system-plugins.md` | Boundaries | the door covering the plugins this spec changes | "Its commands, YANG, doctor checks and help live in its folder." | agrees | each check and code registers from its own plugin; no central list of checks, codes or plugins is added |
+
 ## Data Flow (MANDATORY - see `ai/rules/architecture.md`)
 
 ### Entry Point
@@ -477,8 +490,41 @@ AC-85 moved to `plan/post-release/features/spec-doctor-reports-failed-plugin-sta
 | 13 | Route metadata keys added/changed? | No | none |
 | 14 | Prometheus counters added/changed? | No | none |
 | 15 | Registered plugin, event type, send type, command, capability, or inventory changed? | No | none |
-| 16 | Any changed source file referenced by existing doc source anchors? | Yes | DERIVED at implementation: `./le spec citation anchors spec plan/release/validation/spec-doctor-coverage-14-system-plugins.md`. `docs/features/ai-first.md` is declared by a cited file: unaffected in meaning, it describes the code table and the `fix` field in general, which this spec uses unchanged; its dnsresolver code list is re-checked against `doctorChecks` when P4 lands |
+| 16 | Any changed source file referenced by existing doc source anchors? | Yes | DERIVED at implementation: `./le spec citation anchors spec plan/release/validation/spec-doctor-coverage-14-system-plugins.md`. `docs/features/ai-first.md` is declared by a cited file: unaffected in meaning, it describes the code table and the `fix` field in general, which this spec uses unchanged; its dnsresolver code list is re-checked against `doctorChecks` when P4 lands. `docs/architecture/zefs-format.md` is declared by `pkg/zefs/keys.go`: the provision added-address key AC-83 registers gains its row in "Key Namespaces", and "Runtime state through statestore" stays true as written |
 | 17 | Existing docs show config/CLI/API examples for this area? | Yes | `docs/guide/health-checks.md` examples |
+
+## Design presentation
+
+### What changes
+
+`show doctor` reports every problem class of the system plugins (anomaly and DDoS, DNS, DHCP, CoS, crashes, copp, the ExaBGP wrapper, flow export, the FlowSpec firewall, kernel, the image and TFTP servers, MRT, NTP, geodns, static, redistribute, traffic usage, VRRP, provision and the update server) with its cause and the command that fixes it. A check over a plugin's live state is a Stage 1 `runtime` declaration the plugin answers itself, so it answers the same whether the plugin runs in the daemon or forked; five existing checks that read daemon state outside the `runtime` phase move to it, or split into a local and a runtime half. Every Warn and Error line of the area names its doctor code, the NTP and MRT floods become a first-of-run line with a count, the `flow-export` health row judges a recent window, and the update server logs why it ended.
+
+### Before and after
+
+1. One flow-export send fails, then every send succeeds (AC-41). Before: the `flow-export` health row stays degraded for the life of the process, because the error counter never resets. After: the row returns to healthy once the window holds no failure, and the cumulative count stays in the show output.
+2. The NTP initial sync keeps failing (AC-58). Before: every failing server Warns on every one-second retry. After: each server's first failure and each change of its error Warn once with its doctor code, and repeats are counted.
+3. The MRT write channel is full (AC-53). Before: one Warn per dropped record. After: the first drop of a run Warns with `doctor-mrt-records-dropped`, the run's end logs the count, and a runtime check answers the count since start.
+4. `ze provision` exits without removing the address it added (AC-83). Before: nothing records it. After: `doctor-provision-address-left` names the interface and the address.
+
+### Alternatives set aside
+
+| Alternative | Why set aside |
+|-------------|---------------|
+| A `registry.DoctorCheckDef` at `runtime` reading package state | the registry form runs in the daemon and reads nothing of a forked plugin (system door), and the registry refuses it |
+| A list of in-process-only plugin names in a check | a list is a central enumeration (`ai/rules/principles.md`); child 12's registration field is declared per plugin |
+| Move the copp and geodns checks whole to `runtime` | the config-parse half and the pre-start probe answer something true without a daemon |
+| Bound the NTP and MRT lines by a fixed interval as `warnLimited` does | a change of error is new information and Warns at once |
+| Reset the flow-export error counter on read | the cumulative count is useful in the show output; the window answers "failing now" |
+
+### Documents departed from
+
+none
+
+### Choices for Thomas
+
+| # | Choice | Options | Decision |
+|---|--------|---------|----------|
+| C-1 | none open | the scope and the code per class come from the parent's owner decisions O-2 and O-3 and the inventory | - |
 
 ## Implementation Steps
 
