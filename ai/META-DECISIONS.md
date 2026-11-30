@@ -346,11 +346,14 @@ rule: it goes in the spec or commit it applies to.
   code edit. Recording a missed constraint in one spec does not fix the gate
   that let it be missed. The gate covers every spec edit, bookkeeping
   included: no section is exempt, because a status, dependency or evidence
-  row can carry a false design claim as easily as a design section. The one
+  row can carry a false design claim as easily as a design section. One
   exception is an edit whose whole change is one added Subsystem row in the
   spec's header table: the row names the homepage component the spec counts
   in and makes no design claim, so the read gates and the Existing Mechanisms
-  gate let it through, and the commit gate still refuses an unknown id. Its cost
+  gate let it through, and the commit gate still refuses an unknown id. The
+  other is a plain relocation: a spec moved between plan/ subfolders with
+  nothing changed but its own path and the citations that point at it makes
+  no new claim, so the gate stands aside for it. Its cost
   is paid once per session, so spec bookkeeping is batched into a session or
   agent that has already read the doors rather than spread across fresh
   agents, and a spec whose edits need many doors is split into narrower
