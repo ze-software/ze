@@ -1,0 +1,23 @@
+{
+  "schema-version": 1,
+  "stem": "linux-efivarfs",
+  "register": "manual-walk",
+  "source-path": "standards/linux/full/linux-efivarfs.txt",
+  "source-sha": "0d8e0dbf58a700f9",
+  "signed-off": "2026-11-29",
+  "reviewer": "claude",
+  "register-reason": "Documentation/filesystems/efivarfs.rst at Linux v7.3 is kernel documentation that writes no RFC 2119 keyword, capitalised or lowercase (no must, shall, should, may, required, recommended or optional anywhere in its 43 lines), and no heading the section reader numbers, so neither scan raises a site. The walk read the whole file: the paragraph on why efivarfs replaced the sysfs interface, the usual mount command, the immutable-file paragraph and the warning block on the attribute bytes.",
+  "sections": [
+    {
+      "id": "front",
+      "sites": 0,
+      "disposition": "walked",
+      "reason": "The whole document, which has no numbered heading. Two ids are declared unsourced here, both from the warning block, which states in indicative prose what a read of a variable file returns: LINUX-EFIVARFS-x-1 rests on 'pay attention that the first 4 bytes of the output represent the UEFI variable attributes, in little-endian format', and LINUX-EFIVARFS-x-2 on 'Practically the output of each efivar is composed of:' with its box '4_bytes_of_attributes + efivar_data'. The mount command is introduced as 'typically mounted like this' and states practice, not a rule. The immutable-file paragraph states what the kernel does when it creates a variable outside the well-known set and how 'chattr -i' lifts it; it binds no reader or writer and is recorded under Pitfalls in the summary. The opening paragraph is history of the sysfs interface.",
+      "unsourced-ids": [
+        "LINUX-EFIVARFS-x-1",
+        "LINUX-EFIVARFS-x-2"
+      ]
+    }
+  ],
+  "sites": []
+}

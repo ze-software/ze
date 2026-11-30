@@ -63,7 +63,16 @@ session that owns that spec does not take their move (its message of
 2026-11-30). Whoever moves them to `standards/openconfig/` repoints that
 spec's citations by script.
 
-## Blocked on another session (superseded for the new docs)
+## Done on 2026-11-30
+
+The ONIE, GRUB, Linux and UEFI documents a terminated session left
+uncommitted under `rfc/` were moved by code to `standards/onie/`,
+`standards/grub/`, `standards/linux/` and `standards/uefi/`, and every live
+citation of them repointed. The RFC tooling does not read `standards/` yet, so
+their requirement rows go unchecked until the tooling reads each publisher's
+folder, the first step of the design below.
+
+## Blocked on another session (superseded: the documents were left over)
 
 At 2026-11-30 12:00 another session had the non-RFC contracts as untracked
 files under `rfc/full/`, `rfc/short/` and `rfc/extraction/` (grub, onie,

@@ -138,6 +138,78 @@ stem filed under `rfc/declined/` that also appears in `rfc/full/`,
 `rfc/short/` that cites an `rfc/declined/` path (`rfc/declined/README.md`).
 <!-- source: internal/le/rfc/check_declined.go -- checkDeclinedSources -->
 
+A contract Ze obeys that someone else wrote and that is neither an RFC nor an
+Internet-Draft (sFlow v5, the OpenConfig gNMI authentication text) is read by
+the tooling from the same store as an RFC, `rfc/short/` and `rfc/full/`, never
+from `rfc/declined/` or `reference/`. A contract added since 2026-11-30 (ONIE's
+NOS interface, GRUB's environment block, the Linux efivarfs, ext4 and
+serial-console documents, the UEFI boot variables and GPT) is kept under
+`standards/<publisher>/` instead, which the tooling does not read yet: its rows
+are not checked until `rfc/` itself moves to `standards/rfc/` and every
+publisher's folder is read (`plan/handover/standards-folder-move.md`). Its summary is `rfc/short/<stem>.md`
+under its own stem, `<owner>-<subject>` such as `onie-nos-interface`, and its
+source text is read from `rfc/full/<stem>.txt`, the path an RFC's text is read
+from. Its requirement ids take the stem's own prefix, `ONIE-NOS-INTERFACE-3-1`,
+or `ONIE-NOS-INTERFACE-x-1` where the source has no sections, and its tests
+carry the same `RFC requirement:` tag. Its rows, tags and proofs are held to
+the same rules as an RFC's: the row quote, the tag forms and the discrimination
+record below apply unchanged. The comment above the code that implements it
+names it by that prefix where an RFC's names `RFC NNNN`
+(`ai/rules/rfc-conformance.md`).
+
+The stem alone decides the class, and every reader takes it from three
+predicates: `IsRFC` (`rfc` and digits alone), `IsDraft` (`draft-*`) and
+`IsContract` (every other stem). A contract counts in no RFC figure: its rows
+go to the separate bucket the drafts use (`ImplementedSections.Drafts`), the
+public index marks it `contract` rather than `gated`, and `checkUseCases`
+refuses it as a required `Use cases` member, as it refuses a draft; it may
+still be an optional one. Its keyword register is read from its extraction as
+a later RFC's is: a `prose` sign-off over a text that never names RFC 2119 or
+BCP 14 reads a lowercase "must" as MUST, which is how sFlow v5 is read. Its
+stem does not say where its text is published, so its Meta table does:
+
+| Row | Value |
+|-----|-------|
+| `Authoritative URL` | The publisher's own copy, an absolute `http` or `https` URL |
+| `Source revision` | The version, date or commit `rfc/full/<stem>.txt` holds |
+| `Source capture` | `verbatim`, or the command that rendered it (`pdftotext -layout`); read, owed by no check |
+| `Source sections` | `numbered`, only for a contract whose text numbers its sections as an RFC does; absent otherwise |
+
+`checkContractSource`, run by the Meta reader beside `checkUseCases`, refuses
+a contract summary without the first two, or with a `-` or a URL that is not
+absolute. An RFC or a draft owes neither row.
+
+A contract's text is not an RFC, so it is not cut at RFC-style numbered
+headings: it is read as one section, and its rows cite `x`. A
+reStructuredText page, a kernel document or a C header numbers nothing the
+RFC way, and a prose line it opens at column 0 with a dotted number (ONIE's
+`x86_uefi.rst` wraps "defined in section" onto "3.2 of the UEFI
+specification.") would otherwise open a false section and move every row
+after it out of the section it cites. A contract written like an RFC, with a
+contents table and numbered headings, declares `| Source sections | numbered
+|` and is read as an RFC is: sFlow v5 does, and its rows cite `§4.3` and
+`§5`. `sourceReadingFrom` refuses that row on an RFC or a draft, which are
+always cut, and any value but `numbered`, `none` included, because an absent
+row says it. `sourceReadingOf` is the one place every reader of the text
+takes the reading from (the site inventory, the row quote check, the
+annotation evidence, `quote-backfill` and the keyword count), so they cannot
+cut one text two ways; a contract with no summary declares nothing and is one
+section, and a summary that cannot be read is an error, never a reading (the
+keyword count of the unconverted-summary table shows such a text as one it
+cannot judge, as it shows an absent one). The
+text itself stays the upstream text or its named mechanical rendering: no
+indent or notice is added to it to dodge the heading reader. A refusal that finds a
+contract's text missing (the enrolment check, the row quote, the
+extraction, the `Declined features` row, the keyword register) tells the author
+to capture it from that `Authoritative URL` to `rfc/full/<stem>.txt`, never to
+fetch it from the RFC Editor (`sourceFetchAdvice`).
+<!-- source: internal/le/rfc/implemented.go -- IsRFC, IsDraft, IsContract, ImplementsRFC -->
+<!-- source: internal/le/rfc/contract.go -- checkContractSource, sourceFetchAdvice, sourceTextHomes, sourceReadingOf, sourceReadingFrom -->
+<!-- source: internal/le/rfc/meta.go -- checkUseCases, summaryMetas -->
+<!-- source: internal/le/rfc/write.go -- stemRE -->
+<!-- source: internal/le/rfc/rfc.go -- Prefix, tagMarker -->
+<!-- source: internal/le/rfc/inventory.go -- SourcePath, SourceText -->
+
 Everything in that table is also PUBLISHED, one page per summary stem at
 `/quality/rfc-compliance/<stem>/`. The page carries the same six cells, the
 recorded verdict and its freshness, and the state of every stored proof
@@ -303,7 +375,7 @@ quote"); what each kind adds is the fact that removes the row from Ze's count.
 
 | Kind | Evidence | Written as |
 |------|----------|-----------|
-| `{not-applicable}` | A role-condition quote from the cited section or its subsections and the specific role that sentence binds, which is none of the roles the summary declares Ze fills | `{not-applicable: "<the RFC's sentence scoping the obligation to a role>"; binds <the specific role the sentence names>; <why that role is not one ze fills>}`, with Ze's roles declared once per summary in its `## Meta` table as `\| Ze roles \| <role>, <role> \|`. Quote first, as in `{feature-declined}`. `parseNotApplicable` refuses a quoted payload with a quote under 24 characters, no `binds <role>` segment, or no reason. The quote is one of two shapes, and any other is refused naming both (`notApplicableShapes`). Shape (a) is the row's own obligation sentence: it holds a BCP 14 keyword in upper case (every level `rfc.go` declares, read from `gatedLevels` and `advisoryLevels`), or, in a document written in lowercase obligation language, a lowercase `must` read as MUST or `must not` read as MUST NOT (`KeywordRegisterOf` decides it from two declared facts and keeps no list of stems: an RFC numbered below 2119 is lowercase whatever its extraction says, since the RFC Editor numbers RFCs in publication order; a later RFC is lowercase when its extraction sign-off declares `"register": "prose"` and its own text never names RFC 2119 or BCP 14, as RFC 2181 does not, its Section 3 declining "MUST, SHOULD, MAY"; the prose register alone does not decide it, because a walk also signs prose when the capitalised sentences are fewer than the gated rows, and such a document, RFC 4035 for one, adopts BCP 14, under which RFC 8174 gives a lowercase `must` no keyword meaning; a draft, and a later RFC with no extraction or another register, read upper case alone; an extraction that cannot be read, or a prose one whose RFC text is missing, is an error; a lowercase `should` or `may` is never a keyword; the summary parser reads every row in this register, `ParseSummaryText` taking it from its caller), and the row's quote, its text without the trailing `(§N)` (`Requirement.Quote`), holds it or it holds the row's quote, compared as a row quote is. The quote's first keyword must lie inside the span the row's quote occupies in it and must be the row's level, so a row stating the second clause of `"A route reflector MAY keep the widget, and a speaker MUST send the widget to every peer."` cannot bind a route reflector (`ownObligationRefusal`, in `(*evidenceReader).roleQuoteGap`). When the row's quote holds the quote, the row's first keyword of its level must also lie inside the span the quote occupies in the row, so a row `"A speaker MUST send the widget first. A route reflector MUST keep the widget it reflects."` at MUST cannot quote its second sentence to bind a route reflector (`levelKeywordAt`). Each refusal names the one that failed: the row's quote that neither holds, the keyword outside the row's clause, the keyword that is not the row's level, or the row's own obligation outside the quoted sentence. Its subject, the words before the first keyword, must be the bound role with only determiners or quantifiers (`roleDeterminers`) before it or between it and the keyword (`subjectRefusal`; `"A route reflector MUST NOT reflect ..."` binds a route reflector, and `binds the widget` or `binds reflector` against `"Every remote route reflector MUST ..."` is refused). A subject holding a comma or one of `subjectBreakers` (and, or, nor, that, which, who, of, from, to, by, with, not) is refused, since it names more than one party or qualifies the party by a clause: rfc9915's `"Clients and servers MUST discard any received Relay-reply messages."` cannot bind servers. A subject that is a pronoun (`It MUST ...`, `They all MUST ...`, `rolePronouns`) is refused. In a lowercase-register RFC only, whose indicative prose often makes an activity the subject (RFC 1035 Section 4.2's `"Zone refresh activities must use virtual circuits because of the need for reliable transfer."`), the reason may open with the sentence of the RFC that names the bound role: `{not-applicable: "<the row's own sentence>"; binds <role>; §<section> "<the sentence naming the role>"; <why>}` (`parseRoleSentence`). That sentence must hold the bound role as whole words and none of `scopingNegations` (`roleSentenceRefusal`), and be a whole sentence of that exact heading or one of its subsections (`(*evidenceReader).roleSentenceGap`); the form is refused in an upper-case-register RFC, beside a keyword-less quote, and beside a subject that already is the bound role, so each row keeps one spelling. Shape (b) is a scoping sentence of the cited section with no keyword that carries one of `scopingMarkers` as whole words (apply, applies, applicable, only, solely, limited to, restricted to) and none of `scopingNegations` (not, no, except, unless, other than, neither; `"This section does not apply to route reflectors."` is refused), and the bound role need only be in it as whole words (`scopingRefusal`; `"This section applies only to relay agents."` binds relay agents, and `binds relay ag` is refused as not in the quoted sentence). Either shape must be a whole sentence of the cited section or a subsection: from a sentence start to its terminator, cut by the inventory's own splitter over the page-stripped paragraph, so a line wrap or a page break does not matter and a fragment that cuts the keyword away from its condition is refused (`(*quoteSource).wholeSentence`), and cut again where a full stop and a blank are followed by a lower-case word, unless the word before the full stop is one of `quoteAbbreviations` (e.g., i.e., etc., sec., cf., vs., ed., al., no., fig., viz., approx., resp., esp., min., max., inc., corp.), a single letter, a number, or holds another full stop; a leading list marker (`o`, `-`, `*`, `+`, `(a)`, `a)`, `1)`) is cut from both the sentence and the quote (`quoteSentences`), so RFC 1812's bullet `"A router MUST receive and process normally any packets with a broadcast destination address."` and a sentence opening `"iBGP speakers MUST ..."` after a full stop are whole. The cut is the quote check's alone: the inventory's site numbering still reads its own splitter. A bound role made only of words for any party (`genericRoleWords`: implementation, node, host, system, entity, device, party, peer, speaker, router, endpoint, sender, receiver), once the adjectives that say how a party behaves rather than which role it fills are set aside (`nonRoleAdjectives`: compliant, conforming, conformant, robust, receiving, sending, transmitting, originating, new, existing, standard), is refused before the quote is judged (rfc2784's `"Note that a compliant implementation MUST accept and process this field."` cannot bind a compliant implementation), since `binds an implementation` excludes Ze nearly anywhere; the refusal advises a role the RFC defines (a route reflector, a DHCP relay agent). A bound role of determiners or quantifiers alone (`binds all`) is generic too, and one made only of pronouns, determiners, scoping words or negations (`binds this only`, `binds them`) is refused as naming no party (`roleNamesNoParty`). `checkNotApplicableRoles`, in `ParseSummaryText`, reads the summary's `Meta.ZeRoles` once and refuses a summary holding a quoted row and no `Ze roles` row, naming the row to add; a bound role equal to, holding or held by a declared Ze role; and a bound role whose head noun is generic and whose qualifiers all appear in one declared role (`binds a BGP implementation` with Ze a `BGP speaker`, `qualifiedGenericRole`). Roles compare as whole words without case or the punctuation around a word (`binds a route reflector (RR)` is `route reflector rr`, as the subject is), leading determiners and quantifiers (`roleDeterminers`: a, an, the, this, that, these, those, each, every, any, all, other, some, local, remote) or a trailing plural, `-ies` read as `-y` (`binds BGP speakers` with Ze a `BGP speaker` is refused, and so are `binds each remote BGP speaker` and `binds a BGP speaker` with Ze a `speaker`, and `binds proxies` with Ze a `proxy`; `binds a server` with Ze an `observer` passes). `zeRolesFrom` refuses a `Ze roles` entry that is empty, has no letter (`-`) or is a placeholder (`zeRolePlaceholders`: none, nothing, n/a, na, tbd, todo, unknown), and `checkZeRolesInText` refuses, for a summary holding a quoted row, a declared role its `rfc/full/<stem>.txt` never names as whole words after the same normalisation, or an RFC text that is absent: a role the RFC never uses is held by no bound role, so every row would pass against it. A reason that opens with no quote is a row written before the kind carried evidence: it parses, needs no `Ze roles` row, and the ratchet owes it |
+| `{not-applicable}` | A role-condition quote from the cited section or its subsections and the specific role that sentence binds, which is none of the roles the summary declares Ze fills | `{not-applicable: "<the RFC's sentence scoping the obligation to a role>"; binds <the specific role the sentence names>; <why that role is not one ze fills>}`, with Ze's roles declared once per summary in its `## Meta` table as `\| Ze roles \| <role>, <role> \|`. Quote first, as in `{feature-declined}`. `parseNotApplicable` refuses a quoted payload with a quote under 24 characters, no `binds <role>` segment, or no reason. The quote is one of two shapes, and any other is refused naming both (`notApplicableShapes`). Shape (a) is the row's own obligation sentence: it holds a BCP 14 keyword in upper case (every level `rfc.go` declares, read from `gatedLevels` and `advisoryLevels`), or, in a document written in lowercase obligation language, a lowercase `must` read as MUST or `must not` read as MUST NOT (`KeywordRegisterOf` decides it from two declared facts and keeps no list of stems: an RFC numbered below 2119 is lowercase whatever its extraction says, since the RFC Editor numbers RFCs in publication order; a later RFC is lowercase when its extraction sign-off declares `"register": "prose"` and its own text never names RFC 2119 or BCP 14, as RFC 2181 does not, its Section 3 declining "MUST, SHOULD, MAY"; the prose register alone does not decide it, because a walk also signs prose when the capitalised sentences are fewer than the gated rows, and such a document, RFC 4035 for one, adopts BCP 14, under which RFC 8174 gives a lowercase `must` no keyword meaning; a contract that is neither an RFC nor a draft (`IsContract`) is judged by the same two extraction facts as a later RFC, so sFlow v5, signed prose and naming no BCP 14, is lowercase; a draft, and a later RFC or contract with no extraction or another register, read upper case alone; an extraction that cannot be read, or a prose one whose RFC text is missing, is an error; a lowercase `should` or `may` is never a keyword; the summary parser reads every row in this register, `ParseSummaryText` taking it from its caller), and the row's quote, its text without the trailing `(§N)` (`Requirement.Quote`), holds it or it holds the row's quote, compared as a row quote is. The quote's first keyword must lie inside the span the row's quote occupies in it and must be the row's level, so a row stating the second clause of `"A route reflector MAY keep the widget, and a speaker MUST send the widget to every peer."` cannot bind a route reflector (`ownObligationRefusal`, in `(*evidenceReader).roleQuoteGap`). When the row's quote holds the quote, the row's first keyword of its level must also lie inside the span the quote occupies in the row, so a row `"A speaker MUST send the widget first. A route reflector MUST keep the widget it reflects."` at MUST cannot quote its second sentence to bind a route reflector (`levelKeywordAt`). Each refusal names the one that failed: the row's quote that neither holds, the keyword outside the row's clause, the keyword that is not the row's level, or the row's own obligation outside the quoted sentence. Its subject, the words before the first keyword, must be the bound role with only determiners or quantifiers (`roleDeterminers`) before it or between it and the keyword (`subjectRefusal`; `"A route reflector MUST NOT reflect ..."` binds a route reflector, and `binds the widget` or `binds reflector` against `"Every remote route reflector MUST ..."` is refused). A subject holding a comma or one of `subjectBreakers` (and, or, nor, that, which, who, of, from, to, by, with, not) is refused, since it names more than one party or qualifies the party by a clause: rfc9915's `"Clients and servers MUST discard any received Relay-reply messages."` cannot bind servers. A subject that is a pronoun (`It MUST ...`, `They all MUST ...`, `rolePronouns`) is refused. In a lowercase-register RFC only, whose indicative prose often makes an activity the subject (RFC 1035 Section 4.2's `"Zone refresh activities must use virtual circuits because of the need for reliable transfer."`), the reason may open with the sentence of the RFC that names the bound role: `{not-applicable: "<the row's own sentence>"; binds <role>; §<section> "<the sentence naming the role>"; <why>}` (`parseRoleSentence`). That sentence must hold the bound role as whole words and none of `scopingNegations` (`roleSentenceRefusal`), and be a whole sentence of that exact heading or one of its subsections (`(*evidenceReader).roleSentenceGap`); the form is refused in an upper-case-register RFC, beside a keyword-less quote, and beside a subject that already is the bound role, so each row keeps one spelling. Shape (b) is a scoping sentence of the cited section with no keyword that carries one of `scopingMarkers` as whole words (apply, applies, applicable, only, solely, limited to, restricted to) and none of `scopingNegations` (not, no, except, unless, other than, neither; `"This section does not apply to route reflectors."` is refused), and the bound role need only be in it as whole words (`scopingRefusal`; `"This section applies only to relay agents."` binds relay agents, and `binds relay ag` is refused as not in the quoted sentence). Either shape must be a whole sentence of the cited section or a subsection: from a sentence start to its terminator, cut by the inventory's own splitter over the page-stripped paragraph, so a line wrap or a page break does not matter and a fragment that cuts the keyword away from its condition is refused (`(*quoteSource).wholeSentence`), and cut again where a full stop and a blank are followed by a lower-case word, unless the word before the full stop is one of `quoteAbbreviations` (e.g., i.e., etc., sec., cf., vs., ed., al., no., fig., viz., approx., resp., esp., min., max., inc., corp.), a single letter, a number, or holds another full stop; a leading list marker (`o`, `-`, `*`, `+`, `(a)`, `a)`, `1)`) is cut from both the sentence and the quote (`quoteSentences`), so RFC 1812's bullet `"A router MUST receive and process normally any packets with a broadcast destination address."` and a sentence opening `"iBGP speakers MUST ..."` after a full stop are whole. The cut is the quote check's alone: the inventory's site numbering still reads its own splitter. A bound role made only of words for any party (`genericRoleWords`: implementation, node, host, system, entity, device, party, peer, speaker, router, endpoint, sender, receiver), once the adjectives that say how a party behaves rather than which role it fills are set aside (`nonRoleAdjectives`: compliant, conforming, conformant, robust, receiving, sending, transmitting, originating, new, existing, standard), is refused before the quote is judged (rfc2784's `"Note that a compliant implementation MUST accept and process this field."` cannot bind a compliant implementation), since `binds an implementation` excludes Ze nearly anywhere; the refusal advises a role the RFC defines (a route reflector, a DHCP relay agent). A bound role of determiners or quantifiers alone (`binds all`) is generic too, and one made only of pronouns, determiners, scoping words or negations (`binds this only`, `binds them`) is refused as naming no party (`roleNamesNoParty`). `checkNotApplicableRoles`, in `ParseSummaryText`, reads the summary's `Meta.ZeRoles` once and refuses a summary holding a quoted row and no `Ze roles` row, naming the row to add; a bound role equal to, holding or held by a declared Ze role; and a bound role whose head noun is generic and whose qualifiers all appear in one declared role (`binds a BGP implementation` with Ze a `BGP speaker`, `qualifiedGenericRole`). Roles compare as whole words without case or the punctuation around a word (`binds a route reflector (RR)` is `route reflector rr`, as the subject is), leading determiners and quantifiers (`roleDeterminers`: a, an, the, this, that, these, those, each, every, any, all, other, some, local, remote) or a trailing plural, `-ies` read as `-y` (`binds BGP speakers` with Ze a `BGP speaker` is refused, and so are `binds each remote BGP speaker` and `binds a BGP speaker` with Ze a `speaker`, and `binds proxies` with Ze a `proxy`; `binds a server` with Ze an `observer` passes). `zeRolesFrom` refuses a `Ze roles` entry that is empty, has no letter (`-`) or is a placeholder (`zeRolePlaceholders`: none, nothing, n/a, na, tbd, todo, unknown), and `checkZeRolesInText` refuses, for a summary holding a quoted row, a declared role its `rfc/full/<stem>.txt` never names as whole words after the same normalisation, or an RFC text that is absent: a role the RFC never uses is held by no bound role, so every row would pass against it. A reason that opens with no quote is a row written before the kind carried evidence: it parses, needs no `Ze roles` row, and the ratchet owes it |
 | `{feature-declined}` | Its quote, a whole sentence in the cited section or its subsections, or in the exact section the payload names, of one of three shapes: a sentence carrying an optionality marker, that sentence from a named section, or the row's own sentence as a conditional whose obligation a clause on the feature's use guards, with a never clause on that condition naming a producer the tree declares; or, in the heading form, feature words a title of the row's section or of a section above it names, with the same never clause | `{feature-declined: "<quote>"; <reason>}`, or `{feature-declined: §<section> "<quote>"; <reason>}` when the RFC makes the feature optional in another section, or `{feature-declined: heading "<feature words>"; ze never ...}`; see "The feature-declined annotation". Never counted: `parseFeatureDeclined` requires the quote, or in the heading form the feature words, so every row carries its evidence form; one whose quote is outside the section it is held to, or is not a whole sentence of it in one of the three shapes, and a heading form whose words no title above the row names, are refused by id |
 | `{lower-layer}` | A layer component a reader can check, beside the producer | `linux:CONFIG_<option>`, `go:<package>` or `vendor/<module>` inside the head, see "The lower-layer annotation" |
 | `{linux-limit}` | Its register entry | unchanged, `checkLinuxLimit` |
@@ -578,7 +650,8 @@ that is not one lower-case hyphenated name, a name written twice in one row,
 and one name in both rows (`readUseCases`), and a near-miss label such as
 `Use-cases` or `Profiles` (`refuseNearMiss`). Once the profiles are loaded, a name with no profile file, or
 one that is a technology aggregate, is refused naming the summary and listing
-the use cases (`checkUseCases`). `./le rfc check` also refuses a use-case
+the use cases (`checkUseCases`), and so is a required name on a draft or a
+contract, which is no RFC (`IsRFC`). `./le rfc check` also refuses a use-case
 profile no summary requires, an optional-only one included, because its
 figure would read 0 of 0 (`checkUseCaseMembers`), and a profile file still
 carrying the retired `Roots` or `Absent` row, naming the two summary rows that
@@ -717,13 +790,14 @@ surface that counts proof reads it.
 
 The published section counts of the RFCs Ze implements
 (`ImplementedSectionsOf`, `internal/le/rfc/implemented.go`) sum `SectionsOf`
-over the non-draft RFCs Ze implements (`ImplementsRFC`: `Implements` and
-`!IsDraft(stem)`): enrolled, which already requires an Implementation of `ze`
+over the published RFCs Ze implements (`ImplementsRFC`: `Implements` and
+`IsRFC(stem)`): enrolled, which already requires an Implementation of `ze`
 or `mixed`, and rendering a public row. Internet-Drafts (`draft-*`, detected by
-`IsDraft`) are not published RFCs and are counted separately in
+`IsDraft`) and contracts that are neither (`IsContract`, sFlow v5) are not
+published RFCs and are counted separately in
 `ImplementedSections.Drafts` (`DraftSections`) rather than mixed into RFC
 conformance figures or release-profile targets; `checkUseCases` also refuses a
-`draft-*` summary declaring a required `Use cases` entry. An enrolled RFC
+draft or contract summary declaring a required `Use cases` entry. An enrolled RFC
 whose feature is still to come counts at its real figure (owner, 2026-10-30).
 Only walked RFCs add to a section, and the count states how many RFCs it
 leaves out (`NotWalked`): an unwalked list is unbounded, so a section holding
@@ -759,7 +833,7 @@ denominator.
 <!-- source: internal/le/rfc/profilecoverage.go -- figuresByStem, rowCounts, rollupOf, Rollup.mandatoryComplete, StemFiguresOf, figureEvidence -->
 <!-- source: internal/le/rfc/profilecoverage.go -- countOpen, openSectionOf, declinedForever, figureEvidence.tested -->
 <!-- source: internal/le/rfc/sectioncounts.go -- SectionsOf, sectionsOf, checkMustSections, checkShouldSections, Sections.String, MustSections.Proven, MustSections.Built -->
-<!-- source: internal/le/rfc/implemented.go -- ImplementedSectionsOf, ImplementedSections.ProvenPercent, ImplementedSections.ProvenBuiltPercent, DraftSections, Implements, ImplementsRFC, IsDraft -->
+<!-- source: internal/le/rfc/implemented.go -- ImplementedSectionsOf, ImplementedSections.ProvenPercent, ImplementedSections.ProvenBuiltPercent, DraftSections, Implements, ImplementsRFC, IsRFC, IsDraft, IsContract -->
 <!-- source: internal/le/rfc/profilecoverage.go -- StemFigures.MustProven, mustProven, kindOS -->
 <!-- source: internal/le/rfc/tree.go -- TreeRow.MarshalJSON, TreeRow.UnmarshalJSON -->
 
@@ -1108,7 +1182,11 @@ time, so a span that joins two sections never matches. The lookup never falls
 back to the whole document.
 
 Headings are read one of two ways, decided once for each text, and the site
-inventory and this check share the reading (`sectionBodies`). A text with a
+inventory and this check share the reading (`sectionBodies`). The class
+decides first (`sourceReadingOf`): a contract with no `Source sections` row
+has no heading at all and is one section, as below; an RFC, a draft and a
+contract that declares `numbered` are read as this paragraph and the next
+describe. A text with a
 heading at column 0 is read at column 0 only, and every heading-shaped line
 indented below it is body text. A text with no column-0 heading is read at its
 body margin, the indentation most of its lines share (owner decision D-5,
@@ -1159,7 +1237,8 @@ names that section `front`. This is not a fallback: an RFC with one heading or
 more resolves exactly as above, and a citation of its front matter, the text
 before the first heading, is refused as an unresolved anchor. In the corpus of
 2026-09-26 the texts without a heading are RFC 792, 1997, 2347, 2348, 2349 and
-2782.
+2782. Every contract with no `Source sections` row is read this way too,
+whatever its lines look like.
 <!-- source: internal/le/rfc/inventory.go -- quoteSource.wholeText, quoteSource.resolve -->
 <!-- source: internal/le/rfc/inventory.go -- sectionHeadingRE -->
 <!-- source: internal/le/rfc/inventory.go -- indentedHeadings -->

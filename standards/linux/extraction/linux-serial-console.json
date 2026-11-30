@@ -1,0 +1,74 @@
+{
+  "schema-version": 1,
+  "stem": "linux-serial-console",
+  "register": "prose",
+  "source-path": "standards/linux/full/linux-serial-console.txt",
+  "source-sha": "627d379dc3270af7",
+  "signed-off": "2026-11-29",
+  "reviewer": "claude",
+  "sections": [
+    {
+      "id": "front",
+      "sites": 1,
+      "disposition": "walked",
+      "reason": "The text before the first numbered line: why the 8250 console is built in, the console= option with its device list and the serial options BBBBPNF, the default 9600n8 and the maximum 115200, and the rule for distinct device types. Five ids are declared unsourced here, each a statement in indicative prose of the form a writer of the option follows: LINUX-SERIAL-CONSOLE-x-1 'The format of this option is:: console=device,options', x-2 'ttySx for a serial port' in the device list, x-3 the BBBBPNF sentence, x-4 'Default is 9600n8.' and x-5 'The maximum baudrate is 115200.'. The one modal site, 'You must compile serial support into the kernel and not as a module.', binds the builder of the kernel, which Ze is, and is mapped to x-6. The paragraph on distinct device types states what the kernel does when it opens /dev/console and binds no writer of the option; the summary records it under Pitfalls.",
+      "unsourced-ids": [
+        "LINUX-SERIAL-CONSOLE-x-1",
+        "LINUX-SERIAL-CONSOLE-x-2",
+        "LINUX-SERIAL-CONSOLE-x-3",
+        "LINUX-SERIAL-CONSOLE-x-4",
+        "LINUX-SERIAL-CONSOLE-x-5"
+      ]
+    },
+    {
+      "id": "1",
+      "sites": 0,
+      "disposition": "walked",
+      "reason": "The numbered lines '1.' of the document: the rule that output appears only on the first device of each repeated type, and the example step that creates /dev/console and /dev/tty0 with mknod. Both state what the kernel or an administrator does and bind no writer of the console= option."
+    },
+    {
+      "id": "2",
+      "sites": 0,
+      "disposition": "walked",
+      "reason": "The numbered lines '2.' of the document: the rule that /dev/console follows the registration order when a device type repeats, with the examples after it, and the LILO serial setting of the example. Neither binds a writer of the console= option; the summary records the first under Pitfalls."
+    },
+    {
+      "id": "3",
+      "sites": 0,
+      "disposition": "walked",
+      "reason": "Example step 3, the LILO append line console=ttyS1,9600: an example of the form x-1 to x-3 state, with no rule of its own."
+    },
+    {
+      "id": "4",
+      "sites": 0,
+      "disposition": "walked",
+      "reason": "Example step 4, a getty on the serial port in /etc/inittab: init configuration, not the kernel option."
+    },
+    {
+      "id": "5",
+      "sites": 0,
+      "disposition": "walked",
+      "reason": "Example step 5, removing sysvinit's /etc/ioctl.save: init configuration, not the kernel option."
+    },
+    {
+      "id": "6",
+      "sites": 0,
+      "disposition": "walked",
+      "reason": "Example step 6, /dev/console and X: programs that open /dev/console for the virtual terminal interface. Its 'should' sentence says such programs are fixed in modern versions, which binds no writer of the option."
+    },
+    {
+      "id": "7",
+      "sites": 0,
+      "disposition": "walked",
+      "reason": "Thanks and the author's signature."
+    }
+  ],
+  "sites": [
+    {
+      "id": "front:1",
+      "quote": "You must compile serial support into the kernel and not as a module.",
+      "disposition": "mapped",
+      "mapped-to": "LINUX-SERIAL-CONSOLE-x-6"
+    }
+  ]
+}

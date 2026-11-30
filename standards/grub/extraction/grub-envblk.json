@@ -1,0 +1,46 @@
+{
+  "schema-version": 1,
+  "stem": "grub-envblk",
+  "register": "manual-walk",
+  "source-path": "standards/grub/full/grub-envblk.txt",
+  "source-sha": "1497dcb7fe68d85a",
+  "signed-off": "2026-11-29",
+  "reviewer": "claude",
+  "register-reason": "The source is C code, five GRUB 2.04 files joined by cat (include/grub/lib/envblk.h, grub-core/lib/envblk.c, util/editenv.c, util/grub-editenv.c, grub-core/commands/loadenv.c), and states its rules as statements, not sentences: no capitalised keyword occurs, and the case-insensitive scan finds one word, 'required' in the error string \"disk device required\" of grub_cmd_save_env. One site cannot carry the arithmetic of a prose register over 19 gated rows, so the walk is declared manual and every row but the one that site maps is unsourced. The walk read all 1188 lines: the signature and default name defines, grub_envblk_open, escaped_value_len, find_next_line, grub_envblk_set, grub_envblk_delete, grub_envblk_iterate, grub_util_create_envblk_file, the grub-editenv commands (open_envblk_file, write_envblk, set_variables, unset_variables), and load_env, list_env and save_env with check_blocklists and write_blocklists.",
+  "sections": [
+    {
+      "id": "front",
+      "sites": 1,
+      "disposition": "walked",
+      "reason": "The whole text, which has no numbered heading. A row was taken where the code refuses a block or where every GRUB tool writes the same shape: the signature (GRUB-ENVBLK-x-1, x-2), the line a set writes and the escape (x-3, x-4), the free space and its refusal (x-5, x-7, x-9), the name match (x-6), the fill a shorter value and an unset leave (x-8, x-10), how the reader skips, splits and unescapes a line (x-11 to x-14), the editor writing the whole block back and syncing it (x-15, x-16), and what save_env refuses (x-17 to x-19). What only a creator of a new block does is SHOULD (x-20, x-21). Not taken: grub_envblk_close, the inline accessors grub_envblk_buffer and grub_envblk_size, the argp option table, help text and command dispatch of grub-editenv, the whitelist of load_env, list_env, and the block overlap refusal \"malformed file\" of check_blocklists, which a filesystem's allocation decides and no writer of the block's bytes can cause or avoid. GRUB_ENVBLK_DEFCFG is a default file name that load_env opens under $prefix; it binds where a block lives, which ONIE chose, not its contents, so it is recorded in the summary's Constants table and takes no row.",
+      "unsourced-ids": [
+        "GRUB-ENVBLK-x-1",
+        "GRUB-ENVBLK-x-2",
+        "GRUB-ENVBLK-x-3",
+        "GRUB-ENVBLK-x-4",
+        "GRUB-ENVBLK-x-5",
+        "GRUB-ENVBLK-x-6",
+        "GRUB-ENVBLK-x-7",
+        "GRUB-ENVBLK-x-8",
+        "GRUB-ENVBLK-x-9",
+        "GRUB-ENVBLK-x-10",
+        "GRUB-ENVBLK-x-11",
+        "GRUB-ENVBLK-x-12",
+        "GRUB-ENVBLK-x-13",
+        "GRUB-ENVBLK-x-14",
+        "GRUB-ENVBLK-x-15",
+        "GRUB-ENVBLK-x-16",
+        "GRUB-ENVBLK-x-18",
+        "GRUB-ENVBLK-x-19"
+      ]
+    }
+  ],
+  "sites": [
+    {
+      "id": "front:1",
+      "quote": "if (! file->device->disk) { grub_file_close (file); return grub_error (GRUB_ERR_BAD_DEVICE, \"disk device required\"); }",
+      "disposition": "mapped",
+      "mapped-to": "GRUB-ENVBLK-x-17"
+    }
+  ]
+}

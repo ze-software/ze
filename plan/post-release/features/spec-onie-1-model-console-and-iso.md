@@ -37,7 +37,7 @@ repair lines of the `iso` path then name the command that fixes the named
 appliance: the profile it resolves, its base directory and its name.
 
 The serial console is useful only on a kernel that builds it in; the
-kernel's serial console document says so (`rfc/short/linux-serial-console.md`,
+kernel's serial console document says so (`standards/linux/short/linux-serial-console.md`,
 row x-6), and this spec asserts it of every kernel Ze ships.
 
 ## Required Reading
@@ -54,7 +54,7 @@ row x-6), and this spec asserts it of every kernel Ze ships.
   → Constraint: the ISO boots under UEFI only: the builder gives xorriso one EFI El Torito image and no BIOS boot image (`runISOBuilder`). AC-12 rests on it.
 - [ ] `docs/architecture/appliance/build-artifacts.md`, "Decisions"
   → Constraint: `iso --check` "calls the same resolution functions as the ISO build itself".
-- [ ] `rfc/short/linux-serial-console.md`, row x-6
+- [ ] `standards/linux/short/linux-serial-console.md`, row x-6
   → Constraint: the serial console is built into the kernel, not a module.
 
 **Key insights:**
@@ -118,7 +118,7 @@ row x-6), and this spec asserts it of every kernel Ze ships.
 | `docs/architecture/appliance/iso-installer.md` | Traps | `// Design:` page of `cmd_iso.go`; a page this spec modifies | "Names embedded in the GRUB kernel command line must survive two parsers." | agrees | The console value's characters are letters, digits and one comma (`spec-onie-1-hardware-model.md`, AC-24), so it survives both parsers. The section's sentence "`ze appliance iso --check <name>` checks the named appliance's architecture" is rewritten: the check also validates the named config and resolves its model and installer profile as the build does (AC-15). The page gains the statement that the installer's serial console comes from the model when the model states one, and the refusal of an ISO for a model whose firmware modes do not include UEFI |
 | `docs/architecture/appliance/iso-installer.md` | Decisions | a statement AC-12 rests on | "The ISO boots under UEFI only." | agrees | `iso` refuses a model whose firmware modes do not list UEFI (AC-12), because the ISO has no BIOS boot image: `runISOBuilder` gives xorriso one El Torito boot image, the EFI image `EFI/BOOT/efiboot.img`, for the GRUB targets `x86_64-efi` and `arm64-efi` |
 | `docs/architecture/appliance-serial-login.md` | Appliance Serial Console Login | a page this spec modifies | "The gokrazy serial console (115200 baud on ttyS0) is the emergency access path." | departs | The page states one console for every appliance. After this work the serial console is the one the appliance's model states, and today's one when the model states none. The login gate follows it because the runtime opens the serial shell on the last console the kernel lists (the `gokrazy-build-pins.md` rows above). See "Documents departed from" |
-| `rfc/short/linux-serial-console.md` | Compliance Checklist | a contract obligation the console rests on (the summary's one modal site) | "[LINUX-SERIAL-CONSOLE-x-6] [MUST] You must compile serial support into the kernel and not as a module. (§x)" | agrees | `gokrazy/kernel/kernel.config` and `tools/installer-kernel/kernel.config` set `CONFIG_SERIAL_8250=y` and `CONFIG_SERIAL_8250_CONSOLE=y`, and nothing asserts them; `TestShippedKernelsBuildTheSerialConsoleIn` does, tagged positive, and the row becomes `{single-polarity: positive}`, because the obligation is a build input of Ze's own kernels with no operator input that could break it |
+| `standards/linux/short/linux-serial-console.md` | Compliance Checklist | a contract obligation the console rests on (the summary's one modal site) | "[LINUX-SERIAL-CONSOLE-x-6] [MUST] You must compile serial support into the kernel and not as a module. (§x)" | agrees | `gokrazy/kernel/kernel.config` and `tools/installer-kernel/kernel.config` set `CONFIG_SERIAL_8250=y` and `CONFIG_SERIAL_8250_CONSOLE=y`, and nothing asserts them; `TestShippedKernelsBuildTheSerialConsoleIn` does, tagged positive, and the row becomes `{single-polarity: positive}`, because the obligation is a build input of Ze's own kernels with no operator input that could break it |
 
 ## Data Flow (MANDATORY - see `ai/rules/architecture.md`)
 
@@ -245,7 +245,7 @@ N-A: no wire protocol and no peer.
 - `internal/appliance/kernelargs.go` - the console passed to the derived instance
 - `internal/appliance/instance/prepare.go` - `Options` gains the console; the patch sets `SerialConsole`
 - `internal/appliance/cmd_iso.go` - the installer console from the model; the UEFI refusal; `--check <name>` validates the config and resolves the model and profile through `resolveISOInput`'s step; the repair lines of AC-15: the named check's kernel line as `./ze-host appliance --dir <base> kernel <name>`; the per-profile kernel refusal with `--dir <base>` and the name; the missing kernel file refusal naming `./ze-host appliance --dir <base> kernel <name>`; the two architecture refusals of `verifyKernelArch` as `./ze-host appliance --dir <base> kernel <name>`; the sidecar refusal of `readRequiredImageChecksum` as `./ze-host appliance --dir <base> build <name>`; the two messages of `isoToolFailed` as the rerun line, or the kept staging directory. `verifyKernelArch` and `readRequiredImageChecksum` take their repair from `resolveISOInput`, and `isoBuilderCall` gains the rerun line, which `buildISO` writes from the base directory, the name and the arguments `runIso` was given, carried in `isoOptions`. Each line is built from `kernelbuilder.HostDriver`
-- `rfc/short/linux-serial-console.md` - when `TestShippedKernelsBuildTheSerialConsoleIn` lands with its tag, row x-6 trades its `{gap}` for `{single-polarity: positive; ...}` with the reason its "Design documents" row gives
+- `standards/linux/short/linux-serial-console.md` - when `TestShippedKernelsBuildTheSerialConsoleIn` lands with its tag, row x-6 trades its `{gap}` for `{single-polarity: positive; ...}` with the reason its "Design documents" row gives
 - `docs/architecture/appliance/builder.md`, "Kernel command line" - four fields reach the command line, the fourth being `image.model` through the console its model states ("Documents departed from", item 1)
 - `docs/architecture/appliance/build-artifacts.md` - the `--check` decision: the check also validates the named config and resolves its model and profile, as the build does
 - `docs/architecture/appliance/iso-installer.md` - in "Traps", the sentence "`ze appliance iso --check <name>` checks the named appliance's architecture" is rewritten as AC-15 states; the installer's serial console comes from the model when it states one; the refusal of an ISO for a model whose firmware modes do not include UEFI
@@ -283,7 +283,7 @@ N-A: no wire protocol and no peer.
 | 6 | Has a user guide page? | No | `docs/guide/appliance.md` is the config spec's |
 | 7 | Wire format changed? | No | Only the value after `console=` |
 | 8 | Plugin SDK/protocol changed? | No | Untouched |
-| 9 | RFC behavior implemented, changed, or newly proven? | Yes | `rfc/short/linux-serial-console.md`, row x-6 |
+| 9 | RFC behavior implemented, changed, or newly proven? | Yes | `standards/linux/short/linux-serial-console.md`, row x-6 |
 | 10 | Test infrastructure changed? | No | None |
 | 11 | Affects daemon comparison? | No | Not a daemon feature |
 | 12 | Internal architecture changed? | Yes | `builder.md`, `build-artifacts.md`, `iso-installer.md`, `appliance-serial-login.md`, `vpp-host-tuning.md` |
@@ -357,7 +357,7 @@ from". The alternatives are under "Alternatives set aside".
    - Verify: the test fails because `iso` reads no model
 2. **Phase: The console** -- the derived instance config and the installer console
    - Tests: `TestDeriveConfigSetsSerialConsole`, `TestBuildRendersModelConsole`, `TestISOConsoleFollowsModel`, `TestShippedKernelsBuildTheSerialConsoleIn`
-   - Files: `kernelargs.go`, `instance/prepare.go`, `cmd_iso.go`, `builder.md`, `appliance-serial-login.md`, `vpp-host-tuning.md`, `rfc/short/linux-serial-console.md`
+   - Files: `kernelargs.go`, `instance/prepare.go`, `cmd_iso.go`, `builder.md`, `appliance-serial-login.md`, `vpp-host-tuning.md`, `standards/linux/short/linux-serial-console.md`
    - Verify: the tests pass. `TestShippedKernelsBuildTheSerialConsoleIn` adds the tag `RFC requirement: LINUX-SERIAL-CONSOLE-x-6`, so the same change owes, from the main thread, `./le rfc discriminate stem linux-serial-console`, then `./le rfc record` for the tag (a fragment set with `CONFIG_SERIAL_8250_CONSOLE=m`), then `./le rfc check`, which must accept x-6 `{single-polarity: positive}`
 3. **Phase: The ISO** -- the UEFI refusal, `--check <name>` on the build's step, the repair lines
    - Tests: `appliance-model-iso-needs-uefi.ci`, `TestISOCheckFollowsTheModel`, `TestISORepairsNameTheHostDriver`

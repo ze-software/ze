@@ -24,6 +24,34 @@ across the release profiles. The format and the rules are in
 `docs/contributing/rfc-conformance-gates.md` ("Profiles and aggregates", "The
 dependency graph", "The priority tree").
 
+## Contracts that are not RFCs
+
+A contract Ze obeys that someone else wrote and that is neither an RFC nor an
+Internet-Draft is read by the RFC tooling from this store, under its own stem
+`<owner>-<subject>`: its summary is `short/<stem>.md` and its text is read
+from `full/<stem>.txt`. Its requirement ids take the stem's own prefix, its
+tests carry the same `RFC requirement:` tag, and its rows, tags and proofs are
+held to the same quote, tag and discrimination rules as an RFC's. A contract
+counts in no RFC figure and is never a required `Use cases` member: its rows
+are counted apart, beside the drafts. Its Meta table carries these rows:
+
+| Row | Value |
+|-----|-------|
+| `Authoritative URL` | The publisher's own copy (`https://...`), required |
+| `Source revision` | The version, date or commit `full/<stem>.txt` holds, required |
+| `Source capture` | `verbatim`, or the command that rendered the text (`pdftotext -layout`) |
+| `Source sections` | `numbered` when the text numbers its sections as an RFC does (sFlow v5); absent, the text is read as one section and its rows cite `x` |
+
+`short/sflow-v5.md` is the first one. The full form is in
+`docs/contributing/rfc-conformance-gates.md` ("The artifacts").
+
+A new contract is kept under `standards/<publisher>/` instead (`full/`,
+`short/`, `extraction/`): ONIE's NOS interface, GRUB's environment block,
+the Linux efivarfs, ext4 and serial-console documents and the UEFI summaries
+are there. The RFC tooling does not read `standards/` yet, so their rows are
+not checked until this store moves to `standards/rfc/` and the tooling reads
+every publisher's folder (`plan/handover/standards-folder-move.md`).
+
 ## Core Protocol
 
 | RFC | Title | Status |

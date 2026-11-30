@@ -1,0 +1,2717 @@
+.. Copyright (C) 2013,2014,2018 Curt Brune <curt@cumulusnetworks.com>
+   Copyright (C) 2013-2014 Pete Bratach <pete@cumulusnetworks.com>
+   SPDX-License-Identifier:     GPL-2.0
+
+.. _nos_interface:
+
+**********************************
+Network Operating System Interface
+**********************************
+
+ONIE provides an environment for a network operating system (NOS) to perform 
+system provisioning and maintainance operations, including:
+
+- Installing the NOS into the hardware
+- Reinstalling a different NOS
+- Uninstalling the current NOS
+- Embeding ONIE (wipes out everything, leaving only the new ONIE)
+- Updating ONIE (updates the current ONIE with a new version)
+- Rescue and recovery
+
+This environment forms an interface between ONIE and the NOS.
+
+.. _nos_intf_installer:
+
+NOS Installer
+=============
+
+ONIE puts a small number of requirements on the NOS installer.
+
+First, the installer **must** update the boot environment so that the
+NOS boots at the next reboot.
+
+How this is done depends on the specific CPU architecture.  See these
+sections for the corresponding CPU architectures:
+
+- :ref:`uboot_nos_intf_installer`
+
+- :ref:`x86_nos_intf_installer`
+
+Second, at the conclusion of a successful NOS install, the install
+*should* call ``onie-nos-mode -s``.  This allows ONIE to be more "user
+friendly" on subsequent boots.  See :ref:`cli_onie_nos_mode`.
+
+Other than that, the NOS installer can do whatever is necessary to
+persistently install the operating system into the hardware; the
+installer has a lot of flexibility.
+
+Some examples of what an installer could do:
+
+- Fetch additional binaries and configuration files via HTTP
+- Chat with inventory control systems via HTTP
+- Download a new kernel+initramfs and `kexec(8)
+  <http://linux.die.net/man/8/kexec>`_ into it
+
+.. _cmd_onie_sysinfo:
+
+System Information
+------------------
+
+Within the running ONIE context, an installer often needs to know
+various information about the running system.  ONIE provides the
+``onie-sysinfo`` command for this purpose.
+
+For details, see :ref:`cli_onie_sysinfo`.
+
+.. _nos_intf_reinstaller:
+
+Reinstalling or Installing a Different NOS
+==========================================
+
+From the running NOS, it is possible to instruct ONIE to return to the
+initial discovery and installation phase.  This could be used to
+reinstall the current NOS or to install a different NOS.
+
+How to invoke the install operation depends on the specific CPU
+architecture.  See these sections for the corresponding CPU
+architectures:
+
+- :ref:`uboot_nos_intf_reinstaller`
+
+- :ref:`x86_nos_intf_reinstaller`
+
+.. _nos_intf_uninstall:
+
+NOS Uninstall
+=============
+
+ONIE has an uninstall operation that wipes out the unused portions of
+the attached mass storage devices (like an mSATA card or USB NAND
+flash). The only thing untouched is ONIE itself.  This is a
+"reset to factory defaults"-like operation.
+
+How to invoke the uninstall operation depends on the specific CPU
+architecture.  See these sections for the corresponding CPU
+architectures:
+
+- :ref:`uboot_nos_intf_uninstall`
+
+- :ref:`x86_nos_intf_uninstall`
+
+Following the uninstall process, the system returns to the discovery
+and installation phase.
+
+.. _nos_intf_rescue:
+
+Rescue and Recovery
+===================
+
+ONIE provides a rescue and recovery mode, which is useful mostly during
+development, but is potentially useful when trying to recover a broken
+system.
+
+The rescue mode is the same as the discovery and installation phase,
+but the discovery mechanism is disabled.  ONIE does **not** try to
+locate and install an image; it simply sits there allowing you to
+troubleshoot the system.
+
+In this mode you can connect to ONIE via the serial console or via
+telnet.  You can use the available BusyBox tools to try and fix a
+problem.  Or use `wget <http://linux.die.net/man/1/wget>`_ to download
+more tools and files.
+
+A few useful commands included with ONIE are:
+
+- ``onie-nos-install`` -- It takes one argument, a URL to a NOS installer.  This
+  command downloads and installs from the URL, just as if it had been
+  *discovered*.
+
+- ``onie-self-update`` -- It takes a URL to an ONIE updater image.
+  This command downloads and runs the updater, just as if it had been
+  *discovered*.  See the :ref:`updating_onie` section for more about
+  updating ONIE.
+
+- ``onie-discovery-stop`` -- Stop the discovery process.  This can be
+  useful in debugging cases where the discovery process is interfering
+  with the debug.  With the discovery process disabled the system is
+  quiet and you can poke around.
+
+How to invoke the rescue operation depends on the specific CPU
+architecture.  See these sections for the corresponding CPU
+architectures:
+
+- :ref:`uboot_nos_intf_rescue`
+
+- :ref:`x86_nos_intf_rescue`
+
+.. _nos_intf_update:
+
+Updating and Embedding ONIE
+===========================
+
+ONIE provides a way to update itself, including the boot loader and
+Linux kernel.  In many ways, this behaves similarly to the discovery
+and installation phase, except that ONIE is looking for a different
+kind of image.  
+
+The update operation comes in two flavors: ``update`` and ``embed``.
+
+The ``update`` operation will upgrade ONIE and is **not** destructive
+to the currently installed NOS.
+
+The ``embed`` operation, on the other hand, is **destructive**.  This
+operation will wipe out everything (including any installed NOS) and
+install a new version of ONIE.
+
+.. note:: At this time, the ``embed`` operation is available only on the x86
+   platform.
+
+For more details on the ``update`` and ``embed`` operations see
+:ref:`x86_nos_intf_update` and :ref:`uboot_nos_intf_update` for the
+corresponding CPU architectures.
+
+See the :ref:`updating_onie` section for more about updating ONIE.
+
+How to invoke the ``update`` and ``embed`` operations depends on the
+specific CPU architecture.  See these sections for the corresponding
+CPU architectures:
+
+- :ref:`uboot_nos_intf_update`
+
+- :ref:`x86_nos_intf_update`
+.. Copyright (C) 2014,2015,2016,2017 Curt Brune <curt@cumulusnetworks.com>
+   Copyright (C) 2016 david_yang <david_yang@accton.com>
+   Copyright (C) 2014 Pete Bratach <pete@cumulusnetworks.com>
+   SPDX-License-Identifier:     GPL-2.0
+
+*********************
+x86 Interface Details
+*********************
+
+This section describes the x86-specific methods used to implement the
+NOS interface.  See the :ref:`nos_interface` section for more about
+the NOS interface.
+
+.. _cmd_onie_boot_mode:
+.. _x86_nos_interface:
+
+x86 NOS Interface
+-----------------
+
+On x86 the NOS and ONIE communicate using GRUB environment variables
+stored in the ``ONIE-BOOT`` partition.
+
+ONIE provides a tool called ``onie-boot-mode`` that an NOS uses to set
+the ONIE boot mode to one of:
+
+- ``install``
+
+- ``uninstall``
+
+- ``rescue``
+
+- ``update``
+
+- ``embed``
+
+- ``diag``
+  
+The complete help for the tool is::
+
+  ONIE:/ # onie-boot-mode -h
+  usage: onie-boot-mode [-o <onie_mode>] [-lhvq]
+  Get or set the default GRUB boot entry.  The default is to show
+  the current default entry.
+   
+  COMMAND LINE OPTIONS
+   
+          -o
+                  Set the default GRUB boot entry to a particular "ONIE
+                  mode".  Available ONIE modes are:
+   
+                  install   -- ONIE OS installer mode
+                  rescue    -- ONIE rescue mode
+                  uninstall -- ONIE OS uninstall mode
+                  update    -- ONIE self update mode
+                  embed     -- ONIE self update mode and embed ONIE
+                  diag      -- Hardware Vendor's Diagnostic
+                  none      -- Use system default boot mode
+   
+                  Some platforms may offer additional modes.  Check with
+                  your hardware vendor.
+   
+                  The 'none' mode will use the first ONIE boot menu entry.
+   
+          -l
+                  List the current default entry.  This is the default.
+   
+          -h
+                  Help.  Print this message.
+   
+          -q
+                  Quiet.  No printing, except for errors.
+   
+          -v
+                  Be verbose.  Print what is happening.
+
+The tool is located in the ``ONIE-BOOT`` partition in the
+``onie/tools/bin/onie-boot-mode`` directory.  The NOS can easily mount
+the ``ONIE-BOOT`` partition by using the disk volume label
+``ONIE-BOOT``; for example, the following mounts the ONIE-BOOT partition from a
+Linux-based NOS::
+
+  NOS:/ # mkdir /mnt/onie-boot
+  NOS:/ # mount LABEL=ONIE-BOOT /mnt/onie-boot
+
+After that the ``onie-boot-mode`` tool is available in::
+
+  NOS:/ # /mnt/onie-boot/onie/tools/bin/onie-boot-mode
+
+The tool is a thin wrapper around the `grub-editenv
+<http://man.he.net/man1/grub-editenv>`_ command that sets the
+``onie_mode`` variable to the desired value.
+
+.. _x86_nos_intf_installer:
+
+x86 NOS Installer
+=================
+
+The main duties of an NOS installer on x86 are:
+
+- Create partitions and format file systems
+
+- Install the NOS software in the new partitions
+
+- Install GRUB in the MBR
+
+- Set its GRUB configuration
+
+Installing GRUB and setting up the GRUB configuration are the most
+important steps to describe here.
+
+The walk through for installing GRUB and setting up the GRUB
+configuration is described in the :ref:`x86_boot_loader` section.
+
+Also the provided demo OS installer exercises all of the steps
+described in this section.  See the :ref:`demo_os` section for more
+about the Demo OS.
+
+In subsequent sections, the following assumptions about the NOS are made:
+
+#. The NOS is Linux-based
+
+#. The NOS has mounted the ``ONIE-BOOT`` partition read-write on
+   ``/mnt/onie-boot``
+
+#. The NOS has created a GRUB menu entry named ``ONIE`` to chainload
+   into ONIE
+
+#. The NOS has the ``grub-reboot`` command available
+
+The ``grub-reboot`` command allows the NOS's GRUB to boot the ONIE
+chainload entry once.  After one boot, the NOS's GRUB will revert back
+to the NOS default GRUB menu entry.
+
+.. _x86_nos_intf_reinstaller:
+
+x86 Reinstalling or Installing a Different NOS
+==============================================
+
+To invoke the install operation, the NOS runs the following commands::
+
+  NOS:/ # grub-reboot ONIE
+  NOS:/ # /mnt/onie-boot/onie/tools/bin/onie-boot-mode -o install
+
+See the :ref:`nos_intf_reinstaller` section for more about the NOS
+reinstaller interface.
+
+.. _x86_nos_intf_uninstall:
+
+x86 NOS Uninstall
+=================
+
+To invoke the uninstall operation, the NOS runs the following
+commands::
+
+  NOS:/ # grub-reboot ONIE
+  NOS:/ # /mnt/onie-boot/onie/tools/bin/onie-boot-mode -o uninstall
+
+Following the uninstall process, the system returns to the
+discovery and installation phase.
+
+See the :ref:`nos_intf_uninstall` section for more about the NOS
+uninstall interface.
+
+.. _x86_nos_intf_rescue:
+
+x86 Rescue and Recovery
+=======================
+
+To invoke the rescue operation, the NOS runs the following commands::
+
+  NOS:/ # grub-reboot ONIE
+  NOS:/ # /mnt/onie-boot/onie/tools/bin/onie-boot-mode -o rescue
+
+See the :ref:`nos_intf_rescue` section for more about the NOS rescue
+interface.
+
+.. _x86_nos_intf_update:
+
+x86 Updating and Embedding ONIE
+===============================
+
+On x86 a distinction is made between the ``update`` operation and the
+``embed`` operation.
+
+The ``embed`` operation is **destructive** and will wipe out
+everything (including any installed NOS) and install a new version of
+ONIE.  Typically this is done in manufacturing before the customer
+receives the unit.
+
+The ``update`` operation is **not** destructive.  This operation will
+only update the ``ONIE-BOOT`` partition.  Typically this would be used
+in the field to update the current ONIE version, while leaving the
+installed NOS intact.
+
+To invoke the update operation, the NOS runs the following commands::
+
+  NOS:/ # grub-reboot ONIE
+  NOS:/ # /mnt/onie-boot/onie/tools/bin/onie-boot-mode -o update
+
+To invoke the embed operation, the NOS runs the following commands::
+
+  NOS:/ # grub-reboot ONIE
+  NOS:/ # /mnt/onie-boot/onie/tools/bin/onie-boot-mode -o embed
+
+See the :ref:`nos_intf_update` section for more about the NOS update
+interface.
+
+.. _x86_hw_diag:
+
+*********************************************
+x86 Hardware Diagnostics Interface [Optional]
+*********************************************
+
+This section describes the method for providing a hardware diagnostic
+for x86 platforms.  See the :ref:`hw_diag` section for more about
+providing a hardware diagnostic.
+
+Installing the diag should be like installing a NOS.  Use the NOS
+installer mechanism to install the diag image into its own partition.
+This will allow hardware vendors to update the diag image
+independently from ONIE.
+
+All of the requirements specified in this section are illustrated by
+the ``Demo Diag OS``, which comes with the ONIE source code.  See the
+:ref:`demo_diag_os` section for more information.
+
+Disk Partitioning
+-----------------
+
+The diagnostic image resides on a hard disk partition.  This sections
+describes properties of the disk partition.
+
+GPT Partition Table
+===================
+
+A diagnostic image installer on a GPT based machine must implement the
+following:
+
+* name the diag partition ``<SOMETHING>-DIAG``.  See the `sgdisk
+  <http://www.rodsbooks.com/gdisk/sgdisk.html>`_ program and the
+  ``--change-name`` option for details.  The ``<SOMETHING>`` can be
+  any string that makes sense for the hardware vendor.
+
+* set the GPT ``system partition`` attribute bit (bit 0).  See the
+  `sgdisk <http://www.rodsbooks.com/gdisk/sgdisk.html>`_ program and
+  the ``--attributes`` option.
+
+* when creating the file system on the diag partition set the file
+  system label to ``<SOMETHING>-DIAG``, the same string as used for
+  the GPT partition label.  See the `mkfs.ext4
+  <http://linux.die.net/man/8/mkfs.ext4>`_ program and the ``-L``
+  option.
+
+The ``-DIAG`` suffix and the ``system partition`` bit announces to ONIE
+and ONIE compliant NOS installers that the partitions are *precious*
+and should not be modified.
+
+The ONIE ``uninstall`` operation must *not* remove or modify
+partitions that meet the above requirements.
+
+An ONIE compliant NOS must *not* remove or modify partitions that meet
+the above requirements.
+
+MSDOS Partition Table
+=====================
+
+For machines that use the MSDOS partition table, all we can do is use
+the file system label. When creating the file system on the diag
+partition set the file system label to ``<SOMETHING>-DIAG``. See the
+`mkfs.ext4 <http://linux.die.net/man/8/mkfs.ext4>`_ program and the
+``-L`` option as an example.
+
+The ONIE ``uninstall`` operation must *not* remove or modify
+partitions that meet the above requirements.
+
+An ONIE compliant NOS must *not* remove or modify partitions that meet
+the above requirements.
+
+GRUB Considerations
+-------------------
+
+When installing the diagnostic image, install GRUB into the MBR, just
+like a normal OS would do.
+
+In addition, install GRUB into the diag partition.  This will allow a
+NOS to *chainload* the diag OS with low friction.
+
+The ``grub.cfg`` for the diag partition must contain all the GRUB menu
+entries the diag OS needs, plus one entry to chainload ONIE.
+
+.. note::
+ 
+  For ONIE versions up to and including 2015.11 the diagnostic image
+  installs GRUB into the MBR.  It is no longer recommended to install
+  GRUB into the MBR for the later versions.
+
+
+If the diagnostic image is installed on versions older than 2015.11,
+it should *only* install GRUB into the diag partition and *not* set
+``ONIE`` to be the default menu entry.  This makes the boot order
+between the GRUBs on ONIE and diag OS be fixed.
+
+If the diagnostic image is installed on versions newer than 2015.11,
+it should *not* install GRUB into both the MBR and diag partition.
+The later versions supports boot command feeded by diag installer.
+This feature makes ONIE share GRUB with diag OS.  i.e., the diag
+partition does not have its own GRUB instance and ``grub.cfg``.  To
+enable the feature, diag installer needs to be revised to meet the
+function.  Please refer to the Demo diag installer in ONIE 2016.02.
+.. Copyright (C) 2014,2015,2016,2017 Curt Brune <curt@cumulusnetworks.com>
+   Copyright (C) 2016 david_yang <david_yang@accton.com>
+   Copyright (C) 2014 Pete Bratach <pete@cumulusnetworks.com>
+   SPDX-License-Identifier:     GPL-2.0
+
+.. _x86_boot_loader:
+
+***********************************
+x86 Legacy BIOS Boot Loader (GRUB2)
+***********************************
+
+This section describes how ONIE on legacy BIOS firmware platforms uses
+`GRUB2 <http://www.gnu.org/software/grub/>`_ and how the disk is
+partitioned.
+
+.. note::
+
+  For UEFI firmware systems see :ref:`x86_uefi`.
+
+.. note::
+
+  For legacy BIOS systems, the philosophy is that the NOS **owns** the
+  boot loader and the NOS **must** install its own GRUB (or some other
+  boot loader) itself.
+  
+The ONIE kernel and ``initramfs`` reside in a single, self-contained
+partition. The installed NOS controls how it manages the MBR and GRUB.
+
+Disk Partition Layout
+---------------------
+
+The disk partition layout plays a critical role in how ONIE and the
+installed NOS cooperate. This section describes the layout and lays
+down the guidelines by which ONIE and the NOS must abide.
+
+All of the steps described in this section are exercised by the Demo
+OS Installer and Demo OS Runtime that ships with ONIE.  See the
+:ref:`demo_os` section for more about the Demo OS.
+
+Disk Partition Type
+===================
+
+Each machine can choose whether to use `GUID Partition Table
+<http://en.wikipedia.org/wiki/GUID_Partition_Table>`_ (GPT) or `MS-DOS
+<http://en.wikipedia.org/wiki/Master_boot_record>`_ disk labels.  The
+choice is made in the ``$MACHINE/machine.make`` file by setting
+``PARTITION_TYPE`` to ``msdos`` or ``gpt``.
+
+The choice is up to the hardware vendor.  The ``onie-sysinfo -t``
+command reports the disk label used by the running machine.  An NOS
+installer can use this command to determine how to partition the disk
+for itself.
+
+If not specified, the default partition table type is GPT.
+
+Initial ONIE Install (embed)
+============================
+
+When ONIE is initially installed in the factory, the hard disk is
+blank.  Assume PXE boot (or a USB stick) was used to install ONIE for
+the first time.
+
+The below examples use GPT as the disk label.  The mechanics for MS-DOS
+disk labels are nearly the same, the only difference being GPT needs
+to create the "BIOS GRUB" partition while MS-DOS does not.
+
+For example, assume the hard disk is available as ``/dev/sda`` from Linux.
+
+After **embedding** ONIE, the disk layout looks like::
+
+  +========================+
+  |                        |
+  |  Sector LBA 0 aka MBR  |  <-- 1st stage boot loader in LBA-0.  Installed by ONIE
+  |                        |      during grub-install.  Loads additional code from
+  |  1st stage boot loader |      /dev/sda1 and configuration from /dev/sda2.
+  |                        |
+  +========================+
+  |                        |
+  |  /dev/sda1 GRUB        |  <-- Additional data stored and used by GRUB for GPT disk
+  |                        |      labels.  Installed by ONIE during grub-install.
+  |  BIOS GRUB             |      MS-DOS partition type does not have this.
+  |                        |
+  +========================+
+  |                        |
+  |  /dev/sda2 ONIE-BOOT   |  <-- ONIE partition.  Installed by ONIE.  Contains
+  |                        |      kernel and initramfs.  The GRUB 1st stage loader is
+  |  ONIE Installs GRUB    |      *also* installed on this partition.
+  |                        |
+  +========================+
+  |                        |
+  |                        |
+  /  Free Space            /
+  |                        |
+  |                        |
+  +========================+
+
+During the initial disk provisioning the ONIE installer does the
+following:
+
+#. Since the disk is blank we are **embedding** ONIE and need to
+   create the partition table.  The installer creates a disk label (either
+   ``msdos`` or ``gpt`` depending on machine config).  ``gpt`` is used in this
+   example.
+
+#. Creates needed partitions (two for ``gpt``, one for ``msdos``).  The
+   ``ONIE-BOOT`` partition is created in either case.
+
+#. Installs ONIE kernel+initramfs into the ``ONIE-BOOT`` partition.
+
+#. Installs GRUB into ``/dev/sda``, using ``/dev/sda2`` as the GRUB
+   ``--boot-directory``.  This allows the system to boot initially
+   with no NOS installed.
+
+#. Installs GRUB **again** into /dev/sda2, the ``ONIE-BOOT``
+   partition.  This facilitates chainloading ONIE.
+
+An OS normally installs the GRUB 1st stage loader into ``/dev/sda``
+(and for GPT also in ``/dev/sda1``).  The GRUB configuration and
+related files go into ``/dev/sda2``, typically mounted as ``/boot``.
+
+Another supported option is to install the GRUB 1st stage loader into
+a partition, like ``/dev/sda2``.  Using this approach you can
+chainload the ONIE OS from the NOS's GRUB menu.
+
+When ONIE is installed in the factory, the ONIE installer installs the
+GRUB 1st stage loader into **both** ``/dev/sda`` and ``/dev/sda2``.
+The 1st stage loader in ``/dev/sda`` is "disposable" and is over
+written by the NOS when it installs GRUB.  The disposable 1st stage
+loader is only used to get ONIE started the first time, then the NOS
+installer will take over.
+
+.. note::
+
+  The philosophy here is that the installed NOS **owns** the
+  ``/dev/sda`` MBR for installing the GRUB 1st stage loader.  ONIE
+  **owns** everything in ``/dev/sda2``.  As long as the NOS installer
+  leaves ``/dev/sda2`` intact, we are good.
+
+.. note::
+
+  For GPT disk labels, the ONIE-BOOT partition type GUID is
+  ``7412F7D5-A156-4B13-81DC-867174929325``.  This GUID is recognized
+  by the ``gdisk`` and ``sgdisk`` utilities from the `GPT fdisk
+  package <http://www.rodsbooks.com/gdisk/>`_.  See `commit b784e0c95a11
+  <http://sourceforge.net/p/gptfdisk/code/ci/b784e0c95a11cdaad05b0f62806114ead678a2b0/>`_
+  for details.
+
+The initial GRUB menu looks like this::
+
+       GNU GRUB  version 2.02~beta2+e4a1fe391
+  
+  +---------------------------------------------+
+  |*ONIE: Install OS                            | 
+  | ONIE: Rescue                                |
+  | ONIE: Uninstall OS                          |
+  | ONIE: Update ONIE                           |
+  | ONIE: Embed ONIE                            |
+  |                                             |
+  |                                             |
+  +---------------------------------------------+
+
+
+After a NOS Installer Runs
+==========================
+
+Continuing the example above, let's examine what a NOS installer must
+do.  The NOS installer is going to create partitions and install its
+own version of GRUB (could even be GRUB legacy or LILO).
+
+As an example assume the user installed CentOS into the remaining free
+space.
+
+The disk now looks like::
+
+  +========================+
+  |                        |
+  |  Sector LBA 0 aka MBR  |  <-- 1st stage boot loader in LBA-0.  Installed by CentOS
+  |                        |      during grub-install.  Loads additional code from
+  |  1st stage boot loader |      /dev/sda1 and configuration from /dev/sda3.
+  |                        |
+  +========================+
+  |                        |
+  |  /dev/sda1 GRUB        |  <-- Additional data stored and used by GRUB for GPT disk
+  |                        |      labels.  Installed by CentOS during grub-install.
+  |  BIOS GRUB             |      MSDOS partition type does not have this.
+  |                        |
+  +========================+
+  |                        |
+  |  /dev/sda2 ONIE-BOOT   |  <-- ONIE partition.  Untouched by the CentOS installer.
+  |                        |
+  |  ONIE Installs GRUB    |
+  |                        |
+  +========================+
+  |                        |
+  |                        |
+  /  /dev/sda3 CentOS      /  <-- CentOS partition.  Installed by CentOS.  Contains
+  |                        |      kernel, initramfs and GRUB configuration.
+  |                        |
+  +========================+
+
+.. note::
+
+  CentOS installed its version of the GRUB 1st stage loader into
+  ``/dev/sda``, overwriting what ONIE installed in the factory.  This
+  is OK.
+
+The CentOS GRUB will reference GRUB config files and modules from
+``/dev/sda3``.  It does not involve ONIE installed on ``/dev/sda2`` at
+all.
+
+Chainloading and Selecting ONIE Mode
+====================================
+
+In order to facilitate returning to ONIE from the NOS the NOS adds a
+GRUB menu entry for chainloading ONIE.  A sample file that can be
+dropped into ``/etc/grub.d`` is provided in
+``onie/rootconf/x86_64/sysroot-lib-onie/50_onie_grub``.
+
+To select which "mode" to start ONIE in the NOS uses a tool provided
+by ONIE called ``onie-boot-mode``.  See the :ref:`cmd_onie_boot_mode`
+section for more about the ``onie-boot-mode`` command.
+
+The use of `grub-reboot <man.he.net/man8/grub-reboot>`_ is helpful
+here to reboot and chainload ONIE for one boot, returning to the
+default GRUB menu entry after that.
+
+With the ONIE chainload menu entry in place, the GRUB menu looks
+something like this after a reboot::
+
+        GNU GRUB  version 2.02~beta2+e4a1fe391
+   
+   +-----------------------------------------------+
+   |*CentOS 6.5-x86_64                             | 
+   | Memory test (memtest86+)                      |
+   | ONIE                                          |
+   |                                               |
+   |                                               | 
+   +-----------------------------------------------+
+
+Installing GRUB and creating an initial ``grub.cfg`` file that
+chainloads ONIE is demonstrated by the Demo OS installer.  See the
+:ref:`demo_os` section for more about the Demo OS.
+
+Here is an example of what the ONIE chainload GRUB menu entry looks
+like::
+
+  # Menu entry to chainload ONIE
+  menuentry ONIE {
+          search --no-floppy --label --set=root ONIE-BOOT
+          echo    'Loading ONIE ...'
+          chainloader +1
+  }
+
+Here is a example script, run in the context of the NOS, that would
+reboot the system into ONIE rescue mode::
+
+  #!/bin/sh
+   
+  echo "Rebooting into ONIE rescue mode..."
+   
+  grub-reboot ONIE
+  /mnt/onie-boot/onie/tools/bin/onie-boot-mode -q -o rescue
+
+ONIE Boot Commands in GRUB Prompt
+=================================
+
+At the ONIE GRUB prompt several commands exist for booting ONIE in the
+various modes:
+
+- ``onie_install``
+
+- ``onie_rescue``
+
+- ``onie_uninstall``
+
+- ``onie_update``
+
+- ``onie_embed``
+
+- ``diag_bootcmd``
+
+These commands would be handy for automated testing to boot specific target
+directly.
+
+Before performing the command, enter the GRUB prompt by pressing ``c``
+in the GRUB menu page::
+
+                       GNU GRUB  version 2.02~beta2+e4a1fe391
+
+   +----------------------------------------------------------------------------+
+   |*ONIE: Install OS                                                           |
+   | ONIE: Rescue                                                               |
+   | ONIE: Uninstall OS                                                         |
+   | ONIE: Update ONIE                                                          |
+   | ONIE: Embed ONIE                                                           |
+   |                                                                            |
+   |                                                                            |
+   |                                                                            |
+   |                                                                            |
+   |                                                                            |
+   |                                                                            |
+   |                                                                            |
+   +----------------------------------------------------------------------------+
+
+        Use the ^ and v keys to select which entry is highlighted.
+        Press enter to boot the selected OS, `e' to edit the commands
+        before booting or `c' for a command-line.
+
+In the GRUB prompt, type the command to boot desired target. Take ``onie_rescue`` as
+an example::
+
+                       GNU GRUB  version 2.02~beta2+e4a1fe391
+
+     Minimal BASH-like line editing is supported. For the first word, TAB
+     lists possible command completions. Anywhere else TAB lists possible
+     device or file completions. ESC at any time exits.
+
+
+  grub> onie_rescue
+.. Copyright (C) 2015,2016,2017 Curt Brune <curt@cumulusnetworks.com>
+   SPDX-License-Identifier:     GPL-2.0
+
+.. _x86_uefi:
+
+
+*************************
+x86 UEFI Firmware Support
+*************************
+
+This design specification defines how the Open Network Install
+Environment (ONIE) integrates with x86 based Unified Extensible
+Firmware Interface (`UEFI
+<http://en.wikipedia.org/wiki/Unified_Extensible_Firmware_Interface>`_)
+systems.
+
+Acronyms
+========
+
+.. csv-table:: Acronyms related to UEFI
+  :header: "Term", "Definition"
+  :widths: 1, 4
+  :delim: %
+
+  BIOS % Basic Input/Output System PC Firmware `BIOS <http://en.wikipedia.org/wiki/BIOS>`_
+
+  CSM  % UEFI Compatibility Support Module `CSM <http://en.wikipedia.org/wiki/Unified_Extensible_Firmware_Interface#CSM_booting>`_
+
+  ESP  % EFI System Partition `ESP <http://en.wikipedia.org/wiki/EFI_System_partition>`_
+
+  FBM  % UEFI Firmware Boot Manager
+
+  GPT  % GUID Partition Table `GPT <http://en.wikipedia.org/wiki/GUID_Partition_Table>`_
+
+  GRUB-x86_64-efi % GRUB2 compiled for x86_64 CPU with UEFI firmware
+
+  GRUB-i386-pc % GRUB2 compiled for i386/x86_64 CPU with BIOS firmware
+
+  HDOS % Hardware diagnostics operating system
+
+  MBR  % Master Boot Record `MBR <http://en.wikipedia.org/wiki/Master_boot_record>`_
+
+  NOS  % Network Operating System
+
+  ONIE % Open Network Install Environment
+
+  UEFI % Unified Extensible Firmware Interface `UEFI <http://en.wikipedia.org/wiki/Unified_Extensible_Firmware_Interface>`_
+
+Overview
+========
+
+ONIE added support for UEFI in the 2015.08 release.  Previously for
+x86, ONIE only supported legacy `BIOS
+<http://en.wikipedia.org/wiki/BIOS>`_ firmware or a UEFI system
+running in BIOS legacy mode, sometimes called "Compatibility Support
+Module" `CSM
+<http://en.wikipedia.org/wiki/Unified_Extensible_Firmware_Interface#CSM_booting>`_.
+
+While this worked, the mechanics of booting from NOS to ONIE and back
+again is non-trivial and prone to implementation errors.
+
+UEFI simplifies a number of ONIE design points on x86 platforms.
+Among the benefits:
+
+* UEFI is now a standard for x86 servers.  Requiring ONIE compatible
+  systems to support a specific UEFI version, is a very specific
+  target for hardware vendors to aim for.
+
+* ONIE and network operating systems (NOS) can interoperate using a
+  much less complicated method than the current BIOS based MBR method.
+
+* Easier to support multiple operating systems installed on the same
+  machine.
+
+* UEFI is the only way to support future ARM64 platforms.
+
+ONIE Requirements
+=================
+
+All the existing x86 requirements from :ref:`x86_hw_requirements`
+continue to apply to UEFI, plus the following:
+
+* Provide an "UEFI aware" environment for network operating system
+  (NOS) installers to perform the installation task.
+
+* Allow multiple operating system installations to coexist.
+
+* Provide ONIE-NOS interfaces in terms of UEFI primitives.
+
+Target UEFI Version
+===================
+
+At the time of this writing the current UEFI specification version is
+2.4 (errata B).  `Download UEFI 2.4b Specification
+<http://www.uefi.org/sites/default/files/resources/2_4_Errata_B.pdf>`_.
+
+As necessary this specification will reference chapters and section
+numbers from the UEFI specification, version 2.4 (errata B).
+
+The design described herein targets that UEFI version or later.
+
+As background, the reader is directed to chapter 3 (Boot Manager) and
+section 12.3 (File System Format) for more on how the UEFI boot
+manager locates and executes UEFI images.  See also
+:ref:`x86_uefi_references`.
+
+ONIE and UEFI Integration
+=========================
+
+ONIE is primarily concerned with the life cycle of an operation
+system, including:
+
+* installing an OS
+
+* removing an OS
+
+* scheduling which OS to boot
+
+On a UEFI system the Firmware Boot Manager (FBM) determines the boot
+order through a number of UEFI global variables, defined in section
+3.2 of the UEFI specification.
+
+In order for ONIE, which is Linux based, to inter-operate with these
+global variables a number of additional software configurations and
+programs are required.
+
+Linux Kernel Support for UEFI
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+The Linux kernel configuration must enable the following configuration
+options:
+
+* ``CONFIG_EFI``
+
+* ``CONFIG_EFIVAR_FS``
+
+The ``CONFIG_EFIVAR_FS`` option exports the UEFI global variables in
+``/sys/firmware/efi/efivars``.
+
+For more about configuring Linux for UEFI see `uefi.txt
+<https://www.kernel.org/doc/Documentation/x86/x86_64/uefi.txt>` in the
+kernel documentation.
+
+UEFI User Space Tools
+^^^^^^^^^^^^^^^^^^^^^
+
+ONIE requires a few additional user space tools to inter-operate in a
+UEFI environment.
+
+``efibootmgr`` and ``efivar``
+'''''''''''''''''''''''''''''
+
+The `efibootmgr(8) <https://github.com/rhinstaller/efibootmgr>`_
+utility is used to manipulate the UEFI global variables.  In
+particular the following variables are modified:
+
+* ``Boot####`` -- A boot load option.  #### is a printed hex value.
+
+* ``BootOrder`` -- The ordered list of Boot#### load options.  The
+  firmware attempts to boot each load option in turn, starting with
+  the first entry.
+
+* ``BootNext`` -- The boot entry to use for the next boot only.  This
+  option is used to load a boot option once, then returning to the
+  order specified in ``BootOrder``.
+
+See section 3.2 of the UEFI specification for more about these
+variables.
+
+The efibootmgr utility depends on the `efivar library
+<https://github.com/rhinstaller/efivar>`_, which must also be present
+in the ONIE runtime.
+
+FAT File System Support and Tools
+'''''''''''''''''''''''''''''''''
+
+The UEFI specification requires the use of the FAT file system for the
+`EFI System Partition (ESP)
+<http://en.wikipedia.org/wiki/EFI_System_partition>`_.  See section
+12.3 of the UEFI specification for more about the ESP.
+
+As such the ONIE image requires tools for creating, maintaining and
+mounting FAT file systems.  The following tools are required to be
+present:
+
+* ``mkfs.vfat``  -- create a FAT file system
+* ``fsck.vfat``  -- check and repair FAT file systems
+
+UEFI x86 Boot Loader (GRUB-x86_64-efi)
+======================================
+
+For UEFI systems, ONIE will continue to use the `GRUB2
+<http://www.gnu.org/software/grub/>`_ boot loader, albeit in a rather
+different manner than legacy BIOS systems.  For UEFI systems ONIE uses
+GRUB-x86_64-efi, which is GRUB2 compiled for UEFI x86_64 platforms.
+GRUB-x86_64-efi does not install data into the disk MBR, as was the
+case for legacy GRUB-i386-pc.  Rather each OS (ONIE included) installs
+its boot loader into a sub-directory of the EFI System Partition.
+
+This section describes how ONIE uses GRUB-x86_64-efi and how the hard
+disk is partitioned.  Further mentions of *GRUB* in this document will
+mean GRUB-x86_64-efi, unless otherwise specified.
+
+Disk Partition Layout
+^^^^^^^^^^^^^^^^^^^^^
+
+The disk partition layout plays a critical role in how ONIE and the
+installed NOS cooperate. This section describes the layout and the
+guidelines by which ONIE and the NOS must abide.
+
+The Demo OS Installer and Demo OS Runtime that ships with ONIE
+exercise all of the steps described in this section.  See
+:ref:`demo_os` for more about the Demo OS.
+
+Partition Table Format
+''''''''''''''''''''''
+
+The UEFI specification strongly recommends the use of the `GUID
+Partition Table <http://en.wikipedia.org/wiki/GUID_Partition_Table>`_
+(GPT) partition table format and ONIE will require that
+recommendation.
+
+GPT is the only partition type supported by ONIE on UEFI.
+
+EFI System Partition (ESP)
+''''''''''''''''''''''''''
+
+Traditionally the first partition on a UEFI disk is the EFI System
+Partition (ESP).  The UEFI specification dictates that this partition:
+
+* Use the GPT partition type GUID ``C12A7328-F81F-11D2-BA4B-00A0C93EC93B``
+* Contain a FAT32 file system
+* Contain a directory nameed ``EFI``
+
+In the case of ONIE, the UEFI boot application is GRUB2 and the UEFI
+application path looks like::
+
+  EFI/onie/grubx64.efi
+
+ONIE-BOOT Partition
+'''''''''''''''''''
+
+Similar to the legacy BIOS ONIE implementation, a separate ONIE-BOOT
+partition contains the ONIE kernel and initramfs.  Just as in the
+legacy BIOS case this partition uses the GPT partition type GUID
+``7412F7D5-A156-4B13-81DC-867174929325``.
+
+.. note::
+
+  The ONIE-BOOT partition type GUID,
+  ``7412F7D5-A156-4B13-81DC-867174929325``, is recognized by the
+  ``gdisk`` and ``sgdisk`` utilities from the `GPT fdisk package
+  <http://www.rodsbooks.com/gdisk/>`_.
+
+Initial ONIE Install
+^^^^^^^^^^^^^^^^^^^^
+
+ONIE is installed in the factory via the network using PXE or via a
+directly attached USB flash drive.  During the installation, the ONIE
+installer reinitializes the primary hard disk, erasing all previous
+partitions and data.
+
+The following example assumes the hard disk is available as
+``/dev/sda`` from Linux.
+
+During the initial disk provisioning, the ONIE installer performs the
+following operations:
+
+#.  Creates an empty GPT partition table on the disk
+
+#.  Creates the ESP with appropriate GPT partition type GUID and FAT32
+    file system
+
+#.  Mounts the ESP on the traditional ESP mount point in Linux:
+    ``/boot/efi``
+    
+#.  Creates the required ``EFI`` directory on the ESP,
+    i.e. ``/boot/efi/EFI``.
+
+#.  Creates the ``ONIE-BOOT`` partition with appropriate GPT partition
+    type GUID
+
+#.  Mounts the ONIE-BOOT partition on ``/mnt/onie-boot``
+
+#.  Installs the ONIE kernel and initramfs into the ``ONIE-BOOT``
+    partition
+
+#.  Installs the UEFI version of GRUB into ``/boot/efi/EFI/onie/grubx64.efi``
+
+#.  Installs the GRUB modules and GRUB configuration files into ``/mnt/onie-boot/grub``
+
+#.  Creates a new UEFI ``Boot####`` entry for ``/boot/efi/EFI/onie/grubx64.efi``
+
+#.  Modifies the UEFI ``BootOrder`` variable to boot ONIE first
+
+After installing ONIE, the disk layout looks like::
+
+  +========================+
+  |                        |
+  |  /dev/sda1 ESP         |  <-- EFI System Partition
+  |                        |
+  +========================+
+  |                        |
+  |  /dev/sda2 ONIE-BOOT   |  <-- ONIE partition.  Installed by ONIE.  Contains
+  |                        |      kernel, initramfs and grub configuration.
+  +========================+
+  |                        |
+  |                        |
+  /  Free Space            /
+  |                        |
+  |                        |
+  +========================+
+
+and the contents of ``/boot/efi`` looks like::
+
+  /boot/efi                         <-- mount point
+  /boot/efi/EFI                     <-- required UEFI directory
+  /boot/efi/EFI/onie                <-- ONIE OS directory
+  /boot/efi/EFI/onie/grubx64.efi    <-- ONIE's GRUB UEFI boot Application
+
+The UEFI ``BootOrder`` and ``BootCurrent`` variables contain::
+
+  BootCurrent: 0003
+  BootOrder: 0003,0000,0001,0002
+  Boot0000* EFI DVD/CDROM
+  Boot0001* EFI Network
+  Boot0002* EFI Internal Shell
+  Boot0003* ONIE: Open Network Install Environment
+
+.. note::  
+
+  UEFI firmware locates a boot program from the ESP.  The disk MBR is
+  not used in this scheme, as was the case for legacy BIOS systems.
+ 
+  The philosophy here is that the installed NOS creates whatever
+  partitions it needs and installs its UEFI boot loader program into
+  ``/boot/efi/EFI/<OS>/`` in the ESP.
+  
+  Following that the NOS creates a new UEFI ``Boot####`` entry for the
+  NOS.  This allows multiple operating systems to coexist on a single
+  hard disk.
+ 
+  See section 12.3.1.3 of the UEFI specification for more on the
+  directory structure of the ESP.
+
+The initial ONIE GRUB menu looks like this::
+
+      GNU GRUB  version 2.02~beta2+e4a1fe391
+
+  +---------------------------------------------+
+  |*ONIE: Install OS                            | 
+  | ONIE: Rescue                                |
+  | ONIE: Uninstall OS                          |
+  | ONIE: Update ONIE                           |
+  | ONIE: Embed ONIE                            |
+  |                                             |
+  |                                             |
+  +---------------------------------------------+
+
+.. _x86_uefi_secure_boot:
+
+UEFI x86 Secure Boot
+====================
+
+The ONIE build system supports the `Linux shim
+<https://github.com/rhboot/shim>`_ method of x86 UEFI Secure Boot.  It
+is recommended to familiarized yourself with this `UEFI Secure Boot
+Guide
+<https://docs-old.fedoraproject.org/en-US/Fedora/18/html-single/UEFI_Secure_Boot_Guide/index.html#chap-UEFI_Secure_Boot_Guide-What_is_Secure_Boot>`_
+from the Fedora Project to understand the important concepts of:
+
+- ``shimx64.efi`` -- contains HW vendor public certificate. This EFI
+  binary is signed by Microsoft.
+
+- ``grubx64.efi`` -- EFI binary signed by HW vendor *private* key
+
+- kernel -- EFI binary signed by HW vendor *private* key
+
+This sections describes how to integrate the Microsoft signed
+``shimx64.efi`` and the HW vendor private key and public certificates into
+the ONIE build process to generate UEFI Secure Boot enabled ONIE
+images.
+
+Prerequisites
+^^^^^^^^^^^^^
+
+The following are required to boot ONIE with UEFI Secure Boot enabled:
+
+#. 2048-bit RSA public/private key pair in PEM format
+
+#. x509 public certificate in PEM format, associated with the 2048-bit
+   RSA public/private key pair
+
+#. ``shimx64.efi`` signed by Microsoft
+
+For examples of how to generate the keys and certificate, see the
+``x509`` sub-directory of the kvm_x86 machine definition.
+
+Building Secure Boot ONIE Install Images
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+Building a Secure Boot ONIE image is a four step process:
+
+#. compile ``shimx64.efi`` with the HW vendor public certificate embedded inside
+
+#. submit ``shimx64.efi`` to Microsoft for code signing
+
+#. submit shim source code for open source community peer review
+
+#. build an ONIE installer that incorporates the signed ``shimx64.efi``
+
+Compiling shimx64.efi with HW vendor certificate
+''''''''''''''''''''''''''''''''''''''''''''''''
+
+Compiling ``shimx64.efi`` requires the HW vendor certificate in .DER
+format.  To compile ``shimx64.efi`` use this command line::
+
+  linux:~/onie/build-config$ make -j8 SECURE_BOOT_ENABLE=yes \
+  	ONIE_VENDOR_CERT_DER=/home/build/my-cert.der \
+	MACHINEROOT=../machine/vendor MACHINE=vendor_machine \
+	shim
+
+.. note::
+
+  ``SECURE_BOOT_ENABLE=yes`` can be specified in ``machine.make`` for
+  convenience.
+
+``ONIE_VENDOR_CERT_DER`` is a Makefile variable that contains the path
+to the HW vendor's x509 certificate in DER format.
+
+The output is available in ``../build/vendor_machine-r0/shim/install``::
+
+  monster-08:~/onie/build-config$ ls -l ../build/vendor_machine-r0/shim/install
+  -rw-r--r-- 1 build Development   80312 May 21 11:49 fbx64.efi
+  -rw-r--r-- 1 build Development 1152776 May 21 11:49 mmx64.efi
+  -rw-r--r-- 1 build Development 1198040 May 21 11:49 shimx64.efi
+
+Submit shimx64.efi to Microsoft for Code Signing
+''''''''''''''''''''''''''''''''''''''''''''''''
+
+Follow the the `Microsoft UEFI Firmware Signing
+<https://docs.microsoft.com/en-us/windows-hardware/drivers/dashboard/uefi-firmware-signing>`_
+instructions to submit the ``shimx64.efi`` binary for code signing.
+
+Microsoft requires that the shim source code also undergo `community
+peer review <https://github.com/rhboot/shim-review>`_.
+
+Build ONIE Installer Using Signed shimx64.efi
+'''''''''''''''''''''''''''''''''''''''''''''
+
+With the signed shim back from Microsoft, build the final ONIE
+installer image.  This will contain:
+
+- ``shimx64.efi`` - signed by Microsoft
+
+- Linux kernel - signed by HW vendor secret key
+
+- ``grubx64.efi`` - signed by HW vendor secret key
+
+First place the signed ``shimx64.efi``, along with the other shim
+project binaries ``mmx64.efi`` and ``fbx64.efi``, into a directory,
+outside of the ONIE build tree.  For example use ``/tmp/my-shim``.
+
+To build the image use the following command line, adjusted for your
+specific file paths::
+
+  linux:~/onie/build-config$ make -j8 SECURE_BOOT_ENABLE=yes \
+	ONIE_VENDOR_SECRET_KEY_PEM=/home/build/my-secret-key.pem \
+  	ONIE_VENDOR_CERT_PEM=/home/build/my-cert.pem \
+	MACHINEROOT=../machine/vendor MACHINE=vendor_machine \
+	SHIM_PREBUILT_DIR=/tmp/my-shim \
+	all
+
+``ONIE_VENDOR_SECRET_KEY_PEM`` is a Makefile variable that contains
+the path to a private RSA key in PEM format.
+
+``ONIE_VENDOR_CERT_PEM`` is a Makefile variable that contains the path
+to an x509 certificate in PEM format.  This is the same data as
+``ONIE_VENDOR_CERT_DER``, but in PEM format.
+
+The resulting ONIE installer can now be installed on UEFI Secure Boot
+enabled system.
+
+NOS Installer
+=============
+
+Continuing the previous above, this section examines the
+responsibilities and operations of a NOS installer.  The NOS installer
+operations are very similar to the ONIE installer case, except that
+the ESP already exists at this time.
+
+A NOS installer performs the following operations:
+
+#.  Creates partitions(s) and file systems to contain the NOS runtime
+    files.
+
+#.  Installs the NOS files (kernels, initramfs, etc) into its
+    partition(s).
+
+#.  Installs a UEFI boot loader program into ``/boot/efi/EFI/<NOS>/<NOS loader image>``
+
+#.  Creates a new UEFI ``Boot####`` entry for ``/boot/efi/EFI/<NOS>/<NOS loader image>``
+
+#.  Modifies the UEFI ``BootOrder`` variable to boot the NOS first.
+
+#.  For GRUB based operating systems, create a `:ref:chainload_onie`
+    for ONIE.
+
+As an example consider the case where the user installs CentOS into
+the remaining free space.
+
+The disk now looks like::
+
+  +========================+
+  |                        |
+  |  /dev/sda1 ESP         |  <-- EFI System Partition
+  |                        |
+  +========================+
+  |                        |
+  |  /dev/sda2 ONIE-BOOT   |  <-- ONIE partition.  Installed by ONIE.  Contains
+  |                        |      kernel and initramfs.
+  +========================+
+  |                        |
+  |                        |
+  /  /dev/sda3 CentOS      /  <-- CentOS partition.  Installed by CentOS.  Contains
+  |                        |      kernel, initramfs and GRUB configuration.
+  |                        |
+  +========================+
+
+and the contents of ``/boot/efi`` looks something like::
+
+  /boot/efi                         <-- mount point
+  /boot/efi/EFI                     <-- required UEFI directory
+  /boot/efi/EFI/fedora              <-- Fedora OS directory
+  /boot/efi/EFI/fedora/grubx64.efi  <-- Fedora's GRUB UEFI Application
+  /boot/efi/EFI/onie                <-- ONIE OS directory
+  /boot/efi/EFI/onie/grubx64.efi    <-- ONIE's GRUB UEFI Application
+
+The UEFI BootOrder and BootCurrent variables contain::
+
+  BootCurrent: 0004
+  BootOrder: 0004,0003,0000,0001,0002
+  Boot0000* EFI DVD/CDROM
+  Boot0001* EFI Network
+  Boot0002* EFI Internal Shell
+  Boot0003* ONIE: Open Network Install Environment
+  Boot0004* CentOS
+
+.. note::
+
+  CentOS installed its version of GRUB in /boot/efi/EFI/fedora,
+  without disturbing the ONIE partition or files.
+
+.. _chainload_onie:
+
+Chainloading ONIE
+=================
+
+A NOS that uses GRUB may find it useful to create a GRUB menu entry
+for ONIE.  This menu entry is useful when the user wants to manually
+select the GRUB menu entry.  This method of using one GRUB menu entry
+to load and boot another boot loader is called *chainloading*.
+
+An ONIE implementation *must* provide a GRUB helper script that
+creates an appropriate ONIE GRUB chainload entry for the NOS GRUB
+configuration.  The ONIE repo provides the script `50_onie_grub
+<https://github.com/opencomputeproject/onie/blob/master/installer/grub-arch/grub.d/50_onie_grub>`_
+for this purpose.
+
+This script is suitable for placement into the ``/etc/grub.d`` directory
+in the NOS.  The ``update-grub(8)`` command, used by many operating
+system providers, uses the helper script when re-generating the
+``grub.cfg`` file.
+
+Continuing the previous example, with the ONIE chainload menu entry in
+place, the GRUB menu for CentOS looks something like this after a
+reboot::
+
+     GNU GRUB  version 2.02~beta2+e4a1fe391
+
+  +-----------------------------------------------+
+  |*CentOS 6.5-x86_64                             | 
+  | ONIE                                          |
+  |                                               |
+  |                                               | 
+  +-----------------------------------------------+
+
+This is an example of what the ONIE chainload GRUB-x86_64-efi menu entry looks
+like::
+
+  # Menu entry to chainload ONIE UEFI
+  menuentry ONIE {
+          set root='(hd0,gpt1)'
+          search --no-floppy --fs-uuid --set=root 9A49-4F6B
+          echo    'Loading ONIE ...'
+          chainloader /EFI/onie/grubx64.efi
+  }
+
+The Demo OS installer goes through installing GRUB-x86_64-efi and
+creating an initial ``grub.cfg`` file that chainloads ONIE.  See
+`:ref:demo_os` for more about the Demo OS.
+
+UEFI ONIE NOS Interface
+=======================
+
+The ONIE NOS interface for UEFI is very similar to the existing
+`:ref:x86_nos_interface` for legacy BIOS system, differing only in the
+implementation details.
+
+To review, the NOS must be able to launch ONIE in following modes:
+
+* ``install``
+
+* ``uninstall``
+
+* ``rescue``
+
+* ``update``
+
+* ``embed``
+
+ONIE Boot Modes
+^^^^^^^^^^^^^^^
+
+From the NOS, rebooting into a particular ONIE boot mode is a two step
+process:
+
+#. Configure the system to boot into ONIE on the next boot
+
+#. Configure the ONIE boot loader to select the request mode
+
+To facilitate a one-time reboot into ONIE, a UEFI system sets the UEFI
+``BootNext`` variable to the ``Boot####`` boot entry corresponding to
+ONIE.  When set, this variable causes the UEFI boot manager to boot
+the requested boot option one time only, returning to the order
+specified by ``BootOrder`` for subsequent boots.
+
+To select the "ONIE mode", the NOS uses a tool provided by ONIE called
+``onie-boot-mode``, just as in the legacy BIOS case. See
+`:ref:cmd_onie_boot_mode` for more about the ``onie-boot-mode``
+command.
+
+Hardware Diagnostics Operating System (Optional)
+================================================
+
+A hardware diagnostics operating system (HDOS) is treated much like a
+regular NOS.  The same concepts of creating partitions and updating
+UEFI boot variables apply to a HDOS.
+
+The primary way HDOS installers differ from regular NOS installers is
+in the creation of the GPT partition.
+
+.. _hdos_disk_partition:
+
+HDOS Disk Partitioning
+^^^^^^^^^^^^^^^^^^^^^^
+
+A HDOS installer on a UEFI firmware machine must implement the
+following:
+
+* name the diagnostic GPT partition ``<SOMETHING>-DIAG``. See the
+  `sgdisk <http://www.rodsbooks.com/gdisk/sgdisk.html>`_ program and
+  the ``--change-name`` option for details. The ``<SOMETHING>`` can be
+  any string that makes sense for the hardware vendor.
+
+* set the GPT ``system partition`` attribute bit (bit 0). See the
+  `sgdisk <http://www.rodsbooks.com/gdisk/sgdisk.html>`_ program and
+  the ``--attributes`` option.
+
+* when creating the file system on the diag partition set the file
+  system label to ``<SOMETHING>-DIAG``, the same string as used for
+  the GPT partition label. See the
+  `mkfs.ext4 <http://linux.die.net/man/8/mkfs.ext4>`_ program and the
+  ``-L`` option as an example.
+
+The ``-DIAG`` suffix for the GPT partition name and the GPT ``system
+partition`` bit announce to ONIE and ONIE compliant NOS installers that
+the partitions are *precious* and must not be modified.
+
+The ONIE ``uninstall`` operation must *not* remove or modify partitions
+that meet the above requirements.
+
+An ONIE compliant NOS must *not* remove or modify partitions that meet
+the above requirements.
+
+GRUB Considerations
+^^^^^^^^^^^^^^^^^^^
+
+This section examines the responsibilities and operations of a ONIE
+compliant HDOS installers.  This is very similar to the NOS installer
+operations discussed previously.
+
+A HDOS installer performs the following operations:
+
+#.  Creates a disk partition and file system as described in
+    `:ref:hdos_disk_partition`.
+
+#.  Installs the HDOS files (kernels, initramfs, diagnostic programs,
+    etc) into the -DIAG partition
+
+#.  Installs a UEFI boot loader program into
+    ``/boot/efi/EFI/<HDOS>/<HDOS loader image>``
+
+#.  Creates a new UEFI ``Boot####`` entry for
+    ``/boot/efi/EFI/<HDOS>/<HDOS loader image>``
+
+#.  Add an ONIE chain load entry to the HDOS's GRUB menu
+
+As an example consider the case where the hardware manufacture
+installs the HDOS immediately after installing ONIE.
+
+The disk now looks like::
+
+  +========================+
+  |                        |
+  |  /dev/sda1 ESP         |  <-- EFI System Partition
+  |                        |
+  +========================+
+  |                        |
+  |  /dev/sda2 ONIE-BOOT   |  <-- ONIE partition.  Installed by ONIE.  Contains
+  |                        |      kernel and initramfs.
+  +========================+
+  |                        |
+  |                        |
+  /  /dev/sda3 HDOS-DIAG   /  <-- HDOS partition.  Contains kernel, initramfs,
+  |                        |      diagnostic programs and GRUB configuration.
+  |                        |
+  +========================+
+
+and the contents of ``/boot/efi`` looks something like::
+
+  /boot/efi                         <-- mount point
+  /boot/efi/EFI                     <-- required UEFI directory
+  /boot/efi/EFI/HDOS                <-- HDOS directory
+  /boot/efi/EFI/HDOS/grubx64.efi    <-- HDOS's GRUB UEFI Application
+  /boot/efi/EFI/onie                <-- ONIE OS directory
+  /boot/efi/EFI/onie/grubx64.efi    <-- ONIE's GRUB UEFI Application
+
+The UEFI BootOrder and BootCurrent variables contain::
+
+  BootCurrent: 0003
+  BootOrder: 0003,0004,0000,0001,0002
+  Boot0000* EFI DVD/CDROM
+  Boot0001* EFI Network
+  Boot0002* EFI Internal Shell
+  Boot0003* ONIE: Open Network Install Environment
+  Boot0004* HDOS
+
+.. note::
+
+  The string 'HDOS', as used above in the ESP and BootOrder variable,
+  is only an example.  Any string is acceptable as long as the HDOS
+  disk partitioning requirements are met.
+
+.. note::
+
+  After installing the HDOS, notice that the system is still
+  configured to boot ONIE next.  The intention here is that the system
+  shipped from the factory is set to boot ONIE in installer mode.
+
+An ONIE compliant HDOS *should* use the provided GRUB helper script,
+`50_onie_grub
+<https://github.com/opencomputeproject/onie/blob/master/installer/grub-arch/grub.d/50_onie_grub>`_,
+to create the appropriate ONIE GRUB chainload entry for the HDOS GRUB
+configuration.  This adds an ``ONIE`` GRUB menu entry to the HDOS GRUB
+menu *and* adds a ``DIAG`` GRUB menu to the ONIE GRUB menu.
+
+Following this the HDOS GRUB menu will look something like::
+
+     GNU GRUB  version 2.02~beta2+e4a1fe391
+
+  +-----------------------------------------------+
+  |*Hardware Vendor Diag                          | 
+  | ONIE                                          |
+  |                                               |
+  |                                               | 
+  +-----------------------------------------------+
+
+and the ONIE GRUB menu will look something like::
+
+      GNU GRUB  version 2.02~beta2+e4a1fe391
+
+  +---------------------------------------------+
+  |*ONIE: Install OS                            | 
+  | ONIE: Rescue                                |
+  | ONIE: Uninstall OS                          |
+  | ONIE: Update ONIE                           |
+  | ONIE: Embed ONIE                            |
+  | Hardware Vendor Diag                        |
+  |                                             |
+  +---------------------------------------------+
+
+.. _x86_uefi_references:
+
+UEFI References
+===============
+
+* `UEFI Home Page <http://www.uefi.org/>`_
+
+* `GUID Partition Table <http://en.wikipedia.org/wiki/GUID_Partition_Table>`_
+
+* `UEFI boot: how does that actually work, then? <https://www.happyassassin.net/2014/01/25/uefi-boot-how-does-that-actually-work-then/>`_
+
+* `Demystifying UEFI, the long-overdue BIOS replacement <http://www.extremetech.com/computing/96985-demystifying-uefi-the-long-overdue-bios-replacement>`_
+
+* `The EFI System Partition and the Default Boot Behavior <http://blog.uncooperative.org/blog/2014/02/06/the-efi-system-partition/>`_
+.. Copyright (C) 2013,2014,2015,2016,2017 Curt Brune <curt@cumulusnetworks.com>
+   Copyright (C) 2015 Carlos Cardenas <carlos@cumulusnetworks.com>
+   Copyright (C) 2013,2014 Pete Bratach <pete@cumulusnetworks.com>
+   SPDX-License-Identifier:     GPL-2.0
+
+.. _image_discovery:
+
+*****************************
+Image Discovery and Execution
+*****************************
+
+The primary responsibility of ONIE is to locate a network operating system 
+(NOS) installer and execute it.
+
+.. _platform_name:
+
+Platform Name and Identification
+================================
+
+For identifying the running platform. ONIE uses the following definitions:
+
+- arch -- The CPU architecture.  The currently supported architectures are:
+
+  - arm
+  - powerpc
+  - x86_64
+
+- machine -- A string of the form ``<VENDOR>_<MODEL>``.
+
+- machine-revision -- A string of the form ``r<NUMBER>``, used to track
+  different hardware revision of a machine
+
+- platform -- A string of the form ``<ARCH>-<MACHINE>-<MACHINE-REVISION>``
+
+- switch-silicon-vendor -- A string of one of the following, used to
+  track ASIC silicon vendor:
+
+==============  ======
+Silicon Vendor  String
+==============  ======
+Broadcom        bcm
+Cavium          cavium
+Centec          centec
+Marvell         mvl
+Mellanox        mlnx
+Nephos          nephos
+Qemu            qemu
+==============  ======
+  
+.. note:: The above definitions place some restrictions on the valid
+          characters allowed for the <ARCH>, <VENDOR> and <MODEL>
+          strings.
+
+The allowable characters in the above strings are:
+
+#. VENDOR - cannot contain ``_`` (underscore) or ``-`` (hyphen) characters
+#. MODEL  - cannot contain ``-`` (hyphen) character.  ``_``
+   (underscore) is OK
+#. ARCH   - cannot contain ``_`` (underscore) or ``-`` (hyphen) characters
+
+At runtime, ONIE provides the ``onie-sysinfo`` command, which can be
+used to dump this information and more.  See the
+:ref:`cmd_onie_sysinfo` section for more about the ``onie-sysinfo``
+command.
+
+The platform name must remain consistent across all ONIE modes as
+described in :ref:`nos_interface`.
+
+.. _installer_discovery:
+
+Installer Discovery Methods
+===========================
+
+ONIE attempts to locate the installer through a number of discovery
+methods.  The first successful method found is used to download and
+run an installer.
+
+.. note:: Even though an installer is successfully found, the
+  installer can fail, in which case ONIE moves on to the next discovery
+  method.
+
+The following methods are tried in this order:
+
+#. Statically configured (passed from boot loader)
+#. Local file systems (USB for example)
+#. Exact URLs from DHCPv4
+#. Inexact URLs based on DHCP responses
+#. IPv6 neighbors
+#. TFTP waterfall
+
+.. note:: The discovery methods are tried repeatedly, forever, until a
+          successful image install occurs.
+
+The general image discovery procedure is illustrated by this
+pseudo-code::
+
+  while (true) {
+    Configure Ethernet management console
+    Attempt discovery method 1
+    Attempt discovery method 2
+    ...
+    Attempt discovery method N
+    Sleep for 20 seconds
+  }
+
+The subsequent sections describe these methods in detail.
+
+.. _default_file_name:
+
+Default File Name Search Order
+------------------------------
+
+In a number of the following methods, ONIE searches for default file
+names in a specific order.  All the methods use the same default file
+names and search order, which are described in this section.
+
+The default installer file names are searched for in the following order:
+
+#. ``onie-installer-<arch>-<vendor>_<machine>-r<machine_revision>``
+#. ``onie-installer-<arch>-<vendor>_<machine>-r<machine_revision>.bin`` *
+#. ``onie-installer-<arch>-<vendor>_<machine>``
+#. ``onie-installer-<arch>-<vendor>_<machine>.bin`` *
+#. ``onie-installer-<vendor>_<machine>``
+#. ``onie-installer-<vendor>_<machine>.bin`` *
+#. ``onie-installer-<cpu_arch>-<switch_silicon_vendor>``
+#. ``onie-installer-<cpu_arch>-<switch_silicon_vendor>.bin`` *
+#. ``onie-installer-<arch>``
+#. ``onie-installer-<arch>.bin`` *
+#. ``onie-installer``
+#. ``onie-installer.bin`` *
+
+.. note::
+
+  ONIE 2017.08 added the ``.bin`` extension to all the default file
+  names.  Previous ONIE versions do not look for file names with the
+  ``.bin`` extension.
+
+For a hypothetical x86_64 machine, the default installer file names
+would be::
+
+  onie-installer-x86_64-VENDOR_MACHINE-r0
+  onie-installer-x86_64-VENDOR_MACHINE-r0.bin
+  onie-installer-x86_64-VENDOR_MACHINE
+  onie-installer-x86_64-VENDOR_MACHINE.bin
+  onie-installer-VENDOR_MACHINE
+  onie-installer-VENDOR_MACHINE.bin
+  onie-installer-x86_64-SWITCH_SILICON_VENDOR
+  onie-installer-x86_64-SWITCH_SILICON_VENDOR.bin
+  onie-installer-x86_64
+  onie-installer-x86_64.bin
+  onie-installer
+  onie-installer.bin
+
+.. note::
+
+  ONIE 2016.05 introduced
+  ``onie-installer-<cpu_arch>-<switch_silicon_vendor>``.  All previous
+  ONIE versions do not include this naming item.
+     
+.. note:: In the case of ONIE *self-update mode*, the file name prefix is
+          ``onie-updater`` instead of ``onie-installer``.
+
+.. note:: For the exact file names used for your specific hardware
+          platform please contact your NOS vendor or your hardware
+          vendor.
+
+Static Configuration Method
+---------------------------
+
+This method is intended for engineering use only; for example, during
+the porting of ONIE to a new platform.  In the boot loader, the user
+can statically configure an installer URL that ONIE will use by
+setting the ``install_url`` kernel command line argument.
+
+Local File System Method
+------------------------
+
+In this method, ONIE searches the partitions of locally attached
+storage devices looking for one of the ONIE default installer file
+names.
+
+See :ref:`default_file_name` for more information on the default file names.
+
+This method is intended for the case where the NOS installer is
+available on a USB memory stick plugged into the front panel.
+
+Two file system types are supported, the popular ``vFAT`` partition type
+(common on commercially availabe USB sticks) and Linux's ``ext2``.
+
+.. note::
+
+  OSX's Disk Utility by default will write out an unsupported partition type.
+  Please use the ``diskutil`` command line tool for formatting::
+
+    # Find USB drive
+     
+    % diskutil list
+    /dev/disk2
+       #:                       TYPE NAME                    SIZE       IDENTIFIER
+       0:     FDisk_partition_scheme                        *8.1 GB     disk2
+       1:               Windows_NTFS ONIE                    8.1 GB     disk2s1
+     
+    # Write out correctly label (wipes all data on drive)
+     
+    % sudo diskutil eraseDisk FAT32 ONIE MBRFormat /dev/disk2
+    Started erase on disk2
+    Unmounting disk
+    Creating the partition map
+    Waiting for the disks to reappear
+    Formatting disk2s1 as MS-DOS (FAT32) with name ONIE
+    512 bytes per physical sector
+    /dev/rdisk2s1: 15697944 sectors in 1962243 FAT32 clusters (4096 bytes/cluster)
+    bps=512 spc=8 res=32 nft=2 mid=0xf8 spt=32 hds=255 hid=2 drv=0x80 bsec=15728638 bspf=15331 rdcl=2 infs=1 bkbs=6
+    Mounting disk
+    Finished erase on disk2
+
+The general algorithm for locating the installer on local storage
+proceeds as follows::
+
+  foreach $partition in /proc/partitions {
+    if able to mount $partition then {
+      if default file name exists {
+        Add partition to found_list
+      }
+    }
+  }
+
+  foreach $partition in found_list {
+    Run installer from $partition
+  }
+
+.. _onie_eth_mgmt_config:
+
+Ethernet Management Port Configuration
+--------------------------------------
+
+In order to perform network based image discovery the Ethernet
+management console must first be configured.  The following
+configuration methods are tried in order:
+
+#. Static configuration -- Set via the ``ip`` kernel command line argument
+#. DHCPv6 -- Planned, but not yet implemented
+#. DHCPv4
+#. Link Local IPv4 address (see `RFC-3927 <https://tools.ietf.org/html/rfc3927>`_)
+
+The static configuration uses the ``ip`` `Linux kernel command line
+argument
+<https://www.kernel.org/doc/Documentation/filesystems/nfs/nfsroot.txt>`_.
+
+.. _onie_dhcp_requests:
+
+DHCP Requests and Responses
+---------------------------
+
+DHCP provides a powerful and flexible mechanism for specifying the
+installer URL exactly.  During the DHCP request, ONIE sets a number of
+options to help the DHCP server determine an appropriate response.
+
+The following options are set during the request:
+
+.. csv-table:: DHCP Request Options
+  :header: "Option", "Name", "ISC option-name", "RFC"
+  :widths: 1, 3, 3, 1
+  :delim: |
+
+  60  | Vendor Class Identifier | vendor-class-identifier | `RFC 2132 <http://www.ietf.org/rfc/rfc2132.txt>`_
+  77  | User Class | user-class | `RFC 2132 <http://www.ietf.org/rfc/rfc2132.txt>`_
+  125 | Vendor-Identifying Vendor-Specific Information | vivso | `RFC 3925 <http://www.ietf.org/rfc/rfc3925.txt>`_
+  55  | Parameter Request List | dhcp-parameter-request-list | `RFC 2132 <http://www.ietf.org/rfc/rfc2132.txt>`_
+
+
+.. _onie_dhcp_vendor_class:
+
+Vendor Class Identifier -- Option 60
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+The vendor class identifier option is the concatenation of two
+strings, separated by the colon ``:`` character:
+
+#.  The static string ``onie_vendor``
+#.  <arch>-<vendor>_<machine>-r<machine_revision>
+
+For example, using the example x86_64 machine, the string would be::
+
+  onie_vendor:x86_64-VENDOR_MACHINE-r0
+
+.. note:: For the exact DHCP Vendor Class Identifier used for your
+          specific hardware platform please contact your NOS vendor or
+          your hardware vendor.
+
+See the :ref:`platform_name` table for more about the platform name.
+
+User Class -- Option 77
+^^^^^^^^^^^^^^^^^^^^^^^
+
+The user class option is set to the static string::
+
+  onie_dhcp_user_class
+
+.. _dhcp_vivso:
+
+Vendor-Identifying Vendor-Specific Information (VIVSO)
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+The VIVSO option allows for custom option namespaces, where the
+namespace is identified by the `32-bit IANA Private Enterprise Number
+<http://www.iana.org/assignments/enterprise-numbers>`_.  ONIE
+currently uses the enterprise number ``42623`` to identify its custom
+namespace.
+
+The option codes within the ONIE namespace have a size of 1 byte. The
+option payload length is also 1 byte.
+
+Within this namespace, the following option codes are defined:
+
+.. _dhcp_vendor_options:
+
+.. csv-table:: VIVSO Options
+  :header: "Option Code", "Name", "Type", "Example"
+  :widths: 1, 2, 1, 2
+  :delim: |
+
+  1 | Installer URL | string | \http://10.0.1.205/nos_installer.bin
+  2 | Updater URL | string | \http://10.0.1.205/onie_update.bin
+  3 | Platform Name | string | VENDOR_MACHINE
+  4 | CPU Architecture | string | x86_64
+  5 | Machine Revision | string | 0
+
+See the :ref:`u_boot_platform_vars` table for more information about the platform
+name.
+
+Parameter Request List -- Option 55
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+The parameter request list option encodes a list of requested options.
+ONIE requests the following options:
+
+.. csv-table:: DHCP Parameter Request List Options
+  :header: "Option", "Name", "ISC option-name", "Option Type", "RFC", "Example"
+  :widths: 1, 2, 2, 1, 1, 2
+  :delim: |
+
+  1 | Subnet Mask | subnet-mask | dotted quad | `2132 <http://www.ietf.org/rfc/rfc2132.txt>`_ | 255.255.255.0
+  3 | Default Gateway | routers | dotted quad | `2132 <http://www.ietf.org/rfc/rfc2132.txt>`_ | 10.0.1.2
+  6 | Domain Server | domain-name-servers | dotted quad | `2132 <http://www.ietf.org/rfc/rfc2132.txt>`_ | 10.0.1.2
+  7 | Log Server | log-servers | dotted quad | `2132 <http://www.ietf.org/rfc/rfc2132.txt>`_ | 10.0.1.2
+  12 | Hostname | host-name |   | `2132 <http://www.ietf.org/rfc/rfc2132.txt>`_ | switch-19
+  15 | Domain Name | domain-name | string | `2132 <http://www.ietf.org/rfc/rfc2132.txt>`_ | cumulusnetworks.com
+  42 | NTP Servers | ntp-servers | dotted quad | `2132 <http://www.ietf.org/rfc/rfc2132.txt>`_ | 10.0.1.2
+  54 | DHCP Server Identifier | dhcp-server-identifier | dotted quad | `2132 <http://www.ietf.org/rfc/rfc2132.txt>`_ | 10.0.1.2
+  66 | TFTP Server Name | tftp-server-name | string | `2132 <http://www.ietf.org/rfc/rfc2132.txt>`_ | behemoth01 (requires DNS)
+  67 | TFTP Bootfile Name | bootfile-name or filename | string | `2132 <http://www.ietf.org/rfc/rfc2132.txt>`_ | tftp/installer.sh
+  72 | HTTP Server IP | www-server | dotted quad | `2132 <http://www.ietf.org/rfc/rfc2132.txt>`_ | 10.0.1.251
+  114 | Default URL | default-url | string | `3679 <http://www.ietf.org/rfc/rfc3679.txt>`_ | \http://server/path/installer
+  150 | TFTP Server IP Address | next-server | dotted quad | `5859 <http://www.ietf.org/rfc/rfc5859.txt>`_ | 10.50.1.200
+
+.. _http_headers:
+
+HTTP Requests and HTTP Headers
+------------------------------
+
+All HTTP requests made by ONIE include a set of standard HTTP headers,
+which an HTTP CGI automation system could utilize.  The headers sent on
+each HTTP request are:
+
+.. csv-table:: HTTP Headers
+  :header: "Header", "Value", "Example"
+  :widths: 1, 1, 1
+  :delim: |
+
+  ONIE-SERIAL-NUMBER: | Serial number | XYZ123004
+  ONIE-ETH-ADDR: | Management MAC address | 08:9e:01:62:d1:93
+  ONIE-VENDOR-ID: | 32-bit IANA Private Enterprise Number in decimal | 12345
+  ONIE-MACHINE: | <vendor>_<machine> | VENDOR_MACHINE
+  ONIE-MACHINE-REV: | <machine_revision> | 0
+  ONIE-ARCH: | CPU architecture | x86_64
+  ONIE-SECURITY-KEY: | Security key | d3b07384d-ac-6238ad5ff00
+  ONIE-OPERATION: | ONIE mode of operation | ``os-install`` or ``onie-update``
+
+
+Exact Installer URLs From DHCPv4
+--------------------------------
+
+The DHCP options discussed previously provide a number of ways to
+express the **exact** URL of the NOS installer.  When interpreting URLs,
+ONIE accepts the following URI schemes:
+
+- \http://server/path/....
+- \ftp://server/path/....
+- \tftp://server/path/....
+
+The following options can be used to form an exact URL.
+
+.. csv-table:: Exact DHCP URLs
+  :header: "Option", "Name", "Comments"
+  :widths: 1, 1, 3
+  :delim: |
+
+  125 | VIVSO | The *installer URL* option (code = 1) specified in the ONIE VIVSO. Options yields an exact URL.  See :ref:`dhcp_vivso` above.
+  114 | Default URL | Intended for HTTP, but other URLs accepted.
+  150 + 67 | TFTP server IP and TFTP bootfile |  Both options required for an exact URL.
+  66 + 67 | TFTP server name and TFTP bootfile |  Both options required for an exact URL.  Requires DNS.
+
+.. _partial_install_urls:
+
+Partial Installer URLs
+----------------------
+
+Configuring a DHCP server for exact URLs may be impractical in certain
+situations.
+
+For example, consider an enterprise scenario where the corporate IT
+department that controls the DHCP server is separate from the
+application development department trying to prototype new Web
+services.  The application department wants to move quickly and
+prototype their new solution as soon as possible.  In this case,
+waiting for the IT department to make DHCP server changes takes too much time.
+
+To allow for flexibility in the administration of the DHCP server,
+ONIE can find an installer using partial DHCP information.  ONIE uses
+a default sequence of URL paths and default installer file names in
+conjunction with partial DHCP information to find an installer.
+
+See :ref:`default_file_name` for more information on the default file
+names and search order.
+
+The following DHCP option responses are used to locate an installer in
+conjunction with the default file names:
+
+.. csv-table:: Partial DHCP URLs
+  :header: "DHCP Options", "Name", "URL"
+  :widths: 1, 1, 3
+  :delim: |
+
+  67  | TFTP Bootfile | Contents of bootfile [#bootfile_url]_
+  72  | HTTP Server IP | \http://$http_server_ip/${onie_default_installer_names}
+  150 | TFTP Server IP | \http://$tftp_server_ip/${onie_default_installer_names}
+  54  | DHCP Server IP | \http://$dhcp_server_ip/${onie_default_installer_names}
+
+Default ONIE image server name ``onie-server``
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+If the default ONIE server name ``onie-server`` is resolvable by DNS
+it is included in the search for the default installer file names for
+both ``http`` and ``tftp`` protocols.  The following URLs are
+attempted::
+
+  http://onie-server/${onie_default_installer_names}
+  tftp://onie-server/${onie_default_installer_names}
+
+TFTP Waterfall
+^^^^^^^^^^^^^^
+
+ONIE includes a classic PXE-like TFTP waterfall.  Given a TFTP
+server address, ONIE attempts to download the installer using a
+sequence of TFTP paths with decreasing levels of specificity.
+
+The TFTP URL name has this format::
+
+  tftp://$tftp_server_ip/$path_prefix/$onie_default_installer_name
+
+The ``$tftp_server_ip`` comes from DHCP option 66.
+
+The ``$path_prefix`` is determined in the following manner:
+
+#. First the ``path_prefix`` is built using the Ethernet management
+   interface's MAC address using lower case hexadecimal with a dash
+   separator. For example, with address ``55:66:AA:BB:CC:DD`` the
+   ``path_prefix`` would be ``55-66-aa-bb-cc-dd``.
+
+#. Next, the ``path_prefix`` is built using the Ethernet management
+   interface's IP address in upper case hexadecimal. For example,
+   ``192.168.1.178 -> C0A801B2``.  If the installer is not found
+   at that location, remove the least significant hex digit and try again.
+
+#. Finally, look for the list of default file names at the root of the TFTP server.
+
+Here is a complete list of the bootfile paths attempted using the
+example MAC address, IP address and the example x86_64 platform::
+
+  55-66-aa-bb-cc-dd/onie-installer-<arch>-<vendor>_<machine>
+  C0A801B2/onie-installer-<arch>-<vendor>_<machine>
+  C0A801B/onie-installer-<arch>-<vendor>_<machine>
+  C0A801/onie-installer-<arch>-<vendor>_<machine>
+  C0A80/onie-installer-<arch>-<vendor>_<machine>
+  C0A8/onie-installer-<arch>-<vendor>_<machine>
+  C0A/onie-installer-<arch>-<vendor>_<machine>
+  C0/onie-installer-<arch>-<vendor>_<machine>
+  C/onie-installer-<arch>-<vendor>_<machine>
+  onie-installer-<arch>-<vendor>_<machine>-<machine_revision>
+  onie-installer-<arch>-<vendor>_<machine>
+  onie-installer-<vendor>_<machine>
+  onie-installer-<arch>
+  onie-installer
+
+See :ref:`default_file_name` for more information on the default file
+names and search order.
+
+.. _discover_neighbors:
+
+HTTP IPv4 and IPv6 Neighbors
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+ONIE queries its IPv4 and IPv6 link-local neighbors via HTTP for an
+installer.  The general algorithm follows:
+
+#. ``ping`` the IPv4 broadcast address, ``255.255.255.255``.
+#. ``ping6`` the "all nodes" link local IPv6 multicast address, ``ff02::1``.
+#. For each responding neighbor, try to download the default file names
+   from the root of the HTTP server.
+
+Here is an example of the URLs used by this method::
+
+  http://203.0.113.14/onie-installer-x86_64-VENDOR_MACHINE-r0
+  http://203.0.113.14/onie-installer-x86_64-VENDOR_MACHINE
+  http://203.0.113.14/onie-installer-VENDOR_MACHINE
+  http://203.0.113.14/onie-installer-x86_64
+  http://203.0.113.14/onie-installer
+  http://203.0.113.75/onie-installer-x86_64-VENDOR_MACHINE-r0
+  http://203.0.113.75/onie-installer-x86_64-VENDOR_MACHINE
+  http://203.0.113.75/onie-installer-VENDOR_MACHINE
+  http://203.0.113.75/onie-installer-x86_64
+  http://203.0.113.75/onie-installer
+  http://203.0.113.108/onie-installer-x86_64-VENDOR_MACHINE-r0
+  http://203.0.113.108/onie-installer-x86_64-VENDOR_MACHINE
+  http://203.0.113.108/onie-installer-VENDOR_MACHINE
+  http://203.0.113.108/onie-installer-x86_64
+  http://203.0.113.108/onie-installer
+  http://fe80::4638:39ff:fe00:139e%eth0/onie-installer-x86_64-VENDOR_MACHINE-r0
+  http://fe80::4638:39ff:fe00:139e%eth0/onie-installer-x86_64-VENDOR_MACHINE
+  http://fe80::4638:39ff:fe00:139e%eth0/onie-installer-VENDOR_MACHINE
+  http://fe80::4638:39ff:fe00:139e%eth0/onie-installer-x86_64
+  http://fe80::4638:39ff:fe00:139e%eth0/onie-installer
+  http://fe80::4638:39ff:fe00:2659%eth0/onie-installer-x86_64-VENDOR_MACHINE-r0
+  http://fe80::4638:39ff:fe00:2659%eth0/onie-installer-x86_64-VENDOR_MACHINE
+  http://fe80::4638:39ff:fe00:2659%eth0/onie-installer-VENDOR_MACHINE
+  http://fe80::4638:39ff:fe00:2659%eth0/onie-installer-x86_64
+  http://fe80::4638:39ff:fe00:2659%eth0/onie-installer
+  http://fe80::230:48ff:fe9f:1547%eth0/onie-installer-x86_64-VENDOR_MACHINE-r0
+  http://fe80::230:48ff:fe9f:1547%eth0/onie-installer-x86_64-VENDOR_MACHINE
+  http://fe80::230:48ff:fe9f:1547%eth0/onie-installer-VENDOR_MACHINE
+  http://fe80::230:48ff:fe9f:1547%eth0/onie-installer-x86_64
+  http://fe80::230:48ff:fe9f:1547%eth0/onie-installer
+
+This makes it very simple to walk up to a switch and directly connect
+a laptop to the Ethernet management port and install from a local HTTP server.
+
+See :ref:`default_file_name` for more information on the default file
+names and search order.
+
+Execution Environment
+=====================
+
+After ONIE locates and downloads an installer, the next step is to run
+the installer.
+
+Prior to execution, ONIE prepares an execution environment:
+
+- ``chmod +x`` on the downloaded installer.
+- Export a number of environment variables, usable by the installer.
+- Run the installer.
+
+ONIE exports the following environment variables:
+
+.. csv-table:: Installer Core Environment Variables
+  :header: "Variable Name", "Meaning"
+  :widths: 1, 1
+  :delim: |
+
+  onie_exec_url | Currently executing URL
+  onie_platform | CPU architecture, vendor and machine name
+  onie_vendor_id | 32-bit IANA Private Enterprise Number in decimal
+  onie_serial_num | Device serial number
+  onie_eth_addr | MAC address for Ethernet management port
+
+In addition, any and all DHCP response options are exported, in the
+style of BusyBox's ``udhcpc``.  A sample of those variables follows:
+
+.. csv-table:: Installer DHCP Environment Variables
+  :header: "Variable Name", "Meaning"
+  :widths: 1, 1
+  :delim: |
+
+  onie_disco_dns | DNS Server
+  onie_disco_domain | Domain name from DNS
+  onie_disco_hostname | Switch hostname
+  onie_disco_interface | Ethernet management interface, like eth0
+  onie_disco_ip | Ethernet management IP address
+  onie_disco_router | Gateway
+  onie_disco_serverid | DHCP server IP
+  onie_disco_siaddr | TFTP server IP
+  onie_disco_subnet | IP netmask
+  onie_disco_vivso | VIVSO option data
+
+See :ref:`nos_interface` for more about the NOS installer.
+
+.. rubric:: Footnotes
+
+
+.. [#bootfile_url] Try to intrepret the bootfile as a URL.  This is a
+                   small abuse of the TFTP bootfile option, which has
+                   a precedent in other loading schemes such as `iPXE
+                   <http://ipxe.org/howto/dhcpd>`_.
+.. Copyright (C) 2014,2018 Curt Brune <curt@cumulusnetworks.com>
+   SPDX-License-Identifier:     GPL-2.0
+
+**********************
+Command Line Reference
+**********************
+
+This guide documents the ONIE command line interface.
+
+Except where noted all commands are available on all CPU
+architectures.
+
+.. _cli_onie_discovery_start:
+
+``onie-start``
+========================
+
+SYNOPSIS
+--------
+``onie-start``
+
+DESCRIPTION
+-----------
+
+If the ONIE installer discovery process is not currently running this
+command will enable the discovery process.
+
+See :ref:`installer_discovery` for more about the installer discovery
+process.
+
+SEE ALSO
+--------
+
+See :ref:`cli_onie_discovery_stop`.
+
+.. _cli_onie_discovery_stop:
+
+``onie-stop``
+========================
+
+SYNOPSIS
+--------
+``onie-stop``
+
+DESCRIPTION
+-----------
+
+If the ONIE installer discovery process is currently running this
+command will disable the discovery process.
+
+See :ref:`installer_discovery` for more about the installer discovery
+process.
+
+SEE ALSO
+--------
+
+See :ref:`cli_onie_discovery_start`.
+
+.. _cli_onie_nos_install:
+
+``onie-nos-install``
+========================
+
+SYNOPSIS
+--------
+``onie-nos-install <image URL>``
+
+DESCRIPTION
+-----------
+
+Download and execute an ONIE compatible network OS installer.
+Supported URL types:
+
+- http
+- ftp
+- tftp
+- local file
+
+If the ONIE installer discovery process is currently running this
+command will also disable the discovery process.
+
+See :ref:`installer_discovery` for more about the installer discovery
+process.
+
+EXAMPLES
+--------
+
+Here are samples of the accepted URL types::
+
+  ONIE# onie-nos-install http://local-http-server/NOS-installer
+
+  ONIE# onie-nos-install ftp://local-ftp-server/NOS-installer
+
+  ONIE# onie-nos-install tftp://local-tftp-server/NOS-installer
+
+  ONIE# onie-nos-install /path/to/local/file/NOS-installer
+
+
+SEE ALSO
+--------
+
+See :ref:`cli_onie_self_update`.
+
+.. _cli_onie_self_update:
+
+``onie-self-update``
+========================
+
+SYNOPSIS
+--------
+``onie-self-update [-evh] <URL>``
+
+DESCRIPTION
+-----------
+
+Download and execute an ONIE self-update installer.  An ONIE
+self-update image will upgrade the ONIE software.  Supported URL
+types:
+
+- http
+- ftp
+- tftp
+- local file
+
+If the ONIE installer discovery process is currently running this
+command will also disable the discovery process.
+
+COMMAND LINE OPTIONS
+--------------------
+
+.. csv-table::
+  :header: "Option", "Description"
+  :widths: 1, 3
+  :delim: |
+
+  -h | Help.  Print a help message.
+  -v | Be verbose.  Print what is happening.
+  -e | x86 CPU architecture only. Embed ONIE in the hard disk. *Warning* -- This operation is destructive to the data on the hard disk.  This operation will reformat the hard disk and install ONIE.
+
+On x86 systems use the ``-e`` flag to "embed" ONIE in the hard disk,
+which will remove any existing GRUB configuration and OS.  If you only
+want to update the ONIE kernel and initramfs, without disturbing the
+installed NOS, do not use the ``-e`` option.
+
+EXAMPLES
+--------
+
+Here are samples of the accepted URL types::
+
+  ONIE# onie-self-update http://local-http-server/onie-updater
+
+  ONIE# onie-self-update -e http://local-http-server/onie-updater
+
+  ONIE# onie-self-update ftp://local-ftp-server/onie-updater
+
+  ONIE# onie-self-update tftp://local-tftp-server/onie-updater
+
+  ONIE# onie-self-update -e /path/to/local/file/onie-updater
+
+
+SEE ALSO
+--------
+
+See :ref:`cli_onie_nos_install`.
+
+.. _cli_onie_support:
+
+``onie-support``
+================
+
+SYNOPSIS
+--------
+``onie-support <output_directory>``
+
+DESCRIPTION
+-----------
+
+Create a tarball of *interesting* system information.  This could be
+used by an installer to gather system info, saving it to document the
+install.
+
+EXAMPLES
+--------
+
+Here are examples of how to use this command::
+
+  ONIE# mkdir /tmp/test
+  ONIE# onie-support /tmp/test
+  Success: Support tarball created: /tmp/test/onie-support.tar.bz2
+  ONIE# tar tf /tmp/test/onie-support.tar.bz2
+
+Examine the contents of the support tarball::
+
+  ONIE:/ # tar tf /tmp/test/onie-support.tar.bz2 
+  onie-support/
+  onie-support/runtime-process.txt
+  onie-support/runtime-set-env.txt
+  onie-support/runtime-export-env.txt
+  onie-support/kernel_cmdline.txt
+  onie-support/log/
+  onie-support/log/messages
+  onie-support/log/onie.log
+
+Use scp to copy the tarball to a remote host::
+
+  ONIE:/ # scp /tmp/test/onie-support.tar.bz2 tester@monster-04:/tmp
+   
+  tester@monster-04's password: 
+  onie-support.tar.bz2                          100% 1353     1.3KB/s   00:00    
+
+.. _cli_onie_sysinfo:
+
+``onie-sysinfo``
+================
+
+SYNOPSIS
+--------
+``onie-sysinfo [-hsbSevimrpcfdatP]``
+
+DESCRIPTION
+-----------
+
+Display ONIE system information, including CPU architecture, ONIE
+machine name, machine serial number, ONIE software version, eth0 MAC
+address, etc.
+
+COMMAND LINE OPTIONS
+--------------------
+
+.. csv-table::
+  :header: "Option", "Description"
+  :widths: 1, 3
+  :delim: |
+
+  -a | Dump all information
+  -h | Help.  Print a help message.
+  -s | Serial Number
+  -P | Part Number
+  -e | Management Ethernet MAC address
+  -l | Boot loader type
+  -v | ONIE version string
+  -i | ONIE vendor ID.  Print the ONIE vendor's IANA enterprise number.
+  -b | ONIE build machine string
+  -m | ONIE machine string
+  -r | ONIE machine revision string
+  -p | ONIE platform string.  This is the default.
+  -c | ONIE CPU architecture
+  -f | ONIE configuration version
+  -d | ONIE build date
+  -t | ONIE partition type
+  -S | ONIE switch silicon vendor
+
+EXAMPLES
+--------
+
+Display the ONIE build date::
+
+  ONIE:/ # onie-sysinfo -d
+  2014-10-08T13:50-0700
+
+Display the serial number::
+
+  ONIE:/ # onie-sysinfo -s
+  fake-serial-0123456789
+
+Display all information::
+
+  ONIE:/ # onie-sysinfo -a
+  fake-serial-0123456789 00:04:9F:02:80:A4 2014.08-dirty 33118 fsl_p2020rdbpca 0 powerpc-fsl_p2020rdbpca-r0 powerpc 0 unknown 2014-10-08T13:50-0700
+
+.. _cli_onie_nos_mode:
+
+``onie-nos-mode``
+=================
+
+SYNOPSIS
+--------
+``onie-nos-mode [-s] [-c] [-g] [-v] [-h]``
+
+DESCRIPTION
+-----------
+
+Get, set or clear the ONIE NOS mode.  When set, NOS mode indicates
+that a NOS is installed.  When clear, NOS mode indicates that no NOS
+is installed.
+
+The intent is that a NOS installer sets the NOS mode at the conclusion
+of a successful NOS install.  This allows ONIE to be more "user
+friendly" on subsequent boots.
+
+When ONIE NOS mode is set, entering install mode is no longer
+sticky. I.e. entering install mode is no longer a one-way trap door.
+This helps prevent users from accidentally removing their installed
+NOS.
+
+Furthermore, for GRUB architectures, the default GRUB menu item now
+defaults to "rescue" mode, instead of "install" mode.  With a NOS
+installed, users expect to enter ONIE, poke around and then reboot
+back into their installed NOS.
+
+The idea here is make the default GRUB menu item and the "install"
+mode more forgiving when a NOS is installed.
+
+COMMAND LINE OPTIONS
+--------------------
+
+.. csv-table::
+  :header: "Option", "Description"
+  :widths: 1, 3
+  :delim: |
+
+  -h | Help.  Print a help message.
+  -v | Be verbose.  Print what is happening.
+  -c | Clear the NOS mode.
+  -s | Set the NOS mode.
+  -g | Get the current NOS mode.  This is the default.
+
+SEE ALSO
+--------
+
+See :ref:`cli_onie_nos_install`.
+
+Deprecated Commands
+===================
+
+The command names listed here are deprecated.  They still exist, but
+are simply symbolic links to the corresponding command listed above.
+
+.. csv-table:: Deprecated CLI Command Names
+  :header: "Old Command Name", "New Command Name"
+  :widths: 1, 3
+  :delim: |
+
+  install_url | :ref:`cli_onie_nos_install`
+  update_url | :ref:`cli_onie_self_update`
+  support | :ref:`cli_onie_support`
+  onie-discovery-start | :ref:`cli_onie_discovery_start`
+  onie-discovery-stop | :ref:`cli_onie_discovery_stop`
+
+x86 Architecture Specific Commands
+==================================
+
+The commands listed here only apply to x86 CPU machines.
+
+.. _cli_onie_boot_mode:
+
+``onie-boot-mode``
+------------------
+
+SYNOPSIS
+````````
+``onie-boot-mode [-hvql] [-o install|rescue|uninstall|update|embed|none]``
+
+DESCRIPTION
+```````````
+
+Get or set the default GRUB boot entry.  The default is to show the
+current default entry.
+
+COMMAND LINE OPTIONS
+````````````````````
+
+.. csv-table::
+  :header: "Option", "Description"
+  :widths: 1, 3
+  :delim: |
+
+  -h | Help.  Print a help message.
+  -v | Be verbose.  Print what is happening.
+  -q | Be quiet.  No printing, except for errors.
+  -l | List the current default entry.  This is the default.
+  -o | Set the default GRUB boot entry to a particular "ONIE mode".
+
+For the ``-o`` option the available ONIE mode settings are:
+
+- install   -- ONIE OS installer mode
+- rescue    -- ONIE rescue mode
+- uninstall -- ONIE OS uninstall mode
+- update    -- ONIE self update mode
+- embed	    -- ONIE self update mode and embed ONIE
+- none	    -- Use system default boot mode
+
+.. _cli_onie_fwpkg:
+
+``onie-fwpkg``
+--------------
+
+Availability
+````````````
+
+This command is available in the 2015.08 release and beyond for x86_64
+systems.  This command is not supported on ARM or PowerPC.
+
+SYNOPSIS
+````````
+
+  onie-fwpkg [-hvqf] add <package file_name> | remove <package_name> |
+                     purge | show-pending [name] | show-results [name] |
+                     show [name] | show-log
+
+DESCRIPTION
+```````````
+
+Command line tool for managing ONIE firmware update packages.  The
+default is to show any currently pending firmware update packages.
+
+COMMAND LINE OPTIONS
+````````````````````
+
+.. csv-table::
+  :header: "Option", "Description"
+  :widths: 1, 3
+  :delim: |
+
+  -h | Help. Print a help message.
+  -v | Be verbose. Print what is happening.
+  -q | Be quiet. No printing, except for errors.
+  -f | Force the operation.  Automatically answer 'yes' to any confirmation questions.
+
+Tool Commands
+`````````````
+
+This tool accepts one of the following commands. If no command is
+specified the default command is ``show-pending``.
+
+``add <file name>``
+^^^^^^^^^^^^^^^^^^^
+
+The ``add`` command takes a required file name argument.  The file
+name must specify a valid ONIE firmware update package.
+
+The command stages the firmware update package for processing during
+the next ONIE-update sequence.
+
+It is an error to attempt to add an already existing firmware update
+package.
+
+``remove <package name>``
+^^^^^^^^^^^^^^^^^^^^^^^^^
+
+The ``remove`` command takes a required ONIE firmware update package
+name argument.  The package name refers to a previously staged
+firmware update package.
+
+The command unstages the firmware update package and any associated
+state files.  This includes any previous install failure attempts and
+results.
+
+For a list of pending firmware updates use the 'show-pending' command
+described below.
+
+``purge``
+^^^^^^^^^
+
+The ``purge`` command removes *all* pending firmware update packages and
+associated state.  Think of this as ``rm *`` for all firmware update
+packages and associated state.
+
+``show-pending [name]``
+^^^^^^^^^^^^^^^^^^^^^^^
+
+The ``show-pending`` command takes an optional firmware update
+``[name]``.
+
+If the name is not specified the command lists all pending firmware
+update packages and any associated install attempt state.
+
+Install attempt state includes any previous install failure attempts.
+
+If ``[name]`` is specified the ``show-pending`` command dumps all
+available information about the firmware update package.
+
+``show-results [name]``
+^^^^^^^^^^^^^^^^^^^^^^^
+
+The ``show-results`` command takes an optional firmware update
+``[name]``.
+
+If firmware update ``[name]`` is not specified the command lists all
+available result files.
+
+If firmware update ``[name]`` is specified the command output all
+available result information for the firmware update.
+
+``show [name]``
+^^^^^^^^^^^^^^^
+
+.. note:: This is the default command.
+
+The ``show`` command takes an optional firmware update ``[name]``.
+
+This command combines the output of the ``show-pending`` and
+``show-results`` command.
+
+``show-log``
+^^^^^^^^^^^^
+
+The ``show-log`` command dumps the entire contents of the ONIE firmware
+update log to stdout.

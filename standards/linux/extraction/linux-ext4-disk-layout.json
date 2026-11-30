@@ -1,0 +1,71 @@
+{
+  "schema-version": 1,
+  "stem": "linux-ext4-disk-layout",
+  "register": "prose",
+  "source-path": "standards/linux/full/linux-ext4-disk-layout.txt",
+  "source-sha": "610dab9d33cb65cb",
+  "signed-off": "2026-11-29",
+  "reviewer": "claude",
+  "sections": [
+    {
+      "id": "front",
+      "sites": 5,
+      "disposition": "walked",
+      "reason": "The capture is five reStructuredText files of the kernel's ext4 documentation, whose headings are underlines, so the whole text is one section. The documents describe the format and hold no RFC 2119 keyword; the five lowercase must sites are format invariants, four mapped (Super-2, Super-4, Super-5 and Super-17) and one excluded as binding e2fsck. The layout rows a reader or a formatter of the format must match are written as tables and indicative prose that raise no site, so each is declared unsourced here: the byte order (overview.rst), the superblock's start (blockgroup.rst, Layout), the checksum algorithm and the superblock checksum's coverage (checksums.rst), and the superblock's size, fields and feature bits (super.rst).",
+      "unsourced-ids": [
+        "LINUX-EXT4-DISK-LAYOUT-High-1",
+        "LINUX-EXT4-DISK-LAYOUT-Layout-1",
+        "LINUX-EXT4-DISK-LAYOUT-Checksums-1",
+        "LINUX-EXT4-DISK-LAYOUT-Checksums-2",
+        "LINUX-EXT4-DISK-LAYOUT-Super-1",
+        "LINUX-EXT4-DISK-LAYOUT-Super-3",
+        "LINUX-EXT4-DISK-LAYOUT-Super-6",
+        "LINUX-EXT4-DISK-LAYOUT-Super-7",
+        "LINUX-EXT4-DISK-LAYOUT-Super-8",
+        "LINUX-EXT4-DISK-LAYOUT-Super-9",
+        "LINUX-EXT4-DISK-LAYOUT-Super-10",
+        "LINUX-EXT4-DISK-LAYOUT-Super-11",
+        "LINUX-EXT4-DISK-LAYOUT-Super-12",
+        "LINUX-EXT4-DISK-LAYOUT-Super-13",
+        "LINUX-EXT4-DISK-LAYOUT-Super-14",
+        "LINUX-EXT4-DISK-LAYOUT-Super-15",
+        "LINUX-EXT4-DISK-LAYOUT-Super-16",
+        "LINUX-EXT4-DISK-LAYOUT-Super-18",
+        "LINUX-EXT4-DISK-LAYOUT-Super-19"
+      ]
+    }
+  ],
+  "sites": [
+    {
+      "id": "front:1",
+      "quote": "This must be at least 1 for 1k-block filesystems and is typically 0 for all other block sizes. * - 0x18 - __le32 - s_log_block_size - Block size is 2 ^ (10 + s_log_block_size). * - 0x1C - __le32 - s_log_cluster_size - Cluster size is 2 ^ (10 + s_log_cluster_size) blocks if bigalloc is enabled.",
+      "disposition": "mapped",
+      "mapped-to": "LINUX-EXT4-DISK-LAYOUT-Super-2"
+    },
+    {
+      "id": "front:2",
+      "quote": "Otherwise s_log_cluster_size must equal s_log_block_size. * - 0x20 - __le32 - s_blocks_per_group - Blocks per group. * - 0x24 - __le32 - s_clusters_per_group - Clusters per group, if bigalloc is enabled.",
+      "disposition": "mapped",
+      "mapped-to": "LINUX-EXT4-DISK-LAYOUT-Super-4"
+    },
+    {
+      "id": "front:3",
+      "quote": "Otherwise s_clusters_per_group must equal s_blocks_per_group. * - 0x28 - __le32 - s_inodes_per_group - Inodes per group. * - 0x2C - __le32 - s_mtime - Mount time, in seconds since the epoch. * - 0x30 - __le32 - s_wtime - Write time, in seconds since the epoch. * - 0x34 - __le16 - s_mnt_count - Number of mounts since the last fsck. * - 0x36 - __le16 - s_max_mnt_count - Number of mounts beyond which a fsck is needed. * - 0x38 - __le16 - s_magic - Magic signature, 0xEF53 * - 0x3A - __le16 - s_state - File system state.",
+      "disposition": "mapped",
+      "mapped-to": "LINUX-EXT4-DISK-LAYOUT-Super-5"
+    },
+    {
+      "id": "front:4",
+      "quote": "e2fsck's requirements are more strict; if it doesn't know about a feature in either the compatible or incompatible feature set, it must abort and not try to meddle with things it doesn't understand... * - 0x54 - __le32 - s_first_ino - First non-reserved inode. * - 0x58 - __le16 - s_inode_size - Size of inode structure, in bytes. * - 0x5A - __le16 - s_block_group_nr - Block group # of this superblock. * - 0x5C - __le32 - s_feature_compat - Compatible feature set flags.",
+      "disposition": "excluded",
+      "excluded-kind": "binds-another-role",
+      "reason": "The sentence names its own subject, \"e2fsck's requirements are more strict\": it binds a filesystem checker, which must abort on a feature it does not know. The role is e2fsck of e2fsprogs. Ze holds no filesystem checker: internal/core/ext4fs reads the superblock and grows a mounted filesystem through the kernel, and checks nothing."
+    },
+    {
+      "id": "front:5",
+      "quote": "(RO_COMPAT_METADATA_CSUM; implies RO_COMPAT_GDT_CSUM, though GDT_CSUM must not be set) * - 0x800 - Filesystem supports replicas.",
+      "disposition": "mapped",
+      "mapped-to": "LINUX-EXT4-DISK-LAYOUT-Super-17"
+    }
+  ]
+}

@@ -1,0 +1,244 @@
+{
+  "schema-version": 1,
+  "stem": "onie-nos-interface",
+  "register": "prose",
+  "source-path": "standards/onie/full/onie-nos-interface.txt",
+  "source-sha": "de01b798f8b3bd57",
+  "signed-off": "2026-11-29",
+  "reviewer": "claude",
+  "sections": [
+    {
+      "id": "front",
+      "sites": 32,
+      "disposition": "walked",
+      "reason": "The six ONIE pages carry no numbered sections, so the whole text is one section. 32 sites: 9 mapped (x-1, x-2 three times, x-3, x-4, x-5, x-7, x-15), 2 excluded as duplicates of a mapped row, 15 excluded as binding another role (ONIE's image, its uninstall, its discovery, an ONIE implementation, a diagnostics installer, a hardware vendor building ONIE, an operator's DHCP server, the operator of onie-fwpkg) and 6 excluded as no requirement (the word required used as an adjective in ONIE's own install steps and in three directory diagrams, and two sentences giving the syntax of onie-fwpkg). Six ids are declared unsourced, each a statement of the interface with no keyword, so the modal scan raises no site for it. x-6 is the second sentence of the UEFI note that states the guidelines of site front:15, 'Following that the NOS creates a new UEFI ``Boot####`` entry for the NOS.'. x-10 rests on discovery.rst's 'Prior to execution, ONIE prepares an execution environment:' and its three steps, the chmod, the export and the run, which are what a NOS installer is started under. x-11 rests on the first row of the Installer Core Environment Variables table, 'onie_exec_url | Currently executing URL'. x-12 rests on nos_interface.rst's 'It takes one argument, a URL to a NOS installer.', the one statement of the installer's invocation. x-13 rests on x86_nos_interface.rst's 'On x86 the NOS and ONIE communicate using GRUB environment variables stored in the ``ONIE-BOOT`` partition.', the channel by which a NOS selects ONIE's mode. x-14 rests on the same page's statement that onie-boot-mode sets the ``onie_mode`` variable, which names the variable that channel carries. x-8 and x-9 are not gated.",
+      "unsourced-ids": [
+        "ONIE-NOS-INTERFACE-x-6",
+        "ONIE-NOS-INTERFACE-x-10",
+        "ONIE-NOS-INTERFACE-x-11",
+        "ONIE-NOS-INTERFACE-x-12",
+        "ONIE-NOS-INTERFACE-x-13",
+        "ONIE-NOS-INTERFACE-x-14"
+      ]
+    }
+  ],
+  "sites": [
+    {
+      "id": "front:1",
+      "quote": "First, the installer **must** update the boot environment so that the NOS boots at the next reboot.",
+      "disposition": "mapped",
+      "mapped-to": "ONIE-NOS-INTERFACE-x-1"
+    },
+    {
+      "id": "front:2",
+      "quote": "A diagnostic image installer on a GPT based machine must implement the following:",
+      "disposition": "excluded",
+      "excluded-kind": "binds-another-role",
+      "reason": "Binds a hardware vendor's diagnostic image installer, which the page says names, flags and labels its own -DIAG partition. Ze installs a NOS, never a diagnostics image, so no Ze code fills that role; what binds Ze is the NOS rule of x-2."
+    },
+    {
+      "id": "front:3",
+      "quote": "The ONIE ``uninstall`` operation must *not* remove or modify partitions that meet the above requirements.",
+      "disposition": "excluded",
+      "excluded-kind": "binds-another-role",
+      "reason": "Binds ONIE's uninstall operation, which ONIE's own code performs while ONIE runs. Ze is the NOS and runs nothing during an ONIE uninstall; the NOS rule is x-2."
+    },
+    {
+      "id": "front:4",
+      "quote": "An ONIE compliant NOS must *not* remove or modify partitions that meet the above requirements.",
+      "disposition": "mapped",
+      "mapped-to": "ONIE-NOS-INTERFACE-x-2"
+    },
+    {
+      "id": "front:5",
+      "quote": "The ONIE ``uninstall`` operation must *not* remove or modify partitions that meet the above requirements.",
+      "disposition": "excluded",
+      "excluded-kind": "binds-another-role",
+      "reason": "The MSDOS form of front:3: binds ONIE's uninstall operation, which ONIE's own code performs while ONIE runs. Ze is the NOS; the NOS rule is x-2."
+    },
+    {
+      "id": "front:6",
+      "quote": "An ONIE compliant NOS must *not* remove or modify partitions that meet the above requirements.",
+      "disposition": "mapped",
+      "mapped-to": "ONIE-NOS-INTERFACE-x-2"
+    },
+    {
+      "id": "front:7",
+      "quote": "The ``grub.cfg`` for the diag partition must contain all the GRUB menu entries the diag OS needs, plus one entry to chainload ONIE.",
+      "disposition": "excluded",
+      "excluded-kind": "binds-another-role",
+      "reason": "Binds the grub.cfg a hardware vendor's diagnostic image installer writes into its diag partition. Ze installs a NOS, never a diagnostics image, so no Ze code fills that role."
+    },
+    {
+      "id": "front:8",
+      "quote": "For legacy BIOS systems, the philosophy is that the NOS **owns** the boot loader and the NOS **must** install its own GRUB (or some other boot loader) itself.",
+      "disposition": "mapped",
+      "mapped-to": "ONIE-NOS-INTERFACE-x-3"
+    },
+    {
+      "id": "front:9",
+      "quote": "This section describes the layout and lays down the guidelines by which ONIE and the NOS must abide.",
+      "disposition": "mapped",
+      "mapped-to": "ONIE-NOS-INTERFACE-x-4"
+    },
+    {
+      "id": "front:10",
+      "quote": "Continuing the example above, let's examine what a NOS installer must do.",
+      "disposition": "excluded",
+      "excluded-kind": "duplicate-of",
+      "reason": "Introduces the example of a NOS installer that 'is going to create partitions and install its own version of GRUB', the obligation x-3 already states.",
+      "mapped-to": "ONIE-NOS-INTERFACE-x-3"
+    },
+    {
+      "id": "front:11",
+      "quote": "In order for ONIE, which is Linux based, to inter-operate with these global variables a number of additional software configurations and programs are required.",
+      "disposition": "excluded",
+      "excluded-kind": "binds-another-role",
+      "reason": "Binds the software the ONIE image carries so that ONIE can use the UEFI global variables. Ze runs no code inside the ONIE image and builds none of it."
+    },
+    {
+      "id": "front:12",
+      "quote": "The Linux kernel configuration must enable the following configuration options:",
+      "disposition": "excluded",
+      "excluded-kind": "binds-another-role",
+      "reason": "Binds the configuration of the kernel of the ONIE image (CONFIG_EFI, CONFIG_EFIVAR_FS), which the hardware vendor's ONIE build sets. Ze builds no ONIE kernel."
+    },
+    {
+      "id": "front:13",
+      "quote": "The efibootmgr utility depends on the `efivar library <https://github.com/rhinstaller/efivar>`_, which must also be present in the ONIE runtime.",
+      "disposition": "excluded",
+      "excluded-kind": "binds-another-role",
+      "reason": "Binds the ONIE runtime, which must carry the efivar library. Ze builds no part of the ONIE image."
+    },
+    {
+      "id": "front:14",
+      "quote": "The following tools are required to be present:",
+      "disposition": "excluded",
+      "excluded-kind": "binds-another-role",
+      "reason": "Binds the ONIE image, which must carry mkfs.vfat and fsck.vfat. Ze builds no part of the ONIE image."
+    },
+    {
+      "id": "front:15",
+      "quote": "This section describes the layout and the guidelines by which ONIE and the NOS must abide.",
+      "disposition": "mapped",
+      "mapped-to": "ONIE-NOS-INTERFACE-x-5"
+    },
+    {
+      "id": "front:16",
+      "quote": "Creates the required ``EFI`` directory on the ESP, i.e. ``/boot/efi/EFI``.",
+      "disposition": "excluded",
+      "excluded-kind": "not-a-requirement",
+      "reason": "The word required is an adjective naming the EFI directory the UEFI specification asks for, in the list of steps ONIE's own installer performs; it states no obligation."
+    },
+    {
+      "id": "front:17",
+      "quote": "/boot/efi <-- mount point /boot/efi/EFI <-- required UEFI directory /boot/efi/EFI/onie <-- ONIE OS directory /boot/efi/EFI/onie/grubx64.efi <-- ONIE's GRUB UEFI boot Application",
+      "disposition": "excluded",
+      "excluded-kind": "not-a-requirement",
+      "reason": "A label in a directory diagram of the ESP after ONIE's install, 'required UEFI directory'; it states no obligation."
+    },
+    {
+      "id": "front:18",
+      "quote": "The following are required to boot ONIE with UEFI Secure Boot enabled:",
+      "disposition": "excluded",
+      "excluded-kind": "binds-another-role",
+      "reason": "Lists what the hardware vendor who builds a Secure Boot ONIE image must hold: a key pair, a certificate and a Microsoft-signed shim. Ze builds no ONIE image."
+    },
+    {
+      "id": "front:19",
+      "quote": "/boot/efi <-- mount point /boot/efi/EFI <-- required UEFI directory /boot/efi/EFI/fedora <-- Fedora OS directory /boot/efi/EFI/fedora/grubx64.efi <-- Fedora's GRUB UEFI Application /boot/efi/EFI/onie <-- ONIE OS directory /boot/efi/EFI/onie/grubx64.efi <-- ONIE's GRUB UEFI Application",
+      "disposition": "excluded",
+      "excluded-kind": "not-a-requirement",
+      "reason": "A label in a directory diagram of the ESP after a NOS install, 'required UEFI directory'; it states no obligation."
+    },
+    {
+      "id": "front:20",
+      "quote": "An ONIE implementation *must* provide a GRUB helper script that creates an appropriate ONIE GRUB chainload entry for the NOS GRUB configuration.",
+      "disposition": "excluded",
+      "excluded-kind": "binds-another-role",
+      "reason": "Binds an ONIE implementation, which must provide the 50_onie_grub helper script. Ze is a NOS and implements no part of ONIE; the NOS side, a chainload entry for ONIE, is x-9."
+    },
+    {
+      "id": "front:21",
+      "quote": "To review, the NOS must be able to launch ONIE in following modes:",
+      "disposition": "mapped",
+      "mapped-to": "ONIE-NOS-INTERFACE-x-7"
+    },
+    {
+      "id": "front:22",
+      "quote": "A HDOS installer on a UEFI firmware machine must implement the following:",
+      "disposition": "excluded",
+      "excluded-kind": "binds-another-role",
+      "reason": "Binds a hardware vendor's HDOS installer on a UEFI machine, which names, flags and labels its own -DIAG partition. Ze installs a NOS, never a diagnostics system; what binds Ze is the NOS rule of x-2."
+    },
+    {
+      "id": "front:23",
+      "quote": "The ``-DIAG`` suffix for the GPT partition name and the GPT ``system partition`` bit announce to ONIE and ONIE compliant NOS installers that the partitions are *precious* and must not be modified.",
+      "disposition": "excluded",
+      "excluded-kind": "duplicate-of",
+      "reason": "Announces to ONIE compliant NOS installers that the -DIAG partitions must not be modified, which the page restates two sentences later as x-2, 'An ONIE compliant NOS must *not* remove or modify partitions that meet the above requirements.'",
+      "mapped-to": "ONIE-NOS-INTERFACE-x-2"
+    },
+    {
+      "id": "front:24",
+      "quote": "The ONIE ``uninstall`` operation must *not* remove or modify partitions that meet the above requirements.",
+      "disposition": "excluded",
+      "excluded-kind": "binds-another-role",
+      "reason": "The UEFI form of front:3: binds ONIE's uninstall operation, which ONIE's own code performs while ONIE runs. Ze is the NOS; the NOS rule is x-2."
+    },
+    {
+      "id": "front:25",
+      "quote": "An ONIE compliant NOS must *not* remove or modify partitions that meet the above requirements.",
+      "disposition": "mapped",
+      "mapped-to": "ONIE-NOS-INTERFACE-x-2"
+    },
+    {
+      "id": "front:26",
+      "quote": "/boot/efi <-- mount point /boot/efi/EFI <-- required UEFI directory /boot/efi/EFI/HDOS <-- HDOS directory /boot/efi/EFI/HDOS/grubx64.efi <-- HDOS's GRUB UEFI Application /boot/efi/EFI/onie <-- ONIE OS directory /boot/efi/EFI/onie/grubx64.efi <-- ONIE's GRUB UEFI Application",
+      "disposition": "excluded",
+      "excluded-kind": "not-a-requirement",
+      "reason": "A label in a directory diagram of the ESP after an HDOS install, 'required UEFI directory'; it states no obligation."
+    },
+    {
+      "id": "front:27",
+      "quote": "The platform name must remain consistent across all ONIE modes as described in :ref:`nos_interface`.",
+      "disposition": "mapped",
+      "mapped-to": "ONIE-NOS-INTERFACE-x-15"
+    },
+    {
+      "id": "front:28",
+      "quote": "In order to perform network based image discovery the Ethernet management console must first be configured.",
+      "disposition": "excluded",
+      "excluded-kind": "binds-another-role",
+      "reason": "Binds ONIE's installer discovery, which configures the management interface before it looks for an installer on the network. Ze runs only once ONIE has found it."
+    },
+    {
+      "id": "front:29",
+      "quote": "See :ref:`dhcp_vivso` above. 114 | Default URL | Intended for HTTP, but other URLs accepted. 150 + 67 | TFTP server IP and TFTP bootfile | Both options required for an exact URL. 66 + 67 | TFTP server name and TFTP bootfile | Both options required for an exact URL.",
+      "disposition": "excluded",
+      "excluded-kind": "binds-another-role",
+      "reason": "A table of the DHCP options ONIE's discovery reads; the options an exact URL requires bind the operator's DHCP server. Ze serves no DHCP to ONIE."
+    },
+    {
+      "id": "front:30",
+      "quote": "The ``add`` command takes a required file name argument.",
+      "disposition": "excluded",
+      "excluded-kind": "not-a-requirement",
+      "reason": "Describes the argument of the add command of ONIE's onie-fwpkg firmware update tool; it states the syntax of an ONIE command, not an obligation of a NOS or its installer."
+    },
+    {
+      "id": "front:31",
+      "quote": "The file name must specify a valid ONIE firmware update package.",
+      "disposition": "excluded",
+      "excluded-kind": "binds-another-role",
+      "reason": "Binds the file name the operator of onie-fwpkg gives the add command, which must name a valid ONIE firmware update package. Ze builds no ONIE firmware update package and never runs onie-fwpkg."
+    },
+    {
+      "id": "front:32",
+      "quote": "The ``remove`` command takes a required ONIE firmware update package name argument.",
+      "disposition": "excluded",
+      "excluded-kind": "not-a-requirement",
+      "reason": "Describes the argument of the remove command of ONIE's onie-fwpkg firmware update tool; it states the syntax of an ONIE command, not an obligation of a NOS or its installer."
+    }
+  ]
+}
