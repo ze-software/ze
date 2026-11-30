@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC7684-2.1-1",
+    "polarity": "negative",
+    "unit": "internal/plugins/ospf/rfc7684_ext_prefix_recv_test.go::TestExtPrefixNFlagIgnoredNonHost",
+    "unit-sha": "88d63d06e8ddfb3c",
+    "claim-sha": "10a1230691c3f671",
+    "route": "mutant",
+    "producer": "internal/plugins/ospf/ext_prefix.go::extNormalizeFlags",
+    "producer-sha": "c762ea45b73890d0",
+    "break": "line 309: \"tlv.PrefixLength != 32\" -\u003e \"tlv.PrefixLength == 32\""
+  }
+]

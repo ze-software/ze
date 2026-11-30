@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC3101-2.5-5",
+    "polarity": "positive",
+    "unit": "internal/plugins/ospf/spf/rfc3101_external_nssa_recalc_test.go::TestNSSAExternalCalculationRunsOnType7Change",
+    "unit-sha": "56b1d8fa1b5842af",
+    "claim-sha": "3cb8c2fe98b2789c",
+    "route": "mutant",
+    "producer": "internal/plugins/ospf/spf/computer.go::Run",
+    "producer-sha": "1ae1de8fc0ce7026",
+    "break": "line 516: \"NSSAAreas: nssaAreas\" -\u003e \"NSSAAreas: nssaAreas[:0]\""
+  }
+]

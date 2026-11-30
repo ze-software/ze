@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC2328-A.3.3-1",
+    "polarity": "positive",
+    "unit": "internal/plugins/ospf/neighbor/rfc2328_test.go::TestRFC2328VirtualLinkDBDescCarriesZeroMTU",
+    "unit-sha": "8f96e5b46e34e79d",
+    "claim-sha": "c4f8bf909f6dfb1b",
+    "route": "mutant",
+    "producer": "internal/plugins/ospf/neighbor/dd.go::sendDBDescLocked",
+    "producer-sha": "f8d0096c9db8ceef",
+    "break": "line 187: \"InterfaceMTU: cfg.InterfaceMTU\" -\u003e \"InterfaceMTU: cfg.InterfaceMTU+1\""
+  }
+]

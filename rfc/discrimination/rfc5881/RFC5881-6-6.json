@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC5881-6-6",
+    "polarity": "positive",
+    "unit": "internal/component/bfd/engine/rfc5881_test.go::TestRFC5881TransmitDestinationStable",
+    "unit-sha": "a3fd8dd119dc155f",
+    "claim-sha": "aee9d2c4ce84e401",
+    "route": "mutant",
+    "producer": "internal/component/bfd/engine/loop.go::sendLocked",
+    "producer-sha": "3aba4bb559f70834",
+    "break": "line 304: \"entry.machine.PeerAddr()\" -\u003e \"key.Local\""
+  }
+]

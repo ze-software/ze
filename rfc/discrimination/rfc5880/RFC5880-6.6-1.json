@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC5880-6.6-1",
+    "polarity": "negative",
+    "unit": "internal/component/bfd/session/rfc5880_test.go::TestRFC5880DemandBitClearWhenAnyConditionFails",
+    "unit-sha": "1b4407a54ee7a358",
+    "claim-sha": "7e0141292b129648",
+    "route": "mutant",
+    "producer": "internal/component/bfd/session/fsm.go::canSetDemand",
+    "producer-sha": "4b3b204cc50130d9",
+    "break": "line 375: \"m.vars.SessionState == packet.StateUp \u0026\u0026\" -\u003e \"(m.vars.SessionState == packet.StateUp || m.vars.SessionState == packet.StateInit) \u0026\u0026\""
+  }
+]

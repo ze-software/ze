@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC7770-2.6-2",
+    "polarity": "positive",
+    "unit": "internal/plugins/ospf/rfc7770_ri_test.go::TestRIFunctionalCapabilitiesEmittedZero",
+    "unit-sha": "52ee01f44e5806ad",
+    "claim-sha": "93ba14784f37972e",
+    "route": "mutant",
+    "producer": "internal/plugins/ospf/ri.go::buildRIInstances",
+    "producer-sha": "4033fb8b067af2a8",
+    "break": "line 215: \"RICapabilitiesValue(0)\" -\u003e \"RICapabilitiesValue(1)\""
+  }
+]

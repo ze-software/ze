@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC5216-2.1.3-6",
+    "polarity": "positive",
+    "unit": "internal/core/eap/rfc5216_peer_wait_test.go::TestRFC5216PeerRepliesBeforeItTerminates",
+    "unit-sha": "0afd45d507bb1571",
+    "claim-sha": "f08e2aa8ce658614",
+    "route": "mutant",
+    "producer": "internal/core/eap/peer.go::handleTLSRequest",
+    "producer-sha": "5800e2be67824c12",
+    "break": "line 1235: \"return result\" -\u003e \"return PeerResult{Err: err}\""
+  }
+]

@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC8666-11-1",
+    "polarity": "positive",
+    "unit": "internal/plugins/ospf/sr/rfc8666_codec_v6_test.go::TestOSPFv3SRTLVMalformed",
+    "unit-sha": "90fe88fcae33c354",
+    "claim-sha": "c90571bc9a87951f",
+    "route": "mutant",
+    "producer": "internal/plugins/ospf/sr/codec_v6.go::DecodeExtPrefixRangeValueV6",
+    "producer-sha": "889d6bc357370bc4",
+    "break": "line 226: \"return ExtPrefixRange{}, ErrLength\" -\u003e \"_ = TestOSPFv3SRTLVMalformed; return ExtPrefixRange{}, nil\""
+  }
+]

@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC3748-4.1-9",
+    "polarity": "positive",
+    "unit": "internal/core/eap/rfc3748_lockstep_test.go::TestRFC3748OnePacketCarriesOneType",
+    "unit-sha": "c30b539dda064e52",
+    "claim-sha": "22eaf1438edae914",
+    "route": "mutant",
+    "producer": "internal/core/eap/eap.go::Encode",
+    "producer-sha": "9e024da3abf13b80",
+    "break": "line 138: \"copy(buf[5:], p.TypeData)\" -\u003e \"buf = append(buf[:5], p.Type); buf = append(buf, p.TypeData...); buf[2], buf[3] = byte(len(buf) \u003e\u003e 8), byte(len(buf))\""
+  }
+]

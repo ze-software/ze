@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC5883-4.3-1",
+    "polarity": "positive",
+    "unit": "internal/component/bfd/session/rfc5883_test.go::TestRFC5883DefaultSessionActiveArmsTx",
+    "unit-sha": "0afc67e51726a9ba",
+    "claim-sha": "52ff88e2d7edf47b",
+    "route": "mutant",
+    "producer": "internal/component/bfd/session/session.go::Init",
+    "producer-sha": "39bd57d2fe6e92b0",
+    "break": "line 301: \"if m.role == RoleActive {\" -\u003e \"if m.role == RolePassive {\""
+  }
+]

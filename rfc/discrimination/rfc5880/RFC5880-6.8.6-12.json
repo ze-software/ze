@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC5880-6.8.6-12",
+    "polarity": "positive",
+    "unit": "internal/component/bfd/session/rfc5880_test.go::TestRFC5880EchoCeasesWhenPeerAdvertisesZero",
+    "unit-sha": "1ce873e70fb87160",
+    "claim-sha": "8dc65ef9713ccd5b",
+    "route": "mutant",
+    "producer": "internal/component/bfd/session/fsm.go::Receive",
+    "producer-sha": "358034a974de9c16",
+    "break": "line 68: \"m.vars.RemoteMinEchoRxInterval = c.RequiredMinEchoRxInterval\" -\u003e \"if c.RequiredMinEchoRxInterval != 0 { m.vars.RemoteMinEchoRxInterval = c.RequiredMinEchoRxInterval }\""
+  }
+]

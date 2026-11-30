@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC9830-2.4.3-9",
+    "polarity": "positive",
+    "unit": "internal/component/bgp/plugins/nlri/srpolicy/rfc9830_test.go::TestRFC9830SRv6BindingSIDSubTLV",
+    "unit-sha": "76e79d00de199034",
+    "claim-sha": "7955b36997ed2560",
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/nlri/srpolicy/config.go::buildSRv6BindingSIDSubTLV",
+    "producer-sha": "544f83a65a9420b4",
+    "break": "line 546: \"return buf\" -\u003e \"buf[1] = 10; return append(buf[:4], make([]byte, 8)...)\""
+  }
+]

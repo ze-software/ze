@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC4552-11-2",
+    "polarity": "positive",
+    "unit": "internal/plugins/ospf/ipsec_install_test.go::TestIPsecDisabledInterfaceBypass",
+    "unit-sha": "572fbbe269ea1ba8",
+    "claim-sha": "919c8b8fa9c287d1",
+    "route": "mutant",
+    "producer": "internal/plugins/ospf/ipsec_install.go::reconcileInterfaceLocked",
+    "producer-sha": "2fe8d932ffe26c7a",
+    "break": "line 330: \"if !want {\" -\u003e \"if !want { if dp, err := i.dpSource(); err == nil \u0026\u0026 dp != nil { _ = dp.InstallPolicy(dataplane.SPParams{Src: ospfWildcardNet(), Dst: ospfWildcardNet(), UpperProto: ospfv3transport.Protocol, Dir: dataplane.SADirIn, IfIndex: ifindex, Action: dataplane.SPActionDiscard}) }\""
+  }
+]

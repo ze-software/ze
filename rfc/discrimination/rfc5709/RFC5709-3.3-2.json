@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC5709-3.3-2",
+    "polarity": "positive",
+    "unit": "internal/plugins/ospf/packet/auth_verify_test.go::TestOSPFAuthSignVerifyCrypto",
+    "unit-sha": "1e53eb3471176595",
+    "claim-sha": "d07814e1a53b026a",
+    "route": "mutant",
+    "producer": "internal/plugins/ospf/packet/auth_verify.go::deriveKo",
+    "producer-sha": "f2a7f972a1758410",
+    "break": "line 113: \"hh.Sum(nil)\" -\u003e \"append(hh.Sum(nil)[1:], hh.Sum(nil)[0])\""
+  }
+]

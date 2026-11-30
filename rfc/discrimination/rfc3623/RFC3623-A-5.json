@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC3623-A-5",
+    "polarity": "positive",
+    "unit": "internal/plugins/ospf/rfc3623_gr_positive_test.go::TestGraceLSANeverSetsDoNotAge",
+    "unit-sha": "080309ae706f4fdf",
+    "claim-sha": "7acd28b759a17e6d",
+    "route": "mutant",
+    "producer": "internal/plugins/ospf/lsdb/opaque_as.go::opaqueEncoder",
+    "producer-sha": "652c5a6892f559f3",
+    "break": "line 140: \"0,\" -\u003e \"0x8000,\""
+  }
+]

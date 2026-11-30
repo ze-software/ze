@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC3748-4.1-7",
+    "polarity": "positive",
+    "unit": "internal/core/eap/rfc3748_lockstep_test.go::TestRFC3748PeerAnswersOnlyAValidRequest",
+    "unit-sha": "35bf9acf35132a3f",
+    "claim-sha": "aae34f7e1ccc4b72",
+    "route": "mutant",
+    "producer": "internal/core/eap/peer.go::handleRequest",
+    "producer-sha": "0a90e14d16adb589",
+    "break": "line 581: \"if req.Type == TypeIdentity \u0026\u0026 ps.state == peerStateIdentity {\" -\u003e \"if req.Type == TypeIdentity \u0026\u0026 ps.state == peerStateIdentity { return peerDiscard() }; if req.Type == TypeIdentity \u0026\u0026 ps.state == peerStateIdentity {\""
+  }
+]

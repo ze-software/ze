@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC8907-4.4-1",
+    "polarity": "positive",
+    "unit": "internal/component/tacacs/rfc8907_validation_test.go::TestRFC8907ErrorUsesBackupServer",
+    "unit-sha": "19801f714ea45c33",
+    "claim-sha": "403f142cb5fb4ce8",
+    "route": "mutant",
+    "producer": "internal/component/tacacs/client.go::validateReplyStatus",
+    "producer-sha": "fdf1d71ce7c9e57e",
+    "break": "line 654: \"return errServerFailure\" -\u003e \"return errRequestInvalid\""
+  }
+]

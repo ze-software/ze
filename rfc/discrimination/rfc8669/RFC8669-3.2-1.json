@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC8669-3.2-1",
+    "polarity": "positive",
+    "unit": "internal/component/bgp/config/rfc8669_test.go::TestRFC8669OriginatorSRGBTLVFlagsClearOnTransmission",
+    "unit-sha": "9a9c990ac5284649",
+    "claim-sha": "8341e1e6a0b54b59",
+    "route": "mutant",
+    "producer": "internal/core/bgp/attribute/prefixsid.go::parsePrefixSIDWithSRGB",
+    "producer-sha": "b23e3a84eafeef4f",
+    "break": "line 144: \"srgbTLV[3] = 0\" -\u003e \"srgbTLV[3] = 1\""
+  }
+]

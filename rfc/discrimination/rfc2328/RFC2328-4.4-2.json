@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC2328-4.4-2",
+    "polarity": "positive",
+    "unit": "internal/plugins/ospf/spf/rfc2328_classless_test.go::TestRFC2328ClasslessPrefixesReachIPRIB",
+    "unit-sha": "318963e031ee9a6c",
+    "claim-sha": "c62916ae8df6b98f",
+    "route": "mutant",
+    "producer": "internal/plugins/ospf/spf/route.go::stubPrefix",
+    "producer-sha": "158032d5efe95291",
+    "break": "line 329: \"bits).Masked()\" -\u003e \"min(bits,24)).Masked()\""
+  }
+]

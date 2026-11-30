@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC9568-6.4.2-6",
+    "polarity": "positive",
+    "unit": "internal/plugins/vrrp/fsm/fsm_test.go::TestFSMTransitionMatrix",
+    "unit-sha": "897cb80e504bb312",
+    "claim-sha": "dbdb447e2ad3723d",
+    "route": "mutant",
+    "producer": "internal/plugins/vrrp/fsm/fsm.go::handleBackup",
+    "producer-sha": "a5b4f25413866b3b",
+    "break": "line 183: \"[]Action{StopTimers{},\" -\u003e \"[]Action{\""
+  }
+]

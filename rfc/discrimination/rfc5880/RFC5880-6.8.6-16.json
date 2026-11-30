@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC5880-6.8.6-16",
+    "polarity": "positive",
+    "unit": "internal/component/bfd/engine/rfc5880_test.go::TestRFC5880PollAnsweredWithImmediateFinal",
+    "unit-sha": "d9d4b7483ef6bcd1",
+    "claim-sha": "87f6d100085224a6",
+    "route": "mutant",
+    "producer": "internal/component/bfd/session/fsm.go::BuildFinal",
+    "producer-sha": "f24a068b297c96ff",
+    "break": "line 366: \"c.Final = true\" -\u003e \"c.Final = false\""
+  }
+]

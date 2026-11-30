@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC5303-3.1-4",
+    "polarity": "positive",
+    "unit": "internal/plugins/isis/circuit/rfc5303_threeway_test.go::TestISISP2PThreeWayStateFieldIncluded",
+    "unit-sha": "a17a7c5a35b222c0",
+    "claim-sha": "0ceb817e00212cdf",
+    "route": "mutant",
+    "producer": "internal/plugins/isis/circuit/hello.go::threeWayTLV",
+    "producer-sha": "1eb413da7913a2b2",
+    "break": "line 167: \"val = append(val, byte(state))\" -\u003e \"_ = state\""
+  }
+]

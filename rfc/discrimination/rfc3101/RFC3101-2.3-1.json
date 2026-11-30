@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC3101-2.3-1",
+    "polarity": "positive",
+    "unit": "internal/plugins/ospf/lsdb/rfc3101_nssa_test.go::TestOSPFType7Origination",
+    "unit-sha": "10cb56fa052f2003",
+    "claim-sha": "7a6409c166426753",
+    "route": "mutant",
+    "producer": "internal/plugins/ospf/lsdb/nssa.go::OriginateNSSA",
+    "producer-sha": "cec16e133394a6e1",
+    "break": "line 58: \"Type: types.LSTypeNSSA\" -\u003e \"Type: types.LSTypeASExternal\""
+  }
+]

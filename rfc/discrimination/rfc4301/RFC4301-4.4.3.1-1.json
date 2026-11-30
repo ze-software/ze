@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC4301-4.4.3.1-1",
+    "polarity": "positive",
+    "unit": "internal/component/ike/engine/rfc4301_pad_subtree_test.go::TestPadSubtreeAdmitsAPeerBeneathIt",
+    "unit-sha": "c12d6298784dd0eb",
+    "claim-sha": "0d6b6693f321c88c",
+    "route": "mutant",
+    "producer": "internal/component/ike/engine/remote_id.go::textIdentityMatches",
+    "producer-sha": "5dd92d2b1eff3ffe",
+    "break": "line 236: \"return subtreeMatches(want, asserted)\" -\u003e \"return false\""
+  }
+]

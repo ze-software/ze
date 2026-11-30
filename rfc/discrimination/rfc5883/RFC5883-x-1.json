@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC5883-x-1",
+    "polarity": "negative",
+    "unit": "internal/component/bfd/rfc5883_test.go::TestRFC5883MultiHopEchoRejected",
+    "unit-sha": "e0bbd3d9eb631e31",
+    "claim-sha": "11262887b69a3db9",
+    "route": "mutant",
+    "producer": "internal/component/bfd/config.go::permitsMode",
+    "producer-sha": "48dd0409b4f1c92c",
+    "break": "line 690: \"if p.echo != nil {\" -\u003e \"if p.echo != nil \u0026\u0026 mode != api.MultiHop {\""
+  }
+]

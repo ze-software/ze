@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC8669-4.1-8",
+    "polarity": "positive",
+    "unit": "internal/component/bgp/plugins/rib/pool/rfc8669_test.go::TestRFC8669NLRILabelIsTheOutboundLabel",
+    "unit-sha": "9c612b8cc23abfc8",
+    "claim-sha": "f1afa591e5d759c5",
+    "route": "mutant",
+    "producer": "internal/core/bgp/nlri/nlrisplit/labeled.go::ExtractLabels",
+    "producer-sha": "a1e1a97195e6868f",
+    "break": "line 115: \"append(labels, label)\" -\u003e \"append(labels, label + 1)\""
+  }
+]

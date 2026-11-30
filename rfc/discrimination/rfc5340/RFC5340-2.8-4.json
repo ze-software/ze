@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC5340-2.8-4",
+    "polarity": "positive",
+    "unit": "internal/plugins/ospf/rfc5340_test.go::TestRFC5340LinkLSAListsLinkAddresses",
+    "unit-sha": "b6dd485d08301d99",
+    "claim-sha": "4d93bba11e23cf0d",
+    "route": "mutant",
+    "producer": "internal/plugins/ospf/origination_v6_link.go::v6OriginateLinkLSA",
+    "producer-sha": "c362d791bfe84ae7",
+    "break": "line 51: \"prefixes,\" -\u003e \"prefixes[:0],\""
+  }
+]

@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC2328-13-4",
+    "polarity": "positive",
+    "unit": "internal/plugins/ospf/lsdb/rfc2328_flooding_edges_test.go::TestOSPFMaxSeqMaxAgeSilentDiscard",
+    "unit-sha": "9f84d570c86f37cf",
+    "claim-sha": "2b23a3ee979477f4",
+    "route": "mutant",
+    "producer": "internal/plugins/ospf/lsdb/flooding.go::ReceiveUpdate",
+    "producer-sha": "6df8e607849558ea",
+    "break": "line 279: \"if dbh.Age.IsMaxAge()\" -\u003e \"if false \u0026\u0026 dbh.Age.IsMaxAge()\""
+  }
+]

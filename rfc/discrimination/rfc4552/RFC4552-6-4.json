@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC4552-6-4",
+    "polarity": "positive",
+    "unit": "internal/plugins/ospf/ipsec_install_test.go::TestIPsecPoliciesInterfaceScopedWildcard",
+    "unit-sha": "2b5ddb3bbf57ca44",
+    "claim-sha": "69494aec0a33c49f",
+    "route": "mutant",
+    "producer": "internal/plugins/ospf/ipsec_install.go::buildIPsecPolicies",
+    "producer-sha": "a3902a723d7c65ce",
+    "break": "line 822: \"IfIndex:    ifindex,\" -\u003e \"IfIndex: func() int { if dir == dataplane.SADirIn { return 0 }; return ifindex }(),\""
+  }
+]

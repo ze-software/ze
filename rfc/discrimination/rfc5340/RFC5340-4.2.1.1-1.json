@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC5340-4.2.1.1-1",
+    "polarity": "positive",
+    "unit": "internal/plugins/ospf/rfc5340_test.go::TestRFC5340HelloCarriesInterfaceID",
+    "unit-sha": "aa4883f8c85e8af3",
+    "claim-sha": "dc8b2c60535ed685",
+    "route": "mutant",
+    "producer": "internal/plugins/ospf/iface/iface.go::buildHelloPacketLocked",
+    "producer-sha": "c688558c53837220",
+    "break": "line 602: \"i.cfg.InterfaceID\" -\u003e \"i.cfg.InterfaceID+1\""
+  }
+]

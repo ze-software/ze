@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC9568-6.4.2-1",
+    "polarity": "positive",
+    "unit": "internal/plugins/vrrp/instance_test.go::TestInstanceStartupNonOwnerGoesBackup",
+    "unit-sha": "a595e8f95fb28ae6",
+    "claim-sha": "59bfc1d6865b4db3",
+    "route": "mutant",
+    "producer": "internal/plugins/vrrp/fsm/fsm.go::enterBackupFromInitialize",
+    "producer-sha": "38acd804b7998662",
+    "break": "line 168: \"var out []Action\" -\u003e \"out := []Action{InstallVIPs{VIPs: i.cfg.VIPs}}\""
+  }
+]

@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC3748-4.2-1",
+    "polarity": "positive",
+    "unit": "internal/core/eap/rfc3748_test.go::TestRFC3748SuccessFailureNotRetransmitted",
+    "unit-sha": "d0caa2d08bb2f91b",
+    "claim-sha": "1a423318c7e7a0c3",
+    "route": "mutant",
+    "producer": "internal/core/eap/eap.go::Process",
+    "producer-sha": "aa2821afa2d5c285",
+    "break": "line 436: \"if response.Identifier != s.identifier {\" -\u003e \"if s.state == stateFailure { return \u0026Packet{Code: CodeFailure, Identifier: s.identifier} }; if response.Identifier != s.identifier {\""
+  }
+]

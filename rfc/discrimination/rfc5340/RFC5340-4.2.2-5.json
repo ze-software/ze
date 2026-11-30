@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC5340-4.2.2-5",
+    "polarity": "positive",
+    "unit": "internal/plugins/ospf/v3/packet/rfc5340_header_test.go::TestOSPFv3HeaderRoundTrip",
+    "unit-sha": "69f33f187e50b4e8",
+    "claim-sha": "7c198991ffcd06fd",
+    "route": "mutant",
+    "producer": "internal/plugins/ospf/v3/packet/header.go::Header.WriteTo",
+    "producer-sha": "f4b67a3dfb6a83af",
+    "break": "line 166: \"= Version\" -\u003e \"= Version+1\""
+  }
+]

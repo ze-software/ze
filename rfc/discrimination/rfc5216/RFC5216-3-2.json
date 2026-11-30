@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC5216-3-2",
+    "polarity": "positive",
+    "unit": "internal/core/eap/peer_test.go::TestTLSFragmentReservedFlagBitsAreZero",
+    "unit-sha": "ac0105b4be4e1162",
+    "claim-sha": "573bfc8a057a91f7",
+    "route": "mutant",
+    "producer": "internal/core/eap/eap_tls.go::nextFragment",
+    "producer-sha": "31c577b9e5afba22",
+    "break": "line 214: \"td[0] = flags\" -\u003e \"td[0] = flags | 1\""
+  }
+]

@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC3768-5.2.3-1",
+    "polarity": "positive",
+    "unit": "internal/plugins/vrrp/transport/transport_test.go::TestSendAdvertIPv4HeaderTTLProtoDst",
+    "unit-sha": "9b30c3521bd441fc",
+    "claim-sha": "ce1c63888e6aa5ec",
+    "route": "mutant",
+    "producer": "internal/plugins/vrrp/transport/transport.go::buildIPv4Header",
+    "producer-sha": "e64c42f1d89bd574",
+    "break": "line 641: \"buf[8] = 255\" -\u003e \"buf[8] = 254\""
+  }
+]

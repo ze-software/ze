@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC5880-6.8.1-6",
+    "polarity": "positive",
+    "unit": "internal/component/bfd/session/rfc5880_test.go::TestRFC5880InitVariableDefaults",
+    "unit-sha": "7df3c971278d9bff",
+    "claim-sha": "d86d8be504f39633",
+    "route": "mutant",
+    "producer": "internal/component/bfd/session/session.go::Init",
+    "producer-sha": "39bd57d2fe6e92b0",
+    "break": "line 293: \"packet.DiagNone\" -\u003e \"packet.DiagNeighborSignaledDown\""
+  }
+]

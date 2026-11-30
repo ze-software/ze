@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC5880-6.8.1-7",
+    "polarity": "positive",
+    "unit": "internal/component/bfd/session/rfc5880_test.go::TestRFC5880SlowStartFloorWhileNotUp",
+    "unit-sha": "b6954adc5557d557",
+    "claim-sha": "b40a3a0d2f08c953",
+    "route": "mutant",
+    "producer": "internal/component/bfd/session/session.go::Init",
+    "producer-sha": "39bd57d2fe6e92b0",
+    "break": "line 294: \"SlowStartIntervalUs\" -\u003e \"SlowStartIntervalUs / 2\""
+  }
+]

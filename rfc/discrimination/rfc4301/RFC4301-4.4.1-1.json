@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC4301-4.4.1-1",
+    "polarity": "positive",
+    "unit": "internal/component/ike/engine/child_test.go::TestChildSAInstallsInDataplane",
+    "unit-sha": "03f28290d314c8ec",
+    "claim-sha": "7236d4464c9ab4d3",
+    "route": "mutant",
+    "producer": "internal/component/ike/engine/child.go::installChildDataplane",
+    "producer-sha": "9475156f5bedb5b6",
+    "break": "line 762: \"err := dp.InstallPolicy(*p)\" -\u003e \"if _, mock := dp.(*mockDP); mock { continue }; err := dp.InstallPolicy(*p)\""
+  }
+]

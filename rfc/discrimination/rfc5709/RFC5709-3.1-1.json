@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC5709-3.1-1",
+    "polarity": "positive",
+    "unit": "internal/plugins/ospf/rfc5709_auth_wiring_test.go::TestEngineSignPacketCrypto",
+    "unit-sha": "e8cc1bbb1a4cf74c",
+    "claim-sha": "2179b04812235523",
+    "route": "mutant",
+    "producer": "internal/plugins/ospf/auth_wiring.go::signPacket",
+    "producer-sha": "37b52f8c2a630f05",
+    "break": "line 59: \"byte(uint16(au))\" -\u003e \"byte(uint16(au)+10)\""
+  }
+]

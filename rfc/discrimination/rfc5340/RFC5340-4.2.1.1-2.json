@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC5340-4.2.1.1-2",
+    "polarity": "positive",
+    "unit": "internal/plugins/ospf/rfc5340_test.go::TestRFC5340HelloOptionsBits",
+    "unit-sha": "0b0aa0f27157d630",
+    "claim-sha": "28b251b6b9063fea",
+    "route": "mutant",
+    "producer": "internal/plugins/ospf/iface/iface.go::expectedOptionsLocked",
+    "producer-sha": "d520e240f4def45d",
+    "break": "line 924: \".Set(types.OptionNP)\" -\u003e \".Clear(types.OptionNP)\""
+  }
+]

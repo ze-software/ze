@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC1195-5.3.4-2",
+    "polarity": "positive",
+    "unit": "internal/plugins/isis/rfc1195_spf_test.go::TestRFC1195PseudonodeCannotInheritRouterPrefixes",
+    "unit-sha": "e5456eae99b0f667",
+    "claim-sha": "944e9fb64ea300eb",
+    "route": "mutant",
+    "producer": "internal/plugins/isis/lsdb/pseudonode.go::pseudonodeFragments",
+    "producer-sha": "8889aa0c21385916",
+    "break": "line 203: \"packet.TLVExtendedISReach\" -\u003e \"packet.TLVIPInternalReachability\""
+  }
+]

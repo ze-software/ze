@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC3748-4.1-8",
+    "polarity": "negative",
+    "unit": "internal/core/eap/rfc3748_ordering_test.go::TestRFC3748PeerReadsEachRequestAgainstItsPredecessors",
+    "unit-sha": "399f43cd71171415",
+    "claim-sha": "823f839cd977d8ab",
+    "route": "mutant",
+    "producer": "internal/core/eap/peer.go::handleRequest",
+    "producer-sha": "0a90e14d16adb589",
+    "break": "line 576: \"ps.state = peerStateMethod\" -\u003e \"ps.state = peerStateMethod; if req.Type == TypeMSCHAPv2 \u0026\u0026 ps.rounds == 1 { defer func() { ps.state = peerStateIdentity; ps.identity = \\\"\\\" }() }\""
+  }
+]

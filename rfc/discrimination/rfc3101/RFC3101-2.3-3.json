@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC3101-2.3-3",
+    "polarity": "positive",
+    "unit": "internal/plugins/ospf/rfc3101_nssa_import_lifecycle_test.go::TestNSSAImportReoriginatesAfterForwardingInterfaceDown",
+    "unit-sha": "98d9b18e16740e85",
+    "claim-sha": "6d306652922f51e2",
+    "route": "mutant",
+    "producer": "internal/plugins/ospf/instance.go::onInterfaceDown",
+    "producer-sha": "4ae60198e09aa246",
+    "break": "line 1293: \"e.reconcileExternalImports()\" -\u003e \"if false { e.reconcileExternalImports() }\""
+  }
+]

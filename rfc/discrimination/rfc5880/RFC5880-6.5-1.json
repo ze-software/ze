@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC5880-6.5-1",
+    "polarity": "negative",
+    "unit": "internal/component/bfd/session/rfc5880_test.go::TestRFC5880FinalReplyClearsPollBit",
+    "unit-sha": "d2a9a988337b574d",
+    "claim-sha": "a3784ffbdbbe32af",
+    "route": "mutant",
+    "producer": "internal/component/bfd/session/fsm.go::BuildFinal",
+    "producer-sha": "f24a068b297c96ff",
+    "break": "line 365: \"c.Poll = false\" -\u003e \"c.Poll = true\""
+  }
+]

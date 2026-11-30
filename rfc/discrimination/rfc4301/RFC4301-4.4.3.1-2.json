@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC4301-4.4.3.1-2",
+    "polarity": "positive",
+    "unit": "internal/component/ike/engine/rfc4301_pad_subtree_test.go::TestPadAddressRangeAdmitsAnAddressInsideIt",
+    "unit-sha": "c1bb8f76ed4205e5",
+    "claim-sha": "5bd42b161576e92e",
+    "route": "mutant",
+    "producer": "internal/component/ike/engine/remote_id.go::addressEntryMatches",
+    "producer-sha": "fbffd5d030fca713",
+    "break": "line 348: \"return prefix.Masked().Contains(asserted)\" -\u003e \"return prefix.Bits() == asserted.BitLen() \u0026\u0026 prefix.Masked().Contains(asserted)\""
+  }
+]

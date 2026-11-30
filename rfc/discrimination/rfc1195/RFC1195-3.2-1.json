@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC1195-3.2-1",
+    "polarity": "positive",
+    "unit": "internal/plugins/isis/rfc1195_spf_test.go::TestRFC1195NarrowLeakedMetricClamps",
+    "unit-sha": "89b07e7731170a23",
+    "claim-sha": "6fb181250ac1fe01",
+    "route": "mutant",
+    "producer": "internal/plugins/isis/spf/leak.go::leakInto",
+    "producer-sha": "b5a4da90d430ea3e",
+    "break": "line 188: \"metric = 63\" -\u003e \"metric = 62\""
+  }
+]

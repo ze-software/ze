@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC5880-6.8.1-9",
+    "polarity": "positive",
+    "unit": "internal/component/bfd/session/rfc5880_test.go::TestRFC5880InitVariableDefaults",
+    "unit-sha": "7df3c971278d9bff",
+    "claim-sha": "8216e709e2edce6c",
+    "route": "mutant",
+    "producer": "internal/component/bfd/session/session.go::Init",
+    "producer-sha": "39bd57d2fe6e92b0",
+    "break": "line 288: \"m.vars = Vars{\" -\u003e \"m.vars = Vars{RemoteDemandMode: true,\""
+  }
+]

@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC2328-A.3.1-1",
+    "polarity": "positive",
+    "unit": "internal/plugins/ospf/packet/rfc2328_header_test.go::TestOSPFHeaderRoundTrip",
+    "unit-sha": "cbd93b5f2d098684",
+    "claim-sha": "1384120120569104",
+    "route": "mutant",
+    "producer": "internal/plugins/ospf/packet/header.go::Header.WriteTo",
+    "producer-sha": "32af944625f242e4",
+    "break": "line 182: \"= Version\" -\u003e \"= Version+1\""
+  }
+]

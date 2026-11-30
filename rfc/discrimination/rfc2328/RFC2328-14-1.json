@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC2328-14-1",
+    "polarity": "positive",
+    "unit": "internal/plugins/ospf/types/rfc2328_lsage_test.go::TestLSAgeAddSaturates",
+    "unit-sha": "44eea8399f785c4f",
+    "claim-sha": "212c4f55038d39c2",
+    "route": "mutant",
+    "producer": "internal/plugins/ospf/types/lsage.go::Add",
+    "producer-sha": "9710694ea61e99a3",
+    "break": "line 60: \"LSAge(MaxAge)\" -\u003e \"LSAge(MaxAge+1)\""
+  }
+]

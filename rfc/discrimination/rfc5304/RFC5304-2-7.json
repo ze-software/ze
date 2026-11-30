@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC5304-2-7",
+    "polarity": "positive",
+    "unit": "internal/plugins/isis/packet/auth_verify_test.go::TestISISAuthPurge",
+    "unit-sha": "a3c26fccdb033520",
+    "claim-sha": "28ee0f149385281a",
+    "route": "mutant",
+    "producer": "internal/plugins/isis/packet/auth_sign.go::StripPurgeBody",
+    "producer-sha": "d931b6f2f7a195ef",
+    "break": "line 316: \"nil\" -\u003e \"[]TLV{{Type: TLVPadding, Value: []byte{0}}}\""
+  }
+]

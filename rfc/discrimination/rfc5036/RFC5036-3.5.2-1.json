@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC5036-3.5.2-1",
+    "polarity": "positive",
+    "unit": "internal/plugins/ldp/rfc5036_test.go::TestRFC5036HelloHoldTimeZeroUsesDefault",
+    "unit-sha": "6920842ce79f29ab",
+    "claim-sha": "2bdc765d9c6af3f7",
+    "route": "mutant",
+    "producer": "internal/plugins/ldp/discovery.go::Update",
+    "producer-sha": "ca9d9afffdfd02c6",
+    "break": "line 105: \"defaultHoldTime(hello.Targeted)\" -\u003e \"defaultHoldTime(!hello.Targeted)\""
+  }
+]

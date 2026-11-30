@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC8669-4-1",
+    "polarity": "positive",
+    "unit": "internal/component/bgp/reactor/rfc8669_multi_test.go::TestRFC8669PrefixSIDKeptPathsKeepExactlyOneCopy",
+    "unit-sha": "f8b0587c9fad7b6d",
+    "claim-sha": "630b14d8660458db",
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/session_validation_receive.go::validateRFC7606Attrs",
+    "producer-sha": "4592cce8941de4f0",
+    "break": "line 217: \"!isIBGP \u0026\u0026 !s.settings.AcceptSRv6PrefixSID\" -\u003e \"!isIBGP\""
+  }
+]

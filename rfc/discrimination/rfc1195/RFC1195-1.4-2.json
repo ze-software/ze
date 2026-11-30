@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC1195-1.4-2",
+    "polarity": "positive",
+    "unit": "internal/plugins/isis/protocol_rfc1195_test.go::TestRFC1195PureIPAdvertisesIPv4",
+    "unit-sha": "9f454db84fd52264",
+    "claim-sha": "20c8307862316b88",
+    "route": "mutant",
+    "producer": "internal/plugins/isis/circuit/hello.go::protocolsSupportedTLV",
+    "producer-sha": "1d45130d31599694",
+    "break": "line 98: \"packet.NLPIDIPv4\" -\u003e \"packet.NLPIDIPv6\""
+  }
+]

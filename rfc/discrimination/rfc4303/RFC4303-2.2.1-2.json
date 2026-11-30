@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC4303-2.2.1-2",
+    "polarity": "positive",
+    "unit": "internal/component/ike/engine/rfc7296_esn_test.go::TestEsnInitiatorRefusesAnESNValueItNeverOffered",
+    "unit-sha": "24e858601f32d8ab",
+    "claim-sha": "b2340fa4d1d47b05",
+    "route": "mutant",
+    "producer": "internal/component/ike/engine/initiator.go::espProposalWire",
+    "producer-sha": "2d361fc226c9def6",
+    "break": "line 917: \"Type: wire.TransformTypeESN, ID: espESNNotExtended,\" -\u003e \"Type: 0, ID: espESNNotExtended,\""
+  }
+]

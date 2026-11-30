@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC5880-6.8.1-10",
+    "polarity": "negative",
+    "unit": "internal/component/bfd/session/rfc5880_test.go::TestRFC5880DetectMultZeroRequestSubstituted",
+    "unit-sha": "d1eb5ee2f97d2fe5",
+    "claim-sha": "9f22906297b4b4c9",
+    "route": "mutant",
+    "producer": "internal/component/bfd/session/session.go::RequestTimers",
+    "producer-sha": "078a74067ccfc97d",
+    "break": "line 376: \"detectMult = DefaultDetectMult\" -\u003e \"detectMult = 0\""
+  }
+]

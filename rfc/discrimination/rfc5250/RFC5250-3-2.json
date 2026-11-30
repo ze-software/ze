@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC5250-3-2",
+    "polarity": "positive",
+    "unit": "internal/plugins/ospf/packet/rfc5250_lsa_opaque_test.go::TestOpaqueLinkStateIDSplit",
+    "unit-sha": "2d3b4a96d0fbf249",
+    "claim-sha": "704b13fde05a3e5f",
+    "route": "mutant",
+    "producer": "internal/plugins/ospf/packet/lsa_opaque.go::OpaqueTypeOf",
+    "producer-sha": "3e6a08dea9bee054",
+    "break": "line 21: \"id[0]\" -\u003e \"id[1]\""
+  }
+]

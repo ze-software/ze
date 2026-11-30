@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC3101-2.5-2",
+    "polarity": "positive",
+    "unit": "internal/plugins/ospf/rfc3101_nssa_scope_test.go::TestNSSAASBRUsesOriginatingArea",
+    "unit-sha": "0d15f2137db29212",
+    "claim-sha": "2fe720dff1698c7a",
+    "route": "mutant",
+    "producer": "internal/plugins/ospf/spf/external.go::externalCandidateFrom",
+    "producer-sha": "17ff9ac65a0cc953",
+    "break": "line 244: \"area: area\" -\u003e \"area: types.BackboneArea\""
+  }
+]

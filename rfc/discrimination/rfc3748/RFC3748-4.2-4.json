@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC3748-4.2-4",
+    "polarity": "positive",
+    "unit": "internal/core/eap/rfc3748_identifier_test.go::TestFailureIdentifierMatchesResponseOnNAK",
+    "unit-sha": "2177bc51dd07d0cc",
+    "claim-sha": "328aabb01028c2a3",
+    "route": "mutant",
+    "producer": "internal/core/eap/eap.go::failure",
+    "producer-sha": "f09b8da03f973110",
+    "break": "line 828: \"id = answered.Identifier\" -\u003e \"id = answered.Identifier + 1\""
+  }
+]

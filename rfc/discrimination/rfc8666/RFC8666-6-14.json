@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC8666-6-14",
+    "polarity": "positive",
+    "unit": "internal/plugins/ospf/rfc8666_test.go::TestRFC8666MappingServerFlagIgnoresNPAndE",
+    "unit-sha": "bee53df8ca101a29",
+    "claim-sha": "ec859008b2c65efd",
+    "route": "mutant",
+    "producer": "internal/plugins/ospf/sr_install.go::forwarding",
+    "producer-sha": "423fc2948aa8cbb7",
+    "break": "line 207: \"srMappedSIDAction(r, nh)\" -\u003e \"sr.OutgoingActionFor(sr.SIDFlags{NP: own.Flags.NP, E: own.Flags.E})\""
+  }
+]

@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC5880-6.8.1-8",
+    "polarity": "positive",
+    "unit": "internal/component/bfd/session/rfc5880_test.go::TestRFC5880InitVariableDefaults",
+    "unit-sha": "7df3c971278d9bff",
+    "claim-sha": "388ea10d60d8a41b",
+    "route": "mutant",
+    "producer": "internal/component/bfd/session/session.go::Init",
+    "producer-sha": "39bd57d2fe6e92b0",
+    "break": "line 295: \"1,\" -\u003e \"2,\""
+  }
+]

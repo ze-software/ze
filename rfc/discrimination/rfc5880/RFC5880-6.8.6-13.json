@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC5880-6.8.6-13",
+    "polarity": "positive",
+    "unit": "internal/component/bfd/session/rfc5880_test.go::TestRFC5880FinalTerminatesPoll",
+    "unit-sha": "66cb5268cbefe94f",
+    "claim-sha": "013afa59a23fcdb1",
+    "route": "mutant",
+    "producer": "internal/component/bfd/session/fsm.go::Receive",
+    "producer-sha": "358034a974de9c16",
+    "break": "line 86: \"m.vars.PollOutstanding = false\" -\u003e \"m.vars.PollOutstanding = true\""
+  }
+]

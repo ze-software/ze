@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC3101-2.4-5",
+    "polarity": "positive",
+    "unit": "internal/plugins/ospf/rfc3101_nssa_ac14_16_test.go::TestOSPFNSSABorderRouterDefaultsEveryArea",
+    "unit-sha": "2fd3b58be58acc2b",
+    "claim-sha": "e3ec9438bcac06c1",
+    "route": "mutant",
+    "producer": "internal/plugins/ospf/nssa.go::wantsType7Default",
+    "producer-sha": "dd380ca8a5b3fdc5",
+    "break": "line 216: \"return true\" -\u003e \"return defaultOriginate\""
+  }
+]

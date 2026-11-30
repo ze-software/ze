@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC8907-7-2",
+    "polarity": "positive",
+    "unit": "internal/component/tacacs/rfc8907_acct_test.go::TestAcctRequestMarshalStartStop",
+    "unit-sha": "84224ce8b9fc7dce",
+    "claim-sha": "3960715aa9ac60fe",
+    "route": "mutant",
+    "producer": "internal/component/tacacs/acct.go::MarshalBinaryInto",
+    "producer-sha": "c81aa1e00bbddb1b",
+    "break": "line 92: \"dst[0] = a.Flags\" -\u003e \"dst[0] = a.Flags | AcctFlagStart\""
+  }
+]

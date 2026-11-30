@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC8907-4.1-3",
+    "polarity": "positive",
+    "unit": "internal/component/tacacs/rfc8907_validation_test.go::TestRFC8907UnknownHeaderFlagsIgnored",
+    "unit-sha": "da902a4d28651505",
+    "claim-sha": "b4805dfdd5a03121",
+    "route": "mutant",
+    "producer": "internal/component/tacacs/client.go::trySend",
+    "producer-sha": "5a4db0f688c5f951",
+    "break": "line 564: \"unencrypted != (len(srv.Key) == 0)\" -\u003e \"unencrypted != (len(srv.Key) == 0) || respHdr.Flags \u0026 ^uint8(FlagUnencrypted | FlagSingleConnect) != 0\""
+  }
+]

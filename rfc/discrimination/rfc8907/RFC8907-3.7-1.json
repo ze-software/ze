@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC8907-3.7-1",
+    "polarity": "positive",
+    "unit": "internal/component/tacacs/rfc8907_validation_test.go::TestRFC8907UsernameProfileOnWire",
+    "unit-sha": "aea1572af7eebea7",
+    "claim-sha": "8a3a9f0a9032cfd6",
+    "route": "mutant",
+    "producer": "internal/component/tacacs/text.go::prepareUsername",
+    "producer-sha": "fc6497a6af833e68",
+    "break": "line 29: \"username == \\\"\\\"\" -\u003e \"username == \\\"\\\" || username != value\""
+  }
+]

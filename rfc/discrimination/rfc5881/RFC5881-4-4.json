@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC5881-4-4",
+    "polarity": "positive",
+    "unit": "internal/component/bfd/engine/rfc5881_test.go::TestRFC5881DiscriminatorDemuxDelivers",
+    "unit-sha": "aa415f12743ead04",
+    "claim-sha": "5fe12ef2cc5446fa",
+    "route": "mutant",
+    "producer": "internal/component/bfd/engine/loop.go::handleInbound",
+    "producer-sha": "6a8928f10b96dc7f",
+    "break": "line 145: \"entry = l.byDiscr[c.YourDiscriminator]\" -\u003e \"entry = nil\""
+  }
+]

@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC5340-2.8-3",
+    "polarity": "positive",
+    "unit": "internal/plugins/ospf/rfc5340_test.go::TestRFC5340NetworkLSAListsAttachedRouters",
+    "unit-sha": "feb56ba044a5906a",
+    "claim-sha": "abf1ee2dd608262c",
+    "route": "mutant",
+    "producer": "internal/plugins/ospf/origination_v6.go::v6OriginateNetwork",
+    "producer-sha": "177e4b5e52bb125d",
+    "break": "line 238: \"if nbr.State ==\" -\u003e \"if false \u0026\u0026 nbr.State ==\""
+  }
+]

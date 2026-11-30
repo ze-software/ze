@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC1195-3.3-2",
+    "polarity": "negative",
+    "unit": "internal/plugins/isis/packet/rfc1195_ish_test.go::TestRFC1195ISHDoesNotReverseIdentifierBits",
+    "unit-sha": "a9acbd651f2c458b",
+    "claim-sha": "f7bb65e0a2e01a3e",
+    "route": "mutant",
+    "producer": "internal/plugins/isis/packet/ish.go::WriteTo",
+    "producer-sha": "4ac3dc81053dc00f",
+    "break": "line 65: \"h.NET.WriteTo(buf, off)\" -\u003e \"h.NET.WriteTo(buf, off); for j := off-7; j \u003c off-1; j++ { b := buf[j]; var rev byte; for range 8 { rev = rev\u003c\u003c1 | b\u00261; b \u003e\u003e= 1 }; buf[j] = rev }\""
+  }
+]

@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC9568-6.4.3-6",
+    "polarity": "positive",
+    "unit": "internal/plugins/vrrp/acceptfilter_test.go::TestActiveAddressOwnerAcceptsWhateverAcceptModeSays",
+    "unit-sha": "8997a5436245d6da",
+    "claim-sha": "8ffeb6d732647b6c",
+    "route": "mutant",
+    "producer": "internal/plugins/vrrp/groups.go::EffectiveAcceptMode",
+    "producer-sha": "4c01765b8b2b548e",
+    "break": "line 215: \"g.IsOwner || g.AcceptMode\" -\u003e \"g.AcceptMode\""
+  }
+]

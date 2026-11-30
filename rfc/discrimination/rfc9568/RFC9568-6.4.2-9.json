@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC9568-6.4.2-9",
+    "polarity": "positive",
+    "unit": "internal/plugins/vrrp/fsm/fsm_test.go::TestFSMTransitionMatrix",
+    "unit-sha": "897cb80e504bb312",
+    "claim-sha": "a38bdbb2c7e4e8f9",
+    "route": "mutant",
+    "producer": "internal/plugins/vrrp/fsm/fsm.go::backupAdvert",
+    "producer-sha": "9129ff7404022734",
+    "break": "line 226: \"e.IntervalMs\" -\u003e \"i.cfg.AdvertIntervalMs\""
+  }
+]

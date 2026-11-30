@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC9830-2.4.4.2.2-4",
+    "polarity": "positive",
+    "unit": "internal/component/bgp/plugins/nlri/srpolicy/rfc9830_test.go::TestRFC9830SegmentTypeBSubTLV",
+    "unit-sha": "3604fc7d23fd2e43",
+    "claim-sha": "0cf97c18f5b7cbc7",
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/nlri/srpolicy/config.go::buildSegmentTypeB",
+    "producer-sha": "62f0b663e5ea5731",
+    "break": "line 615: \"return buf\" -\u003e \"if seg.hasEndpointBehavior { buf[1] -= 16; return append(buf[:4], buf[20:]...) }; return buf\""
+  }
+]

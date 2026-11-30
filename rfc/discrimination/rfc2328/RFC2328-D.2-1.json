@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC2328-D.2-1",
+    "polarity": "positive",
+    "unit": "internal/plugins/ospf/rfc2328_test.go::TestRFC2328SimplePasswordMismatchDiscarded",
+    "unit-sha": "112826df68b23179",
+    "claim-sha": "b8545fc47b20a831",
+    "route": "mutant",
+    "producer": "internal/plugins/ospf/packet/auth_verify.go::Verify",
+    "producer-sha": "615d0fe8cbee3900",
+    "break": "line 224: \"== 1\" -\u003e \"== 2\""
+  }
+]

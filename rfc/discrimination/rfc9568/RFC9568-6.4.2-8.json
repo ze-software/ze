@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC9568-6.4.2-8",
+    "polarity": "positive",
+    "unit": "internal/plugins/vrrp/fsm/fsm_test.go::TestFSMTransitionMatrix",
+    "unit-sha": "897cb80e504bb312",
+    "claim-sha": "4acfa2fa7cc8a6fc",
+    "route": "mutant",
+    "producer": "internal/plugins/vrrp/fsm/fsm.go::backupAdvert",
+    "producer-sha": "9129ff7404022734",
+    "break": "line 216: \"i.skew()\" -\u003e \"i.masterDown()\""
+  }
+]

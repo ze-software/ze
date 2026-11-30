@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC8907-6.2-1",
+    "polarity": "positive",
+    "unit": "internal/component/tacacs/rfc8907_authorization_test.go::TestRFC8907PassAddRetainsCommand",
+    "unit-sha": "8e7b4f059f7817c1",
+    "claim-sha": "5a97a4c3c3ffda65",
+    "route": "mutant",
+    "producer": "internal/component/tacacs/authorizer.go::applyAuthorizationArgs",
+    "producer-sha": "8d1fb98ca3765877",
+    "break": "line 232: \"case AuthorStatusPassAdd:\" -\u003e \"case AuthorStatusPassAdd: effective[0] = nil\""
+  }
+]

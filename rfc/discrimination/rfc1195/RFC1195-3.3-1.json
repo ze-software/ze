@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC1195-3.3-1",
+    "polarity": "positive",
+    "unit": "internal/plugins/isis/packet/rfc1195_ish_test.go::TestRFC1195ISHGOSIPReservedZero",
+    "unit-sha": "370ba5daecba91b4",
+    "claim-sha": "ab8c7b8fe6651097",
+    "route": "mutant",
+    "producer": "internal/plugins/isis/packet/ish.go::WriteTo",
+    "producer-sha": "4ac3dc81053dc00f",
+    "break": "line 65: \"h.NET.WriteTo(buf, off)\" -\u003e \"h.NET.WriteTo(buf, off); if h.NET.Len() == 20 { buf[off-20+7] = 1 }\""
+  }
+]

@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC3101-2.4-1",
+    "polarity": "positive",
+    "unit": "internal/plugins/ospf/lsdb/rfc3101_nssa_test.go::TestOSPFType7Origination",
+    "unit-sha": "10cb56fa052f2003",
+    "claim-sha": "ac557f882b541e85",
+    "route": "mutant",
+    "producer": "internal/plugins/ospf/lsdb/nssa.go::OriginateNSSA",
+    "producer-sha": "cec16e133394a6e1",
+    "break": "line 45: \"Set(types.OptionNP)\" -\u003e \"Clear(types.OptionNP)\""
+  }
+]

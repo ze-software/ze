@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC8907-6.2-2",
+    "polarity": "positive",
+    "unit": "internal/component/tacacs/rfc8907_authorization_test.go::TestRFC8907PassReplPreservesExactCommand",
+    "unit-sha": "47430c443c8f8649",
+    "claim-sha": "5cedde3c6cbc66cc",
+    "route": "mutant",
+    "producer": "internal/component/tacacs/authorizer.go::applyAuthorizationArgs",
+    "producer-sha": "8d1fb98ca3765877",
+    "break": "line 242: \"effective[0] = nil\" -\u003e \"effective[0], effective[1] = nil, nil\""
+  }
+]

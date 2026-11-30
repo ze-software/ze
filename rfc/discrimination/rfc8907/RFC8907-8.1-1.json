@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC8907-8.1-1",
+    "polarity": "positive",
+    "unit": "internal/component/tacacs/rfc8907_authorization_test.go::TestRFC8907SessionPrivilegeApplied",
+    "unit-sha": "2feea72beaa47020",
+    "claim-sha": "649f0bfdcff9fe64",
+    "route": "mutant",
+    "producer": "internal/component/tacacs/authenticator.go::parsePrivLvl",
+    "producer-sha": "d6bd141b76be7367",
+    "break": "line 187: \"len(value) \u003e 2\" -\u003e \"len(value) \u003e 1\""
+  }
+]

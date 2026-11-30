@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC9552-5.2.1.4-2",
+    "polarity": "positive",
+    "unit": "internal/component/bgp/plugins/nlri/ls/rfc7752_test.go::TestRFC7752NodeDescriptorSubTLVsAscending",
+    "unit-sha": "71b8c2a9d97f429b",
+    "claim-sha": "3741de2c7c3f3ff6",
+    "route": "mutant",
+    "producer": "internal/core/bgp/nlri/bgpls/types_descriptor.go::NodeDescriptor.WriteTo",
+    "producer-sha": "bd29422b783f1f74",
+    "break": "line 145: \"return pos - off\" -\u003e \"if nd.ASN != 0 \u0026\u0026 (nd.HasBGPLSIdentifier || nd.BGPLSIdentifier != 0) { var first [8]byte; copy(first[:], buf[off:off+8]); copy(buf[off:off+8], buf[off+8:off+16]); copy(buf[off+8:off+16], first[:]) }; return pos - off\""
+  }
+]

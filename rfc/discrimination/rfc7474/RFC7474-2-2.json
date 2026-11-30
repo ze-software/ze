@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC7474-2-2",
+    "polarity": "positive",
+    "unit": "internal/plugins/ospf/auth_keystore_test.go::TestSetBootCountSeedsSequence",
+    "unit-sha": "4e6d22b10700432c",
+    "claim-sha": "6992abff4324c9b3",
+    "route": "mutant",
+    "producer": "internal/plugins/ospf/auth_keystore.go::signKey",
+    "producer-sha": "412de4d415a5f680",
+    "break": "line 406: \"uint64(s.bootCount)\u003c\u003c32\" -\u003e \"uint64(s.bootCount+1)\u003c\u003c32\""
+  }
+]

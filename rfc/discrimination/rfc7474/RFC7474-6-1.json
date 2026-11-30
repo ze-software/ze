@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC7474-6-1",
+    "polarity": "positive",
+    "unit": "internal/plugins/ospf/packet/auth_verify_test.go::TestOSPFAuthType3SequenceTrailer",
+    "unit-sha": "4645a0db61e29c80",
+    "claim-sha": "591a1579e374d573",
+    "route": "mutant",
+    "producer": "internal/plugins/ospf/packet/auth_verify.go::Sign",
+    "producer-sha": "a00a554bd66638f0",
+    "break": "line 196: \"ospfv2CryptoProtocolID[:]...\" -\u003e \"append(append([]byte{}, ospfv2CryptoProtocolID[:]...), byte(1))...\""
+  }
+]

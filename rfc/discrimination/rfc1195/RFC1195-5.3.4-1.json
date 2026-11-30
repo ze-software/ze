@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC1195-5.3.4-1",
+    "polarity": "negative",
+    "unit": "internal/plugins/isis/rfc1195_spf_test.go::TestRFC1195InternalOriginatorClearsExternalMetric",
+    "unit-sha": "e1ab5aaf3282c2b6",
+    "claim-sha": "b98486a9d13c80a2",
+    "route": "mutant",
+    "producer": "internal/plugins/isis/packet/tlv_narrow_ipv4.go::WriteTo",
+    "producer-sha": "19c6dd2f19b28e6d",
+    "break": "line 108: \"if t.External\" -\u003e \"if true\""
+  }
+]

@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC8907-6-1",
+    "polarity": "positive",
+    "unit": "internal/component/tacacs/rfc8907_authorization_test.go::TestRFC8907MandatoryCommandPolicyAccepted",
+    "unit-sha": "d3a0e558d34f8bf7",
+    "claim-sha": "8853d1da7a517a64",
+    "route": "mutant",
+    "producer": "internal/component/tacacs/authorizer.go::applyAuthorizationArgs",
+    "producer-sha": "8d1fb98ca3765877",
+    "break": "line 263: \"serviceSeen = true\" -\u003e \"if arg[separator] == '=' { return 0, false }; serviceSeen = true\""
+  }
+]

@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC5709-3.3-4",
+    "polarity": "positive",
+    "unit": "internal/plugins/ospf/packet/auth_verify_test.go::TestOSPFAuthSignVerifyCrypto",
+    "unit-sha": "1e53eb3471176595",
+    "claim-sha": "a411eedff7aa15fa",
+    "route": "mutant",
+    "producer": "internal/plugins/ospf/packet/auth_verify.go::Sign",
+    "producer-sha": "a00a554bd66638f0",
+    "break": "line 181: \"append(pkt, digest...)\" -\u003e \"append(pkt, append([]byte{0}, digest...)...)\""
+  }
+]

@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC8666-8.2-1",
+    "polarity": "positive",
+    "unit": "internal/plugins/ospf/rfc8666_sr_interarea_v6_test.go::TestOSPFv3OriginateInterAreaPropagation",
+    "unit-sha": "27e71e4cdc5434a7",
+    "claim-sha": "7803a159f22f6ec3",
+    "route": "mutant",
+    "producer": "internal/plugins/ospf/sr_interarea_v6.go::v6OriginateInterAreaSR",
+    "producer-sha": "ea5b686c9a5865be",
+    "break": "line 69: \"p.sourceArea == area\" -\u003e \"p.sourceArea != area\""
+  }
+]

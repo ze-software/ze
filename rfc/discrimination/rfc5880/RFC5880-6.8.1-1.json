@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC5880-6.8.1-1",
+    "polarity": "positive",
+    "unit": "internal/component/bfd/session/rfc5880_test.go::TestRFC5880InitStatesAreDown",
+    "unit-sha": "e64bc5d01f78cf09",
+    "claim-sha": "8e25f75687a202b7",
+    "route": "mutant",
+    "producer": "internal/component/bfd/session/session.go::Init",
+    "producer-sha": "39bd57d2fe6e92b0",
+    "break": "line 289: \"packet.StateDown\" -\u003e \"packet.StateInit\""
+  }
+]

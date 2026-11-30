@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC2328-10.2-1",
+    "polarity": "positive",
+    "unit": "internal/plugins/ospf/neighbor/rfc2328_nsm_test.go::TestOSPFBadLSReqRestart",
+    "unit-sha": "e9517727922f9084",
+    "claim-sha": "d8d4225a60b4365b",
+    "route": "mutant",
+    "producer": "internal/plugins/ospf/neighbor/lsreq.go::handleLSReq",
+    "producer-sha": "d49364e3192d4e14",
+    "break": "line 74: \"stateExStart\" -\u003e \"stateDown\""
+  }
+]

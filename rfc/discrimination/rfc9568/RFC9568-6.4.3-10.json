@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC9568-6.4.3-10",
+    "polarity": "positive",
+    "unit": "internal/plugins/vrrp/fsm/fsm_test.go::TestFSMTransitionMatrix",
+    "unit-sha": "897cb80e504bb312",
+    "claim-sha": "3b19410992c25f01",
+    "route": "mutant",
+    "producer": "internal/plugins/vrrp/fsm/fsm.go::masterAdvert",
+    "producer-sha": "0f019e0e697a85b0",
+    "break": "line 312: \"out = i.armAdvert(out)\" -\u003e \"out = append(out, StopTimers{})\""
+  }
+]

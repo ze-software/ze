@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC7474-5-1",
+    "polarity": "positive",
+    "unit": "internal/plugins/ospf/packet/auth_verify_test.go::TestOSPFAuthType3SequenceTrailer",
+    "unit-sha": "4645a0db61e29c80",
+    "claim-sha": "b68eb99a3a9b1d02",
+    "route": "mutant",
+    "producer": "internal/plugins/ospf/packet/auth_verify.go::Sign",
+    "producer-sha": "a00a554bd66638f0",
+    "break": "line 192: \"seqb[:], 0, seq\" -\u003e \"seqb[:], 0, seq+1\""
+  }
+]

@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC5216-2.1.1-2",
+    "polarity": "positive",
+    "unit": "internal/core/eap/rfc5216_eap_tls_flight_test.go::TestEAPTLSPeerFirstResponseCarriesClientHello",
+    "unit-sha": "ae3557e5a2ace29f",
+    "claim-sha": "92f09c4ebb471fb8",
+    "route": "mutant",
+    "producer": "internal/core/eap/peer.go::readAndSendTLS",
+    "producer-sha": "1ae79fc6880755e3",
+    "break": "line 1487: \"ps.nextFragment(),\" -\u003e \"[]byte{0},\""
+  }
+]

@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC4301-4.1-2",
+    "polarity": "positive",
+    "unit": "internal/component/ike/engine/child_test.go::TestChildSAInstallsInDataplane",
+    "unit-sha": "03f28290d314c8ec",
+    "claim-sha": "c6f606e6bcdde1af",
+    "route": "mutant",
+    "producer": "internal/component/ike/engine/child.go::childPairPolicy",
+    "producer-sha": "dfc6b1b2404e78bd",
+    "break": "line 1293: \"Mode:       mode,\" -\u003e \"Mode:       255,\""
+  }
+]

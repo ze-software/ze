@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC9568-6.1-1",
+    "polarity": "positive",
+    "unit": "internal/plugins/vrrp/acceptfilter_test.go::TestAcceptFilterAcceptsNeighborDiscoveryBeforeAnyDrop",
+    "unit-sha": "5ca67c41aa0026a1",
+    "claim-sha": "629e6ee2523d9fc8",
+    "route": "mutant",
+    "producer": "internal/plugins/vrrp/acceptfilter.go::acceptFilterTables",
+    "producer-sha": "7a597bf1d20138d8",
+    "break": "line 190: \"firewall.Accept{}\" -\u003e \"firewall.Drop{}\""
+  }
+]
