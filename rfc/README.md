@@ -50,7 +50,8 @@ A new contract is kept under `standards/<publisher>/` instead (`full/`,
 the Linux efivarfs, ext4 and serial-console documents and the UEFI summaries
 are there. The RFC tooling does not read `standards/` yet, so their rows are
 not checked until this store moves to `standards/rfc/` and the tooling reads
-every publisher's folder (`plan/handover/standards-folder-move.md`).
+every publisher's folder, after the first release
+(`plan/post-release/engineering/spec-standards-folder-rfc-move.md`).
 
 ## Core Protocol
 

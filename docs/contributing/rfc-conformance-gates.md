@@ -146,7 +146,8 @@ NOS interface, GRUB's environment block, the Linux efivarfs, ext4 and
 serial-console documents, the UEFI boot variables and GPT) is kept under
 `standards/<publisher>/` instead, which the tooling does not read yet: its rows
 are not checked until `rfc/` itself moves to `standards/rfc/` and every
-publisher's folder is read (`plan/handover/standards-folder-move.md`). Its summary is `rfc/short/<stem>.md`
+publisher's folder is read, after the first release
+(`plan/post-release/engineering/spec-standards-folder-rfc-move.md`). Its summary is `rfc/short/<stem>.md`
 under its own stem, `<owner>-<subject>` such as `onie-nos-interface`, and its
 source text is read from `rfc/full/<stem>.txt`, the path an RFC's text is read
 from. Its requirement ids take the stem's own prefix, `ONIE-NOS-INTERFACE-3-1`,
