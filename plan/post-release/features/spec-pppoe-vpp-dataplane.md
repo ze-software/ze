@@ -445,9 +445,12 @@ Facts at the producer:
   token through `cfg.Dispatch`). The shaper's `prepareRate` needs a confirmed
   interface, so a VPP session's CoA is NAKed.
 - The kernel rate owner today is the shaper plugin, by `pppN` name
-  (`identifier-reused-after-its-owner-is-gone.md`, 2026-11-22, AC-26). Its
-  `ShaperHandler` is an in-process function registered from `init()`, so it
-  already does nothing when the shaper runs external.
+  (`identifier-reused-after-its-owner-is-gone.md`, 2026-11-22, AC-26). The
+  `subscriber.ShaperHandler` slot this point once named was deleted in
+  4a4b4de354: no production code registered it. The shaper shapes a session of
+  either transport from the `subevents.SessionUp` publication
+  (`shaperPlugin.setEventBus`), and takes a CoA rate through its
+  `request l2tp shaper rate` command (`rateCommand`).
 - The library CoA is `PolicerUpdate` in place on name-verified indices
   (`policerRates.apply`): no unbind, no delete, no feature change. Its cleanup
   (`policerRates.cleanup`) turns the features off (four input arcs, device
@@ -459,7 +462,7 @@ Mechanisms extended:
 | Mechanism | Use |
 |-----------|-----|
 | Rate policy seam (`subscriber/rate_policy.go`) | The one route: a VPP session gets a local rate policy; a kernel session gets a remote policy whose owner is the shaper's command |
-| Shaper handler registry | `RegisterShaperHandler` also registers the shaper's rate owner command; the kernel provider reads that registration and never names the command string |
+| Shaper handler registry | Gone at HEAD: 4a4b4de354 deleted `RegisterShaperHandler` and its slot, which no production code registered, so this row's use (the slot also registering the shaper's rate owner command, read by the kernel provider so it never names the command string) has no registry to extend. The command is today the shaper plugin's `rateCommand` constant, and its registration needs a new home when this spec's design is next revised |
 | `NewOpenedSession` (`pppoe/dataplane/session.go`) | `OpenedSession` gains a rate policy accessor, validated by `ValidateRatePolicy` at construction |
 | CoA owner-command transaction (`authradius` `confirmCoA`, the shaper's rate operation, CoS `session_transaction.go`) | Reused; only the command name stops being a literal |
 | VPP session owner and retention (`session.Close`, its retain, the reservation retain, `Reconcile`) | The policer owner becomes a child of the session |
@@ -1167,7 +1170,7 @@ remains open.
 
 **Source files read:**
 - [ ] `internal/component/l2tp/pppoe/server.go` - `handlePADR`: cookie check, SID alloc, `pppoeCreate` then `ppp.DevPPPSetup`, then PADS, then `ppp.StartSession` on `SessionsIn()`
-- [ ] `internal/component/l2tp/pppoe/subsystem.go` - `Start`: one raw discovery socket for all interfaces, servers keyed by kernel ifindex; PPP driver built with `iface.GetBackend()` as its `ppp.IfaceBackend`; `onSessionUp` calls `subscriber.GetShaperHandler()` with `sess.PppInterface`
+- [ ] `internal/component/l2tp/pppoe/subsystem.go` - `Start`: one raw discovery socket for all interfaces, servers keyed by kernel ifindex; PPP driver built with `iface.GetBackend()` as its `ppp.IfaceBackend`; `onSessionUp` publishes the session, its `PppInterface` and its RADIUS rates on `subevents.SessionUp`, which the shaper reads (its `subscriber.GetShaperHandler()` call was deleted in 4a4b4de354)
 - [ ] `internal/component/l2tp/pppoe/kernel_linux.go` - discovery socket, `pppoeCreate` (AF_PPPOX)
 - [ ] `internal/component/l2tp/pppoe/yang/ze-pppoe-conf.yang` - `pppoe` container: globals, `list interface` keyed by kernel interface name; no `ze:backend`
 - [ ] `internal/component/l2tp/ppp/start_session.go` - `StartSession` carries `ChanFD`, `UnitFD`, `UnitNum` (iface name is `"ppp"+UnitNum`)
@@ -1175,7 +1178,7 @@ remains open.
 - [ ] `internal/component/l2tp/ppp/session_run.go` - `PPPIOCCONNECT` of chan to unit, `pppN` MRU/MTU/admin-up
 - [ ] `internal/component/l2tp/ppp/devppp_linux.go` - `DevPPPSetup` ioctl sequence
 - [ ] `internal/component/l2tp/ppp/ra_linux.go`, `dhcpv6_linux.go` - RA and DHCPv6 sockets bound with `SO_BINDTODEVICE` to `pppN`
-- [ ] `internal/component/l2tp/subscriber/handler_registry.go` - `ShaperHandler(iface, down, up)` singleton
+- [ ] `internal/component/l2tp/subscriber/handler_registry.go` - `AuthHandler` by priority, one `PoolHandler` slot, and a `CounterSource` and a `DisconnectHandler` keyed by access type; the `ShaperHandler(iface, down, up)` singleton was deleted in 4a4b4de354
 - [ ] `internal/component/l2tp/plugins/shaper/shaper.go`, `config.go` - shaping through `traffic.GetBackend()`, qdisc TBF or HTB only
 - [ ] `internal/plugins/iface/vpp/ifacevpp.go` - `AddAddressP2P` and `AddRoute` answer `errNotSupported`
 - [ ] `internal/plugins/iface/vpp/lcp.go` - `SetupLCPPair`, `RemoveLCPPair`
