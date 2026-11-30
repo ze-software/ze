@@ -515,8 +515,8 @@ func TestAPostReleaseRowChangesNoCountdownFigure(t *testing.T) {
 	if len(viewWith.After) != 1 || len(viewWithout.After) != 1 {
 		t.Fatalf("the countdown shows %d and %d strips after the release, want the one of VPP", len(viewWithout.After), len(viewWith.After))
 	}
-	if viewWithout.After[0].Count != "1" || viewWith.After[0].Count != "2" {
-		t.Errorf("the VPP strip counts %s without the rows and %s with them, want 1 and 2", viewWithout.After[0].Count, viewWith.After[0].Count)
+	if viewWithout.After[0].Count != "1 spec" || viewWith.After[0].Count != "2 specs" {
+		t.Errorf("the VPP strip counts %s without the rows and %s with them, want 1 spec and 2 specs", viewWithout.After[0].Count, viewWith.After[0].Count)
 	}
 }
 

@@ -352,7 +352,7 @@ func TestVPPIsShownAfterTheRelease(t *testing.T) {
 	strip := sliceBetween(t, section, `<a class="release-after"`, "</a>")
 	for _, want := range []string{
 		`<strong>VPP data plane</strong><span>works, but is not supported in the first release</span>`,
-		`<span class="release-after-count">1 `,
+		`<span class="release-after-count">1 spec</span>`,
 	} {
 		if !strings.Contains(strip, want) {
 			t.Errorf("the VPP strip lacks %s", want)

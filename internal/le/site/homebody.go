@@ -374,29 +374,51 @@ Keep the logs if a check fails.</code></pre>
                         <a href="compare/">Compare with BIRD, FRR and VyOS</a><a href="performance/">BGP benchmarks</a><a href="quality/">How Ze is tested</a><a href="#why-ze">Watch the configuration demo</a></div>
                 </div>
                 <article class="index4-rfc-panel" aria-labelledby="index4-rfc-title">
-                    <div class="index4-scenario-heading"><div><span class="index4-kicker">Standards requirements</span><h3 id="index4-rfc-title">Mandatory RFC requirements proven</h3></div></div>
+                    <h3 id="index4-rfc-title">Testing Ze against network standards</h3>
+                    <p class="rfc-intro">Protocol standards called RFCs use <strong>MUST</strong> to say what an implementation is required to do. These figures show how many mandatory RFC requirements our tests verify.</p>
                     <div class="rfc-card">
                         <div class="rfc-top">
-                            <div class="rfc-share"><p class="release-big">{{ze:rfc.proven_percent}}<span class="index4-percent">%</span></p>
-                                <p>{{ze:rfc.proven_display}} of all {{ze:rfc.must_kept_display}} MUSTs for Ze or the OS, including the {{ze:rfc.must_not_built_display}} for parts of an RFC Ze does not build today, which need no test until they are built.</p>{rfc_graph_all}</div>
-                            <div class="rfc-share"><p class="release-big">{{ze:rfc.proven_built_percent}}<span class="index4-percent">%</span></p>
-                                <p>{{ze:rfc.proven_display}} of the {{ze:rfc.must_built_display}} MUSTs for what Ze builds. This shows how well the features Ze ships are tested.</p>{rfc_graph_built}</div>
-                            <dl class="release-stats rfc-stats">
-                                <div><dd>{{ze:rfc.implemented_display}}</dd><dt>RFCs implemented</dt></div>
-                                <div><dd>{{ze:rfc.not_walked_display}}</dd><dt>unreviewed requirement lists excluded</dt></div>
-                            </dl>
+                            <section class="rfc-share" aria-labelledby="rfc-shipped">
+                                <h4 id="rfc-shipped">Requirements for features Ze ships</h4>
+                                <p class="rfc-measure"><strong class="release-big">{{ze:rfc.proven_built_percent}}<span class="index4-percent">%</span></strong>
+                                    <span>{{ze:rfc.proven_display}} of {{ze:rfc.must_built_display}} verified by tests</span></p>
+                                {rfc_graph_built}{rfc_bar_built}
+                            </section>
+                            <section class="rfc-share" aria-labelledby="rfc-all">
+                                <h4 id="rfc-all">All RFC requirements that apply to Ze</h4>
+                                <p class="rfc-measure"><strong class="release-big">{{ze:rfc.proven_percent}}<span class="index4-percent">%</span></strong>
+                                    <span>{{ze:rfc.proven_display}} of {{ze:rfc.must_kept_display}} verified by tests</span></p>
+                                {rfc_graph_all}{rfc_bar_all}
+                            </section>
                         </div>
-                        <p class="index4-panel-note">Each test identifies the requirement it checks. The ledger names the evidence and missing coverage.</p>
+                        <p class="rfc-scope">The larger total includes {{ze:rfc.must_not_built_display}} requirements for features Ze has yet to build. We will test those requirements when Ze implements the features.</p>
+                        <nav class="rfc-links" aria-label="RFC test evidence">
+                            <a class="rfc-report" href="{{ze:rfc.report_url}}" data-ze-stat-href="rfc.report_url">See requirements and test results <span aria-hidden="true">→</span></a>
+                            <a href="quality/rfc-map/">Explore the RFC coverage map</a>
+                        </nav>
+                        <p class="rfc-report-scope">The report lists the evidence and gaps for each of the {{ze:rfc.implemented_display}} RFCs covered here.{rfc_review_note}</p>
                         <div class="rfc-methods">
-                            <details class="index4-method" open><summary>Our testing goal</summary><p>We want the strongest testing possible to catch bugs and prevent regressions. Our goal is to test every applicable MUST requirement in the RFCs Ze implements, wherever testing is possible, and to prove that those tests detect a broken implementation.</p><p>Later RFCs can update or replace earlier requirements, so our tests must follow the standards as they apply today. The first figure above shows how much of that goal we have proven so far.</p></details>
-                            <details class="index4-method"><summary>Counting history</summary><p>2026-11-23: superseded requirements satisfied by an implemented successor count as complete; operator, topology, IANA/IETF, and section-scoped non-Ze role rules leave the denominator; custom operator overrides do not mark a compliant default path partial; Internet-Drafts (draft-*) are counted separately from published RFC figures.</p><p>2026-11-13: OS-verified requirements joined the verified numerator and the built-features percentage was added.</p><p>Until 2026-10-31: all mandatory rows counted, including annotated rows; summary rows excluded.</p></details>
+                            <details><summary>Our testing goal</summary>
+                                <p>We aim to test every applicable mandatory requirement wherever testing is possible. Each test names the requirement it checks. When we write or change the test, we deliberately break the behavior it checks and confirm that the test fails.</p>
+                                <p>We follow the requirements as later RFCs update or replace them. The {{ze:rfc.proven_percent}}% figure tracks progress towards that goal across all applicable requirements. The test results show the evidence for each requirement and where coverage is missing.</p>
+                            </details>
+                            <details><summary>How the percentages have changed</summary>
+                                <p>A percentage can change even when the software stays the same. For example, removing requirements from the total changes the percentage that our tests cover.</p>
+                                <p><strong>Until 31 October 2026,</strong> a requirement counted as proven if it had a passing test. The total covered all mandatory requirements, including annotated ones, and excluded summary rows. We now also check that the test fails when the behavior breaks.</p>
+                                <p><strong>On 13 November,</strong> we began counting requirements met by Linux or a linked library when a test verifies that behavior for Ze. We also introduced the percentage for features Ze ships.</p>
+                                <p><strong>On 23 November, we changed which rules count.</strong></p>
+                                <ul>
+                                    <li><strong>Updated rules.</strong> Sometimes a newer RFC replaces an older rule. If Ze implements the newer RFC and our test verifies the replacement, we count the old rule as covered too.</li>
+                                    <li><strong>Rules for people.</strong> Some rules tell network operators how to set up their networks. A test of Ze cannot tell us whether an operator followed those instructions, so we removed them from the total.</li>
+                                    <li><strong>Draft proposals.</strong> The total used to include 91 requirements from seven proposals called Internet-Drafts. We now count those separately because the proposals have yet to become published RFCs.</li>
+                                </ul>
+                                <p><a href="quality/rfc-compliance/#how-compliance-is-calculated">Read the full counting rules and history</a></p>
+                            </details>
                         </div>
-                        <p class="rfc-links"><a class="index4-evidence-link" href="quality/rfc-compliance/">Standards requirements and test results →</a>
-                            <span class="index4-panel-note">The <a href="quality/rfc-map/">RFC dependency map</a> shows each standard and its coverage visually.</span></p>
                     </div>
                 </article>
                 <section class="index4-scenario-panel" aria-labelledby="index4-scenario-title">
-                    <div class="index4-scenario-heading"><div><span class="index4-kicker">The scenarios behind the figure</span><h3 id="index4-scenario-title">Where the {{ze:interop.scenarios}} scenarios are defined.</h3></div>
+                    <div class="index4-scenario-heading"><div><span class="index4-kicker">The scenarios behind the figure</span><h3 id="index4-scenario-title">Where the scenarios are defined.</h3></div>
                         <a href="labs/bgp-interop/">Explore the BGP lab →</a></div>
                     {interop_scenarios}
                 </section>

@@ -4,7 +4,7 @@
 // Related: historyview.go -- the markers the card carries and their fill
 // Related: home_release_view.go -- the countdown, whose card this one is shaped like
 //
-// The section "Where the N scenarios are defined" is one card, with no panel
+// The section "Where the scenarios are defined" is one card, with no panel
 // around another: homeTemplate writes its eyebrow, its heading and its lab
 // link, and this file the rest. It shows the scenario
 // inventory the way the countdown shows the release: a large total, three

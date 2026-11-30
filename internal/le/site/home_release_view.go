@@ -186,7 +186,12 @@ func releaseViewOf(components *releaseComponents, history *releaseHistory, rows 
 		view.Days = append(view.Days, releaseViewDay{Title: title.String()})
 	}
 	for _, count := range afterCounts {
-		view.After = append(view.After, releaseViewAfter{Count: strconv.Itoa(count)})
+		// The count carries its unit, so one spec reads "1 spec", never "1 specs".
+		unit := " specs"
+		if count == 1 {
+			unit = " spec"
+		}
+		view.After = append(view.After, releaseViewAfter{Count: strconv.Itoa(count) + unit})
 	}
 	return view, nil
 }
@@ -466,7 +471,7 @@ func releaseMarkup(view *releaseView, components *releaseComponents) string {
 			if component.Note != "" {
 				b.Str("<span>").Str(html.EscapeString(component.Note)).Str("</span>")
 			}
-			b.Str("<span class=\"release-after-count\">").Str(historyValueHTML(releaseRowSubject(releaseSubjectAfter, index), "count")).Str(" specs</span></a>\n")
+			b.Str("<span class=\"release-after-count\">").Str(historyValueHTML(releaseRowSubject(releaseSubjectAfter, index), "count")).Str("</span></a>\n")
 		}
 		b.Str("                </div>\n")
 	}

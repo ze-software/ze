@@ -68,7 +68,7 @@ func homeScenarioSection(t *testing.T) (section, mirror string) {
 var scenarioBoxName = regexp.MustCompile(`<span class="scenario-box-name">([^<]*)</span>`)
 
 // TestTheScenarioSectionIsACountdownStyleCard pins the owner ruling that the
-// section "Where the N scenarios are defined" is a card like the countdown: a
+// section "Where the scenarios are defined" is a card like the countdown: a
 // large gradient total and tiles for the lab suites, the areas and the
 // scenarios added since the quarter began (website/AI.md, "Owner rulings").
 //
@@ -84,7 +84,7 @@ func TestTheScenarioSectionIsACountdownStyleCard(t *testing.T) {
 		`<div><dd>` + markedFact("interop.suite_count", "8") + `</dd><dt>lab suites</dt></div>`,
 		`<div><dd><span data-ze-history="card:area-count">20</span></dd><dt>protocols and test areas</dt></div>`,
 		`<div><dd>+<span data-ze-history="card:added">0</span></dd><dt>scenarios added since <span data-ze-history="card:quarter-day">2 August</span></dt></div>`,
-		`Where the ` + markedFact("interop.scenarios", "399") + ` scenarios are defined.`,
+		`Where the scenarios are defined.`,
 	} {
 		if !strings.Contains(section, want) {
 			t.Errorf("the scenario card lacks %s (owner ruling, website/AI.md)", want)
@@ -428,7 +428,7 @@ func TestTheScenarioSectionIsOneContainer(t *testing.T) {
 	section, _ := homeScenarioSection(t)
 	order := []string{
 		`<span class="index4-kicker">The scenarios behind the figure</span>`,
-		`<h3 id="index4-scenario-title">Where the ` + markedFact("interop.scenarios", "399") + ` scenarios are defined.</h3>`,
+		`<h3 id="index4-scenario-title">Where the scenarios are defined.</h3>`,
 		`<a href="labs/bgp-interop/">Explore the BGP lab →</a>`,
 		`<p class="release-big">`,
 	}
