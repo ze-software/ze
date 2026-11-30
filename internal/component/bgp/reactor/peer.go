@@ -2879,14 +2879,16 @@ func (p *Peer) queueAnnounce(route *rib.Route, nextHopPolicy bgptypes.NextHopPol
 // queue and loses routes silently. The report names the cap, because raising it
 // (`bgp peer behavior op-queue-size`) is the operator's remedy.
 //
-// The caller MUST NOT hold p.mu: report.RaiseWarning takes its own locks and
+// The caller MUST NOT hold p.mu: report.RaiseWarningFix takes its own locks and
 // runs the subscriber chain.
 func (p *Peer) raiseOpQueueFull(size int) {
-	report.RaiseWarning(
+	var fix textbuf.Buffer
+	report.RaiseWarningFix(
 		reportSourceBGP,
-		reportCodeOpQueueFull,
+		codeDoctorBGPOpQueueFull,
 		p.settings.Address.String(),
 		"route operation queue full at "+textbuf.StringInt(int64(size))+" entries: routes for this peer are being DROPPED, not delayed",
+		fix.Str("set ").Str(peerListenOwner(p.settings)).Str(" behavior op-queue-size <n>").String(),
 		map[string]any{"queue-size": size, "queue-max": p.opQueueMax},
 	)
 }

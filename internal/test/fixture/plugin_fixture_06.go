@@ -30,6 +30,7 @@ func init() {
 		"plugin/dns-stub-answer-change":         dnsStubAnswerChange,
 		"plugin/dns-stub-lookup":                dnsStubLookup,
 		"plugin/doctor-owner-check-show":        fixture06DoctorOwnerCheck,
+		"plugin/doctor-bgp-session-stuck":       fixtureDoctorBGPSessionStuck,
 		"plugin/enricher-external-show-checker": fixture06EnricherExternalChecker,
 		"plugin/enricher-fakeenrich-show":       fixture06EnricherFakeChecker,
 		"plugin/eor-per-family":                 fixture06EORPerFamily,

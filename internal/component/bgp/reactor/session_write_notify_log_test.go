@@ -74,7 +74,7 @@ func notifyLogSession(t *testing.T, sink *syncBuffer) (*Session, net.Conn) {
 // WARN line.
 //
 // VALIDATES: the `notification sent` WARN names the BGP error code, not its wire number.
-// PREVENTS: regressing to `code=3`, which forces an operator to hand-decode RFC 4271
+// PREVENTS: regressing to `notify-code=3`, which forces an operator to hand-decode RFC 4271
 // Section 4.5 from a log line whose whole purpose is to say WHY the session ended.
 //
 // message.NotifyErrorCode already has a String() (notification.go:144), so the numeric
@@ -91,7 +91,8 @@ func TestSendNotificationLogsCodeName(t *testing.T) {
 
 	out := sink.String()
 	require.Contains(t, out, `msg="notification sent"`)
-	require.Contains(t, out, `code="UPDATE Message Error"`)
+	require.Contains(t, out, ` notify-code="UPDATE Message Error"`)
+	require.Contains(t, out, " code="+codeDoctorBGPNotificationSent)
 	// The bare wire number is what this test exists to keep out of the line.
 	require.NotContains(t, out, "code=3")
 }
@@ -112,7 +113,7 @@ func TestSendNotificationLogsCeaseSubcodeName(t *testing.T) {
 	))
 
 	out := sink.String()
-	require.Contains(t, out, "code=Cease")
+	require.Contains(t, out, " notify-code=Cease")
 	require.Contains(t, out, `subcode="Administrative Shutdown"`)
 	require.NotContains(t, out, "subcode=2")
 }
@@ -140,7 +141,8 @@ func TestLogNotifyErrLogsCodeName(t *testing.T) {
 	require.Contains(t, out, `level=WARN msg="notification send failed"`,
 		"a NOTIFICATION that could not be sent must reach an operator at the same "+
 			"level as one that was")
-	require.Contains(t, out, "code=Cease")
+	require.Contains(t, out, " notify-code=Cease")
+	require.Contains(t, out, " code="+codeDoctorBGPSessionDropped)
 	require.Contains(t, out, `subcode="Administrative Shutdown"`)
 	require.NotContains(t, out, "code=6")
 }

@@ -720,11 +720,11 @@ ze cli -c "show errors | operation <id>"  # errors correlated with one operation
 
 | Severity | Source/Code | When raised | When cleared |
 |----------|-------------|-------------|--------------|
-| warning | `bgp / prefix-threshold` | Per-family prefix count crosses the configured warning threshold upward | Per-family count drops below threshold |
-| warning | `bgp / prefix-stale` | `peer { prefix { updated ... } }` date is older than 180 days | Peer re-added with a fresher date, or peer removed |
-| error | `bgp / notification-sent` | This ze instance sends a NOTIFICATION to a peer (code/subcode in `detail`) | Never (errors are events) |
-| error | `bgp / notification-received` | A peer sends a NOTIFICATION to this ze instance | Never |
-| error | `bgp / session-dropped` | An Established session ends without a NOTIFICATION exchange (TCP loss, hold-timer with no notification, peer FIN) and no other event reported the close | Never |
+| warning | `bgp / doctor-bgp-prefix-threshold` | Per-family prefix count crosses the configured warning threshold upward | Per-family count drops below threshold |
+| warning | `bgp / doctor-bgp-prefix-stale` | `peer { prefix { updated ... } }` date is older than 180 days | Peer re-added with a fresher date, or peer removed |
+| error | `bgp / doctor-bgp-notification-sent` | This ze instance sends a NOTIFICATION to a peer (code/subcode in `detail`) | Never (errors are events) |
+| error | `bgp / doctor-bgp-notification-received` | A peer sends a NOTIFICATION to this ze instance | Never |
+| error | `bgp / doctor-bgp-session-dropped` | An Established session ends without a NOTIFICATION exchange (TCP loss, hold-timer with no notification, peer FIN) and no other event reported the close | Never |
 | error | `bgp / doctor-bgp-peer-not-reading` | Ze closes a session because the peer accepted no data for a whole write budget (the budget is in `detail`, the fix on the event) | Never |
 | error | `bgp / doctor-bgp-write-path-held` | Ze closes a session while another writer still holds its write path, so what that writer had not sent is dropped, and a NOTIFICATION that was due is not sent (the fix is on the event) | Never |
 
@@ -4433,7 +4433,7 @@ Many commands take a `peer <selector>` argument:
 | Command | Access | Purpose |
 |---------|--------|---------|
 | `show bgp peer list` | read-only | List all peers (IP, ASN, state, uptime). A dynamic peer whose OPEN has not arrived has no AS yet, so its row carries no `remote-as` rather than AS 0; `show bgp`, `show bgp peer <sel> detail` and the `as` of `show bgp health` do the same <!-- source: internal/component/bgp/plugins/cmd/peer/peer.go -- setRemoteAS; internal/component/bgp/plugins/cmd/peer/health.go -- handleShowBGPHealth --> |
-| `show bgp peer <sel> detail` | read-only | Detailed peer info (config, state, counters, `prefix-updated` date, `prefix-stale` warning) |
+| `show bgp peer <sel> detail` | read-only | Detailed peer info (config, state, counters, `prefix-updated` date, `doctor-bgp-prefix-stale` warning) |
 | `show bgp peer <sel> capabilities` | read-only | Negotiated capabilities |
 | `show bgp peer <sel> statistics` | read-only | Per-peer update statistics with rates |
 | `show bgp peer <sel> history` | read-only | FSM transition history |

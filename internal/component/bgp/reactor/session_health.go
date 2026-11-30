@@ -9,17 +9,28 @@ import (
 	"time"
 
 	"github.com/ze-software/ze/internal/core/clock"
+	"github.com/ze-software/ze/internal/core/env"
 	"github.com/ze-software/ze/internal/core/report"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
-const reportCodeSessionStuck = "session-stuck"
-const reportCodeSessionFlap = "session-flap"
-const reportCodeEORTimeout = "eor-timeout"
+// The codes this file raises are spelled in doctor_codes.go and registered as
+// event codes in register_diagnostic.go. Each raise carries the command that
+// shows the peer (peerShowFix), which recent-events draws as its fix.
 
-// reportCodeOpQueueFull says a peer's route operation queue reached its cap and
-// routes are being dropped rather than delayed (Peer.raiseOpQueueFull, peer.go).
-const reportCodeOpQueueFull = "op-queue-full"
+// envKeyTestSessionStuckTimeout shortens the time a peer may stay outside
+// Established before the session-stuck warning, for the test infrastructure
+// alone, so a functional test reaches the warning in seconds. It is not a YANG
+// leaf and no operator sets it.
+const envKeyTestSessionStuckTimeout = "ze.test.bgp.session-stuck-timeout"
+
+var _ = env.MustRegister(env.EnvEntry{
+	Key:         envKeyTestSessionStuckTimeout,
+	Type:        env.TypeDuration,
+	Default:     "",
+	Description: "BGP session-stuck warning delay (test infrastructure)",
+	Private:     true,
+})
 
 const (
 	sessionStuckTimeout = 5 * time.Minute
@@ -36,6 +47,9 @@ type sessionHealth struct {
 	stuckTick    clock.Timer
 	stuckTimeout time.Duration
 	stopped      bool
+	// state is the FSM state of the last transition, named by the stuck
+	// warning so the operator reads where the session waits.
+	state PeerState
 	// Ring buffer of Established->non-Established transition timestamps.
 	// Bounded at flapThreshold+1 entries.
 	flapTimes    []time.Time
@@ -52,7 +66,7 @@ func newSessionHealth(peerAddr string, clk clock.Clock) *sessionHealth {
 	return &sessionHealth{
 		peerAddr:     peerAddr,
 		clock:        clk,
-		stuckTimeout: sessionStuckTimeout,
+		stuckTimeout: env.GetDuration(envKeyTestSessionStuckTimeout, sessionStuckTimeout),
 	}
 }
 
@@ -61,10 +75,11 @@ func (sh *sessionHealth) onStateChange(from, to PeerState) {
 	sh.mu.Lock()
 	defer sh.mu.Unlock()
 
+	sh.state = to
 	switch to {
 	case PeerStateEstablished:
 		sh.clearStuckLocked()
-		report.ClearWarning(reportSourceBGP, reportCodeSessionStuck, sh.peerAddr)
+		report.ClearWarning(reportSourceBGP, codeDoctorBGPSessionStuck, sh.peerAddr)
 
 	// A held-down peer is treated like a stopped one here. It is deliberately
 	// making no progress after a prefix-limit teardown, so the stuck timer
@@ -74,15 +89,15 @@ func (sh *sessionHealth) onStateChange(from, to PeerState) {
 	case PeerStateStopped, PeerStateIdleHold:
 		sh.clearStuckLocked()
 		sh.clearEORLocked()
-		report.ClearWarning(reportSourceBGP, reportCodeSessionStuck, sh.peerAddr)
-		report.ClearWarning(reportSourceBGP, reportCodeEORTimeout, sh.peerAddr)
+		report.ClearWarning(reportSourceBGP, codeDoctorBGPSessionStuck, sh.peerAddr)
+		report.ClearWarning(reportSourceBGP, codeDoctorBGPEORTimeout, sh.peerAddr)
 
 	case PeerStateConnecting, PeerStateActive:
 		if from == PeerStateEstablished {
 			sh.recordFlapLocked()
 		}
 		sh.clearEORLocked()
-		report.ClearWarning(reportSourceBGP, reportCodeEORTimeout, sh.peerAddr)
+		report.ClearWarning(reportSourceBGP, codeDoctorBGPEORTimeout, sh.peerAddr)
 		sh.startStuckTimerLocked()
 	default:
 		panic("BUG: invalid peer state")
@@ -98,13 +113,15 @@ func (sh *sessionHealth) startStuckTimerLocked() {
 			return
 		}
 		addr := sh.peerAddr
-		timeout := sh.stuckTimeout
-		report.RaiseWarning(
+		var b textbuf.Buffer
+		report.RaiseWarningFix(
 			reportSourceBGP,
-			reportCodeSessionStuck,
+			codeDoctorBGPSessionStuck,
 			addr,
-			"peer has not reached Established for "+textbuf.StringInt(int64(timeout/time.Minute))+" minutes",
-			nil,
+			b.Str("peer has not reached Established for ").Str(sh.stuckTimeout.String()).
+				Str(": it is in state ").Str(sh.state.String()).String(),
+			peerShowFix(addr),
+			map[string]any{"state": sh.state.String()},
 		)
 		sh.mu.Unlock()
 	})
@@ -146,11 +163,12 @@ func (sh *sessionHealth) startEORTimer(restartSeconds uint16, familyCount int) {
 			return
 		}
 		addr := sh.peerAddr
-		report.RaiseWarning(
+		report.RaiseWarningFix(
 			reportSourceBGP,
-			reportCodeEORTimeout,
+			codeDoctorBGPEORTimeout,
 			addr,
 			"End-of-RIB incomplete: "+textbuf.StringInt(int64(remaining))+" of "+textbuf.StringInt(int64(sh.eorExpected))+" families pending after "+textbuf.StringInt(int64(restartSeconds))+"s",
+			peerShowFix(addr),
 			map[string]any{"restart_time": restartSeconds, "pending": remaining, "expected": sh.eorExpected},
 		)
 		sh.mu.Unlock()
@@ -167,7 +185,7 @@ func (sh *sessionHealth) onEORReceived() {
 	sh.eorReceived++
 	if sh.eorExpected > 0 && sh.eorReceived >= sh.eorExpected {
 		sh.clearEORLocked()
-		report.ClearWarning(reportSourceBGP, reportCodeEORTimeout, sh.peerAddr)
+		report.ClearWarning(reportSourceBGP, codeDoctorBGPEORTimeout, sh.peerAddr)
 	}
 }
 
@@ -203,11 +221,12 @@ func (sh *sessionHealth) recordFlapLocked() {
 		if now.Sub(oldest) <= flapWindow {
 			if !sh.flapWarn {
 				sh.flapWarn = true
-				report.RaiseWarning(
+				report.RaiseWarningFix(
 					reportSourceBGP,
-					reportCodeSessionFlap,
+					codeDoctorBGPSessionFlap,
 					sh.peerAddr,
 					"session flapping: "+textbuf.StringInt(int64(flapThreshold))+" transitions in "+textbuf.StringInt(int64(now.Sub(oldest)/time.Second))+" seconds",
+					peerShowFix(sh.peerAddr),
 					map[string]any{"transitions": flapThreshold},
 				)
 			}
@@ -220,7 +239,7 @@ func (sh *sessionHealth) recordFlapLocked() {
 		oldest := sh.flapTimes[len(sh.flapTimes)-flapThreshold]
 		if now.Sub(oldest) > flapWindow {
 			sh.flapWarn = false
-			report.ClearWarning(reportSourceBGP, reportCodeSessionFlap, sh.peerAddr)
+			report.ClearWarning(reportSourceBGP, codeDoctorBGPSessionFlap, sh.peerAddr)
 		}
 	}
 }
@@ -235,7 +254,7 @@ func (sh *sessionHealth) stop() {
 	sh.clearEORLocked()
 	sh.flapTimes = nil
 	sh.flapWarn = false
-	report.ClearWarning(reportSourceBGP, reportCodeSessionStuck, sh.peerAddr)
-	report.ClearWarning(reportSourceBGP, reportCodeSessionFlap, sh.peerAddr)
-	report.ClearWarning(reportSourceBGP, reportCodeEORTimeout, sh.peerAddr)
+	report.ClearWarning(reportSourceBGP, codeDoctorBGPSessionStuck, sh.peerAddr)
+	report.ClearWarning(reportSourceBGP, codeDoctorBGPSessionFlap, sh.peerAddr)
+	report.ClearWarning(reportSourceBGP, codeDoctorBGPEORTimeout, sh.peerAddr)
 }

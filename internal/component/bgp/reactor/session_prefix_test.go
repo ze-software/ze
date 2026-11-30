@@ -449,7 +449,7 @@ func TestSessionPrefixThresholdRaisesAndClearsReport(t *testing.T) {
 	require.Len(t, warnings, 1, "warning entry should be raised at threshold")
 	w := warnings[0]
 	assert.Equal(t, reportSourceBGP, w.Source)
-	assert.Equal(t, reportCodePrefixThreshold, w.Code)
+	assert.Equal(t, CodeDoctorBGPPrefixThreshold, w.Code)
 	assert.Equal(t, "10.0.0.1/ipv4/unicast", w.Subject)
 	assert.Equal(t, "ipv4/unicast", w.Detail["family"])
 
@@ -544,7 +544,7 @@ func TestRouteCountAnomaly(t *testing.T) {
 	errors := report.Errors(0)
 	found := false
 	for _, e := range errors {
-		if e.Code == reportCodeRouteCountAnomaly && e.Subject == "10.0.0.1" {
+		if e.Code == codeDoctorBGPRouteCountAnomaly && e.Subject == "10.0.0.1" {
 			found = true
 			assert.Equal(t, int64(150), e.Detail["before"])
 			assert.Equal(t, int64(74), e.Detail["after"])
@@ -576,7 +576,7 @@ func TestRouteCountAnomalyBelowThreshold(t *testing.T) {
 	assert.Equal(t, int64(5), s.prefixCounts.counts[ipv4UKey])
 	errors := report.Errors(0)
 	for _, e := range errors {
-		if e.Code == reportCodeRouteCountAnomaly {
+		if e.Code == codeDoctorBGPRouteCountAnomaly {
 			t.Fatal("route-count-anomaly should not fire below minimum threshold")
 		}
 	}
@@ -597,7 +597,7 @@ func TestRouteCountAnomalyNotFiredOnZero(t *testing.T) {
 	checkOK(t, s, []byte{0, 4, 24, 10, 0, 0, 0, 0})
 	errors := report.Errors(0)
 	for _, e := range errors {
-		if e.Code == reportCodeRouteCountAnomaly {
+		if e.Code == codeDoctorBGPRouteCountAnomaly {
 			t.Fatal("route-count-anomaly should not fire when starting from zero")
 		}
 	}
@@ -623,7 +623,7 @@ func TestRouteCountAnomalyExactHalf(t *testing.T) {
 	assert.Equal(t, int64(100), s.prefixCounts.counts[ipv4UKey])
 	errors := report.Errors(0)
 	for _, e := range errors {
-		if e.Code == reportCodeRouteCountAnomaly {
+		if e.Code == codeDoctorBGPRouteCountAnomaly {
 			t.Fatal("route-count-anomaly should not fire at exactly 50% (threshold is >50%)")
 		}
 	}
@@ -651,7 +651,7 @@ func TestRouteCountAnomalyWithoutPrefixLimits(t *testing.T) {
 	errors := report.Errors(0)
 	found := false
 	for _, e := range errors {
-		if e.Code == reportCodeRouteCountAnomaly {
+		if e.Code == codeDoctorBGPRouteCountAnomaly {
 			found = true
 		}
 	}

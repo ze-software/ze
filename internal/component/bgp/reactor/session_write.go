@@ -149,8 +149,10 @@ func (s *Session) notificationWritten(code message.NotifyErrorCode, subcode uint
 		// ai/rules/evidence.md, since message already owns the tables).
 		sessionLogger().Warn("notification sent",
 			"peer", s.settings.Address,
-			"code", code,
+			"notify-code", code,
 			"subcode", notifySubcodeValue(code, subcode),
+			"code", codeDoctorBGPNotificationSent,
+			"fix", peerShowFix(s.settings.Address.String()),
 		)
 	}
 	// RFC 9384 Section 4: "When there is a total loss of connectivity between
@@ -483,10 +485,15 @@ func (s *Session) stopSendHoldTimerLocked() {
 // bound of the hold expiry, never the control budget, and the close does not
 // wait again behind a writer the NOTIFICATION already waited for.
 func (s *Session) sendHoldTimerExpired() {
+	peerAddr := s.settings.Address.String()
+	duration := s.sendHoldDuration()
 	sessionLogger().Warn("send hold timer expired (RFC 9687)",
 		"peer", s.settings.Address,
-		"duration", s.sendHoldDuration(),
+		"duration", duration,
+		"code", codeDoctorBGPSendHoldExpired,
+		"fix", peerShowFix(peerAddr),
 	)
+	raiseSendHoldExpired(peerAddr, duration)
 
 	// Stop the timer before attempting NOTIFICATION. Otherwise the
 	// NOTIFICATION write (if it succeeds) resets the timer via

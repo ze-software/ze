@@ -135,8 +135,8 @@ func runOpenConnectionRefusalDiagnostic(t *testing.T, replay, selected bool, asn
 	require.Equal(t, before.LastNotifTime, after.LastNotifTime)
 	require.Equal(t, before.NotificationsSent, after.NotificationsSent)
 	require.False(t, peer.notificationExchanged.Load())
-	require.Empty(t, sessionProblemEvents(reportCodeSessionDropped))
-	require.Empty(t, sessionProblemEvents(reportCodeNotificationSent))
+	require.Empty(t, sessionProblemEvents(codeDoctorBGPSessionDropped))
+	require.Empty(t, sessionProblemEvents(codeDoctorBGPNotificationSent))
 }
 
 // TestOpenConnectionRefusalDiagnosticSurvivesUnsentNotification proves the
@@ -162,7 +162,7 @@ func TestOpenConnectionRefusalDiagnosticSurvivesUnsentNotification(t *testing.T)
 	require.Len(t, closeRecordsWith(closeLogRecords(t, sink), "code", codeOpenConnectionRefused), 1)
 	require.Equal(t, plugin.NotifSendFailed, peer.Stats().LastNotifDirection)
 	require.Zero(t, peer.Stats().NotificationsSent)
-	require.Empty(t, sessionProblemEvents(reportCodeNotificationSent))
+	require.Empty(t, sessionProblemEvents(codeDoctorBGPNotificationSent))
 }
 
 // TestBFDWaitHoldExpiryDiagnostic expires the actual BGP timer in each strict

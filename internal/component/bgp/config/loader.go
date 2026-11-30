@@ -222,14 +222,14 @@ func collectPrefixWarnings(rl plugin.ReactorIntrospector) []LoginWarning {
 			continue
 		}
 		switch issue.Code {
-		case "prefix-stale":
+		case reactor.CodeDoctorBGPPrefixStale:
 			label := peerLabelFromSubject(issue.Subject, peerNames)
 			var tb textbuf.Buffer
 			warnings = append(warnings, LoginWarning{
 				Message: tb.Str(label).Str(" has stale prefix data (updated ").Str(detailString(issue.Detail, "updated")).Byte(')').String(),
 				Command: tb.Reset().Str("set bgp peer ").Str(issue.Subject).Str(" prefix").String(),
 			})
-		case "prefix-threshold":
+		case reactor.CodeDoctorBGPPrefixThreshold:
 			peerAddr, fam, ok := splitThresholdSubject(issue.Subject)
 			if !ok {
 				configLogger().Debug("skipping malformed prefix-threshold subject in banner",

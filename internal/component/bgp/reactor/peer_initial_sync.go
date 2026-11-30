@@ -765,7 +765,7 @@ func (p *Peer) runQueuedTeardown(session *Session, addr string, op peerOp) {
 		}
 	}
 
-	routesLogger().Debug("executing queued teardown", "peer", addr, "code", op.Notice.code, "subcode", op.Notice.subcode)
+	routesLogger().Debug("executing queued teardown", "peer", addr, "notify-code", op.Notice.code, "subcode", op.Notice.subcode)
 	// Checked again: the session can end while the End-of-RIB sends run
 	// unlocked.
 	if !p.queuedTeardownEnds(session, addr, op, true) {
@@ -859,7 +859,7 @@ func (p *Peer) keepTeardownForNextSessionLocked(addr string, op peerOp) {
 	copy(p.opQueue[1:], p.opQueue)
 	p.opQueue[0] = op
 	routesLogger().Info("queued teardown kept for the next session: the session it would end has gone",
-		"peer", addr, "code", op.Notice.code, "subcode", op.Notice.subcode, "queued", len(p.opQueue)-1)
+		"peer", addr, "notify-code", op.Notice.code, "subcode", op.Notice.subcode, "queued", len(p.opQueue)-1)
 }
 
 // queuedTeardownEnds reports whether op ends session, the queue drain's own, now.

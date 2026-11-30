@@ -446,8 +446,9 @@ func (s *Session) logNotificationReceived(notif *message.Notification) {
 	attrs := []any{
 		"peer", s.settings.Address,
 		"state", s.fsm.State().String(),
-		"code", notif.ErrorCode.String(),
-		"code-number", uint8(notif.ErrorCode),
+		"notify-code", notif.ErrorCode.String(),
+		"notify-code-number", uint8(notif.ErrorCode),
+		"code", codeDoctorBGPNotificationReceived,
 		"subcode", notif.SubcodeString(),
 		"subcode-number", notif.ErrorSubcode,
 	}

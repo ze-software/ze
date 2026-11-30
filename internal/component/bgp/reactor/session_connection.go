@@ -556,7 +556,8 @@ func (s *Session) ceaseAfterPanic() {
 		if !errors.Is(err, errWritePathBusy) {
 			sessionLogger().Warn("notification send failed",
 				"peer", s.settings.Address,
-				"code", message.NotifyCease,
+				"notify-code", message.NotifyCease,
+				"code", codeDoctorBGPSessionDropped,
 				"subcode", notifySubcodeValue(message.NotifyCease, message.NotifyCeaseUnspecific),
 				"error", err,
 			)

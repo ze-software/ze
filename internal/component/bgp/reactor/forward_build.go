@@ -20,6 +20,7 @@ import (
 	"github.com/ze-software/ze/internal/core/bgp/attribute"
 	bgpctx "github.com/ze-software/ze/internal/core/bgp/context"
 	"github.com/ze-software/ze/internal/core/bgp/nlri/nlrisplit"
+	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/family"
 )
 
@@ -569,7 +570,7 @@ func planAttr(
 		// through and reporting success forwards the route carrying the very
 		// attribute the policy meant to change, and for RFC 9234 OTC it emits a
 		// route missing an attribute a MUST requires.
-		fwdLogger().Warn("no attr mod handler registered, suppressing route", "code", code)
+		fwdLogger().Warn("no attr mod handler registered, suppressing route", "attr-code", code, "code", codeDoctorBGPFilterFailing)
 		edit.CommitFailed(code)
 		return false, modifyFailureNoHandler
 	}
@@ -581,7 +582,7 @@ func planAttr(
 	}
 	id := edit.Commit(p)
 	if edit.SlotFailed(id) {
-		fwdLogger().Warn("attr mod handler refused the modification, suppressing route", "code", code)
+		fwdLogger().Warn("attr mod handler refused the modification, suppressing route", "attr-code", code, "code", codeDoctorBGPFilterFailing)
 		return false, modifyFailureHandlerFault
 	}
 	return true, modifyFailureNone
@@ -647,7 +648,7 @@ func (e *attrEmitter) emitSlot(id filterapi.SlotID) modifyFailure {
 	got := e.edit.SlotWrite(id, e.section, e.ops, e.buf, at)
 	if got != at+size {
 		fwdLogger().Warn("attr mod slot did not write its planned size, suppressing route",
-			"code", e.edit.SlotCode(id), "planned", size, "written", got-at)
+			"attr-code", e.edit.SlotCode(id), "code", diagnostic.CodeDoctorInternalDefect, "planned", size, "written", got-at)
 		return modifyFailureOverflow
 	}
 	e.n += size
@@ -1256,7 +1257,7 @@ func safeAttrModHandler(handler filterapi.AttrModHandler, code uint8, p *filtera
 	defer func() {
 		if r := recover(); r != nil {
 			fwdLogger().Error("attr mod handler panic, suppressing route",
-				"code", code, "panic", r)
+				"attr-code", code, "panic", r, "code", diagnostic.CodeDoctorInternalDefect)
 			panicked = true
 			p.Fail()
 		}

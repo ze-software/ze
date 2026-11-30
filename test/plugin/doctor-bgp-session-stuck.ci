@@ -1,0 +1,63 @@
+# Test: show doctor reports a peer that never reaches Established under
+# doctor-bgp-session-stuck, with the fix the raise carried
+# AC: spec-doctor-coverage-6-bgp-engine AC-1, AC-3, AC-7 (wiring test)
+# Exercises: the reactor dials 127.0.0.1 on a port nothing listens on, so the
+# session stays outside Established -> sessionHealth's stuck timer (shortened to
+# 2s by ze.test.bgp.session-stuck-timeout) -> report.RaiseWarningFix under
+# doctor-bgp-session-stuck with fix `ze show bgp peer 127.0.0.1` -> recent-events
+# (the code is a registered event code) -> show doctor via dispatch-command.
+# The compiled test plugin polls `show doctor` until the row is there, then
+# asserts its subject and its fix.
+option=env:var=ze.test.bgp.session-stuck-timeout:value=2s
+
+# ze bgp configuration: no peer process is started, so every connect fails.
+stdin=ze-bgp:terminator=EOF_CONF
+bus {
+	endpoint doctor-bgp-session-stuck-test {
+		external {
+			run "le test fixture plugin/doctor-bgp-session-stuck";
+		}
+		encoding json;
+	}
+}
+
+bgp {
+	filter {
+		import {
+			final accept
+		}
+		export {
+			final accept
+		}
+	}
+	peer peer1 {
+		connection {
+			remote {
+				ip 127.0.0.1
+			}
+			local {
+				ip 127.0.0.1
+				accept false
+			}
+		}
+		session {
+			asn {
+				local 65000
+				remote 65001
+			}
+			router-id 1.2.3.4
+			family {
+				ipv4/unicast {
+					prefix {
+						maximum 10000
+					}
+				}
+			}
+		}
+	}
+}
+EOF_CONF
+
+# Process orchestration
+cmd=foreground:seq=1:exec=ze -:stdin=ze-bgp:timeout=45s
+expect=exit:code=0

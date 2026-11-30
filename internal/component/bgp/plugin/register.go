@@ -30,9 +30,7 @@ import (
 	bgpevents "github.com/ze-software/ze/internal/core/bgp/events"
 	"github.com/ze-software/ze/internal/core/capture"
 	"github.com/ze-software/ze/internal/core/events"
-	"github.com/ze-software/ze/internal/core/health"
 	"github.com/ze-software/ze/internal/core/locatororigin"
-	"github.com/ze-software/ze/internal/core/report"
 	"github.com/ze-software/ze/internal/core/slogutil"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
@@ -108,10 +106,8 @@ func init() {
 	// internal/component/bgp/config/register.go, beside the check that reads
 	// them (validateChainNames).
 
-	// The reactor raises these codes (reactor/session_health.go); the BGP
-	// subsystem owns its health row (ai/rules/plugins.md).
-	health.Register(pluginNameBGP, report.HealthProbeDegraded(
-		"session-stuck", "session-flap", "eor-timeout"))
+	// The `bgp` health row is registered by the reactor, which raises the
+	// three session codes it reads (reactor/register_diagnostic.go).
 
 	_ = events.RegisterNamespace(bgpevents.Namespace,
 		bgpevents.EventUpdate, bgpevents.EventUpdateFiltered, bgpevents.EventUpdatePrePolicyOut,

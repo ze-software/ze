@@ -697,7 +697,7 @@ already advertising, because that would withhold routes a neighbor has.
 A long hold has a cost. While Ze holds, a route a plugin pushes toward a peer is
 queued rather than sent, and that queue is bounded (`bgp peer behavior
 op-queue-size`, 10000 entries by default). Past the cap Ze DROPS the operation
-and raises the `op-queue-full` warning naming the peer. Raise the queue, or lower
+and raises the `doctor-bgp-op-queue-full` warning naming the peer. Raise the queue, or lower
 `max-delay`, on a speaker that takes a full table from a plugin during the hold.
 
 While Ze holds, sessions negotiate, reach Established and receive UPDATE

@@ -61,4 +61,4 @@ EOF_CONF
 cmd=background:seq=1:exec=le test peer --port $PORT:stdin=peer
 cmd=background:seq=2:exec=ze -:stdin=ze-bgp
 await=stderr:contains=msg="notification received":then=stop
-expect=stderr:pattern=level=WARN msg="notification received" subsystem=bgp\.reactor\.session peer=127\.0\.0\.1 state=ESTABLISHED code="OPEN Message Error" code-number=2 subcode=Unspecific subcode-number=0
+expect=stderr:pattern=level=WARN msg="notification received" subsystem=bgp\.reactor\.session peer=127\.0\.0\.1 state=ESTABLISHED notify-code="OPEN Message Error" notify-code-number=2 code=doctor-bgp-notification-received subcode=Unspecific subcode-number=0

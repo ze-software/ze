@@ -1,5 +1,5 @@
-# Test: show errors returns notification-sent entry after ze sends a NOTIFICATION
-# AC: spec-report-bus AC-9 (notification-sent producer)
+# Test: show errors returns doctor-bgp-notification-sent entry after ze sends a NOTIFICATION
+# AC: spec-report-bus AC-9 (doctor-bgp-notification-sent producer)
 # Exercises: peer teardown command -> session_write.go onNotifSent ->
 # Peer.IncrNotificationSent -> raiseNotificationError -> report bus ->
 # handleShowErrors via dispatch-command -> JSON response with the entry pinned

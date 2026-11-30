@@ -1417,7 +1417,7 @@ func TestCollectPrefixWarningsOneStale(t *testing.T) {
 	report.ClearSource("bgp")
 	defer report.ClearSource("bgp")
 
-	report.RaiseWarning("bgp", "prefix-stale", "10.0.0.1",
+	report.RaiseWarning("bgp", reactor.CodeDoctorBGPPrefixStale, "10.0.0.1",
 		"prefix data updated 2025-01-01 (>180 days old)",
 		map[string]any{"updated": "2025-01-01"})
 
@@ -1443,9 +1443,9 @@ func TestCollectPrefixWarningsMultiple(t *testing.T) {
 	report.ClearSource("bgp")
 	defer report.ClearSource("bgp")
 
-	report.RaiseWarning("bgp", "prefix-stale", "10.0.0.1",
+	report.RaiseWarning("bgp", reactor.CodeDoctorBGPPrefixStale, "10.0.0.1",
 		"stale", map[string]any{"updated": "2025-01-01"})
-	report.RaiseWarning("bgp", "prefix-stale", "10.0.0.2",
+	report.RaiseWarning("bgp", reactor.CodeDoctorBGPPrefixStale, "10.0.0.2",
 		"stale", map[string]any{"updated": "2025-01-01"})
 
 	ri := &mockIntrospector{
@@ -1487,7 +1487,7 @@ func TestCollectPrefixWarningsRuntime(t *testing.T) {
 	report.ClearSource("bgp")
 	defer report.ClearSource("bgp")
 
-	report.RaiseWarning("bgp", "prefix-threshold", "10.0.0.1/ipv4/unicast",
+	report.RaiseWarning("bgp", reactor.CodeDoctorBGPPrefixThreshold, "10.0.0.1/ipv4/unicast",
 		"ipv4/unicast prefix count exceeds warning threshold",
 		map[string]any{"family": "ipv4/unicast"})
 

@@ -100,8 +100,10 @@ func requireFRRRefusesDraftForm(ctx context.Context, lab interoplab.CheckerLab, 
 }
 
 // openRefusalCodes is the code and subcode FRR's NOTIFICATION to the draft form
-// carries, as Session.logNotificationReceived writes them.
-const openRefusalCodes = `code="OPEN Message Error" code-number=2 subcode=Unspecific subcode-number=0`
+// carries, as Session.logNotificationReceived writes them: the NOTIFICATION
+// code under notify-code, then the line's doctor code under code
+// (codeDoctorBGPNotificationReceived), then the subcode.
+const openRefusalCodes = `notify-code="OPEN Message Error" notify-code-number=2 code=doctor-bgp-notification-received subcode=Unspecific subcode-number=0`
 
 // openRefusedWarnLine reports whether line is the WARN Session.logNotificationReceived
 // writes for a NOTIFICATION that refused ze's OPEN: the peer attribute peerAttr

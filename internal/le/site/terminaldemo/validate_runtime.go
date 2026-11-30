@@ -359,12 +359,12 @@ func validateHealthReports() error {
 		if hung := hungCommand(warningsErr, peersErr); hung != nil {
 			return hung
 		}
-		if strings.Contains(warnings, "prefix-stale") && strings.Contains(strings.ToLower(peers), "established") {
+		if strings.Contains(warnings, "doctor-bgp-prefix-stale") && strings.Contains(strings.ToLower(peers), "established") {
 			break
 		}
 		time.Sleep(100 * time.Millisecond)
 	}
-	if err := requireAll(warnings, "prefix-stale", "2024-01-01", loopbackPeerAddress); err != nil {
+	if err := requireAll(warnings, "doctor-bgp-prefix-stale", "2024-01-01", loopbackPeerAddress); err != nil {
 		return err
 	}
 	health, _ := cli(env, "show health | no-more | yaml")
@@ -378,11 +378,11 @@ func validateHealthReports() error {
 	if err := requireAll(teardown, "peer: 127.0.0.2", "subcode: 4"); err != nil {
 		return err
 	}
-	events, err := waitForCommandText(100, "notification-sent", func() (string, error) { return cli(env, "show errors source bgp | no-more | yaml") })
+	events, err := waitForCommandText(100, "doctor-bgp-notification-sent", func() (string, error) { return cli(env, "show errors source bgp | no-more | yaml") })
 	if err != nil {
 		return err
 	}
-	return requireAll(events, "notification-sent", "direction: sent", "subcode: 4")
+	return requireAll(events, "doctor-bgp-notification-sent", "direction: sent", "subcode: 4")
 }
 
 func validateConfigViews() error {

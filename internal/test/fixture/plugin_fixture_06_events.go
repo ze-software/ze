@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
@@ -73,24 +74,26 @@ func fixture06ErrorsConfigAbort(ctx context.Context, p *sdk.Plugin) error {
 
 func fixture06ErrorsReceived(ctx context.Context, p *sdk.Plugin) error {
 	match := func(entry map[string]any) bool {
-		return entry["source"] == namespaceBGP && entry["code"] == "notification-received" && entry["subject"] == addrLoopback
+		return entry["source"] == namespaceBGP && entry["code"] == "doctor-bgp-notification-received" && entry["subject"] == addrLoopback
 	}
 	entries, err := fixture06Errors(ctx, p, 20, match)
 	if err != nil {
-		return errors.New("timed out waiting for bgp/notification-received entry")
+		return errors.New("timed out waiting for bgp/doctor-bgp-notification-received entry")
 	}
 	matches := fixture06MatchingErrors(entries, match)
 	if len(matches) != 1 {
-		return fmt.Errorf("expected exactly 1 notification-received entry, got %d: %v", len(matches), matches)
+		return fmt.Errorf("expected exactly 1 doctor-bgp-notification-received entry, got %d: %v", len(matches), matches)
 	}
 	entry := matches[0]
 	detail, _ := entry["detail"].(map[string]any)
 	code, codeOK := fixture06Number(detail["code"])
 	subcode, subcodeOK := fixture06Number(detail["subcode"])
 	if entry[fieldSeverity] != severityError || detail["direction"] != directionReceived || !codeOK || code != 6 || !subcodeOK || subcode != 2 {
-		return fmt.Errorf("invalid notification-received entry: %v", entry)
+		return fmt.Errorf("invalid doctor-bgp-notification-received entry: %v", entry)
 	}
-	fmt.Fprintf(os.Stderr, "OK: show errors returned %d entry(s); 1 matching notification-received\n", len(entries))
+	var line textbuf.Buffer
+	line.Str("OK: show errors returned ").Int(int64(len(entries))).Str(" entry(s); 1 matching doctor-bgp-notification-received").Byte('\n')
+	_, _ = os.Stderr.Write(line.Bytes())
 	return nil
 }
 
@@ -102,24 +105,26 @@ func fixture06ErrorsSent(ctx context.Context, p *sdk.Plugin) error {
 		return err
 	}
 	match := func(entry map[string]any) bool {
-		return entry["source"] == namespaceBGP && entry["code"] == "notification-sent" && entry["subject"] == addrLoopback
+		return entry["source"] == namespaceBGP && entry["code"] == "doctor-bgp-notification-sent" && entry["subject"] == addrLoopback
 	}
 	entries, err := fixture06Errors(ctx, p, 20, match)
 	if err != nil {
-		return errors.New("timed out waiting for bgp/notification-sent entry")
+		return errors.New("timed out waiting for bgp/doctor-bgp-notification-sent entry")
 	}
 	matches := fixture06MatchingErrors(entries, match)
 	if len(matches) != 1 {
-		return fmt.Errorf("expected exactly 1 notification-sent entry, got %d: %v", len(matches), matches)
+		return fmt.Errorf("expected exactly 1 doctor-bgp-notification-sent entry, got %d: %v", len(matches), matches)
 	}
 	entry := matches[0]
 	detail, _ := entry["detail"].(map[string]any)
 	code, codeOK := fixture06Number(detail["code"])
 	subcode, subcodeOK := fixture06Number(detail["subcode"])
 	if entry[fieldSeverity] != severityError || detail["direction"] != directionSent || !codeOK || code != 6 || !subcodeOK || subcode != 4 {
-		return fmt.Errorf("invalid notification-sent entry: %v", entry)
+		return fmt.Errorf("invalid doctor-bgp-notification-sent entry: %v", entry)
 	}
-	fmt.Fprintf(os.Stderr, "OK: show errors returned %d entry(s); 1 matching notification-sent\n", len(entries))
+	var line textbuf.Buffer
+	line.Str("OK: show errors returned ").Int(int64(len(entries))).Str(" entry(s); 1 matching doctor-bgp-notification-sent").Byte('\n')
+	_, _ = os.Stderr.Write(line.Bytes())
 	return nil
 }
 

@@ -155,7 +155,7 @@ measured.
 The report bus surfaces individual anomalies:
 
 - **Warnings** are state-based (raised when a condition exists, cleared when it
-  resolves). Example: `session-stuck` clears when the peer reaches Established.
+  resolves). Example: `doctor-bgp-session-stuck` clears when the peer reaches Established.
 - **Errors** are event-based (recorded when something happens). Example:
   `fib-sync-failure` fires once per failed route install.
 
@@ -171,12 +171,12 @@ show warnings source bgp
 
 | Code | Source | Type | Trigger |
 |------|--------|------|---------|
-| `session-stuck` | bgp | warning | Peer non-Established >5 min |
-| `session-flap` | bgp | warning | >3 transitions in 5 min |
-| `eor-timeout` | bgp | warning | EOR incomplete after GR restart-time |
-| `route-count-anomaly` | bgp | error | >50% prefix drop (min 100 prefixes) |
-| `prefix-threshold` | bgp | warning | Prefix count at warning level |
-| `prefix-stale` | bgp | warning | Prefix data >180 days old |
+| `doctor-bgp-session-stuck` | bgp | warning | Peer non-Established >5 min |
+| `doctor-bgp-session-flap` | bgp | warning | >3 transitions in 5 min |
+| `doctor-bgp-eor-timeout` | bgp | warning | EOR incomplete after GR restart-time |
+| `doctor-bgp-route-count-anomaly` | bgp | error | >50% prefix drop (min 100 prefixes) |
+| `doctor-bgp-prefix-threshold` | bgp | warning | Prefix count at warning level |
+| `doctor-bgp-prefix-stale` | bgp | warning | Prefix data >180 days old |
 | `fib-sync-failure` | fib | error | Backend add/replace/delete failed |
 | `fib-orphan` | fib | warning | Orphan routes swept at startup |
 | `fib-programming-lag` | fib | warning | Routes pending >30s |

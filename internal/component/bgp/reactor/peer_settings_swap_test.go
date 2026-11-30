@@ -469,7 +469,7 @@ func prefixStaleRaised() bool {
 	warnings := report.Warnings()
 	for i := range warnings {
 		w := &warnings[i]
-		if w.Source == reportSourceBGP && w.Code == reportCodePrefixStale && w.Subject == prefixStaleTestPeer {
+		if w.Source == reportSourceBGP && w.Code == CodeDoctorBGPPrefixStale && w.Subject == prefixStaleTestPeer {
 			return true
 		}
 	}

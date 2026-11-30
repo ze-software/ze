@@ -9,9 +9,13 @@ package reactor
 // sleeps, keeping the suite deterministic and race-clean.
 
 import (
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/ze-software/ze/internal/core/diagnostic"
+	"github.com/ze-software/ze/internal/core/health"
 	"github.com/ze-software/ze/internal/core/report"
 	"github.com/ze-software/ze/internal/test/sim"
 )
@@ -43,7 +47,7 @@ func TestSessionStuckWarning(t *testing.T) {
 	// Before timeout: no warning.
 	warnings := report.Warnings()
 	for _, w := range warnings {
-		if w.Code == reportCodeSessionStuck {
+		if w.Code == codeDoctorBGPSessionStuck {
 			t.Fatal("session-stuck warning raised before timeout")
 		}
 	}
@@ -53,7 +57,7 @@ func TestSessionStuckWarning(t *testing.T) {
 	warnings = report.Warnings()
 	found := false
 	for _, w := range warnings {
-		if w.Code == reportCodeSessionStuck && w.Subject == "192.0.2.1" {
+		if w.Code == codeDoctorBGPSessionStuck && w.Subject == "192.0.2.1" {
 			found = true
 			break
 		}
@@ -66,7 +70,7 @@ func TestSessionStuckWarning(t *testing.T) {
 	sh.onStateChange(PeerStateConnecting, PeerStateEstablished)
 	warnings = report.Warnings()
 	for _, w := range warnings {
-		if w.Code == reportCodeSessionStuck && w.Subject == "192.0.2.1" {
+		if w.Code == codeDoctorBGPSessionStuck && w.Subject == "192.0.2.1" {
 			t.Fatal("session-stuck warning not cleared after Established")
 		}
 	}
@@ -87,7 +91,7 @@ func TestSessionStuckClearedOnStop(t *testing.T) {
 	warnings := report.Warnings()
 	found := false
 	for _, w := range warnings {
-		if w.Code == reportCodeSessionStuck && w.Subject == "192.0.2.2" {
+		if w.Code == codeDoctorBGPSessionStuck && w.Subject == "192.0.2.2" {
 			found = true
 		}
 	}
@@ -99,7 +103,7 @@ func TestSessionStuckClearedOnStop(t *testing.T) {
 
 	warnings = report.Warnings()
 	for _, w := range warnings {
-		if w.Code == reportCodeSessionStuck && w.Subject == "192.0.2.2" {
+		if w.Code == codeDoctorBGPSessionStuck && w.Subject == "192.0.2.2" {
 			t.Fatal("session-stuck warning not cleared after stop")
 		}
 	}
@@ -120,7 +124,7 @@ func TestSessionFlapDetection(t *testing.T) {
 	warnings := report.Warnings()
 	found := false
 	for _, w := range warnings {
-		if w.Code == reportCodeSessionFlap && w.Subject == "192.0.2.3" {
+		if w.Code == codeDoctorBGPSessionFlap && w.Subject == "192.0.2.3" {
 			found = true
 			break
 		}
@@ -133,7 +137,7 @@ func TestSessionFlapDetection(t *testing.T) {
 
 	warnings = report.Warnings()
 	for _, w := range warnings {
-		if w.Code == reportCodeSessionFlap && w.Subject == "192.0.2.3" {
+		if w.Code == codeDoctorBGPSessionFlap && w.Subject == "192.0.2.3" {
 			t.Fatal("session-flap warning not cleared after stop")
 		}
 	}
@@ -151,7 +155,7 @@ func TestEORTimeoutWarning(t *testing.T) {
 	// Before timeout: no warning.
 	warnings := report.Warnings()
 	for _, w := range warnings {
-		if w.Code == reportCodeEORTimeout {
+		if w.Code == codeDoctorBGPEORTimeout {
 			t.Fatal("eor-timeout warning raised before timeout")
 		}
 	}
@@ -161,7 +165,7 @@ func TestEORTimeoutWarning(t *testing.T) {
 	warnings = report.Warnings()
 	found := false
 	for _, w := range warnings {
-		if w.Code == reportCodeEORTimeout && w.Subject == "192.0.2.10" {
+		if w.Code == codeDoctorBGPEORTimeout && w.Subject == "192.0.2.10" {
 			found = true
 			break
 		}
@@ -188,7 +192,7 @@ func TestEORTimeoutClearedOnAllFamilies(t *testing.T) {
 	warnings := report.Warnings()
 	found := false
 	for _, w := range warnings {
-		if w.Code == reportCodeEORTimeout && w.Subject == "192.0.2.11" {
+		if w.Code == codeDoctorBGPEORTimeout && w.Subject == "192.0.2.11" {
 			found = true
 		}
 	}
@@ -201,7 +205,7 @@ func TestEORTimeoutClearedOnAllFamilies(t *testing.T) {
 	warnings = report.Warnings()
 	stillActive := false
 	for _, w := range warnings {
-		if w.Code == reportCodeEORTimeout && w.Subject == "192.0.2.11" {
+		if w.Code == codeDoctorBGPEORTimeout && w.Subject == "192.0.2.11" {
 			stillActive = true
 		}
 	}
@@ -213,7 +217,7 @@ func TestEORTimeoutClearedOnAllFamilies(t *testing.T) {
 	sh.onEORReceived()
 	warnings = report.Warnings()
 	for _, w := range warnings {
-		if w.Code == reportCodeEORTimeout && w.Subject == "192.0.2.11" {
+		if w.Code == codeDoctorBGPEORTimeout && w.Subject == "192.0.2.11" {
 			t.Fatal("eor-timeout warning not cleared after all family EORs received")
 		}
 	}
@@ -238,7 +242,7 @@ func TestEORTimeoutCancelledBeforeFiring(t *testing.T) {
 	// Warning should never have fired.
 	warnings := report.Warnings()
 	for _, w := range warnings {
-		if w.Code == reportCodeEORTimeout && w.Subject == "192.0.2.12" {
+		if w.Code == codeDoctorBGPEORTimeout && w.Subject == "192.0.2.12" {
 			t.Fatal("eor-timeout warning raised despite EOR received before timeout")
 		}
 	}
@@ -259,7 +263,7 @@ func TestEORTimeoutZeroRestartTime(t *testing.T) {
 
 	warnings := report.Warnings()
 	for _, w := range warnings {
-		if w.Code == reportCodeEORTimeout {
+		if w.Code == codeDoctorBGPEORTimeout {
 			t.Fatal("eor-timeout should not fire with restart-time=0")
 		}
 	}
@@ -308,10 +312,166 @@ func TestSessionFlapNotTriggeredWithSlowTransitions(t *testing.T) {
 
 	warnings := report.Warnings()
 	for _, w := range warnings {
-		if w.Code == reportCodeSessionFlap && w.Subject == "192.0.2.4" {
+		if w.Code == codeDoctorBGPSessionFlap && w.Subject == "192.0.2.4" {
 			t.Fatal("session-flap warning raised for slow transitions")
 		}
 	}
 
+	sh.stop()
+}
+
+// VALIDATES: AC-1 -- every report-bus code a BGP session raises is a doctor
+// code spelled once, described by `ze show diagnostic`, and registered as an
+// event code, so recent-events declares it.
+// PREVENTS: a bus code that `show doctor` renders under doctor-recent-events
+// because nothing describes it, or an old spelling surviving the rename.
+func TestBGPReportCodesAreDoctorCodes(t *testing.T) {
+	want := map[string]string{
+		codeDoctorBGPSessionStuck:         "doctor-bgp-session-stuck",
+		codeDoctorBGPSessionFlap:          "doctor-bgp-session-flap",
+		codeDoctorBGPEORTimeout:           "doctor-bgp-eor-timeout",
+		codeDoctorBGPOpQueueFull:          "doctor-bgp-op-queue-full",
+		CodeDoctorBGPPrefixThreshold:      "doctor-bgp-prefix-threshold",
+		codeDoctorBGPPrefixHold:           "doctor-bgp-prefix-hold",
+		CodeDoctorBGPPrefixStale:          "doctor-bgp-prefix-stale",
+		codeDoctorBGPNotificationSent:     "doctor-bgp-notification-sent",
+		codeDoctorBGPNotificationReceived: "doctor-bgp-notification-received",
+		codeDoctorBGPSessionDropped:       "doctor-bgp-session-dropped",
+		codeDoctorBGPRouteCountAnomaly:    "doctor-bgp-route-count-anomaly",
+		codeDoctorBGPSendHoldExpired:      "doctor-bgp-send-hold-expired",
+	}
+	events := diagnostic.EventCodes()
+	for code, spelling := range want {
+		if code != spelling {
+			t.Errorf("code %q, want %q", code, spelling)
+		}
+		if diagnostic.Lookup(code) == nil {
+			t.Errorf("%s has no diagnostic metadata: ze show diagnostic cannot describe it", code)
+		}
+		if !slices.Contains(events, code) {
+			t.Errorf("%s is not a registered event code: recent-events does not declare it", code)
+		}
+	}
+	if len(sessionEventCodes) != len(want) {
+		t.Errorf("sessionEventCodes holds %d codes, want %d", len(sessionEventCodes), len(want))
+	}
+}
+
+// VALIDATES: AC-2 -- the `bgp` health row the reactor registers degrades while
+// a session is stuck, read over the reactor's own constant.
+// PREVENTS: a health row filtering on a spelling the reactor no longer raises,
+// which would read healthy while a peer never establishes.
+func TestBGPHealthRowDegradesOnSessionStuck(t *testing.T) {
+	report.ResetForTest()
+	t.Cleanup(report.ResetForTest)
+
+	if status := bgpHealthStatus(t); status != health.StatusHealthy {
+		t.Fatalf("bgp health row before any warning = %s, want healthy", status)
+	}
+
+	clk := newTestClock()
+	sh := newTestSessionHealth("192.0.2.1", clk)
+	sh.onStateChange(PeerStateStopped, PeerStateConnecting)
+	clk.Add(testStuckTimeout + 20*time.Millisecond)
+
+	if status := bgpHealthStatus(t); status != health.StatusDegraded {
+		t.Fatalf("bgp health row with a stuck session = %s, want degraded", status)
+	}
+
+	sh.onStateChange(PeerStateConnecting, PeerStateEstablished)
+	if status := bgpHealthStatus(t); status != health.StatusHealthy {
+		t.Fatalf("bgp health row after Established = %s, want healthy", status)
+	}
+	sh.stop()
+}
+
+// bgpHealthStatus answers the status of the `bgp` row of the default health
+// registry, failing the test when no such row is registered.
+func bgpHealthStatus(t *testing.T) health.Status {
+	t.Helper()
+	for _, component := range health.Check().Components {
+		if component.Name == reportSourceBGP {
+			return component.Status
+		}
+	}
+	t.Fatal("no bgp row in the health registry")
+	return ""
+}
+
+// VALIDATES: AC-3 with AC-7 to AC-10, AC-13, AC-14 and AC-17 -- every BGP
+// session raise carries the command that fixes its subject on the bus issue
+// (report.Issue.Fix), which recentEventsDiagnostic draws as the row's fix
+// (TestRecentEventsRendersRaiseFix proves the drawing).
+// PREVENTS: a BGP row whose fix falls back to `show warnings` or `show errors`.
+func TestBGPRaiseCarriesFix(t *testing.T) {
+	report.ResetForTest()
+	t.Cleanup(report.ResetForTest)
+	const addr = "192.0.2.1"
+	const peerFix = "ze show bgp peer " + addr
+	const maximumFix = "set bgp peer peer1 session family ipv4/unicast prefix maximum <n>"
+
+	clk := newTestClock()
+	sh := newTestSessionHealth(addr, clk)
+	sh.onStateChange(PeerStateStopped, PeerStateConnecting)
+	clk.Add(testStuckTimeout + 20*time.Millisecond)
+	raisePrefixThreshold(addr, "bgp peer peer1", "ipv4/unicast", 80, 80, 100)
+	raisePrefixHold(addr, "bgp peer peer1", "ipv4/unicast")
+	raisePrefixStale(addr, "2020-01-01", clk.Now())
+
+	warnings := map[string]string{
+		codeDoctorBGPSessionStuck:    peerFix,
+		CodeDoctorBGPPrefixThreshold: maximumFix,
+		codeDoctorBGPPrefixHold:      maximumFix,
+		CodeDoctorBGPPrefixStale:     "update bgp peer " + addr + " prefix",
+	}
+	for code, fix := range warnings {
+		found := false
+		for _, w := range report.Warnings() {
+			if w.Code != code {
+				continue
+			}
+			found = true
+			if w.Fix != fix {
+				t.Errorf("%s warning fix = %q, want %q", code, w.Fix, fix)
+			}
+		}
+		if !found {
+			t.Errorf("no %s warning raised", code)
+		}
+	}
+	stuckNamesState := false
+	for _, w := range report.Warnings() {
+		if w.Code == codeDoctorBGPSessionStuck && strings.Contains(w.Message, PeerStateConnecting.String()) {
+			stuckNamesState = true
+		}
+	}
+	if !stuckNamesState {
+		t.Errorf("the stuck warning does not name the FSM state %s: %v", PeerStateConnecting, report.Warnings())
+	}
+
+	raiseNotificationError("sent", addr, 6, 4)
+	raiseNotificationError("received", addr, 6, 2)
+	raiseSessionDropped(addr, "tcp-failure")
+	raiseRouteCountAnomaly(addr, 200, 50)
+	raiseSendHoldExpired(addr, 8*time.Minute)
+	errorCodes := []string{
+		codeDoctorBGPNotificationSent, codeDoctorBGPNotificationReceived,
+		codeDoctorBGPSessionDropped, codeDoctorBGPRouteCountAnomaly, codeDoctorBGPSendHoldExpired,
+	}
+	for _, code := range errorCodes {
+		found := false
+		for _, e := range report.Errors(0) {
+			if e.Code != code {
+				continue
+			}
+			found = true
+			if e.Fix != peerFix {
+				t.Errorf("%s error fix = %q, want %q", code, e.Fix, peerFix)
+			}
+		}
+		if !found {
+			t.Errorf("no %s error raised", code)
+		}
+	}
 	sh.stop()
 }

@@ -1,8 +1,8 @@
-# Test: a reload that bumps ONLY the prefix `updated` dates clears the prefix-stale
+# Test: a reload that bumps ONLY the prefix `updated` dates clears the doctor-bgp-prefix-stale
 #       warning on the running peer, without restarting the session
 # Initial config: peer1 carries updated 2020-01-01 -- past the 180-day threshold
 # After SIGHUP:   peer1 carries updated 2099-01-01 -- nothing else differs
-# Expected: `show warnings` stops reporting bgp/prefix-stale, and ze reports the
+# Expected: `show warnings` stops reporting bgp/doctor-bgp-prefix-stale, and ze reports the
 #           change as an in-place settings swap rather than a peer restart.
 #
 # VALIDATES: a PeeringDB refresh that touches only the dates reaches a running peer.

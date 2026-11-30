@@ -59,7 +59,7 @@ func peerStopsReadingCloseWindowBranches(t *testing.T) {
 // fail to put a blocked writer in front of the hold timer.
 func peerStopsReadingBlockedWriterBranches(t *testing.T) {
 	const quietLog = "level=INFO msg=\"session closed\" peer=172.30.44.4 reason=\"hold timer expired\"\n"
-	const notifiedLog = "level=WARN msg=\"notification sent\" peer=172.30.44.4 code=\"Hold Timer Expired\" subcode=0\n" + quietLog
+	const notifiedLog = "level=WARN msg=\"notification sent\" peer=172.30.44.4 notify-code=\"Hold Timer Expired\" subcode=0 code=doctor-bgp-notification-sent\n" + quietLog
 
 	blocked := peerStopsReadingFrozen{zeLogs: quietLog, socketSeen: true, unsentOctetsMax: peerStopsReadingQueueFloor}
 	if err := blocked.blockedWriterVerdict(); err != nil {

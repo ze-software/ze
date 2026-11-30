@@ -1458,7 +1458,8 @@ func (s *Session) logNotifyOutcome(code message.NotifyErrorCode, subcode uint8, 
 		// (ai/rules/cli.md). At most one per teardown, the same as the success line.
 		sessionLogger().Warn("notification send failed",
 			"peer", s.settings.Address,
-			"code", code, "subcode", notifySubcodeValue(code, subcode),
+			"notify-code", code, "subcode", notifySubcodeValue(code, subcode),
+			"code", codeDoctorBGPSessionDropped,
 			"error", err,
 		)
 	}

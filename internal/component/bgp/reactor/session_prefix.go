@@ -26,37 +26,33 @@ import (
 // reportSourceBGP is the report bus source name for BGP-originated issues.
 const reportSourceBGP = "bgp"
 
-// reportCodePrefixThreshold is the report bus code for "per-family prefix
-// count is at or above the configured warning threshold".
-const reportCodePrefixThreshold = "prefix-threshold"
+// The report-bus codes this file raises are doctor codes spelled in
+// doctor_codes.go and registered as event codes in register_diagnostic.go. The
+// subject of each is the peer address, except prefix-threshold, whose subject is
+// "<addr>/<family>" so one warning stands per family. The route-count anomaly is
+// an error (an event, not a state) because the drop already happened even if
+// the count recovers.
 
-// reportCodePrefixStale is the report bus code for "PrefixUpdated date is
-// older than stalenessThreshold (180 days)".
-const reportCodePrefixStale = "prefix-stale"
+// peerShowFix is the command that shows one peer, its state, its counters and
+// its last error: the fix of every session event this package raises.
+func peerShowFix(peerAddr string) string {
+	return exampleShowBGPPeer + " " + peerAddr
+}
 
-// reportCodePrefixHold is the report bus code for "a prefix limit stopped this
-// session and the peer is held down until an operator acts". The Subject is the
-// peer address: one peer holds for one family at a time, and the family is in
-// the message.
-const reportCodePrefixHold = "prefix-hold"
+// prefixMaximumFix is the command that raises one family's prefix maximum,
+// which is also the configuration change that recreates a peer held down after
+// its prefix limit. owner names the peer as its configuration does
+// (peerListenOwner).
+func prefixMaximumFix(owner, fam string) string {
+	var b textbuf.Buffer
+	return b.Str("set ").Str(owner).Str(" session family ").Str(fam).Str(" prefix maximum <n>").String()
+}
 
-// reportCodeNotificationSent is the report bus code for "this ze instance
-// sent a BGP NOTIFICATION to a peer". The Subject is the peer address.
-const reportCodeNotificationSent = "notification-sent"
-
-// reportCodeNotificationReceived is the report bus code for "this ze instance
-// received a BGP NOTIFICATION from a peer". The Subject is the peer address.
-const reportCodeNotificationReceived = "notification-received"
-
-// reportCodeSessionDropped is the report bus code for "an Established BGP
-// session ended without a NOTIFICATION exchange (hold-timer expiry, TCP
-// loss, peer FIN)". The Subject is the peer address.
-const reportCodeSessionDropped = "session-dropped"
-
-// reportCodeRouteCountAnomaly is the report bus code for "received prefix
-// count dropped >50% in a single UPDATE". This is an error (event, not state)
-// because the drop already happened even if the count recovers.
-const reportCodeRouteCountAnomaly = "route-count-anomaly"
+// prefixRefreshFix is the editor command that fetches a peer's prefix limits
+// and their updated date from PeeringDB again.
+func prefixRefreshFix(peerAddr string) string {
+	return "update bgp peer " + peerAddr + " prefix"
+}
 
 // minRouteCountAnomalyThreshold is the minimum aggregate prefix count before
 // the >50% drop anomaly check activates. Small peer tables (route-server
@@ -69,16 +65,17 @@ const minRouteCountAnomalyThreshold int64 = 100
 func raiseNotificationError(dir, peerAddr string, code, subcode uint8) {
 	var reportCode string
 	if dir == "sent" {
-		reportCode = reportCodeNotificationSent
+		reportCode = codeDoctorBGPNotificationSent
 	} else {
-		reportCode = reportCodeNotificationReceived
+		reportCode = codeDoctorBGPNotificationReceived
 	}
 	var b textbuf.Buffer
-	report.RaiseError(
+	report.RaiseErrorFix(
 		reportSourceBGP,
 		reportCode,
 		peerAddr,
 		b.Reset().Str("BGP NOTIFICATION ").Str(dir).Str(" (code ").Int(int64(code)).Str(" subcode ").Int(int64(subcode)).Str(")").String(),
+		peerShowFix(peerAddr),
 		map[string]any{"code": code, "subcode": subcode, "direction": dir},
 	)
 }
@@ -87,12 +84,28 @@ func raiseNotificationError(dir, peerAddr string, code, subcode uint8) {
 // bus. Called when the FSM leaves Established without a NOTIFICATION exchange,
 // indicating an unexpected teardown (hold-timer expiry, TCP loss, peer FIN).
 func raiseSessionDropped(peerAddr, reason string) {
-	report.RaiseError(
+	report.RaiseErrorFix(
 		reportSourceBGP,
-		reportCodeSessionDropped,
+		codeDoctorBGPSessionDropped,
 		peerAddr,
 		"BGP session dropped: "+reason,
+		peerShowFix(peerAddr),
 		map[string]any{"reason": reason},
+	)
+}
+
+// raiseSendHoldExpired pushes a send-hold-expired error event onto the report
+// bus when the RFC 9687 Send Hold Timer ends a session: ze could send nothing to
+// the peer for the whole duration.
+func raiseSendHoldExpired(peerAddr string, duration time.Duration) {
+	var b textbuf.Buffer
+	report.RaiseErrorFix(
+		reportSourceBGP,
+		codeDoctorBGPSendHoldExpired,
+		peerAddr,
+		b.Str("send hold timer expired (RFC 9687): ze could send nothing to the peer for ").Str(duration.String()).Str(", so the session ended").String(),
+		peerShowFix(peerAddr),
+		map[string]any{"duration": duration.String()},
 	)
 }
 
@@ -105,14 +118,16 @@ func prefixThresholdSubject(peerAddr, family string) string {
 
 // raisePrefixThreshold pushes a prefix-threshold warning onto the report bus.
 // The producer is responsible for hot-path dedup (prefixCounts.warned), so
-// this is called only on the upward edge.
-func raisePrefixThreshold(peerAddr, fam string, count, warning, maximum uint32) {
+// this is called only on the upward edge. owner names the peer as its
+// configuration does (peerListenOwner), for the fix.
+func raisePrefixThreshold(peerAddr, owner, fam string, count, warning, maximum uint32) {
 	var b textbuf.Buffer
-	report.RaiseWarning(
+	report.RaiseWarningFix(
 		reportSourceBGP,
-		reportCodePrefixThreshold,
+		CodeDoctorBGPPrefixThreshold,
 		prefixThresholdSubject(peerAddr, fam),
 		b.Reset().Str(fam).Str(" prefix count ").Uint32(count).Str(" at or above warning threshold ").Uint32(warning).Str(" (max ").Uint32(maximum).Str(")").String(),
+		prefixMaximumFix(owner, fam),
 		map[string]any{
 			"family":  fam,
 			"count":   count,
@@ -127,7 +142,7 @@ func raisePrefixThreshold(peerAddr, fam string, count, warning, maximum uint32) 
 func clearPrefixThreshold(peerAddr, fam string) {
 	report.ClearWarning(
 		reportSourceBGP,
-		reportCodePrefixThreshold,
+		CodeDoctorBGPPrefixThreshold,
 		prefixThresholdSubject(peerAddr, fam),
 	)
 }
@@ -136,13 +151,16 @@ func clearPrefixThreshold(peerAddr, fam string) {
 // is held down after a prefix-limit teardown. It stays raised for as long as the
 // peer is held, which is until an operator recreates the peer, so `ze show
 // warnings` and the login banner can tell a deliberate hold from a broken peer.
-func raisePrefixHold(peerAddr, fam string) {
+// The fix is the configuration change that recreates the peer once committed.
+// owner names the peer as its configuration does (peerListenOwner).
+func raisePrefixHold(peerAddr, owner, fam string) {
 	var b textbuf.Buffer
-	report.RaiseWarning(
+	report.RaiseWarningFix(
 		reportSourceBGP,
-		reportCodePrefixHold,
+		codeDoctorBGPPrefixHold,
 		peerAddr,
 		b.Reset().Str("held down: ").Str(fam).Str(" exceeded its prefix maximum and asks for no reconnect").String(),
+		prefixMaximumFix(owner, fam),
 		map[string]any{"family": fam, "reconnect": PrefixReconnectNever.String()},
 	)
 }
@@ -150,7 +168,7 @@ func raisePrefixHold(peerAddr, fam string) {
 // clearPrefixHold removes any prefix-hold warning for a peer. Called from
 // Peer.cleanup, so a peer that stops or is recreated leaves no stale warning.
 func clearPrefixHold(peerAddr string) {
-	report.ClearWarning(reportSourceBGP, reportCodePrefixHold, peerAddr)
+	report.ClearWarning(reportSourceBGP, codeDoctorBGPPrefixHold, peerAddr)
 }
 
 // raisePrefixStale pushes a prefix-stale warning for a peer if its
@@ -159,22 +177,23 @@ func clearPrefixHold(peerAddr string) {
 // peer config reload.
 func raisePrefixStale(peerAddr, prefixUpdated string, now time.Time) {
 	if isPrefixDataStale(prefixUpdated, now) {
-		report.RaiseWarning(
+		report.RaiseWarningFix(
 			reportSourceBGP,
-			reportCodePrefixStale,
+			CodeDoctorBGPPrefixStale,
 			peerAddr,
 			"prefix data updated "+prefixUpdated+" (>180 days old)",
+			prefixRefreshFix(peerAddr),
 			map[string]any{"updated": prefixUpdated},
 		)
 		return
 	}
-	report.ClearWarning(reportSourceBGP, reportCodePrefixStale, peerAddr)
+	report.ClearWarning(reportSourceBGP, CodeDoctorBGPPrefixStale, peerAddr)
 }
 
 // clearPrefixStale removes any prefix-stale warning for a peer. Called on
 // peer remove so cleared peers do not linger on the report bus.
 func clearPrefixStale(peerAddr string) {
-	report.ClearWarning(reportSourceBGP, reportCodePrefixStale, peerAddr)
+	report.ClearWarning(reportSourceBGP, CodeDoctorBGPPrefixStale, peerAddr)
 }
 
 // raiseRouteCountAnomaly pushes a route-count-anomaly error event onto the
@@ -182,11 +201,12 @@ func clearPrefixStale(peerAddr string) {
 // UPDATE. This is an error (event) because the drop already happened.
 func raiseRouteCountAnomaly(peerAddr string, before, after int64) {
 	var b textbuf.Buffer
-	report.RaiseError(
+	report.RaiseErrorFix(
 		reportSourceBGP,
-		reportCodeRouteCountAnomaly,
+		codeDoctorBGPRouteCountAnomaly,
 		peerAddr,
 		b.Reset().Str("received prefix count dropped from ").Int(before).Str(" to ").Int(after).Str(" (>50% in one update)").String(),
+		peerShowFix(peerAddr),
 		map[string]any{"before": before, "after": after},
 	)
 }
@@ -930,7 +950,7 @@ func (s *Session) applyPrefixCheck(fk uint32, delta int64) (*message.Notificatio
 		if !s.prefixCounts.warned[fk] {
 			s.prefixCounts.warned[fk] = true
 			s.setPrefixWarningExceededMetric(famName, 1)
-			raisePrefixThreshold(s.peerLabel(), famName, uint32(current), warning, maximum) //nolint:gosec // current bounded by maximum (uint32) before this branch
+			raisePrefixThreshold(s.peerLabel(), peerListenOwner(s.settings), famName, uint32(current), warning, maximum) //nolint:gosec // current bounded by maximum (uint32) before this branch
 			sessionLogger().Warn("prefix count reached warning threshold",
 				"peer", s.settings.Address,
 				"family", famName,

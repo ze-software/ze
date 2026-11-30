@@ -1560,6 +1560,30 @@ destination; that report gives `ze show bgp peers` as the next check.
 <!-- source: internal/component/bgp/reactor/selected_cleanup.go -- retireSelectedOwner -->
 <!-- source: internal/component/bgp/reactor/selected_refresh_owner.go -- joinSelectedRefreshClose -->
 
+A BGP session raises its own problems on the bus under doctor codes the
+reactor spells in `doctor_codes.go` and registers as event codes
+(`sessionEventCodes`): the warnings `doctor-bgp-session-stuck` (naming the FSM
+state the session waits in), `doctor-bgp-session-flap`, `doctor-bgp-eor-timeout`,
+`doctor-bgp-op-queue-full`, `doctor-bgp-prefix-threshold`,
+`doctor-bgp-prefix-hold` and `doctor-bgp-prefix-stale`, and the error events
+`doctor-bgp-notification-sent`, `doctor-bgp-notification-received`,
+`doctor-bgp-session-dropped`, `doctor-bgp-route-count-anomaly` and
+`doctor-bgp-send-hold-expired`. Every raise carries its fix: `ze show bgp peer
+<address>` for a session event, the `set` of the peer's `prefix maximum` for a
+threshold or a hold, `update bgp peer <address> prefix` for stale limit data,
+and the `set` of `behavior op-queue-size` for a full queue. The reactor also
+registers the `bgp` health row over its own constants of the stuck, flap and
+EOR codes, so the row and the raises share one spelling. The reactor's
+`bgp-runtime` check registers at the `runtime` phase beside
+`bgp-source-receipt-issuer`; it declares no bus warning code, so these warnings
+stay `recent-events` rows.
+<!-- source: internal/component/bgp/reactor/register_diagnostic.go -- sessionEventCodes, init -->
+<!-- source: internal/component/bgp/reactor/session_prefix.go -- peerShowFix, prefixMaximumFix, prefixRefreshFix, raiseSendHoldExpired -->
+<!-- source: internal/component/bgp/reactor/register_doctor_runtime.go -- bgpRuntimeDiagnostics -->
+<!-- test: internal/component/bgp/reactor/session_health_test.go TestBGPReportCodesAreDoctorCodes -->
+<!-- test: internal/component/bgp/reactor/session_health_test.go TestBGPHealthRowDegradesOnSessionStuck -->
+<!-- test: internal/component/bgp/reactor/session_health_test.go TestBGPRaiseCarriesFix -->
+
 The check declares `doctor-recent-events` and every event code. An owner that
 raises a transient code on the bus registers it from its `init()` with
 `diagnostic.RegisterEventCode(diagnostic.EventCode{Code: ...})`, the code a

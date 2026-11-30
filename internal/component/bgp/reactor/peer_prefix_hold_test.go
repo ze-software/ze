@@ -163,7 +163,7 @@ func TestPeerHeldDownAfterPrefixTeardown(t *testing.T) {
 
 	held := false
 	for _, w := range report.Warnings() {
-		if w.Source == reportSourceBGP && w.Code == reportCodePrefixHold && w.Subject == "127.0.0.1" {
+		if w.Source == reportSourceBGP && w.Code == codeDoctorBGPPrefixHold && w.Subject == "127.0.0.1" {
 			held = true
 			assert.Contains(t, w.Message, "ipv4/unicast", "the warning must name the family that held the peer")
 		}

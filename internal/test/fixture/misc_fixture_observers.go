@@ -335,7 +335,7 @@ func staleWarning(ctx context.Context, plugin *sdk.Plugin) bool {
 	warnings, _ := value["warnings"].([]any)
 	for _, raw := range warnings {
 		warning, _ := raw.(map[string]any)
-		if warning["source"] == namespaceBGP && warning["code"] == "prefix-stale" {
+		if warning["source"] == namespaceBGP && warning["code"] == "doctor-bgp-prefix-stale" {
 			return true
 		}
 	}
@@ -347,13 +347,13 @@ func reloadPrefixScenario(ctx context.Context, plugin *sdk.Plugin) error {
 		return errors.New("peer1 initial-sync EOR never reached the wire")
 	}
 	if !Poll(ctx, 100, 100*time.Millisecond, func() bool { return staleWarning(ctx, plugin) }) {
-		return errors.New("timed out waiting for the prefix-stale warning to be raised")
+		return errors.New("timed out waiting for the doctor-bgp-prefix-stale warning to be raised")
 	}
 	if err := os.WriteFile("saw-stale", []byte("1"), 0o600); err != nil {
 		return err
 	}
 	if !Poll(ctx, 150, 100*time.Millisecond, func() bool { return !staleWarning(ctx, plugin) }) {
-		return errors.New("timed out waiting for the prefix-stale warning to clear after reload")
+		return errors.New("timed out waiting for the doctor-bgp-prefix-stale warning to clear after reload")
 	}
 	fmt.Fprintln(os.Stderr, "OK: refreshed prefix dates cleared the stale warning")
 	return nil

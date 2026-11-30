@@ -950,7 +950,7 @@ func prefixReconnectDecision(settings *PeerSettings, err error, count uint32) (p
 // prefix-hold warning until the peer is recreated.
 func (p *Peer) holdDownAfterPrefixTeardown(fam string) {
 	p.setState(PeerStateIdleHold)
-	raisePrefixHold(p.peerAddrLabel(), fam)
+	raisePrefixHold(p.peerAddrLabel(), peerListenOwner(p.settings), fam)
 	peerLogger().Error("prefix limit teardown, peer held down",
 		"peer", p.settings.Address,
 		"family", fam,

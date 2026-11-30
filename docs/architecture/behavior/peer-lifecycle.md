@@ -570,7 +570,7 @@ The down, on every exit from `runOnce`:
    `rpc.ReasonLocalClose` and `rpc.ReasonAdjRIBInInvalid` (RFC 7854 Section
    4.9).
 5. If nothing else reported the close (`sessionDroppedOwed`), raise
-   `session-dropped` on the report bus via `raiseSessionDropped`. Two
+   `doctor-bgp-session-dropped` on the report bus via `raiseSessionDropped`. Two
    closes owe none, because the operator already sees their event: one
    where a NOTIFICATION was exchanged (`notificationExchanged == true`),
    and one whose recorded close reason is a write budget expiry
@@ -602,7 +602,7 @@ receiver sends Cease / Out of Resources.
 | `ErrTeardown` (API-initiated stop) | Reset `delay` to `reconnectMin`, continue loop immediately. No wait. `prefixTeardownCount` is kept, unless the torn-down session was stable (row above). |
 | Cycle returns nil (err == nil) | Reset `delay` to `reconnectMin` and `prefixTeardownCount` to 0. This arm runs only when `runOnce` published no session (the peer is stopping or administratively down). |
 | Administrative hold or wake | Reset `delay` to `reconnectMin`: `Disable` parks the loop and `Enable` retries at once. |
-| Prefix teardown, family mode `never` (the default) | No delay, because there is no next attempt. The peer enters `PeerStateIdleHold`, raises a `prefix-hold` warning, refuses inbound connections and waits for the peer context to end. Only an operator recreating the peer brings it back. |
+| Prefix teardown, family mode `never` (the default) | No delay, because there is no next attempt. The peer enters `PeerStateIdleHold`, raises a `doctor-bgp-prefix-hold` warning, refuses inbound connections and waits for the peer context to end. Only an operator recreating the peer brings it back. |
 | Prefix teardown, family mode `timer` (`idle-timeout > 0`) | Separate backoff: `PrefixIdleTimeout * 2^(teardownCount-1)`, capped at 1 hour. `prefixTeardownCount` capped at 60 to prevent `time.Duration` overflow. Per RFC 4486. |
 | Prefix teardown, family mode `backoff` | The normal exponential backoff of the first row. This is the explicit opt-in, and it was the accidental behavior of every zero `idle-timeout` until 2026-08-03. |
 | Inbound connection arrives during backoff | Reset `delay` to `reconnectMin` and continue immediately. `inboundNotify` is a buffered channel (size 1) signaled by `setInboundConnection`. |
@@ -1168,7 +1168,7 @@ The selected session's run loop and `runOnce` cleanup have already joined;
 
 Steps:
 
-1. Clear negotiated capabilities, the prefix-hold warning and encoding contexts,
+1. Clear negotiated capabilities, the doctor-bgp-prefix-hold warning and encoding contexts,
    then stop the BFD client.
 2. Under `p.mu`, seal incoming admission with `incomingClosed`, take and clear
    pending and inbound ownership, and clear the collision reservation and `cancel`.

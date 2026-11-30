@@ -443,7 +443,7 @@ func (p *announceAttrs) emit(base, dst []byte) (int, bool) {
 		}
 		if id := edit.Commit(ap); edit.SlotFailed(id) {
 			routesLogger().Warn("announce rejected: attribute plan refused at commit",
-				"code", e.code, "action", "route not sent to this peer")
+				"attr-code", e.code, "action", "route not sent to this peer", "code", codeDoctorBGPRouteNotSent)
 			return 0, false
 		}
 	}

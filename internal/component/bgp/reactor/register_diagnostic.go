@@ -5,7 +5,11 @@
 
 package reactor
 
-import "github.com/ze-software/ze/internal/core/diagnostic"
+import (
+	"github.com/ze-software/ze/internal/core/diagnostic"
+	"github.com/ze-software/ze/internal/core/health"
+	"github.com/ze-software/ze/internal/core/report"
+)
 
 // The reactor raises write failures and final route refusals on the report
 // bus, so it declares their codes to the recent-events
@@ -48,4 +52,34 @@ func init() {
 	if err := diagnostic.RegisterEventCode(diagnostic.EventCode{Code: codeDoctorBGPMalformedFromPeer}); err != nil {
 		panic("BUG: bgp reactor: malformed UPDATE from peer event code registration failed: " + err.Error())
 	}
+	for _, event := range sessionEventCodes {
+		if err := diagnostic.RegisterEventCode(event); err != nil {
+			panic("BUG: bgp reactor: session event code registration failed: " + err.Error())
+		}
+	}
+
+	// The reactor raises the three codes this row reads, so it owns the row and
+	// spells the codes once (ai/rules/plugins.md): bgp/plugin, which registered
+	// it before, imports no reactor and repeated them as literals.
+	health.Register(reportSourceBGP, report.HealthProbeDegraded(
+		codeDoctorBGPSessionStuck, codeDoctorBGPSessionFlap, codeDoctorBGPEORTimeout))
+}
+
+// sessionEventCodes are the report-bus codes a BGP session raises: its health
+// warnings, its prefix-limit warnings, the NOTIFICATIONs it exchanged, its drops
+// and its Send Hold Timer expiry. Every site that raises one carries the fix for
+// its peer.
+var sessionEventCodes = []diagnostic.EventCode{
+	{Code: codeDoctorBGPSessionStuck},
+	{Code: codeDoctorBGPSessionFlap},
+	{Code: codeDoctorBGPEORTimeout},
+	{Code: codeDoctorBGPOpQueueFull},
+	{Code: CodeDoctorBGPPrefixThreshold},
+	{Code: codeDoctorBGPPrefixHold},
+	{Code: CodeDoctorBGPPrefixStale},
+	{Code: codeDoctorBGPNotificationSent},
+	{Code: codeDoctorBGPNotificationReceived},
+	{Code: codeDoctorBGPSessionDropped},
+	{Code: codeDoctorBGPRouteCountAnomaly},
+	{Code: codeDoctorBGPSendHoldExpired},
 }

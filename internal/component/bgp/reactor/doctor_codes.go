@@ -17,14 +17,46 @@ const (
 	CodeDoctorBGPRFC8212NoPolicy = "doctor-bgp-rfc8212-no-policy"
 	// CodeDoctorBGPCaptureDirectory is the doctor diagnostic code "doctor-bgp-capture-directory".
 	CodeDoctorBGPCaptureDirectory = "doctor-bgp-capture-directory"
-	exampleShowDoctor             = "ze show doctor"
-	exampleShowErrors             = "ze show errors"
-	exampleShowBGPPeerList        = "ze show bgp peer list"
-	fixBFDUnavailable             = "ze show bfd sessions"
-	fixDefaultOriginateNotSent    = exampleShowBGPPeerList
-	fixRouteNotSent               = exampleShowBGPPeerList
-	fixCachePressure              = "ze show cache"
-	fixMalformedFromPeer          = exampleShowBGPPeerList
+	// CodeDoctorBGPPrefixThreshold is the report-bus warning "a family's received
+	// prefix count reached its warning threshold" (raisePrefixThreshold). The
+	// login banner in bgp/config reads it.
+	CodeDoctorBGPPrefixThreshold = "doctor-bgp-prefix-threshold"
+	// CodeDoctorBGPPrefixStale is the report-bus warning "a peer's prefix limit
+	// data is older than 180 days" (raisePrefixStale). The login banner in
+	// bgp/config reads it.
+	CodeDoctorBGPPrefixStale = "doctor-bgp-prefix-stale"
+
+	// The report-bus codes a session raises (session_health.go,
+	// session_prefix.go, peer.go, session_write.go). Each is registered as an
+	// event code (register_diagnostic.go), so recent-events declares it and
+	// answers its row with the fix the raise carried.
+	codeDoctorBGPSessionStuck         = "doctor-bgp-session-stuck"
+	codeDoctorBGPSessionFlap          = "doctor-bgp-session-flap"
+	codeDoctorBGPEORTimeout           = "doctor-bgp-eor-timeout"
+	codeDoctorBGPOpQueueFull          = "doctor-bgp-op-queue-full"
+	codeDoctorBGPPrefixHold           = "doctor-bgp-prefix-hold"
+	codeDoctorBGPNotificationSent     = "doctor-bgp-notification-sent"
+	codeDoctorBGPNotificationReceived = "doctor-bgp-notification-received"
+	codeDoctorBGPSessionDropped       = "doctor-bgp-session-dropped"
+	codeDoctorBGPRouteCountAnomaly    = "doctor-bgp-route-count-anomaly"
+	codeDoctorBGPSendHoldExpired      = "doctor-bgp-send-hold-expired"
+
+	// The codes the bgp-runtime check declares (doctor_runtime.go).
+	codeDoctorBGPPeersNotStarted = "doctor-bgp-peers-not-started"
+	codeDoctorBGPFilterFailing   = "doctor-bgp-filter-failing"
+
+	exampleShowDoctor      = "ze show doctor"
+	exampleShowErrors      = "ze show errors"
+	exampleShowBGPPeerList = "ze show bgp peer list"
+	exampleShowWarnings    = "ze show warnings"
+	// exampleShowBGPPeer is the command that shows one peer, its state and its
+	// counters; peerShowFix completes it with the peer's address.
+	exampleShowBGPPeer         = "ze show bgp peer"
+	fixBFDUnavailable          = "ze show bfd sessions"
+	fixDefaultOriginateNotSent = exampleShowBGPPeerList
+	fixRouteNotSent            = exampleShowBGPPeerList
+	fixCachePressure           = "ze show cache"
+	fixMalformedFromPeer       = exampleShowBGPPeerList
 )
 
 // doctorDiagnosticCodes is the explanation metadata for the doctor codes this package owns.
@@ -115,6 +147,120 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 			"Downstream consumers receive the parse error rather than indexed attributes for that UPDATE. " +
 			"Remedy: inspect the peer session with ze show bgp peer list and check ze show errors for the peer and parse failure.",
 		Examples: []string{exampleShowDoctor, exampleShowErrors, fixMalformedFromPeer, "ze show diagnostic " + codeDoctorBGPMalformedFromPeer},
+	},
+	{
+		Code:  codeDoctorBGPSessionStuck,
+		Title: "BGP peer has not reached Established for five minutes",
+		Description: "A configured BGP peer stayed outside Established for five minutes: ze keeps trying, and the peer either does not answer or refuses the session. " +
+			"No route is exchanged with it until it establishes. A peer held down after a prefix limit, or stopped by an operator, is not reported. " +
+			"The warning clears when the peer reaches Established, stops or is held down. " +
+			"Remedy: read the peer's state and last error with ze show bgp peer <address>, then check reachability, the AS numbers and the peer's own configuration.",
+		Examples: []string{exampleShowDoctor, exampleShowWarnings, exampleShowBGPPeer, "ze show diagnostic " + codeDoctorBGPSessionStuck},
+	},
+	{
+		Code:  codeDoctorBGPSessionFlap,
+		Title: "BGP session is flapping",
+		Description: "The BGP session with a peer left Established three times within five minutes. " +
+			"Each drop withdraws the peer's routes and sends them again, so the routes it carries are unstable. " +
+			"The warning clears once the last three drops are older than five minutes, or when the peer stops. " +
+			"Remedy: read the peer's drops and NOTIFICATIONs with ze show bgp peer <address> and ze show errors, then fix the link, the hold time or the peer.",
+		Examples: []string{exampleShowDoctor, exampleShowWarnings, exampleShowBGPPeer, "ze show diagnostic " + codeDoctorBGPSessionFlap},
+	},
+	{
+		Code:  codeDoctorBGPEORTimeout,
+		Title: "BGP peer did not send End-of-RIB within its Graceful Restart time",
+		Description: "After a session with Graceful Restart reached Established, the peer did not send End-of-RIB for every negotiated family within the restart time. " +
+			"Ze cannot tell when the peer finished sending its routes for those families, so their stale routes are kept longer than they should be. " +
+			"The warning clears when the last End-of-RIB arrives or the session ends. " +
+			"Remedy: read the pending families with ze show bgp peer <address>, and check the peer's Graceful Restart configuration.",
+		Examples: []string{exampleShowDoctor, exampleShowWarnings, exampleShowBGPPeer, "ze show diagnostic " + codeDoctorBGPEORTimeout},
+	},
+	{
+		Code:  codeDoctorBGPOpQueueFull,
+		Title: "BGP peer route operation queue is full: routes are dropped",
+		Description: "A peer's queue of route operations waiting for its session reached its cap (behavior op-queue-size), so further announcements and withdrawals for the peer are dropped, not delayed. " +
+			"A dropped withdrawal leaves the peer forwarding to a prefix this router took back. " +
+			"Remedy: raise the queue with set bgp peer <name> behavior op-queue-size <n>, then commit.",
+		Examples: []string{exampleShowDoctor, exampleShowWarnings, "ze show diagnostic " + codeDoctorBGPOpQueueFull},
+	},
+	{
+		Code:  CodeDoctorBGPPrefixThreshold,
+		Title: "BGP peer prefix count reached its warning threshold",
+		Description: "The number of prefixes a peer sent for one family reached the warning threshold of its prefix limit. " +
+			"When the count passes the maximum, ze ends the session or drops the excess, as the family's teardown setting says. " +
+			"The warning clears when the count falls below the threshold. " +
+			"Remedy: when the peer's table is expected to be this large, raise the limit with set bgp peer <name> session family <family> prefix maximum <n>, then commit.",
+		Examples: []string{exampleShowDoctor, exampleShowWarnings, "ze show diagnostic " + CodeDoctorBGPPrefixThreshold},
+	},
+	{
+		Code:  codeDoctorBGPPrefixHold,
+		Title: "BGP peer held down after its prefix limit",
+		Description: "A family of the peer passed its prefix maximum, ze ended the session, and the family asks for no reconnect, so the peer is held down. " +
+			"It stays down until an operator recreates it, by a change to the peer's configuration that is committed. " +
+			"Remedy: fix the peer's table, or raise its limit with set bgp peer <name> session family <family> prefix maximum <n>, then commit.",
+		Examples: []string{exampleShowDoctor, exampleShowWarnings, "ze show diagnostic " + codeDoctorBGPPrefixHold},
+	},
+	{
+		Code:  CodeDoctorBGPPrefixStale,
+		Title: "BGP peer prefix limit data is more than 180 days old",
+		Description: "A peer's prefix limits carry an updated date more than 180 days old, so the maximum may no longer fit the peer's table. " +
+			"The limits are still enforced. The warning clears when the peer is added or reloaded with a fresher date, or removed. " +
+			"Remedy: fetch fresh limits and their date from PeeringDB with update bgp peer <address> prefix, then commit.",
+		Examples: []string{exampleShowDoctor, exampleShowWarnings, "ze show diagnostic " + CodeDoctorBGPPrefixStale},
+	},
+	{
+		Code:  codeDoctorBGPNotificationSent,
+		Title: "BGP NOTIFICATION sent to a peer",
+		Description: "Ze sent a BGP NOTIFICATION to a peer, which ends the session. The event carries the error code and subcode, which say why: an operator teardown, a hold timer expiry, a prefix limit or a protocol error. " +
+			"Remedy: read the peer's state with ze show bgp peer <address> and the code and subcode with ze show errors.",
+		Examples: []string{exampleShowDoctor, exampleShowErrors, exampleShowBGPPeer, "ze show diagnostic " + codeDoctorBGPNotificationSent},
+	},
+	{
+		Code:  codeDoctorBGPNotificationReceived,
+		Title: "BGP NOTIFICATION received from a peer",
+		Description: "A peer sent ze a BGP NOTIFICATION, which ends the session. The event carries the error code and subcode the peer gave. " +
+			"Remedy: read the peer's state with ze show bgp peer <address>, and look for the cause in the peer's own log.",
+		Examples: []string{exampleShowDoctor, exampleShowErrors, exampleShowBGPPeer, "ze show diagnostic " + codeDoctorBGPNotificationReceived},
+	},
+	{
+		Code:  codeDoctorBGPSessionDropped,
+		Title: "BGP session ended without a NOTIFICATION",
+		Description: "An Established BGP session ended with no NOTIFICATION exchanged: the TCP connection was lost, the peer closed it, or ze closed it and no NOTIFICATION reached the peer. " +
+			"The event carries the reason. " +
+			"Remedy: read the peer's state with ze show bgp peer <address>, then check the link and the peer.",
+		Examples: []string{exampleShowDoctor, exampleShowErrors, exampleShowBGPPeer, "ze show diagnostic " + codeDoctorBGPSessionDropped},
+	},
+	{
+		Code:  codeDoctorBGPRouteCountAnomaly,
+		Title: "BGP peer withdrew more than half its prefixes in one UPDATE",
+		Description: "The number of prefixes a peer holds fell by more than half in a single UPDATE. Tables under 100 prefixes are not judged. " +
+			"The drop already happened even when the count recovers, so it is an event. " +
+			"Remedy: read the peer with ze show bgp peer <address>, and check the peer and its upstreams for a lost route source.",
+		Examples: []string{exampleShowDoctor, exampleShowErrors, exampleShowBGPPeer, "ze show diagnostic " + codeDoctorBGPRouteCountAnomaly},
+	},
+	{
+		Code:  codeDoctorBGPSendHoldExpired,
+		Title: "BGP Send Hold Timer expired: ze could not send to the peer",
+		Description: "Ze could not send any data to a peer for the whole Send Hold Time (RFC 9687): the peer's TCP receive window stayed shut. " +
+			"Ze ended the session and connects again by itself. " +
+			"Remedy: read the peer with ze show bgp peer <address>, and find why its BGP process stopped reading (CPU load, a stalled process).",
+		Examples: []string{exampleShowDoctor, exampleShowErrors, exampleShowBGPPeer, "ze show diagnostic " + codeDoctorBGPSendHoldExpired},
+	},
+	{
+		Code:  codeDoctorBGPPeersNotStarted,
+		Title: "BGP peers were not started",
+		Description: "The BGP engine refused to start its peers, for example because a configured family has no plugin that decodes it. " +
+			"No configured peer connects until the cause is fixed. " +
+			"Remedy: load the plugin that decodes the family, or delete the family from the peers, then commit.",
+		Examples: []string{exampleShowDoctor, "ze show diagnostic " + codeDoctorBGPPeersNotStarted},
+	},
+	{
+		Code:  codeDoctorBGPFilterFailing,
+		Title: "BGP filter modification could not be applied",
+		Description: "A filter asked to change a route's attributes and the change could not be applied: no handler serves that attribute, or the handler refused the change. " +
+			"Ze does not send the route unchanged, because it would carry the attribute the filter meant to change, so the route is not sent to that peer. " +
+			"Remedy: check the filter with show policy test, and load the plugin that handles the attribute.",
+		Examples: []string{exampleShowDoctor, "ze show diagnostic " + codeDoctorBGPFilterFailing},
 	},
 }
 

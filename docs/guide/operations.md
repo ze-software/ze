@@ -739,11 +739,13 @@ Symptom: session establishes briefly then NOTIFICATION received
    level with no `ze.log` override, including a peer that refuses Ze's OPEN
    before the session ever comes up. It names the peer, the FSM state the
    NOTIFICATION arrived in (`OPENSENT` or `OPENCONFIRM` when the OPEN was
-   refused), the code and subcode as names and numbers, and the peer's
-   shutdown message when it sent one:
+   refused), the NOTIFICATION code (`notify-code`) and subcode as names and
+   numbers, the line's doctor code (`code`, which `ze show diagnostic
+   doctor-bgp-notification-received` explains), and the peer's shutdown
+   message when it sent one:
 
    ```
-   level=WARN msg="notification received" subsystem=bgp.reactor.session peer=192.0.2.1 state=OPENCONFIRM code="OPEN Message Error" code-number=2 subcode=Unspecific subcode-number=0
+   level=WARN msg="notification received" subsystem=bgp.reactor.session peer=192.0.2.1 state=OPENCONFIRM notify-code="OPEN Message Error" notify-code-number=2 code=doctor-bgp-notification-received subcode=Unspecific subcode-number=0
    ```
    <!-- source: internal/component/bgp/reactor/session_handlers.go -- logNotificationReceived -->
 

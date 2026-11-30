@@ -37,7 +37,9 @@ func TestOpenRefusedWarnLine(t *testing.T) {
 		{"INFO level", line("INFO", "fd00:1e::3", " state=OPENCONFIRM", openRefusalCodes), false},
 		{"another peer", line("WARN", "fd00:1e::4", " state=OPENCONFIRM", openRefusalCodes), false},
 		{"another code", line("WARN", "fd00:1e::3", " state=OPENCONFIRM",
-			`code=Cease code-number=6 subcode="Administrative Shutdown" subcode-number=2`), false},
+			`notify-code=Cease notify-code-number=6 code=doctor-bgp-notification-received subcode="Administrative Shutdown" subcode-number=2`), false},
+		{"old code key", line("WARN", "fd00:1e::3", " state=OPENCONFIRM",
+			`code="OPEN Message Error" code-number=2 subcode=Unspecific subcode-number=0`), false},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

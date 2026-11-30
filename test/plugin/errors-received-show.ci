@@ -1,5 +1,5 @@
-# Test: show errors returns notification-received entry after peer sends NOTIFICATION
-# AC: spec-report-bus AC-10 (notification-received producer)
+# Test: show errors returns doctor-bgp-notification-received entry after peer sends NOTIFICATION
+# AC: spec-report-bus AC-10 (doctor-bgp-notification-received producer)
 # Exercises: ze-peer sends NOTIFICATION (Cease/Admin Shutdown, code=6 subcode=2) ->
 # session_handlers.go onNotifRecv -> Peer.IncrNotificationReceived ->
 # raiseNotificationError -> report bus -> handleShowErrors via dispatch-command ->

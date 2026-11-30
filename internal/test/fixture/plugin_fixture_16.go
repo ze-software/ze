@@ -531,7 +531,7 @@ func plugin16Warnings(ctx context.Context, p *sdk.Plugin) error {
 	found := false
 	for _, value := range warnings {
 		warning, _ := value.(map[string]any)
-		if warning["source"] == namespaceBGP && warning["code"] == "prefix-stale" {
+		if warning["source"] == namespaceBGP && warning["code"] == "doctor-bgp-prefix-stale" {
 			found = true
 			message, _ := warning["message"].(string)
 			if !strings.Contains(message, "2024-01-01") {
@@ -540,7 +540,7 @@ func plugin16Warnings(ctx context.Context, p *sdk.Plugin) error {
 		}
 	}
 	if !found {
-		return fmt.Errorf("no bgp/prefix-stale warning in %v", warnings)
+		return fmt.Errorf("no bgp/doctor-bgp-prefix-stale warning in %v", warnings)
 	}
 	fmt.Fprintf(os.Stderr, "OK: show warnings returned %d warning(s)\n", count)
 	return nil

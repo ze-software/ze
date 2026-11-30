@@ -38,7 +38,7 @@ Both commands work against a running daemon and return JSON. Example:
   "warnings": [
     {
       "source": "bgp",
-      "code": "prefix-threshold",
+      "code": "doctor-bgp-prefix-threshold",
       "severity": "warning",
       "subject": "10.0.0.1/ipv4/unicast",
       "message": "ipv4/unicast prefix count 8500 at or above warning threshold 8000 (max 10000)",
@@ -91,13 +91,13 @@ in the architecture reference.
 
 | Code | Subject | Detail keys | Raised when | Cleared when |
 |------|---------|-------------|-------------|--------------|
-| `prefix-threshold` | `<peer-addr>/<afi>/<safi>` | `family`, `count`, `warning`, `maximum` | Per-family received prefix count crosses the configured warning threshold (set via `peer { session { family { ipv4/unicast { prefix { warning N ; } } } } }`) | Per-family count drops back below the threshold |
-| `prefix-stale` | peer address | `updated` (ISO date of last refresh) | `peer { prefix { updated YYYY-MM-DD ; } }` is older than 180 days, checked at peer add time | Peer is removed, or peer is re-added with a fresher `updated` date (e.g., after a PeeringDB refresh) |
-| `prefix-hold` | peer address | `family`, `reconnect` | A prefix limit stopped the session and the family asks for no reconnect, so the peer is held down until an operator acts | The peer stops or is recreated |
-| `session-stuck` | peer address | none | The peer has not reached Established for 5 minutes | The peer reaches Established, stops, or is held down |
-| `session-flap` | peer address | `transitions` | The session left Established 3 times within 5 minutes | A later transition finds the last 3 older than 5 minutes, or the peer stops |
-| `eor-timeout` | peer address | `restart_time`, `pending`, `expected` | Not every negotiated family sent End-of-RIB within the Graceful Restart restart-time after Established | The last End-of-RIB arrives, the session leaves Established, or the peer stops |
-| `op-queue-full` | peer address | `queue-size`, `queue-max` | The peer's route operation queue reached its cap, so routes for the peer are dropped, not delayed | No clear path exists in the reactor today |
+| `doctor-bgp-prefix-threshold` | `<peer-addr>/<afi>/<safi>` | `family`, `count`, `warning`, `maximum` | Per-family received prefix count crosses the configured warning threshold (set via `peer { session { family { ipv4/unicast { prefix { warning N ; } } } } }`) | Per-family count drops back below the threshold |
+| `doctor-bgp-prefix-stale` | peer address | `updated` (ISO date of last refresh) | `peer { prefix { updated YYYY-MM-DD ; } }` is older than 180 days, checked at peer add time | Peer is removed, or peer is re-added with a fresher `updated` date (e.g., after a PeeringDB refresh) |
+| `doctor-bgp-prefix-hold` | peer address | `family`, `reconnect` | A prefix limit stopped the session and the family asks for no reconnect, so the peer is held down until an operator acts | The peer stops or is recreated |
+| `doctor-bgp-session-stuck` | peer address | `state` (the FSM state the session waits in) | The peer has not reached Established for 5 minutes | The peer reaches Established, stops, or is held down |
+| `doctor-bgp-session-flap` | peer address | `transitions` | The session left Established 3 times within 5 minutes | A later transition finds the last 3 older than 5 minutes, or the peer stops |
+| `doctor-bgp-eor-timeout` | peer address | `restart_time`, `pending`, `expected` | Not every negotiated family sent End-of-RIB within the Graceful Restart restart-time after Established | The last End-of-RIB arrives, the session leaves Established, or the peer stops |
+| `doctor-bgp-op-queue-full` | peer address | `queue-size`, `queue-max` | The peer's route operation queue reached its cap, so routes for the peer are dropped, not delayed | No clear path exists in the reactor today |
 
 <!-- source: internal/component/bgp/reactor/session_prefix.go -- raisePrefixThreshold, clearPrefixThreshold, raisePrefixStale, clearPrefixStale -->
 <!-- source: internal/component/bgp/reactor/reactor_peers.go -- raisePrefixStale call at AddPeer, clearPrefixStale call at RemovePeer -->
@@ -109,16 +109,17 @@ in the architecture reference.
 
 | Code | Subject | Detail keys | Raised when |
 |------|---------|-------------|-------------|
-| `notification-sent` | peer address | `code`, `subcode`, `direction=sent` | Ze sends any BGP NOTIFICATION (RFC 4271 §4.5) to the peer. Includes all causes: operator teardown, hold-timer expiry, protocol error, prefix-max exceeded. |
-| `notification-received` | peer address | `code`, `subcode`, `direction=received` | The peer sends a NOTIFICATION to ze. |
-| `session-dropped` | peer address | `reason` (string: "tcp-failure" when the transport ended, "local-close" when ze closed the session and no NOTIFICATION reached the peer, "adj-rib-in-invalid" when ze could not publish some UPDATE the peer sent and no NOTIFICATION reached the peer) | An Established session ends WITHOUT a NOTIFICATION exchange (TCP loss, peer FIN, internal teardown without wire notification). Suppressed when a notification-sent or notification-received was already raised in the same session, when the session closed on a write budget expiry, which is raised as `doctor-bgp-peer-not-reading`, and when its close met a held write path, which is raised as `doctor-bgp-write-path-held`. |
-| `doctor-bgp-peer-not-reading` | peer address | `budget` (the write budget that passed, such as "30s") | Ze closes a session because the peer accepted no data for a whole write budget with its connection open. The event carries its fix. Raised in place of `session-dropped`, so one close gives one event. |
+| `doctor-bgp-notification-sent` | peer address | `code`, `subcode`, `direction=sent` | Ze sends any BGP NOTIFICATION (RFC 4271 §4.5) to the peer. Includes all causes: operator teardown, hold-timer expiry, protocol error, prefix-max exceeded. |
+| `doctor-bgp-notification-received` | peer address | `code`, `subcode`, `direction=received` | The peer sends a NOTIFICATION to ze. |
+| `doctor-bgp-session-dropped` | peer address | `reason` (string: "tcp-failure" when the transport ended, "local-close" when ze closed the session and no NOTIFICATION reached the peer, "adj-rib-in-invalid" when ze could not publish some UPDATE the peer sent and no NOTIFICATION reached the peer) | An Established session ends WITHOUT a NOTIFICATION exchange (TCP loss, peer FIN, internal teardown without wire notification). Suppressed when a notification-sent or notification-received was already raised in the same session, when the session closed on a write budget expiry, which is raised as `doctor-bgp-peer-not-reading`, and when its close met a held write path, which is raised as `doctor-bgp-write-path-held`. |
+| `doctor-bgp-send-hold-expired` | peer address | `duration` | The RFC 9687 Send Hold Timer expired: ze could send nothing to the peer for the whole duration, so it ended the session |
+| `doctor-bgp-peer-not-reading` | peer address | `budget` (the write budget that passed, such as "30s") | Ze closes a session because the peer accepted no data for a whole write budget with its connection open. The event carries its fix. Raised in place of `doctor-bgp-session-dropped`, so one close gives one event. |
 | `doctor-bgp-write-path-held` | peer address | `notification` ("not-sent") when a NOTIFICATION was due and the write path was held for its whole wait; otherwise `waited` (how long the close waited for the write path, such as "10s") | Ze closes a session while another writer still holds its write path: a route write blocked on a peer that stopped reading, or a writer that waits on a plugin. Ze fails that writer's socket write and closes the connection; what the writer had not sent is dropped. The event carries its fix. |
-| `route-count-anomaly` | peer address | `before`, `after` | The peer's received prefix count drops by more than half in a single UPDATE |
+| `doctor-bgp-route-count-anomaly` | peer address | `before`, `after` | The peer's received prefix count drops by more than half in a single UPDATE |
 
 <!-- source: internal/component/bgp/reactor/session_prefix.go -- raiseRouteCountAnomaly -->
 
-<!-- source: internal/component/bgp/reactor/session_prefix.go -- reportCodeNotificationSent, reportCodeNotificationReceived, reportCodeSessionDropped constants -->
+<!-- source: internal/component/bgp/reactor/doctor_codes.go -- codeDoctorBGPNotificationSent, codeDoctorBGPNotificationReceived, codeDoctorBGPSessionDropped constants -->
 <!-- source: internal/component/bgp/reactor/peer_stats.go -- IncrNotificationSent/Received -->
 <!-- source: internal/component/bgp/reactor/peer_session_end.go -- sessionDown raises session-dropped when nothing else reported the close -->
 <!-- source: internal/component/bgp/reactor/peer_close.go -- sessionCloseFor, sessionDroppedOwed -->
@@ -151,14 +152,14 @@ If an alert fires on `ze_peer_notifications_received_total` or the
 login banner count, both read from the same bus. Correlate with:
 
 ```sh
-ze show errors | jq '.errors[] | select(.code == "notification-received")'
+ze show errors | jq '.errors[] | select(.code == "doctor-bgp-notification-received")'
 ```
 
 ### "Clear a warning I already fixed"
 
 Warnings are cleared automatically when their condition resolves.
-For `prefix-threshold`: withdraw routes until the count drops below
-threshold. For `prefix-stale`: update the peer config with a fresh
+For `doctor-bgp-prefix-threshold`: withdraw routes until the count drops below
+threshold. For `doctor-bgp-prefix-stale`: update the peer config with a fresh
 `updated` date and reload. There is no manual "acknowledge" command;
 the bus is state-driven, not operator-driven.
 

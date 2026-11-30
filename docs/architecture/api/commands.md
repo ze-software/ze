@@ -1068,7 +1068,7 @@ filter. Return a non-nil empty slice when empty.
 | Field | JSON type | Notes |
 |-------|-----------|-------|
 | `source` | string | Subsystem name (lowercase, short: `bgp`, `config`, `iface`, ...) |
-| `code` | string | Kebab-case identifier (`prefix-threshold`, `notification-sent`, ...) |
+| `code` | string | Kebab-case identifier (`doctor-bgp-prefix-threshold`, `doctor-bgp-notification-sent`, ...) |
 | `severity` | string | `"warning"` or `"error"` (MarshalJSON converts the internal uint8 enum to the label) |
 | `subject` | string | What the issue is about (peer address, transaction id, file path) |
 | `message` | string | Human-readable one-liner |
@@ -1084,15 +1084,15 @@ filter. Return a non-nil empty slice when empty.
 
 | Severity | Code | Subject | Detail keys | Source function |
 |----------|------|---------|-------------|-----------------|
-| warning | `prefix-threshold` | `<peerAddr>/<afi>/<safi>` | `family`, `count`, `warning`, `maximum` | `raisePrefixThreshold` in `reactor/session_prefix.go`, called from `applyPrefixCheck` |
-| warning | `prefix-stale` | peer address | `updated` | `RaisePrefixStale` in `reactor/session_prefix.go`, called from `reactor_peers.go` at peer add (and clear at remove) |
-| error | `notification-sent` | peer address | `code`, `subcode`, `direction=sent` | `raiseNotificationError("sent", ...)` in `reactor/session_prefix.go`, called from `Peer.IncrNotificationSent` |
-| error | `notification-received` | peer address | `code`, `subcode`, `direction=received` | `raiseNotificationError("received", ...)` in `reactor/session_prefix.go`, called from `Peer.IncrNotificationReceived` |
-| error | `session-dropped` | peer address | `reason` | `raiseSessionDropped` in `reactor/session_prefix.go`, called from `peer_run.go` FSM Established->Idle branch when no notification was exchanged |
+| warning | `doctor-bgp-prefix-threshold` | `<peerAddr>/<afi>/<safi>` | `family`, `count`, `warning`, `maximum` | `raisePrefixThreshold` in `reactor/session_prefix.go`, called from `applyPrefixCheck` |
+| warning | `doctor-bgp-prefix-stale` | peer address | `updated` | `RaisePrefixStale` in `reactor/session_prefix.go`, called from `reactor_peers.go` at peer add (and clear at remove) |
+| error | `doctor-bgp-notification-sent` | peer address | `code`, `subcode`, `direction=sent` | `raiseNotificationError("sent", ...)` in `reactor/session_prefix.go`, called from `Peer.IncrNotificationSent` |
+| error | `doctor-bgp-notification-received` | peer address | `code`, `subcode`, `direction=received` | `raiseNotificationError("received", ...)` in `reactor/session_prefix.go`, called from `Peer.IncrNotificationReceived` |
+| error | `doctor-bgp-session-dropped` | peer address | `reason` | `raiseSessionDropped` in `reactor/session_prefix.go`, called from `peer_run.go` FSM Established->Idle branch when no notification was exchanged |
 | error | `doctor-bgp-peer-not-reading` | peer address | `budget` | `Session.reportWriteBudgetExpiry` in `reactor/session_write_budget.go`, called from `retireWrite` when a write waited out its budget and that expiry is the session's close reason. Raised with a fix (`report.RaiseErrorFix`) |
 | error | `doctor-bgp-write-path-held` | peer address | `notification` or `waited` | `Session.reportWritePathHeld` in `reactor/session_connection.go`, called from the close routine (`closeConnWithin`) when the write path stayed held for the close's wait, or when the NOTIFICATION before it found the path held. Raised with a fix (`report.RaiseErrorFix`) |
 
-The `session-dropped` producer is suppressed when a NOTIFICATION was sent
+The `doctor-bgp-session-dropped` producer is suppressed when a NOTIFICATION was sent
 or received during the same session lifecycle: the operator already sees
 that event in `show errors` so a duplicate session-dropped would be noise.
 Tracking is via `Peer.notificationExchanged atomic.Bool`, reset at the

@@ -316,7 +316,7 @@ func TestIncrNotificationSentRaisesReport(t *testing.T) {
 	require.Len(t, errs, 1, "exactly one error should be raised")
 	e := errs[0]
 	assert.Equal(t, "bgp", e.Source)
-	assert.Equal(t, "notification-sent", e.Code)
+	assert.Equal(t, codeDoctorBGPNotificationSent, e.Code)
 	assert.Equal(t, peer.peerAddrLabel(), e.Subject)
 	assert.Equal(t, "sent", e.Detail["direction"])
 	// Note: Detail uint8 round-trips through Go's any type as uint8, but
@@ -342,7 +342,7 @@ func TestIncrNotificationReceivedRaisesReport(t *testing.T) {
 	require.Len(t, errs, 1)
 	e := errs[0]
 	assert.Equal(t, "bgp", e.Source)
-	assert.Equal(t, "notification-received", e.Code)
+	assert.Equal(t, codeDoctorBGPNotificationReceived, e.Code)
 	assert.Equal(t, "received", e.Detail["direction"])
 	assert.Equal(t, uint8(2), e.Detail["code"])
 	assert.Equal(t, uint8(4), e.Detail["subcode"])
@@ -475,7 +475,7 @@ func TestRaiseSessionDropped(t *testing.T) {
 	require.Len(t, errs, 1)
 	e := errs[0]
 	assert.Equal(t, "bgp", e.Source)
-	assert.Equal(t, "session-dropped", e.Code)
+	assert.Equal(t, codeDoctorBGPSessionDropped, e.Code)
 	assert.Equal(t, "10.0.0.1", e.Subject)
 	assert.Equal(t, "connection lost", e.Detail["reason"])
 	assert.Contains(t, e.Message, "connection lost")
