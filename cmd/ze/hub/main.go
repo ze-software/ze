@@ -54,6 +54,7 @@ import (
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/privilege"
 	"github.com/ze-software/ze/internal/core/reboot"
+	"github.com/ze-software/ze/internal/core/report"
 	internalresolve "github.com/ze-software/ze/internal/core/resolve"
 	"github.com/ze-software/ze/internal/core/slogutil"
 	"github.com/ze-software/ze/internal/core/statestore"
@@ -347,7 +348,20 @@ func logDaemonCapabilities(missing []privilege.Capability, err error) {
 // operator can see, or it crash-loops undiagnosably from the console (this
 // hid the L2TP kernel-probe refusal on the pinned no-l2tp kernel).
 func logStartupFailure(stage string, err error) {
+	if reportBuiltinPeerGuardFailure(err) {
+		slogutil.Logger("hub").Error("startup failed", "stage", stage, "err", err, "code", diagnostic.CodeDoctorInternalDefect)
+		return
+	}
 	slogutil.Logger("hub").Error("startup failed", "stage", stage, "err", err)
+}
+
+// Both service owners report a defective linked command when it stops startup.
+func reportBuiltinPeerGuardFailure(err error) bool {
+	if !errors.Is(err, pluginserver.ErrSelectorLeafMissing) {
+		return false
+	}
+	report.RaiseError("hub", diagnostic.CodeDoctorInternalDefect, "builtin commands", report.FitMessage(err.Error()))
+	return true
 }
 
 // bootPowerUsers reads the zefs break-glass accounts once. The read is not

@@ -212,12 +212,8 @@ func TestLoadersCarryTheDeclaredAuditAction(t *testing.T) {
 	// the wire map of the YANG this binary links, never a hand-made subset.
 	t.Run("LoadBuiltins request reload", func(t *testing.T) {
 		d := NewDispatcher()
-		wireToPath := internalBuildTestWireToPath(t)
-		loader, err := yang.DefaultLoader()
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := LoadBuiltins(d, wireToPath, nil, nil, nil, yang.BuildCommandTree(loader)); err != nil {
+		wireToPath, loader := internalBuildTestWireToPath(t)
+		if err := LoadBuiltins(d, wireToPath, nil, nil, yang.PathToArgDefs(loader), yang.BuildCommandTree(loader)); err != nil {
 			t.Fatal(err)
 		}
 		// LoadBuiltins serves each wire method under one path, the shortest

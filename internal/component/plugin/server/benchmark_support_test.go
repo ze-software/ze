@@ -6,15 +6,19 @@ import (
 	"github.com/ze-software/ze/internal/component/config/yang"
 )
 
-// internalBuildTestWireToPath maps each wire method to its YANG path for the
-// benchmarks. It fails the benchmark when the schema does not resolve: a nil
-// loader maps no RPC, so the benchmark would measure a dispatcher with no
-// handlers instead of naming the module this binary does not link.
-func internalBuildTestWireToPath(tb testing.TB) map[string]string {
+// internalBuildTestWireToPath returns the path map and the resolved schema it
+// comes from, so each caller supplies argument definitions for that same model.
+func internalBuildTestWireToPath(tb testing.TB) (map[string]string, *yang.Resolved) {
 	tb.Helper()
 	loader, err := yang.DefaultLoader()
 	if err != nil {
 		tb.Fatalf("resolve the YANG schema this binary links: %v", err)
 	}
-	return yang.WireMethodToPath(loader)
+	return yang.WireMethodToPath(loader), loader
+}
+
+func loadBenchmarkBuiltins(b *testing.B, d *Dispatcher) error {
+	b.Helper()
+	paths, loader := internalBuildTestWireToPath(b)
+	return LoadBuiltins(d, paths, nil, nil, yang.PathToArgDefs(loader), yang.BuildCommandTree(loader))
 }

@@ -94,7 +94,6 @@ func AllBuiltinRPCs() []RPCRegistration {
 // holds stops the load and is returned (ErrCommandHeld).
 // A non-nil cmdTree MUST come from the same resolved schema as the maps. It
 // carries visibility for builtins, local-data commands and plugin declarations.
-// The benchmark-only registerDefaultHandlers wrapper supplies no schema tree.
 func LoadBuiltins(d *Dispatcher, wireToPath, pathToDesc, pathToHelp map[string]string, pathToArgDefs map[string][]command.ArgDef, cmdTree *command.Node) error {
 	d.registry.setCommandTree(cmdTree)
 	for _, reg := range AllBuiltinRPCs() {
@@ -214,11 +213,6 @@ func IsReadOnlyPath(path string) bool {
 		return true
 	}
 	return legacyReadRoots[verb]
-}
-
-// registerDefaultHandlers registers all builtin handlers with the dispatcher.
-func registerDefaultHandlers(d *Dispatcher, wireToPath map[string]string) error {
-	return LoadBuiltins(d, wireToPath, nil, nil, nil, nil)
 }
 
 // Handler processes a command and returns a response.
@@ -798,6 +792,9 @@ type RegisterOptions struct {
 // command name another registration already holds.
 var ErrCommandHeld = errors.New("command name already registered")
 
+// ErrSelectorLeafMissing identifies a peer guard its command's model cannot satisfy.
+var ErrSelectorLeafMissing = errors.New("the command model has no selector leaf")
+
 // Dispatcher routes commands to handlers.
 type Dispatcher struct {
 	commands         map[string]*Command
@@ -879,7 +876,7 @@ func (d *Dispatcher) RegisterWithOptions(name string, handler Handler, help stri
 	if holder, held := d.commands[key]; held {
 		return heldCommandError(name, holder.Owner)
 	}
-	d.commands[key] = &Command{
+	cmd := &Command{
 		Name:                      name,
 		Handler:                   handler,
 		Owner:                     opts.Owner,
@@ -896,6 +893,18 @@ func (d *Dispatcher) RegisterWithOptions(name string, handler Handler, help stri
 		AuditAction:               opts.AuditAction,
 		HandlerTimeout:            opts.HandlerTimeout,
 	}
+	if cmd.RequiresSelector && selectorDef(cmd) == nil {
+		var problem textbuf.Buffer
+		problem.Str("This Ze build cannot serve the builtin command ").Quoted(name)
+		if cmd.Owner != "" {
+			problem.Str(" (").Str(cmd.Owner).Byte(')')
+		}
+		return opererr.Wrap(ErrSelectorLeafMissing, problem.String(),
+			"Ze cannot start because RequiresSelector requires a peer this command cannot name. "+
+				"The maintainer must remove RequiresSelector for a typed target, or declare or inherit the selector leaf for a peer target",
+			"Contact your Ze maintainer for a corrected build.")
+	}
+	d.commands[key] = cmd
 	d.updateSortedKeys()
 
 	// Plugin proxy handlers must not block the plugin from registering
@@ -1511,7 +1520,7 @@ func (d *Dispatcher) dispatchLine(ctx *CommandContext, line command.DispatchLine
 		// and the line that supplies a missing one. The guard below still
 		// reads it as a list, and the held error keeps its place.
 		if faults, listed := errors.AsType[*command.ArgumentFaults](argErr); listed {
-			argErr = restateArgumentFaults(matchedCmd, faults, args, selectors[selectorLeaf], adopted)
+			argErr = restateArgumentFaults(matchedCmd, faults, args, selectors, adopted)
 		}
 
 		applyExtractedSelectors(ctx, selectors)

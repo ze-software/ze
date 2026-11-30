@@ -7,9 +7,11 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"testing"
 	"testing/synctest"
 
@@ -20,6 +22,7 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	zeweb "github.com/ze-software/ze/internal/component/web"
+	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/selfcert"
 	"github.com/ze-software/ze/pkg/zefs"
 )
@@ -134,4 +137,36 @@ func TestWebOnlyShutdownRetainsCommandCleanupFailure(t *testing.T) {
 	require.NoError(t, err)
 	err = shutdownWebOnly(t.Context(), nil, commands)
 	require.ErrorIs(t, err, os.ErrPermission)
+}
+
+// TestWebOnlyBuiltinPeerGuardStartupDiagnostic preserves the producer's fix
+// for a broken peer command and the general web advice for a wire collision.
+func TestWebOnlyBuiltinPeerGuardStartupDiagnostic(t *testing.T) {
+	for _, tc := range []struct {
+		name            string
+		missingSelector bool
+	}{{"selector", true}, {"wire_collision", false}} {
+		t.Run(tc.name, func(t *testing.T) {
+			withBrokenBuiltin(t, tc.missingSelector, func(cause error) {
+				exit, written := stderrDuringRun(t, func() int {
+					return RunWebOnly(nil, "127.0.0.1:0", false)
+				})
+				require.Equal(t, 1, exit)
+				var want string
+				if tc.missingSelector {
+					refusal, typed := errors.AsType[*opererr.Error](cause)
+					require.True(t, typed)
+					require.Contains(t, refusal.Problem(), "request plugin restart")
+					require.Contains(t, refusal.Problem(), "ze-plugin:system-plugin-restart")
+					want = "error: The web interface could not prepare its commands: " + refusal.Error() + "\n"
+				} else {
+					want = "error: The web interface could not prepare its commands.\n" +
+						"No web server was started, and no configuration was applied.: " + cause.Error() + "\nfix: ze show doctor\n"
+				}
+				require.True(t, strings.HasSuffix(written, want), "unexpected web refusal: %s", written)
+				require.Equal(t, 1, strings.Count(written, "\nfix: "))
+				checkBuiltinStartupEvents(t, cause, tc.missingSelector)
+			})
+		})
+	}
 }

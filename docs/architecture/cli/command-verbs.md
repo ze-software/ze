@@ -422,7 +422,7 @@ reading (`fix: clear bgp rib out * family ipv4/unicast`). In a list of faults
 the missing selector keeps one line,
 `request peer teardown requires a selector: request peer <selector> teardown (* for every peer, ...)`.
 <!-- source: internal/component/plugin/server/incomplete.go -- missingSelectorError, writeSelectedPath, selectorAnchorIndex -->
-<!-- source: internal/component/plugin/server/arg_faults.go -- selectorMissing -->
+<!-- source: internal/component/plugin/server/arg_faults.go -- selectorMissing, restateArgumentFaults, writeMissingSelectorHead -->
 
 ### Everything is a selector the operator types
 

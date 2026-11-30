@@ -11,8 +11,10 @@ package server
 
 import (
 	"errors"
+	"strings"
 
 	"github.com/ze-software/ze/internal/component/command"
+	"github.com/ze-software/ze/internal/core/redact"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
@@ -66,10 +68,10 @@ func (e *selectorMissing) Unwrap() error {
 // token is written there, so it is not written a second time among the typed
 // tokens.
 //
-// args are the tokens after the command path, selector the selector value
-// Dispatch holds ("" for none), and adopted the token of args Dispatch took as
+// args are the tokens after the command path, bindings the inline values
+// the path matcher consumed, and adopted the token of args Dispatch took as
 // that selector ("" when it took none).
-func restateArgumentFaults(matchedCmd *Command, faults *command.ArgumentFaults, args []string, selector, adopted string) *command.ArgumentFaults {
+func restateArgumentFaults(matchedCmd *Command, faults *command.ArgumentFaults, args []string, bindings map[string]string, adopted string) *command.ArgumentFaults {
 	selectorLine := ""
 	if matchedCmd.RequiresSelector {
 		var tb textbuf.Buffer
@@ -87,9 +89,10 @@ func restateArgumentFaults(matchedCmd *Command, faults *command.ArgumentFaults, 
 
 	var head textbuf.Buffer
 	placedToken, placedLeaf := "", ""
+	selector := bindings[selectorLeaf]
 	switch {
 	case selectorAbsent:
-		writeSelectedPath(&head, matchedCmd, "<selector>")
+		writeMissingSelectorHead(&head, matchedCmd, bindings)
 		placedLeaf = selectorLeaf
 	case selector != "":
 		writeSelectedPath(&head, matchedCmd, selector)
@@ -107,4 +110,29 @@ func restateArgumentFaults(matchedCmd *Command, faults *command.ArgumentFaults, 
 		// A fault restated as nil keeps its own line (ArgumentFaults.Restated).
 		return nil
 	}, matchedCmd.Name, head.String(), args, placedToken, placedLeaf)
+}
+
+// writeMissingSelectorHead retains other values already consumed by the matcher:
+// "send bgp withdraw id 7" leaves no trailing argument for the fix to copy.
+// WriteInvocation places and quotes them according to the model. Only the
+// diagnostic gets the credential placeholders; dispatch owns the original map.
+func writeMissingSelectorHead(head *textbuf.Buffer, cmd *Command, bindings map[string]string) {
+	writeSelectedPath(head, cmd, "<selector>")
+	if len(bindings) == 0 {
+		return
+	}
+	defs := command.InvocationArgs(cmd.ArgDefs)
+	shown := make(map[string]string, len(bindings))
+	for _, def := range defs {
+		value, bound := bindings[def.Name]
+		if !bound {
+			continue
+		}
+		if redact.IsCredentialKeyword(def.Name) || redact.IsCredentialKeyword(def.Anchor) {
+			value = redact.Placeholder
+		}
+		shown[def.Name] = value
+	}
+	path := strings.Fields(head.String())
+	command.WriteInvocation(head, path, defs, shown)
 }

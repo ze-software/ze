@@ -14,14 +14,20 @@ import (
 	"io"
 	"net"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/require"
+
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
+	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/env"
+	"github.com/ze-software/ze/internal/core/report"
 	"github.com/ze-software/ze/internal/core/slogutil"
 )
 
@@ -396,4 +402,123 @@ func callsTheGate(body *ast.BlockStmt) bool {
 		return !found
 	})
 	return found
+}
+
+const selectorBuildFix = "fix: Contact your Ze maintainer for a corrected build."
+
+// Each child gets its own linked registry. Both defects use the real restart
+// registration so each startup owner receives an actual NewServer error.
+func withBrokenBuiltin(t *testing.T, missingSelector bool, inspect func(error)) {
+	t.Helper()
+	const marker = "broken-builtin-startup-child"
+	if os.Args[len(os.Args)-1] != marker {
+		executable, err := os.Executable()
+		require.NoError(t, err)
+		testName := "^" + strings.ReplaceAll(t.Name(), "/", "$/^") + "$"
+		child := exec.CommandContext(t.Context(), executable, "-test.run="+testName, "--", marker)
+		output, err := child.CombinedOutput()
+		require.NoError(t, err, "%s", output)
+		return
+	}
+
+	const wireMethod = "ze-plugin:system-plugin-restart"
+	registrations := pluginserver.AllBuiltinRPCs()
+	for i := range registrations {
+		reg := &registrations[i]
+		if reg.WireMethod != wireMethod {
+			continue
+		}
+		if missingSelector {
+			reg.RequiresSelector = true
+		} else {
+			pluginserver.RegisterRPCs(*reg)
+		}
+		server, err := pluginserver.NewServer(&pluginserver.ServerConfig{}, nil)
+		if server != nil {
+			server.Stop()
+			t.Fatal("NewServer accepted the malformed builtin")
+		}
+		require.ErrorContains(t, err, wireMethod)
+		if missingSelector {
+			require.ErrorContains(t, err, "request plugin restart")
+			require.True(t, strings.HasSuffix(err.Error(), "\n"+selectorBuildFix), "%v", err)
+		}
+
+		report.ResetForTest()
+		inspect(err)
+		return
+	}
+	t.Fatalf("linked registration %s missing", wireMethod)
+}
+
+func checkBuiltinStartupEvents(t *testing.T, cause error, missingSelector bool) {
+	t.Helper()
+	var defects []report.Issue
+	for _, event := range report.Errors(0) {
+		if event.Code == diagnostic.CodeDoctorInternalDefect {
+			defects = append(defects, event)
+		}
+	}
+	if !missingSelector {
+		require.Empty(t, defects)
+		return
+	}
+	require.Len(t, defects, 1)
+	require.Equal(t, report.SeverityError, defects[0].Severity)
+	require.Contains(t, defects[0].Message, cause.Error())
+}
+
+// TestBuiltinPeerGuardStartupDiagnostic separates the interactive refusal
+// from the daemon's structured copy, which reaches the appliance log backend.
+func TestBuiltinPeerGuardStartupDiagnostic(t *testing.T) {
+	for _, tc := range []struct {
+		name            string
+		missingSelector bool
+	}{{"selector", true}, {"wire_collision", false}} {
+		t.Run(tc.name, func(t *testing.T) {
+			withBrokenBuiltin(t, tc.missingSelector, func(cause error) {
+				pinLogEnv(t)
+				require.NoError(t, env.Set("ze.log.backend", "stderr"))
+				pinConfigDir(t)
+				clearAPIEnv(t)
+				store := newTestStore(t)
+				exit, written := stderrDuringRun(t, func() int {
+					return runYANGConfig(store, "-", []byte("environment {}\n"), nil, 0, -1,
+						false, false, "", false, "", "", false, nil)
+				})
+				require.Equal(t, 1, exit)
+				human := "error: create plugin server: " + cause.Error() + "\n"
+				_, afterHuman, found := strings.Cut(written, human)
+				require.True(t, found, "human diagnostic missing from stderr: %s", written)
+				require.Contains(t, afterHuman, `stage="create plugin server"`)
+				if tc.missingSelector {
+					require.Equal(t, 1, strings.Count(human, selectorBuildFix))
+					require.Contains(t, afterHuman, "code="+diagnostic.CodeDoctorInternalDefect)
+				}
+
+				entries, err := slogutil.GlobalLogRing().Snapshot(0, "error", "hub")
+				require.NoError(t, err)
+				var matching int
+				for _, entry := range entries {
+					if entry.Message != "startup failed" {
+						continue
+					}
+					attrs, attrErr := entry.Attributes()
+					require.NoError(t, attrErr)
+					if attrs["stage"] != "create plugin server" {
+						continue
+					}
+					matching++
+					require.Equal(t, cause.Error(), attrs["err"])
+					if tc.missingSelector {
+						require.Equal(t, diagnostic.CodeDoctorInternalDefect, attrs["code"])
+					} else {
+						require.NotContains(t, attrs, "code")
+					}
+				}
+				require.Equal(t, 1, matching)
+				checkBuiltinStartupEvents(t, cause, tc.missingSelector)
+			})
+		})
+	}
 }

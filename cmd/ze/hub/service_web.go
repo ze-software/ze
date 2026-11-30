@@ -190,9 +190,15 @@ func runWebOnly(store storage.Storage, listenAddr string, insecureWeb bool) (exi
 	}
 	commands, commandErr := pluginserver.NewServer(&pluginserver.ServerConfig{}, nil)
 	if commandErr != nil {
-		refusal := opererr.Wrap(commandErr, "The web interface could not prepare its commands.",
-			"No web server was started, and no configuration was applied.", "ze show doctor")
-		fmt.Fprintf(os.Stderr, "error: %v\n", refusal)
+		var prefix string
+		refusal, typed := errors.AsType[*opererr.Error](commandErr)
+		if typed && reportBuiltinPeerGuardFailure(commandErr) {
+			prefix = "The web interface could not prepare its commands: "
+		} else {
+			refusal = opererr.Wrap(commandErr, "The web interface could not prepare its commands.",
+				"No web server was started, and no configuration was applied.", "ze show doctor")
+		}
+		fmt.Fprintf(os.Stderr, "error: %s%v\n", prefix, refusal)
 		return 1
 	}
 	sigCh := make(chan os.Signal, 2) //nolint:mnd // buffer 2: graceful + force
