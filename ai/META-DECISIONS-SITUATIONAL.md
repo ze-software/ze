@@ -590,3 +590,9 @@ pipe operators.
   every command's answer. A command overrides its behaviour by declaring the
   same name with its own description, keeping the generic's meaning and answer
   shape; an operation that means something else takes a name of its own.
+- A command may declare in its registration the ways it can fail, each with
+  what the operator sees and the command that fixes it, and the documentation
+  of its failures is generated from that declaration. The declaration is
+  optional: no gate refuses a command that has none. Work that adds a command,
+  or that finds a way an existing command fails, records that failure in the
+  command's declaration, so the commands gain theirs as work reaches them.
