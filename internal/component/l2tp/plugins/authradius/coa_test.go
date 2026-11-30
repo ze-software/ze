@@ -293,3 +293,50 @@ func TestCoAWalkRefusesL2TPCoSProfile(t *testing.T) {
 		t.Errorf("the walk did not refuse the CoS profile; logged: %q", f.logs.text())
 	}
 }
+
+// TestCoAPPPoENASPortMatchesPPPoESessionID names the live PPPoE session (access
+// ifindex 3, PPPoE session ID 7, TunnelID and SessionID left 0) by its issued
+// Acct-Session-Id together with a NAS-Port, and asks for a rate change.
+//
+// VALIDATES: AC-28: the registry route compares NAS-Port with the PPPoE
+// session ID that Session.PPPKey answers, the value its Access-Request and
+// accounting records carry. NAS-Port 0 is answered CoA-NAK 503 with no
+// authorization owner prepared, no event emitted and both installed rates
+// unchanged; NAS-Port 7 is answered CoA-ACK with the new rate installed on the
+// PPPoE interface alone.
+// PREVENTS: findSubscriberSession comparing NAS-Port with the L2TP session
+// label, which is 0 for every PPPoE session, so a CoA naming a PPPoE session
+// by its own NAS-Port is refused and one carrying NAS-Port 0 is applied. Red
+// when findSubscriberSession reads session.SessionID in place of PPPKey().
+func TestCoAPPPoENASPortMatchesPPPoESessionID(t *testing.T) {
+	f := newCoARouteFixture(t)
+	sess, issued := f.issuedPPPoE(t)
+	if sess.TunnelID != 0 {
+		t.Fatalf("fixture PPPoE session TunnelID: got %d, want 0", sess.TunnelID)
+	}
+	if sess.SessionID != 0 {
+		t.Fatalf("fixture PPPoE session SessionID: got %d, want 0", sess.SessionID)
+	}
+	if sess.PPPoESID != 7 {
+		t.Fatalf("fixture PPPoE session ID: got %d, want 7", sess.PPPoESID)
+	}
+
+	response := f.send(t, radius.CodeCoARequest,
+		radius.Attr{Type: radius.AttrAcctSessionID, Value: radius.AttrString(issued)},
+		radius.Attr{Type: radius.AttrNASPort, Value: radius.AttrUint32(0)},
+		radius.Attr{Type: radius.AttrFilterID, Value: radius.AttrString("30mbit")})
+	wantNAK(t, response, radius.CodeCoANAK, radius.ErrorCauseSessionNotFound)
+	f.wantNothingChanged(t)
+	f.wantRate(t, coaRoutePPPoEInterface, coaRouteInitialRate)
+	f.wantRate(t, coaRouteL2TPInterface, coaRouteInitialRate)
+
+	response = f.send(t, radius.CodeCoARequest,
+		radius.Attr{Type: radius.AttrAcctSessionID, Value: radius.AttrString(issued)},
+		radius.Attr{Type: radius.AttrNASPort, Value: radius.AttrUint32(7)},
+		radius.Attr{Type: radius.AttrFilterID, Value: radius.AttrString("30mbit")})
+	if response.Code != radius.CodeCoAACK {
+		t.Fatalf("CoA naming the PPPoE session's issued id with NAS-Port 7: got code %d, want CoA-ACK", response.Code)
+	}
+	f.wantRate(t, coaRoutePPPoEInterface, 30_000_000)
+	f.wantRate(t, coaRouteL2TPInterface, coaRouteInitialRate)
+}
