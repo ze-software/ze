@@ -1,6 +1,12 @@
 # ExaBGP qa/old/4.2/qa/ci/api-flow (ExaBGP 685f772e4e): .ci and .msg joined, options spelt option=
+# When Ze restores the zero-address rule after withdrawing it, has the peer also seen the other rule and End-of-RIB exactly once?
+# Only the migrated daemon, original restarting helper and BGP peer can establish the end of this exchange.
+option=allowed-wire-window:ordered-prefix interleave 1,3
+option=env:exabgp_api_version=4
 option=allowed:4.2 wrote an attributes-only UPDATE (ORIGIN, AS_PATH, LOCAL_PREF, no route) for the script's first flow withdrawal and then the MP_UNREACH_NLRI as well; ze writes nothing for that withdrawal, because the connection has advertised no route and RFC 4271 Section 4.3 identifies a withdrawn route "in the context of the BGP speaker - BGP speaker connection to which it has been previously advertised"; no RFC asks for an attributes-only UPDATE, ExaBGP 5.0.13 sent none (old-5.0/api-flow.ci) and neither does ExaBGP 6.0 at f9bfb853b (qa/api/api-flow.ci, UpdateCollection._mp_family_messages)
-option=allowed-error:(first: FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF0025020000000E4001010040020040050400000064)
+option=allowed-wire:1 1 raw:FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF0025020000000E4001010040020040050400000064 => -
+option=allowed-wire:1 1 raw:FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF003F02000000284001010040020040050400000064800F170001851301200000000002200000000003810605910C38 => -
+option=allowed-wire:1 2 raw:FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF003F02000000284001010040020040050400000064800F170001851301200000000002200000000003810605910C38 => raw:FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF0031020000001A800F170001851301200000000002200000000003810605910C38
 option=file:api-flow.conf
 1:raw:FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF:001E:02:00000007900F0003000185
 1:raw:FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF:0025:02:0000000E4001010040020040050400000064
