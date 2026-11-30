@@ -1310,7 +1310,7 @@ a NAK carrying an Error-Cause.
 | The identification attributes Ze evaluates match exactly one session (see below) | NAK 503 for none, NAK 508 for several |
 | Every part of the requested change can be carried out (a CoS profile needs an access interface) | NAK 506 |
 | Each authorization owner confirmed successful backend application | NAK 506 |
-| Disconnect-Request: the matched session was torn down (NAK 504 when its teardown fails, or when the L2TP service stopped after the match) | NAK 504 |
+| Disconnect-Request: the matched session was torn down (NAK 504 when its teardown fails, or when the L2TP service or the PPPoE subsystem stopped after the match) | NAK 504 |
 
 Ze evaluates Acct-Session-Id, User-Name and NAS-Port as identification attributes
 in both CoA and Disconnect requests. Every occurrence narrows the match.
@@ -1355,15 +1355,25 @@ selectors, and compares an Acct-Session-Id with the id the registry entry of
 each session holds, so it selects no session the registry would not. It too
 refuses a CoS profile for an L2TP session with CoA-NAK 506, and answers NAK 508
 when the selectors match several sessions. A matching Disconnect-Request for a
-PPPoE session gets NAK 504, because PPPoE teardown from a Disconnect-Request is
-not connected yet.
+PPPoE session is ended by the PPPoE subsystem: it stops PPP, sends the PADT,
+and the Accounting-Stop carries Admin Reset (6). Ze answers Disconnect-ACK once
+the session is gone. It answers NAK 504 when the PPPoE subsystem is not running,
+or when the session is not gone within two seconds; the second case is logged
+and raised under `doctor-radius-coa-apply`, with `show subscriber` as the
+next inspection step. The session's end clears that finding. A session that
+ended on its own while the PPPoE subsystem was failing to end it leaves no
+finding. An L2TP session whose teardown fails is answered NAK 504 too, and its
+failure is logged and raised under the same code with the same fix, cleared the
+same way.
 
 After matching, the listener captures the original row by its Birth. CoA reads
 that captured row; Disconnect waits for its captured teardown with Admin-Reset
 cause before acknowledging it. A stale match gets CoA-NAK 503 or
 Disconnect-NAK 504 without selecting a replacement.
 
-<!-- source: internal/component/l2tp/plugins/authradius/coa.go -- handleCoA, applySubscriberCoA, handleDisconnect, findSubscriberSession, findSessions, issuedIDMatches, oneSession, coaSupportedAttrs, disconnectSupportedAttrs -->
+<!-- source: internal/component/l2tp/plugins/authradius/coa.go -- handleCoA, applySubscriberCoA, findSubscriberSession, findSessions, issuedIDMatches, oneSession, coaSupportedAttrs -->
+<!-- source: internal/component/l2tp/plugins/authradius/coa_disconnect.go -- handleDisconnect, disconnectSubscriber, disconnectSupportedAttrs -->
+<!-- source: internal/component/l2tp/plugins/authradius/coa_health.go -- recordDisconnectFailure -->
 <!-- source: internal/component/l2tp/subscriber/registry.go -- LookupByAcctSessionID, SetAcctSessionID -->
 <!-- source: internal/component/l2tp/plugins/authradius/acct.go -- genSessionID, recordIssuedID, onSessionIPAssigned, detach -->
 <!-- source: internal/component/l2tp/subscriber/cmd/subscriber.go -- sessionFull -->
@@ -1637,6 +1647,23 @@ See [TBF root rates and bounds](traffic-control.md#kernel-backend-tbf-root-rate)
 A PPPoE subscriber gets the same pair of mechanisms. Both access types
 terminate on a `pppN`, so one implementation serves them both.
 
+When the traffic backend refuses to shape a session, the session stays up.
+At session-up it runs unshaped, and at a rate change it keeps its previous
+rate. The shaper logs the refusal and raises the warning
+`doctor-l2tp-shaper-not-applied` for the subscriber, with the interface and the
+backend's cause, and `ze show l2tp shaper` as the fix: that command lists each
+session the shaper holds with the rate in force. The warning is cleared when a
+later rate for the session is applied or when the session ends. A session that
+came up unshaped is shaped when the subscriber reconnects. When the backend
+refuses to put back the interface's original queueing after a session ends,
+the shaper raises `doctor-l2tp-shaper-not-restored` for the interface, with
+`ze show warnings` as the fix. The next session on that `pppN` is limited to the
+departed subscriber's rate until the shaper programs the interface again, and
+that program clears the warning. `ze show doctor` reports both warnings
+through the shaper's `l2tp-shaper-apply` check.
+<!-- source: internal/component/l2tp/plugins/shaper/doctor.go -- reportNotApplied, reportNotRestored, checkShaperHealth -->
+<!-- source: internal/component/l2tp/plugins/shaper/shaper.go -- onSessionUp, onSessionRateChange, onSessionDown, rememberQoS -->
+
 Configured under the `l2tp` config tree:
 
 ```
@@ -1655,7 +1682,13 @@ parseable rate, otherwise Ze keeps the configured default rate. The forms
 Access-Accept and in a CoA-Request alike. A MikroTik `Mikrotik-Rate-Limit` of
 `10M/5M` is read the same way. The two-value forms set the download rate and the
 upload rate separately. `Session-Timeout`
-and `Idle-Timeout` start per-session teardown timers.
+and `Idle-Timeout` start per-session teardown timers. The `Idle-Timeout` timer
+reads the receive byte counter of the session's `pppN`. When Ze cannot read
+that counter, the session stays up, because Ze cannot tell that it is idle. The
+problem is logged and raised once under `doctor-l2tp-idle-counter-unread`
+(`ze show warnings`), naming the session, the interface and the read error. It
+is cleared at the next good read or when the session ends.
+<!-- source: internal/component/l2tp/session_timeout.go -- runIdleTimeout, idleCounter -->
 `Framed-MTU` (RFC 2865 Section 5.12) lowers the IP MTU of the subscriber's
 `pppN`, as described under PPP negotiation above. A value from 64 to 67 is
 raised to 68, the IPv4 minimum. A value of the wrong length, or outside 64 to

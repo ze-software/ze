@@ -1,5 +1,6 @@
 // Design: docs/research/l2tpv2-ze-integration.md -- confirmed CoA shaping changes
 // Related: shaper.go -- serialized shaper state and backend application
+// Related: doctor.go -- applyRate clears a session's not-applied warning
 
 package l2tpshaper
 
@@ -268,6 +269,10 @@ func (s *shaperPlugin) applyRate(request rateRequest, peer netip.Addr) (any, err
 	}
 	s.rememberQoS(tx.after)
 	s.publishRate(tx, tx.after)
+	// The session now runs at the rate the CoA asked for, which settles an
+	// earlier refused apply of it. A restore below does not: it puts back the
+	// rate that was in force, not the one a refused change owed.
+	clearNotApplied(tx.request.SubscriberID)
 	s.ratePending = &rateAppliedChange{tx}
 	return map[string]string{rateAnswerTokenKey: tx.token}, nil
 }

@@ -1,4 +1,5 @@
 // Design: docs/research/l2tpv2-ze-integration.md -- l2tp-shaper event handlers
+// Related: doctor.go -- the warnings a refused apply or restore raises
 
 package l2tpshaper
 
@@ -131,10 +132,12 @@ func (s *shaperPlugin) onSessionUp(payload *subevents.SessionUpPayload) {
 	}
 
 	if err := s.applyTC(sess.PppInterface, cfg.QdiscType, state.downloadRate, state.uploadRate); err != nil {
-		logger().Warn("l2tp-shaper: failed to apply TC on session-up",
-			"subscriber", sess.ID, "interface", sess.PppInterface, "error", err)
+		// The session is not stored, so no rate change can reach it: its
+		// session-down clears the warning (onSessionDown).
+		reportNotApplied(sess.ID, sess.PppInterface, notAppliedAtSessionUp, notAppliedUpWhy, err)
 		return
 	}
+	clearNotApplied(sess.ID)
 
 	s.sessions.Store(sess.ID, state)
 	logger().Info("l2tp-shaper: applied shaping",
@@ -152,6 +155,9 @@ func (s *shaperPlugin) onSessionDown(payload *subevents.SessionDownPayload) {
 	}
 	s.mutationMu.Lock()
 	defer s.mutationMu.Unlock()
+	// Cleared before the lookup: a session whose session-up apply failed was
+	// never stored, and its warning ends with it.
+	clearNotApplied(id)
 	val, loaded := s.sessions.LoadAndDelete(id)
 	if !loaded {
 		logger().Debug("l2tp-shaper: session-down for a session the shaper did not shape", "subscriber", id)
@@ -165,8 +171,9 @@ func (s *shaperPlugin) onSessionDown(payload *subevents.SessionDownPayload) {
 	s.invalidateRateInterface(state.iface)
 	if restorer, ok := traffic.GetBackend().(traffic.OriginalStateRestorer); ok {
 		if err := restorer.RestoreOriginal(context.Background(), state.iface); err != nil {
-			logger().Warn("l2tp-shaper: failed to restore original TC on session-down",
-				"subscriber", id, "interface", state.iface, "error", err)
+			reportNotRestored(id, state.iface, err)
+		} else {
+			clearNotRestored(state.iface)
 		}
 	}
 	logger().Debug("l2tp-shaper: session removed from state", "subscriber", id, "interface", state.iface)
@@ -177,7 +184,14 @@ func (s *shaperPlugin) onSessionRateChange(payload *subevents.SessionRateChangeP
 	defer s.mutationMu.Unlock()
 	val, ok := s.sessions.Load(payload.SessionID)
 	if !ok {
-		logger().Warn("l2tp-shaper: rate-change for unknown session", "subscriber", payload.SessionID)
+		// No problem an operator can meet. The only in-tree producer is the
+		// RADIUS CoA listener (l2tpauthradius applySubscriberCoA and the L2TP
+		// walk of handleCoA), which emits the event only after confirmCoA's
+		// "request l2tp shaper rate" transaction committed, and prepareRate
+		// refuses a subscriber the shaper never shaped, answering the server
+		// CoA-NAK. A miss here is a session that ended after that commit: there
+		// is nothing left to shape.
+		logger().Debug("l2tp-shaper: rate-change for a session that is no longer shaped", "subscriber", payload.SessionID)
 		return
 	}
 	state, ok2 := val.(sessionState)
@@ -207,10 +221,10 @@ func (s *shaperPlugin) onSessionRateChange(payload *subevents.SessionRateChangeP
 	}
 
 	if err := s.applyTC(state.iface, qdiscType, payload.DownloadRate, uploadRate); err != nil {
-		logger().Warn("l2tp-shaper: failed to update TC on rate-change",
-			"subscriber", payload.SessionID, "interface", state.iface, "error", err)
+		reportNotApplied(payload.SessionID, state.iface, notAppliedAtRate, notAppliedRateWhy, err)
 		return
 	}
+	clearNotApplied(payload.SessionID)
 
 	state.downloadRate = payload.DownloadRate
 	state.uploadRate = uploadRate
@@ -290,11 +304,15 @@ func subscriberQoS(ifaceName string, qdiscType traffic.QdiscType, downloadBps, u
 
 // rememberQoS records only a successfully programmed state. Callers MUST hold
 // mutationMu, as they do across the backend apply and the owner-state update.
+// The backend just programmed both directions of the interface, which replaces
+// whatever a departed session's failed restore left there, so the interface's
+// not-restored warning ends here.
 func (s *shaperPlugin) rememberQoS(qos traffic.InterfaceQoS) {
 	if s.confirmed == nil {
 		s.confirmed = make(map[string]traffic.InterfaceQoS)
 	}
 	s.confirmed[qos.Interface] = qos
+	clearNotRestored(qos.Interface)
 }
 
 // showSessions answers `show l2tp shaper`: one row per shaped subscriber

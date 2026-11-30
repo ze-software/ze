@@ -209,9 +209,11 @@ func (s *Subsystem) startLocked(ctx context.Context) (err error) {
 	s.routeObserver = l2tp.StartSubscriberRouteObserver(
 		s.logger, s.bus, subscriber.AccessPPPoE, routeProtocol, routeChange,
 	)
-	// RADIUS accounting reads a PPPoE session's counters through this source;
-	// stopLocked unregisters it.
+	// RADIUS accounting reads a PPPoE session's counters through this source,
+	// and a RADIUS Disconnect-Request ends a PPPoE session through this
+	// handler; stopLocked unregisters both.
 	subscriber.RegisterCounterSource(subscriber.AccessPPPoE, s.counterCapture)
+	subscriber.RegisterDisconnectHandler(subscriber.AccessPPPoE, s.disconnectSubscriber)
 
 	s.readDone = make(chan struct{})
 	s.stop = make(chan struct{})
@@ -301,6 +303,7 @@ func (s *Subsystem) stopLocked(ctx context.Context) error {
 		s.routeObserver = nil
 	}
 	subscriber.UnregisterCounterSource(subscriber.AccessPPPoE)
+	subscriber.UnregisterDisconnectHandler(subscriber.AccessPPPoE)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.discFD >= 0 {
@@ -458,7 +461,7 @@ func (s *Subsystem) handlePPPEvent(ev ppp.Event) {
 			// RFC 2866 Section 5.10 value 1, the cause L2TP's
 			// notifyNetworkLifetimeDown names for the same end: the peer
 			// left LCP Opened before the session was established.
-			s.withdrawSubscriber(e.Control, session, e.NetworkLifetime, e.Reason, l2tpevents.TerminateCauseUserRequest)
+			s.withdrawSubscriber(server, e.Control, session, e.NetworkLifetime, e.Reason, l2tpevents.TerminateCauseUserRequest)
 			server.sessions.recordNetworkWithdrawn(session)
 		}
 		if !s.liveAdmission(e.Control, e.SessionID) {
@@ -617,12 +620,21 @@ func (s *Subsystem) onSessionUp(e ppp.EventSessionUp) {
 	subscriber.DefaultRegistry.Add(&sess)
 	if !wasActive {
 		subscriber.RecordSessionUp(subscriber.AccessPPPoE)
+		// RFC 2865 Section 5.27: "This Attribute sets the maximum number of
+		// seconds of service to be provided to the user before termination
+		// of the session or prompt." Ze counts it from the session's first
+		// activation, as the L2TP reactor's startSessionTimeouts does.
+		// RFC 2865 Section 5.28: "This Attribute sets the maximum number of
+		// consecutive seconds of idle connection allowed to the user before
+		// termination of the session or prompt." The idle timer reads the
+		// receive counter of the session's pppN.
+		if server, session, live := s.sessionForControl(e.Control, e.SessionID); live {
+			s.armRADIUSTimers(server, session, sess.ID, sess.PppInterface, l2tp.ReadIfaceRXBytes)
+		}
 	}
 
-	if sh := subscriber.GetShaperHandler(); sh != nil && sess.PppInterface != "" {
-		sh(sess.PppInterface, sess.DownloadRate, sess.UploadRate)
-	}
-
+	// The shaper, CoS and accounting read the session's rates from this
+	// session-up publication (subevents.SessionUp).
 	if s.bus == nil {
 		return
 	}
@@ -779,7 +791,7 @@ func (s *Subsystem) onSessionDown(e ppp.EventSessionDown) {
 				return // the LCP-down published this network lifetime's session-down
 			}
 		}
-		s.withdrawSubscriber(e.Control, session, e.NetworkLifetime, e.Reason, cause)
+		s.withdrawSubscriber(server, e.Control, session, e.NetworkLifetime, e.Reason, cause)
 	}) {
 		return
 	}
@@ -789,7 +801,9 @@ func (s *Subsystem) onSessionDown(e ppp.EventSessionDown) {
 // withdrawSubscriber releases a network lifetime without closing its transport.
 // The caller MUST supply the admission already matched to the original control.
 // cause is the RFC 2866 Section 5.10 value the subscriber session-down carries.
-func (s *Subsystem) withdrawSubscriber(control ppp.SessionControl, session *Session, network l2tpevents.NetworkLifetime, reason string, cause l2tpevents.TerminateCause) {
+// The session's RADIUS timers end with it; the next activation arms its own.
+func (s *Subsystem) withdrawSubscriber(server *InterfaceServer, control ppp.SessionControl, session *Session, network l2tpevents.NetworkLifetime, reason string, cause l2tpevents.TerminateCause) {
+	server.sessions.stopRADIUSTimers(session)
 	s.pendingAuth.Delete(pendingAuthFor(control))
 	s.withdrawSubscriberIdentity(session, network, reason, cause)
 }

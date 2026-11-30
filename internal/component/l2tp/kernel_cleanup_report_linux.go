@@ -36,7 +36,7 @@ func (w *kernelWorker) reportKernelCleanupFailure(operation string, tid, sid uin
 		failure.LogAttrs(slog.String("code", ppp.CodeDoctorPPPCleanup),
 			slog.Uint64(reportFieldTunnelID, uint64(tid)), slog.Uint64(reportFieldSessionID, uint64(sid)),
 			slog.Int("fd", fd), slog.String("birth", birth.String()))...)
-	detail := map[string]any{reportFieldTunnelID: tid, "operation": operation, "error": cause.Error()}
+	detail := map[string]any{reportFieldTunnelID: tid, "operation": operation, reportFieldError: cause.Error()}
 	if sid != 0 {
 		detail[reportFieldSessionID] = sid
 	}

@@ -44,5 +44,5 @@ func reportCapturedControlSendFailure(logger *slog.Logger, peer netip.AddrPort, 
 	// bus subject limit. Only the unbounded socket error needs message fitting.
 	report.RaiseErrorFix(SubsystemName, codeL2TPControlSend, destination,
 		report.FitMessage(failure.Problem()+". "+failure.Why()+": "+cause.Error()), failure.Fix(),
-		map[string]any{"peer": destination, "error": cause.Error()})
+		map[string]any{"peer": destination, reportFieldError: cause.Error()})
 }

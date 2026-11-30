@@ -43,15 +43,14 @@ type AuthHandler func(req ppp.EventAuthRequest, respond AuthRespondFunc) AuthRes
 // PoolHandler allocates an IP address for a PPP session.
 type PoolHandler func(req ppp.EventIPRequest) ppp.IPResponseArgs
 
-// ShaperHandler is called on session-up to apply traffic shaping.
-type ShaperHandler func(iface string, downloadRate, uploadRate uint64)
+// The shaper has no handler here: it reads every session's rates from the
+// subscriber session-up publication (subevents.SessionUp), for both transports.
 
 var (
 	handlerMu         sync.RWMutex
 	authHandlers      = make(map[AuthPriority]AuthHandler)
 	activeAuthHandler AuthHandler
 	poolHandler       PoolHandler
-	shaperHndlr       ShaperHandler
 )
 
 // RegisterAuthHandler installs h at priority and recomputes the active auth
@@ -133,28 +132,6 @@ func UnregisterPoolHandler() {
 	handlerMu.Unlock()
 }
 
-func RegisterShaperHandler(h ShaperHandler) {
-	if h == nil {
-		return
-	}
-	handlerMu.Lock()
-	shaperHndlr = h
-	handlerMu.Unlock()
-}
-
-func GetShaperHandler() ShaperHandler {
-	handlerMu.RLock()
-	h := shaperHndlr
-	handlerMu.RUnlock()
-	return h
-}
-
-func unregisterShaperHandler() {
-	handlerMu.Lock()
-	shaperHndlr = nil
-	handlerMu.Unlock()
-}
-
 // CounterCapture reads the octet and packet counters of one network lifetime
 // of one session. Counters answers the PPP driver's live reading while that
 // network lives. TerminalCounters answers the sample PPP took when the network
@@ -180,14 +157,16 @@ type CounterSource func(session *Session, network l2tpevents.NetworkLifetime) (C
 // with cause as its Acct-Terminate-Cause and reason in its log line. It
 // answers nil once the transport has removed the session context, and an
 // error when it could not (RFC 5176 Section 3.5, Error-Cause 504). The caller
-// MUST bound it with ctx.
+// MUST bound it with ctx. session is lent for the call only: the handler reads
+// the fields that select the session and MUST NOT retain or mutate it, and the
+// caller MUST NOT pass nil.
 type DisconnectHandler func(
-	ctx context.Context, session Session, cause l2tpevents.TerminateCause, reason string,
+	ctx context.Context, session *Session, cause l2tpevents.TerminateCause, reason string,
 ) error
 
 // The counter sources and disconnect handlers are keyed by access type, so
-// each transport owns its own slot. A one-slot registry, like the pool and
-// shaper slots above, would be won by whichever transport registered last.
+// each transport owns its own slot. A one-slot registry, like the pool slot
+// above, would be won by whichever transport registered last.
 var (
 	counterSources     = make(map[AccessType]CounterSource)
 	disconnectHandlers = make(map[AccessType]DisconnectHandler)

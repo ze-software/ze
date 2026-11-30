@@ -8,7 +8,7 @@ were invisible to downstream plugins and to the show commands.
 
 <!-- source: internal/component/l2tp/subscriber/session.go -- Session, AccessType -->
 <!-- source: internal/component/l2tp/subscriber/registry.go -- Registry, Add, Remove, All, ByAccessType, LookupByAcctSessionID -->
-<!-- source: internal/component/l2tp/subscriber/handler_registry.go -- AuthPriority, RegisterAuthHandler, UnregisterAuthHandler, GetAuthHandler, RegisterPoolHandler, RegisterShaperHandler, CounterSource, CounterCapture, RegisterCounterSource, GetCounterSource, DisconnectHandler, RegisterDisconnectHandler, GetDisconnectHandler -->
+<!-- source: internal/component/l2tp/subscriber/handler_registry.go -- AuthPriority, RegisterAuthHandler, UnregisterAuthHandler, GetAuthHandler, RegisterPoolHandler, CounterSource, CounterCapture, RegisterCounterSource, GetCounterSource, DisconnectHandler, RegisterDisconnectHandler, GetDisconnectHandler -->
 <!-- source: internal/component/l2tp/subscriber/events/events.go -- the subscriber event namespace, SessionCoSChange -->
 <!-- source: internal/component/l2tp/subscriber_bridge.go -- subscriberBridge, onSessionUp, onSessionDown, onSessionIPAssigned -->
 
@@ -34,8 +34,9 @@ snapshotting or restoring a prior closure, and `GetAuthHandler()` returns `nil`
 when no priority slot is populated. `AuthPriorityUnspecified` (0) is rejected
 with a `BUG` panic on registration.
 
-**A registry both transports fill is keyed by access type.** The pool and
-shaper slots hold one handler each, and the last registration wins. A
+**A registry both transports fill is keyed by access type.** The pool slot
+holds one handler, and the last registration wins. The shaper has no slot: it
+reads every session's rates from the subscriber session-up publication. A
 registry that L2TP and PPPoE each fill for their own sessions cannot work that
 way: link order would decide which transport's handler answers for both. The
 accounting counter source (`RegisterCounterSource`, `GetCounterSource`) and
@@ -43,11 +44,30 @@ the Disconnect-Request teardown (`RegisterDisconnectHandler`,
 `GetDisconnectHandler`) are therefore maps keyed by `subscriber.AccessType`.
 A lookup for an access type that registered nothing answers false: the
 caller treats that session's counters as unreadable, never as zero, and a
-Disconnect-Request for it keeps the caller's own teardown route. A counter
+Disconnect-Request for it keeps the caller's own teardown route. PPPoE
+registers both while its subsystem runs. Its Disconnect handler records Admin
+Reset on the admission, stops PPP, and answers once the admission is closed:
+`onSessionDown` publishes the session-down with that cause and
+`handleSessionDown` sends the PADT. L2TP registers no Disconnect handler, and
+the CoA listener keeps its own route for an L2TP session. A counter
 source binds a `CounterCapture` for one session's network lifetime, whose
 `Counters` gives the live reading and whose `TerminalCounters` gives the
 sample PPP took when that network ended. An empty access type at registration
 is a Ze defect and panics with `BUG`.
+<!-- source: internal/component/l2tp/pppoe/subscriber_end.go -- disconnectSubscriber, endAdmission, armRADIUSTimers -->
+
+**PPPoE runs the L2TP reactor's Session-Timeout and Idle-Timeout timers.**
+`onSessionUp` arms them once, at the session's first activation, through
+`l2tp.StartSubscriberTimeouts`. It runs the same `expireSessionTimeout` the
+L2TP reactor's `runSessionTimeout` runs, and the same `watchIdleTimeout` its
+`runIdleTimeout` runs, over the receive counter of the session's pppN. On
+expiry a timer ends the session by the same route as a Disconnect-Request,
+with cause Session-Timeout or Idle-Timeout. `withdrawSubscriber` stops both
+with the subscriber session and clears the warning the idle timer raised for
+a counter it could not read. A timer stopped before it fired ends nothing, and
+the next activation arms its own.
+<!-- source: internal/component/l2tp/subscriber_timeout.go -- StartSubscriberTimeouts, SubscriberTimeouts, expireSessionTimeout -->
+<!-- source: internal/component/l2tp/session_timeout.go -- watchIdleTimeout -->
 
 **The subscriber namespace carries CoS changes.** `subevents.SessionCoSChange`
 names the session by its canonical subscriber ID, with the access interface

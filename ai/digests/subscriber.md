@@ -282,7 +282,7 @@ the kernel unit's disconnect/EOF drain still fences reconnection.
 | `ppp/start_session.go` | `StartSession`: the transport/PPP contract struct (fds, auth/NCP config, proxy-LCP bytes) |
 | `subscriber/session.go` | Shared `Session` snapshot type (`AccessType`, `State`, IPs, accounting fields) |
 | `subscriber/registry.go` | `Registry`: `Add`/`Remove`/`Get`/`LookupByAcctSessionID`, used by both transports |
-| `subscriber/handler_registry.go` | Transport-generic prioritized `AuthHandler` registry (`AuthPriorityRemote` 50 over `AuthPriorityLocal` 200) plus `PoolHandler`/`ShaperHandler` singletons |
+| `subscriber/handler_registry.go` | Transport-generic prioritized `AuthHandler` registry (`AuthPriorityRemote` 50 over `AuthPriorityLocal` 200), the `PoolHandler` singleton, and the `CounterSource` and `DisconnectHandler` maps keyed by access type (PPPoE registers both; the shaper reads `subevents.SessionUp`) |
 | `subscriber/service.go` | `DefaultRegistry` singleton + `LookupService()` locator for CLI/plugins |
 | `subscriber/events/events.go` | Cross-access-type EventBus namespace (`SessionUp`/`Down`/`IPAssigned`/`RateChange`/`AuthResult`) |
 | `plugins/authradius/handler.go` | RADIUS `Access-Request` auth handler (`radiusAuth.handle`), registered via `l2tp.RegisterAuthHandler` |

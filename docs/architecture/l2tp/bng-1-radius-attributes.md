@@ -103,10 +103,31 @@ count does not justify.
 **Idle detection reads the Linux sysfs interface statistics.** The receive-byte
 counter under the interface's statistics directory needs no socket and is
 readable from any goroutine. Netlink link statistics were rejected for that reason.
-The non-Linux build returns 0, so the timer fires unconditionally there.
+
+**A counter that cannot be read is never idle time.** `ReadIfaceRXBytes`
+answers the reading or an error: an interface that is gone, a name that is
+missing, content that does not parse, and the non-Linux build all answer an
+error, never a zero reading. A zero would read as no traffic, and the timer
+would disconnect a healthy subscriber with Idle-Timeout. A failed read ends
+nothing and keeps the last good reading, so the next good read compares
+against it, and only a good read ends a session as idle. The first failed
+read of a run logs one warning and raises one warning under
+`doctor-l2tp-idle-counter-unread`, with the session as subject, the interface
+and the read error, and `ze show warnings` as the fix. Later failed reads of
+the same run add nothing, so a counter that stays unreadable for an hour
+writes one line, not one per read. The next good read logs one Info line and
+clears the warning, and the session's end clears it too:
+`cancelSessionTimeouts` clears it under `tunnelsMu`, and the timer raises and
+clears only while its context is live, under the same lock, so a timer whose
+session ended cannot raise again or clear the warning of a later timer of the
+same session.
 
 <!-- source: internal/component/l2tp/iface_stats_linux.go -- interface byte counters from sysfs -->
 <!-- source: internal/component/l2tp/iface_stats_other.go -- non-Linux stub -->
+<!-- source: internal/component/l2tp/session_timeout.go -- runIdleTimeout, idleCounter, cancelSessionTimeouts -->
+<!-- source: internal/component/l2tp/register_idle_counter_diagnostic.go -- reportUnread, reportReadable, clearIdleCounterUnread -->
+<!-- test: internal/component/l2tp/session_timeout_test.go TestIdleTimeoutReadFailureIsNotIdle -->
+<!-- test: internal/component/l2tp/session_timeout_test.go TestIdleTimeoutReadFailureLogsOncePerRun -->
 
 **The accounting interval is clamped to 60 to 3600 seconds.** A misconfigured
 RADIUS server would otherwise drive an accounting storm.
@@ -217,7 +238,8 @@ route, and a rate change alone is applied.
 
 <!-- source: internal/component/l2tp/plugins/authradius/acct.go -- genSessionID, recordIssuedID, onSessionIPAssigned, detach -->
 <!-- source: internal/component/l2tp/subscriber/registry.go -- Add, SetAcctSessionID, LookupByAcctSessionID -->
-<!-- source: internal/component/l2tp/plugins/authradius/coa.go -- handleCoA, applySubscriberCoA, handleDisconnect, findSubscriberSession, findSessions, issuedIDMatches -->
+<!-- source: internal/component/l2tp/plugins/authradius/coa.go -- handleCoA, applySubscriberCoA, findSubscriberSession, findSessions, issuedIDMatches -->
+<!-- source: internal/component/l2tp/plugins/authradius/coa_disconnect.go -- handleDisconnect -->
 <!-- source: internal/component/l2tp/subscriber/cmd/subscriber.go -- sessionFull -->
 
 **The subscriber's resolvers are read from the Access-Accept, and the pool
@@ -544,6 +566,23 @@ idle timer. An established session's LCP renegotiation keeps its network
 lifetime, so it restarts neither. `cancelSessionTimeouts` ends both timers
 with the lifetime, and the next lifetime arms its own.
 <!-- source: internal/component/l2tp/session_timeout.go -- startSessionTimeouts, cancelSessionTimeouts -->
+
+**A PPPoE session runs the same Session-Timeout and Idle-Timeout timers.** The
+PPPoE subsystem arms them at the session's first activation through
+`StartSubscriberTimeouts`, which runs the `expireSessionTimeout` and the
+`watchIdleTimeout` the L2TP reactor runs, and stops them when the subscriber
+session is withdrawn. The idle timer reads the receive counter of the
+session's pppN through `ReadIfaceRXBytes`, which `onSessionUp` passes in. A
+counter it cannot read is handled as on L2TP: it ends nothing and raises
+`doctor-l2tp-idle-counter-unread` once per run of failed reads. On expiry PPP
+stops with the timer's cause recorded, so the Accounting-Stop carries Session
+Timeout (5) or Idle Timeout (4). On both transports the idle timer still reads
+the counter once per Idle-Timeout, not every second, so a connection that
+falls idle just after a read stays idle for almost twice the limit:
+RFC2865-5.28-1 stays a gap until that read interval changes.
+<!-- source: internal/component/l2tp/subscriber_timeout.go -- StartSubscriberTimeouts, expireSessionTimeout -->
+<!-- source: internal/component/l2tp/session_timeout.go -- watchIdleTimeout, idleCounter -->
+<!-- source: internal/component/l2tp/pppoe/subsystem.go -- onSessionUp -->
 
 **Metadata must be cleared on BOTH teardown paths.** Session teardown and tunnel
 teardown each reach the store. Missing either one leaks map entries.

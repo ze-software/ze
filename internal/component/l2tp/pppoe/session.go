@@ -16,6 +16,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/ze-software/ze/internal/component/l2tp"
 	l2tpevents "github.com/ze-software/ze/internal/component/l2tp/events"
 	"github.com/ze-software/ze/internal/component/l2tp/ppp"
 	"github.com/ze-software/ze/internal/component/l2tp/pppoe/dataplane"
@@ -117,6 +118,11 @@ type Session struct {
 	// Request. Unspecified until one is recorded; the first recorded wins.
 	// The table owns it (recordEndCause, endCauseOf).
 	endCause l2tpevents.TerminateCause
+	// radiusTimers holds the RADIUS Session-Timeout and Idle-Timeout timers
+	// armed at the session's first activation and stopped when its subscriber session is
+	// withdrawn or the admission closes. The table owns it
+	// (armRADIUSTimers, stopRADIUSTimers, holdsRADIUSTimer).
+	radiusTimers l2tp.SubscriberTimeouts
 	// counterNetwork and counterReceipt are the network lifetime the session's
 	// first assignment opened and the PPP counter receipt captured for it
 	// before that assignment was published. RADIUS accounting reads them

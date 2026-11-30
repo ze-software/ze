@@ -4,22 +4,35 @@
 package l2tp
 
 import (
+	"errors"
+	"fmt"
 	"os"
 	"strconv"
 	"strings"
 )
 
-// readIfaceRXBytes returns the current RX byte counter for the named
-// interface by reading /sys/class/net/<iface>/statistics/rx_bytes.
-// Returns 0 on any error (interface gone, non-existent, permission).
-func readIfaceRXBytes(iface string) uint64 {
-	data, err := os.ReadFile("/sys/class/net/" + iface + "/statistics/rx_bytes") //nolint:gosec // fixed /sys/class/net base plus a kernel interface name; read-only sysfs
-	if err != nil {
-		return 0
+// errIfaceUnnamed is the read error of a session that has no PPP interface
+// name to read the counter of.
+var errIfaceUnnamed = errors.New("the session has no PPP interface name")
+
+// ReadIfaceRXBytes answers the current RX byte counter of the named
+// interface, read from /sys/class/net/<iface>/statistics/rx_bytes. It answers
+// an error when the counter cannot be read (interface gone, no such name,
+// permission, unparsable content): a counter it could not read is never
+// answered as a zero reading, because the idle timer would read a zero as no
+// traffic. Safe for concurrent use.
+func ReadIfaceRXBytes(iface string) (uint64, error) {
+	if iface == "" {
+		return 0, errIfaceUnnamed
 	}
-	v, err := strconv.ParseUint(strings.TrimSpace(string(data)), 10, 64)
+	path := "/sys/class/net/" + iface + "/statistics/rx_bytes"
+	data, err := os.ReadFile(path) //nolint:gosec // fixed /sys/class/net base plus a kernel interface name; read-only sysfs
 	if err != nil {
-		return 0
+		return 0, err
 	}
-	return v
+	rx, err := strconv.ParseUint(strings.TrimSpace(string(data)), 10, 64)
+	if err != nil {
+		return 0, fmt.Errorf("%s: %w", path, err)
+	}
+	return rx, nil
 }

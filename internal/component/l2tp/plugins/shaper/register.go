@@ -1,4 +1,5 @@
 // Design: docs/research/l2tpv2-ze-integration.md -- l2tp-shaper plugin lifecycle
+// Related: doctor.go -- the runtime check runPlugin declares and answers
 
 package l2tpshaper
 
@@ -10,6 +11,7 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin/cli"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/core/slogutil"
+	"github.com/ze-software/ze/pkg/plugin/rpc"
 	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
 	"github.com/ze-software/ze/pkg/ze"
 )
@@ -18,9 +20,10 @@ import (
 const configRootL2TP = "l2tp"
 
 func init() {
+	registerDoctorCodes()
 	// The shaper reaches every session through the subscriber namespace
-	// (setEventBus), so it registers no subscriber.ShaperHandler: a second
-	// route would shape a PPPoE session twice.
+	// (setEventBus), the one route by which both transports' sessions are
+	// shaped.
 	reg := registry.Registration{
 		Name:        Name,
 		Description: "Traffic shaping for L2TP subscriber sessions",
@@ -71,6 +74,9 @@ func runPlugin(conn net.Conn) int {
 	p := sdk.NewWithConn(Name, conn)
 	defer func() { _ = p.Close() }()
 
+	// The shaper's warnings live in this process, internal or forked, so its
+	// runtime check is answered here (doctor.go, checkShaperHealth).
+	p.OnDoctorCheck(checkShaperHealth)
 	p.OnConfigVerify(verifyShaperConfig)
 
 	var pending *shaperConfig
@@ -137,6 +143,7 @@ func runPlugin(conn net.Conn) int {
 		VerifyBudget: 1,
 		ApplyBudget:  1,
 		Commands:     commandDecls(),
+		DoctorChecks: []rpc.DoctorCheckDecl{shaperHealthDeclaration()},
 	}); err != nil {
 		logger().Error(Name+" plugin failed", "error", err)
 		return 1

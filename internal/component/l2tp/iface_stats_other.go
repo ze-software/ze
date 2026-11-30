@@ -3,9 +3,15 @@
 
 package l2tp
 
-// readIfaceRXBytes is a no-op on non-Linux platforms. Returns 0,
-// which causes the idle timer to fire unconditionally after the
-// configured idle period.
-func readIfaceRXBytes(_ string) uint64 {
-	return 0
+import "errors"
+
+// errIfaceStatsUnsupported is the read error on a platform with no Linux
+// sysfs interface statistics.
+var errIfaceStatsUnsupported = errors.New("interface receive counters are read from Linux sysfs, which this platform does not have")
+
+// ReadIfaceRXBytes answers an error on non-Linux platforms, which have no
+// sysfs interface statistics: the idle timer then keeps the session up and
+// reports the counter it cannot read, rather than reading a zero as idle.
+func ReadIfaceRXBytes(_ string) (uint64, error) {
+	return 0, errIfaceStatsUnsupported
 }

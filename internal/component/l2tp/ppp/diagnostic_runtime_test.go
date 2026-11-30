@@ -228,3 +228,35 @@ func TestRetainedIPv6ServiceReplacementReported(t *testing.T) {
 		t.Fatalf("retained service refusal disappeared or replaced its owner: %+v", entries)
 	}
 }
+
+// Goal: a re-authentication accepted for another User-Name is refused and
+// reaches the report bus under its doctor code, named by the admitted
+// User-Name, so `ze show errors` and the runtime doctor show why the session
+// ended. Method: hand acceptAuthDecision an accepted decision for another name
+// on an established session.
+func TestReauthUsernameChangeRaisesEvent(t *testing.T) {
+	report.ResetForTest()
+	t.Cleanup(report.ResetForTest)
+	s := &pppSession{logger: slog.New(slog.DiscardHandler), sessionUpSent: true, authenticatedUsername: "alice"}
+
+	decision := s.acceptAuthDecision(authResponseMsg{accept: true}, EventAuthRequest{Username: "bob"})
+
+	if decision.accept {
+		t.Fatal("a re-authentication accepted for another User-Name was admitted")
+	}
+	if s.authenticatedUsername != "alice" {
+		t.Fatalf("admitted User-Name = %q, want alice kept", s.authenticatedUsername)
+	}
+	entries := report.Errors(0)
+	if len(entries) != 1 {
+		t.Fatalf("report bus holds %d error event(s), want 1: %+v", len(entries), entries)
+	}
+	event := entries[0]
+	if event.Code != codePPPReauthUsername || event.Subject != "alice" || event.Fix != reauthUsernameFix {
+		t.Fatalf("event = code %q subject %q fix %q, want %q alice %q",
+			event.Code, event.Subject, event.Fix, codePPPReauthUsername, reauthUsernameFix)
+	}
+	if !strings.Contains(event.Message, "bob") {
+		t.Errorf("event message %q does not name the accepted User-Name", event.Message)
+	}
+}

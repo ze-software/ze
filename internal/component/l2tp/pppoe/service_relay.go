@@ -245,6 +245,7 @@ func (st *SessionTable) completeAdmissionClose(session *Session) {
 	session.Opened = nil
 	session.unusedLease = nil
 	session.relay = nil
+	session.radiusTimers.Stop() // the admission that owns the timer goroutines is gone
 	st.removeAdmittedLocked(session.SID)
 	close(session.closeDone)
 }

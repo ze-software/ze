@@ -28,8 +28,8 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 	{
 		Code:        codeDoctorRADIUSCoAApply,
 		Title:       "Subscriber authorization backend did not confirm a change",
-		Description: "A RADIUS CoA owner failed to apply or restore a subscriber's shaping or VLAN maps. The runtime finding retains the backend cause until a successful retry for that session, session teardown, or provider shutdown. Inspect shaping and interface state, repair the backend, then retry the authenticated authorization request.",
-		Examples:    []string{exampleShowDoctor, "ze show l2tp shaper"},
+		Description: "A RADIUS CoA owner failed to apply or restore a subscriber's shaping or VLAN maps, or the PPPoE or L2TP transport could not end a session a Disconnect-Request named, so the RADIUS server was answered with a NAK. The runtime finding retains the backend cause until a successful retry for that session, session teardown, or provider shutdown. Inspect shaping, interface and session state, repair the backend, then retry the authenticated authorization request.",
+		Examples:    []string{exampleShowDoctor, "ze show l2tp shaper", "ze show subscriber"},
 	},
 	{
 		Code:        codeDoctorRADIUSFramedRouteSkipped,

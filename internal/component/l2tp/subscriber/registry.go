@@ -67,10 +67,13 @@ func (r *Registry) Remove(id string) {
 	r.mu.Unlock()
 }
 
+// Get answers a copy of the session stored under id. The copy is taken under
+// the lock: SetAcctSessionID writes a stored entry in place, so a copy made
+// after the lock is released races with it. Safe for concurrent use.
 func (r *Registry) Get(id string) (Session, bool) {
 	r.mu.RLock()
+	defer r.mu.RUnlock()
 	s, ok := r.sessions[id]
-	r.mu.RUnlock()
 	if !ok {
 		return Session{}, false
 	}

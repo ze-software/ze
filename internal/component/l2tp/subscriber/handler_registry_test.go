@@ -212,28 +212,6 @@ func TestPoolHandlerRegistration(t *testing.T) {
 	}
 }
 
-func TestShaperHandlerRegistration(t *testing.T) {
-	defer unregisterShaperHandler()
-
-	if GetShaperHandler() != nil {
-		t.Fatal("expected nil shaper handler before registration")
-	}
-
-	called := false
-	RegisterShaperHandler(func(_ string, _, _ uint64) {
-		called = true
-	})
-
-	h := GetShaperHandler()
-	if h == nil {
-		t.Fatal("expected non-nil shaper handler after registration")
-	}
-	h("ppp0", 1000, 500)
-	if !called {
-		t.Fatal("shaper handler was not called")
-	}
-}
-
 // transportCapture is a CounterCapture that names the transport whose source
 // bound it, so a test can tell which registered source answered.
 type transportCapture struct {
@@ -339,9 +317,9 @@ func TestDisconnectHandlerKeyedByAccessType(t *testing.T) {
 	var ended Session
 	var endedCause l2tpevents.TerminateCause
 	RegisterDisconnectHandler(AccessPPPoE, func(
-		_ context.Context, session Session, cause l2tpevents.TerminateCause, _ string,
+		_ context.Context, session *Session, cause l2tpevents.TerminateCause, _ string,
 	) error {
-		ended = session
+		ended = *session
 		endedCause = cause
 		return nil
 	})
@@ -354,7 +332,7 @@ func TestDisconnectHandlerKeyedByAccessType(t *testing.T) {
 		t.Fatal("no PPPoE disconnect handler after registration")
 	}
 	target := Session{ID: "pppoe-3-7", AccessType: AccessPPPoE}
-	if err := handler(context.Background(), target, l2tpevents.TerminateCauseAdminReset, "test"); err != nil {
+	if err := handler(context.Background(), &target, l2tpevents.TerminateCauseAdminReset, "test"); err != nil {
 		t.Fatalf("disconnect: %v", err)
 	}
 	if ended.ID != target.ID {
@@ -380,7 +358,7 @@ func TestAccessKeyedRegistrationRefusesEmptyAccessType(t *testing.T) {
 	for name, register := range map[string]func(){
 		"counter source": func() { RegisterCounterSource("", captureSourceFor(AccessPPPoE)) },
 		"disconnect handler": func() {
-			RegisterDisconnectHandler("", func(context.Context, Session, l2tpevents.TerminateCause, string) error {
+			RegisterDisconnectHandler("", func(context.Context, *Session, l2tpevents.TerminateCause, string) error {
 				return nil
 			})
 		},

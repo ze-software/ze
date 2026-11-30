@@ -2,11 +2,11 @@
 // RFC: rfc/short/rfc5176.md -- Section 2.3 Request Authenticator, Section 3.4 Message-Authenticator, Section 3.5 Error-Cause
 // Related: register.go -- plugin lifecycle starts/stops the listener
 // Related: config.go -- CoAPort configuration
+// Related: coa_disconnect.go -- handleDisconnect ends the session a Disconnect-Request names
 
 package l2tpauthradius
 
 import (
-	"context"
 	"encoding/binary"
 	"fmt"
 	"net"
@@ -15,7 +15,6 @@ import (
 	"time"
 
 	"github.com/ze-software/ze/internal/component/l2tp"
-	l2tpevents "github.com/ze-software/ze/internal/component/l2tp/events"
 	"github.com/ze-software/ze/internal/component/l2tp/subscriber"
 	subevents "github.com/ze-software/ze/internal/component/l2tp/subscriber/events"
 	"github.com/ze-software/ze/internal/component/radius"
@@ -307,35 +306,6 @@ var coaSupportedAttrs = map[uint8]bool{
 	radius.AttrMessageAuthenticator: true,
 }
 
-// disconnectSupportedAttrs are the attribute types this NAS accepts in a
-// Disconnect-Request. RFC 5176 Section 3: "A Disconnect-Request MUST contain
-// only NAS and session identification attributes." The rest of this set is what
-// the Section 3.6 Disconnect table allows in a Request: Reply-Message, Class,
-// Acct-Terminate-Cause, Proxy-State, Event-Timestamp and Message-Authenticator.
-// Service-Type and State are 0 in that table, so neither is here.
-//
-// EAP-Message is in that table and is NOT here. This subscriber NAS offers its
-// PPP peers no EAP service (only the admin login runs EAP, in the radius
-// package), and RFC 2865 Section 1.1 says "A NAS that does not implement a
-// given service MUST NOT implement the RADIUS attributes for that service".
-// Section 2.3 gives the answer for an attribute the NAS does not support: a
-// Disconnect-NAK with Error-Cause 401.
-//
-// Vendor-Specific is in that table and is NOT here either. This NAS reads no
-// vendor attribute in a Disconnect-Request, and Section 2.3 makes every
-// attribute mandatory, so one it would ignore is refused with a 401.
-var disconnectSupportedAttrs = map[uint8]bool{
-	radius.AttrUserName:             true,
-	radius.AttrNASPort:              true,
-	radius.AttrReplyMessage:         true,
-	radius.AttrClass:                true,
-	radius.AttrProxyState:           true,
-	radius.AttrAcctSessionID:        true,
-	radius.AttrAcctTerminateCause:   true,
-	radius.AttrEventTimestamp:       true,
-	radius.AttrMessageAuthenticator: true,
-}
-
 // unsupportedAttr answers the first attribute type the request carries that this
 // NAS does not support, and whether it found one. The caller answers a NAK,
 // because RFC 5176 Section 2.3 makes every attribute of a CoA-Request or
@@ -578,57 +548,6 @@ func (cl *coaListener) applySubscriberCoA(pkt *radius.Packet, from *net.UDPAddr,
 	logger().Info("coa: accepted CoA",
 		"subscriber", sub.ID, "download-bps", change.download, "upload-bps", change.upload,
 		"cos-profile", change.cosProfile, "from", from)
-}
-
-func (cl *coaListener) handleDisconnect(pkt *radius.Packet, from *net.UDPAddr) {
-	// Try subscriber registry first for PPPoE sessions.
-	if subSess, ok := cl.findSubscriberSession(pkt); ok && subSess.AccessType == subscriber.AccessPPPoE {
-		// PPPoE disconnect: look up the PPPoE subsystem and tear down.
-		// The PPP driver's StopSession triggers EventSessionDown which
-		// cleans up the subscriber registry via the event consumer.
-		// The session was located and this NAS cannot remove it, which is RFC 5176
-		// Section 3.5's 504 (Session Context Not Removable), not 503.
-		logger().Info("coa: disconnect-request for PPPoE session not yet wired to PPPoE teardown",
-			"subscriber", subSess.ID, "from", from)
-		cl.sendResponse(from, pkt, radius.CodeDisconnectNAK, radius.ErrorCauseSessionNotRemovable)
-		return
-	}
-
-	matched, found := cl.oneSession(pkt, from, radius.CodeDisconnectNAK)
-	if !found {
-		return
-	}
-
-	// The session was located, and the L2TP service that would remove it stopped
-	// in between. RFC 5176 Section 3.5: "\"Session Context Not Removable\" is a
-	// fatal error sent in response to a Disconnect-Request if the NAS was able to
-	// locate the session context, but could not remove it for some reason." 503
-	// (Session Context Not Found) is for a context that "does not exist on the
-	// NAS", which is not what the NAS saw.
-	original, err := captureCoASession(matched)
-	if err != nil {
-		cl.sendResponse(from, pkt, radius.CodeDisconnectNAK, radius.ErrorCauseSessionNotRemovable)
-		return
-	}
-	sid := matched.LocalSID
-
-	// RFC 5176 Section 2.3: "a NAS MUST send a Disconnect-NAK in reply if any of
-	// the matching sessions cannot be successfully terminated."
-	// RFC 5176 Section 3.5: "\"Session Context Not Removable\" is a fatal error
-	// sent in response to a Disconnect-Request if the NAS was able to locate the
-	// session context, but could not remove it for some reason. It MUST NOT be
-	// sent within a CoA-ACK, CoA-NAK, or Disconnect-ACK, only within a
-	// Disconnect-NAK." The session was found, so 503 would misreport it.
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-	defer cancel()
-	if err := original.Teardown(ctx, l2tpevents.TerminateCauseAdminReset, "RADIUS Disconnect-Request"); err != nil {
-		logger().Warn("coa: teardown failed", "session", sid, "error", err)
-		cl.sendResponse(from, pkt, radius.CodeDisconnectNAK, radius.ErrorCauseSessionNotRemovable)
-		return
-	}
-
-	cl.sendResponse(from, pkt, radius.CodeDisconnectACK, 0)
-	logger().Info("coa: disconnected session", "session", sid, "from", from)
 }
 
 // findSubscriberSession narrows an exact accounting-id registry hit with every

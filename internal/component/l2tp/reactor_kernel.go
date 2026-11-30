@@ -27,6 +27,7 @@ const (
 	reportFieldSubscriberID = "subscriber-id"
 	reportFieldPPPUnit      = "ppp-unit"
 	reportFieldCause        = "cause"
+	reportFieldError        = "error"
 )
 
 const sessionAssignmentReportSubject = "subscriber network assignment"

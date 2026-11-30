@@ -47,7 +47,7 @@ func TestSessionTimersCannotEndReplacement(t *testing.T) {
 	replacementSession, _ := armSessionTimers(t, r, replacement)
 
 	r.runSessionTimeout(tunnel, old, time.Nanosecond, oldSession)
-	r.runIdleTimeout(tunnel, old, time.Nanosecond, "", oldIdle)
+	r.runIdleTimeout(tunnel, old, time.Nanosecond, "", steadyRXBytes, oldIdle)
 	require.False(t, r.teardownCapturedSession(tunnel, old, oldSession, cdnResultAdministrative, l2tpevents.TerminateCauseSessionTimeout),
 		"an expiry selected before cancellation cannot end the replacement")
 	require.False(t, r.teardownCapturedSession(tunnel, old, oldIdle, cdnResultAdministrative, l2tpevents.TerminateCauseIdleTimeout),
@@ -68,7 +68,7 @@ func TestSessionTimersCannotEndReplacement(t *testing.T) {
 
 	idleOwner := addReplacementSession(t, r, tunnel, "idle")
 	_, idleContext := armSessionTimers(t, r, idleOwner)
-	r.runIdleTimeout(tunnel, idleOwner, time.Nanosecond, "", idleContext)
+	r.runIdleTimeout(tunnel, idleOwner, time.Nanosecond, "", steadyRXBytes, idleContext)
 	downs = bus.downEvents()
 	require.Len(t, downs, 3, "the replacement's own idle timeout ends it")
 	require.Equal(t, idleOwner.Birth(), downs[2].Birth)

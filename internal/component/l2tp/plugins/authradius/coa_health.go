@@ -1,5 +1,6 @@
 // Design: docs/guide/l2tp.md -- dynamic authorization backend failures
 // Related: coa_transaction.go -- failed application and successful retry
+// Related: coa_disconnect.go -- handleDisconnect and disconnectSubscriber record a Disconnect their transport could not apply
 
 package l2tpauthradius
 
@@ -15,6 +16,10 @@ import (
 
 const coaHealthCheckName = "l2tp-radius-coa-apply"
 const coaHealthFix = "show l2tp shaper"
+
+// disconnectFailureFix is the fix a failed Disconnect-Request finding names:
+// the session listing, which shows whether the session is still up.
+const disconnectFailureFix = "show subscriber"
 
 func coaHealthDeclaration() rpc.DoctorCheckDecl {
 	return rpc.DoctorCheckDecl{
@@ -65,4 +70,29 @@ func subscribeCoAHealth(bus ze.EventBus) func() {
 		unsubL2TP()
 		unsubSubscriber()
 	}
+}
+
+// recordDisconnectFailure raises the doctor-radius-coa-apply finding for a
+// session its transport could not end, then withdraws it at once when the
+// registry no longer holds the session. The finding clears at the session's
+// session-down (subscribeCoAHealth), and the transport removes the registry
+// entry before it publishes that session-down. A session that ended while its
+// handler was failing (it timed out, or found the admission already ending)
+// published its session-down, and cleared nothing, before the finding was
+// raised: without this check nothing would ever clear the finding. The finding
+// names the session listing as its fix, not the shaper a CoA failure names:
+// what the operator checks is whether the session is still up.
+func recordDisconnectFailure(sess *subscriber.Session, err error) {
+	report.RaiseWarningFix(Name, codeDoctorRADIUSCoAApply, coaHealthSubject(sess),
+		"A RADIUS Disconnect-Request named this subscriber session and its transport could not end it, so the RADIUS server was answered Disconnect-NAK; check whether the session is still up, then retry the request from the RADIUS server",
+		disconnectFailureFix, map[string]any{findingDetailError: err.Error()})
+	svc := subscriber.LookupService()
+	if svc == nil {
+		recordCoAHealth(sess, nil)
+		return
+	}
+	if _, registered := svc.Registry.Get(sess.ID); registered {
+		return
+	}
+	recordCoAHealth(sess, nil)
 }

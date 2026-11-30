@@ -188,16 +188,15 @@ func TestPPPoESessionUpCarriesRadiusRates(t *testing.T) {
 	l2tp.StoreSessionMetadata(subscriber.SessionID(subscriber.AccessPPPoE, uint64(ifIndex), sid), &l2tp.AuthMetadata{FilterID: "rate:20mbit/5mbit"})
 	t.Cleanup(func() { l2tp.ClearSessionMetadata(subscriber.SessionID(subscriber.AccessPPPoE, uint64(ifIndex), sid)) })
 
+	// The shaper reads the rates from the session-up publication.
 	var shaped struct {
 		iface    string
 		download uint64
 		upload   uint64
 	}
-	prevShaper := subscriber.GetShaperHandler()
-	subscriber.RegisterShaperHandler(func(iface string, download, upload uint64) {
-		shaped.iface, shaped.download, shaped.upload = iface, download, upload
+	subevents.SessionUp.Subscribe(bus, func(p *subevents.SessionUpPayload) {
+		shaped.iface, shaped.download, shaped.upload = p.Session.PppInterface, p.Session.DownloadRate, p.Session.UploadRate
 	})
-	t.Cleanup(func() { subscriber.RegisterShaperHandler(prevShaper) })
 
 	owner := fixtureCurrentStart(t, srv, srv.sessions.Lookup(sid), &fixtureCurrentStartConfig{method: ppp.AuthMethodNone, dual: false})
 	owner.authenticate(t, &fixtureCurrentAuthConfig{username: ""})
@@ -214,10 +213,10 @@ func TestPPPoESessionUpCarriesRadiusRates(t *testing.T) {
 		t.Errorf("Session.UploadRate = %d, want 5000000", sess.UploadRate)
 	}
 	if shaped.iface != "ppp5" {
-		t.Fatalf("shaper called for %q, want ppp5", shaped.iface)
+		t.Fatalf("session-up published for %q, want ppp5", shaped.iface)
 	}
 	if shaped.download != 20_000_000 || shaped.upload != 5_000_000 {
-		t.Fatalf("shaper got %d/%d, want 20000000/5000000", shaped.download, shaped.upload)
+		t.Fatalf("session-up published rates %d/%d, want 20000000/5000000", shaped.download, shaped.upload)
 	}
 }
 

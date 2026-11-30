@@ -498,6 +498,14 @@ Responsibilities:
 <!-- source: internal/component/l2tp/plugins/authradius/coa_transaction.go -- confirmCoA -->
 - Restore the interface's original queueing discipline on
   `(subscriber, session-down)`, for either transport.
+- Report a backend refusal through its `l2tp-shaper-apply` runtime check: a
+  refused session-up or rate-change apply raises `doctor-l2tp-shaper-not-applied`
+  for the subscriber, cleared by a later applied rate or the session-down; a
+  refused restore raises `doctor-l2tp-shaper-not-restored` for the interface,
+  cleared by the next program of that interface
+  (`docs/architecture/doctor-and-health-checks.md`).
+
+<!-- source: internal/component/l2tp/plugins/shaper/doctor.go -- shaperHealthDeclaration, reportNotApplied, reportNotRestored -->
 
 The hidden transaction command is registered by `commandDecls` and validates
 its keyword, bounded JSON value and authenticated source in `rateOperation`.

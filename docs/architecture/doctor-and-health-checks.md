@@ -217,6 +217,7 @@ plugin's process:
 | `ipsec-source-guard` | `ike` | an IPv6 address of a bound XFRM interface whose tunnel-source guard the kernel refused, its source rule or the publish of the nft table `ze_ipsec_source_guard`, so its if_id 0 source exemption stays uninstalled and IPv6 host traffic from it routed into the interface is dropped at the DISCARD catch-all, with the interface, the address, the refused step, the cause the kernel's answer gives and that cause's fix | `doctor-ipsec-source-guard-missing` |
 | `ipsec-spd-forward-bypass` | `ike` | an installed operator SPD bypass with a port, on a dataplane with a forward lookup (XFRM) whose kernel does not reassemble forwarded fragments first (no capability bit 3, or a receipt Ze could not read), whose local prefix is not one address the host holds now, so forwarded traffic on its ports misses it (RFC 4301 Section 7.4); a commit refuses such an entry and a start installs and logs it. Ze's runtime kernel gathers fragments, so the entry is projected and nothing is reported | `doctor-ipsec-spd-forward-bypass` |
 | `ipsec-ike-socket-bypass` | `ike` | an IKE socket the engine holds whose per-socket IPsec bypass the kernel refused, with the socket and the kernel's answer | `doctor-ipsec-ike-socket-bypass` |
+| `l2tp-shaper-apply` | `l2tp-shaper` | a subscriber session whose rate the traffic backend refused at session-up or at a rate change, with the interface, the cause and `ze show l2tp shaper` as fix; an interface whose original queueing the backend refused to restore after its session ended, with the departed subscriber, the cause and `ze show warnings` as fix (warning) | `doctor-l2tp-shaper-not-applied`, `doctor-l2tp-shaper-not-restored` |
 
 What each finding means, and the stale-label sweep behind the
 `doctor-fib-vpp-mpls-stale-label` code, are in
@@ -235,6 +236,25 @@ ownership-restore behavior behind `doctor-fib-vpp-srv6-refused` is in
 <!-- source: internal/component/ike/engine/doctor_source_guard.go -- sourceGuardCheckDecl -->
 <!-- source: internal/component/ike/engine/doctor_ike_socket_bypass.go -- ikeSocketBypassCheckDecl -->
 <!-- source: internal/component/ike/engine/doctor_runtime.go -- engineDoctorChecks -->
+
+The `l2tp-shaper` findings are report-bus warnings the plugin raises in its own
+process, so its callback reads them where they live, internal or forked. A
+session's not-applied warning, its subject the subscriber ID, is cleared by a
+later applied rate (a rate-change event or a confirmed CoA transaction) or by
+the session's session-down, which clears it even for a session the shaper never
+stored because its session-up apply failed. An interface's not-restored warning,
+its subject the interface, is cleared by the next successful program or restore
+of that interface. A rate change for a session the shaper no longer holds is no
+problem site: the RADIUS CoA listener emits that event only after the shaper's
+`request l2tp shaper rate` transaction committed, and `prepareRate` refuses a
+subscriber the shaper never shaped, so a miss is a session that ended since. It
+logs at `Debug`.
+<!-- source: internal/component/l2tp/plugins/shaper/doctor.go -- shaperHealthDeclaration, checkShaperHealth, reportNotApplied, reportNotRestored -->
+<!-- source: internal/component/l2tp/plugins/shaper/shaper.go -- onSessionUp, onSessionRateChange, onSessionDown, rememberQoS -->
+<!-- source: internal/component/l2tp/plugins/shaper/rate_transaction.go -- prepareRate, applyRate -->
+<!-- source: internal/component/l2tp/plugins/authradius/coa.go -- applySubscriberCoA -->
+<!-- test: internal/component/l2tp/plugins/shaper/doctor_test.go TestShaperDoctorCheckAnswersRetainedWarning -->
+<!-- test: internal/component/l2tp/plugins/shaper/doctor_test.go TestShaperSessionDownClearsNotAppliedOfUnshapedSession -->
 
 The `container` plugin, in a build with `ze_container`, declares five runtime
 checks the same way. Each reads the problems its supervisor recorded for a
@@ -1360,6 +1380,16 @@ rate-limited, so the event is raised at most once a minute per peer through
 <!-- source: internal/component/l2tp/hidden.go -- hiddenLeft.log, hiddenRevealFix -->
 <!-- source: internal/component/l2tp/register_hidden_diagnostic.go -- reportHiddenLeft -->
 <!-- test: internal/component/l2tp/register_hidden_diagnostic_test.go TestHiddenLeftCarriesCodeAndRaisesEventForPeer -->
+
+An idle timer that cannot read its session's receive counter raises the
+warning `doctor-l2tp-idle-counter-unread` from `l2tp`, the subject the
+session's subscriber ID, with the interface and the read error, and
+`ze show warnings` as the fix. The session stays up, because a counter that
+cannot be read is no idle time. The warning is raised once for a run of failed
+reads, and it is cleared at the next good read or when the session ends. The
+warning line carries the code.
+<!-- source: internal/component/l2tp/register_idle_counter_diagnostic.go -- reportUnread, reportReadable, clearIdleCounterUnread -->
+<!-- test: internal/component/l2tp/session_timeout_test.go TestIdleTimeoutReadFailureLogsOncePerRun -->
 
 An L2TP call refused at `max-sessions`, or a tunnel refused at `max-tunnels`,
 raises `doctor-l2tp-admission-limit` from `l2tp`, at most once a minute per
