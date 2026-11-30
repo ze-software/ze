@@ -4327,6 +4327,22 @@ The fleet hub is the builder for a managed router. The hub keeps the configurati
 
 ---
 
+## Facts
+
+What is known about how a `git` read that le runs under a deadline touches the
+shared index, the behaviour `internal/le/gitenv` and its callers rest on
+(`plan/post-release/engineering/spec-snapshot-builds-and-built-commits.md`,
+AC-11).
+
+| Fact | Source | Status | Date |
+|------|--------|--------|------|
+| `GIT_OPTIONAL_LOCKS=0` does not reach `git diff`: a `git diff HEAD` over a stat-dirty file still rewrites `.git/index`, taking `.git/index.lock`, with it set | internal/le/gitenv/gitenv.go ReadOnlyPatch | verified: measured on git 2.56, the measurement recorded in the `ReadOnlyPatch` comment | 2026-11-30 |
+| With `diff.autoRefreshIndex=false`, `git diff` takes no index lock, and a file whose content is unchanged carries no hunk in the patch text; `git diff --name-only` and `--name-status` then list a stat-only change as changed | internal/le/gitenv/gitenv.go ReadOnlyPatch | unverified: the `ReadOnlyPatch` comment states it and records a measurement only for the row above; settled by running `git diff --name-only` and `--name-status` with the setting over a file whose mtime alone changed | 2026-11-30 |
+| `git diff --numstat` under `diff.autoRefreshIndex=false` lists a stat-only change too, as a path with zero lines added and removed, since it reads the same unrefreshed stat entries as `--name-only` | internal/le/gitenv/gitenv.go ReadOnlyPatch | unverified: inferred from the row above, and no run of `--numstat` with the setting is recorded; settled by that run over a file whose mtime alone changed | 2026-11-30 |
+| `GIT_INDEX_FILE` names the index git reads and writes in place of `.git/index`, so a `git diff` run with it naming a private copy refreshes and locks that copy and never `.git/index` | internal/le/commit/snapshot.go snapshotIndexEntries, internal/le/commit/snapshot.go prospectiveTree | unverified: true for the verbs commit create runs, not measured for `git diff`. Commit create runs `git add`, `read-tree`, `update-index` and `write-tree` on a private index named by `GIT_INDEX_FILE` on every commit, and no `git diff` over a private copy is recorded; settled by running one over a stat-dirty file and comparing `.git/index` before and after | 2026-11-30 |
+
+---
+
 ## Design decisions
 
 | Decision | It forbids | Source | Date |

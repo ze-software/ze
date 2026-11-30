@@ -61,7 +61,7 @@ rewrites the index's log paths to the saved copy under
 | `tmp/verify/<mode>-<random>/<nn>-<stage>.log` | Full log for one stage of that run. The failure index names it in `detail-log` |
 | `tmp/ze-verify-failures.log` | Compact failure index to read first |
 | `tmp/ze-verify-failures.json` | Machine-readable failure routing index |
-| `tmp/ze-verify-full.json` | The same index, written by the FULL mode only. It is the record a commit carrying Go is gated on, and it is separate because a `./le verify current fast` run that Thomas starts elsewhere republishes the shared path |
+| `tmp/ze-verify-full.json` | The same index, written by the FULL mode only, so the newest full run's index survives a cheaper run: a `./le verify current fast` run that Thomas starts elsewhere republishes the shared path. It is kept for a reader; no gate and no commit step reads it, since a red never refuses a commit (`docs/contributing/committing.md`, "The keywords") |
 | `tmp/ze-verify.status` | Freshness fingerprint for the last run |
 | `tmp/ze-verify-stage-times.tsv` | One line per reached stage of every run, appended at the checkout; the next uncut run orders its stages from it (`docs/contributing/running-commands.md`, "Stage times, and stopping at the first red") |
 | `tmp/ze-verify-manifest.txt` | One fingerprint per path that differs from `HEAD`, so a session can ask about its own file list rather than the whole tree |
