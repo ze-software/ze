@@ -1,0 +1,111 @@
+# Question: when the original ExaBGP 4.2 api-attributes-vpn helper runs with
+# one granted neighbor and two established IPv4 VPN peers, which socket gets
+# each VPN NLRI? A filter callback or an engine send counter cannot answer.
+# The helper is copied verbatim from the pinned recording. Its one original
+# command is the entire VPN stimulus. Both sessions deliver all three original
+# End-of-RIB markers before the helper starts. The independent fence producer
+# sends a different VPN route to denied only after granted sees both NLRIs.
+# The historical one-peer case separately exercises immediate helper startup.
+option=timeout:value=60s
+
+tmpfs=stage-vpn.sh:terminator=SETUP
+set -eu
+cp "$ZE_REPO_ROOT/test/exabgp-compat/old-4.2/etc/run/api-attributes-vpn.run" api-attributes-vpn.run
+mkfifo granted.ready denied.ready
+SETUP
+
+# Each read unblocks on the peer's EOR rewrite. exec preserves the historical
+# helper's stdin, stdout, exit and command boundaries.
+tmpfs=run-vpn.sh:mode=755:terminator=LAUNCH
+#!/bin/sh
+set -eu
+IFS= read -r ready < granted.ready
+IFS= read -r ready < denied.ready
+exec ./api-attributes-vpn.run
+LAUNCH
+
+tmpfs=marker:terminator=MARK
+ready
+MARK
+
+stdin=granted:terminator=GRANTED
+option=asn:value=1
+option=open:value=router-id:id=192.0.2.11
+option=linger:value=true
+expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
+expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF001E0200000007900F0003000104
+expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF001E0200000007900F0003000180
+action=rewrite:conn=1:seq=2:source=marker:dest=granted.ready
+# Exact NLRI payloads from both original old-4.2/api-attributes-vpn raw frames.
+expect=bgp:conn=1:seq=3:announced=6A0006E10000F76500000064800040
+expect=bgp:conn=1:seq=3:announced=6A0006E10000F76500000064800000
+action=rewrite:conn=1:seq=4:source=marker:dest=granted.received
+GRANTED
+
+stdin=denied:terminator=DENIED
+option=asn:value=1
+option=open:value=router-id:id=192.0.2.12
+option=linger:value=true
+expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
+expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF001E0200000007900F0003000104
+expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF001E0200000007900F0003000180
+action=rewrite:conn=1:seq=2:source=marker:dest=denied.ready
+reject=bgp:conn=1:scope=announced:pattern=6A0006E10000F76500000064800040
+reject=bgp:conn=1:scope=announced:pattern=6A0006E10000F76500000064800000
+expect=bgp:conn=1:seq=3:announced=700006E10000F76500000064C00002
+action=rewrite:conn=1:seq=4:source=marker:dest=denied.received
+DENIED
+
+tmpfs=scope.script:terminator=STAGES
+await-file granted.received
+route 127.0.0.2 update text origin igp nhop 10.0.99.12 mp ipv4/mpls-vpn rd 63333:100 label 110 add 192.0.2.0/24
+await-file denied.received
+say OK: granted received both historical VPN prefixes before denied received its VPN fence
+STAGES
+
+stdin=config:terminator=CONFIG
+bus {
+    endpoint bgp-rib { internal bgp-rib; }
+    endpoint add-remove {
+        external {
+            run "ze exabgp plugin --encoder json --family ipv4/unicast --family ipv4/mpls-label --family ipv4/mpls-vpn ./run-vpn.sh";
+            respawn false;
+        }
+        receive { from none; }
+        send { to [ /bgp/group/default/peer/granted ]; }
+    }
+    endpoint live-stages {
+        external { run "le test fixture reload/live-stages scope.script"; }
+        encoding json;
+        send { to [ /bgp/group/default/peer/denied ]; }
+    }
+}
+bgp {
+    router-id 1.2.3.4;
+    group default {
+        session {
+            asn { local 1; remote 1; }
+            family {
+                ipv4/unicast { prefix { maximum 10000; } }
+                ipv4/mpls-label { prefix { maximum 10000; } }
+                ipv4/mpls-vpn { prefix { maximum 10000; } }
+            }
+        }
+        behavior { group-updates disable; }
+        peer granted {
+            connection { local { ip 127.0.0.1; accept false; } remote { ip 127.0.0.1; port $PORT; } }
+        }
+        peer denied {
+            connection { local { ip 127.0.0.1; accept false; } remote { ip 127.0.0.2; port $PORT; } }
+        }
+    }
+}
+CONFIG
+
+cmd=foreground:seq=1:exec=sh stage-vpn.sh
+cmd=background:seq=2:exec=le test peer --bind 127.0.0.1 --port $PORT:stdin=granted
+cmd=background:seq=3:exec=le test peer --bind 127.0.0.2 --port $PORT:stdin=denied
+cmd=foreground:seq=4:exec=ze -:stdin=config:timeout=50s
+expect=exit:code=0
+expect=stderr:contains=OK: granted received both historical VPN prefixes before denied received its VPN fence
+reject=stderr:contains=ZE-OBSERVER-FAIL
