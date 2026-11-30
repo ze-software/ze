@@ -58,6 +58,9 @@ naming the author.
 |------------|------|-----------------|
 | `editor-diagnostics-read-as-tree-state.md` | 2026-10-31 | LSP diagnostics over shared checkout |
 | `concurrent-session-corruption.md` | 2026-09-06 | `./le session scratch ensure` returns the parent's directory to every subagent |
+| `concurrent-session-corruption.md` | 2026-08-19 | parallel editing subagents, one working tree |
+
+The 2026-08-19 row moved here from `spec-snapshot-builds-and-built-commits` on 2026-11-30. It is the observation this spec's Task is written from: editing agents of one session each verify a tree their siblings are mid-edit in, and none can tell a sibling's edit from a foreign session's. A snapshot bounds what a gate reads; who wrote it, and whether editing agents are isolated or serialised, is this spec's question.
 
 The 2026-09-06 row moved here from `spec-snapshot-builds-and-built-commits` on 2026-11-30. It is the same fan-out condition over scratch rather than source: `session.Scratch` answers `lepath.ResolveSession`'s `<session-dir>/scratch`, keyed on the harness session alone, so sibling agents of one session share one directory and one file name is one file for all of them (`docs/contributing/running-commands.md` says so, and asks a tool to pick a per-run name). A sibling's write replaced an agent's commit file list between its write and its read, and `./le commit create dry-run` answered exit 0 over a population three-fortieths its own. The row names the two repairs this spec decides between or takes both of: a scratch directory per agent, and a `create` that prints the population it resolved before its verdict.
 

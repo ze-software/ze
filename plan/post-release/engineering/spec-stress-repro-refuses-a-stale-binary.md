@@ -40,11 +40,20 @@ any answer at all.
 
 | ID | Criterion |
 |----|-----------|
-| AC-1 | `ensure_binaries` refuses a binary older than the newest source file it would exercise, and names the build command instead of running |
+| AC-1 | `ensure_binaries` refuses a binary older than the newest source file it would exercise, or built with a tag set other than the one the run needs (`go version -m` names it), and names the build command instead of running |
 | AC-2 | The refusal states WHICH binary is stale and by how much, so the reader is not left comparing timestamps by hand |
 | AC-3 | A run whose binaries are current is unaffected: no new output, no new failure mode |
 | AC-4 | The check is driven from the tool's entry point in a test, not from the helper alone (`ai/rules/evidence.md`) |
 | AC-5 | The fallback path is reconsidered: either default to the session directory that `internal/le/session/actions.go` owns, or refuse to guess and require the variables |
+
+## Owned journal rows
+
+| Class file | Date | Surface (short) |
+|------------|------|-----------------|
+| stale-artifact-reused.md | 2026-10-08 | stress-repro over `bgp parse --draft`, inner `buildZe` (`internal/test/cli/cmd_bgp.go`) |
+| stale-artifact-reused.md | 2026-09-08 | `bin/ze`, the canonical binary every functional suite and `./le stress-repro` reuse |
+
+Both rows moved here from `spec-snapshot-builds-and-built-commits` on 2026-11-30. The 2026-10-08 row is this spec's subject: a stress-repro run passed a `.ci` the direct suite run failed, and the driven ze lacked the tree. The 2026-09-08 row's Fix cell already named this spec as the owner: a `bin/ze` another session built with `ze_core` alone failed a `.ci` with a config grammar BGP provides, which AC-1 now refuses by its tag set. The functional runs' own build of their binaries is `spec-snapshot-builds-and-built-commits` AC-1, and the root `ze` launcher's `bin/ze` its AC-12.
 
 ## Notes
 
