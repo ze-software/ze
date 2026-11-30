@@ -52,13 +52,46 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 
 payload=$work/root
-install -d -m 755 "$payload"/usr/bin "$payload"/etc/ze-lab/{r1,r2} "$payload/usr/share/licenses/ze"
-bash "$source_dir/build-ze.sh" "$payload/usr/bin/ze" "$@"
+install -d -m 755 "$payload"/usr/bin "$payload"/etc/ze-lab/{Ze1,Ze2} "$payload/usr/share/licenses/ze"
 install -m 644 "$repo/LICENSE" "$payload/usr/share/licenses/ze/LICENSE"
 install -m 755 "$source_dir/ze-lab.sh" "$payload/usr/bin/ze-lab"
-for router in r1 r2; do
-    install -m 600 "$repo/examples/quickstart/$router.conf" "$payload/etc/ze-lab/$router/ze.conf"
-done
+install -m 600 "$repo/examples/quickstart/r1.conf" "$payload/etc/ze-lab/Ze1/ze.conf"
+install -m 600 "$repo/examples/quickstart/r2.conf" "$payload/etc/ze-lab/Ze2/ze.conf"
+
+# Derive the browser routers from the quickstart. Both ship the same stored
+# verifier from `printf 'lab\n' | ze passwd` for the public lab account.
+python3 - "$payload/etc/ze-lab" <<'PY'
+import sys
+from pathlib import Path
+
+for router, peer, source_peer, source_port, guest_port in (
+    ("Ze1", "Ze2", "r2", 2221, 2200),
+    ("Ze2", "Ze1", "r1", 2222, 2222),
+):
+    path = Path(sys.argv[1]) / router / "ze.conf"
+    config = path.read_text()
+    listener = f"""environment {{
+    ssh {{
+        enabled true
+        server main {{
+            ip 127.0.0.1
+            port {source_port}
+        }}
+    }}
+"""
+    for before, after in (
+        (listener, listener.replace(f"port {source_port}", f"port {guest_port}")),
+        ("\nsystem {\n    dns {", f"\nsystem {{\n    host {router}\n    dns {{"),
+        ("            plaintext-password lab\n",
+         '            password "$2a$10$d3UTIlix5z62bXW6nMuDvOpMVCpSQI1oXx1KcHgHTOzh8CcBwFMsS"\n'),
+        (f"\n    peer {source_peer} {{\n", f"\n    peer {peer} {{\n"),
+    ):
+        if config.count(before) != 1:
+            sys.exit(f"{router}: expected one matching quickstart config block for {before.strip()!r}")
+        config = config.replace(before, after)
+    path.write_text(config)
+PY
+bash "$source_dir/build-ze.sh" "$payload/usr/bin/ze" "$@"
 
 # Linux unpacks consecutive newc archives. Only the second archive changes
 # when Ze or the lab configuration changes.
@@ -73,6 +106,7 @@ if ((bytes > 100 * 1024 * 1024)); then
 fi
 chmod 644 "$image"
 check_runtime_inputs
+install -m 644 "$source_dir/README.md" "$dist/SOURCE.md"
 mv -fT -- "$image" "$dist/unkernel.wasm"
 image=
 printf 'Built %s/dist/unkernel.wasm (%s bytes). At the guest shell, type ze-lab.\n' "$build" "$bytes"

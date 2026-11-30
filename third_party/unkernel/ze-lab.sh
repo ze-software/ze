@@ -16,7 +16,14 @@ fi
 
 # These limits apply to the emulated guest. A slow stage can progress while
 # the daemon starts. The ready file appears after startup and signal setup.
-export ZE_PLUGIN_STAGE_TIMEOUT=60s
+startup_message() {
+    if [ "$mode" = start ]; then printf "$@"; fi
+}
+trace() {
+    startup_message '+ %s\n' "$*"
+    "$@"
+}
+trace export ZE_PLUGIN_STAGE_TIMEOUT=60s
 startup_limit=180
 owned=
 stop_owned() {
@@ -41,17 +48,27 @@ running_router() {
 
 await_ready() {
     read -r uptime unused < /proc/uptime
-    deadline=$((${uptime%%.*} + startup_limit))
+    started=${uptime%%.*}
+    deadline=$((started + startup_limit))
+    next_report=$started
     while :; do
         if ! kill -0 "$2" 2>/dev/null; then
             echo "$1 exited during startup. Its log follows." >&2
             break
         fi
-        [ ! -f "/run/ze-lab-$1.ready" ] || return 0
+        if [ -f "/run/ze-lab-$1.ready" ]; then
+            startup_message '%s is ready.\n' "$1"
+            return 0
+        fi
         read -r uptime unused < /proc/uptime
-        if [ "${uptime%%.*}" -ge "$deadline" ]; then
+        now=${uptime%%.*}
+        if [ "$now" -ge "$deadline" ]; then
             echo "$1 did not become ready within $startup_limit seconds. Its log follows." >&2
             break
+        fi
+        if [ "$now" -ge "$next_report" ]; then
+            startup_message 'Waiting for %s to finish startup (%ss). Log: /run/ze-lab-%s.log\n' "$1" "$((now - started))" "$1"
+            next_report=$((now + 30))
         fi
         sleep 1
     done
@@ -60,38 +77,45 @@ await_ready() {
 }
 
 start_router() {
-    if ! running_router "$1"; then
-        rm -f "/run/ze-lab-$1.ready"
-        echo "Starting $1 ..."
+    router=$1
+    if ! running_router "$router"; then
+        dir="/etc/ze-lab/$router"
+        ready="/run/ze-lab-$router.ready"
+        log="/run/ze-lab-$router.log"
+        rm -f "$ready"
+        set -- /usr/bin/ze start "$dir/ze.conf"
+        startup_message '+ cd %s\n+ export ZE_READY_FILE=%s\n+ exec %s </dev/null >%s 2>&1\n' "$dir" "$ready" "$*" "$log"
         (
-            cd "/etc/ze-lab/$1"
-            export ZE_READY_FILE="/run/ze-lab-$1.ready"
-            exec /usr/bin/ze start "/etc/ze-lab/$1/ze.conf"
-        ) 9>&- </dev/null >"/run/ze-lab-$1.log" 2>&1 &
+            cd "$dir"
+            export ZE_READY_FILE="$ready"
+            exec "$@"
+        ) 9>&- </dev/null >"$log" 2>&1 &
         pid=$!
         owned="$pid $owned"
-        echo "$pid" > "/run/ze-lab-$1.pid"
+        echo "$pid" > "/run/ze-lab-$router.pid"
     fi
-    await_ready "$1" "$pid"
+    await_ready "$router" "$pid"
 }
 
-start_router r2
+start_router Ze2
+# The browser lab exposes Ze1's authenticated web UI on guest loopback.
+trace export ZE_WEB_LISTEN=127.0.0.1:8443
 if [ "$mode" = start ]; then
-    start_router r1
-    if ! running_router r2; then
-        echo "r2 stopped while r1 was starting. Its log follows." >&2
-        tail -n 40 /run/ze-lab-r2.log >&2
+    start_router Ze1
+    if ! running_router Ze2; then
+        echo "Ze2 stopped while Ze1 was starting. Its log follows." >&2
+        tail -n 40 /run/ze-lab-Ze2.log >&2
         exit 1
     fi
     owned=
     echo "Both routers are ready."
-elif running_router r1; then
-    await_ready r1 "$pid"
-    ZE_SSH_PASSWORD=lab /usr/bin/ze cli --remote 127.0.0.1:2221 --user lab
+elif running_router Ze1; then
+    await_ready Ze1 "$pid"
+    ZE_SSH_PASSWORD=lab /usr/bin/ze cli --remote 127.0.0.1:2200 --user lab
 else
-    printf '%s\n' 'Starting r1. At the Ze prompt, type:' \
+    printf '%s\n' 'Starting Ze1. At the Ze prompt, type:' \
         '  show bgp peer list' '  show bgp rib | received' \
-        'r1 receives 198.51.100.0/24 from r2. The r2 log is /run/ze-lab-r2.log.'
-    cd /etc/ze-lab/r1
-    /usr/bin/ze start --cli ze.conf
+        'Ze1 receives 198.51.100.0/24 from Ze2. The Ze2 log is /run/ze-lab-Ze2.log.'
+    trace cd /etc/ze-lab/Ze1
+    trace /usr/bin/ze start --cli ze.conf
 fi
