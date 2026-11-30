@@ -52,6 +52,17 @@ adding them (told by message on 2026-11-30), and ai/META-DECISIONS.md already
 names that home. The move of `rfc/` itself to `standards/rfc/` comes later,
 under the design below.
 
+## OpenConfig documents
+
+`rfc/full/openconfig-gnmi-authentication.txt`, `rfc/full/openconfig-reference.LICENSE`,
+`rfc/short/openconfig-gnmi-authentication.md` and
+`rfc/extraction/openconfig-gnmi-authentication.json` landed with the
+yang-enum-agreement branch and are cited by
+`plan/release/fixes/spec-login-identity-for-looking-glass-and-gnmi.md`. The
+session that owns that spec does not take their move (its message of
+2026-11-30). Whoever moves them to `standards/openconfig/` repoints that
+spec's citations by script.
+
 ## Blocked on another session (superseded for the new docs)
 
 At 2026-11-30 12:00 another session had the non-RFC contracts as untracked
