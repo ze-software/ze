@@ -1,0 +1,64 @@
+#!/usr/bin/env bash
+# Build the terminal guest from the unpacked BusyBox, Linux and Unkernel sources.
+set -euo pipefail
+
+build=$(realpath "${1:?pass the freshly extracted build directory}")
+busybox=$build/busybox
+unkernel=$build/unkernel
+headers=$build/guest-uapi
+jobs=${JOBS:-2}
+llvm_config=${LLVM_CONFIG:-llvm-config}
+llvm_bin=$("$llvm_config" --bindir)
+ZIG=$(command -v "${ZIG:-zig}")
+export ZIG
+export SOURCE_DATE_EPOCH=${SOURCE_DATE_EPOCH:-0}
+export LC_ALL=C
+
+# The guest uses musl from Zig. Supply AArch64 UAPI headers for the Linux applets.
+make -C "$build/linux" O="$headers" ARCH=arm64 "-j$jobs" headers
+busybox_make=(make -C "$busybox" ARCH=arm64
+    "CC=$ZIG cc -target aarch64-linux-musl -mcpu=generic -idirafter $headers/usr/include"
+    "LD=$llvm_bin/ld.lld -m aarch64elf" "AR=$llvm_bin/llvm-ar"
+    "NM=$llvm_bin/llvm-nm" "STRIP=$llvm_bin/llvm-strip"
+    "OBJDUMP=$llvm_bin/llvm-objdump" "OBJCOPY=$llvm_bin/llvm-objcopy")
+
+# BusyBox requests GNU ld's optional map and diagnostics on the final
+# static link. Zig's linker driver rejects those reporting flags.
+sed -i 's/echo "-Wl,--warn-common -Wl,-Map,\$EXE.map -Wl,--verbose"/:/' "$busybox/scripts/trylink"
+
+# Start with every applet disabled. Turn on the tools the guest's /init,
+# inittab, network setup and interactive shell call.
+"${busybox_make[@]}" allnoconfig
+options=(
+    STATIC BUSYBOX SHOW_USAGE DESKTOP LONG_OPTS
+    SH_IS_ASH ASH ASH_JOB_CONTROL ASH_EXPAND_PRMT FEATURE_SH_MATH
+    FEATURE_EDITING FEATURE_EDITING_FANCY_PROMPT FEATURE_TAB_COMPLETION
+    INIT FEATURE_USE_INITTAB FEATURE_INIT_SCTTY HALT POWEROFF REBOOT
+    MOUNT FEATURE_MOUNT_FLAGS UMOUNT MOUNTPOINT PIVOT_ROOT CHROOT
+    IP FEATURE_IP_ADDRESS FEATURE_IP_LINK FEATURE_IP_ROUTE UDHCPC FLOCK BB_SYSCTL HOSTNAME
+    TEST TEST1 TEST2 AWK BASENAME CAT CHGRP CHMOD CHOWN CP CUT DATE FEATURE_DATE_ISOFMT
+    DD DU FEATURE_HUMAN_READABLE ECHO ENV GREP HEAD KILL
+    LN LS MKDIR MV PRINTF PS PWD RM SED SLEEP FEATURE_FANCY_SLEEP SYNC TAIL
+    STAT FEATURE_STAT_FORMAT STTY TOUCH TR TRUE TTY UNAME
+)
+config=$build/guest-busybox.config
+awk -v options="${options[*]}" '
+    BEGIN {
+        count=split(options, names, " ")
+        for (i=1; i<=count; i++) enabled["CONFIG_" names[i]]=1
+    }
+    {
+        key=$1 == "#" ? $2 : $1
+        sub(/=.*/, "", key)
+        if (!(key in enabled) && key != "CONFIG_SH_IS_NONE" && key != "CONFIG_SH_IS_HUSH") print
+    }
+    END { for (i=1; i<=count; i++) print "CONFIG_" names[i] "=y" }
+' "$busybox/.config" > "$config"
+"${busybox_make[@]}" KBUILD_DEFCONFIG="$config" defconfig
+"${busybox_make[@]}" "-j$jobs" busybox
+
+# Keep the upstream init, guest helper binaries, applet checks and bundler.
+# Replace only the source of /bin/busybox in the extracted guest builder.
+export KW_BUSYBOX="$busybox/busybox" KW_RELEASE=1 KW_SMP=0 KW_VA=0 KW_VK=0
+unset KW_BUILD KW_BASE_OUT KW_DISTRO_OUT KOUT KOUT_SMP
+"$unkernel/kernel/build.sh" base

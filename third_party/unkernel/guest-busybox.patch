@@ -1,0 +1,25 @@
+SPDX-License-Identifier: GPL-2.0-or-later
+
+Use the locally compiled static BusyBox in the terminal guest.
+
+--- a/guest/base/build.sh
++++ b/guest/base/build.sh
+@@ -61,15 +61,10 @@
+ src="$guest/base"
+ mkdir -p "$out" "$dl"
+ 
+-fetch_verified "$BUSYBOX_STATIC_URL" "$dl/$BUSYBOX_STATIC_APK" "$BUSYBOX_STATIC_SHA256"
+ stage="$out/base-root"
+-rm -rf "$stage" "$out/base-apk"
+-mkdir -p "$stage/bin" "$out/base-apk"
+-# An apk is gzipped tar segments (signature, control, data); tar reads them
+-# as one archive and warns about apk's own pax headers.
+-tar -xzf "$dl/$BUSYBOX_STATIC_APK" -C "$out/base-apk" bin/busybox.static 2>/dev/null
+-install -m 755 "$out/base-apk/bin/busybox.static" "$stage/bin/busybox"
+-rm -rf "$out/base-apk"
++rm -rf "$stage"
++mkdir -p "$stage/bin"
++install -m 755 "${KW_BUSYBOX:?set KW_BUSYBOX to the locally built arm64 binary}" "$stage/bin/busybox"
+ # Every applet as a relative link in /bin, so /run/kw-lower/bin works after
+ # the switch whatever the distro has in /bin. The names come from busybox's
+ # applet name table (sorted, NUL-separated, starting "[", "[["), so the
