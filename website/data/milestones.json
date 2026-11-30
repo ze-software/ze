@@ -231,6 +231,13 @@
       "category": "routing",
       "blog": "2026-10-25",
       "blurb": "Named filters move into a shared `policy` tree, with import chains at the Loc-RIB and export chains for IS-IS and OSPF redistribution."
+    },
+    {
+      "date": "2026-11-09",
+      "title": "BGP route aggregation",
+      "category": "routing",
+      "blog": "2026-11-09",
+      "blurb": "`bgp { aggregate <prefix> { ... } }` builds an aggregate route from the more specific routes it covers (RFC 4271 Section 9.2.2.2). It has not yet been tested against another implementation."
     }
   ]
 }

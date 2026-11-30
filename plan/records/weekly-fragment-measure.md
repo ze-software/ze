@@ -81,3 +81,47 @@ fragment named one. One fragment's exposure was
 stale, saying the initiator half was not fixed when it was. One fragment
 (`docker-hosts-run-the-ze-kernel`) described work that shipped before the
 range.
+
+## 7dcb14890bd695930a76bb8ef55b783af2b723ce..73533a90a3a046a739b642e80cea7ae37200052d
+
+| Item | Before | Corrects | Exposure | Upstream | Asked by | Fragment |
+|------|--------|----------|----------|----------|----------|----------|
+| Plugins set up under `bus`, and checked against their own identity | fragment | n/a | fragment | n/a | n/a | explicit-plugin-and-attach-config |
+| Route server sends only to `rs-client` peers | fragment | n/a | fragment | n/a | n/a | explicit-plugin-and-attach-config |
+| Backends all called `kernel` | fragment | n/a | n/a | n/a | n/a | dataplane-compatibility-guard |
+| `show reload-status` renamed | fragment | n/a | n/a | n/a | n/a | ai-diagnostics-4-correlation-and-wedge-survival |
+| Next hop set by an export filter (corrects 9 November) | fragment | failed | n/a | n/a | n/a | bgp-next-hop-auto-rewrites-for-ebgp |
+| Import `as-path-prepend` refused on route server clients | fragment | n/a | n/a | n/a | n/a | bgp-import-prepend-guards |
+| Prefix-count metrics gain a `mode` label | fragment | n/a | n/a | n/a | n/a | bgp-prefix-count-mode-metric |
+| Unreachable SRv6 Service SID not selected | fragment | n/a | n/a | n/a | n/a | srv6-bestpath-resolvability |
+| EAP-TLS checks the certificate identity | fragment | n/a | fragment | n/a | n/a | eap-tls-identity-authorization |
+| Private key bundle needs `confirm` | fragment | n/a | fragment | n/a | n/a | pki-show-private-key |
+| Login service | fragment | n/a | n/a | n/a | n/a | login-service-authorisation |
+| Fleet devices, inventory and health | fragment | n/a | n/a | n/a | n/a | fleet-1-device-registry |
+| Fleet devices, inventory and health | fragment | n/a | n/a | n/a | n/a | fleet-4-inventory-health |
+| `show fleet sample` | fragment | n/a | n/a | n/a | n/a | fleet-8-metric-history |
+| `show fleet alarm` | fragment | n/a | n/a | n/a | n/a | fleet-ui-5-alarm-list |
+| `show fleet alarm` | fragment | n/a | n/a | n/a | n/a | fleet-ui-8-alarm-causes |
+| `show fleet audit` | fragment | n/a | n/a | n/a | n/a | fleet-3-audit-trail |
+| IPsec volume lifetimes | fragment | n/a | n/a | n/a | n/a | ipsec-lifetime-volume |
+| Firewall `flags-interval` set matched one address | fragment | n/a | n/a | n/a | n/a | firewall-dynamic-set-config-fidelity |
+| `fib { dummy { } }` | fragment | n/a | n/a | n/a | n/a | fib-dummy |
+| Selection after restart (corrects 9 November) | fragment | fragment | n/a | n/a | n/a | bgp-graceful-restart-rfc-defects |
+| Looking glass `tls` per server entry | research | n/a | n/a | n/a | n/a | none |
+| Ze starts when a management service can not | research | n/a | n/a | n/a | n/a | none |
+| `host-name` and `domain-name` refused | research | n/a | n/a | n/a | n/a | none |
+| Origin Validation State community not sent to eBGP | research | n/a | n/a | n/a | n/a | none |
+| FlowSpec routes sent with an empty next hop | research | n/a | n/a | n/a | n/a | none |
+| PPPoE ignored RADIUS disconnect and timeouts | research | n/a | research | n/a | n/a | none |
+| Anomaly `action limit` dropped nothing | research | n/a | research | n/a | n/a | none |
+| PPPoE RADIUS accounting, Class and CoA | research | n/a | n/a | n/a | n/a | none |
+| Idle-Timeout late or ended active sessions | research | n/a | n/a | n/a | n/a | none |
+| Refused replacement withdraws the old route | research | n/a | n/a | n/a | n/a | none |
+
+Of 31 published items, 10 had no fragment, among them two of the security
+fixes, the PPPoE accounting work and three BGP default changes. Of the two
+published corrections of the 9 November post, one came from its fragment and
+one was missed: the next-hop fragment said it corrected nothing. One
+fragment, graceful restart, claimed the kernel keeps preserved routes until
+selection ends, which its open follow-up contradicts; that sentence was left
+out.
