@@ -9,7 +9,7 @@
 | Release reason | A router must not come up in service without a plugin it cannot run safely without, and must come up when a plugin the operator declared optional fails. Today which of the two happens depends on the boot phase the plugin starts in, on two registration flags and on how the plugin was loaded, and the operator can change none of it. |
 | RFC gaps | - |
 | Depends | - |
-| Phase | Design written from the ruling of 2026-11-29. Not ready for the judge: `./le spec design check` (2026-11-30) owes rows for 220 derived pages, because `## Subsystems changed` names whole subtrees (`internal/component/plugin`, `internal/component/config`, `internal/component/bgp/plugins`). Owed first: narrow the bullets to the packages changed, or split by ruling requirement (the value holds the boot; the implied display; the essential-service declarations and warning), then complete `## Design documents` |
+| Phase | Umbrella of the set, split on 2026-11-30 by ruling requirement into five children (`## Children`), each at design status with its own `## Subsystems changed` and `## Design documents`. This file changes no code, so it names no subsystem and its derivation owes only `ai/doors/system.md`. Its acceptance criteria, tests, findings and choices are those of the design of commit 7114ff7df0, routed by id to the children; its `## Design documents` rows for the former wide subsystems stay as history until that routing is rewritten into this file |
 | Handoff | - |
 | Updated | 2026-11-30 |
 
@@ -53,6 +53,22 @@ left open ("stop ze, or report"):
 The goal: after this work the outcome of a plugin failing at start is a
 function of its `mandatory` value alone, in every boot phase and on reload,
 and every outcome is reported with its cause and its fix.
+
+## Children
+
+| # | Spec | What it holds | Depends | Status |
+|---|------|---------------|---------|--------|
+| 1 | `plan/release/fixes/spec-doctor-reports-failed-plugin-startup-1-mandatory-value-holds-boot.md` | AC-2 to AC-9, AC-12 to AC-14: the `plugin { mandatory }` section, its validation and the resolver of one value per process; the value decides every start failure at boot and on reload; `configRefusalIsFatal`, the fatal startup arm and the optional-only split are deleted | child 4 | design |
+| 2 | `plan/release/fixes/spec-doctor-reports-failed-plugin-startup-2-mandatory-implied-display.md` | AC-1, AC-17, AC-25 to AC-30 (choice C-4 answered as every registered plugin): `\| implied` lists the entry of every registered plugin and of every written external endpoint | child 1 | design |
+| 3 | `plan/release/fixes/spec-doctor-reports-failed-plugin-startup-3-essential-service-warning.md` | AC-10, AC-11, AC-18, AC-19: the per-plugin essential-service declarations and the `doctor-plugin-essential-not-mandatory` warning | children 4 and 1 | design |
+| 4 | `plan/release/fixes/spec-doctor-reports-failed-plugin-startup-4-mandatory-declaration.md` | AC-15, AC-20 to AC-24: the registration fields and the two Stage 1 fields (`mandatory`, `essential-service`), the refusal of an unknown word at `rpc.DecodeDeclaration`, the comparison in `./le plugin declarations check`, `docs/plugin-development/protocol.md` | - | design |
+| 5 | `plan/release/fixes/spec-doctor-reports-failed-plugin-startup-5-fatal-on-config-error-removed.md` | AC-16: `FatalOnConfigError`, its lookup and its six settings are deleted | child 1 | design |
+
+The ids continue across the set, so a citation of one finds a single
+criterion. Child 4 runs first; children 1, 2, 3 and 5 wait on it through
+child 1, and child 3 on both. This umbrella holds no code: its acceptance
+criteria, tests, findings and choices below are those of the design of commit
+7114ff7df0, each now owned by the child this table names.
 
 ## Required Reading
 
@@ -421,21 +437,11 @@ Each change is an expectation change and goes to `ze-test-judge` before it lands
 | `mandatory-no-plugin-fails-reload-accepted` | `test/reload/` | A reload starting a failing `no` plugin is accepted without it | |
 | `mandatory-external-declares-no` | `test/plugin/` | An external plugin declaring `no` is left out when it fails, with nothing written | |
 
-## Subsystems changed
-- `internal/component/plugin` - the registration declares its default and its essential service, and `FatalOnConfigError` with its lookup is deleted (`registry`); one value per process decides a start failure at boot and on reload, the fatal startup arm and the optional-only split are deleted, the provider of the implied entries, the last-stop entry names the plugin (`server`); the essential-service warning and its code (`doctor`); the `plugin { mandatory }` container (`yang`); the server config carries the written entries, and the declaration judge and query mode read the two Stage 1 fields.
-- `internal/component/config` - the loader reads the section, validation and completion of its names, the implied report's fourth list and its renderers.
-- `internal/core/diagnostic` - `doctor-plugin-startup-phase-failed` is deleted.
-- `pkg/plugin/rpc` - the two Stage 1 fields.
-- `pkg/plugin/sdk` - the two Stage 1 fields as the SDK exposes them.
-- `internal/component/bgp/plugin` - BGP's essential declaration; its `FatalOnConfigError` setting removed.
-- `internal/component/bgp/plugins` - the essential declarations of the RIB and of every `filter_*` plugin; the five `FatalOnConfigError` settings removed.
-- `internal/component/iface` - its essential declaration.
-- `internal/component/firewall` - its essential declaration.
-- `internal/component/sysrib` - its essential declaration.
-- `internal/plugins/fib` - the FIB writers' essential declarations.
-- `internal/plugins/ospf` - its essential declaration.
-- `internal/plugins/isis` - its essential declaration.
-- `internal/plugins/static` - its essential declaration.
+## Files to Modify
+- None. This umbrella changes no code: each child declares the narrowest directories of its own change under its own `## Subsystems changed` and owes the pages they derive (`## Children`). The Integration and Documentation checklists below are the set's; each child answers them for its own change.
+
+## Files to Create
+- None. The five children are written (`## Children`).
 
 ### Integration Checklist
 | Integration Point | Applies? | File / reason |
@@ -473,7 +479,7 @@ Each change is an expectation change and goes to `ze-test-judge` before it lands
 | 14 | Prometheus counters? | No | none |
 | 15 | Registered plugin, command, capability or inventory changed? | Yes | The doctor code inventory: one code added, one deleted |
 | 16 | Changed source files referenced by doc source anchors? | Yes | Derived at implementation by `./le spec citation anchors` |
-| 17 | Existing docs show examples for this area? | Yes | `docs/guide/plugins.md` failure tables; `ai/doors/plugin-infra.md` trap; `ai/META-DECISIONS.md`, "Goal and scope", whose essential-services bullet still states requirement 3 and is the main session's to correct |
+| 17 | Existing docs show examples for this area? | Yes | `docs/guide/plugins.md` failure tables; `ai/doors/plugin-infra.md` trap |
 
 ## Design presentation
 
