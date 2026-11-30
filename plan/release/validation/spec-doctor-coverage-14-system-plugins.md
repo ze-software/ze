@@ -8,7 +8,7 @@
 | Subsystem | daemon |
 | Release reason | `ai/META-DECISIONS.md` (Goal and scope): `ze doctor` reports every problem an operator can hit, each with its cause and the command that fixes it; O-3 of `spec-doctor-coverage-1-audit-and-gate` makes every area child release work |
 | RFC gaps | - |
-| Depends | `spec-doctor-coverage-1-audit-and-gate` (the `runtime` phase, `Diagnostic.Fix`, the doctor-coverage gate, the `recent-events` check: landed in commits ce58dddf53 and fc96556110); `plan/release/validation/spec-doctor-coverage-12-plugin-infra.md` for the cross-cutting codes (`doctor-internal-defect`, `doctor-plugin-stopped`, `doctor-plugin-crashed`, `doctor-plugin-config-unapplied`, `doctor-plugin-external-unsupported`, `doctor-plugin-stop-cleanup-late`), the transient-code registration and a raise carrying its fix (phase P0a), the registration field that declares a plugin runs only in the daemon's process and its `doctor-plugin-external-unsupported` check (AC-24, phase P4; the code itself is registered in P0a), and the plugin-protocol route for a forked plugin to raise on the daemon's report bus (phase P0b); the dependency on `plan/post-release/features/spec-doctor-reports-failed-plugin-startup.md` moved there with AC-85 (its section "Moved from the release specs"), by the ruling in `ai/META-DECISIONS.md`, "Goal and scope"; no child 14 site is an `init()` registration failure, so this spec needs no `doctor-plugin-setup-failed`; `plan/release/validation/spec-doctor-coverage-10-forwarding.md` for `doctor-firewall-drift` and `doctor-firewall-apply-behind`; `plan/release/validation/spec-doctor-coverage-5-appliance.md` for the `doctor-dns-source-*` check and the `ConsumerSelection` fields of its AC-19 (AC-31, AC-32) |
+| Depends | `spec-doctor-coverage-1-audit-and-gate` (the `runtime` phase, `Diagnostic.Fix`, the doctor-coverage gate, the `recent-events` check: landed in commits ce58dddf53 and fc96556110); `spec-doctor-coverage-12-plugin-infra` (closed: its spec removed in commit 2aad3e85eb, its work landed in e5251fb9bf and before) for the cross-cutting codes (`doctor-internal-defect`, `doctor-plugin-stopped`, `doctor-plugin-crashed`, `doctor-plugin-config-unapplied`, `doctor-plugin-external-unsupported`, `doctor-plugin-stop-cleanup-late`), the transient-code registration and a raise carrying its fix, the registration field that declares a plugin runs only in the daemon's process (`Registration.RunsInProcessOnly`, `internal/component/plugin/registry/registry.go`, commit 4e7c1d25fa) and its `plugin-external-in-process` check (`checkExternalInProcess`, `internal/component/plugin/doctor/check_external.go`), and the route for a forked plugin to raise on the daemon's report bus (`internal/component/plugin/issuequeue`, a queue over `sdk.Plugin`): all exist today; the dependency on `plan/post-release/features/spec-doctor-reports-failed-plugin-startup.md` moved there with AC-85 (its section "Moved from the release specs"), by the ruling in `ai/META-DECISIONS.md`, "Goal and scope"; no child 14 site is an `init()` registration failure, so this spec needs no `doctor-plugin-setup-failed`; `plan/release/validation/spec-doctor-coverage-10-forwarding.md` for `doctor-firewall-drift` and `doctor-firewall-apply-behind`; `plan/release/validation/spec-doctor-coverage-5-appliance.md` for the `doctor-dns-source-*` check and the `ConsumerSelection` fields of its AC-19 (AC-31, AC-32) |
 | Phase | - |
 | Handoff | - |
 | Updated | 2026-11-30 |
@@ -42,19 +42,19 @@ No row of this area is owned by child 2 (`spec-doctor-coverage-2-home-cpe-batch.
   → Constraint: a check registers from its owner's `init()` or its plugin `Registration`; no central list of codes, checks or plugins
   → Constraint: a plain Go call into another component's state works only in process; a runtime check of a plugin that can run forked is answered by the plugin itself
 - [ ] `ai/doors/system-plugins.md` - two plugin shapes, the gated plugins, the traps
-  → Constraint: every plugin here can run in another process, so a runtime check that reads a package global in the daemon is valid only for a plugin that declares it runs in the daemon's process
+  → Constraint: "Every plugin here can run in another process" (Boundaries); AC-1 departs from it for 18 plugins, recorded as a `departs` row under Design documents for Thomas to decide
   → Constraint: a plugin owns its whole surface: its doctor checks and code metadata live in its folder
   → Constraint: always-on code never imports a gated plugin (`ntp`, `dhcpserver`, `tftpserver`, `imageserver`, `exabgp`)
 - [ ] `ai/doors/plugin-infra.md` - Stage 1 declarations, both transports, `./le mock plugin-external`
   → Constraint: every feature works over both transports; a forked plugin never gets `DirectBridge`
 - [ ] `ai/doors/forwarding.md` - the report bus and the firewall table registry are process-local
-  → Constraint: a raise a forked plugin makes never reaches `show warnings` until child 12's route exists (AC-3)
+  → Constraint: a forked plugin that imports `internal/core/report` changes only its own store; its raises go through `issuequeue` over the SDK `report-issue` RPC, which reaches the daemon's bus (AC-3)
 - [ ] `ai/doors/core.md` - runtime state goes through the daemon's one store
   → Constraint: a persisted record uses `statestore` with a key registered in `pkg/zefs/keys.go`, or the SDK state RPCs in a plugin (AC-83)
 - [ ] `ai/doors/config-yang.md`, `ai/doors/appliance.md`, `ai/doors/le-tooling.md` - the published selection in `internal/component/config/system`, the gate under `internal/le`
   → Constraint: a removed root arrives as `{}`; a check never reads nil config as "nothing configured" when the root is present
 - [ ] `docs/architecture/doctor-and-health-checks.md` - phases, owners, the `runtime` phase
-  → Constraint: a `runtime` check is handed the platform alone and reads its owner's live state, never a config tree (`RunRuntimeChecks`)
+  → Constraint: a `runtime` check is handed the platform and the configuration doctor read (the tree the `post-config` phase of the same answer judged, nil when it did not run); it uses that tree only to agree with a config-phase check and reads its owner's live state where it lives (`RunRuntimeChecks`, "The runtime phase")
 - [ ] `spec-doctor-coverage-1-audit-and-gate` - O-1, O-2, O-3, Data Flow 2a and 4b amendments
   → Decision (O-1): the local route asks a reachable daemon; the daemon's answer then runs every phase in the daemon process
   → Decision (O-2): every Warn and Error line carries a doctor code; a transient class is a report-bus raise shown by `recent-events`
@@ -68,8 +68,8 @@ No row of this area is owned by child 2 (`spec-doctor-coverage-2-home-cpe-batch.
 
 **Key insights:**
 - `collectDoctorChecksFrom` (`internal/component/doctor/cmd/show.go`, renamed from `collectPluginDoctorChecks` by commit 149497ce12) calls, on the daemon route, every check a running plugin declared at Stage 1, whatever its phase, and the plugin answers it in its own process through `OnDoctorCheck`; a `registry.DoctorCheckDef` check runs in the daemon process and sees nothing of a forked plugin, so the registry refuses one in the `runtime` phase (`validateDoctorCheckDef`), and Stage 1 refuses a declared check whose name the plugin's registry row already holds (`refuseDoctorCheckDeclaredTwice`)
-- No report-bus raise and one health row (`flow-export`) exist in the area today, so most transient classes need both a record in the owner and a raise
-- 18 plugins work only in the daemon's process and know it only in code; child 12 gives them one declared field
+- Report-bus raises exist in the area today (re-read 2026-11-30): `ntp`, `dhcpserver`, `static`, `flowexport`, `tftpserver`, `imageserver`, `ddos/detect`, `redistribute` and `vrrp` raise through `issuequeue` over the SDK, and `cos` raises through `report.RaiseWarningFix` and `RaiseErrorFix`; one health row (`flow-export`) exists. A class whose producer already raises under its own code extends that code (AC-30, AC-37, AC-60, AC-65); the other transient classes still need both a record in the owner and a raise
+- 18 plugins work only in the daemon's process and know it only in code; `Registration.RunsInProcessOnly` (child 12, commit 4e7c1d25fa) is the one declared field, and today only `l2tp` `pool` and two test plugins set it
 - dhcpserver already bounds its Warn lines (`warnLimited`); the NTP and MRT floods reuse that shape
 
 ## Current Behavior (MANDATORY)
@@ -112,6 +112,7 @@ No row of this area is owned by child 2 (`spec-doctor-coverage-2-home-cpe-batch.
 
 **Behavior to preserve:**
 - every existing check and code of the area: `anomaly-detect-feature-source`, `anomaly-shape-firewall`, `as112-listen-capability`, `dns-resolver-listen-capability`, `dns-resolver-upstream-reachable`, `copp-input-chain`, `crash-directory-writable`, `crash-capture-armed`, `crash-capture-pstore`, `ddos-detect-rate-feed`, `ddos-detect-flow-source`, `dhcp-listen-interface`, `flow-export-conntrack-tracking`, `geodns-listen-capability`, `geodns-tls-cert`, `ntp-client`, `ntp-clock-privilege`, `static-route-skipped`, `static-interface-nexthop-backend`, `traffic-usage-ebpf`, `vrrp-config-sanity`, `vrrp-raw-socket`, `systemd-service`, with their codes
+- the report-bus codes the area already raises, each kept as the one code of its class and extended, never doubled: `doctor-dhcp-reply-write-failed` (`warnReplyWriteFailed` in `internal/plugins/dhcpserver/register.go`: Warn and raise at most once per `unservedWarnInterval`; AC-30), `doctor-flowexport-conntrack-destroy-unavailable` (`Start` in `internal/plugins/flowexport/conntrack_worker.go`: Warn, raise and clear; AC-37), `doctor-ntp-time-persist-failed` (`observePersistFailure` in `internal/plugins/ntp/ntp.go`: Warn once per failure run, retried raise, clear on recovery; AC-60), `doctor-static-vpp-channel` (`reportVPPChannelFailure` in `internal/plugins/static/inject.go`: Error and raise, no fall back to the kernel backend; AC-65)
 - `static-fib-writer` (`doctor-static-no-fib-writer`) is not preserved here: `plan/release/validation/spec-doctor-coverage-12-plugin-infra.md` AC-34 removes it in favour of its generic `doctor-plugin-no-dataplane-writer` check, and this spec neither keeps nor edits it
 - the `flow-export` health row name and its healthy, degraded and down meanings
 - `update serve` answers `running` from the server goroutine
@@ -129,11 +130,11 @@ No row of this area is owned by child 2 (`spec-doctor-coverage-2-home-cpe-batch.
 | Plugin doctor checks, registry form | `registry.DoctorCheckDef` in a plugin `Registration`; `validateDoctorCheckDef` (`internal/component/plugin/registry/doctor.go`) | runs in the process that answers (the daemon, or the local process) beside the plugin registry; refused in the `runtime` phase since commit 149497ce12 | extends: used for config and host checks only |
 | Plugin doctor checks, SDK form | Stage 1 `rpc.DoctorCheckDecl` answered by `OnDoctorCheck` (`ddos/detect/doctor.go`, `register.go`); called by `collectDoctorChecksFrom`; `refuseDoctorCheckDeclaredTwice` (`internal/component/plugin/server/startup.go`) | the running plugin answers, in process or forked; a name its registry row also holds is refused at Stage 1 | extends: every runtime check of a plugin, whether it can run forked or is declared in-process only, is declared here with phase `runtime` (AC-2), under a name its registry row does not hold |
 | `Diagnostic.Fix` | `diagnostic.Diagnostic.Fix` (`internal/core/diagnostic/types.go`) | the fixing command on its own line | extends: every new diagnostic sets it |
-| Report bus | `report.RaiseWarning`, `RaiseError`, `ClearWarning` (`internal/core/report/report.go`) | coded active warnings and an error ring, process-local | extends: each transient class raises under its doctor code; a forked plugin raises through child 12's plugin-protocol route (AC-3) |
+| Report bus | `report.RaiseWarning`, `RaiseError`, `ClearWarning` (`internal/core/report/report.go`) | coded active warnings and an error ring, process-local | extends: each transient class raises under its doctor code; a plugin raises through `issuequeue` (`internal/component/plugin/issuequeue`, `sdk.Plugin.RaiseIssue` and `ClearIssue`), which reaches the daemon's bus from a forked plugin as from an internal one (AC-3); a class that already raises keeps its code (Behavior to preserve) |
 | `recent-events` check | `recentEventsCheck` (`checks_recent_events.go`) | one row per bus event under the event's code when that code has metadata | extends: each transient code here has metadata and is declared by its owner's runtime check |
 | Health registry | `health.Register` (`internal/core/health/registry.go`); `checkFlowExportHealth` | `flow-export` row from cumulative send errors | extends: the row judges a recent window (AC-41); no new row |
 | Doctor-coverage gate | `./le arch doctor-coverage` (`internal/le/arch/doctorcoverage`) | counts a site covered when its code is declared by a registered check | extends: every site of the area becomes covered; the function-value and non-literal sites carry a code the scan resolves (AC-4) |
-| In-process-only declaration | child 12's registration field (built in `spec-doctor-coverage-12-plugin-infra.md`) and its local check `doctor-plugin-external-unsupported` | does not exist today; each plugin hard-codes the knowledge (`IsInternal()` refusals in `as112`, `cos`, `ddos/detect`, `dhcpserver`, `flowexport`, `static`, `trafficusage`, `vrrp`; silent in `connected`, `kernel`, `mrt`, `flowspec-firewall`) | extends: this spec sets the field per plugin (AC-1); it builds no check of its own |
+| In-process-only declaration | `Registration.RunsInProcessOnly` (`internal/component/plugin/registry/registry.go`) read by the `plugin-external-in-process` check (`checkExternalInProcess`, `internal/component/plugin/doctor/check_external.go`, code `doctor-plugin-external-unsupported`) and by the config validator's refusal of `process separate` (`internal/component/config/bus_validate.go`) | exists since commit 4e7c1d25fa; only `l2tp` `pool` and two test plugins set it, so each plugin of this area still hard-codes the knowledge (`IsInternal()` refusals in `as112`, `cos`, `ddos/detect`, `dhcpserver`, `flowexport`, `static`, `trafficusage`, `vrrp`; silent in `connected`, `kernel`, `mrt`, `flowspec-firewall`) | extends: this spec sets the field per plugin (AC-1); it builds no check of its own. Departs from the plugins door's Boundaries statement (Design documents) |
 | Bounded Warn | `warnLimited` (`internal/plugins/dhcpserver/register.go`) | a Warn at most once per interval | extends: the NTP and MRT fixes use the same first-of-run shape with a count (AC-58, AC-53) |
 | Existing area checks | the list under Behavior to preserve | config plus host state | extends: `dhcp-listen-interface` (AC-27), `flow-export-conntrack-tracking` (AC-36), `static-route-skipped` (AC-10, AC-61), `ntp-client` (AC-56); the five AC-9 checks move phase |
 | Plugin status producers | `syncWorker.publishState` (NTP), `routeManager.skippedRoutes` (static), `pool.stats` (DHCP), `exporter.status` (flow export), `ze_vrrp_packet_errors_total` (VRRP), `updateServeOwner.status` | live state each `show` command already reads | extends: the runtime checks read these; where the slice says "not stored today", the owner keeps the record the AC names |
@@ -152,6 +153,8 @@ No row of this area is owned by child 2 (`spec-doctor-coverage-2-home-cpe-batch.
 | `docs/architecture/zefs-format.md` | Runtime state through statestore | the `// Design:` page of `pkg/zefs/keys.go` | "Plugins persist through the daemon rather than opening another store." | agrees | the provision added-address record (AC-83) is written through `statestore` under a key registered in `pkg/zefs/keys.go`, never a file of its own |
 | `docs/architecture/doctor-and-health-checks.md` | The runtime phase: checks only the daemon runs | a page this spec modifies | "A plugin's runtime check reads state that lives in the plugin's own process, so its one route is the doctor callback, which reaches a forked plugin as well as an internal one." | agrees | every runtime check of a plugin is a Stage 1 `runtime` declaration answered by `OnDoctorCheck` (AC-2), including the five AC-9 moves |
 | `ai/doors/system-plugins.md` | Boundaries | the door covering the plugins this spec changes | "Its commands, YANG, doctor checks and help live in its folder." | agrees | each check and code registers from its own plugin; no central list of checks, codes or plugins is added |
+| `ai/doors/system-plugins.md` | Boundaries | the door covering the plugins this spec changes | "Every plugin here can run in another process." | departs | AC-1 declares 18 plugins of this door in-process only through `Registration.RunsInProcessOnly`, and makes `connected`, `kernel`, `mrt` and `flowspec-firewall` refuse to start forked instead of running inert. These plugins reach daemon state by a same-process call today (eight refuse through `IsInternal()`, four run inert, A-6 holds the full list for P1 to confirm), so the statement is already false in the code; the departure declares that fact instead of leaving it silent. The field came from `spec-doctor-coverage-12-plugin-infra` (commit 4e7c1d25fa), which carries no owner approval of a design and no Design decisions row, so Thomas decides it here. On approval the implementation rewrites the statement to name the in-process-only exception and the field, in the same change |
+| `ai/doors/system.md` | A plugin can run in another process | the system door every change respects | "Code that only works internal is broken." | departs | the same departure: the 18 plugins of AC-1 keep code that only works internal and declare it, rather than being made to work forked. On approval the implementation states the declared exception on this page beside the statement |
 
 ## Data Flow (MANDATORY - see `ai/rules/architecture.md`)
 
@@ -162,7 +165,7 @@ No row of this area is owned by child 2 (`spec-doctor-coverage-2-home-cpe-batch.
 ### Transformation Path
 1. Local checks (`post-config`) read the config tree plus host state (files, sysfs, procfs, traffic control, nftables, netlink reads); they apply nothing
 2. Runtime checks read the owner's live state and run only on the daemon route: every plugin, in-process-only or forkable, through its own `OnDoctorCheck` answer to a Stage 1 declaration at `runtime` (the registry refuses a `runtime` `DoctorCheckDef`); a component that is not a plugin (`internal/component/firewall`, AC-11) through `diagnostic.RegisterDoctorCheck` at `runtime`
-3. A transient class raises on the report bus under its doctor code, from the daemon process or through child 12's plugin-protocol route; `recent-events` shows it with subject, count and time
+3. A transient class raises on the report bus under its doctor code, from the daemon process or, in a plugin, through `issuequeue`; `recent-events` shows it with subject, count and time
 4. Each diagnostic carries code, severity, message and `fix`; `show doctor` returns it on every surface
 
 ### Boundaries Crossed
@@ -170,11 +173,11 @@ No row of this area is owned by child 2 (`spec-doctor-coverage-2-home-cpe-batch.
 |----------|-----|----------|
 | Plugin to doctor, forked or in process | Stage 1 `DoctorCheckDecl` and `OnDoctorCheck` over the plugin protocol | Yes: `ddos-detect-rate-feed` already crosses it |
 | Plugin registry to doctor | `registry.DoctorCheckDef` in the daemon process | Yes: `copp-input-chain`, `static-route-skipped` |
-| Forked plugin to report bus | child 12's raise route | No: built by child 12; AC-3 depends on it |
+| Forked plugin to report bus | `issuequeue` over `sdk.Plugin.RaiseIssue` and `ClearIssue` (the `report-issue` RPC) | Yes: `ntp`, `dhcpserver`, `static`, `flowexport` and the other plugins named under Key insights raise through it today |
 
 ### Changed-Wire Census
 
-**Search evidence:** scope `internal/`, `pkg/`, `test/`, `docs/`; terms `ddos-detect-rate-feed`, `DoctorPhasePostConfig` in `ddos/detect`, `flow-export` health row name, `updateServeStatus`, `checkFlowExportHealth`. Positive control: `rateFeedCheckDecl` carries phase post-config (read above). Found: the decl in `ddos/detect/doctor.go`, its reader `collectDoctorChecksFrom` (named `collectPluginDoctorChecks` before commit 149497ce12); the health row writer `health.go` and readers `show health` and `ze status`; the `update serve` answer writer `updateServeOwner.status`, read by its handler and API clients. No report-bus code of this area exists today (slices A13 to A15: no raise).
+**Search evidence:** scope `internal/`, `pkg/`, `test/`, `docs/`; terms `ddos-detect-rate-feed`, `DoctorPhasePostConfig` in `ddos/detect`, `flow-export` health row name, `updateServeStatus`, `checkFlowExportHealth`. Positive control: `rateFeedCheckDecl` carries phase post-config (read above). Found: the decl in `ddos/detect/doctor.go`, its reader `collectDoctorChecksFrom` (named `collectPluginDoctorChecks` before commit 149497ce12); the health row writer `health.go` and readers `show health` and `ze status`; the `update serve` answer writer `updateServeOwner.status`, read by its handler and API clients. Report-bus codes of this area exist today (re-read 2026-11-30, after slices A13 to A15 were written): the plugins named under Key insights raise, among them the four codes AC-30, AC-37, AC-60 and AC-65 extend (Behavior to preserve).
 
 | Wire | Role (writer / reader) | Carrier (file + producer/consumer symbol or script entry) | Source evidence | Migration or preservation disposition |
 |------|------------------------|-----------------------------------------------------------|-----------------|----------------------------------------|
@@ -186,13 +189,13 @@ No row of this area is owned by child 2 (`spec-doctor-coverage-2-home-cpe-batch.
 | same | reader | `show health`, `ze status`, the health page | status words | preserve: same words, now correct |
 | `update serve` answer | writer | `updateServeOwner.status` | `running`, `listen`, `paused` | change: one optional `last-error` key (kebab-case, declared in its YANG) when Serve ended on its own |
 | same | reader | `handleUpdateServe`; API clients | JSON object | preserve: an added optional key breaks no reader |
-| report-bus codes | writer | each transient AC's owner | new codes | new: no existing reader |
+| report-bus codes | writer | each transient AC's owner; the four existing producers of Behavior to preserve | new codes, and four existing codes extended | new codes: no existing reader; the four existing codes keep their spelling, subject and severity |
 | report-bus codes | reader | `recent-events`, `show warnings`, `show errors` | code is data | preserve |
 
 ### Integration Points
 - `diagnostic.RegisterDoctorCheck`, `Registration.DoctorChecks` and Stage 1 `DoctorChecks` in each owner
 - `report.RaiseWarning` and `RaiseError` in each producer of a transient class
-- child 12's in-process-only registration field in each plugin's `Registration`
+- `Registration.RunsInProcessOnly` in each AC-1 plugin's `Registration`
 
 ### Architectural Verification
 | Check | Holds? | Evidence |
@@ -209,7 +212,7 @@ No row of this area is owned by child 2 (`spec-doctor-coverage-2-home-cpe-batch.
 ### Assumptions
 | ID | Assumption | Basis (file/doc/user statement) | If wrong | Validated by | Status |
 |----|-----------|--------------------------------|----------|--------------|--------|
-| A-1 | Child 12 delivers the in-process-only field, its local check and the forked raise route before P1 | brief from the main thread; CODES table owner column | AC-1 and AC-3 have nothing to set or call | P1 reads child 12's landed registration field; if absent, P1 stops and reports | unvalidated |
+| A-1 | Child 12 delivered the in-process-only field, its local check and the forked raise route before P1 | `Registration.RunsInProcessOnly` (`internal/component/plugin/registry/registry.go`), `checkExternalInProcess` (`internal/component/plugin/doctor/check_external.go`), `internal/component/plugin/issuequeue`; child 12 closed in 2aad3e85eb | AC-1 and AC-3 have nothing to set or call | read at the producer, 2026-11-30 | confirmed: all three exist, and the plugins under Key insights raise through `issuequeue` today |
 | A-2 | Every fix command an AC names exists with that grammar | the command registry and YANG | a fix line names a command that does not exist | each check's unit test resolves its fix through the command registry or the YANG schema | unvalidated |
 | A-3 | The doctor runner can mark a check as answering only on the local route's fallback (no daemon answered) | child 10 R-3 relies on the same; child 1 O-1 fallback | the geodns, as112 and dnsresolver bind probes warn on a healthy daemon | P1 reads `local_route.go` and the runner; if absent, P1 adds the marker in `internal/core/diagnostic` | unvalidated |
 | A-4 | The listener manager in `internal/core/dnsserver` can answer its bound set and each bind error | slice A13 row "DNS listener not bound" | AC-21 needs a producer first | P4 reads the manager; adds a status answer if missing | unvalidated |
@@ -220,7 +223,7 @@ No row of this area is owned by child 2 (`spec-doctor-coverage-2-home-cpe-batch.
 | ID | Risk | Early signal | Mitigation / fallback |
 |----|------|--------------|----------------------|
 | R-1 | A runtime check reads a package global for a plugin that runs forked, and reads healthy | the plugin runs external in a test | A-6; the forkable form is the Stage 1 declaration; each such check is also proven under `./le mock plugin-external <name>` |
-| R-2 | A recent-event code raised by a forked plugin never reaches the daemon's bus | `recent-events` shows nothing in an external-mode test | A-1; until the route lands, the owner keeps a counter its runtime check answers |
+| R-2 | A recent-event code raised by a forked plugin never reaches the daemon's bus | `recent-events` shows nothing in an external-mode test | a producer raises through `issuequeue`, never through `internal/core/report` directly (the forwarding door); each forked raise of AC-3 is proven under `./le mock plugin-external <name>` |
 | R-3 | A "left behind" check counts state another owner installed | a row names a foreign TCX program or address | count only Ze's: Ze's eBPF program tag, the provision record, Ze's route protocol and table IDs |
 | R-4 | A pending or failing check fires during normal convergence (NTP before first sync, VRRP during election) | rows on a healthy box at startup | thresholds are the owner's own timers (NTP poll interval, VRRP master-down interval), never a new constant |
 | R-5 | Bounding the NTP and MRT lines hides a new error | a changed error not logged | Warn again on each change of a server's error, and at the end of a drop run with its count |
@@ -231,7 +234,7 @@ No row of this area is owned by child 2 (`spec-doctor-coverage-2-home-cpe-batch.
 |----------|--------|
 | What breaks if this is wrong? | false or missing doctor rows; the `flow-export` health row changes meaning; NTP and MRT log fewer lines; `update serve` gains one optional key |
 | How is it reverted? | one commit per phase |
-| Who else touches this path? | child 12 (plugin codes, field, raise route); child 10 (firewall drift and apply-behind codes); the appliance child (dns-source check); the doctor component's `listeners` check (bind probe of image and NTP ports, its own slice) |
+| Who else touches this path? | child 12's landed code (plugin codes, `RunsInProcessOnly`, `issuequeue`); child 10 (firewall drift and apply-behind codes); the appliance child (dns-source check); the doctor component's `listeners` check (bind probe of image and NTP ports, its own slice) |
 
 ## Wiring Test (MANDATORY -- NOT deferrable)
 
@@ -255,9 +258,9 @@ Every row below holds for every check it names: the message states the cause in 
 
 | AC ID | Input / Condition | Expected Behavior | Permitted Survivors and Why |
 |-------|-------------------|-------------------|-----------------------------|
-| AC-1 | `plugin { external <name> }` for anomaly-detect, anomaly-observe, anomaly-shape, ddos-detect, ddos-observe, ddos-flowspec, ddos-local, ddos-flowtriq, as112, dhcpserver, cos, connected, flow-export, flowspec-firewall, kernel, mrt, vrrp or traffic-usage | each of these registrations sets child 12's in-process-only field, so child 12's local check reports `doctor-plugin-external-unsupported` (error) naming the plugin and why it cannot run forked, with the fix that removes the `external` entry; each plugin's own refusal line (the `IsInternal()` branches) carries the same code; the silent ones (connected, kernel, mrt, flowspec-firewall) refuse to start forked with that line instead of running inert | a plugin that works forked sets nothing and is never reported |
+| AC-1 | `plugin { external <name> }` for anomaly-detect, anomaly-observe, anomaly-shape, ddos-detect, ddos-observe, ddos-flowspec, ddos-local, ddos-flowtriq, as112, dhcpserver, cos, connected, flow-export, flowspec-firewall, kernel, mrt, vrrp or traffic-usage | each of these registrations sets `Registration.RunsInProcessOnly` (the `departs` rows under Design documents), so the `plugin-external-in-process` check reports `doctor-plugin-external-unsupported` (error) naming the plugin and why it cannot run forked, with the fix that removes the `external` entry; each plugin's own refusal line (the `IsInternal()` branches) carries the same code; the silent ones (connected, kernel, mrt, flowspec-firewall) refuse to start forked with that line instead of running inert | a plugin that works forked sets nothing and is never reported |
 | AC-2 | A runtime check of a plugin that can run forked (static, ntp, geodns, imageserver, tftpserver, dnsresolver, exabgp, redistribute, update-cmd) | it is a Stage 1 `DoctorCheckDecl` with phase `runtime`, answered by the plugin's `OnDoctorCheck` from its live state, so it answers the same in process and forked; a unit test drives each through the callback, and one check per plugin is proven under `./le mock plugin-external <name>` | none: a plugin declared in-process only (AC-1) declares its runtime checks the same way, because the plugin registry refuses a `registry.DoctorCheckDef` in the `runtime` phase (`validateDoctorCheckDef`, commit 149497ce12); for it the forked proof under `./le mock plugin-external` does not apply |
-| AC-3 | A transient class below raised by a plugin running forked | the raise reaches the daemon's report bus through child 12's plugin-protocol route, so `recent-events` shows it as for an in-process raise | none: a raise lost at the process boundary is the silent class this work closes |
+| AC-3 | A transient class below raised by a plugin running forked | the raise goes through `issuequeue` (`sdk.Plugin.RaiseIssue`), which reaches the daemon's report bus, so `recent-events` shows it as for an in-process raise; no producer of this area raises through `internal/core/report` from a plugin that can run forked | none: a raise lost at the process boundary is the silent class this work closes |
 | AC-4 | The Warn sites the gate's scan does not resolve: dhcpserver's `warnUnserved` and `warnWithheld` callers (`register.go`, `segment.go`) and the flow-export advisor line (`register.go`) | each carries a `code` attribute naming its row's code (AC-28, AC-27, AC-42), passed through `warnLimited`, so `./le arch doctor-coverage report` lists them covered | none |
 | AC-5 | A Warn line of this area that reports nothing wrong | it logs at Info and carries no code; the commit that moves it names each line and why nothing is wrong | a line that reports a degraded outcome stays Warn with its code |
 
@@ -299,7 +302,7 @@ Every row below holds for every check it names: the message states the cause in 
 | AC-27 | A subnet's `server-identifier` is not held on the listen interface | `dhcp-listen-interface` also reports `doctor-dhcp-server-identifier-not-held` (error, local) naming subnet and address; the withheld-reply line carries it (AC-4) | none |
 | AC-28 | A relayed request whose giaddr lies in no subnet | the server keeps the last unserved giaddr and time; recent event `doctor-dhcp-relay-unserved`; the bounded Warn line carries it (AC-4) | none |
 | AC-29 | A subnet's pool has no free address | `doctor-dhcp-pool-exhausted` (warning, runtime) from `pool.stats()` naming the subnet; fix names the pool range leaf | none |
-| AC-30 | Replies fail to send (socket write error, Debug today) | the server counts send errors; the line moves to Warn with the code; recent event `doctor-dhcp-reply-send-failing` naming interface and count | none |
+| AC-30 | Replies fail to send (socket write error) | extends the existing `doctor-dhcp-reply-write-failed` (Behavior to preserve; already a Warn line and an error raise at most once per `unservedWarnInterval`): the server keeps a send-error count per listen interface beside the `ze_dhcp_reply_write_errors_total` counter, and the raised event names the interface and that count; no second code is added | none |
 | AC-31 | Option 6 drops a host-only resolver | the dhcpserver publisher only FILLS the dropped-list field that `plan/release/validation/spec-doctor-coverage-5-appliance.md` AC-19 adds to `dnssource.ConsumerSelection` (this spec adds no field); the dhcpserver line carries `doctor-dns-source-host-only-dropped`, which child 5's runtime check declares | none |
 | AC-32 | A resolver list is longer than option 6 or `forwardServersMax` uses | the dhcpserver and dnsresolver publishers only FILL the limit field that child 5 AC-19 adds to `dnssource.ConsumerSelection`; their lines carry `doctor-dns-source-over-limit`, declared by child 5's check | none |
 
@@ -311,7 +314,7 @@ Every row below holds for every check it names: the message states the cause in 
 | AC-34 | A respawning script hit `respawnMax` inside `respawnWindow`, or a restart failed | `doctor-exabgp-script-stopped` (error, runtime) naming the script and its last exit | none |
 | AC-35 | A script does not read its stdin and events are dropped | `doctor-exabgp-script-lines-dropped` (warning, runtime) from `script.dropped` | none |
 | AC-36 | conntrack accounting is off or the appliance tracking table is absent | `flow-export-conntrack-tracking` also reports `doctor-flowexport-conntrack-unavailable` (error, local) for `nf_conntrack_acct` 0 and for the missing tracking table, naming the cause | the module-absent case keeps its message |
-| AC-37 | The conntrack reader or destroy listener did not open | `doctor-flowexport-conntrack-reader` (error, runtime) naming which reader and its error; the Info line moves to Warn with the code | none |
+| AC-37 | The conntrack reader or destroy listener did not open | the destroy listener extends the existing `doctor-flowexport-conntrack-destroy-unavailable` (Behavior to preserve; already a Warn line, a raise and a clear): flow export's runtime check declares that code and reports it while the listener is not open, naming its error, and no second code is added for it; the dump reader, whose failure no code covers today (`Start` logs "conntrack reader unavailable; flow records idle" at Warn with no code), reports `doctor-flowexport-conntrack-reader` (error, runtime) naming its error, and that line carries the code | none |
 | AC-38 | Conntrack dump or destroy reads keep failing | the worker keeps consecutive errors and the last error per reader; `doctor-flowexport-conntrack-read-errors` (warning, runtime) | none |
 | AC-39 | A collector's sends fail inside the recent window (AC-41) | `doctor-flowexport-collector-send-failed` (warning, runtime) naming each collector, its error count in the window and the last error | a collector with errors only before the window reads healthy |
 | AC-40 | traffic control `sample` not installed on a configured sampling interface | `doctor-flowexport-sampling-setup` (error): local from the tc filters, runtime from `samplingWorker.idxToName` | none |
@@ -339,7 +342,7 @@ Every row below holds for every check it names: the message states the cause in 
 | AC-57 | The client is enabled with no server configured and none learned from DHCP | `doctor-ntp-no-servers` (error): local from the config with no DHCP client, runtime from `syncWorker` | none |
 | AC-58 | The NTP initial sync keeps failing | each server's first failure and each change of its error Warn with the code of AC-56; repeats are kept in `serverState`; "no servers configured" Warns once; journal row `warning-repeated-on-every-retry` (NTP) closes `fixed:` | none |
 | AC-59 | The best server's offset exceeds `max-step` | `doctor-ntp-offset-rejected` (error, runtime) naming offset, server and `max-step` | none |
-| AC-60 | Saving the time to zefs fails with `persist-path` set | the worker keeps the last persist error; the Debug line moves to Warn; `doctor-ntp-persist-failed` (warning, runtime) | none |
+| AC-60 | Saving the time to zefs fails with `persist-path` set | extends the existing `doctor-ntp-time-persist-failed` (Behavior to preserve; already a Warn line once per failure run, a retried raise and a clear on recovery): the worker keeps the last persist error and its time, and the NTP runtime check declares the code and reports it (warning) while the failure run lasts, naming that error; no second code is added | none |
 
 ### Static, redistribute
 
@@ -349,7 +352,7 @@ Every row below holds for every check it names: the message states the cause in 
 | AC-62 | A removal or withdraw failed and the manager forgot the route | the manager keeps failed removals until a retry succeeds; `doctor-static-route-not-withdrawn` (error, runtime) naming the prefix and table | routes of another protocol in the same table are never counted (R-3) |
 | AC-63 | Every next-hop of a configured route is down | `doctor-static-route-no-active-nexthop` (warning, runtime) naming the route and each next-hop's state; the silent withdraw logs at Warn with the code | none |
 | AC-64 | A next-hop configured with BFD has no BFD session (`EnsureSession` refused or engine stopped) | `doctor-static-bfd-not-tracking` (error, runtime) | none |
-| AC-65 | VPP is the data plane and the VPP channel did not open | `doctor-static-vpp-fallback` (error, runtime) saying routes went to the kernel FIB | none |
+| AC-65 | VPP is the data plane and the VPP channel did not open | extends the existing `doctor-static-vpp-channel` (Behavior to preserve; already an Error line and an error raise): the route manager keeps the last channel failure, and the static runtime check declares the code and reports it (error) naming the named-table routes left uninstalled, since static never falls back to the kernel backend under VPP (`ensureBackendLocked`); no second code is added | none |
 | AC-66 | static configured `external` with an interface next-hop | `doctor-static-external-interface-nexthop` (error, local) naming the route; fix removes the `external` entry | the no-backend case stays `doctor-static-interface-nexthop-no-backend` |
 | AC-67 | Redistribution configured with no evaluator or no consumer registered | `doctor-redistribute-not-in-effect` (error, runtime) from `configredist.Global()` and `ConsumerNames()` | none |
 | AC-68 | A replay to a destination was lost (emit failed or answer after the TTL) | the coordinator counts expiries and emit failures; recent event `doctor-redistribute-replay-lost` naming the destination | none |
@@ -451,6 +454,7 @@ AC-85 moved to `plan/post-release/features/spec-doctor-reports-failed-plugin-sta
 - `internal/plugins/update-cmd/cmd` - the daemon update server and its YANG for `last-error`
 - `internal/core/diagnostic/codes.go` - metadata for every new code
 - `docs/guide/health-checks.md`, `docs/architecture/doctor-and-health-checks.md` - the new rows and the runtime moves
+- `ai/doors/system-plugins.md` (Boundaries), `ai/doors/system.md` ("A plugin can run in another process") - once Thomas approves the departure, each names the declared in-process-only exception and `Registration.RunsInProcessOnly` (Documents departed from)
 
 ## Files to Create
 - the `.ci` files of the Functional Tests table
@@ -518,13 +522,17 @@ AC-85 moved to `plan/post-release/features/spec-doctor-reports-failed-plugin-sta
 
 ### Documents departed from
 
-none
+| Page | Section | Statement | Why this design departs |
+|------|---------|-----------|-------------------------|
+| `ai/doors/system-plugins.md` | Boundaries | "Every plugin here can run in another process." | 18 plugins of this door work only in the daemon's process (AC-1); the design declares that on each registration through `Registration.RunsInProcessOnly`, so `ze doctor` and config validation name the fault, instead of making each one work forked. No owner ruling or approved design introduced the field (`spec-doctor-coverage-12-plugin-infra`, commit 4e7c1d25fa), so this is Thomas's decision. Approved, the door is rewritten in the implementation to name the exception |
+| `ai/doors/system.md` | A plugin can run in another process | "Code that only works internal is broken." | the same 18 plugins keep code that only works internal and declare it; approved, the page names the declared exception |
 
 ### Choices for Thomas
 
 | # | Choice | Options | Decision |
 |---|--------|---------|----------|
-| C-1 | none open | the scope and the code per class come from the parent's owner decisions O-2 and O-3 and the inventory | - |
+| C-1 | The 18 plugins of AC-1 that work only in the daemon's process | (a) declare them in-process only through `Registration.RunsInProcessOnly`, so doctor and config validation report an `external` or `process separate` block, and correct both doors (this design, Documents departed from); (b) make each one work forked through the bus, DirectBridge or a command, as the doors require, which is a redesign of each plugin outside this doctor spec | open: approving this design chooses (a) |
+| C-2 | none other | the scope and the code per class come from the parent's owner decisions O-2 and O-3 and the inventory | - |
 
 ## Implementation Steps
 
@@ -537,7 +545,7 @@ Each phase is sized for one agent of about 60 tool calls. Agents edit; every tes
 
 | Phase | Owns | Covers | Depends on | Runs with |
 |-------|------|--------|------------|-----------|
-| P1 shared | the in-process-only field set in 18 registrations; the forkable runtime form; the local-fallback marker (A-3); `warnLimited` and advisor code attributes | AC-1..AC-5 | child 12 phases for the field, the codes and the raise route | - |
+| P1 shared | the in-process-only field set in 18 registrations; the forkable runtime form; the local-fallback marker (A-3); `warnLimited` and advisor code attributes | AC-1..AC-5 | child 12's landed field, codes and raise route (A-1, confirmed) | - |
 | P2 runtime moves | ddos rate feed, copp split, NTP privilege, geodns split, static skipped | AC-6..AC-10 | P1 | - |
 | P3 anomaly and DDoS | legacy sweep, shape cap and kill switch, flow source failing, no victim, FlowSpec limiter, announce, withdraw, flowtriq, local drop | AC-11..AC-20 | P1 | ∥ P6 |
 | P4 DNS and DHCP | listener status in dnsserver, DNS listener check; DHCP listener, server-identifier, relay, pool, send; dns-source publication | AC-21, AC-26..AC-32 | P2 (geodns half); the appliance child for AC-31, AC-32 | ∥ P6 |
