@@ -1,5 +1,6 @@
 // Design: docs/guide/l2tp.md -- how a Disconnect-Request ends a PPPoE session
-// Related: coa_test.go -- the route fixture and the issued-id matching proof
+// Related: coa_test.go -- the route fixture
+// Related: rfc5176_pppoe_coa_test.go -- the issued-id matching proof and the unremovable-session NAK
 
 package l2tpauthradius
 
@@ -149,41 +150,6 @@ func (f *coaRouteFixture) issuedPPPoE(t *testing.T) (subscriber.Session, string)
 	acct, capture := newCounterAccounting(t, time.Hour)
 	issued := f.issueAcctSessionID(t, acct, capture, &sess, "198.51.100.31")
 	return sess, issued
-}
-
-// VALIDATES: AC-15 -- a Disconnect-Request naming a live PPPoE session whose
-// transport cannot end it (the DisconnectHandler answers an error) is answered
-// Disconnect-NAK with Error-Cause 504 (Session Context Not Removable), after the
-// handler was asked once with Admin Reset; the session stays registered and the
-// failure is logged under doctor-radius-coa-apply.
-// PREVENTS: a Disconnect-ACK for a session that is still up (RFC 5176 Section
-// 2.3: "a NAS MUST send a Disconnect-NAK in reply if any of the matching
-// sessions cannot be successfully terminated"), or a 503 for a session the NAS
-// located. Red when disconnectSubscriber ignores the handler's error (ACK), or
-// answers it with ErrorCauseSessionNotFound.
-func TestPPPoEDisconnectUnremovableAnswersNAK(t *testing.T) {
-	f := newCoARouteFixture(t)
-	ends := registerPPPoEDisconnect(t, errors.New("pppoe: the session is no longer admitted on its access interface"))
-	sess, issued := f.issuedPPPoE(t)
-
-	response := f.send(t, radius.CodeDisconnectRequest,
-		radius.Attr{Type: radius.AttrAcctSessionID, Value: radius.AttrString(issued)})
-	wantNAK(t, response, radius.CodeDisconnectNAK, radius.ErrorCauseSessionNotRemovable)
-	if got := ends.count(); got != 1 {
-		t.Fatalf("PPPoE disconnect handler calls: got %d, want 1", got)
-	}
-	if ended, cause := ends.last(); ended != sess.ID || cause != l2tpevents.TerminateCauseAdminReset {
-		t.Errorf("PPPoE disconnect handler asked to end %q with cause %d, want %q with Admin Reset", ended, cause, sess.ID)
-	}
-	if _, found := subscriber.DefaultRegistry.Get(sess.ID); !found {
-		t.Error("a session the transport could not end left the registry")
-	}
-	if !f.logs.contains(codeDoctorRADIUSCoAApply) {
-		t.Errorf("the failed Disconnect logged no %s warning: %s", codeDoctorRADIUSCoAApply, f.logs.text())
-	}
-	if got := f.service.teardowns.Load(); got != 0 {
-		t.Fatalf("a PPPoE Disconnect-Request tore down %d L2TP sessions", got)
-	}
 }
 
 // VALIDATES: AC-15 -- a Disconnect-Request naming a registered PPPoE session

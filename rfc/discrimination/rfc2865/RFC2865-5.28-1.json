@@ -1,0 +1,35 @@
+[
+  {
+    "rid": "RFC2865-5.28-1",
+    "polarity": "positive",
+    "unit": "internal/component/l2tp/rfc2865_session_timeout_test.go::TestIdleTimeoutNeverExceedsLimit",
+    "unit-sha": "a933b40ca00d96bb",
+    "claim-sha": "3daa68fb59076008",
+    "route": "mutant",
+    "producer": "internal/component/l2tp/session_timeout.go::observe",
+    "producer-sha": "5be430b152ce8a70",
+    "break": "line 201: \"a.movedFrom = previous\" -\u003e \"a.movedFrom, _ = at, previous\""
+  },
+  {
+    "rid": "RFC2865-5.28-1",
+    "polarity": "negative",
+    "unit": "internal/component/l2tp/rfc2865_session_timeout_test.go::TestIdleTimeoutReadFailureIsNotIdle",
+    "unit-sha": "722c3069bf3beace",
+    "claim-sha": "548e3eb41e1bc07f",
+    "route": "mutant",
+    "producer": "internal/component/l2tp/session_timeout.go::sample",
+    "producer-sha": "a916a5a97ea37ec3",
+    "break": "line 294: \"return 0, false\" -\u003e \"return 0, true\""
+  },
+  {
+    "rid": "RFC2865-5.28-1",
+    "polarity": "negative",
+    "unit": "internal/component/l2tp/rfc2865_session_timeout_test.go::TestIdleTimeoutTrafficWithinLimitKeepsSession",
+    "unit-sha": "c7444eab8ffc88dd",
+    "claim-sha": "38207cf8ef8ef612",
+    "route": "mutant",
+    "producer": "internal/component/l2tp/session_timeout.go::observe",
+    "producer-sha": "5be430b152ce8a70",
+    "break": "line 201: \"a.movedFrom = previous\" -\u003e \"_ = previous\""
+  }
+]

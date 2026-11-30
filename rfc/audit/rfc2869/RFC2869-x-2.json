@@ -1,13 +1,17 @@
 {
-  "note": "Independent rejudge against RFC 2869 Section 5.1 (\"This attribute indicates how many times the Acct-Input-Octets counter has wrapped around 2^32 over the course of this service being provided, and can only be present in Accounting-Request records where the Acct-Status-Type is set to Stop or Interim-Update.\"). In 38267f5e0c, both tagged units migrated from the deleted interface-name stub to the original-PPP-unit capture fixture (bindAcctUnit). TestBuildAcctPacketGigawords supplies a terminal measurement of 2*2^32+100 rx and 3*2^32+200 tx over zero baseline (with live counters at 0), calls captureEnd/captureTerminal, and asserts exact Acct-Input-Octets 100 and Acct-Input-Gigawords 2 (plus output and packets) on a Stop built by buildAcctPacket/splitGigawords. TestRFC2869GigawordsAbsentOnStart binds a live capture carrying 2*2^32+100 rx and 3*2^32+200 tx over zero baseline and asserts neither Gigawords attribute appears on Start; verified in acct.go that recordCounters takes liveDelta on non-Stop so breaking the Stop/Interim guard in buildAcctPacket would emit both Gigawords. Verdict enforced stands.",
+  "note": "Independent rejudge (spec-lifecycle-invariants Phase 8, after the PPPoE tags of e4ecb98678) against RFC 2869 Section 5.1: \"This attribute indicates how many times the Acct-Input-Octets counter has wrapped around 2^32 over the course of this service being provided, and can only be present in Accounting-Request records where the Acct-Status-Type is set to Stop or Interim- Update.\" Wrap count: TestBuildAcctPacketGigawords asserts a Stop over 2*2^32+100 input octets carries Acct-Input-Gigawords 2 and Acct-Input-Octets 100 exactly; TestAcctPPPoEGigawordBoundary asserts, for a PPPoE session read from its registered counter source, Interim-Updates at 2^32-1, 2^32 and 3*2^32+7 above the baseline carry no Gigawords, 1 and 3 with the remainder in the octets, and the Stop on the wire carries 3 and 7, for a baseline of 100 and of 5*2^32+3, so wraps are counted over this service rather than from the counter's zero. Presence: TestRFC2869GigawordsAbsentOnStart asserts a built Start over counters above 2^32 carries neither Gigawords attribute, and TestAcctPPPoEStartCarriesNoGigawords asserts the PPPoE Start received by the server and a built Start carry none though 3 wraps lie above the baseline. Omitting the attribute on a count that never wrapped is allowed: the sentence restricts where it may appear and obliges no zero. Exact values and exact absences throughout, both transports, both clauses; a dropped wrap, a count from zero, a 32-bit truncation or a Gigawords on a Start each fails a tagged test.",
   "requirement_sha": "ecd7a59b5ce3eb18",
   "tests": {
     "internal/component/l2tp/plugins/authradius/rfc2869_accounting_test.go::TestRFC2869GigawordsAbsentOnStart": "81d06721da7242c1",
-    "internal/component/l2tp/plugins/authradius/rfc2869_acct_test.go::TestBuildAcctPacketGigawords": "0c334f401f0a02cd"
+    "internal/component/l2tp/plugins/authradius/rfc2869_acct_test.go::TestBuildAcctPacketGigawords": "7ecf4c2cd87a8c6b",
+    "internal/component/l2tp/plugins/authradius/rfc2869_pppoe_gigawords_test.go::TestAcctPPPoEGigawordBoundary": "e9f20a1b88ec61f5",
+    "internal/component/l2tp/plugins/authradius/rfc2869_pppoe_gigawords_test.go::TestAcctPPPoEStartCarriesNoGigawords": "e9f20a1b88ec61f5"
   },
   "units": {
     "internal/component/l2tp/plugins/authradius/rfc2869_accounting_test.go::TestRFC2869GigawordsAbsentOnStart": "fa140016288f6dcf",
-    "internal/component/l2tp/plugins/authradius/rfc2869_acct_test.go::TestBuildAcctPacketGigawords": "09adb61d6a950ac3"
+    "internal/component/l2tp/plugins/authradius/rfc2869_acct_test.go::TestBuildAcctPacketGigawords": "09adb61d6a950ac3",
+    "internal/component/l2tp/plugins/authradius/rfc2869_pppoe_gigawords_test.go::TestAcctPPPoEGigawordBoundary": "64a06a92aab2203d",
+    "internal/component/l2tp/plugins/authradius/rfc2869_pppoe_gigawords_test.go::TestAcctPPPoEStartCarriesNoGigawords": "d9f35ee25d49c4e0"
   },
   "verdict": "enforced"
 }

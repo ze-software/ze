@@ -324,7 +324,7 @@ func scaleSelectorAccountingUnchanged(ctx context.Context, lab labOperations, po
 	}
 	for line := range strings.SplitSeq(detail, "\n") {
 		name, value, found := strings.Cut(strings.TrimSpace(line), " = ")
-		if found && name == "Acct-Status-Type" && strings.Trim(value, "\"") == "Stop" {
+		if found && name == "Acct-Status-Type" && strings.Trim(value, "\"") == acctStatusStop {
 			return errors.New("refused selection sent an Accounting-Stop")
 		}
 	}

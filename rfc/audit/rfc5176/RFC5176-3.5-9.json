@@ -2,8 +2,8 @@
   "note": "Independent re-judgment against RFC 5176 Section 3.5 and HEAD code (coa.go handleDisconnect, handleCoA). TestRFC5176SessionNotRemovableOnlyInADisconnectNAK drives all 15 coaResponsePaths, confirms the refused-teardown Disconnect path runs and answers Disconnect-NAK [504], and forbids 504 in every CoA-ACK, CoA-NAK and Disconnect-ACK. TestRFC5176SessionNotRemovableNeverInACoANAK proves injected 504 is never echoed ([401] only) and an undeliverable CoA gets CoA-NAK 506, never 504.",
   "requirement_sha": "6352c3926d6a3a8e",
   "tests": {
-    "internal/component/l2tp/plugins/authradius/rfc5176_section_rows_test.go::TestRFC5176SessionNotRemovableNeverInACoANAK": "3559c783a22e653e",
-    "internal/component/l2tp/plugins/authradius/rfc5176_section_rows_test.go::TestRFC5176SessionNotRemovableOnlyInADisconnectNAK": "3559c783a22e653e"
+    "internal/component/l2tp/plugins/authradius/rfc5176_section_rows_test.go::TestRFC5176SessionNotRemovableNeverInACoANAK": "663fd51bcaf32bf0",
+    "internal/component/l2tp/plugins/authradius/rfc5176_section_rows_test.go::TestRFC5176SessionNotRemovableOnlyInADisconnectNAK": "663fd51bcaf32bf0"
   },
   "units": {
     "internal/component/l2tp/plugins/authradius/rfc5176_section_rows_test.go::TestRFC5176SessionNotRemovableNeverInACoANAK": "90c0788e50ecdba4",

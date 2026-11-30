@@ -55,15 +55,6 @@ func countStatus(capture *acctCapture, acctSessionID string, statusType uint8) i
 	return n
 }
 
-func sessionTimeOf(t *testing.T, packet capturedAcct) uint32 {
-	t.Helper()
-	value, present := packet.numericAttrs[radius.AttrAcctSessionTime]
-	if !present || len(value) != 4 {
-		t.Fatalf("record %d of %s carries no Acct-Session-Time", packet.statusType, packet.sessionID)
-	}
-	return binary.BigEndian.Uint32(value)
-}
-
 // VALIDATES: AC-2 -- a PPPoE session's subscriber events alone drive its
 // accounting: exactly one Start at its first assignment, scheduled
 // Interim-Updates, and one Stop carrying the session-down's cause, all under
@@ -247,49 +238,6 @@ func TestAcctNoDuplicateStartOnRepeatedIPAssigned(t *testing.T) {
 	unit.measure(measuredSample(0, 0, 0, 0))
 	emitDown(t, bus, &sess, l2tpevents.TerminateCauseUserRequest, network)
 	waitSourceRecord(t, capture, radius.AcctStatusStop, "pppoe-repeat")
-	if got := countStatus(capture, start.sessionID, radius.AcctStatusStart); got != 1 {
-		t.Fatalf("%d Accounting-Start records, want exactly 1", got)
-	}
-}
-
-// VALIDATES: AC-7 -- across an established session's renegotiation (each
-// family's release, then its reassignment on the same network lifetime) the
-// Acct-Session-Id stays and Acct-Session-Time keeps counting from the first
-// activation, with no second Start.
-// PREVENTS: a renegotiation restarting the accounting session.
-func TestAcctSessionTimeSurvivesRenegotiation(t *testing.T) {
-	unit := newAcctUnitCapture(fixedAcctUnit(unitCounters(0, 0, 0, 0), nil))
-	var binds atomic.Int32
-	useCounterSource(t, subscriber.AccessPPPoE, fixedCounterSource(unit, &binds))
-	acct, capture, bus := subscribedAccounting(t, time.Hour)
-	sess := pppoeAcctSession(3, "eth3", 7, "pppoe-reneg")
-	network := firstNetworkLifetime(t)
-	assigned := &subevents.SessionIPAssignedPayload{
-		Session: sess, Address: acctFixtureAddress, NetworkLifetime: network,
-		BaselineCounters: measuredSample(0, 0, 0, 0),
-	}
-	emitAssigned(t, bus, assigned)
-	start := waitSourceRecord(t, capture, radius.AcctStatusStart, "pppoe-reneg")
-	acct.mu.Lock()
-	held := acct.sessions[sess.ID]
-	held.startTime = held.startTime.Add(-90 * time.Second) // the session has run 90 s
-	acct.mu.Unlock()
-
-	if _, err := subevents.SessionIPReleased.Emit(bus, &subevents.SessionIPReleasedPayload{
-		Session: sess, Family: l2tpevents.AddressFamilyIPv4, NetworkLifetime: network,
-	}); err != nil {
-		t.Fatal(err)
-	}
-	emitAssigned(t, bus, assigned)
-	unit.measure(measuredSample(0, 0, 0, 0))
-	emitDown(t, bus, &sess, l2tpevents.TerminateCauseUserRequest, network)
-	stop := waitSourceRecord(t, capture, radius.AcctStatusStop, "pppoe-reneg")
-	if stop.sessionID != start.sessionID {
-		t.Fatalf("Stop Acct-Session-Id %q, want the Start's %q", stop.sessionID, start.sessionID)
-	}
-	if got := sessionTimeOf(t, stop); got < 90 {
-		t.Fatalf("Acct-Session-Time = %d, want at least 90 s counted from the first activation", got)
-	}
 	if got := countStatus(capture, start.sessionID, radius.AcctStatusStart); got != 1 {
 		t.Fatalf("%d Accounting-Start records, want exactly 1", got)
 	}

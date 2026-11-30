@@ -1,0 +1,35 @@
+[
+  {
+    "rid": "RFC1661-3.4-2",
+    "polarity": "positive",
+    "unit": "internal/component/l2tp/ppp/renegotiate_test.go::TestRenegotiationBeforeEstablishmentRerunsAuth",
+    "unit-sha": "c7bb8af6f181ef5d",
+    "claim-sha": "110a81dced187be1",
+    "route": "mutant",
+    "producer": "internal/component/l2tp/ppp/ppp_fsm.go::LCPDoTransition",
+    "producer-sha": "796174bb0f8b3d29",
+    "break": "line 428: \"NewState: LCPStateAckSent\" -\u003e \"NewState: LCPStateOpened\""
+  },
+  {
+    "rid": "RFC1661-3.4-2",
+    "polarity": "positive",
+    "unit": "internal/component/l2tp/ppp/renegotiate_test.go::TestRenegotiationRestartsNCPOnKeptAddress",
+    "unit-sha": "0cfb4684b82c19d7",
+    "claim-sha": "a9cfabb623f2bdc7",
+    "route": "mutant",
+    "producer": "internal/component/l2tp/ppp/ppp_fsm.go::LCPDoTransition",
+    "producer-sha": "796174bb0f8b3d29",
+    "break": "line 428: \"NewState: LCPStateAckSent\" -\u003e \"NewState: LCPStateOpened\""
+  },
+  {
+    "rid": "RFC1661-3.4-2",
+    "polarity": "negative",
+    "unit": "internal/component/l2tp/ppp/rfc1661_test.go::TestRFC1661EchoDoesNotRenegotiate",
+    "unit-sha": "f34eca55fc9cd04b",
+    "claim-sha": "c1ed4620ac72ca94",
+    "route": "mutant",
+    "producer": "internal/component/l2tp/ppp/ppp_fsm.go::LCPDoTransition",
+    "producer-sha": "796174bb0f8b3d29",
+    "break": "line 443: \"NewState: LCPStateOpened\" -\u003e \"NewState: LCPStateReqSent\""
+  }
+]

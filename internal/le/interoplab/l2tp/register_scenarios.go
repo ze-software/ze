@@ -24,6 +24,10 @@ func init() {
 	registerStandardScenario(scenarioNoIPRejectsIPCP, checkNoIPRejectsIPCP, true, peerZe, peerLAC, peerAVPRelay)
 	registerStandardScenario(scenarioIPCPTerminateRedist, checkIPCPTerminateRedistribute, true,
 		peerZe, peerLAC, peerAVPRelay, peerFRR)
+	registerStandardScenario(scenarioLCPRenegotiation, checkLCPRenegotiation, true,
+		peerZe, peerLAC, peerAVPRelay, peerRadius)
+	registerStandardScenario(scenarioLCPRenegotiationReauth, checkLCPRenegotiationReauth, true,
+		peerZe, peerLAC, peerAVPRelay, peerRadius)
 }
 
 func registerStandardScenario(name string, check scenarioCheck, needsKernel bool, peers ...string) {

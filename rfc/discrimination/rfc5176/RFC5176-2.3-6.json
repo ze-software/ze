@@ -79,6 +79,39 @@
   {
     "rid": "RFC5176-2.3-6",
     "polarity": "positive",
+    "unit": "internal/component/l2tp/plugins/authradius/rfc5176_pppoe_coa_test.go::TestCoAMatchesIssuedAcctSessionID",
+    "unit-sha": "a7775fa46c070364",
+    "claim-sha": "5ea1e371111bde23",
+    "route": "mutant",
+    "producer": "internal/component/l2tp/plugins/authradius/coa_disconnect.go::handleDisconnect",
+    "producer-sha": "36cc9821448b08f5",
+    "break": "line 53: \"subSess.AccessType != subscriber.AccessL2TP\" -\u003e \"subSess.AccessType == subscriber.AccessL2TP\""
+  },
+  {
+    "rid": "RFC5176-2.3-6",
+    "polarity": "negative",
+    "unit": "internal/component/l2tp/plugins/authradius/rfc5176_pppoe_coa_test.go::TestCoAUnappliedAnswersNAK",
+    "unit-sha": "98e37d998a7bda52",
+    "claim-sha": "90256620bb095bca",
+    "route": "mutant",
+    "producer": "internal/component/l2tp/plugins/shaper/rate_transaction.go::restoreRate",
+    "producer-sha": "91771ba800754ef2",
+    "break": "line 293: \"if change.restoreRequired() {\" -\u003e \"if change.restoreRequired() \u0026\u0026 change == nil {\""
+  },
+  {
+    "rid": "RFC5176-2.3-6",
+    "polarity": "negative",
+    "unit": "internal/component/l2tp/plugins/authradius/rfc5176_pppoe_coa_test.go::TestPPPoEDisconnectUnremovableAnswersNAK",
+    "unit-sha": "73a9d4c77986b654",
+    "claim-sha": "b1ac17dcf775a291",
+    "route": "mutant",
+    "producer": "internal/component/l2tp/plugins/authradius/coa_disconnect.go::disconnectSubscriber",
+    "producer-sha": "48c9ee91346b3811",
+    "break": "line 128: \"err != nil {\" -\u003e \"err == nil {\""
+  },
+  {
+    "rid": "RFC5176-2.3-6",
+    "polarity": "positive",
     "unit": "internal/component/l2tp/plugins/authradius/rfc5176_walk_test.go::TestRFC5176ChangeThatCannotBeCarriedOutIsNAKed",
     "unit-sha": "19ee5a879def1a91",
     "claim-sha": "cb8069e21f845265",

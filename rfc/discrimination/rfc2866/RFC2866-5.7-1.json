@@ -1,0 +1,24 @@
+[
+  {
+    "rid": "RFC2866-5.7-1",
+    "polarity": "negative",
+    "unit": "internal/component/l2tp/plugins/authradius/rfc2866_acct_lifetime_test.go::TestAcctSessionTimeStopsAtTheEndOfService",
+    "unit-sha": "de27dc1e88911d86",
+    "claim-sha": "04180ebb86797791",
+    "route": "mutant",
+    "producer": "internal/component/l2tp/plugins/authradius/acct.go::sendAcctStop",
+    "producer-sha": "a5123d2fb8ec35db",
+    "break": "line 844: \"radius.AcctStatusStop, sess.finalDuration\" -\u003e \"radius.AcctStatusStop, uint32(time.Since(sess.startTime).Seconds())\""
+  },
+  {
+    "rid": "RFC2866-5.7-1",
+    "polarity": "positive",
+    "unit": "internal/component/l2tp/plugins/authradius/rfc2866_acct_lifetime_test.go::TestAcctSessionTimeSurvivesRenegotiation",
+    "unit-sha": "847e487157abe1c5",
+    "claim-sha": "a5787aa8306be8ff",
+    "route": "mutant",
+    "producer": "internal/component/l2tp/plugins/authradius/acct.go::onSessionIPAssigned",
+    "producer-sha": "4311d0640f06880c",
+    "break": "line 679: \"sess.peerAddr = peerAddr\" -\u003e \"sess.peerAddr, sess.startTime = peerAddr, time.Now()\""
+  }
+]

@@ -41,6 +41,23 @@ const ccpMarker = "/run/ccp-configure-request"
 // request from pppd's own by this Identifier and by the relay's inject label.
 const ccpIdentifier = 0x3c
 
+// renegotiateMarker is the file the l2tp-renegotiation-xl2tpd and
+// l2tp-renegotiation-reauth-xl2tpd checkers create once the PPP session
+// carries traffic. The next LAC datagram after it is the trigger for one LCP
+// Configure-Request, once per relay. Unlike lcp-restart-timer-pppd's marker
+// (lcprestart.go), it drops nothing: every frame of both peers is forwarded,
+// so Ze's renegotiation (RFC 1661 Section 4.1, Opened RCR: tld, scr, sca/scn)
+// reaches pppd, which renegotiates in its turn (pppd 2.5.5 fsm_rconfreq, case
+// OPENED).
+const renegotiateMarker = "/run/lcp-renegotiate"
+
+// renegotiateIdentifier is the Identifier of the injected LCP
+// Configure-Request, which Ze's Configure-Ack or Configure-Nak must carry
+// (RFC 1661 Section 5.2). pppd discards Ze's answer to it (pppd 2.5.5
+// fsm_rconfack: an Identifier other than its own reqid is tossed), so only
+// pppd's own request and Ze's answer to it reopen LCP on pppd's side.
+const renegotiateIdentifier = 0x62
+
 // terminateIdentifier is the Identifier of the injected Terminate-Request,
 // which Ze's Terminate-Ack must carry (RFC 1661 Section 5.5).
 const terminateIdentifier = 0x5a
@@ -56,11 +73,12 @@ const codeConfigureRequest = 1
 // injection records what the relay has sent Ze, so each injection happens
 // once per relay.
 type injection struct {
-	codeReject bool
-	terminate  bool
-	ccp        bool
-	restart    *restartProbe
-	framing    framingCapture
+	codeReject  bool
+	terminate   bool
+	ccp         bool
+	renegotiate bool
+	restart     *restartProbe
+	framing     framingCapture
 }
 
 // L2TP data message header flags, RFC 2661 Section 3.1.
@@ -109,7 +127,8 @@ var codeRejectProbes = [...]probe{
 // relay forwards it, then sends Ze the four probes on that datagram's tunnel
 // and session, once per relay. The first LAC datagram after terminateMarker
 // is the trigger for one IPCP Terminate-Request the same way, and the first
-// after ccpMarker for one CCP Configure-Request; neither of those two needs
+// after ccpMarker for one CCP Configure-Request, and the first after
+// renegotiateMarker for one LCP Configure-Request; none of those three needs
 // codeRejectMarker. The relay neither sequences nor acknowledges data
 // messages, so it refuses to inject into a session that carries Ns and Nr.
 func relayData(conn *net.UDPConn, encoder *json.Encoder, packet []byte,
@@ -139,6 +158,9 @@ func relayData(conn *net.UDPConn, encoder *json.Encoder, packet []byte,
 		return nil
 	}
 	if err := injectCCP(conn, encoder, packet, target, injected); err != nil {
+		return err
+	}
+	if err := injectRenegotiate(conn, encoder, packet, target, injected); err != nil {
 		return err
 	}
 	if armed {
@@ -202,6 +224,46 @@ func injectCCP(conn *net.UDPConn, encoder *json.Encoder, trigger []byte,
 	}
 	injected.ccp = true
 	return injectFrames(conn, encoder, target, [][]byte{frame})
+}
+
+// injectRenegotiate sends one LCP Configure-Request behind trigger's L2TP
+// header once renegotiateMarker exists, once per relay, and logs it as an
+// injection.
+func injectRenegotiate(conn *net.UDPConn, encoder *json.Encoder, trigger []byte,
+	target netip.AddrPort, injected *injection) error {
+	if injected.renegotiate {
+		return nil
+	}
+	armed, err := markerExists(renegotiateMarker)
+	if err != nil {
+		return err
+	}
+	if !armed {
+		return nil
+	}
+	frame, err := lcpRenegotiateFrame(trigger)
+	if err != nil {
+		return err
+	}
+	injected.renegotiate = true
+	return injectFrames(conn, encoder, target, [][]byte{frame})
+}
+
+// lcpRenegotiateFrame builds the LCP Configure-Request the relay injects
+// behind trigger's L2TP header: Protocol 0xc021, Code 1,
+// renegotiateIdentifier, and no option, so its Length is the 4-octet header
+// alone. An empty request invents no option value, and Ze, in Opened, answers
+// it by renegotiating LCP.
+//
+// RFC 1661 Section 5.1: "The options field is variable in length, and
+// contains the list of zero or more Configuration Options that the sender
+// desires to negotiate."
+func lcpRenegotiateFrame(trigger []byte) ([]byte, error) {
+	start, err := dataHeaderLength(trigger)
+	if err != nil {
+		return nil, err
+	}
+	return pppFrameBehind(trigger[:start], protocolLCP, codeConfigureRequest, renegotiateIdentifier, nil), nil
 }
 
 // ccpConfigureRequestFrame builds the CCP Configure-Request the relay injects

@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC1661-3.6-1",
+    "polarity": "positive",
+    "unit": "internal/component/l2tp/ppp/renegotiate_test.go::TestRenegotiationRestartsNCPOnKeptAddress",
+    "unit-sha": "0cfb4684b82c19d7",
+    "claim-sha": "36b4266417b0db5a",
+    "route": "mutant",
+    "producer": "internal/component/l2tp/ppp/ncp.go::runNCPPhase",
+    "producer-sha": "4e1c2b4cf405cff8",
+    "break": "line 110: \"!s.startNCP(AddressFamilyIPv4)\" -\u003e \"!s.keptIPv4Addresses() \u0026\u0026 !s.startNCP(AddressFamilyIPv4)\""
+  }
+]

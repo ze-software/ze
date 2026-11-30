@@ -225,7 +225,7 @@ func observeScaleRemoval(ctx context.Context, lab labOperations, before scaleObs
 			return scaleObservation{}, fmt.Errorf("survivor %s changed Ze interface %s to %s", user, before.links[user], link)
 		}
 	}
-	stops, err := waitScaleAccounting(ctx, lab, stopped, "Stop", timeout)
+	stops, err := waitScaleAccounting(ctx, lab, stopped, acctStatusStop, timeout)
 	if err != nil {
 		return scaleObservation{}, err
 	}

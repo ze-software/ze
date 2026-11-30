@@ -1,0 +1,24 @@
+[
+  {
+    "rid": "RFC1661-3.5-1",
+    "polarity": "negative",
+    "unit": "internal/component/l2tp/ppp/renegotiate_test.go::TestRenegotiationConfigureRequestOmitsAuthProtocol",
+    "unit-sha": "dc97223a5725924f",
+    "claim-sha": "60e3230a9368f003",
+    "route": "mutant",
+    "producer": "internal/component/l2tp/ppp/auth.go::renegotiatedAuthMethod",
+    "producer-sha": "e3c07147a45eba96",
+    "break": "line 227: \"if !s.reauthInForce() {\" -\u003e \"if false {\""
+  },
+  {
+    "rid": "RFC1661-3.5-1",
+    "polarity": "positive",
+    "unit": "internal/component/l2tp/ppp/renegotiate_test.go::TestRenegotiationUnderReauthKeepsAuthProtocol",
+    "unit-sha": "652273f1fbc315c5",
+    "claim-sha": "503d257c08affe53",
+    "route": "mutant",
+    "producer": "internal/component/l2tp/ppp/auth.go::renegotiatedAuthMethod",
+    "producer-sha": "e3c07147a45eba96",
+    "break": "line 232: \"return s.negotiatedAuthMethod\" -\u003e \"return AuthMethodNone\""
+  }
+]

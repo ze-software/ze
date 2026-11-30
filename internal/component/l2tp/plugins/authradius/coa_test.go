@@ -2,6 +2,7 @@
 // Related: rfc5176_owner_apply_test.go -- the real rate owner and the signed exchange
 // Related: rfc5176_walk_test.go -- the L2TP snapshot fixture
 // Related: acct_counter_lifetime_test.go -- the UDP accountant that issues the id
+// Related: rfc5176_pppoe_coa_test.go -- the issued-id matching proof this fixture serves
 
 package l2tpauthradius
 
@@ -15,10 +16,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
-	"time"
 
 	"github.com/ze-software/ze/internal/component/l2tp"
-	l2tpevents "github.com/ze-software/ze/internal/component/l2tp/events"
 	"github.com/ze-software/ze/internal/component/l2tp/subscriber"
 	subevents "github.com/ze-software/ze/internal/component/l2tp/subscriber/events"
 	"github.com/ze-software/ze/internal/component/radius"
@@ -216,103 +215,6 @@ const (
 	coaRegistryCoSRefusal = "coa: CoS change asked for a subscriber session with no access interface"
 	coaWalkCoSRefusal     = "coa: CoS change asked for an L2TP-only session with no access interface"
 )
-
-// TestCoAMatchesIssuedAcctSessionID names a live PPPoE and a live L2TP session
-// by the Acct-Session-Id each one's Accounting-Start carried, after the real
-// accountant issued it.
-//
-// VALIDATES: AC-3, AC-15, RFC 5176 Section 3: the id the accountant recorded
-// on the registry entry before the Start selects that session alone. A CoA
-// rate change named by it is CoA-ACKed with the rate installed on that
-// session's interface and not on the other's; an L2TP Disconnect-Request named
-// by it tears the session down with Disconnect-ACK; a PPPoE Disconnect-Request
-// named by it is located on the registry and ended through the DisconnectHandler
-// registered for PPPoE, once, with cause Admin Reset, and answered Disconnect-ACK
-// with the session gone from the registry and no L2TP session torn down. The
-// canonical subscriber ID of either session, and an id Ze never issued, match
-// nothing: NAK 503, no rate change, no teardown, no owner or disconnect handler
-// reached.
-// PREVENTS: CoA matching an id no RADIUS server holds (the canonical subscriber
-// ID the transports once wrote on the entry), or missing the one it does hold.
-// Red when recordIssuedID (acct.go) records nothing: every issued id draws 503
-// and issueAcctSessionID fails first. Red when findSubscriberSession reads the
-// entry by its registry key rather than by its Acct-Session-Id: the canonical
-// PPPoE ID then draws CoA-ACK. Red when handleDisconnect answers a PPPoE
-// registry hit without its registered DisconnectHandler (the NAK 504 it gave
-// before AC-15), or sends it down the L2TP walk (503).
-func TestCoAMatchesIssuedAcctSessionID(t *testing.T) {
-	f := newCoARouteFixture(t)
-	l2tpSess := f.entry(t, f.l2tpID)
-	pppoeSess := f.addPPPoE(t)
-	pppoeEnds := registerPPPoEDisconnect(t, nil)
-	acct, capture := newCounterAccounting(t, time.Hour)
-	l2tpIssued := f.issueAcctSessionID(t, acct, capture, &l2tpSess, "198.51.100.20")
-	pppoeIssued := f.issueAcctSessionID(t, acct, capture, &pppoeSess, "198.51.100.21")
-
-	for _, unissued := range []string{l2tpSess.ID, pppoeSess.ID, "10-20-000000000000000000000000-999"} {
-		response := f.send(t, radius.CodeCoARequest,
-			radius.Attr{Type: radius.AttrAcctSessionID, Value: radius.AttrString(unissued)},
-			radius.Attr{Type: radius.AttrFilterID, Value: radius.AttrString("20mbit")})
-		wantNAK(t, response, radius.CodeCoANAK, radius.ErrorCauseSessionNotFound)
-		response = f.send(t, radius.CodeDisconnectRequest,
-			radius.Attr{Type: radius.AttrAcctSessionID, Value: radius.AttrString(unissued)})
-		wantNAK(t, response, radius.CodeDisconnectNAK, radius.ErrorCauseSessionNotFound)
-	}
-	f.wantNothingChanged(t)
-	f.wantRate(t, coaRouteL2TPInterface, coaRouteInitialRate)
-	f.wantRate(t, coaRoutePPPoEInterface, coaRouteInitialRate)
-	if got := f.service.teardowns.Load(); got != 0 {
-		t.Fatalf("an id Ze never issued tore down %d sessions", got)
-	}
-	if got := pppoeEnds.count(); got != 0 {
-		t.Fatalf("an id Ze never issued reached the PPPoE disconnect handler %d times", got)
-	}
-
-	response := f.send(t, radius.CodeCoARequest,
-		radius.Attr{Type: radius.AttrAcctSessionID, Value: radius.AttrString(l2tpIssued)},
-		radius.Attr{Type: radius.AttrFilterID, Value: radius.AttrString("20mbit")})
-	if response.Code != radius.CodeCoAACK {
-		t.Fatalf("CoA naming the L2TP session's issued id: got code %d, want CoA-ACK", response.Code)
-	}
-	f.wantRate(t, coaRouteL2TPInterface, 20_000_000)
-	f.wantRate(t, coaRoutePPPoEInterface, coaRouteInitialRate)
-
-	response = f.send(t, radius.CodeCoARequest,
-		radius.Attr{Type: radius.AttrAcctSessionID, Value: radius.AttrString(pppoeIssued)},
-		radius.Attr{Type: radius.AttrFilterID, Value: radius.AttrString("30mbit")})
-	if response.Code != radius.CodeCoAACK {
-		t.Fatalf("CoA naming the PPPoE session's issued id: got code %d, want CoA-ACK", response.Code)
-	}
-	f.wantRate(t, coaRoutePPPoEInterface, 30_000_000)
-	f.wantRate(t, coaRouteL2TPInterface, 20_000_000)
-
-	response = f.send(t, radius.CodeDisconnectRequest,
-		radius.Attr{Type: radius.AttrAcctSessionID, Value: radius.AttrString(pppoeIssued)})
-	if response.Code != radius.CodeDisconnectACK {
-		t.Fatalf("Disconnect naming the PPPoE session's issued id: got code %d, want Disconnect-ACK", response.Code)
-	}
-	if got := pppoeEnds.count(); got != 1 {
-		t.Fatalf("PPPoE disconnect handler calls after its Disconnect-ACK: got %d, want 1", got)
-	}
-	if ended, cause := pppoeEnds.last(); ended != pppoeSess.ID || cause != l2tpevents.TerminateCauseAdminReset {
-		t.Errorf("PPPoE disconnect handler ended %q with cause %d, want %q with Admin Reset", ended, cause, pppoeSess.ID)
-	}
-	if _, found := subscriber.DefaultRegistry.Get(pppoeSess.ID); found {
-		t.Error("the PPPoE session is still registered after its Disconnect-ACK")
-	}
-	if got := f.service.teardowns.Load(); got != 0 {
-		t.Fatalf("a PPPoE Disconnect-Request tore down %d L2TP sessions", got)
-	}
-
-	response = f.send(t, radius.CodeDisconnectRequest,
-		radius.Attr{Type: radius.AttrAcctSessionID, Value: radius.AttrString(l2tpIssued)})
-	if response.Code != radius.CodeDisconnectACK {
-		t.Fatalf("Disconnect naming the L2TP session's issued id: got code %d, want Disconnect-ACK", response.Code)
-	}
-	if got := f.service.teardowns.Load(); got != 1 {
-		t.Errorf("L2TP teardowns after its Disconnect-ACK: got %d, want 1", got)
-	}
-}
 
 // TestCoAL2TPCoSProfileRefusedOnRegistryRoute names a live L2TP session by
 // the issued id its registry entry holds and asks for a rate and a CoS profile.

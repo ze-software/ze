@@ -29,6 +29,10 @@ const (
 	// it, so it is the cause a `clear l2tp session all` puts on the Stop
 	// record (internal/component/l2tp/teardown.go, TeardownAllSessions).
 	terminateCauseAdminReset = "6"
+
+	// acctStatusStop is the RFC 2866 Section 5.1 Acct-Status-Type value a
+	// RADIUS server logs for the record that closes a session's accounting.
+	acctStatusStop = "Stop"
 )
 
 type labOperations interface {

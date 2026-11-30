@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC2865-5.25-3",
+    "polarity": "positive",
+    "unit": "internal/component/l2tp/plugins/authradius/rfc2865_acct_class_test.go::TestAcctEchoesClassUnmodified",
+    "unit-sha": "d6c13d23181490ed",
+    "claim-sha": "55da8cd0a2eb6d43",
+    "route": "mutant",
+    "producer": "internal/component/l2tp/plugins/authradius/acct.go::buildAcctPacket",
+    "producer-sha": "653162f521446891",
+    "break": "line 918: \"Value: value}\" -\u003e \"Value: value[1:]}\""
+  }
+]

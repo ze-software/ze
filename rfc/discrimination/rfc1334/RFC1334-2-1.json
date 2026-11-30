@@ -1,0 +1,35 @@
+[
+  {
+    "rid": "RFC1334-2-1",
+    "polarity": "negative",
+    "unit": "internal/component/l2tp/ppp/renegotiate_test.go::TestRenegotiationBeforeEstablishmentRerunsAuth",
+    "unit-sha": "c7bb8af6f181ef5d",
+    "claim-sha": "776504c89a55a9c0",
+    "route": "mutant",
+    "producer": "internal/component/l2tp/ppp/auth.go::resetAuthNegotiation",
+    "producer-sha": "420a4edb7fdba13f",
+    "break": "line 185: \"if s.sessionUpSent {\" -\u003e \"if true {\""
+  },
+  {
+    "rid": "RFC1334-2-1",
+    "polarity": "positive",
+    "unit": "internal/component/l2tp/ppp/renegotiate_test.go::TestRenegotiationConfigureRequestOmitsAuthProtocol",
+    "unit-sha": "dc97223a5725924f",
+    "claim-sha": "443ed59c0479bbda",
+    "route": "mutant",
+    "producer": "internal/component/l2tp/ppp/auth.go::renegotiatedAuthMethod",
+    "producer-sha": "e3c07147a45eba96",
+    "break": "line 227: \"if !s.reauthInForce() {\" -\u003e \"if false {\""
+  },
+  {
+    "rid": "RFC1334-2-1",
+    "polarity": "positive",
+    "unit": "internal/component/l2tp/ppp/renegotiate_test.go::TestRenegotiationDoesNotRerunAuth",
+    "unit-sha": "c10bc8a9ee05a75e",
+    "claim-sha": "54a555509627cb8b",
+    "route": "mutant",
+    "producer": "internal/component/l2tp/ppp/auth.go::authPhaseOwed",
+    "producer-sha": "a1ca6c9021c8f2e8",
+    "break": "line 255: \"return s.reauthInForce()\" -\u003e \"return true\""
+  }
+]

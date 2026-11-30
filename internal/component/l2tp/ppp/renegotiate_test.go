@@ -3,6 +3,7 @@ package ppp
 import (
 	"bytes"
 	"context"
+	"encoding/binary"
 	"net"
 	"net/netip"
 	"slices"
@@ -65,10 +66,50 @@ func authenticateRenegotiationSession(t *testing.T, peer net.Conn, auth <-chan A
 		awaitRenegotiationAuthSuccess(t, auth)
 		return LCPPacket{}
 	}
+	if method == AuthMethodPAP {
+		authenticateRenegotiationPAP(t, peer, auth)
+		awaitRenegotiationAuthSuccess(t, auth)
+		return LCPPacket{}
+	}
 	challenge := readLifecyclePacket(t, peer, ProtoCHAP, CHAPCodeChallenge)
 	answerLifecycleChallenge(t, peer, auth, method, challenge, true)
 	awaitRenegotiationAuthSuccess(t, auth)
 	return challenge
+}
+
+// authenticateRenegotiationPAP sends a PAP Authenticate-Request for alice, has
+// the handler accept it and reads Ze's Authenticate-Ack. Ze writes nothing
+// before a PAP request, so the test first waits for the session to block in
+// its PAP phase: the request then reaches that phase rather than the frame
+// dispatcher, which discards PAP outside it.
+func authenticateRenegotiationPAP(t *testing.T, peer net.Conn, auth <-chan AuthEvent) {
+	t.Helper()
+	synctest.Wait()
+	request := []byte{5, 'a', 'l', 'i', 'c', 'e', 6, 's', 'e', 'c', 'r', 'e', 't'}
+	writeLifecyclePacket(t, peer, ProtoPAP, PAPAuthenticateRequest, 0x5a, request)
+	select {
+	case ev := <-auth:
+		req, ok := ev.(EventAuthRequest)
+		if !ok || req.Method != AuthMethodPAP {
+			t.Fatalf("auth event = %+v, want a PAP EventAuthRequest", ev)
+		}
+		answerAuthRequestForTest(t, req, authResponseMsg{accept: true})
+	case <-time.After(5 * time.Second):
+		t.Fatal("authentication handler never received the PAP request")
+	}
+	readLifecyclePacket(t, peer, ProtoPAP, PAPAuthenticateAck)
+}
+
+// renegotiationAuthCases are the two methods whose renegotiation the
+// authentication tests drive, with the Authentication-Protocol option data
+// each one's first Configure-Request carries.
+var renegotiationAuthCases = []struct {
+	name   string
+	method AuthMethod
+	option []byte
+}{
+	{"chap-md5", AuthMethodCHAPMD5, []byte{0xc2, 0x23, chapAlgorithmMD5}},
+	{"pap", AuthMethodPAP, []byte{0xc0, 0x23}},
 }
 
 // awaitRenegotiationAuthSuccess consumes the success notice an accepted
@@ -194,6 +235,13 @@ func answerChallengeAs(t *testing.T, peer net.Conn, auth <-chan AuthEvent, chall
 // emits EventSessionParamsChanged with the session's MTU, never a second
 // EventSessionUp, and sends no EventLCPDown.
 // PREVENTS: the transports re-running session activation on renegotiation.
+//
+// RFC requirement: RFC1661-4.3-1 positive -- a peer Configure-Request on the
+// Opened link of an established session is answered at once with Ze's own
+// Configure-Request and a Configure-Ack echoing its Identifier 0x42, and once
+// the peer acks Ze's request the renegotiated session reports
+// EventSessionParamsChanged with the MTU of its EventSessionUp and does not go
+// down.
 func TestRenegotiationEmitsParamsChangedNotSessionUp(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		s, events, auth, _, _ := renegotiationSession(t, AuthMethodNone, false)
@@ -225,27 +273,43 @@ func TestRenegotiationEmitsParamsChangedNotSessionUp(t *testing.T) {
 	})
 }
 
-// VALIDATES: AC-17 -- the first Configure-Request of a CHAP session names
-// CHAP-MD5, and Ze's renegotiated one on the established session names no
-// Authentication-Protocol (RFC 1661 Section 3.5).
+// VALIDATES: AC-17 -- the first Configure-Request of a CHAP-MD5 or a PAP
+// session names its Authentication-Protocol, and Ze's renegotiated one on the
+// established session names none (RFC 1661 Section 3.5).
 // PREVENTS: an Access-Request per renegotiation (D-6).
+//
+// RFC requirement: RFC1334-2-1 positive -- a PAP session's first
+// Configure-Request names PAP (c023), and the Configure-Request Ze sends when
+// the established session renegotiates LCP names no Authentication-Protocol,
+// so the renegotiated link asks for no PAP exchange; a CHAP-MD5 session's
+// renegotiated request names none either.
+//
+// RFC requirement: RFC1661-3.5-1 negative -- an established CHAP-MD5 or PAP
+// session without periodic re-authentication desires no further
+// authentication, and the Configure-Request of its renegotiated Link
+// Establishment carries no Authentication-Protocol option, while its first
+// one named the configured protocol.
 func TestRenegotiationConfigureRequestOmitsAuthProtocol(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		s, events, auth, _, _ := renegotiationSession(t, AuthMethodCHAPMD5, false)
-		peer := runLifecycleSession(t, s)
-		first := openRenegotiationLCP(t, peer)
-		if data, ok := renegotiationAuthOption(t, first); !ok || !bytes.Equal(data, []byte{0xc2, 0x23, chapAlgorithmMD5}) {
-			t.Fatalf("first Configure-Request Authentication-Protocol = %x (present %v), want c22305", data, ok)
-		}
-		authenticateRenegotiationSession(t, peer, auth, AuthMethodCHAPMD5)
-		renegotiationEventsUntil[EventSessionUp](t, events)
+	for _, tc := range renegotiationAuthCases {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				s, events, auth, _, _ := renegotiationSession(t, tc.method, false)
+				peer := runLifecycleSession(t, s)
+				first := openRenegotiationLCP(t, peer)
+				if data, ok := renegotiationAuthOption(t, first); !ok || !bytes.Equal(data, tc.option) {
+					t.Fatalf("first Configure-Request Authentication-Protocol = %x (present %v), want %x", data, ok, tc.option)
+				}
+				authenticateRenegotiationSession(t, peer, auth, tc.method)
+				renegotiationEventsUntil[EventSessionUp](t, events)
 
-		renegotiated := renegotiateLCP(t, peer)
-		if data, ok := renegotiationAuthOption(t, renegotiated); ok {
-			t.Fatalf("renegotiated Configure-Request names Authentication-Protocol %x", data)
-		}
-		renegotiationEventsUntil[EventSessionParamsChanged](t, events)
-	})
+				renegotiated := renegotiateLCP(t, peer)
+				if data, ok := renegotiationAuthOption(t, renegotiated); ok {
+					t.Fatalf("renegotiated Configure-Request names Authentication-Protocol %x", data)
+				}
+				renegotiationEventsUntil[EventSessionParamsChanged](t, events)
+			})
+		})
+	}
 }
 
 // VALIDATES: AC-17 -- the renegotiated EventLCPUp of an established CHAP
@@ -272,58 +336,103 @@ func TestRenegotiationLCPUpReportsAdmittedAuthMethod(t *testing.T) {
 }
 
 // VALIDATES: AC-17 -- authentication runs once per logical session: the
-// renegotiation of an established CHAP session sends no Challenge and emits
-// no EventAuthRequest. A Challenge would block the session on the pipe, so
-// EventSessionParamsChanged arriving proves none was written.
+// renegotiation of an established CHAP-MD5 or PAP session runs no
+// authentication round and emits no EventAuthRequest. A CHAP Challenge would
+// block the session on the pipe, and a PAP round would wait for a request the
+// peer never sends, so EventSessionParamsChanged arriving proves neither ran.
 // PREVENTS: a second RADIUS Access-Request on renegotiation (R-6).
+//
+// RFC requirement: RFC1334-2-1 positive -- after an established PAP session
+// (and a CHAP-MD5 one) renegotiates LCP, EventSessionParamsChanged arrives
+// with no authentication event emitted and no PAP request awaited, so no PAP
+// exchange runs after the initial link establishment.
 func TestRenegotiationDoesNotRerunAuth(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		s, events, auth, _, _ := renegotiationSession(t, AuthMethodCHAPMD5, false)
-		peer := runLifecycleSession(t, s)
-		openRenegotiationLCP(t, peer)
-		authenticateRenegotiationSession(t, peer, auth, AuthMethodCHAPMD5)
-		renegotiationEventsUntil[EventSessionUp](t, events)
+	for _, tc := range renegotiationAuthCases {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				s, events, auth, _, _ := renegotiationSession(t, tc.method, false)
+				peer := runLifecycleSession(t, s)
+				openRenegotiationLCP(t, peer)
+				authenticateRenegotiationSession(t, peer, auth, tc.method)
+				renegotiationEventsUntil[EventSessionUp](t, events)
 
-		renegotiateLCP(t, peer)
-		renegotiationEventsUntil[EventSessionParamsChanged](t, events)
-		synctest.Wait()
-		if len(auth) != 0 {
-			t.Fatalf("renegotiation emitted %d authentication events, want none", len(auth))
-		}
-	})
+				renegotiateLCP(t, peer)
+				renegotiationEventsUntil[EventSessionParamsChanged](t, events)
+				synctest.Wait()
+				if len(auth) != 0 {
+					t.Fatalf("renegotiation emitted %d authentication events, want none", len(auth))
+				}
+			})
+		})
+	}
 }
 
 // VALIDATES: AC-17 survivor -- LCP leaving Opened during the first
-// authentication keeps today's path: EventLCPDown, the Authentication-Protocol
-// requested again, a fresh authentication, then the one EventSessionUp.
+// authentication of a CHAP-MD5 or PAP session keeps today's path:
+// EventLCPDown, the same Authentication-Protocol requested again, a fresh
+// authentication, then the one EventSessionUp.
 // PREVENTS: the latch admitting a session that never authenticated.
+//
+// RFC requirement: RFC1334-2-1 negative -- an LCP renegotiation during a PAP
+// session's first authentication, before the session was established, is
+// still its initial link establishment: Ze's renegotiated Configure-Request
+// names PAP (c023) again, a fresh PAP Authenticate-Request is accepted on the
+// reopened link, and EventSessionUp follows EventLCPDown; a CHAP-MD5 session
+// does the same with a fresh Challenge.
+//
+// RFC requirement: RFC1661-3.4-2 positive -- a Configure-Request received in
+// the Authentication phase returns the link to Link Establishment: Ze answers
+// with a new Configure-Request and a Configure-Ack, emits EventLCPDown, and
+// runs a fresh authentication round once the peer has acked that request.
 func TestRenegotiationBeforeEstablishmentRerunsAuth(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		s, events, auth, _, _ := renegotiationSession(t, AuthMethodCHAPMD5, false)
-		peer := runLifecycleSession(t, s)
-		openRenegotiationLCP(t, peer)
-		readLifecyclePacket(t, peer, ProtoCHAP, CHAPCodeChallenge)
+	for _, tc := range renegotiationAuthCases {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				renegotiateBeforeEstablishment(t, tc.method, tc.option)
+			})
+		})
+	}
+}
 
-		renegotiated := renegotiateLCP(t, peer)
-		if _, ok := renegotiationAuthOption(t, renegotiated); !ok {
-			t.Fatal("renegotiation before establishment dropped the Authentication-Protocol")
-		}
+// renegotiateBeforeEstablishment drives one TestRenegotiationBeforeEstablishmentRerunsAuth
+// case: a renegotiation during the first authentication with method, whose
+// Authentication-Protocol option data is option.
+func renegotiateBeforeEstablishment(t *testing.T, method AuthMethod, option []byte) {
+	t.Helper()
+	s, events, auth, _, _ := renegotiationSession(t, method, false)
+	peer := runLifecycleSession(t, s)
+	openRenegotiationLCP(t, peer)
+	if method == AuthMethodPAP {
+		// Ze writes nothing in its PAP phase: wait until the session
+		// blocks there for the peer's request.
+		synctest.Wait()
+	} else {
+		readLifecyclePacket(t, peer, ProtoCHAP, CHAPCodeChallenge)
+	}
+
+	renegotiated := renegotiateLCP(t, peer)
+	if data, ok := renegotiationAuthOption(t, renegotiated); !ok || !bytes.Equal(data, option) {
+		t.Fatalf("renegotiation before establishment requested Authentication-Protocol %x (present %v), want %x", data, ok, option)
+	}
+	if method == AuthMethodPAP {
+		authenticateRenegotiationPAP(t, peer, auth)
+	} else {
 		fresh := readLifecyclePacket(t, peer, ProtoCHAP, CHAPCodeChallenge)
-		answerLifecycleChallenge(t, peer, auth, AuthMethodCHAPMD5, fresh, true)
-		_, before := renegotiationEventsUntil[EventSessionUp](t, events)
-		lcpDown := false
-		for _, ev := range before {
-			if _, ok := ev.(EventLCPDown); ok {
-				lcpDown = true
-			}
-			if _, ok := ev.(EventSessionParamsChanged); ok {
-				t.Fatal("a session not yet established reported a parameter change")
-			}
+		answerLifecycleChallenge(t, peer, auth, method, fresh, true)
+	}
+	_, before := renegotiationEventsUntil[EventSessionUp](t, events)
+	lcpDown := false
+	for _, ev := range before {
+		if _, ok := ev.(EventLCPDown); ok {
+			lcpDown = true
 		}
-		if !lcpDown {
-			t.Fatal("LCP leaving Opened before establishment sent no EventLCPDown")
+		if _, ok := ev.(EventSessionParamsChanged); ok {
+			t.Fatal("a session not yet established reported a parameter change")
 		}
-	})
+	}
+	if !lcpDown {
+		t.Fatal("LCP leaving Opened before establishment sent no EventLCPDown")
+	}
 }
 
 // VALIDATES: AC-25 -- with reauthInterval set on a CHAP-MD5 session, Ze's
@@ -331,6 +440,12 @@ func TestRenegotiationBeforeEstablishmentRerunsAuth(t *testing.T) {
 // Identifier runs before the NCP phase, and the session reports a parameter
 // change rather than a second session-up.
 // PREVENTS: one Configure-Request letting a peer escape re-authentication.
+//
+// RFC requirement: RFC1661-3.5-1 positive -- under periodic
+// re-authentication an established CHAP-MD5 session desires that the peer
+// authenticate again, so the Configure-Request of its renegotiated Link
+// Establishment requests CHAP-MD5 (c22305), and a fresh Challenge follows once
+// LCP reopens.
 func TestRenegotiationUnderReauthKeepsAuthProtocol(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		s, events, auth, _, _ := renegotiationSession(t, AuthMethodCHAPMD5, false)
@@ -448,6 +563,18 @@ func TestReauthRefusesIdentityChange(t *testing.T) {
 // username, and programs pppN again (SetMTU, AddAddressP2P).
 // PREVENTS: a second pool allocation, a new network lifetime, or a reopen
 // that never reaches the dataplane (TestRenegotiationStillProgramsDataplane).
+//
+// RFC requirement: RFC1661-3.4-2 positive -- a Configure-Request received in
+// the Network-Layer Protocol phase of an established session returns the link
+// to Link Establishment: Ze answers with its new Configure-Request and a
+// Configure-Ack, IPv4 is released on the session's network lifetime with no
+// EventLCPDown, and IPCP starts again with Ze's own Configure-Request.
+//
+// RFC requirement: RFC1661-3.6-1 positive -- once the renegotiated LCP has
+// reopened, IPv4 is configured again by IPCP: Ze sends an IPCP
+// Configure-Request without asking the address handler again, acks the
+// peer's IPCP Configure-Request, and on the peer's Configure-Ack reassigns
+// 192.0.2.1/192.0.2.2 on the kept network lifetime.
 func TestRenegotiationRestartsNCPOnKeptAddress(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		s, events, auth, ips, backend := renegotiationSession(t, AuthMethodNone, true)
@@ -519,6 +646,104 @@ func TestRenegotiationNCPFailureEndsIdleTimeout(t *testing.T) {
 		down, _ := renegotiationEventsUntil[EventSessionDown](t, events)
 		if down.Cause != l2tpevents.TerminateCauseIdleTimeout {
 			t.Fatalf("renegotiated session with no NCP ended for cause %v, want Idle Timeout", down.Cause)
+		}
+	})
+}
+
+// renegotiateIntoLinkEstablishment establishes a session with no
+// authentication and IPCP open on 192.0.2.1/192.0.2.2, then sends a peer
+// Configure-Request on the Opened link and reads Ze's Configure-Request and
+// Configure-Ack. LCP is left in Ack-Sent, so the link is back in Link
+// Establishment until the peer acks the returned request.
+func renegotiateIntoLinkEstablishment(t *testing.T) (net.Conn, chan Event, LCPPacket) {
+	t.Helper()
+	s, events, auth, ips, _ := renegotiationSession(t, AuthMethodNone, true)
+	peer := runLifecycleSession(t, s)
+	openRenegotiationLCP(t, peer)
+	authenticateRenegotiationSession(t, peer, auth, AuthMethodNone)
+	openRenegotiationIPCP(t, peer, ips)
+	renegotiationEventsUntil[EventSessionUp](t, events)
+	return peer, events, restartLifecycleLCP(t, peer)
+}
+
+// writeLifecycleFrame writes one PPP frame of proto carrying info.
+func writeLifecycleFrame(t *testing.T, peer net.Conn, proto uint16, info []byte) {
+	t.Helper()
+	frame := make([]byte, MaxFrameBufLen)
+	n := WriteFrame(frame, 0, proto, info)
+	if err := peer.SetWriteDeadline(time.Now().Add(5 * time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := peer.Write(frame[:n]); err != nil {
+		t.Fatalf("writing protocol %#x: %v", proto, err)
+	}
+}
+
+// writeRenegotiationNonLCPFrames writes one frame of every protocol class the
+// frame dispatcher handles other than LCP: IPCP and IPv6CP Configure-Requests,
+// an IPv4 and an IPv6 datagram, a CHAP Response, a PAP Authenticate-Request,
+// and a CCP Configure-Request, CCP being a protocol Ze does not support.
+func writeRenegotiationNonLCPFrames(t *testing.T, peer net.Conn) {
+	t.Helper()
+	writeLifecyclePacket(t, peer, ProtoIPCP, LCPConfigureRequest, 0x62, []byte{IPCPOptIPAddress, 6, 192, 0, 2, 2})
+	writeLifecyclePacket(t, peer, ProtoIPv6CP, LCPConfigureRequest, 0x63, nil)
+	writeLifecycleFrame(t, peer, ProtoIPv4, bytes.Repeat([]byte{0x45}, 40))
+	writeLifecycleFrame(t, peer, ProtoIPv6, bytes.Repeat([]byte{0x60}, 40))
+	response := append([]byte{chapMD5DigestLen}, bytes.Repeat([]byte{0x33}, chapMD5DigestLen)...)
+	writeLifecyclePacket(t, peer, ProtoCHAP, CHAPCodeResponse, 0x64, append(response, "alice"...))
+	writeLifecyclePacket(t, peer, ProtoPAP, PAPAuthenticateRequest, 0x65, []byte{5, 'a', 'l', 'i', 'c', 'e', 6, 's', 'e', 'c', 'r', 'e', 't'})
+	writeLifecyclePacket(t, peer, ProtoCCP, LCPConfigureRequest, 0x66, nil)
+}
+
+// VALIDATES: RFC 1661 Section 3.4 on a renegotiation -- while an established
+// session's renegotiated LCP is in Ack-Sent, Ze answers none of the non-LCP
+// frames writeRenegotiationNonLCPFrames sends: once the peer acks Ze's
+// Configure-Request, the first frame Ze writes is its own IPCP
+// Configure-Request, and IPCP then reopens on the kept addresses with the
+// session up.
+// PREVENTS: an early NCP packet, an authentication packet or an unsupported
+// protocol being answered before LCP reopens.
+//
+// RFC requirement: RFC1661-3.4-1 positive -- an IPCP and an IPv6CP
+// Configure-Request, an IPv4 and an IPv6 datagram, a CHAP Response, a PAP
+// Authenticate-Request and a CCP Configure-Request received while the
+// renegotiated LCP is in Ack-Sent draw no reply: after the peer's
+// Configure-Ack the first frame Ze writes is its own IPCP Configure-Request,
+// and the session reaches EventSessionParamsChanged without going down.
+func TestRenegotiationDiscardsNonLCPPackets(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		peer, events, request := renegotiateIntoLinkEstablishment(t)
+		writeRenegotiationNonLCPFrames(t, peer)
+		writeLifecyclePacket(t, peer, ProtoLCP, LCPConfigureAck, request.Identifier, request.Data)
+
+		ipcp := readLifecyclePacket(t, peer, ProtoIPCP, LCPConfigureRequest)
+		writeLifecyclePacket(t, peer, ProtoIPCP, LCPConfigureRequest, 0x61, []byte{IPCPOptIPAddress, 6, 192, 0, 2, 2})
+		readLifecyclePacket(t, peer, ProtoIPCP, LCPConfigureAck)
+		writeLifecyclePacket(t, peer, ProtoIPCP, LCPConfigureAck, ipcp.Identifier, ipcp.Data)
+		renegotiationEventsUntil[EventSessionParamsChanged](t, events)
+	})
+}
+
+// VALIDATES: the discard of RFC 1661 Section 3.4 is bound to Link
+// Establishment -- once the renegotiated LCP is Opened again, the CCP
+// Configure-Request TestRenegotiationDiscardsNonLCPPackets sends unanswered
+// draws an LCP Protocol-Reject naming 0x80fd.
+// PREVENTS: a discard that keeps dropping a protocol after LCP reopens.
+//
+// RFC requirement: RFC1661-3.4-1 negative -- outside Link Establishment a
+// non-LCP packet is not discarded: after the renegotiated LCP reopens and
+// IPCP has sent its Configure-Request, a CCP Configure-Request is answered
+// with an LCP Protocol-Reject whose Rejected-Protocol is 0x80fd.
+func TestRenegotiationReopenedLinkRejectsUnsupportedProtocol(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		peer, _, request := renegotiateIntoLinkEstablishment(t)
+		writeLifecyclePacket(t, peer, ProtoLCP, LCPConfigureAck, request.Identifier, request.Data)
+		readLifecyclePacket(t, peer, ProtoIPCP, LCPConfigureRequest)
+
+		writeLifecyclePacket(t, peer, ProtoCCP, LCPConfigureRequest, 0x66, nil)
+		reject := readLCPUntil(t, peer, LCPProtocolReject)
+		if len(reject.Data) < 2 || binary.BigEndian.Uint16(reject.Data[:2]) != ProtoCCP {
+			t.Fatalf("Protocol-Reject data = %x, want Rejected-Protocol 80fd", reject.Data)
 		}
 	})
 }

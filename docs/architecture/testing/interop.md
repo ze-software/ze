@@ -58,6 +58,17 @@ CDN from the relay's monotonic wire observations. The lab page describes the
 peer source and the final kernel cleanup assertion.
 <!-- source: internal/le/interoplab/l2tp/lcp_restart.go -- checkLCPRestart -->
 
+Its `l2tp-renegotiation-xl2tpd` and `l2tp-renegotiation-reauth-xl2tpd`
+scenarios have the relay inject one LCP Configure-Request on a live,
+RADIUS-authenticated session and forward everything else, so Ze and pppd 2.5.5
+both renegotiate. The scenarios require LCP and IPCP to reopen on the same
+address and traffic to flow again. After the operator's clear, the RADIUS
+backend must hold one Accounting-Start and one Stop with the same
+`Acct-Session-Id`. It must hold one Access-Request with `reauth-interval` 0,
+and two for the same User-Name, with one fresh CHAP round on the wire, when
+periodic re-authentication is in force.
+<!-- source: internal/le/interoplab/l2tp/lcp_renegotiation.go -- runLCPRenegotiation -->
+
 Every suite discovers its scenarios the same way. `Discover`
 (`internal/le/interoplab/discover.go`) reads the scenario directory, keeps the
 subdirectories, sorts the names lexically, and joins each one against the

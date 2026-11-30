@@ -1,0 +1,24 @@
+[
+  {
+    "rid": "RFC3954-5.1-1",
+    "polarity": "negative",
+    "unit": "internal/plugins/flowexport/exporter_test.go::TestFlowExportReloadPreservesSysUpTime",
+    "unit-sha": "5d7e9104b8bd65d8",
+    "claim-sha": "746343695d741e30",
+    "route": "mutant",
+    "producer": "internal/plugins/flowexport/exporter.go::newExporter",
+    "producer-sha": "7fa74746d34d71b9",
+    "break": "line 137: \"exportEpoch(time.Now())\" -\u003e \"time.Now()\""
+  },
+  {
+    "rid": "RFC3954-5.1-1",
+    "polarity": "positive",
+    "unit": "internal/plugins/flowexport/exporter_test.go::TestFlowExportSysUpTimeCountsFromHostBoot",
+    "unit-sha": "41ff93028e4d7a96",
+    "claim-sha": "10f54c35d1ecff42",
+    "route": "mutant",
+    "producer": "internal/plugins/flowexport/exporter.go::newExporter",
+    "producer-sha": "7fa74746d34d71b9",
+    "break": "line 137: \"exportEpoch(time.Now())\" -\u003e \"time.Now()\""
+  }
+]

@@ -1,13 +1,13 @@
 {
-  "note": "Independent re-judgment against RFC 5176 Section 3.6 Note 1 and HEAD code (coa.go readCoAChange, sessionSelectorsMatch). TestRFC5176IdentificationAttributesIdentifyOnly sends all three implemented selectors (User-Name, NAS-Port, Acct-Session-Id) alongside Filter-Id '10mbit' and asserts CoA-ACK and one 10M rate event for session 20, then sends the identical three selectors without any authorization attribute and asserts CoA-NAK 401 and no additional bus event. Unimplemented identification attributes are refused at admission with 401.",
+  "note": "Re-judged after e4ecb98678 against RFC 5176 Section 3.6 ('Where NAS or session identification attributes are included in Disconnect-Request or CoA-Request packets, they are used for identification purposes only. These attributes MUST NOT be used for purposes other than identification'). TestRFC5176IdentificationAttributesIdentifyOnly changed only the payload it reads, from the retired l2tpevents rate-change payload to subevents.SessionRateChangePayload, and compares the session by its canonical subscriber ID string where it compared session number 20: still CoA-ACK with exactly one 10M rate event naming session 20 when Filter-Id accompanies User-Name, NAS-Port and Acct-Session-Id, and CoA-NAK 401 with no further event when the same three selectors arrive without an authorization attribute.",
   "requirement_sha": "dc580da5c2327d98",
   "tests": {
-    "internal/component/l2tp/plugins/authradius/rfc5176_walk_test.go::TestRFC5176IdentificationAttributesIdentifyOnly": "65fc8a9b234b928e",
-    "internal/component/l2tp/plugins/authradius/rfc5176_walk_test.go::TestRFC5176IdentificationAttributesIdentifyOnly#2": "65fc8a9b234b928e"
+    "internal/component/l2tp/plugins/authradius/rfc5176_walk_test.go::TestRFC5176IdentificationAttributesIdentifyOnly": "5c6ec94fa6e49bd0",
+    "internal/component/l2tp/plugins/authradius/rfc5176_walk_test.go::TestRFC5176IdentificationAttributesIdentifyOnly#2": "5c6ec94fa6e49bd0"
   },
   "units": {
-    "internal/component/l2tp/plugins/authradius/rfc5176_walk_test.go::TestRFC5176IdentificationAttributesIdentifyOnly": "ace5933a0d32dbd2",
-    "internal/component/l2tp/plugins/authradius/rfc5176_walk_test.go::TestRFC5176IdentificationAttributesIdentifyOnly#2": "ace5933a0d32dbd2"
+    "internal/component/l2tp/plugins/authradius/rfc5176_walk_test.go::TestRFC5176IdentificationAttributesIdentifyOnly": "f378471cc12a4ea6",
+    "internal/component/l2tp/plugins/authradius/rfc5176_walk_test.go::TestRFC5176IdentificationAttributesIdentifyOnly#2": "f378471cc12a4ea6"
   },
   "verdict": "enforced"
 }

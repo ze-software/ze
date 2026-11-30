@@ -1,0 +1,15 @@
+{
+  "note": "Read against RFC 1334 Section 2, 'This is done only upon initial link establishment'. Positive TestRenegotiationConfigureRequestOmitsAuthProtocol (pap case) requires the first Configure-Request to carry exactly c023 and the renegotiated one on the established session to carry no Authentication-Protocol; positive TestRenegotiationDoesNotRerunAuth requires EventSessionParamsChanged within 5s with authTimeout at 20s, so a session waiting for a PAP request fails it, and requires an empty auth channel afterwards. Negative TestRenegotiationBeforeEstablishmentRerunsAuth fixes the boundary: a renegotiation during the first PAP round is still initial establishment, so Ze must request c023 again, accept a fresh Authenticate-Request, and send EventLCPDown before the one EventSessionUp; a mutant that skips PAP on every renegotiation fails it. The {superseded: dropped} reason holds: RFC 1994 covers CHAP only and carries no PAP timing.",
+  "requirement_sha": "a918318b525eb498",
+  "tests": {
+    "internal/component/l2tp/ppp/renegotiate_test.go::TestRenegotiationBeforeEstablishmentRerunsAuth": "165e1922c71b6cb5",
+    "internal/component/l2tp/ppp/renegotiate_test.go::TestRenegotiationConfigureRequestOmitsAuthProtocol": "165e1922c71b6cb5",
+    "internal/component/l2tp/ppp/renegotiate_test.go::TestRenegotiationDoesNotRerunAuth": "165e1922c71b6cb5"
+  },
+  "units": {
+    "internal/component/l2tp/ppp/renegotiate_test.go::TestRenegotiationBeforeEstablishmentRerunsAuth": "2e44484deac4f407",
+    "internal/component/l2tp/ppp/renegotiate_test.go::TestRenegotiationConfigureRequestOmitsAuthProtocol": "e621213ace43273a",
+    "internal/component/l2tp/ppp/renegotiate_test.go::TestRenegotiationDoesNotRerunAuth": "37e1b8a3f3387419"
+  },
+  "verdict": "enforced"
+}

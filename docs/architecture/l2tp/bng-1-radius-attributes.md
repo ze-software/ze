@@ -127,8 +127,8 @@ number of intervals however late a read runs. The clock is a seam
 (`idleClock`), and the tests drive it with scripted instants rather than
 waiting.
 <!-- source: internal/component/l2tp/session_timeout.go -- watchIdleTimeout, idleReadInterval, idleActivity, idleClock, systemIdleClock -->
-<!-- test: internal/component/l2tp/session_timeout_test.go TestIdleTimeoutNeverExceedsLimit -->
-<!-- test: internal/component/l2tp/session_timeout_test.go TestIdleTimeoutTrafficWithinLimitKeepsSession -->
+<!-- test: internal/component/l2tp/rfc2865_session_timeout_test.go TestIdleTimeoutNeverExceedsLimit -->
+<!-- test: internal/component/l2tp/rfc2865_session_timeout_test.go TestIdleTimeoutTrafficWithinLimitKeepsSession -->
 
 **A counter that cannot be read is never idle time.** `ReadIfaceRXBytes`
 answers the reading or an error: an interface that is gone, a name that is
@@ -152,7 +152,7 @@ same session.
 <!-- source: internal/component/l2tp/iface_stats_other.go -- non-Linux stub -->
 <!-- source: internal/component/l2tp/session_timeout.go -- runIdleTimeout, idleCounter, cancelSessionTimeouts -->
 <!-- source: internal/component/l2tp/register_idle_counter_diagnostic.go -- reportUnread, reportReadable, clearIdleCounterUnread -->
-<!-- test: internal/component/l2tp/session_timeout_test.go TestIdleTimeoutReadFailureIsNotIdle -->
+<!-- test: internal/component/l2tp/rfc2865_session_timeout_test.go TestIdleTimeoutReadFailureIsNotIdle -->
 <!-- test: internal/component/l2tp/session_timeout_test.go TestIdleTimeoutReadFailureLogsOncePerRun -->
 
 **The accounting interval is clamped to 60 to 3600 seconds.** A misconfigured
@@ -609,7 +609,7 @@ subscriber ID, so an L2TP and a PPPoE session with equal numeric labels each
 arm the timers of their own Access-Accept, and stopping one leaves the
 other's running.
 <!-- source: internal/component/l2tp/subscriber_timeout.go -- StartSubscriberTimeouts, expireSessionTimeout -->
-<!-- test: internal/component/l2tp/session_timeout_test.go TestSessionTimeoutsKeyedOnSubscriberSession -->
+<!-- test: internal/component/l2tp/rfc2865_session_timeout_test.go TestSessionTimeoutsKeyedOnSubscriberSession -->
 <!-- source: internal/component/l2tp/session_timeout.go -- watchIdleTimeout, idleCounter -->
 <!-- source: internal/component/l2tp/pppoe/subsystem.go -- onSessionUp -->
 

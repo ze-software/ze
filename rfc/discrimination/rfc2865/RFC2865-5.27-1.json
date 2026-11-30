@@ -1,0 +1,24 @@
+[
+  {
+    "rid": "RFC2865-5.27-1",
+    "polarity": "negative",
+    "unit": "internal/component/l2tp/rfc2865_session_timeout_test.go::TestSessionTimeoutsKeyedOnSubscriberSession",
+    "unit-sha": "b77e125274bb570c",
+    "claim-sha": "0a1a522ecdf9684c",
+    "route": "mutant",
+    "producer": "internal/component/l2tp/subscriber_timeout.go::StartSubscriberTimeouts",
+    "producer-sha": "7da26f27f727a86a",
+    "break": "line 62: \"meta.SessionTimeout \u003e 0\" -\u003e \"meta.SessionTimeout \u003e= 0\""
+  },
+  {
+    "rid": "RFC2865-5.27-1",
+    "polarity": "positive",
+    "unit": "internal/component/l2tp/rfc2865_session_timeout_test.go::TestStartSessionTimeoutsPreservesDeadline",
+    "unit-sha": "a3ed46c220ca9b93",
+    "claim-sha": "5dc9a717dd717aa6",
+    "route": "mutant",
+    "producer": "internal/component/l2tp/session_timeout.go::startSessionTimeouts",
+    "producer-sha": "f7992706b5b4455c",
+    "break": "line 74: \"sess.sessionTimeoutCancel == nil\" -\u003e \"true\""
+  }
+]

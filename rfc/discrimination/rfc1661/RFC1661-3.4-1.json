@@ -1,0 +1,24 @@
+[
+  {
+    "rid": "RFC1661-3.4-1",
+    "polarity": "positive",
+    "unit": "internal/component/l2tp/ppp/renegotiate_test.go::TestRenegotiationDiscardsNonLCPPackets",
+    "unit-sha": "45572f892f41c2f9",
+    "claim-sha": "25ac8fef6973a14d",
+    "route": "mutant",
+    "producer": "internal/component/l2tp/ppp/session_run.go::rejectUnsupportedProtocol",
+    "producer-sha": "0e912d3f18f3ad7a",
+    "break": "line 1458: \"if cur != LCPStateOpened {\" -\u003e \"if false {\""
+  },
+  {
+    "rid": "RFC1661-3.4-1",
+    "polarity": "negative",
+    "unit": "internal/component/l2tp/ppp/renegotiate_test.go::TestRenegotiationReopenedLinkRejectsUnsupportedProtocol",
+    "unit-sha": "b756c940e6c904cc",
+    "claim-sha": "0e071d1ac2ca3d0a",
+    "route": "mutant",
+    "producer": "internal/component/l2tp/ppp/session_run.go::rejectUnsupportedProtocol",
+    "producer-sha": "0e912d3f18f3ad7a",
+    "break": "line 1458: \"if cur != LCPStateOpened {\" -\u003e \"if true {\""
+  }
+]

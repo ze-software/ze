@@ -1,0 +1,15 @@
+{
+  "note": "The earlier finding is cleared: TestRFC1661EchoDoesNotRenegotiate's claim now states only what its body checks. It asserts that LCPDoTransition(Opened, RXR) stays Opened with neither tld nor scr, which matches RFC 1661 Section 4.1 (RXR/Opened = ser/9). The session maps a received Echo-Request to RXR (lcpEvent, session_run.go), so that table edge is the producer. The positives drive both phases at session level with a strict packet reader. TestRenegotiationBeforeEstablishmentRerunsAuth covers the Authentication phase for CHAP-MD5 and PAP: Ze sends a new Configure-Request and a Configure-Ack for Identifier 0x42, emits EventLCPDown, requests the same Authentication-Protocol and runs a fresh round. TestRenegotiationRestartsNCPOnKeptAddress covers the Network-Layer phase: the same LCP restart, an IPv4 release on the kept lifetime, and a new IPCP Configure-Request. New finding (question 4): both positives send only an acceptable Configure-Request (RCR+). Section 3.4 says the receipt of the LCP Configure-Request causes the return, and Section 4.1 gives Opened+RCR- as tld,scr,scn/6, so an unacceptable request also returns the link to Link Establishment. No RFC1661-3.4-2-tagged unit drives RCR-: a mutant that keeps Opened+RCR- in Opened leaves all three units green. TestRFC1661RenegotiateOnConfigureRequestInOpened asserts the exact RCR- edge, but it is tagged only RFC1661-4.3-1. Fix: tag it, or add a session-level Configure-Request that Ze Naks, as an RFC1661-3.4-2 positive with its own discrimination record.",
+  "requirement_sha": "3c579bde59dcd2bd",
+  "tests": {
+    "internal/component/l2tp/ppp/renegotiate_test.go::TestRenegotiationBeforeEstablishmentRerunsAuth": "165e1922c71b6cb5",
+    "internal/component/l2tp/ppp/renegotiate_test.go::TestRenegotiationRestartsNCPOnKeptAddress": "165e1922c71b6cb5",
+    "internal/component/l2tp/ppp/rfc1661_test.go::TestRFC1661EchoDoesNotRenegotiate": "5f5c2fdf35790eb5"
+  },
+  "units": {
+    "internal/component/l2tp/ppp/renegotiate_test.go::TestRenegotiationBeforeEstablishmentRerunsAuth": "2e44484deac4f407",
+    "internal/component/l2tp/ppp/renegotiate_test.go::TestRenegotiationRestartsNCPOnKeptAddress": "7be64bafaba8df3b",
+    "internal/component/l2tp/ppp/rfc1661_test.go::TestRFC1661EchoDoesNotRenegotiate": "1deeb3f5ed2cbf34"
+  },
+  "verdict": "weak"
+}

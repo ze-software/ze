@@ -9,5 +9,27 @@
     "producer": "internal/component/l2tp/plugins/authradius/acct.go::splitGigawords",
     "producer-sha": "a9f69038475b05ba",
     "break": "body of splitGigawords replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+  },
+  {
+    "rid": "RFC2869-x-2",
+    "polarity": "positive",
+    "unit": "internal/component/l2tp/plugins/authradius/rfc2869_pppoe_gigawords_test.go::TestAcctPPPoEGigawordBoundary",
+    "unit-sha": "18047e80e06c5aa5",
+    "claim-sha": "0009ad44a86e2975",
+    "route": "mutant",
+    "producer": "internal/component/l2tp/plugins/authradius/acct.go::buildAcctPacket",
+    "producer-sha": "653162f521446891",
+    "break": "line 944: \"inGiga \u003e 0\" -\u003e \"false \u0026\u0026 inGiga \u003e 0\""
+  },
+  {
+    "rid": "RFC2869-x-2",
+    "polarity": "negative",
+    "unit": "internal/component/l2tp/plugins/authradius/rfc2869_pppoe_gigawords_test.go::TestAcctPPPoEStartCarriesNoGigawords",
+    "unit-sha": "ee340f3e8e98118e",
+    "claim-sha": "c7f59a960ff49398",
+    "route": "mutant",
+    "producer": "internal/component/l2tp/plugins/authradius/acct.go::buildAcctPacket",
+    "producer-sha": "653162f521446891",
+    "break": "line 931: \"statusType == radius.AcctStatusStop ||\" -\u003e \"true ||\""
   }
 ]

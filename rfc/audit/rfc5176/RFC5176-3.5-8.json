@@ -2,8 +2,8 @@
   "note": "Independent re-judgment against RFC 5176 Section 3.5 and HEAD code (coa.go). TestRFC5176RequestNotRoutableCauseNeverSent drives all 15 coaResponsePaths (including unknown sessions) across all four response codes, verifies exact code and Error-Cause per path, and forbids proxy-only Error-Cause 502 everywhere. TestRFC5176RequestNotRoutableCauseNeverSentForAForeignSession proves injected 502 in CoA and Disconnect is never echoed ([401] only) and a foreign-realm Disconnect carrying unsupported NAS-Identifier answers [401], never 502.",
   "requirement_sha": "105130563996c69c",
   "tests": {
-    "internal/component/l2tp/plugins/authradius/rfc5176_section_rows_test.go::TestRFC5176RequestNotRoutableCauseNeverSent": "3559c783a22e653e",
-    "internal/component/l2tp/plugins/authradius/rfc5176_section_rows_test.go::TestRFC5176RequestNotRoutableCauseNeverSentForAForeignSession": "3559c783a22e653e"
+    "internal/component/l2tp/plugins/authradius/rfc5176_section_rows_test.go::TestRFC5176RequestNotRoutableCauseNeverSent": "663fd51bcaf32bf0",
+    "internal/component/l2tp/plugins/authradius/rfc5176_section_rows_test.go::TestRFC5176RequestNotRoutableCauseNeverSentForAForeignSession": "663fd51bcaf32bf0"
   },
   "units": {
     "internal/component/l2tp/plugins/authradius/rfc5176_section_rows_test.go::TestRFC5176RequestNotRoutableCauseNeverSent": "6d63a1675f337700",

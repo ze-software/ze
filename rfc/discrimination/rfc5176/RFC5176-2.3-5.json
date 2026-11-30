@@ -67,6 +67,17 @@
   },
   {
     "rid": "RFC5176-2.3-5",
+    "polarity": "negative",
+    "unit": "internal/component/l2tp/plugins/authradius/rfc5176_pppoe_coa_test.go::TestCoAUnappliedAnswersNAK",
+    "unit-sha": "98e37d998a7bda52",
+    "claim-sha": "33e2d7c50df475e4",
+    "route": "mutant",
+    "producer": "internal/component/l2tp/plugins/authradius/coa.go::applySubscriberCoA",
+    "producer-sha": "c3fe628f98bae319",
+    "break": "line 523: \"err != nil {\" -\u003e \"err == nil {\""
+  },
+  {
+    "rid": "RFC5176-2.3-5",
     "polarity": "positive",
     "unit": "internal/component/l2tp/plugins/authradius/rfc5176_walk_test.go::TestRFC5176UnsupportedAttributeNAKed",
     "unit-sha": "e7afa596aefab240",

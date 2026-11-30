@@ -653,6 +653,10 @@ func TestRFC1661RenegotiateOnConfigureRequestInOpened(t *testing.T) {
 // (ppp_fsm.go) is [ser] only: an Echo keeps the layer up and emits no
 // Send-Configure-Request, so the renegotiation above is specific to a received
 // Configure-Request.
+//
+// RFC requirement: RFC1661-3.4-2 negative -- an Echo-Request received in
+// Opened (RXR) leaves LCPDoTransition in Opened with neither tld nor scr, so
+// an Echo-Request does not return the link to Link Establishment.
 func TestRFC1661EchoDoesNotRenegotiate(t *testing.T) {
 	tr := LCPDoTransition(LCPStateOpened, LCPEventRXR)
 	if tr.NewState != LCPStateOpened {

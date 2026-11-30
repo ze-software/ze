@@ -125,6 +125,10 @@ func requireThreeDaysUp(t *testing.T, what string, uptimeMs uint32) {
 // in milliseconds, not the milliseconds since the exporter was built.
 // PREVENTS: newExporter stamping time.Now() as the epoch, which made every
 // sysUpTime count from the daemon's start or its last reload.
+// RFC requirement: RFC3954-5.1-1 positive -- with the host boot clock reading
+// three days, the NetFlow v9 header an exporter writes carries a sysUpTime of
+// three days in milliseconds (at most 5000 ms more): the time since the device
+// booted, not since the exporter was built.
 func TestFlowExportSysUpTimeCountsFromHostBoot(t *testing.T) {
 	injectBootClock(t, func() (time.Duration, error) { return threeDaysUp, nil })
 	pc, port := udpCollector(t)
@@ -141,6 +145,12 @@ func TestFlowExportSysUpTimeCountsFromHostBoot(t *testing.T) {
 // on the same epoch (RFC 3954 Section 5.1).
 // PREVENTS: a reload restarting sysUpTime from zero, which made a collector see
 // the router reboot and moved every relative flow timestamp backwards.
+// RFC requirement: RFC3954-5.1-1 negative -- an exporter built 200 ms after a
+// first one, as on a reload or a daemon restart, does not restart sysUpTime:
+// its epoch is within 5 ms of the first's, its header sysUpTime exceeds the
+// first's by at least those 200 ms and still counts from the boot clock's three
+// days, and a flow record's FIRST_SWITCHED and LAST_SWITCHED sit within 100 ms
+// of the header's sysUpTime less the flow's age.
 func TestFlowExportReloadPreservesSysUpTime(t *testing.T) {
 	booted := time.Now()
 	injectBootClock(t, func() (time.Duration, error) { return threeDaysUp + time.Since(booted), nil })
@@ -208,6 +218,10 @@ func requireNear(t *testing.T, what string, gotMs uint32, wantMs int64) {
 // rebuilt as on a reload.
 // PREVENTS: the sFlow uptime counting from the exporter's creation, as NetFlow
 // v9 sysUpTime did, so a reload made the agent look rebooted.
+// RFC requirement: SFLOW-V5-5-1 positive -- with the host boot clock reading
+// three days, the counter datagram and the flow datagram the registered sFlow
+// v5 encoders write each carry an uptime of three days in milliseconds (at most
+// 5000 ms more), in a first exporter and in one built after it.
 func TestSFlowUptimeCountsFromHostBoot(t *testing.T) {
 	booted := time.Now()
 	injectBootClock(t, func() (time.Duration, error) { return threeDaysUp + time.Since(booted), nil })
@@ -224,5 +238,37 @@ func TestSFlowUptimeCountsFromHostBoot(t *testing.T) {
 			Header: netip.MustParseAddr("192.0.2.1").AsSlice(),
 		})
 		requireThreeDaysUp(t, build+": sFlow flow datagram uptime", sflowUptime(t, nextDatagram(t, pc)))
+	}
+}
+
+// VALIDATES: AC-10, SFLOW-V5-5-1. An sFlow exporter built after a first one,
+// as on a reload or a daemon restart, continues the first's datagram uptime on
+// the host's boot epoch rather than starting its own count.
+// PREVENTS: a reload restarting the sFlow uptime from zero, so a collector saw
+// the agent reboot each time the configuration changed.
+// RFC requirement: SFLOW-V5-5-1 negative -- an sFlow exporter built 200 ms
+// after a first one, as on a reload or a daemon restart, does not restart the
+// uptime: its counter datagram's uptime exceeds the first's by at least those
+// 200 ms.
+func TestSFlowReloadPreservesUptime(t *testing.T) {
+	booted := time.Now()
+	injectBootClock(t, func() (time.Duration, error) { return threeDaysUp + time.Since(booted), nil })
+
+	firstPC, firstPort := udpCollector(t)
+	first := wiredExporter(t, collectorConfig(firstPort, "sflow"))
+	first.NotifySnapshot(snapshotNow())
+	before := sflowUptime(t, nextDatagram(t, firstPC))
+
+	// The reload comes later than the first export, by more than any rounding.
+	const reloadAfter = 200 * time.Millisecond
+	time.Sleep(reloadAfter)
+
+	secondPC, secondPort := udpCollector(t)
+	second := wiredExporter(t, collectorConfig(secondPort, "sflow"))
+	second.NotifySnapshot(snapshotNow())
+	after := sflowUptime(t, nextDatagram(t, secondPC))
+	if int64(after)-int64(before) < reloadAfter.Milliseconds() {
+		t.Errorf("sFlow uptime went from %d ms to %d ms across the reload, want it to keep counting for at least %d ms",
+			before, after, reloadAfter.Milliseconds())
 	}
 }

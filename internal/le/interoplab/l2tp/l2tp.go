@@ -42,6 +42,10 @@ const (
 	scenarioIPv6CPRejectedByLNS = "l2tp-lns-pppd-ipv6cp-rejected-by-lns"
 	scenarioNoIPRejectsIPCP     = "l2tp-lns-pppd-noip-rejects-ipcp"
 	scenarioIPCPTerminateRedist = "l2tp-lns-pppd-ipcp-terminate-redistribute"
+	// The two LCP renegotiation scenarios differ only in ze.conf's
+	// reauth-interval (lcp_renegotiation.go).
+	scenarioLCPRenegotiation       = "l2tp-renegotiation-xl2tpd"
+	scenarioLCPRenegotiationReauth = "l2tp-renegotiation-reauth-xl2tpd"
 
 	// relayFRRHost is FRR's host in the one topology that runs both the relay
 	// and FRR. Both constructors default to host 4: the relay keeps it,
@@ -258,6 +262,16 @@ func prepareScenario(_ context.Context, root string, source interoplab.ScenarioS
 		frr := frrPeer(root, environment.Suffix, directory)
 		frr.Host = relayFRRHost
 		peers = []interoplab.PeerConfig{ze, relay, frr, lac}
+	case scenarioLCPRenegotiation, scenarioLCPRenegotiationReauth:
+		// The relay injects one LCP Configure-Request on the live session
+		// and forwards every frame, while the RADIUS peer, started first as
+		// in 04-radius-acct-attrs, logs each Access-Request and accounting
+		// record the renegotiation could cause.
+		relay, err := avpRelayPeer(environment.Suffix, network)
+		if err != nil {
+			return interoplab.PreparedScenario{}, err
+		}
+		peers = []interoplab.PeerConfig{radiusPeer(environment.Suffix), ze, relay, lac}
 	case scenarioDNSResolver:
 		// The resolver listens on the pool gateway, an address the kernel
 		// holds only while a PPP session is up; the resolver sets
@@ -440,11 +454,13 @@ func standardImageBuilds(root string, plans []interoplab.ScenarioPlan, frrImage 
 		needFRR = needFRR || name == scenarioBGPRedistribute || name == scenarioIPCPTerminateRedist
 		needed[imageRadius] = needed[imageRadius] || name == scenarioRadiusAttrs ||
 			name == scenarioLNSMRU || name == scenarioLNSOmittedMRU ||
-			name == scenarioLNSNegotiatedMRU || name == scenarioLNSCHAPOnly
+			name == scenarioLNSNegotiatedMRU || name == scenarioLNSCHAPOnly ||
+			name == scenarioLCPRenegotiation || name == scenarioLCPRenegotiationReauth
 		needed[imageAVPRelay] = needed[imageAVPRelay] || name == scenarioUnknownMandatoryAVP ||
 			name == scenarioPPPCodeReject || name == scenarioLCPRestart ||
 			name == scenarioIPv6CPRejectedByLNS || name == scenarioNoIPRejectsIPCP ||
-			name == scenarioIPCPTerminateRedist
+			name == scenarioIPCPTerminateRedist ||
+			name == scenarioLCPRenegotiation || name == scenarioLCPRenegotiationReauth
 		needed[imageKnot] = needed[imageKnot] || name == scenarioDNSResolver
 	}
 	builds := slices.DeleteFunc(interoplab.SuiteImages(imageOwner, interoplab.ImageContext{Root: root}),

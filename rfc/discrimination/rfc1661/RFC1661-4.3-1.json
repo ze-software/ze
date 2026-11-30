@@ -2,6 +2,17 @@
   {
     "rid": "RFC1661-4.3-1",
     "polarity": "positive",
+    "unit": "internal/component/l2tp/ppp/renegotiate_test.go::TestRenegotiationEmitsParamsChangedNotSessionUp",
+    "unit-sha": "ea9ce6b5c7d0d215",
+    "claim-sha": "974ffd79d3645a54",
+    "route": "mutant",
+    "producer": "internal/component/l2tp/ppp/ppp_fsm.go::LCPDoTransition",
+    "producer-sha": "796174bb0f8b3d29",
+    "break": "line 428: \"LCPActTLD, LCPActSCR, LCPActSCA\" -\u003e \"LCPActTLD, LCPActSCA\""
+  },
+  {
+    "rid": "RFC1661-4.3-1",
+    "polarity": "positive",
     "unit": "internal/component/l2tp/ppp/rfc1661_clauses_test.go::TestRFC1661ConfigureRequestInOpenedRenegotiates",
     "unit-sha": "55bba8655d45c5cb",
     "claim-sha": "78396f3877c1e73b",

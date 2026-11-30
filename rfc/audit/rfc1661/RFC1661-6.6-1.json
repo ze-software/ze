@@ -1,6 +1,6 @@
 {
   "code": {
-    "internal/component/l2tp/ppp/session_run.go::writeFrame": "49a7f5619f2dc693",
+    "internal/component/l2tp/ppp/session_run.go::writeFrame": "a486dcdc8ce51932",
     "internal/le/interoplab/l2tp/ppp_code_reject.go::pppInformation": "33d0cb65fe4895e2",
     "internal/le/interoplab/l2tp/ppp_framing.go::acknowledgedPPPMagic": "5028446b56a88821",
     "internal/le/interoplab/l2tp/ppp_framing.go::compressedPPPInformation": "5724b9f7f16d8daa",
@@ -9,7 +9,7 @@
     "internal/le/interoplab/l2tp/ppp_framing.go::requireCompressedPPPEcho": "654bab97992a1757",
     "internal/le/interoplab/l2tp/ppp_framing.go::requirePPPFullSessionFraming": "bab14bdf527bb7b8"
   },
-  "note": "Rejudged at HEAD after checkPPPCodeReject replaced fail(7, parseErr) with pppCodeRejectFailure(name, 7, parseErr) and session_run.go::writeFrame gained a transmit MRU length guard before writing to s.chanFile. Re-read RFC 1661 Section 6.6: 'By default, all implementations MUST transmit frames with Address and Control fields appropriate to the link framing.' The transmit MRU guard in writeFrame does not alter Address/Control framing, and assertion 7 still verifies strict ff 03 framing across the full live L2TP session capture. However, the proof covers only the kernel L2TP path (not PPPoE's frameless RFC 2516 encapsulation), has only a positive tag without single-polarity, and relay-side breaks do not verify the kernel/PPP writer boundary under the {lower-layer} attribution. Weak stands.",
+  "note": "Rejudged after e4ecb98678 added only a refuse-by-default comment to writeFrame: its behavior and the tagged units are unchanged, so the weak verdict and its reasons stand. Earlier judgement: Rejudged at HEAD after checkPPPCodeReject replaced fail(7, parseErr) with pppCodeRejectFailure(name, 7, parseErr) and session_run.go::writeFrame gained a transmit MRU length guard before writing to s.chanFile. Re-read RFC 1661 Section 6.6: 'By default, all implementations MUST transmit frames with Address and Control fields appropriate to the link framing.' The transmit MRU guard in writeFrame does not alter Address/Control framing, and assertion 7 still verifies strict ff 03 framing across the full live L2TP session capture. However, the proof covers only the kernel L2TP path (not PPPoE's frameless RFC 2516 encapsulation), has only a positive tag without single-polarity, and relay-side breaks do not verify the kernel/PPP writer boundary under the {lower-layer} attribution. Weak stands.",
   "requirement_sha": "6305e61e8a9783b5",
   "tests": {
     "internal/le/interoplab/l2tp/ppp_code_reject.go::checkPPPCodeReject": "efd8340a13661503"
