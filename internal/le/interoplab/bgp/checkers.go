@@ -922,16 +922,6 @@ var scenarioOperations = map[string][]operation{
 		{kind: opFRRSession, argument: zeLabAddress},
 		{kind: opBIRDSession, argument: "ze_rr"},
 	},
-	"bgp-route-refresh-frr": {
-		{kind: opFRRSession, argument: zeLabAddress},
-		{kind: opFRRRoute, argument: injectPrefixFirst},
-		{kind: opFRRRoute, argument: injectPrefixSecond},
-		{kind: opFRRRoute, argument: injectPrefixThird},
-		{kind: opFRRRoute, argument: injectPrefixFirst},
-		{kind: opFRRRoute, argument: injectPrefixSecond},
-		{kind: opFRRRoute, argument: injectPrefixThird},
-		{kind: opFRRSession, argument: zeLabAddress},
-	},
 	"bgp-route-withdrawal-frr": {
 		{kind: opFRRSession, argument: zeLabAddress},
 		{kind: opFRRRoute, argument: injectPrefixFirst},

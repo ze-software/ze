@@ -110,6 +110,12 @@ func runAnnouncements(ctx context.Context, plugin *sdk.Plugin, scenario string, 
 	if err := sleepContext(ctx, plan.startup); err != nil {
 		return err
 	}
+	if scenario == routeRefreshScenario {
+		if err := runRefreshOrigins(ctx, plugin, plan.updates); err != nil {
+			return err
+		}
+		return sleepContext(ctx, plan.life)
+	}
 	if scenario == scenarioWireEditAPIOriginBIRD {
 		if err := runWireEditAnnouncements(ctx, plugin); err != nil {
 			return err
@@ -151,7 +157,7 @@ func announcementPlan(scenario string) (processPlan, error) {
 		plan.updates = append(plan.updates, announcement{selector: "*", command: command, delay: delay})
 	}
 	switch scenario {
-	case "bgp-routes-to-frr", "bgp-route-refresh-frr":
+	case "bgp-routes-to-frr", routeRefreshScenario:
 		add(v4 + injectPrefixFirst)
 		addAfter(100*time.Millisecond, v4+injectPrefixSecond)
 		addAfter(100*time.Millisecond, v4+injectPrefixThird)

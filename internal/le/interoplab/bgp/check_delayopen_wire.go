@@ -25,6 +25,7 @@ const (
 // segmented OPEN completes only after all bytes arrived, not on a retransmit.
 type delayOpenMessage struct {
 	Type            byte
+	Body            []byte `json:"-"` // immutable view into the reassembled direction, by message ordinal
 	First, Complete time.Time
 }
 
@@ -313,7 +314,7 @@ func delayOpenHistory(raw []byte, ze netip.Addr) ([]*delayOpenConnection, error)
 			if err != nil {
 				return nil, err
 			}
-			message := delayOpenMessage{Type: buffer[18], First: first, Complete: complete}
+			message := delayOpenMessage{Type: buffer[18], Body: stream.Bytes[offset+bgpHeaderLength : offset+length], First: first, Complete: complete}
 			if reverse {
 				connection.FRR = append(connection.FRR, message)
 			} else {

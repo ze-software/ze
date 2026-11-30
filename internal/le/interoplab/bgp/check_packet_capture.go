@@ -117,7 +117,7 @@ func packetCaptureComplete(log string, limit int) (int, error) {
 		}
 	}
 	if captured <= 0 || captured >= limit || dropped != 0 {
-		return captured, fmt.Errorf("incomplete DelayOpen capture: captured=%d dropped=%d; capture log: %s", captured, dropped, log)
+		return captured, fmt.Errorf("incomplete native packet capture: captured=%d dropped=%d; capture log: %s", captured, dropped, log)
 	}
 	return captured, nil
 }

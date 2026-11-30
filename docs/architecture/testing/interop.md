@@ -5408,7 +5408,7 @@ is not packet-forwarding evidence.
 | 09 | bgp-route-withdrawal-frr | Ze, FRR | Route withdrawal propagation |
 | 10 | bgp-ipv6-ebgp-frr | Ze, FRR | IPv6 eBGP session and route exchange |
 | 11 | bgp-addpath-frr | Ze, FRR | ADD-PATH capability (RFC 7911) |
-| 12 | bgp-route-refresh-frr | Ze, FRR | Route Refresh (RFC 2918) |
+| 12 | bgp-route-refresh-frr | Ze, FRR | Ordinary local origin reissue and negotiated IPv4 unicast refresh (RFC 2918 and RFC 7313). FRR holds three prefixes before the authenticated producer repeats the first. The ordinary deciding RIB must settle that target at a newer origin generation for the same peer. FRR then issues an inbound soft clear. The capture on Ze’s eth0 must show one established TCP session, both OPENs advertising refresh and enhanced refresh, the initial IPv4 End-of-RIB, exactly one target before the FRR request, and exactly one replay between Ze’s BoRR and EoRR. Any target withdrawal fails. The checker joins tcpdump, checks packet and drop counts, and reads all three routes and session state from FRR again. |
 | 13 | bgp-graceful-restart-frr | Ze, FRR | Graceful Restart negotiation (RFC 4724) |
 | 14 | bgp-route-server-frr | Ze, FRR, BIRD | Route server: forwards without inserting own ASN |
 | 15 | bgp-community-frr | Ze, FRR | Standard community propagation |
