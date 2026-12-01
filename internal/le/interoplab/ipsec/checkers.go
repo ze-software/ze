@@ -1790,58 +1790,54 @@ const nattMarker = "ZE-NATT-FLOW"
 // Both ports are closed on purpose. A closed port is answered by the stack itself, so no
 // listener has to survive between probes for the counters to mean what they say.
 type innerChecksumProbe struct {
-	protocol string
-	port     int
-	accepted string
-	refused  string
+	protocol     string
+	port         int
+	accepted     string
+	refused      string
+	wrongVerdict error
 }
+
+var (
+	errUDPChecksumVerdict = errors.New("opposite UDP checksum verdict")
+	errTCPChecksumVerdict = errors.New("opposite TCP checksum verdict")
+)
 
 var innerChecksumProbes = [...]innerChecksumProbe{
-	{protocol: protocolUDP, port: 5555, accepted: "Udp.NoPorts", refused: "Udp.InCsumErrors"},
-	{protocol: "tcp", port: 5556, accepted: "Tcp.OutRsts", refused: "Tcp.InCsumErrors"},
+	{protocol: protocolUDP, port: 5555, accepted: "Udp.NoPorts", refused: "Udp.InCsumErrors", wrongVerdict: errUDPChecksumVerdict},
+	{protocol: "tcp", port: 5556, accepted: "Tcp.OutRsts", refused: "Tcp.InCsumErrors", wrongVerdict: errTCPChecksumVerdict},
 }
 
-// checkNATTTransportInnerChecksum proves the UDP-encapsulated TRANSPORT-mode receive path
-// that RFC 3948 Section 3.1.2 governs.
+// checkNATTTransportInnerChecksum measures inner TCP and UDP delivery after
+// transport-mode ESP-in-UDP decapsulation. RFC 3948 Section 3.1.2
+// (rfc/full/rfc3948.txt) describes checksum handling when NAT changes addresses.
+// Its third alternative sets the UDP checksum field to zero and permits a
+// stack flag to suppress TCP checksum computation for integrity-protected
+// transport traffic. The scenario measures neither the UDP field after
+// decapsulation nor an internal TCP flag.
 //
-// RFC 3948 Section 3.1.2 (rfc/full/rfc3948.txt): "When a transport mode has been used to
-// transmit packets, contained TCP or UDP headers will have incorrect checksums due to the
-// change of parts of the IP header during transit. ... Depending on local policy, one of
-// the following MUST be done". Its third alternative reads: "If the protocol header after
-// the ESP header is a UDP header, set the checksum field to zero in the UDP header. If
-// the protocol after the ESP header is a TCP header, and if there is an option to flag to
-// the stack that the TCP checksum does not need to be computed, then that flag MAY be
-// used. This SHOULD only be done for transport mode, and if the packet is integrity
-// protected."
+// Ze selects the Child SA mode and encapsulation in createFirstChildSA
+// (internal/component/ike/engine/child.go). xfrmStateFromParams builds the
+// state Ze installs in Linux XFRM (internal/component/ike/dataplane/xfrm_linux.go).
+// The checker reads back the inbound mode and ESP-in-UDP template, then
+// verifies that TCP and UDP flows carry their application payloads intact.
 //
-// Ze installs the Child SA and delegates ESP-in-UDP decapsulation to Linux XFRM
-// (xfrmStateFromParams, internal/component/ike/dataplane/xfrm_linux.go). Three things are
-// therefore asserted, and the last is what makes the first two evidence:
+// The lab keeps the IP addresses unchanged. strongSwan forces encapsulation
+// with encap = yes, and rawprobe supplies correct and deliberately incorrect
+// inner checksums. For each protocol, both probes advance the transport
+// delivery counter and leave the checksum-error counter unchanged. The paired
+// tunnel scenario sends the same probes and expects the incorrect checksums
+// to advance the error counters.
 //
-//  1. Ze's own state carries transport mode AND the ESP-in-UDP template. Those two
-//     together are the whole of what puts the kernel on Section 3.1.2's path, and
-//     createFirstChildSA (internal/component/ike/engine/child.go) decides both.
-//  2. A TCP flow and a UDP flow cross the SA with their payload intact.
-//  3. A datagram carrying a DELIBERATELY WRONG inner checksum is still delivered to Ze's
-//     stack. A wrong inner checksum is what a NAT leaves behind on a transport-mode flow,
-//     so its acceptance here is the observable form of the third alternative.
-//     natt-tunnel-inner-checksum is the control: the same sender, tool and flag against a
-//     Child SA that differs in its MODE alone is REFUSED there.
-//
-// The lab has no address-translating middlebox, so strongSwan's encap = yes supplies the
-// NAT-T machinery (a faked NAT_DETECTION_SOURCE_IP hash) and rawprobe -b supplies the
-// wrong checksum the translation would have caused.
-//
-// natt-tunnel-inner-checksum is the opposite half of the same measurement, and the two
-// scenarios must not be changed apart.
-//
-// RFC requirement: RFC3948-3.1.2-1 positive -- a datagram whose inner checksum a NAT would
-// have invalidated is delivered by Ze's stack after transport-mode ESP-in-UDP
-// decapsulation, which is the third alternative of Section 3.1.2 in observable form.
-// RFC requirement: RFC3948-3.1.2-2 negative -- the "Tunnel mode TCP checksums MUST be
-// verified" sentence is scoped to tunnel mode, and this run measures that a TRANSPORT-mode
-// SA does not verify. natt-tunnel-inner-checksum carries the positive.
+// RFC requirement: RFC3948-3.1.2-1 positive -- a UDP datagram sent with an incorrect
+// inner checksum reaches the UDP layer after transport-mode ESP-in-UDP decapsulation.
+// RFC requirement: RFC3948-3.1.2-2 negative -- outside the RFC's tunnel-mode condition,
+// a TCP segment sent with an incorrect inner checksum reaches the transport layer.
+// natt-tunnel-inner-checksum checks the required tunnel-mode verification.
 func checkNATTTransportInnerChecksum(ctx context.Context, lab *scenarioLab) error {
+	const name = "natt-transport-inner-checksum"
+	fail := func(assertion int, cause error) error {
+		return fmt.Errorf("scenario %s assertion %d: %w", name, assertion, cause)
+	}
 	state, err := establishNATT(ctx, lab, "mode transport")
 	if err != nil {
 		return err
@@ -1856,28 +1852,35 @@ func checkNATTTransportInnerChecksum(ctx context.Context, lab *scenarioLab) erro
 	if err := lab.deliverMarker(ctx, "udp", 5002); err != nil {
 		return err
 	}
-	return lab.checkInnerChecksums(ctx, true)
+	err = lab.checkInnerChecksums(ctx, true)
+	switch {
+	case errors.Is(err, errUDPChecksumVerdict):
+		return fail(1, err)
+	case errors.Is(err, errTCPChecksumVerdict):
+		return fail(2, err)
+	default:
+		return err
+	}
 }
 
-// checkNATTTunnelInnerChecksum proves the other half of RFC 3948 Section 3.1.2.
+// checkNATTTunnelInnerChecksum measures the tunnel-mode control for
+// checkNATTTransportInnerChecksum. RFC 3948 Section 3.1.2 requires that
+// "Tunnel mode TCP checksums MUST be verified." Ze selects the mode in
+// createFirstChildSA (internal/component/ike/engine/child.go) and maps it
+// to XFRM_MODE_TUNNEL in kernelXFRMMode (internal/component/ike/dataplane/
+// dataplane.go). The checker reads the mode back from the inbound state.
 //
-// RFC 3948 Section 3.1.2, inside the third alternative: "Tunnel mode TCP checksums MUST be
-// verified." The skip the transport-mode scenario observes is therefore bounded, and this
-// scenario is where the bound is measured: the same crafted datagram, over a Child SA that
-// differs from the other scenario in its MODE alone, has to be REFUSED.
-//
-// Ze decides that mode in createFirstChildSA (internal/component/ike/engine/child.go) and
-// maps it to XFRM_MODE_TUNNEL in kernelXFRMMode (internal/component/ike/dataplane/
-// dataplane.go). Installing tunnel mode as transport would make Linux skip the check this
-// requirement demands, and this scenario is what would see it.
-//
-// RFC requirement: RFC3948-3.1.2-2 positive -- a TCP segment and a UDP datagram whose inner
-// checksum is wrong are REFUSED after tunnel-mode ESP-in-UDP decapsulation, so the checksum
-// was verified.
-// RFC requirement: RFC3948-3.1.2-1 negative -- the transport-mode skip of Section 3.1.2 is
-// not applied here: over a tunnel-mode SA that differs in its mode alone, the same crafted
-// datagram is dropped.
+// RFC requirement: RFC3948-3.1.2-2 positive -- the correct TCP probe reaches the
+// transport layer. The incorrect TCP checksum advances Tcp.InCsumErrors while
+// Tcp.OutRsts stays unchanged after tunnel-mode ESP-in-UDP decapsulation.
+// RFC requirement: RFC3948-3.1.2-1 negative -- in tunnel mode the correct UDP probe
+// reaches the UDP layer. The incorrect UDP checksum advances Udp.InCsumErrors
+// while Udp.NoPorts stays unchanged. The transport-mode control accepts both.
 func checkNATTTunnelInnerChecksum(ctx context.Context, lab *scenarioLab) error {
+	const name = "natt-tunnel-inner-checksum"
+	fail := func(assertion int, cause error) error {
+		return fmt.Errorf("scenario %s assertion %d: %w", name, assertion, cause)
+	}
 	state, err := establishNATT(ctx, lab, "mode tunnel")
 	if err != nil {
 		return err
@@ -1892,7 +1895,15 @@ func checkNATTTunnelInnerChecksum(ctx context.Context, lab *scenarioLab) error {
 	if err := lab.deliverMarker(ctx, "udp", 5002); err != nil {
 		return err
 	}
-	return lab.checkInnerChecksums(ctx, false)
+	err = lab.checkInnerChecksums(ctx, false)
+	switch {
+	case errors.Is(err, errUDPChecksumVerdict):
+		return fail(1, err)
+	case errors.Is(err, errTCPChecksumVerdict):
+		return fail(2, err)
+	default:
+		return err
+	}
 }
 
 // establishNATT brings both peers up and returns Ze's XFRM state once it carries the
@@ -1923,9 +1934,8 @@ func establishNATT(ctx context.Context, lab *scenarioLab, mode string) (string, 
 // checkInnerChecksums sends each crafted probe over the Child SA twice, once with a correct
 // inner checksum and once with a corrupt one, and reads Ze's stack counters for the verdict.
 //
-// decapsulatorSkips states what RFC 3948 Section 3.1.2 asks of the mode under test: true
-// for transport mode, where the corrupt datagram is accepted, and false for tunnel mode,
-// where it MUST be refused.
+// decapsulatorSkips selects the expected counter for the corrupt probe. The
+// transport fixture expects delivery and the tunnel fixture expects a checksum error.
 //
 // THE CONTROL IS THE OTHER SCENARIO, and it has to be, because "the corrupt datagram was
 // accepted" would also be the reading if rawprobe had never corrupted anything. The tunnel
@@ -1986,6 +1996,14 @@ func (l *scenarioLab) assertProbeVerdict(ctx context.Context, probe innerChecksu
 		return ok && moved > 0
 	})
 	if err != nil {
+		// Only the opposite measured verdict on the corrupt probe is citable.
+		// A failed control, a missing counter or a quiet stack has no assertion number.
+		if badChecksum && ctx.Err() == nil {
+			after, parseErr := parseSNMPCounters(text)
+			if parseErr == nil && observedOppositeChecksum(before, after, expected, forbidden) {
+				return fmt.Errorf("%w: %s advanced while %s stayed unchanged: %w", probe.wrongVerdict, forbidden, expected, err)
+			}
+		}
 		return err
 	}
 
@@ -2003,6 +2021,15 @@ func (l *scenarioLab) assertProbeVerdict(ctx context.Context, probe innerChecksu
 			observed, probe.protocol, checksum, forbidden, moved)
 	}
 	return nil
+}
+
+// observedOppositeChecksum requires both counters in both snapshots. A counter reset is
+// inconclusive, even though counterDelta treats it as zero movement.
+func observedOppositeChecksum(before, after map[string]uint64, expected, forbidden string) bool {
+	previous, hadExpected := before[expected]
+	current, hasExpected := after[expected]
+	other, hasOther := counterDelta(before, after, forbidden)
+	return hadExpected && hasExpected && current == previous && hasOther && other > 0
 }
 
 // The three real-NAT scenarios of RFC 7296 Section 2.23.1, and the addresses they turn on.

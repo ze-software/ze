@@ -1,13 +1,13 @@
 {
-  "note": "Independently re-judged against committed a617f53893dab242be088ea985b9baae7e66c430. RFC 3948 Section 3.1.2 states: \"When a transport mode has been used to transmit packets, contained TCP or UDP headers will have incorrect checksums due to the change of parts of the IP header during transit.\" The section requires one local-policy checksum-handling alternative. checkNATTTransportInnerChecksum requires inbound transport-mode ESP-in-UDP state, successful TCP and UDP delivery, and acceptance of correct and deliberately corrupt inner-checksum probes without checksum-error increments. checkNATTTunnelInnerChecksum requires correct probes to succeed and corrupt probes to increment checksum-error counters without acceptance. craftedProbe uses rawprobe -b through a raw IP socket, not nping. createFirstChildSA/installChildSA and xfrmStateFromParams select and install the mode and encapsulation consumed by Linux XFRM. This covers the selected transport receive outcome and tunnel boundary, not NAT-OA or a real address-translating middlebox. Both scenario names dispatch to the examined checkers. Verdict retained from source review; no new execution result is claimed by this rejudgment.",
+  "note": "On the Ze 7.3.0-ze guest, the named transport scenario retained both original IP addresses, forced UDP encapsulation, and accepted correct and corrupt inner TCP and UDP probes after confirming inbound transport ESP-in-UDP state. The tunnel control accepted the correct probes and counted checksum errors for the corrupt ones. RFC 3948 section 3.1.2 requires a UDP checksum fixup or a zero checksum field. A receiver that leaves the corrupt, nonzero UDP field intact and suppresses validation produces the same observed delivery and counters. The tests do not inspect the inner UDP field after decapsulation. They establish the two receive outcomes, but cannot distinguish that case from a permitted UDP policy. No same-mode producer-break record exists.",
   "requirement_sha": "637ce5ff3c56e746",
   "tests": {
-    "internal/le/interoplab/ipsec/checkers.go::checkNATTTransportInnerChecksum": "e134eadc4de56cef",
-    "internal/le/interoplab/ipsec/checkers.go::checkNATTTunnelInnerChecksum": "e134eadc4de56cef"
+    "internal/le/interoplab/ipsec/checkers.go::checkNATTTransportInnerChecksum": "ad3e5527b009e828",
+    "internal/le/interoplab/ipsec/checkers.go::checkNATTTunnelInnerChecksum": "ad3e5527b009e828"
   },
   "units": {
-    "internal/le/interoplab/ipsec/checkers.go::checkNATTTransportInnerChecksum": "11cb4e2cc70a27d0",
-    "internal/le/interoplab/ipsec/checkers.go::checkNATTTunnelInnerChecksum": "435f66354f3492b5"
+    "internal/le/interoplab/ipsec/checkers.go::checkNATTTransportInnerChecksum": "ff01d1d468300d3e",
+    "internal/le/interoplab/ipsec/checkers.go::checkNATTTunnelInnerChecksum": "ec8bf752a5e7b496"
   },
-  "verdict": "enforced"
+  "verdict": "weak"
 }
