@@ -3,6 +3,7 @@ package reactor
 
 import (
 	"context"
+	"net"
 	"strconv"
 	"testing"
 	"time"
@@ -12,10 +13,12 @@ import (
 
 	"github.com/ze-software/ze/internal/component/bgp/message"
 	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/core/bgp/capability"
 	"github.com/ze-software/ze/internal/core/clock"
 	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/family"
+	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
 // VALIDATES: a peer that holds no read buffer shows its actual byte budget
@@ -173,8 +176,65 @@ func TestBGPRuntimeRecoveryOwnerMissing(t *testing.T) {
 	row, ok := findingNaming(bgpRuntimeFindings(&snapshot), "doctor-bgp-recovery-owner-missing", source.addrString)
 	require.True(t, ok)
 	assert.Contains(t, row.Message, "request bgp rib recovery")
-	assert.Contains(t, row.Fix, "set bus endpoint")
-	assert.Contains(t, row.Fix, "bgp-rib")
+	assert.Equal(t, "set bus endpoint rib internal bgp-rib", row.Fix)
+}
+
+// VALIDATES: the editor remedy follows the compiled command declaration. If
+// no single provider can be added, doctor directs the operator to inspect plugins.
+func TestBGPRuntimeRecoveryOwnerMissingReadsCompiledDeclarations(t *testing.T) {
+	const provider = "test-route-recovery"
+	const inspect = "ze show plugin list"
+	for _, tt := range []struct {
+		name      string
+		providers []string
+		endpoints []PluginConfig
+		fix       string
+	}{
+		{name: "no provider", fix: inspect},
+		{name: "one provider", providers: []string{provider}, fix: "set bus endpoint rib internal " + provider},
+		{name: "two providers", providers: []string{provider, "test-other-recovery"}, fix: inspect},
+		{
+			name:      "provider already configured under another name",
+			providers: []string{provider},
+			endpoints: []PluginConfig{{Name: "routes", CompiledPlugin: provider}},
+			fix:       inspect,
+		},
+		{
+			name:      "preferred endpoint occupied by an unrelated process",
+			providers: []string{provider},
+			endpoints: []PluginConfig{{Name: "rib", Run: "other-program"}},
+			fix:       "set bus endpoint rib-2 internal " + provider,
+		},
+		{
+			name:      "foreign endpoint named for the provider",
+			providers: []string{provider},
+			endpoints: []PluginConfig{{Name: provider, Run: "other-program"}},
+			fix:       "set bus endpoint rib internal " + provider,
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			previous := registry.Snapshot()
+			registry.Reset()
+			t.Cleanup(func() { registry.Restore(previous) })
+			for _, name := range tt.providers {
+				require.NoError(t, registry.Register(registry.Registration{
+					Name:        name,
+					Description: "Test provider of the source recovery command",
+					RunEngine:   func(net.Conn) int { return 0 },
+					CLIHandler:  func([]string) int { return 0 },
+					Commands:    []rpc.CommandDecl{{Name: recoveryCommandName, Hidden: true}},
+				}))
+			}
+			r := &Reactor{config: &Config{Plugins: tt.endpoints}}
+			source := NewPeer(NewPeerSettings(mustParseAddr("192.0.2.33"), 65000, 65001, 0x01010101))
+			r.mu.RLock()
+			row, ok := r.recoveryOwnerFinding(source)
+			r.mu.RUnlock()
+			require.True(t, ok)
+			assert.Contains(t, row.Message, "No endpoint owns "+recoveryCommandName+".")
+			assert.Equal(t, tt.fix, row.Fix)
+		})
+	}
 }
 
 // VALIDATES: losing an API-ready signal names the stalled endpoint. The

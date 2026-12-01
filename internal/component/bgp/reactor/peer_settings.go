@@ -733,6 +733,17 @@ func NewPeerSettings(address netip.Addr, localAS, peerAS, routerID uint32) *Peer
 	}
 }
 
+// configuredFamilyName keeps the accepted config key usable while a plugin's
+// family registration is absent.
+func (n *PeerSettings) configuredFamilyName(fam capability.Family) string {
+	for name, configured := range n.PrefixFamilies {
+		if configured == fam {
+			return name
+		}
+	}
+	return fam.String()
+}
+
 // prefixTeardownFor reports whether exceeding the prefix maximum of fam must
 // tear the session down. fam is an "afi/safi" string.
 //

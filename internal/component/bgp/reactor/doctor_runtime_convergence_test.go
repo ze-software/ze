@@ -193,6 +193,36 @@ func TestBGPRuntimeFamilyNotNegotiated(t *testing.T) {
 	assert.False(t, ok)
 }
 
+// PREVENTS: the loss of a family registration from replacing the configured
+// family key with a numeric name that the configuration editor cannot delete.
+func TestBGPRuntimeFamilyNotNegotiatedKeepsConfiguredKey(t *testing.T) {
+	const name = "ipv6/test-family"
+	reg := family.FamilyRegistration{AFI: family.AFIIPv6, SAFI: 241, AFIName: "ipv6", SAFIName: "test-family"}
+	added, err := family.RegisterFamilyBatch([]family.FamilyRegistration{reg})
+	require.NoError(t, err)
+	t.Cleanup(func() { family.UnregisterFamilyBatch(added) })
+	p, _ := newInitialSyncPeer(t, true, family.IPv4Unicast)
+	require.NoError(t, parseFamiliesFromTree(map[string]any{"family": map[string]any{
+		"ignore-mismatch": "true",
+		name:              map[string]any{"prefix": map[string]any{"maximum": "100"}},
+	}}, p.settings))
+	require.True(t, p.settings.IgnoreFamilyMismatch)
+	fam, accepted := p.settings.PrefixFamilies[name]
+	require.True(t, accepted)
+
+	family.UnregisterFamilyBatch(added)
+	_, registered := family.LookupFamily(name)
+	require.False(t, registered)
+	require.NotEqual(t, name, fam.String())
+
+	rows := bgpRuntimeFindings(&doctorSnapshot{peers: []peerDoctorSnapshot{p.doctorSnapshot()}})
+	row, ok := findingNaming(rows, "doctor-bgp-family-not-negotiated", p.addrString)
+	require.True(t, ok)
+	assert.Equal(t, diagnostic.SeverityWarning, row.Severity)
+	assert.Contains(t, row.Message, "configured family "+name+".")
+	assert.Equal(t, "delete "+peerListenOwner(p.settings)+" session family "+name, row.Fix)
+}
+
 // VALIDATES: failure to publish GTSM state points the operator to the
 // existing GTSM check, which owns kernel route and firewall inspection.
 func TestBGPRuntimeGTSMPublishFailure(t *testing.T) {

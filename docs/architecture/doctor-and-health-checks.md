@@ -2283,14 +2283,14 @@ needs no reactor.
 | `doctor-bgp-address-watch-stopped`, `doctor-bgp-neighbor-watch-stopped` | warning | The kernel stopped delivering address or neighbor changes, or the last attempt to refresh neighbor state failed | The backend-specific remedy from the failed subscription or table read |
 | `doctor-bgp-bfd-unavailable` | error for strict peers, warning otherwise | The BFD service was absent, the engine refused the named peer's session, or it stopped | `ze show bfd sessions` |
 | `doctor-bgp-plugins-not-ready` | error | A selected startup plugin missed its readiness deadline or a barrier plugin missed a peer-up delivery. The peer list includes successful End-of-RIB writes while the corresponding process was missing | `ze show plugin list` |
-| `doctor-bgp-family-not-negotiated` | warning | An established peer did not negotiate an explicitly configured family, including one allowed by mismatch policy | Enable the family remotely or delete its local configuration and commit |
+| `doctor-bgp-family-not-negotiated` | warning | An established peer did not negotiate an explicitly configured family, including one allowed by mismatch policy | Enable the family remotely or delete it locally and commit. The delete command keeps the configured family key during a plugin restart |
 | `doctor-bgp-read-paused` | warning | A session waits for a read buffer at the stated shared byte budget | Increase `environment reactor forward-pool-max-bytes` |
 | `doctor-bgp-session-teardown-not-queued` | error | The queue was full when Ze tried to close the current session for an administrative hold or to restart it for newly attached processes. The session still needs to close | Retry after the queue drains with `request peer <selector> disable` for a hold or `request peer <selector> teardown 6` for a binding restart |
 | `doctor-bgp-cache-pressure` | warning | The recent UPDATE cache exceeds its soft limit, a recipient still owes an acknowledgement after the safety interval, or the safety valve evicted a recent entry. An API retain alone carries no plugin name | `ze show cache` |
 | `doctor-bgp-paths-limit-unenforced` | warning | The named family negotiated an ADD-PATH ceiling in a direction where no loaded splitter counts paths | Load its decoder or use the printed `delete bgp peer <name> session family <family>` command and commit. The command keeps the configured family key during a plugin restart |
 | `doctor-bgp-context-exhausted` | error | A constructed send or receive encoding context has no registry ID. The affected forwarding path skips ASN width and ADD-PATH conversion | Restart Ze using the service or process command printed by doctor |
 | `doctor-bgp-capture-stopped` | warning | The selected session stopped recording after it opened its capture file. The row names the file and size or I/O failure | Inspect the capture settings, disk and named file, then start a fresh capture |
-| `doctor-bgp-recovery-owner-missing` | error | A source withdrawal needed route election. The RIB recovery command has no owner or its owner cannot receive this source's UPDATEs | Configure the recovery provider or repair the reported source or endpoint grant and commit |
+| `doctor-bgp-recovery-owner-missing` | error | A source withdrawal needed route election. The recovery command has no owner or its owner cannot receive this source's UPDATEs | Apply the printed editor command to add the only compiled provider or repair the owner's grant. Commit the correction. If doctor cannot select a provider to add, run `ze show plugin list` |
 | `doctor-bgp-filter-failing` | error | A member failed to evaluate or its changes could not be applied. The peer names the last member, direction, outcome, count and time | Run the displayed `show policy test` command with the UPDATE to reproduce the policy decision |
 | `doctor-bgp-filter-not-compiled` | error | An active attachment has no compiled filter, or a dynamic group's template resolved to an undefined member. A corrected policy clears the row | Remove the named attachment or define its missing policy |
 | `doctor-bgp-send-refused` | warning | The bus denied a process permission to send an UPDATE to this peer | Apply the indicated sender or receiver grant and commit |
@@ -2348,9 +2348,11 @@ uses `doctor-bgp-capture-directory`.
 <!-- source: internal/component/bgp/reactor/doctor_live.go -- Reactor.liveReactorFindings, Peer.livePeerFindings -->
 <!-- source: internal/component/bgp/reactor/doctor_plugin_readiness.go -- Reactor.pluginReadinessFindings, Peer.noteMarkerReadiness -->
 <!-- source: internal/component/bgp/reactor/doctor_cache_pressure.go -- RecentUpdateCache.pressureFinding -->
-<!-- source: internal/component/bgp/reactor/doctor_recovery_owner.go -- Reactor.recoveryOwnerFinding, recoveryGrantFix -->
+<!-- source: internal/component/bgp/reactor/doctor_recovery_owner.go -- Reactor.recoveryOwnerFinding, Reactor.recoveryProviderFix, recoveryGrantFix -->
 <!-- test: internal/component/bgp/reactor/doctor_runtime_convergence_test.go TestBGPRuntimeListenerDown -->
+<!-- test: internal/component/bgp/reactor/doctor_runtime_convergence_test.go TestBGPRuntimeFamilyNotNegotiatedKeepsConfiguredKey -->
 <!-- test: internal/component/bgp/reactor/doctor_runtime_resources_test.go TestBGPRuntimePluginsNotReady -->
+<!-- test: internal/component/bgp/reactor/doctor_runtime_resources_test.go TestBGPRuntimeRecoveryOwnerMissingReadsCompiledDeclarations -->
 <!-- test: internal/component/bgp/reactor/doctor_cache_pressure_test.go TestDoctorCacheNamesOnlyOwedRecipients -->
 
 The server package spells `doctor-bgp-open-validation-unavailable`, because

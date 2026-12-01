@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/plugin/registry"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	bgpevents "github.com/ze-software/ze/internal/core/bgp/events"
 	"github.com/ze-software/ze/internal/core/diagnostic"
@@ -38,13 +39,34 @@ func (r *Reactor) recoveryOwnerFinding(source *Peer) (diagnostic.Diagnostic, boo
 }
 
 func (r *Reactor) recoveryProviderFix() string {
-	const implementation = "bgp-rib"
+	const inspect = "ze show plugin list"
+	var implementation string
+	// The live command is absent. Its compiled declaration can identify an
+	// installable provider without starting it or choosing between providers.
+	for _, reg := range registry.All() {
+		if reg.HideFromSelection {
+			continue
+		}
+		for _, command := range reg.Commands {
+			if command.Name != recoveryCommandName {
+				continue
+			}
+			if implementation != "" {
+				return inspect
+			}
+			implementation = reg.Name
+			break
+		}
+	}
+	if implementation == "" {
+		return inspect
+	}
 	busy := make(map[string]bool)
 	if r.config != nil {
 		for _, cfg := range r.config.Plugins {
 			busy[cfg.Name] = true
 			if cfg.CompiledIdentity() == implementation {
-				return "ze show plugin list"
+				return inspect
 			}
 		}
 	}
@@ -53,7 +75,7 @@ func (r *Reactor) recoveryProviderFix() string {
 			for _, proc := range pm.AllProcesses() {
 				busy[proc.Name()] = true
 				if proc.RegistrationName() == implementation {
-					return "ze show plugin list"
+					return inspect
 				}
 			}
 		}

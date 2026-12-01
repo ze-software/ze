@@ -208,9 +208,10 @@ func (p *Peer) livePeerFindings(settings *PeerSettings, state PeerState) []diagn
 		}
 		fam := family.Family{AFI: mp.AFI, SAFI: mp.SAFI}
 		if !nc.Has(fam) {
+			name := settings.configuredFamilyName(fam)
 			rows = append(rows, liveDiagnostic(codeDoctorBGPFamilyNotNegotiated, diagnostic.SeverityWarning,
-				"BGP peer "+p.addrString+" did not negotiate configured family "+fam.String()+". Enable it on the remote peer or remove it locally.",
-				"delete "+peerListenOwner(settings)+" session family "+fam.String()))
+				"BGP peer "+p.addrString+" did not negotiate configured family "+name+". Enable it on the remote peer or remove it locally.",
+				"delete "+peerListenOwner(settings)+" session family "+name))
 		}
 	}
 	for _, limit := range nc.unenforcedLimits {
@@ -218,7 +219,7 @@ func (p *Peer) livePeerFindings(settings *PeerSettings, state PeerState) []diagn
 		if limit.direction == capability.AddPathSend {
 			direction = "send"
 		}
-		name := pathsLimitFamilyName(settings, limit.family)
+		name := settings.configuredFamilyName(limit.family)
 		rows = append(rows, liveDiagnostic(codeDoctorBGPPathsLimitUnenforced, diagnostic.SeverityWarning,
 			"BGP peer "+p.addrString+" negotiated "+direction+" PATHS-LIMIT "+strconv.Itoa(int(limit.limit))+" for "+name+
 				". No loaded NLRI splitter can count these paths.", "delete "+peerListenOwner(settings)+" session family "+name))
