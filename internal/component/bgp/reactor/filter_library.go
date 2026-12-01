@@ -10,6 +10,7 @@ package reactor
 import (
 	"bytes"
 	"context"
+	"strings"
 	"sync"
 
 	"github.com/ze-software/ze/internal/component/bgp/filterapi"
@@ -36,6 +37,7 @@ var libraryRuns = sync.Pool{New: func() any { return new(libraryRun) }}
 // libraryIntentContext is the reactor-side state the named intents resolve
 // against, which no chain member can know (D-5).
 type libraryIntentContext struct {
+	owner *Peer // the live neighbour whose policy is running; display-only runs have no owner
 	// asn4 is the AS number width of the payload's AS_PATH, which each call
 	// site derives from the session the payload was encoded for.
 	asn4 bool
@@ -165,6 +167,18 @@ func (r *Reactor) runLibraryChain(library filterapi.LibraryChain, wireUpdate *wi
 	return libraryResult{outcome: outcome}
 }
 
+// recordUnappliedFilter runs only when building or withdrawing a policy
+// result fails. The configured members are immutable through this call.
+func (p *Peer) recordUnappliedFilter(chain *policychain.Chain, folded *policychain.Sets, wire *wireu.WireUpdate, direction, member string) {
+	detail := refusalDetail{direction: direction, subject: member, outcome: "reject"}
+	if member == "" {
+		names := chain.PossibleEditMembers(folded)
+		detail.subject = strings.Join(names, ", ")
+		detail.wholeChain = len(names) != 1
+	}
+	p.recordRefusal(filterChangeFailed, refusalUnits(wire.Payload(), wire.SourceCtxID()), detail)
+}
+
 // evaluateLibraryChain materializes one run's raw or folded typed answer.
 // The caller MUST pass its accepting result through marked-route admission
 // before publishing or forwarding it; runLibraryChain owns that boundary.
@@ -200,10 +214,18 @@ func (r *Reactor) evaluateLibraryChain(library filterapi.LibraryChain, wireUpdat
 
 	var outcome policychain.Outcome
 	if record != nil {
+		intent.owner = nil
 		outcome = chain.Trace(&run.view, &run.sets, record)
 	} else {
 		outcome = chain.Run(&run.view, &run.sets)
-		logMemberFailures(run.sets.Failures(), peer, site)
+		failures := run.sets.Failures()
+		if intent.owner != nil {
+			for _, failure := range failures {
+				intent.owner.recordRefusal(filterMemberFailed, refusalUnits(payload, wireUpdate.SourceCtxID()), refusalDetail{subject: failure.Filter, direction: direction,
+					outcome: failure.OnError.String(), fix: "show policy test"})
+			}
+		}
+		logMemberFailures(failures, peer, site)
 	}
 	if outcome.Action != policychain.OutcomeAccept {
 		return libraryResult{outcome: outcome}
@@ -230,6 +252,9 @@ func (r *Reactor) evaluateLibraryChain(library filterapi.LibraryChain, wireUpdat
 		if record != nil {
 			return libraryResult{outcome: outcome, failed: true}
 		}
+		if intent.owner != nil {
+			intent.owner.recordUnappliedFilter(chain, run.sets.Folded(), wireUpdate, direction, outcome.Member)
+		}
 		fwdLogger().Warn("policy filter: the chain's changes cannot be applied -- route dropped",
 			"peer", peer, "site", site, "error", err)
 		return libraryResult{outcome: outcome, failed: true}
@@ -239,6 +264,9 @@ func (r *Reactor) evaluateLibraryChain(library filterapi.LibraryChain, wireUpdat
 		if record != nil {
 			return libraryResult{outcome: outcome, failed: true}
 		}
+		if intent.owner != nil {
+			intent.owner.recordUnappliedFilter(chain, run.sets.Folded(), wireUpdate, direction, outcome.Member)
+		}
 		fwdLogger().Warn("policy filter: the chain's NLRI changes cannot be applied -- route dropped",
 			"peer", peer, "site", site, "family", rewrite.refusal.family, "reason", rewrite.refusal.reason)
 		return libraryResult{outcome: outcome, failed: true}
@@ -246,6 +274,12 @@ func (r *Reactor) evaluateLibraryChain(library filterapi.LibraryChain, wireUpdat
 	// recordModifyFailure counts and logs, rate limited, so this site adds no
 	// line of its own; a display-only run counts nothing.
 	if record == nil {
+		if rewrite.modFail.failed() && intent.owner != nil {
+			intent.owner.recordUnappliedFilter(chain, run.sets.Folded(), wireUpdate, direction, outcome.Member)
+			if direction == directionExport {
+				intent.owner.recordForwardModifyFailure(rewrite.modFail, refusalUnits(payload, wireUpdate.SourceCtxID()))
+			}
+		}
 		r.recordModifyFailure(rewrite.modFail, site, peer)
 	}
 	if rewrite.modFail.failed() {
@@ -257,6 +291,9 @@ func (r *Reactor) evaluateLibraryChain(library filterapi.LibraryChain, wireUpdat
 		// the accepted ones with them, rather than keep a refused route's
 		// earlier version. Only a live import sets extractDenied.
 		if record == nil {
+			if intent.owner != nil {
+				intent.owner.recordUnappliedFilter(chain, run.sets.Folded(), wireUpdate, direction, outcome.Member)
+			}
 			reportIngressDeniedSubset(peer, site, rewrite.deniedFail)
 		}
 		return libraryResult{outcome: outcome, failed: true}
@@ -469,7 +506,7 @@ func (r *Reactor) rewriteLibrary(mods *filterapi.ModAccumulator, folded *policyc
 
 	if folded.RemovePrivate() != policychain.RemovePrivateUnspecified || folded.ASPathPrepend() > 0 {
 		attrs, _ := wireUpdate.Attrs() //nolint:errcheck // a nil section is what both AS-path cores refuse to edit
-		libraryASPathOps(values, folded, attrs, intent, mods)
+		libraryASPathOps(values, folded, attrs, wireUpdate, intent, mods)
 	}
 	override, refusal, ok := libraryNLRIOps(values, folded, wireUpdate, mods)
 	if !ok {
@@ -666,7 +703,7 @@ func (c libraryCaller) CallFilter(plugin string, route *rpc.FilterRoute) (*rpc.F
 // libraryASPathOps resolves the AS-path intents through the wire cores in
 // aspath_edit.go, remove-private first, because the
 // prepend's AS4_PATH derivation reads the AS_PATH remove-private recorded.
-func libraryASPathOps(scratch *valueScratch, folded *policychain.Sets, attrs *attribute.AttributesWire, intent libraryIntentContext, mods *filterapi.ModAccumulator) {
+func libraryASPathOps(scratch *valueScratch, folded *policychain.Sets, attrs *attribute.AttributesWire, wire *wireu.WireUpdate, intent libraryIntentContext, mods *filterapi.ModAccumulator) {
 	if !intent.asPathEditable {
 		// RFC 4271 Section 5.1.2
 		fwdLogger().Debug("export AS_PATH intents not applied toward an internal peer (RFC 4271 Section 5.1.2)")
@@ -674,11 +711,15 @@ func libraryASPathOps(scratch *valueScratch, folded *policychain.Sets, attrs *at
 	}
 	if mode := folded.RemovePrivate(); mode != policychain.RemovePrivateUnspecified {
 		// RFC 6996 Section 4
-		removePrivateASOps(scratch, attrs, intent.asn4, mode, intent.peerAS, mods)
+		if skipped := removePrivateASOps(scratch, attrs, intent.asn4, mode, intent.peerAS, mods); skipped && intent.owner != nil {
+			intent.owner.recordRefusal(removePrivateSkipped, refusalUnits(wire.Payload(), wire.SourceCtxID()), refusalDetail{})
+		}
 	}
 	if count := folded.ASPathPrepend(); count > 0 {
 		// RFC 4271 Section 5.1.2
-		prependASPathOps(scratch, attrs, intent.asn4, intent.localAS, count, mods)
+		if skipped := prependASPathOps(scratch, attrs, intent.asn4, intent.localAS, count, mods); skipped && intent.owner != nil {
+			intent.owner.recordRefusal(prependSkipped, refusalUnits(wire.Payload(), wire.SourceCtxID()), refusalDetail{})
+		}
 	}
 }
 

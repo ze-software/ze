@@ -65,7 +65,10 @@ func (a *reactorAPIAdapter) selectOrigin(ctx context.Context, peer *Peer, work *
 	attrBuffer, nlriBuffer := getBuildBuf(), getBuildBuf()
 	defer putBuildBuf(attrBuffer)
 	defer putBuildBuf(nlriBuffer)
-	update, err := a.buildBatchAnnounceUpdate(attrBuffer.Buf, nlriBuffer.Buf, batch, facts)
+	update, skippedPrepend, err := a.buildBatchAnnounceOutcome(attrBuffer.Buf, nlriBuffer.Buf, batch, facts)
+	if skippedPrepend {
+		peer.recordRefusal(prependSkipped, len(batch.NLRIs), refusalDetail{})
+	}
 	if err != nil {
 		return rpc.SelectedRouteResult{}, err
 	}

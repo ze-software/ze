@@ -347,6 +347,20 @@ func (c *Chain) SameDecisions(other filterapi.LibraryChain) bool {
 	return slices.EqualFunc(c.members, chain.members, func(a, b member) bool { return a.sameDecisions(&b) })
 }
 
+// PossibleEditMembers names the active members permitted to make an applied
+// change that could not be materialized. At that point a successful final
+// verdict names no deciding member, and several members can have contributed.
+func (c *Chain) PossibleEditMembers(folded *Sets) []string {
+	var names []string
+	for i := range c.members {
+		m := &c.members[i]
+		if m.settable&folded.written != 0 || (folded.numbersN > 0 && (m.external == nil || m.external.numberSettable != 0)) {
+			names = append(names, m.name)
+		}
+	}
+	return names
+}
+
 // NamesExternalFilter reports whether c runs filter of plugin as an external
 // member. A compiled chain holds only active members (an inactive ref is never
 // compiled), so an inactive ref never matches, and an in-process member, which

@@ -104,7 +104,7 @@ func (a *reactorAPIAdapter) forwardUpdates(updateIDs []uint64, destinations []ne
 	// The peer set is a batch-level snapshot: peers that join or leave during
 	// the flush window (~50ms) are not reflected, which is acceptable for a
 	// route-server flush window.
-	matchingPeers, resolveErr := a.cachedDestinationPeers(destinations, sender, bound)
+	matchingPeers, resolveErr := a.cachedDestinationPeers(destinations, sender, bound, permissionRoutes{cachedIDs: updateIDs})
 	if resolveErr != nil {
 		// Refusing the batch is not a reason to keep its cache entries. The
 		// caller took delivery of every id, so the cache-consumer contract owes
@@ -141,7 +141,7 @@ func (a *reactorAPIAdapter) forwardUpdates(updateIDs []uint64, destinations []ne
 	// aimed at a mixed set serves the destinations it may reach, which is what
 	// getMatchingPeersSel does for a selector.
 	a.r.mu.RLock()
-	permitted, refused := filterPermittedPeers(matchingPeers, origin)
+	permitted, refused := filterPermittedPeers(matchingPeers, origin, permissionRoutes{cachedIDs: updateIDs})
 	a.r.mu.RUnlock()
 	if len(permitted) == 0 && refused > 0 {
 		if bound == nil {
@@ -165,6 +165,9 @@ func (a *reactorAPIAdapter) forwardUpdates(updateIDs []uint64, destinations []ne
 	for _, id := range ids {
 		update, ok := a.r.recentUpdates.getRetained(id)
 		if !ok {
+			for _, peer := range matchingPeers {
+				peer.recordRefusal(forwardCacheExpired, 1, refusalDetail{})
+			}
 			fwdLogger().Debug("cached forward refused: UPDATE no longer available",
 				"id", id, "plugin", pluginName)
 			lastErr = ErrUpdateExpired
@@ -179,6 +182,11 @@ func (a *reactorAPIAdapter) forwardUpdates(updateIDs []uint64, destinations []ne
 				srcInfo.bound = stage
 			}
 			if sourceErr != nil {
+				for _, peer := range matchingPeers {
+					if peer != update.receivedPeer {
+						peer.recordForwardRefusal(forwardSourceMissing, update.WireUpdate)
+					}
+				}
 				// Fail CLOSED, per-id: this rail is the one bgp-rs uses, so the RFC 4456
 				// hole would be widest here. The entry is still acked below so refusing
 				// does not leak it, and the refusal is logged because a guard that

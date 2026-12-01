@@ -89,6 +89,9 @@ func (s *Session) transmittedPathHoldsSet(body []byte) bool {
 // The caller MUST hold writeMu.
 func (s *Session) writeUpdateAsWithdrawal(body []byte) error {
 	routes := s.announcedRouteCount(body)
+	if s.doctorPeer != nil {
+		s.doctorPeer.asSetWithdrawn.Add(uint64(routes)) //nolint:gosec // The parsed NLRI count is nonnegative.
+	}
 	if s.prefixMetrics != nil {
 		s.prefixMetrics.asSetWithdrawn.Add(float64(routes))
 	}

@@ -703,6 +703,9 @@ func (s *Session) writeUpdateGated(update *message.Update, gate bool) error {
 	// LOUD instead -- an operator who configured this next hop needs to hear that
 	// the route is not being advertised.
 	if originated && nextHop.has(s.settings.Address) {
+		if s.doctorPeer != nil {
+			s.doctorPeer.recordRefusal(routeNextHopFailed, s.announcedRouteCount(body), refusalDetail{fix: staticNextHopFix})
+		}
 		sessionLogger().Warn("withholding originated route: its next hop is this peer's own address",
 			"peer", s.settings.Address,
 			"rfc", "RFC 4271 Section 5.1.3",
@@ -1291,6 +1294,7 @@ func (s *Session) flushFwdDirty() {
 		// reason and reported it under its code (recordWriteFailure), and that
 		// line names the peer, the budget and the fix.
 		if err != nil {
+			dst.forwardCondition.writeFailed.Store(true)
 			if errors.Is(closeCause(dst), ErrWriteBudgetExpired) {
 				continue
 			}
@@ -1586,6 +1590,9 @@ func (s *Session) SendAnnounce(route bgptypes.RouteSpec, linkLocalNextHop netip.
 	// to be asked again rather than inherited. Withheld, not rewritten, and asked
 	// after the export chain, for the reasons given there.
 	if originatedNextHopIsPeerOwn(body, s.settings.Address) {
+		if s.doctorPeer != nil {
+			s.doctorPeer.recordRefusal(routeNextHopFailed, s.announcedRouteCount(body), refusalDetail{fix: staticNextHopFix})
+		}
 		sessionLogger().Warn("withholding originated route: its next hop is this peer's own address",
 			"peer", s.settings.Address,
 			"rfc", "RFC 4271 Section 5.1.3",

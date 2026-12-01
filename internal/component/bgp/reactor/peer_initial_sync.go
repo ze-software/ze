@@ -272,6 +272,7 @@ func (p *Peer) sendInitialRoutes(session *Session) {
 				var err error
 				nextHop, err = p.resolveQueuedNextHop(session, op, fam)
 				if err != nil {
+					p.recordRefusal(routeNextHopFailed, 1, refusalDetail{fix: staticNextHopFix})
 					routesLogger().Warn("queued next-hop resolution failed", "peer", addr, "error", err)
 					processed++
 					continue
@@ -288,6 +289,7 @@ func (p *Peer) sendInitialRoutes(session *Session) {
 			sendErr := session.sendUpdateWithSplit(context.Background(), update, opMaxMsgSize, addPath, op.Replay)
 			putBuildBuf(attrHandle)
 			if sendErr != nil {
+				p.recordOriginRefusal(sendErr, 1, routeWriteFailed)
 				routesLogger().Debug("send error for queued route", "peer", addr, "nlri", op.Route.NLRI(), "error", sendErr)
 				p.mu.Lock()
 				queueLocked = true
@@ -309,6 +311,7 @@ func (p *Peer) sendInitialRoutes(session *Session) {
 			queueLocked = false
 			sendErr := p.sendQueuedWithdrawal(session, op, opMaxMsgSize)
 			if sendErr != nil {
+				p.recordOriginRefusal(sendErr, 1, routeWriteFailed)
 				routesLogger().Debug("send error for withdrawal", "peer", addr, "nlri", op.NLRI, "error", sendErr)
 				p.mu.Lock()
 				queueLocked = true
@@ -612,6 +615,7 @@ func (p *Peer) drainAndCloseQueueGate(session *Session, addr string, opMaxMsgSiz
 				var err error
 				nextHop, err = p.resolveQueuedNextHop(session, op, fam)
 				if err != nil {
+					p.recordRefusal(routeNextHopFailed, 1, refusalDetail{fix: staticNextHopFix})
 					routesLogger().Warn("queued next-hop resolution failed", "peer", addr, "error", err)
 					finalProcessed++
 					continue
@@ -628,6 +632,7 @@ func (p *Peer) drainAndCloseQueueGate(session *Session, addr string, opMaxMsgSiz
 			sendErr := session.sendUpdateWithSplit(context.Background(), update, opMaxMsgSize, addPath, op.Replay)
 			putBuildBuf(attrHandle)
 			if sendErr != nil {
+				p.recordOriginRefusal(sendErr, 1, routeWriteFailed)
 				if isRouteScopedSendError(sendErr) {
 					target := unknownLabel
 					if op.Route != nil && op.Route.NLRI() != nil {
@@ -659,6 +664,7 @@ func (p *Peer) drainAndCloseQueueGate(session *Session, addr string, opMaxMsgSiz
 			queueLocked = false
 			sendErr := p.sendQueuedWithdrawal(session, op, opMaxMsgSize)
 			if sendErr != nil {
+				p.recordOriginRefusal(sendErr, 1, routeWriteFailed)
 				if isRouteScopedSendError(sendErr) {
 					target := unknownLabel
 					if op.NLRI != nil {
@@ -951,14 +957,20 @@ func pluginUpdateSize(u *message.Update) int {
 	return message.HeaderLen + 4 + len(u.PathAttributes)
 }
 
+type packedPluginRoutes struct {
+	body  []byte
+	count int
+}
+
 // packNLRIs greedily groups NLRIs into batches whose built UPDATE size (per the
 // measure callback) stays within maxSize (RFC 8654 max message size). A single
 // NLRI that alone exceeds maxSize is emitted in its own batch -- it cannot be
 // split further. Each returned batch is the concatenation of its NLRIs.
-func packNLRIs(nlris [][]byte, maxSize int, measure func(batch []byte) int) [][]byte {
-	var batches [][]byte
+func packNLRIs(nlris [][]byte, maxSize int, measure func(batch []byte) int) []packedPluginRoutes {
+	var batches []packedPluginRoutes
+	start := 0
 	var cur []byte
-	for _, nlri := range nlris {
+	for i, nlri := range nlris {
 		if len(cur) == 0 {
 			cur = append([]byte(nil), nlri...)
 			continue
@@ -967,14 +979,15 @@ func packNLRIs(nlris [][]byte, maxSize int, measure func(batch []byte) int) [][]
 		trial = append(trial, cur...)
 		trial = append(trial, nlri...)
 		if measure(trial) > maxSize {
-			batches = append(batches, cur)
+			batches = append(batches, packedPluginRoutes{body: cur, count: i - start})
+			start = i
 			cur = append([]byte(nil), nlri...)
 			continue
 		}
 		cur = trial
 	}
 	if len(cur) > 0 {
-		batches = append(batches, cur)
+		batches = append(batches, packedPluginRoutes{body: cur, count: len(nlris) - start})
 	}
 	return batches
 }
@@ -1040,6 +1053,7 @@ func (p *Peer) sendPluginRoutesVia(session *Session, sendFn func(*message.Update
 		}
 		fam, ok := family.LookupFamily(route.Family)
 		if !ok || !nc.Has(fam) {
+			p.recordRefusal(routeFamilyMissing, 1, refusalDetail{fix: staticRouteFix})
 			continue
 		}
 		key := pluginRouteGroupKey(route)
@@ -1064,16 +1078,19 @@ func (p *Peer) sendPluginRoutesVia(session *Session, sendFn func(*message.Update
 		}
 		fam, ok := family.LookupFamily(route.Family)
 		if !ok {
+			p.recordRefusal(routeFamilyMissing, 1, refusalDetail{fix: staticRouteFix})
 			routesLogger().Debug("skipping plugin route (unknown family)", "peer", addr, "family", route.Family)
 			continue
 		}
 		if !nc.Has(fam) {
+			p.recordRefusal(routeFamilyMissing, 1, refusalDetail{fix: staticRouteFix})
 			routesLogger().Debug("skipping plugin route (not negotiated)", "peer", addr, "family", route.Family)
 			continue
 		}
 
 		params, err := toPluginParamsForPeer(*route, fam, p.prefixSIDAllowed(), p.settings.FlowSpecRedirectNextHop, local)
 		if err != nil {
+			p.recordOriginFailure(err, 1)
 			routesLogger().Warn("skipping plugin route", "peer", addr, "family", route.Family, "error", err)
 			continue
 		}
@@ -1087,6 +1104,7 @@ func (p *Peer) sendPluginRoutesVia(session *Session, sendFn func(*message.Update
 		update := ub.BuildPlugin(params)
 		if update == nil {
 			message.PutUpdateBuilder(ub)
+			p.recordRefusal(routeNextHopFailed, 1, refusalDetail{fix: staticNextHopFix})
 			routesLogger().Warn("skipping plugin route (unusable next hop)", "peer", addr, "family", route.Family)
 			continue
 		}
@@ -1094,10 +1112,12 @@ func (p *Peer) sendPluginRoutesVia(session *Session, sendFn func(*message.Update
 		// skip it rather than emit an UPDATE the peer would reject.
 		if pluginUpdateSize(update) > maxMsgSize {
 			message.PutUpdateBuilder(ub)
+			p.recordRefusal(routeSizeExceeded, 1, refusalDetail{fix: staticRouteFix})
 			routesLogger().Debug("skipping plugin route (exceeds max message size)", "peer", addr, "family", route.Family)
 			continue
 		}
 		if err := sendFn(update); err != nil {
+			p.recordOriginRefusal(err, 1, routeWriteFailed)
 			if isRouteScopedSendError(err) {
 				p.warnRouteNotSent(addr, route.Family, "plugin route not sent", err)
 			} else {
@@ -1131,20 +1151,23 @@ func (p *Peer) sendPluginRouteGroup(g *pluginRouteGroup, local netip.Addr, maxMs
 	// RFC 8669 Section 8, as in the non-grouped pass (sendPluginRoutesVia).
 	base, err := toPluginParamsForPeer(*g.rep, g.fam, p.prefixSIDAllowed(), p.settings.FlowSpecRedirectNextHop, local)
 	if err != nil {
+		p.recordOriginFailure(err, len(g.nlris))
 		routesLogger().Warn("skipping plugin route group", "peer", addr, "family", g.rep.Family, "error", err)
 		return
 	}
-	emit := func(nlri []byte) {
+	emit := func(nlri []byte, count int) {
 		ub := message.GetUpdateBuilder(p.settings.LocalAS, p.IsIBGP(), p.asn4(), addPath)
 		params := base
 		params.NLRI = nlri
 		update := ub.BuildPlugin(params)
 		if update == nil {
 			message.PutUpdateBuilder(ub)
+			p.recordRefusal(routeNextHopFailed, count, refusalDetail{fix: staticNextHopFix})
 			routesLogger().Warn("skipping plugin route group (unusable next hop)", "peer", addr, "family", g.rep.Family)
 			return
 		}
 		if err := sendFn(update); err != nil {
+			p.recordOriginRefusal(err, count, routeWriteFailed)
 			if isRouteScopedSendError(err) {
 				p.warnRouteNotSent(addr, g.rep.Family, "plugin route group not sent", err)
 			} else {
@@ -1173,12 +1196,14 @@ func (p *Peer) sendPluginRouteGroup(g *pluginRouteGroup, local netip.Addr, maxMs
 	update := ub.BuildPlugin(params)
 	if update == nil {
 		message.PutUpdateBuilder(ub)
+		p.recordRefusal(routeNextHopFailed, len(g.nlris), refusalDetail{fix: staticNextHopFix})
 		routesLogger().Warn("skipping plugin route group (unusable next hop)", "peer", addr, "family", g.rep.Family)
 		return
 	}
 	fits := pluginUpdateSize(update) <= maxMsgSize
 	if fits {
 		if err := sendFn(update); err != nil {
+			p.recordOriginRefusal(err, len(g.nlris), routeWriteFailed)
 			if isRouteScopedSendError(err) {
 				p.warnRouteNotSent(addr, g.rep.Family, "plugin route group not sent", err)
 			} else {
@@ -1208,11 +1233,12 @@ func (p *Peer) sendPluginRouteGroup(g *pluginRouteGroup, local netip.Addr, maxMs
 		return sz
 	})
 	if sizingRefused {
+		p.recordRefusal(routeNextHopFailed, len(g.nlris), refusalDetail{fix: staticNextHopFix})
 		routesLogger().Warn("skipping plugin route group (unusable next hop)", "peer", addr, "family", g.rep.Family)
 		return
 	}
 	for _, batch := range batches {
-		emit(batch)
+		emit(batch.body, batch.count)
 	}
 }
 

@@ -13,12 +13,12 @@ import (
 // matchBoundDestination runs under reactor.mu. Every successful bounded request
 // names an established original Session, never a current address replacement.
 // Permission remains the ordinary filterPermittedPeers decision.
-func (a *reactorAPIAdapter) matchBoundDestination(sel *selector.Selector, origin sendOrigin) ([]*Peer, error) {
+func (a *reactorAPIAdapter) matchBoundDestination(sel *selector.Selector, origin sendOrigin, routes ...permissionRoutes) ([]*Peer, error) {
 	peer, _, err := a.matchCapturedDestination(sel, origin.sender)
 	if err != nil {
 		return nil, err
 	}
-	permitted, refused := filterPermittedPeers([]*Peer{peer}, origin)
+	permitted, refused := filterPermittedPeers([]*Peer{peer}, origin, routes...)
 	if refused != 0 {
 		return nil, sendNotPermitted("original destination", origin)
 	}

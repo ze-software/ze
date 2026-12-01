@@ -39,6 +39,7 @@ func TestAnnounceBuildersTakePerPeerInputOnlyAsAnnounceFacts(t *testing.T) {
 	// be a parameter, and then the agreed type below changes with it.
 	pinBuilderSignatures(t,
 		(*reactorAPIAdapter).buildBatchAnnounceUpdate,
+		(*reactorAPIAdapter).buildBatchAnnounceOutcome,
 		(*reactorAPIAdapter).buildBatchWithdrawUpdate)
 }
 
@@ -49,10 +50,11 @@ func TestAnnounceBuildersTakePerPeerInputOnlyAsAnnounceFacts(t *testing.T) {
 // buildBatchWithdrawUpdate.
 func pinBuilderSignatures(t *testing.T,
 	announce func(*reactorAPIAdapter, []byte, []byte, bgptypes.NLRIBatch, announceFacts) (*message.Update, error),
+	announceOutcome func(*reactorAPIAdapter, []byte, []byte, bgptypes.NLRIBatch, announceFacts) (*message.Update, bool, error),
 	withdraw func(*reactorAPIAdapter, []byte, []byte, bgptypes.NLRIBatch, announceFacts) *message.Update,
 ) {
 	t.Helper()
-	if announce == nil {
+	if announce == nil || announceOutcome == nil {
 		t.Fatal("BUG: buildBatchAnnounceUpdate method expression is nil")
 	}
 	if withdraw == nil {

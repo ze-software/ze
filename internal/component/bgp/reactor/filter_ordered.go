@@ -110,7 +110,8 @@ type egressStepResult struct {
 	// withdraw is a member's withdraw verdict (accept is false): the route
 	// MUST be withdrawn toward this destination, never only suppressed, so a
 	// version the destination already holds leaves it.
-	withdraw bool
+	withdraw       bool
+	withdrawMember string // the member whose explicit withdrawal may fail to materialize
 	// treatments is the mask of the forwarding treatments the accepting
 	// export chain's members set for this destination
 	// (policyview.Treatment.Bit): the forward path applies each one when it
@@ -189,7 +190,7 @@ func (r *Reactor) runIngressPolicyChainMeta(peer *Peer, peerAddr netip.Addr, src
 		srcCtx := bgpctx.Registry.Get(wireUpdate.SourceCtxID())
 		// extractDenied on every import: the routes a partial accept refuses
 		// are withdrawn for every source peer (notifyOneMessage).
-		intent := libraryIntentContext{asn4: srcCtx != nil && srcCtx.ASN4(), localAS: localAS, peerAS: peerAS, asPathEditable: true, extractDenied: true}
+		intent := libraryIntentContext{owner: peer, asn4: srcCtx != nil && srcCtx.ASN4(), localAS: localAS, peerAS: peerAS, asPathEditable: true, extractDenied: true}
 		session := importSession(src, external, peerAS).WithImportMetadata(*meta)
 		res := r.runLibraryChain(library, wireUpdate, payload, &session, intent,
 			directionImport, modifySiteImportChain, peerAddr.String(), nil)
@@ -197,7 +198,7 @@ func (r *Reactor) runIngressPolicyChainMeta(peer *Peer, peerAddr netip.Addr, src
 			return ingressStepResult{teardown: true, notifyCode: res.outcome.NotifyCode, notifySubcode: res.outcome.NotifySubcode}
 		}
 		if res.outcome.Action == policychain.OutcomeWithdraw {
-			return ingressChainWithdrawal(payload, srcCtx, peerAddr, res.outcome.Member)
+			return ingressChainWithdrawal(peer, payload, wireUpdate.SourceCtxID(), res.outcome.Member)
 		}
 		if res.outcome.Action != policychain.OutcomeAccept {
 			// RFC 8212 Section 3: a denied UPDATE keeps its withdrawals.
@@ -249,7 +250,7 @@ func importSession(src *filterapi.PeerFilterInfo, external bool, peerAS uint32) 
 // original payload: the forward rail's own edits go into the shared
 // ModAccumulator, so the payload is never rewritten in the egress pass.
 // session MUST NOT be nil, as on runEgressPolicyChainASN4.
-func (r *Reactor) runEgressPolicyChain(exportPolicy filterapi.Policy, destAddrStr string, destPeerAS, destLocalAS uint32, destInternal bool, session *policyview.Session, wireUpdate *wireu.WireUpdate) egressStepResult {
+func (r *Reactor) runEgressPolicyChainForPeer(owner *Peer, exportPolicy filterapi.Policy, destAddrStr string, destPeerAS, destLocalAS uint32, destInternal bool, session *policyview.Session, wireUpdate *wireu.WireUpdate) egressStepResult {
 	if !hasActiveFilter(exportPolicy, directionExport) {
 		// RFC 8212 Section 3: classify the destination, not the source encoding.
 		return egressStepResult{accept: exportPolicy.AcceptsExportAtEnd(!destInternal, session.ExportKind())}
@@ -257,7 +258,7 @@ func (r *Reactor) runEgressPolicyChain(exportPolicy filterapi.Policy, destAddrSt
 	// A forwarded wire is still in the SOURCE peer's encoding, so the AS_PATH
 	// raw bytes are 2- or 4-octet per the source's negotiated ASN4.
 	srcCtx := bgpctx.Registry.Get(wireUpdate.SourceCtxID())
-	return r.runEgressPolicyChainASN4(exportPolicy, destAddrStr, destPeerAS, destLocalAS, destInternal, session, wireUpdate, srcCtx != nil && srcCtx.ASN4())
+	return r.runEgressPolicyChainASN4ForPeer(owner, exportPolicy, destAddrStr, destPeerAS, destLocalAS, destInternal, session, wireUpdate, srcCtx != nil && srcCtx.ASN4())
 }
 
 // runEgressPolicyChainASN4 is the shared body of the export policy chain. It is
@@ -286,7 +287,7 @@ func (r *Reactor) runEgressPolicyChain(exportPolicy filterapi.Policy, destAddrSt
 // session carries the destination's facts and, on a forwarded route, the
 // source's (policyview.ExportSession), which the chain's session fact fields
 // read. It MUST NOT be nil, and the pointer is not kept past the call.
-func (r *Reactor) runEgressPolicyChainASN4(exportPolicy filterapi.Policy, destAddrStr string, destPeerAS, destLocalAS uint32, destInternal bool, session *policyview.Session, wireUpdate *wireu.WireUpdate, asn4 bool) egressStepResult {
+func (r *Reactor) runEgressPolicyChainASN4ForPeer(owner *Peer, exportPolicy filterapi.Policy, destAddrStr string, destPeerAS, destLocalAS uint32, destInternal bool, session *policyview.Session, wireUpdate *wireu.WireUpdate, asn4 bool) egressStepResult {
 	if !session.ExportKind().Known() {
 		return egressStepResult{}
 	}
@@ -298,11 +299,20 @@ func (r *Reactor) runEgressPolicyChainASN4(exportPolicy filterapi.Policy, destAd
 		// A ref only the ingress pass can run fails the export chain: no
 		// export step can run it.
 		if exportPolicy.RequiresIngress() {
+			if owner != nil {
+				for i, ref := range exportPolicy.Filters() {
+					if !ref.Inactive && exportPolicy.InProcess(i) {
+						owner.recordRefusal(filterMemberFailed, refusalUnits(wireUpdate.Payload(), wireUpdate.SourceCtxID()),
+							refusalDetail{subject: ref.Name, direction: directionExport, outcome: "reject", wholeChain: true})
+						break
+					}
+				}
+			}
 			return egressStepResult{failed: true} // accept == false: suppress for this peer
 		}
 		// External members reach their plugin as on the import step.
 		rpkiExport := r.holdsRPKIValidation(library)
-		intent := libraryIntentContext{asn4: asn4, localAS: destLocalAS, peerAS: destPeerAS, asPathEditable: !destInternal, skipRPKIValidation: rpkiExport}
+		intent := libraryIntentContext{owner: owner, asn4: asn4, localAS: destLocalAS, peerAS: destPeerAS, asPathEditable: !destInternal, skipRPKIValidation: rpkiExport}
 		res := r.runLibraryChain(library, wireUpdate, wireUpdate.Payload(), session, intent,
 			directionExport, modifySiteExportChain, destAddrStr, nil)
 		res = r.runFinalJudges(library, res, wireUpdate.Payload(), wireUpdate.SourceCtxID(), session, intent,
@@ -314,7 +324,7 @@ func (r *Reactor) runEgressPolicyChainASN4(exportPolicy filterapi.Policy, destAd
 				modifySiteExportChain, destAddrStr, nil)
 		}
 		if res.outcome.Action == policychain.OutcomeWithdraw {
-			return egressStepResult{withdraw: true} // accept == false: withdraw toward this peer
+			return egressStepResult{withdraw: true, withdrawMember: res.outcome.Member} // accept == false: withdraw toward this peer
 		}
 		if res.outcome.Action != policychain.OutcomeAccept {
 			return egressStepResult{failed: res.outcome.Failed} // accept == false: suppress for this peer
@@ -372,14 +382,15 @@ func (r *Reactor) runEgressPolicyChainASN4(exportPolicy filterapi.Policy, destAd
 // owned: receive storage is reused. An UPDATE the conversion refuses is dropped
 // and the refusal logged at WARN, because the withdraw then could not be
 // honored.
-func ingressChainWithdrawal(payload []byte, source *bgpctx.EncodingContext, peerAddr netip.Addr, member string) ingressStepResult {
+func ingressChainWithdrawal(peer *Peer, payload []byte, contextID bgpctx.ContextID, member string) ingressStepResult {
 	// One allocation for both halves: each MUST hold len(payload)+4 octets.
 	buf := make([]byte, 2*(len(payload)+4))
 	first, second := buf[:len(payload)+4], buf[len(payload)+4:]
-	firstN, secondN := buildWithdrawalPayloads(payload, first, second, source)
+	firstN, secondN := buildWithdrawalPayloads(payload, first, second, bgpctx.Registry.Get(contextID))
 	if firstN == 0 {
+		peer.recordRefusal(filterChangeFailed, refusalUnits(payload, contextID), refusalDetail{direction: directionImport, subject: member, outcome: "reject"})
 		fwdLogger().Warn("import filter: a withdraw verdict cannot be applied to this UPDATE -- route dropped, an earlier version stays",
-			"peer", peerAddr.String(), "filter", member)
+			"peer", peer.addrString, "filter", member)
 		return ingressStepResult{} // accept == false: drop the route
 	}
 	res := ingressStepResult{accept: true, modifiedPayload: first[:firstN], ownsModifiedBody: true}

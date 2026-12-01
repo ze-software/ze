@@ -111,10 +111,10 @@ func (r *Reactor) exportFilterFromFacts(peer *Peer, facts *peerForwardFacts, pen
 		wireu.InitWireUpdate(&update, body, facts.sendCtxID)
 		// An originated, injected or redistributed route has no source peer.
 		session := policyview.ExportSession(facts.filterInfo, filterapi.PeerFilterInfo{}, false, filterapi.ExportExplicit)
-		res := r.runEgressPolicyChainASN4(facts.exportPolicy, facts.addrStr, facts.peerAS, facts.localAS, !facts.isEBGP,
+		res := r.runEgressPolicyChainASN4ForPeer(peer, facts.exportPolicy, facts.addrStr, facts.peerAS, facts.localAS, !facts.isEBGP,
 			&session, &update, facts.sendASN4)
 		if res.withdraw {
-			return egressInjectedWithdrawal(body, facts)
+			return egressInjectedWithdrawal(peer, body, facts, res.withdrawMember)
 		}
 		if !res.accept {
 			// RFC 8212 Section 3.
@@ -150,6 +150,9 @@ func (r *Reactor) exportFilterFromFacts(peer *Peer, facts *peerForwardFacts, pen
 	// intent applies only to fields untouched by the later raw filter.
 	if egressRawOverride {
 		rewritten, withheld, fail := r.applyOriginatedRawOverrideNextHop(facts, egressNH, egressNextHopAfterRaw, origBody, body)
+		if fail.failed() {
+			peer.recordForwardModifyFailure(fail, refusalUnits(body, facts.sendCtxID))
+		}
 		r.recordModifyFailureAddr(fail, modifySiteExportChain, facts.addr)
 		if fail.failed() {
 			return true, nil, follow
@@ -165,6 +168,9 @@ func (r *Reactor) exportFilterFromFacts(peer *Peer, facts *peerForwardFacts, pen
 		}
 	} else if originatedIntentUsesSelf(facts, egressNH) {
 		rewritten, withheld, fail := r.applyOriginatedSelfNextHop(facts, body)
+		if fail.failed() {
+			peer.recordForwardModifyFailure(fail, refusalUnits(body, facts.sendCtxID))
+		}
 		r.recordModifyFailureAddr(fail, modifySiteExportChain, facts.addr)
 		if fail.failed() {
 			return true, nil, follow
@@ -183,6 +189,9 @@ func (r *Reactor) exportFilterFromFacts(peer *Peer, facts *peerForwardFacts, pen
 	// RFC 2545 Section 3: the common-subnet condition judges the effective
 	// post-policy field, including when the destination has no active policy.
 	normalized, fail := r.normalizeOrdinaryNextHop(peer, facts, body)
+	if fail.failed() {
+		peer.recordForwardModifyFailure(fail, refusalUnits(body, facts.sendCtxID))
+	}
 	r.recordModifyFailureAddr(fail, modifySiteExportChain, facts.addr)
 	if fail.failed() {
 		return true, nil, follow
@@ -448,12 +457,15 @@ func (r *Reactor) normalizeOrdinaryNextHop(peer *Peer, facts *peerForwardFacts, 
 // body the conversion refuses (malformed) is suppressed, and the refusal is
 // logged at WARN, because the withdraw then could not be honored. The results
 // are owned, as the caller's override contract asks.
-func egressInjectedWithdrawal(body []byte, facts *peerForwardFacts) (suppress bool, override []byte, follow [][]byte) {
+func egressInjectedWithdrawal(peer *Peer, body []byte, facts *peerForwardFacts, member string) (suppress bool, override []byte, follow [][]byte) {
 	// One allocation for both halves: each MUST hold len(body)+4 octets.
 	buf := make([]byte, 2*(len(body)+4))
 	first, second := buf[:len(body)+4], buf[len(body)+4:]
 	firstN, secondN := buildWithdrawalPayloads(body, first, second, bgpctx.Registry.Get(facts.sendCtxID))
 	if firstN == 0 {
+		count := refusalUnits(body, facts.sendCtxID)
+		peer.recordRefusal(routeBuildFailed, count, refusalDetail{fix: staticRouteFix})
+		peer.recordExportWithdrawalFailure(member, count)
 		fwdLogger().Warn("export filter: a withdraw verdict cannot be applied to this UPDATE -- route suppressed",
 			"peer", facts.addrStr)
 		return true, nil, nil

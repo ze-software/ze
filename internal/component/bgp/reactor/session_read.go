@@ -438,6 +438,7 @@ func (s *Session) processValidatedMessage(hdr *message.Header, body []byte, buf 
 		var action message.RFC7606Action
 		wireUpdate, action, err = s.applyRFC7606(wireUpdate, validation)
 		if err != nil {
+			s.recordMalformedAction(action)
 			// session-reset: error propagated, no dispatch
 			return err, false
 		}
@@ -473,7 +474,9 @@ func (s *Session) processValidatedMessage(hdr *message.Header, body []byte, buf 
 			s.onMessageReceived(s, s.settings.Address, msgtype.TypeUPDATE, extra, extraWU, ctxID, rpc.DirectionReceived, BufHandle{ID: noPoolBufID, Buf: extra}, nil, "", 0)
 		}
 
+		observedAction := action
 		if action < message.RFC7606ActionTreatAsWithdraw && s.invalidReceiveNextHop(wireUpdate) {
+			observedAction = message.RFC7606ActionTreatAsWithdraw
 			// RFC 4271 Section 6.3: "the error SHOULD be logged", "the route
 			// SHOULD be ignored" and "the connection SHOULD NOT be closed".
 			// Withdraw a replaced announcement so an earlier route cannot
@@ -513,9 +516,12 @@ func (s *Session) processValidatedMessage(hdr *message.Header, body []byte, buf 
 			action, err = s.rfc7606LateAttributeError(receivedUpdate, validation,
 				uint8(attribute.AttrASPath), lateAttributeError)
 			if err != nil {
+				s.recordMalformedAction(action)
 				return err, false
 			}
 		}
+
+		s.recordValidationAction(max(action, observedAction), validation)
 
 		if action == message.RFC7606ActionTreatAsWithdraw {
 			// RFC 7606 Section 2: "MUST be handled as though all of the routes contained in
@@ -795,7 +801,10 @@ func (s *Session) collapseASPathFamily(wireUpdate *wireu.WireUpdate, validation 
 		return nil, fmt.Errorf("reconcile the AS path family: %w", err)
 	}
 
-	s.logAS4Discards(discards)
+	if len(discards) != 0 {
+		validation.observedAction = max(validation.observedAction, message.RFC7606ActionAttributeDiscard)
+		s.logAS4Discards(discards)
+	}
 
 	if n == 0 {
 		return wireUpdate, nil

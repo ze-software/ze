@@ -46,6 +46,7 @@ func (s *Session) enforceRFC7606(wu *wireu.WireUpdate) (*wireu.WireUpdate, messa
 	// RFC 7606 Sections 3 and 5.3: direct callers classify once before enforcement.
 	validation := s.classifyRFC7606(wu.Payload())
 	out, action, err := s.applyRFC7606(wu, &validation)
+	s.recordValidationAction(action, &validation)
 	if err == nil && action < message.RFC7606ActionTreatAsWithdraw {
 		out = s.publishBase(out)
 	}
@@ -140,7 +141,7 @@ func (s *Session) applyRFC7606(wu *wireu.WireUpdate, validation *rfc7606Validati
 		var unparseable []byte
 		wu, pathAttrs, outcome, validation.typedWithdrawBodies, unparseable = s.applyTypedNLRIDiscard(
 			wu, pathAttrs, offset, &attrs, result.MPReachNLRI, result.MPUnreachNLRI, addPathFor,
-			result.Action == message.RFC7606ActionTreatAsWithdraw)
+			result.Action == message.RFC7606ActionTreatAsWithdraw, validation)
 		body = wu.Payload()
 		switch outcome {
 		case typedNLRIUnparseable:
@@ -154,6 +155,7 @@ func (s *Session) applyRFC7606(wu *wireu.WireUpdate, validation *rfc7606Validati
 				"RFC 7606 Section 5.3: MP NLRI overruns the attribute; Section 3(j) requires session reset",
 				message.MPAttributeErrorNotification(unparseable), "")
 		case typedNLRIEmptied:
+			validation.onlyTypedDiscard = true
 			// Section 5.4 discarded every route the UPDATE carried. What is left encodes no
 			// reachability, in either of the two shapes applyTypedNLRIDiscard names: a body
 			// that IS the RFC 4724 Section 2 End-of-RIB marker, or attributes with no NLRI at

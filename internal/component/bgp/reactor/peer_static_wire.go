@@ -76,12 +76,14 @@ func (p *Peer) sendStaticRoutes(session *Session, routes []StaticRoute, group bo
 		update, buildErr := buildStaticRouteUpdateNew(ub, route, nextHop, p.linkLocalNextHopFor(session, nextHop, fam), p.sendCtx.Load(), prefixSIDAllowed)
 		if buildErr != nil {
 			message.PutUpdateBuilder(ub)
+			p.recordOriginFailure(buildErr, 1)
 			routesLogger().Warn("static route not sent", "peer", addr, "prefix", route.Prefix, "error", buildErr)
 			continue
 		}
 		err := session.sendUpdateWithSplit(context.Background(), update, maxMsgSize, addPath, false)
 		message.PutUpdateBuilder(ub)
 		if err != nil {
+			p.recordOriginRefusal(err, 1, routeWriteFailed)
 			routesLogger().Debug("send error", "peer", addr, "error", err)
 			if isRouteScopedSendError(err) {
 				continue
@@ -115,6 +117,7 @@ func (p *Peer) negotiatedStaticRoutes(routes []StaticRoute) []StaticRoute {
 	for i := range routes {
 		fam := routes[i].Family()
 		if !nc.Has(fam) {
+			p.recordRefusal(routeFamilyMissing, 1, refusalDetail{fix: staticRouteFix})
 			routesLogger().Warn("static route not sent: family not negotiated with the peer",
 				"peer", p.addrString, "prefix", routes[i].Prefix.String(), "family", fam.String())
 			continue
@@ -169,12 +172,14 @@ func (p *Peer) sendStaticRoutesGrouped(session *Session, routes []StaticRoute, m
 			update, buildErr := buildStaticRouteUpdateNew(ub, route, nextHop, p.linkLocalNextHopFor(session, nextHop, fam), p.sendCtx.Load(), prefixSIDAllowed)
 			if buildErr != nil {
 				message.PutUpdateBuilder(ub)
+				p.recordOriginFailure(buildErr, 1)
 				routesLogger().Warn("static route not sent", "peer", addr, "prefix", route.Prefix, "error", buildErr)
 				continue
 			}
 			err := session.sendUpdateWithSplit(context.Background(), update, maxMsgSize, addPath, false)
 			message.PutUpdateBuilder(ub)
 			if err != nil {
+				p.recordOriginRefusal(err, 1, routeWriteFailed)
 				routesLogger().Debug("send error", "peer", addr, "error", err)
 				if isRouteScopedSendError(err) {
 					continue
@@ -191,9 +196,10 @@ func (p *Peer) sendStaticRoutesGrouped(session *Session, routes []StaticRoute, m
 
 		// Only resolved legacy IPv4 unicast reaches the size-aware batch builder.
 		ub := message.GetUpdateBuilder(p.settings.LocalAS, p.IsIBGP(), p.asn4(), p.addPathFor(family.IPv4Unicast))
-		err := ub.BuildGroupedUnicast(params, maxMsgSize, session.SendUpdate)
+		unsent, err := ub.BuildGroupedUnicastUnsent(params, maxMsgSize, session.SendUpdate)
 		message.PutUpdateBuilder(ub)
 		if err != nil {
+			p.recordOriginRefusal(err, unsent, routeWriteFailed)
 			routesLogger().Debug("grouped unicast error", "peer", addr, "error", err)
 			if isRouteScopedSendError(err) {
 				continue
@@ -315,6 +321,7 @@ func (p *Peer) withdrawStaticRoutes(session *Session, routes []StaticRoute, maxM
 		fam := route.Family()
 		nextHop, nhErr := p.resolveNextHop(session, route.NextHop, fam)
 		if nhErr != nil {
+			p.recordRefusal(routeNextHopFailed, 1, refusalDetail{fix: staticNextHopFix})
 			routesLogger().Warn("static route not withdrawn: its next hop no longer resolves",
 				"peer", p.addrString, "prefix", route.Prefix, "error", nhErr)
 			continue
@@ -325,6 +332,7 @@ func (p *Peer) withdrawStaticRoutes(session *Session, routes []StaticRoute, maxM
 		update, buildErr := buildStaticRouteUpdateNew(ub, route, nextHop, p.linkLocalNextHopFor(session, nextHop, fam), p.sendCtx.Load(), prefixSIDAllowed)
 		if buildErr != nil {
 			message.PutUpdateBuilder(ub)
+			p.recordOriginFailure(buildErr, 1)
 			routesLogger().Warn("static route not withdrawn: its announcement does not build",
 				"peer", p.addrString, "prefix", route.Prefix, "error", buildErr)
 			continue
@@ -332,17 +340,20 @@ func (p *Peer) withdrawStaticRoutes(session *Session, routes []StaticRoute, maxM
 		body, ok := updateBody(handle.Buf, update)
 		message.PutUpdateBuilder(ub)
 		if !ok {
+			p.recordRefusal(routeSizeExceeded, 1, refusalDetail{fix: staticRouteFix})
 			routesLogger().Warn("static route not withdrawn: its announcement does not fit the build buffer",
 				"peer", p.addrString, "prefix", route.Prefix)
 			continue
 		}
 		withdrawn, changed := message.SynthesizeWithdraw(body, addPath)
 		if !changed {
+			p.recordRefusal(routeBuildFailed, 1, refusalDetail{fix: staticRouteFix})
 			routesLogger().Warn("static route not withdrawn: its announcement carries no reachable route",
 				"peer", p.addrString, "prefix", route.Prefix)
 			continue
 		}
 		if err := session.sendBodyWithSplit(context.Background(), withdrawn, maxMsgSize, addPath, false); err != nil {
+			p.recordOriginRefusal(err, 1, routeWriteFailed)
 			routesLogger().Debug("withdraw send error", "peer", p.addrString, "prefix", route.Prefix, "error", err)
 			if isRouteScopedSendError(err) {
 				continue
@@ -471,6 +482,7 @@ func sameStaticRouteSet(a, b []StaticRoute) bool {
 // hop failed to resolve. Rate-limited per peer so a broken next-hop policy
 // over many configured routes emits one coded warning per second.
 func (p *Peer) warnStaticNextHopUnresolved(addr string, prefix netip.Prefix, nhErr error) {
+	p.recordRefusal(routeNextHopFailed, 1, refusalDetail{fix: staticNextHopFix})
 	prefixStr := prefix.String()
 	subject := addr
 	if subject == "" {

@@ -150,10 +150,10 @@ func TestAnnounceNLRIBatch_NextHopUnencodableIsNotFamilyMismatch(t *testing.T) {
 // queued the route and answered nil, for a route its drain could never send.
 //
 // VALIDATES: the answer is an operator error whose cause is ErrNextHopUnset,
-// not ErrNoPeersAcceptedFamily, naming the family, and whose fix gives the
-// update text form (next-hop before the first section) and the update hex or
-// b64 form (nhop set); TestAnnounceNLRIBatch_FamilyNotNegotiated still pins
-// ErrNoPeersAcceptedFamily for a peer that lacks the family.
+// not ErrNoPeersAcceptedFamily, naming the family. Its fix gives the update
+// text form, and its explanation gives the update hex or b64 form.
+// TestAnnounceNLRIBatch_FamilyNotNegotiated still pins ErrNoPeersAcceptedFamily
+// for a peer that lacks the family.
 // PREVENTS: the operator being told no peer carries the family when the
 // command carried no next hop.
 func TestAnnounceNLRIBatch_NoNextHopNamesTheCause(t *testing.T) {
@@ -201,8 +201,75 @@ func TestAnnounceNLRIBatch_NoNextHopNamesTheCause(t *testing.T) {
 			var operr *opererr.Error
 			require.True(t, errors.As(err, &operr), "the refusal is an operator error")
 			assert.Equal(t, "the announce of ipv4/unicast routes names no next hop", operr.Problem())
-			assert.Equal(t, "update text next-hop <address> or update text next-hop self, before the first nlri or mp section "+
-				"(update hex or b64: nhop set with the address encoded, or nhop set self, before the nlri section)", operr.Fix())
+			assert.Equal(t, "send bgp <selector> update text next-hop <address|self> nlri add prefix <prefix>", operr.Fix())
+			assert.Contains(t, operr.Why(), "send bgp <selector> update <hex|b64> attr set <encoded-attributes> "+
+				"nhop set <encoded-address|self> nlri ipv4/unicast add <encoded-nlri>")
+		})
+	}
+}
+
+// VALIDATES: AC-36. An UPDATE batch refused for a missing next hop publishes
+// the same text command in doctor and in its error. The error also gives the
+// complete wire command.
+// PREVENTS: a diagnostic fix that cannot be used to retry the announcement.
+func TestAnnounceNLRIBatch_NoNextHopSharesDoctorFix(t *testing.T) {
+	const wireCommandPrefix = "send bgp <selector> update <hex|b64> attr set <encoded-attributes> " +
+		"nhop set <encoded-address|self> nlri "
+	tests := []struct {
+		family      family.Family
+		prefix      string
+		established bool
+		textCommand string
+		wireCommand string
+	}{
+		{
+			family:      family.IPv4Unicast,
+			prefix:      "203.0.113.0/24",
+			established: true,
+			textCommand: "send bgp <selector> update text next-hop <address|self> nlri add prefix <prefix>",
+			wireCommand: wireCommandPrefix + "ipv4/unicast add <encoded-nlri>",
+		},
+		{
+			family:      family.IPv6Unicast,
+			prefix:      "2001:db8::/32",
+			textCommand: "send bgp <selector> update text next-hop <address|self> mp ipv6/unicast add <nlri>",
+			wireCommand: wireCommandPrefix + "ipv6/unicast add <encoded-nlri>",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.family.String(), func(t *testing.T) {
+			settings := &PeerSettings{
+				Connection: ConnectionBoth,
+				Address:    netip.MustParseAddr("192.0.2.2"),
+				LocalAS:    65000,
+				PeerAS:     65001,
+				RouterID:   0x01020301,
+			}
+			peer := NewPeer(settings)
+			if tt.established {
+				peer.state.Store(int32(PeerStateEstablished))
+			}
+			peer.negotiated.Store(&NegotiatedCapabilities{families: map[family.Family]bool{tt.family: true}})
+			a := &reactorAPIAdapter{r: &Reactor{
+				attrModHandlers: attrModHandlersWithDefaults(),
+				config:          &Config{LocalAS: 65000},
+				peers:           map[netip.AddrPort]*Peer{settings.PeerKey(): peer},
+			}}
+			batch := bgptypes.NLRIBatch{
+				Family: tt.family,
+				NLRIs:  []nlri.NLRI{nlri.NewINET(tt.family, netip.MustParsePrefix(tt.prefix), 0, false)},
+			}
+
+			err := a.AnnounceNLRIBatch(t.Context(), selector.Addr(settings.Address), batch, plugin.OperatorSender())
+			require.ErrorIs(t, err, ErrNextHopUnset)
+			var refusal *opererr.Error
+			require.ErrorAs(t, err, &refusal)
+			row, found := refusalFinding(peer, codeDoctorBGPRouteNotSent)
+			require.True(t, found)
+			assert.Contains(t, row.Message, "next hop: 1.")
+			assert.Equal(t, refusal.Fix(), row.Fix)
+			assert.Equal(t, tt.textCommand, row.Fix)
+			assert.Contains(t, refusal.Why(), tt.wireCommand)
 		})
 	}
 }

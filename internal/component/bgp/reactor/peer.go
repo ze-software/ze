@@ -197,6 +197,9 @@ type peerOp struct {
 // if/else at every drain point (peer_initial_sync.go has two).
 func sessionTeardown(session *Session, notice teardownNotice, automatic bool) error {
 	if automatic {
+		if notice.subcode == message.NotifyCeaseOutOfResources {
+			session.forwardCondition.tornDown.Store(true)
+		}
 		return session.teardownWith(notice, fsm.EventAutomaticStop)
 	}
 	return session.teardownWith(notice, fsm.EventManualStop)
@@ -211,13 +214,13 @@ const maxOpQueueSize = 2_000_000
 
 func (settings *PeerSettings) operationQueueLimit() int {
 	if settings.OpQueueSize != 0 {
-		return int(min(settings.OpQueueSize, maxOpQueueSize))
+		return int(min(settings.OpQueueSize, maxOpQueueSize)) //nolint:gosec // The queue cap fits in a 32-bit int.
 	}
 	limit := uint32(DefaultOpQueueSize)
 	for _, maximum := range settings.PrefixMaximum {
 		limit = max(limit, maximum)
 	}
-	return int(min(limit, maxOpQueueSize))
+	return int(min(limit, maxOpQueueSize)) //nolint:gosec // The queue cap fits in a 32-bit int.
 }
 
 // Peer wraps a Session with reconnection logic.
@@ -259,7 +262,11 @@ type Peer struct {
 	// plugin holding its OPEN policy could not be asked, for the bgp-runtime
 	// doctor check; nil while the last validation was answered. See
 	// recordOpenValidation (doctor_snapshot.go).
-	openValidation atomic.Pointer[openValidationSnapshot]
+	refusals                    peerRefusals
+	importHoldExpired           atomic.Bool
+	asSetWithdrawn              atomic.Uint64
+	openValidation              atomic.Pointer[openValidationSnapshot]
+	establishedForwardCondition atomic.Pointer[forwardCondition]
 	// releasedAfterRefusal marks a member that an accepted correction started
 	// while another peer still blocked the global startup barrier. Under r.mu.
 	releasedAfterRefusal bool

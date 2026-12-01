@@ -10,6 +10,7 @@ import (
 	"net/netip"
 	"unicode/utf8"
 
+	"github.com/ze-software/ze/internal/component/bgp/wireu"
 	"github.com/ze-software/ze/internal/component/plugin"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	bgpevents "github.com/ze-software/ze/internal/core/bgp/events"
@@ -52,9 +53,52 @@ type sendOrigin struct {
 	sendType string
 }
 
+// permissionRoutes belongs to the synchronous permission check. It is never
+// retained with the forwarding item's sender or the session's AIGP origin.
+type permissionRoutes struct {
+	routes    int               // NLRIs in a batch; an End-of-RIB or unframeable UPDATE is one unit
+	wire      *wireu.WireUpdate // frame the cached update only if a destination actually refuses
+	cachedIDs []uint64
+}
+
 // announceOrigin is the origin of a command that puts an UPDATE on the wire.
 func announceOrigin(sender plugin.Sender) sendOrigin {
 	return sendOrigin{sender: sender, sendType: bgpevents.SendUpdate}
+}
+
+// refusedUnits reads the exact route count on a rejected destination only.
+// The cache read lock protects the bytes during the walk without changing
+// ownership or retaining an UPDATE on behalf of a refused destination.
+func (o permissionRoutes) refusedUnits(peer *Peer) int {
+	if o.wire != nil {
+		return refusedWireUnits(o.wire)
+	}
+	if len(o.cachedIDs) == 0 {
+		return max(1, o.routes)
+	}
+	count := 0
+	ids := dedupIDs(o.cachedIDs)
+	cache := peer.reactor.recentUpdates
+	if cache == nil {
+		return len(ids)
+	}
+	cache.mu.RLock()
+	defer cache.mu.RUnlock()
+	for _, id := range ids {
+		entry, found := cache.entries.Get(id)
+		if !found {
+			count++ // The expired UPDATE is one refused unit with unknown NLRI.
+			continue
+		}
+		if entry.aborted {
+			count++
+			continue
+		}
+		if entry.update.receivedPeer != peer {
+			count += refusedWireUnits(entry.update.WireUpdate)
+		}
+	}
+	return count
 }
 
 // refreshOrigin is the origin of a command that puts a ROUTE-REFRESH on the wire.
@@ -151,7 +195,7 @@ func (p *Peer) maySend(origin sendOrigin) bool {
 //
 // Filters IN PLACE, so the caller must not reuse the slice it passed. The caller
 // must hold r.mu (read or write): this reads each peer's settings in place.
-func filterPermittedPeers(matched []*Peer, origin sendOrigin) (permitted []*Peer, refused int) {
+func filterPermittedPeers(matched []*Peer, origin sendOrigin, routes ...permissionRoutes) (permitted []*Peer, refused int) {
 	if origin.sender.IsOperator() {
 		return matched, 0
 	}
@@ -162,7 +206,7 @@ func filterPermittedPeers(matched []*Peer, origin sendOrigin) (permitted []*Peer
 			continue
 		}
 		refused++
-		sendPermissionDenied(peer, origin)
+		sendPermissionDenied(peer, origin, routes...)
 	}
 	return permitted, refused
 }
@@ -236,10 +280,18 @@ func fitSendRefusalFix(fix string) string {
 // two happened (ai/rules/evidence.md -- fail closed OR say something; this
 // logs at WARN, increments the single bus refusal counter, and raises
 // diagnostic.CodeDoctorPluginRequestRefused on the report bus).
-func sendPermissionDenied(peer *Peer, origin sendOrigin) {
+func sendPermissionDenied(peer *Peer, origin sendOrigin, routes ...permissionRoutes) {
 	process := origin.sender.String()
 	participant := busSendParticipant(origin.sender)
 	msg := busSendMessage(origin.sendType)
+	if msg == bgpUpdateBusMessage {
+		name, _ := origin.sender.Process()
+		units := 1
+		if len(routes) != 0 {
+			units = routes[0].refusedUnits(peer)
+		}
+		peer.recordRefusal(busUpdateDenied, units, refusalDetail{subject: name})
+	}
 	peerPath := deliveryPeerPathForSettings(peer.settings)
 	if peerPath == "" {
 		peerPath = peer.settings.Address.String()

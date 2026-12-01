@@ -68,6 +68,7 @@ type Policy struct {
 	requiresIngress bool
 	library         LibraryChain
 	templated       TemplatedChain
+	failedMember    string
 	implied         []ImpliedFilter
 }
 
@@ -197,6 +198,9 @@ func (p Policy) SameDecisions(other Policy) bool {
 	if p.chain.Final() != other.chain.Final() {
 		return false
 	}
+	if p.failedMember != other.failedMember {
+		return false
+	}
 	if !slices.Equal(p.chain.Refs(), other.chain.Refs()) {
 		return false
 	}
@@ -242,6 +246,16 @@ func (p Policy) NamesExternalFilter(plugin, filter string) bool {
 		}
 	}
 	return false
+}
+
+// FailedMember names the unresolved member of the fail-closed chain installed
+// in place of a dynamic template. An explicitly rejecting policy has none.
+func (p Policy) FailedMember() string { return p.failedMember }
+
+// WithFailedMember records which resolved member prevented compilation.
+func (p Policy) WithFailedMember(name string) Policy {
+	p.failedMember = name
+	return p
 }
 
 // Library answers the compiled library chain, nil when the policy has none.

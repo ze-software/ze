@@ -561,6 +561,9 @@ func (a *reactorAPIAdapter) ForwardUpdate(sel *selector.Selector, updateID uint6
 	origin := announceOrigin(sender)
 	update, ok := a.r.recentUpdates.getRetained(updateID)
 	if !ok {
+		if origin.sender.IsSet() && requireBoundForwardContext(sender, nil) == nil {
+			a.recordUnavailableForward(sel, origin, nil, nil, forwardCacheExpired)
+		}
 		return ErrUpdateExpired
 	}
 	defer a.r.recentUpdates.Release(updateID)
@@ -588,6 +591,7 @@ func (a *reactorAPIAdapter) ForwardUpdate(sel *selector.Selector, updateID uint6
 	}
 	srcInfo, sourceErr := originalCachedSource(update)
 	if sourceErr != nil {
+		a.recordUnavailableForward(sel, origin, update.receivedPeer, update.WireUpdate, forwardSourceMissing)
 		return sourceErr
 	}
 	// Resolve destinations only after immutable original source validation. A
@@ -606,7 +610,7 @@ func (a *reactorAPIAdapter) ForwardUpdate(sel *selector.Selector, updateID uint6
 	// The permission is resolved under the same lock the match ran under, and
 	// before the source is judged: a destination this process may not reach is
 	// not a destination, whatever the source turns out to be.
-	permittedPeers, refused := filterPermittedPeers(matchingPeers, origin)
+	permittedPeers, refused := filterPermittedPeers(matchingPeers, origin, permissionRoutes{wire: update.WireUpdate})
 	a.r.mu.RUnlock()
 
 	if len(permittedPeers) == 0 && refused > 0 {
@@ -618,6 +622,9 @@ func (a *reactorAPIAdapter) ForwardUpdate(sel *selector.Selector, updateID uint6
 	// the zero value would silently look like "IBGP=no, no reflection needed".
 	// See errForwardNoSource.
 	if !srcInfo.resolved {
+		for _, peer := range permittedPeers {
+			peer.recordForwardRefusal(forwardSourceMissing, update.WireUpdate)
+		}
 		fwdLogger().Warn("forward refused: source peer is not an established peer",
 			"code", codeDoctorBGPSessionDropped,
 			"id", updateID, "source", update.SourcePeerIP, "plugin", pluginName)
@@ -630,6 +637,25 @@ func (a *reactorAPIAdapter) ForwardUpdate(sel *selector.Selector, updateID uint6
 
 	srcInfo.sender = sender
 	return a.forwardUpdateCore(update, updateID, permittedPeers, srcInfo)
+}
+
+// A cached-source admission failure precedes normal destination selection.
+// Count only a destination the command addressed and was authorized to reach.
+func (a *reactorAPIAdapter) recordUnavailableForward(sel *selector.Selector, origin sendOrigin, source *Peer, update *wireu.WireUpdate, reason refusalReason) {
+	count := refusedWireUnits(update)
+	a.r.mu.RLock()
+	defer a.r.mu.RUnlock()
+	for _, peer := range a.r.peers {
+		if peer == source {
+			continue
+		}
+		if !sel.Matches(peer.Settings().Address) {
+			continue
+		}
+		if origin.sender.IsOperator() || peer.maySend(origin) {
+			peer.recordRefusal(reason, count, refusalDetail{})
+		}
+	}
 }
 
 // forwardSourceInfo holds source-peer facts resolved once per ForwardUpdate call
@@ -863,7 +889,7 @@ func (a *reactorAPIAdapter) forwardUpdateSection(update *ReceivedUpdate, updateI
 			ordinaryDestinations--
 			continue
 		}
-		nextHopRefusal := withholdNone
+		nextHopRefusal, singleNextHopRefusal := withholdNone, withholdNone
 		facts := peer.forwardFacts()
 		if facts == nil {
 			continue
@@ -955,6 +981,7 @@ func (a *reactorAPIAdapter) forwardUpdateSection(update *ReceivedUpdate, updateI
 		// may produce a full wire override.
 		var exportWireOverride *wireu.WireUpdate
 		var exportRemovals [][]byte
+		var withdrawMember string
 		var egressNextHop policychain.NextHopIntent
 		var egressRawOverride bool
 		var egressNextHopAfterRaw bool
@@ -976,12 +1003,13 @@ func (a *reactorAPIAdapter) forwardUpdateSection(update *ReceivedUpdate, updateI
 			withdrawn := false
 			for range a.r.orderedEgressSteps {
 				chainSession := policyview.ExportSession(destFilter, srcFilter, srcInfo.resolved, srcInfo.exportKind()).WithExportMetadata(update.Meta)
-				res := a.r.runEgressPolicyChain(facts.exportPolicy, facts.addrStr, facts.peerAS, facts.localAS, !facts.isEBGP,
+				res := a.r.runEgressPolicyChainForPeer(peer, facts.exportPolicy, facts.addrStr, facts.peerAS, facts.localAS, !facts.isEBGP,
 					&chainSession, sourceWire)
 				if !res.accept {
 					suppressed = true
 					stepFailed = res.failed
 					withdrawn = res.withdraw
+					withdrawMember = res.withdrawMember
 					break
 				}
 				treatments |= res.treatments
@@ -1117,6 +1145,7 @@ func (a *reactorAPIAdapter) forwardUpdateSection(update *ReceivedUpdate, updateI
 				if peerBaseWire.MixesNLRIFields() {
 					nextHopRefusal = gate
 				} else {
+					singleNextHopRefusal = gate
 					gate.warn(facts, srcAddr, &mods, baseNextHop)
 					mods.SetWithdraw()
 				}
@@ -1176,6 +1205,9 @@ func (a *reactorAPIAdapter) forwardUpdateSection(update *ReceivedUpdate, updateI
 			if !withdrawAll && mods.HasModifications() {
 				splitPool = a.r.fwdPool.outgoingPool(fwdKey{peerAddr: facts.peerKey})
 				modified, bufIdx, modFail := buildModifiedPayload(peerBaseWire.Payload(), &mods, a.r.attrModHandlers, splitPool, nil)
+				if modFail.failed() {
+					peer.recordForwardModifyFailure(modFail, refusalUnits(peerBaseWire.Payload(), peerBaseWire.SourceCtxID()))
+				}
 				a.r.recordModifyFailureAddr(modFail, modifySiteEgressForward, facts.addr)
 				if modFail.failed() {
 					continue
@@ -1201,6 +1233,9 @@ func (a *reactorAPIAdapter) forwardUpdateSection(update *ReceivedUpdate, updateI
 						"id", updateID, "peer", facts.addr, "err", splitErr)
 				}
 			}
+			if len(sectionWires) == 0 {
+				peer.recordForwardWithdrawalFailure(peerBaseWire, withdrawMember)
+			}
 			// SplitWireUpdate MUST own the sections before the intermediate
 			// buffer is returned. A policy edit can remove the other fields:
 			// its single-field fast path aliases base, so that item MUST keep
@@ -1218,6 +1253,7 @@ func (a *reactorAPIAdapter) forwardUpdateSection(update *ReceivedUpdate, updateI
 		for _, peerBaseWire := range wires {
 			modBufIdx, modPoolRef := splitBufIdx, splitPool
 			sectionAIGPCostWithheld := aigpCostWithheld
+			sectionNextHopRefusal := singleNextHopRefusal
 			if partitioned {
 				mods.Reset()
 				baseNextHop := aigpNextHop(peerBaseWire.Payload())
@@ -1239,6 +1275,7 @@ func (a *reactorAPIAdapter) forwardUpdateSection(update *ReceivedUpdate, updateI
 						// native section is refused; the legacy sibling is separate.
 						gate = nextHopRefusal
 					}
+					sectionNextHopRefusal = gate
 					if gate != withholdNone {
 						gate.warn(facts, srcAddr, &mods, baseNextHop)
 						mods.SetWithdraw()
@@ -1300,6 +1337,7 @@ func (a *reactorAPIAdapter) forwardUpdateSection(update *ReceivedUpdate, updateI
 					// Fail closed: an EBGP peer receiving an unprepended path is a
 					// routing-loop risk, and a two-octet peer reads a four-octet path as
 					// garbage (ai/rules/evidence.md).
+					peer.recordForwardRefusal(forwardASPathFailed, peerBaseWire)
 					fwdLogger().Warn("AS_PATH resolve failed, suppressing route",
 						"id", updateID, "peer", facts.addr, "localAS", facts.localAS,
 						"secondaryAS", facts.secondaryAS, "asn4", facts.sendASN4, "err", aspErr)
@@ -1332,9 +1370,15 @@ func (a *reactorAPIAdapter) forwardUpdateSection(update *ReceivedUpdate, updateI
 					modBufIdx, modPoolRef = 0, nil
 				}
 				if err != nil {
+					peer.recordForwardWithdrawalFailure(peerWire, withdrawMember)
 					fwdLogger().Warn("withdrawal conversion failed, suppressing route",
 						"id", updateID, "peer", facts.addr, "err", err)
 					continue
+				}
+				if sectionAIGPCostWithheld {
+					peer.recordForwardRefusal(forwardAIGPCostMissing, peerWire)
+				} else if sectionNextHopRefusal != withholdNone {
+					peer.recordForwardRefusal(forwardNextHopFailed, peerWire)
 				}
 				peerWire = withdrawal
 			} else if mods.HasModifications() {
@@ -1364,6 +1408,9 @@ func (a *reactorAPIAdapter) forwardUpdateSection(update *ReceivedUpdate, updateI
 					// Counts AND says it, once per reason per second; see
 					// recordModifyFailure. This fires once per DESTINATION, so an
 					// unbounded line here scaled with fan-out.
+					if modFail.failed() {
+						peer.recordForwardModifyFailure(modFail, refusalUnits(peerBaseWire.Payload(), peerBaseWire.SourceCtxID()))
+					}
 					a.r.recordModifyFailureAddr(modFail, modifySiteEgressForward, facts.addr)
 					if modFail.failed() {
 						// Fail closed. The policy asked for a change we could not make,
@@ -1458,6 +1505,7 @@ func (a *reactorAPIAdapter) forwardUpdateSection(update *ReceivedUpdate, updateI
 					var attrErr error
 					effectiveWire, attrErr = parseCache.forwardWire(peerWire, preserveOpaque, update)
 					if attrErr != nil {
+						peer.recordForwardRefusal(forwardBadAttributes, peerWire)
 						fwdLogger().Warn("normalizing forwarding attributes", "peer", facts.addr, "error", attrErr)
 						dedup.abandon(candidate)
 						a.r.fwdPool.releaseItem(&item)
@@ -1470,6 +1518,7 @@ func (a *reactorAPIAdapter) forwardUpdateSection(update *ReceivedUpdate, updateI
 						var originErr error
 						pathOrigin, originErr = newFwdPathOrigin(update)
 						if originErr != nil {
+							peer.recordForwardRefusal(forwardPathOriginMissing, peerWire)
 							reportForwardPathOriginFailure(facts.addrStr, originErr)
 							dedup.abandon(candidate)
 							a.r.fwdPool.releaseItem(&item)
@@ -1507,6 +1556,7 @@ func (a *reactorAPIAdapter) forwardUpdateSection(update *ReceivedUpdate, updateI
 			// RFC 7911 Section 2: preserve ingress identity before final admission.
 			if err := prepareFwdPolicy(&item, update, update.WireUpdate, peerWire,
 				mods.IsWithdraw() || sourceWire != update.WireUpdate || exportWireOverride != nil, exportRemovals, facts); err != nil {
+				peer.recordForwardRefusal(forwardRecoveryFailed, peerWire)
 				fwdLogger().Warn("forward provenance failed", "peer", facts.addr, "err", err)
 				dedup.abandon(candidate)
 				a.r.fwdPool.releaseItem(&item)

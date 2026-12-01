@@ -35,10 +35,17 @@ import (
 // RFC 4271 Section 4.3: Multiple UPDATEs may advertise same attributes.
 // RFC 8654: Respects maxSize (4096 or 65535 based on Extended Message).
 func (ub *UpdateBuilder) BuildGroupedUnicast(routes []UnicastParams, maxSize int, emit func(*Update) error) error {
+	_, err := ub.BuildGroupedUnicastUnsent(routes, maxSize, emit)
+	return err
+}
+
+// BuildGroupedUnicastUnsent returns the number of routes not accepted if a
+// chunk fails, including the failed chunk and the remaining suffix.
+func (ub *UpdateBuilder) BuildGroupedUnicastUnsent(routes []UnicastParams, maxSize int, emit func(*Update) error) (int, error) {
 	ub.resetScratch()
 
 	if len(routes) == 0 {
-		return nil
+		return 0, nil
 	}
 
 	// Build attributes once from first route (shared across all emitted chunks).
@@ -48,12 +55,13 @@ func (ub *UpdateBuilder) BuildGroupedUnicast(routes []UnicastParams, maxSize int
 	// Overhead = Header(19) + WithdrawnLen(2) + AttrLen(2) + Attrs
 	overhead := HeaderLen + 4 + len(attrBytes)
 	if overhead > maxSize {
-		return ErrAttributesTooLarge
+		return len(routes), ErrAttributesTooLarge
 	}
 	nlriSpace := maxSize - overhead
 
 	// nlriStart = end of attrBytes = start of the per-chunk NLRI region.
 	// ub.off resets to this between emitted chunks so attrBytes stays valid.
+	chunkStart := 0
 	nlriStart := ub.off
 
 	for i := range routes {
@@ -63,7 +71,7 @@ func (ub *UpdateBuilder) BuildGroupedUnicast(routes []UnicastParams, maxSize int
 
 		// Single NLRI too large to fit any chunk.
 		if nlriLen > nlriSpace {
-			return ErrNLRITooLarge
+			return len(routes) - chunkStart, ErrNLRITooLarge
 		}
 
 		// Would adding this NLRI overflow the current chunk? Flush first.
@@ -73,9 +81,10 @@ func (ub *UpdateBuilder) BuildGroupedUnicast(routes []UnicastParams, maxSize int
 				PathAttributes: attrBytes,
 				NLRI:           ub.scratch[nlriStart:ub.off],
 			}); err != nil {
-				return err
+				return len(routes) - chunkStart, err
 			}
 			ub.off = nlriStart
+			chunkStart = i
 		}
 
 		nlriBytes := ub.alloc(nlriLen)
@@ -88,11 +97,11 @@ func (ub *UpdateBuilder) BuildGroupedUnicast(routes []UnicastParams, maxSize int
 			PathAttributes: attrBytes,
 			NLRI:           ub.scratch[nlriStart:ub.off],
 		}); err != nil {
-			return err
+			return len(routes) - chunkStart, err
 		}
 	}
 
-	return nil
+	return 0, nil
 }
 
 // packGroupedAttributes packs attributes for grouped unicast routes.

@@ -135,13 +135,23 @@ func (p *Peer) recordOpenValidation(verdict error, connectionID uint64, provisio
 // doctorSnapshot copies the peer's state for the doctor check. Safe for
 // concurrent use.
 func (p *Peer) doctorSnapshot() peerDoctorSnapshot {
-	settings := p.settingsSnapshot()
+	p.mu.RLock()
+	settings := new(PeerSettings)
+	*settings = *p.settings
+	importTemplate, exportTemplate := p.dynImportPolicy, p.dynExportPolicy
+	p.mu.RUnlock()
 	snapshot := peerDoctorSnapshot{
 		address: settings.Address.String(),
 		owner:   peerListenOwner(settings),
 		state:   p.State(),
 	}
 	snapshot.runtimeFindings = p.livePeerFindings(settings, snapshot.state)
+	snapshot.runtimeFindings = p.policyCompilationFindings(settings, importTemplate, exportTemplate, snapshot.runtimeFindings)
+	snapshot.runtimeFindings = p.refusalFindings(settings, snapshot.runtimeFindings)
+	if p.importHoldExpired.Load() {
+		snapshot.runtimeFindings = append(snapshot.runtimeFindings, liveDiagnostic(codeDoctorBGPConfigNotInEffect, diagnostic.SeverityError,
+			"BGP peer "+p.addrString+" resumed input after its import policy transaction hold expired before a receipt arrived.", configEffectFix))
+	}
 	snapshot.configFindings = PrefixStaleFindings(settings, p.clock.Now())
 	if snapshot.state == PeerStateEstablished && settings.IsDynamic && settings.PeerAS != 0 {
 		for _, absence := range RFC8212Absences(settings) {
@@ -204,8 +214,12 @@ func (r *Reactor) doctorSnapshot() doctorSnapshot {
 			})
 		}
 	}
-	for _, peer := range r.peers {
-		snapshot.peers = append(snapshot.peers, peer.doctorSnapshot())
+	for key, peer := range r.peers {
+		status := peer.doctorSnapshot()
+		if row, ok := r.fwdPool.forwardCongestionFinding(key, peer); ok {
+			status.runtimeFindings = append(status.runtimeFindings, row)
+		}
+		snapshot.peers = append(snapshot.peers, status)
 	}
 	slices.SortFunc(snapshot.peers, func(a, b peerDoctorSnapshot) int {
 		return strings.Compare(a.address, b.address)
@@ -258,7 +272,7 @@ func (r *Reactor) doctorSnapshot() doctorSnapshot {
 	if r.recentUpdates != nil {
 		snapshot.cache.entries, snapshot.cache.softLimit = r.recentUpdates.occupancy()
 	}
-	snapshot.runtimeFindings = r.liveReactorFindings()
+	snapshot.runtimeFindings = r.configIssues.findings(r.liveReactorFindings())
 	return snapshot
 }
 

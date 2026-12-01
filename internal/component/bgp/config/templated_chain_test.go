@@ -74,6 +74,11 @@ func resolvedImport(t *testing.T, group *reactor.DynamicGroupConfig, remoteAS st
 	}
 	compiled, err := template.WithBoundFilters(refs, template.Bindings()).CompileResolved(filterapi.PeerFilterInfo{})
 	require.NotNil(t, compiled.Library(), "a resolved chain always runs as a library chain, failed or not")
+	if err != nil {
+		require.Contains(t, compiled.FailedMember(), remoteAS, "the fail-closed library retains the failed resolved member")
+	} else {
+		require.Empty(t, compiled.FailedMember(), "successful compilation clears the failed member")
+	}
 	names := make([]string, 0, len(compiled.Filters()))
 	for _, ref := range compiled.Filters() {
 		names = append(names, ref.Name)

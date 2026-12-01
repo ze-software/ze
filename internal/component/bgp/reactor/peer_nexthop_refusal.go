@@ -111,21 +111,28 @@ func namesNextHop(nh bgptypes.RouteNextHop) bool {
 // next hop. Its cause is ErrNextHopUnset, so errors.Is still matches. The
 // route came from update text or from update hex or b64 (a config route takes
 // the static rail and never reaches AnnounceNLRIBatch), and the refusal does
-// not know which, so the fix names the next-hop form of both grammars, as
-// nextHopRefusal does.
-func announceNextHopMissing(fam family.Family) error {
+// not know which, so the error carries a send command for both grammars.
+func announceNextHopMissing(fam family.Family) *opererr.Error {
 	familyName := fam.String()
 
 	var problem textbuf.Buffer
 	problem.Str("the announce of ").Str(familyName).Str(" routes names no next hop")
 
 	var why textbuf.Buffer
-	why.Str("a peer is sent a route only with the address to forward its traffic to, so Ze sent this route to no peer")
+	why.Str("a peer is sent a route only with the address to forward its traffic to, so Ze sent this route to no peer. ").
+		Str("Keep the original attributes and route sections. For a binary announcement, use ").
+		Str("send bgp <selector> update <hex|b64> attr set <encoded-attributes> nhop set <encoded-address|self> nlri ").
+		Str(familyName).Str(" add <encoded-nlri>")
 
-	fix := "update text next-hop <address> or update text next-hop self, before the first nlri or mp section " +
-		"(update hex or b64: nhop set with the address encoded, or nhop set self, before the nlri section)"
+	var fix textbuf.Buffer
+	fix.Str("send bgp <selector> update text next-hop <address|self> ")
+	if fam == family.IPv4Unicast {
+		fix.Str("nlri add prefix <prefix>")
+	} else {
+		fix.Str("mp ").Str(familyName).Str(" add <nlri>")
+	}
 
-	return opererr.Wrap(ErrNextHopUnset, problem.String(), why.String(), fix)
+	return opererr.Wrap(ErrNextHopUnset, problem.String(), why.String(), fix.String())
 }
 
 // sessionAFIName names the address family the session runs over: its

@@ -493,6 +493,11 @@ func TestForwardUpdate_ModsApplied(t *testing.T) {
 // PREVENTS: the panic crashing the reactor loop, and separately a recovered
 // panic leaking a route the policy was meant to change.
 func TestForwardUpdate_ModHandlerPanic(t *testing.T) {
+	forwardWithPanickingMED(t)
+}
+
+func forwardWithPanickingMED(t *testing.T) *Peer {
+	t.Helper()
 	ctx := bgpctx.EncodingContextForASN4(true)
 	ctxID, _ := bgpctx.Registry.Register(ctx)
 
@@ -582,6 +587,7 @@ func TestForwardUpdate_ModHandlerPanic(t *testing.T) {
 	n := len(dispatched)
 	mu.Unlock()
 	assert.Zero(t, n, "a recovered handler panic must suppress, not forward unmodified")
+	return peer
 }
 
 // TestForwardUpdate_ModsNoHandler verifies that a mod key with no registered

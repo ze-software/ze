@@ -212,7 +212,8 @@ func TestSafeIngressFilterPanicRejects(t *testing.T) {
 	src := filterapi.PeerFilterInfo{Address: mustParseAddr("10.0.0.1"), PeerAS: 65001}
 	meta := make(map[string]any)
 
-	accept, modified := safeIngressFilter(panicFilter, src, []byte{0x00, 0x00, 0x00, 0x00}, meta)
+	accept, modified, panicked := safeIngressFilter(panicFilter, src, []byte{0x00, 0x00, 0x00, 0x00}, meta)
+	assert.True(t, panicked)
 	assert.False(t, accept, "panicking ingress filter must reject (fail-closed)")
 	assert.Nil(t, modified, "panicking ingress filter must not return modified payload")
 }
@@ -227,9 +228,10 @@ func TestSafeIngressFilterNormalPassthrough(t *testing.T) {
 	src := filterapi.PeerFilterInfo{Address: mustParseAddr("10.0.0.1"), PeerAS: 65001}
 	meta := make(map[string]any)
 
-	accept, modified := safeIngressFilter(normalFilter, src, []byte{0x00, 0x00, 0x00, 0x00}, meta)
+	accept, modified, panicked := safeIngressFilter(normalFilter, src, []byte{0x00, 0x00, 0x00, 0x00}, meta)
 	assert.True(t, accept)
 	assert.Nil(t, modified)
+	assert.False(t, panicked)
 	assert.Equal(t, 42, meta["test"], "meta should carry filter's value")
 }
 

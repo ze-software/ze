@@ -2287,6 +2287,26 @@ needs no reactor.
 | `doctor-bgp-context-exhausted` | error | A constructed send or receive encoding context has no registry ID. The affected forwarding path skips ASN width and ADD-PATH conversion | Restart Ze using the service or process command printed by doctor |
 | `doctor-bgp-capture-stopped` | warning | The selected session stopped recording after it opened its capture file. The row names the file and size or I/O failure | Inspect the capture settings, disk and named file, then start a fresh capture |
 | `doctor-bgp-recovery-owner-missing` | error | A source withdrawal needed route election. The RIB recovery command has no owner or its owner cannot receive this source's UPDATEs | Configure the recovery provider or repair the reported source or endpoint grant and commit |
+| `doctor-bgp-filter-failing` | error | A member failed to evaluate or its changes could not be applied. The peer names the last member, direction, outcome, count and time | Run the displayed `show policy test` command with the UPDATE to reproduce the policy decision |
+| `doctor-bgp-filter-not-compiled` | error | An active attachment has no compiled filter, or a dynamic group's template resolved to an undefined member. A corrected policy clears the row | Remove the named attachment or define its missing policy |
+| `doctor-bgp-send-refused` | warning | The bus denied a process permission to send an UPDATE to this peer | Apply the indicated sender or receiver grant and commit |
+| `doctor-bgp-route-not-sent`, `doctor-bgp-forward-suppressed`, `doctor-bgp-aspath-edit-skipped` | warning | The peer's refusal counts by cause, including its latest reason and time | Inspect the route, next hop or destination in the finding |
+| `doctor-bgp-peer-congested` | warning | The destination's forwarding worker could not keep up, a transport write failed, or congestion forced a teardown. The row includes the current overflow depth | Inspect the named peer |
+| `doctor-bgp-malformed-from-peer` | warning | Received messages counted by disposition. The first occurrence of each disposition on each connection also raises a recent event | Inspect the sending peer |
+| `doctor-bgp-as-set-withdrawn` | warning | The number of routes replaced by withdrawals because their paths contained AS_SET or AS_CONFED_SET | The finding names the peer's `session as-set accept` command |
+| `doctor-bgp-config-not-in-effect` | error | A reload, rollback, peer filter rebuild or import-policy transaction failed. Each operation keeps its own outcome | Inspect `show config diff`, correct the affected configuration and commit |
+
+A peer keeps its refusal counts for its lifetime in the reactor. A reconnect
+keeps the counts and starts a new set of per-connection malformed-message
+events. Each refusal updates its count, time and reason together. A doctor
+read leaves those values intact.
+
+<!-- source: internal/component/bgp/reactor/doctor_refusals.go -- Peer.recordRefusal, Peer.refusalFindings -->
+<!-- source: internal/component/bgp/reactor/doctor_policy_compilation.go -- Peer.policyCompilationFindings -->
+<!-- source: internal/component/bgp/reactor/doctor_congestion.go -- fwdPool.forwardCongestionFinding -->
+<!-- test: internal/component/bgp/reactor/doctor_refusals_test.go TestConcurrentPeerRefusalRecord -->
+<!-- test: internal/component/bgp/reactor/doctor_refusals_test.go TestBGPRuntimeConfigNotInEffect -->
+
 
 A failed listener address read and a failed peer next-hop address read have
 independent rows under `doctor-bgp-address-read-failed`. Each clears when its

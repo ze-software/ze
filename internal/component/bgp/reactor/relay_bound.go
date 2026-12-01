@@ -105,15 +105,15 @@ func (a *reactorAPIAdapter) ForwardUpdatesBound(ctx context.Context, ids []uint6
 	}
 	return a.forwardUpdates(ids, destinations, name, sender, request)
 }
-func (a *reactorAPIAdapter) relayDestinationPeers(address netip.Addr, sender plugin.Sender, bound *boundForwardRequest) ([]*Peer, error) {
+func (a *reactorAPIAdapter) relayDestinationPeers(address netip.Addr, sender plugin.Sender, bound *boundForwardRequest, routes permissionRoutes) ([]*Peer, error) {
 	if bound == nil {
 		return a.resolveDestinationPeers([]netip.AddrPort{netip.AddrPortFrom(address, 0)})
 	}
 	a.r.mu.RLock()
 	defer a.r.mu.RUnlock()
-	return a.matchBoundDestination(selector.Addr(address), announceOrigin(sender))
+	return a.matchBoundDestination(selector.Addr(address), announceOrigin(sender), routes)
 }
-func (a *reactorAPIAdapter) cachedDestinationPeers(destinations []netip.AddrPort, sender plugin.Sender, bound *boundForwardRequest) ([]*Peer, error) {
+func (a *reactorAPIAdapter) cachedDestinationPeers(destinations []netip.AddrPort, sender plugin.Sender, bound *boundForwardRequest, routes permissionRoutes) ([]*Peer, error) {
 	if bound == nil {
 		return a.resolveDestinationPeers(destinations)
 	}
@@ -131,7 +131,7 @@ func (a *reactorAPIAdapter) cachedDestinationPeers(destinations []netip.AddrPort
 			bound.targetError = errors.Join(bound.targetError, err)
 			continue
 		}
-		matching, err := a.matchBoundDestination(selector.Addr(address), announceOrigin(narrowed))
+		matching, err := a.matchBoundDestination(selector.Addr(address), announceOrigin(narrowed), routes)
 		if err != nil {
 			bound.targetError = errors.Join(bound.targetError, err)
 			continue

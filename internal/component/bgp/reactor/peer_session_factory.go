@@ -28,6 +28,7 @@ func (p *Peer) newSessionWithEpoch(epoch negotiationEpoch) *Session {
 	session := NewSession(p.settings)
 	p.mu.RUnlock()
 	session.negotiationEpoch = epoch
+	session.doctorPeer = p
 	session.bfdOptIn = p.bfdSettings
 	session.typedNLRIHeld = &p.typedNLRIHeld
 	session.SetClock(p.clock)

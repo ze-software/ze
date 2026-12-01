@@ -604,8 +604,18 @@ type updateSendCounts struct {
 }
 
 type commitUpdateSender struct {
-	peer   *Peer
-	counts updateSendCounts
+	peer                *Peer
+	counts              updateSendCounts
+	acceptedBeforeError int // accepted chunks in a partially refused send; reset on every send error
+}
+
+func (c *commitUpdateSender) RecordRouteRefusal(err error, count int, sending bool) {
+	reason := routeBuildFailed
+	if sending {
+		reason = routeWriteFailed
+		count -= c.acceptedBeforeError
+	}
+	c.peer.recordOriginRefusal(err, count, reason)
 }
 
 func (c *commitUpdateSender) SendUpdate(update *message.Update) error {
@@ -613,10 +623,14 @@ func (c *commitUpdateSender) SendUpdate(update *message.Update) error {
 	session := c.peer.session
 	c.peer.mu.RUnlock()
 	if session == nil {
+		c.acceptedBeforeError = 0
 		return ErrNotConnected
 	}
 	var counts updateSendCounts
 	err := session.sendUpdateCounted(context.Background(), update, &counts, false, nil, (*Session).writeUpdate)
+	if err != nil {
+		c.acceptedBeforeError = int(counts.announcedRoutes + counts.withdrawnRoutes) //nolint:gosec // Counts cover only this single submitted UPDATE.
+	}
 	c.counts.announcedRoutes += counts.announcedRoutes
 	c.counts.withdrawnRoutes += counts.withdrawnRoutes
 	c.counts.updates += counts.updates

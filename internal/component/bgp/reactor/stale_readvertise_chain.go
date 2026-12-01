@@ -24,6 +24,7 @@ const metaStaleKey = "stale"
 // runs it: the policy, and the encoding of the body the rail built for the
 // destination. The zero value holds no chain.
 type staleChain struct {
+	owner  *Peer
 	policy filterapi.Policy
 	// ctxID and asn4 describe the body: it is built in the destination's
 	// send context, so its AS_PATH is 2- or 4-octet by the destination's ASN4.
@@ -47,7 +48,7 @@ type staleChain struct {
 // chain also sees the watermark that was raised with it.
 func staleChainFor(peer *Peer, message uint64) staleChain {
 	peer.mu.RLock()
-	chain := staleChain{policy: peer.settings.ExportPolicy, ctxID: peer.sendCtxID, asn4: true,
+	chain := staleChain{owner: peer, policy: peer.settings.ExportPolicy, ctxID: peer.sendCtxID, asn4: true,
 		generation: peer.exportGeneration.Load(), judgeAll: peer.exportPolicyNewerThan(message), unowned: message == 0}
 	peer.mu.RUnlock()
 	if ctx := peer.sendCtx.Load(); ctx != nil {
@@ -160,7 +161,7 @@ func (r *Reactor) runStaleChain(chain staleChain, dest filterapi.PeerFilterInfo,
 	// the rail carries no source peer.
 	session := policyview.ExportSession(dest, filterapi.PeerFilterInfo{}, false, filterapi.ExportExplicit).
 		WithExportMetadata(map[string]any{metaStaleKey: stale})
-	intent := libraryIntentContext{asn4: chain.asn4, localAS: dest.LocalAS, peerAS: dest.PeerAS,
+	intent := libraryIntentContext{owner: chain.owner, asn4: chain.asn4, localAS: dest.LocalAS, peerAS: dest.PeerAS,
 		asPathEditable: !dest.IsIBGP}
 	address := dest.Address.String()
 	run := func(payload []byte) libraryResult {

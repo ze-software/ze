@@ -474,7 +474,8 @@ func TestRFC4271MEDAlterationHappensAtIngress(t *testing.T) {
 		}
 		src := filterapi.PeerFilterInfo{Address: netip.MustParseAddr("10.0.0.1"), PeerAS: 65001}
 
-		accept, modified := safeIngressFilter(medFilter, src, original, map[string]any{})
+		accept, modified, panicked := safeIngressFilter(medFilter, src, original, map[string]any{})
+		require.False(t, panicked)
 		require.True(t, accept)
 		require.Equal(t, rewritten, modified,
 			"the altered MED is what the ingress loop installs before dispatch")

@@ -1276,6 +1276,11 @@ func TestRFC8212ImportAbortHoldsInputUntilRejection(t *testing.T) {
 // receipt's completion deadline, and the late receipt reports that expiry.
 // Method: fake session clock advanced past the completion deadline.
 func TestRFC8212ImportAbortHoldExpires(t *testing.T) {
+	expireAbortedImportHold(t)
+}
+
+func expireAbortedImportHold(t *testing.T) *rfc8212ImportFixture {
+	t.Helper()
 	fx := newRFC8212ImportFixture(t, false)
 	j := &rfc8212TxJournal{Journal: sdk.NewJournal(), txID: "tx-hold-expiry", deadline: time.Now().Add(30 * time.Second)}
 	require.NoError(t, fx.swap(j))
@@ -1293,4 +1298,5 @@ func TestRFC8212ImportAbortHoldExpires(t *testing.T) {
 	require.ErrorContains(t, err, "completion deadline")
 	require.ErrorContains(t, err, fx.peer.addrString)
 	fx.settled(t, true)
+	return fx
 }

@@ -462,6 +462,7 @@ func runBGPEngine(conn net.Conn) (result int) {
 		j := sdk.NewJournal()
 		if err := bgpReactor.ReconcilePeersWithJournal(tree, j); err != nil {
 			if rollbackErrs := j.Rollback(); len(rollbackErrs) > 0 {
+				recordBGPRollbackFailure(bgpReactor)
 				log.Error("bgp apply: rollback errors", "count", len(rollbackErrs))
 			}
 			return fmt.Errorf("bgp apply: %w", err)
@@ -479,6 +480,7 @@ func runBGPEngine(conn net.Conn) (result int) {
 			return nil
 		}
 		if errs := j.Rollback(); len(errs) > 0 {
+			recordBGPRollbackFailure(bgpReactor)
 			return fmt.Errorf("bgp rollback: %d errors", len(errs))
 		}
 		log.Info("bgp config rolled back")
@@ -497,6 +499,7 @@ func runBGPEngine(conn net.Conn) (result int) {
 	p.OnConfigOperationApply(func(input sdk.ConfigOperationApplyInput) (*sdk.ConfigOperationApplyOutput, error) {
 		captureBGPConfigEvent(bgpReactor, captureOperationPhase(input.Operation.Type), input.TransactionID, &input.Operation)
 		j := newBGPOperationJournal(input.TransactionID, input.DeadlineMS)
+		j.rollbackOwner = bgpReactor
 		out, err := applyBGPOperation(&input.Operation, bgpReactor, j)
 		if err != nil {
 			return nil, errors.Join(err, errors.Join(j.Rollback()...))
@@ -578,4 +581,12 @@ func runBGPEngine(conn net.Conn) (result int) {
 	}
 
 	return 0
+}
+
+// recordBGPRollbackFailure publishes the verdict at the journal owner. The
+// reactor has no access to a completed rollback's errors after the callback.
+func recordBGPRollbackFailure(handle registry.BGPReactorHandle) {
+	if recorder, ok := handle.(interface{ RecordRollbackFailure() }); ok {
+		recorder.RecordRollbackFailure()
+	}
 }

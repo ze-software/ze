@@ -216,14 +216,15 @@ send bgp upstream1 update text nlri del prefix 1.0.0.0/24
 
 ## Wire Mode - Raw Bytes (hex/b64)
 
-In wire modes, attributes are encoded as a single blob, nhop as wire bytes:
+Wire-mode announcements require `attr set` with one encoded attribute blob.
+`nhop set` takes an address encoded in the same mode or the literal `self`.
 
 ```
-update hex [attr set <hex-bytes>] [nhop set <hex-nhop>] nlri <family> add <hex-nlri>...
-update b64 [attr set <b64-bytes>] [nhop set <b64-nhop>] nlri <family> add <b64-nlri>...
+update hex attr set <hex-bytes> [nhop set <hex-nhop|self>] nlri <family> add <hex-nlri>...
+update b64 attr set <b64-bytes> [nhop set <b64-nhop|self>] nlri <family> add <b64-nlri>...
 ```
 
-Only `attr set` and `nhop set` supported (no `add`/`del` for wire bytes).
+<!-- source: internal/component/bgp/plugins/cmd/update/update_wire.go -- ParseUpdateWire, parseWireNhopSection -->
 
 The attribute blob still passes the session writer's checks. An `attr set` whose
 AS_PATH or AS4_PATH holds an AS_SET (type 1) or AS_CONFED_SET (type 4) segment is
@@ -1162,17 +1163,26 @@ operation cannot retire a replacement connection.
 
 | Check | Result |
 |-------|--------|
-| Announce without next-hop | The parser accepts it; the reactor refuses it before trying any peer, established or still coming up, with the operator error `the announce of <family> routes names no next hop`, why, and the fix: `next-hop <address>` or `next-hop self` before the first `nlri` or `mp` section (`nhop set` in `update hex` or `b64`). A family whose routes carry no next hop (FlowSpec) is not refused |
+| Announce without next-hop | The parser accepts it. The reactor refuses it before trying any peer, established or still coming up, with the error `the announce of <family> routes names no next hop`. The Fix line gives a `send bgp <selector> update text ...` template, and the explanation gives the hex or base64 form. Families whose routes carry no next hop, such as FlowSpec, can be announced without one |
 | IPv4 next hop for IPv6 NLRI | Requires Extended NH capability (RFC 8950) |
 | Extended NH not negotiated | Operator error: the next hop, the route family and the peer; why; and the fix |
-
-The fix names the command form of each grammar, because the refusal does not
-know which command carried the route: `update text next-hop <address>` or
-`update text next-hop self` on a session of the route's family, the same next
-hop as `nhop set` in `update hex` or `update b64`, or the extended next hop
-capability, `set bgp peer <name> session capability nexthop <family> nhafi <afi>`.
-<!-- source: internal/component/bgp/reactor/peer.go -- resolveNextHop, ErrNextHopUnset -->
 <!-- source: internal/component/bgp/reactor/reactor_api_batch.go -- AnnounceNLRIBatch -->
+<!-- source: internal/component/bgp/reactor/peer_nexthop_refusal.go -- announceNextHopMissing, operatorError -->
+
+On a retry, keep the original selector, path attributes and route sections,
+including any label or route distinguisher. In text mode, add
+`next-hop <address>` or `next-hop self` before the first `nlri` or `mp` section.
+In hex or base64 mode, keep `attr set` and write `nhop set <encoded-address>` or
+`nhop set self` before the `nlri` section for the routes.
+<!-- source: internal/component/bgp/reactor/peer_nexthop_refusal.go -- announceNextHopMissing -->
+<!-- source: internal/component/bgp/plugins/cmd/update/update_text_nlri.go -- parseINETSection, parseVPNNLRI, parseLabeledNLRI -->
+<!-- source: internal/component/bgp/plugins/cmd/update/update_wire.go -- ParseUpdateWire, parseWireNhopSection -->
+
+If the session cannot carry the chosen next hop, use a compatible address or
+`self` on a session of the route's family. When the peer supports the family
+pair, configure Extended Next Hop with
+`set bgp peer <name> session capability nexthop <family> nhafi <afi>`.
+<!-- source: internal/component/bgp/reactor/peer.go -- resolveNextHop -->
 <!-- source: internal/component/bgp/reactor/peer_nexthop_refusal.go -- operatorError -->
 
 ## Removed Commands

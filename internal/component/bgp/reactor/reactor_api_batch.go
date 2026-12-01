@@ -240,12 +240,20 @@ func (a *reactorAPIAdapter) announceBatchToPeers(ctx context.Context, targets []
 		unit := batch
 		unit.NLRIs = batch.NLRIs[off:end]
 
-		update, buildErr := a.buildBatchAnnounceUpdate(attrHandle.Buf, nlriHandle.Buf, unit, facts)
+		update, skippedPrepend, buildErr := a.buildBatchAnnounceOutcome(attrHandle.Buf, nlriHandle.Buf, unit, facts)
+		if skippedPrepend {
+			for _, target := range targets {
+				target.peer.recordRefusal(prependSkipped, len(unit.NLRIs), refusalDetail{})
+			}
+		}
 		if update == nil {
 			// Build rejected (already logged). Every unit carries the same
 			// attributes and the same facts, so the refusal repeats: stop here
 			// rather than send part of the batch, and report the builder's own
 			// reason instead of a silent drop.
+			for _, target := range targets {
+				target.peer.recordOriginFailure(buildErr, len(batch.NLRIs)-off)
+			}
 			return sent, retainAnnounceError(lastErr, buildErr)
 		}
 
@@ -256,6 +264,7 @@ func (a *reactorAPIAdapter) announceBatchToPeers(ctx context.Context, targets []
 			if err := target.sendBatchUpdate(ctx, update, maxMsgSize, facts.addPath, unit); err != nil {
 				err = a.queueRetiredAnnounce(ctx, target, update, unit, facts, attrs, userASPath, err)
 				if err != nil {
+					target.peer.recordOriginRefusal(err, len(unit.NLRIs), routeWriteFailed)
 					lastErr = retainAnnounceError(lastErr, err)
 					continue
 				}
@@ -530,7 +539,7 @@ func (a *reactorAPIAdapter) announceNLRIBatch(ctx context.Context, sel *selector
 	batch.NextHop = replayInputNextHop(&batch)
 	batch.Wire = replayInputWire(&batch)
 	a.r.mu.RLock()
-	peers, permErr := a.getMatchingPeersSel(sel, announceOrigin(sender))
+	peers, permErr := a.getMatchingPeersSel(sel, announceOrigin(sender), permissionRoutes{routes: len(batch.NLRIs)})
 	if batch.DestinationOwner != 0 {
 		peers = slices.DeleteFunc(peers, func(peer *Peer) bool { return peer.sourceOwner != batch.DestinationOwner })
 	}
@@ -571,7 +580,12 @@ func (a *reactorAPIAdapter) announceNLRIBatch(ctx context.Context, sel *selector
 	// maintenance receipt (SentOwnerMessage) names an advertisement already
 	// made and keeps its own rail.
 	if batch.SentOwnerMessage == 0 && batch.Family.NeedsNextHop() && !namesNextHop(batch.NextHop) {
-		return announceNextHopMissing(batch.Family)
+		refusal := announceNextHopMissing(batch.Family)
+		detail := refusalDetail{fix: refusal.Fix()}
+		for _, peer := range peers {
+			peer.recordRefusal(routeNextHopFailed, len(batch.NLRIs), detail)
+		}
+		return refusal
 	}
 
 	// Build attributes for RIB route (used for queueing non-established peers)
@@ -593,6 +607,9 @@ func (a *reactorAPIAdapter) announceNLRIBatch(ctx context.Context, sel *selector
 		var err error
 		attrs, err = batch.Wire.All()
 		if err != nil {
+			for _, peer := range peers {
+				peer.recordOriginFailure(err, len(batch.NLRIs))
+			}
 			return fmt.Errorf("failed to parse batch attributes: %w", err)
 		}
 		// Extract AS_PATH if present
@@ -754,6 +771,7 @@ func (a *reactorAPIAdapter) writeDirectAnnounceNLRIBatch(
 			var nhErr error
 			nextHop, nhErr = peer.resolveNextHop(target.session, peerBatch.NextHop, peerBatch.Family)
 			if nhErr != nil && peerBatch.Family.NeedsNextHop() {
+				peer.recordRefusal(routeNextHopFailed, len(peerBatch.NLRIs), refusalDetail{fix: staticNextHopFix})
 				routesLogger().Debug("next-hop resolution failed", "peer", peer.Settings().Address, "error", nhErr)
 				lastErr = retainAnnounceError(lastErr, nhErr)
 				continue
@@ -1031,6 +1049,9 @@ func (a *reactorAPIAdapter) withdrawBatchFromPeers(ctx context.Context, peers []
 			// Build rejected (already logged). Every unit is written into the
 			// same buffers under the same facts, so the refusal repeats: stop
 			// here rather than withdraw part of the batch.
+			for _, peer := range writable {
+				peer.recordOriginFailure(errWithdrawTooLarge, len(batch.NLRIs)-off)
+			}
 			return sent, withheld, errWithdrawTooLarge
 		}
 
@@ -1054,6 +1075,7 @@ func (a *reactorAPIAdapter) withdrawBatchFromPeers(ctx context.Context, peers []
 				sendErr = target.sendBatchUpdate(ctx, update, maxMsgSize, facts.addPath, batch)
 			}
 			if err := sendErr; err != nil {
+				peer.recordOriginRefusal(err, len(unit.NLRIs), routeWriteFailed)
 				lastErr = err
 				continue
 			}
@@ -1222,7 +1244,7 @@ func (a *reactorAPIAdapter) withdrawNLRIBatch(ctx context.Context, sel *selector
 		return err
 	}
 	a.r.mu.RLock()
-	peers, permErr := a.getMatchingPeersSel(sel, announceOrigin(sender))
+	peers, permErr := a.getMatchingPeersSel(sel, announceOrigin(sender), permissionRoutes{routes: len(batch.NLRIs)})
 	if batch.DestinationOwner != 0 {
 		peers = slices.DeleteFunc(peers, func(peer *Peer) bool { return peer.sourceOwner != batch.DestinationOwner })
 	}
@@ -1634,13 +1656,20 @@ func baseASPath(base []byte, srcASN4 bool) *attribute.ASPath {
 // caller whether to reduce the batch size, supply an encodable next hop, or
 // correct the locally originated route.
 func (a *reactorAPIAdapter) buildBatchAnnounceUpdate(attrBuf, nlriBuf []byte, batch bgptypes.NLRIBatch, facts announceFacts) (*message.Update, error) {
+	update, _, err := a.buildBatchAnnounceOutcome(attrBuf, nlriBuf, batch, facts)
+	return update, err
+}
+
+// buildBatchAnnounceOutcome also reports whether the shared build could not
+// apply its AS_PATH prepend. Only the caller knows which peers share the build.
+func (a *reactorAPIAdapter) buildBatchAnnounceOutcome(attrBuf, nlriBuf []byte, batch bgptypes.NLRIBatch, facts announceFacts) (*message.Update, bool, error) {
 	// The base of a replay is the export input, whichever caller built the
 	// batch: this is the one producer of the bytes the originate gate judges.
 	// announceNLRIBatch has already made the same swap, which this repeats over
 	// the same bytes.
 	rawMP, hasRawMP, rawMPErr := replayInputMPNextHop(&batch)
 	if rawMPErr != nil {
-		return nil, rawMPErr
+		return nil, false, rawMPErr
 	}
 	batch.Wire = replayInputWire(&batch)
 
@@ -1648,14 +1677,14 @@ func (a *reactorAPIAdapter) buildBatchAnnounceUpdate(attrBuf, nlriBuf []byte, ba
 	nlriOff := writeBatchNLRI(nlriBuf, batch.NLRIs, facts.addPath)
 	if nlriOff < 0 {
 		logAnnounceTooLarge(batch, len(nlriBuf), "nlri")
-		return nil, errAnnounceTooLarge
+		return nil, false, errAnnounceTooLarge
 	}
 	nlriBytes := nlriBuf[:nlriOff]
 
 	plan := getAnnouncePlan()
 	defer putAnnouncePlan(plan)
 
-	base := a.planBatchAttrs(plan, batch, facts)
+	base, skippedPrepend := a.planBatchAttrs(plan, batch, facts)
 
 	inline := !hasRawMP && inlineIPv4Unicast(batch.Family, facts.nextHop)
 	if !inline {
@@ -1669,7 +1698,7 @@ func (a *reactorAPIAdapter) buildBatchAnnounceUpdate(attrBuf, nlriBuf []byte, ba
 			// validate the MP field, not an unused hint in the legacy inline branch.
 			if err := message.ValidateFamilyNextHop(batch.Family, facts.nextHop, netip.Addr{}); err != nil {
 				logAnnounceNextHopUnencodable(batch, facts.nextHop, err)
-				return nil, errAnnounceNextHopUnencodable
+				return nil, skippedPrepend, errAnnounceNextHopUnencodable
 			}
 			// RFC 4760 Section 3: every other family carries its next-hop and NLRI inside
 			// MP_REACH_NLRI, and so does IPv4 unicast with an IPv6 next hop
@@ -1701,7 +1730,7 @@ func (a *reactorAPIAdapter) buildBatchAnnounceUpdate(attrBuf, nlriBuf []byte, ba
 				nextHops, nlriBytes)
 			if err := mpReach.ValidateNextHops(); err != nil {
 				logAnnounceNextHopUnencodable(batch, facts.nextHop, err)
-				return nil, errAnnounceNextHopUnencodable
+				return nil, skippedPrepend, errAnnounceNextHopUnencodable
 			}
 			plan.add(mpReach, nil)
 		}
@@ -1717,10 +1746,10 @@ func (a *reactorAPIAdapter) buildBatchAnnounceUpdate(attrBuf, nlriBuf []byte, ba
 		// (ai/rules/cli.md).
 		if cause := plan.refusalCause(); errors.Is(cause, attribute.ErrUnencodableNextHop) {
 			logAnnounceNextHopUnencodable(batch, facts.nextHop, cause)
-			return nil, errAnnounceNextHopUnencodable
+			return nil, skippedPrepend, errAnnounceNextHopUnencodable
 		}
 		logAnnounceTooLarge(batch, len(attrBuf), "attributes")
-		return nil, errAnnounceTooLarge
+		return nil, skippedPrepend, errAnnounceTooLarge
 	}
 	if batch.Wire == nil && batch.Family == (family.Family{AFI: family.AFIL2VPN, SAFI: family.SAFIEVPN}) {
 		// Builder-backed batches originate routes; wire-backed batches also
@@ -1728,7 +1757,7 @@ func (a *reactorAPIAdapter) buildBatchAnnounceUpdate(attrBuf, nlriBuf []byte, ba
 		_, _, extCommunities, _ := attribute.AttrFind(attrBuf[:n], attribute.AttrExtCommunity)
 		if err := message.ValidateEVPNOrigination(nlriBytes, extCommunities, facts.addPath); err != nil {
 			routesLogger().Warn("announce rejected: invalid EVPN origination", "error", err)
-			return nil, err
+			return nil, skippedPrepend, err
 		}
 	}
 
@@ -1736,7 +1765,7 @@ func (a *reactorAPIAdapter) buildBatchAnnounceUpdate(attrBuf, nlriBuf []byte, ba
 	if inline {
 		update.NLRI = nlriBytes
 	}
-	return update, nil
+	return update, skippedPrepend, nil
 }
 
 // inlineIPv4Unicast reports whether an announce carries its NLRI in the UPDATE's
@@ -1772,7 +1801,8 @@ func inlineIPv4Unicast(fam family.Family, nextHop netip.Addr) bool {
 //
 // facts carries every PER-PEER decision (announceFacts, above), so a fact this
 // function reads is a fact the caller's grouping key holds.
-func (a *reactorAPIAdapter) planBatchAttrs(plan *announceAttrs, batch bgptypes.NLRIBatch, facts announceFacts) []byte {
+func (a *reactorAPIAdapter) planBatchAttrs(plan *announceAttrs, batch bgptypes.NLRIBatch, facts announceFacts) ([]byte, bool) {
+	var skippedPrepend bool
 	dstCtx := announceDstCtx(facts.asn4)
 
 	// The BASE is the caller's verbatim attribute block. A Builder without the
@@ -1855,6 +1885,9 @@ func (a *reactorAPIAdapter) planBatchAttrs(plan *announceAttrs, batch bgptypes.N
 		}
 		if existingASPath == nil && batch.Attrs != nil {
 			existingASPath = batch.Attrs.ToASPath()
+		}
+		if !facts.isIBGP && !facts.rsClient && facts.prepend.primary != 0 && (!srcKnown || existingASPath == nil) {
+			skippedPrepend = true
 		}
 		if prependOwed {
 			emittedASPath = a.announceASPathRewrite(existingASPath, facts.isIBGP, facts.rsClient, srcKnown, facts.prepend)
@@ -2032,7 +2065,7 @@ func (a *reactorAPIAdapter) planBatchAttrs(plan *announceAttrs, batch bgptypes.N
 		}
 	}
 
-	return base
+	return base, skippedPrepend
 }
 
 // writeBatchNLRI writes every NLRI of a batch into nlriBuf, in order, and returns
@@ -2270,7 +2303,7 @@ func (a *reactorAPIAdapter) buildBatchWithdrawUpdate(attrBuf, nlriBuf []byte, ba
 	plan := getAnnouncePlan()
 	defer putAnnouncePlan(plan)
 
-	base := a.planBatchAttrs(plan, batch, facts)
+	base, _ := a.planBatchAttrs(plan, batch, facts)
 	plan.add(mpUnreach, nil)
 
 	n, ok := plan.emit(base, attrBuf)
@@ -2367,7 +2400,7 @@ func logWithdrawTooLarge(batch bgptypes.NLRIBatch, bufLen int, stage string) {
 // while the queue length says otherwise (ai/rules/principles.md).
 func (a *reactorAPIAdapter) SendRoutes(sel *selector.Selector, routes []*rib.Route, withdrawals []nlri.NLRI, sendEOR bool, sender plugin.Sender) (bgptypes.TransactionResult, error) {
 	a.r.mu.RLock()
-	peers, permErr := a.getMatchingPeersSel(sel, announceOrigin(sender))
+	peers, permErr := a.getMatchingPeersSel(sel, announceOrigin(sender), permissionRoutes{routes: len(routes) + len(withdrawals)})
 	a.r.mu.RUnlock()
 	if permErr != nil {
 		return bgptypes.TransactionResult{}, permErr
@@ -2546,6 +2579,7 @@ func (a *reactorAPIAdapter) sendWithdrawals(peer *Peer, withdrawals []nlri.NLRI)
 				"stage", "send-routes",
 				"action", "routes not withdrawn from this peer; send fewer prefixes per commit")
 			putBuildBuf(nlriHandle)
+			peer.recordOriginFailure(errWithdrawTooLarge, len(nlris))
 			outcome.refused++
 			continue
 		}
@@ -2569,6 +2603,7 @@ func (a *reactorAPIAdapter) sendWithdrawals(peer *Peer, withdrawals []nlri.NLRI)
 					"action", "routes not withdrawn from this peer; send fewer prefixes per commit")
 				putBuildBuf(attrHandle)
 				putBuildBuf(nlriHandle)
+				peer.recordOriginFailure(errWithdrawTooLarge, len(nlris))
 				outcome.refused++
 				continue
 			}
@@ -2578,6 +2613,7 @@ func (a *reactorAPIAdapter) sendWithdrawals(peer *Peer, withdrawals []nlri.NLRI)
 			}
 			// Send then return attr buffer (nlri already copied into attrBuf by WriteAttrTo)
 			if err := sender.SendUpdate(update); err != nil {
+				peer.recordOriginRefusal(err, len(nlris)-sender.acceptedBeforeError, routeWriteFailed)
 				outcome.failed++
 			}
 			putBuildBuf(attrHandle)
@@ -2591,6 +2627,7 @@ func (a *reactorAPIAdapter) sendWithdrawals(peer *Peer, withdrawals []nlri.NLRI)
 		}
 
 		if err := sender.SendUpdate(update); err != nil {
+			peer.recordOriginRefusal(err, len(nlris)-sender.acceptedBeforeError, routeWriteFailed)
 			outcome.failed++
 		}
 		putBuildBuf(nlriHandle)
@@ -2665,7 +2702,10 @@ func (a *reactorAPIAdapter) sendStaleReadvertise(ctx context.Context, target ann
 // pooled build buffers, reused by every unit of the batch.
 func (a *reactorAPIAdapter) sendStaleReadvertiseUnit(ctx context.Context, target announceTarget, batch bgptypes.NLRIBatch, facts announceFacts, maxMsgSize int, attrBuf, nlriBuf []byte) (sent bool, failErr error) {
 	peer := target.peer
-	update, buildErr := a.buildBatchAnnounceUpdate(attrBuf, nlriBuf, batch, facts)
+	update, skippedPrepend, buildErr := a.buildBatchAnnounceOutcome(attrBuf, nlriBuf, batch, facts)
+	if skippedPrepend {
+		peer.recordRefusal(prependSkipped, len(batch.NLRIs), refusalDetail{})
+	}
 	if update == nil {
 		// The announce itself could not be encoded (already logged). Report the
 		// builder's own cause rather than a family mismatch: the family IS
@@ -2764,6 +2804,9 @@ func (a *reactorAPIAdapter) sendStaleReadvertiseUnit(ctx context.Context, target
 			exportFacts = &pending
 		}
 		normalized, fail := a.r.normalizeOrdinaryNextHop(peer, exportFacts, body)
+		if fail.failed() {
+			target.peer.recordForwardModifyFailure(fail, len(batch.NLRIs))
+		}
 		a.r.recordModifyFailureAddr(fail, modifySiteExportChain, exportFacts.addr)
 		if fail.failed() {
 			// RFC 4271 Section 9.1.3: the failed surviving body cannot keep

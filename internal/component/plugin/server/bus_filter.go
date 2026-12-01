@@ -163,6 +163,9 @@ type BusParticipantInput struct {
 type BusRuleOrigin struct {
 	Origin  BusEdgeOrigin `json:"origin"`
 	Sources []string      `json:"sources,omitempty"`
+	// MessageTargets distinguishes a message-specific to/from list from its
+	// direction's default. Both can be written at exactly the same source.
+	MessageTargets bool `json:"-"`
 }
 
 // BusCompiledSendRule holds the compiled effective send policy for one
@@ -1485,8 +1488,9 @@ func resolveMessageTargetsFromLayers(layers []busRankLayer, isSend bool, msg str
 				none:    rule.TargetsNone,
 				paths:   slices.Clone(rule.Targets),
 				origin: BusRuleOrigin{
-					Origin:  layers[i].origin,
-					Sources: slices.Clone(dl.msgTargetSrcs[msg]),
+					Origin:         layers[i].origin,
+					Sources:        slices.Clone(dl.msgTargetSrcs[msg]),
+					MessageTargets: true,
 				},
 			}
 		}

@@ -14,11 +14,11 @@
     "rid": "RFC4271-5.1.4-3",
     "polarity": "positive",
     "unit": "internal/component/bgp/reactor/rfc4271_test.go::TestRFC4271MEDAlterationHappensAtIngress",
-    "unit-sha": "8e42881d51980f80",
+    "unit-sha": "542e1f54b86af391",
     "claim-sha": "bae3d5dc6b9aebf4",
     "route": "revert",
     "producer": "internal/component/bgp/reactor/reactor_notify.go::Reactor.notifyOneMessage",
-    "producer-sha": "a4e72a4e58f9f82d",
+    "producer-sha": "284dd0e5bc02ea8a",
     "break": "body of Reactor.notifyOneMessage replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
   }
 ]

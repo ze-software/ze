@@ -304,7 +304,7 @@ func TestRemovePrivateWireRewriteBoundaries(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			original := bytes.Clone(tc.value)
-			got, changed := rewriteASPathRemovePrivate(newTestScratch(t), tc.value, tc.asn4, tc.mode, tc.peerAS)
+			got, changed, _ := rewriteASPathRemovePrivate(newTestScratch(t), tc.value, tc.asn4, tc.mode, tc.peerAS)
 			if changed != tc.changed || !bytes.Equal(got, tc.want) {
 				t.Fatalf("rewrite = %x, changed %v; want %x, changed %v", got, changed, tc.want, tc.changed)
 			}

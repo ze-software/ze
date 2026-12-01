@@ -356,6 +356,7 @@ type Reactor struct {
 	// sourcePolicy holds the in-place import invalidations a config
 	// transaction owns until it is accepted or rejected (source_policy_reload.go).
 	sourcePolicy sourcePolicyCoordinator
+	configIssues bgpConfigIssues
 	// operationCandidate is the current reload transaction's resolved
 	// candidate config, shared by its operations (operation_candidate.go).
 	operationCandidate operationCandidateSlot
@@ -1040,7 +1041,8 @@ func (r *Reactor) PeerDiffCount(bgpTree map[string]any) (int, error) {
 // wrapping each operation in the provided journal for rollback support.
 // The caller is responsible for calling journal.Rollback() on failure
 // or journal.Discard() on success.
-func (r *Reactor) ReconcilePeersWithJournal(bgpTree map[string]any, j registry.ConfigJournal) error {
+func (r *Reactor) ReconcilePeersWithJournal(bgpTree map[string]any, j registry.ConfigJournal) (result error) {
+	defer func() { r.configIssues.recordReconcileResult(result, false) }()
 	// Record the reconcile into every open protocol event capture before it is
 	// applied, so a replayed session shows the config the reactor was moving
 	// to at the moment its peer behavior changed (capture_replay.go).
@@ -1826,7 +1828,9 @@ func (r *Reactor) startSignalHandler() {
 	})
 	r.signals.OnReload(func() {
 		if r.api != nil && r.api.HasConfigLoader() {
-			if err := r.api.ReloadFromDisk(r.ctx); err != nil {
+			err := r.api.ReloadFromDisk(r.ctx)
+			r.configIssues.recordReconcileResult(err, false)
+			if err != nil {
 				reactorLogger().Error("config reload failed", "error", err)
 			} else {
 				reactorLogger().Info("config reloaded via coordinator")

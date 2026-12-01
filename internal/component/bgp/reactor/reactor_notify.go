@@ -31,15 +31,17 @@ import (
 
 // safeIngressFilter calls an engine ingress step with panic recovery.
 // Fail-closed: a panicking step rejects the route (drops the UPDATE).
-func safeIngressFilter(filter engineIngressFunc, src filterapi.PeerFilterInfo, payload []byte, meta map[string]any) (accept bool, modified []byte) {
+func safeIngressFilter(filter engineIngressFunc, src filterapi.PeerFilterInfo, payload []byte, meta map[string]any) (accept bool, modified []byte, panicked bool) {
 	defer func() {
 		if r := recover(); r != nil {
 			sessionLogger().Error("ingress filter panic, rejecting route", "peer", src.Address, "panic", r)
 			accept = false // fail-closed: reject route on filter panic
 			modified = nil
+			panicked = true
 		}
 	}()
-	return filter(src, payload, meta)
+	accept, modified = filter(src, payload, meta)
+	return accept, modified, false
 }
 
 // addPeerObserver registers an observer for peer lifecycle events.
@@ -857,7 +859,11 @@ func (r *Reactor) notifyOneMessage(originalPeer *Peer, captured *Session, peerAd
 				if ingressMeta == nil {
 					ingressMeta = make(map[string]any, 2)
 				}
-				accept, modifiedPayload := safeIngressFilter(step.inproc, src, payload, ingressMeta)
+				accept, modifiedPayload, panicked := safeIngressFilter(step.inproc, src, payload, ingressMeta)
+				if panicked && hasPeer {
+					peer.recordRefusal(filterMemberFailed, refusalUnits(payload, wireUpdate.SourceCtxID()),
+						refusalDetail{subject: step.name, direction: directionImport, outcome: "reject", wholeChain: true})
+				}
 				res = ingressStepResult{accept: accept, modifiedPayload: modifiedPayload}
 			}
 			// Honor a policy teardown request (e.g. filter_family tear-down):

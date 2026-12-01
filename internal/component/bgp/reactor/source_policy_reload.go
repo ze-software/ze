@@ -201,6 +201,7 @@ func (p *Peer) enterEstablished(session *Session) {
 	session.sendingInitialRoutes.Store(1)
 	session.initialSyncEOROwed.Store(true)
 	p.establishedSession.Store(session)
+	p.establishedForwardCondition.Store(session.forwardCondition)
 	p.setState(PeerStateEstablished)
 	p.establishGate.Lock()
 	p.establishGate.Unlock() //nolint:gocritic,staticcheck // badLock, SA2001: the empty critical section is the barrier
@@ -580,7 +581,11 @@ func (inv *sourceInvalidation) finalize(ctx context.Context) error {
 		return nil
 	}
 	defer inv.release()
-	return inv.finalizeOwners(ctx)
+	err := inv.finalizeOwners(ctx)
+	if err == nil {
+		inv.peer.importHoldExpired.Store(false)
+	}
+	return err
 }
 
 // claimEnd reports whether this call ends the invalidation: the first of
@@ -614,8 +619,17 @@ func (inv *sourceInvalidation) finalizeOwners(ctx context.Context) error {
 // release resumes admission once and forgets the invalidation. It reports
 // whether this call was the one that released. Safe for concurrent use.
 func (inv *sourceInvalidation) release() bool {
+	return inv.releaseWith(nil)
+}
+
+// releaseWith publishes the winning outcome before admitting another
+// transaction on this peer. A racing receipt cannot erase a later expiry.
+func (inv *sourceInvalidation) releaseWith(outcome func()) bool {
 	if !inv.released.CompareAndSwap(false, true) {
 		return false
+	}
+	if outcome != nil {
+		outcome()
 	}
 	inv.mu.Lock()
 	if inv.hold != nil {
@@ -779,10 +793,12 @@ func (inv *sourceInvalidation) expire() {
 	}
 	// Only the call that released records the expiry: a receipt that
 	// released an aborted invalidation first already reported the outcome.
-	if !inv.release() {
+	if !inv.releaseWith(func() {
+		inv.peer.importHoldExpired.Store(true)
+		inv.r.sourcePolicy.recordExpiry(txID, err)
+	}) {
 		return
 	}
-	inv.r.sourcePolicy.recordExpiry(txID, err)
 	reactorLogger().Error("import invalidation hold expired", "peer", label, "transaction", txID, "error", err)
 }
 

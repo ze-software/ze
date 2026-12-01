@@ -264,6 +264,7 @@ func congestionTeardownPeer(peers func(netip.AddrPort) *Peer) func(netip.AddrPor
 			session := peer.session
 			peer.mu.Unlock()
 			if session != nil {
+				session.forwardCondition.tornDown.Store(true)
 				session.setCloseReason(ErrCongestionTeardown)
 				session.closeConn()
 				_ = session.fsm.Event(fsm.EventTCPConnectionFails)

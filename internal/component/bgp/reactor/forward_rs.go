@@ -73,6 +73,9 @@ func reactorForwardRS(r *Reactor, update *ReceivedUpdate, updateID uint64, sourc
 	srcCtx := bgpctx.Registry.Get(update.WireUpdate.SourceCtxID())
 	sections, err := wireu.SplitWireUpdate(update.WireUpdate, len(update.WireUpdate.Payload()), srcCtx)
 	if err != nil {
+		for _, peer := range bySection {
+			peer.recordForwardRefusal(forwardWithdrawalFailed, update.WireUpdate)
+		}
 		fwdLogger().Warn("withdrawal conversion failed, suppressing route",
 			"id", updateID, "peers", len(bySection), "err", err)
 		return skipped, dispatched
@@ -502,6 +505,7 @@ func reactorForwardRSSectionResult(r *Reactor, update *ReceivedUpdate, wire *wir
 		// (egressStepResult.treatments); a chain that did not run sets none.
 		var treatments uint8
 		var policyRemovals [][]byte
+		var withdrawMember string
 		var egressNextHop policychain.NextHopIntent
 		var egressRawOverride bool
 		var egressNextHopAfterRaw bool
@@ -515,7 +519,7 @@ func reactorForwardRSSectionResult(r *Reactor, update *ReceivedUpdate, wire *wir
 		}
 		if facts.exportChainActive && !mods.IsWithdraw() {
 			chainSession := policyview.ExportSession(facts.filterInfo, srcFilter, srcKnown, filterapi.ExportExplicit).WithExportMetadata(update.Meta)
-			res := r.runEgressPolicyChain(facts.exportPolicy, facts.addrStr, facts.peerAS, facts.localAS, !facts.isEBGP,
+			res := r.runEgressPolicyChainForPeer(peer, facts.exportPolicy, facts.addrStr, facts.peerAS, facts.localAS, !facts.isEBGP,
 				&chainSession, wire)
 			if res.accept {
 				treatments = res.treatments
@@ -549,6 +553,7 @@ func reactorForwardRSSectionResult(r *Reactor, update *ReceivedUpdate, wire *wir
 				// converts to no withdrawal, so the client is sent it unchanged
 				// rather than nothing.
 				if _, isEOR := wire.IsEOR(); !isEOR {
+					withdrawMember = res.withdrawMember
 					mods.SetWithdraw()
 				}
 			}
@@ -679,6 +684,7 @@ func reactorForwardRSSectionResult(r *Reactor, update *ReceivedUpdate, wire *wir
 			// same intent.
 			changed, aspErr := aspathEdit.Record(&mods, base.wire.Payload(), intent)
 			if aspErr != nil {
+				peer.recordForwardRefusal(forwardASPathFailed, base.wire)
 				fwdLogger().Warn("AS_PATH resolve failed, suppressing route",
 					"peer", facts.addr, "localAS", facts.localAS,
 					"secondaryAS", facts.secondaryAS, "asn4", facts.sendASN4, "err", aspErr)
@@ -728,9 +734,15 @@ func reactorForwardRSSectionResult(r *Reactor, update *ReceivedUpdate, wire *wir
 			}
 			withdrawal, err := withdrawals.of(update, peerWire)
 			if err != nil {
+				peer.recordForwardWithdrawalFailure(peerWire, withdrawMember)
 				fwdLogger().Warn("withdrawal conversion failed, suppressing route",
 					"id", updateID, "peer", facts.addr, "err", err)
 				continue
+			}
+			if aigpCostWithheld {
+				peer.recordForwardRefusal(forwardAIGPCostMissing, peerWire)
+			} else if nextHopWithheld {
+				peer.recordForwardRefusal(forwardNextHopFailed, peerWire)
 			}
 			peerWire = withdrawal
 		} else if mods.HasModifications() {
@@ -752,6 +764,9 @@ func reactorForwardRSSectionResult(r *Reactor, update *ReceivedUpdate, wire *wir
 				// Counts AND says it, once per reason per second; see
 				// recordModifyFailure. The route server fans one UPDATE out to every
 				// client, so this is the rail where an unbounded line hurt most.
+				if modFail.failed() {
+					peer.recordForwardModifyFailure(modFail, refusalUnits(peerWire.Payload(), peerWire.SourceCtxID()))
+				}
 				r.recordModifyFailureAddr(modFail, modifySiteRouteServer, facts.addr)
 				if modFail.failed() {
 					// Fail closed, as on the general forward rail. On the route
@@ -828,6 +843,7 @@ func reactorForwardRSSectionResult(r *Reactor, update *ReceivedUpdate, wire *wir
 				var attrErr error
 				effectiveWire, attrErr = parseCache.forwardWire(peerWire, preserveOpaque, update)
 				if attrErr != nil {
+					peer.recordForwardRefusal(forwardBadAttributes, peerWire)
 					fwdLogger().Warn("normalizing forwarding attributes", "peer", facts.addr, "error", attrErr)
 					dedup.abandon(candidate)
 					r.fwdPool.releaseItem(&item)
@@ -840,6 +856,7 @@ func reactorForwardRSSectionResult(r *Reactor, update *ReceivedUpdate, wire *wir
 					var originErr error
 					pathOrigin, originErr = newFwdPathOrigin(update)
 					if originErr != nil {
+						peer.recordForwardRefusal(forwardPathOriginMissing, peerWire)
 						reportForwardPathOriginFailure(facts.addrStr, originErr)
 						dedup.abandon(candidate)
 						r.fwdPool.releaseItem(&item)
@@ -878,6 +895,7 @@ func reactorForwardRSSectionResult(r *Reactor, update *ReceivedUpdate, wire *wir
 		// RFC 7911 Section 2: preserve ingress identity before final admission.
 		if err := prepareFwdPolicy(&item, update, update.WireUpdate, peerWire,
 			mods.IsWithdraw() || wire != update.WireUpdate || base.wire != wire, policyRemovals, facts); err != nil {
+			peer.recordForwardRefusal(forwardRecoveryFailed, peerWire)
 			fwdLogger().Warn("forward provenance failed", "peer", facts.addr, "err", err)
 			dedup.abandon(candidate)
 			r.fwdPool.releaseItem(&item)
@@ -987,6 +1005,9 @@ func reactorForwardRSSectionResult(r *Reactor, update *ReceivedUpdate, wire *wir
 					// write failed partway. Name it -- this is the peer's route
 					// silently going missing, and the caller must not report the
 					// UPDATE as forwarded on the strength of it.
+					if dst != nil {
+						dst.recordForwardRefusal(forwardNotDelivered, wire)
+					}
 					fwdLogger().Warn("rs fast path: item consumed without reaching the peer",
 						"id", updateID, "peer", pending[i].key.peerAddr, "src", sourcePeerAddr)
 				}
@@ -1006,8 +1027,7 @@ func reactorForwardRSSectionResult(r *Reactor, update *ReceivedUpdate, wire *wir
 				}
 				r.fwdPool.recordOverflowed(sourcePeerAddr)
 			default:
-				// Neither rail took it. Without this arm the item vanished with no
-				// trace and no accounting.
+				// Overflow already recorded the refusal before it released the item.
 				fwdLogger().Warn("rs fast path: no rail accepted the item",
 					"id", updateID, "peer", pending[i].key.peerAddr, "src", sourcePeerAddr)
 			}

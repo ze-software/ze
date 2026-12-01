@@ -2167,6 +2167,30 @@ func TestBuildGroupedUnicast_CallbackError_StopsBuilder(t *testing.T) {
 	}
 }
 
+// TestGroupedUnicastUnsentSuffix checks that a failed chunk excludes routes
+// already accepted by earlier callbacks. The fixture carries /30 IPv4 NLRI.
+func TestGroupedUnicastUnsentSuffix(t *testing.T) {
+	ub := NewUpdateBuilder(65001, false, true, false)
+	routes := sampleIPv4Routes(50)
+	sentinel := errors.New("write refused")
+	calls, accepted := 0, 0
+	unsent, err := ub.BuildGroupedUnicastUnsent(routes, 100, func(u *Update) error {
+		calls++
+		if calls == 2 {
+			return sentinel
+		}
+		for offset := 0; offset < len(u.NLRI); {
+			bits := int(u.NLRI[offset])
+			offset += 1 + (bits+7)/8
+			accepted++
+		}
+		return nil
+	})
+	if err != sentinel || calls != 2 || accepted == 0 || unsent != len(routes)-accepted {
+		t.Fatalf("calls=%d accepted=%d unsent=%d err=%v", calls, accepted, unsent, err)
+	}
+}
+
 // TestBuildGroupedUnicast_ScratchReuse verifies total scratch growth is bounded
 // across many callbacks (no per-chunk growth).
 //

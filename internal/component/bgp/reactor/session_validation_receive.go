@@ -28,6 +28,11 @@ type rfc7606Validation struct {
 	as4Prepared       bool
 	as4Plan           wireu.AS4FamilyPlan
 	diagnosticWireHex string
+	// Strongest partial edit actually applied to this UPDATE. The original
+	// action still governs which whole-message transformation is required.
+	observedAction   message.RFC7606Action
+	typedDiscard     bool
+	onlyTypedDiscard bool
 	// typedWithdrawBodies are the withdraw-only UPDATE bodies the typed NLRI pass
 	// built for treat-as-withdraw NLRIs it could not withdraw inside the UPDATE
 	// itself, because that UPDATE still carries an MP_UNREACH_NLRI or the result

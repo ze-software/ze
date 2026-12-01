@@ -42,11 +42,13 @@ import (
 
 // mpNLRIEdit is one MP attribute's replacement NLRI section.
 type mpNLRIEdit struct {
-	code    uint8
-	afi     uint16
-	safi    uint8
-	nlri    []byte // the surviving NLRIs; empty means drop the whole attribute
-	dropped int
+	code                uint8
+	afi                 uint16
+	safi                uint8
+	nlri                []byte // the surviving NLRIs; empty means drop the whole attribute
+	dropped             int
+	malformedDiscard    bool
+	malformedWithdrawal bool
 	// withdrawn holds the announced NLRIs the family's recognizer answered
 	// treat-as-withdraw for, path identifiers included, relayed with their own
 	// bytes. Only an MP_REACH edit has any.
@@ -131,6 +133,7 @@ func (s *Session) applyTypedNLRIDiscard(
 	mpReach, mpUnreach message.MPNLRILocation,
 	addPathFor func(afi uint16, safi uint8) bool,
 	withdrawAll bool,
+	validation *rfc7606Validation,
 ) (out *wireu.WireUpdate, outAttrs []byte, outcome typedNLRIOutcome, withdrawBodies [][]byte, unparseable []byte) {
 	// Stamps the routes this UPDATE files in the hold (typedNLRIRelayEdit).
 	s.typedNLRIUpdate++
@@ -147,6 +150,14 @@ func (s *Session) applyTypedNLRIDiscard(
 		return wu, pathAttrs, typedNLRIKept, nil, nil
 	}
 
+	for _, edit := range edits {
+		if edit.malformedWithdrawal {
+			validation.observedAction = message.RFC7606ActionTreatAsWithdraw
+		}
+		if edit.malformedDiscard {
+			validation.typedDiscard = true
+		}
+	}
 	newAttrs := rewriteMPNLRISections(pathAttrs, edits)
 
 	// RFC 7606 Section 2 treat-as-withdraw, per route: the NLRIs the family's own
@@ -416,7 +427,9 @@ func (s *Session) typedNLRIEdit(
 	}
 	return append(edits, mpNLRIEdit{
 		code: code, afi: loc.AFI, safi: loc.SAFI,
-		nlri: kept, dropped: dropped + malformed + relayDropped, withdrawn: withdrawn, replaced: replaced,
+		malformedDiscard:    malformed > 0 || retained.UnkeyableCount > 0,
+		malformedWithdrawal: retained.WithdrawnCount > 0,
+		nlri:                kept, dropped: dropped + malformed + relayDropped, withdrawn: withdrawn, replaced: replaced,
 	}), true
 }
 

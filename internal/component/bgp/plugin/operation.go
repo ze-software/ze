@@ -65,7 +65,8 @@ type bgpOperationJournal struct {
 	deadline time.Time
 	// order is the journal's place in apply order, so a receipt that must
 	// undo what is still recorded undoes the last operation first.
-	order uint64
+	order         uint64
+	rollbackOwner registry.BGPReactorHandle
 }
 
 // bgpOperationJournalOrder issues bgpOperationJournal.order. Safe for
@@ -78,6 +79,16 @@ func newBGPOperationJournal(txID string, deadlineMS int64) *bgpOperationJournal 
 		j.deadline = time.UnixMilli(deadlineMS)
 	}
 	return j
+}
+
+// Rollback covers failures during apply, explicit rollback and the final
+// rejection receipt, which can undo an operation the executor never reached.
+func (j *bgpOperationJournal) Rollback() []error {
+	errs := j.Journal.Rollback()
+	if len(errs) != 0 {
+		recordBGPRollbackFailure(j.rollbackOwner)
+	}
+	return errs
 }
 
 // SourcePolicyTransaction names the transaction and its apply deadline; a zero

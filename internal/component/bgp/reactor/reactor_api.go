@@ -958,7 +958,8 @@ func (a *reactorAPIAdapter) Stop() {
 // - Peers not in new config are removed
 // - Peers with changed settings are removed and re-added
 // Requires ConfigPath to be set and SetReloadFunc to be called.
-func (a *reactorAPIAdapter) Reload() error {
+func (a *reactorAPIAdapter) Reload() (result error) {
+	defer func() { a.r.configIssues.recordReconcileResult(result, false) }()
 	r := a.r
 
 	// Check config path is set.
@@ -1031,7 +1032,8 @@ func (a *reactorAPIAdapter) VerifyConfig(tree map[string]any) error {
 // an outer compensation hands it the prior tree while the rejected candidate
 // is still staged (reload_tree.go).
 // Called by the reload coordinator during the apply phase.
-func (a *reactorAPIAdapter) ApplyConfigDiff(tree map[string]any) error {
+func (a *reactorAPIAdapter) ApplyConfigDiff(tree map[string]any) (result error) {
+	defer func() { a.r.configIssues.recordReconcileResult(result, a.rebuild) }()
 	loaded, err := a.loadPeersFromConfig(tree)
 	if err != nil {
 		return fmt.Errorf("apply config diff: %w", err)
@@ -1143,6 +1145,7 @@ func (a *reactorAPIAdapter) reconcilePeers(newPeers []*PeerSettings, globals Glo
 	j := &internalJournal{}
 	if err := a.reconcilePeersJournaled(newPeers, globals, groups, label, j); err != nil {
 		if rollbackErrs := j.Rollback(); len(rollbackErrs) > 0 {
+			a.r.RecordRollbackFailure()
 			reactorLogger().Error(label+": rollback errors", "count", len(rollbackErrs))
 		}
 		return err
@@ -1985,7 +1988,7 @@ func (a *reactorAPIAdapter) ClearRIBIn() int {
 // errSendNoSender says so.
 //
 // Caller must hold a.r.mu (read or write).
-func (a *reactorAPIAdapter) getMatchingPeersSel(sel *selector.Selector, origin sendOrigin) ([]*Peer, error) {
+func (a *reactorAPIAdapter) getMatchingPeersSel(sel *selector.Selector, origin sendOrigin, routes ...permissionRoutes) ([]*Peer, error) {
 	// Refused before the selector runs, and before the operator exemption below.
 	// A command nobody claimed has no attach block to consult, and the operator's
 	// exemption is the operator's: granting it here would give a dispatch path
@@ -1997,7 +2000,7 @@ func (a *reactorAPIAdapter) getMatchingPeersSel(sel *selector.Selector, origin s
 	}
 
 	if owner, _ := origin.sender.Destination(); owner != 0 {
-		return a.matchBoundDestination(sel, origin)
+		return a.matchBoundDestination(sel, origin, routes...)
 	}
 	var matched []*Peer
 	if sel.IsExclude() {
@@ -2019,7 +2022,7 @@ func (a *reactorAPIAdapter) getMatchingPeersSel(sel *selector.Selector, origin s
 	// An operator said this, so there is no attach block to consult and nothing
 	// to filter; filterPermittedPeers returns the set unchanged for one. See
 	// sendOrigin.sender.
-	permitted, refused := filterPermittedPeers(matched, origin)
+	permitted, refused := filterPermittedPeers(matched, origin, routes...)
 	if len(permitted) == 0 && refused > 0 {
 		return nil, sendNotPermitted("selector "+sel.String(), origin)
 	}

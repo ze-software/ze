@@ -561,6 +561,7 @@ func (s *Session) routeRefreshSubtypeUnknown(body []byte) bool {
 		// message with a 'Message Subtype' field other than 0, 1, or 2, it MUST
 		// ignore the received ROUTE-REFRESH message. It SHOULD log an error for
 		// further analysis."
+		s.recordReceivedDisposition(malformedRefreshSubtype)
 		sessionLogger().Error("ignoring route-refresh with unknown subtype",
 			"peer", s.settings.Address,
 			"subtype", uint8(subtype),
@@ -657,6 +658,7 @@ func (s *Session) validateRouteRefreshLength(body []byte) (bool, error) {
 		// analysis." That MUST carries no length condition, so it outranks a length
 		// rule scoped to Subtype 1 and 2: an unknown subtype earns no NOTIFICATION,
 		// whatever its body measures.
+		s.recordReceivedDisposition(malformedRefreshSubtype)
 		sessionLogger().Error("ignoring route-refresh with unknown subtype",
 			"peer", s.settings.Address,
 			"subtype", body[routeRefreshSubtypeOffset],

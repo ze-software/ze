@@ -212,7 +212,7 @@ func (a *reactorAPIAdapter) relayStoredRoutes(ctx context.Context, destination n
 	// Resolve the destination once, reusing the batch resolver so this call
 	// matches ForwardUpdatesDirect's semantics (Addr-based match, zone stripped,
 	// established peers only).
-	matchingPeers, err := a.relayDestinationPeers(destination, sender, bound)
+	matchingPeers, err := a.relayDestinationPeers(destination, sender, bound, permissionRoutes{routes: len(routes)})
 	if err != nil {
 		fwdLogger().Debug("relay-stored-route: destination did not resolve",
 			"destination", destination, "routes", len(routes), "err", err)
@@ -221,7 +221,7 @@ func (a *reactorAPIAdapter) relayStoredRoutes(ctx context.Context, destination n
 
 	// One destination, so the permission is all or nothing here.
 	a.r.mu.RLock()
-	permitted, refused := filterPermittedPeers(matchingPeers, origin)
+	permitted, refused := filterPermittedPeers(matchingPeers, origin, permissionRoutes{routes: len(routes)})
 	a.r.mu.RUnlock()
 	if refused > 0 {
 		return sendNotPermitted("destination "+destination.String(), origin)
@@ -300,6 +300,11 @@ func (a *reactorAPIAdapter) relayRoutesToPeers(ctx context.Context, destination 
 		}
 		src, sourceErr := a.relaySourceForRequest(ctx, srcAddr, route, sender, bound)
 		if sourceErr != nil {
+			for _, peer := range matchingPeers {
+				if peer.Settings().Address != srcAddr {
+					peer.recordRefusal(forwardSourceMissing, run, refusalDetail{})
+				}
+			}
 			lastErr = sourceErr
 			i += run
 			continue
@@ -310,6 +315,11 @@ func (a *reactorAPIAdapter) relayRoutesToPeers(ctx context.Context, destination 
 			// snapshot and the relay. Sending under a zero-valued source would
 			// apply the WRONG egress transform, which is worse than not sending:
 			// the route is about to be withdrawn anyway.
+			for _, peer := range matchingPeers {
+				if peer.Settings().Address != srcAddr {
+					peer.recordRefusal(forwardSourceMissing, run, refusalDetail{})
+				}
+			}
 			fwdLogger().Warn("relay-stored-route: source peer not established, route not relayed",
 				"code", codeDoctorBGPSessionDropped,
 				"source", route.SourcePeer, "destination", destination, "family", route.Family)
@@ -341,6 +351,9 @@ func (a *reactorAPIAdapter) relayRoutesToPeers(ctx context.Context, destination 
 			// size-derived refusal cannot fire for a run, because the fill loop
 			// stops at the ceiling rather than overrunning it, and reports too
 			// large only when a SINGLE route cannot be encoded.
+			for _, peer := range targets {
+				peer.recordRefusal(forwardRecoveryFailed, run, refusalDetail{})
+			}
 			fwdLogger().Error("relay-stored-route: reconstruction failed",
 				"source", route.SourcePeer, "destination", destination,
 				"family", route.Family, "routes", run, "err", buildErr)
@@ -363,6 +376,9 @@ func (a *reactorAPIAdapter) relayRoutesToPeers(ctx context.Context, destination 
 			if bound != nil {
 				stage, stageErr := bound.stage(src.receipt, routes[i].SourcePolicyEpoch)
 				if stageErr != nil {
+					for _, peer := range targets {
+						peer.recordRefusal(forwardRecoveryFailed, consumed, refusalDetail{})
+					}
 					return stageErr
 				}
 				defer stage.release()

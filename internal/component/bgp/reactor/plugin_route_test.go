@@ -24,7 +24,7 @@ func TestPackNLRIs(t *testing.T) {
 	if len(got) != 1 {
 		t.Fatalf("fit-all: got %d batches, want 1", len(got))
 	}
-	if !bytes.Equal(got[0], []byte{1, 2, 3, 4, 5, 6, 7, 8, 9}) {
+	if got[0].count != 3 || !bytes.Equal(got[0].body, []byte{1, 2, 3, 4, 5, 6, 7, 8, 9}) {
 		t.Errorf("fit-all: batch = %v, want concatenation in order", got[0])
 	}
 
@@ -33,7 +33,7 @@ func TestPackNLRIs(t *testing.T) {
 	if len(got) != 2 {
 		t.Fatalf("split: got %d batches, want 2", len(got))
 	}
-	if !bytes.Equal(got[0], []byte{1, 2, 3, 4, 5, 6}) || !bytes.Equal(got[1], []byte{7, 8, 9}) {
+	if got[0].count != 2 || got[1].count != 1 || !bytes.Equal(got[0].body, []byte{1, 2, 3, 4, 5, 6}) || !bytes.Equal(got[1].body, []byte{7, 8, 9}) {
 		t.Errorf("split: batches = %v", got)
 	}
 

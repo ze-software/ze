@@ -180,7 +180,7 @@ func (c *templatedChain) CompileResolved(resolved filterapi.Policy, peer filtera
 	if closeErr != nil {
 		panic("BUG: bgpconfig: a chain of no member with final reject does not compile: " + closeErr.Error())
 	}
-	return resolved.WithLibrary(closed), err
+	return compiled.WithLibrary(closed), err
 }
 
 func (c *templatedChain) compile(resolved filterapi.Policy, peer filterapi.PeerFilterInfo) (filterapi.Policy, error) {
@@ -190,7 +190,7 @@ func (c *templatedChain) compile(resolved filterapi.Policy, peer filterapi.PeerF
 	}
 	for _, i := range members {
 		if err := validateChainNames(c.reg, refs[i:i+1], false, c.attachment, c.context); err != nil {
-			return resolved, err
+			return resolved.WithFailedMember(refs[i].Name), err
 		}
 		canonical, binding := canonicalizeFilterRefs(refs[i:i+1], c.reg)
 		refs[i] = canonical[0]
@@ -199,7 +199,7 @@ func (c *templatedChain) compile(resolved filterapi.Policy, peer filterapi.PeerF
 			// (validateExportPolicyReferences); one a variable names is known
 			// only now. compileLibraryChain skips a bound ref as an ingress
 			// stage, so without this the export would run as if it had passed.
-			return resolved, fmt.Errorf("%s: export filter %s is only supported on import; its ingress check does not run on export, "+
+			return resolved.WithFailedMember(refs[i].Name), fmt.Errorf("%s: export filter %s is only supported on import; its ingress check does not run on export, "+
 				"so this peer rejects every route it would send.\nRemove it from the dynamic group's export filters, "+
 				"or deactivate it there in the configuration editor", c.context, refs[i].Name)
 		}

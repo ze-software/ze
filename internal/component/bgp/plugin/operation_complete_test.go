@@ -2,9 +2,12 @@ package plugin
 
 import (
 	"context"
+	"errors"
 	"testing"
 
 	"github.com/stretchr/testify/require"
+
+	"github.com/ze-software/ze/internal/component/plugin/registry"
 )
 
 // TestBGPTransactionRejectionUndoesBeforeReceipt proves the BGP plugin's
@@ -49,3 +52,23 @@ func TestBGPTransactionRejectionUndoesBeforeReceipt(t *testing.T) {
 		require.Contains(t, journals, operationJournalKey("tx-b", "modify-other"))
 	}
 }
+
+// VALIDATES: AC-47. A rejection which must undo an operation itself publishes
+// the actual rollback failure to the running BGP owner and returns its cause.
+func TestBGPIncompleteOperationRollbackIsReported(t *testing.T) {
+	owner := &rollbackRecordingReactor{}
+	j := newBGPOperationJournal("incomplete", 0)
+	j.rollbackOwner = owner
+	cause := errors.New("undo did not restore the previous peer")
+	require.NoError(t, j.Record(func() error { return nil }, func() error { return cause }))
+	journals := map[string]*bgpOperationJournal{operationJournalKey("incomplete", "restore-peer"): j}
+	require.ErrorIs(t, completeBGPTransaction(t.Context(), "incomplete", false, journals, nil), cause)
+	require.Equal(t, 1, owner.failures)
+}
+
+type rollbackRecordingReactor struct {
+	registry.BGPReactorHandle
+	failures int
+}
+
+func (r *rollbackRecordingReactor) RecordRollbackFailure() { r.failures++ }

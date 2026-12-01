@@ -26,7 +26,7 @@ import (
 // including or prepending the AS number of the local system, the local
 // system MAY include/prepend more than one instance of its own AS
 // number in the AS_PATH attribute."
-func prependASPathOps(scratch *valueScratch, attrs *attribute.AttributesWire, asn4 bool, localAS uint32, count uint8, mods *filterapi.ModAccumulator) {
+func prependASPathOps(scratch *valueScratch, attrs *attribute.AttributesWire, asn4 bool, localAS uint32, count uint8, mods *filterapi.ModAccumulator) bool {
 	// The AS numbers this directive prepends. They are all localAS, but the
 	// slice is what the AS4_PATH derivation below takes, and it is the same
 	// shape wireu.ASPathIntent.Prepend carries on the ordinary prepend rail.
@@ -43,7 +43,7 @@ func prependASPathOps(scratch *valueScratch, attrs *attribute.AttributesWire, as
 	// and which is worse than performing no prepend at all.
 	as4Value, ok := prependAS4PathValue(scratch, attrs, asn4, asns, mods)
 	if !ok {
-		return
+		return attrs != nil // an absent section is an ordinary withdrawal
 	}
 
 	// One AS_SEQUENCE segment, encoded at the width of the payload it joins.
@@ -70,6 +70,7 @@ func prependASPathOps(scratch *valueScratch, attrs *attribute.AttributesWire, as
 	if as4Value != nil {
 		mods.Op(byte(attribute.AttrAS4Path), filterapi.AttrModSet, as4Value)
 	}
+	return false
 }
 
 // prependAS4PathValue returns the AS4_PATH value that RFC 6793 Section 4.2.2
@@ -205,23 +206,33 @@ func pendingAttrValue(mods *filterapi.ModAccumulator, code attribute.AttributeCo
 // RFC 6996 Section 4: "Private Use ASNs MUST be removed from AS path attributes (including
 // AS4_PATH if utilizing a four-octet AS number space) before being
 // advertised to the global Internet."
-func removePrivateASOps(scratch *valueScratch, attrs *attribute.AttributesWire, asn4 bool, mode policychain.RemovePrivateMode, peerAS uint32, mods *filterapi.ModAccumulator) {
+func removePrivateASOps(scratch *valueScratch, attrs *attribute.AttributesWire, asn4 bool, mode policychain.RemovePrivateMode, peerAS uint32, mods *filterapi.ModAccumulator) bool {
+	failed := false
 	if attrs == nil {
-		return
+		return false
 	}
 
 	rawASPath, err := attrs.GetRaw(attribute.AttrASPath)
 	if err == nil && len(rawASPath) > 0 {
-		if rewritten, changed := rewriteASPathRemovePrivate(scratch, rawASPath, asn4, mode, peerAS); changed {
+		rewritten, changed, parseErr := rewriteASPathRemovePrivate(scratch, rawASPath, asn4, mode, peerAS)
+		if parseErr != nil {
+			failed = true
+		}
+		if changed {
 			mods.Op(byte(attribute.AttrASPath), filterapi.AttrModSet, rewritten)
 		}
 	} else if err != nil {
+		failed = true
 		fwdLogger().Warn("remove-private-as: AS_PATH raw lookup failed", "error", err)
 	}
 
 	rawAS4Path, err := attrs.GetRaw(attribute.AttrAS4Path)
 	if err == nil && len(rawAS4Path) > 0 {
-		if rewritten, changed := rewriteAS4PathRemovePrivate(scratch, rawAS4Path, mode, peerAS); changed {
+		rewritten, changed, parseErr := rewriteAS4PathRemovePrivate(scratch, rawAS4Path, mode, peerAS)
+		if parseErr != nil {
+			failed = true
+		}
+		if changed {
 			if len(rewritten) == 0 {
 				mods.Op(byte(attribute.AttrAS4Path), filterapi.AttrModSuppress, nil)
 			} else {
@@ -229,8 +240,10 @@ func removePrivateASOps(scratch *valueScratch, attrs *attribute.AttributesWire, 
 			}
 		}
 	} else if err != nil {
+		failed = true
 		fwdLogger().Warn("remove-private-as: AS4_PATH raw lookup failed", "error", err)
 	}
+	return failed
 }
 
 // rewriteASPathRemovePrivate filters the wire value into caller-owned scratch.
@@ -248,10 +261,10 @@ func removePrivateASOps(scratch *valueScratch, attrs *attribute.AttributesWire, 
 // Private Use ASNs MUST be removed from AS path attributes (including
 // AS4_PATH if utilizing a four-octet AS number space) before being
 // advertised to the global Internet."
-func rewriteASPathRemovePrivate(scratch *valueScratch, value []byte, asn4 bool, mode policychain.RemovePrivateMode, peerAS uint32) ([]byte, bool) {
-	refuse := func(err error) ([]byte, bool) {
+func rewriteASPathRemovePrivate(scratch *valueScratch, value []byte, asn4 bool, mode policychain.RemovePrivateMode, peerAS uint32) ([]byte, bool, error) {
+	refuse := func(err error) ([]byte, bool, error) {
 		fwdLogger().Warn("remove-private-as: parse AS_PATH failed", "error", err)
-		return nil, false
+		return nil, false, err
 	}
 	width := 2
 	if asn4 {
@@ -295,7 +308,7 @@ func rewriteASPathRemovePrivate(scratch *valueScratch, value []byte, asn4 bool, 
 		}
 	}
 	if !changed {
-		return nil, false
+		return nil, false, nil
 	}
 
 	var replacement [4]byte
@@ -340,23 +353,23 @@ func rewriteASPathRemovePrivate(scratch *valueScratch, value []byte, asn4 bool, 
 		buf[start] = byte(kind)
 		buf[start+1] = byte(retained) //nolint:gosec // retained cannot exceed the original one-byte segment count
 	}
-	return buf, true
+	return buf, true, nil
 }
 
-func rewriteAS4PathRemovePrivate(scratch *valueScratch, value []byte, mode policychain.RemovePrivateMode, peerAS uint32) ([]byte, bool) {
+func rewriteAS4PathRemovePrivate(scratch *valueScratch, value []byte, mode policychain.RemovePrivateMode, peerAS uint32) ([]byte, bool, error) {
 	path, err := attribute.ParseAS4Path(value)
 	if err != nil {
 		fwdLogger().Warn("remove-private-as: parse AS4_PATH failed", "error", err)
-		return nil, false
+		return nil, false, err
 	}
 	segments, changed := rewritePrivateASSegments(scratch, path.Segments, mode, peerAS)
 	if !changed {
-		return nil, false
+		return nil, false, nil
 	}
 	rewritten := &attribute.AS4Path{Segments: segments}
 	buf := scratch.carveBytes(rewritten.Len())
 	rewritten.WriteTo(buf, 0)
-	return buf, true
+	return buf, true, nil
 }
 
 func rewritePrivateASSegments(scratch *valueScratch, segments []attribute.ASPathSegment, mode policychain.RemovePrivateMode, peerAS uint32) ([]attribute.ASPathSegment, bool) {

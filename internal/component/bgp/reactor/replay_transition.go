@@ -1731,7 +1731,10 @@ func (a *reactorAPIAdapter) planOriginatedReplay(
 	defer putBuildBuf(attrHandle)
 	defer putBuildBuf(nlriHandle)
 
-	upd, buildErr := a.buildBatchAnnounceUpdate(attrHandle.Buf, nlriHandle.Buf, working, facts)
+	upd, skippedPrepend, buildErr := a.buildBatchAnnounceOutcome(attrHandle.Buf, nlriHandle.Buf, working, facts)
+	if skippedPrepend {
+		peer.recordRefusal(prependSkipped, len(working.NLRIs), refusalDetail{})
+	}
 	if buildErr != nil {
 		return nil, false, 0, buildErr
 	}

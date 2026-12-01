@@ -221,6 +221,7 @@ func buildFwdBody(
 		bodyOut := peerWire.Payload()
 		patched, patchBuf, patchErr := fwdRegenerateRawPathIDs(peerWire, peer.sendContext(), origin)
 		if patchErr != nil {
+			peer.recordForwardRefusal(forwardPathOriginMissing, peerWire)
 			reportForwardPathOriginFailure(peerAddr.String(), patchErr)
 			return result, false
 		}
@@ -252,6 +253,7 @@ func buildFwdBody(
 			}
 			splits, err := wireu.SplitWireUpdate(splitWire, maxBodySize, srcCtx)
 			if err != nil {
+				peer.recordForwardRefusal(forwardSizeExceeded, peerWire)
 				fwdLogger().Warn("forward split failed", "peer", peerAddr, "err", err)
 				return result, false
 			}
@@ -269,6 +271,7 @@ func buildFwdBody(
 			// source's order and the source's verdict.
 			reordered, reorderBuf, reorderErr := fwdReorderMPFirst(bodyOut)
 			if reorderErr != nil {
+				peer.recordForwardRefusal(forwardBadAttributes, peerWire)
 				fwdLogger().Warn("forward MP attribute reorder failed", "peer", peerAddr, "err", reorderErr)
 				return result, false
 			}
@@ -283,6 +286,7 @@ func buildFwdBody(
 			var parseErr error
 			cache.update, parseErr = message.UnpackUpdate(peerWire.Payload())
 			if parseErr != nil {
+				peer.recordForwardRefusal(forwardBadAttributes, peerWire)
 				fwdLogger().Warn("parsing update for forward",
 					"peer", peerAddr, "error", parseErr)
 				return result, false
@@ -296,6 +300,7 @@ func buildFwdBody(
 		// splitting so every emitted chunk is valid for the recipient.
 		destUpdate, transcodeBuf, encodeErr := fwdUpdateForDestination(cache.update, srcCtxID, destCtxID, origin)
 		if encodeErr != nil {
+			peer.recordForwardRefusal(forwardFamilyFailed, peerWire)
 			fwdLogger().Warn("encoding update for forward",
 				"peer", peerAddr, "error", encodeErr)
 			return result, false
@@ -313,6 +318,7 @@ func buildFwdBody(
 		case destUpdate.Len(nil) > maxMsgSize || destUpdate.MixesNLRIFields():
 			splitErr := fwdSplitParsedUpdate(destUpdate, maxMsgSize, peer.sendContext(), &result)
 			if splitErr != nil {
+				peer.recordForwardRefusal(forwardSizeExceeded, peerWire)
 				fwdLogger().Warn("forward split failed", "peer", peerAddr, "err", splitErr)
 				return result, false
 			}

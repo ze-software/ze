@@ -33,6 +33,14 @@ type UpdateSender interface {
 	SendUpdate(u *message.Update) error
 }
 
+// recordRefusal gives the destination owner the size of this particular
+// failed group. Other groups in the same commit may already have succeeded.
+func (c *CommitService) recordRefusal(err error, count int, sending bool) {
+	if owner, ok := c.sender.(interface{ RecordRouteRefusal(error, int, bool) }); ok {
+		owner.RecordRouteRefusal(err, count, sending)
+	}
+}
+
 // CommitOptions configures how a commit is performed.
 type CommitOptions struct {
 	SendEOR bool // Whether to send End-of-RIB after commit
@@ -103,6 +111,7 @@ func (c *CommitService) Commit(routes []*Route, opts CommitOptions) (CommitServi
 			for _, aspGroup := range attrGroup.ByASPath {
 				update, err := c.buildGroupedUpdateTwoLevel(&attrGroup, &aspGroup)
 				if err != nil {
+					c.recordRefusal(err, len(aspGroup.Routes), false)
 					if errors.Is(err, message.ErrUnicastNextHopUnusable) {
 						announceErr = err
 						continue
@@ -110,6 +119,7 @@ func (c *CommitService) Commit(routes []*Route, opts CommitOptions) (CommitServi
 					return stats, fmt.Errorf("build update: %w", err)
 				}
 				if err := c.sender.SendUpdate(update); err != nil {
+					c.recordRefusal(err, len(aspGroup.Routes), true)
 					if errors.Is(err, message.ErrUnicastNextHopUnusable) {
 						announceErr = err
 						continue
@@ -126,6 +136,7 @@ func (c *CommitService) Commit(routes []*Route, opts CommitOptions) (CommitServi
 		for _, route := range routes {
 			update, err := c.buildSingleUpdate(route)
 			if err != nil {
+				c.recordRefusal(err, 1, false)
 				if errors.Is(err, message.ErrUnicastNextHopUnusable) {
 					announceErr = err
 					continue
@@ -133,6 +144,7 @@ func (c *CommitService) Commit(routes []*Route, opts CommitOptions) (CommitServi
 				return stats, fmt.Errorf("build update: %w", err)
 			}
 			if err := c.sender.SendUpdate(update); err != nil {
+				c.recordRefusal(err, 1, true)
 				if errors.Is(err, message.ErrUnicastNextHopUnusable) {
 					announceErr = err
 					continue

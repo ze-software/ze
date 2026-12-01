@@ -251,7 +251,10 @@ type Session struct {
 	pluginReadiness       sessionPluginReadiness
 	adminCloseRefused     atomic.Bool // this session could not queue the configured shutdown
 	bindingRestartRefused atomic.Bool // this session could not restart for a new feed
-	mu                    sync.RWMutex
+	// doctorPeer owns counters across connections, including failed receive actions.
+	doctorPeer       *Peer
+	malformedActions atomic.Uint32
+	mu               sync.RWMutex
 
 	// openMu serializes initial OPEN processing, DelayOpen expiry, BFD
 	// releases, pre-established KEEPALIVEs, and the OPEN-less collision close.
@@ -629,7 +632,8 @@ type Session struct {
 	// teardown, etc.). Set atomically before closeConn() so the read loop can
 	// distinguish close reasons after ReadFull returns an error.
 	// Only the first reason wins (CompareAndSwap from nil).
-	closeReason atomic.Pointer[error]
+	closeReason      atomic.Pointer[error]
+	forwardCondition *forwardCondition
 
 	// notifyMetBusyPath records that a NOTIFICATION sender found the write path
 	// held for its whole wait, so nothing was sent (errWritePathBusy). The two
@@ -984,6 +988,7 @@ func NewSession(settings *PeerSettings) *Session {
 	}
 
 	s := &Session{
+		forwardCondition: new(forwardCondition),
 		negotiationEpoch: localNegotiationEpoch{},
 		settings:         settings,
 		bfdOptIn:         func() *BFDSettings { return settings.BFD },

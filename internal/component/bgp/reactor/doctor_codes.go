@@ -17,7 +17,8 @@ const (
 	codeDoctorBGPMalformedFromPeer       = "doctor-bgp-malformed-from-peer"
 	// CodeDoctorBGPGRMarker identifies a failure reserving, preparing or consuming the
 	// local graceful-restart marker.
-	CodeDoctorBGPGRMarker = "doctor-bgp-gr-marker"
+	CodeDoctorBGPGRMarker      = "doctor-bgp-gr-marker"
+	codeDoctorBGPPeerCongested = "doctor-bgp-peer-congested"
 	// CodeDoctorBGPRFC8212NoPolicy is the doctor diagnostic code "doctor-bgp-rfc8212-no-policy".
 	CodeDoctorBGPRFC8212NoPolicy = "doctor-bgp-rfc8212-no-policy"
 	// CodeDoctorBGPCaptureDirectory is the doctor diagnostic code "doctor-bgp-capture-directory".
@@ -47,9 +48,10 @@ const (
 	codeDoctorBGPSendHoldExpired      = "doctor-bgp-send-hold-expired"
 
 	// The codes the bgp-runtime check declares (doctor_runtime.go).
-	codeDoctorBGPPeersNotStarted = "doctor-bgp-peers-not-started"
-	codeDoctorBGPFilterFailing   = "doctor-bgp-filter-failing"
-
+	codeDoctorBGPPeersNotStarted      = "doctor-bgp-peers-not-started"
+	codeDoctorBGPFilterNotCompiled    = "doctor-bgp-filter-not-compiled"
+	codeDoctorBGPConfigNotInEffect    = "doctor-bgp-config-not-in-effect"
+	codeDoctorBGPFilterFailing        = "doctor-bgp-filter-failing"
 	codeDoctorBGPRecoveryOwnerMissing = "doctor-bgp-recovery-owner-missing"
 	codeDoctorBGPListenerDown         = "doctor-bgp-listener-down"
 	codeDoctorBGPAddressWatchStopped  = "doctor-bgp-address-watch-stopped"
@@ -93,6 +95,18 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 	{Code: codeDoctorBGPPathsLimitIncident, Title: "BGP path limit changed delivery of an UPDATE", Description: "The event identifies a path count or ranking failure, or a peer exceeding the advertised receive limit. Inspect the named peer and family before changing its limit.", Examples: []string{exampleShowDoctor}},
 	{Code: codeDoctorBGPBFDStartTimeout, Title: "BFD did not come up in time to establish BGP", Description: "The BFD strict-mode start timer expired while BGP waited for BFD Up. Check the peer’s BFD session, authentication and reachability.", Examples: []string{exampleShowDoctor}},
 	{Code: codeDoctorBGPCacheAckTracking, Title: "Cache consumer unregister cleanup is limited", Description: "An unordered consumer has no acknowledgement tracking slot. On unregister, entries it retained must wait for the cache safety valve. Inspect the registered cache consumers.", Examples: []string{exampleShowDoctor}},
+	{Code: codeDoctorBGPFilterNotCompiled, Title: "BGP policy filter could not be compiled", Description: "An active filter attachment has no executable chain, or a dynamic peer resolved its attachment to an undefined filter. The finding names the peer, direction and filter.", Examples: []string{exampleShowDoctor}},
+	{Code: codeDoctorBGPConfigNotInEffect, Title: "BGP configuration not in effect", Description: "A BGP reload, rollback, filter rebuild or import policy transaction failed. The finding identifies the affected operation.", Examples: []string{exampleShowDoctor}},
+	{Code: codeDoctorBGPSendRefused, Title: "BGP UPDATE send permission denied", Description: "The compiled bus grants prevented a process from sending a route to this peer. The finding names the process and the affected grant.", Examples: []string{exampleShowDoctor}},
+	{Code: codeDoctorBGPForwardSuppressed, Title: "Forwarded route suppressed", Description: "BGP could not forward routes to this destination. The live finding gives the reason and counts for the peer.", Examples: []string{exampleShowDoctor}},
+	{Code: codeDoctorBGPASSetWithdrawn, Title: "AS_SET routes withdrawn", Description: "RFC 9774 made this speaker withdraw routes containing AS_SET or AS_CONFED_SET in place of advertising them. The finding names the peer and route count.", Examples: []string{exampleShowDoctor}},
+	{Code: codeDoctorBGPASPathEditSkipped, Title: "AS path edit skipped", Description: "BGP could not safely apply the AS path edit on routes for the named peer.", Examples: []string{exampleShowDoctor}},
+	{
+		Code:        codeDoctorBGPPeerCongested,
+		Title:       "BGP destination cannot keep up with forwarded routes",
+		Description: "The forwarding worker has a backlog, a destination write failed, or congestion forced a connection shutdown. Inspect the destination connection and the overflow depth. A drained worker clears the backlog finding. A new Established connection clears the previous connection's failure.",
+		Examples:    []string{exampleShowDoctor, exampleShowBGPPeerList},
+	},
 	{Code: codeDoctorBGPRecoveryOwnerMissing, Title: "BGP could not elect a replacement route",
 		Description: "A withdrawal needed RIB recovery, but no plugin owns its command or the owner's bus grants exclude this source. Configure the RIB endpoint or restore the named UPDATE grant and commit.", Examples: []string{exampleShowDoctor}},
 	{Code: codeDoctorBGPListenerDown, Title: "BGP listener is unavailable",

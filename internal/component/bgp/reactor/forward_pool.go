@@ -282,10 +282,9 @@ func fwdWriteDeadline() time.Duration {
 // Acquires the session write lock once, writes all messages to bufWriter, flushes once.
 // On first write error, remaining items in the batch are skipped.
 // Errors are logged; recovery admissions also receive the hard failure so their
-// owner can fail closed. Ordinary forwarding relies on FSM disconnect. A batch
-// whose destination has no Established session writes nothing, and each of
-// its recovery admissions is settled with errRecoveryDestinationClosed: no
-// return leaves an admission for releaseItem to report as not written.
+// owner can fail closed. A batch whose destination is no longer writable
+// records its undelivered forwards and settles recovery admissions with
+// errRecoveryDestinationClosed.
 //
 // Takes the write path through the session's acquisition, which arms the write
 // budget so a stuck peer cannot block the worker goroutine indefinitely. The
@@ -321,7 +320,7 @@ func fwdBatchHandler(key fwdKey, items []fwdItem) {
 	peer.mu.RUnlock()
 
 	if session == nil {
-		closeRecoveryWrites(items)
+		refuseClosedForwardDestination(items)
 		return
 	}
 
@@ -337,11 +336,11 @@ func fwdBatchHandler(key fwdKey, items []fwdItem) {
 	session.mu.RUnlock()
 
 	if state != fsm.StateEstablished {
-		closeRecoveryWrites(items)
+		refuseClosedForwardDestination(items)
 		return
 	}
 	if conn == nil {
-		closeRecoveryWrites(items)
+		refuseClosedForwardDestination(items)
 		return
 	}
 
@@ -361,6 +360,7 @@ func fwdBatchHandler(key fwdKey, items []fwdItem) {
 	// is cached at startup to avoid per-batch env.GetDuration overhead (hot
 	// path: called thousands of times/sec).
 	if err := session.armWriteBudget(fwdWriteDeadline()); err != nil {
+		session.forwardCondition.writeFailed.Store(true)
 		fwdLogger().Warn("forward set write deadline failed",
 			"peer", peer.Settings().Address,
 			"err", err,
@@ -422,8 +422,11 @@ func fwdBatchHandler(key fwdKey, items []fwdItem) {
 				}
 				continue
 			}
-			if item.session != nil && item.session != session {
-				continue
+			if item.session != nil {
+				if item.session != session {
+					item.recordUndeliveredForward()
+					continue
+				}
 			}
 			// A marker claimed for an earlier session is not this session's to send.
 			if mark := item.endOfRIB; mark != nil && mark.session != session {
@@ -447,7 +450,7 @@ func fwdBatchHandler(key fwdKey, items []fwdItem) {
 				failRecoveryWrites(items, session, err)
 				return
 			}
-			for _, body := range item.rawBodies {
+			for index, body := range item.rawBodies {
 				var err error
 				if item.originated {
 					// writeOriginatedBodyPreFiltered MUST keep this installed
@@ -458,7 +461,15 @@ func fwdBatchHandler(key fwdKey, items []fwdItem) {
 				}
 				if err != nil {
 					fwdLogger().Warn("forward batch write failed", "peer", peer.Settings().Address, "err", err)
+					if session.writeFailed != nil {
+						session.forwardCondition.writeFailed.Store(true)
+					}
 					if item.originated && isRouteScopedSendError(err) {
+						var lost int
+						for _, unsent := range item.rawBodies[index:] {
+							lost += refusalUnits(unsent, session.sendCtxID)
+						}
+						peer.recordOriginRefusal(err, lost, routeWriteFailed)
 						break
 					}
 					failRecoveryWrites(items, session, err)
@@ -466,12 +477,20 @@ func fwdBatchHandler(key fwdKey, items []fwdItem) {
 				}
 				item.writeBody++
 			}
-			for _, update := range item.updates {
+			for index, update := range item.updates {
 				// Forward sections already passed policy; originated items
 				// retain the ordinary writer's export gate.
 				if err := session.writeUpdateGated(update, item.originated); err != nil {
 					fwdLogger().Warn("forward batch write failed", "peer", peer.Settings().Address, "err", err)
+					if session.writeFailed != nil {
+						session.forwardCondition.writeFailed.Store(true)
+					}
 					if item.originated && isRouteScopedSendError(err) {
+						var lost int
+						for _, unsent := range item.updates[index:] {
+							lost += refusalUnits(fwdPackUpdateBody(unsent), session.sendCtxID)
+						}
+						peer.recordOriginRefusal(err, lost, routeWriteFailed)
 						// Refuse this offered item, not later independent items
 						// or the flush of bytes already accepted in the batch.
 						break
@@ -484,6 +503,7 @@ func fwdBatchHandler(key fwdKey, items []fwdItem) {
 		}
 	}
 	if err := session.flushWrites(); err != nil {
+		session.forwardCondition.writeFailed.Store(true)
 		fwdLogger().Warn("forward batch flush failed",
 			"peer", peer.Settings().Address,
 			"err", err,
@@ -618,17 +638,16 @@ func (fp *fwdPool) requeueForwardHold(key fwdKey, items []fwdItem) {
 	}
 }
 
-// closeRecoveryWrites settles every recovery admission of a batch whose
-// destination has no Established session to write on. The session that owns
-// the admission's keys is ending, or has ended, and its close drops its owed
-// set (adjRIBOut.dropOwed), so nothing here is left for a later round. The
-// named error tells the recovery worker the destination closed under it,
-// rather than that a decision was lost (errRecoveryNotWritten).
-func closeRecoveryWrites(items []fwdItem) {
+// refuseClosedForwardDestination accounts for discarded forwards before
+// safeBatchHandle releases their bytes. Recovery owns its own failure and
+// the ending session drops the admission's owed set (adjRIBOut.dropOwed).
+func refuseClosedForwardDestination(items []fwdItem) {
 	for i := range items {
 		if recovery := items[i].recovery; recovery != nil {
 			recovery.err = errRecoveryDestinationClosed
+			continue
 		}
+		items[i].recordUndeliveredForward()
 	}
 }
 
@@ -1203,8 +1222,8 @@ func (fp *fwdPool) wakeBoundOnCancel(key fwdKey, item *fwdItem) {
 // never be dropped. Memory growth from a slow peer is preferable to
 // silent routing inconsistency.
 //
-// Returns true if the item was buffered, false if the pool is stopped
-// (in which case done() is called immediately to prevent cache leaks).
+// Returns true if the item was buffered. A stopped pool accounts for the
+// refusal, releases the buffers and calls done before returning false.
 func (fp *fwdPool) dispatchOverflow(key fwdKey, item *fwdItem) bool {
 	// Fast path: RLock when the worker already exists.
 	// pending.Add(1) under RLock prevents the idle handler from deleting
@@ -1213,16 +1232,7 @@ func (fp *fwdPool) dispatchOverflow(key fwdKey, item *fwdItem) bool {
 	fp.mu.RLock()
 	if fp.stopped {
 		fp.mu.RUnlock()
-		// done() releases the recent-update CACHE reference. Returning the
-		// item's pooled buffers is a separate obligation, and the caller has
-		// already acquired them: the two forward rails construct the fwdItem
-		// with peerBufIdx and peerPoolRef set before dispatching. Neither
-		// TryDispatch nor the caller releases on a false return, so without
-		// this the Outgoing Peer Pool buffer is never handed back.
-		fp.releaseItem(item)
-		if item.done != nil {
-			item.done()
-		}
+		fp.refuseOverflow(item)
 		return false
 	}
 
@@ -1239,12 +1249,7 @@ func (fp *fwdPool) dispatchOverflow(key fwdKey, item *fwdItem) bool {
 		fp.mu.Lock()
 		if fp.stopped {
 			fp.mu.Unlock()
-			// Same obligation as the fast-path stopped branch above: the item
-			// still holds the caller's pooled buffer here.
-			fp.releaseItem(item)
-			if item.done != nil {
-				item.done()
-			}
+			fp.refuseOverflow(item)
 			return false
 		}
 		fp.dispatchWG.Add(1)
@@ -1393,6 +1398,16 @@ func (fp *fwdPool) dispatchOverflow(key fwdKey, item *fwdItem) bool {
 		}
 	}
 	return true
+}
+
+// refuseOverflow accounts for work refused by the stopped pool while the
+// caller's buffers and cache retain still own the materialized routes.
+func (fp *fwdPool) refuseOverflow(item *fwdItem) {
+	item.recordUndeliveredForward()
+	fp.releaseItem(item)
+	if item.done != nil {
+		item.done()
+	}
 }
 
 // newWorker creates a new fwdWorker, registers it in the pool, and starts its goroutine.
