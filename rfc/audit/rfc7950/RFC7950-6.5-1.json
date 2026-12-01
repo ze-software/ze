@@ -1,13 +1,13 @@
 {
-  "note": "Re-judged 2026-10-09 after 180df07922 (Resolve returns *yang.Resolved, one Resolve per Loader; process, checkExtensions, checkPatterns, checkStructure still all run and join, refusals unchanged): cases unchanged. RFC 6.5: 'References to identifiers defined in external modules MUST be qualified with appropriate prefixes'. Prior judgement, still true: Re-judged 2026-10-09; unchanged cases. Clause 1: ModuleLoadRefused case \"external typedef without prefix\" (type port with ext imported) requires \"unknown type\", against Accepted case \"prefixed external and bare local\" (ext:port and bare local l load). Clause 2 (MAY): Accepted case \"extension with own and import prefix\" loads m:e under the module's own prefix. The submodule half of the MAY clause is not driven; a MAY imposes no refusal.",
+  "note": "The tagged positive resolves the external typedef through its import prefix and also resolves a bare local typedef. The negative drops the external typedef prefix and expects an unknown-type diagnostic. These assertions cover type resolution. Section 6.5 requires the appropriate prefixes on schema node identifiers, which are paths. A resolver that misroutes an unprefixed augment path across modules leaves both tagged tests green. Cover a prefixed external augment and a matched unprefixed target with no local node, and verify that a local unprefixed target remains legal. The targeted mutant confirms only the prefixed typedef case.",
   "requirement_sha": "661d5d1d1920e101",
   "tests": {
-    "internal/component/config/yang/rfc7950_loader_test.go::TestRFC7950ModuleLoadAccepted": "26cd2578c196b22d",
-    "internal/component/config/yang/rfc7950_loader_test.go::TestRFC7950ModuleLoadRefused": "26cd2578c196b22d"
+    "internal/component/config/yang/rfc7950_loader_test.go::TestRFC7950ModuleLoadAccepted": "2a0e8fe01a9dd598",
+    "internal/component/config/yang/rfc7950_loader_test.go::TestRFC7950ModuleLoadRefused": "2a0e8fe01a9dd598"
   },
   "units": {
-    "internal/component/config/yang/rfc7950_loader_test.go::TestRFC7950ModuleLoadAccepted": "205c57baa94df187",
-    "internal/component/config/yang/rfc7950_loader_test.go::TestRFC7950ModuleLoadRefused": "9aa285d5018c168d"
+    "internal/component/config/yang/rfc7950_loader_test.go::TestRFC7950ModuleLoadAccepted": "6e30e7a4bdaeb816",
+    "internal/component/config/yang/rfc7950_loader_test.go::TestRFC7950ModuleLoadRefused": "52d5c5aee8e848b2"
   },
-  "verdict": "enforced"
+  "verdict": "weak"
 }

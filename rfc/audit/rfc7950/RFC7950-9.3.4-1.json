@@ -1,13 +1,13 @@
 {
-  "note": "Re-judged 2026-10-09 after 180df07922 (Resolve returns *yang.Resolved, one Resolve per Loader; process, checkExtensions, checkPatterns, checkStructure still all run and join, refusals unchanged): cases unchanged. RFC 9.3.4: 'The \"fraction-digits\" statement, which is a substatement to the \"type\" statement, MUST be present if the type is \"decimal64\".' Prior judgement, still true: Re-judged 2026-10-09; unchanged cases. Negative: ModuleLoadRefused case \"decimal64 without fraction-digits\" (type decimal64; only fault) requires an error containing \"[1..18]\". Positive: case \"decimal64 with fraction-digits\" (2) loads. The twins differ in the fraction-digits statement alone.",
+  "note": "The same decimal64 leaf is refused when fraction-digits is missing or set to 19 and accepted when it is set to 2. The two rejected cases require the fraction-digits bounds diagnostic. The only changed declaration is the fraction-digits statement. Raising the minimum fraction-digits argument to 3 makes the conforming fraction-digits 2 case fail.",
   "requirement_sha": "6381a3fc5c9682a9",
   "tests": {
-    "internal/component/config/yang/rfc7950_loader_test.go::TestRFC7950ModuleLoadAccepted": "26cd2578c196b22d",
-    "internal/component/config/yang/rfc7950_loader_test.go::TestRFC7950ModuleLoadRefused": "26cd2578c196b22d"
+    "internal/component/config/yang/rfc7950_loader_test.go::TestRFC7950ModuleLoadAccepted": "2a0e8fe01a9dd598",
+    "internal/component/config/yang/rfc7950_loader_test.go::TestRFC7950ModuleLoadRefused": "2a0e8fe01a9dd598"
   },
   "units": {
-    "internal/component/config/yang/rfc7950_loader_test.go::TestRFC7950ModuleLoadAccepted": "205c57baa94df187",
-    "internal/component/config/yang/rfc7950_loader_test.go::TestRFC7950ModuleLoadRefused": "9aa285d5018c168d"
+    "internal/component/config/yang/rfc7950_loader_test.go::TestRFC7950ModuleLoadAccepted": "6e30e7a4bdaeb816",
+    "internal/component/config/yang/rfc7950_loader_test.go::TestRFC7950ModuleLoadRefused": "52d5c5aee8e848b2"
   },
   "verdict": "enforced"
 }

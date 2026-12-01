@@ -1,16 +1,16 @@
 {
   "code": {
-    "internal/component/config/yang/validator_mandatory.go::mandatoryPresent": "0c5fd237cd0f1a35"
+    "internal/component/config/yang/validator_mandatory.go::mandatoryPresent": "da70c21b845182c0"
   },
-  "note": "Independent source rejudgment 2026-11-25 against RFC 7950 Section 7.9.4 (rfc/full/rfc7950.txt): \"If \\\"mandatory\\\" is \\\"true\\\", at least one node from exactly one of the choice's case branches MUST exist.\" The only change in 1f82b2727d is renaming the test module prefix in TestMandatoryChoiceSatisfiedByACaseNode (internal/component/config/yang/rfc7950_mandatory_test.go) from \"tc\" to \"tch\" for the retired-selector-values sweep; all schema nodes and assertions are unchanged. Tested \"at least one node from\"; Gap \"exactly one of the choice's case branches\"; Producer internal/component/config/yang/validator_mandatory.go::mandatoryPresent. Verified at the producer: mandatoryPresent still returns true on the first matching case node and no sibling check rejects nodes from two cases simultaneously. Partial verdict unchanged (spec-config-yang-when-unique-choice); whole requirement earns zero credit. Source rejudgment only; no test or gate executed.",
+  "note": "Rejudged against RFC 7950 Section 7.9.4. Tested \"at least one node from\". Gap \"exactly one of the choice's case branches\". Producer internal/component/config/yang/validator_mandatory.go::mandatoryPresent. TestMandatoryChoiceSatisfiedByACaseNode identifies the absent choice at wrap/kind and independently supplies a concrete nested-case leaf as a positive control. Its additional empty non-presence container case is less discriminating than the concrete leaf. The C3 reverts reach mandatoryPresent. The compiled check still asks whether any branch has data, and its following per-case mandatory walk does not refuse multiple populated branches. The declared exclusivity gap remains open and the row earns no whole-requirement credit.",
   "requirement_sha": "c1264b006e97eb71",
   "tests": {
-    "internal/component/config/yang/rfc7950_mandatory_test.go::TestMandatoryChoiceSatisfiedByACaseNode": "3e725d3a488e125d",
-    "internal/component/config/yang/rfc7950_mandatory_test.go::TestMandatoryChoiceSatisfiedByACaseNode#2": "3e725d3a488e125d"
+    "internal/component/config/yang/rfc7950_mandatory_test.go::TestMandatoryChoiceSatisfiedByACaseNode": "5a2ddd544e1f680e",
+    "internal/component/config/yang/rfc7950_mandatory_test.go::TestMandatoryChoiceSatisfiedByACaseNode#2": "5a2ddd544e1f680e"
   },
   "units": {
-    "internal/component/config/yang/rfc7950_mandatory_test.go::TestMandatoryChoiceSatisfiedByACaseNode": "906327e5a1d04f1a",
-    "internal/component/config/yang/rfc7950_mandatory_test.go::TestMandatoryChoiceSatisfiedByACaseNode#2": "906327e5a1d04f1a"
+    "internal/component/config/yang/rfc7950_mandatory_test.go::TestMandatoryChoiceSatisfiedByACaseNode": "3a90e0ad03be66b2",
+    "internal/component/config/yang/rfc7950_mandatory_test.go::TestMandatoryChoiceSatisfiedByACaseNode#2": "3a90e0ad03be66b2"
   },
   "verdict": "partial"
 }

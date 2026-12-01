@@ -5,9 +5,9 @@
     "unit": "internal/component/config/yang/rfc7950_loader_test.go::TestRFC7950ModuleLoadAccepted",
     "unit-sha": "a24e7e0e9cc053e1",
     "claim-sha": "c6052c58bd35fe92",
-    "route": "revert",
-    "producer": "internal/component/config/yang/compiler/loader.go::Loader.AddModuleFromText",
-    "producer-sha": "4887216187fdb0bc",
-    "break": "body of Loader.AddModuleFromText replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/config/yang/compiler/emit_node.go::node",
+    "producer-sha": "9b321be67f0574f4",
+    "break": "line 32: \"Name:            entry.Name,\" -\u003e \"Name: func(name string) string { if len(name) \u003e 63 { return name[:63] }; return name }(entry.Name),\""
   }
 ]

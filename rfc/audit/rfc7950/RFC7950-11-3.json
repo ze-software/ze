@@ -1,8 +1,9 @@
 {
   "code": {
-    "internal/component/config/yang/loader.go::LoadEmbedded": "31aadc9bc0e3ef90"
+    "internal/le/yang/glue/compiled.go::compileFiles": "e13ccc8de1c018a2",
+    "internal/le/yang/glue/compiled_manifest.go::CheckDaemonYANGInputs": "7abed1e869a408ae"
   },
-  "note": "{gap} stands, re-judged 2026-10-09 after 180df07922: LoadEmbedded only gained the refuseLoad guard and still parses ze-extensions.yang and ze-types.yang with no comparison against a previous revision, so a reordering of data definition substatements passes. RFC 11: 'In statements that have any data definition statements as substatements, those data definition substatements MUST NOT be reordered.' Recorded under OWNER RULING 4 (2026-09-30), not closed.",
+  "note": "The rule governs ordering across revisions of published YANG modules. The built-in generator compiles one current source snapshot. It preserves that snapshot's declaration order and does not compare it to previous revisions, so a reordered revision can still build. The authoring-checks spec continues to carry the gap.",
   "requirement_sha": "01c29bfdc98dfa83",
   "verdict": "unimplemented"
 }

@@ -2,10 +2,11 @@
   "code": {
     "internal/component/cli/editor_commit.go::validateStagedTree": "7912ef6d1500911d",
     "internal/component/cli/validator.go::sectionErrors": "7ad1863492a78a90",
-    "internal/component/config/validate_sections.go::ValidateCustomSections": "846e256df6f2b4f4",
-    "internal/component/config/validate_sections.go::referenceFailures": "e1e55f84309db161"
+    "internal/component/config/validate_sections.go::ValidateCustomSections": "ead6f2959870e2be",
+    "internal/component/config/validate_sections.go::referenceFailures": "e1e55f84309db161",
+    "internal/component/config/validate_sections.go::validateCustomSectionsSchema": "2bfeb2c8dc2b3e46"
   },
-  "note": "Rejudged against RFC 7950 Sections 8.1 and 8.3.3, the checklist gap annotation, and the current end-of-operation producers. validateStagedTree invokes the supplied pre-commit validation; sectionErrors invokes ValidateCustomSections on the active tree. ValidateCustomSections checks registered original-tree validators, listed sections' type and custom validators, mandatory nodes and whole-tree references through referenceFailures. The changed sectionErrors renders typed refusal details but adds no general when, unique or choice-exclusivity enforcement. walkTree and requireMandatoryChildren validate values, cardinality and mandatory choice presence; requireMandatoryInPresentCases checks every present case but does not reject two cases. CaseInEffect suppresses defaults when multiple cases hold data rather than rejecting that data. ze-iface-conf still declares ethernet unique mac/address and mac/match constraints. The existing gap annotation remains accurate: the final running/startup contents do not receive all Section 8.1 constraint checks. This row has no tagged tests; this is missing behavior, not a claim that the entire YANG constraint model is implemented. Source review only; no tests executed by this reviewer.",
+  "note": "RFC 7950 Section 8.3.3 requires enforcing all validation constraints at the end of a running or startup datastore edit or copy. LoadConfig runs the refusal walk, validateStagedTree invokes injected pre-commit validation, and sectionErrors invokes ValidateCustomSections on a pruned clone. Its compiled-schema helper still checks registered validation, mandatory leaves and whole-tree references. It does not add validation of when, unique or choice exclusivity. The shipped interface schema declares unique mac/address, which the schema converter carries but this walk does not enforce. The end-of-operation gap still stands under spec-config-yang-when-unique-choice.",
   "requirement_sha": "9b94aa906a82e0f8",
   "verdict": "unimplemented"
 }

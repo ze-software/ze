@@ -5,10 +5,10 @@
     "unit": "internal/component/config/yang/rfc7950_loader_test.go::TestRFC7950ModuleLoadAccepted",
     "unit-sha": "a24e7e0e9cc053e1",
     "claim-sha": "0c18030d8421a3bf",
-    "route": "revert",
-    "producer": "internal/component/config/yang/compiler/loader.go::Loader.AddModuleFromText",
-    "producer-sha": "4887216187fdb0bc",
-    "break": "body of Loader.AddModuleFromText replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "vendor/github.com/openconfig/goyang/pkg/yang/types.go::findExternal",
+    "producer-sha": "3867f417545ef4fc",
+    "break": "line 66: \"root := FindModuleByPrefix(n, prefix)\" -\u003e \"root := FindModuleByPrefix(n, RootNode(n).GetPrefix())\""
   },
   {
     "rid": "RFC7950-6.5-1",

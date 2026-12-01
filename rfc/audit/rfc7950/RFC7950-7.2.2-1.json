@@ -1,10 +1,10 @@
 {
   "code": {
-    "internal/component/config/yang/loader_structure.go::checkStructure": "906dce365fee4945",
-    "internal/component/config/yang/loader_structure.go::includedSubmodule": "563e5ebca115cf2e",
-    "internal/component/config/yang/loader_structure.go::moduleIncludeErrors": "5e5361d2051de3d8"
+    "internal/component/config/yang/compiler/loader_structure.go::checkStructure": "906dce365fee4945",
+    "internal/component/config/yang/compiler/loader_structure.go::includedSubmodule": "563e5ebca115cf2e",
+    "internal/component/config/yang/compiler/loader_structure.go::moduleIncludeErrors": "5e5361d2051de3d8"
   },
-  "note": "Independent rejudgment 2026-11-24 against RFC 7950 Section 7.2.2 (rfc/full/rfc7950.txt): \"A submodule MUST only be included by either the module to which it belongs or another submodule that belongs to that module.\" Verified changes since dcc219072a (047f10cdf9): loader_structure.go::checkStructure now delegates each moduleSource to moduleStructureErrors, which still invokes moduleIncludeErrors(mod) (unchanged) and includedSubmodule (unchanged) to enforce belongs-to ownership and return ErrIncludeBelongsTo. TestRFC7950SubmoduleIncludedOnlyByItsModule (both positive and negative tags) is byte-identical and isolates both clauses in both polarities (module and submodule including foreign submodule s refused naming module b; module including own submodule and submodule including sibling load). Verdict stands: enforced.",
+  "note": "The tagged test proves both allowed includers. A module and its submodule each refuse a foreign submodule naming its owner, while the same ownership relationships work for a module including its own submodule and a submodule including a sibling. The compiler still enumerates included declarations in checkStructure and applies the belongs-to comparison in moduleIncludeErrors.",
   "requirement_sha": "4111ba92ddb919e3",
   "tests": {
     "internal/component/config/yang/rfc7950_loader_structural_test.go::TestRFC7950SubmoduleIncludedOnlyByItsModule": "f7f46fb0e5438f42",

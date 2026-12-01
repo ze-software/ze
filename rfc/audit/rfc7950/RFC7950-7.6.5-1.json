@@ -2,18 +2,19 @@
   "code": {
     "internal/component/config/validate_mandatory_bgp.go::EverySessionCarries": "d21db7ccfef7cbac",
     "internal/component/config/validate_mandatory_bgp.go::bgpMandatoryFailures": "dfd3af9fd105979f",
-    "internal/component/config/validate_sections.go::ValidateCustomSections": "846e256df6f2b4f4"
+    "internal/component/config/validate_sections.go::ValidateCustomSections": "ead6f2959870e2be",
+    "internal/component/config/validate_sections.go::validateCustomSectionsSchema": "2bfeb2c8dc2b3e46"
   },
-  "note": "Re-judged 2026-10-25 after the row went stale. The only change to the row since the 2026-10-23 verdict is the spec path in its Reason, plan/pre-release/ moved to plan/release/fixes/ (commit 666f1bc521); Tested, Gap, Producer, the owner-approved deviations and the requirement text are byte-identical, and reseal reported the tagged units unchanged. RFC 7950 Section 7.6.5: \"If \"mandatory\" is \"true\", the behavior of the constraint depends on the type of the leaf's closest ancestor node in the schema tree that is not a non-presence container (see Section 7.5.1): o If no such ancestor exists in the schema tree, the leaf MUST exist.\" Tested \"the leaf MUST exist\"; Gap \"If no such ancestor exists in the schema tree\"; Producer internal/component/config/validate_sections.go::ValidateCustomSections. The earlier judgement stands: the direct validator requires the exact missing path under an absent non-presence ancestor and accepts the supplied leaf; the config carriers require LoadConfig to refuse a missing local ASN or router-id and to accept the complete config. The whole absent top-level section stays unwalked and EverySessionCarries implements the declared deviations, none of which counts as conformance. Zero whole-requirement credit.",
+  "note": "Rejudged against RFC 7950 Section 7.6.5. Tested \"the leaf MUST exist\". Gap \"If no such ancestor exists in the schema tree\". Producer internal/component/config/validate_sections.go::ValidateCustomSections. It delegates to validateCustomSectionsSchema, which still walks present sections, checks mandatory leaves and calls bgpMandatoryFailures. The direct validator asserts the exact missing path below an absent non-presence container and clears the refusal when the leaf is supplied. The paired LoadConfig cases isolate missing local ASN or router ID with a real peer present and accept the otherwise identical complete input. The absent top-level section and BGP session inheritance exceptions remain the declared deviations. Partial evidence earns no whole-requirement credit.",
   "requirement_sha": "261236efe02c697e",
   "tests": {
-    "internal/component/config/rfc7950_mandatory_bgp_test.go::TestRFC7950MandatoryRefusesBGPConfig": "0505b52aac821ba0",
-    "internal/component/config/rfc7950_mandatory_bgp_test.go::TestRFC7950MandatoryRefusesBGPConfig#2": "0505b52aac821ba0",
-    "internal/component/config/rfc7950_validator_yang_test.go::TestValidateTree_MandatoryMissing": "de5079eed13aa928",
-    "internal/component/config/rfc7950_validator_yang_test.go::TestValidator_MandatoryField": "de5079eed13aa928",
-    "internal/component/config/rfc7950_validator_yang_test.go::TestValidator_MandatoryField#2": "de5079eed13aa928",
-    "internal/component/config/yang/rfc7950_mandatory_test.go::TestRFC7950MandatoryWithNoQualifyingAncestor": "3e725d3a488e125d",
-    "internal/component/config/yang/rfc7950_mandatory_test.go::TestRFC7950MandatoryWithNoQualifyingAncestor#2": "3e725d3a488e125d"
+    "internal/component/config/rfc7950_mandatory_bgp_test.go::TestRFC7950MandatoryRefusesBGPConfig": "852eda2f7b907637",
+    "internal/component/config/rfc7950_mandatory_bgp_test.go::TestRFC7950MandatoryRefusesBGPConfig#2": "852eda2f7b907637",
+    "internal/component/config/rfc7950_validator_yang_test.go::TestValidateTree_MandatoryMissing": "e2ae0d8c84b6341e",
+    "internal/component/config/rfc7950_validator_yang_test.go::TestValidator_MandatoryField": "e2ae0d8c84b6341e",
+    "internal/component/config/rfc7950_validator_yang_test.go::TestValidator_MandatoryField#2": "e2ae0d8c84b6341e",
+    "internal/component/config/yang/rfc7950_mandatory_test.go::TestRFC7950MandatoryWithNoQualifyingAncestor": "5a2ddd544e1f680e",
+    "internal/component/config/yang/rfc7950_mandatory_test.go::TestRFC7950MandatoryWithNoQualifyingAncestor#2": "5a2ddd544e1f680e"
   },
   "units": {
     "internal/component/config/rfc7950_mandatory_bgp_test.go::TestRFC7950MandatoryRefusesBGPConfig": "87aa17250985fe1f",

@@ -1,11 +1,11 @@
 {
-  "note": "Re-judged 2026-10-09 after 180df07922 (Resolve returns *yang.Resolved, one Resolve per Loader; process, checkExtensions, checkPatterns, checkStructure still all run and join, refusals unchanged): the 64-character leaf is now read from schema.GetEntry of the returned Resolved, same assertions. RFC 6.2: 'Implementations MUST support identifiers up to 64 characters in length and MAY support longer identifiers.' Prior judgement, still true: {single-polarity} on the row. (a) forbidden: refusing or truncating a 64-character identifier. (b) TestRFC7950ModuleLoadAccepted loads a module whose leaf name is 64 characters (require.NoError on AddModuleFromText and Resolve) and assert.NotNil(entry.Dir[long]), which goes red if the name were refused or shortened.",
+  "note": "The 64-character ASCII leaf must compile and remain discoverable in schema.ModuleRoot and Child under its exact full identifier, which catches a compiler that truncates accepted names. RFC 7950 permits identifiers longer than 64, so this test correctly makes no refusal claim. Truncating names to 63 characters makes the exact linked-name assertion fail.",
   "requirement_sha": "fb43f49a7c050342",
   "tests": {
-    "internal/component/config/yang/rfc7950_loader_test.go::TestRFC7950ModuleLoadAccepted": "26cd2578c196b22d"
+    "internal/component/config/yang/rfc7950_loader_test.go::TestRFC7950ModuleLoadAccepted": "2a0e8fe01a9dd598"
   },
   "units": {
-    "internal/component/config/yang/rfc7950_loader_test.go::TestRFC7950ModuleLoadAccepted": "205c57baa94df187"
+    "internal/component/config/yang/rfc7950_loader_test.go::TestRFC7950ModuleLoadAccepted": "6e30e7a4bdaeb816"
   },
   "verdict": "enforced"
 }

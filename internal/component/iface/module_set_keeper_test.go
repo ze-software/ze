@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/config/yang"
 )
 
@@ -19,9 +20,9 @@ const keeperProbeModule = `module acme-monitor-conf {
 // publishKeeperProbe publishes keeperProbeModule and answers the publish's
 // error.
 func publishKeeperProbe() error {
-	return yang.PublishExternalModules([]yang.ExternalModule{{
+	return config.PublishExternalModules([]yang.ExternalModule{{
 		Plugin: "acme", Module: "acme-monitor-conf", Namespace: "urn:acme:monitor", Text: keeperProbeModule,
-	}}, yang.NewValidatorRegistry())
+	}})
 }
 
 // TestIfaceNameValidatedBeforeAPublishRefusesThePublish: the reserved
