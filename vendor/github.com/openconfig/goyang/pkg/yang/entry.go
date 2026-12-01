@@ -30,6 +30,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/openconfig/goyang/pkg/indent"
 )
@@ -74,6 +75,29 @@ type deviationPresence struct {
 	hasUnits       bool
 }
 
+type deviationField struct {
+	keyword string
+	index   int
+}
+
+var deviationFields sync.Map // reflect.Type to []deviationField, immutable after publication
+
+func deviationFieldsFor(t reflect.Type) []deviationField {
+	if cached, ok := deviationFields.Load(t); ok {
+		return cached.([]deviationField)
+	}
+	var fields []deviationField
+	for i := 0; i < t.NumField(); i++ {
+		keyword, _, _ := strings.Cut(t.Field(i).Tag.Get("yang"), ",")
+		switch keyword {
+		case "config", "default", "mandatory", "min-elements", "max-elements", "units":
+			fields = append(fields, deviationField{keyword, i})
+		}
+	}
+	deviationFields.Store(t, fields)
+	return fields
+}
+
 // deviationPresenceFor reads statement presence from the AST, before its
 // pointer-valued properties become scalar Entry values. This distinguishes
 // absent units from units "", and absent bounds from 0 and unbounded.
@@ -82,26 +106,25 @@ type deviationPresence struct {
 func deviationPresenceFor(n Node) deviationPresence {
 	var presence deviationPresence
 	value := reflect.ValueOf(n).Elem()
-	fields := value.Type()
-	for i := 0; i < fields.NumField(); i++ {
-		keyword := strings.Split(fields.Field(i).Tag.Get("yang"), ",")[0]
-		switch keyword {
+	for _, field := range deviationFieldsFor(value.Type()) {
+		v := value.Field(field.index)
+		switch field.keyword {
 		case "config":
-			presence.hasConfig = !value.Field(i).IsNil()
+			presence.hasConfig = !v.IsNil()
 		case "default":
-			if value.Field(i).Kind() == reflect.Slice {
-				presence.hasDefault = value.Field(i).Len() > 0
+			if v.Kind() == reflect.Slice {
+				presence.hasDefault = v.Len() > 0
 			} else {
-				presence.hasDefault = !value.Field(i).IsNil()
+				presence.hasDefault = !v.IsNil()
 			}
 		case "mandatory":
-			presence.hasMandatory = !value.Field(i).IsNil()
+			presence.hasMandatory = !v.IsNil()
 		case "min-elements":
-			presence.hasMinElements = !value.Field(i).IsNil()
+			presence.hasMinElements = !v.IsNil()
 		case "max-elements":
-			presence.hasMaxElements = !value.Field(i).IsNil()
+			presence.hasMaxElements = !v.IsNil()
 		case "units":
-			presence.hasUnits = !value.Field(i).IsNil()
+			presence.hasUnits = !v.IsNil()
 		}
 	}
 	return presence
