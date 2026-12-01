@@ -32,7 +32,7 @@ func init() {
 		Name:         "copp",
 		Description:  "Control-plane policing: rate-limit new TCP connections to BGP listen port",
 		Features:     "yang",
-		YANG:         coppyang.ZeCoppConfYANG,
+		YANG:         coppyang.ZeCoppConf,
 		ConfigRoots:  []string{configRoot},
 		ConfigReads:  []string{bgpConfigRoot},
 		Dependencies: []string{firewallPluginName},

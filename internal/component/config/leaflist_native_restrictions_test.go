@@ -11,7 +11,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/ze-software/ze/internal/component/config/yang"
+	"github.com/ze-software/ze/internal/component/config/yang/compiler"
+	"github.com/ze-software/ze/internal/component/config/yang/coreyang"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
@@ -135,8 +136,8 @@ func nativeLeafListValue(t *testing.T, schema *Schema, path []string, value stri
 
 func nativeLeafListSchema(t *testing.T, moduleName, content, root string) *Schema {
 	t.Helper()
-	loader := yang.NewLoader()
-	require.NoError(t, loader.LoadEmbedded())
+	loader := compiler.NewLoader()
+	require.NoError(t, loader.AddModuleSources(coreyang.ZeTypes, coreyang.ZeExtensions))
 	require.NoError(t, loader.AddModuleFromText(moduleName+".yang", content))
 	resolved, err := loader.Resolve()
 	require.NoError(t, err)

@@ -113,7 +113,7 @@ func init() {
 		Name:                 "traffic",
 		Description:          "Traffic control qdisc, class, and filter management",
 		Features:             "yang",
-		YANG:                 trafficyang.ZeTrafficControlConfYANG,
+		YANG:                 trafficyang.ZeTrafficControlConf,
 		ConfigRoots:          []string{configRootTraffic},
 		OptionalDependencies: []string{vppPlugin},
 		ConfigNeeds: []registry.ConfigNeed{{

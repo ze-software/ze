@@ -15,7 +15,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/ze-software/ze/internal/component/config/yang"
+	"github.com/ze-software/ze/internal/component/config/yang/compiler"
 )
 
 // leafListPatternMessage is the error-message of the tags pattern in
@@ -36,7 +36,7 @@ const leafListPatternModule = `module m { namespace "urn:m"; prefix m;
 // container in a schema, converted by yangToNode as the schema build does.
 func leafListPatternSchema(t *testing.T) *Schema {
 	t.Helper()
-	loader := yang.NewLoader()
+	loader := compiler.NewLoader()
 	require.NoError(t, loader.AddModuleFromText("m.yang", leafListPatternModule))
 	resolved, err := loader.Resolve()
 	require.NoError(t, err)

@@ -186,7 +186,7 @@ func extractHostnameCapabilities(jsonStr string) []sdk.CapabilityDecl {
 
 // GetYANG returns the embedded YANG for the hostname plugin.
 func GetYANG() string {
-	return yang.ZeHostnameYANG
+	return yang.ZeHostname.SourceText()
 }
 
 // DecodableCapabilities returns the capability codes this plugin can decode.

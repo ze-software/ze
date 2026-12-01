@@ -7,13 +7,17 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+
+	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
-// ConfigDeclaration is the origin and module a fixture declares at Stage 1.
+// ConfigDeclaration holds the schema and participant nodes a fixture declares
+// at Stage 1, with the plugin that declares them.
 // Its zero value is not a declaration and registration refuses it.
 type ConfigDeclaration struct {
-	Plugin string
-	Module Module
+	Plugin           string
+	Module           Module
+	ParticipantNodes []rpc.ParticipantNodeDecl
 }
 
 // configDeclarationRegistry has a usable empty zero value. Registration happens
@@ -52,6 +56,7 @@ func (r *configDeclarationRegistry) register(declaration ConfigDeclaration) erro
 	if r.modules == nil {
 		r.modules = make(map[string]ConfigDeclaration)
 	}
+	declaration.ParticipantNodes = slices.Clone(declaration.ParticipantNodes)
 	r.modules[declaration.Module.Name] = declaration
 	return nil
 }
@@ -59,6 +64,7 @@ func (r *configDeclarationRegistry) register(declaration ConfigDeclaration) erro
 func (r *configDeclarationRegistry) snapshot() []ConfigDeclaration {
 	declarations := make([]ConfigDeclaration, 0, len(r.modules))
 	for _, declaration := range r.modules {
+		declaration.ParticipantNodes = slices.Clone(declaration.ParticipantNodes)
 		declarations = append(declarations, declaration)
 	}
 	slices.SortFunc(declarations, func(a, b ConfigDeclaration) int {

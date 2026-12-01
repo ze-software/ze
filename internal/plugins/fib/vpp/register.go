@@ -56,7 +56,7 @@ func init() {
 		// have its static routes programmed.
 		ProgramsFIB: true,
 		DataPlane:   "vpp",
-		YANG:        fibvppyang.ZeFibVPPConfYANG,
+		YANG:        fibvppyang.ZeFibVPPConf,
 		Sends:       fibVPPSends(),
 		RunEngine:   runFibVPPPlugin,
 		Commands:    commandDecls(),

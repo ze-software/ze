@@ -18,8 +18,6 @@ import (
 	"testing"
 
 	"github.com/ze-software/ze/internal/component/bfd/api"
-	bfdyang "github.com/ze-software/ze/internal/component/bfd/yang"
-	"github.com/ze-software/ze/internal/component/config"
 	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
@@ -42,9 +40,7 @@ func rfc5880HexKeyConfigText(authType string, keyLines ...string) string {
 // returns the session secret, or the first error any stage reported: the YANG
 // parse, the plugin's section load, or the profile resolution.
 func rfc5880HexKeyResolve(text string) ([]byte, error) {
-	tree, err := config.ParseTreeWithYANG(text, map[string]string{
-		configRoot: bfdyang.ZeBFDConfYANG,
-	})
+	tree, err := rfc5880ParseKeyTree(text)
 	if err != nil {
 		return nil, err
 	}

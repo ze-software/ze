@@ -7,7 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/ze-software/ze/internal/component/config/yang"
+	"github.com/ze-software/ze/internal/component/config/yang/compiler"
+	"github.com/ze-software/ze/internal/test/yangtest"
 )
 
 // TestBuildCommandTreeSurfacesLoaderError: when yang.DefaultLoader refuses
@@ -19,7 +20,7 @@ import (
 // VALIDATES: the SSH completion tree reports the loader error.
 // PREVENTS: a nil-pointer panic in the daemon when an SSH session opens.
 func TestBuildCommandTreeSurfacesLoaderError(t *testing.T) {
-	t.Cleanup(yang.RegisterModuleForTest("ze-probe.yang", `module ze-probe {
+	t.Cleanup(yangtest.UseModule(t, "ze-probe.yang", `module ze-probe {
     namespace "urn:ze:probe";
     prefix probe;
     import ze-extensions { prefix ze; }
@@ -30,7 +31,7 @@ func TestBuildCommandTreeSurfacesLoaderError(t *testing.T) {
 }`))
 
 	tree, err := buildCommandTree()
-	if !errors.Is(err, yang.ErrUndeclaredExtension) {
+	if !errors.Is(err, compiler.ErrUndeclaredExtension) {
 		t.Fatalf("buildCommandTree answered (%v, %v), want ErrUndeclaredExtension", tree, err)
 	}
 	if !strings.Contains(err.Error(), "ze:hepl") {

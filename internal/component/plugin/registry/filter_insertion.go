@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/ze-software/ze/internal/component/config/yang/model"
 	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
@@ -159,14 +160,13 @@ func OwnedFilterTypes(pluginName string) []string {
 	return reg.FilterTypes
 }
 
-// OwnedYANG answers the YANG module text of the compiled registration of
-// pluginName, empty for a plugin with no compiled registration or no module.
+// OwnedYANG returns the compiled module registered for pluginName.
 // The insertion path judge reads it to tell a compiled-in plugin, whose
 // conditions must name config its own module adds, from a third-party one.
-func OwnedYANG(pluginName string) string {
+func OwnedYANG(pluginName string) *model.Module {
 	reg := Lookup(pluginName)
 	if reg == nil {
-		return ""
+		return nil
 	}
 	return reg.YANG
 }

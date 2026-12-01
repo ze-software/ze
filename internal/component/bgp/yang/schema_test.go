@@ -20,11 +20,8 @@ import (
 // VALIDATES: ze-bgp-conf module defines expected namespace and containers.
 // PREVENTS: Missing BGP configuration elements.
 func TestSchema_ZeBgpModule(t *testing.T) {
-	loader := yang.NewLoader()
 
-	require.NoError(t, loader.LoadEmbedded())
-	require.NoError(t, loader.LoadRegistered())
-	schema, err := loader.Resolve()
+	schema, err := yang.DefaultLoader()
 	require.NoError(t, err)
 
 	mod := yangsource.Module(t, schema, "ze-bgp-conf")
@@ -50,10 +47,7 @@ func TestSchema_ZeBgpModule(t *testing.T) {
 // TestSchemaDelayOpenRange proves the inherited timer leaf accepts the
 // complete configured boundary and refuses a value beyond RFC 4271's maximum.
 func TestSchemaDelayOpenRange(t *testing.T) {
-	loader := yang.NewLoader()
-	require.NoError(t, loader.LoadEmbedded())
-	require.NoError(t, loader.LoadRegistered())
-	schema, err := loader.Resolve()
+	schema, err := yang.DefaultLoader()
 	require.NoError(t, err)
 	validator := yang.NewValidator(schema)
 	for _, path := range []string{"bgp/timer/delay-open", "bgp/group/timer/delay-open", "bgp/group/peer/timer/delay-open", "bgp/peer/timer/delay-open"} {
@@ -71,10 +65,7 @@ func TestSchemaDelayOpenRange(t *testing.T) {
 // TestSchemaAcceptOwnDefaultsDisabled proves RFC 7611 Section 2.3 at the YANG
 // schema boundary: bgp/accept-own is a boolean leaf with default "false".
 func TestSchemaAcceptOwnDefaultsDisabled(t *testing.T) {
-	loader := yang.NewLoader()
-	require.NoError(t, loader.LoadEmbedded())
-	require.NoError(t, loader.LoadRegistered())
-	schema, err := loader.Resolve()
+	schema, err := yang.DefaultLoader()
 	require.NoError(t, err)
 
 	mod := yangsource.Module(t, schema, "ze-bgp-conf")
@@ -107,10 +98,7 @@ func TestSchemaAcceptOwnDefaultsDisabled(t *testing.T) {
 // at the YANG schema boundary: session/accept-origin-validation-state is a
 // boolean leaf defaulting to "false" across global, group, and peer scopes.
 func TestSchemaAcceptOriginValidationStateDefaultsFalse(t *testing.T) {
-	loader := yang.NewLoader()
-	require.NoError(t, loader.LoadEmbedded())
-	require.NoError(t, loader.LoadRegistered())
-	schema, err := loader.Resolve()
+	schema, err := yang.DefaultLoader()
 	require.NoError(t, err)
 
 	mod := yangsource.Module(t, schema, "ze-bgp-conf")
@@ -157,10 +145,7 @@ func TestSchemaAcceptOriginValidationStateDefaultsFalse(t *testing.T) {
 // VALIDATES: AC-4 -- session/send-origin-validation-state is boolean, defaults to false, and rejects non-booleans across group, group-peer, and peer scopes.
 // PREVENTS: Missing or mistyped outbound RFC 8097 override leaf in ze-bgp-conf.yang.
 func TestSchemaSendOriginValidationStateDefaultsFalse(t *testing.T) {
-	loader := yang.NewLoader()
-	require.NoError(t, loader.LoadEmbedded())
-	require.NoError(t, loader.LoadRegistered())
-	schema, err := loader.Resolve()
+	schema, err := yang.DefaultLoader()
 	require.NoError(t, err)
 
 	mod := yangsource.Module(t, schema, "ze-bgp-conf")
@@ -204,10 +189,7 @@ func TestSchemaSendOriginValidationStateDefaultsFalse(t *testing.T) {
 // the YANG schema boundary: session/flowspec-redirect-next-hop is a boolean
 // leaf defaulting to "false" across group and peer scopes.
 func TestSchemaFlowSpecRedirectNextHopDefaultsFalse(t *testing.T) {
-	loader := yang.NewLoader()
-	require.NoError(t, loader.LoadEmbedded())
-	require.NoError(t, loader.LoadRegistered())
-	schema, err := loader.Resolve()
+	schema, err := yang.DefaultLoader()
 	require.NoError(t, err)
 
 	mod := yangsource.Module(t, schema, "ze-bgp-conf")

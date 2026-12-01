@@ -95,7 +95,7 @@ func init() {
 		RFCs:                    []string{"5880", "5881", "5882", "5883"},
 		ConfigRoots:             []string{configRoot},
 		StartAfter:              []string{"interface"},
-		YANG:                    bfdyang.ZeBFDConfYANG,
+		YANG:                    bfdyang.ZeBFDConf,
 		InProcessConfigVerifier: verifyBFDConfig,
 		RunEngine:               runBFDPlugin,
 		ConfigureEngineLogger: func(loggerName string) {

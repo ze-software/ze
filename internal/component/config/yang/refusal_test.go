@@ -79,8 +79,8 @@ const modeValueLines = "mode accepts only these values:\n" +
 // refusalProbe answers a validator over the embedded modules and the probe.
 func refusalProbe(t *testing.T) *Validator {
 	t.Helper()
-	loader := NewLoader()
-	if err := loader.LoadEmbedded(); err != nil {
+	loader := newFixtureCompiler()
+	if err := loader.AddCoreSources(); err != nil {
 		t.Fatalf("load embedded modules: %v", err)
 	}
 	if err := loader.AddModuleFromText("ze-test-refusal-conf", refusalProbeModule); err != nil {

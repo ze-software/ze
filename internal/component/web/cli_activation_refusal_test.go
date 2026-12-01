@@ -11,7 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/ze-software/ze/internal/component/config"
-	configyang "github.com/ze-software/ze/internal/component/config/yang"
+	"github.com/ze-software/ze/internal/test/yangtest"
 )
 
 const webActivationProbe = `module ze-web-activation-probe-conf {
@@ -32,7 +32,7 @@ const webActivationProbe = `module ze-web-activation-probe-conf {
 // VALIDATES: AC-31 on the web -- the complete activation command is the fix,
 // behind top when typed there, and no refused entry or inactive marker is saved.
 func TestWebTerminalActivationFramesKeyRefusal(t *testing.T) {
-	t.Cleanup(configyang.RegisterModuleForTest("ze-web-activation-probe-conf.yang", webActivationProbe))
+	t.Cleanup(yangtest.UseModule(t, "ze-web-activation-probe-conf.yang", webActivationProbe))
 	for _, verb := range []string{"activate", "deactivate"} {
 		for _, behindTop := range []bool{false, true} {
 			t.Run(verb+"/top="+strconv.FormatBool(behindTop), func(t *testing.T) {

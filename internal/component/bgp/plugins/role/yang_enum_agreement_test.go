@@ -24,6 +24,8 @@ import (
 	roleyang "github.com/ze-software/ze/internal/component/bgp/plugins/role/yang"
 	bgpyang "github.com/ze-software/ze/internal/component/bgp/yang"
 	configyang "github.com/ze-software/ze/internal/component/config/yang"
+	"github.com/ze-software/ze/internal/component/config/yang/compiler"
+	"github.com/ze-software/ze/internal/component/config/yang/coreyang"
 	"github.com/ze-software/ze/internal/component/config/yang/model"
 	hubyang "github.com/ze-software/ze/internal/component/hub/yang"
 )
@@ -33,9 +35,9 @@ import (
 func testModules() map[string]string {
 	return map[string]string{
 		// ze-bgp-conf imports ze-hub-conf, so the closure carries both.
-		"ze-hub-conf.yang": hubyang.ZeHubConfYANG,
-		"ze-bgp-conf.yang": bgpyang.ZeBGPConfYANG,
-		"ze-role.yang":     roleyang.ZeRoleYANG,
+		"ze-hub-conf.yang": hubyang.ZeHubConf.SourceText(),
+		"ze-bgp-conf.yang": bgpyang.ZeBGPConf.SourceText(),
+		"ze-role.yang":     roleyang.ZeRole.SourceText(),
 	}
 }
 
@@ -51,8 +53,8 @@ func testModules() map[string]string {
 func yangModel(t *testing.T) *configyang.Resolved {
 	t.Helper()
 
-	loader := configyang.NewLoader()
-	require.NoError(t, loader.LoadEmbedded())
+	loader := compiler.NewLoader()
+	require.NoError(t, loader.AddModuleSources(coreyang.ZeTypes, coreyang.ZeExtensions))
 	for name, content := range testModules() {
 		require.NoError(t, loader.AddModuleFromText(name, content))
 	}

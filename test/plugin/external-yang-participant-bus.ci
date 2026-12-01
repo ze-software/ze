@@ -1,0 +1,46 @@
+# Test: an external participant's bus block works offline and at boot
+#
+# Question: do offline `ze config validate` and `ze start` both add the bus
+# block to the worker node of a separate plugin's Stage 1 declaration?
+# Why not a unit test: these entry points receive the declaration through
+# different process paths. Offline validation queries the executable, while
+# boot starts it and sends the configured worker its resulting section.
+#
+# VALIDATES: AC-25 of spec-config-yang-compiled-at-build-time.
+# PREVENTS: either entry point joining the module but omitting the bus block
+# of its declared participant. The module defines worker without a bus child.
+
+# The offline command asks the runner's unused port, where no daemon listens.
+option=env:var=ze.ssh.port:value=$PORT
+
+tmpfs=ze.conf:terminator=EOF_CONF
+bus {
+	endpoint acme-participant {
+		external {
+			run "le test fixture plugin/external-yang participant";
+		}
+		encoding json;
+	}
+}
+
+acme-participant {
+	worker {
+		bus {
+			receive { allow none; }
+			send { allow none; }
+		}
+	}
+}
+EOF_CONF
+
+cmd=foreground:seq=1:exec=ze config validate ze.conf:exit=0
+expect=stdout:contains=configuration valid: ze.conf
+expect=stdout:contains=queried external plugins: acme-participant
+
+cmd=foreground:seq=2:exec=ze start ze.conf:timeout=30s
+await=stderr:contains=FIXTURE: external-yang configure root=acme-participant:then=stop
+expect=exit:code=0
+expect=stderr:contains=FIXTURE: external-yang configure root=acme-participant
+expect=stderr:contains=acme-participant/worker/bus/receive/allow=none
+expect=stderr:contains=acme-participant/worker/bus/send/allow=none
+reject=stderr:pattern=ZE-OBSERVER-FAIL

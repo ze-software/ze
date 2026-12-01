@@ -7,6 +7,8 @@ import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/command/commandtest"
 	yangloader "github.com/ze-software/ze/internal/component/config/yang"
+	"github.com/ze-software/ze/internal/component/config/yang/compiler"
+	"github.com/ze-software/ze/internal/component/config/yang/coreyang"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/test/externalyang"
 )
@@ -295,8 +297,8 @@ func TestBuildCommandMetaCarriesBothHelpTexts(t *testing.T) {
 // PREVENTS: `Description: leaf.Description` being dropped from buildParamMeta
 // with every test still green.
 func TestBuildParamMetaCarriesBothLeafTexts(t *testing.T) {
-	loader := yangloader.NewLoader()
-	if err := loader.LoadEmbedded(); err != nil {
+	loader := compiler.NewLoader()
+	if err := loader.AddModuleSources(coreyang.ZeTypes, coreyang.ZeExtensions); err != nil {
 		t.Fatalf("load the embedded modules: %v", err)
 	}
 	const cmdModule = `
@@ -409,8 +411,8 @@ func TestBuildCommandMetaCarriesTheAnchorOfARegisteredArgument(t *testing.T) {
 // that publishes every command with no input parameters. Method: one command
 // module pointing at an rpc no module declares, resolved and handed over.
 func TestBuildParamMetaRefusesAnUnpublishableSchema(t *testing.T) {
-	loader := yangloader.NewLoader()
-	if err := loader.LoadEmbedded(); err != nil {
+	loader := compiler.NewLoader()
+	if err := loader.AddModuleSources(coreyang.ZeTypes, coreyang.ZeExtensions); err != nil {
 		t.Fatalf("load the embedded modules: %v", err)
 	}
 	const cmdModule = `
@@ -495,8 +497,8 @@ func TestBuildCommandMetaGivesAPluginOnlyCommandItsRPCParameters(t *testing.T) {
 // Method: the embedded modules and the external-yang fixture's command and rpc
 // modules, resolved together as the publish joins them.
 func TestBuildParamMetaReadsAnExternalPluginsRPC(t *testing.T) {
-	loader := yangloader.NewLoader()
-	if err := loader.LoadEmbedded(); err != nil {
+	loader := compiler.NewLoader()
+	if err := loader.AddModuleSources(coreyang.ZeTypes, coreyang.ZeExtensions); err != nil {
 		t.Fatalf("load the embedded modules: %v", err)
 	}
 	for _, module := range []externalyang.Module{externalyang.Commands(), externalyang.API()} {

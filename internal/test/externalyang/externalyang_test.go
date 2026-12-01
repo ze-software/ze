@@ -9,15 +9,15 @@ import (
 // config sweep publishes is the modules the daemon is expected to accept.
 // Method: read Accepted, then compare it with each module of the package.
 //
-// VALIDATES: Accepted answers the augmenting module and the valid module, in
-// name order, each with the text that defines the module it names, and
-// neither refused module.
+// VALIDATES: Accepted answers the augment, leafref and valid modules in name
+// order, each with the text that defines the module it names, and neither
+// refused module.
 // PREVENTS: the sweep joining a module written to be refused, which would
 // fail every sweep at the join, or losing an accepted one, which would turn
 // the configs of its functional test into findings.
 func TestAcceptedHoldsEveryModuleTheDaemonAcceptsAndNoOther(t *testing.T) {
 	accepted := Accepted()
-	want := []Module{Augment(), Valid()}
+	want := []Module{Augment(), Leafref(), Valid()}
 	if len(accepted) != len(want) {
 		t.Fatalf("Accepted holds %d modules, want %d: %v", len(accepted), len(want), accepted)
 	}

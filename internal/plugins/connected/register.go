@@ -55,7 +55,7 @@ func init() {
 		Name:        pluginName,
 		Description: "Connected routes: redistribute directly connected interface prefixes",
 		Features:    "yang",
-		YANG:        connectedyang.ZeConnectedConfYANG,
+		YANG:        connectedyang.ZeConnectedConf,
 		ConfigRoots: []string{pluginName},
 		// StartAfter, never a load, toward the orchestrator: connected answers
 		// the BGP redistribute orchestrator's late-join replay request, and a

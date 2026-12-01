@@ -12,7 +12,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/cli/contract"
 	"github.com/ze-software/ze/internal/component/config"
-	configyang "github.com/ze-software/ze/internal/component/config/yang"
+	"github.com/ze-software/ze/internal/test/yangtest"
 )
 
 // TestEditorManagerComparePendingKinds sends each public editing operation
@@ -44,7 +44,7 @@ func TestEditorManagerComparePendingKinds(t *testing.T) {
     }
   }
 }`
-	t.Cleanup(configyang.RegisterModuleForTest("ze-web-pending-kinds-conf.yang", module))
+	t.Cleanup(yangtest.UseModule(t, "ze-web-pending-kinds-conf.yang", module))
 	for _, tc := range []struct {
 		name, prefix, command, row string
 		kind                       contract.PendingChangeKind

@@ -33,7 +33,7 @@ func bfdAuthConfig(auth string) string {
 // RFC requirement: RFC7950-7.6.5-3 negative -- LoadConfig refuses a bfd profile whose auth presence container exists without its mandatory type and secret leaves, naming both paths.
 // RFC requirement: RFC7950-7.6.5-3 positive -- LoadConfig accepts the same profile once auth carries type, key-id and secret.
 func TestRFC7950MandatoryOutsideValidatedSections(t *testing.T) {
-	validator, err := YANGValidatorWithPlugins(nil)
+	validator, err := YANGValidator()
 	if err != nil {
 		t.Fatalf("build validator: %v", err)
 	}

@@ -5,10 +5,6 @@
 
 package yang
 
-import (
-	gyang "github.com/openconfig/goyang/pkg/yang"
-)
-
 // ConstraintMessages holds the error-message strings that the range, length
 // and pattern restrictions of one type declare. The zero value declares none,
 // and every refusal then keeps its generic text.
@@ -34,77 +30,6 @@ func (m ConstraintMessages) Length() string { return m.lengthText }
 // Pattern answers the error-message of the pattern whose text is pattern, ""
 // when that pattern has none.
 func (m ConstraintMessages) Pattern(pattern string) string { return m.patterns[pattern] }
-
-// typeConstraintMessages reads the error-message strings of declared and of
-// the typedef chain it derives from.
-//
-// A derived range or length replaces the one of its base (RFC 7950 Section
-// 9.2.4: "the new restriction MUST be equally limiting or more limiting"), so
-// the message is read from the statement nearest declared that has one.
-// Patterns add up along the chain (RFC 7950 Section 9.4.5: "values must match
-// all patterns in the base type, in addition to the new patterns"), so each
-// pattern keeps the message its own statement declares.
-//
-// The walk is bounded by typeDepthMax: goyang refuses a typedef chain that
-// loops before this reader runs.
-func typeConstraintMessages(declared *gyang.Type) ConstraintMessages {
-	var messages ConstraintMessages
-	rangeFound := false
-	lengthFound := false
-	node := declared
-	for depth := 0; node != nil && depth <= typeDepthMax; depth++ {
-		if !rangeFound && node.Range != nil {
-			rangeFound = true
-			messages.rangeText = valueText(node.Range.ErrorMessage)
-		}
-		if !lengthFound && node.Length != nil {
-			lengthFound = true
-			messages.lengthText = valueText(node.Length.ErrorMessage)
-		}
-		for _, pattern := range node.Pattern {
-			text := valueText(pattern.ErrorMessage)
-			if text == "" {
-				continue
-			}
-			if messages.patterns == nil {
-				messages.patterns = make(map[string]string)
-			}
-			if _, nearer := messages.patterns[pattern.Name]; nearer {
-				continue
-			}
-			messages.patterns[pattern.Name] = text
-		}
-		node = resolvedBase(node)
-	}
-	return messages
-}
-
-// typeStatementOf answers the type statement under declared that goyang
-// resolved yt from: declared itself, or a union member at any depth, along
-// each typedef chain. It answers nil when no statement under declared did.
-//
-// The recursion follows the type nesting a loaded module declares, never
-// input from outside Ze, and depth stops it at typeDepthMax.
-func typeStatementOf(declared *gyang.Type, yt *gyang.YangType, depth int) *gyang.Type {
-	if declared == nil {
-		return nil
-	}
-	if depth > typeDepthMax {
-		return nil
-	}
-	if declared.YangType == yt {
-		return declared
-	}
-	for node := declared; node != nil && depth <= typeDepthMax; node = resolvedBase(node) {
-		for _, member := range node.Type {
-			if found := typeStatementOf(member, yt, depth+1); found != nil {
-				return found
-			}
-		}
-		depth++
-	}
-	return nil
-}
 
 // WithConstraintMessage joins a refusal and the error-message its constraint
 // declares, so the operator reads what was refused and then the module

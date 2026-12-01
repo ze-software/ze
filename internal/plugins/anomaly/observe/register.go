@@ -50,7 +50,7 @@ func init() {
 		Name:        Name,
 		Description: "Behavioral anomaly observability: incident lifecycle store and show anomaly observe CLI",
 		Features:    "yang",
-		YANG:        observeyang.ZeAnomalyObserveConfYANG,
+		YANG:        observeyang.ZeAnomalyObserveConf,
 		ConfigRoots: []string{configRoot},
 		RunEngine:   runEngine,
 		ConfigureEngineLogger: func(loggerName string) {

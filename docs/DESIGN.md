@@ -105,7 +105,7 @@ broader protocol support, and a plugin ecosystem.
 <!-- source: internal/component/bgp/attrpool/pool.go -- Pool, per-attribute-type dedup -->
 <!-- source: internal/component/bgp/attrpool/handle.go -- Handle opaque reference -->
 <!-- source: internal/component/bgp/wireu/wire_update.go -- WireUpdate byte buffer with lazy accessors -->
-<!-- source: internal/component/config/yang/loader.go -- YANG-based config schema loading -->
+<!-- source: internal/component/config/yang/default.go -- DefaultLoader links the built-in schema -->
 
 ---
 
@@ -463,7 +463,7 @@ JUNOS-like hierarchical format. `{}` blocks, `;` terminators, `#` comments.
 YANG-driven parsing: each config node's type (leaf, leaf-list, container, list)
 determines how it is parsed.
 <!-- source: internal/component/config/tokenizer.go -- tokenizer for JUNOS-like syntax -->
-<!-- source: internal/component/config/yang/loader.go -- YANG-driven config parsing -->
+<!-- source: internal/component/config/yang_schema.go -- schemaFromResolved lowers the linked schema for config parsing -->
 
 ```
 environment {

@@ -34,7 +34,7 @@ func init() {
 		Name:        Name,
 		Description: "802.1p class-of-service profile definitions",
 		Features:    "yang",
-		YANG:        yang.ZeCosConfYANG,
+		YANG:        yang.ZeCosConf,
 		ConfigRoots: []string{configRootClassOfService},
 		// StartAfter, never a load: cos listens for the RADIUS CoS change
 		// l2tp-auth-radius emits, and applies its static profiles without it

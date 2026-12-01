@@ -14,6 +14,8 @@ import (
 	// Blank imports trigger init() registration of YANG modules.
 	_ "github.com/ze-software/ze/internal/component/bgp/plugins/softver/yang"
 	_ "github.com/ze-software/ze/internal/component/bgp/yang"
+	"github.com/ze-software/ze/internal/component/config/yang/compiler"
+	"github.com/ze-software/ze/internal/component/config/yang/coreyang"
 )
 
 func TestYANGSchemaLoads(t *testing.T) {
@@ -1505,8 +1507,8 @@ const enumFactsModule = `module ze-test-enum-facts {
 // build does and answers its child named name.
 func enumFactsNode(t *testing.T, name string) Node {
 	t.Helper()
-	loader := yang.NewLoader()
-	require.NoError(t, loader.LoadEmbedded())
+	loader := compiler.NewLoader()
+	require.NoError(t, loader.AddModuleSources(coreyang.ZeTypes, coreyang.ZeExtensions))
 	require.NoError(t, loader.AddModuleFromText("ze-test-enum-facts.yang", enumFactsModule))
 	resolved, err := loader.Resolve()
 	require.NoError(t, err)

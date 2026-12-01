@@ -72,7 +72,7 @@ func init() {
 		Name:                    "ntp",
 		Description:             "NTP client: system clock synchronization",
 		Features:                "yang",
-		YANG:                    ntpyang.ZeNTPConfYANG,
+		YANG:                    ntpyang.ZeNTPConf,
 		ConfigRoots:             []string{configPathNTP},
 		InProcessConfigVerifier: verifyNTPConfig,
 		Sends:                   ntpSends(),
@@ -83,7 +83,7 @@ func init() {
 
 	reg.CLIHandler = func(args []string) int {
 		cfg := cli.BaseConfig(&reg)
-		cfg.GetYANG = func() string { return reg.YANG }
+		cfg.GetYANG = reg.YANG.SourceText
 		cfg.ConfigLogger = func(level string) {
 			loggerPtr.Store(slogutil.PluginLogger(reg.Name, level))
 		}

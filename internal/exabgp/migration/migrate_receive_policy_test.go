@@ -8,6 +8,7 @@ import (
 
 	configyang "github.com/ze-software/ze/internal/component/config/yang"
 	"github.com/ze-software/ze/internal/component/config/yang/model"
+	migrationyang "github.com/ze-software/ze/internal/exabgp/migration/yang"
 )
 
 // TestReceivePolicyValuesMatchTheExaBGPModel proves the Go constants
@@ -52,14 +53,7 @@ func TestReceivePolicyValuesMatchTheExaBGPModel(t *testing.T) {
 // loaded the way exaBGPSchema loads it, and FAILS rather than answering nil.
 func exabgpNeighborEntry(t *testing.T) *model.Node {
 	t.Helper()
-	loader := configyang.NewLoader()
-	if err := loader.LoadEmbedded(); err != nil {
-		t.Fatalf("load embedded modules: %v", err)
-	}
-	if err := loader.AddModuleFromText("exabgp.yang", exabgpYANG); err != nil {
-		t.Fatalf("add exabgp.yang: %v", err)
-	}
-	resolved, err := loader.Resolve()
+	resolved, err := configyang.Link(migrationyang.CompiledModules())
 	if err != nil {
 		t.Fatalf("resolve exabgp.yang: %v", err)
 	}

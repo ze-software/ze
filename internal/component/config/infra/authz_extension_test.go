@@ -9,7 +9,8 @@ import (
 
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/config/infra"
-	"github.com/ze-software/ze/internal/component/config/yang"
+	"github.com/ze-software/ze/internal/component/config/yang/compiler"
+	"github.com/ze-software/ze/internal/test/yangtest"
 )
 
 // TestExtractAuthzStoreSurfacesLoaderError: when yang.DefaultLoader refuses
@@ -38,7 +39,7 @@ system {
 `, nil)
 	require.NoError(t, err)
 
-	t.Cleanup(yang.RegisterModuleForTest("ze-probe.yang", `module ze-probe {
+	t.Cleanup(yangtest.UseModule(t, "ze-probe.yang", `module ze-probe {
     namespace "urn:ze:probe";
     prefix probe;
     import ze-extensions { prefix ze; }
@@ -49,7 +50,7 @@ system {
 }`))
 
 	store, err := infra.ExtractAuthzStore(tree)
-	if !errors.Is(err, yang.ErrUndeclaredExtension) {
+	if !errors.Is(err, compiler.ErrUndeclaredExtension) {
 		t.Fatalf("ExtractAuthzStore answered (%v, %v), want ErrUndeclaredExtension", store, err)
 	}
 	if !strings.Contains(err.Error(), "ze:hepl") {

@@ -38,7 +38,7 @@ func init() {
 		Name:        OwnerName,
 		Description: "Test-only owner whose optional dependency loads fake-optional-provider (harmless unless `fake-optional-owner { }` is configured)",
 		Features:    "yang",
-		YANG:        optionalbootyang.ZeFakeOptionalOwnerConfYANG,
+		YANG:        optionalbootyang.ZeFakeOptionalOwnerConf,
 		ConfigRoots: []string{OwnerName},
 		// The one edge to the provider is optional, so the provider is
 		// loaded only by it when the config does not name the provider.
@@ -57,7 +57,7 @@ func init() {
 		Name:        ProviderName,
 		Description: "Test-only provider that refuses every configuration, so its start always fails (harmless unless fake-optional-owner or `fake-optional-provider { }` is configured)",
 		Features:    "yang",
-		YANG:        optionalbootyang.ZeFakeOptionalProviderConfYANG,
+		YANG:        optionalbootyang.ZeFakeOptionalProviderConf,
 		ConfigRoots: []string{ProviderName},
 		RunEngine:   runProvider,
 		ConfigureEngineLogger: func(loggerName string) {

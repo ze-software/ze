@@ -69,11 +69,11 @@ func TestSPDRankBoundsMatchTheYANGRanges(t *testing.T) {
 func yangLeaf(t *testing.T, name string) string {
 	t.Helper()
 	head := "leaf " + name + " {"
-	start := strings.Index(ipsecyang.ZeIPsecConfYANG, head)
+	start := strings.Index(ipsecyang.ZeIPsecConf.SourceText(), head)
 	if start < 0 {
 		t.Fatalf("the embedded module carries no %q leaf", name)
 	}
-	rest := ipsecyang.ZeIPsecConfYANG[start:]
+	rest := ipsecyang.ZeIPsecConf.SourceText()[start:]
 	// One leaf's body is short, so the next "leaf " at the same nesting bounds it well
 	// enough for a default and a range, and the whole tail bounds the last leaf.
 	if end := strings.Index(rest[len(head):], "\n                    leaf "); end >= 0 {

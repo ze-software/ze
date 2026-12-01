@@ -13,7 +13,7 @@ import (
 // parse or Resolve. A nil result means Ze accepted the whole set.
 func loadModuleTexts(t *testing.T, texts ...string) error {
 	t.Helper()
-	loader := NewLoader()
+	loader := newFixtureCompiler()
 	for i, text := range texts {
 		if err := loader.AddModuleFromText(moduleFileName(text, i), text); err != nil {
 			return err
@@ -154,7 +154,7 @@ func TestRFC7950ModuleLoadAccepted(t *testing.T) {
 			require.NoError(t, loadModuleTexts(t, tc.texts...), "loader must accept the conforming module set")
 		})
 	}
-	loader := NewLoader()
+	loader := newFixtureCompiler()
 	long := strings.Repeat("a", 64)
 	require.NoError(t, loader.AddModuleFromText("m.yang", `module m { namespace "urn:m"; prefix m; leaf `+long+` { type string; } }`))
 	schema, err := loader.Resolve()

@@ -16,7 +16,7 @@ func TestRRCmdSchemaOwnsShowRR(t *testing.T) {
 		`ze:command "ze-bgp:show-rr-peers"`,
 		"container rr",
 	} {
-		if !strings.Contains(ZeRRCmdYANG, want) {
+		if !strings.Contains(ZeRRCmd.SourceText(), want) {
 			t.Errorf("ze-rr-cmd.yang must declare %q so removing the bgp-rr plugin removes the show rr surface", want)
 		}
 	}

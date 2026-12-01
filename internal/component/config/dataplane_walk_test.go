@@ -15,9 +15,9 @@ import (
 	"strings"
 	"testing"
 
-	configyang "github.com/ze-software/ze/internal/component/config/yang"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/core/diagnostic"
+	"github.com/ze-software/ze/internal/test/yangtest"
 )
 
 func registerRealYANGModuleForTest(t *testing.T, moduleFile, relPath string) {
@@ -26,7 +26,7 @@ func registerRealYANGModuleForTest(t *testing.T, moduleFile, relPath string) {
 	if err != nil {
 		t.Fatalf("read %s: %v", relPath, err)
 	}
-	t.Cleanup(configyang.RegisterModuleForTest(moduleFile, string(raw)))
+	t.Cleanup(yangtest.UseModule(t, moduleFile, string(raw)))
 }
 
 // TestBackendWalkJudgesNodeOutsideFamilyRoot proves R-3 (and U-13 container

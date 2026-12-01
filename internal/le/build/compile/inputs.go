@@ -15,6 +15,7 @@ import (
 
 	gotoolchain "github.com/ze-software/ze/internal/le/go/toolchain"
 	repofeaturetags "github.com/ze-software/ze/internal/le/repo/featuretags"
+	yangglue "github.com/ze-software/ze/internal/le/yang/glue"
 )
 
 // DaemonInputs asks the activated compiler for both actual target populations.
@@ -22,6 +23,10 @@ import (
 // nonstandard dependencies MUST be local vendored source, so no source read
 // from an arbitrary module cache can disappear from the manifest.
 func DaemonInputs(ctx context.Context, root string) (paths, tags []string, pin string, err error) {
+	yangInputs, err := yangglue.EnsureBuildCache(ctx, root)
+	if err != nil {
+		return nil, nil, "", err
+	}
 	tc, err := gotoolchain.New(root)
 	if err != nil {
 		return nil, nil, "", err
@@ -30,7 +35,12 @@ func DaemonInputs(ctx context.Context, root string) (paths, tags []string, pin s
 	if err != nil {
 		return nil, nil, "", err
 	}
-	selected := map[string]bool{}
+	selected := make(map[string]bool, len(yangInputs.Sources))
+	// The compiler sees derived Go. A source export reproduces those files
+	// from the exact YANG inputs and generator code recorded here.
+	for _, path := range yangInputs.Sources {
+		selected[path] = true
+	}
 	for _, arch := range []string{"amd64", "arm64"} {
 		environ := previewEnvironment(tc.EnvironmentContext(ctx, gotoolchain.EnvOptions{GOOS: linuxOS, GOARCH: arch}))
 		command := exec.CommandContext(ctx, "go", "list", "-mod=vendor", "-deps", "-json", goTagsFlag, tagText, "./cmd/ze") //nolint:gosec // G204: fixed go list argv; tagText comes from the checkout's feature-gates.txt via repofeaturetags.DaemonBuildTags.
@@ -44,6 +54,9 @@ func DaemonInputs(ctx context.Context, root string) (paths, tags []string, pin s
 		if err := selectedInputs(root, body, selected); err != nil {
 			return nil, nil, "", err
 		}
+	}
+	for _, path := range yangInputs.Artifacts {
+		delete(selected, path)
 	}
 	for path := range selected {
 		paths = append(paths, path)

@@ -1,9 +1,11 @@
 package yang_test
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/ze-software/ze/internal/component/config/yang"
+	"github.com/ze-software/ze/internal/component/config/yang/model"
 	_ "github.com/ze-software/ze/internal/component/plugin/all" // registers every compiled-in YANG module
 )
 
@@ -29,7 +31,9 @@ import (
 // nothing at all shipped in silence, while the same module from an external
 // plugin is refused.
 func TestNoShippedModuleAddsNothing(t *testing.T) {
-	if len(yang.Modules()) == 0 {
+	if !slices.ContainsFunc(yang.RegisteredCompiledModules(), func(module *model.Module) bool {
+		return module.Name != "ze-types" && module.Name != "ze-extensions"
+	}) {
 		t.Fatal("no registered YANG module: the composition root registered nothing")
 	}
 	compiled, err := yang.DefaultLoader()

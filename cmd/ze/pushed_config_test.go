@@ -17,6 +17,7 @@ import (
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/config/storage"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
+	"github.com/ze-software/ze/internal/test/yangtest"
 	"github.com/ze-software/ze/pkg/zefs"
 )
 
@@ -188,13 +189,13 @@ const pushedOptionalYANG = `module ze-pushed-optional-conf {
 // forwards its command-line plugins parameter to config.LoadConfig instead of
 // passing nil.
 //
-// VALIDATES: AC-18: (1) a candidate using an optional plugin's YANG root parses
-// before boot when that plugin is in plugins and fails without it; (2) a
+// VALIDATES: AC-18: (1) a candidate using a generated plugin's YANG root parses
+// before boot, with and without a command-line selection; (2) a
 // candidate whose command-line plugin has an unresolvable hard dependency is
 // refused before boot by LoadConfig's dependency expansion (which FirstPass
 // does not run), and accepted when plugins is nil.
 // PREVENTS: judgeConfigBeforeBoot passing nil to LoadConfig, which dropped
-// command-line plugins from pre-boot schema loading and plugin resolution.
+// command-line plugins from pre-boot dependency expansion.
 func TestJudgeConfigBeforeBootHandsLoadConfigThePlugins(t *testing.T) {
 	savedPlugins := config.CommandLinePlugins()
 	config.RecordCommandLinePlugins(nil)
@@ -203,10 +204,12 @@ func TestJudgeConfigBeforeBootHandsLoadConfigThePlugins(t *testing.T) {
 	snap := registry.Snapshot()
 	t.Cleanup(func() { registry.Restore(snap) })
 
+	compiled, restoreSchema := yangtest.UsePluginModule(t, "ze-pushed-optional-conf.yang", pushedOptionalYANG)
+	t.Cleanup(restoreSchema)
 	if err := registry.Register(registry.Registration{
 		Name:        "pushed-optional",
 		Description: "test-only optional plugin with YANG schema",
-		YANG:        pushedOptionalYANG,
+		YANG:        compiled,
 		ConfigRoots: []string{"pushed-optional"},
 		RunEngine:   func(net.Conn) int { return 0 },
 		CLIHandler:  func([]string) int { return 0 },
@@ -224,8 +227,8 @@ func TestJudgeConfigBeforeBootHandsLoadConfigThePlugins(t *testing.T) {
 	}
 
 	optionalCandidate := []byte("pushed-optional { }\n")
-	if _, err := judgeConfigBeforeBoot(optionalCandidate, nil, nil); err == nil {
-		t.Fatal("candidate with optional plugin root must fail when plugins is nil")
+	if judgedAtBoot, err := judgeConfigBeforeBoot(optionalCandidate, nil, nil); err != nil || judgedAtBoot {
+		t.Fatalf("candidate with compiled plugin root and no selector = (%v, %v)", judgedAtBoot, err)
 	}
 	judgedAtBoot, err := judgeConfigBeforeBoot(optionalCandidate, nil, []string{"ze.pushed-optional"})
 	if err != nil {

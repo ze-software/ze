@@ -14,7 +14,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/cli/contract"
 	"github.com/ze-software/ze/internal/component/config/storage"
-	configyang "github.com/ze-software/ze/internal/component/config/yang"
+	"github.com/ze-software/ze/internal/test/yangtest"
 )
 
 type unavailableHistoryStore struct {
@@ -131,7 +131,7 @@ func TestHistoryMasksSchemaMarkedValues(t *testing.T) {
   leaf public { type string; }
  }
 }`
-	t.Cleanup(configyang.RegisterModuleForTest("ze-history-probe-conf.yang", module))
+	t.Cleanup(yangtest.UseModule(t, "ze-history-probe-conf.yang", module))
 	for _, line := range []string{
 		"set material private-material-value",
 		"top set history-probe material private-material-value",

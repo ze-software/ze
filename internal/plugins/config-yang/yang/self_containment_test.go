@@ -16,7 +16,7 @@ func TestYangCliCmdSchemaOwnsYangCommands(t *testing.T) {
 		`ze:command "ze-config-yang:show-yang-doc"`,
 		"container yang",
 	} {
-		if !strings.Contains(ZeYangCliCmdYANG, want) {
+		if !strings.Contains(ZeYangCliCmd.SourceText(), want) {
 			t.Errorf("ze-yang-cli-cmd.yang must declare %q so removing yang CLI removes the surface", want)
 		}
 	}

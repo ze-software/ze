@@ -103,7 +103,7 @@ func TestTypedefEnumExtraction(t *testing.T) {
 // VALIDATES: leaf enum/range restrictions from YANG reject invalid values.
 // PREVENTS: `ze config validate` accepting values outside schema constraints.
 func TestYANGLeafRestrictionsValidateParse(t *testing.T) {
-	schema, err := YANGSchemaWithPlugins(map[string]string{
+	schema, err := fixtureSchema(map[string]string{
 		"ze-restriction-test-conf.yang": `
 module ze-restriction-test-conf {
   namespace "urn:ze:restriction-test";

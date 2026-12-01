@@ -23,7 +23,7 @@ func TestIPsecCmdSchemaOwnsShowVPNIPsec(t *testing.T) {
 		"container ipsec",
 		"container dataplane",
 	} {
-		if !strings.Contains(ZeIPsecCmdYANG, want) {
+		if !strings.Contains(ZeIPsecCmd.SourceText(), want) {
 			t.Errorf("ze-ipsec-cmd.yang must declare %q so removing the ike component removes the vpn ipsec surface", want)
 		}
 	}

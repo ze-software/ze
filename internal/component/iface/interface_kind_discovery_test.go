@@ -9,7 +9,8 @@ import (
 	"testing"
 
 	"github.com/ze-software/ze/internal/component/config"
-	"github.com/ze-software/ze/internal/component/config/yang"
+	"github.com/ze-software/ze/internal/component/config/yang/compiler"
+	"github.com/ze-software/ze/internal/test/yangtest"
 )
 
 // Goal: a kind added by the current schema reaches registered completion and
@@ -25,7 +26,7 @@ func TestConfiguredInterfaceReferenceDiscoversRegisteredKind(t *testing.T) {
 	if got := configuredInterfaceReference(root, nil).Names; !slices.Equal(got, []string{"eth0"}) {
 		t.Fatalf("before registration names = %v", got)
 	}
-	t.Cleanup(yang.RegisterModuleForTest("ze-probe-interface-kind.yang", `module ze-probe-interface-kind {
+	t.Cleanup(yangtest.UseModule(t, "ze-probe-interface-kind.yang", `module ze-probe-interface-kind {
     yang-version 1.1;
     namespace "urn:ze:probe:interface-kind";
     prefix probe;
@@ -81,7 +82,7 @@ func TestConfiguredInterfaceReferenceRetainsSchemaFailure(t *testing.T) {
 	if err := configuredInterfaceReference(root, nil).Check("eth0"); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(yang.RegisterModuleForTest("ze-probe-interface-kind-error.yang", `module ze-probe-interface-kind-error {
+	t.Cleanup(yangtest.UseModule(t, "ze-probe-interface-kind-error.yang", `module ze-probe-interface-kind-error {
     namespace "urn:ze:probe:interface-kind-error";
     prefix probe;
     import ze-extensions { prefix ze; }
@@ -95,7 +96,7 @@ func TestConfiguredInterfaceReferenceRetainsSchemaFailure(t *testing.T) {
 		t.Errorf("unreadable schema offered unverified names: %v", answer.Names)
 	}
 	err := answer.Check("eth0")
-	if !errors.Is(err, yang.ErrUndeclaredExtension) {
+	if !errors.Is(err, compiler.ErrUndeclaredExtension) {
 		t.Fatalf("reference judge = %v, want the schema failure", err)
 	}
 	if !strings.Contains(err.Error(), "ze:hepl") {

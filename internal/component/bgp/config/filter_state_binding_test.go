@@ -9,11 +9,11 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/ze-software/ze/internal/component/config"
-	configyang "github.com/ze-software/ze/internal/component/config/yang"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	bgpevents "github.com/ze-software/ze/internal/core/bgp/events"
 	"github.com/ze-software/ze/internal/core/events"
 	"github.com/ze-software/ze/internal/core/opererr"
+	"github.com/ze-software/ze/internal/test/yangtest"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
@@ -26,11 +26,12 @@ func registerStateInserter(t *testing.T, insertions ...rpc.FilterInsertion) {
 	t.Helper()
 	snap := registry.Snapshot()
 	t.Cleanup(func() { registry.Restore(snap) })
-	t.Cleanup(configyang.RegisterModuleForTest("ze-test-inserter-conf.yang", insertionTestYANG))
+	compiled, restore := yangtest.UsePluginModule(t, "ze-test-inserter-conf.yang", insertionTestYANG)
+	t.Cleanup(restore)
 	registry.SetRuntimeLoadedPlugins(func() []string { return []string{inserterProcess} })
 	t.Cleanup(func() { registry.SetRuntimeLoadedPlugins(nil) })
 	require.NoError(t, registry.Register(registry.Registration{
-		YANG:        insertionTestYANG,
+		YANG:        compiled,
 		Name:        inserterProcess,
 		Description: "test state inserter",
 		RunEngine:   func(net.Conn) int { return 0 },

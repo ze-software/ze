@@ -84,7 +84,7 @@ func pluginInfo(reg *registry.Registration) PluginInfo {
 		OptionalDependencies: reg.OptionalDependencies,
 		StartAfter:           reg.StartAfter,
 		Features:             reg.Features,
-		YANG:                 reg.YANG != "",
+		YANG:                 reg.YANG != nil,
 		NLRIDecoder:          reg.InProcessNLRIDecoder != nil,
 		NLRIEncoder:          reg.InProcessNLRIEncoder != nil,
 	}

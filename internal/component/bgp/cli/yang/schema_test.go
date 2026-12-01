@@ -18,7 +18,7 @@ func TestBGPToolsSchemaOwnsDecodeEncode(t *testing.T) {
 		"container decode",
 		"container encode",
 	} {
-		if !strings.Contains(ZeBGPToolsCmdYANG, want) {
+		if !strings.Contains(ZeBGPToolsCmd.SourceText(), want) {
 			t.Errorf("ze-bgp-tools-cmd.yang must declare %q so removing cmd/ze/bgp removes the show bgp decode/encode surface", want)
 		}
 	}

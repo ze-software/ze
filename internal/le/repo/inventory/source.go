@@ -31,10 +31,11 @@ type SourceFile struct {
 	File *ast.File
 }
 
-// Snapshot holds one resolved HEAD and its retained source bytes. Its zero value
-// is not initialized; callers MUST obtain a pointer through ReadCommitted. Safe
-// for concurrent read-only use after construction; metadata resolution is local
-// to each caller and never changes its parsed source trees.
+// Snapshot holds one resolved HEAD, its retained source bytes, and the Go
+// declarations derived from that commit's YANG. Its zero value is not
+// initialized; callers MUST obtain a pointer through ReadCommitted. Safe for
+// concurrent read-only use after construction; metadata resolution is local to
+// each caller and never changes its parsed source trees.
 type Snapshot struct {
 	revision    string
 	blobs       map[string][]byte
@@ -112,11 +113,14 @@ func ReadCommitted(ctx context.Context, root string) (*Snapshot, error) {
 		return nil, err
 	}
 	snapshot.gates = pluginimports.GateIndexFrom(gates)
-	buildContext := linuxContext(gates, snapshot.blobs)
 	module := modfile.ModulePath(snapshot.blobs["go.mod"])
 	if module != strings.TrimSuffix(modulePrefix, "/") {
 		return nil, fmt.Errorf("committed %s declares module %q, not %s; select the Ze repository", revision, module, strings.TrimSuffix(modulePrefix, "/"))
 	}
+	if err := snapshot.deriveCompiledYANG(module); err != nil {
+		return nil, err
+	}
+	buildContext := linuxContext(gates, snapshot.blobs)
 	if err := snapshot.selectPackage("cmd/ze", &buildContext); err != nil {
 		return nil, err
 	}

@@ -16,50 +16,47 @@ import (
 // ErrLeafrefPath marks a leafref whose path the linked schema cannot honor.
 var ErrLeafrefPath = errors.New("YANG leafref path invalid")
 
-type leafrefError struct {
-	origin model.Origin
+type LeafrefError struct {
+	Origin model.Origin
 	err    error
 }
 
-func (e *leafrefError) Error() string { return e.err.Error() }
-func (e *leafrefError) Unwrap() error { return e.err }
+func (e *LeafrefError) Error() string { return e.err.Error() }
+func (e *LeafrefError) Unwrap() error { return e.err }
 
-type leafrefSyntaxError struct{ err error }
-
-func (e *leafrefSyntaxError) Error() string { return e.err.Error() }
-func (e *leafrefSyntaxError) Unwrap() error { return e.err }
-
-func leafrefLocationError(module string, origin model.Origin, path string, err error) error {
-	return &leafrefError{origin: origin, err: fmt.Errorf("%w: module %s: %s: %s: %w",
+func RefuseLeafref(module string, origin model.Origin, path string, err error) error {
+	return &LeafrefError{Origin: origin, err: fmt.Errorf("%w: module %s: %s: %s: %w",
 		ErrLeafrefPath, module, sourceLocation(origin.Location), path, err)}
 }
 
-func missingLeafrefPath() error {
-	return errors.New("leafref has no path statement: add path \"<path to the referred leaf>\" to the type")
-}
+var ErrMissingLeafrefPath = errors.New("leafref has no path statement: add path \"<path to the referred leaf>\" to the type")
 
 // CheckReferences checks paths on the linked graph so a deviation can also
 // invalidate references originating outside its import closure.
 func (r *Resolved) CheckReferences() error {
+	return r.checkExternalReferences(nil)
+}
+
+func (r *Resolved) checkExternalReferences(owners map[string]bool) error {
 	var errs []error
 	for _, name := range r.ModuleNames() {
-		r.checkReferencesAt(r.ModuleRoot(name), &errs)
+		r.checkReferencesAt(r.ModuleRoot(name), owners, &errs)
 	}
 	return errors.Join(errs...)
 }
 
 // checkReferencesAt follows the finite, compiled schema tree.
-func (r *Resolved) checkReferencesAt(pos Cursor, errs *[]error) {
+func (r *Resolved) checkReferencesAt(pos Cursor, owners map[string]bool, errs *[]error) {
 	node := pos.Node()
-	if node.IsLeaf() || node.IsLeafList() {
+	if isLeafNode(pos) && (owners == nil || owners[node.Module]) {
 		for _, typ := range leafrefMembers(node.Type) {
 			if err := r.checkLeafref(pos, typ); err != nil {
-				*errs = append(*errs, leafrefLocationError(pos.Module().Name, node.Origin, pos.Path(), err))
+				*errs = append(*errs, RefuseLeafref(pos.Module().Name, node.Origin, pos.Path(), err))
 			}
 		}
 	}
 	for child := range pos.Children() {
-		r.checkReferencesAt(child, errs)
+		r.checkReferencesAt(child, owners, errs)
 	}
 }
 
@@ -206,7 +203,7 @@ func (r *Resolved) leafrefTarget(leaf Cursor, ref *model.Leafref) (Cursor, error
 	var tb textbuf.Buffer
 	switch {
 	case ref == nil, len(ref.Steps) == 0:
-		return Cursor{}, missingLeafrefPath()
+		return Cursor{}, ErrMissingLeafrefPath
 	}
 	ctx := newLinkedPathContext(r, leaf, ref)
 	parent := leaf

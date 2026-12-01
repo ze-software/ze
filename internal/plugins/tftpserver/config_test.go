@@ -201,7 +201,7 @@ func TestTFTPConfigDefaultsMatchYANG(t *testing.T) {
 		"max-windowsize": defaultMaxWindowsize,
 		"timeout":        defaultTimeoutSeconds,
 	} {
-		match := regexp.MustCompile(`leaf ` + leaf + ` \{[^}]*\}[^}]*?default (\d+);`).FindStringSubmatch(tftpyang.ZeTFTPServerConfYANG)
+		match := regexp.MustCompile(`leaf ` + leaf + ` \{[^}]*\}[^}]*?default (\d+);`).FindStringSubmatch(tftpyang.ZeTFTPServerConf.SourceText())
 		if match == nil {
 			t.Fatalf("leaf %s carries no default in the YANG module", leaf)
 		}

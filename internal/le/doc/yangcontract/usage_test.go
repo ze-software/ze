@@ -9,6 +9,8 @@ import (
 	"testing"
 
 	"github.com/ze-software/ze/internal/component/config/yang"
+	"github.com/ze-software/ze/internal/component/config/yang/compiler"
+	"github.com/ze-software/ze/internal/component/config/yang/coreyang"
 )
 
 // fixtureLoader builds a loader holding the embedded extensions and one command
@@ -16,8 +18,8 @@ import (
 // reader can see rather than against the whole checkout.
 func fixtureLoader(t *testing.T, module string) *yang.Resolved {
 	t.Helper()
-	loader := yang.NewLoader()
-	if err := loader.LoadEmbedded(); err != nil {
+	loader := compiler.NewLoader()
+	if err := loader.AddModuleSources(coreyang.ZeTypes, coreyang.ZeExtensions); err != nil {
 		t.Fatalf("load the embedded modules: %v", err)
 	}
 	if err := loader.AddModuleFromText("ze-fixture-cmd", module); err != nil {
@@ -457,11 +459,11 @@ func TestUsageContractRefusesDeletingAValuePositionLine(t *testing.T) {
 // ErrUndeclaredExtension and built a baseline tree from a module set whose
 // pattern check had failed, reporting the module it lacked as deleted usage.
 func TestYANGContractBaselineRefusesFailedResolution(t *testing.T) {
-	registered := yang.Modules()
+	registered := yang.RegisteredCompiledModules()
 	if len(registered) == 0 {
 		t.Fatal("this test binary registers no YANG module to replace")
 	}
-	name := registered[0].Name
+	name := registered[0].Name + ".yang"
 	files := map[string]string{name: "head/" + name}
 	blobs := map[string]string{"head/" + name: `module ze-fixture-head-refused {
   namespace "urn:ze:fixture:head-refused";
@@ -470,7 +472,7 @@ func TestYANGContractBaselineRefusesFailedResolution(t *testing.T) {
 }`}
 
 	baseline, err := usageBaseline(files, blobs)
-	if !errors.Is(err, yang.ErrUncompilablePattern) {
+	if !errors.Is(err, compiler.ErrUncompilablePattern) {
 		t.Fatalf("a HEAD module set with a refused pattern answered %v, want ErrUncompilablePattern", err)
 	}
 	if baseline != nil {

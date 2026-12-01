@@ -148,7 +148,7 @@ func init() {
 		Name:        pluginName,
 		Description: "Static routes: config-driven kernel/VPP route programming with ECMP",
 		Features:    "yang",
-		YANG:        staticyang.ZeStaticConfYANG,
+		YANG:        staticyang.ZeStaticConf,
 		ConfigRoots: []string{pluginName},
 		// A next-hop's bfd-profile names a profile under the bfd root, so
 		// commit hands static the candidate bfd section to check it against

@@ -17,11 +17,8 @@ import (
 // VALIDATES: AC-6 — ze-ssh-conf module loaded and has expected structure.
 // PREVENTS: Missing SSH configuration elements in YANG schema.
 func TestSchema_ZeSSHModule(t *testing.T) {
-	loader := yang.NewLoader()
 
-	require.NoError(t, loader.LoadEmbedded())
-	require.NoError(t, loader.LoadRegistered())
-	schema, err := loader.Resolve()
+	schema, err := yang.DefaultLoader()
 	require.NoError(t, err)
 
 	mod := yangsource.Module(t, schema, "ze-ssh-conf")
@@ -54,11 +51,8 @@ func TestSchema_ZeSSHModule(t *testing.T) {
 // VALIDATES: current environment.ssh config syntax is preserved.
 // PREVENTS: the user ownership move accidentally dropping SSH listener fields.
 func TestSchema_ZeSSHEntry(t *testing.T) {
-	loader := yang.NewLoader()
 
-	require.NoError(t, loader.LoadEmbedded())
-	require.NoError(t, loader.LoadRegistered())
-	schema, err := loader.Resolve()
+	schema, err := yang.DefaultLoader()
 	require.NoError(t, err)
 
 	entry := schema.ModuleRoot("ze-hub-conf")
@@ -79,10 +73,7 @@ func TestSchema_ZeSSHEntry(t *testing.T) {
 }
 
 func TestSchema_ZeSSHOwnsPublicKeyAugmentOnly(t *testing.T) {
-	loader := yang.NewLoader()
-	require.NoError(t, loader.LoadEmbedded())
-	require.NoError(t, loader.LoadRegistered())
-	schema, err := loader.Resolve()
+	schema, err := yang.DefaultLoader()
 	require.NoError(t, err)
 
 	module := yangsource.Module(t, schema, "ze-ssh-conf")

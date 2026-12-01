@@ -12,8 +12,8 @@ import (
 // TestCommandHiddenProjection builds the actual schema tree and asks its public
 // completion/help producers, keeping an executable hidden path as a control.
 func TestCommandHiddenProjection(t *testing.T) {
-	loader := NewLoader()
-	require.NoError(t, loader.LoadEmbedded())
+	loader := newFixtureCompiler()
+	require.NoError(t, loader.AddCoreSources())
 	require.NoError(t, loader.AddModuleFromText("visibility-cmd.yang", `
 module visibility-cmd {
  namespace "urn:test:visibility"; prefix v;

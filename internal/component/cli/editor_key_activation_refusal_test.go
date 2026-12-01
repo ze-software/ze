@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	configyang "github.com/ze-software/ze/internal/component/config/yang"
+	"github.com/ze-software/ze/internal/test/yangtest"
 )
 
 const keyActivationProbe = `module ze-key-activation-probe-conf {
@@ -37,7 +38,7 @@ const keyActivationProbe = `module ze-key-activation-probe-conf {
 // VALIDATES: AC-29..31 -- the complete command is the fix, nothing is stored,
 // and the corresponding accepted key reaches the same operation successfully.
 func TestKeyCheckOnInsertNestedActivation(t *testing.T) {
-	t.Cleanup(configyang.RegisterModuleForTest("ze-key-activation-probe-conf.yang", keyActivationProbe))
+	t.Cleanup(yangtest.UseModule(t, "ze-key-activation-probe-conf.yang", keyActivationProbe))
 	for _, user := range []string{"", "alice"} {
 		mode := "file"
 		if user != "" {
@@ -87,7 +88,7 @@ func TestKeyCheckOnInsertNestedActivation(t *testing.T) {
 // TestSessionCreateRefusalStartsWithTheSetting proves a session's direct entry
 // creation preserves the shared refusal body and makes no change-file entry.
 func TestSessionCreateRefusalStartsWithTheSetting(t *testing.T) {
-	t.Cleanup(configyang.RegisterModuleForTest("ze-key-activation-probe-conf.yang", keyActivationProbe))
+	t.Cleanup(yangtest.UseModule(t, "ze-key-activation-probe-conf.yang", keyActivationProbe))
 	ed, session, _ := newLoadSessionEditor(t, validBGPConfig)
 	err := ed.CreateEntry([]string{"key-probe", "lane", "bogus"})
 	require.Error(t, err)

@@ -414,10 +414,7 @@ func TestGetBackendExtension_MergesMultipleStatements(t *testing.T) {
 //
 //	commit-time gate on every backend.
 func TestBackendExtensionNames_AllAnnotationsNameKnownBackends(t *testing.T) {
-	loader := yang.NewLoader()
-	require.NoError(t, loader.LoadEmbedded())
-	require.NoError(t, loader.LoadRegistered())
-	schema, err := loader.Resolve()
+	schema, err := yang.DefaultLoader()
 	require.NoError(t, err)
 
 	// Known backends today. Update this when a new backend is registered.

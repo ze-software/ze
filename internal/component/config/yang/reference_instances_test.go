@@ -103,8 +103,8 @@ func init() {
 // probeSourceValidator loads the embedded modules and probeSourceModule.
 func probeSourceValidator(t *testing.T) *Validator {
 	t.Helper()
-	loader := NewLoader()
-	require.NoError(t, loader.LoadEmbedded())
+	loader := newFixtureCompiler()
+	require.NoError(t, loader.AddCoreSources())
 	require.NoError(t, loader.AddModuleFromText("ze-probe-conf.yang", probeSourceModule))
 	resolved, err := loader.Resolve()
 	require.NoError(t, err)

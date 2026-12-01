@@ -1,5 +1,5 @@
 // Design: docs/architecture/config/yang-config-design.md -- Module Loading
-// Related: yang_schema.go -- loadYANGModules, the module set this reads
+// Related: yang/default.go -- DefaultLoader, the linked module set this reads.
 
 package config
 
@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/ze-software/ze/internal/component/config/yang"
+	"github.com/ze-software/ze/internal/component/config/yang/model"
 	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
@@ -18,24 +19,20 @@ import (
 // peer's entry (rpc.FilterInsertionSchemaPath), MUST be a node the daemon
 // compiled, or no config could ever meet it.
 //
-// ownerYANG is the module text of a compiled-in registration, empty for a
+// ownerYANG is the compiled module registered by the plugin, nil for a
 // third-party plugin. For a compiled-in one the node the path names MUST be
 // defined by that module, an augment included, so the insertion applies only
 // where config the plugin owns is set, and that config's presence is what loads the
 // plugin. A third-party plugin is loaded by the operator's `plugin external`
 // entry, and its own YANG is not compiled (docs/plugin-development/schema.md),
 // so it may name any compiled path.
-func CheckFilterInsertionPaths(pluginName, ownerYANG string, insertions []rpc.FilterInsertion) error {
+func CheckFilterInsertionPaths(pluginName string, ownerYANG *model.Module, insertions []rpc.FilterInsertion) error {
 	if len(insertions) == 0 {
 		return nil
 	}
 	owner := ""
-	if ownerYANG != "" {
-		name, err := YANGModuleName(ownerYANG)
-		if err != nil {
-			return insertionPathError(pluginName, "", "carries YANG that declares no module: "+err.Error())
-		}
-		owner = name
+	if ownerYANG != nil {
+		owner = ownerYANG.Name
 	}
 	for i := range insertions {
 		if err := checkFilterInsertionPath(pluginName, owner, &insertions[i]); err != nil {
@@ -90,7 +87,7 @@ func SchemaNodeModule(path []string) (string, error) {
 	if len(path) == 0 {
 		return "", errors.New("BUG: config: SchemaNodeModule asked for an empty path")
 	}
-	resolved, err := loadYANGModules(nil)
+	resolved, err := yang.DefaultLoader()
 	if err != nil {
 		return "", err
 	}
@@ -115,10 +112,4 @@ func SchemaNodeModule(path []string) (string, error) {
 		return "", errors.New("BUG: config: schema node " + strings.Join(path, " ") + " has no defining module")
 	}
 	return source, nil
-}
-
-// YANGModuleName answers the name a module's text declares (its first
-// statement, `module <name>`), or an error when the text declares no module.
-func YANGModuleName(text string) (string, error) {
-	return yang.SourceModuleName(text)
 }

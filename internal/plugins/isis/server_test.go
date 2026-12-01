@@ -125,7 +125,7 @@ func TestISISComponentStart(t *testing.T) {
 	if len(r.ConfigRoots) == 0 || r.ConfigRoots[0] != "isis" {
 		t.Errorf("ConfigRoots = %v, want [isis]", r.ConfigRoots)
 	}
-	if r.YANG == "" {
+	if r.YANG == nil {
 		t.Error("isis registration has no YANG")
 	}
 

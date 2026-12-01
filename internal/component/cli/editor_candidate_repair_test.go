@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	configyang "github.com/ze-software/ze/internal/component/config/yang"
+	"github.com/ze-software/ze/internal/test/yangtest"
 )
 
 // TestSessionCandidateValueCanBeRepairedAfterRefusal follows an API edit
@@ -188,7 +188,7 @@ func TestSessionCandidateMemberCanBeDeletedAfterRefusal(t *testing.T) {
     }
   }
 }`
-	t.Cleanup(configyang.RegisterModuleForTest("ze-candidate-repair-conf.yang", module))
+	t.Cleanup(yangtest.UseModule(t, "ze-candidate-repair-conf.yang", module))
 	for _, key := range []string{"plain", "bracket"} {
 		t.Run(key, func(t *testing.T) {
 			fixture := newWindowFixture(t)

@@ -5,6 +5,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/stretchr/testify/require"
+
 	"github.com/ze-software/ze/internal/component/command"
 )
 
@@ -79,7 +81,7 @@ func TestPublishMakesDefaultLoaderAnswerTheJoinedSet(t *testing.T) {
 		t.Fatal("a set is recorded as published before any publish")
 	}
 
-	if err := PublishExternalModules([]ExternalModule{acmeMonitor()}, joinValidators()); err != nil {
+	if err := publishFixture([]ExternalModule{acmeMonitor()}, joinValidators()); err != nil {
 		t.Fatalf("publish: %v", err)
 	}
 
@@ -113,12 +115,12 @@ func TestPublishMakesDefaultLoaderAnswerTheJoinedSet(t *testing.T) {
 func TestPublishSameModulesTwiceChangesNothing(t *testing.T) {
 	t.Cleanup(ResetPublishedModulesForTest())
 
-	if err := PublishExternalModules([]ExternalModule{acmeMonitor(), betaProbe()}, joinValidators()); err != nil {
+	if err := publishFixture([]ExternalModule{acmeMonitor(), betaProbe()}, joinValidators()); err != nil {
 		t.Fatalf("first publish: %v", err)
 	}
 	first := requireModuleSet(t, "after the first publish")
 
-	if err := PublishExternalModules([]ExternalModule{betaProbe(), acmeMonitor()}, joinValidators()); err != nil {
+	if err := publishFixture([]ExternalModule{betaProbe(), acmeMonitor()}, joinValidators()); err != nil {
 		t.Fatalf("second publish of the same modules: %v", err)
 	}
 	if second := requireModuleSet(t, "after the second publish"); second != first {
@@ -137,17 +139,17 @@ func TestPublishSameModulesTwiceChangesNothing(t *testing.T) {
 func TestPublishOtherModulesIsRefusedNamingTheRestart(t *testing.T) {
 	t.Cleanup(ResetPublishedModulesForTest())
 
-	if err := PublishExternalModules([]ExternalModule{acmeMonitor()}, joinValidators()); err != nil {
+	if err := publishFixture([]ExternalModule{acmeMonitor()}, joinValidators()); err != nil {
 		t.Fatalf("first publish: %v", err)
 	}
 	published := requireModuleSet(t, "after the first publish")
 
 	changed := acmeMonitor()
 	changed.Text = strings.Replace(changed.Text, `range "1..10"`, `range "1..20"`, 1)
-	err := PublishExternalModules([]ExternalModule{changed}, joinValidators())
+	err := publishFixture([]ExternalModule{changed}, joinValidators())
 	requireJoinRefusal(t, nil, err, "restart ze", `"acme"`, "differ")
 
-	err = PublishExternalModules(nil, joinValidators())
+	err = publishFixture(nil, joinValidators())
 	requireJoinRefusal(t, nil, err, "restart ze", `"acme"`)
 
 	if requireModuleSet(t, "after the refusals") != published {
@@ -172,12 +174,12 @@ func TestPublishRefusedModulePublishesNothing(t *testing.T) {
 
 	compiled := requireModuleSet(t, "before the publish")
 	broken := acmeModule("acme-broken-conf", "urn:acme:broken", publishBrokenModule)
-	_, joinErr := Join(compiled, []ExternalModule{broken}, joinValidators())
+	_, joinErr := joinFixture(compiled, []ExternalModule{broken}, joinValidators())
 	if joinErr == nil {
 		t.Fatal("the join accepted the broken module: the fixture no longer proves a refusal")
 	}
 
-	err := PublishExternalModules([]ExternalModule{broken}, joinValidators())
+	err := publishFixture([]ExternalModule{broken}, joinValidators())
 	requireJoinRefusal(t, nil, err, `"acme"`, "acme-broken-conf")
 	if err.Error() != joinErr.Error() {
 		t.Errorf("the publish changed the join's error:\npublish: %v\njoin:    %v", err, joinErr)
@@ -189,7 +191,7 @@ func TestPublishRefusedModulePublishesNothing(t *testing.T) {
 		t.Error("a refused publish is recorded as a publish")
 	}
 
-	if err := PublishExternalModules([]ExternalModule{acmeMonitor()}, joinValidators()); err != nil {
+	if err := publishFixture([]ExternalModule{acmeMonitor()}, joinValidators()); err != nil {
 		t.Fatalf("a valid publish after a refused one: %v", err)
 	}
 }
@@ -207,7 +209,7 @@ func TestPublishNoModuleResolvesNothing(t *testing.T) {
 	t.Cleanup(ResetPublishedModulesForTest())
 
 	before := requireModuleSet(t, "before the publish")
-	if err := PublishExternalModules(nil, joinValidators()); err != nil {
+	if err := publishFixture(nil, joinValidators()); err != nil {
 		t.Fatalf("publish of no module: %v", err)
 	}
 	if requireModuleSet(t, "after the publish") != before {
@@ -224,7 +226,7 @@ func TestPublishNoModuleResolvesNothing(t *testing.T) {
 		t.Errorf("a plugin that declared nothing answers verdict %d, want ModuleUndeclared", verdict)
 	}
 
-	err := PublishExternalModules([]ExternalModule{acmeMonitor()}, joinValidators())
+	err := publishFixture([]ExternalModule{acmeMonitor()}, joinValidators())
 	requireJoinRefusal(t, nil, err, "restart ze", `"acme"`)
 }
 
@@ -245,7 +247,7 @@ func TestPublishRefusesAfterAKeeperReadTheSet(t *testing.T) {
 		t.Fatal("the keeper is not recorded")
 	}
 
-	err := PublishExternalModules([]ExternalModule{acmeMonitor()}, joinValidators())
+	err := publishFixture([]ExternalModule{acmeMonitor()}, joinValidators())
 	requireJoinRefusal(t, nil, err, "the probe value", `"acme"`, "Ze defect")
 	if requireModuleSet(t, "after the refusal") != before {
 		t.Error("the refused publish changed the set DefaultLoader answers")
@@ -254,7 +256,7 @@ func TestPublishRefusesAfterAKeeperReadTheSet(t *testing.T) {
 		t.Error("the refused publish is recorded as a publish")
 	}
 
-	if err := PublishExternalModules(nil, joinValidators()); err != nil {
+	if err := publishFixture(nil, joinValidators()); err != nil {
 		t.Errorf("a publish of no module after a keeper read the set: %v", err)
 	}
 }
@@ -283,7 +285,7 @@ func TestPublishRebuildsCommandArgDefs(t *testing.T) {
 		t.Cleanup(ResetPublishedModulesForTest())
 		seedSentinel()
 		broken := acmeModule("acme-broken-conf", "urn:acme:broken", publishBrokenModule)
-		if err := PublishExternalModules([]ExternalModule{broken}, joinValidators()); err == nil {
+		if err := publishFixture([]ExternalModule{broken}, joinValidators()); err == nil {
 			t.Fatal("the broken module was published")
 		}
 		if !holdsSentinel() {
@@ -294,7 +296,7 @@ func TestPublishRebuildsCommandArgDefs(t *testing.T) {
 	t.Run("a publish replaces them", func(t *testing.T) {
 		t.Cleanup(ResetPublishedModulesForTest())
 		seedSentinel()
-		if err := PublishExternalModules([]ExternalModule{acmeMonitor()}, joinValidators()); err != nil {
+		if err := publishFixture([]ExternalModule{acmeMonitor()}, joinValidators()); err != nil {
 			t.Fatalf("publish: %v", err)
 		}
 		if holdsSentinel() {
@@ -308,7 +310,7 @@ func TestPublishRebuildsCommandArgDefs(t *testing.T) {
 	t.Run("none built stays none built", func(t *testing.T) {
 		t.Cleanup(ResetPublishedModulesForTest())
 		SeedCommandArgDefs(nil)
-		if err := PublishExternalModules([]ExternalModule{acmeMonitor()}, joinValidators()); err != nil {
+		if err := publishFixture([]ExternalModule{acmeMonitor()}, joinValidators()); err != nil {
 			t.Fatalf("publish: %v", err)
 		}
 		if heldCommandArgDefs() != nil {
@@ -331,7 +333,7 @@ func TestPublishedModuleComparesADeclarationWithThePublishedSet(t *testing.T) {
 	if verdict := PublishedModule(acmeMonitor()); verdict != ModuleSetUnpublished {
 		t.Fatalf("before any publish the verdict is %d, want ModuleSetUnpublished", verdict)
 	}
-	if err := PublishExternalModules([]ExternalModule{acmeMonitor()}, joinValidators()); err != nil {
+	if err := publishFixture([]ExternalModule{acmeMonitor()}, joinValidators()); err != nil {
 		t.Fatalf("publish: %v", err)
 	}
 
@@ -348,36 +350,34 @@ func TestPublishedModuleComparesADeclarationWithThePublishedSet(t *testing.T) {
 	}
 }
 
-// TestModuleRegisteredAfterAPublishIsJoinedAgain: a test that registers a
-// module after a publish gets the registered module and the published one.
-// Method: publish, register a module for the test, read the set, restore.
-//
-// VALIDATES: the set of a new registry generation is the compiled-in set of
-// that generation joined to the published modules, and the restore brings back
-// a set that still holds them.
-// PREVENTS: a registry change dropping the external layer from the set.
-func TestModuleRegisteredAfterAPublishIsJoinedAgain(t *testing.T) {
+// TestRegisterCompiledModuleAfterPublishIsRefused protects the registered
+// module inventory and the schema the process has already published.
+func TestRegisterCompiledModuleAfterPublishIsRefused(t *testing.T) {
 	t.Cleanup(ResetPublishedModulesForTest())
 
-	if err := PublishExternalModules([]ExternalModule{acmeMonitor()}, joinValidators()); err != nil {
+	if err := publishFixture([]ExternalModule{acmeMonitor()}, joinValidators()); err != nil {
 		t.Fatalf("publish: %v", err)
 	}
+	published := requireModuleSet(t, "after the publish")
+	inventory := RegisteredCompiledModules()
+	loader := newFixtureCompiler()
+	if err := loader.AddModuleFromText("ze-publish-probe-conf.yang", publishRegisteredModule); err != nil {
+		t.Fatalf("load late module: %v", err)
+	}
+	modules, _, err := loader.Compile()
+	require.NoError(t, err)
+	require.Len(t, modules, 1)
+	require.PanicsWithValue(t,
+		"BUG: compiled YANG module registered after the schema was linked: ze-publish-probe-conf",
+		func() { RegisterCompiledModule(modules[0]) },
+	)
 
-	restore := RegisterModuleForTest("ze-publish-probe-conf.yang", publishRegisteredModule)
-	registered := requireModuleSet(t, "with the registered module")
-	if _, held := registered.Module("ze-publish-probe-conf"); !held {
-		t.Error("the set lacks the module registered after the publish")
-	}
-	if _, held := registered.Module("acme-monitor-conf"); !held {
-		t.Error("the set lost the published module when the registry changed")
-	}
-	restore()
-
-	restored := requireModuleSet(t, "after the restore")
-	if _, held := restored.Module("ze-publish-probe-conf"); held {
-		t.Error("the set still holds the module after its registration was restored")
-	}
-	if _, held := restored.Module("acme-monitor-conf"); !held {
-		t.Error("the set lost the published module after the restore")
-	}
+	require.Equal(t, inventory, RegisteredCompiledModules())
+	_, registered := ModuleRegistrar("ze-publish-probe-conf")
+	require.False(t, registered)
+	require.Same(t, published, requireModuleSet(t, "after the refused registration"))
+	_, held := published.Module("acme-monitor-conf")
+	require.True(t, held)
+	_, held = published.Module("ze-publish-probe-conf")
+	require.False(t, held)
 }

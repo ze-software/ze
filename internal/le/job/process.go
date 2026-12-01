@@ -99,22 +99,7 @@ func commandEnvironment(ctx context.Context, argv []string, dir string, environ 
 	if environ == nil {
 		environ = os.Environ()
 	}
-	if len(argv) < 2 {
-		return environ, nil
-	}
-	if filepath.Base(argv[0]) != "go" {
-		return environ, nil
-	}
-	args := argv[1:]
-	// -C is Go's global directory option, preceding the subcommand.
-	if args[0] == "-C" {
-		if len(args) < 3 {
-			return environ, nil
-		}
-		args = args[2:]
-	} else if strings.HasPrefix(args[0], "-C=") {
-		args = args[1:]
-	}
+	args, _ := directGoArgs(argv)
 	if len(args) == 0 {
 		return environ, nil
 	}
@@ -138,6 +123,28 @@ func commandEnvironment(ctx context.Context, argv []string, dir string, environ 
 		return append(isolated, "CGO_ENABLED=1"), nil
 	}
 	return append(isolated, "CGO_ENABLED=0"), nil
+}
+
+// directGoArgs recognizes a direct Go invocation and its optional leading
+// directory flag. Go still validates the rest of the command line.
+func directGoArgs(argv []string) (args []string, directory string) {
+	if len(argv) < 2 {
+		return nil, ""
+	}
+	if filepath.Base(argv[0]) != "go" {
+		return nil, ""
+	}
+	args = argv[1:]
+	if args[0] == "-C" {
+		if len(args) < 3 {
+			return nil, ""
+		}
+		return args[2:], args[1]
+	}
+	if after, ok := strings.CutPrefix(args[0], "-C="); ok {
+		return args[1:], after
+	}
+	return args, ""
 }
 
 // goTestPackagePhase distinguishes package operands from positional test args.

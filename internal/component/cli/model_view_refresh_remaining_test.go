@@ -15,7 +15,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/ze-software/ze/internal/component/config/storage"
-	configyang "github.com/ze-software/ze/internal/component/config/yang"
+	"github.com/ze-software/ze/internal/test/yangtest"
 )
 
 // incidentalViewProbe gives the peer context both kinds of structural edit:
@@ -103,7 +103,7 @@ func assertIncidentalView(t *testing.T, before, out Model, result commandResult,
 // outcomes, discard paths, session visibility and file-mode confirm commands.
 // Each runs as a typed line at the root and inside edit bgp peer peer1.
 func TestRemainingIncidentalViewsWithoutTop(t *testing.T) {
-	t.Cleanup(configyang.RegisterModuleForTest("ze-incidental-view-probe-conf.yang", incidentalViewProbe))
+	t.Cleanup(yangtest.UseModule(t, "ze-incidental-view-probe-conf.yang", incidentalViewProbe))
 	type scenario struct {
 		name        string
 		peerHistory string

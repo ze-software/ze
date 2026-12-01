@@ -27,18 +27,11 @@ import (
 func liveInventory(t *testing.T) (*claims.Node, []claims.Claim) {
 	t.Helper()
 
-	loader := configyang.NewLoader()
-	if err := loader.LoadEmbedded(); err != nil {
-		t.Fatalf("load embedded YANG modules: %v", err)
-	}
 	// LoadRegistered and Resolve are best-effort in DefaultLoader because the
 	// command tree does not need every module. This gate does, so a failure
 	// here is a failure of the gate: it would silently shrink the checked
 	// surface, which is the exact defect class the gate exists to catch.
-	if err := loader.LoadRegistered(); err != nil {
-		t.Fatalf("load registered YANG modules: %v", err)
-	}
-	schema, err := loader.Resolve()
+	schema, err := configyang.DefaultLoader()
 	if err != nil {
 		t.Fatalf("resolve YANG modules: %v", err)
 	}
@@ -191,14 +184,7 @@ func TestFeatureGatedModulesEnumerated(t *testing.T) {
 		t.Fatal("no feature-gated YANG modules derived from feature-gates.txt: the manifest layout changed and this check now guards nothing")
 	}
 
-	loader := configyang.NewLoader()
-	if err := loader.LoadEmbedded(); err != nil {
-		t.Fatalf("load embedded YANG modules: %v", err)
-	}
-	if err := loader.LoadRegistered(); err != nil {
-		t.Fatalf("load registered YANG modules: %v", err)
-	}
-	schema, err := loader.Resolve()
+	schema, err := configyang.DefaultLoader()
 	if err != nil {
 		t.Fatalf("resolve YANG modules: %v", err)
 	}

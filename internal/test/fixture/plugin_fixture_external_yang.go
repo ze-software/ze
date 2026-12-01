@@ -59,6 +59,8 @@ type externalYANGVariant struct {
 	schema externalyang.Module
 	// wants are the config roots the plugin asks for.
 	wants []string
+	// participants names the schema nodes that need the synthesized bus block.
+	participants []sdk.ParticipantNodeDecl
 	// redeclaredText, when not empty, is the module text of every start after
 	// the first; the first start then exits once the daemon is ready, so the
 	// daemon starts the plugin again.
@@ -99,6 +101,11 @@ type externalYANGVariant struct {
 // externalYANGRoot is the config root the fixture plugin's module defines.
 const externalYANGRoot = "acme-monitor"
 
+// externalYANGLeafrefRoot is the config root holding the endpoint reference.
+const externalYANGLeafrefRoot = "acme-leafref"
+
+var externalYANGParticipant = externalyang.ParticipantConfig()
+
 // externalYANGVariants maps the run-line argument to its variant.
 var externalYANGVariants = map[string]externalYANGVariant{
 	"valid": {
@@ -131,6 +138,20 @@ var externalYANGVariants = map[string]externalYANGVariant{
 	"augment": {
 		schema: externalyang.Augment(),
 		wants:  []string{"service/chrony"},
+	},
+	"leafref": {
+		schema: externalyang.Leafref(),
+		wants:  []string{externalYANGLeafrefRoot},
+	},
+	"leafref-config-refused": {
+		schema:        externalyang.Leafref(),
+		wants:         []string{externalYANGLeafrefRoot},
+		configRefused: true,
+	},
+	"participant": {
+		schema:       externalYANGParticipant.Module,
+		wants:        []string{externalYANGParticipant.Plugin},
+		participants: externalYANGParticipant.ParticipantNodes,
 	},
 	"commands": {
 		schema: externalyang.Valid(),
@@ -228,7 +249,8 @@ func (variant externalYANGVariant) declaration(generation int) *sdk.Registration
 		extra = variant.redeclaredExtra
 	}
 	declaration := &sdk.Registration{
-		WantsConfig: variant.wants,
+		WantsConfig:      variant.wants,
+		ParticipantNodes: slices.Clone(variant.participants),
 		Schemas: []sdk.SchemaDecl{{
 			Module:    variant.schema.Name,
 			Namespace: variant.schema.Namespace,

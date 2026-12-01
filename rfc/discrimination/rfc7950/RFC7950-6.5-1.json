@@ -3,12 +3,12 @@
     "rid": "RFC7950-6.5-1",
     "polarity": "positive",
     "unit": "internal/component/config/yang/rfc7950_loader_test.go::TestRFC7950ModuleLoadAccepted",
-    "unit-sha": "483037d9b94b4fc5",
+    "unit-sha": "a24e7e0e9cc053e1",
     "claim-sha": "0c18030d8421a3bf",
     "route": "revert",
-    "producer": "internal/component/config/yang/loader.go::AddModuleFromText",
+    "producer": "internal/component/config/yang/compiler/loader.go::Loader.AddModuleFromText",
     "producer-sha": "4887216187fdb0bc",
-    "break": "body of AddModuleFromText replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "body of Loader.AddModuleFromText replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
   },
   {
     "rid": "RFC7950-6.5-1",

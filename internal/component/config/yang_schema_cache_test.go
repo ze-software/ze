@@ -7,6 +7,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/ze-software/ze/internal/component/config/yang"
+	"github.com/ze-software/ze/internal/test/yangtest"
 )
 
 // probeConsistentModule is a -conf module, so the schema build defines its
@@ -50,7 +51,7 @@ func TestPluginFreeCachesFollowTheRegisteredModuleSet(t *testing.T) {
 
 	requireAbsent("before registering")
 
-	restore := yang.RegisterModuleForTest(module+".yang", probeConsistentModule)
+	restore := yangtest.UseModule(t, module+".yang", probeConsistentModule)
 	func() {
 		defer restore()
 		schema, err := YANGSchema()

@@ -18,10 +18,7 @@ import (
 // VALIDATES: AC-1 -- minimal l2tp config parses via YANG schema.
 // PREVENTS: Missing L2TP subsystem in YANG schema registry.
 func TestSchema_ZeL2TPModule(t *testing.T) {
-	loader := yang.NewLoader()
-	require.NoError(t, loader.LoadEmbedded())
-	require.NoError(t, loader.LoadRegistered())
-	schema, err := loader.Resolve()
+	schema, err := yang.DefaultLoader()
 	require.NoError(t, err)
 
 	mod, held := schema.Module("ze-l2tp-conf")
@@ -37,10 +34,7 @@ func TestSchema_ZeL2TPModule(t *testing.T) {
 // VALIDATES: AC-1 -- l2tp config leaves exist in schema at correct paths.
 // PREVENTS: Config fields missing from YANG, causing parse rejection.
 func TestSchema_ZeL2TPEntry(t *testing.T) {
-	loader := yang.NewLoader()
-	require.NoError(t, loader.LoadEmbedded())
-	require.NoError(t, loader.LoadRegistered())
-	schema, err := loader.Resolve()
+	schema, err := yang.DefaultLoader()
 	require.NoError(t, err)
 
 	entry := schema.ModuleRoot("ze-l2tp-conf")

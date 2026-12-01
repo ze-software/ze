@@ -134,7 +134,7 @@ func TestParseConfig_TooManyCommunities(t *testing.T) {
 // cap the same list, so a change to one without the other would let ze-repository-check
 // and the engine disagree on acceptance.
 func TestMaxCommunitiesMatchesYANG(t *testing.T) {
-	yang := as112yang.ZeAs112ConfYANG
+	yang := as112yang.ZeAs112Conf.SourceText()
 	idx := strings.Index(yang, "leaf-list community")
 	if idx < 0 {
 		t.Fatal("community leaf-list not found in ze-as112-conf.yang")

@@ -162,7 +162,7 @@ func init() {
 		Name:             pluginNameBGP,
 		Description:      "BGP routing daemon",
 		Features:         "yang",
-		YANG:             bgpyang.ZeBGPConfYANG,
+		YANG:             bgpyang.ZeBGPConf,
 		ConfigRoots:      []string{configRootBGP},
 		ParticipantNodes: bgpParticipantNodes(),
 		Sends:            bgpBusSends(),

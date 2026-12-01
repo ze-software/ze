@@ -10,7 +10,8 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	configyang "github.com/ze-software/ze/internal/component/config/yang"
+	"github.com/ze-software/ze/internal/component/config/yang/compiler"
+	"github.com/ze-software/ze/internal/component/config/yang/coreyang"
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/ipc"
 	"github.com/ze-software/ze/internal/component/plugin/process"
@@ -214,10 +215,10 @@ func TestServerCurrentExportOfferDirectAndFramed(t *testing.T) {
 // replay-result) and ze-plugin-callback.yang (current-export-offer) are valid YANG.
 // PREVENTS: broken YANG syntax or unresolved references in embedded IPC schemas.
 func TestIPCReplayAndCurrentExportOfferYANGSchema(t *testing.T) {
-	loader := configyang.NewLoader()
-	require.NoError(t, loader.LoadEmbedded())
-	require.NoError(t, loader.AddModuleFromText("ze-plugin-engine.yang", engineyang.ZePluginEngineYANG))
-	require.NoError(t, loader.AddModuleFromText("ze-plugin-callback.yang", engineyang.ZePluginCallbackYANG))
+	loader := compiler.NewLoader()
+	require.NoError(t, loader.AddModuleSources(coreyang.ZeTypes, coreyang.ZeExtensions))
+	require.NoError(t, loader.AddModuleFromText("ze-plugin-engine.yang", engineyang.ZePluginEngine.SourceText()))
+	require.NoError(t, loader.AddModuleFromText("ze-plugin-callback.yang", engineyang.ZePluginCallback.SourceText()))
 	schema, err := loader.Resolve()
 	require.NoError(t, err)
 

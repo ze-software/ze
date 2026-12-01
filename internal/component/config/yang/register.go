@@ -1,97 +1,61 @@
-// Design: docs/architecture/config/yang-config-design.md — YANG module registration
+// Design: docs/architecture/config/yang-config-design.md -- YANG module registration.
 
 package yang
 
 import (
 	"slices"
-	"strings"
 
 	"github.com/ze-software/ze/internal/component/command"
+	"github.com/ze-software/ze/internal/component/config/yang/model"
 	"github.com/ze-software/ze/internal/core/callsite"
 )
 
-// The local-data route (command.ServeLocal) judges a command's arguments
-// against the leaves this model declares, and reads them from here.
 func init() {
 	command.RegisterArgDefSource(commandArgDefs)
 }
 
-// Module holds a snapshot of a YANG module registered via init().
-// The zero value has no registering package.
-type Module struct {
-	Name    string
-	Content string
-	// registrar is the import path of the package that called
-	// RegisterModule. The wire-method prefix of a command node no builtin
-	// handler serves is derived from it, the same way a handler's prefix is
-	// derived from the package that registered the handler.
-	registrar string
-}
+var compiledModules []*model.Module
+var moduleRegistrars = make(map[string]string)
 
-// Registrar answers the package that registered this module. Its provenance
-// can be set only by registration, never by a caller holding a snapshot.
-func (m Module) Registrar() string {
-	return m.registrar
-}
-
-var modules []Module
-
-// modulesGeneration names the content of modules: every change to the slice
-// takes a generation no earlier set held, and RegisterModuleForTest's restore
-// returns the generation it saved with the slice it saved. DefaultLoader keys
-// its shared Resolved on it, so a test that registers a module for its own
-// duration is answered from that module set and never from the cached one.
-// Read and written under the same contract as modules: init, or a test that
-// does not run in parallel with another test that loads YANG.
-var modulesGeneration uint64
-
-// modulesGenerationLast is the highest generation ever issued, so a new one
-// can never repeat a generation a restore brings back.
-var modulesGenerationLast uint64
-
-// advanceModulesGeneration gives modules a generation no earlier set held.
-func advanceModulesGeneration() {
-	modulesGenerationLast++
-	modulesGeneration = modulesGenerationLast
-}
-
-// RegisterModule registers a YANG module for loading.
-// Called from init() in packages that own YANG files. Each module is stamped
-// with the import path of the calling package (Module.Registrar).
-// Order of registration does not matter — goyang resolves imports during Resolve().
-func RegisterModule(name, content string) {
-	modules = append(modules, Module{Name: name, Content: content, registrar: callsite.Package(2)})
-	advanceModulesGeneration()
-}
-
-// RegisterModuleForTest registers one more YANG module for the duration of a
-// test and returns the function that restores the registry as it was. A test
-// in another package uses it to make DefaultLoader fail, for example with a
-// misspelled extension, and to prove its caller surfaces that error.
-// MUST be paired with a call to the returned restore, typically through
-// t.Cleanup. Not safe for concurrent use: a test that calls it MUST NOT run
-// in parallel with another test that loads YANG.
-func RegisterModuleForTest(name, content string) (restore func()) {
-	saved, savedGeneration := modules, modulesGeneration
-	modules = append(slices.Clone(saved), Module{Name: name, Content: content, registrar: callsite.Package(2)})
-	advanceModulesGeneration()
-	return func() { modules, modulesGeneration = saved, savedGeneration }
-}
-
-// Modules returns a caller-owned snapshot of all registered YANG modules.
-// Editing or sorting the snapshot does not change the registry or its generation.
-func Modules() []Module {
-	return slices.Clone(modules)
-}
-
-// ModuleRegistrar answers the package that registered the module named
-// module (the name its `module` statement carries, registered as
-// "<module>.yang"), and false when no package registered one.
-func ModuleRegistrar(module string) (string, bool) {
-	for _, m := range modules {
-		if strings.TrimSuffix(m.Name, ".yang") == module {
-			return m.Registrar(), true
-		}
+// RegisterCompiledModule registers the immutable output of the YANG generator.
+// Generated module packages call it during init, before the schema is linked.
+func RegisterCompiledModule(module *model.Module) {
+	if module == nil {
+		panic("BUG: cannot register a nil compiled YANG module")
 	}
-	return "", false
+	if module.Name == "" {
+		panic("BUG: cannot register an unnamed compiled YANG module")
+	}
+	if defaultSchema.entry.schema != nil {
+		panic("BUG: compiled YANG module registered after the schema was linked: " + module.Name)
+	}
+	if _, held := moduleRegistrars[module.Name]; held {
+		panic("BUG: compiled YANG module registered twice: " + module.Name)
+	}
+	compiledModules = append(compiledModules, module)
+	moduleRegistrars[module.Name] = callsite.Package(2)
+}
+
+// RegisteredCompiledModules returns detached module records and source tables.
+// The compiled schema data referenced by those records remains immutable.
+func RegisteredCompiledModules() []*model.Module {
+	modules := make([]*model.Module, 0, len(compiledModules))
+	for _, module := range compiledModules {
+		snapshot := *module
+		snapshot.Sources = slices.Clone(module.Sources)
+		modules = append(modules, &snapshot)
+	}
+	return modules
+}
+
+// IsRegisteredCompiledModule reports whether module is the exact declaration
+// passed to the registry during init.
+func IsRegisteredCompiledModule(module *model.Module) bool {
+	return slices.Contains(compiledModules, module)
+}
+
+// ModuleRegistrar reports the package whose init registered the named module.
+func ModuleRegistrar(module string) (string, bool) {
+	registrar, found := moduleRegistrars[module]
+	return registrar, found
 }

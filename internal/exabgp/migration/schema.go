@@ -3,44 +3,26 @@
 package migration
 
 import (
-	_ "embed"
-	"errors"
 	"strings"
+	"sync"
 
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/config/yang"
+	migrationyang "github.com/ze-software/ze/internal/exabgp/migration/yang"
 )
 
-// ErrSchemaLoad is returned when the ExaBGP schema fails to load.
-var ErrSchemaLoad = errors.New("failed to load ExaBGP schema")
-
-//go:embed exabgp.yang
-var exabgpYANG string
-
-// exaBGPSchema returns a schema for parsing ExaBGP configuration files.
-// Uses YANG-defined schema from exabgp.yang.
-func exaBGPSchema() *config.Schema {
-	loader := yang.NewLoader()
-	if err := loader.LoadEmbedded(); err != nil {
-		return nil
-	}
-	if err := loader.AddModuleFromText("exabgp.yang", exabgpYANG); err != nil {
-		return nil
-	}
-	resolved, err := loader.Resolve()
+// exaBGPSchema links the isolated migration module and lowers it once.
+var exaBGPSchema = sync.OnceValue(func() *config.Schema {
+	resolved, err := yang.Link(migrationyang.CompiledModules())
 	if err != nil {
-		return nil
+		panic("BUG: invalid compiled ExaBGP YANG: " + err.Error())
 	}
-
 	schema := config.NewSchema()
-
-	// refuse-by-default: guards ParseExaBGPConfig -- a nil schema is returned as ErrSchemaLoad
 	if err := config.LoadYANGModule(schema, resolved, "exabgp"); err != nil {
-		return nil
+		panic("BUG: invalid compiled ExaBGP schema: " + err.Error())
 	}
-
 	return schema
-}
+})
 
 // ParseExaBGPConfig parses an ExaBGP configuration string.
 func ParseExaBGPConfig(input string) (*config.Tree, error) {
@@ -51,9 +33,6 @@ func ParseExaBGPConfig(input string) (*config.Tree, error) {
 	input = strings.ReplaceAll(input, "\\\n", " ")
 
 	schema := exaBGPSchema()
-	if schema == nil {
-		return nil, ErrSchemaLoad
-	}
 	p := config.NewParser(schema)
 	return p.Parse(input)
 }

@@ -1,31 +1,31 @@
 package yang_test
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/ze-software/ze/internal/component/config/yang"
+	"github.com/ze-software/ze/internal/component/config/yang/compiler"
+	"github.com/ze-software/ze/internal/component/config/yang/model"
 	_ "github.com/ze-software/ze/internal/component/plugin/all" // registers every compiled-in YANG module
 )
 
-// TestEveryRegisteredModuleResolves: the embedded modules plus every module
-// the compiled-in plugins register load and resolve with no error, so no
-// shipped module carries an undeclared or misspelled extension. Method: the
+// TestEveryRegisteredModuleResolves checks that every generated module in
+// the shipped composition still resolves from its original source. The
 // external test package imports the generated composition root, which the
 // yang package itself cannot import.
 //
 // VALIDATES: the shipped schema passes Resolve, extension check included.
-// PREVENTS: a compiled-in extension typo making DefaultLoader fail at
-// startup, where several callers discard its error and use a nil loader.
+// PREVENTS: a shipped declaration carrying an undeclared or misspelled
+// extension.
 func TestEveryRegisteredModuleResolves(t *testing.T) {
-	if len(yang.Modules()) == 0 {
-		t.Fatal("no registered YANG module: the composition root registered nothing")
+	modules := yang.RegisteredCompiledModules()
+	if !slices.ContainsFunc(modules, func(module *model.Module) bool { return module.Name == "ze-plugin-conf" }) {
+		t.Fatal("the registered set is missing ze-plugin-conf from the daemon composition")
 	}
-	loader := yang.NewLoader()
-	if err := loader.LoadEmbedded(); err != nil {
-		t.Fatalf("LoadEmbedded: %v", err)
-	}
-	if err := loader.LoadRegistered(); err != nil {
-		t.Fatalf("LoadRegistered: %v", err)
+	loader := compiler.NewLoader()
+	if err := loader.AddModuleSources(modules...); err != nil {
+		t.Fatalf("load registered source inputs: %v", err)
 	}
 	if _, err := loader.Resolve(); err != nil {
 		t.Fatalf("Resolve: %v", err)

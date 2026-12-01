@@ -62,8 +62,9 @@ A leaf rename breaks every saved config and every script that writes it.
   join both refuse a second definition of a config root. The refusal names
   the owning module and the augment for that root (`RefuseRedefinedRoots` and
   `refuseRedefinedRoots` in `internal/component/config/yang/root_ownership.go`).
-- **The generated YANG glue is not hand-edited.** `./le yang glue update`
-  regenerates each `yang/` package's `embed.go` and `register.go`.
+- **Edit the YANG source.** Supported builds generate each `yang/` package's
+  `compiled.go` and `register.go` in the local cache. `./le yang glue update`
+  regenerates the cache explicitly.
 - **A tunable defaults to a YANG leaf, and env-only is the exception.** The leaf
   `description` names its env override (`ai/rules/config.md`).
 
@@ -128,7 +129,7 @@ A leaf rename breaks every saved config and every script that writes it.
 | `./le config claims` | Every writable config subtree reaches a consumer |
 | `./le config coercion check` | Config parsers coerce the string form |
 | `./le config ports check` | Listener default table agrees with YANG refine defaults |
-| `./le yang glue check` | Generated `embed.go` and `register.go` match the `.yang` files |
+| `./le yang glue check` | The local compiled declarations and registrations match the `.yang` files |
 | `./le doc yang-contract command-contract` | YANG command declarations against handlers |
 | `./le job run label config command go test -race ./internal/component/config/...` | The scoped package test, including `TestEveryValidatorSectionIsWalkedOrExcused` |
 | `./le doc check all` | Source anchors in any page you edited |

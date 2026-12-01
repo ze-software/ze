@@ -4,9 +4,9 @@ import (
 	"strings"
 	"testing"
 
-	configyang "github.com/ze-software/ze/internal/component/config/yang"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/statestore"
+	"github.com/ze-software/ze/internal/test/yangtest"
 )
 
 // TestStartAcceptsTheShippedBuild: this test binary links the composition
@@ -43,7 +43,7 @@ func TestStartRefusesABuildNamingAnUnheldValidator(t *testing.T) {
         }
     }
 }`
-	t.Cleanup(configyang.RegisterModuleForTest("ze-test-hub-unheld-conf.yang", module))
+	t.Cleanup(yangtest.UseModule(t, "ze-test-hub-unheld-conf.yang", module))
 	statestore.SetStore(newTestStore(t, t.TempDir()))
 	t.Cleanup(func() { statestore.SetStore(nil) })
 

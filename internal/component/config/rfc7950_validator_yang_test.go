@@ -31,10 +31,7 @@ import (
 // newTestLoader creates a resolved YANG loader with all registered modules.
 func newTestLoader(t *testing.T) *yang.Resolved {
 	t.Helper()
-	loader := yang.NewLoader()
-	require.NoError(t, loader.LoadEmbedded())
-	require.NoError(t, loader.LoadRegistered())
-	schema, err := loader.Resolve()
+	schema, err := yang.DefaultLoader()
 	require.NoError(t, err)
 	return schema
 }

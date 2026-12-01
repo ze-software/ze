@@ -405,10 +405,7 @@ func TestReader_Load_EmptyPath(t *testing.T) {
 // newTestValidator creates a YANG validator loaded with core + BGP schemas.
 func newTestValidator(t *testing.T) *yang.Validator {
 	t.Helper()
-	loader := yang.NewLoader()
-	require.NoError(t, loader.LoadEmbedded())
-	require.NoError(t, loader.LoadRegistered())
-	schema, err := loader.Resolve()
+	schema, err := yang.DefaultLoader()
 	require.NoError(t, err)
 	return yang.NewValidator(schema)
 }

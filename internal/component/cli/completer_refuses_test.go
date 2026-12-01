@@ -4,7 +4,8 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/ze-software/ze/internal/component/config/yang"
+	"github.com/ze-software/ze/internal/component/config/yang/compiler"
+	"github.com/ze-software/ze/internal/test/yangtest"
 )
 
 // newTestCompleter builds the completer over every module this test binary
@@ -26,7 +27,7 @@ func newTestCompleter(t testing.TB) *Completer {
 // no schema that answered only the bare command words, so the operator saw a
 // thinner completion and no line said why (ai/rules/principles.md).
 func TestNewCompleterRefusesFailedResolution(t *testing.T) {
-	restore := yang.RegisterModuleForTest("ze-fixture-completer-refused.yang", `module ze-fixture-completer-refused {
+	restore := yangtest.UseModule(t, "ze-fixture-completer-refused.yang", `module ze-fixture-completer-refused {
   namespace "urn:ze:fixture:completer-refused";
   prefix zfcr;
   leaf name { type string { pattern '\i+'; } }
@@ -34,7 +35,7 @@ func TestNewCompleterRefusesFailedResolution(t *testing.T) {
 	t.Cleanup(restore)
 
 	completer, err := NewCompleter()
-	if !errors.Is(err, yang.ErrUncompilablePattern) {
+	if !errors.Is(err, compiler.ErrUncompilablePattern) {
 		t.Fatalf("a module set with a refused pattern answered %v, want ErrUncompilablePattern", err)
 	}
 	if completer != nil {

@@ -20,7 +20,7 @@ func init() {
 		Name:                    pluginName,
 		Description:             "Named routing table registry: maps names to kernel table IDs",
 		Features:                "yang",
-		YANG:                    rtyang.ZeRoutingTableConfYANG,
+		YANG:                    rtyang.ZeRoutingTableConf,
 		ConfigRoots:             []string{pluginName},
 		InProcessConfigVerifier: verifyRoutingTableConfig,
 		RunEngine:               runRoutingTablePlugin,

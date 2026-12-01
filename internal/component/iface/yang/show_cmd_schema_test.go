@@ -21,7 +21,7 @@ func TestIfaceShowCmdSchemaOwnsKernelReads(t *testing.T) {
 		"container neighbor",
 		"container arp",
 	} {
-		if !strings.Contains(ZeIfaceShowCmdYANG, want) {
+		if !strings.Contains(ZeIfaceShowCmd.SourceText(), want) {
 			t.Errorf("ze-iface-show-cmd.yang must declare %q so removing the iface kernel reads removes the surface", want)
 		}
 	}
@@ -38,7 +38,7 @@ func TestIfaceMonitorCmdSchemaOwnsNetlink(t *testing.T) {
 		"container system",
 		"container netlink",
 	} {
-		if !strings.Contains(ZeIfaceMonitorCmdYANG, want) {
+		if !strings.Contains(ZeIfaceMonitorCmd.SourceText(), want) {
 			t.Errorf("ze-iface-monitor-cmd.yang must declare %q so removing iface removes the netlink monitor surface", want)
 		}
 	}
@@ -65,7 +65,7 @@ func TestIfaceInterfaceCmdSchemaOwnsInterface(t *testing.T) {
 		"container interface",
 		"container clear",
 	} {
-		if !strings.Contains(ZeIfaceInterfaceCmdYANG, want) {
+		if !strings.Contains(ZeIfaceInterfaceCmd.SourceText(), want) {
 			t.Errorf("ze-iface-interface-cmd.yang must declare %q so removing iface removes the interface surface", want)
 		}
 	}

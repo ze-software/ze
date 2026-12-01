@@ -6,6 +6,9 @@ import (
 	"testing"
 
 	"github.com/ze-software/ze/internal/component/config"
+	"github.com/ze-software/ze/internal/component/config/yang"
+	"github.com/ze-software/ze/internal/component/config/yang/coreyang"
+	"github.com/ze-software/ze/internal/component/config/yang/model"
 	containeryang "github.com/ze-software/ze/internal/plugins/container/yang"
 )
 
@@ -17,9 +20,11 @@ import (
 // module into a schema, look up the leaf, and judge each value with the
 // validator the config parser applies.
 func TestMirrorPathPatternRefusesAnotherHost(t *testing.T) {
-	schema, err := config.YANGSchemaWithPlugins(map[string]string{
-		"ze-container-conf.yang": containeryang.ZeContainerConfYANG,
-	})
+	resolved, err := yang.Link([]*model.Module{coreyang.ZeExtensions, coreyang.ZeTypes, containeryang.ZeContainerConf})
+	if err != nil {
+		t.Fatalf("link the container module: %v", err)
+	}
+	schema, err := config.SchemaOf(resolved)
 	if err != nil {
 		t.Fatalf("load the container module: %v", err)
 	}

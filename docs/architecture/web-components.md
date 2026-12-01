@@ -261,7 +261,7 @@ Currently registered: `asn-name` (resolves AS numbers to organization names via 
 
 <!-- source: internal/component/web/decorator.go -- DecoratorRegistry, Decorator interface -->
 <!-- source: internal/component/web/decorator_asn.go -- ASN name decorator, Team Cymru parsing -->
-<!-- source: internal/component/config/yang/modules/ze-extensions.yang -- ze:decorate extension -->
+<!-- source: internal/component/config/yang/coreyang/ze-extensions.yang -- ze:decorate extension -->
 
 ## Navigation Flow
 

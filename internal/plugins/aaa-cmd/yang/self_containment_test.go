@@ -11,7 +11,7 @@ func TestAAACmdSchemaOwnsShowCommands(t *testing.T) {
 		`clishowcmd:show`,
 		"container aaa",
 	} {
-		if !strings.Contains(ZeAAACmdYANG, want) {
+		if !strings.Contains(ZeAAACmd.SourceText(), want) {
 			t.Errorf("ze-aaa-cmd.yang must declare %q so removing AAA removes its show surface", want)
 		}
 	}

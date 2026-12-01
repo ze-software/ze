@@ -41,7 +41,7 @@ const referenceModule = `module ref-conf {
 // referenceValidator loads referenceModule and answers a validator over it.
 func referenceValidator(t *testing.T) *Validator {
 	t.Helper()
-	loader := NewLoader()
+	loader := newFixtureCompiler()
 	require.NoError(t, loader.AddModuleFromText("ref-conf.yang", referenceModule))
 	resolved, err := loader.Resolve()
 	require.NoError(t, err)
@@ -230,7 +230,7 @@ func TestRFC7950IdentityrefOtherModule(t *testing.T) {
 	const other = `module xo-conf { namespace "urn:ze:test:xo"; prefix xo; import ref-conf { prefix rf; }
         identity aes { base rf:crypto; }
         leaf alg { type identityref { base rf:crypto; } } }`
-	loader := NewLoader()
+	loader := newFixtureCompiler()
 	require.NoError(t, loader.AddModuleFromText("ref-conf.yang", referenceModule))
 	require.NoError(t, loader.AddModuleFromText("xo-conf.yang", other))
 	resolved, err := loader.Resolve()

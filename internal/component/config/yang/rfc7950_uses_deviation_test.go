@@ -302,7 +302,7 @@ func assertDeviationSingletonValue(t *testing.T, entry *model.Node, property str
 // loader error. Callers inspect entries only after a successful Resolve.
 func resolveUsesDeviationTexts(t *testing.T, texts ...string) (*Resolved, error) {
 	t.Helper()
-	loader := NewLoader()
+	loader := newFixtureCompiler()
 	for i, text := range texts {
 		if err := loader.AddModuleFromText(moduleFileName(text, i), text); err != nil {
 			return nil, err

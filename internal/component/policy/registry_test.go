@@ -9,6 +9,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/core/configorder"
+	"github.com/ze-software/ze/internal/test/yangtest"
 )
 
 // testPolicyListAugments holds the minimal YANG list definitions that the
@@ -72,9 +73,13 @@ func policySchema(t *testing.T) *config.ContainerNode {
 		strings.Join(missing, "\n") + "\n" +
 		"    }\n" +
 		"}"
-	schema, err := config.YANGSchemaWithPlugins(map[string]string{
+	modules, err := yangtest.ExternalModules(map[string]string{
 		"ze-policy-registry-test.yang": module,
 	})
+	require.NoError(t, err)
+	resolved, err := config.JoinExternalModules(modules)
+	require.NoError(t, err)
+	schema, err := config.SchemaOf(resolved)
 	require.NoError(t, err)
 	root, ok := schema.Get(RootName).(*config.ContainerNode)
 	require.True(t, ok, "the policy root must be a container in the loaded schema")

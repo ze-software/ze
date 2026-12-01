@@ -32,7 +32,7 @@ func TestShowSchemaHasNoBGPPluginCommands(t *testing.T) {
 		`"ze-bgp:show-health"`: "BGP health overview -> internal/component/bgp/plugins/cmd/peer/yang",
 	}
 	for token, owner := range banned {
-		if strings.Contains(ZeCliShowCmdYANG, token) {
+		if strings.Contains(ZeCliShowCmd.SourceText(), token) {
 			t.Errorf("central show schema declares BGP-owned command %q; move it to %s (see ai/rules/plugins.md)", token, owner)
 		}
 	}
@@ -111,7 +111,7 @@ func TestShowSchemaHasNoMigratedOwnerCommands(t *testing.T) {
 		`"ze-config-yang:`:                       "YANG tools -> internal/plugins/config-yang/yang",
 	}
 	for token, owner := range banned {
-		if strings.Contains(ZeCliShowCmdYANG, token) {
+		if strings.Contains(ZeCliShowCmd.SourceText(), token) {
 			t.Errorf("central show schema declares owner command %q; move it to %s (see ai/rules/plugins.md)", token, owner)
 		}
 	}
@@ -129,7 +129,7 @@ func TestShowSchemaHasNoMigratedOwnerCommands(t *testing.T) {
 // owner prefix that the hand-listed tokens above do not name.
 func TestShowSchemaNamesNoOwnerCommand(t *testing.T) {
 	commands, rpcs := 0, 0
-	for name, text := range map[string]string{"ze-cli-show-cmd": ZeCliShowCmdYANG, "ze-cli-show-api": ZeCliShowAPIYANG} {
+	for name, text := range map[string]string{"ze-cli-show-cmd": ZeCliShowCmd.SourceText(), "ze-cli-show-api": ZeCliShowAPI.SourceText()} {
 		bad, judged := foreignPrefixes(t, name, text, "ze:command", "ze-cmd")
 		commands += judged
 		for _, value := range bad {

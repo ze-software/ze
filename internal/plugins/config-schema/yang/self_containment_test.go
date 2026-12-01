@@ -18,7 +18,7 @@ func TestSchemaCliCmdSchemaOwnsSchemaCommands(t *testing.T) {
 		`ze:command "ze-config-schema:show-schema-protocol"`,
 		"container schema",
 	} {
-		if !strings.Contains(ZeSchemaCliCmdYANG, want) {
+		if !strings.Contains(ZeSchemaCliCmd.SourceText(), want) {
 			t.Errorf("ze-schema-cli-cmd.yang must declare %q so removing schema CLI removes the surface", want)
 		}
 	}

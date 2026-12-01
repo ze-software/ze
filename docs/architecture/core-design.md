@@ -2784,7 +2784,7 @@ in the diagnostic.
 | **Wiring** | The config component runs one walk over the whole config tree as written (before any schema default is materialized) at its two config doors (`LoadConfig` and `verifyTree`) and in `ze doctor` (`doctor-dataplane-mismatch`), driven by every declared `DataPlaneSelector`. Nodes outside every declared selector root (such as `container network`) are judged against the primary data-plane selector (`interface backend`). No component or plugin calls the gate itself. Runtime `errNotSupported` returns in `ifacevpp` stay as defence-in-depth. |
 | **Initial coverage** | iface: `bridge`, `tunnel`, `veth`, and `vrrp` containers annotated `ze:backend "kernel"` (`wireguard`, `mirror`, and selected tunnel encapsulations carry `ze:backend "kernel vpp"`). firewall: `ze:backend "kernel"` annotations on `connection-mark`, `notrack`, `connection-mark-set`, `tcp-mss-clamp-to-pmtu`, and the `flowtable` list. traffic: carries a `leaf backend` default (`kernel`); per-feature annotations declare kernel-only leaves. container: `container network` carries `ze:backend "kernel"`. |
 
-<!-- source: internal/component/config/yang/modules/ze-extensions.yang -- extension backend -->
+<!-- source: internal/component/config/yang/coreyang/ze-extensions.yang -- extension backend -->
 <!-- source: internal/component/config/yang_schema.go -- getBackendExtension, Backend population on LeafNode/ContainerNode/ListNode -->
 <!-- source: internal/component/config/backend_gate.go -- walkBackendFeaturesTree, validateBackendFeatures, walkBackendNode, walkBackendListEntry -->
 <!-- source: internal/component/config/dataplane_verdict.go -- evaluateDataPlaneVerdict, evaluateBackendFeatureWalk -->

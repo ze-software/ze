@@ -10,7 +10,7 @@ import (
 	"testing"
 
 	"github.com/ze-software/ze/internal/component/config"
-	configyang "github.com/ze-software/ze/internal/component/config/yang"
+	"github.com/ze-software/ze/internal/test/yangtest"
 )
 
 const requiredReplayProbe = `module ze-required-replay-probe-conf {
@@ -59,7 +59,7 @@ const requiredReplayProbe = `module ze-required-replay-probe-conf {
 // TestPrintedRequiredFixPreservesCompositeEntry replays the actual commit
 // warning's fix against its original entry, at the root and in an edit context.
 func TestPrintedRequiredFixPreservesCompositeEntry(t *testing.T) {
-	t.Cleanup(configyang.RegisterModuleForTest("ze-required-replay-probe-conf.yang", requiredReplayProbe))
+	t.Cleanup(yangtest.UseModule(t, "ze-required-replay-probe-conf.yang", requiredReplayProbe))
 	replayRequiredWarningFix(t,
 		"required-replay { target alpha { second beta; } }",
 		"set required-replay target alpha second beta address <value>",
@@ -70,7 +70,7 @@ func TestPrintedRequiredFixPreservesCompositeEntry(t *testing.T) {
 // TestPrintedRequiredFixPreservesCompositeAncestor replays a nested required
 // field's warning without changing the ancestor entry's canonical identity.
 func TestPrintedRequiredFixPreservesCompositeAncestor(t *testing.T) {
-	t.Cleanup(configyang.RegisterModuleForTest("ze-required-replay-probe-conf.yang", requiredReplayProbe))
+	t.Cleanup(yangtest.UseModule(t, "ze-required-replay-probe-conf.yang", requiredReplayProbe))
 	replayRequiredWarningFix(t,
 		"required-replay { site alpha { second beta; target one {} } }",
 		"set required-replay site alpha second beta target one address <value>",
@@ -81,7 +81,7 @@ func TestPrintedRequiredFixPreservesCompositeAncestor(t *testing.T) {
 // TestPrintedRequiredFixPreservesSingleKey replays the warning for a single
 // key containing a space, which must remain one quoted command argument.
 func TestPrintedRequiredFixPreservesSingleKey(t *testing.T) {
-	t.Cleanup(configyang.RegisterModuleForTest("ze-required-replay-probe-conf.yang", requiredReplayProbe))
+	t.Cleanup(yangtest.UseModule(t, "ze-required-replay-probe-conf.yang", requiredReplayProbe))
 	replayRequiredWarningFix(t,
 		`required-replay { single "edge routers" {} }`,
 		`set required-replay single "edge routers" address <value>`,
@@ -92,7 +92,7 @@ func TestPrintedRequiredFixPreservesSingleKey(t *testing.T) {
 // TestPrintedRequiredSetHintPreservesLiteralPipe replays the standalone
 // RequiredViolation.SetHint, so a literal pipe key cannot become an operator.
 func TestPrintedRequiredSetHintPreservesLiteralPipe(t *testing.T) {
-	t.Cleanup(configyang.RegisterModuleForTest("ze-required-replay-probe-conf.yang", requiredReplayProbe))
+	t.Cleanup(yangtest.UseModule(t, "ze-required-replay-probe-conf.yang", requiredReplayProbe))
 	m, _ := topTestModel(t)
 	fixture, err := config.NewParser(m.editor.schema).Parse(`required-replay { single "|" {} }`)
 	if err != nil {
@@ -142,7 +142,7 @@ func TestPrintedRequiredSetHintPreservesLiteralPipe(t *testing.T) {
 // TestPrintedRequiredSetHintPreservesNumericSuffix replays the raw hint from
 // the parsed tree and checks stored identity without serializing that tree.
 func TestPrintedRequiredSetHintPreservesNumericSuffix(t *testing.T) {
-	t.Cleanup(configyang.RegisterModuleForTest("ze-required-replay-probe-conf.yang", requiredReplayProbe))
+	t.Cleanup(yangtest.UseModule(t, "ze-required-replay-probe-conf.yang", requiredReplayProbe))
 	for _, tc := range []struct {
 		name      string
 		content   string

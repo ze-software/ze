@@ -16,10 +16,10 @@ type patternCacheEntry struct {
 	err error
 }
 
-// compilePattern compiles the YANG/XSD pattern subset Ze supports into a Go
+// CompilePattern compiles the YANG/XSD pattern subset Ze supports into a Go
 // regexp. Results are cached so repeated calls with the same pattern (common
 // when validating many list entries) avoid redundant compilation.
-func compilePattern(pattern string) (*regexp.Regexp, error) {
+func CompilePattern(pattern string) (*regexp.Regexp, error) {
 	if v, ok := patternCache.Load(pattern); ok {
 		entry, _ := v.(*patternCacheEntry)
 		return entry.re, entry.err
@@ -42,7 +42,7 @@ func compilePattern(pattern string) (*regexp.Regexp, error) {
 // MatchPattern reports whether value satisfies pattern using the supported
 // YANG/XSD regex subset. YANG patterns are anchored to the full value.
 func MatchPattern(pattern, value string) (bool, error) {
-	re, err := compilePattern(pattern)
+	re, err := CompilePattern(pattern)
 	if err != nil {
 		return false, err
 	}
@@ -104,7 +104,7 @@ func rejectUnsupportedPattern(pattern string) error {
 	return nil
 }
 
-// compiledPatterns maps a pattern's text to the regexp compilePattern built
-// from it. checkPatterns fills one during Resolve with every pattern of the
-// module set, and only Resolved holds it.
-type compiledPatterns map[string]*regexp.Regexp
+// ForgetCompiledPatterns clears the process-wide pattern cache used by the staged compiler benchmark.
+func ForgetCompiledPatterns() {
+	patternCache.Clear()
+}

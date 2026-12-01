@@ -12,9 +12,9 @@ import (
 	"github.com/ze-software/ze/internal/component/bgp/reactor"
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/config/storage"
-	configyang "github.com/ze-software/ze/internal/component/config/yang"
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
+	"github.com/ze-software/ze/internal/test/yangtest"
 )
 
 func handoverConfig(t *testing.T, disabled, localAS string) (string, map[string]any) {
@@ -30,7 +30,7 @@ func handoverConfig(t *testing.T, disabled, localAS string) (string, map[string]
 
 func prepareHandoverConfig(t *testing.T) {
 	t.Helper()
-	t.Cleanup(configyang.RegisterModuleForTest("ze-test-inserter-conf.yang", insertionTestYANG))
+	t.Cleanup(yangtest.UseModule(t, "ze-test-inserter-conf.yang", insertionTestYANG))
 	registry.SetRuntimeLoadedPlugins(func() []string { return []string{"third-party"} })
 	t.Cleanup(func() { registry.SetRuntimeLoadedPlugins(nil) })
 }

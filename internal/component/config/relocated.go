@@ -11,6 +11,7 @@ import (
 	"slices"
 	"sync"
 
+	"github.com/ze-software/ze/internal/component/config/yang"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
@@ -111,7 +112,7 @@ func (n *ContainerNode) relocatedHint(name string) (string, bool) {
 // It is built fresh, never the cached YANGSchema, because grafting the old
 // position into the shared schema would make every load accept it.
 func MigrationSchema() (*Schema, error) {
-	loader, err := loadYANGModules(nil)
+	loader, err := yang.DefaultLoader()
 	if err != nil {
 		return nil, err
 	}

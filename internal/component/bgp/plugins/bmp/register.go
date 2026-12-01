@@ -54,7 +54,7 @@ func init() {
 		Description: "BMP receiver and sender (RFC 7854, 8671)",
 		RFCs:        []string{"7854", "8671"},
 		Features:    "yang",
-		YANG:        bmpyang.ZeBMPConfYANG,
+		YANG:        bmpyang.ZeBMPConf,
 		// ConfigRoots decides auto-load. The system root is read through
 		// WantsConfig (bmp.go) for the Initiation identity only, so a config
 		// holding just `system` must not start BMP. The receiver is claimed

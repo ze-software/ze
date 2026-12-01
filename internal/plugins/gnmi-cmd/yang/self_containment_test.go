@@ -11,7 +11,7 @@ func TestGNMICmdSchemaOwnsShowCommands(t *testing.T) {
 		`clishowcmd:show`,
 		"container gnmi",
 	} {
-		if !strings.Contains(ZeGNMICmdYANG, want) {
+		if !strings.Contains(ZeGNMICmd.SourceText(), want) {
 			t.Errorf("ze-gnmi-cmd.yang must declare %q so removing gNMI removes its show surface", want)
 		}
 	}

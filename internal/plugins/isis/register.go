@@ -196,7 +196,7 @@ func registerISIS() {
 		Name:        componentName,
 		Description: "Intermediate System to Intermediate System (ISO/IEC 10589, RFC 1195): native link-state IGP",
 		Features:    "yang",
-		YANG:        isisyang.ZeIsisConfYANG,
+		YANG:        isisyang.ZeIsisConf,
 		ConfigRoots: []string{configRoot},
 		// The export chain names filter instances under the policy root.
 		ConfigReads: []string{policy.RootName},

@@ -18,7 +18,7 @@ func TestBMPCmdSchemaOwnsShowBMP(t *testing.T) {
 		`ze:command "ze-bgp:show-bmp-rib"`,
 		"container bmp",
 	} {
-		if !strings.Contains(ZeBMPCmdYANG, want) {
+		if !strings.Contains(ZeBMPCmd.SourceText(), want) {
 			t.Errorf("ze-bmp-cmd.yang must declare %q so removing the bgp-bmp plugin removes the show bmp surface", want)
 		}
 	}

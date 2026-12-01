@@ -560,5 +560,5 @@ func observeRolelessPeer(input *sdk.ValidateOpenInput) bool {
 
 // GetYANG returns the embedded YANG for the Role plugin.
 func GetYANG() string {
-	return yang.ZeRoleYANG
+	return yang.ZeRole.SourceText()
 }

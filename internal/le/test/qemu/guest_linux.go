@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -410,7 +411,10 @@ func buildGuestZe(ctx context.Context, root, output string, overrideKeys ...stri
 		"CGO_ENABLED": "0",
 		"GOCACHE":     settingFromEnv("GOCACHE", gotoolchain.GoCache(root)),
 	})
-	result, err := guestRun(ctx, "", []string{"go", goCommandBuild, tagsFlag, tags, "-o", binary, zeMainPackage}, environ)
+	if err := prepareGuestYANG(ctx, root, environ); err != nil {
+		return "", err
+	}
+	result, err := guestRun(ctx, "", []string{"go", "-C", root, goCommandBuild, tagsFlag, tags, "-o", binary, zeMainPackage}, environ)
 	if err != nil {
 		return "", err
 	}
@@ -419,6 +423,27 @@ func buildGuestZe(ctx context.Context, root, output string, overrideKeys ...stri
 		return "", fmt.Errorf("go build ./cmd/ze failed with exit %d", result.Code)
 	}
 	return binary, nil
+}
+
+func prepareGuestYANG(ctx context.Context, root string, environ []string) error {
+	_, err := os.Stat(filepath.Join(root, "internal/le/yang/glue/cache.go"))
+	// refuse-by-default: guards buildGuestZe -- older source trees have no ensure command.
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	host := withGuestEnv(environ, map[string]string{"GOOS": runtime.GOOS, "GOARCH": runtime.GOARCH})
+	result, err := guestRun(ctx, "", []string{"go", "-C", root, "run", "./internal/le/yang/glue/gen", "ensure"}, host)
+	if err != nil {
+		return err
+	}
+	if result.Code != 0 {
+		fmt.Fprint(os.Stderr, result.Stdout, result.Stderr) //nolint:errcheck // generation diagnostics
+		return fmt.Errorf("prepare built-in YANG in the guest: exit %d", result.Code)
+	}
+	return nil
 }
 
 func settingFromEnv(key, fallback string) string {

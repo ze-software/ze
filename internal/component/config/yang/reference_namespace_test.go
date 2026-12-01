@@ -197,7 +197,7 @@ func TestLeafrefUnprefixedNoMergedSectionException(t *testing.T) {
 // PREVENTS: the walk reading the section through the referring module's node
 // alone, which holds no y, and refusing every value.
 func TestLeafrefPrefixedIntoOtherConfSection(t *testing.T) {
-	loader := NewLoader()
+	loader := newFixtureCompiler()
 	require.NoError(t, loader.AddModuleFromText("ze-b-conf.yang", `module ze-b-conf { namespace "urn:ze:test:zb"; prefix zb;
         container sec { leaf y { type string; } } }`))
 	require.NoError(t, loader.AddModuleFromText("ze-a-conf.yang", `module ze-a-conf { namespace "urn:ze:test:za"; prefix za;

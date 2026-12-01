@@ -11,7 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/ze-software/ze/internal/component/config"
-	configyang "github.com/ze-software/ze/internal/component/config/yang"
+	"github.com/ze-software/ze/internal/test/yangtest"
 )
 
 // TestEditorSectionRefusalFramesTheFix proves section validation holds the
@@ -54,7 +54,7 @@ const requiredHintProbe = `module ze-required-hint-probe-conf {
 // TestRequiredHintFramesTheFix proves the generic ze:required warning carries
 // its command as words, so a commit in another context proposes top set.
 func TestRequiredHintFramesTheFix(t *testing.T) {
-	t.Cleanup(configyang.RegisterModuleForTest("ze-required-hint-probe-conf.yang", requiredHintProbe))
+	t.Cleanup(yangtest.UseModule(t, "ze-required-hint-probe-conf.yang", requiredHintProbe))
 	v, err := NewConfigValidator()
 	require.NoError(t, err)
 	content := "required-probe { target one {} }"

@@ -17,7 +17,7 @@ func TestFirewallCmdSchemaOwnsShowCommands(t *testing.T) {
 		"container conntrack {",
 		"container system {",
 	} {
-		if !strings.Contains(ZeFirewallCmdYANG, want) {
+		if !strings.Contains(ZeFirewallCmd.SourceText(), want) {
 			t.Errorf("ze-firewall-cmd.yang must declare %q so removing firewall removes its show surface", want)
 		}
 	}

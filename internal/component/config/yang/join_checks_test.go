@@ -2,6 +2,7 @@ package yang
 
 import (
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 
@@ -28,20 +29,34 @@ func joinBaseWith(hostLeaf string) string {
 }`
 }
 
-// plantCompiledText replaces the text the compiled-in set recorded for module
-// name. No production path can do this: a Resolved's texts are written once,
-// by the Loader that parsed them, before its checks ran. The test does it so
-// that only the statement judges can see the planted defect. The malformed
-// statement is unused, so it never contributes a node to the linked schema.
-func plantCompiledText(t *testing.T, compiled *Resolved, name, text string) {
+// withPlantedCompiledText builds a local set whose compiled declaration
+// passed the checks but whose retained dependency text contains one unused
+// defect. The fixture probes the session's judged mark without editing the
+// input schema, declarations, or process registry.
+func withPlantedCompiledText(t *testing.T, compiled *Resolved, name, text string) *Resolved {
 	t.Helper()
-	for i := range compiled.loadedSources {
-		if compiled.loadedSources[i].Name == name {
-			compiled.loadedSources[i].Text = text
-			return
+	modules := slices.Clone(compiled.declarations)
+	for index, module := range modules {
+		if module.Name != name {
+			continue
+		}
+		copyModule := *module
+		copyModule.Sources = slices.Clone(module.Sources)
+		for source := range copyModule.Sources {
+			if copyModule.Sources[source].Name != name {
+				continue
+			}
+			copyModule.Sources[source].Text = text
+			modules[index] = &copyModule
+			linked, err := Link(modules)
+			if err != nil {
+				t.Fatalf("link the prepared declaration: %v", err)
+			}
+			return linked
 		}
 	}
 	t.Fatalf("the compiled-in fixture lacks source for module %s", name)
+	return nil
 }
 
 // TestJoinDoesNotCheckCompiledInModulesAgain: a join runs checkExtensions,
@@ -64,16 +79,16 @@ func TestJoinDoesNotCheckCompiledInModulesAgain(t *testing.T) {
 		hostLeaf string
 		sentinel error
 	}{
-		{name: "checkExtensions", hostLeaf: `typedef unused { type string; base:no-such-extension "probe"; }`, sentinel: ErrUndeclaredExtension},
-		{name: "checkPatterns", hostLeaf: `typedef unused { type string { pattern '[a-z'; } }`, sentinel: ErrUncompilablePattern},
-		{name: "checkStructure length", hostLeaf: `typedef unused { type string { length "10..20 | 1..5"; } }`, sentinel: ErrLengthOrder},
+		{name: "checkExtensions", hostLeaf: `typedef unused { type string; base:no-such-extension "probe"; }`, sentinel: fixtureCompilerErrors.UndeclaredExtension},
+		{name: "checkPatterns", hostLeaf: `typedef unused { type string { pattern '[a-z'; } }`, sentinel: fixtureCompilerErrors.UncompilablePattern},
+		{name: "checkStructure length", hostLeaf: `typedef unused { type string { length "10..20 | 1..5"; } }`, sentinel: fixtureCompilerErrors.LengthOrder},
 		{name: "checkStructure enum", hostLeaf: `typedef shade { type enumeration { enum red; enum blue; } }
-        typedef unused { type shade { enum green; } }`, sentinel: ErrEnumRestriction},
+        typedef unused { type shade { enum green; } }`, sentinel: fixtureCompilerErrors.EnumRestriction},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			text := joinBaseWith(tc.hostLeaf)
-			ordinary := NewLoader()
+			ordinary := newFixtureCompiler()
 			if err := ordinary.AddModuleFromText("ze-join-base-conf.yang", text); err != nil {
 				t.Fatalf("load the planted fixture: %v", err)
 			}
@@ -81,10 +96,13 @@ func TestJoinDoesNotCheckCompiledInModulesAgain(t *testing.T) {
 				t.Fatalf("the planted fixture must exercise %v, got %v", tc.sentinel, err)
 			}
 
-			compiled := joinCompiled(t)
-			plantCompiledText(t, compiled, "ze-join-base-conf", text)
-			joined, err := Join(compiled, []ExternalModule{
-				acmeModule("acme-monitor-conf", "urn:acme:monitor", joinOwnRootModule),
+			compiled := withPlantedCompiledText(t, joinCompiled(t), "ze-join-base-conf", text)
+			// Force this precise precompiled dependency into the new unit's
+			// closure. Its dormant fault is checked only by a repeat judge.
+			external := strings.Replace(joinOwnRootModule, "container acme-monitor",
+				"import ze-join-base-conf { prefix base; }\n    container acme-monitor", 1)
+			joined, err := joinFixture(compiled, []ExternalModule{
+				acmeModule("acme-monitor-conf", "urn:acme:monitor", external),
 			}, joinValidators())
 			if errors.Is(err, tc.sentinel) {
 				t.Fatalf("the join judged compiled-in module ze-join-base-conf again: %v", err)
@@ -116,11 +134,11 @@ func TestJoinRefusesEachDefectOfAnExternalModule(t *testing.T) {
 		body     string
 		sentinel error
 	}{
-		{name: "undeclared extension", body: `leaf probe { type string; acme:no-such-extension "probe"; }`, sentinel: ErrUndeclaredExtension},
-		{name: "uncompilable pattern", body: `leaf probe { type string { pattern '[a-z'; } }`, sentinel: ErrUncompilablePattern},
-		{name: "length parts descending", body: `leaf probe { type string { length "10..20 | 1..5"; } }`, sentinel: ErrLengthOrder},
-		{name: "enum restriction", body: `leaf probe { type shade { enum green; } }`, sentinel: ErrEnumRestriction},
-		{name: "statement under an extension", body: `leaf probe { type string; acme:note "probe" { bogus "x"; } }`, sentinel: ErrExtensionSubstatement},
+		{name: "undeclared extension", body: `leaf probe { type string; acme:no-such-extension "probe"; }`, sentinel: fixtureCompilerErrors.UndeclaredExtension},
+		{name: "uncompilable pattern", body: `leaf probe { type string { pattern '[a-z'; } }`, sentinel: fixtureCompilerErrors.UncompilablePattern},
+		{name: "length parts descending", body: `leaf probe { type string { length "10..20 | 1..5"; } }`, sentinel: fixtureCompilerErrors.LengthOrder},
+		{name: "enum restriction", body: `leaf probe { type shade { enum green; } }`, sentinel: fixtureCompilerErrors.EnumRestriction},
+		{name: "statement under an extension", body: `leaf probe { type string; acme:note "probe" { bogus "x"; } }`, sentinel: fixtureCompilerErrors.ExtensionSubstatement},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -133,7 +151,7 @@ func TestJoinRefusesEachDefectOfAnExternalModule(t *testing.T) {
         ` + tc.body + `
     }
 }`
-			joined, err := Join(joinCompiled(t), []ExternalModule{
+			joined, err := joinFixture(joinCompiled(t), []ExternalModule{
 				acmeModule("acme-probe-conf", "urn:acme:probe", text),
 			}, joinValidators())
 			requireJoinRefusal(t, joined, err,
@@ -168,7 +186,7 @@ const acmeBrokenReference = `module acme-reference {
 // PREVENTS: the per-module scope reaching a check whose verdict depends on the
 // other modules of the set.
 func TestJoinRefusesASetLevelDefectOfAnExternalModule(t *testing.T) {
-	joined, err := Join(joinCompiled(t), []ExternalModule{
+	joined, err := joinFixture(joinCompiled(t), []ExternalModule{
 		acmeModule("acme-reference", "urn:acme:reference", acmeBrokenReference),
 	}, joinValidators())
 	requireJoinRefusal(t, joined, err, `plugin "acme"`, `"acme-reference"`, "no-such-node")
@@ -224,14 +242,14 @@ func TestJoinNamesTheFailingModuleOfSeveral(t *testing.T) {
     }
 }`
 	t.Run("the second module fails", func(t *testing.T) {
-		joined, err := Join(joinCompiled(t), []ExternalModule{
+		joined, err := joinFixture(joinCompiled(t), []ExternalModule{
 			acmeModule("acme-monitor-conf", "urn:acme:monitor", joinOwnRootModule),
 			zenithModule("zenith-probe-conf", "urn:zenith:probe", zenithProbe),
 		}, joinValidators())
 		requireNamedRefusal(t, joined, err, "zenith", "zenith-probe-conf", "acme")
 		requireJoinRefusal(t, joined, err, "zenith/zenith-probe-conf.yang:")
-		if !errors.Is(err, ErrUndeclaredExtension) {
-			t.Errorf("the refusal does not wrap ErrUndeclaredExtension: %v", err)
+		if !errors.Is(err, fixtureCompilerErrors.UndeclaredExtension) {
+			t.Errorf("the refusal does not wrap fixtureCompilerErrors.UndeclaredExtension: %v", err)
 		}
 	})
 	t.Run("the first module fails alone and not in the set", func(t *testing.T) {
@@ -256,7 +274,7 @@ func TestJoinNamesTheFailingModuleOfSeveral(t *testing.T) {
         leaf extra { type string; zextra:no-such-extension "probe"; }
     }
 }`
-		joined, err := Join(joinCompiled(t), []ExternalModule{
+		joined, err := joinFixture(joinCompiled(t), []ExternalModule{
 			acmeModule("acme-uses-extra", "urn:acme:uses-extra", acmeUsesExtra),
 			zenithModule("zenith-extra", "urn:zenith:extra", zenithExtra),
 		}, joinValidators())
@@ -264,7 +282,7 @@ func TestJoinNamesTheFailingModuleOfSeveral(t *testing.T) {
 		requireJoinRefusal(t, joined, err, "zenith/zenith-extra.yang:")
 	})
 	t.Run("the first module's leafref fails in the set", func(t *testing.T) {
-		joined, err := Join(joinCompiled(t), []ExternalModule{
+		joined, err := joinFixture(joinCompiled(t), []ExternalModule{
 			acmeModule("acme-reference", "urn:acme:reference", acmeBrokenReference),
 			zenithModule("zenith-monitor-conf", "urn:zenith:monitor", `module zenith-monitor-conf {
     namespace "urn:zenith:monitor";
@@ -303,7 +321,7 @@ func TestJoinNamesTheModuleThatAugmentsADuplicateNode(t *testing.T) {
         leaf interval { type uint8; }
     }
 }`
-		joined, err := Join(joinCompiled(t), []ExternalModule{
+		joined, err := joinFixture(joinCompiled(t), []ExternalModule{
 			acmeModule("acme-monitor-conf", "urn:acme:monitor", joinOwnRootModule),
 			zenithModule("zenith-augment", "urn:zenith:augment", zenithAugment),
 		}, joinValidators())
@@ -319,7 +337,7 @@ func TestJoinNamesTheModuleThatAugmentsADuplicateNode(t *testing.T) {
         leaf host { type uint8; }
     }
 }`
-		joined, err := Join(joinCompiled(t), []ExternalModule{
+		joined, err := joinFixture(joinCompiled(t), []ExternalModule{
 			acmeModule("acme-augment", "urn:acme:augment", acmeAugment),
 		}, joinValidators())
 		requireJoinRefusal(t, joined, err, `plugin "acme"`, `"acme-augment"`, "acme/acme-augment.yang:", "host")
@@ -342,7 +360,7 @@ func TestJoinNamesTheModuleOfAnErrorWithNoLocation(t *testing.T) {
     import ze-join-bse-conf { prefix base; }
     container acme-typo { leaf enabled { type boolean; } }
 }`
-	joined, err := Join(joinCompiled(t), []ExternalModule{
+	joined, err := joinFixture(joinCompiled(t), []ExternalModule{
 		acmeModule("acme-typo-conf", "urn:acme:typo", acmeTypo),
 		zenithModule("zenith-monitor-conf", "urn:zenith:monitor", zenithMonitorModule),
 	}, joinValidators())
@@ -373,13 +391,13 @@ func TestJoinDoesNotNameAModuleAnErrorQuotes(t *testing.T) {
         leaf probe { type string { pattern 'zenith/zenith-monitor-conf.yang:1 [a-z'; } }
     }
 }`
-	joined, err := Join(joinCompiled(t), []ExternalModule{
+	joined, err := joinFixture(joinCompiled(t), []ExternalModule{
 		zenithModule("zenith-monitor-conf", "urn:zenith:monitor", zenithMonitorModule),
 		acmeModule("acme-quote-conf", "urn:acme:quote", acmeQuote),
 	}, joinValidators())
 	requireNamedRefusal(t, joined, err, "acme", "acme-quote-conf", "zenith")
-	if !errors.Is(err, ErrUncompilablePattern) {
-		t.Errorf("the refusal does not wrap ErrUncompilablePattern: %v", err)
+	if !errors.Is(err, fixtureCompilerErrors.UncompilablePattern) {
+		t.Errorf("the refusal does not wrap fixtureCompilerErrors.UncompilablePattern: %v", err)
 	}
 }
 
@@ -402,7 +420,7 @@ func TestJoinRefusesModulesValidOnlyAlone(t *testing.T) {
     deviation "/base:system/base:host" { deviate not-supported; }
 }`
 	}
-	joined, err := Join(joinCompiled(t), []ExternalModule{
+	joined, err := joinFixture(joinCompiled(t), []ExternalModule{
 		acmeModule("acme-trim", "urn:acme-trim", trim("acme-trim", "acmetrim")),
 		zenithModule("zenith-trim", "urn:zenith-trim", trim("zenith-trim", "zenithtrim")),
 	}, joinValidators())
@@ -452,8 +470,8 @@ const joinCommandModule = `module ze-join-probe-cmd {
 // PREVENTS: a joined set whose command arguments accept any string, or whose
 // lowering panics.
 func TestJoinedSetKeepsThePatternsOfCompiledInModules(t *testing.T) {
-	loader := NewLoader()
-	if err := loader.LoadEmbedded(); err != nil {
+	loader := newFixtureCompiler()
+	if err := loader.AddCoreSources(); err != nil {
 		t.Fatalf("LoadEmbedded: %v", err)
 	}
 	if err := loader.AddModuleFromText("ze-join-probe-cmd.yang", joinCommandModule); err != nil {
@@ -463,7 +481,7 @@ func TestJoinedSetKeepsThePatternsOfCompiledInModules(t *testing.T) {
 	if err != nil {
 		t.Fatalf("resolve the compiled-in fixture: %v", err)
 	}
-	joined, err := Join(compiled, []ExternalModule{
+	joined, err := joinFixture(compiled, []ExternalModule{
 		acmeModule("acme-monitor-conf", "urn:acme:monitor", joinOwnRootModule),
 	}, joinValidators())
 	if err != nil {

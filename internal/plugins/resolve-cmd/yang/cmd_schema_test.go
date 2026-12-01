@@ -18,7 +18,7 @@ func TestResolveCmdSchemaOwnsClearDNSCache(t *testing.T) {
 		`ze:command "ze-resolve:clear-dns-cache-stats"`,
 		"container clear",
 	} {
-		if !strings.Contains(ZeResolveCmdYANG, want) {
+		if !strings.Contains(ZeResolveCmd.SourceText(), want) {
 			t.Errorf("ze-resolve-cmd.yang must declare %q so removing the resolve component removes the clear dns cache surface", want)
 		}
 	}
@@ -38,7 +38,7 @@ func TestResolveCmdSchemaOwnsShowDNS(t *testing.T) {
 		`ze:command "ze-resolve:show-dns-cache-record"`,
 		"container show",
 	} {
-		if !strings.Contains(ZeResolveCmdYANG, want) {
+		if !strings.Contains(ZeResolveCmd.SourceText(), want) {
 			t.Errorf("ze-resolve-cmd.yang must declare %q so removing the resolve component removes the show dns surface", want)
 		}
 	}
@@ -60,7 +60,7 @@ func TestResolveCmdSchemaOwnsClearClientCaches(t *testing.T) {
 		`ze:command "ze-resolve:clear-cymru-cache-all"`,
 		`ze:command "ze-resolve:clear-cymru-cache-address"`,
 	} {
-		if !strings.Contains(ZeResolveCmdYANG, want) {
+		if !strings.Contains(ZeResolveCmd.SourceText(), want) {
 			t.Errorf("ze-resolve-cmd.yang must declare %q", want)
 		}
 	}
@@ -69,7 +69,7 @@ func TestResolveCmdSchemaOwnsClearClientCaches(t *testing.T) {
 		`"ze-resolve:clear-irr-cache"`,
 		`"ze-resolve:clear-cymru-cache"`,
 	} {
-		if strings.Contains(ZeResolveCmdYANG, banned) {
+		if strings.Contains(ZeResolveCmd.SourceText(), banned) {
 			t.Errorf("ze-resolve-cmd.yang declares %s on the bare cache node: the bare prefix must not clear, give all explicitly", banned)
 		}
 	}

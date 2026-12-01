@@ -35,7 +35,7 @@ type CheckReport struct {
 func (r CheckReport) Text() string {
 	var tb textbuf.Buffer
 
-	if r.Dirs == 0 {
+	if r.Dirs == 0 && len(r.Stale) == 0 {
 		return "./le yang glue check: no yang/ directories with .yang files found\n"
 	}
 

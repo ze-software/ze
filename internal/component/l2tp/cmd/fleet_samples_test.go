@@ -78,10 +78,7 @@ func TestFleetSourceL2TPActiveCounts(t *testing.T) {
 // PREVENTS: hidden fleet source commands leaking into operator completion or
 // drifting from their registered wire method.
 func TestFleetSourceL2TPSchemaAndRegistration(t *testing.T) {
-	loader := configyang.NewLoader()
-	require.NoError(t, loader.LoadEmbedded())
-	require.NoError(t, loader.LoadRegistered())
-	schema, err := loader.Resolve()
+	schema, err := configyang.DefaultLoader()
 	require.NoError(t, err)
 
 	tree := configyang.BuildCommandTree(schema)

@@ -11,7 +11,7 @@ func TestMPLSCmdSchemaOwnsShowCommands(t *testing.T) {
 		`augment "/clishowcmd:show"`,
 		"container mpls",
 	} {
-		if !strings.Contains(ZeMPLSCmdYANG, want) {
+		if !strings.Contains(ZeMPLSCmd.SourceText(), want) {
 			t.Errorf("ze-mpls-cmd.yang must declare %q so removing MPLS removes its show surface", want)
 		}
 	}

@@ -11,8 +11,8 @@ import (
 // checks useful false and true values, flag absence, and a malformed refusal.
 // MUTATION: drop gyang.Ybool while extracting typed command definitions.
 func TestBooleanCommandLeafKeepsFalseAsAValue(t *testing.T) {
-	loader := NewLoader()
-	if err := loader.LoadEmbedded(); err != nil {
+	loader := newFixtureCompiler()
+	if err := loader.AddCoreSources(); err != nil {
 		t.Fatal(err)
 	}
 	if err := loader.AddModuleFromText("ze-boolean-command-fixture-cmd", `module ze-boolean-command-fixture-cmd {

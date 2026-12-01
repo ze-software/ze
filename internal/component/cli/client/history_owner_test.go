@@ -15,9 +15,9 @@ import (
 
 	unicli "github.com/ze-software/ze/internal/component/cli"
 	"github.com/ze-software/ze/internal/component/config/storage"
-	"github.com/ze-software/ze/internal/component/config/yang"
 	"github.com/ze-software/ze/internal/core/env"
 	"github.com/ze-software/ze/internal/core/statestore"
+	"github.com/ze-software/ze/internal/test/yangtest"
 )
 
 type attachedHistoryStore struct {
@@ -131,7 +131,7 @@ func TestAttachedModelOwnerClosesHistory(t *testing.T) {
 // TestAttachedModelConstructorRefusalOwnsNoHistory uses the real schema refusal
 // before model/history acquisition; the terminal runner MUST never be called.
 func TestAttachedModelConstructorRefusalOwnsNoHistory(t *testing.T) {
-	restore := yang.RegisterModuleForTest("ze-probe.yang", probeHeplModule)
+	restore := yangtest.UseModule(t, "ze-probe.yang", probeHeplModule)
 	defer func() { restore(); resetYANGStateForTest() }()
 	resetYANGStateForTest()
 	called := false

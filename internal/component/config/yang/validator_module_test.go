@@ -28,11 +28,8 @@ const sectionProbeModule = `module ze-test-section-conf {
 func probeValidator(t *testing.T) *Validator {
 	t.Helper()
 
-	loader := NewLoader()
-	if err := loader.LoadEmbedded(); err != nil {
-		t.Fatalf("load embedded modules: %v", err)
-	}
-	if err := loader.LoadRegistered(); err != nil {
+	loader := newFixtureCompiler()
+	if err := loader.AddRegisteredSources(); err != nil {
 		t.Fatalf("load registered modules: %v", err)
 	}
 	if err := loader.AddModuleFromText("ze-test-section-conf", sectionProbeModule); err != nil {

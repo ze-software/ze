@@ -1,0 +1,95 @@
+# Does the shipped Ze command apply the graceful-restart graft under a peer
+# session and enforce its generated restart-time range? A linker unit test
+# cannot prove the daemon's feature composition reaches config validation.
+# VALIDATES: AC-9 of spec-config-yang-compiled-at-build-time.
+stdin=accepted:terminator=EOF_ACCEPTED
+bus {
+	endpoint bgp-rib {
+		internal bgp-rib
+	}
+}
+bgp {
+	filter {
+		import {
+			final accept
+		}
+		export {
+			final accept
+		}
+	}
+	peer peer1 {
+		connection {
+			remote {
+				ip 10.0.0.1
+			}
+			local {
+				ip 192.0.2.1
+			}
+		}
+		session {
+			asn {
+				local 65001
+				remote 65002
+			}
+			router-id 1.2.3.4
+			capability {
+				graceful-restart {
+					short-lived {
+						restart-time 4095
+					}
+				}
+			}
+		}
+	}
+}
+EOF_ACCEPTED
+
+stdin=refused:terminator=EOF_REFUSED
+bus {
+	endpoint bgp-rib {
+		internal bgp-rib
+	}
+}
+bgp {
+	filter {
+		import {
+			final accept
+		}
+		export {
+			final accept
+		}
+	}
+	peer peer1 {
+		connection {
+			remote {
+				ip 10.0.0.1
+			}
+			local {
+				ip 192.0.2.1
+			}
+		}
+		session {
+			asn {
+				local 65001
+				remote 65002
+			}
+			router-id 1.2.3.4
+			capability {
+				graceful-restart {
+					short-lived {
+						restart-time 4096
+					}
+				}
+			}
+		}
+	}
+}
+EOF_REFUSED
+
+cmd=foreground:seq=1:exec=ze config validate -:stdin=accepted:exit=0
+expect=stdout:contains=configuration valid
+
+cmd=foreground:seq=2:exec=ze config validate -:stdin=refused:exit=1
+expect=stdout:contains=configuration invalid
+expect=stdout:contains=bgp peer peer1 session capability graceful-restart short-lived restart-time: "4096" is outside the accepted range
+expect=stdout:contains=restart-time accepts a value in 0..4095

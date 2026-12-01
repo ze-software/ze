@@ -76,7 +76,7 @@ func init() {
 		// and never resolves fib-dummy as a route producer's data-plane writer.
 		ProgramsFIB:             true,
 		NoDataPlaneChoice:       true,
-		YANG:                    fibdummyyang.ZeFibDummyConfYANG,
+		YANG:                    fibdummyyang.ZeFibDummyConf,
 		InProcessConfigVerifier: verifyFIBDummyConfig,
 		Sends:                   fibDummySends(),
 		Receives:                fibDummyReceives(),

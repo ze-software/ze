@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/ze-software/ze/internal/component/config/yang"
+	"github.com/ze-software/ze/internal/component/config/yang/compiler"
 )
 
 // enumSummaryProbeModule declares one enumeration leaf whose values differ in
@@ -50,9 +51,8 @@ const enumSummaryProbeModule = `module ze-test-enum-summary-conf {
 func enumSummaryCompleter(t *testing.T) *Completer {
 	t.Helper()
 
-	loader := yang.NewLoader()
-	require.NoError(t, loader.LoadEmbedded())
-	require.NoError(t, loader.LoadRegistered())
+	loader := compiler.NewLoader()
+	require.NoError(t, loader.AddModuleSources(yang.RegisteredCompiledModules()...))
 	require.NoError(t, loader.AddModuleFromText("ze-test-enum-summary-conf", enumSummaryProbeModule))
 	resolved, resolveErr := loader.Resolve()
 	require.NoError(t, resolveErr)

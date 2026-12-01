@@ -168,7 +168,7 @@ func init() {
 		Name:        Name,
 		Description: "DDoS FlowSpec/RTBH responder: upstream mitigation with leak-probe clear",
 		Features:    "yang",
-		YANG:        flowspecyang.ZeDdosFlowspecConfYANG,
+		YANG:        flowspecyang.ZeDdosFlowspecConf,
 		ConfigRoots: []string{configRoot},
 		// `response-level enforce` announces FlowSpec rules through the BGP
 		// engine (sdkDispatcher), so a build without the BGP subsystem refuses
@@ -191,7 +191,7 @@ func init() {
 	}
 	reg.CLIHandler = func(args []string) int {
 		cfg := cli.BaseConfig(&reg)
-		cfg.GetYANG = func() string { return reg.YANG }
+		cfg.GetYANG = reg.YANG.SourceText
 		cfg.ConfigLogger = func(level string) {
 			setLogger(slogutil.PluginLogger(reg.Name, level))
 		}

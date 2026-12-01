@@ -9,6 +9,16 @@ import (
 	"github.com/ze-software/ze/internal/component/config/yang/model"
 )
 
+// FormatNamespace renders a YANG URN in dotted display form. Other
+// namespaces are returned as declared.
+func FormatNamespace(namespace string) string {
+	urn, found := strings.CutPrefix(namespace, "urn:")
+	if found {
+		return strings.ReplaceAll(urn, ":", ".")
+	}
+	return namespace
+}
+
 // ValueFormat is what a pattern refusal tells the operator about the form a
 // value takes, in words, never as the regular expression.
 //

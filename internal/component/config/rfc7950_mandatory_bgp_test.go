@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/ze-software/ze/internal/component/config/yang"
+	"github.com/ze-software/ze/internal/component/config/yang/compiler"
 )
 
 // TestRFC7950MandatoryRefusesBGPConfig proves RFC7950-7.6.5-1 at LoadConfig,
@@ -250,7 +251,7 @@ const peerMandatoryModule = `module t-bgp-conf {
 // by fill, against peerMandatoryModule, and returns the path of every failure.
 func peerMandatoryFailurePaths(t *testing.T, fill func(bgp *Tree)) []string {
 	t.Helper()
-	loader := yang.NewLoader()
+	loader := compiler.NewLoader()
 	require.NoError(t, loader.AddModuleFromText("t-bgp-conf.yang", peerMandatoryModule))
 	schema, err := loader.Resolve()
 	require.NoError(t, err)

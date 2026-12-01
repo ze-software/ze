@@ -18,7 +18,7 @@ func init() {
 		Features:        "capa yang",
 		ConfigRoots:     []string{configRootBGP},
 		Dependencies:    []string{configRootBGP},
-		YANG:            hostnameyang.ZeHostnameYANG,
+		YANG:            hostnameyang.ZeHostname,
 		CapabilityCodes: []uint8{73},
 		RunEngine:       runHostnamePlugin,
 		InProcessDecoder: func(input, output *bytes.Buffer) int {

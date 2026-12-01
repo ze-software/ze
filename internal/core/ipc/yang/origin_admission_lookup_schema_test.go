@@ -14,7 +14,7 @@ import (
 // Groupings and nested fields must describe every public value exactly, rather
 // than accepting a callback name whose raw accepted source facts are missing.
 func TestOriginAdmissionLookupSchemaMatchesPublicValues(t *testing.T) {
-	statements, err := goyang.Parse(ZePluginCallbackYANG, "ze-plugin-callback.yang")
+	statements, err := goyang.Parse(ZePluginCallback.SourceText(), "ze-plugin-callback.yang")
 	require.NoError(t, err)
 	module := identitySchemaChild(t, statements, "module", "ze-plugin-callback")
 	identity := identitySchemaChild(t, module.SubStatements(), "grouping", "origin-admission-identity")
@@ -23,7 +23,7 @@ func TestOriginAdmissionLookupSchemaMatchesPublicValues(t *testing.T) {
 	require.ElementsMatch(t, append(fields, "state", "snapshot"), originSchemaJSONFields(reflect.TypeFor[rpc.OriginAdmissionLookupOutput]()))
 	snapshot := identitySchemaChild(t, module.SubStatements(), "grouping", "origin-admission-snapshot")
 	require.ElementsMatch(t, originSchemaFields(t, snapshot), originSchemaJSONFields(reflect.TypeFor[rpc.OriginAdmissionSnapshot]()))
-	engine, err := goyang.Parse(ZePluginEngineYANG, "ze-plugin-engine.yang")
+	engine, err := goyang.Parse(ZePluginEngine.SourceText(), "ze-plugin-engine.yang")
 	require.NoError(t, err)
 	engineModule := identitySchemaChild(t, engine, "module", "ze-plugin-engine")
 	declaration := identitySchemaChild(t, engineModule.SubStatements(), "rpc", "declare-registration")

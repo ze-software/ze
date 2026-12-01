@@ -1,4 +1,4 @@
-// Design: docs/architecture/config/yang-config-design.md — module registration ownership
+// Design: docs/architecture/config/yang-config-design.md -- module registration ownership.
 
 package yang_test
 
@@ -7,185 +7,82 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/stretchr/testify/require"
+
 	"github.com/ze-software/ze/internal/component/config/yang"
+	"github.com/ze-software/ze/internal/component/config/yang/model"
 )
 
-const readonlyModuleName = "ze-probe-readonly"
-
-const readonlyModuleText = `module ze-probe-readonly {
-    namespace "urn:ze:probe-readonly";
-    prefix readonly;
-    leaf trusted { type string; }
-}`
-
 // TestModuleRegistrarHasNoWritableField protects registration provenance at the
-// Go API boundary. Method: reflection distinguishes an exported field from a
-// private field or read-only method without depending on either representation.
+// Go API boundary. A module description carries no writable registrar field.
 func TestModuleRegistrarHasNoWritableField(t *testing.T) {
-	field, found := reflect.TypeFor[yang.Module]().FieldByName("Registrar")
-	if !found {
-		return
-	}
-	if field.IsExported() {
+	field, found := reflect.TypeFor[model.Module]().FieldByName("Registrar")
+	if found && field.IsExported() {
 		t.Fatal("Module.Registrar is a writable exported field; a caller can forge registration provenance")
 	}
 }
 
-// TestModulesSnapshotPreservesRegistry proves a returned record cannot change
-// the registered module set. Method: edit its name, text, or complete record,
-// then compare the registry, registrar, cached schema and a fresh loader.
+// TestModulesSnapshotPreservesRegistry mutates each exposed metadata layer of
+// an inventory snapshot. Fresh inventory and linked readers must still see the
+// source and provenance that the generator registered.
 func TestModulesSnapshotPreservesRegistry(t *testing.T) {
+	const name = "ze-system-conf"
+	want := yang.RegisteredCompiledModules()
+	i := slices.IndexFunc(want, func(module *model.Module) bool { return module.Name == name })
+	require.GreaterOrEqual(t, i, 0, "generated system module")
+	sourceIndex := slices.IndexFunc(want[i].Sources, func(source model.Source) bool { return source.Name == name })
+	require.GreaterOrEqual(t, sourceIndex, 0, "generated system source")
+	wantSource := want[i].Sources[sourceIndex]
+	shared, err := yang.DefaultLoader()
+	require.NoError(t, err)
+
 	for _, change := range []struct {
 		name   string
-		mutate func(*yang.Module)
+		mutate func([]*model.Module)
 	}{
-		{
-			name: "name",
-			mutate: func(module *yang.Module) {
-				module.Name = "ze-forged-readonly.yang"
-			},
-		},
-		{
-			name: "content",
-			mutate: func(module *yang.Module) {
-				module.Content = `module ze-probe-readonly {
-    namespace "urn:ze:probe-readonly";
-    prefix readonly;
-    leaf forged { type string; }
-}`
-			},
-		},
-		{
-			name: "whole-record",
-			mutate: func(module *yang.Module) {
-				*module = yang.Module{Name: readonlyModuleName + ".yang", Content: readonlyModuleText}
-			},
-		},
+		{"name", func(snapshot []*model.Module) { snapshot[i].Name = "ze-forged-readonly" }},
+		{"source", func(snapshot []*model.Module) { snapshot[i].Sources[sourceIndex].Text = "forged YANG" }},
+		{"whole-record", func(snapshot []*model.Module) { *snapshot[i] = model.Module{Name: name} }},
+		{"inventory-slot", func(snapshot []*model.Module) { snapshot[i] = nil }},
 	} {
 		t.Run(change.name, func(t *testing.T) {
-			t.Cleanup(yang.RegisterModuleForTest(readonlyModuleName+".yang", readonlyModuleText))
-			want := slices.Clone(yang.Modules())
-			shared, err := yang.DefaultLoader()
-			if err != nil {
-				t.Fatalf("DefaultLoader before snapshot mutation: %v", err)
-			}
-			snapshot := yang.Modules()
-			index := slices.IndexFunc(snapshot, func(module yang.Module) bool {
-				return module.Name == readonlyModuleName+".yang"
-			})
-			if index < 0 {
-				t.Fatal("registered probe is absent from Modules")
-			}
-			change.mutate(&snapshot[index])
-			if !slices.Equal(yang.Modules(), want) {
-				t.Error("editing the Modules snapshot changed the registered module set")
-			}
-			assertReadonlyModuleRegistrar(t, readonlyModuleName,
-				"github.com/ze-software/ze/internal/component/config/yang_test")
-			if _, found := yang.ModuleRegistrar("ze-forged-readonly"); found {
-				t.Error("snapshot mutation introduced a registrar for an unregistered module")
-			}
-			again, err := yang.DefaultLoader()
-			if err != nil {
-				t.Fatalf("DefaultLoader after snapshot mutation: %v", err)
-			}
-			if again != shared {
-				t.Error("editing a snapshot changed the cached module-set generation")
-			}
-			loader := yang.NewLoader()
-			if err := loader.LoadEmbedded(); err != nil {
-				t.Fatalf("LoadEmbedded after snapshot mutation: %v", err)
-			}
-			if err := loader.LoadRegistered(); err != nil {
-				t.Fatalf("LoadRegistered after snapshot mutation: %v", err)
-			}
-			resolved, err := loader.Resolve()
-			if err != nil {
-				t.Fatalf("Resolve after snapshot mutation: %v", err)
-			}
-			entry := resolved.ModuleRoot(readonlyModuleName)
-			if !entry.Valid() {
-				t.Fatal("fresh loader lost the registered probe")
-			}
-			if !entry.Child("trusted").Valid() {
-				t.Error("snapshot mutation removed the registered trusted leaf from a fresh loader")
-			}
-			if entry.Child("forged").Valid() {
-				t.Error("snapshot mutation added an unregistered forged leaf to a fresh loader")
-			}
+			snapshot := yang.RegisteredCompiledModules()
+			change.mutate(snapshot)
+			again := yang.RegisteredCompiledModules()
+			require.Len(t, again, len(want))
+			require.NotNil(t, again[i])
+			require.Equal(t, name, again[i].Name)
+			require.Greater(t, len(again[i].Sources), sourceIndex)
+			require.Equal(t, wantSource, again[i].Sources[sourceIndex])
+			assertReadonlyModuleRegistrar(t, name, "github.com/ze-software/ze/internal/component/config/system/yang")
+			_, forged := yang.ModuleRegistrar("ze-forged-readonly")
+			require.False(t, forged)
+
+			same, err := yang.DefaultLoader()
+			require.NoError(t, err)
+			require.Same(t, shared, same)
+			source, found := same.ModuleSource(name)
+			require.True(t, found)
+			require.Equal(t, wantSource, source)
+			fresh, err := yang.LinkRegisteredModules()
+			require.NoError(t, err)
+			source, found = fresh.ModuleSource(name)
+			require.True(t, found)
+			require.Equal(t, wantSource, source)
+			system := fresh.ModuleRoot(name).Child("system")
+			require.True(t, system.Child("host").Valid(), "fresh linker lost the generated system host")
+			require.False(t, system.Child("forged").Valid(), "fresh linker took a replacement module from a returned snapshot")
 		})
 	}
 }
 
-// TestModuleRegistrationRetainsProvenance proves both registration routes stamp
-// the real caller and advance the schema generation. Method: register two valid
-// modules inside one restore boundary, then restore and check the original set.
+// TestModuleRegistrationRetainsProvenance verifies generated core and
+// component modules record the package whose init registered each one.
 func TestModuleRegistrationRetainsProvenance(t *testing.T) {
-	assertReadonlyModuleRegistrar(t, "ze-system-conf",
-		"github.com/ze-software/ze/internal/component/config/system/yang")
-	if _, found := yang.ModuleRegistrar(readonlyModuleName); found {
-		t.Fatal("the test probe was registered before this test")
-	}
-	before := slices.Clone(yang.Modules())
-	initial, err := yang.DefaultLoader()
-	if err != nil {
-		t.Fatalf("DefaultLoader before registration: %v", err)
-	}
-	restore := yang.RegisterModuleForTest(readonlyModuleName+".yang", readonlyModuleText)
-	t.Cleanup(restore)
-	assertReadonlyModuleRegistrar(t, readonlyModuleName,
-		"github.com/ze-software/ze/internal/component/config/yang_test")
-	probed, err := yang.DefaultLoader()
-	if err != nil {
-		t.Fatalf("DefaultLoader after test registration: %v", err)
-	}
-	if probed == initial {
-		t.Error("RegisterModuleForTest did not change the module-set generation")
-	}
-	if _, found := probed.Module(readonlyModuleName); !found {
-		t.Error("test registration did not reach DefaultLoader")
-	}
-	yang.RegisterModule("ze-probe-readonly-direct.yang", `module ze-probe-readonly-direct {
-    namespace "urn:ze:probe-readonly-direct";
-    prefix direct;
-    leaf trusted { type string; }
-}`)
-	assertReadonlyModuleRegistrar(t, "ze-probe-readonly-direct",
-		"github.com/ze-software/ze/internal/component/config/yang_test")
-	direct, err := yang.DefaultLoader()
-	if err != nil {
-		t.Fatalf("DefaultLoader after direct registration: %v", err)
-	}
-	if direct == probed {
-		t.Error("RegisterModule did not change the module-set generation")
-	}
-	if _, found := direct.Module("ze-probe-readonly-direct"); !found {
-		t.Error("direct registration did not reach DefaultLoader")
-	}
-	restore()
-	if !slices.Equal(yang.Modules(), before) {
-		t.Error("restore did not recover the complete original module registry")
-	}
-	for _, name := range []string{readonlyModuleName, "ze-probe-readonly-direct"} {
-		if _, found := yang.ModuleRegistrar(name); found {
-			t.Errorf("restore left registrar provenance for %s", name)
-		}
-	}
-	restored, err := yang.DefaultLoader()
-	if err != nil {
-		t.Fatalf("DefaultLoader after restore: %v", err)
-	}
-	if restored == direct {
-		t.Error("restore reused the schema of the temporary module set")
-	}
-	for _, name := range []string{readonlyModuleName, "ze-probe-readonly-direct"} {
-		if _, found := restored.Module(name); found {
-			t.Errorf("restore left %s in DefaultLoader", name)
-		}
-		if _, found := initial.Module(name); found {
-			t.Errorf("registration mutated the initial schema to include %s", name)
-		}
-	}
+	assertReadonlyModuleRegistrar(t, "ze-system-conf", "github.com/ze-software/ze/internal/component/config/system/yang")
+	assertReadonlyModuleRegistrar(t, "ze-extensions", "github.com/ze-software/ze/internal/component/config/yang/coreyang")
+	_, forged := yang.ModuleRegistrar("ze-forged-readonly")
+	require.False(t, forged)
 }
 
 func assertReadonlyModuleRegistrar(t *testing.T, module, want string) {

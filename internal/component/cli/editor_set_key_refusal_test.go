@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	configyang "github.com/ze-software/ze/internal/component/config/yang"
+	"github.com/ze-software/ze/internal/test/yangtest"
 )
 
 // TestEditorSetValueFramesAncestorKeyRefusal exercises the direct editor call
@@ -60,7 +61,7 @@ func TestEditorKeyRefusalMasksTheFollowingSecret(t *testing.T) {
     }
   }
 }`
-	t.Cleanup(configyang.RegisterModuleForTest("ze-key-refusal-secret-conf.yang", module))
+	t.Cleanup(yangtest.UseModule(t, "ze-key-refusal-secret-conf.yang", module))
 	m, _, _ := newCommitGrammarModel(t, "")
 	err := m.editor.SetValue([]string{"key-secret", "lane", "bogus"}, "secret", "private-value")
 	require.Error(t, err)

@@ -12,7 +12,7 @@ func TestMonitorSchemaHasNoMigratedOwnerCommands(t *testing.T) {
 		`"ze-meta:event-monitor"`:           "event monitor -> internal/plugins/meta/yang",
 	}
 	for token, owner := range banned {
-		if strings.Contains(ZeCliMonitorCmdYANG, token) {
+		if strings.Contains(ZeCliMonitorCmd.SourceText(), token) {
 			t.Errorf("central monitor schema declares owner command %q; move it to %s (see ai/rules/plugins.md)", token, owner)
 		}
 	}

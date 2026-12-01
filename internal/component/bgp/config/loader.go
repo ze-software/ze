@@ -112,14 +112,8 @@ func loadReactorFile(store storage.Storage, path string, cliPlugins []string) (*
 		return nil, fmt.Errorf("read config: %w", err)
 	}
 
-	// The validator covers the modules of the compiled-in plugins named on the
-	// command line, the set LoadConfig below parses against: a module its yang
-	// package's init() registered adds nothing, and one no init() registered
-	// is joined only when its plugin is selected. A validator that cannot be
-	// built is an error, never a reactor left with no runtime attribute
-	// validation; the refusal is the join's own, naming the plugin and module.
-	pluginYANG := plugin.CollectPluginYANG(cliPlugins)
-	validator, err := config.YANGValidatorWithPlugins(pluginYANG)
+	// The runtime validator and the configuration parser read one linked set.
+	validator, err := config.YANGValidator()
 	if err != nil {
 		return nil, err
 	}

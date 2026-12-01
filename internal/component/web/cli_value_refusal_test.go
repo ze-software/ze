@@ -18,8 +18,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/ze-software/ze/internal/component/config"
-	configyang "github.com/ze-software/ze/internal/component/config/yang"
 	_ "github.com/ze-software/ze/internal/plugins/ospf/yang"
+	"github.com/ze-software/ze/internal/test/yangtest"
 )
 
 // The refused route-refresh line every case below types, and its pieces.
@@ -362,7 +362,7 @@ func TestWebTerminalEntryVerbFixKeepsThePosition(t *testing.T) {
     }
   }
 }`
-	t.Cleanup(configyang.RegisterModuleForTest("ze-web-insert-position-conf.yang", module))
+	t.Cleanup(yangtest.UseModule(t, "ze-web-insert-position-conf.yang", module))
 	mgr, terminal := newYANGTerminal(t)
 	require.False(t, strings.HasPrefix(webTerminalLine(t, terminal, "", "set ospf redistribute source connected").Output, "error"))
 	before := config.Serialize(mgr.snapshotTree("testuser"), mgr.schema)

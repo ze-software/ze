@@ -3,7 +3,7 @@
 Ze uses YANG (RFC 7950) as the schema language for configuration, CLI commands, and API operations.
 YANG schemas drive config parsing, validation, CLI autocomplete, and command dispatch.
 
-<!-- source: internal/component/config/yang/loader.go -- Loader, LoadEmbedded, LoadRegistered -->
+<!-- source: internal/component/config/yang/compiler/loader.go -- Loader, Loader.AddModuleFromText -->
 
 > **See also:** [Hub Architecture](../hub-architecture.md) for how the config reader integrates
 > with the multi-process plugin architecture.
@@ -17,7 +17,8 @@ YANG schemas drive config parsing, validation, CLI autocomplete, and command dis
 Standard YANG tools see valid schemas. Ze additionally executes custom extensions
 (`ze:validate`, `ze:command`, `ze:syntax`, etc.) that bridge static schema to runtime Go code.
 
-Ze uses [goyang](https://github.com/openconfig/goyang) (pure Go) for schema parsing and validation.
+The schema compiler uses [goyang](https://github.com/openconfig/goyang) for
+YANG source parsing and resolution. Runtime validation reads Ze’s linked schema.
 
 A `uses` statement can hold several `augment` statements. Each is applied to
 that use's copy of the grouping, before the copy joins its parent. The loader
@@ -76,8 +77,8 @@ for knowing where to look and what each module controls.
 | **Config schemas** | Configuration tree structure (drives CLI autocomplete) | `container`, `list`, `leaf`, `augment` | `ze-bgp-conf.yang` |
 | **API schemas** | RPC/command definitions for CLI and IPC | `rpc`, `notification`, `ze:command` | `ze-bgp-api.yang`, `ze-*-cmd.yang` |
 
-<!-- source: internal/component/config/yang/modules/ze-types.yang -- typedef, grouping definitions -->
-<!-- source: internal/component/config/yang/modules/ze-extensions.yang -- extension declarations -->
+<!-- source: internal/component/config/yang/coreyang/ze-types.yang -- typedef, grouping definitions -->
+<!-- source: internal/component/config/yang/coreyang/ze-extensions.yang -- extension declarations -->
 <!-- source: internal/component/bgp/yang/ze-bgp-conf.yang -- config tree structure -->
 <!-- source: internal/component/bgp/yang/ze-bgp-api.yang -- RPC definitions -->
 
@@ -101,7 +102,7 @@ that uses it refuses in the same words. `zt:vlan-id` is a `uint16` with range
 interface unit `vlan-id` leaf and the `vid` arguments of the interface commands
 and RPCs use it ("Constraint error messages", in section 4).
 
-<!-- source: internal/component/config/yang/modules/ze-types.yang -- typedef vlan-id -->
+<!-- source: internal/component/config/yang/coreyang/ze-types.yang -- typedef vlan-id -->
 <!-- source: internal/component/config/yang/constraint_message.go -- LeafConstraintMessages -->
 ### Extensions: `ze-extensions.yang`
 
@@ -162,7 +163,7 @@ includes, does not declare with an `extension` statement. The allowed set is
 those declarations, so a module that declares its own extension, as
 `ze-traffic-control-conf` does, needs no change here. Each refusal wraps
 `ErrUndeclaredExtension` and names the module, the file location and the
-statement. `DefaultLoader` returns this one with every other failure, so the
+statement. The compiler returns this error with the other source failures, so the
 daemon, the CLI and the `./le` tools all refuse the same schema. These callers return the error with
 its cause and never work from a missing schema: an SSH session and the config
 editor refuse to build their completion tree, `ze help ai` and the MCP
@@ -264,10 +265,10 @@ and `max` read the typedef's bounds there too; a `length` over a typedef that
 goyang left unresolved and that names `min` or `max` is refused as unresolved
 rather than checked against a guessed span.
 
-<!-- source: internal/component/config/yang/loader.go -- Resolve, process, checkExtensions, DefaultLoader -->
+<!-- source: internal/component/config/yang/compiler/loader.go -- Loader.process, Loader.checkExtensions -->
 <!-- source: internal/component/config/yang/enum_assignment.go -- parseEnumAssignment, assignEnumValues -->
 <!-- source: internal/component/config/yang/loader_structure.go -- checkPreProcess, checkStructure, moduleIncludeErrors, restrictedLengthSpan, resolveProduction, extensionSubstatementError -->
-<!-- source: internal/component/config/yang/loader_reference.go -- checkReferences, checkLeafrefSchema, representsConfig -->
+<!-- source: internal/component/config/yang/loader_reference.go -- Resolved.CheckReferences, representsConfig -->
 <!-- source: internal/component/config/yang/reference_path.go -- leafrefTarget, checkPathKeys, checkPathPrefix, topLevelParents, pathStatement, prefixFix, dataParent, operationContext, outsideOperation, rootStepsFix -->
 <!-- source: internal/component/config/yang/loader_abnf.go -- parseYANGGrammar, rfc7950Grammar -->
 <!-- source: internal/component/config/yang/loader_grammar.go -- argumentCheckers, checkURI, checkPathArg -->
@@ -284,7 +285,7 @@ rather than checked against a guessed span.
 <!-- source: internal/component/config/infra/authz.go -- validateMatchEntries -->
 <!-- source: internal/component/iface/validate.go -- loadReservedIfaceNames -->
 
-<!-- source: internal/component/config/yang/modules/ze-extensions.yang -- all extension definitions -->
+<!-- source: internal/component/config/yang/coreyang/ze-extensions.yang -- all extension definitions -->
 
 ### Config Schemas: `ze-bgp-conf.yang` and siblings
 
@@ -340,226 +341,71 @@ refuses it.
 
 ## 3. Module Loading
 
-YANG modules are loaded in two phases at startup.
+`go generate ./internal/component/config/yang` compiles the built-in modules.
+The generator resolves imports and includes, runs the source checks, emits
+typed declarations, links the full set, and checks the same lowering used by
+the daemon. It prepares every output before writing and publishes
+`compiled-sources.json` last. The manifest stores SHA-256 hashes of the source
+files, including submodules, and of the generated Go.
 
-<!-- source: internal/component/config/yang/loader.go -- LoadEmbedded, LoadRegistered, DefaultLoader, ErrLoaderResolved -->
-<!-- source: internal/component/config/yang/loader_boundary.go -- Loader.Resolve, Loader.Compile -->
-<!-- source: internal/component/config/yang/link.go -- Resolved, Link, Resolved.Pattern -->
+The generated Go and manifest are an ignored local cache. The first
+supported build generates them from the checkout. Later builds verify the
+hashes and reuse the files while they match. A build regenerates after a
+source change. Invalid YANG stops the daemon build before it invokes Go and
+leaves the previous files and hashes intact. CI also compares the local cache
+with the generator's output.
+<!-- source: internal/le/yang/glue/cache.go -- EnsureCompiled -->
+<!-- source: internal/le/yang/glue/compiled.go -- WriteCompiled, CheckCompiled -->
+<!-- source: internal/le/yang/glue/compiled_manifest.go -- CheckDaemonYANGInputs -->
+
+A built-in module's Go package registers its immutable `model.Module` at
+initialization. Generated blank imports link the packages holding its YANG
+dependencies. The foundation modules `ze-extensions` and `ze-types` come
+from `coreyang`. On first use, `DefaultLoader` links the selected built-in
+set, adds the bus participant grafts for those modules, and shares the
+immutable `Resolved`. `--plugin` selects a built-in plugin to start. Its
+registered schema is already in the linked set.
+
+`Resolved.ModuleRoot` returns a cursor over the linked declarations.
+Readers use those declarations for definition order, types, completion,
+command metadata and validation. Config and validator caches key on the
+same `Resolved`. The original module text is available for `ze schema show`
+and for compiling an external module whose import closure needs it.
+<!-- source: internal/component/config/yang/register.go -- RegisterCompiledModule, RegisteredCompiledModules, ModuleRegistrar -->
+<!-- source: internal/component/config/yang/default.go -- DefaultLoader, LinkRegisteredModules -->
 <!-- source: internal/component/config/yang/cursor.go -- Resolved.ModuleRoot, Cursor.DefinitionChildren -->
-<!-- source: internal/component/config/yang/command.go -- BuildCommandTree -->
-<!-- source: internal/le/doc/yangcontract/usage.go -- usageBaseline -->
+<!-- source: internal/component/config/yang_schema.go -- YANGSchema, YANGValidator, resolvedCache -->
 
-### Phase 1: Embedded (bootstrap)
-
-`LoadEmbedded()` loads the two foundation modules compiled into the binary:
-
-| Module | Content |
-|--------|---------|
-| `ze-extensions.yang` | Extension definitions (every other module imports this) |
-| `ze-types.yang` | Shared typedefs and groupings |
-
-### Phase 2: Registered (plugin-contributed)
-
-`LoadRegistered()` loads all modules registered via `init()` functions using
-`yang.RegisterModule(name, content)`. Each component embeds its own `.yang` files
-and registers them at import time.
-
-<!-- source: internal/component/config/yang/register.go -- RegisterModule -->
-
-Registration stamps the caller's package into a private field. `Module.Registrar()`
-reads that provenance, and `ModuleRegistrar(name)` looks it up in the registry.
-`Modules()` returns a caller-owned snapshot. A caller can edit or sort that
-snapshot without changing registered names, text, provenance or the schema generation.
-
-<!-- source: internal/component/config/yang/register.go -- Module, Registrar, ModuleRegistrar, Modules -->
-
-`LoadRegistered()` attempts every registered module and joins every parse
-error, each naming its module, so one broken module does not hide the modules
-registered after it.
-
-After both phases, `Resolve()` resolves imports and checks the source through
-the compiler, emits the declarations, then links their grafts and checks the
-qualified references. Readers receive the linked schema:
-
-| Type | Holds | Operations |
-|------|-------|------------|
-| `Loader` | Modules added, not yet checked | `LoadEmbedded`, `LoadRegistered`, `AddModuleFromText`, `AddModuleFromFile`, `Resolve`; `StageProcess` for the staged benchmark |
-| `Resolved` | The immutable linked declarations, qualified paths, compiled patterns and derived identities | `Module`, `ModuleRoot`, `ModuleNames`, `ConfModuleNames`, `APIModuleNames`, `CheckReferences` |
-
-Only a successful `Resolve` (or `DefaultLoader`) produces a `Resolved`, and
-every reader of a checked module set takes one: `BuildCommandTree`, the
-`PathTo*` and `WireMethodTo*` maps, `PublishedRPCs`, `ExtractRPCs`,
-`ExtractNotifications`, `NewValidator` and `CheckAllValidatorsRegistered`. A
-caller that ignored a resolution error has no value to pass, so building a
-command tree from a module set that failed its checks does not compile. The
-command lowering reads each argument's patterns from the `Resolved` rather than
-compiling them again; a pattern it does not find there is a lowering that
-reads a pattern the check never saw, a Ze defect, and panics with a `BUG`.
-
-`Resolve` consumes the loader. Further loads and resolution attempts return
-`ErrLoaderResolved`, including after a failed resolution. The parser's data
-stays private to the compiler. Readers traverse `ModuleRoot` cursors in
-statement order and treat their modules and nodes as immutable. A nil or
-zero-value `Resolved` panics on access.
-
-`BenchmarkSchemaBuildStages` measures each stage and its allocations for the
-module set selected by the build tags. It times loading, goyang processing,
-the source checks, emission, linking, qualified-reference checks and lowering
-into `config.Schema`. `CompilerStages` runs the same source checks as
-`Resolve`, and refuses to recheck a joined compiler input that already marked
-some modules checked. The linked reference check can traverse a joined set.
-<!-- source: internal/component/config/yang/loader_stages.go -- StageLoad, Loader.StageProcess, CompilerStages.RecheckStructure, ErrRecheckJoinedSet, ForgetCompiledPatterns -->
+`BenchmarkSchemaBuildStages` measures a fresh registered link, schema
+lowering, and validator lookup. It also exposes the source compiler's stages
+for comparison with revisions that compiled the built-ins at startup.
 <!-- source: internal/component/plugin/all/schema_build_bench_test.go -- BenchmarkSchemaBuildStages -->
-
-`DefaultLoader()` runs both phases and `Resolve()`, and it is strict: nothing is
-best-effort. A registered module that does not parse, an import that no linked
-package registers, an undeclared extension, an uncompilable pattern and a
-refused structure each come back, joined, and `DefaultLoader` then answers no
-`Resolved`. The `./le doc yang-contract` usage baseline built from the modules at
-git HEAD goes through the same `Resolve`. Its callers return or report that error and never serve a schema that
-silently lacks a module. A binary links every module a linked module imports,
-because the generated `register.go` of each `yang/` package blank-imports the
-packages registering its modules' imports (`command-ownership.md`, "YANG as
-Data, Not Code").
-
-A test binary is one of those callers, and it links only what its own blank
-imports reach, so the resolve error is the one place a module it lacks is
-named. `TestEverySchemaResolvingCallerChecksTheResolveError`
-(`internal/component/config/yang/schema_census_test.go`) holds every caller to
-that, tests included. It derives the functions that answer the schema from the
-two producer packages' source: each package-level function of `config/yang`
-and `config` that answers a `*Resolved` or `*Schema` with an error and reaches
-`resolveDefault`. It then walks the tree and refuses any call that assigns
-their error to `_` or drops it, unless the line carries a reviewed
-`//nolint:errcheck // <reason>`. `TestThisBinaryLinksEveryModuleItsSchemaImports`
-(`internal/component/config/cli/schema_link_test.go`) resolves the schema in
-the binary of the schema-dependent config CLI cases, so a module that binary
-does not register is named there before any case reads a path.
-<!-- source: internal/component/config/yang/schema_census_test.go -- TestEverySchemaResolvingCallerChecksTheResolveError, schemaResolvers -->
-<!-- source: internal/component/config/cli/schema_link_test.go -- TestThisBinaryLinksEveryModuleItsSchemaImports -->
-
-`DefaultLoader()` resolves once per registered module set and hands the same
-`Resolved`, or the same error, to every caller in the process. Every CLI
-model, editor session, restart, completer and value validator asks for that
-schema at construction, and each used to resolve every module again. The
-cache holds one entry, keyed by the registry generation that `RegisterModule`
-and `RegisterModuleForTest` advance and the latter's restore puts back, so a
-test that registers a module for its own duration is answered over that module
-set. Once the process published the modules of its external plugins, the entry
-holds the compiled-in set joined to them ("Publishing the joined set to the
-whole process", below). The shared `Resolved` supports concurrent reads of
-its immutable linked modules. A caller compiling its own text or passing
-module texts to `YANGSchemaWithPlugins` receives its own linked schema. The
-plugin-free
-`config.YANGSchema()` and `config.YANGValidator()` are built over
-`DefaultLoader`'s `Resolved` and cached against that same `Resolved`
-(`resolvedCache`), so the schema, the value validator and the completer always
-answer from one module set, a registered test module included.
-<!-- source: internal/component/config/yang_schema.go -- YANGSchema, YANGValidator, resolvedCache, loadYANGModules -->
 
 ### Joining a module that no `init()` registered
 
-An external plugin declares its YANG module in its Stage 1 declaration, so no
-`init()` registers it. Such a module enters a module set through one function,
-`yang.Join`. It takes the resolved compiled-in set, the declared modules (each
-with the plugin name, the declared module name, the declared namespace and the
-text) and the validator registry, and it answers a new `Resolved` or an
-operator error that names the plugin and the module. `config.JoinExternalModules`
-is its entry: it passes the set `DefaultLoader` shares and the registry
-`RegisterValidators` fills.
+An external plugin sends its YANG source in the Stage 1 declaration. Live
+boot and offline declare mode compile those declarations through the same
+config entry points. The compiler loads the external sources and the
+built-in texts needed by their transitive imports and includes. The
+extension, pattern and structure checks judge the external modules. The
+built-in dependencies already passed those checks during generation.
 
-The daemon's start path calls the join with each plugin's declaration:
-`runYANGConfig` (`cmd/ze/hub/main.go`) calls `joinDeclaredPlugins`
-(`cmd/ze/hub/declared_plugins.go`) between the first pass and the full parse,
-and that calls `config.PublishExternalModules`, which joins the declared
-modules and publishes the result ("Who publishes", below). Config under an
-external plugin's own root therefore loads at `ze start`
-(`docs/plugin-development/schema.md`, "What works today"). No command with no
-daemon calls the join with a declaration: it starts no plugin. The join's
-other callers are `YANGSchemaWithPlugins` and `YANGValidatorWithPlugins`,
-which pass module texts a Go caller holds (`loadYANGModules`, with
-`yang.ExternalModuleFromText` reading each text's name and namespace). They
-are how a compiled-in plugin that is selected on the command line (`ze start
---plugin <name>`, and each reload that repeats it) reaches the join with its
-`Registration.YANG`. `loadConfig` collects those texts with
-`plugin.CollectPluginYANG` and parses with `YANGSchemaWithPlugins`, and the
-BGP reactor's file loader builds its validator the same way.
-`loadYANGModules` leaves out a text identical to a module the set holds, so
-an in-tree plugin, whose yang package's `init()` registers the same text,
-adds nothing. Any other text goes through `JoinExternalModules`. A
-registration whose module no `init()` registered therefore has its root in
-the schema only when its plugin is selected (`TestReloadVerifierRetainsSelectedPluginSchema`).
-This is not a second road beside the published set: both roads end in
-`yang.Join`, and they carry different inputs.
-<!-- source: internal/component/config/loader.go -- loadConfig -->
-<!-- source: internal/component/bgp/config/loader.go -- loadReactorFile -->
-<!-- test: internal/component/bgp/config/loader_test.go TestReloadVerifierRetainsSelectedPluginSchema -->
+`yang.Join` links the compiled external modules with the built-in set.
+A leafref can reach a node in a module the writer imports, including a
+node another module augments. The linked check also sees changes outside
+the source closure. An external deviation that removes the target of a
+built-in leafref is refused after linking. The same link resolves derived
+identities and installs participant grafts before deviations apply.
 
-The join parses the text of every compiled-in module again and runs goyang's
-processing over the whole set with the declared modules (`resolveJoined`), so
-a start that declares an external plugin parses and processes the module set
-twice. Ze's per-module checks are not run twice: see the next paragraph.
+Boot's `joinDeclaredPlugins` holds each plugin at Stage 1 until config has
+compiled and linked the declarations. Config lowers the candidate with the
+same rules as the built-in set before publishing it. If any step refuses
+the candidate, the shared schema stays in place. With no external
+declarations, boot uses the shared built-in schema directly.
 <!-- source: cmd/ze/hub/declared_plugins.go -- joinDeclaredPlugins -->
-<!-- source: internal/component/config/yang/join.go -- resolveJoined -->
-<!-- source: cmd/ze/hub/main.go -- runYANGConfig -->
-<!-- source: internal/component/config/yang/publish.go -- PublishExternalModules -->
-
-That text road has one rule of its own. A text whose module the compiled-in
-set already holds with the same content, byte for byte, is that module: it
-adds nothing, so it is left out before the join (`Resolved.HoldsModuleText`,
-which compares with the text the set recorded when it loaded the module,
-embedded or registered). A text with a held name and different content goes to
-the join and is refused as a name clash. When every text is left out, the
-answer is the shared compiled-in set and nothing is resolved. The rule does not
-apply to a module an external plugin declares: `JoinExternalModules` refuses a
-compiled-in name even when the text is identical.
-
-The joined set is resolved by one `Resolve` of a new `Loader` that holds every
-module text of the compiled-in set and the external ones
-(`Resolved.reloaded`). goyang's processing and the leafref check
-(`checkReferences`) judge the whole joined set, because a path or an augment
-can reach a node of another module. The extension, pattern and structure
-checks (`checkExtensions`, `checkPatterns`, `checkStructure`) judge the
-external modules only: the loader marks every reloaded module judged
-(`markJudged`), and the checks skip a judged one (`sourceModules`). That is
-sound because each of the three reads one module's statements and text and
-the modules its prefix, imports, includes and belongs-to name, every
-compiled-in module passed them when its set resolved, and the join refuses an
-external module that holds a compiled-in name or a submodule before it
-resolves anything, so no external module can change what those names reach.
-The joined `Resolved` holds the patterns the compiled-in set compiled beside
-the external ones, so the command lowering finds every pattern it reads. The
-compiled-in `Resolved` is not changed. With no external module the join
-answers the compiled-in `Resolved` itself and resolves nothing, so
-`YANGSchema` and `YANGValidator`, which are cached against that `Resolved`,
-build nothing twice.
-
-When the resolve of several external modules fails, the join names the first
-declared module an error belongs to, read where each producer records it and
-never from text an error quotes (`failingModule`). A goyang error belongs to
-the module whose file it begins with: goyang writes the location of the node
-it was building first, and a node an augment adds twice begins with the
-augment. Each module is parsed under its own file name
-(`<plugin>/<module>.yang`). A leafref error belongs to the module whose
-statement wrote the leaf. An extension, pattern or structure error belongs to
-the module those checks refuse when they judge it alone. Some goyang errors
-carry no location: an import or include of a module nothing loaded (`no such
-module: <name>`, `no such submodule: <name>`) and a deviation whose target or
-type it cannot find. For those alone each module is resolved again with the
-set, the first that fails is named, and when every one resolves alone the
-refusal names every plugin and says the modules are not valid together.
-
-goyang records a node an augment adds that its target already holds on the
-target's entry, and its `Process` reports entry errors only for a module that
-still holds an augment it could not apply. `Resolve` reads every entry tree
-again after a `Process` that reported nothing (`augmentErrors`), so such an
-augment is refused rather than dropped.
-<!-- source: internal/component/config/yang/join.go -- Resolved.reloaded, resolveJoined, failingModule, resolveErrorOrigins -->
-<!-- source: internal/component/config/yang/loader.go -- markJudged, sourceModules, checkPatterns, augmentErrors, moduleCheckErrors -->
-<!-- test: internal/component/config/yang/join_checks_test.go TestJoinDoesNotCheckCompiledInModulesAgain -->
-<!-- test: internal/component/config/yang/join_checks_test.go TestJoinNamesTheFailingModuleOfSeveral -->
-<!-- test: internal/component/config/yang/join_checks_test.go TestJoinedSetKeepsThePatternsOfCompiledInModules -->
-
+<!-- source: internal/component/config/yang/compiler/external.go -- CompileExternal -->
+<!-- source: internal/component/config/yang/join.go -- Join -->
+<!-- source: internal/component/config/yang_schema.go -- JoinExternalModules, PublishExternalModules -->
 
 The join refuses each case below, and nothing is dropped in silence:
 
@@ -636,20 +482,16 @@ refuses a value as a compiled-in one does. The same conversion orders every
 block's children in YANG definition order, a joined module's augments
 included, by the rule `docs/architecture/config/syntax.md` states in "Child
 order".
-<!-- source: internal/component/config/yang/join.go -- Join, ExternalModule, ExternalModuleFromText, declaredModules, resolveJoined, refuseIdleModules, refuseRedefinedRoots, refuseUnheldRegistrations -->
-<!-- source: internal/component/config/yang_schema.go -- JoinExternalModules, loadYANGModules, newValidatorRegistry, schemaFromResolved, validatorFromResolved -->
+<!-- source: internal/component/config/yang/join.go -- Join, ExternalModule, refuseIdleModules, refuseUnheldRegistrations -->
+<!-- source: internal/component/config/yang_schema.go -- JoinExternalModules, newValidatorRegistry, schemaFromResolved, validatorFromResolved -->
 <!-- source: internal/component/config/yang/join_test.go -- TestJoinWithNoExternalModuleAnswersTheCompiledSet, TestJoinRefusesModuleNameClash, TestJoinRefusesTopLevelRedefinition -->
-<!-- source: internal/component/config/yang/join.go -- Resolved.HoldsModuleText -->
-<!-- source: internal/component/config/join_schema_test.go -- TestJoinedModuleRangeRefusesOutOfRangeValue, TestModuleTextRoadRefusesRegisteredModule, TestModuleTextRoadLeavesOutIdenticalRegisteredModule, TestJoinExternalModulesRefusesIdenticalCompiledInModule -->
 
 ### Publishing the joined set to the whole process
 
-The join answers a set to its caller. `yang.PublishExternalModules` makes that
-set the one `DefaultLoader` answers for the rest of the process, so every
-reader of the schema sees the modules of external plugins: it takes what the
-join takes, calls the join, and swaps the joined `Resolved` into
-`DefaultLoader`'s cached entry. `config.PublishExternalModules` is its entry,
-with the validator registry the daemon holds.
+The join answers a candidate to its caller. `config.PublishExternalModules`
+prepares that candidate by compiling, linking and lowering it. The runtime
+publication puts the accepted `Resolved` into the shared cache, so subsequent
+readers see the same immutable set.
 
 | Call | What happens |
 |------|--------------|
@@ -735,7 +577,7 @@ The process therefore publishes before it parses the full config and before it
 builds its plugin server. A publish that comes after a recorded value is a Ze
 defect in the order of the start, and the refusal says so.
 <!-- source: internal/component/config/yang/publish.go -- PublishExternalModules, swapModuleSet, PublishedExternalModules, PublishedModule, ModulePublication, KeepsModuleSet, refuseKeptModuleSet, republishRefusal, rebuildCommandArgDefs, ResetPublishedModulesForTest -->
-<!-- source: internal/component/config/yang/loader.go -- DefaultLoader, moduleSetLocked, resolveProcessSet -->
+<!-- source: internal/component/config/yang/default.go -- DefaultLoader, moduleSetLocked -->
 <!-- source: internal/component/config/yang_schema.go -- PublishExternalModules, JoinExternalModules, resolvedCache -->
 <!-- source: internal/component/config/yang/publish_test.go -- TestPublishMakesDefaultLoaderAnswerTheJoinedSet, TestPublishSameModulesTwiceChangesNothing, TestPublishOtherModulesIsRefusedNamingTheRestart, TestPublishRefusedModulePublishesNothing, TestPublishNoModuleResolvesNothing, TestPublishRefusesAfterAKeeperReadTheSet, TestPublishRebuildsCommandArgDefs -->
 <!-- source: internal/component/config/publish_schema_test.go -- TestPublishedSetReachesSchemaCaches, TestPublishWithNoExternalModuleKeepsTheSharedSet -->
@@ -749,32 +591,27 @@ defect in the order of the start, and the refusal says so.
 
 ### Who publishes: boot, and a command with no daemon
 
-Only the daemon publishes the module of an external plugin. Owner ruling
-(Thomas, 2026-11-16): "plugin command requiring external plugins which can not
-be started from the code when no daemon is running to pass it to are not
-available, for command built-in then yes you should run them as we can look
-them up in the yang hardcoded in the binary". With no daemon running, Ze starts
-no external plugin's program, so it holds no schema of one, and what needs that
-schema is not available. A compiled-in plugin is unchanged: its YANG is in the
-binary.
+The daemon and offline config commands publish external schemas once in
+their own processes. Offline config commands read Stage 1 declarations in
+query mode. The plugin exits after supplying its declaration.
 
 | Process | The module set it parses against | Caller |
 |---------|----------------------------------|--------|
 | The daemon, at `ze start` | The compiled-in set joined to the module of each declared external plugin, read from its live Stage 1 declaration | `joinDeclaredPlugins` in `cmd/ze/hub` |
-| A command that parses a config with no daemon | The compiled-in set alone. No program is started | `config.SchemaWithDeclaredPlugins`, and `config.PublishDeclaredSchemas` for a caller that parses through `ReadConfig` or `ParseTreeForValidation` |
+| A command that parses a config with no daemon | The compiled-in set joined to each external module returned by its declaration query | `config.SchemaWithDeclaredPlugins`, and `config.PublishDeclaredSchemas` for a caller that parses through `ReadConfig` or `ParseTreeForValidation` |
 
 `config.SchemaWithDeclaredPlugins` is the one step every such command calls in
 place of `config.YANGSchema`, before it parses. It takes the first pass of each
-config it is given, keeps the names of the external plugins they declare, fixes
-the process's module set to the compiled-in one, and answers the schema. It
-starts no program in any process.
+config it is given and reads the declarations of its external plugins. It
+publishes the joined schema and answers it to the parser. Inspection
+commands can continue after a declaration query fails.
 
 | Case | What the step does |
 |------|--------------------|
 | No config declares an external plugin | The schema is the compiled-in one, and the process's set is recorded as holding no external module |
-| A config declares an external plugin and holds no name only its schema could define | The config parses. Nothing is reported about the plugin |
-| A config declares an external plugin and the parse refuses a name the schema does not define (`config.RefusesUnknownNode`: an unknown top-level keyword or an unknown field) | `DeclaredSchemas.ParseRefusal`, `Explain` and `Unchecked` answer one operator error: the refusal, the external plugins the config declares, that Ze reads such a plugin's schema when `ze start` runs it and that this command starts no plugin, so only a running Ze that started with these plugins checks such a section. A command that asked no running Ze says so, and its fix is `ze config validate <file>`, which asks one. `ze config validate` itself, which did ask (`DeclaredSchemas.Unanswered`), says why none answered, and its fix is the command for that reason. The message never says a plugin owns the refused name: Ze holds no schema that could tell |
-| Any other parse refusal | Unchanged: no plugin's schema explains a value out of range or a syntax mistake |
+| A declaration query and join succeed | The full parser checks config under the returned roots. |
+| A required declaration query or join fails | The command returns the declaration or schema diagnostic. |
+| An inspection command cannot read a declaration and the parser refuses an unknown field | The diagnostic names the field and any declared plugins whose schemas are unavailable. |
 | A second call in one process | Answers the same as the first |
 | The process's module set is already fixed (`yang.ModuleSetFixed`: it published, or it built a value that keeps the set, as a running daemon does) | Publishes nothing. A declared plugin whose module the process holds is not listed, and its section parses. A declared plugin the process holds no module of is named beside the refusal of an unknown name, with the restart of `ze` as the fix, unless the daemon started it with that same declaration and it declared no module: boot records what each started plugin declared (`config.RecordStartedPlugins`, from `startedPlugins` in `cmd/ze/hub`), and a plugin that defines no section explains no refused name. A plugin that gave no declaration at boot, one the daemon did not start, and one declared with another `run` line or leaf are still named |
 | A config the first pass refuses | Declares nothing to the step. The caller's full parse refuses the same block |
@@ -799,7 +636,7 @@ invalid, 2 for a file that cannot be read) are those of a local verdict.
 
 | Config | Ze running | Ze not running |
 |--------|------------|----------------|
-| Declares an external plugin | Judged in full by the running Ze | Judged here; a section under the plugin's root is refused, and the message says why no Ze answered |
+| Declares an external plugin | Judged in full by the running Ze | Judged here after reading the plugin's Stage 1 declaration in query mode |
 | Declares no external plugin | Judged here; no Ze is asked | Judged here |
 
 A config that declares no external plugin is not sent: every schema it needs
@@ -934,32 +771,26 @@ command by running each external plugin of the file in declare mode
 <!-- source: internal/component/config/cli/cmd_validate.go -- runValidation -->
 <!-- source: internal/component/config/cli/cmd_diff.go -- readDiffSource, parseAndResolve -->
 
-### Decided, not built: modules compiled at build time
+### Decisions for modules compiled at build time
 
-Everything above describes the code today. The owner has decided where module
-loading goes next; it is designed in
-`plan/post-release/engineering/spec-config-yang-compiled-at-build-time.md` and
-not built.
-
-| Date | Decision (Thomas) | The decided design |
-|------|-------------------|--------------------|
-| 2026-10-16 | "compile [the YANG] at build time, use go:generate script and import" | A generator compiles each module and its checks run at build time, so a bad module fails the build and no compiled-in module is parsed or resolved at run time. The compiler stays in `ze` for the modules of external plugins |
-| 2026-11-18 | "Per module." | Each module's compiled form is a generated Go file committed beside its `.yang`, independent of the build tags; its augments are graft records linked when its package initializes |
-| 2026-11-18 | "No leaf ref must work cross module." | A leafref may name a node of any module the module where its path is written imports (RFC 7950 Section 6.4.1), compiled-in or external. Such a path never leaves the module's import closure, which every binary links with it, so it is checked once when the module compiles and never refused for crossing a module |
-| 2026-11-18 | "Yes, I keep the order of the definition." | Decision D-1 of 2026-10-28 holds for the compiled form: a block's own children in source order, then augmented children by module name, then augment order, whatever order the packages initialize in |
-| 2026-11-18 | "Okay, do what you need." (on the hand-over below) | The module-text hand-over of `--plugin` (`CollectPluginYANG`, `loadYANGModules`, "Joining a module that no `init()` registered") is deleted with the compiled form, because a compiled registration's module is always registered by its own package. The `--plugin` flag keeps starting the plugin it names |
+| Date | Decision | Implementation |
+|------|----------|----------------|
+| 2026-10-16 | Compile built-in YANG during the build | A generator emits the checked declaration for each module as Go. The daemon links those declarations on first use. |
+| 2026-11-18 | Generate per module | Declarations live beside their source. The build tags select the packages in the daemon. |
+| 2026-11-18 | Allow cross-module leafrefs and preserve definition order | A reference retains the namespace at every step. A block's own children follow source order, followed by grafts in the D-1 order. |
+| 2026-12-01 | Detect stale compiled YANG by hash | The build checks the saved SHA-256 hashes against the current sources and generated artifacts. |
+| 2026-12-01 | Keep generated YANG local | A fresh checkout generates the Go declarations and manifest before its first build. Git tracks the YANG source and generator. |
 
 ### Registration Pattern
 
-Each component with a YANG schema follows this pattern:
-
 ```
 component/<name>/yang/
-    ze-<name>.yang          # Schema file (embedded via //go:embed)
-    register.go             # init() calls yang.RegisterModule()
+    ze-<name>.yang          # Source declaration
+    compiled.go             # Generated typed declarations and original source
+    register.go             # Generated dependencies and init registration
 ```
 
-<!-- source: internal/component/config/yang/register.go -- RegisterModule, Module struct -->
+<!-- source: internal/component/config/yang/register.go -- RegisterCompiledModule -->
 
 ---
 
@@ -969,7 +800,7 @@ Ze validates configuration trees in four layers. The first two are declared in
 YANG and reach one value at a time. The other two run over whole subtrees, which
 is what a rule needs when its answer depends on two sibling nodes.
 
-### Layer 1: YANG Native Validation (goyang)
+### Layer 1: Validation of YANG constraints
 
 `ValidateTree` recursively walks the config tree against YANG schema entries,
 checking constraints at every level.
@@ -1465,17 +1296,16 @@ absent from the config is not walked, which is the reading libyang's
 A case of a choice is the closest ancestor of the mandatory nodes it holds,
 and RFC 7950 Section 7.6.5 owes them only once any node of that case exists in
 the data. A case never appears in the data under its own name: its nodes sit
-in the map of the node that holds the choice, while goyang keeps them under
-the choice and case entries. `walkTree` therefore finds a data key through
+in the map of the node that holds the choice, while the linked schema keeps them under
+choice and case nodes. `walkTree` therefore finds a data key through
 `schemaChild`, which descends through each choice and case, so the data a case
 holds is type-checked like any other. `requireMandatoryChildren` checks each
 case that has a node present (`requireMandatoryInPresentCases`) and skips the
 others. A gre tunnel with no `remote ip` is refused with the path
 `interface/tunnel[<name>]/encapsulation/gre/remote/ip` and the `set` command
-that adds it. Defaults follow the same case. `definitionOrder` (`yang_schema_order.go`) yields the
-data nodes of each case under the node that holds the choice, and the
-container or list records the goyang entry of each one, whose parent chain
-still names its case and choice. `ApplyDefaults` fills the default of such a
+that adds it. Defaults follow the same case. Ordered cursors yield the data nodes of each case
+under the node that holds the choice. The container or list retains a
+cursor for each one, whose parent chain names its case and choice. `ApplyDefaults` fills the default of such a
 leaf, or creates such a non-presence container, only while
 `yang.CaseInEffect` answers that its case is in effect: the case holds data
 and no other case does, or no case holds data and it is the choice's default
@@ -1485,7 +1315,7 @@ decide for it. The reference walk asks the same predicate.
 
 <!-- source: internal/component/config/yang/validator_mandatory.go -- requireMandatoryChildren, requireMandatoryInPresentCases -->
 <!-- source: internal/component/config/schema_defaults.go -- ApplyDefaults, choiceMembers -->
-<!-- source: internal/component/config/yang/validator_default.go -- CaseInEffect -->
+<!-- source: internal/component/config/yang/compiled_case.go -- CaseInEffect -->
 <!-- source: internal/component/config/yang/reference_path.go -- schemaChild -->
 <!-- source: internal/component/config/yang/validator.go -- walkTree -->
 
@@ -1596,7 +1426,7 @@ or switch to check.
 
 The CLI completer walks the **config schema tree** to determine what is valid at each cursor position.
 The type library (`ze-types.yang`) is not walked directly; its types are resolved into the config
-tree by goyang during module resolution.
+tree when the module is compiled.
 
 <!-- source: internal/component/cli/completer.go -- Completer, Complete -->
 
@@ -1813,11 +1643,8 @@ It also covers identical RPC names in different modules, either help text
 being absent, and a loaded module with data and a notification but no RPCs.
 The fixture expectations do not track the installed plugins' RPC inventory.
 
-One reader serves both carriers. `GetHelpExtension` takes the extension
-statement list, which a command container reaches through `Entry.Exts` and an
-rpc through `gyang.RPC.Exts()`, and returns the summary. The explanation is the
-goyang entry's own `Description`. A second reader would let the two surfaces
-drift into two spellings of one declaration.
+Both command and RPC readers take the summary from the compiled node’s
+`ze:help` extension and the explanation from its `Description`.
 
 `./le doc yang-contract help-shape` checks command and RPC summaries: each is
 one sentence of 25 words at most, on one line, with no semicolon and a full stop
@@ -1859,10 +1686,10 @@ two statements. Each text reaches its own surface of the interactive CLI.
 <!-- source: internal/le/site/config.go -- writeConfigChildMirror -->
 
 Every carrier fills the pair from the same two calls: `GetHelpExtension` for
-the summary and the goyang entry's `Description` for the explanation. An enum
+the summary and the compiled node’s `Description` for the explanation. An enum
 value's summary has one reader too, `EnumValueSummaries`
-(`internal/component/config/yang/enum.go`), which reads the value's own
-`ze:help` off the leaf's parse-tree node. The completer resolves it once per
+(`internal/component/config/yang/enum.go`), which reads the value’s own
+`ze:help` from the compiled enumeration. The completer resolves it once per
 leaf and serves every later keystroke from that cache. A value that declares
 no `ze:help` renders an empty summary: nothing stands in for it, and nothing
 derives one text from the other on any surface.
@@ -1895,10 +1722,10 @@ current row range when paging is needed.
 
 ## 7. File Organization
 
-### Bootstrap Modules (embedded in binary)
+### Foundation Modules
 
 ```
-internal/component/config/yang/modules/
+internal/component/config/yang/coreyang/
     ze-extensions.yang      # Extension definitions
     ze-types.yang           # Shared typedefs and groupings
 ```
@@ -2001,8 +1828,8 @@ plugin names, IRR set references, or a union with a literal keyword
 expresses. That is the contract stated on the `validate` extension in
 `ze-extensions.yang`.
 
-<!-- source: internal/component/config/yang/modules/ze-types.yang -- the typedef and grouping library -->
-<!-- source: internal/component/config/yang/modules/ze-extensions.yang -- extension validate -->
+<!-- source: internal/component/config/yang/coreyang/ze-types.yang -- the typedef and grouping library -->
+<!-- source: internal/component/config/yang/coreyang/ze-extensions.yang -- extension validate -->
 
 ## 10. Units
 
@@ -2203,3 +2030,4 @@ merges them, so concatenating two valid config texts produces valid config.
 | Decision | It forbids | Source | Date |
 |----------|------------|--------|------|
 | we should use/store the hash of the yang we pre-compiled and check against it to prevent to use changed yang cache | Using a precompiled schema after any of its YANG inputs changed without a successful regeneration | plan/post-release/engineering/spec-config-yang-compiled-at-build-time.md | 2026-12-01 |
+| A fresh download generates the built-in YANG cache on its first build. Git tracks the source and generator. | Checking generated built-in YANG Go files or their cache manifest into Git | plan/post-release/engineering/spec-config-yang-compiled-at-build-time.md | 2026-12-01 |

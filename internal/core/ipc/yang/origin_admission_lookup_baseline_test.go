@@ -11,7 +11,7 @@ import (
 // This uses only the existing YANG parser and schema helpers. Missing callback
 // registration must be a behavioral failure before new public Go symbols exist.
 func TestOriginAdmissionLookupCallbackIsDeclared(t *testing.T) {
-	statements, err := goyang.Parse(ZePluginCallbackYANG, "ze-plugin-callback.yang")
+	statements, err := goyang.Parse(ZePluginCallback.SourceText(), "ze-plugin-callback.yang")
 	require.NoError(t, err)
 	module := identitySchemaChild(t, statements, "module", "ze-plugin-callback")
 	operation := identitySchemaChild(t, module.SubStatements(), "rpc", "origin-admission-lookup")

@@ -23,6 +23,8 @@ import (
 
 	updateyang "github.com/ze-software/ze/internal/component/bgp/plugins/cmd/update/yang"
 	configyang "github.com/ze-software/ze/internal/component/config/yang"
+	"github.com/ze-software/ze/internal/component/config/yang/compiler"
+	"github.com/ze-software/ze/internal/component/config/yang/coreyang"
 	"github.com/ze-software/ze/internal/component/config/yang/model"
 )
 
@@ -30,7 +32,7 @@ import (
 // what the leaves under test need.
 func testModules() map[string]string {
 	return map[string]string{
-		"ze-update-cmd.yang": updateyang.ZeUpdateCmdYANG,
+		"ze-update-cmd.yang": updateyang.ZeUpdateCmd.SourceText(),
 	}
 }
 
@@ -46,8 +48,8 @@ func testModules() map[string]string {
 func yangModel(t *testing.T) *configyang.Resolved {
 	t.Helper()
 
-	loader := configyang.NewLoader()
-	require.NoError(t, loader.LoadEmbedded())
+	loader := compiler.NewLoader()
+	require.NoError(t, loader.AddModuleSources(coreyang.ZeTypes, coreyang.ZeExtensions))
 	for name, content := range testModules() {
 		require.NoError(t, loader.AddModuleFromText(name, content))
 	}

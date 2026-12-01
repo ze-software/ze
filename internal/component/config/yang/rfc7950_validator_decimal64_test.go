@@ -3,21 +3,36 @@ package yang
 import (
 	"testing"
 
-	gyang "github.com/openconfig/goyang/pkg/yang"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/ze-software/ze/internal/component/config/yang/model"
+	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
-// decimal64Type builds a decimal64 YangType with the given fraction-digits
-// and range text, through the same goyang parser the loader uses, so the
-// Range carries Numbers with the type's fraction digits.
+// decimal64Type compiles a decimal64 with the requested fraction digits and
+// range so the validator receives the bounds that the compiler emits.
 func decimal64Type(t *testing.T, fractionDigits uint8, rangeText string) *model.Type {
 	t.Helper()
-	ranges, err := gyang.ParseRangesDecimal(rangeText, fractionDigits)
+	var declaration textbuf.Buffer
+	declaration.Str("decimal64 { fraction-digits ").Uint8(fractionDigits).Str("; range ").Quoted(rangeText).Str("; }")
+	return numericFixtureType(t, declaration.String())
+}
+
+func numericFixtureType(t *testing.T, declaration string) *model.Type {
+	t.Helper()
+	loader := newFixtureCompiler()
+	require.NoError(t, loader.AddModuleFromText("numeric-probe.yang", `module numeric-probe {
+		namespace "urn:test:numeric-probe";
+		prefix probe;
+		leaf x { type `+declaration+` }
+	}`))
+	resolved, err := loader.Resolve()
 	require.NoError(t, err)
-	return &model.Type{Kind: model.TypeDecimal64, Name: "decimal64", FractionDigits: fractionDigits, Ranges: emitIntervals(ranges)}
+	leaf := resolved.ModuleRoot("numeric-probe").Child("x").Node()
+	require.NotNil(t, leaf)
+	require.NotNil(t, leaf.Type)
+	return leaf.Type
 }
 
 // TestRFC7950Decimal64Accepted drives every lexical form of a decimal64 value
@@ -85,18 +100,14 @@ func TestBooleanConfigSpellingRefused(t *testing.T) {
 // int32 range.
 func TestSignedRangeNegativeBound(t *testing.T) {
 	v := &Validator{}
-	ranges, err := gyang.ParseRangesInt("-10..10")
-	require.NoError(t, err)
-	typ := &model.Type{Kind: model.TypeInt32, Name: "int32", Ranges: emitIntervals(ranges)}
+	typ := numericFixtureType(t, `int32 { range "-10..10"; }`)
 	for _, value := range []string{"0", "-10", "10", "-3"} {
 		assert.NoError(t, v.ValidateType("x", typ, value), "%q must be inside -10..10", value)
 	}
 	for _, value := range []string{"-11", "11"} {
 		require.Error(t, v.ValidateType("x", typ, value), "%q must be outside -10..10", value)
 	}
-	full, err := gyang.ParseRangesInt("-9223372036854775808..9223372036854775807")
-	require.NoError(t, err)
-	typ = &model.Type{Kind: model.TypeInt64, Name: "int64", Ranges: emitIntervals(full)}
+	typ = numericFixtureType(t, `int64 { range "-9223372036854775808..9223372036854775807"; }`)
 	assert.NoError(t, v.ValidateType("x", typ, "-9223372036854775808"))
 	assert.NoError(t, v.ValidateType("x", typ, "9223372036854775807"))
 }

@@ -106,7 +106,7 @@ func init() {
 		Name:                    Name,
 		Description:             "IPv4 address and IPv6 prefix pool for L2TP PPP sessions",
 		Features:                "yang",
-		YANG:                    yang.ZeL2TPPoolConfYANG,
+		YANG:                    yang.ZeL2TPPoolConf,
 		ConfigRoots:             []string{configRootL2TP},
 		InProcessConfigVerifier: verifyPoolConfig,
 		RunsInProcessOnly:       true,

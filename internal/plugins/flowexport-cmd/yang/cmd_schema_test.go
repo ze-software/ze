@@ -14,7 +14,7 @@ func TestFlowExportCmdSchemaOwnsShowFlowExport(t *testing.T) {
 		"container flow",
 		"container export",
 	} {
-		if !strings.Contains(ZeFlowExportCmdYANG, want) {
+		if !strings.Contains(ZeFlowExportCmd.SourceText(), want) {
 			t.Errorf("ze-flowexport-cmd.yang must declare %q so removing the flowexport component removes the show flow export surface", want)
 		}
 	}

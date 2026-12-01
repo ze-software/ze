@@ -17,7 +17,7 @@ func TestPingCmdSchemaOwnsPing(t *testing.T) {
 		`ze:command "ze-ping:resolve-ping"`,
 		"container ping",
 	} {
-		if !strings.Contains(ZePingCmdYANG, want) {
+		if !strings.Contains(ZePingCmd.SourceText(), want) {
 			t.Errorf("ze-ping-cmd.yang must declare %q so the ping feature owns its whole command surface", want)
 		}
 	}

@@ -3,7 +3,7 @@
 package externalyang
 
 import (
-	"slices"
+	"reflect"
 	"testing"
 )
 
@@ -12,18 +12,21 @@ import (
 func TestConfigDeclarationsRetainFixtureOrigins(t *testing.T) {
 	want := []ConfigDeclaration{
 		{Plugin: "acme-chrony", Module: Augment()},
+		{Plugin: "acme-leafref", Module: Leafref()},
 		{Plugin: "acme-monitor", Module: Valid()},
+		ParticipantConfig(),
 		CommandOutcomeWeb(),
 	}
 	got := ConfigDeclarations()
-	if !slices.Equal(got, want) {
+	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("registered fixture declarations = %+v, want %+v", got, want)
 	}
-	if got[2].Plugin != "answer-outcome-provider" {
-		t.Errorf("outcome provider = %q, want answer-outcome-provider", got[2].Plugin)
+	outcome := got[len(got)-1]
+	if outcome.Plugin != "answer-outcome-provider" {
+		t.Errorf("outcome provider = %q, want answer-outcome-provider", outcome.Plugin)
 	}
-	if got[2].Module.Name != "ze-answer-outcome-web-conf" {
-		t.Errorf("outcome module = %q, want ze-answer-outcome-web-conf", got[2].Module.Name)
+	if outcome.Module.Name != "ze-answer-outcome-web-conf" {
+		t.Errorf("outcome module = %q, want ze-answer-outcome-web-conf", outcome.Module.Name)
 	}
 }
 
@@ -52,7 +55,7 @@ func TestConfigDeclarationRegistryRefusesInvalidInput(t *testing.T) {
 			if err := registry.register(refused); err == nil {
 				t.Fatal("invalid declaration was accepted")
 			}
-			if got := registry.snapshot(); !slices.Equal(got, []ConfigDeclaration{base}) {
+			if got := registry.snapshot(); !reflect.DeepEqual(got, []ConfigDeclaration{base}) {
 				t.Errorf("refusal changed the useful declaration: %+v", got)
 			}
 		})
@@ -62,7 +65,8 @@ func TestConfigDeclarationRegistryRefusesInvalidInput(t *testing.T) {
 // TestConfigDeclarationSnapshotIsOwned mutates every field in one returned
 // declaration, then reads the registry again to exclude shared writable state.
 func TestConfigDeclarationSnapshotIsOwned(t *testing.T) {
-	base := ConfigDeclaration{Plugin: "fixture", Module: Valid()}
+	base := ParticipantConfig()
+	want := ParticipantConfig()
 	var registry configDeclarationRegistry
 	if err := registry.register(base); err != nil {
 		t.Fatal(err)
@@ -73,7 +77,9 @@ func TestConfigDeclarationSnapshotIsOwned(t *testing.T) {
 	snapshot[0].Module.Namespace = "changed"
 	snapshot[0].Module.Text = "changed"
 	snapshot[0].Module.Refused = true
-	if got := registry.snapshot(); !slices.Equal(got, []ConfigDeclaration{base}) {
+	snapshot[0].ParticipantNodes[0].SchemaPath = "/changed/snapshot"
+	base.ParticipantNodes[0].SchemaPath = "/changed/input"
+	if got := registry.snapshot(); !reflect.DeepEqual(got, []ConfigDeclaration{want}) {
 		t.Errorf("snapshot mutation changed the declaration: %+v", got)
 	}
 }

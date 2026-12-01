@@ -101,7 +101,7 @@ func init() {
 		ConfigRoots:             []string{configRootBGP},
 		ConfigReads:             []string{"rib"},
 		InProcessConfigVerifier: verifyRIBConfig,
-		YANG:                    ribyang.ZeRibYANG,
+		YANG:                    ribyang.ZeRib,
 		RunEngine:               runRIBPlugin,
 		Commands:                commandDecls(),
 		Dissemination:           disseminationDecls(),

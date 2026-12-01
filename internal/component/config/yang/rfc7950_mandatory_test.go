@@ -35,7 +35,7 @@ const mandatoryModule = `module ze-test-mandatory-conf {
 
 func newMandatoryValidator(t *testing.T) *Validator {
 	t.Helper()
-	loader := NewLoader()
+	loader := newFixtureCompiler()
 	if err := loader.AddModuleFromText("ze-test-mandatory-conf.yang", mandatoryModule); err != nil {
 		t.Fatalf("add module: %v", err)
 	}
@@ -150,7 +150,7 @@ func TestRFC7950MandatoryRequiredWhenAncestorExists(t *testing.T) {
 // RFC requirement: RFC7950-7.9.4-1 negative -- a container holding no data node of any case of its mandatory choice (wrap/kind) is reported missing the choice.
 // RFC requirement: RFC7950-7.9.4-1 positive -- a node of one case, or of a case of a nested choice, satisfies the mandatory choice and raises no missing error.
 func TestMandatoryChoiceSatisfiedByACaseNode(t *testing.T) {
-	loader := NewLoader()
+	loader := newFixtureCompiler()
 	module := `module ze-test-choice-conf {
 	namespace "urn:ze:test:choice";
 	prefix tch;
@@ -202,7 +202,7 @@ func TestMandatoryChoiceSatisfiedByACaseNode(t *testing.T) {
 // empty-leaf case, a presence-container case and a nested-choice leaf case,
 // with none present.
 func TestMandatoryChoiceMessageNamesTypeableCases(t *testing.T) {
-	loader := NewLoader()
+	loader := newFixtureCompiler()
 	module := `module ze-test-choice-msg-conf {
 	namespace "urn:ze:test:choicemsg";
 	prefix tm;

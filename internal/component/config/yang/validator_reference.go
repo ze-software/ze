@@ -13,6 +13,8 @@ import (
 	"github.com/ze-software/ze/internal/component/config/yang/model"
 
 	"github.com/ze-software/ze/internal/core/textbuf"
+
+	"github.com/ze-software/ze/internal/component/config/yang/internal/identifier"
 )
 
 // RFC 7950 Section 9.9: "The value space of the referring node is the value
@@ -65,7 +67,7 @@ func parseInstanceIdentifier(text string) ([]instanceStep, bool) {
 			return nil, false
 		}
 		at++
-		n := identifierRefLength(text[at:])
+		n := identifier.ReferenceLength(text[at:])
 		if n == 0 {
 			return nil, false
 		}
@@ -122,7 +124,7 @@ func readInstancePredicates(text string, at int, step *instanceStep) (int, bool)
 			}
 			step.pos, at = pos, end
 		default:
-			n := identifierRefLength(text[at:])
+			n := identifier.ReferenceLength(text[at:])
 			if n == 0 {
 				return at, false
 			}

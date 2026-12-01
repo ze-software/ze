@@ -15,6 +15,8 @@ import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/command/commandtest"
 	configyang "github.com/ze-software/ze/internal/component/config/yang"
+	"github.com/ze-software/ze/internal/component/config/yang/compiler"
+	"github.com/ze-software/ze/internal/component/config/yang/coreyang"
 	"github.com/ze-software/ze/internal/component/plugin"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/pkg/fleet"
@@ -104,9 +106,9 @@ func TestFleetSourceBGPPeerCounts(t *testing.T) {
 // PREVENTS: hidden fleet source commands leaking into operator completion or
 // drifting from their registered wire method.
 func TestFleetSourceBGPPeerSchemaAndRegistration(t *testing.T) {
-	loader := configyang.NewLoader()
-	require.NoError(t, loader.LoadEmbedded())
-	require.NoError(t, loader.AddModuleFromText("ze-peer-cmd.yang", peeryang.ZePeerCmdYANG))
+	loader := compiler.NewLoader()
+	require.NoError(t, loader.AddModuleSources(coreyang.ZeTypes, coreyang.ZeExtensions))
+	require.NoError(t, loader.AddModuleFromText("ze-peer-cmd.yang", peeryang.ZePeerCmd.SourceText()))
 	schema, err := loader.Resolve()
 	require.NoError(t, err)
 

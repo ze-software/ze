@@ -25,6 +25,8 @@ import (
 
 	rawyang "github.com/ze-software/ze/internal/component/bgp/plugins/cmd/raw/yang"
 	configyang "github.com/ze-software/ze/internal/component/config/yang"
+	"github.com/ze-software/ze/internal/component/config/yang/compiler"
+	"github.com/ze-software/ze/internal/component/config/yang/coreyang"
 	"github.com/ze-software/ze/internal/component/config/yang/model"
 	"github.com/ze-software/ze/internal/core/bgp/msgtype"
 )
@@ -33,7 +35,7 @@ import (
 // what the leaves under test need.
 func testModules() map[string]string {
 	return map[string]string{
-		"ze-raw-cmd.yang": rawyang.ZeRawCmdYANG,
+		"ze-raw-cmd.yang": rawyang.ZeRawCmd.SourceText(),
 	}
 }
 
@@ -49,8 +51,8 @@ func testModules() map[string]string {
 func yangModel(t *testing.T) *configyang.Resolved {
 	t.Helper()
 
-	loader := configyang.NewLoader()
-	require.NoError(t, loader.LoadEmbedded())
+	loader := compiler.NewLoader()
+	require.NoError(t, loader.AddModuleSources(coreyang.ZeTypes, coreyang.ZeExtensions))
 	for name, content := range testModules() {
 		require.NoError(t, loader.AddModuleFromText(name, content))
 	}

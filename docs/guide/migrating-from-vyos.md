@@ -268,7 +268,7 @@ without the option is not changed.
 | `system login user <n> authentication public-keys <k> key`, `type` | `system authentication user <n> public-keys <k> key`, `type` | a key name with `@` becomes a plain name such as `admin-laptop` | not read | - |
 | `system host-name`, `domain-name`, `name-server` | `system host`, `domain`, `name-server` | Ze sets the kernel host name on the appliance build | not read | - |
 | `system name-server <if>` (the servers learned on `<if>`) | `system dns-source source received`, `system dns-source received-interface <if>` | several interface entries keep their VyOS order in `received-interface`; with a static `system name-server <a>` beside them write `source [ configured received ]` and `mode merge`, because VyOS merges both | equivalent | 23 |
-<!-- source: internal/component/config/yang/modules/ze-types.yang -- grouping dns-source, received-interface -->
+<!-- source: internal/component/config/yang/coreyang/ze-types.yang -- grouping dns-source, received-interface -->
 <!-- source: internal/core/dnssource/select.go -- List.Received, NewWrittenList -->
 | `service ntp server <s>` | `environment ntp enabled true`, `server <name> address <s>` | | not read | - |
 | `system config-management commit-revisions <N>` | `system commit-revisions <N>` | | not read | - |
@@ -277,7 +277,7 @@ without the option is not changed.
 | `container name <n> ...` used for monitoring | `telemetry prometheus enabled true`, `server <n>`, `netdata enabled true` | Netdata-named metrics replace the container | behavior change | - |
 
 <!-- source: internal/component/ssh/yang/ze-ssh-conf.yang -- environment ssh server, public-keys -->
-<!-- source: internal/component/config/yang/modules/ze-types.yang -- grouping listener ip -->
+<!-- source: internal/component/config/yang/coreyang/ze-types.yang -- grouping listener ip -->
 <!-- source: internal/component/authz/yang/ze-authz-conf.yang -- user password, plaintext-password -->
 <!-- source: internal/component/config/system/yang/ze-system-conf.yang -- host, domain, name-server, commit-revisions, archive -->
 <!-- source: internal/plugins/ntp/yang/ze-ntp-conf.yang -- server address -->

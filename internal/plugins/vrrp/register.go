@@ -83,7 +83,7 @@ func registerVRRP() {
 		Name:        pluginName,
 		Description: "Virtual Router Redundancy Protocol (RFC 9568 / RFC 3768): first-hop gateway redundancy",
 		Features:    "yang",
-		YANG:        vrrpyang.ZeVrrpConfYANG,
+		YANG:        vrrpyang.ZeVrrpConf,
 		// The vrrp config lives under interface units, so this plugin consumes
 		// the iface component's root and walks only the vrrp-bearing path of it
 		// (umbrella A-2). Auto-loading with `interface` means the plugin loads

@@ -338,6 +338,9 @@ jobs:
           npm install -g agent-browser
           agent-browser install --with-deps
 
+      - name: Prepare compiled YANG
+        run: CGO_ENABLED=0 go run ./internal/le/yang/glue/gen ensure
+
       - name: Run this shard's native verify actions
         env:
           # Native verification exports this for every action. The functional

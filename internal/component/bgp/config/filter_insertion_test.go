@@ -9,9 +9,9 @@ import (
 
 	"github.com/ze-software/ze/internal/component/bgp/reactor"
 	"github.com/ze-software/ze/internal/component/config"
-	configyang "github.com/ze-software/ze/internal/component/config/yang"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/component/policy"
+	"github.com/ze-software/ze/internal/test/yangtest"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
@@ -59,14 +59,15 @@ func registerInserter(t *testing.T, insertions ...rpc.FilterInsertion) {
 	t.Helper()
 	snap := registry.Snapshot()
 	t.Cleanup(func() { registry.Restore(snap) })
-	t.Cleanup(configyang.RegisterModuleForTest("ze-test-inserter-conf.yang", insertionTestYANG))
+	compiled, restore := yangtest.UsePluginModule(t, "ze-test-inserter-conf.yang", insertionTestYANG)
+	t.Cleanup(restore)
 	// The daemon under test runs fake-inserter: a compiled-in plugin's
 	// insertions apply only where it runs (registry.LoadedPlugins), and a
 	// plugin server another test started leaves its own answer installed.
 	registry.SetRuntimeLoadedPlugins(func() []string { return []string{"fake-inserter"} })
 	t.Cleanup(func() { registry.SetRuntimeLoadedPlugins(nil) })
 	require.NoError(t, registry.Register(registry.Registration{
-		YANG:        insertionTestYANG,
+		YANG:        compiled,
 		Name:        "fake-inserter",
 		Description: "test plugin declaring filter insertions",
 		RunEngine:   func(net.Conn) int { return 0 },
@@ -215,7 +216,8 @@ func TestCompiledInsertionMustConditionOnOwnConfig(t *testing.T) {
 // third party may name any compiled path); A inherits the condition, B does
 // not carry it.
 func TestThirdPartyInsertionAppliesFromStageOne(t *testing.T) {
-	t.Cleanup(configyang.RegisterModuleForTest("ze-test-inserter-conf.yang", insertionTestYANG))
+	_, restore := yangtest.UsePluginModule(t, "ze-test-inserter-conf.yang", insertionTestYANG)
+	t.Cleanup(restore)
 	registry.SetRuntimeFilterInsertions(func() []registry.ProcessFilterInsertions {
 		return []registry.ProcessFilterInsertions{{
 			Process: "third-party",
@@ -254,7 +256,8 @@ func TestThirdPartyInsertionAppliesFromStageOne(t *testing.T) {
 // required member, or whose apply drops the member the boot placed.
 func TestReloadVerifyAppliesRuntimeInsertions(t *testing.T) {
 	const reason = "the third party's procedure is not the operator's to edit"
-	t.Cleanup(configyang.RegisterModuleForTest("ze-test-inserter-conf.yang", insertionTestYANG))
+	_, restore := yangtest.UsePluginModule(t, "ze-test-inserter-conf.yang", insertionTestYANG)
+	t.Cleanup(restore)
 	registry.SetRuntimeFilterInsertions(func() []registry.ProcessFilterInsertions {
 		return []registry.ProcessFilterInsertions{{
 			Process: "third-party",

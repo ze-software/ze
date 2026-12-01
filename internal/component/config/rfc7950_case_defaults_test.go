@@ -6,7 +6,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/ze-software/ze/internal/component/config/yang"
+	"github.com/ze-software/ze/internal/component/config/yang/compiler"
 )
 
 // rfc7950CaseDefaultsModule holds one choice inside a container and the same
@@ -45,7 +45,7 @@ const rfc7950CaseDefaultsAugment = `module extra {
 // from the same schema conversion the config parser uses.
 func rfc7950CaseDefaultsNode(t *testing.T, name string) Node {
 	t.Helper()
-	loader := yang.NewLoader()
+	loader := compiler.NewLoader()
 	require.NoError(t, loader.AddModuleFromText("m.yang", rfc7950CaseDefaultsModule))
 	require.NoError(t, loader.AddModuleFromText("extra.yang", rfc7950CaseDefaultsAugment))
 	resolved, err := loader.Resolve()

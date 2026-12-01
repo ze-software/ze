@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/ze-software/ze/internal/component/config"
+	"github.com/ze-software/ze/internal/test/yangtest"
 )
 
 // webOrderModule declares the leaves of container web-order-fixture remote,
@@ -32,7 +33,7 @@ const webOrderModule = `module web-order-fixture-conf {
 
 // TestWebFormFieldsDefinitionOrder: the web editor's form for a container
 // lists its leaves in YANG definition order. Method: join a module declaring
-// remote, local, bind to the compiled-in schema through YANGSchemaWithPlugins,
+// remote, local, bind to the compiled-in schema through the external join,
 // the road an external plugin's module takes, and build the fragment of that
 // container.
 //
@@ -41,7 +42,11 @@ const webOrderModule = `module web-order-fixture-conf {
 // PREVENTS: the form listing the fields in another order than show prints
 // the same block.
 func TestWebFormFieldsDefinitionOrder(t *testing.T) {
-	schema, err := config.YANGSchemaWithPlugins(map[string]string{"web-order-fixture-conf.yang": webOrderModule})
+	modules, err := yangtest.ExternalModules(map[string]string{"web-order-fixture-conf.yang": webOrderModule})
+	require.NoError(t, err)
+	resolved, err := config.JoinExternalModules(modules)
+	require.NoError(t, err)
+	schema, err := config.SchemaOf(resolved)
 	require.NoError(t, err)
 
 	data := buildFragmentData(schema, config.NewTree(), []string{"web-order-fixture"})

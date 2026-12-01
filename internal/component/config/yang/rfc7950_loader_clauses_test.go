@@ -57,7 +57,7 @@ func TestRFC7950TypedefTypeMustBePresent(t *testing.T) {
 	requireModuleRefused(t, "typedef without type", "type",
 		`module m { namespace "urn:m"; prefix m; typedef t { description "d"; } leaf a { type t; } }`)
 
-	loader := NewLoader()
+	loader := newFixtureCompiler()
 	require.NoError(t, loader.AddModuleFromText("m.yang",
 		`module m { namespace "urn:m"; prefix m; typedef t { type uint8; description "d"; } leaf a { type t; } }`))
 	schema, err := loader.Resolve()

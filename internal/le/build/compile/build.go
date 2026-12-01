@@ -19,11 +19,13 @@ import (
 	"path/filepath"
 	"runtime"
 
+	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/internal/le/gaterun"
 	gotoolchain "github.com/ze-software/ze/internal/le/go/toolchain"
 	leaction "github.com/ze-software/ze/internal/le/le/action"
 	lepath "github.com/ze-software/ze/internal/le/le/path"
+	yangglue "github.com/ze-software/ze/internal/le/yang/glue"
 	"github.com/ze-software/ze/internal/test/runner"
 )
 
@@ -60,6 +62,7 @@ type buildPlan struct {
 	command []string
 	environ gotoolchain.EnvOptions
 	output  string
+	daemon  bool
 }
 
 type buildRunner func(action string, argv []string, dir string, environ []string) int
@@ -161,6 +164,7 @@ func hostPlan(root string, toolchain gotoolchain.Toolchain) buildPlan {
 		// target, and an executable for that target cannot run on this host.
 		environ: gotoolchain.EnvOptions{GOOS: runtime.GOOS, GOARCH: runtime.GOARCH},
 		output:  output,
+		daemon:  true,
 	}
 }
 
@@ -189,17 +193,24 @@ func execute(
 	root string,
 	run buildRunner,
 ) (BuildReport, int) {
-	overrides := toolchain.Overrides(plan.environ)
-	code := run(plan.action, plan.command, root, toolchain.EnvironmentContext(ctx, plan.environ))
 	report := BuildReport{
 		Action:      plan.action,
 		Command:     plan.command,
-		Environment: overrides,
+		Environment: toolchain.Overrides(plan.environ),
 		Output:      plan.output,
 		Writes:      true,
-		Code:        code,
 	}
-	return report, code
+	if plan.daemon {
+		if _, err := yangglue.EnsureBuildCache(ctx, root); err != nil {
+			leaction.ReportError(opererr.Wrap(err, "Cannot prepare the built-in YANG cache",
+				"The daemon build requires generated schema from the current sources.",
+				"go run ./internal/le/yang/glue/gen ensure"))
+			report.Code = 1
+			return report, report.Code
+		}
+	}
+	report.Code = run(plan.action, plan.command, root, toolchain.EnvironmentContext(ctx, plan.environ))
+	return report, report.Code
 }
 
 func streamBuild(action string, argv []string, dir string, environ []string) int {

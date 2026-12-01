@@ -27,7 +27,7 @@ func init() {
 		ConfigRoots:  []string{configRootBGP},
 		ConfigReads:  []string{policy.RootName},
 		Dependencies: []string{configRootBGP, policy.PluginName},
-		YANG:         ffyang.ZeFilterFamilyYANG,
+		YANG:         ffyang.ZeFilterFamily,
 		FilterTypes:  []string{filterTypeName},
 		// The Stage 1 registration (runFilterFamily) declares the same grant.
 		Sends:     filterapi.DefinitionSends(),
@@ -37,7 +37,7 @@ func init() {
 	// connect-back, as every external plugin does.
 	reg.CLIHandler = func(args []string) int {
 		cfg := cli.BaseConfig(&reg)
-		cfg.GetYANG = func() string { return ffyang.ZeFilterFamilyYANG }
+		cfg.GetYANG = func() string { return ffyang.ZeFilterFamily.SourceText() }
 		return cli.RunPlugin(cfg, args)
 	}
 	if err := registry.Register(reg); err != nil {

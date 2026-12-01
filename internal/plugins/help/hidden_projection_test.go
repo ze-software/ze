@@ -7,16 +7,16 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/ze-software/ze/internal/component/config/yang"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/plugins/help"
+	"github.com/ze-software/ze/internal/test/yangtest"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
 // TestCommandCatalogOmitsSchemaHiddenPaths calls the public catalog producer
 // over a real registered module and plugin declaration, with visible controls.
 func TestCommandCatalogOmitsSchemaHiddenPaths(t *testing.T) {
-	t.Cleanup(yang.RegisterModuleForTest("catalog-hidden-projection-cmd.yang", `
+	t.Cleanup(yangtest.UseModule(t, "catalog-hidden-projection-cmd.yang", `
 module catalog-hidden-projection-cmd {
  namespace "urn:test:catalog-hidden-projection"; prefix ch;
  import ze-extensions { prefix ze; }

@@ -15,7 +15,7 @@ func TestRSVPTECmdSchemaOwnsShowRSVPTE(t *testing.T) {
 		`ze:command "ze-rsvpte:show-rsvp-te-tunnel"`,
 		"container rsvp-te",
 	} {
-		if !strings.Contains(ZeRSVPTECmdYANG, want) {
+		if !strings.Contains(ZeRSVPTECmd.SourceText(), want) {
 			t.Errorf("ze-rsvp-te-cmd.yang must declare %q so removing the rsvp-te component removes the show rsvp-te surface", want)
 		}
 	}

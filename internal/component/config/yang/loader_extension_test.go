@@ -6,12 +6,17 @@ import (
 	"testing"
 )
 
+type fixtureTextModule struct {
+	Name    string
+	Content string
+}
+
 // loadExtensionProbe loads the embedded modules plus the given probe modules
 // and returns what Resolve answers.
-func loadExtensionProbe(t *testing.T, probes ...Module) error {
+func loadExtensionProbe(t *testing.T, probes ...fixtureTextModule) error {
 	t.Helper()
-	loader := NewLoader()
-	if err := loader.LoadEmbedded(); err != nil {
+	loader := newFixtureCompiler()
+	if err := loader.AddCoreSources(); err != nil {
 		t.Fatalf("LoadEmbedded: %v", err)
 	}
 	for _, probe := range probes {
@@ -44,7 +49,7 @@ func assertNames(t *testing.T, err error, wants ...string) {
 // PREVENTS: a misspelled Ze extension loading and its feature (here a command
 // binding) going absent with no error.
 func TestResolveRefusesMisspelledExtension(t *testing.T) {
-	err := loadExtensionProbe(t, Module{Name: "ze-probe.yang", Content: `module ze-probe {
+	err := loadExtensionProbe(t, fixtureTextModule{Name: "ze-probe.yang", Content: `module ze-probe {
     namespace "urn:ze:probe";
     prefix probe;
     import ze-extensions { prefix ze; }
@@ -53,7 +58,7 @@ func TestResolveRefusesMisspelledExtension(t *testing.T) {
         ze:comand "ze-probe:show";
     }
 }`})
-	if !errors.Is(err, ErrUndeclaredExtension) {
+	if !errors.Is(err, fixtureCompilerErrors.UndeclaredExtension) {
 		t.Fatalf("Resolve answered %v, want ErrUndeclaredExtension", err)
 	}
 	assertNames(t, err, "module ze-probe", "ze-probe.yang:7:", "ze:comand",
@@ -64,7 +69,7 @@ func TestResolveRefusesMisspelledExtension(t *testing.T) {
 // neither the module's own prefix nor any import fails Resolve, naming the
 // prefix. Method: one probe module beside the embedded set.
 func TestResolveRefusesUnimportedExtensionPrefix(t *testing.T) {
-	err := loadExtensionProbe(t, Module{Name: "ze-probe.yang", Content: `module ze-probe {
+	err := loadExtensionProbe(t, fixtureTextModule{Name: "ze-probe.yang", Content: `module ze-probe {
     namespace "urn:ze:probe";
     prefix probe;
     import ze-extensions { prefix ze; }
@@ -73,7 +78,7 @@ func TestResolveRefusesUnimportedExtensionPrefix(t *testing.T) {
         zx:help "Probe leaf.";
     }
 }`})
-	if !errors.Is(err, ErrUndeclaredExtension) {
+	if !errors.Is(err, fixtureCompilerErrors.UndeclaredExtension) {
 		t.Fatalf("Resolve answered %v, want ErrUndeclaredExtension", err)
 	}
 	assertNames(t, err, "module ze-probe", "zx:help", `prefix "zx" resolves to no loaded module`)
@@ -83,7 +88,7 @@ func TestResolveRefusesUnimportedExtensionPrefix(t *testing.T) {
 // the module's own declared extension both resolve. Method: the positive pair
 // of the two refusals above, so a checker that refuses everything goes red.
 func TestResolveAcceptsDeclaredExtensions(t *testing.T) {
-	err := loadExtensionProbe(t, Module{Name: "ze-probe.yang", Content: `module ze-probe {
+	err := loadExtensionProbe(t, fixtureTextModule{Name: "ze-probe.yang", Content: `module ze-probe {
     namespace "urn:ze:probe";
     prefix probe;
     import ze-extensions { prefix ze; }
@@ -104,14 +109,14 @@ func TestResolveAcceptsDeclaredExtensions(t *testing.T) {
 // and a keyword neither declares is refused. Method: a module and its
 // submodule, loaded as two texts.
 func TestResolveAcceptsParentExtensionInSubmodule(t *testing.T) {
-	parent := Module{Name: "ze-probe.yang", Content: `module ze-probe {
+	parent := fixtureTextModule{Name: "ze-probe.yang", Content: `module ze-probe {
     namespace "urn:ze:probe";
     prefix probe;
     include ze-probe-sub;
     extension marker { argument name; }
 }`}
-	submodule := func(keyword string) Module {
-		return Module{Name: "ze-probe-sub.yang", Content: `submodule ze-probe-sub {
+	submodule := func(keyword string) fixtureTextModule {
+		return fixtureTextModule{Name: "ze-probe-sub.yang", Content: `submodule ze-probe-sub {
     belongs-to ze-probe { prefix probe; }
     leaf probe {
         type string;
@@ -123,18 +128,16 @@ func TestResolveAcceptsParentExtensionInSubmodule(t *testing.T) {
 		t.Fatalf("Resolve with the parent's extension: %v", err)
 	}
 	err := loadExtensionProbe(t, parent, submodule("makrer"))
-	if !errors.Is(err, ErrUndeclaredExtension) {
+	if !errors.Is(err, fixtureCompilerErrors.UndeclaredExtension) {
 		t.Fatalf("Resolve answered %v, want ErrUndeclaredExtension", err)
 	}
 	assertNames(t, err, "module ze-probe-sub", "probe:makrer")
 }
 
-// TestDefaultLoaderSurfacesUndeclaredExtension: a registered module carrying
-// `ze:hepl` makes DefaultLoader fail with ErrUndeclaredExtension. Method:
-// register a probe for this test only (RegisterModuleForTest, which also moves
-// the registry generation DefaultLoader caches on).
-func TestDefaultLoaderSurfacesUndeclaredExtension(t *testing.T) {
-	t.Cleanup(RegisterModuleForTest("ze-probe.yang", `module ze-probe {
+// TestCompilerSurfacesUndeclaredExtension rejects built-in source with
+// an undeclared `ze:hepl` before it can be registered as a linked module.
+func TestCompilerSurfacesUndeclaredExtension(t *testing.T) {
+	err := loadExtensionProbe(t, fixtureTextModule{Name: "ze-probe.yang", Content: `module ze-probe {
     namespace "urn:ze:probe";
     prefix probe;
     import ze-extensions { prefix ze; }
@@ -142,10 +145,9 @@ func TestDefaultLoaderSurfacesUndeclaredExtension(t *testing.T) {
         type string;
         ze:hepl "Probe leaf.";
     }
-}`))
-	loader, err := DefaultLoader()
-	if !errors.Is(err, ErrUndeclaredExtension) {
-		t.Fatalf("DefaultLoader answered (%v, %v), want ErrUndeclaredExtension", loader, err)
+}`})
+	if !errors.Is(err, fixtureCompilerErrors.UndeclaredExtension) {
+		t.Fatalf("compiler answered %v, want ErrUndeclaredExtension", err)
 	}
 	assertNames(t, err, "ze:hepl")
 }

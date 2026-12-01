@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/ze-software/ze/internal/component/config/yang"
+	"github.com/ze-software/ze/internal/component/config/yang/compiler"
 )
 
 // Two modules declaring the same two containers, which is the shape a plugin
@@ -57,9 +58,8 @@ const (
 func mergeProbeCompleter(t *testing.T) *Completer {
 	t.Helper()
 
-	loader := yang.NewLoader()
-	require.NoError(t, loader.LoadEmbedded())
-	require.NoError(t, loader.LoadRegistered())
+	loader := compiler.NewLoader()
+	require.NoError(t, loader.AddModuleSources(yang.RegisteredCompiledModules()...))
 	require.NoError(t, loader.AddModuleFromText("ze-test-aaa-merge-conf", firstMergeProbeModule))
 	require.NoError(t, loader.AddModuleFromText("ze-test-zzz-merge-conf", secondMergeProbeModule))
 	resolved, resolveErr := loader.Resolve()

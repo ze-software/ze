@@ -14,6 +14,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/config/yang"
+	"github.com/ze-software/ze/internal/component/config/yang/compiler"
 )
 
 // referenceProbeModule declares a leafref inside a multi-key list entry, one
@@ -61,9 +62,8 @@ func init() {
 // module above.
 func referenceCompleter(t *testing.T) *Completer {
 	t.Helper()
-	loader := yang.NewLoader()
-	require.NoError(t, loader.LoadEmbedded())
-	require.NoError(t, loader.LoadRegistered())
+	loader := compiler.NewLoader()
+	require.NoError(t, loader.AddModuleSources(yang.RegisteredCompiledModules()...))
 	require.NoError(t, loader.AddModuleFromText("ze-test-reference-conf", referenceProbeModule))
 	resolved, err := loader.Resolve()
 	require.NoError(t, err)

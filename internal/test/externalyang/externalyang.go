@@ -169,6 +169,25 @@ const augmentText = `module acme-chrony-conf {
 }
 `
 
+// The reference is to the key of a list supplied by the daemon. The endpoint
+// that starts the fixture also provides the configured instance of that key.
+const leafrefText = `module acme-leafref-conf {
+    namespace "urn:acme:leafref:conf";
+    prefix acme;
+
+    import ze-plugin-conf { prefix bus; }
+
+    container acme-leafref {
+        description "Settings of the external endpoint reference fixture.";
+
+        leaf endpoint {
+            type leafref { path "/bus:bus/bus:endpoint/bus:name"; }
+            description "The name of an endpoint declared on the message bus.";
+        }
+    }
+}
+`
+
 // Valid answers the module with a config root of its own, acme-monitor.
 func Valid() Module {
 	return Module{Name: "acme-monitor-conf", Namespace: "urn:acme:monitor:conf", Text: validText}
@@ -188,6 +207,11 @@ func Clash() Module {
 // container.
 func Augment() Module {
 	return Module{Name: "acme-chrony-conf", Namespace: "urn:acme:chrony:conf", Text: augmentText}
+}
+
+// Leafref answers the module that refers to a key in the daemon's bus config.
+func Leafref() Module {
+	return Module{Name: "acme-leafref-conf", Namespace: "urn:acme:leafref:conf", Text: leafrefText}
 }
 
 // commandsText is the command module the plugin brings beside Valid: one
@@ -351,7 +375,7 @@ func CommandClash() Module {
 // a second text of Valid's module, which a process joins once.
 func Accepted() []Module {
 	var accepted []Module
-	for _, module := range []Module{Valid(), Invalid(), Clash(), Augment()} {
+	for _, module := range []Module{Valid(), Invalid(), Clash(), Augment(), Leafref()} {
 		if module.Refused {
 			continue
 		}

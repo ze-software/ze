@@ -13,10 +13,8 @@ import (
 
 	"github.com/miekg/dns"
 
-	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/core/diagnostic"
-	"github.com/ze-software/ze/internal/plugins/dnsresolver/yang"
 )
 
 // TestDoctorCodes reads the doctor checks this plugin's init() registered and
@@ -48,13 +46,7 @@ func TestDoctorCodes(t *testing.T) {
 // hands each check.
 func doctorTree(t *testing.T, text string) registry.DoctorCheckContext {
 	t.Helper()
-	tree, err := config.ParseTreeWithYANG(text, map[string]string{
-		"ze-dns-resolver-conf.yang": yang.ZeDNSResolverConfYANG,
-	})
-	if err != nil {
-		t.Fatalf("parse tree: %v", err)
-	}
-	return registry.DoctorCheckContext{Tree: tree}
+	return registry.DoctorCheckContext{Tree: parseResolverTree(t, text)}
 }
 
 // resolverText is an enabled resolver config with one listener lan on

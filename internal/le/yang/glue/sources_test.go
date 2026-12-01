@@ -5,6 +5,8 @@ package yangglue
 
 import (
 	"crypto/sha256"
+	"go/parser"
+	"go/token"
 	"os"
 	"path/filepath"
 	"slices"
@@ -14,9 +16,9 @@ import (
 const (
 	hostSchema      = "internal/plugins/host/yang/ze-host-cmd.yang"
 	bgpSchema       = "internal/component/bgp/yang/ze-bgp.yang"
-	bootstrapSchema = "internal/component/config/yang/modules/ze-types.yang"
+	bootstrapSchema = "internal/component/config/yang/coreyang/ze-types.yang"
 	partSchema      = "internal/plugins/host/parts/yang/host-part.yang"
-	migrationSchema = "internal/exabgp/migration/exabgp.yang"
+	migrationSchema = "internal/exabgp/migration/yang/exabgp.yang"
 )
 
 // VALIDATES: compilation and hashing can use the same unchanged source bytes,
@@ -92,23 +94,65 @@ func TestSourceSnapshotFindsAddedAndDeletedInputs(t *testing.T) {
 func TestSourceSnapshotSelectsRequestedImportRevision(t *testing.T) {
 	root := fixture(t)
 	const newest = "internal/component/newest/yang/ze-bgp.yang"
-	write(t, root, hostSchema, "module ze-host-cmd { import ze-bgp { prefix b; revision-date 2025-01-01; } }\n")
-	write(t, root, bgpSchema, "module ze-bgp { revision 2025-01-01; }\n")
-	write(t, root, newest, "module ze-bgp { revision 2026-01-01; }\n")
+	write(t, root, hostSchema, `module ze-host-cmd {
+		namespace "urn:ze:host:cmd";
+		prefix host;
+		import ze-bgp { prefix b; revision-date 2025-01-01; }
+	}`)
+	write(t, root, bgpSchema, `module ze-bgp {
+		namespace "urn:ze:bgp";
+		prefix b;
+		revision 2025-01-01;
+	}`)
+	write(t, root, newest, `module ze-bgp {
+		namespace "urn:ze:bgp";
+		prefix b;
+		revision 2026-01-01;
+	}`)
 	snapshot := requireSourceSnapshot(t, root)
-	closure := closureDigests(t, snapshot, hostSchema)
-	if len(closure) != 2 || closure[0].path != bgpSchema || closure[1].path != hostSchema {
-		t.Fatalf("the requested revision did not select %s: %+v", bgpSchema, closure)
+	sources, err := snapshot.closure(requireSnapshotFile(t, snapshot, hostSchema))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(sources) != 2 || sources[0].path != bgpSchema || sources[1].path != hostSchema {
+		t.Fatalf("the requested revision did not select %s: %+v", bgpSchema, sourceDigests(sources))
 	}
 
-	imports, err := dependencyImports(root, "example.test/glue", snapshot)
+	// Compile just this closure. One daemon cannot register two revisions of
+	// the same module name, but the input selector must still honor the import.
+	modules, _, err := compileFiles(sources)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const modulePath = "example.test/glue"
+	inputs := map[string][]*sourceFile{"ze-host-cmd": sources}
+	outputs, err := collectCompiledOutputs(root, modulePath, modules, compiledTargets(root, snapshot), inputs)
 	if err != nil {
 		t.Fatal(err)
 	}
 	host := filepath.Join(root, "internal", "plugins", "host", "yang")
-	want := []string{"example.test/glue/internal/component/bgp/yang"}
-	if got := imports[host]; !slices.Equal(got, want) {
-		t.Fatalf("generated imports %v, want %v", got, want)
+	index := slices.IndexFunc(outputs, func(output *compiledOutput) bool { return output.target.directory == host })
+	if index < 0 {
+		t.Fatal("no generated package for the importing module")
+	}
+	output := outputs[index]
+	registration, err := renderCompiledRegistration(output.target.packageName, modulePath, output.modules, output.dependencies)
+	if err != nil {
+		t.Fatal(err)
+	}
+	file, err := parser.ParseFile(token.NewFileSet(), registerFileName, registration, parser.ImportsOnly)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var imports []string
+	for _, spec := range file.Imports {
+		if spec.Name != nil && spec.Name.Name == "_" {
+			imports = append(imports, spec.Path.Value)
+		}
+	}
+	want := []string{`"example.test/glue/internal/component/bgp/yang"`}
+	if !slices.Equal(imports, want) {
+		t.Fatalf("generated blank imports %v, want %v", imports, want)
 	}
 }
 

@@ -32,7 +32,7 @@ func init() {
 		Name:                    pluginName,
 		Description:             "GeoDNS server: DNS answers selected by client source IP (RFC 1035, RFC 7871 client-subnet)",
 		Features:                "yang",
-		YANG:                    geodnsyang.ZeGeodnsConfYANG,
+		YANG:                    geodnsyang.ZeGeodnsConf,
 		ConfigRoots:             []string{configRootService},
 		InProcessConfigVerifier: verifyGeoDNSConfig,
 		RunEngine:               runGeoDNSPlugin,

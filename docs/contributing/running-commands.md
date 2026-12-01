@@ -528,6 +528,13 @@ pass it with `-tags`, prefixed by `ze_core`:
 tags="ze_core $(awk '$1 ~ /^ze_/ {print $1}' feature-gates.txt | sort -u | tr '\n' ' ')"
 ```
 
+Go builds use generated schema files from the checkout. For a direct Go command,
+prepare them from the checkout root with
+`CGO_ENABLED=0 go run ./internal/le/yang/glue/gen ensure`. The command reuses the
+generated Go when its hashes match and regenerates it when the inputs change.
+For a cross-build, run the generator on the host before setting the target
+`GOOS` and `GOARCH` for `go build`.
+
 ## What `./le test unit all` covers
 
 `all` runs `./...` under the feature tag set and the race detector, then each
@@ -2303,6 +2310,12 @@ root and named-build identity, while preserving the parent job setting. Keep
 `job` does not parse shell commands or `env` wrappers.
 <!-- source: internal/le/job/process.go -- commandEnvironment, goTestRace, goFlagsRace -->
 <!-- source: internal/le/go/toolchain/gotoolchain.go -- EffectiveGoFlags -->
+
+A direct `go build`, `go run`, `go test` or `go vet` through `./le job run` checks
+the built-in YANG cache before Go compiles a package in a Ze checkout. A leading
+`go -C` selects the checkout to check. The job runs the generator from that
+checkout, even when the running `le` was built from another revision.
+<!-- source: internal/le/job/go_yang.go -- PrepareGoYANG -->
 
 Carry the feature tags from the recipe in "A bare `go test` is not `./le test
 unit`", or the run judges a tree in which no gated plugin registers. These two

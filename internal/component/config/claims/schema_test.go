@@ -5,7 +5,8 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	configyang "github.com/ze-software/ze/internal/component/config/yang"
+	"github.com/ze-software/ze/internal/component/config/yang/compiler"
+	"github.com/ze-software/ze/internal/component/config/yang/coreyang"
 )
 
 const fixtureYANG = `module ze-fixture-conf {
@@ -31,8 +32,8 @@ const fixtureYANG = `module ze-fixture-conf {
 // VALIDATES: the config-schema tree carries config data nodes only.
 // PREVENTS: the gate reporting read-only state as undelivered config.
 func TestSchemaTreeSkipsNonConfigNodes(t *testing.T) {
-	l := configyang.NewLoader()
-	if err := l.LoadEmbedded(); err != nil {
+	l := compiler.NewLoader()
+	if err := l.AddModuleSources(coreyang.ZeTypes, coreyang.ZeExtensions); err != nil {
 		t.Fatalf("LoadEmbedded: %v", err)
 	}
 	if err := l.AddModuleFromText("ze-fixture-conf.yang", fixtureYANG); err != nil {
@@ -91,7 +92,7 @@ func TestSchemaTreeAttributesAugmentedConfigToItsModule(t *testing.T) {
         uses owner:settings;
     }
 }`
-	loader := configyang.NewLoader()
+	loader := compiler.NewLoader()
 	require.NoError(t, loader.AddModuleFromText("ze-claims-owner-conf.yang", owner))
 	require.NoError(t, loader.AddModuleFromText("ze-claims-augment-conf.yang", extension))
 	resolved, err := loader.Resolve()

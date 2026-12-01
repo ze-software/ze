@@ -61,11 +61,8 @@ const constraintProbeModule = `module ze-test-constraint-conf {
 func constraintProbe(t *testing.T) *Resolved {
 	t.Helper()
 
-	loader := NewLoader()
-	if err := loader.LoadEmbedded(); err != nil {
-		t.Fatalf("load embedded modules: %v", err)
-	}
-	if err := loader.LoadRegistered(); err != nil {
+	loader := newFixtureCompiler()
+	if err := loader.AddRegisteredSources(); err != nil {
 		t.Fatalf("load registered modules: %v", err)
 	}
 	if err := loader.AddModuleFromText("ze-test-constraint-conf", constraintProbeModule); err != nil {

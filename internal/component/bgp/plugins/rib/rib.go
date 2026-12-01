@@ -1883,7 +1883,7 @@ func getLocalASN(event *Event) uint32 {
 
 // GetYANG returns the embedded YANG for the RIB plugin.
 func GetYANG() string {
-	return yang.ZeRibYANG
+	return yang.ZeRib.SourceText()
 }
 
 // shapeDoc, shapeMap and shapeTab are the wire spellings of what an answer holds

@@ -10,10 +10,7 @@ import (
 )
 
 func TestSchema_ZeAuthzOwnsSharedAuthenticationUsers(t *testing.T) {
-	loader := configyang.NewLoader()
-	require.NoError(t, loader.LoadEmbedded())
-	require.NoError(t, loader.LoadRegistered())
-	schema, err := loader.Resolve()
+	schema, err := configyang.DefaultLoader()
 	require.NoError(t, err)
 
 	module, held := schema.Module("ze-authz-conf")

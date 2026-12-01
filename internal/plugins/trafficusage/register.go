@@ -19,7 +19,7 @@ func init() {
 		Name:        Name,
 		Description: "eBPF TCX per-port and per-IP byte accounting",
 		Features:    "yang",
-		YANG:        trafficusageyang.ZeTrafficUsageConfYANG,
+		YANG:        trafficusageyang.ZeTrafficUsageConf,
 		ConfigRoots: []string{configRoot},
 		// The poller and the snapshot-driven interface lifecycle run off the
 		// iface rate tracker's per-second callback (RegisterCollectNotify),

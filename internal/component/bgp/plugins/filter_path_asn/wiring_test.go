@@ -5,8 +5,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/ze-software/ze/internal/component/policy"
-
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -16,6 +14,7 @@ import (
 	_ "github.com/ze-software/ze/internal/component/bgp/yang"
 	"github.com/ze-software/ze/internal/component/config"
 	_ "github.com/ze-software/ze/internal/component/hub/yang"
+	"github.com/ze-software/ze/internal/component/policy"
 	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
@@ -192,7 +191,7 @@ func TestPositionBoundsFireWhenTheTreeIsWalked(t *testing.T) {
 			require.Error(t, parseErr, "the parse must enforce the leaf-list length bound")
 			assert.Contains(t, parseErr.Error(), tc.want)
 
-			validator, err := config.YANGValidatorWithPlugins(nil)
+			validator, err := config.YANGValidator()
 			require.NoError(t, err)
 
 			var messages []string

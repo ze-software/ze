@@ -15,11 +15,10 @@ import (
 	"github.com/ze-software/ze/internal/component/bfd/api"
 	bfdyang "github.com/ze-software/ze/internal/component/bfd/yang"
 	"github.com/ze-software/ze/internal/component/config"
+	configyang "github.com/ze-software/ze/internal/component/config/yang"
+	"github.com/ze-software/ze/internal/component/config/yang/coreyang"
+	"github.com/ze-software/ze/internal/component/config/yang/model"
 	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
-
-	// The bfd command module imports ze-cli-show-cmd, and the YANG loader
-	// resolves every registered module, so the show module must be registered.
-	_ "github.com/ze-software/ze/internal/component/cmd/show/yang"
 )
 
 // rfc5880KeyConfigText renders a bfd config holding one profile whose auth
@@ -39,6 +38,15 @@ func rfc5880KeyConfigText(authType, secret string) string {
 		"}\n"
 }
 
+// rfc5880ParseKeyTree links the generated BFD config module and its import.
+func rfc5880ParseKeyTree(text string) (*config.Tree, error) {
+	linked, err := configyang.Link([]*model.Module{coreyang.ZeExtensions, bfdyang.ZeBFDConf})
+	if err != nil {
+		return nil, err
+	}
+	return config.ParseTreeWithYANG(text, linked)
+}
+
 // rfc5880SecretFromConfigText drives the whole management path: the config
 // text is parsed against the bfd YANG module, the plugin map is serialized as
 // the config section the plugin receives, parseSections loads it, and
@@ -46,9 +54,7 @@ func rfc5880KeyConfigText(authType, secret string) string {
 // It returns the secret that request carries.
 func rfc5880SecretFromConfigText(t *testing.T, authType, secret string) []byte {
 	t.Helper()
-	tree, err := config.ParseTreeWithYANG(rfc5880KeyConfigText(authType, secret), map[string]string{
-		configRoot: bfdyang.ZeBFDConfYANG,
-	})
+	tree, err := rfc5880ParseKeyTree(rfc5880KeyConfigText(authType, secret))
 	if err != nil {
 		t.Fatalf("%s secret %q: config parse refused it: %v", authType, secret, err)
 	}

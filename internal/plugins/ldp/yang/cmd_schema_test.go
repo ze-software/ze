@@ -14,7 +14,7 @@ func TestLDPCmdSchemaOwnsShowLDP(t *testing.T) {
 		`ze:command "ze-ldp:show-binding"`,
 		"container ldp",
 	} {
-		if !strings.Contains(ZeLDPCmdYANG, want) {
+		if !strings.Contains(ZeLDPCmd.SourceText(), want) {
 			t.Errorf("ze-ldp-cmd.yang must declare %q so removing the ldp component removes the show ldp surface", want)
 		}
 	}

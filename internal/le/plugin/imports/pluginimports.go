@@ -22,7 +22,6 @@
 package pluginimports
 
 import (
-	"bufio"
 	"bytes"
 	"errors"
 	"go/ast"
@@ -103,11 +102,12 @@ const featureGatesManifest = "feature-gates.txt"
 // registers INTO, so never a schema package of its own.
 const registryPackage = "component/config/yang"
 
-// The two directory names a YANG schema package is declared under. A register.go
-// in either belongs to discoverSchemas; anywhere else it is a plugin.
+// The directory names for YANG registration packages. The core library
+// uses coreyang so its generated init can import the config/yang registry.
 const (
-	schemaDir = "schema"
-	yangDir   = "yang"
+	schemaDir   = "schema"
+	yangDir     = "yang"
+	coreYangDir = "coreyang"
 )
 
 // PluginSearchRoots answers every directory a plugin register.go can sit under,
@@ -211,77 +211,60 @@ func firstNaming(named map[string]bool, imps []string) []string {
 }
 
 // fileHolds reports whether any line of path contains substr.
-//
-// A file that cannot be opened, or whose scan ends early, is an ERROR. Answering
-// false there is the fail-open this port exists to close: it is
-// indistinguishable from a file that genuinely does not hold the text, and the
-// consequence is a package silently missing from the composition root.
 func fileHolds(pathname, substr string) (bool, error) {
-	f, err := os.Open(pathname) //nolint:gosec // a build tool reads the checkout it was pointed at
-	if err != nil {
-		return false, err
-	}
-	defer f.Close() //nolint:errcheck // read-only
-
-	scanner := bufio.NewScanner(f)
-	for scanner.Scan() {
-		if strings.Contains(scanner.Text(), substr) {
-			return true, nil
-		}
-	}
-
-	return false, scanner.Err()
+	needle := []byte(substr)
+	return fileMatchesLine(pathname, func(line []byte) bool { return bytes.Contains(line, needle) })
 }
 
 // callsRegisterRPCs reports whether path holds a CALL to RegisterRPCs, rather
 // than a comment about one or the function's own declaration.
 func callsRegisterRPCs(pathname string) (bool, error) {
-	f, err := os.Open(pathname) //nolint:gosec // a build tool reads the checkout it was pointed at
-	if err != nil {
-		return false, err
-	}
-	defer f.Close() //nolint:errcheck // read-only
-
-	scanner := bufio.NewScanner(f)
-	for scanner.Scan() {
-		line := strings.TrimSpace(scanner.Text())
-		if strings.HasPrefix(line, "//") {
-			continue
+	return fileMatchesLine(pathname, func(line []byte) bool {
+		line = bytes.TrimSpace(line)
+		if bytes.HasPrefix(line, []byte("//")) {
+			return false
 		}
-		if strings.Contains(line, "RegisterRPCs(") && !strings.Contains(line, "func ") {
-			return true, nil
-		}
-	}
-
-	return false, scanner.Err()
+		return bytes.Contains(line, []byte("RegisterRPCs(")) && !bytes.Contains(line, []byte("func "))
+	})
 }
 
 // fileImportsPath reports whether file names fragment inside an import
 // statement, ignoring comments.
 func fileImportsPath(file, fragment string) (bool, error) {
-	f, err := os.Open(file) //nolint:gosec // a build tool reads the checkout it was pointed at
+	needle := []byte(fragment)
+	inImport := false
+	return fileMatchesLine(file, func(line []byte) bool {
+		line = bytes.TrimSpace(line)
+		switch {
+		case bytes.HasPrefix(line, []byte("import (")):
+			inImport = true
+		case inImport && bytes.Equal(line, []byte(")")):
+			inImport = false
+		case inImport && bytes.Contains(line, needle) && !bytes.HasPrefix(line, []byte("//")):
+			return true
+		case !inImport && bytes.HasPrefix(line, []byte("import ")) && bytes.Contains(line, needle):
+			return true
+		}
+		return false
+	})
+}
+
+// fileMatchesLine checks a complete file so any read failure is distinct from
+// an absent registration. Generated Go can hold a full YANG source on one line.
+func fileMatchesLine(pathname string, match func([]byte) bool) (bool, error) {
+	source, err := os.ReadFile(pathname) //nolint:gosec // a build tool reads the checkout it was pointed at
 	if err != nil {
 		return false, err
 	}
-	defer f.Close() //nolint:errcheck // read-only
-
-	inImport := false
-	scanner := bufio.NewScanner(f)
-	for scanner.Scan() {
-		line := strings.TrimSpace(scanner.Text())
-		switch {
-		case strings.HasPrefix(line, "import ("):
-			inImport = true
-		case inImport && line == ")":
-			inImport = false
-		case inImport && strings.Contains(line, fragment) && !strings.HasPrefix(line, "//"):
-			return true, nil
-		case !inImport && strings.HasPrefix(line, "import ") && strings.Contains(line, fragment):
+	for line := range bytes.Lines(source) {
+		line = bytes.TrimSuffix(line, []byte("\n"))
+		line = bytes.TrimSuffix(line, []byte("\r"))
+		if match(line) {
 			return true, nil
 		}
 	}
 
-	return false, scanner.Err()
+	return false, nil
 }
 
 // pkgImportsPath reports whether any non-test .go file of dir imports fragment.
@@ -348,8 +331,8 @@ func discoverPlugins(root, module string) ([]string, error) {
 			if d.IsDir() || d.Name() != "register.go" {
 				return nil
 			}
-			// schema/ and yang/ register.go belong to discoverSchemas.
-			if base := filepath.Base(filepath.Dir(pathname)); base == schemaDir || base == yangDir {
+			// Schema registration belongs to discoverSchemas.
+			if isSchemaRegistrationDir(filepath.Base(filepath.Dir(pathname))) {
 				return nil
 			}
 			// A package marked codegen:skip is wired by cmd/ze/main.go and
@@ -384,8 +367,13 @@ func discoverPlugins(root, module string) ([]string, error) {
 	return plugins, nil
 }
 
-// discoverSchemas finds the schema packages that register YANG modules: a
-// schema/ or yang/ register.go importing config/yang, anywhere under internal/.
+func isSchemaRegistrationDir(name string) bool {
+	return name == schemaDir || name == yangDir || name == coreYangDir
+}
+
+// discoverSchemas finds the generated packages importing the YANG registry
+// to register their modules. An isolated importer of the model is not a
+// registration package, including the ExaBGP migration schema.
 // A schema package under internal/plugins is included because its plugin parent
 // does not import it.
 func discoverSchemas(root, module string) ([]string, error) {
@@ -398,7 +386,7 @@ func discoverSchemas(root, module string) ([]string, error) {
 		if isTestTree(pathname) || d.IsDir() || filepath.Base(pathname) != "register.go" {
 			return nil
 		}
-		if base := filepath.Base(filepath.Dir(pathname)); base != schemaDir && base != yangDir {
+		if !isSchemaRegistrationDir(filepath.Base(filepath.Dir(pathname))) {
 			return nil
 		}
 
@@ -411,7 +399,8 @@ func discoverSchemas(root, module string) ([]string, error) {
 			return nil
 		}
 
-		holds, readErr := fileHolds(pathname, "config/yang")
+		registryImport := strconv.Quote(module + "/internal/" + registryPackage)
+		holds, readErr := fileHolds(pathname, registryImport)
 		if readErr != nil {
 			return readErr
 		}

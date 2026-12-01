@@ -19,7 +19,7 @@ func TestTrafficUsageCmdSchemaOwnsShowTrafficUsage(t *testing.T) {
 		"container usage",
 		"container show",
 	} {
-		if !strings.Contains(ZeTrafficUsageCmdYANG, want) {
+		if !strings.Contains(ZeTrafficUsageCmd.SourceText(), want) {
 			t.Errorf("ze-traffic-usage-cmd.yang must declare %q so removing the traffic-usage plugin removes the show traffic usage command surface", want)
 		}
 	}
@@ -34,7 +34,7 @@ func TestTrafficUsageConfSchemaOwnsConfigRoot(t *testing.T) {
 		"list interface",
 		"leaf track-ip",
 	} {
-		if !strings.Contains(ZeTrafficUsageConfYANG, want) {
+		if !strings.Contains(ZeTrafficUsageConf.SourceText(), want) {
 			t.Errorf("ze-traffic-usage-conf.yang must declare %q so the config surface lives with the plugin", want)
 		}
 	}

@@ -12,7 +12,7 @@ func TestPKICmdSchemaOwnsShowCommands(t *testing.T) {
 		`augment "/clishowcmd:show"`,
 		"container pki",
 	} {
-		if !strings.Contains(ZePKICmdYANG, want) {
+		if !strings.Contains(ZePKICmd.SourceText(), want) {
 			t.Errorf("ze-pki-cmd.yang must declare %q so removing PKI removes its show surface", want)
 		}
 	}

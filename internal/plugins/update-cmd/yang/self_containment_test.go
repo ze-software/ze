@@ -16,7 +16,7 @@ func TestUpdateShowCmdSchemaOwnsSystemUpdate(t *testing.T) {
 		"container update",
 		"container history",
 	} {
-		if !strings.Contains(ZeUpdateShowCmdYANG, want) {
+		if !strings.Contains(ZeUpdateShowCmd.SourceText(), want) {
 			t.Errorf("ze-update-show-cmd.yang must declare %q so removing the update component removes the surface", want)
 		}
 	}
@@ -40,7 +40,7 @@ func TestUpdateFirmwareCmdSchemaOwnsFirmware(t *testing.T) {
 		"container restart",
 		"container rollback",
 	} {
-		if !strings.Contains(ZeUpdateFirmwareCmdYANG, want) {
+		if !strings.Contains(ZeUpdateFirmwareCmd.SourceText(), want) {
 			t.Errorf("ze-update-firmware-cmd.yang must declare %q so removing the update component removes the surface", want)
 		}
 	}

@@ -13,6 +13,8 @@ import (
 	rawyang "github.com/ze-software/ze/internal/component/bgp/plugins/cmd/raw/yang"
 	"github.com/ze-software/ze/internal/component/command"
 	configyang "github.com/ze-software/ze/internal/component/config/yang"
+	"github.com/ze-software/ze/internal/component/config/yang/compiler"
+	"github.com/ze-software/ze/internal/component/config/yang/coreyang"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 )
 
@@ -21,17 +23,17 @@ import (
 // rest of the binary happened to register.
 func withdrawTree(t *testing.T) *command.Node {
 	t.Helper()
-	loader := configyang.NewLoader()
-	if err := loader.LoadEmbedded(); err != nil {
+	loader := compiler.NewLoader()
+	if err := loader.AddModuleSources(coreyang.ZeTypes, coreyang.ZeExtensions); err != nil {
 		t.Fatalf("load the embedded modules: %v", err)
 	}
-	if err := loader.AddModuleFromText("ze-cli-announce-cmd", yang.ZeCliAnnounceCmdYANG); err != nil {
+	if err := loader.AddModuleFromText("ze-cli-announce-cmd", yang.ZeCliAnnounceCmd.SourceText()); err != nil {
 		t.Fatalf("load the announce module: %v", err)
 	}
 	// ze-raw-cmd owns the send and bgp containers and declares the selector
 	// every command below bgp inherits. Without it this tree renders each form
 	// with no selector, which is a grammar the daemon does not run.
-	if err := loader.AddModuleFromText("ze-raw-cmd", rawyang.ZeRawCmdYANG); err != nil {
+	if err := loader.AddModuleFromText("ze-raw-cmd", rawyang.ZeRawCmd.SourceText()); err != nil {
 		t.Fatalf("load the raw module: %v", err)
 	}
 	schema, err := loader.Resolve()

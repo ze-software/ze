@@ -245,7 +245,7 @@ func TestCreateBgpPeerDispatchNamesTheFaultNotTheSelector(t *testing.T) {
 // PREVENTS: a keyword added to one half alone, which is a command an operator
 // can type and cannot complete, or a leaf nothing reads.
 func TestCreateBgpPeerKeywordsAreDeclaredInYANG(t *testing.T) {
-	module := peeryang.ZePeerCmdYANG
+	module := peeryang.ZePeerCmd.SourceText()
 	start := strings.Index(module, "container create {")
 	require.NotEqual(t, -1, start, "the command module declares the create verb")
 	create := module[start:]

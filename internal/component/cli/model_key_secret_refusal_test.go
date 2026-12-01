@@ -13,6 +13,7 @@ import (
 	"github.com/ze-software/ze/internal/component/config"
 	configyang "github.com/ze-software/ze/internal/component/config/yang"
 	"github.com/ze-software/ze/internal/core/opererr"
+	"github.com/ze-software/ze/internal/test/yangtest"
 )
 
 // TestModelKeyRefusalMasksFollowingSecret exercises cmdSet's complete correction
@@ -31,7 +32,7 @@ func TestModelKeyRefusalMasksFollowingSecret(t *testing.T) {
     }
   }
 }`
-	t.Cleanup(configyang.RegisterModuleForTest("ze-model-key-secret-conf.yang", module))
+	t.Cleanup(yangtest.UseModule(t, "ze-model-key-secret-conf.yang", module))
 	for _, user := range []string{"", "alice"} {
 		for _, nested := range []bool{false, true} {
 			for _, secret := range []string{"private value", `private"value`, `private\value`} {

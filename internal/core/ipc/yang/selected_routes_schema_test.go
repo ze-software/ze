@@ -14,7 +14,7 @@ import (
 // VALIDATES: the published selected-route RPC accepts the SDK's optional
 // refresh flag and declares every numeric outcome, including unchanged.
 func TestSelectedRoutesSchemaMatchesPublicValues(t *testing.T) {
-	statements, err := goyang.Parse(ZePluginEngineYANG, "ze-plugin-engine.yang")
+	statements, err := goyang.Parse(ZePluginEngine.SourceText(), "ze-plugin-engine.yang")
 	require.NoError(t, err)
 	module := identitySchemaChild(t, statements, "module", "ze-plugin-engine")
 	operation := identitySchemaChild(t, module.SubStatements(), "rpc", "select-routes")

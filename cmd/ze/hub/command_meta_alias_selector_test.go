@@ -9,6 +9,8 @@ import (
 
 	"github.com/ze-software/ze/internal/component/command"
 	yangloader "github.com/ze-software/ze/internal/component/config/yang"
+	"github.com/ze-software/ze/internal/component/config/yang/compiler"
+	"github.com/ze-software/ze/internal/component/config/yang/coreyang"
 	"github.com/ze-software/ze/internal/component/plugin"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/textbuf"
@@ -90,8 +92,8 @@ func TestCommandAliasMetadataInvokesTheTypedOriginalPath(t *testing.T) {
 
 func selectorAliasSchema(t *testing.T) *yangloader.Resolved {
 	t.Helper()
-	loader := yangloader.NewLoader()
-	require.NoError(t, loader.LoadEmbedded())
+	loader := compiler.NewLoader()
+	require.NoError(t, loader.AddModuleSources(coreyang.ZeTypes, coreyang.ZeExtensions))
 	require.NoError(t, loader.AddModuleFromText("ze-selector-fixture-api", `module ze-selector-fixture-api {
  namespace "urn:ze:selector-fixture:api"; prefix api;
  import ze-extensions { prefix ze; }

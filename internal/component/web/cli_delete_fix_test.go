@@ -10,7 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/ze-software/ze/internal/component/config"
-	configyang "github.com/ze-software/ze/internal/component/config/yang"
+	"github.com/ze-software/ze/internal/test/yangtest"
 )
 
 // TestWebPrintedDeleteFixKeepsAcceptedMembers replays the commit's actual
@@ -30,7 +30,7 @@ func TestWebPrintedDeleteFixKeepsAcceptedMembers(t *testing.T) {
     }
   }
 }`
-	t.Cleanup(configyang.RegisterModuleForTest("ze-web-member-repair-conf.yang", module))
+	t.Cleanup(yangtest.UseModule(t, "ze-web-member-repair-conf.yang", module))
 	installPeerValidator(t, func(*config.Tree) error { return nil })
 	for _, memberKind := range []string{"plain", "bracket"} {
 		for _, position := range []string{"", "bgp"} {

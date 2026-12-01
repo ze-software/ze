@@ -40,7 +40,7 @@ func init() {
 		Name:        Name,
 		Description: "DDoS observability: incident store and show ddos status/incidents CLI",
 		Features:    "yang",
-		YANG:        observeyang.ZeDdosObserveConfYANG,
+		YANG:        observeyang.ZeDdosObserveConf,
 		ConfigRoots: []string{configRoot},
 		RunEngine:   runEngine,
 		ConfigureEngineLogger: func(loggerName string) {

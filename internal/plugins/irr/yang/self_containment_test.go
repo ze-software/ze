@@ -17,7 +17,7 @@ func TestIRRSchemaOwnsItsSurface(t *testing.T) {
 		`ze:command "ze-irr:clear-irr-asn"`,
 		`ze:command "ze-irr:clear-irr-as-set"`,
 	} {
-		if !strings.Contains(ZeIrrCmdYANG, want) {
+		if !strings.Contains(ZeIrrCmd.SourceText(), want) {
 			t.Errorf("ze-irr-cmd.yang must declare %q", want)
 		}
 	}
@@ -28,7 +28,7 @@ func TestIRRSchemaOwnsItsSurface(t *testing.T) {
 		`default "3600"`,
 		`default "whois.radb.net"`,
 	} {
-		if !strings.Contains(ZeIrrConfYANG, want) {
+		if !strings.Contains(ZeIrrConf.SourceText(), want) {
 			t.Errorf("ze-irr-conf.yang must declare %q", want)
 		}
 	}

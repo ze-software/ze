@@ -27,5 +27,7 @@ jobs:
         run: |
           CGO_ENABLED=0 go install -mod=vendor golang.org/x/vuln/cmd/govulncheck
           echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+      - name: Prepare compiled YANG
+        run: CGO_ENABLED=0 go run ./internal/le/yang/glue/gen ensure
       - name: Scan reachable dependencies
         run: ./le verify deps vulnerability

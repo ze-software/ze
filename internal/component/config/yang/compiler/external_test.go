@@ -1,0 +1,114 @@
+// Design: docs/architecture/config/yang-config-design.md -- external compile closures.
+
+package compiler
+
+import (
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	configyang "github.com/ze-software/ze/internal/component/config/yang"
+	"github.com/ze-software/ze/internal/component/config/yang/model"
+)
+
+// TestCompileExternalUsesImportAndIncludeClosure pins that an external
+// augment sees imported built-in data and the submodule's imported type.
+// The unrelated registered declaration intentionally has unreadable retained
+// text, so reading any built-in outside the import closure fails the test.
+func TestCompileExternalUsesImportAndIncludeClosure(t *testing.T) {
+	base := compileFixture(t, map[string]string{
+		"host.yang": `module closure-host-conf {
+			yang-version 1.1; namespace "urn:closure:host"; prefix host;
+			include closure-host-part;
+			container host { uses host-settings; }
+		}`,
+		"host-part.yang": `submodule closure-host-part {
+			yang-version 1.1; belongs-to closure-host-conf { prefix host; }
+			import closure-types { prefix types; }
+			grouping host-settings { leaf name { type types:address; } }
+		}`,
+		"types.yang": `module closure-types {
+			yang-version 1.1; namespace "urn:closure:types"; prefix types;
+			typedef address { type string { length "2..10"; } }
+		}`,
+	})
+	base = append(base, &model.Module{
+		Name: "closure-unrelated", Namespace: "urn:closure:unrelated",
+		Sources: []model.Source{{Name: "closure-unrelated", File: "unrelated.yang", Text: "unreadable input"}},
+	})
+	linked, err := configyang.Link(base)
+	require.NoError(t, err)
+	declaration, err := ExternalModuleFromText("closure-fixture", `module closure-extension {
+		yang-version 1.1; namespace "urn:closure:extension"; prefix ext;
+		import closure-host-conf { prefix host; }
+		augment "/host:host" { leaf peer { type leafref { path "../host:name"; } } }
+	}`)
+	require.NoError(t, err)
+
+	entered := ExternalCompileCalls()
+	compiled, err := CompileExternal(linked, []configyang.ExternalModule{declaration})
+	require.NoError(t, err)
+	require.Equal(t, entered+1, ExternalCompileCalls())
+	require.Len(t, compiled, 1)
+	require.Equal(t, declaration, compiled[0].Declaration)
+
+	joined, err := configyang.Join(linked, compiled, configyang.NewValidatorRegistry())
+	require.NoError(t, err)
+	validator := configyang.NewValidator(joined)
+	assert.NoError(t, validator.Validate("host/peer", "alias"))
+	assert.Error(t, validator.Validate("host/peer", "a"))
+}
+
+// TestCompileExternalDeviationChecksReferencesOutsideClosure verifies that
+// the compiled link judges a built-in reference the external parser did not
+// load and whose target a valid deviation removes.
+func TestCompileExternalDeviationChecksReferencesOutsideClosure(t *testing.T) {
+	base := compileFixture(t, map[string]string{
+		"target.yang": `module closure-target-conf {
+			yang-version 1.1; namespace "urn:closure:target"; prefix target;
+			container target { leaf name { type string; } }
+		}`,
+		"holder.yang": `module closure-holder-conf {
+			yang-version 1.1; namespace "urn:closure:holder"; prefix holder;
+			import closure-target-conf { prefix target; }
+			container holder { leaf peer { type leafref { path "/target:target/target:name"; } } }
+		}`,
+	})
+	linked, err := configyang.Link(base)
+	require.NoError(t, err)
+	declaration, err := ExternalModuleFromText("closure-deviator", `module closure-deviation {
+		yang-version 1.1; namespace "urn:closure:deviation"; prefix ext;
+		import closure-target-conf { prefix target; }
+		deviation "/target:target/target:name" { deviate not-supported; }
+	}`)
+	require.NoError(t, err)
+	companion, err := ExternalModuleFromText("closure-companion", `module closure-companion-conf {
+		yang-version 1.1; namespace "urn:closure:companion"; prefix companion;
+		container companion { leaf name { type string; } }
+	}`)
+	require.NoError(t, err)
+	compiled, err := CompileExternal(linked, []configyang.ExternalModule{companion, declaration})
+	require.NoError(t, err)
+	loaders := LoaderCreations()
+	joined, err := configyang.Join(linked, compiled, configyang.NewValidatorRegistry())
+	require.Nil(t, joined)
+	require.ErrorIs(t, err, configyang.ErrLeafrefPath)
+	assert.ErrorContains(t, err, "closure-deviator")
+	assert.NotContains(t, err.Error(), "closure-companion")
+	assert.ErrorContains(t, err, "holder.yang")
+	assert.ErrorContains(t, err, "/target:target/target:name")
+	assert.Equal(t, loaders, LoaderCreations(), "diagnostic attribution must stay on the compiled graph")
+	assert.True(t, linked.ModuleRoot("closure-target-conf").Child("target").Child("name").Valid())
+}
+
+func compileFixture(t *testing.T, texts map[string]string) []*model.Module {
+	t.Helper()
+	loader := NewLoader()
+	for file, text := range texts {
+		require.NoError(t, loader.AddModuleFromText(file, text))
+	}
+	modules, _, err := loader.Compile()
+	require.NoError(t, err)
+	return modules
+}

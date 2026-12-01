@@ -15,8 +15,23 @@ import (
 	"testing"
 
 	"github.com/ze-software/ze/internal/component/config"
+	"github.com/ze-software/ze/internal/component/config/yang"
 	ospfyang "github.com/ze-software/ze/internal/plugins/ospf/yang"
 )
+
+func rfc2328VirtualLinkSchema(t *testing.T) *yang.Resolved {
+	t.Helper()
+	schema, err := yang.DefaultLoader()
+	if err != nil {
+		t.Fatalf("link OSPF schema: %v", err)
+	}
+	module := ospfyang.ZeOSPFConf
+	source, ok := schema.ModuleSource(module.Name)
+	if !ok || source.Text != module.SourceText() {
+		t.Fatalf("the linked schema does not carry the source of %s", module.Name)
+	}
+	return schema
+}
 
 // rfc2328VirtualLinkConfigText returns an ABR config with a virtual link to 10.0.0.2 through
 // Transit area 0.0.0.1, with extra appended inside the virtual-link block.
@@ -49,7 +64,7 @@ func rfc2328VirtualLinkConfigText(extra string) string {
 // TestRFC2328VirtualLinkCostNotConfigurable: the virtual link parses without a cost, and a
 // cost statement under it is refused by the parser.
 func TestRFC2328VirtualLinkCostNotConfigurable(t *testing.T) {
-	schema := map[string]string{"ospf": ospfyang.ZeOSPFConfYANG}
+	schema := rfc2328VirtualLinkSchema(t)
 	tree, err := config.ParseTreeWithYANG(rfc2328VirtualLinkConfigText(""), schema)
 	if err != nil {
 		t.Fatalf("a virtual link without a cost was refused: %v", err)
@@ -68,8 +83,8 @@ func TestRFC2328VirtualLinkCostNotConfigurable(t *testing.T) {
 
 	// RFC requirement: RFC2328-15-2 negative -- the cost of a virtual link is not configured:
 	// config text with `cost 10` inside the virtual-link block is refused by the YANG-driven
-	// parser over ZeOSPFConfYANG, whose virtual-link list declares no cost leaf, and the
-	// refusal names the cost statement.
+	// parser over the registered ZeOSPFConf schema. Its virtual-link list declares no cost
+	// leaf, and the refusal names the cost statement.
 	_, err = config.ParseTreeWithYANG(rfc2328VirtualLinkConfigText("                cost 10"), schema)
 	if err == nil {
 		t.Fatal("a cost statement under a virtual link was accepted")
@@ -116,7 +131,7 @@ func rfc2328VirtualLinkV3ConfigText(extra string) string {
 // the ospf-af-topology grouping gives every OSPFv3 address family: the link parses without a
 // cost and reaches the IPv6 sub-config, and a cost statement under it is refused.
 func TestRFC2328VirtualLinkCostNotConfigurableV3(t *testing.T) {
-	schema := map[string]string{"ospf": ospfyang.ZeOSPFConfYANG}
+	schema := rfc2328VirtualLinkSchema(t)
 	tree, err := config.ParseTreeWithYANG(rfc2328VirtualLinkV3ConfigText(""), schema)
 	if err != nil {
 		t.Fatalf("an OSPFv3 virtual link without a cost was refused: %v", err)
@@ -138,9 +153,9 @@ func TestRFC2328VirtualLinkCostNotConfigurableV3(t *testing.T) {
 
 	// RFC requirement: RFC2328-15-2 negative -- the cost of a virtual link is not configured,
 	// in the OSPFv3 address family too: config text with `cost 10` inside the virtual-link
-	// block of `address-family ipv6` is refused by the YANG-driven parser over ZeOSPFConfYANG,
-	// whose ospf-af-topology virtual-link list declares no cost leaf, and the refusal names
-	// the cost statement.
+	// block of `address-family ipv6` is refused by the YANG-driven parser over the registered
+	// ZeOSPFConf schema. Its ospf-af-topology virtual-link list declares no cost leaf, and the
+	// refusal names the cost statement.
 	_, err = config.ParseTreeWithYANG(rfc2328VirtualLinkV3ConfigText("                        cost 10"), schema)
 	if err == nil {
 		t.Fatal("a cost statement under an OSPFv3 virtual link was accepted")

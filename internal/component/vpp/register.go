@@ -46,7 +46,7 @@ func init() {
 		Name:                    componentVPP,
 		Description:             "VPP data plane lifecycle management",
 		Features:                "yang",
-		YANG:                    vppyang.ZeVPPConfYANG,
+		YANG:                    vppyang.ZeVPPConf,
 		ConfigRoots:             []string{componentVPP},
 		InProcessConfigVerifier: verifyVPPConfig,
 		Sends:                   vppSends(),

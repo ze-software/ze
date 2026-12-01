@@ -14,7 +14,7 @@ import (
 	_ "github.com/ze-software/ze/internal/component/bfd/yang" // Register the BFD YANG: single-hop-session is keyed `peer vrf interface`.
 	"github.com/ze-software/ze/internal/component/cli"
 	"github.com/ze-software/ze/internal/component/config"
-	configyang "github.com/ze-software/ze/internal/component/config/yang"
+	"github.com/ze-software/ze/internal/test/yangtest"
 	"github.com/ze-software/ze/pkg/zefs"
 )
 
@@ -197,7 +197,7 @@ func TestWebRenameAndTerminalRefuseAKeylessListEntry(t *testing.T) {
     }
   }
 }`
-	t.Cleanup(configyang.RegisterModuleForTest("ze-web-keyless-refusal-conf.yang", module))
+	t.Cleanup(yangtest.UseModule(t, "ze-web-keyless-refusal-conf.yang", module))
 	mgr, schema := newHandlerTestManager(t)
 	us, err := mgr.GetOrCreate("alice")
 	require.NoError(t, err)

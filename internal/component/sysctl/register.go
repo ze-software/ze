@@ -73,7 +73,7 @@ func init() {
 		Name:        "sysctl",
 		Description: "Kernel tunable management: three-layer precedence, restore on stop",
 		Features:    "yang",
-		YANG:        sysctlyang.ZeSysctlConfYANG,
+		YANG:        sysctlyang.ZeSysctlConf,
 		ConfigRoots: []string{configRoot},
 		// sysctl acts on the Linux host itself, beside the selected data plane:
 		// its keys apply to the Linux kernel on any plane (forwarding keys such

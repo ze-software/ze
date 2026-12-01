@@ -26,7 +26,7 @@ import (
 // PREVENTS: a unit an operator commits that ParseRateSpec then refuses, and a
 // unit Ze accepts that the schema rejects before it is ever parsed.
 func TestRateSpecPatternNamesTheRateUnits(t *testing.T) {
-	body, ok := typedefBody(fwyang.ZeFirewallConfYANG, "rate-spec")
+	body, ok := typedefBody(fwyang.ZeFirewallConf.SourceText(), "rate-spec")
 	if !ok {
 		t.Fatal("ze-firewall-conf.yang no longer declares typedef rate-spec")
 	}

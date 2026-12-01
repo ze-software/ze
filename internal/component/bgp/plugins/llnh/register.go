@@ -22,7 +22,7 @@ func init() {
 		Features:        "capa yang",
 		ConfigRoots:     []string{configRootBGP},
 		Dependencies:    []string{pluginNameBGP},
-		YANG:            llnhyang.ZeLinkLocalNexthopYANG,
+		YANG:            llnhyang.ZeLinkLocalNexthop,
 		CapabilityCodes: []uint8{77},
 		// A peer enabling capability 77 with no `session > link-local` address
 		// is REFUSED, and the refusal stops ze: running would negotiate a

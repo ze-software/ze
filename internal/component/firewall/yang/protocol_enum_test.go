@@ -20,7 +20,7 @@ import (
 // backend then refuses, and the reverse -- a name the table gained that no
 // config can reach.
 func TestProtocolNameEnumMatchesCanonicalTable(t *testing.T) {
-	body, ok := typedefBody(fwyang.ZeFirewallConfYANG, "protocol-name")
+	body, ok := typedefBody(fwyang.ZeFirewallConf.SourceText(), "protocol-name")
 	if !ok {
 		t.Fatal("ze-firewall-conf.yang no longer declares typedef protocol-name")
 	}

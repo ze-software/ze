@@ -14,8 +14,8 @@ func registrationHeldSet(t *testing.T, text string) *Resolved {
 	t.Helper()
 	referenceSources[registrationHeldSource] = func(map[string]any, []string) ReferenceAnswer { return ReferenceAnswer{} }
 	t.Cleanup(func() { delete(referenceSources, registrationHeldSource) })
-	loader := NewLoader()
-	if err := loader.LoadEmbedded(); err != nil {
+	loader := newFixtureCompiler()
+	if err := loader.AddCoreSources(); err != nil {
 		t.Fatalf("LoadEmbedded: %v", err)
 	}
 	if err := loader.AddModuleFromText("ze-held-conf.yang", text); err != nil {

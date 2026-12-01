@@ -1125,7 +1125,7 @@ func formatGRText(r *grResult) string {
 
 // GetYANG returns the embedded YANG for the GR plugin.
 func GetYANG() string {
-	return yang.ZeGracefulRestartYANG
+	return yang.ZeGracefulRestart.SourceText()
 }
 
 // reportOpenDecodeFailure emits a rate-limited WARN and report-bus error event

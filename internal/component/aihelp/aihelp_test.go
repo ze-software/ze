@@ -13,7 +13,10 @@ import (
 
 	// Registers ze-plugin-cmd.yang and ze-system-cmd.yang, which document
 	// builtin RPCs, so TestBuildPublishesEachRPCOnce meets the overlap.
+	"github.com/ze-software/ze/internal/component/config/yang/compiler"
+	"github.com/ze-software/ze/internal/component/config/yang/coreyang"
 	_ "github.com/ze-software/ze/internal/core/ipc/yang"
+	"github.com/ze-software/ze/internal/test/yangtest"
 )
 
 // TestReferenceJSONShape locks the wire shape of the AI reference so the CLI
@@ -135,11 +138,6 @@ const helpFixtureCmdModule = `module ze-aihelpfixture-cmd {
     }
 }`
 
-func init() {
-	yang.RegisterModule("ze-aihelpfixture-api", helpFixtureModule)
-	yang.RegisterModule("ze-aihelpfixture-cmd", helpFixtureCmdModule)
-}
-
 // TestBuildCarriesEveryRegisteredRPCHelpText verifies that the reference an
 // agent reads carries what the schema registry holds, for both help texts and
 // for every RPC. The registry is the single declaration; Build only projects it.
@@ -148,6 +146,10 @@ func init() {
 // PREVENTS: the long explanation reaching the registry and stopping there,
 // which is where it stopped before this test existed.
 func TestBuildCarriesEveryRegisteredRPCHelpText(t *testing.T) {
+	t.Cleanup(yangtest.UseModules(t,
+		yangtest.Source{File: "ze-aihelpfixture-api.yang", Text: helpFixtureModule},
+		yangtest.Source{File: "ze-aihelpfixture-cmd.yang", Text: helpFixtureCmdModule},
+	))
 	published := make(map[string]RPC)
 	ref, err := Build()
 	require.NoError(t, err)
@@ -268,8 +270,8 @@ func TestBuildPublishesEachRPCOnce(t *testing.T) {
 // PREVENTS: `ze help ai` and the MCP ze_reference tool publishing no documented
 // RPC, with no error, because one pointer is mistyped.
 func TestSchemaRegistryRefusesABrokenRPCPointer(t *testing.T) {
-	loader := yang.NewLoader()
-	require.NoError(t, loader.LoadEmbedded())
+	loader := compiler.NewLoader()
+	require.NoError(t, loader.AddModuleSources(coreyang.ZeTypes, coreyang.ZeExtensions))
 	const module = `module ze-fixture-cmd {
     namespace "urn:ze:fixture:cmd";
     prefix zefc;

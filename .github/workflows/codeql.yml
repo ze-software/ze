@@ -52,6 +52,7 @@ jobs:
         if: matrix.build-mode == 'manual'
         shell: bash
         run: |
+          CGO_ENABLED=0 go run ./internal/le/yang/glue/gen ensure
           mkdir -p "$RUNNER_TEMP/codeql-extraction-proof"
           CGO_ENABLED=0 ./le repo codeql prepare file "$RUNNER_TEMP/codeql-extraction-proof/manifest.json" tags 'ze_setup'
 

@@ -12,7 +12,6 @@ import (
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/plugin"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
-	ntpyang "github.com/ze-software/ze/internal/plugins/ntp/yang"
 )
 
 // TestNTPPublicCommandsRespectInactiveSubtree follows the loader's real pruning
@@ -21,7 +20,7 @@ import (
 // ActiveConfigMap projects retained leaf-list intent; PruneInactive removes
 // whole inactive containers before lowering, as the production loader does.
 func TestNTPPublicCommandsRespectInactiveSubtree(t *testing.T) {
-	schema, err := config.YANGSchemaWithPlugins(map[string]string{"ze-ntp-conf.yang": ntpyang.ZeNTPConfYANG})
+	schema, err := config.YANGSchema()
 	if err != nil {
 		t.Fatal(err)
 	}

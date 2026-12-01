@@ -5,7 +5,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/ze-software/ze/internal/component/config/yang"
+	"github.com/ze-software/ze/internal/component/config/yang/compiler"
+	"github.com/ze-software/ze/internal/test/yangtest"
 )
 
 // probeHeplModule names `ze:hepl`, an extension ze-extensions does not
@@ -40,7 +41,7 @@ func resetYANGStateForTest() {
 // PREVENTS: a nil-loader panic at package init that took down every binary
 // importing this package, and a declared-command guard failing open.
 func TestYANGStateSurfacesLoaderError(t *testing.T) {
-	restore := yang.RegisterModuleForTest("ze-probe.yang", probeHeplModule)
+	restore := yangtest.UseModule(t, "ze-probe.yang", probeHeplModule)
 	t.Cleanup(func() {
 		restore()
 		resetYANGStateForTest()
@@ -72,7 +73,7 @@ func TestYANGStateSurfacesLoaderError(t *testing.T) {
 	for attempt := range 2 {
 		for _, accessor := range accessors {
 			err := accessor.call()
-			if !errors.Is(err, yang.ErrUndeclaredExtension) {
+			if !errors.Is(err, compiler.ErrUndeclaredExtension) {
 				t.Fatalf("attempt %d: %s answered %v, want ErrUndeclaredExtension", attempt, accessor.name, err)
 			}
 			if !strings.Contains(err.Error(), "ze:hepl") {

@@ -10,6 +10,8 @@ import (
 	"testing"
 
 	configyang "github.com/ze-software/ze/internal/component/config/yang"
+	"github.com/ze-software/ze/internal/component/config/yang/compiler"
+	"github.com/ze-software/ze/internal/component/config/yang/coreyang"
 	"github.com/ze-software/ze/internal/core/opererr"
 )
 
@@ -31,8 +33,8 @@ func TestSectionValidationErrorRendersRefusal(t *testing.T) {
 			}
 		}
 	}`
-	loader := configyang.NewLoader()
-	if err := loader.LoadEmbedded(); err != nil {
+	loader := compiler.NewLoader()
+	if err := loader.AddModuleSources(coreyang.ZeTypes, coreyang.ZeExtensions); err != nil {
 		t.Fatalf("load embedded YANG: %v", err)
 	}
 	if err := loader.AddModuleFromText("ze-section-refusal-conf.yang", module); err != nil {

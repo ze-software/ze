@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	configyang "github.com/ze-software/ze/internal/component/config/yang"
+	"github.com/ze-software/ze/internal/component/config/yang/compiler"
 )
 
 const (
@@ -38,7 +39,7 @@ func compiledFixture(t *testing.T) string {
 		prefix zt;
 		typedef label { type string; }
 	}`)
-	write(t, root, "internal/component/config/yang/modules/ze-extensions.yang", `module ze-extensions {
+	write(t, root, "internal/component/config/yang/coreyang/ze-extensions.yang", `module ze-extensions {
 		yang-version 1.1;
 		namespace "urn:ze:extensions";
 		prefix ze;
@@ -140,12 +141,12 @@ func TestGenerateRefusesBrokenModule(t *testing.T) {
 		body string
 		want string
 	}{
-		{"extension", `import ze-extensions { prefix ze; } leaf probe { type string; ze:comand "bad"; }`, configyang.ErrUndeclaredExtension.Error()},
-		{"pattern", `leaf probe { type string { pattern "["; } }`, configyang.ErrUncompilablePattern.Error()},
-		{"length", `leaf probe { type string { length "10..20 | 1..5"; } }`, configyang.ErrLengthOrder.Error()},
+		{"extension", `import ze-extensions { prefix ze; } leaf probe { type string; ze:comand "bad"; }`, compiler.ErrUndeclaredExtension.Error()},
+		{"pattern", `leaf probe { type string { pattern "["; } }`, compiler.ErrUncompilablePattern.Error()},
+		{"length", `leaf probe { type string { length "10..20 | 1..5"; } }`, compiler.ErrLengthOrder.Error()},
 		{"enum value", `leaf probe { type enumeration { enum x { value 1; } enum y { value 1; } } }`, configyang.ErrEnumValue.Error()},
-		{"restricted enum", `typedef base { type enumeration { enum x; } } leaf probe { type base { enum y; } }`, configyang.ErrEnumRestriction.Error()},
-		{"extension body", `import ze-extensions { prefix ze; } leaf probe { type string; ze:help "test" { Bogus "bad"; } }`, configyang.ErrExtensionSubstatement.Error()},
+		{"restricted enum", `typedef base { type enumeration { enum x; } } leaf probe { type base { enum y; } }`, compiler.ErrEnumRestriction.Error()},
+		{"extension body", `import ze-extensions { prefix ze; } leaf probe { type string; ze:help "test" { Bogus "bad"; } }`, compiler.ErrExtensionSubstatement.Error()},
 		{"missing import", `import missing-module { prefix m; } leaf probe { type string; }`, "missing-module"},
 		{"typedef default", `typedef probe-type { type uint8; default bad; } leaf probe { type probe-type; }`, "typedef default"},
 		{"conditional default", `feature f; leaf probe { type enumeration { enum x { if-feature f; } enum y; } default x; }`, "if-feature"},
@@ -166,7 +167,7 @@ func TestGenerateRefusesBrokenModule(t *testing.T) {
 			_, err = WriteCompiled(root)
 			require.ErrorContains(t, err, tc.want)
 			if tc.name == "extension" {
-				require.ErrorIs(t, err, configyang.ErrUndeclaredExtension)
+				require.ErrorIs(t, err, compiler.ErrUndeclaredExtension)
 				require.ErrorContains(t, err, "module "+compiledHostModule)
 				require.ErrorContains(t, err, compiledHostSource+":")
 			}

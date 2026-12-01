@@ -104,7 +104,7 @@ func init() {
 		Name:        "mrt",
 		Description: "MRT routing information export (RFC 6396)",
 		Features:    "yang",
-		YANG:        mrtyang.ZeMRTConfYANG,
+		YANG:        mrtyang.ZeMRTConf,
 		ConfigRoots: []string{configRoot},
 		RunEngine:   runEngine,
 		Commands:    commandDecls(),

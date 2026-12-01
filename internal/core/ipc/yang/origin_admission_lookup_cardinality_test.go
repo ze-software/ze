@@ -14,7 +14,7 @@ import (
 // The shared Go validator and actual public YANG leaf-list carry one limit,
 // rather than passing field-name parity with contradictory cardinality.
 func TestOriginAdmissionLookupCommunitySchemaLimit(t *testing.T) {
-	statements, err := goyang.Parse(ZePluginCallbackYANG, "ze-plugin-callback.yang")
+	statements, err := goyang.Parse(ZePluginCallback.SourceText(), "ze-plugin-callback.yang")
 	require.NoError(t, err)
 	module := identitySchemaChild(t, statements, "module", "ze-plugin-callback")
 	snapshot := identitySchemaChild(t, module.SubStatements(), "grouping", "origin-admission-snapshot")

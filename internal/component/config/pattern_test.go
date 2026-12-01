@@ -16,7 +16,7 @@ import (
 // VALIDATES: YANG pattern constraints are enforced by the parser.
 // PREVENTS: `ze config validate` accepting values outside schema patterns.
 func TestYANGPatternRestrictionsValidateParse(t *testing.T) {
-	schema, err := YANGSchemaWithPlugins(map[string]string{
+	schema, err := fixtureSchema(map[string]string{
 		"ze-pattern-test-conf.yang": `
 module ze-pattern-test-conf {
   namespace "urn:ze:pattern-test";
@@ -97,13 +97,13 @@ module ze-pattern-test-conf {
 // translation does not support, is refused when the schema is built. The
 // refusal names the module, the leaf, the reason and the pattern, so the
 // operator can find the statement. Method: one module with a single such leaf,
-// built through YANGSchemaWithPlugins, the path the config loader takes.
+// joined through the config schema builder.
 //
 // VALIDATES: an uncompilable pattern stops the schema build.
 // PREVENTS: `ze config validate` accepting values outside schema patterns,
 // through a pattern that constrains nothing.
 func TestYANGPatternUncompilableRefusedAtSchemaBuild(t *testing.T) {
-	_, err := YANGSchemaWithPlugins(map[string]string{
+	_, err := fixtureSchema(map[string]string{
 		"ze-pattern-subtraction-conf.yang": `
 module ze-pattern-subtraction-conf {
   namespace "urn:ze:pattern-subtraction-test";
@@ -131,7 +131,7 @@ module ze-pattern-subtraction-conf {
 // VALIDATES: SetParser enforces YANG pattern constraints.
 // PREVENTS: API/editor set-format commits bypassing parser pattern checks.
 func TestYANGPatternRestrictionsValidateSetParse(t *testing.T) {
-	schema, err := YANGSchemaWithPlugins(map[string]string{
+	schema, err := fixtureSchema(map[string]string{
 		"ze-pattern-set-test-conf.yang": `
 module ze-pattern-set-test-conf {
   namespace "urn:ze:pattern-set-test";

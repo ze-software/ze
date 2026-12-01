@@ -27,6 +27,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/config/yang"
+	"github.com/ze-software/ze/internal/component/config/yang/compiler"
 	"github.com/ze-software/ze/internal/core/textbuf"
 	lepath "github.com/ze-software/ze/internal/le/le/path"
 )
@@ -408,17 +409,21 @@ func headUsage(root string) (map[string]UsageRow, error) {
 // baseline. One that did would silently lack what the failure names, and the
 // comparison would report that loss as a usage change.
 func usageBaseline(files, blobs map[string]string) (map[string]UsageRow, error) {
-	loader := yang.NewLoader()
-	if err := loader.LoadEmbedded(); err != nil {
-		return nil, fmt.Errorf("load the embedded modules: %w", err)
-	}
-	for _, module := range yang.Modules() {
-		content := module.Content
-		if was, held := blobs[files[module.Name]]; held {
-			content = was
-		}
-		if err := loader.AddModuleFromText(module.Name, content); err != nil {
-			return nil, fmt.Errorf("load %s at HEAD: %w", module.Name, err)
+	loader := compiler.NewLoader()
+	loaded := make(map[string]bool)
+	for _, module := range yang.RegisteredCompiledModules() {
+		for _, source := range module.Sources {
+			if loaded[source.File] {
+				continue
+			}
+			loaded[source.File] = true
+			content := source.Text
+			if was, held := blobs[files[source.Name+".yang"]]; held {
+				content = was
+			}
+			if err := loader.AddModuleFromText(source.File, content); err != nil {
+				return nil, fmt.Errorf("load %s at HEAD: %w", source.File, err)
+			}
 		}
 	}
 	schema, err := loader.Resolve()

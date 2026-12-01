@@ -295,7 +295,7 @@ that accepts unknown fields, still print sorted. Editor completion keeps its
 alphabetical menu: it lists what may be typed, and is not a print of the
 configuration.
 <!-- source: internal/component/config/yang_schema_order.go -- definitionOrder -->
-<!-- source: internal/component/config/yang/definition_order.go -- WalkDataChildrenInDefinitionOrder, augmentsInOrder, StatementOrder -->
+<!-- source: internal/component/config/yang/compiler/definition_order.go -- SchemaChildrenInDefinitionOrder, augmentsInOrder, StatementOrder -->
 <!-- source: internal/component/config/yang_schema.go -- schemaFromResolved, yangToContainer, yangToList -->
 
 ### List (keyed entries)
@@ -2339,7 +2339,7 @@ Ze defines custom extensions in `ze-extensions.yang` that control config parsing
 | `ze:route-attributes` | -- | inline-list | Node accepts standard BGP route attributes |
 | `ze:os` | goos | any node | Restricts node to a specific OS (any GOOS value); excluded from schema on other platforms, where the parser refuses its name as a node of that OS, not as an unknown field |
 
-<!-- source: internal/component/config/yang/modules/ze-extensions.yang -- all ze: extensions -->
+<!-- source: internal/component/config/yang/coreyang/ze-extensions.yang -- all ze: extensions -->
 
 ---
 

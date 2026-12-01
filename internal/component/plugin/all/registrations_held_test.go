@@ -6,6 +6,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/config"
 	configyang "github.com/ze-software/ze/internal/component/config/yang"
+	"github.com/ze-software/ze/internal/test/yangtest"
 )
 
 // TestCompiledModulesNameOnlyHeldRegistrations: every ze:validate function and
@@ -58,7 +59,7 @@ func TestCompiledModuleNamingUnheldValidatorIsRefused(t *testing.T) {
         }
     }
 }`
-	t.Cleanup(configyang.RegisterModuleForTest("ze-test-unheld-validate-conf.yang", module))
+	t.Cleanup(yangtest.UseModule(t, "ze-test-unheld-validate-conf.yang", module))
 
 	err := config.RefuseUnheldRegistrations(defaultSet(t))
 	if err == nil {

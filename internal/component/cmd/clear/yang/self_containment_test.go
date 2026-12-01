@@ -18,10 +18,10 @@ func TestClearOwnerRemovalLeavesNoResidue(t *testing.T) {
 		`"ze-vrrp:clear-statistics"`:          "VRRP statistics clear -> internal/plugins/vrrp/yang",
 	}
 	for token, owner := range banned {
-		if strings.Contains(ZeCliClearCmdYANG, token) {
+		if strings.Contains(ZeCliClearCmd.SourceText(), token) {
 			t.Errorf("central clear schema contains owner token %q; owner removal would leave a dangling node (owner: %s)", token, owner)
 		}
-		if strings.Contains(ZeCliClearAPIYANG, token) {
+		if strings.Contains(ZeCliClearAPI.SourceText(), token) {
 			t.Errorf("central clear API schema contains owner token %q; owner removal would leave a dangling RPC (owner: %s)", token, owner)
 		}
 	}
@@ -43,7 +43,7 @@ func TestClearSchemaNamesNoOwnerCommand(t *testing.T) {
 	// answer here, so this test asserts no minimum. foreignPrefixes instead
 	// refuses an extension statement it could not read, which is the way a
 	// zero would otherwise hide a node.
-	for name, text := range map[string]string{"ze-cli-clear-cmd": ZeCliClearCmdYANG, "ze-cli-clear-api": ZeCliClearAPIYANG} {
+	for name, text := range map[string]string{"ze-cli-clear-cmd": ZeCliClearCmd.SourceText(), "ze-cli-clear-api": ZeCliClearAPI.SourceText()} {
 		bad := foreignPrefixes(t, name, text, "ze:command", "ze-cmd")
 		for _, value := range bad {
 			t.Errorf("%s declares owner command %q; it belongs in the owner's schema (see ai/rules/plugins.md)", name, value)

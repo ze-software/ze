@@ -654,10 +654,12 @@ store and web-only behavior.
 <!-- source: internal/test/cli/cmd_web.go -- zeTestSeedWebUsers, zeTestPickAdmin -->
 
 The config corpus joins accepted external fixture modules from registered pure
-metadata. Each fixture owns its module text and origin; its runtime provider
-and the corpus read that same module. The outcome provider's origin is
-`answer-outcome-provider`, independent of its module name. The corpus starts no
-plugin, and a root absent from the joined schema still refuses validation.
+metadata. The runtime provider and the corpus share each fixture's module text,
+origin, and participant declarations. The corpus records the selected
+participant paths before publishing the schema, so a fixture can configure the
+same synthesized `bus` block that boot accepts. The outcome provider uses
+`answer-outcome-provider` as its origin. The corpus starts no plugin, and a root
+absent from the joined schema still refuses validation.
 <!-- source: internal/test/externalyang/registry.go -- ConfigDeclaration, ConfigDeclarations -->
 <!-- source: internal/test/externalyang/command_outcome.go -- CommandOutcomeWeb -->
 <!-- source: internal/component/config/cli/validate_corpus_test.go -- sweepExternalModules, publishSweepModules -->

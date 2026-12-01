@@ -61,23 +61,22 @@ cannot declare under another's prefix.
 
 A command no builtin handler serves (a local CLI handler such as
 `ze-env:show-list`, or a plugin process) has no registration to stamp, so its
-owner is the package that registered the node's YANG module: `RegisterModule`
+owner is the package that registered the node's YANG module: `RegisterCompiledModule`
 stamps the caller's package the same way, and `OwnerPrefix` applies the same
-rule to it. The stamped package is private and read through `Module.Registrar()`
-or `ModuleRegistrar`. A `Modules()` snapshot cannot change that provenance in the
+rule to it. `ModuleRegistrar` reads the registering package from the private
 registry. `ze-env-cmd.yang` is registered from `internal/plugins/env/yang`, so
 its nodes declare `ze-env:`.
 
-<!-- source: internal/component/config/yang/register.go -- RegisterModule, Registrar, ModuleRegistrar, Modules -->
+<!-- source: internal/component/config/yang/register.go -- RegisterCompiledModule, ModuleRegistrar -->
 <!-- source: internal/component/plugin/server/rpc_register.go -- OwnerPrefix -->
-<!-- source: internal/plugins/env/yang/register.go -- init -->
+<!-- source: internal/plugins/env/yang/ze-env-cmd.yang -- the ze-env:show-list command -->
 
 A fake plugin under `internal/test/plugins/<x>` owns `ze-test-<x>:`, so
 `ze-fakel2tp-cmd.yang` declares `ze-test-fakel2tp:emit`. The `test-` keeps a
 fake from ever taking a real subsystem's prefix, and every other package under
 `internal/test/` owns none.
 <!-- source: internal/component/plugin/server/rpc_register.go -- RegisterRPCs, OwnerPrefix -->
-<!-- source: internal/component/config/yang/register.go -- RegisterModule, ModuleRegistrar -->
+<!-- source: internal/component/config/yang/register.go -- RegisterCompiledModule, ModuleRegistrar -->
 <!-- source: internal/le/doc/yangcontract/contract.go -- foreignPrefixes, foreignCommandPrefixes -->
 
 | Wire Method | Declaration | Kind |
@@ -251,7 +250,7 @@ RPC definitions live in YANG API modules, separate from config modules:
 | ze-plugin-engine | `internal/core/ipc/yang/ze-plugin-engine.yang` | Plugin-to-engine SDK RPCs |
 | ze-cli-subscribe-cmd | `internal/component/cmd/subscribe/yang/ze-cli-subscribe-cmd.yang` | Event subscription command paths |
 
-Shared IPC types (typedefs, groupings) live in `ze-types` (`internal/component/config/yang/modules/ze-types.yang`).
+Shared IPC types (typedefs, groupings) live in `ze-types` (`internal/component/config/yang/coreyang/ze-types.yang`).
 <!-- source: internal/component/bgp/yang/ze-bgp-api.yang -- BGP RPCs -->
 <!-- source: internal/core/ipc/yang/ze-system-api.yang -- system RPCs -->
 <!-- source: internal/core/ipc/yang/ze-plugin-engine.yang -- plugin-engine RPCs -->

@@ -16,7 +16,7 @@ func TestStorageCliCmdSchemaOwnsDataCommands(t *testing.T) {
 		`ze:command "ze-config-storage:show-data-registered"`,
 		"container data",
 	} {
-		if !strings.Contains(ZeStorageCliCmdYANG, want) {
+		if !strings.Contains(ZeStorageCliCmd.SourceText(), want) {
 			t.Errorf("ze-storage-cli-cmd.yang must declare %q so removing storage CLI removes the surface", want)
 		}
 	}

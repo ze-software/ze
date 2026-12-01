@@ -5,14 +5,13 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/ze-software/ze/internal/component/policy"
-
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/ze-software/ze/internal/component/cli"
 	"github.com/ze-software/ze/internal/component/config"
 	configyang "github.com/ze-software/ze/internal/component/config/yang"
+	"github.com/ze-software/ze/internal/component/policy"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
@@ -111,7 +110,7 @@ func TestCompletionIsNeverAConstraint(t *testing.T) {
 		tree, err := config.ParseTreeWithYANG(policyOnly(body), nil)
 		require.NoError(t, err)
 
-		validator, err := config.YANGValidatorWithPlugins(nil)
+		validator, err := config.YANGValidator()
 		require.NoError(t, err)
 
 		container := tree.GetContainer(policy.RootName)

@@ -47,7 +47,7 @@ func init() {
 		// The insertion config load applies: its condition names the leaf
 		// fakefilteryang adds, so it lands only where a peer sets it.
 		FilterInsertions: fakefilter.FilterInsertions(fakefilter.Name),
-		YANG:             fakefilteryang.ZeFakefilterConfYANG,
+		YANG:             fakefilteryang.ZeFakefilterConf,
 	}
 	reg.CLIHandler = func(args []string) int {
 		return cli.RunPlugin(cli.BaseConfig(&reg), args)

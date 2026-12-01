@@ -372,7 +372,7 @@ type ValidatorCoverage struct {
 // section it declares, so a caller MUST check Declaring against what it expects
 // before reading an empty Unaccounted as good news.
 func ValidatorSectionCoverage() (ValidatorCoverage, error) {
-	loader, err := loadYANGModules(nil)
+	loader, err := yang.DefaultLoader()
 	if err != nil {
 		return ValidatorCoverage{}, fmt.Errorf("build YANG model: %w", err)
 	}

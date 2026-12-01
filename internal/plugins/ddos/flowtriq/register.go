@@ -28,7 +28,7 @@ func init() {
 		Name:        Name,
 		Description: "DDoS incident reporter for Flowtriq cloud API",
 		Features:    "yang",
-		YANG:        flowtriqyang.ZeDdosFlowtriqConfYANG,
+		YANG:        flowtriqyang.ZeDdosFlowtriqConf,
 		ConfigRoots: []string{configRoot},
 		RunEngine:   runEngine,
 		ConfigureEngineLogger: func(loggerName string) {

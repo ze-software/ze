@@ -58,7 +58,7 @@ func init() {
 		Name:         Name,
 		Description:  "Automatic DDoS attack detector with two-stage detection",
 		Features:     "yang",
-		YANG:         detectyang.ZeDdosDetectConfYANG,
+		YANG:         detectyang.ZeDdosDetectConf,
 		ConfigRoots:  []string{configRoot},
 		Dependencies: []string{"interface"},
 		// Detection with no flow source compiled in has nothing to

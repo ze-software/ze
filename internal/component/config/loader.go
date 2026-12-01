@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/ze-software/ze/internal/component/config/yang"
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/core/opererr"
@@ -128,21 +129,8 @@ func LoadRunningConfig(running map[string]any, configPath string, cliPlugins []s
 // registered service block drop that block from the in-memory tree instead of
 // refusing the whole load.
 func loadConfig(input, configPath string, cliPlugins []string, publish func(*Tree), startMode bool, hash passwordHasher) (*LoadConfigResult, error) {
-	// The module texts of the compiled-in plugins named on the command line.
-	// A plugin whose module its yang package's init() registered adds nothing:
-	// the process's module set holds that text already, and the join leaves it
-	// out. A plugin whose Registration.YANG no init() registered has its module
-	// joined here, and only when it is selected: without the selection its
-	// root stays unknown (TestReloadVerifierRetainsSelectedPluginSchema).
-	pluginYANG := plugin.CollectPluginYANG(cliPlugins)
-
-	// The schema is kept, not rebuilt: ApplyPasswordHashing below is
-	// schema-driven (it hashes the plaintext- sibling of every ze:bcrypt leaf),
-	// and when pluginYANG carries an unregistered module text,
-	// YANGSchemaWithPlugins resolves and builds a private schema on each call.
-	// Parsing once and carrying the schema costs one pointer; asking for it
-	// again would cost a second build when a selected plugin adds module text.
-	tree, schema, err := parseTreeWithYANG(input, pluginYANG)
+	// Keep the schema used to parse the tree for later transformations.
+	tree, schema, err := parseTreeWithYANG(input, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -306,13 +294,13 @@ func configDirOf(configPath string) (string, error) {
 	return filepath.Dir(configPath), nil
 }
 
-// ParseTreeWithYANG parses config with optional plugin YANG schemas.
+// ParseTreeWithYANG parses config against an explicit linked schema or the process schema.
 // Returns the parsed tree for further processing by callers. It publishes the
 // file's `environment { }` block into this process's log and env layers, as
 // LoadConfig does, so a caller that only reads a config calls
 // ParseTreeForValidation (or ReadConfig) instead.
-func ParseTreeWithYANG(input string, pluginYANG map[string]string) (*Tree, error) {
-	tree, _, err := parseTreeWithYANG(input, pluginYANG)
+func ParseTreeWithYANG(input string, resolved *yang.Resolved) (*Tree, error) {
+	tree, _, err := parseTreeWithYANG(input, resolved)
 	if err != nil {
 		return nil, err
 	}
@@ -399,17 +387,14 @@ func warnWeakPassword(hashed []HashedPassword) {
 // schema it was parsed against. The schema is returned because a caller that
 // transforms the tree needs the same one (LoadConfig -> ApplyPasswordHashing),
 // and rebuilding it means resolving the module set again.
-// With pluginYANG empty it is YANGSchema, the process's module set. With the
-// module texts of the plugins selected on the command line (loadConfig), or a
-// test's (ParseTreeWithYANG), it is built over the set YANGSchemaWithPlugins
-// joins.
-func parseTreeWithYANG(input string, pluginYANG map[string]string) (*Tree, *Schema, error) {
+// A nil resolved value uses the published process schema.
+func parseTreeWithYANG(input string, resolved *yang.Resolved) (*Tree, *Schema, error) {
 	var schema *Schema
 	var schemaErr error
-	if len(pluginYANG) > 0 {
-		schema, schemaErr = YANGSchemaWithPlugins(pluginYANG)
-	} else {
+	if resolved == nil {
 		schema, schemaErr = YANGSchema()
+	} else {
+		schema, schemaErr = SchemaOf(resolved)
 	}
 	if schemaErr != nil {
 		return nil, nil, fmt.Errorf("YANG schema: %w", schemaErr)

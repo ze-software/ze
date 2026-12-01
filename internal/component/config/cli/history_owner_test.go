@@ -17,7 +17,7 @@ import (
 
 	editor "github.com/ze-software/ze/internal/component/cli"
 	"github.com/ze-software/ze/internal/component/config/storage"
-	"github.com/ze-software/ze/internal/component/config/yang"
+	"github.com/ze-software/ze/internal/test/yangtest"
 )
 
 type editorHistoryStore struct {
@@ -165,7 +165,7 @@ func TestEditorConstructorRefusalReleasesOwnedStore(t *testing.T) {
 				t.Fatal(err)
 			}
 			ed.OwnStore()
-			restore := yang.RegisterModuleForTest("ze-history-refusal.yang", `module ze-history-refusal {
+			restore := yangtest.UseModule(t, "ze-history-refusal.yang", `module ze-history-refusal {
  namespace "urn:ze:history-refusal"; prefix refusal;
  import ze-extensions { prefix ze; }
  leaf refusal { type string; ze:hepl "Undeclared extension."; }

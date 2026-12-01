@@ -11,7 +11,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/ze-software/ze/internal/component/config"
-	configyang "github.com/ze-software/ze/internal/component/config/yang"
+	"github.com/ze-software/ze/internal/component/config/yang/compiler"
+	"github.com/ze-software/ze/internal/component/config/yang/coreyang"
 	ifaceyang "github.com/ze-software/ze/internal/component/iface/yang"
 	_ "github.com/ze-software/ze/internal/plugins/cos/yang" // Register the CoS schema.
 )
@@ -23,9 +24,9 @@ import (
 // PREVENTS: CoS winning a schema merge and discarding the interface list's
 // constraints or help.
 func TestCosAddsToTheInterfaceListsItDoesNotRedefine(t *testing.T) {
-	loader := configyang.NewLoader()
-	require.NoError(t, loader.LoadEmbedded())
-	require.NoError(t, loader.AddModuleFromText("ze-iface-conf.yang", ifaceyang.ZeIfaceConfYANG))
+	loader := compiler.NewLoader()
+	require.NoError(t, loader.AddModuleSources(coreyang.ZeTypes, coreyang.ZeExtensions))
+	require.NoError(t, loader.AddModuleFromText("ze-iface-conf.yang", ifaceyang.ZeIfaceConf.SourceText()))
 	resolved, err := loader.Resolve()
 	require.NoError(t, err)
 	ownerSchema, err := config.SchemaOf(resolved)

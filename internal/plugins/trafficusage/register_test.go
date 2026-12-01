@@ -37,7 +37,7 @@ func TestTrafficUsageRegistration(t *testing.T) {
 	if reg.ConfigureMetrics == nil {
 		t.Error("ConfigureMetrics is nil")
 	}
-	if reg.YANG == "" {
+	if reg.YANG == nil {
 		t.Error("YANG schema is empty")
 	}
 }

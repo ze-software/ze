@@ -46,7 +46,7 @@ func init() {
 		Name:        pluginName,
 		Description: "IRR data owner: fetches, schedules and stores the IRR prefix lists every consumer enforces",
 		Features:    "yang",
-		YANG:        irryang.ZeIrrConfYANG,
+		YANG:        irryang.ZeIrrConf,
 		ConfigRoots: []string{configPathIRR},
 		Sends:       irrSends(),
 		Receives:    irrReceives(),
@@ -58,7 +58,7 @@ func init() {
 	}
 	reg.CLIHandler = func(args []string) int {
 		cfg := cli.BaseConfig(&reg)
-		cfg.GetYANG = func() string { return irryang.ZeIrrConfYANG }
+		cfg.GetYANG = func() string { return irryang.ZeIrrConf.SourceText() }
 		return cli.RunPlugin(cfg, args)
 	}
 	if err := registry.Register(reg); err != nil {

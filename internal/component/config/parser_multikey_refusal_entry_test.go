@@ -13,6 +13,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	configyang "github.com/ze-software/ze/internal/component/config/yang"
+	"github.com/ze-software/ze/internal/component/config/yang/compiler"
+	"github.com/ze-software/ze/internal/component/config/yang/coreyang"
 	"github.com/ze-software/ze/internal/core/configtext"
 )
 
@@ -155,8 +157,8 @@ func TestParserRefusalQuotesAcceptedPathWords(t *testing.T) {
 
 func multikeyRefusalEntrySchema(t *testing.T) *Schema {
 	t.Helper()
-	loader := configyang.NewLoader()
-	require.NoError(t, loader.LoadEmbedded())
+	loader := compiler.NewLoader()
+	require.NoError(t, loader.AddModuleSources(coreyang.ZeTypes, coreyang.ZeExtensions))
 	require.NoError(t, loader.AddModuleFromText("ze-multikey-refusal-entry-conf.yang", multikeyRefusalEntryModule))
 	resolved, err := loader.Resolve()
 	require.NoError(t, err)

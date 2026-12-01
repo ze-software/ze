@@ -27,7 +27,7 @@ func pluginSetup() {
 		ConfigRoots:  []string{configRootBGP},
 		Dependencies: []string{configRootBGP, "bgp-watchdog"},
 		Features:     "yang",
-		YANG:         yang.ZeHealthcheckConfYANG,
+		YANG:         yang.ZeHealthcheckConf,
 		RunEngine:    runHealthcheckPlugin,
 		Commands:     commandDecls(),
 		Sends:        healthcheckBusSends(),

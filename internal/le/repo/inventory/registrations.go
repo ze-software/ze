@@ -14,12 +14,14 @@ const registrationPackage = "internal/component/plugin/registry"
 const moduleRegistrationPackage = "internal/component/config/yang"
 const registrationFunction = "Register"
 const moduleRegistrationFunction = "RegisterModule"
+const compiledModuleRegistrationFunction = "RegisterCompiledModule"
 
 // registeredPlugin retains report-only metadata that Plugin's published shape
 // does not carry, without dropping the family support fields of Inventory.
 type registeredPlugin struct {
 	plugin        Plugin
 	yang          string
+	yangFile      string
 	routeEncoder  bool
 	configBuilder bool
 }
@@ -220,9 +222,12 @@ func (r *registrations) node(node ast.Node, function initializationScope, condit
 		if closure, immediate := callee.value.(*ast.FuncLit); immediate {
 			return r.node(closure.Body, initializationScope{file: callee.file, pkg: callee.pkg, body: closure.Body}, conditional)
 		}
-		if declared && r.moduleCall(callee) {
+		if registerModule := r.moduleCall(callee); declared && registerModule != "" {
 			if conditional {
 				return r.eval.problem(sourceExpr{value: current, file: function.file, pkg: function.pkg}, "YANG registration depends on an unresolved condition or iteration")
+			}
+			if registerModule == compiledModuleRegistrationFunction {
+				return r.registerCompiledModule(current, function)
 			}
 			return r.registerModule(current, function)
 		}
@@ -288,22 +293,23 @@ func (r *registrations) registryCall(callee sourceExpr) bool {
 	return directory == registrationPackage
 }
 
-func (r *registrations) moduleCall(callee sourceExpr) bool {
-	if name, unqualified := callee.value.(*ast.Ident); unqualified {
-		return callee.pkg.dir == moduleRegistrationPackage && name.Name == moduleRegistrationFunction
+func (r *registrations) moduleCall(callee sourceExpr) string {
+	var name, directory string
+	switch node := callee.value.(type) {
+	case *ast.Ident:
+		name, directory = node.Name, callee.pkg.dir
+	case *ast.SelectorExpr:
+		name = node.Sel.Name
+		directory, _ = r.eval.callableImport(callee, node)
 	}
-	selector, ok := callee.value.(*ast.SelectorExpr)
-	if !ok {
-		return false
+	if directory != moduleRegistrationPackage {
+		return ""
 	}
-	if selector.Sel.Name != moduleRegistrationFunction {
-		return false
+	switch name {
+	case moduleRegistrationFunction, compiledModuleRegistrationFunction:
+		return name
 	}
-	directory, imported := r.eval.callableImport(callee, selector)
-	if !imported {
-		return false
-	}
-	return directory == moduleRegistrationPackage
+	return ""
 }
 
 func (r *registrations) registerModule(call *ast.CallExpr, function initializationScope) error {
@@ -461,7 +467,7 @@ func (r *registrations) metadata(source sourceExpr) (registeredPlugin, error) {
 	if registration.plugin.SourceDir == "" {
 		return registeredPlugin{}, r.eval.problem(source, "plugin engine has no resolved defining package")
 	}
-	files, err := r.yangFiles(registration.plugin.SourceDir, registration.yang)
+	files, err := r.yangFiles(registration.plugin.SourceDir, registration.yangFile, registration.yang)
 	if err != nil {
 		return registeredPlugin{}, err
 	}
@@ -483,7 +489,7 @@ func (r *registrations) field(registration *registeredPlugin, field string, sour
 	case "DataPlane":
 		p.DataPlane, err = r.eval.text(source)
 	case "YANG":
-		registration.yang, err = r.eval.text(source)
+		registration.yangFile, registration.yang, err = r.eval.schemaSource(source)
 	case "Families":
 		p.Families, err = r.eval.texts(source)
 	case "Dependencies":
@@ -531,9 +537,12 @@ func (r *registrations) functionPresent(source sourceExpr) (bool, error) {
 	return err == nil, err
 }
 
-func (r *registrations) yangFiles(source, document string) ([]string, error) {
+func (r *registrations) yangFiles(source, compiledSource, document string) ([]string, error) {
 	directory := path.Join(source, yangDirectory)
-	if document != "" {
+	switch {
+	case compiledSource != "":
+		directory = path.Dir(compiledSource)
+	case document != "":
 		module := yangModuleName(document)
 		if module == "" {
 			return nil, fmt.Errorf("plugin schema from %s has no module identity; correct its committed YANG declaration", source)

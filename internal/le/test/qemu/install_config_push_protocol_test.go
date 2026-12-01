@@ -30,8 +30,8 @@ import (
 
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/config/storage"
-	"github.com/ze-software/ze/internal/component/config/yang"
 	"github.com/ze-software/ze/internal/core/configupload"
+	"github.com/ze-software/ze/internal/test/yangtest"
 	"github.com/ze-software/ze/pkg/zefs"
 )
 
@@ -715,7 +715,7 @@ func (fixture *configPushProtocolFixture) close() {
 // protocol fixture's schema limited to the canonical paths its seed needs.
 func registerConfigPushSchema(t *testing.T) {
 	t.Helper()
-	t.Cleanup(yang.RegisterModuleForTest("ze-config-push-fixture-conf.yang", `module ze-config-push-fixture-conf {
+	t.Cleanup(yangtest.UseModule(t, "ze-config-push-fixture-conf.yang", `module ze-config-push-fixture-conf {
  namespace "urn:ze:config-push-fixture";
  prefix proof;
  container environment {

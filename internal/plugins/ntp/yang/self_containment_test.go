@@ -11,7 +11,7 @@ func TestNTPCmdSchemaOwnsShowNTP(t *testing.T) {
 		`ze:command "ze-ntp:show-system-ntp-peers"`,
 		"container ntp",
 	} {
-		if !strings.Contains(ZeNTPCmdYANG, want) {
+		if !strings.Contains(ZeNTPCmd.SourceText(), want) {
 			t.Errorf("ze-ntp-cmd.yang must declare %q so removing ntp removes the surface", want)
 		}
 	}

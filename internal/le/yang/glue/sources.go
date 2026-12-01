@@ -6,6 +6,7 @@ package yangglue
 import (
 	"crypto/sha256"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path"
@@ -18,38 +19,53 @@ import (
 
 // sourceDirectory is a path and the names listed by discovery.
 type sourceDirectory struct {
-	path  string
-	names []string
+	path      string
+	names     []string
+	generated []string
 }
 
 type sourceInventory struct {
-	packages  []sourceDirectory
-	bootstrap sourceDirectory
-	migration string
+	packages    []sourceDirectory
+	directories []sourceDirectory
+	bootstrap   sourceDirectory
+	migration   string
 }
 
 func discoverSourceInventory(root string) (sourceInventory, error) {
-	dirs, err := discover(root)
+	dirs, err := discoverSchemaDirectories(root)
 	if err != nil {
 		return sourceInventory{}, err
 	}
-	bootstrap := filepath.Join(root, "internal", registryPackage, "modules")
-	names, err := modulesIn(bootstrap)
+	bootstrap, err := readSourceDirectory(coreSchemaPackagePath(root))
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return sourceInventory{}, err
 	}
-	migration := filepath.Join(root, "internal", "exabgp", "migration", "exabgp.yang")
+	migration := filepath.Join(migrationPackagePath(root), "exabgp.yang")
 	if _, err := os.Stat(migration); err != nil {
 		if !errors.Is(err, fs.ErrNotExist) {
 			return sourceInventory{}, err
 		}
 		migration = ""
 	}
-	return sourceInventory{
-		packages:  dirs,
-		bootstrap: sourceDirectory{path: bootstrap, names: names},
-		migration: migration,
-	}, nil
+	inventory := sourceInventory{
+		directories: dirs,
+		bootstrap:   bootstrap,
+		migration:   migration,
+	}
+	for _, dir := range dirs {
+		if len(dir.names) > 0 {
+			inventory.packages = append(inventory.packages, dir)
+		}
+	}
+	return inventory, nil
+}
+
+func migrationPackagePath(root string) string {
+	return filepath.Join(root, "internal", "exabgp", "migration", "yang")
+}
+
+func coreSchemaPackagePath(root string) string {
+	return filepath.Join(root, "internal", registryPackage, "coreyang")
 }
 
 func (i sourceInventory) filenames() []string {
@@ -100,49 +116,56 @@ type sourceSnapshot struct {
 	index     sourceIndex
 }
 
+// readSourceSnapshot continues through individual source failures so the
+// caller can diagnose dependencies of the sources it could read. A partial
+// snapshot is for diagnostics only and cannot be compiled or written.
 func readSourceSnapshot(root string) (*sourceSnapshot, error) {
 	inventory, err := discoverSourceInventory(root)
 	if err != nil {
 		return nil, err
 	}
+	var failures []error
 	bootstrap, err := readSourceFiles(root, inventory.bootstrap.path, inventory.bootstrap.names)
 	if err != nil {
-		return nil, err
+		failures = append(failures, err)
 	}
 	var migration *sourceFile
 	if inventory.migration != "" {
 		migration, err = readSourceFile(root, inventory.migration)
 		if err != nil {
-			return nil, err
+			failures = append(failures, err)
 		}
 	}
 	snapshot := &sourceSnapshot{bootstrap: bootstrap, migration: migration, index: make(sourceIndex)}
 	if err := snapshot.index.add("", snapshot.bootstrap); err != nil {
-		return nil, err
+		return nil, errors.Join(append(failures, err)...)
 	}
 	for _, dir := range inventory.packages {
 		files, err := readSourceFiles(root, dir.path, dir.names)
 		if err != nil {
-			return nil, err
+			failures = append(failures, err)
 		}
 		if err := snapshot.index.add(dir.path, files); err != nil {
-			return nil, err
+			failures = append(failures, err)
+			continue
 		}
 		snapshot.packages = append(snapshot.packages, sourcePackage{path: dir.path, files: files})
 	}
-	return snapshot, nil
+	return snapshot, errors.Join(failures...)
 }
 
 func readSourceFiles(root, dir string, names []string) ([]sourceFile, error) {
 	files := make([]sourceFile, 0, len(names))
+	var failures []error
 	for _, name := range names {
 		file, err := readSourceFile(root, filepath.Join(dir, name))
 		if err != nil {
-			return nil, err
+			failures = append(failures, err)
+			continue
 		}
 		files = append(files, *file)
 	}
-	return files, nil
+	return files, errors.Join(failures...)
 }
 
 func readSourceFile(root, filename string) (*sourceFile, error) {
@@ -150,11 +173,17 @@ func readSourceFile(root, filename string) (*sourceFile, error) {
 	if err != nil {
 		return nil, err
 	}
-	relative := relativeTo(root, filename)
+	return parseSourceBytes(relativeTo(root, filename), data)
+}
+
+func parseSourceBytes(relative string, data []byte) (*sourceFile, error) {
 	text := string(data)
 	statements, err := goyang.Parse(text, relative)
 	if err != nil {
 		return nil, err
+	}
+	if len(statements) == 0 {
+		return nil, fmt.Errorf("%s: YANG source declares no module or submodule", relative)
 	}
 	file := &sourceFile{path: relative, text: text, digest: sha256.Sum256(data)}
 	for _, statement := range statements {

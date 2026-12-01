@@ -18,11 +18,8 @@ import (
 // VALIDATES: ze-plugin-conf module defines expected namespace and containers.
 // PREVENTS: Missing plugin configuration schema.
 func TestSchema_ZePluginModule(t *testing.T) {
-	loader := yang.NewLoader()
 
-	require.NoError(t, loader.LoadEmbedded())
-	require.NoError(t, loader.LoadRegistered())
-	schema, err := loader.Resolve()
+	schema, err := yang.DefaultLoader()
 	require.NoError(t, err)
 
 	mod, held := schema.Module("ze-plugin-conf")

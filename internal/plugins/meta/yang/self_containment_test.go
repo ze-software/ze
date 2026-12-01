@@ -20,7 +20,7 @@ func TestCommandMetaCmdSchemaOwnsMetaCommands(t *testing.T) {
 		"container event",
 		"container plugin",
 	} {
-		if !strings.Contains(ZeCommandMetaCmdYANG, want) {
+		if !strings.Contains(ZeCommandMetaCmd.SourceText(), want) {
 			t.Errorf("ze-command-meta-cmd.yang must declare %q so removing the command component removes the meta surface", want)
 		}
 	}
@@ -32,7 +32,7 @@ func TestCommandMonitorCmdSchemaOwnsEventMonitor(t *testing.T) {
 		"container monitor",
 		"container event",
 	} {
-		if !strings.Contains(ZeCommandMonitorCmdYANG, want) {
+		if !strings.Contains(ZeCommandMonitorCmd.SourceText(), want) {
 			t.Errorf("ze-command-monitor-cmd.yang must declare %q so removing the command component removes the event monitor surface", want)
 		}
 	}

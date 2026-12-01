@@ -17,6 +17,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	configyang "github.com/ze-software/ze/internal/component/config/yang"
+	"github.com/ze-software/ze/internal/component/config/yang/compiler"
 	"github.com/ze-software/ze/internal/component/config/yang/model"
 	lepath "github.com/ze-software/ze/internal/le/le/path"
 	repofeaturetags "github.com/ze-software/ze/internal/le/repo/featuretags"
@@ -159,15 +160,17 @@ func assertExternalJoinEqualsResolve(t *testing.T, defaultFiles, ifaceFiles []*s
 	}`
 	_, base, err := compileFiles(defaultFiles)
 	require.NoError(t, err)
-	declaration, err := configyang.ExternalModuleFromText("ac5-test", external)
+	declaration, err := compiler.ExternalModuleFromText("ac5-test", external)
 	require.NoError(t, err)
-	joined, err := configyang.Join(base, []configyang.ExternalModule{declaration}, configyang.NewValidatorRegistry())
+	externalModules, err := compiler.CompileExternal(base, []configyang.ExternalModule{declaration})
+	require.NoError(t, err)
+	joined, err := configyang.Join(base, externalModules, configyang.NewValidatorRegistry())
 	require.NoError(t, err)
 
 	// Use the new declaration and its import closure to compile just the
 	// candidate module. The existing modules come from the full emission.
 	declaredFile := sourceFile{path: declaration.Plugin + "/" + declaration.Module + ".yang", text: external}
-	loader := configyang.NewLoader()
+	loader := compiler.NewLoader()
 	for _, file := range mergeSubsetFiles(ifaceFiles, []*sourceFile{&declaredFile}) {
 		require.NoError(t, loader.AddModuleFromText(file.path, file.text))
 	}
@@ -249,7 +252,7 @@ func assertLinkedEqualsResolved(t *testing.T, linked *configyang.Resolved, resol
 
 func textChildren(t *testing.T, entry *gyang.Entry) []*gyang.Entry {
 	t.Helper()
-	direct, unplaced := configyang.SchemaChildrenInDefinitionOrder(entry)
+	direct, unplaced := compiler.SchemaChildrenInDefinitionOrder(entry)
 	require.Empty(t, unplaced, "%s has unplaced children", entry.Path())
 	var children []*gyang.Entry
 	for _, child := range direct {
@@ -278,7 +281,7 @@ func compareOperationSections(a, b *gyang.Entry) int {
 	if b == nil || b.Node == nil {
 		return -1
 	}
-	return configyang.StatementOrder(a.Node).Compare(configyang.StatementOrder(b.Node))
+	return compiler.StatementOrder(a.Node).Compare(compiler.StatementOrder(b.Node))
 }
 
 func (o *textSchemaOracle) compareChildren(want []*gyang.Entry, got []*model.Node, parent string) {
@@ -327,7 +330,7 @@ func (o *textSchemaOracle) compareNode(want *gyang.Entry, got *model.Node) {
 		origin := gyang.RootNode(want.Node)
 		assert.Equal(t, textOwner(origin), got.Origin.Module, "%s source owner", at)
 		assert.Equal(t, origin.Name, got.Origin.Source, "%s source module", at)
-		assert.Equal(t, configyang.StatementOrder(want.Node), got.Order, "%s source position", at)
+		assert.Equal(t, compiler.StatementOrder(want.Node), got.Order, "%s source position", at)
 	}
 	if want.IsLeafList() {
 		wantKind = "leaf-list"
@@ -361,7 +364,7 @@ func (o *textSchemaOracle) compareNode(want *gyang.Entry, got *model.Node) {
 	o.compareChildren(textChildren(t, want), got.Children, at)
 	if got.Kind == model.NodeContainer || got.Kind == model.NodeList {
 		var names []string
-		unplaced := configyang.WalkDataChildrenInDefinitionOrder(want, func(name string, _ *gyang.Entry) {
+		unplaced := compiler.WalkDataChildrenInDefinitionOrder(want, func(name string, _ *gyang.Entry) {
 			names = append(names, name)
 		})
 		require.Empty(t, unplaced, "%s has unplaced data children", at)

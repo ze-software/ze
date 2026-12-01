@@ -84,7 +84,7 @@ func TestRFC7950EnumValueRangeAndUniqueness(t *testing.T) {
 // VALIDATES: names offered to an operator follow the RFC-assigned values.
 // PREVENTS: a surface ordering names by anything but the RFC-assigned values.
 func TestEnumNamesFollowTheAssignedValues(t *testing.T) {
-	loader := NewLoader()
+	loader := newFixtureCompiler()
 	require.NoError(t, loader.AddModuleFromText("m.yang",
 		enumModule(`leaf x { type enumeration { enum p { value -5; } enum q; enum r { value -3; } } }`)))
 	schema, err := loader.Resolve()

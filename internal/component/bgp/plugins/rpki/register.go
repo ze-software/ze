@@ -50,7 +50,7 @@ func init() {
 		Description: "RPKI origin validation via RTR protocol",
 		RFCs:        []string{"6811", "8210"},
 		Features:    "yang",
-		YANG:        rpkiyang.ZeRPKIYANG,
+		YANG:        rpkiyang.ZeRPKI,
 		ConfigRoots: []string{configRootBGP},
 		// RTR over TLS names certificates from the pki store, so the plugin
 		// reads `pki`; a config with `pki` and no `bgp` does not need it.
@@ -72,7 +72,7 @@ func init() {
 	}
 	reg.CLIHandler = func(args []string) int {
 		cfg := cli.BaseConfig(&reg)
-		cfg.GetYANG = func() string { return rpkiyang.ZeRPKIYANG }
+		cfg.GetYANG = func() string { return rpkiyang.ZeRPKI.SourceText() }
 		cfg.ConfigLogger = func(level string) {
 			setLogger(slogutil.PluginLogger(reg.Name, level))
 		}

@@ -66,6 +66,10 @@ if [ ! -x "$binary" ]; then
 		export GOTOOLCHAIN
 	fi
 
+	# The standalone generator refreshes the compiled schema on a cache miss
+	# and refuses invalid YANG before the daemon build starts.
+	(cd "$root" && go run ./internal/le/yang/glue/gen ensure)
+
 	mkdir -p "$root/bin"
 	if [ -x "$root/bin/le" ]; then
 		ZE_REPO_ROOT=$root "$root/bin/le" job run label ze-build command \

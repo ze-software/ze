@@ -41,8 +41,8 @@ module ze-fixture-cmd {
 // publishLoader loads the fixture -api module and the given -cmd module text.
 func publishLoader(t *testing.T, cmdModule string) *Resolved {
 	t.Helper()
-	loader := NewLoader()
-	require.NoError(t, loader.LoadEmbedded())
+	loader := newFixtureCompiler()
+	require.NoError(t, loader.AddCoreSources())
 	require.NoError(t, loader.AddModuleFromText("ze-fixture-api.yang", rpcHelpModule))
 	require.NoError(t, loader.AddModuleFromText("ze-fixture-cmd.yang", cmdModule))
 	schema, err := loader.Resolve()
@@ -140,8 +140,8 @@ func TestPublishedRPCsRefuseAMalformedMethod(t *testing.T) {
 	}
 
 	t.Run("ze:method with no colon", func(t *testing.T) {
-		loader := NewLoader()
-		require.NoError(t, loader.LoadEmbedded())
+		loader := newFixtureCompiler()
+		require.NoError(t, loader.AddCoreSources())
 		require.NoError(t, loader.AddModuleFromText("ze-fixture-proto-api.yang",
 			"module ze-fixture-proto-api { namespace \"urn:ze:fixture:proto\"; prefix zefp; import ze-extensions { prefix ze; } rpc ping { ze:method \"ping\"; } }"))
 		schema, err := loader.Resolve()
@@ -156,8 +156,8 @@ func TestPublishedRPCsRefuseAMalformedMethod(t *testing.T) {
 // VALIDATES: Returns empty slice for nonexistent module.
 // PREVENTS: Nil pointer panic when module doesn't exist.
 func TestExtractRPCsNonexistentModule(t *testing.T) {
-	loader := NewLoader()
-	require.NoError(t, loader.LoadEmbedded())
+	loader := newFixtureCompiler()
+	require.NoError(t, loader.AddCoreSources())
 	schema, err := loader.Resolve()
 	require.NoError(t, err)
 
@@ -170,8 +170,8 @@ func TestExtractRPCsNonexistentModule(t *testing.T) {
 // VALIDATES: Returns empty slice for nonexistent module.
 // PREVENTS: Nil pointer panic when module doesn't exist.
 func TestExtractNotificationsNonexistentModule(t *testing.T) {
-	loader := NewLoader()
-	require.NoError(t, loader.LoadEmbedded())
+	loader := newFixtureCompiler()
+	require.NoError(t, loader.AddCoreSources())
 	schema, err := loader.Resolve()
 	require.NoError(t, err)
 
@@ -218,8 +218,8 @@ module ze-fixture-api {
 // whose summary and explanation share one string, which is the state every
 // renderer guesses its way out of (AC-16).
 func TestRPCDescriptionCarriesSummaryAndHelp(t *testing.T) {
-	loader := NewLoader()
-	require.NoError(t, loader.LoadEmbedded())
+	loader := newFixtureCompiler()
+	require.NoError(t, loader.AddCoreSources())
 	require.NoError(t, loader.AddModuleFromText("ze-fixture-api.yang", rpcHelpModule))
 	schema, err := loader.Resolve()
 	require.NoError(t, err)
@@ -249,8 +249,8 @@ func TestRPCDescriptionCarriesSummaryAndHelp(t *testing.T) {
 // LeafMeta.Description from description, and that a leaf declaring one text
 // leaves the other empty.
 func TestExtractRPCsCarriesBothLeafTexts(t *testing.T) {
-	loader := NewLoader()
-	require.NoError(t, loader.LoadEmbedded())
+	loader := newFixtureCompiler()
+	require.NoError(t, loader.AddCoreSources())
 
 	module := `
 module ze-leaftexts-api {
@@ -338,7 +338,7 @@ func TestRPCInputKeepsTheOrderTheModuleDeclared(t *testing.T) {
 `
 	want := []string{"zulu", "mike", "bravo", "alpha"}
 	for range 20 {
-		loader := NewLoader()
+		loader := newFixtureCompiler()
 		require.NoError(t, loader.AddModuleFromText("ze-order-api", module))
 		schema, err := loader.Resolve()
 		require.NoError(t, err)

@@ -3,21 +3,23 @@
     "rid": "RFC2328-15-2",
     "polarity": "negative",
     "unit": "internal/plugins/ospf/rfc2328_virtual_cost_config_test.go::TestRFC2328VirtualLinkCostNotConfigurable",
-    "unit-sha": "64a630df532da6df",
-    "claim-sha": "586eed23ab3fee78",
-    "route": "no-break",
-    "producer": "internal/plugins/ospf/yang/embed.go",
-    "reason": "declaration-only"
+    "unit-sha": "a4b5f6653d6341a6",
+    "claim-sha": "a4c849b37ff72a9e",
+    "route": "mutant",
+    "producer": "internal/component/config/parser_list.go::parseListFieldBlock",
+    "producer-sha": "6c1aa7a156d6f093",
+    "break": "line 105: \"fieldNode := node.Get(fieldName)\" -\u003e \"fieldNode := func() Node { field := node.Get(fieldName); if field == nil \u0026\u0026 name == \\\"virtual-link\\\" \u0026\u0026 fieldName == \\\"cost\\\" { return Leaf(TypeUint16) }; return field }()\""
   },
   {
     "rid": "RFC2328-15-2",
     "polarity": "negative",
     "unit": "internal/plugins/ospf/rfc2328_virtual_cost_config_test.go::TestRFC2328VirtualLinkCostNotConfigurableV3",
-    "unit-sha": "3f47a72c919d739c",
-    "claim-sha": "d0f0d50cf7f5a4ae",
-    "route": "no-break",
-    "producer": "internal/plugins/ospf/yang/embed.go",
-    "reason": "declaration-only"
+    "unit-sha": "65c3ef82fe95b3a0",
+    "claim-sha": "37d936afd455f586",
+    "route": "mutant",
+    "producer": "internal/component/config/parser_list.go::parseListFieldBlock",
+    "producer-sha": "6c1aa7a156d6f093",
+    "break": "line 105: \"fieldNode := node.Get(fieldName)\" -\u003e \"fieldNode := func() Node { field := node.Get(fieldName); if field == nil \u0026\u0026 name == \\\"virtual-link\\\" \u0026\u0026 fieldName == \\\"cost\\\" { return Leaf(TypeUint16) }; return field }()\""
   },
   {
     "rid": "RFC2328-15-2",

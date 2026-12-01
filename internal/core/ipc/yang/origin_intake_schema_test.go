@@ -36,7 +36,7 @@ func originSchemaFields(t *testing.T, statement *goyang.Statement) []string {
 // This compiles against original B alone. Missing schema is a contract failure,
 // not a missing-Go-symbol compilation proxy; nested values/output must stay exact.
 func TestOriginIntakeSchemaMatchesPublicValues(t *testing.T) {
-	callback, err := goyang.Parse(ZePluginCallbackYANG, "ze-plugin-callback.yang")
+	callback, err := goyang.Parse(ZePluginCallback.SourceText(), "ze-plugin-callback.yang")
 	require.NoError(t, err)
 	callbackModule := identitySchemaChild(t, callback, "module", "ze-plugin-callback")
 	operation := identitySchemaChild(t, callbackModule.SubStatements(), "rpc", "origin-intake")
@@ -58,7 +58,7 @@ func TestOriginIntakeSchemaMatchesPublicValues(t *testing.T) {
 	}
 	output := identitySchemaChild(t, operation.SubStatements(), "output", "")
 	identitySchemaChild(t, output.SubStatements(), "uses", "engine:update-route-result")
-	engine, err := goyang.Parse(ZePluginEngineYANG, "ze-plugin-engine.yang")
+	engine, err := goyang.Parse(ZePluginEngine.SourceText(), "ze-plugin-engine.yang")
 	require.NoError(t, err)
 	module := identitySchemaChild(t, engine, "module", "ze-plugin-engine")
 	result := identitySchemaChild(t, module.SubStatements(), "grouping", "update-route-result")
@@ -68,7 +68,7 @@ func TestOriginIntakeSchemaMatchesPublicValues(t *testing.T) {
 }
 
 func TestOriginIntakeDeclarationAndUpdateDeadlineAreInSchema(t *testing.T) {
-	statements, err := goyang.Parse(ZePluginEngineYANG, "ze-plugin-engine.yang")
+	statements, err := goyang.Parse(ZePluginEngine.SourceText(), "ze-plugin-engine.yang")
 	require.NoError(t, err)
 	module := identitySchemaChild(t, statements, "module", "ze-plugin-engine")
 	registration := identitySchemaChild(t, module.SubStatements(), "rpc", "declare-registration")

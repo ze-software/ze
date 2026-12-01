@@ -11,6 +11,8 @@ import (
 	// Blank imports trigger init() registration of YANG modules.
 	_ "github.com/ze-software/ze/internal/component/bgp/plugins/rib/yang"
 	_ "github.com/ze-software/ze/internal/component/bgp/yang"
+	"github.com/ze-software/ze/internal/component/config/yang/compiler"
+	"github.com/ze-software/ze/internal/component/config/yang/coreyang"
 	_ "github.com/ze-software/ze/internal/component/hub/yang"
 	_ "github.com/ze-software/ze/internal/core/ipc/yang"
 	"github.com/ze-software/ze/internal/test/yangsource"
@@ -19,11 +21,8 @@ import (
 // loadAllAPIModules loads core + all API YANG modules for testing.
 func loadAllAPIModules(t *testing.T) *yang.Resolved {
 	t.Helper()
-	loader := yang.NewLoader()
 
-	require.NoError(t, loader.LoadEmbedded(), "load core modules")
-	require.NoError(t, loader.LoadRegistered(), "load registered modules")
-	schema, err := loader.Resolve()
+	schema, err := yang.DefaultLoader()
 	require.NoError(t, err, "resolve all modules")
 
 	return schema
@@ -374,8 +373,8 @@ func TestExtractRPCs(t *testing.T) {
 		},
 	}
 
-	loader := yang.NewLoader()
-	require.NoError(t, loader.LoadEmbedded())
+	loader := compiler.NewLoader()
+	require.NoError(t, loader.AddModuleSources(coreyang.ZeTypes, coreyang.ZeExtensions))
 	for _, tt := range tests {
 		require.NoError(t, loader.AddModuleFromText(tt.module+".yang", tt.source))
 	}

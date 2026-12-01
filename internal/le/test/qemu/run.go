@@ -772,9 +772,12 @@ func (r *Run) virtfsArgs() ([]string, error) {
 // ai/ (plan/journal/gate-verdict-depends-on-the-machine.md, 2026-10-15). The
 // marker file lives inside the tmpfs, so the keep-alive profile, which runs at
 // every login, mounts it once and later logins answer the same tree.
+// The shell also prepares the mounted tree's compiled YANG before a guest
+// command can compile a Ze package.
 const guestPatchedTree = `mkdir -p ` + guestStdpatchCache + ` && { [ -e ` + guestStdpatchMarker + ` ] || { mount -t tmpfs tmpfs ` +
 	guestStdpatchCache + ` && touch ` + guestStdpatchMarker + `; }; } && ` +
-	`tree="$(go run ./internal/le/go/stdpatch/goroot)" && export GOROOT="$tree" GOTOOLCHAIN=local PATH="$tree/bin:$PATH"`
+	`tree="$(go run ./internal/le/go/stdpatch/goroot)" && export GOROOT="$tree" GOTOOLCHAIN=local PATH="$tree/bin:$PATH" && ` +
+	`{ [ ! -f internal/le/yang/glue/cache.go ] || CGO_ENABLED=0 go run ./internal/le/yang/glue/gen ensure; }`
 
 // guestStdpatchCache is the directory stdpatch's CacheDir answers for the
 // checkout the guest mounts at /workspace: where both the generator and the

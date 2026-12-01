@@ -13,8 +13,8 @@ import (
 
 // serializeSchemaWithGR returns schema with GR plugin YANG for serialize tests.
 func serializeSchemaWithGR() (*Schema, error) {
-	return YANGSchemaWithPlugins(map[string]string{
-		"ze-graceful-restart.yang": gryang.ZeGracefulRestartYANG,
+	return fixtureSchema(map[string]string{
+		"ze-graceful-restart.yang": gryang.ZeGracefulRestart.SourceText(),
 	})
 }
 

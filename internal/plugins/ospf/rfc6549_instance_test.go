@@ -85,7 +85,7 @@ func TestOSPFComponentStart(t *testing.T) {
 	if !slices.Contains(r.Dependencies, "interface") {
 		t.Errorf("Dependencies = %v, want interface for router-id derivation", r.Dependencies)
 	}
-	if r.YANG == "" {
+	if r.YANG == nil {
 		t.Error("ospf registration has no YANG")
 	}
 	if r.InProcessConfigVerifier == nil {

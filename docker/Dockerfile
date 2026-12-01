@@ -42,6 +42,7 @@ ARG ZE_TAGS
 # (docs/contributing/patching-the-standard-library.md). cache/ is in
 # .dockerignore, so the tree lands in a real cache/stdpatch/ inside this stage.
 RUN . ./feature-tags && ZE_FEATURES="$(feature_tags feature-gates.txt ' ')" && \
+    CGO_ENABLED=0 go run ./internal/le/yang/glue/gen ensure && \
     tree="$(go run ./internal/le/go/stdpatch/goroot)" && \
     GOROOT="$tree" GOTOOLCHAIN=local PATH="$tree/bin:$PATH" CGO_ENABLED=0 "$tree/bin/go" build -trimpath -buildvcs=false \
     -tags "ze_core $ZE_FEATURES $ZE_TAGS" \

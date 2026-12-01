@@ -37,6 +37,7 @@
 package testfunctional
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -49,6 +50,7 @@ import (
 	"github.com/ze-software/ze/internal/le/gaterun"
 	gotoolchain "github.com/ze-software/ze/internal/le/go/toolchain"
 	repofeaturetags "github.com/ze-software/ze/internal/le/repo/featuretags"
+	yangglue "github.com/ze-software/ze/internal/le/yang/glue"
 	"github.com/ze-software/ze/internal/test/runner"
 )
 
@@ -282,6 +284,9 @@ func guestBuildCommands(tc gotoolchain.Toolchain, binaries string) [][]string {
 // test qemu run` builds the guest le itself. The toolchain's environment turns
 // CGO off, so the binaries carry no dynamic loader the musl guest lacks.
 func PrepareGuest(tc gotoolchain.Toolchain, binaries, goarch string) error {
+	if _, err := yangglue.EnsureBuildCache(context.Background(), tc.Root); err != nil {
+		return err
+	}
 	if err := os.MkdirAll(binaries, 0o750); err != nil {
 		return err
 	}
@@ -402,6 +407,12 @@ func PrepareVariant(tc gotoolchain.Toolchain, guestParent, guestArch string) (Bi
 }
 
 func prepareHostSet(tc gotoolchain.Toolchain, root string, remove bool) (BinarySet, error) {
+	if _, err := yangglue.EnsureBuildCache(context.Background(), tc.Root); err != nil {
+		if remove {
+			removeTree(root)
+		}
+		return BinarySet{}, err
+	}
 	binaries := filepath.Join(root, "bin")
 	if err := os.MkdirAll(binaries, 0o750); err != nil {
 		if remove {

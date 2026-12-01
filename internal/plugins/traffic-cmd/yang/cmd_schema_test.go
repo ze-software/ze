@@ -10,7 +10,7 @@ func TestTrafficCmdSchemaOwnsTraffic(t *testing.T) {
 		`ze:command "ze-traffic:show-traffic"`,
 	}
 	for _, token := range required {
-		if !strings.Contains(ZeTrafficCmdYANG, token) {
+		if !strings.Contains(ZeTrafficCmd.SourceText(), token) {
 			t.Errorf("traffic command schema missing %q", token)
 		}
 	}

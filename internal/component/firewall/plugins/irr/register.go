@@ -50,7 +50,7 @@ func init() {
 		Name:        pluginName,
 		Description: "IRR-based prefix-list filtering for firewall rules",
 		Features:    "yang",
-		YANG:        irryang.ZeFirewallIrrYANG,
+		YANG:        irryang.ZeFirewallIrr,
 		ConfigRoots: []string{configRoot},
 		// The irr plugin fetches and stores the lists this plugin enforces, so
 		// it starts whenever this plugin runs, and before it.
@@ -62,7 +62,7 @@ func init() {
 	}
 	reg.CLIHandler = func(args []string) int {
 		cfg := cli.BaseConfig(&reg)
-		cfg.GetYANG = func() string { return irryang.ZeFirewallIrrYANG }
+		cfg.GetYANG = func() string { return irryang.ZeFirewallIrr.SourceText() }
 		return cli.RunPlugin(cfg, args)
 	}
 	if err := registry.Register(reg); err != nil {

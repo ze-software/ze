@@ -22,6 +22,7 @@ import (
 	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/internal/le/gaterun"
 	gotoolchain "github.com/ze-software/ze/internal/le/go/toolchain"
+	yangglue "github.com/ze-software/ze/internal/le/yang/glue"
 	"github.com/ze-software/ze/internal/test/runner"
 )
 
@@ -581,6 +582,12 @@ func (exaBGPProcessRunner) Run(
 		return exaBGPExecution{
 			Error: "ExaBGP child declared no command",
 			Code:  gaterun.CannotStart,
+		}
+	}
+
+	if filepath.Base(command.Artifact) == "ze" {
+		if _, err := yangglue.EnsureBuildCache(ctx, command.Directory); err != nil {
+			return exaBGPExecution{Error: err.Error(), Code: 1}
 		}
 	}
 

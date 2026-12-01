@@ -31,7 +31,7 @@ func init() {
 		ConfigRoots:  []string{configRootBGP},
 		ConfigReads:  []string{policy.RootName},
 		Dependencies: []string{pluginNameBGP, policy.PluginName},
-		YANG:         frpayang.ZeFilterRemovePrivateASYANG,
+		YANG:         frpayang.ZeFilterRemovePrivateAS,
 		FilterTypes:  []string{filterTypeName},
 		Sends:        filterapi.DefinitionSends(),
 		RunEngine:    runFilterRemovePrivateAS,
@@ -40,7 +40,7 @@ func init() {
 	// connect-back, as every external plugin does.
 	reg.CLIHandler = func(args []string) int {
 		cfg := cli.BaseConfig(&reg)
-		cfg.GetYANG = func() string { return frpayang.ZeFilterRemovePrivateASYANG }
+		cfg.GetYANG = func() string { return frpayang.ZeFilterRemovePrivateAS.SourceText() }
 		return cli.RunPlugin(cfg, args)
 	}
 	if err := registry.Register(reg); err != nil {

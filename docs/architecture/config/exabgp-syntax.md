@@ -2,8 +2,8 @@
 
 ExaBGP-compatible syntax accepted by the migration parser. Use `ze exabgp migrate` to convert to ze-native `update { attribute {} nlri {} }` format. Migration gives every converted peer explicit import and export `final accept` policies to preserve ExaBGP exchange intent under RFC 8212; it grants no global or group policy.
 
-The ExaBGP config parser uses its own YANG schema (`internal/exabgp/migration/exabgp.yang`) with `ze:syntax` annotations. These annotations are not used in ze-native config.
-<!-- source: internal/exabgp/migration/exabgp.yang -- ExaBGP YANG schema -->
+The ExaBGP config parser uses its own YANG schema (`internal/exabgp/migration/yang/exabgp.yang`) with `ze:syntax` annotations. These annotations are not used in ze-native config.
+<!-- source: internal/exabgp/migration/yang/exabgp.yang -- ExaBGP YANG schema -->
 <!-- source: internal/exabgp/migration/schema.go -- YANG schema loading for ExaBGP migration -->
 <!-- source: internal/exabgp/migration/migrate_routes.go -- ze:syntax annotation handling -->
 <!-- source: internal/exabgp/migration/migrate.go -- migrateSingleNeighbor -->

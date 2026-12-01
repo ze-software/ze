@@ -5,7 +5,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/ze-software/ze/internal/component/config/yang"
+	"github.com/ze-software/ze/internal/component/config/yang/compiler"
+	"github.com/ze-software/ze/internal/test/yangtest"
 )
 
 // misspelledExtensionProbe is a module whose `ze:hepl` names no extension
@@ -27,10 +28,10 @@ const misspelledExtensionProbe = `module ze-probe {
 // VALIDATES: `ze help ai` reports the loader error.
 // PREVENTS: an AI reference that silently drops the YANG verb tree.
 func TestCLISubcommandsSurfacesLoaderError(t *testing.T) {
-	t.Cleanup(yang.RegisterModuleForTest("ze-probe.yang", misspelledExtensionProbe))
+	t.Cleanup(yangtest.UseModule(t, "ze-probe.yang", misspelledExtensionProbe))
 
 	commands, err := CLISubcommands()
-	if !errors.Is(err, yang.ErrUndeclaredExtension) {
+	if !errors.Is(err, compiler.ErrUndeclaredExtension) {
 		t.Fatalf("CLISubcommands answered (%d commands, %v), want ErrUndeclaredExtension", len(commands), err)
 	}
 	if !strings.Contains(err.Error(), "ze:hepl") {
@@ -46,10 +47,10 @@ func TestCLISubcommandsSurfacesLoaderError(t *testing.T) {
 // loader error.
 // PREVENTS: a reference published with no dispatch keys and no cause.
 func TestBuildSurfacesLoaderError(t *testing.T) {
-	t.Cleanup(yang.RegisterModuleForTest("ze-probe.yang", misspelledExtensionProbe))
+	t.Cleanup(yangtest.UseModule(t, "ze-probe.yang", misspelledExtensionProbe))
 
 	ref, err := Build()
-	if !errors.Is(err, yang.ErrUndeclaredExtension) {
+	if !errors.Is(err, compiler.ErrUndeclaredExtension) {
 		t.Fatalf("Build answered (%d dispatch keys, %v), want ErrUndeclaredExtension", len(ref.DispatchKeys), err)
 	}
 	if !strings.Contains(err.Error(), "ze:hepl") {

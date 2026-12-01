@@ -10,7 +10,7 @@ func TestCrashesCmdSchemaOwnsShowCrashes(t *testing.T) {
 		`ze:command "ze-crashes:show-crashes"`,
 		"container crashes",
 	} {
-		if !strings.Contains(ZeCrashesCmdYANG, want) {
+		if !strings.Contains(ZeCrashesCmd.SourceText(), want) {
 			t.Errorf("ze-crashes-cmd.yang must declare %q so removing crashes removes the surface", want)
 		}
 	}

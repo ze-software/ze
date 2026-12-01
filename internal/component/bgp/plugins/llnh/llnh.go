@@ -271,7 +271,7 @@ func extractLLNHCapabilities(jsonStr string) []sdk.CapabilityDecl {
 
 // getLLNHYANG returns the embedded YANG for the llnh plugin.
 func getLLNHYANG() string {
-	return yang.ZeLinkLocalNexthopYANG
+	return yang.ZeLinkLocalNexthop.SourceText()
 }
 
 // lLNHDecodableCapabilities returns the capability codes this plugin can decode.

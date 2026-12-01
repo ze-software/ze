@@ -26,7 +26,7 @@ func init() {
 		Name:        "policy-routes",
 		Description: "Policy-based routing: nftables packet marking and ip rule table selection",
 		Features:    "yang",
-		YANG:        policyrouteyang.ZePolicyrouteConfYANG,
+		YANG:        policyrouteyang.ZePolicyrouteConf,
 		ConfigRoots: []string{configRoot},
 		// A @set reference names a set a firewall table declares, so the
 		// verifier and the transaction need the firewall section beside the

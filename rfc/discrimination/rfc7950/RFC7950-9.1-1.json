@@ -69,7 +69,7 @@
     "rid": "RFC7950-9.1-1",
     "polarity": "positive",
     "unit": "internal/component/config/yang/rfc7950_reference_walk_test.go::TestRFC7950UnionDefaultLeafrefMember",
-    "unit-sha": "13983f44b2c696b9",
+    "unit-sha": "50bf9abf03d5eeeb",
     "claim-sha": "379787dfd55df75d",
     "route": "revert",
     "producer": "internal/component/config/yang/module_default.go::canonicalUnionDefault",

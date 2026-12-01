@@ -49,7 +49,7 @@ func init() {
 		Name:        pluginName,
 		Description: "Kernel routes: redistribute externally-installed kernel routes into BGP",
 		Features:    "yang",
-		YANG:        kernelyang.ZeKernelConfYANG,
+		YANG:        kernelyang.ZeKernelConf,
 		ConfigRoots: []string{pluginName},
 		Sends:       kernelSends(),
 		RunEngine:   runKernelPlugin,

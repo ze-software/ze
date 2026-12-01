@@ -72,7 +72,7 @@ func init() {
 		Name:        configRootRIB,
 		Description: "System RIB: resolves authoritative routes and publishes forwarding changes",
 		Features:    "yang",
-		YANG:        sysribyang.ZeRibConfYANG,
+		YANG:        sysribyang.ZeRibConf,
 		ConfigRoots: []string{configRootRIB},
 		// StartAfter, never a load: BGP can populate the shared authority first,
 		// but the system RIB also consumes every other registered route source

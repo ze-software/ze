@@ -28,7 +28,7 @@ func init() {
 		Name:                    Name,
 		Description:             "Static local user list for L2TP PPP authentication",
 		Features:                "yang",
-		YANG:                    yang.ZeL2TPAuthLocalConfYANG,
+		YANG:                    yang.ZeL2TPAuthLocalConf,
 		ConfigRoots:             []string{configRootL2TP},
 		InProcessConfigVerifier: verifyLocalAuthConfig,
 		RunEngine:               runPlugin,

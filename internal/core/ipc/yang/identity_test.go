@@ -11,7 +11,7 @@ import (
 )
 
 func TestRegistrationReplyDeclaresConfiguredIdentity(t *testing.T) {
-	statements, err := goyang.Parse(ZePluginEngineYANG, "ze-plugin-engine.yang")
+	statements, err := goyang.Parse(ZePluginEngine.SourceText(), "ze-plugin-engine.yang")
 	if err != nil {
 		t.Fatal(err)
 	}

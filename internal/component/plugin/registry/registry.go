@@ -28,6 +28,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/ze-software/ze/internal/component/config/yang/model"
 	"github.com/ze-software/ze/internal/core/metrics"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
@@ -234,7 +235,7 @@ type Registration struct {
 	// declaration the fast path cannot tell which process's grants to read.
 	RelaysOnRSFastPath bool
 
-	YANG string // YANG schema content (empty if none)
+	YANG *model.Module // immutable linked declaration, nil if the plugin has no YANG
 
 	// Commands are the commands this plugin serves, and what each answer
 	// holds: the name, the help texts, the args, and the Shape, Columns and
@@ -1111,15 +1112,15 @@ func InProcessDecoders() map[string]func(input, output *bytes.Buffer) int {
 	return m
 }
 
-// YANGSchemas returns a map from plugin name to YANG schema content.
+// YANGSchemas returns the compiled module declared by each plugin with YANG.
 // Only includes plugins that registered a YANG schema.
-func YANGSchemas() map[string]string {
+func YANGSchemas() map[string]*model.Module {
 	mu.RLock()
 	defer mu.RUnlock()
 
-	m := make(map[string]string)
+	m := make(map[string]*model.Module)
 	for _, reg := range plugins {
-		if reg.YANG != "" {
+		if reg.YANG != nil {
 			m[reg.Name] = reg.YANG
 		}
 	}

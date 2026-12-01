@@ -19,14 +19,12 @@ import (
 const area = "yang glue"
 
 var actions = leaction.New(area,
-	leaction.Action{Verb: "check", Summary: "check the generated YANG glue is current", Why: "the generated yang/*/register.go and embed.go agree with the .yang tree." +
-		" A stale one leaves a module the loader never registers, so a config leaf" +
-		" the tree declares is refused as unknown",
+	leaction.Action{Verb: "check", Summary: "check the compiled YANG files", Why: "compile the built-in YANG sources and compare the generated Go and source hashes without writing files",
 		Answer: runCheckHere},
 	leaction.Action{
 		Verb:    "update",
-		Summary: "regenerate the YANG embed and register glue",
-		Why:     "regenerate the embed and register glue beside every .yang file",
+		Summary: "generate Go for built-in YANG",
+		Why:     "compile the built-in YANG modules and write their Go data, registration and source hashes",
 		Writes:  true,
 		Answer:  runWriteHere,
 	},

@@ -14,12 +14,12 @@ import (
 // zero value is invalid. Callers MUST treat the nodes as immutable. A
 // successfully linked value is safe for concurrent readers.
 type Resolved struct {
-	// loadedSources retains compiler inputs for the C2 text plugin join.
-	loadedSources []model.Source
-	modules       map[string]*model.Module
-	names         []string
-	patterns      map[string][]*regexp.Regexp
-	identities    map[model.QualifiedName][]model.QualifiedName
+	declarations       []*model.Module // pre-graft declarations in the current selected set
+	participantTargets []string
+	modules            map[string]*model.Module
+	names              []string
+	patterns           map[string][]*regexp.Regexp
+	identities         map[model.QualifiedName][]model.QualifiedName
 }
 
 // Link assembles the schema for modules. It shares untouched declarations
@@ -27,7 +27,13 @@ type Resolved struct {
 // its children. Callers MUST keep modules and their declarations immutable
 // for the lifetime of the linked schema.
 func Link(modules []*model.Module) (*Resolved, error) {
-	linked, err := linkDeclarations(modules)
+	return linkWithParticipants(modules, nil)
+}
+
+// linkWithParticipants links one explicit snapshot of the registered paths.
+// The default set and external joins pass their captured participant paths.
+func linkWithParticipants(modules []*model.Module, participantTargets []string) (*Resolved, error) {
+	linked, err := assembleDeclarations(modules, participantTargets)
 	if err != nil {
 		return nil, err
 	}
@@ -42,7 +48,7 @@ func Link(modules []*model.Module) (*Resolved, error) {
 	return linked, nil
 }
 
-func linkDeclarations(modules []*model.Module) (*Resolved, error) {
+func assembleDeclarations(modules []*model.Module, participantTargets []string) (*Resolved, error) {
 	linked, err := indexLinkedModules(modules)
 	if err != nil {
 		return nil, err
@@ -51,20 +57,29 @@ func linkDeclarations(modules []*model.Module) (*Resolved, error) {
 	if err != nil {
 		return nil, err
 	}
-	for len(pending) > 0 {
-		applied, err := linked.applyNextGraft(pending)
+	pending, err = linked.applyAvailableGrafts(pending)
+	if err != nil {
+		return nil, err
+	}
+	if err := linked.addBusParticipantGrafts(participantTargets); err != nil {
+		return nil, err
+	}
+	if len(pending) != 0 && len(participantTargets) != 0 {
+		// An ordinary graft may address a section the participant template
+		// only just instantiated.
+		pending, err = linked.applyAvailableGrafts(pending)
 		if err != nil {
 			return nil, err
 		}
-		if applied == 0 {
-			pending = pending[1:]
-			continue
-		}
-		pending = slices.Delete(pending, applied, applied+1)
+	}
+	if len(pending) != 0 {
+		return nil, pending[0].conflict(LinkMissingTarget, "")
 	}
 	if err := linked.applyDeviations(); err != nil {
 		return nil, err
 	}
+	linked.declarations = slices.Clone(modules)
+	linked.participantTargets = slices.Clone(participantTargets)
 	linked.identities, err = linked.identityClosure()
 	if err != nil {
 		return nil, err
@@ -141,8 +156,9 @@ func indexLinkedModules(modules []*model.Module) (*Resolved, error) {
 }
 
 type pendingGraft struct {
-	module string
-	graft  *model.Graft
+	module       string
+	graft        *model.Graft
+	insertBefore string // optional existing sibling for a participant graft
 }
 
 func (s *Resolved) prepareGrafts() ([]pendingGraft, error) {
@@ -187,7 +203,7 @@ func (s *Resolved) compileModulePatterns(module *model.Module) error {
 	}
 	patterns := make([]*regexp.Regexp, len(module.Patterns))
 	for index, pattern := range module.Patterns {
-		compiled, err := compilePattern(pattern.Expression)
+		compiled, err := CompilePattern(pattern.Expression)
 		if err != nil {
 			return &LinkConflict{
 				Kind: LinkInvalidPattern, Module: module.Name,
@@ -198,6 +214,22 @@ func (s *Resolved) compileModulePatterns(module *model.Module) error {
 	}
 	s.patterns[module.Name] = patterns
 	return nil
+}
+
+// applyAvailableGrafts applies all grafts whose target exists. A remaining
+// graft can be retried after participant synthesis creates its target.
+func (s *Resolved) applyAvailableGrafts(pending []pendingGraft) ([]pendingGraft, error) {
+	for len(pending) > 0 {
+		applied, err := s.applyNextGraft(pending)
+		if err != nil {
+			return nil, err
+		}
+		if applied < 0 {
+			break
+		}
+		pending = slices.Delete(pending, applied, applied+1)
+	}
+	return pending, nil
 }
 
 // applyNextGraft chooses the earliest graft whose target is available. A
@@ -220,7 +252,7 @@ func (s *Resolved) applyNextGraft(pending []pendingGraft) (int, error) {
 			return index, nil
 		}
 	}
-	return 0, pending[0].conflict(LinkMissingTarget, "")
+	return -1, nil
 }
 
 func (g pendingGraft) applyToModule(module *model.Module) (*model.Module, bool, error) {
@@ -307,6 +339,20 @@ func (g pendingGraft) appendChildren(children []*model.Node) ([]*model.Node, err
 			return nil, g.conflict(LinkDuplicateChild, node.Name)
 		}
 		updated = append(updated, node)
+	}
+	if g.insertBefore == "" {
+		return updated, nil
+	}
+	// A participant graft appends one bus container. Move it in front of
+	// the first ordinary sibling that follows it in declaration order.
+	index := slices.IndexFunc(children, func(node *model.Node) bool {
+		return node.Name == g.insertBefore
+	})
+	if index >= 0 {
+		last := len(updated) - 1
+		bus := updated[last]
+		copy(updated[index+1:], updated[index:last])
+		updated[index] = bus
 	}
 	return updated, nil
 }

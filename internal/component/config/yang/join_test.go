@@ -53,8 +53,8 @@ const joinKnownValidator = "join-known-check"
 // modules: the two embedded library modules and the two modules above.
 func joinCompiled(t *testing.T) *Resolved {
 	t.Helper()
-	loader := NewLoader()
-	if err := loader.LoadEmbedded(); err != nil {
+	loader := newFixtureCompiler()
+	if err := loader.AddCoreSources(); err != nil {
 		t.Fatalf("LoadEmbedded: %v", err)
 	}
 	if err := loader.AddModuleFromText("ze-join-base-conf.yang", joinBaseModule); err != nil {
@@ -119,7 +119,7 @@ func requireJoinRefusal(t *testing.T, joined *Resolved, err error, wants ...stri
 // external plugin, and a schema cache keyed on the Resolved being rebuilt.
 func TestJoinWithNoExternalModuleAnswersTheCompiledSet(t *testing.T) {
 	compiled := joinCompiled(t)
-	joined, err := Join(compiled, nil, joinValidators())
+	joined, err := joinFixture(compiled, nil, joinValidators())
 	if err != nil {
 		t.Fatalf("Join: %v", err)
 	}
@@ -136,7 +136,7 @@ func TestJoinWithNoExternalModuleAnswersTheCompiledSet(t *testing.T) {
 // PREVENTS: an external module's root staying unknown to the schema.
 func TestJoinAcceptsOwnRoot(t *testing.T) {
 	compiled := joinCompiled(t)
-	joined, err := Join(compiled, []ExternalModule{
+	joined, err := joinFixture(compiled, []ExternalModule{
 		acmeModule("acme-monitor-conf", "urn:acme:monitor", joinOwnRootModule),
 	}, joinValidators())
 	if err != nil {
@@ -183,7 +183,7 @@ func TestJoinRefusesInvalidModule(t *testing.T) {
     container acme-broken {
         leaf interval { type uint8; }
 `
-	joined, err := Join(joinCompiled(t), []ExternalModule{
+	joined, err := joinFixture(joinCompiled(t), []ExternalModule{
 		acmeModule("acme-broken-conf", "urn:acme:broken", broken),
 	}, joinValidators())
 	requireJoinRefusal(t, joined, err,
@@ -206,7 +206,7 @@ func TestJoinRefusesModuleThatDoesNotResolve(t *testing.T) {
         leaf interval { type no-such-type; }
     }
 }`
-	joined, err := Join(joinCompiled(t), []ExternalModule{
+	joined, err := joinFixture(joinCompiled(t), []ExternalModule{
 		acmeModule("acme-unresolved-conf", "urn:acme:unresolved", unresolved),
 	}, joinValidators())
 	requireJoinRefusal(t, joined, err, `plugin "acme"`, `"acme-unresolved-conf"`, "no-such-type")
@@ -223,14 +223,14 @@ func TestJoinRefusesModuleThatDoesNotResolve(t *testing.T) {
 // PREVENTS: a plugin being reported under a module name its text does not hold.
 func TestJoinRefusesDeclaredFieldMismatch(t *testing.T) {
 	t.Run("module", func(t *testing.T) {
-		joined, err := Join(joinCompiled(t), []ExternalModule{
+		joined, err := joinFixture(joinCompiled(t), []ExternalModule{
 			acmeModule("acme-other-conf", "urn:acme:monitor", joinOwnRootModule),
 		}, joinValidators())
 		requireJoinRefusal(t, joined, err,
 			`Plugin "acme"`, `"acme-other-conf"`, `"acme-monitor-conf"`)
 	})
 	t.Run("namespace", func(t *testing.T) {
-		joined, err := Join(joinCompiled(t), []ExternalModule{
+		joined, err := joinFixture(joinCompiled(t), []ExternalModule{
 			acmeModule("acme-monitor-conf", "urn:acme:other", joinOwnRootModule),
 		}, joinValidators())
 		requireJoinRefusal(t, joined, err,
@@ -251,7 +251,7 @@ func TestJoinRefusesModuleNameClash(t *testing.T) {
     prefix clash;
     container acme-clash { leaf enabled { type boolean; } }
 }`
-		joined, err := Join(joinCompiled(t), []ExternalModule{
+		joined, err := joinFixture(joinCompiled(t), []ExternalModule{
 			acmeModule("ze-join-base-conf", "urn:acme:clash", clash),
 		}, joinValidators())
 		requireJoinRefusal(t, joined, err,
@@ -264,7 +264,7 @@ func TestJoinRefusesModuleNameClash(t *testing.T) {
     revision 2027-06-01 { description "A later revision"; }
     container acme-clash { leaf enabled { type boolean; } }
 }`
-		joined, err := Join(joinCompiled(t), []ExternalModule{
+		joined, err := joinFixture(joinCompiled(t), []ExternalModule{
 			acmeModule("ze-join-shared-conf", "urn:acme:clash", clash),
 		}, joinValidators())
 		requireJoinRefusal(t, joined, err,
@@ -283,7 +283,7 @@ func TestJoinRefusesNamespaceClash(t *testing.T) {
     prefix clash;
     container acme-namespace { leaf enabled { type boolean; } }
 }`
-	joined, err := Join(joinCompiled(t), []ExternalModule{
+	joined, err := joinFixture(joinCompiled(t), []ExternalModule{
 		acmeModule("acme-namespace-conf", "urn:ze:join-base", clash),
 	}, joinValidators())
 	requireJoinRefusal(t, joined, err,
@@ -304,7 +304,7 @@ func TestJoinRefusesTopLevelRedefinition(t *testing.T) {
         leaf probe { type string; }
     }
 }`
-	joined, err := Join(joinCompiled(t), []ExternalModule{
+	joined, err := joinFixture(joinCompiled(t), []ExternalModule{
 		acmeModule("acme-system-conf", "urn:acme:system", redefinition),
 	}, joinValidators())
 	requireJoinRefusal(t, joined, err,
@@ -332,7 +332,7 @@ func TestJoinAcceptsAugmentOfSharedContainer(t *testing.T) {
     }
 }`
 	compiled := joinCompiled(t)
-	joined, err := Join(compiled, []ExternalModule{
+	joined, err := joinFixture(compiled, []ExternalModule{
 		acmeModule("acme-chrony", "urn:acme:chrony", augment),
 	}, joinValidators())
 	if err != nil {
@@ -376,7 +376,7 @@ func TestJoinRefusesUnregisteredValidator(t *testing.T) {
         }
     }
 }`
-	joined, err := Join(joinCompiled(t), []ExternalModule{
+	joined, err := joinFixture(joinCompiled(t), []ExternalModule{
 		acmeModule("acme-validate-conf", "urn:acme:validate", module),
 	}, joinValidators())
 	requireJoinRefusal(t, joined, err,
@@ -405,7 +405,7 @@ func TestJoinRefusesUnregisteredValidatorInAugment(t *testing.T) {
         }
     }
 }`
-	joined, err := Join(joinCompiled(t), []ExternalModule{
+	joined, err := joinFixture(joinCompiled(t), []ExternalModule{
 		acmeModule("acme-augment-validate", "urn:acme:augment-validate", module),
 	}, joinValidators())
 	requireJoinRefusal(t, joined, err,
@@ -430,7 +430,7 @@ func TestJoinAcceptsRegisteredValidator(t *testing.T) {
         }
     }
 }`
-	_, err := Join(joinCompiled(t), []ExternalModule{
+	_, err := joinFixture(joinCompiled(t), []ExternalModule{
 		acmeModule("acme-known-conf", "urn:acme:known", module),
 	}, joinValidators())
 	if err != nil {
@@ -455,7 +455,7 @@ func TestJoinRefusesUnregisteredReferenceSource(t *testing.T) {
         }
     }
 }`
-	joined, err := Join(joinCompiled(t), []ExternalModule{
+	joined, err := joinFixture(joinCompiled(t), []ExternalModule{
 		acmeModule("acme-reference-conf", "urn:acme:reference", module),
 	}, joinValidators())
 	requireJoinRefusal(t, joined, err,
@@ -477,7 +477,7 @@ func TestJoinRefusesModuleThatContributesNothing(t *testing.T) {
         leaf interval { type uint8; }
     }
 }`
-	joined, err := Join(joinCompiled(t), []ExternalModule{
+	joined, err := joinFixture(joinCompiled(t), []ExternalModule{
 		acmeModule("acme-monitor", "urn:acme:monitor", module),
 	}, joinValidators())
 	requireJoinRefusal(t, joined, err,
@@ -501,7 +501,7 @@ func TestJoinRefusesClashBetweenTwoExternalModules(t *testing.T) {
     container zenith-monitor { leaf enabled { type boolean; } }
 }`,
 		}
-		joined, err := Join(joinCompiled(t), []ExternalModule{first, second}, joinValidators())
+		joined, err := joinFixture(joinCompiled(t), []ExternalModule{first, second}, joinValidators())
 		requireJoinRefusal(t, joined, err, `plugin "acme"`, `plugin "zenith"`, `"acme-monitor-conf"`)
 	})
 	t.Run("namespace", func(t *testing.T) {
@@ -513,7 +513,7 @@ func TestJoinRefusesClashBetweenTwoExternalModules(t *testing.T) {
     container zenith-monitor { leaf enabled { type boolean; } }
 }`,
 		}
-		joined, err := Join(joinCompiled(t), []ExternalModule{first, second}, joinValidators())
+		joined, err := joinFixture(joinCompiled(t), []ExternalModule{first, second}, joinValidators())
 		requireJoinRefusal(t, joined, err, `plugin "acme"`, `plugin "zenith"`, `"urn:acme:monitor"`)
 	})
 	t.Run("top-level node", func(t *testing.T) {
@@ -525,7 +525,7 @@ func TestJoinRefusesClashBetweenTwoExternalModules(t *testing.T) {
     container acme-monitor { leaf enabled { type boolean; } }
 }`,
 		}
-		joined, err := Join(joinCompiled(t), []ExternalModule{first, second}, joinValidators())
+		joined, err := joinFixture(joinCompiled(t), []ExternalModule{first, second}, joinValidators())
 		requireJoinRefusal(t, joined, err,
 			`plugin "acme"`, `plugin "zenith"`, `"acme-monitor"`, `augment "/acme:acme-monitor"`)
 	})
@@ -540,7 +540,7 @@ func TestJoinRefusesClashBetweenTwoExternalModules(t *testing.T) {
 // PREVENTS: a Go caller of the join writing the name and namespace by hand
 // beside the text that already states them.
 func TestExternalModuleFromTextReadsTheDeclarationFromTheText(t *testing.T) {
-	external, err := ExternalModuleFromText("acme", joinOwnRootModule)
+	external, err := externalFixtureDeclaration("acme", joinOwnRootModule)
 	if err != nil {
 		t.Fatalf("ExternalModuleFromText: %v", err)
 	}
@@ -548,6 +548,6 @@ func TestExternalModuleFromTextReadsTheDeclarationFromTheText(t *testing.T) {
 	if external != want {
 		t.Errorf("ExternalModuleFromText = %+v, want %+v", external, want)
 	}
-	_, err = ExternalModuleFromText("acme", "module acme-broken-conf {")
+	_, err = externalFixtureDeclaration("acme", "module acme-broken-conf {")
 	requireJoinRefusal(t, nil, err, `plugin "acme"`)
 }

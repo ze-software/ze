@@ -9,7 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/ze-software/ze/internal/component/config"
-	configyang "github.com/ze-software/ze/internal/component/config/yang"
+	"github.com/ze-software/ze/internal/test/yangtest"
 )
 
 // TestCompareMissingSavedBaseline refuses a nonexistent comparison baseline
@@ -45,7 +45,7 @@ func TestInsertCreatesItsValidatedParent(t *testing.T) {
    }
  }
 }`
-	t.Cleanup(configyang.RegisterModuleForTest("ze-insert-parent-conf.yang", module))
+	t.Cleanup(yangtest.UseModule(t, "ze-insert-parent-conf.yang", module))
 	ed, path := newLeafListSessionEditor(t, validBGPConfig)
 	parent := []string{"insert-parent", "lane", "blue"}
 	before := config.Serialize(ed.Tree(), ed.schema)

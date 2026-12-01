@@ -6,14 +6,14 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/ze-software/ze/internal/component/config/yang"
+	"github.com/ze-software/ze/internal/component/config/yang/compiler"
 )
 
 // integerDefaultLeaf loads one module, converts its leaf "a" through yangToNode,
 // and returns the leaf's schema default and the schema build error recorded.
 func integerDefaultLeaf(t *testing.T, leafText string) (string, error) {
 	t.Helper()
-	loader := yang.NewLoader()
+	loader := compiler.NewLoader()
 	moduleText := `module m { namespace "urn:m"; prefix m; ` + leafText + ` }`
 	require.NoError(t, loader.AddModuleFromText("m.yang", moduleText))
 	schema, err := loader.Resolve()

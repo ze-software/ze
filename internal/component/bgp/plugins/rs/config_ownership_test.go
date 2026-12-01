@@ -20,15 +20,15 @@ import (
 // split ownership the invariant closes.
 func TestRSConfigOwnedByPlugin(t *testing.T) {
 	for _, leaf := range []string{"rs-client", "rs-fast-path"} {
-		if !strings.Contains(rsyang.ZeRsConfYANG, "leaf "+leaf) {
+		if !strings.Contains(rsyang.ZeRsConf.SourceText(), "leaf "+leaf) {
 			t.Errorf("plugin YANG ze-rs-conf is missing leaf %q -- config ownership not moved", leaf)
 		}
-		if strings.Contains(bgpyang.ZeBGPConfYANG, "leaf "+leaf) {
+		if strings.Contains(bgpyang.ZeBGPConf.SourceText(), "leaf "+leaf) {
 			t.Errorf("core YANG ze-bgp-conf still defines leaf %q -- must be plugin-owned", leaf)
 		}
 	}
 	// The leaves must be contributed by augmenting core, not a stranded grouping.
-	if !strings.Contains(rsyang.ZeRsConfYANG, "augment") {
+	if !strings.Contains(rsyang.ZeRsConf.SourceText(), "augment") {
 		t.Error("plugin YANG ze-rs-conf has no augment: rs leaves would not attach to peer config")
 	}
 }

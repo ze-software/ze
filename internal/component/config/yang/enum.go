@@ -3,6 +3,7 @@
 package yang
 
 import (
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -150,3 +151,6 @@ func EnumValueNames(node *model.Node) []string {
 	slices.Sort(names)
 	return slices.Compact(names)
 }
+
+// ErrEnumValue marks an enumeration whose assigned values break RFC 7950.
+var ErrEnumValue = errors.New("YANG enum value invalid")

@@ -7,6 +7,7 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 
@@ -204,47 +205,30 @@ func cmdPluginTest(args []string) int {
 	return 0
 }
 
-// pluginModuleFiles answers, in command-line order and once each, the file
-// name the YANG module of each named internal plugin is registered under, and
-// the named plugins whose YANG text no registered module carries. A
-// registration's text is normally the one its yang package's init()
-// registered (configyang.RegisterModule), so the process's schema holds it. A
-// text no init() registered is joined by ze start --plugin
-// (config.LoadConfig), but not by this command, whose schema is the
-// registered set alone (config.SchemaWithDeclaredPlugins): such a plugin is
-// answered in unregistered, never dropped and never counted as loaded. A name
-// with the "ze." prefix is the plugin without it. A name no internal plugin
-// registers, or a plugin with no YANG, adds nothing.
+// pluginModuleFiles names selected internal modules in command-line order.
+// The second result identifies plugin declarations that no schema init registered.
 func pluginModuleFiles(plugins []string) (files, unregistered []string) {
 	for _, name := range plugins {
 		pluginName := strings.TrimPrefix(name, "ze.")
-		text := plugin.GetInternalPluginYANG(pluginName)
-		if text == "" {
+		module := plugin.GetInternalPluginYANG(pluginName)
+		if module == nil {
 			continue
 		}
-		file, registered := registeredModuleFile(text)
-		if !registered {
+		if !configyang.IsRegisteredCompiledModule(module) {
 			if !slices.Contains(unregistered, pluginName) {
 				unregistered = append(unregistered, pluginName)
 			}
 			continue
 		}
+		if len(module.Sources) == 0 {
+			panic("BUG: compiled plugin YANG has no source: " + module.Name)
+		}
+		file := filepath.Base(module.Sources[0].File)
 		if !slices.Contains(files, file) {
 			files = append(files, file)
 		}
 	}
 	return files, unregistered
-}
-
-// registeredModuleFile answers the file name of the registered module whose
-// content is text, and false when no registered module carries it.
-func registeredModuleFile(text string) (string, bool) {
-	for _, module := range configyang.Modules() {
-		if module.Content == text {
-			return module.Name, true
-		}
-	}
-	return "", false
 }
 
 // showSchemaNode recursively shows schema node structure.

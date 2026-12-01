@@ -2,6 +2,7 @@
 package yang
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -72,15 +73,33 @@ func TestExtractMetadata(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			meta, err := ParseYANGMetadata(tt.yang)
+			loader := newFixtureCompiler()
+			require.NoError(t, loader.AddCoreSources())
+			require.NoError(t, loader.AddModuleFromText("ze-bgp.yang", `module ze-bgp {
+    namespace "urn:ze:bgp";
+    prefix bgp;
+}`))
+			err := loader.AddModuleFromText("metadata-fixture.yang", tt.yang)
 			if tt.wantErr {
+				if err == nil {
+					_, err = loader.Resolve()
+				}
 				require.Error(t, err)
 				return
 			}
 			require.NoError(t, err)
-			assert.Equal(t, tt.wantMod, meta.Module)
-			assert.Equal(t, tt.wantNS, meta.Namespace)
-			assert.Equal(t, tt.wantImps, meta.Imports)
+			resolved, err := loader.Resolve()
+			require.NoError(t, err)
+			module, found := resolved.Module(tt.wantMod)
+			require.True(t, found)
+			assert.Equal(t, tt.wantMod, module.Name)
+			assert.Equal(t, tt.wantNS, module.Namespace)
+			var imports []string
+			for _, dependency := range module.Imports {
+				imports = append(imports, dependency.Module)
+			}
+			slices.Sort(imports)
+			assert.Equal(t, tt.wantImps, imports)
 		})
 	}
 }
@@ -110,22 +129,12 @@ func TestFormatNamespace(t *testing.T) {
 	}
 }
 
-// TestMetadataFromRealYANG verifies metadata extraction works with real embedded YANG.
-//
-// VALIDATES: Real ze-bgp YANG can be parsed for metadata.
-// PREVENTS: Regression where embedded YANG changes break metadata extraction.
+// TestMetadataFromRealYANG reads the generated core module's linked metadata.
 func TestMetadataFromRealYANG(t *testing.T) {
-	// Load the real ze-bgp YANG to verify it can be parsed
-	loader := NewLoader()
-	require.NoError(t, loader.LoadEmbedded())
-	schema, err := loader.resolveRaw()
+	schema, err := DefaultLoader()
 	require.NoError(t, err)
-
-	// Get the ze-types module (one of the core embedded modules)
-	mod := schema.getModule("ze-types")
-	require.NotNil(t, mod, "ze-types module should be available in embedded core modules")
-
-	meta := extractMetadata(mod)
-	assert.Equal(t, "ze-types", meta.Module)
-	assert.Equal(t, "urn:ze:types", meta.Namespace)
+	module, found := schema.Module("ze-types")
+	require.True(t, found, "ze-types is in the linked core schema")
+	assert.Equal(t, "ze-types", module.Name)
+	assert.Equal(t, "urn:ze:types", module.Namespace)
 }

@@ -9,16 +9,19 @@ import (
 	"time"
 
 	configyang "github.com/ze-software/ze/internal/component/config/yang"
+	"github.com/ze-software/ze/internal/component/config/yang/compiler"
 	"github.com/ze-software/ze/internal/core/opererr"
+	"github.com/ze-software/ze/internal/test/yangtest"
 )
 
-// lcpProbeModule is a module the test declares for an external plugin and then
-// registers as a compiled-in module too, under the same name.
+// lcpProbeModule is refused by the real compiler. Its error is supplied to
+// the process-schema reader while the linked built-in LCP grouping stays valid.
 const lcpProbeModule = `module ze-lcp-probe-conf {
     namespace "urn:ze:test:lcp-probe";
     prefix lcpprobe;
+    import ze-extensions { prefix ze; }
     container lcp-probe {
-        leaf interval { type uint8; }
+        leaf interval { type uint8; ze:hepl "undeclared extension"; }
     }
 }`
 
@@ -57,24 +60,20 @@ func TestLCPDefaultsAreTheSharedGroupingDefaults(t *testing.T) {
 // own, and a refusal of that set reaches the operator as an error rather than
 // as zero defaults.
 //
-// Method: make the process's set and a fresh resolve of the registry disagree.
-// The test publishes an external module, then registers a compiled-in module of
-// the same name. The registry alone still resolves, while DefaultLoader answers
-// the join's refusal of the name clash. A reader of the process's set answers
-// that refusal; a loader of its own answers the four defaults.
+// Method: the fixture's compiler refusal is the process schema verdict.
+// Linking the registered modules independently still yields the LCP grouping.
 func TestLCPDefaultsReadTheProcessModuleSet(t *testing.T) {
-	t.Cleanup(configyang.ResetPublishedModulesForTest())
-	probe, err := configyang.ExternalModuleFromText("lcp-probe", lcpProbeModule)
+	builtins, err := configyang.LinkRegisteredModules()
 	if err != nil {
-		t.Fatalf("probe module: %v", err)
+		t.Fatalf("link builtin modules: %v", err)
 	}
-	if err := configyang.PublishExternalModules([]configyang.ExternalModule{probe}, configyang.NewValidatorRegistry()); err != nil {
-		t.Fatalf("publish the probe module: %v", err)
+	if _, held := builtins.Module("ze-ppp-lcp"); !held {
+		t.Fatal("the independent linked set lacks the LCP grouping's owner")
 	}
-	t.Cleanup(configyang.RegisterModuleForTest("ze-lcp-probe-conf.yang", lcpProbeModule))
+	t.Cleanup(yangtest.UseModule(t, "ze-lcp-probe-conf.yang", lcpProbeModule))
 	_, refusal := configyang.DefaultLoader()
-	if refusal == nil {
-		t.Fatal("precondition: DefaultLoader answered a set holding a compiled-in and an external module of one name")
+	if !errors.Is(refusal, compiler.ErrUndeclaredExtension) {
+		t.Fatalf("precondition: process set refusal = %v, want ErrUndeclaredExtension", refusal)
 	}
 
 	defaults, err := loadLCPDefaults()

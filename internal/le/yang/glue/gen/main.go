@@ -9,7 +9,6 @@ import (
 	"os"
 
 	"github.com/ze-software/ze/internal/core/opererr"
-	"github.com/ze-software/ze/internal/core/textbuf"
 	leaction "github.com/ze-software/ze/internal/le/le/action"
 	lepath "github.com/ze-software/ze/internal/le/le/path"
 	yangglue "github.com/ze-software/ze/internal/le/yang/glue"
@@ -17,14 +16,26 @@ import (
 
 const generateCommand = "go run ./internal/le/yang/glue/gen"
 
+var checks = map[string]func(string, io.Writer) int{
+	"check":         checkGenerated,
+	"check-sources": checkSourceHashes,
+	"ensure":        ensureGenerated,
+}
+
 func main() {
 	os.Exit(run(os.Args[1:], os.Stdout))
 }
 
 func run(args []string, out io.Writer) int {
-	root, err := lepath.Root()
+	cwd, err := os.Getwd()
 	if err != nil {
 		leaction.ReportError(opererr.Wrap(err, "Cannot find the Ze checkout for built-in YANG",
+			"The generator reads and writes files in the checkout. Enter its root before retrying.", generateCommand))
+		return 1
+	}
+	root, found := lepath.CheckoutContaining(cwd)
+	if !found {
+		leaction.ReportError(opererr.Wrap(lepath.ErrNoCheckout, "Cannot find the Ze checkout for built-in YANG",
 			"The generator reads and writes files in the checkout. Enter its root before retrying.", generateCommand))
 		return 1
 	}
@@ -37,28 +48,42 @@ func run(args []string, out io.Writer) int {
 		}
 		return writeReport(out, report.Text(), 0)
 	}
-	if len(args) == 1 && args[0] == "check-sources" {
-		return checkSources(root, out)
+	if len(args) == 1 {
+		if check, found := checks[args[0]]; found {
+			return check(root, out)
+		}
 	}
-	return writeReport(out, "usage: "+generateCommand+" [check-sources]\n", 2)
+	return writeReport(out, "usage: "+generateCommand+" [check|check-sources|ensure]\n", 2)
 }
 
-func checkSources(root string, out io.Writer) int {
-	changed, err := yangglue.CheckCompiledSources(root)
-	if err != nil {
-		leaction.ReportError(opererr.Wrap(err, "Cannot verify the compiled YANG source hashes",
-			"Regenerate the schema after correcting any source or file error.", generateCommand))
+func ensureGenerated(root string, _ io.Writer) int {
+	if _, err := yangglue.EnsureCompiled(root); err != nil {
+		leaction.ReportError(opererr.Wrap(err, "Cannot prepare the built-in YANG cache",
+			"Correct the source or file error before building Ze.", generateCommand+" ensure"))
 		return 1
 	}
-	if len(changed) == 0 {
-		return 0
+	return 0
+}
+
+func checkGenerated(root string, out io.Writer) int {
+	report, err := yangglue.CheckCompiled(root)
+	if err != nil {
+		leaction.ReportError(opererr.Wrap(err, "Cannot verify the generated YANG schema",
+			"Correct the source or file error before regenerating the schema.", generateCommand))
+		return 1
 	}
-	var report textbuf.Buffer
-	for _, path := range changed {
-		report.Str("stale compiled YANG source: ").Str(path).Byte('\n')
+	if len(report.Stale) > 0 {
+		return writeReport(out, report.Text(), 1)
 	}
-	report.Str("Regenerate the compiled schema with ").Str(generateCommand).Str(".\n")
-	return writeReport(out, report.String(), 1)
+	return writeReport(out, report.Text(), 0)
+}
+
+func checkSourceHashes(root string, _ io.Writer) int {
+	if _, refusal := yangglue.CheckDaemonYANGInputs(root); refusal != nil {
+		leaction.ReportError(refusal)
+		return 1
+	}
+	return 0
 }
 
 func writeReport(out io.Writer, report string, code int) int {

@@ -15,7 +15,7 @@ func TestVPPCmdSchemaOwnsShowVPP(t *testing.T) {
 		"container trace",
 		"container runtime",
 	} {
-		if !strings.Contains(ZeVPPCmdYANG, want) {
+		if !strings.Contains(ZeVPPCmd.SourceText(), want) {
 			t.Errorf("ze-vpp-cmd.yang must declare %q so removing vpp removes the surface", want)
 		}
 	}

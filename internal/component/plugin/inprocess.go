@@ -6,6 +6,7 @@ import (
 	"net"
 	"strings"
 
+	"github.com/ze-software/ze/internal/component/config/yang/model"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
@@ -43,47 +44,25 @@ func GetInternalPluginWantsConfig(name string) []string {
 	return reg.ConfigSectionRoots()
 }
 
-// GetInternalPluginYANG returns the YANG schema for an internal plugin.
-// Returns empty string if the plugin doesn't provide YANG.
-func GetInternalPluginYANG(name string) string {
+// GetInternalPluginYANG returns the compiled YANG declared by an internal
+// plugin, or nil if the plugin does not provide one.
+func GetInternalPluginYANG(name string) *model.Module {
 	reg := registry.Lookup(name)
 	if reg == nil {
-		return ""
+		return nil
 	}
 	return reg.YANG
 }
 
-// GetAllInternalPluginYANG returns all internal plugin YANG schemas.
-// Used to load all plugin YANG schemas before config parsing.
-func GetAllInternalPluginYANG() map[string]string {
+// GetAllInternalPluginYANG returns compiled modules by the file name
+// the plugin schema display has historically used.
+func GetAllInternalPluginYANG() map[string]*model.Module {
 	schemas := registry.YANGSchemas()
-	result := make(map[string]string, len(schemas))
+	result := make(map[string]*model.Module, len(schemas))
 	var tb textbuf.Buffer
 	for name, yang := range schemas {
 		moduleName := tb.Reset().Str("ze-").Str(name).Str(".yang").String()
 		result[moduleName] = yang
-	}
-	return result
-}
-
-// CollectPluginYANG returns YANG schemas for the specified plugins.
-// Each entry maps module name (e.g., "ze-hostname") to YANG content.
-// Only returns entries for plugins that have YANG schemas.
-func CollectPluginYANG(plugins []string) map[string]string {
-	result := make(map[string]string)
-	for _, p := range plugins {
-		// Extract plugin name from "ze.X" format.
-		name := p
-		if len(p) > 3 && p[:3] == "ze." {
-			name = p[3:]
-		}
-
-		yang := GetInternalPluginYANG(name)
-		if yang != "" {
-			var tb textbuf.Buffer
-			moduleName := tb.Str("ze-").Str(name).Str(".yang").String()
-			result[moduleName] = yang
-		}
 	}
 	return result
 }

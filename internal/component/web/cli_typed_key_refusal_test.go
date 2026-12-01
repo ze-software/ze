@@ -11,6 +11,7 @@ import (
 
 	configyang "github.com/ze-software/ze/internal/component/config/yang"
 	"github.com/ze-software/ze/internal/core/opererr"
+	"github.com/ze-software/ze/internal/test/yangtest"
 )
 
 // TestWebTypedKeyRefusalMasksTheFollowingSecret exercises the shared terminal
@@ -29,7 +30,7 @@ func TestWebTypedKeyRefusalMasksTheFollowingSecret(t *testing.T) {
     }
   }
 }`
-	t.Cleanup(configyang.RegisterModuleForTest("ze-web-key-secret-conf.yang", module))
+	t.Cleanup(yangtest.UseModule(t, "ze-web-key-secret-conf.yang", module))
 	for _, secret := range []string{"private-value", "private value", `private"value`, `private\value`} {
 		t.Run(secret, func(t *testing.T) {
 			mgr, _ := newYANGTerminal(t)

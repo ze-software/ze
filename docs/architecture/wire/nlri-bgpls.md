@@ -429,8 +429,8 @@ codec in `internal/core/bgp/nlri/bgpls`.
 The `bgp-ls-export` and `bgp-epe` schemas are always loaded. A `bgp-ls-export`
 or `bgp-epe` block in the configuration starts its plugin, and removing the
 block stops it.
-<!-- source: internal/component/bgp/plugins/ls_export/yang/register.go -- init -->
-<!-- source: internal/component/bgp/plugins/epe/yang/register.go -- init -->
+<!-- source: internal/component/bgp/plugins/ls_export/yang/ze-bgp-ls-export-conf.yang -- bgp-ls-export -->
+<!-- source: internal/component/bgp/plugins/epe/yang/ze-bgp-epe-conf.yang -- bgp-epe -->
 
 `bgp-ls-export { }` enables the internal exporter. Collector peers negotiate the
 `bgp-ls` family; by its registered participant defaults, `bgp-ls-export`

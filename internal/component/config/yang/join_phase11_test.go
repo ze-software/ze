@@ -70,8 +70,8 @@ func TestAddedFailuresKeepsOnlyWhatTheJoinAdds(t *testing.T) {
 // declare: a compiled-in set PublishedRPCs already refuses.
 func joinCompiledWithBrokenPointer(t *testing.T) *Resolved {
 	t.Helper()
-	loader := NewLoader()
-	if err := loader.LoadEmbedded(); err != nil {
+	loader := newFixtureCompiler()
+	if err := loader.AddCoreSources(); err != nil {
 		t.Fatalf("LoadEmbedded: %v", err)
 	}
 	broken := `module ze-join-broken-cmd {
@@ -118,7 +118,7 @@ func joinCompiledWithBrokenPointer(t *testing.T) *Resolved {
 func TestJoinReportsRPCFailureTheJoinAddsBesideACompiledOne(t *testing.T) {
 	compiled := joinCompiledWithBrokenPointer(t)
 
-	_, err := Join(compiled, acmeCommandModules("acme-status", "acmecmd:show-status",
+	_, err := joinFixture(compiled, acmeCommandModules("acme-status", "acmecmd:show-status",
 		`ze:rpc "acme-monitor-api:no-such-rpc";`), joinValidators())
 	if err == nil {
 		t.Fatal("Join accepted a ze:rpc that names an rpc its module does not declare")
@@ -133,7 +133,7 @@ func TestJoinReportsRPCFailureTheJoinAddsBesideACompiledOne(t *testing.T) {
 		t.Errorf("the refusal blames the plugin for the compiled-in pointer: %v", err)
 	}
 
-	if _, err := Join(compiled, acmeCommandModules("acme-status", "acmecmd:show-status", acmeTargetRPC),
+	if _, err := joinFixture(compiled, acmeCommandModules("acme-status", "acmecmd:show-status", acmeTargetRPC),
 		joinValidators()); err != nil {
 		t.Errorf("Join refused a plugin whose modules add no failure: %v", err)
 	}
@@ -146,7 +146,7 @@ func TestJoinReportsRPCFailureTheJoinAddsBesideACompiledOne(t *testing.T) {
 // VALIDATES: the input of the Stage 1 check command-nodes-served.
 // PREVENTS: a plugin judged against another module's commands.
 func TestModuleCommandsAnswersTheNodesOfTheNamedModules(t *testing.T) {
-	joined, err := Join(joinCompiledWithCommands(t),
+	joined, err := joinFixture(joinCompiledWithCommands(t),
 		acmeCommandModules("acme-status", "acmecmd:show-status", acmeTargetRPC), joinValidators())
 	if err != nil {
 		t.Fatalf("Join: %v", err)
@@ -178,13 +178,13 @@ func TestModuleCommandsAnswersTheNodesOfTheNamedModules(t *testing.T) {
 // may ship.
 func TestJoinAcceptsALibraryModuleAnotherModuleImports(t *testing.T) {
 	library := acmeModule("acme-types", "urn:acme:types", acmeTypesModule)
-	if _, err := Join(joinCompiledWithCommands(t), []ExternalModule{
+	if _, err := joinFixture(joinCompiledWithCommands(t), []ExternalModule{
 		library, acmeModule("acme-library-conf", "urn:acme:library:conf", acmeLibraryConf),
 	}, joinValidators()); err != nil {
 		t.Errorf("Join refused a library module the plugin's config module imports: %v", err)
 	}
 
-	_, err := Join(joinCompiledWithCommands(t), []ExternalModule{
+	_, err := joinFixture(joinCompiledWithCommands(t), []ExternalModule{
 		library, acmeModule("acme-alone-conf", "urn:acme:alone:conf", acmeAloneConf),
 	}, joinValidators())
 	if err == nil {
@@ -232,8 +232,8 @@ const acmeAnchorCmd = `module acme-anchor-cmd {
 // PREVENTS: the rule answering differently for a compiled-in set, or a
 // verb-root anchor reported as a module that adds nothing.
 func TestIdleModuleNamesJudgesEveryModuleOfASet(t *testing.T) {
-	loader := NewLoader()
-	if err := loader.LoadEmbedded(); err != nil {
+	loader := newFixtureCompiler()
+	if err := loader.AddCoreSources(); err != nil {
 		t.Fatalf("LoadEmbedded: %v", err)
 	}
 	for name, text := range map[string]string{
@@ -271,7 +271,7 @@ func TestIdleModuleNamesJudgesEveryModuleOfASet(t *testing.T) {
 // compiled-in set may not ship one, or a module shape the compiled-in set
 // ships refused from an external plugin.
 func TestJoinRefusesAnEmptyModuleAndAcceptsAnAnchor(t *testing.T) {
-	_, err := Join(joinCompiled(t), []ExternalModule{
+	_, err := joinFixture(joinCompiled(t), []ExternalModule{
 		acmeModule("acme-empty", "urn:acme:empty", acmeEmptyModule),
 	}, joinValidators())
 	if err == nil {
@@ -283,13 +283,13 @@ func TestJoinRefusesAnEmptyModuleAndAcceptsAnAnchor(t *testing.T) {
 	if !strings.Contains(err.Error(), `remove module "acme-empty"`) {
 		t.Errorf("the refusal does not give the fix that drops the empty module: %v", err)
 	}
-	if _, err := Join(joinCompiled(t), []ExternalModule{
+	if _, err := joinFixture(joinCompiled(t), []ExternalModule{
 		acmeModule("acme-anchor-cmd", "urn:acme:anchor:cmd", acmeAnchorCmd),
 	}, joinValidators()); err != nil {
 		t.Errorf("Join refused a -cmd anchor whose node carries a ze:help: %v", err)
 	}
 	bare := strings.Replace(acmeAnchorCmd, `ze:help "Commands other modules add under acme-verb.";`, "", 1)
-	_, err = Join(joinCompiled(t), []ExternalModule{
+	_, err = joinFixture(joinCompiled(t), []ExternalModule{
 		acmeModule("acme-anchor-cmd", "urn:acme:anchor:cmd", bare),
 	}, joinValidators())
 	if err == nil {
@@ -328,16 +328,16 @@ func TestDefinesConfigReadsWhatAModuleAdds(t *testing.T) {
 		{acmeModule("acme-types", "urn:acme:types", acmeTypesModule), false},
 	}
 	for _, tc := range cases {
-		got, err := DefinesConfig(tc.module)
+		got, err := externalFixtureDefinesConfig(tc.module)
 		if err != nil {
 			t.Errorf("%s: %v", tc.module.Module, err)
 			continue
 		}
 		if got != tc.want {
-			t.Errorf("DefinesConfig(%s) = %v, want %v", tc.module.Module, got, tc.want)
+			t.Errorf("externalFixtureDefinesConfig(%s) = %v, want %v", tc.module.Module, got, tc.want)
 		}
 	}
-	if _, err := DefinesConfig(acmeModule("acme-broken", "urn:acme:broken", "module acme-broken {")); err == nil {
+	if _, err := externalFixtureDefinesConfig(acmeModule("acme-broken", "urn:acme:broken", "module acme-broken {")); err == nil {
 		t.Error("a text that does not parse was answered with no error")
 	}
 }

@@ -126,7 +126,7 @@ func init() {
 		Name:        pluginName,
 		Description: "AS112 anycast DNS node: authoritative sink for misdirected RFC 1918 / link-local reverse-DNS queries (RFC 7534, RFC 7535)",
 		Features:    "yang",
-		YANG:        as112yang.ZeAs112ConfYANG,
+		YANG:        as112yang.ZeAs112Conf,
 		ConfigRoots: []string{configRootService},
 		// StartAfter, never a load: as112 answers the BGP redistribute
 		// orchestrator's late-join replay request, and a build or config without

@@ -17,6 +17,16 @@ tmp/*
 # go test -c / benchmark binaries
 *.test
 
+# Built-in YANG declarations generated before a daemon or le build.
+/internal/**/yang/compiled.go
+/internal/**/yang/register.go
+!/internal/component/config/yang/register.go
+!/internal/component/debug/yang/register.go
+!/internal/le/yang/register.go
+/internal/component/config/yang/coreyang/compiled.go
+/internal/component/config/yang/coreyang/register.go
+/internal/component/config/yang/compiled-sources.json
+
 # Derived committed-tree release inventory.
 /plan/release/roadmap.md
 

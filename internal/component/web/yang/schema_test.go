@@ -18,11 +18,8 @@ import (
 // VALIDATES: ze-web-conf module defines the expected namespace and web augment.
 // PREVENTS: Missing web configuration elements.
 func TestSchema_ZeWebModule(t *testing.T) {
-	loader := yang.NewLoader()
 
-	require.NoError(t, loader.LoadEmbedded())
-	require.NoError(t, loader.LoadRegistered())
-	schema, err := loader.Resolve()
+	schema, err := yang.DefaultLoader()
 	require.NoError(t, err)
 
 	mod := yangsource.Module(t, schema, "ze-web-conf")

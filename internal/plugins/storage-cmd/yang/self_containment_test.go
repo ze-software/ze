@@ -11,7 +11,7 @@ func TestStorageCmdSchemaOwnsShowCommands(t *testing.T) {
 		`clishowcmd:show`,
 		"container storage",
 	} {
-		if !strings.Contains(ZeStorageCmdYANG, want) {
+		if !strings.Contains(ZeStorageCmd.SourceText(), want) {
 			t.Errorf("ze-storage-cmd.yang must declare %q so removing storage removes its show surface", want)
 		}
 	}

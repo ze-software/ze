@@ -6,7 +6,6 @@ package yangglue
 import (
 	"errors"
 	"fmt"
-	"slices"
 
 	goyang "github.com/openconfig/goyang/pkg/yang"
 )
@@ -85,37 +84,6 @@ func (index sourceIndex) lookup(owner schemaModule, ref schemaReference) (source
 		}
 	}
 	return latest, nil
-}
-
-// dependencyImports maps every parsed import or include to the package that
-// supplies it. The compile closure and this generator use the same index to
-// prevent the registration set from disagreeing with the compiler input.
-func dependencyImports(root, module string, snapshot *sourceSnapshot) (map[string][]string, error) {
-	imports := make(map[string][]string, len(snapshot.packages))
-	for _, pkg := range snapshot.packages {
-		for _, file := range pkg.files {
-			for _, declaration := range file.declarations {
-				for _, dependency := range declaration.dependencies {
-					holder, err := snapshot.index.lookup(declaration, dependency)
-					if err != nil {
-						return nil, err
-					}
-					if holder.packagePath == "" {
-						continue
-					}
-					if holder.packagePath == pkg.path {
-						continue
-					}
-					importPath := module + "/" + relativeTo(root, holder.packagePath)
-					if !slices.Contains(imports[pkg.path], importPath) {
-						imports[pkg.path] = append(imports[pkg.path], importPath)
-					}
-				}
-			}
-		}
-		slices.Sort(imports[pkg.path])
-	}
-	return imports, nil
 }
 
 func readSchemaModule(statement *goyang.Statement) (schemaModule, error) {

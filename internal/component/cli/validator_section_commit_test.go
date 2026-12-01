@@ -13,7 +13,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/ze-software/ze/internal/component/config/yang"
+	"github.com/ze-software/ze/internal/test/yangtest"
 )
 
 // bgpReferenceProbe augments the bgp section with a leafref, which no Ze
@@ -33,7 +33,7 @@ const bgpReferenceProbe = `module ze-probe-ref {
 // The module is registered before the model is built, so the editor's schema
 // and validator both carry it.
 func TestCommitRefusesBGPReferenceFailure(t *testing.T) {
-	t.Cleanup(yang.RegisterModuleForTest("ze-probe-ref.yang", bgpReferenceProbe))
+	t.Cleanup(yangtest.UseModule(t, "ze-probe-ref.yang", bgpReferenceProbe))
 	model, store, configPath := newCommitGrammarModel(t, "")
 
 	_, err := model.dispatchCommand("set bgp probe-ref missing")

@@ -36,7 +36,7 @@ func init() {
 		// (plan/immediate/spec-fib-p4-leaves-reach-a-noop-backend.md), and
 		// auto-loading it would answer a producer's need with silence.
 		ProgramsFIB: true,
-		YANG:        fibp4yang.ZeFibP4ConfYANG,
+		YANG:        fibp4yang.ZeFibP4Conf,
 		Sends:       fibP4Sends(),
 		RunEngine:   runFIBP4Plugin,
 		Commands:    commandDecls(),

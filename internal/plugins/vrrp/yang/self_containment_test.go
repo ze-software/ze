@@ -24,7 +24,7 @@ func TestVRRPCmdSchemaOwnsShowVRRP(t *testing.T) {
 		`ze:command "ze-vrrp:clear-statistics"`,
 		"container vrrp",
 	} {
-		if !strings.Contains(ZeVrrpCmdYANG, want) {
+		if !strings.Contains(ZeVrrpCmd.SourceText(), want) {
 			t.Errorf("ze-vrrp-cmd.yang must declare %q so removing vrrp removes the surface", want)
 		}
 	}
@@ -40,7 +40,7 @@ func TestVRRPCmdSchemaOwnsShowVRRP(t *testing.T) {
 // vrrp group reach the engine instead of being rejected at validation.
 func TestVRRPConfSchemaGatesNetlinkBackend(t *testing.T) {
 	// One annotation for the ipv4 vrrp container, one for ipv6.
-	if n := strings.Count(ZeVrrpConfYANG, `ze:backend "kernel"`); n < 2 {
+	if n := strings.Count(ZeVrrpConf.SourceText(), `ze:backend "kernel"`); n < 2 {
 		t.Errorf("ze-vrrp-conf.yang has %d `ze:backend \"kernel\"` annotations, want >= 2 (ipv4 + ipv6 vrrp containers)", n)
 	}
 }

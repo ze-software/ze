@@ -1,19 +1,12 @@
 // Design: docs/architecture/command-ownership.md -- YANG as data, generated glue wires it in
 //
-// Package yangglue generates the embed.go and register.go beside every .yang
-// file in the tree. The generated Go is what wires a YANG module into the
-// config/yang registry: an //go:embed directive per module, and an init() that
-// calls RegisterModule with the module's FILE NAME as its key.
+// Package yangglue compiles YANG beside each module source. The generated
+// Go literals and registrar init functions link the selected daemon schema.
+// The standalone check regenerates them in memory and compares exact bytes.
 //
-// The pair is a generator and its read-only twin. `le yang glue update` writes
-// the glue; `le yang glue check` regenerates it in memory and reports every
-// file that disagrees, which is what makes a generated file gateable
-// (ze-yang-glue-check).
-//
-// Two directories are excluded and both exclusions are load-bearing.
-// internal/component/config/yang is the registry the glue registers INTO, so
-// glue written there would register the registry with itself. internal/test
-// holds fixture schemas the suites feed to a parser, never modules ze serves.
+// internal/test/plugins also holds built-in fixture modules for the harness.
+// These packages have generated Go but remain outside daemon composition.
+// Other test input stays with its own parser fixtures.
 package yangglue
 
 import (
@@ -25,7 +18,6 @@ import (
 	"unicode"
 
 	"github.com/ze-software/ze/internal/core/textbuf"
-	lepath "github.com/ze-software/ze/internal/le/le/path"
 )
 
 // generatedHeader opens every file this tool writes. It names the native
@@ -45,7 +37,18 @@ var registryPackage = filepath.Join("component", "config", "yang")
 // modules that vanish from the composition root, and the write half would then
 // commit the tree with them gone.
 func discover(root string) ([]sourceDirectory, error) {
+	dirs, err := discoverSchemaDirectories(root)
+	if err != nil {
+		return nil, err
+	}
+	return slices.DeleteFunc(dirs, func(dir sourceDirectory) bool { return len(dir.names) == 0 }), nil
+}
+
+// discoverSchemaDirectories includes formerly populated schema packages so
+// removing their last source cannot hide their generated Go from the check.
+func discoverSchemaDirectories(root string) ([]sourceDirectory, error) {
 	internalDir := filepath.Join(root, "internal")
+	testDir := filepath.Join(internalDir, "test")
 
 	var dirs []sourceDirectory
 
@@ -56,24 +59,24 @@ func discover(root string) ([]sourceDirectory, error) {
 		if !d.IsDir() {
 			return nil
 		}
-		slash := filepath.ToSlash(path)
-		if strings.Contains(slash, "/internal/test/") || strings.Contains(slash, "/testdata/") {
+		if d.Name() == "testdata" {
+			return filepath.SkipDir
+		}
+		if filepath.Dir(path) == testDir && d.Name() != "plugins" {
 			return filepath.SkipDir
 		}
 		if d.Name() != "yang" {
 			return nil
 		}
-		if rel, relErr := filepath.Rel(internalDir, path); relErr == nil && rel == registryPackage {
+		if !productionSchemaDirectory(relativeTo(root, path)) {
 			return filepath.SkipDir
 		}
 
-		names, readErr := modulesIn(path)
+		dir, readErr := readSourceDirectory(path)
 		if readErr != nil {
 			return readErr
 		}
-		if len(names) > 0 {
-			dirs = append(dirs, sourceDirectory{path: path, names: names})
-		}
+		dirs = append(dirs, dir)
 		// A yang/ directory holds modules, never another yang/ directory.
 		return filepath.SkipDir
 	})
@@ -85,71 +88,28 @@ func discover(root string) ([]sourceDirectory, error) {
 	return dirs, nil
 }
 
-// modulesIn answers the .yang file names of one directory, sorted.
-func modulesIn(dir string) ([]string, error) {
-	entries, err := os.ReadDir(dir)
+// readSourceDirectory records YANG inputs and candidate generated Go. ReadDir
+// orders both lists by name. The fast gate recognizes generator ownership
+// separately, because a development tool package can itself be named yang.
+func readSourceDirectory(path string) (sourceDirectory, error) {
+	dir := sourceDirectory{path: path}
+	entries, err := os.ReadDir(path)
 	if err != nil {
-		return nil, err
+		return dir, err
 	}
-
-	var modules []string
 	for _, entry := range entries {
-		if !entry.IsDir() && strings.HasSuffix(entry.Name(), ".yang") {
-			modules = append(modules, entry.Name())
+		if entry.IsDir() {
+			continue
+		}
+		name := entry.Name()
+		switch {
+		case strings.HasSuffix(name, ".yang"):
+			dir.names = append(dir.names, name)
+		case name == "compiled.go", name == "register.go", name == "embed.go":
+			dir.generated = append(dir.generated, filepath.Join(path, name))
 		}
 	}
-
-	slices.Sort(modules)
-
-	return modules, nil
-}
-
-// embedSource renders the embed.go of one schema package: one //go:embed
-// directive and one string variable per module.
-func embedSource(modules []string) []byte {
-	var tb textbuf.Buffer
-
-	tb.Str(generatedHeader)
-	tb.Str("\npackage yang\n")
-	tb.Str("\nimport _ \"embed\"\n")
-
-	for _, module := range modules {
-		tb.Str("\n//go:embed ").Str(module).Byte('\n')
-		tb.Str("var ").Str(varName(module)).Str(" string\n")
-	}
-
-	return slices.Clone(tb.Bytes())
-}
-
-// registerSource renders the register.go of one schema package: an init() that
-// registers each module under its FILE NAME, which is the key the loader reads.
-//
-// dependencies are the import paths of the schema packages registering a module
-// these modules import or include (dependencyImports), sorted. Each becomes a
-// blank import, so a binary that links this package links what it needs.
-func registerSource(modules []string, module string, dependencies []string) []byte {
-	var tb textbuf.Buffer
-
-	tb.Str(generatedHeader)
-	tb.Str("\npackage yang\n")
-	tb.Str("\nimport (\n")
-	if len(dependencies) > 0 {
-		tb.Str("\t// The packages registering the modules these modules import.\n")
-		for _, dependency := range dependencies {
-			tb.Str("\t_ \"").Str(dependency).Str("\"\n")
-		}
-		tb.Byte('\n')
-	}
-	tb.Str("\tconfigyang \"").Str(module).Str("/internal/component/config/yang\"\n)\n")
-	tb.Str("\nfunc init() {\n")
-
-	for _, name := range modules {
-		tb.Str("\tconfigyang.RegisterModule(\"").Str(name).Str("\", ").Str(varName(name)).Str(")\n")
-	}
-
-	tb.Str("}\n")
-
-	return slices.Clone(tb.Bytes())
+	return dir, nil
 }
 
 // acronyms are the words whose Go spelling is not their title case. A word this
@@ -196,12 +156,6 @@ var acronyms = map[string]string{
 	"vpp":        "VPP",
 }
 
-// varName answers the Go variable name of one module file: ze-host-cmd.yang
-// becomes ZeHostCmdYANG.
-func varName(filename string) string {
-	return moduleVarName(strings.TrimSuffix(filename, ".yang")) + "YANG"
-}
-
 func moduleVarName(name string) string {
 	var tb textbuf.Buffer
 
@@ -234,44 +188,10 @@ type glue struct {
 
 // derive answers every generated file the tree owes, and how many schema
 // packages produced them.
-func derive(root string) (files []glue, dirs int, err error) {
-	snapshot, err := readSourceSnapshot(root)
-	if err != nil {
-		return nil, 0, err
-	}
-	if len(snapshot.packages) == 0 {
-		return nil, 0, nil
-	}
-
-	module, err := lepath.Module(root)
-	if err != nil {
-		return nil, 0, err
-	}
-
-	dependencies, err := dependencyImports(root, module, snapshot)
-	if err != nil {
-		return nil, 0, err
-	}
-
-	for _, dir := range snapshot.packages {
-		modules := dir.names()
-		files = append(files,
-			glue{path: filepath.Join(dir.path, "embed.go"), want: embedSource(modules)},
-			glue{path: filepath.Join(dir.path, "register.go"), want: registerSource(modules, module, dependencies[dir.path])},
-		)
-	}
-
-	return files, len(snapshot.packages), nil
-}
-
-// Check reports every generated file that disagrees with the .yang files beside
-// it. It writes nothing.
+// Check reports which generated module files disagree with the current
+// sources. The check compiles the sources and writes nothing.
 func Check(root string) (CheckReport, error) {
-	files, dirs, err := derive(root)
-	if err != nil {
-		return CheckReport{}, err
-	}
-	return checkGlue(root, files, dirs), nil
+	return CheckCompiled(root)
 }
 
 func checkGlue(root string, files []glue, dirs int) CheckReport {
@@ -287,29 +207,9 @@ func checkGlue(root string, files []glue, dirs int) CheckReport {
 	return report
 }
 
-// Write generates the glue and answers the files whose bytes changed. A file
-// that already agrees is left alone, so `./le yang glue update` moves no mtime it
-// does not have to.
+// Write compiles the built-in modules and writes their Go data and inventory.
 func Write(root string) (WriteReport, error) {
-	files, dirs, err := derive(root)
-	if err != nil {
-		return WriteReport{}, err
-	}
-
-	report := WriteReport{Dirs: dirs}
-
-	for _, file := range files {
-		got, readErr := os.ReadFile(file.path) //nolint:gosec // a build tool reads the checkout it was pointed at
-		if readErr == nil && bytes.Equal(got, file.want) {
-			continue
-		}
-		if err := os.WriteFile(file.path, file.want, 0o644); err != nil { //nolint:gosec // generated source, read by everyone who reads the tree
-			return WriteReport{}, err
-		}
-		report.Written = append(report.Written, relativeTo(root, file.path))
-	}
-
-	return report, nil
+	return WriteCompiled(root)
 }
 
 // relativeTo answers a path as the tree sees it. A generated file's identity is

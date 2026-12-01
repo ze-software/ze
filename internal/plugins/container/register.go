@@ -51,7 +51,7 @@ func registerContainer() {
 		Name:        pluginName,
 		Description: "OCI containers run by ze: confined, limited, supervised and removed without a trace",
 		Features:    "yang",
-		YANG:        containeryang.ZeContainerConfYANG,
+		YANG:        containeryang.ZeContainerConf,
 		// The plugin owns the container root, so a config that holds it loads
 		// the plugin and a config without it does not.
 		ConfigRoots: []string{configRoot},

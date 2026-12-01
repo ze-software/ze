@@ -35,7 +35,7 @@ func init() {
 		Name:         "firewall-domain",
 		Description:  "DNS-sourced address groups for firewall rules",
 		Features:     "yang",
-		YANG:         domainyang.ZeFirewallDomainGroupYANG,
+		YANG:         domainyang.ZeFirewallDomainGroup,
 		ConfigRoots:  []string{configRoot},
 		Dependencies: []string{dependencyFirewall},
 		Sends:        firewallDomainSends(),
@@ -47,7 +47,7 @@ func init() {
 	}
 	reg.CLIHandler = func(args []string) int {
 		cfg := cli.BaseConfig(&reg)
-		cfg.GetYANG = func() string { return domainyang.ZeFirewallDomainGroupYANG }
+		cfg.GetYANG = func() string { return domainyang.ZeFirewallDomainGroup.SourceText() }
 		return cli.RunPlugin(cfg, args)
 	}
 	if err := registry.Register(reg); err != nil {

@@ -24,7 +24,7 @@ func TestHostCmdSchemaOwnsShowHost(t *testing.T) {
 		"container storage",
 		"container all",
 	} {
-		if !strings.Contains(ZeHostCmdYANG, want) {
+		if !strings.Contains(ZeHostCmd.SourceText(), want) {
 			t.Errorf("ze-host-cmd.yang must declare %q so removing host removes the surface", want)
 		}
 	}
@@ -43,7 +43,7 @@ func TestHostCmdSchemaOwnsShowHost(t *testing.T) {
 // command` with it UP (test/ui/cli-verb-daemon-dispatch.ci, checks 5 and 7).
 func TestHostCmdSchemaDeclaresBareShowHost(t *testing.T) {
 	const decl = `ze:command "ze-host:show-all"`
-	if got := strings.Count(ZeHostCmdYANG, decl); got != 2 {
+	if got := strings.Count(ZeHostCmd.SourceText(), decl); got != 2 {
 		t.Errorf("ze-host-cmd.yang has %d %s declarations, want 2 (container host and container all)", got, decl)
 	}
 }
@@ -59,7 +59,7 @@ func TestHostCmdSchemaOwnsShowHostTrend(t *testing.T) {
 		`ze:command "ze-host:show-trend"`,
 		"container trend",
 	} {
-		if !strings.Contains(ZeHostCmdYANG, want) {
+		if !strings.Contains(ZeHostCmd.SourceText(), want) {
 			t.Errorf("ze-host-cmd.yang must declare %q so removing host removes the surface", want)
 		}
 	}
@@ -70,7 +70,7 @@ func TestHostCmdSchemaOwnsSystemKernelLog(t *testing.T) {
 		`ze:command "ze-host:show-system-kernel-log"`,
 		"container kernel-log",
 	} {
-		if !strings.Contains(ZeHostCmdYANG, want) {
+		if !strings.Contains(ZeHostCmd.SourceText(), want) {
 			t.Errorf("ze-host-cmd.yang must declare %q so removing host removes the surface", want)
 		}
 	}
@@ -90,7 +90,7 @@ func TestHostRequestCmdSchemaOwnsStorageGrow(t *testing.T) {
 		"container storage",
 		"container grow",
 	} {
-		if !strings.Contains(ZeHostRequestCmdYANG, want) {
+		if !strings.Contains(ZeHostRequestCmd.SourceText(), want) {
 			t.Errorf("ze-host-request-cmd.yang must declare %q so removing host removes the surface", want)
 		}
 	}
@@ -101,7 +101,7 @@ func TestHostSetCmdSchemaOwnsSetFileDescriptors(t *testing.T) {
 		`ze:command "ze-host:set-system-file-descriptors"`,
 		"container file-descriptors",
 	} {
-		if !strings.Contains(ZeHostSetCmdYANG, want) {
+		if !strings.Contains(ZeHostSetCmd.SourceText(), want) {
 			t.Errorf("ze-host-set-cmd.yang must declare %q so removing host removes the surface", want)
 		}
 	}

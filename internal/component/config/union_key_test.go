@@ -11,7 +11,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/ze-software/ze/internal/component/config/yang"
+	"github.com/ze-software/ze/internal/component/config/yang/compiler"
 )
 
 // unionKeyModule mirrors the prefix-list entry list: a key that is a union of
@@ -30,7 +30,7 @@ const unionKeyModule = `module m { namespace "urn:m"; prefix m;
 // build does on load.
 func unionKeyList(t *testing.T) *ListNode {
 	t.Helper()
-	loader := yang.NewLoader()
+	loader := compiler.NewLoader()
 	require.NoError(t, loader.AddModuleFromText("m.yang", unionKeyModule))
 	schema, err := loader.Resolve()
 	require.NoError(t, err)

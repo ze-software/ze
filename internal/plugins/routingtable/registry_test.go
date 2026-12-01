@@ -155,7 +155,7 @@ func TestRoutingTableRegistration(t *testing.T) {
 	if reg.Name != "routing-table" {
 		t.Errorf("name = %q, want %q", reg.Name, "routing-table")
 	}
-	if reg.YANG == "" {
+	if reg.YANG == nil {
 		t.Error("YANG schema not set")
 	}
 }

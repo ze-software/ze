@@ -16,12 +16,12 @@ import (
 //
 // VALIDATES: spec-iface-resolve-1-model AC-4 -- mac stays optional + unique.
 func TestMacBindingUniqueRetained(t *testing.T) {
-	n := strings.Count(ZeIfaceConfYANG, `unique "mac/address"`)
+	n := strings.Count(ZeIfaceConf.SourceText(), `unique "mac/address"`)
 	assert.GreaterOrEqual(t, n, 3,
 		"mac/address unique constraint must be retained on ethernet/veth/bridge (523 gotcha: a linter hook has reverted it before)")
 
 	// mac stays OPTIONAL: the leaf must not carry ze:required. (Making it
 	// required would break every existing config that omits a MAC.)
-	assert.NotContains(t, ZeIfaceConfYANG, `ze:required "mac/address"`,
+	assert.NotContains(t, ZeIfaceConf.SourceText(), `ze:required "mac/address"`,
 		"mac/address must remain optional (no ze:required)")
 }

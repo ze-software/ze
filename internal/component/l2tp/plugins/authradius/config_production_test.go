@@ -5,9 +5,21 @@ import (
 	"time"
 
 	"github.com/ze-software/ze/internal/component/config"
-	"github.com/ze-software/ze/internal/component/l2tp/plugins/authradius/yang"
+	"github.com/ze-software/ze/internal/component/config/yang"
 	"github.com/ze-software/ze/internal/core/configorder"
 )
+
+func parseAuthRadiusTree(t *testing.T, input string) (*config.Tree, error) {
+	t.Helper()
+	schema, err := yang.DefaultLoader()
+	if err != nil {
+		t.Fatalf("link registered RADIUS schema: %v", err)
+	}
+	if _, found := schema.Module("ze-l2tp-auth-radius-conf"); !found {
+		t.Fatal("the registered schema does not hold ze-l2tp-auth-radius-conf")
+	}
+	return config.ParseTreeWithYANG(input, schema)
+}
 
 // TestParseConfigProductionTreeShape verifies the parser accepts the exact
 // map shape produced by the real File -> Tree -> Tree.ToPluginMap() pipeline, which
@@ -33,9 +45,7 @@ func TestParseConfigProductionTreeShape(t *testing.T) {
         }
     }
 }`
-	tree, err := config.ParseTreeWithYANG(cfg, map[string]string{
-		"l2tp-auth-radius": yang.ZeL2TPAuthRadiusConfYANG,
-	})
+	tree, err := parseAuthRadiusTree(t, cfg)
 	if err != nil {
 		t.Fatalf("parse tree: %v", err)
 	}
@@ -84,9 +94,7 @@ func TestParseConfigCoAPortProductionPath(t *testing.T) {
         }
     }
 }`
-	tree, err := config.ParseTreeWithYANG(cfg, map[string]string{
-		"l2tp-auth-radius": yang.ZeL2TPAuthRadiusConfYANG,
-	})
+	tree, err := parseAuthRadiusTree(t, cfg)
 	if err != nil {
 		t.Fatalf("parse tree with coa-port: %v", err)
 	}
@@ -120,9 +128,7 @@ func TestParseConfigCoAPortAbsentDisablesListener(t *testing.T) {
         }
     }
 }`
-	tree, err := config.ParseTreeWithYANG(cfg, map[string]string{
-		"l2tp-auth-radius": yang.ZeL2TPAuthRadiusConfYANG,
-	})
+	tree, err := parseAuthRadiusTree(t, cfg)
 	if err != nil {
 		t.Fatalf("parse tree: %v", err)
 	}
@@ -170,9 +176,7 @@ func TestParseConfigAcctIntervalThroughTheRealPipeline(t *testing.T) {
 ` + tc.leaf + `        }
     }
 }`
-			tree, err := config.ParseTreeWithYANG(cfg, map[string]string{
-				"l2tp-auth-radius": yang.ZeL2TPAuthRadiusConfYANG,
-			})
+			tree, err := parseAuthRadiusTree(t, cfg)
 			if err != nil {
 				t.Fatalf("parse tree: %v", err)
 			}
@@ -220,9 +224,7 @@ func TestParseConfigCoAPortBounds(t *testing.T) {
         }
     }
 }`
-			_, err := config.ParseTreeWithYANG(cfg, map[string]string{
-				"l2tp-auth-radius": yang.ZeL2TPAuthRadiusConfYANG,
-			})
+			_, err := parseAuthRadiusTree(t, cfg)
 			if tt.wantErr && err == nil {
 				t.Errorf("coa-port %s: got nil error, want rejection", tt.port)
 			}
@@ -309,9 +311,7 @@ func TestParseConfigProductionTwoServersKeepsTheOperatorOrder(t *testing.T) {
         }
     }
 }`
-	tree, err := config.ParseTreeWithYANG(cfg, map[string]string{
-		"l2tp-auth-radius": yang.ZeL2TPAuthRadiusConfYANG,
-	})
+	tree, err := parseAuthRadiusTree(t, cfg)
 	if err != nil {
 		t.Fatalf("parse tree: %v", err)
 	}

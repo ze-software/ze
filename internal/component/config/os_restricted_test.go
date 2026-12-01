@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	configyang "github.com/ze-software/ze/internal/component/config/yang"
+	"github.com/ze-software/ze/internal/test/yangtest"
 )
 
 // otherOSTestYANG holds one list that only plan9 carries, so every host Ze
@@ -32,7 +32,7 @@ const otherOSTestYANG = `module ze-test-otheros-conf {
 // Method: a test module whose list is restricted to plan9, looked up both
 // ways, its container's defaults applied, and a config naming it parsed.
 func TestLookupDeclaredReachesANodeOfAnotherOS(t *testing.T) {
-	restore := configyang.RegisterModuleForTest("ze-test-otheros-conf.yang", otherOSTestYANG)
+	restore := yangtest.UseModule(t, "ze-test-otheros-conf.yang", otherOSTestYANG)
 	t.Cleanup(restore)
 	schema, err := YANGSchema()
 	if err != nil {

@@ -13,6 +13,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/config"
 	configyang "github.com/ze-software/ze/internal/component/config/yang"
+	"github.com/ze-software/ze/internal/component/config/yang/compiler"
 	"github.com/ze-software/ze/internal/core/configtext"
 )
 
@@ -109,9 +110,8 @@ func TestModelRequiredWarningQuotesAcceptedPathWords(t *testing.T) {
 
 func problemPathEntryModel(t *testing.T, user string) *Model {
 	t.Helper()
-	loader := configyang.NewLoader()
-	require.NoError(t, loader.LoadEmbedded())
-	require.NoError(t, loader.LoadRegistered())
+	loader := compiler.NewLoader()
+	require.NoError(t, loader.AddModuleSources(configyang.RegisteredCompiledModules()...))
 	require.NoError(t, loader.AddModuleFromText("ze-problem-path-entry-conf.yang", problemPathEntryModule))
 	resolved, err := loader.Resolve()
 	require.NoError(t, err)

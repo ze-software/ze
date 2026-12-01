@@ -13,7 +13,7 @@ it: `plugin`, `attach`, `process`, and `exabgp` point to `bus` endpoints and
 participant `bus` blocks, and `certificate-fingerprint` becomes
 `ca <pki-ca-name>` on a `bus hub client` block.
 <!-- source: internal/component/config/tokenizer.go -- tokenizer for JUNOS-like syntax -->
-<!-- source: internal/component/config/yang/loader.go -- YANG-driven config parsing -->
+<!-- source: internal/component/config/yang_schema.go -- schemaFromResolved lowers the linked schema for config parsing -->
 <!-- source: internal/component/config/retired.go -- retiredKeywords, RetiredKeywordHint -->
 
 | Element | Syntax | Example |

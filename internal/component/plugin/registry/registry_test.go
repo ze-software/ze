@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/ze-software/ze/internal/component/config/yang/model"
 	"github.com/ze-software/ze/internal/core/metrics"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/pkg/ze"
@@ -400,7 +401,8 @@ func TestYANGSchemas(t *testing.T) {
 	t.Cleanup(func() { Reset() })
 
 	reg1 := validReg("withYANG")
-	reg1.YANG = "module test { }"
+	expected := &model.Module{Name: "test"}
+	reg1.YANG = expected
 	reg2 := validReg("withoutYANG")
 
 	if err := Register(reg1); err != nil {
@@ -414,8 +416,8 @@ func TestYANGSchemas(t *testing.T) {
 	if len(schemas) != 1 {
 		t.Fatalf("expected 1 schema, got %d", len(schemas))
 	}
-	if schemas["withYANG"] != "module test { }" {
-		t.Errorf("unexpected YANG: %q", schemas["withYANG"])
+	if schemas["withYANG"] != expected {
+		t.Errorf("unexpected YANG: %v", schemas["withYANG"])
 	}
 }
 

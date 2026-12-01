@@ -42,7 +42,7 @@ const caseModule = `module ze-test-mandatory-case-conf {
 
 func newCaseValidator(t *testing.T) *Validator {
 	t.Helper()
-	loader := NewLoader()
+	loader := newFixtureCompiler()
 	if err := loader.AddModuleFromText("ze-test-mandatory-case-conf.yang", caseModule); err != nil {
 		t.Fatalf("add module: %v", err)
 	}

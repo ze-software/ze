@@ -58,7 +58,7 @@ func init() {
 		Name:                    Name,
 		Description:             "RADIUS authentication and accounting for L2TP PPP sessions",
 		Features:                "yang",
-		YANG:                    yang.ZeL2TPAuthRadiusConfYANG,
+		YANG:                    yang.ZeL2TPAuthRadiusConf,
 		ConfigRoots:             []string{configRootL2TP},
 		InProcessConfigVerifier: verifyRadiusAuthConfig,
 		Sends:                   authRadiusSends(),

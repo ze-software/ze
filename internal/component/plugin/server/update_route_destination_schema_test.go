@@ -11,6 +11,8 @@ import (
 
 	"github.com/ze-software/ze/internal/component/command"
 	configyang "github.com/ze-software/ze/internal/component/config/yang"
+	"github.com/ze-software/ze/internal/component/config/yang/compiler"
+	"github.com/ze-software/ze/internal/component/config/yang/coreyang"
 	"github.com/ze-software/ze/internal/component/config/yang/model"
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/core/family"
@@ -26,9 +28,9 @@ import (
 // MUTATION: drop the parsed bound-positive-deadline declaration.
 // MUTATION: serialize an absent SDK command node for a marker.
 func TestUpdateRouteLoadedModelDeclaresVariantContract(t *testing.T) {
-	loader := configyang.NewLoader()
-	require.NoError(t, loader.LoadEmbedded())
-	require.NoError(t, loader.AddModuleFromText("ze-plugin-engine.yang", engineyang.ZePluginEngineYANG))
+	loader := compiler.NewLoader()
+	require.NoError(t, loader.AddModuleSources(coreyang.ZeTypes, coreyang.ZeExtensions))
+	require.NoError(t, loader.AddModuleFromText("ze-plugin-engine.yang", engineyang.ZePluginEngine.SourceText()))
 	schema, err := loader.Resolve()
 	require.NoError(t, err)
 	operation := schema.ModuleRoot("ze-plugin-engine").Child("update-route")

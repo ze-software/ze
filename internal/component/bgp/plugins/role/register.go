@@ -86,7 +86,7 @@ func init() {
 		FilterInsertions: roleInsertions(),
 		Receives:         roleBusReceives(),
 		Sends:            filterapi.DefinitionSends(),
-		YANG:             roleyang.ZeRoleYANG,
+		YANG:             roleyang.ZeRole,
 		CapabilityCodes:  []uint8{roleCapCode},
 		RunEngine:        RunRolePlugin,
 		// `ze config validate` and the editor run this without starting the

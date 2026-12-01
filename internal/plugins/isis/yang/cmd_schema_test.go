@@ -34,7 +34,7 @@ func TestISISCmdSchemaOwnsShowISIS(t *testing.T) {
 		"container database",
 		"container spf-log",
 	} {
-		if !strings.Contains(ZeIsisCmdYANG, want) {
+		if !strings.Contains(ZeIsisCmd.SourceText(), want) {
 			t.Errorf("ze-isis-cmd.yang must declare %q so removing the isis component removes the show isis surface", want)
 		}
 	}
@@ -51,7 +51,7 @@ func TestISISCmdSchemaOwnsClearISIS(t *testing.T) {
 		"container all",
 		"container counters",
 	} {
-		if !strings.Contains(ZeIsisCmdYANG, want) {
+		if !strings.Contains(ZeIsisCmd.SourceText(), want) {
 			t.Errorf("ze-isis-cmd.yang must declare %q so removing the isis component removes the clear isis surface", want)
 		}
 	}

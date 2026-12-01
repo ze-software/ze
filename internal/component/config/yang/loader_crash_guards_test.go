@@ -15,7 +15,7 @@ const rfc7950AugmentSection = "RFC 7950 Section 7.17"
 // returns the resolved module set or the first error from parsing or Resolve.
 func resolveModuleTexts(t *testing.T, texts ...string) (*Resolved, error) {
 	t.Helper()
-	loader := NewLoader()
+	loader := newFixtureCompiler()
 	for i, text := range texts {
 		if err := loader.AddModuleFromText(moduleFileName(text, i), text); err != nil {
 			return nil, err
@@ -27,7 +27,7 @@ func resolveModuleTexts(t *testing.T, texts ...string) (*Resolved, error) {
 // TestLoaderRefusesCyclicGrouping proves that Loader.Resolve, StageProcess,
 // and yang.Join refuse direct and indirect grouping cycles (same module,
 // submodule, cross-module import, nested grouping using outer grouping, and
-// uses-augment cycles) with ErrCyclicGrouping before goyang runs, while
+// uses-augment cycles) with fixtureCompilerErrors.CyclicGrouping before goyang runs, while
 // accepting acyclic chains, diamond DAGs, shadowed nested groupings, and
 // DefaultLoader.
 //
@@ -243,7 +243,7 @@ func TestLoaderRefusesCyclicGrouping(t *testing.T) {
 			resolved, err := resolveModuleTexts(t, tc.texts...)
 			require.Nil(t, resolved)
 			require.Error(t, err)
-			assert.ErrorIs(t, err, ErrCyclicGrouping)
+			assert.ErrorIs(t, err, fixtureCompilerErrors.CyclicGrouping)
 			for _, want := range tc.wants {
 				assert.Contains(t, err.Error(), want)
 			}
@@ -251,7 +251,7 @@ func TestLoaderRefusesCyclicGrouping(t *testing.T) {
 	}
 
 	t.Run("StageProcess refuses cyclic grouping", func(t *testing.T) {
-		loader := NewLoader()
+		loader := newFixtureCompiler()
 		require.NoError(t, loader.AddModuleFromText("stage-cyc.yang", `module stage-cyc {
   namespace "urn:test:stage-cyc";
   prefix sc;
@@ -261,7 +261,7 @@ func TestLoaderRefusesCyclicGrouping(t *testing.T) {
 }`))
 		err := loader.StageProcess()
 		require.Error(t, err)
-		assert.ErrorIs(t, err, ErrCyclicGrouping)
+		assert.ErrorIs(t, err, fixtureCompilerErrors.CyclicGrouping)
 	})
 
 	t.Run("Resolve skips post-Process checks on cyclic grouping", func(t *testing.T) {
@@ -296,9 +296,9 @@ func TestLoaderRefusesCyclicGrouping(t *testing.T) {
 }`)
 		require.Nil(t, resolved)
 		require.Error(t, err)
-		assert.ErrorIs(t, err, ErrCyclicGrouping)
-		assert.NotErrorIs(t, err, ErrUndeclaredExtension)
-		assert.NotErrorIs(t, err, ErrLengthOrder)
+		assert.ErrorIs(t, err, fixtureCompilerErrors.CyclicGrouping)
+		assert.NotErrorIs(t, err, fixtureCompilerErrors.UndeclaredExtension)
+		assert.NotErrorIs(t, err, fixtureCompilerErrors.LengthOrder)
 	})
 
 	t.Run("yang.Join refuses external plugin cyclic grouping", func(t *testing.T) {
@@ -313,10 +313,10 @@ func TestLoaderRefusesCyclicGrouping(t *testing.T) {
     uses g;
   }
 }`)
-		joined, err := Join(compiled, []ExternalModule{ext}, joinValidators())
+		joined, err := joinFixture(compiled, []ExternalModule{ext}, joinValidators())
 		require.Nil(t, joined)
 		require.Error(t, err)
-		assert.ErrorIs(t, err, ErrCyclicGrouping)
+		assert.ErrorIs(t, err, fixtureCompilerErrors.CyclicGrouping)
 		var refusal *opererr.Error
 		require.ErrorAs(t, err, &refusal)
 		assert.Contains(t, err.Error(), "acme")
@@ -356,11 +356,11 @@ func TestLoaderRefusesCyclicGrouping(t *testing.T) {
   }
 }`,
 		}
-		joined, err := Join(compiled, []ExternalModule{good, bad}, joinValidators())
+		joined, err := joinFixture(compiled, []ExternalModule{good, bad}, joinValidators())
 		require.Nil(t, joined)
 		require.Error(t, err)
-		assert.ErrorIs(t, err, ErrCyclicGrouping)
-		assert.NotErrorIs(t, err, ErrLengthOrder)
+		assert.ErrorIs(t, err, fixtureCompilerErrors.CyclicGrouping)
+		assert.NotErrorIs(t, err, fixtureCompilerErrors.LengthOrder)
 		var refusal *opererr.Error
 		require.ErrorAs(t, err, &refusal)
 		assert.Contains(t, err.Error(), "beta")
@@ -451,7 +451,7 @@ func TestLoaderRefusesCyclicGrouping(t *testing.T) {
 // TestLoaderRefusesCyclicIdentity proves that Loader.Resolve, StageProcess,
 // and yang.Join refuse direct and indirect identity base cycles (same module,
 // submodule, sibling submodules, and cross-module import) with
-// ErrCyclicIdentity before goyang runs, while accepting acyclic chains,
+// fixtureCompilerErrors.CyclicIdentity before goyang runs, while accepting acyclic chains,
 // multi-base diamond DAGs, and DefaultLoader.
 //
 // VALIDATES: AC-2, RFC 7950 Section 7.18.2 identity base cycle detection before goyang addChildren.
@@ -584,7 +584,7 @@ func TestLoaderRefusesCyclicIdentity(t *testing.T) {
 			resolved, err := resolveModuleTexts(t, tc.texts...)
 			require.Nil(t, resolved)
 			require.Error(t, err)
-			assert.ErrorIs(t, err, ErrCyclicIdentity)
+			assert.ErrorIs(t, err, fixtureCompilerErrors.CyclicIdentity)
 			for _, want := range tc.wants {
 				assert.Contains(t, err.Error(), want)
 			}
@@ -592,7 +592,7 @@ func TestLoaderRefusesCyclicIdentity(t *testing.T) {
 	}
 
 	t.Run("StageProcess refuses cyclic identity", func(t *testing.T) {
-		loader := NewLoader()
+		loader := newFixtureCompiler()
 		require.NoError(t, loader.AddModuleFromText("stage-id-cyc.yang", `module stage-id-cyc {
   namespace "urn:test:stage-id-cyc";
   prefix sic;
@@ -602,7 +602,7 @@ func TestLoaderRefusesCyclicIdentity(t *testing.T) {
 }`))
 		err := loader.StageProcess()
 		require.Error(t, err)
-		assert.ErrorIs(t, err, ErrCyclicIdentity)
+		assert.ErrorIs(t, err, fixtureCompilerErrors.CyclicIdentity)
 	})
 
 	t.Run("Resolve skips post-Process checks on cyclic identity", func(t *testing.T) {
@@ -637,9 +637,9 @@ func TestLoaderRefusesCyclicIdentity(t *testing.T) {
 }`)
 		require.Nil(t, resolved)
 		require.Error(t, err)
-		assert.ErrorIs(t, err, ErrCyclicIdentity)
-		assert.NotErrorIs(t, err, ErrUndeclaredExtension)
-		assert.NotErrorIs(t, err, ErrLengthOrder)
+		assert.ErrorIs(t, err, fixtureCompilerErrors.CyclicIdentity)
+		assert.NotErrorIs(t, err, fixtureCompilerErrors.UndeclaredExtension)
+		assert.NotErrorIs(t, err, fixtureCompilerErrors.LengthOrder)
 	})
 
 	t.Run("yang.Join refuses external plugin cyclic identity", func(t *testing.T) {
@@ -654,10 +654,10 @@ func TestLoaderRefusesCyclicIdentity(t *testing.T) {
     leaf kind { type identityref { base loop; } }
   }
 }`)
-		joined, err := Join(compiled, []ExternalModule{ext}, joinValidators())
+		joined, err := joinFixture(compiled, []ExternalModule{ext}, joinValidators())
 		require.Nil(t, joined)
 		require.Error(t, err)
-		assert.ErrorIs(t, err, ErrCyclicIdentity)
+		assert.ErrorIs(t, err, fixtureCompilerErrors.CyclicIdentity)
 		var refusal *opererr.Error
 		require.ErrorAs(t, err, &refusal)
 		assert.Contains(t, err.Error(), "acme")
@@ -697,11 +697,11 @@ func TestLoaderRefusesCyclicIdentity(t *testing.T) {
   }
 }`,
 		}
-		joined, err := Join(compiled, []ExternalModule{good, bad}, joinValidators())
+		joined, err := joinFixture(compiled, []ExternalModule{good, bad}, joinValidators())
 		require.Nil(t, joined)
 		require.Error(t, err)
-		assert.ErrorIs(t, err, ErrCyclicIdentity)
-		assert.NotErrorIs(t, err, ErrLengthOrder)
+		assert.ErrorIs(t, err, fixtureCompilerErrors.CyclicIdentity)
+		assert.NotErrorIs(t, err, fixtureCompilerErrors.LengthOrder)
 		var refusal *opererr.Error
 		require.ErrorAs(t, err, &refusal)
 		assert.Contains(t, err.Error(), "beta")
@@ -971,7 +971,7 @@ func TestLoaderRefusesNonAugmentableTarget(t *testing.T) {
     leaf extra { type string; }
   }
 }`)
-		joined, err := Join(compiled, []ExternalModule{ext}, joinValidators())
+		joined, err := joinFixture(compiled, []ExternalModule{ext}, joinValidators())
 		require.Nil(t, joined)
 		require.Error(t, err)
 		var refusal *opererr.Error

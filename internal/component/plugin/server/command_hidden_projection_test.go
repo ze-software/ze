@@ -9,6 +9,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/config/yang"
+	"github.com/ze-software/ze/internal/component/config/yang/compiler"
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
@@ -17,9 +18,8 @@ import (
 // TestHiddenSchemaCommandsKeepDispatchButHideDiscovery exercises the alias
 // loader, actual command-list row encoder and live plugin registry together.
 func TestHiddenSchemaCommandsKeepDispatchButHideDiscovery(t *testing.T) {
-	loader := yang.NewLoader()
-	require.NoError(t, loader.LoadEmbedded())
-	require.NoError(t, loader.LoadRegistered())
+	loader := compiler.NewLoader()
+	require.NoError(t, loader.AddModuleSources(yang.RegisteredCompiledModules()...))
 	require.NoError(t, loader.AddModuleFromText("hidden-projection-cmd.yang", `
 module hidden-projection-cmd {
  namespace "urn:test:hidden-projection"; prefix hp;

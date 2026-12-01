@@ -7,6 +7,8 @@ import (
 	"strings"
 
 	"github.com/ze-software/ze/internal/component/config/yang/model"
+
+	"github.com/ze-software/ze/internal/component/config/yang/internal/identifier"
 )
 
 func (v *Validator) validateIdentityref(path string, typ *model.Type, value any) error {
@@ -23,7 +25,7 @@ func (v *Validator) validateIdentityref(path string, typ *model.Type, value any)
 	if !present {
 		return referenceValidationError(path, typ, value, "the identityref type has no resolved base: this is a Ze defect, report it")
 	}
-	if identifierRefLength(name) != len(name) {
+	if identifier.ReferenceLength(name) != len(name) {
 		return referenceValidationError(path, typ, value, "an identity is named as name or prefix:name: write one of "+v.schema.identityChoices(base, derived))
 	}
 	prefix, local := nodePrefix(name), localName(name)

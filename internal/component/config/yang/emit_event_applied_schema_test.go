@@ -13,6 +13,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	configyang "github.com/ze-software/ze/internal/component/config/yang"
+	"github.com/ze-software/ze/internal/component/config/yang/coreyang"
+	"github.com/ze-software/ze/internal/component/config/yang/model"
 	ipcyang "github.com/ze-software/ze/internal/core/ipc/yang"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
@@ -29,10 +31,9 @@ func emitEventJSONFields(wire reflect.Type) []string {
 // publishes every public input and output field of emit-event from
 // ze-plugin-engine.yang.
 func TestEmitEventAppliedPublishedRPCContract(t *testing.T) {
-	loader := configyang.NewLoader()
-	require.NoError(t, loader.LoadEmbedded())
-	require.NoError(t, loader.AddModuleFromText("ze-plugin-engine.yang", ipcyang.ZePluginEngineYANG))
-	schema, err := loader.Resolve()
+	schema, err := configyang.Link([]*model.Module{
+		coreyang.ZeTypes, coreyang.ZeExtensions, ipcyang.ZePluginEngine,
+	})
 	require.NoError(t, err)
 	operations := configyang.ExtractRPCs(schema, "ze-plugin-engine")
 	var published *configyang.RPCMeta

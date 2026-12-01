@@ -232,20 +232,11 @@ func schemaRegistryFrom(resolved *yang.Resolved) (*pluginserver.SchemaRegistry, 
 	return schemaReg, nil
 }
 
-// loadSchema loads and resolves every embedded and registered YANG module.
-// Each step's failure is returned with the step named, because a partial
-// schema publishes a partial reference.
+// loadSchema uses the process's checked module set.
 func loadSchema() (*yang.Resolved, error) {
-	loader := yang.NewLoader()
-	if err := loader.LoadEmbedded(); err != nil {
-		return nil, fmt.Errorf("YANG LoadEmbedded: %w", err)
-	}
-	if err := loader.LoadRegistered(); err != nil {
-		return nil, fmt.Errorf("YANG LoadRegistered: %w", err)
-	}
-	schema, err := loader.Resolve()
+	schema, err := yang.DefaultLoader()
 	if err != nil {
-		return nil, fmt.Errorf("YANG Resolve: %w", err)
+		return nil, fmt.Errorf("YANG schema: %w", err)
 	}
 	return schema, nil
 }

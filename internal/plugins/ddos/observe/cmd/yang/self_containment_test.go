@@ -20,7 +20,7 @@ func TestDdosCmdSchemaOwnsShowDdos(t *testing.T) {
 		"container status",
 		"container incidents",
 	} {
-		if !strings.Contains(ZeDdosCmdYANG, want) {
+		if !strings.Contains(ZeDdosCmd.SourceText(), want) {
 			t.Errorf("ze-ddos-cmd.yang must declare %q so removing the ddos-observe plugin removes the show ddos command surface", want)
 		}
 	}

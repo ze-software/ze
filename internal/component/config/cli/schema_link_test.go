@@ -4,9 +4,11 @@
 package cli_test
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/ze-software/ze/internal/component/config/yang"
+	"github.com/ze-software/ze/internal/component/config/yang/model"
 )
 
 // TestThisBinaryLinksEveryModuleItsSchemaImports resolves, in the binary they
@@ -25,7 +27,9 @@ import (
 //
 // MUTATION: (internal/component/bgp/yang/ze-bgp-conf.yang, `module ze-bgp-conf {`, `module ze-bgp-conf-unlinked {`): this test goes red with "no such module: ze-bgp-conf", because linked modules such as ze-rib import ze-bgp-conf and no registered module carries that name any more.
 func TestThisBinaryLinksEveryModuleItsSchemaImports(t *testing.T) {
-	if len(yang.Modules()) == 0 {
+	if !slices.ContainsFunc(yang.RegisteredCompiledModules(), func(module *model.Module) bool {
+		return module.Name != "ze-types" && module.Name != "ze-extensions"
+	}) {
 		t.Fatal("this binary registers no YANG module: its blank imports link no component")
 	}
 	if _, err := yang.DefaultLoader(); err != nil {

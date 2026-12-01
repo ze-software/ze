@@ -1,6 +1,6 @@
 // Design: docs/architecture/config/yang-config-design.md — publishing the modules external plugins declare
 // Related: join.go — Join, which checks the modules a publish takes
-// Related: loader.go — DefaultLoader, which answers the published set
+// Related: default.go -- DefaultLoader answers the published set
 // Related: command_argdefs.go — the argument definitions a publish rebuilds
 
 package yang
@@ -24,17 +24,13 @@ type publishedModules struct {
 	// modules is the declared modules in the caller's order, which is the
 	// order the join judged them in. Empty when the process declared none.
 	modules []ExternalModule
-	// validators is the registry the join judged ze:validate against. It is
-	// kept for the one case that joins again: a test that changes the
-	// registered modules after a publish (resolveProcessSet).
-	validators *ValidatorRegistry
 }
 
 // PublishExternalModules makes the compiled-in module set joined to externals
 // the set DefaultLoader answers for the rest of the process. externals is what
 // Join takes: the module each external plugin declared, in config order.
 //
-// It calls Join. On a refusal it publishes nothing and returns Join's error
+// It checks the candidate through prepare. On refusal it publishes nothing and returns the error
 // unchanged: DefaultLoader keeps answering the compiled-in set, and a later
 // call may publish. With no external module it joins and resolves nothing:
 // DefaultLoader keeps answering the Resolved it answered before, and the
@@ -57,15 +53,16 @@ type publishedModules struct {
 // that asks after the publish gets the joined set, and config.YANGSchema and
 // config.YANGValidator, which are keyed on the Resolved, follow it.
 //
-// validators MUST be the registry the validator is built with
-// (config.RegisterValidators). Safe for concurrent use: the swap happens under
+// prepare compiles, links and checks the candidate before it can be seen by
+// a reader. It receives the selected built-in schema under the publication
+// lock and must not read DefaultLoader. The swap happens under
 // the lock DefaultLoader reads under, so a concurrent DefaultLoader answers
 // the set before the publish or the set after it, never a mix.
-func PublishExternalModules(externals []ExternalModule, validators *ValidatorRegistry) error {
-	if validators == nil {
-		panic("BUG: yang.PublishExternalModules was called with no validator registry; pass the registry the validator is built with")
+func PublishExternalModules(externals []ExternalModule, prepare func(*Resolved) (*Resolved, error)) error {
+	if prepare == nil {
+		panic("BUG: yang.PublishExternalModules was called without a candidate builder")
 	}
-	joined, changed, err := swapModuleSet(slices.Clone(externals), validators)
+	joined, changed, err := swapModuleSet(slices.Clone(externals), prepare)
 	if err != nil {
 		return err
 	}
@@ -83,7 +80,7 @@ func PublishExternalModules(externals []ExternalModule, validators *ValidatorReg
 // when it swapped the set DefaultLoader answers, and changed=false when that
 // set is the one it was: a publish of no module, or a second publish of the
 // same modules.
-func swapModuleSet(declared []ExternalModule, validators *ValidatorRegistry) (joined *Resolved, changed bool, err error) {
+func swapModuleSet(declared []ExternalModule, prepare func(*Resolved) (*Resolved, error)) (joined *Resolved, changed bool, err error) {
 	defaultSchema.mu.Lock()
 	defer defaultSchema.mu.Unlock()
 	if published := defaultSchema.external; published != nil {
@@ -93,7 +90,7 @@ func swapModuleSet(declared []ExternalModule, validators *ValidatorRegistry) (jo
 		return nil, false, republishRefusal(published.modules, declared)
 	}
 	if len(declared) == 0 {
-		defaultSchema.external = &publishedModules{validators: validators}
+		defaultSchema.external = &publishedModules{}
 		return nil, false, nil
 	}
 	if keptErr := refuseKeptModuleSet(declared); keptErr != nil {
@@ -103,14 +100,11 @@ func swapModuleSet(declared []ExternalModule, validators *ValidatorRegistry) (jo
 	if err != nil {
 		return nil, false, err
 	}
-	joined, err = Join(compiled, declared, validators)
+	joined, err = prepare(compiled)
 	if err != nil {
 		return nil, false, err
 	}
-	defaultSchema.external = &publishedModules{modules: declared, validators: validators}
-	// moduleSetLocked left the entry on the registry's generation, so the
-	// joined set replaces the compiled-in one for that same generation.
-	defaultSchema.entry.busTargets = BusParticipantTargets()
+	defaultSchema.external = &publishedModules{modules: declared}
 	defaultSchema.entry.schema = joined
 	return joined, true, nil
 }

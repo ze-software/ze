@@ -1,0 +1,34 @@
+# Test: boot refuses a plugin leafref to an endpoint the config does not hold
+#
+# Question: does `ze start` refuse a configured leafref from a separate
+# plugin to an absent entry in the built-in `bus endpoint` list, before the
+# plugin receives its section?
+# Why not a unit test: only a daemon start uses the schema of a real Stage 1
+# declaration to enforce this instance check before Stage 2 config delivery.
+#
+# VALIDATES: AC-22 of spec-config-yang-compiled-at-build-time.
+# PREVENTS: acceptance of an unresolved value after the schema itself links.
+# external-yang-leafref-cross-module.ci proves the matching value loads.
+
+tmpfs=ze.conf:refused=config-yang-reference:terminator=EOF_CONF
+bus {
+	endpoint acme-leafref {
+		external {
+			run "le test fixture plugin/external-yang leafref-config-refused";
+		}
+		encoding json;
+	}
+}
+
+acme-leafref {
+	endpoint absent-endpoint
+}
+EOF_CONF
+
+cmd=foreground:seq=1:exec=ze start ze.conf:timeout=30s
+expect=exit:code=1
+expect=stderr:contains=acme-leafref/endpoint
+expect=stderr:contains=no name "absent-endpoint" exists at "/bus:bus/bus:endpoint/bus:name"
+reject=stderr:contains=FIXTURE: external-yang configure root=acme-leafref
+reject=stderr:contains=FIXTURE: external-yang generation 1 ready
+reject=stderr:pattern=ZE-OBSERVER-FAIL

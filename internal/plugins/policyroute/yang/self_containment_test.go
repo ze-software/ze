@@ -11,7 +11,7 @@ func TestPolicyrouteCmdSchemaOwnsShowPolicyRoutes(t *testing.T) {
 		"container policy",
 		"container routes",
 	} {
-		if !strings.Contains(ZePolicyrouteCmdYANG, want) {
+		if !strings.Contains(ZePolicyrouteCmd.SourceText(), want) {
 			t.Errorf("ze-policyroute-cmd.yang must declare %q so removing policyroute removes the surface", want)
 		}
 	}

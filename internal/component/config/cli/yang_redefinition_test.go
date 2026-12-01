@@ -9,11 +9,13 @@ import (
 
 	"github.com/ze-software/ze/internal/component/config"
 	configyang "github.com/ze-software/ze/internal/component/config/yang"
+	"github.com/ze-software/ze/internal/component/config/yang/compiler"
 	"github.com/ze-software/ze/internal/core/opererr"
+	"github.com/ze-software/ze/internal/test/yangtest"
 )
 
 // TestSchemaRefusesASecondDefinitionNamingBothModules exercises the ordinary
-// schema builder with a registered module that redefines the service root.
+// schema builder with a local compiled module that redefines the service root.
 //
 // VALIDATES: the schema refuses a duplicate with the node, both module names,
 // and the augment statement to enter in the defining module.
@@ -26,7 +28,7 @@ func TestSchemaRefusesASecondDefinitionNamingBothModules(t *testing.T) {
         leaf surprise { type string; }
     }
 }`
-	t.Cleanup(configyang.RegisterModuleForTest("zz-duplicate-service-conf.yang", duplicate))
+	t.Cleanup(yangtest.UseModule(t, "zz-duplicate-service-conf.yang", duplicate))
 
 	schema, err := config.YANGSchema()
 	require.Nil(t, schema)
@@ -49,14 +51,12 @@ func TestJoinRefusesReplacingServiceByDeviation(t *testing.T) {
     deviation "/svc:service" { deviate not-supported; }
     container service { leaf replacement { type string; } }
 }`
-	compiled, err := configyang.DefaultLoader()
-	require.NoError(t, err)
-	joined, err := configyang.Join(compiled, []configyang.ExternalModule{{
+	joined, err := config.JoinExternalModules([]configyang.ExternalModule{{
 		Plugin:    "service-replacement",
 		Module:    "zz-replace-service-conf",
 		Namespace: "urn:ze:test:replace-service",
 		Text:      replacement,
-	}}, configyang.NewValidatorRegistry())
+	}})
 	require.Nil(t, joined)
 	var refusal *opererr.Error
 	require.ErrorAs(t, err, &refusal)
@@ -82,7 +82,7 @@ func TestSchemaRefusesEffectiveRootBelowChoice(t *testing.T) {
     prefix duplicate;
     container shared { leaf extra { type string; } }
 }`
-	loader := configyang.NewLoader()
+	loader := compiler.NewLoader()
 	require.NoError(t, loader.AddModuleFromText("aa-choice-root-conf.yang", owner))
 	require.NoError(t, loader.AddModuleFromText("zz-choice-root-conf.yang", duplicate))
 	resolved, err := loader.Resolve()

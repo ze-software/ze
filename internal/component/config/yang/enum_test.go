@@ -11,6 +11,8 @@ import (
 	configyang "github.com/ze-software/ze/internal/component/config/yang"
 
 	_ "github.com/ze-software/ze/internal/component/config/system/yang" // registers ze-system-conf.yang, whose conntrack leaf-list is an enumeration
+	"github.com/ze-software/ze/internal/component/config/yang/compiler"
+	"github.com/ze-software/ze/internal/component/config/yang/coreyang"
 )
 
 // TestEnumValuesAnswersTheModel proves the reader every derived Go set depends
@@ -166,9 +168,9 @@ module ze-typedef-enum-conf {
 // analysis tree and the site reference with no summary while the model
 // declares one.
 func TestEnumValueSummariesFollowATypedef(t *testing.T) {
-	loader := configyang.NewLoader()
-	if err := loader.LoadEmbedded(); err != nil {
-		t.Fatalf("LoadEmbedded: %v", err)
+	loader := compiler.NewLoader()
+	if err := loader.AddModuleSources(coreyang.ZeTypes, coreyang.ZeExtensions); err != nil {
+		t.Fatalf("load core YANG sources: %v", err)
 	}
 	if err := loader.AddModuleFromText("ze-typedef-enum-types.yang", typedefEnumTypes); err != nil {
 		t.Fatalf("AddModuleFromText types: %v", err)

@@ -7,11 +7,8 @@ package yang
 
 import (
 	"errors"
-	"fmt"
 	"slices"
 	"strings"
-
-	gyang "github.com/openconfig/goyang/pkg/yang"
 
 	"github.com/ze-software/ze/internal/component/config/yang/model"
 	"github.com/ze-software/ze/internal/core/opererr"
@@ -32,6 +29,13 @@ type ExternalModule struct {
 	Text string
 }
 
+// CompiledExternalModule pairs a checked compiler output with the exact
+// declaration whose plugin and source the operator sees in a refusal.
+type CompiledExternalModule struct {
+	Declaration ExternalModule
+	Module      *model.Module
+}
+
 // declaredModule is an external module whose text parsed alone and whose
 // declaration agrees with it. Only declaredModules builds one.
 type declaredModule struct {
@@ -42,13 +46,10 @@ type declaredModule struct {
 
 // Join answers the module set that holds every module of compiled and every
 // external module, resolved and checked, or an operator error that names the
-// plugin and the module it refuses. One Loader.Resolve judges the joined set:
-// goyang's processing and the leafref check over every module, the extension,
-// pattern and structure checks over the external modules, because every module
-// of compiled passed them already (Resolved.reloaded). The join adds the
-// refusals a plugin's module owes beyond them:
+// plugin and the module it refuses. The compiler has checked each source
+// declaration. Join composes and validates their contributions against
+// the selected linked graph. Its operator refusals cover:
 //
-//   - the text does not parse or resolve, or holds anything but one module
 //   - the declared module name or namespace differs from the text
 //   - the module name is held by a module of compiled, at any revision, or by
 //     an earlier external module
@@ -84,7 +85,7 @@ type declaredModule struct {
 // compiled is not changed: the joined set is resolved by a new Loader over the
 // module texts compiled holds. validators MUST be the registry the validator is
 // built with (config.RegisterValidators). Safe for concurrent use.
-func Join(compiled *Resolved, externals []ExternalModule, validators *ValidatorRegistry) (*Resolved, error) {
+func Join(compiled *Resolved, externals []CompiledExternalModule, validators *ValidatorRegistry) (*Resolved, error) {
 	if validators == nil {
 		panic("BUG: yang.Join was called with no validator registry; pass the registry the validator is built with")
 	}
@@ -98,9 +99,9 @@ func Join(compiled *Resolved, externals []ExternalModule, validators *ValidatorR
 	if err != nil {
 		return nil, err
 	}
-	joined, err := resolveJoined(compiled, declared)
+	joined, err := linkExternalCandidate(compiled, externals)
 	if err != nil {
-		return nil, err
+		return nil, externalLinkRefusal(compiled, externals, err)
 	}
 	if err := refuseIdleModules(joined, declared); err != nil {
 		return nil, err
@@ -117,62 +118,87 @@ func Join(compiled *Resolved, externals []ExternalModule, validators *ValidatorR
 	return joined, nil
 }
 
-// ExternalModuleFromText answers the declaration of a module text that has no
-// declaration beside it: the module name and the namespace are the ones the
-// text states. It is for a Go caller that holds a text and no plugin's Stage 1
-// declaration; origin takes the place of the plugin name in a refusal. A text
-// that does not parse alone is refused here, as Join refuses it.
-func ExternalModuleFromText(origin, text string) (ExternalModule, error) {
-	external := ExternalModule{Plugin: origin, Text: text}
-	module, err := parseExternal(external)
-	if err != nil {
-		return ExternalModule{}, err
-	}
-	external.Module = module.Name
-	external.Namespace = module.Namespace.Name
-	return external, nil
+// CheckExternalDeclarations refuses mismatched names, namespaces and clashes
+// before the compiler tries to resolve the declared modules together.
+func CheckExternalDeclarations(base *Resolved, candidates []CompiledExternalModule) error {
+	_, err := declaredModules(base, candidates)
+	return err
 }
 
-// DefinesConfig reports whether external, an external module, adds config to
-// the schema: its name ends in -conf, so the config schema takes its top-level
-// nodes (Resolved.ConfModuleNames), or it is neither a -cmd nor an -api module
-// and carries an augment, which reaches a config node. A -cmd module and an
-// -api module add commands and rpcs, never config. The name is the declared
-// one, which Join refuses when it differs from the text, so only a module of
-// another name is parsed. The error is a text that does not parse alone, as
-// Join refuses it.
-func DefinesConfig(external ExternalModule) (bool, error) {
-	if strings.HasSuffix(external.Module, "-conf") {
-		return true, nil
+func linkExternalCandidate(compiled *Resolved, externals []CompiledExternalModule) (*Resolved, error) {
+	modules := slices.Clone(compiled.declarations)
+	owners := make(map[string]bool, len(externals))
+	for _, external := range externals {
+		modules = append(modules, external.Module)
+		owners[external.Module.Name] = true
 	}
-	if strings.HasSuffix(external.Module, cmdModuleSuffix) {
-		return false, nil
-	}
-	if strings.HasSuffix(external.Module, "-api") {
-		return false, nil
-	}
-	module, err := parseExternal(external)
+	joined, err := linkWithParticipants(modules, compiled.participantTargets)
 	if err != nil {
-		return false, err
+		return nil, err
 	}
-	return len(module.Augment) > 0, nil
+	if err := joined.checkExternalReferences(owners); err != nil {
+		return nil, err
+	}
+	return joined, nil
 }
 
-// declaredModules parses each external module alone and refuses the ones the
-// module set cannot take before any of them is added to it: a declaration that
+func externalLinkRefusal(base *Resolved, externals []CompiledExternalModule, cause error) error {
+	if len(externals) == 1 {
+		return RefuseExternalModule(externals[0].Declaration, cause)
+	}
+	owners := externalLinkErrorOwners(cause)
+	for _, external := range externals {
+		if owners[external.Module.Name] {
+			return RefuseExternalModule(external.Declaration, cause)
+		}
+	}
+	// A built-in leaf can refer to a target removed by an external deviation.
+	// Isolate the contributor without compiling any source again.
+	for index, external := range externals {
+		if _, err := linkExternalCandidate(base, externals[index:index+1]); err != nil {
+			return RefuseExternalModule(external.Declaration, err)
+		}
+	}
+	return RefuseExternalTogether(externals, cause)
+}
+
+func externalLinkErrorOwners(cause error) map[string]bool {
+	owners := make(map[string]bool)
+	pending := []error{cause}
+	for len(pending) > 0 {
+		last := len(pending) - 1
+		err := pending[last]
+		pending = pending[:last]
+		switch typed := err.(type) { //nolint:errorlint // the walk visits each wrapped error independently
+		case *LinkConflict:
+			owners[typed.Module] = true
+		case *LeafrefError:
+			owners[typed.Origin.Module] = true
+		case interface{ Unwrap() []error }:
+			pending = append(pending, typed.Unwrap()...)
+		default:
+			if child := errors.Unwrap(err); child != nil {
+				pending = append(pending, child)
+			}
+		}
+	}
+	return owners
+}
+
+// declaredModules checks each external module against the selected set: a declaration that
 // differs from its text, a module name already held, a namespace already held.
-func declaredModules(set *Resolved, externals []ExternalModule) ([]declaredModule, error) {
+func declaredModules(set *Resolved, externals []CompiledExternalModule) ([]declaredModule, error) {
 	namespaces := set.namespaceHolders()
 	declared := make([]declaredModule, 0, len(externals))
 	for _, external := range externals {
-		module, err := parseExternal(external)
-		if err != nil {
-			return nil, err
+		module := external.Module
+		if module == nil {
+			panic("BUG: join received a nil compiled external module")
 		}
 		next := declaredModule{
-			external:  external,
+			external:  external.Declaration,
 			name:      module.Name,
-			namespace: module.Namespace.Name,
+			namespace: module.Namespace,
 		}
 		if err := refuseDeclarationMismatch(next); err != nil {
 			return nil, err
@@ -188,71 +214,20 @@ func declaredModules(set *Resolved, externals []ExternalModule) ([]declaredModul
 	return declared, nil
 }
 
-// parseExternal parses one external module text alone, with no other module
-// loaded, and answers its one module. Imports are not resolved here: that is
-// Resolve's work over the joined set. The module it answers always states a
-// namespace, so a caller reads module.Namespace.Name with no nil check.
-func parseExternal(external ExternalModule) (*gyang.Module, error) {
-	scratch := gyang.NewModules()
-	if err := scratch.Parse(external.Text, externalFile(external)); err != nil {
-		return nil, invalidModuleRefusal(external, err)
+func (r *Resolved) holdsName(name string) bool {
+	if _, found := r.Module(name); found {
+		return true
 	}
-	// goyang stores a module that declares a revision under two keys, so the
-	// count is of modules and not of keys.
-	var parsed []*gyang.Module
-	for _, module := range scratch.Modules {
-		if !slices.Contains(parsed, module) {
-			parsed = append(parsed, module)
-		}
-	}
-	if len(scratch.SubModules) > 0 {
-		return nil, moduleCountRefusal(external)
-	}
-	if len(parsed) != 1 {
-		return nil, moduleCountRefusal(external)
-	}
-	module := parsed[0]
-	if module.Namespace == nil {
-		return nil, missingNamespaceRefusal(external, module.Name)
-	}
-	if module.Namespace.Name == "" {
-		return nil, missingNamespaceRefusal(external, module.Name)
-	}
-	return module, nil
-}
-
-// externalFile is the file name an external module is parsed under, which the
-// loader's error locations then carry.
-func externalFile(external ExternalModule) string {
-	return external.Plugin + "/" + external.Module + ".yang"
-}
-
-// HoldsModuleText reports whether the set holds the named module parsed
-// from exactly text, byte for byte.
-func (r *Resolved) HoldsModuleText(name, text string) bool {
-	module, found := r.Module(name)
-	if !found {
-		return false
-	}
-	for _, source := range module.Sources {
-		if source.Name == name {
-			return source.Text == text
+	for _, module := range r.declarations {
+		for _, source := range module.Sources {
+			if source.Name == name {
+				return true
+			}
 		}
 	}
 	return false
 }
 
-// holdsName reports whether the set holds a module or submodule of any revision.
-func (r *Resolved) holdsName(name string) bool {
-	if _, held := r.Module(name); held {
-		return true
-	}
-	return slices.ContainsFunc(r.loadedSources, func(source model.Source) bool {
-		return source.Name == name
-	})
-}
-
-// namespaceHolders records the first module by name to hold each namespace.
 func (r *Resolved) namespaceHolders() map[string]string {
 	names := r.ModuleNames()
 	holders := make(map[string]string, len(names))
@@ -263,194 +238,6 @@ func (r *Resolved) namespaceHolders() map[string]string {
 		}
 	}
 	return holders
-}
-
-// reloaded answers a new Loader holding every module text of r, so a module
-// can be added beside them and the whole resolved again: the set itself
-// refuses every load once Resolve ran. Every module it reloads is marked
-// judged with r's patterns, because each one passed checkExtensions,
-// checkPatterns and checkStructure when r was resolved: only a successful
-// Resolve builds a Resolved, and a joined one holds compiled-in modules that
-// passed them before and external modules its join judged. The Resolve of the
-// new loader then judges the modules added after this, the external ones.
-//
-// A judged module's verdict cannot change in the joined set. Each of the
-// three checks reads one module's statements, its text, and the modules its
-// prefix, imports, includes and belongs-to name, and goyang resolves a type
-// of the module from the same (types.go, Type.resolve, through RootNode and
-// the module's imports). declaredModules refuses an external module whose
-// name any module of r holds, at any revision, and parseExternal one that
-// holds a submodule, so none of those names reaches another module. goyang
-// resolves every type a module declares while it processes that module,
-// groupings included (entry.go, ToEntry: "We just want to parse the grouping
-// to collect errors"), so an external module that uses a grouping resolves no
-// type that was left unresolved. What does depend on the other modules, the
-// leafref paths, augments and every refusal the join adds, is judged over
-// the whole joined set.
-func (r *Resolved) reloaded() (*Loader, error) {
-	loader := NewLoader()
-	loaded := make(map[string]bool, len(r.loadedSources))
-	sources := r.loadedSources
-	if len(sources) == 0 {
-		for _, name := range r.ModuleNames() {
-			module, _ := r.Module(name)
-			sources = append(sources, module.Sources...)
-		}
-	}
-	for _, source := range sources {
-		if source.Name == busParticipantsModuleName {
-			// Synthesized freshly over compiled and external modules in resolveJoined.
-			continue
-		}
-		if loaded[source.Text] {
-			continue
-		}
-		loaded[source.Text] = true
-		if err := loader.AddModuleFromText(source.Name+".yang", source.Text); err != nil {
-			return nil, fmt.Errorf("reload YANG module %s: %w", source.Name, err)
-		}
-	}
-	patterns := make(compiledPatterns)
-	for _, name := range r.ModuleNames() {
-		module, _ := r.Module(name)
-		for index, pattern := range module.Patterns {
-			patterns[pattern.Expression], _ = r.Pattern(name, index)
-		}
-	}
-	loader.modules.markJudged(patterns)
-	return loader, nil
-}
-
-// resolveJoined resolves the modules of compiled with the declared modules
-// added, in one resolve, and names the module a failure belongs to
-// (failingModule). compiled resolved alone, so a failure comes from an
-// external module.
-func resolveJoined(compiled *Resolved, declared []declaredModule) (*Resolved, error) {
-	loader, err := compiled.reloaded()
-	if err != nil {
-		return nil, err
-	}
-	for _, module := range declared {
-		if err := loader.AddModuleFromText(externalFile(module.external), module.external.Text); err != nil {
-			return nil, invalidModuleRefusal(module.external, err)
-		}
-	}
-	if err := loader.loadBusParticipants(); err != nil {
-		return nil, err
-	}
-	joined, resolveErr := loader.Resolve()
-	if resolveErr == nil {
-		return joined, nil
-	}
-	if len(declared) == 1 {
-		return nil, invalidModuleRefusal(declared[0].external, resolveErr)
-	}
-	if failing, found := failingModule(loader, declared, resolveErr); found {
-		return nil, invalidModuleRefusal(failing.external, resolveErr)
-	}
-	// No error of the one resolve belongs to a declared module: goyang wrote
-	// it with no location (Modules.include: "no such module: <name>";
-	// Entry.ApplyDeviate: "cannot find target node to deviate"), or at a
-	// location in a compiled-in file. Only then is each module resolved alone
-	// with the set, the first that fails is named, and when none fails the
-	// modules are refused together. The recursion is one level deep, because a
-	// call with one module never reaches here.
-	for _, module := range declared {
-		if _, aloneErr := resolveJoined(compiled, []declaredModule{module}); aloneErr != nil {
-			return nil, aloneErr
-		}
-	}
-	return nil, invalidTogetherRefusal(declared, resolveErr)
-}
-
-// failingModule answers the first declared module, in the order declared, that
-// an error of the joined resolve belongs to, and whether there is one, reading
-// where each producer records the module at fault and never the text an error
-// quotes:
-//
-//   - a goyang error belongs to the module whose file it begins with: goyang
-//     writes the location of the node it was building first (entry.go
-//     newError and errorf; Entry.merge begins with the augment or uses that
-//     adds a node already held, then quotes the node it met). Each declared
-//     module is parsed under a file name of its own (externalFile);
-//   - a pre-process cycle error belongs to the module that declared the closing
-//     grouping or identity (cycleError), and skips moduleCheckErrors because
-//     goyang's Process did not run;
-//   - a leafref error belongs to the module whose statement wrote the leaf
-//     (leafrefError, declaration provenance), which for a leaf augmented into a
-//     compiled-in container is the augmenting module;
-//   - an extension, pattern or structure error belongs to the module those
-//     checks refuse when they judge it alone over the processed set
-//     (moduleCheckErrors), since they judged the declared modules only.
-func failingModule(loader *Loader, declared []declaredModule, resolveErr error) (declaredModule, bool) {
-	goyangErrs, moduleOwners := resolveErrorOrigins(resolveErr)
-	skipPostProcess := errors.Is(resolveErr, ErrCyclicGrouping)
-	if errors.Is(resolveErr, ErrCyclicIdentity) {
-		skipPostProcess = true
-	}
-	for _, module := range declared {
-		if moduleOwners[module.name] {
-			return module, true
-		}
-		file := externalFile(module.external) + ":"
-		for _, err := range goyangErrs {
-			if strings.HasPrefix(err.Error(), file) {
-				return module, true
-			}
-		}
-		if skipPostProcess {
-			continue
-		}
-		parsed := loader.modules.Modules.Modules[module.name]
-		if parsed == nil {
-			panic("BUG: yang.failingModule: declared module " + module.name + " is not in the loader that parsed it")
-		}
-		if loader.moduleCheckErrors(parsed) != nil {
-			return module, true
-		}
-	}
-	return declaredModule{}, false
-}
-
-// resolveErrorOrigins walks the error tree of a resolve and answers goyang's
-// errors (processError) and the name of each module that owns a pre-process
-// cycle error (cycleError) or a refused leafref (leafrefError). The walk is an
-// explicit stack bounded by the errors one resolve joins.
-func resolveErrorOrigins(resolveErr error) (goyangErrs []error, moduleOwners map[string]bool) {
-	moduleOwners = map[string]bool{}
-	pending := []error{resolveErr}
-	for len(pending) > 0 {
-		err := pending[len(pending)-1]
-		pending = pending[:len(pending)-1]
-		// The walk judges each node of the tree itself, so a type assertion and
-		// not errors.As, which would answer the first match of the whole tree.
-		if goyang, isGoyang := err.(*processError); isGoyang { //nolint:errorlint // one node of the walk, see above
-			goyangErrs = append(goyangErrs, goyang.errs...)
-			continue
-		}
-		if cycle, isCycle := err.(*cycleError); isCycle { //nolint:errorlint // one node of the walk, see above
-			if cycle.module != "" {
-				moduleOwners[cycle.module] = true
-			}
-			continue
-		}
-		if leafref, isLeafref := err.(*leafrefError); isLeafref { //nolint:errorlint // one node of the walk, see above
-			if leafref.origin.Module != "" {
-				moduleOwners[leafref.origin.Module] = true
-			}
-			continue
-		}
-		if conflict, isConflict := err.(*LinkConflict); isConflict { //nolint:errorlint // one node of the walk, see above
-			if conflict.Module != "" {
-				moduleOwners[conflict.Module] = true
-			}
-			continue
-		}
-		if joined, isJoined := err.(interface{ Unwrap() []error }); isJoined {
-			pending = append(pending, joined.Unwrap()...)
-		}
-	}
-	return goyangErrs, moduleOwners
 }
 
 // moduleUse is what one module of a set gives ze, by the one rule every
@@ -818,9 +605,9 @@ func refuseNamespaceClash(compiledHolders map[string]string, declared []declared
 	return nil
 }
 
-// invalidModuleRefusal is the refusal of a module the loader does not accept.
+// RefuseExternalModule is the refusal of a module the loader does not accept.
 // cause is the loader's error, which carries the location in the text.
-func invalidModuleRefusal(external ExternalModule, cause error) error {
+func RefuseExternalModule(external ExternalModule, cause error) error {
 	plugin := quoted(external.Plugin)
 	return opererr.Wrap(cause,
 		"The YANG module "+quoted(external.Module)+" that plugin "+plugin+" declares is not valid",
@@ -829,12 +616,12 @@ func invalidModuleRefusal(external ExternalModule, cause error) error {
 	)
 }
 
-// invalidTogetherRefusal is the refusal of several external modules that each
+// RefuseExternalTogether is the refusal of several external modules that each
 // resolve alone and fail together, so no one of them can be named.
-func invalidTogetherRefusal(declared []declaredModule, cause error) error {
+func RefuseExternalTogether(declared []CompiledExternalModule, cause error) error {
 	plugins := make([]string, 0, len(declared))
 	for _, module := range declared {
-		plugins = append(plugins, quoted(module.external.Plugin))
+		plugins = append(plugins, quoted(module.Declaration.Plugin))
 	}
 	list := strings.Join(plugins, ", ")
 	return opererr.Wrap(cause,
@@ -844,9 +631,9 @@ func invalidTogetherRefusal(declared []declaredModule, cause error) error {
 	)
 }
 
-// moduleCountRefusal is the refusal of a text that holds no module, several
+// RefuseExternalModuleCount is the refusal of a text that holds no module, several
 // modules, or a submodule.
-func moduleCountRefusal(external ExternalModule) error {
+func RefuseExternalModuleCount(external ExternalModule) error {
 	plugin := quoted(external.Plugin)
 	return opererr.New(
 		"A YANG text that plugin "+plugin+" declares does not hold exactly one YANG module",
@@ -855,8 +642,8 @@ func moduleCountRefusal(external ExternalModule) error {
 	)
 }
 
-// missingNamespaceRefusal is the refusal of a module that states no namespace.
-func missingNamespaceRefusal(external ExternalModule, module string) error {
+// RefuseExternalNamespace is the refusal of a module that states no namespace.
+func RefuseExternalNamespace(external ExternalModule, module string) error {
 	plugin := quoted(external.Plugin)
 	return opererr.New(
 		"Module "+quoted(module)+" of plugin "+plugin+" states no namespace",

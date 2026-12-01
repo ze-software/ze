@@ -16,7 +16,7 @@ func TestDiagCmdSchemaOwnsCaptureAndTCPCheck(t *testing.T) {
 		"container raw",
 		"container interface",
 	} {
-		if !strings.Contains(ZeDiagCmdYANG, want) {
+		if !strings.Contains(ZeDiagCmd.SourceText(), want) {
 			t.Errorf("ze-diag-cmd.yang must declare %q so removing the diag component removes the surface", want)
 		}
 	}

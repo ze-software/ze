@@ -30,7 +30,7 @@ func init() {
 		Description:  "Community tag/strip filter (standard, large, extended)",
 		ConfigRoots:  []string{configRootBGP},
 		Dependencies: []string{configRootBGP},
-		YANG:         fcyang.ZeFilterCommunityYANG,
+		YANG:         fcyang.ZeFilterCommunity,
 		Sends:        filterapi.DefinitionSends(),
 		RunEngine:    runFilterCommunity,
 		// The members an operator names in a peer's chain and the RFC 7999
@@ -46,7 +46,7 @@ func init() {
 	// at once leaves the daemon waiting on a connect-back that never comes.
 	reg.CLIHandler = func(args []string) int {
 		cfg := cli.BaseConfig(&reg)
-		cfg.GetYANG = func() string { return fcyang.ZeFilterCommunityYANG }
+		cfg.GetYANG = func() string { return fcyang.ZeFilterCommunity.SourceText() }
 		return cli.RunPlugin(cfg, args)
 	}
 	if err := registry.Register(reg); err != nil {

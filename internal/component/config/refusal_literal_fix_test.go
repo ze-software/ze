@@ -13,6 +13,7 @@ import (
 
 	configyang "github.com/ze-software/ze/internal/component/config/yang"
 	"github.com/ze-software/ze/internal/core/suggest"
+	"github.com/ze-software/ze/internal/test/yangtest"
 )
 
 func literalRefusalSchema(t *testing.T, accepted string) *Schema {
@@ -25,7 +26,7 @@ func literalRefusalSchema(t *testing.T, accepted string) *Schema {
     leaf mode { type enumeration { enum %s; } }
   }
 }`, strconv.Quote(accepted))
-	t.Cleanup(configyang.RegisterModuleForTest("ze-literal-refusal-conf.yang", module))
+	t.Cleanup(yangtest.UseModule(t, "ze-literal-refusal-conf.yang", module))
 	schema, err := YANGSchema()
 	require.NoError(t, err)
 	return schema

@@ -116,7 +116,7 @@ func TestBusParticipantTargetsDeduplicatedAndSorted(t *testing.T) {
 }
 
 // TestSynthesizedBusParticipantsAugmentsDirectNestedAndAugmentedTargets verifies
-// that loadBusParticipants synthesizes ze-bus-participants for direct children,
+// that linking synthesizes ze-bus-participants for direct children,
 // nested lists, and nodes added by another module's augment, while skipping
 // targets whose module is absent from the build.
 //
@@ -127,18 +127,19 @@ func TestBusParticipantTargetsDeduplicatedAndSorted(t *testing.T) {
 func TestSynthesizedBusParticipantsAugmentsDirectNestedAndAugmentedTargets(t *testing.T) {
 	restoreTargets := ResetBusParticipantTargetsForTest()
 	t.Cleanup(restoreTargets)
-	restoreAlpha := RegisterModuleForTest("ze-alpha-conf.yang", testAlphaConfForBusParticipants)
-	t.Cleanup(restoreAlpha)
-	restoreBeta := RegisterModuleForTest("ze-beta-conf.yang", testBetaAugmentForBusParticipants)
-	t.Cleanup(restoreBeta)
-
 	RegisterBusParticipantTarget("/alpha/item")
 	RegisterBusParticipantTarget("/alpha/bucket")
 	RegisterBusParticipantTarget("/alpha/bucket/item")
 	RegisterBusParticipantTarget("/alpha/extra")
 	RegisterBusParticipantTarget("/unloaded/missing")
 
-	resolved, err := DefaultLoader()
+	loader := newFixtureCompiler()
+	require.NoError(t, loader.AddRegisteredSources())
+	require.NoError(t, loader.AddModuleFromText("ze-alpha-conf.yang", testAlphaConfForBusParticipants))
+	require.NoError(t, loader.AddModuleFromText("ze-beta-conf.yang", testBetaAugmentForBusParticipants))
+	modules, _, err := loader.Compile()
+	require.NoError(t, err)
+	resolved, err := linkWithParticipants(modules, BusParticipantTargets())
 	require.NoError(t, err)
 	_, held := resolved.Module(busParticipantsModuleName)
 	require.True(t, held)
@@ -181,12 +182,13 @@ func TestSynthesizedBusParticipantsCoversExternalJoinedModule(t *testing.T) {
 
 	RegisterBusParticipantTarget("/alpha/item")
 
-	l := NewLoader()
-	require.NoError(t, l.LoadEmbedded())
+	l := newFixtureCompiler()
+	require.NoError(t, l.AddCoreSources())
 	require.NoError(t, l.AddModuleFromText("ze-plugin-conf.yang", testPluginConfForBusParticipants))
 	require.NoError(t, l.AddModuleFromText("ze-alpha-conf.yang", testAlphaConfForBusParticipants))
-	require.NoError(t, l.loadBusParticipants())
-	compiled, err := l.Resolve()
+	modules, _, err := l.Compile()
+	require.NoError(t, err)
+	compiled, err := linkWithParticipants(modules, BusParticipantTargets())
 	require.NoError(t, err)
 
 	// Simulate an external plugin adding its own participant node before Join.
@@ -206,7 +208,7 @@ func TestSynthesizedBusParticipantsCoversExternalJoinedModule(t *testing.T) {
         }
     }
 }`
-	joined, err := Join(compiled, []ExternalModule{
+	joined, err := joinFixture(compiled, []ExternalModule{
 		acmeModule("acme-worker-conf", "urn:acme:worker:conf", extText),
 	}, joinValidators())
 	require.NoError(t, err)

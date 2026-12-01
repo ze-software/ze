@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/ze-software/ze/internal/component/config/yang"
+	"github.com/ze-software/ze/internal/component/config/yang/compiler"
 	"github.com/ze-software/ze/internal/component/config/yang/model"
 )
 
@@ -26,7 +27,7 @@ import (
 // order given.
 func orderFixtureSchema(t *testing.T, files ...string) *Schema {
 	t.Helper()
-	loader := yang.NewLoader()
+	loader := compiler.NewLoader()
 	for _, file := range files {
 		require.NoError(t, loader.AddModuleFromFile(filepath.Join("testdata", "yang-order", file)))
 	}

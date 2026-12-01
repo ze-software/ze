@@ -102,7 +102,7 @@ func TestUpdateIRRAsnRejectsOutOfRange(t *testing.T) {
 // PREVENTS: the owner answering `update irr asn 65001` with its usage line.
 func TestUpdateIRRForwardersRecoverTheBoundValue(t *testing.T) {
 	for _, leaf := range []string{leafASN, leafASSet} {
-		if !strings.Contains(irryang.ZeIrrCmdYANG, "leaf "+leaf+" {") {
+		if !strings.Contains(irryang.ZeIrrCmd.SourceText(), "leaf "+leaf+" {") {
 			t.Errorf("ze-irr-cmd.yang declares no leaf %q", leaf)
 		}
 	}

@@ -191,7 +191,7 @@ func init() {
 		Name:                 componentNameInterface,
 		Description:          "OS network interface monitoring and management",
 		Features:             "yang",
-		YANG:                 ifaceyang.ZeIfaceConfYANG,
+		YANG:                 ifaceyang.ZeIfaceConf,
 		ConfigRoots:          []string{configRootInterface},
 		ConfigReads:          []string{configRootClassOfService},
 		Dependencies:         []string{"sysctl"},

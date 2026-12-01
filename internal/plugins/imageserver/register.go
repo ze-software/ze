@@ -39,7 +39,7 @@ func init() {
 		Name:                    "imageserver",
 		Description:             "Image server: HTTP provisioning for disk images and boot files",
 		Features:                "yang",
-		YANG:                    imgyang.ZeImageServerConfYANG,
+		YANG:                    imgyang.ZeImageServerConf,
 		ConfigRoots:             []string{configRootService},
 		StartAfter:              []string{"interface"},
 		InProcessConfigVerifier: verifyImageConfig,

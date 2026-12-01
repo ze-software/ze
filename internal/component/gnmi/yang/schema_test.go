@@ -14,11 +14,8 @@ import (
 )
 
 func TestGNMISchemaRegistered(t *testing.T) {
-	loader := yang.NewLoader()
 
-	require.NoError(t, loader.LoadEmbedded())
-	require.NoError(t, loader.LoadRegistered())
-	schema, err := loader.Resolve()
+	schema, err := yang.DefaultLoader()
 	require.NoError(t, err)
 
 	mod := yangsource.Module(t, schema, "ze-gnmi-conf")
@@ -76,11 +73,8 @@ func TestGNMISchemaRegistered(t *testing.T) {
 }
 
 func TestGNMISchemaListenerPattern(t *testing.T) {
-	loader := yang.NewLoader()
 
-	require.NoError(t, loader.LoadEmbedded())
-	require.NoError(t, loader.LoadRegistered())
-	schema, err := loader.Resolve()
+	schema, err := yang.DefaultLoader()
 	require.NoError(t, err)
 
 	entry := schema.ModuleRoot("ze-hub-conf")
@@ -103,11 +97,8 @@ func TestGNMISchemaListenerPattern(t *testing.T) {
 }
 
 func TestGNMISchemaTokenSensitive(t *testing.T) {
-	loader := yang.NewLoader()
 
-	require.NoError(t, loader.LoadEmbedded())
-	require.NoError(t, loader.LoadRegistered())
-	schema, err := loader.Resolve()
+	schema, err := yang.DefaultLoader()
 	require.NoError(t, err)
 
 	entry := schema.ModuleRoot("ze-hub-conf")

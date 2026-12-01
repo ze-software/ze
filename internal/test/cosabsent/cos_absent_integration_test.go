@@ -14,7 +14,6 @@ import (
 	"testing"
 
 	"github.com/ze-software/ze/internal/component/config"
-	"github.com/ze-software/ze/internal/component/plugin"
 	_ "github.com/ze-software/ze/internal/component/plugin/all"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/core/env"
@@ -121,7 +120,7 @@ func validateWithoutCoS(t *testing.T, path string) (int, string) {
 // schema rather than source text: moving the owner must neither lose a former
 // interface kind nor add maps to every user of the shared unit grouping.
 func TestInlineQoSSchemaKeepsItsFourInterfaceKindsWithoutCoS(t *testing.T) {
-	schema, err := config.YANGSchemaWithPlugins(plugin.CollectPluginYANG(nil))
+	schema, err := config.YANGSchema()
 	if err != nil {
 		t.Fatal(err)
 	}

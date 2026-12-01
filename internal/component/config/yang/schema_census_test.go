@@ -1,5 +1,5 @@
 // Design: docs/architecture/config/yang-config-design.md -- schema resolution in test binaries.
-// Related: loader_registered_test.go -- DefaultLoader refuses a module whose import nobody registered.
+// Related: default.go -- the process schema links the registered declarations.
 
 package yang_test
 
@@ -30,30 +30,29 @@ var schemaProducers = []string{
 	modulePath + "/internal/component/config",
 }
 
-// schemaResolveRoot is the function every schema answer comes from: it loads
-// the embedded and every registered module and joins their errors, so a module
-// a linked module imports but nobody registered is an error here.
-const schemaResolveRoot = modulePath + "/internal/component/config/yang.resolveDefault"
+// schemaResolveRoot selects or composes the current process schema from
+// generated declarations and published external contributions.
+const schemaResolveRoot = modulePath + "/internal/component/config/yang.moduleSetLocked"
 
 // TestEverySchemaResolvingCallerChecksTheResolveError is the census of the
-// binaries, test binaries included, that resolve the YANG schema. A binary
-// links only the modules its imports register, so the resolve error is the one
-// place a missing module is named; a caller that discards it reads a nil
-// schema and fails somewhere else, or not at all.
+// binaries, test binaries included, that read the linked YANG schema. The
+// generator checks built-in declarations and their imports. Schema accessors
+// propagate errors to the caller, including from configuration schema
+// lowering. Discarding the error can let a reader proceed with a nil schema.
 //
 // VALIDATES: the functions that answer the schema are derived from the
 // producers' source: every package-level function of the two schema packages
-// that answers a *Resolved or *Schema with an error and reaches resolveDefault
+// that answers a *Resolved or *Schema with an error and reaches moduleSetLocked
 // through calls, methods or function values. Every call to one of them
-// anywhere in the tree (vendor, testdata, dot directories, and the root tmp
-// and bin excepted) keeps its error, unless the line carries a reviewed
-// `//nolint:errcheck // <reason>`.
-// PREVENTS: a schema-dependent test binary that lacks a module's registration
-// passing on a nil schema, the silent shape behind the config/cli failures
-// that read "no such module: ze-bgp-conf".
+// anywhere in the tree keeps its error, unless the line carries a reviewed
+// `//nolint:errcheck // <reason>`. The walk excludes external dependencies,
+// testdata, dot directories, and the root tmp and bin directories.
+// PREVENTS: a schema-dependent caller discarding the error and continuing
+// with a nil schema. The census includes config/cli, where that failure
+// previously surfaced as "no such module: ze-bgp-conf".
 //
 // MUTATION: (internal/component/plugin/server/all_import_test.go, `loader, err := yang.DefaultLoader()`, `loader, _ := yang.DefaultLoader(); var err error`): the census goes red and names that file and line.
-// MUTATION: (internal/component/config/yang_schema.go, `resolved, err := yang.DefaultLoader()`, `resolved, err := yang.NewLoader().Resolve()`): the derivation loses config.YANGSchema and the census refuses before it walks.
+// MUTATION: (internal/component/config/yang_schema.go, resolvedCache.get, `resolved, err := yang.DefaultLoader()`, `resolved, err := yang.Link(nil)`): the derivation loses config.YANGSchema and the census refuses before it walks.
 func TestEverySchemaResolvingCallerChecksTheResolveError(t *testing.T) {
 	root := moduleRoot(t)
 	resolvers := schemaResolvers(t, root)
@@ -104,7 +103,7 @@ func TestEverySchemaResolvingCallerChecksTheResolveError(t *testing.T) {
 
 	if len(findings) > 0 {
 		slices.Sort(findings)
-		t.Fatalf("these calls discard the schema resolve error, so a binary that does not link a module its schema imports reads a nil schema instead of failing on the missing module:\n%s\n"+
+		t.Fatalf("these calls discard the linked schema error and may continue with a nil schema:\n%s\n"+
 			"Check the error (`if err != nil { t.Fatal(err) }`), or mark a reviewed discard `//nolint:errcheck // <reason>`.",
 			strings.Join(findings, "\n"))
 	}
@@ -141,13 +140,16 @@ func relSlash(root, target string) string {
 }
 
 // skipCensusDir names the trees that hold no source of this module's
-// binaries: dot directories, vendored modules, fixtures, and the scratch and
-// build trees at the root, which can hold other checkouts' copies.
+// binaries: dot directories, vendored modules, fixtures, the root scratch and
+// build trees, and the gokrazy dependency cache.
 func skipCensusDir(root, dir, name string) bool {
 	if dir == root {
 		return false
 	}
 	if strings.HasPrefix(name, ".") || name == "vendor" || name == "testdata" || name == "node_modules" {
+		return true
+	}
+	if dir == filepath.Join(root, "gokrazy", "modcache") {
 		return true
 	}
 	if filepath.Dir(dir) != root {

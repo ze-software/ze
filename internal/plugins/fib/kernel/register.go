@@ -205,7 +205,7 @@ func init() {
 		Name:         pluginName,
 		Description:  "FIB kernel: programs OS routes from system RIB via netlink/route socket",
 		Features:     "yang",
-		YANG:         fibyang.ZeFibConfYANG,
+		YANG:         fibyang.ZeFibConf,
 		ConfigRoots:  []string{configRoot},
 		Dependencies: []string{"rib", "sysctl"},
 		// This plugin is the writer for the kernel data plane, the name

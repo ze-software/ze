@@ -338,7 +338,7 @@ func TestRegisterYANGDeduplication(t *testing.T) {
 	if err != nil {
 		t.Fatalf("load linked schema: %v", err)
 	}
-	module := schemaModulesByText(schema)[bgpyang.ZeBGPConfYANG]
+	module := bgpyang.ZeBGPConf
 
 	// Register ze-bgp first time
 	err = registerYANG(registry, schema, module, "ze.bgp", []string{"bgp"}, nil, loaded)

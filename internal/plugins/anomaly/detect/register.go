@@ -69,7 +69,7 @@ func init() {
 		Name:        Name,
 		Description: "Behavioral anomaly detector (report-only): per-entity pattern-of-life over trafficfeature",
 		Features:    "yang",
-		YANG:        detectyang.ZeAnomalyDetectConfYANG,
+		YANG:        detectyang.ZeAnomalyDetectConf,
 		ConfigRoots: []string{configRoot},
 		// The trafficfeature layer the detector reads is fed by a flow source,
 		// so a build that carries neither refuses `anomaly detect enabled

@@ -6,7 +6,7 @@ Plugins declare their configuration schema using YANG (RFC 7950). This guide cov
 
 | Plugin kind | Its own YANG module | Config it receives |
 |-------------|---------------------|--------------------|
-| Internal plugin, compiled into `ze` (package added to `internal/component/plugin/all`) | Registered at build, parsed and validated; the operator writes config under its roots | Its `WantsConfig` roots |
+| Internal plugin, compiled into `ze` (package added to `internal/component/plugin/all`) | Compiled and validated at build time. Ze links the registered modules when it first reads the schema. | Its `WantsConfig` roots |
 | External plugin (a separate process, SDK or any language) | Joined to the schema at `ze start` from the modules its Stage 1 declaration lists under `schemas` (config, command and rpc modules); with no daemon running, offline config commands start each declared external program in query mode (`ZE_PLUGIN_MODE=declare`, never its run loop) to join its modules and validate sections under its roots | The roots it declares, its own included |
 
 At `ze start` the daemon reads the bus declarations first (the `bus`
@@ -165,22 +165,19 @@ p.Run(ctx, &sdk.Registration{
 
 <!-- source: pkg/plugin/rpc/types.go -- SchemaDecl -->
 
-### Embedding YANG Files
+### Supplying YANG source
 
-Internal plugins use `//go:embed` to embed YANG files at compile time:
-<!-- source: internal/component/bgp/plugins/rib/yang/embed.go -- ZeRibYANG (go:embed) -->
-<!-- source: internal/component/bgp/plugins/rib/register.go -- YANG field set to ribschema.ZeRibYANG -->
+An external plugin passes its module source in `SchemaDecl.YANGText`. It
+can read a file, use a constant, or embed the file with Go's `//go:embed`.
+At declaration time Ze compiles the module against the sources selected by
+its imports and includes, then links it with the built-in schema.
 
-```go
-import _ "embed"
-
-//go:embed my-plugin.yang
-var myPluginYANG string
-```
-
-The embedded string is then passed as `YANGText` in the `SchemaDecl`.
-
-For external plugins, the YANG text can come from any source (file read, constant, etc.).
+For an in-tree plugin, put the module in the component's `yang/` package
+and run `./le repo update`. The generator writes its declaration and
+registration as Go. Link the generated module from the plugin's
+`registry.Registration.YANG` field.
+<!-- source: internal/component/config/yang/compiler/external.go -- CompileExternal -->
+<!-- source: internal/component/bgp/plugins/rib/register.go -- init -->
 
 ## Minimal Schema
 

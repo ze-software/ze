@@ -24,7 +24,7 @@ const lexicalTypesModule = `module lexical {
 // lexicalLeafType resolves lexicalTypesModule and answers the type of leaf.
 func lexicalLeafType(t *testing.T, leaf string) *model.Type {
 	t.Helper()
-	loader := NewLoader()
+	loader := newFixtureCompiler()
 	require.NoError(t, loader.AddModuleFromText("lexical.yang", lexicalTypesModule))
 	resolved, err := loader.Resolve()
 	require.NoError(t, err)

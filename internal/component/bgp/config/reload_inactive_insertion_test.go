@@ -7,9 +7,9 @@ import (
 
 	"github.com/ze-software/ze/internal/component/bgp/reactor"
 	"github.com/ze-software/ze/internal/component/config"
-	configyang "github.com/ze-software/ze/internal/component/config/yang"
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
+	"github.com/ze-software/ze/internal/test/yangtest"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
@@ -19,7 +19,7 @@ import (
 // after reload changes which member is disabled, it must use the current tree,
 // not the boot bytes. The other automatic member remains active in each case.
 func TestRunningRebuildRetainsInactiveInsertionsAfterBootAndReload(t *testing.T) {
-	t.Cleanup(configyang.RegisterModuleForTest("ze-test-inserter-conf.yang", insertionTestYANG))
+	t.Cleanup(yangtest.UseModule(t, "ze-test-inserter-conf.yang", insertionTestYANG))
 	registry.SetRuntimeLoadedPlugins(func() []string { return []string{"third-party"} })
 	t.Cleanup(func() { registry.SetRuntimeLoadedPlugins(nil) })
 	declared := false

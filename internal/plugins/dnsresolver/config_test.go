@@ -7,20 +7,36 @@ import (
 	"testing"
 
 	"github.com/ze-software/ze/internal/component/config"
+	serviceyang "github.com/ze-software/ze/internal/component/config/service/yang"
+	configyang "github.com/ze-software/ze/internal/component/config/yang"
+	"github.com/ze-software/ze/internal/component/config/yang/coreyang"
+	"github.com/ze-software/ze/internal/component/config/yang/model"
 	"github.com/ze-software/ze/internal/plugins/dnsresolver/yang"
 )
+
+// parseResolverTree links the generated resolver augment with its service
+// root and library imports.
+func parseResolverTree(t *testing.T, text string) *config.Tree {
+	t.Helper()
+	linked, err := configyang.Link([]*model.Module{
+		coreyang.ZeExtensions, coreyang.ZeTypes, serviceyang.ZeServiceConf, yang.ZeDNSResolverConf,
+	})
+	if err != nil {
+		t.Fatalf("link resolver schema: %v", err)
+	}
+	tree, err := config.ParseTreeWithYANG(text, linked)
+	if err != nil {
+		t.Fatalf("parse tree: %v", err)
+	}
+	return tree
+}
 
 // parseDelivered runs text through the pipeline the daemon delivers a
 // plugin's config with (File, Tree, Tree.ToPluginMap, JSON) and parses the
 // result the way OnConfigure does.
 func parseDelivered(t *testing.T, text string) (resolverConfig, error) {
 	t.Helper()
-	tree, err := config.ParseTreeWithYANG(text, map[string]string{
-		"ze-dns-resolver-conf.yang": yang.ZeDNSResolverConfYANG,
-	})
-	if err != nil {
-		t.Fatalf("parse tree: %v", err)
-	}
+	tree := parseResolverTree(t, text)
 	data, err := json.Marshal(tree.ToPluginMap())
 	if err != nil {
 		t.Fatalf("marshal: %v", err)

@@ -81,10 +81,7 @@ func TestFleetSourcePPPoEActiveCounts(t *testing.T) {
 // PREVENTS: duplicate-identifier schema failures between L2TP and PPPoE or
 // hidden source commands leaking into operator completion.
 func TestFleetSourcePPPoESchemaAndRegistration(t *testing.T) {
-	loader := configyang.NewLoader()
-	require.NoError(t, loader.LoadEmbedded())
-	require.NoError(t, loader.LoadRegistered())
-	schema, err := loader.Resolve()
+	schema, err := configyang.DefaultLoader()
 	require.NoError(t, err)
 
 	tree := configyang.BuildCommandTree(schema)

@@ -5,7 +5,6 @@
 package cli
 
 import (
-	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -13,22 +12,25 @@ import (
 
 	"github.com/ze-software/ze/internal/component/config"
 	configyang "github.com/ze-software/ze/internal/component/config/yang"
+	"github.com/ze-software/ze/internal/test/yangtest"
 )
 
-// TestUnionVerdictOnMergedDeclaration compares the editor, the parser and the
-// resolved YANG entry's validator for a union leaf declared by two modules.
-// The descriptions differ so getEntry builds a merged virtual entry; values
-// exercise both union members and both sides of the numeric member's range.
+// TestUnionVerdictOnMergedDeclaration compares the editor, parser and YANG
+// value validator for a union leaf attached across two modules. Each case
+// exercises an enum or one side of the numeric member's range.
 func TestUnionVerdictOnMergedDeclaration(t *testing.T) {
-	for _, name := range []string{"first", "second"} {
-		module := "ze-union-" + name + "-conf"
-		text := `module MODULE {
-  yang-version 1.1;
-  namespace "urn:MODULE";
-  prefix probe;
-  container union-probe {
+	const owner = `module ze-union-first-conf {
+  namespace "urn:ze-union-first-conf";
+  prefix first;
+  container union-probe { description "Owning declaration of the container."; }
+}`
+	const augment = `module ze-union-second-conf {
+  namespace "urn:ze-union-second-conf";
+  prefix second;
+  import ze-union-first-conf { prefix first; }
+  augment "/first:union-probe" {
     leaf port {
-      description "DESCRIPTION declaration of the port.";
+      description "Augmented declaration of the port.";
       type union {
         type enumeration { enum auto; }
         type uint16 { range "10..20"; }
@@ -36,16 +38,20 @@ func TestUnionVerdictOnMergedDeclaration(t *testing.T) {
     }
   }
 }`
-		text = strings.ReplaceAll(text, "MODULE", module)
-		text = strings.ReplaceAll(text, "DESCRIPTION", name)
-		t.Cleanup(configyang.RegisterModuleForTest(module+".yang", text))
-	}
+	t.Cleanup(yangtest.UseModules(t,
+		yangtest.Source{File: "ze-union-first-conf.yang", Text: owner},
+		yangtest.Source{File: "ze-union-second-conf.yang", Text: augment},
+	))
 	c := newTestCompleter(t)
 	path := []string{"union-probe", "port"}
 	entry := c.getEntry(path)
 	require.NotNil(t, entry)
-	assert.Contains(t, entry.Description, "first declaration")
-	assert.Contains(t, entry.Description, "second declaration")
+	assert.Equal(t, "ze-union-second-conf", entry.Module)
+	assert.Equal(t, "Augmented declaration of the port.", entry.Description)
+	root := c.getEntry([]string{"union-probe"})
+	require.NotNil(t, root)
+	assert.Equal(t, "ze-union-first-conf", root.Module)
+	assert.Equal(t, "Owning declaration of the container.", root.Description)
 	schema, err := c.valueSchema()
 	require.NoError(t, err)
 	validator := configyang.NewValidator(c.schema)

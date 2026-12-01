@@ -103,7 +103,7 @@ func init() {
 		SupportsCapa:    true,
 		Features:        "capa yang",
 		ConfigRoots:     []string{configRootBGP},
-		YANG:            gryang.ZeGracefulRestartYANG,
+		YANG:            gryang.ZeGracefulRestart,
 		CapabilityCodes: []uint8{64, 71},
 		// The RFC 9494 Section 4.3 procedures, served by evaluateGRFilter and
 		// inserted where a peer's config makes Ze advertise LLGR.

@@ -37,7 +37,7 @@ func BuildDaemon(ctx context.Context, root, arch, output, version, date string) 
 }
 
 func daemonPlan(tc gotoolchain.Toolchain, arch, output, tags string) buildPlan {
-	return buildPlan{action: "preview-" + arch, output: output,
+	return buildPlan{action: "preview-" + arch, output: output, daemon: true,
 		environ: gotoolchain.EnvOptions{GOOS: linuxOS, GOARCH: arch},
 		command: []string{"go", goBuildCommand, "-mod=vendor", "-trimpath", "-buildvcs=false", goTagsFlag, tags, goLDFlagsFlag, tc.LDFlags(), "-o", output, "./cmd/ze"}}
 }

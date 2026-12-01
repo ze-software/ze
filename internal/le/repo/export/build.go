@@ -10,6 +10,8 @@ import (
 	"errors"
 	"os"
 	"os/exec"
+	"path/filepath"
+	"runtime"
 	"strings"
 
 	"github.com/ze-software/ze/internal/core/textbuf"
@@ -37,9 +39,13 @@ func BuildLe(ctx context.Context, tree, binary string) error {
 	if err != nil {
 		return err
 	}
+	environ := append(os.Environ(), "GOFLAGS=-mod=vendor", "CGO_ENABLED=0")
+	if err := prepareCompiledYANG(ctx, tree, environ); err != nil {
+		return err
+	}
 	build := exec.CommandContext(ctx, "go", "build", "-tags", tags, "-o", binary, "./cmd/ze") //nolint:gosec // binary is the caller's path; tags come from the exported tree's own declaration
 	build.Dir = tree
-	build.Env = append(os.Environ(), "GOFLAGS=-mod=vendor", "CGO_ENABLED=0")
+	build.Env = environ
 
 	var complaint bytes.Buffer
 	build.Stderr = &complaint
@@ -49,6 +55,28 @@ func BuildLe(ctx context.Context, tree, binary string) error {
 		var tb textbuf.Buffer
 		return errors.New(tb.Str("go build ./cmd/ze le personality: ").Err(err).Str(": ").
 			Str(strings.TrimSpace(complaint.String())).String())
+	}
+	return nil
+}
+
+// prepareCompiledYANG uses the exported revision's own compiler. Revisions
+// before the cache contains all generated files in the archive already.
+func prepareCompiledYANG(ctx context.Context, tree string, environ []string) error {
+	_, err := os.Stat(filepath.Join(tree, "internal/le/yang/glue/cache.go"))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	generate := exec.CommandContext(ctx, "go", "run", "./internal/le/yang/glue/gen", "ensure")
+	generate.Dir = tree
+	generate.Env = append(environ, "GOOS="+runtime.GOOS, "GOARCH="+runtime.GOARCH)
+	out, err := generate.CombinedOutput()
+	if err != nil {
+		var tb textbuf.Buffer
+		return errors.New(tb.Str("prepare exported built-in YANG: ").Err(err).Str(": ").
+			Str(strings.TrimSpace(string(out))).String())
 	}
 	return nil
 }

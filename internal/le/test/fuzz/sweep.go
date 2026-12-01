@@ -15,8 +15,10 @@ import (
 	"os"
 	"os/exec"
 
+	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
 	gotoolchain "github.com/ze-software/ze/internal/le/go/toolchain"
+	"github.com/ze-software/ze/internal/le/job"
 	leaction "github.com/ze-software/ze/internal/le/le/action"
 )
 
@@ -234,6 +236,27 @@ func (s *Sweeper) Run() (Sweep, int) {
 		return sweep, 1
 	}
 
+	execute := s.Exec
+	if execute == nil {
+		environ := s.Chain.Environment(gotoolchain.EnvOptions{Test: true, Procs: true})
+		preparation, err := job.PrepareGoYANG(plan.Runs[0].Argv, s.Root, environ)
+		if err != nil {
+			leaction.ReportError(opererr.Wrap(err, "Cannot locate the built-in YANG cache for this fuzz run",
+				"Restore access to the Ze checkout, then prepare the cache from its root before retrying the fuzz run.",
+				"CGO_ENABLED=0 go run ./internal/le/yang/glue/gen ensure"))
+			sweep.Failed = "prepare compiled YANG"
+			return sweep, 2
+		}
+		if preparation != nil {
+			code := s.fork(preparation.Argv, preparation.Dir, preparation.Environ, "prepare compiled YANG")
+			if code != 0 {
+				sweep.Failed = "prepare compiled YANG"
+				return sweep, code
+			}
+		}
+		execute = func(argv []string) int { return s.fork(argv, s.Root, environ, "run go test") }
+	}
+
 	if !plan.Named {
 		var tb textbuf.Buffer
 		s.log(tb.Str("Running ").Int(int64(len(plan.Runs))).Str(" fuzz target(s), ").
@@ -244,7 +267,7 @@ func (s *Sweeper) Run() (Sweep, int) {
 		var tb textbuf.Buffer
 		s.log(tb.Str("==> ").Str(run.Name).Str(" (").Str(run.Package).Str(")\n").String())
 
-		run.Code = s.exec(run.Argv)
+		run.Code = execute(run.Argv)
 		run.OK = run.Code == 0
 		sweep.Results = append(sweep.Results, run)
 
@@ -259,21 +282,11 @@ func (s *Sweeper) Run() (Sweep, int) {
 	return sweep, 0
 }
 
-// exec runs one invocation, defaulting to a real fork.
-func (s *Sweeper) exec(argv []string) int {
-	if s.Exec != nil {
-		return s.Exec(argv)
-	}
-	return s.fork(argv)
-}
-
-// fork runs go test with the toolchain environment, letting its output reach
-// the terminal as it happens. Both streams go to the progress writer: a fuzz
-// run is watched rather than parsed, and the payload is what the caller reads.
-func (s *Sweeper) fork(argv []string) int {
+// fork sends both child streams to progress, leaving stdout for the payload.
+func (s *Sweeper) fork(argv []string, dir string, environ []string, action string) int {
 	cmd := exec.CommandContext(s.context(), argv[0], argv[1:]...) //nolint:gosec // the argv is built here from the toolchain and the target
-	cmd.Dir = s.Root
-	cmd.Env = s.Chain.Environment(gotoolchain.EnvOptions{Test: true, Procs: true})
+	cmd.Dir = dir
+	cmd.Env = environ
 	cmd.Stdout = s.progress()
 	cmd.Stderr = s.progress()
 
@@ -282,7 +295,7 @@ func (s *Sweeper) fork(argv []string) int {
 			return code
 		}
 		var tb textbuf.Buffer
-		s.log(tb.Str("could not run go test: ").Err(err).Byte('\n').String())
+		s.log(tb.Str("could not ").Str(action).Str(": ").Err(err).Byte('\n').String())
 		return 1
 	}
 	return 0

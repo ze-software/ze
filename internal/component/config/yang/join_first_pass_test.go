@@ -37,8 +37,8 @@ const joinEarlyEnvModule = `module ze-join-env-conf {
 // tests with joinEarlyModule beside it.
 func joinCompiledWithFirstPassRoot(t *testing.T) *Resolved {
 	t.Helper()
-	loader := NewLoader()
-	if err := loader.LoadEmbedded(); err != nil {
+	loader := newFixtureCompiler()
+	if err := loader.AddCoreSources(); err != nil {
 		t.Fatalf("LoadEmbedded: %v", err)
 	}
 	if err := loader.AddModuleFromText("ze-join-base-conf.yang", joinBaseModule); err != nil {
@@ -63,10 +63,21 @@ func joinCompiledWithFirstPassRoot(t *testing.T) *Resolved {
 // slice backing storage.
 // PREVENTS: hardcoded first-pass root literals drifting from the YANG modules.
 func TestFirstPassRootsDerivedFromExtension(t *testing.T) {
-	restoreBus := RegisterModuleForTest("ze-join-early-conf.yang", joinEarlyModule)
-	t.Cleanup(restoreBus)
-	restoreEnv := RegisterModuleForTest("ze-join-env-conf.yang", joinEarlyEnvModule)
-	t.Cleanup(restoreEnv)
+	loader := newFixtureCompiler()
+	if err := loader.AddRegisteredSources(); err != nil {
+		t.Fatalf("load shipped fixture sources: %v", err)
+	}
+	if err := loader.AddModuleFromText("ze-join-early-conf.yang", joinEarlyModule); err != nil {
+		t.Fatalf("add bus root: %v", err)
+	}
+	if err := loader.AddModuleFromText("ze-join-env-conf.yang", joinEarlyEnvModule); err != nil {
+		t.Fatalf("add environment root: %v", err)
+	}
+	modules, _, err := loader.Compile()
+	if err != nil {
+		t.Fatalf("compile first-pass fixture: %v", err)
+	}
+	t.Cleanup(UseDefaultSchemaFixture(modules, nil))
 
 	roots := FirstPassRoots()
 	if !slices.Equal(roots, []string{"bus", "environment"}) {
@@ -96,7 +107,7 @@ func TestJoinRefusesAnAdditionUnderAFirstPassRoot(t *testing.T) {
         }
     }
 }`
-	joined, err := Join(joinCompiledWithFirstPassRoot(t), []ExternalModule{
+	joined, err := joinFixture(joinCompiledWithFirstPassRoot(t), []ExternalModule{
 		acmeModule("acme-early", "urn:acme:early", module),
 	}, joinValidators())
 	requireJoinRefusal(t, joined, err,
@@ -121,7 +132,7 @@ func TestJoinAcceptsTheSameAdditionUnderAnotherRoot(t *testing.T) {
         }
     }
 }`
-	joined, err := Join(joinCompiledWithFirstPassRoot(t), []ExternalModule{
+	joined, err := joinFixture(joinCompiledWithFirstPassRoot(t), []ExternalModule{
 		acmeModule("acme-late", "urn:acme:late", module),
 	}, joinValidators())
 	if err != nil {

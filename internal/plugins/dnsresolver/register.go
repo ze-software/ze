@@ -59,7 +59,7 @@ func init() {
 		Name:                    pluginName,
 		Description:             "LAN DNS resolver: answers recursive queries from allowed prefixes by forwarding to upstream resolvers (RFC 1035, RFC 2181)",
 		Features:                "yang",
-		YANG:                    resolveryang.ZeDNSResolverConfYANG,
+		YANG:                    resolveryang.ZeDNSResolverConf,
 		ConfigRoots:             []string{configRootService},
 		InProcessConfigVerifier: verifyResolverConfig,
 		Sends:                   dnsResolverSends(),

@@ -55,14 +55,7 @@ const (
 func Audit() (Report, error) {
 	var report Report
 
-	loader := configyang.NewLoader()
-	if err := loader.LoadEmbedded(); err != nil {
-		return report, fmt.Errorf("load embedded YANG modules: %w", err)
-	}
-	if err := loader.LoadRegistered(); err != nil {
-		return report, fmt.Errorf("load registered YANG modules: %w", err)
-	}
-	schema, err := loader.Resolve()
+	schema, err := configyang.DefaultLoader()
 	if err != nil {
 		return report, fmt.Errorf("resolve YANG modules: %w", err)
 	}

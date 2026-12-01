@@ -42,14 +42,14 @@ func init() {
 		ConfigRoots:  []string{configRootBGP},
 		ConfigReads:  []string{policy.RootName},
 		Dependencies: []string{configRootBGP, policy.PluginName},
-		YANG:         fpyang.ZeFilterPrefixYANG,
+		YANG:         fpyang.ZeFilterPrefix,
 		RunEngine:    RunFilterPrefix,
 	}
 	// The forked form (`ze plugin <name>`) runs the engine over TLS
 	// connect-back, as every external plugin does.
 	reg.CLIHandler = func(args []string) int {
 		cfg := cli.BaseConfig(&reg)
-		cfg.GetYANG = func() string { return fpyang.ZeFilterPrefixYANG }
+		cfg.GetYANG = func() string { return fpyang.ZeFilterPrefix.SourceText() }
 		return cli.RunPlugin(cfg, args)
 	}
 	if err := registry.Register(reg); err != nil {

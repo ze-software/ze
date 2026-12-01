@@ -13,6 +13,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/config"
 	configyang "github.com/ze-software/ze/internal/component/config/yang"
+	"github.com/ze-software/ze/internal/test/yangtest"
 )
 
 // TestPrintedEnumFixPreservesListKey replays the refusal's exact correction
@@ -83,7 +84,7 @@ func TestLengthFixLeavesTheCorrectionPlaceholderRaw(t *testing.T) {
 // TestPrintedKeyFixPreservesFollowingValue exercises the direct editor caller:
 // correcting a near enum key must preserve the complete final leaf-list member.
 func TestPrintedKeyFixPreservesFollowingValue(t *testing.T) {
-	t.Cleanup(configyang.RegisterModuleForTest("ze-key-activation-probe-conf.yang", keyActivationProbe))
+	t.Cleanup(yangtest.UseModule(t, "ze-key-activation-probe-conf.yang", keyActivationProbe))
 	for _, value := range []string{"two words", `say "hello"`, "[one two]", "<one two>", "|"} {
 		t.Run(value, func(t *testing.T) {
 			m, _ := topTestModel(t)

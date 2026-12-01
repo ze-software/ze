@@ -249,7 +249,7 @@ func extractSoftverCapabilities(jsonStr string) ([]sdk.CapabilityDecl, error) {
 
 // GetYANG returns the embedded YANG for the softver plugin.
 func GetYANG() string {
-	return yang.ZeSoftverYANG
+	return yang.ZeSoftver.SourceText()
 }
 
 // RunDecodeMode runs the plugin in decode mode for ze bgp decode.

@@ -22,7 +22,6 @@ import (
 
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/config/storage"
-	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/plugins/ospf/packet"
 	"github.com/ze-software/ze/internal/plugins/ospf/transport"
 )
@@ -72,7 +71,7 @@ func commitToStore(t *testing.T, dir, text string) {
 	if err != nil {
 		t.Fatalf("load the operator config: %v", err)
 	}
-	schema, err := config.YANGSchemaWithPlugins(plugin.CollectPluginYANG(nil))
+	schema, err := config.YANGSchema()
 	if err != nil {
 		t.Fatalf("build the config schema: %v", err)
 	}

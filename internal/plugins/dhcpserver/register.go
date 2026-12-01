@@ -76,7 +76,7 @@ func init() {
 		Name:                    "dhcpserver",
 		Description:             "DHCP server: address assignment for LAN clients (RFC 2131)",
 		Features:                "yang",
-		YANG:                    dhcpyang.ZeDHCPServerConfYANG,
+		YANG:                    dhcpyang.ZeDHCPServerConf,
 		ConfigRoots:             []string{configRootService},
 		StartAfter:              []string{"interface"},
 		InProcessConfigVerifier: verifyDHCPConfig,

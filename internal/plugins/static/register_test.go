@@ -28,7 +28,7 @@ func TestStaticRouteRegistration(t *testing.T) {
 	if len(reg.ConfigRoots) != 1 || reg.ConfigRoots[0] != "static" {
 		t.Errorf("config roots = %v, want [static]", reg.ConfigRoots)
 	}
-	if reg.YANG == "" {
+	if reg.YANG == nil {
 		t.Error("YANG schema is empty")
 	}
 }

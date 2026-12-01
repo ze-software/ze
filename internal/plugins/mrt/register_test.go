@@ -122,7 +122,7 @@ func TestMRTPluginRegistered(t *testing.T) {
 	if reg.RunEngine == nil {
 		t.Error("mrt registration has no RunEngine")
 	}
-	if reg.YANG == "" {
+	if reg.YANG == nil {
 		t.Error("mrt registration carries no YANG schema")
 	}
 	found := false

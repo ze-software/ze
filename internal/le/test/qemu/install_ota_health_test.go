@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ze-software/ze/internal/component/config/yang"
+	"github.com/ze-software/ze/internal/test/yangtest"
 )
 
 const otaHealthyResponse = `{"status":"healthy","components":[{"name":"iface","status":"healthy"},{"name":"plugins","status":"healthy"}],"count":2,"checked-at":"2026-11-12T12:00:00Z"}`
@@ -176,7 +176,7 @@ func TestApplianceOTAHealthConfiguredProtocolsCannotBeDormant(t *testing.T) {
 // launcher links the owning components' schemas; this leaf package does not.
 func registerOTAHealthSchema(t *testing.T) {
 	t.Helper()
-	t.Cleanup(yang.RegisterModuleForTest("ze-ota-health-fixture-conf.yang", `module ze-ota-health-fixture-conf {
+	t.Cleanup(yangtest.UseModule(t, "ze-ota-health-fixture-conf.yang", `module ze-ota-health-fixture-conf {
  namespace "urn:ze:ota-health-fixture";
  prefix ota;
  container environment { container ssh { leaf enabled { type boolean; } } }

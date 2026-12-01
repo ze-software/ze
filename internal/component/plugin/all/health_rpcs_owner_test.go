@@ -51,14 +51,7 @@ var healthRPCOwners = []healthRPCOwner{
 // PREVENTS: an always-linked module declaring an rpc only a gated component
 // answers, which a build without that component publishes under Unnamed.
 func TestHealthRPCsPublishedOnlyWithOwner(t *testing.T) {
-	loader := configyang.NewLoader()
-	if err := loader.LoadEmbedded(); err != nil {
-		t.Fatalf("LoadEmbedded: %v", err)
-	}
-	if err := loader.LoadRegistered(); err != nil {
-		t.Fatalf("LoadRegistered: %v", err)
-	}
-	schema, err := loader.Resolve()
+	schema, err := configyang.DefaultLoader()
 	if err != nil {
 		t.Fatalf("Resolve: %v", err)
 	}

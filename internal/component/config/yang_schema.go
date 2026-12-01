@@ -9,13 +9,13 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"maps"
 	"slices"
 	"strings"
 	"sync"
 
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/config/yang"
+	"github.com/ze-software/ze/internal/component/config/yang/compiler"
 	"github.com/ze-software/ze/internal/component/config/yang/model"
 	"github.com/ze-software/ze/internal/core/bgp/asn"
 	"github.com/ze-software/ze/internal/core/diagnostic"
@@ -59,22 +59,8 @@ func PluginOnlySchema() (*Schema, error) {
 	return schema, nil
 }
 
-// YANGSchema returns the schema built from the embedded modules and the
-// modules every init() registered (LoadRegistered), joined to the modules of
-// external plugins once the process published them (PublishExternalModules).
-// That input set changes at most once after the process has started, at the
-// publish, and no product code writes to the schema after it is built
-// (ExtendCapability has only a test caller), so the build runs once per module
-// set (yangSchemaCache) and every later call shares it.
-//
-// It was rebuilt on every call until 2026-09-17, and a build resolves every
-// YANG module: about 200 ms. One config commit called it fifteen times, three
-// for each of the five parses a reload performs (LoadConfig, the BGP reload
-// function, peersAndDynamicGroups), so a commit of one changed leaf cost
-// three seconds of schema builds and the REST commit missed a 5 s client
-// deadline. YANGSchemaWithPlugins shares this cache when every module text it
-// is given is already in DefaultLoader's set, and builds a private schema only
-// when it joins module text no init() registered.
+// YANGSchema lowers the immutable linked process schema once per set.
+// After external publication the next read lowers the joined graph.
 func YANGSchema() (*Schema, error) {
 	return yangSchemaCache.get(schemaFromResolved)
 }
@@ -86,11 +72,8 @@ var yangSchemaCache resolvedCache[*Schema]
 
 // resolvedCache memoizes one value built from yang.DefaultLoader's module set,
 // keyed by the *yang.Resolved it was built from. DefaultLoader answers the
-// same Resolved for as long as the registered set is unchanged and a new one
-// when the process publishes the modules of its external plugins
-// (PublishExternalModules), or when a test registers a module
-// (yang.RegisterModuleForTest) or restores the set, so the schema, the
-// validator and the completer all see one module set.
+// same Resolved while the effective linked graph is unchanged. When external
+// modules are published, the schema, validator and completer use the new set.
 // A plain sync.Once froze whichever set the first caller saw. The key keeps
 // the Resolved it names reachable, so a later Resolved never reuses its
 // address. Safe for concurrent use; concurrent callers wait for one build.
@@ -113,7 +96,7 @@ func (c *resolvedCache[T]) reset() {
 // get answers the value built from DefaultLoader's current module set,
 // building it with build the first time that set is asked for.
 func (c *resolvedCache[T]) get(build func(*yang.Resolved) (T, error)) (T, error) {
-	resolved, err := loadYANGModules(nil)
+	resolved, err := yang.DefaultLoader()
 	if err != nil {
 		var none T
 		return none, err
@@ -126,43 +109,6 @@ func (c *resolvedCache[T]) get(build func(*yang.Resolved) (T, error)) (T, error)
 	c.value, c.err = build(resolved)
 	c.key, c.built = resolved, true
 	return c.value, c.err
-}
-
-// loadYANGModules answers the module set DefaultLoader resolved, shared by the
-// whole process, or, given module texts, that set joined to them
-// (JoinExternalModules). The texts are a Go caller's: each has no plugin
-// declaration beside it, so its name and namespace are read from the text and
-// its file name takes the plugin's place in a refusal.
-//
-// A text whose module the compiled-in set already holds with the same content,
-// byte for byte, is that module: it adds nothing and is left out before the
-// join (Resolved.HoldsModuleText). A text with a held name and different
-// content goes to the join and is refused as a name clash. When every text is
-// left out the answer is the shared set, with no resolve. This rule is for
-// this road alone: a module an external plugin declares goes through
-// JoinExternalModules, which refuses a compiled-in name even for an identical
-// text. Shared by YANGSchemaWithPlugins and YANGValidatorWithPlugins.
-func loadYANGModules(moduleTexts map[string]string) (*yang.Resolved, error) {
-	resolved, err := yang.DefaultLoader()
-	if err != nil {
-		return nil, fmt.Errorf("resolve YANG modules: %w", err)
-	}
-	files := slices.Sorted(maps.Keys(moduleTexts))
-	externals := make([]yang.ExternalModule, 0, len(files))
-	for _, file := range files {
-		external, textErr := yang.ExternalModuleFromText(file, moduleTexts[file])
-		if textErr != nil {
-			return nil, textErr
-		}
-		if resolved.HoldsModuleText(external.Module, external.Text) {
-			continue
-		}
-		externals = append(externals, external)
-	}
-	if len(externals) == 0 {
-		return resolved, nil
-	}
-	return JoinExternalModules(externals)
 }
 
 // JoinExternalModules answers the compiled-in module set joined to the modules
@@ -189,7 +135,7 @@ func JoinExternalModules(externals []yang.ExternalModule) (*yang.Resolved, error
 	if err != nil {
 		return nil, fmt.Errorf("resolve YANG modules: %w", err)
 	}
-	return yang.Join(compiled, externals, newValidatorRegistry())
+	return prepareExternalModules(compiled, externals)
 }
 
 // PublishExternalModules makes the compiled-in module set joined to externals
@@ -211,7 +157,27 @@ func JoinExternalModules(externals []yang.ExternalModule) (*yang.Resolved, error
 // plugin server, the gNMI server): a publish that comes after one of those is
 // refused. Safe for concurrent use.
 func PublishExternalModules(externals []yang.ExternalModule) error {
-	return yang.PublishExternalModules(externals, newValidatorRegistry())
+	return yang.PublishExternalModules(externals, func(base *yang.Resolved) (*yang.Resolved, error) {
+		return prepareExternalModules(base, externals)
+	})
+}
+
+func prepareExternalModules(base *yang.Resolved, externals []yang.ExternalModule) (*yang.Resolved, error) {
+	if len(externals) == 0 {
+		return yang.Join(base, nil, newValidatorRegistry())
+	}
+	compiled, err := compiler.CompileExternal(base, externals)
+	if err != nil {
+		return nil, err
+	}
+	linked, err := yang.Join(base, compiled, newValidatorRegistry())
+	if err != nil {
+		return nil, err
+	}
+	if err := CheckYANGSchema(linked); err != nil {
+		return nil, err
+	}
+	return linked, nil
 }
 
 // newValidatorRegistry answers the registry of every custom validator the
@@ -243,8 +209,7 @@ func RefuseUnheldRegistrations(set *yang.Resolved) error {
 
 // YANGValidator answers the plugin-free YANG value validator, built once per
 // module set (yangValidatorCache) and shared by every later call, for the
-// reason YANGSchema is: its input is embedded or registered at init, and
-// nothing changes the validator after it is built.
+// reason YANGSchema is: the linked input is immutable.
 //
 // ValidateCustomSections rebuilt it on every call, and it runs on every config
 // load and every editor commit: each build resolves every YANG module, so a
@@ -259,21 +224,6 @@ func YANGValidator() (*yang.Validator, error) {
 // yangValidatorCache holds the plugin-free validator, once per module set, as
 // yangSchemaCache holds the schema.
 var yangValidatorCache resolvedCache[*yang.Validator]
-
-// YANGValidatorWithPlugins creates a YANG value validator over the compiled-in
-// modules joined to the module texts given (loadYANGModules), under the rule
-// YANGSchemaWithPlugins states for them. When loadYANGModules answers the
-// shared DefaultLoader set, it returns YANGValidator's cached build instead of
-// rebuilding.
-// Registers custom validators, attaches registry, and checks integrity.
-// Used for runtime attribute validation (origin enum, med/local-pref uint32 ranges).
-func YANGValidatorWithPlugins(pluginYANG map[string]string) (*yang.Validator, error) {
-	loader, err := loadYANGModules(pluginYANG)
-	if err != nil {
-		return nil, err
-	}
-	return validatorOf(loader)
-}
 
 // validatorOf answers the value validator built over resolved. The set
 // DefaultLoader answers shares YANGValidator's cached build; any other set is
@@ -319,25 +269,10 @@ func validatorFromResolved(loader *yang.Resolved) (*yang.Validator, error) {
 	return v, nil
 }
 
-// YANGSchemaWithPlugins answers the schema of the compiled-in modules joined to
-// the module texts given. pluginYANG maps a module file name to its YANG text,
-// and loadYANGModules states what happens to each: a text identical to a
-// module the compiled-in set holds is left out, a held name with another
-// content is refused, and every other text passes the join. When
-// loadYANGModules answers the shared DefaultLoader set, it returns
-// YANGSchema's cached build instead of rebuilding.
-func YANGSchemaWithPlugins(pluginYANG map[string]string) (*Schema, error) {
-	loader, err := loadYANGModules(pluginYANG)
-	if err != nil {
-		return nil, err
-	}
-	return SchemaOf(loader)
-}
-
 // SchemaOf answers the config schema built over resolved, so a caller that
 // holds its own module set (the editor's completer) judges values with the
 // nodes of that set. The set DefaultLoader answers shares YANGSchema's cached
-// build; any other set is built for this call, as YANGSchemaWithPlugins does.
+// build; any other set is built for this call.
 func SchemaOf(resolved *yang.Resolved) (*Schema, error) {
 	shipped, err := yang.DefaultLoader()
 	if err != nil {

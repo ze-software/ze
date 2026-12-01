@@ -20,7 +20,7 @@ func TestPeerCmdSchemaOwnsCarvedVerbs(t *testing.T) {
 		"container delete",
 		"container update",
 	} {
-		if !strings.Contains(ZePeerCmdYANG, want) {
+		if !strings.Contains(ZePeerCmd.SourceText(), want) {
 			t.Errorf("ze-peer-cmd.yang must declare %q so removing the BGP peer command owner removes that surface", want)
 		}
 	}

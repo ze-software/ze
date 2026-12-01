@@ -65,7 +65,7 @@ func lsExportBusReceives() []rpc.MessageReceiveDecl {
 func init() {
 	// UPDATE RPCs are statically registered by the BGP feature, not a plugin dependency.
 	reg := registry.Registration{Name: exporterName, Description: "Export native routing databases through BGP-LS",
-		RFCs: []string{"9552", "9085", "9086", "9514"}, Features: "yang", YANG: exportyang.ZeBGPLsExportConfYANG,
+		RFCs: []string{"9552", "9085", "9086", "9514"}, Features: "yang", YANG: exportyang.ZeBGPLsExportConf,
 		ConfigRoots: []string{exporterName}, Dependencies: []string{"bgp-nlri-ls"},
 		OptionalDependencies: []string{isisSource, ospfSource},
 		ConfigNeeds:          sourceNeeds,
@@ -75,7 +75,7 @@ func init() {
 		ConfigureEngineLogger: func(name string) { exportLogger = slogutil.Logger(name) }}
 	reg.CLIHandler = func(args []string) int {
 		cfg := cli.BaseConfig(&reg)
-		cfg.GetYANG = func() string { return exportyang.ZeBGPLsExportConfYANG }
+		cfg.GetYANG = func() string { return exportyang.ZeBGPLsExportConf.SourceText() }
 		cfg.ConfigLogger = func(level string) { exportLogger = slogutil.PluginLogger(reg.Name, level) }
 		return cli.RunPlugin(cfg, args)
 	}

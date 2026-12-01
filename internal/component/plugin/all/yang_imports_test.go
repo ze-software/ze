@@ -10,6 +10,7 @@ import (
 	goyang "github.com/openconfig/goyang/pkg/yang"
 
 	configyang "github.com/ze-software/ze/internal/component/config/yang"
+	"github.com/ze-software/ze/internal/component/config/yang/model"
 	lepath "github.com/ze-software/ze/internal/le/le/path"
 )
 
@@ -41,21 +42,26 @@ func TestYANGImportsFollowGoImports(t *testing.T) {
 	graph := goImportGraph{root: root, module: module, imports: map[string][]string{}}
 
 	edges := 0
-	for _, registered := range configyang.Modules() {
-		for _, imported := range yangDependencies(t, registered) {
-			registrar, found := configyang.ModuleRegistrar(imported)
-			if !found {
-				// The embedded bootstrap modules (ze-extensions, ze-types) are
-				// loaded by the registry itself and have no registrar.
-				continue
-			}
-			if registrar == registered.Registrar() {
-				continue
-			}
-			edges++
-			if !graph.reaches(t, registered.Registrar(), registrar) {
-				t.Errorf("%s (registered by %s) imports %s, but %s does not import %s in Go",
-					registered.Name, registered.Registrar(), imported, registered.Registrar(), registrar)
+	for _, registered := range configyang.RegisteredCompiledModules() {
+		owner, found := configyang.ModuleRegistrar(registered.Name)
+		if !found {
+			t.Fatalf("no registering package for %s", registered.Name)
+		}
+		for _, source := range registered.Sources {
+			for _, imported := range yangDependencies(t, source) {
+				registrar, found := configyang.ModuleRegistrar(imported)
+				if !found {
+					// An included submodule's source is emitted with its owner.
+					continue
+				}
+				if registrar == owner {
+					continue
+				}
+				edges++
+				if !graph.reaches(t, owner, registrar) {
+					t.Errorf("%s (registered by %s) imports %s, but %s does not import %s in Go",
+						source.File, owner, imported, owner, registrar)
+				}
 			}
 		}
 	}
@@ -70,12 +76,12 @@ func TestYANGImportsFollowGoImports(t *testing.T) {
 
 // yangDependencies answers the modules registered's module or submodule
 // statement imports or includes.
-func yangDependencies(t *testing.T, registered configyang.Module) []string {
+func yangDependencies(t *testing.T, source model.Source) []string {
 	t.Helper()
 
-	statements, err := goyang.Parse(registered.Content, registered.Name)
+	statements, err := goyang.Parse(source.Text, source.File)
 	if err != nil {
-		t.Fatalf("parse %s: %v", registered.Name, err)
+		t.Fatalf("parse %s: %v", source.File, err)
 	}
 	var dependencies []string
 	for _, top := range statements {

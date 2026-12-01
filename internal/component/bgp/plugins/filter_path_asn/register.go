@@ -39,7 +39,7 @@ func init() {
 		ConfigRoots:  []string{configRootBGP},
 		ConfigReads:  []string{policy.RootName},
 		Dependencies: []string{configRootBGP, policy.PluginName},
-		YANG:         fpayang.ZeFilterPathAsnYANG,
+		YANG:         fpayang.ZeFilterPathAsn,
 		RunEngine:    runFilterPathASN,
 		Commands:     commandDecls(),
 	}
@@ -47,7 +47,7 @@ func init() {
 	// connect-back, as every external plugin does.
 	reg.CLIHandler = func(args []string) int {
 		cfg := cli.BaseConfig(&reg)
-		cfg.GetYANG = func() string { return fpayang.ZeFilterPathAsnYANG }
+		cfg.GetYANG = func() string { return fpayang.ZeFilterPathAsn.SourceText() }
 		return cli.RunPlugin(cfg, args)
 	}
 	if err := registry.Register(reg); err != nil {

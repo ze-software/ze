@@ -31,6 +31,7 @@ import (
 
 func TestRootLaunchersBuildMissingBinary(t *testing.T) {
 	root := personalityRepoRoot(t)
+	const leTags = "ze_le,ze_alpha,ze_beta"
 	const zeTags = "ze_core,ze_distro,ze_alpha,ze_beta"
 
 	tests := []struct {
@@ -38,8 +39,12 @@ func TestRootLaunchersBuildMissingBinary(t *testing.T) {
 		launcher  string
 		wantTags  string
 		admitWith bool
+		legacy    bool
+		named     bool
 	}{
-		{name: "le cold start", launcher: "le", wantTags: "ze_le,ze_alpha,ze_beta"},
+		{name: "le cold start", launcher: "le", wantTags: leTags},
+		{name: "le builds an export before ensure existed", launcher: "le", wantTags: leTags, legacy: true},
+		{name: "le named build uses the live checkout", launcher: "le", wantTags: leTags, named: true},
 		{name: "ze cold start", launcher: "ze", wantTags: zeTags},
 		{name: "ze native admission", launcher: "ze", wantTags: zeTags, admitWith: true},
 	}
@@ -47,7 +52,17 @@ func TestRootLaunchersBuildMissingBinary(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			fixture := launcherFixture(t, root, tt.launcher)
+			if tt.launcher == "le" {
+				marker := filepath.Join(fixture, "internal", "component", "config", "yang", "generate.go")
+				writeExecutable(t, marker, "package yang\n")
+				if !tt.legacy {
+					cacheSource := filepath.Join(fixture, "internal", "le", "yang", "glue", "cache.go")
+					writeExecutable(t, cacheSource, "package yangglue\n")
+				}
+				commitFixture(t, fixture, "build-time YANG compiler marker")
+			}
 			goRecord := filepath.Join(fixture, "go.record")
+			yangRecord := filepath.Join(fixture, "yang.record")
 			bootstrapRecord := filepath.Join(fixture, "bootstrap.record")
 			execRecord := filepath.Join(fixture, "exec.record")
 			writeFakeGo(t, fixture)
@@ -64,21 +79,44 @@ func TestRootLaunchersBuildMissingBinary(t *testing.T) {
 			}
 
 			args := []string{"two words", "*", "", "semi;colon"}
-			cmd := exec.CommandContext(t.Context(), filepath.Join(fixture, tt.launcher), args...)
+			argv := args
+			if tt.named {
+				argv = append([]string{"--name", buildNameProbe}, args...)
+			}
+			cmd := exec.CommandContext(t.Context(), filepath.Join(fixture, tt.launcher), argv...)
 			cmd.Dir = working
 			cmd.Env = append(launcherEnv(),
 				"PATH="+filepath.Join(fixture, "fakebin")+string(os.PathListSeparator)+os.Getenv("PATH"),
 				"ZE_GO_RECORD="+goRecord,
+				"ZE_YANG_RECORD="+yangRecord,
 				"ZE_BOOTSTRAP_RECORD="+bootstrapRecord,
 				"ZE_EXEC_RECORD="+execRecord,
 				"ZE_EXEC_EXIT=37",
 				"ZE_LAUNCHER_ROOT="+fixture,
 				"ZE_NATIVE_LE_RECORD="+filepath.Join(fixture, "admission.record"),
 			)
+			if !tt.legacy {
+				cmd.Env = append(cmd.Env, "ZE_YANG_REQUIRED=1")
+			}
 			err := cmd.Run()
 			var exitErr *exec.ExitError
 			if !errors.As(err, &exitErr) || exitErr.ExitCode() != 37 {
 				t.Fatalf("launcher exit = %v, want built binary's 37", err)
+			}
+			if tt.legacy {
+				if _, err := os.Stat(yangRecord); !errors.Is(err, os.ErrNotExist) {
+					t.Fatalf("an export predating ensure reached that command: %v", err)
+				}
+			} else {
+				goBuild, err := os.ReadFile(goRecord)
+				if err != nil {
+					t.Fatalf("read Go build record: %v", err)
+				}
+				buildDirectory, _, _ := strings.Cut(string(goBuild), "\n")
+				assertLauncherRecord(t, yangRecord, []string{buildDirectory})
+				if tt.named && buildDirectory != "cwd="+fixture {
+					t.Fatalf("named build ran with %q, want cwd=%s", buildDirectory, fixture)
+				}
 			}
 
 			if tt.launcher == "ze" {
@@ -826,17 +864,24 @@ func writeFakeGo(t *testing.T, root string) {
 	writeFakeGoProducing(t, root, fakeBuiltBinary)
 }
 
-// writeFakeGoProducing installs a fake go that answers the two calls the
-// launchers make. `go run ./internal/le/go/stdpatch/goroot` is le's first step
-// (build_le): the real program prints the patched GOROOT, a tree holding bin/go,
-// so the fake prints a tree whose bin/go is a copy of itself. Every other call
-// is the build: it records its environment and arguments and writes produced at
-// its -o path. le's build therefore runs through the tree's go, as it does in
-// the checkout. A cold ze uses the same tree; an admitted ze delegates the build.
+// writeFakeGoProducing installs a fake go for the launcher's preflight and
+// build. It records YANG preparation and creates a GOROOT holding a copy of
+// itself for the stdpatch step. The build records its environment and arguments
+// and writes produced at its -o path.
 func writeFakeGoProducing(t *testing.T, root, produced string) {
 	t.Helper()
 	writeExecutable(t, filepath.Join(root, "fakebin", "go"), `#!/bin/sh
 if [ "${1-}" = run ]; then
+	if [ -n "${GOOS-}${GOARCH-}" ]; then
+		echo "fake go: go run under GOOS=${GOOS-} GOARCH=${GOARCH-}, but the generator is a host program" >&2
+		exit 3
+	fi
+	if [ "${2-}" = ./internal/le/yang/glue/gen ] && [ "${3-}" = ensure ]; then
+		if [ -n "${ZE_YANG_RECORD-}" ]; then
+			printf 'cwd=%s\n' "$PWD" > "$ZE_YANG_RECORD"
+		fi
+		exit 0
+	fi
 	if [ -n "${ZE_BOOTSTRAP_RECORD-}" ]; then
 		printf 'GOTOOLCHAIN=%s\n' "$GOTOOLCHAIN" > "$ZE_BOOTSTRAP_RECORD"
 	fi
@@ -844,15 +889,15 @@ if [ "${1-}" = run ]; then
 		echo "fake go: unexpected go run $*" >&2
 		exit 2
 	fi
-	if [ -n "${GOOS-}${GOARCH-}" ]; then
-		echo "fake go: go run under GOOS=${GOOS-} GOARCH=${GOARCH-}, but the generator is a host program" >&2
-		exit 3
-	fi
 	tree=$PWD/fakegoroot
 	mkdir -p "$tree/bin"
 	cp "$0" "$tree/bin/go"
 	printf '%s\n' "$tree"
 	exit 0
+fi
+if [ "${ZE_YANG_REQUIRED-}" = 1 ] && [ ! -s "$ZE_YANG_RECORD" ]; then
+	echo 'fake go: Go build began before YANG preparation' >&2
+	exit 4
 fi
 if [ -n "${GOOS-}${GOARCH-}" ]; then
 	echo "fake go: go build under GOOS=${GOOS-} GOARCH=${GOARCH-}, but le is a host program" >&2

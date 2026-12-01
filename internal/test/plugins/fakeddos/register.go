@@ -45,7 +45,7 @@ func init() {
 		Name:         Name,
 		Description:  "Test-only synthetic DDoS attack injector for the ddos-local withdraw test (harmless unless `ddos { fake { enabled true; } }` is configured)",
 		Features:     "yang",
-		YANG:         fakeddosyang.ZeFakeddosConfYANG,
+		YANG:         fakeddosyang.ZeFakeddosConf,
 		ConfigRoots:  []string{configRoot},
 		Dependencies: []string{"firewall"},
 		RunEngine:    runEngine,

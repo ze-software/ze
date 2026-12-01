@@ -10,7 +10,7 @@ import (
 // The existing schema parser observes the public field before any new Go
 // producer exists; absence is a behavioral schema failure, not a compile red.
 func TestUpdateRouteDeclaresAcceptedOriginIdentity(t *testing.T) {
-	statements, err := goyang.Parse(ZePluginEngineYANG, "ze-plugin-engine.yang")
+	statements, err := goyang.Parse(ZePluginEngine.SourceText(), "ze-plugin-engine.yang")
 	require.NoError(t, err)
 	module := identitySchemaChild(t, statements, "module", "ze-plugin-engine")
 	operation := identitySchemaChild(t, module.SubStatements(), "rpc", "update-route")

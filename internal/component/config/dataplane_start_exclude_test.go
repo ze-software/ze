@@ -11,10 +11,10 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	configyang "github.com/ze-software/ze/internal/component/config/yang"
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/core/configvalue"
+	"github.com/ze-software/ze/internal/test/yangtest"
 )
 
 const startExcludeTestSchemaYANG = `module ze-test-dataplane-start-exclude-conf {
@@ -117,7 +117,7 @@ const startExcludeTestSchemaYANG = `module ze-test-dataplane-start-exclude-conf 
 func setupStartExcludeTest(t *testing.T) {
 	t.Helper()
 	t.Cleanup(ResetDeclaredSchemasForTest())
-	t.Cleanup(configyang.RegisterModuleForTest("ze-test-dataplane-start-exclude-conf.yang", startExcludeTestSchemaYANG))
+	t.Cleanup(yangtest.UseModule(t, "ze-test-dataplane-start-exclude-conf.yang", startExcludeTestSchemaYANG))
 	isolateRegistry(t)
 	savedCLI := CommandLinePlugins()
 	t.Cleanup(func() { RecordCommandLinePlugins(savedCLI) })

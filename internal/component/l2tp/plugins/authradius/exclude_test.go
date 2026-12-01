@@ -6,8 +6,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ze-software/ze/internal/component/config"
-	"github.com/ze-software/ze/internal/component/l2tp/plugins/authradius/yang"
 	"github.com/ze-software/ze/internal/component/l2tp/ppp"
 	"github.com/ze-software/ze/internal/component/l2tp/subscriber"
 	"github.com/ze-software/ze/internal/component/radius"
@@ -45,9 +43,7 @@ func exclusionText(excludeBody string) string {
 // exclusionConfig loads one exclude body and fails the test when the load does.
 func exclusionConfig(t *testing.T, excludeBody string) *radiusConfig {
 	t.Helper()
-	tree, err := config.ParseTreeWithYANG(exclusionText(excludeBody), map[string]string{
-		"l2tp-auth-radius": yang.ZeL2TPAuthRadiusConfYANG,
-	})
+	tree, err := parseAuthRadiusTree(t, exclusionText(excludeBody))
 	if err != nil {
 		t.Fatalf("parse tree: %v", err)
 	}
@@ -59,10 +55,9 @@ func exclusionConfig(t *testing.T, excludeBody string) *radiusConfig {
 }
 
 // exclusionLoadError loads one exclude body and returns whatever refused it.
-func exclusionLoadError(excludeBody string) error {
-	tree, err := config.ParseTreeWithYANG(exclusionText(excludeBody), map[string]string{
-		"l2tp-auth-radius": yang.ZeL2TPAuthRadiusConfYANG,
-	})
+func exclusionLoadError(t *testing.T, excludeBody string) error {
+	t.Helper()
+	tree, err := parseAuthRadiusTree(t, exclusionText(excludeBody))
 	if err != nil {
 		return err
 	}
@@ -333,7 +328,7 @@ func TestExcludePreservesTheRemainingOrder(t *testing.T) {
 // reads it.
 func TestRequiredAttributesAreNotInTheEnum(t *testing.T) {
 	for _, name := range []string{"acct-status-type", "acct-session-id", "nas-identifier", "nas-ip-address"} {
-		err := exclusionLoadError("                    " + name + ";")
+		err := exclusionLoadError(t, "                    "+name+";")
 		if err == nil {
 			t.Errorf("%s was accepted as an excludable attribute", name)
 			continue
@@ -393,7 +388,7 @@ func TestExcludeRefusesUnknownWords(t *testing.T) {
 
 	for _, test := range cases {
 		t.Run(test.name, func(t *testing.T) {
-			err := exclusionLoadError(test.body)
+			err := exclusionLoadError(t, test.body)
 			if err == nil {
 				t.Fatal("the configuration loaded")
 			}

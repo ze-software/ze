@@ -18,7 +18,7 @@ import (
 // YANG text; the native schema loader check lives beside the loader in
 // internal/component/config/yang so internal/core does not import a component.
 func TestEmitEventAppliedSchemaContract(t *testing.T) {
-	statements, err := goyang.Parse(ZePluginEngineYANG, "ze-plugin-engine.yang")
+	statements, err := goyang.Parse(ZePluginEngine.SourceText(), "ze-plugin-engine.yang")
 	require.NoError(t, err)
 	module := identitySchemaChild(t, statements, "module", "ze-plugin-engine")
 	operation := identitySchemaChild(t, module.SubStatements(), "rpc", "emit-event")

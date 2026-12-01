@@ -6,8 +6,9 @@ import (
 	"testing"
 
 	"github.com/ze-software/ze/internal/component/api"
-	"github.com/ze-software/ze/internal/component/config/yang"
+	"github.com/ze-software/ze/internal/component/config/yang/compiler"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	"github.com/ze-software/ze/internal/test/yangtest"
 )
 
 // probeHeplModule names `ze:hepl`, an extension ze-extensions does not
@@ -42,12 +43,12 @@ func TestCommandMetaSourceSurfacesLoaderError(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(yang.RegisterModuleForTest("ze-probe.yang", probeHeplModule))
+	t.Cleanup(yangtest.UseModule(t, "ze-probe.yang", probeHeplModule))
 
 	source := commandMetaSource(server)
 	for attempt := range 2 {
 		metas, err := source()
-		if !errors.Is(err, yang.ErrUndeclaredExtension) {
+		if !errors.Is(err, compiler.ErrUndeclaredExtension) {
 			t.Fatalf("attempt %d: source answered (%d commands, %v), want ErrUndeclaredExtension", attempt, len(metas), err)
 		}
 		if !strings.Contains(err.Error(), "ze:hepl") {
@@ -56,13 +57,13 @@ func TestCommandMetaSourceSurfacesLoaderError(t *testing.T) {
 	}
 
 	engine := buildAPIEngine(server)
-	if _, err := engine.ListCommands(&api.ListCommandsRequest{}); !errors.Is(err, yang.ErrUndeclaredExtension) {
+	if _, err := engine.ListCommands(&api.ListCommandsRequest{}); !errors.Is(err, compiler.ErrUndeclaredExtension) {
 		t.Errorf("ListCommands error = %v, want ErrUndeclaredExtension", err)
 	}
-	if _, err := engine.DescribeCommand(&api.DescribeCommandRequest{Path: "help"}); !errors.Is(err, yang.ErrUndeclaredExtension) {
+	if _, err := engine.DescribeCommand(&api.DescribeCommandRequest{Path: "help"}); !errors.Is(err, compiler.ErrUndeclaredExtension) {
 		t.Errorf("DescribeCommand error = %v, want ErrUndeclaredExtension", err)
 	}
-	if _, err := engine.Execute(t.Context(), &api.ExecuteRequest{Command: "help"}); !errors.Is(err, yang.ErrUndeclaredExtension) {
+	if _, err := engine.Execute(t.Context(), &api.ExecuteRequest{Command: "help"}); !errors.Is(err, compiler.ErrUndeclaredExtension) {
 		t.Errorf("Execute error = %v, want ErrUndeclaredExtension", err)
 	}
 }

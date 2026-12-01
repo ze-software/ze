@@ -29,6 +29,8 @@ import (
 	"github.com/ze-software/ze/internal/component/cli"
 	"github.com/ze-software/ze/internal/component/command"
 	yangloader "github.com/ze-software/ze/internal/component/config/yang"
+	"github.com/ze-software/ze/internal/component/config/yang/compiler"
+	"github.com/ze-software/ze/internal/component/config/yang/coreyang"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
@@ -131,8 +133,8 @@ func newSurface(tree string) (Surface, error) {
 }
 
 func commandLoader(tree string) (*yangloader.Resolved, error) {
-	loader := yangloader.NewLoader()
-	if err := loader.LoadEmbedded(); err != nil {
+	loader := compiler.NewLoader()
+	if err := loader.AddModuleSources(coreyang.ZeTypes, coreyang.ZeExtensions); err != nil {
 		return nil, fmt.Errorf("load embedded YANG: %w", err)
 	}
 	root := filepath.Join(tree, "internal")

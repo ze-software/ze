@@ -215,7 +215,7 @@ func registerLDP() {
 		Name:         pluginName,
 		Description:  "Label Distribution Protocol (RFC 5036): MPLS label distribution",
 		Features:     "yang",
-		YANG:         ldpyang.ZeLDPConfYANG,
+		YANG:         ldpyang.ZeLDPConf,
 		ConfigRoots:  []string{configRoot},
 		Dependencies: []string{"sysctl"},
 		// LDP's label entries reach forwarding only through the writer of the

@@ -15,7 +15,7 @@ func TestEnvCmdSchemaOwnsShowEnv(t *testing.T) {
 		`ze:command "ze-env:show-registered"`,
 		"container env",
 	} {
-		if !strings.Contains(ZeEnvCmdYANG, want) {
+		if !strings.Contains(ZeEnvCmd.SourceText(), want) {
 			t.Errorf("ze-env-cmd.yang must declare %q so removing env removes the surface", want)
 		}
 	}

@@ -15,6 +15,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/config"
 	configyang "github.com/ze-software/ze/internal/component/config/yang"
+	"github.com/ze-software/ze/internal/component/config/yang/compiler"
 	"github.com/ze-software/ze/internal/component/config/yang/model"
 	"github.com/ze-software/ze/internal/le/derived"
 	lepath "github.com/ze-software/ze/internal/le/le/path"
@@ -57,6 +58,10 @@ func writeCompiled(root string) (WriteReport, error) {
 	if err != nil {
 		return WriteReport{}, err
 	}
+	return publishCompiled(root, files, dirs, nil)
+}
+
+func publishCompiled(root string, files []glue, dirs int, obsolete []string) (WriteReport, error) {
 	report := WriteReport{Dirs: dirs}
 	var changed []derived.File
 	for _, file := range files {
@@ -64,6 +69,13 @@ func writeCompiled(root string) (WriteReport, error) {
 		if err == nil {
 			if bytes.Equal(current, file.want) {
 				continue
+			}
+			if filepath.Base(file.path) == registerFileName {
+				if !bytes.HasPrefix(current, []byte(generatedHeader)) {
+					if err := verifyGeneratedRegistration(root, file.path); err != nil {
+						return WriteReport{}, err
+					}
+				}
 			}
 		} else if !errors.Is(err, fs.ErrNotExist) {
 			return WriteReport{}, err
@@ -73,6 +85,11 @@ func writeCompiled(root string) (WriteReport, error) {
 		}
 		changed = append(changed, derived.File{Path: file.path, Content: file.want})
 		report.Written = append(report.Written, relativeTo(root, file.path))
+	}
+	for _, path := range obsolete {
+		if err := os.Remove(filepath.Join(root, filepath.FromSlash(path))); err != nil {
+			return WriteReport{}, fmt.Errorf("remove obsolete compiled YANG %s: %w", path, err)
+		}
 	}
 	if err := derived.WriteAtomicAll(changed); err != nil {
 		return WriteReport{}, err
@@ -86,11 +103,35 @@ func CheckCompiled(root string) (CheckReport, error) {
 	if err != nil {
 		return CheckReport{}, err
 	}
-	return checkGlue(root, files, dirs), nil
+	inventory, err := discoverSourceInventory(root)
+	if err != nil {
+		return CheckReport{}, err
+	}
+	actual, err := compiledArtifacts(root, inventory)
+	if err != nil {
+		return CheckReport{}, err
+	}
+	report := checkGlue(root, files, dirs)
+	obsolete := extraCompiledArtifacts(compiledOutputPaths(root, files), actual)
+	report.Stale = append(report.Stale, obsolete...)
+	slices.Sort(report.Stale)
+	report.Stale = slices.Compact(report.Stale)
+	return report, nil
 }
 
 func deriveCompiled(root string) ([]glue, int, error) {
-	snapshot, err := readSourceSnapshot(root)
+	snapshot, sourceErr := readSourceSnapshot(root)
+	if snapshot == nil {
+		return nil, 0, sourceErr
+	}
+	inputs, closureErr := compileInputs(snapshot)
+	if err := errors.Join(sourceErr, closureErr); err != nil {
+		return nil, 0, err
+	}
+	if len(snapshot.files()) == 0 {
+		return nil, 0, nil
+	}
+	compilerInputs, err := compilerInputDigests(root)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -98,11 +139,20 @@ func deriveCompiled(root string) ([]glue, int, error) {
 	if err != nil {
 		return nil, 0, err
 	}
-	targets := compiledTargets(root, snapshot)
-	inputs, err := compileInputs(snapshot)
+	files, dirs, err := renderCompiledGo(root, modulePath, snapshot, inputs)
 	if err != nil {
 		return nil, 0, err
 	}
+	manifest, err := renderCompiledManifest(snapshot, inputs, compilerInputs, compiledArtifactHashes(root, files))
+	if err != nil {
+		return nil, 0, err
+	}
+	files = append(files, glue{path: filepath.Join(root, compiledManifestPath), want: manifest})
+	return files, dirs, nil
+}
+
+func renderCompiledGo(root, modulePath string, snapshot *sourceSnapshot, inputs map[string][]*sourceFile) ([]glue, int, error) {
+	targets := compiledTargets(root, snapshot)
 	modules, err := compileDaemonModules(snapshot)
 	if err != nil {
 		return nil, 0, err
@@ -135,11 +185,6 @@ func deriveCompiled(root string) ([]glue, int, error) {
 		files = append(files, migration...)
 		dirs++
 	}
-	manifest, err := renderCompiledManifest(snapshot, inputs)
-	if err != nil {
-		return nil, 0, err
-	}
-	files = append(files, glue{path: filepath.Join(root, compiledManifestPath), want: manifest})
 	return files, dirs, nil
 }
 
@@ -150,12 +195,12 @@ func compiledTargets(root string, snapshot *sourceSnapshot) map[string]compiledT
 			targets[source.path] = compiledTarget{directory: pkg.path, packageName: schemaPackageName}
 		}
 	}
-	core := filepath.Join(root, "internal", registryPackage, corePackageName)
+	core := coreSchemaPackagePath(root)
 	for _, source := range snapshot.bootstrap {
 		targets[source.path] = compiledTarget{directory: core, packageName: corePackageName}
 	}
 	if snapshot.migration != nil {
-		directory := filepath.Join(root, filepath.Dir(snapshot.migration.path), schemaPackageName)
+		directory := migrationPackagePath(root)
 		targets[snapshot.migration.path] = compiledTarget{directory: directory, packageName: schemaPackageName}
 	}
 	return targets
@@ -165,6 +210,7 @@ func compiledTargets(root string, snapshot *sourceSnapshot) map[string]compiledT
 // The inventory supplies the same paths and bytes to the resolver below.
 func compileInputs(snapshot *sourceSnapshot) (map[string][]*sourceFile, error) {
 	inputs := make(map[string][]*sourceFile)
+	var failures []error
 	for _, source := range snapshot.files() {
 		for _, declaration := range source.declarations {
 			if declaration.ref.kind != sourceKindModule {
@@ -172,13 +218,18 @@ func compileInputs(snapshot *sourceSnapshot) (map[string][]*sourceFile, error) {
 			}
 			closure, err := snapshot.closure(source)
 			if err != nil {
-				return nil, fmt.Errorf("%s: %w", declaration.location, err)
+				failures = append(failures, fmt.Errorf("%s: %w", declaration.location, err))
+				continue
 			}
 			if _, exists := inputs[declaration.ref.name]; exists {
-				return nil, fmt.Errorf("%s: YANG module %q has more than one source declaration", declaration.location, declaration.ref.name)
+				failures = append(failures, fmt.Errorf("%s: YANG module %q has more than one source declaration", declaration.location, declaration.ref.name))
+				continue
 			}
 			inputs[declaration.ref.name] = closure
 		}
+	}
+	if err := errors.Join(failures...); err != nil {
+		return nil, err
 	}
 	return inputs, nil
 }
@@ -197,13 +248,21 @@ func compileDaemonModules(snapshot *sourceSnapshot) ([]*model.Module, error) {
 }
 
 func compileFiles(sources []*sourceFile) ([]*model.Module, *configyang.Resolved, error) {
-	loader := configyang.NewLoader()
+	loader := compiler.NewLoader()
+	var failures []error
 	for _, source := range sources {
 		if err := loader.AddModuleFromText(source.path, source.text); err != nil {
-			return nil, nil, err
+			failures = append(failures, err)
 		}
 	}
-	return loader.Compile()
+	modules, linked, err := loader.Compile()
+	if err != nil {
+		failures = append(failures, err)
+	}
+	if err := errors.Join(failures...); err != nil {
+		return nil, nil, err
+	}
+	return modules, linked, nil
 }
 
 func collectCompiledOutputs(root, modulePath string, modules []*model.Module, targets map[string]compiledTarget, inputs map[string][]*sourceFile) ([]*compiledOutput, error) {

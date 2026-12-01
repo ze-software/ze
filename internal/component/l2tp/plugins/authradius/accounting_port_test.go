@@ -10,9 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/l2tp"
-	"github.com/ze-software/ze/internal/component/l2tp/plugins/authradius/yang"
 	"github.com/ze-software/ze/internal/component/l2tp/ppp"
 	"github.com/ze-software/ze/internal/component/l2tp/subscriber"
 	subevents "github.com/ze-software/ze/internal/component/l2tp/subscriber/events"
@@ -27,9 +25,7 @@ func parseRADIUSConfigText(t *testing.T, server string) *radiusConfig {
 		"            timeout 1\n            retries 1\n" +
 		"            server primary {\n" + server + "            }\n" +
 		"        }\n    }\n}\n"
-	tree, err := config.ParseTreeWithYANG(text, map[string]string{
-		"l2tp-auth-radius": yang.ZeL2TPAuthRadiusConfYANG,
-	})
+	tree, err := parseAuthRadiusTree(t, text)
 	if err != nil {
 		t.Fatalf("parse tree: %v", err)
 	}

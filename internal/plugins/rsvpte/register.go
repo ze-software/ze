@@ -472,7 +472,7 @@ func registerRSVPTE() {
 		Name:         Namespace,
 		Description:  "RSVP-TE: Resource Reservation Protocol - Traffic Engineering (RFC 3209)",
 		Features:     "yang",
-		YANG:         rsvpteyang.ZeRSVPTEConfYANG,
+		YANG:         rsvpteyang.ZeRSVPTEConf,
 		ConfigRoots:  []string{Namespace},
 		Dependencies: []string{"interface", "sysctl"},
 		// RSVP-TE's label entries reach forwarding only through the writer of

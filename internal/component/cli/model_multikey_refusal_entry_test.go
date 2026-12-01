@@ -14,6 +14,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/config"
 	configyang "github.com/ze-software/ze/internal/component/config/yang"
+	"github.com/ze-software/ze/internal/component/config/yang/compiler"
 	"github.com/ze-software/ze/internal/core/configtext"
 )
 
@@ -189,9 +190,8 @@ func TestModelThirdKeyRefusalReplaysPrintedFix(t *testing.T) {
 
 func multikeyRefusalEntryModel(t *testing.T, user string) *Model {
 	t.Helper()
-	loader := configyang.NewLoader()
-	require.NoError(t, loader.LoadEmbedded())
-	require.NoError(t, loader.LoadRegistered())
+	loader := compiler.NewLoader()
+	require.NoError(t, loader.AddModuleSources(configyang.RegisteredCompiledModules()...))
 	require.NoError(t, loader.AddModuleFromText("ze-model-multikey-refusal-entry-conf.yang", modelMultikeyRefusalEntryModule))
 	resolved, err := loader.Resolve()
 	require.NoError(t, err)

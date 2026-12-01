@@ -5,7 +5,8 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/ze-software/ze/internal/component/config/yang"
+	"github.com/ze-software/ze/internal/component/config/yang/compiler"
+	"github.com/ze-software/ze/internal/component/config/yang/coreyang"
 	"github.com/ze-software/ze/internal/component/config/yang/model"
 )
 
@@ -228,8 +229,8 @@ func TestSchemaDefault(t *testing.T) {
 // module that attaches a policy leaf to the owner's list.
 func backendBridgeWithAugment(t *testing.T, policyExtension string) *ListNode {
 	t.Helper()
-	loader := yang.NewLoader()
-	require.NoError(t, loader.LoadEmbedded())
+	loader := compiler.NewLoader()
+	require.NoError(t, loader.AddModuleSources(coreyang.ZeTypes, coreyang.ZeExtensions))
 	const owner = `module ze-backend-owner-conf {
     namespace "urn:ze:test:backend-owner";
     prefix owner;

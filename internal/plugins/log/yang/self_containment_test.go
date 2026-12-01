@@ -15,7 +15,7 @@ func TestLogCmdSchemaOwnsLogCommands(t *testing.T) {
 		"container recent",
 		"container level",
 	} {
-		if !strings.Contains(ZeLogCmdYANG, want) {
+		if !strings.Contains(ZeLogCmd.SourceText(), want) {
 			t.Errorf("ze-log-cmd.yang must declare %q so removing slogutil removes the log command surface", want)
 		}
 	}

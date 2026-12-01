@@ -6,6 +6,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/config/yang"
+	"github.com/ze-software/ze/internal/component/config/yang/compiler"
 	"github.com/ze-software/ze/internal/component/config/yang/model"
 )
 
@@ -51,11 +52,8 @@ const backendProbeModule = `module ze-test-backend-conf {
 func probeCompleter(t *testing.T) *Completer {
 	t.Helper()
 
-	loader := yang.NewLoader()
-	if err := loader.LoadEmbedded(); err != nil {
-		t.Fatalf("load embedded modules: %v", err)
-	}
-	if err := loader.LoadRegistered(); err != nil {
+	loader := compiler.NewLoader()
+	if err := loader.AddModuleSources(yang.RegisteredCompiledModules()...); err != nil {
 		t.Fatalf("load registered modules: %v", err)
 	}
 	if err := loader.AddModuleFromText("ze-test-backend-conf", backendProbeModule); err != nil {

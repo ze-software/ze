@@ -88,7 +88,7 @@ ze daemon (registry-driven YANG runtime)
 <!-- source: internal/component/bgp/wireu/wire_update.go -- WireUpdate lazy-parsed byte buffer -->
 <!-- source: internal/component/bgp/attrpool/pool.go -- per-attribute-type dedup pools -->
 <!-- source: internal/core/bgp/context/registry.go -- ContextID for zero-copy decisions -->
-<!-- source: internal/component/config/yang/loader.go -- YANG-based config schema loading -->
+<!-- source: internal/component/config/yang/default.go -- DefaultLoader links the built-in schema -->
 
 ## Key Wire Abstractions
 

@@ -7,6 +7,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/ze-software/ze/internal/component/config/yang/model"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 )
 
@@ -32,7 +33,7 @@ func TestPluginInfoCopiesEveryDescriptiveField(t *testing.T) {
 		OptionalDependencies: []string{"bgp-adj-rib-in"},
 		StartAfter:           []string{"bgp-gr"},
 		Features:             "nlri yang",
-		YANG:                 "module probe {}",
+		YANG:                 &model.Module{Name: "probe"},
 		InProcessNLRIDecoder: func(string, string, bool, bool) (any, error) {
 			return map[string]any{}, nil
 		},

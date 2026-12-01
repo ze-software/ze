@@ -12,7 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/ze-software/ze/internal/component/config"
-	configyang "github.com/ze-software/ze/internal/component/config/yang"
+	"github.com/ze-software/ze/internal/test/yangtest"
 )
 
 // TestGraphicalMultiWordLeafHasWholeSettingActivation keeps word editing
@@ -45,7 +45,7 @@ func TestGraphicalMultiWordLeafRefusesMemberActivation(t *testing.T) {
   import ze-extensions { prefix ze; }
   leaf graphical-words { type string; ze:syntax "multi-leaf"; }
 }`
-	t.Cleanup(configyang.RegisterModuleForTest("ze-web-multi-word-conf.yang", module))
+	t.Cleanup(yangtest.UseModule(t, "ze-web-multi-word-conf.yang", module))
 	mgr, schema := newPromotingEditorManager(t)
 	require.NoError(t, mgr.SetValue("testuser", nil, "graphical-words", "first second"))
 	before := mgr.ContentAtPath("testuser", nil)

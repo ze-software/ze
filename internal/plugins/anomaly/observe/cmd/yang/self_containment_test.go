@@ -18,7 +18,7 @@ func TestAnomalyObserveCmdSchemaOwnsShowObserve(t *testing.T) {
 		"container anomaly",
 		"container observe",
 	} {
-		if !strings.Contains(ZeAnomalyObserveCmdYANG, want) {
+		if !strings.Contains(ZeAnomalyObserveCmd.SourceText(), want) {
 			t.Errorf("ze-anomaly-observe-cmd.yang must declare %q so removing the anomaly-observe plugin removes the show anomaly observe command surface", want)
 		}
 	}

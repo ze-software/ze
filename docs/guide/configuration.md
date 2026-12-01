@@ -3011,7 +3011,7 @@ unsupported entries. The same gate runs at daemon reload (`SIGHUP`) and on
 first-apply at startup, so the daemon cannot boot into an unworkable state.
 
 <!-- source: internal/component/config/backend_gate.go -- validateBackendFeatures, walkBackendNode -->
-<!-- source: internal/component/config/yang/modules/ze-extensions.yang -- extension backend -->
+<!-- source: internal/component/config/yang/coreyang/ze-extensions.yang -- extension backend -->
 <!-- source: internal/component/iface/yang/ze-iface-conf.yang -- ze:backend annotations on bridge/tunnel/wireguard/veth/mirror -->
 
 ### PPPoE Client
@@ -4236,8 +4236,8 @@ service. The same pattern applies to `environment.ssh`, `environment.mcp`,
 `environment.looking-glass`, `telemetry.prometheus`, `environment.api-server.rest`,
 `environment.api-server.grpc`, and `plugin.hub`.
 
-<!-- source: internal/component/config/yang/modules/ze-types.yang — grouping listener -->
-<!-- source: internal/component/config/yang/modules/ze-extensions.yang — extension listener -->
+<!-- source: internal/component/config/yang/coreyang/ze-types.yang — grouping listener -->
+<!-- source: internal/component/config/yang/coreyang/ze-extensions.yang — extension listener -->
 <!-- source: internal/component/config/loader_extract.go — ExtractWebConfig, ExtractLGConfig, ExtractMCPConfig, ExtractAPIConfig -->
 
 Binder lifetime rules are uniform across every service:

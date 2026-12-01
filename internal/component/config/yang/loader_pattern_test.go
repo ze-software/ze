@@ -62,7 +62,7 @@ func TestEveryShippedYANGPatternCompiles(t *testing.T) {
 				continue
 			}
 			patterns++
-			if _, err := compilePattern(statement.Argument); err != nil {
+			if _, err := CompilePattern(statement.Argument); err != nil {
 				t.Errorf("%s: %v", statement.Location(), err)
 			}
 		}
@@ -82,7 +82,7 @@ func TestEveryShippedYANGPatternCompiles(t *testing.T) {
 // VALIDATES: Resolve refuses an uncompilable pattern.
 // PREVENTS: a pattern dropped in silence, leaving its value unconstrained.
 func TestResolveRefusesUncompilablePattern(t *testing.T) {
-	err := loadExtensionProbe(t, Module{Name: "ze-probe-pattern.yang", Content: `module ze-probe-pattern {
+	err := loadExtensionProbe(t, fixtureTextModule{Name: "ze-probe-pattern.yang", Content: `module ze-probe-pattern {
     namespace "urn:ze:probe:pattern";
     prefix probe;
     leaf name {
@@ -95,7 +95,7 @@ func TestResolveRefusesUncompilablePattern(t *testing.T) {
 	if err == nil {
 		t.Fatal("Resolve accepted a module whose pattern does not compile")
 	}
-	if !errors.Is(err, ErrUncompilablePattern) {
+	if !errors.Is(err, fixtureCompilerErrors.UncompilablePattern) {
 		t.Fatalf("error %q does not wrap ErrUncompilablePattern", err)
 	}
 	assertNames(t, err, "ze-probe-pattern", "leaf name", "[a-z")

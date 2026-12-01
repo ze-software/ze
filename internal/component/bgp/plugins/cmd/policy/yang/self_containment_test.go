@@ -20,7 +20,7 @@ func TestPolicyCmdSchemaOwnsPolicyChainTest(t *testing.T) {
 		"container chain",
 		"container test",
 	} {
-		if !strings.Contains(ZePolicyCmdYANG, want) {
+		if !strings.Contains(ZePolicyCmd.SourceText(), want) {
 			t.Errorf("ze-policy-cmd.yang must declare %q so removing the BGP policy command owner removes that surface", want)
 		}
 	}

@@ -17,6 +17,8 @@ import (
 
 	"github.com/ze-software/ze/internal/component/command"
 	configyang "github.com/ze-software/ze/internal/component/config/yang"
+	"github.com/ze-software/ze/internal/component/config/yang/compiler"
+	"github.com/ze-software/ze/internal/component/config/yang/coreyang"
 )
 
 func TestOSPFCmdSchemaOwnsShowOSPF(t *testing.T) {
@@ -39,7 +41,7 @@ func TestOSPFCmdSchemaOwnsShowOSPF(t *testing.T) {
 		`ze:command "ze-ospf:show-spf";`,
 	}
 	for _, tok := range want {
-		if !strings.Contains(ZeOSPFCmdYANG, tok) {
+		if !strings.Contains(ZeOSPFCmd.SourceText(), tok) {
 			t.Errorf("OSPF cmd schema is missing show command %q (owner half of plugin-self-containment; see ai/rules/plugins.md)", tok)
 		}
 	}
@@ -61,7 +63,7 @@ func TestNewCommandsDiscoverable(t *testing.T) {
 		`ze:command "ze-ospf:debug-inject-disable";`,
 	}
 	for _, tok := range want {
-		if !strings.Contains(ZeOSPFCmdYANG, tok) {
+		if !strings.Contains(ZeOSPFCmd.SourceText(), tok) {
 			t.Errorf("OSPF cmd schema is missing new IPv4 command %q (spec-ospf-ext-14 discoverability)", tok)
 		}
 	}
@@ -87,7 +89,7 @@ func TestV3NewCommandsDiscoverable(t *testing.T) {
 		`ze:command "ze-ospf:debug-ospfv3-inject";`,
 	}
 	for _, tok := range want {
-		if !strings.Contains(ZeOSPFCmdYANG, tok) {
+		if !strings.Contains(ZeOSPFCmd.SourceText(), tok) {
 			t.Errorf("OSPF cmd schema is missing new IPv6 command %q (spec-ospf-ext-14 discoverability)", tok)
 		}
 	}
@@ -102,9 +104,9 @@ var ospfv3AddressFamilyNames = []string{"ipv4-multicast", "ipv4-unicast", "ipv6-
 // open rather than whatever else the binary registered.
 func ospfCmdTree(t *testing.T) *command.Node {
 	t.Helper()
-	loader := configyang.NewLoader()
-	require.NoError(t, loader.LoadEmbedded(), "load the embedded modules")
-	require.NoError(t, loader.AddModuleFromText("ze-ospf-cmd", ZeOSPFCmdYANG), "load the OSPF command module")
+	loader := compiler.NewLoader()
+	require.NoError(t, loader.AddModuleSources(coreyang.ZeTypes, coreyang.ZeExtensions), "load the embedded modules")
+	require.NoError(t, loader.AddModuleFromText("ze-ospf-cmd", ZeOSPFCmd.SourceText()), "load the OSPF command module")
 	schema, err := loader.Resolve()
 	require.NoError(t, err, "resolve the OSPF command module")
 	return configyang.BuildCommandTree(schema)
@@ -215,7 +217,7 @@ func TestOSPFCmdSchemaOwnsClearOSPF(t *testing.T) {
 		`ze:command "ze-ospf:clear-counters";`,
 	}
 	for _, tok := range want {
-		if !strings.Contains(ZeOSPFCmdYANG, tok) {
+		if !strings.Contains(ZeOSPFCmd.SourceText(), tok) {
 			t.Errorf("OSPF cmd schema is missing clear command %q (owner half of plugin-self-containment; see ai/rules/plugins.md)", tok)
 		}
 	}

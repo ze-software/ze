@@ -122,8 +122,13 @@ func (r *registrations) callableSource(call *ast.CallExpr, scope initializationS
 }
 
 func registrationAPI(directory, name string) bool {
-	return directory == registrationPackage && name == registrationFunction ||
-		directory == moduleRegistrationPackage && name == moduleRegistrationFunction
+	switch directory {
+	case registrationPackage:
+		return name == registrationFunction
+	case moduleRegistrationPackage:
+		return name == moduleRegistrationFunction || name == compiledModuleRegistrationFunction
+	}
+	return false
 }
 
 // predeclaredIdentifier requires retained universe ownership or an explicitly

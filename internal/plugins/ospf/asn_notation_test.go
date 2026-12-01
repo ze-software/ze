@@ -6,7 +6,6 @@ import (
 	"testing"
 
 	"github.com/ze-software/ze/internal/component/config"
-	ospfyang "github.com/ze-software/ze/internal/plugins/ospf/yang"
 )
 
 // interASConfigText returns an OSPF config whose inter-AS remote-as is spelled
@@ -40,9 +39,7 @@ func interASConfigText(remoteAS string) string {
 // out of the tree. That map goes through the plugin's own config reader.
 func parseInterASFromText(t *testing.T, remoteAS string) ospfConfig {
 	t.Helper()
-	tree, err := config.ParseTreeWithYANG(interASConfigText(remoteAS), map[string]string{
-		"ospf": ospfyang.ZeOSPFConfYANG,
-	})
+	tree, err := config.ParseTreeWithYANG(interASConfigText(remoteAS), nil)
 	if err != nil {
 		t.Fatalf("remote-as %s: parse tree: %v", remoteAS, err)
 	}
@@ -104,9 +101,7 @@ func TestInterASRemoteASReadsEveryNotation(t *testing.T) {
 // PREVENTS: an inter-AS link advertised with a Remote AS Number nobody typed.
 func TestInterASRemoteASRefusesAMalformedASNumber(t *testing.T) {
 	for _, value := range []string{"1.99999", "65536.0", "1.2.3", "neighbor"} {
-		_, err := config.ParseTreeWithYANG(interASConfigText(value), map[string]string{
-			"ospf": ospfyang.ZeOSPFConfYANG,
-		})
+		_, err := config.ParseTreeWithYANG(interASConfigText(value), nil)
 		if err == nil {
 			t.Errorf("remote-as %q was accepted, and it names no AS number", value)
 		}

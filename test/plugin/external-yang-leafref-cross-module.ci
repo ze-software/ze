@@ -1,0 +1,34 @@
+# Test: an external plugin's leafref selects an endpoint in the daemon's config
+#
+# Question: does `ze start` resolve a separate plugin's leafref against the
+# built-in `bus endpoint` list and deliver the configured reference when the
+# endpoint exists?
+# Why not a unit test: the daemon must read the plugin's Stage 1 declaration,
+# link it with its built-in schema, and use that result for both the full
+# config validation and Stage 2 delivery to the actual plugin process.
+#
+# VALIDATES: AC-22 of spec-config-yang-compiled-at-build-time.
+# PREVENTS: a join that loses the imported target. The absent endpoint is
+# covered by external-yang-leafref-dangling-refused.ci.
+
+tmpfs=ze.conf:terminator=EOF_CONF
+bus {
+	endpoint acme-leafref {
+		external {
+			run "le test fixture plugin/external-yang leafref";
+		}
+		encoding json;
+	}
+}
+
+acme-leafref {
+	endpoint acme-leafref
+}
+EOF_CONF
+
+# Wait for delivery and daemon readiness before stopping the matching start.
+cmd=foreground:seq=1:exec=ze start ze.conf:timeout=30s
+await=stderr:contains=FIXTURE: external-yang configure root=acme-leafref leaves=[acme-leafref/endpoint=acme-leafref]:then=stop
+expect=exit:code=0
+expect=stderr:contains=FIXTURE: external-yang configure root=acme-leafref leaves=[acme-leafref/endpoint=acme-leafref]
+reject=stderr:pattern=ZE-OBSERVER-FAIL

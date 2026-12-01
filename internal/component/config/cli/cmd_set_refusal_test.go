@@ -10,7 +10,7 @@ import (
 	"testing"
 
 	"github.com/ze-software/ze/internal/component/config"
-	configyang "github.com/ze-software/ze/internal/component/config/yang"
+	"github.com/ze-software/ze/internal/test/yangtest"
 )
 
 // TestCmdSetValueRefusal checks the offline writer's complete refusal and
@@ -113,7 +113,7 @@ func TestCmdSetKeyRefusalKeepsTheWholeCommand(t *testing.T) {
 // TestCmdSetKeyRefusalMasksSensitiveSuffix protects the typed writer's full
 // fix command when a refused ancestor key precedes a secret assignment.
 func TestCmdSetKeyRefusalMasksSensitiveSuffix(t *testing.T) {
-	t.Cleanup(configyang.RegisterModuleForTest("ze-offline-secret-probe-conf.yang", `module ze-offline-secret-probe-conf {
+	t.Cleanup(yangtest.UseModule(t, "ze-offline-secret-probe-conf.yang", `module ze-offline-secret-probe-conf {
   yang-version 1.1;
   namespace "urn:ze:offline-secret-probe";
   prefix probe;

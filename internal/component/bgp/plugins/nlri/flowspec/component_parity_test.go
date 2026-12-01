@@ -42,7 +42,7 @@ const (
 // discover, and one in the model alone is a component the usage line offers and
 // the encoder refuses.
 func TestModelDeclaresEveryComponentKeyword(t *testing.T) {
-	declared := componentContainerNames(t, flowspecyang.ZeFlowspecCmdYANG)
+	declared := componentContainerNames(t, flowspecyang.ZeFlowspecCmd.SourceText())
 	if len(declared) == 0 {
 		t.Fatal("no container names parsed out of the module, so this test could not discriminate")
 	}

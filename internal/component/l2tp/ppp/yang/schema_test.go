@@ -16,14 +16,7 @@ import (
 // and compares every runtime setting with the default of each consumer leaf.
 // There are no Go bootstrap constants: runtime defaults come from the grouping.
 func TestPPPLCPGroupingDefaultsResolveInBothModules(t *testing.T) {
-	loader := configyang.NewLoader()
-	if err := loader.LoadEmbedded(); err != nil {
-		t.Fatal(err)
-	}
-	if err := loader.LoadRegistered(); err != nil {
-		t.Fatal(err)
-	}
-	resolved, err := loader.Resolve()
+	resolved, err := configyang.DefaultLoader()
 	if err != nil {
 		t.Fatal(err)
 	}

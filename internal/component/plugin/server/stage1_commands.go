@@ -13,6 +13,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/config/yang"
+	"github.com/ze-software/ze/internal/component/config/yang/compiler"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
@@ -175,7 +176,7 @@ func quotedName(name string) string {
 // asks this.
 func DeclaresConfig(name string, schemas []rpc.SchemaDecl) (bool, error) {
 	for _, module := range DeclaredModules(name, schemas) {
-		definesConfig, err := yang.DefinesConfig(module)
+		definesConfig, err := compiler.DefinesConfig(module)
 		if err != nil {
 			return false, err
 		}

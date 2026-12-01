@@ -19,7 +19,7 @@ func TestConfigCliCmdSchemaOwnsConfigCommands(t *testing.T) {
 		`ze:command "ze-config-cli:show-config-fmt"`,
 		"container config",
 	} {
-		if !strings.Contains(ZeConfigCliCmdYANG, want) {
+		if !strings.Contains(ZeConfigCliCmd.SourceText(), want) {
 			t.Errorf("ze-config-cli-cmd.yang must declare %q so removing config CLI removes the surface", want)
 		}
 	}

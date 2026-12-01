@@ -50,7 +50,7 @@ func init() {
 		Name:        pluginName,
 		Description: "IRR-based prefix-list filter for eBGP peers",
 		Features:    "yang",
-		YANG:        firryang.ZeFilterIrrYANG,
+		YANG:        firryang.ZeFilterIrr,
 		ConfigRoots: []string{configRootBGP},
 		// The irr plugin fetches and stores the lists this filter enforces, so it
 		// starts whenever the filter runs, and before it.
@@ -63,7 +63,7 @@ func init() {
 	}
 	reg.CLIHandler = func(args []string) int {
 		cfg := cli.BaseConfig(&reg)
-		cfg.GetYANG = func() string { return firryang.ZeFilterIrrYANG }
+		cfg.GetYANG = func() string { return firryang.ZeFilterIrr.SourceText() }
 		return cli.RunPlugin(cfg, args)
 	}
 	if err := registry.Register(reg); err != nil {

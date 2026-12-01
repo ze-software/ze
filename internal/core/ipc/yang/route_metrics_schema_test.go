@@ -16,7 +16,7 @@ import (
 // The prospective query must expose the complete existing route wire value,
 // including policy and forwarding fields that a later producer can supply.
 func TestRouteMetricsProspectiveSchemaMatchesWireTypes(t *testing.T) {
-	statements, err := goyang.Parse(ZePluginEngineYANG, "ze-plugin-engine.yang")
+	statements, err := goyang.Parse(ZePluginEngine.SourceText(), "ze-plugin-engine.yang")
 	require.NoError(t, err)
 	module := identitySchemaChild(t, statements, "module", "ze-plugin-engine")
 	operation := identitySchemaChild(t, module.SubStatements(), "rpc", "route-metrics")

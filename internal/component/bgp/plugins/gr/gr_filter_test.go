@@ -307,5 +307,5 @@ func TestLLGRFiltersPassConformance(t *testing.T) {
 // graceful-restart config is set. Method: the judge the daemon runs at
 // Stage 1 and config load, over gr's YANG and declarations.
 func TestLLGRInsertionPathsAreGRConfig(t *testing.T) {
-	require.NoError(t, config.CheckFilterInsertionPaths(grPluginName, gryang.ZeGracefulRestartYANG, grInsertions()))
+	require.NoError(t, config.CheckFilterInsertionPaths(grPluginName, gryang.ZeGracefulRestart, grInsertions()))
 }

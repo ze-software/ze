@@ -37,7 +37,7 @@ func init() {
 		Name:         Name,
 		Description:  "Shadow-first autonomous anomaly responder: per-source rate-limit with arm/auto-revert/kill-switch",
 		Features:     "yang",
-		YANG:         shapeyang.ZeAnomalyShapeConfYANG,
+		YANG:         shapeyang.ZeAnomalyShapeConf,
 		ConfigRoots:  []string{configRoot},
 		Dependencies: []string{"firewall"},
 		DataPlaneFeatures: []registry.DataPlaneFeature{{

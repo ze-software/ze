@@ -14,6 +14,8 @@ import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/command/registry"
 	"github.com/ze-software/ze/internal/component/config/yang"
+	"github.com/ze-software/ze/internal/component/config/yang/compiler"
+	"github.com/ze-software/ze/internal/component/config/yang/coreyang"
 	docste "github.com/ze-software/ze/internal/le/doc/ste"
 	lepath "github.com/ze-software/ze/internal/le/le/path"
 )
@@ -148,8 +150,8 @@ type shapeExtraModule struct {
 func shapeLoaderOver(t *testing.T, cmdModule, apiModule, confModule string, extra ...shapeExtraModule) *yang.Resolved {
 	t.Helper()
 
-	loader := yang.NewLoader()
-	if err := loader.LoadEmbedded(); err != nil {
+	loader := compiler.NewLoader()
+	if err := loader.AddModuleSources(coreyang.ZeTypes, coreyang.ZeExtensions); err != nil {
 		t.Fatalf("load the embedded modules: %v", err)
 	}
 	if err := loader.AddModuleFromText("ze-fixture-cmd", cmdModule); err != nil {
@@ -404,8 +406,8 @@ func TestHelpShapeGateReportsCoverage(t *testing.T) {
 // count would then be zero, no rule could be broken, and Valid would be true:
 // the cheapest route from red to green would be to stop loading the modules.
 func TestHelpShapeGateRefusesAnEmptyTree(t *testing.T) {
-	loader := yang.NewLoader()
-	if err := loader.LoadEmbedded(); err != nil {
+	loader := compiler.NewLoader()
+	if err := loader.AddModuleSources(coreyang.ZeTypes, coreyang.ZeExtensions); err != nil {
 		t.Fatalf("load the embedded modules: %v", err)
 	}
 	schema, err := loader.Resolve()
@@ -646,8 +648,8 @@ func TestHelpShapeGateWalksRPCDescriptions(t *testing.T) {
 // Valid would be true: the cheapest route from red to green would be to stop
 // loading the modules (ai/rules/evidence.md).
 func TestHelpShapeGateRefusesAModuleSetWithNoRPC(t *testing.T) {
-	loader := yang.NewLoader()
-	if err := loader.LoadEmbedded(); err != nil {
+	loader := compiler.NewLoader()
+	if err := loader.AddModuleSources(coreyang.ZeTypes, coreyang.ZeExtensions); err != nil {
 		t.Fatalf("load the embedded modules: %v", err)
 	}
 	if err := loader.AddModuleFromText("ze-fixture-cmd", shapeModule); err != nil {

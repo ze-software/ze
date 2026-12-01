@@ -6,7 +6,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/ze-software/ze/internal/component/config/yang"
+	"github.com/ze-software/ze/internal/component/config/yang/compiler"
 )
 
 // leafNodeAndBuildError loads one module, converts its leaf "a" through
@@ -14,7 +14,7 @@ import (
 // the conversion recorded.
 func leafNodeAndBuildError(t *testing.T, moduleText string) (*LeafNode, error) {
 	t.Helper()
-	loader := yang.NewLoader()
+	loader := compiler.NewLoader()
 	require.NoError(t, loader.AddModuleFromText("m.yang", moduleText))
 	schema, resolveErr := loader.Resolve()
 	require.NoError(t, resolveErr)

@@ -16,12 +16,12 @@ const sharedProbeModule = `module ze-probe-shared {
     leaf probe { type string; }
 }`
 
-// TestDefaultLoaderResolvesOncePerModuleSet proves DefaultLoader resolves a
+// TestDefaultLoaderResolvesOncePerModuleSet proves DefaultLoader links the
 // registered module set once and hands the same Resolved to every caller,
-// sequential or concurrent, and that a change to the set is resolved again.
+// sequential or concurrent, and that a private compiled fixture leaves the registered schema intact.
 //
 // VALIDATES: two calls, and 32 concurrent calls, answer one pointer; a module
-// registered for the test is in the next answer and the cached one never held
+// in a test fixture is in the next answer and the cached one never held
 // it; after the restore the answer no longer holds it.
 // PREVENTS: every CLI model, editor session and restart resolving the whole
 // model again (178 parallel .et tests starved a loaded machine), and a cache
@@ -55,22 +55,30 @@ func TestDefaultLoaderResolvesOncePerModuleSet(t *testing.T) {
 		}
 	}
 
-	restore := RegisterModuleForTest("ze-probe-shared.yang", sharedProbeModule)
+	loader := newFixtureCompiler()
+	if err := loader.AddRegisteredSources(); err != nil {
+		t.Fatalf("load registered source inputs: %v", err)
+	}
+	if err := loader.AddModuleFromText("ze-probe-shared.yang", sharedProbeModule); err != nil {
+		t.Fatalf("load probe fixture: %v", err)
+	}
+	modules, _, err := loader.Compile()
+	if err != nil {
+		t.Fatalf("compile probe fixture: %v", err)
+	}
+	restore := UseDefaultSchemaFixture(modules, nil)
+	t.Cleanup(restore)
 	probed, err := DefaultLoader()
 	if err != nil {
-		restore()
 		t.Fatalf("DefaultLoader with a probe registered: %v", err)
 	}
 	if probed == first {
-		restore()
 		t.Fatal("a registered probe module was answered from the cached Resolved of the set without it")
 	}
 	if _, found := probed.Module("ze-probe-shared"); !found {
-		restore()
 		t.Fatal("the Resolved answered after registering the probe does not hold it")
 	}
 	if _, found := first.Module("ze-probe-shared"); found {
-		restore()
 		t.Fatal("the shared Resolved gained a module registered after it was resolved")
 	}
 
@@ -101,18 +109,18 @@ func TestDefaultLoaderSharedSchemaIsReadOnly(t *testing.T) {
 		t.Fatalf("DefaultLoader: %v", err)
 	}
 
-	loader, err := StageLoad()
-	if err != nil {
-		t.Fatalf("StageLoad: %v", err)
+	loader := newFixtureCompiler()
+	if err := loader.AddRegisteredSources(); err != nil {
+		t.Fatalf("load registered source inputs: %v", err)
 	}
 	separate, err := loader.Resolve()
 	if err != nil {
 		t.Fatalf("Resolve: %v", err)
 	}
-	if err := loader.AddModuleFromText("ze-probe-shared.yang", sharedProbeModule); !errors.Is(err, ErrLoaderResolved) {
+	if err := loader.AddModuleFromText("ze-probe-shared.yang", sharedProbeModule); !errors.Is(err, fixtureCompilerErrors.LoaderResolved) {
 		t.Fatalf("adding a module to the shared set answered %v, want ErrLoaderResolved", err)
 	}
-	if _, err := loader.Resolve(); !errors.Is(err, ErrLoaderResolved) {
+	if _, err := loader.Resolve(); !errors.Is(err, fixtureCompilerErrors.LoaderResolved) {
 		t.Fatalf("resolving the shared set again answered %v, want ErrLoaderResolved", err)
 	}
 	if _, found := separate.Module("ze-probe-shared"); found {

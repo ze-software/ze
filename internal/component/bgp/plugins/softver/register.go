@@ -18,7 +18,7 @@ func init() {
 		Features:        "capa yang",
 		ConfigRoots:     []string{configRootBGP},
 		Dependencies:    []string{configRootBGP},
-		YANG:            softveryang.ZeSoftverYANG,
+		YANG:            softveryang.ZeSoftver,
 		CapabilityCodes: []uint8{75},
 		RunEngine:       RunSoftverPlugin,
 		InProcessDecoder: func(input, output *bytes.Buffer) int {

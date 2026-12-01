@@ -68,7 +68,7 @@ func init() { //nolint:gochecknoinits // plugin registration
 		Name:        "firewall",
 		Description: "Packet filter and NAT rules (nftables on Linux)",
 		Features:    "yang",
-		YANG:        firewallyang.ZeFirewallConfYANG,
+		YANG:        firewallyang.ZeFirewallConf,
 		// `system conntrack` is the second root: its helpers lower to nftables
 		// tables, so a config that lists one starts this engine with no
 		// `firewall {}` block, and the transaction verifies, applies and rolls

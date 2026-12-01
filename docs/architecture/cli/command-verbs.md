@@ -358,7 +358,7 @@ request peer <selector> teardown <cease-subcode>
 
 A peer selector is an address, a peer name, an AS pattern such as `as65001`, a
 glob, a comma-separated list, or `*`.
-<!-- source: internal/component/config/yang/modules/ze-types.yang -- peer-selector -->
+<!-- source: internal/component/config/yang/coreyang/ze-types.yang -- peer-selector -->
 
 An action that requires a peer identifies its target in two places.
 

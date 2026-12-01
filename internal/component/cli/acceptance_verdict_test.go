@@ -12,6 +12,8 @@ import (
 	"testing"
 
 	configyang "github.com/ze-software/ze/internal/component/config/yang"
+	"github.com/ze-software/ze/internal/component/config/yang/compiler"
+	"github.com/ze-software/ze/internal/component/config/yang/model"
 )
 
 // TestValidateValueAtPathKeepsParserVerdicts checks the shipped declarations
@@ -194,11 +196,8 @@ func TestModelHexKeyKeepsParserVerdicts(t *testing.T) {
 // registering them globally would change every other test's model.
 func acceptanceCompleter(t *testing.T) *Completer {
 	t.Helper()
-	loader := configyang.NewLoader()
-	if err := loader.LoadEmbedded(); err != nil {
-		t.Fatalf("load embedded YANG: %v", err)
-	}
-	if err := loader.LoadRegistered(); err != nil {
+	loader := compiler.NewLoader()
+	if err := loader.AddModuleSources(configyang.RegisteredCompiledModules()...); err != nil {
 		t.Fatalf("load registered YANG: %v", err)
 	}
 	for _, path := range []string{
@@ -206,7 +205,9 @@ func acceptanceCompleter(t *testing.T) *Completer {
 		"../l2tp/plugins/shaper/yang/ze-l2tp-shaper-conf.yang",
 	} {
 		name := filepath.Base(path)
-		if slices.ContainsFunc(configyang.Modules(), func(module configyang.Module) bool { return module.Name == name }) {
+		if slices.ContainsFunc(configyang.RegisteredCompiledModules(), func(module *model.Module) bool {
+			return module.Name == strings.TrimSuffix(name, ".yang")
+		}) {
 			continue
 		}
 		if err := loader.AddModuleFromFile(path); err != nil {

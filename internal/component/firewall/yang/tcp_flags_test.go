@@ -23,7 +23,7 @@ import (
 // PREVENTS: a TCP flag name drifting between the YANG pattern and
 // ParseTCPFlags, or leaf tcp-flags disappearing from grouping from-block.
 func TestTCPFlagsYANGPatternMatchesGo(t *testing.T) {
-	body, ok := typedefBody(fwyang.ZeFirewallConfYANG, "tcp-flags")
+	body, ok := typedefBody(fwyang.ZeFirewallConf.SourceText(), "tcp-flags")
 	if !ok {
 		t.Fatal("ze-firewall-conf.yang no longer declares typedef tcp-flags")
 	}
@@ -41,7 +41,7 @@ func TestTCPFlagsYANGPatternMatchesGo(t *testing.T) {
 		t.Errorf("typedef tcp-flags repeated alternation accepts %v, and firewall accepts %v", repeated, declared)
 	}
 
-	fromBlock, ok := blockBody(fwyang.ZeFirewallConfYANG, "grouping from-block")
+	fromBlock, ok := blockBody(fwyang.ZeFirewallConf.SourceText(), "grouping from-block")
 	if !ok {
 		t.Fatal("ze-firewall-conf.yang no longer declares grouping from-block")
 	}

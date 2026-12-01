@@ -5,7 +5,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/ze-software/ze/internal/component/config/yang"
+	"github.com/ze-software/ze/internal/component/config/yang/compiler"
+	"github.com/ze-software/ze/internal/test/yangtest"
 )
 
 // misspelledExtensionProbe is a module whose `ze:hepl` names no extension
@@ -28,11 +29,11 @@ const misspelledExtensionProbe = `module ze-probe {
 // VALIDATES: the command half of the unified tree reports the loader error.
 // PREVENTS: a nil-pointer panic in `ze yang` on an extension typo.
 func TestAddCommandNodesSurfacesLoaderError(t *testing.T) {
-	t.Cleanup(yang.RegisterModuleForTest("ze-probe.yang", misspelledExtensionProbe))
+	t.Cleanup(yangtest.UseModule(t, "ze-probe.yang", misspelledExtensionProbe))
 
 	root := &AnalysisNode{Name: "(root)", Children: make(map[string]*AnalysisNode)}
 	err := addCommandNodes(root)
-	if !errors.Is(err, yang.ErrUndeclaredExtension) {
+	if !errors.Is(err, compiler.ErrUndeclaredExtension) {
 		t.Fatalf("addCommandNodes answered %v, want ErrUndeclaredExtension", err)
 	}
 	if !strings.Contains(err.Error(), "ze:hepl") {

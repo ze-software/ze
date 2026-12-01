@@ -45,7 +45,7 @@ const defaultsModule = `module dv-conf {
 // defaultsValidator loads defaultsModule and answers a validator over it.
 func defaultsValidator(t *testing.T) *Validator {
 	t.Helper()
-	loader := NewLoader()
+	loader := newFixtureCompiler()
 	require.NoError(t, loader.AddModuleFromText("dv-conf.yang", defaultsModule))
 	resolved, err := loader.Resolve()
 	require.NoError(t, err)
@@ -162,7 +162,7 @@ func TestRFC7950UnionDefaultLeafrefMember(t *testing.T) {
         leaf either { type union { type uint8; type leafref { path "../name"; } } default "eth0"; }
         leaf narrow { type union { type uint8; type leafref { path "../small"; } } }
     }`
-	loader := NewLoader()
+	loader := newFixtureCompiler()
 	require.NoError(t, loader.AddModuleFromText("ud-conf.yang", module))
 	resolved, err := loader.Resolve()
 	require.NoError(t, err)
@@ -245,7 +245,7 @@ func scaleData(entries int) map[string]any {
 // scaleValidator loads scaleModule.
 func scaleValidator(tb testing.TB) *Validator {
 	tb.Helper()
-	loader := NewLoader()
+	loader := newFixtureCompiler()
 	require.NoError(tb, loader.AddModuleFromText("sc-conf.yang", scaleModule))
 	resolved, err := loader.Resolve()
 	require.NoError(tb, err)
@@ -371,7 +371,7 @@ const decimalModule = `module dc-conf {
 // form of the referred decimal64 value (RFC 7950 Section 9.3.2), and refuses
 // another value.
 func TestLeafrefDecimal64Canonical(t *testing.T) {
-	loader := NewLoader()
+	loader := newFixtureCompiler()
 	require.NoError(t, loader.AddModuleFromText("dc-conf.yang", decimalModule))
 	resolved, err := loader.Resolve()
 	require.NoError(t, err)
@@ -420,7 +420,7 @@ const leafListModule = `module lp-conf {
 // instance (ValidateReferences).
 func leafListTarget(t *testing.T, target string) ([]ValidationError, error) {
 	t.Helper()
-	loader := NewLoader()
+	loader := newFixtureCompiler()
 	require.NoError(t, loader.AddModuleFromText("lp-conf.yang", leafListModule))
 	resolved, err := loader.Resolve()
 	require.NoError(t, err)

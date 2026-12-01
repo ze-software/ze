@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/config/yang"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 )
@@ -113,9 +114,9 @@ func TestSchemaRegistryHoldsPublishedExternalModule(t *testing.T) {
 	_, lookupErr := before.GetByModule("acme-monitor-conf")
 	require.Error(t, lookupErr, "no module is published yet")
 
-	require.NoError(t, yang.PublishExternalModules([]yang.ExternalModule{{
+	require.NoError(t, config.PublishExternalModules([]yang.ExternalModule{{
 		Plugin: "acme-monitor", Module: "acme-monitor-conf", Namespace: "urn:acme:monitor", Text: publishedModuleText,
-	}}, yang.NewValidatorRegistry()))
+	}}))
 
 	registry, err := buildSchemaRegistry(nil)
 	require.NoError(t, err)

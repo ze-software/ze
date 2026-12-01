@@ -7,6 +7,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/config/yang"
+	"github.com/ze-software/ze/internal/test/yangtest"
 )
 
 // undeclaredExtensionProbe is a module the loader refuses: it uses a ze:
@@ -36,7 +37,7 @@ func TestNewServerSeedsRouteArgumentDefinitions(t *testing.T) {
 	if _, err := NewServer(&ServerConfig{}, nil); err != nil {
 		t.Fatalf("NewServer: %v", err)
 	}
-	t.Cleanup(yang.RegisterModuleForTest("ze-probe.yang", undeclaredExtensionProbe))
+	t.Cleanup(yangtest.UseModule(t, "ze-probe.yang", undeclaredExtensionProbe))
 
 	if _, err := command.ValidateModelArgs("request bgp rib fastpath", []string{"enable"}, nil); err != nil {
 		t.Fatalf("route R9 judged the first plugin command by loading the model again: %v", err)

@@ -14,7 +14,7 @@ func TestThanksCmdSchemaOwnsShowThanks(t *testing.T) {
 		`ze:command "ze-thanks:show-licence"`,
 		"container thanks",
 	} {
-		if !strings.Contains(ZeThanksCmdYANG, want) {
+		if !strings.Contains(ZeThanksCmd.SourceText(), want) {
 			t.Errorf("ze-thanks-cmd.yang must declare %q so removing thanks removes the surface", want)
 		}
 	}

@@ -42,7 +42,7 @@ func init() {
 		Name:         Name,
 		Description:  "DDoS local responder: on-host nftables drop on attack detection",
 		Features:     "yang",
-		YANG:         localyang.ZeDdosLocalConfYANG,
+		YANG:         localyang.ZeDdosLocalConf,
 		ConfigRoots:  []string{configRoot},
 		Dependencies: []string{"firewall"},
 		DataPlaneFeatures: []registry.DataPlaneFeature{{

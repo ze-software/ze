@@ -13,11 +13,11 @@ import (
 	"strings"
 	"testing"
 
-	configyang "github.com/ze-software/ze/internal/component/config/yang"
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/opererr"
+	"github.com/ze-software/ze/internal/test/yangtest"
 )
 
 // TestDoctorCodeDataPlaneMismatchRegistered checks that the diagnostic code
@@ -700,17 +700,6 @@ func TestDataPlaneVerdictJudgesSelectedPluginWithoutConfigRoot(t *testing.T) {
 	registerTestFlowspecProducer(t)
 
 	schema := buildVerdictTestSchema("kernel", "kernel", "kernel")
-	schema.Define("bus", Container(
-		Field("endpoint", &ListNode{
-			KeyName: "name",
-			children: map[string]Node{
-				"name":     Leaf(TypeString),
-				"internal": Leaf(TypeString),
-				"external": Container(Field("run", Leaf(TypeString))),
-			},
-			order: []string{"name", "internal", "external"},
-		}),
-	))
 
 	// Not selected -> accepted under VPP.
 	vppOnly := mustParseWithSchema(t, schema, `interface { backend vpp; }`)
@@ -988,7 +977,7 @@ fib { p4 { } }
 // PREVENTS: validate/commit accepting what daemon start refuses.
 func TestCandidateSelectionMergesRecordedCommandLinePlugins(t *testing.T) {
 	t.Cleanup(ResetDeclaredSchemasForTest())
-	t.Cleanup(configyang.RegisterModuleForTest("ze-test-dataplane-verdict-conf.yang", verdictTestSchemaYANG))
+	t.Cleanup(yangtest.UseModule(t, "ze-test-dataplane-verdict-conf.yang", verdictTestSchemaYANG))
 	isolateRegistry(t)
 	registerTestSelectors(t, []string{"kernel", "vpp"}, []string{"kernel", "vpp"}, nil)
 	registerTestFlowspecProducer(t)
@@ -1059,7 +1048,7 @@ func TestCandidateSelectionMergesRecordedCommandLinePlugins(t *testing.T) {
 // double-merging a plugin present in both.
 func TestLoadConfigVerdictReadsItsCommandLinePlugins(t *testing.T) {
 	t.Cleanup(ResetDeclaredSchemasForTest())
-	t.Cleanup(configyang.RegisterModuleForTest("ze-test-dataplane-verdict-conf.yang", verdictTestSchemaYANG))
+	t.Cleanup(yangtest.UseModule(t, "ze-test-dataplane-verdict-conf.yang", verdictTestSchemaYANG))
 	isolateRegistry(t)
 	registerTestSelectors(t, []string{"kernel", "vpp"}, []string{"kernel", "vpp"}, nil)
 	registerTestFlowspecProducer(t)
@@ -1109,7 +1098,7 @@ func TestLoadConfigVerdictReadsItsCommandLinePlugins(t *testing.T) {
 // PREVENTS: start accepting an IPsec or firewall mismatch that validate refuses.
 func TestVerdictIsTheSameAtStartAndReload(t *testing.T) {
 	t.Cleanup(ResetDeclaredSchemasForTest())
-	t.Cleanup(configyang.RegisterModuleForTest("ze-test-dataplane-verdict-conf.yang", verdictTestSchemaYANG))
+	t.Cleanup(yangtest.UseModule(t, "ze-test-dataplane-verdict-conf.yang", verdictTestSchemaYANG))
 	isolateRegistry(t)
 	registerTestSelectors(t, []string{"kernel", "vpp"}, []string{"kernel", "vpp"}, nil)
 

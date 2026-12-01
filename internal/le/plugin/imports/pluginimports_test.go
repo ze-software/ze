@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -389,19 +390,36 @@ func TestAFileTheWalkCannotReadStopsTheRun(t *testing.T) {
 	}
 }
 
-// VALIDATES: a line too long for the scanner stops the run rather than ending
-// the read.
-// PREVENTS: the same silent drop by a second route. bufio.Scanner stops at 64
-// KiB and says so only through Err(), so a generated source with one long line
-// would read as a file that imports nothing.
-func TestALineTooLongToScanStopsTheRun(t *testing.T) {
+// VALIDATES: composition retains registered schemas, RPCs and namespaces when
+// valid compiled Go contains a source line larger than 128 KiB.
+// PREVENTS: the generated schema blocking the tool that wires it into Ze.
+func TestDiscoveryHandlesLongGeneratedLines(t *testing.T) {
 	root := fixture(t)
 	write(t, root, "internal/plugins/host/yang/register.go",
 		"package yang\n\nimport (\n\t_ \""+module+"/internal/component/config/yang\"\n)\n\n"+
 			"// "+strings.Repeat("x", 128*1024)+"\n")
 
-	if _, err := derive(root); err == nil {
-		t.Fatal("derive answered no error for a line it could not scan")
+	yang := "module host { namespace \"urn:host\"; prefix host; description \"" +
+		strings.Repeat("x", 128*1024) + "\"; }\n"
+	source := "const compiledSource = " + strconv.Quote(yang) + "\n"
+	write(t, root, "internal/plugins/host/yang/compiled.go", "package yang\n\n"+source)
+	write(t, root, "internal/component/ping/cmd/rpc.go",
+		"package cmd\n\n"+source+"\nfunc init() {\n\tpluginserver.RegisterRPCs(handlers)\n}\n")
+	write(t, root, "internal/component/bgp/events.go",
+		"package bgp\n\n"+source+"\nfunc init() {\n\tevents.RegisterNamespace(\"bgp\")\n}\n")
+
+	found, err := derive(root)
+	if err != nil {
+		t.Fatalf("derive with compiled source: %v", err)
+	}
+	if !slices.Equal(found.Schemas, []string{module + "/internal/plugins/host/yang"}) {
+		t.Errorf("schemas = %v, want only host/yang", found.Schemas)
+	}
+	if !slices.Equal(found.RPCs, []string{module + "/internal/component/ping/cmd"}) {
+		t.Errorf("RPCs = %v, want only ping/cmd", found.RPCs)
+	}
+	if !slices.Equal(found.Namespaces, []string{module + "/internal/component/bgp"}) {
+		t.Errorf("namespaces = %v, want only bgp", found.Namespaces)
 	}
 }
 

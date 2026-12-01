@@ -9,7 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/ze-software/ze/internal/component/cli/contract"
-	configyang "github.com/ze-software/ze/internal/component/config/yang"
+	"github.com/ze-software/ze/internal/test/yangtest"
 )
 
 // TestHistoryMaskedSecretReplayCannotCommit exercises the same recalled line
@@ -25,7 +25,7 @@ func TestHistoryMaskedSecretReplayCannotCommit(t *testing.T) {
   leaf public { type string; }
  }
 }`
-	t.Cleanup(configyang.RegisterModuleForTest("ze-history-replay-conf.yang", module))
+	t.Cleanup(yangtest.UseModule(t, "ze-history-replay-conf.yang", module))
 	for _, candidate := range []bool{false, true} {
 		name := "direct"
 		if candidate {

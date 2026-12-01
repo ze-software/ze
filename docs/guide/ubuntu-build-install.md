@@ -74,10 +74,9 @@ The `check` action lists anything missing as `[missing] <tool>` and exits non-ze
 
 ## 2. Build Ze
 
-From the cloned repository, run the daemon launcher. Its first run builds
-`bin/ze` with the feature gates and patched standard library this checkout
-requires. Run from the directory where you cloned Ze, rather than assuming it
-is under your home directory.
+From the cloned repository, run the daemon launcher. Its first run generates
+the local built-in YANG cache and builds `bin/ze` with the feature gates
+and patched standard library this checkout requires.
 <!-- source: ze -- toolchain pin, feature gates and bootstrap build -->
 
 ```bash
@@ -93,6 +92,7 @@ For a deliberately smaller custom binary, name its feature tags explicitly:
 ```bash
 GOROOT="$(./le go stdpatch goroot)"
 export GOROOT GOTOOLCHAIN=local PATH="$GOROOT/bin:$PATH"
+CGO_ENABLED=0 go run ./internal/le/yang/glue/gen ensure
 CGO_ENABLED=0 go build -tags 'ze_core ze_distro ze_ssh ze_lg ze_web' -o ze-custom ./cmd/ze
 ```
 <!-- source: internal/le/go/stdpatch/gen/stdpatch.go -- patched standard library -->

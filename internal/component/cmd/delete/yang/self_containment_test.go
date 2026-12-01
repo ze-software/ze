@@ -19,7 +19,7 @@ func TestDeleteSchemaHasNoMigratedOwnerCommands(t *testing.T) {
 		`"ze-bgp:peer-delete"`: "BGP peer removal -> internal/component/bgp/plugins/cmd/peer/yang",
 	}
 	for token, owner := range banned {
-		if strings.Contains(ZeCliDeleteCmdYANG, token) {
+		if strings.Contains(ZeCliDeleteCmd.SourceText(), token) {
 			t.Errorf("central delete schema declares owner command %q; move it to %s (see ai/rules/plugins.md)", token, owner)
 		}
 	}
@@ -30,7 +30,7 @@ func TestDeleteSchemaHasNoMigratedOwnerCommands(t *testing.T) {
 // leaving only the bare `container delete` root that owners merge onto.
 // See ai/rules/plugins.md.
 func TestDeleteSchemaIsBareAnchor(t *testing.T) {
-	if strings.Contains(ZeCliDeleteCmdYANG, "ze:command") {
+	if strings.Contains(ZeCliDeleteCmd.SourceText(), "ze:command") {
 		t.Error("central delete schema declares a ze:command; it must be a bare verb-root anchor (every delete command is owner-owned)")
 	}
 }

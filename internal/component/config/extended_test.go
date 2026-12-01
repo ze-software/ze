@@ -13,8 +13,8 @@ import (
 // extendedSchemaWithGR returns schema with GR plugin YANG for extended tests.
 func extendedSchemaWithGR(t *testing.T) *Schema {
 	t.Helper()
-	schema, err := YANGSchemaWithPlugins(map[string]string{
-		"ze-graceful-restart.yang": gryang.ZeGracefulRestartYANG,
+	schema, err := fixtureSchema(map[string]string{
+		"ze-graceful-restart.yang": gryang.ZeGracefulRestart.SourceText(),
 	})
 	if err != nil {
 		t.Fatal(err)

@@ -135,13 +135,19 @@ build_le() {
 	# bootstrap with the generator's own repair text. The three values are set
 	# for this one build; le sets its own at its root handler.
 	#
-	# le and the generator are host programs, so neither build may take a target
+	# le and the generators are host programs, so their builds may not take a target
 	# from the caller. A tool shim runs this launcher from inside a cross-target
 	# run (golangci-lint under GOOS=linux, started through its shim), and an
 	# inherited GOOS built the generator for the other system, which then failed
-	# to start with `exec format error`. Only these two subshells drop the
+	# to start with `exec format error`. The build subshells drop the
 	# target: le exec still hands the caller's GOOS to the tool it starts.
 	host_target_only='unset GOOS GOARCH GOARM GOARM64 GOAMD64 GO386 GOMIPS GOMIPS64 GOPPC64 GORISCV64 GOWASM'
+	# The YANG generator is also standalone. Its checkout is the tree being
+	# built, which can be an export of HEAD. cache.go identifies versions
+	# that support ensure. Earlier generators have no such command.
+	if [ -f "$source_dir/internal/le/yang/glue/cache.go" ]; then
+		(cd "$source_dir" && eval "$host_target_only" && go run ./internal/le/yang/glue/gen ensure) || return 1
+	fi
 	tree=$(cd "$source_dir" && eval "$host_target_only" && go run ./internal/le/go/stdpatch/goroot) || {
 		echo "le: the patched standard library could not be built, so le cannot be built; the message above says how to repair the patch" >&2
 		return 1

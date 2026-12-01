@@ -96,7 +96,7 @@ func init() {
 	if err := registry.Register(registry.Registration{
 		Name:        PluginName,
 		Description: "Route policy library: the policy root, named filter instances and the route field vocabulary",
-		YANG:        policyyang.ZePolicyConfYANG,
+		YANG:        policyyang.ZePolicyConf,
 		ConfigRoots: []string{RootName},
 		RunEngine:   runPolicy,
 		CLIHandler:  func(_ []string) int { return 0 },

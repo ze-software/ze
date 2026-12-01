@@ -12,7 +12,8 @@ import (
 	"testing"
 
 	"github.com/ze-software/ze/internal/component/aihelp"
-	"github.com/ze-software/ze/internal/component/config/yang"
+	"github.com/ze-software/ze/internal/component/config/yang/compiler"
+	"github.com/ze-software/ze/internal/component/config/yang/coreyang"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	lepath "github.com/ze-software/ze/internal/le/le/path"
 )
@@ -363,8 +364,8 @@ func TestADeliberatelyOrphanedDeclarationIsNamed(t *testing.T) {
 // the silent zero aihelp.SchemaRegistry answered after a loader error before
 // it returned that error.
 func TestPublishedRPCsRefuseALoaderThatPublishesNoRPC(t *testing.T) {
-	loader := yang.NewLoader()
-	if err := loader.LoadEmbedded(); err != nil {
+	loader := compiler.NewLoader()
+	if err := loader.AddModuleSources(coreyang.ZeTypes, coreyang.ZeExtensions); err != nil {
 		t.Fatalf("load the embedded modules: %v", err)
 	}
 	schema, err := loader.Resolve()

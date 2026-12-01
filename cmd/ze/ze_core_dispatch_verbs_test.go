@@ -10,14 +10,14 @@ import (
 	"github.com/ze-software/ze/internal/component/command"
 
 	"github.com/ze-software/ze/internal/component/command/registry"
-	"github.com/ze-software/ze/internal/component/config/yang"
+	"github.com/ze-software/ze/internal/test/yangtest"
 )
 
 // VALIDATES: a root handler can be selected before the local schema loads.
 // PREVENTS: resolving the full schema in a client that only relays a remote PTY.
 func TestRegisteredRootRoutingDoesNotLoadCommandTree(t *testing.T) {
 	ensureLocalCommandsRegistered()
-	t.Cleanup(yang.RegisterModuleForTest("ze-test-invalid-root.yang", "module {"))
+	t.Cleanup(yangtest.UseModule(t, "ze-test-invalid-root.yang", "module {"))
 	for _, name := range []string{"cli", "start"} {
 		isVerb, err := isYANGVerb(name)
 		if err != nil || isVerb {

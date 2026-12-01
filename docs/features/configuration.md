@@ -67,7 +67,7 @@ Peer required fields: `connection/remote/ip`, `session/asn/local`, `session/asn/
 
 Fields can be satisfied by inheritance: `session/asn/local` set at bgp level satisfies the requirement for all peers; `session/asn/remote` set at group level satisfies it for group members.
 
-<!-- source: internal/component/config/yang/modules/ze-extensions.yang -- ze:required, ze:suggest extensions -->
+<!-- source: internal/component/config/yang/coreyang/ze-extensions.yang -- ze:required, ze:suggest extensions -->
 <!-- source: internal/component/config/required.go -- CheckRequired (generic, any list) -->
 <!-- source: internal/component/bgp/config/resolve.go -- CheckRequiredFields (BGP-specific) -->
 

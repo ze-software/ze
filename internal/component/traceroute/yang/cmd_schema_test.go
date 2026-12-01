@@ -20,7 +20,7 @@ func TestTracerouteCmdSchemaOwnsTraceroute(t *testing.T) {
 		"container traceroute",
 		"container probe-round",
 	} {
-		if !strings.Contains(ZeTracerouteCmdYANG, want) {
+		if !strings.Contains(ZeTracerouteCmd.SourceText(), want) {
 			t.Errorf("ze-traceroute-cmd.yang must declare %q so the traceroute feature owns its whole command surface", want)
 		}
 	}

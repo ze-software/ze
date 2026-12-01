@@ -78,7 +78,7 @@ func init() {
 		// auto-loads the plugin.
 		ConfigReads:  []string{policy.RootName},
 		Features:     "yang",
-		YANG:         yang.ZeRsConfYANG,
+		YANG:         yang.ZeRsConf,
 		Dependencies: []string{"bgp-rib"},
 		// bgp-adj-rib-in is optional. Without it, peer-up replay uses the
 		// mandatory RIB for authorized FlowSpec paths; other families require

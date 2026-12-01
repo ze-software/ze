@@ -25,6 +25,8 @@ import (
 
 	matchyang "github.com/ze-software/ze/internal/component/bgp/plugins/filter_community_match/yang"
 	configyang "github.com/ze-software/ze/internal/component/config/yang"
+	"github.com/ze-software/ze/internal/component/config/yang/compiler"
+	"github.com/ze-software/ze/internal/component/config/yang/coreyang"
 	"github.com/ze-software/ze/internal/component/config/yang/model"
 	policyyang "github.com/ze-software/ze/internal/component/policy/yang"
 )
@@ -35,8 +37,8 @@ func testModules() map[string]string {
 	return map[string]string{
 		// The `community-match` block is augmented into the top-level policy
 		// root by the plugin that reads it, so the closure carries both.
-		"ze-policy-conf.yang":            policyyang.ZePolicyConfYANG,
-		"ze-filter-community-match.yang": matchyang.ZeFilterCommunityMatchYANG,
+		"ze-policy-conf.yang":            policyyang.ZePolicyConf.SourceText(),
+		"ze-filter-community-match.yang": matchyang.ZeFilterCommunityMatch.SourceText(),
 	}
 }
 
@@ -52,8 +54,8 @@ func testModules() map[string]string {
 func yangModel(t *testing.T) *configyang.Resolved {
 	t.Helper()
 
-	loader := configyang.NewLoader()
-	require.NoError(t, loader.LoadEmbedded())
+	loader := compiler.NewLoader()
+	require.NoError(t, loader.AddModuleSources(coreyang.ZeTypes, coreyang.ZeExtensions))
 	for name, content := range testModules() {
 		require.NoError(t, loader.AddModuleFromText(name, content))
 	}

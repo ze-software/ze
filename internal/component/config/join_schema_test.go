@@ -131,52 +131,22 @@ func TestJoinExternalModulesWithNoneAnswersTheSharedSet(t *testing.T) {
 	assert.Same(t, shared, joined)
 }
 
-// registeredModuleText answers the text the process registered for one module
-// file, so a test can pass the very text the compiled-in set holds.
-func registeredModuleText(t *testing.T, file string) string {
+// registeredModuleText returns the original source retained by a linked module.
+func registeredModuleText(t *testing.T, name string) string {
 	t.Helper()
-	for _, module := range yang.Modules() {
-		if module.Name == file {
-			return module.Content
-		}
-	}
-	t.Fatalf("no registered YANG module %s in this test binary", file)
-	return ""
+	resolved, err := yang.DefaultLoader()
+	require.NoError(t, err)
+	src, ok := resolved.ModuleSource(name)
+	require.True(t, ok, "compiled module %s has no source", name)
+	return src.Text
 }
 
-// TestModuleTextRoadLeavesOutIdenticalRegisteredModule: a text that is, byte
-// for byte, a module the process registered is that module, so the text road
-// leaves it out and answers the shared set. Method: pointer identity.
-//
-// VALIDATES: an identical text of a registered module is accepted with no
-// resolve, and the schema built from it is the compiled-in one.
-// PREVENTS: a caller that passes a compiled-in module's own text being
-// refused, or paying a second resolve for a module that adds nothing.
-func TestModuleTextRoadLeavesOutIdenticalRegisteredModule(t *testing.T) {
-	texts := map[string]string{"ze-plugin-conf.yang": registeredModuleText(t, "ze-plugin-conf.yang")}
-
-	shared, err := yang.DefaultLoader()
-	require.NoError(t, err)
-	resolved, err := loadYANGModules(texts)
-	require.NoError(t, err)
-	assert.Same(t, shared, resolved)
-
-	_, err = YANGSchemaWithPlugins(texts)
-	require.NoError(t, err)
-}
-
-// TestJoinExternalModulesRefusesIdenticalCompiledInModule: the leave-out rule
-// is the text road's alone. A module an external plugin declares under a
-// compiled-in name is refused even when its text is identical.
-//
-// VALIDATES: JoinExternalModules refuses a compiled-in module's own text
-// declared by a plugin, as a name clash naming the plugin.
-// PREVENTS: the identical-text rule leaking into the external join, where the
-// owner ruled a compiled-in name is always refused.
+// TestJoinExternalModulesRefusesIdenticalCompiledInModule verifies the module
+// name clash is refused even when the supplied source is identical.
 func TestJoinExternalModulesRefusesIdenticalCompiledInModule(t *testing.T) {
 	_, err := JoinExternalModules([]yang.ExternalModule{{
 		Plugin: "acme", Module: "ze-plugin-conf", Namespace: "urn:ze:plugin:conf",
-		Text: registeredModuleText(t, "ze-plugin-conf.yang"),
+		Text: registeredModuleText(t, "ze-plugin-conf"),
 	}})
 	require.Error(t, err)
 	var refusal *opererr.Error
@@ -186,22 +156,17 @@ func TestJoinExternalModulesRefusesIdenticalCompiledInModule(t *testing.T) {
 	assert.Contains(t, err.Error(), "compiled into ze")
 }
 
-// TestModuleTextRoadRefusesRegisteredModule: a module text that carries the
-// name of a module the process registered and a different content is refused
-// by name, where the old road dropped any duplicate whatever its content.
-//
-// VALIDATES: YANGSchemaWithPlugins passes its texts through the join, so a
-// text with a registered name and another content is a name clash.
-// PREVENTS: a module that shadows a compiled-in one being discarded with no
-// message, and the caller reading a schema it did not ask for.
-func TestModuleTextRoadRefusesRegisteredModule(t *testing.T) {
-	_, err := YANGSchemaWithPlugins(map[string]string{
-		"ze-plugin-conf.yang": `module ze-plugin-conf {
+// TestJoinExternalModulesRefusesDifferentSourceForCompiledInModule confirms
+// a candidate cannot shadow an existing generated module.
+func TestJoinExternalModulesRefusesDifferentSourceForCompiledInModule(t *testing.T) {
+	_, err := JoinExternalModules([]yang.ExternalModule{{
+		Plugin: "acme", Module: "ze-plugin-conf", Namespace: "urn:acme:shadow",
+		Text: `module ze-plugin-conf {
     namespace "urn:acme:shadow";
     prefix shadow;
     container acme-shadow { leaf enabled { type boolean; } }
 }`,
-	})
+	}})
 	require.Error(t, err)
 	var refusal *opererr.Error
 	require.True(t, errors.As(err, &refusal), "the refusal is %T, want an operator error", err)
@@ -209,52 +174,38 @@ func TestModuleTextRoadRefusesRegisteredModule(t *testing.T) {
 	assert.Contains(t, err.Error(), "compiled into ze")
 }
 
-// TestYANGSchemaAndValidatorWithPluginsReuseCacheForSharedSet proves that when
-// loadYANGModules answers the shared DefaultLoader set (nil map or only texts
-// already in the registered set), YANGSchemaWithPlugins and
-// YANGValidatorWithPlugins return the cached YANGSchema and YANGValidator
-// pointers rather than rebuilding, while MigrationSchema still returns a fresh
-// schema and an unregistered module text builds a distinct schema and validator.
-//
-// VALIDATES: spec-plugin-external-yang-at-startup row 7 (G-4): cache reuse on
-// the command-line text road when the module set is the shared one.
-// PREVENTS: paying an uncached schema and validator build on every start or
-// reload with an in-tree `--plugin`, or mutating the shared cache in
-// MigrationSchema.
-func TestYANGSchemaAndValidatorWithPluginsReuseCacheForSharedSet(t *testing.T) {
+// TestYANGSchemaAndValidatorReuseCache confirms repeated reads share the
+// compiled-in schema and validator. Migration and joining an external module
+// each build private state.
+func TestYANGSchemaAndValidatorReuseCache(t *testing.T) {
 	cachedSchema, err := YANGSchema()
 	require.NoError(t, err)
 	cachedValidator, err := YANGValidator()
 	require.NoError(t, err)
 
-	nilSchema, err := YANGSchemaWithPlugins(nil)
+	schema, err := YANGSchema()
 	require.NoError(t, err)
-	assert.Same(t, cachedSchema, nilSchema)
+	assert.Same(t, cachedSchema, schema)
 
-	nilValidator, err := YANGValidatorWithPlugins(nil)
+	validator, err := YANGValidator()
 	require.NoError(t, err)
-	assert.Same(t, cachedValidator, nilValidator)
-
-	registeredTexts := map[string]string{"ze-plugin-conf.yang": registeredModuleText(t, "ze-plugin-conf.yang")}
-	regSchema, err := YANGSchemaWithPlugins(registeredTexts)
-	require.NoError(t, err)
-	assert.Same(t, cachedSchema, regSchema)
-
-	regValidator, err := YANGValidatorWithPlugins(registeredTexts)
-	require.NoError(t, err)
-	assert.Same(t, cachedValidator, regValidator)
+	assert.Same(t, cachedValidator, validator)
 
 	migSchema, err := MigrationSchema()
 	require.NoError(t, err)
 	assert.NotSame(t, cachedSchema, migSchema)
 
-	externalTexts := map[string]string{"acme-monitor-conf.yang": joinedMonitorModule}
-	extSchema, err := YANGSchemaWithPlugins(externalTexts)
+	externals := []yang.ExternalModule{{
+		Plugin: "acme", Module: "acme-monitor-conf", Namespace: "urn:acme:monitor", Text: joinedMonitorModule,
+	}}
+	resolved, err := JoinExternalModules(externals)
+	require.NoError(t, err)
+	extSchema, err := SchemaOf(resolved)
 	require.NoError(t, err)
 	assert.NotSame(t, cachedSchema, extSchema)
 	assert.NotNil(t, extSchema.Get("acme-monitor"))
 
-	extValidator, err := YANGValidatorWithPlugins(externalTexts)
+	extValidator, err := validatorFromResolved(resolved)
 	require.NoError(t, err)
 	assert.NotSame(t, cachedValidator, extValidator)
 }

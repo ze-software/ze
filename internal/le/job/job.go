@@ -954,6 +954,21 @@ func (a *Admission) stream(ctx context.Context, argv []string, dir string, envir
 		out = io.MultiWriter(a.Out, logFile)
 	}
 
+	preparation, err := PrepareGoYANG(argv, dir, environ)
+	if err != nil {
+		a.note(errorLine(err))
+		return gaterun.CannotStart
+	}
+	if preparation != nil {
+		code := a.streamCommand(ctx, preparation.Argv, preparation.Dir, preparation.Environ, out)
+		if code != 0 {
+			return code
+		}
+	}
+	return a.streamCommand(ctx, argv, dir, environ, out)
+}
+
+func (a *Admission) streamCommand(ctx context.Context, argv []string, dir string, environ []string, out io.Writer) int {
 	// ctx is the caller's signal root, or Background, and never a deadline. A
 	// job that needs a wall-clock cap carries the cap in its OWN argv. There,
 	// `timeout` can signal the complete process group. A deadline here would
@@ -994,7 +1009,7 @@ func (a *Admission) stream(ctx context.Context, argv []string, dir string, envir
 	}
 
 	stop := forwardSignals(cmd)
-	err = cmd.Wait()
+	err := cmd.Wait()
 	stop()
 
 	if err != nil {

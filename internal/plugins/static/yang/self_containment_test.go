@@ -10,7 +10,7 @@ func TestStaticCmdSchemaOwnsShowStatic(t *testing.T) {
 		`ze:command "ze-static:show-static"`,
 		"container static",
 	} {
-		if !strings.Contains(ZeStaticCmdYANG, want) {
+		if !strings.Contains(ZeStaticCmd.SourceText(), want) {
 			t.Errorf("ze-static-cmd.yang must declare %q so removing static removes the surface", want)
 		}
 	}

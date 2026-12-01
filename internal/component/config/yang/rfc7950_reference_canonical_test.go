@@ -45,7 +45,7 @@ const canonicalModule = `module cv-conf {
 // canonicalValidator loads canonicalModule.
 func canonicalValidator(t *testing.T) *Validator {
 	t.Helper()
-	loader := NewLoader()
+	loader := newFixtureCompiler()
 	require.NoError(t, loader.AddModuleFromText("cv-conf.yang", canonicalModule))
 	resolved, err := loader.Resolve()
 	require.NoError(t, err)

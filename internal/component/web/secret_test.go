@@ -19,8 +19,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/ze-software/ze/internal/component/config"
-	configyang "github.com/ze-software/ze/internal/component/config/yang"
 	"github.com/ze-software/ze/internal/test/golden"
+	"github.com/ze-software/ze/internal/test/yangtest"
 )
 
 // storedSecret is the value an operator configured. No response body carries
@@ -235,7 +235,7 @@ func registerSecretTransportSchema(t *testing.T, fixture *config.Schema) *config
     }
   }
 }`
-	t.Cleanup(configyang.RegisterModuleForTest("ze-web-render-secret-conf.yang", module))
+	t.Cleanup(yangtest.UseModule(t, "ze-web-render-secret-conf.yang", module))
 	schema, err := config.YANGSchema()
 	require.NoError(t, err)
 	return schema

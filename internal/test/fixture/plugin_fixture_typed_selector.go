@@ -12,6 +12,7 @@ import (
 	"sync"
 
 	"github.com/ze-software/ze/internal/component/command"
+	"github.com/ze-software/ze/internal/component/config"
 	yangloader "github.com/ze-software/ze/internal/component/config/yang"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/test/externalyang"
@@ -69,19 +70,14 @@ func typedSelectorProvider(ctx context.Context, args []string) error {
 }
 
 func typedSelectorServe(ctx context.Context, registration *sdk.Registration) error {
-	loader := yangloader.NewLoader()
-	if err := loader.LoadEmbedded(); err != nil {
-		return err
-	}
-	if err := loader.LoadRegistered(); err != nil {
-		return err
-	}
+	var declarations []yangloader.ExternalModule
 	for _, module := range externalyang.TypedSelectorModules() {
-		if err := loader.AddModuleFromText(module.Name, module.Text); err != nil {
-			return err
-		}
+		declarations = append(declarations, yangloader.ExternalModule{
+			Plugin: externalyang.TypedSelectorProvider, Module: module.Name,
+			Namespace: module.Namespace, Text: module.Text,
+		})
 	}
-	schema, err := loader.Resolve()
+	schema, err := config.JoinExternalModules(declarations)
 	if err != nil {
 		return err
 	}

@@ -275,7 +275,8 @@ func sweepExternalModules() []configyang.ExternalModule {
 
 // publishSweepModules makes modules the external layer of the process's
 // module set until t ends, when it restores what it found. It runs before the
-// first body: runValidation starts no plugin program, and in a process whose
+// first body, alongside the selected fixtures' participant declarations.
+// runValidation starts no plugin program, and in a process whose
 // set is not fixed it fixes it to the compiled-in one
 // (config.SchemaWithDeclaredPlugins), which refuses every section of the test
 // plugin. With the set fixed here, as a daemon's is at boot, a body is judged
@@ -291,6 +292,19 @@ func publishSweepModules(t *testing.T, modules []configyang.ExternalModule) {
 		return
 	}
 	t.Cleanup(config.ResetDeclaredSchemasForTest())
+	for _, declaration := range externalyang.ConfigDeclarations() {
+		if len(declaration.ParticipantNodes) == 0 {
+			continue
+		}
+		selected := slices.ContainsFunc(modules, func(module configyang.ExternalModule) bool {
+			return module.Plugin == declaration.Plugin && module.Module == declaration.Module.Name
+		})
+		if selected {
+			config.RecordExternalBusDecl(config.ExternalBusDecl{
+				Endpoint: declaration.Plugin, ParticipantNodes: declaration.ParticipantNodes,
+			})
+		}
+	}
 	if err := config.PublishExternalModules(modules); err != nil {
 		t.Fatalf("publish the registered external fixture modules: %v", err)
 	}

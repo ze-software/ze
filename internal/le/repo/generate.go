@@ -60,9 +60,9 @@ type generationAction struct {
 }
 
 var generationActions = []generationAction{
+	{area: "yang glue", verb: verbUpdate, answer: yangglue.Answer},
 	{area: "plugin imports", verb: verbUpdate, answer: pluginimports.Answer},
 	{area: "plugin gated-table", verb: verbUpdate, answer: gatedtable.Answer},
-	{area: "yang glue", verb: verbUpdate, answer: yangglue.Answer},
 	{area: "repo feature-tags", verb: verbUpdate, answer: repofeaturetags.Answer},
 	{area: "web assets", verb: verbUpdate, answer: webassets.Answer},
 	{area: "web vendor", verb: verbUpdate, answer: webvendor.Answer},

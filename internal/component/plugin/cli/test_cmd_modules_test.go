@@ -9,8 +9,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	configyang "github.com/ze-software/ze/internal/component/config/yang"
+	"github.com/ze-software/ze/internal/component/config/yang/coreyang"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
+	"github.com/ze-software/ze/internal/test/yangtest"
 )
 
 // pluginModulesFixtureYANG is the module text of the throwaway registration:
@@ -34,44 +35,44 @@ const pluginModulesFixtureYANG = `module ze-plugin-modules-fixture-conf {
 // line's.
 // PREVENTS: an invented file name ("ze-<plugin>.yang") or a random order in the
 // operator's output.
-// Method: a throwaway registration and its module, both restored when the test
-// ends, so the answer does not depend on the feature tags of this binary.
+// Method: a temporary plugin registration names a generated core module
+// that every feature selection links.
 func TestPluginModuleFilesNamesTheRegisteredModule(t *testing.T) {
 	const pluginName = "test-plugin-modules-fixture"
-	const moduleFile = "ze-plugin-modules-fixture-conf.yang"
+	const moduleFile = "ze-types.yang"
 	snap := registry.Snapshot()
 	t.Cleanup(func() { registry.Restore(snap) })
 	require.NoError(t, registry.Register(registry.Registration{
 		Name:        pluginName,
 		Description: "module list test fixture",
-		YANG:        pluginModulesFixtureYANG,
+		YANG:        coreyang.ZeTypes,
 		RunEngine:   func(net.Conn) int { return 0 },
 		CLIHandler:  func([]string) int { return 0 },
 	}))
-	t.Cleanup(configyang.RegisterModuleForTest(moduleFile, pluginModulesFixtureYANG))
 
 	files, unregistered := pluginModuleFiles([]string{"ze." + pluginName, "no-such-plugin", pluginName})
 
 	assert.Equal(t, []string{moduleFile}, files)
-	assert.Empty(t, unregistered, "a plugin whose module init() registered is loaded")
+	assert.Empty(t, unregistered, "the generated core module is registered")
 }
 
-// TestPluginModuleFilesSaysWhenNoModuleCarriesTheText proves a plugin whose
-// YANG text no registered module carries is reported apart, never dropped and
-// never counted as loaded: this command's schema is the registered set alone.
+// TestPluginModuleFilesSaysWhenNoModuleIsLinked proves a plugin whose
+// compiled module is absent from the registered inventory is reported apart, never dropped and
+// never counted as loaded.
 //
 // VALIDATES: the plugin is answered in unregistered, once, under its name
 // without the "ze." prefix, and no file is listed for it.
 // PREVENTS: a count and a list that silently omit a plugin that declares YANG,
 // or that call loaded a module the parse does not hold.
-func TestPluginModuleFilesSaysWhenNoModuleCarriesTheText(t *testing.T) {
+func TestPluginModuleFilesSaysWhenNoModuleIsLinked(t *testing.T) {
 	const pluginName = "test-plugin-modules-unregistered"
 	snap := registry.Snapshot()
 	t.Cleanup(func() { registry.Restore(snap) })
+	compiled := yangtest.CompilePluginModule(t, "ze-plugin-modules-fixture-conf.yang", pluginModulesFixtureYANG)
 	require.NoError(t, registry.Register(registry.Registration{
 		Name:        pluginName,
 		Description: "module list test fixture with no registered module",
-		YANG:        pluginModulesFixtureYANG,
+		YANG:        compiled,
 		RunEngine:   func(net.Conn) int { return 0 },
 		CLIHandler:  func([]string) int { return 0 },
 	}))

@@ -231,6 +231,13 @@ func positionalReferenceRoots(t *testing.T, resolved *yang.Resolved) []*gyang.En
 		haveMain := false
 		for _, source := range module.Sources {
 			if source.Name == name {
+				// The linked participant module renders its main source
+				// on request; its declaration only holds the source name.
+				main, found := resolved.ModuleSource(name)
+				if !found {
+					t.Fatalf("selected module %s has no main source", name)
+				}
+				source = main
 				haveMain = true
 			}
 			if source.Text == "" {

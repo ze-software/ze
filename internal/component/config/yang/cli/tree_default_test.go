@@ -6,7 +6,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/ze-software/ze/internal/component/config/yang"
+	"github.com/ze-software/ze/internal/component/config/yang/compiler"
 )
 
 // VALIDATES: the default the analysis tree shows for a leaf is the value the
@@ -32,7 +32,7 @@ func TestYangDefaultAgreesWithTheConfigTree(t *testing.T) {
 		{`leaf a { type uint8; }`, ""},
 	}
 	for _, tc := range cases {
-		loader := yang.NewLoader()
+		loader := compiler.NewLoader()
 		require.NoError(t, loader.AddModuleFromText("m.yang",
 			`module m { namespace "urn:m"; prefix m; `+tc.leaf+` }`), "%s", tc.leaf)
 		schema, err := loader.Resolve()

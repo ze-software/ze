@@ -106,7 +106,7 @@ func init() {
 		Name:        "flow-export",
 		Description: "sFlow, NetFlow v9, and IPFIX counter export",
 		Features:    "yang",
-		YANG:        flowexportyang.ZeFlowExportConfYANG,
+		YANG:        flowexportyang.ZeFlowExportConf,
 		ConfigRoots: []string{configRootFlowExport},
 		// Counter export is driven by the interface rate tracker's per-second
 		// snapshot callback (RegisterCollectNotify -> notifyFromRateTracker).

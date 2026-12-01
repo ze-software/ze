@@ -23,7 +23,7 @@ import (
 // name and for the absent leaf.
 func TestEncodingDefaultMatchesYANG(t *testing.T) {
 	modules := yang.NewModules()
-	require.NoError(t, modules.Parse(softveryang.ZeSoftverYANG, "ze-softver.yang"))
+	require.NoError(t, modules.Parse(softveryang.ZeSoftver.SourceText(), "ze-softver.yang"))
 	module := modules.Modules["ze-softver"]
 	require.NotNil(t, module, "the embedded module must parse as ze-softver")
 

@@ -28,7 +28,7 @@ func init() {
 		Name:        Name,
 		Description: "Traffic shaping for L2TP subscriber sessions",
 		Features:    "yang",
-		YANG:        yang.ZeL2TPShaperConfYANG,
+		YANG:        yang.ZeL2TPShaperConf,
 		ConfigRoots: []string{configRootL2TP},
 		// StartAfter, never a load: the shaper listens for the RADIUS rate
 		// change l2tp-auth-radius emits, and shapes at the configured rate

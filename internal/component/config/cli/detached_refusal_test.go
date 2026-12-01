@@ -11,8 +11,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/ze-software/ze/internal/component/config"
-	configyang "github.com/ze-software/ze/internal/component/config/yang"
 	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/test/yangtest"
 )
 
 // TestDetachedSetRefusalMatchesTheNativeCommand compares the actual root
@@ -52,7 +52,7 @@ func TestDetachedSetRefusalMatchesTheNativeCommand(t *testing.T) {
 // inside the schema's accepted values, so the native why and fix need masking
 // as well as the problem. A valid enum control must still produce a document.
 func TestDetachedSetRefusalMasksEveryNativePart(t *testing.T) {
-	t.Cleanup(configyang.RegisterModuleForTest("ze-detached-refusal-probe-conf.yang", `module ze-detached-refusal-probe-conf {
+	t.Cleanup(yangtest.UseModule(t, "ze-detached-refusal-probe-conf.yang", `module ze-detached-refusal-probe-conf {
   yang-version 1.1;
   namespace "urn:ze:detached-refusal-probe";
   prefix probe;

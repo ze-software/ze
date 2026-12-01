@@ -25,14 +25,7 @@ func TestHealthRPCsAbsentWithoutOwner(t *testing.T) {
 	if len(pluginreg.Names()) == 0 {
 		t.Fatal("plugin registry empty; cannot validate health rpc absence (all.go not linked)")
 	}
-	loader := configyang.NewLoader()
-	if err := loader.LoadEmbedded(); err != nil {
-		t.Fatalf("LoadEmbedded: %v", err)
-	}
-	if err := loader.LoadRegistered(); err != nil {
-		t.Fatalf("LoadRegistered: %v", err)
-	}
-	schema, err := loader.Resolve()
+	schema, err := configyang.DefaultLoader()
 	if err != nil {
 		t.Fatalf("Resolve: %v", err)
 	}

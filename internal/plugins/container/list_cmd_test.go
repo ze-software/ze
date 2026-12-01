@@ -35,7 +35,7 @@ const listedImage = "docker.io/library/redis:latest"
 // refused as unknown; drop listCommandDecl from commandDecls and the
 // declaration is missing.
 func TestContainerListIsDeclaredOnEverySurface(t *testing.T) {
-	if !strings.Contains(containeryang.ZeContainerCmdYANG, `ze:command "`+wireShowList+`";`) {
+	if !strings.Contains(containeryang.ZeContainerCmd.SourceText(), `ze:command "`+wireShowList+`";`) {
 		t.Errorf("the command module binds no node to %s", wireShowList)
 	}
 	proxy := listCommandRPC()

@@ -6,6 +6,7 @@
 package buildcompile
 
 import (
+	"os"
 	"path/filepath"
 	"reflect"
 	"runtime"
@@ -174,6 +175,9 @@ func effectiveEnvironment(entries []string) map[string]string {
 
 func TestCompilerFailureIsTheActionExitAndTheStructuredReportCode(t *testing.T) {
 	root := t.TempDir()
+	if err := os.Mkdir(filepath.Join(root, "internal"), 0o755); err != nil {
+		t.Fatal(err)
+	}
 	toolchain := parityToolchain(root)
 	plans := []buildPlan{
 		hostPlan(root, toolchain),
@@ -221,6 +225,9 @@ func TestCompilerFailureIsTheActionExitAndTheStructuredReportCode(t *testing.T) 
 
 func TestSuccessfulBuildReportsTheArtifactAndZeroExit(t *testing.T) {
 	root := t.TempDir()
+	if err := os.Mkdir(filepath.Join(root, "internal"), 0o755); err != nil {
+		t.Fatal(err)
+	}
 	toolchain := parityToolchain(root)
 	plans := []buildPlan{
 		hostPlan(root, toolchain),

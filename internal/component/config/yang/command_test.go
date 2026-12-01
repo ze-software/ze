@@ -21,7 +21,7 @@ import (
 
 // loadCmdModule is a test helper that loads a -cmd.yang file by path into a loader.
 // The loader must already have LoadEmbedded() called (for ze-extensions import).
-func loadCmdModule(t *testing.T, loader *Loader, path string) {
+func loadCmdModule(t *testing.T, loader FixtureCompiler, path string) {
 	t.Helper()
 	content, err := os.ReadFile(path)
 	require.NoError(t, err, "reading %s", path)
@@ -32,8 +32,8 @@ func loadCmdModule(t *testing.T, loader *Loader, path string) {
 // Each consumer gets its own command tree, while its dispatch and help indexes
 // describe the same aliases and typed arguments as that tree.
 func TestBuildCommandMetadata(t *testing.T) {
-	loader := NewLoader()
-	require.NoError(t, loader.LoadEmbedded())
+	loader := newFixtureCompiler()
+	require.NoError(t, loader.AddCoreSources())
 	require.NoError(t, loader.AddModuleFromText("metadata-cmd.yang", `module metadata-cmd {
  namespace "urn:test:metadata"; prefix meta;
  import ze-extensions { prefix ze; }
@@ -69,9 +69,9 @@ func TestBuildCommandMetadata(t *testing.T) {
 // VALIDATES: goyang parses ze:command with handler argument on config false containers.
 // PREVENTS: Command tree walker missing executable command nodes or losing WireMethod.
 func TestCommandExtension(t *testing.T) {
-	loader := NewLoader()
+	loader := newFixtureCompiler()
 
-	err := loader.LoadEmbedded()
+	err := loader.AddCoreSources()
 	require.NoError(t, err)
 
 	yangText := `
@@ -143,9 +143,9 @@ module test-cmd {
 // VALIDATES: goyang parses ze:edit-shortcut on command containers.
 // PREVENTS: Edit mode missing shortcut commands.
 func TestEditShortcutExtension(t *testing.T) {
-	loader := NewLoader()
+	loader := newFixtureCompiler()
 
-	err := loader.LoadEmbedded()
+	err := loader.AddCoreSources()
 	require.NoError(t, err)
 
 	yangText := `
@@ -221,8 +221,8 @@ const cmdBase = "../../../component/cmd/"
 // VALIDATES: Peer command YANG module loads with correct hierarchy and WireMethod refs.
 // PREVENTS: Peer commands missing or mislinked in the command tree.
 func TestPeerCmdModule(t *testing.T) {
-	loader := NewLoader()
-	err := loader.LoadEmbedded()
+	loader := newFixtureCompiler()
+	err := loader.AddCoreSources()
 	require.NoError(t, err)
 	loadCmdModule(t, loader, cmdPluginBase+"cmd/peer/yang/ze-peer-cmd.yang")
 	schema, err := loader.Resolve()
@@ -268,8 +268,8 @@ func TestPeerCmdModule(t *testing.T) {
 // VALIDATES: RIB command YANG module loads with correct hierarchy and WireMethod refs.
 // PREVENTS: RIB commands missing from the command tree.
 func TestRibCmdModule(t *testing.T) {
-	loader := NewLoader()
-	err := loader.LoadEmbedded()
+	loader := newFixtureCompiler()
+	err := loader.AddCoreSources()
 	require.NoError(t, err)
 	loadCmdModule(t, loader, cmdPluginBase+"cmd/rib/yang/ze-rib-cmd.yang")
 	schema, err := loader.Resolve()
@@ -310,8 +310,8 @@ func TestRibCmdModule(t *testing.T) {
 // VALIDATES: Refresh command YANG module loads with correct hierarchy.
 // PREVENTS: Route refresh commands missing from the command tree.
 func TestRefreshCmdModule(t *testing.T) {
-	loader := NewLoader()
-	err := loader.LoadEmbedded()
+	loader := newFixtureCompiler()
+	err := loader.AddCoreSources()
 	require.NoError(t, err)
 	loadCmdModule(t, loader, cmdPluginBase+"route_refresh/yang/ze-refresh-cmd.yang")
 	schema, err := loader.Resolve()
@@ -335,8 +335,8 @@ func TestRefreshCmdModule(t *testing.T) {
 // VALIDATES: Meta command YANG module loads with help, command, event, plugin groups.
 // PREVENTS: Introspection commands missing from the command tree.
 func TestMetaCmdModule(t *testing.T) {
-	loader := NewLoader()
-	err := loader.LoadEmbedded()
+	loader := newFixtureCompiler()
+	err := loader.AddCoreSources()
 	require.NoError(t, err)
 	loadCmdModule(t, loader, "../../../plugins/meta/yang/ze-command-meta-cmd.yang")
 	schema, err := loader.Resolve()
@@ -369,8 +369,8 @@ func TestSimpleCmdModules(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			loader := NewLoader()
-			err := loader.LoadEmbedded()
+			loader := newFixtureCompiler()
+			err := loader.AddCoreSources()
 			require.NoError(t, err)
 			loadCmdModule(t, loader, tt.path)
 			schema, err := loader.Resolve()
@@ -394,8 +394,8 @@ func TestSimpleCmdModules(t *testing.T) {
 // VALIDATES: ze-bgp:commit does not have ze:edit-shortcut.
 // PREVENTS: Confusion between editor commit and RPC commit.
 func TestCommitNoEditShortcut(t *testing.T) {
-	loader := NewLoader()
-	err := loader.LoadEmbedded()
+	loader := newFixtureCompiler()
+	err := loader.AddCoreSources()
 	require.NoError(t, err)
 	loadCmdModule(t, loader, cmdPluginBase+"cmd/commit/yang/ze-cli-commit-cmd.yang")
 	schema, err := loader.Resolve()
@@ -412,8 +412,8 @@ func TestCommitNoEditShortcut(t *testing.T) {
 // show log recent and request log level, each bound to its ze-log handler.
 // PREVENTS: Plugin self-containment regressions for log commands.
 func TestLogCmdModule(t *testing.T) {
-	loader := NewLoader()
-	err := loader.LoadEmbedded()
+	loader := newFixtureCompiler()
+	err := loader.AddCoreSources()
 	require.NoError(t, err)
 	loadCmdModule(t, loader, "../../../plugins/log/yang/ze-log-cmd.yang")
 	schema, err := loader.Resolve()
@@ -441,8 +441,8 @@ func TestLogCmdModule(t *testing.T) {
 // VALIDATES: Metrics command YANG module loads with metrics > values and metrics > list nodes.
 // PREVENTS: Metrics commands missing from the command tree.
 func TestMetricsCmdModule(t *testing.T) {
-	loader := NewLoader()
-	err := loader.LoadEmbedded()
+	loader := newFixtureCompiler()
+	err := loader.AddCoreSources()
 	require.NoError(t, err)
 	loadCmdModule(t, loader, cmdBase+"metrics/yang/ze-cli-metrics-cmd.yang")
 	schema, err := loader.Resolve()
@@ -464,8 +464,8 @@ func TestMetricsCmdModule(t *testing.T) {
 // VALIDATES: Raw command YANG module loads with send > bgp > raw node.
 // PREVENTS: Raw command missing from the command tree.
 func TestRawCmdModule(t *testing.T) {
-	loader := NewLoader()
-	err := loader.LoadEmbedded()
+	loader := newFixtureCompiler()
+	err := loader.AddCoreSources()
 	require.NoError(t, err)
 	loadCmdModule(t, loader, cmdPluginBase+"cmd/raw/yang/ze-raw-cmd.yang")
 	schema, err := loader.Resolve()
@@ -482,8 +482,8 @@ func TestRawCmdModule(t *testing.T) {
 // VALIDATES: Update command YANG module loads with send > bgp > update node.
 // PREVENTS: Update command missing from the command tree.
 func TestUpdateCmdModule(t *testing.T) {
-	loader := NewLoader()
-	err := loader.LoadEmbedded()
+	loader := newFixtureCompiler()
+	err := loader.AddCoreSources()
 	require.NoError(t, err)
 	loadCmdModule(t, loader, cmdPluginBase+"cmd/update/yang/ze-update-cmd.yang")
 	schema, err := loader.Resolve()
@@ -500,8 +500,8 @@ func TestUpdateCmdModule(t *testing.T) {
 // VALIDATES: Update verb YANG module loads with update > system hierarchy (bgp peer removed).
 // PREVENTS: Update verb missing from the command tree.
 func TestCliUpdateCmdModule(t *testing.T) {
-	loader := NewLoader()
-	err := loader.LoadEmbedded()
+	loader := newFixtureCompiler()
+	err := loader.AddCoreSources()
 	require.NoError(t, err)
 	loadCmdModule(t, loader, cmdBase+"update/yang/ze-cli-update-cmd.yang")
 	schema, err := loader.Resolve()
@@ -523,8 +523,8 @@ func TestCliUpdateCmdModule(t *testing.T) {
 // VALIDATES: Set verb YANG module loads with set > system hierarchy (bgp peer removed).
 // PREVENTS: Set verb missing from the command tree.
 func TestCliSetCmdModule(t *testing.T) {
-	loader := NewLoader()
-	err := loader.LoadEmbedded()
+	loader := newFixtureCompiler()
+	err := loader.AddCoreSources()
 	require.NoError(t, err)
 	loadCmdModule(t, loader, cmdBase+"set/yang/ze-cli-set-cmd.yang")
 	schema, err := loader.Resolve()
@@ -545,8 +545,8 @@ func TestCliSetCmdModule(t *testing.T) {
 // delete > bgp > peer (ze-bgp:peer-delete), relocated out of the central delete
 // schema, which is now a bare verb-root anchor.
 func TestPeerCmdModuleOwnsDeleteBgpPeer(t *testing.T) {
-	loader := NewLoader()
-	require.NoError(t, loader.LoadEmbedded())
+	loader := newFixtureCompiler()
+	require.NoError(t, loader.AddCoreSources())
 	loadCmdModule(t, loader, "../../../component/bgp/plugins/cmd/peer/yang/ze-peer-cmd.yang")
 	schema, err := loader.Resolve()
 	require.NoError(t, err)
@@ -563,8 +563,8 @@ func TestPeerCmdModuleOwnsDeleteBgpPeer(t *testing.T) {
 // verb-root anchor: the `delete` container exists with no handler and no bgp
 // subtree (delete bgp peer moved to the BGP peer command owner).
 func TestCliDeleteCmdModule(t *testing.T) {
-	loader := NewLoader()
-	require.NoError(t, loader.LoadEmbedded())
+	loader := newFixtureCompiler()
+	require.NoError(t, loader.AddCoreSources())
 	loadCmdModule(t, loader, cmdBase+"delete/yang/ze-cli-delete-cmd.yang")
 	schema, err := loader.Resolve()
 	require.NoError(t, err)
@@ -583,8 +583,8 @@ func TestCliDeleteCmdModule(t *testing.T) {
 // VALIDATES: Multiple YANG modules with overlapping containers merge correctly into command.Node.
 // PREVENTS: Commands missing or duplicated when multiple plugins contribute to the same tree branch.
 func TestBuildCommandTree(t *testing.T) {
-	loader := NewLoader()
-	err := loader.LoadEmbedded()
+	loader := newFixtureCompiler()
+	err := loader.AddCoreSources()
 	require.NoError(t, err)
 
 	// Load 3 modules that all contribute to the "request > peer" container
@@ -640,8 +640,8 @@ func TestBuildCommandTree(t *testing.T) {
 // VALIDATES: Empty tree returned when no command modules are loaded.
 // PREVENTS: Nil panic when no plugins are registered.
 func TestBuildCommandTreeEmpty(t *testing.T) {
-	loader := NewLoader()
-	err := loader.LoadEmbedded()
+	loader := newFixtureCompiler()
+	err := loader.AddCoreSources()
 	require.NoError(t, err)
 	schema, err := loader.Resolve()
 	require.NoError(t, err)
@@ -656,8 +656,8 @@ func TestBuildCommandTreeEmpty(t *testing.T) {
 // VALIDATES: Grouping containers (no ze:command) have no description; command nodes have their YANG description.
 // PREVENTS: Grouping nodes showing up as executable commands in completions.
 func TestBuildCommandTreeCommandNodes(t *testing.T) {
-	loader := NewLoader()
-	err := loader.LoadEmbedded()
+	loader := newFixtureCompiler()
+	err := loader.AddCoreSources()
 	require.NoError(t, err)
 	loadCmdModule(t, loader, cmdPluginBase+"cmd/rib/yang/ze-rib-cmd.yang")
 	schema, err := loader.Resolve()
@@ -713,9 +713,9 @@ func TestBuildCommandTreeCommandNodes(t *testing.T) {
 // VALIDATES: System command YANG module loads with correct hierarchy and WireMethod refs.
 // PREVENTS: System commands missing from the unified tree.
 func TestSystemCmdModuleLoads(t *testing.T) {
-	loader := NewLoader()
+	loader := newFixtureCompiler()
 
-	err := loader.LoadEmbedded()
+	err := loader.AddCoreSources()
 	require.NoError(t, err)
 	loadCmdModule(t, loader, "../../../core/ipc/yang/ze-system-cmd.yang")
 	schema, err := loader.Resolve()
@@ -758,9 +758,9 @@ func TestSystemCmdModuleLoads(t *testing.T) {
 // VALIDATES: Plugin command YANG module loads with correct hierarchy and WireMethod refs.
 // PREVENTS: Plugin commands missing from the unified tree.
 func TestPluginCmdModuleLoads(t *testing.T) {
-	loader := NewLoader()
+	loader := newFixtureCompiler()
 
-	err := loader.LoadEmbedded()
+	err := loader.AddCoreSources()
 	require.NoError(t, err)
 	loadCmdModule(t, loader, "../../../core/ipc/yang/ze-plugin-cmd.yang")
 	schema, err := loader.Resolve()
@@ -804,8 +804,8 @@ func TestGetBackendExtension_Absent(t *testing.T) {
 // VALIDATES: AC-9 — ["kernel"] for ze:backend "kernel".
 // PREVENTS: backend annotation silently ignored.
 func TestGetBackendExtension_Single(t *testing.T) {
-	loader := NewLoader()
-	err := loader.LoadEmbedded()
+	loader := newFixtureCompiler()
+	err := loader.AddCoreSources()
 	require.NoError(t, err)
 
 	yangText := `
@@ -840,8 +840,8 @@ module test-backend {
 // VALIDATES: AC-10 — ["kernel","vpp"] for ze:backend "kernel vpp", deduplicated.
 // PREVENTS: duplicate backend entries or dropped backends.
 func TestGetBackendExtension_Multi(t *testing.T) {
-	loader := NewLoader()
-	err := loader.LoadEmbedded()
+	loader := newFixtureCompiler()
+	err := loader.AddCoreSources()
 	require.NoError(t, err)
 
 	yangText := `
@@ -887,8 +887,8 @@ module test-backend-multi {
 // VALIDATES: mergeYANGEntry reads ze:backend and populates command.Node.Backend.
 // PREVENTS: command tree missing backend info for filtering.
 func TestBuildCommandTreeBackend(t *testing.T) {
-	loader := NewLoader()
-	err := loader.LoadEmbedded()
+	loader := newFixtureCompiler()
+	err := loader.AddCoreSources()
 	require.NoError(t, err)
 
 	yangText := `
@@ -948,8 +948,8 @@ module test-backend-tree-cmd {
 // (internal/component/bgp/plugins/cmd/policy/handler.go) documents and the
 // alphabet inverts it.
 func TestArgDefFromEnumYANG(t *testing.T) {
-	loader := NewLoader()
-	require.NoError(t, loader.LoadEmbedded())
+	loader := newFixtureCompiler()
+	require.NoError(t, loader.AddCoreSources())
 
 	yangText := `
 module test-enum-cmd {
@@ -995,8 +995,8 @@ module test-enum-cmd {
 //
 // VALIDATES: AC-2 -- union leaf produces ArgDef with extracted enum values.
 func TestArgDefFromUnionYANG(t *testing.T) {
-	loader := NewLoader()
-	require.NoError(t, loader.LoadEmbedded())
+	loader := newFixtureCompiler()
+	require.NoError(t, loader.AddCoreSources())
 
 	yangText := `
 module test-union-cmd {
@@ -1062,8 +1062,8 @@ func TestArgDefUnionSkipsUnknownKind(t *testing.T) {
 //
 // VALIDATES: AC-3 -- uint leaf with range produces ArgDef with range metadata.
 func TestArgDefFromUintRangeYANG(t *testing.T) {
-	loader := NewLoader()
-	require.NoError(t, loader.LoadEmbedded())
+	loader := newFixtureCompiler()
+	require.NoError(t, loader.AddCoreSources())
 
 	yangText := `
 module test-uint-cmd {
@@ -1110,8 +1110,8 @@ module test-uint-cmd {
 //
 // VALIDATES: AC-4 -- string leaf with pattern produces ArgDef with Pattern.
 func TestArgDefFromPatternYANG(t *testing.T) {
-	loader := NewLoader()
-	require.NoError(t, loader.LoadEmbedded())
+	loader := newFixtureCompiler()
+	require.NoError(t, loader.AddCoreSources())
 
 	yangText := `
 module test-pattern-cmd {
@@ -1162,8 +1162,8 @@ module test-pattern-cmd {
 // VALIDATES: RFC 7950 Sections 9.4.4 and 9.4.5 on command arguments.
 // PREVENTS: a length or an inherited pattern that constrains nothing.
 func TestArgDefCarriesLengthAndEveryPattern(t *testing.T) {
-	loader := NewLoader()
-	require.NoError(t, loader.LoadEmbedded())
+	loader := newFixtureCompiler()
+	require.NoError(t, loader.AddCoreSources())
 
 	yangText := `
 module test-length-cmd {
@@ -1237,8 +1237,8 @@ module test-length-cmd {
 // VALIDATES: RFC 7950 Section 9.4.5 pattern restricts the value as a whole.
 // PREVENTS: an alternation that admits a value either branch only touches.
 func TestArgDefPatternAlternationIsWholeValue(t *testing.T) {
-	loader := NewLoader()
-	require.NoError(t, loader.LoadEmbedded())
+	loader := newFixtureCompiler()
+	require.NoError(t, loader.AddCoreSources())
 
 	yangText := `
 module test-alt-cmd {
@@ -1279,8 +1279,8 @@ module test-alt-cmd {
 //
 // VALIDATES: AC-18 -- all commands with typed args have ArgDefs after BuildCommandTree.
 func TestArgDefsPopulated(t *testing.T) {
-	loader := NewLoader()
-	require.NoError(t, loader.LoadEmbedded())
+	loader := newFixtureCompiler()
+	require.NoError(t, loader.AddCoreSources())
 
 	// Load all real -cmd YANG modules. The show route/neighbor/arp subtree
 	// is owned by the iface component (it reads the kernel tables through the
@@ -1381,8 +1381,8 @@ func TestArgDefsPopulated(t *testing.T) {
 // another: host is the typed address, and search and view are the enumerations
 // whose one value each is the bare word the grammar offers.
 func TestShowMTUArgDefsByName(t *testing.T) {
-	loader := NewLoader()
-	require.NoError(t, loader.LoadEmbedded())
+	loader := newFixtureCompiler()
+	require.NoError(t, loader.AddCoreSources())
 	loadCmdModule(t, loader, cmdBase+"show/yang/ze-cli-show-cmd.yang")
 	loadCmdModule(t, loader, "../../mtu/yang/ze-mtu-cmd.yang")
 	schema, err := loader.Resolve()
@@ -1427,8 +1427,8 @@ func navigateTree(root *command.Node, path string) *command.Node {
 // (create interface dummy name <name>), per cli.md R6.
 // PREVENTS: Compound commands silently losing auto-ensure behavior.
 func TestBuildCommandTreeEnsureExists(t *testing.T) {
-	loader := NewLoader()
-	err := loader.LoadEmbedded()
+	loader := newFixtureCompiler()
+	err := loader.AddCoreSources()
 	require.NoError(t, err)
 	loadCmdModule(t, loader, "../../../component/iface/yang/ze-iface-cmd.yang")
 	schema, err := loader.Resolve()
@@ -1592,8 +1592,8 @@ module test-order-cmd {
 // PREVENTS: `request outgoing-call called <called> remote <remote>`, which is
 // what an alphabetical sort renders and what no operator reads in a document.
 func TestArgDefsFollowDeclarationOrder(t *testing.T) {
-	loader := NewLoader()
-	require.NoError(t, loader.LoadEmbedded())
+	loader := newFixtureCompiler()
+	require.NoError(t, loader.AddCoreSources())
 	require.NoError(t, loader.AddModuleFromText("test-order-cmd.yang", declarationOrderModule))
 	schema, err := loader.Resolve()
 	require.NoError(t, err)
@@ -1614,8 +1614,8 @@ func TestArgDefsFollowDeclarationOrder(t *testing.T) {
 func TestArgDefsAreDeterministic(t *testing.T) {
 	var first []string
 	for run := range 12 {
-		loader := NewLoader()
-		require.NoError(t, loader.LoadEmbedded())
+		loader := newFixtureCompiler()
+		require.NoError(t, loader.AddCoreSources())
 		require.NoError(t, loader.AddModuleFromText("test-order-cmd.yang", declarationOrderModule))
 		schema, err := loader.Resolve()
 		require.NoError(t, err)
@@ -1644,8 +1644,8 @@ func TestArgDefsAreDeterministic(t *testing.T) {
 // keyword; and a group whose order comes from the Children map, which renders
 // differently between two runs of the same binary.
 func TestModifierExtensionBuildsAGroup(t *testing.T) {
-	loader := NewLoader()
-	require.NoError(t, loader.LoadEmbedded())
+	loader := newFixtureCompiler()
+	require.NoError(t, loader.AddCoreSources())
 
 	yangText := `
 module test-modifier-cmd {
@@ -1788,8 +1788,8 @@ module test-inherit-cmd {
 // forced onto `show bgp peer list`, whose Phase 3 mandatory check would then
 // refuse the bare command every .ci in test/ui already runs.
 func TestArgDefsInheritFromTheContainerThatDeclaresThem(t *testing.T) {
-	loader := NewLoader()
-	require.NoError(t, loader.LoadEmbedded())
+	loader := newFixtureCompiler()
+	require.NoError(t, loader.AddCoreSources())
 	require.NoError(t, loader.AddModuleFromText("test-inherit-cmd.yang", inheritedArgModule))
 	schema, err := loader.Resolve()
 	require.NoError(t, err)
@@ -1832,8 +1832,8 @@ func TestArgDefsInheritFromTheContainerThatDeclaresThem(t *testing.T) {
 // PREVENTS: an anchor that reaches the tree but never reaches the line, which
 // the argument assertions above alone would not catch.
 func TestUsageRendersInheritedArguments(t *testing.T) {
-	loader := NewLoader()
-	require.NoError(t, loader.LoadEmbedded())
+	loader := newFixtureCompiler()
+	require.NoError(t, loader.AddCoreSources())
 	require.NoError(t, loader.AddModuleFromText("test-inherit-cmd.yang", inheritedArgModule))
 	schema, err := loader.Resolve()
 	require.NoError(t, err)
@@ -1873,8 +1873,8 @@ func TestGroupingContainerWarnsWhenNoCommandTakesItsValue(t *testing.T) {
 	slog.SetDefault(slog.New(slog.NewTextHandler(&buf, &slog.HandlerOptions{Level: slog.LevelWarn})))
 	defer slog.SetDefault(old)
 
-	loader := NewLoader()
-	require.NoError(t, loader.LoadEmbedded())
+	loader := newFixtureCompiler()
+	require.NoError(t, loader.AddCoreSources())
 	require.NoError(t, loader.AddModuleFromText("test-orphan-cmd.yang", `
 module test-orphan-cmd {
     namespace "urn:test:orphan:cmd";
@@ -1946,8 +1946,8 @@ module test-help-cmd {
 // PREVENTS: the long form and the short form sharing one field, which is the
 // state every renderer guesses its way out of today.
 func TestMergeYANGEntryReadsHelpExtension(t *testing.T) {
-	loader := NewLoader()
-	require.NoError(t, loader.LoadEmbedded())
+	loader := newFixtureCompiler()
+	require.NoError(t, loader.AddCoreSources())
 	require.NoError(t, loader.AddModuleFromText("test-help-cmd.yang", helpExtensionModule))
 	schema, err := loader.Resolve()
 	require.NoError(t, err)
@@ -1970,8 +1970,8 @@ func TestMergeYANGEntryReadsHelpExtension(t *testing.T) {
 // PREVENTS: an unconverted node answering its own summary as its explanation,
 // which hides how much of the tree still needs an explanation written.
 func TestMergeYANGEntryReadsNoHelpExtension(t *testing.T) {
-	loader := NewLoader()
-	require.NoError(t, loader.LoadEmbedded())
+	loader := newFixtureCompiler()
+	require.NoError(t, loader.AddCoreSources())
 	require.NoError(t, loader.AddModuleFromText("test-order-cmd.yang", declarationOrderModule))
 	schema, err := loader.Resolve()
 	require.NoError(t, err)
@@ -2128,8 +2128,8 @@ func TestMergeYANGEntryWireMethodOverwriteIsPerField(t *testing.T) {
 // the leaf's ze:help and ArgDef.Description from its description, and that a
 // leaf declaring one text leaves the other empty rather than derived.
 func TestArgDefForCarriesBothTexts(t *testing.T) {
-	loader := NewLoader()
-	require.NoError(t, loader.LoadEmbedded())
+	loader := newFixtureCompiler()
+	require.NoError(t, loader.AddCoreSources())
 
 	yangText := `
 module texts-cmd {
@@ -2239,8 +2239,8 @@ func TestStrippedCoreCommandModulesCarryAllSummaries(t *testing.T) {
 	cmdFiles := alwaysOnCmdYANGFiles(t)
 	require.NotEmpty(t, cmdFiles, "always-on plugin/all/all.go must yield at least one *-cmd.yang module")
 
-	loader := NewLoader()
-	require.NoError(t, loader.LoadEmbedded())
+	loader := newFixtureCompiler()
+	require.NoError(t, loader.AddCoreSources())
 	for _, path := range cmdFiles {
 		loadCmdModule(t, loader, path)
 	}
@@ -2283,8 +2283,8 @@ func TestStrippedCoreCommandModulesCarryAllSummaries(t *testing.T) {
 // PREVENTS: Duplicate or conflicting ze:help/description declarations between
 // always-on core modules and gated protocol modules.
 func TestFullBuildRequestAndShowPolicyMergeCleanly(t *testing.T) {
-	loader := NewLoader()
-	require.NoError(t, loader.LoadEmbedded())
+	loader := newFixtureCompiler()
+	require.NoError(t, loader.AddCoreSources())
 	for _, path := range []string{
 		"../../../core/ipc/yang/ze-system-cmd.yang",
 		cmdBase + "show/yang/ze-cli-show-cmd.yang",

@@ -5,45 +5,33 @@ import (
 
 	"github.com/ze-software/ze/internal/component/config"
 	configyang "github.com/ze-software/ze/internal/component/config/yang"
+	"github.com/ze-software/ze/internal/component/config/yang/compiler"
 )
 
-// BenchmarkSchemaBuildStages times, and counts the allocations of, each stage
-// of one build of the process's module set and of its config schema, over
-// every module this composition root registers, one line per stage. A change
-// to one stage is judged on that stage's line.
+// BenchmarkSchemaBuildStages measures the production link, config lowering,
+// and shared schema and validator lookups for the compiled-in module set. The source
+// compiler stages use the exact source carried by that set for comparison
+// with builds that compiled their built-ins at startup. Only registered-link,
+// lower, and validator are on the built-in runtime path.
 //
-//	load              yang.StageLoad: every embedded and registered module text parsed into a Loader
-//	process           Loader.StageProcess: goyang's Modules.Process (imports, types, entry trees)
-//	check-extensions  Resolve's checkExtensions, through CompilerStages.RecheckExtensions
-//	check-patterns    Resolve's checkPatterns, the process-wide pattern cache emptied first
-//	check-structure   Resolve's checkStructure
-//	emit              conversion into compiled declarations
-//	link              grafts, deviations, regex tables and identity closure
-//	check-references  linked Resolved.CheckReferences (leafref paths)
-//	resolve           the whole of Loader.Resolve, the cross-check of the compiler stages
-//	lower             config.SchemaOf: the resolved set lowered to config.Schema
+// Each stage's input is prepared outside the timed region. Process and
+// resolve use a fresh Loader per iteration. Cold pattern checks and links
+// empty the pattern cache before timing. The lower line uses a private linked
+// set, so it rebuilds the config schema on every iteration. Validator measures
+// YANGValidator after the shared schema is linked.
 //
-// Method: each line's input is prepared outside the timed region. The process
-// and resolve lines load a fresh Loader each iteration with the timer stopped,
-// because both run once per Loader; resolve also empties the pattern cache, as
-// a process's first Resolve finds it. The checks and the lowering read one
-// Resolved, which none of them writes to: the benchmark's own, resolved from
-// StageLoad's Loader, never a joined set, whose compiled-in modules the
-// checks would skip (the rechecks refuse one, ErrRecheckJoinedSet). Every line reports the module set it
-// measured (modules: the resolved module names; texts: the registered module
-// texts), so two runs are compared over one set only: the set depends on the
-// build tags. The RFC 7950 grammar the structure check builds on first use
-// (sync.OnceValue) is built once per process, by the Resolve that prepares
-// the input, so it is in no line, though a start pays it once.
+// Report time only on the owner's Mac. Allocations are portable.
 //
-// Allocation figures are valid on any host. A time figure is recorded only
-// from a host of known performance (ai/META-DECISIONS.md, "Test systems and
-// labs").
-//
-// VALIDATES: AC-19 of spec-config-yang-compiled-at-build-time, the staged
-// measure of today's schema build.
+// VALIDATES: AC-6 and AC-19 of spec-config-yang-compiled-at-build-time.
 func BenchmarkSchemaBuildStages(b *testing.B) {
-	resolved := resolveCompiledIn(b)
+	registered := configyang.RegisteredCompiledModules()
+	resolved, err := configyang.LinkRegisteredModules()
+	if err != nil {
+		b.Fatal(err)
+	}
+	if _, err := config.YANGValidator(); err != nil {
+		b.Fatal(err)
+	}
 	staged, err := stageLoad(b).StageResolve()
 	if err != nil {
 		b.Fatal(err)
@@ -53,8 +41,11 @@ func BenchmarkSchemaBuildStages(b *testing.B) {
 		b.Fatal(err)
 	}
 	modules := float64(len(resolved.ModuleNames()))
-	texts := float64(len(configyang.Modules()))
-	b.Logf("module set: %.0f resolved modules from %.0f registered module texts", modules, texts)
+	var texts float64
+	for _, module := range registered {
+		texts += float64(len(module.Sources))
+	}
+	b.Logf("module set: %.0f resolved modules from %.0f compiled-in sources", modules, texts)
 	reportModuleSet := func(b *testing.B) {
 		b.Helper()
 		b.ReportMetric(modules, "modules")
@@ -64,7 +55,7 @@ func BenchmarkSchemaBuildStages(b *testing.B) {
 	b.Run("load", func(b *testing.B) {
 		b.ReportAllocs()
 		for b.Loop() {
-			if _, err := configyang.StageLoad(); err != nil {
+			if _, err := compiler.StageLoad(configyang.RegisteredCompiledModules()); err != nil {
 				b.Fatal(err)
 			}
 		}
@@ -124,7 +115,7 @@ func BenchmarkSchemaBuildStages(b *testing.B) {
 	b.Run("link", func(b *testing.B) {
 		b.ReportAllocs()
 		for b.Loop() {
-			if _, err := configyang.StageLink(declarations); err != nil {
+			if _, err := compiler.StageLink(declarations); err != nil {
 				b.Fatal(err)
 			}
 		}
@@ -133,7 +124,7 @@ func BenchmarkSchemaBuildStages(b *testing.B) {
 	b.Run("check-references", func(b *testing.B) {
 		b.ReportAllocs()
 		for b.Loop() {
-			if err := configyang.StageReferences(resolved); err != nil {
+			if err := compiler.StageReferences(resolved); err != nil {
 				b.Fatal(err)
 			}
 		}
@@ -152,6 +143,18 @@ func BenchmarkSchemaBuildStages(b *testing.B) {
 		}
 		reportModuleSet(b)
 	})
+	b.Run("registered-link", func(b *testing.B) {
+		b.ReportAllocs()
+		for b.Loop() {
+			b.StopTimer()
+			configyang.ForgetCompiledPatterns()
+			b.StartTimer()
+			if _, err := configyang.LinkRegisteredModules(); err != nil {
+				b.Fatal(err)
+			}
+		}
+		reportModuleSet(b)
+	})
 	b.Run("lower", func(b *testing.B) {
 		b.ReportAllocs()
 		for b.Loop() {
@@ -161,32 +164,34 @@ func BenchmarkSchemaBuildStages(b *testing.B) {
 		}
 		reportModuleSet(b)
 	})
-}
-
-// resolveCompiledIn answers a Resolved of its own over every registered
-// module, through the real Resolve, for the stages that read one. It also
-// resolves the shared set DefaultLoader answers, which config.SchemaOf asks
-// for on each call: resolved here, that is a cache read inside the lower line
-// rather than a whole build in its first iteration. The Resolved answered is
-// not the shared one, so SchemaOf lowers it on every call instead of answering
-// YANGSchema's cached build.
-func resolveCompiledIn(tb testing.TB) *configyang.Resolved {
-	tb.Helper()
-	if _, err := configyang.DefaultLoader(); err != nil {
-		tb.Fatalf("resolve the shared module set: %v", err)
-	}
-	resolved, err := stageLoad(tb).Resolve()
-	if err != nil {
-		tb.Fatalf("resolve the module set: %v", err)
-	}
-	return resolved
+	b.Run("schema-lookup", func(b *testing.B) {
+		b.ReportAllocs()
+		if _, err := config.YANGSchema(); err != nil {
+			b.Fatal(err)
+		}
+		for b.Loop() {
+			if _, err := config.YANGSchema(); err != nil {
+				b.Fatal(err)
+			}
+		}
+		reportModuleSet(b)
+	})
+	b.Run("validator", func(b *testing.B) {
+		b.ReportAllocs()
+		for b.Loop() {
+			if _, err := config.YANGValidator(); err != nil {
+				b.Fatal(err)
+			}
+		}
+		reportModuleSet(b)
+	})
 }
 
 // stageLoad answers a Loader holding every embedded and registered module,
 // not yet resolved.
-func stageLoad(tb testing.TB) *configyang.Loader {
+func stageLoad(tb testing.TB) *compiler.Loader {
 	tb.Helper()
-	loader, err := configyang.StageLoad()
+	loader, err := compiler.StageLoad(configyang.RegisteredCompiledModules())
 	if err != nil {
 		tb.Fatalf("load the module texts: %v", err)
 	}

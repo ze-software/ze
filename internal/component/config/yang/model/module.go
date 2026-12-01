@@ -124,3 +124,11 @@ type Pattern struct {
 	Expression string
 	Origin     Origin
 }
+
+// SourceText returns the original module text, including its whitespace.
+func (module *Module) SourceText() string {
+	if len(module.Sources) == 0 {
+		return ""
+	}
+	return module.Sources[0].Text
+}

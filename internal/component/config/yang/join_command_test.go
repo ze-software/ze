@@ -82,8 +82,8 @@ const acmeTargetRPC = `ze:rpc "acme-monitor-api:show-target";`
 // joinCompiledWithCommands answers joinCompiled with joinBaseCommands added.
 func joinCompiledWithCommands(t *testing.T) *Resolved {
 	t.Helper()
-	loader := NewLoader()
-	if err := loader.LoadEmbedded(); err != nil {
+	loader := newFixtureCompiler()
+	if err := loader.AddCoreSources(); err != nil {
 		t.Fatalf("LoadEmbedded: %v", err)
 	}
 	for name, text := range map[string]string{
@@ -110,7 +110,7 @@ func joinCompiledWithCommands(t *testing.T) *Resolved {
 // typed argument, and PublishedRPCs links its ze:rpc to the -api rpc.
 // PREVENTS: the join refusing a command module as one that adds nothing.
 func TestJoinAcceptsCommandAndAPIModules(t *testing.T) {
-	joined, err := Join(joinCompiledWithCommands(t),
+	joined, err := joinFixture(joinCompiledWithCommands(t),
 		acmeCommandModules("acme-status", "acmecmd:show-status", acmeTargetRPC), joinValidators())
 	if err != nil {
 		t.Fatalf("Join: %v", err)
@@ -159,7 +159,7 @@ func TestJoinRefusesCommandModuleWithNoCommand(t *testing.T) {
         container acme-idle { config false; }
     }
 }`
-	joined, err := Join(joinCompiled(t), []ExternalModule{acmeModule("acme-idle-cmd", "urn:acme:idle:cmd", module)}, joinValidators())
+	joined, err := joinFixture(joinCompiled(t), []ExternalModule{acmeModule("acme-idle-cmd", "urn:acme:idle:cmd", module)}, joinValidators())
 	requireJoinRefusal(t, joined, err, `plugin "acme"`, `"acme-idle-cmd"`, "adds nothing", "ze:command")
 }
 
@@ -170,7 +170,7 @@ func TestJoinRefusesCommandModuleWithNoCommand(t *testing.T) {
 // PREVENTS: BuildCommandTree keeping the first ze:command in silence, so the
 // plugin's command never runs.
 func TestJoinRefusesCommandPathAlreadyDeclared(t *testing.T) {
-	joined, err := Join(joinCompiledWithCommands(t),
+	joined, err := joinFixture(joinCompiledWithCommands(t),
 		acmeCommandModules("system", "acmecmd:show-status", acmeTargetRPC), joinValidators())
 	requireJoinRefusal(t, joined, err,
 		`plugin "acme"`, `"acme-monitor-cmd"`, `command "show system"`, `module "ze-join-base-cmd", compiled into ze`)
@@ -182,7 +182,7 @@ func TestJoinRefusesCommandPathAlreadyDeclared(t *testing.T) {
 // VALIDATES: the held wire method refusal, naming the method and its holder.
 // PREVENTS: two commands answering under one wire method.
 func TestJoinRefusesWireMethodAlreadyDeclared(t *testing.T) {
-	joined, err := Join(joinCompiledWithCommands(t),
+	joined, err := joinFixture(joinCompiledWithCommands(t),
 		acmeCommandModules("acme-status", "ze-join-base:show-system", acmeTargetRPC), joinValidators())
 	requireJoinRefusal(t, joined, err,
 		`plugin "acme"`, `wire method "ze-join-base:show-system"`, `module "ze-join-base-cmd", compiled into ze`)
@@ -197,7 +197,7 @@ func TestJoinRefusesWireMethodAlreadyDeclared(t *testing.T) {
 // PREVENTS: a command published with no parameters, or the API metadata
 // failing at its first use after the daemon started.
 func TestJoinRefusesRPCTheModuleDoesNotDeclare(t *testing.T) {
-	joined, err := Join(joinCompiledWithCommands(t),
+	joined, err := joinFixture(joinCompiledWithCommands(t),
 		acmeCommandModules("acme-status", "acmecmd:show-status", `ze:rpc "acme-monitor-api:no-such-rpc";`), joinValidators())
 	requireJoinRefusal(t, joined, err, `plugin "acme"`, "acme-monitor-api:no-such-rpc")
 }
@@ -209,7 +209,7 @@ func TestJoinRefusesRPCTheModuleDoesNotDeclare(t *testing.T) {
 // refusal, naming the pointer.
 // PREVENTS: a plugin's command whose parameters no module describes.
 func TestJoinRefusesRPCInAModuleNobodyBrings(t *testing.T) {
-	joined, err := Join(joinCompiledWithCommands(t),
+	joined, err := joinFixture(joinCompiledWithCommands(t),
 		acmeCommandModules("acme-status", "acmecmd:show-status", `ze:rpc "acme-ghost-api:show-target";`), joinValidators())
 	requireJoinRefusal(t, joined, err, `plugin "acme"`, "acme-ghost-api:show-target", "does not hold")
 }
@@ -229,7 +229,7 @@ func TestPublishedCommandModuleRebuildsArgumentDefinitions(t *testing.T) {
 		t.Fatalf("build the definitions before the publish: %v", err)
 	}
 	modules := acmeCommandModules("acme-status", "acmecmd:show-status", acmeTargetRPC)
-	if err := PublishExternalModules(modules, joinValidators()); err != nil {
+	if err := publishFixture(modules, joinValidators()); err != nil {
 		t.Fatalf("PublishExternalModules: %v", err)
 	}
 	const path = "show acme-monitor target"

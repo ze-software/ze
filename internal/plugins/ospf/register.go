@@ -172,7 +172,7 @@ func registerOSPF() {
 		Name:        Namespace,
 		Description: "Open Shortest Path First v2 (RFC 2328): native link-state IPv4 IGP",
 		Features:    "yang",
-		YANG:        ospfyang.ZeOSPFConfYANG,
+		YANG:        ospfyang.ZeOSPFConf,
 		ConfigRoots: []string{Namespace},
 		// An interface's `bfd { enabled true }` opts into BFD, so commit hands
 		// OSPF the candidate bfd section to refuse the opt-in while BFD is

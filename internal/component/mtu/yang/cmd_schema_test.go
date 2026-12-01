@@ -18,7 +18,7 @@ func TestMTUCmdSchemaOwnsShowMTU(t *testing.T) {
 		"enum exhaustive",
 		"enum detail",
 	} {
-		if !strings.Contains(ZeMtuCmdYANG, want) {
+		if !strings.Contains(ZeMtuCmd.SourceText(), want) {
 			t.Errorf("ze-mtu-cmd.yang must declare %q so the mtu feature owns its whole command surface", want)
 		}
 	}
