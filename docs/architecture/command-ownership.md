@@ -124,6 +124,12 @@ The codegen (`internal/le/plugin/imports.Write`) scans the directory tree for:
 Because discovery is directory-based, copying a plugin folder in (or deleting it)
 and re-running codegen is all that's needed to wire (or unwire) the plugin.
 
+Discovery classifies paths relative to the checkout, so an absolute path and
+`.` generate the same product imports. The `zetest` build links the schemas and
+handlers under `internal/test/plugins` through its own composition root.
+<!-- source: internal/le/plugin/imports/pluginimports.go -- derive, discoveryPath, isTestTree -->
+<!-- source: cmd/ze/plugins_zetest.go -- test-only composition root -->
+
 `le go module move ... apply` refreshes the moved tree through that same
 `pluginimports.Write` producer. It does not execute the generator's Go source:
 the generator is a library package, not a standalone program. A generation

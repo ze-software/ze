@@ -235,22 +235,25 @@ var notACommandRegistrar = map[string]string{
 	"RegisterCommandFlags": "records the flags of a command another registrar declared",
 	// The command package's presentation and argument registrars each decorate
 	// a command path some other registrar declared: aliases, answer shapes and
-	// address fields, column orders, pipe filters, and the source of argument
-	// definitions. None creates a path to dispatch to.
-	"RegisterAliases":        "names another spelling of a command another registrar declared",
-	"RegisterPluginAliases":  "names another spelling of a plugin command another registrar declared",
-	"RegisterShape":          "records the answer shape of a command another registrar declared",
-	"RegisterAddressFields":  "records the address fields of a command another registrar declared",
-	"RegisterPluginShapes":   "records the answer shapes of a plugin's commands, declared elsewhere",
-	"RegisterColumns":        "records the column order of a command another registrar declared",
-	"RegisterPipeFilters":    "records the pipe filters of a command another registrar declared",
-	"RegisterArgDefSource":   "installs the source the argument judgment reads, for every command",
-	"RegisterCallerPathDirs": "installs caller-file confinement callbacks without declaring a command",
-	// The text renderers draw an ANSWER by its one envelope key
-	// (internal/component/command/text_renderer.go, textRenderers.byKey); the
-	// key names a payload, never a command path, and dispatch never reads it.
-	"RegisterTextRenderer":     "records the text rendering of an answer keyed by its envelope key, not a command path",
-	"MustRegisterTextRenderer": "records the text rendering of an answer keyed by its envelope key, not a command path",
+	// address fields, column orders, metadata inheritance, pipe filters, and
+	// the source of argument definitions. None creates a path to dispatch to.
+	"RegisterAliases":           "names another spelling of a command another registrar declared",
+	"RegisterPluginAliases":     "names another spelling of a plugin command another registrar declared",
+	"RegisterShape":             "records the answer shape of a command another registrar declared",
+	"RegisterAddressFields":     "records the address fields of a command another registrar declared",
+	"RegisterPluginShapes":      "records the answer shapes of a plugin's commands, declared elsewhere",
+	"RegisterColumns":           "records the column order of a command another registrar declared",
+	"RegisterChildBoundary":     "sets which of a parent command's presentation declarations its children inherit",
+	"RegisterPipeFilters":       "records the pipe filters of a command another registrar declared",
+	"RegisterPluginPipeFilters": "records pipe operations on command paths the plugin already declared",
+	"RegisterArgDefSource":      "installs the source the argument judgment reads, for every command",
+	"RegisterCallerPathDirs":    "installs caller-file confinement callbacks without declaring a command",
+	// The text renderers select a renderer by the answer's envelope key or exact
+	// set of keys. Dispatch never reads the renderer registries.
+	"RegisterTextRenderer":             "records the text rendering of an answer keyed by its envelope key, not a command path",
+	"MustRegisterTextRenderer":         "records the text rendering of an answer keyed by its envelope key, not a command path",
+	"RegisterEnvelopeTextRenderer":     "records the text renderer for an answer with an exact set of envelope keys",
+	"MustRegisterEnvelopeTextRenderer": "records the text renderer for an answer with an exact set of envelope keys",
 }
 
 // VALIDATES: commandRegistrars names every exported registrar of each

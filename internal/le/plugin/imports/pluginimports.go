@@ -291,11 +291,15 @@ func pkgImportsPath(dir, fragment string) (bool, error) {
 	return false, nil
 }
 
-// isTestTree says whether a path sits under a fixture tree. Fixture packages
-// are parser input, not packages Ze registers.
-func isTestTree(pathname string) bool {
-	pathname = filepath.ToSlash(pathname)
-	return strings.Contains(pathname, "/internal/test/") || strings.Contains(pathname, "/testdata/")
+// discoveryPath is the checkout-relative path of a file returned by a source walk.
+func discoveryPath(root, pathname string) string {
+	relative := strings.TrimPrefix(pathname, root)
+	return filepath.ToSlash(strings.TrimPrefix(relative, string(filepath.Separator)))
+}
+
+// isTestTree excludes fixture input and registrations owned by test builds.
+func isTestTree(relative string) bool {
+	return strings.HasPrefix(relative, "internal/test/") || strings.Contains(relative, "/testdata/")
 }
 
 // importPathOf answers the import path of the directory holding a file.
@@ -383,7 +387,13 @@ func discoverSchemas(root, module string) ([]string, error) {
 		if err != nil {
 			return err
 		}
-		if isTestTree(pathname) || d.IsDir() || filepath.Base(pathname) != "register.go" {
+		if isTestTree(discoveryPath(root, pathname)) {
+			return nil
+		}
+		if d.IsDir() {
+			return nil
+		}
+		if filepath.Base(pathname) != "register.go" {
 			return nil
 		}
 		if !isSchemaRegistrationDir(filepath.Base(filepath.Dir(pathname))) {
@@ -498,8 +508,20 @@ func discoverNamespaces(root, module string) ([]string, error) {
 			return err
 		}
 		name := d.Name()
-		if isTestTree(pathname) || strings.Contains(filepath.ToSlash(pathname), "/internal/le/") ||
-			d.IsDir() || !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") {
+		relative := discoveryPath(root, pathname)
+		if isTestTree(relative) {
+			return nil
+		}
+		if strings.HasPrefix(relative, "internal/le/") {
+			return nil
+		}
+		if d.IsDir() {
+			return nil
+		}
+		if !strings.HasSuffix(name, ".go") {
+			return nil
+		}
+		if strings.HasSuffix(name, "_test.go") {
 			return nil
 		}
 		if filepath.Base(filepath.Dir(pathname)) == schemaDir {
@@ -690,7 +712,16 @@ func compositionRootImporters(root, module string) (map[string]bool, error) {
 			return err
 		}
 		name := d.Name()
-		if isTestTree(pathname) || d.IsDir() || !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") {
+		if isTestTree(discoveryPath(root, pathname)) {
+			return nil
+		}
+		if d.IsDir() {
+			return nil
+		}
+		if !strings.HasSuffix(name, ".go") {
+			return nil
+		}
+		if strings.HasSuffix(name, "_test.go") {
 			return nil
 		}
 
@@ -781,8 +812,20 @@ func discoverRootHandlers(root, module string, cycling map[string]bool) ([]strin
 			return err
 		}
 		name := d.Name()
-		if isTestTree(pathname) || strings.Contains(filepath.ToSlash(pathname), "/internal/le/") ||
-			d.IsDir() || !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") {
+		relative := discoveryPath(root, pathname)
+		if isTestTree(relative) {
+			return nil
+		}
+		if strings.HasPrefix(relative, "internal/le/") {
+			return nil
+		}
+		if d.IsDir() {
+			return nil
+		}
+		if !strings.HasSuffix(name, ".go") {
+			return nil
+		}
+		if strings.HasSuffix(name, "_test.go") {
 			return nil
 		}
 
@@ -844,6 +887,10 @@ type imports struct {
 
 // derive reads the tree into what the composition root owes.
 func derive(root string) (imports, error) {
+	root, err := filepath.Abs(root)
+	if err != nil {
+		return imports{}, err
+	}
 	tags, err := loadFeatureTags(root)
 	if err != nil {
 		return imports{}, err

@@ -43,6 +43,26 @@ func TestNormalZeLinksNoInternalLe(t *testing.T) {
 	}
 }
 
+// VALIDATES: fixture schemas and their handlers link only into zetest builds.
+// PREVENTS: shipping fake commands or RPCs with no implementation in production.
+func TestTestPluginSchemasLinkOnlyUnderZetest(t *testing.T) {
+	const testPlugins = "github.com/ze-software/ze/internal/test/plugins"
+	root := personalityRepoRoot(t)
+	tags := append([]string{"ze_core", "ze_distro"}, personalityFeatureTags(t, root)...)
+	for _, pkg := range personalityDeps(t, root, tags) {
+		if strings.HasPrefix(pkg, testPlugins+"/") {
+			t.Errorf("production ze links test plugin package %s", pkg)
+		}
+	}
+
+	testDeps := personalityDeps(t, root, append(tags, "zetest"))
+	for _, pkg := range []string{"all", "fakeredist", "fakeredist/yang", "recordplugin/yang"} {
+		if !slices.Contains(testDeps, testPlugins+"/"+pkg) {
+			t.Errorf("zetest does not link %s", pkg)
+		}
+	}
+}
+
 // shippedFlavors answers each cmd/ze/build_tag_<name>_test.go flavor and the
 // tags its //go:build expression requires true, as buildflavor.Shipped reads
 // them: a file with no constraint, an expression it cannot read as a
