@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/ze-software/ze/internal/component/bgp/format"
+	"github.com/ze-software/ze/internal/component/bgp/reactor"
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/core/naming"
 	"github.com/ze-software/ze/internal/core/textbuf"
@@ -347,14 +348,29 @@ func requiredFieldGaps(schema *config.Schema, bgpTree map[string]any) []required
 }
 
 // CheckRequiredFields reports incomplete peers without refusing startup. The
-// editor can therefore start against a work-in-progress configuration.
+// editor can therefore start against a work-in-progress configuration. The
+// peer is left unstarted, so each gap is an Error under a doctor code with the
+// set that completes it (docs/architecture/core-design.md, Design decisions,
+// 2026-11-26), the finding the bgp-peer-complete doctor check reports.
 func CheckRequiredFields(schema *config.Schema, bgpTree map[string]any) error {
 	for _, gap := range requiredFieldGaps(schema, bgpTree) {
-		configLogger().Warn("incomplete peer definition",
+		configLogger().Error("incomplete peer definition: the peer is not started",
 			"peer", gap.peer,
-			"missing", textbuf.Join(gap.path, "/"))
+			"missing", textbuf.Join(gap.path, "/"),
+			"code", reactor.CodeDoctorBGPPeerIncomplete,
+			"fix", gap.fix())
 	}
 	return nil
+}
+
+// fix answers the set command that supplies the missing value of g.
+func (g requiredFieldGap) fix() string {
+	var tb textbuf.Buffer
+	tb.Str("set bgp peer ").Str(g.peer)
+	for _, segment := range g.path {
+		tb.Byte(' ').Str(segment)
+	}
+	return tb.Str(" <value>").String()
 }
 
 // refuseIncompletePeers prevents a reload from replacing working peers with a

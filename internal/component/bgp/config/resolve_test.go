@@ -1616,9 +1616,9 @@ func TestValidatePeerName(t *testing.T) {
 }
 
 // TestCheckRequiredFields_MissingRequiredField verifies that a peer missing a required field
-// after resolution is warned but does not produce an error (incomplete peers are tolerated
-// so the daemon can start for config editing).
-// VALIDATES: AC-3 -- incomplete peer logged as warning, not fatal.
+// after resolution is logged at Error but does not produce an error (incomplete peers are
+// tolerated so the daemon can start for config editing).
+// VALIDATES: AC-3 -- incomplete peer logged, not fatal.
 // PREVENTS: Daemon refusing to start when config has work-in-progress peers.
 func TestCheckRequiredFields_MissingRequiredField(t *testing.T) {
 	schema := testSchema(t)
@@ -1646,7 +1646,7 @@ func TestCheckRequiredFields_MissingRequiredField(t *testing.T) {
 	bgpTree, err := ResolveBGPTree(tree)
 	require.NoError(t, err)
 
-	// Incomplete peers produce warnings, not errors.
+	// Incomplete peers are logged, never refused.
 	err = CheckRequiredFields(schema, bgpTree)
 	require.NoError(t, err)
 }
@@ -1711,7 +1711,7 @@ func TestCheckRequiredFields_MissingRemoteIP(t *testing.T) {
 	bgpTree, err := ResolveBGPTree(tree)
 	require.NoError(t, err)
 
-	// Incomplete peers produce warnings, not errors.
+	// Incomplete peers are logged, never refused.
 	err = CheckRequiredFields(schema, bgpTree)
 	require.NoError(t, err)
 }

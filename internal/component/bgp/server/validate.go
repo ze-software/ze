@@ -281,7 +281,8 @@ func askOpenValidators(ctx context.Context, procs []*process.Process, input *rpc
 		conn := proc.Conn()
 		if conn == nil {
 			logger().Warn("validate-open not sent: plugin has no connection",
-				"plugin", proc.Name(), "peer", input.Peer)
+				"plugin", proc.Name(), "peer", input.Peer,
+				"code", CodeDoctorBGPOpenValidationUnavailable, "fix", OpenValidationUnavailableFix)
 			continue
 		}
 
@@ -290,7 +291,8 @@ func askOpenValidators(ctx context.Context, procs []*process.Process, input *rpc
 		cancel()
 
 		if err != nil {
-			logger().Warn("validate-open RPC failed", "plugin", proc.Name(), "peer", input.Peer, "error", err)
+			logger().Warn("validate-open RPC failed", "plugin", proc.Name(), "peer", input.Peer, "error", err,
+				"code", CodeDoctorBGPOpenValidationUnavailable, "fix", OpenValidationUnavailableFix)
 			continue
 		}
 

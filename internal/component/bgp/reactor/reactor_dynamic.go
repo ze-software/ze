@@ -39,6 +39,44 @@ type DynamicGroupConfig struct {
 
 	// Runtime state.
 	ActivePeers atomic.Int32
+	// Refusals counts the accepted connections the group could not build a
+	// member for, and keeps the last cause (tryCreateDynamicPeerEligible).
+	Refusals DynamicPeerRefusals
+}
+
+// DynamicPeerRefusals is a dynamic group's record of the members it could not
+// build at accept: how many, and the last cause and time. The accept path
+// records; a doctor read answers it. Safe for concurrent use.
+type DynamicPeerRefusals struct {
+	count atomic.Uint64
+	last  atomic.Pointer[dynamicPeerRefusal]
+}
+
+// dynamicPeerRefusal is the last refusal a DynamicPeerRefusals holds.
+type dynamicPeerRefusal struct {
+	cause string
+	at    time.Time
+}
+
+// record counts one refused member and keeps cause as the last one.
+func (d *DynamicPeerRefusals) record(cause error, at time.Time) {
+	d.count.Add(1)
+	d.last.Store(&dynamicPeerRefusal{cause: cause.Error(), at: at})
+}
+
+// Count answers how many members the group refused since it was installed.
+func (d *DynamicPeerRefusals) Count() uint64 {
+	return d.count.Load()
+}
+
+// Last answers the cause and time of the newest refusal, and false when the
+// group refused none.
+func (d *DynamicPeerRefusals) Last() (cause string, at time.Time, ok bool) {
+	last := d.last.Load()
+	if last == nil {
+		return "", time.Time{}, false
+	}
+	return last.cause, last.at, true
 }
 
 // containsAddr reports whether addr falls within any of the group's ranges.
@@ -593,7 +631,14 @@ func (r *Reactor) tryCreateDynamicPeerEligible(addr netip.Addr, eligible func(*P
 
 	peer, err := r.createDynamicPeer(dg, addr)
 	if err != nil {
-		reactorLogger().Debug("dynamic peer creation failed", "addr", addr, "group", dg.GroupName, "error", err)
+		// The connection is closed, so this member is a session ze leaves
+		// unstarted: an Error under a doctor code with its fix
+		// (docs/architecture/core-design.md, Design decisions, 2026-11-26).
+		dg.Refusals.record(err, r.clock.Now())
+		reactorLogger().Error("dynamic peer refused: its group could not build the session, the connection is closed",
+			"addr", addr, "group", dg.GroupName, "error", err,
+			"code", CodeDoctorBGPDynamicPeerRefused,
+			"fix", dynamicPeerRefusalFix(dg, err))
 		return nil
 	}
 

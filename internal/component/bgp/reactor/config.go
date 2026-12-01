@@ -41,6 +41,7 @@ var ErrIncompleteConfig = errors.New("incomplete config")
 type IncompletePeerError struct {
 	Peer   string // the peer's list key
 	Reason string // what the resolved config lacks, in config-path words
+	Fix    string // the set or delete command that completes the peer
 }
 
 // Error keeps the text the fmt.Errorf form printed before the type existed.
@@ -56,6 +57,7 @@ func (e *IncompletePeerError) Unwrap() error { return ErrIncompleteConfig }
 type SkippedPeer struct {
 	Name   string // the peer's list key
 	Reason string // IncompletePeerError.Reason, or the error text for another incomplete answer
+	Fix    string // IncompletePeerError.Fix, or `ze config validate` for another incomplete answer
 }
 
 const (
@@ -95,7 +97,7 @@ func parsePeerFromTree(name string, tree map[string]any, localAS, routerID uint3
 		}
 	}
 	if peerAS == 0 {
-		return nil, &IncompletePeerError{Peer: name, Reason: "missing required session > asn > remote"}
+		return nil, &IncompletePeerError{Peer: name, Reason: "missing required session > asn > remote", Fix: "set bgp peer " + name + " session asn remote <asn>"}
 	}
 
 	// Remote IP from connection > remote > ip (required), read by the one
@@ -103,10 +105,10 @@ func parsePeerFromTree(name string, tree map[string]any, localAS, routerID uint3
 	// reads too.
 	remoteIPStr, hasRemoteIP := config.BGPRemoteIP(tree)
 	if !hasRemoteIP {
-		return nil, &IncompletePeerError{Peer: name, Reason: "missing required connection > remote > ip"}
+		return nil, &IncompletePeerError{Peer: name, Reason: "missing required connection > remote > ip", Fix: "set bgp peer " + name + " connection remote ip <address>"}
 	}
 	if remoteIPStr == "dynamic" {
-		return nil, &IncompletePeerError{Peer: name, Reason: "ip dynamic is only valid at group level, not on individual peers"}
+		return nil, &IncompletePeerError{Peer: name, Reason: "ip dynamic is only valid at group level, not on individual peers", Fix: "delete bgp peer " + name + " connection remote ip"}
 	}
 	ip, err := netip.ParseAddr(remoteIPStr)
 	if err != nil {
@@ -204,7 +206,7 @@ func parsePeerSettings(name string, tree map[string]any, ip netip.Addr, peerAS, 
 		}
 	}
 	if peerLocalAS == 0 {
-		return nil, &IncompletePeerError{Peer: name, Reason: "missing required local as (neither global nor peer-level)"}
+		return nil, &IncompletePeerError{Peer: name, Reason: "missing required local as (neither global nor peer-level)", Fix: "set bgp session asn local <asn>"}
 	}
 
 	// Router ID from session > router-id (peer-level overrides global).
@@ -789,8 +791,13 @@ func PeersAndSkippedFromTree(bgpTree map[string]any) ([]*PeerSettings, []Skipped
 		ps, err := parsePeerFromTree(peerName, peerTree, localAS, routerID)
 		if err != nil {
 			if errors.Is(err, ErrIncompleteConfig) {
-				reactorLogger().Warn("skipping incomplete peer", "peer", peerName, "error", err)
-				skipped = append(skipped, SkippedPeer{Name: peerName, Reason: incompleteReason(err)})
+				// ze starts without the peer, so the line is an Error under a
+				// doctor code with its fix (docs/architecture/core-design.md,
+				// Design decisions, 2026-11-26).
+				fix := incompleteFix(err)
+				reactorLogger().Error("skipping incomplete peer: it is not started", "peer", peerName, "error", err,
+					"code", CodeDoctorBGPPeerIncomplete, "fix", fix)
+				skipped = append(skipped, SkippedPeer{Name: peerName, Reason: incompleteReason(err), Fix: fix})
 				continue
 			}
 			return nil, nil, err
@@ -817,6 +824,20 @@ func incompleteReason(err error) string {
 		return incomplete.Reason
 	}
 	return err.Error()
+}
+
+// incompleteFix answers the command that completes an incomplete peer: the
+// IncompletePeerError's own, or `ze config validate`, which lists every gap,
+// for another incomplete answer.
+func incompleteFix(err error) string {
+	incomplete, ok := errors.AsType[*IncompletePeerError](err)
+	if !ok {
+		return "ze config validate"
+	}
+	if incomplete.Fix == "" {
+		return "ze config validate"
+	}
+	return incomplete.Fix
 }
 
 // applyNegotiationConfig parses the two `session` blocks that decide what this
@@ -1101,6 +1122,7 @@ func mapMap(m map[string]any, key string) (map[string]any, bool) {
 // Returns the string value, or empty string if it's a map or not present.
 func flexString(m map[string]any, key string) string {
 	v, ok := m[key]
+	// refuse-by-default: guards parseAddPathDirection -- an absent direction selects AddPathNone.
 	if !ok {
 		return ""
 	}

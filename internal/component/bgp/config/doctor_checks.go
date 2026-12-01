@@ -93,6 +93,62 @@ var bgpDoctorChecks = []diagnostic.DoctorCheck{{
 	Platforms:    []string{diagnostic.DoctorPlatformAny},
 	Codes:        []string{reactor.CodeDoctorBGPCaptureDirectory},
 	Check:        doctorCheckBGPCaptureDirectory,
+}, {
+	// The checks of config_findings_doctor.go, each over the peers and groups
+	// the daemon builds from the same tree.
+	Name:         "bgp-prefix-data",
+	Phase:        diagnostic.DoctorPhasePostConfig,
+	Order:        114,
+	Component:    doctorComponentBGP,
+	Dependencies: []string{doctorDependencyConfigTree},
+	Platforms:    []string{diagnostic.DoctorPlatformAny},
+	Codes:        []string{reactor.CodeDoctorBGPPrefixStale},
+	Check:        doctorCheckBGPPrefixData,
+}, {
+	Name:         "bgp-peer-complete",
+	Phase:        diagnostic.DoctorPhasePostConfig,
+	Order:        111,
+	Component:    doctorComponentBGP,
+	Dependencies: []string{doctorDependencyConfigTree},
+	Platforms:    []string{diagnostic.DoctorPlatformAny},
+	Codes:        []string{reactor.CodeDoctorBGPPeerIncomplete},
+	Check:        doctorCheckBGPPeerComplete,
+}, {
+	Name:         "bgp-dynamic-group",
+	Phase:        diagnostic.DoctorPhasePostConfig,
+	Order:        115,
+	Component:    doctorComponentBGP,
+	Dependencies: []string{doctorDependencyConfigTree},
+	Platforms:    []string{diagnostic.DoctorPlatformAny},
+	Codes:        []string{reactor.CodeDoctorBGPDynamicPeerRefused},
+	Check:        doctorCheckBGPDynamicGroup,
+}, {
+	Name:         "bgp-bfd-auth",
+	Phase:        diagnostic.DoctorPhasePostConfig,
+	Order:        747,
+	Component:    doctorComponentBGP,
+	Dependencies: []string{doctorDependencyConfigTree},
+	Platforms:    []string{diagnostic.DoctorPlatformAny},
+	Codes:        []string{reactor.CodeDoctorBGPBFDEBGPNoAuth},
+	Check:        doctorCheckBGPBFDAuth,
+}, {
+	Name:         "bgp-default-originate",
+	Phase:        diagnostic.DoctorPhasePostConfig,
+	Order:        116,
+	Component:    doctorComponentBGP,
+	Dependencies: []string{doctorDependencyConfigTree},
+	Platforms:    []string{diagnostic.DoctorPlatformAny},
+	Codes:        []string{reactor.CodeDoctorBGPDefaultOriginateNotSent},
+	Check:        doctorCheckBGPDefaultOriginate,
+}, {
+	Name:         "bgp-route-server-attach",
+	Phase:        diagnostic.DoctorPhasePostConfig,
+	Order:        117,
+	Component:    doctorComponentBGP,
+	Dependencies: []string{doctorDependencyConfigTree},
+	Platforms:    []string{diagnostic.DoctorPlatformAny},
+	Codes:        []string{reactor.CodeDoctorBGPRouteServerNotAttached},
+	Check:        doctorCheckBGPRouteServerAttach,
 }}
 
 // registerBGPDoctorChecks installs every entry above. A refusal is a programmer

@@ -782,6 +782,14 @@ func (c *RecentUpdateCache) Len() int {
 	return c.entries.Len()
 }
 
+// occupancy returns the physical entry count and the soft limit the cache
+// warns at (0 = unlimited), read together for the doctor snapshot.
+func (c *RecentUpdateCache) occupancy() (entries, softLimit int) {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	return c.entries.Len(), c.maxEntries
+}
+
 // List returns all cached msg-ids.
 // Used by API to show cached updates.
 func (c *RecentUpdateCache) List() []uint64 {

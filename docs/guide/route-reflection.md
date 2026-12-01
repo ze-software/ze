@@ -469,11 +469,18 @@ does not admit `bgp:update` from the route server, the fast path hands it back t
 `bgp-rs`, whose forward is refused and logged as `send refused`, exactly as with the
 fast path off. When a peer with `rs-fast-path` excludes the route server from either
 direction, Ze logs one warning for it as its session comes up (`rs-fast-path: this peer
-does not grant the route server what the fast path needs`), naming the missing direction.
-To fix either, remove the restricting `bus` override or include the route server
-participant (`/bgp/route-server` or `/bus/endpoint/<rs-name>`) in the peer's `send > to`
-and `receive > from` lists.
+does not grant the route server what the fast path needs`), naming the missing direction,
+under the doctor code `doctor-bgp-route-server-not-attached` with the command that fixes
+it. `ze doctor` reports the same finding from the configuration before the daemon starts:
+its `bgp-route-server-attach` check runs the reactor's own grant walks over the delivery
+graph config validation compiles. To fix either, remove the restricting `bus` override,
+add `bgp:update` to the peer's `send > allow` or `receive > allow` list when that list
+leaves it out, or include the route server participant (`/bgp/route-server` or
+`/bus/endpoint/<rs-name>`) in the peer's `send > to` and `receive > from` lists.
 <!-- source: internal/component/bgp/reactor/peer_forward_facts.go -- rsRelaySendProcessName, rsRelayReceiveGranted, reportRSRelayGrants -->
+<!-- source: internal/component/bgp/reactor/doctor_config_findings.go -- RSRelaySendProcess, RSRelayReceiveGranted, RSRelayGrantFindings, rsRelayGrantFix -->
+<!-- source: internal/component/bgp/config/config_findings_doctor.go -- doctorCheckBGPRouteServerAttach -->
+<!-- test: internal/component/bgp/config/config_findings_doctor_test.go TestDoctorBGPRouteServerAttach -->
 <!-- source: internal/component/bgp/reactor/forward_rs.go -- reactorForwardRSSection -->
 <!-- source: internal/component/bgp/reactor/reactor_notify.go -- notifyMessageReceiver fast-path gate -->
 <!-- test: test/plugin/bgp-rs-fastpath-relay-grants.ci -- a destination excluding bgp:update gets nothing and logs send refused; a source excluding bgp:update-received is relayed to nobody -->

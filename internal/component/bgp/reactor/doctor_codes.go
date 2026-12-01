@@ -9,7 +9,7 @@ const (
 	codeDoctorBGPWritePathHeld           = "doctor-bgp-write-path-held"
 	codeDoctorBGPASZeroOutbound          = "doctor-bgp-as-zero-outbound"
 	codeDoctorBGPBFDUnavailable          = "doctor-bgp-bfd-unavailable"
-	codeDoctorBGPDefaultOriginateNotSent = "doctor-bgp-default-originate-not-sent"
+	CodeDoctorBGPDefaultOriginateNotSent = "doctor-bgp-default-originate-not-sent"
 	codeDoctorBGPRouteNotSent            = "doctor-bgp-route-not-sent"
 	codeDoctorBGPCachePressure           = "doctor-bgp-cache-pressure"
 	codeDoctorBGPMalformedFromPeer       = "doctor-bgp-malformed-from-peer"
@@ -117,12 +117,12 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 		Examples: []string{exampleShowDoctor, exampleShowErrors, fixBFDUnavailable, "ze show diagnostic " + codeDoctorBGPBFDUnavailable},
 	},
 	{
-		Code:  codeDoctorBGPDefaultOriginateNotSent,
+		Code:  CodeDoctorBGPDefaultOriginateNotSent,
 		Title: "BGP default-originate route was not sent to peer",
 		Description: "A peer has default-originate configured for an address family, but Ze could not send the originated default route on the established session. " +
 			"The peer will not receive the default route until the session recovers or the next-hop and policy configuration is corrected. " +
 			"Remedy: check peer state and capabilities with ze show bgp peer list and inspect ze show errors for the peer and family.",
-		Examples: []string{exampleShowDoctor, exampleShowErrors, fixDefaultOriginateNotSent, "ze show diagnostic " + codeDoctorBGPDefaultOriginateNotSent},
+		Examples: []string{exampleShowDoctor, exampleShowErrors, fixDefaultOriginateNotSent, "ze show diagnostic " + CodeDoctorBGPDefaultOriginateNotSent},
 	},
 	{
 		Code:  codeDoctorBGPRouteNotSent,

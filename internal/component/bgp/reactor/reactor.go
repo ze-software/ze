@@ -489,8 +489,9 @@ type Reactor struct {
 	// after a refusal (bgp/plugin/register.go only logs it), so the barrier
 	// stays closed for good: every peer it holds, and every peer AddPeer or a
 	// dynamic-group accept adds later, is named in an error log rather than
-	// waiting in silence (logPeerHeldByRefusal).
-	peerStartRefusal error
+	// waiting in silence (logPeerHeldByRefusal), and the bgp-runtime doctor
+	// check reports the refusal with its fix (doctor_snapshot.go).
+	peerStartRefusal *undecodedFamilyRefusal
 	// deliveryPublished is set by the first publishDeliveryGraphLocked and read
 	// under r.mu by every later peer change. Before it, the startup load's
 	// AddPeer calls skip the publish so one build covers the whole configured
@@ -931,7 +932,7 @@ func (r *Reactor) openPeerStartBarrierLocked() map[netip.AddrPort]*Peer {
 // refusePeerStart records that StartPeers refused to lift the peer start
 // barrier, and names in an error log every peer the refusal now holds for the
 // rest of the run. Safe for concurrent use; MUST NOT be called with r.mu held.
-func (r *Reactor) refusePeerStart(refusal error) {
+func (r *Reactor) refusePeerStart(refusal *undecodedFamilyRefusal) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
@@ -952,6 +953,8 @@ func (r *Reactor) logPeerHeldByRefusalLocked(peer *Peer) {
 	reactorLogger().Error("peer will not start: the BGP peer start was refused",
 		"peer", peer.Settings().Address,
 		"reason", r.peerStartRefusal,
+		"code", codeDoctorBGPPeersNotStarted,
+		"fix", r.peerStartRefusal.fix(),
 	)
 }
 
@@ -1409,6 +1412,9 @@ func (r *Reactor) StartWithContext(ctx context.Context) error {
 		return err
 	}
 	r.startTime = r.clock.Now()
+	// From here the run is live for `show doctor`: abortStartup and cleanup
+	// withdraw it, so the bgp-runtime check never judges a reactor that ended.
+	doctorReactors.publish(r)
 
 	// Register BGP metrics into the injected registry (if set by caller).
 	if r.metricsRegistry != nil {
@@ -1806,6 +1812,7 @@ func (r *Reactor) releaseEventSubscriptions() {
 // abortStartup tears down provisional resources on startup failure.
 // Caller MUST hold r.mu.
 func (r *Reactor) abortStartup() {
+	doctorReactors.withdraw(r)
 	// Drop EventBus subscriptions first so no event handler is dispatched
 	// against the half-torn-down reactor. subscribeDaemonSignals runs before
 	// any abort-guarded failure, so a failed startup that does not release
@@ -2203,7 +2210,7 @@ var nativeFamilies = map[string]bool{
 // If no family block, validation passes (sendOpen will use all plugin decode families).
 //
 // Returns error if any configured family lacks a decoder, preventing startup.
-func (r *Reactor) validatePeerFamilies(peers map[netip.AddrPort]*Peer) error {
+func (r *Reactor) validatePeerFamilies(peers map[netip.AddrPort]*Peer) *undecodedFamilyRefusal {
 	// Get available decode families from plugins (runtime registry)
 	var decodeFamilies []string
 	if r.api != nil {
@@ -2295,6 +2302,8 @@ func (r *Reactor) cleanup() {
 	// r.mu.RLock() (e.g., onDaemonSignal). Unsubscribing first prevents any
 	// new dispatch from racing with the cleanup write lock.
 	r.releaseEventSubscriptions()
+	// The run is over for `show doctor` (doctor_snapshot.go).
+	doctorReactors.withdraw(r)
 
 	// Stop the forward pool first, and BEFORE taking r.mu: it drains in-flight
 	// dispatches and waits for every worker to exit, before peers are stopped,

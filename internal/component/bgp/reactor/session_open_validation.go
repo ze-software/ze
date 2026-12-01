@@ -122,7 +122,9 @@ func (s *Session) runOpenValidator(open *message.Open) error {
 			"peer", peerID,
 			"plugins", unavailable.Plugins,
 			"effect", "the session is refused with NOTIFICATION 2/11 rather than established with the role check absent",
-			"fix", "repair or restart the named plugin, or remove this peer's role configuration")
+			"remedy", "repair or restart the named plugin, or remove this peer's role configuration",
+			"code", bgpserver.CodeDoctorBGPOpenValidationUnavailable,
+			"fix", bgpserver.OpenValidationUnavailableFix)
 	}
 
 	// Check for OpenValidationError with specific NOTIFICATION codes.

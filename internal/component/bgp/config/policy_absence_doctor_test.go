@@ -109,6 +109,23 @@ func TestPolicyAbsenceDoctorKeepsRoleAndExternalDefaults(t *testing.T) {
 	}
 }
 
+// VALIDATES: an EBGP peer with no export policy is the bgp-policy-absence
+// warning under doctor-bgp-rfc8212-no-policy, naming the peer, with the set
+// of its export policy as fix; with an export policy it is not (AC-23, AC-61).
+// MUTATION: doctorCheckBGPPolicyAbsences drops the fix, or returns nothing.
+func TestDoctorBGPRFC8212(t *testing.T) {
+	findings := doctorCheckBGPPolicyAbsences(diagnosticContext(policyAbsenceDoctorTree(t, "65001", "", false)))
+	require.Len(t, findings, 1)
+	require.Equal(t, reactor.CodeDoctorBGPRFC8212NoPolicy, findings[0].Code)
+	require.Equal(t, diagnostic.SeverityWarning, findings[0].Severity)
+	require.Contains(t, findings[0].Message, "peer C")
+	require.Contains(t, findings[0].Message, "RFC 8212")
+	requireFixIsCommand(t, findings[0].Fix)
+	require.Contains(t, findings[0].Fix, "set bgp peer C filter export")
+
+	require.Empty(t, doctorCheckBGPPolicyAbsences(diagnosticContext(policyAbsenceDoctorTree(t, "65001", "accept", false))))
+}
+
 func TestPolicyAbsenceDoctorRegistrationMatchesItsCodes(t *testing.T) {
 	var found bool
 	for _, check := range diagnostic.DoctorChecksForPhase(diagnostic.DoctorPhasePostConfig) {

@@ -13,6 +13,17 @@ const (
 	// PluginEventsUndeliveredFix is the executable CLI command operators run
 	// to inspect plugin state when a BGP EventBus notification fails to emit.
 	PluginEventsUndeliveredFix = "ze show plugin list"
+
+	// CodeDoctorBGPOpenValidationUnavailable is the doctor diagnostic code
+	// "doctor-bgp-open-validation-unavailable" for an OPEN refused because a
+	// plugin that holds the peer's OPEN policy could not be asked. The server
+	// spells it because the reactor imports this package: askOpenValidators
+	// logs under it here, and the reactor's bgp-runtime check declares it.
+	CodeDoctorBGPOpenValidationUnavailable = "doctor-bgp-open-validation-unavailable"
+
+	// OpenValidationUnavailableFix is the command that shows which plugin is
+	// not running or not answering.
+	OpenValidationUnavailableFix = "ze show plugin list"
 )
 
 func init() {
@@ -35,5 +46,22 @@ func init() {
 	}
 	if err := diagnostic.RegisterEventCode(diagnostic.EventCode{Code: CodeDoctorBGPPluginEventsUndelivered}); err != nil {
 		panic("BUG: bgp server: event code registration refused: " + err.Error())
+	}
+	// No event code: the reactor's bgp-runtime check reports the standing
+	// state, so the code is declared by that check and by nothing else.
+	if err := diagnostic.Register(diagnostic.CodeMeta{
+		Code:  CodeDoctorBGPOpenValidationUnavailable,
+		Title: "BGP OPEN refused because its validation plugin did not answer",
+		Description: "A plugin holds OPEN policy for this peer (for example bgp-role, the RFC 9234 role check) and could not be asked: " +
+			"it has no connection to the engine, or its answer did not arrive. " +
+			"Ze refuses the session rather than establish it with the check absent, so the peer stays down until the plugin answers. " +
+			"Remedy: find the plugin with ze show plugin list and restart it, or delete the peer's configuration that the plugin validates.",
+		Examples: []string{
+			"ze show doctor",
+			OpenValidationUnavailableFix,
+			"ze show diagnostic " + CodeDoctorBGPOpenValidationUnavailable,
+		},
+	}); err != nil {
+		panic("BUG: bgp server: doctor code registration refused: " + err.Error())
 	}
 }

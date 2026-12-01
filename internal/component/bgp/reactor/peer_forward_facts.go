@@ -14,12 +14,9 @@ import (
 	"github.com/ze-software/ze/internal/component/bgp/filterapi"
 	"github.com/ze-software/ze/internal/component/bgp/message"
 	"github.com/ze-software/ze/internal/component/bgp/policychain"
-	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/core/bgp/attribute"
 	bgpctx "github.com/ze-software/ze/internal/core/bgp/context"
-	bgpevents "github.com/ze-software/ze/internal/core/bgp/events"
 	"github.com/ze-software/ze/internal/core/bgp/msgtype"
-	"github.com/ze-software/ze/internal/core/events"
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/network"
 	"github.com/ze-software/ze/internal/core/textbuf"
@@ -236,50 +233,28 @@ func (r *redirectNextHop) add(addr netip.Addr) {
 	}
 }
 
-// rsRelaySendProcessName returns the first process name in the compiled
-// delivery graph that is permitted to send bgp:update to p, whose plugin
-// declares registry.RelaysOnRSFastPath, and whose ClaimSessionScope matches p,
-// or "" when none does. It runs once per snapshot, never once per UPDATE.
+// rsRelaySendProcessName returns the first process name in p's reactor's
+// compiled delivery graph that is permitted to send bgp:update to p, whose
+// plugin declares registry.RelaysOnRSFastPath, and whose ClaimSessionScope
+// matches p, or "" when none does: the graph walk RSRelaySendProcess, which
+// the bgp-route-server-attach doctor check runs over the graph config
+// validation compiles. It runs once per snapshot, never once per UPDATE.
 func rsRelaySendProcessName(p *Peer, s *PeerSettings, peerAS uint32) string {
-	g := p.reactor.DeliveryGraph()
-	if g == nil {
-		return ""
-	}
-	for _, name := range g.SendersForPeer(p.addrString, bgpevents.SendUpdate) {
-		regName := resolveRegistrationName(p.reactor, name)
-		if !registry.RelaysOnRSFastPath(regName) {
-			continue
-		}
-		if !peerSettingsMatchesClaimScope(s, peerAS, registry.ClaimSessionScopeFor(regName)) {
-			continue
-		}
-		return name
-	}
-	return ""
+	return RSRelaySendProcess(p.reactor.DeliveryGraph(), p.addrString, s, peerAS, p.registrationNameOf)
 }
 
-// rsRelayReceiveGranted reports whether the compiled delivery graph feeds p's
-// received UPDATEs to a process whose plugin declares
-// registry.RelaysOnRSFastPath and whose ClaimSessionScope matches p. Like
-// rsRelaySendProcessName it runs once per snapshot.
+// rsRelayReceiveGranted reports whether p's reactor's compiled delivery graph
+// feeds p's received UPDATEs to a process whose plugin declares
+// registry.RelaysOnRSFastPath and whose ClaimSessionScope matches p: the walk
+// RSRelayReceiveGranted. Like rsRelaySendProcessName it runs once per snapshot.
 func rsRelayReceiveGranted(p *Peer, s *PeerSettings, peerAS uint32) bool {
-	g := p.reactor.DeliveryGraph()
-	if g == nil {
-		return false
-	}
-	bgpNS := events.LookupNamespaceID(bgpevents.Namespace)
-	updateET := events.LookupEventTypeID(bgpevents.EventUpdate)
-	for _, name := range g.ReceiversForPeer(p.addrString, bgpNS, updateET, events.DirReceived) {
-		regName := resolveRegistrationName(p.reactor, name)
-		if !registry.RelaysOnRSFastPath(regName) {
-			continue
-		}
-		if !peerSettingsMatchesClaimScope(s, peerAS, registry.ClaimSessionScopeFor(regName)) {
-			continue
-		}
-		return true
-	}
-	return false
+	return RSRelayReceiveGranted(p.reactor.DeliveryGraph(), p.addrString, s, peerAS, p.registrationNameOf)
+}
+
+// registrationNameOf answers the registry name the configured process runs
+// as, from p's reactor's process manager (resolveRegistrationName).
+func (p *Peer) registrationNameOf(process string) string {
+	return resolveRegistrationName(p.reactor, process)
 }
 
 func (p *Peer) forwardFacts() *peerForwardFacts {
@@ -316,52 +291,35 @@ func (p *Peer) reportRSRelayGrants(previous, next *peerForwardFacts) {
 		return
 	}
 
-	relay := rsRelayProcessName(p)
+	// The relay an operator's fix names; it is looked up only when this warns,
+	// never per UPDATE.
+	relay := rsRelayProcessFor(p.reactor.DeliveryGraph(), p.addrString, p.registrationNameOf)
 
-	var missing, effect, action textbuf.Buffer
-	action.Str("permit /bus/endpoint/").Str(relay).Str(" in this peer's bus block:")
+	var gaps []rsRelayGrantGap
 	if missingReceive {
-		missing.Str("send bgp:update (direction received)")
-		effect.Str("the routes this peer sends are relayed to no other peer")
-		action.Str(" send { allow [ bgp:update ]; to [ /bus/endpoint/").Str(relay).Str(" ]; }")
+		gaps = append(gaps, rsRelayReceiveGap(p.settings, relay))
 	}
 	if missingSend {
-		if missingReceive {
+		gaps = append(gaps, rsRelaySendGap(p.settings, relay))
+	}
+	var missing, effect, fix textbuf.Buffer
+	for i, gap := range gaps {
+		if i > 0 {
 			missing.Str(" and ")
 			effect.Str("; ")
+			fix.Str("; ")
 		}
-		missing.Str("receive bgp:update")
-		effect.Str("this peer is sent no route the route server relays")
-		action.Str(" receive { allow [ bgp:update ]; from [ /bus/endpoint/").Str(relay).Str(" ]; }")
+		missing.Str(gap.missing)
+		effect.Str(gap.effect)
+		fix.Str(gap.fix)
 	}
 	fwdLogger().Warn("rs-fast-path: this peer does not grant the route server what the fast path needs",
 		"peer", p.settings.Address,
 		"process", relay,
 		"missing", missing.String(),
 		"effect", effect.String(),
-		"action", action.String())
-}
-
-// rsRelayProcessName answers the process name an operator's fix names: the
-// route-server process already linked to p in the delivery graph, else the
-// first registered plugin declaring registry.RelaysOnRSFastPath. It runs only
-// when reportRSRelayGrants warns, never per UPDATE.
-func rsRelayProcessName(p *Peer) string {
-	for _, name := range p.reactor.DeliveryGraph().ProcessListForPeer(p.addrString) {
-		regName := resolveRegistrationName(p.reactor, name)
-		if registry.RelaysOnRSFastPath(regName) {
-			return name
-		}
-		if registry.RelaysOnRSFastPath(name) {
-			return name
-		}
-	}
-	for _, reg := range registry.All() {
-		if reg.RelaysOnRSFastPath {
-			return reg.Name
-		}
-	}
-	return "<route-server process>"
+		"code", CodeDoctorBGPRouteServerNotAttached,
+		"fix", fix.String())
 }
 
 // refreshForwardFactsIfLive rebuilds the snapshot only for a peer that already has

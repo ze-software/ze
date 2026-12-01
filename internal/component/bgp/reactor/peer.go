@@ -239,6 +239,12 @@ type Peer struct {
 	// repeat it at the flap rate. Zero value is ready; see peer_initial_sync.go.
 	defaultOriginateRefusalLog wellKnownScanLog
 
+	// openValidation is the last OPEN of this peer that was refused because a
+	// plugin holding its OPEN policy could not be asked, for the bgp-runtime
+	// doctor check; nil while the last validation was answered. See
+	// recordOpenValidation (doctor_snapshot.go).
+	openValidation atomic.Pointer[openValidationUnavailable]
+
 	// routeNotSentLog bounds the Warn for skipped static, queued, or plugin
 	// routes to one line per second for this peer. Zero value is ready; see
 	// peer_static_wire.go and peer_initial_sync.go.
@@ -1688,8 +1694,10 @@ func (p *Peer) validateOpen(session *Session, peerAddr string, remote *message.O
 	// removal of an earlier peer of this name is at or below this reading, and
 	// this peer's own removal is above it.
 	_, provisional := session.negotiationEpoch.(*privateNegotiationEpoch)
-	if err := r.eventDispatcher.BroadcastValidateOpen(peerAddr, settings.GroupName, forwardGenerationClock.Load(), provisional, p.openPolicyPlugins(), local, remote); err != nil {
-		return err
+	verdict := r.eventDispatcher.BroadcastValidateOpen(peerAddr, settings.GroupName, forwardGenerationClock.Load(), provisional, p.openPolicyPlugins(), local, remote)
+	p.recordOpenValidation(verdict)
+	if verdict != nil {
+		return verdict
 	}
 	p.publishValidatedRouterID(session, remote.BGPIdentifier)
 	return nil

@@ -40,7 +40,7 @@ func init() {
 	if err := diagnostic.RegisterEventCode(diagnostic.EventCode{Code: codeDoctorBGPBFDUnavailable}); err != nil {
 		panic("BUG: bgp reactor: BFD unavailable event code registration failed: " + err.Error())
 	}
-	if err := diagnostic.RegisterEventCode(diagnostic.EventCode{Code: codeDoctorBGPDefaultOriginateNotSent}); err != nil {
+	if err := diagnostic.RegisterEventCode(diagnostic.EventCode{Code: CodeDoctorBGPDefaultOriginateNotSent}); err != nil {
 		panic("BUG: bgp reactor: default-originate unsent event code registration failed: " + err.Error())
 	}
 	if err := diagnostic.RegisterEventCode(diagnostic.EventCode{Code: codeDoctorBGPRouteNotSent}); err != nil {

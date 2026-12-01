@@ -231,7 +231,7 @@ func TestPeerInitialSyncReportsRouteScopedAndDefaultOriginateFailures(t *testing
 
 		peer.sendDefaultOriginateRoutes(peer.currentSession(), peer.negotiated.Load())
 
-		coded := closeRecordsWith(closeLogRecords(t, sink), "code", codeDoctorBGPDefaultOriginateNotSent)
+		coded := closeRecordsWith(closeLogRecords(t, sink), "code", CodeDoctorBGPDefaultOriginateNotSent)
 		require.Len(t, coded, 1)
 		assert.Equal(t, "WARN", coded[0]["level"])
 		assert.Equal(t, peer.addrString, coded[0]["peer"])
@@ -242,7 +242,7 @@ func TestPeerInitialSyncReportsRouteScopedAndDefaultOriginateFailures(t *testing
 		events := report.Errors(0)
 		require.Len(t, events, 1)
 		assert.Equal(t, reportSourceBGP, events[0].Source)
-		assert.Equal(t, codeDoctorBGPDefaultOriginateNotSent, events[0].Code)
+		assert.Equal(t, CodeDoctorBGPDefaultOriginateNotSent, events[0].Code)
 		assert.Equal(t, peer.addrString, events[0].Subject)
 		assert.Equal(t, fixDefaultOriginateNotSent, events[0].Fix)
 	})
