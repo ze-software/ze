@@ -2,6 +2,7 @@ module ze-authz-conf {
     namespace "urn:ze:authz:conf";
     prefix authz;
 
+    import ze-system-conf { prefix sys; }
     import ze-extensions { prefix ze; }
 
     description "Authentication and authorization configuration for Ze";
@@ -10,13 +11,7 @@ module ze-authz-conf {
         description "Initial revision";
     }
 
-    container system {
-        description "The container holds the system-wide settings. This module attaches the local user accounts under
-                     authentication, and the command authorization profiles under authorization.";
-        // Several modules declare this container and the config tree merges them,
-        // so this text states what THIS module attaches under it.
-        ze:help "System-level settings";
-
+    augment "/sys:system" {
         container authentication {
             description "System authentication settings. The user list under it holds the local accounts, which the local
                          AAA backend reads. That backend runs after TACACS+ in the chain, so it answers when the remote

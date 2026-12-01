@@ -251,7 +251,21 @@ New logins use `liveAAABundleAuthenticator` and the replacement shared secret.
 <!-- source: cmd/ze/hub/main_reload.go -- candidate bundle build and acceptance-point swap -->
 <!-- source: cmd/ze/hub/aaa_lifecycle.go -- claimAAABundleBoot, swapAAABundle, closeAAABundle -->
 
+## System schema ownership
+
+`ze-system-conf` defines the shared `system` container. `ze-authz-conf` adds
+`authentication` and `authorization` under it. The TACACS+ and RADIUS modules
+add their settings under `/sys:system/authz:authentication`. Their absolute
+references to authorization entries use the `sys` prefix for `system` and the
+`authz` prefix for the authorization subtree.
+<!-- source: internal/component/config/system/yang/ze-system-conf.yang -- system -->
+<!-- source: internal/component/authz/yang/ze-authz-conf.yang -- system augment -->
+<!-- source: internal/component/tacacs/yang/ze-tacacs-conf.yang -- authentication augment and authorization leafrefs -->
+<!-- source: internal/component/radius/yang/ze-radius-conf.yang -- authentication augment and login-service leafref -->
+
 ## The schema merge defect this work uncovered
+
+The defect and its first fix predate the system ownership above.
 
 `internal/component/config/schema.go` `Define` merged only the top-level
 container children. A second YANG module extending an already-registered nested

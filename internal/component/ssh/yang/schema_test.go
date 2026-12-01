@@ -87,7 +87,7 @@ func TestSchema_ZeSSHOwnsPublicKeyAugmentOnly(t *testing.T) {
 
 	var publicKeyAugmentFound bool
 	for _, augment := range module.Augment {
-		if augment.Name != "/authz:system/authz:authentication/authz:user" {
+		if augment.Name != "/sys:system/authz:authentication/authz:user" {
 			continue
 		}
 		for _, list := range augment.List {

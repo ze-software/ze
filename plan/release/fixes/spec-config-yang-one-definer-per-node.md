@@ -463,6 +463,8 @@ none (all four owner decisions O-1..O-4 were decided by Thomas on 2026-11-24 and
 | CoS conversion | `TestCosAddsToTheInterfaceListsItDoesNotRedefine` and `TestCoSWebInterfaceViewKeepsOwnerMetadata` passed after registering the eight augments. `TestYANGGlueCurrent` passed. An independent judge approved the four changed CoS slot expectations. The full-build guard also reports a missing review row for `environment/looking-glass/server`. |
 | CoS daemon parsing | All five `cos-profile` cases passed through `./le --name yang-one-definer test bgp parse --pattern cos-profile`. The conversion landed in `2b9a61f5ca`. |
 | Environment conversion | The hub owns `environment`; 12 modules extend it with augments. The earlier full-featured executable listed 20 services, including three `api-server` entries. The focused AI help test checks 18 services and the unified API entry. The web, SSH, gNMI, L2TP, and positional unit checks passed. An independent judge approved all seven adjusted fixture tests. |
+| Environment follow-through | The environment conversion landed in `2301b2f993`. All AI help and help plugin units passed. The full-build positional guard passed with the independently approved Looking Glass row in `85dcfaf7db`. |
+| System conversion | The focused SSH, authorization, RADIUS, TACACS, and config unit checks passed after moving the shared root to `ze-system-conf`. The independent judge recorded that both updated schema fixtures still assert the original SSH and user fields. The TACACS cross-module profile leafref daemon fixture passed all 80 draft runs under load, with the assertions unchanged. |
 
 ### Critical Review Checklist
 | Check | What to verify for this spec |

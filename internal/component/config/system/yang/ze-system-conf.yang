@@ -13,11 +13,11 @@ module ze-system-conf {
 
     // System block - global identity and archive settings
     container system {
-        description "The container holds the host and domain names, the DNS settings, the
-                     PeeringDB settings, the RIR delegation sources, the hardware tuning,
-                     the console devices, the conntrack settings, the update check and the
-                     config archives.";
-        ze:help "System-wide settings including identity and config archival.";
+        description "The container holds the host and domain names, authentication and
+                     authorization, DNS settings, PeeringDB settings, RIR delegation sources,
+                     hardware tuning, console devices, conntrack settings, the update check
+                     and config archives.";
+        ze:help "System-wide settings for identity, access control, DNS, and host management.";
 
         leaf host {
             type string;

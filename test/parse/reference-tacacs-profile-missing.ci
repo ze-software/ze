@@ -1,7 +1,7 @@
 # Test: a TACACS+ privilege mapping naming a profile no profile defines is refused
 #
 # VALIDATES: the tacacs-profile profile leaf-list is a YANG leafref to
-#            "/authz:system/authz:authorization/authz:profile/authz:name"
+#            "/sys:system/authz:authorization/authz:profile/authz:name"
 #            (ze-tacacs-conf.yang), so `ze config validate` refuses a name no
 #            authorization profile defines, naming the value and the profiles
 #            that exist (Validator.ValidateReferences), and accepts defined names.
