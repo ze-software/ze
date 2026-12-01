@@ -206,8 +206,8 @@ func filterWireTransports(ctx context.Context, args []string) error {
 }
 
 // filterWireFamilyWithdrawal identifies each rejected input by its distinct
-// IPv6 prefix. The destination negotiates only IPv4, so the observer checks
-// withdrawals at the event boundary and the destination checks announcements.
+// IPv6 prefix. The observer checks withdrawals in the parsed event stream.
+// The destination compares the accepted IPv4 announcements on the wire.
 func filterWireFamilyWithdrawal(data json.RawMessage) (int, error) {
 	var families map[string][]struct {
 		Action   string   `json:"action"`

@@ -2532,8 +2532,7 @@ func BenchmarkMatchBuiltinTokens(b *testing.B) {
 	}
 
 	// The guard alone, which is the cost this change adds. The whole-match
-	// numbers above cannot isolate it. sortedKeys ties resolve in map order, so
-	// how many keys the walk tries before its match varies between processes.
+	// numbers above also include the cost of walking the builtin key index.
 	for name, tokens := range inputs {
 		b.Run("guard/"+name, func(b *testing.B) {
 			consumed := 3
