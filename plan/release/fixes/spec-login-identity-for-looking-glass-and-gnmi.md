@@ -50,9 +50,8 @@ every authenticated caller's identity through authorization, live-stream
 revocation, audit logging, metrics, and the reload guard.
 
 Owner requirement. The record of it is a paraphrase dated 2026-08-11. Commit
-`ccd237ba41` (2026-08-12) introduced it when it created this spec, under the
-heading "The owner's requirements, given 2026-08-11:". The spec was then at
-`plan/spec-login-identity-for-looking-glass-and-gnmi.md`. <!-- doc-links: ignore (the path this spec had on 2026-08-12, before it moved under plan/release/fixes) -->
+`ccd237ba41` (2026-08-12) introduced it when it created this spec at the root
+of `plan/`, under the heading "The owner's requirements, given 2026-08-11:".
 The two requirements this spec quotes from it:
 
 > The looking glass MUST carry an explicit choice between open and requiring a
