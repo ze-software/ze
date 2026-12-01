@@ -2,7 +2,7 @@
 
 | Field | Value |
 |-------|-------|
-| Status | in-progress |
+| Status | blocked |
 | Scope | config |
 | Priority | P1 |
 | Subsystem | config-cli |
@@ -16,6 +16,22 @@
 | Updated | 2026-12-01 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
+
+## Blocker
+
+AC-4 requires `TestRepositoryConfigsValidate` to pass. Its `runSweep` in
+`internal/component/config/cli/validate_corpus_test.go` reported 29 findings
+with the full-featured daemon code from `576551c809` and the fixtures in the
+shared checkout. It reproduced all 24 pre-conversion diagnostics. The five
+additional diagnostics came from three fixtures that use the in-progress
+`bgp/ls-export` rename and one fixture that uses `ipv4/doctor-private`. The
+paired conversion check matched the parsed trees for 4,059 configurations.
+The formatter produced the expected definition order on the four shared roots.
+
+Resolve the validation failures and rerun the sweep with matching daemon
+and fixture revisions. The final review must also cover the paths that
+`internal/le/commit/review.go` function `specWorkPopulation` includes because
+commits `2264b73c84`, `0e78f16308`, and `45b9bbb6a1` carry this spec's trailer.
 
 ## Owner decisions (2026-11-24)
 
