@@ -157,11 +157,14 @@ currently declares `DefaultLoader` in both `loader.go` and `default.go`,
 and has other duplicate declarations. AC-1 still owes the draft run, stress
 run, and promotion.
 
-The independent review found that the idle profile's boot rows also required BGP
-negotiation. The design now specifies a peer-free config and the daemon's ready
-file. The Codex reviewer could not record a verdict because the judge command
-requires Claude Code read records or an Antigravity transcript. Have a reviewer
-record a verdict on this revision before owner approval and implementation.
+Thomas waived the reviewer model requirement for this spec on 2026-12-01.
+An independent Codex reviewer approved the design at
+`187449c1a69d9248d3deb105e08b79842e6ede7a`. The reviewer confirmed that the
+peer-free profile uses the daemon ready file to trigger capture and that the
+fixture preserves both exact IPv4 frames and the IPv6 withdrawal checks for each
+filter transport. All 18 derived decision citations matched their source.
+This verdict is recorded here. The native judge command lacks support for Codex
+read records, so its check still requires a compatible record for owner approval.
 
 ## Review Gate
 
