@@ -46,6 +46,7 @@ passes includes it.
 |------|--------|--------|------|
 | On Linux, increasing a regular file’s length can leave holes. Preallocating an actual byte range reserves data space on a supporting filesystem. Shared copy-on-write extents can require unsharing before an overwrite needs no new blocks. | https://git.kernel.org/pub/scm/docs/man-pages/man-pages.git man-pages-6.19 man/man2/fallocate.2, https://git.kernel.org/pub/scm/docs/man-pages/man-pages.git man-pages-6.19 man/man2/lseek.2 | verified: range allocation, shared extents and holes in the Linux system call documentation | 2026-12-01 |
 | A file write can become visible before it is durable. A failed sync leaves durability uncertain, and a rename needs a successful sync of the containing directory for the new name to survive a crash. | https://git.kernel.org/pub/scm/docs/man-pages/man-pages.git man-pages-6.19 man/man2/fsync.2, internal/component/config/storage/tree.go installBytes | verified: file and directory durability barriers in installBytes and fsync(2) | 2026-12-01 |
+| Linux `renameat2` with `RENAME_EXCHANGE` atomically swaps two existing pathnames on the same mounted filesystem. The filesystem can reject an unsupported flag. | https://git.kernel.org/pub/scm/docs/man-pages/man-pages.git man-pages-6.19 man/man2/rename.2 | verified: exchange semantics and errors in Linux rename(2) | 2026-12-01 |
 
 ## Opening and ownership
 
