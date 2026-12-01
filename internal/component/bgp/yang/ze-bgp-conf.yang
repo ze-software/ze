@@ -347,9 +347,9 @@ module ze-bgp-conf {
                 // Same workbench tools as standalone bgp/peer, but the
                 // selector walks to the parent group's remote IP when the
                 // peer omits its own (Spec D7).
-                ze:related 'id=peer-detail; label="Peer Detail"; command="peer ${path-inherit:connection/remote/ip|key} detail"; placement=row; presentation=drawer; class=inspect';
-                ze:related 'id=peer-capabilities; label="Capabilities"; command="peer ${path-inherit:connection/remote/ip|key} capabilities"; placement=row; presentation=modal; class=inspect';
-                ze:related 'id=peer-statistics; label="Statistics"; command="peer ${path-inherit:connection/remote/ip|key} statistics"; placement=row; presentation=modal; class=inspect';
+                ze:related 'id=peer-detail; label="Peer Detail"; command="show bgp peer ${path-inherit:connection/remote/ip|key} detail"; placement=row; presentation=drawer; class=inspect';
+                ze:related 'id=peer-capabilities; label="Capabilities"; command="show bgp peer ${path-inherit:connection/remote/ip|key} capabilities"; placement=row; presentation=modal; class=inspect';
+                ze:related 'id=peer-statistics; label="Statistics"; command="show bgp peer ${path-inherit:connection/remote/ip|key} statistics"; placement=row; presentation=modal; class=inspect';
                 ze:related 'id=peer-flush; label="Flush"; command="request peer ${path-inherit:connection/remote/ip|key} flush"; placement=row; presentation=modal; class=refresh';
                 ze:related 'id=peer-teardown; label="Teardown"; command="request peer ${path-inherit:connection/remote/ip|key} teardown"; placement=row; presentation=modal; confirm="Tear down BGP session?"; class=danger';
 
@@ -380,15 +380,13 @@ module ze-bgp-conf {
             ze:help "BGP peer configuration (standalone, no group)";
 
             // Per-row workbench tools (spec Day-One BGP Related Tools).
-            // The dispatcher extracts the `peer <selector>` pair and dispatches
-            // the remainder against the registered command tree, so commands
-            // are written in the form `peer <selector> <verb>` to match
-            // `peer/detail`, `peer/capabilities`, etc. from ze-peer-cmd.yang.
+            // Use the registered command form `show bgp peer <selector> <verb>`
+            // from ze-peer-cmd.yang. The dispatcher resolves the peer selector.
             // Selector resolves the peer's remote IP, falling back to the
             // peer's list key when the IP is unset.
-            ze:related 'id=peer-detail; label="Peer Detail"; command="peer ${path:connection/remote/ip|key} detail"; placement=row; presentation=drawer; class=inspect';
-            ze:related 'id=peer-capabilities; label="Capabilities"; command="peer ${path:connection/remote/ip|key} capabilities"; placement=row; presentation=modal; class=inspect';
-            ze:related 'id=peer-statistics; label="Statistics"; command="peer ${path:connection/remote/ip|key} statistics"; placement=row; presentation=modal; class=inspect';
+            ze:related 'id=peer-detail; label="Peer Detail"; command="show bgp peer ${path:connection/remote/ip|key} detail"; placement=row; presentation=drawer; class=inspect';
+            ze:related 'id=peer-capabilities; label="Capabilities"; command="show bgp peer ${path:connection/remote/ip|key} capabilities"; placement=row; presentation=modal; class=inspect';
+            ze:related 'id=peer-statistics; label="Statistics"; command="show bgp peer ${path:connection/remote/ip|key} statistics"; placement=row; presentation=modal; class=inspect';
             ze:related 'id=peer-flush; label="Flush"; command="request peer ${path:connection/remote/ip|key} flush"; placement=row; presentation=modal; class=refresh';
             ze:related 'id=peer-teardown; label="Teardown"; command="request peer ${path:connection/remote/ip|key} teardown"; placement=row; presentation=modal; confirm="Tear down BGP session?"; class=danger';
 
