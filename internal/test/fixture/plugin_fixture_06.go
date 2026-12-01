@@ -14,6 +14,8 @@ import (
 	"time"
 
 	"github.com/ze-software/ze/internal/core/slogutil"
+	"github.com/ze-software/ze/internal/test/fixturedecl"
+	"github.com/ze-software/ze/pkg/plugin/rpc"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
@@ -65,7 +67,7 @@ func init() {
 		return observeConfigured(ctx, "plugin/errors-config-abort-show", &registration, declareObserverAppliesNothing, fixture06ErrorsConfigAbort)
 	}, StopsDaemon)
 	Register("plugin/enricher-external-show-provider", fixture06EnricherExternalProvider)
-	Register("plugin/doctor-bgp-encode-only", doctorBGPEncodeOnly)
+	Register(fixturedecl.DoctorBGPEncodeOnly, doctorBGPEncodeOnly)
 	Register("plugin/exabgp-bridge-helper", fixture06ExaBGPHelper)
 	Register("plugin/exabgp-bridge-bare-helper", fixture06ExaBGPBareHelper)
 	Register("plugin/exabgp-shutdown-helper", exabgpShutdownHelper)
@@ -82,14 +84,17 @@ func doctorBGPEncodeOnly(ctx context.Context, args []string) error {
 			return fmt.Errorf("doctor-bgp-encode-only accepts only expect-early-refusal, got %q", args)
 		}
 	}
-	p, err := newObserver("plugin/doctor-bgp-encode-only")
+	reg := mergeObserverSends(&sdk.Registration{Families: fixturedecl.Families(fixturedecl.DoctorBGPEncodeOnly)})
+	if sdk.QueryModeRequested() {
+		reg.ProtocolVersion = rpc.ProtocolVersion
+		return rpc.WriteDeclaration(os.Stdout, reg)
+	}
+	p, err := newObserver(fixturedecl.DoctorBGPEncodeOnly)
 	if err != nil {
 		return err
 	}
 	defer p.Close() //nolint:errcheck // fixture teardown
-	runErr := runObserver(ctx, p, &sdk.Registration{Families: []sdk.FamilyDecl{
-		{Name: "ipv4/doctor-private", Mode: "encode", AFI: 1, SAFI: 245},
-	}})
+	runErr := p.Run(ctx, reg)
 	if !expectEarlyRefusal {
 		return runErr
 	}

@@ -792,3 +792,19 @@ func ResetDeclaredSchemasForTest() (restore func()) {
 		restorePublished()
 	}
 }
+
+// SetDeclaredFamiliesForTest gives a scoped validation the families a fixture
+// would return in query mode. The caller must restore the declaration state
+// before another independent configuration uses it. Such tests must not run
+// in parallel with other tests that read or change declarations.
+func SetDeclaredFamiliesForTest(families []rpc.FamilyDecl) (restore func()) {
+	declaredStep.mu.Lock()
+	previous := declaredStep.families
+	declaredStep.families = slices.Clone(families)
+	declaredStep.mu.Unlock()
+	return func() {
+		declaredStep.mu.Lock()
+		declaredStep.families = previous
+		declaredStep.mu.Unlock()
+	}
+}

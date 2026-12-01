@@ -664,6 +664,22 @@ absent from the joined schema still refuses validation.
 <!-- source: internal/test/externalyang/command_outcome.go -- CommandOutcomeWeb -->
 <!-- source: internal/component/config/cli/validate_corpus_test.go -- sweepExternalModules, publishSweepModules -->
 
+The sweep supplies a fixture's shared Stage 1 family declarations only for a
+config whose first pass finds that fixture. The validator resolves those names
+through the offline family lookup. The next config starts with its own
+declarations.
+<!-- source: internal/component/config/cli/validate_corpus_families_test.go -- validateSweepCarrier -->
+<!-- source: internal/component/config/declared_schemas.go -- LookupConfigFamily, SetDeclaredFamiliesForTest -->
+
+The corpus links the SSH, REST, gRPC and MCP server packages under their
+daemon feature tags. Those packages register the login service names that
+the config validator reads. The browser replay links the web server package.
+<!-- source: internal/component/ssh/register_login_service.go -- init -->
+<!-- source: internal/component/api/rest/register_login_service.go -- init -->
+<!-- source: internal/component/api/grpc/register_login_service.go -- init -->
+<!-- source: internal/component/mcp/register_login_service.go -- init -->
+<!-- source: internal/component/config/cli/validate_corpus_browser_test.go -- sweepContext.browserSequences -->
+
 The dummy peer explicitly
 rejects all imports and exports, retaining the closed routing behavior without
 leaving its policy unspecified. The corpus reads `.wb`

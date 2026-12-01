@@ -820,7 +820,7 @@ func loadCorpusStep(editor *editorcli.Editor, step *loadStep) error {
 // checkBody validates one body and records each error and each RFC 8212
 // absence the carrying test is not about.
 func (s *sweepContext) checkBody(c sweepCarrier) {
-	result := runValidation(c.body, c.source)
+	result := validateSweepCarrier(c.body, c.source)
 	for i := range result.Diagnostics {
 		d := &result.Diagnostics[i]
 		if s.on(ruleHostVerdict) && isHostVerdict(d.Code) {
@@ -839,7 +839,7 @@ func (s *sweepContext) checkBody(c sweepCarrier) {
 // checkRefused counts a declared refusal only when validation observes its
 // code. Host verdicts cannot prove that refusal, and cannot hide config errors.
 func (s *sweepContext) checkRefused(source, body, code string) {
-	result := runValidation(body, source)
+	result := validateSweepCarrier(body, source)
 	var codes []string
 	var hostErrors int
 	var matched bool
