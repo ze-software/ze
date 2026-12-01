@@ -123,9 +123,11 @@ var labelIgnores = map[string][]string{
 
 // CheckLintInputs refuses actual checkout-relative compiler inputs omitted from
 // the lint fingerprint, including a selected symlink's canonical target and an
-// input git ignores. The root MUST be a git work tree. Callers MUST pass the complete producer-selected compiler population before
-// admitting work that may attach to a shared verdict. Resolution errors refuse.
-func CheckLintInputs(root string, selected map[string]bool) error {
+// input git ignores outside the prepared YANG inventory. The root MUST be a
+// git work tree. Callers MUST pass the complete producer-selected compiler
+// population before admitting work that may attach to a shared verdict.
+// Resolution errors refuse.
+func CheckLintInputs(root string, selected map[string]bool, generated LintYANGInputs) error {
 	canonicalRoot, err := filepath.EvalSymlinks(root)
 	if err != nil {
 		return fmt.Errorf("resolve lint checkout %s: %w", root, err)
@@ -153,17 +155,21 @@ func CheckLintInputs(root string, selected map[string]bool) error {
 		if ignoredTree(relative, lintIgnores) {
 			return fmt.Errorf("lint input %s resolves to excluded compiler input %s; correct the input declaration before sharing a verdict", path, relative)
 		}
+		if _, owned := generated.artifacts[path]; owned {
+			if relative != path {
+				return fmt.Errorf("generated lint input %s resolves through a symlink to %s", path, relative)
+			}
+			continue
+		}
 		canonicals = append(canonicals, relative)
 	}
 	return refuseGitIgnoredInputs(root, canonicals)
 }
 
-// refuseGitIgnoredInputs refuses a selected compiler input that git ignores.
-// InputHash reads only the paths git reports (tracked changes and untracked
-// files git does not ignore), so an ignored input is outside the lint
-// fingerprint: an edit to it would not void a shared verdict. The paths are
-// canonical and checkout-relative, because git judges a path beyond a symlink
-// as an error and fingerprints the target, not the link's directory.
+// refuseGitIgnoredInputs refuses an ignored compiler input outside the
+// verified generated YANG inventory. The paths are canonical and
+// checkout-relative, because git judges a path beyond a symlink as an error
+// and fingerprints the target, not the link's directory.
 func refuseGitIgnoredInputs(root string, canonicals []string) error {
 	if len(canonicals) == 0 {
 		return nil
@@ -224,7 +230,7 @@ func InputHash(root, label string) (string, error) {
 
 	ignored, declared := labelIgnores[label]
 	if declared {
-		if err := writeReadPaths(sum, root, ignored); err != nil {
+		if err := writeReadPaths(sum, root, strings.TrimSpace(string(commit)), label, ignored); err != nil {
 			return "", fmt.Errorf("fingerprint %s inputs: %w", label, err)
 		}
 		return hex.EncodeToString(sum.Sum(nil)), nil
@@ -249,15 +255,15 @@ func InputHash(root, label string) (string, error) {
 		}
 		addText(sum, rel)
 		addText(sum, "\n")
-		if err := writeInputFileHash(sum, root, rel); err != nil {
+		if err := writeInputFileHash(sum, root, rel, nil); err != nil {
 			return "", fmt.Errorf("fingerprint %s inputs: %w", label, err)
 		}
 	}
 	return hex.EncodeToString(sum.Sum(nil)), nil
 }
 
-// writeReadPaths puts each changed path this label reads into the stream: the
-// path, and then the hash of its content.
+// writeReadPaths puts each changed or generated path this label reads into
+// the stream: the path, and then the hash of its content.
 //
 // The paths are sorted, so the fingerprint does not depend on the order git
 // listed them in, and each one is written once: a path that git reports as
@@ -266,8 +272,8 @@ func InputHash(root, label string) (string, error) {
 // A whole diff cannot be hashed here the way writeDiff hashes one, because a
 // diff is one blob and this fingerprint has to drop the paths inside it that
 // the label does not read.
-func writeReadPaths(sum hash.Hash, root string, ignored []string) error {
-	paths, err := changedPaths(root, "HEAD")
+func writeReadPaths(sum hash.Hash, root, commit, label string, ignored []string) error {
+	paths, generated, err := inputPathsForLabel(root, commit, label)
 	if err != nil {
 		return err
 	}
@@ -277,7 +283,7 @@ func writeReadPaths(sum hash.Hash, root string, ignored []string) error {
 		}
 		addText(sum, rel)
 		addText(sum, "\n")
-		if err := writeInputFileHash(sum, root, rel); err != nil {
+		if err := writeInputFileHash(sum, root, rel, generated); err != nil {
 			return err
 		}
 	}
@@ -286,8 +292,8 @@ func writeReadPaths(sum hash.Hash, root string, ignored []string) error {
 
 // writeInputFileHash keeps a proven deletion distinct from an input that
 // could not be read. Only the former can participate in a matching digest.
-func writeInputFileHash(sum hash.Hash, root, rel string) error {
-	fingerprint, err := inputFingerprint(root, rel)
+func writeInputFileHash(sum hash.Hash, root, rel string, generated map[string]string) error {
+	fingerprint, err := labelInputFingerprint(root, rel, generated)
 	if err != nil {
 		return err
 	}

@@ -30,8 +30,8 @@ const lintGuardScratch = "tmp/session/2026-11-10-120000/scratch/probe.go"
 // preserved scratch backup is neither selected, nor compiled by a real go
 // test, nor touched by either side.
 //
-// MUTATION: verifylint.go goList `job.CheckLintInputs(root, read.files)` ->
-// `job.CheckLintInputs(root, nil)` reddens "lint admitted excluded real input".
+// MUTATION: verifylint.go goList `job.CheckLintInputs(root, read.files, r.generated)` ->
+// `job.CheckLintInputs(root, nil, r.generated)` reddens "lint admitted excluded real input".
 // MUTATION: treehash.go labelIgnores `LintLabel: lintIgnores,` ->
 // `LintLabel: {".claude/", "ai/", "backups/", "docs/", "live/", "plan/", "rfc/", "website/"},`
 // reddens "did not change the lint fingerprint" for live/live.go.
@@ -131,10 +131,9 @@ func TestLintInputGuardMatchesProducer(t *testing.T) {
 }
 
 // TestLintRefusesAGitIgnoredInput selects a real Go package from a directory
-// git ignores and that has no go.mod of its own. job.InputHash reads only the
-// paths git reports, so that input is outside the lint fingerprint and an
-// edit to it could not void a shared verdict: the guard must refuse it by
-// name. The control gives the same directory its own go.mod, which takes it
+// git ignores and that has no go.mod of its own. An edit to this path would
+// leave the lint fingerprint unchanged, so the guard must refuse it by name.
+// The control gives the same directory its own go.mod, which takes it
 // out of the root module, and lint admits the checkout without it.
 //
 // MUTATION: treehash.go CheckLintInputs `return refuseGitIgnoredInputs(root, canonicals)`

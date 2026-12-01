@@ -28,7 +28,7 @@ func hasCheckoutGenerator(root string) (bool, error) {
 // An older le executable can dispatch the operation without lending it its
 // linked compiler or inheriting a target Go overlay or module workspace.
 func runCheckoutGenerator(ctx context.Context, root, verb string) ([]byte, error) {
-	command := exec.CommandContext(ctx, "go", "run", "./internal/le/yang/glue/gen", verb)
+	command := exec.CommandContext(ctx, "go", "run", "./internal/le/yang/glue/gen", verb) //nolint:gosec // G204: callers provide only fixed standalone generator verbs.
 	command.Dir = root
 	command.Env = append(os.Environ(), "GOOS="+runtime.GOOS, "GOARCH="+runtime.GOARCH,
 		"CGO_ENABLED=0", "GOFLAGS=-mod=vendor", "GOWORK=off")

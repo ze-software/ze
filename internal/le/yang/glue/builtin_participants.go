@@ -9,9 +9,9 @@ import (
 	"github.com/ze-software/ze/internal/core/bgp/busparticipant"
 )
 
-// BuiltinBusParticipantTargets returns the normalized participant paths whose
+// builtinBusParticipantTargets returns the normalized participant paths whose
 // owner modules are in the build's YANG source set.
-func BuiltinBusParticipantTargets(hasModule func(string) bool) []string {
+func builtinBusParticipantTargets(hasModule func(string) bool) []string {
 	var targets []string
 	for _, declaration := range append(busparticipant.Peers(), busparticipant.RouteServer()...) {
 		if hasModule(declaration.Module) {
@@ -20,4 +20,10 @@ func BuiltinBusParticipantTargets(hasModule func(string) bool) []string {
 	}
 	slices.Sort(targets)
 	return slices.Compact(targets)
+}
+
+// BuiltinBusParticipantTargetsForTest exposes the build's target selection to
+// the registration parity test in plugin/all.
+func BuiltinBusParticipantTargetsForTest(hasModule func(string) bool) []string {
+	return builtinBusParticipantTargets(hasModule)
 }

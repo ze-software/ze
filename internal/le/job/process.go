@@ -277,7 +277,7 @@ func goTestFlagTakesValue(name string) bool {
 	switch strings.TrimPrefix(name, "test.") {
 	case "bench", "benchtime", "blockprofile", "blockprofilerate", "count", "cpu",
 		"cpuprofile", "fuzz", "list", "memprofile", "memprofilerate", "mutexprofile",
-		"mutexprofilefraction", "outputdir", "parallel", "run", "skip", "timeout",
+		"mutexprofilefraction", "outputdir", "parallel", runVerb, "skip", "timeout",
 		"fuzztime", "fuzzminimizetime", "trace", "shuffle", "coverprofile":
 		return true
 	}

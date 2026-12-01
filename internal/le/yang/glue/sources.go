@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
-	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -96,14 +95,6 @@ type sourceFile struct {
 type sourcePackage struct {
 	path  string
 	files []sourceFile
-}
-
-func (p *sourcePackage) names() []string {
-	names := make([]string, 0, len(p.files))
-	for i := range p.files {
-		names = append(names, path.Base(p.files[i].path))
-	}
-	return names
 }
 
 // sourceSnapshot is constructed by readSourceSnapshot and read without further

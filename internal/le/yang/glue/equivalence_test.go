@@ -91,7 +91,7 @@ func daemonSubsetFiles(t *testing.T, root string, snapshot *sourceSnapshot, tags
 	output, err := command.CombinedOutput()
 	require.NoError(t, err, "go list for %s\n%s", tags, output)
 	packages := make(map[string]bool)
-	for _, name := range strings.Fields(string(output)) {
+	for name := range strings.FieldsSeq(string(output)) {
 		packages[name] = true
 	}
 	files := make(map[string]*sourceFile)
@@ -348,11 +348,11 @@ func (o *textSchemaOracle) compareNode(want *gyang.Entry, got *model.Node) {
 	assert.Equal(t, want.Description, got.Description, "%s description", at)
 	assert.Equal(t, want.Units, got.Units, "%s units", at)
 	assert.True(t, slices.Equal(want.Default, got.Defaults), "%s defaults: %q != %q", at, want.Default, got.Defaults)
-	assert.Equal(t, textExtraArguments(want, "when"), got.When, "%s when", at)
-	assert.Equal(t, textExtraArguments(want, "must"), got.Must, "%s must", at)
+	assert.Equal(t, textExtraArguments(t, want, "when"), got.When, "%s when", at)
+	assert.Equal(t, textExtraArguments(t, want, "must"), got.Must, "%s must", at)
 	if want.ListAttr != nil {
 		assert.Equal(t, &model.List{
-			Key: want.Key, Unique: textExtraArguments(want, "unique"),
+			Key: want.Key, Unique: textExtraArguments(t, want, "unique"),
 			MinElements: want.ListAttr.MinElements, MaxElements: want.ListAttr.MaxElements,
 			OrderedByUser: want.ListAttr.OrderedByUser,
 		}, got.List, "%s list attributes", at)
@@ -383,10 +383,13 @@ func appendCompiledDataNames(names []string, children []*model.Node) []string {
 	return names
 }
 
-func textExtraArguments(entry *gyang.Entry, keyword string) []string {
+func textExtraArguments(t *testing.T, entry *gyang.Entry, keyword string) []string {
+	t.Helper()
 	var values []string
 	for _, extra := range entry.Extra[keyword] {
-		values = append(values, extra.(gyang.Node).NName())
+		node, ok := extra.(gyang.Node)
+		require.True(t, ok, "%s %s statement has type %T, want a YANG node", entry.Path(), keyword, extra)
+		values = append(values, node.NName())
 	}
 	return values
 }

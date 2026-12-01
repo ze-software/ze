@@ -181,6 +181,7 @@ type Runner struct {
 	configTags []string
 	config     []byte
 	ops        runnerOps
+	generated  job.LintYANGInputs
 	// progress is the second place every child's output goes, on top of the
 	// operator's terminal. It is the log a job.Ticket holder owes the admission
 	// registry: the breaker reads its growth as liveness, and a session that
@@ -207,7 +208,15 @@ func NewRunner(ctx context.Context, root string) (*Runner, error) {
 	if err != nil {
 		return nil, fmt.Errorf("derive lint toolchain: %w", err)
 	}
-	return newRunner(ctx, root, chain, realRunnerOps())
+	runner, err := newRunner(ctx, root, chain, realRunnerOps())
+	if err != nil {
+		return nil, err
+	}
+	runner.generated, err = job.PrepareLintYANGInputs(ctx, root)
+	if err != nil {
+		return nil, fmt.Errorf("prepare built-in YANG for lint: %w", err)
+	}
+	return runner, nil
 }
 
 func newRunner(ctx context.Context, root string, chain gotoolchain.Toolchain, ops runnerOps) (*Runner, error) {
@@ -364,6 +373,9 @@ func (r *Runner) plan(patterns []string, reportCoverage bool) (LintPlan, error) 
 	start, err := r.ops.inputSnapshot(r.root)
 	if err != nil {
 		return LintPlan{}, fmt.Errorf("measure lint inputs before planning: %w", err)
+	}
+	if err := r.generated.CheckSnapshot(start); err != nil {
+		return LintPlan{}, err
 	}
 	config, err := os.ReadFile(filepath.Join(r.root, configName)) //nolint:gosec // the planner rereads its checkout configuration
 	if err != nil {
@@ -662,7 +674,7 @@ func (r *Runner) goList(flavor Flavor, patterns []string) (map[string]map[string
 			addSources(pkg.XTestGoFiles, true)
 		}
 	}
-	if err := job.CheckLintInputs(root, read.files); err != nil {
+	if err := job.CheckLintInputs(root, read.files, r.generated); err != nil {
 		return nil, nil, read, fmt.Errorf("lint flavor %s: %w", flavor.Name, err)
 	}
 	if len(packages) == 0 {

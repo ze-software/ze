@@ -8,10 +8,12 @@ import "github.com/ze-software/ze/pkg/plugin/rpc"
 
 // Peers returns the BGP peer and group participant declarations.
 func Peers() []rpc.ParticipantNodeDecl {
+	const module = "ze-bgp-conf"
+	const prefix = "bgp"
 	return []rpc.ParticipantNodeDecl{
-		{Module: "ze-bgp-conf", Prefix: "bgp", SchemaPath: "/bgp:bgp/bgp:group"},
-		{Module: "ze-bgp-conf", Prefix: "bgp", SchemaPath: "/bgp:bgp/bgp:peer", SecondaryIPPath: "/bgp/ip"},
-		{Module: "ze-bgp-conf", Prefix: "bgp", SchemaPath: "/bgp:bgp/bgp:group/bgp:peer", SecondaryIPPath: "/bgp/ip"},
+		{Module: module, Prefix: prefix, SchemaPath: "/bgp:bgp/bgp:group"},
+		{Module: module, Prefix: prefix, SchemaPath: "/bgp:bgp/bgp:peer", SecondaryIPPath: "/bgp/ip"},
+		{Module: module, Prefix: prefix, SchemaPath: "/bgp:bgp/bgp:group/bgp:peer", SecondaryIPPath: "/bgp/ip"},
 	}
 }
 

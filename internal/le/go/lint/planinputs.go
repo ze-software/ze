@@ -11,6 +11,7 @@ import (
 
 	"github.com/ze-software/ze/internal/le/go/stdpatch/gen"
 	"github.com/ze-software/ze/internal/le/job"
+	yangglue "github.com/ze-software/ze/internal/le/yang/glue"
 )
 
 // toolInputs are the checkout paths a lint verdict depends on that no go list
@@ -37,6 +38,7 @@ var toolInputs = []string{
 	"go.work.sum",
 	gen.PatchDir + "/",
 	"vendor/modules.txt",
+	yangglue.CompiledCacheManifest,
 }
 
 // sourceExtensions are the file name extensions go/build reads as package

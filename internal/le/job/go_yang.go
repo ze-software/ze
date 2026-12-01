@@ -23,7 +23,7 @@ const (
 )
 
 // goYANGBuildCommands names the Go verbs this job boundary prepares.
-var goYANGBuildCommands = [...]string{"build", "run", "test", "vet"}
+var goYANGBuildCommands = [...]string{"build", runVerb, "test", "vet"}
 
 // GoYANGPreparation is the standalone command that checks the target's schema cache.
 type GoYANGPreparation struct {
@@ -34,6 +34,8 @@ type GoYANGPreparation struct {
 
 // PrepareGoYANG plans the standalone generator in the tree Go will compile.
 // A nil plan means the command can run without preparing a cache.
+//
+//nolint:nilnil // A missing preparation is a successful admission decision.
 func PrepareGoYANG(argv []string, dir string, environ []string) (*GoYANGPreparation, error) {
 	args, changedDirectory := directGoArgs(argv)
 	if len(args) == 0 {

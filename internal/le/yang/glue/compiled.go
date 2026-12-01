@@ -80,7 +80,7 @@ func publishCompiled(root string, files []glue, dirs int, obsolete []string) (Wr
 		} else if !errors.Is(err, fs.ErrNotExist) {
 			return WriteReport{}, err
 		}
-		if err := os.MkdirAll(filepath.Dir(file.path), 0o755); err != nil {
+		if err := os.MkdirAll(filepath.Dir(file.path), 0o750); err != nil {
 			return WriteReport{}, err
 		}
 		changed = append(changed, derived.File{Path: file.path, Content: file.want})
@@ -244,7 +244,7 @@ func compileInputs(snapshot *sourceSnapshot) (map[string][]*sourceFile, error) {
 func compileDaemonModules(snapshot *sourceSnapshot) ([]*model.Module, error) {
 	files := snapshot.files()
 	files = slices.DeleteFunc(files, func(file *sourceFile) bool { return file == snapshot.migration })
-	targets := BuiltinBusParticipantTargets(func(name string) bool {
+	targets := builtinBusParticipantTargets(func(name string) bool {
 		return len(snapshot.index[sourceName{kind: sourceKindModule, name: name}]) != 0
 	})
 	modules, resolved, err := compileFiles(files, targets...)

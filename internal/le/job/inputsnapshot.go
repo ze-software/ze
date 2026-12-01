@@ -21,7 +21,7 @@ import (
 )
 
 // InputSnapshot records, at one instant, the commit the checkout sits on and
-// the content fingerprint of every path that differs from it.
+// the content fingerprint of its dirty and generated inputs.
 //
 // The zero value is an unmeasured snapshot, and ChangedInputs refuses it:
 // an empty manifest would otherwise read as "nothing was dirty" and match
@@ -30,6 +30,9 @@ type InputSnapshot struct {
 	label string
 	head  string
 	dirty map[string]string
+	// generated remembers cache ownership if an artifact leaves the manifest
+	// before ChangedInputs checks its current contents.
+	generated map[string]string
 	// unreadable holds each dirty path whose content could not be measured.
 	// It is raised only for a caller whose population reaches the path, so an
 	// unreadable file nobody reads refuses nobody.
@@ -44,6 +47,10 @@ type InputSnapshot struct {
 // a state any later measurement may match. An unreadable path is held in the
 // snapshot and refused by ChangedInputs when a population reaches it.
 func SnapshotInputs(root, label string) (InputSnapshot, error) {
+	return snapshotInputs(root, label, nil)
+}
+
+func snapshotInputs(root, label string, reaches func(string) bool) (InputSnapshot, error) {
 	out, err := git(root, "rev-parse", "HEAD")
 	if err != nil {
 		return InputSnapshot{}, fmt.Errorf("snapshot %s inputs: read HEAD: %w", label, err)
@@ -55,7 +62,7 @@ func SnapshotInputs(root, label string) (InputSnapshot, error) {
 	// The diff is taken against the commit just read, never against HEAD again,
 	// so a commit landing between the two queries cannot pair one commit with
 	// another commit's dirty set.
-	paths, err := changedPaths(root, head)
+	paths, generated, err := inputPathsForLabel(root, head, label)
 	if err != nil {
 		return InputSnapshot{}, fmt.Errorf("snapshot %s inputs: %w", label, err)
 	}
@@ -64,13 +71,17 @@ func SnapshotInputs(root, label string) (InputSnapshot, error) {
 		label:      label,
 		head:       head,
 		dirty:      make(map[string]string, len(paths)),
+		generated:  generated,
 		unreadable: make(map[string]error),
 	}
 	for _, rel := range paths {
 		if ignoredTree(rel, ignored) {
 			continue
 		}
-		fingerprint, err := inputFingerprint(root, rel)
+		if _, derived := generated[rel]; derived && reaches != nil && !reaches(rel) {
+			continue
+		}
+		fingerprint, err := labelInputFingerprint(root, rel, generated)
 		if err != nil {
 			snapshot.unreadable[rel] = err
 			continue
@@ -129,7 +140,7 @@ func ChangedInputs(root string, start InputSnapshot, reaches func(rel string) bo
 	if start.head == "" {
 		return nil, errors.New("the starting input snapshot was never measured, so no change can be ruled out")
 	}
-	now, err := SnapshotInputs(root, start.label)
+	now, err := snapshotInputs(root, start.label, reaches)
 	if err != nil {
 		return nil, err
 	}
@@ -147,7 +158,7 @@ func ChangedInputs(root string, start InputSnapshot, reaches func(rel string) bo
 		}
 		current, dirty := now.dirty[rel]
 		if !dirty {
-			current, err = inputFingerprint(root, rel)
+			current, err = labelInputFingerprint(root, rel, start.generated)
 			if err != nil {
 				return nil, err
 			}

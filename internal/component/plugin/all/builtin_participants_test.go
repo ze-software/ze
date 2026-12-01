@@ -14,7 +14,7 @@ import (
 // VALIDATES: The checked build targets match the daemon registrations for the selected features.
 // PREVENTS: A built-in participant bypassing YANG generation's graft validation.
 func TestBuiltinBusParticipantTargetsMatchRegisteredSchema(t *testing.T) {
-	targets := yangglue.BuiltinBusParticipantTargets(func(name string) bool {
+	targets := yangglue.BuiltinBusParticipantTargetsForTest(func(name string) bool {
 		_, registered := configyang.ModuleRegistrar(name)
 		return registered
 	})

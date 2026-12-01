@@ -114,7 +114,7 @@ func readSchemaModule(statement *goyang.Statement) (schemaModule, error) {
 }
 
 func readSchemaReference(statement *goyang.Statement, kind sourceKind) schemaReference {
-	ref := schemaReference{sourceName: sourceName{kind: kind, name: statement.Argument}}
+	ref := schemaReference{kind: kind, name: statement.Argument}
 	for _, child := range statement.SubStatements() {
 		if child.Keyword == "revision-date" {
 			ref.revision = child.Argument
