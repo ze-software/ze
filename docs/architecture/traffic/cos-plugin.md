@@ -36,24 +36,23 @@ reaches the RADIUS handler or `show`. The apply installs the whole set with one
 sets. A rollback installs the set the apply replaced. A reload that edits a
 profile takes effect without a restart.
 
-### YANG container-merge for the interface binding
+### YANG augments for the interface binding
 
-<!-- source: internal/plugins/cos/config.go -- parseProfiles -->
-
-Container-merge needs no import of `ze-iface-conf`, and deleting the plugin
-cleanly removes both the profile definitions and the interface binding. An
-augment would leave the binding leaf behind.
+`ze-iface-conf` owns the Ethernet, dummy, veth, and bridge lists and their VLAN
+units. `ze-cos-conf` imports that module and adds a `class-of-service` leaf to
+each list and its unit list through YANG augments. The interface module
+supplies the list keys, constraints, help, and inline QoS maps.
+<!-- source: internal/plugins/cos/yang/ze-cos-conf.yang -- cos-interface-leaves, cos-unit-leaves and interface augments -->
+<!-- source: internal/component/iface/yang/ze-iface-conf.yang -- interface lists and qos-maps -->
 
 ### The profile reference is a string, validated in Go
 
 <!-- source: internal/component/iface/config.go -- parseResolvedIfaceSections, resolveUnitQoS -->
 
-A leafref across container-merged modules creates YANG coupling. Go validation
-through `cos.Resolve()` is equivalent and survives the plugin's removal.
-If no resolver is registered, a named profile is refused with the profile name
-and the missing plugin. A unit with no reference, or with `class-of-service
-none` overriding its parent's reference, still works without the plugin; its
-inline maps remain the interface component's responsibility.
+`cos.Resolve()` validates the effective reference against the candidate's
+profiles. The value `none` cancels an inherited profile. If a named profile
+reaches the resolver without a provider, the error names the profile and the
+missing plugin.
 
 <!-- source: internal/core/cos/cos.go -- Resolve -->
 

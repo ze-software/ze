@@ -2,18 +2,18 @@
 
 | Field | Value |
 |-------|-------|
-| Status | design |
+| Status | in-progress |
 | Scope | config |
 | Priority | P1 |
 | Subsystem | config-cli |
 | Release reason | Shipped builds read a config node differently from what its YANG declares. With `ze_cos` built, the schema keeps the CoS module's copy of `interface ethernet`, `veth`, `dummy` and `bridge` and drops the interface module's list-level declarations (help, description, `ze:required`, `ze:suggest`, `unique`, related tools). The help of `system`, `environment`, `service`, `l2tp` and `interface` is the help of whichever module sorts first by name. The cause is the merge of a second definition, which has no guard, so the next shared leaf is replaced in silence too. This is a configuration defect in implemented capabilities (`plan/README.md`, `release/fixes/`, P1), not an absent feature. The defect is fixed first, in its own phase and commit (AC-1). The one-rule conversion that removes the cause follows in the same spec, because it is the same mechanism and the same release category, so `plan/README.md`, "Split fixes from features", calls for no split |
 | RFC gaps | - |
 | Depends | Moved here from `spec-plugin-external-yang-at-startup` (its D-6 and AC-44) by the owner's "ok" of 2026-11-17. Related: `spec-config-yang-definition-order` (landed) decides the print order of augmented and merged children (`internal/component/config/yang_schema_order.go`, `definitionOrder` and `augmentsInOrder`) |
-| Phase | - |
+| Phase | 2/5 |
 | Handoff | - |
 | Design tier | development tier |
 | Implementation tier | development tier |
-| Updated | 2026-11-26 |
+| Updated | 2026-12-01 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
@@ -175,8 +175,19 @@ Source: a brace-aware read-only scan of every `*-conf.yang` under `internal`, `p
 | `docs/architecture/core-design.md` | Design decisions | anchored to internal/component/config/yang_schema.go | "The rule of 2026-11-23 above, that a configuration which holds a feature that programs only the Linux kernel while the interfaces run on VPP "is refused at daemon start", is superseded for the start: ze starts, that feature stays off, and `ze doctor` reports the mismatch with its fix. A commit, a reload and `ze config validate` still refuse such a configuration, by the same verdict as before. Thomas was asked whether the rule that ze always starts replaces the refusal at start, "(a) yes, ze starts, that feature stays off and ze doctor reports the mismatch, while commit and reload still refuse it; (b) no", and answered "2a" (voice-transcribed). The reason is the one of the row above: a daemon that does not start brings up no networking, so the operator cannot reach the box to correct the mismatch." | agrees | Startup handling of data-plane mismatches and commit/reload/validate refusal semantics are untouched by this spec; removing CoS's duplicate list definitions ensures `ze-iface-conf`'s `ze:backend "kernel"` annotations remain accurate for those checks. |
 | `docs/architecture/plugin/plugin-system.md` | Design decisions | anchored to internal/component/config/yang/join.go | "With no daemon running, a command that parses a config starts each declared external program in query mode, never its run loop, and validates against its declaration" | agrees | Offline external-plugin declaration querying and joining stay unchanged; `refuseRedefinedRoots` judges the joined external modules with the same function that judges compiled-in modules. |
 | `docs/architecture/api/commands.md` | Design decisions | anchored to internal/component/aihelp/aihelp.go | "The pipe wins: a command path names the subject and stops; scope, presentation and format are pipe operations after it, selector words included" | agrees | This spec changes no command path or pipe behavior; `aihelp.Services` collapses the three duplicate `api-server` entries into one unified entry (AC-9) while leaving all command paths and pipes untouched. |
-| `docs/architecture/api/commands.md` | Design decisions | anchored to internal/component/aihelp/aihelp.go | "A command may override any generic pipe operation that acts on its data, as long as the answer keeps the generic's data format: every data operator of the catalog is overridable, each held to its generic's answer shape; a format, paging, `save` and `log` are the data format or its display, and stay the generic's. In Thomas's words: "I believe it should be possible to overwrite more command as long as their data format is not changed."" | agrees | Pipe operator overrides and command answer shapes are untouched by this spec. |
-| `docs/architecture/api/commands.md` | Design decisions | anchored to internal/component/aihelp/aihelp.go | "A pipe operation works on the answer of the command before it. It may narrow the answer, extend it, transform it, or deliver it somewhere, such as saving it to a file. It never changes what the command does" | agrees | Pipe operator semantics are untouched by this spec. |
+| `docs/architecture/api/commands.md` | Design decisions | anchored to internal/component/aihelp/aihelp.go | "A pipe operation works on the answer of the command before it" | agrees | The change to `aihelp.Services` combines duplicate config service entries. Pipe operations still act on the command answer and use the existing generic implementation or a command override with the same answer format. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | the design page of internal/component/config/yang/join.go | "store the hash of the yang we pre-compiled" | agrees | This prerequisite still resolves the source YANG. The build-time compilation spec applies the hash check to the converted modules when it adds precompiled schema. |
+| `docs/architecture/core-design.md` | Design decisions | anchored to internal/component/config/yang_schema.go | "hold the boot: when one fails at boot, ze does not start in service" | agrees | The conversion preserves the essential services' config paths, backend constraints and registration. The boot verdict still uses `registry.Registration.HoldsBoot`. |
+| `docs/architecture/core-design.md` | Design decisions | anchored to internal/component/config/yang_schema.go | "When a plugin whose `mandatory` value is `yes` fails at boot, ze keeps only the management plane running" | agrees | Duplicate schema definitions fail schema construction. Failures of a registered plugin still follow its mandatory setting and management-plane declaration. |
+| `docs/architecture/core-design.md` | Design decisions | anchored to internal/component/config/yang_schema.go | "The reactor's subscriber of `bgp:filter-definition-changed` (`Reactor.onFilterDefinitionChanged`) reaches the peers without the reactor lock `r.mu`." | agrees | The schema conversion preserves filter paths and values. The reactor subscriber still reads the published peer list and updates each peer under its own lock. |
+| `docs/architecture/web-interface.md` | Design decisions | anchored to internal/component/config/schema.go | "No default: refuse to start Looking Glass unless auth-mode" | agrees | The ownership conversion preserves the looking glass configuration paths and presence rules. The authentication design requires the operator to select a mode. |
+| `docs/architecture/web-interface.md` | Design decisions | anchored to internal/component/config/schema.go | "Login form + session cookie (matching the web UI), plus header auth for scripts/programs." | agrees | The config editor receives the corrected schema. The looking glass continues to own browser login, session cookies and script authentication. |
+| `docs/architecture/web-interface.md` | Design decisions | anchored to internal/component/config/schema.go | "Gate the JSON API under the same per-user authentication as HTML pages." | agrees | Moving service leaves under their schema owner keeps the service's config inputs. The looking glass owns authentication for both its HTML pages and JSON API. |
+| `docs/architecture/web-interface.md` | Design decisions | anchored to internal/component/config/schema.go | "Enforce each authenticated user's RBAC profile against the underlying show commands Looking Glass dispatches" | agrees | The conversion preserves the configuration of access profiles. The authentication design requires looking-glass queries to pass the authenticated identity to command authorization. |
+| `docs/architecture/web-interface.md` | Design decisions | anchored to internal/component/config/schema.go | "A browser that presents no credential to the web UI, or to a looking glass in `user` mode, is sent to the login page" | agrees | The schema change affects the config editor's fields and help. The authentication handlers continue to determine redirects, including the return page for browser requests. |
+| `docs/architecture/web-interface.md` | Design decisions | anchored to internal/component/config/schema.go | "The shared-secret authentication mode, and the leaf that holds its value, are both named `secret`" | agrees | The schema conversion preserves the authentication names in the source modules it converts. The login identity spec owns the rename across the looking glass, gNMI and MCP. |
+| `docs/architecture/web-interface.md` | Design decisions | anchored to internal/component/config/schema.go | "In `open` mode it serves over plain HTTP or HTTPS, as the operator chooses, with no authentication." | agrees | The ownership change preserves listener and TLS options. The looking glass applies the transport rule for the configured authentication mode. |
+| `docs/architecture/web-interface.md` | Design decisions | anchored to internal/component/config/schema.go | "The RFC 8522 API follows the same rule as the rest of the looking glass" | agrees | The ownership change preserves the inputs that choose the listeners. The looking glass applies the same transport rule to its RFC 8522 API and other routes. |
 
 ## Data Flow (MANDATORY - see `ai/rules/architecture.md`)
 
@@ -441,6 +452,15 @@ none (all four owner decisions O-1..O-4 were decided by Thomas on 2026-11-24 and
 4. **Phase: The refusal** - `Schema.Define` refuses duplicate definitions, `mergeContainer` and `mergeNode` are deleted, and `schemaFromResolved` and `yang.Join` call the shared `refuseRedefinedRoots`.
    - Tests: AC-5, AC-10, AC-7
 5. **Phase: Pages** - AC-8 (`ai/doors/config-yang.md`, `docs/architecture/config/yang-config-design.md`, `docs/architecture/config/syntax.md`, `docs/architecture/aaa-tacacs.md`, `docs/plugin-development/schema.md`).
+
+### Implementation evidence
+
+| Checkpoint | Evidence on 2026-12-01 |
+|------------|------------------------|
+| Baseline regressions | The two CoS tests failed on missing interface help and list metadata. `TestCompiledInSetHasOneDefinerPerConfigNode` found duplicates at `environment`, `interface`, `l2tp`, `service`, and `system`. |
+| Config and schema parity baseline | `TestRepositoryConfigOneDefinerParity` captured 4,059 parsed configs over 4,258 source labels and 1,390 paths under the five shared roots, before the CoS conversion. Use its `compare` mode after conversion. |
+| Existing config sweep | `TestRepositoryConfigsValidate` reported 24 findings before the conversion. These include login-service registration gaps, BGP policy diagnostics, and dataplane fixture refusals. The parity comparison measures whether the conversion changes this baseline. |
+| CoS conversion | `TestCosAddsToTheInterfaceListsItDoesNotRedefine` and `TestCoSWebInterfaceViewKeepsOwnerMetadata` passed after registering the eight augments. `TestYANGGlueCurrent` passed. An independent judge approved the four changed CoS slot expectations. The full-build guard also reports a missing review row for `environment/looking-glass/server`. |
 
 ### Critical Review Checklist
 | Check | What to verify for this spec |

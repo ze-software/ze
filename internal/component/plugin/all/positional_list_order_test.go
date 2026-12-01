@@ -14,15 +14,12 @@ import (
 	"github.com/ze-software/ze/internal/component/config/yang"
 )
 
-// The guard of this file runs where every module is registered, because a
-// list's positional slots depend on modules the config package's own tests
-// never link: a plugin that augments a list adds children at its end, and a
-// second -conf module that defines a list merges its children in front of or
-// behind the first module's (docs/architecture/config/syntax.md, "Child
-// order"). Its build constraint names the two feature tags the reviewed table
-// below depends on: ze_cos merges its copy of the interface lists ethernet,
-// dummy, veth and bridge, and ze_bgp carries the five filter plugins that
-// augment policy match. Every other entry comes from an always-built module.
+// This guard runs where every module is registered because a list's
+// positional slots depend on the modules that augment it. The owner module
+// supplies its own children first, followed by the augments
+// (docs/architecture/config/syntax.md, "Child order"). The reviewed table
+// depends on ze_cos for the ethernet, dummy, veth, and bridge augments and on
+// ze_bgp for the filter plugins that augment policy match.
 
 // positionalMeaningChangeReview is the reviewed truth for one list whose
 // positional one-line entry means something else under the definition order
@@ -54,40 +51,29 @@ type positionalMeaningChangeReview struct {
 // address each value by keyword, and other daemons' configs.
 var positionalMeaningChangesReviewed = map[string]positionalMeaningChangeReview{
 	"interface/bridge": {
-		slots: "last:os-name -> class-of-service",
-		reason: "ze-cos-conf defines bridge too and merges first, by module name, so the " +
-			"list starts with cos's children: before, its own list unit, then " +
-			"class-of-service from uses cos-interface-leaves by name; now " +
-			"class-of-service, then unit, in source order. The interface module's " +
-			"children follow, the last being os-name by name before and the container " +
-			"offload in its grouping's order now. Refused: before, every plain value " +
-			"landed on unit, a list, and only a bracket parsed, given to os-name " +
-			"(bridge br0 [ br-lan ]; set os-name \"[ br-lan ]\"); the bracket now lands " +
-			"on offload, which holds no value of its own. A line of one plain value, " +
-			"refused before, now sets class-of-service (bridge br0 gold;)",
+		slots: "stp member class-of-service description disable -> " +
+			"stp member description mtu os-name disable last:class-of-service",
+		reason: "The old rule puts the grouping and augment children in name order " +
+			"after stp and member. Definition order puts the interface-common leaves " +
+			"after stp and member, then appends the CoS leaf after the unit list. " +
+			"Accepted with another meaning: bridge br0 true lan gold; sets " +
+			"class-of-service under the old rule and description under definition order",
 	},
 	"interface/dummy": {
-		slots: "last:os-name -> class-of-service",
-		reason: "ze-cos-conf defines dummy too and merges first, by module name: " +
-			"class-of-service now precedes cos's list unit, which the old rule put " +
-			"first, and the interface module's children follow, ending on os-name " +
-			"by name before and on the container offload in its grouping's order " +
-			"now. Refused: before, every plain value landed on unit, a list, and only " +
-			"a bracket parsed, given to os-name (dummy dum0 [ lab ];); the bracket now " +
-			"lands on offload, which holds no value of its own. A line of one plain " +
-			"value, refused before, now sets class-of-service (dummy dum0 gold;)",
+		slots: "class-of-service description disable -> description mtu os-name disable last:class-of-service",
+		reason: "The old rule puts the grouping and augment children in name order. " +
+			"Definition order puts the interface-common leaves first, then appends " +
+			"the CoS leaf after the unit list. Accepted with another meaning: " +
+			"dummy dum0 gold; sets class-of-service under the old rule and " +
+			"description under definition order",
 	},
 	"interface/ethernet": {
-		slots: "last:os-name -> class-of-service",
-		reason: "ze-cos-conf defines ethernet too and merges first, by module name: " +
-			"class-of-service now precedes cos's list unit, which the old rule put " +
-			"first, and the interface module's children follow, ending on os-name " +
-			"by name before and on the container offload in its grouping's order " +
-			"now. Refused: before, every plain value landed on unit, a list, and only " +
-			"a bracket parsed, given to os-name (ethernet eth0 [ uplink ];); the " +
-			"bracket now lands on offload, which holds no value of its own. A line of " +
-			"one plain value, refused before, now sets class-of-service (ethernet " +
-			"eth0 gold;)",
+		slots: "class-of-service description disable -> description mtu os-name disable last:class-of-service",
+		reason: "The old rule puts the grouping and augment children in name order. " +
+			"Definition order puts the interface-common leaves first, then appends " +
+			"the CoS leaf after the unit list. Accepted with another meaning: " +
+			"ethernet eth0 gold; sets class-of-service under the old rule and " +
+			"description under definition order",
 	},
 	"interface/pppoe-client": {
 		slots: "source-interface last:os-name -> source-interface last:disable",
@@ -99,16 +85,12 @@ var positionalMeaningChangesReviewed = map[string]positionalMeaningChangeReview{
 			"now gives it to disable (type empty), which takes only true",
 	},
 	"interface/veth": {
-		slots: "last:os-name -> class-of-service",
-		reason: "ze-cos-conf defines veth too and merges first, by module name: " +
-			"class-of-service now precedes cos's list unit, which the old rule put " +
-			"first, and the interface module's children follow (peer first), ending " +
-			"on os-name by name before and on the container offload in its " +
-			"grouping's order now. Refused: before, every plain value landed on unit, " +
-			"a list, and only a bracket parsed, given to os-name (veth veth0 [ lab ];); " +
-			"the bracket now lands on offload, which holds no value of its own. A line " +
-			"of one plain value, refused before, now sets class-of-service (veth veth0 " +
-			"gold;)",
+		slots: "peer class-of-service description disable -> peer description mtu os-name disable last:class-of-service",
+		reason: "The old rule puts the grouping and augment children in name order " +
+			"after peer. Definition order puts the interface-common leaves after " +
+			"peer, then appends the CoS leaf after the unit list. Accepted with " +
+			"another meaning: veth veth0 veth1 gold; sets class-of-service under " +
+			"the old rule and description under definition order",
 	},
 	"interface/xfrm": {
 		slots: "if-id dev description disable mtu os-name -> if-id dev description mtu os-name disable",

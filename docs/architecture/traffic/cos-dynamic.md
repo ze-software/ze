@@ -126,7 +126,7 @@ must remain the same for every step.
 authenticated source. The configuration module holds the persistent profiles
 and interface bindings.
 <!-- source: internal/plugins/cos/session_transaction.go -- sessionCommandDecls, executeSessionTransaction -->
-<!-- source: internal/plugins/cos/yang/ze-cos-conf.yang -- container class-of-service, container interface -->
+<!-- source: internal/plugins/cos/yang/ze-cos-conf.yang -- container class-of-service and interface augments -->
 
 Prepare changes no native maps. It captures the actual immediate beforeimage,
 copies the proposed profile and reserves a compatible shared owner. It refuses
