@@ -244,12 +244,12 @@ typedef chain, or 0 and 18446744073709551615 when no type in the chain carries
 a length.
 
 An enum's value is Ze's, never goyang's. `parseEnumAssignment`
-(`internal/component/config/yang/enum_assignment.go`) reads the enum statements
-of the root `type enumeration`: an enum with no `value` takes 0 when it is the
-first, and otherwise one more than the highest value before it, whatever its
-`if-feature`. goyang v1.6.3 started its count at 0 after a negative value,
-assigning the enum after `enum p { value -5; }` 0 where the RFC assigns -4, and
-refused `enum p { value -5; } enum q; enum r { value 0; }` as a conflict on 0.
+(`internal/component/config/yang/compiler/enum_assignment.go`) reads the enum
+statements of the root `type enumeration`: an enum with no `value` takes 0 when
+it is the first, and otherwise one more than the highest value before it,
+whatever its `if-feature`. goyang v1.6.3 started its count at 0 after a negative
+value, assigning the enum after `enum p { value -5; }` 0 where the RFC assigns
+-4, and refused `enum p { value -5; } enum q; enum r { value 0; }` as a conflict on 0.
 Ze vendors upstream goyang with the fix proposed in openconfig/goyang#317
 applied as a vendor patch (`internal/le/vendorpatch/patches/goyang-enum-negative.patch`,
 `docs/contributing/patching-the-standard-library.md`), until a goyang release
@@ -266,14 +266,15 @@ goyang left unresolved and that names `min` or `max` is refused as unresolved
 rather than checked against a guessed span.
 
 <!-- source: internal/component/config/yang/compiler/loader.go -- Loader.process, Loader.checkExtensions -->
-<!-- source: internal/component/config/yang/enum_assignment.go -- parseEnumAssignment, assignEnumValues -->
-<!-- source: internal/component/config/yang/loader_structure.go -- checkPreProcess, checkStructure, moduleIncludeErrors, restrictedLengthSpan, resolveProduction, extensionSubstatementError -->
-<!-- source: internal/component/config/yang/loader_reference.go -- Resolved.CheckReferences, representsConfig -->
-<!-- source: internal/component/config/yang/reference_path.go -- leafrefTarget, checkPathKeys, checkPathPrefix, topLevelParents, pathStatement, prefixFix, dataParent, operationContext, outsideOperation, rootStepsFix -->
-<!-- source: internal/component/config/yang/loader_abnf.go -- parseYANGGrammar, rfc7950Grammar -->
-<!-- source: internal/component/config/yang/loader_grammar.go -- argumentCheckers, checkURI, checkPathArg -->
-<!-- source: internal/component/config/yang/loader_source.go -- statementHasBlock -->
-<!-- source: internal/component/config/yang/loader.go -- sourcedModules.Parse, sourcedModules.source -->
+<!-- source: internal/component/config/yang/compiler/enum_assignment.go -- parseEnumAssignment, assignEnumValues -->
+<!-- source: internal/component/config/yang/compiler/loader_structure.go -- checkPreProcess, checkStructure, moduleIncludeErrors, restrictedLengthSpan, resolveProduction, extensionSubstatementError -->
+<!-- source: internal/component/config/yang/loader_reference.go -- Resolved.CheckReferences, representsConfig, leafrefTarget, checkPathKeys, checkQualification, topLevel, dataParent, newLinkedPathContext, missingStep -->
+<!-- source: internal/component/config/yang/compiler/reference_path.go -- pathStatement -->
+<!-- source: internal/component/config/yang/compiled_reference_diagnostics.go -- prefixFix, rootStepsFix -->
+<!-- source: internal/component/config/yang/compiler/loader_abnf.go -- parseYANGGrammar, rfc7950Grammar -->
+<!-- source: internal/component/config/yang/compiler/loader_grammar.go -- argumentCheckers, checkURI, checkPathArg -->
+<!-- source: internal/component/config/yang/compiler/loader_source.go -- statementHasBlock -->
+<!-- source: internal/component/config/yang/compiler/loader.go -- sourcedModules.Parse, sourcedModules.source -->
 <!-- source: cmd/ze/hub/command_meta.go -- commandMetaSource -->
 <!-- source: internal/component/cli/client/main.go -- loadYANGState, buildYANGState -->
 <!-- source: internal/component/cli/client/verb_tree.go -- IsDeclaredCommand -->
@@ -1298,8 +1299,8 @@ and RFC 7950 Section 7.6.5 owes them only once any node of that case exists in
 the data. A case never appears in the data under its own name: its nodes sit
 in the map of the node that holds the choice, while the linked schema keeps them under
 choice and case nodes. `walkTree` therefore finds a data key through
-`schemaChild`, which descends through each choice and case, so the data a case
-holds is type-checked like any other. `requireMandatoryChildren` checks each
+`Cursor.DataChild`, which descends through each choice and case, so the data a
+case holds is type-checked like any other. `requireMandatoryChildren` checks each
 case that has a node present (`requireMandatoryInPresentCases`) and skips the
 others. A gre tunnel with no `remote ip` is refused with the path
 `interface/tunnel[<name>]/encapsulation/gre/remote/ip` and the `set` command
@@ -1316,7 +1317,7 @@ decide for it. The reference walk asks the same predicate.
 <!-- source: internal/component/config/yang/validator_mandatory.go -- requireMandatoryChildren, requireMandatoryInPresentCases -->
 <!-- source: internal/component/config/schema_defaults.go -- ApplyDefaults, choiceMembers -->
 <!-- source: internal/component/config/yang/compiled_case.go -- CaseInEffect -->
-<!-- source: internal/component/config/yang/reference_path.go -- schemaChild -->
+<!-- source: internal/component/config/yang/cursor.go -- Cursor.DataChild -->
 <!-- source: internal/component/config/yang/validator.go -- walkTree -->
 
 ### Layer 3: Plugin config verifiers

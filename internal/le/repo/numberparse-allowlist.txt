@@ -76,7 +76,7 @@
 3 internal/component/config/loader_extract.go
 1 internal/component/config/schema.go
 1 internal/component/config/validators.go
-1 internal/component/config/yang/enum_assignment.go
+1 internal/component/config/yang/compiler/enum_assignment.go
 2 internal/component/doctor/checks_as112_coordination.go
 7 internal/component/firewall/config.go
 1 internal/component/firewall/plugins/domain/config.go
