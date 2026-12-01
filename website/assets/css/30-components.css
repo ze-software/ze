@@ -920,15 +920,25 @@ pre.code-copy-wrap, .md-content pre.code-copy-wrap { position: relative; padding
 .site-home .terminal-expanded > .hero-demo { aspect-ratio: auto; height: max(18rem, 75svh); }
 .hero-demo [hidden] { display: none; }
 .router-lab-intro, .router-lab-console { position: absolute; inset: 0; box-sizing: border-box; }
-.router-lab-intro { display: flex; flex-direction: column; justify-content: safe center; align-items: center; text-align: center; gap: 0.7rem; padding: clamp(0.9rem, 3vw, 1.5rem); overflow: auto; }
-.router-lab-intro > button { position: sticky; top: 0; z-index: 1; flex: none; }
+.router-lab-intro { display: grid; grid-template-rows: minmax(0, 1fr); place-items: center; text-align: center; padding: clamp(0.9rem, 3vw, 1.5rem); isolation: isolate; }
+.router-lab-intro::before { content: ""; position: absolute; inset: clamp(0.5rem, 1.5vw, 1rem); z-index: -1; background: url("product-dashboard.webp") center / contain no-repeat; opacity: 0.09; pointer-events: none; }
+.router-lab-start-content { display: grid; grid-template-rows: auto auto minmax(0, 1fr); justify-items: center; align-items: start; width: 100%; height: min(100%, 18rem); gap: 0.7rem; }
+.router-lab-start-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 0.4rem; }
 .site-home .router-lab-intro p { margin: 0; max-width: 36ch; color: var(--muted); font-size: 0.9rem; line-height: 1.45; }
-.router-lab-sizes { box-sizing: border-box; width: min(100%, 33rem); font-size: 0.8rem; line-height: 1.45; }
-.router-lab-sizes summary { width: fit-content; margin-inline: auto; cursor: pointer; }
+.router-lab-sizes { box-sizing: border-box; width: min(100%, 33rem); max-height: 100%; overflow: auto; font-size: 0.8rem; line-height: 1.45; }
+.router-lab-sizes summary { position: sticky; top: 0; width: fit-content; margin-inline: auto; background: var(--panel); cursor: pointer; }
+.router-lab-download-bar { display: grid; height: 0.8rem; margin-top: 0.45rem; overflow: hidden; border: 1px solid var(--line); border-radius: 4px; }
+.router-lab-download-bar span, .router-lab-size-key::before { background: var(--router-lab-segment); }
+.router-lab-size-kernel { --router-lab-segment: var(--sky-deep); }
+.router-lab-size-filesystem { --router-lab-segment: var(--teal); }
+.router-lab-size-browser { --router-lab-segment: var(--gold-deep); }
+.router-lab-size-key::before { content: ""; display: inline-block; width: 0.65rem; height: 0.65rem; margin-inline-end: 0.3rem; border-radius: 2px; }
+.router-lab-startup-ok { color: var(--term-prompt); font-weight: 700; }
 .router-lab-size-groups { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(13rem, 100%), 1fr)); gap: 0.6rem 1.1rem; margin-top: 0.55rem; text-align: left; }
 .site-home .router-lab-size-groups h3 { margin: 0 0 0.2rem; font: inherit; font-weight: 700; color: var(--text); }
 .router-lab-size-groups dl { display: grid; grid-template-columns: 1fr auto; gap: 0.1rem 0.4rem; margin: 0; }
 .router-lab-size-groups dd { margin: 0; text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.router-lab-size-groups .router-lab-image-parts { grid-column: 1 / -1; padding-inline-start: 0.65rem; border-inline-start: 1px solid var(--line-strong); text-align: left; white-space: normal; }
 .router-lab-console { display: grid; grid-template-rows: auto auto minmax(0, 1fr) auto; background: var(--term-bg); color: var(--term-text); }
 .router-lab-toolbar { display: flex; flex-wrap: wrap; gap: 0.45rem; align-items: center; padding: 0.45rem 0.6rem; background: var(--panel); color: var(--text); }
 .router-lab-toolbar strong { margin-right: auto; font-size: 0.84rem; }

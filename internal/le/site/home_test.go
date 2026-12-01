@@ -284,7 +284,7 @@ func TestHomeRouterLabDownloadSize(t *testing.T) {
 		}
 	}
 	first := render()
-	if !strings.Contains(first, `data-image-ready="true"`) || !strings.Contains(first, "About 3 MB on first launch") {
+	if !strings.Contains(first, `data-image-ready="true"`) || !strings.Contains(first, "About 2 MB to download") {
 		t.Fatal("homepage lost the size of the staged first-launch files")
 	}
 	if strings.Contains(first, `class="router-lab-sizes"`) || !strings.Contains(first, `data-image-sha256=""`) {
@@ -293,7 +293,7 @@ func TestHomeRouterLabDownloadSize(t *testing.T) {
 	if err := os.Truncate(filepath.Join(paths.Output, image), 3_600_000); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(render(), "About 5 MB on first launch") {
+	if !strings.Contains(render(), "About 4.1 MB to download") {
 		t.Fatal("homepage kept the old size after the staged Linux image changed")
 	}
 	const manifest = "assets/router-lab/image-sizes.json"
@@ -304,9 +304,10 @@ func TestHomeRouterLabDownloadSize(t *testing.T) {
 		"sha256":"`+digest+`"}`)
 	page := render()
 	for _, want := range []string{
-		`data-image-sha256="` + digest + `"`, "About 5 MB on first launch",
-		`data-cpus="1" data-memory-mib="256"`, "1 vCPU · 256 MiB guest RAM",
-		"VM image</dt><dd>3.6 MB",
+		`data-image-sha256="` + digest + `"`, "About 4.1 MB to download",
+		`data-cpus="1" data-memory-mib="384"`, "1 vCPU · 384 MiB guest RAM",
+		"VM image subtotal</dt><dd>3.6 MB", `aria-label="Included in the VM image"`,
+		`class="router-lab-download-bar" aria-hidden="true" style="grid-template-columns:1100000fr 2500000fr 507000fr"`,
 		"<h3>Download</h3>", "Kernel + Wasm wrapper</dt><dd>1.1 MB", "Guest filesystem (gzip)</dt><dd>2.5 MB",
 		"Browser SDK + terminal</dt><dd>507 kB", "<h3>Inside the guest, unpacked</h3>",
 		"Ze binary</dt><dd>138.4 MB", "Base tools (BusyBox, strace)</dt><dd>2.1 MB", "Ze configurations</dt><dd>2.5 kB",

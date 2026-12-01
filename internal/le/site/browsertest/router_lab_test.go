@@ -36,7 +36,7 @@ func TestHomepageRouterLabStartsOnClick(t *testing.T) {
 	}
 	const sdk = `export function createKernel(options) {
 		if (options.kernel !== new URL("./unkernel.wasm?v=` + digest + `", import.meta.url).href) throw new Error("incorrect image URL");
-		if (options.cpus !== 1 || options.memoryMiB !== 256) throw new Error("incorrect VM allocation");
+		if (options.cpus !== 1 || options.memoryMiB !== 384) throw new Error("incorrect VM allocation");
 		if (window.routerFixture) return window.routerFixture();
 		throw new Error("fixture kernel unavailable");
 	}`
@@ -75,6 +75,17 @@ func TestHomepageRouterLabStartsOnClick(t *testing.T) {
 		if _, err := chromedp.Run(ctx, chromedp.Poll[bool](`document.querySelector('.hero-grid > .hero-demo #router-lab-start:enabled') !== null`)); err != nil {
 			t.Fatal(err)
 		}
+		backgroundFits, err := chromedp.Run(ctx, chromedp.Evaluate[bool](`(() => {
+		    const intro = document.querySelector('.router-lab-intro');
+		    const image = getComputedStyle(intro, '::before');
+		    const insets = [image.top, image.right, image.bottom, image.left];
+		    return image.backgroundImage.includes('product-dashboard.webp') &&
+		        image.backgroundSize === 'contain' &&
+		        insets.every(inset => parseFloat(inset) >= 8);
+		})()`))
+		if err != nil || !backgroundFits {
+			t.Fatalf("dashboard image does not fit inside the lab frame at width %d: %v", width, err)
+		}
 		fits, err := chromedp.Run(ctx, chromedp.Evaluate[bool](`(() => {
 		    const frame = document.querySelector('.hero-demo').getBoundingClientRect();
 		    const copy = document.querySelector('.hero-copy').getBoundingClientRect();
@@ -83,16 +94,28 @@ func TestHomepageRouterLabStartsOnClick(t *testing.T) {
 		    const ports = document.querySelector('#router-lab-ports');
 		    const download = document.querySelector('.router-lab-intro #router-lab-download');
 		    const sizes = document.querySelector('.router-lab-sizes');
+		    const start = document.querySelector('#router-lab-start');
+		    const vm = document.querySelector('#router-lab-vm');
+		    const block = document.querySelector('.router-lab-start-content').getBoundingClientRect();
+		    const centered = Math.abs((block.top + block.bottom) - (frame.top + frame.bottom)) < 2;
+		    const topBefore = [start, download, vm, sizes].map(node => node.getBoundingClientRect().top);
+		    sizes.open = !sizes.open;
+		    const fixed = [start, download, vm, sizes].every((node, index) =>
+		        Math.abs(node.getBoundingClientRect().top - topBefore[index]) < 1);
+		    sizes.open = !sizes.open;
+		    const browserKey = sizes.querySelector('dt.router-lab-size-browser');
+		    const legendFits = !sizes.open ||
+		        browserKey.nextElementSibling.getBoundingClientRect().bottom <= sizes.getBoundingClientRect().bottom + 1;
 		    const imageSize = document.createRange();
 		    imageSize.selectNodeContents(download);
 		    const before = introduction.getBoundingClientRect();
 		    const after = explanation.getBoundingClientRect();
-		    return frame.width > 0 && Math.abs(frame.width * 10 / 16 - frame.height) < 1 &&
+		    return centered && fixed && legendFits && frame.width > 0 && Math.abs(frame.width * 10 / 16 - frame.height) < 1 &&
 		        ports.hidden && ports.querySelector('a[download]').getAttribute('href') === 'assets/ze-lab-ports.py' &&
 		        ports.querySelector('[data-port-links]').hidden &&
 		        ports.querySelector('[data-ze1-port]').value === '2200' && ports.querySelector('[data-ze2-port]').value === '2222' &&
 		        ports.querySelector('[data-port-links] a').href === 'https://127.0.0.1:8443/' &&
-		        download.getBoundingClientRect().height > 0 && download.textContent === 'About 2 MB on first launch' &&
+		        download.getBoundingClientRect().height > 0 && download.textContent === 'About 1.9 MB to download' &&
 		        download.innerText.split('\n').length === 1 && imageSize.getClientRects().length === 1 &&
 		        sizes.open === (innerWidth > 600) && sizes.getBoundingClientRect().bottom <= frame.bottom + 1 &&
 		        (!sizes.open || sizes.innerText.includes('Ze configurations')) &&
@@ -188,7 +211,7 @@ func TestHomepageRouterLabStartsOnClick(t *testing.T) {
 		}
 		for _, step := range []struct{ action, result string }{
 			{"button('stop').click()", "window.liveLab && !view('shell').disabled && view('ze1').disabled && view('ze2').disabled"},
-			{"view('log').click(); liveLab.ready('Ze1')", "!view('ze1').disabled && view('ze2').disabled && pressed('log')"},
+			{"view('log').click(); liveLab.ready('Ze1')", "!view('ze1').disabled && view('ze2').disabled && pressed('log') && document.querySelector('.router-lab-startup-ok')?.textContent === '[ OK ]'"},
 			{"view('shell').click()", "opened('/bin/sh') === 1 && document.activeElement.matches('textarea')"},
 			{"liveLab.ready('Ze2')", "!view('ze2').disabled && pressed('shell') && document.activeElement.matches('textarea')"},
 			{"view('ze1').focus(); view('ze1').click()", "opened('127.0.0.1:2200') === 1 && pressed('ze1') && document.activeElement.matches('.router-lab-pane:not([hidden]) textarea') && !document.querySelector('.router-lab-pane form')"},

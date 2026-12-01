@@ -11,8 +11,9 @@ root=$(cd "$(dirname "$0")/../.." && pwd)
 tree=${2:+$(realpath -- "$2")}
 cd "$root"
 
-# The two-peer homepage lab needs BGP, SSH consoles and the HTTPS editor.
-tags=ze_core,ze_bgp,ze_ssh,ze_web
+# Match the regular Linux launcher and take every feature gate from the manifest.
+. ./feature-tags
+tags=ze_core,ze_distro,$(feature_tags "$root/feature-gates.txt" ",")
 pin=$(awk '$1 == "go" {v="go" $2} $1 == "toolchain" {v=$2; exit} END {print v}' go.mod)
 export GOTOOLCHAIN=local GOPROXY=off GOSUMDB=off GOVCS='*:off'
 export GOENV=off GOWORK=off GOFLAGS= GOEXPERIMENT= CGO_ENABLED=0

@@ -6,9 +6,9 @@ The dependency archives and Ze build recipes sit beside it. The generated `dist/
 contains the browser entry `web.mjs`, its modules and workers, notices,
 and `unkernel.wasm`. The Wasm file carries the single-CPU kernel, a static
 arm64 BusyBox with `free` and `top`, `strace`, the current checkout’s arm64 Ze daemon
-and both quickstart configurations. The demo builds Ze with `ze_core`,
-`ze_bgp`, `ze_ssh` and `ze_web` for BGP, both SSH consoles and the HTTPS
-editor. On the homepage, **Start lab** boots Linux and runs
+and both quickstart configurations. The image builds the full Linux Ze
+binary with the same feature tags as the regular launcher. On the
+homepage, **Start lab** boots Linux and runs
 `ze-lab start` in the guest. The launcher starts Ze1 first and opens its CLI as soon as
 Ze1 is ready. Ze2 then starts in the same guest and opens the BGP
 connection to Ze1 on `127.0.0.1:1179`. Select **Startup log** to
@@ -31,6 +31,13 @@ under `/etc/ze-lab/` and the logs `/run/ze-lab-Ze1.log` and
 Exiting that connection returns to the shell. Exiting a CLI opened from
 the selector closes that session and selecting it again reconnects.
 **Stop lab** shuts down the guest.
+
+Once both instances are ready, **Pause lab** saves the running VM in the
+current browser. **Resume lab** is available on that preview origin after
+a pause, including after a reload. The saved VM keeps the Linux files
+and Ze configurations. The page opens fresh console connections on
+resume. The saved image digest, vCPU count and RAM allocation must
+match the current lab. **Start lab** always boots a fresh guest.
 
 At Ze1’s prompt, enter `show bgp peer list` to follow the connection to
 Ze2. Once the session reaches Established, `show bgp rib | received` shows

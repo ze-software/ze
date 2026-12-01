@@ -214,8 +214,9 @@ func renderHome(paths Paths) ([]string, error) {
 }
 
 const (
-	routerLabCPUs      = 1
-	routerLabMemoryMiB = 256
+	routerLabCPUs = 1
+	// Leave room for the second full daemon to start while the first is running.
+	routerLabMemoryMiB = 384
 )
 
 type routerLabDownload struct {
@@ -225,9 +226,8 @@ type routerLabDownload struct {
 }
 
 // homeRouterLabDownload measures the staged files used by an uncached launch.
-// Browser caching and compression affect the transfer, so round the total up.
+// Browser caching and compression can reduce the actual transfer.
 func homeRouterLabDownload(output string) (routerLabDownload, error) {
-	const megabyte = 1_000_000
 	assets := filepath.Join(output, "assets")
 	runtime := filepath.Join(assets, "router-lab")
 	image, err := os.Stat(filepath.Join(runtime, "unkernel.wasm"))
@@ -274,9 +274,7 @@ func homeRouterLabDownload(output string) (routerLabDownload, error) {
 	if err != nil {
 		return routerLabDownload{}, err
 	}
-	var label textbuf.Buffer
-	download := routerLabDownload{summary: label.Str("About ").Int((total + megabyte - 1) / megabyte).
-		Str(" MB on first launch").String()}
+	download := routerLabDownload{summary: "About " + routerLabSize(total) + " to download"}
 	path := filepath.Join(runtime, "image-sizes.json")
 	data, err := os.ReadFile(path) //nolint:gosec // staged router lab artifact
 	if errors.Is(err, fs.ErrNotExist) {
@@ -315,10 +313,14 @@ func homeRouterLabDownload(output string) (routerLabDownload, error) {
 		return routerLabDownload{}, fmt.Errorf("%s: expected a 64-digit SHA-256 for the staged image", path)
 	}
 	download.sha256 = sizes.SHA256
+	browserBytes := total - image.Size()
+	var segments textbuf.Buffer
+	segments.Int(sizes.KernelBytes).Str("fr ").Int(sizes.FilesystemBytes).Str("fr ").Int(browserBytes).Str("fr")
 	download.breakdown = strings.NewReplacer(
 		"{image}", routerLabSize(sizes.ImageBytes),
+		"{segments}", segments.String(),
 		"{kernel}", routerLabSize(sizes.KernelBytes), "{filesystem}", routerLabSize(sizes.FilesystemBytes),
-		"{browser}", routerLabSize(total-image.Size()), "{ze}", routerLabSize(sizes.ZeBytes),
+		"{browser}", routerLabSize(browserBytes), "{ze}", routerLabSize(sizes.ZeBytes),
 		"{base}", routerLabSize(sizes.BaseArchiveBytes), "{configs}", routerLabSize(sizes.ConfigBytes),
 	).Replace(routerLabSizeTemplate)
 	return download, nil

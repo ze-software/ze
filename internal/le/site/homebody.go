@@ -4,12 +4,19 @@ package site
 
 const routerLabSizeTemplate = `<details class="router-lab-sizes" open>
     <summary>Size breakdown</summary>
+    <div class="router-lab-download-bar" aria-hidden="true" style="grid-template-columns:{segments}">
+        <span class="router-lab-size-kernel"></span>
+        <span class="router-lab-size-filesystem"></span>
+        <span class="router-lab-size-browser"></span>
+    </div>
     <div class="router-lab-size-groups">
         <div><h3>Download</h3><dl>
-            <dt>VM image</dt><dd>{image}</dd>
-            <dt>Kernel + Wasm wrapper</dt><dd>{kernel}</dd>
-            <dt>Guest filesystem (gzip)</dt><dd>{filesystem}</dd>
-            <dt>Browser SDK + terminal</dt><dd>{browser}</dd>
+            <dt>VM image subtotal</dt><dd>{image}</dd>
+            <dd class="router-lab-image-parts"><dl aria-label="Included in the VM image">
+                <dt class="router-lab-size-key router-lab-size-kernel">Kernel + Wasm wrapper</dt><dd>{kernel}</dd>
+                <dt class="router-lab-size-key router-lab-size-filesystem">Guest filesystem (gzip)</dt><dd>{filesystem}</dd>
+            </dl></dd>
+            <dt class="router-lab-size-key router-lab-size-browser">Browser SDK + terminal</dt><dd>{browser}</dd>
         </dl></div>
         <div><h3>Inside the guest, unpacked</h3><dl>
             <dt>Ze binary</dt><dd>{ze}</dd>
@@ -82,18 +89,24 @@ const homeTemplate = `        <div class="site-home">
                             </div>
                             <div class="hero-demo" aria-labelledby="hero-lab-title" aria-describedby="hero-lab-preface" role="region">
                                 <div class="router-lab-intro">
-                                    <button class="button primary" id="router-lab-start" type="button" data-image-ready="{router_lab_ready}" data-image-sha256="{router_lab_sha256}" data-cpus="{router_lab_cpus}" data-memory-mib="{router_lab_memory_mib}" aria-describedby="router-lab-download router-lab-vm" disabled>Start lab</button>
-                                    <div>
-                                        <p id="router-lab-download">{router_lab_download}</p>
-                                        <p id="router-lab-vm">{router_lab_cpus} vCPU · {router_lab_memory_mib} MiB guest RAM</p>
+                                    <div class="router-lab-start-content">
+                                        <div class="router-lab-start-actions">
+                                            <button class="button primary" id="router-lab-start" type="button" data-image-ready="{router_lab_ready}" data-image-sha256="{router_lab_sha256}" data-cpus="{router_lab_cpus}" data-memory-mib="{router_lab_memory_mib}" aria-describedby="router-lab-download router-lab-vm" disabled>Start lab</button>
+                                            <button class="button ghost" id="router-lab-resume" type="button" hidden>Resume lab</button>
+                                        </div>
+                                        <div>
+                                            <p id="router-lab-download">{router_lab_download}</p>
+                                            <p id="router-lab-vm">{router_lab_cpus} vCPU · {router_lab_memory_mib} MiB guest RAM</p>
+                                        </div>
+                                        {router_lab_sizes}
                                     </div>
-                                    {router_lab_sizes}
                                     <noscript>Enable JavaScript to start the lab.</noscript>
                                 </div>
                                 <div class="router-lab-console" hidden>
                                     <div class="router-lab-toolbar">
                                         <strong>Ze router lab</strong>
                                         <span id="router-lab-elapsed" hidden></span>
+                                        <button id="router-lab-pause" type="button" title="Pause lab and save it in this browser" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5v14m6-14v14"/></svg><span class="sr-only">Pause lab</span></button>
                                         <button id="router-lab-expand" type="button" title="Expand terminal" aria-controls="router-lab-terminal" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="expand-icon" d="M9 4H4v5m11-5h5v5M4 15v5h5m11-5v5h-5"/><path class="restore-icon" d="M4 9h5V4m6 0v5h5M9 20v-5H4m16 0h-5v5"/></svg><span class="sr-only">Expand terminal</span></button>
                                         <button id="router-lab-stop" type="button" title="Stop lab"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="stop-icon" d="m6 6 12 12M18 6 6 18"/><path class="restart-icon" d="M4 5v5h5M4.5 10a8 8 0 1 1 .5 6"/></svg><span class="sr-only">Stop lab</span></button>
                                     </div>
@@ -109,7 +122,7 @@ const homeTemplate = `        <div class="site-home">
                                         <p id="router-lab-status" role="status"></p>
                                     </div>
                                 </div>
-                                <script type="module" src="assets/router-lab.js?v=19"></script>
+                                <script type="module" src="assets/router-lab.js?v=20"></script>
                             </div>
                             <div class="hero-lab-explanation">
                                 <div id="hero-lab-explanation">

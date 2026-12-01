@@ -4,6 +4,8 @@ const sizes = intro.querySelector(".router-lab-sizes");
 if (sizes && window.matchMedia("(max-width: 600px)").matches) sizes.open = false;
 const consolePanel = panel.querySelector(".router-lab-console");
 const start = panel.querySelector("#router-lab-start");
+const resume = panel.querySelector("#router-lab-resume");
+const pause = panel.querySelector("#router-lab-pause");
 const expand = panel.querySelector("#router-lab-expand");
 const heroGrid = panel.closest(".hero-grid");
 const stop = panel.querySelector("#router-lab-stop");
@@ -13,6 +15,48 @@ const screen = panel.querySelector("#router-lab-terminal");
 const ports = document.querySelector("#router-lab-ports");
 const elapsed = panel.querySelector("#router-lab-elapsed");
 const guideTabs = Array.from(document.querySelectorAll(".lab-guide-tabs [role=tab]"));
+const routerReady = /^(Ze[12]) is ready\.$/;
+const imageDigest = start.dataset.imageSha256;
+const snapshotVersion = [imageDigest, start.dataset.cpus, start.dataset.memoryMib].join("/");
+const snapshotDB = imageDigest && window.indexedDB ? new Promise((resolve, reject) => {
+    const open = indexedDB.open("ze-router-lab", 1);
+    open.onupgradeneeded = () => open.result.createObjectStore("snapshots");
+    open.onsuccess = () => {
+        const db = open.result;
+        db.onversionchange = () => db.close();
+        resolve(db);
+    };
+    open.onerror = () => reject(open.error);
+}).catch(() => null) : Promise.resolve(null);
+
+async function snapshotRecord(mode, access) {
+    const db = await snapshotDB;
+    if (!db) return;
+    const tx = db.transaction("snapshots", mode);
+    return new Promise((resolve, reject) => {
+        const request = access(tx.objectStore("snapshots"));
+        tx.oncomplete = () => resolve(request.result);
+        tx.onabort = () => reject(tx.error || new Error("Snapshot storage was interrupted."));
+    });
+}
+
+async function cachedSnapshot() {
+    // A snapshot saved by the preview before it switched to IndexedDB.
+    const url = new URL("./router-lab/saved-vm", import.meta.url);
+    const response = await window.caches?.match(url, {cacheName: "ze-router-lab-v1"});
+    if (response?.headers.get("X-Ze-Lab-VM") === snapshotVersion) return response;
+}
+
+async function savedSnapshot() {
+    const saved = await snapshotRecord("readonly", store => store.get("current"));
+    if (saved?.version === snapshotVersion) return saved.bytes;
+    return (await cachedSnapshot())?.arrayBuffer();
+}
+
+async function hasSavedSnapshot() {
+    const version = await snapshotRecord("readonly", store => store.get("version"));
+    return version === snapshotVersion || Boolean(await cachedSnapshot());
+}
 
 // Safari on a plain HTTP LAN origin can interpret the entire Wasm kernel.
 if (location.protocol === "http:" && !window.isSecureContext) {
@@ -96,6 +140,8 @@ function end(current, message) {
     setExpanded(false);
     stopClock(current);
     current.abort.abort();
+    pause.hidden = true;
+    stop.disabled = false;
     for (const [view, button] of views) button.disabled = view !== "log";
     ports.hidden = true;
     ports.open = false;
@@ -115,6 +161,17 @@ function showRouterStatus(current) {
     status.textContent = [current.routerStatus + silence, notice].filter(Boolean).join(" ");
 }
 
+function startupTime() {
+    return "[" + new Date().toISOString().slice(11, 19) + " UTC] ";
+}
+
+function appendStartupOK(log, service, time = startupTime()) {
+    const indicator = document.createElement("span");
+    indicator.className = "router-lab-startup-ok";
+    indicator.textContent = "[ OK ]";
+    log.append(indicator, " " + time + service + "\n");
+}
+
 async function startRouters(current, signal) {
     current.routerStatus = "Starting Ze1…";
     current.lastOutput = performance.now();
@@ -128,18 +185,23 @@ async function startRouters(current, signal) {
         if (session !== current || !lines.length) return;
         // Commands carry their execution time from the guest. For other
         // output, keep the original line and stamp it when the page receives it.
-        const prefix = "[" + new Date().toISOString().slice(11, 19) + " UTC] ";
-        const stamped = lines.map(line => /^\[\d{2}:\d{2}:\d{2} UTC\] /.test(line) ? line : prefix + line);
+        const prefix = startupTime();
+        const output = document.createDocumentFragment();
+        for (const line of lines) {
+            const ready = routerReady.exec(line);
+            if (ready) appendStartupOK(output, ready[1], prefix);
+            else output.append((/^\[\d{2}:\d{2}:\d{2} UTC\] /.test(line) ? line : prefix + line) + "\n");
+        }
         if (lines.some(line => /^(Waiting for Ze[12] |Ze[12] is ready\.)/.test(line))) {
             const jit = current.vm.stats?.().jit;
             if (jit) {
                 const state = jit.enabled && jit.requested ? "active" : "inactive";
-                stamped.push(prefix + "Unkernel ARM-to-Wasm JIT " + state + " (" + jit.compiled +
+                output.append(prefix + "Unkernel ARM-to-Wasm JIT " + state + " (" + jit.compiled +
                     " blocks compiled, " + jit.failed + " failed, " + jit.refused + " refused, " +
-                    (jit.compileMs / 1000).toFixed(1) + "s compiling since boot).");
+                    (jit.compileMs / 1000).toFixed(1) + "s compiling since boot).\n");
             }
         }
-        current.log.append(document.createTextNode(stamped.join("\n") + "\n"));
+        current.log.append(output);
         current.log.scrollTop = current.log.scrollHeight;
         for (const line of lines) {
             const failure = /^(Ze[12]) (?:stopped after reporting ready\.|\(PID \d+\) exited during startup\b)/.exec(line);
@@ -154,7 +216,7 @@ async function startRouters(current, signal) {
                 else showRouterStatus(current);
                 continue;
             }
-            const ready = /^(Ze[12]) is ready\.$/.exec(line);
+            const ready = routerReady.exec(line);
             if (!ready) continue;
             const name = ready[1];
             const view = name.toLowerCase();
@@ -351,7 +413,55 @@ for (const [view, button] of views) {
     });
 }
 
-async function boot() {
+async function pauseLab() {
+    const current = session;
+    if (!current || pause.disabled || pause.hidden) return;
+    current.pausing = true;
+    const previousStatus = current.routerStatus;
+    pause.disabled = true;
+    stop.disabled = true;
+    current.routerStatus = "Saving the paused lab in this browser…";
+    showRouterStatus(current);
+    try {
+        const {encodeSnapshot, gzipBlob} = await import("./router-lab/web.mjs");
+        current.abort.signal.throwIfAborted();
+        await current.vm.snapshot({
+            commitTimeoutMs: 90000,
+            async commit(snapshot, signal) {
+                // WebKit can persist the bytes even when its object store
+                // rejects file-backed blobs.
+                const bytes = await (await gzipBlob([encodeSnapshot(snapshot)])).arrayBuffer();
+                current.abort.signal.throwIfAborted();
+                signal.throwIfAborted();
+                const written = await snapshotRecord("readwrite", store => {
+                    store.put(snapshotVersion, "version");
+                    return store.put({version: snapshotVersion, bytes}, "current");
+                });
+                if (written !== "current") throw new Error("Snapshot storage is unavailable.");
+            }
+        });
+        if (session !== current) return;
+        end(current, "Lab paused.");
+        consolePanel.hidden = true;
+        intro.hidden = false;
+        resume.hidden = false;
+        resume.focus({preventScroll: true});
+    } catch (error) {
+        if (session !== current) return;
+        if (current.exit) {
+            end(current, "Linux stopped. " + current.exit.reason);
+            return;
+        }
+        current.pausing = false;
+        pause.disabled = false;
+        stop.disabled = false;
+        current.routerStatus = "Could not save the lab. " + error.message + " " + previousStatus;
+        showRouterStatus(current);
+    }
+}
+
+async function boot(resuming = false) {
+    if (session) return;
     const current = {abort: new AbortController(), consoles: new Map(), failedRouters: new Set(), view: "log", routerStatus: "Loading the router lab…"};
     session = current;
     intro.hidden = true;
@@ -378,25 +488,36 @@ async function boot() {
     }, 1000);
     stop.classList.remove("can-restart");
     labelAction(stop, "Stop lab");
+    pause.hidden = true;
+    pause.disabled = false;
     showRouterStatus(current);
     stop.focus();
     try {
-        const {createKernel} = await import("./router-lab/web.mjs");
+        const {createKernel, decodeSnapshot, gunzipIfNeeded} = await import("./router-lab/web.mjs");
+        let restore;
+        if (resuming) {
+            current.routerStatus = "Reading the paused lab from this browser…";
+            showRouterStatus(current);
+            const saved = await savedSnapshot();
+            if (!saved) throw new Error("The saved lab is unavailable. Restart for a fresh guest.");
+            restore = decodeSnapshot(await gunzipIfNeeded(saved));
+        }
         if (session !== current) return;
-        const digest = start.dataset.imageSha256;
         const vm = await createKernel({
             worker: true,
             cpus: Number(start.dataset.cpus),
             memoryMiB: Number(start.dataset.memoryMib),
             memoryFallbackMiB: [],
-            kernel: digest ? new URL("./router-lab/unkernel.wasm?v=" + digest, import.meta.url).href : undefined,
+            kernel: imageDigest ? new URL("./router-lab/unkernel.wasm?v=" + imageDigest, import.meta.url).href : undefined,
+            restore,
+            transferRestore: resuming,
             signal: current.abort.signal,
             onProgress(event) {
                 if (session !== current) return;
                 if (event.stage === "download") {
                     current.routerStatus = "Loading the Linux image… " + Math.floor(event.loaded / 1048576) + " MiB";
                 } else if (event.stage === "start") {
-                    current.routerStatus = "Booting Linux…";
+                    current.routerStatus = resuming ? "Resuming Linux…" : "Booting Linux…";
                 }
                 showRouterStatus(current);
             }
@@ -408,9 +529,12 @@ async function boot() {
         current.vm = vm;
         const activeCPUs = vm.stats?.().cpus;
         if (activeCPUs) {
-            current.log.append("Linux booted with " + activeCPUs + " vCPU and " + vm.memoryMiB + " MiB of RAM.\n");
+            appendStartupOK(current.log, "Linux " + (resuming ? "resumed" : "booted") + " with " + activeCPUs + " vCPU and " + vm.memoryMiB + " MiB of RAM.");
         }
-        void vm.exited.then(result => end(current, "Linux stopped. " + result.reason));
+        void vm.exited.then(result => {
+            current.exit = result;
+            if (!current.pausing) end(current, "Linux stopped. " + result.reason);
+        });
         views.get("shell").disabled = false;
         try {
             await startRouters(current, current.abort.signal);
@@ -423,12 +547,14 @@ async function boot() {
             showRouterStatus(current);
             return;
         }
+        const canPause = typeof vm.snapshot === "function" && await snapshotDB;
         if (session !== current) return;
         current.lastOutput = undefined;
         current.quiet = false;
         stopClock(current);
         current.routerStatus = "Both routers are ready.";
         showRouterStatus(current);
+        pause.hidden = !canPause;
         const command = ports.querySelector("[data-helper-command]");
         command.textContent = location.origin === "https://ze-software.net"
             ? "python3 ze-lab-ports.py"
@@ -460,7 +586,10 @@ async function boot() {
 }
 
 start.disabled = start.dataset.imageReady !== "true";
-start.addEventListener("click", boot);
+void hasSavedSnapshot().then(saved => { resume.hidden = !saved || start.disabled; }).catch(() => {});
+start.addEventListener("click", () => void boot());
+resume.addEventListener("click", () => void boot(true));
+pause.addEventListener("click", pauseLab);
 stop.addEventListener("click", () => {
     if (session) end(session, "Lab stopped. Restart for a fresh guest.");
     else void boot();
