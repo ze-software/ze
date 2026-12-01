@@ -5,6 +5,7 @@
 package main
 
 import (
+	"encoding/json"
 	"io"
 	"os"
 
@@ -16,10 +17,12 @@ import (
 
 const generateCommand = "go run ./internal/le/yang/glue/gen"
 
-var checks = map[string]func(string, io.Writer) int{
-	"check":         checkGenerated,
+var actions = map[string]func(string, io.Writer) int{
+	"check":         func(root string, out io.Writer) int { return checkGenerated(root, out, false) },
+	"check-report":  func(root string, out io.Writer) int { return checkGenerated(root, out, true) },
 	"check-sources": checkSourceHashes,
 	"ensure":        ensureGenerated,
+	"update-report": func(root string, out io.Writer) int { return writeGenerated(root, out, true) },
 }
 
 func main() {
@@ -40,20 +43,27 @@ func run(args []string, out io.Writer) int {
 		return 1
 	}
 	if len(args) == 0 {
-		report, err := yangglue.WriteCompiled(root)
-		if err != nil {
-			leaction.ReportError(opererr.Wrap(err, "Cannot generate the built-in YANG schema",
-				"Correct the source or file error before retrying generation.", generateCommand))
-			return 1
-		}
-		return writeReport(out, report.Text(), 0)
+		return writeGenerated(root, out, false)
 	}
 	if len(args) == 1 {
-		if check, found := checks[args[0]]; found {
-			return check(root, out)
+		if action, found := actions[args[0]]; found {
+			return action(root, out)
 		}
 	}
-	return writeReport(out, "usage: "+generateCommand+" [check|check-sources|ensure]\n", 2)
+	return writeReport(out, "usage: "+generateCommand+" [check|check-report|check-sources|ensure|update-report]\n", 2)
+}
+
+func writeGenerated(root string, out io.Writer, structured bool) int {
+	report, err := yangglue.WriteCompiled(root)
+	if err != nil {
+		leaction.ReportError(opererr.Wrap(err, "Cannot generate the built-in YANG schema",
+			"Correct the source or file error before retrying generation.", generateCommand))
+		return 1
+	}
+	if structured {
+		return writeJSONReport(out, report)
+	}
+	return writeReport(out, report.Text(), 0)
 }
 
 func ensureGenerated(root string, _ io.Writer) int {
@@ -65,12 +75,17 @@ func ensureGenerated(root string, _ io.Writer) int {
 	return 0
 }
 
-func checkGenerated(root string, out io.Writer) int {
+func checkGenerated(root string, out io.Writer, structured bool) int {
 	report, err := yangglue.CheckCompiled(root)
 	if err != nil {
 		leaction.ReportError(opererr.Wrap(err, "Cannot verify the generated YANG schema",
 			"Correct the source or file error before regenerating the schema.", generateCommand))
 		return 1
+	}
+	if structured {
+		// A stale file is a verdict. The receiving le action sets its exit code
+		// after decoding, so a failing Go subprocess means it had no verdict.
+		return writeJSONReport(out, report)
 	}
 	if len(report.Stale) > 0 {
 		return writeReport(out, report.Text(), 1)
@@ -88,9 +103,20 @@ func checkSourceHashes(root string, _ io.Writer) int {
 
 func writeReport(out io.Writer, report string, code int) int {
 	if _, err := io.WriteString(out, report); err != nil {
-		leaction.ReportError(opererr.Wrap(err, "Cannot write the YANG generator report",
-			"Restore writable standard output to read the result.", generateCommand))
-		return 1
+		return reportWriteError(err)
 	}
 	return code
+}
+
+func writeJSONReport(out io.Writer, report any) int {
+	if err := json.NewEncoder(out).Encode(report); err != nil {
+		return reportWriteError(err)
+	}
+	return 0
+}
+
+func reportWriteError(err error) int {
+	leaction.ReportError(opererr.Wrap(err, "Cannot write the YANG generator report",
+		"Restore writable standard output to read the result.", generateCommand))
+	return 1
 }

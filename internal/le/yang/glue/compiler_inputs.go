@@ -23,6 +23,7 @@ var compilerInputDirs = []string{
 	"internal/component/config/yang/compiler",
 	"internal/component/config/yang/internal/identifier",
 	"internal/component/config/yang/model",
+	"internal/core/bgp/busparticipant",
 	"internal/core/configtext",
 	"internal/core/textbuf",
 	"vendor/github.com/openconfig/goyang/pkg/yang",

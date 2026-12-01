@@ -18,7 +18,7 @@ func DefaultLoader() (*Resolved, error) {
 // LinkRegisteredModules composes a fresh instance of the built-in schema.
 // It is the uncached composition used to measure the first startup link.
 func LinkRegisteredModules() (*Resolved, error) {
-	return linkWithParticipants(compiledModules, BusParticipantTargets())
+	return LinkWithBusParticipants(compiledModules, BusParticipantTargets())
 }
 
 type moduleSetEntry struct {
@@ -47,7 +47,7 @@ func moduleSetLocked() (*Resolved, error) {
 	if entry.schema != nil && slices.Equal(entry.busTargets, targets) {
 		return entry.schema, nil
 	}
-	schema, err := linkWithParticipants(compiledModules, targets)
+	schema, err := LinkWithBusParticipants(compiledModules, targets)
 	if err != nil {
 		panic("BUG: generated built-in YANG failed to link: " + err.Error())
 	}

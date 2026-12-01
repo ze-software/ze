@@ -31,6 +31,7 @@ import (
 	bgptypes "github.com/ze-software/ze/internal/component/bgp/types"
 	"github.com/ze-software/ze/internal/component/plugin/issuequeue"
 	"github.com/ze-software/ze/internal/component/policy"
+	"github.com/ze-software/ze/internal/core/bgp/busparticipant"
 	"github.com/ze-software/ze/internal/core/bgp/capability"
 	"github.com/ze-software/ze/internal/core/bgp/ribevents"
 	"github.com/ze-software/ze/internal/core/clock"
@@ -1143,11 +1144,11 @@ func routeServerRegistration() *sdk.Registration {
 		WantsConfig: []string{configRootBGP, policy.RootName},
 		Commands:    commandDecls(),
 		// The same declarations register.go makes (rsFilterDecls,
-		// rsInsertions, rsParticipantNodes, rsBusSends, rsBusReceives), so
+		// rsInsertions, busparticipant.RouteServer, rsBusSends, rsBusReceives), so
 		// Stage 1 and the compiled registry agree.
 		Filters:          rsFilterDecls(),
 		FilterInsertions: rsInsertions(),
-		ParticipantNodes: rsParticipantNodes(),
+		ParticipantNodes: busparticipant.RouteServer(),
 		Sends:            rsBusSends(),
 		Receives:         rsBusReceives(),
 	}

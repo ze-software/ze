@@ -684,6 +684,53 @@ head_rejected() {
 	fi
 }
 
+# True for the default actions that use the YANG generator or admit its cache.
+# Leave help, listings and other commands to the selected build.
+uses_checkout_yang() {
+	case ${1-}:${2-}:${3-} in
+	yang:glue:check | yang:glue:update | repo:check:generated) shift 3 ;;
+	repo:update:*) shift 2 ;;
+	build:preview:run)
+		shift 3
+		while [ "$#" -gt 0 ]; do
+			case $1 in
+			'|') return 0 ;;
+			images) ;;
+			output)
+				[ "$#" -gt 1 ] || return 0
+				case $2 in
+				'|') return 0 ;;
+				-*) return 1 ;;
+				esac
+				shift
+				;;
+			*) return 1 ;;
+			esac
+			shift
+		done
+		return 0
+		;;
+	*) return 1 ;;
+	esac
+	[ "$#" -eq 0 ] || [ "$1" = '|' ]
+}
+
+# A pre-fix le could stamp the checkout's current compiler hashes onto output
+# from its old linked generator. Keep the default fallback for other actions
+# while the background build is catching up. $1 is the selected build directory.
+require_checkout_yang_build() {
+	yang_build=$1
+	shift
+	uses_checkout_yang "$@" || return 0
+	yang_generator_source=internal/le/yang/glue/generator_process.go
+	[ -f "$root/$yang_generator_source" ] || return 0
+	if build_name_valid "${yang_build##*/}" && git -C "$root" cat-file -e "$build_sha:$yang_generator_source" 2>/dev/null; then
+		return 0
+	fi
+	echo "le: the selected build cannot verify the checkout's YANG compiler cache. Retry when the current build is available, or replace './le' with './le --name yang-cache' to build from this checkout now." >&2
+	return 1
+}
+
 # Writes this file to bin/le when the two differ, as a complete sibling that is
 # then renamed over it, so a shell reading the old copy keeps its inode. Every
 # failure is silent: the copy is a convenience for the callers that name bin/le,
@@ -904,6 +951,7 @@ if [ -z "$build_dir" ]; then
 				start_candidate "$build_suffix"
 			fi
 		fi
+		require_checkout_yang_build "${legacy%/le}" "$@" || exit 1
 		exec "$legacy" "$@"
 	fi
 	# A fresh checkout, or one whose legacy binary does not run here: this
@@ -962,5 +1010,6 @@ else
 	fi
 fi
 
+require_checkout_yang_build "$build_dir" "$@" || exit 1
 binary=$build_dir/le
 exec "$binary" "$@"

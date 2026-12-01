@@ -7,20 +7,13 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin/cli"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/component/policy"
+	"github.com/ze-software/ze/internal/core/bgp/busparticipant"
 	bgpevents "github.com/ze-software/ze/internal/core/bgp/events"
 	"github.com/ze-software/ze/internal/core/bgp/ribevents"
 	"github.com/ze-software/ze/internal/core/events"
 	"github.com/ze-software/ze/internal/core/slogutil"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
-
-func rsParticipantNodes() []rpc.ParticipantNodeDecl {
-	return []rpc.ParticipantNodeDecl{{
-		Module:     "ze-rs-conf",
-		Prefix:     "rs",
-		SchemaPath: "/bgp:bgp/rs:route-server",
-	}}
-}
 
 func rsBusSends() []rpc.MessageSendDecl {
 	return []rpc.MessageSendDecl{
@@ -136,7 +129,7 @@ func init() {
 		Filters:          rsFilterDecls(),
 		FilterInsertions: rsInsertions(),
 		Commands:         commandDecls(),
-		ParticipantNodes: rsParticipantNodes(),
+		ParticipantNodes: busparticipant.RouteServer(),
 		Sends:            rsBusSends(),
 		Receives:         rsBusReceives(),
 		ConfigureEngineLogger: func(loggerName string) {

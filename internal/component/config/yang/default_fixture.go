@@ -16,7 +16,7 @@ type defaultSchemaFixture struct {
 func UseDefaultSchemaFixture(declarations []*model.Module, compileErr error) (restore func()) {
 	fixture := &defaultSchemaFixture{err: compileErr}
 	if compileErr == nil {
-		fixture.schema, fixture.err = linkWithParticipants(declarations, BusParticipantTargets())
+		fixture.schema, fixture.err = LinkWithBusParticipants(declarations, BusParticipantTargets())
 	}
 	defaultSchema.mu.Lock()
 	previous := defaultSchema.fixture

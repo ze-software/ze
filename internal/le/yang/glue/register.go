@@ -13,7 +13,7 @@ import (
 
 func init() {
 	leroot.Register(area, leroot.GroupGenerate, Answer, registry.Meta{
-		Description: "The generated YANG glue: check that every embed.go and register.go agrees with the .yang files beside it, or write them.",
+		Description: "Check or regenerate the compiled built-in YANG Go files, module registrations, and source hashes.",
 		ShortHelp:   "check or write the generated YANG glue",
 		Mode:        "offline",
 		// SectionTest is where ze files a tool rather than a product command;

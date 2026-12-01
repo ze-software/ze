@@ -22,7 +22,12 @@ import (
 
 const compiledManifestPath = "internal/component/config/yang/compiled-sources.json"
 
+// checkoutGeneratorManifestFormat distinguishes results from the checkout's
+// generator from the unversioned cache an older le could stamp in process.
+const checkoutGeneratorManifestFormat = 1
+
 type compiledManifest struct {
+	Format    int                 `json:"format"`
 	Sources   map[string]string   `json:"sources"`
 	Modules   map[string][]string `json:"modules"`
 	Compiler  map[string]string   `json:"compiler"`
@@ -31,6 +36,7 @@ type compiledManifest struct {
 
 func renderCompiledManifest(snapshot *sourceSnapshot, inputs map[string][]*sourceFile, compilerInputs []sourceDigest, artifacts map[string]string) ([]byte, error) {
 	manifest := compiledManifest{
+		Format:    checkoutGeneratorManifestFormat,
 		Sources:   make(map[string]string),
 		Modules:   make(map[string][]string, len(inputs)),
 		Compiler:  make(map[string]string, len(compilerInputs)),
@@ -91,6 +97,10 @@ func CheckDaemonYANGInputs(root string) (DaemonYANGInputs, *opererr.Error) {
 	if err != nil {
 		return DaemonYANGInputs{}, opererr.Wrap(err, "Cannot read the compiled YANG source manifest",
 			"The build cannot check whether the compiled schema matches its inputs.", "./le yang glue update")
+	}
+	if manifest.Format != checkoutGeneratorManifestFormat {
+		return DaemonYANGInputs{}, opererr.New("Compiled YANG manifest format needs regeneration",
+			"The build requires output from the checkout's standalone YANG generator.", "go run ./internal/le/yang/glue/gen ensure")
 	}
 	inventory, err := discoverSourceInventory(root)
 	if err != nil {

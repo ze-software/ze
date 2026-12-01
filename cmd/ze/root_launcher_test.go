@@ -219,6 +219,88 @@ func TestRootLaunchersExecExistingBinaryWithoutRebuild(t *testing.T) {
 	}
 }
 
+// VALIDATES: Commands that compile or check YANG dispatch only to a capable le build.
+// PREVENTS: The default launcher's fallback from running a pre-fix YANG compiler.
+func TestLauncherBlocksStaleYANGTooling(t *testing.T) {
+	fixture := launcherFixture(t, personalityRepoRoot(t), "le")
+	launcher := filepath.Join(fixture, "le")
+	writeHeadBuild(t, fixture, recordingBuild("old"))
+	const marker = "internal/le/yang/glue/generator_process.go"
+	t.Run("legacy checkout", func(t *testing.T) {
+		args := []string{"yang", "glue", "update"}
+		record := filepath.Join(t.TempDir(), "exec.record")
+		code, stderr := launcherRun(t, fixture, launcher, append(launcherEnv(), "ZE_EXEC_RECORD="+record), args)
+		if code != 0 {
+			t.Fatalf("legacy checkout exit = %d: %s", code, stderr)
+		}
+		assertLauncherRecord(t, record, append([]string{"old"}, args...))
+	})
+	writeExecutable(t, filepath.Join(fixture, marker), "package yangglue\n")
+	for _, check := range []struct {
+		name    string
+		args    []string
+		blocked bool
+	}{
+		{"YANG update", []string{"yang", "glue", "update"}, true},
+		{"YANG check with a pipe", []string{"yang", "glue", "check", "|", "json"}, true},
+		{"repository update", []string{"repo", "update"}, true},
+		{"repository generated check", []string{"repo", "check", "generated"}, true},
+		{"preview build", []string{"build", "preview", "run", "images", "output", "help"}, true},
+		{"YANG area listing", []string{"yang", "glue"}, false},
+		{"YANG action help", []string{"yang", "glue", "update", "--help", "|", "json"}, false},
+		{"repository action help", []string{"repo", "check", "generated", "-help"}, false},
+		{"preview area listing", []string{"build", "preview"}, false},
+		{"preview action help", []string{"build", "preview", "run", "output", "output", "help"}, false},
+		{"ordinary repository check", []string{"repo", "check"}, false},
+	} {
+		t.Run(check.name, func(t *testing.T) {
+			record := filepath.Join(t.TempDir(), "exec.record")
+			code, stderr := launcherRun(t, fixture, launcher, append(launcherEnv(), "ZE_EXEC_RECORD="+record), check.args)
+			if !check.blocked {
+				if code != 0 {
+					t.Fatalf("fallback exit = %d: %s", code, stderr)
+				}
+				assertLauncherRecord(t, record, append([]string{"old"}, check.args...))
+				return
+			}
+			if code != 1 || !strings.Contains(stderr, "./le --name yang-cache") {
+				t.Fatalf("stale action exit = %d, stderr %q, want a current-build retry", code, stderr)
+			}
+			if _, err := os.Stat(record); !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("stale action reached the old build: %v", err)
+			}
+		})
+	}
+	commitFixture(t, fixture, "checkout YANG generator")
+	writeHeadBuild(t, fixture, recordingBuild("current"))
+	record := filepath.Join(t.TempDir(), "exec.record")
+	args := []string{"yang", "glue", "update"}
+	code, stderr := launcherRun(t, fixture, launcher, append(launcherEnv(), "ZE_EXEC_RECORD="+record), args)
+	if code != 0 {
+		t.Fatalf("current action exit = %d: %s", code, stderr)
+	}
+	assertLauncherRecord(t, record, append([]string{"current"}, args...))
+}
+
+func TestLauncherBlocksLegacyYANGTooling(t *testing.T) {
+	fixture := launcherFixture(t, personalityRepoRoot(t), "le")
+	writeExecutable(t, filepath.Join(fixture, "internal", "le", "yang", "glue", "generator_process.go"), "package yangglue\n")
+	commitFixture(t, fixture, "checkout YANG generator")
+	legacy := filepath.Join(fixture, "bin", "builds", ".previous-legacy", "le")
+	writeExecutable(t, legacy, recordingBuild("legacy"))
+	// Hold the fixture on its legacy build without starting a Go subprocess.
+	head := fixtureGit(t, fixture, "rev-parse", "HEAD")
+	writeExecutable(t, filepath.Join(fixture, "bin", "builds", ".failed-"+head+".log"), "fixture build unavailable\n")
+	record := filepath.Join(t.TempDir(), "exec.record")
+	code, stderr := launcherRun(t, fixture, filepath.Join(fixture, "le"), append(launcherEnv(), "ZE_EXEC_RECORD="+record), []string{"repo", "update"})
+	if code != 1 || !strings.Contains(stderr, "./le --name yang-cache") {
+		t.Fatalf("legacy action exit = %d, stderr %q, want a current-build retry", code, stderr)
+	}
+	if _, err := os.Stat(record); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("stale action reached the legacy build: %v", err)
+	}
+}
+
 // buildNameProbe exercises every character class the launcher accepts.
 const buildNameProbe = "probe.1_2-3"
 

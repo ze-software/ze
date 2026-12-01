@@ -139,7 +139,7 @@ func TestSynthesizedBusParticipantsAugmentsDirectNestedAndAugmentedTargets(t *te
 	require.NoError(t, loader.AddModuleFromText("ze-beta-conf.yang", testBetaAugmentForBusParticipants))
 	modules, _, err := loader.Compile()
 	require.NoError(t, err)
-	resolved, err := linkWithParticipants(modules, BusParticipantTargets())
+	resolved, err := LinkWithBusParticipants(modules, BusParticipantTargets())
 	require.NoError(t, err)
 	_, held := resolved.Module(busParticipantsModuleName)
 	require.True(t, held)
@@ -188,7 +188,7 @@ func TestSynthesizedBusParticipantsCoversExternalJoinedModule(t *testing.T) {
 	require.NoError(t, l.AddModuleFromText("ze-alpha-conf.yang", testAlphaConfForBusParticipants))
 	modules, _, err := l.Compile()
 	require.NoError(t, err)
-	compiled, err := linkWithParticipants(modules, BusParticipantTargets())
+	compiled, err := LinkWithBusParticipants(modules, BusParticipantTargets())
 	require.NoError(t, err)
 
 	// Simulate an external plugin adding its own participant node before Join.

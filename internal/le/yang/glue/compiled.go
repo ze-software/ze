@@ -143,6 +143,13 @@ func deriveCompiled(root string) ([]glue, int, error) {
 	if err != nil {
 		return nil, 0, err
 	}
+	currentCompilerInputs, err := compilerInputDigests(root)
+	if err != nil {
+		return nil, 0, err
+	}
+	if changed := changedSourcePaths(compilerInputs, currentCompilerInputs); len(changed) != 0 {
+		return nil, 0, fmt.Errorf("YANG compiler inputs changed during generation: %s", strings.Join(changed, ", "))
+	}
 	manifest, err := renderCompiledManifest(snapshot, inputs, compilerInputs, compiledArtifactHashes(root, files))
 	if err != nil {
 		return nil, 0, err
@@ -237,7 +244,10 @@ func compileInputs(snapshot *sourceSnapshot) (map[string][]*sourceFile, error) {
 func compileDaemonModules(snapshot *sourceSnapshot) ([]*model.Module, error) {
 	files := snapshot.files()
 	files = slices.DeleteFunc(files, func(file *sourceFile) bool { return file == snapshot.migration })
-	modules, resolved, err := compileFiles(files)
+	targets := BuiltinBusParticipantTargets(func(name string) bool {
+		return len(snapshot.index[sourceName{kind: sourceKindModule, name: name}]) != 0
+	})
+	modules, resolved, err := compileFiles(files, targets...)
 	if err != nil {
 		return nil, err
 	}
@@ -247,7 +257,7 @@ func compileDaemonModules(snapshot *sourceSnapshot) ([]*model.Module, error) {
 	return modules, nil
 }
 
-func compileFiles(sources []*sourceFile) ([]*model.Module, *configyang.Resolved, error) {
+func compileFiles(sources []*sourceFile, participantTargets ...string) ([]*model.Module, *configyang.Resolved, error) {
 	loader := compiler.NewLoader()
 	var failures []error
 	for _, source := range sources {
@@ -255,7 +265,7 @@ func compileFiles(sources []*sourceFile) ([]*model.Module, *configyang.Resolved,
 			failures = append(failures, err)
 		}
 	}
-	modules, linked, err := loader.Compile()
+	modules, linked, err := loader.CompileWithBusParticipants(participantTargets)
 	if err != nil {
 		failures = append(failures, err)
 	}

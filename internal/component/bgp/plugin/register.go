@@ -27,6 +27,7 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/component/policy"
+	"github.com/ze-software/ze/internal/core/bgp/busparticipant"
 	"github.com/ze-software/ze/internal/core/bgp/configop"
 	bgpevents "github.com/ze-software/ze/internal/core/bgp/events"
 	"github.com/ze-software/ze/internal/core/capture"
@@ -54,14 +55,6 @@ var (
 // pluginNameBGP is the name the BGP daemon registers under, and the owner it
 // stamps on the config operations it decomposes (operation.go).
 const pluginNameBGP = "bgp"
-
-func bgpParticipantNodes() []rpc.ParticipantNodeDecl {
-	return []rpc.ParticipantNodeDecl{
-		{Module: "ze-bgp-conf", Prefix: "bgp", SchemaPath: "/bgp:bgp/bgp:group"},
-		{Module: "ze-bgp-conf", Prefix: "bgp", SchemaPath: "/bgp:bgp/bgp:peer", SecondaryIPPath: "/bgp/ip"},
-		{Module: "ze-bgp-conf", Prefix: "bgp", SchemaPath: "/bgp:bgp/bgp:group/bgp:peer", SecondaryIPPath: "/bgp/ip"},
-	}
-}
 
 func bgpDirTags() []rpc.MessageTagDecl {
 	return []rpc.MessageTagDecl{{
@@ -164,7 +157,7 @@ func init() {
 		Features:         "yang",
 		YANG:             bgpyang.ZeBGPConf,
 		ConfigRoots:      []string{configRootBGP},
-		ParticipantNodes: bgpParticipantNodes(),
+		ParticipantNodes: busparticipant.Peers(),
 		Sends:            bgpBusSends(),
 		Receives:         bgpBusReceives(),
 		// A peer's `connection bfd { profile ... }` names a profile under the
@@ -565,7 +558,7 @@ func runBGPEngine(conn net.Conn) (result int) {
 	defer cancel()
 	if err := p.Run(ctx, &sdk.Registration{
 		WantsConfig:      []string{configRootBGP},
-		ParticipantNodes: bgpParticipantNodes(),
+		ParticipantNodes: busparticipant.Peers(),
 		Sends:            bgpBusSends(),
 		Receives:         bgpBusReceives(),
 		ConfigOperations: []sdk.ConfigOperationDecl{{

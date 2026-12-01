@@ -3,13 +3,14 @@
 // actions.go is the table. The dispatch, the listing, the help line and the two
 // refusals are internal/le/le/action, which every ported area shares.
 //
-// runCheck and runWrite are where the tree is found and a failure becomes an
-// exit code. Check and Write take the tree as an argument instead, so a test
-// names a fixture by calling the function (internal/le/web/vendor, the same split).
+// The actions find the checkout and execute its standalone generator. The
+// in-process Check and Write functions also support fixtures without a
+// standalone generator.
 
 package yangglue
 
 import (
+	"github.com/ze-software/ze/internal/core/opererr"
 	leaction "github.com/ze-software/ze/internal/le/le/action"
 	lepath "github.com/ze-software/ze/internal/le/le/path"
 )
@@ -61,9 +62,11 @@ func runWriteHere() (any, int) {
 // than an error, so it answers 1 with the report; a tree that could not be read
 // is an error and answers 1 with none.
 func runCheck(root string) (CheckReport, int) {
-	report, err := Check(root)
+	report, err := checkoutGeneratorReport(root, "check-report", Check)
 	if err != nil {
-		leaction.ReportError(err)
+		leaction.ReportError(opererr.Wrap(err, "Cannot check the built-in YANG cache",
+			"The check needs readable sources and a working generator. Correct the reported problem before retrying.",
+			"./le yang glue check"))
 		return CheckReport{}, 1
 	}
 	if len(report.Stale) > 0 {
@@ -74,9 +77,11 @@ func runCheck(root string) (CheckReport, int) {
 
 // runWrite answers the write over one tree.
 func runWrite(root string) (WriteReport, int) {
-	report, err := Write(root)
+	report, err := checkoutGeneratorReport(root, "update-report", Write)
 	if err != nil {
-		leaction.ReportError(err)
+		leaction.ReportError(opererr.Wrap(err, "Cannot update the built-in YANG cache",
+			"The build needs a cache generated from the current sources. Correct the reported problem before retrying.",
+			"./le yang glue update"))
 		return WriteReport{}, 1
 	}
 	return report, 0

@@ -17,6 +17,12 @@ func (l *Loader) Resolve() (*configyang.Resolved, error) {
 // Compile checks the loader's sources and returns the immutable declarations
 // and the linked schema they produce for lowering and validation.
 func (l *Loader) Compile() ([]*model.Module, *configyang.Resolved, error) {
+	return l.CompileWithBusParticipants(nil)
+}
+
+// CompileWithBusParticipants links the source declarations with the participant
+// targets available to the caller before checking references.
+func (l *Loader) CompileWithBusParticipants(participantTargets []string) ([]*model.Module, *configyang.Resolved, error) {
 	raw, err := l.resolveRaw()
 	if err != nil {
 		return nil, nil, err
@@ -25,7 +31,7 @@ func (l *Loader) Compile() ([]*model.Module, *configyang.Resolved, error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	linked, err := configyang.Link(modules)
+	linked, err := configyang.LinkWithBusParticipants(modules, participantTargets)
 	if err != nil {
 		return nil, nil, err
 	}

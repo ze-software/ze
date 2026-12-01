@@ -12,7 +12,6 @@ import (
 	"os/exec"
 	"path"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strings"
 
@@ -30,20 +29,17 @@ func EnsureBuildCache(ctx context.Context, root string) (DaemonYANGInputs, error
 	if refusal == nil {
 		return inputs, nil
 	}
-	_, err := os.Stat(filepath.Join(root, CompilerCacheMarker))
-	if errors.Is(err, fs.ErrNotExist) {
-		// Small in-process fixtures do not carry the standalone Go sources.
-		return EnsureCompiled(root)
-	}
+	available, err := hasCheckoutGenerator(root)
 	if err != nil {
 		return DaemonYANGInputs{}, err
 	}
-	cmd := exec.CommandContext(ctx, "go", "run", "./internal/le/yang/glue/gen", "ensure")
-	cmd.Dir = root
-	cmd.Env = append(os.Environ(), "GOOS="+runtime.GOOS, "GOARCH="+runtime.GOARCH, "CGO_ENABLED=0")
-	out, err := cmd.CombinedOutput()
+	if !available {
+		// Small in-process fixtures do not carry the standalone Go sources.
+		return EnsureCompiled(root)
+	}
+	_, err = runCheckoutGenerator(ctx, root, "ensure")
 	if err != nil {
-		return DaemonYANGInputs{}, fmt.Errorf("prepare built-in YANG cache: %w: %s", err, strings.TrimSpace(string(out)))
+		return DaemonYANGInputs{}, fmt.Errorf("prepare built-in YANG cache: %w", err)
 	}
 	inputs, refusal = CheckDaemonYANGInputs(root)
 	if refusal != nil {

@@ -27,12 +27,13 @@ type Resolved struct {
 // its children. Callers MUST keep modules and their declarations immutable
 // for the lifetime of the linked schema.
 func Link(modules []*model.Module) (*Resolved, error) {
-	return linkWithParticipants(modules, nil)
+	return LinkWithBusParticipants(modules, nil)
 }
 
-// linkWithParticipants links one explicit snapshot of the registered paths.
-// The default set and external joins pass their captured participant paths.
-func linkWithParticipants(modules []*model.Module, participantTargets []string) (*Resolved, error) {
+// LinkWithBusParticipants links the declarations with an explicit sorted,
+// normalized participant target snapshot. The build, default set and external
+// joins each pass the paths available to their input set.
+func LinkWithBusParticipants(modules []*model.Module, participantTargets []string) (*Resolved, error) {
 	linked, err := assembleDeclarations(modules, participantTargets)
 	if err != nil {
 		return nil, err

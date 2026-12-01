@@ -28,7 +28,7 @@ var (
 // "/alpha/item") to be augmented with a `container bus` carrying
 // `uses plug:participant-bus`. Safe for concurrent use.
 func RegisterBusParticipantTarget(path string) {
-	normalized := normalizeBusTargetPath(path)
+	normalized := NormalizeBusParticipantTarget(path)
 	if normalized == "" {
 		return
 	}
@@ -70,7 +70,7 @@ func busParticipantTargetsIncluding(held []string) []string {
 	}
 	if provider != nil {
 		for _, raw := range provider() {
-			normalized := normalizeBusTargetPath(raw)
+			normalized := NormalizeBusParticipantTarget(raw)
 			if normalized != "" {
 				seen[normalized] = struct{}{}
 			}
@@ -111,10 +111,10 @@ func ResetBusParticipantTargetsForTest() (restore func()) {
 	}
 }
 
-// normalizeBusTargetPath returns "/a/b" for a non-empty slash-separated schema
+// NormalizeBusParticipantTarget returns "/a/b" for a non-empty slash-separated schema
 // path (stripping any YANG module prefixes such as "/bgp:bgp/bgp:peer"), or ""
 // if the input is blank or contains empty segments.
-func normalizeBusTargetPath(raw string) string {
+func NormalizeBusParticipantTarget(raw string) string {
 	trimmed := strings.TrimSpace(raw)
 	trimmed = strings.Trim(trimmed, "/")
 	if trimmed == "" {

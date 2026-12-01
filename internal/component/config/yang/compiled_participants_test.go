@@ -48,7 +48,7 @@ func TestCompiledParticipantGraftsPreserveTargetsAndDefinitionOrder(t *testing.T
 		},
 	}}
 	targets := []string{"/alpha/host", "/alpha/missing", "/alpha/provided", "/alpha/state", "/alpha/worker"}
-	linked, err := linkWithParticipants(modules, targets)
+	linked, err := LinkWithBusParticipants(modules, targets)
 	require.NoError(t, err)
 	root := linked.ModuleRoot(owner).Child("alpha")
 	hostBlock := root.Child("host")

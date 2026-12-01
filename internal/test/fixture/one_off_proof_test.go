@@ -248,7 +248,7 @@ func lgTestPair(t *testing.T, cert, key []byte) tls.Certificate {
 // TestToolFixturesReachTheirProducer drives the registered generators through
 // the supplied native le, then executes their generated composition root. The
 // authored module has no external dependencies: no download or repository build
-// can substitute for the registration and embedded-module behavior being tested.
+// can substitute for compiled module registration and exact source retention.
 func TestToolFixturesReachTheirProducer(t *testing.T) {
 	binary, err := nativeLEBinary()
 	if err != nil {
@@ -272,7 +272,8 @@ func TestToolFixturesReachTheirProducer(t *testing.T) {
 		"GOENV":              "off",
 		"CGO_ENABLED":        "0",
 	})
-	run := func(args ...string) uiLeCodegenAnswersCommandResult {
+	run := func(area, verb string) uiLeCodegenAnswersCommandResult {
+		args := append(strings.Fields(area), verb)
 		return uiLeCodegenAnswersRunCommand(t.Context(), root, productEnv, binary, args...)
 	}
 	for _, area := range []string{"yang glue", "plugin imports"} {
@@ -296,7 +297,7 @@ func TestToolFixturesReachTheirProducer(t *testing.T) {
 	if err := leDiscoveryWriteFiles(root, map[string]string{
 		"internal/component/ike/plugins/added/register.go":        "package added\nimport \"example.test/native-generators/internal/observed\"\nfunc init() { observed.Plugins[\"added\"] = true }\n",
 		"internal/component/ike/plugins/added/yang/ze-added.yang": "module ze-added { namespace \"urn:added\"; prefix added; import ze-base { prefix base; } }\n",
-		"cmd/probe/added.go": "package main\nfunc init() { wantPlugins[\"added\"] = true; wantModules[\"ze-added.yang\"] = \"module ze-added { namespace \\\"urn:added\\\"; prefix added; import ze-base { prefix base; } }\\n\" }\n",
+		"cmd/probe/added.go": "package main\nfunc init() { wantPlugins[\"added\"] = true; wantModules[\"internal/component/ike/plugins/added/yang/ze-added.yang\"] = \"module ze-added { namespace \\\"urn:added\\\"; prefix added; import ze-base { prefix base; } }\\n\" }\n",
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -317,7 +318,7 @@ func toolGeneratorRunProgram(t *testing.T, root string, environment []string) {
 	t.Helper()
 	result := uiLeCodegenAnswersRunCommand(t.Context(), root, environment, "go", "run", "-mod=readonly", "./cmd/probe")
 	if result.exitCode() != 0 {
-		t.Fatalf("generated module did not register its authored plugins and exact embedded YANG: %s", result.output())
+		t.Fatalf("generated module did not register its authored plugins and exact YANG source: %s", result.output())
 	}
 	if result.stdout != "registered authored plugins and exact YANG modules\n" {
 		t.Fatalf("generated program returned %q", result.stdout)
@@ -329,7 +330,26 @@ func toolGeneratorSources() map[string]string {
 		"go.mod":                     "module example.test/native-generators\n\ngo 1.26\n",
 		"feature-gates.txt":          "",
 		"internal/observed/state.go": "package observed\nvar Plugins = map[string]bool{}\nvar Modules = map[string]string{}\n",
-		"internal/component/config/yang/register.go":  "package yang\nimport \"example.test/native-generators/internal/observed\"\nfunc RegisterModule(name, body string) { observed.Modules[name] = body }\n",
+		"internal/component/config/yang/register.go": `package yang
+import (
+    "example.test/native-generators/internal/component/config/yang/model"
+    "example.test/native-generators/internal/observed"
+)
+func RegisterCompiledModule(module *model.Module) {
+    for _, source := range module.Sources {
+        observed.Modules[source.File] = source.Text
+    }
+}
+`,
+		"internal/component/config/yang/model/module.go": `package model
+type Module struct {
+    Name, Namespace, Prefix string
+    Imports []Import
+    Sources []Source
+}
+type Import struct { Source, Module, Prefix, Revision string }
+type Source struct { Prefix, Name, File, Revision, Text string }
+`,
 		"internal/plugins/sample/register.go":         "package sample\nimport \"example.test/native-generators/internal/observed\"\nfunc init() { observed.Plugins[\"sample\"] = true }\n",
 		"internal/plugins/sample/yang/ze-sample.yang": "module ze-sample { namespace \"urn:sample\"; prefix sample; import ze-base { prefix base; } }\n",
 		"internal/component/base/yang/ze-base.yang":   "module ze-base { namespace \"urn:base\"; prefix base; }\n",
@@ -343,8 +363,8 @@ import (
 )
 var wantPlugins = map[string]bool{"sample": true}
 var wantModules = map[string]string{
-    "ze-base.yang": "module ze-base { namespace \"urn:base\"; prefix base; }\n",
-    "ze-sample.yang": "module ze-sample { namespace \"urn:sample\"; prefix sample; import ze-base { prefix base; } }\n",
+    "internal/component/base/yang/ze-base.yang": "module ze-base { namespace \"urn:base\"; prefix base; }\n",
+    "internal/plugins/sample/yang/ze-sample.yang": "module ze-sample { namespace \"urn:sample\"; prefix sample; import ze-base { prefix base; } }\n",
 }
 func main() {
     if !reflect.DeepEqual(observed.Plugins, wantPlugins) {

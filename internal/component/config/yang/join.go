@@ -134,7 +134,7 @@ func linkExternalCandidate(compiled *Resolved, externals []CompiledExternalModul
 		modules = append(modules, external.Module)
 		owners[external.Module.Name] = true
 	}
-	joined, err := linkWithParticipants(modules, targets)
+	joined, err := LinkWithBusParticipants(modules, targets)
 	if err != nil {
 		return nil, err
 	}

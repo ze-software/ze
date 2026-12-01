@@ -19,6 +19,7 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/component/policy"
+	"github.com/ze-software/ze/internal/core/bgp/busparticipant"
 	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/report"
 	"github.com/ze-software/ze/internal/core/slogutil"
@@ -40,9 +41,9 @@ const (
 )
 
 func init() {
-	configyang.RegisterBusParticipantTarget("/bgp/peer")
-	configyang.RegisterBusParticipantTarget("/bgp/group")
-	configyang.RegisterBusParticipantTarget("/bgp/group/peer")
+	for _, node := range busparticipant.Peers() {
+		configyang.RegisterBusParticipantTarget(node.SchemaPath)
+	}
 
 	// The filter attachment points a BGP peer's config holds, with the route
 	// fields their routes carry and a filter there may set (the route field
