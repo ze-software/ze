@@ -2393,6 +2393,13 @@ host read failure and offers `ze show interface brief` as the next inspection.
 | Functional test | `ze doctor --json config <file>` exposes the behavior through the user entry point | `internal/component/doctor`, or the existing functional suite for that entry point |
 
 
+A failed BGP event write raises `doctor-bgp-plugin-events-undelivered` in
+recent events. The issue names the plugin process and the event it missed.
+Repeated failures for the same process produce one incident per minute.
+Run `ze show plugin list` to check the recipient.
+<!-- source: internal/component/bgp/server/events.go -- reportProcessWriteFailure -->
+<!-- test: internal/component/bgp/server/events_process_doctor_test.go TestOnMessageReceivedWriteFailureReportsUndelivered -->
+
 BGP identifier forwarding records `doctor-bgp-forward-path-origin` in the bounded
 recent-event ring when an original source receipt, stable owner, physical
 connection or SourceID does not resolve. The refused operation guesses no source

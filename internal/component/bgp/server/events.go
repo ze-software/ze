@@ -316,7 +316,7 @@ func onMessageReceived(s *pluginserver.Server, encoder *format.JSONEncoder, peer
 			msg.CacheDelivery.NoteCacheDelivery(msg.MessageID, r.ProcName, false)
 		}
 		if r.Err != nil && s.Context().Err() == nil {
-			logger().Error("OnMessageReceived write failed", "proc", r.ProcName, "err", r.Err)
+			reportProcessWriteFailure(s.Context(), slog.LevelError, "OnMessageReceived", r.ProcName, r.Err)
 		} else if r.CacheConsumer {
 			cacheCount++
 		}
@@ -634,7 +634,7 @@ func deliverToProcs(s *pluginserver.Server, procs []*process.Process, output, ev
 	for range sent {
 		r := <-results
 		if r.Err != nil && s.Context().Err() == nil {
-			logger().Warn(eventName+" write failed", "proc", r.ProcName, "err", r.Err)
+			reportProcessWriteFailure(s.Context(), slog.LevelWarn, eventName, r.ProcName, r.Err)
 		}
 	}
 }
@@ -1008,7 +1008,7 @@ func deliverPeerState(s *pluginserver.Server, peer *plugin.PeerInfo, procs []*pr
 		}
 		r := <-results
 		if r.Err != nil && s.Context().Err() == nil {
-			logger().Warn("OnPeerStateChange write failed", "proc", r.ProcName, "err", r.Err)
+			reportProcessWriteFailure(s.Context(), slog.LevelWarn, "OnPeerStateChange", r.ProcName, r.Err)
 		}
 		// The result is the plugin's acknowledgement that its handler ran and
 		// returned without error: for bgp-rs that is the critical section which
@@ -1204,7 +1204,7 @@ func onEORReceived(s *pluginserver.Server, peer *plugin.PeerInfo, family string)
 		}
 		r := <-results
 		if r.Err != nil && s.Context().Err() == nil {
-			logger().Warn("OnEORReceived write failed", "proc", r.ProcName, "err", r.Err)
+			reportProcessWriteFailure(s.Context(), slog.LevelWarn, "OnEORReceived", r.ProcName, r.Err)
 		}
 	}
 
@@ -1234,13 +1234,23 @@ const (
 	// reportSourceBGP is the report bus source name for BGP-originated issues.
 	reportSourceBGP = "bgp"
 
-	// eorEmitReportWindow bounds repeated EOR EventBus failure entries on the
-	// operational report bus per (peer, family).
-	eorEmitReportWindow = time.Minute
+	// eventDeliveryReportWindow bounds repeated failures for one process or EOR.
+	eventDeliveryReportWindow = time.Minute
 
 	// eorEmitFailureMessage explains an EOR EventBus emit failure in operator terms.
 	eorEmitFailureMessage = "BGP End-of-RIB event could not be delivered on the event bus; subscribers missed the End-of-RIB transition"
 )
+
+// reportProcessWriteFailure records the actual recipient of a failed write.
+// A process missing many updates occupies one recent-event slot per window.
+func reportProcessWriteFailure(ctx context.Context, level slog.Level, event, process string, err error) {
+	logger().Log(ctx, level, event+" write failed", "proc", process, "err", err,
+		"code", CodeDoctorBGPPluginEventsUndelivered, "fix", PluginEventsUndeliveredFix)
+	var message textbuf.Buffer
+	message.Str("BGP process ").Str(process).Str(" missed ").Str(event).Str(" because the event write failed.")
+	report.RaiseErrorFixOnce(reportSourceBGP, CodeDoctorBGPPluginEventsUndelivered,
+		fitReportSubject("process "+process), report.FitMessage(message.String()), PluginEventsUndeliveredFix, eventDeliveryReportWindow)
+}
 
 // reportUpdateEnvelopeFailure identifies the recipient that never received this
 // UPDATE. A formatting failure occurs before queue admission or a cache handoff.
@@ -1289,7 +1299,7 @@ func reportEOREmitFailure(peerAddr, family string, err error) {
 		fitReportSubject(subject.String()),
 		report.FitMessage(msg.String()),
 		PluginEventsUndeliveredFix,
-		eorEmitReportWindow,
+		eventDeliveryReportWindow,
 	)
 }
 
