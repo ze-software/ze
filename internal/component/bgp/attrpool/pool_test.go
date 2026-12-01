@@ -227,6 +227,39 @@ func TestInternNil(t *testing.T) {
 	require.Equal(t, []byte{}, got)
 }
 
+// TestUnusedShardStorage validates that the first intern allocates only the
+// shard it uses, and compaction leaves the other shards dormant.
+func TestUnusedShardStorage(t *testing.T) {
+	const shardCapacity = 1024
+	p := New(shardCapacity * numShards)
+
+	p.Compact()
+	p.StartCompaction()
+	require.Equal(t, PoolCompacting, p.State())
+	require.Zero(t, p.Metrics().BufferCap)
+	require.True(t, p.MigrateBatch(1))
+	require.Equal(t, PoolNormal, p.State())
+	require.Zero(t, p.Metrics().BufferCap)
+
+	data := []byte("first attribute")
+	h := mustIntern(t, p, data)
+	require.Equal(t, int64(shardCapacity), p.Metrics().BufferCap)
+
+	p.StartCompaction()
+	require.True(t, p.MigrateBatch(1))
+	require.Equal(t, data, mustGet(t, p, h))
+	for i := range p.shards {
+		if uint32(i) == h.shardID() {
+			continue
+		}
+		s := &p.shards[i]
+		require.Nil(t, s.index, "unused shard %d allocated a deduplication index", i)
+		require.Nil(t, s.slots, "unused shard %d allocated a slot table", i)
+		require.Nil(t, s.buffers[0].data, "unused shard %d allocated its first buffer", i)
+		require.Nil(t, s.buffers[1].data, "unused shard %d allocated its second buffer", i)
+	}
+}
+
 // TestConcurrentIntern verifies thread-safety of concurrent Intern calls.
 //
 // VALIDATES: Thread-safety under concurrent access.

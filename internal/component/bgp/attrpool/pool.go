@@ -115,6 +115,8 @@ type shard struct {
 	idx      uint8        // owning pool index, for handle encoding/validation
 	shutdown *atomic.Bool // owning pool's shutdown flag (shared across shards)
 
+	initialCapacity int // payload capacity reserved on the first intern
+
 	// Double buffer - alternates between compaction cycles
 	buffers    [2]buffer
 	currentBit uint32 // 0 or 1 - which buffer is current
@@ -194,6 +196,7 @@ func NewWithIdx(idx uint8, initialCapacity int) (*Pool, error) {
 //
 // initialCapacity is the total starting buffer capacity for the logical pool;
 // it is divided across the shards (each shard gets at least 64 bytes).
+// Each shard allocates its storage on the first successful Intern into it.
 func NewWithShards(idx uint8, initialCapacity, shards int) (*Pool, error) {
 	if idx >= 31 {
 		return nil, ErrInvalidIdx
@@ -211,12 +214,7 @@ func NewWithShards(idx uint8, initialCapacity, shards int) (*Pool, error) {
 		s.id = uint32(i)
 		s.idx = idx
 		s.shutdown = &p.shutdown
-		s.currentBit = 0
-		s.state = PoolNormal
-		s.slots = make([]slot, 0, 64)
-		s.index = make(map[string]Handle, 64)
-		// Initialize buffer 0 (currentBit starts at 0)
-		s.buffers[0].data = make([]byte, 0, perShardCapacity)
+		s.initialCapacity = perShardCapacity
 	}
 	return p, nil
 }
@@ -341,7 +339,15 @@ func (s *shard) intern(data []byte) (Handle, error) {
 	bufIdx := s.currentBit
 	buf := &s.buffers[bufIdx]
 
-	s.ensureCapacity(len(data))
+	if s.index == nil {
+		// The shard lock covers initialization and publication of the first slot.
+		// Reserve enough for the first entry even when it exceeds the initial hint.
+		buf.data = make([]byte, 0, max(s.initialCapacity, len(data)))
+		s.slots = make([]slot, 0, 64)
+		s.index = make(map[string]Handle, 64)
+	} else {
+		s.ensureCapacity(len(data))
+	}
 
 	offset := uint32(buf.pos)
 	buf.data = append(buf.data, data...)
@@ -675,7 +681,7 @@ func (s *shard) deadRatioExceeds(threshold float64) bool {
 }
 
 // StartCompaction begins incremental compaction on every shard.
-// Allocates new buffers and sets state to PoolCompacting.
+// Sets state to PoolCompacting and allocates new buffers for populated shards.
 // Call MigrateBatch() repeatedly until it returns true.
 func (p *Pool) StartCompaction() {
 	for i := range p.shards {
@@ -708,9 +714,12 @@ func (s *shard) startCompaction() {
 	newBit := 1 - oldBit
 	s.currentBit = newBit
 
-	// Allocate new buffer with headroom
-	newSize := max(liveBytes+liveBytes/4, 64)
-	s.buffers[newBit].data = make([]byte, 0, newSize)
+	// Dormant shards still flip buffer bits. Their first intern reserves
+	// storage in the current buffer, even during compaction.
+	if s.index != nil {
+		newSize := max(liveBytes+liveBytes/4, 64)
+		s.buffers[newBit].data = make([]byte, 0, newSize)
+	}
 	s.buffers[newBit].pos = 0
 	s.buffers[newBit].refCount.Store(0)
 

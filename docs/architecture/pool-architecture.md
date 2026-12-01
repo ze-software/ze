@@ -397,6 +397,11 @@ cardinality, per-route attributes (AS_PATH, communities, MED, next-hop, labels, 
 RibOut blobs) use the full `numShards`. The per-attribute split lives in
 `internal/component/bgp/plugins/rib/pool`.
 
+The constructor reserves shard metadata. A shard's first successful `Intern`
+allocates its byte buffer, slot table, and deduplication index under its lock.
+Unused shards report zero buffer capacity and stay unallocated through compaction.
+<!-- source: internal/component/bgp/attrpool/pool.go -- NewWithShards, shard.intern, shard.startCompaction -->
+
 **Shard selection.** `shardOf(data, mask)` is an allocation-free FNV-1a hash of the bytes,
 xor-folded (high half into low) and masked with the pool's `shardMask` (`len(shards)-1`).
 The fold matters because FNV-1a's final step is a multiply, whose low bits carry the
