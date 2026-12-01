@@ -1276,22 +1276,35 @@ func TestRFC1661NoEchoOutsideOpened(t *testing.T) {
 // Discard-Request in Opened produces no wire output, no state change and no
 // lifecycle event.
 func TestRFC1661DiscardRequestSilentlyDiscarded(t *testing.T) {
-	s, rec, events := newRFC1661Session(LCPStateOpened)
-	if term := s.handleLCPPacket(LCPPacket{
-		Code: LCPDiscardRequest, Identifier: 0x53, Data: []byte{1, 2, 3, 4, 5, 6},
-	}); term {
-		t.Fatal("session terminated on a Discard-Request")
-	}
-	if n := rec.count(); n != 0 {
-		t.Fatalf("wrote %d frames in reply to a Discard-Request, want 0", n)
-	}
-	if got := s.currentState(); got != LCPStateOpened {
-		t.Fatalf("state = %s, want opened", got)
-	}
-	select {
-	case ev := <-events:
-		t.Fatalf("unexpected lifecycle event %T on a Discard-Request", ev)
-	default:
+	// This session negotiated no peer Magic-Number. Only zero reaches the
+	// Discard-Request action; the original nonzero input exercises the
+	// earlier Magic-Number check.
+	for _, tc := range []struct {
+		name string
+		data []byte
+	}{
+		{"mismatched magic", []byte{1, 2, 3, 4, 5, 6}},
+		{"valid magic", []byte{0, 0, 0, 0, 5, 6}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, rec, events := newRFC1661Session(LCPStateOpened)
+			if term := s.handleLCPPacket(LCPPacket{
+				Code: LCPDiscardRequest, Identifier: 0x53, Data: tc.data,
+			}); term {
+				t.Fatal("session terminated on a Discard-Request")
+			}
+			if n := rec.count(); n != 0 {
+				t.Fatalf("wrote %d frames in reply to a Discard-Request, want 0", n)
+			}
+			if got := s.currentState(); got != LCPStateOpened {
+				t.Fatalf("state = %s, want opened", got)
+			}
+			select {
+			case ev := <-events:
+				t.Fatalf("unexpected lifecycle event %T on a Discard-Request", ev)
+			default:
+			}
+		})
 	}
 }
 

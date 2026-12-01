@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC1661-5.9-2",
+    "polarity": "positive",
+    "unit": "internal/component/l2tp/ppp/rfc1661_test.go::TestRFC1661DiscardRequestSilentlyDiscarded",
+    "unit-sha": "b7a20c485c4082e1",
+    "claim-sha": "392c97a81f7223e8",
+    "route": "mutant",
+    "producer": "internal/component/l2tp/ppp/session_run.go::performAction",
+    "producer-sha": "6f18ce7b7e1e1fe2",
+    "break": "line 2443: \"if current.Code != LCPEchoRequest {\" -\u003e \"if current.Code != LCPEchoRequest \u0026\u0026 current.Code != LCPDiscardRequest {\""
+  }
+]
