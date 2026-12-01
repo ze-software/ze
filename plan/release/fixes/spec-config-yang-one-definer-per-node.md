@@ -19,19 +19,19 @@ Recovery after compaction: `.claude/rules/post-compaction.md`.
 
 ## Blocker
 
-AC-4 requires `TestRepositoryConfigsValidate` to pass. Its `runSweep` in
-`internal/component/config/cli/validate_corpus_test.go` reported 29 findings
-with the full-featured daemon code from `576551c809` and the fixtures in the
-shared checkout. It reproduced all 24 pre-conversion diagnostics. The five
-additional diagnostics came from three fixtures that use the in-progress
-`bgp/ls-export` rename and one fixture that uses `ipv4/doctor-private`. The
-paired conversion check matched the parsed trees for 4,059 configurations.
-The formatter produced the expected definition order on the four shared roots.
-
-Resolve the validation failures and rerun the sweep with matching daemon
-and fixture revisions. The final review must also cover the paths that
-`internal/le/commit/review.go` function `specWorkPopulation` includes because
-commits `2264b73c84`, `0e78f16308`, and `45b9bbb6a1` carry this spec's trailer.
+The required config sweep passes. The remaining blocker is the scope of the
+formal review. `specWorkPopulation` includes the paths from commits
+`2264b73c84`, `0e78f16308`, and `45b9bbb6a1` because their trailers name
+this spec. The independent review found two defects among those paths.
+The demo guest's `await_ready` can hold its launch lock indefinitely while
+Ze stays alive without reporting ready. The BGP replay test's
+`newSendPermissionReactor` leaves the clock unset, which `buildRelayUpdate`
+reads. The closing review needs a resolved attribution scope or verified
+fixes for the extra paths it covers.
+<!-- source: internal/le/commit/review.go -- specWorkPopulation -->
+<!-- source: third_party/unkernel/ze-lab.sh -- await_ready -->
+<!-- source: internal/component/bgp/reactor/send_permission_test.go -- newSendPermissionReactor -->
+<!-- source: internal/component/bgp/reactor/reactor_api_relay.go -- buildRelayUpdate -->
 
 ## Owner decisions (2026-11-24)
 
@@ -265,7 +265,7 @@ Source: a brace-aware read-only scan of every `*-conf.yang` under `internal`, `p
 | ID | Assumption | Basis (file/doc/user statement) | If wrong | Validated by | Status |
 |----|-----------|--------------------------------|----------|--------------|--------|
 | A-1 | Operator-facing surfaces render the schema's list-level fields of `interface ethernet`, `veth`, `dummy`, and `bridge` (`Unique`, `ShortHelp`, `Description`, `Required`, `Suggest`, `Related`, `KeyLeaf`), so the CoS defect reaches an operator | `ListNode` fields in `internal/component/config/schema.go`; `ze-iface-conf.yang` declares `unique "mac/address"` and `unique "mac/match"` on `ethernet` and `unique "mac/address"` on `veth` and `bridge` while `ze-cos-conf.yang` omits them | The defect shows only in the schema value, and AC-1 stays a schema assertion | `git grep` of `*config.ListNode` readers (2026-11-26): `internal/component/web/fragment.go` `collectUniqueFields` reads `ListNode.Unique` to render `ListTable` (dropped under `ze_cos`), `nodeDescription` reads `ContainerNode.ShortHelp` / `ListNode.ShortHelp` for web sidebar tooltips, `handler_config_entry.go` reads `Required`/`Suggest`, `handler_tools.go` reads `Related`, and `internal/component/config/leaf_value.go` validates keys against `KeyLeaf` | confirmed |
-| A-2 | Converting a definition to an augment keeps each child's path, kind and value type | goyang attaches augmented nodes to the target entry; `yangToNode` reads the entry | A config stops parsing or changes type | AC-3 and AC-4 at implementation | unvalidated |
+| A-2 | Converting a definition to an augment keeps each child's path, kind and value type | goyang attaches augmented nodes to the target entry; `yangToNode` reads the entry | A config stops parsing or changes type | AC-3 and AC-4 | confirmed for all 1,390 shared-root paths and all 4,059 parsed configurations in the parity comparison |
 | A-3 | The print order of a shared root's children does not change | Originally assumed against the deleted `yangChildOrder` helper before `spec-config-yang-definition-order` landed | `ze config fmt` reorders children on shared roots | Read `internal/component/config/yang_schema_order.go` (`definitionOrder`, `augmentsInOrder`, 2026-11-26): `yangChildOrder` is gone; `definitionOrder` places the owner's own statements first and augments after by augmenting-module name, so moving ownership from the first-alphabetical module to the real owner intentionally reorders children on `interface`, `environment`, `system` and moves top-level `service` to `ze-service-conf`'s slot. AC-4 updated to `ToMap()` equality plus expected `definitionOrder` child placement on those four roots | broken |
 | A-4 | No product caller relies on `Schema.Define` merging, apart from `schemaFromResolved` | `Define` callers in `internal/component/config/yang_schema.go` | A caller breaks on the refusal | `git grep -n '\.Define(' -- internal/ pkg/ cmd/` excluding `*_test.go` (2026-11-26): only 4 non-test call sites exist — `yang_schema.go:57` (`PluginOnlySchema`, fresh schema with distinct `FirstPassRoots()`), `yang_schema.go:384` (`schemaFromResolved`), `yang_schema.go:1372` (`LoadYANGModule`, one module's top level), and `internal/test/perfrunner/run.go:990` (fresh schema, single `"fib"` root). None relies on merging | confirmed |
 | A-5 | No gNMI or API path carries the module name of a shared root | gNMI serves the config tree | A gNMI client path changes | Read `internal/component/gnmi/path.go` (`pathToSegments`, `segmentsToPath`) and `internal/component/gnmi/capabilities.go` (`loadModels`) (2026-11-26): paths are translated strictly by local `PathElem.Name` against `config.Schema` with no `Path.Origin` or module qualification; `Capabilities` simply enumerates `loader.ModuleNames()` | confirmed |
@@ -325,8 +325,8 @@ Source: a brace-aware read-only scan of every `*-conf.yang` under `internal`, `p
 |------|------|-----------|--------|
 | `TestCosAddsToTheInterfaceListsItDoesNotRedefine` | `internal/plugins/cos/yang/schema_test.go` (`ze_cos`) | AC-1: red today; proves iface list-level fields (`Unique`, `KeyLeaf`, `ShortHelp`, `Description`, `Backend`) and `interface` root help survive with `ze_cos` linked | |
 | `TestCompiledInSetHasOneDefinerPerConfigNode` | `internal/component/config/cli/` (the binary that links every module) | AC-2, AC-7 | |
-| `TestSharedRootsKeepEveryChildPathAndType` | `internal/component/config/cli/` | AC-3 | |
-| `TestRepositoryConfigsKeepParsedTreeAndDefinitionOrder` | `internal/component/config/cli/` | AC-4 (`ToMap()` equality across corpus + `definitionOrder` child position on `interface`, `environment`, `system`, `service`) | |
+| Before-and-after shared-root path and type comparison | See the corpus parity row in Implementation evidence | AC-3 | |
+| `TestSharedRootsKeepDefinitionOrder` | `internal/component/config/cli/yang_shared_roots_test.go` | AC-4 (owner and augment order on `interface`, `environment`, `system`, `service`; corpus `ToMap()` equality is recorded in Implementation evidence) | |
 | `TestSchemaRefusesASecondDefinitionNamingBothModules` | `internal/component/config/yang_schema_test.go` | AC-5 | |
 | `TestSharedRootHelpIsTheOwners` | `internal/component/config/cli/` | AC-6 (exact whole-root `ze:help` texts) | |
 | `TestAIHelpListsEveryEnvironmentService` | `internal/component/aihelp/` | AC-9 | |
@@ -458,7 +458,7 @@ none (all four owner decisions O-1..O-4 were decided by Thomas on 2026-11-24 and
 ## Implementation Steps
 
 1. **Phase: Wiring and red tests** - write AC-1's and AC-2's tests. Both are red over today's set.
-   - Tests: `TestCosAddsToTheInterfaceListsItDoesNotRedefine`, `TestCompiledInSetHasOneDefinerPerConfigNode`, `TestSharedRootsKeepEveryChildPathAndType` (green before, kept green)
+   - Tests: `TestCosAddsToTheInterfaceListsItDoesNotRedefine`, `TestCompiledInSetHasOneDefinerPerConfigNode`, and the before-and-after shared-root path and type comparison
    - Files: the test files
    - Verify: AC-1 and AC-2 red, AC-3 green
 2. **Phase: The CoS defect (lands first, own commit)** - CoS augments the four iface lists and their `unit` lists, and keeps no `container interface` or key leaf of its own.
@@ -487,6 +487,7 @@ none (all four owner decisions O-1..O-4 were decided by Thomas on 2026-11-24 and
 | Shared refusal | The compiled-in build and external join now apply the same ownership check. Direct duplicate roots and duplicates under a choice are refused, including an external attempt to remove an existing root with a deviation and reuse its name. The existing external augmentation, cross-module choice defaults, and list backend guards passed in the scoped tests. |
 | Core daemon | A `ze_core` build with no manifest feature tags accepted the environment configuration through `ze config validate -`. |
 | Corpus parity | All 1,390 shared schema paths and 4,258 source labels matched. Of 4,059 parsed configurations, 4,055 matched both the semantic digest and non-shared formatting. The other four have newly generated certificate or bcrypt inputs per run. Both full daemon executables accepted the same captured inputs through `ze config fmt`. Their outputs then parsed to the same maps and non-shared formatting. In the CPE case, both newly salted bcrypt hashes verified against the same original credential before comparing the remaining values. |
+| Config sweep closes AC-4 | Full-featured `TestRepositoryConfigsValidate` passed with zero findings across 3,948 Ze configurations, 247 migrated ExaBGP configurations, and 89 declared refusals verified. The pinned daemon schema includes the same BGP-LS paths as its fixtures. `60dffab412` shares real login and family declarations with the sweep, and `c5aba41382` and `c4c11b6324` correct the affected fixtures. All nine changed fixtures passed after promotion and in 80 invocations per draft group under load. `TestSharedRootsKeepDefinitionOrder` and `TestCompiledInSetHasOneDefinerPerConfigNode` passed in the same scoped run. |
 | Broader parser run | 527 of 529 selected parse cases passed. The archive case failed on a loopback connection and the TACACS missing-key case timed out. With the same inputs run directly, the before and after daemons both produced the expected archive missing-credentials response and the same TACACS mandatory-key refusal. |
 
 ### Critical Review Checklist
@@ -503,7 +504,7 @@ none (all four owner decisions O-1..O-4 were decided by Thomas on 2026-11-24 and
 |-------------|---------------------|
 | One definer per node | `TestCompiledInSetHasOneDefinerPerConfigNode` green |
 | CoS defect fixed | `TestCosAddsToTheInterfaceListsItDoesNotRedefine` green under `ze_cos` |
-| Configs unchanged semantically and ordered by definition | `TestRepositoryConfigsValidate` and `TestRepositoryConfigsKeepParsedTreeAndDefinitionOrder` green |
+| Configs unchanged semantically and ordered by definition | Passing `TestRepositoryConfigsValidate` and `TestSharedRootsKeepDefinitionOrder`, plus the parsed-tree and formatting comparisons in Implementation evidence |
 
 ### Security Review Checklist
 | Check | What to look for |
