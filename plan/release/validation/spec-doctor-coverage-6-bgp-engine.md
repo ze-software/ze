@@ -1008,9 +1008,9 @@ The earlier listener, neighbor-watch and encoding-context tests failed on missin
 
 The filter-input restore spec now uses the permanent graceful-restart documentation. Commit `87fc1f8dfc` carries Thomas's approval. Commit `4d8712f1ba` also fixed the historical login-spec reference that made the repository citation check fail.
 
-The BGP plugins specification still cites the engine spec in approved AC-16 at HEAD. The prepared replacement points to the route-server attachment row in `docs/architecture/doctor-and-health-checks.md`. It also aligns diagnostic code ownership with the existing rule that plugins register their own metadata. The independent judge approved the draft digest `2bbac8125eb3`. Thomas's terminal approval is required before that change can land.
+The BGP plugins spec now cites the permanent route-server attachment documentation. Commit `2378c9d2fd` records Thomas's approval of design digest `2bbac8125eb3`, including the existing rule that plugins register their own diagnostic metadata and event codes.
 
-Run 5 found a retained listener failure that the reactor did not log. The correction and its tests landed in `d284193716`. Thomas's authorization is required for a sixth independent pass. After that pass and the citation publication, check citations and publish the closure through the native commit workflow.
+Run 5 found a retained listener failure that the reactor did not log. The correction and its tests landed in `d284193716`. Thomas's authorization is required for a sixth independent pass. That pass must verify the failed MD5 rebind, the peer rollback and the log entry Doctor points to. After the review artifact is recorded, publish the closure through the native commit workflow.
 
 ## Review Gate
 
@@ -1113,7 +1113,7 @@ Independent review confirmed the command wiring and gave 0 BLOCKER and 1 ISSUE. 
 | Held peer recovery and incomplete settings | `register_doctor_runtime.go` `peersNotStartedFinding`; `config_findings_doctor.go` `doctorCheckBGPPeerComplete`; `doctor-bgp-cold-family.ci` | `features/system-readiness.md`, `docs/features/ai-first.md`, `docs/guide/health-checks.md` and `docs/guide/bgp-peering.md` describe the findings and operator steps. |
 | Architecture source references | `./le spec citation anchors spec plan/release/validation/spec-doctor-coverage-6-bgp-engine.md` | Command exited 0. It reports mentions elsewhere in the declared subsystem directories as notes. |
 | Documentation index | `./le doc index check` | The rerun resolved the repaired wire-observer anchor. Four other anchors referring to the shared peer summary and recovery pool remain unresolved, along with two stale generated maps. |
-| Spec citations | `./le spec citation` | The working-tree check passed after the historical login-spec repair in `4d8712f1ba` and the drafted BGP plugins change. At HEAD, AC-16 in the BGP plugins spec still requires terminal approval and publication before removal here. |
+| Spec citations | `./le spec citation` | Passed after both approved replacements landed in `87fc1f8dfc` and `2378c9d2fd` and the historical login-spec reference was repaired in `4d8712f1ba`. |
 | Doctor listener, address watch and restart remedies | `listenerDoctorFailure`, `addressWatchFix`, `Peer.livePeerFindings` and `Reactor.addPeerLocked` | Commit `d284193716` documents the commands and the MD5 rebind error in the reactor log. The full documentation check still reports shipping wiki command-catalog drift and shared tooling findings. |
 
 ### Security Review
