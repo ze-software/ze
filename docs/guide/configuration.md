@@ -1286,6 +1286,14 @@ peer transit-a {
 
 Every family must have a prefix maximum. Ze refuses to start without one.
 
+A peer keeps its configured prefix limits when the plugin that registered a
+family restarts. Ze remembers the family's numeric AFI and SAFI when it accepts
+the configuration, so a new session can enforce its maximum while the plugin's
+family name is unavailable.
+<!-- source: internal/component/bgp/reactor/config.go -- parseFamiliesFromTree -->
+<!-- source: internal/component/bgp/reactor/session_prefix.go -- prefixFamilyKey, prefixFamilyName -->
+<!-- test: internal/component/bgp/reactor/config_test.go TestPrefixLimitUnknownFamilyRefusedAtParse -->
+
 ```
 family {
     ipv4/unicast {

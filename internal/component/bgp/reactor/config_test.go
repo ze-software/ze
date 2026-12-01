@@ -11,7 +11,80 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/ze-software/ze/internal/core/bgp/capability"
+	"github.com/ze-software/ze/internal/core/diagnostic"
+	"github.com/ze-software/ze/internal/core/family"
+	"github.com/ze-software/ze/internal/core/report"
 )
+
+// An unknown family cannot populate the prefix settings. If a plugin registered
+// the family when the config was parsed, its limits still govern a session
+// built while the plugin is restarting and its registration has been removed.
+func TestPrefixLimitUnknownFamilyRefusedAtParse(t *testing.T) {
+	const name = "ipv4/doctor-prefix-test"
+	entry := map[string]any{
+		"mode":   "enable",
+		"prefix": map[string]any{"count": "installed", "maximum": "3", "teardown": "true"},
+	}
+	tree := map[string]any{
+		"connection": map[string]any{"remote": map[string]any{"ip": "192.0.2.1"}, "local": map[string]any{"ip": "auto"}},
+		"session":    map[string]any{"asn": map[string]any{"remote": "65001"}, "family": map[string]any{name: entry}},
+	}
+	_, err := parsePeerFromTree("edge", tree, 65000, 1)
+	require.ErrorContains(t, err, "unknown address family")
+	require.ErrorContains(t, err, name)
+
+	entry["mode"] = "disable"
+	settings, err := parsePeerFromTree("edge", tree, 65000, 1)
+	require.NoError(t, err)
+	require.Empty(t, settings.PrefixMaximum)
+	require.Empty(t, settings.PrefixCount)
+
+	reg := family.FamilyRegistration{AFI: family.AFIIPv4, SAFI: 249, AFIName: "ipv4", SAFIName: "doctor-prefix-test"}
+	added, err := family.RegisterFamilyBatch([]family.FamilyRegistration{reg})
+	require.NoError(t, err)
+	t.Cleanup(func() { family.UnregisterFamilyBatch(added) })
+	require.Len(t, added, 1)
+	entry["mode"] = "enable"
+	settings, err = parsePeerFromTree("edge", tree, 65000, 1)
+	require.NoError(t, err)
+
+	family.UnregisterFamilyBatch(added)
+	_, found := family.LookupFamily(name)
+	require.False(t, found)
+	s := NewSession(settings)
+	fk := familyKey(family.Family{AFI: reg.AFI, SAFI: reg.SAFI})
+	require.True(t, s.prefixCounts.installed[fk], "the plugin restart lost installed-count mode")
+	notif, drop := s.applyPrefixCheck(fk, 4)
+	require.NotNil(t, notif, "the configured maximum must tear down the session")
+	require.False(t, drop)
+	require.EqualError(t, s.prefixTeardownCause(), "prefix limit exceeded for family "+name)
+}
+
+// A malformed in-memory count mode or maximum records the internal defect
+// and its inspection command for the operator, including which field was lost.
+func TestPrefixLimitUnknownFamilyReportsInternalDefect(t *testing.T) {
+	for _, field := range []string{"count", "maximum"} {
+		t.Run(field, func(t *testing.T) {
+			report.ResetForTest()
+			t.Cleanup(report.ResetForTest)
+			settings := NewPeerSettings(netip.MustParseAddr("192.0.2.1"), 65000, 65001, 1)
+			const name = "ipv4/doctor-missing"
+			if field == "count" {
+				settings.PrefixCount = map[string]PrefixCountMode{name: PrefixCountInstalled}
+			} else {
+				settings.PrefixMaximum = map[string]uint32{name: 3}
+			}
+			NewSession(settings)
+			issues := report.Errors(0)
+			require.Len(t, issues, 1)
+			require.Equal(t, diagnostic.CodeDoctorInternalDefect, issues[0].Code)
+			require.Contains(t, issues[0].Message, field)
+			require.Contains(t, issues[0].Message, name)
+			require.Contains(t, issues[0].Subject, "192.0.2.1")
+			require.Equal(t, "ze show errors", issues[0].Fix)
+		})
+	}
+}
 
 // TestParsePeerFromTree verifies basic peer parsing from a map[string]any tree.
 //

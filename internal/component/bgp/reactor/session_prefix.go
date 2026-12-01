@@ -18,6 +18,7 @@ import (
 	"github.com/ze-software/ze/internal/core/bgp/capability"
 	"github.com/ze-software/ze/internal/core/bgp/nlri"
 	"github.com/ze-software/ze/internal/core/bgp/nlri/nlrisplit"
+	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/report"
 	"github.com/ze-software/ze/internal/core/textbuf"
@@ -234,6 +235,16 @@ func familyKeyString(s string) (uint32, bool) {
 	return familyKey(f), true
 }
 
+// prefixFamilyKey uses the identity the parser accepted. Settings constructed
+// directly by an API caller can express their limits by registered name alone.
+func (settings *PeerSettings) prefixFamilyKey(name string) (uint32, bool) {
+	if settings.PrefixFamilies == nil {
+		return familyKeyString(name)
+	}
+	fam, ok := settings.PrefixFamilies[name]
+	return familyKey(fam), ok
+}
+
 // prefixCounts tracks the current number of received prefixes per family.
 // Incremented on announced NLRIs, decremented on withdrawn NLRIs.
 // Reset when the session is destroyed (Peer creates a new Session per connection).
@@ -283,6 +294,7 @@ type prefixCounts struct {
 // present in prefixCounts.limits if and only if it states a maximum, so
 // presence IS the hasMax answer prefixConfigLookup returns.
 type prefixLimit struct {
+	name    string
 	maximum uint32
 	warning uint32
 }
@@ -334,9 +346,11 @@ func installedPrefixFamilies(settings *PeerSettings) map[uint32]bool {
 		if settings.prefixCountFor(fam) != PrefixCountInstalled {
 			continue
 		}
-		fk, ok := familyKeyString(fam)
+		fk, ok := settings.prefixFamilyKey(fam)
 		if !ok {
-			sessionLogger().Warn("prefix count: unrecognized family in config", "family", fam)
+			sessionLogger().Warn("prefix count: unrecognized family in config", "family", fam, "peer", settings.Address,
+				"code", diagnostic.CodeDoctorInternalDefect, "fix", exampleShowErrors)
+			reportPrefixFamilyDefect(settings, "count", fam)
 			continue
 		}
 		if out == nil {
@@ -358,17 +372,26 @@ func installedPrefixFamilies(settings *PeerSettings) map[uint32]bool {
 func prefixLimits(settings *PeerSettings) map[uint32]prefixLimit {
 	var out map[uint32]prefixLimit
 	for fam, maximum := range settings.PrefixMaximum {
-		fk, ok := familyKeyString(fam)
+		fk, ok := settings.prefixFamilyKey(fam)
 		if !ok {
-			sessionLogger().Warn("prefix-maximum: unrecognized family in config", "family", fam)
+			sessionLogger().Warn("prefix-maximum: unrecognized family in config", "family", fam, "peer", settings.Address,
+				"code", diagnostic.CodeDoctorInternalDefect, "fix", exampleShowErrors)
+			reportPrefixFamilyDefect(settings, "maximum", fam)
 			continue
 		}
 		if out == nil {
 			out = make(map[uint32]prefixLimit, len(settings.PrefixMaximum))
 		}
-		out[fk] = prefixLimit{maximum: maximum, warning: settings.PrefixWarning[fam]}
+		out[fk] = prefixLimit{name: fam, maximum: maximum, warning: settings.PrefixWarning[fam]}
 	}
 	return out
+}
+
+func reportPrefixFamilyDefect(settings *PeerSettings, field, name string) {
+	var msg textbuf.Buffer
+	msg.Str("Ze could not apply the prefix ").Str(field).Str(" for the unknown family ").Str(name).Str(" in the peer settings")
+	report.RaiseErrorFixOnce(reportSourceBGP, diagnostic.CodeDoctorInternalDefect, settings.Address.String()+" prefix "+field,
+		report.FitMessage(msg.String()), exampleShowErrors, time.Minute)
 }
 
 // totalCount returns the sum of all per-family prefix counts.
@@ -626,7 +649,7 @@ func (s *Session) applyInstalledPrefixSections(sections []prefixSection, hasLimi
 		// The set size is read before the caller's rollback runs, so the
 		// operator is told the size at which the family crossed its bound.
 		current := int64(len(s.prefixCounts.sets[sec.fk]))
-		return s.reportPrefixExceeded(sec.fk, familyString(sec.fk), current, maximum)
+		return s.reportPrefixExceeded(sec.fk, s.prefixFamilyName(sec.fk), current, maximum)
 	}
 
 	// Every installed family accepted the message, so each one's count is now
@@ -883,6 +906,15 @@ func familyString(fk uint32) string {
 	return family.Family{AFI: afi, SAFI: safi}.String()
 }
 
+// prefixFamilyName preserves the configured spelling for teardown policy,
+// warnings and metrics even while a plugin's name registration is absent.
+func (s *Session) prefixFamilyName(fk uint32) string {
+	if limit, ok := s.prefixCounts.limits[fk]; ok {
+		return limit.name
+	}
+	return familyString(fk)
+}
+
 // applyPrefixDelta adjusts a family's prefix count without checking thresholds.
 // Used for withdrawals which only decrement and never trigger enforcement.
 //
@@ -918,7 +950,7 @@ func (s *Session) applyPrefixDelta(fk uint32, delta int64) {
 		return
 	}
 
-	famName := familyString(fk)
+	famName := s.prefixFamilyName(fk)
 	s.setPrefixCountMetric(famName, current)
 
 	_, warning, _ := s.prefixConfigLookup(fk)
@@ -937,7 +969,7 @@ func (s *Session) applyPrefixCheck(fk uint32, delta int64) (*message.Notificatio
 	current := s.prefixCounts.add(fk, delta)
 
 	// Update Prometheus gauge (cold path -- string conversion OK).
-	famName := familyString(fk)
+	famName := s.prefixFamilyName(fk)
 	s.setPrefixCountMetric(famName, current)
 
 	maximum, warning, hasMax := s.prefixConfigLookup(fk)
@@ -1028,7 +1060,7 @@ func (s *Session) clearReportedWarnings() {
 		if !warned {
 			continue
 		}
-		clearPrefixThreshold(peerAddr, familyString(fk))
+		clearPrefixThreshold(peerAddr, s.prefixFamilyName(fk))
 	}
 }
 
@@ -1054,7 +1086,7 @@ func (e *prefixLimitError) Unwrap() error { return ErrPrefixLimitExceeded }
 // prefixTeardownCause builds the teardown error for the family recorded by the
 // last applyPrefixCheck teardown decision. Called on the session read goroutine.
 func (s *Session) prefixTeardownCause() error {
-	return &prefixLimitError{Family: familyString(s.prefixExceededFamily)}
+	return &prefixLimitError{Family: s.prefixFamilyName(s.prefixExceededFamily)}
 }
 
 // buildPrefixNotification builds a Cease/MaxPrefixes NOTIFICATION for one family.

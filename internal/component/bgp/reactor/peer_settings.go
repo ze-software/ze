@@ -481,6 +481,11 @@ type PeerSettings struct {
 	// generic plugin-route path.
 	PluginRoutes []PluginRoute
 
+	// PrefixFamilies binds each configured name to the AFI/SAFI accepted at
+	// parse time. A plugin can withdraw its registered names during a restart
+	// while these settings still govern a peer.
+	PrefixFamilies map[string]capability.Family
+
 	// PrefixMaximum is the hard maximum number of prefixes accepted per family.
 	// Key is "afi/safi" string (e.g., "ipv4/unicast"). Mandatory for every negotiated family.
 	// RFC 4486 Section 4: exceeding triggers Cease/MaxPrefixes NOTIFICATION.

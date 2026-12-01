@@ -954,6 +954,10 @@ func parseFamiliesFromTree(tree map[string]any, ps *PeerSettings) error {
 		if err := parsePrefixLimitFromFamily(key, familyEntryMap, ps); err != nil {
 			return err
 		}
+		if ps.PrefixFamilies == nil {
+			ps.PrefixFamilies = make(map[string]capability.Family)
+		}
+		ps.PrefixFamilies[key] = fam
 
 		// Default-originate: per-family default route origination.
 		if familyEntryMap != nil {

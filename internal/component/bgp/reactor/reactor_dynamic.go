@@ -230,6 +230,7 @@ func (r *Reactor) buildDynamicPeerSettings(dg *DynamicGroupConfig, remoteAddr ne
 	// Every prefix map is CLONED, never aliased. Dynamic peers are built one per
 	// accepted connection from one template, so a shared map would let a later
 	// write on one peer change enforcement for its siblings.
+	ps.PrefixFamilies = maps.Clone(tmpl.PrefixFamilies)
 	ps.PrefixMaximum = maps.Clone(tmpl.PrefixMaximum)
 	ps.PrefixWarning = maps.Clone(tmpl.PrefixWarning)
 	ps.PrefixTeardown = maps.Clone(tmpl.PrefixTeardown)
