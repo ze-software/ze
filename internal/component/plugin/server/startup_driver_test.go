@@ -20,10 +20,11 @@ import (
 // barrier (Transition always succeeds), like the hub sink, so a real net.Pipe
 // plugin can complete the handshake against it.
 type recordingSink struct {
-	pc          *ipc.PluginConn
-	order       []string
-	transitions [][2]plugin.PluginStage
-	regErr      error // when non-nil, onRegistration returns it
+	pc            *ipc.PluginConn
+	order         []string
+	transitions   [][2]plugin.PluginStage
+	regErr        error // when non-nil, onRegistration returns it
+	replayVersion int
 }
 
 func (r *recordingSink) conn() *ipc.PluginConn {
@@ -72,6 +73,8 @@ func (r *recordingSink) transition(from, to plugin.PluginStage) bool {
 	r.transitions = append(r.transitions, [2]plugin.PluginStage{from, to})
 	return true
 }
+
+func (r *recordingSink) replayResultVersion() int { return r.replayVersion }
 
 // newDriverPipe wires an engine-side PluginConn to a plugin-side MuxConn over an
 // in-memory net.Pipe, returning both. Cleanup closes everything.

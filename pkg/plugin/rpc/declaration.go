@@ -139,6 +139,10 @@ func retiredSchemaRefusal(plugin string) error {
 			protocolPage+", \""+DeclarationSection+"\")")
 }
 
+// ReplayResultVersionV1 is the Stage 1 version advertised by a host whose
+// update-route operation supports typed replay-result settlement.
+const ReplayResultVersionV1 = 1
+
 // DeclareRegistrationOutput is the engine's answer to MethodDeclareRegistration.
 type DeclareRegistrationOutput struct {
 	// ProtocolVersion is the plugin protocol version both sides speak from
@@ -146,6 +150,10 @@ type DeclareRegistrationOutput struct {
 	ProtocolVersion int `json:"protocol-version"`
 	// PluginName is the configured identity of the authenticated process.
 	PluginName string `json:"plugin-name"`
+	// ReplayResultVersion is the optional replay-result protocol version
+	// supported by this host's update-route operation. Absent or zero means
+	// the host does not advertise replay-result support.
+	ReplayResultVersion int `json:"replay-result-version,omitempty"`
 }
 
 // protocolPage is where a plugin author reads the versioned contract.

@@ -50,8 +50,9 @@ type callbackHandler func(json.RawMessage) (json.RawMessage, error)
 
 // Plugin represents a ze plugin using the YANG RPC protocol.
 type Plugin struct {
-	name         string
-	instanceName string
+	name                string
+	instanceName        string
+	replayResultVersion int
 
 	// Single bidirectional connection, multiplexed for concurrent RPCs.
 	engineConn *rpc.Conn    // Underlying connection (reads/writes)
@@ -119,6 +120,7 @@ type Plugin struct {
 	onSourcePolicy          SourcePolicyHandler
 	onOriginIntake          OriginIntakeHandler
 	onCurrentSelection      CurrentSelectionHandler
+	onCurrentExportOffer    CurrentExportOfferHandler
 	onOriginAdmissionLookup OriginAdmissionLookupHandler
 
 	// resolverCaches is the Stage 1 declaration OnResolverCacheClear records:
@@ -614,6 +616,7 @@ func (p *Plugin) Run(ctx context.Context, declaration *Registration) (runErr err
 	reg.SourcePolicy = p.onSourcePolicy != nil
 	reg.OriginIntake = p.onOriginIntake != nil
 	reg.CurrentSelection = p.onCurrentSelection != nil
+	reg.CurrentExportOffer = p.onCurrentExportOffer != nil
 	reg.OriginAdmissionLookup = p.onOriginAdmissionLookup != nil
 	reg.EventSettlement = p.asyncCallbacks[rpc.MethodEventSettlement] != nil
 	if reg.SourcePolicy {
@@ -642,6 +645,9 @@ func (p *Plugin) Run(ctx context.Context, declaration *Registration) (runErr err
 		return startupFailure(1, "declare-registration", err)
 	}
 	if err := p.acceptInstanceName(answer); err != nil {
+		return startupFailure(1, "declare-registration", err)
+	}
+	if err := p.acceptReplayResultVersion(answer); err != nil {
 		return startupFailure(1, "declare-registration", err)
 	}
 
@@ -699,6 +705,17 @@ func (p *Plugin) Run(ctx context.Context, declaration *Registration) (runErr err
 	}
 	defer func() {
 		if err := stopCurrentSelection(); err != nil {
+			if runErr == nil {
+				runErr = err
+			}
+		}
+	}()
+	stopCurrentExportOffer, err := p.startCurrentExportOfferWorker(ctx)
+	if err != nil {
+		return startupFailure(5, "current-export-offer", err)
+	}
+	defer func() {
+		if err := stopCurrentExportOffer(); err != nil {
 			if runErr == nil {
 				runErr = err
 			}

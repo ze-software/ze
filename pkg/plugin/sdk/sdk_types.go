@@ -102,6 +102,40 @@ type RegistryCommand = rpc.RegistryCommand
 // UpdateRouteOutput is the output for update-route (runtime).
 type UpdateRouteOutput = rpc.UpdateRouteOutput
 
+// ReplayPhase is the lifecycle phase of a session-bound replay transaction.
+type ReplayPhase = rpc.ReplayPhase
+
+// ReplayPhase values identify the wire lifecycle phase of a replay transaction.
+const (
+	ReplayPhaseUnspecified = rpc.ReplayPhaseUnspecified
+	ReplayPhasePrepared    = rpc.ReplayPhasePrepared
+	ReplayPhaseCommitted   = rpc.ReplayPhaseCommitted
+	ReplayPhaseCancelled   = rpc.ReplayPhaseCancelled
+)
+
+// ReplayResult carries optional typed replay transaction settlement facts.
+type ReplayResult = rpc.ReplayResult
+
+// CurrentExportOfferStatus is the explicit answer status of current-export-offer.
+type CurrentExportOfferStatus = rpc.CurrentExportOfferStatus
+
+// CurrentExportOfferStatus values: wire form is "offered", "absent", "unresolved".
+const (
+	CurrentExportOfferUnspecified = rpc.CurrentExportOfferUnspecified
+	CurrentExportOfferOffered     = rpc.CurrentExportOfferOffered
+	CurrentExportOfferAbsent      = rpc.CurrentExportOfferAbsent
+	CurrentExportOfferUnresolved  = rpc.CurrentExportOfferUnresolved
+)
+
+// CurrentExportOfferInput is the input for ze-plugin-callback:current-export-offer.
+type CurrentExportOfferInput = rpc.CurrentExportOfferInput
+
+// CurrentExportOfferOutput is the output for ze-plugin-callback:current-export-offer.
+type CurrentExportOfferOutput = rpc.CurrentExportOfferOutput
+
+// CurrentExportOfferPayload carries renewed source and route facts for an offer.
+type CurrentExportOfferPayload = rpc.CurrentExportOfferPayload
+
 // ExecuteCommandOutput is the output for execute-command (runtime).
 type ExecuteCommandOutput = rpc.ExecuteCommandOutput
 

@@ -3,6 +3,7 @@
 package rpc
 
 import (
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -44,6 +45,205 @@ const (
 	// and the session's Adj-RIB-Out ended with it: a definite non-delivery.
 	UpdateRouteFailureTargetRetired
 )
+
+// ReplayPhase is the lifecycle phase of one session-bound replay transaction.
+// Zero is unspecified and refused on both transports.
+type ReplayPhase uint8
+
+const (
+	ReplayPhaseUnspecified ReplayPhase = iota
+	ReplayPhasePrepared
+	ReplayPhaseCommitted
+	ReplayPhaseCancelled
+)
+
+const (
+	replayPhaseTokenPrepared  = "prepared"
+	replayPhaseTokenCommitted = "committed"
+	//nolint:misspell // wire enum token matches spec and ze-plugin-engine.yang
+	replayPhaseTokenCancelled = "cancelled"
+	replayDigestMaxLen        = 128
+	replayDenialReceiptMaxLen = 1024
+)
+
+// ReplayResult carries self-contained replay transaction phase and settlement
+// facts for one session-bound update-route control. Ownership of Candidate
+// passes to the caller; no borrowed pointer crosses the process boundary.
+type ReplayResult struct {
+	Phase              ReplayPhase `json:"phase"`
+	TxID               uint64      `json:"tx-id"`
+	Destination        string      `json:"destination"`
+	DestinationSession uint64      `json:"destination-session"`
+	Cut                uint64      `json:"cut"`
+	Digest             string      `json:"digest"`
+	Candidate          []byte      `json:"candidate,omitempty"`
+	FinalMessageID     uint64      `json:"final-message-id,omitempty"`
+	DenialReceipt      string      `json:"denial-receipt,omitempty"`
+	Denied             bool        `json:"denied,omitempty"`
+	Restored           bool        `json:"restored,omitempty"`
+}
+
+// String returns the wire spelling of phase for diagnostics. Code MUST compare
+// the typed ReplayPhase value, never this string.
+func (phase ReplayPhase) String() string {
+	switch phase {
+	case ReplayPhasePrepared:
+		return replayPhaseTokenPrepared
+	case ReplayPhaseCommitted:
+		return replayPhaseTokenCommitted
+	case ReplayPhaseCancelled:
+		return replayPhaseTokenCancelled
+	case ReplayPhaseUnspecified:
+		return ""
+	default:
+		// Open wire enum: unknown values have no valid wire spelling.
+		return ""
+	}
+}
+
+// MarshalText encodes a known replay phase and refuses unspecified or unknown values.
+func (phase ReplayPhase) MarshalText() ([]byte, error) {
+	switch phase {
+	case ReplayPhasePrepared:
+		return []byte(replayPhaseTokenPrepared), nil
+	case ReplayPhaseCommitted:
+		return []byte(replayPhaseTokenCommitted), nil
+	case ReplayPhaseCancelled:
+		return []byte(replayPhaseTokenCancelled), nil
+	case ReplayPhaseUnspecified:
+		return nil, errors.New("update-route replay-result phase is unspecified")
+	default:
+		// Open wire enum: refuse unknown numeric values rather than emitting garbage.
+		return nil, fmt.Errorf("update-route replay-result phase %d is unknown", phase)
+	}
+}
+
+// UnmarshalText decodes a replay phase wire token and refuses unknown tokens.
+func (phase *ReplayPhase) UnmarshalText(text []byte) error {
+	switch string(text) {
+	case replayPhaseTokenPrepared:
+		*phase = ReplayPhasePrepared
+	case replayPhaseTokenCommitted:
+		*phase = ReplayPhaseCommitted
+	case replayPhaseTokenCancelled:
+		*phase = ReplayPhaseCancelled
+	default:
+		return fmt.Errorf("update-route replay-result phase %q is unknown", text)
+	}
+	return nil
+}
+
+// Validate checks a raw replay-result value before a caller reads its phase.
+func (result *ReplayResult) Validate() error {
+	if result == nil {
+		return errors.New("update-route replay-result is missing")
+	}
+	if result.TxID == 0 {
+		return errors.New("update-route replay-result tx-id is zero")
+	}
+	if _, err := netip.ParseAddr(result.Destination); err != nil {
+		return fmt.Errorf("update-route replay-result destination: %w", err)
+	}
+	if result.DestinationSession == 0 {
+		return errors.New("update-route replay-result destination-session is zero")
+	}
+	if err := validateReplayDigest(result.Digest); err != nil {
+		return err
+	}
+	if result.Denied {
+		if result.Restored {
+			return errors.New("update-route replay-result cannot be both denied and restored")
+		}
+	}
+	if len(result.DenialReceipt) > replayDenialReceiptMaxLen {
+		return errors.New("update-route replay-result denial-receipt exceeds maximum length")
+	}
+	if err := result.validatePhase(); err != nil {
+		return err
+	}
+	if len(result.Candidate) > MaxMessageSize {
+		return errors.New("update-route replay-result exceeds the frame limit")
+	}
+	encoded, err := json.Marshal(result)
+	if err != nil {
+		return err
+	}
+	if idPrefixMax+len("ok ")+len(encoded) > MaxMessageSize {
+		return errors.New("update-route replay-result exceeds the frame limit")
+	}
+	return nil
+}
+
+func (result *ReplayResult) validatePhase() error {
+	// Open wire enum: unknown engine/plugin values fail closed.
+	switch result.Phase {
+	case ReplayPhasePrepared:
+		if len(result.Candidate) == 0 {
+			return errors.New("update-route prepared replay-result candidate is missing")
+		}
+		if result.FinalMessageID != 0 {
+			return errors.New("update-route prepared replay-result carries a final-message-id")
+		}
+		if result.DenialReceipt != "" {
+			return errors.New("update-route prepared replay-result carries a denial-receipt")
+		}
+		return nil
+	case ReplayPhaseCommitted:
+		if len(result.Candidate) != 0 {
+			return errors.New("update-route committed replay-result carries candidate bytes")
+		}
+		if result.Denied {
+			if result.DenialReceipt == "" {
+				return errors.New("update-route committed denial replay-result is missing denial-receipt")
+			}
+			return nil
+		}
+		if result.DenialReceipt != "" {
+			return errors.New("update-route committed non-denial replay-result carries a denial-receipt")
+		}
+		if result.FinalMessageID == 0 {
+			return errors.New("update-route committed replay-result is missing final-message-id")
+		}
+		return nil
+	case ReplayPhaseCancelled:
+		if len(result.Candidate) != 0 {
+			return errors.New("update-route canceled replay-result carries candidate bytes")
+		}
+		if result.FinalMessageID != 0 {
+			return errors.New("update-route canceled replay-result carries a final-message-id")
+		}
+		if result.DenialReceipt != "" {
+			return errors.New("update-route canceled replay-result carries a denial-receipt")
+		}
+		if result.Denied {
+			return errors.New("update-route canceled replay-result carries a denied outcome")
+		}
+		if result.Restored {
+			return errors.New("update-route canceled replay-result carries a restored outcome")
+		}
+		return nil
+	case ReplayPhaseUnspecified:
+		return errors.New("update-route replay-result phase is unspecified")
+	default:
+		return errors.New("update-route replay-result phase is unknown")
+	}
+}
+
+func validateReplayDigest(digest string) error {
+	if digest == "" {
+		return errors.New("update-route replay-result digest is missing")
+	}
+	if len(digest) > replayDigestMaxLen {
+		return errors.New("update-route replay-result digest exceeds maximum length")
+	}
+	if len(digest)%2 != 0 {
+		return errors.New("update-route replay-result digest must be even-length hex")
+	}
+	if _, err := hex.DecodeString(digest); err != nil {
+		return fmt.Errorf("update-route replay-result digest: %w", err)
+	}
+	return nil
+}
 
 // ErrTargetSessionRetired is the engine's refusal of outbound work whose
 // destination session retired. It is declared once here, so the reactor that
@@ -142,12 +342,19 @@ func (output *UpdateRouteOutput) Validate() error {
 			return fmt.Errorf("update-route admission %d: %w", i, err)
 		}
 	}
+	if output.ReplayResult != nil {
+		if err := output.ReplayResult.Validate(); err != nil {
+			return err
+		}
+	}
 	// The typed adapter cannot accept a result the framed adapter cannot carry.
 	// Ordinary count-only direct/control answers keep their allocation-free check.
 	if len(output.Admissions) == 0 {
 		if len(output.Warnings) == 0 {
 			if output.Failure == "" {
-				return nil
+				if output.ReplayResult == nil {
+					return nil
+				}
 			}
 		}
 	}
@@ -161,9 +368,9 @@ func (output *UpdateRouteOutput) Validate() error {
 	return nil
 }
 
-// validateFailureCause refuses a cause no Failure carries and a cause this
-// SDK does not know: an unknown cause must stay an unknown outcome, never a
-// definite one.
+// validateFailureCause refuses a cause no Failure carries, a cause this SDK
+// does not know, and a retired-session cause beside a replay-result: the
+// settlement register ended with that Session, so no phase can be true of it.
 func (output *UpdateRouteOutput) validateFailureCause() error {
 	// Open wire enum: a newer or foreign engine can send any value.
 	switch output.FailureCause {
@@ -172,6 +379,9 @@ func (output *UpdateRouteOutput) validateFailureCause() error {
 	case UpdateRouteFailureTargetRetired:
 		if output.Failure == "" {
 			return errors.New("update-route failure cause has no failure; return the failure the engine refused the work with")
+		}
+		if output.ReplayResult != nil {
+			return errors.New("update-route retired-session failure cause carries a replay-result; the settlement register ended with that session and no phase can be true of it")
 		}
 		return nil
 	default:

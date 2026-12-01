@@ -445,6 +445,185 @@ module ze-plugin-callback {
         }
     }
 
+    grouping current-export-offer-scope {
+        description "Exact destination, transaction, cut and native key echoed between current-export-offer input and output.";
+        leaf destination {
+            type zt:ip-address;
+            mandatory true;
+            ze:help "Destination peer address";
+            description "Concrete destination peer address of the captured session.";
+        }
+        leaf destination-owner {
+            type uint64 { range "1..max"; }
+            mandatory true;
+            ze:help "Captured destination peer owner";
+            description "Engine-derived configured Peer incarnation; never rebound by address.";
+        }
+        leaf destination-session {
+            type uint64 { range "1..max"; }
+            mandatory true;
+            ze:help "Captured destination session token";
+            description "Original destination UP token; never a successor session.";
+        }
+        leaf tx-id {
+            type uint64 { range "1..max"; }
+            mandatory true;
+            ze:help "Replay transaction identifier";
+            description "Finite replay transaction binding for this fresh-offer enrollment.";
+        }
+        leaf cut {
+            type uint64;
+            mandatory true;
+            ze:help "Candidate destination output cut";
+            description "Destination session output cut captured when requesting renewed authority.";
+        }
+        leaf family {
+            type string { length "1..max"; }
+            mandatory true;
+            ze:help "Registered native route family";
+            description "Address family of key-nlri.";
+        }
+        leaf key-nlri {
+            type binary { length "1..max"; }
+            mandatory true;
+            ze:help "Native advertisement key bytes";
+            description "Native advertisement framing with the source ADD-PATH identifier removed, encoded as base64.";
+        }
+    }
+
+    rpc current-export-offer {
+        ze:method "ze-plugin-callback:current-export-offer";
+        ze:help "Request renewed current owner authority for one native key after a cut gap.";
+        description "Runs on one bounded independent worker on the original exporting connection that declared current-export-offer. Keeps current-selection read-only and separate. May enroll finite source authority for tx-id through completion, cancellation, deadline or connection loss; no physical write is awaited here and the reply grants no peer send permission on its own.";
+        input {
+            uses current-export-offer-scope;
+            leaf stale-level {
+                type uint8 { range "0..3"; }
+                mandatory true;
+                ze:help "Requested stale treatment level";
+                description "Zero ordinary/fresh, one fresh, two stale, three LLGR.";
+            }
+            leaf excluded-owner {
+                type string { length "0..256"; }
+                ze:help "Optional excluded owner name";
+                description "Nonempty when renewing authority for an owner-excluded auxiliary refresh.";
+            }
+            leaf deadline-ms {
+                type int64 { range "1..max"; }
+                mandatory true;
+                ze:help "Absolute offer deadline";
+                description "Unix milliseconds, bounded to thirty seconds. Expired requests do not invoke the handler.";
+            }
+        }
+        output {
+            uses current-export-offer-scope;
+            leaf status {
+                type enumeration {
+                    enum offered { ze:help "Current owner issued a fresh offer for tx-id"; }
+                    enum absent { ze:help "Owner holds no eligible route for this key"; }
+                    enum unresolved { ze:help "Owner could not settle a stable current decision"; }
+                }
+                mandatory true;
+                ze:help "Explicit current export-offer outcome";
+                description "Only offered carries an offer payload and nonzero revision. Absent and unresolved carry zero revision and no offer payload.";
+            }
+            leaf revision {
+                type uint64;
+                mandatory true;
+                ze:help "Issued source or selection revision";
+                description "Nonzero when status is offered; explicit zero when status is absent or unresolved.";
+            }
+            container offer {
+                presence "Present if and only if status is offered.";
+                ze:help "Self-contained renewed route offer";
+                description "Descriptive source receipt, issuance facts and stored wire route. The engine separately verifies actual peer grants, source receipts and destination cuts.";
+                leaf source-receipt {
+                    type uint64 { range "1..max"; }
+                    ze:help "Engine-issued original source-session receipt";
+                }
+                leaf origin-receipt {
+                    type uint64 { range "1..max"; }
+                    ze:help "Engine-issued scoped origin receipt";
+                }
+                leaf source-add-path {
+                    type boolean;
+                    default false;
+                    ze:help "Source negotiated ADD-PATH for this family";
+                }
+                leaf retained {
+                    type boolean;
+                    default false;
+                    ze:help "Plugin-owned received retention authorization";
+                }
+                leaf stale-level {
+                    type uint8 { range "0..3"; }
+                    default 0;
+                    ze:help "Explicit offered stale treatment";
+                }
+                leaf expires-ms {
+                    type int64 { range "0..max"; }
+                    ze:help "Optional enrollment expiry in Unix milliseconds";
+                }
+                container route {
+                    ze:help "Stored announcement wire value";
+                    leaf source-peer {
+                        type engine:route-install-address;
+                        ze:help "Original received peer, absent for origins";
+                    }
+                    leaf source-owner {
+                        type uint64;
+                        ze:help "Original configured source Peer owner";
+                    }
+                    leaf source-receipt {
+                        type uint64;
+                        ze:help "Original engine-issued source Session receipt";
+                    }
+                    leaf source-connection-id {
+                        type uint64;
+                        ze:help "Original physical source connection";
+                    }
+                    leaf family {
+                        type string;
+                        mandatory true;
+                        ze:help "Stored address family";
+                    }
+                    leaf attr-hex {
+                        type string;
+                        ze:help "Original path attributes as hex";
+                    }
+                    leaf next-hop-hex {
+                        type string;
+                        ze:help "Stored next hop as hex";
+                    }
+                    leaf nlri-hex {
+                        type string { length "2..max"; }
+                        mandatory true;
+                        ze:help "Stored native NLRI as hex";
+                    }
+                    leaf msg-id {
+                        type uint64;
+                        ze:help "Original received message generation";
+                    }
+                    leaf source-policy-epoch {
+                        type uint64;
+                        ze:help "Original policy admission, never replay epoch";
+                    }
+                    leaf path-id {
+                        type uint32;
+                        ze:help "Source path identifier, including zero";
+                    }
+                    leaf nlri-framing {
+                        type enumeration {
+                            enum prefix-only;
+                            enum source-wire;
+                        }
+                        ze:help "Explicit stored NLRI framing";
+                    }
+                }
+            }
+        }
+    }
+
     rpc event-settlement {
         ze:method "ze-plugin-callback:event-settlement";
         ze:help "Await asynchronous work after event application.";

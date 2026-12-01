@@ -418,6 +418,12 @@ module ze-plugin-engine {
                 ze:help "Declare independent current selection lookup";
                 description "Derived from SDK OnCurrentSelection registration. Answers current desired native-key state on a separate bounded worker; this declaration grants no send permission.";
             }
+            leaf current-export-offer {
+                type boolean;
+                default false;
+                ze:help "Declare independent current export-offer callback";
+                description "Derived from SDK OnCurrentExportOffer registration on the original role connection. Answers current owner authority after a cut gap on a separate bounded worker; this declaration grants no send permission.";
+            }
             leaf signals-session-ready {
                 type boolean;
                 default false;
@@ -953,6 +959,14 @@ module ze-plugin-engine {
                      operator recovery commands.";
                 ze:help "Configured plugin instance name";
             }
+            leaf replay-result-version {
+                type uint32;
+                description
+                    "Optional replay transaction result version supported by this host's
+                     update-route operation (1 for typed replay-result settlement). Omitted
+                     or zero means the host does not advertise replay-result support.";
+                ze:help "Supported update-route replay-result version";
+            }
         }
     }
 
@@ -1075,8 +1089,80 @@ module ze-plugin-engine {
         }
         leaf failure-cause {
             type uint8 { range "0..1"; }
-            description "Classification of failure. 1: the request was bound to one destination session and the engine refused it because that session had retired, a definite non-delivery. 0 or absent: unclassified, the outcome stays unknown. Present only beside a failure.";
+            description "Classification of failure. 1: the request was bound to one destination session and the engine refused it because that session had retired, a definite non-delivery. 0 or absent: unclassified, the outcome stays unknown. Present only beside a failure and never beside replay-result.";
             ze:help "Failure classification: 1 retired target session";
+        }
+        container replay-result {
+            presence "A session-bound replay control carries typed transaction settlement facts.";
+            description "Self-contained replay transaction phase and settlement result on update-route. Absent on ordinary route commands and refused beside failure-cause 1.";
+            ze:help "Typed replay transaction settlement result";
+            leaf phase {
+                type enumeration {
+                    enum prepared { ze:help "Effective candidate prepared without socket write"; }
+                    enum committed { ze:help "Transition joined at the destination writer"; }
+                    enum cancelled { ze:help "Transition aborted without physical output"; }
+                }
+                mandatory true;
+                ze:help "Replay transaction phase";
+                description "Explicit phase of the bounded replay transaction.";
+            }
+            leaf tx-id {
+                type uint64 { range "1..max"; }
+                mandatory true;
+                ze:help "Replay transaction identifier";
+                description "Monotonic transaction identifier scoped to the original process connection and destination session.";
+            }
+            leaf destination {
+                type zt:ip-address;
+                mandatory true;
+                ze:help "Destination peer address";
+                description "Concrete destination peer address of the captured session.";
+            }
+            leaf destination-session {
+                type uint64 { range "1..max"; }
+                mandatory true;
+                ze:help "Destination session token";
+                description "Captured destination UP session token; never rebound to a successor.";
+            }
+            leaf cut {
+                type uint64;
+                mandatory true;
+                ze:help "Destination session output cut";
+                description "Monotonic writer output cut bound to this transaction phase.";
+            }
+            leaf digest {
+                type string { length "2..128"; pattern '[0-9a-fA-F]+'; }
+                mandatory true;
+                ze:help "Authenticated transaction digest";
+                description "Hex-encoded digest binding the prepared or settled operation, session, cut and effective payload.";
+            }
+            leaf candidate {
+                type binary;
+                ze:help "Prepared effective wire candidate bytes";
+                description "Self-contained prepared effective UPDATE body returned only on phase prepared, encoded as base64.";
+            }
+            leaf final-message-id {
+                type uint64;
+                ze:help "Committed wire message identifier";
+                description "Actual destination session message ID written on a committed transition; zero only for a continued denial that emitted no withdrawal.";
+            }
+            leaf denial-receipt {
+                type string { length "1..1024"; }
+                ze:help "Authenticated denial proof token";
+                description "Opaque writer-authenticated W denial proof returned on a committed denial.";
+            }
+            leaf denied {
+                type boolean;
+                default false;
+                ze:help "Whether export policy denied the route";
+                description "True when the prepared or committed transition represents policy denial W.";
+            }
+            leaf restored {
+                type boolean;
+                default false;
+                ze:help "Whether export policy restored a previously denied route";
+                description "True when the prepared or committed transition represents W-to-S2 restoration.";
+            }
         }
         list admissions {
             key "family key-nlri destination peer-owner";

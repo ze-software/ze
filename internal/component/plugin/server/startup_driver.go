@@ -134,6 +134,11 @@ type startupSink interface {
 	// the startup subscriptions they carry were dropped. The handshake goes
 	// on: the driver has already logged the refusal.
 	readyParamsRefused(err error)
+
+	// replayResultVersion returns the optional Stage 1 replay-result-version
+	// this host advertises. Only a host serving update-route replay settlement
+	// returns a positive version; hub sinks return zero.
+	replayResultVersion() int
 }
 
 // runStartupHandshake drives the 5-stage plugin startup handshake over the
@@ -189,7 +194,11 @@ func runStartupHandshake(ctx context.Context, sink startupSink) error {
 		_ = conn.SendError(ctx, req.ID, err.Error())
 		return err
 	}
-	if err := conn.SendResult(ctx, req.ID, &rpc.DeclareRegistrationOutput{ProtocolVersion: version, PluginName: sink.pluginName()}); err != nil {
+	if err := conn.SendResult(ctx, req.ID, &rpc.DeclareRegistrationOutput{
+		ProtocolVersion:     version,
+		PluginName:          sink.pluginName(),
+		ReplayResultVersion: sink.replayResultVersion(),
+	}); err != nil {
 		return fmt.Errorf("stage 1 respond: %w", err)
 	}
 

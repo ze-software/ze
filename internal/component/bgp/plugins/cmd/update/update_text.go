@@ -1425,6 +1425,7 @@ func DispatchNLRIGroups(ctx *pluginserver.CommandContext, groups []bgptypes.NLRI
 		}
 	}
 
+	var replayResult *rpc.ReplayResult
 	for _, group := range groups {
 		if len(group.Announce) > 0 {
 			batch := bgptypes.NLRIBatch{
@@ -1457,13 +1458,16 @@ func DispatchNLRIGroups(ctx *pluginserver.CommandContext, groups []bgptypes.NLRI
 				withdrawn += int(output.Withdrawn)
 				warnings = append(warnings, output.Warnings...)
 				admissions = append(admissions, output.Admissions...)
+				if err := mergeReplayResult(&replayResult, output.ReplayResult); err != nil {
+					return updateRouteReplayFailure(announced, withdrawn, warnings, admissions, nil, err)
+				}
 			}
 			if err := announceErr; err != nil {
 				if errors.Is(err, route.ErrNoPeersAcceptedFamily) {
 					warnings = append(warnings, fmt.Sprintf("announce %v: %s", group.Family, err))
 					continue
 				}
-				return updateRouteAdmissionFailure(announced, withdrawn, warnings, admissions, err)
+				return updateRouteReplayFailure(announced, withdrawn, warnings, admissions, replayResult, err)
 			}
 		}
 		if len(group.Withdraw) > 0 {
@@ -1496,6 +1500,9 @@ func DispatchNLRIGroups(ctx *pluginserver.CommandContext, groups []bgptypes.NLRI
 				withdrawn += int(output.Withdrawn)
 				warnings = append(warnings, output.Warnings...)
 				admissions = append(admissions, output.Admissions...)
+				if err := mergeReplayResult(&replayResult, output.ReplayResult); err != nil {
+					return updateRouteReplayFailure(announced, withdrawn, warnings, admissions, nil, err)
+				}
 			}
 			switch err := withdrawErr; {
 			case err == nil:
@@ -1512,12 +1519,12 @@ func DispatchNLRIGroups(ctx *pluginserver.CommandContext, groups []bgptypes.NLRI
 				warnings = append(warnings, fmt.Sprintf("withdraw %v: %s", group.Family, err))
 				continue
 			default:
-				return updateRouteAdmissionFailure(announced, withdrawn, warnings, admissions, err)
+				return updateRouteReplayFailure(announced, withdrawn, warnings, admissions, replayResult, err)
 			}
 		}
 	}
 
-	if announced == 0 && withdrawn == 0 && len(admissions) == 0 {
+	if announced == 0 && withdrawn == 0 && len(admissions) == 0 && replayResult == nil {
 		msg := "no routes to announce or withdraw"
 		if len(warnings) > 0 {
 			msg = textbuf.Join(warnings, "; ")
@@ -1529,10 +1536,11 @@ func DispatchNLRIGroups(ctx *pluginserver.CommandContext, groups []bgptypes.NLRI
 	}
 
 	result := &plugin.RouteResult{
-		Announced:  uint32(announced), //nolint:gosec // bounded by NLRI count
-		Withdrawn:  uint32(withdrawn), //nolint:gosec // bounded by NLRI count
-		Warnings:   warnings,
-		Admissions: admissions,
+		Announced:    uint32(announced), //nolint:gosec // bounded by NLRI count
+		Withdrawn:    uint32(withdrawn), //nolint:gosec // bounded by NLRI count
+		Warnings:     warnings,
+		Admissions:   admissions,
+		ReplayResult: replayResult,
 	}
 
 	return &plugin.Response{

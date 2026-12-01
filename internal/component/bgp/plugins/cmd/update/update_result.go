@@ -14,10 +14,32 @@ import (
 
 // A failure cannot erase earlier counts, warnings or admitted loser receipts.
 func updateRouteAdmissionFailure(announced, withdrawn int, warnings []string, admissions []rpc.RouteAdmission, cause error) (*plugin.Response, error) {
+	return updateRouteReplayFailure(announced, withdrawn, warnings, admissions, nil, cause)
+}
+
+// updateRouteReplayFailure preserves partial counts, warnings, admissions, and
+// any non-retired replay-result beside a command failure. A retired-session
+// refusal drops replay-result because the settlement register ended with that
+// session (AC-14).
+func updateRouteReplayFailure(announced, withdrawn int, warnings []string, admissions []rpc.RouteAdmission, replay *rpc.ReplayResult, cause error) (*plugin.Response, error) {
+	if errors.Is(cause, rpc.ErrTargetSessionRetired) {
+		replay = nil
+	}
 	return &plugin.Response{Status: plugin.StatusError, Error: cause.Error(), Data: &plugin.RouteResult{
 		Announced: uint32(announced), Withdrawn: uint32(withdrawn), //nolint:gosec // bounded parsed native count
-		Warnings: warnings, Admissions: admissions, Failure: cause.Error(),
+		Warnings: warnings, Admissions: admissions, Failure: cause.Error(), ReplayResult: replay,
 	}}, cause
+}
+
+func mergeReplayResult(dst **rpc.ReplayResult, src *rpc.ReplayResult) error {
+	if src == nil {
+		return nil
+	}
+	if *dst != nil {
+		return errors.New("update-route command produced more than one replay-result; split replay controls to one path per request")
+	}
+	*dst = src
+	return nil
 }
 
 func announceBatchResult(ctx context.Context, reactor bgptypes.BGPReactor, sel *selector.Selector, batch bgptypes.NLRIBatch, sender plugin.Sender) (*rpc.UpdateRouteOutput, error) {

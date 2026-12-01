@@ -184,6 +184,7 @@ Plugin sends `ze-plugin-engine:declare-registration` with a `DeclareRegistration
 | `source-policy` | `bool` | Whether the plugin answers the acknowledged source-policy lifecycle callbacks |
 | `origin-intake` | `bool` | Declares the scoped-origin mutation callback and joined cancellation. The SDK derives this flag from `OnOriginIntake`. |
 | `current-selection` | `bool` | Whether the plugin answers the desired-selection snapshot callback |
+| `current-export-offer` | `bool` | Whether the plugin answers `ze-plugin-callback:current-export-offer` on its original connection for renewed export authority after a cut gap. The Go SDK sets it from `OnCurrentExportOffer`; it grants no peer send permission |
 | `origin-admission-lookup` | `bool` | Whether the plugin answers read-only original accepted-record lookup |
 | `event-settlement` | `bool` | Whether the plugin acknowledges when its asynchronous work on an event is complete |
 | `verify-budget` | `int` | Estimated verify time in seconds (`0` means trivial) |
@@ -223,7 +224,22 @@ The modules were once one object under `schema`. Ze reads no value under that
 key, and a declaration that carries it is refused with the fix: send
 `"schemas":[{"module":...,"namespace":...,"yang-text":...}]` in place of
 `"schema":{...}`.
-<!-- source: pkg/plugin/rpc/declaration.go -- DecodeDeclaration, retiredSchemaRefusal -->
+
+**Replay settlement and `current-export-offer` negotiate in opposite directions.**
+In its Stage 1 answer (`DeclareRegistrationOutput`), a host whose `update-route`
+operation serves typed `replay-result` settlement includes optional
+`"replay-result-version": 1`. Older hosts and non-engine hub hosts omit it
+(zero), which `sdk.Plugin.SupportsReplayResult()` reports as false so a plugin
+never sends extended replay controls to a host that cannot settle them; older
+plugins that do not read `replay-result-version` ignore the extra JSON member
+and keep working unchanged. In the plugin-to-engine direction, a role exporter
+declares `"current-export-offer": true` only when it registers
+`OnCurrentExportOffer`; an older strict host refuses the unknown declaration
+key at Stage 1 instead of starting the exporter without the callback, while
+plugins that omit `current-export-offer` work unchanged on both old and new
+hosts.
+<!-- source: pkg/plugin/rpc/declaration.go -- DecodeDeclaration, retiredSchemaRefusal, ReplayResultVersionV1, DeclareRegistrationOutput -->
+<!-- source: pkg/plugin/sdk/sdk_identity.go -- ReplayResultVersion, SupportsReplayResult -->
 <!-- source: internal/component/plugin/server/startup_driver.go -- runStartupHandshake -->
 <!-- source: internal/component/plugin/server/early_stage1.go -- readEarlyDeclaration -->
 

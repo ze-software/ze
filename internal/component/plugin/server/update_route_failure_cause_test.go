@@ -34,10 +34,28 @@ func TestClassifyBoundUpdateRouteFailure(t *testing.T) {
 		{"bound retired with no failure", 21, "", retired, rpc.UpdateRouteFailureUnspecified},
 	}
 	for _, tc := range cases {
-		output := &rpc.UpdateRouteOutput{Failure: tc.failure}
+		output := &rpc.UpdateRouteOutput{
+			Failure: tc.failure,
+			ReplayResult: &rpc.ReplayResult{
+				Phase:              rpc.ReplayPhaseCancelled,
+				TxID:               1,
+				Destination:        "192.0.2.7",
+				DestinationSession: 21,
+				Cut:                3,
+				Digest:             "deadbeef",
+			},
+		}
 		classifyBoundUpdateRouteFailure(output, tc.session, tc.err)
 		if output.FailureCause != tc.want {
 			t.Errorf("%s: cause %d, want %d", tc.name, output.FailureCause, tc.want)
+		}
+		if tc.want == rpc.UpdateRouteFailureTargetRetired {
+			if output.ReplayResult != nil {
+				t.Errorf("%s: retired cause left non-nil ReplayResult", tc.name)
+			}
+			if err := output.Validate(); err != nil {
+				t.Errorf("%s: retired output failed Validate: %v", tc.name, err)
+			}
 		}
 	}
 }

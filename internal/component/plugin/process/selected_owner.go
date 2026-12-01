@@ -56,6 +56,13 @@ func (p *Process) SelectedOwner() (plugin.SelectedOwner, error) {
 				return plugin.SelectedOwner{}, err
 			}
 		}
+		if registration.CurrentExportOffer {
+			owner, err = owner.WithCurrentExportOffer(p.conn.SendCurrentExportOffer)
+			if err != nil {
+				cancel()
+				return plugin.SelectedOwner{}, err
+			}
+		}
 	}
 	p.selectedCancel = cancel
 	p.selectedOwner = &owner

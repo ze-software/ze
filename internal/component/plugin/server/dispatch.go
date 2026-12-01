@@ -849,6 +849,7 @@ func extractUpdateRouteOutput(resp *plugin.Response, dispatchErr error) *rpc.Upd
 				output.Announced, output.Withdrawn = result.Announced, result.Withdrawn
 				output.Warnings, output.Admissions = result.Warnings, result.Admissions
 				output.Failure = result.Failure
+				output.ReplayResult = result.ReplayResult
 			}
 		}
 		output.Warnings = append(output.Warnings, resp.Warnings...)

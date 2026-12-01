@@ -255,6 +255,28 @@ keep their existing behavior.
 <!-- source: internal/component/bgp/server/selected_state.go -- selectedStatePeer -->
 <!-- source: internal/component/bgp/plugins/adj_rib_in/rib.go -- handleStructuredState, handleState -->
 
+Stage 1 negotiates replay settlement and fresh export-offer callbacks in
+opposite directions on the original connection. In the Stage 1 answer
+(`DeclareRegistrationOutput`), a host serving `update-route` replay settlement
+advertises optional `replay-result-version: 1` (`rpc.ReplayResultVersionV1`);
+a hub sink or an older host omits it (zero), and `sdk.Plugin.SupportsReplayResult`
+answers false for absent or unknown versions so callers never issue extended
+replay controls to a host that cannot return typed settlement results.
+Independently, an exporting plugin that registers `OnCurrentExportOffer`
+declares optional `current-export-offer: true` in Stage 1
+(`DeclareRegistrationInput`). The engine binds `ze-plugin-callback:current-export-offer`
+only to that original authenticated process connection and its independent
+bounded worker on both DirectBridge and framed `MuxConn` transports, keeping
+`ze-plugin-callback:current-selection` separate and read-only. Restarting or
+replacing the process does not inherit the declaration or any finite
+transaction enrollment, and an undeclared or disconnected owner fails closed.
+<!-- source: pkg/plugin/rpc/declaration.go -- ReplayResultVersionV1, DeclareRegistrationOutput -->
+<!-- source: pkg/plugin/rpc/current_export_offer.go -- MethodCurrentExportOffer, CurrentExportOfferInput, CurrentExportOfferOutput -->
+<!-- source: pkg/plugin/sdk/sdk_identity.go -- ReplayResultVersion, SupportsReplayResult -->
+<!-- source: pkg/plugin/sdk/sdk_current_export_offer.go -- OnCurrentExportOffer -->
+<!-- source: internal/component/plugin/server/startup_driver.go -- runStartupHandshake -->
+<!-- source: internal/component/plugin/server/current_export_offer.go -- CurrentExportOffer -->
+
 Ze uses a synchronized 5-stage startup protocol with barriers between stages.
 Within each dependency tier, all plugins must complete each stage before any
 can proceed to the next. Tiers are sequenced by dependency order (see
@@ -3335,10 +3357,24 @@ the caller counts a definite non-delivery rather than an unknown outcome. The
 SDK returns that failure as an error answering
 `errors.Is(err, rpc.ErrTargetSessionRetired)`, with the engine's failure text
 unchanged. Zero or absent leaves the outcome unknown. A cause with no failure,
-and a value the SDK does not know, fail validation. An unbound request is never
-classified, because one retired session among its targets says nothing about
-the others.
-<!-- source: pkg/plugin/rpc/update_route_result.go -- UpdateRouteFailureCause, ErrTargetSessionRetired, validateFailureCause -->
+a value the SDK does not know, and a cause 1 beside a `replay-result` fail
+validation: the settlement register ended with the retired session, so no
+phase can be true of it and the engine never builds such a result. On any of
+the three refusals `UpdateRouteOutput.Validate` and `UpdateRouteOutput.Err`
+return the validation error rather than `rpc.ErrTargetSessionRetired`, leaving
+the outcome unknown and letting no caller read a phase. An unbound request is
+never classified, because one retired session among its targets says nothing
+about the others.
+
+The optional `replay-result` object sits beside `failure` and `failure-cause`
+on `UpdateRouteOutput` and carries self-contained replay transaction
+settlement facts (`phase`: `prepared`, `committed`, or `cancelled`; `tx-id`,
+`destination`, `destination-session`, `cut`, `digest`, `candidate` bytes on
+`prepared`, and `final-message-id`, `denial-receipt`, `denied`, `restored`
+where applicable). `UpdateRouteOutput.Validate` runs `validateFailureCause`
+first and then validates `replay-result` when present, enforcing the same
+frame-size bound on both DirectBridge and framed JSON transports.
+<!-- source: pkg/plugin/rpc/update_route_result.go -- UpdateRouteFailureCause, ErrTargetSessionRetired, ReplayPhase, ReplayResult, validateFailureCause -->
 <!-- source: internal/component/plugin/server/dispatch_registry.go -- classifyBoundUpdateRouteFailure -->
 
 Each optional `admissions` entry identifies `family`, native `key-nlri`, concrete

@@ -81,6 +81,8 @@ type DirectBridge struct {
 	hasOriginIntake          atomic.Bool
 	currentSelection         CurrentSelectionHandler
 	hasCurrentSelection      atomic.Bool
+	currentExportOffer       CurrentExportOfferHandler
+	hasCurrentExportOffer    atomic.Bool
 	originAdmissionLookup    OriginAdmissionLookupHandler
 	hasOriginAdmissionLookup atomic.Bool
 	runtimeInspect           RuntimeInspectHandler

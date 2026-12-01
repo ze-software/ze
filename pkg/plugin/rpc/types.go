@@ -363,6 +363,8 @@ type DeclareRegistrationInput struct {
 	OriginIntake bool `json:"origin-intake,omitempty"`
 	// CurrentSelection declares the independent desired-selection snapshot handler.
 	CurrentSelection bool `json:"current-selection,omitempty"`
+	// CurrentExportOffer declares the independent current-export-offer handler on the original role connection.
+	CurrentExportOffer bool `json:"current-export-offer,omitempty"`
 	// OriginAdmissionLookup declares read-only original accepted-record lookup.
 	OriginAdmissionLookup bool `json:"origin-admission-lookup,omitempty"`
 	// EventSettlement declares acknowledged completion of asynchronous event work.
@@ -1240,6 +1242,9 @@ type UpdateRouteOutput struct {
 	// FailureCause classifies Failure for a caller that tracks delivery. It is
 	// nonzero only beside a Failure, and zero leaves the outcome unknown.
 	FailureCause UpdateRouteFailureCause `json:"failure-cause,omitempty"`
+	// ReplayResult carries optional typed replay transaction phase and settlement
+	// facts for a session-bound replay control. It is refused beside FailureCause 1.
+	ReplayResult *ReplayResult `json:"replay-result,omitempty"`
 }
 
 // ForwardCachedInput is the input for ze-plugin-engine:forward-cached.

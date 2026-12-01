@@ -948,6 +948,18 @@ func (e *engineStartupSink) registrationName() string {
 	return e.proc.Name()
 }
 
+// replayResultVersion advertises typed update-route replay-result support when
+// this engine serves update-route.
+func (e *engineStartupSink) replayResultVersion() int {
+	if e.s == nil {
+		return 0
+	}
+	if lookupEngineOp(rpc.MethodUpdateRoute) == nil {
+		return 0
+	}
+	return rpc.ReplayResultVersionV1
+}
+
 // OnRegistration validates and applies the plugin's declare-registration:
 // doctor-check and enricher declarations, cache-consumer state, dependency
 // checks, the PluginRegistry row, declared runtime families (rolled back on
@@ -1478,6 +1490,7 @@ func registrationFromRPC(input *rpc.DeclareRegistrationInput) *plugin.PluginRegi
 		SourcePolicy:          input.SourcePolicy,
 		OriginIntake:          input.OriginIntake,
 		CurrentSelection:      input.CurrentSelection,
+		CurrentExportOffer:    input.CurrentExportOffer,
 		OriginAdmissionLookup: input.OriginAdmissionLookup,
 		EventSettlement:       input.EventSettlement,
 		VerifyBudget:          input.VerifyBudget,

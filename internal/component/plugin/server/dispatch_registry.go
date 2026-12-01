@@ -541,6 +541,9 @@ func classifyBoundUpdateRouteFailure(output *rpc.UpdateRouteOutput, destinationS
 	if !errors.Is(dispatchErr, rpc.ErrTargetSessionRetired) {
 		return
 	}
+	// The settlement register ended with the retired Session, so no phase can
+	// be true of it and the engine never builds cause 1 beside replay-result.
+	output.ReplayResult = nil
 	output.FailureCause = rpc.UpdateRouteFailureTargetRetired
 }
 

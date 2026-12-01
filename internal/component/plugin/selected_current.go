@@ -15,6 +15,7 @@ import (
 type selectedCurrentReader struct {
 	originIntake    rpc.OriginIntakeHandler
 	admissionLookup rpc.OriginAdmissionLookupHandler
+	exportOffer     rpc.CurrentExportOfferHandler
 	read            rpc.CurrentSelectionHandler
 	lifetime        context.Context // Nil explicitly denotes a query-only primitive owner.
 }

@@ -266,6 +266,9 @@ func (hs *hubStartupSink) publishTransport(*pluginipc.PluginConn, *rpc.ReadyInpu
 // with no barrier.
 func (hs *hubStartupSink) transition(_, _ plugin.PluginStage) bool { return true }
 
+// replayResultVersion is zero: the hub does not serve update-route.
+func (hs *hubStartupSink) replayResultVersion() int { return 0 }
+
 // Signal sends an OS signal to the subsystem's external process.
 // Returns an error if the process is not running or is internal (goroutine).
 func (h *SubsystemHandler) Signal(sig os.Signal) error {

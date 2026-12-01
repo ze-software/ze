@@ -154,11 +154,7 @@ func (w *currentSelectionWorker) serve(ctx context.Context, query currentSelecti
 		})
 }
 
-func (w *currentSelectionWorker) answer(ctx context.Context, job currentSelectionJob, output *rpc.CurrentSelectionOutput, answerErr error) {
-	if job.reply != nil {
-		job.reply <- currentSelectionAnswer{output: output, err: answerErr}
-		return
-	}
+func sendIndependentWireReply(ctx context.Context, mux *rpc.MuxConn, failure *atomic.Pointer[error], req *rpc.Request, output any, answerErr error) {
 	// Malformed input must also get a bounded error response. A valid request's
 	// own deadline further shortens the connection's response budget.
 	ctx, cancel := context.WithTimeout(ctx, rpc.CancellableRequestTimeout)
@@ -166,7 +162,7 @@ func (w *currentSelectionWorker) answer(ctx context.Context, job currentSelectio
 	var header struct {
 		DeadlineMS int64 `json:"deadline-ms"`
 	}
-	if err := json.Unmarshal(job.wire.Params, &header); err == nil {
+	if err := json.Unmarshal(req.Params, &header); err == nil {
 		if header.DeadlineMS > 0 {
 			var deadlineCancel context.CancelFunc
 			ctx, deadlineCancel = context.WithDeadline(ctx, time.UnixMilli(header.DeadlineMS))
@@ -175,16 +171,24 @@ func (w *currentSelectionWorker) answer(ctx context.Context, job currentSelectio
 	}
 	var err error
 	if answerErr != nil {
-		err = w.plugin.engineMux.SendError(ctx, job.wire.ID, answerErr.Error())
+		err = mux.SendError(ctx, req.ID, answerErr.Error())
 	} else {
-		err = w.plugin.engineMux.SendResult(ctx, job.wire.ID, output)
+		err = mux.SendResult(ctx, req.ID, output)
 	}
 	if err != nil {
 		if ctx.Err() == nil {
-			w.failure.CompareAndSwap(nil, &err)
+			failure.CompareAndSwap(nil, &err)
 		}
-		w.plugin.engineMux.Close() //nolint:errcheck // failed reply means this transport cannot continue
+		mux.Close() //nolint:errcheck // failed reply means this transport cannot continue
 	}
+}
+
+func (w *currentSelectionWorker) answer(ctx context.Context, job currentSelectionJob, output *rpc.CurrentSelectionOutput, answerErr error) {
+	if job.reply != nil {
+		job.reply <- currentSelectionAnswer{output: output, err: answerErr}
+		return
+	}
+	sendIndependentWireReply(ctx, w.plugin.engineMux, &w.failure, job.wire, output, answerErr)
 }
 
 func (w *currentSelectionWorker) refuse(job currentSelectionJob) {

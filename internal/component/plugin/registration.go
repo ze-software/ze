@@ -91,6 +91,7 @@ type PluginRegistration struct {
 	SourcePolicy          bool // Implements the acknowledged source-policy lifecycle.
 	OriginIntake          bool // Implements the joined scoped-origin mutation callback.
 	CurrentSelection      bool // Answers current desired selection independently of ordinary callbacks.
+	CurrentExportOffer    bool // Answers current export-offer requests on an independent worker.
 	OriginAdmissionLookup bool // Answers read-only original accepted redistribution records.
 	EventSettlement       bool // Acknowledges asynchronous work after event application.
 	VerifyBudget          int  // Estimated verify time in seconds (0 = trivial)
