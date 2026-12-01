@@ -13,7 +13,54 @@ import (
 	"time"
 
 	"golang.org/x/crypto/ssh"
+
+	"github.com/ze-software/ze/internal/core/env"
 )
+
+// VALIDATES: the shell spelling accepts a positive duration, and the
+// default continues to bound a handshake when the override is unusable.
+func TestSSHHandshakeTimeoutSetting(t *testing.T) {
+	t.Cleanup(env.ResetCache)
+	for _, tc := range []struct {
+		value string
+		want  time.Duration
+	}{
+		{"", 10 * time.Second}, {"90s", 90 * time.Second},
+		{"0s", 10 * time.Second}, {"-1s", 10 * time.Second},
+		{"invalid", 10 * time.Second},
+	} {
+		t.Setenv("ZE_SSH_HANDSHAKE_TIMEOUT", tc.value)
+		env.ResetCache()
+		if got := handshakeTimeout(); got != tc.want {
+			t.Errorf("setting %q gave %s, want %s", tc.value, got, tc.want)
+		}
+	}
+}
+
+// PREVENTS: reading the override without applying it to the live socket.
+// TCP connects to the listener, which never sends an SSH banner. Only the
+// configured handshake deadline can expire before the caller's deadline.
+func TestConfiguredSSHHandshakeDeadlineReachesConnection(t *testing.T) {
+	t.Setenv("ZE_SSH_HANDSHAKE_TIMEOUT", "100ms")
+	env.ResetCache()
+	t.Cleanup(env.ResetCache)
+	var listen net.ListenConfig
+	listener, err := listen.Listen(t.Context(), "tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close() //nolint:errcheck // test listener cleanup
+	host, port, err := net.SplitHostPort(listener.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+	defer cancel()
+	_, err = ExecCommandRawContext(ctx, Credentials{Host: host, Port: port, Username: "operator"}, "show doctor")
+	if !isTimeoutError(err) || ctx.Err() != nil || errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("handshake returned %v, caller context %v; want the socket deadline", err, ctx.Err())
+	}
+}
 
 // TestExecCommandRawContextBoundsHandshakeAndExec proves AC-3 on the SSH client
 // transport: a context deadline bounds a listener that stalls before sending

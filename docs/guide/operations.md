@@ -444,6 +444,7 @@ ze env get ze.log              # details for one var
 | `ze.log.relay` | `warn` | Plugin stderr relay threshold |
 | `ze.ssh.host` | -- | Override SSH host for CLI commands |
 | `ze.ssh.port` | -- | Override SSH port for CLI commands |
+| `ze.ssh.handshake.timeout` | `10s` | Time allowed for SSH key exchange and authentication after TCP connects. Set `ZE_SSH_HANDSHAKE_TIMEOUT=90s` on a client connecting to a slow router. An earlier command deadline still applies. |
 | `ze.ssh.known.hosts` | `~/.ssh/known_hosts` | OpenSSH trust file for remote SSH |
 | `ze.config.dir` | -- | Override config directory |
 <!-- source: internal/core/slogutil/slogutil.go -- ze.log registration -->

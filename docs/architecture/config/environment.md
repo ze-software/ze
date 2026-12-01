@@ -145,6 +145,14 @@ See [Operations](../../guide/operations.md#override-hostport) for the default
 trust path and verification guidance.
 <!-- source: internal/component/cli/sshclient/host_keys.go -- knownHostsPath, knownHostKeyCallback -->
 
+The client also reads `ze.ssh.handshake.timeout` (`ZE_SSH_HANDSHAKE_TIMEOUT`)
+before authentication. The TCP connection has a 10-second limit. Once TCP
+connects, the client allows another 10 seconds by default for SSH key exchange
+and authentication. A positive duration such as `90s` sets that second limit.
+An unset, malformed, zero or negative value selects the default. A caller's
+earlier deadline applies to both stages.
+<!-- source: internal/component/cli/sshclient/client.go -- handshakeTimeout; internal/component/cli/sshclient/answer.go -- dialDaemonContext -->
+
 ---
 
 ## Listener Service Variables

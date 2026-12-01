@@ -273,7 +273,18 @@ func dialDaemonContext(ctx context.Context, creds Credentials) (*ssh.Client, err
 		return nil, err
 	}
 
-	handshakeDeadline := time.Now().Add(dialTimeout)
+	dialer := net.Dialer{Timeout: dialTimeout}
+	conn, err := dialer.DialContext(ctx, "tcp", addr)
+	if err != nil {
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return nil, fmt.Errorf("connect to %s: %w", addr, ctxErr)
+		}
+		return nil, fmt.Errorf("connect to %s: %w", addr, err)
+	}
+
+	// A slow authenticator needs its own budget once TCP is connected.
+	// A caller's earlier deadline still bounds the whole operation.
+	handshakeDeadline := time.Now().Add(handshakeTimeout())
 	ctxBoundedHandshake := false
 	if ctxDeadline, ok := ctx.Deadline(); ok {
 		if !ctxDeadline.After(handshakeDeadline) {
@@ -281,24 +292,6 @@ func dialDaemonContext(ctx context.Context, creds Credentials) (*ssh.Client, err
 			ctxBoundedHandshake = true
 		}
 	}
-
-	dialCtx, cancelDial := context.WithDeadline(ctx, handshakeDeadline)
-	defer cancelDial()
-
-	dialer := net.Dialer{Timeout: dialTimeout}
-	conn, err := dialer.DialContext(dialCtx, "tcp", addr)
-	if err != nil {
-		if ctxErr := ctx.Err(); ctxErr != nil {
-			return nil, fmt.Errorf("connect to %s: %w", addr, ctxErr)
-		}
-		if ctxBoundedHandshake {
-			if isTimeoutError(err) {
-				return nil, fmt.Errorf("connect to %s: %w", addr, context.DeadlineExceeded)
-			}
-		}
-		return nil, fmt.Errorf("connect to %s: %w", addr, err)
-	}
-
 	if err := conn.SetDeadline(handshakeDeadline); err != nil {
 		conn.Close() //nolint:errcheck // best-effort cleanup
 		return nil, fmt.Errorf("connect to %s: %w", addr, err)
@@ -319,7 +312,6 @@ func dialDaemonContext(ctx context.Context, creds Credentials) (*ssh.Client, err
 			keyAccepted.Store(true)
 			return nil
 		},
-		Timeout: dialTimeout,
 	}
 
 	stopClose := context.AfterFunc(ctx, func() {

@@ -37,13 +37,23 @@ var (
 	_ = env.MustRegister(env.EnvEntry{Key: "ze.ssh.username", Type: envTypeString, Description: "Override SSH username (default: zefs super-admin)"})
 	_ = env.MustRegister(env.EnvEntry{Key: "ze.ssh.password", Type: envTypeString, Description: "SSH password (zefs stores bcrypt hash)", Secret: true})
 	_ = env.MustRegister(env.EnvEntry{Key: "ze.ssh.insecure", Type: "bool", Default: "false", Description: "Skip host key verification for remote SSH (INSECURE)"})
+	_ = env.MustRegister(env.EnvEntry{Key: handshakeTimeoutKey, Type: env.TypeDuration, Default: defaultHandshakeTimeout.String(), Description: "Maximum time for SSH key exchange and authentication after the TCP connection opens"})
 )
 
 const (
-	dialTimeout = 10 * time.Second
-	defaultHost = "127.0.0.1"
-	defaultPort = "2222"
+	dialTimeout             = 10 * time.Second
+	defaultHandshakeTimeout = 10 * time.Second
+	handshakeTimeoutKey     = "ze.ssh.handshake.timeout"
+	defaultHost             = "127.0.0.1"
+	defaultPort             = "2222"
 )
+
+func handshakeTimeout() time.Duration {
+	if d := env.GetDuration(handshakeTimeoutKey, defaultHandshakeTimeout); d > 0 {
+		return d
+	}
+	return defaultHandshakeTimeout
+}
 
 // ServerSoftwareVersion is ze's SSH softwareversion token (RFC 4253 §4.2).
 // The ze SSH server announces the identification string "SSH-2.0-" + this
