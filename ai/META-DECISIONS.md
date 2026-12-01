@@ -98,8 +98,8 @@ rule: it goes in the spec or commit it applies to.
 ## Code and dependencies
 
 - Every Ze file writer publishes a named regular file by atomic rename. Write
-  the complete contents to a private sibling on the same filesystem and rename
-  it into place. For durable publication, sync the staged file before the
+  the complete contents to a private staging file on the same filesystem and
+  rename it into place. For durable publication, sync the staged file before the
   rename and sync its parent directory afterward. Review the actual writer
   behind each changed file-producing path, including helpers, for use of this
   publication sequence and for what readers see when a write fails.
