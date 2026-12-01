@@ -34,10 +34,10 @@ const reportSourceBGP = "bgp"
 // an error (an event, not a state) because the drop already happened even if
 // the count recovers.
 
-// peerShowFix is the command that shows one peer, its state, its counters and
-// its last error: the fix of every session event this package raises.
+// peerShowFix gives the operator the command to inspect the affected peer.
 func peerShowFix(peerAddr string) string {
-	return exampleShowBGPPeer + " " + peerAddr
+	var b textbuf.Buffer
+	return b.Str(exampleShowBGPPeer).Byte(' ').Str(peerAddr).Str(" detail").String()
 }
 
 // prefixMaximumFix is the command that raises one family's prefix maximum,

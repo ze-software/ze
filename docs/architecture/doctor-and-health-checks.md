@@ -1600,9 +1600,9 @@ state the session waits in), `doctor-bgp-session-flap`, `doctor-bgp-eor-timeout`
 `doctor-bgp-prefix-hold` and `doctor-bgp-prefix-stale`, and the error events
 `doctor-bgp-notification-sent`, `doctor-bgp-notification-received`,
 `doctor-bgp-session-dropped`, `doctor-bgp-route-count-anomaly` and
-`doctor-bgp-send-hold-expired`. Every raise carries its fix: `ze show bgp peer
-<address>` for a session event, the `set` of the peer's `prefix maximum` for a
-threshold or a hold, `update bgp peer <address> prefix` for stale limit data,
+`doctor-bgp-send-hold-expired`. The fix for a session event is
+`ze show bgp peer <address> detail`. The other fixes are the `set` of the peer's
+`prefix maximum` for a threshold or a hold, `update bgp peer <address> prefix` for stale limit data,
 and a numeric `set` of `behavior op-queue-size` for a full queue. At the hard
 limit, reduce the operation rate and retry after the backlog drains. The reactor also
 registers the `bgp` health row over its own constants of the stuck, flap and
@@ -2274,7 +2274,7 @@ needs no reactor.
 | `doctor-bgp-prefix-stale` | warning | Each running peer and family whose prefix maximum uses data over 180 days old | `update bgp peer <address> prefix` |
 | `doctor-bgp-dynamic-peer-refused` | error | Each dynamic group that refused a member, with the count since it was installed, the last refusal and its time | The command recorded for the last refusal |
 | `doctor-bgp-rfc8212-no-policy` | warning | An established dynamic member whose OPEN selected EBGP and whose group supplies no import or export policy | The group policy command for the missing direction |
-| `doctor-bgp-default-originate-not-sent` | error | Each family whose latest default-route origination or configured renewal failed on the current session, with the peer address and reason. A renewed default clears the finding when its announcement is written to the session. A working condition intentionally withholding the default also clears it. A filter can become unavailable at replay commit after preparation succeeded | The family's filter command for a filter error, or the command to inspect the peer for a session or next-hop failure |
+| `doctor-bgp-default-originate-not-sent` | error | Each family whose latest default-route origination or configured renewal failed on the current session, with the peer address and reason. A renewed default clears the finding when its announcement is written to the session. A working condition intentionally withholding the default also clears it. A filter can become unavailable at replay commit after preparation succeeded | The family's filter command for a filter error, or `ze show bgp peer <address> detail` for a session or next-hop failure |
 
 | `doctor-bgp-listener-down` | error | The configured passive endpoint has no accepting socket. The row carries the last bind failure while the endpoint has a claimant | Inspect the local address or the port holder named by the bind error |
 | `doctor-bgp-address-watch-stopped`, `doctor-bgp-neighbor-watch-stopped` | warning | The kernel stopped delivering address or neighbor changes, or the last attempt to refresh neighbor state failed | The backend-specific remedy from the failed subscription or table read |
