@@ -1032,7 +1032,7 @@ policy-denied replacement withdraws the obsolete advertised identity.
 <!-- source: internal/component/bgp/plugins/rib/rib_recovery.go -- recoveryRoutes, recoveryCandidate, recoverySentNLRI -->
 <!-- source: internal/component/bgp/reactor/relay_recovery.go -- recoverNLRIBatch, oweDeparture, departedOwner, unsendableSurvivor, heldSurvivor, recoverySources, drainRecoverySources, recoveryAdmission.admit, settle -->
 <!-- source: internal/component/plugin/process/delivery.go -- DrainEventsApplied -->
-<!-- source: internal/component/bgp/reactor/forward_pool.go -- fwdBatchHandler, closeRecoveryWrites, releaseItem -->
+<!-- source: internal/component/bgp/reactor/forward_pool.go -- fwdBatchHandler, refuseClosedForwardDestination, releaseItem -->
 <!-- source: internal/component/bgp/reactor/recovery_owed.go -- recoveryWorker.run -->
 <!-- source: internal/component/bgp/plugins/rs/server.go -- recoverRouteSel, RunRouteServer -->
 

@@ -981,7 +981,7 @@ counted the same way.
 <!-- source: internal/component/bgp/reactor/adj_rib_out.go -- adjOutOwed, owe, exclude, removeOwed, dropOwed -->
 <!-- source: internal/component/bgp/reactor/relay_recovery.go -- recoverNLRIBatch, oweDeparture, recoveryAdmission.admit, settle, admitRecovery -->
 <!-- source: internal/component/bgp/reactor/recovery_owed.go -- recoveryWorker, run, stallWait, recoveryOwedFor -->
-<!-- source: internal/component/bgp/reactor/forward_pool.go -- fwdBatchHandler, closeRecoveryWrites -->
+<!-- source: internal/component/bgp/reactor/forward_pool.go -- fwdBatchHandler, refuseClosedForwardDestination -->
 
 Ordinary UPDATE sizing follows the final policy and next-hop result, after AIGP
 stripping. A body that still fits goes directly to the existing writer without
