@@ -704,7 +704,10 @@ the live citations repaired before its second commit deletes the spec.
 Thomas approved digest `6f0d311bc654` after independent review. The Task now
 links to the durable
 [BGP graceful-restart permission](../../../docs/architecture/storage-backends.md#bgp-graceful-restart-permission)
-section. The BGP doctor spec can close first and clear its incoming citations.
-Before this file is removed, the two storage architecture decision rows must
-cite the commit that recorded the restore decisions. Changing those Source
-cells requires terminal authorization through `decision-change`.
+section. Commit `87fc1f8dfc` records that approval. Commit `aff2719551` also
+repointed both storage architecture decision sources to the original approval.
+
+The BGP doctor spec still waits on the approved route-server grant reference
+in the BGP plugins spec's AC-16. The durable citation belongs at the
+route-server attachment row under [BGP problems the supplied configuration alone shows](../../../docs/architecture/doctor-and-health-checks.md#bgp-problems-the-supplied-configuration-alone-shows).
+Once the BGP doctor spec closes, its references to this restore spec are gone.
