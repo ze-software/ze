@@ -1232,11 +1232,18 @@ of one received UPDATE reached the client as 900 UPDATEs.
 <!-- source: internal/component/bgp/reactor/forward_bucket.go -- recoveryBucketMerge -->
 <!-- source: internal/component/bgp/reactor/forward_pool.go -- fwdBatchHandler -->
 
+## Design decisions
+
+| Decision | It forbids | Source | Date |
+|----------|------------|--------|------|
+| Record the exact count, latest reason and time for each peer and route refusal class. Update these together when a route is refused. Accepted routes incur no work for this record. | Dropping concurrent refusals, reporting a reason with a different refusal's time, or updating refusal state on successful routes | plan/records/ruling-bgp-route-refusal-accounting.md | 2026-12-01 |
+
 ## Facts
 
 | Fact | Source | Status | Date |
 |------|--------|--------|------|
 | When either the source receive context ID or the destination send context ID is zero, `fwdUpdateForDestination` returns the original UPDATE. It skips both AS_PATH width conversion and ADD-PATH reframing, even when the two peers negotiated different encodings. | internal/component/bgp/reactor/peer.go setEncodingContexts, internal/component/bgp/reactor/forward_body.go fwdUpdateForDestination | verified: traced the registration error and the early return before either conversion | 2026-12-01 |
+| ForwardUpdate releases the reactor peer-list read lock after selecting permitted destination peers. Independent forwarding calls can then refuse routes for the same peer concurrently. | internal/component/bgp/reactor/reactor_api_forward.go reactorAPIAdapter.ForwardUpdate | verified: the source readiness refusal follows the peer-list unlock | 2026-12-01 |
 
 The context registry holds up to 65,535 distinct encodings for the life of the
 Ze process. Re-establishing a peer reuses the same registry. Restarting Ze
