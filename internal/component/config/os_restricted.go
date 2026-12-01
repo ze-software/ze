@@ -9,7 +9,6 @@ package config
 import (
 	"fmt"
 	"runtime"
-	"sync"
 
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
@@ -89,35 +88,17 @@ type otherOSChild struct {
 	node Node
 }
 
-var (
-	otherOSNodesMu sync.Mutex
-	otherOSNodes   []otherOSNode
-)
-
-// resetOtherOSNodes starts a schema build's record of pruned nodes.
-func resetOtherOSNodes() {
-	otherOSNodesMu.Lock()
-	otherOSNodes = nil
-	otherOSNodesMu.Unlock()
-}
-
 // recordOtherOSNode records a node yangToNode pruned because its ze:os names
 // another OS, with the node it converted.
-func recordOtherOSNode(path, goos string, node Node) {
-	otherOSNodesMu.Lock()
-	otherOSNodes = append(otherOSNodes, otherOSNode{path: path, child: otherOSChild{os: goos, node: node}})
-	otherOSNodesMu.Unlock()
+func (b *schemaBuilder) recordOtherOSNode(path, goos string, node Node) {
+	b.otherOSNodes = append(b.otherOSNodes, otherOSNode{path: path, child: otherOSChild{os: goos, node: node}})
 }
 
 // markOtherOSNodes records each pruned node on the schema node that would have
 // held it, so the parsers refuse its name with NodeOfAnotherOSError instead of
 // "unknown field". A parent the build does not carry has nothing to refuse.
-func markOtherOSNodes(schema *Schema) {
-	otherOSNodesMu.Lock()
-	pruned := otherOSNodes
-	otherOSNodes = nil
-	otherOSNodesMu.Unlock()
-	for _, node := range pruned {
+func (b *schemaBuilder) markOtherOSNodes(schema *Schema) {
+	for _, node := range b.otherOSNodes {
 		segments := SplitPath(node.path)
 		name := segments[len(segments)-1]
 		if len(segments) == 1 {

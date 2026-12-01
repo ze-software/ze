@@ -38,9 +38,9 @@ func unionKeyList(t *testing.T) *ListNode {
 	require.NotNil(t, entry)
 	listEntry := entry.Dir["entry"]
 	require.NotNil(t, listEntry, "module must define list entry")
-	resetSchemaBuildErrors()
-	node := yangToNode(listEntry, "m/entry")
-	require.NoError(t, flushSchemaBuildErrors())
+	var builder schemaBuilder
+	node := builder.yangToNode(listEntry, "m/entry")
+	require.NoError(t, builder.err())
 	list, ok := node.(*ListNode)
 	require.True(t, ok, "list entry converted to %T, want *ListNode", node)
 	return list

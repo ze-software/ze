@@ -294,7 +294,8 @@ Values no schema names, a free-form block's entries and the fields of a block
 that accepts unknown fields, still print sorted. Editor completion keeps its
 alphabetical menu: it lists what may be typed, and is not a print of the
 configuration.
-<!-- source: internal/component/config/yang_schema_order.go -- definitionOrder, augmentsInOrder, augmentKeyOf -->
+<!-- source: internal/component/config/yang_schema_order.go -- definitionOrder -->
+<!-- source: internal/component/config/yang/definition_order.go -- WalkDataChildrenInDefinitionOrder, augmentsInOrder, StatementOrder -->
 <!-- source: internal/component/config/yang_schema.go -- schemaFromResolved, yangToContainer, yangToList -->
 
 ### List (keyed entries)

@@ -22,9 +22,9 @@ func integerDefaultLeaf(t *testing.T, leafText string) (string, error) {
 	require.NotNil(t, entry)
 	leafEntry := entry.Dir["a"]
 	require.NotNil(t, leafEntry, "module must define leaf a")
-	resetSchemaBuildErrors()
-	node := yangToNode(leafEntry, "m/a")
-	buildErr := flushSchemaBuildErrors()
+	var builder schemaBuilder
+	node := builder.yangToNode(leafEntry, "m/a")
+	buildErr := builder.err()
 	leaf, ok := node.(*LeafNode)
 	require.True(t, ok, "leaf a converted to %T, want *LeafNode", node)
 	return leaf.Default, buildErr

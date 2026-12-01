@@ -2,17 +2,108 @@
 
 | Field | Value |
 |-------|-------|
-| Status | design |
+| Status | in-progress |
 | Priority | P3 |
 | Subsystem | config-cli |
 | Release reason | Release-independent config yang compiled at build time work; historical findings do not establish a current product defect. |
 | Scope | config |
 | Depends | `spec-config-yang-definition-order` (landed) and `plan/release/fixes/spec-config-yang-one-definer-per-node.md` land first (working order of 2026-11-18, "Order against the two release fixes") |
-| Phase | - |
+| Phase | 2/3 |
 | Handoff | - |
-| Updated | 2026-11-18 |
+| Updated | 2026-12-01 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
+
+## Resume audit (2026-12-01)
+
+| Scope | State on `main` at `0c3a3bc6e1` |
+|-------|-----------------------------------|
+| P0–P3 | Landed together in `047f10cdf9`. `BenchmarkSchemaBuildStages` exposes the build stages. `Loader.checkStructure` walks each module once. `Resolved.reloaded` marks built-in modules as judged, and duplicate augments are refused. `loadLCPDefaults` reads the shared resolved set. `resolveJoined` still resolves the full set. |
+| Definition order | Landed in `047f10cdf9` and closed in `4520dc8b26`. `definitionOrder` and `augmentKeyOf` are the reference for emission and linking. |
+| One definer | The prerequisite remains in design, with the owner's ownership choices recorded on 2026-11-24. `Schema.Define` still calls `mergeContainer`. The five shared roots are `environment`, `interface`, `l2tp`, `service`, and `system`. The `observe` and `detect` nodes in the earlier audit are under separate `anomaly` and `ddos` roots. The prerequisite's design check flags two citations to the command design page whose wording changed. |
+| C1–C3 | Pending. The glue still emits `embed.go` and `register.go`, readers still take goyang entries, and `resolveDefault` parses built-in module text. |
+
+Scoped Linux unit runs passed in `config`, `config/yang`, and `l2tp/pppconfig`
+with selectors for schema build stages, structural checks, joins, participant
+schema, definition order, cross-module leafrefs, and LCP defaults.
+
+### Independent review of the November design
+
+The reviewer identified the findings below. The `Design documents`, `Design
+presentation`, and revised design address them. The revised design needs its
+own independent judgment from a harness supported by `resolveJudgeCaller`.
+
+| Finding | Revision |
+|---------|----------------------------------------|
+| Package cycle | `config/yang` imports `command`, which imports `plugin/registry`. Put the compiled module model in a leaf package that the registry, linker, and compiler can all import. |
+| Set-dependent schema and grouping consumers | `loadBusParticipants` generates and parses a module for the participant targets in the current set. Preserve the registered targets and dynamic targets through compiled grafts, including those declared by external plugins. Preserve the reusable grouping data read by `loadLCPDefaults` and needed for the bus grafts. |
+| Current external plugin behavior | Preserve offline declare-mode in `publishDeclaredSchemas`, the startup join, and its existing refusals. Preserve YANG semantics the loader and validator already implement, including tested deviations and identityrefs. A deviation can remove a built-in leafref target even when the module holding the reference is outside the deviation module's import closure. The join must check affected references against the linked set. Resolve identityref derivations across that set as well. |
+| Definition order and node kinds | Carry the owning module, source module or submodule, and full statement position used by `augmentKeyOf`. Include the node kinds handled by current readers, including action, anydata, and anyxml. |
+| Invalid YANG build refusal | Apply the source hash decision recorded in `docs/architecture/config/yang-config-design.md`, "Design decisions". The build check must work with stale generated Go present, and the generator must diagnose invalid source without updating those files or their hashes. |
+
+The revised design received an independent approval on 2026-12-01. Thomas
+approved it for implementation with digest `fcb8a36a7b26`. The prerequisite
+was separately approved with digest `ef40c5326206`. The single-owner refusal
+landed in `1f6e5b3ca0`, after the five shared-root conversions.
+
+### C1 verification
+
+The fixture generator emits stable Go and a SHA-256 inventory from one
+source snapshot. The full set, default feature set, core set, BGP with
+graceful restart, an owner without augments, and an external leafref graft
+matched the whole-set resolver in `TestLinkedEqualsWholeSetResolve`.
+All 13 malformed schema cases and the shared lowering refusal passed.
+Definition-order, deviation, identity, and source-inventory fixtures passed.
+The standalone generator dependency test found no generated YANG package.
+The independent implementation review found that implicit RPC input and
+output were following graft arrival and that simultaneous generators could
+interleave their output. The implicit-section test now runs with the opposite
+arrival order, and one checkout lock covers the generator's snapshot and
+publication.
+
+### Measurement pending implementation
+
+Take the comparison baseline after the one-definer conversion and before C2
+changes the readers. Use the same full daemon feature tags, toolchain,
+configuration, and host for both binaries. Report the staged schema load,
+resolve, link, and lowering results as applicable, startup wall time through
+`writeReadyFile`, and binary bytes. AC-6, AC-18, and AC-19 use the owner's Mac.
+The owner reported that YANG loading and resolving accounted for 44% of sampled
+Ze2 startup CPU on the cut-down browser lab image. Use that profile as a second
+check, separate from full-daemon readiness time.
+
+Provisional Mac run on Apple M4 Max, native Darwin/arm64, with all distro
+features at `0c3a3bc6e1`. `BenchmarkSchemaBuildStages` passed with 231
+resolved modules from 228 registered texts. Three repetitions used
+`-benchmem -benchtime=250ms -count=3`.
+
+| Stage | Median and range (ms) | Approximate bytes and allocations per operation |
+|-------|-----------------------|------------------------------------------------|
+| Source load | 43.54 (43.35–43.66) | 22.20 MB and 277,697 |
+| Full resolve | 23.10 (23.08–23.35) | 15.43 MB and 236,276 |
+| Lower | 3.94 (3.93–4.38) | 4.01 MB and 41,872 |
+
+The pre-run load was 87 over 16 cores after a cold `le` build. No profile
+identified the limiter, so these times are indicative. AC-26 still owes the
+paired run on revisions that isolate the change.
+
+The baseline after the single-owner conversion used `1f6e5b3ca0` on the
+same Apple M4 Max with Go 1.27.4, `ze_core,ze_distro` and every manifest
+feature, and `CGO_ENABLED=0`. The executable used `-trimpath -buildvcs=false`.
+The daemon started from the same explicit BGP and environment config that
+the after-run will use. Twenty readiness runs followed three warm-ups.
+
+| Metric | Median | Range |
+|--------|--------|-------|
+| Load 229 texts | 42.55 ms | 42.55–43.06 ms |
+| Resolve 232 modules | 22.46 ms | 22.23–22.67 ms |
+| Lower the config schema | 3.87 ms | 3.84–4.42 ms |
+| Process start to the ready file | 170.29 ms | 166.37–176.23 ms |
+| Executable size | 135,040,306 bytes | |
+
+The load average was 38.04 before the schema benchmark and 51.93 before
+the daemon build over 16 cores. Repeat the same comparison with the C3
+executable, interleaving the readiness runs.
 
 ## Task
 
@@ -27,6 +118,7 @@ Owner decisions and statements, in his words:
 | 2026-11-18 | OD-5: may the generator refuse a leafref whose target lies outside its module's import closure | "No leaf ref must work cross module." |
 | 2026-11-18 | OD-4: child order, after a before and after example | "Yes, I keep the order of the definition." (his decision D-1 of 2026-10-28 stands) |
 | 2026-11-18 | OD-2: may the `--plugin` text hand-over and the test of its case be deleted | "Okay, do what you need." |
+| 2026-12-01 | Freshness of compiled YANG | "we should use/store the hash of the yang we pre-compiled and check against it to prevent to use changed yang cache" (recorded in `docs/architecture/config/yang-config-design.md`, "Design decisions") |
 
 OD-3 is not a new owner answer. The main session told him on 2026-11-18 that
 it would treat both release fixes as landing first unless he objected, and he
@@ -170,7 +262,7 @@ own checks under 4%. The lowering adds about 7% more.
 | The join judges the joined set with refusals no single module answers | `declaredModules`, `refuseIdleModules`, `refuseRedefinedRoots`, `refuseUnheldRegistrations`, `refuseFirstPassAddition`, `refuseCommandConflicts`; the table "The join refuses each case below" of the design page |
 | The set is published once per process, before any keeper reads it, and never changes while the daemon runs (owner ruling 2026-11-15, "the plugin can only be changed on restarting ze") | `swapModuleSet`, `ModuleSetFixed`, `KeepsModuleSet`; `RefuseChangedDeclarations`; `refuseChangedSchema` |
 | The schema caches follow the publish | `resolvedCache` keys on the `*yang.Resolved`; `rebuildCommandArgDefs` |
-| With no daemon, no external plugin starts and its section is "not available" (owner ruling 2026-11-16) | `config.SchemaWithDeclaredPlugins`, `DeclaredSchemas.ParseRefusal` |
+| Current offline config commands query external plugin declarations in `declare` mode and publish the joined schema. This supersedes the November 16 rule recorded in the old design. | `config.publishDeclaredSchemas`, `queryExternalDeclarations`, `docs/architecture/plugin/plugin-system.md`, "Design decisions" |
 | A compiled-in module naming an unheld `ze:validate` or `ze:reference` name refuses `ze start`; an external one refuses the join; one judge | `refuseWronglyBuilt`, `RefuseUnheldCompiledRegistrations`, `unheldName` |
 | An external and a compiled-in plugin differ only in transport (owner ruling 2026-11-17) | `docs/architecture/plugin/plugin-system.md`, "One plugin, two ways to reach the bus" |
 
@@ -211,24 +303,101 @@ own checks under 4%. The lowering adds about 7% more.
 | The checked set type | `loader.go` `Resolved` | The only type a reader of a checked module set takes | Extends: it becomes the linked compiled schema, same guarantee and accessors |
 | The generated YANG glue | `internal/le/yang/glue`, `./le yang glue update` and `check` | Generates `embed.go` and `register.go` of every `yang/` package, committed, with a freshness check | Extends: it also emits `compiled.go`; `embed.go` goes |
 | Freshness of generated Go inputs | `TestYANGGlueCurrent`, `TestGeneratedPluginImportsCurrent`, `generationActions` and `generationChecks` (`internal/le/repo/generate.go`) | Every generated Go build input is committed and checked | Extends: the compiled output joins the same lists |
+| Daemon build runners | `internal/le/build/compile/daemon.go` `BuildDaemon`, `internal/le/build/compile/build.go` `execute`, `ze` build branch | `BuildDaemon` selects the daemon plan and hands it to `execute`, which invokes the runner. The `ze` launcher builds on first use. `DaemonInputs` in `inputs.go` inventories build inputs. | Check the generated schema's source hashes on the daemon build paths before they invoke the compiler. Keep host-driver and installer-only plans out of the daemon check. |
 | Module registration from `init()` | `config/yang/register.go` `RegisterModule`; each `yang/` package's `register.go` | Registers module text; blank imports order a module after its imports | Extends: registers the compiled module and links its grafts |
 | The schema caches | `config/yang_schema.go` `resolvedCache`, `yangSchemaCache`, `yangValidatorCache` | Build the schema and validator once per module set, keyed on the `Resolved`, so they follow the publish | Extends (OD-8): kept, keyed on the linked value. The lowering is not compiled |
+| Checked schema lowering | `config/yang_schema.go` `schemaFromResolved`, `recordSchemaBuildError` and `flushSchemaBuildErrors`; `yang_schema_order.go` `definitionOrder` | Builds `config.Schema`, collecting build errors as it lowers nodes and orders their children. | Keep one checked lowering function over a supplied linked value for generation and external joins. Keep the checks and keep their per-build state local. |
 | `DefaultLoader`'s one-entry cache and the registry generation | `loader.go` `DefaultLoader`, `moduleSetLocked`, `resolveDefault`; `register.go` `modulesGeneration`, `RegisterModuleForTest` | Resolves the registered set once per generation; after a publish holds the joined set | Replaces its producer (C3): the linked value init builds. The generation key goes with `RegisterModuleForTest` (AC-14); the swap of the publish stays |
+| Participant schema synthesis | `config/yang/bus_participants.go` `loadBusParticipants`, `BusParticipantTargets`; `config/register_bus.go` `collectBusParticipantTargets`; `config/yang/loader.go` `moduleSetLocked` | Collects registered and declared participant paths, emits the synthetic module for matching paths, and resolves it. The schema cache tracks the target set. | Preserve target collection and snapshot semantics. Apply the compiled participant template to the same targets without parsing synthetic text. |
 | The join of an external module | `config/yang/join.go` `Join`, `declaredModules`, `resolveJoined`, `reloaded`, `failingModule`, the set refusals; `join_command.go` | Parses every compiled-in text again, resolves the whole set with the external modules, then judges it | Extends: the seam the external-plugin spec built for this spec. The compile of the external modules against their import closure moves before it (`compiler.CompileExternal`); `Join` links compiled modules and keeps every set refusal and its text. Its input type changes from texts to compiled modules; its callers stay |
 | The `--plugin` text hand-over | `config/yang_schema.go` `loadYANGModules`, `YANGSchemaWithPlugins`, `YANGValidatorWithPlugins`; `Resolved.HoldsModuleText`; `plugin/inprocess.go` `CollectPluginYANG`; `config/loader.go` `loadConfig`; `bgp/config/loader.go` `loadReactorFile` | Joins the `Registration.YANG` text of a compiled-in plugin named with `--plugin` when no `init()` registered it | Replaced by nothing in C3 (owner go-ahead 2026-11-18): under per-module compilation a registration's module is always registered by its own package |
 | The published external layer | `config/yang/publish.go` | Publishes the joined set once per process, before any keeper, and fixes it | Extends: it publishes what `Join` answers, now a linked value |
-| The offline schema step and the first-pass schema | `config/declared_schemas.go`; `config/yang_schema.go` `PluginOnlySchema`, `yang.FirstPassRoots` | With no daemon, fixes the set to the compiled-in one; cuts `plugin` and `environment` from `YANGSchema` | Does not apply a change: both read the compiled-in linked value |
+| The offline schema step and the first-pass schema | `config/declared_schemas.go` `publishDeclaredSchemas`; `config/yang_schema.go` `PluginOnlySchema`, `yang.FirstPassRoots` | Uses built-ins for discovery, queries declared external programs in `declare` mode, records participant targets, and publishes the joined set for the full parse. | Keep first pass and publication order while replacing the schema producer. |
 | Held-registration judge | `config/yang/registration_held.go`; `cmd/ze/hub/build_registrations.go` | Refuses a module naming an unheld `ze:validate` or `ze:reference` name | Extends: stays a start-time check over the linked value, ported to the compiled node in C2 |
-| The leafref checks | `config/yang/loader_reference.go` `checkReferences`; `reference_path.go` | Refuse a path naming no leaf, a prefix the module where the path is written does not declare, an unprefixed name outside the referring node's namespace, a config leaf requiring an instance of state, a loop | Extends: ported to the compiled form in C2 (reader code in `config/yang`), run by the compiler over each compile unit; closure-local (section "Cross-module leafrefs") |
+| The leafref checks | `config/yang/loader_reference.go` `checkReferences`; `reference_path.go` | Refuse a path naming no leaf, a prefix the module where the path is written does not declare, an unprefixed name outside the referring node's namespace, a config leaf requiring an instance of state, a loop | Qualify names in the compile unit and preserve the checks on compiled nodes. Recheck the linked set when a deviation can affect references outside the compile closure. |
+| Deviation application and identityref validation | goyang `Modules.Process`, `Entry.ApplyDeviate`; `config/yang/validator_reference.go` `validateIdentityref` | Applies deviations after augments and choice normalization. The validator checks identities derived from the resolved base. | Emit pre-deviation declarations and typed operations. Apply each operation to the linked candidate once. Resolve the identity graph over the linked set before value validation. |
 | The duplicate-augment refusal and the judged mark | `loader.go` `augmentErrors`, `markJudged`, `sourceModules`; `loader_stages.go` `ErrRecheckJoinedSet` | Refuse a node an augment adds twice; skip compiled-in modules in the statement checks of a join | Extends: both move to the compiler; `Link` carries the duplicate check for compiled grafts (table "Choices of the redesign") |
 | The rule every module obeys | `join.go` `moduleUseOf`, `IdleModuleNames`, `EmptyModuleNames`; `TestNoShippedModuleAddsNothing`; `TestCompiledModulesNameOnlyHeldRegistrations` | One judge for both sets | Extends: the generator runs the same judges over the whole tree |
 | The Stage 1 schema comparison | `plugin/server/stage1_schema.go` `refuseChangedSchema` | Compares a restarted plugin's declaration with the published set | Does not apply a change: it compares declarations |
 | Values kept for the process | `plugin/server/server.go` `NewServer`, `gnmi/server.go` `NewServer`, the backend gate schemas, `iface.ValidateIfaceName`, `cli/client` `loadYANGState`, `cli/testing/headless.go`, `Completer.valueSchema` | Built once from the module set; each keeper records itself or keys on the `Resolved` | Extends: each reads the linked value; C3 measures the other caches and deletes those with no measured need |
 | Resolve error census | `config/yang/schema_census_test.go` | Refuses a caller that drops the schema's error | Extends: narrows to the external compile in C3 |
-| The D-1 order function | `spec-config-yang-definition-order` (landed: `internal/component/config/yang_schema_order.go` `definitionOrder`, replaced `sortedKeys` and `yangChildOrder`) | Orders a block's children by D-1 over goyang entries | Extends: the emitter uses it for declared children, `Link` orders grafts by the same key, and it is the reference of the equivalence test |
+| The D-1 order function | `internal/component/config/yang_schema_order.go` `definitionOrder`, `augmentKeyOf` | Orders block children and augment contributions by defining module, actual source, and statement position vector. | Reuse its complete key in generation and check linked order against it. |
 | One definer per config node | `plan/release/fixes/spec-config-yang-one-definer-per-node.md` (`Schema.Define` refuses a second definition) | Converts the shared roots to `augment`, once that fix lands | Does not apply a change: the compiled form compiles the converted roots as grafts and carries no merge |
 | goyang with vendor patches | `vendor/github.com/openconfig/goyang`, `internal/le/vendorpatch/patches/goyang-*.patch` | Upstream goyang with Ze's fixes applied at build time | Does not apply at run time for compiled-in modules after C3; the compiler keeps it |
 | Design history entry | `plan/learned/DESIGN-HISTORY.md`, Configuration, Abandoned approaches, "Generating a Go schema from YANG at build time" (166) | Records the reversal of 2026-10-16 | Does not apply a further change |
+
+## Design documents
+
+| Document | Section | Derived from | Binding statement | Verdict | How this design stands against it |
+|----------|---------|--------------|-------------------|---------|-----------------------------------|
+| `docs/architecture/config/yang-config-design.md` | Design decisions | Module loader, compiler and registry | "we should use/store the hash of the yang we pre-compiled and check" | agrees | Record the input hashes and verify them before a daemon build uses the generated schema. |
+| `docs/architecture/api/commands.md` | Design decisions | Command tree and argument metadata readers | "The pipe wins: a command path names the subject and stops; scope," | agrees | Keep command paths and their declared pipe operations through the same command-tree reader. |
+| `docs/architecture/api/commands.md` | Design decisions | Command tree and argument metadata readers | "A pipe operation works on the answer of the command before it." | agrees | Preserve generic pipe behavior and command-specific operation data while changing their metadata representation. |
+| `docs/architecture/plugin/plugin-system.md` | Design decisions | External module join and configuration publication | "With no daemon running, a command that parses a config starts each" | agrees | Keep the offline declaration query, join, and publication sequence. |
+| `docs/architecture/api/process-protocol.md` | Design decisions | Stage 1 schema declaration and plugin registry | "Every engine operation names the message it carries or `none` with a" | agrees | Preserve the engine operation registrations and filter inputs used by authorization. |
+| `docs/architecture/api/process-protocol.md` | Design decisions | Stage 1 schema declaration and plugin registry | "Engine-to-plugin event delivery never drops events on queue overflow; endpoints expect every" | agrees | Keep the existing dispatch and queue behavior. |
+| `docs/architecture/api/process-protocol.md` | Design decisions | Stage 1 schema declaration and plugin registry | "At boot, a plugin that only an optional dependency edge loads (one" | agrees | Keep startup supervision and its dependency classification. Schema failure keeps its existing path. |
+| `docs/architecture/api/architecture.md` | Design decisions | Configuration schema, participant grafts and RPC publication | "modifies an existing config line (such as inserting automatic members" | agrees | Keep the same configuration nodes and implied-line formatter inputs. |
+| `docs/architecture/api/architecture.md` | Design decisions | Configuration schema, participant grafts and RPC publication | "Everything on the bus is a participant named by its configuration path." | agrees | Resolve registered participant paths against the selected schema and attach the compiled participant block. |
+| `docs/architecture/api/architecture.md` | Design decisions | Configuration schema, participant grafts and RPC publication | "A `send > to` list written on a participant replaces the destinations" | agrees | Preserve the participant's destination configuration and pass it to the existing delivery rules. |
+| `docs/architecture/api/architecture.md` | Design decisions | Configuration schema, participant grafts and RPC publication | "A `receive > from` list limits who may address a participant. Absent" | agrees | Preserve the `receive > from` schema and its absent and present-empty states. |
+| `docs/architecture/api/architecture.md` | Design decisions | Configuration schema, participant grafts and RPC publication | "A send and a receive allow-list of message names (`send > allow`," | agrees | Preserve the allow-list field and its absent and present-empty states. |
+| `docs/architecture/api/architecture.md` | Design decisions | Configuration schema, participant grafts and RPC publication | "What is written on the participant and what is written in the" | agrees | Pass the same participant and bus section configuration through the existing conflict checks. |
+| `docs/architecture/api/architecture.md` | Design decisions | Configuration schema, participant grafts and RPC publication | "The bus does not arbitrate between participants: no exclusive-role rule, no commit" | agrees | Read participant registrations and keep arbitration policy with the current callers. |
+| `docs/architecture/api/architecture.md` | Design decisions | Configuration schema, participant grafts and RPC publication | "One display shows every registered default beside what the operator wrote, the" | agrees | Preserve declaration and source provenance needed to show the effective configuration. |
+| `docs/architecture/api/architecture.md` | Design decisions | Configuration schema, participant grafts and RPC publication | "Keep allowing plaintext gNMI on loopback (127.0.0.1 / ::1) only, while continuing" | agrees | Preserve the gNMI listener schema and the existing transport checks. |
+| `docs/architecture/core-design.md` | Design decisions | Configuration schema and daemon readers | "A commit fails when it configures a feature that programs only the" | agrees | Carry the backend annotations and field values used by the existing commit checker. |
+| `docs/architecture/core-design.md` | Design decisions | Configuration schema and daemon readers | "A configuration that holds such a mismatch is refused at daemon start" | agrees | Keep the current set of validation callers and honor the later startup decision on backend mismatches. |
+| `docs/architecture/core-design.md` | Design decisions | Configuration schema and daemon readers | "The VPP firewall verifier, not a YANG annotation, decides whether `connection-state` and" | agrees | Carry the current firewall leaf metadata. The existing VPP verifier decides backend support. |
+| `docs/architecture/core-design.md` | Design decisions | Configuration schema and daemon readers | "Every data-plane selector names the plane it programs, `kernel` or `vpp`:" | agrees | Preserve the named dataplane choices, defaults and backend annotations. |
+| `docs/architecture/core-design.md` | Design decisions | Configuration schema and daemon readers | "BGP egress next-hop rewriting belongs exclusively in the export filter chain, not" | agrees | Preserve the export policy data sent to the engine. |
+| `docs/architecture/core-design.md` | Design decisions | Configuration schema and daemon readers | "Egress export chains configure next-hop rewriting through one underlying `policychain.Sets` next-hop intent" | agrees | Preserve the existing YANG paths, options and built-in chain reference names. |
+| `docs/architecture/core-design.md` | Design decisions | Configuration schema and daemon readers | "Built-in `next-hop:auto`, `next-hop:self`, and `next-hop:unchanged` are BGP engine steps compiled into `policychain.Chain`" | agrees | Keep the existing compiled policy steps and their validation consumers. |
+| `docs/architecture/core-design.md` | Design decisions | Configuration schema and daemon readers | "Within an export chain, explicit next-hop sets (`self`, `unchanged`, `auto`, or an" | agrees | Keep the same next-hop input values and existing policy evaluator. |
+| `docs/architecture/core-design.md` | Design decisions | Configuration schema and daemon readers | "Explicit next-hop addresses in" | agrees | Preserve the family, scope and import/export constraints of explicit addresses. |
+| `docs/architecture/core-design.md` | Design decisions | Configuration schema and daemon readers | "Auto-appended trailing `next-hop:auto` applies only to forwarded routes and preserves the originator-chosen" | agrees | Keep the existing fields used for automatic and explicit rewriting. |
+| `docs/architecture/core-design.md` | Design decisions | Configuration schema and daemon readers | "Every automatic filter-chain member Ze inserts — both built-in BGP engine steps" | agrees | Preserve the emitted policy fields and provenance used by the implied-filter display. |
+| `docs/architecture/core-design.md` | Design decisions | Configuration schema and daemon readers | "Ze always starts. The configuration of one service never makes `ze start`" | agrees | Keep current service supervision, with a validated built-in schema at startup. |
+| `docs/architecture/core-design.md` | Design decisions | Configuration schema and daemon readers | "The rule of 2026-11-23 above, that a configuration which holds a feature" | agrees | Carry the same backend information into start, reload, commit and validation. |
+| `docs/architecture/core-design.md` | Design decisions | Configuration schema and daemon readers | "The two rows of 2026-11-26 above hold for the additional services only." | agrees | Keep essential-service classification and startup policy with their current callers. |
+| `docs/architecture/core-design.md` | Design decisions | Configuration schema and daemon readers | "When a plugin whose `mandatory` value is `yes` fails at boot, ze" | agrees | Keep mandatory plugin boot handling and management-plane recovery in the current daemon paths. |
+| `docs/architecture/core-design.md` | Design decisions | Configuration schema and daemon readers | "The reactor's subscriber of `bgp:filter-definition-changed` (`Reactor.onFilterDefinitionChanged`) reaches the peers without the reactor" | agrees | Keep the reactor subscriber and its locking independent of schema compilation. |
+| `docs/architecture/web-interface.md` | Design decisions | Daemon web schema adapter | "No default: refuse to start Looking Glass unless auth-mode (open, token, or" | agrees | Retain the Looking Glass authentication mode schema and current validation. |
+| `docs/architecture/web-interface.md` | Design decisions | Daemon web schema adapter | "Login form + session cookie (matching the web UI), plus header auth" | agrees | Keep existing HTTP request and session handling. |
+| `docs/architecture/web-interface.md` | Design decisions | Daemon web schema adapter | "Gate the JSON API under the same per-user authentication as HTML pages." | agrees | Keep the Looking Glass JSON API authorization path. |
+| `docs/architecture/web-interface.md` | Design decisions | Daemon web schema adapter | "Enforce each authenticated user's RBAC profile against the underlying show commands Looking" | agrees | Retain command authorization metadata and the existing Looking Glass RBAC checks. |
+| `docs/architecture/web-interface.md` | Design decisions | Daemon web schema adapter | "A browser that presents no credential to the web UI, or to" | agrees | Keep the existing web authentication redirects. |
+| `docs/architecture/web-interface.md` | Design decisions | Daemon web schema adapter | "The shared-secret authentication mode, and the leaf that holds its value, are" | agrees | Keep the fields and accepted values declared for secret authentication. |
+| `docs/architecture/web-interface.md` | Design decisions | Daemon web schema adapter | "The looking glass is a public service that needs neither TLS nor" | agrees | Keep the Looking Glass listener and authentication options, and the current checks. |
+| `docs/architecture/web-interface.md` | Design decisions | Daemon web schema adapter | "The RFC 8522 API follows the same rule as the rest of" | agrees | Keep the configured listener selection and authentication policy of the RFC 8522 surface. |
+| `docs/architecture/pki/tls-listeners.md` | Design decisions | Daemon web schema adapter and config | "The looking glass may serve plain HTTP, because what it publishes is" | agrees | Keep listener flags and validation available to the existing server. |
+| `docs/architecture/pki/tls-listeners.md` | Design decisions | Daemon web schema adapter and config | "The web and looking glass use the shared `listenerTLSMaterial` precedence. The approved" | agrees | Keep certificate and listener names available to the existing precedence logic. |
+| `docs/architecture/pki/tls-listeners.md` | Design decisions | Daemon web schema adapter and config | "A certificate that cannot be presented never stops ze from starting. A" | agrees | Keep certificate errors and per-listener availability in the existing daemon code. |
+| `docs/architecture/pki/tls-listeners.md` | Design decisions | Daemon web schema adapter and config | "In `open` mode the RFC 8522 API under `/.well-known/looking-glass/` answers on every" | agrees | Keep the configured protocol and authentication mode available to the existing Looking Glass checks. |
+| `docs/architecture/route-selection.md` | Design decisions | Config loader and plugin registry | "The BGP RIB resolves next hops against directly connected networks without the" | agrees | Preserve the configuration roots and the registration used by next-hop dependency loading. |
+| `docs/features/interfaces.md` | Design decisions | Interface schema reader | "`ze init` claims every discovered device by default, including the ones another" | agrees | Preserve interface claims schema and its command reader. |
+| `docs/features/interfaces.md` | Design decisions | Interface schema reader | "`ze init --confirm` takes only an explicit answer: `yes`, `y`, `no` or" | agrees | Preserve the interface confirmation input accepted by the existing command. |
+| `docs/architecture/fleet-config.md` | Design decisions | Hub session factory schema reader | "A reload that changes the certificate a serving hub's managed listener presents" | agrees | Preserve the listener certificate schema accepted during reload. |
+| `docs/architecture/fleet-config.md` | Design decisions | Hub session factory schema reader | "Thomas chose “Allow first provisioning and later edits from the device’s web" | agrees | Keep the established provisioning gateway and config validation path. |
+| `docs/architecture/fleet-interface.md` | Design decisions | Daemon web schema adapter | "The proposed alarm defaults apply together. A missing relay grant stays visible" | agrees | Preserve the alarm defaults and configuration supplied to the existing implementation. |
+| `docs/architecture/fleet-interface.md` | Design decisions | Daemon web schema adapter | "Thomas chose the following rule for Resource high at reconnect. “End the" | agrees | Keep the schema data consumed by the existing alarm lifecycle. |
+| `docs/architecture/fleet-interface.md` | Design decisions | Daemon web schema adapter | "When a critical alarm becomes visible again after its cause clears, show" | agrees | Keep the alarm evidence and the existing fleet display contract. |
+| `docs/architecture/fleet-interface.md` | Design decisions | Daemon web schema adapter | "For Force complete on a staged rollout, Thomas chose “Leave unstarted devices" | agrees | Keep the force-complete behavior and its existing entry point. |
+| `docs/architecture/fleet-interface.md` | Design decisions | Daemon web schema adapter | "Thomas chose “Add the device Alarms tab”. The post-release device page offers" | agrees | Keep the fleet assignment paths and current toolbar behavior. |
+| `ai/doors/system.md` | The core knows nothing, and everything registers | Component composition | "Always-on code MUST NOT import a gated package." | agrees | Keep per-package registration and use generated imports only for the module dependencies of the package that needs them. |
+| `ai/doors/config-yang.md` | Boundaries | Config generator contract | "regenerates each `yang/` package's `embed.go` and `register.go`." | departs | Replace embedded built-in source registration with compiled output and check source hashes before use. |
+| `docs/architecture/config/yang-config-design.md` | Phase 2: Registered (plugin-contributed) | Built-in schema producer | "Each component embeds its own `.yang` files and registers them at import time." | departs | Register each compiled module from generated Go and link the registered set. |
+| `docs/architecture/config/yang-config-design.md` | Joining a module that no `init()` registered | Command-line plugin schema and external join | "a compiled-in plugin that is selected on the command line" | departs | The built-in plugin uses its generated registration, so C3 retires the command-line text hand-over. External joins continue from declarations. |
+| `docs/architecture/config/yang-config-design.md` | Who publishes: boot, and a command with no daemon | Offline publication contract | "Only the daemon publishes the module of an external plugin." | departs | Correct the stale section to the existing offline declaration and publication contract. Compiler selection follows whether the module is built-in or external. |
+| `docs/architecture/config/yang-config-design.md` | Publishing the joined set to the whole process | External publication | "swaps the joined `Resolved` into" | agrees | Publish the validated candidate as a single immutable linked value, preserving fixed-set boundaries. |
+| `docs/architecture/config/syntax.md` | Child order | Schema ordering | "The children of a block print in YANG definition order, never in name order" | agrees | Save the established definition positions during emission and use them to attach grafts. |
+| `docs/architecture/command-ownership.md` | YANG as Data, Not Code | Generated imports | "(`embed.go`, `register.go`) are generated by codegen from the `.yang` files" | departs | Generate compiled data and registration from discoverable source. Check their input hashes before build. |
+| `docs/plugin-development/schema.md` | What works today | External plugin guide | "with no daemon running, offline config commands start each declared external program in query mode" | agrees | Preserve offline and live declaration paths and the original schema query contract. |
+| `ai/doors/le-tooling.md` | Boundaries | Generator bootstrap | "Never import `internal/le` from product code" | agrees | The standalone generator depends on compiler and model, and the daemon has no development tool import. |
+| `rfc/short/rfc7950.md` | Compliance Checklist | Compile and link constraints | "[RFC7950-6.4-2] [MUST] The XPath expressions MUST be syntactically correct, and all prefixes used MUST be present in the XPath context (see Section 6.4.1). (§6.4) {gap: walkTree evaluates no when, unique or choice; plan/release/fixes/spec-config-yang-when-unique-choice.md}" | agrees | External name resolution retains the written module and its imports, and the compiled path checker keeps the same namespace verdict. |
+| `rfc/short/rfc7950.md` | Compliance Checklist | Compile and link constraints | "[RFC7950-7.17-1] [MUST] The target node MUST be either a container, list, choice, case, input, output, or notification node. It is augmented with the nodes defined in the substatements that follow the "augment" statement. The argument string is a schema node identifier (see Section 6.5). If the "augment" statement is on the top level in a module or submodule, the absolute form (defined by the rule "absolute-schema-nodeid" in Section 14) of a schema node identifier MUST be used. If the "augment" statement is a substatement to the "uses" statement, the descendant form (defined by the rule "descendant-schema-nodeid" in Section 14) MUST be used. If the target node is a container, list, case, input, output, or notification node, the "container", "leaf", "list", "leaf-list", "uses", and "choice" statements can be used within the "augment" statement. If the target node is a container or list node, the "action" and "notification" statements can be used within the "augment" statement. If the target node is a choice node, the "case" statement or a shorthand "case" statement (see Section 7.9.2) can be used within the "augment" statement. The "augment" statement MUST NOT add multiple nodes with the same name from the same module to the target node. If the augmentation adds mandatory nodes (see Section 3) that represent configuration to a target node in another module, the augmentation MUST be made conditional with a "when" statement. (§7.17) {gap: goyang accepts the violating module and Ze adds no check of its own; plan/post-release/features/spec-config-yang-rfc7950-structural-conformance.md}" | agrees | The shared linker applies the module-qualified augment target, validates the target kind, and refuses duplicate additions. |
+| `rfc/short/rfc7950.md` | Compliance Checklist | Compile and link constraints | "[RFC7950-9.9-1] [MUST] If the "require-instance" property (Section 9.9.3) is "true", there MUST exist a node in the data tree, or a node with a default value in use (see Sections 7.6.1 and 7.7.2), of the referred schema tree leaf or leaf-list node with the same value as the leafref value in a valid data tree. If the referring node represents configuration data and the "require-instance" property (Section 9.9.3) is "true", the referred node MUST also represent configuration. There MUST NOT be any circular chains of leafrefs. If the leaf that the leafref refers to is conditional based on one or more features (see Section 7.20.2), then the leaf with the leafref type MUST also be conditional based on at least the same set of features. (§9.9)" | agrees | The linked schema preserves target and cycle checks, and the value validator preserves its data-instance check. |
+| `rfc/short/rfc7950.md` | Compliance Checklist | Compile and link constraints | "[RFC7950-9.9.2-1] [MUST] The "path" statement, which is a substatement to the "type" statement, MUST be present if the type is "leafref". It takes as an argument a string that MUST refer to a leaf or leaf-list node. The syntax for a path argument is a subset of the XPath abbreviated syntax. Predicates are used only for constraining the values for the key nodes for list entries. Each predicate consists of exactly one equality test per key, and multiple adjacent predicates MAY be present if a list has multiple keys. The syntax is formally defined by the rule "path-arg" in Section 14. The predicates are only used when more than one key reference is needed to uniquely identify a leaf instance. This occurs if a list has multiple keys or a reference to a leaf other than the key in a list is needed. In these cases, multiple leafrefs are typically specified, and predicates are used to tie them together. The "path" expression evaluates to a node set consisting of zero, one, or more nodes. If the "require-instance" property is "true", this node set MUST be non-empty. (§9.9.2)" | agrees | Compile simple and predicated leafref paths with their qualifier and context. Use the final linked tree to recheck any affected targets. |
 
 ## Data Flow (MANDATORY - see `ai/rules/architecture.md`)
 
@@ -237,11 +406,11 @@ own checks under 4%. The lowering adds about 7% more.
 - Run time: Go package init of each linked `yang/` package; at `ze start`, the Stage 1 module list of each declared external plugin.
 
 ### Transformation Path
-1. Generation (`go:generate` directive, or `./le yang glue update`): discover every module; for each module M, compile its unit (M plus its transitive import closure, every graft of the unit applied) with goyang through the compiler; run every Ze check over the unit, the leafref check over the leaves M instantiates; emit M's own resolved tree (uses, groupings and typedefs expanded against the closure, declared children in D-1 source order), its RPCs and notifications, and each `augment` as a graft record (target path with module-qualified segments, its D-1 key, the nodes to attach). Write `compiled.go` and `register.go` beside the `.yang`.
-2. Whole-tree check at generation: link every module in the tree at once. A conflict two modules raise against each other (a node added twice, a command path held twice) needs both modules linked, so any tag set that could meet it is met here; per-module output does not depend on the set (leafrefs included: section "Cross-module leafrefs").
-3. Init: each generated `register.go` registers its compiled module, which sets the current linked value to `Link(current, module)`. `Link` never writes its input: it copies the path from the root to each graft target and attaches the grafts there, in D-1 position. It answers an error value for a conflict; registration turns that into a `BUG` panic naming the module, because generation proved no conflict exists.
-4. Start, with external plugins: `runYANGConfig` runs the first pass over the compiled-in value, starts each declared external plugin and reads its Stage 1 module list. `config.PublishExternalModules` calls `compiler.CompileExternal`, which compiles the declared modules against their import closure, rebuilt from the closure modules' `Source` text (never the whole set), and refuses an invalid module naming the plugin and the module. `yang.PublishExternalModules` then calls `yang.Join`, which links the compiled modules into the compiled-in value, turns a `Link` conflict into the operator refusal of today, runs every set refusal on the linked value, and the publish swaps it in. The set is fixed until `ze` restarts.
-5. Read: every reader takes the one linked value (the successor of `Resolved`): `config.Schema` build, `BuildCommandTree`, validator, completer, metadata, RPC extraction, aihelp, authz, iface, MCP and web metadata, the join's set refusals, the held-registration judge.
+1. Discover the built-in YANG inputs and take one byte snapshot. Compile each module with its imports and includes. Emit its data and contributions with source locations, declaration order, reference context, reusable groupings, identity declarations, and deviations. Validate the complete linked tree and the schema-build constraints before writing generated files or hashes.
+2. The daemon build tooling checks the input inventory and SHA-256 hashes before using generated files. CI also compares regenerated bytes. A standalone generator and checker can run without linking generated YANG packages.
+3. Generated package init registers modules for the selected feature tags. The registry batches the link on first schema use. Link applies augmentations in D-1 order, attaches registered participant contributions from the compiled template, applies deviations, and builds the identity graph. A built-in link error is a build defect, reported as a `BUG` naming the module.
+4. At start, `runYANGConfig` reads the first-pass roots and receives external declarations from Stage 1. Offline commands also collect declarations, in query mode. Both compile the declared modules and their import and include closure, link their contributions with the built-in set, and publish the validated candidate before the full parse. A refusal preserves the prior set. Publication fixes the set until restart.
+5. Config, command metadata, completion, validators, RPC extraction, and tools read the linked schema. Reader changes stop at their schema adapters. The homepage, VM image, and terminal UI are outside scope.
 
 ### Boundaries Crossed
 | Boundary | How | Verified |
@@ -264,7 +433,7 @@ own checks under 4%. The lowering adds about 7% more.
 | No duplicated functionality | Yes (design) | The compiler is today's loader and checks, moved; the generator is `./le yang glue`, extended; the order is the D-1 function of the release fix |
 | Zero-copy where applicable | Yes (design) | Compiled nodes are static data referenced by pointer; a link copies only the paths to graft targets |
 | Registration over hardcoding, outbound | Yes (design) | Each module's package registers its compiled module |
-| Registration over hardcoding, inbound | Yes (design) | No list of module names: the generator discovers `.yang` files, the registry holds what init registered; `PluginOnlySchema` looks `ze-plugin-conf` up and errors when absent |
+| Registration over hardcoding, inbound | Yes (design) | The generator discovers `.yang` files and the registry holds what init registered. `PluginOnlySchema` uses `FirstPassRoots` to select roots from the linked schema. |
 
 ## Design: the compiled form
 
@@ -278,20 +447,23 @@ own checks under 4%. The lowering adds about 7% more.
 | A4 | Gob or JSON blob per module, decoded at init | Rejected: a run-time decode where a Go literal costs nothing |
 | A5 | **Chosen (owner, 2026-11-18, "Per module.").** Per-module compiled Ze-owned tree as a static Go literal, augments as graft records linked at registration | Chosen |
 
-### Compiled module type (Ze-owned, in `config/yang`)
+### Compiled module type (Ze-owned, in `config/yang/model`)
 
 | Field | Type | Description |
 |-------|------|-------------|
 | Name, Namespace, Prefix | text | from the module header (replaces `ParseYANGMetadata`) |
 | Imports | module names | direct imports, for `ze schema` display and the idle-module judge |
-| Source | text | the module text: display (`ze schema show`), and the input of an external module's compile unit when this module is in its closure; never parsed at run time otherwise |
+| Sources | named source texts | exact bytes of the module and each included submodule, for `ze schema show` and external compilation when the module is in the declared plugin's import closure |
 | Nodes | ordered node list | the module's own top-level data nodes, D-1 source order |
 | RPCs, Notifications | ordered node lists | input and output as child nodes |
-| Grafts | list of graft records | target path (module-qualified segments), D-1 key (augmenting module, augment ordinal in its module), the nodes to attach in statement order |
+| Groupings | named reusable schema templates | preserve groupings used directly by readers and by synthesized participants, including `lcp` and `participant-bus`. Store declaration and instantiation provenance so paths and node namespaces can be qualified at each use |
+| Identities | list of qualified names and base edges | identityref validation builds the derived set from every linked identity, including identities declared by external plugins |
+| Grafts | list of graft records | target path (module-qualified segments), D-1 key (augmenting module, source module or submodule, statement-position vector), and nodes in statement order |
+| Deviations | ordered operations | target path, module and source location, `add`, `replace`, `delete`, or `not-supported`, with the typed operands and statement presence required for the current validation rules |
 
 | Node field | Type | Description |
 |------------|------|-------------|
-| Name, Kind | text, typed enum (container, list, leaf, leaf-list, choice, case, rpc, input, output, notification) | zero kind is `Unspecified` |
+| Name, Kind | text, typed enum (container, list, leaf, leaf-list, choice, case, rpc, action, input, output, notification, anydata, anyxml) | zero kind is `Unspecified` |
 | Module | module name | the instantiating module; an augmented node keeps its augmenter's (RFC 7950 Section 4.2.8: "If a module augments another module, the XML elements that are added to the encoding are in the namespace of the augmenting module.") |
 | Location | file, line, column | where the statement is written, for every refusal text |
 | Order | D-1 key | declared: the statement's source position (a `uses` at its position, a choice's cases in source order); grafted: the graft record's key, then statement order |
@@ -314,6 +486,7 @@ own checks under 4%. The lowering adds about 7% more.
 | Patterns | indexes into the module's pattern table, compiled once at registration |
 | FractionDigits, Enums (name, value, description, value order, Ze's assignment), Bits, Union members, Default | as today |
 | Leafref | the path as steps, each step's name qualified with the module its prefix (or its absence) names, resolved at generation in the module where the path is written; the `../` count; the key predicates, qualified the same way; require-instance |
+| Identityref | qualified base identity and source provenance. Its admissible values come from the identity graph of the linked set. |
 
 ### Cross-module leafrefs (OD-5, under "No leaf ref must work cross module.")
 
@@ -346,59 +519,81 @@ source registered from `init()`, judged at start by `unheldName`.
 | A leaf a module M augments into T, relative path | `../` climbs into T, which M imports to name the target; unprefixed names are M's; T's nodes need T's prefix | Yes |
 | A leafref in a grouping of module G used by module U | unprefixed names are U's; prefixes are G's imports, and U imports G | Yes, transitively |
 | A leafref in a typedef of module D referenced by a leaf of L | unprefixed names are L's; prefixes are D's imports, and L imports D | Yes, transitively |
-| `require-instance` (default true) on a config leaf | the target's config property, set by its own statements and its ancestors, all in the closure; only a `deviation` from outside could change it, and the generator refuses `deviation` | Yes |
+| `require-instance` (default true) on a config leaf | the target's effective config property, which a linked deviation can change | Names are in the closure. The verdict uses the linked target. |
 | The loop check (`checkLeafrefLoop`) | each target's own leafrefs resolve in the target's closure, a subset of the leaf's | Yes |
 | A path naming a module the written module does not import | invalid YANG (Section 6.4); refused today with the import to add | Not valid, refused |
 
-The reading holds for every case. The design that follows from it:
+Names are closure-bound. Membership and effective properties can change when
+another linked module applies a deviation. The design distinguishes the two
+checks:
 
 | Where | What is checked |
 |-------|-----------------|
 | Generation, per compile unit | Every leafref of the leaves module M instantiates, with every check of today, once. A cross-module leafref works because M's unit holds the modules its path names |
-| Init link | Nothing: the verdict cannot change with the set |
-| The join, for external modules | Every leafref of the leaves the external modules instantiate, inside `compiler.CompileExternal`'s unit (the external modules plus their closure). An external leafref into a compiled-in module, or into a node another compiled-in module augments in, works when the external module imports the modules its path names, as the RFC requires |
-| Still set-dependent | Only the fix text of a refused path: `rootPathFix` and `writtenPrefix` search the loaded modules for one that holds the path, to name the import to add. The generator computes it over the whole tree; the join over the linked compiled-in value. The verdict never depends on it |
+| Complete link with deviations | Recheck references and effective schema constraints on the linked compiled tree, including reference sources outside the deviating module's closure and cycles through affected targets. This runs without source parsing. Ordinary built-in links use the checked references from generation. |
+| External join | The compiler checks declarations and resolves names in their closure. After applying all contributions, `Join` checks new leafrefs and, when deviations are present, rechecks the linked tree. Keep the existing validator for checking actual configured values and `require-instance`. |
+| Diagnostics | `rootPathFix` and `writtenPrefix` can search the linked set to name the import a plugin must add. Keep import scope and instantiation scope distinct in the saved path. |
 
-`A-1` of 2026-10-16 is therefore true for leafrefs, and the row that would have
-refused a leafref leaving its closure is deleted: nothing valid is refused.
+### Set-dependent contributions
+
+| Contribution | Compile | Link and check |
+|--------------|---------|----------------|
+| Deviations | Keep the full checked resolve as the oracle and source of typed operations. For a unit with deviations, emit owner declarations and graft bodies from the pre-deviation resolved view described below. | Apply each operation once, after augments and choice normalization. Preserve the existing ordering, multiplicity, and refusals. Recompute effective inherited config over the affected subtree. Check the resulting tree before publication. |
+| Identityrefs | Emit identity declarations and qualified bases for each module. | Derive the allowed identities from the complete candidate set. An external identity can extend an existing base used by a built-in identityref even if the referencing module is outside that external module's closure. |
+| Participant augmentations | Compile the `participant-bus` grouping and the synthetic `bus` container definition once. Preserve its presence, description, help, and synthetic module identity. | Derive graft targets from the current static and dynamic participant registrations, including offline declaration and live Stage 1. Use the selected configuration graph for target resolution. Match existing target normalization, deduplication, skips for missing and already-present `bus` nodes, order, and published metadata. Preserve the synthetic module's source display by rendering its YANG on demand. |
+| External declarations | Compile declared texts plus their transitive import and include closure. | Boot and offline query mode share the same compiler and validated publish boundary. After a publish the same fixed set serves each keeper until restart. |
+
+goyang `Modules.Process` applies deviations after augment processing and
+`FixChoice`. Its final entries can contain altered declarations or omit
+removed nodes. For a unit that contains deviations, compile a second private
+loader from the same source snapshot. Suppress only the parsed `Module.Deviation`
+lists on modules and submodules in that loader before processing. Emit the
+module's own declarations and graft bodies from this pre-deviation view.
+Emit typed operations, target paths, and source locations from the original
+checked resolve. Units without deviations use the original view. Retain each
+affected property's explicit declaration and presence separately from its
+effective value. A deviation of an ancestor's `config` can change the
+effective config of descendants that inherit it. Apply operations to the
+candidate set once and confirm the resulting nodes and checks against the
+full resolve oracle.
 
 ### Package layout (OD-9)
 
-Read with `go list` on 2026-11-18: `config/yang` imports goyang, `command` and
-core packages; `config` imports `config/yang`.
+| Package | Owns | Depends on |
+|---------|------|------------|
+| `internal/component/config/yang/model` | Compiled modules, nodes, types, groupings, identity declarations, deviations, provenance, order keys, and qualified paths. | Go primitives and the standard library. |
+| `internal/component/config/yang` | Link, registration, linked `Resolved`, reference and identity graph readers, publish, join, and candidate-set checks. | Model, command, and core packages. No goyang after C3. |
+| `internal/component/config` schema lowering | Shared checked lowering from explicit `Resolved` to `config.Schema`, including every existing `recordSchemaBuildError` constraint. | Compiled readers only. The standalone glue calls the pure lowering entry after compilation. The external compiler returns its data to `config` before the caller checks lowering and publishes the candidate. |
+| `internal/component/config/yang/compiler` | goyang parsing, compile units, statement checks, `Emit`, `Compile`, and `CompileExternal`. | The model, linker and goyang. Imports no generated module package. |
+| `internal/component/config/yang/coreyang` and generated module packages | One static compiled value per module and init registration. | The model, linker and the generated packages of declared imports. |
+| `internal/component/plugin/registry` | `Registration.YANG` holds a compiled module pointer. | The model directly. The schema registry reaches plugin registration through `command`. |
+| `internal/component/config` | `JoinExternalModules` and `PublishExternalModules` compile declarations and pass the resulting modules to the linker. | Compiler and compiled schema registry. |
+| `internal/le/yang/glue/gen` | Standalone launcher for generation and source-hash checking. | Glue and compiler. Links no generated YANG package. |
 
-| Package, after C3 | Holds | Imports |
-|-------------------|-------|---------|
-| `internal/component/config/yang` | the compiled module type, `Link`, the linked schema (`Resolved`), the registry of compiled modules and the current linked value, the publish, `Join` (link plus every set refusal), every reader (validator, command tree, RPCs, enums, metadata, leafref path resolution and the leafref check, the held judge) | core packages and `command`, as today; no goyang |
-| `internal/component/config/yang/compiler` | the loader, goyang's processing, the statement checks (extensions, patterns, structure, ABNF, grammar, enum assignment, include, `augmentErrors`, the typedef-default checks moved from `config`), `Emit`, `Compile`, `CompileExternal` (declared texts plus the closure's `Source` texts, answering compiled modules or the operator refusal naming the plugin and the module) | `config/yang`, goyang, core |
-| `internal/component/config/yang/coreyang` | `ze-extensions.yang`, `ze-types.yang`, generated files | `config/yang` |
-| each `yang/` package | the `.yang` and its generated `compiled.go`, `register.go` | `config/yang` and the `yang/` packages of its imports |
-| `internal/component/config` | `JoinExternalModules`, `PublishExternalModules`: `compiler.CompileExternal`, then `yang.Join` / `yang.PublishExternalModules` | `config/yang`, `compiler` |
-| `internal/le/yang/glue/gen` (generator `main`) | finds the root from `go.mod`, runs the glue | `internal/le/yang/glue`, `compiler` |
+C1 puts the model, linker and emitter beside the current loader as a testable
+build-tool path. C2 gives readers only compiled nodes while the source
+registry still provides compiler input. C3 moves the compiler and makes
+generated registration the built-in producer. Reuse the same validators on
+both sides. Move a check below both callers if it would otherwise introduce an
+import cycle.
 
-Each commit has no import cycle. C1 adds the compiled type, `Link` and `Emit`
-inside `config/yang`, where the loader still lives, and the glue emitter
-calls `Emit`. C2 ports the readers; the producer is `Emit` plus `Link` over the
-registered text, still inside `config/yang`. C3 switches the producer to the
-generated literals; from then no `config/yang` function calls the loader, and
-the loader, the checks and `Emit` move to `compiler`, called by the generator,
-`internal/le` tools, fixture tests and `config`. Bootstrap: the generator's
-dependencies hold no `yang/` package and no YANG-glue output once the core
-modules leave `config/yang` for `coreyang`.
-
-| Alternative set aside | Why |
-|-----------------------|-----|
-| The compiled type in a new leaf package, the loader staying in `config/yang` | Builds, but the readers' package keeps goyang, so "no reader reads goyang" cannot be proved by the import graph (AC-23), and every reader imports two schema packages |
-| The compiler as `config/yang`'s callee through a function variable a compiler `init()` fills | A seam that answers nothing when the compiler is not linked, the silent zero `ai/rules/principles.md` refuses |
-| Moving the loader to `compiler` in C1, as written on 2026-10-16 | Import cycle: `resolveDefault`, `Resolved.reloaded` and `PublishExternalModules` in `config/yang` call it until C3 |
+Use the same lowering entry for generation, built-in readers, and external
+candidates. It takes the supplied linked set and keeps build errors and other
+lowering state local to the call. Generation runs it before writing files,
+over the full linked set and supported tagged subsets where a check depends on
+which modules are present. Keep diagnostics for bad defaults, leaf-list
+bounds, `ze:related` and duplicate related IDs, `ze:required` misuse, extension
+lowering, and unplaced nodes. The external publish validates before swapping
+the candidate and retains its lowered schema for readers. Tests exercise the
+same refusal through schema construction and the generator before C3.
 
 ### Choices of the redesign (OD-6 to OD-8, and the checks built in P2)
 
 | Item | Choice | Alternative set aside | Reason |
 |------|--------|-----------------------|--------|
 | OD-6: a `Link` that fails | `Link` answers an error value for each conflict (a graft target absent, a name the target already holds, a pattern that does not compile) and never panics. The registration of a compiled-in module turns it into a `BUG` panic naming the module; `Join` turns it into today's operator refusal naming the plugin and the module (AC-20's text) | The join checks the external module before `Link`, so `Link` keeps a `BUG` | A node added twice is visible only against the whole linked set, so a pre-check would duplicate `Link`'s conflict detection: two judges of one fact |
-| OD-7: a non-mutating `Link` | Kept: `Link` copies the path to each graft target and never writes its input; one `Link` at init and at the join | Graft in place during init, a copying link for the join | Reload is not the reason (the set changes at most once, before any keeper). The reasons that hold: a refused join MUST leave the compiled-in value as it was; the equivalence test links one `Emit` output into several subsets; the generated literals are shared package data; two link functions would be two implementations of one rule. Cost bounded: 105 grafts, depth at most 8, measured by AC-6 |
-| D-1 order in `Link` | A grafted child is inserted among the target's grafted children by its key (augmenting module name, augment ordinal in that module, statement order), after every declared child. Declared children come in source order from generation. The result does not depend on which module registered first | Append in registration order and sort at the lowering | Go init order follows imports, not module names; a sort at the lowering would leave the YANG tree, the completer and the command tree in another order than the printers |
+| OD-7: a non-mutating `Link` | `Link` copies branches changed by contributions, batches the built-in link, and builds a separate candidate for external publication. | Mutate built-in data | A refusal preserves the built-in value and previously returned schemas. |
+| D-1 order in `Link` | Grafts follow declared children and sort by augmenting module, source module or submodule, full statement-position vector, then the child statement order. | Append in registration order and sort at lowering | Order belongs to the linked schema itself. |
 | OD-8: which caches survive | `resolvedCache` (`yangSchemaCache`, `yangValidatorCache`) stays, keyed on the linked value, because it carries the publish contract and the lowering to `config.Schema` stays a run-time build (35,206 allocations, 3.3 MB per build). `rebuildCommandArgDefs` and the keepers stay. `DefaultLoader`'s generation key and `RegisterModuleForTest` go | Compile `config.Schema`, the command tree and the validator too | Widens C1 to C3 beyond the agreed scope; the lowering is about 7% of a build's allocations today. AC-6 reports its time on the Mac |
 | Duplicate-augment refusal (`augmentErrors`, `91aa35862c`) | Moves to the compiler and runs on every compile unit and on the whole tree at generation; `Link` carries the same check for compiled grafts. A compiled-in conflict is impossible at init (both modules are in the whole tree, which generation linked); an external one is refused at the join with today's text | Rely on `Link` alone | A conflict inside one compile unit is found where goyang records it, with its location, before any emit |
 | The judged mark (`markJudged`, `sourceModules`, `ErrRecheckJoinedSet`) | Stays in the compiler: the closure modules of an external compile unit come from compiled-in `Source` text, are marked judged, and skip the extension, pattern and structure checks; goyang's processing and the leafref check see the unit. `BenchmarkSchemaBuildStages` measures the compiler over every module and adds a link stage | Re-check the closure modules | They passed at generation; the P2 argument (each check reads one module and the modules its names reach) still holds |
@@ -412,40 +607,34 @@ modules leave `config/yang` for `coreyang`.
 | Core modules | `ze-extensions.yang` and `ze-types.yang` leave the `go:embed modules` of `loader.go` for `config/yang/coreyang` in C3, with generated files; every generated `register.go` blank-imports `coreyang` through the normal import derivation |
 | `Registration.YANG` | Changes from text to a pointer to the compiled module in C3. Each `compiled.go` exports one variable per module named after it (`ZeDdosFlowspecConf` where the text variable was `ZeDdosFlowspecConfYANG`); the 73 sites name it. `YANGSchemas` and the schema CLI read name, namespace, imports and source from it; `ParseYANGMetadata` is deleted. `CollectPluginYANG` is deleted (OD-2); `GetInternalPluginYANG` and `GetAllInternalPluginYANG` stay as display lookups answering the compiled module |
 | Output per module package | `compiled.go` (header "Code generated by ./le yang glue update; DO NOT EDIT.") and `register.go`; `embed.go` deleted |
-| Freshness | `./le yang glue check` regenerates in memory and compares bytes; `TestYANGGlueCurrent` and the `./le repo update` check run it |
+| Freshness before use | Store SHA-256 digests of the exact source bytes used for each compiled module, including transitive imports and included submodules. Check the current file inventory and digests before Ze's daemon build tooling or CI accepts generated schema. Report the changed input and the regeneration command. An unchanged input set can reuse its compiled schema without parsing YANG to establish freshness. |
+| Generation and CI | Hash and compile the same snapshot. Write the generated code and its hashes only after the snapshot passes compilation and schema checks. `./le yang glue check` still compares generated bytes to catch changes to the generator or the output itself. Plain `go build` has no pre-build check hook, so Ze's build tooling must invoke the check explicitly. |
 | Compiler at run time | Linked into `ze`; after C3 only `compiler.CompileExternal` is called, from the join. A call counter on the compiler's entry proves zero calls without an external plugin (AC-7) |
 
 ## Order against the two release fixes (OD-3, OD-4)
 
-State on 2026-11-18: neither fix is built. `plan/release/fixes/spec-config-yang-one-definer-per-node.md`
-is at `design` (last commit `7504b8c5d2`); `Schema.Define` still merges
-(`config/schema.go` `mergeContainer`). `spec-config-yang-definition-order` (landed)
-is at `ready` (last commits `c340d79ea1`, `07be15f079`, the latter building the
-sibling list-entry order, not D-1); `sortedKeys` and `yangChildOrder` still
-order children. Neither is in progress or claimed (`./le spec wip`). Working
-order: both land on `main` before C1 lands; the owner then lands this branch
-with `git rebase`.
+| Prerequisite | Current state | Boundary |
+|--------------|---------------|----------|
+| Definition order | Landed in `047f10cdf9` and closed in `4520dc8b26`. `definitionOrder` and `augmentKeyOf` produce the current keys. | C1 uses those keys and checks complete child order against the existing producer. |
+| One definer per node | `plan/release/fixes/spec-config-yang-one-definer-per-node.md` still owns converting the five shared roots. Its owner choices are recorded. | Land the fix before C1 merges. Capture the paired baseline after the conversion and before C2. The compile model and linker fixtures can be developed before the converted tree is available. |
 
-| | One definer per node (OD-3) | Definition order D-1 (OD-4) |
-|---|------------------------------|------------------------------|
-| What an operator or a schema reader sees before | Seven top-level containers are defined by several modules, and Ze merges them by name: `environment` 13, `service` 6, `l2tp` 5, `system` 4 (`ze-authz-conf`, `ze-radius-conf`, `ze-system-conf`, `ze-tacacs-conf`), `interface` 2 (`ze-cos-conf`, `ze-iface-conf`), `observe` 2 and `detect` 2 (the `ddos` and `anomaly` plugins). The module that sorts first wins: with `ze_cos` built, `?` on `interface` reads "Interface-level class-of-service profile bindings." and `interface ethernet` loses the interface module's description, required, suggest and unique | The children of `system` print in name order: `archive`, `authentication`, `authorization`, `commit-revisions`, `conntrack`, `console`, `crash-dump`, `dns`, `dns-source`, `domain`, `host`, `irr`, `name-server`, `peeringdb`, `rir`, `tuning`, `update-check` (in a build with the `irr` plugin) |
-| After | Each root has one definer and the others augment it (`ze-authz-conf` writes `augment "/sys:system"`); `interface` reads "Network interface configuration." and keeps every list declaration, with the CoS leaves added under the lists. No config file changes | The order `ze-system-conf` wrote, then the augmenters by module name: `host`, `domain`, `name-server`, `dns-source` (its `uses` position), `dns`, `peeringdb`, `rir`, `tuning`, `crash-dump`, `console`, `conntrack`, `update-check`, `commit-revisions`, `archive`, then the augmenters by module name: `authentication` and `authorization` from `ze-authz-conf` (once the one-definer fix makes it augment `system`), then `irr` from `ze-irr-conf` |
-| What this spec would build twice if it went first | `Link` and the equivalence test would carry a merge of same-named roots from several namespaces into one node, and the redefinition refusal would judge merged roots; the fix would then delete that merge from the compiled form, and the converted modules' `compiled.go` and the tacacs leafref path would be regenerated | The emitter and `Link` would carry today's order (name order, `yangChildOrder`'s list remainder), and the fix would then write its D-1 function against the compiled type instead of goyang entries and change the equivalence test's expected order |
-| What the fix would redo if it went second | Its conversion and its `Define` refusal would land in the compiler and in `Link` rather than in `schema.go`, after C2 had ported every reader of the merged roots | Its order function would replace the emitter's and `Link`'s order rather than `sortedKeys` and `yangChildOrder`, and every expectation it refreshes would be refreshed again |
-| Found while checking | The fix's table names five shared roots; `observe` and `detect` are also defined twice (`ze-ddos-observe-conf`, `ze-anomaly-observe-conf`; `ze-ddos-detect-conf`, `ze-anomaly-detect-conf`). Reported to the main session for that spec | - |
+The compile model represents module-qualified names. It does not merge
+independent top-level configuration definitions with the same local name.
+After conversion, the owner of each shared root provides its definition and
+every other contributor uses `augment`.
 
 ## Risks & Assumptions
 
 ### Assumptions
 | ID | Assumption | Basis | If wrong | Validated by | Status |
 |----|-----------|-------|----------|--------------|--------|
-| A-1 | A module's compiled output depends on the linked set only through augments; a leafref is closure-local | RFC 7950 Sections 6.4, 6.4.1, 9.9.2, 5.1; `checkPathPrefix`, `checkStepNamespace`; census of 2026-11-18 (0 deviation, 0 if-feature, 0 identityref) | Some node differs by tag set; the graft model misses it | AC-5 over six subsets; AC-22 | unvalidated |
+| A-1 | Emit static declarations and their contributions against their import and include closure. The final meaning can depend on linked deviations, identities, and participant grafts. | `augmentKeyOf`, `validateIdentityref`, `checkLeafrefLoop`, `loadBusParticipants` | The schema differs across feature or external sets | AC-5, AC-22, AC-25 | unvalidated |
 | A-2 | An augmenter's `yang/` package always imports the target's package | `yang-config-design.md` section 3; glue `imports.go` | A graft finds no target at init | AC-5; `TestGraftMissingTargetIsBUG` | unvalidated |
-| A-3 | Readers need only the facts in the compiled type tables | Field census of 2026-10-16: `.Node` 40 reads, `.Exts` 50, `.Extra` 6, `.RPC` 8, `.ListAttr` 11; no reader of `Augmented`, `Uses`, `Deviations`, `Identities`, `Annotation` | A reader needs a statement-level fact not captured | C2 compiles; every existing test green | unvalidated |
+| A-3 | The compiled data captures all schema facts read by callers. | Validators, grouping readers, command tree, configuration lowering and external join | A reader needs a field or provenance not captured | Re-census C2 call sites, compile and run their existing tests | unvalidated |
 | A-4 | The D-1 order function of the definition-order fix can be applied at generation to one module's declared children, and its augment clause reduces to a key per graft | That spec's Task table: augmented children after the block's own, by module name, then augment order, then statement order | `Link` cannot reproduce D-1 for some child | `TestLinkOrderIsIndependentOfRegistrationOrder`; AC-5 compares child order with the D-1 function | unvalidated |
 | A-5 | A static Go literal of about 2,100 nodes and 2,500 extensions builds fast and stays small | Go compiles large static tables routinely | Build time or binary size regress | C1 measures `go build` time and binary size | unvalidated |
 | A-6 | Compiling at most 134 patterns at init costs a few milliseconds | Typical Go regexp compile is tens of microseconds | Every `ze` CLI start pays more | AC-6 | unvalidated |
-| A-7 | No run-time reader needs a compiled-in module's text except `ze schema show` and an external module's compile unit | grep of `.Content` and `Modules()` readers | Another surface loses its text | grep in C3; `Source` keeps the text | unvalidated |
+| A-7 | Exact source texts and metadata cover source display and later external compile units. | `ze schema show`, current source provenance and external join | A surface loses original source or include resolution | AC-8 and external fixtures with submodules | unvalidated |
 | A-8 | An external module's import closure is small next to the whole set | A `-conf` module imports a handful of modules | The join still costs most of a build | AC-18 profile | unvalidated |
 
 ### Risks
@@ -454,12 +643,12 @@ with `git rebase`.
 | R-1 | Bootstrap: a stale generated file breaks the build of the generator | `go generate` fails to compile its `main` | `TestGeneratorImportsNoGeneratedPackage` walks `go list -deps` of the generator `main` and fails on a `yang/` package, on `coreyang`, and on any file carrying the YANG-glue header. It does not refuse other generators' output, such as `plugin/registry/gated_plugins_gen.go`, which `config/yang` reaches through `command` today |
 | R-2 | The linked tree differs from goyang's whole-set resolve on a subtle field | AC-5 red | Fix the emission; never relax the comparison |
 | R-3 | Validator semantics drift when range, length and union checks move to Ze types | Validator and `rfc7950_validator_*_test.go` red | Port the tests first, unchanged |
-| R-4 | `spec-config-yang-loader-structural-checks` (closed in b7e3dc565b) (design) edits the same loader files | Conflict, or a check added after the move | Q6 |
-| R-5 | C2 and C3 each sit on the worktree branch about two weeks | `main` moves under the branch | Q7: the branch `worktree-yang-compiled`, landed by the owner with `git rebase`; each work package writes the per-spec state file |
+| R-4 | A check added to today's loader is missing from compilation | An invalid input reaches generated Go | Preserve the entire current check set and run the generator refusal fixtures. |
+| R-5 | Main changes under the C2 and C3 migration | A schema call site moves or accepts a new field | Compare call sites and tests against main at each work package boundary. |
 | R-6 | Test migration is larger than the reader migration: 200 test files | Test compile errors in C2 and C3 | C2 ports the 43 goyang test files; C3 moves the 200 to the linked value or to `compiler.Compile` |
 | R-7 | A reader holds a linked value while `Link` builds the next one (init, and the one publish) | `-race` reports a write to a literal | `Link` never writes its input: `TestLinkNeverWritesItsInput`, `TestLinkedSchemaConcurrentReaders` |
-| R-8 | The generated literals grow the binary | Size measured in C1 | Growth above 2 MB is reported before continuing |
-| R-9 | The release fixes land on `main` after C1's work packages started | C1's emitter written against today's order or merged roots | C1 lands only after both fixes are on the branch (Implementation Steps) |
+| R-8 | The generated literals grow the binary | Paired size measured with the same production flags | Report growth above 2 MB before continuing. |
+| R-9 | One-definer lands after C1's work packages start | The emitter or equivalence fixtures rely on duplicate roots | Land C1 after one-definer and compare against the converted source. |
 
 ## Blast Radius
 
@@ -474,6 +663,7 @@ with `git rebase`.
 | Entry Point | → | Feature Code | Test |
 |-------------|---|--------------|------|
 | `go generate ./internal/component/config/yang/` | → | glue generator writes `compiled.go` per module | `TestGenerateWritesCompiledModuleBesideEachYANG` (`internal/le/yang/glue/yangglue_test.go`) |
+| Supported Ze daemon build with stale compiled Go | → | source-hash guard before the build runner | `TestDaemonBuildRefusesStaleCompiledYANG` |
 | Package init of `plugin/all` | → | registration and link into the linked value | `TestLinkedSchemaHoldsEveryLinkedModule` (`internal/component/plugin/all/schema_test.go`) |
 | `ze config validate` on a config using an augmented leaf | → | `config.Schema` built from the linked value | `test/parse/yang-compiled-augmented-leaf.ci` |
 | Editor `set` of an out-of-range value | → | `YANGValidator()` over the linked value | `test/editor/commands/yang-compiled-range-refused.et` |
@@ -486,8 +676,8 @@ with `git rebase`.
 |-------|-------------------|-------------------|
 | AC-1 | `go generate ./internal/component/config/yang/` on a clean tree | Writes `compiled.go` and `register.go` beside every `yang/` module and in `internal/exabgp/migration/yang/`; a second run changes no byte; output equals `./le yang glue update` |
 | AC-2 | A fixture module with an undeclared `ze:comand` extension | Generation exits non-zero and prints the `ErrUndeclaredExtension` text naming module, file and line; writes no file |
-| AC-3 | Fixture modules each carrying one of: uncompilable pattern, descending `length`, duplicate enum value, restricted enum the base lacks, bad extension substatement, unresolved import, invalid typedef default, default naming an `if-feature` enum, absent augment target, a node two augments add, a leafref prefix the module does not import, `deviation` | Each refused at generation with today's sentinel and location; `deviation`, `if-feature` and `identityref` with the refusal naming the spec that will build them |
-| AC-4 | A `.yang` edited, generation not rerun | `./le yang glue check` exits non-zero and names each stale file |
+| AC-3 | Fixture modules carry one of: uncompilable pattern, descending `length`, duplicate enum value, restricted enum the base lacks, bad extension substatement, unresolved import, invalid typedef default, default naming an `if-feature` enum, absent augment target, duplicate augmented node, leafref prefix outside the declaration's imports, or a deviation the loader refuses today. | Generation refuses each with the existing diagnostic and source location. Valid deviations, identities, and any syntax already handled by the loader still compile. |
+| AC-4 | Keep the original generated Go and invoke the supported Ze daemon build entry with a valid edit, invalid edit, addition, or removal of a built-in `.yang` input. Edits cover the module, an import, and an included submodule. Observe whether the compiler runner starts. | The actual daemon build entry and CI refuse stale schema and identify the changed input before invoking the build runner. Regeneration restores freshness after a valid edit. For invalid YANG, regeneration reports the YANG error and leaves generated Go and hashes untouched. The byte comparison also refuses a hand edit to generated Go. |
 | AC-5 | In memory: `Emit` over every module, then `Link` per subset, each compared with a goyang whole-set resolve of the same subset's text, child order compared with the D-1 order function. Subsets: (1) every module; (2) the default daemon tags (`featuretags` plus the `go list -deps` of `plugin/all` that `internal/le/plugin/imports` derives); (3) the `ze_core` tags; (4) the closure of `ze-bgp-conf` plus `ze-graceful-restart`; (5) the closure of `ze-iface-conf` with no augmenter; (6) the default set plus a fixture external module that augments a compiled-in container and carries a leafref into it, linked by `Join` | Equal node by node: name, kind, module, config, mandatory, presence, default, key, unique, list bounds, when, must, extensions, type facts including the qualified leafref path, child order |
 | AC-6 | Benchmarks on the owner's Mac, no `-race` | Registration and link of every module at most 5 ms; `YANGValidator()` at most 1 ms per call; `config.YANGSchema()` build time reported |
 | AC-7 | `ze` starts with a config naming no external plugin | The compiler's call counter reads zero after start (`TestStartWithoutExternalPluginsCompilesNothing`) |
@@ -500,14 +690,17 @@ with `git rebase`.
 | AC-14 | The 200 test files that call `DefaultLoader`/`NewLoader` or load fixture text | Read the init-linked value for real modules, or compile fixture text with `compiler.Compile`; no test mutates the global registry; grep finds no `RegisterModuleForTest` |
 | AC-15 | `checkStructure` over every module | One walk per module; substatement fields computed once per type; every refusal unchanged. Built `fa47934b25` |
 | AC-16 | A join of external modules | Ze's statement checks run over the external modules only; a refused join names the failing module without a whole-set resolve per module where an error belongs to a declared module. Built `91aa35862c`, with the scope its correction row states; absorbed by AC-18 |
-| AC-17 | `loadLCPDefaults` | Reads the set `DefaultLoader` resolved; no loader of its own. Built `c1b1ad36c6` |
+| AC-17 | `loadLCPDefaults` after C3 | Reads the compiled `lcp` grouping from the shared linked set and reports missing or invalid defaults through the existing contract. |
 | AC-18 | `ze start` with one external plugin declared, against the same binary with none | The added cost is the plugin's own launch and the compile of its modules against their import closure: the profile shows no parse or resolve of a compiled-in module outside that closure under `joinDeclaredPlugins`. Shown on the owner's Mac, both configs interleaved; the figure is written into `docs/plugin-development/schema.md`. Closes R-19 and Q10 of the external-plugin spec |
 | AC-19 | `BenchmarkSchemaBuildStages` | Time and allocations per stage; allocation figures valid on any host, time only from the Mac. Built `d0d2fd1d88` (time owed from the Mac) |
 | AC-20 | A module whose `augment` adds a node its target already holds: between two external modules, and into a compiled-in container | Refused, compiled-in or external, naming the augmenting module. Built `91aa35862c` (`TestJoinNamesTheModuleThatAugmentsADuplicateNode`); after C3 the same test passes through `Link`'s conflict |
 | AC-21 | The same compiled modules linked in two registration orders | Identical linked values, children in D-1 order (`TestLinkOrderIsIndependentOfRegistrationOrder`) |
 | AC-22 | Cross-module leafrefs: `ze-tacacs-conf`'s absolute path at generation; a fixture leaf augmented into another module's container with a relative path to a sibling of the target; a fixture leafref in a typedef of an imported module; a fixture leafref in a grouping used by another module; an external module whose leafref names a compiled-in leaf and one that names a node a third module augments in | Each is accepted and its value validates against the target; a fixture path whose prefix names a module the written module does not import is refused with today's text and fix |
 | AC-23 | `go list -deps ./internal/component/config/yang` after C3 | No goyang package (`TestRuntimeSchemaPackageImportsNoGoyang`) |
-| AC-24 | `ze start --plugin ze.<name>` naming a compiled-in plugin, after C3 | The plugin starts and config under its root parses, its module coming from its compiled registration. The deleted `TestReloadVerifierRetainsSelectedPluginSchema` case (a registration whose module no `init()` registered) is not constructible once `Registration.YANG` is a compiled module |
+| AC-24 | `ze start --plugin ze.<name>` naming a compiled-in plugin, after C3 | The plugin starts and config under its root parses through compiled registration. The deleted `TestReloadVerifierRetainsSelectedPluginSchema` covers a module with no generated registration, a case ruled out by the new registration contract. |
+| AC-25 | Link compiled fixtures with valid `add`, `delete`, `replace`, and `not-supported` deviations, an external deviation that invalidates a built-in leafref outside the external closure, an external derived identity used by a built-in identityref, and registered targets present and absent in the selected schema. | Each valid operation changes the pre-deviation declaration exactly once. The resulting tree matches full resolve, including inherited config after an ancestor changes and a removed node targeted after augmentation. The invalidated leafref produces the existing refusal. The derived identity validates and eligible participants receive the same ordered `bus` block. Cover live start and offline declare mode. |
+| AC-26 | Compare the same full-featured daemon and configuration after the one-definer conversion and before C2, then after C3. | Report schema parse/resolve or link time, `YANGSchema()` lowering, wall time through readiness and binary bytes. Use consistent tags, toolchain and host with interleaved repetitions and spread. Compare the cut-down lab's sampled YANG CPU separately. |
+| AC-27 | Pass a module that parses and resolves but fails a checked schema lowering rule to the standalone generator and the external candidate join. | Both report the shared lowering refusal and its source context. Generation writes no compiled Go or hashes. The join keeps its previous published schema. |
 
 Correction kept from 2026-11-17: AC-16 built scope. "Without one more whole-set
 resolve per declared module" holds when an error belongs to a declared module
@@ -523,12 +716,15 @@ a compiled-in file still resolves each declared module alone.
 | `TestGenerateWritesCompiledModuleBesideEachYANG`, `TestGenerateIsByteStable` | `internal/le/yang/glue/yangglue_test.go` | AC-1 | |
 | `TestGenerateRefusesBrokenModule` (one row per AC-3 fault) | same | AC-2, AC-3 | |
 | `TestGlueCheckNamesStaleCompiledFile` | same | AC-4 | |
+| `TestDaemonBuildRefusesStaleCompiledYANG` | Daemon build entry tests | AC-4 | |
 | `TestGeneratorImportsNoGeneratedPackage` | `internal/le/yang/glue/gen_imports_test.go` | R-1 | |
 | `TestLinkedEqualsWholeSetResolve` (six subsets) | `internal/component/config/yang/link_test.go` (moves to `compiler` in C3) | AC-5 | |
 | `TestLinkOrderIsIndependentOfRegistrationOrder` | `internal/component/config/yang/link_test.go` | AC-21 | |
 | `TestLinkReportsConflictsAsValues`, `TestLinkNeverWritesItsInput` | same | OD-6, R-7 | |
 | `TestGraftMissingTargetIsBUG`, `TestLinkedSchemaConcurrentReaders` (`-race`) | `internal/component/config/yang/registry_test.go` | A-2, R-7 | |
 | `TestCrossModuleLeafrefs` (one row per AC-22 case) | `internal/component/config/yang/compiler/leafref_test.go` | AC-22 | |
+| `TestLinkAppliesEachCompiledDeviationOnce`, `TestJoinedDeviationRechecksBuiltinLeafrefs`, `TestJoinedIdentityExtendsBuiltinIdentityref`, `TestCompiledParticipantGraftsMatchDeclaredTargets` | Compiler and linked schema tests | AC-25 | |
+| `TestGenerateRefusesInvalidLoweredSchema`, `TestJoinedSchemaRefusesInvalidLowering` | Generator and config schema tests | AC-27 | |
 | `TestRuntimeSchemaPackageImportsNoGoyang` | `internal/component/config/yang/imports_test.go` | AC-23 | |
 | `TestLinkedSchemaHoldsEveryLinkedModule`, `TestStartWithoutExternalPluginsCompilesNothing` | `internal/component/plugin/all/schema_test.go` | wiring, AC-7 | |
 | `BenchmarkRegisterAll`, `BenchmarkYANGValidator` | `internal/component/plugin/all/schema_bench_test.go` | AC-6 | |
@@ -568,11 +764,12 @@ N-A: no wire-visible change.
 - `internal/exabgp/migration/schema.go`
 - `internal/component/plugin/registry/registry.go` and the 73 `Registration.YANG` sites
 - `internal/le/repo/inventory/inventory.go`, `internal/le/arch/enumeration/corpus.go`, `internal/le/doc/yangcontract/*.go`, `internal/le/config/claims/configclaims.go`, `internal/le/cli/dispatch/resolver.go`, `internal/le/cli/list/commandlist.go`, `internal/le/cli/grammar/cligrammar.go` - linked value or compiler, per reader
-- `internal/le/yang/glue/*.go` - emit `compiled.go`, stop emitting `embed.go`
+- `internal/le/yang/glue/*.go`, `internal/le/build/compile/build.go`, `internal/le/build/compile/daemon.go`, `internal/le/build/compile/inputs.go`, `ze`, `.github/workflows/` - emit `compiled.go`, retire `embed.go`, enforce source-hash checks before supported daemon builds invoke the compiler
 - every `yang/` package: `embed.go` deleted, `register.go` regenerated
 - `docs/architecture/config/yang-config-design.md` (section 3, the join and the decided design), `docs/architecture/command-ownership.md`, `docs/plugin-development/schema.md` (AC-18 figure), `ai/INDEX.md` `./le yang glue` row, `ai/patterns/registration.md`
 
 ## Files to Create
+- `internal/component/config/yang/model/` (C1) - dependency-light compiled schema model
 - `internal/component/config/yang/compiler/` (C3) - the moved loader, checks and `Emit`, `CompileExternal`
 - `internal/component/config/yang/coreyang/` (C3) - the two core modules and their generated files
 - `internal/component/config/yang/generate.go`, `internal/le/yang/glue/gen/main.go`
@@ -616,6 +813,51 @@ N-A: no wire-visible change.
 | 16 | Any changed source file referenced by existing doc source anchors? | Yes | Derived at implementation: `./le spec citation anchors spec plan/post-release/engineering/spec-config-yang-compiled-at-build-time.md`. Declared by `// Design:` headers: `syntax.md`, `core-design.md`, `hub-architecture.md`, `api/architecture.md`, `features/ai-first.md`, each checked in the commit that changes its source |
 | 17 | Existing docs show config/CLI/API examples for this area? | Yes | `yang-config-design.md` "Registration Pattern" shows `embed.go`; updated in C3 |
 
+## Design presentation
+
+### What changes
+
+Ze generates and checks one Go schema per built-in YANG module. A daemon
+build verifies the hashes of the module, imports, and included submodules.
+The daemon links the generated modules, lowering the same schema for config,
+command, and RPC readers. A plugin's text declaration still compiles when
+it arrives.
+
+### Before and after
+
+A full-featured daemon currently parses and resolves its entire built-in
+schema on startup. With compiled schema, a plugin-free start links its Go
+data and never invokes the YANG parser. An external plugin adding a leafref
+to a built-in list still passes through the declaration join before the
+full config parse. An edit to an imported built-in YANG file now invalidates
+each dependent compiled schema, and a build names the input and asks for
+regeneration.
+
+### Alternatives set aside
+
+A decoded blob adds a startup pass. A schema per tag set couples generation
+to tag combinations. goyang literals depend on its internal types. A
+fallback to built-in source parsing would keep the stale output usable.
+Use one static Ze model and one runtime linker instead.
+
+### Documents departed from
+
+| Document | Before | After |
+|----------|--------|-------|
+| `ai/doors/config-yang.md` | Glue embeds source text. | Glue generates compiled data and registration, with an input-hash check. |
+| `docs/architecture/config/yang-config-design.md` | Built-ins go through initialization-time source registration and runtime resolution. Command-line plugin selection can supply an extra source module. The offline section describes an older policy. | Built-ins arrive compiled. Selection uses that registration. External plugins retain the current live and offline declaration routes. |
+| `docs/architecture/command-ownership.md` | `yang/` packages generate `embed.go` and `register.go`. | Generate `compiled.go` and `register.go` from the handwritten YANG, preserving dependency imports. |
+
+### Choices for Thomas
+
+Thomas selected per-module data, definition order, cross-module leafrefs,
+and removal of built-in text hand-over in November. On December 1 he chose
+to store and check the hashes of the source inputs. The native approval
+records the current design digest before implementation. The most delicate
+part to review is a deviation supplied by an external plugin that changes
+a target referred to outside its import closure. AC-25 holds that case to
+the current parser's verdict.
+
 ## Implementation Steps
 
 `ai/rules/no-layering.md`: "When replacing X with Y, X MUST be deleted first and
@@ -644,28 +886,28 @@ the external-plugin spec's); `l2tp` `TestKernelPPPAdmission*`, unattributed.
 | Replaced | X | Y | Commit |
 |----------|---|---|--------|
 | The form readers consume | goyang `Entry` and `Statement` | the Ze compiled node type | C2 |
-| The producer of the schema | run-time parse and resolve of registered text | generated literals linked at init | C3 |
+| The producer of the schema | runtime parse and resolve of registered text | generated literals registered at init and linked on first schema use | C3 |
 
 In each commit every reader reads one form and one producer is live. No commit
 registers a module twice, ships `embed.go` beside `compiled.go`, or keeps a
 fallback. Each commit is built from several work packages on the branch.
 
-1. **C1: compiled type, `Emit`, `Link`, the generator chain; no run-time change.** All in `config/yang`, beside the loader, plus the glue emitter, the directive and the generator `main`.
+1. **C1: compiled model, `Emit`, `Link`, and the generator chain.** The dependency-light model lives in `config/yang/model`. The emitter starts beside the loader and the generator uses the existing glue path. C1 exercises generation in fixtures with the daemon still on the text producer.
    - Add the compiled type with `Location`, `Order` and the qualified leafref path; `Emit` (a resolved unit to compiled modules, declared children in D-1 order through the release fix's order function); `Link` (non-mutating, conflicts as values, grafts by D-1 key).
    - The emitter writes only into its tests' temporary fixture trees; C1 puts no generated file in the tree and adds no registry.
    - Tests: `TestGenerateWritesCompiledModuleBesideEachYANG`, `TestGenerateIsByteStable`, `TestGenerateRefusesBrokenModule`, `TestGlueCheckNamesStaleCompiledFile`, `TestGeneratorImportsNoGeneratedPackage`, `TestLinkedEqualsWholeSetResolve` (subset 6 against today's `yang.Join`), `TestLinkOrderIsIndependentOfRegistrationOrder`, `TestLinkReportsConflictsAsValues`, `TestLinkNeverWritesItsInput`. The equivalence test is red before emission is complete and green after.
-   - Measure `go build` time and binary size against an emitted copy of the tree (A-5, R-8).
+   - Capture the Mac baseline from an identified revision after the one-definer conversion, before C2. Measure generated schema build cost and binary size with the same production build flags in C3.
    - Depends on: neither OD-2 (C3's) nor the one-definer fix for buildability (two namespaced roots are representable), but the emitted tree and the equivalence expectations follow whatever the tree holds, so C1 lands after both fixes are on the branch (working order). Its D-1 order and the child-order assertion of AC-5 need the definition-order fix's order function. What can start now: the compiled type, `Link`'s graft, copy and conflict mechanics, the generator chain and refusal tests, the bootstrap test.
 2. **C2: every reader moves to the compiled type (one commit).**
-   - `Resolved` holds only the compiled linked set, built by `Emit` plus `Link` over the registered text inside `config/yang`: the same producer, the same run-time cost.
+   - `Resolved` holds only the compiled linked set. The current source path still parses and resolves registered text inside `config/yang`, then emits and links it for the ported readers.
    - Port every run-time reader and the `internal/le` readers: validator (ranges, lengths, unions), command tree, argument definitions, enums, RPC extraction, metadata, config schema build and its order, completer, CLI client, aihelp, authz, iface, plugin server, schema CLI, hub, exabgp, the join's set refusals, the publish, the held judge, the leafref path resolver and check (`checkReferences`, now over the linked unit). Port the 43 test files importing goyang.
    - Afterwards goyang is referenced only by the loader, its checks and `Emit`.
    - Tests: the ported validator, enum, command, reference and join tests; AC-9, AC-11, AC-13 suites.
 3. **C3: the producer switch (one commit).**
-   - Generate `compiled.go` and `register.go` for every module; move the core modules to `coreyang`; add the registry linking at init.
+   - Generate `compiled.go` and `register.go` for every module. Move core modules to `coreyang`. Register module data at init and link the registered built-in set on first schema use.
    - Move the loader, the checks and `Emit` to `config/yang/compiler`; add `CompileExternal`; `Join` takes compiled modules; `config.JoinExternalModules` and `config.PublishExternalModules` compile then join.
    - Delete in the same commit: the run-time compile of compiled-in modules; text `RegisterModule`, `Module.Content`, `RegisterModuleForTest`, `Modules()`; every `embed.go`; `ParseYANGMetadata`; the generation key; the `--plugin` text hand-over (`CollectPluginYANG`, `loadYANGModules`, `HoldsModuleText`, the module-text arguments), with the design page section "Joining a module that no `init()` registered" corrected and `TestReloadVerifierRetainsSelectedPluginSchema` removed (owner go-ahead 2026-11-18; the commit body cites it).
-   - Change the 73 `Registration.YANG` sites to the compiled module.
+   - Switch the `Registration.YANG` sites to the compiled model. Enforce source-hash checks in daemon build tooling and CI. Keep the query and live declaration paths feeding the same compiler and link.
    - Migrate the 200 test files (AC-14).
    - Measure the other schema caches (`gnmi` `schemaOnce`, `traffic` and `firewall` `backendGateSchemaOnce`, `command.go` `validateOnce`) and delete each one with no measured need.
    - Tests: `TestLinkedSchemaHoldsEveryLinkedModule`, `TestGraftMissingTargetIsBUG`, `TestLinkedSchemaConcurrentReaders`, `TestCrossModuleLeafrefs`, `TestRuntimeSchemaPackageImportsNoGoyang`, `TestCommandLinePluginRootParses`, benchmarks, AC-7, AC-10, AC-12, AC-14, AC-18, AC-22, AC-24, `external-yang-leafref-cross-module.ci`.
@@ -724,10 +966,10 @@ Re-estimated 2026-11-18 from the re-measured reach.
 | # | Question | State on 2026-11-18 | Recommendation |
 |---|----------|---------------------|----------------|
 | Q1, OD-2 | Delete the `--plugin` text hand-over? | **Answered:** "Okay, do what you need." (owner, 2026-11-18): deleted in C3 with the design page and the test (Behavior to change) | - |
-| Q3 | `go:generate` runs a standalone generator `main` with `go run`, not `./le`, because `le` links the generated output. Acceptable? | Open; its premise holds: `le` links `plugin/all` (`ai/doors/le-tooling.md`) | Yes |
-| Q4 | Keep each module's source text in the binary? | Open; the design now depends on yes: `ze schema show` and the compile unit of an external module read `Source` | Yes |
-| Q5 | Ze-owned compiled type against a further goyang vendor patch exporting constructors | Open | Ze-owned type |
-| Q6 | Order against `spec-config-yang-loader-structural-checks` (closed in b7e3dc565b) (design) | Open; P1 here already edited `loader_structure.go` | Land it first into the loader, which C3 moves to the compiler unchanged |
+| Q3 | Generator bootstrap | Use a standalone generator that links no generated module package. `le` can call the same implementation but links generated modules. | - |
+| Q4 | Original YANG bytes | Retain them for `ze schema show` and to compile external imports and includes. Record their source hashes at build time. | - |
+| Q5 | Compiled type | Use a Ze-owned leaf model to avoid a registry-to-command import cycle. | - |
+| Q6 | Structural checks | Landed in `b7e3dc565b`. The compiler preserves those checks. | - |
 | Q7 | Carrier for C2 and C3 | **Answered:** the worktree branch `worktree-yang-compiled` (owner, 2026-11-17, "We can start that optimization in a different tree") | - |
 | Q8 | Load order of the plugin block, external plugins, their YANG and the full config | **Answered** by built code and the owner's "It is in the design" (2026-11-15): first pass, run the plugins, join and publish, full parse | - |
 | Q9 | Relink on reload | **Answered:** never; modules change only when `ze` restarts (owner, 2026-11-15) | - |
@@ -743,7 +985,7 @@ Re-estimated 2026-11-18 from the re-measured reach.
 | OD-2 | The `--plugin` text hand-over | Owner go-ahead to delete it in C3 |
 | OD-3 | Order against the one-definer fix | Working order: the fix lands first (main session's sequencing under the owner's "ok" of 2026-11-17; he did not object). The compiled form carries no `Schema.Define` merge |
 | OD-4 | Child order | Owner: "Yes, I keep the order of the definition." D-1 stands; the definition-order fix lands first; `Link` orders grafts by D-1 key |
-| OD-5 | Cross-module leafrefs | Owner: "No leaf ref must work cross module." The RFC makes every path closure-local; checked once per compile unit (section "Cross-module leafrefs") |
+| OD-5 | Cross-module leafrefs | Owner: "No leaf ref must work cross module." Qualify names in the compile unit. The linked checker decides references affected by deviations. |
 | OD-6 | `Link` failing | Decided: conflicts as values, `BUG` at init, operator refusal at the join |
 | OD-7 | Non-mutating `Link` | Decided: kept, for the reasons in "Choices of the redesign" |
 | OD-8 | Caches | Decided: `resolvedCache` and the publish contract stay; the lowering is not compiled |
@@ -753,22 +995,22 @@ Re-estimated 2026-11-18 from the re-measured reach.
 ## Design Insights
 
 - From the P0 baseline: text load and goyang's processing are about 96% of a build's allocations, so only a form that skips both at start changes a start much.
-- A prepared compiled-in set does not by itself make a start with an external plugin cheaper: the external module's compile unit needs its closure. The saving is that the unit holds the closure, not the whole set (A-8, AC-18).
+- External compilation parses the declared modules and their import and include closure. Deviations can change targets used by built-in modules outside that closure. Check those references in linked compiled data, without parsing the rest of the set (AC-18, AC-25).
 - Every Go build input generated today is committed and has a freshness test.
 
 ## Key Design Decisions
 | Decision | Alternatives Considered | Rationale |
 |----------|------------------------|-----------|
-| Per-module compiled tree plus graft records (owner, 2026-11-18) | A1 to A4; way 3 | Only augments vary with the linked set; grafts isolate that; static data costs nothing at init |
-| Leafrefs checked once per compile unit | Refuse a leafref leaving the closure; re-check at link | The RFC binds every name of a path to the closure, so neither a refusal nor a re-check is needed |
+| Per-module compiled tree plus contributions (owner, 2026-11-18) | A1 to A4; way 3 | Use static Go data and apply set-dependent contributions through the shared linker. |
+| Qualified leafref paths and linked validation | Refuse cross-module leafrefs or reparse the full set | Validate against the complete linked tree when deviations can affect the verdict. |
 | Non-mutating `Link` with D-1 keys | Graft in place at init; registration-order grafts | A refused join leaves the compiled-in value intact; order independent of init order |
-| The loader moves to `compiler` in C3, not C1 | Move in C1; a leaf type package; a seam | No cycle in any commit; the import graph proves no reader reads goyang |
+| The loader moves to `compiler` in C3 | Move in C1 and leave reader imports split | Keep one producer and one reader model in each phase. |
 | The compiler stays linked into `ze` | A generator-only compiler | External plugin YANG arrives at start (owner goal 2026-10-16); AC-7 proves no compile without one |
 | Generator independent of YANG-glue output | Run `./le` from the directive | Bootstrap |
 
 ## Known Limitations
 
-- With no daemon, Ze starts no external plugin and holds no schema of one (owner ruling, 2026-11-16); an offline command parses against the compiled-in value.
+- Without a daemon, config commands query declared plugins in `declare` mode. The running daemon uses the set published at boot.
 - The plugins and their modules change only when `ze` restarts (owner ruling, 2026-11-15).
 - Owner ruling (2026-10-16): "if a user use an external plugin the security is on him". No trust sandbox for external YANG; the join refuses invalid YANG and every case of its refusal table.
 - The join does not judge `ze:decorate` and `ze:backend` names: `plan/post-release/features/spec-plugin-external-yang-judges-decorate-and-backend.md`, which changes the same function.
@@ -777,13 +1019,13 @@ Re-estimated 2026-11-18 from the re-measured reach.
 
 | Item | Home |
 |------|------|
-| Joining external plugin YANG at startup, the offline rule, the restart rule | Built by `spec-plugin-external-yang-at-startup` |
+| External plugin declaration lifecycle and restart rule | Existing behavior documented by `docs/architecture/plugin/plugin-system.md` and `docs/plugin-development/schema.md` |
 | One definer per config node, and the CoS-over-interface defect | `plan/release/fixes/spec-config-yang-one-definer-per-node.md` (lands first) |
 | Printing children in D-1 order | `spec-config-yang-definition-order` (landed) |
 | The structural checks owed by the loader | `spec-config-yang-loader-structural-checks` (closed in b7e3dc565b) (Q6) |
 | Judging `ze:decorate` and `ze:backend` names at the join | `plan/post-release/features/spec-plugin-external-yang-judges-decorate-and-backend.md` |
-| `deviation`, `if-feature`, `identityref` | `plan/post-release/features/spec-config-yang-deviation.md`, `spec-config-yang-if-feature.md`, `spec-config-yang-type-identityref.md` (the generator refuses them until those land) |
-| Validating leafref values | `plan/post-release/features/spec-config-yang-type-leafref.md` |
+| Additional RFC coverage beyond the current parser and validator | The existing feature specs, including `plan/post-release/features/spec-config-yang-deviation.md`, `spec-config-yang-if-feature.md`, and `spec-config-yang-type-identityref.md`. Preserve behavior already implemented. |
+| Additional leafref behavior beyond current value validation | `plan/post-release/features/spec-config-yang-type-leafref.md`. Preserve current path and configured value validation. |
 
 ## Checklist
 
@@ -801,7 +1043,7 @@ Re-estimated 2026-11-18 from the re-measured reach.
 - [ ] Integration Checklist marks "CLI grammar" when a command is added, "Doctor check" when a runtime dependency is
 
 ### Goal Gates (MUST pass)
-- [ ] AC-1..AC-24 all demonstrated
+- [ ] AC-1..AC-27 all demonstrated
 - [ ] Wiring Test table complete: every row a concrete test name, none deferred
 - [ ] The scoped test runs of every package and functional suite the change reaches pass, run by the main thread from the owed commands (`ai/rules/commands.md`); the whole-tree check is GitHub CI's `verify` workflow
 - [ ] Feature code integrated (`internal/*`, `cmd/*`), not library-only

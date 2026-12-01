@@ -21,9 +21,9 @@ func leafDefaultBuildError(t *testing.T, moduleText string) error {
 	require.NotNil(t, entry)
 	leaf := entry.Dir["a"]
 	require.NotNil(t, leaf, "module must define leaf a")
-	resetSchemaBuildErrors()
-	yangToNode(leaf, "m/a")
-	return flushSchemaBuildErrors()
+	var builder schemaBuilder
+	builder.yangToNode(leaf, "m/a")
+	return builder.err()
 }
 
 // TestRFC7950DefaultValidForType converts leaves whose default statement is

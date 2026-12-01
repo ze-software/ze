@@ -61,7 +61,7 @@ func TestDiscoverFindsSchemaDirectoriesAndExcludesTwo(t *testing.T) {
 
 	got := make([]string, 0, len(dirs))
 	for _, dir := range dirs {
-		rel, relErr := filepath.Rel(root, dir)
+		rel, relErr := filepath.Rel(root, dir.path)
 		if relErr != nil {
 			t.Fatalf("relativize %s: %v", dir, relErr)
 		}

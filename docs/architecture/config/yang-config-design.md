@@ -2213,3 +2213,9 @@ merges them, so concatenating two valid config texts produces valid config.
 |---------------------|------|
 | Parsed YANG tree | When a loaded config tree is in memory |
 | Set command lines | When building or merging config text |
+
+## Design decisions
+
+| Decision | It forbids | Source | Date |
+|----------|------------|--------|------|
+| we should use/store the hash of the yang we pre-compiled and check against it to prevent to use changed yang cache | Using a precompiled schema after any of its YANG inputs changed without a successful regeneration | plan/post-release/engineering/spec-config-yang-compiled-at-build-time.md | 2026-12-01 |

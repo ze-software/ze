@@ -144,9 +144,9 @@ func nativeLeafListSchema(t *testing.T, moduleName, content, root string) *Schem
 	require.NotNil(t, module)
 	entry := module.Dir[root]
 	require.NotNil(t, entry)
-	resetSchemaBuildErrors()
-	node := yangToNode(entry, root)
-	require.NoError(t, flushSchemaBuildErrors())
+	var builder schemaBuilder
+	node := builder.yangToNode(entry, root)
+	require.NoError(t, builder.err())
 	schema := NewSchema()
 	schema.Define(root, node)
 	return schema

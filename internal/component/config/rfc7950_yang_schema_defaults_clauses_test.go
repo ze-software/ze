@@ -22,9 +22,9 @@ func leafNodeAndBuildError(t *testing.T, moduleText string) (*LeafNode, error) {
 	require.NotNil(t, entry)
 	leaf := entry.Dir["a"]
 	require.NotNil(t, leaf, "module must define leaf a")
-	resetSchemaBuildErrors()
-	node := yangToNode(leaf, "m/a")
-	err := flushSchemaBuildErrors()
+	var builder schemaBuilder
+	node := builder.yangToNode(leaf, "m/a")
+	err := builder.err()
 	leafNode, ok := node.(*LeafNode)
 	require.True(t, ok, "leaf a must convert to a LeafNode, got %T", node)
 	return leafNode, err

@@ -44,9 +44,9 @@ func leafListPatternSchema(t *testing.T) *Schema {
 	require.NotNil(t, module)
 	entry := module.Dir["top"]
 	require.NotNil(t, entry, "module must define container top")
-	resetSchemaBuildErrors()
-	node := yangToNode(entry, "top")
-	require.NoError(t, flushSchemaBuildErrors())
+	var builder schemaBuilder
+	node := builder.yangToNode(entry, "top")
+	require.NoError(t, builder.err())
 	schema := NewSchema()
 	schema.Define("top", node)
 	return schema

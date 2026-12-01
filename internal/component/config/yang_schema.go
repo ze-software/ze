@@ -352,11 +352,30 @@ func SchemaOf(resolved *yang.Resolved) (*Schema, error) {
 
 // schemaFromResolved builds the config schema over one resolved module set.
 func schemaFromResolved(loader *yang.Resolved) (*Schema, error) {
+	var builder schemaBuilder
+	schema, err := builder.buildResolved(loader)
+	if err != nil {
+		return nil, err
+	}
+	markRelocations(schema)
+	markRetiredLeaves(schema)
+	builder.markOtherOSNodes(schema)
+	return schema, nil
+}
+
+// CheckYANGSchema runs the config lowering checks on an explicit checked
+// population. The generator uses source locations and reads no registry or
+// process cache.
+func CheckYANGSchema(resolved *yang.Resolved) error {
+	builder := schemaBuilder{includeSource: true}
+	_, err := builder.buildResolved(resolved)
+	return err
+}
+
+func (b *schemaBuilder) buildResolved(loader *yang.Resolved) (*Schema, error) {
 	if err := yang.RefuseRedefinedRoots(loader); err != nil {
 		return nil, err
 	}
-	resetSchemaBuildErrors()
-	resetOtherOSNodes()
 	schema := NewSchema()
 
 	// Walk every loaded YANG module whose name ends with "-conf"
@@ -380,21 +399,18 @@ func schemaFromResolved(loader *yang.Resolved) (*Schema, error) {
 		if entry == nil {
 			continue
 		}
-		for _, child := range definitionOrder(entry, "") {
-			node := yangToNode(child.entry, child.name)
+		for _, child := range b.definitionOrder(entry, "") {
+			node := b.yangToNode(child.entry, child.name)
 			if node != nil {
 				schema.Define(child.name, node)
 			}
 		}
 	}
 
-	if buildErr := flushSchemaBuildErrors(); buildErr != nil {
+	if buildErr := b.err(); buildErr != nil {
 		return nil, fmt.Errorf("schema build errors: %w", buildErr)
 	}
 
-	markRelocations(schema)
-	markRetiredLeaves(schema)
-	markOtherOSNodes(schema)
 	return schema, nil
 }
 
@@ -410,49 +426,50 @@ func schemaFromResolved(loader *yang.Resolved) (*Schema, error) {
 // Returns nil when every descriptor's static prefix matches a path in the
 // supplied tree.
 func ValidateSchemaAgainstCommandTree(s *Schema, tree *command.Node) error {
-	if s == nil || tree == nil || len(tree.Children) == 0 {
+	if s == nil {
 		return nil
 	}
-	resetSchemaBuildErrors()
-	walkSchemaForRelatedValidation(s, tree)
-	return flushSchemaBuildErrors()
-}
-
-// walkSchemaForRelatedValidation walks every node in the schema, collecting
-// RelatedTool descriptors and validating them against the operational
-// command tree. Errors are recorded in the build accumulator.
-func walkSchemaForRelatedValidation(s *Schema, tree *command.Node) {
-	if s == nil || s.root == nil {
-		return
+	if s.root == nil {
+		return nil
 	}
-	walkNodeRelated(s.root, tree, "")
+	if tree == nil {
+		return nil
+	}
+	if len(tree.Children) == 0 {
+		return nil
+	}
+	var builder schemaBuilder
+	builder.walkNodeRelated(s.root, tree, "")
+	return builder.err()
 }
 
-func walkNodeRelated(n Node, tree *command.Node, path string) {
+// walkNodeRelated validates attached tools against the live command tree.
+// Recursion is bounded by the configuration schema depth.
+func (b *schemaBuilder) walkNodeRelated(n Node, tree *command.Node, path string) {
 	switch v := n.(type) {
 	case *ContainerNode:
-		recordRelatedErrors(ValidateRelatedAgainstCommandTree(v.Related, tree), path)
+		b.recordRelatedErrors(ValidateRelatedAgainstCommandTree(v.Related, tree), path)
 		for _, name := range v.order {
-			walkNodeRelated(v.Get(name), tree, AppendPath(path, name))
+			b.walkNodeRelated(v.Get(name), tree, AppendPath(path, name))
 		}
 	case *ListNode:
-		recordRelatedErrors(ValidateRelatedAgainstCommandTree(v.Related, tree), path)
+		b.recordRelatedErrors(ValidateRelatedAgainstCommandTree(v.Related, tree), path)
 		for _, name := range v.order {
-			walkNodeRelated(v.Get(name), tree, AppendPath(path, name))
+			b.walkNodeRelated(v.Get(name), tree, AppendPath(path, name))
 		}
 	case *LeafNode:
-		recordRelatedErrors(ValidateRelatedAgainstCommandTree(v.Related, tree), path)
+		b.recordRelatedErrors(ValidateRelatedAgainstCommandTree(v.Related, tree), path)
 	}
 }
 
-func recordRelatedErrors(errs []error, path string) {
+func (b *schemaBuilder) recordRelatedErrors(errs []error, path string) {
 	for _, err := range errs {
-		recordSchemaBuildError(fmt.Errorf("at %s: %w", path, err))
+		b.recordSchemaBuildError(nil, fmt.Errorf("at %s: %w", path, err))
 	}
 }
 
 // yangToNode converts a YANG entry to a schema node.
-func yangToNode(entry *gyang.Entry, path string) Node {
+func (b *schemaBuilder) yangToNode(entry *gyang.Entry, path string) Node {
 	if entry == nil {
 		return nil
 	}
@@ -463,16 +480,16 @@ func yangToNode(entry *gyang.Entry, path string) Node {
 	// keeps the node built, so LookupDeclared can answer what the schema
 	// declares about it, such as its defaults.
 	if requiredOS := getOSExtension(entry); requiredOS != "" && requiredOS != schemaOS {
-		recordOtherOSNode(path, requiredOS, yangToNodeOfAnyOS(entry, path))
+		b.recordOtherOSNode(path, requiredOS, b.yangToNodeOfAnyOS(entry, path))
 		return nil
 	}
-	return yangToNodeOfAnyOS(entry, path)
+	return b.yangToNodeOfAnyOS(entry, path)
 }
 
 // yangToNodeOfAnyOS converts a non-nil YANG entry to a schema node whatever
 // its own ze:os names. A child's ze:os still prunes that child, because the
 // child goes through yangToNode.
-func yangToNodeOfAnyOS(entry *gyang.Entry, path string) Node {
+func (b *schemaBuilder) yangToNodeOfAnyOS(entry *gyang.Entry, path string) Node {
 	// Check for ze:syntax extension in YANG entry
 	syntax := getSyntaxExtension(entry)
 
@@ -493,25 +510,25 @@ func yangToNodeOfAnyOS(entry *gyang.Entry, path string) Node {
 	// plan/spec-bgp-deferred-community-name-leaf.md, which wants it for the BGP
 	// community leaf-list. Delete this guard when that lands.
 	if decorator := getDecorateExtension(entry); decorator != "" && isLeafListNode(syntax, entry) {
-		recordSchemaBuildError(fmt.Errorf(
+		b.recordSchemaBuildError(entry.Node, fmt.Errorf(
 			"%s: ze:decorate %q on a leaf-list is not supported and would be silently dropped; "+
 				"only a single-valued leaf can carry a decorator", path, decorator))
 	}
 
 	switch syntax {
 	case "flex":
-		return yangToFlex(entry, path)
+		return b.yangToFlex(entry, path)
 	case "freeform":
 		return Freeform()
 	case "inline-list":
 		keyType := getKeyTypeExtension(entry)
-		return yangToInlineListWithKey(entry, path, keyType)
+		return b.yangToInlineListWithKey(entry, path, keyType)
 	case "multi-leaf":
-		return yangToMultiLeaf(entry, path)
+		return b.yangToMultiLeaf(entry, path)
 	case "bracket":
-		return yangToBracketLeafList(entry, path)
+		return b.yangToBracketLeafList(entry, path)
 	case "value-or-array":
-		return yangToValueOrArray(entry, path)
+		return b.yangToValueOrArray(entry, path)
 	}
 
 	// Standard YANG node types
@@ -521,15 +538,15 @@ func yangToNodeOfAnyOS(entry *gyang.Entry, path string) Node {
 	case gyang.LeafEntry:
 		// leaf-list without ze:syntax extension — accepts single value or bracket list
 		if entry.IsLeafList() {
-			validateLeafDefaults(entry, path)
-			return yangToValueOrArray(entry, path)
+			b.validateLeafDefaults(entry, path)
+			return b.yangToValueOrArray(entry, path)
 		}
-		return yangToLeaf(entry, path)
+		return b.yangToLeaf(entry, path)
 	case gyang.DirectoryEntry:
 		if entry.IsList() {
-			return yangToList(entry, path)
+			return b.yangToList(entry, path)
 		}
-		return yangToContainer(entry, path)
+		return b.yangToContainer(entry, path)
 	default:
 		return nil
 	}
@@ -710,46 +727,24 @@ func hasReplaceWholeExtension(entry *gyang.Entry) bool {
 	return false
 }
 
-// schemaBuildErrors accumulates errors produced by extension extractors
-// that cannot easily return errors through the existing yangTo* signature
-// chain (yangToNode, yangToContainer, yangToList, yangToLeaf all return
-// concrete types without errors). YANGSchema/YANGSchemaWithPlugins reset
-// this slice at entry and join the accumulated errors at exit, so a
-// malformed `ze:related` descriptor fails the schema build per spec.
-var (
-	schemaBuildErrorsMu sync.Mutex
-	schemaBuildErrors   []error
-)
-
-// resetSchemaBuildErrors clears the build-time error accumulator. Called at
-// the top of every schema build entry point.
-func resetSchemaBuildErrors() {
-	schemaBuildErrorsMu.Lock()
-	schemaBuildErrors = nil
-	schemaBuildErrorsMu.Unlock()
+// schemaBuilder holds the diagnostics and OS restrictions of one lowering.
+// Its zero value builds for this process and reports errors by config path.
+// A builder belongs to one call and is NOT safe for concurrent use.
+type schemaBuilder struct {
+	errors        []error
+	otherOSNodes  []otherOSNode
+	includeSource bool
 }
 
-// recordSchemaBuildError appends an error to the build-time accumulator.
-func recordSchemaBuildError(err error) {
-	if err == nil {
-		return
+func (b *schemaBuilder) recordSchemaBuildError(node gyang.Node, err error) {
+	if b.includeSource && node != nil {
+		err = fmt.Errorf("%s: %w", gyang.Source(node), err)
 	}
-	schemaBuildErrorsMu.Lock()
-	schemaBuildErrors = append(schemaBuildErrors, err)
-	schemaBuildErrorsMu.Unlock()
+	b.errors = append(b.errors, err)
 }
 
-// flushSchemaBuildErrors returns and clears the accumulated errors. Returns
-// nil when no errors were recorded.
-func flushSchemaBuildErrors() error {
-	schemaBuildErrorsMu.Lock()
-	defer schemaBuildErrorsMu.Unlock()
-	if len(schemaBuildErrors) == 0 {
-		return nil
-	}
-	err := errors.Join(schemaBuildErrors...)
-	schemaBuildErrors = nil
-	return err
+func (b *schemaBuilder) err() error {
+	return errors.Join(b.errors...)
 }
 
 // extractRelatedTools parses every ze:related extension on the entry into
@@ -757,7 +752,7 @@ func flushSchemaBuildErrors() error {
 // when descriptors are malformed or share an id within the node; returns
 // only the descriptors that parsed successfully so the rest of the schema
 // build proceeds and surfaces every problem at once.
-func extractRelatedTools(entry *gyang.Entry, path string) []*RelatedTool {
+func (b *schemaBuilder) extractRelatedTools(entry *gyang.Entry, path string) []*RelatedTool {
 	var tools []*RelatedTool
 	seenIDs := make(map[string]bool)
 
@@ -767,11 +762,11 @@ func extractRelatedTools(entry *gyang.Entry, path string) []*RelatedTool {
 		}
 		tool, err := ParseRelatedDescriptor(ext.Argument)
 		if err != nil {
-			recordSchemaBuildError(fmt.Errorf("ze:related on %s: %w", path, err))
+			b.recordSchemaBuildError(entry.Node, fmt.Errorf("ze:related on %s: %w", path, err))
 			continue
 		}
 		if seenIDs[tool.ID] {
-			recordSchemaBuildError(fmt.Errorf("ze:related on %s: duplicate id %q", path, tool.ID))
+			b.recordSchemaBuildError(entry.Node, fmt.Errorf("ze:related on %s: duplicate id %q", path, tool.ID))
 			continue
 		}
 		seenIDs[tool.ID] = true
@@ -781,8 +776,8 @@ func extractRelatedTools(entry *gyang.Entry, path string) []*RelatedTool {
 }
 
 // yangToLeaf converts YANG leaf to LeafNode.
-func yangToLeaf(entry *gyang.Entry, path string) *LeafNode {
-	node := yangValueLeaf(entry, path)
+func (b *schemaBuilder) yangToLeaf(entry *gyang.Entry, path string) *LeafNode {
+	node := b.yangValueLeaf(entry, path)
 	// RFC 7950 Section 7.3.4: "If the base type has a default value and the
 	// new derived type does not specify a new default value, the base type's
 	// default value is also the default value of the new derived type."
@@ -800,7 +795,7 @@ func yangToLeaf(entry *gyang.Entry, path string) *LeafNode {
 			node.Default = canonical
 		}
 	}
-	validateLeafDefaults(entry, path)
+	b.validateLeafDefaults(entry, path)
 	node.Sensitive = yang.HasSensitiveExtension(entry)
 	node.Bcrypt = yang.HasBcryptExtension(entry)
 	node.Hidden = hasHiddenExtension(entry)
@@ -810,10 +805,10 @@ func yangToLeaf(entry *gyang.Entry, path string) *LeafNode {
 	node.ShortHelp = yang.GetHelpExtension(entry.Exts) // the ze:help summary
 	node.Description = entry.Description               // the long explanation
 	node.Backend = getBackendExtension(entry)
-	node.Related = extractRelatedTools(entry, path)
+	node.Related = b.extractRelatedTools(entry, path)
 	for _, ext := range entry.Exts {
 		if ext.Keyword == "ze:required" || strings.HasSuffix(ext.Keyword, ":required") {
-			recordSchemaBuildError(fmt.Errorf("at %s: ze:required on a leaf is invalid (use mandatory true instead)", path))
+			b.recordSchemaBuildError(entry.Node, fmt.Errorf("at %s: ze:required on a leaf is invalid (use mandatory true instead)", path))
 		}
 	}
 	return node
@@ -824,13 +819,13 @@ func yangToLeaf(entry *gyang.Entry, path string) *LeafNode {
 // for an entry whose type is no enumeration. A refusal lists the values in
 // this order with this help; the order is the module author's, so the default
 // comes first and related values stay together.
-func enumFactsFromEntry(entry *gyang.Entry, path string) ([]string, map[string]string) {
+func (b *schemaBuilder) enumFactsFromEntry(entry *gyang.Entry, path string) ([]string, map[string]string) {
 	if entry.Type == nil || entry.Type.Kind != gyang.Yenum || entry.Type.Enum == nil {
 		return nil, nil
 	}
 	enums, err := yang.EnumNamesDeclared(entry)
 	if err != nil {
-		recordSchemaBuildError(fmt.Errorf("at %s: %w", path, err))
+		b.recordSchemaBuildError(entry.Node, fmt.Errorf("at %s: %w", path, err))
 	}
 	return enums, yang.EnumValueSummaries(entry)
 }
@@ -859,7 +854,7 @@ func checkModuleDefault(path string, leaf *gyang.Entry, yangType *gyang.YangType
 // goyang copies a leaf's own default onto entry.Default and a typedef's
 // default onto entry.Type.Default, so both are read: the leaf's own default
 // here, the typedef's in validateTypedefDefault.
-func validateLeafDefaults(entry *gyang.Entry, path string) {
+func (b *schemaBuilder) validateLeafDefaults(entry *gyang.Entry, path string) {
 	if entry.Type == nil {
 		return
 	}
@@ -870,12 +865,12 @@ func validateLeafDefaults(entry *gyang.Entry, path string) {
 	// to the type specified in the "type" statement."
 	for _, def := range entry.Default {
 		if err := checkModuleDefault(path, entry, entry.Type, def); err != nil {
-			recordSchemaBuildError(fmt.Errorf("at %s: default %q is not valid for type %s: %w", path, def, entry.Type.Name, err))
+			b.recordSchemaBuildError(entry.Node, fmt.Errorf("at %s: default %q is not valid for type %s: %w", path, def, entry.Type.Name, err))
 		}
-		validateDefaultNotIfFeature(entry, path, def)
+		b.validateDefaultNotIfFeature(entry, path, def)
 	}
 	if entry.Type.HasDefault {
-		validateTypedefDefault(entry, path)
+		b.validateTypedefDefault(entry, path)
 	}
 	if len(entry.Default) == 0 {
 		return
@@ -883,13 +878,13 @@ func validateLeafDefaults(entry *gyang.Entry, path string) {
 	// RFC 7950 Section 7.6.4: "The "default" statement MUST NOT be present
 	// on nodes where "mandatory" is "true"."
 	if entry.Mandatory == gyang.TSTrue {
-		recordSchemaBuildError(fmt.Errorf("at %s: default %q on a mandatory leaf is invalid (RFC 7950 Section 7.6.4)", path, entry.Default[0]))
+		b.recordSchemaBuildError(entry.Node, fmt.Errorf("at %s: default %q on a mandatory leaf is invalid (RFC 7950 Section 7.6.4)", path, entry.Default[0]))
 	}
 	// RFC 7950 Section 7.7.4: "The "default" statement MUST NOT be present
 	// on nodes where "min-elements" has a value greater than or equal to
 	// one."
 	if entry.ListAttr != nil && entry.ListAttr.MinElements >= 1 {
-		recordSchemaBuildError(fmt.Errorf("at %s: default %q on a leaf-list with min-elements %d is invalid (RFC 7950 Section 7.7.4)", path, entry.Default[0], entry.ListAttr.MinElements))
+		b.recordSchemaBuildError(entry.Node, fmt.Errorf("at %s: default %q on a leaf-list with min-elements %d is invalid (RFC 7950 Section 7.7.4)", path, entry.Default[0], entry.ListAttr.MinElements))
 	}
 }
 
@@ -897,13 +892,13 @@ func validateLeafDefaults(entry *gyang.Entry, path string) {
 // typedef. goyang sets entry.Type.Base to the type statement of the typedef
 // the leaf's type derives from, so its YangType holds the typedef's own
 // restrictions, while entry.Type also holds the leaf's.
-func validateTypedefDefault(entry *gyang.Entry, path string) {
+func (b *schemaBuilder) validateTypedefDefault(entry *gyang.Entry, path string) {
 	def := entry.Type.Default
 	// RFC 7950 Section 7.3.4: "The value of the "default" statement MUST be
 	// valid according to the type specified in the "type" statement."
 	if base := entry.Type.Base; base != nil && base.YangType != nil {
 		if err := checkModuleDefault(path, entry, base.YangType, def); err != nil {
-			recordSchemaBuildError(fmt.Errorf("at %s: typedef default %q is not valid for type %s: %w", path, def, base.YangType.Name, err))
+			b.recordSchemaBuildError(entry.Node, fmt.Errorf("at %s: typedef default %q is not valid for type %s: %w", path, def, base.YangType.Name, err))
 			return
 		}
 	}
@@ -915,10 +910,10 @@ func validateTypedefDefault(entry *gyang.Entry, path string) {
 	// definition, the derived type or leaf definition MUST specify a new
 	// default value compatible with the restrictions."
 	if err := checkModuleDefault(path, entry, entry.Type, def); err != nil {
-		recordSchemaBuildError(fmt.Errorf("at %s: inherited default %q is not valid for the restricted type %s, which must specify a new default: %w", path, def, entry.Type.Name, err))
+		b.recordSchemaBuildError(entry.Node, fmt.Errorf("at %s: inherited default %q is not valid for the restricted type %s, which must specify a new default: %w", path, def, entry.Type.Name, err))
 		return
 	}
-	validateDefaultNotIfFeature(entry, path, def)
+	b.validateDefaultNotIfFeature(entry, path, def)
 }
 
 // typedefChainMax bounds the walk from a leaf's type statement through the
@@ -929,7 +924,7 @@ const typedefChainMax = 64
 // bit that the default names carries an if-feature statement, in the leaf's
 // own type statement, in any typedef the type derives from, or in the union
 // member type that the default's value belongs to.
-func validateDefaultNotIfFeature(entry *gyang.Entry, path, def string) {
+func (b *schemaBuilder) validateDefaultNotIfFeature(entry *gyang.Entry, path, def string) {
 	var stmt *gyang.Type
 	switch n := entry.Node.(type) {
 	case *gyang.Leaf:
@@ -946,13 +941,13 @@ func validateDefaultNotIfFeature(entry *gyang.Entry, path, def string) {
 		// NOT be marked with an "if-feature" statement."
 		for _, enum := range stmt.Enum {
 			if enum.Name == def && len(enum.IfFeature) > 0 {
-				recordSchemaBuildError(fmt.Errorf("at %s: default %q names enum %q, whose definition carries an if-feature (RFC 7950 Section 7.6.4)", path, def, enum.Name))
+				b.recordSchemaBuildError(entry.Node, fmt.Errorf("at %s: default %q names enum %q, whose definition carries an if-feature (RFC 7950 Section 7.6.4)", path, def, enum.Name))
 				return
 			}
 		}
 		for _, bit := range stmt.Bit {
 			if slices.Contains(names, bit.Name) && len(bit.IfFeature) > 0 {
-				recordSchemaBuildError(fmt.Errorf("at %s: default %q names bit %q, whose definition carries an if-feature (RFC 7950 Section 7.6.4)", path, def, bit.Name))
+				b.recordSchemaBuildError(entry.Node, fmt.Errorf("at %s: default %q names bit %q, whose definition carries an if-feature (RFC 7950 Section 7.6.4)", path, def, bit.Name))
 				return
 			}
 		}
@@ -1008,7 +1003,7 @@ func patternsFromType(typ *gyang.YangType) []string {
 //
 // leaf is the leaf whose type statements declare each member's error-message
 // strings (yang.LeafConstraintMessages).
-func unionMembersFromType(leaf *gyang.Entry, typ *gyang.YangType) []UnionMember {
+func (b *schemaBuilder) unionMembersFromType(leaf *gyang.Entry, typ *gyang.YangType) []UnionMember {
 	if typ == nil {
 		return nil
 	}
@@ -1032,12 +1027,12 @@ func unionMembersFromType(leaf *gyang.Entry, typ *gyang.YangType) []UnionMember 
 			// leaf's enumerations declare, as a refusal lists them.
 			enums, err := yang.EnumNamesDeclaredOf(leaf, member)
 			if err != nil {
-				recordSchemaBuildError(fmt.Errorf("at %s: %w", leaf.Path(), err))
+				b.recordSchemaBuildError(leaf.Node, fmt.Errorf("at %s: %w", leaf.Path(), err))
 			}
 			node.Enums = enums
 			node.EnumHelp = yang.EnumValueSummaries(leaf)
 		}
-		node.Union = unionMembersFromType(leaf, member)
+		node.Union = b.unionMembersFromType(leaf, member)
 		members = append(members, UnionMember{TypeName: member.Name, Leaf: node})
 	}
 	return members
@@ -1086,13 +1081,13 @@ func (l *ListNode) HasStructuralChildren() bool {
 }
 
 // yangToContainer converts YANG container to ContainerNode.
-func yangToContainer(entry *gyang.Entry, path string) *ContainerNode {
-	children := definitionOrder(entry, path)
+func (b *schemaBuilder) yangToContainer(entry *gyang.Entry, path string) *ContainerNode {
+	children := b.definitionOrder(entry, path)
 	fields := make([]FieldDef, 0, len(children)+1)
 	var cases choiceMembers
 	for _, c := range children {
 		childPath := AppendPath(path, c.name)
-		node := yangToNode(c.entry, childPath)
+		node := b.yangToNode(c.entry, childPath)
 		if node != nil {
 			fields = append(fields, Field(c.name, node))
 			cases.record(c.name, c.entry)
@@ -1115,7 +1110,7 @@ func yangToContainer(entry *gyang.Entry, path string) *ContainerNode {
 	container.ShortHelp = yang.GetHelpExtension(entry.Exts) // the ze:help summary
 	container.Description = entry.Description               // the long explanation
 	container.Backend = getBackendExtension(entry)
-	container.Related = extractRelatedTools(entry, path)
+	container.Related = b.extractRelatedTools(entry, path)
 
 	return container
 }
@@ -1141,7 +1136,7 @@ func hasAllowUnknownExtension(entry *gyang.Entry) bool {
 }
 
 // yangToList converts YANG list to ListNode.
-func yangToList(entry *gyang.Entry, path string) *ListNode {
+func (b *schemaBuilder) yangToList(entry *gyang.Entry, path string) *ListNode {
 	// The key type and the key leaf come from the FIRST key leaf. A YANG
 	// key names one leaf or several ("peer vrf interface"); the first is the
 	// value an entry is written under, and the others are addressed by name
@@ -1160,14 +1155,14 @@ func yangToList(entry *gyang.Entry, path string) *ListNode {
 	// The children in definition order, which is also the order a positional
 	// one-line entry assigns its values in (parseListInlineEntry). Choice and
 	// case nodes are flattened, as in yangToContainer.
-	children := definitionOrder(entry, path)
+	children := b.definitionOrder(entry, path)
 	fields := make([]FieldDef, 0, len(children)+1)
 	var cases choiceMembers
 	for _, c := range children {
 		if c.name == entry.Key {
 			continue // Key is not a child field
 		}
-		node := yangToNode(c.entry, AppendPath(path, c.name))
+		node := b.yangToNode(c.entry, AppendPath(path, c.name))
 		if node != nil {
 			fields = append(fields, Field(c.name, node))
 			cases.record(c.name, c.entry)
@@ -1176,7 +1171,7 @@ func yangToList(entry *gyang.Entry, path string) *ListNode {
 	l := List(keyType, fields...)
 	if firstKey != "" && entry.Dir != nil {
 		if keyEntry, ok := entry.Dir[firstKey]; ok {
-			l.KeyLeaf = yangToLeaf(keyEntry, AppendPath(path, firstKey))
+			l.KeyLeaf = b.yangToLeaf(keyEntry, AppendPath(path, firstKey))
 		}
 	}
 
@@ -1218,7 +1213,7 @@ func yangToList(entry *gyang.Entry, path string) *ListNode {
 	for _, ext := range entry.Exts {
 		if ext.Keyword == "ze:required" || strings.HasSuffix(ext.Keyword, ":required") {
 			if ext.Argument == "" {
-				recordSchemaBuildError(fmt.Errorf("at %s: bare ze:required; is invalid (use mandatory true for leaf-level required, or ze:required \"path\" for list-level)", path))
+				b.recordSchemaBuildError(entry.Node, fmt.Errorf("at %s: bare ze:required; is invalid (use mandatory true for leaf-level required, or ze:required \"path\" for list-level)", path))
 				continue
 			}
 			if fields := strings.Split(ext.Argument, "/"); len(fields) > 0 && fields[0] != "" {
@@ -1232,23 +1227,23 @@ func yangToList(entry *gyang.Entry, path string) *ListNode {
 		}
 	}
 
-	l.Related = extractRelatedTools(entry, path)
+	l.Related = b.extractRelatedTools(entry, path)
 
 	return l
 }
 
 // yangToFlex converts YANG entry to FlexNode.
-func yangToFlex(entry *gyang.Entry, path string) *FlexNode {
+func (b *schemaBuilder) yangToFlex(entry *gyang.Entry, path string) *FlexNode {
 	if entry.Dir == nil {
 		f := Flex()
 		f.Backend = getBackendExtension(entry)
 		return f
 	}
 
-	children := definitionOrder(entry, path)
+	children := b.definitionOrder(entry, path)
 	fields := make([]FieldDef, 0, len(children))
 	for _, c := range children {
-		node := yangToNode(c.entry, AppendPath(path, c.name))
+		node := b.yangToNode(c.entry, AppendPath(path, c.name))
 		if node != nil {
 			fields = append(fields, Field(c.name, node))
 		}
@@ -1259,14 +1254,14 @@ func yangToFlex(entry *gyang.Entry, path string) *FlexNode {
 }
 
 // yangToInlineListWithKey converts YANG entry to InlineListNode with specified key type.
-func yangToInlineListWithKey(entry *gyang.Entry, path string, keyType ValueType) *InlineListNode {
-	children := definitionOrder(entry, path)
+func (b *schemaBuilder) yangToInlineListWithKey(entry *gyang.Entry, path string, keyType ValueType) *InlineListNode {
+	children := b.definitionOrder(entry, path)
 	fields := make([]FieldDef, 0, len(children))
 	for _, c := range children {
 		if c.name == entry.Key {
 			continue
 		}
-		node := yangToNode(c.entry, AppendPath(path, c.name))
+		node := b.yangToNode(c.entry, AppendPath(path, c.name))
 		if node != nil {
 			fields = append(fields, Field(c.name, node))
 		}
@@ -1369,11 +1364,11 @@ func LoadYANGModule(schema *Schema, entry *gyang.Entry) error {
 	if entry == nil {
 		return nil
 	}
-	resetSchemaBuildErrors()
-	children := definitionOrder(entry, "")
+	var builder schemaBuilder
+	children := builder.definitionOrder(entry, "")
 	nodes := make(map[string]Node, len(children))
 	for _, child := range children {
-		node := yangToNode(child.entry, child.name)
+		node := builder.yangToNode(child.entry, child.name)
 		if node == nil && child.entry.Kind != gyang.LeafEntry && child.entry.Kind != gyang.DirectoryEntry {
 			continue
 		}
@@ -1384,7 +1379,7 @@ func LoadYANGModule(schema *Schema, entry *gyang.Entry) error {
 			var message textbuf.Buffer
 			message.Str("YANG module ").Quoted(entry.Name).Str(" defines config root ").Quoted(child.name).
 				Str(" twice or in conflict with the existing schema")
-			recordSchemaBuildError(opererr.New(
+			builder.recordSchemaBuildError(child.entry.Node, opererr.New(
 				message.String(),
 				"a config root has one definition",
 				"keep one definition of the root and use augment to add children to it",
@@ -1393,7 +1388,7 @@ func LoadYANGModule(schema *Schema, entry *gyang.Entry) error {
 			nodes[child.name] = node
 		}
 	}
-	if err := flushSchemaBuildErrors(); err != nil {
+	if err := builder.err(); err != nil {
 		return err
 	}
 	for _, child := range children {

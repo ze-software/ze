@@ -13,21 +13,21 @@ import (
 // yangValueLeaf reads one native type into the value restrictions a scalar or
 // multi-valued node carries. Keeping this producer shared prevents a leaf-list
 // from retaining a constraint's message while dropping the restriction itself.
-func yangValueLeaf(entry *gyang.Entry, path string) *LeafNode {
+func (b *schemaBuilder) yangValueLeaf(entry *gyang.Entry, path string) *LeafNode {
 	node := Leaf(yangTypeToValueType(entry.Type))
-	node.Enums, node.EnumHelp = enumFactsFromEntry(entry, path)
+	node.Enums, node.EnumHelp = b.enumFactsFromEntry(entry, path)
 	node.Format = yang.LeafValueFormat(entry, entry.Type)
 	node.Ranges = numericRangesFromType(entry.Type, path)
 	node.Lengths = lengthRangesFromType(entry.Type)
 	node.Patterns = patternsFromType(entry.Type)
 	node.Constraint = yang.LeafConstraintMessages(entry, entry.Type)
-	node.Union = unionMembersFromType(entry, entry.Type)
+	node.Union = b.unionMembersFromType(entry, entry.Type)
 	markDecimal64(node, entry.Type)
 	return node
 }
 
-func yangToMultiLeaf(entry *gyang.Entry, path string) *MultiLeafNode {
-	value := yangValueLeaf(entry, path)
+func (b *schemaBuilder) yangToMultiLeaf(entry *gyang.Entry, path string) *MultiLeafNode {
+	value := b.yangValueLeaf(entry, path)
 	return &MultiLeafNode{
 		Type: value.Type, Enums: value.Enums, EnumHelp: value.EnumHelp,
 		Format: value.Format, Patterns: value.Patterns,
@@ -37,8 +37,8 @@ func yangToMultiLeaf(entry *gyang.Entry, path string) *MultiLeafNode {
 	}
 }
 
-func yangToBracketLeafList(entry *gyang.Entry, path string) *BracketLeafListNode {
-	value := yangValueLeaf(entry, path)
+func (b *schemaBuilder) yangToBracketLeafList(entry *gyang.Entry, path string) *BracketLeafListNode {
+	value := b.yangValueLeaf(entry, path)
 	return &BracketLeafListNode{
 		Type: value.Type, Enums: value.Enums, EnumHelp: value.EnumHelp,
 		Format: value.Format, Patterns: value.Patterns,
@@ -49,8 +49,8 @@ func yangToBracketLeafList(entry *gyang.Entry, path string) *BracketLeafListNode
 	}
 }
 
-func yangToValueOrArray(entry *gyang.Entry, path string) *ValueOrArrayNode {
-	value := yangValueLeaf(entry, path)
+func (b *schemaBuilder) yangToValueOrArray(entry *gyang.Entry, path string) *ValueOrArrayNode {
+	value := b.yangValueLeaf(entry, path)
 	return &ValueOrArrayNode{
 		Type: value.Type, ValidValues: value.Enums, EnumHelp: value.EnumHelp,
 		Format: value.Format, Patterns: value.Patterns,

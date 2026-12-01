@@ -220,14 +220,14 @@ func TestEveryChildHasDefinitionPosition(t *testing.T) {
 // VALIDATES: AC-14, the refusal TestEveryChildHasDefinitionPosition relies on.
 // PREVENTS: an unplaced child falling back to name order in silence.
 func TestDefinitionPositionRefusesUnplacedChild(t *testing.T) {
-	resetSchemaBuildErrors()
+	var builder schemaBuilder
 	block := &gyang.Entry{Name: "block", Kind: gyang.DirectoryEntry, Dir: map[string]*gyang.Entry{}}
 	block.Dir["lost"] = &gyang.Entry{
 		Name: "lost", Kind: gyang.LeafEntry, Parent: block, Type: &gyang.YangType{Kind: gyang.Ystring},
 	}
 
-	container := yangToContainer(block, "block")
-	err := flushSchemaBuildErrors()
+	container := builder.yangToContainer(block, "block")
+	err := builder.err()
 
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), `"lost" has no definition position`)

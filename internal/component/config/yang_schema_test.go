@@ -1238,7 +1238,7 @@ func TestYangToNodeSkipsWrongOS(t *testing.T) {
 		Type: &gyang.YangType{Kind: gyang.Ystring},
 		Exts: []*gyang.Statement{{Keyword: "ze:os", Argument: "plan9"}},
 	}
-	node := yangToNode(entry, "test")
+	node := (&schemaBuilder{}).yangToNode(entry, "test")
 	assert.Nil(t, node, "node with ze:os plan9 should be skipped on this platform")
 }
 
@@ -1310,14 +1310,14 @@ func TestYangToNodeKeepsMatchingOS(t *testing.T) {
 		Type: &gyang.YangType{Kind: gyang.Ystring},
 		Exts: []*gyang.Statement{{Keyword: "ze:os", Argument: runtime.GOOS}},
 	}
-	node := yangToNode(entry, "test")
+	node := (&schemaBuilder{}).yangToNode(entry, "test")
 	assert.NotNil(t, node, "node with ze:os matching runtime.GOOS should be kept")
 }
 
 // VALIDATES: AC-6 -- bare ze:required; (no path argument) rejected at schema build.
 // PREVENTS: silent no-op where ze:required; populates nothing.
 func TestBareRequiredRejectedAtLoad(t *testing.T) {
-	resetSchemaBuildErrors()
+	var builder schemaBuilder
 
 	entry := &gyang.Entry{
 		Kind: gyang.DirectoryEntry,
@@ -1331,11 +1331,11 @@ func TestBareRequiredRejectedAtLoad(t *testing.T) {
 		Exts:     []*gyang.Statement{{Keyword: "ze:required", Argument: ""}},
 	}
 
-	listNode := yangToList(entry, "test/test-list")
+	listNode := builder.yangToList(entry, "test/test-list")
 	require.NotNil(t, listNode)
 	assert.Empty(t, listNode.Required, "bare ze:required should not populate Required")
 
-	buildErr := flushSchemaBuildErrors()
+	buildErr := builder.err()
 	require.Error(t, buildErr, "bare ze:required; should produce a schema build error")
 	assert.Contains(t, buildErr.Error(), "bare ze:required;")
 }
@@ -1362,7 +1362,7 @@ func TestDecorateOnLeafListRejectedAtLoad(t *testing.T) {
 
 	for _, tt := range syntaxes {
 		t.Run(tt.name, func(t *testing.T) {
-			resetSchemaBuildErrors()
+			var builder schemaBuilder
 
 			exts := []*gyang.Statement{{Keyword: "ze:decorate", Argument: "community-name"}}
 			if tt.syntax != "" {
@@ -1376,10 +1376,10 @@ func TestDecorateOnLeafListRejectedAtLoad(t *testing.T) {
 				Exts:     exts,
 			}
 
-			node := yangToNode(entry, "bgp/update/attribute/community")
+			node := builder.yangToNode(entry, "bgp/update/attribute/community")
 			require.NotNil(t, node, "the node is still built; the decorator is what is refused")
 
-			buildErr := flushSchemaBuildErrors()
+			buildErr := builder.err()
 			require.Error(t, buildErr, "ze:decorate on a leaf-list must fail the schema build")
 			assert.Contains(t, buildErr.Error(), "ze:decorate")
 			assert.Contains(t, buildErr.Error(), "leaf-list")
@@ -1396,7 +1396,7 @@ func TestDecorateOnLeafListRejectedAtLoad(t *testing.T) {
 // PREVENTS: a guard that refuses every decorator, which would pass a test
 // asserting only that leaf-lists are refused.
 func TestDecorateOnSingleLeafStillAccepted(t *testing.T) {
-	resetSchemaBuildErrors()
+	var builder schemaBuilder
 
 	entry := &gyang.Entry{
 		Kind: gyang.LeafEntry,
@@ -1405,12 +1405,12 @@ func TestDecorateOnSingleLeafStillAccepted(t *testing.T) {
 		Exts: []*gyang.Statement{{Keyword: "ze:decorate", Argument: "asn-name"}},
 	}
 
-	node := yangToNode(entry, "bgp/peer/session/asn/remote")
+	node := builder.yangToNode(entry, "bgp/peer/session/asn/remote")
 	leaf, ok := node.(*LeafNode)
 	require.True(t, ok, "a single-valued leaf must still build a LeafNode")
 	assert.Equal(t, "asn-name", leaf.Decorate, "the decorator must still be carried")
 
-	assert.NoError(t, flushSchemaBuildErrors(), "a decorator on a plain leaf is not an error")
+	assert.NoError(t, builder.err(), "a decorator on a plain leaf is not an error")
 }
 
 // TestLeafListWithoutDecorateIsNotRejected proves the guard reads the decorator
@@ -1420,7 +1420,7 @@ func TestDecorateOnSingleLeafStillAccepted(t *testing.T) {
 // PREVENTS: a guard keyed on leaf-list-ness alone, which would fail the schema
 // build for the many leaf-lists that carry no decorator.
 func TestLeafListWithoutDecorateIsNotRejected(t *testing.T) {
-	resetSchemaBuildErrors()
+	var builder schemaBuilder
 
 	entry := &gyang.Entry{
 		Kind:     gyang.LeafEntry,
@@ -1429,8 +1429,8 @@ func TestLeafListWithoutDecorateIsNotRejected(t *testing.T) {
 		ListAttr: &gyang.ListAttr{},
 	}
 
-	require.NotNil(t, yangToNode(entry, "bgp/update/attribute/labels"))
-	assert.NoError(t, flushSchemaBuildErrors(), "a leaf-list with no decorator is not an error")
+	require.NotNil(t, builder.yangToNode(entry, "bgp/update/attribute/labels"))
+	assert.NoError(t, builder.err(), "a leaf-list with no decorator is not an error")
 }
 
 // VALIDATES: AC-3, AC-5 -- a leaf, a container and a list each carry the
@@ -1513,9 +1513,9 @@ func enumFactsNode(t *testing.T, name string) Node {
 	require.NoError(t, err)
 	module := resolved.GetEntry("ze-test-enum-facts")
 	require.NotNil(t, module)
-	resetSchemaBuildErrors()
-	top := yangToNode(module.Dir["top"], "top")
-	require.NoError(t, flushSchemaBuildErrors())
+	var builder schemaBuilder
+	top := builder.yangToNode(module.Dir["top"], "top")
+	require.NoError(t, builder.err())
 	container, ok := top.(*ContainerNode)
 	require.True(t, ok, "top builds a container, got %T", top)
 	node := container.Get(name)
