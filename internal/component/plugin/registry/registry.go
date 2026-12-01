@@ -972,6 +972,32 @@ func SelectableNames() []string {
 	return names
 }
 
+// UniqueSelectableCommandProvider returns the compiled plugin that can be
+// configured to serve command. It returns false when the choice is absent or
+// ambiguous. It reads only command declarations, and is safe for concurrent use.
+func UniqueSelectableCommandProvider(command string) (string, bool) {
+	mu.RLock()
+	defer mu.RUnlock()
+
+	var provider string
+	for _, reg := range plugins {
+		if reg.HideFromSelection {
+			continue
+		}
+		for _, decl := range reg.Commands {
+			if decl.Name != command {
+				continue
+			}
+			if provider != "" {
+				return "", false
+			}
+			provider = reg.Name
+			break
+		}
+	}
+	return provider, provider != ""
+}
+
 // Has returns true if a plugin with the given name is registered.
 func Has(name string) bool {
 	mu.RLock()

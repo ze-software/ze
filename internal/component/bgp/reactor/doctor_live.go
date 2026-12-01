@@ -80,13 +80,7 @@ func (r *Reactor) liveReactorFindings() []diagnostic.Diagnostic {
 		rows = append(rows, liveDiagnostic(codeDoctorBGPNeighborWatchStopped, diagnostic.SeverityWarning,
 			"The last refresh of BGP peer neighbor tables failed: "+failure.cause.Error()+". "+NeighborTableFix(failure.cause), "ze show neighbor ipv6"))
 	}
-	for _, source := range r.peers {
-		if source.recoveryProviderMiss.Load() {
-			if row, missing := r.recoveryOwnerFinding(source); missing {
-				rows = append(rows, row)
-			}
-		}
-	}
+	rows = r.recoveryOwnerFindings(rows)
 	if r.recentUpdates != nil {
 		rows = append(rows, r.recentUpdates.ackTrackingFindings()...)
 		if row, ok := r.recentUpdates.pressureFinding(); ok {

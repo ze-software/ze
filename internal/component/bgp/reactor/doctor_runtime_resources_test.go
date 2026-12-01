@@ -4,6 +4,7 @@ package reactor
 import (
 	"context"
 	"net"
+	"net/netip"
 	"strconv"
 	"testing"
 	"time"
@@ -225,14 +226,25 @@ func TestBGPRuntimeRecoveryOwnerMissingReadsCompiledDeclarations(t *testing.T) {
 					Commands:    []rpc.CommandDecl{{Name: recoveryCommandName, Hidden: true}},
 				}))
 			}
-			r := &Reactor{config: &Config{Plugins: tt.endpoints}}
-			source := NewPeer(NewPeerSettings(mustParseAddr("192.0.2.33"), 65000, 65001, 0x01010101))
+			r := &Reactor{config: &Config{Plugins: tt.endpoints}, peers: make(map[netip.AddrPort]*Peer)}
+			hasMiss := []string{"192.0.2.33", "192.0.2.34"}
+			for _, address := range hasMiss {
+				source := NewPeer(NewPeerSettings(mustParseAddr(address), 65000, 65001, 0x01010101))
+				source.recoveryProviderMiss.Store(true)
+				r.peers[source.settings.PeerKey()] = source
+			}
+			healthy := NewPeer(NewPeerSettings(mustParseAddr("192.0.2.35"), 65000, 65001, 0x01010101))
+			r.peers[healthy.settings.PeerKey()] = healthy
 			r.mu.RLock()
-			row, ok := r.recoveryOwnerFinding(source)
+			rows := r.recoveryOwnerFindings(nil)
 			r.mu.RUnlock()
-			require.True(t, ok)
-			assert.Contains(t, row.Message, "No endpoint owns "+recoveryCommandName+".")
-			assert.Equal(t, tt.fix, row.Fix)
+			require.Len(t, rows, len(hasMiss))
+			for _, address := range hasMiss {
+				row, ok := findingNaming(rows, codeDoctorBGPRecoveryOwnerMissing, address)
+				require.True(t, ok)
+				assert.Contains(t, row.Message, "No endpoint owns "+recoveryCommandName+".")
+				assert.Equal(t, tt.fix, row.Fix)
+			}
 		})
 	}
 }

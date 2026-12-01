@@ -2354,7 +2354,7 @@ uses `doctor-bgp-capture-directory`.
 <!-- test: internal/component/bgp/reactor/doctor_runtime_incidents_test.go TestShowDoctorReportsActivePrefixHold -->
 <!-- source: internal/component/bgp/reactor/doctor_plugin_readiness.go -- Reactor.pluginReadinessFindings, Peer.noteMarkerReadiness -->
 <!-- source: internal/component/bgp/reactor/doctor_cache_pressure.go -- RecentUpdateCache.pressureFinding -->
-<!-- source: internal/component/bgp/reactor/doctor_recovery_owner.go -- Reactor.recoveryOwnerFinding, Reactor.recoveryProviderFix, recoveryGrantFix -->
+<!-- source: internal/component/bgp/reactor/doctor_recovery_owner.go -- Reactor.recoveryOwnerFindings, Reactor.recoveryProviderFix, recoveryGrantFix -->
 <!-- test: internal/component/bgp/reactor/doctor_runtime_convergence_test.go TestBGPRuntimeListenerDown -->
 <!-- test: internal/component/bgp/reactor/doctor_runtime_convergence_test.go TestBGPRuntimeFamilyNotNegotiatedKeepsConfiguredKey -->
 <!-- test: internal/component/bgp/reactor/doctor_runtime_resources_test.go TestBGPRuntimePluginsNotReady -->

@@ -12,6 +12,7 @@ import (
 	"github.com/ze-software/ze/internal/component/config/yang/model"
 	"github.com/ze-software/ze/internal/core/metrics"
 	"github.com/ze-software/ze/internal/core/opererr"
+	"github.com/ze-software/ze/pkg/plugin/rpc"
 	"github.com/ze-software/ze/pkg/ze"
 )
 
@@ -134,6 +135,38 @@ func TestRegister(t *testing.T) {
 	if reg.Description != "test plugin alpha" {
 		t.Errorf("expected description %q, got %q", "test plugin alpha", reg.Description)
 	}
+}
+
+// VALIDATES: an exact hidden command identifies its sole selectable compiled
+// provider. An unrelated command or a non-selectable registration cannot claim it.
+func TestUniqueSelectableCommandProvider(t *testing.T) {
+	original := Snapshot()
+	Reset()
+	t.Cleanup(func() { Restore(original) })
+	const command = "request fixture recovery"
+	add := func(name, path string, hidden bool) {
+		t.Helper()
+		reg := validReg(name)
+		reg.HideFromSelection = hidden
+		reg.Commands = []rpc.CommandDecl{{Name: path, Hidden: true}}
+		if err := Register(reg); err != nil {
+			t.Fatal(err)
+		}
+	}
+	check := func(want string, found bool) {
+		t.Helper()
+		got, ok := UniqueSelectableCommandProvider(command)
+		if got != want || ok != found {
+			t.Fatalf("provider = %q, %v, want %q, %v", got, ok, want, found)
+		}
+	}
+	add("hidden", command, true)
+	add("unrelated", command+" status", false)
+	check("", false)
+	add("provider", command, false)
+	check("provider", true)
+	add("other-provider", command, false)
+	check("", false)
 }
 
 // TestRegisterDuplicate verifies that registering the same name twice returns an error.

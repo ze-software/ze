@@ -15,50 +15,44 @@ import (
 	"github.com/ze-software/ze/internal/core/events"
 )
 
-// recoveryOwnerFinding checks the current graph. A corrected bus grant clears
+// recoveryOwnerFindings checks the current graph. A corrected bus grant clears
 // the row immediately, even when no subsequent route has been withdrawn.
 // The caller holds r.mu.
-func (r *Reactor) recoveryOwnerFinding(source *Peer) (diagnostic.Diagnostic, bool) {
-	message := "BGP source " + source.addrString + " lost route recovery. "
-	if r.api != nil {
-		command := r.api.Dispatcher().Registry().Lookup(recoveryCommandName)
-		if command != nil && command.Process != nil {
-			name := command.Process.Name()
-			graph := r.api.DeliveryGraph()
-			recipients := graph.Receivers(events.LookupNamespaceID(bgpevents.Namespace),
-				events.LookupEventTypeID(bgpevents.EventUpdate), events.DirReceived, source.addrString)
-			if slices.Contains(recipients, name) {
-				return diagnostic.Diagnostic{}, false
-			}
-			return liveDiagnostic(codeDoctorBGPRecoveryOwnerMissing, diagnostic.SeverityError,
-				message+"The owner "+name+" cannot receive this source's UPDATEs.", recoveryGrantFix(graph, source, name)), true
+func (r *Reactor) recoveryOwnerFindings(rows []diagnostic.Diagnostic) []diagnostic.Diagnostic {
+	var providerFix string
+	for _, source := range r.peers {
+		if !source.recoveryProviderMiss.Load() {
+			continue
 		}
+		message := "BGP source " + source.addrString + " lost route recovery. "
+		if r.api != nil {
+			command := r.api.Dispatcher().Registry().Lookup(recoveryCommandName)
+			if command != nil && command.Process != nil {
+				name := command.Process.Name()
+				graph := r.api.DeliveryGraph()
+				recipients := graph.Receivers(events.LookupNamespaceID(bgpevents.Namespace),
+					events.LookupEventTypeID(bgpevents.EventUpdate), events.DirReceived, source.addrString)
+				if !slices.Contains(recipients, name) {
+					rows = append(rows, liveDiagnostic(codeDoctorBGPRecoveryOwnerMissing, diagnostic.SeverityError,
+						message+"The owner "+name+" cannot receive this source's UPDATEs.", recoveryGrantFix(graph, source, name)))
+				}
+				continue
+			}
+		}
+		// The editor remedy is the same for every source without a live owner.
+		if providerFix == "" {
+			providerFix = r.recoveryProviderFix()
+		}
+		rows = append(rows, liveDiagnostic(codeDoctorBGPRecoveryOwnerMissing, diagnostic.SeverityError,
+			message+"No endpoint owns "+recoveryCommandName+".", providerFix))
 	}
-	return liveDiagnostic(codeDoctorBGPRecoveryOwnerMissing, diagnostic.SeverityError,
-		message+"No endpoint owns "+recoveryCommandName+".", r.recoveryProviderFix()), true
+	return rows
 }
 
 func (r *Reactor) recoveryProviderFix() string {
 	const inspect = "ze show plugin list"
-	var implementation string
-	// The live command is absent. Its compiled declaration can identify an
-	// installable provider without starting it or choosing between providers.
-	for _, reg := range registry.All() {
-		if reg.HideFromSelection {
-			continue
-		}
-		for _, command := range reg.Commands {
-			if command.Name != recoveryCommandName {
-				continue
-			}
-			if implementation != "" {
-				return inspect
-			}
-			implementation = reg.Name
-			break
-		}
-	}
-	if implementation == "" {
+	implementation, found := registry.UniqueSelectableCommandProvider(recoveryCommandName)
+	if !found {
 		return inspect
 	}
 	busy := make(map[string]bool)
