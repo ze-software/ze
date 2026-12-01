@@ -927,7 +927,7 @@ The original audit recorded 59 historical log sites. Commit `78fc0c5e35` classif
 ### Requirements from Task
 | Requirement | Status | Location | Notes |
 |-------------|--------|----------|-------|
-| Report each BGP engine problem | Partial | `bgpRuntimeFindings`, `registerBGPDoctorChecks`, `checkRecentEvents` | The findings in Run 1 remain in review. |
+| Report each BGP engine problem with a remedy | Partial | `bgpRuntimeFindings`, `registerBGPDoctorChecks`, `checkRecentEvents` | Closure preflight reopened AC-61 for the remedies and their regression tests. |
 | Name doctor codes at the engine's active failure sites | Done | `TestBGPEngineSitesCovered` | C50 remains the named post-release exception. |
 | Replace eleven bus codes and share the health declaration | Done | `reactor/register_doctor_runtime.go`, `reactor/register_diagnostic.go` | `TestBGPReportCodesAreDoctorCodes` verifies registration. |
 | Retry affected peers after the accepted correction | Done | `TestAcceptedCorrectionDistinguishesMaterialSettings`, `doctor-bgp-cold-family.ci` | TCP establishment and IPv4 End-of-RIB observed after the SSH commit. |
@@ -952,13 +952,21 @@ The original audit recorded 59 historical log sites. Commit `78fc0c5e35` classif
 | AC-42 | Done | `TestBGPRuntimeMalformedFromPeer`, `TestShowDoctorDistinguishesMalformedDispositionsByConnection` | The reactor counts every affected message. The handler test verifies separate events by action and connection. |
 | AC-43 to AC-47 | Done | `TestBGPRuntimePathsLimitUnenforced`, `TestBGPRuntimeASSetWithdrawn`, `TestBGPRuntimePolicyASPathEdits`, `TestBGPRuntimeContextExhausted`, `TestBGPRuntimeConfigNotInEffect`, `TestBGPRuntimeRebuildAndReloadRecovery` | Covers negotiated limits, route transformation and reload outcomes. |
 | AC-48 | Done | `TestRestartMarkerStagingWriteFailureThroughDispatch`, `gr-marker-restart.ci` | Includes all three lifecycle commands and positive Restart State OPEN. |
-| AC-49 | Done | `TestBGPRuntimeCaptureStopped` | Names the peer and corrective capture setting. |
+| AC-49 | Done | `TestBGPRuntimeCaptureStopped` | Detects a configured peer's capture stopping and names the size limit. AC-61 tracks the exact editor command assertion. |
 | AC-50 | Done | `2ea85376ce`, `TestBGPRuntimeRecoveryOwnerMissing`, `TestBGPRuntimeRecoveryOwnerMissingReadsCompiledDeclarations`, `TestBGPRuntimeRecoveryOwnerGrant`, `TestUniqueSelectableCommandProvider` | The snapshot resolves an absent provider's remedy once. The existing grant repair still follows the live source-to-owner path. |
 | AC-51 | Done | `TestOnMessageReceivedWriteFailureReportsUndelivered`, `TestOnEORReceivedReportsEventBusEmitFailure` | The process write failure and prior EOR control use the registered code. |
 | AC-52 | Moved | `plan/post-release/features/spec-doctor-reports-failed-plugin-startup.md` | Owner's release scope decision. |
 | AC-53 to AC-60 | Done | `TestBGPEngineSitesCovered`, `TestBGPEngineCheckPhases`, `TestBGPEngineHealthReasonsReachDoctor` | Reads the engine tree, tests log classifications and verifies check-phase ownership and exact health repairs. |
-| AC-61 | In review | Unit proof and the targeted CLI mutations recorded in Implementation progress | The new live diagnostics in Run 1 must assert their remedies through the affected entry point. |
+| AC-61 | Corrected cases verified | `d284193716`, nine focused race tests and two mutation runs | Six tests fail when a Ze or editor command is replaced with nonempty prose. The MD5 rebind test fails when the reactor omits the bind error from the log. Final independent review is pending. |
 | AC-62, AC-63 | Done | `TestAcceptedCorrectionStartsOnlyRepairedPeers`, `TestAcceptedCorrectionDistinguishesMaterialSettings`, `TestAcceptedDynamicCorrectionStartsWaitingMembers`, `TestRefusedPeerStartFirstAttachment`, `TestRefusedPeerStartFailedCompensation`, `doctor-bgp-peers-not-started.ci` | Only accepted publication releases a repaired peer. The command path re-establishes and receives End-of-RIB. |
+
+### AC-61 closure preflight
+
+`Reactor.liveReactorFindings` uses host commands from listener failures and from the transient address-watch failure in `Diagnostic.Fix`. `Peer.livePeerFindings` uses `privilege.RestartRemedy`, whose systemd case is a host command and whose foreground case is prose. The Doctor findings must give a Ze command in `Fix` and preserve the host-specific repair instructions in the message. The shared listener errors and privilege helper serve their existing callers. Loosening AC-61 or embedding an unrelated Ze command would leave operators without the required command in the Fix field.
+
+`TestBGPRuntimeNeighborWatchStopped` and `TestBGPRuntimeCaptureStopped` currently accept any non-empty fix. The listener test expects `ss -ltnp`, the address-watch test checks the same helper that produces its Fix and covers only the missing backend, and the encoding-context test expects the supervisor guidance in Fix. These tests need exact commands from the findings, with controls for the missing listener address and both watch failure causes. The encoding-context finding must still explain how the process resumes under its supervisor or foreground caller.
+
+The earlier listener, neighbor-watch and encoding-context tests failed on missing findings in `job-doctor-phase4-first-red-203fc7ef.log`. The missing-backend address watch and stopped capture failed on missing findings in `job-doctor-p4-watch-bfd-family-red-94e1e27d.log` and `job-doctor-p4-budget-capture-red-0618cad1.log`. Those runs demonstrate detection. The new command assertions and any new failure paths still need a scoped run.
 
 ### Tests from TDD Plan
 | Test | Status | Location | Notes |
@@ -998,11 +1006,11 @@ The original audit recorded 59 historical log sites. Commit `78fc0c5e35` classif
 
 ## Blocker
 
-Two active specs cite this file inside approved design text. The filter-input restore Task uses a relative Markdown link. The BGP plugins specification cites the route-server grant check in AC-16. `speccitation.danglingInSpec` rejects both paths once this file is removed. The native historical citation form requires a proven deletion and excludes Markdown link targets.
+The filter-input restore spec now uses the permanent graceful-restart documentation. Commit `87fc1f8dfc` carries Thomas's approval. Commit `4d8712f1ba` also fixed the historical login-spec reference that made the repository citation check fail.
 
-Thomas's approval of the two proposed durable references clears the blocker. The restore Task would point to “BGP graceful-restart permission” in `docs/architecture/storage-backends.md`. The BGP plugins AC-16 would point to the route-server attachment row under “BGP problems the supplied configuration alone shows” in `docs/architecture/doctor-and-health-checks.md`. The references preserve the accepted restore behavior and route-server check ownership.
+The BGP plugins specification still cites the engine spec in approved AC-16 at HEAD. The prepared replacement points to the route-server attachment row in `docs/architecture/doctor-and-health-checks.md`. It also aligns diagnostic code ownership with the existing rule that plugins register their own metadata. The independent judge approved the draft digest `2bbac8125eb3`. Thomas's terminal approval is required before that change can land.
 
-The review and scoped evidence are recorded below. After the two references are approved and repointed, finish the outstanding review evidence, check citations and publish the closure with the native commit workflow.
+Run 5 found a retained listener failure that the reactor did not log. The correction and its tests landed in `d284193716`. Thomas's authorization is required for a sixth independent pass. After that pass and the citation publication, check citations and publish the closure through the native commit workflow.
 
 ## Review Gate
 
@@ -1010,7 +1018,7 @@ The review and scoped evidence are recorded below. After the two references are 
 |-------|-------|
 | Artifact | Pending |
 | `./le spec review check` | Pending |
-| Rounds | Run 1 found four issues. Run 2 found two issues. Run 3 found one issue. Independent Run 4 found 0 BLOCKER and 0 ISSUE. |
+| Rounds | Run 1 found four issues. Run 2 found two issues. Run 3 found one issue. Independent Run 4 found 0 BLOCKER and 0 ISSUE. Independent Run 5 found one issue after the AC-61 audit reopened. |
 | Reviewer lenses used | Behavior and wiring against the acceptance criteria, storage authority and concurrent publication, operator documentation and source contracts |
 
 ### Run 1
@@ -1037,6 +1045,12 @@ Review only the absent-provider correction and its sibling caller for PATHS-LIMI
 
 Independent source review returned 0 BLOCKER and 0 ISSUE. Both test approvals were recorded. All seven scoped tests passed with the race detector, and the family fix landed in `ea96836b01`. All three final daemon fixtures passed on the current tree. The scoped lint invocation stopped before analysis because the host fingerprint rejected git-ignored generated Go files from the in-progress YANG migration, including `internal/component/bgp/yang/compiled.go`. It returned exit 2 and gave no changed-line findings. The machine artifact remains pending.
 
+### Run 5 scope
+
+Review the AC-61 remedy corrections and their sibling callers. Trace Doctor's missing-address, in-use-port and other listener findings from the bind refusal and check that direct bind errors keep their host guidance. Trace unregistered and interrupted address watches through the worker to Doctor. Confirm that both Ze inspection commands resolve through the command model and that the log query selects the same component that records the failure. Verify the encoding-context remedy against daemon restart, including a managed service and the foreground caller's responsibility to start Ze again. Verify the exact `Fix` assertions for listener, address watch, neighbor watch, encoding context and configured capture. Review the changed documentation and the original detection failures separately from the precise command proof. Reconcile the reviewed paths with the final committed blobs before recording any verdict.
+
+Independent review confirmed the command wiring and gave 0 BLOCKER and 1 ISSUE. A failed MD5 rebind can leave an existing peer claiming a stopped listener. Doctor retains that bind failure and suggests a reactor log query. `Reactor.addPeerLocked` previously returned the error to the caller without logging it on that path. Commit `d284193716` logs the failure and tests it with a real occupied port. That test failed for the missing log when the new call was removed. A sixth independent pass requires Thomas's authorization under the review limit.
+
 ### Findings fixed
 
 | # | Severity | Finding | Location | Fixed by |
@@ -1048,6 +1062,7 @@ Independent source review returned 0 BLOCKER and 0 ISSUE. Both test approvals we
 | 5 | ISSUE | An inherited family is still effective after the AC-35 or PATHS-LIMIT command deletes its entry from the peer. | `reactor/doctor_live.go` `Peer.livePeerFindings`; `bgp/config/resolve.go` `ResolveBGPTree` | `ea96836b01` gives the local `mode disable` command. `TestEditorDisablesInheritedFamilyForOneMember` verifies the selected peer and its sibling. |
 | 6 | ISSUE | The AC-50 remedy deep-copies compiled registrations, including their YANG models, once for each affected source while the reactor holds a read lock. | `reactor/doctor_live.go` `Reactor.liveReactorFindings`; `reactor/doctor_recovery_owner.go` `Reactor.recoveryProviderFix` | `2ea85376ce`, the three recovery owner tests and `TestUniqueSelectableCommandProvider` passed under the race detector. |
 | 7 | ISSUE | The family remedy requires restoring an unregistered provider before disabling the family. A disabled family requires no provider in the BGP configuration parser. | `reactor/doctor_live.go` `familyDisableFix`; `reactor/config.go` `parseFamiliesFromTree`; `config/validate_sections.go` `knownUnwalkedValidatorSections` | `ea96836b01` uses the saved family key. `TestEditorDisablesFamilyWithMissingRegistration` verifies the editor output through production validation, and the reactor tests pin the printed command. |
+| 8 | ISSUE | Doctor's log remedy cannot show a retained bind failure when adding an MD5 peer fails to reopen an existing listener. The failed addition returns its error but does not log the loss for existing peers. | `reactor/reactor_peers.go` `Reactor.addPeerLocked`; `reactor/listen_refusal.go` `logListenRefusal` | `d284193716`, `TestAddPeerMD5RebindRefusalLogsRetainedListenerFailure` passed under the race detector and failed specifically for the absent log when the new call was removed. |
 
 ## Pre-Commit Verification
 
@@ -1064,12 +1079,15 @@ Independent source review returned 0 BLOCKER and 0 ISSUE. Both test approvals we
 | AC-13 | A live prefix hold is an error with the count and maximum. | `TestShowDoctorReportsActivePrefixHold` exercises a real OPEN/KEEPALIVE exchange, two prefixes against maximum one, the doctor finding, the separate warning and cleanup. Passed under the race detector as part of the eight-test package run. |
 | AC-48 | A rejected preparation leaves daemon commands live, and a retry grants one restart. | The dispatcher test injects a partial real `WriteAt` followed by `EIO` for restart, reboot and full restore. All subtests passed in `job-unit-pkg-4a19dc66.log`. |
 | AC-59 | Active BGP engine diagnostic sites resolve to registered codes. | `TestBGPEngineSitesCovered` and `TestBGPEngineCheckPhases` passed in `job-unit-pkg-5e8ca662.log`. The native `arch doctor-coverage report` lists the one permitted BGP engine exception, `log.Error` for `bgp plugin failed`, and the reactor's `bgp` health row. |
+| AC-61 | The corrected listener, watch, context and capture findings give the exact operator command. | The nine focused race tests passed in `ac61-bgp-remedies-final.log`. All six command tests rejected nonempty prose. The MD5 test rejected a missing log for an actual address-in-use error. |
+| RFC 4271 MED ingress proof | A configured MED change reaches the RIB before route selection. | Both tagged tests passed with the race detector. Commit `24cf8ca921` records the independent verdict and refreshes the affected fingerprints. `./le rfc discriminate id RFC4271-5.1.4-3` found two current producer-break records. The full RFC check no longer reports the MED requirement or this spec's shifted file fingerprints. Other verdicts and requirements still report repository-wide findings. |
 
 ### Wiring Verified
 | Entry Point | .ci File | Verified |
 |-------------|----------|----------|
 | Daemon `show doctor` | `test/plugin/doctor-bgp-session-stuck.ci` | The report renders the stuck-peer warning with its fix. |
 | SSH commit | `test/plugin/doctor-bgp-peers-not-started.ci` | Repair starts the peer, delivers IPv4 End-of-RIB and clears the finding. |
+| Held-peer recovery on the current fixture inputs | `c4c11b6324`, `doctor-bgp-cold-family.ci` and `doctor-bgp-peers-not-started.ci` | Explicit reject policy preserves the closed routes and the original repair assertions. Both fixtures passed 80 iterations under load and passed after promotion. |
 | Local `ze doctor` | `test/ui/doctor-bgp-rfc8212.ci`, `test/ui/doctor-bgp-peer-incomplete.ci` | Saved-tree findings name the peer and give the editor repair. |
 | Daemon health registry | `TestBGPHealthRowDegradesOnSessionStuck` | A named end-to-end Go control reads the registered BGP health row. |
 | Coverage scanner | `TestBGPEngineSitesCovered` | Loads the engine sources and resolves code declarations. |
@@ -1095,7 +1113,8 @@ Independent source review returned 0 BLOCKER and 0 ISSUE. Both test approvals we
 | Held peer recovery and incomplete settings | `register_doctor_runtime.go` `peersNotStartedFinding`; `config_findings_doctor.go` `doctorCheckBGPPeerComplete`; `doctor-bgp-cold-family.ci` | `features/system-readiness.md`, `docs/features/ai-first.md`, `docs/guide/health-checks.md` and `docs/guide/bgp-peering.md` describe the findings and operator steps. |
 | Architecture source references | `./le spec citation anchors spec plan/release/validation/spec-doctor-coverage-6-bgp-engine.md` | Command exited 0. It reports mentions elsewhere in the declared subsystem directories as notes. |
 | Documentation index | `./le doc index check` | The rerun resolved the repaired wire-observer anchor. Four other anchors referring to the shared peer summary and recovery pool remain unresolved, along with two stale generated maps. |
-| Spec citations | `./le spec citation` | The baseline run reported one dangling historical self-reference in `spec-login-identity-for-looking-glass-and-gnmi`. The two approved references to this BGP engine spec still require clearance before removal. |
+| Spec citations | `./le spec citation` | The working-tree check passed after the historical login-spec repair in `4d8712f1ba` and the drafted BGP plugins change. At HEAD, AC-16 in the BGP plugins spec still requires terminal approval and publication before removal here. |
+| Doctor listener, address watch and restart remedies | `listenerDoctorFailure`, `addressWatchFix`, `Peer.livePeerFindings` and `Reactor.addPeerLocked` | Commit `d284193716` documents the commands and the MD5 rebind error in the reactor log. The full documentation check still reports shipping wiki command-catalog drift and shared tooling findings. |
 
 ### Security Review
 
