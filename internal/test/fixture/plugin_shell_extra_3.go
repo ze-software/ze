@@ -20,6 +20,7 @@ import (
 	"golang.org/x/crypto/ssh"
 
 	"github.com/ze-software/ze/internal/component/cli/sshclient"
+	"github.com/ze-software/ze/internal/component/config/storage"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
@@ -80,14 +81,14 @@ func writeGRMarkerExtra3(timestamp int64) Driver {
 			return fmt.Errorf("create marker store: %w", err)
 		}
 		defer store.Close() //nolint:errcheck // fixture cleanup
-		marker := []byte{
-			byte(timestamp >> 56), byte(timestamp >> 48), byte(timestamp >> 40), byte(timestamp >> 32),
-			byte(timestamp >> 24), byte(timestamp >> 16), byte(timestamp >> 8), byte(timestamp),
+		owner, err := storage.RestartMarkerFor(store)
+		if err != nil {
+			return err
 		}
-		if err := store.WriteKey("meta/bgp/gr-marker", marker); err != nil {
-			return fmt.Errorf("write GR marker: %w", err)
+		if err := owner.ReserveRestartMarker(); err != nil {
+			return err
 		}
-		return nil
+		return owner.PrepareRestartMarker(time.Unix(timestamp, 0), "")
 	}
 }
 

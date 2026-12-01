@@ -1109,6 +1109,7 @@ func (e *engineStartupSink) onCapabilities(input *rpc.DeclareCapabilitiesInput) 
 		logger().Error("plugin capability conflict", "plugin", caps.PluginName, "error", err)
 		return fmt.Errorf("capability conflict: %w", err)
 	}
+	e.s.publishCapabilities([]string{caps.PluginName})
 	return nil
 }
 

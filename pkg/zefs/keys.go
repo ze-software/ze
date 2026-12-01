@@ -23,7 +23,6 @@ var (
 	KeyWebCert                  = MustRegister(KeyEntry{Pattern: "meta/web/cert", Description: "HTTPS certificate (PEM)", Private: true})
 	KeyWebKey                   = MustRegister(KeyEntry{Pattern: "meta/web/key", Description: "HTTPS private key (PEM)", Private: true})
 	KeyInstanceAdminDisabled    = MustRegister(KeyEntry{Pattern: "meta/instance/admin-disabled", Description: "Admin login disabled (RADIUS-only)"})
-	KeyGRMarker                 = MustRegister(KeyEntry{Pattern: "meta/bgp/gr-marker", Description: "Graceful restart marker (8-byte expiry)"})
 	KeyOSPFAuthBootCount        = MustRegister(KeyEntry{Pattern: "meta/ospf/auth/boot-count", Description: "OSPFv2 cryptographic-auth boot count (4-byte, RFC 7474 monotonic high word)"})
 	KeyHistoryMax               = MustRegister(KeyEntry{Pattern: "meta/history/max", Description: "Maximum history entries per mode"})
 	KeyHistory                  = MustRegister(KeyEntry{Pattern: "meta/history/{username}/{mode}", Description: "Per-user command history"})

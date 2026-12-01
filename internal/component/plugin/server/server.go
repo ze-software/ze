@@ -115,11 +115,12 @@ type Server struct {
 	stopHooks         stopHooks               // Work a command started that Stop ends (stop_hooks.go)
 
 	// Plugin registration protocol
-	coordinator           *plugin.StartupCoordinator             // Active tier coordinator (observed by tier startup tests)
-	coordinatorMu         sync.Mutex                             // Protects coordinator reads/writes
-	beforeStageTransition func()                                 // Optional test gate before tier stageTransition
-	registry              *plugin.PluginRegistry                 // Command/capability registry
-	capInjector           *plugin.CapabilityInjector             // Capability injection for OPEN
+	coordinator           *plugin.StartupCoordinator // Active tier coordinator (observed by tier startup tests)
+	coordinatorMu         sync.Mutex                 // Protects coordinator reads/writes
+	beforeStageTransition func()                     // Optional test gate before tier stageTransition
+	registry              *plugin.PluginRegistry     // Command/capability registry
+	capInjector           *plugin.CapabilityInjector // Capability injection for OPEN
+	capabilityPublication capabilityPublication
 	runtimeFamilies       map[string][]family.FamilyRegistration // dynamic families committed by each plugin
 	runtimeFamiliesMu     sync.Mutex
 
@@ -178,11 +179,13 @@ type Server struct {
 	// has closed.
 	optionalLeftOut []optionalLeftOut
 
-	configLoader          ConfigLoader           // Loads new config tree for ReloadFromDisk
-	fullReload            FullReloadFunc         // Runs hub-level reload for daemon-reload RPC
-	rebootFunc            func()                 // Set by daemon; called on "daemon reboot" RPC
-	shutdownFunc          func()                 // Set by daemon; reactor-independent daemon shutdown (used when no BGP reactor is present)
-	daemonRestart         atomic.Pointer[func()] // Installed by the daemon; one shared in-place restart action.
+	configLoader          ConfigLoader                        // Loads new config tree for ReloadFromDisk
+	fullReload            FullReloadFunc                      // Runs hub-level reload for daemon-reload RPC
+	rebootFunc            func()                              // Set by daemon; called on "daemon reboot" RPC
+	shutdownFunc          func()                              // Set by daemon; reactor-independent daemon shutdown (used when no BGP reactor is present)
+	daemonRestart         atomic.Pointer[func()]              // Installed by the daemon; one shared in-place restart action.
+	restartPreparation    func(context.Context, string) error // Protected by lifecycleMu.
+	acceptedStop          terminalStop                        // Protected by lifecycleMu.
 	shutdownRequested     chan struct{}
 	shutdownRequestedOnce sync.Once
 

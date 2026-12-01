@@ -131,6 +131,33 @@ re-establishment rather than waiting for Ze to re-advertise.
 <!-- source: internal/component/bgp/grmarker/grmarker.go -- SetRBit, SetFBit -->
 <!-- source: internal/plugins/fib/kernel/register.go -- preservesForwardingState -->
 
+When the running configuration enables BGP graceful restart, Ze reserves a
+private record beside the database. A restart, reboot or full-data restore
+with a graceful restart window records its expiry before the command succeeds.
+The next start consumes that permission once. An unexpired permission sets the
+Restart State bit. The forwarding plane determines the Forwarding State bit.
+
+A backup carries no permission to claim a restart. Ze ignores the old
+`meta/bgp/gr-marker` value in a database or backup created by an older version.
+A full restore can use the permission the receiving daemon recorded for that
+particular replacement.
+
+If reservation fails, `ze show doctor` reports `doctor-bgp-gr-marker`.
+A failed marker preparation rejects the command and keeps the current BGP
+sessions running. If startup cannot read or durably consume the local marker,
+the Restart State and Forwarding State bits stay clear. Read the startup
+failure with `ze show errors`. Correct the reported filesystem problem, such
+as denied directory access or insufficient space. A new accepted Graceful
+Restart declaration retries the reservation. For an active reservation
+failure, doctor gives the command for the configured endpoint, for example
+`ze request plugin restart gr` for the `gr` endpoint above. After the
+reservation succeeds, repeat the original restart, reboot or restore command.
+<!-- source: internal/component/bgp/config/register.go -- reserveGRMarker, prepareGRMarker -->
+<!-- source: internal/component/bgp/config/loader.go -- consumeGRMarker, reportGRMarkerFailure -->
+<!-- source: internal/component/config/storage/restart_marker.go -- RestartMarkerFor, PrepareRestartMarker, ConsumeRestartMarker -->
+<!-- test: internal/component/bgp/config/gr_marker_reservation_test.go TestBGPStartupRequiresLocalRestartPermission -->
+<!-- test: internal/component/bgp/config/gr_marker_doctor_test.go TestBGPGRMarkerStartupReportsStorageFailure -->
+
 ### Normal Session
 
 1. Peer session establishes, GR capability negotiated in OPEN

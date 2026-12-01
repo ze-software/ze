@@ -262,7 +262,6 @@ func TestAllProductionKeysRegistered(t *testing.T) {
 		"meta/instance/admin-disabled":    true,
 		"meta/web/cert":                   true,
 		"meta/web/key":                    true,
-		"meta/bgp/gr-marker":              true,
 		"meta/config/last-known-good":     true,
 		"meta/history/max":                true,
 		"meta/history/{username}/{mode}":  true,
@@ -278,6 +277,9 @@ func TestAllProductionKeysRegistered(t *testing.T) {
 		found[e.Pattern] = true
 	}
 
+	if found["meta/bgp/gr-marker"] {
+		t.Error("the local BGP restart grant must not be advertised as a portable key")
+	}
 	for pattern := range expected {
 		if !found[pattern] {
 			t.Errorf("expected key %q to be registered", pattern)

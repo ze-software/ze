@@ -15,6 +15,9 @@ const (
 	codeDoctorBGPRouteNotSent            = "doctor-bgp-route-not-sent"
 	codeDoctorBGPCachePressure           = "doctor-bgp-cache-pressure"
 	codeDoctorBGPMalformedFromPeer       = "doctor-bgp-malformed-from-peer"
+	// CodeDoctorBGPGRMarker identifies a failure reserving, preparing or consuming the
+	// local graceful-restart marker.
+	CodeDoctorBGPGRMarker = "doctor-bgp-gr-marker"
 	// CodeDoctorBGPRFC8212NoPolicy is the doctor diagnostic code "doctor-bgp-rfc8212-no-policy".
 	CodeDoctorBGPRFC8212NoPolicy = "doctor-bgp-rfc8212-no-policy"
 	// CodeDoctorBGPCaptureDirectory is the doctor diagnostic code "doctor-bgp-capture-directory".
@@ -109,6 +112,12 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 	{Code: codeDoctorBGPCaptureStopped, Title: "A running BGP capture stopped recording",
 		Description: "The configured file exceeded its size limit or a write or rotation failed. Check the named file, free disk space or adjust the maximum size and rotation policy, then start a fresh capture.", Examples: []string{exampleShowDoctor}},
 
+	{
+		Code:        CodeDoctorBGPGRMarker,
+		Title:       "BGP graceful restart marker unavailable",
+		Description: "BGP could not reserve, prepare or consume its local graceful restart marker. Failed preparation rejects the requested restart, reboot or restore and leaves Ze serving. Failed consumption starts BGP without restart flags. Correct the reported filesystem access or capacity failure. Restarting the named capability provider retries the reservation. Then repeat the original request.",
+		Examples:    []string{exampleShowErrors, exampleShowDoctor},
+	},
 	{
 		Code:  codeDoctorBGPPeerNotReading,
 		Title: "BGP session closed: the peer accepted no data for the write budget",

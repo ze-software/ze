@@ -1967,7 +1967,7 @@ func (r *Reactor) Stop() {
 // list makes silence start working; it can never make a Cease work.
 //
 // The caller writes the RFC 4724 restarting-speaker marker on this path
-// (cmd/ze/hub/infra_setup.go, grmarker.Write) so the next start sets R=1. A
+// (cmd/ze/hub/infra_setup.go, infra.PrepareGRMarker) so the next start sets R=1. A
 // Cease sent one line later would tell every peer to drop exactly the routes
 // that marker asks them to keep. RFC 8538 is the extension that lets a
 // NOTIFICATION coexist with graceful restart, and Ze does not implement it

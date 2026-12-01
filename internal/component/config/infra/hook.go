@@ -63,7 +63,7 @@ type ReactorHandle interface {
 	// Stop signals the reactor to shut down for good, telling each peer why.
 	Stop()
 	// StopForRestart signals the reactor to shut down in silence, for a stop
-	// this daemon means to come back from. It pairs with WriteGRMarker: a
+	// this daemon means to come back from. It pairs with PrepareGRMarker: a
 	// restarting speaker asks its peers to hold its routes, and RFC 4724
 	// Section 5 has a peer DELETE them on any NOTIFICATION, unconditionally.
 	StopForRestart()

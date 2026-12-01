@@ -12,10 +12,55 @@ import (
 	"github.com/ze-software/ze/internal/core/opererr"
 )
 
-// CaptureRestartCompletion captures the installed restart action without
-// running it. The caller MUST complete its accepted response before invoking
-// the returned function. A canceled or stopping caller receives no action.
+// CaptureRestartCompletion prepares an ordinary restart. Only the transport
+// completing the accepted reply releases the captured daemon action.
 func (s *Server) CaptureRestartCompletion(ctx context.Context) (func(), error) {
+	action, err := s.captureRestart(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return s.acceptStop(ctx, stopRestart, "", action)
+}
+
+type stopKind uint8
+
+const (
+	stopShutdown stopKind = iota + 1
+	stopRestart
+	stopReboot
+	stopRestore
+)
+
+type terminalStop struct {
+	kind     stopKind
+	complete func()
+}
+
+// CaptureRestoreRestart captures this daemon's installed restart action before
+// reading the backup. The recovery owner calls prepare with the verified stage
+// identity immediately before accepting it. Only an accepted restore may
+// invoke complete, after its response has been written.
+func (s *Server) CaptureRestoreRestart(ctx context.Context) (prepare func(string) error, complete func(), err error) {
+	action, err := s.captureRestart(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	var accepted func()
+	return func(recoveryID string) error {
+			if recoveryID == "" {
+				return errors.New("the verified recovery identity is missing")
+			}
+			var prepareErr error
+			accepted, prepareErr = s.acceptStop(ctx, stopRestore, recoveryID, action)
+			return prepareErr
+		}, func() {
+			if accepted != nil {
+				accepted()
+			}
+		}, nil
+}
+
+func (s *Server) captureRestart(ctx context.Context) (func(), error) {
 	if s == nil {
 		return nil, daemonRestartUnavailableError()
 	}
@@ -36,10 +81,51 @@ func (s *Server) CaptureRestartCompletion(ctx context.Context) (func(), error) {
 	if action == nil {
 		return nil, daemonRestartUnavailableError()
 	}
-	return sync.OnceFunc(func() {
-		(*action)()
+	return *action, nil
+}
+
+// acceptStop serializes the last fallible preparation with terminal admission.
+// A second ordinary restart can share the accepted receipt. A different kind
+// of stop cannot replace it while the first transport still owes its reply.
+func (s *Server) acceptStop(ctx context.Context, kind stopKind, recoveryID string, action func()) (func(), error) {
+	s.lifecycleMu.Lock()
+	defer s.lifecycleMu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if err := s.CheckAdmission(); err != nil {
+		return nil, err
+	}
+	if s.stopUnderWay() {
+		return nil, errServerStopped
+	}
+	if s.acceptedStop.complete != nil {
+		if kind == s.acceptedStop.kind && kind != stopRestore {
+			return s.acceptedStop.complete, nil
+		}
+		return nil, opererr.New("another daemon stop was already accepted",
+			"the daemon is completing the earlier request", "ze status")
+	}
+	if kind != stopShutdown && s.restartPreparation != nil {
+		if err := s.restartPreparation(ctx, recoveryID); err != nil {
+			return nil, opererr.Wrap(err, "graceful restart preparation failed",
+				"the current daemon and peers are still running", "ze doctor")
+		}
+	}
+	complete := sync.OnceFunc(func() {
+		action()
 		s.SignalShutdownRequested()
-	}), nil
+	})
+	s.acceptedStop = terminalStop{kind: kind, complete: complete}
+	return complete, nil
+}
+
+// SetRestartPreparation installs the durable precondition used for restart,
+// reboot and recovery. recoveryID is empty for a plain restart or reboot.
+func (s *Server) SetRestartPreparation(prepare func(context.Context, string) error) {
+	s.lifecycleMu.Lock()
+	defer s.lifecycleMu.Unlock()
+	s.restartPreparation = prepare
 }
 
 // SetRestartFunc installs the daemon's in-place restart action. It MUST record
@@ -90,6 +176,15 @@ func handleDaemonRestart(ctx *CommandContext, validated command.ValidatedArgs) (
 func daemonRestartUnavailable() (*plugin.Response, error) {
 	refusal := daemonRestartUnavailableError()
 	return plugin.OperatorErrorResponse(refusal), refusal
+}
+
+func lifecycleRefusal(err error) (*plugin.Response, error) {
+	refusal, ok := errors.AsType[*opererr.Error](err)
+	if !ok {
+		refusal = opererr.Wrap(err, "daemon stop was not accepted",
+			"the requested action did not run", "ze status")
+	}
+	return plugin.OperatorErrorResponse(refusal), err
 }
 
 func daemonRestartUnavailableError() *opererr.Error {

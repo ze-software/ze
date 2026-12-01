@@ -52,6 +52,9 @@ func init() {
 	if err := diagnostic.RegisterEventCode(diagnostic.EventCode{Code: codeDoctorBGPMalformedFromPeer}); err != nil {
 		panic("BUG: bgp reactor: malformed UPDATE from peer event code registration failed: " + err.Error())
 	}
+	if err := diagnostic.RegisterEventCode(diagnostic.EventCode{Code: CodeDoctorBGPGRMarker}); err != nil {
+		panic("BUG: bgp reactor: GR marker event code registration failed: " + err.Error())
+	}
 	for _, event := range sessionEventCodes {
 		if err := diagnostic.RegisterEventCode(event); err != nil {
 			panic("BUG: bgp reactor: session event code registration failed: " + err.Error())

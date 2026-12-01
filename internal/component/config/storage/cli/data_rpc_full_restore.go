@@ -17,12 +17,12 @@ import (
 // producer. write MUST finish its complete stable export before returning; its
 // bytes become an independent lifecycle-owned snapshot before acceptance.
 func AcceptFullRestoreWriter(ctx *pluginserver.CommandContext, write func(io.Writer) error) (*zePlugin.Response, error) {
-	return acceptFullRestore(ctx, func(admission *storage.RecoveryAdmission) (storage.RecoveryReceipt, error) {
-		return admission.StageWriter(ctx.Context(), write)
+	return acceptFullRestore(ctx, func(admission *storage.RecoveryAdmission, prepare func(string) error) (storage.RecoveryReceipt, error) {
+		return admission.StageWriter(ctx.Context(), write, prepare)
 	})
 }
 
-func acceptFullRestore(ctx *pluginserver.CommandContext, stage func(*storage.RecoveryAdmission) (storage.RecoveryReceipt, error)) (*zePlugin.Response, error) {
+func acceptFullRestore(ctx *pluginserver.CommandContext, stage func(*storage.RecoveryAdmission, func(string) error) (storage.RecoveryReceipt, error)) (*zePlugin.Response, error) {
 	target := dataRPC.Load()
 	if target == nil {
 		return fullRestoreLifecycleUnavailable(), nil
@@ -34,11 +34,11 @@ func acceptFullRestore(ctx *pluginserver.CommandContext, stage func(*storage.Rec
 	if ctx == nil {
 		return fullRestoreLifecycleUnavailable(), nil
 	}
-	complete, err := ctx.Server.CaptureRestartCompletion(ctx.Context())
+	prepare, complete, err := ctx.Server.CaptureRestoreRestart(ctx.Context())
 	if err != nil {
 		return fullRestoreFailure(err), nil
 	}
-	receipt, err := stage(admission)
+	receipt, err := stage(admission, prepare)
 	if err != nil {
 		return fullRestoreFailure(err), nil
 	}

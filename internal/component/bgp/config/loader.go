@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"github.com/ze-software/ze/internal/chaos"
-	"github.com/ze-software/ze/internal/component/bgp/grmarker"
 	"github.com/ze-software/ze/internal/component/bgp/reactor"
 	"github.com/ze-software/ze/internal/component/config"
 	_ "github.com/ze-software/ze/internal/component/config/migration" // init() registers migration function
@@ -156,7 +155,7 @@ func injectChaos(r *reactor.Reactor, coord registry.CoordinatorAccessor) {
 	chaosLogger.Info("chaos self-test mode enabled", "seed", resolvedSeed, "rate", rate)
 }
 
-// readGRMarker reads and removes the Graceful Restart marker from storage.
+// readGRMarker consumes the local restart authorization before setting the restart flags.
 // RFC 4724 Section 4.1: reactor uses the expiry to set R bit in OPEN capabilities.
 //
 // tree is the configuration this start is running, and it answers the second
@@ -172,16 +171,43 @@ func readGRMarker(r *reactor.Reactor, store storage.Storage, tree map[string]any
 	if store == nil {
 		return
 	}
-	if expiry, ok := grmarker.Read(store, time.Now()); ok {
-		preserved := registry.ForwardingStatePreserved(tree)
-		r.SetRestartUntil(expiry)
-		r.SetForwardingPreserved(preserved)
-		slogutil.Logger("bgp.gr").Info("GR restart marker found",
-			"expires", expiry, "forwarding-preserved", preserved)
+	owner, err := storage.RestartMarkerFor(store)
+	if err != nil {
+		reportGRMarkerFailure("open", err, grStartupFix)
+		return
 	}
-	if err := grmarker.Remove(store); err != nil {
-		slogutil.Logger("bgp.gr").Warn("failed to remove GR marker", "error", err)
+	consumeGRMarker(r, owner, tree)
+}
+
+func consumeGRMarker(r *reactor.Reactor, owner storage.RestartMarkerStorage, tree map[string]any) {
+	expiry, err := owner.ConsumeRestartMarker(time.Now())
+	if err != nil {
+		reportGRMarkerFailure("consume", err, grStartupFix)
+		return
 	}
+	if expiry.IsZero() {
+		return
+	}
+	preserved := registry.ForwardingStatePreserved(tree)
+	r.SetRestartUntil(expiry)
+	r.SetForwardingPreserved(preserved)
+	slogutil.Logger("bgp.gr").Info("GR restart marker found", "expires", expiry, "forwarding-preserved", preserved)
+}
+
+const grStartupFix = "ze show errors"
+
+// reportGRMarkerFailure records the rejected storage operation and its cause.
+func reportGRMarkerFailure(operation string, err error, fix string) {
+	var message textbuf.Buffer
+	message.Str("BGP could not ").Str(operation).Str(" its graceful restart marker: ").Err(err)
+	if operation == "prepare" {
+		message.Str(". Correct the filesystem failure and restart the capability provider before retrying the original request.")
+	} else {
+		message.Str(". BGP started cold. Inspect the reported filesystem failure. The next graceful restart capability declaration retries the local reservation.")
+	}
+	problem := message.String()
+	slogutil.Logger("bgp.gr").Warn(problem, "code", reactor.CodeDoctorBGPGRMarker, "fix", fix)
+	report.RaiseErrorFix("bgp", reactor.CodeDoctorBGPGRMarker, "GR marker "+operation, report.FitMessage(problem), fix)
 }
 
 // formatResponseData converts a command response Data value to a JSON string.

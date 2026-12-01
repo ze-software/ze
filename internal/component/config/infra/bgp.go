@@ -77,17 +77,19 @@ type BGPPeerSummaries struct {
 // and summarizes them. It does not modify the tree.
 type BGPPeerSummarizer func(tree *config.Tree) (BGPPeerSummaries, error)
 
-// GRMarkerWriter persists the RFC 4724 graceful-restart marker so the engine
-// sets the Restarting bit on its next OPEN. Called on operator-initiated
-// restart/reboot, with the capabilities every loaded plugin injected.
-type GRMarkerWriter func(caps []plugin.InjectedCapability, store storage.Storage)
+// GRMarkerHooks connects the always-on daemon to the BGP owner of restart
+// authorization. Other builds have no BGP restart precondition.
+type GRMarkerHooks struct {
+	Reserve func([]plugin.InjectedCapability, storage.Storage)
+	Prepare func([]plugin.InjectedCapability, storage.Storage, string) error
+}
 
 var (
 	bgpTreeResolver    BGPTreeResolver
 	bgpPeerValidator   BGPPeerValidator
 	bgpPolicyValidator BGPPolicyValidator
 	bgpPeerSummarizer  BGPPeerSummarizer
-	grMarkerWriter     GRMarkerWriter
+	grMarkerHooks      GRMarkerHooks
 )
 
 // SetBGPTreeResolver registers the engine's bgp{} resolver. Called from the
@@ -107,9 +109,8 @@ func SetBGPPolicyValidator(fn BGPPolicyValidator) { bgpPolicyValidator = fn }
 // gated BGP config package's init().
 func SetBGPPeerSummarizer(fn BGPPeerSummarizer) { bgpPeerSummarizer = fn }
 
-// SetGRMarkerWriter registers the engine's graceful-restart marker writer.
-// Called from the gated BGP config package's init().
-func SetGRMarkerWriter(fn GRMarkerWriter) { grMarkerWriter = fn }
+// SetGRMarkerHooks installs the BGP implementation at registration.
+func SetGRMarkerHooks(hooks GRMarkerHooks) { grMarkerHooks = hooks }
 
 // errNoBGPEngine reports a tree that carries BGP configuration on a binary with
 // no BGP engine to resolve it.
@@ -180,12 +181,18 @@ func SummarizeBGPPeers(tree *config.Tree) (BGPPeerSummaries, error) {
 	return bgpPeerSummarizer(tree)
 }
 
-// WriteGRMarker persists the graceful-restart marker through the registered
-// engine. A no-op when no engine is compiled in: without a BGP speaker there is
-// no session for a peer to treat as restarting.
-func WriteGRMarker(caps []plugin.InjectedCapability, store storage.Storage) {
-	if grMarkerWriter == nil {
-		return
+// ReserveGRMarker prepares local storage for the declared BGP restart window.
+func ReserveGRMarker(caps []plugin.InjectedCapability, store storage.Storage) {
+	if grMarkerHooks.Reserve != nil {
+		grMarkerHooks.Reserve(caps, store)
 	}
-	grMarkerWriter(caps, store)
+}
+
+// PrepareGRMarker durably authorizes this restart, optionally bound to the
+// private staged restore. A failed preparation must reach the requester.
+func PrepareGRMarker(caps []plugin.InjectedCapability, store storage.Storage, recoveryID string) error {
+	if grMarkerHooks.Prepare == nil {
+		return nil
+	}
+	return grMarkerHooks.Prepare(caps, store, recoveryID)
 }

@@ -66,11 +66,11 @@ func TestPluginKeyOwners(t *testing.T) {
 		{
 			name: "two names granted",
 			grants: []grant{
-				{"owner-b", []zefs.KeyEntry{zefs.KeyGRMarker}},
-				{"owner-a", []zefs.KeyEntry{zefs.KeyGRMarker}},
+				{"owner-b", []zefs.KeyEntry{zefs.KeyOSPFAuthBootCount}},
+				{"owner-a", []zefs.KeyEntry{zefs.KeyOSPFAuthBootCount}},
 				{"owner-other", []zefs.KeyEntry{zefs.KeyHistoryMax}},
 			},
-			key:  "meta/bgp/gr-marker",
+			key:  "meta/ospf/auth/boot-count",
 			want: []string{"owner-a", "owner-b"},
 		},
 		{
@@ -107,13 +107,13 @@ func TestPluginKeyOwners(t *testing.T) {
 // elements, and ask again.
 func TestPluginKeyOwnersAnswerIsACopy(t *testing.T) {
 	isolateGrants(t)
-	RegisterPluginKeys("owner-a", zefs.KeyGRMarker)
-	RegisterPluginKeys("owner-b", zefs.KeyGRMarker)
-	first := PluginKeyOwners("meta/bgp/gr-marker")
+	RegisterPluginKeys("owner-a", zefs.KeyOSPFAuthBootCount)
+	RegisterPluginKeys("owner-b", zefs.KeyOSPFAuthBootCount)
+	first := PluginKeyOwners("meta/ospf/auth/boot-count")
 	for i := range first {
 		first[i] = "changed"
 	}
-	second := PluginKeyOwners("meta/bgp/gr-marker")
+	second := PluginKeyOwners("meta/ospf/auth/boot-count")
 	if !slices.Equal(second, []string{"owner-a", "owner-b"}) {
 		t.Fatalf("second answer = %q after the first was changed, want [owner-a owner-b]", second)
 	}

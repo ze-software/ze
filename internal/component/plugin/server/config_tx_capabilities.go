@@ -145,3 +145,13 @@ func sortedCapabilityPlugins(declarations map[string]*plugin.PluginCapabilities)
 	slices.Sort(names)
 	return names
 }
+
+// publishedNames identifies the owners of the accepted replacement.
+func (stage *capabilityStage) publishedNames() []string {
+	stage.mu.Lock()
+	defer stage.mu.Unlock()
+	if !stage.installed {
+		return nil
+	}
+	return sortedCapabilityPlugins(stage.staged)
+}

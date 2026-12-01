@@ -17,10 +17,10 @@
 
 | Fact | Source | Status | Date |
 |------|--------|--------|------|
-| `request reboot` (`handleDaemonReboot`) first calls `RequireReactor`, which passes on a daemon `ze start` runs whether or not a BGP reactor is attached: `runYANGConfig` gives the plugin server a `*plugin.Coordinator` as its reactor, `Server.Reactor` answers `Coordinator.FullReactor()` for it, and `FullReactor` answers the coordinator itself when no BGP reactor is attached. | internal/component/plugin/server/system.go handleDaemonReboot, internal/component/plugin/server/command.go RequireReactor, internal/component/plugin/server/server.go Server.Reactor, internal/component/plugin/coordinator.go Coordinator.FullReactor, cmd/ze/hub/main.go runYANGConfig | verified: the five functions read on 2026-11-28, and a search of the Go under `cmd` and `internal`, tests left out, for `pluginserver.NewServer(` finds two callers: `runYANGConfig`, which passes the coordinator, and `runWebOnly` (`cmd/ze/hub/service_web.go`), which passes no reactor and runs no daemon; no daemon was run | 2026-11-28 |
+| A daemon with an installed host reboot action accepts `request reboot` even when the plugin server has no BGP reactor. The transport releases that action after delivering the successful response. | internal/component/plugin/server/system.go handleDaemonReboot, cmd/ze/hub/main.go runYANGConfig | verified: handleDaemonReboot checks the installed callback. TestRebootWithoutBGP reproduced the former reactor requirement. | 2026-12-01 |
 | `request reboot` answers "reboot not available" unless the plugin server's reboot function is set. Two places set it: `infraSetup`, inside the post-start callback it registers on the BGP reactor, which the BGP config loader reaches through `infra.Run`, and `runYANGConfig`, beside the restart function, for a daemon whose config holds no `bgp` block. On such a daemon the function records the host reboot request and the drain cause `reboot` and stops no session, and `runYANGConfig` calls the host reboot (`rebootHost`) after teardown. A daemon with a `bgp` block refuses `request reboot` until its reactor has started. | internal/component/plugin/server/system.go handleDaemonReboot, cmd/ze/hub/infra_setup.go infraSetup, internal/component/bgp/config/loader_create.go, cmd/ze/hub/main.go runYANGConfig, cmd/ze/hub/drain.go requestRebootStop, cmd/ze/hub/daemon_reboot_reactorless_test.go TestReactorlessDaemonRebootReachesHostReboot | verified: the functions read on 2026-11-29 after the fix to `runYANGConfig`, and a search of the Go under `cmd` and `internal`, tests left out, for `SetRebootFunc(` finds the two calls, in `infraSetup` and `runYANGConfig`; the behaviour through the real boot is what `TestReactorlessDaemonRebootReachesHostReboot` checks, written that day and not yet run when this row was written; no daemon was run | 2026-11-29 |
-| Full-store restore captures the daemon restart action before staging the restore. A staging error returns before the successful response can attach that action to transport completion. | internal/component/config/storage/cli/data_rpc_full_restore.go acceptFullRestore, internal/component/plugin/server/daemon_restart.go CaptureRestartCompletion | verified: traced the capture, stage error return and success callback in the two functions | 2026-12-01 |
-| The current BGP marker writer logs a storage error without returning it. The stop action then stops sessions for restart. When the following start has no valid marker it leaves the Restart State and per-family Forwarding State bits clear. | internal/component/bgp/config/register.go writeGRMarker, cmd/ze/hub/infra_setup.go infraSetup, internal/component/bgp/config/loader.go readGRMarker | verified: the stop action calls the writer and then StopForRestart | 2026-12-01 |
+| Full-store restore captures the daemon's restart action before staging the backup. Once the private snapshot is verified, the storage owner passes its identity to restart preparation. A preparation failure rejects the restore and preserves the running store. | internal/component/config/storage/cli/data_rpc_full_restore.go acceptFullRestore, internal/component/plugin/server/daemon_restart.go CaptureRestoreRestart, internal/component/config/storage/daemon_recovery.go RecoveryAdmission.StageWriter | verified: TestFullRestoreGRMarkerAdmission exercises a refused restore followed by a successful retry | 2026-12-01 |
+| Restart and reboot prepare a local BGP marker before returning success when graceful restart is enabled. If durable publication fails, the operator receives the storage error and the current daemon keeps serving. An accepted response releases teardown after the transport writes it. | internal/component/plugin/server/daemon_restart.go Server.acceptStop, internal/component/bgp/config/register.go prepareGRMarker, cmd/ze/hub/infra_setup.go infraSetup | verified: TestRestartGRMarkerAdmission covers preparation failure, retry and response delivery on both requests | 2026-12-01 |
 | Before accepting a full-store restore, the admission lock covers construction of its on-disk snapshot and ownership record. Only then is the snapshot assigned to the accepted recovery state. | internal/component/config/storage/daemon_recovery.go RecoveryAdmission.StageWriter, internal/component/config/storage/daemon_recovery_snapshot.go buildRecoverySnapshot | verified: StageWriter assigns recoveryAccepted after buildRecoverySnapshot returns | 2026-12-01 |
 
 ---
@@ -1183,19 +1183,20 @@ show status              # Get process status
 <!-- source: internal/core/ipc/yang/ze-system-cmd.yang -- request lifecycle commands -->
 
 `request restart` uses the shared dispatcher, authorization and accounting on
-every command surface. It answers `restart initiated` before the transport
-releases the daemon's restart action. With BGP, the action writes the existing
-graceful-restart marker and stops sessions without a shutdown notification.
+every command surface. When BGP graceful restart is enabled, Ze first saves
+the restart marker on this router. If that write fails, the command reports
+the storage error and the peers stay up. On success, the transport writes
+`restart initiated` and then releases the action that stops the sessions
+without sending a shutdown notification.
 After teardown the daemon exits 75. The generated systemd unit classifies this
 as successful and forces a new start; gokrazy's normal supervision loop also
 retries this exit. A foreground invocation exits 75 and its caller must start
 the next process. A daemon without BGP uses the same stop notification, with no
 BGP marker. The host stays running.
-`request reboot` answers `reboot initiated` and takes the same graceful stop,
-on a daemon with or without BGP. With BGP, its action writes the same
-graceful-restart marker and stops sessions without a shutdown notification,
-and the daemon refuses it until its BGP reactor has started; a daemon without
-BGP has no session to stop. After teardown the daemon reboots the host, which
+`request reboot` uses the same marker preparation and answers `reboot
+initiated` before teardown. A daemon configured with BGP accepts it once its
+reactor has started. A daemon without BGP has no session to stop. After
+teardown the daemon reboots the host, which
 needs root on Linux and is refused on every other system; a refused reboot is
 printed as a warning, and the daemon exits as an ordinary stop does, never 75.
 Bare interactive `stop` and `restart` require confirmation and dispatch the

@@ -7,8 +7,8 @@
 // config resolution (SetBGPTreeResolver), peer validation
 // (SetBGPPeerValidator), peer validation with the RFC 8212 policy-absence
 // report `ze config validate` prints (SetBGPPolicyValidator) and the RFC 4724
-// GR marker writer (SetGRMarkerWriter). With ze_bgp off all six stay nil and every caller takes
-// its no-BGP branch.
+// restart marker reservation and preparation hooks (SetGRMarkerHooks). A build
+// without ze_bgp takes the no-BGP branch at each seam.
 //
 // bgp/config is linked from a package main file rather than from
 // internal/component/bgp/plugin because bgp/config's own tests import

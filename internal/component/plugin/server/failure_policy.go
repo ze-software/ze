@@ -188,12 +188,14 @@ func (s *Server) applyFailurePolicy(proc *process.Process) {
 	case rpc.FailureIgnore, rpc.FailureUnspecified:
 		if s.capInjector != nil {
 			s.capInjector.RemovePluginCapabilities(name)
+			s.publishCapabilities([]string{name})
 		}
 		pm.RecordStopped(name, process.PluginStop{Cause: process.StopPolicyExit, Policy: policy.String(), ExitStatus: exitStatus})
 	default:
 		// Typed plugin registrations are open; unknown policies do not authorize a restart.
 		if s.capInjector != nil {
 			s.capInjector.RemovePluginCapabilities(name)
+			s.publishCapabilities([]string{name})
 		}
 		pm.RecordStopped(name, process.PluginStop{Cause: process.StopPolicyExit, Policy: policy.String(), ExitStatus: exitStatus})
 	}

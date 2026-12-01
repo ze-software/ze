@@ -6,10 +6,10 @@
 # 3. Ze reads marker, finds it expired, discards it (no RestartUntil set)
 # 4. Ze connects to ze-peer, session establishes with R=0 (cold start)
 #
-# VALIDATES: AC-4 -- startup with expired marker produces R=0, marker removed.
+# VALIDATES: AC-4 -- startup with expired marker produces R=0, permission consumed.
 # PREVENTS: Stale marker causing R=1 after restart window expired.
 
-# The fixture seeds the marker through the same tree store the daemon opens.
+# The fixture seeds the marker in the host-local record of the database owner the daemon opens.
 
 # Enable GR subsystem logging to confirm marker is NOT detected as valid
 option=storage:value=disk

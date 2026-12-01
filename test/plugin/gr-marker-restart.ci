@@ -1,13 +1,13 @@
 # gr-marker-restart - verify valid GR marker triggers restart detection
 #
 # Flow:
-# 1. Compiled fixture creates a valid (far-future) GR marker in meta/bgp/gr-marker
+# 1. Compiled fixture creates a valid (far-future) GR marker in the reserved local restart record
 # 2. Ze starts with GR capability (restart-time=120) and tree storage
 # 3. Ze reads marker, sets RestartUntil, logs "GR restart marker found"
 # 4. Ze connects to ze-peer, session establishes (UPDATE + EOR sent)
 #
 # The marker proves the Restarting Speaker detection path works end-to-end:
-# marker in storage -> grmarker.Read() -> reactor.SetRestartUntil() -> R=1 in OPEN.
+# local restart record -> ConsumeRestartMarker() -> reactor.SetRestartUntil() -> R=1 in OPEN.
 # Wire-level R=1 verification is in unit tests (TestSetRBitOnCapability).
 #
 # VALIDATES: AC-2 -- startup with valid marker sets R=1 in GR capability.

@@ -157,31 +157,34 @@ func TestValidateBGPPeersWithPolicyRunsPeerValidatorAlone(t *testing.T) {
 	}
 }
 
-// TestWriteGRMarkerSeam pins the graceful-restart seam in both states: the
-// registered writer is called, and with no engine the reboot path is a silent
-// no-op rather than a nil-hook panic (a BGP-less daemon has no session for a
-// peer to treat as restarting).
-//
-// VALIDATES: WriteGRMarker delegates when a writer is registered and does
-// nothing when it is not.
-// PREVENTS: a reboot crashing a BGP-less daemon on the nil hook, and the
-// opposite failure of a seam that never delegates -- which would make the
-// no-engine case pass while the marker was never written on a real build.
+// TestWriteGRMarkerSeam covers a BGP build's registered callbacks and a
+// feature build with no BGP. A failed preparation must reach the caller.
 func TestWriteGRMarkerSeam(t *testing.T) {
-	prev := grMarkerWriter
-	defer func() { grMarkerWriter = prev }()
-
-	var called int
-	grMarkerWriter = func([]plugin.InjectedCapability, storage.Storage) { called++ }
-	WriteGRMarker(nil, nil)
-	if called != 1 {
-		t.Fatalf("registered GR-marker writer called %d times, want 1", called)
+	prev := grMarkerHooks
+	t.Cleanup(func() { grMarkerHooks = prev })
+	var reserved, prepared int
+	failure := errors.New("marker publication failed")
+	SetGRMarkerHooks(GRMarkerHooks{
+		Reserve: func([]plugin.InjectedCapability, storage.Storage) { reserved++ },
+		Prepare: func(_ []plugin.InjectedCapability, _ storage.Storage, digest string) error {
+			prepared++
+			if digest != "backup" {
+				t.Fatal(digest)
+			}
+			return failure
+		},
+	})
+	ReserveGRMarker(nil, nil)
+	if err := PrepareGRMarker(nil, nil, "backup"); !errors.Is(err, failure) {
+		t.Fatal(err)
 	}
-
-	grMarkerWriter = nil
-	WriteGRMarker(nil, nil)
-	if called != 1 {
-		t.Errorf("GR-marker writer called %d times after the seam was cleared, want 1", called)
+	SetGRMarkerHooks(GRMarkerHooks{})
+	ReserveGRMarker(nil, nil)
+	if err := PrepareGRMarker(nil, nil, ""); err != nil {
+		t.Fatal(err)
+	}
+	if reserved != 1 || prepared != 1 {
+		t.Fatalf("reserve calls %d, prepare calls %d", reserved, prepared)
 	}
 }
 

@@ -196,8 +196,8 @@ func handleDataRestore(ctx *pluginserver.CommandContext, validated command.Valid
 		return dataRefusal(fmt.Errorf("request data restore: %w", err)), nil
 	}
 	if parsed.mode == restoreModeFull {
-		response, err := acceptFullRestore(ctx, func(admission *storage.RecoveryAdmission) (storage.RecoveryReceipt, error) {
-			return admission.StagePath(ctx.Context(), parsed.path)
+		response, err := acceptFullRestore(ctx, func(admission *storage.RecoveryAdmission, prepare func(string) error) (storage.RecoveryReceipt, error) {
+			return admission.StagePath(ctx.Context(), parsed.path, prepare)
 		})
 		if response != nil {
 			if response.Status == zePlugin.StatusDone {

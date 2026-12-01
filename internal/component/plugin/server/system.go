@@ -166,10 +166,11 @@ func handleDaemonShutdown(ctx *CommandContext, _ command.ValidatedArgs) (*plugin
 			Error:  "shutdown not available: no daemon shutdown function configured",
 		}, errShutdownNotConfigured
 	}
-	return shutdownInitiated(func() {
-		ctx.Server.shutdownFunc()
-		ctx.Server.SignalShutdownRequested()
-	}), nil
+	complete, err := ctx.Server.acceptStop(ctx.Context(), stopShutdown, "", ctx.Server.shutdownFunc)
+	if err != nil {
+		return lifecycleRefusal(err)
+	}
+	return shutdownInitiated(complete), nil
 }
 
 func shutdownInitiated(action func()) *plugin.Response {
@@ -187,15 +188,21 @@ func shutdownInitiated(action func()) *plugin.Response {
 // reboot function and Server.Wait notification run only after the requesting
 // command transport has written the accepted response.
 func handleDaemonReboot(ctx *CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
-	_, errResp, err := RequireReactor(ctx)
-	if err != nil {
-		return errResp, err
-	}
-	if ctx.Server == nil || ctx.Server.rebootFunc == nil {
+	if ctx.Server == nil {
 		return &plugin.Response{
 			Status: plugin.StatusError,
 			Error:  "reboot not available",
 		}, errRebootFunctionNotConfigured
+	}
+	ctx.Server.lifecycleMu.Lock()
+	reboot := ctx.Server.rebootFunc
+	ctx.Server.lifecycleMu.Unlock()
+	if reboot == nil {
+		return lifecycleRefusal(errRebootFunctionNotConfigured)
+	}
+	complete, err := ctx.Server.acceptStop(ctx.Context(), stopReboot, "", reboot)
+	if err != nil {
+		return lifecycleRefusal(err)
 	}
 	resp := &plugin.Response{
 		Status: plugin.StatusDone,
@@ -203,10 +210,7 @@ func handleDaemonReboot(ctx *CommandContext, _ command.ValidatedArgs) (*plugin.R
 			fieldMessage: "reboot initiated",
 		},
 	}
-	resp.OnTransportComplete(func() {
-		ctx.Server.rebootFunc()
-		ctx.Server.SignalShutdownRequested()
-	})
+	resp.OnTransportComplete(complete)
 	return resp, nil
 }
 
@@ -220,6 +224,8 @@ func (s *Server) SetShutdownFunc(fn func()) {
 // SetRebootFunc sets the lifecycle action accepted by "daemon reboot".
 // Command transports run it after writing the accepted response.
 func (s *Server) SetRebootFunc(fn func()) {
+	s.lifecycleMu.Lock()
+	defer s.lifecycleMu.Unlock()
 	s.rebootFunc = fn
 }
 
@@ -238,10 +244,11 @@ func handleDaemonQuit(ctx *CommandContext, _ command.ValidatedArgs) (*plugin.Res
 			Error:  "quit not available: no daemon shutdown function configured",
 		}, errShutdownNotConfigured
 	}
-	return quitInitiated(func() {
-		ctx.Server.shutdownFunc()
-		ctx.Server.SignalShutdownRequested()
-	}), nil
+	complete, err := ctx.Server.acceptStop(ctx.Context(), stopShutdown, "", ctx.Server.shutdownFunc)
+	if err != nil {
+		return lifecycleRefusal(err)
+	}
+	return quitInitiated(complete), nil
 }
 
 func quitInitiated(action func()) *plugin.Response {

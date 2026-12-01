@@ -20,6 +20,7 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/component/policy"
 	"github.com/ze-software/ze/internal/core/diagnostic"
+	"github.com/ze-software/ze/internal/core/report"
 	"github.com/ze-software/ze/internal/core/slogutil"
 )
 
@@ -117,7 +118,7 @@ func init() {
 	infra.SetBGPPeerValidator(validatePeersFromTree)
 	infra.SetBGPPolicyValidator(policyAbsencesFromTree)
 	infra.SetBGPPeerSummarizer(peerSummariesFromTree)
-	infra.SetGRMarkerWriter(writeGRMarker)
+	infra.SetGRMarkerHooks(infra.GRMarkerHooks{Reserve: reserveGRMarker, Prepare: prepareGRMarker})
 
 	// A peer that asks for BFD strict mode in a configuration with no BFD
 	// engine never establishes at all, and nothing on its own surface says why.
@@ -237,21 +238,54 @@ func appendPolicyAbsences(absences []infra.BGPPolicyAbsence, owner string, ps *r
 	return absences
 }
 
-// writeGRMarker persists the RFC 4724 Restarting-Speaker marker so the next
-// reactor start sets the R bit in its OPEN capabilities. Called through the
-// infra.GRMarkerWriter seam on an operator-initiated restart or reboot.
-func writeGRMarker(caps []plugin.InjectedCapability, store storage.Storage) {
-	maxRestart := grmarker.MaxRestartTime(caps)
-	if maxRestart <= 0 {
+const grReservationSubject = "GR marker reservation"
+
+// reserveGRMarker follows the accepted capability declarations at startup
+// and reload. A lost reservation leaves BGP serving and visible to doctor.
+func reserveGRMarker(caps []plugin.InjectedCapability, store storage.Storage) {
+	_, declaration := grmarker.RestartWindow(caps)
+	if declaration == nil {
+		report.ClearWarning("bgp", reactor.CodeDoctorBGPGRMarker, grReservationSubject)
 		return
 	}
-	expiresAt := time.Now().Add(time.Duration(maxRestart) * time.Second)
-	log := slogutil.Logger("bgp.gr")
-	if err := grmarker.Write(store, expiresAt); err != nil {
-		log.Error("failed to write GR marker", "error", err)
+	owner, err := storage.RestartMarkerFor(store)
+	if err == nil {
+		err = owner.ReserveRestartMarker()
+	}
+	if err != nil {
+		fix := grReservationFix(declaration)
+		message := "BGP could not reserve its local graceful restart marker: " + err.Error() + ". Correct the filesystem failure, then restart the capability provider to retry the reservation."
+		slogutil.Logger("bgp.gr").Warn(message, "code", reactor.CodeDoctorBGPGRMarker, "fix", fix)
+		report.RaiseWarningFix("bgp", reactor.CodeDoctorBGPGRMarker, grReservationSubject, report.FitMessage(message), fix)
 		return
 	}
-	log.Info("GR marker written", "expires", expiresAt)
+	report.ClearWarning("bgp", reactor.CodeDoctorBGPGRMarker, grReservationSubject)
+}
+
+// prepareGRMarker uses the accepted capabilities. A zero-second window
+// cannot authorize an OPEN on the next boot.
+func prepareGRMarker(caps []plugin.InjectedCapability, store storage.Storage, recoveryID string) error {
+	maxRestart, declaration := grmarker.RestartWindow(caps)
+	if maxRestart == 0 {
+		return nil
+	}
+	owner, err := storage.RestartMarkerFor(store)
+	if err == nil {
+		expiresAt := time.Now().Add(time.Duration(maxRestart) * time.Second)
+		err = owner.PrepareRestartMarker(expiresAt, recoveryID)
+	}
+	if err != nil {
+		fix := grReservationFix(declaration)
+		reportGRMarkerFailure("prepare", err, fix)
+		return fmt.Errorf("BGP could not prepare its graceful restart marker: %w. Correct the filesystem failure, run %s to retry the reservation, then repeat the requested operation", err, fix)
+	}
+	return nil
+}
+
+// The declaration originates at a named live endpoint. Restarting that endpoint
+// republishes its accepted Stage 3 capabilities and retries the reservation.
+func grReservationFix(declaration *plugin.InjectedCapability) string {
+	return "ze request plugin restart " + declaration.Plugin
 }
 
 // bgpCaptureHandle is the method set the BGP config-transaction callbacks reach

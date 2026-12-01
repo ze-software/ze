@@ -1,39 +1,14 @@
 // Design: docs/architecture/core-design.md -- GR restart marker for Restarting Speaker detection
 // RFC: rfc/short/rfc4724.md
 //
-// Package grmarker implements RFC 4724 Restarting Speaker detection using a
-// GR marker in the managed store. On graceful restart, the engine writes a
-// marker with an expiry timestamp. On startup, the engine reads the marker and
-// sets R=1 in GR capabilities for connections within the restart window.
+// Package grmarker translates the locally authorized RFC 4724 restart window
+// into the capabilities carried in OPEN.
 package grmarker
 
-import (
-	"encoding/binary"
-	"errors"
-	"io/fs"
-	"time"
-
-	"github.com/ze-software/ze/internal/component/plugin"
-	"github.com/ze-software/ze/pkg/zefs"
-)
-
-// Store is the minimal interface for reading/writing the GR marker.
-// Satisfied by both *zefs.BlobStore and storage.Storage.
-type Store interface {
-	ReadFile(name string) ([]byte, error)
-	WriteFile(name string, data []byte, perm fs.FileMode) error
-	Remove(name string) error
-}
-
-// markerKey is the zefs key for the GR restart marker.
-// Treat as const -- var only because Go requires const values to be compile-time literals.
-var markerKey = zefs.KeyGRMarker.Pattern
+import "github.com/ze-software/ze/internal/component/plugin"
 
 // grCapCode is the BGP capability code for Graceful Restart (RFC 4724).
 const grCapCode = 64
-
-// markerLen is the length of the marker value (8-byte big-endian int64 UNIX seconds).
-const markerLen = 8
 
 // rBitMask is the Restart State bit mask for byte 0 of the GR capability value.
 // RFC 4724 Section 3: bit 7 of byte 0 (MSB of Restart Flags nibble).
@@ -54,55 +29,6 @@ const grTupleLen = 4
 
 // grTupleFlagsOffset is the position of the Flags octet inside one tuple.
 const grTupleFlagsOffset = 3
-
-// Write writes a GR restart marker to zefs with the given expiry timestamp.
-// RFC 4724 Section 4.1: the Restarting Speaker MUST set the Restart State
-// bit in the Graceful Restart Capability of the OPEN message.
-func Write(store Store, expiresAt time.Time) error {
-	buf := make([]byte, markerLen)
-	binary.BigEndian.PutUint64(buf, uint64(expiresAt.Unix()))
-	return store.WriteFile(markerKey, buf, 0)
-}
-
-// Read reads the GR restart marker from zefs and judges it against now.
-// Returns the expiry time and true if the marker is valid (exists and now is
-// before its expiry). Returns zero time and false if the marker is missing,
-// corrupt, or expired. The caller passes now, so the verdict does not depend on
-// how long the store read took.
-func Read(store Store, now time.Time) (time.Time, bool) {
-	data, err := store.ReadFile(markerKey)
-	if err != nil {
-		return time.Time{}, false
-	}
-	if len(data) != markerLen {
-		return time.Time{}, false
-	}
-
-	ts := int64(binary.BigEndian.Uint64(data))
-	expiry := time.Unix(ts, 0)
-
-	if !now.Before(expiry) {
-		return time.Time{}, false
-	}
-
-	return expiry, true
-}
-
-// Remove removes the GR restart marker from zefs.
-// Safe to call when no marker exists.
-func Remove(store Store) error {
-	err := store.Remove(markerKey)
-	if isNotExist(err) {
-		return nil
-	}
-	return err
-}
-
-// isNotExist checks if an error indicates a missing file.
-// Uses errors.Is to match regardless of wrapping (PathError or bare ErrNotExist).
-func isNotExist(err error) bool {
-	return errors.Is(err, fs.ErrNotExist)
-}
 
 // SetFBit returns a copy of the capabilities with the Forwarding State bit
 // (F=1) set on every <AFI, SAFI, Flags> tuple of every code-64 capability.
@@ -143,23 +69,27 @@ func SetFBit(caps []plugin.InjectedCapability) []plugin.InjectedCapability {
 	return result
 }
 
-// MaxRestartTime returns the maximum restart-time (in seconds) across all
-// code-64 (Graceful Restart) capabilities in the given slice.
-// RFC 4724 Section 3: restart-time is bits 4-15 of the first 2 bytes.
-func MaxRestartTime(caps []plugin.InjectedCapability) int {
-	maxRT := 0
-	for _, ic := range caps {
-		if ic.Code != grCapCode || len(ic.Value) < 2 {
+// RestartWindow returns the longest advertised restart time in seconds and
+// the declaration that supplies it. A zero-second value still declares GR.
+func RestartWindow(caps []plugin.InjectedCapability) (int, *plugin.InjectedCapability) {
+	var seconds int
+	var owner *plugin.InjectedCapability
+	for idx := range caps {
+		capability := &caps[idx]
+		if capability.Code != grCapCode {
 			continue
 		}
-		// Restart-time: lower nibble of byte 0 (4 bits) + all of byte 1 (8 bits) = 12 bits.
-		rt := (int(ic.Value[0]) & 0x0F) << 8
-		rt |= int(ic.Value[1])
-		if rt > maxRT {
-			maxRT = rt
+		if len(capability.Value) < grPrefixLen {
+			continue
+		}
+		// RFC 4724 Section 3 encodes Restart Time in the low twelve bits.
+		window := int(capability.Value[0]&0x0f)<<8 | int(capability.Value[1])
+		if owner == nil || window > seconds {
+			seconds = window
+			owner = capability
 		}
 	}
-	return maxRT
+	return seconds, owner
 }
 
 // SetRBit returns a copy of the capabilities with the Restart State bit (R=1)

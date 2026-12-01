@@ -6,11 +6,9 @@
 # 3. Plugin dispatches 'request shutdown' to verify lifecycle dispatch mechanism
 # 4. Daemon exits cleanly (exit code 0)
 #
-# The interactive CLI 'restart' command (model.go:882) calls restartFunc, which
-# writes the GR marker (proven by gr-marker-restart.ci) then calls Stop().
-# The restartFunc closure is wired in config/loader.go:634.
-# This test verifies the lifecycle dispatch infrastructure that both stop and
-# restart depend on. The marker write path is tested by gr-marker-restart.ci.
+# This shutdown checks terminal command dispatch. For a requested restart
+# the hub prepares a local GR record before acceptance and then drops BGP
+# sessions silently. gr-marker-restart.ci checks the Restart State bit in OPEN.
 #
 # VALIDATES: Lifecycle dispatch infrastructure shared by restart and stop commands.
 # PREVENTS: dispatch-command mechanism broken for lifecycle commands.

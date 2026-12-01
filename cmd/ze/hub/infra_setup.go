@@ -14,6 +14,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/aaa"
 	zeconfig "github.com/ze-software/ze/internal/component/config"
+	"github.com/ze-software/ze/internal/component/plugin"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/audit"
 	coreenv "github.com/ze-software/ze/internal/core/env"
@@ -256,32 +257,22 @@ func infraSetup(params infra.HookParams, recorder audit.Recorder, mutations *con
 			return
 		}
 
-		// The stop a restarting speaker takes: persist the
-		// graceful-restart marker through the always-on seam, then drop
-		// the sessions in SILENCE. The two halves live together here, and
-		// in one place only, because they are one decision -- RFC 4724
-		// Section 5 has a peer delete every route of a connection that
-		// ends in a NOTIFICATION, and puts no condition on that. A Cease
-		// sent beside this marker would therefore foreclose, for every
-		// peer, the retention the marker is written to ask for.
-		//
-		// The marker writer is registered by the gated BGP config package;
-		// with ze_bgp off it stays nil and the write is a no-op -- correct,
-		// since a BGP-less daemon has no session for a peer to treat as
-		// restarting.
-		stopForRestart := func() {
-			if apiSrv := params.APIServer(); apiSrv != nil {
-				infra.WriteGRMarker(apiSrv.AllPluginCapabilities(), params.Store)
-			}
-			r.StopForRestart()
-		}
-
+		// The local marker must be durable before the command succeeds. RFC 4724
+		// then requires a silent disconnect so peers can retain the routes.
 		if apiSrv := params.APIServer(); apiSrv != nil {
+			apiSrv.SetCapabilityRestartPreparation(func(caps []plugin.InjectedCapability) {
+				infra.ReserveGRMarker(caps, params.Store)
+			}, func(ctx context.Context, caps []plugin.InjectedCapability, recoveryID string) error {
+				if err := ctx.Err(); err != nil {
+					return err
+				}
+				return infra.PrepareGRMarker(caps, params.Store, recoveryID)
+			})
 			apiSrv.SetRestartFunc(func() {
 				requestRestartStop(rpc.DrainRestartInPlace)
-				stopForRestart()
+				r.StopForRestart()
 			})
-			apiSrv.SetRebootFunc(func() { requestRebootStop(stopForRestart) })
+			apiSrv.SetRebootFunc(func() { requestRebootStop(r.StopForRestart) })
 		}
 
 		// LIVE adapters over the atomic bundle slot, never the boot

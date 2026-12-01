@@ -591,6 +591,19 @@ the reload adds builds its OPEN from the complete candidate. Concurrent OPEN
 readers see the previous or candidate set, never a removed or partially added
 set. A transaction that does not commit restores the previous declarations
 through the same atomic publication.
+
+The daemon also observes the accepted declarations for graceful restart. At
+startup it reserves marker storage for a declared Graceful Restart
+capability. A committed capability replacement updates the restart
+window. The server serializes publication and reservation with terminal
+command admission, so even a failed reservation leaves subsequent requests
+subject to the new declaration's marker preparation. Registering
+or removing another endpoint preserves the last accepted declaration for
+every owner with a pending transaction.
+<!-- source: internal/component/plugin/server/capability_observer.go -- SetCapabilityRestartPreparation, publishCapabilities -->
+<!-- test: internal/component/plugin/server/capability_observer_test.go TestAcceptedCapabilitiesObserveBootAndCommit -->
+<!-- test: internal/component/plugin/server/capability_observer_test.go TestGRCapabilityReservationOrdersRestart -->
+
 <!-- source: pkg/plugin/rpc/types.go -- ConfigVerifyOutput.Capabilities -->
 <!-- source: internal/component/plugin/server/config_tx_capabilities.go -- stageVerifiedCapabilities, installStagedCapabilities, restoreCapabilities -->
 <!-- source: internal/component/plugin/server/reload_tx.go -- runTxCoordinator -->
@@ -1916,10 +1929,10 @@ on both transports. A startup request answers every failure.
 #### The stop drain
 
 `request restart` accepts an in-place daemon restart through the shared command
-dispatcher. Its response completes before the hub's existing restart action
-records `in-place`, preserves the BGP graceful-restart marker and signals the
-stop. This uses the same restart preparation as SSH; it never requests a host
-reboot. After teardown, in-place restart exits with the shared
+dispatcher. When BGP has a restart window, the hub durably prepares its local
+marker before accepting the command. The response completes before the hub
+records `in-place` and signals the stop. SSH uses the same preparation.
+After teardown, in-place restart exits with the shared
 `rpc.DaemonRestartExitStatus` (75), while a clean stop remains 0 and a daemon
 failure remains 1. The generated systemd unit accepts 75 as successful and
 forces a new start. Gokrazy's normal supervision loop also retries this nonzero

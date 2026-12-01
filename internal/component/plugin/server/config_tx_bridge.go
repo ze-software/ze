@@ -844,6 +844,7 @@ func (b *configTxBridge) subscribeCommitted(parentCtx context.Context) {
 			raiseServerEvent(diagnostic.CodeDoctorInternalDefect, configTxSubject, "config tx bridge: unmarshal committed event: "+err.Error())
 			return
 		}
+		b.server.publishCapabilities(b.capabilities.publishedNames())
 		b.server.recordCommitted(ev.TransactionID)
 		for _, name := range b.participantNames {
 			b.dispatchCommitted(parentCtx, ev.TransactionID, name)

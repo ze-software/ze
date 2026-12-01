@@ -2,31 +2,50 @@ package grmarker
 
 import (
 	"bytes"
-	"encoding/binary"
+	"io/fs"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/require"
+
+	"github.com/ze-software/ze/internal/component/config/storage"
 	"github.com/ze-software/ze/internal/component/plugin"
-	"github.com/ze-software/ze/pkg/zefs"
 )
 
-// newTestStore creates a temporary zefs store for testing.
-func newTestStore(t *testing.T) *zefs.BlobStore {
+// testStore keeps the real live-directory owner alongside its path. Damaging
+// its private record exercises the same integrity checks as daemon startup.
+type testStore struct {
+	storage.RestartMarkerStorage
+	store storage.Storage
+	dir   string
+}
+
+func newUnreservedStore(t *testing.T) testStore {
 	t.Helper()
-	path := t.TempDir() + "/test.zefs"
-	store, err := zefs.Create(path)
-	if err != nil {
-		t.Fatalf("create test store: %v", err)
-	}
-	t.Cleanup(func() { _ = store.Close() })
+	dir := t.TempDir()
+	source, err := storage.Create(dir)
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, source.Close()) })
+	owner, err := storage.RestartMarkerFor(source)
+	require.NoError(t, err)
+	return testStore{owner, source, dir}
+}
+
+func newTestStore(t *testing.T) testStore {
+	t.Helper()
+	store := newUnreservedStore(t)
+	require.NoError(t, store.ReserveRestartMarker())
 	return store
 }
 
-// makeMarkerBytes returns an 8-byte big-endian int64 UNIX timestamp.
-func makeMarkerBytes(ts int64) []byte {
-	buf := make([]byte, 8)
-	binary.BigEndian.PutUint64(buf, uint64(ts))
-	return buf
+func (s testStore) requireMissingFiles(t *testing.T) {
+	t.Helper()
+	for _, name := range []string{"database.gr-state", "database.gr-stage"} {
+		_, err := os.Lstat(filepath.Join(s.dir, name))
+		require.ErrorIs(t, err, fs.ErrNotExist, name)
+	}
 }
 
 // makeGRCapValue returns a 2-byte GR capability value with the given restart-time.
@@ -37,35 +56,18 @@ func makeGRCapValue(restartTime int) []byte {
 
 // --- Phase 1: Marker read/write ---
 
-// VALIDATES: Marker written to zefs with correct expiry.
-// PREVENTS: Marker value format mismatch (not 8-byte big-endian int64).
+// VALIDATES: A local restart grant carries the exact expiry through durable publication.
+// PREVENTS: Exporting a portable key that grants another router restart authority.
 func TestWriteGRMarker(t *testing.T) {
 	store := newTestStore(t)
 	expiry := time.Now().Add(120 * time.Second)
 
-	err := Write(store, expiry)
-	if err != nil {
-		t.Fatalf("Write: %v", err)
-	}
-
-	// Verify marker exists in zefs.
-	if !store.Has(markerKey) {
-		t.Fatal("marker key not found in zefs")
-	}
-
-	// Verify value is 8-byte big-endian timestamp.
-	data, err := store.ReadFile(markerKey)
-	if err != nil {
-		t.Fatalf("ReadFile: %v", err)
-	}
-	if len(data) != 8 {
-		t.Fatalf("marker length = %d, want 8", len(data))
-	}
-	got := int64(binary.BigEndian.Uint64(data))
-	want := expiry.Unix()
-	if got != want {
-		t.Errorf("marker timestamp = %d, want %d", got, want)
-	}
+	require.NoError(t, store.PrepareRestartMarker(expiry, ""))
+	_, keyErr := store.store.ReadKey("meta/bgp/gr-marker")
+	require.ErrorIs(t, keyErr, fs.ErrNotExist)
+	got, err := store.ConsumeRestartMarker(time.Now())
+	require.NoError(t, err)
+	require.Equal(t, expiry.Unix(), got.Unix())
 }
 
 // VALIDATES: Valid marker read, returns expiry deadline.
@@ -76,13 +78,13 @@ func TestReadGRMarkerValid(t *testing.T) {
 	expiry := now.Add(120 * time.Second)
 
 	// Write marker directly.
-	if err := store.WriteFile(markerKey, makeMarkerBytes(expiry.Unix()), 0); err != nil {
-		t.Fatalf("WriteFile: %v", err)
+	if err := store.PrepareRestartMarker(expiry, ""); err != nil {
+		t.Fatalf("prepare restart marker: %v", err)
 	}
 
-	got, ok := Read(store, now)
-	if !ok {
-		t.Fatal("Read returned ok=false for valid marker")
+	got, err := store.ConsumeRestartMarker(now)
+	if err != nil {
+		t.Fatal(err)
 	}
 	if got.Unix() != expiry.Unix() {
 		t.Errorf("expiry = %v, want %v", got.Unix(), expiry.Unix())
@@ -96,29 +98,31 @@ func TestReadGRMarkerExpired(t *testing.T) {
 	now := time.Now()
 	expiry := now.Add(-10 * time.Second) // 10 seconds in the past
 
-	if err := store.WriteFile(markerKey, makeMarkerBytes(expiry.Unix()), 0); err != nil {
-		t.Fatalf("WriteFile: %v", err)
+	if err := store.PrepareRestartMarker(expiry, ""); err != nil {
+		t.Fatalf("prepare restart marker: %v", err)
 	}
 
-	_, ok := Read(store, now)
-	if ok {
-		t.Fatal("Read returned ok=true for expired marker")
+	expiration, err := store.ConsumeRestartMarker(now)
+	if err != nil || !expiration.IsZero() {
+		t.Fatalf("expired marker returned %v, %v", expiration, err)
 	}
 }
 
 // VALIDATES: Missing marker returns no-restart.
 // PREVENTS: Panic on missing marker.
 func TestReadGRMarkerMissing(t *testing.T) {
-	store := newTestStore(t)
+	store := newUnreservedStore(t)
+	store.requireMissingFiles(t)
 
-	_, ok := Read(store, time.Now())
-	if ok {
-		t.Fatal("Read returned ok=true for missing marker")
+	expiration, err := store.ConsumeRestartMarker(time.Now())
+	if err != nil || !expiration.IsZero() {
+		t.Fatalf("absent marker returned %v, %v", expiration, err)
 	}
+	store.requireMissingFiles(t)
 }
 
 // VALIDATES: Corrupt marker returns no-restart (not crash).
-// PREVENTS: Panic on corrupt zefs data.
+// PREVENTS: Advertising a restart after the host-local record has been damaged.
 func TestReadGRMarkerCorrupt(t *testing.T) {
 	store := newTestStore(t)
 
@@ -128,51 +132,53 @@ func TestReadGRMarkerCorrupt(t *testing.T) {
 	}{
 		{"empty", []byte{}},
 		{"short", []byte{0x01, 0x02, 0x03}},
-		{"too long", make([]byte, 16)},
+		{"oversized", make([]byte, 8192)},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if err := store.WriteFile(markerKey, tt.data, 0); err != nil {
-				t.Fatalf("WriteFile: %v", err)
+			if err := os.WriteFile(filepath.Join(store.dir, "database.gr-state"), tt.data, 0600); err != nil {
+				t.Fatalf("damage local restart record: %v", err)
 			}
-			_, ok := Read(store, time.Unix(0, 0))
-			if ok {
-				t.Fatalf("Read returned ok=true for corrupt marker (%s)", tt.name)
+			expiration, err := store.ConsumeRestartMarker(time.Unix(0, 0))
+			if err == nil || !expiration.IsZero() {
+				t.Fatalf("corrupt marker returned %v, %v", expiration, err)
 			}
 		})
 	}
 }
 
-// VALIDATES: Marker removed after reading.
+// VALIDATES: Restart authority is consumed before its expiry is returned.
 // PREVENTS: Stale restart on next cold start.
 func TestRemoveGRMarker(t *testing.T) {
 	store := newTestStore(t)
 	expiry := time.Now().Add(120 * time.Second)
 
-	if err := store.WriteFile(markerKey, makeMarkerBytes(expiry.Unix()), 0); err != nil {
-		t.Fatalf("WriteFile: %v", err)
+	if err := store.PrepareRestartMarker(expiry, ""); err != nil {
+		t.Fatalf("prepare restart marker: %v", err)
 	}
 
-	if err := Remove(store); err != nil {
-		t.Fatalf("Remove: %v", err)
-	}
-
-	if store.Has(markerKey) {
-		t.Fatal("marker still exists after Remove")
-	}
+	got, err := store.ConsumeRestartMarker(time.Now())
+	require.NoError(t, err)
+	require.Equal(t, expiry.Unix(), got.Unix())
+	next, err := store.ConsumeRestartMarker(time.Now())
+	require.NoError(t, err)
+	require.True(t, next.IsZero(), "consumption must durably disarm the next boot")
 }
 
-// VALIDATES: Remove on missing marker does not error.
+// VALIDATES: Consuming an unarmed record returns no restart window.
 // PREVENTS: Crash on cold start (no marker to remove).
 func TestRemoveGRMarkerMissing(t *testing.T) {
-	store := newTestStore(t)
+	store := newUnreservedStore(t)
+	store.requireMissingFiles(t)
 
 	// Should not error when marker doesn't exist.
-	err := Remove(store)
+	got, err := store.ConsumeRestartMarker(time.Now())
+	require.True(t, got.IsZero())
 	if err != nil {
 		t.Fatalf("Remove on missing marker: %v", err)
 	}
+	store.requireMissingFiles(t)
 }
 
 // --- Phase 2: Max restart-time extraction ---
@@ -181,19 +187,22 @@ func TestRemoveGRMarkerMissing(t *testing.T) {
 // PREVENTS: Using wrong peer's restart-time.
 func TestMaxRestartTime(t *testing.T) {
 	tests := []struct {
-		name string
-		caps []plugin.InjectedCapability
-		want int
+		name    string
+		caps    []plugin.InjectedCapability
+		want    int
+		enabled bool
 	}{
 		{
-			name: "single peer 120s",
+			name:    "single peer 120s",
+			enabled: true,
 			caps: []plugin.InjectedCapability{
 				{Code: grCapCode, Value: makeGRCapValue(120)},
 			},
 			want: 120,
 		},
 		{
-			name: "two peers, take max",
+			name:    "two peers, take max",
+			enabled: true,
 			caps: []plugin.InjectedCapability{
 				{Code: grCapCode, Value: makeGRCapValue(120)},
 				{Code: grCapCode, Value: makeGRCapValue(300)},
@@ -201,14 +210,16 @@ func TestMaxRestartTime(t *testing.T) {
 			want: 300,
 		},
 		{
-			name: "max restart-time 4095",
+			name:    "max restart-time 4095",
+			enabled: true,
 			caps: []plugin.InjectedCapability{
 				{Code: grCapCode, Value: makeGRCapValue(4095)},
 			},
 			want: 4095,
 		},
 		{
-			name: "zero restart-time",
+			name:    "zero restart-time",
+			enabled: true,
 			caps: []plugin.InjectedCapability{
 				{Code: grCapCode, Value: makeGRCapValue(0)},
 			},
@@ -234,7 +245,8 @@ func TestMaxRestartTime(t *testing.T) {
 			want: 0,
 		},
 		{
-			name: "mixed codes",
+			name:    "mixed codes",
+			enabled: true,
 			caps: []plugin.InjectedCapability{
 				{Code: 2, Value: []byte{0x00, 0x01, 0x00, 0x01}}, // multiprotocol
 				{Code: grCapCode, Value: makeGRCapValue(240)},
@@ -246,7 +258,8 @@ func TestMaxRestartTime(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := MaxRestartTime(tt.caps)
+			got, owner := RestartWindow(tt.caps)
+			require.Equal(t, tt.enabled, owner != nil)
 			if got != tt.want {
 				t.Errorf("MaxRestartTime = %d, want %d", got, tt.want)
 			}
@@ -390,13 +403,13 @@ func TestWriteReadRoundTrip(t *testing.T) {
 	now := time.Now()
 	expiry := now.Add(120 * time.Second)
 
-	if err := Write(store, expiry); err != nil {
+	if err := store.PrepareRestartMarker(expiry, ""); err != nil {
 		t.Fatalf("Write: %v", err)
 	}
 
-	got, ok := Read(store, now)
-	if !ok {
-		t.Fatal("Read returned ok=false after Write")
+	got, err := store.ConsumeRestartMarker(now)
+	if err != nil {
+		t.Fatal(err)
 	}
 	if got.Unix() != expiry.Unix() {
 		t.Errorf("round-trip expiry = %d, want %d", got.Unix(), expiry.Unix())
@@ -433,11 +446,14 @@ func TestReadGRMarkerTimeBoundary(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			store := newTestStore(t)
 			expiry := now.Add(tt.offset)
-			if err := store.WriteFile(markerKey, makeMarkerBytes(expiry.Unix()), 0); err != nil {
+			if err := store.PrepareRestartMarker(expiry, ""); err != nil {
 				t.Fatalf("WriteFile: %v", err)
 			}
-			_, ok := Read(store, now)
-			if ok != tt.wantOK {
+			got, err := store.ConsumeRestartMarker(now)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if ok := !got.IsZero(); ok != tt.wantOK {
 				t.Errorf("Read ok = %v, want %v (offset %v)", ok, tt.wantOK, tt.offset)
 			}
 		})
@@ -474,13 +490,14 @@ func TestSetRBitNilInput(t *testing.T) {
 	}
 }
 
-// VALIDATES: MaxRestartTime masks off R-bit when already set in input.
+// VALIDATES: RestartWindow masks off R-bit when already set in input.
 // PREVENTS: R-bit (0x80) corrupting restart-time extraction.
 func TestMaxRestartTimeWithRBitSet(t *testing.T) {
 	caps := []plugin.InjectedCapability{
 		{Code: grCapCode, Value: []byte{0x80, 0x78}}, // R=1, restart-time=120
 	}
-	got := MaxRestartTime(caps)
+	got, owner := RestartWindow(caps)
+	require.NotNil(t, owner)
 	if got != 120 {
 		t.Errorf("MaxRestartTime with R=1 = %d, want 120", got)
 	}

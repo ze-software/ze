@@ -258,6 +258,7 @@ func (s *Server) releasePluginRegistrations(proc *process.Process) {
 	s.unregisterPluginDriftSubsystems(proc)
 	if s.capInjector != nil {
 		s.capInjector.RemovePluginCapabilities(proc.Name())
+		s.publishCapabilities([]string{proc.Name()})
 	}
 	s.removePluginFamilies(proc.Name())
 	// The pipe aliases leave with the plugin, on all three paths that reach
