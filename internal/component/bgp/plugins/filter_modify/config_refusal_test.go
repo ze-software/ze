@@ -244,10 +244,10 @@ bgp {
 
 			sections := modifySectionsFromConfig(t, tc.cfg)
 
-			stage2Tx := newModifyConfigTx()
+			stage2Tx := newModifyConfigTx(acceptingNotifier())
 			assertNoPrependRefusal(t, stage2Tx.Configure(sections), tc.wantTarget, tc.wantMod)
 
-			reloadTx := newModifyConfigTx()
+			reloadTx := newModifyConfigTx(acceptingNotifier())
 			if err := reloadTx.Configure(seedSections); err != nil {
 				t.Fatalf("seed running config: %v", err)
 			}
@@ -365,11 +365,11 @@ bgp {
 				t.Fatalf("VerifyPluginConfigContent refused permitted config: %v", err)
 			}
 			sections := modifySectionsFromConfig(t, tc.cfg)
-			stage2Tx := newModifyConfigTx()
+			stage2Tx := newModifyConfigTx(acceptingNotifier())
 			if err := stage2Tx.Configure(sections); err != nil {
 				t.Fatalf("ConfigTx.Configure refused permitted config: %v", err)
 			}
-			reloadTx := newModifyConfigTx()
+			reloadTx := newModifyConfigTx(acceptingNotifier())
 			if err := reloadTx.Configure(seedSections); err != nil {
 				t.Fatalf("seed reloadTx: %v", err)
 			}
@@ -468,7 +468,7 @@ bgp {
 				if !strings.Contains(err.Error(), tc.wantRoot) {
 					t.Errorf("malformed section error %q does not name root %q", err.Error(), tc.wantRoot)
 				}
-				tx := newModifyConfigTx()
+				tx := newModifyConfigTx(acceptingNotifier())
 				if seedErr := tx.Configure(seedSections); seedErr != nil {
 					t.Fatalf("seed running config: %v", seedErr)
 				}

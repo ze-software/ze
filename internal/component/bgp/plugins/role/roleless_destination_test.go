@@ -16,7 +16,7 @@ import (
 // records explicit absence rather than keeping the previous Customer value.
 func TestRolelessDestinationOpenDrivesExportSet(t *testing.T) {
 	clearFilterState(t)
-	tx := newRoleConfigTx()
+	tx := newRoleConfigTx(acceptingNotifier())
 	if err := tx.configure(rolelessPeerSections(true, "first")); err != nil {
 		t.Fatal(err)
 	}
@@ -74,7 +74,7 @@ func TestRolelessDestinationObservationDoesNotEnableRFCGates(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			clearFilterState(t)
-			tx := newRoleConfigTx()
+			tx := newRoleConfigTx(acceptingNotifier())
 			sections := rolelessPeerSections(true, "first")
 			sections[0].Data = strings.ReplaceAll(sections[0].Data, `"export":["customer"]`, `"export":["`+tc.name+`"]`)
 			if err := tx.configure(sections); err != nil {
@@ -107,7 +107,7 @@ func TestRolelessDestinationObservationDoesNotEnableRFCGates(t *testing.T) {
 // then observe a changed role while inactive and enforce it after reactivation.
 func TestRolelessDestinationObservationOwnsItsLifecycle(t *testing.T) {
 	clearFilterState(t)
-	tx := newRoleConfigTx()
+	tx := newRoleConfigTx(acceptingNotifier())
 	sections := rolelessPeerSections(true, "first")
 	sections[0].Data = strings.ReplaceAll(sections[0].Data, `{"bgp":{`, `{"bgp":{"group":{"plain-dynamic":{"connection":{"remote":{"ip":"dynamic","range":"198.51.100.0/24"}}}},`)
 	if err := tx.configure(sections); err != nil {
@@ -183,7 +183,7 @@ func TestRolelessDestinationObservationOwnsItsLifecycle(t *testing.T) {
 // transactions and OPEN callbacks, followed by the consumer's egress verdict.
 func TestRolelessDestinationOpenBeforePolicyActivation(t *testing.T) {
 	clearFilterState(t)
-	tx := newRoleConfigTx()
+	tx := newRoleConfigTx(acceptingNotifier())
 	inactive := []sdk.ConfigSection{{Root: configRootBGP, Data: `{"bgp":{"peer":{
 		"edge":{"connection":{"remote":{"ip":"192.0.2.1"}}},
 		"plain":{"connection":{"remote":{"ip":"192.0.2.3"}}}

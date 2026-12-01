@@ -17,6 +17,17 @@ func (s stubLibraryChain) SameDecisions(other LibraryChain) bool {
 	o, ok := other.(stubLibraryChain)
 	return ok && s.id == o.id
 }
+func (s stubLibraryChain) NamesExternalFilter(_, _ string) bool { return false }
+
+// namingLibraryChain is a library chain whose only external member is
+// plugin:filter, so a test reads whether Policy asked the library.
+type namingLibraryChain struct{ plugin, filter string }
+
+func (namingLibraryChain) Refused() uint64                       { return 0 }
+func (namingLibraryChain) SameDecisions(other LibraryChain) bool { return false }
+func (n namingLibraryChain) NamesExternalFilter(plugin, filter string) bool {
+	return n.plugin == plugin && n.filter == filter
+}
 
 type stubTemplatedChain struct{ id int }
 

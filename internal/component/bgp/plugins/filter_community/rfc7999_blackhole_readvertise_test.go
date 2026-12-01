@@ -148,7 +148,7 @@ func TestRFC7999ReadvertiseGateAllocatesNothing(t *testing.T) {
 // the previous set, and a verify that fails leaves the installed set alone.
 func TestRFC7999AgreementReloadTransaction(t *testing.T) {
 	withCleanConfig(t)
-	tx := newCommunityConfigTx()
+	tx := newCommunityConfigTx(acceptingNotifier())
 	require.NoError(t, tx.Configure([]sdk.ConfigSection{{Root: configRootBGP, Data: readvertiseConfig}}))
 	tagged := blackholePayload(uint32(attribute.CommunityBlackhole))
 	b, c := ebgpDest("192.0.2.2"), ebgpDest("192.0.2.3")

@@ -86,7 +86,7 @@ func incLPAnswer(t *testing.T) []string {
 func TestModifyReloadTakesEffect(t *testing.T) {
 	previousDefs := defsByName.Load()
 	t.Cleanup(func() { defsByName.Store(previousDefs) })
-	tx := newModifyConfigTx()
+	tx := newModifyConfigTx(acceptingNotifier())
 
 	require.NoError(t, tx.Configure(bgpSections(t, incrementTree("100", 50, nil))))
 	require.Equal(t, []string{"local-preference increment 50"}, incLPAnswer(t))
@@ -113,7 +113,7 @@ func TestModifyReloadTakesEffect(t *testing.T) {
 func TestModifyRefusedConfigInstallsNothing(t *testing.T) {
 	previousDefs := defsByName.Load()
 	t.Cleanup(func() { defsByName.Store(previousDefs) })
-	tx := newModifyConfigTx()
+	tx := newModifyConfigTx(acceptingNotifier())
 
 	require.NoError(t, tx.Configure(bgpSections(t, incrementTree("80", 30, nil))))
 

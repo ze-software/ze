@@ -115,3 +115,28 @@ func TestRebuiltChainIsNotDeepEqual(t *testing.T) {
 		t.Fatal("two rebuilt chains compare DeepEqual")
 	}
 }
+
+// TestChainNamesExternalFilter proves a compiled chain names only its external
+// members by their plugin and filter (AC-8), so a definition notice for a
+// namesake filter of another plugin, or for an in-process member, matches
+// nothing.
+//
+// VALIDATES: Chain.NamesExternalFilter reads the external member's identity.
+// PREVENTS: a library peer missing a notice, because Policy.ActiveExternal is
+// false for every text ref once a library exists.
+func TestChainNamesExternalFilter(t *testing.T) {
+	external := externalChain(t, policy.FinalAccept, Bases{}, "EXPORT")
+	if !external.NamesExternalFilter("p", "EXPORT") {
+		t.Fatal("the chain does not name its own external member p:EXPORT")
+	}
+	if external.NamesExternalFilter("q", "EXPORT") {
+		t.Fatal("the chain names q:EXPORT, a namesake of another plugin")
+	}
+	if external.NamesExternalFilter("p", "OTHER") {
+		t.Fatal("the chain names p:OTHER, a filter it does not run")
+	}
+	inProcess := sameResolvesChain(t, map[string]any{"k": "v"})
+	if inProcess.NamesExternalFilter(typeSameResolves, "member") {
+		t.Fatal("an in-process member reads as an external one")
+	}
+}

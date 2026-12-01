@@ -31,6 +31,7 @@ import (
 	"net"
 	"sync/atomic"
 
+	"github.com/ze-software/ze/internal/component/bgp/filterapi"
 	"github.com/ze-software/ze/internal/component/policy"
 	"github.com/ze-software/ze/internal/core/slogutil"
 	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
@@ -57,7 +58,7 @@ func runFilterFamily(conn net.Conn) int {
 	p := sdk.NewWithConn("bgp-filter-family", conn)
 	defer p.Close() //nolint:errcheck // best-effort cleanup
 
-	newFamilyConfigTx().Register(p)
+	newFamilyConfigTx(p).Register(p)
 
 	// One evaluator for both transports (D-12): the typed bridge slot when
 	// the plugin runs internal, the filter-update batch when it runs forked.
@@ -71,6 +72,9 @@ func runFilterFamily(conn net.Conn) int {
 		// external program), so Stage 1 is the only declaration it carries,
 		// and without it the definitions under policy never arrive.
 		WantsConfig: []string{configRootBGP, policy.RootName},
+		// Its instances serve export chains, so a changed one is told to the
+		// reactor (installFamilyFilters); registry.Registration grants the same.
+		Sends: filterapi.DefinitionSends(),
 		Filters: []sdk.FilterDecl{{
 			NamePattern: ".+",
 			Direction:   sdk.FilterBoth,

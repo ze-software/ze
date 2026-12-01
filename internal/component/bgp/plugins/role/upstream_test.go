@@ -177,7 +177,7 @@ func TestUpstreamConfigReloadSwapsSet(t *testing.T) {
 	withProvider := `{"bgp":{"peer":{"t":{"role":{"import":"customer"},"session":{"asn":{"remote":"64500"}}},` +
 		`"c":{"role":{"import":"provider","transit-asns":"far"},"session":{"asn":{"remote":"64600"}}}}}}`
 	withoutProvider := `{"bgp":{"peer":{"c":{"role":{"import":"provider","transit-asns":"far"},"session":{"asn":{"remote":"64600"}}}}}}`
-	tx := newRoleConfigTx()
+	tx := newRoleConfigTx(acceptingNotifier())
 	if err := tx.configure(sections(withProvider, `{"policy":{"asn-set":{"far":{"asn":["64700"]}}}}`)); err != nil {
 		t.Fatalf("configure: %v", err)
 	}

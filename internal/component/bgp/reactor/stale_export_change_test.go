@@ -59,7 +59,7 @@ func newStaleChangeFixture(t *testing.T, typed bool, fields ...string) *staleCha
 		reads: reads, sets: sets}, conn: errorVerdictConnection(t, typed, judge)}
 	r := &Reactor{attrModHandlers: attrModHandlersWithDefaults(), filterTransportSeam: transport}
 	f.peer, f.conn = writerBoundaryPeer(t, r)
-	// peer_run.go sets this on every session a Peer runs.
+	// peer_session_factory.go sets this on every session a Peer runs.
 	f.peer.session.aigpPeer = f.peer
 	f.peer.settings.ExportPolicy = answerPolicyAt(t, "bgp export", routepolicy.FinalAccept, "stale")
 	f.batch = staleReadvertiseBatch(t)

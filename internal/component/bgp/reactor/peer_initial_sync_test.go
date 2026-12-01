@@ -1067,6 +1067,9 @@ func (stubLibraryChain) SameDecisions(other filterapi.LibraryChain) bool {
 	return same
 }
 
+// NamesExternalFilter answers false: the stub runs no member.
+func (stubLibraryChain) NamesExternalFilter(_, _ string) bool { return false }
+
 // TestDefaultOriginateConditionRunsBesideALibraryChain proves the named
 // condition filter is called when the peer's export chain carries a library
 // chain. The condition borrows only the export policy's end and compiles its
