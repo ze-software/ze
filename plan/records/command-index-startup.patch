@@ -1,0 +1,35 @@
+diff --git a/internal/component/plugin/server/command.go b/internal/component/plugin/server/command.go
+index f4fd5edfed..dcf47e6f66 100644
+--- a/internal/component/plugin/server/command.go
++++ b/internal/component/plugin/server/command.go
+@@ -905,7 +905,7 @@ func (d *Dispatcher) RegisterWithOptions(name string, handler Handler, help stri
+ 			"Contact your Ze maintainer for a corrected build.")
+ 	}
+ 	d.commands[key] = cmd
+-	d.updateSortedKeys()
++	d.updateSortedKeys(key)
+ 
+ 	// Plugin proxy handlers must not block the plugin from registering
+ 	// the same command name in the CommandRegistry. ForwardToPlugin needs
+@@ -925,16 +925,11 @@ func heldCommandError(name, holder string) error {
+ 	return fmt.Errorf("%w: %q is held by %s", ErrCommandHeld, name, holder)
+ }
+ 
+-// updateSortedKeys rebuilds the sorted key list for longest-match lookup.
+-func (d *Dispatcher) updateSortedKeys() {
+-	d.sortedKeys = make([]string, 0, len(d.commands))
+-	for k := range d.commands {
+-		d.sortedKeys = append(d.sortedKeys, k)
+-	}
+-	// Sort by length descending (longest first)
+-	sort.Slice(d.sortedKeys, func(i, j int) bool {
+-		return len(d.sortedKeys[i]) > len(d.sortedKeys[j])
+-	})
++// updateSortedKeys inserts the newly registered command into longest-prefix
++// order. Registration can add hundreds of names to this index at startup.
++func (d *Dispatcher) updateSortedKeys(key string) {
++	i := sort.Search(len(d.sortedKeys), func(i int) bool { return len(d.sortedKeys[i]) < len(key) })
++	d.sortedKeys = slices.Insert(d.sortedKeys, i, key)
+ }
+ 
+ // matchBuiltinTokens finds the longest registered builtin whose key prefixes
