@@ -5,6 +5,7 @@ package server
 
 import (
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 
@@ -146,13 +147,13 @@ func (s *Server) buildBusCatalog() []rpc.BusCatalogEntry {
 		}
 	}
 
-	for _, reg := range registry.All() {
-		for i := range reg.Sends {
-			send := &reg.Sends[i]
+	compiled := registry.DeclaredSends()
+	for _, name := range slices.Sorted(maps.Keys(compiled)) {
+		for _, send := range compiled[name] {
 			entry := ensure(send.Message)
-			addSender(entry, reg.Name)
+			addSender(entry, name)
 			if len(entry.Tags) == 0 && len(send.Tags) > 0 {
-				entry.Tags = cloneMessageTagDecls(send.Tags)
+				entry.Tags = send.Tags
 			}
 		}
 	}

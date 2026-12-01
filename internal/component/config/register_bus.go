@@ -288,10 +288,8 @@ func collectBusParticipantTargets() []string {
 		seen[shortPath] = true
 		out = append(out, shortPath)
 	}
-	for _, reg := range registry.All() {
-		for _, node := range reg.ParticipantNodes {
-			add(node.SchemaPath)
-		}
+	for _, path := range registry.ParticipantSchemaPaths() {
+		add(path)
 	}
 	for _, ext := range ExternalBusDeclarations() {
 		for _, node := range ext.ParticipantNodes {

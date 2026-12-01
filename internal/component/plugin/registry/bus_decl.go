@@ -5,6 +5,7 @@ package registry
 
 import (
 	"fmt"
+	"reflect"
 	"slices"
 
 	"github.com/ze-software/ze/internal/core/events"
@@ -20,6 +21,38 @@ const (
 	maxDeclModuleNameLen = 128
 	maxDeclPrefixLen     = 64
 )
+
+// ParticipantSchemaPaths returns the compiled-in schema targets for bus
+// augments. Strings are immutable and the caller owns the returned slice.
+func ParticipantSchemaPaths() []string {
+	mu.RLock()
+	defer mu.RUnlock()
+
+	var paths []string
+	for _, reg := range plugins {
+		for _, node := range reg.ParticipantNodes {
+			paths = append(paths, node.SchemaPath)
+		}
+	}
+	return paths
+}
+
+// DeclaredSends returns the message declarations used to build the Stage 2
+// catalog. The caller owns the map and the nested declaration slices.
+func DeclaredSends() map[string][]rpc.MessageSendDecl {
+	mu.RLock()
+	defer mu.RUnlock()
+
+	sends := make(map[string][]rpc.MessageSendDecl)
+	for name, reg := range plugins {
+		if len(reg.Sends) > 0 {
+			var owned []rpc.MessageSendDecl
+			deepCopyInto(reflect.ValueOf(&owned).Elem(), reflect.ValueOf(reg.Sends))
+			sends[name] = owned
+		}
+	}
+	return sends
+}
 
 func validDeclToken(value string, maxLen int) bool {
 	if value == "" {

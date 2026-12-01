@@ -55,6 +55,14 @@ func TestRegisterBusDeclarationsValidAndCloned(t *testing.T) {
 	sends[0].Tags[0].Values[0] = "mutated"
 	receives[0].From[0] = "/mutated"
 
+	paths := ParticipantSchemaPaths()
+	if len(paths) != 1 || paths[0] != "/bgp:bgp/bgp:peer" {
+		t.Fatalf("ParticipantSchemaPaths = %v", paths)
+	}
+	paths[0] = "/changed"
+	declared := DeclaredSends()
+	declared[reg.Name][0].Tags[0].Values[0] = "changed"
+
 	got := Lookup("bus-decl-valid")
 	if got == nil {
 		t.Fatal("Lookup returned nil")
