@@ -264,7 +264,7 @@ func (s *Session) warnPathsLimitUnenforced(limits map[family.Family]uint16, mode
 			"direction", label,
 			"limit", limit,
 			"cause", "no NLRI splitter is registered for the family",
-			"fix", "delete "+peerListenOwner(s.settings)+" session family "+name)
+			"fix", familyDisableFix(s.settings, name))
 	}
 }
 

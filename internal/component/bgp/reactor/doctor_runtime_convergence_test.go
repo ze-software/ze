@@ -187,14 +187,14 @@ func TestBGPRuntimeFamilyNotNegotiated(t *testing.T) {
 	require.True(t, ok)
 	assert.Contains(t, row.Message, fam.String())
 	assert.Equal(t, diagnostic.SeverityWarning, row.Severity)
-	assert.Equal(t, "delete "+peerListenOwner(p.settings)+" session family "+fam.String(), row.Fix)
+	assert.Equal(t, "set "+peerListenOwner(p.settings)+" session family "+fam.String()+" mode disable", row.Fix)
 	negotiateForwardTestFamilies(p, family.IPv4Unicast, fam)
 	_, ok = findingNaming(rows(), "doctor-bgp-family-not-negotiated", p.addrString)
 	assert.False(t, ok)
 }
 
 // PREVENTS: the loss of a family registration from replacing the configured
-// family key with a numeric name that the configuration editor cannot delete.
+// family key in the editor command with a numeric name.
 func TestBGPRuntimeFamilyNotNegotiatedKeepsConfiguredKey(t *testing.T) {
 	const name = "ipv6/test-family"
 	reg := family.FamilyRegistration{AFI: family.AFIIPv6, SAFI: 241, AFIName: "ipv6", SAFIName: "test-family"}
@@ -220,7 +220,8 @@ func TestBGPRuntimeFamilyNotNegotiatedKeepsConfiguredKey(t *testing.T) {
 	require.True(t, ok)
 	assert.Equal(t, diagnostic.SeverityWarning, row.Severity)
 	assert.Contains(t, row.Message, "configured family "+name+".")
-	assert.Equal(t, "delete "+peerListenOwner(p.settings)+" session family "+name, row.Fix)
+	assert.Contains(t, row.Message, "Enable it on the remote peer or disable it locally.")
+	assert.Equal(t, "set bgp peer 10.0.0.2 session family "+name+" mode disable", row.Fix)
 }
 
 // VALIDATES: failure to publish GTSM state points the operator to the

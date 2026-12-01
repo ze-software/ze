@@ -93,6 +93,7 @@ func TestBGPRuntimeCachePressure(t *testing.T) {
 // family without a splitter is visible. The fix names the saved family even
 // while its registration is absent. IPv4 unicast can count paths.
 func TestBGPRuntimePathsLimitUnenforced(t *testing.T) {
+	sink := warnSink(t)
 	const name = "ipv4/doctor-uncountable"
 	reg := family.FamilyRegistration{AFI: family.AFIIPv4, SAFI: 241, AFIName: "ipv4", SAFIName: "doctor-uncountable"}
 	added, err := family.RegisterFamilyBatch([]family.FamilyRegistration{reg})
@@ -118,23 +119,27 @@ func TestBGPRuntimePathsLimitUnenforced(t *testing.T) {
 		return bgpRuntimeFindings(&doctorSnapshot{peers: []peerDoctorSnapshot{p.doctorSnapshot()}})
 	}
 	const code = "doctor-bgp-paths-limit-unenforced"
-	const wantFix = "delete bgp peer 10.0.0.2 session family ipv4/doctor-uncountable"
+	const wantFix = "set bgp peer 10.0.0.2 session family ipv4/doctor-uncountable mode disable"
 	row, ok := findingNaming(rows(), code, name)
 	require.True(t, ok)
 	assert.Contains(t, row.Message, p.addrString)
 	assert.Contains(t, row.Message, "7")
 	assert.Contains(t, row.Message, "send")
 	assert.Equal(t, wantFix, row.Fix)
+	assert.Contains(t, sink.String(), `fix="`+wantFix+`"`)
 	_, ok = findingNaming(rows(), code, family.IPv4Unicast.String())
 	assert.False(t, ok)
 
 	family.UnregisterFamilyBatch(added)
 	_, ok = family.LookupFamily(name)
 	require.False(t, ok)
+	before := len(sink.String())
+	p.currentSession().warnPathsLimitUnenforced(enc.PathsLimitSend, enc.AddPathMode, capability.AddPathSend)
 	row, ok = findingNaming(rows(), code, p.addrString)
 	require.True(t, ok)
 	assert.Contains(t, row.Message, name)
 	assert.Equal(t, wantFix, row.Fix)
+	assert.Contains(t, sink.String()[before:], `fix="`+wantFix+`"`)
 }
 
 // VALIDATES: reaching an explicit stop limit after capture opened reports the

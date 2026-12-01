@@ -1,13 +1,19 @@
 package bgpconfig
 
 import (
+	"bytes"
 	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/ze-software/ze/internal/component/bgp/reactor"
+	"github.com/ze-software/ze/internal/component/cli"
+	"github.com/ze-software/ze/internal/component/cli/contract"
 	"github.com/ze-software/ze/internal/component/config"
+	configcli "github.com/ze-software/ze/internal/component/config/cli"
+	"github.com/ze-software/ze/internal/core/family"
 )
 
 // resolvedPeer extracts a peer's map from a ResolveBGPTree result, failing the test if missing.
@@ -1155,6 +1161,107 @@ func TestResolveBGPTree_BGPLevelFamilyInheritance(t *testing.T) {
 	p2Prefix, ok := p2Ipv4["prefix"].(map[string]any)
 	require.True(t, ok, "peer2 should have prefix config")
 	assert.Equal(t, "500000", p2Prefix["maximum"], "peer2 should use its own maximum")
+}
+
+// VALIDATES: the editor command doctor prints masks an inherited family on
+// the affected member. Its sibling keeps the family from the same group.
+func TestEditorDisablesInheritedFamilyForOneMember(t *testing.T) {
+	const seed = `
+bgp {
+    router-id 192.0.2.1;
+    session { asn { local 65000; } }
+    group client-edge {
+        connection { local { ip 192.0.2.1; } }
+        session { family ipv6/unicast { prefix { maximum 100; } } }
+        peer affected {
+            connection { remote { ip 192.0.2.2; } }
+            session { asn { remote 65001; } }
+        }
+        peer sibling {
+            connection { remote { ip 192.0.2.3; } }
+            session { asn { remote 65002; } }
+        }
+    }
+}`
+	const name = "ipv6/unicast"
+	editor, err := cli.NewEditorFromContent([]byte(seed), "-")
+	require.NoError(t, err)
+	check := func(firstNegotiates bool) {
+		t.Helper()
+		resolved, err := ResolveBGPTree(editor.Tree())
+		require.NoError(t, err)
+		peers, err := reactor.PeersFromTree(resolved)
+		require.NoError(t, err)
+		require.Len(t, peers, 2)
+		require.Equal(t, "affected", peers[0].Name)
+		require.Equal(t, "sibling", peers[1].Name)
+		_, firstHas := peers[0].PrefixFamilies[name]
+		_, secondHas := peers[1].PrefixFamilies[name]
+		assert.Equal(t, firstNegotiates, firstHas)
+		assert.True(t, secondHas)
+	}
+	check(true)
+	_, err = editor.ExecuteConfigCommand(contract.ConfigCommandRequest{
+		Line: "set bgp group client-edge peer affected session family " + name + " mode disable",
+	})
+	require.NoError(t, err)
+	check(false)
+}
+
+// VALIDATES: the saved key remains an exact editor target after its provider
+// registration is lost. The serialized candidate passes commit validation.
+func TestEditorDisablesFamilyWithMissingRegistration(t *testing.T) {
+	const name = "ipv6/doctor-editor-absent"
+	const seed = `
+bgp {
+    router-id 192.0.2.1;
+    session { asn { local 65000; } }
+    peer affected {
+        connection {
+            remote { ip 192.0.2.2; }
+            local { ip 192.0.2.1; }
+        }
+        session {
+            asn { remote 65001; }
+            family ipv4/unicast { prefix { maximum 100; } }
+            family ` + name + ` { prefix { maximum 100; } }
+        }
+    }
+}`
+	reg := family.FamilyRegistration{AFI: family.AFIIPv6, SAFI: 243, AFIName: "ipv6", SAFIName: "doctor-editor-absent"}
+	added, err := family.RegisterFamilyBatch([]family.FamilyRegistration{reg})
+	require.NoError(t, err)
+	t.Cleanup(func() { family.UnregisterFamilyBatch(added) })
+	editor, err := cli.NewEditorFromContent([]byte(seed), "-")
+	require.NoError(t, err)
+	check := func(wantFamily bool) {
+		t.Helper()
+		resolved, err := ResolveBGPTree(editor.Tree())
+		require.NoError(t, err)
+		peers, err := reactor.PeersFromTree(resolved)
+		require.NoError(t, err)
+		require.Len(t, peers, 1)
+		require.Equal(t, "affected", peers[0].Name)
+		assert.Contains(t, peers[0].PrefixFamilies, "ipv4/unicast")
+		_, hasFamily := peers[0].PrefixFamilies[name]
+		assert.Equal(t, wantFamily, hasFamily)
+	}
+	check(true)
+	family.UnregisterFamilyBatch(added)
+	_, registered := config.LookupConfigFamily(name)
+	require.False(t, registered)
+	require.ErrorContains(t, configcli.ValidateContent(seed, "-"), "unknown address family")
+
+	_, err = editor.ExecuteConfigCommand(contract.ConfigCommandRequest{
+		Line: "set bgp peer affected session family " + name + " mode disable",
+	})
+	require.NoError(t, err)
+	check(false)
+	var candidate bytes.Buffer
+	editor.SetStdoutSink(&candidate)
+	_, err = editor.Save()
+	require.NoError(t, err)
+	require.NoError(t, configcli.ValidateContent(candidate.String(), "-"))
 }
 
 // newTestPeer builds a peer tree with connection > remote > ip and session > asn > remote.

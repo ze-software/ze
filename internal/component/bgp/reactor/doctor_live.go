@@ -207,8 +207,8 @@ func (p *Peer) livePeerFindings(settings *PeerSettings, state PeerState) []diagn
 		if !nc.Has(fam) {
 			name := settings.configuredFamilyName(fam)
 			rows = append(rows, liveDiagnostic(codeDoctorBGPFamilyNotNegotiated, diagnostic.SeverityWarning,
-				"BGP peer "+p.addrString+" did not negotiate configured family "+name+". Enable it on the remote peer or remove it locally.",
-				"delete "+peerListenOwner(settings)+" session family "+name))
+				"BGP peer "+p.addrString+" did not negotiate configured family "+name+". Enable it on the remote peer or disable it locally.",
+				familyDisableFix(settings, name)))
 		}
 	}
 	for _, limit := range nc.unenforcedLimits {
@@ -219,9 +219,16 @@ func (p *Peer) livePeerFindings(settings *PeerSettings, state PeerState) []diagn
 		name := settings.configuredFamilyName(limit.family)
 		rows = append(rows, liveDiagnostic(codeDoctorBGPPathsLimitUnenforced, diagnostic.SeverityWarning,
 			"BGP peer "+p.addrString+" negotiated "+direction+" PATHS-LIMIT "+strconv.Itoa(int(limit.limit))+" for "+name+
-				". No loaded NLRI splitter can count these paths.", "delete "+peerListenOwner(settings)+" session family "+name))
+				". No loaded NLRI splitter can count these paths.", familyDisableFix(settings, name)))
 	}
 	return rows
+}
+
+// familyDisableFix masks the family at the peer or its dynamic group, so the
+// edit also works when the family comes from an inherited configuration layer.
+// The BGP config reader skips a disabled key before resolving its registration.
+func familyDisableFix(settings *PeerSettings, name string) string {
+	return "set " + peerListenOwner(settings) + " session family " + name + " mode disable"
 }
 
 func (p *Peer) prefixHoldFinding(settings *PeerSettings, hold *prefixLimitError) diagnostic.Diagnostic {
