@@ -778,6 +778,12 @@ Terminate-Request and Idle Timeout.
 ## Authentication
 
 Ze separates PPP authentication wire format from credential validation.
+PPP negotiation settings such as `allow` belong under `l2tp authentication`. The
+`l2tp auth` container belongs to the L2TP schema. The local and RADIUS
+plugins each add their backend settings under it.
+<!-- source: internal/component/l2tp/yang/ze-l2tp-conf.yang -- auth container -->
+<!-- source: internal/component/l2tp/plugins/authlocal/yang/ze-l2tp-auth-local-conf.yang -- local augment -->
+<!-- source: internal/component/l2tp/plugins/authradius/yang/ze-l2tp-auth-radius-conf.yang -- radius augment -->
 The subsystem handles the PPP auth protocol (PAP/CHAP wire framing),
 then dispatches an `EventAuthRequest` to the registered auth handler.
 The handler responds with accept/reject via a channel.

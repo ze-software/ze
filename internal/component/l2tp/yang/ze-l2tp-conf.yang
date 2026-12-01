@@ -17,7 +17,7 @@ module ze-l2tp-conf {
         description "L2TPv2 tunnel subsystem settings (RFC 2661). Presence of this block with any content implies the
             subsystem is enabled. Use 'enabled false' to disable it explicitly, or 'enabled true' as a filler
             when no other settings are needed.";
-        ze:help "L2TPv2 tunnel subsystem settings (RFC 2661).";
+        ze:help "L2TPv2 tunnel and subscriber settings (RFC 2661).";
 
         uses plcp:lcp;
 
@@ -390,6 +390,14 @@ module ze-l2tp-conf {
                     the password then travels hidden.";
                 ze:help "Name of the L2TP remote that subscribers of this realm are relayed to.";
             }
+        }
+
+        container auth {
+            description "The container holds the backend that answers a credential. The
+                         l2tp-auth-local plugin fills the local container under it, and the
+                         l2tp-auth-radius plugin fills the radius container. The timing of the
+                         PPP authentication phase sits under l2tp authentication instead.";
+            ze:help "PPP authentication for L2TP subscriber sessions.";
         }
     }
 
