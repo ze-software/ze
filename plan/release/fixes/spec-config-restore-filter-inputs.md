@@ -2,14 +2,14 @@
 
 | Field | Value |
 |-------|-------|
-| Status | in-progress |
+| Status | blocked |
 | Scope | config |
 | Subsystem | config-cli |
 | Priority | P1 |
 | Release reason | A successful configuration restore can change which routes a router accepts and which addresses its firewall matches. |
 | RFC gaps | - |
 | Depends | - |
-| Phase | 2/4 |
+| Phase | 4/4 |
 | Handoff | - |
 | Updated | 2026-12-01 |
 
@@ -351,7 +351,7 @@ affected configuration and reference.
 | A-1 | A complete existing backup can supply valid active IRR and DNS records using their current codecs. | `Backup`, IRR `ReadSet`, DNS `store.open` | Restore may need to qualify what an older artifact can recover. | Restore a guarded backup with both owners' production records and independent source and target stores. | confirmed by the offline restore QEMU case |
 | A-2 | The existing managed transfer cannot carry inputs alongside the selected client configuration. | `startManagedServer`, `handleConfigFetchWithReason` | The design can reuse a scoped transfer if one exists. | Trace the read callback and `config-fetch` response. An equal config hash returns current. | confirmed |
 | A-3 | A destination writer guard is insufficient to publish all restored values together. | `ReadKey` serializes access to individual values. | A storage mode with transactional read visibility could simplify the publication design. | Follow the reader and the guarded writer through the tree backend. | confirmed |
-| A-4 | The active saved records define a recoverable snapshot for complete earlier backups. | Thomas chose the active saved records as the recovery authority. | A backup would need explicit evidence from the live evaluators. | Demonstrate the chosen behavior with a backup taken before a consumer processes a notice. | confirmed by owner decision |
+| A-4 | The active saved records define a recoverable snapshot for complete earlier backups. | Thomas chose the active saved records as the recovery authority. | A backup would need explicit evidence from the live evaluators. | Demonstrate the chosen behavior with a backup taken before a consumer processes a notice. | confirmed by `TestBGPIRRBackupSelectsSavedPointerBeforeConsumerNotice` |
 
 ### Risks
 
@@ -374,7 +374,7 @@ Review each actual writer under `ai/META-DECISIONS.md`, “Code and dependencies
 | Live tree key and explicit config file | `treeEncoding.WriteFile` and `WriteConfigFile` use `installBytes`. It syncs a private staged frame, renames it into place, and syncs the destination directory. | Reuse these writes. The active pointer still needs to select the configuration and its complete inputs together. |
 | Writable ZeFS target | `writeNewVersionLocked` adds a fresh version entry. `BlobStore.flush` chooses `flushFull` when the guard adds a key. `flushInPlace` can write data and the checksum separately for other mutations. | Include version and inputs in one private publication. Verify the restore reaches the full rename path and cannot succeed through `flushInPlace`. |
 | Private-token source | `artifactRestoreConfig` selects through `Owner.ViewSource`. | Read and own the complete selection before releasing the source. |
-| Backup creation | `populateBlob` publishes a staged backup through `RenameNoReplace`. Its replacement branch first uses `moveAside`, removing the canonical name before the new rename. | The replacement writer fails the named-file review. The existing backup reader stays read-only. |
+| Backup creation and replacement | `populateBlob` stages the complete image. On replacement, `replaceBlob` preserves the predecessor before its one atomic rename, and `populateBlob` then syncs the parent directory. | An earlier file descriptor retains the predecessor. If the new image cannot be installed, the original stays at its canonical name. |
 
 ## Wiring Test
 
@@ -547,6 +547,25 @@ before staging while managed delivery carries only configuration text.
 | Whole policy publication | Observe active config, routing decisions and firewall sets through an equal-text restore, a rejected restore, and an interrupted restore that restarts. Inspect the boundary between the BGP snapshot and the merged firewall apply. |
 | Source and target isolation | A valid earlier backup works offline. Missing and invalid inputs name the selected configuration. A named managed client must get a scoped result or a refusal before staging. Verify the hub, siblings and unrelated destination data retain their prior values. |
 
+### Deliverables Checklist
+
+| Deliverable | Verification method |
+|-------------|---------------------|
+| Selected configuration restore with saved IRR and DNS records | Run `data-restore-config-filter-inputs-offline` in QEMU and check source policy in both a fresh and a conflicting destination. Run the storage CLI tests for invalid records, old layouts and explicit-file publication. |
+| Live cutover on the established BGP session and one firewall merge | Run `data-restore-config-filter-inputs-live` in QEMU, then run the isolated Linux `TestNftRestoreKernelReceiptAndBootIsolation` and the BGP bare-ASN restore test. |
+| Recovery across publication failure | Run `TestFilterRestoreRecoveryWaitsForTimedOutPublisher`, `TestLiveFilterRestoreOldStampInvokesOnlyItsKernelRecovery` and the atomic ZeFS publication tests. Verify that the retained intent is reported by both doctor paths. |
+| Private and managed operator paths | Run `TestArtifactRestoreCarriesFilterInputs`, `TestManagedRestoreRequiresFilterInputDelivery` and the existing managed client configuration restore case. |
+| Operator and owner documentation | Check the documentation checklist above against the changed commands, process protocol and storage and firewall design pages. |
+
+### Security Review Checklist
+
+| Check | What to look for |
+|-------|-----------------|
+| Archive data and path | Run source validation before target staging. Check that source selection does not execute declared programs and is limited by the registered key and object bounds. |
+| Captured read view | Verify each read against the open transaction, captured process and connection, original read grant and native record size. Reject writes and stale, malformed or foreign references. |
+| Destination authority | Follow the installed version stamp, file identity and authenticated kernel receipt through uncertain publication. Check that a source artifact cannot install credentials, unrelated key data or restart permission. |
+| Rejected and incomplete restores | Check both sides of the cutover for partial publication. Verify that the recovery owner keeps control until the outcome is known and that managed delivery refuses required inputs before it creates a candidate. |
+
 ## Owned journal rows
 
 | Class file | Date | Surface (short) |
@@ -559,5 +578,132 @@ The independent review led to the firewall writer admission, known-empty DNS
 lifecycle and rename recovery changes above. An independent Antigravity
 reviewer recorded `approve` for design digest `54232f1f6a37` after verifying
 the derived decisions, the cited facts and the three departures. Thomas
-approved that digest from his terminal on 2026-12-01. Implementation and
-verification of the seven acceptance criteria are pending.
+approved that digest from his terminal on 2026-12-01. The implementation
+reached phase 4 and entered independent closure review.
+
+### Independent closure review
+
+Both promoted QEMU cases completed 80 of 80 runs. A replay passed both
+promoted cases and the three existing standalone, live and managed restore
+controls. The scoped native batch passed, including
+`TestNftRestoreKernelReceiptAndBootIsolation` in an isolated Linux network
+namespace. The broader `./le test unit config` run hit a pre-existing panic
+in `backend_gate_test.go` `walkForAnnotations`, which dereferences the nil
+node of a synthetic YANG module root. The run stopped after a separate,
+unrelated assertion failure in `TestArtifactSessionNativeEditingForms`.
+
+The selected restore writers use a staged file, a file sync, a rename and a
+directory sync. The tree and explicit-file paths converge at
+`installBytesChecked`. Stopped ZeFS uses `WriteLock.ReleaseAtomic` and verifies
+the installed inode after an uncertain rename barrier. The DNS change log uses
+`changeLog.replaceLocked` for both append and eviction. The forced-backup
+regression `TestCreateBlobPopulatedKeepsBackupWhenPublicationFails` reproduced
+the missing backup at its original path after publication failed. It passed
+with the revised writer, along with `TestCreateBlobPopulatedPreservesPreviousBackup`
+and `TestBackupReplaceKeepsStoreList` in `job-unit-pkg-89a4350b.log`.
+
+A-4 now has a passing test with the source store already pointing to the new
+IRR dataset while the source consumer still enforces the earlier one.
+The same run shows ordinary DNS refresh replacing both saved address sets
+after the authority returns. The IRR refresh test passed through the real
+owner worker in `job-unit-pkg-60bb2bb9.log`, including its release after
+accepted completion. Both promoted cases passed again on the rebuilt Ze
+`7.3.0-ze` guest after the descriptor and registration changes.
+
+The second review cleared three findings. `viewRestoreSource` validates and
+reads the same open artifact under the shared lock. An owner's registration
+now drives incumbent enlistment and selects which BGP endpoint to hold.
+`docs/architecture/plugin/plugin-system.md` records the approved detached
+restore exception in its binding decisions and accompanying description.
+The native design check passed after that document change.
+
+## Implementation Summary
+
+### What Was Implemented
+
+- Standalone and daemon restore select the configuration and its required
+  saved IRR and DNS records before releasing the backup. `viewRestoreSource`
+  checks and reads the same locked descriptor. `RestoreSelectedConfig`
+  publishes complete target versions, and `RecoverConfigFilterRestoreBeforeStart`
+  uses the installed version to finish or withdraw interrupted work.
+- Live restore prepares the participating owners and the full firewall merge.
+  Registered owners identify which BGP imports must wait. The daemon confirms
+  the kernel switch before releasing those imports, including when the
+  configuration text matches the active version.
+- Private artifact restore uses the same selection and daemon publication.
+  The managed-client path refuses a selection with required filter inputs
+  before staging. It continues to accept a selection that needs only its
+  configuration text.
+
+### Bugs Found and Fixed
+
+- Forced backup replacement now keeps a durable copy of the predecessor and
+  installs the new image in one rename. Both the refused final publication
+  and the still-readable predecessor passed in `job-unit-pkg-89a4350b.log`.
+- Archive validation and selection now share a descriptor. Both acquisition
+  orderings in `TestRestoreValidatesConsumedArtifactDescriptor` and the
+  registered-owner admission test passed in `job-unit-pkg-95f19c0d.log`.
+
+### Documentation Updates
+
+The storage and command pages trace the restore to its selection and
+publication functions. The transaction and firewall pages document the
+cutover, and the plugin system page records the detached-restore schema
+exception at `ReadSelectedRestoreSource`. The targeted design check passed.
+The repository-wide documentation check reported an unrelated drift between
+the live BGP command catalog and the wiki catalog.
+
+The named-file Go style check passed for 85 Go files. The full scoped lint
+stopped before analysis because its input fingerprint rejects ignored
+compiled YANG Go files pulled in by the current checkout.
+
+The native commit gate found five warnings or errors with no registered
+doctor code. The hub now distinguishes unfinished restore settlement from
+ordinary firewall updates that fail after settlement. The DNS owner reports
+history access failures and clears them on recovery. The focused hub and
+domain tests passed in `job-unit-pkg-3fbfdc71.log`. The DNS test for a lost
+warning acknowledgment passed in `job-unit-pkg-7c9996d8.log`, and independent
+review found no remaining issue in that fix.
+
+## Mistake Log
+
+| Kind | What happened | What was true instead | How discovered | Action |
+|------|---------------|------------------------|----------------|--------|
+| approach | The selected source used the inherited check and reopen sequence. | The canonical name could change before the selected bytes were read. | Independent tracing of `viewRestoreSource` and `CheckArtifact`. | Check and read the descriptor acquired under the shared lock. Both replacement orderings passed. |
+| approach | The forced backup writer staged the new image but moved the old name away first. | A failed final rename could leave the canonical backup absent. | `TestCreateBlobPopulatedKeepsBackupWhenPublicationFails` reproduced the missing name in `job-unit-pkg-c5d9171e.log`. | Archive the predecessor separately and rename directly over the canonical name. The failure and success tests passed. |
+| approach | The detached-restore exception was described without updating the plugin system's binding decision. | The previous decision still read as applying to every detached parser. | Independent comparison with the approved departure row. | Record the exception in the rule and decision rows. The native design check passed. |
+
+## Goal Validation
+
+| Goal (from Task) | Evidence Type | Concrete Evidence |
+|------------------|---------------|-------------------|
+| Restore the source's filtering policy while the authorities are offline. | Linux guest | The promoted offline case proved source-only BGP acceptance and destination-only rejection, together with the saved firewall sets, on both a fresh and a conflicting target. The promoted offline and live cases each completed 80 of 80 runs. |
+| Change live enforcement even when the configuration text matches. | Linux guest and isolated kernel test | The live case checked both policy decisions on the original BGP connection and read back the kernel rules, sets and receipt. `TestNftRestoreKernelReceiptAndBootIsolation` passed on the real Linux kernel. |
+| Refuse incomplete inputs before affecting destination policy. | Native restore command test | `TestOfflineRestoreRefusesIncompleteFilterInputs` refused a dangling pointer, wrong digest, missing ASN binding and incomplete DNS and verified the destination store snapshot was identical. |
+| Restore only the selected configuration and its inputs. | Native restore command and Linux guest | `TestOfflineRestorePublishesSelectedFilterInputs` retained target data and confirmed source identity and legacy restart permission were absent on the target. The Linux guest retained the independently seeded target sentinel. |
+| Select the source's active saved records and let ordinary refresh resume. | Native component tests | `TestBGPIRRBackupSelectsSavedPointerBeforeConsumerNotice` selected the newer saved pointer while the source consumer still enforced its older copy. `TestDomainLiveRestoreResumesRefreshWhenAuthorityReturns` preserved both saved families during an outage, then replaced the stored answers and applied both new sets. Both passed in `job-unit-pkg-89a4350b.log`. `TestIRRLiveRestoreResumesRefreshWhenAuthorityReturns` drove the ordinary worker after accepted completion and saw the restored prefixes through an outage, followed by the new native generation and its exact publication notice. It passed in `job-unit-pkg-60bb2bb9.log`. |
+
+## Blocker
+
+The BGP engine doctor spec names this restore spec twice in its approved
+**Design documents** table, in the two rows covering saved inputs and live
+config-only activation. It also links here in its full-store recovery notes.
+The original approved **Task** links back to the doctor spec, so either
+deletion would leave an active citation to a missing file. The unrelated
+missing login-identity spec citation is already reported by the
+repository-wide check.
+
+`DesignDigest` and `carryChanges` in `internal/le/spec/design` bind the Task
+and the table's verdict rationale. `specClosed` in
+`internal/le/commit/specmechanisms.go` accepts a closed citation only after
+`ClosedIn` can verify the deletion in history. Closure's first commit needs
+the live citations repaired before its second commit deletes the spec.
+
+Thomas chose to prepare the Task link to the durable
+[BGP graceful-restart permission](../../../docs/architecture/storage-backends.md#bgp-graceful-restart-permission)
+section. The independent judge approved digest `6f0d311bc654`. The revised
+design awaits Thomas's terminal approval. Once the approved link lands, the
+BGP doctor spec can close first and clear its incoming citations. The two
+storage architecture decision rows also need to cite the recorded approval
+commit instead of this spec before this file is removed. The native
+documentation gate treats those Source cells as protected decision text.

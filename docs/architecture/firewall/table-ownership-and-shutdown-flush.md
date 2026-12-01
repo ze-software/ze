@@ -343,6 +343,31 @@ dataplane in its own process and takes no hold.
 <!-- source: internal/component/ike/engine/register_firewall_observer.go -- holdESPFormFastPathForCommit -->
 <!-- test: internal/component/firewall/commit_observer_test.go TestApplyAllRunsCommitObserversAroundApply -->
 
+### Filter-input restore
+
+The registry verifies one complete replacement from the candidate and the
+saved IRR and DNS records. It holds the normal writer through the nftables
+result, active configuration selection and any compensation. Ordinary
+registrations by unrelated owners remain queued for reconciliation after
+settlement. The backend replaces the tables and writes a generation to a
+hookless receipt table in one netlink batch. The receipt also identifies the
+tables in the previous and candidate rulesets. On restart, when the previous
+config won, Ze matches the receipt against the interrupted restore's stored
+identity and removes only candidate-only tables before plugins start. An
+unrelated startup leaves that receipt and its tables alone.
+
+After an acknowledgment is lost, the backend first waits for the submitting
+worker. The kernel netlink receive callback completes the nftables batch
+inline, so a fresh socket can then read the resulting generation in order.
+If the worker is still running, or the generation cannot be confirmed, the
+recovery owner keeps the same writer admission and commit observers. Their
+completion runs only once the backend confirms the physical outcome.
+Compensation uses that writer to replace the entire prior merge in its own
+atomic batch.
+<!-- source: internal/component/firewall/restore.go -- TableRestore -->
+<!-- source: internal/plugins/firewall/nft/restore_linux.go -- PrepareTableRestore, nftRestorePlan.Select -->
+<!-- test: internal/plugins/firewall/nft/restore_batch_linux_test.go TestNftRestoreSendsCompleteBatchWithOrderedRecovery -->
+
 ## The injector plugin, and why it exists
 
 `fakeddos` emits a synthetic `AttackDetected`, waits, then emits

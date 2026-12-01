@@ -1,0 +1,19 @@
+# Test: data-restore-config-filter-inputs-offline
+# QUESTION: does offline config restore make two independent targets enforce
+# the source backup's saved inputs on startup while both authorities are down?
+# A unit test cannot decide the restarted daemon's import verdict or its
+# installed nftables sets.
+# VALIDATES: spec-config-restore-filter-inputs AC-1, AC-2, AC-4, AC-6 and AC-7.
+# PREVENTS: successful text-only restore retaining the old policy or loading
+# an empty one. The fixture proves a source-only permit and a destination-only
+# denial using two NLRIs in the same wire UPDATE, and reads both kernel sets.
+
+option=storage:value=disk
+option=needs-linux:caps=net-admin,net-bind
+option=exclusive:group=dns-stub-port-53
+option=timeout:value=90s
+
+cmd=foreground:seq=1:exec=le test fixture plugin/data-restore-config-filter-inputs-offline $PORT $PORT2 $PORT3
+expect=exit:code=0
+expect=stdout:contains=conflicting target enforced the source BGP and DNS inputs offline
+expect=stdout:contains=fresh target enforced the source BGP and DNS inputs offline

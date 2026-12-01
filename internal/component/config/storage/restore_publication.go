@@ -5,6 +5,7 @@ package storage
 
 import (
 	"bytes"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -26,16 +27,22 @@ type looseRestoreInput struct {
 	Previous []byte `json:"previous"`
 }
 
+type restoreFirewallIntent struct {
+	Backend string `json:"backend"`
+	Receipt string `json:"receipt"`
+}
+
 type restoreIntent struct {
-	Config           string             `json:"config"`
-	Stamp            string             `json:"stamp"`
-	ConfigDigest     string             `json:"config-digest"`
-	ManifestDigest   string             `json:"manifest-digest"`
-	PreviousActive   string             `json:"previous-active"`
-	PreviousRollback []byte             `json:"previous-rollback"`
-	HadRollback      bool               `json:"had-rollback"`
-	AdoptedRollback  string             `json:"adopted-rollback,omitempty"`
-	Loose            *looseRestoreInput `json:"loose,omitempty"`
+	Config           string                 `json:"config"`
+	Stamp            string                 `json:"stamp"`
+	ConfigDigest     string                 `json:"config-digest"`
+	ManifestDigest   string                 `json:"manifest-digest"`
+	PreviousActive   string                 `json:"previous-active"`
+	PreviousRollback []byte                 `json:"previous-rollback"`
+	HadRollback      bool                   `json:"had-rollback"`
+	AdoptedRollback  string                 `json:"adopted-rollback,omitempty"`
+	Loose            *looseRestoreInput     `json:"loose,omitempty"`
+	Firewall         *restoreFirewallIntent `json:"firewall,omitempty"`
 }
 
 // RestoreSelectedConfig publishes a verified configuration and its selected
@@ -45,7 +52,7 @@ func RestoreSelectedConfig(target Storage, configPath string, selected RestoreSe
 	if selected.name == "" {
 		return "", errors.New("restore source has no validated selection")
 	}
-	if err := RecoverConfigFilterRestore(target, configPath); err != nil {
+	if err := recoverConfigFilterRestore(target, configPath); err != nil {
 		return "", err
 	}
 	if !selected.HasFilterInputs() {
@@ -57,7 +64,7 @@ func RestoreSelectedConfig(target Storage, configPath string, selected RestoreSe
 	}
 	blob, atomic := restoreBlobGuard(guard)
 
-	intent, err := stageRestorePublication(target, guard, configPath, selected)
+	intent, err := stageRestorePublication(target, guard, configPath, selected, true, nil)
 	if err == nil {
 		err = selectRestorePublication(target, guard, configPath, intent)
 	}
@@ -73,7 +80,7 @@ func RestoreSelectedConfig(target Storage, configPath string, selected RestoreSe
 		}
 		// The image containing the version, active pointer and all native
 		// records is durable. Retirement is its own atomic housekeeping.
-		if err := RecoverConfigFilterRestore(target, configPath); err != nil {
+		if err := recoverConfigFilterRestore(target, configPath); err != nil {
 			return "", err
 		}
 		return intent.Stamp, nil
@@ -90,7 +97,7 @@ func RestoreSelectedConfig(target Storage, configPath string, selected RestoreSe
 	return intent.Stamp, nil
 }
 
-func stageRestorePublication(target Storage, guard WriteGuard, configPath string, selected RestoreSelection) (restoreIntent, error) {
+func stageRestorePublication(target Storage, guard WriteGuard, configPath string, selected RestoreSelection, prepareNative bool, firewall *restoreFirewallIntent) (restoreIntent, error) {
 	var intent restoreIntent
 	if err := refuseFrozenConfigLocked(target, guard, configPath); err != nil {
 		return intent, err
@@ -121,9 +128,12 @@ func stageRestorePublication(target Storage, guard WriteGuard, configPath string
 	if err != nil {
 		return intent, err
 	}
-	native, err := prepareRestoreNativeInputs(guard, selected.inputs)
-	if err != nil {
-		return intent, err
+	var native []restoreInputRecord
+	if prepareNative {
+		native, err = prepareRestoreNativeInputs(guard, selected.inputs)
+		if err != nil {
+			return intent, err
+		}
 	}
 	objects, err := buildRestoreObjects(FormatVersionStamp(stamp), selected.inputs, native)
 	if err != nil {
@@ -133,6 +143,7 @@ func stageRestorePublication(target Storage, guard WriteGuard, configPath string
 		Config: name, Stamp: FormatVersionStamp(stamp), ConfigDigest: contentDigest(selected.data),
 		ManifestDigest: contentDigest(objects.manifest), PreviousActive: previous, PreviousRollback: bytes.Clone(rollback),
 		HadRollback: hadRollback,
+		Firewall:    firewall,
 	}
 	var adopted []byte
 	if previous == "" {
@@ -222,10 +233,16 @@ func selectRestorePublication(target Storage, guard WriteGuard, configPath strin
 	return nil
 }
 
-// RecoverConfigFilterRestore settles an interrupted selected restore before
+// recoverConfigFilterRestore settles an interrupted selected restore before
 // consumers open their native filter keys. The caller MUST run it before
 // ordinary candidate cleanup, file-commit recovery and daemon startup.
-func RecoverConfigFilterRestore(target Storage, configPath string) error {
+func recoverConfigFilterRestore(target Storage, configPath string) error {
+	return RecoverConfigFilterRestoreBeforeStart(target, configPath, nil)
+}
+
+// RecoverConfigFilterRestoreBeforeStart first removes any candidate-only
+// tables named by this live intent if the installed stamp kept the old config.
+func RecoverConfigFilterRestoreBeforeStart(target Storage, configPath string, recoverFirewall func(backend, receipt string) error) error {
 	if target == nil {
 		return nil
 	}
@@ -242,7 +259,20 @@ func RecoverConfigFilterRestore(target Storage, configPath string) error {
 		var intent restoreIntent
 		intent, err = decodeRestoreIntent(value, configPath)
 		if err == nil {
-			err = recoverRestoreIntent(target, guard, configPath, intent)
+			if intent.Firewall != nil {
+				active, _, readErr := readPointerLocked(target, guard, configPath, pointerActive)
+				err = readErr
+				if err == nil && active == intent.PreviousActive {
+					if recoverFirewall == nil {
+						err = errors.New("the retained live restore needs its firewall recovery owner")
+					} else {
+						err = recoverFirewall(intent.Firewall.Backend, intent.Firewall.Receipt)
+					}
+				}
+			}
+			if err == nil {
+				err = recoverRestoreIntent(target, guard, configPath, intent)
+			}
 		}
 	}
 	if blob, ok := restoreBlobGuard(guard); ok {
@@ -284,6 +314,17 @@ func decodeRestoreIntent(data []byte, configPath string) (restoreIntent, error) 
 	}
 	if intent.AdoptedRollback != "" {
 		if _, err := parseVersionStamp(intent.AdoptedRollback); err != nil {
+			return intent, err
+		}
+	}
+	if intent.Firewall != nil {
+		if intent.Firewall.Backend == "" {
+			return intent, errors.New("pending filter restore has no firewall backend identity")
+		}
+		if len(intent.Firewall.Receipt) != 32 {
+			return intent, errors.New("pending filter restore has an invalid firewall receipt identity")
+		}
+		if _, err := hex.DecodeString(intent.Firewall.Receipt); err != nil {
 			return intent, err
 		}
 	}

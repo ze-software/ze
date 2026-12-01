@@ -63,8 +63,11 @@ type changeRecord struct {
 type changeLog struct {
 	path string
 
-	mu      sync.Mutex
-	entries int
+	mu           sync.Mutex
+	entries      int
+	issues       unsavedIssues
+	issueState   changeLogIssueState
+	appendFailed bool
 }
 
 // newChangeLog builds a log over path. It performs no I/O; open counts what is
@@ -76,9 +79,18 @@ func newChangeLog(path string) *changeLog {
 // open counts the records already on disk, so the entry bound is enforced over
 // the file's whole life rather than over this process's share of it. A missing
 // file is not an error: the first record creates it.
-func (l *changeLog) open() error {
+func (l *changeLog) open() (result error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	defer func() {
+		if result != nil {
+			l.reportAccessLocked("read", result)
+			return
+		}
+		if !l.appendFailed {
+			l.reportAccessLocked("read", nil)
+		}
+	}()
 	if l.path == "" {
 		return errors.New("firewall domain-group: no config directory, the change log cannot be written")
 	}
@@ -117,7 +129,14 @@ func (l *changeLog) open() error {
 const maxChangeLogLineBytes = 64 * 1024
 
 // append publishes one record and evicts the oldest when the file is full.
-func (l *changeLog) append(record changeRecord) error {
+func (l *changeLog) append(record changeRecord) (result error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	defer func() {
+		l.appendFailed = result != nil
+		l.reportAccessLocked("write", result)
+	}()
+
 	if l.path == "" {
 		return errors.New("firewall domain-group: no config directory, the change log cannot be written")
 	}
@@ -131,9 +150,6 @@ func (l *changeLog) append(record changeRecord) error {
 	if err != nil {
 		return fmt.Errorf("firewall domain-group: encode change record: %w", err)
 	}
-
-	l.mu.Lock()
-	defer l.mu.Unlock()
 
 	if l.entries >= changeLogMaxEntries {
 		return l.replaceLocked(changeLogMaxEntries-1, line)

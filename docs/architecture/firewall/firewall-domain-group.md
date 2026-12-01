@@ -220,6 +220,11 @@ log. Evicting old entries and adding the next one publish in the same rename.
 <!-- source: internal/component/firewall/plugins/domain/domain.go -- runFirewallDomain -->
 <!-- source: internal/component/firewall/plugins/domain/changelog.go -- append, replaceLocked -->
 
+`show doctor` and `show warnings` report a DNS history access failure as
+`doctor-firewall-domain-group-change-log`. A successful read clears a read
+failure. A failed append stays active until the next successful write.
+<!-- source: internal/component/firewall/plugins/domain/changelog_issue.go -- reportAccessLocked -->
+
 The log is NOT the operator audit log. That one records operator actions and is
 bounded by how often a person acts; a rotating name is neither, and sharing the
 file would evict commit history to record DNS churn.
@@ -290,6 +295,14 @@ missing family of an empty group. A subsequent failure retains both sets and
 rules while the authority is unavailable.
 <!-- source: internal/component/firewall/plugins/domain/cache.go -- decodeSavedAnswer, enforceable, tables -->
 <!-- source: internal/component/firewall/plugins/domain/domain.go -- verify, refreshOne -->
+
+Live configuration restore builds the domain sets and a candidate cache from
+the staged answers. The DNS owner holds refresh and clear publication before
+the firewall switches the complete ruleset. A lookup from the prior generation
+can finish, but its reply is discarded before it changes the cache, deadline,
+or change log. On acceptance the schedule uses the restored answers' saved
+expiry. A rejected cutover restores the previous cache and schedule.
+<!-- source: internal/component/firewall/plugins/domain/live_restore.go -- buildRestoreTables, applyRestore, commitRestore, completeRestore, refreshAllowed -->
 
 A daemon START reads its config through `OnConfigure` alone, so no verify runs.
 `warnUncachedGroups` logs the same sentence for every affected group instead.

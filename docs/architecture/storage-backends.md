@@ -519,6 +519,16 @@ opener and the same owner lock.
 <!-- source: internal/component/config/storage/blob.go -- OpenBlob, CreateBlob, CreateBlobPopulated -->
 <!-- source: internal/component/config/storage/open.go -- OpenTree -->
 
+A forced replacement copies the previous artifact from its checked descriptor
+into a private file. Ze syncs the copy, renames it to `<file>.replaced-<stamp>`,
+and syncs the directory. One atomic rename installs the complete new artifact
+at `<file>`, followed by a directory sync. If the final rename fails, the
+previous artifact remains at `<file>` and Ze attempts to remove the copy it
+made for this replacement. A crash before the final rename can leave the
+previous bytes at both names.
+<!-- source: internal/component/config/storage/blob.go -- populateBlob -->
+<!-- source: internal/component/config/storage/blob_replace.go -- replaceBlob, archiveBlob, removeAbortedBlobArchive -->
+
 Blob creation and opening pair the no-follow folder with an `os.Root`, checking
 both opened directory identities before use. Staging, blob writes and reopening
 after publication retain that root. A replaced directory pathname cannot redirect
@@ -589,21 +599,24 @@ the owner stages the complete destination artifact and applies its normal quotas
 <!-- source: internal/component/config/storage/publication_intent.go -- refuseConfigIntentLocked -->
 <!-- source: internal/component/config/artifact/raw.go -- ChangeStoreFromSource -->
 
-`ReadRestoreSource` runs the artifact check (`CheckArtifact`, the same
-`zefs.Check` verdict import uses), opens the artifact read-only through
-`OpenBlob`, and selects one config: the name the operator gave, else the only
-config, else the one named like the device, else a refusal listing every name.
+`ReadRestoreSourceWithInputs` holds the shared artifact lock from acquisition
+through selection. It validates the open file with the same `zefs.CheckFile`
+check used by import and reads the configuration from that file. It selects
+the name the operator gave, else the only config, else the one named like the
+device, else it refuses and lists every name.
 A config is a name with a `meta/config/<name>/active` pointer or a
 `file/active/<name>` mirror; the bytes are the active version, read entry to
 object with the hash verified, or the mirror when there is no pointer. A source
 whose active entry names an object the artifact lacks is refused before any
 write, naming the hash. `Backup` and import write every `object/*` key before
 any other key, so an interrupted walk leaves an unreferenced object, never an
-entry naming a missing one. Offline, the restore parses the selected text
+entry naming a missing one. Restore parses the selected text
 with the available schema and asks each filter owner to validate the saved
 inputs the configuration requires. Source selection owns those bytes before
 closing the archive. Missing or invalid required records refuse before a
 destination write.
+<!-- source: internal/component/config/storage/restore.go -- ReadRestoreSourceWithInputs, viewRestoreSource -->
+<!-- source: internal/component/config/storage/import_source.go -- openCheckedBlobFile -->
 
 A private manifest binds the captured records and the planned native writes
 to the candidate version. A durable intent records the candidate and the
@@ -612,7 +625,7 @@ other configuration recovery or filter startup. The installed active stamp
 selects the outcome. Recovery withdraws a candidate that did not become active.
 After selection, it finishes the explicit file, store mirror and native
 records. While the intent remains, backup refuses before it walks the keys.
-<!-- source: internal/component/config/storage/restore_publication.go -- RestoreSelectedConfig, RecoverConfigFilterRestore -->
+<!-- source: internal/component/config/storage/restore_publication.go -- RestoreSelectedConfig, RecoverConfigFilterRestoreBeforeStart -->
 <!-- source: internal/component/config/storage/restore_manifest.go -- buildRestoreObjects, materialize -->
 <!-- source: internal/component/config/storage/backup.go -- backup -->
 
@@ -623,12 +636,17 @@ reporting success. Ze retires the intent after that publication is durable.
 <!-- source: pkg/zefs/lock.go -- ReleaseAtomic, Discard -->
 <!-- source: pkg/zefs/store.go -- flushFull, recoverRenamed -->
 
-The daemon's `request data restore` stages configuration as
-the candidate and runs its SIGHUP reload, which promotes last; it is refused
-while a confirmed-commit window is open (`confirm.WriteOutside`), because the
-window's revert would wipe it. `request data
-backup` runs `Backup` over the daemon's own bound handle (`ownedStore` looks
-through `BindConfigSource`), under the lock every commit takes.
+The daemon's `request data restore` passes a selection that contains filter
+inputs to its live restore owner. The owner stages the configuration with its
+inputs, holds affected BGP route evaluations and switches the firewall rules
+and sets together. A config-only selection stages the configuration as a
+candidate and uses the same reload as SIGHUP. A confirmed-commit window
+refuses local restore (`confirm.WriteOutside`) because its revert would undo
+the change. `request data backup` runs `Backup` over the daemon's own bound
+handle (`ownedStore` looks through `BindConfigSource`), under the lock every
+commit takes.
+<!-- source: internal/component/config/storage/cli/data_rpc.go -- handleDataRestore, restoreSelectedConfigFromSource, restoreDaemonConfig -->
+<!-- source: cmd/ze/hub/filter_restore.go -- newLiveFilterRestoreFunc -->
 
 Browser-created system backups use `BackupBounded` over that same installed
 store. It keeps the source guard across a complete size preflight and native
@@ -641,14 +659,17 @@ neither the ordinary `Backup` API nor its caller-selected spare policy.
 <!-- source: internal/component/config/storage/backup_bounded.go -- BackupBounded, checkBackupAllowance -->
 <!-- source: internal/component/config/artifact/system_snapshot.go -- SnapshotSystem -->
 
-Private artifact selected-config restore uses the same `ReadRestoreSource` and
-`RestoreConfigFromSource` publication as the daemon's path adapter. Source
-selection returns complete owned bytes before the artifact owner lock releases;
-the live candidate and reload run afterward. Neither adapter changes the
-installed runtime target. A missing reload owner refuses before candidate
-staging. The managed-client branch requires a configured served client and
-publishes that client's configuration without reloading the hub.
-<!-- source: internal/component/config/storage/cli/data_rpc.go -- handleDataRestore, RestoreConfigFromSource, restoreDaemonConfig -->
+The previous contract was “Source selection returns complete owned bytes before the artifact owner lock releases”.
+Those bytes held the configuration text. Private artifact restore and daemon
+path restore now share a typed selection that owns the configuration and its
+validated filter inputs. Staging and reload run after the source is released.
+A missing applicable reload owner refuses
+before staging. A hub publishes a configuration to a declared managed client
+without reloading itself when the configuration requires no saved filter
+inputs. It refuses before staging when the selection requires those inputs,
+since managed delivery carries only text.
+<!-- source: internal/component/config/storage/cli/cmd_restore.go -- ReadSelectedRestoreSource -->
+<!-- source: internal/component/config/storage/cli/data_rpc.go -- RestoreSelectedConfigFromSource -->
 <!-- source: internal/component/config/cli/artifact_restore.go -- artifactRestoreConfig -->
 
 `request data repair` and the daemon's `show data check` walk the frame files

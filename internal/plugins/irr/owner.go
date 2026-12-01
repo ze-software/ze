@@ -47,8 +47,11 @@ type noticeEmitter interface {
 // ownerRequest is a command run on the worker. reply has depth one, so the
 // worker never waits for a caller that gave up.
 type ownerRequest struct {
-	run   func(ctx context.Context) commandAnswer
-	reply chan commandAnswer
+	run     func(ctx context.Context) commandAnswer
+	reply   chan commandAnswer
+	ctx     context.Context
+	epoch   uint64
+	cutover bool
 }
 
 // commandAnswer is what a command closure returns to its caller.
@@ -101,6 +104,10 @@ type owner struct {
 	pendingConfig *ownerConfig
 	interestDirty bool
 	view          ownerView
+	restore       *ownerRestore
+	privateStart  bool
+	publishEpoch  uint64
+	cancelSource  context.CancelFunc
 
 	// Below: owned by the worker goroutine.
 	cfg       ownerConfig
@@ -172,7 +179,9 @@ func newOwner(state stateAccess, notices noticeEmitter, newResolver func(ownerCo
 // at boot, before the worker runs, it is the config the worker starts with.
 func (o *owner) configure(cfg ownerConfig) error {
 	o.mu.Lock()
-	o.pendingConfig = &cfg
+	if !o.restoreHeldLocked() {
+		o.pendingConfig = &cfg
+	}
 	o.mu.Unlock()
 	o.poke()
 	return nil
@@ -213,18 +222,34 @@ func (o *owner) stopped() {
 // do runs fn on the worker and returns its answer. Before start, and after
 // the worker stopped, it refuses rather than waiting for nobody.
 func (o *owner) do(fn func(ctx context.Context) commandAnswer) commandAnswer {
+	o.mu.Lock()
+	if o.restoreHeldLocked() {
+		o.mu.Unlock()
+		return commandAnswer{err: errRestoreHoldingIRR}
+	}
+	epoch := o.publishEpoch
+	o.mu.Unlock()
+	return o.request(context.Background(), ownerRequest{run: fn, epoch: epoch})
+}
+
+func (o *owner) request(ctx context.Context, request ownerRequest) commandAnswer {
 	if !o.running.Load() {
 		return commandAnswer{err: errNotStarted()}
 	}
-	request := ownerRequest{run: fn, reply: make(chan commandAnswer, 1)}
+	request.reply = make(chan commandAnswer, 1)
+	request.ctx = ctx
 	select {
 	case o.requests <- request:
+	case <-ctx.Done():
+		return commandAnswer{err: ctx.Err()}
 	case <-o.done:
 		return commandAnswer{err: errNotStarted()}
 	}
 	select {
 	case answer := <-request.reply:
 		return answer
+	case <-ctx.Done():
+		return commandAnswer{err: ctx.Err()}
 	case <-o.done:
 		return commandAnswer{err: errNotStarted()}
 	}
@@ -242,8 +267,10 @@ func errNotStarted() error {
 // canceled: that loop has no other end, by design.
 func (o *owner) run(ctx context.Context) {
 	defer close(o.done)
-	o.absorb(ctx)
-	o.load(ctx)
+	if !o.restoreHeld() {
+		o.absorb(ctx)
+		o.load(ctx)
+	}
 	// The first view is published before the first fetch: show irr and the
 	// doctor refuse until a view exists (showIRR), and a cold fetch can hold
 	// the worker for the whole whois timeout.
@@ -251,8 +278,10 @@ func (o *owner) run(ctx context.Context) {
 	timer := time.NewTimer(time.Hour)
 	defer timer.Stop()
 	for {
-		o.absorb(ctx)
-		o.fetchDue(ctx)
+		if !o.restoreHeld() {
+			o.absorb(ctx)
+			o.fetchDue(ctx)
+		}
 		o.publishView()
 		o.publishMetrics()
 		o.arm(timer)
@@ -284,6 +313,15 @@ func (o *owner) serve(ctx context.Context, request ownerRequest) (answer command
 			"A defect in the irr plugin stopped the command; the stored lists did not change.",
 			"show irr")}
 	}()
+	if request.cutover {
+		return request.run(request.ctx)
+	}
+	o.mu.Lock()
+	available := request.epoch == o.publishEpoch && !o.restoreHeldLocked()
+	o.mu.Unlock()
+	if !available {
+		return commandAnswer{err: errRestoreHoldingIRR}
+	}
 	return request.run(ctx)
 }
 
@@ -295,6 +333,9 @@ func (o *owner) arm(timer *time.Timer) {
 		case <-timer.C:
 		default:
 		}
+	}
+	if o.restoreHeld() {
+		return
 	}
 	next, ok := o.schedule.next()
 	for _, at := range o.discoverDue {
@@ -550,6 +591,9 @@ func (o *owner) fetchDue(ctx context.Context) {
 		if ctx.Err() != nil {
 			return
 		}
+		if o.restoreHeld() {
+			return
+		}
 		if at.After(now) {
 			continue
 		}
@@ -563,6 +607,9 @@ func (o *owner) fetchDue(ctx context.Context) {
 	fetched := make(map[string]struct{})
 	for _, asSet := range o.schedule.dueBy(now) {
 		if ctx.Err() != nil {
+			return
+		}
+		if o.restoreHeld() {
 			return
 		}
 		if _, done := fetched[asSet]; done {
@@ -635,13 +682,21 @@ func (o *owner) rediscoverBoundTo(ctx context.Context, asSet string, dueAt time.
 // is fixed until the next due time rather than flipping per outage. A failure
 // is a doctor finding under the binding's key until PeeringDB answers.
 func (o *owner) discoverASN(ctx context.Context, asn uint32) {
-	delete(o.discoverDue, asn)
 	defer func() {
 		if recovered := recover(); recovered != nil {
 			o.discoverPanicked(asn, recovered)
 		}
 	}()
-	asSet, err := o.res.discover(ctx, asn)
+	lookup, done := o.sourceContext(ctx)
+	defer done()
+	if lookup.Err() != nil {
+		return
+	}
+	asSet, err := o.res.discover(lookup, asn)
+	if lookup.Err() != nil {
+		return
+	}
+	delete(o.discoverDue, asn)
 	if err != nil {
 		o.raise(store.BindingKey(asn), codeIRRRefreshOverdue, err)
 		if _, ok := o.validBinding(asn); ok {
@@ -714,9 +769,15 @@ func (o *owner) refreshSet(ctx context.Context, asSet string) (err error) {
 			err = o.fetchPanicked(asSet, now, recovered)
 		}
 	}()
-	entry, err := o.res.refresh(ctx, asSet)
-	if ctx.Err() != nil {
-		return ctx.Err()
+	lookup, done := o.sourceContext(ctx)
+	defer done()
+	if err := lookup.Err(); err != nil {
+		return err
+	}
+	entry, err := o.res.refresh(lookup, asSet)
+	if cancelErr := lookup.Err(); cancelErr != nil {
+		o.restoreEnforced(ctx, asSet)
+		return cancelErr
 	}
 	if err != nil && !isEmptyAnswer(err) {
 		o.retryAt[asSet] = now.Add(retryInterval)

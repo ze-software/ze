@@ -4,6 +4,8 @@ package domain
 
 import (
 	"github.com/ze-software/ze/internal/component/config/storage"
+	"github.com/ze-software/ze/internal/component/config/transaction"
+	"github.com/ze-software/ze/internal/component/firewall"
 	domainyang "github.com/ze-software/ze/internal/component/firewall/plugins/domain/yang"
 	"github.com/ze-software/ze/internal/component/plugin/cli"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
@@ -29,9 +31,15 @@ const (
 )
 
 func init() {
+	if err := transaction.RegisterFilterRestoreConfigRoot(tableOwner, configRoot); err != nil {
+		panic("BUG: firewall-domain: restore operation registration failed: " + err.Error())
+	}
 	statestore.RegisterPluginKeys(tableOwner, zefs.KeyFirewallDomainGroup)
 	if err := storage.RegisterRestoreInputSelector(tableOwner, []string{configRoot}, selectRestoreAnswers); err != nil {
 		panic("BUG: firewall-domain: restore input registration failed: " + err.Error())
+	}
+	if err := firewall.RegisterRestoreTableBuilder(tableOwner, buildRestoreTables); err != nil {
+		panic("BUG: firewall-domain: restore table registration failed: " + err.Error())
 	}
 	registerDomainDoctor()
 
@@ -74,6 +82,9 @@ func registerDomainDoctor() {
 	// code. Registered after its metadata, which RegisterEventCode requires.
 	if err := diagnostic.RegisterEventCode(diagnostic.EventCode{Code: codeDomainGroupUnsavedAnswer}); err != nil {
 		panic("BUG: firewall-domain: event code registration failed (" + codeDomainGroupUnsavedAnswer + "): " + err.Error())
+	}
+	if err := diagnostic.RegisterEventCode(diagnostic.EventCode{Code: codeDomainGroupChangeLog}); err != nil {
+		panic("BUG: firewall-domain: event code registration failed (" + codeDomainGroupChangeLog + "): " + err.Error())
 	}
 	check := diagnostic.DoctorCheck{
 		Name:         "firewall-domain-group-data",

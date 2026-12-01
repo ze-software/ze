@@ -18,6 +18,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/ze-software/ze/internal/component/config/transaction"
 	"github.com/ze-software/ze/internal/component/plugin/issuequeue"
 	"github.com/ze-software/ze/internal/component/resolve/irr"
 	"github.com/ze-software/ze/internal/component/resolve/irr/store"
@@ -148,6 +149,7 @@ type irrPlugin struct {
 	// writer of byASN or of a state's list (publishLocked).
 	snapshot atomic.Pointer[irrSnapshot]
 	config   *irrConfig
+	restore  transaction.FilterRestoreSnapshot[irrRestoreState]
 
 	// reader reads the irr plugin's stored lists and writes the filter's
 	// interest key (stored.go). Nil in tests that build the plugin as a
@@ -187,7 +189,16 @@ func runFilterIRR(conn net.Conn) int {
 	// A plugin holding OnConfigure alone answers every config-apply OK and
 	// changes nothing, so a live IRR edit was accepted and ignored. The reload
 	// pair is what makes a commit reach the filter (config_tx.go).
-	newIRRConfigTx(plug).Register(p)
+	configTx := newIRRConfigTx(plug)
+	configTx.Register(p)
+	p.OnConfigure(func(sections []sdk.ConfigSection) error {
+		if transaction.HasFilterRestoreStartup(sections) {
+			plug.restore.PrivateStart()
+			return nil
+		}
+		return configTx.Configure(sections)
+	})
+	plug.registerRestore(p, configTx)
 
 	// The one evaluator registration (FR-8): the typed bridge slot when the
 	// plugin runs internal, the filter-update batch when it runs forked.
@@ -223,17 +234,21 @@ func runFilterIRR(conn net.Conn) int {
 		// cycle: the readmitter stops with stop, the reader with ctx.
 		workers.Go(func() { plug.readmit.run(stop) })
 		workers.Go(func() { plug.reader.run(ctx) })
-		plug.reader.readAll()
+		if _, available := plug.restore.Generation(); available {
+			plug.reader.readAll()
+		}
 		return nil
 	})
 
 	if err := p.Run(ctx, &sdk.Registration{
-		Commands:     commandDecls(),
-		Sends:        filterIRRBusSends(),
-		Receives:     filterIRRBusReceives(),
-		WantsConfig:  []string{configRootBGP},
-		Filters:      filterDecls(),
-		DoctorChecks: []sdk.DoctorCheckDecl{storedCopyCheckDecl},
+		Commands:         commandDecls(),
+		Sends:            filterIRRBusSends(),
+		Receives:         filterIRRBusReceives(),
+		WantsConfig:      []string{configRootBGP},
+		ConfigOperations: transaction.FilterRestoreOperations(configRootBGP),
+		ConfigCompletion: true,
+		Filters:          filterDecls(),
+		DoctorChecks:     []sdk.DoctorCheckDecl{storedCopyCheckDecl},
 	}); err != nil {
 		logger().Error("filter-irr plugin failed", "error", err)
 		return 1
@@ -280,16 +295,7 @@ func (plug *irrPlugin) handleConfigure(delivery irrDelivery) {
 
 	// A prefix held for a peer this config no longer filters under that ASN
 	// has no list to be re-evaluated against, and no peer to ask.
-	if plug.readmit != nil {
-		owners := make(map[heldOwner]struct{}, len(cfg.Peers))
-		for i := range cfg.Peers {
-			peer := &cfg.Peers[i]
-			if peer.enrolled() && peer.RemoteIP.IsValid() {
-				owners[heldOwner{peer: peer.RemoteIP, asn: peer.RemoteASN}] = struct{}{}
-			}
-		}
-		plug.readmit.retain(owners)
-	}
+	plug.retainReadmitOwners(cfg)
 	for _, name := range peersMissingRefreshGrant(cfg) {
 		logger().Warn("irr: a route this peer sends before its IRR list authorizes it stays rejected until the peer sends it again: the peer does not let bgp-filter-irr ask it for its routes",
 			"peer", name,
@@ -392,15 +398,10 @@ func (plug *irrPlugin) apply(targets []readTarget, outcomes map[uint32]readOutco
 			st.readErr, st.v4Count, st.v6Count = "", 0, 0
 		case outcome.unchanged:
 			st.readErr = ""
+			st.pointer = outcome.stored.Pointer
 		default:
 			changed = true
-			dataset := outcome.stored.Dataset
-			st.asSet = outcome.asSet
-			st.list = outcome.list
-			st.pointer = outcome.stored.Pointer
-			st.checkedAt, st.refreshedAt = dataset.CheckedAt(), dataset.RefreshedAt()
-			st.readErr = ""
-			st.v4Count, st.v6Count = len(dataset.IPv4()), len(dataset.IPv6())
+			recordStoredList(st, outcome)
 		}
 	}
 	plug.publishLocked()
@@ -745,12 +746,20 @@ func fitReportText(s string, maxBytes int) string {
 // heldList serves the re-admission worker the ASN's current list, nil when it
 // has none (readmitSource).
 func (plug *irrPlugin) heldList(asn uint32) *irrPrefixList {
-	plug.mu.RLock()
-	defer plug.mu.RUnlock()
-	if st := plug.byASN[asn]; st != nil {
-		return st.list
+	epoch, allowed := plug.restore.Generation()
+	// refuse-by-default: guards pass -- the readmitter skips an ASN whose list is unavailable while cutover is held
+	if !allowed {
+		return nil
 	}
-	return nil
+	var list *irrPrefixList
+	plug.restore.Publish(epoch, func() {
+		plug.mu.RLock()
+		defer plug.mu.RUnlock()
+		if state := plug.byASN[asn]; state != nil {
+			list = state.list
+		}
+	})
+	return list
 }
 
 func extractASNFromFilter(filter string) uint32 {
@@ -778,11 +787,15 @@ func extractASNFromFilter(filter string) uint32 {
 // never written after it is stored in a state, so the snapshot shares it.
 // The caller MUST hold plug.mu for writing.
 func (plug *irrPlugin) publishLocked() {
-	snap := &irrSnapshot{asns: make(map[uint32]irrSnapshotEntry, len(plug.byASN))}
-	for asn, st := range plug.byASN {
+	plug.snapshot.Store(snapshotOf(plug.byASN))
+}
+
+func snapshotOf(states map[uint32]*asnState) *irrSnapshot {
+	snap := &irrSnapshot{asns: make(map[uint32]irrSnapshotEntry, len(states))}
+	for asn, st := range states {
 		snap.asns[asn] = irrSnapshotEntry{list: st.list, failed: st.readErr != ""}
 	}
-	plug.snapshot.Store(snap)
+	return snap
 }
 
 // prefixListFromIRR builds the entries the evaluator matches from a stored

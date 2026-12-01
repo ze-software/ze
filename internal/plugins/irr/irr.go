@@ -23,9 +23,9 @@ import (
 	"errors"
 	"net"
 
-	"github.com/ze-software/ze/internal/core/diagnostic"
-
+	"github.com/ze-software/ze/internal/component/config/transaction"
 	"github.com/ze-software/ze/internal/component/resolve/irr/store"
+	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/slogutil"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
@@ -81,7 +81,18 @@ func runIRR(conn net.Conn) int {
 	defer func() { _ = p.Close() }()
 
 	plug := newOwner(p, p, newStoreResolver)
-	sdk.NewConfigTx(defaultOwnerConfig(), parseOwnerConfig, plug.configure).Register(p)
+	cfgTx := sdk.NewConfigTx(defaultOwnerConfig(), parseOwnerConfig, plug.configure)
+	cfgTx.Register(p)
+	p.OnConfigure(func(sections []sdk.ConfigSection) error {
+		if transaction.HasFilterRestoreStartup(sections) {
+			plug.mu.Lock()
+			plug.privateStart = true
+			plug.mu.Unlock()
+			return nil
+		}
+		return cfgTx.Configure(sections)
+	})
+	plug.registerRestore(p, cfgTx)
 
 	// A consumer's interest notice tells the owner to read the interest keys
 	// again. Subscribed from Stage 1 Receives before any event flows, so a
@@ -108,11 +119,13 @@ func runIRR(conn net.Conn) int {
 	p.OnResolverCacheClear(store.ResolverCaches(), plug.clearResolverCache)
 
 	if err := p.Run(ctx, &sdk.Registration{
-		Commands:     commandDecls(),
-		WantsConfig:  []string{configRootSystem},
-		DoctorChecks: []sdk.DoctorCheckDecl{datasetCheckDecl},
-		Sends:        irrSends(),
-		Receives:     irrReceives(),
+		Commands:         commandDecls(),
+		WantsConfig:      []string{configRootSystem},
+		ConfigOperations: transaction.FilterRestoreOperations(configRootSystem),
+		ConfigCompletion: true,
+		DoctorChecks:     []sdk.DoctorCheckDecl{datasetCheckDecl},
+		Sends:            irrSends(),
+		Receives:         irrReceives(),
 		// The stored datasets outlive this process, so a crashed owner comes
 		// back and resumes the schedule; the consumers keep enforcing the
 		// stored copies meanwhile.

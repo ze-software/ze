@@ -155,6 +155,7 @@ type TxCoordinator struct {
 	restartFn        RestartFunc
 	configWriter     ConfigWriter
 	operationPlanner OperationPlanner
+	operationCutover func(context.Context) (context.Context, error)
 	txID             string
 
 	// Deadline overrides for testing.
@@ -256,6 +257,12 @@ func (o *TxCoordinator) SetConfigWriter(fn ConfigWriter) { o.configWriter = fn }
 
 // SetOperationPlanner sets the operation planner used after full-config verify.
 func (o *TxCoordinator) SetOperationPlanner(fn OperationPlanner) { o.operationPlanner = fn }
+
+// SetOperationCutover joins a staged publication after the operation journal
+// has acknowledged every Apply and before owners Commit a prepared snapshot.
+func (o *TxCoordinator) SetOperationCutover(fn func(context.Context) (context.Context, error)) {
+	o.operationCutover = fn
+}
 
 // ParticipantBudgets returns the current budgets for a participant.
 func (o *TxCoordinator) ParticipantBudgets(name string) Participant {
@@ -787,7 +794,18 @@ func (o *TxCoordinator) runOperationPath(ctx context.Context, ops []ConfigOperat
 	// transaction was rolled back. No plugin declares a commit budget; the
 	// apply budget is each owner's own estimate of its heaviest step, and a
 	// commit reaches the same owners one at a time, so the same sum bounds it.
-	commitCtx, commitCancel := context.WithTimeout(ctx, deadline)
+	commitBase := ctx
+	if o.operationCutover != nil {
+		commitBase, err = o.operationCutover(ctx)
+		if err != nil {
+			rollbackErr := executor.Rollback(ctx, sorted, err)
+			if canceledByShutdown(ctx) {
+				return o.abortForShutdown("operation cutover", rollbackErr)
+			}
+			return &TxResult{State: StateRolledBack, Err: rollbackErr, PluginSteps: o.snapshotPluginSteps(StateRolledBack)}
+		}
+	}
+	commitCtx, commitCancel := context.WithTimeout(commitBase, deadline)
 	defer commitCancel()
 	commitDeadlineAt, _ := commitCtx.Deadline()
 	executor.SetDeadlineMS(commitDeadlineAt.UnixMilli())

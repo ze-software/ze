@@ -64,19 +64,35 @@ func RegisterCommitObserver(o CommitObserver) {
 // it, so one registered concurrently is either called with its after or not at
 // all.
 func applyObserved(b Backend, all []Table) (err error) {
+	after := beginObservedTableCommit()
+	returned := false
+	defer func() {
+		if !returned {
+			after(errBackendApplyPanicked)
+			return
+		}
+		after(err)
+	}()
+	err = b.Apply(all)
+	returned = true
+	return err
+}
+
+func beginObservedTableCommit() func(error) {
 	commitObservers.mu.Lock()
 	observers := slices.Clone(commitObservers.observers)
 	commitObservers.mu.Unlock()
 
 	afters := make([]func(error), 0, len(observers))
-	returned := false
-	defer func() {
-		outcome := err
-		if !returned {
-			outcome = errBackendApplyPanicked
-		}
+	complete := func(outcome error) {
 		for _, after := range afters {
 			after(outcome)
+		}
+	}
+	returned := false
+	defer func() {
+		if !returned {
+			complete(errBackendApplyPanicked)
 		}
 	}()
 	for _, o := range observers {
@@ -85,7 +101,6 @@ func applyObserved(b Backend, all []Table) (err error) {
 		}
 	}
 
-	err = b.Apply(all)
 	returned = true
-	return err
+	return complete
 }

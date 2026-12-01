@@ -142,9 +142,12 @@ func (plug *domainPlugin) updateDomainGroup(args []string) (string, any, error) 
 		return statusError, nil, errors.New("usage: update firewall domain-group <name>")
 	}
 
+	plug.publication.Lock()
+	epoch := plug.refreshEpoch
 	plug.mu.RLock()
 	cfg := plug.config
 	plug.mu.RUnlock()
+	plug.publication.Unlock()
 
 	g, ok := cfg.groupByName(args[0])
 	if !ok {
@@ -156,7 +159,7 @@ func (plug *domainPlugin) updateDomainGroup(args []string) (string, any, error) 
 		return statusError, nil, errors.New(tb.String())
 	}
 
-	changed, err := plug.refreshGroupNow(g)
+	changed, err := plug.refreshGroupAtEpoch(g, epoch)
 	if err != nil {
 		// Both facts go to the operator. Some names may have resolved and been
 		// programmed; the error names the one that did not, and reporting only
@@ -188,6 +191,11 @@ func (plug *domainPlugin) clearDomainGroup(args []string) (string, any, error) {
 		return statusError, nil, errors.New("usage: clear firewall domain-group <name>")
 	}
 
+	plug.publication.Lock()
+	defer plug.publication.Unlock()
+	if plug.restoreHeld() {
+		return statusError, nil, errRestoreHoldingRefresh
+	}
 	plug.mu.RLock()
 	cfg := plug.config
 	plug.mu.RUnlock()

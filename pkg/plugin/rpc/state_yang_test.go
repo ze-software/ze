@@ -17,7 +17,7 @@ import (
 // Method: find the state-data grouping in ze-plugin-engine.yang, read the upper
 // end of its binary length, and compare it with rpc.StateDataLargest.
 func TestStateDataYANGLengthIsTheLargestBound(t *testing.T) {
-	module := ipcyang.ZePluginEngineYANG
+	module := ipcyang.ZePluginEngine.SourceText()
 	_, grouping, found := strings.Cut(module, "grouping state-data {")
 	if !found {
 		t.Fatal("ze-plugin-engine.yang has no state-data grouping")

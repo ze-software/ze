@@ -148,14 +148,14 @@ Private artifact imports and selected-configuration restores are declared in
 the artifact YANG model and registered with ordinary mutation audit metadata.
 Import consumes an account-owned completed byte transfer and delegates to the
 standalone data import producer inside complete artifact staging. Selected
-restore finishes the native checked source read before entering the installed
-runtime owner's shared restore publication. Source selection and live reload
-therefore do not hold the artifact owner lock together. Transport adapters use
-the same modeled command paths and authenticated account; they do not implement
-another import, selection or publication algorithm.
+restore validates the selected configuration and reads its required saved
+filter inputs during the native source read. It releases the artifact owner
+lock before entering the runtime owner's shared restore publication. Every
+transport uses the same modeled command paths and authenticated account to
+invoke the shared import, selection and publication logic.
 <!-- source: internal/component/config/cli/register_artifact_import_restore.go -- init -->
 <!-- source: internal/component/config/storage/cli/main.go -- ImportConfig -->
-<!-- source: internal/component/config/storage/cli/data_rpc.go -- RestoreConfigFromSource -->
+<!-- source: internal/component/config/storage/cli/data_rpc.go -- RestoreSelectedConfigFromSource -->
 
 A native artifact refusal retains its complete operator error and HTTP category
 through the command answer, including a singleton join created when cleanup
@@ -1877,7 +1877,7 @@ request reload           # Reload the configuration
 request plugin restart <name>   # Restart a configured plugin, stopping it first if it runs (lifts a respawn-limit disable)
 request data backup path <file> [spare <n>] [force]   # Back up the store to a file on the daemon host
 request config artifact system snapshot             # Create a private full-store download transfer
-request data restore path <file> config [name <n>]    # Restore the config from a backup through the reload
+request data restore path <file> config [name <n>] [client <c>]  # Restore one configuration from a backup
 request data restore path <file> full                # Accept full recovery after clean shutdown and store close
 delete data key <key>    # Remove one runtime-state key (meta/ outside meta/config/) through the daemon's store
 update data key <key> content <base64>   # Write one runtime-state key from base64 bytes (at most 195,840 bytes) through the daemon's store
@@ -1887,6 +1887,15 @@ show system reload history  # Show the bounded reload transaction journal (last 
 show system watchdog        # Show daemon liveness watchdog status, hung handlers, and stalls
 show config running         # Show the configuration the daemon applied
 ```
+
+Selected restore returns the source name, destination name and active version,
+with the path or artifact token identifying the source. For local restores,
+the runtime owner applies the selected configuration together with its
+validated saved filter inputs. Missing or invalid required records refuse
+before staging. The optional `client` target accepts only configurations that
+require no saved filter inputs because the managed protocol carries only text.
+<!-- source: internal/component/config/storage/cli/data_rpc.go -- handleDataRestore, restoreSelectedConfigFromSource -->
+<!-- source: internal/component/config/cli/artifact_restore.go -- artifactRestoreConfig -->
 
 Standalone web mode binds the same store and full-recovery lifecycle without a
 configuration reload owner. Full-store restore can be accepted there, but

@@ -249,14 +249,15 @@ does. The complete artifact staging boundary retains unrelated keys and drafts.
 <!-- source: internal/component/config/storage/cli/main.go -- ImportConfig -->
 
 `request config artifact restore config artifact <id> [name <source-name>]
-[client <client-name>]` reads one checked active configuration from the private
-artifact. Selection uses the same native source reader as path-based restore.
-It finishes reading and releases the artifact owner's lock before entering the
-live target's candidate, confirmed-commit and reload lifecycle. A managed-client
-target uses the same served-client policy as ordinary data restore. A server
-without a reload owner refuses its own live restore before staging a candidate.
+[client <client-name>]` reads one checked active configuration and its required
+saved filter inputs from the private artifact. It uses the same native source
+reader as path-based restore and releases the artifact owner's lock before
+entering the live target's candidate, confirmed-commit and reload lifecycle.
+The managed target must be a declared client, and the selected configuration
+must require no saved filter inputs. A server without an applicable reload
+owner refuses its own live restore before staging.
 <!-- source: internal/component/config/cli/artifact_restore.go -- artifactRestoreConfig -->
-<!-- source: internal/component/config/storage/cli/data_rpc.go -- RestoreConfigFromSource, restoreDaemonConfig -->
+<!-- source: internal/component/config/storage/cli/data_rpc.go -- RestoreSelectedConfigFromSource, restoreDaemonConfig -->
 
 `request config artifact restore full` hands a complete export to the daemon's
 outer recovery owner. Acceptance retains independent bytes before the response

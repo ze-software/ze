@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"slices"
 	"strings"
 	"time"
@@ -52,7 +53,7 @@ func (s RestoreSelection) HasFilterInputs() bool { return len(s.inputs) != 0 }
 // pointer for it (a seed or a hand-built blob).
 func ReadRestoreSource(path, sourceName, deviceName string) (RestoreSource, error) {
 	var selected RestoreSource
-	err := viewRestoreSource(path, sourceName, deviceName, func(_ Storage, name string, data []byte) error {
+	err := viewRestoreSource(path, sourceName, deviceName, openNode, func(_ Storage, name string, data []byte) error {
 		selected = RestoreSource{Name: name, Data: data}
 		return nil
 	})
@@ -67,7 +68,7 @@ func ReadRestoreSourceWithInputs(ctx context.Context, path, sourceName, deviceNa
 		return RestoreSelection{}, errors.New("restore selection needs an available configuration schema")
 	}
 	var selected RestoreSelection
-	err := viewRestoreSource(path, sourceName, deviceName, func(source Storage, name string, data []byte) error {
+	err := viewRestoreSource(path, sourceName, deviceName, openNode, func(source Storage, name string, data []byte) error {
 		inputs, err := selectRestoreInputs(ctx, source, data, parse)
 		if err != nil {
 			return opererr.Wrap(err, "cannot select saved filter inputs for configuration "+name+" in "+path,
@@ -80,11 +81,8 @@ func ReadRestoreSourceWithInputs(ctx context.Context, path, sourceName, deviceNa
 	return selected, err
 }
 
-func viewRestoreSource(path, sourceName, deviceName string, use func(Storage, string, []byte) error) error {
-	if err := CheckArtifact(path); err != nil {
-		return err
-	}
-	source, err := OpenBlob(path, false)
+func viewRestoreSource(path, sourceName, deviceName string, acquire func(*os.File, string, bool) (*os.File, error), use func(Storage, string, []byte) error) error {
+	source, err := openBlobWithDescriptor(path, false, acquire, openCheckedBlobFile)
 	if err != nil {
 		return fmt.Errorf("restore %s: %w", path, err)
 	}

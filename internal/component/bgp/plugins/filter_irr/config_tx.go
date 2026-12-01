@@ -21,11 +21,16 @@ type irrDelivery struct {
 // candidate and the replaced config for rollback. Before any install the
 // filter runs no config, which handleConfigure(irrDelivery{}) restores.
 func newIRRConfigTx(plug *irrPlugin) *sdk.ConfigTx[irrDelivery] {
-	parse := configjson.BGPSectionParser(pluginName, errFilterIrrInvalidBgpConfigJson, parseIRRDelivery)
-	return sdk.NewConfigTx(irrDelivery{}, parse, func(cfg irrDelivery) error {
-		plug.handleConfigure(cfg)
+	return sdk.NewConfigTx(irrDelivery{}, parseIRRSections, func(cfg irrDelivery) error {
+		if _, available := plug.restore.Generation(); available {
+			plug.handleConfigure(cfg)
+		}
 		return nil
 	})
+}
+
+func parseIRRSections(sections []sdk.ConfigSection) (irrDelivery, bool, error) {
+	return configjson.BGPSectionParser(pluginName, errFilterIrrInvalidBgpConfigJson, parseIRRDelivery)(sections)
 }
 
 // parseIRRDelivery keeps the bgp root for handleConfigure. It refuses

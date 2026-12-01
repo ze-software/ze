@@ -356,7 +356,10 @@ type Reactor struct {
 	// sourcePolicy holds the in-place import invalidations a config
 	// transaction owns until it is accepted or rejected (source_policy_reload.go).
 	sourcePolicy sourcePolicyCoordinator
-	configIssues bgpConfigIssues
+	// restoreImports also covers new session incarnations until a complete
+	// restore policy can be selected (restore_admission.go).
+	restoreImports atomic.Pointer[restoreImportHold]
+	configIssues   bgpConfigIssues
 	// operationCandidate is the current reload transaction's resolved
 	// candidate config, shared by its operations (operation_candidate.go).
 	operationCandidate operationCandidateSlot

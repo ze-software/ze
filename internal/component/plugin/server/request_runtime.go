@@ -49,9 +49,20 @@ func (s *Server) serveRuntimeRequests(proc *process.Process, conn *plugipc.Plugi
 			})
 			continue
 		}
+		ctx, finishWrite, err := s.admitStateWrite(admission.ctx, proc, conn, request.Method)
+		if err != nil {
+			workers.Go(func() {
+				defer admission.finish()
+				if sendErr := conn.SendError(s.replyContext(), request.ID, rpcErrMessage(err)); sendErr != nil {
+					s.noteReplyDeliveryFailure(proc, request.Method, replyKindError, sendErr)
+				}
+			})
+			continue
+		}
 		workers.Go(func() {
 			defer admission.finish()
-			s.dispatchPluginRPCContext(admission.ctx, proc, conn, request)
+			defer finishWrite()
+			s.dispatchPluginRPCContext(ctx, proc, conn, request)
 		})
 	}
 }

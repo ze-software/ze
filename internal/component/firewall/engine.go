@@ -436,9 +436,26 @@ func runEngine(conn net.Conn) int {
 	// OnConfigApply can diff and OnConfigRollback can restore it.
 	var activeCfg atomic.Pointer[firewallConfig]
 	var activeJournal *sdk.Journal
+	stageConfig := func(cfg *firewallConfig) bool {
+		return deferRestoredFirewallConfig(func() {
+			activeCfg.Store(cfg)
+			setFlushOnShutdown(cfg.FlushOnShutdown)
+			emitGlobalOptionsSysctlDefaults(eb, cfg.RawData, true, log)
+		})
+	}
 
 	p.OnConfigure(func(sections []sdk.ConfigSection) error {
-		return configureAtStart(sections, &activeCfg, eb, log)
+		if !restoredFirewallConfigPending() {
+			return configureAtStart(sections, &activeCfg, eb, log)
+		}
+		cfg, err := parseAndVerifyFirewallSections(sections, nil)
+		if err != nil {
+			return err
+		}
+		if stageConfig(cfg) {
+			return nil
+		}
+		return errors.New("firewall restore ended before candidate startup staged its configuration")
 	})
 
 	p.OnConfigVerify(func(sections []sdk.ConfigSection) error {
@@ -457,6 +474,9 @@ func runEngine(conn net.Conn) int {
 		pendingCfg = nil
 		if cfg == nil {
 			log.Warn("firewall config apply: no pending config (verify not called?)")
+			return nil
+		}
+		if stageConfig(cfg) {
 			return nil
 		}
 		// Track the option across reloads: removing the firewall section reverts

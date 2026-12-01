@@ -36,6 +36,9 @@ type DataRPCTarget struct {
 	Store      storage.Storage
 	ConfigPath string
 	Reload     func(context.Context) error
+	// RestoreWithInputs owns staging and accepting a live config together with
+	// its validated saved filter inputs. Nil refuses input-bearing restores.
+	RestoreWithInputs func(context.Context, storage.RestoreSelection) (string, error)
 	// ServesClient is nil without a managed registry. A registry with no
 	// declared clients returns false for every name.
 	ServesClient func(name string) bool
@@ -176,12 +179,10 @@ type dataRestoreArgs struct {
 }
 
 // handleDataRestore answers `request data restore path <abs> config [name <n>]
-// [client <c>]`. Without client, the artifact's config is staged as the
-// candidate FIRST and promoted LAST, by the same reload a SIGHUP runs, so a
-// config the reload refuses never becomes active and the active pointer and its
-// rollback stay as they were. It is refused while a confirmed-commit window is
-// open, with the window's own refusal naming its owner. A managed client's
-// config is not the one that window reverts.
+// [client <c>]`. Local restore accepts the config and any saved filter inputs
+// through the running owner. A confirmed-commit window refuses local restore
+// because its revert would undo the change. Managed delivery accepts only
+// config text and therefore refuses a selection with saved inputs.
 func handleDataRestore(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*zePlugin.Response, error) {
 	args := validated.Tokens()
 	target := dataRPC.Load()
@@ -208,8 +209,9 @@ func handleDataRestore(ctx *pluginserver.CommandContext, validated command.Valid
 		}
 		return response, err
 	}
-	response := restoreConfigFromSource(ctx.Context(), target, parsed.client, func(deviceName string) (storage.RestoreSource, error) {
-		return storage.ReadRestoreSource(parsed.path, parsed.sourceName, deviceName)
+	restoreCtx := ctx.Context()
+	response := restoreSelectedConfigFromSource(restoreCtx, target, parsed.client, func(deviceName string) (storage.RestoreSelection, error) {
+		return ReadSelectedRestoreSource(restoreCtx, parsed.path, parsed.sourceName, deviceName)
 	})
 	if response.Status == zePlugin.StatusDone {
 		if data, ok := response.Data.(zePlugin.Map); ok {
@@ -219,20 +221,19 @@ func handleDataRestore(ctx *pluginserver.CommandContext, validated command.Valid
 	return response, nil
 }
 
-// RestoreConfigFromSource restores one checked configuration through the actual
-// installed runtime owner. read MUST return complete owned bytes and release
-// every source lock before returning; it MUST NOT stage or publish a target.
-// This allows path and private-token adapters to share selection and publication
-// without holding a private-source lock while the live reload runs.
-func RestoreConfigFromSource(ctx context.Context, client string, read func(deviceName string) (storage.RestoreSource, error)) *zePlugin.Response {
+// RestoreSelectedConfigFromSource restores a validated selection through the
+// installed runtime owner. read MUST return all selected bytes and release
+// source ownership before returning. The runtime owner stages and publishes
+// the selection after that release.
+func RestoreSelectedConfigFromSource(ctx context.Context, client string, read func(deviceName string) (storage.RestoreSelection, error)) *zePlugin.Response {
 	target := dataRPC.Load()
 	if target == nil {
 		return dataRefusal(errors.New("request data restore: this daemon serves no store"))
 	}
-	return restoreConfigFromSource(ctx, target, client, read)
+	return restoreSelectedConfigFromSource(ctx, target, client, read)
 }
 
-func restoreConfigFromSource(ctx context.Context, target *DataRPCTarget, client string, read func(string) (storage.RestoreSource, error)) *zePlugin.Response {
+func restoreSelectedConfigFromSource(ctx context.Context, target *DataRPCTarget, client string, read func(string) (storage.RestoreSelection, error)) *zePlugin.Response {
 	if err := ctx.Err(); err != nil {
 		return dataRefusal(fmt.Errorf("request data restore: %w", err))
 	}
@@ -253,8 +254,20 @@ func restoreConfigFromSource(ctx context.Context, target *DataRPCTarget, client 
 	if err := ctx.Err(); err != nil {
 		return dataRefusal(fmt.Errorf("request data restore: %w", err))
 	}
+	sourceName := selected.Name()
+	if sourceName == "" {
+		return zePlugin.OperatorErrorResponse(opererr.New("Configuration restore has no validated selection.",
+			"Choose a configuration from a verified backup before retrying.",
+			"ze request data restore path <backup-file> config name <source-name>"))
+	}
+	hasInputs := selected.HasFilterInputs()
 	if client != "" {
-		stamp, err := storage.RestoreConfig(target.Store, deviceName, selected.Data)
+		if hasInputs {
+			return zePlugin.OperatorErrorResponse(opererr.New("Cannot restore configuration "+sourceName+" to managed client "+client+".",
+				"Managed delivery carries only configuration text. To restore directly on the client, run ze request fleet disable there and stop Ze.",
+				"ze data restore <backup-file> config name <source-name>"))
+		}
+		stamp, err := storage.RestoreConfig(target.Store, deviceName, selected.Data())
 		if errors.Is(err, storage.ErrCandidateExists) {
 			return dataRefusal(fmt.Errorf("request data restore: a change to %s is already staged; commit or discard it first", deviceName))
 		}
@@ -262,9 +275,16 @@ func restoreConfigFromSource(ctx context.Context, target *DataRPCTarget, client 
 			return dataRefusal(fmt.Errorf("request data restore: %w", err))
 		}
 		return &zePlugin.Response{Status: zePlugin.StatusDone, Data: zePlugin.Map{
-			"source-name": selected.Name, "config-name": deviceName,
+			"source-name": sourceName, "config-name": deviceName,
 			keywordClient: client, answerVersion: stamp,
 		}}
+	}
+	if hasInputs {
+		if target.RestoreWithInputs == nil {
+			return zePlugin.OperatorErrorResponse(opererr.New("Cannot restore the saved filter inputs for configuration "+sourceName+" to this running daemon.",
+				"Stop Ze and restore the configuration together with the inputs that its filters need.",
+				"ze data restore <backup-file> config name <source-name>"))
+		}
 	}
 	var window *confirm.Window
 	if target.Window != nil {
@@ -272,9 +292,13 @@ func restoreConfigFromSource(ctx context.Context, target *DataRPCTarget, client 
 	}
 	var stamp string
 	writeErr := confirm.WriteOutside(window, func() error {
-		var stageErr error
-		stamp, stageErr = restoreDaemonConfig(ctx, target, selected.Data)
-		return stageErr
+		var restoreErr error
+		if hasInputs {
+			stamp, restoreErr = target.RestoreWithInputs(ctx, selected)
+		} else {
+			stamp, restoreErr = restoreDaemonConfig(ctx, target, selected.Data())
+		}
+		return restoreErr
 	})
 	if writeErr != nil {
 		return dataRefusal(fmt.Errorf("request data restore: %w", writeErr))
@@ -282,7 +306,7 @@ func restoreConfigFromSource(ctx context.Context, target *DataRPCTarget, client 
 	return &zePlugin.Response{
 		Status: zePlugin.StatusDone,
 		Data: zePlugin.Map{
-			"source-name": selected.Name,
+			"source-name": sourceName,
 			"config-name": deviceName,
 			answerVersion: stamp,
 		},
@@ -297,9 +321,9 @@ var errConfigChangeStaged = errors.New("a config change is already staged; commi
 // restoreDaemonConfig stages data as the daemon's candidate and promotes it by
 // the reload, returning the version stamp. It refuses with
 // errConfigChangeStaged when another change is already staged.
-// `request data restore ... config` and `update data config` for the daemon's
-// own config and its indexed rollback take this path. A missing reload owner
-// refuses before staging; a store-only server cannot apply a live config.
+// Config-only local restore, `update data config` for the daemon's own config
+// and its indexed rollback take this path. A missing reload owner refuses
+// before staging because a store-only server cannot apply a live config.
 func restoreDaemonConfig(ctx context.Context, target *DataRPCTarget, data []byte) (string, error) {
 	if target.Reload == nil {
 		return "", opererr.New("The running configuration has no reload owner.",

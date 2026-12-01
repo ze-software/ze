@@ -415,6 +415,7 @@ func TestBackupRPCPath(t *testing.T) {
 // VALIDATES: AC-8, A-5.
 // PREVENTS: a live restore writing the active config before the reload accepts it.
 func TestRestoreConfigLive(t *testing.T) {
+	const restored = "firewall {}\n"
 	var store storage.Storage
 	var configPath string
 	reloaded := false
@@ -422,14 +423,14 @@ func TestRestoreConfigLive(t *testing.T) {
 		candidate, _, ok, err := storage.ReadCandidateConfig(store, configPath)
 		require.NoError(t, err)
 		require.True(t, ok, "the reload runs with the candidate staged")
-		assert.Equal(t, "restored", string(candidate))
+		assert.Equal(t, restored, string(candidate))
 		active, err := storage.ReadActiveConfig(store, configPath)
 		require.NoError(t, err)
 		assert.Equal(t, "current", string(active), "nothing is active before the reload accepts")
 		reloaded = true
 		return storage.PromoteCandidate(store, configPath)
 	})
-	source := dataArtifact(t, "other.conf", "restored")
+	source := dataArtifact(t, "other.conf", restored)
 
 	response := dataCall(t, handleDataRestore, "path", source, "config")
 	require.Equal(t, zePlugin.StatusDone, response.Status, response.Error)
@@ -440,7 +441,7 @@ func TestRestoreConfigLive(t *testing.T) {
 	assert.Equal(t, "ze.conf", data["config-name"])
 	active, err := storage.ReadActiveConfig(store, configPath)
 	require.NoError(t, err)
-	assert.Equal(t, "restored", string(active))
+	assert.Equal(t, restored, string(active))
 }
 
 // TestRestoreConfigRejectedLeavesPointers verifies a refused reload leaves the
@@ -455,7 +456,7 @@ func TestRestoreConfigRejectedLeavesPointers(t *testing.T) {
 		require.NoError(t, storage.ClearCandidate(store, configPath))
 		return errors.New("verify refused")
 	})
-	source := dataArtifact(t, "ze.conf", "restored")
+	source := dataArtifact(t, "ze.conf", "firewall {}\n")
 
 	response := dataCall(t, handleDataRestore, "path", source, "config")
 	assert.Equal(t, zePlugin.StatusError, response.Status)
@@ -492,6 +493,7 @@ func TestRestoreConfigRejectedLeavesPointers(t *testing.T) {
 // VALIDATES: AC-8 (client target), R-4 (selection unchanged).
 // PREVENTS: a client restore that reloads the hub, or writes a key no client is served from.
 func TestRestoreClientConfigLive(t *testing.T) {
+	const restored = "firewall {}\n"
 	reloads := 0
 	store, configPath := dataRPCStore(t, func(context.Context) error {
 		reloads++
@@ -500,7 +502,7 @@ func TestRestoreClientConfigLive(t *testing.T) {
 	clientKey := zefs.KeyFileActive.Key(pluginserver.ClientConfigKey("edge"))
 	_, _, err := storage.EnsureActiveVersion(store, pluginserver.ClientConfigKey("edge"), []byte("served before"), time.Now().Add(-time.Second))
 	require.NoError(t, err)
-	artifact := dataArtifact(t, "yesterday.conf", "served after")
+	artifact := dataArtifact(t, "yesterday.conf", restored)
 
 	response := dataCall(t, handleDataRestore, "path", artifact, "config", "client", "edge")
 	require.Equal(t, zePlugin.StatusError, response.Status)
@@ -531,13 +533,107 @@ func TestRestoreClientConfigLive(t *testing.T) {
 	assert.Equal(t, "yesterday.conf", data["source-name"])
 	served, err := store.ReadKey(clientKey)
 	require.NoError(t, err)
-	assert.Equal(t, "served after", string(served))
+	assert.Equal(t, restored, string(served))
 	active, err := storage.ReadActiveConfig(store, "client-edge.conf")
 	require.NoError(t, err)
-	assert.Equal(t, "served after", string(active), "the served config is a promoted version")
+	assert.Equal(t, restored, string(active), "the served config is a promoted version")
 	own, err := storage.ReadActiveConfig(store, configPath)
 	require.NoError(t, err)
 	assert.Equal(t, "current", string(own), "the hub's own config is untouched")
 	assert.Zero(t, reloads, "a client restore MUST NOT reload the hub")
 	assert.Contains(t, pushed, "edge")
+}
+
+// TestManagedRestoreRequiresFilterInputDelivery exercises managed admission
+// with the real restore handler and a retained active answer for each family.
+// VALIDATES: spec-config-restore-filter-inputs AC-6.
+// PREVENTS: publishing a client config whose filter inputs cannot be delivered.
+func TestManagedRestoreRequiresFilterInputDelivery(t *testing.T) {
+	const inputConfig = `firewall {
+    backend kernel;
+    domain-group cdn {
+        domain-names [ api.example.com ];
+    }
+    table wan {
+        family inet;
+        chain inbound {
+            type filter;
+            hook input;
+            priority 0;
+            policy accept;
+            term from-cdn {
+                from { source-domain-group cdn; }
+                then { accept; }
+            }
+        }
+    }
+}
+`
+	const sourceV4 = `{"addresses":["192.0.2.8"],"resolved-at":"2026-11-01T12:00:00Z","status":"NOERROR","expires-at":"2026-11-01T13:00:00Z"}`
+	const sourceV6 = `{"addresses":["2001:db8::8"],"resolved-at":"2026-11-01T12:00:00Z","status":"NOERROR","expires-at":"2026-11-01T13:00:00Z"}`
+	const priorV4 = `{"addresses":["192.0.2.9"],"resolved-at":"2026-11-01T12:00:00Z","status":"NOERROR","expires-at":"2026-11-01T13:00:00Z"}`
+	const priorV6 = `{"addresses":["2001:db8::9"],"resolved-at":"2026-11-01T12:00:00Z","status":"NOERROR","expires-at":"2026-11-01T13:00:00Z"}`
+	keyV4 := zefs.KeyFirewallDomainGroup.Key("cdn", "api.example.com", "ipv4")
+	keyV6 := zefs.KeyFirewallDomainGroup.Key("cdn", "api.example.com", "ipv6")
+	path := filepath.Join(t.TempDir(), "backup.zefs")
+	artifact, err := storage.CreateBlobPopulated(path, func(source storage.Storage) error {
+		if _, err := storage.RestoreConfig(source, "router.conf", []byte(inputConfig)); err != nil {
+			return err
+		}
+		if err := source.WriteKey(keyV4, []byte(sourceV4)); err != nil {
+			return err
+		}
+		return source.WriteKey(keyV6, []byte(sourceV6))
+	}, false, zefs.Spare(0))
+	require.NoError(t, err)
+	require.NoError(t, artifact.Close())
+
+	store, configPath := dataRPCStore(t, nil)
+	edge := pluginserver.ClientConfigKey("edge")
+	sibling := pluginserver.ClientConfigKey("sibling")
+	_, err = storage.RestoreConfig(store, edge, []byte("edge before"))
+	require.NoError(t, err)
+	_, err = storage.RestoreConfig(store, sibling, []byte("sibling before"))
+	require.NoError(t, err)
+	require.NoError(t, store.WriteKey(keyV4, []byte(priorV4)))
+	require.NoError(t, store.WriteKey(keyV6, []byte(priorV6)))
+	versionsBefore, err := store.ListVersions(edge)
+	require.NoError(t, err)
+	var published []string
+	store.SetWriteObserver(func(key string) {
+		if client, ok := pluginserver.ClientNameFromConfigKey(key); ok {
+			published = append(published, client)
+		}
+	})
+	InstallDataRPC(&DataRPCTarget{Store: store, ConfigPath: configPath, ServesClient: func(client string) bool {
+		return client == "edge" || client == "sibling"
+	}})
+
+	response := dataCall(t, handleDataRestore, "path", path, "config", "client", "edge")
+	assert.Equal(t, zePlugin.StatusError, response.Status, "managed delivery lacks filtering inputs")
+	assert.Contains(t, response.Error, "Cannot restore configuration router.conf to managed client edge.")
+	assert.Contains(t, response.Error, "Managed delivery carries only configuration text.")
+	assert.Empty(t, published)
+	requireActive(t, store, edge, "edge before")
+	versionsAfter, err := store.ListVersions(edge)
+	require.NoError(t, err)
+	assert.Equal(t, versionsBefore, versionsAfter, "refusal precedes staging")
+	_, _, staged, err := storage.ReadCandidateConfig(store, edge)
+	require.NoError(t, err)
+	assert.False(t, staged)
+
+	const inputFree = "firewall {}\n"
+	control := dataArtifact(t, "router.conf", inputFree)
+	response = dataCall(t, handleDataRestore, "path", control, "config", "client", "edge")
+	require.Equal(t, zePlugin.StatusDone, response.Status, response.Error)
+	assert.Contains(t, published, "edge")
+	assert.NotContains(t, published, "sibling")
+	requireActive(t, store, edge, inputFree)
+	requireActive(t, store, sibling, "sibling before")
+	requireActive(t, store, configPath, "current")
+	for key, want := range map[string]string{keyV4: priorV4, keyV6: priorV6} {
+		got, err := store.ReadKey(key)
+		require.NoError(t, err, key)
+		assert.Equal(t, want, string(got), key)
+	}
 }

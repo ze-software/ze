@@ -1071,8 +1071,14 @@ that transport, or from arriving after the compiled-in set:
 |-----------------------------|--------|
 | Its declaration and modules are read at Stage 1, before the full parse of the config | It reaches the bus by connecting, so its declaration travels at Stage 1 |
 | Its declaration and modules change only when `ze` restarts | The set is published once at start (owner ruling) |
-| With no daemon running, a command that parses a config starts each declared external program in query mode, never its run loop, and validates against its declaration | It reaches the bus by connecting, so offline validation queries its declaration directly without running its main loop (owner ruling) |
+| With no daemon running, a command that parses a config starts each declared external program in query mode, never its run loop, and validates against its declaration. Detached restore uses the available schema and refuses an unresolved selection before staging | Offline validation can query a program's declaration. The restore source is a backup and cannot authorize execution |
 | A module name or namespace already in the set is refused | It arrives after the compiled-in set, so the name already exists |
+
+When a detached configuration restore selects a configuration from a backup,
+it uses the available schema to identify the filter inputs. It refuses before
+staging if that schema cannot establish the references. Reading the backup
+cannot run any program declared in the selected configuration.
+<!-- source: internal/component/config/storage/cli/cmd_restore.go -- ReadSelectedRestoreSource -->
 
 A behaviour that differs between the two kinds with no reason of this kind is a
 defect. It is fixed, not documented as a limit. A design for a plugin feature
@@ -1283,4 +1289,9 @@ error text is never read to decide any of this.
 
 | Decision | It forbids | Source | Date |
 |----------|------------|--------|------|
-| With no daemon running, a command that parses a config starts each declared external program in query mode, never its run loop, and validates against its declaration | Refusing a section because no daemon runs; accepting a config that could not be checked | plan/release/fixes/spec-explicit-plugin-and-attach-config.md | 2026-11-23 |
+| With no daemon running, a command that parses a config starts each declared external program in query mode, never its run loop, and validates against its declaration | In ordinary validation, refusing a section because no daemon runs or accepting an unchecked configuration. In detached restore, running a program declared in a backup or staging with unresolved filter references | 52d4c03aec, fb60a51531 | 2026-12-01 |
+
+For detached restore, the exception described in [One plugin, two ways to
+reach the bus](#one-plugin-two-ways-to-reach-the-bus) applies. The available
+schema must establish the filter inputs before staging.
+<!-- source: internal/component/config/storage/cli/cmd_restore.go -- ReadSelectedRestoreSource -->

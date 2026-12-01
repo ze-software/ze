@@ -1,6 +1,7 @@
 package domain
 
 import (
+	"context"
 	"io"
 	"os"
 	"path/filepath"
@@ -9,6 +10,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
 func newTestChangeLog(t *testing.T) *changeLog {
@@ -74,6 +77,74 @@ func TestChangeLogPublishesByAtomicRename(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, current, 2)
 	assert.Equal(t, "after.invalid", current[1].Name)
+}
+
+// VALIDATES: a DNS history access failure reaches the daemon's diagnostics and clears after recovery.
+// PREVENTS: silently losing DNS history or clearing a failed write after a read alone.
+func TestChangeLogReportsAndClearsAccessFailure(t *testing.T) {
+	const code = "doctor-firewall-domain-group-change-log"
+	for _, failed := range []string{"open", "append"} {
+		t.Run(failed, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), changeLogFileName)
+			require.NoError(t, os.Mkdir(path, 0o700))
+			log := newChangeLog(path)
+			bus := &recordedIssues{}
+			log.setIssuePublisher(bus)
+			record := changeRecord{Group: "cdn", Name: "history.invalid"}
+			if failed == "open" {
+				require.Error(t, log.open())
+			} else {
+				require.Error(t, log.append(record))
+			}
+			require.Len(t, bus.active, 1)
+			issue := bus.active[changeLogFileName]
+			assert.Equal(t, code, issue.Code)
+			assert.Equal(t, "ze show diagnostic "+code, issue.Fix)
+			assert.Contains(t, issue.Message, path)
+
+			require.NoError(t, os.Remove(path))
+			require.NoError(t, log.open())
+			if failed == "append" {
+				assert.Len(t, bus.active, 1, "reading the log does not prove that changes can be written")
+				require.NoError(t, log.append(record))
+			}
+			assert.Empty(t, bus.active)
+			assert.Equal(t, 1, bus.clears)
+		})
+	}
+}
+
+type changeLogUnacknowledgedRaise struct {
+	recordedIssues
+}
+
+func (r *changeLogUnacknowledgedRaise) RaiseIssue(ctx context.Context, issue sdk.Issue) error {
+	if err := r.recordedIssues.RaiseIssue(ctx, issue); err != nil {
+		return err
+	}
+	return context.DeadlineExceeded
+}
+
+// VALIDATES: a healthy DNS history access clears a warning even if the raise lost its acknowledgement.
+// PREVENTS: leaving an active daemon warning after a connection timed out during the raise.
+func TestChangeLogClearsWarningAfterLostRaiseAcknowledgement(t *testing.T) {
+	path := filepath.Join(t.TempDir(), changeLogFileName)
+	require.NoError(t, os.Mkdir(path, 0o700))
+	log := newChangeLog(path)
+	bus := &changeLogUnacknowledgedRaise{}
+	log.setIssuePublisher(bus)
+	require.Error(t, log.open())
+	require.Contains(t, bus.active, changeLogFileName)
+	require.Error(t, log.open())
+	require.Equal(t, 2, bus.raises, "an unacknowledged raise is retried while access keeps failing")
+	require.Len(t, bus.active, 1)
+
+	require.NoError(t, os.Remove(path))
+	require.NoError(t, log.open())
+	assert.Empty(t, bus.active)
+	assert.Equal(t, 1, bus.clears)
+	require.NoError(t, log.open())
+	assert.Equal(t, 1, bus.clears, "acknowledged recovery does not clear again")
 }
 
 // TestChangeLogSurvivesAReopen proves the entry count is carried across a

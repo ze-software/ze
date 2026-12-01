@@ -1035,6 +1035,24 @@ before the teardown producer sends its notification. Receipt checks may report
 the impending loss to the coordinator, but cannot turn that report into a
 premature reader exit.
 
+### Configuration restore admission
+
+Live restore selects peers from both the running and candidate import policies.
+The selection follows a configured peer's identity across reconnection and
+covers members of an affected dynamic group before they establish, including
+groups added by the candidate. An existing session's receipt carries its
+HoldTimer budget. The earliest receipt bounds the restore and retains time for
+compensation. Before the firewall can switch, the reactor drains the affected
+receive frontiers, subscriber application and the resulting destination writes.
+
+A replacement can continue its handshake. Its UPDATE waits at admission until
+the coordinator confirms the selected policy. If the outcome stays uncertain
+through the completion deadline, the coordinator stops the affected sessions
+and keeps their import gate closed while recovery establishes the selected
+policy. Unaffected peers continue processing UPDATEs during both paths.
+<!-- source: internal/component/bgp/reactor/restore_admission.go -- HoldRestoreImports -->
+<!-- source: internal/component/bgp/reactor/session_flow.go -- beginFrameAdmission -->
+
 ### In-place import invalidation (RFC 8212 D-2)
 
 A reload that removes an Established session's last accepting import policy

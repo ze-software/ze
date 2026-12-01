@@ -3712,6 +3712,21 @@ become `rpc.StateError`. Existing in-daemon best-effort `statestore.Put/Get/Remo
 callers keep their no-store behaviour, but the strict RPC path never treats
 `false, nil` as persistence.
 
+During a filter-input restore, an enrolled plugin reads the captured bytes of
+an original state key with `StateGet`. The virtual key carries the actual
+reload transaction ID and a digest of the original key. The daemon checks
+that the request arrives over the captured process's exact connection and that
+the staged record names its registration as a consumer or publisher. The
+original key's grant and byte limit still apply. This namespace only serves
+the current capture and is absent from state lists. Writes, stale references,
+foreign connections and ordinary storage fallback all refuse. A newly needed
+owner receives an internal Configure section that tells it to wait for this
+transaction before publishing its runtime input state.
+<!-- source: internal/component/plugin/server/restore_state.go -- openFilterRestoreView, readFilterRestoreView -->
+<!-- source: internal/component/plugin/server/startup.go -- deliverConfigRPC -->
+<!-- source: internal/component/config/storage/restore_live.go -- LiveFilterRestore.Lookup -->
+<!-- source: pkg/zefs/restore_view.go -- FilterRestoreViewKey -->
+
 `StateIncrement` holds a runtime-state guard across read, increment and write,
 and waits for guard release before acknowledging the new value. An absent
 counter starts at one. Corrupt data and uint32 exhaustion fail without reset or

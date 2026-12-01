@@ -4,6 +4,7 @@ package irr
 
 import (
 	"github.com/ze-software/ze/internal/component/config/storage"
+	"github.com/ze-software/ze/internal/component/config/transaction"
 	"github.com/ze-software/ze/internal/component/plugin/cli"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/component/resolve/irr/store"
@@ -27,6 +28,9 @@ func irrReceives() []rpc.MessageReceiveDecl {
 }
 
 func init() {
+	if err := transaction.RegisterFilterRestoreConfigRoot(pluginName, configRootSystem); err != nil {
+		panic("BUG: irr: restore operation registration failed: " + err.Error())
+	}
 	// The owner is the only writer of the datasets, the AS-SET pointers, the
 	// ASN bindings and the generation counter. Each consumer writes only its
 	// own interest key, granted in the consumer's register.go; the owner reads

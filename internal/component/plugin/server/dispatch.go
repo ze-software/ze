@@ -1095,8 +1095,9 @@ func (s *Server) wireBridgeDispatch(proc *process.Process) {
 	if b == nil {
 		return
 	}
+	conn := proc.Conn()
 	b.SetDispatchRPC(func(ctx context.Context, method string, params json.RawMessage) (json.RawMessage, error) {
-		return s.dispatchPluginRPCDirect(ctx, proc, method, params)
+		return s.dispatchPluginRPCDirect(withStateReadConnection(ctx, method, conn), proc, method, params)
 	})
 	b.SetDispatchNative(func(ctx context.Context, method string, input any) (any, bool, error) {
 		return s.dispatchPluginRPCNative(ctx, proc, method, input)

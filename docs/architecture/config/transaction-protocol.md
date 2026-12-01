@@ -365,6 +365,20 @@ another transaction still holds the lock.
 <!-- source: internal/component/plugin/server/reload.go -- setCancel -->
 <!-- source: internal/component/plugin/server/reload_tx.go -- finishWithLock -->
 
+An input-bearing config restore enrolls the saved record's owners even when
+the candidate config map is unchanged. Each owner verifies its candidate
+section against the isolated saved view. Apply prepares reversible state and
+fences refresh publication. The coordinator verifies the complete firewall
+replacement, then holds affected BGP import admission before sending the
+firewall batch. Owner Commit installs the prepared state during that hold.
+The hub confirms the active stamp and waits for the captured owners to
+acknowledge completion before reopening import admission. If the result
+outlasts the available BGP hold, the affected sessions stop and their
+replacements remain gated until the same restore settles.
+<!-- source: internal/component/plugin/server/restore_reload.go -- ReloadConfigWithFilterRestore, restoreCutover -->
+<!-- source: internal/component/config/transaction/orchestrator.go -- runOperationPath -->
+<!-- source: cmd/ze/hub/filter_restore.go -- liveFilterRestore.cutover, liveFilterRestore.complete -->
+
 Native daemon owners register `ConfigPrepare` from their own `register.go` init
 through `RegisterConfigPreparation`, under the shared startup seal. Preparation
 runs under transaction exclusion before the no-change shortcut, using the full

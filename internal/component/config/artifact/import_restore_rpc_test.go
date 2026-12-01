@@ -206,6 +206,88 @@ func TestArtifactSelectedRestoreUsesNativeReload(t *testing.T) {
 	require.Equal(t, before.Digest, after.Digest)
 }
 
+// TestArtifactRestoreCarriesFilterInputs exercises the private artifact adapter
+// with the source removed as soon as the live owner is called.
+// VALIDATES: spec-config-restore-filter-inputs AC-2 and AC-6.
+// PREVENTS: a private restore that retains a source path or copies only config text.
+func TestArtifactRestoreCarriesFilterInputs(t *testing.T) {
+	const config = `firewall {
+    backend kernel;
+    domain-group cdn {
+        domain-names [ api.example.com ];
+    }
+    table wan {
+        family inet;
+        chain inbound {
+            type filter;
+            hook input;
+            priority 0;
+            policy accept;
+            term from-cdn {
+                from { source-domain-group cdn; }
+                then { accept; }
+            }
+        }
+    }
+}
+`
+	const sourceV4 = `{"addresses":["192.0.2.8"],"resolved-at":"2026-11-01T12:00:00Z","status":"NOERROR","expires-at":"2026-11-01T13:00:00Z"}`
+	const sourceV6 = `{"addresses":["2001:db8::8"],"resolved-at":"2026-11-01T12:00:00Z","status":"NOERROR","expires-at":"2026-11-01T13:00:00Z"}`
+	const previousV4 = `{"addresses":["192.0.2.9"],"resolved-at":"2026-11-01T12:00:00Z","status":"NOERROR","expires-at":"2026-11-01T13:00:00Z"}`
+	const previousV6 = `{"addresses":["2001:db8::9"],"resolved-at":"2026-11-01T12:00:00Z","status":"NOERROR","expires-at":"2026-11-01T13:00:00Z"}`
+	keyV4 := zefs.KeyFirewallDomainGroup.Key("cdn", "api.example.com", "ipv4")
+	keyV6 := zefs.KeyFirewallDomainGroup.Key("cdn", "api.example.com", "ipv6")
+	fixture := newPolicyHTTP(t, nil, false)
+	id := artifactOperationUpload(t, fixture)
+	require.NoError(t, fixture.owner.ChangeStore(t.Context(), "alice", id, func(source storage.Storage) error {
+		if _, err := storage.RestoreConfig(source, "router.conf", []byte(config)); err != nil {
+			return err
+		}
+		if err := source.WriteKey(keyV4, []byte(sourceV4)); err != nil {
+			return err
+		}
+		return source.WriteKey(keyV6, []byte(sourceV6))
+	}))
+
+	store, target := selectedRestoreTarget(t)
+	require.NoError(t, store.WriteKey(keyV4, []byte(previousV4)))
+	require.NoError(t, store.WriteKey(keyV6, []byte(previousV6)))
+	const unrelatedKey = "meta/test/unrelated"
+	require.NoError(t, store.WriteKey(unrelatedKey, []byte("retained")))
+	target.Reload = func(context.Context) error {
+		t.Fatal("a selection with filter inputs called the text-only reload")
+		return nil
+	}
+	line := "request config artifact restore config artifact " + id + " name router.conf"
+	refused := artifactOperationCall(t, fixture, line)
+	require.Equal(t, plugin.StatusError, refused.Status)
+	require.Contains(t, refused.Error, "Cannot restore the saved filter inputs for configuration router.conf")
+	_, _, staged, err := storage.ReadCandidateConfig(store, "device.conf")
+	require.NoError(t, err)
+	require.False(t, staged)
+
+	calls := 0
+	target.RestoreWithInputs = func(ctx context.Context, selected storage.RestoreSelection) (string, error) {
+		calls++
+		if err := fixture.owner.Remove(ctx, "alice", id); err != nil {
+			return "", err
+		}
+		return storage.RestoreSelectedConfig(store, "device.conf", selected)
+	}
+
+	response := artifactOperationCall(t, fixture, line)
+	require.Equal(t, plugin.StatusDone, response.Status, response.Error)
+	require.Equal(t, 1, calls)
+	current, err := storage.ReadActiveConfig(store, "device.conf")
+	require.NoError(t, err)
+	require.Equal(t, config, string(current))
+	for key, want := range map[string]string{keyV4: sourceV4, keyV6: sourceV6, unrelatedKey: "retained"} {
+		got, err := store.ReadKey(key)
+		require.NoError(t, err, key)
+		require.Equal(t, want, string(got), key)
+	}
+}
+
 // TestArtifactSelectedRestoreRefusesUnsafeTargets preserves selection,
 // pending-state, reload, window and managed-client policy at the native owner.
 func TestArtifactSelectedRestoreRefusesUnsafeTargets(t *testing.T) {

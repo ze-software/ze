@@ -295,7 +295,9 @@ func (m *mockPluginResponder) start(ctx context.Context) {
 				if m.trace != nil {
 					m.trace.record("complete:" + m.pluginName + ":" + strconv.FormatBool(in.Accepted))
 				}
-				_ = m.pluginConn.SendResult(ctx, req.ID, nil)
+				_ = m.pluginConn.SendResult(ctx, req.ID, rpc.ConfigCompleteOutput{
+					TransactionID: in.TransactionID, Accepted: in.Accepted, Status: rpc.StatusOK,
+				})
 
 			default:
 				_ = m.pluginConn.SendResult(ctx, req.ID, nil)

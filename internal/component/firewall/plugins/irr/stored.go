@@ -70,8 +70,8 @@ type storeReader struct {
 	seen atomic.Uint32
 	// written is the interest value last stored; under passMu.
 	written []byte
-	// programmed is false until a pass applied the tables with success; under
-	// passMu. The first pass after the start always applies.
+	// programmed is false until a pass or the coordinated cutover applied the
+	// tables. It is guarded by the publication gate.
 	programmed bool
 }
 
@@ -183,29 +183,37 @@ func (r *storeReader) passNow(ctx context.Context) error {
 func (r *storeReader) pass(ctx context.Context) error {
 	r.passMu.Lock()
 	defer r.passMu.Unlock()
+	epoch, publishable := r.plug.restore.Generation()
+	// refuse-by-default: guards run -- held work stays queued and outer completion wakes the worker
+	if !publishable {
+		return nil
+	}
 	request := r.take()
 	changed := false
 	switch {
 	case request.all:
-		changed = r.readEvery(ctx)
+		changed = r.readEvery(ctx, epoch)
 		r.advance(request.generations)
 	case r.advance(request.generations):
 		// A generation was skipped: a notice was lost, so any pointer may have
 		// moved (R-3).
-		changed = r.readEvery(ctx)
+		changed = r.readEvery(ctx, epoch)
 	case len(request.sets) > 0:
-		changed = r.readNamed(ctx, request.sets)
+		changed = r.readNamed(ctx, epoch, request.sets)
 	}
 	var applyErr error
-	if changed || request.reapply || !r.programmed {
-		applyErr = r.apply()
-	}
-	if !request.interest {
-		return applyErr
-	}
-	if err := r.writeInterest(ctx); err != nil && applyErr == nil {
-		return err
-	}
+	r.plug.restore.Publish(epoch, func() {
+		needsApply := changed || request.reapply || !r.programmed
+		if needsApply {
+			applyErr = r.apply()
+		}
+		if request.interest {
+			interestErr := r.writeInterest(ctx)
+			if applyErr == nil {
+				applyErr = interestErr
+			}
+		}
+	})
 	return applyErr
 }
 
@@ -267,7 +275,7 @@ func (r *storeReader) advance(generations []uint32) bool {
 // readEvery reads every reference. The generation is read first, so a pointer
 // written while the pass runs carries a generation above it and its notice is
 // no gap.
-func (r *storeReader) readEvery(ctx context.Context) bool {
+func (r *storeReader) readEvery(ctx context.Context, epoch uint64) bool {
 	generation, err := store.ReadGeneration(ctx, r.state)
 	if err != nil {
 		logger().Warn("irr: the irr plugin's generation cannot be read, the stored lists are read anyway",
@@ -275,14 +283,14 @@ func (r *storeReader) readEvery(ctx context.Context) bool {
 	} else {
 		r.seen.Store(max(r.seen.Load(), generation))
 	}
-	return r.read(ctx, func(readTarget) bool { return true })
+	return r.read(ctx, epoch, func(readTarget) bool { return true })
 }
 
 // readNamed reads the references to a set a notice named, and every ASN
 // reference: a binding that moved is announced only by the notice of the set
 // it moved to.
-func (r *storeReader) readNamed(ctx context.Context, sets map[string]struct{}) bool {
-	return r.read(ctx, func(target readTarget) bool {
+func (r *storeReader) readNamed(ctx context.Context, epoch uint64, sets map[string]struct{}) bool {
+	return r.read(ctx, epoch, func(target readTarget) bool {
 		if target.configured == "" {
 			return true
 		}
@@ -309,13 +317,15 @@ type readOutcome struct {
 
 // read reads every reference wanted selects and records what it found. It
 // reports whether an enforced copy changed.
-func (r *storeReader) read(ctx context.Context, wanted func(readTarget) bool) bool {
+func (r *storeReader) read(ctx context.Context, epoch uint64, wanted func(readTarget) bool) bool {
 	targets := r.plug.readTargets(wanted)
 	outcomes := make(map[string]readOutcome, len(targets))
 	for _, target := range targets {
 		outcomes[target.name] = r.readTarget(ctx, target)
 	}
-	return r.plug.record(targets, outcomes)
+	var changed bool
+	r.plug.restore.Publish(epoch, func() { changed = r.plug.record(targets, outcomes) })
+	return changed
 }
 
 // readTarget reads one reference: its binding for an ASN reference, then the
@@ -334,14 +344,25 @@ func (r *storeReader) readTarget(ctx context.Context, target readTarget) readOut
 	if err != nil {
 		return outcomeOf(err)
 	}
-	if target.current != nil && target.current.asSet == asSet && target.current.pointer == pointer {
-		return readOutcome{unchanged: true}
+	if current := target.current; current.pointsTo(asSet, pointer) {
+		if current.pointer == pointer {
+			return readOutcome{unchanged: true, copy: current}
+		}
+		// The restore assigns a local generation to the same immutable object.
+		// Update metadata without reprogramming the completed candidate merge.
+		copy := *current
+		copy.pointer = pointer
+		return readOutcome{unchanged: true, copy: &copy}
 	}
 	stored, err := store.ReadDataset(ctx, r.state, asSet, pointer)
 	if err != nil {
 		return readOutcome{err: err}
 	}
 	return readOutcome{copy: copyOf(target.name, asSet, stored)}
+}
+
+func (c *enforcedCopy) pointsTo(asSet string, pointer store.Pointer) bool {
+	return c != nil && c.asSet == asSet && c.pointer.Server == pointer.Server && c.pointer.Digest == pointer.Digest
 }
 
 // outcomeOf maps a failed read: "nothing stored" is an answer, every other
@@ -407,6 +428,7 @@ func (plug *irrPlugin) record(targets []readTarget, outcomes map[string]readOutc
 				"name", target.name, "fetch", fetchCommand(st.ref))
 		case outcome.unchanged:
 			st.readErr = ""
+			st.copy = outcome.copy
 		default:
 			st.readErr = ""
 			st.copy = outcome.copy

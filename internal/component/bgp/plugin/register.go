@@ -357,6 +357,11 @@ func runBGPEngine(conn net.Conn) (result int) {
 		// A successful attachment MUST retain this identity through Stop and Wait
 		// so deferred cleanup can detach only the lifetime this owner installed.
 		owner := bgpReactor.ReactorLifecycleAdapter()
+		if restore, ok := server.(interface{ JoinRestoreImports(any) error }); ok {
+			if err := restore.JoinRestoreImports(owner); err != nil {
+				return fmt.Errorf("bgp: join configuration restore admission: %w", err)
+			}
+		}
 		if err := coord.AttachReactor(owner); err != nil {
 			return fmt.Errorf("bgp: register reactor: %w", err)
 		}

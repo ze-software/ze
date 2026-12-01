@@ -31,6 +31,7 @@ type configureConfig struct {
 	initialBoot   bool
 	recovering    bool
 	dissemination *candidateDisseminationScope
+	restore       *serverFilterRestore
 }
 
 func (s *Server) currentConfigureConfig() configureConfig {

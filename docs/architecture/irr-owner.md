@@ -273,6 +273,16 @@ records and generation counter stay with the source.
 <!-- source: internal/component/resolve/irr/store/restore.go -- RestoreReader, DecodeLegacyEntry -->
 <!-- source: internal/plugins/irr/restore_inputs.go -- prepareRestoreIRRInputs -->
 
+During live restore, the publisher cancels outstanding IRR and PeeringDB
+queries and waits for admitted state writes to finish. Scheduled refresh is
+paused and manual mutations are refused until the outer decision. The
+publisher prepares the staged datasets from its authorized key pages. On
+acceptance it checks the exact rebased pointers and bindings and seeds the
+resolver and schedule from the saved copies. Unrelated native records stay
+outside this check. A rejected restore releases the fence against the prior
+state.
+<!-- source: internal/plugins/irr/live_restore.go -- readRestoreScope, fenceRestore, completeRestore, adoptRestoredState -->
+
 | Key or event | Writer | Reader | Holds |
 |--------------|--------|--------|-------|
 | `meta/irr-data/{server}/{as-set}/{digest}` | owner | consumers, owner, doctor | One AS-SET's prefixes from one server, compact binary ending in a SHA-256 digest; `{digest}` is that digest in lower-case hex, the one the pointer carries |

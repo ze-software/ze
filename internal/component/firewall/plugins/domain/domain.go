@@ -42,6 +42,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/ze-software/ze/internal/component/config/transaction"
 	"github.com/ze-software/ze/internal/component/firewall"
 	"github.com/ze-software/ze/internal/component/resolve/dns"
 	"github.com/ze-software/ze/internal/core/metrics"
@@ -112,6 +113,12 @@ type domainPlugin struct {
 	config        *domainConfig
 	workerStarted bool
 
+	publication   transaction.FilterRestoreGate
+	refreshEpoch  uint64         // under publication, retired before cutover
+	privateStart  bool           // under publication, until the outer decision
+	restore       *domainRestore // under publication, private until commit
+	reportRestore bool           // under publication, to reconcile retired cache findings
+
 	// sched carries its own lock, because a command handler rearms a unit it
 	// resolved while the worker is asleep on the next one. wake is how any
 	// goroutine asks the worker to look at the schedule again.
@@ -147,6 +154,12 @@ func runFirewallDomain(conn net.Conn) int {
 	// upstream for names whose stored answer is still valid
 	// (spec-fetched-data-survives-restart, AC-13). OnStarted configures it.
 	p.OnConfigure(func(sections []sdk.ConfigSection) error {
+		if transaction.HasFilterRestoreStartup(sections) {
+			plug.publication.Lock()
+			plug.privateStart = true
+			plug.publication.Unlock()
+			return nil
+		}
 		plug.holdStartupConfig(parseDomainConfig(sections))
 		return nil
 	})
@@ -180,6 +193,7 @@ func runFirewallDomain(conn net.Conn) int {
 	// The unsaved-answer check reads the failed writes this process recorded,
 	// so it is answered here, internal and forked alike.
 	p.OnDoctorCheck(plug.answerDoctorCheck)
+	plug.registerRestore(p)
 
 	// The refresh worker starts here and not in configure. Its first act is a
 	// resolve, which is an engine call, and OnStarted is where the SDK says an
@@ -191,6 +205,7 @@ func runFirewallDomain(conn net.Conn) int {
 		// mirrors its unsaved answers there from here on.
 		plug.cache.issues = p
 		plug.cache.keys = p.StateKeys(ctx)
+		plug.changeLog.setIssuePublisher(p)
 		plug.mu.RLock()
 		cfg := plug.config
 		plug.mu.RUnlock()
@@ -198,6 +213,8 @@ func runFirewallDomain(conn net.Conn) int {
 			if err := plug.configure(cfg); err != nil {
 				return err
 			}
+		} else {
+			_ = plug.changeLog.open() //nolint:errcheck // open logs and reports history access failures.
 		}
 		plug.startRefreshWorker()
 		return nil
@@ -208,11 +225,13 @@ func runFirewallDomain(conn net.Conn) int {
 	defer plug.stop()
 
 	if err := p.Run(ctx, &sdk.Registration{
-		Commands:     commandDecls(),
-		Enrichers:    []sdk.EnricherDecl{{Command: enrichCommand, Key: enrichKey}},
-		WantsConfig:  []string{configRoot},
-		DoctorChecks: []sdk.DoctorCheckDecl{unsavedAnswerCheckDecl},
-		Sends:        firewallDomainSends(),
+		Commands:         commandDecls(),
+		Enrichers:        []sdk.EnricherDecl{{Command: enrichCommand, Key: enrichKey}},
+		WantsConfig:      []string{configRoot},
+		ConfigOperations: transaction.FilterRestoreOperations(configRoot),
+		ConfigCompletion: true,
+		DoctorChecks:     []sdk.DoctorCheckDecl{unsavedAnswerCheckDecl},
+		Sends:            firewallDomainSends(),
 		// The resolved addresses survive a restart in the owned store, so a
 		// crashed process comes back and programs its sets again from the cache.
 		// Without the restart the registry holds back every table naming a
@@ -326,9 +345,7 @@ func (plug *domainPlugin) configure(cfg *domainConfig) error {
 		logger().Warn("firewall-domain: address cache open failed, groups will filter nothing until their names resolve",
 			"error", err)
 	}
-	if err := plug.changeLog.open(); err != nil {
-		logger().Warn("firewall-domain: change log open failed, a DNS change will not be recorded", "error", err)
-	}
+	_ = plug.changeLog.open() //nolint:errcheck // open logs and reports history access failures.
 
 	plug.mu.Lock()
 	plug.config = cfg
@@ -475,7 +492,16 @@ func (plug *domainPlugin) refreshWorker() {
 	defer timer.Stop()
 
 	for {
+		plug.publication.Lock()
 		key, due, found := plug.sched.nextDue()
+		epoch := plug.refreshEpoch
+		found = found && !plug.restoreHeld()
+		report := plug.reportRestore
+		plug.reportRestore = false
+		plug.publication.Unlock()
+		if report {
+			plug.cache.syncAllIssues()
+		}
 		if !found {
 			// Nothing to refresh. Wait for a config or a command rather than
 			// polling: an idle plugin costs no wake-ups.
@@ -491,7 +517,7 @@ func (plug *domainPlugin) refreshWorker() {
 
 		select {
 		case <-timer.C:
-			plug.refreshOne(key)
+			plug.refreshAtEpoch(key, epoch)
 		case <-plug.wake:
 			// A configure replaced the schedule, or a command rearmed a unit.
 			// Go round again and read what is due now.
@@ -518,6 +544,13 @@ func stopTimer(t *time.Timer) {
 // refreshOne resolves a single name and family and reprograms when addresses
 // change or the complete group first becomes enforceable with empty sets.
 func (plug *domainPlugin) refreshOne(key nameKey) {
+	plug.publication.Lock()
+	epoch := plug.refreshEpoch
+	plug.publication.Unlock()
+	plug.refreshAtEpoch(key, epoch)
+}
+
+func (plug *domainPlugin) refreshAtEpoch(key nameKey, epoch uint64) {
 	defer func() {
 		if r := recover(); r != nil {
 			incRefreshOutcome(outcomePanic)
@@ -527,13 +560,20 @@ func (plug *domainPlugin) refreshOne(key nameKey) {
 			// Rearm anyway. A unit left unscheduled would never be asked for
 			// again, so one bad answer would freeze that name for the life of
 			// the process.
-			plug.sched.arm(key, 0, plug.floorFor(key.group), time.Now())
+			plug.publication.Lock()
+			if plug.refreshAllowed(epoch) {
+				plug.sched.arm(key, 0, plug.floorFor(key.group), time.Now())
+			}
+			plug.publication.Unlock()
 		}
 	}()
 
 	_, recorded := plug.cache.get(key)
 	wasEnforceable := recorded || plug.groupEnforceable(key.group)
-	changed, err := plug.resolveAndRecord(key)
+	changed, err := plug.resolveAtEpoch(key, epoch)
+	if errors.Is(err, errRestoreHoldingRefresh) {
+		return
+	}
 	if err != nil {
 		logger().Warn("firewall-domain: refresh failed, keeping the cached addresses",
 			"group", key.group, "name", key.name, "family", key.family.label, "error", err)
@@ -546,10 +586,15 @@ func (plug *domainPlugin) refreshOne(key nameKey) {
 			return
 		}
 	}
-	if applyErr := plug.applyTables(); applyErr != nil {
-		logger().Warn("firewall-domain: apply after refresh failed",
-			"group", key.group, "name", key.name, "error", applyErr)
+	applyErr := plug.applyRefreshTables(epoch)
+	if applyErr == nil {
+		return
 	}
+	if errors.Is(applyErr, errRestoreHoldingRefresh) {
+		return
+	}
+	logger().Warn("firewall-domain: apply after refresh failed",
+		"group", key.group, "name", key.name, "error", applyErr)
 }
 
 func (plug *domainPlugin) groupEnforceable(name string) bool {
@@ -577,6 +622,19 @@ func (plug *domainPlugin) groupEnforceable(name string) bool {
 // The schedule is rearmed in every path, including the failing ones. A unit
 // that failed and was left unscheduled would never be asked for again.
 func (plug *domainPlugin) resolveAndRecord(key nameKey) (changed bool, err error) {
+	plug.publication.Lock()
+	epoch := plug.refreshEpoch
+	plug.publication.Unlock()
+	return plug.resolveAtEpoch(key, epoch)
+}
+
+func (plug *domainPlugin) resolveAtEpoch(key nameKey, epoch uint64) (changed bool, err error) {
+	plug.publication.Lock()
+	allowed := plug.refreshAllowed(epoch)
+	plug.publication.Unlock()
+	if !allowed {
+		return false, errRestoreHoldingRefresh
+	}
 	floor := plug.floorFor(key.group)
 
 	ctx, cancel := context.WithTimeout(context.Background(), resolveTimeout)
@@ -584,6 +642,11 @@ func (plug *domainPlugin) resolveAndRecord(key nameKey) (changed bool, err error
 
 	records, ttl, statusText, resolveErr := plug.resolve(ctx, key.name, key.family.qtype)
 	now := time.Now()
+	plug.publication.Lock()
+	defer plug.publication.Unlock()
+	if !plug.refreshAllowed(epoch) {
+		return false, errRestoreHoldingRefresh
+	}
 
 	previous, seen := plug.cache.get(key)
 
@@ -658,7 +721,7 @@ func (plug *domainPlugin) resolveAndRecord(key nameKey) (changed bool, err error
 	markRefreshChanged()
 	plug.lastRefresh.Store(now.Unix())
 
-	if logErr := plug.changeLog.append(changeRecord{
+	_ = plug.changeLog.append(changeRecord{ //nolint:errcheck // append logs and reports history access failures.
 		Time:   now,
 		Group:  key.group,
 		Name:   key.name,
@@ -666,9 +729,7 @@ func (plug *domainPlugin) resolveAndRecord(key nameKey) (changed bool, err error
 		Status: status.String(),
 		Old:    previous.Addresses,
 		New:    addresses,
-	}); logErr != nil {
-		logger().Warn("firewall-domain: change log append failed", "group", key.group, "name", key.name, "error", logErr)
-	}
+	})
 
 	logger().Info("firewall-domain: addresses changed",
 		"group", key.group, "name", key.name, "family", key.family.label,
@@ -762,11 +823,21 @@ func (plug *domainPlugin) floorFor(groupName string) uint32 {
 // It reports the first failure and keeps going, because an operator asking for
 // a group wants every name they can get rather than a stop at the first one.
 func (plug *domainPlugin) refreshGroupNow(g group) (changed int, err error) {
+	plug.publication.Lock()
+	epoch := plug.refreshEpoch
+	plug.publication.Unlock()
+	return plug.refreshGroupAtEpoch(g, epoch)
+}
+
+func (plug *domainPlugin) refreshGroupAtEpoch(g group, epoch uint64) (changed int, err error) {
 	var firstErr error
 	for _, name := range g.Names {
 		for _, fam := range families {
 			key := nameKey{group: g.Name, name: name, family: fam}
-			didChange, resolveErr := plug.resolveAndRecord(key)
+			didChange, resolveErr := plug.resolveAtEpoch(key, epoch)
+			if errors.Is(resolveErr, errRestoreHoldingRefresh) {
+				return changed, resolveErr
+			}
 			if resolveErr != nil && firstErr == nil {
 				firstErr = resolveErr
 			}
@@ -779,7 +850,7 @@ func (plug *domainPlugin) refreshGroupNow(g group) (changed int, err error) {
 	// worker: it may be asleep until a due time that has just moved.
 	plug.nudge()
 
-	if applyErr := plug.applyTables(); applyErr != nil {
+	if applyErr := plug.applyRefreshTables(epoch); applyErr != nil {
 		return changed, applyErr
 	}
 	return changed, firstErr

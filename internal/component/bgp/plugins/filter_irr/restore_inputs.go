@@ -9,15 +9,13 @@ import (
 	"maps"
 	"slices"
 
-	"github.com/ze-software/ze/internal/component/bgp/configjson"
 	"github.com/ze-software/ze/internal/component/config/storage"
 	"github.com/ze-software/ze/internal/component/resolve/irr/store"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
 func selectIRRRestoreInputs(ctx context.Context, sections []rpc.ConfigSection, source *storage.RestoreInputCapture) error {
-	parse := configjson.BGPSectionParser(pluginName, errFilterIrrInvalidBgpConfigJson, parseIRRDelivery)
-	delivery, found, err := parse(sections)
+	delivery, found, err := parseIRRSections(sections)
 	if err != nil {
 		return err
 	}

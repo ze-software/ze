@@ -26,6 +26,7 @@ import (
 	"time"
 
 	"github.com/ze-software/ze/internal/component/config"
+	"github.com/ze-software/ze/internal/component/config/transaction"
 	"github.com/ze-software/ze/internal/component/firewall"
 	"github.com/ze-software/ze/internal/component/resolve/irr/store"
 	"github.com/ze-software/ze/internal/core/bgp/asn"
@@ -93,6 +94,7 @@ type irrPlugin struct {
 	config  *irrConfig
 	refs    map[string]*refState // by reference name
 	started bool
+	restore transaction.FilterRestoreSnapshot[irrRestoreState]
 
 	interestErr atomic.Pointer[interestFailure]
 	applyErr    atomic.Pointer[applyFailure]
@@ -141,6 +143,7 @@ func runFirewallIRR(conn net.Conn) int {
 		return plug.handleCommand(command, args)
 	})
 	p.OnDoctorCheck(plug.answerDoctorCheck)
+	plug.registerRestore(p)
 
 	// The irr plugin's notice of a stored or removed dataset. Subscribed from
 	// Stage 1 Receives before any event flows, so a notice sent between the
@@ -159,16 +162,20 @@ func runFirewallIRR(conn net.Conn) int {
 		// The reader lives as long as the plugin, across every configure
 		// cycle, and stops with ctx.
 		go plug.reader.run(ctx)
-		plug.reader.readAll()
+		if _, available := plug.restore.Generation(); available {
+			plug.reader.readAll()
+		}
 		return nil
 	})
 
 	if err := p.Run(ctx, &sdk.Registration{
-		Commands:     commandDecls(),
-		WantsConfig:  []string{configRoot},
-		DoctorChecks: []sdk.DoctorCheckDecl{storedCopyCheckDecl},
-		Sends:        firewallIRRSends(),
-		Receives:     firewallIRRReceives(),
+		Commands:         commandDecls(),
+		WantsConfig:      []string{configRoot},
+		ConfigOperations: transaction.FilterRestoreOperations(configRoot),
+		ConfigCompletion: true,
+		DoctorChecks:     []sdk.DoctorCheckDecl{storedCopyCheckDecl},
+		Sends:            firewallIRRSends(),
+		Receives:         firewallIRRReceives(),
 		// The lists this plugin enforces survive its crash in the irr plugin's
 		// store, so a restarted process reads them again and programs its sets.
 		// Without the restart the registry holds back every table naming an IRR
@@ -187,6 +194,10 @@ func runFirewallIRR(conn net.Conn) int {
 // programmed them from an empty cache and warned that every reference held no
 // data, at every start, before the OnStarted read programmed them again.
 func (plug *irrPlugin) handshakeConfigure(sections []sdk.ConfigSection) error {
+	if transaction.HasFilterRestoreStartup(sections) {
+		plug.restore.PrivateStart()
+		return nil
+	}
 	plug.configure(parseIRRConfig(sections))
 	return nil
 }
@@ -264,34 +275,40 @@ func (plug *irrPlugin) verify(cfg *irrConfig) error {
 // list holding no prefixes, or a list too long for a firewall set. Each
 // message names the reference and the command that repairs it.
 func verifyStored(ctx context.Context, state store.StateReader, refs []irrRef) error {
-	seen := make(map[string]bool, len(refs))
+	_, err := readVerifiedIRRRefs(ctx, state, refs)
+	return err
+}
+
+func readVerifiedIRRRefs(ctx context.Context, state store.StateReader, refs []irrRef) (map[string]*refState, error) {
+	loaded := make(map[string]*refState, len(refs))
 	for _, ref := range refs {
-		if seen[ref.Name] {
+		if _, seen := loaded[ref.Name]; seen {
 			continue
 		}
-		seen[ref.Name] = true
 		st := newRefState(ref)
 		if st.keyErr != "" {
-			return opererr.New("firewall irr: "+ref.Name+" names no IRR list ("+st.keyErr+")",
+			return nil, opererr.New("firewall irr: "+ref.Name+" names no IRR list ("+st.keyErr+")",
 				"the rules naming it could filter nothing", "show firewall irr")
 		}
 		stored, err := readStoredCopy(ctx, state, st)
 		if errors.Is(err, store.ErrNotStored) {
-			return notStoredError(ref)
+			return nil, notStoredError(ref)
 		}
 		if err != nil {
-			return opererr.Wrap(err, "firewall irr: the stored list for "+ref.Name+" cannot be read",
+			return nil, opererr.Wrap(err, "firewall irr: the stored list for "+ref.Name+" cannot be read",
 				"the rules naming it cannot be checked", fetchCommand(ref))
 		}
 		if stored.entry.PrefixList().Empty() {
-			return opererr.New("firewall irr: the stored list for "+ref.Name+" holds no prefixes",
+			return nil, opererr.New("firewall irr: the stored list for "+ref.Name+" holds no prefixes",
 				"the rules naming it would filter nothing", fetchCommand(ref))
 		}
 		if err := oversizedEntryError(ref.Name, stored.entry); err != nil {
-			return err
+			return nil, err
 		}
+		st.copy = stored
+		loaded[ref.Name] = st
 	}
-	return nil
+	return loaded, nil
 }
 
 // readStoredCopy reads the copy st enforces: the binding of an ASN reference,

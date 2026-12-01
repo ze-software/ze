@@ -21,19 +21,25 @@ const zeTablePrefix = "ze_"
 
 // backend implements firewall.Backend using google/nftables.
 type backend struct {
-	conn    *nftables.Conn
-	applied map[string]struct{}
+	conn         *nftables.Conn
+	newBatchConn func() (*nftables.Conn, error)
+	applied      map[string]struct{}
 }
+
+// nftBatch buffers one reconciliation. Nothing may reuse its connection: a
+// lowering error can leave buffered operations or serialization errors there.
+type nftBatch struct{ conn *nftables.Conn }
 
 func newBackend() (firewall.Backend, error) {
 	// Every netlink round-trip is bounded: firewall.ApplyAll holds the
 	// process-wide reconcileMu across Apply, so an unbounded call would let a
 	// wedged kernel stall every firewall owner. See withNetlinkDeadline.
-	conn, err := nftables.New(withNetlinkDeadline(netlinkTimeout()))
+	newConn := func() (*nftables.Conn, error) { return nftables.New(withNetlinkDeadline(netlinkTimeout())) }
+	conn, err := newConn()
 	if err != nil {
 		return nil, fmt.Errorf("firewallnft: open netlink socket: %w", err)
 	}
-	return &backend{conn: conn, applied: make(map[string]struct{})}, nil
+	return &backend{conn: conn, newBatchConn: newConn, applied: make(map[string]struct{})}, nil
 }
 
 // Apply receives the full desired state and reconciles against the kernel.
@@ -64,6 +70,11 @@ func (b *backend) Apply(desired []firewall.Table) error {
 	if err != nil {
 		return fmt.Errorf("firewallnft: list tables: %w", asKernelTimeout(err))
 	}
+	conn, err := b.newBatchConn()
+	if err != nil {
+		return fmt.Errorf("firewallnft: prepare netlink batch: %w", err)
+	}
+	batch := nftBatch{conn: conn}
 
 	// Delete only tables this Apply owns: current desired names and tables
 	// applied by this backend instance earlier. Unknown ze_* tables may belong
@@ -84,23 +95,23 @@ func (b *backend) Apply(desired []firewall.Table) error {
 			// rules enforcing for the life of the box. Delete it once.
 			firewall.Logger().Info("firewallnft: deleting a table an earlier ze build left without the ownership prefix",
 				"table", ct.Name)
-			b.conn.DelTable(ct)
+			batch.conn.DelTable(ct)
 			continue
 		}
 		if b.shouldDeleteTable(ct, desiredNames) {
-			b.conn.DelTable(ct)
+			batch.conn.DelTable(ct)
 		}
 	}
 
 	// Create or replace desired tables.
 	for i := range desired {
-		if err := b.applyTable(&desired[i]); err != nil {
+		if err := batch.applyTable(&desired[i]); err != nil {
 			return fmt.Errorf("firewallnft: table %q: %w", desired[i].Name, err)
 		}
 	}
 
 	// Commit all changes atomically.
-	if err := b.conn.Flush(); err != nil {
+	if err := batch.conn.Flush(); err != nil {
 		return fmt.Errorf("firewallnft: flush: %w", asKernelTimeout(err))
 	}
 	b.applied = desiredNames
@@ -162,7 +173,7 @@ func tableNameSet(tables []firewall.Table) map[string]struct{} {
 	return result
 }
 
-func (b *backend) applyTable(tbl *firewall.Table) error {
+func (b nftBatch) applyTable(tbl *firewall.Table) error {
 	family, err := lowerFamily(tbl.Family)
 	if err != nil {
 		return err
@@ -232,7 +243,7 @@ func (b *backend) applyTable(tbl *firewall.Table) error {
 
 // addChain adds one chain, with its hook and policy when it is a base chain,
 // and none of its rules: applyTable adds the rules once every chain exists.
-func (b *backend) addChain(t *nftables.Table, chain *firewall.Chain) (*nftables.Chain, error) {
+func (b nftBatch) addChain(t *nftables.Table, chain *firewall.Chain) (*nftables.Chain, error) {
 	c := &nftables.Chain{
 		Name:  chain.Name,
 		Table: t,
@@ -260,7 +271,7 @@ func (b *backend) addChain(t *nftables.Table, chain *firewall.Chain) (*nftables.
 
 // addChainRules lowers each term of chain into rules of c. applyTable calls
 // it only after addChain added every chain of the table.
-func (b *backend) addChainRules(t *nftables.Table, sets map[string]*nftables.Set, c *nftables.Chain, chain *firewall.Chain) error {
+func (b nftBatch) addChainRules(t *nftables.Table, sets map[string]*nftables.Set, c *nftables.Chain, chain *firewall.Chain) error {
 	ctx := &lowerCtx{conn: b.conn, table: t, sets: sets}
 	for i := range chain.Terms {
 		// A term is usually one rule, and is two in an inet table when an
@@ -316,7 +327,7 @@ func hasCounterExpr(exprs []expr.Any) bool {
 // *nftables.Set so applyTable can expose it to addChainRules via the sets
 // map. The returned pointer carries the kernel-assigned ID (allocated
 // inside conn.AddSet) that expr.Lookup needs.
-func (b *backend) applySet(t *nftables.Table, s *firewall.Set) (*nftables.Set, error) {
+func (b nftBatch) applySet(t *nftables.Table, s *firewall.Set) (*nftables.Set, error) {
 	nftSet, elements, err := lowerSet(t, s)
 	if err != nil {
 		return nil, err
@@ -327,7 +338,7 @@ func (b *backend) applySet(t *nftables.Table, s *firewall.Set) (*nftables.Set, e
 	return nftSet, nil
 }
 
-func (b *backend) applyFlowtable(t *nftables.Table, ft *firewall.Flowtable) error {
+func (b nftBatch) applyFlowtable(t *nftables.Table, ft *firewall.Flowtable) error {
 	hooknum, err := lowerFlowtableHook(ft.Hook)
 	if err != nil {
 		return err

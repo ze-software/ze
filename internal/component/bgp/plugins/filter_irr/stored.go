@@ -157,6 +157,11 @@ func (r *storeReader) run(ctx context.Context) {
 // pass serves one request. It reports false when the interest key could not
 // be written, so the worker tries again later.
 func (r *storeReader) pass(ctx context.Context) bool {
+	epoch, available := r.plug.restore.Generation()
+	// refuse-by-default: guards run -- a held pass does no work and remains queued for outer completion
+	if !available {
+		return true
+	}
 	request := r.take()
 	switch {
 	case request.all:
@@ -172,7 +177,9 @@ func (r *storeReader) pass(ctx context.Context) bool {
 	if !request.interest {
 		return true
 	}
-	return r.writeInterest(ctx)
+	stored := true
+	r.plug.restore.Publish(epoch, func() { stored = r.writeInterest(ctx) })
+	return stored
 }
 
 // advance applies the generations of the notices in hand and reports whether
@@ -239,6 +246,10 @@ type readOutcome struct {
 // read reads every enrolled ASN wanted selects and applies what it found. One
 // set named by several ASNs is read once per pass.
 func (r *storeReader) read(ctx context.Context, wanted func(readTarget) bool) {
+	epoch, available := r.plug.restore.Generation()
+	if !available {
+		return
+	}
 	targets := r.plug.readTargets(wanted)
 	outcomes := make(map[uint32]readOutcome, len(targets))
 	bySet := make(map[string]readOutcome)
@@ -256,14 +267,16 @@ func (r *storeReader) read(ctx context.Context, wanted func(readTarget) bool) {
 		if !done || outcome.unchanged {
 			// An unchanged answer is relative to the copy one ASN enforces;
 			// another ASN on the same set may enforce an older one.
-			outcome = r.readSet(ctx, asSet, target)
+			outcome = readSet(ctx, r.state, asSet, target)
 			bySet[asSet] = outcome
 		}
 		outcomes[target.asn] = outcome
 	}
-	if r.plug.apply(targets, outcomes) {
-		r.plug.readmitAfterPublish()
-	}
+	r.plug.restore.Publish(epoch, func() {
+		if r.plug.apply(targets, outcomes) {
+			r.plug.readmitAfterPublish()
+		}
+	})
 }
 
 // answerOf maps "nothing stored" to no error, because it is an answer: the
@@ -277,15 +290,15 @@ func answerOf(err error) error {
 
 // readSet reads asSet's pointer, and its dataset unless the pointer names the
 // copy target enforces now.
-func (r *storeReader) readSet(ctx context.Context, asSet string, target readTarget) readOutcome {
-	pointer, err := store.ReadPointer(ctx, r.state, asSet)
+func readSet(ctx context.Context, state store.StateReader, asSet string, target readTarget) readOutcome {
+	pointer, err := store.ReadPointer(ctx, state, asSet)
 	if err != nil {
 		return readOutcome{asSet: asSet, notStored: errors.Is(err, store.ErrNotStored), err: answerOf(err)}
 	}
-	if asSet == target.asSet && pointer == target.pointer {
-		return readOutcome{asSet: asSet, unchanged: true}
+	if target.pointsTo(asSet, pointer) {
+		return readOutcome{asSet: asSet, unchanged: true, stored: store.StoredSet{Pointer: pointer}}
 	}
-	stored, err := store.ReadDataset(ctx, r.state, asSet, pointer)
+	stored, err := store.ReadDataset(ctx, state, asSet, pointer)
 	if err != nil {
 		return readOutcome{asSet: asSet, err: err}
 	}
@@ -294,6 +307,10 @@ func (r *storeReader) readSet(ctx context.Context, asSet string, target readTarg
 		return readOutcome{asSet: asSet, err: err}
 	}
 	return readOutcome{asSet: asSet, stored: stored, list: &irrPrefixList{entries: entries}}
+}
+
+func (t readTarget) pointsTo(asSet string, pointer store.Pointer) bool {
+	return asSet == t.asSet && pointer.Server == t.pointer.Server && pointer.Digest == t.pointer.Digest
 }
 
 // writeInterest stores the sets and bare AS numbers the filter enforces, when

@@ -5,8 +5,10 @@
 package firewall
 
 import (
+	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"sync"
 
@@ -31,6 +33,10 @@ const (
 // (nil, nil) when the candidate does not configure that producer.
 type ConfigTableBuilder func(tree *config.Tree) ([]Table, error)
 
+// RestoreTableBuilder lowers the candidate using only this owner's saved
+// inputs. A removed owner returns nil to explicitly withdraw its tables.
+type RestoreTableBuilder func(ctx context.Context, tree *config.Tree, read func(string) ([]byte, bool, error)) ([]Table, error)
+
 type namedConfigTableBuilder struct {
 	name  string
 	build ConfigTableBuilder
@@ -39,7 +45,57 @@ type namedConfigTableBuilder struct {
 var (
 	configTableBuildersMu sync.RWMutex
 	configTableBuilders   = map[string]ConfigTableBuilder{}
+	restoreTableBuilders  = map[string]RestoreTableBuilder{}
 )
+
+// RegisterRestoreTableBuilder adds the captured-input path of an owner.
+func RegisterRestoreTableBuilder(name string, build RestoreTableBuilder) error {
+	if name == "" {
+		return errors.New("firewall: restore table builder needs a name")
+	}
+	if build == nil {
+		return fmt.Errorf("firewall: restore table builder %q needs a function", name)
+	}
+	configTableBuildersMu.Lock()
+	defer configTableBuildersMu.Unlock()
+	if _, exists := restoreTableBuilders[name]; exists {
+		return fmt.Errorf("firewall: restore table builder %q is already registered", name)
+	}
+	restoreTableBuilders[name] = build
+	return nil
+}
+
+// RestoreTableBuilderFor returns the captured-input path for a table owner.
+func RestoreTableBuilderFor(name string) (RestoreTableBuilder, bool) {
+	configTableBuildersMu.RLock()
+	defer configTableBuildersMu.RUnlock()
+	build, ok := restoreTableBuilders[name]
+	return build, ok
+}
+
+// RestoreTableBuilderOwners lists the compiled captured-input table owners.
+func RestoreTableBuilderOwners() []string {
+	configTableBuildersMu.RLock()
+	defer configTableBuildersMu.RUnlock()
+	return slices.Sorted(maps.Keys(restoreTableBuilders))
+}
+
+// RestoreConfigRoots names both built-in table owner's config roots.
+func RestoreConfigRoots() []string { return []string{ConfigRoot, configRootConntrack} }
+
+// RestoreConfigTables lowers both built-in firewall owners from the candidate.
+// The same parser and exact backend verifier run at ordinary reload.
+func RestoreConfigTables(tree *config.Tree) (string, map[string][]Table, error) {
+	sections, err := config.BuildPluginConfigSections(tree.ToPluginMap(), []string{ConfigRoot, configRootConntrack})
+	if err != nil {
+		return "", nil, err
+	}
+	cfg, err := parseAndVerifyFirewallSections(sections, nil)
+	if err != nil {
+		return "", nil, err
+	}
+	return cfg.Backend, map[string][]Table{ConfigRoot: cfg.Tables, conntrackHelperOwner: cfg.HelperTables}, nil
+}
 
 // RegisterConfigTableBuilder registers a producer's config-time table builder
 // under name. Call from init() in the package that owns the producer. Empty

@@ -212,6 +212,14 @@ func UnregisterBackendForTest(name string) error {
 // factory error) preserves the previous backend and name so CLI handlers
 // can trust that GetBackend() and ActiveBackendName() stay consistent.
 func LoadBackend(name string) error {
+	restoreWriters.Lock()
+	defer restoreWriters.Unlock()
+	if restoreWriters.restore != nil {
+		if name == ActiveBackendName() {
+			return nil
+		}
+		return errTableRestoreOwnsBackend
+	}
 	backendsMu.Lock()
 	defer backendsMu.Unlock()
 	return loadBackendLocked(name)
@@ -262,9 +270,15 @@ func GetBackend() Backend {
 
 // CloseBackend shuts down the active backend and clears it.
 func CloseBackend() error {
+	restoreWriters.Lock()
+	defer restoreWriters.Unlock()
+	if restoreWriters.restore != nil {
+		return errTableRestoreOwnsBackend
+	}
 	backendsMu.Lock()
 	defer backendsMu.Unlock()
 
+	// refuse-by-default: guards runEngine -- an unloaded backend has no resources to close
 	if activeBackend == nil {
 		return nil
 	}

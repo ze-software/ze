@@ -2,6 +2,7 @@ package irr
 
 import (
 	"github.com/ze-software/ze/internal/component/config/storage"
+	"github.com/ze-software/ze/internal/component/config/transaction"
 	"github.com/ze-software/ze/internal/component/firewall"
 	irryang "github.com/ze-software/ze/internal/component/firewall/plugins/irr/yang"
 	"github.com/ze-software/ze/internal/component/plugin/cli"
@@ -34,6 +35,9 @@ const (
 )
 
 func init() {
+	if err := transaction.RegisterFilterRestoreConfigRoot(pluginName, configRoot); err != nil {
+		panic("BUG: firewall-irr: restore operation registration failed: " + err.Error())
+	}
 	// meta/irr-interest/firewall-irr tells the irr plugin what this plugin
 	// enforces, and it writes no other consumer's interest key; it reads the
 	// datasets, pointers, bindings and generation the irr plugin writes
@@ -48,6 +52,9 @@ func init() {
 	registerIRRDoctor()
 	if err := firewall.RegisterConfigTableBuilder(pluginName, buildIfaceBindingShapeTables); err != nil {
 		panic("BUG: firewall-irr: config table builder registration failed: " + err.Error())
+	}
+	if err := firewall.RegisterRestoreTableBuilder(pluginName, buildRestoreTables); err != nil {
+		panic("BUG: firewall-irr: restore table registration failed: " + err.Error())
 	}
 
 	reg := registry.Registration{

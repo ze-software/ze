@@ -135,7 +135,7 @@ func TestWebOnlyConfigRestoreRefusesAbsentReload(t *testing.T) {
 	t.Cleanup(func() { storagecli.InstallDataRPC(nil) })
 	path := filepath.Join(t.TempDir(), "config.zefs")
 	artifact, err := storage.CreateBlobPopulated(path, func(seed storage.Storage) error {
-		return seed.WriteFile("router.conf", []byte("replacement"), 0o600)
+		return seed.WriteFile("router.conf", []byte("firewall {}\n"), 0o600)
 	}, false, zefs.Spare(0))
 	require.NoError(t, err)
 	require.NoError(t, artifact.Close())

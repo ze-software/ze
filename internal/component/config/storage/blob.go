@@ -25,6 +25,12 @@ func OpenBlob(path string, writable bool, opts ...zefs.Option) (Storage, error) 
 // openBlob takes the descriptor acquisition function per call so tests can
 // order a cooperative writer's publication against acquisition without sleeps.
 func openBlob(path string, writable bool, acquire func(*os.File, string, bool) (*os.File, error), opts ...zefs.Option) (Storage, error) {
+	return openBlobWithDescriptor(path, writable, acquire, zefs.OpenFileIn, opts...)
+}
+
+// openBlobWithDescriptor passes ownership of the acquired file to load under
+// the sidecar lock. load must close the file on failure and retain it on success.
+func openBlobWithDescriptor(path string, writable bool, acquire func(*os.File, string, bool) (*os.File, error), load func(*os.Root, string, *os.File, ...zefs.Option) (*zefs.BlobStore, error), opts ...zefs.Option) (Storage, error) {
 	dir, name, err := splitStorePath(path)
 	if err != nil {
 		return nil, err
@@ -62,7 +68,7 @@ func openBlob(path string, writable bool, acquire func(*os.File, string, bool) (
 	if err != nil {
 		return nil, errors.Join(err, owner.Close())
 	}
-	blob, err := zefs.OpenFileIn(root, name, file, opts...)
+	blob, err := load(root, name, file, opts...)
 	if err != nil {
 		return nil, errors.Join(err, owner.Close())
 	}
@@ -174,7 +180,7 @@ func populateBlob(root *os.Root, folder, owner *os.File, name string, populate f
 			return nil, err
 		}
 	}
-	stageName := ".ze-blob-" + rand.Text()
+	stageName := blobStagePrefix + rand.Text()
 	stage, err := root.OpenFile(stageName, os.O_RDWR|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
 		return nil, err
@@ -194,16 +200,13 @@ func populateBlob(root *os.Root, folder, owner *os.File, name string, populate f
 	if err := seed.Close(); err != nil {
 		return nil, err
 	}
+	// ZeFS has synced the seeded file through its last successful write.
 	if replace {
-		if err := nodeStat(folder, name); err == nil {
-			if err := moveAside(folder, name); err != nil {
-				return nil, err
-			}
-		} else if !errors.Is(err, fs.ErrNotExist) {
-			return nil, err
-		}
+		err = replaceBlob(root, folder, stageName, name)
+	} else {
+		err = zefs.RenameNoReplace(folder, stageName, name)
 	}
-	if err := zefs.RenameNoReplace(folder, stageName, name); err != nil {
+	if err != nil {
 		return nil, err
 	}
 	if err := folder.Sync(); err != nil {

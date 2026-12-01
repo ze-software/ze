@@ -60,7 +60,7 @@ func coalesceEnabled() bool {
 func (s *Session) readAndProcessCoalesced(conn net.Conn, bufReader *bufio.Reader) error {
 	buf := s.getReadBuffer()
 	if buf.Buf == nil {
-		if err := s.beginAdmission(); err != nil {
+		if err := s.beginFrameAdmission(len(s.coalesce.body) != 0); err != nil {
 			return err
 		}
 		defer s.endAdmission()
@@ -139,7 +139,7 @@ func (s *Session) readAndProcessCoalesced(conn net.Conn, bufReader *bufio.Reader
 
 	// Preserve this packet and the existing bounded batch while admission is
 	// stopped. The gate precedes every semantic path, including batch flush.
-	if err := s.beginAdmission(); err != nil {
+	if err := s.beginFrameAdmission(hdr.Type == msgtype.TypeUPDATE || len(s.coalesce.body) != 0); err != nil {
 		return err
 	}
 	defer s.endAdmission()

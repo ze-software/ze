@@ -24,6 +24,14 @@ The restore selector follows the same references from the selected configuration
 and checks each saved copy against the firewall's prefix limits.
 <!-- source: internal/component/firewall/plugins/irr/restore_inputs.go -- selectIRRRestoreInputs -->
 
+During live restore the staged IRR lists supply both rule sets and interface
+bindings to the firewall registry's complete replacement. The owner keeps the
+previous copy for rollback and holds background publication until the outer
+decision. The first native read after acceptance adopts the target-assigned
+generation of an identical dataset without another firewall apply.
+<!-- source: internal/component/firewall/plugins/irr/live_restore.go -- buildRestoreTables, swapRestoreState, completeRestore -->
+<!-- source: internal/component/firewall/plugins/irr/stored.go -- readTarget, pass -->
+
 The reads run on one worker, `storeReader`. The startup handshake delivers the
 config before any state RPC works, so `handshakeConfigure` records it and does
 nothing else: no table is registered and no reference is reported unstored

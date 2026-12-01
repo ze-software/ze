@@ -37,6 +37,7 @@ import (
 	"github.com/ze-software/ze/internal/component/config/system"
 	"github.com/ze-software/ze/internal/component/config/transaction"
 	"github.com/ze-software/ze/internal/component/engine"
+	"github.com/ze-software/ze/internal/component/firewall"
 	"github.com/ze-software/ze/internal/component/iface"
 	"github.com/ze-software/ze/internal/component/kernelcap"
 	"github.com/ze-software/ze/internal/component/managed"
@@ -233,7 +234,11 @@ func run(store storage.Storage, configPath string, plugins []string, chaosSeed i
 	// "config complete but pipe stays open for liveness monitoring."
 	var data []byte
 	var stdinOpen bool
-	if recoverErr := storage.RecoverConfigFilterRestore(store, configPath); recoverErr != nil {
+	if recoverErr := storage.RecoverConfigFilterRestoreBeforeStart(store, configPath, func(backend, receipt string) error {
+		ctx, cancel := context.WithTimeout(context.Background(), liveRestoreApplyBudget)
+		defer cancel()
+		return firewall.RecoverPreviousTableRestore(ctx, backend, receipt)
+	}); recoverErr != nil {
 		refusal, typed := errors.AsType[*opererr.Error](recoverErr)
 		if !typed {
 			refusal = opererr.Wrap(recoverErr, "cannot open configuration storage for filter restore recovery",
@@ -1338,7 +1343,10 @@ func runYANGConfig(store storage.Storage, configPath string, data []byte, plugin
 	// server starts, below.
 	var dataTarget *storagecli.DataRPCTarget
 	if store != nil {
-		dataTarget = &storagecli.DataRPCTarget{Store: store, ConfigPath: configPath, Reload: reloadAfterCommitContext, Window: daemonConfirmWindow.Load}
+		dataTarget = &storagecli.DataRPCTarget{
+			Store: store, ConfigPath: configPath, Reload: reloadAfterCommitContext, Window: daemonConfirmWindow.Load,
+			RestoreWithInputs: newLiveFilterRestoreFunc(apiServer, store, configPath, plugins, startedExternal, sessionMutations, signalReloads),
+		}
 		storagecli.InstallDataRPC(dataTarget)
 		defer storagecli.InstallDataRPC(nil)
 	}

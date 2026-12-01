@@ -327,7 +327,7 @@ func (s *Server) ReloadFromDisk(ctx context.Context) error {
 		return fmt.Errorf("config parse error: %w", err)
 	}
 
-	return s.reloadConfig(ctx, newTree, selection, true)
+	return s.reloadConfig(ctx, newTree, selection, true, nil)
 }
 
 // ReloadConfig orchestrates config reload across all config-interested plugins,
@@ -336,7 +336,7 @@ func (s *Server) ReloadFromDisk(ctx context.Context) error {
 // Returns nil if there are no changes, or if verify→apply succeeds.
 // Returns error if verify fails for any plugin, or if a reload is already in progress.
 func (s *Server) ReloadConfig(ctx context.Context, newTree map[string]any) error {
-	return s.reloadConfig(ctx, newTree, nil, false)
+	return s.reloadConfig(ctx, newTree, nil, false, nil)
 }
 
 // ReloadConfigWithSelection orchestrates config reload across all
@@ -344,7 +344,7 @@ func (s *Server) ReloadConfig(ctx context.Context, newTree map[string]any) error
 // the config loader judged (declared bus endpoints merged with the process's
 // --plugin list, with no dependencies expanded).
 func (s *Server) ReloadConfigWithSelection(ctx context.Context, newTree map[string]any, selection []plugin.PluginConfig) error {
-	return s.reloadConfig(ctx, newTree, selection, true)
+	return s.reloadConfig(ctx, newTree, selection, true, nil)
 }
 
 // txShutdownGrace bounds how long Stop waits for a canceled transaction to
@@ -387,14 +387,18 @@ func (s *Server) stopTransaction(grace time.Duration) {
 	}
 }
 
-// reloadConfig is the internal implementation of ReloadConfig and
-// ReloadConfigWithSelection. When hasSelection is true, candidateSelection is
+// reloadConfig is the internal implementation of reload. When hasSelection is true, candidateSelection is
 // the exact selection the config loader judged and is never replaced by
 // s.config.Plugins.
-func (s *Server) reloadConfig(ctx context.Context, newTree map[string]any, candidateSelection []plugin.PluginConfig, hasSelection bool) (result error) {
+func (s *Server) reloadConfig(ctx context.Context, newTree map[string]any, candidateSelection []plugin.PluginConfig, hasSelection bool, inputOperations []transaction.ConfigOperation) (result error) {
+	restore := restoreReloadFrom(ctx)
 	// Prevent concurrent reloads via transaction lock.
 	if !s.txLock.tryAcquire() {
 		return s.txLock.admissionError()
+	}
+	if s.filterRestore.Load() != nil {
+		s.txLock.release()
+		return errors.New("a filter restore needs settlement before configuration can change")
 	}
 	// A direct server reload accepts at return. The hub supplies an outer
 	// scope that keeps this transaction pending through its later steps.
@@ -406,6 +410,20 @@ func (s *Server) reloadConfig(ctx context.Context, newTree map[string]any, candi
 	ctx, cancelTx := transaction.WithShutdownScope(ctx)
 	acceptance, _ := ctx.Value(reloadAcceptanceKey{}).(*reloadAcceptance)
 	s.txLock.setCancel(cancelTx, acceptance)
+	if restore != nil {
+		restore.admission.onRelease = func() {
+			if restore.releaseState != nil {
+				restore.releaseState()
+			}
+			s.filterRestore.CompareAndSwap(restore, nil)
+		}
+		s.filterRestore.Store(restore)
+		defer func() {
+			if !restore.cutover {
+				restore.admission.Finish(false)
+			}
+		}()
+	}
 	var prepared []configPrepared
 	var applied, startupPublished bool
 	defer func() {
@@ -479,7 +497,8 @@ func (s *Server) reloadConfig(ctx context.Context, newTree map[string]any, candi
 
 	// Compute diff.
 	diff := config.DiffMaps(running, newTree)
-	if len(diff.Added) == 0 && len(diff.Removed) == 0 && len(diff.Changed) == 0 {
+	hasDiff := len(diff.Added)+len(diff.Removed)+len(diff.Changed) > 0
+	if !hasDiff && len(inputOperations) == 0 {
 		if trace := reloadTraceFrom(ctx); trace != nil {
 			trace.recordTx("no-op", nil)
 		}
@@ -537,7 +556,7 @@ func (s *Server) reloadConfig(ctx context.Context, newTree map[string]any, candi
 	// must start the selected data plane's writer (AC-6, AC-20).
 	var autoLoaded []string
 	var deferredAutoLoad []AutoLoadedEndpoint
-	if len(diff.Added) > 0 || len(diff.Changed) > 0 || len(diff.Removed) > 0 {
+	if hasDiff {
 		// Startup can publish a newly constructed runtime before verify/apply,
 		// and a detaching runtime leaves its map behind, so the reload owns the
 		// prior map as soon as the running tree moved, whether startup succeeded
@@ -558,8 +577,12 @@ func (s *Server) reloadConfig(ctx context.Context, newTree map[string]any, candi
 		}
 	}
 
-	// Find affected plugins: those with WantsConfigRoots matching changed roots.
+	// An input operation enrolls its owner independently of the section diff.
 	var affected []affectedPlugin
+	inputOwners := make(map[string]bool, len(inputOperations))
+	for _, op := range inputOperations {
+		inputOwners[op.Owner] = true
+	}
 
 	pm := s.procManager.Load()
 	if pm != nil {
@@ -574,17 +597,17 @@ func (s *Server) reloadConfig(ctx context.Context, newTree map[string]any, candi
 				return errors.Join(err, s.autoStopPluginNames(autoLoaded))
 			}
 
-			if len(sections) > 0 {
+			if len(sections) > 0 || inputOwners[proc.Name()] {
 				affected = append(affected, affectedPlugin{proc: proc, sections: sections})
 			}
 		}
 	}
 
-	if len(affected) > 0 {
+	if hasDiff && len(affected) > 0 {
 		affected = appendDecomposingPlugins(pm, affected)
 	}
 
-	if len(affected) == 0 {
+	if len(affected) == 0 && len(inputOperations) == 0 {
 		if trace := reloadTraceFrom(ctx); trace != nil {
 			trace.recordTx("no-op", nil)
 		}
@@ -642,7 +665,7 @@ func (s *Server) reloadConfig(ctx context.Context, newTree map[string]any, candi
 	// (CodeBroken) acks; the orchestrator reacts to those acks via the
 	// same state machine it uses for real plugin-reported failures.
 	logger().InfoContext(ctx, "config reload: verify+apply phase", "plugins", len(affected))
-	if err := s.runTxCoordinator(ctx, affected, diff, running, newTree); err != nil {
+	if err := s.runTxCoordinator(ctx, affected, diff, running, newTree, inputOperations...); err != nil {
 		if errors.Is(err, transaction.ErrShutdown) {
 			// Not a failure: Stop stood this transaction down. A WARN here
 			// would say the reload was refused when it was interrupted.

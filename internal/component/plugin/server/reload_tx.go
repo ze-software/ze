@@ -357,7 +357,7 @@ func (s *Server) seedReloadTransactions(ctx context.Context) {
 	pending.mu.Unlock()
 }
 
-func recordReloadTransaction(ctx context.Context, txID string, affected []affectedPlugin) {
+func recordReloadTransaction(ctx context.Context, txID string, affected []affectedPlugin, inputOperations []transaction.ConfigOperation) {
 	pending, _ := ctx.Value(reloadAcceptanceKey{}).(*reloadAcceptance)
 	if pending == nil {
 		return
@@ -376,6 +376,9 @@ func recordReloadTransaction(ctx context.Context, txID string, affected []affect
 		if len(participant.sections) > 0 {
 			pending.transactions[participant.proc.Name()] = txID
 		}
+	}
+	for _, op := range inputOperations {
+		pending.transactions[op.Owner] = txID
 	}
 }
 
@@ -419,14 +422,32 @@ func (s *Server) completeShutdown(ctx context.Context, batch *reloadOperationBat
 // them config-complete(false) too, bounded (completeShutdown). Callers use the
 // returned error verbatim as the reload error so operators see the same
 // message they did on the legacy RPC loop.
-func (s *Server) runTxCoordinator(ctx context.Context, affected []affectedPlugin, diff *config.ConfigDiff, runningTree, candidateTree map[string]any) error {
+func (s *Server) runTxCoordinator(ctx context.Context, affected []affectedPlugin, diff *config.ConfigDiff, runningTree, candidateTree map[string]any, inputOperations ...transaction.ConfigOperation) error {
+	restore := restoreReloadFrom(ctx)
 	if len(affected) == 0 {
+		if len(inputOperations) > 0 {
+			return fmt.Errorf("configuration input operation %s has no running owner %q", inputOperations[0].ID, inputOperations[0].Owner)
+		}
 		return nil
 	}
 
 	participants, diffs, verifySections, err := buildTxInputs(affected, diff)
 	if err != nil {
 		return fmt.Errorf("build transaction inputs: %w", err)
+	}
+	if restore != nil {
+		for i := range participants {
+			participant := &participants[i]
+			root := restore.plan.OwnerRoots[participant.Name]
+			if root == "" {
+				continue
+			}
+			// The owner verifies the staged root through its named operation.
+			// Other roots and read recipients keep the ordinary verify path.
+			participant.ConfigRoots = slices.DeleteFunc(participant.ConfigRoots, func(candidate string) bool { return root == candidate })
+			participant.WantsConfig = slices.DeleteFunc(participant.WantsConfig, func(candidate string) bool { return root == candidate })
+			verifySections[participant.Name] = slices.DeleteFunc(verifySections[participant.Name], func(section rpc.ConfigSection) bool { return root == section.Root })
+		}
 	}
 
 	gateway := newConfigEventGatewayWithContext(s, ctx)
@@ -453,7 +474,17 @@ func (s *Server) runTxCoordinator(ctx context.Context, affected []affectedPlugin
 	if err != nil {
 		return fmt.Errorf("create transaction coordinator: %w", err)
 	}
-	coordinator.SetOperationPlanner(operationPlannerFromTrees(gateway, runningTree, candidateTree, participants))
+	coordinator.SetOperationPlanner(operationPlannerFromTrees(gateway, runningTree, candidateTree, participants, inputOperations...))
+	if restore != nil {
+		release, err := s.openFilterRestoreView(ctx, coordinator.TransactionID(), bridge.participants, restore.plan.Lookup, restore.plan.KeysPage)
+		if err != nil {
+			return err
+		}
+		defer release()
+		coordinator.SetOperationCutover(func(ctx context.Context) (context.Context, error) {
+			return s.restoreCutover(restore, ctx)
+		})
+	}
 
 	// A fileless reactor needs the whole candidate to resolve a named
 	// operation. The owner borrows it for this execution, including verify.
@@ -504,12 +535,16 @@ func (s *Server) runTxCoordinator(ctx context.Context, affected []affectedPlugin
 			batch := &reloadOperationBatch{txID: coordinator.TransactionID(), participants: bridge.participants}
 			return errors.Join(txResultToError(result), restoreErr, s.completeShutdown(ctx, batch))
 		}
+		if restore != nil {
+			batch := &reloadOperationBatch{txID: coordinator.TransactionID(), participants: bridge.participants}
+			return errors.Join(txResultToError(result), restoreErr, s.completeRolledBack(ctx, batch))
+		}
 	}
 	if result.State == transaction.StateCommitted {
 		// The committed configuration's declarations are now the ones in
 		// force, so an earlier failed restore no longer stands.
 		s.capabilityRestore.clear()
-		recordReloadTransaction(ctx, coordinator.TransactionID(), affected)
+		recordReloadTransaction(ctx, coordinator.TransactionID(), affected, inputOperations)
 		if pending, _ := ctx.Value(reloadAcceptanceKey{}).(*reloadAcceptance); pending != nil {
 			pending.mu.Lock()
 			pending.batches = append(pending.batches, &reloadOperationBatch{
@@ -538,7 +573,7 @@ func (s *Server) runTxCoordinator(ctx context.Context, affected []affectedPlugin
 // edits an MTU, a description or a service. A decomposer whose root has no
 // diff and no disturbed address has nothing to answer for: its active and
 // candidate subtrees are the same bytes.
-func operationPlannerFromTrees(gateway transaction.EventGateway, runningTree, candidateTree map[string]any, participants []transaction.Participant) transaction.OperationPlanner {
+func operationPlannerFromTrees(gateway transaction.EventGateway, runningTree, candidateTree map[string]any, participants []transaction.Participant, inputOperations ...transaction.ConfigOperation) transaction.OperationPlanner {
 	return func(ctx context.Context, req transaction.OperationPlanRequest) ([]transaction.ConfigOperation, error) {
 		diffSections := 0
 		for _, sections := range req.Diffs {
@@ -613,6 +648,7 @@ func operationPlannerFromTrees(gateway transaction.EventGateway, runningTree, ca
 				return nil, err
 			}
 		}
+		operations = append(operations, inputOperations...)
 		if err := validateOperationDeclarations(participants, operations); err != nil {
 			return nil, err
 		}
@@ -685,12 +721,9 @@ func (p *operationPlan) decomposeRoot(ctx context.Context, root, activeRoot, can
 		})
 	}
 
-	participant, decl, ok := operationDeclForRoot(p.participants, root)
+	participant, ok := decomposingParticipantForRoot(p.participants, root)
 	if !ok {
 		return nil, nil
-	}
-	if !decl.Decompose {
-		return nil, fmt.Errorf("plugin %s declares config operations for root %s without operation decomposition", participant.Name, root)
 	}
 	if p.gateway == nil {
 		return nil, fmt.Errorf("plugin %s declares operation decomposition for root %s but no event gateway is available", participant.Name, root)
@@ -786,15 +819,15 @@ func sortedDiffRoots(diffs map[string][]transaction.DiffSection) []string {
 	return roots
 }
 
-func operationDeclForRoot(participants []transaction.Participant, root string) (transaction.Participant, transaction.ConfigOperationDecl, bool) {
+func decomposingParticipantForRoot(participants []transaction.Participant, root string) (transaction.Participant, bool) {
 	for _, participant := range participants {
 		for _, decl := range participant.ConfigOperations {
-			if decl.Root == root {
-				return participant, decl, true
+			if decl.Decompose && decl.Root == root {
+				return participant, true
 			}
 		}
 	}
-	return transaction.Participant{}, transaction.ConfigOperationDecl{}, false
+	return transaction.Participant{}, false
 }
 
 func trySendDecomposeAck(done <-chan struct{}, ch chan<- transaction.ConfigOperationDecomposeAck, ack transaction.ConfigOperationDecomposeAck, txID, eventType string) {

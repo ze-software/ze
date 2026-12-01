@@ -205,6 +205,11 @@ func (p *Peer) enterEstablished(session *Session) {
 	p.setState(PeerStateEstablished)
 	p.establishGate.Lock()
 	p.establishGate.Unlock() //nolint:gocritic,staticcheck // badLock, SA2001: the empty critical section is the barrier
+	// Once recovery is required the restore also stops a replacement that
+	// reaches Established but has no UPDATE to reach its admission gate.
+	if hold := session.restoreImportHold(); hold != nil && hold.failed.Load() {
+		hold.stopReplacement(session)
+	}
 }
 
 // swapImportFalling delivers a swap that removes the peer's last accepting
@@ -917,18 +922,27 @@ func (inv *sourceInvalidation) drainValidation(ctx context.Context) error {
 // a round writes later, and the epoch fences (sourcePolicyCurrent) refuse any
 // write it admits under a superseded import policy.
 func (inv *sourceInvalidation) settleDownstream(ctx context.Context) error {
+	if err := inv.r.drainRouteSubscribers(ctx); err != nil {
+		return err
+	}
+	if err := inv.r.joinSourceWriters(ctx, inv.peer); err != nil {
+		return fmt.Errorf("destination writers did not settle: %w", err)
+	}
+	return nil
+}
+
+// drainRouteSubscribers crosses validation, best-path and redistribution
+// subscribers in emission order before the caller joins destination writers.
+func (r *Reactor) drainRouteSubscribers(ctx context.Context) error {
 	published := [...]struct{ namespace, eventType string }{
 		{ribevents.ValidationChange.Namespace(), ribevents.ValidationChange.EventType()},
 		{ribevents.BestChange.Namespace(), ribevents.BestChange.EventType()},
 		{bgpredist.RouteChange.Namespace(), bgpredist.RouteChange.EventType()},
 	}
 	for _, event := range published {
-		if err := inv.r.api.DrainEventSubscribers(ctx, event.namespace, event.eventType); err != nil {
+		if err := r.api.DrainEventSubscribers(ctx, event.namespace, event.eventType); err != nil {
 			return fmt.Errorf("%s subscribers did not settle: %w", event.eventType, err)
 		}
-	}
-	if err := inv.r.joinSourceWriters(ctx, inv.peer); err != nil {
-		return fmt.Errorf("destination writers did not settle: %w", err)
 	}
 	return nil
 }
@@ -958,7 +972,9 @@ func (r *Reactor) joinSourceWriters(ctx context.Context, source *Peer) error {
 				return fmt.Errorf("destination %s: %w", destination.addrString, err)
 			}
 		}
-		session.writeMu.Lock()
+		if err := session.writeMu.LockContext(ctx); err != nil {
+			return fmt.Errorf("destination %s: %w", destination.addrString, err)
+		}
 		session.writeMu.Unlock() //nolint:gocritic,staticcheck // badLock, SA2001: the empty critical section is the barrier
 	}
 	return nil

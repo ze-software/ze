@@ -357,13 +357,16 @@ the writable store handle holds an exclusive lifetime lock. Read-only
 inspection remains available while the hub runs. `ze data rm` beside a running
 hub sends its removal to the hub as `delete data key`, which removes
 runtime-state keys only, so a client config (a configuration key) is still
-removed with the hub stopped. A running hub also restores
-a client's config from a backup artifact with `request data restore path <file>
-config client <name>`: the RPC writes a version of `client-<name>.conf` and
-promotes it under the store guard, with no reload of the hub, so the write
+removed with the hub stopped. A running hub also accepts `request data restore
+path <file> config client <name>` when the selected configuration requires no
+saved filter inputs. The RPC writes and promotes a version of
+`client-<name>.conf` under the store guard, with no reload of the hub. The write
 observer below pushes `config-changed`. It refuses a client that no serving
-block names, because that key would be written and never served.
-<!-- source: internal/component/config/storage/cli/data_rpc.go -- restoreConfigFromSource -->
+block names, because that key would be written and never served. When the
+selected config requires saved IRR or firewall DNS records, the hub refuses
+before staging. Config fetch transports only text, so it cannot reproduce the
+selected policy on the client.
+<!-- source: internal/component/config/storage/cli/data_rpc.go -- restoreSelectedConfigFromSource -->
 
 The hub's `Storage.SetWriteObserver` callback maps a written client-config key
 back to the client's name and marks that client as owed `config-changed`,

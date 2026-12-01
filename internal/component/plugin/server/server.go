@@ -94,6 +94,9 @@ type Server struct {
 	rpcHandlersOnce   sync.Once
 	commitManager     any
 	procManager       atomic.Pointer[process.ProcessManager]
+	filterRestoreView atomic.Pointer[filterRestoreView]
+	filterRestore     atomic.Pointer[serverFilterRestore]
+	stateWrites       stateWriteAdmission
 	adHocOwners       sync.Map // private AAA lookup by generated SSH session name; visible only at StageRunning
 	busConfig         atomic.Pointer[plugin.BusConfig]
 	busConfigTree     atomic.Pointer[map[string]any] // in-flight reload tree while ApplyConfigDiff runs (delivery_graph.go)

@@ -1258,6 +1258,15 @@ func (s *Server) deliverConfigRPCWithCoordinator(ctx context.Context, proc *proc
 			logger().Error("deliverConfigRPC: build config sections", "plugin", proc.Name(), "error", err)
 		}
 	}
+	restore := selected.restore
+	if restore == nil && !recovering {
+		// A runtime respawn that loses the originally captured receipt stays
+		// private while the live restore still owns native publication.
+		restore = s.filterRestore.Load()
+	}
+	if restore != nil && restore.plan.OwnerRoots[proc.Name()] != "" {
+		sections = append(sections, rpc.ConfigSection{Root: transaction.FilterRestoreStartupSection, Data: "{}"})
+	}
 
 	// Exclusive roles other plugins have claimed. Delivered here, on Stage 2,
 	// because the sequential handshake puts it before the plugin's Stage-5 ready

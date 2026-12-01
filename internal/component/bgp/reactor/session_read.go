@@ -179,7 +179,7 @@ func (s *Session) dispatchFrame(frame receivedFrame) error {
 	kept := false
 	frameLen := int(frame.header.Length)
 	defer s.finishReadBuffer(frame.buffer, &frameLen, &kept)
-	if err := s.beginAdmission(); err != nil {
+	if err := s.beginFrameAdmission(frame.header.Type == msgtype.TypeUPDATE); err != nil {
 		return err
 	}
 	defer s.endAdmission()

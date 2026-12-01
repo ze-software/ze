@@ -4,6 +4,7 @@
 package hub
 
 import (
+	"errors"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -11,6 +12,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/config/storage"
 	"github.com/ze-software/ze/internal/core/diagnostic"
+	"github.com/ze-software/ze/internal/core/report"
 	"github.com/ze-software/ze/internal/core/statestore"
 	"github.com/ze-software/ze/pkg/zefs"
 )
@@ -41,6 +43,39 @@ func TestFilterRestoreDoctorReportsRetainedIntent(t *testing.T) {
 		assert.Equal(t, diagnostic.SeverityError, finding.Severity)
 		assert.Equal(t, "ze start", finding.Fix)
 	}
+}
+
+func TestFilterRestoreDoctorSeparatesRecoveryFromDeferredFirewall(t *testing.T) {
+	report.ResetForTest()
+	t.Cleanup(report.ResetForTest)
+	completionFailure := errors.New("the filter owner's receipt was lost")
+	reportFilterRestoreSettlementFailure("owner completion", "Ze could not confirm filter restore completion.", completionFailure)
+	reportFilterRestoreSettlementFailure("owner completion", "Ze could not confirm filter restore completion.", completionFailure)
+	firewallFailure := errors.New("the kernel refused the queued set")
+	reportFilterRestoreDeferredFirewallFailure(firewallFailure)
+	events := report.Errors(0)
+	require.Len(t, events, 2, "a repeated settlement failure must leave room for other events")
+	assert.Equal(t, codeDoctorFilterRestoreDeferredFirewall, events[0].Code)
+	assert.Equal(t, filterRestoreDeferredFirewallFix, events[0].Fix)
+	assert.Contains(t, events[0].Message, firewallFailure.Error())
+	assert.Contains(t, events[0].Message, "retry the affected update through its owner")
+	assert.Equal(t, codeDoctorFilterRestorePending, events[1].Code)
+	assert.Equal(t, filterRestoreRecoveryFix, events[1].Fix)
+	assert.Contains(t, events[1].Message, completionFailure.Error())
+
+	for _, check := range diagnostic.DoctorChecksForPhase(diagnostic.DoctorPhaseRuntime) {
+		if check.Name != "recent-events" {
+			continue
+		}
+		assert.Contains(t, check.Codes, codeDoctorFilterRestorePending)
+		assert.Contains(t, check.Codes, codeDoctorFilterRestoreDeferredFirewall)
+		rows := check.Check(diagnostic.DoctorCheckContext{})
+		require.Len(t, rows, 2)
+		assert.Equal(t, codeDoctorFilterRestoreDeferredFirewall, rows[0].Code)
+		assert.Equal(t, codeDoctorFilterRestorePending, rows[1].Code)
+		return
+	}
+	t.Fatal("the runtime doctor registry has no recent-events check")
 }
 
 func registeredFilterRestoreCheck(t *testing.T, phase diagnostic.DoctorCheckPhase, name string) diagnostic.DoctorCheck {

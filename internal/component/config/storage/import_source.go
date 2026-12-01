@@ -46,12 +46,18 @@ func (s *importSource) open() (*zefs.BlobStore, error) {
 	if err != nil {
 		return nil, err
 	}
+	return openCheckedBlobFile(s.root, name, file)
+}
+
+// openCheckedBlobFile validates container framing and uses the same already
+// acquired descriptor for loading. It takes ownership of file on all paths.
+func openCheckedBlobFile(root *os.Root, name string, file *os.File, opts ...zefs.Option) (*zefs.BlobStore, error) {
 	report, err := zefs.CheckFile(file)
 	if err != nil {
 		return nil, errors.Join(err, file.Close())
 	}
-	if err := checkArtifactReport(s.path, report); err != nil {
+	if err := checkArtifactReport(file.Name(), report); err != nil {
 		return nil, errors.Join(err, file.Close())
 	}
-	return zefs.OpenFileIn(s.root, name, file)
+	return zefs.OpenFileIn(root, name, file, opts...)
 }

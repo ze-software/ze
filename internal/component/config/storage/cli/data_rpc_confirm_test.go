@@ -48,7 +48,7 @@ func TestRestoreConfigRefusedDuringConfirmWindow(t *testing.T) {
 		Apply:    func() error { return nil },
 	}
 	require.NoError(t, window.Confirmed("alice", time.Minute, false, opened))
-	source := dataArtifact(t, "ze.conf", "restored")
+	source := dataArtifact(t, "ze.conf", "firewall {}\n")
 
 	response := dataCall(t, handleDataRestore, "path", source, "config")
 	assert.Equal(t, zePlugin.StatusError, response.Status)

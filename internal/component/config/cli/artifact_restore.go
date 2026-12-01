@@ -17,11 +17,13 @@ import (
 
 func artifactRestoreConfig(ctx *pluginserver.CommandContext, owner *artifact.Owner, args command.ValidatedArgs) (*plugin.Response, error) {
 	id := artifactValue(args, "artifact")
-	response := storagecli.RestoreConfigFromSource(ctx.Context(), artifactValue(args, "client"), func(deviceName string) (storage.RestoreSource, error) {
-		var selected storage.RestoreSource
-		err := owner.ViewSource(ctx.Context(), ctx.Username, id, func(path string) error {
+	restoreCtx := ctx.Context()
+	sourceName := artifactValue(args, "name")
+	response := storagecli.RestoreSelectedConfigFromSource(restoreCtx, artifactValue(args, "client"), func(deviceName string) (storage.RestoreSelection, error) {
+		var selected storage.RestoreSelection
+		err := owner.ViewSource(restoreCtx, ctx.Username, id, func(path string) error {
 			var err error
-			selected, err = storage.ReadRestoreSource(path, artifactValue(args, "name"), deviceName)
+			selected, err = storagecli.ReadSelectedRestoreSource(restoreCtx, path, sourceName, deviceName)
 			return err
 		})
 		return selected, err

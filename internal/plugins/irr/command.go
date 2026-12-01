@@ -125,6 +125,9 @@ func (o *owner) updateAll(ctx context.Context) commandAnswer {
 	clear(o.heldSets)
 	clear(o.heldASNs)
 	for number := range o.wantedASNs() {
+		if o.restoreHeld() {
+			return commandAnswer{err: errRestoreHoldingIRR}
+		}
 		o.discoverASN(ctx, number)
 	}
 	wanted := o.wantedSets()
@@ -138,6 +141,9 @@ func (o *owner) updateAll(ctx context.Context) commandAnswer {
 	for _, asSet := range sets {
 		if ctx.Err() != nil {
 			return commandAnswer{err: ctx.Err()}
+		}
+		if o.restoreHeld() {
+			return commandAnswer{err: errRestoreHoldingIRR}
 		}
 		if err := o.refreshSet(ctx, asSet); err != nil && !isEmptyAnswer(err) {
 			failed = append(failed, asSet)

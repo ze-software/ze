@@ -12,7 +12,12 @@ import (
 )
 
 func selectRestoreAnswers(ctx context.Context, sections []rpc.ConfigSection, source *storage.RestoreInputCapture) error {
-	cfg := parseDomainConfig(sections)
+	return visitRestoreAnswers(ctx, parseDomainConfig(sections), func(unit nameKey) error {
+		return captureRestoreAnswer(source, unit)
+	})
+}
+
+func visitRestoreAnswers(ctx context.Context, cfg *domainConfig, visit func(nameKey) error) error {
 	for _, groupName := range cfg.referencedGroups() {
 		g, found := cfg.groupByName(groupName)
 		if !found {
@@ -27,7 +32,7 @@ func selectRestoreAnswers(ctx context.Context, sections []rpc.ConfigSection, sou
 					return err
 				}
 				unit := nameKey{group: groupName, name: name, family: fam}
-				if err := captureRestoreAnswer(source, unit); err != nil {
+				if err := visit(unit); err != nil {
 					return fmt.Errorf("domain group %s, name %s, family %s: %w", groupName, name, fam.label, err)
 				}
 			}

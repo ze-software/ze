@@ -113,6 +113,15 @@ is kept in the one spelling every store key uses (`store.ASSetName`, upper
 case). With no configured set, the set is the one the `irr` plugin's binding
 for the AS number names (`meta/irr-asn/{asn}`), which PeeringDB chose.
 
+**A live restore prepares a complete evaluator snapshot.** The filter reads
+the saved bindings, pointers and datasets through its transaction's read view.
+After affected BGP evaluations drain, it swaps the prepared snapshot whole and
+retains the previous snapshot for compensation. An earlier native read for the
+same ASN and AS-SET loses publication when the restore advances the generation.
+The reader resumes from the accepted native store after completion.
+<!-- source: internal/component/bgp/plugins/filter_irr/live_restore.go -- prepareRestore, swapRestoreState, completeRestore -->
+<!-- source: internal/component/bgp/plugins/filter_irr/stored.go -- read -->
+
 **The prefix-lists survive a restart.** This reverses the owner decision of
 2026-10-17 that kept the lists in memory only. Its recorded reason was a state
 write that took the SDK's full 5 s under disk load and expired the

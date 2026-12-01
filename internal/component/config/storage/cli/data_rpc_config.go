@@ -141,9 +141,9 @@ func UnservedClientConfigRefusal(problem, name string) *opererr.Error {
 // hub serves to one managed client, when this daemon serves no such client:
 // the version would be committed and no client would ever fetch it, which is
 // why `request data restore ... client` refuses the same case
-// (restoreConfigFromSource). problem is the first line the caller owns. It
-// answers nil when the hub serves the client: the write observer then pushes
-// config-changed to it.
+// (restoreSelectedConfigFromSource). problem is the first line the caller
+// owns. It answers nil when the hub serves the client. The write observer
+// then pushes config-changed to it.
 func unservedClientRefusal(target *DataRPCTarget, problem, name, client string) *opererr.Error {
 	if target.ServesClient == nil {
 		return opererr.New(problem,

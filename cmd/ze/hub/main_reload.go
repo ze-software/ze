@@ -81,35 +81,11 @@ func diskConfigLoadersWithRunning(store storage.Storage, configPath string, plug
 		if readErr != nil {
 			return nil, fmt.Errorf("read config: %w", readErr)
 		}
-		text := string(reloadData)
-		// The declarations are compared before the full parse: a config that
-		// adds a plugin and a section of that plugin is refused with the
-		// restart, where the full parse would refuse the section as a name no
-		// schema defines.
-		firstPass, firstPassErr := zeconfig.FirstPass(text, configPath, plugins)
-		if firstPassErr == nil {
-			if refusal := pluginserver.RefuseChangedDeclarations(started, firstPass.External); refusal != nil {
-				return nil, refusal
-			}
-		}
 		var accepted map[string]any
 		if running != nil {
 			accepted = running()
 		}
-		result, err := zeconfig.LoadReloadConfig(text, configPath, plugins, accepted)
-		if err != nil {
-			// A first pass that refused the text leaves the verdict to this
-			// parse, which refuses the same `plugin` or `environment` block
-			// with the message it always gave.
-			return nil, err
-		}
-		if firstPassErr != nil {
-			return nil, unreadDeclarationsRefusal(firstPassErr)
-		}
-		if !result.HasCandidateSelection {
-			return nil, errors.New("loaded config carries no judged plugin selection")
-		}
-		return result, nil
+		return parseReloadConfigText(string(reloadData), configPath, plugins, started, accepted)
 	}
 	loadBoth = func() (map[string]any, *zeconfig.Tree, []zePlugin.PluginConfig, error) {
 		result, err := readAndParse()
@@ -125,6 +101,28 @@ func diskConfigLoadersWithRunning(store storage.Storage, configPath string, plug
 		return m, selection, err
 	}
 	return loadMap, loadBoth
+}
+
+func parseReloadConfigText(text, configPath string, plugins []string, started []zePlugin.PluginConfig, accepted map[string]any) (*zeconfig.LoadConfigResult, error) {
+	// The declarations precede full parsing, so a newly declared external
+	// section receives the existing restart refusal even without its schema.
+	firstPass, firstPassErr := zeconfig.FirstPass(text, configPath, plugins)
+	if firstPassErr == nil {
+		if refusal := pluginserver.RefuseChangedDeclarations(started, firstPass.External); refusal != nil {
+			return nil, refusal
+		}
+	}
+	result, err := zeconfig.LoadReloadConfig(text, configPath, plugins, accepted)
+	if err != nil {
+		return nil, err
+	}
+	if firstPassErr != nil {
+		return nil, unreadDeclarationsRefusal(firstPassErr)
+	}
+	if !result.HasCandidateSelection {
+		return nil, errors.New("loaded config carries no judged plugin selection")
+	}
+	return result, nil
 }
 
 // unreadDeclarationsRefusal refuses a reload whose config the full parse
@@ -725,6 +723,21 @@ func runReload(s *pluginserver.Server, cp *zeconfig.Provider, load func() (map[s
 func runReloadContext(ctx context.Context, source reloadSource, s *pluginserver.Server, eng *engine.Engine, cp *zeconfig.Provider, store storage.Storage, configPath string, load func() (map[string]any, *zeconfig.Tree, []zePlugin.PluginConfig, error), lm *listenerMigrator) (result error) {
 	reloadCtx, reloadCancel := context.WithTimeout(ctx, 30*time.Second)
 	defer reloadCancel()
+	filterRestore := liveFilterRestoreFrom(ctx)
+	ordinaryCandidate := filterRestore == nil && store != nil && configPath != "" && configPath != "-"
+	if filterRestore != nil {
+		if err := filterRestore.stage.CheckCandidate(); err != nil {
+			return err
+		}
+		load = func() (map[string]any, *zeconfig.Tree, []zePlugin.PluginConfig, error) {
+			cfg := filterRestore.config
+			return cfg.Tree.ToRunningMap(), cfg.Tree, cfg.CandidateSelection, nil
+		}
+	} else if ordinaryCandidate {
+		if err := storage.RefusePendingFilterRestore(store, configPath); err != nil {
+			return err
+		}
+	}
 	// The plugin transaction commits before listener migration and publication.
 	// Only this whole-reload boundary may release irreversible plugin cleanup.
 	reloadCtx, acceptReload := s.DeferReloadAcceptance(reloadCtx)
@@ -735,7 +748,7 @@ func runReloadContext(ctx context.Context, source reloadSource, s *pluginserver.
 		}
 	}()
 	candidateSet := false
-	if store != nil && configPath != "" && configPath != "-" {
+	if ordinaryCandidate {
 		_, _, ok, err := storage.ReadCandidateConfig(store, configPath)
 		if err != nil {
 			return fmt.Errorf("reload: read candidate: %w", err)
@@ -763,6 +776,11 @@ func runReloadContext(ctx context.Context, source reloadSource, s *pluginserver.
 	newTree, parsedTree, selection, loadErr := load()
 	if loadErr != nil {
 		return withUnwind(fmt.Errorf("reload: %w", loadErr), unwindStep{unwindCandidateCleanup, clearCandidate()})
+	}
+	if ordinaryCandidate {
+		if err := storage.RefusePendingFilterRestore(store, configPath); err != nil {
+			return err
+		}
 	}
 	// The same kernel capability gate the daemon start applies (main.go,
 	// runYANGConfig). It runs BEFORE ReloadConfig, before the provider refresh
@@ -887,8 +905,19 @@ func runReloadContext(ctx context.Context, source reloadSource, s *pluginserver.
 		return restorePKIAfter(priorPKI, clearCandidate, fmt.Errorf("reload: %w", lgNextHopRangesErr))
 	}
 
-	if err := s.ReloadConfigWithSelection(reloadCtx, newTree, selection); err != nil {
-		return withUnwind(err,
+	var pluginReloadErr error
+	if filterRestore != nil {
+		pluginReloadErr = s.ReloadConfigWithFilterRestore(reloadCtx, newTree, selection, pluginserver.FilterRestorePlan{
+			OwnerRoots: filterRestore.owners, BGPFilterOwners: filterRestore.bgpOwners,
+			StatePublishers: filterRestore.statePublishers,
+			Lookup:          filterRestore.stage.Lookup, KeysPage: filterRestore.stage.KeysPage,
+			Prepare: filterRestore.prepare, Cutover: filterRestore.cutover,
+		})
+	} else {
+		pluginReloadErr = s.ReloadConfigWithSelection(reloadCtx, newTree, selection)
+	}
+	if pluginReloadErr != nil {
+		return withUnwind(pluginReloadErr,
 			unwindStep{unwindPKIRestore, restorePKI(priorPKI)}, unwindStep{unwindCandidateCleanup, clearCandidate()})
 	}
 
@@ -1109,7 +1138,63 @@ func runReloadContext(ctx context.Context, source reloadSource, s *pluginserver.
 		restoreLGNextHopRanges = restore
 	}
 
-	if candidateSet {
+	acceptPublished := func() error {
+		// Host state and the complete identity generation become visible only
+		// after the accepted active version has been selected durably.
+		applyHostTuningFromMap(newTree)
+		applyConsoleFromMap(newTree)
+		applyKernelHostnameFromMap(newTree)
+		applyConntrackFromMap(newTree, s)
+		applyUpdateCheckerFromMap(newTree)
+		startArchiveScheduler(parsedTree, configPath, store, s)
+		applyResolvConf(parsedTree)
+		reloadSmartManager(parsedTree)
+		publishNameServers(parsedTree)
+		if lm != nil {
+			if srv := lm.managedServer(); srv != nil {
+				srv.ApplyManagedListeners(managedPlan)
+			}
+		}
+		retired, installed := acceptReloadedAAA(candidateIdentity, candidateBundle, configOrder)
+		closeRetiredAAABundle(retired, slogutil.Logger("hub.aaa"))
+		if !installed && candidateBundle != nil {
+			closeRetiredAAABundle(candidateBundle, slogutil.Logger("hub.aaa"))
+		}
+		return acceptReload(true)
+	}
+	if filterRestore != nil {
+		if err := filterRestore.publish(reloadCtx); err != nil {
+			if filterRestore.durable != storage.RestoreDurablePrevious {
+				acceptedDecision, reloadApplied, bundleInstalled = true, true, true
+				// Preserve the original acceptance owner after this invocation's
+				// reloadCancel. rollbackReload builds its own bounded rollback.
+				recoveryReloadCtx := context.WithoutCancel(reloadCtx)
+				return filterRestore.recoverSelection(filterRestore.recovery, err, func() error {
+					if err := acceptPublished(); err != nil {
+						return filterRestore.retain(err)
+					}
+					return filterRestore.settle()
+				}, func() error {
+					if candidateBundle != nil {
+						closeRetiredAAABundle(candidateBundle, slogutil.Logger("hub.aaa"))
+					}
+					rollbackErr := rollbackReload(recoveryReloadCtx, s, eng, cp, priorProvider, priorPKI)
+					restoreLGNextHopRanges()
+					certificateErr, listenerErr := restoreCertificates(), restoreListeners()
+					if listenerErr == nil {
+						restoreIdentity()
+					}
+					failure := errors.Join(rollbackErr, certificateErr, listenerErr, acceptReload(false))
+					if failure != nil {
+						return filterRestore.retain(failure)
+					}
+					return filterRestore.abort(filterRestore.recovery, nil)
+				})
+			}
+			rollbackErr := rollbackReload(reloadCtx, s, eng, cp, priorProvider, priorPKI)
+			return withUnwind(err, unwindStep{unwindRollback, rollbackErr})
+		}
+	} else if candidateSet {
 		if err := promoteReloadCandidate(source, store, configPath); err != nil {
 			if rollbackErr := rollbackReload(reloadCtx, s, eng, cp, priorProvider, priorPKI); rollbackErr != nil {
 				return withUnwind(fmt.Errorf("reload: promote candidate: %w", err), unwindStep{unwindRollback, rollbackErr})
@@ -1118,41 +1203,11 @@ func runReloadContext(ctx context.Context, source reloadSource, s *pluginserver.
 		}
 	}
 
-	// Host-side system mutations and name-server publication go live only once
-	// candidate promotion has succeeded, never before: a reload rolled back
-	// above must leave host tuning, hostname, resolv.conf, schedulers and the
-	// accepted name-server list untouched.
-	applyHostTuningFromMap(newTree)
-	applyConsoleFromMap(newTree)
-	applyKernelHostnameFromMap(newTree)
-	applyConntrackFromMap(newTree, s)
-	applyUpdateCheckerFromMap(newTree)
-	startArchiveScheduler(parsedTree, configPath, store, s)
-	applyResolvConf(parsedTree)
-	reloadSmartManager(parsedTree)
-	publishNameServers(parsedTree)
-	if lm != nil {
-		if srv := lm.managedServer(); srv != nil {
-			srv.ApplyManagedListeners(managedPlan)
-		}
+	acceptedDecision, reloadApplied, bundleInstalled = true, true, true
+	if filterRestore == nil {
+		return acceptPublished()
 	}
-
-	// The complete local and API identity becomes live only after every
-	// fallible reload step, including candidate promotion, has succeeded.
-	// The accepted identity and the rebuilt chain go live as ONE acceptance. The
-	// chain's local backend answers from the identity published here, so no
-	// reader may see one without the other, and a reload whose configuration a
-	// later reload has already superseded publishes neither.
-	//
-	// The install returns the chain it retires. Closing that chain drains the
-	// retired TACACS+ accounting worker and the retired RADIUS socket, and it
-	// runs OUTSIDE the acceptance lock because it joins a goroutine.
-	retired, installed := acceptReloadedAAA(candidateIdentity, candidateBundle, configOrder)
-	bundleInstalled = installed
-	closeRetiredAAABundle(retired, slogutil.Logger("hub.aaa"))
-	reloadApplied = true
-	acceptedDecision = true
-	return acceptReload(true)
+	return filterRestore.complete(reloadCtx, filterRestore.recovery, acceptPublished)
 }
 
 // aaaAuthenticationChanged reports whether the reloaded configuration changes

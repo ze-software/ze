@@ -32,7 +32,14 @@ The `storage-filter-restore` check reports a pending configuration and filter
 restore as `doctor-filter-restore-pending`. The running daemon checks for the
 same retained intent. Starting Ze again lets it reconcile the installed active
 version and complete the saved filter policy before starting filter owners.
+The daemon also records failed attempts to settle that policy in recent
+events. Ordinary firewall changes queued behind a restore are applied after
+the restore releases the firewall writer. If that apply fails, recent events
+reports `doctor-filter-restore-deferred-firewall` with the failure and
+`ze show firewall ruleset <table>` to inspect the applied rules before retrying the
+update through its owner.
 <!-- source: cmd/ze/hub/register_restore_doctor.go -- checkFilterRestoreOnDisk, checkFilterRestoreRuntime -->
+<!-- source: cmd/ze/hub/register_restore_doctor.go -- reportFilterRestoreSettlementFailure, reportFilterRestoreDeferredFirewallFailure -->
 
 | Tier | Command | When the fact is produced |
 |------|---------|---------------------------|

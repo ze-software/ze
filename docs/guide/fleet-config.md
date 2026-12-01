@@ -289,8 +289,11 @@ request data restore path /var/backups/edge-01.zefs config client edge-01
 
 The hub pushes the restored configuration as it pushes any change. If the
 hub does not serve that client, the refusal names the missing entry under
-`bus hub server`.
-<!-- source: internal/component/config/storage/cli/data_rpc.go -- restoreConfigFromSource -->
+`bus hub server`. The hub also refuses before staging if the configuration
+requires saved IRR records or firewall DNS answers. To include those records,
+run `ze request fleet disable` on the client, stop Ze there, then restore the
+backup on the client with `ze data restore <file> config`.
+<!-- source: internal/component/config/storage/cli/data_rpc.go -- restoreSelectedConfigFromSource -->
 
 **To edit with the configuration editor,** on the hub's own host, in the
 folder that holds the hub's store (its `ze.config.dir`):

@@ -8,9 +8,78 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"golang.org/x/sys/unix"
 
 	"github.com/ze-software/ze/pkg/zefs"
 )
+
+// A restore must check the descriptor acquired after taking the shared lock.
+// Replacing the name before that acquisition changes the bytes to check.
+// Replacing the name afterward leaves the consumed artifact unchanged.
+func TestRestoreValidatesConsumedArtifactDescriptor(t *testing.T) {
+	for _, tc := range []struct {
+		name          string
+		beforeAcquire bool
+	}{
+		{name: "replacement before acquisition is checked", beforeAcquire: true},
+		{name: "replacement after acquisition cannot change selection"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			path := restoreArtifact(t, map[string]string{"ze.conf": "original"}, nil)
+			replacement := restoreArtifact(t, map[string]string{"ze.conf": "replacement"}, nil)
+			data, err := os.ReadFile(replacement)
+			require.NoError(t, err)
+			staged := filepath.Join(filepath.Dir(path), "replacement.zefs")
+			require.NoError(t, os.WriteFile(staged, append(data, '\n'), 0o600))
+
+			calls := 0
+			acquire := func(folder *os.File, name string, directory bool) (*os.File, error) {
+				calls++
+				if calls == 1 {
+					return openNode(folder, name, directory)
+				}
+				require.Equal(t, 2, calls)
+				competingLock, err := lockStoreFile(folder, name+".lock", unix.LOCK_EX)
+				if competingLock != nil {
+					require.NoError(t, competingLock.Close())
+				}
+				require.ErrorIs(t, err, ErrBusy)
+				if tc.beforeAcquire {
+					require.NoError(t, os.Rename(staged, path))
+				}
+				file, err := openNode(folder, name, directory)
+				require.NoError(t, err)
+				if !tc.beforeAcquire {
+					require.NoError(t, os.Rename(staged, path))
+				}
+				return file, nil
+			}
+			var selected string
+			err = viewRestoreSource(path, "", "ze.conf", acquire, func(_ Storage, name string, data []byte) error {
+				require.Equal(t, "ze.conf", name)
+				selected = string(data)
+				return nil
+			})
+			require.Equal(t, 2, calls)
+			if tc.beforeAcquire {
+				require.ErrorIs(t, err, ErrCorrupt)
+				require.ErrorContains(t, err, "trailing bytes after container")
+				require.Empty(t, selected)
+			} else {
+				require.NoError(t, err)
+				require.Equal(t, "original", selected)
+			}
+			// A normal opener keeps its permissive decode and the restore
+			// must have released its shared lock on both result paths.
+			ordinary, err := OpenBlob(path, true)
+			require.NoError(t, err)
+			t.Cleanup(func() { require.NoError(t, ordinary.Close()) })
+			got, err := ReadActiveConfig(ordinary, "ze.conf")
+			require.NoError(t, err)
+			require.Equal(t, "replacement", string(got))
+		})
+	}
+}
 
 // restoreArtifact writes a blob artifact holding each config of configs as an
 // active version, and each of mirrors as a file/active mirror with no pointer.

@@ -4016,15 +4016,17 @@ request config artifact restore config artifact <id> [name <source-name>] [clien
 
 Import accepts complete raw input under one basename, including unvalidated
 configuration bytes. Existing configurations gain a native active version;
-new names gain their active file key. Restore checks and selects the artifact's
-active configuration, then uses the current daemon's ordinary candidate and
-reload. An unserved managed client, ambiguous source, pending candidate, open
-confirmed-commit window or missing reload owner refuses the affected restore.
+new names gain their active file key. Restore selects the active configuration
+and checks its required saved filter inputs while the private artifact is open.
+It applies that selection through the same live restore as a daemon-host path.
+An unserved managed client, ambiguous source, missing or invalid required input,
+pending candidate, open confirmed-commit window or missing runtime owner
+refuses the affected restore.
 Both commands require edit authorization and retain their source unchanged.
 Abort completed source transfers after use and delete artifacts when finished.
 <!-- source: internal/component/config/cli/artifact_import.go -- artifactImport -->
 <!-- source: internal/component/config/cli/artifact_restore.go -- artifactRestoreConfig -->
-<!-- source: internal/component/config/storage/cli/data_rpc.go -- RestoreConfigFromSource -->
+<!-- source: internal/component/config/storage/cli/data_rpc.go -- RestoreSelectedConfigFromSource -->
 
 `request data repair path <absolute-output>` writes the salvage `ze data
 repair --output` writes, from the store the daemon owns, while it runs. The
@@ -4130,30 +4132,41 @@ denied the command.
 Both refuse a relative path, a `..` element and a symlink, each naming the
 rule. `backup` walks the daemon's own store under its write lock and answers
 `path`, `keys` and `bytes`. `force` replaces an existing file and never lifts
-the refusal of a name the store owns. A `config` restore stages the artifact's config
-as the candidate and runs the reload a SIGHUP runs: the config becomes active
-only when that reload accepts it, and a refused config leaves the active config
-and its pointers as they were. It answers `path`, `source-name`, `config-name`
-and `version`.
+the refusal of a name the store owns. A `config` restore stages the artifact's
+configuration and any required saved IRR prefixes and firewall DNS answers. Ze
+holds affected BGP route evaluations while the firewall switches its rules and
+sets, even when the configuration text matches the running version. A
+config-only restore uses the ordinary candidate and reload. The answer contains
+`path`, `source-name`, `config-name` and `version`.
+
+For example, `request data restore path /var/backups/router.zefs config name
+router.conf` can restore the firewall's saved DNS answers while its resolver
+is unavailable. If the backup lacks a valid answer for a required name and
+address family, Ze names the configuration and reference and refuses before
+staging. Refresh the required input on the source and take a new backup.
 
 A `full` restore stages the entire artifact. The daemon returns an acceptance
 receipt with its byte count and digest and applies the recovery after a clean
 shutdown. This form takes neither a config name nor a managed client.
 <!-- source: internal/component/config/storage/cli/data_rpc_full_restore.go -- acceptFullRestore -->
 
-`client <name>` restores the config a hub serves to one managed client instead
-of the hub's own. The selected config becomes a new active version of
-`client-<name>.conf` under the store guard, and `file/active/client-<name>.conf`
-holds it. The hub does not reload. The write pushes `config-changed` to the
-client, which fetches the config and applies it through its own reload. The
+`client <name>` restores the config a hub serves to one managed client when
+the selected config requires no saved filter inputs. It becomes a new active
+version of `client-<name>.conf` under the store guard, and
+`file/active/client-<name>.conf` holds it. The hub does not reload. The write
+pushes `config-changed` to the client, which fetches the config and applies it
+through its own reload. The
 source selection is the same, with `client-<name>.conf` in place of the
 device's name. A daemon that serves no managed client refuses, and so does a
-hub with no `client <name>` entry under `bus hub server`. The answer also
-carries `client`.
+hub with no `client <name>` entry under `bus hub server`. The hub also refuses
+before staging if the selected configuration needs saved filter inputs because
+managed delivery carries only text. To restore those inputs directly on a
+client, run `ze request fleet disable` there, stop Ze, and use `ze data restore
+<file> config` on the client. A successful hub restore also answers `client`.
 <!-- source: internal/component/config/storage/cli/main.go -- Run, openStore, cmdWrite, cmdImport -->
 <!-- source: internal/component/config/storage/cli/cmd_restore.go -- cmdRestore, parseRestoreArgs -->
-<!-- source: internal/component/config/storage/restore.go -- ReadRestoreSource, RestoreConfig -->
-<!-- source: internal/component/config/storage/cli/data_rpc.go -- handleDataBackup, handleDataRestore, restoreConfigFromSource, handleDataKeyDelete, configurationKeyError, removeKeyError -->
+<!-- source: internal/component/config/storage/restore.go -- ReadRestoreSourceWithInputs, RestoreConfig -->
+<!-- source: internal/component/config/storage/cli/data_rpc.go -- handleDataBackup, handleDataRestore, restoreSelectedConfigFromSource, handleDataKeyDelete, configurationKeyError, removeKeyError -->
 <!-- source: internal/component/config/storage/store.go -- RuntimeKey -->
 <!-- source: internal/component/config/storage/cli/cmd_backup.go -- cmdBackup, daemonAddress -->
 <!-- source: internal/component/config/storage/backup.go -- Backup, storeOwnedName -->

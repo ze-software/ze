@@ -1,0 +1,18 @@
+# Test: data-restore-config-filter-inputs-live
+# QUESTION: does the live SSH command switch the BGP and merged firewall
+# policies when config text matches, with the IRR publisher and BGP filter
+# forked and the established BGP session still in place?
+# A unit test cannot decide what the original wire session accepts after the
+# daemon replies or what rules and address sets the kernel now enforces.
+# VALIDATES: spec-config-restore-filter-inputs AC-1, AC-2, AC-4, AC-5 and AC-6.
+# PREVENTS: success with the previous route allow-list, stale DNS or IRR
+# sets, or a kernel ruleset with no restore receipt.
+
+option=storage:value=disk
+option=needs-linux:caps=net-admin,net-bind
+option=exclusive:group=dns-stub-port-53
+option=timeout:value=90s
+
+cmd=foreground:seq=1:exec=le test fixture plugin/data-restore-config-filter-inputs-live $PORT $PORT2 $PORT3
+expect=exit:code=0
+expect=stdout:contains=live target enforced the source BGP and DNS inputs on the original session

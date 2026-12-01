@@ -116,3 +116,25 @@ func RollbackContext(parent context.Context, budget time.Duration) (context.Cont
 		end(nil)
 	}
 }
+
+// RecoveryContext outlives the request while retaining its transaction values
+// and shutdown scope. The recovery owner still supplies bounds for individual
+// publication attempts.
+func RecoveryContext(parent context.Context) (context.Context, context.CancelFunc) {
+	ctx, cancel := context.WithCancelCause(context.WithoutCancel(parent))
+	endOnShutdown := func() {
+		if canceledByShutdown(parent) {
+			cancel(ErrShutdown)
+		}
+	}
+	stopParent := context.AfterFunc(parent, endOnShutdown)
+	stopScope := func() bool { return false }
+	if scope := shutdownScope(parent); scope != nil {
+		stopScope = context.AfterFunc(scope, endOnShutdown)
+	}
+	return ctx, func() {
+		stopScope()
+		stopParent()
+		cancel(nil)
+	}
+}

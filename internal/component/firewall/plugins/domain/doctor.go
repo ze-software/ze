@@ -42,6 +42,8 @@ const (
 	// could not be written to the store, so the name keeps enforcing what it
 	// held before and a restart does not have the newer answer.
 	codeDomainGroupUnsavedAnswer = "doctor-firewall-domain-group-unsaved-answer"
+	// codeDomainGroupChangeLog reports failure to read or write DNS change history.
+	codeDomainGroupChangeLog = "doctor-firewall-domain-group-change-log"
 )
 
 // unsavedAnswerCheckName names the runtime check in the plugin's Stage 1
@@ -96,6 +98,12 @@ var domainDiagnosticCodes = []diagnostic.CodeMeta{
 		Title:       "Firewall domain group answer was not saved",
 		Description: "A DNS answer for a name of a domain group could not be written to the store. Ze keeps the store and the enforced addresses equal, so the name goes on enforcing the addresses it held before the answer, and a restart does not have the newer answer. The cause is the store write error in the message: a full or read-only config filesystem, or a store the daemon cannot write. Fix the cause, then run 'update firewall domain-group <name>' to ask again and save the answer. The next write that succeeds clears the finding.",
 		Examples:    []string{exampleDoctorJSON, cmdShowDomainGroup, "ze show diagnostic doctor-firewall-domain-group-unsaved-answer"},
+	},
+	{
+		Code:        codeDomainGroupChangeLog,
+		Title:       "Firewall DNS change history is unavailable",
+		Description: "Ze could not read or write the DNS change history in its configuration directory. The history may be incomplete while DNS answers continue to supply the firewall sets. Check the file and directory permissions at the path in the report. Restore the daemon's read and write access, make the configuration filesystem writable if it is read-only, and free space if it is full. Run 'ze request plugin restart <endpoint>' to reopen the history, replacing '<endpoint>' with the source of the warning shown by 'ze show warnings'. The next DNS address change retries a failed write.",
+		Examples:    []string{exampleDoctorJSON, changeLogFix, "ze show warnings", "ze request plugin restart <endpoint>"},
 	},
 }
 

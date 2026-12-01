@@ -239,12 +239,34 @@ func (s *Session) admissionAlive() error {
 // and coalesced flushes, never the socket read itself. No mutex survives entry:
 // callbacks may re-enter the reactor while the active admission drains.
 func (s *Session) beginAdmission() error {
+	return s.beginFrameAdmission(false)
+}
+
+// beginFrameAdmission checks a restore gate in the same critical section that
+// counts admitted work. The cutover captures and drains any earlier entrant.
+// A successful caller MUST call endAdmission because it owns an admission.
+func (s *Session) beginFrameAdmission(imports bool) error {
 	s.pauseMu.Lock()
 	defer s.pauseMu.Unlock()
 	// Deliberately waits for explicit owner release or real session loss;
 	// receipt acquisition and the coordinator's work have separate deadlines.
 	for !s.admissionClosed {
 		if s.admissionClaims == 0 && s.closeReason.Load() == nil {
+			if imports {
+				if hold := s.restoreImportHold(); hold != nil {
+					if hold.failed.Load() {
+						return errRestoreImportUnavailable
+					}
+					changed := s.admissionChangedLocked()
+					s.pauseMu.Unlock()
+					select {
+					case <-hold.changed:
+					case <-changed:
+					}
+					s.pauseMu.Lock()
+					continue
+				}
+			}
 			s.admissionActive++
 			return nil
 		}

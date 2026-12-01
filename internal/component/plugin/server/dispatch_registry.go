@@ -348,7 +348,7 @@ func (s *Server) serveEngineOpJSONRequest(ctx context.Context, proc *process.Pro
 		_ = answerEngineOpJSON(s.replyContext(), proc, conn, req, nil, err) //nolint:errcheck // Runtime reply failures are already logged by the shared wrapper.
 		return
 	}
-	result, err := op.handle(s, ctx, proc, req.Params)
+	result, err := op.handle(s, withStateReadConnection(ctx, op.method, conn), proc, req.Params)
 	// A runtime request that the end of the plugin's engine session canceled
 	// is left unanswered: the connection close that ends the session answers
 	// it, as it answers every other call still pending then. An error line here
@@ -395,7 +395,7 @@ func (s *Server) serveEngineOpJSONContext(ctx, reply context.Context, proc *proc
 	if err := s.gateEngineOp(proc, op); err != nil {
 		return answerEngineOpJSON(reply, proc, conn, req, nil, err)
 	}
-	result, err := op.handle(s, ctx, proc, req.Params)
+	result, err := op.handle(s, withStateReadConnection(ctx, op.method, conn), proc, req.Params)
 	return answerEngineOpJSON(reply, proc, conn, req, result, err)
 }
 

@@ -42,10 +42,7 @@ func flushOnShutdownEnabled() bool { return flushOnShutdown.Load() }
 // backend -- no race with the per-plugin withdraw paths. A no-op when no
 // backend is loaded.
 func FlushAllTables() error {
-	tableRegistry.mu.Lock()
-	tableRegistry.owners = make(map[string][]Table)
-	tableRegistry.mu.Unlock()
-	return ApplyAll()
+	return applyAll(true)
 }
 
 // defaultBackendForAutoload is the backend ApplyAll loads on demand when a
@@ -57,8 +54,10 @@ func FlushAllTables() error {
 var defaultBackendForAutoload = defaultBackendName
 
 var tableRegistry = struct {
-	mu     sync.Mutex
-	owners map[string][]Table
+	mu       sync.Mutex
+	owners   map[string][]Table
+	restore  *TableRestore
+	revision uint64
 }{
 	owners: make(map[string][]Table),
 }
@@ -100,23 +99,31 @@ var reconcileMu sync.Mutex
 // unreserved name stays shareable: firewall-irr and firewall-domain register
 // sets into an operator table's name, and ApplyAll merges them.
 func RegisterTables(owner string, tables []Table) error {
-	for i := range tables {
-		if !strings.HasPrefix(tables[i].Name, tableNamePrefix) {
-			return fmt.Errorf("firewall: owner %q registered table %q without the %q ownership prefix",
-				owner, tables[i].Name, tableNamePrefix)
-		}
-	}
-	if err := refuseForeignReservations(owner, tables); err != nil {
+	if err := verifyTableOwner(owner, tables); err != nil {
 		return err
 	}
 	tableRegistry.mu.Lock()
 	defer tableRegistry.mu.Unlock()
+	if restore := tableRegistry.restore; restore != nil && restore.owners[owner] {
+		return nil
+	}
+	tableRegistry.revision++
 	if tables == nil {
 		delete(tableRegistry.owners, owner)
 		return nil
 	}
 	tableRegistry.owners[owner] = tables
 	return nil
+}
+
+func verifyTableOwner(owner string, tables []Table) error {
+	for i := range tables {
+		if !strings.HasPrefix(tables[i].Name, tableNamePrefix) {
+			return fmt.Errorf("firewall: owner %q registered table %q without the %q ownership prefix",
+				owner, tables[i].Name, tableNamePrefix)
+		}
+	}
+	return refuseForeignReservations(owner, tables)
 }
 
 // ApplyAll merges tables from all registered owners, runs the selected backend's
@@ -129,6 +136,10 @@ func RegisterTables(owner string, tables []Table) error {
 // outcome after, inside reconcileMu; an early return before Apply (no backend,
 // an autoload failure, a verifier refusal) runs none of them.
 func ApplyAll() error {
+	return applyAll(false)
+}
+
+func applyAll(flush bool) error {
 	// Report the reconcile AFTER reconcileMu is released. Registered before the
 	// unlock defer, so LIFO runs it last: observeApply writes a log line on a
 	// timeout, and a syscall under the process-wide reconcile lock would extend
@@ -152,10 +163,23 @@ func ApplyAll() error {
 	// Serialize the whole snapshot-plus-apply so at most one owner is inside
 	// Backend.Apply at a time and no stale snapshot lands out of order. See the
 	// reconcileMu doc for the lock order and rationale.
-	reconcileMu.Lock()
-	defer reconcileMu.Unlock()
+	if !lockOrdinaryTableWriter() {
+		if flush {
+			return errTableRestoreOwnsBackend
+		}
+		return nil
+	}
+	defer unlockTableWriter()
 
 	tableRegistry.mu.Lock()
+	if flush {
+		if tableRegistry.restore != nil {
+			tableRegistry.mu.Unlock()
+			return errTableRestoreOwnsBackend
+		}
+		tableRegistry.owners = make(map[string][]Table)
+		tableRegistry.revision++
+	}
 	totalCap := 0
 	for _, t := range tableRegistry.owners {
 		totalCap += len(t)
@@ -169,6 +193,7 @@ func ApplyAll() error {
 	for _, owner := range owners {
 		all = append(all, tableRegistry.owners[owner]...)
 	}
+	privateRestore := tableRegistry.restore != nil && tableRegistry.restore.private != nil
 	tableRegistry.mu.Unlock()
 	all = mergeSameNameTables(all)
 
@@ -194,6 +219,10 @@ func ApplyAll() error {
 	// succeeds. So the removal happens on the first reconcile of the process
 	// and on no later one: it is a migration with an end, not a standing rule
 	// that deletes a matching table in every release from here on.
+	if activeBackend == nil && privateRestore {
+		backendsMu.Unlock()
+		return nil
+	}
 	if activeBackend == nil && (len(all) > 0 || LegacySweepPending()) && defaultBackendForAutoload != "" {
 		if err := loadBackendLocked(defaultBackendForAutoload); err != nil {
 			backendsMu.Unlock()

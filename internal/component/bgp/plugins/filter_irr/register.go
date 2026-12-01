@@ -3,6 +3,7 @@ package filter_irr
 import (
 	firryang "github.com/ze-software/ze/internal/component/bgp/plugins/filter_irr/yang"
 	"github.com/ze-software/ze/internal/component/config/storage"
+	"github.com/ze-software/ze/internal/component/config/transaction"
 	"github.com/ze-software/ze/internal/component/plugin/cli"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/component/resolve/irr/store"
@@ -29,6 +30,11 @@ func filterIRRBusReceives() []rpc.MessageReceiveDecl {
 }
 
 func init() {
+	if err := transaction.RegisterFilterRestoreParticipant(pluginName, transaction.FilterRestoreParticipant{
+		Root: configRootBGP, EnrollOnRootChange: true, HoldBGPImports: true,
+	}); err != nil {
+		panic("BUG: bgp-filter-irr: restore operation registration failed: " + err.Error())
+	}
 	// The filter tells the irr plugin what it enforces through its own interest
 	// key, meta/irr-interest/bgp-filter-irr, and no other consumer's; it reads
 	// the datasets, pointers, bindings and generation the irr plugin writes
