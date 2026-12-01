@@ -19,7 +19,7 @@ import (
 
 // codeBGPNeighborTable is raised when BGP is configured and the kernel
 // neighbor table cannot be read.
-const codeBGPNeighborTable = "doctor-bgp-neighbor-table"
+const codeBGPNeighborTable = reactor.CodeDoctorBGPNeighborTable
 
 var neighborTableDiagnosticCodes = []diagnostic.CodeMeta{
 	{
@@ -70,6 +70,7 @@ func checkBGPNeighborTable(ctx diagnostic.DoctorCheckContext) []diagnostic.Diagn
 		Code:     codeBGPNeighborTable,
 		Severity: diagnostic.SeverityWarning,
 		Message: tb.Str("the kernel neighbor table cannot be read, so an RFC 2545 next hop naming another router goes out without that router's link-local: ").
-			Err(err).Str("; fix: ").Str(reactor.NeighborTableFix(err)).String(),
+			Err(err).Str(". ").Str(reactor.NeighborTableFix(err)).String(),
+		Fix: "ze show neighbor ipv6",
 	}}
 }

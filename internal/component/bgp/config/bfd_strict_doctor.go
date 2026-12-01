@@ -72,6 +72,7 @@ func checkBFDStrictHasEngine(ctx diagnostic.DoctorCheckContext) []diagnostic.Dia
 		Code:     codeBFDStrictWithoutEngine,
 		Severity: diagnostic.SeverityError,
 		Message:  detail.String(),
+		Fix:      "set bfd enabled true",
 	}}
 }
 

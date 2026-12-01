@@ -108,6 +108,7 @@ func filterRegistryDiagnostic(err error) diagnostic.Diagnostic {
 		Code:     codeFilterReferenceUndefined,
 		Severity: diagnostic.SeverityError,
 		Message:  "policy: the filter namespace could not be built, so filter references were not checked: " + err.Error(),
+		Fix:      "ze config validate <file>",
 	}
 }
 
@@ -147,7 +148,8 @@ func undefinedFilterRefs(filter *config.Tree, defined *policy.Registry, path str
 			diags = append(diags, diagnostic.Diagnostic{
 				Code:     codeFilterReferenceUndefined,
 				Severity: diagnostic.SeverityError,
-				Message:  message,
+				Message:  message + ". Correct the reference or define the intended filter in the policy configuration.",
+				Fix:      "ze config edit <file>",
 			})
 		}
 	}

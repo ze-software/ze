@@ -26,12 +26,14 @@
 package bgpconfig
 
 import (
+	"errors"
 	"os"
 
 	"github.com/ze-software/ze/internal/component/bgp/reactor"
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/network"
+	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
@@ -204,11 +206,16 @@ func doctorCheckBGPPeerConfig(ctx diagnostic.DoctorCheckContext) []diagnostic.Di
 	if err == nil {
 		return nil
 	}
+	fix := "ze config edit <file>"
+	if cause, ok := errors.AsType[*opererr.Error](err); ok {
+		fix = cause.Fix()
+	}
 	var tb textbuf.Buffer
 	return []diagnostic.Diagnostic{{
 		Code:     diagnosticBGPPeerConfig,
 		Severity: diagnostic.SeverityError,
 		Message:  tb.Str("bgp peer configuration rejected (the daemon will not start on it): ").Err(err).String(),
+		Fix:      fix,
 	}}
 }
 
@@ -253,7 +260,8 @@ func md5Unsupported(tb *textbuf.Buffer) diagnostic.Diagnostic {
 	return diagnostic.Diagnostic{
 		Code:     diagnosticBGPMD5,
 		Severity: diagnostic.SeverityWarning,
-		Message:  tb.Str(" requires TCP MD5 but platform does not support it").String(),
+		Message:  tb.Str(" requires TCP MD5 but platform does not support it. Run this peering on Linux with the configured key and check the configuration there.").String(),
+		Fix:      "ze doctor config <file>",
 	}
 }
 
