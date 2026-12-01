@@ -540,7 +540,7 @@ func TestPrefixCountInstalledTeardownStillStopsTheSession(t *testing.T) {
 	notif, drop := s.checkPrefixLimits(testWireUpdate(announceBody(t, 2, 1)))
 	require.NotNil(t, notif, "teardown true must still send the NOTIFICATION")
 	assert.False(t, drop)
-	assert.Equal(t, "ipv4/unicast", familyString(s.prefixExceededFamily))
+	assert.Equal(t, prefixLimitError{Family: "ipv4/unicast", Count: 3, Maximum: 2}, s.prefixExceeded)
 	// Data: AFI 1, SAFI 1, upper bound 2 -- the maximum the family configured.
 	assert.Equal(t, []byte{0, 1, 1, 0, 0, 0, 2}, notif.Data)
 }

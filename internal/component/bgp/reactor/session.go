@@ -808,12 +808,10 @@ type Session struct {
 	// Only accessed from session's read goroutine (no synchronization needed).
 	prefixCounts *prefixCounts
 
-	// prefixExceededFamily is the packed family key (familyKey) of the family
-	// whose prefix maximum triggered a teardown. applyPrefixCheck writes it,
-	// processMessage reads it to name the family in the teardown error, which is
-	// what lets peer_run.go pick that family's own idle-timeout. Both sites
-	// run on the session read goroutine, so it needs no lock.
-	prefixExceededFamily uint32
+	// prefixExceeded keeps the limit decision before a refused UPDATE can roll
+	// back its count. The teardown error hands it to the peer's reconnect logic.
+	// Only the session read goroutine accesses it.
+	prefixExceeded prefixLimitError
 
 	// prefixSetJournal records the changes one UPDATE makes to an installed
 	// family's prefix set, so a message the prefix maximum refuses can be undone

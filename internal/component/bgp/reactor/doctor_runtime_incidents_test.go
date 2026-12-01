@@ -191,6 +191,68 @@ func TestDoctorRefusedSessionChanges(t *testing.T) {
 	cleared("newly attached")
 }
 
+// VALIDATES: show doctor reports the count that triggered a prefix hold and
+// the maximum that applied to it. The warning bus still serves show warnings,
+// and both surfaces clear when the peer is released.
+func TestShowDoctorReportsActivePrefixHold(t *testing.T) {
+	report.ResetForTest()
+	t.Cleanup(report.ResetForTest)
+	const address = "127.0.0.1"
+	const family = "ipv4/unicast"
+	const fix = "set bgp peer held-peer session family " + family + " prefix maximum <n>"
+	port, _, closeListener := servePrefixOverflow(t, 65000)
+	t.Cleanup(closeListener)
+	settings := NewPeerSettings(netip.MustParseAddr(address), 65000, 65000, 0x01010101)
+	settings.Name = "held-peer"
+	settings.Port = port
+	settings.Connection = ConnectionActive
+	settings.PrefixMaximum = map[string]uint32{family: 1}
+	settings.PrefixCount = map[string]PrefixCountMode{family: PrefixCountInstalled}
+	peer := NewPeer(settings)
+	publishDoctorTestPeer(t, peer)
+	holdRows := func() []diagnostic.Diagnostic {
+		var rows []diagnostic.Diagnostic
+		for _, row := range showDoctorTestFindings(t) {
+			if row.Code == codeDoctorBGPPrefixHold {
+				rows = append(rows, row)
+			}
+		}
+		return rows
+	}
+	holdWarnings := func() []report.Issue {
+		var rows []report.Issue
+		for _, warning := range report.Warnings() {
+			if warning.Code == codeDoctorBGPPrefixHold {
+				rows = append(rows, warning)
+			}
+		}
+		return rows
+	}
+	require.Empty(t, holdRows())
+	require.Empty(t, holdWarnings())
+
+	stop := startAndStop(t, peer)
+	t.Cleanup(stop)
+	require.Eventually(t, func() bool {
+		return peer.State() == PeerStateIdleHold && len(holdWarnings()) != 0
+	}, 5*time.Second, 20*time.Millisecond)
+	warnings := holdWarnings()
+	require.Len(t, warnings, 1)
+	assert.Equal(t, address, warnings[0].Subject)
+	assert.Equal(t, report.SeverityWarning, warnings[0].Severity)
+	assert.Equal(t, fix, warnings[0].Fix)
+	rows := holdRows()
+	require.Len(t, rows, 1, "show doctor should report one active hold")
+	assert.Equal(t, diagnostic.SeverityError, rows[0].Severity)
+	assert.Equal(t, "BGP peer "+address+" is held down after "+family+" prefix count 2 exceeded the maximum 1.", rows[0].Message)
+	assert.Equal(t, fix, rows[0].Fix)
+
+	stop()
+	require.Equal(t, PeerStateStopped, peer.State())
+	assert.Empty(t, holdRows())
+	assert.Empty(t, holdWarnings())
+}
+
 // VALIDATES: AC-42 through show doctor. Two actions on one connection and
 // one repeated on its replacement each get a recent-event row. Every
 // occurrence still contributes to the peer's runtime counts.

@@ -1037,10 +1037,9 @@ func (s *Session) reportPrefixExceeded(fk uint32, famName string, current int64,
 	)
 
 	if teardown {
-		// Record which family made the decision. session_read.go reads it
-		// to name the family in the teardown error, and peer_run.go reads
-		// that family's own idle-timeout to size the reconnect delay.
-		s.prefixExceededFamily = fk
+		// Save the decision before a caller can roll back the count or retire
+		// the session. A held peer will report these same values.
+		s.prefixExceeded = prefixLimitError{Family: famName, Count: current, Maximum: maximum}
 		s.incrPrefixTeardownMetric()
 		// RFC 4486 Section 4, Figure 1: the last four octets of the Data field
 		// are the "Prefix upper bound". They carry the configured maximum.
@@ -1079,16 +1078,18 @@ func (s *Session) clearReportedWarnings() {
 	}
 }
 
-// prefixLimitError names the family whose prefix maximum tore the session down.
+// prefixLimitError records the decision that tore the session down.
 //
 // It WRAPS ErrPrefixLimitExceeded rather than replacing it, so every existing
 // errors.Is(err, ErrPrefixLimitExceeded) on the reconnect path keeps matching.
-// peer_run.go recovers the family with errors.As and reads that family's own
-// idle-timeout: the YANG leaf is per family, so the delay must not come from a
-// family that did not overflow.
+// The reconnect logic reads the decision's family to resolve its own
+// idle-timeout and retains the decision when the peer stays down.
 type prefixLimitError struct {
 	// Family is the "afi/safi" string of the family that exceeded its maximum.
 	Family string
+	// Count and Maximum are the observed count and effective maximum at the decision.
+	Count   int64
+	Maximum uint32
 }
 
 func (e *prefixLimitError) Error() string {
@@ -1098,10 +1099,11 @@ func (e *prefixLimitError) Error() string {
 
 func (e *prefixLimitError) Unwrap() error { return ErrPrefixLimitExceeded }
 
-// prefixTeardownCause builds the teardown error for the family recorded by the
-// last applyPrefixCheck teardown decision. Called on the session read goroutine.
+// prefixTeardownCause copies the decision so a held peer can retain it after
+// the session retires. Called on the session read goroutine.
 func (s *Session) prefixTeardownCause() error {
-	return &prefixLimitError{Family: s.prefixFamilyName(s.prefixExceededFamily)}
+	cause := s.prefixExceeded
+	return &cause
 }
 
 // buildPrefixNotification builds a Cease/MaxPrefixes NOTIFICATION for one family.

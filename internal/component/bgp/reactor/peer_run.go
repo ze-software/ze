@@ -142,7 +142,7 @@ func (p *Peer) run() {
 				case PrefixReconnectNever:
 					// Stays down. holdDownAfterPrefixTeardown returns only when
 					// the peer is stopped, so run ends here.
-					p.holdDownAfterPrefixTeardown(plan.Family)
+					p.holdDownAfterPrefixTeardown(plan.Cause)
 					return
 				case PrefixReconnectTimer:
 					p.prefixTeardownCount++
@@ -152,9 +152,9 @@ func (p *Peer) run() {
 						p.prefixTeardownCount = maxPrefixTeardownCount
 					}
 					peerLogger().Warn("prefix limit teardown, waiting before reconnect",
-						"code", CodeDoctorBGPPrefixThreshold, "fix", prefixMaximumFix(peerListenOwner(p.settings), plan.Family),
+						"code", CodeDoctorBGPPrefixThreshold, "fix", prefixMaximumFix(peerListenOwner(p.settings), plan.Cause.Family),
 						"peer", p.settings.Address,
-						"family", plan.Family,
+						"family", plan.Cause.Family,
 						"delay", plan.Delay,
 						"teardown_count", p.prefixTeardownCount,
 					)
@@ -872,8 +872,8 @@ const maxPrefixTeardownCount = 60
 // prefixReconnectPlan is what Peer.run does with a session that a prefix limit
 // stopped: which family stopped it, whether the peer comes back, and when.
 type prefixReconnectPlan struct {
-	// Family is the "afi/safi" string of the family that exceeded its maximum.
-	Family string
+	// Cause is the immutable limit decision that stopped the session.
+	Cause *prefixLimitError
 	// Mode is the resolved per-family answer. Never PrefixReconnectUnset.
 	Mode PrefixReconnectMode
 	// Delay is the wait before the next attempt. Meaningful only for
@@ -904,20 +904,18 @@ type prefixReconnectPlan struct {
 // that comes straight back re-floods it. A future producer of the bare sentinel
 // must not silently buy that (ai/rules/evidence.md).
 func prefixReconnectDecision(settings *PeerSettings, err error, count uint32) (prefixReconnectPlan, bool) {
-	var prefixErr *prefixLimitError
-	family := ""
-	switch {
-	case errors.As(err, &prefixErr):
-		family = prefixErr.Family
-	case errors.Is(err, ErrPrefixLimitExceeded):
-		// A prefix teardown carrying no family. Decided, not waved through.
-	default:
-		return prefixReconnectPlan{}, false
+	cause, ok := errors.AsType[*prefixLimitError](err)
+	if !ok {
+		if !errors.Is(err, ErrPrefixLimitExceeded) {
+			return prefixReconnectPlan{}, false
+		}
+		// Keep the fail-closed hold even when the sentinel carries no family.
+		cause = &prefixLimitError{}
 	}
 
 	plan := prefixReconnectPlan{
-		Family: family,
-		Mode:   settings.prefixReconnectFor(family),
+		Cause: cause,
+		Mode:  settings.prefixReconnectFor(cause.Family),
 	}
 	if plan.Mode != PrefixReconnectTimer {
 		return plan, true
@@ -926,7 +924,7 @@ func prefixReconnectDecision(settings *PeerSettings, err error, count uint32) (p
 	if count > maxPrefixTeardownCount {
 		count = maxPrefixTeardownCount
 	}
-	plan.Delay = time.Duration(settings.prefixIdleTimeoutFor(family)) * time.Second
+	plan.Delay = time.Duration(settings.prefixIdleTimeoutFor(cause.Family)) * time.Second
 	for i := uint32(1); i < count; i++ {
 		plan.Delay *= 2
 		if plan.Delay > time.Hour {
@@ -946,10 +944,12 @@ func prefixReconnectDecision(settings *PeerSettings, err error, count uint32) (p
 // the hold lasts, because a peer that gets back in through its own retry is not
 // held down at all.
 //
-// The operator sees three things: the peer state reads `idle-hold`, the log line
-// below names the family and the reason, and `ze show warnings` carries the
-// prefix-hold warning until the peer is recreated.
-func (p *Peer) holdDownAfterPrefixTeardown(fam string) {
+// The peer state reads `idle-hold`. The log and `ze show warnings` name the
+// family. Doctor reads the decision for as long as the hold lasts.
+func (p *Peer) holdDownAfterPrefixTeardown(cause *prefixLimitError) {
+	fam := cause.Family
+	p.prefixHold.Store(cause)
+	defer p.prefixHold.Store(nil)
 	p.setState(PeerStateIdleHold)
 	raisePrefixHold(p.peerAddrLabel(), peerListenOwner(p.settings), fam)
 	peerLogger().Error("prefix limit teardown, peer held down",

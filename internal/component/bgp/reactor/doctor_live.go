@@ -127,6 +127,9 @@ func (input *captureInput) stoppedCapture() *captureStop {
 
 func (p *Peer) livePeerFindings(settings *PeerSettings, state PeerState) []diagnostic.Diagnostic {
 	var rows []diagnostic.Diagnostic
+	if hold := p.prefixHold.Load(); hold != nil {
+		rows = append(rows, p.prefixHoldFinding(settings, hold))
+	}
 	p.mu.RLock()
 	missingReceive := p.recvCtx != nil && p.recvCtxID == 0
 	missingSend := p.sendCtx.Load() != nil && p.sendCtxID == 0
@@ -225,4 +228,17 @@ func (p *Peer) livePeerFindings(settings *PeerSettings, state PeerState) []diagn
 				". No loaded NLRI splitter can count these paths.", "delete "+peerListenOwner(settings)+" session family "+name))
 	}
 	return rows
+}
+
+func (p *Peer) prefixHoldFinding(settings *PeerSettings, hold *prefixLimitError) diagnostic.Diagnostic {
+	if hold.Family == "" {
+		return liveDiagnostic(codeDoctorBGPPrefixHold, diagnostic.SeverityError,
+			"BGP peer "+p.addrString+" is held down after exceeding a prefix limit. The session did not record which family exceeded its maximum.",
+			peerShowFix(p.addrString))
+	}
+	var message textbuf.Buffer
+	message.Str("BGP peer ").Str(p.addrString).Str(" is held down after ").Str(hold.Family).
+		Str(" prefix count ").Int(hold.Count).Str(" exceeded the maximum ").Uint32(hold.Maximum).Byte('.')
+	return liveDiagnostic(codeDoctorBGPPrefixHold, diagnostic.SeverityError, message.String(),
+		prefixMaximumFix(peerListenOwner(settings), hold.Family))
 }

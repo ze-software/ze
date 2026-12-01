@@ -190,7 +190,7 @@ func TestHoldDownRefusesInboundAndEndsOnStop(t *testing.T) {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		peer.holdDownAfterPrefixTeardown("ipv6/unicast")
+		peer.holdDownAfterPrefixTeardown(&prefixLimitError{Family: "ipv6/unicast", Count: 2, Maximum: 1})
 	}()
 
 	require.Eventually(t, func() bool {

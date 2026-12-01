@@ -474,9 +474,10 @@ type Peer struct {
 	// adminWake carries one token to the run loop when adminDown changes.
 	adminWake chan struct{}
 
-	// Active prefix-threshold and prefix-stale warnings live on the report bus
-	// (internal/core/report). Producer-side dedup uses Session.prefixCounts.warned;
-	// the bus is the single source of truth for queries and the login banner.
+	// prefixHold is the limit decision that still holds the peer down. The peer
+	// publishes it for doctor during the wait in holdDownAfterPrefixTeardown.
+	// The report bus serves prefix warnings to show warnings and the login banner.
+	prefixHold atomic.Pointer[prefixLimitError]
 
 	// notificationExchanged is set true by incrNotificationSent / incrNotificationReceived
 	// when a NOTIFICATION is sent or received during the current session lifecycle.

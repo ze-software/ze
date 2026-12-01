@@ -1613,8 +1613,10 @@ under `doctor-bgp-op-queue-full`. If a dropped teardown leaves the current
 session running after an administrative shutdown or a binding restart was
 refused, `bgp-runtime` also reports the outstanding action under
 `doctor-bgp-session-teardown-not-queued` and gives the command to retry it.
+The prefix-hold warning serves `ze show warnings` and the login banner.
+In `show doctor`, `bgp-runtime` reports the active hold as an error.
 <!-- source: internal/component/bgp/reactor/register_diagnostic.go -- sessionEventCodes, init -->
-<!-- source: internal/component/bgp/reactor/session_prefix.go -- peerShowFix, prefixMaximumFix, prefixRefreshFix, raiseSendHoldExpired -->
+<!-- source: internal/component/bgp/reactor/session_prefix.go -- peerShowFix, prefixMaximumFix, prefixRefreshFix, raiseSendHoldExpired, raisePrefixHold -->
 <!-- source: internal/component/bgp/reactor/register_doctor_runtime.go -- bgpRuntimeDiagnostics -->
 <!-- test: internal/component/bgp/reactor/session_health_test.go TestBGPReportCodesAreDoctorCodes -->
 <!-- test: internal/component/bgp/reactor/session_health_test.go TestBGPHealthRowDegradesOnSessionStuck -->
@@ -2275,6 +2277,7 @@ needs no reactor.
 | `doctor-bgp-peers-not-started` | error | `StartPeers` refused because a configured peer names a family that neither the engine nor a loaded plugin decodes. The report names every peer held behind the startup barrier in rows of up to eight peers. Each row carries the cause and repair. When neighbors share an address, each held endpoint includes its port. An accepted correction starts the repaired peers. Once every family has a decoder, the remaining waiting peers start | `delete bgp peer <name> session family <family>` (`delete bgp group <name> ...` for a dynamic member). Commit the correction |
 | `doctor-bgp-open-validation-unavailable` | error | An OPEN was refused because a plugin that holds its policy (`bgp-role`) had no connection or did not answer. The finding names the connection, peer, plugins, time and current peer state. A provisional connection can be refused while the incumbent stays established. A later answered OPEN clears the finding | `ze show plugin list` |
 | `doctor-bgp-prefix-stale` | warning | Each running peer and family whose prefix maximum uses data over 180 days old | `update bgp peer <address> prefix` |
+| `doctor-bgp-prefix-hold` | error | A peer remains held down after the named family exceeded its maximum. The row gives the count and maximum at the decision | Raise the family's prefix maximum with the printed editor command and commit to recreate the peer |
 | `doctor-bgp-dynamic-peer-refused` | error | Each dynamic group that refused a member, with the count since it was installed, the last refusal and its time | The command recorded for the last refusal |
 | `doctor-bgp-rfc8212-no-policy` | warning | An established dynamic member whose OPEN selected EBGP and whose group supplies no import or export policy | The group policy command for the missing direction |
 | `doctor-bgp-default-originate-not-sent` | error | Each family whose latest default-route origination or configured renewal failed on the current session, with the peer address and reason. A renewed default clears the finding when its announcement is written to the session. A working condition intentionally withholding the default also clears it. A filter can become unavailable at replay commit after preparation succeeded | The family's filter command for a filter error, or `ze show bgp peer <address> detail` for a session or next-hop failure |
@@ -2346,6 +2349,9 @@ GTSM publication failures use the GTSM component's existing
 peers and missing protection. A capture that could never open its first file
 uses `doctor-bgp-capture-directory`.
 <!-- source: internal/component/bgp/reactor/doctor_live.go -- Reactor.liveReactorFindings, Peer.livePeerFindings -->
+<!-- source: internal/component/bgp/reactor/peer_run.go -- Peer.holdDownAfterPrefixTeardown -->
+<!-- source: internal/component/bgp/reactor/session_prefix.go -- Session.reportPrefixExceeded, Session.prefixTeardownCause -->
+<!-- test: internal/component/bgp/reactor/doctor_runtime_incidents_test.go TestShowDoctorReportsActivePrefixHold -->
 <!-- source: internal/component/bgp/reactor/doctor_plugin_readiness.go -- Reactor.pluginReadinessFindings, Peer.noteMarkerReadiness -->
 <!-- source: internal/component/bgp/reactor/doctor_cache_pressure.go -- RecentUpdateCache.pressureFinding -->
 <!-- source: internal/component/bgp/reactor/doctor_recovery_owner.go -- Reactor.recoveryOwnerFinding, Reactor.recoveryProviderFix, recoveryGrantFix -->

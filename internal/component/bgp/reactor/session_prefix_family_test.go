@@ -80,7 +80,7 @@ func TestPrefixTeardownPerFamilyEnforcement(t *testing.T) {
 		require.Len(t, notif.Data, 7)
 		assert.Equal(t, []byte{0, 1, 1}, notif.Data[:3],
 			"RFC 4486 Section 4 data names the offending family: AFI 1, SAFI 1")
-		assert.Equal(t, "ipv4/unicast", familyString(s.prefixExceededFamily))
+		assert.Equal(t, prefixLimitError{Family: "ipv4/unicast", Count: 4, Maximum: 3}, s.prefixExceeded)
 	})
 
 	t.Run("warn-only family keeps the session", func(t *testing.T) {
@@ -174,6 +174,8 @@ func TestPrefixTeardownCauseNamesFamily(t *testing.T) {
 	var prefixErr *prefixLimitError
 	require.True(t, errors.As(err, &prefixErr), "errors.As must recover the family")
 	assert.Equal(t, "ipv6/unicast", prefixErr.Family)
+	assert.Equal(t, int64(4), prefixErr.Count)
+	assert.Equal(t, uint32(3), prefixErr.Maximum)
 	assert.Contains(t, err.Error(), "ipv6/unicast",
 		"the operator-visible message names the family that stopped the session")
 }
@@ -208,7 +210,7 @@ func TestPrefixIdleTimeoutPerFamily(t *testing.T) {
 			require.True(t, ok)
 			assert.Equal(t, PrefixReconnectTimer, plan.Mode)
 			assert.Equal(t, tt.want, plan.Delay)
-			assert.Equal(t, tt.family, plan.Family)
+			assert.Equal(t, tt.family, plan.Cause.Family)
 		})
 	}
 }
@@ -238,7 +240,7 @@ func TestPrefixIdleTimeoutZeroSemantics(t *testing.T) {
 	require.True(t, ok, "a prefix teardown is always the prefix path, whatever the mode")
 	assert.Equal(t, PrefixReconnectNever, plan.Mode, "zero keeps the peer down")
 	assert.Equal(t, time.Duration(0), plan.Delay, "never waits for nothing")
-	assert.Equal(t, "ipv4/unicast", plan.Family, "the family is still reported for the log")
+	assert.Equal(t, "ipv4/unicast", plan.Cause.Family, "the family is still reported for the log")
 }
 
 // TestPrefixReconnectExplicitModes verifies the `reconnect` leaf overrides the
@@ -335,7 +337,7 @@ func TestPrefixReconnectDelayNonPrefixError(t *testing.T) {
 	assert.True(t, okBare, "a prefix teardown is decided here even when it names no family")
 	assert.Equal(t, PrefixReconnectNever, plan.Mode,
 		"an unnamed family must never read as reconnect")
-	assert.Empty(t, plan.Family)
+	assert.Empty(t, plan.Cause.Family)
 	assert.Zero(t, plan.Delay)
 }
 

@@ -24,9 +24,9 @@ const heldPeersNamedMax = 8
 // The reactor always runs in the daemon's process (bgp/plugin attaches it to
 // the coordinator in process), so a runtime check it registers from its own
 // init() reads the live reactor on `show doctor`, as bgp-source-receipt-issuer
-// does. It owns the active prefix-stale warning because it reports every
-// stale family with the saved config check. Other bus warnings stay with
-// recent-events.
+// does. It reports every stale family with the saved config check. It also
+// reports the active prefix hold, including the count that triggered it.
+// Other bus warnings stay with recent-events.
 func init() {
 	if err := diagnostic.RegisterDoctorCheck(diagnostic.DoctorCheck{
 		Name: bgpRuntimeCheckName, Phase: diagnostic.DoctorPhaseRuntime, Order: 736,
@@ -53,6 +53,7 @@ func init() {
 			codeDoctorBGPPeerCongested,
 			codeDoctorBGPRouteNotSent, codeDoctorBGPSendRefused, codeDoctorBGPForwardSuppressed,
 			codeDoctorBGPMalformedFromPeer, codeDoctorBGPASSetWithdrawn, codeDoctorBGPASPathEditSkipped,
+			codeDoctorBGPPrefixHold,
 			CodeDoctorBGPPrefixStale,
 			CodeDoctorBGPDynamicPeerRefused,
 			CodeDoctorBGPDefaultOriginateNotSent,
