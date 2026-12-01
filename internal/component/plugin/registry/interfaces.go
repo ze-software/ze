@@ -63,6 +63,13 @@ type MessageCallback interface {
 	OnBGPMessage(peer any, msgType uint8, sent bool, rawBytes []byte)
 }
 
+// MessageCallbackInterest is optional. A callback can report that it is idle
+// so the reactor can skip building its peer snapshot. Implementations MUST
+// be safe for concurrent use and still check their state in OnBGPMessage.
+type MessageCallbackInterest interface {
+	WantsBGPMessage() bool
+}
+
 // RIBDumpVisitor receives peer and route data during a RIB snapshot.
 // Used by the MRT component to produce TABLE_DUMP_V2 records.
 type RIBDumpVisitor struct {

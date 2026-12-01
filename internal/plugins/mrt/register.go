@@ -40,6 +40,14 @@ var MessageBridge messageBridge
 
 type messageBridge struct{}
 
+func (messageBridge) WantsBGPMessage() bool {
+	comp := activeComp.Load()
+	if comp == nil {
+		return false
+	}
+	return comp.updates != nil || comp.allMsgs != nil
+}
+
 func (messageBridge) OnBGPMessage(peer any, msgType uint8, sent bool, rawBytes []byte) {
 	comp := activeComp.Load()
 	if comp == nil {

@@ -62,6 +62,11 @@ type messageCallbackAdapter struct {
 	cb registry.MessageCallback
 }
 
+func (a *messageCallbackAdapter) WantsBGPMessage() bool {
+	interest, ok := a.cb.(registry.MessageCallbackInterest)
+	return !ok || interest.WantsBGPMessage()
+}
+
 func (a *messageCallbackAdapter) OnBGPMessage(peer *plugin.PeerInfo, msgType msgtype.MessageType, sent bool, rawBytes []byte) {
 	a.cb.OnBGPMessage(peer, uint8(msgType), sent, rawBytes)
 }
@@ -1010,10 +1015,13 @@ func (r *Reactor) notifyOneMessage(originalPeer *Peer, captured *Session, peerAd
 
 	// Sent messages: synchronous delivery, no async channel.
 	if direction == rpc.DirectionSent {
+		// Give the synchronous receiver its own copy so the queued path's
+		// value does not escape through this interface call.
+		callbackPeer := peerInfo
 		if originalPeer != nil && msgType == msgtype.TypeUPDATE {
-			peerInfo.SentObservation = originalPeer
+			callbackPeer.SentObservation = originalPeer
 		}
-		receiver.OnMessageSent(&peerInfo, msg)
+		receiver.OnMessageSent(&callbackPeer, msg)
 		return kept
 	}
 	var publication *receivePublication
@@ -1129,8 +1137,9 @@ func (r *Reactor) notifyOneMessage(originalPeer *Peer, captured *Session, peerAd
 		}
 	}
 
-	// Synchronous fallback: no delivery channel or non-UPDATE message.
-	consumerCount := receiver.OnMessageReceived(&peerInfo, msg)
+	// Give the synchronous fallback its own addressable copy too.
+	callbackPeer := peerInfo
+	consumerCount := receiver.OnMessageReceived(&callbackPeer, msg)
 	if publication != nil {
 		publication.complete(messageID)
 		publication = nil

@@ -48,3 +48,60 @@ func TestMixedBatchKeepsFIFOOrder(t *testing.T) {
 		t.Fatalf("delivered %v, want channel order %v", seen, want)
 	}
 }
+
+// TestDeliverMixedBatchOmitsBarrier validates that the structured transport
+// skips barrier payloads while the delivery loop still acknowledges them.
+func TestDeliverMixedBatchOmitsBarrier(t *testing.T) {
+	proc := NewProcess(plugin.PluginConfig{Name: t.Name()})
+	proc.bridge = rpc.NewDirectBridge()
+	var seen []any
+	proc.bridge.SetDeliverStructured(func(events []any) error {
+		seen = append(seen, events...)
+		return nil
+	})
+	proc.bridge.SetReady()
+
+	barrier := make(chan EventResult, 1)
+	batch := []EventDelivery{
+		{Event: "before"},
+		{Barrier: true, Event: "barrier", Result: barrier},
+		{Event: "after"},
+	}
+	proc.deliverBatch(batch, make([]string, 0, len(batch)), defaultDeliveryTimeout)
+	if want := []any{"before", "after"}; !slices.Equal(seen, want) {
+		t.Fatalf("delivered %v, want %v", seen, want)
+	}
+	select {
+	case result := <-barrier:
+		if result.Err != nil {
+			t.Fatal(result.Err)
+		}
+	default:
+		t.Fatal("barrier was not acknowledged")
+	}
+}
+
+// TestDeliverBatchReusesStorage validates that text delivery can reuse the
+// worker's batch and output buffers through the direct bridge.
+func TestDeliverBatchReusesStorage(t *testing.T) {
+	proc := NewProcess(plugin.PluginConfig{Name: t.Name()})
+	proc.bridge = rpc.NewDirectBridge()
+	var delivered int
+	proc.bridge.SetDeliverEvents(func(events []string) error {
+		delivered += len(events)
+		return nil
+	})
+	proc.bridge.SetReady()
+
+	batch := []EventDelivery{{Output: "route-one"}, {Output: "route-two"}}
+	events := make([]string, 0, len(batch))
+	allocs := testing.AllocsPerRun(100, func() {
+		events = proc.deliverBatch(batch, events, defaultDeliveryTimeout)
+	})
+	if allocs != 0 {
+		t.Fatalf("delivery allocated %g times per batch, want 0", allocs)
+	}
+	if want := 101 * len(batch); delivered != want {
+		t.Fatalf("delivered %d events, want %d", delivered, want)
+	}
+}

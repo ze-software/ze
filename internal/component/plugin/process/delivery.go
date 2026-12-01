@@ -199,14 +199,12 @@ func (p *Process) safeDeliverBatch(batch []EventDelivery, eventsBuf []string, ti
 // eventsBuf is a reusable slice for the string events — returned for reuse.
 func (p *Process) deliverBatch(batch []EventDelivery, eventsBuf []string, timeout time.Duration) []string {
 	eventsBuf = eventsBuf[:0]
-	carried := batch[:0:0]
 	for _, req := range batch {
 		// A barrier is answered like every other item below, and carries
 		// nothing to the plugin: it exists to be ordered, not to be delivered.
 		if req.Barrier {
 			continue
 		}
-		carried = append(carried, req)
 		eventsBuf = append(eventsBuf, req.Output)
 	}
 	events := eventsBuf
@@ -215,10 +213,10 @@ func (p *Process) deliverBatch(batch []EventDelivery, eventsBuf []string, timeou
 	// empty event set would hand the plugin an empty delivery, which a text
 	// consumer writes as a bare newline and a bridge consumer counts as a call.
 	var batchErr error
-	if len(carried) != 0 {
+	if len(events) != 0 {
 		start := time.Now()
-		batchErr = p.sendBatch(carried, events, timeout)
-		p.noteBatch(time.Since(start), len(carried), batchErr, hasUnwaited(carried))
+		batchErr = p.sendBatch(batch, events, timeout)
+		p.noteBatch(time.Since(start), len(events), batchErr, hasUnwaited(batch))
 		if batchErr != nil {
 			if p.projectionErr == nil {
 				p.projectionErr = batchErr
@@ -263,9 +261,12 @@ func (p *Process) deliverBatch(batch []EventDelivery, eventsBuf []string, timeou
 // hasUnwaited reports whether any item of a carried batch has no caller
 // waiting for its result, so a failure of the batch reaches nobody but the
 // log and the doctor record.
-func hasUnwaited(carried []EventDelivery) bool {
-	for i := range carried {
-		if carried[i].Result == nil {
+func hasUnwaited(batch []EventDelivery) bool {
+	for i := range batch {
+		if batch[i].Barrier {
+			continue
+		}
+		if batch[i].Result == nil {
 			return true
 		}
 	}
@@ -329,7 +330,8 @@ func (p *Process) StartDelivery(ctx context.Context) {
 	p.startDeliveryLocked()
 }
 
-// sendBatch sends events through the appropriate transport path.
+// sendBatch sends events through the appropriate transport path. The string
+// slice already omits barriers. Structured delivery skips them in the batch.
 func (p *Process) sendBatch(batch []EventDelivery, events []string, timeout time.Duration) error {
 	bridgeReady := p.bridge != nil && p.bridge.Ready()
 
@@ -352,6 +354,9 @@ func (p *Process) deliverMixedBatch(batch []EventDelivery) error {
 	var structuredBuf []any
 	var textBuf []string
 	for _, req := range batch {
+		if req.Barrier {
+			continue
+		}
 		if req.Event != nil {
 			if err := p.flushTextRun(&textBuf); err != nil {
 				return err

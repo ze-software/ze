@@ -4,9 +4,11 @@ package reactor
 import (
 	"encoding/binary"
 	"io"
+	"net/netip"
 	"sync/atomic"
 
 	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/plugin/registry"
 	bgpctx "github.com/ze-software/ze/internal/core/bgp/context"
 	"github.com/ze-software/ze/internal/core/bgp/msgtype"
 	"github.com/ze-software/ze/internal/core/family"
@@ -117,9 +119,19 @@ func (w *observedBGPWriter) observe(data []byte) {
 // dispatchObservedWire borrows the immutable epoch identity for this synchronous
 // call. Callers MUST keep that identity unchanged for the connection's lifetime.
 // It must not acquire Peer or Session locks: teardown can flush a transport while
-// holding Session.mu. Each call builds its own observer metadata so concurrent
-// send and receive observation never mutate the shared epoch identity.
+// holding Session.mu. Active observers receive a call-local snapshot so send
+// and receive observation never mutate the shared epoch identity.
 func (r *Reactor) dispatchObservedWire(epoch *plugin.PeerInfo, wire []byte, ctxID bgpctx.ContextID, sent bool, endpoints *sessionTransport) {
+	local := epoch.LocalAddress
+	if endpoints != nil {
+		local = endpoints.local
+	}
+	r.observeWire(epoch.Address, local, wire, sent, func() *plugin.PeerInfo {
+		return wireObserverPeer(epoch, ctxID, endpoints)
+	})
+}
+
+func wireObserverPeer(epoch *plugin.PeerInfo, ctxID bgpctx.ContextID, endpoints *sessionTransport) *plugin.PeerInfo {
 	peer := plugin.PeerInfo{
 		PeerOwner:    epoch.PeerOwner,
 		ConnectionID: epoch.ConnectionID,
@@ -140,13 +152,13 @@ func (r *Reactor) dispatchObservedWire(epoch *plugin.PeerInfo, wire []byte, ctxI
 		peer.LocalAddressStr = endpoints.localString
 		peer.LocalPort, peer.RemotePort = endpoints.localPort, endpoints.remotePort
 	}
-	r.notifyWireMessage(&peer, wire, sent)
+	return &peer
 }
 
-// notifyWireMessage is the only observer dispatch, independent of route delivery.
+// observeWire is the only observer dispatch, independent of route delivery.
 // Callers MUST provide one original complete message; observers MUST NOT retain
 // its bytes or reenter session writes during this synchronous callback.
-func (r *Reactor) notifyWireMessage(peer *plugin.PeerInfo, wire []byte, sent bool) {
+func (r *Reactor) observeWire(address, local netip.Addr, wire []byte, sent bool, peerSnapshot func() *plugin.PeerInfo) {
 	if len(wire) < 19 {
 		return
 	}
@@ -157,19 +169,28 @@ func (r *Reactor) notifyWireMessage(peer *plugin.PeerInfo, wire []byte, sent boo
 		if msgType == msgtype.TypeNOTIFICATION && len(body) >= 2 {
 			code, subcode = body[0], body[1]
 		}
-		r.capture.Append(sent, peer.Address, msgType, len(body), code, subcode)
+		r.capture.Append(sent, address, msgType, len(body), code, subcode)
 	}
 	if capture := r.rawCapture.Load(); capture != nil {
 		var direction uint8
 		if sent {
 			direction = 1
 		}
-		capture.Append(direction, peer.Address, peer.LocalAddress, msgType, body)
+		capture.Append(direction, address, local, msgType, body)
 	}
 	r.observersMu.RLock()
 	observers := r.msgObservers
 	r.observersMu.RUnlock()
+	var peer *plugin.PeerInfo
 	for _, observer := range observers {
+		if interest, ok := observer.(registry.MessageCallbackInterest); ok {
+			if !interest.WantsBGPMessage() {
+				continue
+			}
+		}
+		if peer == nil {
+			peer = peerSnapshot()
+		}
 		observer.OnBGPMessage(peer, msgType, sent, wire)
 	}
 }
