@@ -685,7 +685,7 @@ The pages the change makes wrong are named by the Documentation Update Checklist
 
 RFC 4724 §3 defines the Restart State bit as a statement that the advertising BGP speaker has restarted. A backup alone provides no evidence for that statement. For a planned local restart Ze records an expiry. On its next start BGP uses an unexpired local record to set the Restart State bit in a new OPEN. Forwarding preservation is checked separately. A restored router learns routes from its neighbours.
 
-Today `request data backup` copies every stored key. A full restore brings back saved IRR datasets, the pointers identifying the enforced lists, and stored firewall DNS answers. If a BGP restart timestamp was in the source, a full restore also reinstalls it. The config-only restore selects a single configuration and does not import those policy inputs. For example, restoring a configuration that names an AS-SET does not restore the prefix list the source router enforced. The dependency gap concerns config recovery. This BGP doctor spec covers the local restart marker.
+Today `request data backup` copies every stored key. A full restore brings back saved IRR datasets, the pointers identifying the enforced lists, and stored firewall DNS answers. If a BGP restart timestamp was in the source, a full restore also reinstalls it. The config-only restore selects a single configuration and does not import those policy inputs. For example, restoring a configuration that names an AS-SET does not restore the prefix list the source router enforced. The [configuration restore fix](../fixes/spec-config-restore-filter-inputs.md) covers recovery of those filtering inputs. This BGP doctor spec covers the local restart marker.
 
 ## Implementation Steps
 
