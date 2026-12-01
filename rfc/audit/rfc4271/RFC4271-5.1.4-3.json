@@ -1,13 +1,13 @@
 {
-  "note": "Re-judged at HEAD against RFC 4271 Section 5.1.4 (\"If a BGP speaker is configured to alter the value of the MULTI_EXIT_DISC attribute received over EBGP, then altering the value MUST be done prior to determining the degree of preference of the route and prior to performing route selection (Decision Process phases 1 and 2).\"). The single-polarity annotation is accurate: the requirement constrains only execution ordering of an optional local alteration before Decision Process phases 1 and 2. TestRFC4271ReceivedMEDAlteredBeforeTheDecisionProcess (policy chain) and TestRFC4271MEDAlterationHappensAtIngress (in-process ingress step) drive Reactor.notifyMessageReceiver with MED 100 altered to MED 10 and assert both RawBytes and WireUpdate.Payload() dispatched to the RIB plugin carry MED 10.",
+  "note": "RFC 4271 Section 5.1.4 requires a locally configured alteration of MED received over EBGP to take effect before phases 1 and 2. Both tests pass a valid IPv4 UPDATE with MED 100 from AS 65001 into the receive entry point of AS 65000. TestRFC4271MEDAlterationHappensAtIngress exercises a configured in-process step, verifies one invocation and the complete rewritten payload, and checks that the wrapper returned without panic. TestRFC4271ReceivedMEDAlteredBeforeTheDecisionProcess exercises a compiled import policy whose filter answer sets MED to 10. Both require exactly one dispatch with MED 10 in RawBytes and WireUpdate.Payload. Reactor.notifyOneMessage installs the rewritten body and recomputes AttrsWire before publishing the received event consumed by the RIB. Skipping the rewrite, moving it after handoff, or updating only one representation fails a dispatch assertion. The single positive polarity is appropriate because the obligation constrains the timing of an optional local action and defines no invalid input for a peer to send.",
   "requirement_sha": "39b6d1281fba91ed",
   "tests": {
     "internal/component/bgp/reactor/rfc4271_med_ingress_test.go::TestRFC4271ReceivedMEDAlteredBeforeTheDecisionProcess": "3b8c32c143d860f2",
-    "internal/component/bgp/reactor/rfc4271_test.go::TestRFC4271MEDAlterationHappensAtIngress": "1209ca1e6ea788fe"
+    "internal/component/bgp/reactor/rfc4271_test.go::TestRFC4271MEDAlterationHappensAtIngress": "2938df3613a2f405"
   },
   "units": {
     "internal/component/bgp/reactor/rfc4271_med_ingress_test.go::TestRFC4271ReceivedMEDAlteredBeforeTheDecisionProcess": "bd007c6205cd89f4",
-    "internal/component/bgp/reactor/rfc4271_test.go::TestRFC4271MEDAlterationHappensAtIngress": "8000ea2cf35cd19a"
+    "internal/component/bgp/reactor/rfc4271_test.go::TestRFC4271MEDAlterationHappensAtIngress": "41eff1cf71b13476"
   },
   "verdict": "enforced"
 }
