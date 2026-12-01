@@ -31,6 +31,9 @@ if [[ $actual != "$pin" ]]; then
     printf 'The checkout requires %s and the selected toolchain is %s. Put the pinned Go bin directory first on PATH.\n' "$pin" "$actual" >&2
     exit 1
 fi
+# Compile the current YANG sources on the host before targeting the guest.
+"$go_bin" run -mod=vendor ./internal/le/yang/glue/gen ensure
+
 if [[ -z $tree ]]; then
     tree=$(go run -mod=vendor ./internal/le/go/stdpatch/goroot)
     export GOROOT="$tree" PATH="$tree/bin:$PATH"
