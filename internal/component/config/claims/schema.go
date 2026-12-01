@@ -1,15 +1,15 @@
 // Design: docs/architecture/config/yang-config-design.md — resolved config schema walk
 // Related: claims.go -- Node, and the audit that walks the tree built here
 //
-// SchemaTree merges the resolved entry trees of every config-schema module into
-// one config data tree. Merging is required, not a convenience: several modules
-// declare the same top-level container (five contribute children under
-// "system"), and an augment-only module declares no top level at all.
+// SchemaTree assembles the resolved config nodes into one data tree. An
+// augment and a use contribute nodes under the namespace that instantiates
+// them, so findings identify the module that places each node.
 
 package claims
 
 import (
 	"errors"
+	"fmt"
 	"slices"
 
 	goyang "github.com/openconfig/goyang/pkg/yang"
@@ -24,7 +24,7 @@ import (
 // module that did not produce it.
 const configuredModule = "the running config"
 
-// SchemaTree builds the merged config data tree from a resolved loader.
+// SchemaTree builds the config data tree from a resolved loader.
 //
 // Config-schema modules are the "-conf" modules (Loader.ConfModuleNames). The
 // type library, the extensions, and the "-api" modules carry no config surface,
@@ -46,7 +46,9 @@ func SchemaTree(l *configyang.Resolved) (*Node, error) {
 			return nil, errors.New(tb.Reset().Str("claims: config module ").Str(name).
 				Str(" resolved to no entry tree, so its config surface would be checked by nothing").String())
 		}
-		mergeEntry(root, entry, name)
+		if err := mergeEntry(root, entry); err != nil {
+			return nil, err
+		}
 	}
 	return root, nil
 }
@@ -87,7 +89,7 @@ func mergeConfigMap(dst *Node, m map[string]any) {
 }
 
 // mergeEntry copies the config data children of entry into dst.
-func mergeEntry(dst *Node, entry *goyang.Entry, module string) {
+func mergeEntry(dst *Node, entry *goyang.Entry) error {
 	for name, child := range entry.Dir {
 		if skipEntry(child) {
 			continue
@@ -95,7 +97,9 @@ func mergeEntry(dst *Node, entry *goyang.Entry, module string) {
 		if child.IsChoice() || child.IsCase() {
 			// Transparent: a choice or a case adds a schema level that the
 			// config path does not carry, so its children belong to dst.
-			mergeEntry(dst, child, module)
+			if err := mergeEntry(dst, child); err != nil {
+				return err
+			}
 			continue
 		}
 
@@ -104,12 +108,19 @@ func mergeEntry(dst *Node, entry *goyang.Entry, module string) {
 			node = &Node{Path: config.AppendPath(dst.Path, name), Children: map[string]*Node{}}
 			dst.Children[name] = node
 		}
+		module, err := child.InstantiatingModule()
+		if err != nil {
+			return fmt.Errorf("claims: determine the module of %s: %w", node.Path, err)
+		}
 		addModule(node, module)
 		if child.IsLeaf() || child.IsLeafList() {
 			node.IsLeaf = true
 		}
-		mergeEntry(node, child, module)
+		if err := mergeEntry(node, child); err != nil {
+			return err
+		}
 	}
+	return nil
 }
 
 // skipEntry reports whether a schema entry sits outside the config surface.

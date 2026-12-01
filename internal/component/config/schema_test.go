@@ -5,6 +5,8 @@ import (
 
 	gyang "github.com/openconfig/goyang/pkg/yang"
 	"github.com/stretchr/testify/require"
+
+	"github.com/ze-software/ze/internal/component/config/yang"
 )
 
 // TestSchemaLeaf verifies leaf node creation and type validation.
@@ -222,69 +224,65 @@ func TestSchemaDefault(t *testing.T) {
 	require.Equal(t, "false", groupUpdatesNode.Default)
 }
 
-// TestMergeListNodePreservesBackend verifies that merging two definitions of
-// the same list under a shared container preserves a ze:backend annotation that
-// only one definition carries, regardless of merge order. This is the exact
-// shape of the ze-cos-conf / ze-iface-conf collision on interface/bridge: the
-// cos overlay (visited first, no backend annotation) must NOT erase the iface
-// backend matrix, or the commit-time feature gate silently accepts bridge/veth
-// under backend vpp.
-//
-// VALIDATES: an absent dst.Backend adopts src.Backend during container merge.
-//
-// PREVENTS: a backend-gated feature (bridge, veth) losing its gate when a
-// second module contributes the same list to the interface container.
-func TestMergeListNodePreservesBackend(t *testing.T) {
-	// Overlay container (sorts first, like ze-cos-conf): bridge list with NO
-	// backend annotation.
-	overlay := Container(
-		Field("bridge", List(TypeString, Field("name", Leaf(TypeString)))),
-	)
-
-	// Canonical container (like ze-iface-conf): bridge list WITH the kernel
-	// backend matrix.
-	canonicalBridge := List(TypeString, Field("name", Leaf(TypeString)))
-	canonicalBridge.Backend = []string{"kernel"}
-	canonical := Container(Field("bridge", canonicalBridge))
-
-	schema := NewSchema()
-	schema.Define("interface", overlay)   // visited first -> becomes dst
-	schema.Define("interface", canonical) // merged in -> src carries backend
-
+// backendBridgeWithAugment resolves a separate owner and an earlier-named
+// module that attaches a policy leaf to the owner's list.
+func backendBridgeWithAugment(t *testing.T, policyExtension string) *ListNode {
+	t.Helper()
+	loader := yang.NewLoader()
+	require.NoError(t, loader.LoadEmbedded())
+	const owner = `module ze-backend-owner-conf {
+    namespace "urn:ze:test:backend-owner";
+    prefix owner;
+    import ze-extensions { prefix ze; }
+    container interface {
+        list bridge {
+            key "name";
+            ze:backend "kernel";
+            leaf name { type string; }
+        }
+    }
+}`
+	augment := `module ze-backend-augment-conf {
+    namespace "urn:ze:test:backend-augment";
+    prefix extra;
+    import ze-backend-owner-conf { prefix owner; }
+    import ze-extensions { prefix ze; }
+    augment "/owner:interface/owner:bridge" {
+        leaf policy { type string; ` + policyExtension + ` }
+    }
+}`
+	require.NoError(t, loader.AddModuleFromText("ze-backend-augment-conf.yang", augment))
+	require.NoError(t, loader.AddModuleFromText("ze-backend-owner-conf.yang", owner))
+	resolved, err := loader.Resolve()
+	require.NoError(t, err)
+	require.Empty(t, resolved.GetEntry("ze-backend-augment-conf").Dir,
+		"the augmenting module defines no config root of its own")
+	schema, err := schemaFromResolved(resolved)
+	require.NoError(t, err)
 	iface, ok := schema.Get("interface").(*ContainerNode)
 	require.True(t, ok, "expected interface ContainerNode")
 	bridge, ok := iface.Get("bridge").(*ListNode)
 	require.True(t, ok, "expected bridge ListNode")
-	require.Equal(t, []string{"kernel"}, bridge.Backend,
-		"merged bridge must keep the kernel backend annotation from the canonical module")
+	require.Equal(t, "name", bridge.KeyName)
+	require.NotNil(t, bridge.Get("policy"), "augmentation must reach the owner's list")
+	return bridge
 }
 
-// TestMergeListNodeDoesNotWidenBackend verifies that when dst already carries a
-// backend annotation, a later annotation-free src merge does NOT clear it and a
-// different src annotation does NOT silently widen it (first annotation wins).
-//
-// VALIDATES: dst.Backend is only filled when empty; a populated dst is kept.
-//
-// PREVENTS: an overlay module accidentally widening or clearing a feature gate.
-func TestMergeListNodeDoesNotWidenBackend(t *testing.T) {
-	canonicalBridge := List(TypeString, Field("name", Leaf(TypeString)))
-	canonicalBridge.Backend = []string{"kernel"}
-	canonical := Container(Field("bridge", canonicalBridge))
+// TestAugmentPreservesListBackend verifies that an earlier-named module can
+// add a leaf without losing the bridge owner's kernel backend gate.
+func TestAugmentPreservesListBackend(t *testing.T) {
+	bridge := backendBridgeWithAugment(t, "")
+	require.Equal(t, []string{"kernel"}, bridge.Backend)
+}
 
-	overlay := Container(
-		Field("bridge", List(TypeString, Field("name", Leaf(TypeString)))),
-	)
-
-	schema := NewSchema()
-	schema.Define("interface", canonical) // visited first -> dst has [kernel]
-	schema.Define("interface", overlay)   // src has no annotation
-
-	iface, ok := schema.Get("interface").(*ContainerNode)
-	require.True(t, ok, "expected interface ContainerNode")
-	bridge, ok := iface.Get("bridge").(*ListNode)
-	require.True(t, ok, "expected bridge ListNode")
-	require.Equal(t, []string{"kernel"}, bridge.Backend,
-		"populated dst backend must survive an annotation-free overlay merge")
+// TestAugmentDoesNotWidenListBackend verifies that a different backend on an
+// augmented leaf does not change the parent list's gate.
+func TestAugmentDoesNotWidenListBackend(t *testing.T) {
+	bridge := backendBridgeWithAugment(t, `ze:backend "vpp";`)
+	require.Equal(t, []string{"kernel"}, bridge.Backend)
+	policy, ok := bridge.Get("policy").(*LeafNode)
+	require.True(t, ok)
+	require.Equal(t, []string{"vpp"}, policy.Backend)
 }
 
 // TestParseASNAsdot proves an ASN-typed leaf takes an AS number in any of the

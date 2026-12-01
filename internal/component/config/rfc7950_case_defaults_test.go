@@ -24,6 +24,7 @@ const rfc7950CaseDefaultsModule = `module m {
     }
   }
   container top { uses kinds; }
+  container augmented { leaf ordinary { type string; } }
   container plain {
     choice pick {
       case x { leaf x1 { type string; } leaf x2 { type uint8; default 5; } }
@@ -33,19 +34,25 @@ const rfc7950CaseDefaultsModule = `module m {
   list item { key name; leaf name { type string; } uses kinds; }
 }`
 
-// rfc7950CaseDefaultsNode loads rfc7950CaseDefaultsModule and converts the
-// top-level node name through yangToNode, the converter the config schema uses.
+// rfc7950CaseDefaultsAugment adds the same choice to a container owned by m.
+const rfc7950CaseDefaultsAugment = `module extra {
+  namespace "urn:extra"; prefix extra;
+  import m { prefix m; }
+  augment "/m:augmented" { uses m:kinds; }
+}`
+
+// rfc7950CaseDefaultsNode resolves the owner and augment and returns a node
+// from the same schema conversion the config parser uses.
 func rfc7950CaseDefaultsNode(t *testing.T, name string) Node {
 	t.Helper()
 	loader := yang.NewLoader()
 	require.NoError(t, loader.AddModuleFromText("m.yang", rfc7950CaseDefaultsModule))
-	schema, err := loader.Resolve()
+	require.NoError(t, loader.AddModuleFromText("extra.yang", rfc7950CaseDefaultsAugment))
+	resolved, err := loader.Resolve()
 	require.NoError(t, err)
-	module := schema.GetEntry("m")
-	require.NotNil(t, module)
-	entry := module.Dir[name]
-	require.NotNil(t, entry, "module must define %s", name)
-	node := yangToNode(entry, name)
+	schema := NewSchema()
+	require.NoError(t, LoadYANGModule(schema, resolved.GetEntry("m")))
+	node := schema.Get(name)
 	require.NotNil(t, node, "%s must convert to a schema node", name)
 	return node
 }
@@ -96,12 +103,12 @@ func TestRFC7950CaseDefaultsFollowTheCaseInEffect(t *testing.T) {
 // effect was filled: the other cases when one case holds data, every case but
 // the default one when none does, every case when two cases hold data, and
 // every case of a choice with no default case when none holds data. A
-// container merged from a second module keeps the same behavior.
+// choice added by an augment keeps the same behavior.
 //
 // VALIDATES: a case not in effect receives no default.
 // PREVENTS: every case of a choice filled at once, which selects them all.
 //
-// RFC requirement: RFC7950-7.6.1-2 negative — ApplyDefaults fills no default of a case that is not in effect: with a1 set neither b1, bc nor c2 appears; with no data a2 and c2 do not appear; with a1 and c1 both set no default appears; a choice with no default case and no data gets neither x2 nor y1; a list entry with a1 set gets no b1; the same holds after the container is merged into another.
+// RFC requirement: RFC7950-7.6.1-2 negative — ApplyDefaults fills no default of a case that is not in effect: with a1 set neither b1, bc nor c2 appears; with no data a2 and c2 do not appear; with a1 and c1 both set no default appears; a choice with no default case and no data gets neither x2 nor y1; a list entry with a1 set gets no b1; the same holds when an augment adds the choice to another module's container.
 func TestRFC7950CaseDefaultsIgnoredOutsideTheCaseInEffect(t *testing.T) {
 	t.Run("case a holds data", func(t *testing.T) {
 		m := map[string]any{"a1": "x"}
@@ -137,13 +144,10 @@ func TestRFC7950CaseDefaultsIgnoredOutsideTheCaseInEffect(t *testing.T) {
 		assert.NotContains(t, entry, "c2", "a list entry's other case gets no default")
 	})
 
-	t.Run("merged container", func(t *testing.T) {
-		top, ok := rfc7950CaseDefaultsNode(t, "top").(*ContainerNode)
-		require.True(t, ok)
-		merged := Container()
-		mergeContainer(merged, top)
+	t.Run("augmented choice", func(t *testing.T) {
+		node := rfc7950CaseDefaultsNode(t, "augmented")
 		m := map[string]any{"a1": "x"}
-		ApplyDefaults(m, merged)
-		assert.Equal(t, map[string]any{"a1": "x", "a2": "1"}, m, "a merged child keeps its case")
+		ApplyDefaults(m, node)
+		assert.Equal(t, map[string]any{"a1": "x", "a2": "1"}, m, "an augmented child keeps its case")
 	})
 }

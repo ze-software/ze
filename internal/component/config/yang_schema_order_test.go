@@ -145,15 +145,14 @@ func TestAugmentedChildrenByModuleThenSource(t *testing.T) {
 	assert.Equal(t, []string{"l2", "l1", "la", "a0"}, rootChildren(t, schema, "xl"))
 }
 
-// TestMergedTopLevelDefinitionOrder: two -conf modules defining one top-level
-// container give it the first module's children, by module name, then the
-// other's; the root lists modules by name and each module's roots in
-// definition order. Method: order-merge-alpha-conf defines zeta then shared,
-// order-merge-beta-conf defines shared then alpha.
+// TestTopLevelDefinitionOrderWithSharedRoot checks module-name ordering at
+// the top level and owner-first child order under the shared root. Module
+// order-merge-alpha-conf defines zeta then shared. Module
+// order-merge-beta-conf adds children under shared and defines alpha.
 //
-// VALIDATES: AC-6.
-// PREVENTS: a root or a shared container printed in name order (R-10).
-func TestMergedTopLevelDefinitionOrder(t *testing.T) {
+// VALIDATES: AC-6 for config definition order.
+// PREVENTS: sorting roots or augmented children by name alone (R-10).
+func TestTopLevelDefinitionOrderWithSharedRoot(t *testing.T) {
 	schema := orderFixtureSchema(t, "order-merge-beta-conf.yang", "order-merge-alpha-conf.yang")
 
 	assert.Equal(t, []string{"zeta", "shared", "alpha"}, schema.Children())

@@ -21,6 +21,8 @@ import (
 	"github.com/ze-software/ze/internal/core/bgp/asn"
 	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/env"
+	"github.com/ze-software/ze/internal/core/opererr"
+	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
 // PluginOnlySchema answers the schema of the first pass (FirstPass): the roots
@@ -31,11 +33,10 @@ import (
 // schema refuses it and a parser in SkipUnknownRoots mode skips it.
 //
 // The schema is cut from SchemaOf(resolved), never resolved again: each root is
-// the full schema's own node, with what every compiled-in module merged or
-// augmented into it. The first pass runs on every start, so a loader of its
-// own would cost each start a second resolve of the whole module set. The
-// nodes are shared with YANGSchema and MUST NOT be written through this
-// schema: a Define of a root it already holds would merge into the shared node.
+// the full schema's own node, including all the children added by augments.
+// The first pass runs on every start, so a loader of its own would cost each
+// start a second resolve of the whole module set. The nodes are shared with
+// YANGSchema and MUST NOT be written through this schema.
 //
 // A root this build's schema does not hold is left out. No config of this
 // build can hold it either: the full parse refuses it.
@@ -351,6 +352,9 @@ func SchemaOf(resolved *yang.Resolved) (*Schema, error) {
 
 // schemaFromResolved builds the config schema over one resolved module set.
 func schemaFromResolved(loader *yang.Resolved) (*Schema, error) {
+	if err := yang.RefuseRedefinedRoots(loader); err != nil {
+		return nil, err
+	}
 	resetSchemaBuildErrors()
 	resetOtherOSNodes()
 	schema := NewSchema()
@@ -362,8 +366,6 @@ func schemaFromResolved(loader *yang.Resolved) (*Schema, error) {
 	// etc.) lack the suffix and produce no top-level nodes because
 	// their augments attach to the target module's entry tree.
 	//
-	// Schema.Define merges same-named top-level containers, appending
-	// the children a later module adds after the earlier module's.
 	// Modules are visited in name order and each module's top level in
 	// definition order, so the root and every shared container follow
 	// the child order of docs/architecture/config/syntax.md whatever
@@ -1368,11 +1370,36 @@ func LoadYANGModule(schema *Schema, entry *gyang.Entry) error {
 		return nil
 	}
 	resetSchemaBuildErrors()
-	for _, child := range definitionOrder(entry, "") {
+	children := definitionOrder(entry, "")
+	nodes := make(map[string]Node, len(children))
+	for _, child := range children {
 		node := yangToNode(child.entry, child.name)
-		if node != nil {
+		if node == nil && child.entry.Kind != gyang.LeafEntry && child.entry.Kind != gyang.DirectoryEntry {
+			continue
+		}
+		_, osDeclared := schema.root.otherOS[child.name]
+		_, alreadyConverted := nodes[child.name]
+		switch {
+		case schema.Has(child.name), osDeclared, alreadyConverted:
+			var message textbuf.Buffer
+			message.Str("YANG module ").Quoted(entry.Name).Str(" defines config root ").Quoted(child.name).
+				Str(" twice or in conflict with the existing schema")
+			recordSchemaBuildError(opererr.New(
+				message.String(),
+				"a config root has one definition",
+				"keep one definition of the root and use augment to add children to it",
+			))
+		default:
+			nodes[child.name] = node
+		}
+	}
+	if err := flushSchemaBuildErrors(); err != nil {
+		return err
+	}
+	for _, child := range children {
+		if node := nodes[child.name]; node != nil {
 			schema.Define(child.name, node)
 		}
 	}
-	return flushSchemaBuildErrors()
+	return nil
 }

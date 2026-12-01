@@ -73,19 +73,6 @@ func (c *choiceMembers) record(name string, e *gyang.Entry) {
 	(*c)[name] = e
 }
 
-// adopt copies the entry of name from source, when source holds one, so a
-// child that one module contributes to a merged node keeps its case.
-func (c *choiceMembers) adopt(source choiceMembers, name string) {
-	e, ok := source[name]
-	if !ok {
-		return
-	}
-	if *c == nil {
-		*c = make(choiceMembers)
-	}
-	(*c)[name] = e
-}
-
 // RFC 7950 Section 7.6.1: "Otherwise, if this ancestor is a case node, the
 // default value MUST be used if any node from the case exists in the data tree
 // or the case node is the choice's default case, and if no nodes from any

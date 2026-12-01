@@ -265,17 +265,14 @@ references to authorization entries use the `sys` prefix for `system` and the
 
 ## The schema merge defect this work uncovered
 
-The defect and its first fix predate the system ownership above.
+The original schema loader merged the top level only. When two modules
+declared `system.authentication`, TACACS+ could lose its nested settings.
+Recursive merging preserved those settings until the modules moved to
+augments. The schema now gives each node one owner and refuses a second
+root definition during assembly or an external plugin join.
 
-`internal/component/config/schema.go` `Define` merged only the top-level
-container children. A second YANG module extending an already-registered nested
-container silently lost its children: `ze-tacacs-conf` extended
-`system.authentication`, which `ze-ssh-conf` already owned. `ze schema show`
-listed neither module, so nothing pointed at the cause. The fix is a recursive
-`mergeContainer` and `mergeNode`, and it protects any future module that
-extends a shared container.
-
-<!-- source: internal/component/config/schema.go -- Define, mergeContainer, mergeNode -->
+<!-- source: internal/component/config/yang/root_ownership.go -- RefuseRedefinedRoots, refuseRedefinedRoots -->
+<!-- source: internal/component/config/schema.go -- Define -->
 
 ## Assert on the SSH log, not the component log
 

@@ -47,9 +47,8 @@ var allowlistJSON []byte
 
 var errNilLoader = errors.New("claims: nil YANG loader")
 
-// Node is one node of the merged config-schema tree. Several YANG modules can
-// contribute to one node (five modules add children under "system"), so Modules
-// is a set rather than an owner.
+// Node is one node of the config data tree. Modules records which YANG modules
+// instantiated that node. The live config tree uses its configuration origin.
 type Node struct {
 	Path     string
 	IsLeaf   bool

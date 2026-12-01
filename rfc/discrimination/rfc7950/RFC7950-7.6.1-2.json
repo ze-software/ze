@@ -14,11 +14,11 @@
     "rid": "RFC7950-7.6.1-2",
     "polarity": "negative",
     "unit": "internal/component/config/rfc7950_case_defaults_test.go::TestRFC7950CaseDefaultsIgnoredOutsideTheCaseInEffect",
-    "unit-sha": "303a7b54bffac8c4",
-    "claim-sha": "06e2825cb8db3df6",
+    "unit-sha": "0824e2c0ecb42e54",
+    "claim-sha": "65f974fa6d5d836e",
     "route": "mutant",
     "producer": "internal/component/config/schema_defaults.go::skipsDefaults",
     "producer-sha": "e008d7e61093803e",
-    "break": "line 114: \"!yang.CaseInEffect(e, data)\" -\u003e \"yang.CaseInEffect(e, data)\""
+    "break": "line 101: \"!yang.CaseInEffect(e, data)\" -\u003e \"yang.CaseInEffect(e, data)\""
   }
 ]

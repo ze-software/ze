@@ -194,7 +194,7 @@ refusal names the module, the file location and the fault.
 | An enumeration whose values break Section 9.6.4.2: a value outside int32, a value assigned twice, an enum with no value after one holding 2147483647 | 9.6.4.2 | it checks only an enumeration it resolves, and it resolves none in a grouping no schema node uses | `ErrEnumValue` |
 | An `enum` in a restricted enumeration that the base type does not assign, or whose `value` differs from the base type's | 9.6.4, 9.6.4.2 | it builds the restricted values afresh and never compares them with the base | `ErrEnumRestriction` |
 | A statement under an extension statement that is not a YANG keyword, that the block holding it does not admit, whose argument breaks its Section 14 argument rule, whose substatements break the counts or the alternatives of its rule's block, or that omits a block its rule requires | 7.19 | it keeps an extension statement as raw text | `ErrExtensionSubstatement` |
-| A leafref whose path names no node, ends at a node that is not a leaf or leaf-list, puts a predicate on a node that is not a list or on a leaf that is not one of its keys, or whose `current()` expression reaches no leaf; a node name, at a step, a key predicate or a `current()` expression, whose prefix the module the path is written in (for a typedef, the module defining it, not the one using it; for a type a `deviate` gives the leaf, the deviating module) neither declares as its own nor imports, or whose prefix names a module other than the one holding the node. The first step of an absolute path, and of a relative path or `current()` expression that climbs to the root, is looked up at the top level of the module its prefix names, among all loaded modules, so a path may enter an imported module or a node another module augments; a prefixed first step its module's top level does not hold is looked up among every loaded module, so the refusal names the right prefix. An unprefixed first step is looked up at the top level of the module whose namespace the referring node is in, and only there: for a leaf another module augments in, that is the augmenting module, not the module holding the augment target (4.2.8). An unprefixed name, at any step, key predicate or `current()` expression, must name a node of that module (inside a grouping, the module using it). A section Ze merges across `-conf` modules into one config data node is no exception: a path into another module's section writes that module's prefix, as in `/zb:sec/zb:y`. A path read from the top level whose steps name no node, where another loaded module's top level holds them by their local names, is refused naming that prefixed path and every import to add. The accessible tree holds data nodes only, plus the operation the referring leaf is defined in (6.4.1): an rpc or a top-level notification is a child of the root, an action or a nested notification a child of the data node it is defined in (7.15.2), and its children are the parameters of the referring leaf's own input or output, or the notification's nodes. No other rpc, action or notification is reachable, and a step naming one is refused saying it is an rpc, action or notification outside the accessible tree; `../` passes through `input` and `output` as it does through choice and case, so from an action parameter `../` is the action and `../../` its container. Each copy of an rpc or action that a grouping use or a submodule include makes has its own input and output, parented to it, and so does an input or output an augment creates, so an augment or a deviation aimed at the parameters of one use of a grouped action changes that use only (7.17; goyang vendor patch `internal/le/vendorpatch/patches/goyang-entry-dup-rpc.patch`). A prefix refusal names the fix: the written module's own prefix, the prefix it imports the node's module under, the import to add, or, inside a grouping used in the node's module, the name with no prefix | 9.9.2, 6.4, 6.4.1 | it keeps the path as text and resolves nothing | `ErrLeafrefPath` |
+| A leafref whose path names no node, ends at a node that is not a leaf or leaf-list, puts a predicate on a node that is not a list or on a leaf that is not one of its keys, or whose `current()` expression reaches no leaf; a node name, at a step, a key predicate or a `current()` expression, whose prefix the module the path is written in (for a typedef, the module defining it, not the one using it; for a type a `deviate` gives the leaf, the deviating module) neither declares as its own nor imports, or whose prefix names a module other than the one holding the node. The first step of an absolute path, and of a relative path or `current()` expression that climbs to the root, is looked up at the top level of the module its prefix names, among all loaded modules, so a path may enter an imported module or a node another module augments; a prefixed first step its module's top level does not hold is looked up among every loaded module, so the refusal names the right prefix. An unprefixed first step is looked up at the top level of the module whose namespace the referring node is in, and only there: for a leaf another module augments in, that is the augmenting module, not the module holding the augment target (4.2.8). An unprefixed name, at any step, key predicate or `current()` expression, must name a node of that module (inside a grouping, the module using it). An absolute path through an augmented subtree names the owning module at each path segment. For example, `/sys:system/authz:authorization/authz:profile/authz:name` uses the prefix of `ze-system-conf` for the root and the prefix of `ze-authz-conf` for its subtree. A path read from the top level whose steps name no node, where another loaded module's top level holds them by their local names, is refused naming that prefixed path and every import to add. The accessible tree holds data nodes only, plus the operation the referring leaf is defined in (6.4.1): an rpc or a top-level notification is a child of the root, an action or a nested notification a child of the data node it is defined in (7.15.2), and its children are the parameters of the referring leaf's own input or output, or the notification's nodes. No other rpc, action or notification is reachable, and a step naming one is refused saying it is an rpc, action or notification outside the accessible tree; `../` passes through `input` and `output` as it does through choice and case, so from an action parameter `../` is the action and `../../` its container. Each copy of an rpc or action that a grouping use or a submodule include makes has its own input and output, parented to it, and so does an input or output an augment creates, so an augment or a deviation aimed at the parameters of one use of a grouped action changes that use only (7.17; goyang vendor patch `internal/le/vendorpatch/patches/goyang-entry-dup-rpc.patch`). A prefix refusal names the fix: the written module's own prefix, the prefix it imports the node's module under, the import to add, or, inside a grouping used in the node's module, the name with no prefix | 9.9.2, 6.4, 6.4.1 | it keeps the path as text and resolves nothing | `ErrLeafrefPath` |
 | A config leafref with require-instance true whose referred leaf is state (a leaf under an rpc or action input or output, or a notification, is no configuration and may refer to state), and a chain of leafrefs that comes back to a leaf already in it | 9.9 | it never follows a path | `ErrLeafrefPath` |
 
 The grammar under an extension is the RFC's own: `rfc7950.abnf`, embedded in
@@ -596,10 +596,25 @@ The join refuses each case below, and nothing is dropped in silence:
 goyang keys a module by name and revision, so it accepts a second revision of
 a held name as another module; the join compares names itself.
 
-The redefinition refusal judges external modules only. The compiled-in modules
-may share a top-level container by a second definition, which `Schema.Define`
-merges: six shipped modules each define `container service`. An external module
-reaches such a container with `augment`, importing one module that defines it.
+Each configuration node has one owner. The same ownership check refuses
+a duplicate config root in the compiled-in set or when joining an external
+module. The refusal names the node, both modules and the declaration that
+would extend the owner. To extend a container or list, import its owning
+module and use `augment`.
+
+| Shared config path | Owner | Prefix |
+|--------------------|-------|--------|
+| `system` | `ze-system-conf` | `sys` |
+| `system/authentication` | `ze-authz-conf` | `authz` |
+| `environment` | `ze-hub-conf` | `hub` |
+| `environment/api-server` | `ze-api-conf` | `api` |
+| `interface` | `ze-iface-conf` | `iface` |
+| `l2tp` and `l2tp/auth` | `ze-l2tp-conf` | `l2tp` |
+| `service` | `ze-service-conf` | `svc` |
+
+<!-- source: internal/component/config/yang/root_ownership.go -- RefuseRedefinedRoots, refuseRedefinedRoots -->
+<!-- source: internal/component/config/yang_schema.go -- schemaFromResolved -->
+<!-- source: internal/component/config/yang/join.go -- Join -->
 
 The registration check reads each extension's own registry: the
 `ValidatorRegistry` for `ze:validate` and the sources `RegisterReferenceSource`
@@ -1876,35 +1891,21 @@ A node that declares no `description` declares no explanation. `?` then says
 `<path>: no explanation is declared` on the message row. The summary does not
 stand in for it: a box repeating the row is the defect this split removes.
 
-##### Several modules can declare one node, and the `?` box carries them all
+##### Help on shared containers
 
-A plugin attaches its leaves to a shared node by declaring a container of the
-same name in its own module. It does not import the module that owns the node.
-Removing the plugin then removes its leaves and nothing else, which is what
-plugin self-containment requires. `class-of-service` reaches `interface` that
-way.
+A container or list gets its `ze:help` and `description` from the module that
+defines it. An augment adds child nodes, each with its own help. For example,
+`ze-iface-conf` supplies the interface and interface-list help. The CoS module
+adds the profile bindings by augmenting the interface lists and their unit
+lists. Compiling out CoS removes those bindings.
 
-`mergeAugmentedEntries` unions those declarations into one virtual entry. The
-`description` of every declaration is JOINED into that entry, separated by a
-blank line and in module-name order. A module that declares no help can no longer
-erase one that does.
-
-The join carries no module NAME, so the operator reads N paragraphs and cannot
-tell which module wrote each one. The `?` box wraps the joined text into pages
-inside the current terminal frame. PgUp and PgDn reach the remaining rows; the
-box shows these keys and its current row range when paging is needed. The
-declaration allowance is unchanged, so a node explained by several modules can
-retain its full text without pushing the prompt off screen.
+The `?` box displays the highlighted node's description. PgUp and PgDn page
+through descriptions that exceed the terminal frame, and the box shows the
+current row range when paging is needed.
+<!-- source: internal/component/iface/yang/ze-iface-conf.yang -- interface owner -->
+<!-- source: internal/plugins/cos/yang/ze-cos-conf.yang -- interface and unit augments -->
 <!-- source: internal/component/cli/model_explanation.go -- explanationPage, scrollExplanation -->
 <!-- source: internal/component/cli/model_render.go -- renderExplanationBox -->
-
-The one-line `ze:help` of every declaration is joined the same way, onto the one
-line the completion row draws, because nothing in the schema says which module
-OWNS a shared node. Showing the first in module-name order showed `interface` as
-the cos plugin's scaffolding text, and a module that declares no summary erased
-one that does.
-
-<!-- source: internal/component/cli/completer.go -- mergeAugmentedEntries, mergeDescriptions, mergeHelpExts -->
 
 ---
 

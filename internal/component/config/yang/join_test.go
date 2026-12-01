@@ -9,9 +9,8 @@ import (
 )
 
 // joinBaseModule and joinSharedModule stand for the modules compiled into ze.
-// Both define the top-level container "service", as six shipped modules do:
-// the compiled-in set shares that container by a second definition, and the
-// join MUST NOT refuse it for that.
+// The base module defines "service". The shared module adds relay to it,
+// as built-in service modules add children by augment.
 const joinBaseModule = `module ze-join-base-conf {
     namespace "urn:ze:join-base";
     prefix base;
@@ -28,8 +27,9 @@ const joinBaseModule = `module ze-join-base-conf {
 const joinSharedModule = `module ze-join-shared-conf {
     namespace "urn:ze:join-shared";
     prefix shared;
+    import ze-join-base-conf { prefix base; }
     revision 2026-01-01 { description "Initial revision"; }
-    container service {
+    augment "/base:service" {
         container relay {
             leaf enabled { type boolean; }
         }
@@ -295,8 +295,7 @@ func TestJoinRefusesNamespaceClash(t *testing.T) {
 // write in its place.
 //
 // VALIDATES: AC-5 for the node, with the augment form in the fix.
-// PREVENTS: Schema.Define merging an external module's container into a
-// compiled-in root the way it merges the compiled-in ones.
+// PREVENTS: an external module taking over a root the compiled set owns.
 func TestJoinRefusesTopLevelRedefinition(t *testing.T) {
 	redefinition := `module acme-system-conf {
     namespace "urn:acme:system";
@@ -313,9 +312,9 @@ func TestJoinRefusesTopLevelRedefinition(t *testing.T) {
 		`import ze-join-base-conf { prefix base; }`, `augment "/base:system"`)
 }
 
-// TestJoinAcceptsAugmentOfSharedContainer: an external module reaches a
-// container two compiled-in modules define by augmenting one of them. Its name
-// does not end in -conf: an augment contributes whatever the module is named.
+// TestJoinAcceptsAugmentOfSharedContainer joins an external augment to a
+// container that a compiled-in module already augments. The external module
+// name lacks the -conf suffix because an augment requires no suffix.
 //
 // VALIDATES: AC-6 at the module set: the augmented child sits under the
 // compiled-in container of the joined set.
@@ -346,10 +345,16 @@ func TestJoinAcceptsAugmentOfSharedContainer(t *testing.T) {
 	if service.Dir["chrony"] == nil {
 		t.Error("container service lacks the augmented child chrony")
 	}
-	if service.Dir["resolver"] == nil {
-		t.Error("container service lost its compiled-in child resolver")
+	original := compiled.GetEntry("ze-join-base-conf").Dir["service"]
+	for _, name := range []string{"resolver", "relay"} {
+		if service.Dir[name] == nil {
+			t.Errorf("container service lost its compiled-in child %s", name)
+		}
+		if original.Dir[name] == nil {
+			t.Errorf("the join removed compiled-in child %s from its input", name)
+		}
 	}
-	if compiled.GetEntry("ze-join-base-conf").Dir["service"].Dir["chrony"] != nil {
+	if original.Dir["chrony"] != nil {
 		t.Error("the join augmented the compiled-in set it was given")
 	}
 }

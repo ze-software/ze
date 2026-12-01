@@ -314,88 +314,15 @@ func NewSchema() *Schema {
 	}
 }
 
-// Define adds a top-level node to the schema.
-// If a node with the same name already exists, containers are merged recursively
-// so multiple YANG modules can contribute children under a shared path
-// (e.g., ze-ssh-conf and ze-tacacs-conf both extend system.authentication).
+// Define installs a top-level node. Programmatic callers supply distinct
+// names. The YANG loader checks ownership before projecting definitions here.
 func (s *Schema) Define(name string, node Node) {
+	if s.root.Has(name) {
+		panic("BUG: config.Schema.Define called twice for " + name)
+	}
 	s.sensitiveNames.Store(nil)
-	existing, exists := s.root.children[name]
-	if exists {
-		if ec, ok := existing.(*ContainerNode); ok {
-			if nc, ok := node.(*ContainerNode); ok {
-				mergeContainer(ec, nc)
-				return
-			}
-		}
-	}
 	s.root.children[name] = node
-	if !exists {
-		s.root.order = append(s.root.order, name)
-	}
-}
-
-// mergeContainer recursively merges src into dst. New children are appended in
-// declaration order. Children that already exist in dst are recursed into when
-// both sides are containers; otherwise the dst child wins (first registration
-// defines the type). Same-shape lists merge their child schemas the same way.
-func mergeContainer(dst, src *ContainerNode) {
-	for _, childName := range src.order {
-		srcChild := src.children[childName]
-		if existing, ok := dst.children[childName]; ok {
-			mergeNode(existing, srcChild)
-			continue
-		}
-		dst.children[childName] = srcChild
-		dst.order = append(dst.order, childName)
-		dst.cases.adopt(src.cases, childName)
-	}
-}
-
-// mergeNode dispatches on node kind to recurse where structural merge is
-// possible. Leaf collisions keep the first registration -- matches the prior
-// behavior where a re-defined leaf was silently ignored.
-//
-// The ze:backend annotation is the exception to "first registration wins": it
-// is a feature-support property, not a structural one. When two modules
-// contribute the same list/container to a shared parent (e.g. ze-cos-conf and
-// ze-iface-conf both define interface/bridge for their own leaves), only one
-// of them carries the backend matrix. Whichever module the build visits first
-// (modules are sorted by name, so ze-cos-conf precedes ze-iface-conf) becomes
-// dst; if dst happens to be the annotation-free overlay, dropping the annotation
-// silently disables the backend feature gate for that node. To stay
-// merge-order-independent, an absent dst.Backend adopts src.Backend.
-func mergeNode(dst, src Node) {
-	switch d := dst.(type) {
-	case *ContainerNode:
-		if s, ok := src.(*ContainerNode); ok {
-			if len(d.Backend) == 0 && len(s.Backend) > 0 {
-				d.Backend = s.Backend
-			}
-			if s.ReplaceWhole {
-				d.ReplaceWhole = true
-			}
-			mergeContainer(d, s)
-		}
-	case *ListNode:
-		if s, ok := src.(*ListNode); ok {
-			if len(d.Backend) == 0 && len(s.Backend) > 0 {
-				d.Backend = s.Backend
-			}
-			if s.ReplaceWhole {
-				d.ReplaceWhole = true
-			}
-			for _, childName := range s.order {
-				if _, dup := d.children[childName]; dup {
-					mergeNode(d.children[childName], s.children[childName])
-					continue
-				}
-				d.children[childName] = s.children[childName]
-				d.order = append(d.order, childName)
-				d.cases.adopt(s.cases, childName)
-			}
-		}
-	}
+	s.root.order = append(s.root.order, name)
 }
 
 // Has returns true if the schema has a top-level node with the given name.

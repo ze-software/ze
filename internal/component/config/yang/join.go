@@ -77,9 +77,7 @@ type declaredModule struct {
 // (web.DecoratorRegistry.Get answers none for it), and a backend name is read
 // when a config uses the node (config backend_gate.go).
 //
-// The redefinition refusal judges external modules only: the modules of
-// compiled may share a top-level container by a second definition, as six
-// shipped modules share `service`.
+// The same redefinition check judges the compiled-in set and external modules.
 //
 // With no external module Join answers compiled itself and resolves nothing.
 // A caller MAY rely on that identity: a start that declares no external plugin
@@ -94,6 +92,9 @@ func Join(compiled *Resolved, externals []ExternalModule, validators *ValidatorR
 		panic("BUG: yang.Join was called with no validator registry; pass the registry the validator is built with")
 	}
 	if len(externals) == 0 {
+		if err := RefuseRedefinedRoots(compiled); err != nil {
+			return nil, err
+		}
 		return compiled, nil
 	}
 	declared, err := declaredModules(set, externals)
@@ -658,45 +659,6 @@ func emptyModuleRefusal(module declaredModule) error {
 			" declares, or add the definitions it is meant to carry, then restart ze")
 }
 
-// rootHolder is the module that defines one top-level config node.
-type rootHolder struct {
-	module string
-	prefix string
-	// plugin is the plugin that declared the module, and empty for a module of
-	// the compiled-in set.
-	plugin string
-}
-
-// refuseRedefinedRoots refuses an external config module whose top-level node
-// a config module of compiled, or an earlier external module, already defines.
-// The modules of compiled are not judged against each other.
-func refuseRedefinedRoots(compiled, joined *Resolved, declared []declaredModule) error {
-	holders := map[string]rootHolder{}
-	for _, name := range compiled.ConfModuleNames() {
-		holder := rootHolder{module: name, prefix: modulePrefix(compiled.GetModule(name))}
-		for node := range compiled.GetEntry(name).Dir {
-			if _, held := holders[node]; !held {
-				holders[node] = holder
-			}
-		}
-	}
-	configModules := joined.ConfModuleNames()
-	for _, module := range declared {
-		if !slices.Contains(configModules, module.name) {
-			// Its top-level nodes do not enter the config schema.
-			continue
-		}
-		for _, node := range slices.Sorted(maps.Keys(joined.GetEntry(module.name).Dir)) {
-			holder, held := holders[node]
-			if held {
-				return redefinedRootRefusal(module, node, holder)
-			}
-			holders[node] = rootHolder{module: module.name, prefix: module.prefix, plugin: module.external.Plugin}
-		}
-	}
-	return nil
-}
-
 // refuseUnheldRegistrations refuses an external module that names a daemon-side
 // registration the daemon does not hold: a ze:validate function absent from
 // validators, or a ze:reference source no component registered. Each name is
@@ -961,22 +923,6 @@ func missingNamespaceRefusal(external ExternalModule, module string) error {
 		"Module "+quoted(module)+" of plugin "+plugin+" states no namespace",
 		"a namespace identifies the module, and Ze refuses a module it cannot tell from another",
 		"add a namespace statement to module "+quoted(module)+" in the schema that plugin "+plugin+" declares, then restart ze",
-	)
-}
-
-// redefinedRootRefusal is the refusal of a top-level node another module
-// already defines, with the augment that reaches the same node.
-func redefinedRootRefusal(module declaredModule, node string, holder rootHolder) error {
-	plugin := quoted(module.external.Plugin)
-	definer := "module " + quoted(holder.module) + ", compiled into ze"
-	if holder.plugin != "" {
-		definer = "module " + quoted(holder.module) + " of plugin " + quoted(holder.plugin)
-	}
-	return opererr.New(
-		"Module "+quoted(module.name)+" of plugin "+plugin+" defines top-level node "+quoted(node)+", which "+definer+" already defines",
-		"a second definition of a config root is refused: an external module extends an existing root with augment",
-		"in module "+quoted(module.name)+" of plugin "+plugin+", replace the definition of "+quoted(node)+
-			" with: import "+holder.module+" { prefix "+holder.prefix+"; } augment \"/"+holder.prefix+":"+node+"\" { ... }",
 	)
 }
 

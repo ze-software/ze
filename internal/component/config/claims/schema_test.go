@@ -3,6 +3,8 @@ package claims
 import (
 	"testing"
 
+	"github.com/stretchr/testify/require"
+
 	configyang "github.com/ze-software/ze/internal/component/config/yang"
 )
 
@@ -64,5 +66,49 @@ func TestSchemaTreeSkipsNonConfigNodes(t *testing.T) {
 	}
 	if got := fixture.Modules; len(got) != 1 || got[0] != "ze-fixture-conf" {
 		t.Errorf("want the contributing module recorded, got %v", got)
+	}
+}
+
+// TestSchemaTreeAttributesAugmentedConfigToItsModule checks the owner and the
+// two forms of augments in the same resolved container.
+//
+// VALIDATES: a grouped leaf belongs to the module that places the grouping.
+// PREVENTS: a claims finding blaming the container owner or library for a
+// configuration node another module contributes.
+func TestSchemaTreeAttributesAugmentedConfigToItsModule(t *testing.T) {
+	const owner = `module ze-claims-owner-conf {
+    namespace "urn:ze:test:claims-owner";
+    prefix owner;
+    grouping settings { leaf grouped { type string; } }
+    container shared { leaf own { type string; } }
+}`
+	const extension = `module ze-claims-augment-conf {
+    namespace "urn:ze:test:claims-augment";
+    prefix more;
+    import ze-claims-owner-conf { prefix owner; }
+    augment "/owner:shared" {
+        leaf added { type string; }
+        uses owner:settings;
+    }
+}`
+	loader := configyang.NewLoader()
+	require.NoError(t, loader.AddModuleFromText("ze-claims-owner-conf.yang", owner))
+	require.NoError(t, loader.AddModuleFromText("ze-claims-augment-conf.yang", extension))
+	resolved, err := loader.Resolve()
+	require.NoError(t, err)
+	root, err := SchemaTree(resolved)
+	require.NoError(t, err)
+
+	shared := root.Children["shared"]
+	require.NotNil(t, shared)
+	require.Equal(t, []string{"ze-claims-owner-conf"}, shared.Modules)
+	for _, tc := range []struct{ name, module string }{
+		{"own", "ze-claims-owner-conf"},
+		{"added", "ze-claims-augment-conf"},
+		{"grouped", "ze-claims-augment-conf"},
+	} {
+		child := shared.Children[tc.name]
+		require.NotNil(t, child, "missing shared/%s", tc.name)
+		require.Equal(t, []string{tc.module}, child.Modules, "shared/%s", tc.name)
 	}
 }
