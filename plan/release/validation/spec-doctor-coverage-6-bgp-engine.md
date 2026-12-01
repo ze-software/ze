@@ -2,7 +2,7 @@
 
 | Field | Value |
 |-------|-------|
-| Status | blocked |
+| Status | verification |
 | Scope | protocol |
 | Priority | P2 |
 | Subsystem | daemon |
@@ -404,6 +404,7 @@ A backup never arms another router (C-6). The record lies outside the tree that 
 | `code` log attribute | writer | the reactor lines whose `code` key holds a NOTIFICATION or attribute code (`forward_build.go`, `session_handlers.go`, `session.go`, `announce_build.go`, `session_write.go`, `peer_initial_sync.go`, `session_connection.go` under `internal/component/bgp/reactor/`) | 11 sites of the log-key search today | change: renamed `notify-code` or `attr-code`, so `code` holds the doctor code only |
 | `code` log attribute | writer | `internal/core/opererr/opererr.go` `LogAttrs` callers | "a caller-supplied code passed through" | preserve: already a doctor code |
 | `code` log attribute | reader | `internal/le/arch/doctorcoverage/sites.go` `codeKey` | the gate resolves `code` as the site's doctor code | preserve: the renames turn the code-dynamic reads into resolved ones |
+| `code` and NOTIFICATION log attributes | writer | `internal/component/bgp/reactor/session_handlers.go` `Session.logNotificationReceived` | The warning emits `notify-code`, `notify-code-number`, `subcode`, `subcode-number` and `code`. | `code` holds `doctor-bgp-notification-received`. The NOTIFICATION attributes carry the protocol code and subcode. |
 | `code` and NOTIFICATION log attributes | reader | `internal/le/interoplab/bgp/check_softver.go` `openRefusedWarnLine`, `check_softver_test.go`, `check_peer_stops_reading_test.go`, `test/plugin/open-refused-notification-warn.ci` | the interop checker recognizes the peer's OPEN refusal and the functional fixture expects the new doctor and NOTIFICATION keys | change: use `notify-code`, `notify-code-number` and the registered diagnostic under `code`. The checker rejects the old key. |
 | `code` log attribute | reader | an operator's log tooling outside the repository | pre-release | change, recorded in the commit body |
 | `reason` in `show policy test` | writer | `internal/component/bgp/reactor/policy_dryrun.go` `PolicyDryRun` | Adds discarded attributes and display limitations to the reason shown for the simulated UPDATE | change: known sessions can report limitations through the existing field |
@@ -1004,20 +1005,12 @@ The earlier listener, neighbor-watch and encoding-context tests failed on missin
 |-------------------|-----|---------------------------|
 | C50 and AC-52 plugin start-failure diagnostics | Owner placed plugin startup failure recovery after the first release. | `plan/post-release/features/spec-doctor-reports-failed-plugin-startup.md` |
 
-## Blocker
-
-The filter-input restore spec now uses the permanent graceful-restart documentation. Commit `87fc1f8dfc` carries Thomas's approval. Commit `4d8712f1ba` also fixed the historical login-spec reference that made the repository citation check fail.
-
-The BGP plugins spec now cites the permanent route-server attachment documentation. Commit `2378c9d2fd` records Thomas's approval of design digest `2bbac8125eb3`, including the existing rule that plugins register their own diagnostic metadata and event codes.
-
-Run 5 found a retained listener failure that the reactor did not log. The correction and its tests landed in `d284193716`. Thomas authorized Run 6, and the independent review cleared the correction. The terminal-only review record must be written before the native closure commits can be prepared.
-
 ## Review Gate
 
 | Field | Value |
 |-------|-------|
-| Artifact | The sixth verdict is ready for terminal recording against 314 committed paths. |
-| `./le spec review check` | Pending the terminal record. |
+| Artifact | Thomas recorded the clean sixth verdict in `tmp/review/doctor-coverage-6-bgp-engine-fa2c3a81-8a07-4c39-9832-7480e28ed4a1.md`. |
+| `./le spec review check` | Passed. All 314 recorded content hashes and file modes matched the committed tree. |
 | Rounds | Run 1 found four issues. Run 2 found two issues. Run 3 found one issue. Independent Run 4 found 0 BLOCKER and 0 ISSUE. Independent Run 5 found one issue after the AC-61 audit reopened. Independent Run 6 found 0 BLOCKER and 0 ISSUE. |
 | Reviewer lenses used | Behavior and wiring against the acceptance criteria, storage authority and concurrent publication, operator documentation and source contracts |
 
