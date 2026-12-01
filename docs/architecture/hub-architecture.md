@@ -216,7 +216,7 @@ same order on every run.
 <!-- source: internal/component/config/yang/validator_instance.go -- ValidateReferences -->
 <!-- source: internal/component/config/yang/validator_default.go -- defaultInUse, CaseInEffect -->
 <!-- source: internal/component/cli/validator.go -- editorReportsSectionFailure -->
-<!-- source: internal/component/config/yang/validator_reference.go -- validateIdentityref -->
+<!-- source: internal/component/config/yang/compiled_identity_validation.go -- validateIdentityref -->
 
 ### 4. Verify Before Apply
 

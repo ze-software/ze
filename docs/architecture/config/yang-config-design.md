@@ -103,7 +103,7 @@ interface unit `vlan-id` leaf and the `vid` arguments of the interface commands
 and RPCs use it ("Constraint error messages", in section 4).
 
 <!-- source: internal/component/config/yang/coreyang/ze-types.yang -- typedef vlan-id -->
-<!-- source: internal/component/config/yang/constraint_message.go -- LeafConstraintMessages -->
+<!-- source: internal/component/config/yang/validator_schema_helpers.go -- LeafConstraintMessages -->
 ### Extensions: `ze-extensions.yang`
 
 Defines ze-specific YANG extensions (RFC 7950 Section 7.19). These are annotations that
@@ -857,7 +857,8 @@ that is not a decimal of that form keeps its type refusal.
 <!-- source: internal/component/config/yang_schema.go -- unionMembersFromType -->
 <!-- source: internal/component/config/yang/validator.go -- ValidateTree, walkTree, validateLeafValue -->
 <!-- source: internal/component/config/yang/validator_lexical.go -- validateEmpty, validateBinary, validateBits, uncheckedKindError -->
-<!-- source: internal/component/config/yang/validator_reference.go -- validateLeafref, validateIdentityref, validateInstanceIdentifier -->
+<!-- source: internal/component/config/yang/validator_reference.go -- validateLeafref, validateInstanceIdentifier -->
+<!-- source: internal/component/config/yang/compiled_identity_validation.go -- validateIdentityref -->
 <!-- source: internal/component/config/yang/validator_instance.go -- ValidateReferences, checkLeafrefInstance, checkInstanceIdentifierInstance, canonicalValue, sameValue, canonicalKey -->
 <!-- source: internal/component/config/validate_sections.go -- ValidateCustomSections, referenceFailures -->
 
@@ -880,13 +881,12 @@ field also keeps the older text, which `speakConstraintMessage` writes:
 | `length` | the length text, then `: ` and the message |
 | `pattern` | `invalid value "<value>": ` and the message, with no regular expression |
 
-A restriction with no `error-message` keeps its generic why line. goyang parses the
-statement but drops it from the resolved type, so
-`LeafConstraintMessages` reads it from the type statements: the leaf's own
-type, a typedef it derives from, or a union member. Along a typedef chain a
-range or length takes the message of the nearest statement that declares one,
-because a derived restriction replaces its base's, and each pattern keeps the
-message of its own statement, because patterns add up.
+A restriction with no `error-message` keeps its generic why line. The source
+compiler reads messages from the leaf's own type, its typedefs and its union
+members, then stores them in the compiled type for `LeafConstraintMessages`.
+Along a typedef chain a range or length takes the message of the nearest
+statement that declares one because a derived restriction replaces its base's.
+Each pattern keeps its own message because patterns add up.
 
 All three validators speak it:
 
@@ -921,7 +921,9 @@ behind it that re-checks the same shape is either never reached, because the
 constraint refused first, or speaks a second refusal for the same value. The
 IS-IS `system-id` pattern and `zt:vlan-id` are the worked examples.
 
-<!-- source: internal/component/config/yang/constraint_message.go -- ConstraintMessages, LeafConstraintMessages, typeConstraintMessages, WithConstraintMessage -->
+<!-- source: internal/component/config/yang/constraint_message.go -- ConstraintMessages, WithConstraintMessage -->
+<!-- source: internal/component/config/yang/validator_schema_helpers.go -- LeafConstraintMessages -->
+<!-- source: internal/component/config/yang/compiler/constraint_message.go -- typeConstraintMessages -->
 <!-- source: internal/component/config/yang/validator.go -- validateLeafValue, speakConstraintMessage -->
 <!-- source: internal/component/config/schema.go -- LeafNode.Constraint, MultiLeafNode.Constraint, BracketLeafListNode.Constraint, ValueOrArrayNode.Constraint -->
 <!-- source: internal/component/config/leaf_value.go -- validateLeafPatterns, validateLengths, MultiLeafNode.memberLeaf -->
@@ -1093,7 +1095,7 @@ lines and the shared YANG default fix all use this distinction.
 <!-- source: internal/component/config/yang/enum.go -- EnumNamesDeclaredOf, EnumValuesOf -->
 <!-- source: internal/component/config/yang/sensitive.go -- SecretValuePlaceholder, EntryHoldsSecret -->
 <!-- source: internal/core/suggest/valuelist.go -- Value, ValueLines, Alternation -->
-<!-- source: internal/component/config/yang_schema.go -- enumFactsFromEntry, yangToLeaf, unionMembersFromType -->
+<!-- source: internal/component/config/yang_schema.go -- schemaBuilder.enumFacts, yangToLeaf, unionMembersFromType -->
 <!-- test: internal/component/config/yang/refusal_test.go TestValidationErrorOperatorError -->
 
 ### Layer 2: Custom Validators (`ze:validate`)
@@ -1916,7 +1918,7 @@ A refused integer default names its cause: a notation that is none of the
 three, a leading `0` followed by an 8 or a 9 (which octal has no digit for), or
 a value larger than `uint64` holds. The CLI analysis tree shows the same
 canonical default the config tree takes (`yangDefault`).
-<!-- source: internal/component/config/yang_schema.go -- validateLeafDefaults, validateTypedefDefault, validateDefaultNotIfFeature, unionMemberHolding, checkModuleDefault, yangToLeaf -->
+<!-- source: internal/component/config/yang_schema.go -- validateLeafDefaults, validateTypedefDefault, validateDefaultNotIfFeature, checkModuleDefault, yangToLeaf -->
 <!-- source: internal/component/config/yang/module_default.go -- CanonicalModuleDefault, canonicalUnionDefault, parseModuleInteger -->
 <!-- source: internal/component/config/yang/cli/tree.go -- yangDefault -->
 

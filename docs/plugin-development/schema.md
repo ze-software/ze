@@ -386,8 +386,9 @@ leaf default-class {
 
 A reference no YANG path can express, such as one into state a plugin holds,
 stays a string checked by a `ze:validate` function.
-<!-- source: internal/component/config/yang/loader_reference.go -- checkReferences -->
-<!-- source: internal/component/config/yang/validator_reference.go -- validateLeafref, validateIdentityref, validateInstanceIdentifier -->
+<!-- source: internal/component/config/yang/loader_reference.go -- Resolved.CheckReferences -->
+<!-- source: internal/component/config/yang/validator_reference.go -- validateLeafref, validateInstanceIdentifier -->
+<!-- source: internal/component/config/yang/compiled_identity_validation.go -- validateIdentityref -->
 <!-- source: internal/component/config/yang/validator_instance.go -- ValidateReferences -->
 
 ## Extensions that name a registration

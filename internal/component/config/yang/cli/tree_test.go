@@ -229,18 +229,16 @@ func TestAllRPCDocsHaveParams(t *testing.T) {
 	t.Fatal("show bgp peer list not found in docs")
 }
 
-// PREVENTS: SourceBoth merge logic not working when command node precedes config node.
-// The "plugin" node exists at root in both domains:
-// - command: "plugin encoding" -> "plugin > encoding"
-// - config: ze-plugin-conf defines "plugin" container.
+// PREVENTS: SourceBoth merge logic failing when a command node precedes its
+// configuration node. Both ze-system-cmd and ze-system-conf define system.
 func TestUnifiedTreeSourceBothMerge(t *testing.T) {
-	root, err := buildUnifiedTree()
-	require.NoError(t, err)
+	root := &AnalysisNode{Children: make(map[string]*AnalysisNode)}
+	require.NoError(t, addCommandNodes(root))
+	require.NotNil(t, root.Children["system"])
+	require.Equal(t, SourceCommand, root.Children["system"].Source)
 
-	plugin, ok := root.Children["plugin"]
-	require.True(t, ok, "plugin should be in unified tree")
-	assert.Equal(t, SourceBoth, plugin.Source,
-		"plugin should be SourceBoth (exists in both config from ze-plugin-conf and command from bgp plugin *)")
+	require.NoError(t, addConfigNodes(root))
+	assert.Equal(t, SourceBoth, root.Children["system"].Source)
 }
 
 // PREVENTS: Tree with SourceBoth parent correctly shows children from both domains.
