@@ -148,8 +148,37 @@ space from the heap profile at the daemon readiness signal.
 
 The builds used different working-tree snapshots. The index-stack comparison
 shows a difference of 2,968,600 bytes on those builds. The whole-process
-numbers cannot isolate the index change. AC-2 still owes the one-file matched
-comparison and uninstrumented startup timing.
+numbers cannot isolate the index change.
+
+The matched Linux comparison used the working tree at `fb1c42ccb3`. Both
+binaries used the same full daemon feature tags. The build checked that
+8,442 active Go, native, and embedded inputs remained the same across both
+builds. The [index patch](../../records/command-index-startup.patch) was the
+only compiler overlay difference. Five fresh starts per variant alternated
+order and captured the allocation profile at the ready file.
+
+| Matched Linux build | Index stack bytes in each run | Median whole-process allocated bytes | Whole-process range |
+|---------------------|-------------------------------|--------------------------------------|---------------------|
+| Rebuild | 2,987,400 | 62,170,632 | 62,107,016–62,371,560 |
+| Insert | 18,800 | 59,135,608 | 59,124,664–59,243,336 |
+
+The index stack allocated 2,968,600 fewer bytes. Median whole-process
+cumulative allocation at readiness fell by 3,035,024 bytes (4.9%).
+
+The Mac timing comparison used an Apple M4 Max and Go 1.27.4, with profiling
+off. Both binaries came from `c76477ad63` with the full daemon feature tags.
+The insert build applied only the index patch recorded in `7b4b9d6739`.
+Twenty measured starts per variant alternated order after three warmup pairs.
+Each start used fresh state and measured from process launch to the ready file.
+
+| Matched Mac build | Median startup | Observed range |
+|-------------------|----------------|----------------|
+| Rebuild | 177.48 ms | 168.12–200.86 ms |
+| Insert | 173.39 ms | 160.88–189.73 ms |
+
+The insert build was faster in 15 of 20 pairs. Its startup median was 4.08 ms
+lower (2.3%). The distributions overlap and the host's recent load was high
+after building both binaries. The measured workload is a peer-free start.
 
 The family-import fixture passed as a draft. All 80 stress invocations
 passed with eight concurrent runs and two CPU burners. The promoted fixture
