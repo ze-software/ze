@@ -16,15 +16,6 @@ Recovery after compaction: `.claude/rules/post-compaction.md`.
 
 ## Blocker
 
-The corrected full-daemon Mac run still needs to verify AC-6, AC-18, AC-19
-and AC-26. Rex's `laptop` control socket refuses connections. Once the Mac
-connection returns, run the same full-featured BGP config and build flags
-against `b30a22b88e` and `576551c809`. The first C3 run exceeded the
-registration-plus-link and validator budgets. The Linux profiles below
-measure the allocation fixes in the startup path.
-<!-- source: internal/component/plugin/all/schema_build_bench_test.go -- BenchmarkSchemaBuildStages -->
-<!-- source: internal/component/config/cli/cmd_validate.go -- runValidation -->
-
 The per-checkout cache design has an independent approval for `c3d8647cacf1`.
 The owner chose first-build generation and ignored outputs in the session.
 Formal closure needs the terminal approval for that digest. The earlier
@@ -984,9 +975,47 @@ metadata. `576551c809` gives those callers metadata-only snapshots. With the
 same config and build flags, bytes allocated per startup-config call fell
 from 18,267,526 to 1,528,424. Bytes per validation call fell from 23,187,073
 to 2,536,011. The registry race suite and scoped config tests passed. The
-matched Mac timings and binary size for this revision are pending.
+matched Mac timings are below.
 <!-- source: internal/component/plugin/registry/registry.go -- AllWithoutYANG, LookupWithoutYANG -->
 <!-- source: internal/component/config/bus_validate.go -- collectParticipantNodeTemplates, discoverParticipants -->
+
+#### Corrected matched Mac comparison (2026-12-01)
+
+The retake compares `b30a22b88e` with `576551c809` on the same M4 Max and
+Go 1.27.4. Both builds used all production feature tags with `ze_core` and
+`ze_distro`, `CGO_ENABLED=0`, `-trimpath`, `-buildvcs=false`, and the same BGP
+config. Readiness is the median of 20 interleaved starts per build after
+three warmups. The schema rows are medians of three benchmark runs. Package
+registration is the sum of the YANG package clocks from Go's `inittrace`.
+
+| Measurement | Before C2 | Corrected C3 |
+|-------------|-----------|--------------|
+| Built-in schema load or registration | 44.796 ms | 0.414 ms for package registration |
+| Built-in schema resolve or link | 24.085 ms | 0.758 ms for registered-module linking |
+| Config schema lowering | 4.066 ms | 2.429 ms |
+| Cached validator lookup | — | 2.018 µs |
+| Total time to ready | 169.253 ms, range 163.016–176.267 ms | 139.562 ms, range 130.921–147.389 ms |
+| Binary size | 135,078,162 bytes | 146,447,474 bytes |
+
+The corrected build reaches ready 29.691 ms sooner at the median (17.5%).
+Registration and link take 1.172 ms together, below the 5 ms AC-6 budget.
+The validator lookup is below the 1 ms budget. Linking uses about 1.42 MB
+and 12,074 allocations per call. Config lowering uses about 3.58 MB and
+33,778 allocations per call, down from about 3.83 MB and 39,847. The binary
+grew by 11,369,312 bytes (8.42%), above the R-8 reporting threshold.
+<!-- source: internal/component/plugin/all/schema_build_bench_test.go -- BenchmarkSchemaBuildStages -->
+<!-- source: cmd/ze/hub/main.go -- writeReadyFile -->
+
+The same corrected binary reached ready in 140.184 ms without an external
+plugin and 207.396 ms with the external leafref fixture. The median paired
+increase across 20 interleaved starts per config was 67.671 ms. Each fixture
+start delivered the config to the plugin. The built-in startup probe again
+observed zero loader creations and zero external compiler calls. The external
+CPU profile locates compilation under `joinDeclaredPlugins`. The import and
+include closure test succeeds with an unreadable unrelated module in the
+linked built-in set, establishing which inputs the compiler reads.
+<!-- source: cmd/ze/schema_startup_test.go -- TestStartWithoutExternalPluginsCompilesNothing, TestProfileExternalSchemaStartup -->
+<!-- source: internal/component/config/yang/compiler/external_test.go -- TestCompileExternalUsesImportAndIncludeClosure -->
 
 ### Effort
 
