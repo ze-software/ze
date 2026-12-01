@@ -122,7 +122,7 @@ const homeTemplate = `        <div class="site-home">
                                         <p id="router-lab-status" role="status"></p>
                                     </div>
                                 </div>
-                                <script type="module" src="assets/router-lab.js?v=20"></script>
+                                <script type="module" src="assets/router-lab.js?v=21"></script>
                             </div>
                             <div class="hero-lab-explanation">
                                 <div id="hero-lab-explanation">

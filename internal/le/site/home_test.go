@@ -284,32 +284,32 @@ func TestHomeRouterLabDownloadSize(t *testing.T) {
 		}
 	}
 	first := render()
-	if !strings.Contains(first, `data-image-ready="true"`) || !strings.Contains(first, "About 2 MB to download") {
+	if !strings.Contains(first, `data-image-ready="true"`) || !strings.Contains(first, "About 2.01 MB to download") {
 		t.Fatal("homepage lost the size of the staged first-launch files")
 	}
 	if strings.Contains(first, `class="router-lab-sizes"`) || !strings.Contains(first, `data-image-sha256=""`) {
 		t.Fatal("homepage displayed build metadata for a legacy image without a manifest")
 	}
-	if err := os.Truncate(filepath.Join(paths.Output, image), 3_600_000); err != nil {
+	if err := os.Truncate(filepath.Join(paths.Output, image), 3_610_200); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(render(), "About 4.1 MB to download") {
+	if !strings.Contains(render(), "About 4.12 MB to download") {
 		t.Fatal("homepage kept the old size after the staged Linux image changed")
 	}
 	const manifest = "assets/router-lab/image-sizes.json"
 	const digest = "88007bcdefa0123488007bcdefa0123488007bcdefa0123488007bcdefa01234"
 	writeArtifactFile(t, paths.Output, manifest, `{
-		"imageBytes":3600000,"kernelBytes":1100000,"filesystemBytes":2500000,
+		"imageBytes":3610200,"kernelBytes":1105100,"filesystemBytes":2505100,
 		"zeBytes":138400000,"baseArchiveBytes":2100000,"configBytes":2490,
 		"sha256":"`+digest+`"}`)
 	page := render()
 	for _, want := range []string{
-		`data-image-sha256="` + digest + `"`, "About 4.1 MB to download",
+		`data-image-sha256="` + digest + `"`, "About 4.13 MB to download",
 		`data-cpus="1" data-memory-mib="384"`, "1 vCPU · 384 MiB guest RAM",
-		"VM image subtotal</dt><dd>3.6 MB", `aria-label="Included in the VM image"`,
-		`class="router-lab-download-bar" aria-hidden="true" style="grid-template-columns:1100000fr 2500000fr 507000fr"`,
-		"<h3>Download</h3>", "Kernel + Wasm wrapper</dt><dd>1.1 MB", "Guest filesystem (gzip)</dt><dd>2.5 MB",
-		"Browser SDK + terminal</dt><dd>507 kB", "<h3>Inside the guest, unpacked</h3>",
+		"VM image subtotal</dt><dd>3.62 MB", `aria-label="Included in the VM image"`,
+		`class="router-lab-download-bar" aria-hidden="true" style="grid-template-columns:1105100fr 2505100fr 507000fr"`,
+		"<h3>Download</h3>", "Kernel + Wasm wrapper</dt><dd>1.11 MB", "Guest filesystem (gzip)</dt><dd>2.51 MB",
+		"Browser SDK + terminal</dt><dd>0.51 MB", "<h3>Inside the guest, unpacked</h3>",
 		"Ze binary</dt><dd>138.4 MB", "Base tools (BusyBox, strace)</dt><dd>2.1 MB", "Ze configurations</dt><dd>2.5 kB",
 	} {
 		if !strings.Contains(page, want) {

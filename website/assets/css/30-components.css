@@ -933,7 +933,9 @@ pre.code-copy-wrap, .md-content pre.code-copy-wrap { position: relative; padding
 .router-lab-size-filesystem { --router-lab-segment: var(--teal); }
 .router-lab-size-browser { --router-lab-segment: var(--gold-deep); }
 .router-lab-size-key::before { content: ""; display: inline-block; width: 0.65rem; height: 0.65rem; margin-inline-end: 0.3rem; border-radius: 2px; }
-.router-lab-startup-ok { color: var(--term-prompt); font-weight: 700; }
+.router-lab-startup-ok, .router-lab-startup-warn { font-weight: 700; }
+.router-lab-startup-ok { color: var(--term-prompt); }
+.router-lab-startup-warn { color: var(--term-warn); }
 .router-lab-size-groups { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(13rem, 100%), 1fr)); gap: 0.6rem 1.1rem; margin-top: 0.55rem; text-align: left; }
 .site-home .router-lab-size-groups h3 { margin: 0 0 0.2rem; font: inherit; font-weight: 700; color: var(--text); }
 .router-lab-size-groups dl { display: grid; grid-template-columns: 1fr auto; gap: 0.1rem 0.4rem; margin: 0; }

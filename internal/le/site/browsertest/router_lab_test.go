@@ -115,7 +115,7 @@ func TestHomepageRouterLabStartsOnClick(t *testing.T) {
 		        ports.querySelector('[data-port-links]').hidden &&
 		        ports.querySelector('[data-ze1-port]').value === '2200' && ports.querySelector('[data-ze2-port]').value === '2222' &&
 		        ports.querySelector('[data-port-links] a').href === 'https://127.0.0.1:8443/' &&
-		        download.getBoundingClientRect().height > 0 && download.textContent === 'About 1.9 MB to download' &&
+		        download.getBoundingClientRect().height > 0 && download.textContent === 'About 1.85 MB to download' &&
 		        download.innerText.split('\n').length === 1 && imageSize.getClientRects().length === 1 &&
 		        sizes.open === (innerWidth > 600) && sizes.getBoundingClientRect().bottom <= frame.bottom + 1 &&
 		        (!sizes.open || sizes.innerText.includes('Ze configurations')) &&
@@ -211,6 +211,18 @@ func TestHomepageRouterLabStartsOnClick(t *testing.T) {
 		}
 		for _, step := range []struct{ action, result string }{
 			{"button('stop').click()", "window.liveLab && !view('shell').disabled && view('ze1').disabled && view('ze2').disabled"},
+			{"liveLab.emitStartup()", `(() => {
+			    const log = document.querySelector('.router-lab-log');
+			    return log.querySelectorAll('.router-lab-startup-ok').length === 2 &&
+			        log.querySelectorAll('.router-lab-startup-warn').length === 3 &&
+			        [
+			            '[07:59:59 UTC] + exec /usr/bin/ze-lab start',
+			            '[ OK ] [08:00:00 UTC] INFO SSH server listening',
+			            '[ WARN ] [08:00:01 UTC] level=WARN msg="mirror reconcile skipped"',
+			            '[ WARN ] [08:00:02 UTC] level=ERROR msg="plugin startup failed"'
+			        ].every(line => log.textContent.includes(line)) &&
+			        log.textContent.includes('created live store:') && log.textContent.includes('Unexpected daemon output');
+			})()`},
 			{"view('log').click(); liveLab.ready('Ze1')", "!view('ze1').disabled && view('ze2').disabled && pressed('log') && document.querySelector('.router-lab-startup-ok')?.textContent === '[ OK ]'"},
 			{"view('shell').click()", "opened('/bin/sh') === 1 && document.activeElement.matches('textarea')"},
 			{"liveLab.ready('Ze2')", "!view('ze2').disabled && pressed('shell') && document.activeElement.matches('textarea')"},
@@ -261,6 +273,14 @@ const routerConsoleFixture = `(() => {
                     return {
                         stdin: new WritableStream(),
                         stdout: new ReadableStream({start(stream) {
+                            live.emitStartup = () => stream.enqueue(bytes([
+                                '[07:59:59 UTC] + exec /usr/bin/ze-lab start',
+                                'created live store: /etc/ze-lab/Ze1/database',
+                                '2026/12/01 08:00:00 INFO SSH server listening',
+                                'time=2026-12-01T08:00:01.123Z level=WARN msg="mirror reconcile skipped"',
+                                'time=2026-12-01T08:00:02Z level=ERROR msg="plugin startup failed"',
+                                'Unexpected daemon output'
+                            ].join('\n') + '\n'));
                             live.ready = name => {
                                 stream.enqueue(bytes(name + ' is ready.\n'));
                                 if (name === 'Ze2') { stream.close(); finish.resolve({type: 'exit', code: 0}); }

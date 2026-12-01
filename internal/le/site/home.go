@@ -274,11 +274,11 @@ func homeRouterLabDownload(output string) (routerLabDownload, error) {
 	if err != nil {
 		return routerLabDownload{}, err
 	}
-	download := routerLabDownload{summary: "About " + routerLabSize(total) + " to download"}
 	path := filepath.Join(runtime, "image-sizes.json")
 	data, err := os.ReadFile(path) //nolint:gosec // staged router lab artifact
 	if errors.Is(err, fs.ErrNotExist) {
-		return download, nil // Images built before the component manifest still run.
+		// Images built before the component manifest still run.
+		return routerLabDownload{summary: routerLabDownloadSummary(roundedDownloadHundredths(total))}, nil
 	}
 	if err != nil {
 		return routerLabDownload{}, err
@@ -312,18 +312,41 @@ func homeRouterLabDownload(output string) (routerLabDownload, error) {
 	if len(digest) != 32 {
 		return routerLabDownload{}, fmt.Errorf("%s: expected a 64-digit SHA-256 for the staged image", path)
 	}
-	download.sha256 = sizes.SHA256
 	browserBytes := total - image.Size()
+	kernel := roundedDownloadHundredths(sizes.KernelBytes)
+	filesystem := roundedDownloadHundredths(sizes.FilesystemBytes)
+	browser := roundedDownloadHundredths(browserBytes)
+	// Add the displayed amounts so the subtotal and total agree with their rows.
+	imageSubtotal := kernel + filesystem
 	var segments textbuf.Buffer
 	segments.Int(sizes.KernelBytes).Str("fr ").Int(sizes.FilesystemBytes).Str("fr ").Int(browserBytes).Str("fr")
-	download.breakdown = strings.NewReplacer(
-		"{image}", routerLabSize(sizes.ImageBytes),
+	breakdown := strings.NewReplacer(
+		"{image}", formatDownloadMB(imageSubtotal),
 		"{segments}", segments.String(),
-		"{kernel}", routerLabSize(sizes.KernelBytes), "{filesystem}", routerLabSize(sizes.FilesystemBytes),
-		"{browser}", routerLabSize(browserBytes), "{ze}", routerLabSize(sizes.ZeBytes),
+		"{kernel}", formatDownloadMB(kernel), "{filesystem}", formatDownloadMB(filesystem),
+		"{browser}", formatDownloadMB(browser), "{ze}", routerLabSize(sizes.ZeBytes),
 		"{base}", routerLabSize(sizes.BaseArchiveBytes), "{configs}", routerLabSize(sizes.ConfigBytes),
 	).Replace(routerLabSizeTemplate)
-	return download, nil
+	return routerLabDownload{
+		summary:   routerLabDownloadSummary(imageSubtotal + browser),
+		breakdown: breakdown,
+		sha256:    sizes.SHA256,
+	}, nil
+}
+
+func roundedDownloadHundredths(bytes int64) int64 {
+	const bytesPerHundredthMB = 10_000
+	return bytes/bytesPerHundredthMB + (bytes%bytesPerHundredthMB+bytesPerHundredthMB/2)/bytesPerHundredthMB
+}
+
+func formatDownloadMB(hundredths int64) string {
+	var label textbuf.Buffer
+	fraction := hundredths % 100
+	return label.Int(hundredths / 100).Byte('.').Int(fraction / 10).Int(fraction % 10).Str(" MB").String()
+}
+
+func routerLabDownloadSummary(hundredths int64) string {
+	return "About " + formatDownloadMB(hundredths) + " to download"
 }
 
 func routerLabSize(bytes int64) string {

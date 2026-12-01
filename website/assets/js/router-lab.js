@@ -16,6 +16,10 @@ const ports = document.querySelector("#router-lab-ports");
 const elapsed = panel.querySelector("#router-lab-elapsed");
 const guideTabs = Array.from(document.querySelectorAll(".lab-guide-tabs [role=tab]"));
 const routerReady = /^(Ze[12]) is ready\.$/;
+const startupTrace = /^\[\d{2}:\d{2}:\d{2} UTC\] \+ /;
+const startupNotice = /^(?:created live store: |Starting ze with config: |web UI default: |web server listening on |Ze running\. |Both routers are ready\.$)/;
+// Ze uses both slog's ISO timestamp and the standard logger's UTC date and time.
+const zeLogHeader = /^(?:time=\d{4}-\d{2}-\d{2}T(\d{2}:\d{2}:\d{2})(?:\.\d+)?Z|\d{4}\/\d{2}\/\d{2} (\d{2}:\d{2}:\d{2})) (?=(?:level=)?([A-Z]+)\b)/;
 const imageDigest = start.dataset.imageSha256;
 const snapshotVersion = [imageDigest, start.dataset.cpus, start.dataset.memoryMib].join("/");
 const snapshotDB = imageDigest && window.indexedDB ? new Promise((resolve, reject) => {
@@ -165,11 +169,30 @@ function startupTime() {
     return "[" + new Date().toISOString().slice(11, 19) + " UTC] ";
 }
 
-function appendStartupOK(log, service, time = startupTime()) {
+function appendStartupResult(log, message, time = startupTime(), warning = false) {
     const indicator = document.createElement("span");
-    indicator.className = "router-lab-startup-ok";
-    indicator.textContent = "[ OK ]";
-    log.append(indicator, " " + time + service + "\n");
+    indicator.className = warning ? "router-lab-startup-warn" : "router-lab-startup-ok";
+    indicator.textContent = warning ? "[ WARN ]" : "[ OK ]";
+    log.append(indicator, " " + time + message + "\n");
+}
+
+function appendStartupLine(log, line, receivedAt) {
+    if (!line.trim()) return;
+    if (startupTrace.test(line)) {
+        log.append(line + "\n");
+        return;
+    }
+    if (/^Waiting for Ze[12] /.test(line)) {
+        log.append(receivedAt + line + "\n");
+        return;
+    }
+    const header = zeLogHeader.exec(line);
+    if (header) {
+        const [timestamp, isoTime, standardTime, level] = header;
+        appendStartupResult(log, line.slice(timestamp.length), "[" + (isoTime || standardTime) + " UTC] ", level !== "INFO" && level !== "DEBUG");
+        return;
+    }
+    appendStartupResult(log, line, receivedAt, !routerReady.test(line) && !startupNotice.test(line));
 }
 
 async function startRouters(current, signal) {
@@ -183,15 +206,11 @@ async function startRouters(current, signal) {
     });
     const appendLines = lines => {
         if (session !== current || !lines.length) return;
-        // Commands carry their execution time from the guest. For other
-        // output, keep the original line and stamp it when the page receives it.
+        // The guest supplies timestamps for traces and logger messages.
+        // Plain notices use the time the browser received the chunk.
         const prefix = startupTime();
         const output = document.createDocumentFragment();
-        for (const line of lines) {
-            const ready = routerReady.exec(line);
-            if (ready) appendStartupOK(output, ready[1], prefix);
-            else output.append((/^\[\d{2}:\d{2}:\d{2} UTC\] /.test(line) ? line : prefix + line) + "\n");
-        }
+        for (const line of lines) appendStartupLine(output, line, prefix);
         if (lines.some(line => /^(Waiting for Ze[12] |Ze[12] is ready\.)/.test(line))) {
             const jit = current.vm.stats?.().jit;
             if (jit) {
@@ -529,7 +548,7 @@ async function boot(resuming = false) {
         current.vm = vm;
         const activeCPUs = vm.stats?.().cpus;
         if (activeCPUs) {
-            appendStartupOK(current.log, "Linux " + (resuming ? "resumed" : "booted") + " with " + activeCPUs + " vCPU and " + vm.memoryMiB + " MiB of RAM.");
+            appendStartupResult(current.log, "Linux " + (resuming ? "resumed" : "booted") + " with " + activeCPUs + " vCPU and " + vm.memoryMiB + " MiB of RAM.");
         }
         void vm.exited.then(result => {
             current.exit = result;
