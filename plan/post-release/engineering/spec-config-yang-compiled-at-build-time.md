@@ -2,7 +2,7 @@
 
 | Field | Value |
 |-------|-------|
-| Status | in-progress |
+| Status | blocked |
 | Priority | P3 |
 | Subsystem | config-cli |
 | Release reason | Release-independent config yang compiled at build time work; historical findings do not establish a current product defect. |
@@ -13,6 +13,23 @@
 | Updated | 2026-12-01 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
+
+## Blocker
+
+The corrected full-daemon Mac run still needs to verify AC-6, AC-18, AC-19
+and AC-26. Rex's `laptop` control socket refuses connections. Once the Mac
+connection returns, run the same full-featured BGP config and build flags
+against `b30a22b88e` and `576551c809`. The first C3 run exceeded the
+registration-plus-link and validator budgets. The Linux profiles below
+measure the allocation fixes in the startup path.
+<!-- source: internal/component/plugin/all/schema_build_bench_test.go -- BenchmarkSchemaBuildStages -->
+<!-- source: internal/component/config/cli/cmd_validate.go -- runValidation -->
+
+The per-checkout cache design has an independent approval for `c3d8647cacf1`.
+The owner chose first-build generation and ignored outputs in the session.
+Formal closure needs the terminal approval for that digest. The earlier
+terminal approval covers `fcb8a36a7b26`.
+<!-- source: internal/le/spec/design/approval.go -- DesignDigest -->
 
 ## Resume audit (2026-12-01)
 
@@ -114,11 +131,12 @@ Owner decisions and statements, in his words:
 | 2026-10-16 | The goal | "compile [the YANG] at build time, use go:generate script and import" |
 | 2026-10-16 | Why the compiler stays in `ze` | "I want people to be able to write their own plugins in Go or any other language and load them at startup" |
 | 2026-11-17 | Start the work | "Complete in that case, write a spec for that optimization and complete the work we have done there. We can start that optimization in a different tree closed phase nine." |
-| 2026-11-18 | Q11 / OD-1: per-module generated Go committed beside each `.yang`, against "way 3" (one prepared file per build) | "Per module." |
+| 2026-11-18 | Q11 / OD-1: per-module generated Go against "way 3" (one prepared file per build) | "Per module." |
 | 2026-11-18 | OD-5: may the generator refuse a leafref whose target lies outside its module's import closure | "No leaf ref must work cross module." |
 | 2026-11-18 | OD-4: child order, after a before and after example | "Yes, I keep the order of the definition." (his decision D-1 of 2026-10-28 stands) |
 | 2026-11-18 | OD-2: may the `--plugin` text hand-over and the test of its case be deleted | "Okay, do what you need." |
 | 2026-12-01 | Freshness of compiled YANG | "we should use/store the hash of the yang we pre-compiled and check against it to prevent to use changed yang cache" (recorded in `docs/architecture/config/yang-config-design.md`, "Design decisions") |
+| 2026-12-01 | Storage of compiled YANG | "any new download would have to generate it ONCE and it is acceptable vs adding generated code to the repo" |
 
 OD-3 is not a new owner answer. The main session told him on 2026-11-18 that
 it would treat both release fixes as landing first unless he objected, and he
@@ -291,7 +309,7 @@ own checks under 4%. The lowering adds about 7% more.
 
 **Behavior to change:**
 - No run-time parse or resolve of a compiled-in module. The compiler stays in `ze` for external modules; a start with no external plugin calls it zero times (AC-7).
-- Schema defects fail `go generate` / `./le yang glue update` and the freshness check, never a daemon start.
+- Supported builds generate the cache when it is missing or stale. Schema defects fail generation before the daemon build.
 - A start that declares an external plugin compiles that plugin's modules against their import closure and links them to the compiled-in value; it does not parse or resolve the whole compiled-in set (AC-18).
 - The `--plugin` text hand-over (`CollectPluginYANG`, the module-text arguments of `YANGSchemaWithPlugins` and `YANGValidatorWithPlugins`, `loadYANGModules`, `Resolved.HoldsModuleText`) is deleted in C3, with the design page section "Joining a module that no `init()` registered" corrected and `TestReloadVerifierRetainsSelectedPluginSchema` removed in the same commit (owner go-ahead 2026-11-18). The flag stays.
 
@@ -301,9 +319,10 @@ own checks under 4%. The lowering adds about 7% more.
 |-----------|------------------------------------------|--------------------|-------------------------------------------------------------------|
 | The loader and its checks | `config/yang/loader.go` `Loader`, `Resolve`; `loader_structure.go`, `loader_abnf.go`, `loader_grammar.go`, `enum_assignment.go`, `pattern.go` | Parses every registered text and resolves the set in each process | Replaces at run time for compiled-in modules: the same code becomes the compiler, run at generation and for external modules; it moves to `config/yang/compiler` in C3 (package layout) |
 | The checked set type | `loader.go` `Resolved` | The only type a reader of a checked module set takes | Extends: it becomes the linked compiled schema, same guarantee and accessors |
-| The generated YANG glue | `internal/le/yang/glue`, `./le yang glue update` and `check` | Generates `embed.go` and `register.go` of every `yang/` package, committed, with a freshness check | Extends: it also emits `compiled.go`; `embed.go` goes |
-| Freshness of generated Go inputs | `TestYANGGlueCurrent`, `TestGeneratedPluginImportsCurrent`, `generationActions` and `generationChecks` (`internal/le/repo/generate.go`) | Every generated Go build input is committed and checked | Extends: the compiled output joins the same lists |
-| Daemon build runners | `internal/le/build/compile/daemon.go` `BuildDaemon`, `internal/le/build/compile/build.go` `execute`, `ze` build branch | `BuildDaemon` selects the daemon plan and hands it to `execute`, which invokes the runner. The `ze` launcher builds on first use. `DaemonInputs` in `inputs.go` inventories build inputs. | Check the generated schema's source hashes on the daemon build paths before they invoke the compiler. Keep host-driver and installer-only plans out of the daemon check. |
+| The generated YANG glue | `internal/le/yang/glue`, `./le yang glue update` and `check` | Generates `embed.go` and `register.go` of every `yang/` package, committed, with a freshness check | Generates ignored `compiled.go` and `register.go` on the first build. The handwritten YANG and generator stay in Git. |
+| Freshness of generated Go inputs | `TestYANGGlueCurrent`, `TestGeneratedPluginImportsCurrent`, `generationActions` and `generationChecks` (`internal/le/repo/generate.go`) | Every generated Go build input is committed and checked | Build entry points check the local YANG cache against its hashes and regenerate it when necessary. The byte-for-byte check remains available. |
+| Daemon build runners | `internal/le/build/compile/daemon.go` `BuildDaemon`, `internal/le/build/compile/build.go` `execute`, `ze` build branch | `BuildDaemon` selects the daemon plan and hands it to `execute`, which invokes the runner. The `ze` launcher builds on first use. `DaemonInputs` in `inputs.go` inventories build inputs. | Prepare the YANG cache in the tree that will be built. Record source and compiler inputs for build provenance. |
+| Development tool bootstrap | `le` `build_le`; `internal/le/repo/export/build.go` `BuildLe` | Builds a host executable from the selected checkout or Git export. | Generate the missing YANG cache with the selected tree's generator before the host build. Historical exports use their original bootstrap. |
 | Module registration from `init()` | `config/yang/register.go` `RegisterModule`; each `yang/` package's `register.go` | Registers module text; blank imports order a module after its imports | Extends: registers the compiled module and links its grafts |
 | The schema caches | `config/yang_schema.go` `resolvedCache`, `yangSchemaCache`, `yangValidatorCache` | Build the schema and validator once per module set, keyed on the `Resolved`, so they follow the publish | Extends (OD-8): kept, keyed on the linked value. The lowering is not compiled |
 | Checked schema lowering | `config/yang_schema.go` `schemaFromResolved`, `recordSchemaBuildError` and `flushSchemaBuildErrors`; `yang_schema_order.go` `definitionOrder` | Builds `config.Schema`, collecting build errors as it lowers nodes and orders their children. | Keep one checked lowering function over a supplied linked value for generation and external joins. Keep the checks and keep their per-build state local. |
@@ -331,6 +350,12 @@ own checks under 4%. The lowering adds about 7% more.
 | Document | Section | Derived from | Binding statement | Verdict | How this design stands against it |
 |----------|---------|--------------|-------------------|---------|-----------------------------------|
 | `docs/architecture/config/yang-config-design.md` | Design decisions | Module loader, compiler and registry | "we should use/store the hash of the yang we pre-compiled and check" | agrees | Record the input hashes and verify them before a daemon build uses the generated schema. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | Build-time cache and download | "A fresh download generates the built-in YANG cache on its first build." | agrees | Generate the ignored local cache from the checked-in YANG and generator. |
+| `docs/architecture/bgp/structural-forwarding.md` | Design decisions | Plugin registry | "Record the exact count, latest reason and time for each peer and route refusal class." | agrees | Schema registration supplies configuration and commands without changing refusal accounting. |
+| `docs/architecture/cli/command-namespacing.md` | Design decisions | Generated command declarations and their readers | "An operational command token position after a shared prefix accepts fixed keywords or operator-supplied values." | agrees | The linked schema supplies the same fixed and variable command tokens. |
+| `docs/architecture/api/commands.md` | Design decisions | Daemon CLI command schema | "When BGP graceful restart is enabled, reserve storage for its restart marker before it is needed." | agrees | Preserve command declarations and graceful restart handling. |
+| `docs/architecture/core-design.md` | Design decisions | Daemon startup, configuration and plugin registry | "An incomplete BGP peer definition, an undecodable peer family or a dynamic group that cannot construct its members is reported for the affected peers." | agrees | Preserve the configuration and engine startup inputs used to report peer failures. |
+| `docs/architecture/core-design.md` | Design decisions | Daemon configuration and reload | "An accepted configuration commit retries every BGP neighbour whose effective definition requires re-establishment" | agrees | Preserve the parsed peer definitions used by the commit path. |
 | `docs/architecture/api/commands.md` | Design decisions | Command tree and argument metadata readers | "The pipe wins: a command path names the subject and stops; scope," | agrees | Keep command paths and their declared pipe operations through the same command-tree reader. |
 | `docs/architecture/api/commands.md` | Design decisions | Command tree and argument metadata readers | "A pipe operation works on the answer of the command before it." | agrees | Preserve generic pipe behavior and command-specific operation data while changing their metadata representation. |
 | `docs/architecture/plugin/plugin-system.md` | Design decisions | External module join and configuration publication | "With no daemon running, a command that parses a config starts each" | agrees | Keep the offline declaration query, join, and publication sequence. |
@@ -385,13 +410,14 @@ own checks under 4%. The lowering adds about 7% more.
 | `docs/architecture/fleet-interface.md` | Design decisions | Daemon web schema adapter | "For Force complete on a staged rollout, Thomas chose “Leave unstarted devices" | agrees | Keep the force-complete behavior and its existing entry point. |
 | `docs/architecture/fleet-interface.md` | Design decisions | Daemon web schema adapter | "Thomas chose “Add the device Alarms tab”. The post-release device page offers" | agrees | Keep the fleet assignment paths and current toolbar behavior. |
 | `ai/doors/system.md` | The core knows nothing, and everything registers | Component composition | "Always-on code MUST NOT import a gated package." | agrees | Keep per-package registration and use generated imports only for the module dependencies of the package that needs them. |
-| `ai/doors/config-yang.md` | Boundaries | Config generator contract | "regenerates each `yang/` package's `embed.go` and `register.go`." | departs | Replace embedded built-in source registration with compiled output and check source hashes before use. |
-| `docs/architecture/config/yang-config-design.md` | Phase 2: Registered (plugin-contributed) | Built-in schema producer | "Each component embeds its own `.yang` files and registers them at import time." | departs | Register each compiled module from generated Go and link the registered set. |
-| `docs/architecture/config/yang-config-design.md` | Joining a module that no `init()` registered | Command-line plugin schema and external join | "a compiled-in plugin that is selected on the command line" | departs | The built-in plugin uses its generated registration, so C3 retires the command-line text hand-over. External joins continue from declarations. |
-| `docs/architecture/config/yang-config-design.md` | Who publishes: boot, and a command with no daemon | Offline publication contract | "Only the daemon publishes the module of an external plugin." | departs | Correct the stale section to the existing offline declaration and publication contract. Compiler selection follows whether the module is built-in or external. |
-| `docs/architecture/config/yang-config-design.md` | Publishing the joined set to the whole process | External publication | "swaps the joined `Resolved` into" | agrees | Publish the validated candidate as a single immutable linked value, preserving fixed-set boundaries. |
+| `ai/doors/config-yang.md` | Where it sits | Configuration module registration | "Each component embeds its `.yang` files and registers them from `init()`" | departs | Supported builds generate compiled declarations. Package initialization registers the generated declarations. |
+| `ai/doors/config-yang.md` | Boundaries | Config generator contract | "Supported builds generate each `yang/` package's" | agrees | Check source hashes before using the local output. |
+| `docs/architecture/config/yang-config-design.md` | 3. Module Loading | Built-in schema producer | "A built-in module's Go package registers its immutable `model.Module`" | agrees | Register each compiled module from generated Go and link the selected set. |
+| `docs/architecture/config/yang-config-design.md` | Joining a module that no `init()` registered | Command-line plugin schema and external join | "The compiler loads the external sources and the" | agrees | A selected built-in uses its compiled registration. External joins compile the declarations and their dependencies. |
+| `docs/architecture/config/yang-config-design.md` | Who publishes: boot, and a command with no daemon | Offline publication contract | "Offline config commands read Stage 1 declarations in query mode." | agrees | Live boot and offline queries use the same checked join. |
+| `docs/architecture/config/yang-config-design.md` | Publishing the joined set to the whole process | External publication | "publication puts the accepted `Resolved` into the shared cache" | agrees | Publish the validated candidate as a single immutable linked value, preserving fixed-set boundaries. |
 | `docs/architecture/config/syntax.md` | Child order | Schema ordering | "The children of a block print in YANG definition order, never in name order" | agrees | Save the established definition positions during emission and use them to attach grafts. |
-| `docs/architecture/command-ownership.md` | YANG as Data, Not Code | Generated imports | "(`embed.go`, `register.go`) are generated by codegen from the `.yang` files" | departs | Generate compiled data and registration from discoverable source. Check their input hashes before build. |
+| `docs/architecture/command-ownership.md` | YANG as Data, Not Code | Generated imports | "Both files are local build output." | agrees | Generate compiled data and registration from discoverable source. Check their input hashes before build. |
 | `docs/plugin-development/schema.md` | What works today | External plugin guide | "with no daemon running, offline config commands start each declared external program in query mode" | agrees | Preserve offline and live declaration paths and the original schema query contract. |
 | `ai/doors/le-tooling.md` | Boundaries | Generator bootstrap | "Never import `internal/le` from product code" | agrees | The standalone generator depends on compiler and model, and the daemon has no development tool import. |
 | `rfc/short/rfc7950.md` | Compliance Checklist | Compile and link constraints | "[RFC7950-6.4-2] [MUST] The XPath expressions MUST be syntactically correct, and all prefixes used MUST be present in the XPath context (see Section 6.4.1). (§6.4) {gap: walkTree evaluates no when, unique or choice; plan/release/fixes/spec-config-yang-when-unique-choice.md}" | agrees | External name resolution retains the written module and its imports, and the compiled path checker keeps the same namespace verdict. |
@@ -407,7 +433,7 @@ own checks under 4%. The lowering adds about 7% more.
 
 ### Transformation Path
 1. Discover the built-in YANG inputs and take one byte snapshot. Compile each module with its imports and includes. Emit its data and contributions with source locations, declaration order, reference context, reusable groupings, identity declarations, and deviations. Validate the complete linked tree and the schema-build constraints before writing generated files or hashes.
-2. The daemon build tooling checks the input inventory and SHA-256 hashes before using generated files. CI also compares regenerated bytes. A standalone generator and checker can run without linking generated YANG packages.
+2. The build tools ensure the target tree's local cache. Matching source, compiler and artifact SHA-256 hashes allow reuse. Otherwise the standalone tool generates from the current source before Go builds the target. CI also compares regenerated bytes.
 3. Generated package init registers modules for the selected feature tags. The registry batches the link on first schema use. Link applies augmentations in D-1 order, attaches registered participant contributions from the compiled template, applies deviations, and builds the identity graph. A built-in link error is a build defect, reported as a `BUG` naming the module.
 4. At start, `runYANGConfig` reads the first-pass roots and receives external declarations from Stage 1. Offline commands also collect declarations, in query mode. Both compile the declared modules and their import and include closure, link their contributions with the built-in set, and publish the validated candidate before the full parse. A refusal preserves the prior set. Publication fixes the set until restart.
 5. Config, command metadata, completion, validators, RPC extraction, and tools read the linked schema. Reader changes stop at their schema adapters. The homepage, VM image, and terminal UI are outside scope.
@@ -606,9 +632,9 @@ same refusal through schema construction and the generator before C3.
 | `go:generate` directive | One directive in `internal/component/config/yang/generate.go`, `go run github.com/ze-software/ze/internal/le/yang/glue/gen`; the `main` finds the root from `go.mod`, as `lepath.Root` does. It does not run `./le`, which links the generated output (Q3) |
 | Core modules | `ze-extensions.yang` and `ze-types.yang` leave the `go:embed modules` of `loader.go` for `config/yang/coreyang` in C3, with generated files; every generated `register.go` blank-imports `coreyang` through the normal import derivation |
 | `Registration.YANG` | Changes from text to a pointer to the compiled module in C3. Each `compiled.go` exports one variable per module named after it (`ZeDdosFlowspecConf` where the text variable was `ZeDdosFlowspecConfYANG`); the 73 sites name it. `YANGSchemas` and the schema CLI read name, namespace, imports and source from it; `ParseYANGMetadata` is deleted. `CollectPluginYANG` is deleted (OD-2); `GetInternalPluginYANG` and `GetAllInternalPluginYANG` stay as display lookups answering the compiled module |
-| Output per module package | `compiled.go` (header "Code generated by ./le yang glue update; DO NOT EDIT.") and `register.go`; `embed.go` deleted |
-| Freshness before use | Store SHA-256 digests of the exact source bytes used for each compiled module, including transitive imports and included submodules. Check the current file inventory and digests before Ze's daemon build tooling or CI accepts generated schema. Report the changed input and the regeneration command. An unchanged input set can reuse its compiled schema without parsing YANG to establish freshness. |
-| Generation and CI | Hash and compile the same snapshot. Write the generated code and its hashes only after the snapshot passes compilation and schema checks. `./le yang glue check` still compares generated bytes to catch changes to the generator or the output itself. Plain `go build` has no pre-build check hook, so Ze's build tooling must invoke the check explicitly. |
+| Output per module package | Generate `compiled.go` and `register.go` beside their source. Ignore both generated Go files and the hash manifest in Git. Remove the old tracked `embed.go` and generated `register.go` files through the C3 commit. |
+| Freshness before use | Store SHA-256 digests of exact source bytes, including imports and included submodules, and the generated Go files. The build reuses the local cache when all inputs match. It regenerates a missing or out-of-date cache before starting Go. An invalid edit stops the build with the source diagnostic. |
+| Generation and CI | Hash and compile the same snapshot. Publish the Go files and hashes only after compilation and schema checks pass. Supported builds call the standalone generator's `ensure` action. `./le yang glue check` still compares the generated bytes. For a raw Go build, first run `go generate ./internal/component/config/yang` or the standalone `ensure` action. |
 | Compiler at run time | Linked into `ze`; after C3 only `compiler.CompileExternal` is called, from the join. A call counter on the compiler's entry proves zero calls without an external plugin (AC-7) |
 
 ## Order against the two release fixes (OD-3, OD-4)
@@ -663,7 +689,7 @@ every other contributor uses `augment`.
 | Entry Point | → | Feature Code | Test |
 |-------------|---|--------------|------|
 | `go generate ./internal/component/config/yang/` | → | glue generator writes `compiled.go` per module | `TestGenerateWritesCompiledModuleBesideEachYANG` (`internal/le/yang/glue/yangglue_test.go`) |
-| Supported Ze daemon build with stale compiled Go | → | source-hash guard before the build runner | `TestDaemonBuildRefusesStaleCompiledYANG` |
+| Supported Ze daemon build with an empty, current or stale cache | → | ensure the generated schema before the build runner | daemon build tests |
 | Package init of `plugin/all` | → | registration and link into the linked value | `TestLinkedSchemaHoldsEveryLinkedModule` (`internal/component/plugin/all/schema_test.go`) |
 | `ze config validate` on a config using an augmented leaf | → | `config.Schema` built from the linked value | `test/parse/yang-compiled-augmented-leaf.ci` |
 | Editor `set` of an out-of-range value | → | `YANGValidator()` over the linked value | `test/editor/commands/yang-compiled-range-refused.et` |
@@ -674,10 +700,10 @@ every other contributor uses `augment`.
 
 | AC ID | Input / Condition | Expected Behavior |
 |-------|-------------------|-------------------|
-| AC-1 | `go generate ./internal/component/config/yang/` on a clean tree | Writes `compiled.go` and `register.go` beside every `yang/` module and in `internal/exabgp/migration/yang/`; a second run changes no byte; output equals `./le yang glue update` |
+| AC-1 | A fresh download followed by a supported build or `go generate ./internal/component/config/yang/` | Writes ignored `compiled.go` and `register.go` beside every `yang/` module and in `internal/exabgp/migration/yang/`, plus the local hash manifest. A second supported build reuses them without recompiling YANG. Explicit generation produces identical bytes. Git tracks none of this output. |
 | AC-2 | A fixture module with an undeclared `ze:comand` extension | Generation exits non-zero and prints the `ErrUndeclaredExtension` text naming module, file and line; writes no file |
 | AC-3 | Fixture modules carry one of: uncompilable pattern, descending `length`, duplicate enum value, restricted enum the base lacks, bad extension substatement, unresolved import, invalid typedef default, default naming an `if-feature` enum, absent augment target, duplicate augmented node, leafref prefix outside the declaration's imports, or a deviation the loader refuses today. | Generation refuses each with the existing diagnostic and source location. Valid deviations, identities, and any syntax already handled by the loader still compile. |
-| AC-4 | Keep the original generated Go and invoke the supported Ze daemon build entry with a valid edit, invalid edit, addition, or removal of a built-in `.yang` input. Edits cover the module, an import, and an included submodule. Observe whether the compiler runner starts. | The actual daemon build entry and CI refuse stale schema and identify the changed input before invoking the build runner. Regeneration restores freshness after a valid edit. For invalid YANG, regeneration reports the YANG error and leaves generated Go and hashes untouched. The byte comparison also refuses a hand edit to generated Go. |
+| AC-4 | Invoke the supported daemon build with an empty cache, a valid or invalid source change, an addition or removal, or edited generated Go. Cover imports and included submodules. | The build runner starts only after the cache matches the current inputs. Valid edits regenerate it. Invalid YANG reports the source error before the runner starts and leaves the last valid generation intact. An explicit check detects a hand edit to generated Go. |
 | AC-5 | In memory: `Emit` over every module, then `Link` per subset, each compared with a goyang whole-set resolve of the same subset's text, child order compared with the D-1 order function. Subsets: (1) every module; (2) the default daemon tags (`featuretags` plus the `go list -deps` of `plugin/all` that `internal/le/plugin/imports` derives); (3) the `ze_core` tags; (4) the closure of `ze-bgp-conf` plus `ze-graceful-restart`; (5) the closure of `ze-iface-conf` with no augmenter; (6) the default set plus a fixture external module that augments a compiled-in container and carries a leafref into it, linked by `Join` | Equal node by node: name, kind, module, config, mandatory, presence, default, key, unique, list bounds, when, must, extensions, type facts including the qualified leafref path, child order |
 | AC-6 | Benchmarks on the owner's Mac, no `-race` | Registration and link of every module at most 5 ms; `YANGValidator()` at most 1 ms per call; `config.YANGSchema()` build time reported |
 | AC-7 | `ze` starts with a config naming no external plugin | The compiler's call counter reads zero after start (`TestStartWithoutExternalPluginsCompilesNothing`) |
@@ -829,9 +855,9 @@ A full-featured daemon currently parses and resolves its entire built-in
 schema on startup. With compiled schema, a plugin-free start links its Go
 data and never invokes the YANG parser. An external plugin adding a leafref
 to a built-in list still passes through the declaration join before the
-full config parse. An edit to an imported built-in YANG file now invalidates
-each dependent compiled schema, and a build names the input and asks for
-regeneration.
+full config parse. An edit to an imported built-in YANG file invalidates
+the dependent compiled schema. The next supported build regenerates it
+from the current sources.
 
 ### Alternatives set aside
 
@@ -844,15 +870,14 @@ Use one static Ze model and one runtime linker instead.
 
 | Document | Before | After |
 |----------|--------|-------|
-| `ai/doors/config-yang.md` | Glue embeds source text. | Glue generates compiled data and registration, with an input-hash check. |
-| `docs/architecture/config/yang-config-design.md` | Built-ins go through initialization-time source registration and runtime resolution. Command-line plugin selection can supply an extra source module. The offline section describes an older policy. | Built-ins arrive compiled. Selection uses that registration. External plugins retain the current live and offline declaration routes. |
-| `docs/architecture/command-ownership.md` | `yang/` packages generate `embed.go` and `register.go`. | Generate `compiled.go` and `register.go` from the handwritten YANG, preserving dependency imports. |
+| `ai/doors/config-yang.md`, Where it sits | Components embed source at build time and register it at initialization. | Supported builds generate compiled declarations in the local cache. Package initialization registers those declarations. |
 
 ### Choices for Thomas
 
 Thomas selected per-module data, definition order, cross-module leafrefs,
 and removal of built-in text hand-over in November. On December 1 he chose
-to store and check the hashes of the source inputs. The native approval
+to store and check the hashes and generate the local cache on the first
+build of a download. The native approval
 records the current design digest before implementation. The most delicate
 part to review is a deviation supplied by an external plugin that changes
 a target referred to outside its import closure. AC-25 holds that case to
@@ -907,7 +932,7 @@ fallback. Each commit is built from several work packages on the branch.
    - Generate `compiled.go` and `register.go` for every module. Move core modules to `coreyang`. Register module data at init and link the registered built-in set on first schema use.
    - Move the loader, the checks and `Emit` to `config/yang/compiler`; add `CompileExternal`; `Join` takes compiled modules; `config.JoinExternalModules` and `config.PublishExternalModules` compile then join.
    - Delete in the same commit: the run-time compile of compiled-in modules; text `RegisterModule`, `Module.Content`, `RegisterModuleForTest`, `Modules()`; every `embed.go`; `ParseYANGMetadata`; the generation key; the `--plugin` text hand-over (`CollectPluginYANG`, `loadYANGModules`, `HoldsModuleText`, the module-text arguments), with the design page section "Joining a module that no `init()` registered" corrected and `TestReloadVerifierRetainsSelectedPluginSchema` removed (owner go-ahead 2026-11-18; the commit body cites it).
-   - Switch the `Registration.YANG` sites to the compiled model. Enforce source-hash checks in daemon build tooling and CI. Keep the query and live declaration paths feeding the same compiler and link.
+   - Switch the `Registration.YANG` sites to the compiled model. Have build tooling and CI prepare the ignored cache from the target tree's sources. Keep the query and live declaration paths feeding the same compiler and link.
    - Migrate the 200 test files (AC-14).
    - Measure the other schema caches (`gnmi` `schemaOnce`, `traffic` and `firewall` `backendGateSchemaOnce`, `command.go` `validateOnce`) and delete each one with no measured need.
    - Tests: `TestLinkedSchemaHoldsEveryLinkedModule`, `TestGraftMissingTargetIsBUG`, `TestLinkedSchemaConcurrentReaders`, `TestCrossModuleLeafrefs`, `TestRuntimeSchemaPackageImportsNoGoyang`, `TestCommandLinePluginRootParses`, benchmarks, AC-7, AC-10, AC-12, AC-14, AC-18, AC-22, AC-24, `external-yang-leafref-cross-module.ci`.
@@ -922,6 +947,12 @@ fallback. Each commit is built from several work packages on the branch.
 | Compiled-in BGP plugin | `bgpls-export-lifecycle` passed on the full `zetest` build of `dd14219d61`. The daemon started `--plugin ze.bgp-ls-export`, accepted that plugin's configuration, and completed the UPDATE lifecycle in 6.0 seconds. The 360 Go cache files were regenerated from the same revision. |
 | External joins | The production join preserves late bus participants, rejects duplicate effective config children, and passes the seven cross-module leafref cases. The live external leafref fixture received its config on the Mac. |
 | Editor race suite | PASSED in 133.849 seconds with `b9c8664fc4` and the demo session's existing field-allowlist correction supplied in the test overlay. `TestCompletionShowsOwnerAndAugmentSummaries` uses one root definer and one augment. `TestMergeKeepsEveryDeclarationsHelp` covers distinct, repeated and absent summaries. |
+| Cache admission and publication | The scoped full-featured Linux run passed `TestDaemonBuildRefusesStaleCompiledYANG`, `TestEnsureCompiledSharesColdGeneration`, `TestGenerateRefusesInvalidLoweredSchema`, and the interface-name keeper check through the current publication API. |
+| RFC evidence | `98020c17e5` rejudged 22 YANG and OSPF audit rows, resealed 13 byte-identical test bodies, and replaced eight loader replays with producer mutations that fail the intended assertions. The RFC 7950 section 6.5 verdict records the difference between the typedef tests and the schema-node path requirement. |
+
+The repository-wide RFC check still reports 208 findings. The rerun reported
+no findings against RFC 7950, RFC 2328 or RFC 5340, and the interface test
+package passed its scoped check.
 
 The first matched Mac comparison used `b30a22b88e` before C2 and
 `9f6759f99b` after C3. Both builds used Go 1.27.4 on an Apple M4 Max, with
@@ -1040,7 +1071,7 @@ Re-estimated 2026-11-18 from the re-measured reach.
 
 - From the P0 baseline: text load and goyang's processing are about 96% of a build's allocations, so only a form that skips both at start changes a start much.
 - External compilation parses the declared modules and their import and include closure. Deviations can change targets used by built-in modules outside that closure. Check those references in linked compiled data, without parsing the rest of the set (AC-18, AC-25).
-- Every Go build input generated today is committed and has a freshness test.
+- Built-in YANG Go is a local build cache. The handwritten sources and generator carry its reproducible inputs in Git.
 
 ## Key Design Decisions
 | Decision | Alternatives Considered | Rationale |
