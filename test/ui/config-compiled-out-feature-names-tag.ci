@@ -17,6 +17,9 @@ fib {
     vpp {
     }
 }
+interface {
+    backend vpp;
+}
 EOF_FIB_VPP
 
 tmpfs=fib-typo.conf:refused=config-parse:terminator=EOF_FIB_TYPO

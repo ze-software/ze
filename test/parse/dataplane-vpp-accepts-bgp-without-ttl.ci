@@ -21,6 +21,10 @@ bgp {
 		session {
 			asn { local 65533; remote 65534; }
 		}
+		filter {
+			import { final reject; }
+			export { final reject; }
+		}
 	}
 }
 EOF_CONF

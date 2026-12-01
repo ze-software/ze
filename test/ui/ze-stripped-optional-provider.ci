@@ -21,6 +21,9 @@ traffic {
         backend vpp
     }
 }
+interface {
+    backend vpp;
+}
 EOF_TRAFFIC_VPP
 
 tmpfs=traffic-tc.conf:terminator=EOF_TRAFFIC_TC
@@ -55,6 +58,9 @@ EOF_INTERFACE_NETLINK
 tmpfs=firewall-vpp.conf:terminator=EOF_FIREWALL_VPP
 firewall {
     backend vpp
+}
+interface {
+    backend vpp;
 }
 EOF_FIREWALL_VPP
 

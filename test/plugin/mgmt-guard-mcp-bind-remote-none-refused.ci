@@ -9,7 +9,7 @@
 
 option=exclusive:group=mgmt-guard
 
-stdin=ze-bgp:terminator=EOF_CONF
+stdin=ze-bgp:refused=config-mcp-invalid:terminator=EOF_CONF
 environment {
 	mcp {
 		enabled true

@@ -12,7 +12,7 @@
 
 option=exclusive:group=mgmt-guard
 
-stdin=ze-bgp:terminator=EOF_CONF
+stdin=ze-bgp:refused=config-gnmi-invalid:terminator=EOF_CONF
 environment {
 	gnmi {
 		enabled true
