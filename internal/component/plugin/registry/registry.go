@@ -1145,8 +1145,8 @@ func InProcessDecoders() map[string]func(input, output *bytes.Buffer) int {
 	return m
 }
 
-// YANGSchemas returns the compiled module declared by each plugin with YANG.
-// Only includes plugins that registered a YANG schema.
+// YANGSchemas returns a detached copy of each plugin's declared compiled
+// module. Only includes plugins that registered a YANG schema.
 func YANGSchemas() map[string]*model.Module {
 	mu.RLock()
 	defer mu.RUnlock()
@@ -1154,7 +1154,7 @@ func YANGSchemas() map[string]*model.Module {
 	m := make(map[string]*model.Module)
 	for _, reg := range plugins {
 		if reg.YANG != nil {
-			m[reg.Name] = reg.YANG
+			m[reg.Name] = cloneYANGModule(reg.YANG)
 		}
 	}
 	return m

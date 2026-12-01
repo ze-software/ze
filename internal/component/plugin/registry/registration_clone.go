@@ -4,7 +4,11 @@
 
 package registry
 
-import "reflect"
+import (
+	"reflect"
+
+	"github.com/ze-software/ze/internal/component/config/yang/model"
+)
 
 // cloneRegistration answers a copy of reg that shares no slice, map or
 // pointer with it, nested ones included (a CommandDecl's Args, a
@@ -34,12 +38,19 @@ func cloneDoctorCheck(check *DoctorCheckDef) DoctorCheckDef {
 	return clone
 }
 
+// cloneYANGModule detaches one immutable compiled declaration for display
+// callers that do not need the rest of the registration.
+func cloneYANGModule(module *model.Module) *model.Module {
+	clone := new(model.Module)
+	deepCopyInto(reflect.ValueOf(clone).Elem(), reflect.ValueOf(module).Elem())
+	return clone
+}
+
 // deepCopyInto writes a copy of source into target, which MUST be settable,
 // of source's type, and hold its zero value.
 //
-// The recursion follows the static type of Registration, whose nesting is a
-// fixed few levels (a slice of structs holding slices), so the type bounds
-// its depth; the data never does, because no type it holds refers to itself.
+// The recursion follows the populated references in the source. Compiled
+// YANG nodes and types can nest recursively but declarations have no cycles.
 // An interface, a channel or an unsafe pointer cannot be copied without
 // sharing what it refers to, so a Registration that holds one is a Ze defect
 // and panics.

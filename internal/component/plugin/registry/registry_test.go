@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"net"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -393,16 +394,25 @@ func TestInProcessDecoders(t *testing.T) {
 	}
 }
 
-// TestYANGSchemas verifies that only plugins with YANG are included.
+// TestYANGSchemas verifies that only plugins with YANG are included and
+// writing into an answer or registration input leaves the stored schema intact.
 //
-// VALIDATES: YANGSchemas filters to plugins with non-empty YANG.
-// PREVENTS: Empty schema entries in config validation.
+// VALIDATES: YANGSchemas returns detached copies of the declared modules.
+// PREVENTS: Empty entries or caller writes affecting schema readers.
 func TestYANGSchemas(t *testing.T) {
 	t.Cleanup(func() { Reset() })
 
+	schemaFixture := func() *model.Module {
+		return &model.Module{
+			Name:    "test",
+			Sources: []model.Source{{Name: "test", Text: "module test"}},
+			Nodes: []*model.Node{{Name: "service", Children: []*model.Node{{
+				Name: "mode", Type: &model.Type{Name: "string", Kind: model.TypeString},
+			}}}},
+		}
+	}
 	reg1 := validReg("withYANG")
-	expected := &model.Module{Name: "test"}
-	reg1.YANG = expected
+	reg1.YANG = schemaFixture()
 	reg2 := validReg("withoutYANG")
 
 	if err := Register(reg1); err != nil {
@@ -411,13 +421,27 @@ func TestYANGSchemas(t *testing.T) {
 	if err := Register(reg2); err != nil {
 		t.Fatal(err)
 	}
+	reg1.YANG.Sources[0].Text = "changed input"
+	reg1.YANG.Nodes[0].Children[0].Type.Name = "changed input type"
 
+	expected := schemaFixture()
 	schemas := YANGSchemas()
 	if len(schemas) != 1 {
 		t.Fatalf("expected 1 schema, got %d", len(schemas))
 	}
-	if schemas["withYANG"] != expected {
-		t.Errorf("unexpected YANG: %v", schemas["withYANG"])
+	first := schemas["withYANG"]
+	if !reflect.DeepEqual(first, expected) {
+		t.Fatalf("unexpected YANG after changing the registration input: %+v", first)
+	}
+	first.Name = "changed answer"
+	first.Sources[0].Text = "changed answer text"
+	first.Nodes[0].Children[0].Type.Name = "changed answer type"
+	delete(schemas, "withYANG")
+	if next := YANGSchemas()["withYANG"]; !reflect.DeepEqual(next, expected) {
+		t.Errorf("writing into YANGSchemas changed its next answer: %+v", next)
+	}
+	if next := Lookup("withYANG").YANG; !reflect.DeepEqual(next, expected) {
+		t.Errorf("writing into YANGSchemas changed Lookup's answer: %+v", next)
 	}
 }
 

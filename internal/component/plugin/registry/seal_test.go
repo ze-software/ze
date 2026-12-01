@@ -489,47 +489,61 @@ func callsAny(fn *ast.FuncDecl, names ...string) bool {
 	return found
 }
 
-// filledRegistration answers a Registration whose every slice and map holds
-// one filled element and whose every scalar is set, nested types included,
-// so every reference the type can hold is present. Function fields stay nil:
+// filledRegistration fills every reference field, including nested ones.
+// Recursive references hold two levels of data. Function fields stay nil:
 // they are shared by design and reflect.DeepEqual can compare only nil ones.
 // It is deterministic, so two calls answer equal values that share nothing.
 func filledRegistration(t testing.TB, name string) Registration {
 	t.Helper()
 	var reg Registration
-	fillValue(t, reflect.ValueOf(&reg).Elem(), "Registration")
+	fillValue(t, reflect.ValueOf(&reg).Elem(), "Registration", make(map[reflect.Type]int))
 	reg.Name = name
 	return reg
 }
 
+const maxFixtureReferenceDepth = 2
+
+func fixtureReferenceKind(kind reflect.Kind) bool {
+	return kind == reflect.Slice || kind == reflect.Map || kind == reflect.Pointer
+}
+
 // fillValue sets v, which holds its zero value, to a non-zero value of every
-// kind it reaches; path names v in a failure. The depth is the type's.
-func fillValue(t testing.TB, v reflect.Value, path string) {
+// kind it reaches. Only repeated references on the current path stay nil at
+// the recursion limit, so unrelated fields of the same type still get filled.
+func fillValue(t testing.TB, v reflect.Value, path string, depth map[reflect.Type]int) {
 	t.Helper()
+	typ := v.Type()
+	if fixtureReferenceKind(v.Kind()) {
+		if depth[typ] == maxFixtureReferenceDepth {
+			return
+		}
+		depth[typ]++
+		defer func() { depth[typ]-- }()
+	}
 	switch v.Kind() {
 	case reflect.Struct:
 		for i := range v.NumField() {
-			fillValue(t, v.Field(i), path+"."+v.Type().Field(i).Name)
+			fillValue(t, v.Field(i), path+"."+v.Type().Field(i).Name, depth)
 		}
 	case reflect.Slice:
 		filled := reflect.MakeSlice(v.Type(), 1, 1)
-		fillValue(t, filled.Index(0), path+"[0]")
+		fillValue(t, filled.Index(0), path+"[0]", depth)
 		v.Set(filled)
 	case reflect.Map:
 		filled := reflect.MakeMap(v.Type())
 		key := reflect.New(v.Type().Key()).Elem()
-		fillValue(t, key, path+" key")
+		fillValue(t, key, path+" key", depth)
 		value := reflect.New(v.Type().Elem()).Elem()
-		fillValue(t, value, path+" value")
+		fillValue(t, value, path+" value", depth)
 		filled.SetMapIndex(key, value)
 		v.Set(filled)
 	case reflect.Pointer:
 		filled := reflect.New(v.Type().Elem())
-		fillValue(t, filled.Elem(), path)
+		fillValue(t, filled.Elem(), path, depth)
 		v.Set(filled)
 	case reflect.Array:
 		for i := range v.Len() {
-			fillValue(t, v.Index(i), path+"[i]")
+			fillValue(t, v.Index(i), path+"[i]", depth)
 		}
 	case reflect.String:
 		v.SetString("filled")
@@ -564,6 +578,9 @@ func mutateValue(v reflect.Value) {
 			mutateValue(v.Index(i))
 		}
 	case reflect.Map:
+		if v.IsNil() {
+			return
+		}
 		entries := v.MapRange()
 		for entries.Next() {
 			value := reflect.New(v.Type().Elem()).Elem()
@@ -693,17 +710,31 @@ func TestRegistrationCloneCoversEveryReferenceField(t *testing.T) {
 	if !reflect.DeepEqual(*clone, original) {
 		t.Fatalf("clone differs from the original:\n got %+v\nwant %+v", *clone, original)
 	}
-	requireUnshared(t, reflect.ValueOf(original), reflect.ValueOf(*clone), "Registration")
+	requireUnshared(t, reflect.ValueOf(original), reflect.ValueOf(*clone), "Registration", make(map[reflect.Type]int))
 }
 
 // requireUnshared fails on any slice, map or pointer that original and clone
-// share. The depth is the type's.
-func requireUnshared(t *testing.T, original, clone reflect.Value, path string) {
+// share and checks that recursive fixture boundaries stay nil.
+func requireUnshared(t *testing.T, original, clone reflect.Value, path string, depth map[reflect.Type]int) {
 	t.Helper()
+	typ := original.Type()
+	if fixtureReferenceKind(original.Kind()) {
+		if depth[typ] == maxFixtureReferenceDepth {
+			if !original.IsNil() || !clone.IsNil() {
+				t.Errorf("%s is non-nil at the recursive fixture boundary", path)
+			}
+			return
+		}
+		if original.IsNil() || clone.IsNil() {
+			t.Fatalf("%s is nil: the fill and clone reach every reference", path)
+		}
+		depth[typ]++
+		defer func() { depth[typ]-- }()
+	}
 	switch original.Kind() {
 	case reflect.Struct:
 		for i := range original.NumField() {
-			requireUnshared(t, original.Field(i), clone.Field(i), path+"."+original.Type().Field(i).Name)
+			requireUnshared(t, original.Field(i), clone.Field(i), path+"."+original.Type().Field(i).Name, depth)
 		}
 	case reflect.Slice:
 		if original.Len() == 0 {
@@ -713,7 +744,7 @@ func requireUnshared(t *testing.T, original, clone reflect.Value, path string) {
 			t.Errorf("%s shares its array with the clone", path)
 		}
 		for i := range original.Len() {
-			requireUnshared(t, original.Index(i), clone.Index(i), path+"[i]")
+			requireUnshared(t, original.Index(i), clone.Index(i), path+"[i]", depth)
 		}
 	case reflect.Map:
 		if original.Pointer() == clone.Pointer() {
@@ -721,16 +752,16 @@ func requireUnshared(t *testing.T, original, clone reflect.Value, path string) {
 		}
 		entries := original.MapRange()
 		for entries.Next() {
-			requireUnshared(t, entries.Value(), clone.MapIndex(entries.Key()), path+" value")
+			requireUnshared(t, entries.Value(), clone.MapIndex(entries.Key()), path+" value", depth)
 		}
 	case reflect.Pointer:
 		if original.Pointer() == clone.Pointer() {
 			t.Errorf("%s points at the same value in the clone", path)
 		}
-		requireUnshared(t, original.Elem(), clone.Elem(), path)
+		requireUnshared(t, original.Elem(), clone.Elem(), path, depth)
 	case reflect.Array:
 		for i := range original.Len() {
-			requireUnshared(t, original.Index(i), clone.Index(i), path+"[i]")
+			requireUnshared(t, original.Index(i), clone.Index(i), path+"[i]", depth)
 		}
 	case reflect.Interface, reflect.Chan, reflect.UnsafePointer, reflect.Invalid:
 		t.Errorf("%s is a %s, which the clone would share", path, original.Kind())
