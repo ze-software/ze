@@ -73,6 +73,11 @@ type eapTLSFlight struct {
 	// first EAP-Failure. -1 when the conversation carried none.
 	successAt int
 	failureAt int
+
+	// serverFinishedAt indexes the first packet produced after the server's TLS
+	// HandshakeContext succeeded. Its position is observable even when the
+	// peer never receives Finished or the EAP layer sends the wrong final Code.
+	serverFinishedAt int
 }
 
 // driveEAPTLSFlight runs the real authenticator Session against the real peer and
@@ -123,10 +128,13 @@ func driveTunedEAPTLSFlight(
 		tune(method.tlsConfig)
 	}
 
-	fl := &eapTLSFlight{sess: sess, successAt: -1, failureAt: -1}
+	fl := &eapTLSFlight{sess: sess, successAt: -1, failureAt: -1, serverFinishedAt: -1}
 	req := sess.Begin()
 
 	for range maxRounds {
+		if fl.serverFinishedAt < 0 && method.handshaked.Load() {
+			fl.serverFinishedAt = len(fl.serverSent)
+		}
 		fl.serverSent = append(fl.serverSent, req)
 		switch {
 		case req.Code == CodeSuccess && fl.successAt < 0:
@@ -261,18 +269,13 @@ func TestRFC5216SuccessfulTerminationSendsFlightAckThenSuccess(t *testing.T) {
 
 	fl := driveEAPTLSFlight(t, pki.serverConfig(), peer, tls.VersionTLS12, 40)
 
-	if fl.peerErr != nil {
-		t.Fatalf("the peer failed a handshake both sides should accept: %v", fl.peerErr)
+	// RFC5216-2.1.3-5: TLS authenticated the peer before the EAP server
+	// decided which packet to send. This also identifies the closing flight
+	// when its contents prevent EAP-Success from ever being sent.
+	if fl.serverFinishedAt < 0 {
+		t.Fatal("the TLS server did not complete the handshake")
 	}
-	if fl.successAt < 0 {
-		t.Fatalf("the authenticator never sent EAP-Success across %d packets", len(fl.serverSent))
-	}
-	if fl.successAt < 1 {
-		t.Fatal("EAP-Success was the first packet of the conversation")
-	}
-
-	// RFC5216-2.1.3-5: the packet before EAP-Success is the closing flight.
-	flight := fl.serverSent[fl.successAt-1]
+	flight := fl.serverSent[fl.serverFinishedAt]
 	if flight.Code != CodeRequest || flight.Type != TypeTLS {
 		t.Fatalf("the packet before EAP-Success is code %d type %d, want an EAP-Request (%d) with "+
 			"EAP-Type=EAP-TLS (%d): RFC 5216 Section 2.1.3 owes the peer the server's closing flight",
@@ -297,10 +300,10 @@ func TestRFC5216SuccessfulTerminationSendsFlightAckThenSuccess(t *testing.T) {
 	}
 
 	// RFC5216-2.1.3-7: the peer answers that flight with no data at all.
-	if len(fl.peerSent) < fl.successAt {
+	if len(fl.peerSent) <= fl.serverFinishedAt {
 		t.Fatalf("the peer sent %d packets and never answered the closing flight", len(fl.peerSent))
 	}
-	ack := fl.peerSent[fl.successAt-1]
+	ack := fl.peerSent[fl.serverFinishedAt]
 	if !bareEAPTLSResponse(ack) {
 		t.Errorf("the peer answered the closing flight with code %d type %d and %d octets of "+
 			"TypeData (%v); RFC 5216 Section 2.1.3 asks for an EAP-Response of EAP-Type=EAP-TLS "+
@@ -308,8 +311,26 @@ func TestRFC5216SuccessfulTerminationSendsFlightAckThenSuccess(t *testing.T) {
 	}
 
 	// RFC5216-2.1.3-8: and the authenticator answers that with EAP-Success.
-	if code := fl.serverSent[fl.successAt].Code; code != CodeSuccess {
+	next := fl.serverFinishedAt + 1
+	if next >= len(fl.serverSent) {
+		t.Fatal("the authenticator sent no packet after the peer answered the closing flight")
+	}
+	if code := fl.serverSent[next].Code; code != CodeSuccess {
 		t.Errorf("the packet after the peer's no-data response is code %d, want %d (EAP-Success)", code, CodeSuccess)
+	}
+
+	if fl.peerErr != nil {
+		t.Fatalf("the peer failed a handshake both sides should accept: %v", fl.peerErr)
+	}
+	if fl.successAt < 0 {
+		t.Fatalf("the authenticator never sent EAP-Success across %d packets", len(fl.serverSent))
+	}
+	if fl.successAt < 1 {
+		t.Fatal("EAP-Success was the first packet of the conversation")
+	}
+
+	if fl.successAt != next {
+		t.Fatalf("first EAP-Success was packet %d, want %d immediately after the closing flight", fl.successAt, next)
 	}
 
 	// The flight is the one that completed the handshake, not an unrelated packet

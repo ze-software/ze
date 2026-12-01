@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC5301-3-5",
+    "polarity": "positive",
+    "unit": "internal/plugins/isis/lsdb/rfc5301_encode_test.go::TestISISHostnameWireLength",
+    "unit-sha": "9463c70df8d99489",
+    "claim-sha": "b712aa51e1cfc2c1",
+    "route": "mutant",
+    "producer": "internal/plugins/isis/packet/tlv.go::writeTLV",
+    "producer-sha": "6eac614c377a91e1",
+    "break": "line 102: \"byte(len(value))\" -\u003e \"byte(len(value)); if typ == TLVDynamicHostname { buf[off+1]++ }\""
+  }
+]

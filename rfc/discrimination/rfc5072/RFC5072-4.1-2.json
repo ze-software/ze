@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC5072-4.1-2",
+    "polarity": "positive",
+    "unit": "internal/component/l2tp/ppp/ncp_test.go::TestIPv6CPInterfaceIDsDiffer",
+    "unit-sha": "b4e26c410c8279be",
+    "claim-sha": "f28da90e107e298f",
+    "route": "mutant",
+    "producer": "internal/component/l2tp/ppp/ncp.go::evalIPv6CPRequest",
+    "producer-sha": "6b0dde65bfa2c5ce",
+    "break": "line 1072: \"s.peerInterfaceID = opts.InterfaceID\" -\u003e \"s.peerInterfaceID = s.localInterfaceID\""
+  }
+]

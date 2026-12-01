@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC9728-6-2",
+    "polarity": "negative",
+    "unit": "internal/component/mcp/rfc9728_metadata_test.go::TestRFC9728ResourceIdentityPreserved",
+    "unit-sha": "fc6bb0355d4c0665",
+    "claim-sha": "07ed4aefc8e7405b",
+    "route": "mutant",
+    "producer": "internal/component/mcp/streamable.go::ServeHTTP",
+    "producer-sha": "2f88899e9007eb96",
+    "break": "line 219: \"r.URL.RequestURI() == s.metadataPath\" -\u003e \"r.URL.EscapedPath() == strings.SplitN(s.metadataPath, \\\"?\\\", 2)[0]\""
+  }
+]

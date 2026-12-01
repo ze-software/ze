@@ -2,8 +2,8 @@
   "note": "vrrp judge 2026-09-29 (independent): Same unit, IPv6: Hop Limit 255 reaches the FSM; 0, 64, 254 record exactly ttl and never reach it.",
   "requirement_sha": "b4162b884272a4bf",
   "tests": {
-    "internal/plugins/vrrp/packet/validate_test.go::TestDecodeGoldenV3IPv6": "5bbc8ddba98cd418",
-    "internal/plugins/vrrp/packet/validate_test.go::TestDecodeV3IPv6ChecksumAndHopLimit": "5bbc8ddba98cd418",
+    "internal/plugins/vrrp/packet/validate_test.go::TestDecodeGoldenV3IPv6": "5b2a7f4768c90f19",
+    "internal/plugins/vrrp/packet/validate_test.go::TestDecodeV3IPv6ChecksumAndHopLimit": "5b2a7f4768c90f19",
     "internal/plugins/vrrp/rfc9568_rx_discard_test.go::TestInstanceRxDiscardsBadTTLTypeAndCountZero": "f24e59cd72ec9eb1",
     "internal/plugins/vrrp/rfc9568_rx_discard_test.go::TestInstanceRxDiscardsBadTTLTypeAndCountZero#2": "f24e59cd72ec9eb1"
   },

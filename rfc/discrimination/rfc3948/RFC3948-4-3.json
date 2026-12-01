@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC3948-4-3",
+    "polarity": "negative",
+    "unit": "internal/component/ike/transport/rfc3948_keepalive_test.go::TestNATKeepaliveIsNeverDeliveredToASession",
+    "unit-sha": "9cc67aafc0622d02",
+    "claim-sha": "e470a1b8c4dfdd4b",
+    "route": "mutant",
+    "producer": "internal/component/ike/transport/udp.go::Run",
+    "producer-sha": "b68be2fe7af2be4d",
+    "break": "line 565: \"if n \u003c 28 {\" -\u003e \"_ = TestNATKeepaliveIsNeverDeliveredToASession; if n \u003c 28 \u0026\u0026 !(t.natT \u0026\u0026 remoteAddr.IP.IsLoopback() \u0026\u0026 localAddr.IP.IsLoopback() \u0026\u0026 IsNATKeepalive(buf[:n])) {\""
+  }
+]

@@ -183,6 +183,7 @@ func TestDecodeV3IPv4ChecksumOnlyConfiguredForm(t *testing.T) {
 // PREVENTS: wrong pseudo-header composition, wrong upper-layer length.
 //
 // RFC requirement: RFC9568-7.2-1 positive -- WriteTo fills the Version, Type, VRID, Priority, Count, Reserve, Max Advertise Interval and IPv6 address fields from the Virtual Router's advertisement state, each equal to the golden octets (packet.go:251).
+// RFC requirement: RFC9568-5.2.9-1 positive -- the first encoded IPv6 address is the virtual router's link-local address.
 func TestEncodeGoldenV3IPv6(t *testing.T) {
 	adv := advV3v6(t)
 	buf := make([]byte, MaxLenV3v6)
@@ -191,6 +192,10 @@ func TestEncodeGoldenV3IPv6(t *testing.T) {
 	want := mustHex(t, goldenV3v6Hex)
 	if n != len(want) {
 		t.Fatalf("wrote %d bytes, want %d", n, len(want))
+	}
+	first := netip.AddrFrom16([16]byte(buf[HeaderLen : HeaderLen+16]))
+	if first != netip.MustParseAddr("fe80::1") {
+		t.Fatalf("first virtual address on wire = %s, want fe80::1", first)
 	}
 	if !bytes.Equal(buf[:n], want) {
 		t.Fatalf("v3 IPv6 encode mismatch:\ngot:  % x\nwant: % x", buf[:n], want)

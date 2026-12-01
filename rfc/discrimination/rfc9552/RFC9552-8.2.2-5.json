@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC9552-8.2.2-5",
+    "polarity": "positive",
+    "unit": "internal/component/bgp/reactor/rfc9552_nlri_test.go::TestRFC9552LinkStateNLRILengthOverrunResetsSession",
+    "unit-sha": "a0f1e95f3d801620",
+    "claim-sha": "a079d7575e312472",
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/session_validation.go::rfc7606ResetNotification",
+    "producer-sha": "6b1316679ff9ffe6",
+    "break": "line 770: \"s.logNotifyErr(conn, notification.ErrorCode, notification.ErrorSubcode, notification.Data)\" -\u003e \"if conn == nil { return wireu.NewWireUpdate(make([]byte, 4), wu.SourceCtxID()), message.RFC7606ActionTreatAsWithdraw, nil }; s.logNotifyErr(conn, notification.ErrorCode, notification.ErrorSubcode, notification.Data)\""
+  }
+]

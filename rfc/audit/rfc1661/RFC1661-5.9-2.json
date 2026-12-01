@@ -1,11 +1,11 @@
 {
-  "note": "{single-polarity} justified. Forbidden: any reply or effect for a Discard-Request. TestRFC1661DiscardRequestSilentlyDiscarded goes red on any written frame, a state change or a lifecycle event.",
+  "note": "The opened PPP session now receives Discard-Request twice, first with the original mismatched Magic-Number, then with the negotiated zero. The latter reaches the action that could send a reply. Both inputs require an empty wire, an unchanged Opened state, no termination and no lifecycle event, exercising the silent discard in RFC 1661 section 5.9.",
   "requirement_sha": "16a398957ab53f0d",
   "tests": {
-    "internal/component/l2tp/ppp/rfc1661_test.go::TestRFC1661DiscardRequestSilentlyDiscarded": "5f5c2fdf35790eb5"
+    "internal/component/l2tp/ppp/rfc1661_test.go::TestRFC1661DiscardRequestSilentlyDiscarded": "501f5d6d19f891f7"
   },
   "units": {
-    "internal/component/l2tp/ppp/rfc1661_test.go::TestRFC1661DiscardRequestSilentlyDiscarded": "9004fde53b8be35d"
+    "internal/component/l2tp/ppp/rfc1661_test.go::TestRFC1661DiscardRequestSilentlyDiscarded": "7c405e7cee62cfd8"
   },
   "verdict": "enforced"
 }

@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC9568-6.4.2-5",
+    "polarity": "positive",
+    "unit": "internal/plugins/vrrp/rfc9568_backup_local_delivery_test.go::TestBackupWithAcceptModeCannotReceiveLocalVIPTraffic",
+    "unit-sha": "5ac6fd7b306807e3",
+    "claim-sha": "0ca5d0b2c5e1d950",
+    "route": "mutant",
+    "producer": "internal/plugins/vrrp/fsm/fsm.go::enterBackupFromInitialize",
+    "producer-sha": "38acd804b7998662",
+    "break": "line 168: \"var out []Action\" -\u003e \"var out []Action; if i.cfg.AcceptMode { out = append(out, InstallVIPs{VIPs: i.cfg.VIPs}) }\""
+  }
+]

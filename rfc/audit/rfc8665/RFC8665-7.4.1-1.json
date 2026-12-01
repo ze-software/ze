@@ -3,8 +3,8 @@
   "requirement_sha": "16fad9c3653817ba",
   "tests": {
     "internal/plugins/ospf/rfc8665_adjsid_withdraw_test.go::TestRFC8665AdjSIDWithdrawnThroughNeighborSink": "b123d9392ac3d3ba",
-    "internal/plugins/ospf/rfc8665_test.go::TestRFC8665AdjSIDWithdrawKeyedByAdjacency": "7f2eeb6dac97643c",
-    "internal/plugins/ospf/rfc8665_test.go::TestRFC8665AdjSIDWithdrawnWhenAdjacencyDrops": "7f2eeb6dac97643c"
+    "internal/plugins/ospf/rfc8665_test.go::TestRFC8665AdjSIDWithdrawKeyedByAdjacency": "36bc3a95636848f2",
+    "internal/plugins/ospf/rfc8665_test.go::TestRFC8665AdjSIDWithdrawnWhenAdjacencyDrops": "36bc3a95636848f2"
   },
   "units": {
     "internal/plugins/ospf/rfc8665_adjsid_withdraw_test.go::TestRFC8665AdjSIDWithdrawnThroughNeighborSink": "2f34f5b92fc130a9",

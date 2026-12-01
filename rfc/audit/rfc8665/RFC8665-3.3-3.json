@@ -1,11 +1,13 @@
 {
-  "note": "forbidden: using an SRLB TLV that carries two SID/Label sub-TLVs. The V4TypeSRLB case of srDecodeRemoteCapabilities calls the same DecodeRangeValue and appends only on rerr == nil; TestRFC8665RangeWithTwoSIDLabelSubTLVsIgnored requires that decoder to reject the two-sub-TLV value, red on a decoder that picks one. Positive accepts exactly one",
+  "note": "The new receive test gives the SRLB decoder a local block containing two SID/Label sub-TLVs and a valid neighboring block in the same LSA. Only the valid block may survive. This exercises the RFC 8665 section 3.3 requirement to ignore the offending TLV, alongside the original single-sub-TLV acceptance and malformed-range cases.",
   "requirement_sha": "7d877e03d312ab62",
   "tests": {
+    "internal/plugins/ospf/rfc8665_test.go::TestRFC8665LocalBlockWithTwoSIDLabelsIgnored": "36bc3a95636848f2",
     "internal/plugins/ospf/sr/rfc8665_test.go::TestRFC8665RangeWithSingleSIDLabelAccepted": "dcc89abea6ba13ce",
     "internal/plugins/ospf/sr/rfc8665_test.go::TestRFC8665RangeWithTwoSIDLabelSubTLVsIgnored": "dcc89abea6ba13ce"
   },
   "units": {
+    "internal/plugins/ospf/rfc8665_test.go::TestRFC8665LocalBlockWithTwoSIDLabelsIgnored": "fdedeecd583471f3",
     "internal/plugins/ospf/sr/rfc8665_test.go::TestRFC8665RangeWithSingleSIDLabelAccepted": "b7c4b8c278be52db",
     "internal/plugins/ospf/sr/rfc8665_test.go::TestRFC8665RangeWithTwoSIDLabelSubTLVsIgnored": "2594ec02eb534809"
   },

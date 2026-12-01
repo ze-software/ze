@@ -4,8 +4,8 @@
   "tests": {
     "internal/core/dnsserver/rfc7858_bcp195_test.go::TestRFC7858DoTNegotiatesOnlyBCP195Suites": "8973d8f1c7cb0822",
     "internal/core/dnsserver/rfc7858_bcp195_test.go::TestRFC7858DoTNegotiatesOnlyBCP195Suites#2": "8973d8f1c7cb0822",
-    "internal/core/dnsserver/secure_test.go::TestDoTListener": "8772da30b26b9efc",
-    "internal/core/dnsserver/secure_test.go::TestDoTRejectsBelowTLS12": "8772da30b26b9efc"
+    "internal/core/dnsserver/secure_test.go::TestDoTListener": "1d557b694d149715",
+    "internal/core/dnsserver/secure_test.go::TestDoTRejectsBelowTLS12": "1d557b694d149715"
   },
   "units": {
     "internal/core/dnsserver/rfc7858_bcp195_test.go::TestRFC7858DoTNegotiatesOnlyBCP195Suites": "6ae1e42e10651c0b",

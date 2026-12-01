@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC8484-5.4-1",
+    "polarity": "positive",
+    "unit": "internal/core/dnsserver/secure_test.go::TestDoHListener",
+    "unit-sha": "9ed7fba64acb58cc",
+    "claim-sha": "c34a86d181b0bac1",
+    "route": "mutant",
+    "producer": "internal/core/dnsserver/secure.go::dohHandler",
+    "producer-sha": "96c164a2c2b2fd40",
+    "break": "line 621: \"w.Header().Set(\\\"Content-Type\\\", dohContentType)\" -\u003e \"w.Header().Set(\\\"Content-Type\\\", \\\"application/octet-stream\\\")\""
+  }
+]

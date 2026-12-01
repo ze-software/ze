@@ -3,12 +3,12 @@
     "rid": "RFC8414-3.1-1",
     "polarity": "positive",
     "unit": "internal/component/mcp/rfc8414_metadata_request_test.go::TestRFC8414MetadataRequestIsGETAtWellKnownPath",
-    "unit-sha": "d23198acf2483695",
+    "unit-sha": "5b93624f3ca53ab9",
     "claim-sha": "a23bc57c79631d5a",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/mcp/as_metadata.go::fetchASMetadata",
     "producer-sha": "9c3c0b8747d3dbfb",
-    "break": "body of fetchASMetadata replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 65: \"http.MethodGet\" -\u003e \"http.MethodHead\""
   },
   {
     "rid": "RFC8414-3.1-1",

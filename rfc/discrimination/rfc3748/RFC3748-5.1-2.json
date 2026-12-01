@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC3748-5.1-2",
+    "polarity": "positive",
+    "unit": "internal/core/eap/rfc3748_walk_test.go::TestRFC3748IdentityResponseIsNotNullTerminated",
+    "unit-sha": "edfb6956cfa0dcd8",
+    "claim-sha": "5f8f0ca6d8299b9e",
+    "route": "mutant",
+    "producer": "internal/core/eap/peer.go::handleRequest",
+    "producer-sha": "0a90e14d16adb589",
+    "break": "line 588: \"[]byte(ps.identity)\" -\u003e \"append([]byte(ps.identity), 0)\""
+  }
+]

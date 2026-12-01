@@ -339,11 +339,11 @@ func TestRFC3748NoNAKInARequest(t *testing.T) {
 	if out == nil {
 		t.Fatal("the authenticator produced no packet in answer to a NAK")
 	}
-	if out.Code != CodeFailure {
-		t.Fatalf("the authenticator answered a NAK with code %d, want %d", out.Code, CodeFailure)
-	}
 	if out.Code == CodeRequest && (out.Type == TypeNAK || out.Type == TypeExpandedEAP) {
 		t.Fatalf("the authenticator sent a Request of Type %d", out.Type)
+	}
+	if out.Code != CodeFailure {
+		t.Fatalf("the authenticator answered a NAK with code %d, want %d", out.Code, CodeFailure)
 	}
 }
 

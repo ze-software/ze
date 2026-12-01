@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC8414-2-7",
+    "polarity": "negative",
+    "unit": "internal/component/mcp/oauth_e2e_test.go::TestRFC8414JWKSMetadataSecurity",
+    "unit-sha": "9b09eb60862d8758",
+    "claim-sha": "2288a1e48c7a0221",
+    "route": "mutant",
+    "producer": "internal/component/mcp/as_metadata.go::fetchASMetadata",
+    "producer-sha": "9c3c0b8747d3dbfb",
+    "break": "line 116: \"oauthHTTPSURL(md.JWKSURI)\" -\u003e \"oauthHTTPSURL(md.Issuer)\""
+  }
+]

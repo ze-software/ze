@@ -4,8 +4,8 @@
   "tests": {
     "internal/plugins/vrrp/packet/rfc_rx_verdict_test.go::TestDecodeVerifiesChecksumBothFamilies": "42ac89061f52b9ae",
     "internal/plugins/vrrp/packet/rfc_rx_verdict_test.go::TestDecodeVerifiesChecksumBothFamilies#2": "42ac89061f52b9ae",
-    "internal/plugins/vrrp/packet/validate_test.go::TestDecodeGoldenV3IPv6": "5bbc8ddba98cd418",
-    "internal/plugins/vrrp/packet/validate_test.go::TestDecodeV3IPv6ChecksumAndHopLimit": "5bbc8ddba98cd418"
+    "internal/plugins/vrrp/packet/validate_test.go::TestDecodeGoldenV3IPv6": "5b2a7f4768c90f19",
+    "internal/plugins/vrrp/packet/validate_test.go::TestDecodeV3IPv6ChecksumAndHopLimit": "5b2a7f4768c90f19"
   },
   "units": {
     "internal/plugins/vrrp/packet/rfc_rx_verdict_test.go::TestDecodeVerifiesChecksumBothFamilies": "710180e3ab79e8f2",

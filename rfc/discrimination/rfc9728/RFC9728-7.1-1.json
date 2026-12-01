@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC9728-7.1-1",
+    "polarity": "positive",
+    "unit": "cmd/ze/hub/rfc9728_service_mcp_test.go::TestRFC9728MCPServingTLSVersions",
+    "unit-sha": "26310dd007140893",
+    "claim-sha": "9c6667a27f57efbe",
+    "route": "mutant",
+    "producer": "cmd/ze/hub/service_mcp.go::loadMCPTLSConfig",
+    "producer-sha": "3372e5615870facf",
+    "break": "line 365: \"MinVersion:   tls.VersionTLS12\" -\u003e \"MinVersion: tls.VersionTLS12, MaxVersion: tls.VersionTLS11\""
+  }
+]

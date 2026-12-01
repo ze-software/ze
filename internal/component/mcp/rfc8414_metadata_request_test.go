@@ -77,7 +77,8 @@ func fetchCtx(t *testing.T) context.Context {
 func TestRFC8414MetadataRequestIsGETAtWellKnownPath(t *testing.T) {
 	// RFC requirement: RFC8414-3-2 positive -- the application requests metadata at the registered oauth-authorization-server suffix.
 	// RFC requirement: RFC8414-3-3 positive -- the application uses its fixed RFC8414 suffix for discovery.
-	as := &recordingAS{docPath: asMetadataWellKnownPath}
+	const registeredPath = "/.well-known/oauth-authorization-server"
+	as := &recordingAS{docPath: registeredPath}
 	srv := newTrustedTLSServer(t, as)
 	defer srv.Close()
 	as.issuer = srv.URL
@@ -93,8 +94,8 @@ func TestRFC8414MetadataRequestIsGETAtWellKnownPath(t *testing.T) {
 	if len(seen) != 1 {
 		t.Fatalf("requests = %v, want exactly one", seen)
 	}
-	if seen[0] != "GET "+asMetadataWellKnownPath {
-		t.Fatalf("request = %q, want %q", seen[0], "GET "+asMetadataWellKnownPath)
+	if seen[0] != "GET "+registeredPath {
+		t.Fatalf("request = %q, want %q", seen[0], "GET "+registeredPath)
 	}
 }
 
@@ -295,6 +296,10 @@ func TestRFC8414MetadataRequiresHTTPS(t *testing.T) {
 	secure := httptest.NewTLSServer(as)
 	defer secure.Close()
 	as.issuer = secure.URL
+	location, err := asMetadataURL(secure.URL)
+	if err != nil || !strings.HasPrefix(location, "https://") {
+		t.Fatalf("metadata discovery URL = %q, error %v, want an absolute HTTPS URL", location, err)
+	}
 	md, err := fetchASMetadata(fetchCtx(t), secure.Client(), secure.URL)
 	if err != nil || md.Issuer != secure.URL {
 		t.Fatalf("trusted HTTPS metadata rejected: %+v, %v", md, err)

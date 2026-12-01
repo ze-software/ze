@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC5216-2.1.3-8",
+    "polarity": "positive",
+    "unit": "internal/core/eap/rfc5216_success_flight_test.go::TestRFC5216SuccessfulTerminationSendsFlightAckThenSuccess",
+    "unit-sha": "c4feda95f6887d6e",
+    "claim-sha": "b8fb190ed113c73d",
+    "route": "mutant",
+    "producer": "internal/core/eap/eap.go::handleMethod",
+    "producer-sha": "fcb74148a4de64e4",
+    "break": "line 667: \"Code:       CodeSuccess,\" -\u003e \"Code:       CodeFailure,\""
+  }
+]

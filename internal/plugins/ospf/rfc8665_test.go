@@ -13,6 +13,7 @@ package ospf
 
 import (
 	"bytes"
+	"encoding/binary"
 	"net/netip"
 	"testing"
 
@@ -194,6 +195,48 @@ func TestRFC8665EachRangeInItsOwnTLV(t *testing.T) {
 	}
 }
 
+// RFC requirement: RFC8665-3.3-1 positive -- the local block (RI type 14) carries
+// its configured nonzero range size in its first three octets.
+// RFC requirement: RFC8665-3.3-2 positive -- that local block carries a SID/Label
+// sub-TLV with the configured base label.
+func TestRFC8665LocalBlockAdvertisesRangeAndSIDLabel(t *testing.T) {
+	srTestReset(t)
+	want := sr.LabelRange{Base: 24000, Size: 100}
+	router := srConfiguredRouter(t, sr.SRConfig{Enabled: true, SRLB: []sr.LabelRange{want}})
+	tlvs := srBuildSRLB(router)
+	if len(tlvs) != 1 || tlvs[0].Type != sr.V4TypeSRLB {
+		t.Fatalf("SRLB builder returned %+v, want one local block (type 14)", tlvs)
+	}
+	value := tlvs[0].Value
+	if len(value) < 4 || !bytes.Equal(value[:3], []byte{0, 0, 100}) {
+		t.Fatalf("SRLB range size in %x must encode 100 in three octets", value)
+	}
+	if len(value) < 8 || binary.BigEndian.Uint16(value[4:]) != 1 {
+		t.Fatalf("SRLB lacks its required SID/Label sub-TLV: %x", value)
+	}
+	got, err := sr.DecodeRangeValue(value)
+	if err != nil || got != want {
+		t.Fatalf("advertised SRLB = %+v, %v; want %+v", got, err, want)
+	}
+}
+
+// RFC requirement: RFC8665-3.3-3 negative -- a type-14 SRLB containing two
+// SID/Label sub-TLVs is ignored while a valid local block in the same LSA survives.
+func TestRFC8665LocalBlockWithTwoSIDLabelsIgnored(t *testing.T) {
+	srTestReset(t)
+	malformed := sr.EncodeRangeValue(sr.LabelRange{Base: 24000, Size: 100})
+	malformed = append(malformed, malformed[4:]...)
+	valid := sr.LabelRange{Base: 25000, Size: 100}
+	body := packet.EncodeRITLVs([]packet.RITLV{
+		{Type: sr.V4TypeSRLB, Value: malformed},
+		{Type: sr.V4TypeSRLB, Value: sr.EncodeRangeValue(valid)},
+	})
+	got := srDecodeRemoteCapabilities(interfaceFamilyIPv4, body).SRLB.Ranges()
+	if len(got) != 1 || got[0] != valid {
+		t.Fatalf("received SRLB ranges = %+v, want only the valid local block %+v", got, valid)
+	}
+}
+
 // RFC requirement: RFC8665-3.2-5 positive -- the advertised range order is a
 // pure function of the configured SRGB list: srBuildSRGB walks cfg.SRGB in slice order with no
 // sort and no map iteration (sr.go:168-172), and parseSegmentRouting rebuilds that list from the
@@ -306,6 +349,18 @@ func TestRFC8665PrefixSIDIgnoredWhenAlgorithmNotAdvertised(t *testing.T) {
 	inst.installRoutes(routes, sids, caps, map[types.RouterID][]uint8{orig: {1}}, sr.SRGB{})
 	if len(bus.entries) != 0 {
 		t.Fatalf("a Prefix-SID for an unadvertised algorithm must not install: %+v", bus.entries)
+	}
+
+	// A penultimate hop with a local SRGB can program a pop for this SID.
+	// Keep that label available and change only the algorithm advertisement.
+	local := sr.NewSRGB([]sr.LabelRange{{Base: 18000, Size: 100}})
+	inst.installRoutes(routes, sids, caps, map[types.RouterID][]uint8{orig: {1}}, local)
+	if len(bus.entries) != 0 {
+		t.Fatalf("unadvertised algorithm programmed a local label: %+v", bus.entries)
+	}
+	inst.installRoutes(routes, sids, caps, map[types.RouterID][]uint8{orig: {0}}, local)
+	if pop := entryOp(bus.entries, mplsfibevents.OpPop); pop == nil || pop.Action != mplsfibevents.ActionAdd || pop.InLabel != 18009 {
+		t.Fatalf("advertising algorithm 0 must install a pop for label 18009: %+v", bus.entries)
 	}
 }
 

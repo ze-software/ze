@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC5880-6.3-1",
+    "polarity": "negative",
+    "unit": "internal/component/bfd/engine/rfc5880_test.go::TestRFC5880DiscriminatorAllocatorSkipsReservedAndTaken",
+    "unit-sha": "3f794fc8235a8e8d",
+    "claim-sha": "77f5afaebfd57313",
+    "route": "mutant",
+    "producer": "internal/component/bfd/engine/engine.go::allocateDiscriminatorLocked",
+    "producer-sha": "dddd6a32d877e3f6",
+    "break": "line 842: \"if _, taken := l.byDiscr[d]; taken {\" -\u003e \"if _, taken := l.byDiscr[d]; taken \u0026\u0026 d == 0 {\""
+  }
+]

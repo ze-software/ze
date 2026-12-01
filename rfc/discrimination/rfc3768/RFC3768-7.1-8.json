@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC3768-7.1-8",
+    "polarity": "negative",
+    "unit": "internal/plugins/vrrp/packet/validate_test.go::TestDecodeV2IntervalMismatchDiscard",
+    "unit-sha": "bc360887f16ee7ea",
+    "claim-sha": "2d673db9b80e9556",
+    "route": "mutant",
+    "producer": "internal/plugins/vrrp/packet/validate.go::Decode",
+    "producer-sha": "76516cb47bf2201c",
+    "break": "line 218: \"if intervalMS != local.AdverIntervalMS {\" -\u003e \"if intervalMS \u003c local.AdverIntervalMS || (meta.IfIndex != 0 \u0026\u0026 intervalMS != local.AdverIntervalMS) {\""
+  }
+]

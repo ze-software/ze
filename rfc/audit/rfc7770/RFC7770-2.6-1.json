@@ -1,11 +1,11 @@
 {
-  "note": "Forbidden: the type-2 Functional Capabilities TLV carried outside the first instance. ri_registry_test.go TestRITLVRegistered requires buildRIInstances(area scope, backbone) to return exactly one instance whose TLV types are [1, 2, 8], so type-2 is in Instance 0. Re-judged 2026-09-30 after the call-site signature change; assertion unchanged. Single-polarity marker on the row covers the absent negative.",
+  "note": "The registered RI builder must be invoked and its encoded instance zero must carry the Functional Capabilities TLV, type 2. The test now inspects that first instance before asserting the total number of instances and the original ordered TLV sequence. Moving type 2 to a later instance therefore fails the section 2.6 placement requirement of RFC 7770 directly.",
   "requirement_sha": "e3e048d8302b0376",
   "tests": {
-    "internal/plugins/ospf/rfc7770_ri_registry_test.go::TestRITLVRegistered": "daec37ca4a67c0dc"
+    "internal/plugins/ospf/rfc7770_ri_registry_test.go::TestRITLVRegistered": "0ebabe56c52295d5"
   },
   "units": {
-    "internal/plugins/ospf/rfc7770_ri_registry_test.go::TestRITLVRegistered": "ba62555032814e17"
+    "internal/plugins/ospf/rfc7770_ri_registry_test.go::TestRITLVRegistered": "7a173a107b01ca02"
   },
   "verdict": "enforced"
 }

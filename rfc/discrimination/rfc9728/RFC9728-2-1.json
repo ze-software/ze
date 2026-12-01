@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC9728-2-1",
+    "polarity": "positive",
+    "unit": "internal/component/mcp/oauth_e2e_test.go::TestNewStreamable_OAuth_MetadataEndpoint",
+    "unit-sha": "6a0500fb237ba724",
+    "claim-sha": "9ac0a1a2ffeb6e8b",
+    "route": "mutant",
+    "producer": "internal/component/mcp/oauth.go::writeResourceMetadata",
+    "producer-sha": "6290166dc0c1e0c2",
+    "break": "line 190: \"Resource:               resource,\" -\u003e \"Resource:               resource[:0],\""
+  }
+]

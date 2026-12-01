@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC5301-3-4",
+    "polarity": "positive",
+    "unit": "internal/plugins/isis/lsdb/rfc5301_encode_test.go::TestISISHostnameTLVFraming",
+    "unit-sha": "5127e6e3064c6328",
+    "claim-sha": "e6ba8d230f948711",
+    "route": "mutant",
+    "producer": "internal/plugins/isis/lsdb/encode.go::hostnameTLV",
+    "producer-sha": "790c0cba44122f37",
+    "break": "line 80: \"packet.TLVDynamicHostname\" -\u003e \"packet.TLVDynamicHostname+1\""
+  }
+]

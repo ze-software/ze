@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC8484-5-1",
+    "polarity": "positive",
+    "unit": "internal/core/dnsserver/secure_test.go::TestDoHListener",
+    "unit-sha": "9ed7fba64acb58cc",
+    "claim-sha": "108f733b3a0b739e",
+    "route": "mutant",
+    "producer": "internal/core/dnsserver/secure.go::bindDoH",
+    "producer-sha": "658e88bf10e1bc7c",
+    "break": "line 547: \"tls.NewListener(ln, tlsConfig)\" -\u003e \"tls.NewListener(ln, func() *tls.Config { c := tlsConfig.Clone(); c.GetConfigForClient = func(h *tls.ClientHelloInfo) (*tls.Config,error) { if _, err := h.Conn.Write([]byte(\\\"unexpected plaintext banner\\\\n\\\")); err != nil { return nil, err }; return nil, nil }; return c }())\""
+  }
+]

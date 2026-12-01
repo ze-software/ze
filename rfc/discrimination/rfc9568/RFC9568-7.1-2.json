@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC9568-7.1-2",
+    "polarity": "negative",
+    "unit": "internal/plugins/vrrp/packet/validate_test.go::TestValidationOrder",
+    "unit-sha": "8a6b8e888e7a7eb2",
+    "claim-sha": "68ed88302573ed0d",
+    "route": "mutant",
+    "producer": "internal/plugins/vrrp/packet/validate.go::Decode",
+    "producer-sha": "76516cb47bf2201c",
+    "break": "line 152: \"if msgType != TypeAdvertisement {\" -\u003e \"if msgType != TypeAdvertisement \u0026\u0026 (meta.IfIndex != 0 || !verifyReceived(payload, version, meta.Family, meta.Src, meta.Dst, ChecksumRFC9568)) {\""
+  }
+]

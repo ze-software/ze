@@ -182,7 +182,32 @@ func TestISISTLV22RoundTrip(t *testing.T) {
 	if out.Entries[1].Metric.Value() != types.MaxMetric {
 		t.Errorf("entry1 metric = %d, want %d (24-bit boundary)", out.Entries[1].Metric.Value(), types.MaxMetric)
 	}
-	// RFC requirement: RFC5305-2-1 positive -- sub-TLVs the codec does not interpret are retained opaquely on the decoded entry, never dropped or rejected (RFC 5305 sec 2: unknown sub-TLVs are ignored and skipped, not fatal).
+	// RFC requirement: RFC5305-2-1 positive -- an unknown sub-TLV in the first entry
+	// is skipped using its length, so the following neighbor and metric still decode.
+	unknown := bytes.Clone(wire)
+	unknown[13] = 250 // first sub-TLV type; keep its eight-byte value and length
+	afterUnknown, err := DecodeExtendedISReachTLV(unknown[2:])
+	if err != nil {
+		t.Fatalf("unknown sub-TLV 250 prevented decoding the next entry: %v", err)
+	}
+	if len(afterUnknown.Entries) != 2 {
+		t.Fatalf("got %d entries with an unknown sub-TLV, want 2", len(afterUnknown.Entries))
+	}
+	for _, want := range wantSubs[1:] {
+		found := false
+		for _, got := range afterUnknown.Entries[0].SubTLVs {
+			if got.Type == want.Type && bytes.Equal(got.Value, want.Value) {
+				found = true
+			}
+		}
+		if !found {
+			t.Fatalf("known sub-TLV %d after unknown sub-TLV 250 was lost", want.Type)
+		}
+	}
+	next := afterUnknown.Entries[1]
+	if next.Neighbor != mustSource(sys, 7) || next.Metric.Value() != types.MaxMetric {
+		t.Fatalf("entry after unknown sub-TLV has neighbor %v metric %d", next.Neighbor, next.Metric.Value())
+	}
 	if len(out.Entries[0].SubTLVs) != 3 {
 		t.Fatalf("entry0 got %d sub-TLVs, want 3", len(out.Entries[0].SubTLVs))
 	}

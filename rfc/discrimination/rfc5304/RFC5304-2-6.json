@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC5304-2-6",
+    "polarity": "negative",
+    "unit": "internal/plugins/isis/rfc5304_md5_receive_test.go::TestRFC5304IncorrectMD5ValueDiscardedAtReceive",
+    "unit-sha": "6558e29552a30a73",
+    "claim-sha": "67306ff136bd4bf2",
+    "route": "mutant",
+    "producer": "internal/plugins/isis/server.go::dispatch",
+    "producer-sha": "3a943feb756e2f19",
+    "break": "line 139: \"if verify != nil \u0026\u0026 !verify(rf) {\" -\u003e \"if rf.IfIndex == rfc5304RecordingInterface \u0026\u0026 len(d.handlers) == 1 { h(rf); h = func(transport.RawFrame) {} }; if verify != nil \u0026\u0026 !verify(rf) {\""
+  }
+]

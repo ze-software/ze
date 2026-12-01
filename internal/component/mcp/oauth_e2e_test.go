@@ -979,6 +979,12 @@ func TestRFC8414JWKSMetadataSecurity(t *testing.T) {
 				}
 			}))
 			issuer = srv.URL
+			if scenario == "HTTP keys" {
+				md, err := fetchASMetadata(t.Context(), srv.Client(), issuer)
+				if err == nil || md != (asMetadata{}) {
+					t.Fatalf("HTTP jwks_uri accepted during discovery: metadata %+v, error %v", md, err)
+				}
+			}
 			s, err := NewStreamable(StreamableConfig{
 				AuthMode: AuthOAuth,
 				OAuth:    OAuthConfig{AuthorizationServer: issuer, Audience: "https://mcp.example/mcp"},

@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC1661-6.4-1",
+    "polarity": "positive",
+    "unit": "internal/component/l2tp/ppp/rfc1661_test.go::TestRFC1661ZeroMagicNumberRefused",
+    "unit-sha": "6762daf621699b1a",
+    "claim-sha": "153a49c51b94e158",
+    "route": "mutant",
+    "producer": "internal/component/l2tp/ppp/lcp_options.go::negotiatePeerOption",
+    "producer-sha": "69e11613d0c98f2d",
+    "break": "line 447: \"return refusedOptionOutcome(LCPOptMagic, opt.Data, policy)\" -\u003e \"return negReject, opt.Data\""
+  }
+]

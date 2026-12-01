@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC8414-3-2",
+    "polarity": "positive",
+    "unit": "internal/component/mcp/rfc8414_metadata_request_test.go::TestRFC8414MetadataRequestIsGETAtWellKnownPath",
+    "unit-sha": "5b93624f3ca53ab9",
+    "claim-sha": "683819bd8051ab93",
+    "route": "mutant",
+    "producer": "internal/component/mcp/as_metadata.go::asMetadataURL",
+    "producer-sha": "40613bae2cd4d34e",
+    "break": "line 148: \"asMetadataWellKnownPath +\" -\u003e \"\\\"/.well-known/ze-unregistered-suffix\\\" +\""
+  }
+]

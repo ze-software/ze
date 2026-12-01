@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC5301-3-6",
+    "polarity": "negative",
+    "unit": "internal/plugins/isis/lsdb/rfc5301_encode_test.go::TestISISHostnameEmptyOmitsTLV",
+    "unit-sha": "018f6c6742259a00",
+    "claim-sha": "c1fa8ca17c19db90",
+    "route": "mutant",
+    "producer": "internal/plugins/isis/lsdb/origination.go::fixedTLVs",
+    "producer-sha": "85168beb1f963a16",
+    "break": "line 561: \"name != \\\"\\\"\" -\u003e \"true\""
+  }
+]

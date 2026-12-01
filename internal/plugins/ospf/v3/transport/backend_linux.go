@@ -29,10 +29,14 @@ const (
 	listenNetwork = "ip6:89"
 )
 
-type linuxBackend struct{}
+type linuxBackend struct {
+	listenPacket func(context.Context, string, string) (net.PacketConn, error)
+}
 
 // NewBackend returns the Linux raw IPv6 OSPFv3 backend.
-func NewBackend() Backend { return linuxBackend{} }
+func NewBackend() Backend {
+	return linuxBackend{listenPacket: (&net.ListenConfig{}).ListenPacket}
+}
 
 var (
 	resolveIfaceBinding   = iface.Resolve
@@ -122,12 +126,12 @@ func interfaceLinkLocal(name string) (netip.Addr, bool, error) {
 	return netip.Addr{}, false, fmt.Errorf("ospfv3/transport: interface %s: %w", name, ErrNoLinkLocal)
 }
 
-func (linuxBackend) OpenInterface(name string, recordDrop DropRecorder) (InterfaceHandle, error) {
+func (b linuxBackend) OpenInterface(name string, recordDrop DropRecorder) (InterfaceHandle, error) {
 	resolved, err := resolveOSPFv3Interface(name)
 	if err != nil {
 		return nil, err
 	}
-	conn, err := (&net.ListenConfig{}).ListenPacket(context.Background(), listenNetwork, "::")
+	conn, err := b.listenPacket(context.Background(), listenNetwork, "::")
 	if err != nil {
 		return nil, fmt.Errorf("ospfv3/transport: listen %s needs CAP_NET_RAW: %w", listenNetwork, err)
 	}

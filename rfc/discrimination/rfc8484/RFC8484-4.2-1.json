@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC8484-4.2-1",
+    "polarity": "positive",
+    "unit": "internal/core/dnsserver/secure_test.go::TestDoHListener",
+    "unit-sha": "9ed7fba64acb58cc",
+    "claim-sha": "8ca6024d19209bf1",
+    "route": "mutant",
+    "producer": "internal/core/dnsserver/secure.go::dohRequestBody",
+    "producer-sha": "ecd5f4f73536d829",
+    "break": "line 655: \"ct != dohContentType\" -\u003e \"ct != \\\"application/dns-udpwireformat\\\"\""
+  }
+]

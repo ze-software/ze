@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC8665-3.3-3",
+    "polarity": "negative",
+    "unit": "internal/plugins/ospf/rfc8665_test.go::TestRFC8665LocalBlockWithTwoSIDLabelsIgnored",
+    "unit-sha": "143ac0768e61add0",
+    "claim-sha": "8b50e798bc5870e2",
+    "route": "mutant",
+    "producer": "internal/plugins/ospf/sr/codec.go::DecodeRangeValue",
+    "producer-sha": "3b381cb175a3a56f",
+    "break": "line 340: \"count != 1\" -\u003e \"count \u003c 1\""
+  }
+]

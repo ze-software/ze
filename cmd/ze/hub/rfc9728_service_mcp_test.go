@@ -30,10 +30,13 @@ import (
 	"github.com/ze-software/ze/internal/core/selfcert"
 )
 
-// writeMCPTLSPair writes a fresh certificate pair into dir with the key
-// permissions loadMCPTLSConfig requires, and returns the two paths.
+// writeMCPTLSPair secures the temporary directory before generating the key
+// and writes the certificate pair with the permissions loadMCPTLSConfig requires.
 func writeMCPTLSPair(t *testing.T, dir string) (certFile, keyFile string) {
 	t.Helper()
+	if err := os.Chmod(dir, 0o700); err != nil {
+		t.Fatalf("secure certificate directory: %v", err)
+	}
 	certPEM, keyPEM, err := selfcert.GenerateWebCertWithAddr("127.0.0.1:0")
 	if err != nil {
 		t.Fatalf("generate cert: %v", err)

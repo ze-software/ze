@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC7770-2.6-1",
+    "polarity": "positive",
+    "unit": "internal/plugins/ospf/rfc7770_ri_registry_test.go::TestRITLVRegistered",
+    "unit-sha": "eca40bc89de741c5",
+    "claim-sha": "d3f1ba3808752790",
+    "route": "mutant",
+    "producer": "internal/plugins/ospf/ri.go::buildRIInstances",
+    "producer-sha": "4033fb8b067af2a8",
+    "break": "line 222: \"return packRIInstances(lead, extra)\" -\u003e \"return append(packRIInstances(lead[:1], extra), packet.EncodeRITLVs(lead[1:]))\""
+  }
+]

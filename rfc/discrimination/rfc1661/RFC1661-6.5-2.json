@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC1661-6.5-2",
+    "polarity": "positive",
+    "unit": "internal/component/l2tp/ppp/rfc1661_test.go::TestRFC1661TwoOctetProtocolField",
+    "unit-sha": "d6c8e3d6aa24681d",
+    "claim-sha": "14dd180cbb2327ab",
+    "route": "mutant",
+    "producer": "internal/component/l2tp/ppp/frame.go::WriteFrame",
+    "producer-sha": "350106179da7c00c",
+    "break": "line 96: \"binary.BigEndian.PutUint16(buf[off:], proto)\" -\u003e \"if proto == ProtoLCP { buf[off] = byte(proto); return 1 + copy(buf[off+1:], payload) }; binary.BigEndian.PutUint16(buf[off:], proto)\""
+  }
+]

@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC8414-2-8",
+    "polarity": "negative",
+    "unit": "internal/component/mcp/oauth_e2e_test.go::TestRFC8414JWKSMetadataSecurity",
+    "unit-sha": "9b09eb60862d8758",
+    "claim-sha": "66e955167ea4ec0e",
+    "route": "mutant",
+    "producer": "internal/component/mcp/jwks.go::parseJWKSDocument",
+    "producer-sha": "5787b7c8df42a9ea",
+    "break": "line 231: \"return nil, errors.New(\\\"jwks: mixed-use key set contains a key without use\\\")\" -\u003e \"return nil, nil\""
+  }
+]

@@ -118,6 +118,14 @@ func TestBGPLSPrefixLimitActuallyFires(t *testing.T) {
 			"value could bind")
 	assert.Equal(t, message.NotifyCease, notif.ErrorCode)
 	assert.Equal(t, message.NotifyCeaseMaxPrefixes, notif.ErrorSubcode)
+
+	// RFC requirement: RFC9552-8.2.6-1 positive -- a batch exactly at its configured
+	// maximum is accepted, while the same limit refused the larger batch above.
+	atLimit := NewSession(ps)
+	body = makeUpdateBody(nil, mpReachAttrs(lsFam, lsSection(2)), nil)
+	notif, drop := atLimit.checkPrefixLimits(testWireUpdate(body))
+	assert.Nil(t, notif, "two Link-State NLRIs against a maximum of two must be accepted")
+	assert.False(t, drop, "the batch at its maximum must not be dropped")
 }
 
 // TestBGPLSPrefixLimitLeavesAConformingSectionAlone keeps the guard honest: a

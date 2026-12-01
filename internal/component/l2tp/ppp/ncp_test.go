@@ -793,7 +793,15 @@ func TestIPv6CPAcksDifferentNonZeroInterfaceID(t *testing.T) {
 	td.writePeerNCPPacket(t, ProtoIPv6CP, LCPConfigureRequest, 0x21,
 		ipv6cpInterfaceIDOption(ipv6cpTestPeerID))
 
-	ack := readIPv6CPUntil(t, td, LCPConfigureAck)
+	// Retransmissions of our own Configure-Request are independent of the
+	// peer's request. Inspect the first reply, including a Nak or Reject.
+	ack := td.readPeerNCPPacket(t, ProtoIPv6CP)
+	for n := 1; n < 6 && ack.Code == LCPConfigureRequest; n++ {
+		ack = td.readPeerNCPPacket(t, ProtoIPv6CP)
+	}
+	if ack.Identifier != 0x21 {
+		t.Fatalf("response identifier = %#x, want peer request 0x21", ack.Identifier)
+	}
 	if ack.Code != LCPConfigureAck {
 		t.Fatalf("response code = %d, want Configure-Ack for a valid non-zero identifier", ack.Code)
 	}

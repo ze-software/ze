@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC1661-5.8-1",
+    "polarity": "positive",
+    "unit": "internal/component/l2tp/ppp/rfc1661_test.go::TestRFC1661EchoReplyInOpened",
+    "unit-sha": "ca2feca8b2be99ce",
+    "claim-sha": "5e1985831ceecd6d",
+    "route": "mutant",
+    "producer": "internal/component/l2tp/ppp/echo.go::BuildLCPEchoReply",
+    "producer-sha": "709db786de713e49",
+    "break": "line 69: \"WriteLCPEcho(buf, off, LCPEchoReply\" -\u003e \"WriteLCPEcho(buf, off, LCPEchoRequest\""
+  }
+]

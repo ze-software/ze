@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC7684-3.1-1",
+    "polarity": "positive",
+    "unit": "internal/plugins/ospf/rfc7684_ext_link_origin_test.go::TestExtLinkMirrorsRouterLSALink",
+    "unit-sha": "18806b07d3fc1b75",
+    "claim-sha": "920b361bf6a90824",
+    "route": "mutant",
+    "producer": "internal/plugins/ospf/packet/ext_link.go::EncodeExtLinkLSA",
+    "producer-sha": "b5c0d560176f0079",
+    "break": "line 70: \"return b\" -\u003e \"return append(b, b...)\""
+  }
+]

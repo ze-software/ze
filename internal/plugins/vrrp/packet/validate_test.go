@@ -152,6 +152,16 @@ func TestValidationOrder(t *testing.T) {
 		}
 	})
 
+	t.Run("non-advertisement on a configured group", func(t *testing.T) {
+		b := encodeValid(t, advV3v4(t), src4, dst4)
+		b[0] = VersionV3<<4 | 2
+		reChecksum(b, src4, dst4)
+		_, err := Decode(b, metaV3v4(t), lookupConst(VersionV3, 1000))
+		if !errors.Is(err, ErrType) {
+			t.Fatalf("configured group received an unknown message type: got %v, want ErrType", err)
+		}
+	})
+
 	t.Run("4<5 vrid beats version-match", func(t *testing.T) {
 		// RFC requirement: RFC3768-7.1-4 negative -- a VRID not configured on the interface is discarded with ErrUnknownVRID (validate.go:143)
 		// RFC requirement: RFC9568-7.1-4 negative -- a v3 advert whose VRID is not configured on the receiving interface is discarded with ErrUnknownVRID (validate.go:143).

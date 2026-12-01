@@ -7,6 +7,7 @@
 package ospf
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/ze-software/ze/internal/plugins/ospf/packet"
@@ -40,13 +41,19 @@ func TestRITLVRegistered(t *testing.T) {
 	}
 	eng, router := newRedistEngine(t, riCfg(true, "area"))
 	bodies := eng.buildRIInstances(OpaqueScopeArea, types.BackboneArea, "", router)
-	if len(bodies) != 1 {
-		t.Fatalf("instances = %d, want 1", len(bodies))
+	if len(bodies) == 0 {
+		t.Fatal("no RI LSA instances, want instance 0")
 	}
 	if !called {
 		t.Fatalf("registered builder not invoked")
 	}
 	got := riTLVTypes(t, bodies[0])
+	if !slices.Contains(got, packet.RITLVFunctionalCapabilities) {
+		t.Fatalf("RI LSA instance 0 carries TLV types %v, want Functional Capabilities (type 2)", got)
+	}
+	if len(bodies) != 1 {
+		t.Fatalf("instances = %d, want 1", len(bodies))
+	}
 	// type-1 first (sec 2.4), then type-2 functional carrier, then the registered type-8.
 	// RFC requirement: RFC7770-2.6-1 positive -- the type-2 Functional Capabilities TLV is carried
 	// in the first instance (Instance 0) of the RI LSA, immediately after the type-1 TLV (§2.6).

@@ -25,12 +25,12 @@
     "rid": "RFC9568-7.2-1",
     "polarity": "positive",
     "unit": "internal/plugins/vrrp/packet/packet_test.go::TestEncodeGoldenV3IPv6",
-    "unit-sha": "b8f6d2a0e2029f2f",
+    "unit-sha": "003c9c00bf7cc44b",
     "claim-sha": "29c95a4a0301d0a0",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/vrrp/packet/packet.go::WriteTo",
     "producer-sha": "a5408de5358174ba",
-    "break": "body of WriteTo replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 252: \"buf[off+2] = a.Priority\" -\u003e \"buf[off+2] = a.VRID\""
   },
   {
     "rid": "RFC9568-7.2-1",

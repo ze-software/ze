@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC5216-2.1.3-5",
+    "polarity": "positive",
+    "unit": "internal/core/eap/rfc5216_success_flight_test.go::TestRFC5216SuccessfulTerminationSendsFlightAckThenSuccess",
+    "unit-sha": "c4feda95f6887d6e",
+    "claim-sha": "34e9dea2ec226bd9",
+    "route": "mutant",
+    "producer": "internal/core/eap/eap_tls.go::Process",
+    "producer-sha": "a7122cb1288ea14a",
+    "break": "line 870: \"TypeData: m.nextFragment()\" -\u003e \"TypeData: []byte{0}\""
+  }
+]

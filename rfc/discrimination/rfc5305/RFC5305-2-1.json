@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC5305-2-1",
+    "polarity": "positive",
+    "unit": "internal/plugins/isis/packet/rfc5305_tlv_core_test.go::TestISISTLV22RoundTrip",
+    "unit-sha": "eb33dae2b2162f63",
+    "claim-sha": "ae3a3a32539471a3",
+    "route": "mutant",
+    "producer": "internal/plugins/isis/packet/tlv.go::decodeSubTLVs",
+    "producer-sha": "843de22b8fa51a63",
+    "break": "line 146: \"out = append(out, SubTLV{Type: typ, Value: value})\" -\u003e \"if typ != SubTLVLinkLocalRemoteID \u0026\u0026 typ != SubTLVIPv4InterfaceAddr \u0026\u0026 typ != SubTLVIPv4NeighborAddr { return out, ErrTruncated }; out = append(out, SubTLV{Type: typ, Value: value})\""
+  }
+]

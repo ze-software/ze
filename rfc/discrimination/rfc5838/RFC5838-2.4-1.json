@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC5838-2.4-1",
+    "polarity": "negative",
+    "unit": "internal/plugins/ospf/rfc5838_multiaf_engine_test.go::TestAFBitGatesFullNonDefault",
+    "unit-sha": "26df0c9f0f54f192",
+    "claim-sha": "144a828757af937c",
+    "route": "mutant",
+    "producer": "internal/plugins/ospf/codec_v6.go::DecodeHello",
+    "producer-sha": "7355fa4bfa01d3a4",
+    "break": "line 67: \"h.Options.AF()\" -\u003e \"h.Options.Has(ospfv3types.OptR)\""
+  }
+]

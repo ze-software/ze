@@ -33,6 +33,9 @@ func TestExtLinkMirrorsRouterLSALink(t *testing.T) {
 	var link *opaqueOrigination
 	for i := range out {
 		if !out[i].Withdraw {
+			if link != nil {
+				t.Fatal("originated multiple Extended Link LSAs for one link")
+			}
 			link = &out[i]
 		}
 	}
@@ -47,6 +50,9 @@ func TestExtLinkMirrorsRouterLSALink(t *testing.T) {
 	// Opaque LSA carrying a single Extended Link TLV per link (extLinkOnOriginate, ext_link.go:26).
 	if err != nil || !lsa.HasLink {
 		t.Fatalf("decode Extended Link body: %v hasLink=%v", err, lsa.HasLink)
+	}
+	if lsa.ExtraLinkTLVs != 0 {
+		t.Fatalf("originated %d Extended Link TLVs in one LSA, want 1", 1+lsa.ExtraLinkTLVs)
 	}
 	// AC-3/A-2: Link Type/ID/Data equal the matching Router-LSA p2p link.
 	if lsa.Link.LinkType != packet.RouterLinkTypeP2P {

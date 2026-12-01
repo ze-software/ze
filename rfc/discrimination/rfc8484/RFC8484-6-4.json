@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC8484-6-4",
+    "polarity": "positive",
+    "unit": "internal/core/dnsserver/secure_test.go::TestDoHListener",
+    "unit-sha": "9ed7fba64acb58cc",
+    "claim-sha": "75bf53ad9a671bf7",
+    "route": "mutant",
+    "producer": "internal/core/dnsserver/secure.go::dohRequestBody",
+    "producer-sha": "ecd5f4f73536d829",
+    "break": "line 665: \"return b, http.StatusOK, \\\"\\\"\" -\u003e \"return []byte(base64.RawURLEncoding.EncodeToString(b)), http.StatusOK, \\\"\\\"\""
+  }
+]

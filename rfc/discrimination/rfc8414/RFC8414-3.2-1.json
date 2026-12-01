@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC8414-3.2-1",
+    "polarity": "negative",
+    "unit": "internal/component/mcp/rfc8414_metadata_request_test.go::TestRFC8414MetadataHTTPResponse",
+    "unit-sha": "b3cc515f4b4a9e5f",
+    "claim-sha": "322e54064bc3d7d5",
+    "route": "mutant",
+    "producer": "internal/component/mcp/as_metadata.go::fetchASMetadata",
+    "producer-sha": "9c3c0b8747d3dbfb",
+    "break": "line 76: \"return asMetadata{}, fmt.Errorf(\\\"as-metadata: %s: status %d\\\", metadataURL, resp.StatusCode)\" -\u003e \"return asMetadata{}, nil\""
+  }
+]

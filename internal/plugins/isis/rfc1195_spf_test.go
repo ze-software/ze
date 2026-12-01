@@ -230,6 +230,15 @@ func TestRFC2966InvalidInternalExternalMetricExcluded(t *testing.T) {
 		}
 	})
 	metricWinner(t, e, loc, 2, 160)
+
+	// An invalid external metric also loses to the internal metric on preference
+	// alone. Withdraw the valid path to distinguish rejection from a lower rank.
+	metricReceive(t, e, a, 2, false)
+	e.spf.Run()
+	if group, ok := loc.Lookup(family.IPv4Unicast, metricPrefix); ok && len(group.Paths) != 0 {
+		t.Fatalf("internal-reachability prefix with an external metric installed with no valid alternate: %+v", group.Paths)
+	}
+	metricReceive(t, e, a, 3, true)
 	metricMutate(t, e, b, func(tlvs []packet.TLV) {
 		for i := range tlvs {
 			if tlvs[i].Type == packet.TLVIPInternalReachability {

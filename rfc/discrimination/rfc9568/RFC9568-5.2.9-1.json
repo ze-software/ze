@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC9568-5.2.9-1",
+    "polarity": "positive",
+    "unit": "internal/plugins/vrrp/packet/packet_test.go::TestEncodeGoldenV3IPv6",
+    "unit-sha": "003c9c00bf7cc44b",
+    "claim-sha": "7567fe8cca8bf7ce",
+    "route": "mutant",
+    "producer": "internal/plugins/vrrp/packet/packet.go::WriteTo",
+    "producer-sha": "a5408de5358174ba",
+    "break": "line 273: \"for _, vip := range a.VIPs {\" -\u003e \"for i, vip := range a.VIPs { if a.Family == V6 { vip = a.VIPs[len(a.VIPs)-1-i] }\""
+  }
+]

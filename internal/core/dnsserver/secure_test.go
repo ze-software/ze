@@ -153,6 +153,7 @@ func TestDoHListener(t *testing.T) {
 		t.Fatalf("DoH POST: %v", err)
 	}
 	defer func() { _ = resp.Body.Close() }()
+	// RFC requirement: RFC8484-5.4-1 positive -- the DoH response body uses the application/dns-message media type.
 	assertDoHAnswer(t, resp, "10.0.0.8")
 
 	// GET
@@ -176,7 +177,6 @@ func assertDoHAnswer(t *testing.T, resp *http.Response, wantIP string) {
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("status = %d, want 200", resp.StatusCode)
 	}
-	// RFC requirement: RFC8484-5.4-1 positive -- the DoH response body uses the application/dns-message media type.
 	if ct := resp.Header.Get("Content-Type"); ct != dohContentType {
 		t.Fatalf("content-type = %q, want %q", ct, dohContentType)
 	}

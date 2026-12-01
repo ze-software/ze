@@ -135,6 +135,42 @@ func TestISISAuthEngineSignLevel(t *testing.T) {
 			t.Fatalf("level %d: LSP checksum invalid after signing", level)
 		}
 	}
+
+	// The RFCs specify the area/domain key for Sequence Number PDUs themselves.
+	// Verify against the expected fixture key without consulting the signer's store.
+	id := types.NewLSPID(types.NewSourceID(types.SystemID{0, 0, 0, 0, 0, 7}, 0), 0)
+	for _, alg := range []struct {
+		name string
+		algo packet.AuthAlgorithm
+	}{
+		{"hmac-md5", packet.AuthAlgoHMACMD5},
+		{"hmac-sha-256", packet.AuthAlgoHMACSHA256},
+	} {
+		cfg := authTestConfig()
+		for i := range cfg.KeyChains {
+			cfg.KeyChains[i].Keys[0].Algorithm = alg.name
+		}
+		e.setKeyStore(cfg)
+		for _, tc := range []struct {
+			typ    packet.PDUType
+			wire   []byte
+			keyID  uint16
+			secret string
+		}{
+			{packet.PDUTypeL1CSNP, buildProbeCSNP(t, id), 1, "areasecret"},
+			{packet.PDUTypeL1PSNP, buildProbePSNP(t, id, 7, 1000, 0x1234), 1, "areasecret"},
+			{packet.PDUTypeL2CSNP, buildProbeCSNP(t, id), 2, "domainsecret"},
+			{packet.PDUTypeL2PSNP, buildProbePSNP(t, id, 7, 1000, 0x1234), 2, "domainsecret"},
+		} {
+			// L1 and L2 SNPs have the same layout, distinguished by the type octet.
+			tc.wire[offPDUType] = byte(tc.typ)
+			signed := e.signLevelPDU(tc.wire)
+			want := packet.Key{Algorithm: alg.algo, KeyID: tc.keyID, Secret: []byte(tc.secret)}
+			if err := packet.VerifyPDU(signed, []packet.Key{want}); err != nil {
+				t.Fatalf("%s %s failed verification under the configured level key: %v", alg.name, tc.typ, err)
+			}
+		}
+	}
 }
 
 // VALIDATES: TestISISAuthReject (TDD plan, AC-1/AC-2/AC-3) -- the verify hook
@@ -166,6 +202,17 @@ func TestISISAuthReject(t *testing.T) {
 	badHello, _ := packet.SignPDU(authTestLANHello(), wrong)
 	if e.verifyFrame(transport.RawFrame{IfIndex: 10, PDU: badHello}) {
 		t.Fatal("wrong-key IIH accepted")
+	}
+
+	cfg := authTestConfig()
+	for i := range cfg.KeyChains {
+		cfg.KeyChains[i].Keys[0].Algorithm = "hmac-md5"
+	}
+	e.setKeyStore(cfg)
+	md5Hello := e.signHelloPDU("eth0", adjacency.Level1, authTestLANHello())
+	linkKey := packet.Key{Algorithm: packet.AuthAlgoHMACMD5, Secret: []byte("iihsecret")}
+	if err := packet.VerifyPDU(md5Hello, []packet.Key{linkKey}); err != nil {
+		t.Fatalf("HMAC-MD5 IIH failed verification under its configured link key: %v", err)
 	}
 }
 

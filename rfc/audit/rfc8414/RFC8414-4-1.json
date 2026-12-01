@@ -4,8 +4,8 @@
   "tests": {
     "internal/component/mcp/rfc8414_jwt_test.go::TestRFC8414IssuerCompareNotOnJSONText": "18e93e5bd1969dca",
     "internal/component/mcp/rfc8414_jwt_test.go::TestRFC8414IssuerCompareUnescapesJSON": "18e93e5bd1969dca",
-    "internal/component/mcp/rfc8414_metadata_request_test.go::TestRFC8414MetadataIssuerUnescapedBeforeCompare": "2f4d742cea5bceef",
-    "internal/component/mcp/rfc8414_metadata_request_test.go::TestRFC8414MetadataIssuerUnescapedBeforeCompare#2": "2f4d742cea5bceef"
+    "internal/component/mcp/rfc8414_metadata_request_test.go::TestRFC8414MetadataIssuerUnescapedBeforeCompare": "2c83fe81d9e36a44",
+    "internal/component/mcp/rfc8414_metadata_request_test.go::TestRFC8414MetadataIssuerUnescapedBeforeCompare#2": "2c83fe81d9e36a44"
   },
   "units": {
     "internal/component/mcp/rfc8414_jwt_test.go::TestRFC8414IssuerCompareNotOnJSONText": "b7fb969414b3da0c",

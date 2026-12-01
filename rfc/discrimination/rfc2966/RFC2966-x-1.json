@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC2966-x-1",
+    "polarity": "positive",
+    "unit": "internal/plugins/isis/rfc1195_spf_test.go::TestRFC2966InvalidInternalExternalMetricExcluded",
+    "unit-sha": "14af2d224d513cd5",
+    "claim-sha": "45a3d0342286cfb8",
+    "route": "mutant",
+    "producer": "internal/plugins/isis/spf/graph.go::addTLVs",
+    "producer-sha": "51519418683d24a3",
+    "break": "line 217: \"if !external \u0026\u0026 e.ExternalMetric\" -\u003e \"if external \u0026\u0026 e.ExternalMetric\""
+  }
+]

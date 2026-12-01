@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC1661-5.3-5",
+    "polarity": "positive",
+    "unit": "internal/component/l2tp/ppp/rfc1661_test.go::TestRFC1661NakValueIsAcceptable",
+    "unit-sha": "c1f1b0d2d68bdaf2",
+    "claim-sha": "5b3b58d641287f14",
+    "route": "mutant",
+    "producer": "internal/component/l2tp/ppp/lcp_options.go::negotiatePeerOption",
+    "producer-sha": "69e11613d0c98f2d",
+    "break": "line 412: \"binary.BigEndian.PutUint16(suggest, maxMRU)\" -\u003e \"binary.BigEndian.PutUint16(suggest, mru)\""
+  }
+]

@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC5304-2-3",
+    "polarity": "positive",
+    "unit": "internal/plugins/isis/auth_wiring_test.go::TestISISAuthReject",
+    "unit-sha": "d275a22551be5e64",
+    "claim-sha": "a7d5abda7955ca50",
+    "route": "mutant",
+    "producer": "internal/plugins/isis/auth_wiring.go::signHelloPDU",
+    "producer-sha": "98acd0f270ef3bf5",
+    "break": "line 124: \"e.ksMu.RUnlock()\" -\u003e \"_ = authTestConfig; if has \u0026\u0026 packet.PDUType(pdu[offPDUType]\u0026pduTypeMask) == packet.PDUTypeL1LANHello \u0026\u0026 key.Algorithm == packet.AuthAlgoHMACMD5 { if other, available := e.keystore.signKey(e.keystore.levelChain(levelOne), time.Now()); available { key = other } }; e.ksMu.RUnlock()\""
+  }
+]

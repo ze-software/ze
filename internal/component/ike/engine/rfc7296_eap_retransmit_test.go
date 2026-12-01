@@ -9,6 +9,7 @@ import (
 	"github.com/ze-software/ze/internal/component/ike/ipsec"
 	"github.com/ze-software/ze/internal/component/ike/transport"
 	"github.com/ze-software/ze/internal/component/ike/wire"
+	"github.com/ze-software/ze/internal/core/eap"
 	"github.com/ze-software/ze/internal/core/slogutil"
 )
 
@@ -131,6 +132,80 @@ func TestEapRtxResponderReplaysCachedResponseMidEAP(t *testing.T) {
 	if !bytes.Equal(replay, first) {
 		t.Fatal("the answer to the retransmission was rebuilt rather than replayed from cache")
 	}
+}
+
+// VALIDATES: the authenticator resends its outstanding EAP Request over IKE
+// while the peer has supplied no Response, then asks the next question after
+// the peer actually answers. IKE provides the retransmission facility here.
+// PREVENTS: the authenticator sending an Identity Request just once, or
+// continuing to transmit it after accepting the matching Identity Response.
+// RFC requirement: RFC3748-4.1-6 positive -- two retransmissions of the
+// unanswered IKE_AUTH each cause a further EAP-Request/Identity on the wire.
+// RFC requirement: RFC3748-4.1-6 negative -- a valid EAP Response causes the
+// next IKE_AUTH response to carry a new MS-CHAPv2 Request in its place.
+func TestEAPAuthenticatorRetransmitsUntilValidResponse(t *testing.T) {
+	log := slogutil.DiscardLogger()
+	ini, resp, table, ps, authReq := eaplenExchange(t)
+	peerTr, myTr := rtxPeerLink(t, resp, ini)
+	ini.PeerCfg.RemoteAddress = "127.0.0.1"
+	peerAddr := eaprtxPeerAddr(t, peerTr)
+	deliver := func(raw []byte) {
+		pkt := transport.Packet{Data: raw, RemoteAddr: peerAddr}
+		ps.handleResponderInbound(resp, parseMsg(t, raw), pkt, myTr, log)
+	}
+
+	// Drop the original and first repeated Identity Request before they reach
+	// the peer. Its outstanding IKE_AUTH is retransmitted byte-for-byte on
+	// each retry, as it would be on expiry of the peer's IKE timer.
+	var identityID uint8
+	var last []byte
+	for attempt := range 3 {
+		deliver(authReq)
+		last = rtxRecv(t, peerTr)
+		if last == nil {
+			t.Fatalf("no EAP Request on the wire for IKE_AUTH delivery %d", attempt+1)
+		}
+		request := eaprtxReadRequest(t, ini, last)
+		if request.EAPData[0] != eap.TypeIdentity {
+			t.Fatalf("before an EAP Response, delivery %d carried Request Type %d, want Identity", attempt+1, request.EAPData[0])
+		}
+		if attempt == 0 {
+			identityID = request.Identifier
+		} else if request.Identifier != identityID {
+			t.Fatalf("before an EAP Response, Request Identifier changed from %d to %d", identityID, request.Identifier)
+		}
+	}
+
+	handleInbound(ini, transport.Packet{Data: last}, table, myTr, log)
+	response := rtxRecv(t, peerTr)
+	if response == nil {
+		t.Fatal("the peer sent no Identity Response")
+	}
+	deliver(response)
+	nextRaw := rtxRecv(t, peerTr)
+	if nextRaw == nil {
+		t.Fatal("no new EAP Request after the valid Identity Response")
+	}
+	next := eaprtxReadRequest(t, ini, nextRaw)
+	if next.Identifier == identityID || next.EAPData[0] != eap.TypeMSCHAPv2 {
+		t.Fatalf("after the Identity Response, got Request Identifier %d Type %d, want a new Identifier and MS-CHAPv2", next.Identifier, next.EAPData[0])
+	}
+}
+
+// eaprtxReadRequest opens the actual responder datagram with the peer's keys.
+func eaprtxReadRequest(t *testing.T, ini *SA, raw []byte) *wire.PayloadEAP {
+	t.Helper()
+	inner, err := decryptAndParse(ini, parseMsg(t, raw), raw)
+	if err != nil {
+		t.Fatalf("open responder IKE_AUTH: %v", err)
+	}
+	for _, entry := range inner {
+		if p, ok := entry.Payload.(*wire.PayloadEAP); ok && p.Code == eap.CodeRequest && len(p.EAPData) != 0 {
+			return p
+		}
+	}
+	t.Fatal("IKE_AUTH did not carry a typed EAP Request")
+	return nil
 }
 
 // VALIDATES: an unprotected datagram at the cached message id draws no response mid-EAP,

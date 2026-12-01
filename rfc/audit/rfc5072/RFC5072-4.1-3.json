@@ -1,12 +1,12 @@
 {
-  "note": "Forbidden: Nak/Reject of a different non-zero identifier, or an Ack carrying a value other than the requested one. TestIPv6CPAcksDifferentNonZeroInterfaceID fails on response code != Configure-Ack and on ackOpts.InterfaceID != the requested ipv6cpTestPeerID. Negative TestIPv6CPNaksZeroInterfaceID fails when a zero identifier is Acked, bounding the non-zero condition.",
+  "note": "For a distinct nonzero peer Interface-Identifier, the receiver must return Configure-Ack containing precisely that identifier under RFC 5072 section 4.1. The test inspects the first response to request 0x21, skipping only retransmissions of independent Configure-Requests. A Nak or Reject fails the code assertion directly, a different response identifier fails correlation, and the option is decoded and compared verbatim. The zero-ID case checks that an invalid suggestion draws a Nak.",
   "requirement_sha": "95e22bd6299fe20a",
   "tests": {
-    "internal/component/l2tp/ppp/ncp_test.go::TestIPv6CPAcksDifferentNonZeroInterfaceID": "5de66f5fa4f394ae",
-    "internal/component/l2tp/ppp/ncp_test.go::TestIPv6CPNaksZeroInterfaceID": "5de66f5fa4f394ae"
+    "internal/component/l2tp/ppp/ncp_test.go::TestIPv6CPAcksDifferentNonZeroInterfaceID": "2c12a836e52f0be1",
+    "internal/component/l2tp/ppp/ncp_test.go::TestIPv6CPNaksZeroInterfaceID": "2c12a836e52f0be1"
   },
   "units": {
-    "internal/component/l2tp/ppp/ncp_test.go::TestIPv6CPAcksDifferentNonZeroInterfaceID": "708b3c185c899bb0",
+    "internal/component/l2tp/ppp/ncp_test.go::TestIPv6CPAcksDifferentNonZeroInterfaceID": "05df74307ae36149",
     "internal/component/l2tp/ppp/ncp_test.go::TestIPv6CPNaksZeroInterfaceID": "71f8ba65395d5c43"
   },
   "verdict": "enforced"

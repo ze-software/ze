@@ -4,8 +4,8 @@
   "tests": {
     "internal/plugins/vrrp/packet/rfc_rx_verdict_test.go::TestDecodeV2DiscardsTTLNot255": "42ac89061f52b9ae",
     "internal/plugins/vrrp/packet/rfc_rx_verdict_test.go::TestDecodeV2DiscardsTTLNot255#2": "42ac89061f52b9ae",
-    "internal/plugins/vrrp/packet/validate_test.go::TestDecodeGoldenV2": "5bbc8ddba98cd418",
-    "internal/plugins/vrrp/packet/validate_test.go::TestNegativeReferenceBugs": "5bbc8ddba98cd418"
+    "internal/plugins/vrrp/packet/validate_test.go::TestDecodeGoldenV2": "5b2a7f4768c90f19",
+    "internal/plugins/vrrp/packet/validate_test.go::TestNegativeReferenceBugs": "5b2a7f4768c90f19"
   },
   "units": {
     "internal/plugins/vrrp/packet/rfc_rx_verdict_test.go::TestDecodeV2DiscardsTTLNot255": "34f19be84cc0dc30",

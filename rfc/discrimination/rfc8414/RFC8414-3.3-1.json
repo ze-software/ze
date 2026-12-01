@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC8414-3.3-1",
+    "polarity": "positive",
+    "unit": "internal/component/mcp/rfc8414_metadata_request_test.go::TestRFC8414MetadataRequiresHTTPS",
+    "unit-sha": "fe78b01eed3ba0e9",
+    "claim-sha": "21f3003f2db4b4d7",
+    "route": "mutant",
+    "producer": "internal/component/mcp/as_metadata.go::asMetadataURL",
+    "producer-sha": "40613bae2cd4d34e",
+    "break": "line 155: \"u.String()\" -\u003e \"u.RequestURI()\""
+  }
+]

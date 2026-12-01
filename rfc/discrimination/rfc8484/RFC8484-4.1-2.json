@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC8484-4.1-2",
+    "polarity": "positive",
+    "unit": "internal/core/dnsserver/secure_test.go::TestDoHListener",
+    "unit-sha": "9ed7fba64acb58cc",
+    "claim-sha": "4a2f8f46c555c6a8",
+    "route": "mutant",
+    "producer": "internal/core/dnsserver/secure.go::dohRequestBody",
+    "producer-sha": "ecd5f4f73536d829",
+    "break": "line 641: \"case http.MethodGet:\" -\u003e \"case http.MethodHead:\""
+  }
+]

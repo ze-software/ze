@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC8414-3.3-2",
+    "polarity": "negative",
+    "unit": "internal/component/mcp/rfc8414_metadata_request_test.go::TestRFC8414MetadataIssuerIdentity",
+    "unit-sha": "a357e75e931e83bd",
+    "claim-sha": "275f919bfd528e82",
+    "route": "mutant",
+    "producer": "internal/component/mcp/as_metadata.go::fetchASMetadata",
+    "producer-sha": "9c3c0b8747d3dbfb",
+    "break": "line 113: \"return asMetadata{}, fmt.Errorf(\\\"as-metadata: issuer does not match configured authorization-server\\\")\" -\u003e \"return asMetadata{Issuer: md.Issuer}, nil\""
+  }
+]

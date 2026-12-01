@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC1195-3.4-1",
+    "polarity": "positive",
+    "unit": "internal/plugins/isis/rfc1195_spf_test.go::TestRFC1195ExternalMetricBeforeExitCost",
+    "unit-sha": "c2c71124fef536a6",
+    "claim-sha": "bdf37620a31f02ae",
+    "route": "mutant",
+    "producer": "internal/plugins/isis/spf/route.go::better",
+    "producer-sha": "f4abc0f4bc4d6ca9",
+    "break": "line 119: \"c.internalMetric \u003c o.internalMetric\" -\u003e \"c.internalMetric \u003e o.internalMetric\""
+  }
+]

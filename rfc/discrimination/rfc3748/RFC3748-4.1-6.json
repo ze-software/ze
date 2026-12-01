@@ -1,0 +1,24 @@
+[
+  {
+    "rid": "RFC3748-4.1-6",
+    "polarity": "positive",
+    "unit": "internal/component/ike/engine/rfc7296_eap_retransmit_test.go::TestEAPAuthenticatorRetransmitsUntilValidResponse",
+    "unit-sha": "f94236cd46f57eb3",
+    "claim-sha": "7d075c233ebd2f3c",
+    "route": "mutant",
+    "producer": "internal/component/ike/engine/responder.go::replayCachedResponse",
+    "producer-sha": "ac495c3e1e0a75c2",
+    "break": "line 176: \"if err := sendReplyFrom(tr, sa.lastResponse, pkt.LocalAddr, pkt.RemoteAddr); err != nil {\" -\u003e \"if sa.State == StateEAPInProgress { return true }; if err := sendReplyFrom(tr, sa.lastResponse, pkt.LocalAddr, pkt.RemoteAddr); err != nil {\""
+  },
+  {
+    "rid": "RFC3748-4.1-6",
+    "polarity": "negative",
+    "unit": "internal/component/ike/engine/rfc7296_eap_retransmit_test.go::TestEAPAuthenticatorRetransmitsUntilValidResponse",
+    "unit-sha": "f94236cd46f57eb3",
+    "claim-sha": "eab3cdba9279407b",
+    "route": "mutant",
+    "producer": "internal/core/eap/eap.go::handleIdentity",
+    "producer-sha": "cd01bb53da5bfe90",
+    "break": "line 611: \"s.identity = string(response.TypeData)\" -\u003e \"if response.Type == TypeIdentity { return \u0026Packet{Code: CodeRequest, Identifier: s.identifier, Type: TypeIdentity} }; s.identity = string(response.TypeData)\""
+  }
+]

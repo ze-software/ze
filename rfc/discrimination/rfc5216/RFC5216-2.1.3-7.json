@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC5216-2.1.3-7",
+    "polarity": "positive",
+    "unit": "internal/core/eap/rfc5216_success_flight_test.go::TestRFC5216SuccessfulTerminationSendsFlightAckThenSuccess",
+    "unit-sha": "c4feda95f6887d6e",
+    "claim-sha": "5ff525836812b98a",
+    "route": "mutant",
+    "producer": "internal/core/eap/peer.go::readAndSendTLS",
+    "producer-sha": "1ae79fc6880755e3",
+    "break": "line 1472: \"TypeData:   []byte{0},\" -\u003e \"TypeData:   []byte{0, 0},\""
+  }
+]

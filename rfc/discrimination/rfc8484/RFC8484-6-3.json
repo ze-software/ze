@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC8484-6-3",
+    "polarity": "negative",
+    "unit": "internal/core/dnsserver/secure_test.go::TestDoHGetRejectsPaddedDNSParam",
+    "unit-sha": "1e9a0a926bb4a696",
+    "claim-sha": "f99b40db0a56e766",
+    "route": "mutant",
+    "producer": "internal/core/dnsserver/secure.go::dohRequestBody",
+    "producer-sha": "ecd5f4f73536d829",
+    "break": "line 646: \"base64.RawURLEncoding.DecodeString(enc)\" -\u003e \"base64.URLEncoding.DecodeString(enc)\""
+  }
+]

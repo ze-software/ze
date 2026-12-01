@@ -3,6 +3,7 @@
 package transport
 
 import (
+	"bytes"
 	"context"
 	"log/slog"
 	"net"
@@ -107,9 +108,27 @@ func TestNATKeepaliveIsNeverDeliveredToASession(t *testing.T) {
 		t.Fatalf("write keepalive: %v", err)
 	}
 
+	// The following IKE datagram fences the keepalive on the same socket.
+	// The transport must read both and deliver only the IKE datagram.
+	ike := natTIKEDatagram(0xA5)
+	if _, err := sender.Write(ike); err != nil {
+		t.Fatalf("write IKE datagram: %v", err)
+	}
 	select {
 	case pkt := <-tr.Recv():
-		t.Fatalf("a NAT-keepalive of %d byte(s) was delivered as a session packet", len(pkt.Data))
+		if IsNATKeepalive(pkt.Data) {
+			t.Fatalf("a NAT-keepalive of %d byte(s) was delivered as a session packet", len(pkt.Data))
+		}
+		if !bytes.Equal(pkt.Data, ike) {
+			t.Fatalf("received %x, want the following IKE datagram %x", pkt.Data, ike)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("the IKE datagram following the keepalive was never delivered")
+	}
+
+	select {
+	case pkt := <-tr.Recv():
+		t.Fatalf("an unexpected second datagram of %d byte(s) was delivered as a session packet", len(pkt.Data))
 	case <-time.After(100 * time.Millisecond):
 	}
 }

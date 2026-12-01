@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC5340-4.2.2-2",
+    "polarity": "positive",
+    "unit": "internal/plugins/ospf/v3/transport/rfc5340_linux_test.go::TestRFC5340TransportUsesOSPFProtocolNumber",
+    "unit-sha": "ef6a99edde3656e4",
+    "claim-sha": "7f6d7d1d20d59e6b",
+    "route": "mutant",
+    "producer": "internal/plugins/ospf/v3/transport/backend_linux.go::OpenInterface",
+    "producer-sha": "2ca2c1ef4d3770cc",
+    "break": "line 134: \"listenNetwork, \\\"::\\\"\" -\u003e \"\\\"ip6:88\\\", \\\"::\\\"\""
+  }
+]

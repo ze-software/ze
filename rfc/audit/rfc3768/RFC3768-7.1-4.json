@@ -1,11 +1,11 @@
 {
-  "note": "Re-judged 2026-10-30 (independent auditor) after the user-namespace conversion (25fbb6e890/d8427e4380): the TestRxAdvertScopedToReceivingInterface unit gained only `if !userns.Enter(t) { return }` as its first statement and its build tag moved from integration&&linux to linux. userns.Enter (internal/test/userns/userns_linux.go) re-runs the one named test in a fresh user+net+mount namespace and returns false to the parent only when the child reported PASS or SKIP; a failing child, a non-zero exit, or a child that ran nothing calls t.Fatalf, so every assertion below the guard still fails the test when the behaviour breaks. Body otherwise byte-identical. RFC 3768 Section 7.1: \"MUST verify that the VRID is configured on the receiving interface and the local router is not the IP Address owner (Priority equals 255 (decimal)).\" Fresh judgement: a VRRPv2 VRID-10 advert sent on the VRID-20 interface must never reach the VRID-10 instance, must arrive at B (so absence at A is meaningful) and must decode to ErrUnknownVRID; sent on A it must reach A and decode. The owner half is covered by TestInstanceV2OwnerDiscardsAdvert and the decode units, unchanged. Enforced.",
+  "note": "The receiving-interface fixtures distinguish the same VRID configured elsewhere from a locally configured VRID. The owner-mode fixture distinguishes a local address owner that must discard from a non-owner on the same version. The original ordered VRID lookup remains ahead of later version-match errors, exercising both conditions in RFC 3768 section 7.1.",
   "requirement_sha": "33fb058bfc2e3638",
   "tests": {
     "internal/plugins/vrrp/instance_test.go::TestInstanceV2OwnerDiscardsAdvert": "52298a1ed170e60a",
     "internal/plugins/vrrp/instance_test.go::TestInstanceV2OwnerDiscardsAdvert#2": "52298a1ed170e60a",
-    "internal/plugins/vrrp/packet/validate_test.go::TestDecodeGoldenV2": "5bbc8ddba98cd418",
-    "internal/plugins/vrrp/packet/validate_test.go::TestValidationOrder": "5bbc8ddba98cd418",
+    "internal/plugins/vrrp/packet/validate_test.go::TestDecodeGoldenV2": "5b2a7f4768c90f19",
+    "internal/plugins/vrrp/packet/validate_test.go::TestValidationOrder": "5b2a7f4768c90f19",
     "internal/plugins/vrrp/rfc3768_rx_interface_test.go::TestRxVRIDCheckedOnTheReceivingInterface": "62a79cca13e6ae8c",
     "internal/plugins/vrrp/rfc3768_rx_interface_test.go::TestRxVRIDCheckedOnTheReceivingInterface#2": "62a79cca13e6ae8c",
     "internal/plugins/vrrp/transport/rfc_rx_iface_verdict_linux_test.go::TestRxAdvertScopedToReceivingInterface": "7cb3b639245ea4ee",
@@ -15,7 +15,7 @@
     "internal/plugins/vrrp/instance_test.go::TestInstanceV2OwnerDiscardsAdvert": "f8d21be29af8eccc",
     "internal/plugins/vrrp/instance_test.go::TestInstanceV2OwnerDiscardsAdvert#2": "f8d21be29af8eccc",
     "internal/plugins/vrrp/packet/validate_test.go::TestDecodeGoldenV2": "66859488ac05cf93",
-    "internal/plugins/vrrp/packet/validate_test.go::TestValidationOrder": "e9e509cbd07a9bdc",
+    "internal/plugins/vrrp/packet/validate_test.go::TestValidationOrder": "e162548538915c38",
     "internal/plugins/vrrp/rfc3768_rx_interface_test.go::TestRxVRIDCheckedOnTheReceivingInterface": "73d8dd4733b2b97e",
     "internal/plugins/vrrp/rfc3768_rx_interface_test.go::TestRxVRIDCheckedOnTheReceivingInterface#2": "73d8dd4733b2b97e",
     "internal/plugins/vrrp/transport/rfc_rx_iface_verdict_linux_test.go::TestRxAdvertScopedToReceivingInterface": "0176a101742d28a0",

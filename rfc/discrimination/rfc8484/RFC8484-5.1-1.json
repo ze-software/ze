@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC8484-5.1-1",
+    "polarity": "positive",
+    "unit": "internal/core/dnsserver/secure_test.go::TestDoHCacheControlMatchesSmallestTTL",
+    "unit-sha": "9c4250ddfb14d0dc",
+    "claim-sha": "6b2f8bc3b1127230",
+    "route": "mutant",
+    "producer": "internal/core/dnsserver/secure.go::minAnswerTTL",
+    "producer-sha": "017697f0c09511bc",
+    "break": "line 718: \"ttl \u003c out\" -\u003e \"ttl \u003e out\""
+  }
+]

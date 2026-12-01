@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC7858-3.3-1",
+    "polarity": "positive",
+    "unit": "internal/core/dnsserver/secure_test.go::TestDoTListener",
+    "unit-sha": "f514dc01ae109f07",
+    "claim-sha": "0a681f5f6ada7fc5",
+    "route": "mutant",
+    "producer": "vendor/github.com/miekg/dns/server.go::Write",
+    "producer-sha": "59be9ff23373b5d0",
+    "break": "line 789: \"uint16(len(m))\" -\u003e \"uint16(len(m) - 1)\""
+  }
+]

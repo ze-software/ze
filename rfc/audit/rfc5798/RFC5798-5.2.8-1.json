@@ -5,7 +5,7 @@
     "internal/plugins/vrrp/packet/checksum_test.go::TestFillChecksumFamilies": "50d6babad947a56f",
     "internal/plugins/vrrp/packet/rfc_rx_verdict_test.go::TestFillChecksumZeroesFieldAndCoversPseudoHeader": "42ac89061f52b9ae",
     "internal/plugins/vrrp/packet/rfc_rx_verdict_test.go::TestFillChecksumZeroesFieldAndCoversPseudoHeader#2": "42ac89061f52b9ae",
-    "internal/plugins/vrrp/packet/validate_test.go::TestDecodeV3IPv6ChecksumAndHopLimit": "5bbc8ddba98cd418"
+    "internal/plugins/vrrp/packet/validate_test.go::TestDecodeV3IPv6ChecksumAndHopLimit": "5b2a7f4768c90f19"
   },
   "units": {
     "internal/plugins/vrrp/packet/checksum_test.go::TestFillChecksumFamilies": "87c5427f3acd88f1",

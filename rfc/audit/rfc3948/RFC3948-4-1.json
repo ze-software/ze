@@ -6,7 +6,7 @@
     "internal/component/ike/engine/rfc3948_keepalive_need_test.go::TestRFC3948MobikeKeepaliveWhenNATDetected": "5d3f2966bcedeea9",
     "internal/component/ike/engine/rfc3948_keepalive_need_test.go::TestRFC3948MobikeNoKeepaliveWithoutDetectedNAT": "5d3f2966bcedeea9",
     "internal/component/ike/engine/rfc3948_keepalive_need_test.go::TestRFC3948NoKeepaliveWithoutDetectedNAT": "5d3f2966bcedeea9",
-    "internal/component/ike/transport/rfc3948_keepalive_test.go::TestNATKeepalive": "d713aac66480f95a",
+    "internal/component/ike/transport/rfc3948_keepalive_test.go::TestNATKeepalive": "1f336e47378ea371",
     "internal/component/ike/transport/rfc3948_keepalive_window_test.go::TestRFC3948KeepaliveIdleWindowNeverExceedsM": "2c1dae638cc540d2",
     "internal/component/ike/transport/rfc3948_keepalive_window_test.go::TestRFC3948UnsetKeepaliveIntervalFallsBackToM": "2c1dae638cc540d2"
   },

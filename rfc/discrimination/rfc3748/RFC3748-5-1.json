@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC3748-5-1",
+    "polarity": "negative",
+    "unit": "internal/core/eap/rfc3748_walk_test.go::TestRFC3748NoNAKInARequest",
+    "unit-sha": "316be00561859016",
+    "claim-sha": "275117a4da15d9df",
+    "route": "mutant",
+    "producer": "internal/core/eap/eap.go::nakRefused",
+    "producer-sha": "bcb2fc264cf44eb5",
+    "break": "line 697: \"return s.failure(response)\" -\u003e \"failed := s.failure(response); failed.Code = CodeRequest; failed.Type = TypeNAK; return failed\""
+  }
+]

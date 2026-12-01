@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC3768-7.1-1",
+    "polarity": "negative",
+    "unit": "internal/plugins/vrrp/packet/validate_test.go::TestNegativeReferenceBugs",
+    "unit-sha": "9406007ddc4a9587",
+    "claim-sha": "5bff6fed815ad7e8",
+    "route": "mutant",
+    "producer": "internal/plugins/vrrp/packet/validate.go::Decode",
+    "producer-sha": "76516cb47bf2201c",
+    "break": "line 163: \"if version != local.Version {\" -\u003e \"if version \u003c local.Version || (meta.IfIndex != 0 \u0026\u0026 version != local.Version) {\""
+  }
+]

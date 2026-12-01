@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC3748-4.2-6",
+    "polarity": "positive",
+    "unit": "internal/core/eap/rfc3748_walk_test.go::TestRFC3748PeerActsOnTheTerminalPacket",
+    "unit-sha": "59d2e5499768405b",
+    "claim-sha": "0ff997edc39a6453",
+    "route": "mutant",
+    "producer": "internal/core/eap/peer.go::Process",
+    "producer-sha": "1d3fda7628c9da27",
+    "break": "line 424: \"return PeerResult{Done: true, MSK: msk}\" -\u003e \"_ = msk; return peerDiscard()\""
+  }
+]

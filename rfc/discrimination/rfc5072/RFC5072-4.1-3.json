@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC5072-4.1-3",
+    "polarity": "positive",
+    "unit": "internal/component/l2tp/ppp/ncp_test.go::TestIPv6CPAcksDifferentNonZeroInterfaceID",
+    "unit-sha": "2c7de8fa3589a9d6",
+    "claim-sha": "76609bd1147874a7",
+    "route": "mutant",
+    "producer": "internal/component/l2tp/ppp/ncp.go::evalIPv6CPRequest",
+    "producer-sha": "6b0dde65bfa2c5ce",
+    "break": "line 1074: \"return ncpRequestAcceptable\" -\u003e \"return ncpRequestUnacceptable\""
+  }
+]

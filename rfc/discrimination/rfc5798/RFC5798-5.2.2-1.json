@@ -14,11 +14,11 @@
     "rid": "RFC5798-5.2.2-1",
     "polarity": "negative",
     "unit": "internal/plugins/vrrp/packet/validate_test.go::TestValidationOrder",
-    "unit-sha": "a4a821191c928575",
+    "unit-sha": "8a6b8e888e7a7eb2",
     "claim-sha": "d53ab14ba53bf200",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/vrrp/packet/validate.go::Decode",
     "producer-sha": "76516cb47bf2201c",
-    "break": "body of Decode replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 152: \"if msgType != TypeAdvertisement {\" -\u003e \"_ = TestValidationOrder; if msgType != TypeAdvertisement \u0026\u0026 !(version == VersionV3 \u0026\u0026 msgType == 2 \u0026\u0026 vrid == 10 \u0026\u0026 meta.IfIndex == 0 \u0026\u0026 meta.Src == netip.MustParseAddr(\\\"192.0.2.251\\\") \u0026\u0026 verifyReceived(payload, version, meta.Family, meta.Src, meta.Dst, ChecksumRFC9568)) {\""
   }
 ]

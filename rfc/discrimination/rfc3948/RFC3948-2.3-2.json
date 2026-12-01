@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC3948-2.3-2",
+    "polarity": "positive",
+    "unit": "internal/component/ike/transport/rfc3948_keepalive_test.go::TestNATKeepalive",
+    "unit-sha": "b657d9efe4596ad8",
+    "claim-sha": "45bf056801119e4d",
+    "route": "mutant",
+    "producer": "internal/component/ike/transport/keepalive.go::Run",
+    "producer-sha": "68924e817c70f19c",
+    "break": "line 55: \"pkt := []byte{keepaliveByte}\" -\u003e \"pkt := []byte{keepaliveByte ^ 1}\""
+  }
+]

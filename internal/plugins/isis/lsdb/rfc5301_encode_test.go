@@ -104,6 +104,29 @@ func TestISISHostnameTLVIsPrintableASCII(t *testing.T) {
 	}
 }
 
+// RFC requirement: RFC5301-3-5 positive -- the transmitted Length octet
+// counts the Value bytes. Read the raw fragment before a bad length can make
+// a TLV decoder reject the entire PDU.
+func TestISISHostnameWireLength(t *testing.T) {
+	const name = "router-1.example.net"
+	d := New(nil)
+	node := sampleNode(t)
+	node.Hostname = name
+	NewOriginator(d, nil).Originate(Level2, node, LevelState{})
+	fragments := d.RawSnapshot(Level2)
+	if len(fragments) != 1 {
+		t.Fatalf("originated %d fragments, want 1", len(fragments))
+	}
+	raw := fragments[0]
+	offset := bytes.Index(raw, []byte(name))
+	if offset < 2 || raw[offset-2] != packet.TLVDynamicHostname {
+		t.Fatal("the raw LSP does not carry the configured hostname after TLV 137's header")
+	}
+	if got := int(raw[offset-1]); got != len(name) {
+		t.Fatalf("TLV 137 Length octet = %d for %d transmitted hostname octets", got, len(name))
+	}
+}
+
 // TestISISHostnameTLVFraming: TLV 137 carries type 137, a length octet equal to
 // the value length, a value of 1 to 255 octets, and no NUL terminator.
 //

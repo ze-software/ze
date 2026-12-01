@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC8484-6-1",
+    "polarity": "positive",
+    "unit": "internal/core/dnsserver/secure_test.go::TestDoHIgnoresEDNSUDPSize",
+    "unit-sha": "47aceb98d0a10470",
+    "claim-sha": "22134fe203bbcc7b",
+    "route": "mutant",
+    "producer": "internal/core/dnsserver/secure.go::dohHandler",
+    "producer-sha": "96c164a2c2b2fd40",
+    "break": "line 616: \"out, err := rw.msg.Pack()\" -\u003e \"if opt := reqMsg.IsEdns0(); opt != nil { rw.msg.Truncate(int(opt.UDPSize())) }; out, err := rw.msg.Pack()\""
+  }
+]

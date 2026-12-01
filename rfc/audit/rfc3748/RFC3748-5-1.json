@@ -1,13 +1,13 @@
 {
-  "note": "Forbidden: a Request of Type 3 or 254. Every Request of a full MS-CHAPv2 flight fails on req.Type == TypeNAK or TypeExpandedEAP; a Nak Response, the input a faulty authenticator would echo, must draw a Failure (out.Code != CodeFailure fails).",
+  "note": "The full EAP MS-CHAPv2 exchange inspects each outgoing Request for the two Nak types forbidden by RFC 3748 section 5. After an incoming Nak the test now checks explicitly for a forbidden Request before requiring the terminating Failure. An unexpected Type 3 Request fails that assertion directly.",
   "requirement_sha": "cf5ebfb8755ad9b5",
   "tests": {
-    "internal/core/eap/rfc3748_walk_test.go::TestRFC3748NoNAKInARequest": "be76f24d10a7f5ed",
-    "internal/core/eap/rfc3748_walk_test.go::TestRFC3748NoNAKInARequest#2": "be76f24d10a7f5ed"
+    "internal/core/eap/rfc3748_walk_test.go::TestRFC3748NoNAKInARequest": "61b041835a666ef5",
+    "internal/core/eap/rfc3748_walk_test.go::TestRFC3748NoNAKInARequest#2": "61b041835a666ef5"
   },
   "units": {
-    "internal/core/eap/rfc3748_walk_test.go::TestRFC3748NoNAKInARequest": "abe47a370e35f92a",
-    "internal/core/eap/rfc3748_walk_test.go::TestRFC3748NoNAKInARequest#2": "abe47a370e35f92a"
+    "internal/core/eap/rfc3748_walk_test.go::TestRFC3748NoNAKInARequest": "6bb3b96a72cd30ac",
+    "internal/core/eap/rfc3748_walk_test.go::TestRFC3748NoNAKInARequest#2": "6bb3b96a72cd30ac"
   },
   "verdict": "enforced"
 }

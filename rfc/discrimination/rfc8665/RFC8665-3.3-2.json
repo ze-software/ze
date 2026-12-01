@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC8665-3.3-2",
+    "polarity": "positive",
+    "unit": "internal/plugins/ospf/rfc8665_test.go::TestRFC8665LocalBlockAdvertisesRangeAndSIDLabel",
+    "unit-sha": "619f3ab430ae759f",
+    "claim-sha": "e1893b76d48a03b4",
+    "route": "mutant",
+    "producer": "internal/plugins/ospf/sr.go::srBuildSRLB",
+    "producer-sha": "6a6e605403d52381",
+    "break": "line 183: \"sr.EncodeRangeValue(r)\" -\u003e \"sr.EncodeRangeValue(r)[:4]\""
+  }
+]
