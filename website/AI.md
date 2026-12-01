@@ -33,6 +33,13 @@ server to show one. To complete approved website changes, run
 preserve `.git` and generated media. Local regeneration does not authorize a
 push or deployment. Never push without owner instruction.
 
+Run `./serve-website.sh` from the repository root to serve the generated
+site over HTTPS. The launcher uses Caddy, OpenSSL, and `ip`. It issues a
+fresh self-signed certificate for localhost and the machine's active IPv4
+addresses on every launch. Open one of the URLs it prints on port 8443
+and accept the certificate in the browser. Ctrl+C stops Caddy and removes
+the temporary certificate and key.
+
 For a rebuild requested for publication, follow `ai/META-DECISIONS.md`,
 "Website design": refresh the recorded statistics before the full build,
 then check that the artifact uses them. Review and testing builds reuse the
