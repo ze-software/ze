@@ -43,7 +43,7 @@ uncommitted candidate that replaces a full rebuild with incremental insertion.
 | Mechanism | Where | Current behavior | Use |
 |-----------|-------|------------------|-----|
 | Family-filter transport proof | `test/plugin/filter-wire-intree-forked.ci` | A peer checks exact forwarded IPv4 frames and counts each filter transport. | Keep those assertions and give the two refused routes distinct IPv6 prefixes. |
-| Parsed event observer | `internal/test/fixture/plugin_fixture_filter_wire_transports.go` `filterWireTransports` | Forwards every non-EOR source UPDATE and counts its cached forward. | Count and release the two identified withdrawals separately. |
+| Parsed event observer | `internal/test/fixture/plugin_fixture_filter_wire_transports.go` `filterWireTransports` | Forwards every non-EOR source UPDATE and counts its cached forward. | Keep the cached forward and count the two identified withdrawals separately. |
 | Built-in command index | `internal/component/plugin/server/command.go` `updateSortedKeys` | Committed version rebuilds the index on every registration. The candidate adds each new key to the existing index. | Compare both versions across matched daemon starts. |
 
 ## Design documents
@@ -132,6 +132,29 @@ None.
 
 1. Run the corrected fixture as a draft, then stress it before promotion. Run `./le test bgp plugin filter-wire-intree-forked` on the promoted test.
 2. Record the startup config, code difference, build tags, allocation profiles, and timing distribution for the two variants.
+
+## Evidence so far
+
+Three fresh no-BGP starts per build on Linux amd64, Go 1.27.4, with the same
+functional-runner build tags and `GODEBUG=memprofilerate=1`. Each run used its
+own configuration and state directory. The sample is cumulative allocation
+space from the heap profile at the daemon readiness signal.
+
+| Historical build | Bytes in the index update stack in each run | Median whole-process allocated bytes |
+|------------------|---------------------------------------------|--------------------------------------|
+| Rebuild, based on `05385efaf6c5` | 2,987,400 | 67,508,256 |
+| Insert, based on `41dc408aaeed` | 18,800 | 72,447,000 |
+
+The builds used different working-tree snapshots. The index-stack comparison
+shows a difference of 2,968,600 bytes on those builds. The whole-process
+numbers cannot isolate the index change. AC-2 still owes the one-file matched
+comparison and uninstrumented startup timing.
+
+The draft's mixed UPDATE decodes to `10.0.1.0/24` and `2001:db9::/32`.
+The fixture build stopped before the test could start. The shared YANG work
+currently declares `DefaultLoader` in both `loader.go` and `default.go`,
+and has other duplicate declarations. AC-1 still owes the draft run, stress
+run, and promotion.
 
 ## Review Gate
 
