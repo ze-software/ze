@@ -51,7 +51,7 @@ func TestRestartMarkerStagingWriteFailureThroughDispatch(t *testing.T) {
 			srv.SetRebootFunc(func() { actions = append(actions, "reboot") })
 			// This is the accepted GR declaration the BGP plugin supplies.
 			// Both callbacks use the actual registered BGP policy and live store.
-			caps := []plugin.InjectedCapability{{Code: 64, Value: []byte{0, 120}}}
+			caps := []plugin.InjectedCapability{{Plugin: "gr", Code: 64, Value: []byte{0, 120}}}
 			infra.ReserveGRMarker(caps, owner.Borrow())
 			srv.SetRestartPreparation(func(_ context.Context, id string) error {
 				return infra.PrepareGRMarker(caps, owner.Borrow(), id)

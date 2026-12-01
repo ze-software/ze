@@ -2233,6 +2233,20 @@ the same owned code with its precise cause on the bounded recent-events bus and
 closes that connection before UP is published. A healthy issuer returns no
 runtime finding.
 
+### BGP graceful-restart storage failures
+
+`doctor-bgp-gr-marker` reports the filesystem operation that failed. For
+example, when the accepted `gr` endpoint declares graceful restart and a
+marker write fails during `request restart`, Ze returns the error to the
+operator and keeps the current peers running. After correcting the
+filesystem problem, `ze request plugin restart gr` retries the reservation.
+The operator can then repeat the original request. Doctor names the
+configured endpoint when its name differs from `gr`.
+
+An unreadable or corrupt record at startup makes BGP start cold. The
+diagnostic names the failed operation in `ze show errors`. An absent or
+expired record is a normal cold start.
+
 ### The BGP engine's runtime check
 
 The reactor registers one more runtime check, `bgp-runtime`, from its own
