@@ -37,6 +37,9 @@ func filterWireTransports(ctx context.Context, args []string) error {
 		counts[i] = value
 	}
 	var forwarded atomic.Int32
+	var sourceEOR atomic.Bool
+	var withdrawn [2]atomic.Int32
+	checkFamilyWithdrawals := args[0] == "family"
 	registration := sdk.Registration{
 		CacheConsumer: true,
 		Receives:      bgpReceiveDecls([]string{eventUpdate}, nil),
@@ -68,14 +71,35 @@ func filterWireTransports(ctx context.Context, args []string) error {
 				return nil
 			}
 			id := []uint64{event.BGP.Message.ID}
-			if _, eor := event.BGP.Update["eor"]; eor {
-				return p.ReleaseCached(ctx, id)
-			}
 			if event.BGP.Peer.Name != filterWireTransportsSourcePeer {
 				return p.ReleaseCached(ctx, id)
 			}
+			if _, eor := event.BGP.Update["eor"]; eor {
+				if err := p.ReleaseCached(ctx, id); err != nil {
+					return err
+				}
+				sourceEOR.Store(true)
+				return nil
+			}
+			withdrawalIndex := -1
+			if checkFamilyWithdrawals {
+				index, err := filterWireFamilyWithdrawal(event.BGP.Update["nlri"])
+				if err != nil {
+					ReportFailure(err)
+					return err
+				}
+				withdrawalIndex = index
+			}
 			if err := p.ForwardCached(ctx, rpc.ForwardCachedInput{IDs: id, Destinations: []string{addrLoopbackSecond}}); err != nil {
 				return err
+			}
+			if withdrawalIndex >= 0 {
+				if withdrawn[withdrawalIndex].Add(1) != 1 {
+					err := fmt.Errorf("duplicate IPv6 withdrawal in UPDATE %d", id[0])
+					ReportFailure(err)
+					return err
+				}
+				return nil
 			}
 			forwarded.Add(1)
 			return nil
@@ -148,8 +172,13 @@ func filterWireTransports(ctx context.Context, args []string) error {
 			if err != nil {
 				return false
 			}
-			return number07(peer["eor-received"]) >= 1 && int(forwarded.Load()) == counts[0]
+			return number07(peer["eor-received"]) >= 1 && int(forwarded.Load()) == counts[0] &&
+				(!checkFamilyWithdrawals || sourceEOR.Load() && withdrawn[0].Load() == 1 && withdrawn[1].Load() == 1)
 		}) {
+			if checkFamilyWithdrawals {
+				return fmt.Errorf("input fence not reached: forwarded %d, want %d, source EOR %t, withdrawals 2001:db8::/32=%d 2001:db9::/32=%d, want one each",
+					forwarded.Load(), counts[0], sourceEOR.Load(), withdrawn[0].Load(), withdrawn[1].Load())
+			}
 			return fmt.Errorf("input fence not reached: forwarded %d, want %d", forwarded.Load(), counts[0])
 		}
 		if !p12WaitPeerCounter(ctx, p, addrLoopbackSecond, "updates-sent", sentBefore+counts[0]) {
@@ -174,6 +203,34 @@ func filterWireTransports(ctx context.Context, args []string) error {
 		return nil
 	}
 	return observeConfigured(ctx, "wire-observer", &registration, setup, scenario)
+}
+
+// filterWireFamilyWithdrawal identifies each rejected input by its distinct
+// IPv6 prefix. The destination negotiates only IPv4, so the observer checks
+// withdrawals at the event boundary and the destination checks announcements.
+func filterWireFamilyWithdrawal(data json.RawMessage) (int, error) {
+	var families map[string][]struct {
+		Action   string   `json:"action"`
+		Prefixes []string `json:"nlri"`
+	}
+	if err := json.Unmarshal(data, &families); err != nil {
+		return -1, fmt.Errorf("decode family filter UPDATE: %w", err)
+	}
+	if len(families) == 1 {
+		if len(families["ipv4/unicast"]) > 0 {
+			return -1, nil
+		}
+		operations := families["ipv6/unicast"]
+		if len(operations) == 1 && operations[0].Action == eventActionDel && len(operations[0].Prefixes) == 1 {
+			switch operations[0].Prefixes[0] {
+			case "2001:db8::/32":
+				return 0, nil
+			case "2001:db9::/32":
+				return 1, nil
+			}
+		}
+	}
+	return -1, fmt.Errorf("expected one IPv6-only withdrawal of 2001:db8::/32 or 2001:db9::/32, got %s", data)
 }
 
 func filterWireTransportsCounts(ctx context.Context, p *sdk.Plugin) ([2]float64, error) {

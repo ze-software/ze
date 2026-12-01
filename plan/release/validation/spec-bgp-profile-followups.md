@@ -151,11 +151,11 @@ shows a difference of 2,968,600 bytes on those builds. The whole-process
 numbers cannot isolate the index change. AC-2 still owes the one-file matched
 comparison and uninstrumented startup timing.
 
-The draft's mixed UPDATE decodes to `10.0.1.0/24` and `2001:db9::/32`.
-The fixture build stopped before the test could start. The shared YANG work
-currently declares `DefaultLoader` in both `loader.go` and `default.go`,
-and has other duplicate declarations. AC-1 still owes the draft run, stress
-run, and promotion.
+The family-import fixture passed as a draft. All 80 stress invocations
+passed with eight concurrent runs and two CPU burners. The promoted fixture
+passed on both transports, alongside `filter-wire-inprocess-import` and
+`filter-wire-set-actions`. A further targeted run passed after the observer
+was tightened to reject unexpected address families.
 
 Thomas waived the reviewer model requirement for this spec on 2026-12-01.
 An independent Codex reviewer approved the design at
