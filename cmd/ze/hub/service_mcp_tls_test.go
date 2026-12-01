@@ -61,55 +61,67 @@ func TestStartMCPServerRefusesHalfTLSPair(t *testing.T) {
 	}
 }
 
-// TestStartMCPServerRejectsRemoteBearerWithoutTLS verifies that startMCPServer
-// refuses to bind non-loopback addresses for bearer and bearer-list without
-// TLS, while accepting loopback without TLS and non-loopback with TLS.
-//
-// VALIDATES: S2 startup guard mirrors MCPListenConfig.Validate even when
-// addresses or tokens come from CLI flags or environment variables.
+// TestStartMCPServerRejectsRemoteBearerWithoutTLS exercises the boot guard
+// and the service factory with the same resolved configuration and addresses.
+// VALIDATES: bearer listeners start on loopback without TLS and off loopback
+// with TLS, including when the token supplies the authentication mode.
 // PREVENTS: plaintext non-loopback bearer / bearer-list listeners.
 func TestStartMCPServerRejectsRemoteBearerWithoutTLS(t *testing.T) {
 	certFile, keyFile := writeMCPTLSPair(t, t.TempDir())
 
 	modes := []struct {
 		name string
-		cfg  zemcp.StreamableConfig
+		cfg  zeconfig.MCPListenConfig
 	}{
-		{
-			name: "bearer",
-			cfg:  zemcp.StreamableConfig{AuthMode: zemcp.AuthBearer, Token: "secret"},
-		},
-		{
-			name: "inferred bearer from token",
-			cfg:  zemcp.StreamableConfig{Token: "secret"},
-		},
-		{
-			name: "bearer-list",
-			cfg: zemcp.StreamableConfig{
-				AuthMode:   zemcp.AuthBearerList,
-				BearerList: []zemcp.BearerListEntry{{Name: "alice", Token: "alice-secret"}},
-			},
-		},
+		{name: "bearer", cfg: zeconfig.MCPListenConfig{AuthMode: "bearer", Token: "secret"}},
+		{name: "inferred bearer from token", cfg: zeconfig.MCPListenConfig{Token: "secret"}},
+		{name: "bearer-list", cfg: zeconfig.MCPListenConfig{
+			AuthMode:   "bearer-list",
+			Identities: []zeconfig.MCPIdentity{{Name: "alice", Token: "alice-secret"}},
+		}},
+	}
+	listeners := []struct {
+		name    string
+		addr    string
+		tls     zeconfig.MCPTLSConfig
+		refused bool
+	}{
+		{name: "remote without TLS rejected", addr: "0.0.0.0:0", refused: true},
+		{name: "loopback without TLS allowed", addr: "127.0.0.1:0"},
+		{name: "remote with TLS allowed", addr: "0.0.0.0:0", tls: zeconfig.MCPTLSConfig{Cert: certFile, Key: keyFile}},
 	}
 
-	for _, tc := range modes {
-		t.Run(tc.name+"/remote without TLS rejected", func(t *testing.T) {
-			handle := startMCPServer([]string{"0.0.0.0:0"}, mockMCPDispatch(), mockMCPCommands(), tc.cfg, "", "")
-			if handle != nil {
-				handle.Shutdown(t.Context()) //nolint:errcheck // test cleanup after failed assertion
-				t.Fatalf("startMCPServer started %s on non-loopback without TLS", tc.name)
-			}
-		})
-		t.Run(tc.name+"/loopback without TLS allowed", func(t *testing.T) {
-			handle := startMCPServer([]string{"127.0.0.1:0"}, mockMCPDispatch(), mockMCPCommands(), tc.cfg, "", "")
-			require.NotNil(t, handle, "loopback %s without TLS must start", tc.name)
-			t.Cleanup(func() { handle.Shutdown(t.Context()) }) //nolint:errcheck // test cleanup
-		})
-		t.Run(tc.name+"/remote with TLS allowed", func(t *testing.T) {
-			handle := startMCPServer([]string{"0.0.0.0:0"}, mockMCPDispatch(), mockMCPCommands(), tc.cfg, certFile, keyFile)
-			require.NotNil(t, handle, "remote %s with TLS must start", tc.name)
-			t.Cleanup(func() { handle.Shutdown(t.Context()) }) //nolint:errcheck // test cleanup
-		})
+	for _, mode := range modes {
+		for _, listener := range listeners {
+			t.Run(mode.name+"/"+listener.name, func(t *testing.T) {
+				cfg := mode.cfg
+				cfg.TLS = listener.tls
+				addrs := []string{listener.addr}
+				allowed, down := filterMgmtListener(mcpMgmtListener(addrs, true, cfg, cfg.Token))
+				if listener.refused {
+					require.Empty(t, allowed)
+					require.Len(t, down, 1)
+					require.Equal(t, zeconfig.MCPTLSFix, down[0].problem.Fix())
+				} else {
+					require.Empty(t, down)
+					require.Equal(t, addrs, allowed)
+				}
+
+				svc, err := buildMCPService(&serviceDeps{MCP: &mcpServiceDeps{
+					Addrs: allowed, ConfigOK: true, Config: cfg, Token: cfg.Token,
+					Dispatch: mockMCPDispatch(), Commands: func() ([]commandMeta, error) { return nil, nil },
+				}})
+				require.NoError(t, err)
+				if svc != nil {
+					t.Cleanup(func() { _ = svc.Shutdown(t.Context()) })
+				}
+				if listener.refused {
+					require.Nil(t, svc, "refused address started a listener")
+					return
+				}
+				require.NotNil(t, svc, "allowed address must start a listener")
+			})
+		}
 	}
 }
 
