@@ -17,7 +17,7 @@ const bgpConfigRoot = "bgp"
 func init() {
 	if err := diagnostic.Register(diagnostic.CodeMeta{Code: codeBGPRedistributionFailure,
 		Title:       "BGP redistribution operation failed",
-		Description: "A configured redistribution route could not be announced or withdrawn through BGP. The recent error names the exact route, peer selector, operation and original update failure. Inspect ze show bgp peers, restore the named session, family or update send grant, then retry the source change or its replay. A retained losing origin is accepted admission and is not this failure.",
+		Description: "A configured redistribution route could not be announced or withdrawn through BGP. The recent error names the exact route, peer selector, operation and original update failure. Inspect " + bgpRedistributionFix + ", restore the named session, family or update send grant, then retry the source change or its replay. A retained losing origin is accepted admission and is not this failure.",
 		Examples:    []string{"ze show errors", bgpRedistributionFix, "ze show diagnostic doctor-bgp-redistribution"}}); err != nil {
 		panic("BUG: BGP redistribution diagnostic registration failed: " + err.Error())
 	}

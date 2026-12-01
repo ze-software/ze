@@ -5,6 +5,8 @@ package redistribute
 import (
 	"context"
 	"errors"
+	"fmt"
+	"strings"
 	"time"
 
 	"github.com/ze-software/ze/internal/component/bgp/textparse"
@@ -79,9 +81,11 @@ func (c *BGPConsumer) InjectRoute(ctx context.Context, fam family.Family, entry 
 	// Bare zero counts and warnings do not establish that retained candidate.
 	if result.Announced == 0 {
 		if !result.Retained() {
-			logger().Warn("bgp consumer: redistributed route reached no BGP peer, so it is not "+
-				"announced; check the peer is established with `ze show bgp peer`",
-				"peer", sel, "prefix", entry.Prefix, "family", fam.String(), "warnings", result.Warnings)
+			cause := errors.New("redistributed route reached no BGP peer")
+			if len(result.Warnings) > 0 {
+				cause = fmt.Errorf("%w: %s", cause, strings.Join(result.Warnings, ", "))
+			}
+			c.reportFailure(ctx, "announce", sel, entry.Prefix, fam, cmd, cause)
 			return
 		}
 	}

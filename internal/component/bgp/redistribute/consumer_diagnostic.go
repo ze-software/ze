@@ -14,7 +14,7 @@ import (
 )
 
 const codeBGPRedistributionFailure = "doctor-bgp-redistribution"
-const bgpRedistributionFix = "ze show bgp peers"
+const bgpRedistributionFix = "ze show bgp peer list"
 const bgpRedistributionSubject = "BGP redistribution"
 const bgpRedistributionReportBudget = time.Second
 
