@@ -913,6 +913,40 @@ fallback. Each commit is built from several work packages on the branch.
    - Tests: `TestLinkedSchemaHoldsEveryLinkedModule`, `TestGraftMissingTargetIsBUG`, `TestLinkedSchemaConcurrentReaders`, `TestCrossModuleLeafrefs`, `TestRuntimeSchemaPackageImportsNoGoyang`, `TestCommandLinePluginRootParses`, benchmarks, AC-7, AC-10, AC-12, AC-14, AC-18, AC-22, AC-24, `external-yang-leafref-cross-module.ci`.
 4. **Docs:** each commit edits the pages its code makes wrong; the last work package of C3 runs the anchor sweep.
 
+### Implementation evidence
+
+| Check | Result |
+|-------|--------|
+| C1–C3 | `c232618b64` added the compiler and linker, `71c8ff62b3` moved the schema readers, and `beba549f0f` enabled the build cache and removed the old built-in text loader. All 243 cache source digests matched the C3 commit. |
+| Built-in startup | `TestStartWithoutExternalPluginsCompilesNothing` booted the daemon and passed on the Mac, with both compiler counters at zero. |
+| Compiled-in BGP plugin | `bgpls-export-lifecycle` passed on the full `zetest` build of `dd14219d61`. The daemon started `--plugin ze.bgp-ls-export`, accepted that plugin's configuration, and completed the UPDATE lifecycle in 6.0 seconds. The 360 Go cache files were regenerated from the same revision. |
+| External joins | The production join preserves late bus participants, rejects duplicate effective config children, and passes the seven cross-module leafref cases. The live external leafref fixture received its config on the Mac. |
+
+The first matched Mac comparison used `b30a22b88e` before C2 and
+`9f6759f99b` after C3. Both builds used Go 1.27.4 on an Apple M4 Max, with
+`CGO_ENABLED=0`, `-trimpath`, `-buildvcs=false` and the same full feature
+tags and BGP config. Readiness is the median of 20 interleaved starts. The
+schema rows are medians of three benchmark runs.
+
+| Measurement | Before C2 | First C3 build |
+|-------------|-----------|----------------|
+| Built-in schema load | 44.85 ms | 0.447 ms for package registration |
+| Schema resolve or link | 24.42 ms | 6.24 ms for linking |
+| Config lowering | 4.09 ms | 8.02 ms |
+| Total time to ready | 166.23 ms, range 161.30–170.76 ms | 411.65 ms, range 395.94–466.86 ms |
+| Binary size | 135,078,162 bytes | 146,154,226 bytes |
+
+The first C3 build missed both AC-6 budgets. Reading bus targets cloned every
+plugin registration, including its compiled YANG graph, on every schema
+lookup. `2fd79f1314` reads the participant paths and message declarations
+directly. The corrected build's warm lookup and validator each use 928 bytes
+and 33 allocations per call in the Linux allocation check, down from about
+3.91 MB and 33,580 allocations in the first Mac run. The corrected Mac timings
+and binary size are pending. The cut-down browser lab's 44% share of sampled
+startup CPU comes from a separate workload.
+<!-- source: internal/component/config/register_bus.go -- collectBusParticipantTargets -->
+<!-- source: internal/component/plugin/registry/bus_decl.go -- ParticipantSchemaPaths, DeclaredSends -->
+
 ### Effort
 
 Re-estimated 2026-11-18 from the re-measured reach.
