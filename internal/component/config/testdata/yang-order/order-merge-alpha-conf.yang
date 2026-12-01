@@ -1,5 +1,4 @@
-// Fixture of yang_schema_order_test.go: the first of two -conf modules that
-// both define the top-level container shared.
+// Fixture of yang_schema_order_test.go: the owner of shared, and a root whose name sorts last.
 module order-merge-alpha-conf {
     namespace "urn:ze:test:order-merge-alpha";
     prefix ma;
