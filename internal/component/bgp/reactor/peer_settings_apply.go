@@ -121,6 +121,7 @@ func hotSwappableSettings(dst, src *PeerSettings) {
 	dst.PrefixUpdated = src.PrefixUpdated
 	dst.StaticRoutes = src.StaticRoutes
 	dst.Description = src.Description
+	dst.OpQueueSize = src.OpQueueSize
 	if onlyReceiveOnlyBusDiffers(dst.Bus, src.Bus) {
 		dst.Bus = src.Bus.Clone()
 		dst.BusOrigin = src.BusOrigin
@@ -590,6 +591,7 @@ func (p *Peer) applyHotSwappableSettingsWithGraphDiff(next *PeerSettings, copy s
 	exportBefore := p.settings.ExportPolicy
 	bfd := bfdOptInChange{before: p.settings.BFD, requestBefore: bfdRequestFor(p.settings)}
 	copy(p.settings, next)
+	p.opQueueMax = p.settings.operationQueueLimit()
 	if p.settings.IsDynamic {
 		p.writeDynamicTemplateLocked(next)
 	}

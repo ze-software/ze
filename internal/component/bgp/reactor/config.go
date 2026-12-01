@@ -331,6 +331,20 @@ func parsePeerSettings(name string, tree map[string]any, ip netip.Addr, peerAS, 
 		}
 	}
 
+	if _, specified := behaviorMap["op-queue-size"]; specified {
+		size, ok := mapUint32(behaviorMap, "op-queue-size")
+		if !ok {
+			return nil, fmt.Errorf("peer %s: behavior op-queue-size must be a positive integer", name)
+		}
+		if size == 0 {
+			return nil, fmt.Errorf("peer %s: behavior op-queue-size must be at least 1", name)
+		}
+		if size > maxOpQueueSize {
+			return nil, fmt.Errorf("peer %s: behavior op-queue-size exceeds %d", name, maxOpQueueSize)
+		}
+		ps.OpQueueSize = size
+	}
+
 	// Group updates from behavior > group-updates (default true from NewPeerSettings).
 	if behaviorMap != nil {
 		if v, ok := mapBool(behaviorMap, "group-updates"); ok {

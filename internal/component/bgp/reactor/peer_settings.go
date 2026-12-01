@@ -392,6 +392,10 @@ type PeerSettings struct {
 	// releases the hold (Peer.applyAdminShutdownChange).
 	AdminShutdown AdminShutdown
 
+	// OpQueueSize sets the maximum pending operations. Zero selects the
+	// historical capacity derived from the largest configured prefix maximum.
+	OpQueueSize uint32
+
 	// GroupUpdates indicates whether to group compatible routes in single UPDATE.
 	// Default: true (reduces UPDATE count from O(routes) to O(routes/capacity)).
 	GroupUpdates bool

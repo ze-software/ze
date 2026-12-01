@@ -1603,7 +1603,8 @@ state the session waits in), `doctor-bgp-session-flap`, `doctor-bgp-eor-timeout`
 `doctor-bgp-send-hold-expired`. Every raise carries its fix: `ze show bgp peer
 <address>` for a session event, the `set` of the peer's `prefix maximum` for a
 threshold or a hold, `update bgp peer <address> prefix` for stale limit data,
-and the `set` of `behavior op-queue-size` for a full queue. The reactor also
+and a numeric `set` of `behavior op-queue-size` for a full queue. At the hard
+limit, reduce the operation rate and retry after the backlog drains. The reactor also
 registers the `bgp` health row over its own constants of the stuck, flap and
 EOR codes, so the row and the raises share one spelling. The reactor's
 `bgp-runtime` check registers at the `runtime` phase beside

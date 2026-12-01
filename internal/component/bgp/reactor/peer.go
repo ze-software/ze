@@ -207,6 +207,19 @@ func sessionTeardown(session *Session, notice teardownNotice, automatic bool) er
 // prefix-maximum configured (one queue slot per expected prefix).
 const DefaultOpQueueSize = 10000
 
+const maxOpQueueSize = 2_000_000
+
+func (settings *PeerSettings) operationQueueLimit() int {
+	if settings.OpQueueSize != 0 {
+		return int(min(settings.OpQueueSize, maxOpQueueSize))
+	}
+	limit := uint32(DefaultOpQueueSize)
+	for _, maximum := range settings.PrefixMaximum {
+		limit = max(limit, maximum)
+	}
+	return int(min(limit, maxOpQueueSize))
+}
+
 // Peer wraps a Session with reconnection logic.
 //
 // It manages the connection lifecycle in its own goroutine,
@@ -784,17 +797,6 @@ func NewPeer(settings *PeerSettings) *Peer {
 	addrStr := settings.Address.String()
 	clk := clock.RealClock{}
 
-	const maxOpQueueCap = 2_000_000
-	queueMax := DefaultOpQueueSize
-	for _, v := range settings.PrefixMaximum {
-		if int(v) > queueMax {
-			queueMax = int(v)
-		}
-	}
-	if queueMax > maxOpQueueCap {
-		queueMax = maxOpQueueCap
-	}
-
 	sourceOwner := nextMsgID()
 	p := &Peer{
 		settings:        settings,
@@ -803,7 +805,7 @@ func NewPeer(settings *PeerSettings) *Peer {
 		reconnectMin:    reconnectMin,
 		reconnectMax:    DefaultReconnectMax,
 		opQueue:         make([]peerOp, 0, 16), // Pre-allocate small capacity
-		opQueueMax:      queueMax,
+		opQueueMax:      settings.operationQueueLimit(),
 		sourceID:        source.DefaultRegistry.RegisterPeer(settings.Address, settings.PeerAS),
 		sourceOwner:     sourceOwner,
 		inboundNotify:   make(chan struct{}, 1),
@@ -2443,10 +2445,10 @@ func (p *Peer) teardownOf(target *Session, notice teardownNotice, automatic bool
 			p.mu.Unlock()
 			return nil
 		}
-		size := len(p.opQueue)
+		size, limit := len(p.opQueue), p.opQueueMax
 		p.mu.Unlock()
 		routesLogger().Warn("opQueue full, dropping teardown", "peer", p.settings.Address, "queueSize", size, "code", codeDoctorBGPOpQueueFull)
-		p.raiseOpQueueFull(size, "teardown")
+		p.raiseOpQueueFull(size, limit, "teardown")
 		return ErrOpQueueFull
 	}
 
@@ -2468,10 +2470,10 @@ func (p *Peer) teardownOf(target *Session, notice teardownNotice, automatic bool
 		p.mu.Unlock()
 		return nil
 	}
-	size := len(p.opQueue)
+	size, limit := len(p.opQueue), p.opQueueMax
 	p.mu.Unlock()
 	routesLogger().Warn("opQueue full, dropping teardown", "peer", p.settings.Address, "queueSize", size, "code", codeDoctorBGPOpQueueFull)
-	p.raiseOpQueueFull(size, "teardown")
+	p.raiseOpQueueFull(size, limit, "teardown")
 	return ErrOpQueueFull
 }
 
@@ -2889,10 +2891,10 @@ func (p *Peer) queueAnnounce(route *rib.Route, nextHopPolicy bgptypes.NextHopPol
 		return errQueueGateOpen
 	}
 	if len(p.opQueue) >= p.opQueueMax {
-		size := len(p.opQueue)
+		size, limit := len(p.opQueue), p.opQueueMax
 		p.mu.Unlock()
 		routesLogger().Warn("opQueue full, dropping announce", "peer", p.settings.Address, "queueSize", size, "nlri", route.NLRI(), "code", codeDoctorBGPOpQueueFull)
-		p.raiseOpQueueFull(size, "announcement")
+		p.raiseOpQueueFull(size, limit, "announcement")
 		return ErrOpQueueFull
 	}
 	p.opQueue = append(p.opQueue, peerOp{Type: PeerOpAnnounce, Route: route, NextHopPolicy: nextHopPolicy, Replay: replay, Admission: admission})
@@ -2912,16 +2914,20 @@ func (p *Peer) queueAnnounce(route *rib.Route, nextHopPolicy bgptypes.NextHopPol
 //
 // The caller MUST NOT hold p.mu: report.RaiseWarningFix takes its own locks and
 // runs the subscriber chain.
-func (p *Peer) raiseOpQueueFull(size int, operation string) {
-	var fix textbuf.Buffer
-	report.RaiseWarningFix(
-		reportSourceBGP,
-		codeDoctorBGPOpQueueFull,
-		p.settings.Address.String(),
-		"peer operation queue full at "+textbuf.StringInt(int64(size))+" entries: Ze dropped the "+operation,
-		fix.Str("set ").Str(peerListenOwner(p.settings)).Str(" behavior op-queue-size <n>").String(),
-		map[string]any{"operation": operation, "queue-size": size, "queue-max": p.opQueueMax},
-	)
+func (p *Peer) raiseOpQueueFull(size, limit int, operation string) {
+	var message textbuf.Buffer
+	message.Str("peer operation queue holds ").Int(int64(size)).Str(" entries with a limit of ").Int(int64(limit)).
+		Str(": Ze dropped the ").Str(operation).Byte('.')
+	var fix string
+	if size < maxOpQueueSize {
+		next := min(max(2*limit, size+1), maxOpQueueSize)
+		fix = "set " + peerListenOwner(p.settings) + " behavior op-queue-size " + textbuf.StringInt(int64(next))
+	} else {
+		message.Str(" The queue is at the largest supported size. Reduce the operation rate and retry the dropped operation after the queue drains.")
+		fix = peerShowFix(p.addrString)
+	}
+	report.RaiseWarningFix(reportSourceBGP, codeDoctorBGPOpQueueFull, p.addrString, message.String(), fix,
+		map[string]any{"operation": operation, "queue-size": size, "queue-max": limit})
 }
 
 // QueueWithdraw queues a route withdrawal for when session establishes.
@@ -2944,10 +2950,10 @@ func (p *Peer) QueueWithdraw(n nlri.NLRI, w *queuedWithdrawal) error {
 		return errQueueGateOpen
 	}
 	if len(p.opQueue) >= p.opQueueMax {
-		size := len(p.opQueue)
+		size, limit := len(p.opQueue), p.opQueueMax
 		p.mu.Unlock()
 		routesLogger().Warn("opQueue full, dropping withdraw", "peer", p.settings.Address, "queueSize", size, "nlri", n, "code", codeDoctorBGPOpQueueFull)
-		p.raiseOpQueueFull(size, "withdrawal")
+		p.raiseOpQueueFull(size, limit, "withdrawal")
 		return ErrOpQueueFull
 	}
 	if w.batch.OriginAdmissionID != 0 {

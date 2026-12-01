@@ -29,7 +29,7 @@ func TestTeardownQueueFullRaisesWarning(t *testing.T) {
 			require.Equal(t, codeDoctorBGPOpQueueFull, warnings[0].Code)
 			require.Equal(t, ps.Address.String(), warnings[0].Subject)
 			require.Contains(t, warnings[0].Message, "teardown")
-			require.Contains(t, warnings[0].Fix, "behavior op-queue-size")
+			require.Equal(t, "set bgp peer "+ps.Address.String()+" behavior op-queue-size 2", warnings[0].Fix)
 		})
 	}
 }

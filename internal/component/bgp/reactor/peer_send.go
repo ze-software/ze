@@ -149,10 +149,10 @@ func (p *Peer) sendRefreshMarker(marker []byte) error {
 	gateClosed := p.session != nil && p.session.sendingInitialRoutes.Load() != 0
 	if gateClosed || len(p.opQueue) > 0 {
 		if len(p.opQueue) >= p.opQueueMax {
-			size := len(p.opQueue)
+			size, limit := len(p.opQueue), p.opQueueMax
 			p.mu.Unlock()
 			routesLogger().Warn("opQueue full, dropping route refresh marker", "peer", p.settings.Address, "queueSize", size, "code", codeDoctorBGPOpQueueFull)
-			p.raiseOpQueueFull(size, "route-refresh marker")
+			p.raiseOpQueueFull(size, limit, "route-refresh marker")
 			return ErrOpQueueFull
 		}
 		p.opQueue = append(p.opQueue, peerOp{Type: PeerOpRefreshMarker, Marker: marker, MarkerSession: p.session})

@@ -696,9 +696,16 @@ already advertising, because that would withhold routes a neighbor has.
 
 A long hold has a cost. While Ze holds, a route a plugin pushes toward a peer is
 queued rather than sent, and that queue is bounded (`bgp peer behavior
-op-queue-size`, 10000 entries by default). Past the cap Ze DROPS the operation
-and raises the `doctor-bgp-op-queue-full` warning naming the peer. Raise the queue, or lower
-`max-delay`, on a speaker that takes a full table from a plugin during the hold.
+op-queue-size`). Without an explicit limit, Ze uses the greater of 10000 and the
+largest configured family prefix maximum, up to 2000000 operations. An explicit
+limit can be between 1 and 2000000. Changing it takes effect on the running
+peer. Lowering it preserves queued work. Ze refuses new operations until the
+backlog falls below the new limit.
+
+When the queue is full, `doctor-bgp-op-queue-full` names the peer, the backlog,
+the cap and the dropped operation. Raise the limit with the suggested `set`
+command and commit, then retry the operation. At the maximum limit, reduce the
+operation rate and retry after the queue drains.
 
 While Ze holds, sessions negotiate, reach Established and receive UPDATE
 messages as usual. Ze sends no UPDATE and no End-of-RIB marker until the hold

@@ -8,6 +8,10 @@ module ze-bgp-conf {
 
     description "BGP configuration for ZeBGP";
 
+    revision 2026-12-01 {
+        description "Allow a peer's operation queue limit to be changed while its session is running.";
+    }
+
     revision 2026-11-24 {
         description "Remove session/next-hop in favor of export filter chains (built-in next-hop:self, next-hop:unchanged, next-hop:auto, and policy { modify { set { next-hop ... } } }).";
     }
@@ -1265,6 +1269,16 @@ module ze-bgp-conf {
         container behavior {
             description "Most operators can keep the defaults.";
             ze:help "Controls how the reactor processes and forwards an UPDATE for this peer.";
+
+            leaf op-queue-size {
+                type uint32 { range "1..2000000"; }
+                units "operations";
+                description "Maximum number of operations held until this peer can send them. With no explicit limit,
+                    Ze uses the greater of 10000 and the largest configured family prefix maximum, up to 2000000.
+                    On a running peer a smaller limit preserves queued operations and refuses new ones until
+                    the backlog falls below the limit.";
+                ze:help "Limit outstanding announces, withdrawals, refresh markers, and teardowns for this peer.";
+            }
 
             leaf group-updates {
                 type boolean;
