@@ -1,0 +1,139 @@
+# Spec: BGP profiling follow-ups
+
+| Field | Value |
+|-------|-------|
+| Status | design |
+| Scope | tooling |
+| Priority | P2 |
+| Subsystem | evidence |
+| Release reason | Restore the wire and event proof for BGP family import and measure daemon startup allocation from built-in command registration. |
+| RFC gaps | - |
+| Depends | `df85f3c2b5` (UPDATE storage) and `519cb7e04b` (ingress-denial withdrawals) |
+| Phase | 1/1 |
+| Handoff | - |
+| Updated | 2026-12-01 |
+
+## Task
+
+Complete the two checks from the BGP profiling session. In the family import
+fixture, prove that both filter transports publish a withdrawal for each refused
+IPv6 prefix and forward the exact accepted IPv4 frames. Measure the allocation
+cost of the pending incremental command index against the prior full rebuild
+with otherwise identical idle starts. The owner authorized both checks on
+2026-12-01.
+
+## Required Reading
+
+- [ ] `ai/doors/le-tooling.md` and `test/draft/README.md` — test workflow.
+  → Constraint: Draft the fixture, prove it under load, and then promote it.
+- [ ] `docs/architecture/core-design.md` — ingress filter pipeline.
+  → Constraint: A denied replacement and a denied subset each publish withdrawals on the ordinary UPDATE rail.
+- [ ] `docs/architecture/api/json-format.md` — Operation Format.
+  → Constraint: Match the IPv6 family, the delete action, and each expected prefix.
+- [ ] `ai/owner/machines.md` — measuring performance.
+  → Constraint: Take allocation figures on Linux and startup timing on the Mac.
+
+## Current Behavior
+
+The fixture counts withdrawals as forwards. The startup index still has an
+uncommitted candidate that replaces a full rebuild with incremental insertion.
+
+## Existing Mechanisms
+
+| Mechanism | Where | Current behavior | Use |
+|-----------|-------|------------------|-----|
+| Family-filter transport proof | `test/plugin/filter-wire-intree-forked.ci` | A peer checks exact forwarded IPv4 frames and counts each filter transport. | Keep those assertions and give the two refused routes distinct IPv6 prefixes. |
+| Parsed event observer | `internal/test/fixture/plugin_fixture_filter_wire_transports.go` `filterWireTransports` | Forwards every non-EOR source UPDATE and counts its cached forward. | Count and release the two identified withdrawals separately. |
+| Built-in command index | `internal/component/plugin/server/command.go` `updateSortedKeys` | Committed version rebuilds the index on every registration. The candidate adds each new key to the existing index. | Compare both versions across matched daemon starts. |
+
+## Design documents
+
+| Document | Section | Derived from | Binding statement | Verdict | How this design stands against it |
+|----------|---------|--------------|-------------------|---------|-----------------------------------|
+| `docs/architecture/core-design.md` | Ingress Filter Pipeline | Family import fixture | after the accepted subset, the refused routes are withdrawn for every source peer | agrees | The test checks that event for both a mixed UPDATE and a fully denied UPDATE. |
+| `docs/architecture/api/json-format.md` | Operation Format | Parsed BGP fixture | "del" (withdraw) | agrees | The observer checks the family, action, and prefix. |
+| `docs/functional-tests.md` | Choosing functional tests | Functional runner | A positional name selects that exact test | agrees | Run the named family-filter scenario. |
+| `docs/architecture/core-design.md` | Design decisions | Fixture and startup profile | A commit fails when it configures a feature that programs only the Linux kernel | agrees | Both test configurations use the existing backend defaults. |
+| `docs/architecture/core-design.md` | Design decisions | Fixture and startup profile | A configuration that holds such a mismatch is refused | agrees | The profiles and fixture use valid configurations. |
+| `docs/architecture/core-design.md` | Design decisions | Fixture and startup profile | The VPP firewall verifier | agrees | The test declarations concern only BGP peers and filter transports. |
+| `docs/architecture/core-design.md` | Design decisions | Fixture and startup profile | Every data-plane selector names the plane it programs | agrees | Both test configurations use the existing backend defaults. |
+| `docs/architecture/core-design.md` | Design decisions | Fixture and startup profile | BGP egress next-hop rewriting belongs exclusively in the export filter chain | agrees | The destination still compares the exact IPv4 frames, including next hop. |
+| `docs/architecture/core-design.md` | Design decisions | Fixture and startup profile | Egress export chains configure next-hop rewriting through one underlying | agrees | The destination keeps the existing export chain and golden frames. |
+| `docs/architecture/core-design.md` | Design decisions | Fixture and startup profile | are BGP engine steps compiled into | agrees | The destination keeps the existing export chain and golden frames. |
+| `docs/architecture/core-design.md` | Design decisions | Fixture and startup profile | use standard last-write-wins folding | agrees | The destination keeps the existing export chain and golden frames. |
+| `docs/architecture/core-design.md` | Design decisions | Fixture and startup profile | Explicit next-hop addresses in | agrees | Both IPv4 next hops remain covered by the golden frames. |
+| `docs/architecture/core-design.md` | Design decisions | Fixture and startup profile | applies only to forwarded routes and preserves | agrees | The two golden frames are forwarded announcements. |
+| `docs/architecture/core-design.md` | Design decisions | Fixture and startup profile | Every automatic filter-chain member Ze inserts | agrees | The fixture declares its import filter explicitly. |
+| `docs/architecture/core-design.md` | Design decisions | Fixture and startup profile | Ze always starts | agrees | The probe waits for readiness with a valid idle configuration. |
+| `docs/architecture/core-design.md` | Design decisions | Fixture and startup profile | is superseded for the start | agrees | The probe and fixture use valid configurations. |
+| `docs/architecture/core-design.md` | Design decisions | Fixture and startup profile | The two rows of 2026-11-26 above hold for the additional services only | agrees | Both runs require successful boot and BGP negotiation. |
+| `docs/architecture/core-design.md` | Design decisions | Fixture and startup profile | fails at boot, ze keeps only the management plane running | agrees | Both runs require successful boot and BGP negotiation. |
+| `docs/architecture/core-design.md` | Design decisions | Fixture and startup profile | reaches the peers without the reactor lock | agrees | The fixture uses the normal peer sessions and event delivery. |
+| `docs/architecture/core-design.md` | Design decisions | Fixture and startup profile | An incomplete BGP peer definition | agrees | The fixture supplies complete source and destination definitions. |
+| `docs/architecture/core-design.md` | Design decisions | Fixture and startup profile | An accepted configuration commit retries every BGP neighbour | agrees | The fixture opens both peers during ordinary startup. |
+
+## Data Flow
+
+| Entry | Producer and consumer | Observable outcome |
+|-------|-----------------------|--------------------|
+| Three source UPDATEs and an EOR across each filter transport | Import policy, cache, parsed event observer, destination peer | Two exact IPv4 announcement frames and one IPv6 withdrawal event per denied prefix. |
+| Identical idle configuration in a fresh daemon process | Dispatcher registration, readiness signal and allocation profile | Numbers for both index versions with comparable feature tags, config, and readiness boundary. |
+
+## Risks & Assumptions
+
+| ID | Assumption / risk | Basis / early signal | Validation / mitigation |
+|----|-------------------|----------------------|-------------------------|
+| A-1 | The IPv4 destination sees the permitted IPv4 frame from the mixed input. | Existing peer configuration and frame assertions. | Keep the frame assertions and inspect the separate IPv6 withdrawal on the event rail. |
+| R-1 | Counting UPDATEs alone can hide a missing or duplicate withdrawal. | Both withdrawn routes are published as ordinary UPDATE events. | Use distinct prefixes and require one observation per prefix before the source EOR fence completes. |
+| R-2 | Different runtime code, feature tags, or startup conditions obscure the index delta. | Other startup and YANG changes are in flight. | Compare builds from the same checkout state with only the index method and its call differing. Separate allocation sampling from timing. |
+
+## Wiring Test
+
+| Entry Point | Producer | Test |
+|-------------|----------|------|
+| BGP UPDATE from a running peer | Family import filter and parsed event dispatch | `filter-wire-intree-forked` |
+| Daemon startup | Built-in dispatcher registration | Matched idle starts with an allocation profile at readiness |
+
+## Acceptance Criteria
+
+| AC ID | Input / condition | Expected behavior |
+|-------|-------------------|-------------------|
+| AC-1 | An ordinary IPv4 input, a denied IPv6 input, and a mixed input, with the family filter internal and forked | Each run forwards the two permitted IPv4 announcements byte for byte, because both IPv4 routes pass policy. The observer sees exactly one delete for `2001:db8::/32` and `2001:db9::/32`, because the corresponding IPv6 routes fail policy. Keep the per-transport invocation counts. |
+| AC-2 | Matched idle starts with rebuild and incremental command indexes | Record the before and after allocation amounts for the registration stack and the whole process. Report matched startup time from the Mac or record the specific condition that prevented that measurement. |
+
+## Files to Modify
+
+- `internal/test/fixture/plugin_fixture_filter_wire_transports.go` — observe the two expected withdrawals separately from cached IPv4 forwards.
+- `test/plugin/filter-wire-intree-forked.ci` — use distinct refused prefixes in the family-import fixture.
+
+## Design presentation
+
+### What changes
+
+The observer checks the two withdrawal events separately and retains its exact announcement and transport assertions. The startup measurement isolates the already proposed index change.
+
+### Before and after
+
+The old fixture counts four source UPDATEs against a target of two. The corrected fixture verifies two IPv4 forwards and both IPv6 withdrawals by prefix. The original idle profile reported 3.4 MiB in the rebuild path. The paired measurement determines its current delta.
+
+### Alternatives set aside
+
+Raising the expected count to four would let the test pass with an unexpected UPDATE in place of a required withdrawal. Checking the exact prefixes preserves that proof.
+
+### Documents departed from
+
+None.
+
+### Choices for Thomas
+
+None.
+
+## Implementation Steps
+
+1. Run the corrected fixture as a draft, then stress it before promotion. Run `./le test bgp plugin filter-wire-intree-forked` on the promoted test.
+2. Record the startup config, code difference, build tags, allocation profiles, and timing distribution for the two variants.
+
+## Review Gate
+
+| Run | Result | Evidence |
+|-----|--------|----------|
