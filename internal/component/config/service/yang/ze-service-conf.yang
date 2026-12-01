@@ -1,0 +1,18 @@
+module ze-service-conf {
+    namespace "urn:ze:service:conf";
+    prefix svc;
+
+    import ze-extensions { prefix ze; }
+
+    description "Network service configuration for Ze.";
+
+    revision 2026-12-01 {
+        description "Initial revision.";
+    }
+
+    container service {
+        description "The settings of the network services that Ze hosts.
+                     Each service module adds its own configuration here.";
+        ze:help "Network services hosted by Ze.";
+    }
+}

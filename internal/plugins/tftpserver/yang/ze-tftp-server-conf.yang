@@ -2,6 +2,7 @@ module ze-tftp-server-conf {
     namespace "urn:ze:tftp-server:conf";
     prefix tftpsrv;
 
+    import ze-service-conf { prefix svc; }
     import ze-extensions { prefix ze; }
 
     description "TFTP server configuration for Ze (RFC 1350)";
@@ -14,12 +15,7 @@ module ze-tftp-server-conf {
         description "Initial revision";
     }
 
-    container service {
-        description "Ze merges same-named containers across modules, so the service tree holds
-                     the settings of every service Ze runs, beside the routing configuration.
-                     This module contributes the tftp-server container alone.";
-        ze:help "Service settings";
-
+    augment "/svc:service" {
         container tftp-server {
             description "The server answers a read request on UDP port 69 and refuses every
                          write request, so no client can put a file on this host. Ze accepts

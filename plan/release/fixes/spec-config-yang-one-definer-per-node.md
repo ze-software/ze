@@ -9,7 +9,7 @@
 | Release reason | Shipped builds read a config node differently from what its YANG declares. With `ze_cos` built, the schema keeps the CoS module's copy of `interface ethernet`, `veth`, `dummy` and `bridge` and drops the interface module's list-level declarations (help, description, `ze:required`, `ze:suggest`, `unique`, related tools). The help of `system`, `environment`, `service`, `l2tp` and `interface` is the help of whichever module sorts first by name. The cause is the merge of a second definition, which has no guard, so the next shared leaf is replaced in silence too. This is a configuration defect in implemented capabilities (`plan/README.md`, `release/fixes/`, P1), not an absent feature. The defect is fixed first, in its own phase and commit (AC-1). The one-rule conversion that removes the cause follows in the same spec, because it is the same mechanism and the same release category, so `plan/README.md`, "Split fixes from features", calls for no split |
 | RFC gaps | - |
 | Depends | Moved here from `spec-plugin-external-yang-at-startup` (its D-6 and AC-44) by the owner's "ok" of 2026-11-17. Related: `spec-config-yang-definition-order` (landed) decides the print order of augmented and merged children (`internal/component/config/yang_schema_order.go`, `definitionOrder` and `augmentsInOrder`) |
-| Phase | 3/5 |
+| Phase | 4/5 |
 | Handoff | - |
 | Design tier | development tier |
 | Implementation tier | development tier |
@@ -466,6 +466,9 @@ none (all four owner decisions O-1..O-4 were decided by Thomas on 2026-11-24 and
 | Environment follow-through | The environment conversion landed in `2301b2f993`. All AI help and help plugin units passed. The full-build positional guard passed with the independently approved Looking Glass row in `85dcfaf7db`. |
 | System conversion | The focused SSH, authorization, RADIUS, TACACS, and config unit checks passed after moving the shared root to `ze-system-conf`. The independent judge recorded that both updated schema fixtures still assert the original SSH and user fields. The TACACS cross-module profile leafref daemon fixture passed all 80 draft runs under load, with the assertions unchanged. |
 | L2TP conversion | The L2TP owner declares `auth`, while local auth, RADIUS, pool, and shaper attach their nodes through augments. Scoped schema and plugin unit tests passed, including the full-build positional and generated glue guards. |
+| Service ownership and duplicate baseline | After registering `ze-service-conf`, the full-build census finds one definer for every config root. All five ordering cases, all six owner-help cases, composition imports, and the full-build positional test passed. Injecting a second service definition still produced a schema before the refusal was added. |
+| External service extension | The existing external plugin now imports `ze-service-conf` and adds its `chrony` container under `/svc:service`. The live test received the configured server in the plugin's subtree and passed all 80 draft runs under load. |
+| Broader parser run | 527 of 529 selected parse cases passed. The archive case failed on a loopback connection and the TACACS missing-key case timed out. With the same inputs run directly, the before and after daemons both produced the expected archive missing-credentials response and the same TACACS mandatory-key refusal. |
 
 ### Critical Review Checklist
 | Check | What to verify for this spec |

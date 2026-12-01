@@ -2,6 +2,7 @@ module ze-image-server-conf {
     namespace "urn:ze:image-server:conf";
     prefix imgsrv;
 
+    import ze-service-conf { prefix svc; }
     import ze-extensions { prefix ze; }
 
     description "Image server configuration for Ze provisioning";
@@ -10,12 +11,7 @@ module ze-image-server-conf {
         description "Initial revision";
     }
 
-    container service {
-        description "Ze merges same-named containers across modules, so the service tree holds
-                     the settings of every service Ze runs, beside the routing configuration.
-                     This module contributes the image-server container alone.";
-        ze:help "Service settings";
-
+    augment "/svc:service" {
         container image-server {
             description "The server answers three paths under /install: the disk image, the boot
                          files of the installer, and the zefs database the target starts with.

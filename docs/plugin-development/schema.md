@@ -198,6 +198,50 @@ module my-plugin {
 }
 ```
 
+## Extending a shared configuration container
+
+Import the module that owns the target and attach your configuration
+with `augment`. An external plugin can declare the following module and
+request `service/acme-monitor` in `WantsConfig`.
+
+```yang
+module acme-monitor-conf {
+    namespace "urn:acme:monitor:conf";
+    prefix acme;
+
+    import ze-service-conf { prefix svc; }
+
+    augment "/svc:service" {
+        container acme-monitor {
+            presence "The monitor is configured";
+            leaf target {
+                type string;
+                mandatory true;
+            }
+        }
+    }
+}
+```
+
+| Config path | Owning module | Prefix |
+| ----------- | ------------- | ------ |
+| `service` | `ze-service-conf` | `svc` |
+| `environment` | `ze-hub-conf` | `hub` |
+| `environment/api-server` | `ze-api-conf` | `api` |
+| `system` | `ze-system-conf` | `sys` |
+| `system/authentication` | `ze-authz-conf` | `authz` |
+| `interface` | `ze-iface-conf` | `iface` |
+| `l2tp` and `l2tp/auth` | `ze-l2tp-conf` | `l2tp` |
+
+Augment paths use the prefix of the module that supplies each node. For
+example, `/sys:system/authz:authentication` uses the imports of both
+`ze-system-conf` and `ze-authz-conf`. A target must be available in the
+daemon build that will load the plugin.
+
+<!-- source: internal/component/config/service/yang/ze-service-conf.yang -- service owner -->
+<!-- source: internal/test/externalyang/externalyang.go -- augmentText -->
+<!-- source: test/plugin/external-yang-augment-shared-root.ci -- external service subtree -->
+
 ## Module Structure
 
 ```yang

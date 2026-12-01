@@ -8,8 +8,8 @@
 # schema holds the child. This proves the daemon parses the block and cuts the
 # sub-path root for a plugin that is a separate process.
 #
-# The module imports ze-dns-resolver-conf, the always-compiled module that
-# defines `service`, and augments /dnsresolver:service.
+# The module imports ze-service-conf, the always-built owner of `service`,
+# and augments /svc:service.
 #
 # VALIDATES: AC-6 of spec-plugin-external-yang-at-startup.
 # PREVENTS: an external plugin being unable to share a container the product

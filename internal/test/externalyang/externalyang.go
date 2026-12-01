@@ -137,14 +137,14 @@ const clashText = `module ze-plugin-conf {
 `
 
 // A module that reaches the compiled-in container service by augment, the
-// sanctioned way to share a container. ze-dns-resolver-conf is the one
-// always-compiled module that defines service.
+// sanctioned way to share a container. ze-service-conf defines service
+// in every daemon build.
 const augmentText = `module acme-chrony-conf {
     namespace "urn:acme:chrony:conf";
     prefix chrony;
 
-    import ze-dns-resolver-conf {
-        prefix dnsresolver;
+    import ze-service-conf {
+        prefix svc;
     }
 
     description "Configuration of the acme chrony service, an external plugin.";
@@ -153,7 +153,7 @@ const augmentText = `module acme-chrony-conf {
         description "Initial revision";
     }
 
-    augment "/dnsresolver:service" {
+    augment "/svc:service" {
         container chrony {
             presence "The chrony service is configured";
             description "Settings of the chrony service.";

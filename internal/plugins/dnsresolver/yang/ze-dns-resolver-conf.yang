@@ -2,6 +2,7 @@ module ze-dns-resolver-conf {
     namespace "urn:ze:dns-resolver:conf";
     prefix dnsresolver;
 
+    import ze-service-conf { prefix svc; }
     import ze-types { prefix zt; }
     import ze-extensions { prefix ze; }
 
@@ -14,11 +15,7 @@ module ze-dns-resolver-conf {
         description "Initial revision";
     }
 
-    container service {
-        description "The container holds the settings of each service Ze runs, and the dns-resolver container under
-            it configures the LAN DNS resolver.";
-        ze:help "Service settings";
-
+    augment "/svc:service" {
         container dns-resolver {
             description "The LAN DNS resolver answers recursive queries (RD set) from the hosts behind Ze, which learn
                 its address from DHCPv4 option 6, the router advertisement RDNSS option or IPCP. It answers only on
