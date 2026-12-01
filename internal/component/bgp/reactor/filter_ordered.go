@@ -57,11 +57,12 @@ type orderedIngressStep struct {
 // and the external policy chain outcome (reject / modified payload / teardown).
 // The caller applies modifiedPayload (rebuild WireUpdate) or drops the route.
 type ingressStepResult struct {
-	accept          bool
-	modifiedPayload []byte // nil = payload unchanged
-	teardown        bool   // policy chain requested session teardown (import only)
-	notifyCode      uint8
-	notifySubcode   uint8
+	accept           bool
+	modifiedPayload  []byte // nil = payload unchanged
+	ownsModifiedBody bool   // GC-owned, immutable replacement, independent of the receipt.
+	teardown         bool   // policy chain requested session teardown (import only)
+	notifyCode       uint8
+	notifySubcode    uint8
 	// followWithdrawal is a second UPDATE payload the step owes the RIB after
 	// this one: the other family's withdrawal when a withdraw verdict met an
 	// UPDATE naming two MP families (ingressChainWithdrawal). Owned. The
@@ -208,7 +209,9 @@ func (r *Reactor) runIngressPolicyChainMeta(peer *Peer, peerAddr netip.Addr, src
 		if res.failed {
 			return ingressStepResult{} // a guard miss: notifyOneMessage withdraws every route it names
 		}
-		return ingressStepResult{accept: true, modifiedPayload: res.modifiedPayload, removals: res.removals, deniedPayload: res.deniedPayload}
+		// The encoder and both filter transports hand over owned output.
+		return ingressStepResult{accept: true, modifiedPayload: res.modifiedPayload, ownsModifiedBody: true,
+			removals: res.removals, deniedPayload: res.deniedPayload}
 	}
 	if !hasActiveFilter(policy, directionImport) {
 		// RFC 8212 Section 3.
@@ -379,7 +382,7 @@ func ingressChainWithdrawal(payload []byte, source *bgpctx.EncodingContext, peer
 			"peer", peerAddr.String(), "filter", member)
 		return ingressStepResult{} // accept == false: drop the route
 	}
-	res := ingressStepResult{accept: true, modifiedPayload: first[:firstN]}
+	res := ingressStepResult{accept: true, modifiedPayload: first[:firstN], ownsModifiedBody: true}
 	if secondN > 0 {
 		res.followWithdrawal = second[:secondN]
 	}

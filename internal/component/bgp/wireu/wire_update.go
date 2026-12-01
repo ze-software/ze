@@ -57,6 +57,7 @@ type WireUpdate struct {
 	shapeOnce     sync.Once
 	shapeMixed    bool
 	shapeMPTrails bool
+	ownsPayload   bool
 }
 
 // NewWireUpdate creates a WireUpdate from raw UPDATE payload bytes.
@@ -67,6 +68,15 @@ func NewWireUpdate(payload []byte, ctxID bgpctx.ContextID) *WireUpdate {
 		sourceCtxID: ctxID,
 	}
 }
+
+// NewOwnedWireUpdate takes a GC-managed payload. The caller MUST transfer a
+// buffer that will never be changed or recycled while the update is reachable.
+func NewOwnedWireUpdate(payload []byte, ctxID bgpctx.ContextID) *WireUpdate {
+	return &WireUpdate{payload: payload, sourceCtxID: ctxID, ownsPayload: true}
+}
+
+// OwnsPayload reports whether the payload survives receive-buffer recycling.
+func (u *WireUpdate) OwnsPayload() bool { return u.ownsPayload }
 
 // InitWireUpdate initializes a caller-owned WireUpdate in place, avoiding
 // the heap allocation from NewWireUpdate. The WireUpdate must be zero-valued
@@ -258,7 +268,7 @@ func (u *WireUpdate) MPAttributesTrail() bool {
 func (u *WireUpdate) Snapshot() *WireUpdate {
 	owned := make([]byte, len(u.payload))
 	copy(owned, u.payload)
-	s := NewWireUpdate(owned, u.sourceCtxID)
+	s := NewOwnedWireUpdate(owned, u.sourceCtxID)
 	s.messageID = u.messageID
 	s.sourceID = u.sourceID
 	s.sourceReceipt = u.sourceReceipt

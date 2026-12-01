@@ -50,11 +50,13 @@ exclusive; unifying them would force one layer to pay another's cost.
 | **D. redistevents batch** | **None** (borrow-only) | synchronous `Emit` return | none — the batch MUST NOT be retained past dispatch | entries poisoned (struct sentinel) at `ReleaseBatch` |
 
 ### A. WireUpdate — eager copy
-Received-UPDATE `RawBytes` point at a reactor receive buffer reused after the
-callback; `IsAsyncSafe` reports this. A structured subscriber that needs the
-bytes past fire-and-forget delivery calls `Snapshot()`, which owns a copy.
-Enforcement: the receive buffer is poisoned when returned to the pool, so a
-retained `RawBytes` borrow reads poison in debug.
+An unchanged received UPDATE borrows the reactor's receive buffer. Before
+fire-and-forget structured delivery the dispatcher calls `Snapshot()` to own
+the bytes. Policy replacements with explicitly owned immutable storage can
+share the accepted wrapper and attribute index. The original receive handle
+still follows the cache lifecycle. In debug builds, a read after that buffer
+returns to the pool sees poison.
+<!-- source: internal/component/bgp/server/events.go -- structuredUpdateSnapshot -->
 
 **An index of offsets shares the boundary of the bytes it indexes.** The
 attribute span index (`attribute.SpanIndex`) holds offsets and lengths, never

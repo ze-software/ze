@@ -1712,7 +1712,7 @@ func TestDeliveryChannelDecouplesRead(t *testing.T) {
 
 // TestCacheInsertionBeforeDelivery verifies cache.Add() happens before plugin delivery.
 //
-// VALIDATES: AC-6: cache.Get(id) succeeds before OnMessageReceived returns.
+// VALIDATES: AC-6: the cache holds the accepted wrapper before delivery.
 //
 // PREVENTS: Plugin receiving message-id that isn't in cache yet (fast-forward race).
 func TestCacheInsertionBeforeDelivery(t *testing.T) {
@@ -1728,8 +1728,10 @@ func TestCacheInsertionBeforeDelivery(t *testing.T) {
 	receiver := &testDeliveryReceiver{
 		onReceived: func(_ plugin.PeerInfo, msg bgptypes.RawMessage) {
 			// Inside delivery callback: cache entry must already exist
-			_, found := reactor.recentUpdates.Get(msg.MessageID)
-			assert.True(t, found, "cache entry must exist before delivery callback runs (id=%d)", msg.MessageID)
+			entry, found := reactor.recentUpdates.Get(msg.MessageID)
+			if assert.True(t, found, "cache entry must exist before delivery callback runs (id=%d)", msg.MessageID) {
+				assert.Same(t, msg.WireUpdate, entry.WireUpdate)
+			}
 			close(cacheCheckDone)
 		},
 	}

@@ -26,8 +26,8 @@ func nextMsgID() uint64 {
 // ReceivedUpdate represents an immutable snapshot of a received UPDATE.
 // Each UPDATE gets a unique ID; updates to same NLRI create new IDs.
 //
-// Memory contract: WireUpdate slices into poolBuf.Buf; all derived slices share it.
-// When cache evicts this entry, poolBuf is returned to the buffer multiplexer.
+// The accepted WireUpdate is shared with delivery. It may borrow poolBuf.Buf
+// or hold a policy replacement. Eviction returns the original poolBuf.
 // Per-forward wire variants (dual-AS prepend, per-key local-AS override,
 // ASN4->ASN2 transcode, export-filter override) hang their read-pool handle on
 // fwdHandles via adoptFwdHandle and are returned on eviction as well -- the same
@@ -36,16 +36,9 @@ func nextMsgID() uint64 {
 type ReceivedUpdate struct {
 	// WireUpdate contains the UPDATE payload with zero-copy accessors.
 	// Provides Payload(), Attrs(), NLRI(), MPReach(), MPUnreach(), SourceCtxID(), MessageID().
-	// Points to wireUpdateInline so the WireUpdate lives inside the same
-	// heap allocation as ReceivedUpdate (one fewer allocation per UPDATE).
 	WireUpdate *wireu.WireUpdate
 
-	// wireUpdateInline is the storage backing WireUpdate. All callers use
-	// the pointer field above; this field must not be accessed directly.
-	wireUpdateInline wireu.WireUpdate
-
-	// poolBuf is the session read buffer handle that WireUpdate slices into.
-	// Returned to multiplexer when cache evicts this entry.
+	// poolBuf remains the original receipt even when policy replaces its bytes.
 	poolBuf BufHandle
 
 	// SourcePeerIP is the IP address of the peer that sent this UPDATE.
@@ -94,6 +87,13 @@ type ReceivedUpdate struct {
 	// that every overflow item forwarded from it shares as its export input
 	// (ownedPrePolicy). Guarded by fwdHandleMu; nil until an item needs it.
 	prePolicyOwned []byte
+}
+
+// rebuiltReceivedUpdate keeps the wrapper and cache record in one allocation
+// when stored-route replay constructs both from scratch.
+type rebuiltReceivedUpdate struct {
+	ReceivedUpdate
+	wire wireu.WireUpdate
 }
 
 // sourceMessageID names the received generation even when a retained replay

@@ -428,20 +428,9 @@ func onMessageBatchReceived(s *pluginserver.Server, encoder *format.JSONEncoder,
 			msg.ReplayPriorReceipt = 0
 		}
 
-		// Snapshot WireUpdate for structured handlers: fire-and-forget
-		// delivery means the pool buffer backing the WireUpdate may be
-		// freed (via cache Activate/Decrement) before all consumers
-		// finish reading. The snapshot owns its bytes.
 		var snapshotMsg bgptypes.RawMessage
 		if hasStructured && msg.WireUpdate != nil {
-			snapshotMsg = *msg
-			snapshotMsg.WireUpdate = msg.WireUpdate.Snapshot()
-			if snapshotMsg.AttrsWire != nil {
-				if aw, err := snapshotMsg.WireUpdate.Attrs(); err == nil {
-					snapshotMsg.AttrsWire = aw
-				}
-			}
-			snapshotMsg.RawBytes = snapshotMsg.WireUpdate.Payload()
+			snapshotMsg = structuredUpdateSnapshot(msg)
 		}
 
 		fmtCache.reset()
@@ -496,6 +485,23 @@ func onMessageBatchReceived(s *pluginserver.Server, encoder *format.JSONEncoder,
 	}
 
 	return counts
+}
+
+// structuredUpdateSnapshot owns the message for asynchronous consumers. A
+// borrowed body may be returned to the receive pool before they finish.
+func structuredUpdateSnapshot(msg *bgptypes.RawMessage) bgptypes.RawMessage {
+	snapshot := *msg
+	if msg.WireUpdate.OwnsPayload() {
+		return snapshot
+	}
+	snapshot.WireUpdate = msg.WireUpdate.Snapshot()
+	if snapshot.AttrsWire != nil {
+		if attrs, err := snapshot.WireUpdate.Attrs(); err == nil {
+			snapshot.AttrsWire = attrs
+		}
+	}
+	snapshot.RawBytes = snapshot.WireUpdate.Payload()
+	return snapshot
 }
 
 // eventKindForMessage selects the EventKind for a RawMessage. A route-server

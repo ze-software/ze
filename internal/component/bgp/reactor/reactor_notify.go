@@ -307,7 +307,12 @@ func (r *Reactor) notifyMessageReceiverFrom(originalPeer *Peer, captured *Sessio
 		next := follow[0]
 		follow[0] = ingressPolicyContinuation{}
 		follow = follow[1:]
-		followUpdate := wireu.NewWireUpdate(next.body, sourceCtxID)
+		var followUpdate *wireu.WireUpdate
+		if next.ownsBody {
+			followUpdate = wireu.NewOwnedWireUpdate(next.body, sourceCtxID)
+		} else {
+			followUpdate = wireu.NewWireUpdate(next.body, sourceCtxID)
+		}
 		followUpdate.SetSourceID(sourceID)
 		followUpdate.SetSourceReceipt(sourceReceipt)
 		followUpdate.SetSourceOwner(sourceOwner)
@@ -333,6 +338,7 @@ type ingressPolicyDisposition uint8
 // policy epoch. It is not a wire receipt and MUST NOT increment peer counters.
 type ingressPolicyContinuation struct {
 	body       []byte
+	ownsBody   bool // GC-owned bytes, independent of any accompanying receipt.
 	epoch      uint64
 	meta       map[string]any
 	buffer     BufHandle // Original receipt ownership transfers to the effective replacement once.
@@ -388,9 +394,9 @@ func enqueueFilteredIngress(originalBody []byte, srcCtx *bgpctx.EncodingContext,
 	// (RFC 4271 Section 9.1.2), and the older route it replaced is withdrawn.
 	firstN, secondN := buildWithdrawalPayloads(originalBody, first, second, srcCtx)
 	if firstN > 0 {
-		*follow = append(*follow, ingressPolicyContinuation{body: first[:firstN], epoch: sourcePolicyEpoch})
+		*follow = append(*follow, ingressPolicyContinuation{body: first[:firstN], ownsBody: true, epoch: sourcePolicyEpoch})
 		if secondN > 0 {
-			*follow = append(*follow, ingressPolicyContinuation{body: second[:secondN], epoch: sourcePolicyEpoch})
+			*follow = append(*follow, ingressPolicyContinuation{body: second[:secondN], ownsBody: true, epoch: sourcePolicyEpoch})
 		}
 	} else {
 		enqueueExplicitWithdrawals(originalBody, sourcePolicyEpoch, filterStep, peerAddr, follow)
@@ -402,6 +408,7 @@ func enqueueFilteredIngress(originalBody []byte, srcCtx *bgpctx.EncodingContext,
 	// received from each of its clients for inclusion in its Adj-RIB-In."
 	*follow = append(*follow, ingressPolicyContinuation{
 		body:       bytes.Clone(originalBody),
+		ownsBody:   true,
 		epoch:      sourcePolicyEpoch,
 		filtered:   true,
 		filterStep: filterStep,
@@ -430,7 +437,7 @@ func enqueueExplicitWithdrawals(originalBody []byte, sourcePolicyEpoch uint64, f
 			// WITHDRAWN ROUTES field, the previously advertised routes, whose
 			// destinations (expressed as IP prefixes) are contained in this
 			// field, SHALL be removed from the Adj-RIB-In."
-			*follow = append(*follow, ingressPolicyContinuation{body: explicit, epoch: sourcePolicyEpoch})
+			*follow = append(*follow, ingressPolicyContinuation{body: explicit, ownsBody: true, epoch: sourcePolicyEpoch})
 		}
 	}
 	if announces {
@@ -883,10 +890,15 @@ func (r *Reactor) notifyOneMessage(originalPeer *Peer, captured *Session, peerAd
 			}
 			if res.modifiedPayload != nil {
 				payload = res.modifiedPayload
-				// Create new WireUpdate from modified payload.
-				// The modified buffer is heap-allocated (not from pool).
+				// The policy chain's encoder and filter transports hand over
+				// owned bodies. Engine steps have the general borrow contract.
 				sourceID := wireUpdate.SourceID()
-				wireUpdate = wireu.NewWireUpdate(payload, wireUpdate.SourceCtxID())
+				sourceCtx := wireUpdate.SourceCtxID()
+				if res.ownsModifiedBody {
+					wireUpdate = wireu.NewOwnedWireUpdate(payload, sourceCtx)
+				} else {
+					wireUpdate = wireu.NewWireUpdate(payload, sourceCtx)
+				}
 				wireUpdate.SetMessageID(messageID)
 				wireUpdate.SetSourceID(sourceID)
 				wireUpdate.SetSourceReceipt(msg.SourceReceipt)
@@ -915,7 +927,7 @@ func (r *Reactor) notifyOneMessage(originalPeer *Peer, captured *Session, peerAd
 					retain: retainDeniedIngress(hasPeer, src)})
 			}
 			if res.followWithdrawal != nil {
-				*follow = append(*follow, ingressPolicyContinuation{body: res.followWithdrawal, epoch: sourcePolicyEpoch})
+				*follow = append(*follow, ingressPolicyContinuation{body: res.followWithdrawal, ownsBody: true, epoch: sourcePolicyEpoch})
 			}
 			if len(res.removals) > 0 {
 				policyRemovals = res.removals
@@ -936,9 +948,12 @@ func (r *Reactor) notifyOneMessage(originalPeer *Peer, captured *Session, peerAd
 		// the original borrowed buffer has not entered the cache and stays
 		// with its caller. The replacement and removals own their bytes.
 		for _, body := range policyRemovals {
-			*follow = append(*follow, ingressPolicyContinuation{body: body, epoch: sourcePolicyEpoch, meta: routeMeta})
+			*follow = append(*follow, ingressPolicyContinuation{body: body, ownsBody: true, epoch: sourcePolicyEpoch, meta: routeMeta})
 		}
-		*follow = append(*follow, ingressPolicyContinuation{body: wireUpdate.Payload(), epoch: sourcePolicyEpoch, meta: routeMeta, buffer: buf})
+		*follow = append(*follow, ingressPolicyContinuation{
+			body: wireUpdate.Payload(), ownsBody: wireUpdate.OwnsPayload(),
+			epoch: sourcePolicyEpoch, meta: routeMeta, buffer: buf,
+		})
 		for _, denied := range partialDenied {
 			// RFC 4271 Section 9 (enqueueFilteredIngress).
 			enqueueFilteredIngress(denied.body, bgpctx.Registry.Get(wireUpdate.SourceCtxID()), sourcePolicyEpoch, denied.step, denied.retain, peerAddr, follow)
@@ -970,6 +985,7 @@ func (r *Reactor) notifyOneMessage(originalPeer *Peer, captured *Session, peerAd
 	// Filtered UPDATEs are retained in Adj-RIB-In only and never cached for forwarding.
 	if !filtered && direction == rpc.DirectionReceived && wireUpdate != nil && buf.Buf != nil {
 		ru := &ReceivedUpdate{
+			WireUpdate:        wireUpdate,
 			poolBuf:           buf, // Cache owns buf
 			SourcePeerIP:      peerAddr,
 			SourcePeerStr:     sourcePeerStr,
@@ -984,16 +1000,6 @@ func (r *Reactor) notifyOneMessage(originalPeer *Peer, captured *Session, peerAd
 			ru.receivedGeneration = peer.forwardGeneration.Load()
 			sourceUsesCachedForward(peer, wireUpdate)
 		}
-		// Initialize WireUpdate inline to co-locate it within the ReceivedUpdate
-		// allocation (one fewer heap object per UPDATE). Fresh init from the same
-		// payload; lazy parse re-fires on first consumer access (~35ns, cheaper
-		// than the saved allocation).
-		wireu.InitWireUpdate(&ru.wireUpdateInline, wireUpdate.Payload(), wireUpdate.SourceCtxID())
-		ru.wireUpdateInline.SetMessageID(wireUpdate.MessageID())
-		ru.wireUpdateInline.SetSourceID(wireUpdate.SourceID())
-		ru.wireUpdateInline.SetSourceReceipt(msg.SourceReceipt)
-		ru.wireUpdateInline.SetSourceOwner(msg.SourceOwner)
-		ru.WireUpdate = &ru.wireUpdateInline
 		r.recentUpdates.Add(ru)
 		kept = true // Cache always accepts
 	}

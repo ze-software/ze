@@ -743,7 +743,7 @@ func (a *reactorAPIAdapter) buildRelayUpdate(routes []rpc.StoredRoute, src *rela
 	if src.info.peer != nil {
 		sourceOwner = src.info.peer.sourceOwner
 	}
-	ru := &ReceivedUpdate{
+	rebuilt := &rebuiltReceivedUpdate{ReceivedUpdate: ReceivedUpdate{
 		SourceOwner:        sourceOwner,
 		poolBuf:            out,
 		SourcePeerIP:       src.addr,
@@ -782,18 +782,19 @@ func (a *reactorAPIAdapter) buildRelayUpdate(routes []rpc.StoredRoute, src *rela
 		// weaken the leak guard. Proven by
 		// TestOTCEgressSuppressProviderLearnedWithoutMeta.
 		Meta: metadata,
-	}
+	}}
+	ru := &rebuilt.ReceivedUpdate
 	// The stored bytes carry the four-octet AS path the ingest reconciliation
 	// produced, so the wire must carry the relabeled context resolveRelaySource
 	// built or every attribute-matching egress filter decodes AS_PATH at the
 	// wrong ASN width.
-	wireu.InitWireUpdate(&ru.wireUpdateInline, out.Buf[:n], src.ctxID)
+	wireu.InitWireUpdate(&rebuilt.wire, out.Buf[:n], src.ctxID)
 	updateID := nextMsgID()
-	ru.wireUpdateInline.SetMessageID(updateID)
-	ru.wireUpdateInline.SetSourceID(src.srcID)
-	ru.wireUpdateInline.SetSourceReceipt(src.receipt)
-	ru.wireUpdateInline.SetSourceOwner(sourceOwner)
-	ru.WireUpdate = &ru.wireUpdateInline
+	rebuilt.wire.SetMessageID(updateID)
+	rebuilt.wire.SetSourceID(src.srcID)
+	rebuilt.wire.SetSourceReceipt(src.receipt)
+	rebuilt.wire.SetSourceOwner(sourceOwner)
+	ru.WireUpdate = &rebuilt.wire
 
 	// Add -> retainN -> Activate mirrors the received-UPDATE lifecycle with no
 	// plugin consumers: Activate(id, 0) clears the pending flag while the
@@ -885,7 +886,7 @@ func (a *reactorAPIAdapter) buildRelayWithdrawal(route *rpc.StoredRoute, src *re
 	if src.info.peer != nil {
 		sourceOwner = src.info.peer.sourceOwner
 	}
-	update := &ReceivedUpdate{
+	rebuilt := &rebuiltReceivedUpdate{ReceivedUpdate: ReceivedUpdate{
 		SourceOwner:        sourceOwner,
 		poolBuf:            out,
 		SourcePeerIP:       src.addr,
@@ -897,14 +898,15 @@ func (a *reactorAPIAdapter) buildRelayWithdrawal(route *rpc.StoredRoute, src *re
 		ReceivedAt:         a.r.clock.Now(),
 		validationReplay:   true,
 		validationMsgID:    route.MsgID,
-	}
-	wireu.InitWireUpdate(&update.wireUpdateInline, buf, src.ctxID)
+	}}
+	update := &rebuilt.ReceivedUpdate
+	wireu.InitWireUpdate(&rebuilt.wire, buf, src.ctxID)
 	updateID := nextMsgID()
-	update.wireUpdateInline.SetMessageID(updateID)
-	update.wireUpdateInline.SetSourceID(src.srcID)
-	update.wireUpdateInline.SetSourceReceipt(src.receipt)
-	update.wireUpdateInline.SetSourceOwner(sourceOwner)
-	update.WireUpdate = &update.wireUpdateInline
+	rebuilt.wire.SetMessageID(updateID)
+	rebuilt.wire.SetSourceID(src.srcID)
+	rebuilt.wire.SetSourceReceipt(src.receipt)
+	rebuilt.wire.SetSourceOwner(sourceOwner)
+	update.WireUpdate = &rebuilt.wire
 	a.r.recentUpdates.Add(update)
 	a.r.recentUpdates.retainN(updateID, 1)
 	a.r.recentUpdates.Activate(updateID, 0)
