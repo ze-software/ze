@@ -528,13 +528,14 @@ plaintext is deliberately returned to the requesting caller.
 
 `ze request restart` restarts the daemon in place through the same dispatcher
 as SSH and the browser CLI. It requires permission to run `request restart`.
-The daemon answers `restart initiated` before it prepares its graceful stop.
-With BGP, the existing restart action writes the graceful-restart marker and
-closes sessions without a shutdown notification. Starting the process again
-uses exit 75 after teardown. The generated systemd unit and gokrazy's normal
-supervision loop start the next process; a foreground caller must start it
-again itself. The command
-does not reboot the host and takes no arguments.
+When BGP graceful restart is enabled, Ze saves the restart marker on this
+router before it accepts the request. If the write fails, Ze reports the
+storage error and keeps the daemon and its peers running. On success, Ze
+writes `restart initiated`, then closes BGP sessions without sending a
+shutdown notification. The daemon exits with status 75 and the host stays
+running. The generated systemd unit and gokrazy start the next process.
+When running Ze in the foreground, the caller must start it again.
+The command takes no arguments.
 <!-- source: internal/core/ipc/yang/ze-system-cmd.yang -- request restart -->
 <!-- source: internal/component/plugin/server/daemon_restart.go -- handleDaemonRestart -->
 <!-- source: cmd/ze/hub/infra_setup.go -- infraSetup -->
