@@ -6,12 +6,8 @@
 // addresses appends nothing here (AC-2), which is what keeps a name refreshed every
 // 60 seconds from filling the disk with a record of nothing happening.
 //
-// It is JSON-lines on the filesystem rather than a zefs blob, following the
-// exception docs/architecture/zefs-format.md already grants internal/core/audit
-// for the same reason: zefs has NO append. BlobStore.WriteFile replaces a whole
-// value, and a value that outgrows its capacity headroom forces a rewrite of
-// the entire store through a temp file and a rename. A log that grows would pay
-// that on every entry.
+// It is JSON-lines in a separate file, so changing the record count never
+// rewrites the daemon's state store. Each update publishes one complete log.
 //
 // It is NOT the operator audit log (internal/core/audit,
 // <config>.audit.jsonl). That log records operator ACTIONS and is bounded by
@@ -25,6 +21,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"sync"
@@ -61,7 +58,7 @@ type changeRecord struct {
 	New    []string  `json:"new"`
 }
 
-// changeLog appends records to a bounded JSON-lines file.
+// changeLog publishes a bounded JSON-lines file.
 // Safe for concurrent use.
 type changeLog struct {
 	path string
@@ -80,6 +77,8 @@ func newChangeLog(path string) *changeLog {
 // the file's whole life rather than over this process's share of it. A missing
 // file is not an error: the first record creates it.
 func (l *changeLog) open() error {
+	l.mu.Lock()
+	defer l.mu.Unlock()
 	if l.path == "" {
 		return errors.New("firewall domain-group: no config directory, the change log cannot be written")
 	}
@@ -87,9 +86,7 @@ func (l *changeLog) open() error {
 	f, err := os.Open(l.path)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
-			l.mu.Lock()
 			l.entries = 0
-			l.mu.Unlock()
 			return nil
 		}
 		return fmt.Errorf("firewall domain-group: open change log: %w", err)
@@ -109,9 +106,7 @@ func (l *changeLog) open() error {
 		return fmt.Errorf("firewall domain-group: read change log: %w", err)
 	}
 
-	l.mu.Lock()
 	l.entries = count
-	l.mu.Unlock()
 	return nil
 }
 
@@ -121,11 +116,7 @@ func (l *changeLog) open() error {
 // limit.
 const maxChangeLogLineBytes = 64 * 1024
 
-// append writes one record and evicts the oldest when the file is full.
-//
-// The eviction rewrites the file, which is why only a real change is recorded:
-// at one record per change the rewrite happens once every changeLogMaxEntries
-// appends, and at one record per refresh it would happen constantly.
+// append publishes one record and evicts the oldest when the file is full.
 func (l *changeLog) append(record changeRecord) error {
 	if l.path == "" {
 		return errors.New("firewall domain-group: no config directory, the change log cannot be written")
@@ -145,26 +136,9 @@ func (l *changeLog) append(record changeRecord) error {
 	defer l.mu.Unlock()
 
 	if l.entries >= changeLogMaxEntries {
-		if err := l.evictOldestLocked(); err != nil {
-			return err
-		}
+		return l.replaceLocked(changeLogMaxEntries-1, line)
 	}
-
-	f, err := os.OpenFile(l.path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
-	if err != nil {
-		return fmt.Errorf("firewall domain-group: open change log: %w", err)
-	}
-	defer f.Close() //nolint:errcheck // the write below is checked and the data is flushed by Sync
-
-	line = append(line, '\n')
-	if _, err := f.Write(line); err != nil {
-		return fmt.Errorf("firewall domain-group: write change record: %w", err)
-	}
-	if err := f.Sync(); err != nil {
-		return fmt.Errorf("firewall domain-group: flush change record: %w", err)
-	}
-	l.entries++
-	return nil
+	return l.replaceLocked(-1, line)
 }
 
 // evictOldestLocked makes room for one more record. The caller MUST hold l.mu.
@@ -183,75 +157,119 @@ func (l *changeLog) evictOldestLocked() error {
 // A count that drifted from the file would let the log grow past its bound,
 // which is the one thing the bound exists to stop.
 func (l *changeLog) keepNewest(keep int) error {
-	f, err := os.Open(l.path) //nolint:gosec // l.path is built by changeLogPath from the config directory, never from a request
+	return l.replaceLocked(keep, nil)
+}
+
+// replaceLocked writes a complete log to a private same-directory file.
+// keep < 0 streams the whole preceding file. A nonnegative keep limits the
+// predecessor to its newest entries. The caller holds l.mu.
+func (l *changeLog) replaceLocked(keep int, line []byte) error {
+	parent, err := os.Open(filepath.Dir(l.path))
 	if err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			l.entries = 0
-			return nil
-		}
-		return fmt.Errorf("firewall domain-group: read change log: %w", err)
+		return fmt.Errorf("firewall domain-group: open change log directory: %w", err)
 	}
+	defer parent.Close() //nolint:errcheck // the directory sync is checked below
 
-	lines := make([]string, 0, changeLogMaxEntries)
-	scanner := bufio.NewScanner(f)
-	scanner.Buffer(make([]byte, 0, 64*1024), maxChangeLogLineBytes)
-	for scanner.Scan() {
-		if len(scanner.Bytes()) == 0 {
-			continue
-		}
-		lines = append(lines, scanner.Text())
-	}
-	scanErr := scanner.Err()
-	closeErr := f.Close()
-	if scanErr != nil {
-		return fmt.Errorf("firewall domain-group: read change log: %w", scanErr)
-	}
-	if closeErr != nil {
-		return fmt.Errorf("firewall domain-group: close change log: %w", closeErr)
-	}
-
-	if len(lines) > keep {
-		lines = lines[len(lines)-keep:]
-	}
-
-	tmpPath := l.path + ".tmp"
-	tmp, err := os.OpenFile(tmpPath, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600) //nolint:gosec // tmpPath derives from changeLogPath, built from the config directory, never from a request
+	tmp, err := os.CreateTemp(parent.Name(), ".firewall-domain-log-*")
 	if err != nil {
-		return fmt.Errorf("firewall domain-group: open change log temp: %w", err)
+		return fmt.Errorf("firewall domain-group: create private change log: %w", err)
 	}
-	w := bufio.NewWriter(tmp)
-	for _, line := range lines {
-		if _, err := w.WriteString(line); err != nil {
-			_ = tmp.Close()
-			_ = os.Remove(tmpPath)
-			return fmt.Errorf("firewall domain-group: rewrite change log: %w", err)
-		}
-		if err := w.WriteByte('\n'); err != nil {
-			_ = tmp.Close()
-			_ = os.Remove(tmpPath)
-			return fmt.Errorf("firewall domain-group: rewrite change log: %w", err)
-		}
+	defer func() { _ = os.Remove(tmp.Name()) }()
+	defer func() { _ = tmp.Close() }()
+
+	writer := bufio.NewWriter(tmp)
+	count, err := l.writePrior(writer, keep)
+	if err != nil {
+		return err
 	}
-	if err := w.Flush(); err != nil {
-		_ = tmp.Close()
-		_ = os.Remove(tmpPath)
+	if line != nil {
+		if _, err := writer.Write(line); err != nil {
+			return fmt.Errorf("firewall domain-group: write change record: %w", err)
+		}
+		if err := writer.WriteByte('\n'); err != nil {
+			return fmt.Errorf("firewall domain-group: terminate change record: %w", err)
+		}
+		count++
+	}
+	if err := writer.Flush(); err != nil {
 		return fmt.Errorf("firewall domain-group: flush change log: %w", err)
 	}
 	if err := tmp.Sync(); err != nil {
-		_ = tmp.Close()
-		_ = os.Remove(tmpPath)
 		return fmt.Errorf("firewall domain-group: sync change log: %w", err)
 	}
 	if err := tmp.Close(); err != nil {
-		_ = os.Remove(tmpPath)
-		return fmt.Errorf("firewall domain-group: close change log temp: %w", err)
+		return fmt.Errorf("firewall domain-group: close private change log: %w", err)
 	}
-	if err := os.Rename(tmpPath, l.path); err != nil {
-		_ = os.Remove(tmpPath)
+	if err := os.Rename(tmp.Name(), l.path); err != nil {
 		return fmt.Errorf("firewall domain-group: replace change log: %w", err)
 	}
+	// The installation is already visible even if the directory sync fails.
+	l.entries = count
+	if err := parent.Sync(); err != nil {
+		return fmt.Errorf("firewall domain-group: sync change log directory: %w", err)
+	}
+	return nil
+}
 
-	l.entries = len(lines)
+func (l *changeLog) writePrior(dst *bufio.Writer, keep int) (int, error) {
+	count := l.entries
+	if keep >= 0 {
+		count = 0
+	}
+	prior, err := os.Open(l.path) //nolint:gosec // the path is built from the daemon's config directory
+	if errors.Is(err, os.ErrNotExist) {
+		return count, nil
+	}
+	if err != nil {
+		return 0, fmt.Errorf("firewall domain-group: read change log: %w", err)
+	}
+	defer prior.Close() //nolint:errcheck // read-only predecessor
+	if keep < 0 {
+		if err := copyChangeLog(dst, prior); err != nil {
+			return 0, fmt.Errorf("firewall domain-group: copy change log: %w", err)
+		}
+		return count, nil
+	}
+	var lines []string
+	scanner := bufio.NewScanner(prior)
+	scanner.Buffer(make([]byte, 0, 64*1024), maxChangeLogLineBytes)
+	for scanner.Scan() {
+		if len(scanner.Bytes()) != 0 {
+			lines = append(lines, scanner.Text())
+		}
+	}
+	if err := scanner.Err(); err != nil {
+		return 0, fmt.Errorf("firewall domain-group: read change log: %w", err)
+	}
+	lines = lines[max(len(lines)-keep, 0):]
+	for _, line := range lines {
+		if _, err := dst.WriteString(line); err != nil {
+			return 0, fmt.Errorf("firewall domain-group: trim change log: %w", err)
+		}
+		if err := dst.WriteByte('\n'); err != nil {
+			return 0, fmt.Errorf("firewall domain-group: trim change log: %w", err)
+		}
+	}
+	return len(lines), nil
+}
+
+func copyChangeLog(dst *bufio.Writer, source *os.File) error {
+	size, err := io.Copy(dst, source)
+	if err != nil {
+		return err
+	}
+	if size == 0 {
+		return nil
+	}
+	// Keep an interrupted final record of the old implementation on its own
+	// line so the next complete record can still be decoded.
+	var tail [1]byte
+	if _, err := source.ReadAt(tail[:], size-1); err != nil {
+		return err
+	}
+	if tail[0] != '\n' {
+		return dst.WriteByte('\n')
+	}
 	return nil
 }
 

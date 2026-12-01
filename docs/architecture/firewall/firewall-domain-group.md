@@ -209,14 +209,16 @@ is.
 | What | Where | Why |
 |------|-------|-----|
 | Last-good addresses and their expiry | Managed store, `meta/firewall/domain-group/{group}/{name}/{family}` | Small, bounded, per-group state that must survive a restart |
-| Change log | `<config-dir>/firewall-domain-group.dns.jsonl` | Append-only and unbounded in shape |
+| Change log | `<config-dir>/firewall-domain-group.dns.jsonl` | Bounded JSON-lines history of actual DNS changes |
 
 The cache sends state RPCs to the daemon's owned store after `OnStarted`.
-Each write replaces one complete value. The append-only change log uses a
-separate file so an added record does not rewrite all previous records.
+Each write replaces one complete value. Each change log update stages the
+complete log in the same directory, syncs it, renames it into place and syncs
+the directory. A reader with the previous file open keeps the previous complete
+log. Evicting old entries and adding the next one publish in the same rename.
 <!-- source: internal/component/firewall/plugins/domain/cache.go -- open, put -->
 <!-- source: internal/component/firewall/plugins/domain/domain.go -- runFirewallDomain -->
-<!-- source: internal/component/firewall/plugins/domain/changelog.go -- append-only change log -->
+<!-- source: internal/component/firewall/plugins/domain/changelog.go -- append, replaceLocked -->
 
 The log is NOT the operator audit log. That one records operator actions and is
 bounded by how often a person acts; a rotating name is neither, and sharing the
@@ -343,6 +345,5 @@ they did.
 - `docs/guide/firewall.md` -- the operator-facing description
 - `docs/architecture/firewall/firewall-irr.md` -- the plugin this one is
   templated on
-- `docs/architecture/zefs-format.md` -- the store, and the raw-filesystem
-  exception the change log follows
+- `docs/architecture/zefs-format.md` -- the state store and its file format
 - `docs/architecture/api/process-protocol.md` -- the plugin-engine RPC table

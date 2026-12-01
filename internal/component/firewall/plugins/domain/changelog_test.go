@@ -1,6 +1,7 @@
 package domain
 
 import (
+	"io"
 	"os"
 	"path/filepath"
 	"testing"
@@ -54,6 +55,25 @@ func TestChangeLogWritesBothSidesEvenWhenOneIsEmpty(t *testing.T) {
 	require.NoError(t, err)
 	assert.Contains(t, string(raw), `"old":[]`)
 	assert.Contains(t, string(raw), `"new":[]`)
+}
+
+// VALIDATES: a reader keeps its complete previous log when a new DNS change is published.
+// PREVENTS: appending to the published inode, which lets a concurrent reader see an incomplete record.
+func TestChangeLogPublishesByAtomicRename(t *testing.T) {
+	log := newTestChangeLog(t)
+	require.NoError(t, log.append(changeRecord{Group: "cdn", Name: "before.invalid"}))
+	previous, err := os.Open(log.path)
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, previous.Close()) })
+	require.NoError(t, log.append(changeRecord{Group: "cdn", Name: "after.invalid"}))
+	contents, err := io.ReadAll(previous)
+	require.NoError(t, err)
+	assert.Contains(t, string(contents), "before.invalid")
+	assert.NotContains(t, string(contents), "after.invalid")
+	current, err := log.records(0)
+	require.NoError(t, err)
+	require.Len(t, current, 2)
+	assert.Equal(t, "after.invalid", current[1].Name)
 }
 
 // TestChangeLogSurvivesAReopen proves the entry count is carried across a
