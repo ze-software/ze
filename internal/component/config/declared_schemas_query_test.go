@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/opererr"
 )
 
@@ -37,7 +38,7 @@ func TestOfflineValidateAsksProgramInQueryMode(t *testing.T) {
 	// the run-loop marker file.
 	script := `#!/bin/sh
 if [ "$ZE_PLUGIN_MODE" = "declare" ]; then
-  printf '#1 ze-plugin-engine:declare-registration {"protocol_version":1,"sends":[{"message":"acme:ping"}],"receives":[{"message":"acme:pong"}]}\n'
+  printf '#1 ze-plugin-engine:declare-registration {"protocol_version":1,"families":[{"name":"ipv4/acme-private","afi":1,"safi":246,"mode":"encode"}],"sends":[{"message":"acme:ping"}],"receives":[{"message":"acme:pong"}]}\n'
   exit 0
 fi
 echo "ran" > "` + marker + `"
@@ -80,6 +81,13 @@ exit 1
 		require.NoError(t, err)
 		assert.Equal(t, []string{"acme"}, declared.Queried())
 		assert.Empty(t, declared.WithoutSchema())
+		f, known := LookupConfigFamily("ipv4/acme-private")
+		require.True(t, known)
+		assert.Equal(t, family.Family{AFI: family.AFIIPv4, SAFI: 246}, f)
+		_, typo := LookupConfigFamily("ipv4/acme-typo")
+		assert.False(t, typo)
+		_, live := family.LookupFamily("ipv4/acme-private")
+		assert.False(t, live)
 
 		tree, parseErr := NewParser(schema).Parse(validCfg)
 		require.NoError(t, parseErr)

@@ -24,7 +24,6 @@ import (
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/bgp/capability"
 	"github.com/ze-software/ze/internal/core/configvalue"
-	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/network"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
@@ -948,7 +947,7 @@ func parseFamiliesFromTree(tree map[string]any, ps *PeerSettings) error {
 		}
 
 		// Parse to capability types.
-		fam, ok := family.LookupFamily(key)
+		fam, ok := config.LookupConfigFamily(key)
 		if !ok {
 			return fmt.Errorf("unknown address family %q", key)
 		}

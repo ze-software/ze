@@ -474,9 +474,11 @@ plugin.
 Boot resolves every auto-load set before the first plugin starts. The unclaimed
 family set loads after the explicit bus endpoints, so
 `refuseUnresolvableDeferredAutoLoad` resolves it up front: a refusal found
-only then would leave the earlier phases' plugins running. No explicit plugin
-has declared its families at that point, so the family set it resolves is every
-configured family's internal plugin. Custom event-type and send-type auto-load
+only then would leave the earlier phases' plugins running. Explicit endpoints
+may already have a held family declaration for parsing the boot configuration.
+Their families and codecs enter the runtime registry when their startup tier
+accepts the declaration. The preflight still checks the configured families'
+internal providers against the runtime registry. Custom event-type and send-type auto-load
 are deleted; an absent sender leaves a registered reception dormant and named
 by `| implied` and `show doctor`.
 
@@ -616,9 +618,21 @@ is owned by its plugin's `types.go`.
 | One canonical name per family | No aliases. The `afiStr`/`safiStr` arguments form the canonical `<afi>/<safi>` string |
 | Conflict is fatal | `family.MustRegister` panics when AFI or SAFI numbers collide with a different name. The same name with the same numbers is a no-op |
 | The plugin owns the SAFI name | The `vpn` plugin chose `mpls-vpn`, the `flowspec` plugin chose `flow` |
-| External plugins use the protocol | A forked plugin declares families in `declare-registration` at stage 1 with AFI and SAFI numbers. The engine forwards them to `family.RegisterFamily` |
+| External plugins use the protocol | A forked plugin declares families in `declare-registration` at stage 1 with AFI and SAFI numbers. The engine registers their names and numbers with `family.RegisterFamilyBatch` when it accepts the declaration |
 | Tests use the helper | `family.RegisterTestFamilies()` registers a SAFI no internal plugin registers |
 
+At cold boot, the daemon has already read the declarations of external
+endpoints in the configuration. While an endpoint waits for its startup
+tier, BGP can use its declared family name and AFI/SAFI to parse a peer.
+After all tiers settle, BGP rebuilds the peers and checks the active decoders.
+An encoder-only declaration therefore lets BGP identify exactly which family
+lacks a decoder. An undeclared family name is still a configuration error.
+Offline validation reads the same numeric identity from the endpoint's
+existing declaration query. It can check the peer without starting the
+endpoint's run loop.
+
+<!-- source: internal/component/plugin/server/early_stage1.go -- readEarlyDeclaration -->
+<!-- source: internal/component/plugin/server/server.go -- HeldConfigFamily -->
 <!-- source: internal/core/family/registry.go -- MustRegister -->
 <!-- source: internal/component/plugin/server/startup.go -- registerPluginFamilies -->
 

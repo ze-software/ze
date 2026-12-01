@@ -18,8 +18,10 @@ import (
 	"github.com/ze-software/ze/internal/component/config/yang"
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
+	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
+	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
 // ConfigSource is one config a command is about to parse: its text, and the
@@ -346,7 +348,8 @@ var declaredStep struct {
 	commandLinePlugins []string
 	// queried records the external endpoint names queried in query mode when
 	// this process fixed its module set offline.
-	queried []string
+	queried  []string
+	families []rpc.FamilyDecl
 }
 
 // RecordCommandLinePlugins records the global --plugin selector list parsed for
@@ -528,7 +531,8 @@ func publishDeclaredSchemas(sources []ConfigSource, bestEffort bool) (*DeclaredS
 			return nil, err
 		}
 		declaredStep.fixedHere = true
-		declaredStep.queried = slices.Clone(queried)
+		declaredStep.queried = queried.names
+		declaredStep.families = queried.families
 	}
 	declared.offline = declaredStep.fixedHere
 	declared.queried = slices.Clone(declaredStep.queried)
@@ -558,21 +562,42 @@ func publishDeclaredSchemas(sources []ConfigSource, bestEffort bool) (*DeclaredS
 	return declared, nil
 }
 
+// LookupConfigFamily resolves the family a peer configuration names. A daemon
+// may still be holding the external provider's request for its startup tier.
+// An offline command can use a declaration returned by its existing query.
+// In both cases the wire identity is sufficient to parse the configuration.
+func LookupConfigFamily(name string) (family.Family, bool) {
+	if f, ok := family.LookupFamily(name); ok {
+		return f, true
+	}
+	if server := registry.GetPluginServer(); server != nil {
+		return server.HeldConfigFamily(name)
+	}
+	declaredStep.mu.Lock()
+	defer declaredStep.mu.Unlock()
+	return registry.DeclaredFamily(name, declaredStep.families)
+}
+
+type queriedDeclarations struct {
+	names    []string
+	families []rpc.FamilyDecl
+}
+
 // queryExternalDeclarations asks each declared external program for its Stage 1
 // declaration in query mode (S-3). When bestEffort is false, any execution,
 // timeout, decode, or Stage 1 judgement error fails closed; when true, a failed
 // probe is skipped so inspection callers can still parse and diagnose the config.
-func queryExternalDeclarations(externals []plugin.PluginConfig, bestEffort bool) ([]yang.ExternalModule, []ExternalBusDecl, []string, error) {
+func queryExternalDeclarations(externals []plugin.PluginConfig, bestEffort bool) ([]yang.ExternalModule, []ExternalBusDecl, queriedDeclarations, error) {
 	if len(externals) == 0 {
-		return nil, nil, nil, nil
+		return nil, nil, queriedDeclarations{}, nil
 	}
 	budget, err := plugin.QueryBudget()
 	if err != nil {
-		return nil, nil, nil, err
+		return nil, nil, queriedDeclarations{}, err
 	}
 	var modules []yang.ExternalModule
 	busDecls := make([]ExternalBusDecl, 0, len(externals))
-	queried := make([]string, 0, len(externals))
+	var queried queriedDeclarations
 
 	for _, pc := range externals {
 		q := plugin.QueryDeclaration(context.Background(), pc, budget)
@@ -580,19 +605,19 @@ func queryExternalDeclarations(externals []plugin.PluginConfig, bestEffort bool)
 			if bestEffort {
 				continue
 			}
-			return nil, nil, nil, externalQueryRefusal(pc, queryFailureCause(&q, budget))
+			return nil, nil, queriedDeclarations{}, externalQueryRefusal(pc, queryFailureCause(&q, budget))
 		}
 		if q.Refusal != nil {
 			if bestEffort {
 				continue
 			}
-			return nil, nil, nil, externalQueryRefusal(pc, q.Refusal.Error())
+			return nil, nil, queriedDeclarations{}, externalQueryRefusal(pc, q.Refusal.Error())
 		}
 		if err := judgeQueriedDeclaration(pc, &q); err != nil {
 			if bestEffort {
 				continue
 			}
-			return nil, nil, nil, err
+			return nil, nil, queriedDeclarations{}, err
 		}
 		for i := range q.Declaration.Schemas {
 			s := &q.Declaration.Schemas[i]
@@ -612,7 +637,8 @@ func queryExternalDeclarations(externals []plugin.PluginConfig, bestEffort bool)
 			Sends:            q.Declaration.Sends,
 			Receives:         q.Declaration.Receives,
 		})
-		queried = append(queried, pc.Name)
+		queried.names = append(queried.names, pc.Name)
+		queried.families = append(queried.families, q.Declaration.Families...)
 	}
 	return modules, busDecls, queried, nil
 }
@@ -745,11 +771,13 @@ func ResetDeclaredSchemasForTest() (restore func()) {
 	savedUnanswered := declaredStep.unanswered
 	savedCommandLinePlugins := declaredStep.commandLinePlugins
 	savedQueried := declaredStep.queried
+	savedFamilies := declaredStep.families
 	declaredStep.fixedHere = false
 	declaredStep.started = nil
 	declaredStep.unanswered = nil
 	declaredStep.commandLinePlugins = nil
 	declaredStep.queried = nil
+	declaredStep.families = nil
 	declaredStep.mu.Unlock()
 	return func() {
 		declaredStep.mu.Lock()
@@ -758,6 +786,7 @@ func ResetDeclaredSchemasForTest() (restore func()) {
 		declaredStep.unanswered = savedUnanswered
 		declaredStep.commandLinePlugins = savedCommandLinePlugins
 		declaredStep.queried = savedQueried
+		declaredStep.families = savedFamilies
 		declaredStep.mu.Unlock()
 		restoreBusDecls()
 		restorePublished()

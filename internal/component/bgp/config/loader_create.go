@@ -240,7 +240,18 @@ func collectConfiguredFamilies(peers []*reactor.PeerSettings, dynGroups []*react
 		}
 		for _, c := range ps.Capabilities {
 			if mp, ok := c.(*capability.Multiprotocol); ok {
-				fs := (family.Family{AFI: mp.AFI, SAFI: mp.SAFI}).String()
+				id := family.Family{AFI: mp.AFI, SAFI: mp.SAFI}
+				fs := id.String()
+				// A later startup tier may still hold the registered spelling.
+				// Keep the name the peer parser accepted for family auto-load.
+				if _, known := ps.PrefixFamilies[fs]; !known {
+					for name, parsed := range ps.PrefixFamilies {
+						if parsed == id {
+							fs = name
+							break
+						}
+					}
+				}
 				if !seen[fs] {
 					seen[fs] = true
 					configured = append(configured, fs)

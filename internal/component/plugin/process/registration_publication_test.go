@@ -63,21 +63,27 @@ func TestHeldBusSchemaFollowsConnection(t *testing.T) {
 	attach()
 	first := p.Conn()
 	sends := []rpc.MessageSendDecl{{Message: "held:route", Tags: []rpc.MessageTagDecl{{Name: "source"}}}}
-	p.HoldBusSendSchemas(first, sends)
+	families := []rpc.FamilyDecl{{Name: "ipv4/held", AFI: 1, SAFI: 242}}
+	p.HoldConfigDeclarations(first, sends, families)
+	require.Equal(t, families, p.HeldFamilyDeclarations())
 	require.NoError(t, p.InitConns())
 	_, held := p.BootBusRegistration()
 	require.Equal(t, sends, held, "initializing an existing connection preserves its own schema")
 	attach()
-	p.HoldBusSendSchemas(first, sends)
+	p.HoldConfigDeclarations(first, sends, families)
+	require.Empty(t, p.HeldFamilyDeclarations())
 	_, held = p.BootBusRegistration()
 	require.Empty(t, held, "neither the original hold nor its delayed read belongs to the replacement")
 	second := p.Conn()
-	p.HoldBusSendSchemas(second, sends)
+	p.HoldConfigDeclarations(second, sends, families)
 	live := &plugin.PluginRegistration{Done: true}
 	p.SetRegistration(live)
-	p.HoldBusSendSchemas(second, sends)
+	require.Equal(t, families, p.HeldFamilyDeclarations(), "the family identity stays readable while Stage 1 checks the config")
+	p.ReleaseHeldFamilies()
+	p.HoldConfigDeclarations(second, sends, families)
 	reg, held := p.BootBusRegistration()
 	require.Same(t, live, reg)
+	require.Empty(t, p.HeldFamilyDeclarations())
 	require.Empty(t, held, "publication retires the hold even if the live declaration has no sends")
 }
 

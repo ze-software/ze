@@ -1,0 +1,31 @@
+# QUESTION: Does cold boot refuse an undeclared BGP family even when an
+# external endpoint has already declared a different private family?
+# A parser unit test cannot prove that the live declaration reaches BGP in
+# time or that the daemon refuses startup before announcing readiness.
+# The cold parser visits edge before typo, so its error must name doctor-typo.
+
+option=timeout:value=90s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+
+tmpfs=unknown.conf:terminator=EOF_CONF
+bus { endpoint encoder { external { run "le test fixture plugin/doctor-bgp-encode-only expect-early-refusal"; } } }
+bgp {
+	router-id 192.0.2.1;
+	session { asn { local 65000; } }
+	peer edge {
+		connection { local { ip 127.0.0.1; accept false; } remote { ip 127.0.0.2; port $PORT; } }
+		session { asn { remote 65001; } family { ipv4/doctor-private { prefix { maximum 100; } } } }
+	}
+	peer typo {
+		connection { local { ip 127.0.0.1; accept false; } remote { ip 127.0.0.3; port $PORT2; } }
+		session { asn { remote 65002; } family { ipv4/doctor-typo { prefix { maximum 100; } } } }
+	}
+}
+EOF_CONF
+
+cmd=foreground:seq=1:exec=ze start unknown.conf
+expect=exit:code=1
+expect=stderr:contains=unknown address family "ipv4/doctor-typo"
+reject=stdout:contains=Ze running.
+reject=stderr:contains=Ze running.

@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/core/bgp/capability"
 	"github.com/ze-software/ze/internal/core/family"
 )
@@ -313,7 +314,7 @@ func parseAddPathFromTree(capMap, _ map[string]any, ps *PeerSettings) error {
 
 	if familyMap, ok := mapMap(apBlock, "family"); ok {
 		for key, val := range familyMap {
-			fam, famOK := family.LookupFamily(key)
+			fam, famOK := config.LookupConfigFamily(key)
 			if !famOK {
 				continue
 			}

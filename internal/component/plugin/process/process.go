@@ -92,6 +92,9 @@ type Process struct {
 	// heldBusSends belongs to this connection's early declaration until its
 	// real Stage 1 registration replaces it. Protected by mu.
 	heldBusSends []rpc.MessageSendDecl
+	// heldFamilies supplies numeric identities during configuration, until
+	// this process completes its real family registration. Protected by mu.
+	heldFamilies []rpc.FamilyDecl
 
 	running atomic.Bool
 
@@ -297,10 +300,11 @@ func (p *Process) Registration() *plugin.PluginRegistration {
 	return p.registration.Load()
 }
 
-// HoldBusSendSchemas takes ownership of the early declaration's detached
-// sender schemas. Boot uses them to validate tag spellings before this
-// process's startup tier; they grant no sends or receptions.
-func (p *Process) HoldBusSendSchemas(conn *ipc.PluginConn, sends []rpc.MessageSendDecl) {
+// HoldConfigDeclarations retains sender schemas and address-family identities
+// from the Stage 1 request held on conn for boot configuration validation.
+// The caller MUST give it immutable slices. The startup tier admits the
+// plugin's permissions and codecs when it accepts the same request.
+func (p *Process) HoldConfigDeclarations(conn *ipc.PluginConn, sends []rpc.MessageSendDecl, families []rpc.FamilyDecl) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if p.conn != conn {
@@ -310,6 +314,7 @@ func (p *Process) HoldBusSendSchemas(conn *ipc.PluginConn, sends []rpc.MessageSe
 		return
 	}
 	p.heldBusSends = sends
+	p.heldFamilies = families
 }
 
 // BootBusRegistration snapshots the live registration and any still-held
@@ -318,22 +323,34 @@ func (p *Process) BootBusRegistration() (*plugin.PluginRegistration, []rpc.Messa
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	reg := p.registration.Load()
-	if len(p.heldBusSends) == 0 {
-		return reg, nil
+	if len(p.heldBusSends) != 0 && p.heldDeclarationLiveLocked() {
+		return reg, p.heldBusSends
 	}
-	if p.StartupError() != nil {
-		return reg, nil
+	return reg, nil
+}
+
+// HeldFamilyDeclarations answers immutable names from a live held connection.
+// A declined or stopped process no longer speaks for the configuration.
+func (p *Process) HeldFamilyDeclarations() []rpc.FamilyDecl {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if len(p.heldFamilies) != 0 && p.heldDeclarationLiveLocked() {
+		return p.heldFamilies
 	}
-	if p.ctx != nil && p.ctx.Err() != nil {
-		return reg, nil
-	}
-	if p.conn == nil {
-		return reg, nil
-	}
-	if p.conn.Err() != nil {
-		return reg, nil
-	}
-	return reg, p.heldBusSends
+	return nil
+}
+
+func (p *Process) heldDeclarationLiveLocked() bool {
+	return p.StartupError() == nil && (p.ctx == nil || p.ctx.Err() == nil) &&
+		p.conn != nil && p.conn.Err() == nil
+}
+
+// ReleaseHeldFamilies retires the preliminary identities after registration
+// or when all startup tiers settle.
+func (p *Process) ReleaseHeldFamilies() {
+	p.mu.Lock()
+	p.heldFamilies = nil
+	p.mu.Unlock()
 }
 
 // Capabilities returns the plugin capability declarations (Stage 3).
@@ -362,6 +379,7 @@ func (p *Process) SetConn(conn *ipc.PluginConn) {
 	if p.conn != conn {
 		p.clearParticipantFilterLocked()
 		p.heldBusSends = nil
+		p.heldFamilies = nil
 	}
 	p.conn = conn
 }
@@ -429,6 +447,7 @@ func (p *Process) InitConns() error {
 	}
 
 	p.heldBusSends = nil
+	p.heldFamilies = nil
 	p.clearParticipantFilterLocked()
 	p.conn = p.pendingConn
 	p.pendingConn = nil

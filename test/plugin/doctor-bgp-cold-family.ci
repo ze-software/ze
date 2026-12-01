@@ -1,0 +1,69 @@
+# QUESTION: Can BGP read an external family declared by a later startup tier
+# when that family is in the daemon's initial configuration?
+# VALIDATES: spec-doctor-coverage-6-bgp-engine AC-16. Only a cold daemon with
+# a real held plugin declaration can prove the startup ordering. The encoder
+# supplies the numeric identity but no decoder. Doctor must name the affected
+# peers. After the operator replaces the family, edge must reach Established.
+option=needs-linux
+option=timeout:value=90s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.password:value=testpass
+option=env:var=ze.log.plugin.server:value=info
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT2
+EOF_INIT
+
+stdin=corrected-peer:terminator=EOF_PEER
+option=tcp_connections:value=1
+option=linger:value=true
+option=asn:value=65001
+expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
+EOF_PEER
+
+tmpfs=ze-bgp.conf:terminator=EOF_RELOAD
+system {
+	authentication { user admin { password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"; } }
+}
+environment { ssh { enabled true; server main { ip 127.0.0.1; port $PORT2; } } }
+bus { endpoint encoder { external { run "le test fixture plugin/doctor-bgp-encode-only"; } } }
+bgp {
+	router-id 192.0.2.1;
+	session { asn { local 65000; } }
+	peer edge {
+		connection { local { ip 127.0.0.1; accept false; } remote { ip 127.0.0.2; port $PORT; } }
+		timer { connect-retry 2; }
+		session { asn { remote 65001; } family { ipv4/doctor-private { prefix { maximum 100; } } } }
+	}
+	peer ordinary {
+		connection { local { ip 127.0.0.1; accept false; } remote { ip 127.0.0.3; port $PORT3; } }
+		session { asn { remote 65002; } family { ipv4/unicast { prefix { maximum 100; } } } }
+	}
+}
+EOF_RELOAD
+
+tmpfs=correct.script:terminator=EOF_CORRECT
+send delete bgp peer edge session family ipv4/doctor-private
+send set bgp peer edge session family ipv4/unicast prefix maximum 100
+send commit now
+wait Session committed:
+EOF_CORRECT
+
+cmd=background:seq=1:exec=le test peer --bind 127.0.0.2 --port $PORT:stdin=corrected-peer
+cmd=foreground:seq=2:exec=ze init:stdin=init-answers:exit=0
+cmd=background:seq=3:exec=ze start ze-bgp.conf:name=daemon:ready=Ze running.
+cmd=foreground:seq=4:exec=ze cli -c "show doctor | json":exit=0
+expect=stdout:pattern="code": ?"doctor-bgp-peers-not-started"
+expect=stdout:contains=BGP peer startup is held: peer 127.0.0.2 is configured with family ipv4/doctor-private, and no loaded plugin decodes that family. Delete the family or load its decoder, then commit.
+expect=stdout:contains=Peers not started: 127.0.0.2, 127.0.0.3.
+expect=stdout:contains=delete bgp peer edge session family ipv4/doctor-private
+cmd=foreground:seq=5:exec=le test fixture plugin/session-editor $PORT2 ze-bgp.conf correct.script:exit=0
+cmd=foreground:seq=6:exec=le test fixture daemon/await-answer-all "show bgp peer list" edge established:exit=0
+cmd=foreground:seq=7:exec=ze cli -c "show doctor | json":exit=0
+expect=stdout:contains="diagnostics"
+reject=stdout:contains=doctor-bgp-peers-not-started
+cmd=stop:seq=8:name=daemon:signal=term

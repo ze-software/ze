@@ -29,6 +29,7 @@ import (
 	"sync"
 
 	"github.com/ze-software/ze/internal/component/config/yang/model"
+	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/metrics"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
@@ -1027,6 +1028,38 @@ func RegisterBuiltinFamilies(source string, families []string) {
 	for _, f := range families {
 		builtinFamilies[f] = source
 	}
+}
+
+// DeclaredFamily resolves an explicit configuration name from declarations
+// already read from external endpoints. A numeric identity is required for a
+// family absent from the live registry. Conflicting declarations leave the
+// name unresolved until the startup tier judges each declaration.
+func DeclaredFamily(name string, declarations []rpc.FamilyDecl) (family.Family, bool) {
+	afiName, safiName, ok := strings.Cut(name, "/")
+	if !ok {
+		return family.Family{}, false
+	}
+	if afiName == "" {
+		return family.Family{}, false
+	}
+	if safiName == "" {
+		return family.Family{}, false
+	}
+	var found family.Family
+	for _, decl := range declarations {
+		if decl.Name != name {
+			continue
+		}
+		if decl.AFI == 0 && decl.SAFI == 0 {
+			continue
+		}
+		f := family.Family{AFI: family.AFI(decl.AFI), SAFI: family.SAFI(decl.SAFI)}
+		if found != (family.Family{}) && found != f {
+			return family.Family{}, false
+		}
+		found = f
+	}
+	return found, found != (family.Family{})
 }
 
 // FamilyMap returns a map from address family to plugin name.

@@ -13,7 +13,10 @@ import (
 func hasFlowSpecFamily(peer *reactor.PeerSettings) (bool, error) {
 	flowSpec := false
 	for name := range peer.PrefixMaximum {
-		registered, known := family.LookupFamily(name)
+		registered, known := peer.PrefixFamilies[name]
+		if !known {
+			registered, known = family.LookupFamily(name)
+		}
 		if !known {
 			return false, fmt.Errorf("peer %s: configured family %q is not registered", peer.Name, name)
 		}

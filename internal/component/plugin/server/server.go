@@ -1375,6 +1375,25 @@ func (s *Server) AllPluginCapabilities() []plugin.InjectedCapability {
 	return s.capInjector.AllCapabilities()
 }
 
+// HeldConfigFamily resolves a configuration name across the gap between the
+// early declaration and the provider's startup tier. A held name grants no
+// codec. The post-startup rebuild always reads the live registrations.
+func (s *Server) HeldConfigFamily(name string) (family.Family, bool) {
+	pm := s.procManager.Load()
+	if pm != nil && !s.startupComplete() {
+		var declarations []rpc.FamilyDecl
+		for _, proc := range pm.AllProcesses() {
+			declarations = append(declarations, proc.HeldFamilyDeclarations()...)
+		}
+		if f, ok := registry.DeclaredFamily(name, declarations); ok {
+			return f, true
+		}
+	}
+	// The provider may have installed its family and retired its held copy
+	// since the caller first looked in the live registry.
+	return family.LookupFamily(name)
+}
+
 // GetDecodeFamilies returns all families that have decode plugins registered.
 // Used by Session to auto-add Multiprotocol capabilities in OPEN.
 // Plugins that can decode a family should advertise that family to peers.

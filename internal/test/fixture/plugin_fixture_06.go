@@ -5,12 +5,15 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"net"
 	"os"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/ze-software/ze/internal/core/slogutil"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
@@ -69,17 +72,46 @@ func init() {
 	Register("plugin/exec-answer-unconditional-frame-check", fixture06FrameCheck)
 }
 
-// doctorBGPEncodeOnly introduces a private-use family without a decoder. Its
-// registration lets the daemon read the family's name on a later BGP reload.
-func doctorBGPEncodeOnly(ctx context.Context, _ []string) error {
+// doctorBGPEncodeOnly declares a private-use family without a decoder. The
+// negative cold-boot test expects the daemon to close while the declaration
+// awaits its Stage 1 reply.
+func doctorBGPEncodeOnly(ctx context.Context, args []string) error {
+	expectEarlyRefusal := slices.Equal(args, []string{"expect-early-refusal"})
+	if !expectEarlyRefusal {
+		if len(args) != 0 {
+			return fmt.Errorf("doctor-bgp-encode-only accepts only expect-early-refusal, got %q", args)
+		}
+	}
 	p, err := newObserver("plugin/doctor-bgp-encode-only")
 	if err != nil {
 		return err
 	}
 	defer p.Close() //nolint:errcheck // fixture teardown
-	return runObserver(ctx, p, &sdk.Registration{Families: []sdk.FamilyDecl{
+	runErr := runObserver(ctx, p, &sdk.Registration{Families: []sdk.FamilyDecl{
 		{Name: "ipv4/doctor-private", Mode: "encode", AFI: 1, SAFI: 245},
 	}})
+	if !expectEarlyRefusal {
+		return runErr
+	}
+	if runErr == nil {
+		return errors.New("daemon did not close the encoder's connection during Stage 1")
+	}
+	startup, ok := errors.AsType[*sdk.StartupError](runErr)
+	if !ok {
+		return runErr
+	}
+	if startup.Stage != 1 {
+		return runErr
+	}
+	// The .ci requires the daemon to name the later peer's typo, which it
+	// can reach only after using this encoder's declaration for the first peer.
+	switch {
+	case errors.Is(startup.Err, io.EOF), errors.Is(startup.Err, net.ErrClosed):
+		slogutil.PluginLogger("test.observer", "").Info("encoder saw the expected Stage 1 transport close", "error", runErr)
+		return nil
+	default:
+		return runErr
+	}
 }
 
 func fixture06Registration(name string) *sdk.Registration {

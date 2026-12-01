@@ -12,6 +12,7 @@ import (
 
 	plugin "github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/process"
+	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
@@ -77,7 +78,8 @@ func TestEarlyStage1HoldsAtBarrier(t *testing.T) {
 	go func() {
 		pluginConn := rpc.NewConn(pluginSide, pluginSide)
 		_, err := pluginConn.CallRPC(ctx, rpc.MethodDeclareRegistration, &rpc.DeclareRegistrationInput{
-			Schemas: []rpc.SchemaDecl{{Module: "acme-monitor-conf", Namespace: "urn:acme:monitor", YANGText: "module acme-monitor-conf {}"}},
+			Schemas:  []rpc.SchemaDecl{{Module: "acme-monitor-conf", Namespace: "urn:acme:monitor", YANGText: "module acme-monitor-conf {}"}},
+			Families: []rpc.FamilyDecl{{Name: "ipv4/held-private", AFI: 1, SAFI: 246, Mode: "encode"}},
 		})
 		answered <- err
 	}()
@@ -92,6 +94,29 @@ func TestEarlyStage1HoldsAtBarrier(t *testing.T) {
 	assert.Equal(t, "urn:acme:monitor", declarations[0].Schemas[0].Namespace)
 	assert.Equal(t, "module acme-monitor-conf {}", declarations[0].Schemas[0].YANGText)
 	assert.Empty(t, spawner.failed, "a plugin that declared is not failed")
+	coord := plugin.NewCoordinator(map[string]any{})
+	s, err := NewServer(&ServerConfig{}, coord)
+	require.NoError(t, err)
+	s.procManager.Store(manager)
+	private := family.Family{AFI: family.AFIIPv4, SAFI: 246}
+	got, ok := s.HeldConfigFamily("ipv4/held-private")
+	require.True(t, ok)
+	require.Equal(t, private, got)
+	_, ok = s.HeldConfigFamily("ipv4/held-typo")
+	require.False(t, ok)
+	_, live := family.LookupFamily("ipv4/held-private")
+	require.False(t, live, "holding a declaration must not install a runtime family")
+	require.Empty(t, s.GetDecodeFamilies())
+
+	// No provider installed this declaration. Even while this connection
+	// remains open the final reactor callback must use live families only.
+	coord.OnPostStartup(func() error {
+		_, known := s.HeldConfigFamily("ipv4/held-private")
+		require.False(t, known)
+		return errPostStartupRefusal
+	})
+	s.signalStartupComplete()
+	require.ErrorIs(t, s.WaitForStartupComplete(ctx), errPostStartupRefusal)
 
 	// Held: the early step answered nothing, so the plugin's call is still
 	// waiting. The wait is longer than the plugin's stage timeout would be

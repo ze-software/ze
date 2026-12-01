@@ -14,7 +14,6 @@ import (
 
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
-	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
@@ -155,7 +154,7 @@ func extractRoutesFromUpdateBlock(update *config.Tree) (*UpdateBlockRoutes, erro
 			}
 			contentTokens := extractContentTokens(parts)
 			isIPv6 := strings.HasPrefix(famName, "ipv6/")
-			fam, known := family.LookupFamily(famName)
+			fam, known := config.LookupConfigFamily(famName)
 			if !known {
 				return nil, fmt.Errorf("family %s has a config route parser but no registered family, so its routes cannot be checked; this is a ze defect, report it", famName)
 			}
@@ -182,7 +181,7 @@ func extractRoutesFromUpdateBlock(update *config.Tree) (*UpdateBlockRoutes, erro
 		remaining := parts[1:]
 
 		// Validate family is registered
-		if _, ok := family.LookupFamily(famName); !ok {
+		if _, ok := config.LookupConfigFamily(famName); !ok {
 			return nil, fmt.Errorf("invalid family: %s", famName)
 		}
 

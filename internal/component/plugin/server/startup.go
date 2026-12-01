@@ -353,6 +353,14 @@ func (s *Server) signalStartupComplete() {
 		return
 	}
 
+	// Pre-registration names belong only to the boot configuration pass. The
+	// reactor's final rebuild must see the providers that actually registered.
+	if pm := s.procManager.Load(); pm != nil {
+		for _, proc := range pm.AllProcesses() {
+			proc.ReleaseHeldFamilies()
+		}
+	}
+
 	// Freeze registries: all registrations are complete, no writers after this point.
 	if s.dispatcher != nil {
 		if sm := s.dispatcher.Subsystems(); sm != nil {
@@ -1074,6 +1082,7 @@ func (e *engineStartupSink) onRegistration(input *rpc.DeclareRegistrationInput) 
 		return fmt.Errorf("drift subsystem registration: %w", err)
 	}
 	s.rememberPluginFamilies(reg.Name, addedFamilies)
+	proc.ReleaseHeldFamilies()
 	startupRegistrationMu.Unlock()
 
 	// Register proxy enrichers for declared show enrichers.

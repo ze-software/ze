@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/ze-software/ze/internal/component/config/storage"
+	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/metrics"
 )
 
@@ -20,6 +21,9 @@ type PluginServerAccessor interface {
 	// ConfigurationFor returns the exact internal map owned by this connection's
 	// Configure lifetime. Missing scope, bridge or authority MUST be refused.
 	ConfigurationFor(conn net.Conn) (map[string]any, error)
+	// HeldConfigFamily resolves a named peer family from a live external
+	// declaration while its real startup tier is pending.
+	HeldConfigFamily(name string) (family.Family, bool)
 	UpdateProtocolConfig(families []string)
 	SetMetricsRegistry(reg metrics.Registry)
 	SetCommitManager(cm any) // Set commit manager (type-asserted by handlers)
