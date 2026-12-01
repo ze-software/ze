@@ -364,10 +364,22 @@ func unapprovedProblem(finding Finding, why string) string {
 }
 
 func normalizeRequestPaths(request *Request) error {
+	// A captured path (including mode 120000) is compared by its Git name.
+	// A captured removal is read at the anchor. Only a working-tree input
+	// needs to resolve the file an edit through an alias would change.
+	normalize := func(raw string, removed bool) (string, error) {
+		if request.Selected.Selected(raw) {
+			return lexicalRepositoryPath(request.Root, raw)
+		}
+		if removed && request.Selected != nil && request.Anchor != "" {
+			return lexicalRepositoryPath(request.Root, raw)
+		}
+		return repositoryPath(request.Root, raw)
+	}
 	for _, paths := range []*[]string{&request.Paths, &request.Removed} {
 		copied := false
 		for index, raw := range *paths {
-			path, err := repositoryPath(request.Root, raw)
+			path, err := normalize(raw, paths == &request.Removed)
 			if err != nil {
 				return err
 			}
@@ -382,11 +394,11 @@ func normalizeRequestPaths(request *Request) error {
 	}
 	copied := false
 	for index, pair := range request.RenamePairs {
-		oldPath, err := repositoryPath(request.Root, pair.OldPath)
+		oldPath, err := normalize(pair.OldPath, true)
 		if err != nil {
 			return err
 		}
-		newPath, err := repositoryPath(request.Root, pair.NewPath)
+		newPath, err := normalize(pair.NewPath, false)
 		if err != nil {
 			return err
 		}
@@ -581,7 +593,7 @@ func baselineText(root, path, anchor string) (string, string) {
 		}
 		return "", err.Error()
 	}
-	content, _, err := objects.ReadPath(context.Background(), root, tree, path)
+	content, _, err := objects.ReadRegularPath(context.Background(), root, tree, path)
 	if err != nil {
 		return "", err.Error()
 	}
@@ -595,6 +607,11 @@ func worktreeText(root, path string, selection hunks.Selection) (string, string)
 	content, err := selection.Read(root, path)
 	if err != nil {
 		return "", "read " + path + ": " + err.Error()
+	}
+	// A captured Git symlink stores a target name and carries no test units.
+	// Compare its empty inventory to the original file to detect lost tests.
+	if strings.HasPrefix(selection[path].Entry, "120000 ") {
+		return "", ""
 	}
 	return string(content), ""
 }

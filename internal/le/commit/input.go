@@ -79,7 +79,8 @@ func validateAddPath(root, path string) error {
 	if ignored == 0 {
 		return fmt.Errorf("ignored path must not be committed: %s", path)
 	}
-	info, err := os.Stat(filepath.Join(root, filepath.FromSlash(path)))
+	// Git stores a symlink's target path even when the target does not exist.
+	info, err := os.Lstat(filepath.Join(root, filepath.FromSlash(path)))
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return fmt.Errorf("path does not exist, use remove for tracked deletions: %s", path)

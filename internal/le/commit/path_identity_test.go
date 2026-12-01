@@ -9,6 +9,65 @@ import (
 	"testing"
 )
 
+// VALIDATES: publication records the symlink mode and target path even when
+// the linked build output is absent. A path beneath a linked directory still
+// cannot be staged from outside the repository.
+func TestPreparedPublicationPreservesDanglingSymlink(t *testing.T) {
+	root := newCommitRepository(t)
+	configureCommitAuthor(t, root)
+	t.Setenv("CLAUDE_CODE_SESSION_ID", "dangling-symlink-publication")
+	const target = "generated/runtime.wasm"
+	if err := os.Symlink(target, filepath.Join(root, "runtime.wasm")); err != nil {
+		t.Fatal(err)
+	}
+	prepared, err := Create(root, &Options{Subject: "track the runtime link", Files: []string{"runtime.wasm"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	runCommitScript(t, root, prepared.Script)
+	if got := runCommitGitOutput(t, root, "ls-tree", "--format=%(objectmode)", "HEAD", "runtime.wasm"); got != "120000\n" {
+		t.Fatalf("published mode = %q, want symlink", got)
+	}
+	if got := runCommitGitOutput(t, root, "show", "HEAD:runtime.wasm"); got != target {
+		t.Fatalf("published target = %q, want %q", got, target)
+	}
+
+	outside := t.TempDir()
+	writeCommitFixture(t, outside, "file.txt", "external\n")
+	if err := os.Symlink(outside, filepath.Join(root, "linked")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Create(root, &Options{Subject: "cross the linked directory", Files: []string{"linked/file.txt"}}); err == nil {
+		t.Fatal("Create accepted a file beneath a symlink")
+	}
+}
+
+// VALIDATES: replacing a committed test with a link loses its assertions in
+// the snapshot even when following the link would find the original test.
+func TestPreparedSymlinkCannotHideAWeakenedTest(t *testing.T) {
+	root := newCommitRepository(t)
+	configureCommitAuthor(t, root)
+	t.Setenv("CLAUDE_CODE_SESSION_ID", "symlink-weakening-publication")
+	const path = "pkg/sample_test.go"
+	writeCommitFixture(t, root, path, "package pkg\nfunc TestSample(t *testing.T) { require.Equal(t, 1, got) }\n")
+	runCommitGit(t, root, "add", "--", path)
+	runCommitGit(t, root, "commit", "-q", "-m", "record the test")
+	name := filepath.Join(root, path)
+	if err := os.Rename(name, filepath.Join(root, "pkg", "copy")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("copy", name); err != nil {
+		t.Fatal(err)
+	}
+	_, err := Create(root, &Options{Subject: "replace the test with a link", Files: []string{path}})
+	if err == nil {
+		t.Fatal("Create accepted the lost test")
+	}
+	if !strings.Contains(err.Error(), "weakens pkg.TestSample") {
+		t.Fatalf("Create did not report the lost test: %v", err)
+	}
+}
+
 // TestPreparedPublicationPreservesRawGitPaths drives whole-file snapshots and
 // hunk selections through Create, script block decoding, publication, history
 // enumeration and shared-index repair. The path is never Git's quoted spelling.

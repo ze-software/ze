@@ -66,6 +66,16 @@ func ResolveTree(ctx context.Context, root, revision string) (string, error) {
 // path in a readable tree returns present=false; missing trees or blobs refuse.
 // Callers MUST retain the tree returned by ResolveTree, not resolve HEAD again.
 func ReadPath(ctx context.Context, root, tree, path string) ([]byte, bool, error) {
+	return readPath(ctx, root, tree, path, false)
+}
+
+// ReadRegularPath reads source bytes from a retained tree. A symbolic link or
+// an absent path carries no regular file and answers present=false.
+func ReadRegularPath(ctx context.Context, root, tree, path string) ([]byte, bool, error) {
+	return readPath(ctx, root, tree, path, true)
+}
+
+func readPath(ctx context.Context, root, tree, path string, regularOnly bool) ([]byte, bool, error) {
 	if !objectID(tree) {
 		return nil, false, fmt.Errorf("invalid tree object ID %q; resolve the requested immutable tree before reading its paths", tree)
 	}
@@ -96,6 +106,9 @@ func ReadPath(ctx context.Context, root, tree, path string) ([]byte, bool, error
 	blobs, err := Read(ctx, root, []string{blobID})
 	if err != nil {
 		return nil, false, fmt.Errorf("cannot read path %q from immutable tree %s: %w", path, tree, err)
+	}
+	if regularOnly && string(mode) == "120000" {
+		return nil, false, nil
 	}
 	return blobs[0], true, nil
 }

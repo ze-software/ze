@@ -871,15 +871,36 @@ func validUTF8(content []byte) string {
 }
 
 func repositoryPath(root, raw string) (string, error) {
-	if raw == "" || strings.ContainsAny(raw, "\x00\r\n") {
-		return "", errors.New("proposed path is empty or unsafe")
-	}
 	absoluteRoot, err := filepath.Abs(root)
 	if err != nil {
 		return "", err
 	}
+	path, err := lexicalRepositoryPath(absoluteRoot, raw)
+	if err != nil {
+		return "", err
+	}
+	path, err = checkoutAlias(absoluteRoot, path)
+	if err != nil {
+		return "", err
+	}
+	if path == ".git" || strings.HasPrefix(path, ".git/") {
+		return "", fmt.Errorf("proposed path reaches a Git internal: %s", raw)
+	}
+	return path, nil
+}
+
+// lexicalRepositoryPath validates a Git entry's name independently of the
+// working tree, where the same name may now point somewhere else.
+func lexicalRepositoryPath(root, raw string) (string, error) {
+	if raw == "" || strings.ContainsAny(raw, "\x00\r\n") {
+		return "", errors.New("proposed path is empty or unsafe")
+	}
 	path := raw
 	if filepath.IsAbs(path) {
+		absoluteRoot, err := filepath.Abs(root)
+		if err != nil {
+			return "", err
+		}
 		path, err = filepath.Rel(absoluteRoot, filepath.Clean(path))
 		if err != nil {
 			return "", err
@@ -892,13 +913,6 @@ func repositoryPath(root, raw string) (string, error) {
 	path = filepath.ToSlash(path)
 	if path == ".git" || strings.HasPrefix(path, ".git/") {
 		return "", fmt.Errorf("proposed path is a Git internal: %s", raw)
-	}
-	path, err = checkoutAlias(absoluteRoot, path)
-	if err != nil {
-		return "", err
-	}
-	if path == ".git" || strings.HasPrefix(path, ".git/") {
-		return "", fmt.Errorf("proposed path reaches a Git internal: %s", raw)
 	}
 	return path, nil
 }

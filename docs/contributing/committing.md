@@ -441,7 +441,8 @@ path before the script is written:
   edit later (`renamedSpecs`, `docs/contributing/spec-workflow.md`).
 <!-- source: internal/le/spec/path/closure.go -- renamedSpecs -->
 
-- A directory. Scripts stage explicit files.
+- A directory. Scripts stage explicit files. A symlink is one Git entry and
+  can be committed even when its target is absent.
 
 `validateRemovePath` refuses a `remove` path that is not tracked, so you never
 have to run `git ls-files --error-unmatch` yourself.

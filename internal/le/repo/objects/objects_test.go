@@ -275,6 +275,27 @@ func TestListAnswersRegularFilesOfATree(t *testing.T) {
 	}
 }
 
+// VALIDATES: a symlink has a readable Git blob but carries no regular source
+// file, even when its target exists at the same revision.
+func TestReadRegularPathDistinguishesLinksFromSource(t *testing.T) {
+	root := fixtureRepository(t)
+	source := fixtureBlob(t, root, "package a\n")
+	target := fixtureBlob(t, root, "a.go")
+	tree := fixtureGit(t, root, "100644 blob "+source+"\ta.go\n120000 blob "+target+"\tlink\n", "mktree")
+	body, present, err := ReadRegularPath(t.Context(), root, tree, "a.go")
+	if err != nil || !present || string(body) != "package a\n" {
+		t.Fatalf("read regular source = %q, %t, %v", body, present, err)
+	}
+	body, present, err = ReadRegularPath(t.Context(), root, tree, "link")
+	if err != nil || present || body != nil {
+		t.Fatalf("read regular source at link = %q, %t, %v", body, present, err)
+	}
+	body, present, err = ReadPath(t.Context(), root, tree, "link")
+	if err != nil || !present || string(body) != "a.go" {
+		t.Fatalf("read link blob = %q, %t, %v", body, present, err)
+	}
+}
+
 // TestFirstParentsFollowsTheFirstParentOldestFirst builds a root, a second
 // commit, a side commit and a merge of the side into the second, each with
 // author and committer times that differ and zones that are not UTC: the
