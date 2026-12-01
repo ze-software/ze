@@ -35,8 +35,8 @@ with otherwise identical idle starts. The owner authorized both checks on
 
 ## Current Behavior
 
-The fixture counts withdrawals as forwards. The startup index still has an
-uncommitted candidate that replaces a full rebuild with incremental insertion.
+At the start of this work, the fixture counted withdrawals as forwards and
+the dispatcher rebuilt the command index after each registration.
 
 ## Existing Mechanisms
 
@@ -44,7 +44,7 @@ uncommitted candidate that replaces a full rebuild with incremental insertion.
 |-----------|-------|------------------|-----|
 | Family-filter transport proof | `test/plugin/filter-wire-intree-forked.ci` | A peer checks exact forwarded IPv4 frames and counts each filter transport. | Keep those assertions and give the two refused routes distinct IPv6 prefixes. |
 | Parsed event observer | `internal/test/fixture/plugin_fixture_filter_wire_transports.go` `filterWireTransports` | Forwards every non-EOR source UPDATE and counts its cached forward. | Keep the cached forward and count the two identified withdrawals separately. |
-| Built-in command index | `internal/component/plugin/server/command.go` `updateSortedKeys` | Committed version rebuilds the index on every registration. The candidate adds each new key to the existing index. | Compare both versions across matched daemon starts. |
+| Built-in command index | `internal/component/plugin/server/command.go` `updateSortedKeys` | The baseline rebuilds the index on every registration. The incremental version adds each new key to the existing index. | Compare both versions across matched daemon starts. |
 | Daemon readiness file | `cmd/ze/hub/main.go` `writeReadyFile` | The hub writes the file named by `ZE_READY_FILE` after plugin startup completes. | Use a fresh file in each run to detect readiness for both measurements. |
 
 ## Design documents
@@ -179,6 +179,11 @@ Each start used fresh state and measured from process launch to the ready file.
 The insert build was faster in 15 of 20 pairs. Its startup median was 4.08 ms
 lower (2.3%). The distributions overlap and the host's recent load was high
 after building both binaries. The measured workload is a peer-free start.
+
+The incremental index passed the focused race-enabled dispatcher tests.
+These cover registration and duplicate-name refusal, case-insensitive
+dispatch, longest-prefix selection, and builtin path shadowing. The source
+patch matches the variant used in the startup comparison.
 
 The family-import fixture passed as a draft. All 80 stress invocations
 passed with eight concurrent runs and two CPU burners. The promoted fixture
