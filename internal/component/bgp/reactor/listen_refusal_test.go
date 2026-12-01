@@ -10,8 +10,10 @@ import (
 	"net"
 	"net/netip"
 	"os"
+	"strings"
 	"syscall"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -19,6 +21,7 @@ import (
 	"github.com/ze-software/ze/internal/core/network"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/privilege"
+	"github.com/ze-software/ze/internal/core/slogutil"
 )
 
 // refusedBind is what net.Listen returns when the kernel refuses the bind
@@ -144,6 +147,73 @@ func TestAddPeerListenerAddressInUseKeepsItsOwnFix(t *testing.T) {
 	assert.True(t, errors.Is(addErr, syscall.EADDRINUSE))
 
 	w.release(t)
+}
+
+// ephemeralListenerFactory lets the initial reactor listener run on a spare
+// socket while the test holds the port that the MD5 rebind must use.
+type ephemeralListenerFactory struct{}
+
+func (ephemeralListenerFactory) Listen(ctx context.Context, transport, _ string) (net.Listener, error) {
+	return (network.RealListenerFactory{}).Listen(ctx, transport, "127.0.0.1:0")
+}
+
+// VALIDATES: a failed MD5 rebind leaves the original peer's listener finding
+// backed by a bind failure in the exact log component Doctor names.
+func TestAddPeerMD5RebindRefusalLogsRetainedListenerFailure(t *testing.T) {
+	if !network.TCPMD5Supported() {
+		t.Skip("the real replacement socket must apply TCP MD5 before binding")
+	}
+	occupied, err := net.ListenTCP("tcp4", &net.TCPAddr{IP: startWindowLocal.AsSlice()})
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = occupied.Close() })
+	endpoint := occupied.Addr().String()
+	listenPort := occupied.Addr().(*net.TCPAddr).Port
+
+	r := newIfaceTestReactor(t)
+	r.SetListenerFactory(ephemeralListenerFactory{})
+	r.mu.Lock()
+	r.listenersStarted = true
+	r.mu.Unlock()
+	original := startWindowPeer("127.0.0.2", listenPort)
+	require.NoError(t, r.AddPeer(original))
+	listener := reactorListener(r, endpoint)
+	require.NotNil(t, listener)
+	require.True(t, listener.Running())
+
+	keyed := startWindowPeer("127.0.0.3", listenPort)
+	keyed.MD5Key = "rebind-fixture"
+	since := time.Now()
+	err = r.AddPeer(keyed)
+	require.ErrorIs(t, err, syscall.EADDRINUSE)
+	assert.True(t, reactorHasPeer(r, original))
+	assert.False(t, reactorHasPeer(r, keyed))
+	assert.Nil(t, reactorListener(r, endpoint))
+
+	snapshot := r.doctorSnapshot()
+	finding, ok := findingNaming(bgpRuntimeFindings(&snapshot), "doctor-bgp-listener-down", endpoint)
+	require.True(t, ok)
+	assert.Equal(t, "ze show log recent component bgp.reactor", finding.Fix)
+	assert.Contains(t, finding.Message, syscall.EADDRINUSE.Error())
+
+	entries, err := slogutil.GlobalLogRing().Snapshot(0, "error", "bgp.reactor")
+	require.NoError(t, err)
+	for _, entry := range entries {
+		if entry.Timestamp.Before(since) {
+			break
+		}
+		if !strings.Contains(entry.Message, endpoint) {
+			continue
+		}
+		attrs, err := entry.Attributes()
+		require.NoError(t, err)
+		assert.Equal(t, "bgp.reactor", entry.Component)
+		assert.Equal(t, "doctor-bgp-listener-down", attrs["code"])
+		cause, ok := attrs["error"].(string)
+		require.True(t, ok, "the log entry must carry the bind error text")
+		assert.Contains(t, cause, syscall.EADDRINUSE.Error())
+		return
+	}
+	t.Fatalf("no BGP reactor log entry for the retained listener failure at %s", endpoint)
 }
 
 // TestListenOwnerNamesTheClaimants checks the owner a refusal names when

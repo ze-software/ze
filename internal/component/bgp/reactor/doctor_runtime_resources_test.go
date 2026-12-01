@@ -145,26 +145,38 @@ func TestBGPRuntimePathsLimitUnenforced(t *testing.T) {
 // VALIDATES: reaching an explicit stop limit after capture opened reports the
 // configured peer and size cause. Merely having an open capture is healthy.
 func TestBGPRuntimeCaptureStopped(t *testing.T) {
-	settings := testCapturePeer(t.TempDir())
-	settings.Capture.OnLimit = CaptureLimitStop
-	p := NewPeer(settings)
-	session := NewSession(settings)
-	p.session = session
-	c, err := newSessionCapture(settings, false, nil)
-	require.NoError(t, err)
-	session.captureWriter = c
-	rows := func() []diagnostic.Diagnostic {
-		return bgpRuntimeFindings(&doctorSnapshot{peers: []peerDoctorSnapshot{p.doctorSnapshot()}})
+	for _, tc := range []struct {
+		name string
+		peer string
+		fix  string
+	}{
+		{"address", "", "set bgp peer 192.0.2.1 capture on-limit rotate"},
+		{"name", "route-capture", "set bgp peer route-capture capture on-limit rotate"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			settings := testCapturePeer(t.TempDir())
+			settings.Name = tc.peer
+			settings.Capture.OnLimit = CaptureLimitStop
+			p := NewPeer(settings)
+			session := NewSession(settings)
+			p.session = session
+			c, err := newSessionCapture(settings, false, nil)
+			require.NoError(t, err)
+			session.captureWriter = c
+			rows := func() []diagnostic.Diagnostic {
+				return bgpRuntimeFindings(&doctorSnapshot{peers: []peerDoctorSnapshot{p.doctorSnapshot()}})
+			}
+			_, ok := findingNaming(rows(), "doctor-bgp-capture-stopped", p.addrString)
+			require.False(t, ok)
+			// The caller owns the writer until its goroutine starts, so drive
+			// one event synchronously to avoid polling for file activity.
+			c.write(&captureItem{kind: captureKindMessage, ts: time.Now(), msgType: 2, data: make([]byte, 2*oneMiB)})
+			row, ok := findingNaming(rows(), "doctor-bgp-capture-stopped", p.addrString)
+			require.True(t, ok)
+			assert.Contains(t, row.Message, "size")
+			assert.Equal(t, tc.fix, row.Fix)
+		})
 	}
-	_, ok := findingNaming(rows(), "doctor-bgp-capture-stopped", p.addrString)
-	require.False(t, ok)
-	// The caller owns the writer until its goroutine starts, so drive one
-	// event synchronously to avoid polling for file activity.
-	c.write(&captureItem{kind: captureKindMessage, ts: time.Now(), msgType: 2, data: make([]byte, 2*oneMiB)})
-	row, ok := findingNaming(rows(), "doctor-bgp-capture-stopped", p.addrString)
-	require.True(t, ok)
-	assert.Contains(t, row.Message, "size")
-	assert.NotEmpty(t, row.Fix)
 }
 
 // VALIDATES: declining election for a source UPDATE when the destination

@@ -11,7 +11,6 @@ import (
 	bgpctx "github.com/ze-software/ze/internal/core/bgp/context"
 	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/family"
-	"github.com/ze-software/ze/internal/core/privilege"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
@@ -53,8 +52,9 @@ func (r *Reactor) liveReactorFindings() []diagnostic.Diagnostic {
 			failure := r.bindFailures[spec]
 			if failure.cause == "" {
 				failure = listenerFailure{
-					"No listener accepts connections on " + endpoint + ". Check that this address is assigned to a local interface.",
-					"ip address show to " + spec.addr.WithZone("").String(),
+					cause: "No listener accepts connections on " + endpoint +
+						". Check that this address is assigned to a local interface. On the host, run ip address show to " + spec.addr.WithZone("").String() + ".",
+					fix: "ze show interface",
 				}
 			}
 			rows = append(rows, liveDiagnostic(codeDoctorBGPListenerDown, diagnostic.SeverityError, failure.cause, failure.fix))
@@ -138,7 +138,9 @@ func (p *Peer) livePeerFindings(settings *PeerSettings, state PeerState) []diagn
 		}
 		rows = append(rows, liveDiagnostic(codeDoctorBGPContextExhausted, diagnostic.SeverityError,
 			"BGP peer "+p.addrString+" has no "+direction+" encoding context ID. Registry occupancy: "+
-				strconv.Itoa(bgpctx.Registry.Count())+". UPDATEs bypass ASN width and ADD-PATH conversion.", privilege.RestartRemedy()))
+				strconv.Itoa(bgpctx.Registry.Count())+". UPDATEs bypass ASN width and ADD-PATH conversion. "+
+				"The generated systemd unit and gokrazy start Ze again. If Ze runs without a supervisor, start it again after the daemon exits.",
+			"ze request restart"))
 	}
 	if cfg := settings.BFD; cfg != nil && cfg.Enabled {
 		p.bfd.mu.Lock()

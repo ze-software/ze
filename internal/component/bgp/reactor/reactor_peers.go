@@ -284,6 +284,7 @@ func (r *Reactor) addPeerLocked(settings *PeerSettings) error {
 				delete(r.listeners, lkey)
 				if err := r.startListenerForAddressPort(settings.LocalAddress, listenPort); err != nil {
 					r.dropPeerLocked(key)
+					logListenRefusal(err)
 					return err
 				}
 			}

@@ -11,6 +11,7 @@ import (
 	"net/netip"
 	"slices"
 	"strconv"
+	"syscall"
 
 	"github.com/ze-software/ze/internal/core/network"
 	"github.com/ze-software/ze/internal/core/opererr"
@@ -34,6 +35,24 @@ func (r *Reactor) listenRefusal(addr netip.Addr, port int, cause error) *opererr
 		Endpoint: netip.AddrPortFrom(addr, uint16(port)), //nolint:gosec // peerListenPort answers a configured TCP port, which fits a uint16
 		Owner:    r.listenOwner(addr, port),
 	}, cause)
+}
+
+// listenerDoctorFailure keeps the bind cause and host guidance in the Doctor
+// message. The separate fix is the Ze command that inspects the failed bind.
+func listenerDoctorFailure(refusal *opererr.Error) listenerFailure {
+	message := refusal.Problem() + ". " + refusal.Why()
+	if cause := refusal.Unwrap(); cause != nil {
+		message += " (" + cause.Error() + ")"
+	}
+	message += "."
+	if advice := refusal.Fix(); advice != "ze doctor" {
+		message += " Host guidance is " + advice + "."
+	}
+	fix := reactorLogInspection
+	if errors.Is(refusal, syscall.EADDRNOTAVAIL) {
+		fix = "ze show interface"
+	}
+	return listenerFailure{cause: message, fix: fix}
 }
 
 // listenOwner names what in the running configuration asks for a listener on
@@ -101,12 +120,10 @@ func peerListenOwner(settings *PeerSettings) string {
 	return "bgp peer " + settings.Address.String()
 }
 
-// logListenRefusal logs a BGP listener that did not start on a path that goes
-// on without it: a dynamic group a reload added, and an address the kernel
-// reported added. Neither path refuses (the reload is already applied; the
-// address event has no caller to answer), so the log line is where the
-// operator meets the refusal, with its why, its fix, and the doctor code the
-// listener check declares.
+// logListenRefusal logs a failed BGP bind that leaves an existing listener
+// claim without a socket. A dynamic group or newly usable address has no
+// caller to inform. A refused MD5 peer addition also uses this log so the
+// other peers sharing its listener have a record of the bind failure.
 //
 // It takes no lock, so a caller may hold r.mu.
 func logListenRefusal(err error) {

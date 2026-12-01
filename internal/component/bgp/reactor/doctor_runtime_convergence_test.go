@@ -21,7 +21,6 @@ import (
 	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/network"
-	"github.com/ze-software/ze/internal/core/privilege"
 )
 
 // VALIDATES: an address still required by a configured passive peer names
@@ -41,7 +40,10 @@ func TestBGPRuntimeListenerDown(t *testing.T) {
 	require.True(t, ok)
 	assert.Equal(t, diagnostic.SeverityError, row.Severity)
 	assert.Contains(t, row.Message, "address already in use")
-	assert.Contains(t, row.Fix, "ss -ltnp")
+	portCheck := "sudo ss -ltnp 'sport = :" + strconv.Itoa(r.config.Port) + "'"
+	assert.Contains(t, row.Message, portCheck)
+	assert.Equal(t, "ze show log recent component bgp.reactor", row.Fix)
+	assert.ErrorContains(t, err, "\nfix: "+portCheck)
 
 	r.SetListenerFactory(network.RealListenerFactory{})
 	r.mu.Lock()
@@ -63,6 +65,35 @@ func TestBGPRuntimeListenerDown(t *testing.T) {
 	assert.False(t, ok, "dial-only and automatically selected local addresses need no listener")
 }
 
+// VALIDATES: a configured address with no listener gets the same Ze interface
+// inspection command before a bind attempt and after a missing-address refusal.
+func TestBGPRuntimeListenerNeedsLocalAddress(t *testing.T) {
+	r := newIfaceTestReactor(t)
+	settings := startWindowPeer("127.0.0.2", r.config.Port)
+	require.NoError(t, r.AddPeer(settings))
+	r.mu.Lock()
+	r.listenersStarted = true
+	r.mu.Unlock()
+	check := func(hostCheck string) {
+		t.Helper()
+		snapshot := r.doctorSnapshot()
+		row, ok := findingNaming(bgpRuntimeFindings(&snapshot), "doctor-bgp-listener-down", startWindowEndpoint(r.config.Port))
+		require.True(t, ok)
+		assert.Equal(t, diagnostic.SeverityError, row.Severity)
+		assert.Contains(t, row.Message, hostCheck)
+		assert.Equal(t, "ze show interface", row.Fix)
+	}
+	check("ip address show to " + settings.LocalAddress.String())
+
+	r.SetListenerFactory(startupFailingListenerFactory{err: refusedBind(syscall.EADDRNOTAVAIL)})
+	r.mu.Lock()
+	err := r.startListenerForAddressPort(settings.LocalAddress, int(settings.LocalPort))
+	r.mu.Unlock()
+	require.ErrorIs(t, err, syscall.EADDRNOTAVAIL)
+	assert.ErrorContains(t, err, "\nfix: ip -brief address show")
+	check("ip -brief address show")
+}
+
 // VALIDATES: losing the watch names the cause until the worker has subscribed
 // again. A worker that has yet to start has no failed subscription.
 func TestBGPRuntimeNeighborWatchStopped(t *testing.T) {
@@ -75,7 +106,8 @@ func TestBGPRuntimeNeighborWatchStopped(t *testing.T) {
 	row, ok := findingNaming(bgpRuntimeFindings(&snapshot), "doctor-bgp-neighbor-watch-stopped", errNeighborWatchEnded.Error())
 	require.True(t, ok)
 	assert.Equal(t, diagnostic.SeverityWarning, row.Severity)
-	assert.NotEmpty(t, row.Fix)
+	assert.Contains(t, row.Message, "dmesg | grep -i -e netlink -e neigh")
+	assert.Equal(t, "ze show neighbor ipv6", row.Fix)
 	r.noteNeighborWatch(neighborWatchState{status: neighborWatchRunning})
 	snapshot = r.doctorSnapshot()
 	_, ok = findingNaming(bgpRuntimeFindings(&snapshot), "doctor-bgp-neighbor-watch-stopped", "")
@@ -99,34 +131,48 @@ func TestBGPRuntimeContextExhausted(t *testing.T) {
 	assert.Equal(t, diagnostic.SeverityError, row.Severity)
 	assert.Contains(t, row.Message, "receive")
 	assert.Contains(t, row.Message, strconv.Itoa(bgpctx.Registry.Count()))
-	assert.Contains(t, row.Fix, privilege.RestartRemedy())
+	assert.Contains(t, row.Message, "start it again after the daemon exits")
+	assert.Equal(t, "ze request restart", row.Fix)
 	peer.clearEncodingContexts()
 	snapshot = r.doctorSnapshot()
 	_, ok = findingNaming(bgpRuntimeFindings(&snapshot), "doctor-bgp-context-exhausted", "192.0.2.41")
 	assert.False(t, ok)
 }
 
-// VALIDATES: a failed address watch is visible to doctor while the worker
-// waits to retry. Its operator remedy is the same as the worker reports.
+// VALIDATES: a failed address watch stays visible during retry and names the
+// relevant Ze inspection command and backend guidance.
 func TestBGPRuntimeAddressWatchStopped(t *testing.T) {
-	r := newIfaceTestReactor(t)
-	table := &fakeAddressTable{startErr: network.ErrAddressWatchNotRegistered}
-	table.install(t)
-	saved := waitAddressWatch
-	t.Cleanup(func() { waitAddressWatch = saved })
-	var waited bool
-	waitAddressWatch = func(context.Context, clock.Clock, time.Duration) bool {
-		waited = true
-		snapshot := r.doctorSnapshot()
-		row, ok := findingNaming(bgpRuntimeFindings(&snapshot), "doctor-bgp-address-watch-stopped", table.startErr.Error())
-		assert.True(t, ok)
-		assert.Equal(t, diagnostic.SeverityWarning, row.Severity)
-		assert.Equal(t, addressWatchFix(table.startErr), row.Fix)
-		return false
+	for _, tc := range []struct {
+		name     string
+		startErr error
+		hostHint string
+		fix      string
+	}{
+		{"no backend", network.ErrAddressWatchNotRegistered, "run ze on Linux", "ze show interface brief"},
+		{"subscription failed", errors.New("netlink subscription was interrupted"), "dmesg | grep -i netlink", "ze show log recent component bgp.reactor"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := newIfaceTestReactor(t)
+			table := &fakeAddressTable{startErr: tc.startErr}
+			table.install(t)
+			saved := waitAddressWatch
+			t.Cleanup(func() { waitAddressWatch = saved })
+			var waited bool
+			waitAddressWatch = func(context.Context, clock.Clock, time.Duration) bool {
+				waited = true
+				snapshot := r.doctorSnapshot()
+				row, ok := findingNaming(bgpRuntimeFindings(&snapshot), "doctor-bgp-address-watch-stopped", tc.startErr.Error())
+				assert.True(t, ok)
+				assert.Equal(t, diagnostic.SeverityWarning, row.Severity)
+				assert.Contains(t, row.Message, tc.hostHint)
+				assert.Equal(t, tc.fix, row.Fix)
+				return false
+			}
+			changes, err := watchAddressTable(r.ctx)
+			r.addressWatchWorker(r.ctx, &addressSync{r: r}, changes, err)
+			require.True(t, waited)
+		})
 	}
-	changes, err := watchAddressTable(r.ctx)
-	r.addressWatchWorker(r.ctx, &addressSync{r: r}, changes, err)
-	require.True(t, waited)
 }
 
 // VALIDATES: each failed BFD start preserves the actual peer and strictness.

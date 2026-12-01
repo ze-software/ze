@@ -744,11 +744,12 @@ Its why and its fix follow the kernel's answer:
 The start and `AddPeer` return the refusal, so it reaches the operator as the
 start failure or the reload refusal: `bgp: start reactor: cannot listen on
 192.0.2.1:179 for bgp peer upstream1`, then the why with the kernel's answer,
-then the fix on its own line. A dynamic group a reload added and an address the
-kernel added refuse nothing, because no caller is left to answer, so the
-refusal is logged at Error with the code `doctor-bgp-listen`
-(`logListenRefusal`). An address still in IPv6 duplicate address detection is
-not refused: it is tried again when the kernel reports it usable
+then the fix on its own line. A dynamic group added by a reload and an address
+added by the kernel report a bind refusal in the reactor log. A failed MD5
+listener rebuild also logs the refusal because the remaining peers still
+need the shared listener. These entries use `doctor-bgp-listener-down`.
+For a tentative IPv6 address, Ze tries the bind again when the kernel reports
+it usable
 (`docs/architecture/bgp/interface-event-reactions.md`).
 
 `ze doctor` reports the same refusal before a start
@@ -757,11 +758,13 @@ not refused: it is tried again when the kernel reports it usable
 <!-- source: internal/core/network/listen_error.go — ListenError, ListenSite, UnprivilegedPortStart, permissionRefusal -->
 <!-- source: internal/component/bgp/reactor/listen_refusal.go — listenRefusal, listenOwner, peerListenOwner, logListenRefusal -->
 <!-- source: internal/component/bgp/reactor/reactor.go — startListenerForAddressPort -->
+<!-- source: internal/component/bgp/reactor/reactor_peers.go -- Reactor.addPeerLocked -->
 <!-- source: internal/component/bgp/reactor/reactor_dynamic.go — installDynamicGroupsLocked -->
 <!-- source: internal/component/bgp/reactor/reactor_iface.go — handleAddressAdded -->
 <!-- test: internal/core/network/listen_error_test.go TestListenErrorPermissionBelowUnprivilegedStartNamesTheCapability -->
 <!-- test: internal/component/bgp/reactor/listen_refusal_test.go TestStartListenerRefusalNamesAddressPortOwnerAndCapability -->
 <!-- test: internal/component/bgp/reactor/listen_refusal_test.go TestAddPeerListenerRefusalNamesAddressPortOwnerAndCapability -->
+<!-- test: internal/component/bgp/reactor/listen_refusal_test.go TestAddPeerMD5RebindRefusalLogsRetainedListenerFailure -->
 
 <!-- source: internal/component/bgp/reactor/peer_inbound_held.go — takeUnstartedInbound, adoptHeldInbound, handHeldInbound, rejectHeldInbound -->
 <!-- source: internal/component/bgp/reactor/reactor_api.go — reconcilePeersJournaled, heldInbound -->

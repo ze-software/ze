@@ -112,7 +112,7 @@ func addressWatchFix(err error) string {
 	if errors.Is(err, network.ErrAddressWatchNotRegistered) {
 		return "ze show interface brief"
 	}
-	return "dmesg | grep -i netlink"
+	return reactorLogInspection
 }
 
 func addressWatchRemedy(err error) string {

@@ -79,9 +79,12 @@ type pluginServerFactory func(*pluginserver.ServerConfig, plugin.ReactorLifecycl
 // ze.metrics.interval) are centralized in
 // internal/component/config/environment.go.
 
+const reactorLogComponent = "bgp.reactor"
+const reactorLogInspection = "ze show log recent component " + reactorLogComponent
+
 // reactorLogger is the reactor subsystem logger (lazy initialization).
 // Controlled by ze.log.bgp.reactor environment variable.
-var reactorLogger = slogutil.LazyLogger("bgp.reactor")
+var reactorLogger = slogutil.LazyLogger(reactorLogComponent)
 
 // routesLogger is the routes subsystem logger (lazy initialization).
 // Controlled by ze.log.bgp.routes environment variable.
@@ -2237,9 +2240,10 @@ func (r *Reactor) startListenerForAddressPort(addr netip.Addr, port int) error {
 		if r.bindFailures == nil {
 			r.bindFailures = make(map[listenerSpec]listenerFailure)
 		}
+		failure := listenerDoctorFailure(refusal)
 		for _, spec := range r.listenerSpecs() {
 			if spec.port == port && sameTransportAddress(spec.addr, addr) {
-				r.bindFailures[spec] = listenerFailure{refusal.Error(), refusal.Fix()}
+				r.bindFailures[spec] = failure
 			}
 		}
 		return refusal
