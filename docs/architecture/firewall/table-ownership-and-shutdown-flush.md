@@ -13,6 +13,13 @@ that clears what a build before Rule 2 was enforced left in the kernel.
 <!-- source: internal/component/firewall/registry.go -- ApplyAll, FlushAllTables -->
 <!-- source: internal/component/firewall/backend.go -- LoadBackend, loadBackendLocked -->
 
+## Facts
+
+| Fact | Source | Status | Date |
+|------|--------|--------|------|
+| Ze's nftables backend submits the desired table changes in one netlink batch. nftables commits that batch as one ruleset change. | internal/plugins/firewall/nft/backend_linux.go Apply, vendor/github.com/google/nftables/conn.go Flush and batch, https://github.com/torvalds/linux v6.12 net/netfilter/nf_tables_api.c nf_tables_commit | verified: backend, vendored client and kernel source | 2026-12-01 |
+<!-- source: internal/plugins/firewall/nft/backend_linux.go -- backend.Apply -->
+
 ## Rule 1: the backend loads on demand
 
 A config with `control-plane-protection` and no `firewall {}` block never loaded
