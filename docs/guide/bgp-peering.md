@@ -403,6 +403,15 @@ Check that:
 4. Capabilities such as ADD-PATH, Graceful Restart, and BGP Role were negotiated rather than merely configured locally.
 5. `show warnings` and `show errors` are clean.
 
+If the daemon reports `doctor-bgp-peers-not-started` in `show doctor`, read
+the configured family, the peer list and the editor command in the finding.
+Correct the family or load its decoder, then commit. The accepted correction
+starts eligible peers. Run `show doctor` again to confirm that the finding
+cleared.
+<!-- source: internal/component/bgp/reactor/register_doctor_runtime.go -- peersNotStartedFinding -->
+<!-- source: internal/component/bgp/reactor/doctor_snapshot.go -- Reactor.doctorSnapshot -->
+<!-- source: test/plugin/doctor-bgp-cold-family.ci -- SSH peer correction and cleared doctor finding -->
+
 ## Related guides
 
 - [Configuration](configuration.md) covers syntax and the full configuration model.

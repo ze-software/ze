@@ -60,8 +60,8 @@ gap:
   → Constraint: AC-9, a check that reads daemon state from a non-runtime phase moves to `runtime` or splits, so no route reads empty or self-held state as healthy
 - [ ] `plan/release/validation/spec-doctor-coverage-2-home-cpe-batch.md` - sibling child
   → Constraint: it owns no hub-engine row (its `cmd/ze/hub/main_system.go` resolver edit is its own); nothing here respecs it
-- [ ] `plan/release/validation/spec-doctor-coverage-6-bgp-engine.md` - sibling child, the format this spec follows
-  → Constraint: the BGP listener half of the bind probe (`doctor-bgp-listen`) is read there; AC-1 here changes the probe's reading, not its listener set
+- [ ] `internal/component/doctor/checks_listener.go`, `extractBGPListeners` - the BGP listener half of the pre-start bind probe (`doctor-bgp-listen`)
+  → Constraint: AC-1 changes how the probe runs. Its BGP listener set stays as defined by `extractBGPListeners`.
 - [ ] `ai/rules/user-facing-errors.md`
   → Constraint: problem first, why, then the fixing command on a line of its own
 - [ ] `ai/rules/spec-no-code.md` - no code in a spec

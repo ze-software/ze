@@ -97,6 +97,9 @@ probe), for example.
 <!-- source: internal/plugins/dnsresolver/register_doctor_codes.go -- codeDoctorDNSResolverPortUnavailable, codeDoctorDNSResolverUpstreamUnreachable -->
 <!-- source: internal/plugins/dnsresolver/doctor.go -- doctorChecks -->
 
+For an incomplete BGP peer, `doctor-bgp-peer-incomplete` names the setting
+that is missing and gives the editor command to set it.
+<!-- source: internal/component/bgp/config/config_findings_doctor.go -- doctorCheckBGPPeerComplete -->
 
 `ze config fix --plan <file>` reports candidate repairs without editing files.
 The same plan is available through `show config supplied fix-plan content

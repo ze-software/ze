@@ -386,7 +386,7 @@ of this set owns them yet. The citations of
 that closed in e5251fb9bf and left `plan/` in 2aad3e85eb; its AC-45, AC-47 and
 R-6 are read from that history.
 
-#### From `plan/release/validation/spec-doctor-coverage-6-bgp-engine.md`
+#### From `spec-doctor-coverage-6-bgp-engine`
 
 Its Depends row named `doctor-plugin-startup-phase-failed` among the codes
 child 12 phase P0a registers, "declared by the startup check of

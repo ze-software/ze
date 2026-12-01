@@ -15,7 +15,7 @@ Continues plan/handover/2026-11-30-first-release-bgp-bmp-6.md. Ended on Thomas's
 ## State
 
 - Three release specs are judged APPROVED and owner-approved (Thomas ran ./le spec design approve on 2026-11-30), Status ready, ready to implement:
-  - plan/release/validation/spec-doctor-coverage-6-bgp-engine.md (digest 51d9f5c434d5)
+  - `spec-doctor-coverage-6-bgp-engine` (digest 51d9f5c434d5)
   - plan/release/validation/spec-doctor-coverage-7-bgp-plugins.md (digest 073c365f8b45)
   - plan/release/validation/spec-doctor-coverage-14-system-plugins.md (digest c05456becb07)
   The first commit carrying each spec records Design-approved.

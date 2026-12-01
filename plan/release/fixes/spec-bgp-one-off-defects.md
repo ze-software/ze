@@ -152,7 +152,7 @@ Every defect retired at HEAD is recorded here with exact symbol and commit evide
 |----------|--------|
 | What breaks if this is wrong? | Only spec routing or journal ownership accounting; umbrella modifies no runtime code |
 | How is it reverted? | Single commit revert of the spec and journal-marker updates |
-| Who else touches this path? | `spec-rfc2545-readvertise-on-condition-flip.md`, `spec-bgp-ls-receiver-accept-and-limit-controls.md`, `spec-doctor-coverage-6-bgp-engine.md` |
+| Who else touches this path? | `spec-rfc2545-readvertise-on-condition-flip.md`, `spec-bgp-ls-receiver-accept-and-limit-controls.md`, `spec-doctor-coverage-6-bgp-engine` |
 
 ## Wiring Test (MANDATORY -- NOT deferrable)
 

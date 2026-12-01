@@ -252,7 +252,7 @@ Standing architectural rules applied to every item here:
 |----------|--------|
 | What breaks if this is wrong? | Live BGP sessions dropped, routes mis-encoded, or recovery packing regressed |
 | How is it reverted? | Single commit revert per AC increment |
-| Who else touches this path? | `spec-rfc2545-readvertise-on-condition-flip.md`, `spec-bgp-ls-receiver-accept-and-limit-controls.md`, `spec-doctor-coverage-6-bgp-engine.md` |
+| Who else touches this path? | `spec-rfc2545-readvertise-on-condition-flip.md`, `spec-bgp-ls-receiver-accept-and-limit-controls.md`, `spec-doctor-coverage-6-bgp-engine` |
 
 ## Wiring Test (MANDATORY -- NOT deferrable)
 

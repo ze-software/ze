@@ -84,8 +84,9 @@ RFC 7705 migration fallback can make it differ from configured LocalAS, so
 `sendOpen` publishes the built OPEN identity before its first byte is written.
 The connection retains that value for both directions and for an old writer
 flushed after replacement; dispatch does not consult the current migration flag.
-<!-- source: internal/component/plugin/types_bgp.go — PeerInfo -->
-<!-- source: internal/component/bgp/reactor/session_wire.go — observeReceivedWire, notifyWireMessage -->
+<!-- source: internal/component/plugin/types_bgp.go -- PeerInfo -->
+<!-- source: internal/component/bgp/reactor/session_wire.go -- Session.observeReceivedWire, Reactor.dispatchObservedWire, observedBGPWriter.Write -->
+<!-- source: internal/component/bgp/reactor/selected_refresh_eor.go -- observedBGPWriter.complete -->
 
 ---
 
