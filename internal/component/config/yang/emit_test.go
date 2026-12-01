@@ -100,11 +100,11 @@ func TestEmitSchemaDeclarations(t *testing.T) {
 	assert.Equal(t, "urn:ze:test:emit-schema-base", base.Namespace)
 	assert.Equal(t, "base", base.Prefix)
 	require.Len(t, base.Sources, 2)
-	assert.Equal(t, model.Source{Name: base.Name, File: "base.yang", Text: emitFixtureBase}, base.Sources[0])
-	assert.Equal(t, model.Source{Name: "emit-schema-part", File: "part.yang", Text: emitFixturePart}, base.Sources[1])
+	assert.Equal(t, model.Source{Prefix: "base", Name: base.Name, File: "base.yang", Text: emitFixtureBase}, base.Sources[0])
+	assert.Equal(t, model.Source{Prefix: "base", Name: "emit-schema-part", File: "part.yang", Text: emitFixturePart}, base.Sources[1])
 	assert.Equal(t, []model.Import{
-		{Module: library.Name, Prefix: "art", Revision: "2025-01-01"},
-		{Module: library.Name, Prefix: "lib", Revision: "2025-01-01"},
+		{Source: base.Name, Module: library.Name, Prefix: "art", Revision: "2025-01-01"},
+		{Source: "emit-schema-part", Module: library.Name, Prefix: "lib", Revision: "2025-01-01"},
 	}, base.Imports)
 	require.Len(t, base.Identities, 1)
 	assert.Equal(t, "emit-schema-part", base.Identities[0].Origin.Source)
@@ -186,12 +186,12 @@ func TestEmitImplicitOperationGraft(t *testing.T) {
 	loader := NewLoader()
 	require.NoError(t, loader.AddModuleFromText("rpc.yang", base))
 	require.NoError(t, loader.AddModuleFromText("graft.yang", graft))
-	resolved, err := loader.Resolve()
+	resolved, err := loader.resolveRaw()
 	require.NoError(t, err)
-	require.NotNil(t, resolved.GetEntry("emit-op").Dir["call"].RPC.Input)
-	require.NotNil(t, resolved.GetEntry("emit-op").Dir["probe"].RPC.Input)
+	require.NotNil(t, resolved.getEntry("emit-op").Dir["call"].RPC.Input)
+	require.NotNil(t, resolved.getEntry("emit-op").Dir["probe"].RPC.Input)
 
-	modules, err := Emit(resolved)
+	modules, err := emitRaw(resolved)
 	require.NoError(t, err)
 	require.Len(t, modules, 2)
 	require.Len(t, modules[0].RPCs, 2)
@@ -223,9 +223,9 @@ func emitSchemaFixture(t *testing.T) []*model.Module {
 	require.NoError(t, loader.AddModuleFromText("part.yang", emitFixturePart))
 	require.NoError(t, loader.AddModuleFromText("base.yang", emitFixtureBase))
 	require.NoError(t, loader.AddModuleFromText("library.yang", emitFixtureLibrary))
-	resolved, err := loader.Resolve()
+	resolved, err := loader.resolveRaw()
 	require.NoError(t, err)
-	modules, err := Emit(resolved)
+	modules, err := emitRaw(resolved)
 	require.NoError(t, err)
 	return modules
 }

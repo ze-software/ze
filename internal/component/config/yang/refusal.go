@@ -10,7 +10,7 @@ import (
 	"strconv"
 	"unicode/utf8"
 
-	gyang "github.com/openconfig/goyang/pkg/yang"
+	"github.com/ze-software/ze/internal/component/config/yang/model"
 
 	"github.com/ze-software/ze/internal/core/configtext"
 	"github.com/ze-software/ze/internal/core/opererr"
@@ -406,7 +406,7 @@ func (e *ValidationError) rebuilt(facts *refusalFacts) *ValidationError {
 // and the error-message its constraint declares. A kind that holds no
 // operator error, and a pattern refusal that names no pattern (the pattern
 // did not compile, a defect of the module), are left as built.
-func attachRefusal(refusal *ValidationError, leaf *gyang.Entry, yt *gyang.YangType, value any, messages ConstraintMessages) {
+func attachRefusal(refusal *ValidationError, leaf *model.Node, yt *model.Type, value any, messages ConstraintMessages) {
 	facts := &refusalFacts{kind: refusal.Type, subject: RefusedValue{
 		Path:   pathWords(refusal.Path),
 		Leaf:   leaf.Name,

@@ -134,9 +134,9 @@ func TestRFC7950LeafrefRequireInstanceMissing(t *testing.T) {
 // RFC requirement: RFC7950-9.10.3-1 negative -- crypto refuses "xx:aes" (a prefix no loaded module declares) and "ref:aes" (neither the prefix "rf" nor the module name "ref-conf" of the module defining aes).
 func TestRFC7950IdentityrefPrefixRefused(t *testing.T) {
 	v := referenceValidator(t)
-	leaf := v.schema.GetEntry("ref-conf").Dir["sys"].Dir["crypto"]
+	leaf := v.schema.ModuleRoot("ref-conf").Child("sys").Child("crypto")
 	for _, value := range []string{"xx:aes", "ref:aes"} {
-		requireValidationErrorType(t, v.validateLeafValue("sys/crypto", leaf, leaf.Type, value), ErrTypeType, value)
+		requireValidationErrorType(t, v.validateLeafValue("sys/crypto", leaf, leaf.Node().Type, value), ErrTypeType, value)
 	}
 }
 
@@ -146,12 +146,12 @@ func TestRFC7950IdentityrefPrefixRefused(t *testing.T) {
 // RFC requirement: RFC7950-9.1-1 negative -- mtu-ref, a leafref to a uint16 leaf, refuses "abc" and "70000" as values outside the uint16 lexical space and range, through validateLeafValue.
 func TestRFC7950LeafrefLexical(t *testing.T) {
 	v := referenceValidator(t)
-	sys := v.schema.GetEntry("ref-conf").Dir["sys"]
-	leaf := sys.Dir["mtu-ref"]
+	sys := v.schema.ModuleRoot("ref-conf").Child("sys")
+	leaf := sys.Child("mtu-ref")
 	require.NotNil(t, leaf)
-	assert.NoError(t, v.validateLeafValue("sys/mtu-ref", leaf, leaf.Type, "1500"))
+	assert.NoError(t, v.validateLeafValue("sys/mtu-ref", leaf, leaf.Node().Type, "1500"))
 	for _, value := range []string{"abc", "70000"} {
-		assert.Error(t, v.validateLeafValue("sys/mtu-ref", leaf, leaf.Type, value), value)
+		assert.Error(t, v.validateLeafValue("sys/mtu-ref", leaf, leaf.Node().Type, value), value)
 	}
 }
 
@@ -205,9 +205,9 @@ func TestRFC7950LeafrefConfigAndLoop(t *testing.T) {
 // RFC requirement: RFC7950-9.10.2-1 positive -- crypto, an identityref of base crypto, accepts "aes", "rf:aes", "ref-conf:des" and "des3" (derived from crypto through des), through validateLeafValue.
 func TestRFC7950IdentityrefAccepted(t *testing.T) {
 	v := referenceValidator(t)
-	leaf := v.schema.GetEntry("ref-conf").Dir["sys"].Dir["crypto"]
+	leaf := v.schema.ModuleRoot("ref-conf").Child("sys").Child("crypto")
 	for _, value := range []string{"aes", "rf:aes", "ref-conf:des", "des3"} {
-		assert.NoError(t, v.validateLeafValue("sys/crypto", leaf, leaf.Type, value), value)
+		assert.NoError(t, v.validateLeafValue("sys/crypto", leaf, leaf.Node().Type, value), value)
 	}
 }
 
@@ -216,9 +216,9 @@ func TestRFC7950IdentityrefAccepted(t *testing.T) {
 // RFC requirement: RFC7950-9.10.2-1 negative -- crypto refuses "crypto" (the base itself, which is not derived from itself), "md5" (no identity), "xx:aes" (a prefix of no module defining aes) and "rf:" (no name).
 func TestRFC7950IdentityrefRefused(t *testing.T) {
 	v := referenceValidator(t)
-	leaf := v.schema.GetEntry("ref-conf").Dir["sys"].Dir["crypto"]
+	leaf := v.schema.ModuleRoot("ref-conf").Child("sys").Child("crypto")
 	for _, value := range []string{"crypto", "md5", "xx:aes", "rf:"} {
-		requireValidationErrorType(t, v.validateLeafValue("sys/crypto", leaf, leaf.Type, value), ErrTypeType, value)
+		requireValidationErrorType(t, v.validateLeafValue("sys/crypto", leaf, leaf.Node().Type, value), ErrTypeType, value)
 	}
 }
 
@@ -236,10 +236,10 @@ func TestRFC7950IdentityrefOtherModule(t *testing.T) {
 	resolved, err := loader.Resolve()
 	require.NoError(t, err)
 	v := NewValidator(resolved)
-	leaf := resolved.GetEntry("xo-conf").Dir["alg"]
-	assert.NoError(t, v.validateLeafValue("alg", leaf, leaf.Type, "rf:aes"))
-	assert.NoError(t, v.validateLeafValue("alg", leaf, leaf.Type, "xo:aes"))
-	err = v.validateLeafValue("alg", leaf, leaf.Type, "aes")
+	leaf := resolved.ModuleRoot("xo-conf").Child("alg")
+	assert.NoError(t, v.validateLeafValue("alg", leaf, leaf.Node().Type, "rf:aes"))
+	assert.NoError(t, v.validateLeafValue("alg", leaf, leaf.Node().Type, "xo:aes"))
+	err = v.validateLeafValue("alg", leaf, leaf.Node().Type, "aes")
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "module prefix")
 }
@@ -249,17 +249,17 @@ func TestRFC7950IdentityrefOtherModule(t *testing.T) {
 // RFC requirement: RFC7950-9.1-2 positive -- target, an instance-identifier, accepts "/rf:sys/rf:interface[rf:name='eth0']/rf:mtu" and "/rf:sys/rf:mgmt", and refuses "/sys/mgmt" (no prefix, Section 9.13.2, with the message naming the unprefixed node), "rf:sys" (no leading slash, with the message saying it is not an instance-identifier), "/rf:sys/rf:nope" and "/rf:sys/rf:interface[rf:name='eth0'" (unclosed predicate).
 func TestRFC7950InstanceIdentifierLexical(t *testing.T) {
 	v := referenceValidator(t)
-	leaf := v.schema.GetEntry("ref-conf").Dir["sys"].Dir["target"]
+	leaf := v.schema.ModuleRoot("ref-conf").Child("sys").Child("target")
 	for _, value := range []string{"/rf:sys/rf:interface[rf:name='eth0']/rf:mtu", "/rf:sys/rf:mgmt", `/rf:sys/rf:interface[ rf:name = "lo" ]`} {
-		assert.NoError(t, v.validateLeafValue("sys/target", leaf, leaf.Type, value), value)
+		assert.NoError(t, v.validateLeafValue("sys/target", leaf, leaf.Node().Type, value), value)
 	}
 	for _, value := range []string{"/sys/mgmt", "rf:sys", "/rf:sys/rf:nope", "/rf:sys/rf:interface[rf:name='eth0'", ""} {
-		requireValidationErrorType(t, v.validateLeafValue("sys/target", leaf, leaf.Type, value), ErrTypeType, value)
+		requireValidationErrorType(t, v.validateLeafValue("sys/target", leaf, leaf.Node().Type, value), ErrTypeType, value)
 	}
 	// Each refusal is the one its own check makes, so no other check stands in
 	// for it: an unprefixed node, and a value that does not open with "/".
-	assert.Contains(t, v.validateLeafValue("sys/target", leaf, leaf.Type, "/sys/mgmt").Error(), `node "sys" has no module prefix`)
-	assert.Contains(t, v.validateLeafValue("sys/target", leaf, leaf.Type, "rf:sys").Error(), "not an instance-identifier")
+	assert.Contains(t, v.validateLeafValue("sys/target", leaf, leaf.Node().Type, "/sys/mgmt").Error(), `node "sys" has no module prefix`)
+	assert.Contains(t, v.validateLeafValue("sys/target", leaf, leaf.Node().Type, "rf:sys").Error(), "not an instance-identifier")
 }
 
 // TestRFC7950InstanceIdentifierKeys requires one predicate per list key.
@@ -289,10 +289,10 @@ func TestRFC7950InstanceIdentifierExists(t *testing.T) {
 // RFC requirement: RFC7950-9.1-2 negative -- crypto refuses "rf:aes:x" and "a es", which are no qualified name, each with the message of the format check, while accepting "rf:aes".
 func TestRFC7950IdentityrefFormat(t *testing.T) {
 	v := referenceValidator(t)
-	leaf := v.schema.GetEntry("ref-conf").Dir["sys"].Dir["crypto"]
-	assert.NoError(t, v.validateLeafValue("sys/crypto", leaf, leaf.Type, "rf:aes"))
+	leaf := v.schema.ModuleRoot("ref-conf").Child("sys").Child("crypto")
+	assert.NoError(t, v.validateLeafValue("sys/crypto", leaf, leaf.Node().Type, "rf:aes"))
 	for _, value := range []string{"rf:aes:x", "a es"} {
-		err := v.validateLeafValue("sys/crypto", leaf, leaf.Type, value)
+		err := v.validateLeafValue("sys/crypto", leaf, leaf.Node().Type, value)
 		requireValidationErrorType(t, err, ErrTypeType, value)
 		// The format check refuses it, not the identity lookup after it.
 		assert.Contains(t, err.Error(), "an identity is named as name or prefix:name", value)

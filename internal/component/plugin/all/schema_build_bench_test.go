@@ -14,11 +14,13 @@ import (
 //
 //	load              yang.StageLoad: every embedded and registered module text parsed into a Loader
 //	process           Loader.StageProcess: goyang's Modules.Process (imports, types, entry trees)
-//	check-extensions  Resolve's checkExtensions, through Resolved.RecheckExtensions
+//	check-extensions  Resolve's checkExtensions, through CompilerStages.RecheckExtensions
 //	check-patterns    Resolve's checkPatterns, the process-wide pattern cache emptied first
 //	check-structure   Resolve's checkStructure
-//	check-references  Resolve's checkReferences (leafref paths)
-//	resolve           the whole of Loader.Resolve, the cross-check of the five lines above it
+//	emit              conversion into compiled declarations
+//	link              grafts, deviations, regex tables and identity closure
+//	check-references  linked Resolved.CheckReferences (leafref paths)
+//	resolve           the whole of Loader.Resolve, the cross-check of the compiler stages
 //	lower             config.SchemaOf: the resolved set lowered to config.Schema
 //
 // Method: each line's input is prepared outside the timed region. The process
@@ -42,6 +44,14 @@ import (
 // measure of today's schema build.
 func BenchmarkSchemaBuildStages(b *testing.B) {
 	resolved := resolveCompiledIn(b)
+	staged, err := stageLoad(b).StageResolve()
+	if err != nil {
+		b.Fatal(err)
+	}
+	declarations, err := staged.StageEmit()
+	if err != nil {
+		b.Fatal(err)
+	}
 	modules := float64(len(resolved.ModuleNames()))
 	texts := float64(len(configyang.Modules()))
 	b.Logf("module set: %.0f resolved modules from %.0f registered module texts", modules, texts)
@@ -75,7 +85,7 @@ func BenchmarkSchemaBuildStages(b *testing.B) {
 	b.Run("check-extensions", func(b *testing.B) {
 		b.ReportAllocs()
 		for b.Loop() {
-			if err := resolved.RecheckExtensions(); err != nil {
+			if err := staged.RecheckExtensions(); err != nil {
 				b.Fatal(err)
 			}
 		}
@@ -87,7 +97,7 @@ func BenchmarkSchemaBuildStages(b *testing.B) {
 			b.StopTimer()
 			configyang.ForgetCompiledPatterns()
 			b.StartTimer()
-			if err := resolved.RecheckPatterns(); err != nil {
+			if err := staged.RecheckPatterns(); err != nil {
 				b.Fatal(err)
 			}
 		}
@@ -96,7 +106,25 @@ func BenchmarkSchemaBuildStages(b *testing.B) {
 	b.Run("check-structure", func(b *testing.B) {
 		b.ReportAllocs()
 		for b.Loop() {
-			if err := resolved.RecheckStructure(); err != nil {
+			if err := staged.RecheckStructure(); err != nil {
+				b.Fatal(err)
+			}
+		}
+		reportModuleSet(b)
+	})
+	b.Run("emit", func(b *testing.B) {
+		b.ReportAllocs()
+		for b.Loop() {
+			if _, err := staged.StageEmit(); err != nil {
+				b.Fatal(err)
+			}
+		}
+		reportModuleSet(b)
+	})
+	b.Run("link", func(b *testing.B) {
+		b.ReportAllocs()
+		for b.Loop() {
+			if _, err := configyang.StageLink(declarations); err != nil {
 				b.Fatal(err)
 			}
 		}
@@ -105,7 +133,7 @@ func BenchmarkSchemaBuildStages(b *testing.B) {
 	b.Run("check-references", func(b *testing.B) {
 		b.ReportAllocs()
 		for b.Loop() {
-			if err := resolved.RecheckReferences(); err != nil {
+			if err := configyang.StageReferences(resolved); err != nil {
 				b.Fatal(err)
 			}
 		}

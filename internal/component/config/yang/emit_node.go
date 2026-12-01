@@ -4,6 +4,7 @@
 package yang
 
 import (
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -29,6 +30,7 @@ func (e *schemaEmitter) node(entry *gyang.Entry, module *model.Module, parent []
 	node := &model.Node{
 		Name:            entry.Name,
 		Module:          owner,
+		Prefix:          valueText(entry.Prefix),
 		Kind:            kind,
 		Origin:          emitOrigin(entry.Node),
 		Order:           StatementOrder(entry.Node),
@@ -65,6 +67,14 @@ func (e *schemaEmitter) node(entry *gyang.Entry, module *model.Module, parent []
 	if kind == model.NodeLeaf || kind == model.NodeLeafList {
 		node.Type, err = emitType(entryTypeStatement(entry), owner, module)
 		if err != nil {
+			var invalid *leafrefSyntaxError
+			if errors.As(err, &invalid) {
+				root := entry
+				for root.Parent != nil {
+					root = root.Parent
+				}
+				return nil, leafrefLocationError(root.Name, node.Origin, entry.Path(), invalid)
+			}
 			return nil, err
 		}
 	}

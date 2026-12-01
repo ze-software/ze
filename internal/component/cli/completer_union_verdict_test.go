@@ -63,7 +63,7 @@ func TestUnionVerdictOnMergedDeclaration(t *testing.T) {
 	} {
 		t.Run(tc.value, func(t *testing.T) {
 			editorErr := c.ValidateValueAtPath(path, tc.value)
-			yangErr := validator.ValidateLeafType("union-probe/port", entry, entry.Type, tc.value)
+			yangErr := validator.ValidateValue("union-probe/port", configyang.NodeCursor(entry), entry.Type, tc.value)
 			_, parserErr := config.NewParser(schema).Parse("union-probe { port " + tc.value + "; }")
 			assert.Equal(t, tc.valid, editorErr == nil, "editor: %v", editorErr)
 			assert.Equal(t, tc.valid, yangErr == nil, "YANG: %v", yangErr)

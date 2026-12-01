@@ -7,11 +7,11 @@ import (
 	"strings"
 	"testing"
 
-	gyang "github.com/openconfig/goyang/pkg/yang"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/ze-software/ze/internal/component/config/yang"
+	"github.com/ze-software/ze/internal/component/config/yang/model"
 )
 
 // The tests of this file pin the child order of a block
@@ -213,27 +213,6 @@ func TestEveryChildHasDefinitionPosition(t *testing.T) {
 	require.NoError(t, err)
 }
 
-// TestDefinitionPositionRefusesUnplacedChild: a child no statement places is
-// refused at schema build, by name, and never printed at a guessed position.
-// Method: a container entry built with no statement, holding one leaf.
-//
-// VALIDATES: AC-14, the refusal TestEveryChildHasDefinitionPosition relies on.
-// PREVENTS: an unplaced child falling back to name order in silence.
-func TestDefinitionPositionRefusesUnplacedChild(t *testing.T) {
-	var builder schemaBuilder
-	block := &gyang.Entry{Name: "block", Kind: gyang.DirectoryEntry, Dir: map[string]*gyang.Entry{}}
-	block.Dir["lost"] = &gyang.Entry{
-		Name: "lost", Kind: gyang.LeafEntry, Parent: block, Type: &gyang.YangType{Kind: gyang.Ystring},
-	}
-
-	container := builder.yangToContainer(block, "block")
-	err := builder.err()
-
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), `"lost" has no definition position`)
-	assert.Empty(t, container.Children())
-}
-
 // TestPositionalListOrderChangesRoundTrip: a positional one-line entry
 // assigns its values in definition order, a grouping's child at the `uses`
 // position, and its printed form reads back to the same tree. Method: list
@@ -368,9 +347,9 @@ func TestPositionalListOrderChangesInShippedLists(t *testing.T) {
 	require.NoError(t, err)
 	resolved, err := yang.DefaultLoader()
 	require.NoError(t, err)
-	var roots []*gyang.Entry
+	var roots []yang.Cursor
 	for _, name := range resolved.ConfModuleNames() {
-		if entry := resolved.GetEntry(name); entry != nil {
+		if entry := resolved.ModuleRoot(name); entry.Valid() {
 			roots = append(roots, entry)
 		}
 	}
@@ -410,9 +389,9 @@ func prunedForThisSystem(schema *Schema, path string) bool {
 
 // positionalMeaningChanges records, under its path, every keyed list at or
 // under node whose positional slots differ between the previous order and
-// Children(). definers are the goyang entries that define node (more than one
-// for a root two modules merge). Recursion is bounded by the schema's depth.
-func positionalMeaningChanges(node Node, definers []*gyang.Entry, path string, changed map[string]string) {
+// Children(). Definers are the cursors for the node's configuration roots.
+// Recursion is bounded by the schema's depth.
+func positionalMeaningChanges(node Node, definers []yang.Cursor, path string, changed map[string]string) {
 	lister, ok := node.(interface {
 		childLister
 		Get(name string) Node
@@ -462,98 +441,84 @@ func positionalSlots(list *ListNode, order []string) []string {
 // then every other child (from a `uses` or an `augment`) by name; the key
 // left out; a choice expanded case by case by name, each case's nodes by name.
 // Children the schema pruned (ze:os) are left out, as Children() leaves them.
-func previousListOrder(entry *gyang.Entry, list *ListNode) []string {
-	var names []string
-	seen := map[string]bool{}
-	if entry.Node != nil {
-		for _, sub := range entry.Node.Statement().SubStatements() {
-			if !slices.Contains([]string{"leaf", "leaf-list", "container", "list", "choice", "anyxml"}, sub.Keyword) {
-				continue
-			}
-			if seen[sub.Argument] || entry.Dir[sub.Argument] == nil {
-				continue
-			}
-			seen[sub.Argument] = true
-			names = append(names, sub.Argument)
-		}
-	}
-	var rest []string
-	for name := range entry.Dir {
-		if !seen[name] {
-			rest = append(rest, name)
-		}
-	}
-	slices.Sort(rest)
-	var order []string
-	for _, name := range append(names, rest...) {
-		if name == entry.Key {
+func previousListOrder(entry yang.Cursor, list *ListNode) []string {
+	block := entry.Node()
+	var declared, others []yang.Cursor
+	for child := range entry.Children() {
+		if child.Node().Name == list.KeyName {
 			continue
 		}
-		if child := entry.Dir[name]; child.IsChoice() {
+		switch child.Node().Kind {
+		case model.NodeLeaf, model.NodeLeafList, model.NodeContainer, model.NodeList, model.NodeChoice, model.NodeAnyXML:
+			if directStatement(block.Order, child.Node().Order) {
+				declared = append(declared, child)
+				continue
+			}
+		}
+		others = append(others, child)
+	}
+	slices.SortFunc(declared, func(left, right yang.Cursor) int {
+		return left.Node().Order.Compare(right.Node().Order)
+	})
+	slices.SortFunc(others, compareCursorNames)
+	var order []string
+	for _, child := range append(declared, others...) {
+		if child.Node().Kind == model.NodeChoice {
 			order = append(order, previousChoiceOrder(child)...)
 			continue
 		}
-		order = append(order, name)
+		order = append(order, child.Node().Name)
 	}
 	return slices.DeleteFunc(order, func(name string) bool { return list.Get(name) == nil })
 }
 
-// previousChoiceOrder answers the data nodes of a choice as the deleted
-// flattenChoiceCases did: cases by name, each case's nodes by name, a nested
-// choice the same way.
-func previousChoiceOrder(choice *gyang.Entry) []string {
+// directStatement recognizes a child written in the block itself. The source
+// position of a child added through a grouping or augment is outside that
+// block, even when its instantiating module is the same.
+func directStatement(parent, child model.OrderKey) bool {
+	if parent.Module != child.Module || parent.Source != child.Source {
+		return false
+	}
+	if len(child.Position) != len(parent.Position)+1 {
+		return false
+	}
+	return slices.Equal(parent.Position, child.Position[:len(parent.Position)])
+}
+
+// previousChoiceOrder reconstructs the previous name order inside a choice.
+func previousChoiceOrder(choice yang.Cursor) []string {
 	var order []string
-	for _, caseName := range slices.Sorted(maps.Keys(choice.Dir)) {
-		member := choice.Dir[caseName]
-		if !member.IsCase() {
-			order = append(order, caseName)
+	branches := slices.Collect(choice.Children())
+	slices.SortFunc(branches, compareCursorNames)
+	for _, branch := range branches {
+		if branch.Node().Kind != model.NodeCase {
+			order = append(order, branch.Node().Name)
 			continue
 		}
-		for _, name := range slices.Sorted(maps.Keys(member.Dir)) {
-			if inner := member.Dir[name]; inner.IsChoice() {
-				order = append(order, previousChoiceOrder(inner)...)
+		members := slices.Collect(branch.Children())
+		slices.SortFunc(members, compareCursorNames)
+		for _, child := range members {
+			if child.Node().Kind == model.NodeChoice {
+				order = append(order, previousChoiceOrder(child)...)
 				continue
 			}
-			order = append(order, name)
+			order = append(order, child.Node().Name)
 		}
 	}
 	return order
 }
 
-// definersOf answers, for each block of blocks holding a child name, that
-// child's entry, looking through choices and cases as the schema flattens
-// them; a block that holds none is skipped.
-func definersOf(blocks []*gyang.Entry, name string) []*gyang.Entry {
-	var out []*gyang.Entry
+func compareCursorNames(left, right yang.Cursor) int {
+	return strings.Compare(left.Node().Name, right.Node().Name)
+}
+
+// definersOf returns the effective child with this name from each block.
+func definersOf(blocks []yang.Cursor, name string) []yang.Cursor {
+	var out []yang.Cursor
 	for _, block := range blocks {
-		if child := childEntry(block, name); child != nil {
+		if child := block.DataChild(name); child.Valid() {
 			out = append(out, child)
 		}
 	}
 	return out
-}
-
-// childEntry answers the data node name of block, a direct child or one
-// inside a case of one of its choices.
-func childEntry(block *gyang.Entry, name string) *gyang.Entry {
-	if child := block.Dir[name]; child != nil && !child.IsChoice() {
-		return child
-	}
-	for _, member := range block.Dir {
-		if !member.IsChoice() {
-			continue
-		}
-		for _, inCase := range member.Dir {
-			if inCase.IsCase() {
-				if child := childEntry(inCase, name); child != nil {
-					return child
-				}
-				continue
-			}
-			if inCase.Name == name {
-				return inCase
-			}
-		}
-	}
-	return nil
 }

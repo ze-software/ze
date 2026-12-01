@@ -23,8 +23,8 @@ func TestLoaderUsesAugmentMayUseAnEmptyGrouping(t *testing.T) {
     container copy { uses g { augment box { uses nothing; } } }
 }`)
 	require.NoError(t, err)
-	box := resolved.GetEntry("uses-empty-grouping").Dir["copy"].Dir["box"]
-	require.NotNil(t, box)
-	assert.Len(t, box.Dir, 1)
-	assert.Contains(t, box.Dir, "original")
+	box := resolved.ModuleRoot("uses-empty-grouping").Child("copy").Child("box")
+	require.True(t, box.Valid())
+	assert.Len(t, box.Node().Children, 1)
+	assert.True(t, box.Child("original").Valid())
 }

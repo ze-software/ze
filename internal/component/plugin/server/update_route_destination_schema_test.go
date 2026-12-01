@@ -7,11 +7,11 @@ import (
 	"testing"
 	"time"
 
-	gyang "github.com/openconfig/goyang/pkg/yang"
 	"github.com/stretchr/testify/require"
 
 	"github.com/ze-software/ze/internal/component/command"
 	configyang "github.com/ze-software/ze/internal/component/config/yang"
+	"github.com/ze-software/ze/internal/component/config/yang/model"
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/core/family"
 	engineyang "github.com/ze-software/ze/internal/core/ipc/yang"
@@ -31,11 +31,11 @@ func TestUpdateRouteLoadedModelDeclaresVariantContract(t *testing.T) {
 	require.NoError(t, loader.AddModuleFromText("ze-plugin-engine.yang", engineyang.ZePluginEngineYANG))
 	schema, err := loader.Resolve()
 	require.NoError(t, err)
-	operation := schema.GetEntry("ze-plugin-engine").Dir["update-route"]
-	require.NotNil(t, operation)
-	require.NotNil(t, operation.RPC)
-	input := operation.RPC.Input
-	require.NotNil(t, input)
+	operation := schema.ModuleRoot("ze-plugin-engine").Child("update-route")
+	require.True(t, operation.Valid())
+	require.Equal(t, model.NodeRPC, operation.Node().Kind)
+	input := operation.Child("input")
+	require.True(t, input.Valid())
 	validator := configyang.NewValidator(schema)
 	for _, question := range []struct {
 		name      string
@@ -50,18 +50,18 @@ func TestUpdateRouteLoadedModelDeclaresVariantContract(t *testing.T) {
 		{"command", []any{"update text origin igp add 198.18.7.0/24"}, []any{""}},
 	} {
 		t.Run(question.name, func(t *testing.T) {
-			leaf := input.Dir[question.name]
-			require.NotNil(t, leaf)
-			require.NotNil(t, leaf.Type)
+			leaf := input.Child(question.name)
+			require.True(t, leaf.Valid())
+			require.NotNil(t, leaf.Node().Type)
 			for _, value := range question.good {
-				require.NoError(t, validator.ValidateLeafType(question.name, leaf, leaf.Type, value))
+				require.NoError(t, validator.ValidateValue(question.name, leaf, leaf.Node().Type, value))
 			}
 			for _, value := range question.bad {
-				require.Error(t, validator.ValidateLeafType(question.name, leaf, leaf.Type, value))
+				require.Error(t, validator.ValidateValue(question.name, leaf, leaf.Node().Type, value))
 			}
 		})
 	}
-	deadline, held := input.Dir["deadline-ms"].SingleDefaultValue()
+	deadline, held := input.Child("deadline-ms").Node().SingleDefaultValue()
 	require.True(t, held)
 	require.Equal(t, "0", deadline)
 	for name, want := range map[string][]string{
@@ -71,13 +71,10 @@ func TestUpdateRouteLoadedModelDeclaresVariantContract(t *testing.T) {
 		"peer-marker":   {"not(../command)", "../marker-family", "../destination-owner and ../destination-session", "not(../source-policy-epoch) or ../source-policy-epoch = 0"},
 		"marker-family": {"../peer-marker"},
 	} {
-		leaf, ok := input.Dir[name].Node.(*gyang.Leaf)
-		require.True(t, ok, name)
-		var actual []string
-		for _, must := range leaf.Must {
-			actual = append(actual, must.Name)
-		}
-		require.ElementsMatch(t, want, actual, name)
+		leaf := input.Child(name).Node()
+		require.NotNil(t, leaf, name)
+		require.Equal(t, model.NodeLeaf, leaf.Kind, name)
+		require.ElementsMatch(t, want, leaf.Must, name)
 	}
 	// Actual SDK/DTO encoding must produce a valid marker shape, omitting its
 	// absent command, rather than serializing an empty command node.

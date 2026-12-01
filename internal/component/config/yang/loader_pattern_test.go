@@ -10,6 +10,8 @@ import (
 	"testing"
 
 	"github.com/openconfig/goyang/pkg/yang"
+
+	"github.com/ze-software/ze/internal/component/config/yang/model"
 )
 
 // TestEveryShippedYANGPatternCompiles: every `pattern` statement in every
@@ -108,8 +110,8 @@ func TestResolveRefusesUncompilablePattern(t *testing.T) {
 // PREVENTS: a value of short multi-byte text refused for its byte count.
 func TestConfigStringLengthCountsCharacters(t *testing.T) {
 	v := NewValidator(nil)
-	yangType := &yang.YangType{Kind: yang.Ystring, Length: yang.YangRange{{
-		Min: yang.FromInt(1), Max: yang.FromInt(4),
+	yangType := &model.Type{Kind: model.TypeString, Lengths: []model.Interval{{
+		Min: model.Number{Magnitude: 1}, Max: model.Number{Magnitude: 4},
 	}}}
 	if err := v.validateString("probe", yangType, "éééé"); err != nil {
 		t.Errorf("four characters refused by a 1..4 length: %v", err)

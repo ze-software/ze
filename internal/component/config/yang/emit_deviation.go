@@ -14,7 +14,7 @@ import (
 	"github.com/ze-software/ze/internal/component/config/yang/model"
 )
 
-func hasDeviations(resolved *Resolved) bool {
+func hasDeviations(resolved *rawResolved) bool {
 	set := resolved.set()
 	for _, group := range [...]map[string]*gyang.Module{set.Modules.Modules, set.SubModules} {
 		for _, source := range group {
@@ -29,7 +29,7 @@ func hasDeviations(resolved *Resolved) bool {
 // resolveBeforeDeviations reuses the oracle's exact inputs in a separate
 // parser. The checked oracle stays immutable. This private view is used only
 // by emission, since reference checks belong to the final linked schema.
-func resolveBeforeDeviations(oracle *Resolved) (*Resolved, error) {
+func resolveBeforeDeviations(oracle *rawResolved) (*rawResolved, error) {
 	type sourceInput struct {
 		file string
 		text string
@@ -70,12 +70,12 @@ func resolveBeforeDeviations(oracle *Resolved) (*Resolved, error) {
 	if err := loader.process(); err != nil {
 		return nil, fmt.Errorf("resolve pre-deviation schema: %w", err)
 	}
-	return &Resolved{modules: loader.modules, patterns: oracle.patterns}, nil
+	return &rawResolved{modules: loader.modules}, nil
 }
 
 // emitDeviations takes original deviation statements from the checked oracle.
 // The selected source files on each module identify its included submodules.
-func emitDeviations(oracle *Resolved, modules []*model.Module) error {
+func emitDeviations(oracle *rawResolved, modules []*model.Module) error {
 	set := oracle.set()
 	for _, module := range modules {
 		for index, source := range module.Sources {

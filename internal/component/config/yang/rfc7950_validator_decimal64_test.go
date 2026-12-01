@@ -6,16 +6,18 @@ import (
 	gyang "github.com/openconfig/goyang/pkg/yang"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/ze-software/ze/internal/component/config/yang/model"
 )
 
 // decimal64Type builds a decimal64 YangType with the given fraction-digits
 // and range text, through the same goyang parser the loader uses, so the
 // Range carries Numbers with the type's fraction digits.
-func decimal64Type(t *testing.T, fractionDigits uint8, rangeText string) *gyang.YangType {
+func decimal64Type(t *testing.T, fractionDigits uint8, rangeText string) *model.Type {
 	t.Helper()
 	ranges, err := gyang.ParseRangesDecimal(rangeText, fractionDigits)
 	require.NoError(t, err)
-	return &gyang.YangType{Kind: gyang.Ydecimal64, Name: "decimal64", FractionDigits: int(fractionDigits), Range: ranges}
+	return &model.Type{Kind: model.TypeDecimal64, Name: "decimal64", FractionDigits: fractionDigits, Ranges: emitIntervals(ranges)}
 }
 
 // TestRFC7950Decimal64Accepted drives every lexical form of a decimal64 value
@@ -70,7 +72,7 @@ func TestRFC7950Decimal64Refused(t *testing.T) {
 // disable is rewritten by NormalizeLeafValue before a value reaches it.
 func TestBooleanConfigSpellingRefused(t *testing.T) {
 	v := &Validator{}
-	typ := &gyang.YangType{Kind: gyang.Ybool, Name: "boolean"}
+	typ := &model.Type{Kind: model.TypeBoolean, Name: "boolean"}
 	for _, value := range []string{"enable", "disable"} {
 		require.Error(t, v.ValidateType("x", typ, value), "%q must be refused", value)
 	}
@@ -85,7 +87,7 @@ func TestSignedRangeNegativeBound(t *testing.T) {
 	v := &Validator{}
 	ranges, err := gyang.ParseRangesInt("-10..10")
 	require.NoError(t, err)
-	typ := &gyang.YangType{Kind: gyang.Yint32, Name: "int32", Range: ranges}
+	typ := &model.Type{Kind: model.TypeInt32, Name: "int32", Ranges: emitIntervals(ranges)}
 	for _, value := range []string{"0", "-10", "10", "-3"} {
 		assert.NoError(t, v.ValidateType("x", typ, value), "%q must be inside -10..10", value)
 	}
@@ -94,7 +96,7 @@ func TestSignedRangeNegativeBound(t *testing.T) {
 	}
 	full, err := gyang.ParseRangesInt("-9223372036854775808..9223372036854775807")
 	require.NoError(t, err)
-	typ = &gyang.YangType{Kind: gyang.Yint64, Name: "int64", Range: full}
+	typ = &model.Type{Kind: model.TypeInt64, Name: "int64", Ranges: emitIntervals(full)}
 	assert.NoError(t, v.ValidateType("x", typ, "-9223372036854775808"))
 	assert.NoError(t, v.ValidateType("x", typ, "9223372036854775807"))
 }

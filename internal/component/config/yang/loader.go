@@ -43,12 +43,7 @@ import (
 // for the rest of the process. A caller that took the Resolved before the
 // publish keeps the set it took.
 //
-// The shared Resolved is read-only: the Loader that produced it is
-// unreachable, so no module can be added to it (ErrLoaderResolved guards the
-// loader itself), and Resolve converted every module and submodule to its
-// entry tree, so a later GetEntry reads goyang's locked entry cache. Callers
-// MUST NOT write to a *yang.Entry or *yang.Module it answers. Safe for
-// concurrent use; concurrent first callers wait for the one resolution.
+// The linked Resolved is immutable and shared by concurrent readers.
 func DefaultLoader() (*Resolved, error) {
 	defaultSchema.mu.Lock()
 	defer defaultSchema.mu.Unlock()
@@ -165,40 +160,12 @@ type Loader struct {
 // set, so a module added afterwards would reach readers unchecked.
 var ErrLoaderResolved = errors.New("YANG loader already resolved")
 
-// Resolved is a YANG module set that Loader.Resolve resolved and checked:
-// every import resolves, every extension is declared, every pattern compiles
-// and every structure passes checkStructure. Only a successful Resolve (or
-// DefaultLoader) produces one, and the operations that need a checked module
-// set (BuildCommandTree, NewValidator, the PathTo maps, ExtractRPCs, ...)
-// accept only this type.
-//
-// The zero value and nil are invalid: only Ze code can build either, and no
-// input reaches one, so every accessor ends in a BUG panic on them. The set
-// cannot change after resolution, because the Loader refuses every load once
-// Resolve ran (ErrLoaderResolved). Safe for concurrent reads: Resolve
-// (goyang's Modules.Process) converts every module and submodule to its entry
-// tree and caches it, so GetEntry is a read of goyang's lock-guarded entry
-// cache (yang.ToEntry). The entries and modules it answers are pointers into
-// that shared set, and a reader MUST NOT write to them: DefaultLoader hands one
-// Resolved to every caller in the process.
-type Resolved struct {
+// rawResolved holds a checked compiler intermediate. It never reaches a schema reader.
+type rawResolved struct {
 	modules *sourcedModules
-	// patterns holds every pattern of the set's modules, compiled by
-	// checkPatterns, keyed by the pattern text, so the command lowering reads
-	// a checked pattern instead of compiling it again. For a joined set that
-	// is the patterns of the set it was joined to and of the external
-	// modules.
-	patterns compiledPatterns
 }
 
-// set answers the checked module set, and panics on a zero or nil Resolved.
-func (r *Resolved) set() *sourcedModules {
-	if r == nil {
-		panic("BUG: a nil yang.Resolved holds no module set; only Loader.Resolve and DefaultLoader produce one")
-	}
-	if r.modules == nil {
-		panic("BUG: a zero yang.Resolved holds no module set; only Loader.Resolve and DefaultLoader produce one")
-	}
+func (r *rawResolved) set() *sourcedModules {
 	return r.modules
 }
 
@@ -376,7 +343,7 @@ func (l *Loader) AddModuleFromFile(path string) error {
 	return nil
 }
 
-// Resolve resolves all module dependencies and imports, then refuses every
+// resolveRaw resolves all module dependencies and imports, then refuses every
 // extension statement whose prefix names no imported module, or whose keyword
 // names no extension the module behind that prefix declares. The error joins
 // every failure, and each undeclared extension wraps ErrUndeclaredExtension.
@@ -389,19 +356,15 @@ func (l *Loader) AddModuleFromFile(path string) error {
 // belongs to another module (ErrIncludeBelongsTo), length parts that overlap or descend
 // (ErrLengthOrder), an enum restriction that departs from its base type
 // (ErrEnumRestriction), a non-YANG statement under an extension
-// (ErrExtensionSubstatement), and a leafref whose path names no leaf, whose
-// require-instance config leaf refers to state, or whose chain of leafrefs
-// loops (ErrLeafrefPath, checkReferences).
+// (ErrExtensionSubstatement). Qualified leafrefs are checked after linking.
 //
-// goyang's processing and checkReferences judge the whole set. The extension,
-// pattern and structure checks judge each module that is not judged already
-// (sourceModules): on a loader NewLoader built, every module; on the loader a
-// join builds, the external modules alone (markJudged).
+// Processing judges the whole set. The extension, pattern and structure
+// checks judge each module not already marked by the external join.
 //
-// It answers the Resolved only when every check passed, and no value
+// It answers the intermediate only when every check passed, and no value
 // otherwise. It runs once: afterwards, successful or not, every load and every
 // further Resolve on l returns ErrLoaderResolved.
-func (l *Loader) Resolve() (*Resolved, error) {
+func (l *Loader) resolveRaw() (*rawResolved, error) {
 	if err := l.modules.refuseLoad(); err != nil {
 		return nil, err
 	}
@@ -414,16 +377,12 @@ func (l *Loader) Resolve() (*Resolved, error) {
 		return nil, processErr
 	}
 	extensionErr := l.checkExtensions()
-	patterns, patternErr := l.checkPatterns()
+	_, patternErr := l.checkPatterns()
 	structureErr := l.checkStructure()
 	if err := errors.Join(processErr, extensionErr, patternErr, structureErr); err != nil {
 		return nil, err
 	}
-	resolved := &Resolved{modules: l.modules, patterns: patterns}
-	if err := checkReferences(resolved); err != nil {
-		return nil, err
-	}
-	return resolved, nil
+	return &rawResolved{modules: l.modules}, nil
 }
 
 // process runs Ze's pre-process cycle guards and then goyang's import and type
@@ -710,14 +669,14 @@ func moduleDeclaresExtension(mod *yang.Module, keyword string) bool {
 	return false
 }
 
-// GetModule returns a resolved module by name.
-func (r *Resolved) GetModule(name string) *yang.Module {
+// getModule returns a resolved module by name.
+func (r *rawResolved) getModule(name string) *yang.Module {
 	return r.set().Modules.Modules[name]
 }
 
-// GetEntry returns the processed entry tree for a module.
+// getEntry returns the processed entry tree for a module.
 // The entry tree has all imports resolved and mandatory fields properly set.
-func (r *Resolved) GetEntry(name string) *yang.Entry {
+func (r *rawResolved) getEntry(name string) *yang.Entry {
 	mod := r.set().Modules.Modules[name]
 	if mod == nil {
 		return nil
@@ -725,9 +684,11 @@ func (r *Resolved) GetEntry(name string) *yang.Entry {
 	return yang.ToEntry(mod)
 }
 
-// ModuleNames returns the name of every resolved module, once each.
-func (r *Resolved) ModuleNames() []string {
-	return r.set().moduleNames()
+// moduleNames returns the selected source modules in deterministic order.
+func (r *rawResolved) moduleNames() []string {
+	names := r.set().moduleNames()
+	slices.Sort(names)
+	return names
 }
 
 // moduleNames returns the name of every loaded module, once each.
@@ -745,26 +706,5 @@ func (m *sourcedModules) moduleNames() []string {
 		}
 		names = append(names, name)
 	}
-	return names
-}
-
-// ConfModuleNames returns sorted names of resolved config modules (suffix "-conf").
-func (r *Resolved) ConfModuleNames() []string {
-	return r.moduleNamesBySuffix("-conf")
-}
-
-// APIModuleNames returns sorted names of resolved API modules (suffix "-api").
-func (r *Resolved) APIModuleNames() []string {
-	return r.moduleNamesBySuffix("-api")
-}
-
-func (r *Resolved) moduleNamesBySuffix(suffix string) []string {
-	var names []string
-	for _, name := range r.ModuleNames() {
-		if strings.HasSuffix(name, suffix) {
-			names = append(names, name)
-		}
-	}
-	slices.Sort(names)
 	return names
 }

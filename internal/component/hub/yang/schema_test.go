@@ -7,6 +7,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/ze-software/ze/internal/component/config/yang"
+	"github.com/ze-software/ze/internal/component/config/yang/model"
 )
 
 // TestSchema_ZeHubModule verifies ze-hub-conf.yang content.
@@ -21,15 +22,18 @@ func TestSchema_ZeHubModule(t *testing.T) {
 	schema, err := loader.Resolve()
 	require.NoError(t, err)
 
-	mod := schema.GetModule("ze-hub-conf")
-	require.NotNil(t, mod, "ze-hub-conf module should exist")
+	mod, held := schema.Module("ze-hub-conf")
+	require.True(t, held, "ze-hub-conf module should exist")
 
 	// Check namespace
-	assert.Equal(t, "urn:ze:hub:conf", mod.Namespace.Name)
+	assert.Equal(t, "urn:ze:hub:conf", mod.Namespace)
 
 	// Find expected containers
 	var envContainer bool
-	for _, c := range mod.Container {
+	for _, c := range mod.Nodes {
+		if c.Kind != model.NodeContainer {
+			continue
+		}
 		if c.Name == "environment" {
 			envContainer = true
 		}

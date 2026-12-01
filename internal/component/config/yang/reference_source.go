@@ -8,7 +8,7 @@ import (
 	"slices"
 	"strings"
 
-	gyang "github.com/openconfig/goyang/pkg/yang"
+	"github.com/ze-software/ze/internal/component/config/yang/model"
 
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
@@ -64,12 +64,12 @@ func RegisterReferenceSource(name string, source ReferenceSource) {
 // GetReferenceExtension reads the ze:reference argument of a YANG entry, the
 // name of the source its value must be one of. It answers the empty string
 // for an entry with no ze:reference.
-func GetReferenceExtension(entry *gyang.Entry) string {
+func GetReferenceExtension(entry *model.Node) string {
 	if entry == nil {
 		return ""
 	}
-	for _, ext := range entry.Exts {
-		if strings.HasSuffix(ext.Keyword, ":reference") {
+	for _, ext := range entry.Extensions {
+		if ext.Name.Local == "reference" {
 			return ext.Argument
 		}
 	}
@@ -82,9 +82,7 @@ func GetReferenceExtension(entry *gyang.Entry) string {
 func CheckAllReferenceSourcesRegistered(schema *Resolved) error {
 	missing := make(map[string]bool)
 	for _, moduleName := range schema.ModuleNames() {
-		if entry := schema.GetEntry(moduleName); entry != nil {
-			collectMissingReferenceSources(entry, missing)
-		}
+		collectMissingReferenceSources(schema.ModuleRoot(moduleName), missing)
 	}
 	if len(missing) == 0 {
 		return nil
@@ -100,13 +98,16 @@ func CheckAllReferenceSourcesRegistered(schema *Resolved) error {
 // collectMissingReferenceSources records the unregistered ze:reference
 // sources under entry. The recursion is bounded by the schema depth, which Ze
 // builds from its own modules.
-func collectMissingReferenceSources(entry *gyang.Entry, missing map[string]bool) {
-	if name := GetReferenceExtension(entry); name != "" {
+func collectMissingReferenceSources(entry Cursor, missing map[string]bool) {
+	if name := GetReferenceExtension(entry.Node()); name != "" {
 		if _, ok := referenceSources[name]; !ok {
 			missing[name] = true
 		}
 	}
-	for _, child := range entry.Dir {
+	for child := range entry.Children() {
+		if child.Node().IsOperationSection() {
+			continue
+		}
 		collectMissingReferenceSources(child, missing)
 	}
 }
@@ -115,14 +116,14 @@ func collectMissingReferenceSources(entry *gyang.Entry, missing map[string]bool)
 // data node, the parent of the leaf, by its number in the walk.
 type sourceKey struct {
 	parent int
-	leaf   *gyang.Entry
+	leaf   *model.Node
 }
 
 // sourceInstances answers what the ze:reference source called name accepts
 // for leaf, whose parent closes frames, asked once per parent. Its Names are
 // sorted and hold each name once.
-func (w *referenceWalk) sourceInstances(leaf *gyang.Entry, name string, frames []dataNode) (ReferenceAnswer, error) {
-	key := sourceKey{parent: frames[len(frames)-1].id, leaf: leaf}
+func (w *referenceWalk) sourceInstances(leaf Cursor, name string, frames []dataNode) (ReferenceAnswer, error) {
+	key := sourceKey{parent: frames[len(frames)-1].id, leaf: leaf.Node()}
 	if answer, ok := w.sources[key]; ok {
 		return answer, nil
 	}
@@ -130,7 +131,7 @@ func (w *referenceWalk) sourceInstances(leaf *gyang.Entry, name string, frames [
 	if !ok {
 		return ReferenceAnswer{}, fmt.Errorf("%s names the reference source %q, which no component in this build registers, "+
 			"so no value can be accepted: build ze with the component that owns those names, or remove the leaf",
-			leaf.Name, name)
+			leaf.Node().Name, name)
 	}
 	answer := source(frames[0].data, referenceDataPath(frames, leaf))
 	answer.Names = slices.Compact(slices.Sorted(slices.Values(answer.Names)))
@@ -140,7 +141,7 @@ func (w *referenceWalk) sourceInstances(leaf *gyang.Entry, name string, frames [
 
 // checkSourceInstance checks that the ze:reference source of leaf accepts
 // value: its Check when it has one, else membership in its Names.
-func (w *referenceWalk) checkSourceInstance(path string, leaf *gyang.Entry, name, value string, frames []dataNode) error {
+func (w *referenceWalk) checkSourceInstance(path string, leaf Cursor, name, value string, frames []dataNode) error {
 	answer, err := w.sourceInstances(leaf, name, frames)
 	if err != nil {
 		return &ValidationError{Path: path, Type: ErrTypeReference, Message: err.Error(), Expected: name, Got: value}
@@ -160,11 +161,11 @@ func (w *referenceWalk) checkSourceInstance(path string, leaf *gyang.Entry, name
 // absentSourceMessage says which value names nothing, and what it may name:
 // one of the configured choices, or, when there is none, that one must be
 // configured first. It is the shape absentLeafrefMessage gives a leafref.
-func absentSourceMessage(leaf *gyang.Entry, value string, names []string) string {
+func absentSourceMessage(leaf Cursor, value string, names []string) string {
 	var tb textbuf.Buffer
-	tb.Str("no ").Str(leaf.Name).Str(" ").Quoted(value).Str(" is configured")
+	tb.Str("no ").Str(leaf.Node().Name).Str(" ").Quoted(value).Str(" is configured")
 	if len(names) == 0 {
-		return tb.Str(", and none is configured: configure the entry ").Str(leaf.Name).Str(" names first, or correct the value").String()
+		return tb.Str(", and none is configured: configure the entry ").Str(leaf.Node().Name).Str(" names first, or correct the value").String()
 	}
 	writeChoices(&tb, names)
 	return tb.String()
@@ -183,13 +184,13 @@ func writeChoices(tb *textbuf.Buffer, names []string) {
 // referenceDataPath answers the data path of leaf, whose parent closes
 // frames: each node's name below the root, a list entry's map key after it,
 // and the leaf's name last. It is the leafPath ReferenceInstances takes.
-func referenceDataPath(frames []dataNode, leaf *gyang.Entry) []string {
+func referenceDataPath(frames []dataNode, leaf Cursor) []string {
 	at := make([]string, 0, 2*len(frames))
 	for _, node := range frames[1:] {
-		at = append(at, node.entries[0].Name)
-		if node.entries[0].IsList() {
+		at = append(at, node.entries[0].Node().Name)
+		if node.entries[0].Node().IsList() {
 			at = append(at, node.key)
 		}
 	}
-	return append(at, leaf.Name)
+	return append(at, leaf.Node().Name)
 }

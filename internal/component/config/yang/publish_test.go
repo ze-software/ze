@@ -72,7 +72,7 @@ func TestPublishMakesDefaultLoaderAnswerTheJoinedSet(t *testing.T) {
 	t.Cleanup(ResetPublishedModulesForTest())
 
 	before := requireModuleSet(t, "before the publish")
-	if before.GetModule("acme-monitor-conf") != nil {
+	if _, held := before.Module("acme-monitor-conf"); held {
 		t.Fatal("the compiled-in set already holds the external module")
 	}
 	if _, published := PublishedExternalModules(); published {
@@ -87,10 +87,10 @@ func TestPublishMakesDefaultLoaderAnswerTheJoinedSet(t *testing.T) {
 	if after == before {
 		t.Fatal("DefaultLoader still answers the set of before the publish")
 	}
-	if after.GetModule("acme-monitor-conf") == nil {
+	if _, held := after.Module("acme-monitor-conf"); !held {
 		t.Error("the published set lacks the external module")
 	}
-	if before.GetModule("acme-monitor-conf") != nil {
+	if _, held := before.Module("acme-monitor-conf"); held {
 		t.Error("the publish changed the set a reader already held")
 	}
 	modules, published := PublishedExternalModules()
@@ -365,19 +365,19 @@ func TestModuleRegisteredAfterAPublishIsJoinedAgain(t *testing.T) {
 
 	restore := RegisterModuleForTest("ze-publish-probe-conf.yang", publishRegisteredModule)
 	registered := requireModuleSet(t, "with the registered module")
-	if registered.GetModule("ze-publish-probe-conf") == nil {
+	if _, held := registered.Module("ze-publish-probe-conf"); !held {
 		t.Error("the set lacks the module registered after the publish")
 	}
-	if registered.GetModule("acme-monitor-conf") == nil {
+	if _, held := registered.Module("acme-monitor-conf"); !held {
 		t.Error("the set lost the published module when the registry changed")
 	}
 	restore()
 
 	restored := requireModuleSet(t, "after the restore")
-	if restored.GetModule("ze-publish-probe-conf") != nil {
+	if _, held := restored.Module("ze-publish-probe-conf"); held {
 		t.Error("the set still holds the module after its registration was restored")
 	}
-	if restored.GetModule("acme-monitor-conf") == nil {
+	if _, held := restored.Module("acme-monitor-conf"); !held {
 		t.Error("the set lost the published module after the restore")
 	}
 }

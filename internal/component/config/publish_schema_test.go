@@ -44,7 +44,8 @@ func TestPublishedSetReachesSchemaCaches(t *testing.T) {
 		assert.Error(t, validator.Validate(leaf, 5), "%s: the validator resolves the external leaf", stage)
 		resolved, err := yang.DefaultLoader()
 		require.NoError(t, err, stage)
-		assert.Nil(t, resolved.GetModule(module), "%s: DefaultLoader holds the external module", stage)
+		_, held := resolved.Module(module)
+		assert.False(t, held, "%s: DefaultLoader holds the external module", stage)
 	}
 
 	restore := yang.ResetPublishedModulesForTest()
@@ -69,7 +70,8 @@ func TestPublishedSetReachesSchemaCaches(t *testing.T) {
 
 		resolved, err := yang.DefaultLoader()
 		require.NoError(t, err)
-		assert.NotNil(t, resolved.GetModule(module), "DefaultLoader misses the published module")
+		_, held := resolved.Module(module)
+		assert.True(t, held, "DefaultLoader misses the published module")
 
 		again, err := YANGSchema()
 		require.NoError(t, err)

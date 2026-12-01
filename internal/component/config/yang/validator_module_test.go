@@ -92,15 +92,15 @@ func TestModuleDeclaringAnswersOnlyADeclaringModule(t *testing.T) {
 	validator := probeValidator(t)
 
 	entry := validator.moduleDeclaring("test-probe-section")
-	if entry == nil {
+	if !entry.Valid() {
 		t.Fatal("the probe module declares test-probe-section and moduleDeclaring answered nil")
 	}
-	if entry.Name != "ze-test-section-conf" {
-		t.Errorf("want the declaring module ze-test-section-conf, got %q", entry.Name)
+	if entry.Module().Name != "ze-test-section-conf" {
+		t.Errorf("want the declaring module ze-test-section-conf, got %q", entry.Module().Name)
 	}
 
-	if unknown := validator.moduleDeclaring("no-module-declares-this"); unknown != nil {
-		t.Errorf("want nil for a section no module declares, got module %q", unknown.Name)
+	if unknown := validator.moduleDeclaring("no-module-declares-this"); unknown.Valid() {
+		t.Errorf("want nil for a section no module declares, got module %q", unknown.Module().Name)
 	}
 }
 
@@ -119,13 +119,14 @@ func TestModuleDeclaringCoversEveryLoadedSection(t *testing.T) {
 
 	sections := 0
 	for _, module := range validator.schema.ConfModuleNames() {
-		entry := validator.schema.GetEntry(module)
-		if entry == nil || entry.Dir == nil {
+		entry := validator.schema.ModuleRoot(module)
+		if !entry.Valid() {
 			continue
 		}
-		for section := range entry.Dir {
+		for child := range entry.Children() {
+			section := child.Node().Name
 			sections++
-			if validator.moduleDeclaring(section) == nil {
+			if !validator.moduleDeclaring(section).Valid() {
 				t.Errorf("module %q declares section %q and moduleDeclaring answered nil", module, section)
 			}
 		}

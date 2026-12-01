@@ -7,15 +7,15 @@ package cli
 
 import (
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"sync"
 
-	gyang "github.com/openconfig/goyang/pkg/yang"
-
 	"github.com/ze-software/ze/internal/component/cli/contract"
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/config/yang"
+	"github.com/ze-software/ze/internal/component/config/yang/model"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
@@ -56,7 +56,7 @@ type Completer struct {
 	// keystroke and the parse-tree walk allocates, so the walk runs once per
 	// leaf. The cache is bounded by the number of enumeration leaves the
 	// model declares, which is fixed once the loader resolves.
-	enumSummaries   map[*gyang.Entry]map[string]string
+	enumSummaries   map[*model.Node]map[string]string
 	enumSummariesMu sync.Mutex
 
 	// values is the config schema over schema, the nodes the value and key
@@ -157,11 +157,16 @@ func (c *Completer) Backends(tree *config.Tree) map[string]string {
 func (c *Completer) backendRoots() []string {
 	var roots []string
 	for _, module := range c.schema.ConfModuleNames() {
-		entry := c.schema.GetEntry(module)
-		if entry == nil {
-			continue
+		for child := range c.schema.ModuleRoot(module).Children() {
+			node := child.Node()
+			if node.IsLeaf() {
+				continue
+			}
+			if node.IsList() {
+				continue
+			}
+			collectBackendRoots(node, node.Name, &roots)
 		}
-		collectBackendRoots(entry, "", &roots)
 	}
 	slices.Sort(roots)
 	return slices.Compact(roots)
@@ -175,9 +180,10 @@ func (c *Completer) backendRoots() []string {
 // A list is not descended. Its entries are keyed, so a leaf inside one names
 // the backend of a single list entry rather than of a component, and the path
 // this function builds could not address it.
-func collectBackendRoots(entry *gyang.Entry, path string, roots *[]string) {
+func collectBackendRoots(entry *model.Node, path string, roots *[]string) {
 	var tb textbuf.Buffer
-	for name, child := range entry.Dir {
+	for _, child := range entry.Children {
+		name := child.Name
 		if child.IsLeaf() {
 			if name == leafBackend && path != "" && isOpenString(child) {
 				*roots = append(*roots, path)
@@ -198,8 +204,8 @@ func collectBackendRoots(entry *gyang.Entry, path string, roots *[]string) {
 // isOpenString reports whether a leaf accepts any string. A leaf whose type is
 // an enumeration accepts a closed set the schema already names, so it is not a
 // component's backend selector.
-func isOpenString(leaf *gyang.Entry) bool {
-	return leaf.Type != nil && leaf.Type.Kind == gyang.Ystring
+func isOpenString(leaf *model.Node) bool {
+	return leaf.Type != nil && leaf.Type.Kind == model.TypeString
 }
 
 // commands is the available editor commands, derived from editorCommands
@@ -237,7 +243,7 @@ func (c *completion) complete(input string, contextPath []string) []Completion {
 
 		// Also suggest keywords with "set" prefix if partial matches a keyword
 		entry := c.getEntry(contextPath)
-		if entry != nil && entry.Dir != nil {
+		if entry != nil && len(entry.Children) != 0 {
 			for _, name := range c.getSortedChildren(entry) {
 				if strings.HasPrefix(name, cmd) {
 					child := effectiveChild(entry, name)
@@ -431,7 +437,7 @@ func (c *Completer) isListNeedingKey(path []string) bool {
 		return false
 	}
 	entry := c.getEntry(path)
-	if entry == nil || !entry.IsList() {
+	if !entry.IsList() {
 		return false
 	}
 	// Check if the last element is a schema child name (list name) or a key value.
@@ -440,10 +446,10 @@ func (c *Completer) isListNeedingKey(path []string) bool {
 	// the element is a key value (e.g., "peer name" where "name" is peer's key leaf).
 	lastName := path[len(path)-1]
 	parentEntry := c.getEntry(path[:len(path)-1])
-	if parentEntry != nil && parentEntry.Dir != nil {
-		if _, isSchemaChild := parentEntry.Dir[lastName]; isSchemaChild {
+	if parentEntry != nil {
+		if parentEntry.Child(lastName) != nil {
 			// If parent is a list and lastName is its key leaf, it's a key value, not the list name.
-			if parentEntry.IsList() && parentEntry.Key == lastName {
+			if parentEntry.IsList() && parentEntry.List.Key == lastName {
 				return false
 			}
 			return true // Last element IS the list name → needs a key
@@ -484,7 +490,7 @@ func (c *completion) completeEditPath(tokens, contextPath []string, endsWithSpac
 	if len(tokens) >= 2 {
 		listPath := append(append([]string{}, contextPath...), tokens[0])
 		if listEntry := c.getEntry(listPath); listEntry != nil && listEntry.IsList() {
-			if keyLeaves := strings.Fields(listEntry.Key); len(keyLeaves) > 1 {
+			if keyLeaves := strings.Fields(listEntry.List.Key); len(keyLeaves) > 1 {
 				return keyLeafNameCompletions(keyLeaves[1:], tokens[2:], endsWithSpace)
 			}
 		}
@@ -752,7 +758,7 @@ func (c *completion) holdsListKey(listPath []string, token string) bool {
 	}
 	var keyLeaves []string
 	if listEntry := c.getEntry(listPath); listEntry != nil {
-		keyLeaves = strings.Fields(listEntry.Key)
+		keyLeaves = strings.Fields(listEntry.List.Key)
 	}
 	for i, entry := range tree.GetListOrdered(listPath[len(listPath)-1]) {
 		if isDefaultKey(entry.Key) {
@@ -796,7 +802,7 @@ func (c *completion) listKeyCompletions(listName, prefix string, contextPath []s
 	// that follow come from the entry's children.
 	var keyLeaves []string
 	if listEntry := c.getEntry(listPath); listEntry != nil {
-		keyLeaves = strings.Fields(listEntry.Key)
+		keyLeaves = strings.Fields(listEntry.List.Key)
 	}
 	taken := make(map[string]bool, entryCount)
 	for _, entry := range orderedEntries {
@@ -908,16 +914,22 @@ type enumKeyOption struct {
 //
 // help is the summary each value declares (enumValueSummaries); a value the
 // map does not name comes back with no help rather than with the wrong help.
-func enumKeyVocabulary(keyEntry *gyang.Entry, help map[string]string, taken map[string]bool) []enumKeyOption {
-	if keyEntry == nil || keyEntry.Type == nil || keyEntry.Type.Kind != gyang.Yenum {
+func enumKeyVocabulary(keyEntry *model.Node, help map[string]string, taken map[string]bool) []enumKeyOption {
+	if keyEntry == nil {
 		return nil
 	}
-	if keyEntry.Type.Enum == nil {
+	if keyEntry.Type == nil {
 		return nil
 	}
-
-	options := make([]enumKeyOption, 0, len(keyEntry.Type.Enum.Names()))
-	for _, name := range keyEntry.Type.Enum.Names() {
+	if keyEntry.Type.Kind != model.TypeEnumeration {
+		return nil
+	}
+	names := yang.EnumValueNames(keyEntry)
+	if len(names) == 0 {
+		return nil
+	}
+	options := make([]enumKeyOption, 0, len(names))
+	for _, name := range names {
 		if taken[name] {
 			continue
 		}
@@ -932,7 +944,7 @@ func enumKeyVocabulary(keyEntry *gyang.Entry, help map[string]string, taken map[
 // the list-key form of referenceCompletions, so a key such as a
 // delegated-prefix source completes the names commit accepts before the entry
 // exists. A list with a multi-leaf key, or whose key is no reference, has none.
-func (c *completion) referenceKeyVocabulary(listPath []string, keyEntry *gyang.Entry, keyLeaves []string, taken map[string]bool) []enumKeyOption {
+func (c *completion) referenceKeyVocabulary(listPath []string, keyEntry *model.Node, keyLeaves []string, taken map[string]bool) []enumKeyOption {
 	if len(keyLeaves) != 1 {
 		return nil
 	}
@@ -963,7 +975,7 @@ func (c *completion) referenceKeyVocabulary(listPath []string, keyEntry *gyang.E
 // declares none is absent from the map, so the row it renders carries an
 // empty summary: nothing stands in for a declaration the author did not
 // write. Safe for concurrent use.
-func (c *Completer) enumValueSummaries(entry *gyang.Entry) map[string]string {
+func (c *Completer) enumValueSummaries(entry *model.Node) map[string]string {
 	c.enumSummariesMu.Lock()
 	defer c.enumSummariesMu.Unlock()
 
@@ -971,7 +983,7 @@ func (c *Completer) enumValueSummaries(entry *gyang.Entry) map[string]string {
 		return summaries
 	}
 	if c.enumSummaries == nil {
-		c.enumSummaries = make(map[*gyang.Entry]map[string]string)
+		c.enumSummaries = make(map[*model.Node]map[string]string)
 	}
 	summaries := yang.EnumValueSummaries(entry)
 	c.enumSummaries[entry] = summaries
@@ -1026,7 +1038,7 @@ func (c *completion) navigateTreeToPath(contextPath []string) *config.Tree {
 				// list entry. A multi-leaf address is matched as typed, so
 				// one that spells a key leaf at its default, or out of YANG
 				// order, finds no entry and completes nothing below it.
-				span := config.ListAddressSpan(strings.Fields(entry.Key), contextPath[i+1:], func(string) bool { return false })
+				span := config.ListAddressSpan(strings.Fields(entry.List.Key), contextPath[i+1:], func(string) bool { return false })
 				entries := tree.GetList(part)
 				if entries == nil {
 					return nil
@@ -1061,7 +1073,9 @@ func (c *completion) matchChildren(path []string, prefix string) []Completion {
 	}
 
 	// If this is a leaf, show value hints
-	if entry.Kind == gyang.LeafEntry {
+	//exhaustive:ignore // Leaves yield values and other nodes yield paths.
+	switch entry.Kind {
+	case model.NodeLeaf, model.NodeLeafList:
 		return c.valueCompletions(path, entry, prefix)
 	}
 
@@ -1072,7 +1086,7 @@ func (c *completion) matchChildren(path []string, prefix string) []Completion {
 	skipKey := entry.IsList() && !c.isListNeedingKey(path)
 
 	for _, name := range children {
-		if skipKey && entry.Key == name {
+		if skipKey && entry.List.Key == name {
 			continue // Skip list key — already set as the identifier
 		}
 		if prefix == "" || strings.HasPrefix(name, prefix) {
@@ -1123,7 +1137,7 @@ func (c *completion) matchEditTargets(path []string, prefix string) []Completion
 
 // backendAllowed returns true if the YANG entry should be shown given active backends.
 // No ze:backend annotation means unrestricted (always shown).
-func (c *completion) backendAllowed(entry *gyang.Entry) bool {
+func (c *completion) backendAllowed(entry *model.Node) bool {
 	be := yang.GetBackendExtension(entry)
 	if be == nil || c.backends == nil {
 		return true
@@ -1140,7 +1154,7 @@ func (c *completion) backendAllowed(entry *gyang.Entry) bool {
 
 // valueCompletions returns completions for the value of the leaf at path,
 // whose schema node is entry.
-func (c *completion) valueCompletions(path []string, entry *gyang.Entry, prefix string) []Completion {
+func (c *completion) valueCompletions(path []string, entry *model.Node, prefix string) []Completion {
 	if entry.Type == nil {
 		return []Completion{{Text: "<" + typeHintAny + ">", ShortHelp: typeHintAny, Type: completionHint}}
 	}
@@ -1162,7 +1176,7 @@ func (c *completion) valueCompletions(path []string, entry *gyang.Entry, prefix 
 	}
 
 	// Handle booleans
-	if entry.Type.Kind == gyang.Ybool {
+	if entry.Type.Kind == model.TypeBoolean {
 		return filterCompletions([]Completion{
 			{Text: boolTrue, ShortHelp: "Enable", Type: completionValue},
 			{Text: boolFalse, ShortHelp: "Disable", Type: completionValue},
@@ -1187,7 +1201,8 @@ func (c *completion) valueCompletions(path []string, entry *gyang.Entry, prefix 
 				})
 			}
 		}
-		if len(completions) > 0 || entry.Type.Kind == gyang.Yenum {
+		switch {
+		case len(completions) > 0, entry.Type.Kind == model.TypeEnumeration:
 			return completions
 		}
 	}
@@ -1202,7 +1217,7 @@ func (c *completion) valueCompletions(path []string, entry *gyang.Entry, prefix 
 // path may name, matching prefix: the answer of Validator.ReferenceInstances,
 // the walk commit validation checks the value with, over this call's tree.
 // It answers nil for a leaf that is no reference.
-func (c *completion) referenceCompletions(path []string, entry *gyang.Entry, prefix string) []Completion {
+func (c *completion) referenceCompletions(path []string, entry *model.Node, prefix string) []Completion {
 	if !yang.IsReferenceLeaf(entry) {
 		return nil
 	}
@@ -1263,10 +1278,10 @@ func (c *Completer) referenceDataPath(path []string) ([]string, bool) {
 			continue // the list name is last: no entry address follows
 		}
 		_, hasChild := effectiveChildren(entry)[path[i+1]]
-		if hasChild && entry.Key != path[i+1] {
+		if hasChild && entry.List.Key != path[i+1] {
 			continue
 		}
-		span := config.ListAddressSpan(strings.Fields(entry.Key), path[i+1:], func(string) bool { return false })
+		span := config.ListAddressSpan(strings.Fields(entry.List.Key), path[i+1:], func(string) bool { return false })
 		out = append(out, strings.Join(path[i+1:i+1+span], " "))
 		i += span
 	}
@@ -1276,7 +1291,7 @@ func (c *Completer) referenceDataPath(path []string) ([]string, bool) {
 // validateCompletions returns completions from ze:validate CompleteFn if available.
 // Handles pipe-separated validators by unioning their CompleteFn results.
 // Returns nil if no validator has a CompleteFn.
-func (c *Completer) validateCompletions(entry *gyang.Entry, prefix string) []Completion {
+func (c *Completer) validateCompletions(entry *model.Node, prefix string) []Completion {
 	if c.registry == nil {
 		return nil
 	}
@@ -1334,30 +1349,30 @@ func (c *Completer) validateCompletions(entry *gyang.Entry, prefix string) []Com
 }
 
 // TypeHint returns a hint string for a YANG type.
-func (c *Completer) TypeHint(t *gyang.YangType) string {
+func (c *Completer) TypeHint(t *model.Type) string {
 	if t == nil {
 		return typeHintAny
 	}
 	// Compact hints cover selected types; other kinds use their type names below.
 	//exhaustive:ignore
 	switch t.Kind {
-	case gyang.Ystring:
+	case model.TypeString:
 		return "string"
-	case gyang.Yuint8:
+	case model.TypeUint8:
 		return "0-255"
-	case gyang.Yuint16:
+	case model.TypeUint16:
 		return "0-65535"
-	case gyang.Yuint32:
+	case model.TypeUint32:
 		return "0-4294967295"
-	case gyang.Ybool:
+	case model.TypeBoolean:
 		return "boolean"
-	case gyang.Yenum:
+	case model.TypeEnumeration:
 		return "enum"
 	}
 	// For union types: list member type names for clarity
-	if t.Kind == gyang.Yunion && len(t.Type) > 0 {
-		names := make([]string, 0, len(t.Type))
-		for _, member := range t.Type {
+	if t.Kind == model.TypeUnion && len(t.Union) > 0 {
+		names := make([]string, 0, len(t.Union))
+		for _, member := range t.Union {
 			if member.Name != "" {
 				names = append(names, member.Name)
 			}
@@ -1377,7 +1392,7 @@ func (c *Completer) TypeHint(t *gyang.YangType) string {
 // description statement, and the empty string when it declares none. The text
 // is returned whole, newlines included: the ? box is where it is read, and
 // nothing on the one-line menu row reads it.
-func entryDescription(entry *gyang.Entry) string {
+func entryDescription(entry *model.Node) string {
 	if entry == nil {
 		return ""
 	}
@@ -1386,13 +1401,13 @@ func entryDescription(entry *gyang.Entry) string {
 
 // entryShortHelp returns the one-line summary a YANG entry declares in its
 // ze:help extension, which is what the dropdown row and the ? box heading show.
-func (c *Completer) entryShortHelp(entry *gyang.Entry) string {
+func (c *Completer) entryShortHelp(entry *model.Node) string {
 	if entry == nil {
 		return ""
 	}
 	// A ze:help argument can span lines; collapse it to one line for the row.
-	desc := textbuf.Join(strings.Fields(yang.GetHelpExtension(entry.Exts)), " ")
-	if entry.Mandatory == gyang.TSTrue && !strings.Contains(desc, "(required)") {
+	desc := textbuf.Join(strings.Fields(yang.GetHelpExtension(entry.Extensions)), " ")
+	if entry.Mandatory == model.True && !strings.Contains(desc, "(required)") {
 		if desc == "" {
 			desc = "required"
 		} else {
@@ -1414,7 +1429,7 @@ func (c *Completer) confModuleNames() []string {
 // getEntry returns the YANG entry at the given path.
 // Handles list keys by skipping key values (e.g., "peer", "1.1.1.1" → navigate to peer list children).
 // Searches all config modules to find the path root.
-func (c *Completer) getEntry(path []string) *gyang.Entry {
+func (c *Completer) getEntry(path []string) *model.Node {
 	if c.schema == nil {
 		return nil
 	}
@@ -1448,11 +1463,11 @@ func (c *Completer) getEntry(path []string) *gyang.Entry {
 			nextPart := path[i+1]
 			children := effectiveChildren(entry)
 			_, hasChild := children[nextPart]
-			isKeyLeaf := entry.Key == nextPart
+			isKeyLeaf := entry.List.Key == nextPart
 			if !hasChild || isKeyLeaf {
 				// Next element opens the entry address: skip it, and a
 				// multi-leaf key's `name value` pairs after it.
-				i += config.ListAddressSpan(strings.Fields(entry.Key), path[i+1:], func(string) bool { return false })
+				i += config.ListAddressSpan(strings.Fields(entry.List.Key), path[i+1:], func(string) bool { return false })
 			}
 		}
 	}
@@ -1460,89 +1475,45 @@ func (c *Completer) getEntry(path []string) *gyang.Entry {
 	return entry
 }
 
-// mergedRoot returns a virtual root entry with children from all config modules.
-// When multiple modules declare a top-level container with the same name (the
-// augment pattern, e.g. "environment"), their Dir maps are merged recursively
-// so the caller sees the union of all augmentations.
-func (c *Completer) mergedRoot() *gyang.Entry {
-	groups := make(map[string][]*gyang.Entry)
-	for _, modName := range c.confModuleNames() {
-		modEntry := c.schema.GetEntry(modName)
-		if modEntry == nil || modEntry.Dir == nil {
-			continue
-		}
-		for name, child := range modEntry.Dir {
-			groups[name] = append(groups[name], child)
+// mergedRoot collects the top-level nodes of the linked config modules.
+func (c *Completer) mergedRoot() *model.Node {
+	root := &model.Node{Kind: model.NodeContainer}
+	for _, name := range c.confModuleNames() {
+		for child := range c.schema.ModuleRoot(name).Children() {
+			root.Children = append(root.Children, child.Node())
 		}
 	}
-	if len(groups) == 0 {
+	if len(root.Children) == 0 {
 		return nil
-	}
-	root := &gyang.Entry{
-		Kind: gyang.DirectoryEntry,
-		Dir:  make(map[string]*gyang.Entry, len(groups)),
-	}
-	for name, children := range groups {
-		root.Dir[name] = mergeAugmentedEntries(children)
 	}
 	return root
 }
 
-// findModuleEntry searches all config modules for a top-level child by name.
-// When multiple modules declare the same top-level container (augment), their
-// entries are merged recursively so the caller sees the union of all fields.
-func (c *Completer) findModuleEntry(name string) *gyang.Entry {
-	var matches []*gyang.Entry
+// findModuleEntry finds the sole owner of a top-level schema node. Linked
+// augments already share the owner's tree.
+func (c *Completer) findModuleEntry(name string) *model.Node {
 	for _, modName := range c.confModuleNames() {
-		modEntry := c.schema.GetEntry(modName)
-		if modEntry == nil || modEntry.Dir == nil {
-			continue
-		}
-		if child, ok := modEntry.Dir[name]; ok {
-			matches = append(matches, child)
+		if child := c.schema.ModuleRoot(modName).Child(name).Node(); child != nil {
+			return child
 		}
 	}
-	return mergeAugmentedEntries(matches)
+	return nil
 }
 
-// mergeAugmentedEntries returns a virtual entry whose Dir is the recursive
-// union of the inputs' Dir maps. When the same child name appears in more
-// than one input, those children are merged in turn. Non-Dir fields are
-// taken from the first entry (YANG augment semantics keep the original
-// container's Kind/Node/etc.). Returns nil for an empty list; returns the
-// single input unchanged when len==1 to avoid wrapping real entries.
-//
-// The one exception to "first entry wins" is the LONG explanation, which the
-// YANG description statement declares. Ze lets several modules declare the
-// same node so that a plugin can attach its leaves without importing the
-// module that owns the node, and every one of those declarations carries its
-// own description. Taking the first left the explanations of all the others
-// unreachable, and the winner was decided by nothing more than the
-// alphabetical order of the module names. The merged entry therefore carries
-// every declaration's description, joined.
-//
-// The SUMMARY, which the ze:help extension declares, is the same exception for
-// the same reason. Nothing in the schema says which module OWNS a shared node,
-// so a row that showed the first declaration showed whichever module sorts
-// first: `interface` read as the cos plugin's scaffolding text, because
-// ze-cos-conf sorts before ze-iface-conf, and a declaration carrying no summary
-// at all erased one that did. The merged entry therefore carries every
-// declaration's summary, joined onto the one line the row draws.
-//
-// The joined text is not measured against command.MaxDescriptionBytes. That bound
-// governs one DECLARATION, and the ? box draws what fits in any case
-// (renderExplanationBox, model_render.go).
-func mergeAugmentedEntries(entries []*gyang.Entry) *gyang.Entry {
+// mergeAugmentedEntries creates a completion view for a name shared between
+// schema branches, joining their children and distinct help texts. The shared
+// compiled nodes and their slices stay immutable.
+func mergeAugmentedEntries(entries []*model.Node) *model.Node {
 	if len(entries) == 0 {
 		return nil
 	}
 	if len(entries) == 1 {
 		return entries[0]
 	}
-	groups := make(map[string][]*gyang.Entry)
+	groups := make(map[string][]*model.Node)
 	for _, e := range entries {
-		for name, child := range e.Dir {
-			groups[name] = append(groups[name], child)
+		for _, child := range e.Children {
+			groups[child.Name] = append(groups[child.Name], child)
 		}
 	}
 	explanation, joined := mergeDescriptions(entries)
@@ -1555,12 +1526,12 @@ func mergeAugmentedEntries(entries []*gyang.Entry) *gyang.Entry {
 		merged.Description = explanation
 	}
 	if summarized {
-		merged.Exts = summary
+		merged.Extensions = summary
 	}
 	if len(groups) > 0 {
-		merged.Dir = make(map[string]*gyang.Entry, len(groups))
-		for name, children := range groups {
-			merged.Dir[name] = mergeAugmentedEntries(children)
+		merged.Children = make([]*model.Node, 0, len(groups))
+		for _, name := range slices.Sorted(maps.Keys(groups)) {
+			merged.Children = append(merged.Children, mergeAugmentedEntries(groups[name]))
 		}
 	}
 	return &merged
@@ -1576,11 +1547,14 @@ func mergeAugmentedEntries(entries []*gyang.Entry) *gyang.Entry {
 // sentence of its own. The list is written to the merged COPY of the first
 // entry, never to the entry the loader parsed, for the reason mergeDescriptions
 // gives: that one is shared by every reader of the schema tree.
-func mergeHelpExts(entries []*gyang.Entry) ([]*gyang.Statement, bool) {
+func mergeHelpExts(entries []*model.Node) ([]model.Extension, bool) {
 	var texts []string
 	for _, e := range entries {
-		text := yang.GetHelpExtension(e.Exts)
-		if text == "" || slices.Contains(texts, text) {
+		text := yang.GetHelpExtension(e.Extensions)
+		if text == "" {
+			continue
+		}
+		if slices.Contains(texts, text) {
 			continue
 		}
 		texts = append(texts, text)
@@ -1591,7 +1565,7 @@ func mergeHelpExts(entries []*gyang.Entry) ([]*gyang.Statement, bool) {
 	// One summary the first entry already carries needs no copy. One it does
 	// NOT carry does: it belongs to a later declaration, and answering false
 	// here would leave the row with the empty summary of a silent module.
-	if len(texts) == 1 && yang.GetHelpExtension(entries[0].Exts) == texts[0] {
+	if len(texts) == 1 && yang.GetHelpExtension(entries[0].Extensions) == texts[0] {
 		return nil, false
 	}
 	var tb textbuf.Buffer
@@ -1601,18 +1575,14 @@ func mergeHelpExts(entries []*gyang.Entry) ([]*gyang.Statement, bool) {
 		}
 		tb.Str(text)
 	}
-	merged := make([]*gyang.Statement, 0, len(entries[0].Exts)+1)
-	for _, ext := range entries[0].Exts {
+	merged := make([]model.Extension, 0, len(entries[0].Extensions)+1)
+	for _, ext := range entries[0].Extensions {
 		if yang.IsHelpExtension(ext) {
 			continue
 		}
 		merged = append(merged, ext)
 	}
-	return append(merged, &gyang.Statement{
-		Keyword:     yang.HelpExtensionKeyword,
-		HasArgument: true,
-		Argument:    tb.String(),
-	}), true
+	return append(merged, yang.MakeHelpExtension(tb.String())), true
 }
 
 // mergeDescriptions answers the long explanation a merged entry carries when
@@ -1623,7 +1593,7 @@ func mergeHelpExts(entries []*gyang.Entry) ([]*gyang.Statement, bool) {
 // The joined text is written to the merged COPY of the first entry, never to
 // the entry the loader parsed: that one is shared by every reader of the
 // schema tree, so writing to it would change what an unrelated caller sees.
-func mergeDescriptions(entries []*gyang.Entry) (string, bool) {
+func mergeDescriptions(entries []*model.Node) (string, bool) {
 	var texts []string
 	for _, e := range entries {
 		text := e.Description
@@ -1655,68 +1625,37 @@ func mergeDescriptions(entries []*gyang.Entry) (string, bool) {
 	return tb.String(), true
 }
 
-func effectiveChildren(entry *gyang.Entry) map[string]*gyang.Entry {
-	if entry == nil || entry.Dir == nil {
+func effectiveChildren(entry *model.Node) map[string]*model.Node {
+	if entry == nil {
 		return nil
 	}
-	out := make(map[string]*gyang.Entry, len(entry.Dir))
-	var walk func(node *gyang.Entry)
-	walk = func(node *gyang.Entry) {
-		if node == nil || node.Dir == nil {
-			return
+	var children map[string]*model.Node
+	for child := range entry.DefinitionChildren() {
+		if children == nil {
+			children = make(map[string]*model.Node, len(entry.Children))
 		}
-		for name, child := range node.Dir {
-			if child == nil {
-				continue
-			}
-			if child.IsChoice() || child.IsCase() {
-				walk(child)
-				continue
-			}
-			if existing, ok := out[name]; ok {
-				out[name] = mergeAugmentedEntries([]*gyang.Entry{existing, child})
-				continue
-			}
-			out[name] = child
+		if existing, seen := children[child.Name]; seen {
+			child = mergeAugmentedEntries([]*model.Node{existing, child})
 		}
+		children[child.Name] = child
 	}
-	walk(entry)
-	if len(out) == 0 {
-		return nil
-	}
-	return out
+	return children
 }
 
-func effectiveChild(entry *gyang.Entry, name string) *gyang.Entry {
-	if entry == nil || entry.Dir == nil {
+func effectiveChild(entry *model.Node, name string) *model.Node {
+	if entry == nil {
 		return nil
 	}
-	var find func(node *gyang.Entry) *gyang.Entry
-	find = func(node *gyang.Entry) *gyang.Entry {
-		if node == nil || node.Dir == nil {
-			return nil
+	for child := range entry.DefinitionChildren() {
+		if child.Name == name {
+			return child
 		}
-		for k, child := range node.Dir {
-			if child == nil {
-				continue
-			}
-			if child.IsChoice() || child.IsCase() {
-				if found := find(child); found != nil {
-					return found
-				}
-				continue
-			}
-			if k == name {
-				return child
-			}
-		}
-		return nil
 	}
-	return find(entry)
+	return nil
 }
 
 // getSortedChildren returns sorted child names.
-func (c *Completer) getSortedChildren(entry *gyang.Entry) []string {
+func (c *Completer) getSortedChildren(entry *model.Node) []string {
 	childrenMap := effectiveChildren(entry)
 	if len(childrenMap) == 0 {
 		return nil
@@ -1775,7 +1714,7 @@ func (c *Completer) ValidateValueAtPath(path []string, value string) error {
 	if entry == nil {
 		return fmt.Errorf("unknown path: %s", textbuf.Join(path, " "))
 	}
-	if entry.Kind != gyang.LeafEntry {
+	if !entry.IsLeaf() && !entry.IsLeafList() {
 		return fmt.Errorf("%s is not a leaf -- did you forget a value?", path[len(path)-1])
 	}
 	// Reject config false paths — read-only state cannot be set.
@@ -1787,7 +1726,7 @@ func (c *Completer) ValidateValueAtPath(path []string, value string) error {
 	// (e.g., "address" in "peer 1.1.1.1" is the key, not a settable field)
 	if len(path) >= 2 {
 		parentEntry := c.getEntry(path[:len(path)-1])
-		if parentEntry != nil && parentEntry.IsList() && parentEntry.Key == path[len(path)-1] {
+		if parentEntry != nil && parentEntry.IsList() && parentEntry.List.Key == path[len(path)-1] {
 			return fmt.Errorf("%s is the list key (already set as the identifier)", path[len(path)-1])
 		}
 	}

@@ -140,11 +140,11 @@ func nativeLeafListSchema(t *testing.T, moduleName, content, root string) *Schem
 	require.NoError(t, loader.AddModuleFromText(moduleName+".yang", content))
 	resolved, err := loader.Resolve()
 	require.NoError(t, err)
-	module := resolved.GetEntry(moduleName)
-	require.NotNil(t, module)
-	entry := module.Dir[root]
-	require.NotNil(t, entry)
-	var builder schemaBuilder
+	module := resolved.ModuleRoot(moduleName)
+	require.True(t, module.Valid())
+	entry := module.Child(root)
+	require.True(t, entry.Valid())
+	builder := schemaBuilder{resolved: resolved}
 	node := builder.yangToNode(entry, root)
 	require.NoError(t, builder.err())
 	schema := NewSchema()

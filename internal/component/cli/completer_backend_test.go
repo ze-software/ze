@@ -4,10 +4,9 @@ import (
 	"slices"
 	"testing"
 
-	gyang "github.com/openconfig/goyang/pkg/yang"
-
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/config/yang"
+	"github.com/ze-software/ze/internal/component/config/yang/model"
 )
 
 // backendProbeModule declares two containers a component could declare. Neither
@@ -164,24 +163,24 @@ func TestDeriveBackendsReadsADerivedRoot(t *testing.T) {
 
 // findSchemaLeaf resolves a slash path against every loaded conf module and
 // answers the named leaf under it, or nil when no module declares it.
-func findSchemaLeaf(t *testing.T, loader *yang.Resolved, path, leaf string) *gyang.Entry {
+func findSchemaLeaf(t *testing.T, loader *yang.Resolved, path, leaf string) *model.Node {
 	t.Helper()
 
 	for _, module := range loader.ConfModuleNames() {
-		entry := loader.GetEntry(module)
-		if entry == nil {
+		entry := loader.ModuleRoot(module)
+		if !entry.Valid() {
 			continue
 		}
 		for _, segment := range config.SplitPath(path) {
-			entry = entry.Dir[segment]
-			if entry == nil {
+			entry = entry.Child(segment)
+			if !entry.Valid() {
 				break
 			}
 		}
-		if entry == nil {
+		if !entry.Valid() {
 			continue
 		}
-		if child := entry.Dir[leaf]; child != nil {
+		if child := entry.Child(leaf).Node(); child != nil {
 			return child
 		}
 	}

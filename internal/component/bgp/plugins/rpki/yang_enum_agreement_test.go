@@ -19,12 +19,12 @@ import (
 	"slices"
 	"testing"
 
-	gyang "github.com/openconfig/goyang/pkg/yang"
 	"github.com/stretchr/testify/require"
 
 	rpkiyang "github.com/ze-software/ze/internal/component/bgp/plugins/rpki/yang"
 	bgpyang "github.com/ze-software/ze/internal/component/bgp/yang"
 	configyang "github.com/ze-software/ze/internal/component/config/yang"
+	"github.com/ze-software/ze/internal/component/config/yang/model"
 	hubyang "github.com/ze-software/ze/internal/component/hub/yang"
 )
 
@@ -69,19 +69,18 @@ func yangModel(t *testing.T) *configyang.Resolved {
 func yangEnumValues(t *testing.T, module string, path ...string) []string {
 	t.Helper()
 
-	entry := yangModel(t).GetEntry(module)
-	require.NotNil(t, entry, "YANG module %s is not loaded", module)
+	cursor := yangModel(t).ModuleRoot(module)
+	require.True(t, cursor.Valid(), "YANG module %s is not loaded", module)
 	for _, step := range path {
-		entry = entry.Dir[step]
-		require.NotNil(t, entry, "YANG module %s declares no %s under %v", module, step, path)
+		cursor = cursor.Child(step)
+		require.True(t, cursor.Valid(), "YANG module %s declares no %s under %v", module, step, path)
 	}
+	entry := cursor.Node()
 	require.NotNil(t, entry.Type, "YANG leaf %s/%v has no type", module, path)
-	require.Equal(t, gyang.Yenum, entry.Type.Kind, "YANG leaf %s/%v is not an enumeration", module, path)
-	require.NotNil(t, entry.Type.Enum, "YANG leaf %s/%v declares no enumeration values", module, path)
+	require.Equal(t, model.TypeEnumeration, entry.Type.Kind, "YANG leaf %s/%v is not an enumeration", module, path)
+	require.NotEmpty(t, entry.Type.Enums, "YANG leaf %s/%v declares no enumeration values", module, path)
 
-	values := slices.Clone(entry.Type.Enum.Names())
-	slices.Sort(values)
-	return values
+	return configyang.EnumValueNames(entry)
 }
 
 // TestASPAPolicyNamesMatchTheYANGModel proves aspaPolicyNames spells the

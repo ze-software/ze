@@ -9,7 +9,7 @@ import (
 	"maps"
 	"slices"
 
-	"github.com/openconfig/goyang/pkg/yang"
+	"github.com/ze-software/ze/internal/component/config/yang/model"
 )
 
 // ReferenceInstances answers, sorted, the values the reference leaf at
@@ -30,13 +30,13 @@ import (
 func (v *Validator) ReferenceInstances(root map[string]any, leafPath []string) []string {
 	w := newReferenceWalk(v)
 	leaf, frames := w.leafFrames(root, leafPath)
-	if leaf == nil {
+	if !leaf.Valid() {
 		return nil
 	}
 	found := make(map[string]string)
-	w.typeInstances(leaf, leaf.Type, frames, found)
+	w.typeInstances(leaf, leaf.Node().Type, frames, found)
 	values := slices.Collect(maps.Values(found))
-	if source := GetReferenceExtension(leaf); source != "" {
+	if source := GetReferenceExtension(leaf.Node()); source != "" {
 		answer, err := w.sourceInstances(leaf, source, frames)
 		if err == nil {
 			values = append(values, answer.Names...)
@@ -53,33 +53,33 @@ func (v *Validator) ReferenceInstances(root map[string]any, leafPath []string) [
 // nodes from the root down to its parent, numbered as the walk numbers the
 // nodes it descends through. It answers a nil leaf for a path the schema does
 // not describe or that names no leaf.
-func (w *referenceWalk) leafFrames(root map[string]any, leafPath []string) (*yang.Entry, []dataNode) {
+func (w *referenceWalk) leafFrames(root map[string]any, leafPath []string) (Cursor, []dataNode) {
 	if len(leafPath) < 2 {
-		return nil, nil
+		return Cursor{}, nil
 	}
 	frames := []dataNode{{data: root, id: w.nodeID()}}
-	var entries []*yang.Entry
+	var entries []Cursor
 	data := root
 	last := len(leafPath) - 1
 	for i := 0; i < last; i++ {
 		name := leafPath[i]
 		if i == 0 {
-			entries = w.v.topLevel(nil, name)
+			entries = w.v.topLevel(Cursor{}, name)
 		} else {
 			entries = childrenOf(entries, name)
 		}
 		if len(entries) == 0 {
-			return nil, nil
+			return Cursor{}, nil
 		}
 		if isLeafNode(entries[0]) {
-			return nil, nil
+			return Cursor{}, nil
 		}
 		data, _ = data[name].(map[string]any) // an absent node reads as empty
 		node := dataNode{entries: entries}
-		if entries[0].IsList() {
+		if entries[0].Node().IsList() {
 			i++
 			if i == last {
-				return nil, nil // a list name with no entry key names no leaf
+				return Cursor{}, nil // a list name with no entry key names no leaf
 			}
 			node.key = leafPath[i]
 			data, _ = data[node.key].(map[string]any) // an absent entry reads as empty
@@ -89,11 +89,11 @@ func (w *referenceWalk) leafFrames(root map[string]any, leafPath []string) (*yan
 		frames = append(frames, node)
 	}
 	leaf := childOf(entries, leafPath[last])
-	if leaf == nil {
-		return nil, nil
+	if !leaf.Valid() {
+		return Cursor{}, nil
 	}
 	if !isLeafNode(leaf) {
-		return nil, nil
+		return Cursor{}, nil
 	}
 	return leaf, frames
 }
@@ -102,10 +102,10 @@ func (w *referenceWalk) leafFrames(root map[string]any, leafPath []string) (*yan
 // Several modules declare one top-level container (system), each attaching
 // its own children, so a node below it is looked up under every module's
 // copy: the first copy alone may not hold the child the path names.
-func childrenOf(parents []*yang.Entry, name string) []*yang.Entry {
-	var children []*yang.Entry
+func childrenOf(parents []Cursor, name string) []Cursor {
+	var children []Cursor
 	for _, parent := range parents {
-		if child := schemaChild(parent, name); child != nil {
+		if child := parent.DataChild(name); child.Valid() {
 			children = append(children, child)
 		}
 	}
@@ -116,21 +116,21 @@ func childrenOf(parents []*yang.Entry, name string) []*yang.Entry {
 // leafref paths of yangType reach from leaf, whose parent closes frames: its
 // own path, or each leafref member of a union. The recursion is bounded by
 // the union nesting the module declares.
-func (w *referenceWalk) typeInstances(leaf *yang.Entry, yangType *yang.YangType, frames []dataNode, found map[string]string) {
+func (w *referenceWalk) typeInstances(leaf Cursor, yangType *model.Type, frames []dataNode, found map[string]string) {
 	if yangType == nil {
 		return
 	}
 	// only the leafref, whose path names instances, and the union that can hold one
 	//exhaustive:ignore
 	switch yangType.Kind {
-	case yang.Yleafref:
+	case model.TypeLeafref:
 		resolved := w.leafrefTarget(leaf, yangType)
 		if resolved.err != nil {
 			return // the leafref cannot resolve, so it names no instance; commit refuses its value
 		}
 		maps.Copy(found, w.instancesAt(leaf, resolved, yangType, frames))
-	case yang.Yunion:
-		for _, member := range yangType.Type {
+	case model.TypeUnion:
+		for _, member := range yangType.Union {
 			w.typeInstances(leaf, member, frames, found)
 		}
 	}
@@ -140,12 +140,6 @@ func (w *referenceWalk) typeInstances(leaf *yang.Entry, yangType *yang.YangType,
 // entry: its type is, or has a union member that is, a leafref or an
 // instance-identifier, or it carries a ze:reference source. Completion asks it
 // before lowering the tree for ReferenceInstances.
-func IsReferenceLeaf(e *yang.Entry) bool {
-	if e == nil {
-		return false
-	}
-	if GetReferenceExtension(e) != "" {
-		return true
-	}
-	return typeHoldsReference(e.Type)
+func IsReferenceLeaf(node *model.Node) bool {
+	return node != nil && (GetReferenceExtension(node) != "" || typeHoldsReference(node.Type))
 }

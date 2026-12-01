@@ -159,7 +159,7 @@ func TestRFC7950ModuleLoadAccepted(t *testing.T) {
 	require.NoError(t, loader.AddModuleFromText("m.yang", `module m { namespace "urn:m"; prefix m; leaf `+long+` { type string; } }`))
 	schema, err := loader.Resolve()
 	require.NoError(t, err)
-	entry := schema.GetEntry("m")
-	require.NotNil(t, entry)
-	assert.NotNil(t, entry.Dir[long], "the 64-character identifier must be found in the entry tree")
+	entry := schema.ModuleRoot("m")
+	require.True(t, entry.Valid())
+	assert.NotNil(t, entry.Child(long).Node(), "the 64-character identifier must be found in the entry tree")
 }

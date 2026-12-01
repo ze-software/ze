@@ -16,25 +16,27 @@ func TestSchema_ZeAuthzOwnsSharedAuthenticationUsers(t *testing.T) {
 	schema, err := loader.Resolve()
 	require.NoError(t, err)
 
-	module := schema.GetModule("ze-authz-conf")
-	require.NotNil(t, module, "ze-authz-conf module should exist in every composition")
-	assert.Equal(t, "urn:ze:authz:conf", module.Namespace.Name)
+	module, held := schema.Module("ze-authz-conf")
+	require.True(t, held, "ze-authz-conf module should exist in every composition")
+	assert.Equal(t, "urn:ze:authz:conf", module.Namespace)
 
-	entry := schema.GetEntry("ze-system-conf")
-	require.NotNil(t, entry)
-	system := entry.Dir["system"]
+	entry := schema.ModuleRoot("ze-system-conf")
+	require.True(t, entry.Valid())
+	system := entry.Child("system").Node()
 	require.NotNil(t, system, "ze-system-conf must own the shared system container")
-	assert.Equal(t, "urn:ze:system:conf", system.Namespace().Name)
-	authentication := system.Dir["authentication"]
+	owner, held := schema.Module(system.Module)
+	require.True(t, held)
+	assert.Equal(t, "urn:ze:system:conf", owner.Namespace)
+	authentication := system.Child("authentication")
 	require.NotNil(t, authentication, "authz must own shared authentication data")
-	assert.Equal(t, module.Namespace.Name, authentication.Namespace().Name)
-	user := authentication.Dir["user"]
+	assert.Equal(t, module.Name, authentication.Module)
+	user := authentication.Child("user")
 	require.NotNil(t, user, "authz must own the shared user list")
-	assert.Equal(t, module.Namespace.Name, user.Namespace().Name)
-	assert.Equal(t, "name", user.Key)
+	assert.Equal(t, module.Name, user.Module)
+	assert.Equal(t, "name", user.List.Key)
 
 	for _, field := range []string{"name", "password", "plaintext-password", "profile"} {
-		assert.NotNil(t, user.Dir[field], "authz user must own shared field %q", field)
+		assert.NotNil(t, user.Child(field), "authz user must own shared field %q", field)
 	}
-	assert.Nil(t, user.Dir["public-keys"], "SSH public keys belong only to the ze_ssh augment")
+	assert.Nil(t, user.Child("public-keys"), "SSH public keys belong only to the ze_ssh augment")
 }

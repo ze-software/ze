@@ -13,6 +13,7 @@ import (
 	_ "github.com/ze-software/ze/internal/component/bgp/yang"
 	_ "github.com/ze-software/ze/internal/component/hub/yang"
 	_ "github.com/ze-software/ze/internal/core/ipc/yang"
+	"github.com/ze-software/ze/internal/test/yangsource"
 )
 
 // loadAllAPIModules loads core + all API YANG modules for testing.
@@ -44,8 +45,8 @@ func TestYANGAPIModuleLoad(t *testing.T) {
 
 	for _, name := range modules {
 		t.Run(name, func(t *testing.T) {
-			mod := loader.GetModule(name)
-			require.NotNil(t, mod, "module %s should be loaded", name)
+			mod, held := loader.Module(name)
+			require.True(t, held, "module %s should be loaded", name)
 			assert.Equal(t, name, mod.Name)
 		})
 	}
@@ -58,8 +59,8 @@ func TestYANGAPIModuleLoad(t *testing.T) {
 func TestYANGIPCGroupings(t *testing.T) {
 	loader := loadAllAPIModules(t)
 
-	typesMod := loader.GetModule("ze-types")
-	require.NotNil(t, typesMod, "ze-types should be loaded")
+	typesMod, held := loader.Module("ze-types")
+	require.True(t, held, "ze-types should be loaded")
 
 	groupings := []string{
 		"peer-info",
@@ -72,7 +73,7 @@ func TestYANGIPCGroupings(t *testing.T) {
 	for _, name := range groupings {
 		t.Run(name, func(t *testing.T) {
 			found := false
-			for _, g := range typesMod.Grouping {
+			for _, g := range typesMod.Groupings {
 				if g.Name == name {
 					found = true
 					break
@@ -90,7 +91,7 @@ func TestYANGIPCGroupings(t *testing.T) {
 func TestYANGIPCTypedefs(t *testing.T) {
 	loader := loadAllAPIModules(t)
 
-	typesMod := loader.GetModule("ze-types")
+	typesMod := yangsource.Module(t, loader, "ze-types")
 	require.NotNil(t, typesMod, "ze-types should be loaded")
 
 	typedefs := []string{
@@ -122,8 +123,8 @@ func TestYANGIPCTypedefs(t *testing.T) {
 func TestYANGBGPAPIRPCs(t *testing.T) {
 	loader := loadAllAPIModules(t)
 
-	mod := loader.GetModule("ze-bgp-api")
-	require.NotNil(t, mod)
+	mod, held := loader.Module("ze-bgp-api")
+	require.True(t, held)
 
 	expectedRPCs := []string{
 		"help", "command-list", "command-help", "command-complete",
@@ -137,7 +138,7 @@ func TestYANGBGPAPIRPCs(t *testing.T) {
 	}
 
 	rpcNames := make(map[string]bool)
-	for _, r := range mod.RPC {
+	for _, r := range mod.RPCs {
 		rpcNames[r.Name] = true
 	}
 
@@ -155,8 +156,8 @@ func TestYANGBGPAPIRPCs(t *testing.T) {
 func TestYANGBGPAPINotifications(t *testing.T) {
 	loader := loadAllAPIModules(t)
 
-	mod := loader.GetModule("ze-bgp-api")
-	require.NotNil(t, mod)
+	mod, held := loader.Module("ze-bgp-api")
+	require.True(t, held)
 
 	expectedNotifs := []string{
 		"peer-state-change",
@@ -169,7 +170,7 @@ func TestYANGBGPAPINotifications(t *testing.T) {
 	}
 
 	notifNames := make(map[string]bool)
-	for _, n := range mod.Notification {
+	for _, n := range mod.Notifications {
 		notifNames[n.Name] = true
 	}
 
@@ -187,8 +188,8 @@ func TestYANGBGPAPINotifications(t *testing.T) {
 func TestYANGSystemAPIRPCs(t *testing.T) {
 	loader := loadAllAPIModules(t)
 
-	mod := loader.GetModule("ze-system-api")
-	require.NotNil(t, mod)
+	mod, held := loader.Module("ze-system-api")
+	require.True(t, held)
 
 	expectedRPCs := []string{
 		"help", "version-software", "version-api",
@@ -198,7 +199,7 @@ func TestYANGSystemAPIRPCs(t *testing.T) {
 	}
 
 	rpcNames := make(map[string]bool)
-	for _, r := range mod.RPC {
+	for _, r := range mod.RPCs {
 		rpcNames[r.Name] = true
 	}
 
@@ -216,15 +217,15 @@ func TestYANGSystemAPIRPCs(t *testing.T) {
 func TestYANGRibAPIRPCs(t *testing.T) {
 	loader := loadAllAPIModules(t)
 
-	mod := loader.GetModule("ze-rib-api")
-	require.NotNil(t, mod)
+	mod, held := loader.Module("ze-rib-api")
+	require.True(t, held)
 
 	expectedRPCs := []string{
 		"show", "best", "best-status", "clear-in", "clear-out", "status",
 	}
 
 	rpcNames := make(map[string]bool)
-	for _, r := range mod.RPC {
+	for _, r := range mod.RPCs {
 		rpcNames[r.Name] = true
 	}
 
@@ -242,15 +243,15 @@ func TestYANGRibAPIRPCs(t *testing.T) {
 func TestYANGRibAPINotifications(t *testing.T) {
 	loader := loadAllAPIModules(t)
 
-	mod := loader.GetModule("ze-rib-api")
-	require.NotNil(t, mod)
+	mod, held := loader.Module("ze-rib-api")
+	require.True(t, held)
 
 	expectedNotifs := []string{
 		"rib-change",
 	}
 
 	notifNames := make(map[string]bool)
-	for _, n := range mod.Notification {
+	for _, n := range mod.Notifications {
 		notifNames[n.Name] = true
 	}
 
@@ -268,8 +269,8 @@ func TestYANGRibAPINotifications(t *testing.T) {
 func TestYANGPluginAPIRPCs(t *testing.T) {
 	loader := loadAllAPIModules(t)
 
-	mod := loader.GetModule("ze-plugin-api")
-	require.NotNil(t, mod)
+	mod, held := loader.Module("ze-plugin-api")
+	require.True(t, held)
 
 	expectedRPCs := []string{
 		"help", "command-list", "command-help", "command-complete",
@@ -277,7 +278,7 @@ func TestYANGPluginAPIRPCs(t *testing.T) {
 	}
 
 	rpcNames := make(map[string]bool)
-	for _, r := range mod.RPC {
+	for _, r := range mod.RPCs {
 		rpcNames[r.Name] = true
 	}
 

@@ -3,36 +3,36 @@ package yang
 import (
 	"testing"
 
-	gyang "github.com/openconfig/goyang/pkg/yang"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/ze-software/ze/internal/component/config/yang/model"
 )
 
 // minElementsListEntry builds a root directory carrying a keyed list "peer"
 // bound by min-elements, so walkTree reaches checkCardinality on the list path.
-func minElementsListEntry(min uint64) *gyang.Entry {
-	list := &gyang.Entry{
-		Name:     "peer",
-		Kind:     gyang.DirectoryEntry,
-		Key:      "name",
-		ListAttr: &gyang.ListAttr{MinElements: min, MaxElements: maxUint64},
-		Dir: map[string]*gyang.Entry{
-			"name": {Name: "name", Kind: gyang.LeafEntry, Type: &gyang.YangType{Kind: gyang.Ystring, Name: "string"}},
+func minElementsListEntry(min uint64) *model.Node {
+	list := &model.Node{
+		Name: "peer",
+		Kind: model.NodeList,
+		List: &model.List{Key: "name", MinElements: min, MaxElements: maxUint64},
+		Children: []*model.Node{
+			{Name: "name", Kind: model.NodeLeaf, Type: &model.Type{Kind: model.TypeString, Name: "string"}},
 		},
 	}
-	return &gyang.Entry{
-		Name: "root",
-		Kind: gyang.DirectoryEntry,
-		Dir:  map[string]*gyang.Entry{"peer": list},
+	return &model.Node{
+		Name:     "root",
+		Kind:     model.NodeContainer,
+		Children: []*model.Node{list},
 	}
 }
 
 // cardinalityMessages returns the messages of the cardinality errors walkTree
 // reported for data under entry.
-func cardinalityMessages(entry *gyang.Entry, data map[string]any) []string {
+func cardinalityMessages(entry *model.Node, data map[string]any) []string {
 	v := &Validator{}
 	var errs []ValidationError
-	v.walkTree("root", entry, data, &errs)
+	v.walkTree("root", NodeCursor(entry), data, &errs)
 	var got []string
 	for _, e := range errs {
 		if e.Type == ErrTypeCardinality {
@@ -85,7 +85,7 @@ func TestRFC7950MinElementsViolated(t *testing.T) {
 
 // boolType is the goyang type a boolean leaf carries, so the test enters
 // validateBoolean through the ValidateType switch.
-var boolType = &gyang.YangType{Kind: gyang.Ybool, Name: "boolean"}
+var boolType = &model.Type{Kind: model.TypeBoolean, Name: "boolean"}
 
 // TestRFC7950BooleanLowercaseAccepted feeds the two lexical forms the RFC
 // defines through the type switch and expects both accepted.

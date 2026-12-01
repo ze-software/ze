@@ -6,9 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	gyang "github.com/openconfig/goyang/pkg/yang"
-
 	configyang "github.com/ze-software/ze/internal/component/config/yang"
+	"github.com/ze-software/ze/internal/component/config/yang/model"
 )
 
 // TestReceivePolicyValuesMatchTheExaBGPModel proves the Go constants
@@ -32,15 +31,14 @@ func TestReceivePolicyValuesMatchTheExaBGPModel(t *testing.T) {
 	neighbor := exabgpNeighborEntry(t)
 	for _, tc := range cases {
 		t.Run(tc.leaf, func(t *testing.T) {
-			leaf := neighbor.Dir[tc.leaf]
+			leaf := neighbor.Child(tc.leaf)
 			if leaf == nil {
 				t.Fatalf("exabgp.yang declares no neighbor leaf %s", tc.leaf)
 			}
-			if leaf.Type == nil || leaf.Type.Kind != gyang.Yenum || leaf.Type.Enum == nil {
+			if leaf.Type == nil || leaf.Type.Kind != model.TypeEnumeration || len(leaf.Type.Enums) == 0 {
 				t.Fatalf("exabgp.yang neighbor leaf %s is not an enumeration", tc.leaf)
 			}
-			declared := slices.Clone(leaf.Type.Enum.Names())
-			slices.Sort(declared)
+			declared := configyang.EnumValueNames(leaf)
 			known := slices.Clone(tc.known)
 			slices.Sort(known)
 			if !slices.Equal(declared, known) {
@@ -52,7 +50,7 @@ func TestReceivePolicyValuesMatchTheExaBGPModel(t *testing.T) {
 
 // exabgpNeighborEntry answers the `neighbor` list of the exabgp.yang module,
 // loaded the way exaBGPSchema loads it, and FAILS rather than answering nil.
-func exabgpNeighborEntry(t *testing.T) *gyang.Entry {
+func exabgpNeighborEntry(t *testing.T) *model.Node {
 	t.Helper()
 	loader := configyang.NewLoader()
 	if err := loader.LoadEmbedded(); err != nil {
@@ -65,11 +63,11 @@ func exabgpNeighborEntry(t *testing.T) *gyang.Entry {
 	if err != nil {
 		t.Fatalf("resolve exabgp.yang: %v", err)
 	}
-	module := resolved.GetEntry("exabgp")
-	if module == nil {
+	module := resolved.ModuleRoot("exabgp")
+	if !module.Valid() {
 		t.Fatal("exabgp.yang is not loaded")
 	}
-	neighbor := module.Dir["neighbor"]
+	neighbor := module.Child("neighbor").Node()
 	if neighbor == nil {
 		t.Fatal("exabgp.yang declares no neighbor list")
 	}

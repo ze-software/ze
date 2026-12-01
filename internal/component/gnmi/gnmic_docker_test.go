@@ -36,6 +36,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	gpb "github.com/openconfig/gnmi/proto/gnmi"
+	gyang "github.com/openconfig/goyang/pkg/yang"
 
 	"github.com/ze-software/ze/internal/component/api"
 	zeconfig "github.com/ze-software/ze/internal/component/config"
@@ -304,16 +305,31 @@ func loadedModelKeys(t *testing.T) []string {
 	}
 	models := make([]*gpb.ModelData, 0, len(names))
 	for _, name := range names {
-		module := loader.GetModule(name)
-		if module == nil {
+		module, held := loader.Module(name)
+		if !held {
 			t.Fatalf("the loader names module %s and holds none", name)
 		}
-		model := &gpb.ModelData{Name: module.Name}
-		if module.Organization != nil {
-			model.Organization = module.Organization.Name
+		if len(module.Sources) == 0 {
+			t.Fatalf("the loader holds no source for %s", name)
 		}
-		if len(module.Revision) > 0 {
-			model.Version = module.Revision[0].Name
+		source := module.Sources[0]
+		statements, err := gyang.Parse(source.Text, source.File)
+		if err != nil {
+			t.Fatalf("read declared metadata of %s: %v", name, err)
+		}
+		if len(statements) != 1 {
+			t.Fatalf("expected a single module statement for %s", name)
+		}
+		model := &gpb.ModelData{Name: statements[0].Argument}
+		for _, statement := range statements[0].SubStatements() {
+			switch statement.Keyword {
+			case "organization":
+				model.Organization = statement.Argument
+			case "revision":
+				if model.Version == "" {
+					model.Version = statement.Argument
+				}
+			}
 		}
 		models = append(models, model)
 	}

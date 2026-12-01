@@ -31,22 +31,25 @@ func joinBaseWith(hostLeaf string) string {
 // plantCompiledText replaces the text the compiled-in set recorded for module
 // name. No production path can do this: a Resolved's texts are written once,
 // by the Loader that parsed them, before its checks ran. The test does it so
-// that the only way a join can see the planted defect is by judging the
-// compiled-in module again.
+// that only the statement judges can see the planted defect. The malformed
+// statement is unused, so it never contributes a node to the linked schema.
 func plantCompiledText(t *testing.T, compiled *Resolved, name, text string) {
 	t.Helper()
-	module := compiled.GetModule(name)
-	if module == nil {
-		t.Fatalf("the compiled-in fixture lacks module %s", name)
+	for i := range compiled.loadedSources {
+		if compiled.loadedSources[i].Name == name {
+			compiled.loadedSources[i].Text = text
+			return
+		}
 	}
-	compiled.set().texts[module] = text
+	t.Fatalf("the compiled-in fixture lacks source for module %s", name)
 }
 
 // TestJoinDoesNotCheckCompiledInModulesAgain: a join runs checkExtensions,
 // checkPatterns and checkStructure over the external modules only. Method:
 // after the compiled-in fixture resolved, its recorded text of
 // ze-join-base-conf is replaced by one that goyang processes and that one of
-// the three checks refuses; a valid external module is then joined. A join
+// the three checks refuses; a valid external module is then joined. Each
+// planted statement is unused so emitting the mixed schema can finish. A join
 // that judged the compiled-in module again would refuse with that check's
 // sentinel, so acceptance proves the check did not run over it. The same
 // defects in an external module are refused
@@ -61,16 +64,25 @@ func TestJoinDoesNotCheckCompiledInModulesAgain(t *testing.T) {
 		hostLeaf string
 		sentinel error
 	}{
-		{name: "checkExtensions", hostLeaf: `leaf host { type string; base:no-such-extension "probe"; }`, sentinel: ErrUndeclaredExtension},
-		{name: "checkPatterns", hostLeaf: `leaf host { type string { pattern '[a-z'; } }`, sentinel: ErrUncompilablePattern},
-		{name: "checkStructure length", hostLeaf: `leaf host { type string { length "10..20 | 1..5"; } }`, sentinel: ErrLengthOrder},
+		{name: "checkExtensions", hostLeaf: `typedef unused { type string; base:no-such-extension "probe"; }`, sentinel: ErrUndeclaredExtension},
+		{name: "checkPatterns", hostLeaf: `typedef unused { type string { pattern '[a-z'; } }`, sentinel: ErrUncompilablePattern},
+		{name: "checkStructure length", hostLeaf: `typedef unused { type string { length "10..20 | 1..5"; } }`, sentinel: ErrLengthOrder},
 		{name: "checkStructure enum", hostLeaf: `typedef shade { type enumeration { enum red; enum blue; } }
-        leaf host { type shade { enum green; } }`, sentinel: ErrEnumRestriction},
+        typedef unused { type shade { enum green; } }`, sentinel: ErrEnumRestriction},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
+			text := joinBaseWith(tc.hostLeaf)
+			ordinary := NewLoader()
+			if err := ordinary.AddModuleFromText("ze-join-base-conf.yang", text); err != nil {
+				t.Fatalf("load the planted fixture: %v", err)
+			}
+			if _, err := ordinary.Resolve(); !errors.Is(err, tc.sentinel) {
+				t.Fatalf("the planted fixture must exercise %v, got %v", tc.sentinel, err)
+			}
+
 			compiled := joinCompiled(t)
-			plantCompiledText(t, compiled, "ze-join-base-conf", joinBaseWith(tc.hostLeaf))
+			plantCompiledText(t, compiled, "ze-join-base-conf", text)
 			joined, err := Join(compiled, []ExternalModule{
 				acmeModule("acme-monitor-conf", "urn:acme:monitor", joinOwnRootModule),
 			}, joinValidators())
@@ -80,7 +92,7 @@ func TestJoinDoesNotCheckCompiledInModulesAgain(t *testing.T) {
 			if err != nil {
 				t.Fatalf("Join: %v", err)
 			}
-			if joined.GetModule("acme-monitor-conf") == nil {
+			if _, held := joined.Module("acme-monitor-conf"); !held {
 				t.Fatal("the joined set lacks the external module")
 			}
 		})
@@ -435,9 +447,8 @@ const joinCommandModule = `module ze-join-probe-cmd {
 // Resolved and panics on one it does not hold.
 //
 // VALIDATES: AC-16, the joined Resolved answers the compiled-in patterns.
-// MUTATION: a joined set seeded with the external modules' patterns alone
-// makes BuildCommandTree panic with "holds a pattern Loader.Resolve did not
-// check".
+// MUTATION: dropping the built-in pattern from the linked command leaf
+// lets BuildCommandTree accept the invalid timeout or fail to read the pattern.
 // PREVENTS: a joined set whose command arguments accept any string, or whose
 // lowering panics.
 func TestJoinedSetKeepsThePatternsOfCompiledInModules(t *testing.T) {

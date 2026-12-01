@@ -334,9 +334,14 @@ func TestSchemaImportsPopulated(t *testing.T) {
 func TestRegisterYANGDeduplication(t *testing.T) {
 	registry := pluginserver.NewSchemaRegistry()
 	loaded := make(map[string]bool)
+	schema, err := yang.DefaultLoader()
+	if err != nil {
+		t.Fatalf("load linked schema: %v", err)
+	}
+	module := schemaModulesByText(schema)[bgpyang.ZeBGPConfYANG]
 
 	// Register ze-bgp first time
-	err := registerYANG(registry, bgpyang.ZeBGPConfYANG, "ze.bgp", []string{"bgp"}, nil, loaded)
+	err = registerYANG(registry, schema, module, "ze.bgp", []string{"bgp"}, nil, loaded)
 	if err != nil {
 		t.Fatalf("first registerYANG failed: %v", err)
 	}
@@ -347,7 +352,7 @@ func TestRegisterYANGDeduplication(t *testing.T) {
 	}
 
 	// Register ze-bgp-conf second time - should return nil (skip), not error
-	err = registerYANG(registry, bgpyang.ZeBGPConfYANG, "ze.bgp", []string{"bgp"}, nil, loaded)
+	err = registerYANG(registry, schema, module, "ze.bgp", []string{"bgp"}, nil, loaded)
 	if err != nil {
 		t.Errorf("second registerYANG should return nil (skip), got error: %v", err)
 	}

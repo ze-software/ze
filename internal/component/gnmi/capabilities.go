@@ -40,18 +40,15 @@ func (s *Server) loadModels() {
 		return
 	}
 	for _, name := range loader.ModuleNames() {
-		mod := loader.GetModule(name)
-		if mod == nil {
+		module, held := loader.Module(name)
+		if !held {
 			continue
 		}
-		md := &gpb.ModelData{Name: mod.Name}
-		if mod.Organization != nil {
-			md.Organization = mod.Organization.Name
-		}
-		if len(mod.Revision) > 0 {
-			md.Version = mod.Revision[0].Name
-		}
-		s.models = append(s.models, md)
+		s.models = append(s.models, &gpb.ModelData{
+			Name:         module.Name,
+			Organization: module.Organization,
+			Version:      module.Revision,
+		})
 	}
 }
 

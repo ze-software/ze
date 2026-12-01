@@ -4,9 +4,10 @@ import (
 	"math"
 	"testing"
 
-	gyang "github.com/openconfig/goyang/pkg/yang"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/ze-software/ze/internal/component/config/yang/model"
 )
 
 // maxUint64 is goyang's sentinel for "no max-elements constraint" (unbounded).
@@ -65,8 +66,8 @@ func TestCheckCardinality(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			entry := &gyang.Entry{
-				ListAttr: &gyang.ListAttr{
+			entry := &model.Node{
+				List: &model.List{
 					MinElements: tt.min,
 					MaxElements: tt.max,
 				},
@@ -87,7 +88,7 @@ func TestCheckCardinality(t *testing.T) {
 func TestCheckCardinalityNilListAttr(t *testing.T) {
 	// VALIDATES: No panic when ListAttr is nil.
 	// PREVENTS: NPE on entries without cardinality constraints.
-	entry := &gyang.Entry{}
+	entry := &model.Node{}
 	var errs []ValidationError
 	checkCardinality("test/path", entry, 5, &errs)
 	assert.Empty(t, errs)
@@ -124,17 +125,17 @@ func TestLeafListItems(t *testing.T) {
 
 // leafListEntry builds a container whose single child is a leaf-list of strings
 // with the given cardinality bounds, shaped the way walkTree expects to find it.
-func leafListEntry(min, max uint64) *gyang.Entry {
-	child := &gyang.Entry{
-		Name:     "names",
-		Kind:     gyang.LeafEntry,
-		Type:     &gyang.YangType{Kind: gyang.Ystring, Name: "string"},
-		ListAttr: &gyang.ListAttr{MinElements: min, MaxElements: max},
+func leafListEntry(min, max uint64) *model.Node {
+	child := &model.Node{
+		Name: "names",
+		Kind: model.NodeLeafList,
+		Type: &model.Type{Kind: model.TypeString, Name: "string"},
+		List: &model.List{MinElements: min, MaxElements: max},
 	}
-	return &gyang.Entry{
-		Name: "root",
-		Kind: gyang.DirectoryEntry,
-		Dir:  map[string]*gyang.Entry{"names": child},
+	return &model.Node{
+		Name:     "root",
+		Kind:     model.NodeContainer,
+		Children: []*model.Node{child},
 	}
 }
 
@@ -177,7 +178,7 @@ func TestWalkTreeLeafListCardinality(t *testing.T) {
 			v := &Validator{}
 			entry := leafListEntry(tt.min, tt.max)
 			var errs []ValidationError
-			v.walkTree("root", entry, map[string]any{"names": tt.value}, &errs)
+			v.walkTree("root", NodeCursor(entry), map[string]any{"names": tt.value}, &errs)
 
 			var got []string
 			for _, e := range errs {
@@ -225,7 +226,7 @@ func TestWalkTreeAbsentLeafListMinElements(t *testing.T) {
 			v := &Validator{}
 			entry := leafListEntry(tt.min, 4)
 			var errs []ValidationError
-			v.walkTree("root", entry, tt.data, &errs)
+			v.walkTree("root", NodeCursor(entry), tt.data, &errs)
 
 			var got []string
 			for _, e := range errs {
@@ -247,23 +248,23 @@ func TestWalkTreeAbsentLeafListMinElements(t *testing.T) {
 // min-bounded leaf-list inside a LIST inside a container, i.e.
 // container/list[key]/leaf-list -- the skeleton of
 // interface/ethernet[x]/unit[y]/ipv4/vrrp/group[g]/virtual-address.
-func nestedLeafListSchema(min uint64) *gyang.Entry {
-	names := &gyang.Entry{
-		Name:     "names",
-		Kind:     gyang.LeafEntry,
-		Type:     &gyang.YangType{Kind: gyang.Ystring, Name: "string"},
-		ListAttr: &gyang.ListAttr{MinElements: min, MaxElements: maxUint64},
+func nestedLeafListSchema(min uint64) *model.Node {
+	names := &model.Node{
+		Name: "names",
+		Kind: model.NodeLeafList,
+		Type: &model.Type{Kind: model.TypeString, Name: "string"},
+		List: &model.List{MinElements: min, MaxElements: maxUint64},
 	}
-	group := &gyang.Entry{
+	group := &model.Node{
 		Name:     "group",
-		Kind:     gyang.DirectoryEntry,
-		ListAttr: &gyang.ListAttr{MaxElements: maxUint64}, // a LIST
-		Dir:      map[string]*gyang.Entry{"names": names},
+		Kind:     model.NodeList,
+		List:     &model.List{MaxElements: maxUint64}, // a LIST
+		Children: []*model.Node{names},
 	}
-	return &gyang.Entry{
-		Name: "root",
-		Kind: gyang.DirectoryEntry,
-		Dir:  map[string]*gyang.Entry{"group": group},
+	return &model.Node{
+		Name:     "root",
+		Kind:     model.NodeContainer,
+		Children: []*model.Node{group},
 	}
 }
 
@@ -316,7 +317,7 @@ func TestWalkTreeNestedLeafListCardinality(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			v := &Validator{}
 			var errs []ValidationError
-			v.walkTree("root", nestedLeafListSchema(1), tt.data, &errs)
+			v.walkTree("root", NodeCursor(nestedLeafListSchema(1)), tt.data, &errs)
 
 			var got []string
 			for _, e := range errs {

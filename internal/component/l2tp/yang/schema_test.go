@@ -24,9 +24,9 @@ func TestSchema_ZeL2TPModule(t *testing.T) {
 	schema, err := loader.Resolve()
 	require.NoError(t, err)
 
-	mod := schema.GetModule("ze-l2tp-conf")
-	require.NotNil(t, mod, "ze-l2tp-conf module should exist")
-	assert.Equal(t, "urn:ze:l2tp:conf", mod.Namespace.Name)
+	mod, held := schema.Module("ze-l2tp-conf")
+	require.True(t, held, "ze-l2tp-conf module should exist")
+	assert.Equal(t, "urn:ze:l2tp:conf", mod.Namespace)
 }
 
 // TestSchema_ZeL2TPEntry verifies the YANG entry has expected children.
@@ -43,29 +43,31 @@ func TestSchema_ZeL2TPEntry(t *testing.T) {
 	schema, err := loader.Resolve()
 	require.NoError(t, err)
 
-	entry := schema.GetEntry("ze-l2tp-conf")
-	require.NotNil(t, entry, "ze-l2tp-conf entry should exist")
+	entry := schema.ModuleRoot("ze-l2tp-conf")
+	require.True(t, entry.Valid(), "ze-l2tp-conf entry should exist")
 
 	// Root-level l2tp{} has protocol settings.
-	l2tpRoot := entry.Dir["l2tp"]
+	l2tpRoot := entry.Child("l2tp").Node()
 	require.NotNil(t, l2tpRoot, "root l2tp container should exist")
 
 	rootLeaves := []string{"enabled", "max-tunnels", "max-sessions", "auth-method", "allow-no-auth", "hello-interval", "shared-secret"}
 	for _, name := range rootLeaves {
-		assert.NotNil(t, l2tpRoot.Dir[name], "root l2tp should have child %q", name)
+		assert.NotNil(t, l2tpRoot.Child(name), "root l2tp should have child %q", name)
 	}
 
 	// environment{l2tp{}} has listener endpoints only.
-	hub := schema.GetEntry("ze-hub-conf")
-	require.NotNil(t, hub, "ze-hub-conf entry should exist")
-	environment := hub.Dir["environment"]
+	hub := schema.ModuleRoot("ze-hub-conf")
+	require.True(t, hub.Valid(), "ze-hub-conf entry should exist")
+	environment := hub.Child("environment").Node()
 	require.NotNil(t, environment, "environment container should exist")
 
-	l2tpEnv := environment.Dir["l2tp"]
+	l2tpEnv := environment.Child("l2tp")
 	require.NotNil(t, l2tpEnv, "l2tp container should exist under environment")
-	assert.Equal(t, "urn:ze:l2tp:conf", l2tpEnv.Namespace().Name)
+	owner, held := schema.Module(l2tpEnv.Module)
+	require.True(t, held)
+	assert.Equal(t, "urn:ze:l2tp:conf", owner.Namespace)
 
-	server := l2tpEnv.Dir["server"]
+	server := l2tpEnv.Child("server")
 	require.NotNil(t, server, "l2tp.server list should exist under environment")
-	assert.Equal(t, "name", server.Key, "server list key should be 'name'")
+	assert.Equal(t, "name", server.List.Key, "server list key should be 'name'")
 }

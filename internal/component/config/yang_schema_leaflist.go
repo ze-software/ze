@@ -5,29 +5,34 @@
 package config
 
 import (
-	gyang "github.com/openconfig/goyang/pkg/yang"
-
 	"github.com/ze-software/ze/internal/component/config/yang"
+	"github.com/ze-software/ze/internal/component/config/yang/model"
 )
 
 // yangValueLeaf reads one native type into the value restrictions a scalar or
 // multi-valued node carries. Keeping this producer shared prevents a leaf-list
 // from retaining a constraint's message while dropping the restriction itself.
-func (b *schemaBuilder) yangValueLeaf(entry *gyang.Entry, path string) *LeafNode {
+func (b *schemaBuilder) yangValueLeaf(cursor yang.Cursor, path string) *LeafNode {
+	entry := cursor.Node()
 	node := Leaf(yangTypeToValueType(entry.Type))
-	node.Enums, node.EnumHelp = b.enumFactsFromEntry(entry, path)
+	if typ := entry.Type; typ != nil && typ.Kind == model.TypeEnumeration {
+		node.Enums, node.EnumHelp = b.enumFacts(entry, typ, path)
+	}
 	node.Format = yang.LeafValueFormat(entry, entry.Type)
-	node.Ranges = numericRangesFromType(entry.Type, path)
-	node.Lengths = lengthRangesFromType(entry.Type)
-	node.Patterns = patternsFromType(entry.Type)
-	node.Constraint = yang.LeafConstraintMessages(entry, entry.Type)
-	node.Union = b.unionMembersFromType(entry, entry.Type)
+	if typ := entry.Type; typ != nil {
+		node.Ranges = rangeBounds(typ.Ranges)
+		node.Lengths = rangeBounds(typ.Lengths)
+		node.Patterns = b.patternsFromType(entry, typ, path)
+	}
+	node.Constraint = yang.LeafConstraintMessages(cursor, entry.Type)
+	node.Union = b.unionMembersFromType(cursor, entry.Type, path)
 	markDecimal64(node, entry.Type)
 	return node
 }
 
-func (b *schemaBuilder) yangToMultiLeaf(entry *gyang.Entry, path string) *MultiLeafNode {
-	value := b.yangValueLeaf(entry, path)
+func (b *schemaBuilder) yangToMultiLeaf(cursor yang.Cursor, path string) *MultiLeafNode {
+	entry := cursor.Node()
+	value := b.yangValueLeaf(cursor, path)
 	return &MultiLeafNode{
 		Type: value.Type, Enums: value.Enums, EnumHelp: value.EnumHelp,
 		Format: value.Format, Patterns: value.Patterns,
@@ -37,8 +42,9 @@ func (b *schemaBuilder) yangToMultiLeaf(entry *gyang.Entry, path string) *MultiL
 	}
 }
 
-func (b *schemaBuilder) yangToBracketLeafList(entry *gyang.Entry, path string) *BracketLeafListNode {
-	value := b.yangValueLeaf(entry, path)
+func (b *schemaBuilder) yangToBracketLeafList(cursor yang.Cursor, path string) *BracketLeafListNode {
+	entry := cursor.Node()
+	value := b.yangValueLeaf(cursor, path)
 	return &BracketLeafListNode{
 		Type: value.Type, Enums: value.Enums, EnumHelp: value.EnumHelp,
 		Format: value.Format, Patterns: value.Patterns,
@@ -49,8 +55,9 @@ func (b *schemaBuilder) yangToBracketLeafList(entry *gyang.Entry, path string) *
 	}
 }
 
-func (b *schemaBuilder) yangToValueOrArray(entry *gyang.Entry, path string) *ValueOrArrayNode {
-	value := b.yangValueLeaf(entry, path)
+func (b *schemaBuilder) yangToValueOrArray(cursor yang.Cursor, path string) *ValueOrArrayNode {
+	entry := cursor.Node()
+	value := b.yangValueLeaf(cursor, path)
 	return &ValueOrArrayNode{
 		Type: value.Type, ValidValues: value.Enums, EnumHelp: value.EnumHelp,
 		Format: value.Format, Patterns: value.Patterns,

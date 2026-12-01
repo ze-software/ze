@@ -30,28 +30,28 @@ func TestPPPLCPGroupingDefaultsResolveInBothModules(t *testing.T) {
 	want := map[string]string{"restart-timer": "3000", "max-terminate": "2", "max-configure": "10", "max-failure": "5"}
 	for _, transport := range []string{"l2tp", "pppoe"} {
 		t.Run(transport, func(t *testing.T) {
-			module := resolved.GetEntry("ze-" + transport + "-conf")
-			if module == nil {
+			module := resolved.ModuleRoot("ze-" + transport + "-conf")
+			if !module.Valid() {
 				t.Fatal("missing transport module")
 			}
-			root := module.Dir[transport]
+			root := module.Child(transport).Node()
 			if root == nil {
 				t.Fatal("missing transport container")
 			}
-			lcp := root.Dir["lcp"]
+			lcp := root.Child("lcp")
 			if lcp == nil {
 				t.Fatal("shared lcp grouping did not resolve")
 			}
 			for name, value := range want {
-				leaf := lcp.Dir[name]
+				leaf := lcp.Child(name)
 				if leaf == nil {
 					t.Fatalf("missing leaf %s", name)
 				}
-				if len(leaf.Default) != 1 {
-					t.Fatalf("%s default = %v", name, leaf.Default)
+				if len(leaf.Defaults) != 1 {
+					t.Fatalf("%s default = %v", name, leaf.Defaults)
 				}
-				if leaf.Default[0] != value {
-					t.Fatalf("%s default = %s, want %s", name, leaf.Default[0], value)
+				if leaf.Defaults[0] != value {
+					t.Fatalf("%s default = %s, want %s", name, leaf.Defaults[0], value)
 				}
 			}
 			c, err := pppconfig.ParseLCP(transport, nil)

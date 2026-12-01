@@ -16,13 +16,12 @@
 package archenumeration
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"slices"
 	"strconv"
 	"strings"
-
-	gyang "github.com/openconfig/goyang/pkg/yang"
 
 	// The blank import runs every product init(), so the registries below hold
 	// what the daemon holds rather than a subset of it. This direction is the
@@ -32,6 +31,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/config/yang"
+	"github.com/ze-software/ze/internal/component/config/yang/model"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/family"
@@ -291,7 +291,7 @@ const entryDepthMax = 64
 func yangEnumerations() (Corpus, error) {
 	corpus := Corpus{
 		Name:     yangEnumsCorpus,
-		Producer: "yang.DefaultLoader() entry tree, entry.Type.Enum.Names()",
+		Producer: "yang.DefaultLoader() linked schema, node.Type.Enums",
 		Floor:    floorYANGEnums,
 		// An enumeration is declared in a .yang module, so no Go symbol holds
 		// the set and the loader package is judged like any other.
@@ -325,11 +325,11 @@ func yangEnumerations() (Corpus, error) {
 	modules := schema.ModuleNames()
 	slices.Sort(modules)
 	for _, module := range modules {
-		entry := schema.GetEntry(module)
-		if entry == nil {
+		entry := schema.ModuleRoot(module)
+		if !entry.Valid() {
 			continue
 		}
-		collectEnums(entry, module, 0, map[*gyang.Entry]bool{}, pathsBySet, keysBySet, corpus.EnumLeaves)
+		collectEnums(entry, module, 0, map[*model.Node]bool{}, pathsBySet, keysBySet, corpus.EnumLeaves)
 	}
 
 	sets := make([]string, 0, len(keysBySet))
@@ -363,18 +363,22 @@ func enumerationName(paths []string) string {
 
 // collectEnums records every enumeration under entry, keyed by its value set,
 // and every leaf path that declares one.
-func collectEnums(entry *gyang.Entry, path string, depth int, seen map[*gyang.Entry]bool, pathsBySet, keysBySet, leaves map[string][]string) {
+func collectEnums(entry yang.Cursor, path string, depth int, seen map[*model.Node]bool, pathsBySet, keysBySet, leaves map[string][]string) {
 	if depth > entryDepthMax {
 		return
 	}
-	if seen[entry] {
+	node := entry.Node()
+	if seen[node] {
 		return
 	}
-	seen[entry] = true
-	defer delete(seen, entry) // A shared entry reached through another path still declares that path.
+	seen[node] = true
+	defer delete(seen, node) // A shared node reached through another path still declares that path.
 
-	if entry.Type != nil && entry.Type.Kind == gyang.Yenum && entry.Type.Enum != nil {
-		names := entry.Type.Enum.Names()
+	if node != nil && node.Type != nil && node.Type.Kind == model.TypeEnumeration {
+		names := make([]string, 0, len(node.Type.Enums))
+		for _, item := range node.Type.Enums {
+			names = append(names, item.Name)
+		}
 		slices.Sort(names)
 		if len(names) > 0 {
 			leaves[path] = names
@@ -388,12 +392,12 @@ func collectEnums(entry *gyang.Entry, path string, depth int, seen map[*gyang.En
 		}
 	}
 
-	children := make([]string, 0, len(entry.Dir))
-	for name := range entry.Dir {
-		children = append(children, name)
-	}
-	slices.Sort(children)
-	for _, name := range children {
-		collectEnums(entry.Dir[name], path+"/"+name, depth+1, seen, pathsBySet, keysBySet, leaves)
+	children := slices.Collect(entry.Children())
+	slices.SortFunc(children, func(a, b yang.Cursor) int { return cmp.Compare(a.Node().Name, b.Node().Name) })
+	for _, child := range children {
+		if child.Node().IsOperationSection() {
+			continue
+		}
+		collectEnums(child, path+"/"+child.Node().Name, depth+1, seen, pathsBySet, keysBySet, leaves)
 	}
 }

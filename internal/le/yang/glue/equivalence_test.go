@@ -5,6 +5,7 @@ package yangglue
 
 import (
 	"context"
+	"errors"
 	"os/exec"
 	"slices"
 	"strings"
@@ -63,9 +64,9 @@ func TestLinkedEqualsWholeSetResolve(t *testing.T) {
 		{"owner-without-grafts", closures[iface]},
 	} {
 		t.Run(subset.name, func(t *testing.T) {
-			oracle, err := resolveCompiledFiles(subset.files)
+			oracle, err := resolveTextOracle(subset.files)
 			require.NoError(t, err)
-			linked, err := configyang.Link(selectCompiledModules(compiled, oracle.ModuleNames()))
+			linked, err := configyang.Link(selectCompiledModules(compiled, oracleNames(oracle)))
 			require.NoError(t, err)
 			assertLinkedEqualsResolved(t, linked, oracle)
 		})
@@ -156,50 +157,79 @@ func assertExternalJoinEqualsResolve(t *testing.T, defaultFiles, ifaceFiles []*s
 			leaf ac5-interface-alias { type leafref { path "../iface:name"; } }
 		}
 	}`
-	base, err := resolveCompiledFiles(defaultFiles)
+	_, base, err := compileFiles(defaultFiles)
 	require.NoError(t, err)
 	declaration, err := configyang.ExternalModuleFromText("ac5-test", external)
 	require.NoError(t, err)
-	oracle, err := configyang.Join(base, []configyang.ExternalModule{declaration}, configyang.NewValidatorRegistry())
+	joined, err := configyang.Join(base, []configyang.ExternalModule{declaration}, configyang.NewValidatorRegistry())
 	require.NoError(t, err)
 
 	// Use the new declaration and its import closure to compile just the
 	// candidate module. The existing modules come from the full emission.
 	declaredFile := sourceFile{path: declaration.Plugin + "/" + declaration.Module + ".yang", text: external}
-	unit, err := resolveCompiledFiles(mergeSubsetFiles(ifaceFiles, []*sourceFile{&declaredFile}))
-	require.NoError(t, err)
-	emitted, err := configyang.Emit(unit)
+	loader := configyang.NewLoader()
+	for _, file := range mergeSubsetFiles(ifaceFiles, []*sourceFile{&declaredFile}) {
+		require.NoError(t, loader.AddModuleFromText(file.path, file.text))
+	}
+	emitted, _, err := loader.Compile()
 	require.NoError(t, err)
 	candidate := selectCompiledModules(emitted, []string{declaration.Module})
 	require.Len(t, candidate, 1)
 	linkSet := append(selectCompiledModules(compiled, base.ModuleNames()), candidate...)
 	linked, err := configyang.Link(linkSet)
 	require.NoError(t, err)
+	oracle, err := resolveTextOracle(mergeSubsetFiles(defaultFiles, []*sourceFile{&declaredFile}))
+	require.NoError(t, err)
 	assertLinkedEqualsResolved(t, linked, oracle)
+	assertLinkedEqualsResolved(t, joined, oracle)
+}
+
+// resolveTextOracle runs the whole-set oracle without using the emitter or linker.
+func resolveTextOracle(files []*sourceFile) (*gyang.Modules, error) {
+	modules := gyang.NewModules()
+	for _, source := range files {
+		if err := modules.Parse(source.text, source.path); err != nil {
+			return nil, err
+		}
+	}
+	if err := errors.Join(modules.Process()...); err != nil {
+		return nil, err
+	}
+	return modules, nil
+}
+
+func oracleNames(modules *gyang.Modules) []string {
+	names := make([]string, 0, len(modules.Modules))
+	for name := range modules.Modules {
+		if !strings.Contains(name, "@") {
+			names = append(names, name)
+		}
+	}
+	slices.Sort(names)
+	return names
 }
 
 type textSchemaOracle struct {
 	t          *testing.T
-	linked     *configyang.Linked
+	linked     *configyang.Resolved
 	modules    *gyang.Modules
 	extensions map[*gyang.Statement]*gyang.Module
 }
 
-func assertLinkedEqualsResolved(t *testing.T, linked *configyang.Linked, resolved *configyang.Resolved) {
+func assertLinkedEqualsResolved(t *testing.T, linked *configyang.Resolved, resolved *gyang.Modules) {
 	t.Helper()
-	names := resolved.ModuleNames()
-	slices.Sort(names)
+	names := oracleNames(resolved)
 	require.NotEmpty(t, names)
 	require.Equal(t, names, linked.ModuleNames())
-	oracle := &textSchemaOracle{t: t, linked: linked, modules: resolved.GetModule(names[0]).Modules}
+	oracle := &textSchemaOracle{t: t, linked: linked, modules: resolved}
 	oracle.extensions = oracleExtensionSources(oracle.modules)
 	for _, name := range names {
 		module, present := linked.Module(name)
 		require.True(t, present, "missing compiled module %s", name)
-		declared := resolved.GetModule(name)
+		declared := resolved.Modules[name]
 		assert.Equal(t, declared.Namespace.Name, module.Namespace, "%s namespace", name)
 		assert.Equal(t, declared.GetPrefix(), module.Prefix, "%s prefix", name)
-		children := textChildren(t, resolved.GetEntry(name))
+		children := textChildren(t, gyang.ToEntry(declared))
 		var data, rpcs, notifications []*gyang.Entry
 		for _, child := range children {
 			switch child.Node.Kind() {

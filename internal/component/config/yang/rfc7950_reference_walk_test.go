@@ -127,12 +127,12 @@ func TestInstanceIdentifierPositionInDataOrder(t *testing.T) {
 // RFC requirement: RFC7950-9.1-2 negative -- target refuses "/rf:sys/rf:interface[name='eth0']" (an unprefixed key) and "/rf:sys/rf:interface[xx:name='eth0']" (a prefix of no module), each with a message naming the key's prefix, while "/rf:sys/rf:interface[rf:name='eth0']" is accepted.
 func TestRFC7950InstanceIdentifierKeyPrefix(t *testing.T) {
 	v := referenceValidator(t)
-	leaf := v.schema.GetEntry("ref-conf").Dir["sys"].Dir["target"]
-	require.NoError(t, v.validateLeafValue("sys/target", leaf, leaf.Type, "/rf:sys/rf:interface[rf:name='eth0']"))
-	err := v.validateLeafValue("sys/target", leaf, leaf.Type, "/rf:sys/rf:interface[name='eth0']")
+	leaf := v.schema.ModuleRoot("ref-conf").Child("sys").Child("target")
+	require.NoError(t, v.validateLeafValue("sys/target", leaf, leaf.Node().Type, "/rf:sys/rf:interface[rf:name='eth0']"))
+	err := v.validateLeafValue("sys/target", leaf, leaf.Node().Type, "/rf:sys/rf:interface[name='eth0']")
 	requireValidationErrorType(t, err, ErrTypeType, "unprefixed key")
 	assert.Contains(t, err.Error(), `key "name" has no module prefix`)
-	err = v.validateLeafValue("sys/target", leaf, leaf.Type, "/rf:sys/rf:interface[xx:name='eth0']")
+	err = v.validateLeafValue("sys/target", leaf, leaf.Node().Type, "/rf:sys/rf:interface[xx:name='eth0']")
 	requireValidationErrorType(t, err, ErrTypeType, "foreign key prefix")
 	assert.Contains(t, err.Error(), `prefix "xx" is not the module of "name"`)
 }
@@ -166,13 +166,13 @@ func TestRFC7950UnionDefaultLeafrefMember(t *testing.T) {
 	require.NoError(t, loader.AddModuleFromText("ud-conf.yang", module))
 	resolved, err := loader.Resolve()
 	require.NoError(t, err)
-	root := resolved.GetEntry("ud-conf")
-	either := root.Dir["either"]
-	canonical, err := CanonicalModuleDefault(either, either.Type, "eth0")
+	root := resolved.ModuleRoot("ud-conf")
+	either := root.Child("either")
+	canonical, err := CanonicalModuleDefault(either, either.Node().Type, "eth0")
 	require.NoError(t, err)
 	assert.Equal(t, "eth0", canonical)
-	narrow := root.Dir["narrow"]
-	_, err = CanonicalModuleDefault(narrow, narrow.Type, "300")
+	narrow := root.Child("narrow")
+	_, err = CanonicalModuleDefault(narrow, narrow.Node().Type, "300")
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), `leafref "../small"`)
 }
@@ -273,10 +273,10 @@ func TestReferenceWalkScales(t *testing.T) {
 func TestReferenceWalkSkipsSubtreesWithoutReference(t *testing.T) {
 	v := scaleValidator(t)
 	walk := newReferenceWalk(v)
-	root := v.schema.GetEntry("sc-conf")
-	assert.False(t, walk.holdsReference(root.Dir["plain"]))
-	assert.True(t, walk.holdsReference(root.Dir["sys"]))
-	assert.False(t, walk.holdsReference(root.Dir["sys"].Dir["interface"]))
+	root := v.schema.ModuleRoot("sc-conf")
+	assert.False(t, walk.holdsReference(root.Child("plain")))
+	assert.True(t, walk.holdsReference(root.Child("sys")))
+	assert.False(t, walk.holdsReference(root.Child("sys").Child("interface")))
 }
 
 // BenchmarkReferenceWalk measures the whole-tree walk at 20000 entries,
@@ -425,8 +425,8 @@ func leafListTarget(t *testing.T, target string) ([]ValidationError, error) {
 	resolved, err := loader.Resolve()
 	require.NoError(t, err)
 	v := NewValidator(resolved)
-	leaf := v.schema.GetEntry("lp-conf").Dir["box"].Dir["target"]
-	valueErr := v.validateLeafValue("box/target", leaf, leaf.Type, target)
+	leaf := v.schema.ModuleRoot("lp-conf").Child("box").Child("target")
+	valueErr := v.validateLeafValue("box/target", leaf, leaf.Node().Type, target)
 	box := map[string]any{"tag": []string{"red", "blue"}, "target": target}
 	return v.ValidateReferences(map[string]any{"box": box}), valueErr
 }

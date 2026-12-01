@@ -10,11 +10,10 @@ import (
 	"strings"
 	"sync"
 
-	gyang "github.com/openconfig/goyang/pkg/yang"
-
 	"github.com/ze-software/ze/internal/core/textbuf"
 
 	"github.com/ze-software/ze/internal/component/command"
+	"github.com/ze-software/ze/internal/component/config/yang/model"
 )
 
 // cmdModuleSuffix identifies YANG command tree modules by naming convention.
@@ -223,11 +222,7 @@ func BuildCommandTree(schema *Resolved) *command.Node {
 	slices.Sort(cmdModules)
 
 	for _, name := range cmdModules {
-		entry := schema.GetEntry(name)
-		if entry == nil || entry.Dir == nil {
-			continue
-		}
-		schema.patterns.mergeYANGEntry(root, entry)
+		schema.mergeYANGEntry(root, schema.ModuleRoot(name))
 	}
 
 	inheritArgDefs(root, nil)
@@ -404,17 +399,14 @@ func validateNode(node *command.Node, prefix string) {
 
 // mergeYANGEntry recursively walks a YANG entry's children and merges them
 // into the command.Node tree. config false containers become tree nodes.
-// Every node takes its ze:help summary as the node Description and its YANG
-// description statement as the node Description.
-func (patterns compiledPatterns) mergeYANGEntry(node *command.Node, entry *gyang.Entry) {
-	if entry == nil || entry.Dir == nil {
-		return
-	}
-	for name, child := range entry.Dir {
+// The ze:help summary and YANG description remain separate.
+func (schema *Resolved) mergeYANGEntry(node *command.Node, entry Cursor) {
+	for cursor := range entry.Children() {
+		child := cursor.Node()
+		name := child.Name
 		// Only walk config false containers (command tree nodes).
-		// Note: -cmd.yang files must explicitly mark every container as config false.
-		// goyang may not propagate inherited config false to all descendants.
-		if child.Config != gyang.TSFalse {
+		// Each command container explicitly declares config false.
+		if child.Config != model.False {
 			continue
 		}
 
@@ -427,8 +419,8 @@ func (patterns compiledPatterns) mergeYANGEntry(node *command.Node, entry *gyang
 			target = &command.Node{Name: name}
 			node.Children[name] = target
 		}
-		for _, ext := range child.Exts {
-			if strings.HasSuffix(ext.Keyword, ":hidden") {
+		for _, ext := range child.Extensions {
+			if ext.Name.Local == "hidden" {
 				if ext.Argument == "true" {
 					target.Hidden = true
 				}
@@ -447,7 +439,7 @@ func (patterns compiledPatterns) mergeYANGEntry(node *command.Node, entry *gyang
 		}
 		// The summary is the ze:help extension; the explanation is the YANG
 		// description statement.
-		mergeHelpText(&target.ShortHelp, GetHelpExtension(child.Exts), declaresCommand, name, "help")
+		mergeHelpText(&target.ShortHelp, GetHelpExtension(child.Extensions), declaresCommand, name, "help")
 		mergeHelpText(&target.Description, child.Description, declaresCommand, name, "description")
 
 		if be := GetBackendExtension(child); be != nil && target.Backend == nil {
@@ -460,7 +452,7 @@ func (patterns compiledPatterns) mergeYANGEntry(node *command.Node, entry *gyang
 
 		// Extract typed argument definitions from leaf children of ze:command nodes.
 		if wm != "" && len(target.ArgDefs) == 0 {
-			target.ArgDefs = patterns.extractArgDefs(child)
+			target.ArgDefs = schema.extractArgDefs(child)
 		}
 
 		if mode, ok := getInheritExtension(child); ok && target.Inherit == command.ArgInheritAncestors {
@@ -475,7 +467,7 @@ func (patterns compiledPatterns) mergeYANGEntry(node *command.Node, entry *gyang
 			if modifier, ok := getModifierExtension(child); ok {
 				target.Modifier = modifier
 				target.ModifierOrder = declaredContainerOrder(entry, name)
-				target.ArgDefs = patterns.extractArgDefs(child)
+				target.ArgDefs = schema.extractArgDefs(child)
 			}
 		}
 
@@ -485,11 +477,11 @@ func (patterns compiledPatterns) mergeYANGEntry(node *command.Node, entry *gyang
 		// are read here and inheritArgDefs carries them down after every module
 		// is merged, which is why the branch above cannot do it.
 		if wm == "" && target.Modifier == command.ModifierNone && len(target.ArgDefs) == 0 {
-			target.ArgDefs = patterns.extractArgDefs(child)
+			target.ArgDefs = schema.extractArgDefs(child)
 		}
 
 		// Recurse into children (merge overlapping branches from multiple modules).
-		patterns.mergeYANGEntry(target, child)
+		schema.mergeYANGEntry(target, cursor)
 	}
 }
 
@@ -537,42 +529,31 @@ func mergeHelpText(existing *string, incoming string, declaresCommand bool, node
 // Nothing binds a value BY POSITION in this slice: a positional token goes to
 // the definition whose type constrains it most (internal/component/plugin/server,
 // positionalDef). That is what makes the order safe to change.
-func (patterns compiledPatterns) extractArgDefs(entry *gyang.Entry) []command.ArgDef {
-	if entry == nil || entry.Dir == nil {
+func (schema *Resolved) extractArgDefs(entry *model.Node) []command.ArgDef {
+	if entry == nil {
 		return nil
 	}
-
-	defs := make([]command.ArgDef, 0, len(entry.Dir))
-	taken := make(map[string]bool, len(entry.Dir))
-
-	for _, name := range declaredLeafNames(entry) {
-		if taken[name] {
+	var defs []command.ArgDef
+	var contributed []*model.Node
+	for _, child := range entry.Children {
+		if child.Type == nil {
 			continue
 		}
-		def, ok := patterns.argDefFor(entry.Dir[name], name)
-		if !ok {
+		if !isDirectCommandChild(entry, child) {
+			contributed = append(contributed, child)
 			continue
 		}
-		taken[name] = true
-		defs = append(defs, def)
-	}
-
-	undeclared := make([]string, 0, len(entry.Dir))
-	for name := range entry.Dir {
-		if !taken[name] {
-			undeclared = append(undeclared, name)
-		}
-	}
-	slices.Sort(undeclared)
-
-	for _, name := range undeclared {
-		if def, ok := patterns.argDefFor(entry.Dir[name], name); ok {
+		if def, ok := schema.argDefFor(child, child.Name); ok {
 			defs = append(defs, def)
 		}
 	}
-
-	if len(defs) == 0 {
-		return nil
+	slices.SortFunc(contributed, func(left, right *model.Node) int {
+		return strings.Compare(left.Name, right.Name)
+	})
+	for _, child := range contributed {
+		if def, ok := schema.argDefFor(child, child.Name); ok {
+			defs = append(defs, def)
+		}
 	}
 	return defs
 }
@@ -584,12 +565,12 @@ func (patterns compiledPatterns) extractArgDefs(entry *gyang.Entry) []command.Ar
 // does not hold, so a typo leaves a plain grouping node rather than a group
 // nobody declared (ai/rules/evidence.md). The warning names the container,
 // because a silent no is what makes a typo cost a reader an afternoon.
-func getModifierExtension(entry *gyang.Entry) (command.Modifier, bool) {
+func getModifierExtension(entry *model.Node) (command.Modifier, bool) {
 	if entry == nil {
 		return command.ModifierNone, false
 	}
-	for _, ext := range entry.Exts {
-		if ext.Keyword != "ze:modifier" && !strings.HasSuffix(ext.Keyword, ":modifier") {
+	for _, ext := range entry.Extensions {
+		if ext.Name.Local != "modifier" {
 			continue
 		}
 		modifier, ok := command.ParseModifier(ext.Argument)
@@ -609,12 +590,12 @@ func getModifierExtension(entry *gyang.Entry) (command.Modifier, bool) {
 // declare rather than silently taking none (ai/rules/evidence.md). The warning
 // names the container, because a silent no is what makes a typo cost a reader
 // an afternoon.
-func getInheritExtension(entry *gyang.Entry) (command.ArgInherit, bool) {
+func getInheritExtension(entry *model.Node) (command.ArgInherit, bool) {
 	if entry == nil {
 		return command.ArgInheritAncestors, false
 	}
-	for _, ext := range entry.Exts {
-		if ext.Keyword != "ze:inherit" && !strings.HasSuffix(ext.Keyword, ":inherit") {
+	for _, ext := range entry.Extensions {
+		if ext.Name.Local != "inherit" {
 			continue
 		}
 		mode, ok := command.ParseArgInherit(ext.Argument)
@@ -636,50 +617,43 @@ func getInheritExtension(entry *gyang.Entry) (command.ArgInherit, bool) {
 //
 // The loop is bounded by the substatement count of one container in a module
 // this binary carries.
-func declaredContainerOrder(parent *gyang.Entry, name string) int {
-	if parent == nil || parent.Node == nil {
-		return 0
-	}
-	statement := parent.Node.Statement()
-	if statement == nil {
-		return 0
-	}
+func declaredContainerOrder(parent Cursor, name string) int {
 	position := 0
-	for _, sub := range statement.SubStatements() {
-		if sub.Keyword != "container" {
+	for child := range parent.Children() {
+		entry := child.Node()
+		if entry.Kind != model.NodeContainer {
+			continue
+		}
+		if parent.Node() == nil {
+			key := entry.Order
+			switch {
+			case key.Module != parent.Module().Name, key.Source != parent.Module().Name, len(key.Position) != 1:
+				continue
+			}
+		} else if !isDirectCommandChild(parent.Node(), entry) {
 			continue
 		}
 		position++
-		if sub.Argument == name {
+		if entry.Name == name {
 			return position
 		}
 	}
 	return 0
 }
 
-// declaredLeafNames lists the leaf names this container's own statement holds,
-// in the order the module declares them. It answers nil for an entry that
-// carries no parsed statement, and the caller then falls back to name order.
-//
-// The loop is bounded by the substatement count of one container in a module
-// this binary carries.
-func declaredLeafNames(entry *gyang.Entry) []string {
-	if entry.Node == nil {
-		return nil
+// isDirectCommandChild distinguishes the block's own statement from children
+// coming from groupings and augments. The emitter has already preserved the
+// lexical position of each statement.
+func isDirectCommandChild(parent, child *model.Node) bool {
+	key, position := parent.Order, child.Order
+	switch {
+	case key.Module != position.Module, key.Source != position.Source:
+		return false
 	}
-	statement := entry.Node.Statement()
-	if statement == nil {
-		return nil
+	if len(position.Position) != len(key.Position)+1 {
+		return false
 	}
-	subs := statement.SubStatements()
-	names := make([]string, 0, len(subs))
-	for _, sub := range subs {
-		if sub.Keyword != "leaf" && sub.Keyword != "leaf-list" {
-			continue
-		}
-		names = append(names, sub.Argument)
-	}
-	return names
+	return slices.Equal(position.Position[:len(key.Position)], key.Position)
 }
 
 // argDefFor converts one leaf entry into an argument definition. It answers
@@ -692,26 +666,26 @@ func declaredLeafNames(entry *gyang.Entry) []string {
 // definitions of the first module that declared them (mergeYANGEntry fills
 // ArgDefs only while they are empty), so its texts follow the first-wins case
 // of mergeHelpText.
-func (patterns compiledPatterns) argDefFor(leaf *gyang.Entry, name string) (command.ArgDef, bool) {
+func (schema *Resolved) argDefFor(leaf *model.Node, name string) (command.ArgDef, bool) {
 	if leaf == nil || leaf.Type == nil {
 		return command.ArgDef{}, false
 	}
 	opts := command.ArgOptions{
-		Mandatory:   leaf.Mandatory == gyang.TSTrue,
-		ShortHelp:   GetHelpExtension(leaf.Exts), // the ze:help summary
-		Description: leaf.Description,            // the YANG description explanation
+		Mandatory:   leaf.Mandatory == model.True,
+		ShortHelp:   GetHelpExtension(leaf.Extensions), // the ze:help summary
+		Description: leaf.Description,                  // the YANG description explanation
 		TypeName:    leaf.Type.Name,
 		Rest:        hasRestOfLineExtension(leaf),
 		KeywordOnly: hasKeywordOnlyExtension(leaf),
 	}
-	return patterns.yangTypeToArgDef(name, leaf, leaf.Type, entryTypeStatement(leaf), opts)
+	return schema.yangTypeToArgDef(name, leaf, leaf.Type, opts)
 }
 
 // hasRestOfLineExtension reports whether leaf carries ze:rest-of-line: it
 // takes every word left on the command line (command.ArgOptions.Rest).
-func hasRestOfLineExtension(leaf *gyang.Entry) bool {
-	for _, ext := range leaf.Exts {
-		if ext.Keyword == "ze:rest-of-line" || strings.HasSuffix(ext.Keyword, ":rest-of-line") {
+func hasRestOfLineExtension(leaf *model.Node) bool {
+	for _, ext := range leaf.Extensions {
+		if ext.Name.Local == "rest-of-line" {
 			return true
 		}
 	}
@@ -721,116 +695,76 @@ func hasRestOfLineExtension(leaf *gyang.Entry) bool {
 // hasKeywordOnlyExtension reports whether leaf carries ze:keyword-only: its
 // value is read after its own keyword and never from a positional word
 // (command.ArgOptions.KeywordOnly).
-func hasKeywordOnlyExtension(leaf *gyang.Entry) bool {
-	for _, ext := range leaf.Exts {
-		if ext.Keyword == "ze:keyword-only" || strings.HasSuffix(ext.Keyword, ":keyword-only") {
+func hasKeywordOnlyExtension(leaf *model.Node) bool {
+	for _, ext := range leaf.Extensions {
+		if ext.Name.Local == "keyword-only" {
 			return true
 		}
 	}
 	return false
 }
 
-// yangTypeToArgDef converts a goyang YangType into an ArgDef. leaf is the leaf
-// entry yt belongs to (its own type, or one of its union members), or nil when
-// no entry is at hand. declared is the type statement goyang resolved yt from
-// (declared.YangType is yt), or nil when no statement is at hand. A range,
-// length or pattern refusal of the definition carries the error-message
-// declared reads (typeConstraintMessages). A value refusal lists each enum
-// value with the ze:help leaf declares for it (EnumValueSummaries), and a
-// pattern refusal says the format in words (LeafValueFormat), as the config
-// value refusal does.
-//
-// An enumeration's names are read from declared, in the order of the values
-// RFC 7950 assigns them (parseEnumAssignment): goyang's own EnumType numbers
-// a restriction's enum statements afresh. An enumeration with no statement to
-// read, or whose values the RFC forbids, has no argument: a loaded module
-// holds neither (checkStructure), and offering names in an order no module
-// chose is the defect value order exists to prevent: an operator reads the
-// order in a generated usage line, and handleShowPolicyChain
-// (internal/component/bgp/plugins/cmd/policy/handler.go) documents
-// `[import|export]` in it.
-//
-// Every definition comes from a command constructor. A constructor refusal
-// here is a BUG, not an operating error: goyang's type resolution, which runs
-// for every loaded module before a tree is built, sorts and coalesces range
-// and length parts and keeps them inside the base type
-// (YangRange.parseChildRanges), and on a bad restriction keeps the parent's,
-// so no part reaching here overlaps, descends or exceeds its width; an
-// enumeration lists at least one enum or parseEnumAssignment refuses it; and
-// every name is a leaf name.
-func (patterns compiledPatterns) yangTypeToArgDef(name string, leaf *gyang.Entry, yt *gyang.YangType, declared *gyang.Type, opts command.ArgOptions) (command.ArgDef, bool) {
-	var (
-		def command.ArgDef
-		err error
-	)
-	switch yt.Kind {
-	case gyang.Yenum:
-		if declared == nil {
-			return command.ArgDef{}, false
-		}
-		assigned, assignErr := parseEnumAssignment(declared)
-		if assignErr != nil {
+// yangTypeToArgDef lowers a checked compiled type to the runtime command
+// argument. A union retains the supported members in their declared order.
+// Each member keeps its own length, range, pattern, enum help and message.
+func (schema *Resolved) yangTypeToArgDef(name string, leaf *model.Node, typ *model.Type, opts command.ArgOptions) (command.ArgDef, bool) {
+	var def command.ArgDef
+	var err error
+	//exhaustive:ignore
+	switch typ.Kind {
+	case model.TypeEnumeration:
+		values, enumErr := EnumNamesDeclaredOf(leaf, typ)
+		if enumErr != nil {
 			return command.ArgDef{}, false
 		}
 		if leaf != nil {
 			opts.EnumHelp = EnumValueSummaries(leaf)
 		}
-		def, err = command.NewEnumArg(name, assigned.namesByValue(), opts)
-
-	case gyang.Yempty:
+		def, err = command.NewEnumArg(name, values, opts)
+	case model.TypeEmpty:
 		def, err = command.NewFlagArg(name, opts)
-
-	case gyang.Ybool:
-		// A boolean carries its explicit true/false value. Only Yempty is
-		// presence-only: treating false as flag presence changes its meaning.
+	case model.TypeBoolean:
+		// A boolean holds an explicit true or false, unlike a flag.
 		def, err = command.NewEnumArg(name, []string{"false", "true"}, opts)
-
-	case gyang.Yuint8:
-		opts.RangeMessage = typeConstraintMessages(declared).Range()
-		def, err = command.NewUintArg(name, 8, uintRanges(yt.Range), opts)
-	case gyang.Yuint16:
-		opts.RangeMessage = typeConstraintMessages(declared).Range()
-		def, err = command.NewUintArg(name, 16, uintRanges(yt.Range), opts)
-	case gyang.Yuint32:
-		opts.RangeMessage = typeConstraintMessages(declared).Range()
-		def, err = command.NewUintArg(name, 32, uintRanges(yt.Range), opts)
-	case gyang.Yuint64:
-		opts.RangeMessage = typeConstraintMessages(declared).Range()
-		def, err = command.NewUintArg(name, 64, uintRanges(yt.Range), opts)
-
-	case gyang.Ystring:
-		// goyang resolves the typedef chain: Length is the most restricted
-		// length along it, and Pattern holds every pattern of every type in it.
-		// The error-message of each restriction rides with it
-		// (typeConstraintMessages), one message per pattern in the same order.
-		messages := typeConstraintMessages(declared)
-		opts.LengthMessage = messages.Length()
-		opts.PatternMessages = make([]string, len(yt.Pattern))
-		for i, pattern := range yt.Pattern {
-			opts.PatternMessages[i] = messages.Pattern(pattern)
+	case model.TypeUint8:
+		opts.RangeMessage = typ.RangeMessage
+		def, err = command.NewUintArg(name, 8, uintRanges(typ.Ranges), opts)
+	case model.TypeUint16:
+		opts.RangeMessage = typ.RangeMessage
+		def, err = command.NewUintArg(name, 16, uintRanges(typ.Ranges), opts)
+	case model.TypeUint32:
+		opts.RangeMessage = typ.RangeMessage
+		def, err = command.NewUintArg(name, 32, uintRanges(typ.Ranges), opts)
+	case model.TypeUint64:
+		opts.RangeMessage = typ.RangeMessage
+		def, err = command.NewUintArg(name, 64, uintRanges(typ.Ranges), opts)
+	case model.TypeString:
+		opts.LengthMessage = typ.LengthMessage
+		patterns := make([]*regexp.Regexp, len(typ.Patterns))
+		opts.PatternMessages = make([]string, len(typ.Patterns))
+		for i, pattern := range typ.Patterns {
+			re, checked := schema.Pattern(pattern.Module, pattern.Index)
+			if !checked {
+				panic("BUG: command argument " + name + " refers to an unlinked pattern")
+			}
+			patterns[i] = re
+			opts.PatternMessages[i] = pattern.ErrorMessage
 		}
 		if leaf != nil {
-			format := LeafValueFormat(leaf, yt)
+			format := LeafValueFormat(leaf, typ)
 			opts.FormatText, opts.FormatType = format.Text(), format.TypeName()
 		}
-		def, err = command.NewStringArg(name, uintRanges(yt.Length), patterns.compiled(name, yt.Pattern), opts)
-
-	case gyang.Yunion:
-		members := make([]command.ArgDef, 0, len(yt.Type))
-		for _, member := range yt.Type {
-			sub, ok := patterns.yangTypeToArgDef(name, leaf, member, unionMemberStatement(declared, member), command.ArgOptions{})
+		def, err = command.NewStringArg(name, uintRanges(typ.Lengths), patterns, opts)
+	case model.TypeUnion:
+		members := make([]command.ArgDef, 0, len(typ.Union))
+		for _, member := range typ.Union {
+			sub, ok := schema.yangTypeToArgDef(name, leaf, member, command.ArgOptions{})
 			if ok {
 				members = append(members, sub)
 			}
 		}
 		def, err = command.NewUnionArg(name, members, opts)
-
-	case gyang.Ynone, gyang.Yint8, gyang.Yint16, gyang.Yint32, gyang.Yint64,
-		gyang.Ybinary, gyang.Ybits, gyang.Ydecimal64,
-		gyang.Yidentityref, gyang.YinstanceIdentifier, gyang.Yleafref:
-		return command.ArgDef{}, false
 	default:
-		// Schema kinds are dependency-owned and open; unsupported kinds have no argument.
 		return command.ArgDef{}, false
 	}
 	if err != nil {
@@ -839,74 +773,27 @@ func (patterns compiledPatterns) yangTypeToArgDef(name string, leaf *gyang.Entry
 	return def, true
 }
 
-// unionMemberStatement answers the type statement, among the members of the
-// union declared resolves to, that goyang resolved member from, or nil when
-// none did. goyang drops a member equal to an earlier one (types.go,
-// Type.resolve), so YangType.Type and the statements do not pair by index;
-// they pair by the YangType each member statement holds. The union's members
-// sit on declared itself, or, for a typedef of a union, on the statement at
-// the end of the YangType.Base chain, which typeDepthMax bounds.
-func unionMemberStatement(declared *gyang.Type, member *gyang.YangType) *gyang.Type {
-	node := declared
-	for depth := 0; node != nil && depth <= typeDepthMax; depth++ {
-		for _, statement := range node.Type {
-			if statement.YangType == member {
-				return statement
-			}
-		}
-		node = resolvedBase(node)
-	}
-	return nil
-}
-
-// uintRanges converts YANG range or length segments to UintRanges, nil for
-// none. Supports disjoint segments (e.g., "1..100 | 200..300").
-func uintRanges(r gyang.YangRange) []command.UintRange {
-	if len(r) == 0 {
+// uintRanges converts inclusive numeric and length bounds to command ranges.
+func uintRanges(intervals []model.Interval) []command.UintRange {
+	if len(intervals) == 0 {
 		return nil
 	}
-	ranges := make([]command.UintRange, len(r))
-	for i, seg := range r {
-		ranges[i] = command.UintRange{Min: seg.Min.Value, Max: seg.Max.Value}
+	ranges := make([]command.UintRange, len(intervals))
+	for i, interval := range intervals {
+		ranges[i] = command.UintRange{Min: interval.Min.Magnitude, Max: interval.Max.Magnitude}
 	}
 	return ranges
-}
-
-// compiled answers the regexp checkPatterns compiled for each of a command
-// argument's patterns, through compilePattern, the XSD translation the config
-// validator uses, so a command argument and a config leaf of one type accept
-// the same strings.
-//
-// Resolve refuses a module holding a pattern compilePattern cannot compile, so
-// patterns holds every pattern a Resolved module declares. goyang's YangType
-// carries the text of the pattern statements along the typedef chain, each of
-// which checkPatterns read. A miss here is therefore a lowering reading a
-// pattern the check never saw, a Ze defect, and dropping the pattern would
-// leave the argument accepting any string.
-func (patterns compiledPatterns) compiled(name string, texts []string) []*regexp.Regexp {
-	if len(texts) == 0 {
-		return nil
-	}
-	compiled := make([]*regexp.Regexp, len(texts))
-	for i, text := range texts {
-		re, checked := patterns[text]
-		if !checked {
-			panic("BUG: command argument " + name + " holds a pattern Loader.Resolve did not check: " + text)
-		}
-		compiled[i] = re
-	}
-	return compiled
 }
 
 // GetCommandExtension reads the ze:command extension from a YANG entry.
 // Returns the WireMethod handler string (e.g., "ze-bgp:peer-list"), or empty
 // string if the entry has no ze:command extension.
-func GetCommandExtension(entry *gyang.Entry) string {
+func GetCommandExtension(entry *model.Node) string {
 	if entry == nil {
 		return ""
 	}
-	for _, ext := range entry.Exts {
-		if ext.Keyword == "ze:command" || strings.HasSuffix(ext.Keyword, ":command") {
+	for _, ext := range entry.Extensions {
+		if ext.Name.Local == "command" {
 			return ext.Argument
 		}
 	}
@@ -915,7 +802,7 @@ func GetCommandExtension(entry *gyang.Entry) string {
 
 // hasCommandExtension returns true if the YANG entry has the ze:command extension.
 // This marks a config false container as an executable command.
-func hasCommandExtension(entry *gyang.Entry) bool {
+func hasCommandExtension(entry *model.Node) bool {
 	return GetCommandExtension(entry) != ""
 }
 
@@ -929,12 +816,12 @@ var validTaskSupportValues = map[string]bool{
 // getTaskSupportExtension reads the ze:task-support extension from a YANG entry.
 // Returns the level string ("required", "optional", "forbidden"), or empty
 // string if absent or if the value is not one of the three valid levels.
-func getTaskSupportExtension(entry *gyang.Entry) string {
+func getTaskSupportExtension(entry *model.Node) string {
 	if entry == nil {
 		return ""
 	}
-	for _, ext := range entry.Exts {
-		if ext.Keyword == "ze:task-support" || strings.HasSuffix(ext.Keyword, ":task-support") {
+	for _, ext := range entry.Extensions {
+		if ext.Name.Local == "task-support" {
 			if validTaskSupportValues[ext.Argument] {
 				return ext.Argument
 			}
@@ -943,46 +830,6 @@ func getTaskSupportExtension(entry *gyang.Entry) string {
 	}
 	return ""
 }
-
-// GetHelpExtension reads the ze:help extension from a list of YANG extension
-// statements. Returns the one-line SUMMARY, or empty string when the statement
-// list declares none. The argument is returned whole: it is what every list,
-// completion candidate and help page heading prints, and nothing shortens it.
-// The long explanation is the YANG description statement, which a caller
-// reads from Entry.Description beside this call.
-//
-// The parameter is the statement list rather than an entry, because three
-// carriers declare the same extension and each exposes it in this form: a
-// command container reaches it through Entry.Exts, an RPC through
-// gyang.RPC.Exts() (rpc.go, ExtractRPCs), and a config node through Entry.Exts
-// again (the CLI completer, which puts it beside the name in the ? box). One
-// reader answers all three.
-func GetHelpExtension(exts []*gyang.Statement) string {
-	for _, ext := range exts {
-		if IsHelpExtension(ext) {
-			return ext.Argument
-		}
-	}
-	return ""
-}
-
-// IsHelpExtension reports whether one statement declares a node's summary. A
-// caller that REPLACES the summary on a merged entry needs the same reading
-// GetHelpExtension does, and one reading means the two cannot disagree about
-// which prefix spells it.
-func IsHelpExtension(ext *gyang.Statement) bool {
-	if ext == nil {
-		return false
-	}
-	return ext.Keyword == HelpExtensionKeyword || strings.HasSuffix(ext.Keyword, ":help")
-}
-
-// HelpExtensionKeyword is the keyword a ze:help statement carries once the
-// loader has resolved the ze-extensions prefix. The statement declares a node's
-// one-line summary. A caller that builds a help statement rather than reading
-// one writes this keyword, so the builder and GetHelpExtension cannot disagree
-// about the spelling.
-const HelpExtensionKeyword = "ze:help"
 
 // UIResourceEntry holds the MCP Apps ui-resource metadata from YANG extensions.
 type UIResourceEntry struct {
@@ -1006,21 +853,16 @@ func PathToUIResource(schema *Resolved) map[string]UIResourceEntry {
 	slices.Sort(cmdModules)
 
 	for _, name := range cmdModules {
-		entry := schema.GetEntry(name)
-		if entry == nil || entry.Dir == nil {
-			continue
-		}
-		collectUIResource(entry, "", result)
+		collectUIResource(schema.ModuleRoot(name), "", result)
 	}
 	return result
 }
 
-func collectUIResource(entry *gyang.Entry, prefix string, result map[string]UIResourceEntry) {
-	if entry == nil || entry.Dir == nil {
-		return
-	}
-	for name, child := range entry.Dir {
-		if child.Config != gyang.TSFalse {
+func collectUIResource(entry Cursor, prefix string, result map[string]UIResourceEntry) {
+	for cursor := range entry.Children() {
+		child := cursor.Node()
+		name := child.Name
+		if child.Config != model.False {
 			continue
 		}
 		path := name
@@ -1031,66 +873,38 @@ func collectUIResource(entry *gyang.Entry, prefix string, result map[string]UIRe
 		if info := getUIResourceExtensions(child); info.Path != "" {
 			result[path] = info
 		}
-		collectUIResource(child, path, result)
+		collectUIResource(cursor, path, result)
 	}
 }
 
-func getUIResourceExtensions(entry *gyang.Entry) UIResourceEntry {
+func getUIResourceExtensions(entry *model.Node) UIResourceEntry {
 	var info UIResourceEntry
-	for _, ext := range entry.Exts {
+	for _, ext := range entry.Extensions {
 		switch {
-		case ext.Keyword == "ze:ui-resource" || strings.HasSuffix(ext.Keyword, ":ui-resource"):
+		case ext.Name.Local == "ui-resource":
 			p := ext.Argument
 			if p == "" || strings.Contains(p, "..") || strings.HasPrefix(p, "/") {
 				continue
 			}
 			info.Path = p
-		case ext.Keyword == "ze:ui-permissions" || strings.HasSuffix(ext.Keyword, ":ui-permissions"):
+		case ext.Name.Local == "ui-permissions":
 			info.Permissions = ext.Argument
-		case ext.Keyword == "ze:ui-csp" || strings.HasSuffix(ext.Keyword, ":ui-csp"):
+		case ext.Name.Local == "ui-csp":
 			info.CSP = ext.Argument
 		}
 	}
 	return info
 }
 
-// GetBackendExtension reads ze:backend extensions from a YANG entry.
-// Returns a deduplicated slice of backend names, or nil if unrestricted.
-func GetBackendExtension(entry *gyang.Entry) []string {
-	if entry == nil {
-		return nil
-	}
-	var (
-		out  []string
-		seen map[string]bool
-	)
-	for _, ext := range entry.Exts {
-		if ext.Keyword != "ze:backend" && !strings.HasSuffix(ext.Keyword, ":backend") {
-			continue
-		}
-		for f := range strings.FieldsSeq(ext.Argument) {
-			if seen == nil {
-				seen = make(map[string]bool)
-			}
-			if seen[f] {
-				continue
-			}
-			seen[f] = true
-			out = append(out, f)
-		}
-	}
-	return out
-}
-
 // getEnsureExistsExtension reads the ze:ensure-exists extension from a YANG entry.
 // Returns the rollback WireMethod string (e.g., "ze-iface:interface-delete"),
 // or empty string if the entry has no ze:ensure-exists extension.
-func getEnsureExistsExtension(entry *gyang.Entry) string {
+func getEnsureExistsExtension(entry *model.Node) string {
 	if entry == nil {
 		return ""
 	}
-	for _, ext := range entry.Exts {
-		if ext.Keyword == "ze:ensure-exists" || strings.HasSuffix(ext.Keyword, ":ensure-exists") {
+	for _, ext := range entry.Extensions {
+		if ext.Name.Local == "ensure-exists" {
 			return ext.Argument
 		}
 	}
@@ -1099,12 +913,12 @@ func getEnsureExistsExtension(entry *gyang.Entry) string {
 
 // hasEditShortcutExtension returns true if the YANG entry has the ze:edit-shortcut extension.
 // This marks a command as available in edit mode as a shortcut (e.g., commit, save).
-func hasEditShortcutExtension(entry *gyang.Entry) bool {
+func hasEditShortcutExtension(entry *model.Node) bool {
 	if entry == nil {
 		return false
 	}
-	for _, ext := range entry.Exts {
-		if ext.Keyword == "ze:edit-shortcut" || strings.HasSuffix(ext.Keyword, ":edit-shortcut") {
+	for _, ext := range entry.Extensions {
+		if ext.Name.Local == "edit-shortcut" {
 			return true
 		}
 	}

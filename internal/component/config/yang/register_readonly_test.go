@@ -103,14 +103,14 @@ func TestModulesSnapshotPreservesRegistry(t *testing.T) {
 			if err != nil {
 				t.Fatalf("Resolve after snapshot mutation: %v", err)
 			}
-			entry := resolved.GetEntry(readonlyModuleName)
-			if entry == nil {
+			entry := resolved.ModuleRoot(readonlyModuleName)
+			if !entry.Valid() {
 				t.Fatal("fresh loader lost the registered probe")
 			}
-			if entry.Dir["trusted"] == nil {
+			if !entry.Child("trusted").Valid() {
 				t.Error("snapshot mutation removed the registered trusted leaf from a fresh loader")
 			}
-			if entry.Dir["forged"] != nil {
+			if entry.Child("forged").Valid() {
 				t.Error("snapshot mutation added an unregistered forged leaf to a fresh loader")
 			}
 		})
@@ -142,7 +142,7 @@ func TestModuleRegistrationRetainsProvenance(t *testing.T) {
 	if probed == initial {
 		t.Error("RegisterModuleForTest did not change the module-set generation")
 	}
-	if probed.GetModule(readonlyModuleName) == nil {
+	if _, found := probed.Module(readonlyModuleName); !found {
 		t.Error("test registration did not reach DefaultLoader")
 	}
 	yang.RegisterModule("ze-probe-readonly-direct.yang", `module ze-probe-readonly-direct {
@@ -159,7 +159,7 @@ func TestModuleRegistrationRetainsProvenance(t *testing.T) {
 	if direct == probed {
 		t.Error("RegisterModule did not change the module-set generation")
 	}
-	if direct.GetModule("ze-probe-readonly-direct") == nil {
+	if _, found := direct.Module("ze-probe-readonly-direct"); !found {
 		t.Error("direct registration did not reach DefaultLoader")
 	}
 	restore()
@@ -179,10 +179,10 @@ func TestModuleRegistrationRetainsProvenance(t *testing.T) {
 		t.Error("restore reused the schema of the temporary module set")
 	}
 	for _, name := range []string{readonlyModuleName, "ze-probe-readonly-direct"} {
-		if restored.GetModule(name) != nil {
+		if _, found := restored.Module(name); found {
 			t.Errorf("restore left %s in DefaultLoader", name)
 		}
-		if initial.GetModule(name) != nil {
+		if _, found := initial.Module(name); found {
 			t.Errorf("registration mutated the initial schema to include %s", name)
 		}
 	}

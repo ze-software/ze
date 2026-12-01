@@ -10,6 +10,7 @@ import (
 
 	_ "github.com/ze-software/ze/internal/component/cmd/show/yang"
 	_ "github.com/ze-software/ze/internal/component/gnmi/yang"
+	"github.com/ze-software/ze/internal/test/yangsource"
 )
 
 func TestGNMISchemaRegistered(t *testing.T) {
@@ -20,7 +21,7 @@ func TestGNMISchemaRegistered(t *testing.T) {
 	schema, err := loader.Resolve()
 	require.NoError(t, err)
 
-	mod := schema.GetModule("ze-gnmi-conf")
+	mod := yangsource.Module(t, schema, "ze-gnmi-conf")
 	require.NotNil(t, mod, "ze-gnmi-conf module should exist")
 
 	assert.Equal(t, "urn:ze:gnmi:conf", mod.Namespace.Name)
@@ -82,21 +83,23 @@ func TestGNMISchemaListenerPattern(t *testing.T) {
 	schema, err := loader.Resolve()
 	require.NoError(t, err)
 
-	entry := schema.GetEntry("ze-hub-conf")
-	require.NotNil(t, entry)
+	entry := schema.ModuleRoot("ze-hub-conf")
+	require.True(t, entry.Valid())
 
-	env := entry.Dir["environment"]
+	env := entry.Child("environment").Node()
 	require.NotNil(t, env, "environment entry should exist")
 
-	gnmi := env.Dir["gnmi"]
+	gnmi := env.Child("gnmi")
 	require.NotNil(t, gnmi, "gnmi entry should exist")
-	assert.Equal(t, "urn:ze:gnmi:conf", gnmi.Namespace().Name)
+	owner, held := schema.Module(gnmi.Module)
+	require.True(t, held)
+	assert.Equal(t, "urn:ze:gnmi:conf", owner.Namespace)
 
-	server := gnmi.Dir["server"]
+	server := gnmi.Child("server")
 	require.NotNil(t, server, "server list entry should exist")
 
-	assert.Contains(t, server.Dir, "ip", "server should have ip leaf from zt:listener")
-	assert.Contains(t, server.Dir, "port", "server should have port leaf from zt:listener")
+	assert.NotNil(t, server.Child("ip"), "server should have ip leaf from zt:listener")
+	assert.NotNil(t, server.Child("port"), "server should have port leaf from zt:listener")
 }
 
 func TestGNMISchemaTokenSensitive(t *testing.T) {
@@ -107,22 +110,24 @@ func TestGNMISchemaTokenSensitive(t *testing.T) {
 	schema, err := loader.Resolve()
 	require.NoError(t, err)
 
-	entry := schema.GetEntry("ze-hub-conf")
-	require.NotNil(t, entry)
+	entry := schema.ModuleRoot("ze-hub-conf")
+	require.True(t, entry.Valid())
 
-	env := entry.Dir["environment"]
+	env := entry.Child("environment").Node()
 	require.NotNil(t, env)
 
-	gnmi := env.Dir["gnmi"]
+	gnmi := env.Child("gnmi")
 	require.NotNil(t, gnmi)
-	assert.Equal(t, "urn:ze:gnmi:conf", gnmi.Namespace().Name)
+	owner, held := schema.Module(gnmi.Module)
+	require.True(t, held)
+	assert.Equal(t, "urn:ze:gnmi:conf", owner.Namespace)
 
-	token := gnmi.Dir["token"]
+	token := gnmi.Child("token")
 	require.NotNil(t, token, "token leaf should exist")
 
 	var hasSensitive bool
-	for _, ext := range token.Exts {
-		if ext.Keyword == "ze:sensitive" {
+	for _, ext := range token.Extensions {
+		if ext.Name.Module == "ze-extensions" && ext.Name.Local == "sensitive" {
 			hasSensitive = true
 			break
 		}

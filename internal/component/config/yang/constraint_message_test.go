@@ -2,7 +2,6 @@ package yang
 
 import (
 	"errors"
-	"regexp"
 	"strings"
 	"testing"
 
@@ -135,23 +134,23 @@ func TestYANGRangeErrorMessageReachesRefusal(t *testing.T) {
 		}
 	})
 
-	probe := schema.GetEntry("ze-test-constraint-conf").Dir["test-constraint-probe"]
-	if probe == nil {
+	probe := schema.ModuleRoot("ze-test-constraint-conf").Child("test-constraint-probe")
+	if !probe.Valid() {
 		t.Fatal("the probe container did not resolve")
 	}
 
 	t.Run("union member", func(t *testing.T) {
-		either := probe.Dir["either"]
-		if got := LeafConstraintMessages(either, either.Type.Type[0]).Range(); got != "probe member message." {
+		either := probe.Child("either")
+		if got := LeafConstraintMessages(either, either.Node().Type.Union[0]).Range(); got != "probe member message." {
 			t.Errorf("the union member's range message is %q", got)
 		}
-		if got := LeafConstraintMessages(either, either.Type).Range(); got != "" {
+		if got := LeafConstraintMessages(either, either.Node().Type).Range(); got != "" {
 			t.Errorf("the union itself declares no range, got message %q", got)
 		}
 	})
 
 	t.Run("command argument range", func(t *testing.T) {
-		def, ok := compiledPatterns{}.argDefFor(probe.Dir["vlan"], "vlan")
+		def, ok := schema.argDefFor(probe.Child("vlan").Node(), "vlan")
 		if !ok {
 			t.Fatal("vlan has no argument definition")
 		}
@@ -171,8 +170,7 @@ func TestYANGRangeErrorMessageReachesRefusal(t *testing.T) {
 	})
 
 	t.Run("command argument pattern", func(t *testing.T) {
-		patterns := compiledPatterns{"[a-z]{3}": regexp.MustCompile(`^(?:[a-z]{3})$`)}
-		def, ok := patterns.argDefFor(probe.Dir["code"], "code")
+		def, ok := schema.argDefFor(probe.Child("code").Node(), "code")
 		if !ok {
 			t.Fatal("code has no argument definition")
 		}

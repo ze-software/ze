@@ -4,11 +4,11 @@ import (
 	"strings"
 	"testing"
 
-	gyang "github.com/openconfig/goyang/pkg/yang"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/ze-software/ze/internal/component/config/yang"
+	"github.com/ze-software/ze/internal/component/config/yang/model"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 )
 
@@ -390,10 +390,10 @@ func TestValidateBackendFeatures_FlexNodeAnnotation(t *testing.T) {
 //
 //	enclosing node adds another.
 func TestGetBackendExtension_MergesMultipleStatements(t *testing.T) {
-	entry := &gyang.Entry{
-		Exts: []*gyang.Statement{
-			{Keyword: "ze:backend", Argument: "kernel"},
-			{Keyword: "ze:backend", Argument: "vpp kernel"},
+	entry := &model.Node{
+		Extensions: []model.Extension{
+			{Name: model.QualifiedName{Module: "ze-extensions", Local: "backend"}, Argument: "kernel"},
+			{Name: model.QualifiedName{Module: "ze-extensions", Local: "backend"}, Argument: "vpp kernel"},
 		},
 	}
 	got := getBackendExtension(entry)
@@ -429,8 +429,8 @@ func TestBackendExtensionNames_AllAnnotationsNameKnownBackends(t *testing.T) {
 
 	seen := map[string][]string{} // name -> paths carrying it
 	for _, modName := range schema.ModuleNames() {
-		entry := schema.GetEntry(modName)
-		if entry == nil {
+		entry := schema.ModuleRoot(modName)
+		if !entry.Valid() {
 			continue
 		}
 		walkForAnnotations(entry, modName, seen)
@@ -445,20 +445,20 @@ func TestBackendExtensionNames_AllAnnotationsNameKnownBackends(t *testing.T) {
 // walkForAnnotations descends entry's YANG tree collecting every ze:backend
 // argument into seen, mapped back to the tree path that carried it. Test-only
 // helper so the consistency check can report where a bad name came from.
-func walkForAnnotations(entry *gyang.Entry, path string, seen map[string][]string) {
-	if entry == nil {
+func walkForAnnotations(entry yang.Cursor, path string, seen map[string][]string) {
+	if !entry.Valid() {
 		return
 	}
-	for _, ext := range entry.Exts {
-		if ext.Keyword != "ze:backend" && !strings.HasSuffix(ext.Keyword, ":backend") {
+	for _, ext := range entry.Node().Extensions {
+		if ext.Name.Local != "backend" {
 			continue
 		}
 		for name := range strings.FieldsSeq(ext.Argument) {
 			seen[name] = append(seen[name], path)
 		}
 	}
-	for childName, child := range entry.Dir {
-		walkForAnnotations(child, path+"/"+childName, seen)
+	for child := range entry.Children() {
+		walkForAnnotations(child, path+"/"+child.Node().Name, seen)
 	}
 }
 

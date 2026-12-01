@@ -45,12 +45,12 @@
 package docyangcontract
 
 import (
+	"cmp"
 	"slices"
 	"strings"
 
-	gyang "github.com/openconfig/goyang/pkg/yang"
-
 	"github.com/ze-software/ze/internal/component/config/yang"
+	"github.com/ze-software/ze/internal/component/config/yang/model"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
@@ -68,13 +68,13 @@ func collectSchema(schema *yang.Resolved, report *HelpShapeReport) {
 	slices.Sort(names)
 
 	for _, name := range names {
-		module := schema.GetEntry(name)
-		if module == nil {
+		module := schema.ModuleRoot(name)
+		if !module.Valid() {
 			continue
 		}
 		// The module entry itself carries the MODULE description, which no row
 		// renders, so the walk starts at its children.
-		walkSchema(module, name, nil, report, map[*gyang.Entry]bool{})
+		walkSchema(module, name, nil, report, map[*model.Node]bool{})
 	}
 }
 
@@ -84,45 +84,36 @@ func collectSchema(schema *yang.Resolved, report *HelpShapeReport) {
 // visited set is kept all the same: a recursive grouping that slipped past
 // goyang would otherwise hang the gate rather than report on it
 // (docs/contributing/ze-go-style.md, "A limit on everything").
-func walkSchema(entry *gyang.Entry, module string, path []string,
-	report *HelpShapeReport, seen map[*gyang.Entry]bool,
+func walkSchema(entry yang.Cursor, module string, path []string,
+	report *HelpShapeReport, seen map[*model.Node]bool,
 ) {
-	if entry == nil || seen[entry] {
+	if !entry.Valid() {
 		return
 	}
-	seen[entry] = true
-
-	names := make([]string, 0, len(entry.Dir))
-	for name := range entry.Dir {
-		names = append(names, name)
+	if seen[entry.Node()] {
+		return
 	}
-	slices.Sort(names)
+	seen[entry.Node()] = true
 
-	for _, name := range names {
-		child := entry.Dir[name]
-		if child == nil {
+	children := slices.Collect(entry.Children())
+	slices.SortFunc(children, func(a, b yang.Cursor) int { return cmp.Compare(a.Node().Name, b.Node().Name) })
+	for _, cursor := range children {
+		child := cursor.Node()
+		// Operations with parameters are judged by collectRPCs.
+		switch {
+		case child.Kind == model.NodeRPC, child.Kind == model.NodeAction:
 			continue
 		}
-		// An rpc, and everything under it, is judged by collectRPCs, which
-		// walks EVERY module for it. Judging it here would refuse one
-		// declaration twice.
-		if child.RPC != nil {
+		// Choices and cases are schema structure. Completion walks through them
+		// and displays the nodes a person can enter.
+		if child.IsSchemaGroup() {
+			walkSchema(cursor, module, path, report, seen)
 			continue
 		}
-		// A choice and a case are schema structure, not a node an operator
-		// types. `effectiveChildren` (internal/component/cli/completer.go)
-		// walks THROUGH both and never emits either as a completion row, so
-		// neither text ever renders and a cap or a missing rule over one would
-		// report a defect that does not exist. The walk mirrors that reader
-		// statement for statement: descend, and judge what it emits.
-		if child.IsChoice() || child.IsCase() {
-			walkSchema(child, module, path, report, seen)
-			continue
-		}
-		below := append(append([]string(nil), path...), name)
+		below := append(slices.Clone(path), child.Name)
 		report.schema(schemaLabel(module, below), child)
 		report.schemaEnums(module, below, child)
-		walkSchema(child, module, below, report, seen)
+		walkSchema(cursor, module, below, report, seen)
 	}
 }
 
@@ -143,8 +134,8 @@ func schemaLabel(module string, path []string) string {
 
 // schema judges one config node's two texts and counts it. The summary is the
 // ze:help extension and the long explanation is the YANG description.
-func (r *HelpShapeReport) schema(label string, entry *gyang.Entry) {
-	summary := yang.GetHelpExtension(entry.Exts)
+func (r *HelpShapeReport) schema(label string, entry *model.Node) {
+	summary := yang.GetHelpExtension(entry.Extensions)
 	long := entry.Description
 
 	r.Schema++
@@ -190,7 +181,7 @@ func (r *HelpShapeReport) schema(label string, entry *gyang.Entry) {
 // An enum is never asked for a long text: nothing anywhere reads a
 // description on one, so demanding it would demand a declaration no surface
 // prints.
-func (r *HelpShapeReport) schemaEnums(module string, path []string, entry *gyang.Entry) {
+func (r *HelpShapeReport) schemaEnums(module string, path []string, entry *model.Node) {
 	names := yang.EnumValueNames(entry)
 	if len(names) == 0 {
 		return

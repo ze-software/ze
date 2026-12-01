@@ -6,9 +6,10 @@ package yang
 import (
 	"testing"
 
-	goyang "github.com/openconfig/goyang/pkg/yang"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/ze-software/ze/internal/component/config/yang/model"
 )
 
 // TestLoaderDeviateAddCannotReplaceType proves that add cannot silently change
@@ -31,5 +32,5 @@ func TestLoaderDeviateAddCannotReplaceType(t *testing.T) {
     deviation "/d:target" { deviate replace { type uint8; } }
 }`)
 	require.NoError(t, err)
-	assert.Equal(t, goyang.Yuint8, resolved.GetEntry("singleton-type").Dir["target"].Type.Kind)
+	assert.Equal(t, model.TypeUint8, resolved.ModuleRoot("singleton-type").Child("target").Node().Type.Kind)
 }

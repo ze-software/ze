@@ -63,11 +63,10 @@ import (
 	_ "github.com/ze-software/ze/internal/component/cli"
 
 	"github.com/ze-software/ze/internal/component/config/yang"
+	"github.com/ze-software/ze/internal/component/config/yang/model"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/ipc"
 	"github.com/ze-software/ze/internal/core/textbuf"
-
-	gyang "github.com/openconfig/goyang/pkg/yang"
 )
 
 // cmdModuleSuffix identifies YANG command tree modules by name convention.
@@ -131,8 +130,8 @@ func Validate(root string) (ValidationResult, error) {
 	var commands []CommandEntry
 	var warnings []string
 	for _, mod := range cmdModules {
-		entry := resolved.GetEntry(mod)
-		if entry == nil {
+		entry := resolved.ModuleRoot(mod)
+		if !entry.Valid() {
 			warnings = append(warnings, mod)
 			continue
 		}
@@ -644,15 +643,16 @@ func declaredDaemonPath(args []ast.Expr) (string, error) {
 //
 // Only a `config false` container is walked, which is what BuildCommandTree
 // does: the command tree is the operational half of the schema.
-func walkEntry(entry *gyang.Entry, path, module string, commands *[]CommandEntry) {
-	if entry == nil || entry.Dir == nil {
-		return
-	}
-	for name, child := range entry.Dir {
-		if child.Config != gyang.TSFalse {
+func walkEntry(entry yang.Cursor, path, module string, commands *[]CommandEntry) {
+	for cursor := range entry.Children() {
+		child := cursor.Node()
+		if child.Config != model.False {
 			continue
 		}
-		childPath := path + name
+		if child.IsOperationSection() {
+			continue
+		}
+		childPath := path + child.Name
 		wm := yang.GetCommandExtension(child)
 		if wm != "" {
 			*commands = append(*commands, CommandEntry{
@@ -661,9 +661,9 @@ func walkEntry(entry *gyang.Entry, path, module string, commands *[]CommandEntry
 				Module:     module,
 			})
 		}
-		if child.Dir != nil {
+		if len(child.Children) != 0 {
 			var tb textbuf.Buffer
-			walkEntry(child, tb.Str(childPath).Str(" > ").String(), module, commands)
+			walkEntry(cursor, tb.Str(childPath).Str(" > ").String(), module, commands)
 		}
 	}
 }

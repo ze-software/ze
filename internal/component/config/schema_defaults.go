@@ -10,9 +10,8 @@ import (
 	"fmt"
 	"strconv"
 
-	gyang "github.com/openconfig/goyang/pkg/yang"
-
 	"github.com/ze-software/ze/internal/component/config/yang"
+	"github.com/ze-software/ze/internal/component/config/yang/model"
 )
 
 // ApplyDefaults fills in missing leaf values from YANG schema defaults.
@@ -52,25 +51,23 @@ func ApplyDefaults(m map[string]any, node Node) {
 	}
 }
 
-// choiceMembers maps the name of each child that a YANG choice holds to its
-// goyang entry. The schema flattens a choice, so the case never appears as a
-// node; the entry keeps its parent chain through the case and the choice,
-// which is what yang.CaseInEffect reads. A nil map holds no member.
-type choiceMembers map[string]*gyang.Entry
+// choiceMembers keeps a child cursor only when the schema holds it in a
+// choice. The linked nodes retain their own ancestry in that cursor.
+type choiceMembers map[string]yang.Cursor
 
-// record keeps e under name when a choice holds it: its parent is a case, or
-// the choice itself for a shorthand case.
-func (c *choiceMembers) record(name string, e *gyang.Entry) {
-	if e == nil || e.Parent == nil {
+func (c *choiceMembers) record(name string, child yang.Cursor) {
+	parent := child.Parent()
+	if !parent.Valid() {
 		return
 	}
-	if !e.Parent.IsChoice() && !e.Parent.IsCase() {
+	kind := parent.Node().Kind
+	if kind != model.NodeCase && kind != model.NodeChoice {
 		return
 	}
 	if *c == nil {
 		*c = make(choiceMembers)
 	}
-	(*c)[name] = e
+	(*c)[name] = child
 }
 
 // RFC 7950 Section 7.6.1: "Otherwise, if this ancestor is a case node, the

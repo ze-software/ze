@@ -5,11 +5,11 @@ import (
 	"strings"
 	"testing"
 
-	gyang "github.com/openconfig/goyang/pkg/yang"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/ze-software/ze/internal/component/config/yang"
+	"github.com/ze-software/ze/internal/component/config/yang/model"
 
 	// Blank imports trigger init() registration of YANG modules.
 	_ "github.com/ze-software/ze/internal/component/bgp/plugins/softver/yang"
@@ -1210,19 +1210,19 @@ func TestGetOSExtension(t *testing.T) {
 	// PREVENTS: OS-restricted nodes appearing on wrong platforms.
 	tests := []struct {
 		name string
-		exts []*gyang.Statement
+		exts []model.Extension
 		want string
 	}{
 		{"no extensions", nil, ""},
-		{"other extension", []*gyang.Statement{{Keyword: "ze:syntax", Argument: "bracket"}}, ""},
-		{"ze:os linux", []*gyang.Statement{{Keyword: "ze:os", Argument: "linux"}}, "linux"},
-		{"ze:os darwin", []*gyang.Statement{{Keyword: "ze:os", Argument: "darwin"}}, "darwin"},
-		{"suffix match", []*gyang.Statement{{Keyword: "iface:os", Argument: "freebsd"}}, "freebsd"},
+		{"other extension", []model.Extension{{Name: model.QualifiedName{Module: "ze-extensions", Local: "syntax"}, Argument: "bracket"}}, ""},
+		{"ze:os linux", []model.Extension{{Name: model.QualifiedName{Module: "ze-extensions", Local: "os"}, Argument: "linux"}}, "linux"},
+		{"ze:os darwin", []model.Extension{{Name: model.QualifiedName{Module: "ze-extensions", Local: "os"}, Argument: "darwin"}}, "darwin"},
+		{"suffix match", []model.Extension{{Name: model.QualifiedName{Module: "fixture-extension", Local: "os"}, Argument: "freebsd"}}, "freebsd"},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			entry := &gyang.Entry{Exts: tt.exts}
+			entry := &model.Node{Extensions: tt.exts}
 			got := getOSExtension(entry)
 			assert.Equal(t, tt.want, got)
 		})
@@ -1232,20 +1232,20 @@ func TestGetOSExtension(t *testing.T) {
 func TestYangToNodeSkipsWrongOS(t *testing.T) {
 	// VALIDATES: yangToNode returns nil for nodes with ze:os not matching runtime.
 	// PREVENTS: Platform-specific config appearing on unsupported OS.
-	entry := &gyang.Entry{
-		Kind: gyang.LeafEntry,
-		Name: "test-leaf",
-		Type: &gyang.YangType{Kind: gyang.Ystring},
-		Exts: []*gyang.Statement{{Keyword: "ze:os", Argument: "plan9"}},
+	entry := &model.Node{
+		Kind:       model.NodeLeaf,
+		Name:       "test-leaf",
+		Type:       &model.Type{Kind: model.TypeString},
+		Extensions: []model.Extension{{Name: model.QualifiedName{Module: "ze-extensions", Local: "os"}, Argument: "plan9"}},
 	}
-	node := (&schemaBuilder{}).yangToNode(entry, "test")
+	node := (&schemaBuilder{}).yangToNode(yang.NodeCursor(entry), "test")
 	assert.Nil(t, node, "node with ze:os plan9 should be skipped on this platform")
 }
 
 func TestGetBackendExtension_AbsentReturnsEmpty(t *testing.T) {
 	// VALIDATES: YANG entry without ze:backend yields nil list.
 	// PREVENTS: Unrestricted nodes being implicitly restricted.
-	entry := &gyang.Entry{Exts: nil}
+	entry := &model.Node{Extensions: nil}
 	got := getBackendExtension(entry)
 	assert.Nil(t, got)
 }
@@ -1253,8 +1253,8 @@ func TestGetBackendExtension_AbsentReturnsEmpty(t *testing.T) {
 func TestGetBackendExtension_SingleArgument(t *testing.T) {
 	// VALIDATES: ze:backend "kernel" yields ["kernel"].
 	// PREVENTS: Single-name annotation being dropped.
-	entry := &gyang.Entry{
-		Exts: []*gyang.Statement{{Keyword: "ze:backend", Argument: "kernel"}},
+	entry := &model.Node{
+		Extensions: []model.Extension{{Name: model.QualifiedName{Module: "ze-extensions", Local: "backend"}, Argument: "kernel"}},
 	}
 	got := getBackendExtension(entry)
 	assert.Equal(t, []string{"kernel"}, got)
@@ -1263,8 +1263,8 @@ func TestGetBackendExtension_SingleArgument(t *testing.T) {
 func TestGetBackendExtension_SpaceSeparatedList(t *testing.T) {
 	// VALIDATES: ze:backend "kernel vpp" yields ["kernel","vpp"] in order.
 	// PREVENTS: Multiple-name annotations being collapsed to the first.
-	entry := &gyang.Entry{
-		Exts: []*gyang.Statement{{Keyword: "ze:backend", Argument: "kernel vpp"}},
+	entry := &model.Node{
+		Extensions: []model.Extension{{Name: model.QualifiedName{Module: "ze-extensions", Local: "backend"}, Argument: "kernel vpp"}},
 	}
 	got := getBackendExtension(entry)
 	assert.Equal(t, []string{"kernel", "vpp"}, got)
@@ -1273,8 +1273,8 @@ func TestGetBackendExtension_SpaceSeparatedList(t *testing.T) {
 func TestGetBackendExtension_DedupsRepeats(t *testing.T) {
 	// VALIDATES: Duplicate names in ze:backend arg are de-duplicated.
 	// PREVENTS: Noisy error text listing the same backend twice.
-	entry := &gyang.Entry{
-		Exts: []*gyang.Statement{{Keyword: "ze:backend", Argument: "kernel kernel"}},
+	entry := &model.Node{
+		Extensions: []model.Extension{{Name: model.QualifiedName{Module: "ze-extensions", Local: "backend"}, Argument: "kernel kernel"}},
 	}
 	got := getBackendExtension(entry)
 	assert.Equal(t, []string{"kernel"}, got)
@@ -1284,8 +1284,8 @@ func TestGetBackendExtension_SuffixMatch(t *testing.T) {
 	// VALIDATES: Extension keyword with non-default prefix (e.g. iface:backend)
 	// is still matched by the suffix-based fallback.
 	// PREVENTS: Prefix renames silently breaking the reader.
-	entry := &gyang.Entry{
-		Exts: []*gyang.Statement{{Keyword: "iface:backend", Argument: "kernel"}},
+	entry := &model.Node{
+		Extensions: []model.Extension{{Name: model.QualifiedName{Module: "fixture-extension", Local: "backend"}, Argument: "kernel"}},
 	}
 	got := getBackendExtension(entry)
 	assert.Equal(t, []string{"kernel"}, got)
@@ -1294,8 +1294,8 @@ func TestGetBackendExtension_SuffixMatch(t *testing.T) {
 func TestGetBackendExtension_EmptyArgumentReturnsNil(t *testing.T) {
 	// VALIDATES: ze:backend "" is treated as absent (unrestricted).
 	// PREVENTS: A useless annotation accidentally restricting nothing to nothing.
-	entry := &gyang.Entry{
-		Exts: []*gyang.Statement{{Keyword: "ze:backend", Argument: ""}},
+	entry := &model.Node{
+		Extensions: []model.Extension{{Name: model.QualifiedName{Module: "ze-extensions", Local: "backend"}, Argument: ""}},
 	}
 	got := getBackendExtension(entry)
 	assert.Nil(t, got)
@@ -1304,13 +1304,13 @@ func TestGetBackendExtension_EmptyArgumentReturnsNil(t *testing.T) {
 func TestYangToNodeKeepsMatchingOS(t *testing.T) {
 	// VALIDATES: yangToNode keeps nodes with ze:os matching runtime.GOOS.
 	// PREVENTS: Nodes for the current platform being incorrectly filtered.
-	entry := &gyang.Entry{
-		Kind: gyang.LeafEntry,
-		Name: "test-leaf",
-		Type: &gyang.YangType{Kind: gyang.Ystring},
-		Exts: []*gyang.Statement{{Keyword: "ze:os", Argument: runtime.GOOS}},
+	entry := &model.Node{
+		Kind:       model.NodeLeaf,
+		Name:       "test-leaf",
+		Type:       &model.Type{Kind: model.TypeString},
+		Extensions: []model.Extension{{Name: model.QualifiedName{Module: "ze-extensions", Local: "os"}, Argument: runtime.GOOS}},
 	}
-	node := (&schemaBuilder{}).yangToNode(entry, "test")
+	node := (&schemaBuilder{}).yangToNode(yang.NodeCursor(entry), "test")
 	assert.NotNil(t, node, "node with ze:os matching runtime.GOOS should be kept")
 }
 
@@ -1319,19 +1319,18 @@ func TestYangToNodeKeepsMatchingOS(t *testing.T) {
 func TestBareRequiredRejectedAtLoad(t *testing.T) {
 	var builder schemaBuilder
 
-	entry := &gyang.Entry{
-		Kind: gyang.DirectoryEntry,
+	entry := &model.Node{
+		Kind: model.NodeList,
 		Name: "test-list",
-		Key:  "name",
-		Dir: map[string]*gyang.Entry{
-			"name": {Kind: gyang.LeafEntry, Name: "name", Type: &gyang.YangType{Kind: gyang.Ystring}},
-			"leaf": {Kind: gyang.LeafEntry, Name: "leaf", Type: &gyang.YangType{Kind: gyang.Ystring}},
+		List: &model.List{Key: "name"},
+		Children: []*model.Node{
+			{Kind: model.NodeLeaf, Name: "name", Type: &model.Type{Kind: model.TypeString}},
+			{Kind: model.NodeLeaf, Name: "leaf", Type: &model.Type{Kind: model.TypeString}},
 		},
-		ListAttr: &gyang.ListAttr{},
-		Exts:     []*gyang.Statement{{Keyword: "ze:required", Argument: ""}},
+		Extensions: []model.Extension{{Name: model.QualifiedName{Module: "ze-extensions", Local: "required"}, Argument: ""}},
 	}
 
-	listNode := builder.yangToList(entry, "test/test-list")
+	listNode := builder.yangToList(yang.NodeCursor(entry), "test/test-list")
 	require.NotNil(t, listNode)
 	assert.Empty(t, listNode.Required, "bare ze:required should not populate Required")
 
@@ -1364,19 +1363,19 @@ func TestDecorateOnLeafListRejectedAtLoad(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			var builder schemaBuilder
 
-			exts := []*gyang.Statement{{Keyword: "ze:decorate", Argument: "community-name"}}
+			exts := []model.Extension{{Name: model.QualifiedName{Module: "ze-extensions", Local: "decorate"}, Argument: "community-name"}}
 			if tt.syntax != "" {
-				exts = append(exts, &gyang.Statement{Keyword: "ze:syntax", Argument: tt.syntax})
+				exts = append(exts, model.Extension{Name: model.QualifiedName{Module: "ze-extensions", Local: "syntax"}, Argument: tt.syntax})
 			}
-			entry := &gyang.Entry{
-				Kind:     gyang.LeafEntry,
-				Name:     "community",
-				Type:     &gyang.YangType{Kind: gyang.Ystring},
-				ListAttr: &gyang.ListAttr{}, // makes IsLeafList() true
-				Exts:     exts,
+			entry := &model.Node{
+				Kind:       model.NodeLeafList,
+				Name:       "community",
+				Type:       &model.Type{Kind: model.TypeString},
+				List:       &model.List{},
+				Extensions: exts,
 			}
 
-			node := builder.yangToNode(entry, "bgp/update/attribute/community")
+			node := builder.yangToNode(yang.NodeCursor(entry), "bgp/update/attribute/community")
 			require.NotNil(t, node, "the node is still built; the decorator is what is refused")
 
 			buildErr := builder.err()
@@ -1398,14 +1397,14 @@ func TestDecorateOnLeafListRejectedAtLoad(t *testing.T) {
 func TestDecorateOnSingleLeafStillAccepted(t *testing.T) {
 	var builder schemaBuilder
 
-	entry := &gyang.Entry{
-		Kind: gyang.LeafEntry,
-		Name: "remote",
-		Type: &gyang.YangType{Kind: gyang.Ystring},
-		Exts: []*gyang.Statement{{Keyword: "ze:decorate", Argument: "asn-name"}},
+	entry := &model.Node{
+		Kind:       model.NodeLeaf,
+		Name:       "remote",
+		Type:       &model.Type{Kind: model.TypeString},
+		Extensions: []model.Extension{{Name: model.QualifiedName{Module: "ze-extensions", Local: "decorate"}, Argument: "asn-name"}},
 	}
 
-	node := builder.yangToNode(entry, "bgp/peer/session/asn/remote")
+	node := builder.yangToNode(yang.NodeCursor(entry), "bgp/peer/session/asn/remote")
 	leaf, ok := node.(*LeafNode)
 	require.True(t, ok, "a single-valued leaf must still build a LeafNode")
 	assert.Equal(t, "asn-name", leaf.Decorate, "the decorator must still be carried")
@@ -1422,14 +1421,14 @@ func TestDecorateOnSingleLeafStillAccepted(t *testing.T) {
 func TestLeafListWithoutDecorateIsNotRejected(t *testing.T) {
 	var builder schemaBuilder
 
-	entry := &gyang.Entry{
-		Kind:     gyang.LeafEntry,
-		Name:     "labels",
-		Type:     &gyang.YangType{Kind: gyang.Ystring},
-		ListAttr: &gyang.ListAttr{},
+	entry := &model.Node{
+		Kind: model.NodeLeafList,
+		Name: "labels",
+		Type: &model.Type{Kind: model.TypeString},
+		List: &model.List{},
 	}
 
-	require.NotNil(t, builder.yangToNode(entry, "bgp/update/attribute/labels"))
+	require.NotNil(t, builder.yangToNode(yang.NodeCursor(entry), "bgp/update/attribute/labels"))
 	assert.NoError(t, builder.err(), "a leaf-list with no decorator is not an error")
 }
 
@@ -1511,10 +1510,10 @@ func enumFactsNode(t *testing.T, name string) Node {
 	require.NoError(t, loader.AddModuleFromText("ze-test-enum-facts.yang", enumFactsModule))
 	resolved, err := loader.Resolve()
 	require.NoError(t, err)
-	module := resolved.GetEntry("ze-test-enum-facts")
-	require.NotNil(t, module)
-	var builder schemaBuilder
-	top := builder.yangToNode(module.Dir["top"], "top")
+	module := resolved.ModuleRoot("ze-test-enum-facts")
+	require.True(t, module.Valid())
+	builder := schemaBuilder{resolved: resolved}
+	top := builder.yangToNode(module.Child("top"), "top")
 	require.NoError(t, builder.err())
 	container, ok := top.(*ContainerNode)
 	require.True(t, ok, "top builds a container, got %T", top)

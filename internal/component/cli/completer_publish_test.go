@@ -49,12 +49,14 @@ func TestCompleterValueSchemaIsOfTheSetTheCompleterHolds(t *testing.T) {
 	}}))
 
 	after := newTestCompleter(t)
-	require.NotNil(t, after.schema.GetModule(module), "a completer built after the publish misses the module")
+	_, heldAfter := after.schema.Module(module)
+	require.True(t, heldAfter, "a completer built after the publish misses the module")
 	afterValues, err := after.valueSchema()
 	require.NoError(t, err)
 	assert.NotNil(t, afterValues.Get(section), "a completer built after the publish judges without the published root")
 
-	assert.Nil(t, late.schema.GetModule(module), "a completer built before the publish changed the set it holds")
+	_, heldBefore := late.schema.Module(module)
+	assert.False(t, heldBefore, "a completer built before the publish changed the set it holds")
 	lateValues, err := late.valueSchema()
 	require.NoError(t, err)
 	assert.Nil(t, lateValues.Get(section), "a completer holding the earlier set judges with the published set's nodes")

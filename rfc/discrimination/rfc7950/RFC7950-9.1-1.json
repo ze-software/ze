@@ -25,12 +25,12 @@
     "rid": "RFC7950-9.1-1",
     "polarity": "negative",
     "unit": "internal/component/config/yang/rfc7950_reference_test.go::TestRFC7950LeafrefLexical",
-    "unit-sha": "82b237078f46070c",
+    "unit-sha": "5f785af7b9a1123a",
     "claim-sha": "bc6910db3398b604",
     "route": "revert",
     "producer": "internal/component/config/yang/validator_reference.go::validateLeafref",
-    "producer-sha": "88b0dd85875db660",
-    "break": "body of validateLeafref replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "producer-sha": "73249e01a2fa5594",
+    "break": "body of validateLeafref replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
   },
   {
     "rid": "RFC7950-9.1-1",
@@ -69,12 +69,12 @@
     "rid": "RFC7950-9.1-1",
     "polarity": "positive",
     "unit": "internal/component/config/yang/rfc7950_reference_walk_test.go::TestRFC7950UnionDefaultLeafrefMember",
-    "unit-sha": "d3cc48a5ad1ac970",
+    "unit-sha": "13983f44b2c696b9",
     "claim-sha": "379787dfd55df75d",
     "route": "revert",
     "producer": "internal/component/config/yang/module_default.go::canonicalUnionDefault",
-    "producer-sha": "2c708aa152c5e13b",
-    "break": "body of canonicalUnionDefault replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "producer-sha": "56abecfba68b8474",
+    "break": "body of canonicalUnionDefault replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
   },
   {
     "rid": "RFC7950-9.1-1",
@@ -102,23 +102,23 @@
     "rid": "RFC7950-9.1-1",
     "polarity": "positive",
     "unit": "internal/component/config/yang/rfc7950_validator_integer_test.go::TestRFC7950IntegerSignedLexicalForms",
-    "unit-sha": "a6bed09a6105f2c7",
+    "unit-sha": "15ddfd4b3f5f230b",
     "claim-sha": "6bf9ff75ac74a079",
     "route": "revert",
     "producer": "internal/component/config/yang/validator.go::validateUnsigned",
-    "producer-sha": "8ad08f65252d5bf4",
-    "break": "body of validateUnsigned replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "producer-sha": "9c9976f17a76af48",
+    "break": "body of validateUnsigned replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
   },
   {
     "rid": "RFC7950-9.1-1",
     "polarity": "positive",
     "unit": "internal/component/config/yang/rfc7950_validator_lexical_test.go::TestRFC7950BinaryAccepted",
-    "unit-sha": "6647fe37686d01a2",
+    "unit-sha": "62963feae934bcae",
     "claim-sha": "0d5dc0c273d033e6",
     "route": "revert",
     "producer": "internal/component/config/yang/validator_lexical.go::validateBinary",
-    "producer-sha": "37be3c625f0af2b5",
-    "break": "body of validateBinary replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "producer-sha": "0bb0921466624a4c",
+    "break": "body of validateBinary replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
   },
   {
     "rid": "RFC7950-9.1-1",
@@ -135,12 +135,12 @@
     "rid": "RFC7950-9.1-1",
     "polarity": "positive",
     "unit": "internal/component/config/yang/rfc7950_validator_lexical_test.go::TestRFC7950BitsAccepted",
-    "unit-sha": "483e14857e010dfe",
+    "unit-sha": "a0bd866e5e8409fb",
     "claim-sha": "285a116c2fdf0a81",
     "route": "revert",
     "producer": "internal/component/config/yang/validator_lexical.go::validateBits",
-    "producer-sha": "42a2f1aee86ea61d",
-    "break": "body of validateBits replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "producer-sha": "855d61a3a017eada",
+    "break": "body of validateBits replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
   },
   {
     "rid": "RFC7950-9.1-1",

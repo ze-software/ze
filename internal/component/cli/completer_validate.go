@@ -8,9 +8,8 @@ import (
 	"fmt"
 	"strings"
 
-	gyang "github.com/openconfig/goyang/pkg/yang"
-
 	"github.com/ze-software/ze/internal/component/config"
+	"github.com/ze-software/ze/internal/component/config/yang/model"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
@@ -25,7 +24,7 @@ func (c *Completer) isConfigFalse(path []string) bool {
 	// Check each prefix of the path for config false
 	for i := 1; i <= len(path); i++ {
 		entry := c.getEntry(path[:i])
-		if entry != nil && entry.Config == gyang.TSFalse {
+		if entry != nil && entry.Config == model.False {
 			return true
 		}
 	}
@@ -71,13 +70,13 @@ func (c *Completer) validateTokenPath(tokens []string) error {
 			nextToken := tokens[i+1]
 			children := effectiveChildren(entry)
 			_, isChild := children[nextToken]
-			isKeyLeaf := entry.Key == nextToken
+			isKeyLeaf := entry.List.Key == nextToken
 			if isChild && !isKeyLeaf {
 				return fmt.Errorf("%s is a list — requires a key (e.g., %s <key> %s ...)", part, part, nextToken)
 			}
 			// Next token opens the entry address: skip it, and a multi-leaf
 			// key's `name value` pairs after it.
-			i += config.ListAddressSpan(strings.Fields(entry.Key), tokens[i+1:], func(string) bool { return false })
+			i += config.ListAddressSpan(strings.Fields(entry.List.Key), tokens[i+1:], func(string) bool { return false })
 		}
 	}
 
@@ -88,19 +87,16 @@ func (c *Completer) validateTokenPath(tokens []string) error {
 // one the first value of an entry address is typed for.
 // For example, peer list with key "address" returns the address leaf entry,
 // and single-hop-session with key "peer vrf interface" returns peer.
-func (c *Completer) getListKeyEntry(listPath []string) *gyang.Entry {
+func (c *Completer) getListKeyEntry(listPath []string) *model.Node {
 	listEntry := c.getEntry(listPath)
-	if listEntry == nil || !listEntry.IsList() || listEntry.Key == "" {
+	if !listEntry.IsList() {
 		return nil
 	}
-	if listEntry.Dir == nil {
+	keys := strings.Fields(listEntry.List.Key)
+	if len(keys) == 0 {
 		return nil
 	}
-	keyLeaf, ok := listEntry.Dir[strings.Fields(listEntry.Key)[0]]
-	if !ok {
-		return nil
-	}
-	return keyLeaf
+	return listEntry.Child(keys[0])
 }
 
 // valueSchema answers the config schema over the completer's own module set

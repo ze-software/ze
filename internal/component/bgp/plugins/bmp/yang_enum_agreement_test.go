@@ -19,12 +19,12 @@ import (
 	"slices"
 	"testing"
 
-	gyang "github.com/openconfig/goyang/pkg/yang"
 	"github.com/stretchr/testify/require"
 
 	bmpyang "github.com/ze-software/ze/internal/component/bgp/plugins/bmp/yang"
 	bgpyang "github.com/ze-software/ze/internal/component/bgp/yang"
 	configyang "github.com/ze-software/ze/internal/component/config/yang"
+	"github.com/ze-software/ze/internal/component/config/yang/model"
 	hubyang "github.com/ze-software/ze/internal/component/hub/yang"
 )
 
@@ -61,21 +61,21 @@ func yangModel(t *testing.T) *configyang.Resolved {
 	return schema
 }
 
-// yangLeafEntry answers the goyang entry of the node at path in module. module
+// yangLeafEntry answers the linked node of the node at path in module. module
 // is the module name without its `.yang` suffix.
 //
 // It FAILS rather than answering nil for a node it cannot reach, so a caller
 // never reads the type or default of a leaf that is not there.
-func yangLeafEntry(t *testing.T, module string, path ...string) *gyang.Entry {
+func yangLeafEntry(t *testing.T, module string, path ...string) *model.Node {
 	t.Helper()
 
-	entry := yangModel(t).GetEntry(module)
-	require.NotNil(t, entry, "YANG module %s is not loaded", module)
+	cursor := yangModel(t).ModuleRoot(module)
+	require.True(t, cursor.Valid(), "YANG module %s is not loaded", module)
 	for _, step := range path {
-		entry = entry.Dir[step]
-		require.NotNil(t, entry, "YANG module %s declares no %s under %v", module, step, path)
+		cursor = cursor.Child(step)
+		require.True(t, cursor.Valid(), "YANG module %s declares no %s under %v", module, step, path)
 	}
-	return entry
+	return cursor.Node()
 }
 
 // yangEnumValues answers the values of the enumeration the leaf at path
@@ -88,12 +88,10 @@ func yangEnumValues(t *testing.T, module string, path ...string) []string {
 
 	entry := yangLeafEntry(t, module, path...)
 	require.NotNil(t, entry.Type, "YANG leaf %s/%v has no type", module, path)
-	require.Equal(t, gyang.Yenum, entry.Type.Kind, "YANG leaf %s/%v is not an enumeration", module, path)
-	require.NotNil(t, entry.Type.Enum, "YANG leaf %s/%v declares no enumeration values", module, path)
+	require.Equal(t, model.TypeEnumeration, entry.Type.Kind, "YANG leaf %s/%v is not an enumeration", module, path)
+	require.NotEmpty(t, entry.Type.Enums, "YANG leaf %s/%v declares no enumeration values", module, path)
 
-	values := slices.Clone(entry.Type.Enum.Names())
-	slices.Sort(values)
-	return values
+	return configyang.EnumValueNames(entry)
 }
 
 // TestRouteMonitoringPolicyNamesMatchTheYANGModel proves the policy constants

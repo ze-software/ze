@@ -34,11 +34,11 @@ func unionKeyList(t *testing.T) *ListNode {
 	require.NoError(t, loader.AddModuleFromText("m.yang", unionKeyModule))
 	schema, err := loader.Resolve()
 	require.NoError(t, err)
-	entry := schema.GetEntry("m")
-	require.NotNil(t, entry)
-	listEntry := entry.Dir["entry"]
-	require.NotNil(t, listEntry, "module must define list entry")
-	var builder schemaBuilder
+	entry := schema.ModuleRoot("m")
+	require.True(t, entry.Valid())
+	listEntry := entry.Child("entry")
+	require.True(t, listEntry.Valid(), "module must define list entry")
+	builder := schemaBuilder{resolved: schema}
 	node := builder.yangToNode(listEntry, "m/entry")
 	require.NoError(t, builder.err())
 	list, ok := node.(*ListNode)

@@ -4,6 +4,8 @@
 package yangglue
 
 import (
+	"cmp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -11,7 +13,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	configyang "github.com/ze-software/ze/internal/component/config/yang"
 	"github.com/ze-software/ze/internal/component/config/yang/model"
 )
 
@@ -91,9 +92,9 @@ func (o *textSchemaOracle) compareType(want *gyang.YangType, got *model.Type, le
 	compareTypeIntervals(t, want.Length, got.Lengths, at+" length")
 	compareTypeEnum(t, want, got.Enums, leaf, at)
 	compareTypeBits(t, want.Bit, got.Bits, at)
-	messages := configyang.LeafConstraintMessages(leaf, want)
-	assert.Equal(t, messages.Range(), got.RangeMessage, "%s range message", at)
-	assert.Equal(t, messages.Length(), got.LengthMessage, "%s length message", at)
+	messages := textConstraintMessages(textTypeStatement(leaf, want))
+	assert.Equal(t, messages.rangeText, got.RangeMessage, "%s range message", at)
+	assert.Equal(t, messages.lengthText, got.LengthMessage, "%s length message", at)
 	o.compareTypePatterns(want, got, messages, at)
 	require.Len(t, got.Union, len(want.Type), "%s union size", at)
 	for index, member := range want.Type {
@@ -137,14 +138,6 @@ func compareTypeEnum(t *testing.T, want *gyang.YangType, got []model.Enum, leaf 
 		assert.Empty(t, got, "%s unexpected enum", at)
 		return
 	}
-	ordered := configyang.EnumValuesOf(leaf, want)
-	require.Len(t, got, len(ordered), "%s enum values", at)
-	actual := make(map[string]int64, len(got))
-	for index, item := range got {
-		actual[item.Name] = int64(item.Value)
-		assert.Equal(t, ordered[index].Name, item.Name, "%s enum member order", at)
-		assert.Equal(t, ordered[index].Help, item.Help, "%s enum help for %s", at, item.Name)
-	}
 	expected := want.Enum.NameMap()
 	// goyang can renumber a restriction. It is the original enum which
 	// supplies the values for the names that survived the restriction.
@@ -159,6 +152,17 @@ func compareTypeEnum(t *testing.T, want *gyang.YangType, got []model.Enum, leaf 
 			break
 		}
 		base = base.YangType.Base
+	}
+	ordered := want.Enum.Names()
+	slices.SortFunc(ordered, func(a, b string) int { return cmp.Compare(expected[a], expected[b]) })
+	require.Len(t, got, len(ordered), "%s enum values", at)
+	help := make(map[string]string)
+	textEnumHelp(textLeafType(leaf), help, 0)
+	actual := make(map[string]int64, len(got))
+	for index, item := range got {
+		actual[item.Name] = int64(item.Value)
+		assert.Equal(t, ordered[index], item.Name, "%s enum member order", at)
+		assert.Equal(t, help[item.Name], item.Help, "%s enum help for %s", at, item.Name)
 	}
 	assert.Equal(t, expected, actual, "%s enum assignments", at)
 }
@@ -176,7 +180,7 @@ func compareTypeBits(t *testing.T, want *gyang.EnumType, got []model.Bit, at str
 	assert.Equal(t, want.NameMap(), actual, "%s bit assignments", at)
 }
 
-func (o *textSchemaOracle) compareTypePatterns(want *gyang.YangType, got *model.Type, messages configyang.ConstraintMessages, at string) {
+func (o *textSchemaOracle) compareTypePatterns(want *gyang.YangType, got *model.Type, messages textMessages, at string) {
 	t := o.t
 	t.Helper()
 	require.Len(t, got.Patterns, len(want.Pattern), "%s patterns", at)
@@ -186,7 +190,7 @@ func (o *textSchemaOracle) compareTypePatterns(want *gyang.YangType, got *model.
 		require.GreaterOrEqual(t, pattern.Index, 0, "%s pattern index", at)
 		require.Less(t, pattern.Index, len(module.Patterns), "%s pattern index", at)
 		assert.Equal(t, want.Pattern[index], module.Patterns[pattern.Index].Expression, "%s pattern expression", at)
-		assert.Equal(t, messages.Pattern(want.Pattern[index]), pattern.ErrorMessage, "%s pattern message", at)
+		assert.Equal(t, messages.patterns[want.Pattern[index]], pattern.ErrorMessage, "%s pattern message", at)
 	}
 }
 
@@ -260,4 +264,96 @@ func textOwner(module *gyang.Module) string {
 		return module.BelongsTo.Name
 	}
 	return module.Name
+}
+
+// The text oracle reads source restrictions that goyang's resolved type drops.
+type textMessages struct {
+	rangeText  string
+	lengthText string
+	patterns   map[string]string
+}
+
+func textLeafType(leaf *gyang.Entry) *gyang.Type {
+	switch node := leaf.Node.(type) {
+	case *gyang.Leaf:
+		return node.Type
+	case *gyang.LeafList:
+		return node.Type
+	default:
+		return nil
+	}
+}
+
+func textTypeStatement(leaf *gyang.Entry, want *gyang.YangType) *gyang.Type {
+	var find func(*gyang.Type, int) *gyang.Type
+	find = func(typ *gyang.Type, depth int) *gyang.Type {
+		if typ == nil || typ.YangType == nil || depth > 16 {
+			return nil
+		}
+		if typ.YangType == want {
+			return typ
+		}
+		for _, member := range typ.Type {
+			if found := find(member, depth+1); found != nil {
+				return found
+			}
+		}
+		return find(textBaseType(typ), depth+1)
+	}
+	return find(textLeafType(leaf), 0)
+}
+
+func textBaseType(typ *gyang.Type) *gyang.Type {
+	if typ.YangType == nil || typ.YangType.Base == typ {
+		return nil
+	}
+	return typ.YangType.Base
+}
+
+func textConstraintMessages(typ *gyang.Type) textMessages {
+	messages := textMessages{patterns: make(map[string]string)}
+	var rangeRead, lengthRead bool
+	for depth := 0; typ != nil && depth <= 16; depth++ {
+		if !rangeRead && typ.Range != nil {
+			rangeRead = true
+			if message := typ.Range.ErrorMessage; message != nil {
+				messages.rangeText = message.Name
+			}
+		}
+		if !lengthRead && typ.Length != nil {
+			lengthRead = true
+			if message := typ.Length.ErrorMessage; message != nil {
+				messages.lengthText = message.Name
+			}
+		}
+		for _, restriction := range typ.Pattern {
+			if restriction.ErrorMessage != nil && messages.patterns[restriction.Name] == "" {
+				messages.patterns[restriction.Name] = restriction.ErrorMessage.Name
+			}
+		}
+		typ = textBaseType(typ)
+	}
+	return messages
+}
+
+func textEnumHelp(typ *gyang.Type, help map[string]string, depth int) {
+	if typ == nil || depth > 16 {
+		return
+	}
+	for _, value := range typ.Enum {
+		if help[value.Name] != "" {
+			continue
+		}
+		for _, extension := range value.Extensions {
+			_, name, qualified := strings.Cut(extension.Keyword, ":")
+			if qualified && name == "help" {
+				help[value.Name] = strings.Join(strings.Fields(extension.Argument), " ")
+				break
+			}
+		}
+	}
+	for _, member := range typ.Type {
+		textEnumHelp(member, help, depth+1)
+	}
+	textEnumHelp(textBaseType(typ), help, depth+1)
 }

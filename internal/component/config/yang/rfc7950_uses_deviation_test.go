@@ -10,9 +10,10 @@ import (
 	"math"
 	"testing"
 
-	goyang "github.com/openconfig/goyang/pkg/yang"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/ze-software/ze/internal/component/config/yang/model"
 )
 
 // TestLoaderUsesAppliesAnAugment proves that a uses-local augment reaches the
@@ -27,11 +28,11 @@ func TestLoaderUsesAppliesAnAugment(t *testing.T) {
     container first { uses g { augment box { leaf added { type uint8; } } } }
 }`)
 	require.NoError(t, err)
-	box := resolved.GetEntry("uses-one").Dir["first"].Dir["box"]
-	require.NotNil(t, box)
-	require.NotNil(t, box.Dir["original"])
-	require.NotNil(t, box.Dir["added"], "uses-local augment was dropped")
-	assert.Equal(t, goyang.Yuint8, box.Dir["added"].Type.Kind)
+	box := resolved.ModuleRoot("uses-one").Child("first").Child("box")
+	require.True(t, box.Valid())
+	require.NotNil(t, box.Child("original").Node())
+	require.NotNil(t, box.Child("added").Node(), "uses-local augment was dropped")
+	assert.Equal(t, model.TypeUint8, box.Child("added").Node().Type.Kind)
 }
 
 // TestLoaderUsesAppliesMultipleAugments proves that each augment on one uses
@@ -47,11 +48,11 @@ func TestLoaderUsesAppliesMultipleAugments(t *testing.T) {
     } }
 }`)
 	require.NoError(t, err, "uses permits multiple augment statements")
-	box := resolved.GetEntry("uses-many").Dir["first"].Dir["box"]
-	require.NotNil(t, box)
-	assert.Contains(t, box.Dir, "original")
-	assert.Contains(t, box.Dir, "alpha")
-	assert.Contains(t, box.Dir, "beta")
+	box := resolved.ModuleRoot("uses-many").Child("first").Child("box")
+	require.True(t, box.Valid())
+	assert.True(t, box.Child("original").Valid())
+	assert.True(t, box.Child("alpha").Valid())
+	assert.True(t, box.Child("beta").Valid())
 }
 
 // TestLoaderUsesAugmentCopiesAreIndependent proves that an augment affects
@@ -67,21 +68,21 @@ func TestLoaderUsesAugmentCopiesAreIndependent(t *testing.T) {
     container plain { uses g; }
 }`)
 	require.NoError(t, err)
-	entry := resolved.GetEntry("uses-copies")
+	entry := resolved.ModuleRoot("uses-copies")
 	for _, name := range []string{"first", "second", "plain"} {
 		t.Run(name, func(t *testing.T) {
-			box := entry.Dir[name].Dir["box"]
-			require.NotNil(t, box)
-			assert.Contains(t, box.Dir, "original")
+			box := entry.Child(name).Child("box")
+			require.True(t, box.Valid())
+			assert.True(t, box.Child("original").Valid())
 			switch name {
 			case "first":
-				assert.Contains(t, box.Dir, "alpha")
-				assert.NotContains(t, box.Dir, "beta")
+				assert.True(t, box.Child("alpha").Valid())
+				assert.False(t, box.Child("beta").Valid())
 			case "second":
-				assert.Contains(t, box.Dir, "beta")
-				assert.NotContains(t, box.Dir, "alpha")
+				assert.True(t, box.Child("beta").Valid())
+				assert.False(t, box.Child("alpha").Valid())
 			case "plain":
-				assert.Len(t, box.Dir, 1, "an augment leaked into the plain grouping use")
+				assert.Len(t, box.Node().Children, 1, "an augment leaked into the plain grouping use")
 			}
 		})
 	}
@@ -97,10 +98,10 @@ func TestLoaderUsesWithoutAugmentPreservesGrouping(t *testing.T) {
     container plain { uses g; }
 }`)
 	require.NoError(t, err)
-	box := resolved.GetEntry("uses-empty").Dir["plain"].Dir["box"]
-	require.NotNil(t, box)
-	assert.Len(t, box.Dir, 1)
-	assert.Contains(t, box.Dir, "original")
+	box := resolved.ModuleRoot("uses-empty").Child("plain").Child("box")
+	require.True(t, box.Valid())
+	assert.Len(t, box.Node().Children, 1)
+	assert.True(t, box.Child("original").Valid())
 }
 
 // TestLoaderUsesRefusesEmptyAugment proves that an augment must declare a
@@ -131,12 +132,14 @@ func TestLoaderUsesAugmentBindsNamespaces(t *testing.T) {
     container copy { uses lib:g { augment box { leaf added { type string; } } } }
 }`)
 	require.NoError(t, err)
-	box := resolved.GetEntry("uses-import").Dir["copy"].Dir["box"]
-	require.NotNil(t, box)
+	box := resolved.ModuleRoot("uses-import").Child("copy").Child("box")
+	require.True(t, box.Valid())
 	for _, name := range []string{"original", "added"} {
-		leaf := box.Dir[name]
-		require.NotNil(t, leaf, name)
-		assert.Equal(t, "urn:ze:test:uses-import", leaf.Namespace().Name, name)
+		leaf := box.Child(name)
+		require.True(t, leaf.Valid(), name)
+		owner, found := resolved.Module(leaf.Node().Module)
+		require.True(t, found, name)
+		assert.Equal(t, "urn:ze:test:uses-import", owner.Namespace, name)
 	}
 }
 
@@ -216,7 +219,7 @@ func TestLoaderDeviateAddMissingSingletonProperty(t *testing.T) {
 }`, c.node, c.property, c.added)
 			resolved, err := resolveUsesDeviationTexts(t, text)
 			require.NoError(t, err)
-			assertDeviationSingletonValue(t, resolved.GetEntry("singleton-missing").Dir["target"], c.property)
+			assertDeviationSingletonValue(t, resolved.ModuleRoot("singleton-missing").Child("target").Node(), c.property)
 		})
 	}
 }
@@ -235,7 +238,7 @@ func TestLoaderDeviateReplaceExistingSingletonProperty(t *testing.T) {
 }`, c.node, c.property, c.original, c.property, c.added)
 			resolved, err := resolveUsesDeviationTexts(t, text)
 			require.NoError(t, err)
-			assertDeviationSingletonValue(t, resolved.GetEntry("singleton-replace").Dir["target"], c.property)
+			assertDeviationSingletonValue(t, resolved.ModuleRoot("singleton-replace").Child("target").Node(), c.property)
 		})
 	}
 }
@@ -251,7 +254,7 @@ func TestLoaderDeviateAddAllowsInheritedConfig(t *testing.T) {
     deviation "/d:parent/d:target" { deviate add { config false; } }
 }`)
 	require.NoError(t, err)
-	assert.Equal(t, goyang.TSFalse, resolved.GetEntry("singleton-inherited").Dir["parent"].Dir["target"].Config)
+	assert.Equal(t, model.False, resolved.ModuleRoot("singleton-inherited").Child("parent").Child("target").Node().Config)
 }
 
 // TestLoaderDeviateAddZeroBounds proves that absent list bounds can be added
@@ -264,32 +267,32 @@ func TestLoaderDeviateAddZeroBounds(t *testing.T) {
     deviation "/d:target" { deviate add { min-elements 0; max-elements unbounded; } }
 }`)
 	require.NoError(t, err)
-	entry := resolved.GetEntry("singleton-bounds").Dir["target"]
-	require.NotNil(t, entry.ListAttr)
-	assert.Zero(t, entry.ListAttr.MinElements)
-	assert.Equal(t, uint64(math.MaxUint64), entry.ListAttr.MaxElements)
+	entry := resolved.ModuleRoot("singleton-bounds").Child("target").Node()
+	require.NotNil(t, entry.List)
+	assert.Zero(t, entry.List.MinElements)
+	assert.Equal(t, uint64(math.MaxUint64), entry.List.MaxElements)
 }
 
 // assertDeviationSingletonValue reads the value shared by the add and replace
 // controls. Each input specifies false, octets, new, one, or seven respectively.
-func assertDeviationSingletonValue(t *testing.T, entry *goyang.Entry, property string) {
+func assertDeviationSingletonValue(t *testing.T, entry *model.Node, property string) {
 	t.Helper()
 	require.NotNil(t, entry)
 	switch property {
 	case "config":
-		assert.Equal(t, goyang.TSFalse, entry.Config)
+		assert.Equal(t, model.False, entry.Config)
 	case "mandatory":
-		assert.Equal(t, goyang.TSFalse, entry.Mandatory)
+		assert.Equal(t, model.False, entry.Mandatory)
 	case "units":
 		assert.Equal(t, "octets", entry.Units)
 	case "default":
-		assert.Equal(t, []string{"new"}, entry.Default)
+		assert.Equal(t, []string{"new"}, entry.Defaults)
 	case "min-elements":
-		require.NotNil(t, entry.ListAttr)
-		assert.Equal(t, uint64(1), entry.ListAttr.MinElements)
+		require.NotNil(t, entry.List)
+		assert.Equal(t, uint64(1), entry.List.MinElements)
 	case "max-elements":
-		require.NotNil(t, entry.ListAttr)
-		assert.Equal(t, uint64(7), entry.ListAttr.MaxElements)
+		require.NotNil(t, entry.List)
+		assert.Equal(t, uint64(7), entry.List.MaxElements)
 	default:
 		t.Fatalf("no singleton assertion for %q", property)
 	}

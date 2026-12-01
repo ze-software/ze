@@ -186,35 +186,24 @@ func compileInputs(snapshot *sourceSnapshot) (map[string][]*sourceFile, error) {
 func compileDaemonModules(snapshot *sourceSnapshot) ([]*model.Module, error) {
 	files := snapshot.files()
 	files = slices.DeleteFunc(files, func(file *sourceFile) bool { return file == snapshot.migration })
-	resolved, err := resolveCompiledFiles(files)
+	modules, resolved, err := compileFiles(files)
 	if err != nil {
 		return nil, err
 	}
 	if err := config.CheckYANGSchema(resolved); err != nil {
 		return nil, err
 	}
-	return compileModuleValues(resolved)
+	return modules, nil
 }
 
-func resolveCompiledFiles(sources []*sourceFile) (*configyang.Resolved, error) {
+func compileFiles(sources []*sourceFile) ([]*model.Module, *configyang.Resolved, error) {
 	loader := configyang.NewLoader()
 	for _, source := range sources {
 		if err := loader.AddModuleFromText(source.path, source.text); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 	}
-	return loader.Resolve()
-}
-
-func compileModuleValues(resolved *configyang.Resolved) ([]*model.Module, error) {
-	modules, err := configyang.Emit(resolved)
-	if err != nil {
-		return nil, err
-	}
-	if _, err := configyang.Link(modules); err != nil {
-		return nil, err
-	}
-	return modules, nil
+	return loader.Compile()
 }
 
 func collectCompiledOutputs(root, modulePath string, modules []*model.Module, targets map[string]compiledTarget, inputs map[string][]*sourceFile) ([]*compiledOutput, error) {

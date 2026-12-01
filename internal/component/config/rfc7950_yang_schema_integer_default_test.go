@@ -18,11 +18,11 @@ func integerDefaultLeaf(t *testing.T, leafText string) (string, error) {
 	require.NoError(t, loader.AddModuleFromText("m.yang", moduleText))
 	schema, err := loader.Resolve()
 	require.NoError(t, err)
-	entry := schema.GetEntry("m")
-	require.NotNil(t, entry)
-	leafEntry := entry.Dir["a"]
-	require.NotNil(t, leafEntry, "module must define leaf a")
-	var builder schemaBuilder
+	entry := schema.ModuleRoot("m")
+	require.True(t, entry.Valid())
+	leafEntry := entry.Child("a")
+	require.True(t, leafEntry.Valid(), "module must define leaf a")
+	builder := schemaBuilder{resolved: schema}
 	node := builder.yangToNode(leafEntry, "m/a")
 	buildErr := builder.err()
 	leaf, ok := node.(*LeafNode)

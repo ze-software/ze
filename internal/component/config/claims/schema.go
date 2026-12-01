@@ -12,10 +12,9 @@ import (
 	"fmt"
 	"slices"
 
-	goyang "github.com/openconfig/goyang/pkg/yang"
-
 	"github.com/ze-software/ze/internal/component/config"
 	configyang "github.com/ze-software/ze/internal/component/config/yang"
+	"github.com/ze-software/ze/internal/component/config/yang/model"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
@@ -41,8 +40,8 @@ func SchemaTree(l *configyang.Resolved) (*Node, error) {
 	var tb textbuf.Buffer
 	root := &Node{Children: map[string]*Node{}}
 	for _, name := range l.ConfModuleNames() {
-		entry := l.GetEntry(name)
-		if entry == nil {
+		entry := l.ModuleRoot(name)
+		if !entry.Valid() {
 			return nil, errors.New(tb.Reset().Str("claims: config module ").Str(name).
 				Str(" resolved to no entry tree, so its config surface would be checked by nothing").String())
 		}
@@ -89,15 +88,17 @@ func mergeConfigMap(dst *Node, m map[string]any) {
 }
 
 // mergeEntry copies the config data children of entry into dst.
-func mergeEntry(dst *Node, entry *goyang.Entry) error {
-	for name, child := range entry.Dir {
+func mergeEntry(dst *Node, entry configyang.Cursor) error {
+	for visit := range entry.Children() {
+		child := visit.Node()
 		if skipEntry(child) {
 			continue
 		}
-		if child.IsChoice() || child.IsCase() {
+		name := child.Name
+		if child.IsSchemaGroup() {
 			// Transparent: a choice or a case adds a schema level that the
 			// config path does not carry, so its children belong to dst.
-			if err := mergeEntry(dst, child); err != nil {
+			if err := mergeEntry(dst, visit); err != nil {
 				return err
 			}
 			continue
@@ -108,15 +109,14 @@ func mergeEntry(dst *Node, entry *goyang.Entry) error {
 			node = &Node{Path: config.AppendPath(dst.Path, name), Children: map[string]*Node{}}
 			dst.Children[name] = node
 		}
-		module, err := child.InstantiatingModule()
-		if err != nil {
-			return fmt.Errorf("claims: determine the module of %s: %w", node.Path, err)
+		if child.Module == "" {
+			return fmt.Errorf("claims: determine the module of %s: no namespace owner", node.Path)
 		}
-		addModule(node, module)
-		if child.IsLeaf() || child.IsLeafList() {
+		addModule(node, child.Module)
+		if child.Kind == model.NodeLeaf || child.Kind == model.NodeLeafList {
 			node.IsLeaf = true
 		}
-		if err := mergeEntry(node, child); err != nil {
+		if err := mergeEntry(node, visit); err != nil {
 			return err
 		}
 	}
@@ -124,17 +124,8 @@ func mergeEntry(dst *Node, entry *goyang.Entry) error {
 }
 
 // skipEntry reports whether a schema entry sits outside the config surface.
-func skipEntry(e *goyang.Entry) bool {
-	switch {
-	case e == nil, e.RPC != nil:
-		return true
-	case e.Kind == goyang.NotificationEntry, e.Kind == goyang.InputEntry, e.Kind == goyang.OutputEntry:
-		return true
-	case e.ReadOnly():
-		return true // config false
-	default:
-		return false
-	}
+func skipEntry(node *model.Node) bool {
+	return node == nil || node.IsOperation() || node.IsOperationSection() || node.EffectiveConfig == model.False
 }
 
 // addModule records a contributing module, keeping Modules a sorted set.

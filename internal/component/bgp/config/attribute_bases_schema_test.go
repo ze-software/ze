@@ -99,18 +99,18 @@ func containerHelp(t *testing.T, path string) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	entry := loader.GetEntry("ze-bgp-conf")
-	if entry == nil {
+	entry := loader.ModuleRoot("ze-bgp-conf")
+	if !entry.Valid() {
 		t.Fatal("ze-bgp-conf is not registered in this test binary")
 	}
 	for name := range strings.SplitSeq(path, "/") {
-		if entry.Dir == nil {
-			t.Fatalf("%s has no children, so %q cannot be reached", entry.Name, name)
+		if entry.Node() != nil && len(entry.Node().Children) == 0 {
+			t.Fatalf("%s has no children, so %q cannot be reached", entry.Node().Name, name)
 		}
-		entry = entry.Dir[name]
-		if entry == nil {
+		entry = entry.Child(name)
+		if !entry.Valid() {
 			t.Fatalf("the YANG tree declares no %q under %s", name, path)
 		}
 	}
-	return entry.Description
+	return entry.Node().Description
 }

@@ -8,7 +8,7 @@
 | Release reason | Release-independent config yang compiled at build time work; historical findings do not establish a current product defect. |
 | Scope | config |
 | Depends | `spec-config-yang-definition-order` (landed) and `plan/release/fixes/spec-config-yang-one-definer-per-node.md` land first (working order of 2026-11-18, "Order against the two release fixes") |
-| Phase | 2/3 |
+| Phase | 3/3 |
 | Handoff | - |
 | Updated | 2026-12-01 |
 

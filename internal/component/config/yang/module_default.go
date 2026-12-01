@@ -10,7 +10,7 @@ import (
 	"strconv"
 	"strings"
 
-	gyang "github.com/openconfig/goyang/pkg/yang"
+	"github.com/ze-software/ze/internal/component/config/yang/model"
 
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
@@ -33,12 +33,6 @@ var errModuleIntegerRange = errors.New("the value is larger than any YANG intege
 var errModuleUnionNoMember = errors.New("no member type of the union accepts it; " +
 	"write a value one member type holds")
 
-// moduleDefaultValidator checks a union default against each member type. It
-// holds no loader: a type check reads the YangType alone, and a leafref member
-// reads the leaf its path names from the leaf holding the default, in that
-// leaf's own module.
-var moduleDefaultValidator = NewValidator(nil)
-
 // CanonicalModuleDefault returns the canonical form of a default statement read
 // from a YANG module. An integer default may be written in hexadecimal or octal
 // there, so it is read in its notation and returned in decimal, the form a config
@@ -57,12 +51,25 @@ var moduleDefaultValidator = NewValidator(nil)
 // It implements RFC 7950 Section 9.1 for an integer default: "Implementations
 // MUST support all lexical representations specified in this document." The
 // module notations it reads are those of Section 9.2.1.
-func CanonicalModuleDefault(leaf *gyang.Entry, yangType *gyang.YangType, def string) (string, error) {
+func CanonicalModuleDefault(leaf Cursor, yangType *model.Type, def string) (string, error) {
+	return NewValidator(leaf.schema).canonicalDefault(leaf, yangType, def)
+}
+
+// ValidateDefault judges one YANG module default after applying module notation.
+func (v *Validator) ValidateDefault(path string, leaf Cursor, typ *model.Type, value string) error {
+	canonical, err := v.canonicalDefault(leaf, typ, value)
+	if err != nil {
+		return err
+	}
+	return v.ValidateValue(path, leaf, typ, canonical)
+}
+
+func (v *Validator) canonicalDefault(leaf Cursor, yangType *model.Type, def string) (string, error) {
 	if yangType == nil {
 		return def, nil
 	}
-	if yangType.Kind == gyang.Yunion {
-		return canonicalUnionDefault(leaf, yangType, def)
+	if yangType.Kind == model.TypeUnion {
+		return v.canonicalUnionDefault(leaf, yangType, def)
 	}
 	if !isIntegerKind(yangType.Kind) {
 		return def, nil
@@ -93,12 +100,12 @@ func CanonicalModuleDefault(leaf *gyang.Entry, yangType *gyang.YangType, def str
 // So the matching member's canonical form is what it returns. A refusal names
 // each member type and why it refused, a leafref member by its path, so the
 // author sees which member to correct.
-func canonicalUnionDefault(leaf *gyang.Entry, union *gyang.YangType, def string) (string, error) {
+func (v *Validator) canonicalUnionDefault(leaf Cursor, union *model.Type, def string) (string, error) {
 	var refusals []error
-	for _, member := range union.Type {
-		canonical, err := CanonicalModuleDefault(leaf, member, def)
+	for _, member := range union.Union {
+		canonical, err := v.canonicalDefault(leaf, member, def)
 		if err == nil {
-			err = moduleDefaultValidator.ValidateLeafType("", leaf, member, canonical)
+			err = v.ValidateValue("", leaf, member, canonical)
 		}
 		if err == nil {
 			return canonical, nil
@@ -113,21 +120,21 @@ func canonicalUnionDefault(leaf *gyang.Entry, union *gyang.YangType, def string)
 
 // unionMemberName names a union member type in a refusal: a leafref by its
 // path, every other type by its name.
-func unionMemberName(member *gyang.YangType) string {
+func unionMemberName(member *model.Type) string {
 	var tb textbuf.Buffer
-	if member.Kind == gyang.Yleafref {
-		return tb.Str("leafref ").Quoted(member.Path).String()
+	if member.Kind == model.TypeLeafref && member.Leafref != nil {
+		return tb.Str("leafref ").Quoted(member.Leafref.Text).String()
 	}
 	return tb.Str(member.Name).String()
 }
 
 // isIntegerKind reports whether kind is one of the eight built-in integer types.
-func isIntegerKind(kind gyang.TypeKind) bool {
+func isIntegerKind(kind model.TypeKind) bool {
 	// a predicate over the integer subset; every other kind answers false
 	//exhaustive:ignore
 	switch kind {
-	case gyang.Yint8, gyang.Yint16, gyang.Yint32, gyang.Yint64,
-		gyang.Yuint8, gyang.Yuint16, gyang.Yuint32, gyang.Yuint64:
+	case model.TypeInt8, model.TypeInt16, model.TypeInt32, model.TypeInt64,
+		model.TypeUint8, model.TypeUint16, model.TypeUint32, model.TypeUint64:
 		return true
 	}
 	return false

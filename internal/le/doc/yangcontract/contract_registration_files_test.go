@@ -104,8 +104,8 @@ func TestArtifactMethodsUseTheirRegisteringOwner(t *testing.T) {
 	if err != nil {
 		t.Fatalf("load artifact model: %v", err)
 	}
-	entry := schema.GetEntry("ze-config-artifact-cmd")
-	if entry == nil {
+	entry := schema.ModuleRoot("ze-config-artifact-cmd")
+	if !entry.Valid() {
 		t.Fatal("the artifact command module was not loaded")
 	}
 	// The artifact module augments show config in another command module.
@@ -115,7 +115,7 @@ func TestArtifactMethodsUseTheirRegisteringOwner(t *testing.T) {
 		if !strings.HasSuffix(module, cmdModuleSuffix) {
 			continue
 		}
-		walkEntry(schema.GetEntry(module), "", module, &commands)
+		walkEntry(schema.ModuleRoot(module), "", module, &commands)
 	}
 	modeled := make(map[string]bool)
 	for _, command := range commands {

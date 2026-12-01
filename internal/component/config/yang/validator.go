@@ -6,11 +6,12 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode/utf8"
 
-	"github.com/openconfig/goyang/pkg/yang"
+	"github.com/ze-software/ze/internal/component/config/yang/model"
 
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
@@ -56,7 +57,7 @@ func (v *Validator) ValidateContainer(path string, data map[string]any) error {
 		return err
 	}
 
-	if entry.Dir == nil {
+	if !entry.isDirectory() {
 		return &ValidationError{
 			Path:    path,
 			Type:    ErrTypeType,
@@ -69,39 +70,39 @@ func (v *Validator) ValidateContainer(path string, data map[string]any) error {
 
 // findSchemaNode finds the schema node for the given path.
 // It uses the processed entry tree (after Resolve) which has mandatory fields properly set.
-func (v *Validator) findSchemaNode(path string) (*yang.Entry, error) {
+func (v *Validator) findSchemaNode(path string) (Cursor, error) {
 	parts := strings.Split(path, "/")
 	if len(parts) == 0 {
-		return nil, errEmptyPath
+		return Cursor{}, errEmptyPath
 	}
 
 	// The first part names a top-level config section, and the model says which
 	// module declares it. A path that names a module directly still resolves.
 	entry := v.moduleDeclaring(parts[0])
-	if entry == nil {
-		entry = v.schema.GetEntry(parts[0])
+	if !entry.Valid() {
+		entry = v.schema.ModuleRoot(parts[0])
 	}
-	if entry == nil {
-		return nil, fmt.Errorf("module not found for path: %s", path)
+	if !entry.Valid() {
+		return Cursor{}, fmt.Errorf("module not found for path: %s", path)
 	}
 
 	return v.findInEntry(entry, parts)
 }
 
 // findInEntry navigates the entry tree to find a node by path parts.
-func (v *Validator) findInEntry(entry *yang.Entry, parts []string) (*yang.Entry, error) {
+func (v *Validator) findInEntry(entry Cursor, parts []string) (Cursor, error) {
 	// Entry tree has module name as root, look for first part in Dir
 	current := entry
-	if current.Dir == nil {
-		return nil, fmt.Errorf("entry has no children: %s", parts[0])
+	if !current.isDirectory() {
+		return Cursor{}, fmt.Errorf("entry has no children: %s", parts[0])
 	}
 
 	// Navigate through each path part
 	for _, part := range parts {
 		name := v.stripListKey(part)
-		child, ok := current.Dir[name]
-		if !ok {
-			return nil, fmt.Errorf("element not found: %s", name)
+		child := current.Child(name)
+		if !child.Valid() {
+			return Cursor{}, fmt.Errorf("element not found: %s", name)
 		}
 		current = child
 	}
@@ -125,17 +126,14 @@ func (v *Validator) findInEntry(entry *yang.Entry, parts []string) (*yang.Entry,
 // ConfModuleNames is sorted, so a section several modules contribute to always
 // resolves to the same one. ValidateTreeAllModules is the entry point for a
 // caller that needs every contributing module rather than one.
-func (v *Validator) moduleDeclaring(section string) *yang.Entry {
+func (v *Validator) moduleDeclaring(section string) Cursor {
 	for _, module := range v.schema.ConfModuleNames() {
-		entry := v.schema.GetEntry(module)
-		if entry == nil || entry.Dir == nil {
-			continue
-		}
-		if _, declares := entry.Dir[section]; declares {
-			return entry
+		root := v.schema.ModuleRoot(module)
+		if root.Child(section).Valid() {
+			return root
 		}
 	}
-	return nil
+	return Cursor{}
 }
 
 // stripListKey removes list key from path segment.
@@ -148,25 +146,27 @@ func (v *Validator) stripListKey(segment string) string {
 }
 
 // validateEntry validates a value against an entry (from processed schema).
-func (v *Validator) validateEntry(path string, entry *yang.Entry, value any) error {
-	if entry.Type == nil {
+func (v *Validator) validateEntry(path string, entry Cursor, value any) error {
+	node := entry.Node()
+	switch {
+	case node == nil, node.Type == nil:
 		return nil
 	}
-	return v.validateLeafValue(path, entry, entry.Type, value)
+	return v.validateLeafValue(path, entry, node.Type, value)
 }
 
 // ValidateType validates value against a type of the processed schema, with
-// no leaf to hold it, so a leafref value is refused: use ValidateLeafType
+// no leaf to hold it, so a leafref value is refused: use ValidateValue
 // where the leaf is known.
-func (v *Validator) ValidateType(path string, yangType *yang.YangType, value any) error {
-	return v.validateLeafValue(path, nil, yangType, value)
+func (v *Validator) ValidateType(path string, yangType *model.Type, value any) error {
+	return v.validateLeafValue(path, Cursor{}, yangType, value)
 }
 
-// ValidateLeafType validates value against a type of leaf. The schema
+// ValidateValue validates value against a type of leaf. The schema
 // builder runs every default statement through it at load, so a default that
 // its own type refuses stops the schema build. A leafref value is checked
 // against the leaf its path names from leaf.
-func (v *Validator) ValidateLeafType(path string, leaf *yang.Entry, yangType *yang.YangType, value any) error {
+func (v *Validator) ValidateValue(path string, leaf Cursor, yangType *model.Type, value any) error {
 	return v.validateLeafValue(path, leaf, yangType, value)
 }
 
@@ -180,9 +180,14 @@ func (v *Validator) ValidateLeafType(path string, leaf *yang.Entry, yangType *ya
 // their help in declared order, its bounds or format, and the error-message
 // its constraint declares. The arms of validateKind keep only the typed
 // facts the RFC tests and the JSON diagnostic read.
-func (v *Validator) validateLeafValue(path string, leaf *yang.Entry, yangType *yang.YangType, value any) error {
+func (v *Validator) validateLeafValue(path string, leaf Cursor, yangType *model.Type, value any) error {
+	if v.schema == nil && leaf.schema != nil {
+		local := *v
+		local.schema = leaf.schema
+		v = &local
+	}
 	err := v.validateKind(path, leaf, yangType, value)
-	if leaf == nil {
+	if leaf.Node() == nil {
 		return err
 	}
 	var refusal *ValidationError
@@ -191,7 +196,7 @@ func (v *Validator) validateLeafValue(path string, leaf *yang.Entry, yangType *y
 	}
 	messages := LeafConstraintMessages(leaf, yangType)
 	speakConstraintMessage(refusal, messages)
-	attachRefusal(refusal, leaf, yangType, value, messages)
+	attachRefusal(refusal, leaf.Node(), yangType, value, messages)
 	return err
 }
 
@@ -221,35 +226,35 @@ func speakConstraintMessage(refusal *ValidationError, messages ConstraintMessage
 }
 
 // validateKind judges value against yangType by the type's kind.
-func (v *Validator) validateKind(path string, leaf *yang.Entry, yangType *yang.YangType, value any) error {
+func (v *Validator) validateKind(path string, leaf Cursor, yangType *model.Type, value any) error {
 	switch yangType.Kind {
-	case yang.Ystring:
+	case model.TypeString:
 		return v.validateString(path, yangType, value)
-	case yang.Yuint8, yang.Yuint16, yang.Yuint32, yang.Yuint64:
+	case model.TypeUint8, model.TypeUint16, model.TypeUint32, model.TypeUint64:
 		return v.validateUnsigned(path, yangType, value)
-	case yang.Yint8, yang.Yint16, yang.Yint32, yang.Yint64:
+	case model.TypeInt8, model.TypeInt16, model.TypeInt32, model.TypeInt64:
 		return v.validateSigned(path, yangType, value)
-	case yang.Yenum:
+	case model.TypeEnumeration:
 		return v.validateEnumeration(path, yangType, value)
-	case yang.Ybool:
+	case model.TypeBoolean:
 		return v.validateBoolean(path, value)
-	case yang.Yunion:
+	case model.TypeUnion:
 		return v.validateUnion(path, leaf, yangType, value)
-	case yang.Ydecimal64:
+	case model.TypeDecimal64:
 		return v.validateDecimal64(path, yangType, value)
-	case yang.Yempty:
+	case model.TypeEmpty:
 		return v.validateEmpty(path, value)
-	case yang.Ybinary:
+	case model.TypeBinary:
 		return v.validateBinary(path, yangType, value)
-	case yang.Ybits:
+	case model.TypeBits:
 		return v.validateBits(path, yangType, value)
-	case yang.Yleafref:
+	case model.TypeLeafref:
 		return v.validateLeafref(path, leaf, yangType, value)
-	case yang.Yidentityref:
+	case model.TypeIdentityref:
 		return v.validateIdentityref(path, yangType, value)
-	case yang.YinstanceIdentifier:
+	case model.TypeInstanceIdentifier:
 		return v.validateInstanceIdentifier(path, leaf, yangType, value)
-	case yang.Ynone:
+	case model.TypeUnspecified:
 		return uncheckedKindError(path, yangType, value)
 	default:
 		// Schema kinds are open (goyang owns the set): a kind Ze has no
@@ -271,7 +276,7 @@ var decimal64Lexical = regexp.MustCompile(`^[+-]?\d+(\.\d+)?$`)
 // validateDecimal64 validates a decimal64 value: its lexical form, its
 // fraction digits against the type's fraction-digits, and its value against
 // the type's range.
-func (v *Validator) validateDecimal64(path string, yangType *yang.YangType, value any) error {
+func (v *Validator) validateDecimal64(path string, yangType *model.Type, value any) error {
 	str, ok := value.(string)
 	if !ok {
 		return &ValidationError{
@@ -282,7 +287,7 @@ func (v *Validator) validateDecimal64(path string, yangType *yang.YangType, valu
 			Got:      fmt.Sprintf("%T", value),
 		}
 	}
-	num, err := ParseDecimal64(str, yangType.FractionDigits)
+	num, err := ParseDecimal64(str, int(yangType.FractionDigits))
 	if err != nil {
 		return &ValidationError{
 			Path:     path,
@@ -292,12 +297,12 @@ func (v *Validator) validateDecimal64(path string, yangType *yang.YangType, valu
 			Got:      str,
 		}
 	}
-	if len(yangType.Range) > 0 && !checkYangRangeDecimal(num, yangType.Range) {
+	if len(yangType.Ranges) > 0 && !checkYangRangeDecimal(num, yangType.Ranges) {
 		return &ValidationError{
 			Path:     path,
 			Type:     ErrTypeRange,
 			Message:  fmt.Sprintf("value %s is outside range", str),
-			Expected: yangType.Range.String(),
+			Expected: rangeText(yangType.Ranges),
 			Got:      str,
 		}
 	}
@@ -310,62 +315,8 @@ func IsDecimal64Lexical(value string) bool {
 	return decimal64Lexical.MatchString(value)
 }
 
-// ParseDecimal64 reads value as a decimal64 of a type whose fraction-digits
-// is fractionDigits. Its refusals are the type refusals every surface prints:
-// "expected decimal64, got ..." for a value not written as a number, and
-// "expected decimal64 with at most N fraction digits, got ..." for a number
-// with more digits after the point than the type allows. The tree walk and
-// the config parsers read a decimal64 through this one function.
-func ParseDecimal64(value string, fractionDigits int) (yang.Number, error) {
-	if !decimal64Lexical.MatchString(value) {
-		return yang.Number{}, fmt.Errorf("expected decimal64, got %q", value)
-	}
-	// RFC 7950 Section 9.3.4: "The "fraction-digits" statement ... restricts
-	// the value space of the type by defining the total number of digits
-	// after the decimal point". goyang holds the count on the type, parse
-	// refuses a value with more digits than that.
-	// #nosec G115 -- goyang bounds FractionDigits to 1..18 at module load
-	num, err := yang.ParseDecimal(value, uint8(fractionDigits))
-	if err != nil {
-		return yang.Number{}, fmt.Errorf("expected decimal64 with at most %d fraction digits, got %q", fractionDigits, value)
-	}
-	return num, nil
-}
-
-// Decimal64InRange reports whether value, a decimal64 of fractionDigits
-// fraction digits, sits inside the range from low to high, each written as a
-// decimal64 of the same type. A bound that does not read as one is no answer,
-// so the error names it.
-func Decimal64InRange(value yang.Number, low, high string, fractionDigits int) (bool, error) {
-	lowNum, err := ParseDecimal64(low, fractionDigits)
-	if err != nil {
-		return false, fmt.Errorf("range bound %q: %w", low, err)
-	}
-	highNum, err := ParseDecimal64(high, fractionDigits)
-	if err != nil {
-		return false, fmt.Errorf("range bound %q: %w", high, err)
-	}
-	return checkYangRangeDecimal(value, yang.YangRange{{Min: lowNum, Max: highNum}}), nil
-}
-
-// checkYangRangeDecimal reports whether num sits inside one of the ranges.
-// Every Number carries the type's fraction digits, so Less compares them
-// directly.
-func checkYangRangeDecimal(num yang.Number, ranges yang.YangRange) bool {
-	for _, r := range ranges {
-		if num.Less(r.Min) {
-			continue
-		}
-		if r.Max.Less(num) {
-			continue
-		}
-		return true
-	}
-	return false
-}
-
 // validateString validates a string value against YangType.
-func (v *Validator) validateString(path string, yangType *yang.YangType, value any) error {
+func (v *Validator) validateString(path string, yangType *model.Type, value any) error {
 	str, ok := value.(string)
 	if !ok {
 		return &ValidationError{
@@ -378,32 +329,32 @@ func (v *Validator) validateString(path string, yangType *yang.YangType, value a
 	}
 
 	// Check length constraints
-	if len(yangType.Length) > 0 {
+	if len(yangType.Lengths) > 0 {
 		// RFC 7950 Section 9.4.4: "A "length" statement restricts the number
 		// of Unicode characters in the string."
 		strLen := uint64(utf8.RuneCountInString(str))
-		if !v.checkYangRange(strLen, yangType.Length) {
+		if !v.checkYangRange(strLen, yangType.Lengths) {
 			return &ValidationError{
 				Path:     path,
 				Type:     ErrTypeLength,
-				Message:  lengthRefusal(strLen, yangType.Length.String()),
-				Expected: yangType.Length.String(),
+				Message:  lengthRefusal(strLen, rangeText(yangType.Lengths)),
+				Expected: rangeText(yangType.Lengths),
 				Got:      strconv.Itoa(int(strLen)),
 			}
 		}
 	}
 
 	// Check patterns
-	for _, p := range yangType.Pattern {
-		matched, err := MatchPattern(p, str)
-		if err != nil {
+	for _, pattern := range yangType.Patterns {
+		p, compiled, found := v.pattern(pattern)
+		if !found {
 			return &ValidationError{
 				Path:    path,
 				Type:    ErrTypePattern,
-				Message: fmt.Sprintf("invalid pattern %q: %v", p, err),
+				Message: new(textbuf.Buffer).Str("invalid pattern ").Quoted(p).Str(": compiled pattern missing").String(),
 			}
 		}
-		if !matched {
+		if !compiled.MatchString(str) {
 			return &ValidationError{
 				Path:     path,
 				Type:     ErrTypePattern,
@@ -432,7 +383,7 @@ const msgExpectedUnsigned = "expected unsigned integer"
 
 // validateUnsigned validates unsigned integer against YangType.
 // Accepts numeric types and strings (config values often arrive as strings).
-func (v *Validator) validateUnsigned(path string, yangType *yang.YangType, value any) error {
+func (v *Validator) validateUnsigned(path string, yangType *model.Type, value any) error {
 	var num uint64
 	switch n := value.(type) {
 	case uint8:
@@ -504,13 +455,13 @@ func (v *Validator) validateUnsigned(path string, yangType *yang.YangType, value
 	}
 
 	// Check range constraints
-	if len(yangType.Range) > 0 {
-		if !v.checkYangRange(num, yangType.Range) {
+	if len(yangType.Ranges) > 0 {
+		if !v.checkYangRange(num, yangType.Ranges) {
 			return &ValidationError{
 				Path:     path,
 				Type:     ErrTypeRange,
 				Message:  textbuf.StrUintStr("value ", num, " is outside range"),
-				Expected: yangType.Range.String(),
+				Expected: rangeText(yangType.Ranges),
 				Got:      textbuf.StringUint(num),
 			}
 		}
@@ -521,7 +472,7 @@ func (v *Validator) validateUnsigned(path string, yangType *yang.YangType, value
 
 // validateSigned validates signed integer against YangType.
 // Accepts numeric types and strings (config values often arrive as strings).
-func (v *Validator) validateSigned(path string, yangType *yang.YangType, value any) error {
+func (v *Validator) validateSigned(path string, yangType *model.Type, value any) error {
 	var num int64
 	switch n := value.(type) {
 	case int8:
@@ -569,13 +520,13 @@ func (v *Validator) validateSigned(path string, yangType *yang.YangType, value a
 	}
 
 	// Check range constraints
-	if len(yangType.Range) > 0 {
-		if !v.checkYangRangeSigned(num, yangType.Range) {
+	if len(yangType.Ranges) > 0 {
+		if !v.checkYangRangeSigned(num, yangType.Ranges) {
 			return &ValidationError{
 				Path:     path,
 				Type:     ErrTypeRange,
 				Message:  textbuf.StrIntStr("value ", num, " is outside range"),
-				Expected: yangType.Range.String(),
+				Expected: rangeText(yangType.Ranges),
 				Got:      textbuf.StringInt(num),
 			}
 		}
@@ -585,7 +536,7 @@ func (v *Validator) validateSigned(path string, yangType *yang.YangType, value a
 }
 
 // validateEnumeration validates enumeration against YangType.
-func (v *Validator) validateEnumeration(path string, yangType *yang.YangType, value any) error {
+func (v *Validator) validateEnumeration(path string, yangType *model.Type, value any) error {
 	str, ok := value.(string)
 	if !ok {
 		return &ValidationError{
@@ -598,16 +549,18 @@ func (v *Validator) validateEnumeration(path string, yangType *yang.YangType, va
 	}
 
 	// Check if value is in enum list
-	if yangType.Enum != nil && yangType.Enum.IsDefined(str) {
+	if slices.ContainsFunc(yangType.Enums, func(member model.Enum) bool { return member.Name == str }) {
 		return nil
 	}
 
 	// goyang's sorted names; attachRefusal replaces them with the declared
 	// order once the leaf is known, which is every walk of a config tree.
-	var expected string
-	if yangType.Enum != nil {
-		expected = textbuf.Join(yangType.Enum.Names(), ", ")
+	names := make([]string, 0, len(yangType.Enums))
+	for _, member := range yangType.Enums {
+		names = append(names, member.Name)
 	}
+	slices.Sort(names)
+	expected := textbuf.Join(names, ", ")
 
 	return &ValidationError{
 		Path:     path,
@@ -642,9 +595,9 @@ func (v *Validator) validateBoolean(path string, value any) error {
 }
 
 // validateUnion validates value against union YangType.
-func (v *Validator) validateUnion(path string, leaf *yang.Entry, yangType *yang.YangType, value any) error {
+func (v *Validator) validateUnion(path string, leaf Cursor, yangType *model.Type, value any) error {
 	// Try each type in the union
-	for _, t := range yangType.Type {
+	for _, t := range yangType.Union {
 		if err := v.validateLeafValue(path, leaf, t, value); err == nil {
 			return nil
 		}
@@ -658,11 +611,12 @@ func (v *Validator) validateUnion(path string, leaf *yang.Entry, yangType *yang.
 }
 
 // validateContainerEntry validates a container entry with data.
-func (v *Validator) validateContainerEntry(path string, entry *yang.Entry, data map[string]any) error {
+func (v *Validator) validateContainerEntry(path string, entry Cursor, data map[string]any) error {
 	// Check mandatory children
 	var tb textbuf.Buffer
-	for name, child := range entry.Dir {
-		if child.Mandatory == yang.TSTrue {
+	for child := range entry.Children() {
+		name := child.Node().Name
+		if child.Node().Mandatory == model.True {
 			if _, ok := data[name]; !ok {
 				return &ValidationError{
 					Path:    tb.Reset().Str(path).Byte('/').Str(name).String(),
@@ -676,7 +630,7 @@ func (v *Validator) validateContainerEntry(path string, entry *yang.Entry, data 
 	// Validate provided values
 	for key, value := range data {
 		childPath := tb.Reset().Str(path).Byte('/').Str(key).String()
-		if child, ok := entry.Dir[key]; ok {
+		if child := entry.Child(key); child.Valid() {
 			if err := v.validateEntry(childPath, child, value); err != nil {
 				return err
 			}
@@ -697,17 +651,17 @@ func (v *Validator) validateContainerEntry(path string, entry *yang.Entry, data 
 // against value (or each leaf-list item), returning the first failure. It is the
 // ValidateContainer-path counterpart of applyCustomValidators (which accumulates
 // errors during a full-tree walk).
-func (v *Validator) applyContainerCustomValidators(path string, child *yang.Entry, value any) error {
+func (v *Validator) applyContainerCustomValidators(path string, child Cursor, value any) error {
 	if v.registry == nil {
 		return nil
 	}
-	if len(SplitValidatorNames(GetValidateExtension(child))) == 0 {
+	if len(SplitValidatorNames(GetValidateExtension(child.Node()))) == 0 {
 		return nil
 	}
 	// A leaf-list arrives as a space-separated string (bracket form) or a single
 	// scalar; validate each item. A single leaf validates the whole value.
 	items := []any{value}
-	if child.IsLeafList() {
+	if child.Node().IsLeafList() {
 		if str, ok := value.(string); ok {
 			fields := strings.Fields(str)
 			items = make([]any, len(fields))
@@ -734,7 +688,7 @@ func (v *Validator) ValidateTree(path string, data map[string]any) []ValidationE
 	if err != nil {
 		return []ValidationError{{Path: path, Type: ErrTypeType, Message: err.Error()}}
 	}
-	if entry.Dir == nil {
+	if !entry.isDirectory() {
 		return nil
 	}
 
@@ -751,12 +705,13 @@ func (v *Validator) ValidateTree(path string, data map[string]any) []ValidationE
 func (v *Validator) ValidateTreeAllModules(section string, data map[string]any) []ValidationError {
 	var errs []ValidationError
 	for _, modName := range v.schema.ConfModuleNames() {
-		entry := v.schema.GetEntry(modName)
-		if entry == nil || entry.Dir == nil {
+		entry := v.schema.ModuleRoot(modName)
+		switch {
+		case !entry.Valid(), !entry.isDirectory():
 			continue
 		}
-		sectionEntry, ok := entry.Dir[section]
-		if !ok {
+		sectionEntry := entry.Child(section)
+		if !sectionEntry.Valid() {
 			continue
 		}
 		v.walkTree(section, sectionEntry, data, &errs)
@@ -767,14 +722,14 @@ func (v *Validator) ValidateTreeAllModules(section string, data map[string]any) 
 // walkTree recursively validates a container/list against its YANG entry. A
 // data node that a choice's case holds sits in the same data map as its
 // siblings, so schemaChild finds it through the choice and case entries.
-func (v *Validator) walkTree(path string, entry *yang.Entry, data map[string]any, errs *[]ValidationError) {
+func (v *Validator) walkTree(path string, entry Cursor, data map[string]any, errs *[]ValidationError) {
 	var tb textbuf.Buffer
-	requireMandatoryChildren(path, entry, data, errs)
+	requireMandatoryChildren(path, entry.Node(), data, errs)
 
 	// Validate each provided value.
 	for key, value := range data {
-		child := schemaChild(entry, key)
-		if child == nil {
+		child := entry.DataChild(key)
+		if !child.Valid() {
 			continue // unknown field — handled elsewhere by config reader
 		}
 		childPath := tb.Reset().Str(path).Byte('/').Str(key).String()
@@ -782,7 +737,7 @@ func (v *Validator) walkTree(path string, entry *yang.Entry, data map[string]any
 		// Map values are containers or list entries — recurse.
 		subMap, isMap := value.(map[string]any)
 		if isMap {
-			if child.IsList() {
+			if child.Node().IsList() {
 				// List: each map entry is keyed by list key → sub-map.
 				for listKey, listVal := range subMap {
 					entryMap, entryOK := listVal.(map[string]any)
@@ -798,8 +753,8 @@ func (v *Validator) walkTree(path string, entry *yang.Entry, data map[string]any
 					v.walkTree(entryPath, child, entryMap, errs)
 				}
 				// Check list cardinality against YANG max-elements.
-				checkCardinality(childPath, child, uint64(len(subMap)), errs)
-			} else if child.Dir != nil {
+				checkCardinality(childPath, child.Node(), uint64(len(subMap)), errs)
+			} else if child.isDirectory() {
 				// Container: recurse.
 				v.walkTree(childPath, child, subMap, errs)
 			}
@@ -812,7 +767,7 @@ func (v *Validator) walkTree(path string, entry *yang.Entry, data map[string]any
 		// string. Handling only the string shape silently skipped cardinality and
 		// per-item checks for any multi-member leaf-list -- exactly the case a
 		// max-elements bound must catch.
-		if child.IsLeafList() {
+		if child.Node().IsLeafList() {
 			items := leafListItems(value)
 			// Cardinality is checked for a PRESENT leaf-list even when it is
 			// EMPTY. This call used to sit inside `if len(items) > 0`, which
@@ -834,7 +789,7 @@ func (v *Validator) walkTree(path string, entry *yang.Entry, data map[string]any
 			// If another producer ever feeds walkTree a differently-shaped
 			// value, this would misreport it as "too few entries" rather than
 			// as a type error -- distinguish the two here if that day comes.
-			checkCardinality(childPath, child, uint64(len(items)), errs)
+			checkCardinality(childPath, child.Node(), uint64(len(items)), errs)
 			for _, item := range items {
 				if leafErr := v.validateEntry(childPath, child, item); leafErr != nil {
 					if valErr, ok := errors.AsType[*ValidationError](leafErr); ok {
@@ -881,16 +836,16 @@ func (v *Validator) walkTree(path string, entry *yang.Entry, data map[string]any
 // and the key is the map key, not a child. Skips composite keys, keys with no
 // resolvable leaf, and keys the entry also stores as a child (validated by the
 // normal child walk, so we avoid a duplicate error).
-func (v *Validator) validateListKey(path string, list *yang.Entry, keyVal string, entryMap map[string]any, errs *[]ValidationError) {
-	key := list.Key
+func (v *Validator) validateListKey(path string, list Cursor, keyVal string, entryMap map[string]any, errs *[]ValidationError) {
+	key := list.Node().List.Key
 	if key == "" || strings.Contains(key, " ") {
 		return // no key, or composite key — not a single validated leaf
 	}
 	if _, dup := entryMap[key]; dup {
 		return // key is also stored as a child; the child walk validates it
 	}
-	keyLeaf, ok := list.Dir[key]
-	if !ok {
+	keyLeaf := list.Child(key)
+	if !keyLeaf.Valid() {
 		return
 	}
 	if leafErr := v.validateEntry(path, keyLeaf, keyVal); leafErr != nil {
@@ -911,11 +866,11 @@ func (v *Validator) validateListKey(path string, list *yang.Entry, keyVal string
 // value. Multiple validators joined with "|" use OR semantics: the value is
 // valid if ANY validator accepts it. Called for both a single leaf value and
 // each leaf-list item so a ze:validate extension applies uniformly.
-func (v *Validator) applyCustomValidators(path string, child *yang.Entry, value any, errs *[]ValidationError) {
+func (v *Validator) applyCustomValidators(path string, child Cursor, value any, errs *[]ValidationError) {
 	if v.registry == nil {
 		return
 	}
-	names := SplitValidatorNames(GetValidateExtension(child))
+	names := SplitValidatorNames(GetValidateExtension(child.Node()))
 	if len(names) == 0 {
 		return
 	}
@@ -979,36 +934,36 @@ func leafListItems(value any) []string {
 
 // checkCardinality validates list/leaf-list entry count against YANG
 // min-elements and max-elements constraints. Appends errors if violated.
-func checkCardinality(path string, entry *yang.Entry, count uint64, errs *[]ValidationError) {
-	if entry.ListAttr == nil {
+func checkCardinality(path string, entry *model.Node, count uint64, errs *[]ValidationError) {
+	if entry.List == nil {
 		return
 	}
-	if entry.ListAttr.MinElements > 0 && count < entry.ListAttr.MinElements {
+	if entry.List.MinElements > 0 && count < entry.List.MinElements {
 		var bMsg textbuf.Buffer
 		*errs = append(*errs, ValidationError{
 			Path:     path,
 			Type:     ErrTypeCardinality,
-			Message:  bMsg.Reset().Str("too few entries: ").Uint(count).Str(" (minimum ").Uint(entry.ListAttr.MinElements).Byte(')').String(),
-			Expected: textbuf.StrUint(">=", entry.ListAttr.MinElements),
+			Message:  bMsg.Reset().Str("too few entries: ").Uint(count).Str(" (minimum ").Uint(entry.List.MinElements).Byte(')').String(),
+			Expected: textbuf.StrUint(">=", entry.List.MinElements),
 			Got:      textbuf.StringUint(count),
 		})
 	}
-	if entry.ListAttr.MaxElements > 0 && count > entry.ListAttr.MaxElements {
+	if entry.List.MaxElements > 0 && count > entry.List.MaxElements {
 		var bMsg textbuf.Buffer
 		*errs = append(*errs, ValidationError{
 			Path:     path,
 			Type:     ErrTypeCardinality,
-			Message:  bMsg.Reset().Str("too many entries: ").Uint(count).Str(" (maximum ").Uint(entry.ListAttr.MaxElements).Byte(')').String(),
-			Expected: textbuf.StrUint("<=", entry.ListAttr.MaxElements),
+			Message:  bMsg.Reset().Str("too many entries: ").Uint(count).Str(" (maximum ").Uint(entry.List.MaxElements).Byte(')').String(),
+			Expected: textbuf.StrUint("<=", entry.List.MaxElements),
 			Got:      textbuf.StringUint(count),
 		})
 	}
 }
 
 // checkYangRange checks unsigned value against YangRange.
-func (v *Validator) checkYangRange(num uint64, ranges yang.YangRange) bool {
+func (v *Validator) checkYangRange(num uint64, ranges []model.Interval) bool {
 	for _, r := range ranges {
-		if num >= r.Min.Value && num <= r.Max.Value {
+		if num >= r.Min.Magnitude && num <= r.Max.Magnitude {
 			return true
 		}
 	}
@@ -1016,7 +971,7 @@ func (v *Validator) checkYangRange(num uint64, ranges yang.YangRange) bool {
 }
 
 // checkYangRangeSigned checks signed value against YangRange.
-func (v *Validator) checkYangRangeSigned(num int64, ranges yang.YangRange) bool {
+func (v *Validator) checkYangRangeSigned(num int64, ranges []model.Interval) bool {
 	for _, r := range ranges {
 		if num >= signedBound(r.Min) && num <= signedBound(r.Max) {
 			return true
@@ -1030,9 +985,9 @@ func (v *Validator) checkYangRangeSigned(num int64, ranges yang.YangRange) bool 
 // yang/types_builtin.go, Number), never as a two's complement pattern, so
 // the flag decides the sign. The magnitude of the smallest int64 wraps to
 // itself under negation, which is the value it names.
-func signedBound(n yang.Number) int64 {
+func signedBound(n model.Number) int64 {
 	// #nosec G115 -- goyang bounds a signed magnitude to int64 at module load
-	magnitude := int64(n.Value)
+	magnitude := int64(n.Magnitude)
 	if n.Negative {
 		return -magnitude
 	}

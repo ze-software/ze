@@ -3,27 +3,33 @@
 
 package model
 
+import (
+	"strconv"
+	"strings"
+)
+
 // Type holds the effective constraints of a resolved type. The typedef chain
 // preserves the qualified names and declaration locations of the source types.
 type Type struct {
-	Name            string
-	Kind            TypeKind
-	TypedefChain    []Typedef
-	Ranges          []Interval
-	Lengths         []Interval
-	RangeMessage    string
-	LengthMessage   string
-	Patterns        []PatternRef
-	FractionDigits  uint8
-	Enums           []Enum
-	Bits            []Bit
-	Union           []*Type
-	Units           string
-	Default         string
-	HasDefault      bool
-	RequireInstance bool
-	Leafref         *Leafref
-	Identityref     *Identityref
+	Name               string
+	Kind               TypeKind
+	TypedefChain       []Typedef
+	Ranges             []Interval
+	Lengths            []Interval
+	RangeMessage       string
+	LengthMessage      string
+	Patterns           []PatternRef
+	FractionDigits     uint8
+	Enums              []Enum
+	Bits               []Bit
+	Union              []*Type
+	Units              string
+	Default            string
+	HasDefault         bool
+	TypedefDefaultBase *Type
+	RequireInstance    bool
+	Leafref            *Leafref
+	Identityref        *Identityref
 }
 
 // TypeKind names a resolved YANG base type.
@@ -54,8 +60,10 @@ const (
 
 // Typedef identifies a declaration in a type's derivation chain.
 type Typedef struct {
-	Name   QualifiedName
-	Origin Origin
+	Name        QualifiedName
+	Origin      Origin
+	Help        string
+	Description string
 }
 
 // Number stores an exact signed magnitude. FractionDigits is zero for an
@@ -64,6 +72,24 @@ type Number struct {
 	Magnitude      uint64
 	FractionDigits uint8
 	Negative       bool
+}
+
+// String renders the exact signed magnitude in base ten, retaining the type's
+// fractional digits when the bound is decimal64.
+func (n Number) String() string {
+	var digits [20]byte
+	magnitude := string(strconv.AppendUint(digits[:0], n.Magnitude, 10))
+	if fraction := int(n.FractionDigits); fraction > 0 {
+		if len(magnitude) <= fraction {
+			magnitude = strings.Repeat("0", fraction-len(magnitude)+1) + magnitude
+		}
+		point := len(magnitude) - fraction
+		magnitude = magnitude[:point] + "." + magnitude[point:]
+	}
+	if n.Negative {
+		return "-" + magnitude
+	}
+	return magnitude
 }
 
 // Interval is an inclusive range or length constraint.
@@ -87,6 +113,7 @@ type Enum struct {
 	Value       int32
 	Description string
 	Help        string
+	IfFeature   bool
 	Origin      Origin
 }
 
@@ -95,6 +122,7 @@ type Bit struct {
 	Name        string
 	Position    uint32
 	Description string
+	IfFeature   bool
 	Origin      Origin
 }
 
@@ -102,11 +130,12 @@ type Bit struct {
 // relative to the schema root for an absolute path and to Up ancestors of
 // its context otherwise.
 type Leafref struct {
-	Text     string
-	Origin   Origin
-	Absolute bool
-	Up       int
-	Steps    []PathStep
+	Text       string
+	Origin     Origin
+	Absolute   bool
+	InGrouping bool
+	Up         int
+	Steps      []PathStep
 }
 
 // PathStep selects a qualified node and optionally its list keys.

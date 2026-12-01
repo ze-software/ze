@@ -10,8 +10,8 @@ import "testing"
 // and compare the text, the type name and the placeholder.
 func TestTypeFormatReader(t *testing.T) {
 	v := refusalProbe(t)
-	probe := v.schema.GetEntry("ze-test-refusal-conf").Dir["probe"]
-	if probe == nil {
+	probe := v.schema.ModuleRoot("ze-test-refusal-conf").Child("probe")
+	if !probe.Valid() {
 		t.Fatal("the probe container did not resolve")
 	}
 
@@ -27,7 +27,7 @@ func TestTypeFormatReader(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.leaf, func(t *testing.T) {
-			leaf := probe.Dir[c.leaf]
+			leaf := probe.Child(c.leaf).Node()
 			if leaf == nil {
 				t.Fatalf("probe declares no %s", c.leaf)
 			}

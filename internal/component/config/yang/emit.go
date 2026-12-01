@@ -14,9 +14,9 @@ import (
 	"github.com/ze-software/ze/internal/component/config/yang/model"
 )
 
-// Emit converts a checked schema into declarations and their contributions to
+// emitRaw converts a checked schema into declarations and their contributions to
 // other schema nodes. A caller can link just the modules selected by its build.
-func Emit(resolved *Resolved) ([]*model.Module, error) {
+func emitRaw(resolved *rawResolved) ([]*model.Module, error) {
 	if !hasDeviations(resolved) {
 		return emitSchemaDeclarations(resolved)
 	}
@@ -37,7 +37,7 @@ func Emit(resolved *Resolved) ([]*model.Module, error) {
 // emitSchemaDeclarations reads the entries before any deviations are applied.
 // Full resolution checks and extraction of deviation operations belong to the
 // caller, since they require the entries after those operations.
-func emitSchemaDeclarations(resolved *Resolved) ([]*model.Module, error) {
+func emitSchemaDeclarations(resolved *rawResolved) ([]*model.Module, error) {
 	names := resolved.moduleNames()
 	set := resolved.set()
 	emitter := schemaEmitter{
@@ -48,7 +48,7 @@ func emitSchemaDeclarations(resolved *Resolved) ([]*model.Module, error) {
 	modules := make([]*model.Module, 0, len(names))
 	sources := make(map[string][]*gyang.Module, len(names))
 	for _, name := range names {
-		source := resolved.GetModule(name)
+		source := resolved.getModule(name)
 		module, included, err := emitModuleMetadata(set, source)
 		if err != nil {
 			return nil, err
@@ -62,7 +62,7 @@ func emitSchemaDeclarations(resolved *Resolved) ([]*model.Module, error) {
 		sources[name] = included
 	}
 	for _, module := range modules {
-		children, err := emitter.children(resolved.GetEntry(module.Name), module, nil, false)
+		children, err := emitter.children(resolved.getEntry(module.Name), module, nil, false)
 		if err != nil {
 			return nil, err
 		}
@@ -97,7 +97,18 @@ type schemaEmitter struct {
 // emitModuleMetadata records the selected source and its include closure. Each
 // source is visited once, so shared or circular includes do not duplicate it.
 func emitModuleMetadata(set *sourcedModules, root *gyang.Module) (*model.Module, []*gyang.Module, error) {
-	module := &model.Module{Name: root.Name, Namespace: valueText(root.Namespace), Prefix: root.GetPrefix()}
+	module := &model.Module{
+		Name:            root.Name,
+		Namespace:       valueText(root.Namespace),
+		Prefix:          root.GetPrefix(),
+		HasBody:         !declaresNothing(root),
+		DeclaresAugment: len(root.Augment) > 0,
+		DeclaresRPC:     len(root.RPC) > 0,
+		Organization:    valueText(root.Organization),
+	}
+	if len(root.Revision) > 0 {
+		module.Revision = root.Revision[0].Name
+	}
 	sources := []*gyang.Module{root}
 	seen := map[*gyang.Module]bool{root: true}
 	for index := 0; index < len(sources); index++ {
@@ -107,14 +118,14 @@ func emitModuleMetadata(set *sourcedModules, root *gyang.Module) (*model.Module,
 			return nil, nil, fmt.Errorf("%s: no captured text for YANG source %q", gyang.Source(source), source.Name)
 		}
 		module.Sources = append(module.Sources, model.Source{
-			Name: source.Name, File: emitOrigin(source).Location.File, Revision: source.Current(), Text: text,
+			Name: source.Name, File: emitOrigin(source).Location.File, Revision: source.Current(), Text: text, Prefix: source.GetPrefix(),
 		})
 		for _, imported := range source.Import {
 			if imported.Module == nil {
 				return nil, nil, fmt.Errorf("%s: import %q has no resolved module", gyang.Source(imported), imported.Name)
 			}
 			module.Imports = append(module.Imports, model.Import{
-				Module: imported.Module.Name, Prefix: valueText(imported.Prefix), Revision: imported.Module.Current(),
+				Source: source.Name, Module: imported.Module.Name, Prefix: valueText(imported.Prefix), Revision: imported.Module.Current(),
 			})
 		}
 		for _, include := range source.Include {
@@ -128,6 +139,26 @@ func emitModuleMetadata(set *sourcedModules, root *gyang.Module) (*model.Module,
 		}
 	}
 	return module, sources, nil
+}
+
+// declaresNothing reports whether module holds no statement any reader could
+// take: no data node, augment, uses, rpc, notification, typedef, grouping,
+// identity, extension, feature, deviation, include or extension statement.
+// What remains is its header, its imports and its revisions.
+func declaresNothing(module *gyang.Module) bool {
+	counts := []int{
+		len(module.Anydata), len(module.Anyxml), len(module.Augment), len(module.Choice),
+		len(module.Container), len(module.Deviation), len(module.Extension), len(module.Extensions),
+		len(module.Feature), len(module.Grouping), len(module.Identity), len(module.Include),
+		len(module.Leaf), len(module.LeafList), len(module.List), len(module.Notification),
+		len(module.RPC), len(module.Typedef), len(module.Uses),
+	}
+	for _, count := range counts {
+		if count > 0 {
+			return false
+		}
+	}
+	return true
 }
 
 func (e *schemaEmitter) emitModuleDefinitions(module *model.Module, sources []*gyang.Module) error {

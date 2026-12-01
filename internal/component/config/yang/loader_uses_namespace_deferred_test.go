@@ -50,33 +50,33 @@ func TestLoaderUsesDefersNestedAugmentNamespaceUntilInstantiation(t *testing.T) 
 		{"uses-nested-import", "plain", "urn:ze:test:uses-nested-import", []string{"original"}},
 	} {
 		t.Run(instance.container, func(t *testing.T) {
-			module := resolved.GetEntry(instance.module)
-			require.NotNil(t, module)
-			container := module.Dir[instance.container]
-			require.NotNil(t, container)
-			box := container.Dir["box"]
-			require.NotNil(t, box)
-			require.Len(t, box.Dir, len(instance.leaves))
+			module := resolved.ModuleRoot(instance.module)
+			require.True(t, module.Valid())
+			container := module.Child(instance.container)
+			require.True(t, container.Valid())
+			box := container.Child("box")
+			require.True(t, box.Valid())
+			require.Len(t, box.Node().Children, len(instance.leaves))
 			for _, name := range instance.leaves {
-				leaf := box.Dir[name]
-				require.NotNil(t, leaf, name)
-				namespace := leaf.Namespace()
-				require.NotNil(t, namespace, name)
-				assert.Equal(t, instance.namespace, namespace.Name, name)
+				leaf := box.Child(name)
+				require.True(t, leaf.Valid(), name)
+				owner, found := resolved.Module(leaf.Node().Module)
+				require.True(t, found, name)
+				assert.Equal(t, instance.namespace, owner.Namespace, name)
 			}
 		})
 	}
-	consumer := resolved.GetEntry("uses-nested-import")
-	require.NotNil(t, consumer)
-	first := consumer.Dir["first"]
-	second := consumer.Dir["second"]
-	require.NotNil(t, first)
-	require.NotNil(t, second)
-	boxFirst := first.Dir["box"]
-	boxSecond := second.Dir["box"]
-	require.NotNil(t, boxFirst)
-	require.NotNil(t, boxSecond)
-	require.NotSame(t, boxFirst.Dir["nested"], boxSecond.Dir["nested"],
+	consumer := resolved.ModuleRoot("uses-nested-import")
+	require.True(t, consumer.Valid())
+	first := consumer.Child("first")
+	second := consumer.Child("second")
+	require.True(t, first.Valid())
+	require.True(t, second.Valid())
+	boxFirst := first.Child("box")
+	boxSecond := second.Child("box")
+	require.True(t, boxFirst.Valid())
+	require.True(t, boxSecond.Valid())
+	require.NotSame(t, boxFirst.Child("nested").Node(), boxSecond.Child("nested").Node(),
 		"grouping copies must retain distinct entries")
 }
 
@@ -104,21 +104,21 @@ func TestLoaderUsesPreservesExternalAugmentNamespace(t *testing.T) {
     augment "/user:copy/user:box" { leaf external { type string; } }
 }`)
 	require.NoError(t, err)
-	consumer := resolved.GetEntry("uses-external-import")
-	require.NotNil(t, consumer)
-	container := consumer.Dir["copy"]
-	require.NotNil(t, container)
-	box := container.Dir["box"]
-	require.NotNil(t, box)
-	require.Len(t, box.Dir, 2)
+	consumer := resolved.ModuleRoot("uses-external-import")
+	require.True(t, consumer.Valid())
+	container := consumer.Child("copy")
+	require.True(t, container.Valid())
+	box := container.Child("box")
+	require.True(t, box.Valid())
+	require.Len(t, box.Node().Children, 2)
 	for name, namespace := range map[string]string{
 		"original": "urn:ze:test:uses-external-import",
 		"external": "urn:ze:test:uses-external-augment",
 	} {
-		leaf := box.Dir[name]
-		require.NotNil(t, leaf, name)
-		actual := leaf.Namespace()
-		require.NotNil(t, actual, name)
-		assert.Equal(t, namespace, actual.Name, name)
+		leaf := box.Child(name)
+		require.True(t, leaf.Valid(), name)
+		owner, found := resolved.Module(leaf.Node().Module)
+		require.True(t, found, name)
+		assert.Equal(t, namespace, owner.Namespace, name)
 	}
 }

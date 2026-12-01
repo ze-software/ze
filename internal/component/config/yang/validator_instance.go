@@ -14,7 +14,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/openconfig/goyang/pkg/yang"
+	"github.com/ze-software/ze/internal/component/config/yang/model"
 
 	"github.com/ze-software/ze/internal/core/configorder"
 	"github.com/ze-software/ze/internal/core/textbuf"
@@ -30,7 +30,7 @@ const referenceChoicesMax = 10
 // the walk, which keys the instance index. A node a path step reached has the
 // number zero, and is never a start node.
 type dataNode struct {
-	entries []*yang.Entry
+	entries []Cursor
 	data    map[string]any
 	key     string
 	id      int
@@ -38,8 +38,8 @@ type dataNode struct {
 
 // referenceKey names one reference type of one leaf.
 type referenceKey struct {
-	leaf     *yang.Entry
-	yangType *yang.YangType
+	leaf     *model.Node
+	yangType *model.Type
 }
 
 // instancesKey names the instances a predicate-free leafref path reaches from
@@ -48,8 +48,8 @@ type referenceKey struct {
 // paths can spell the same key, whatever their list keys hold.
 type instancesKey struct {
 	start    int
-	leaf     *yang.Entry
-	yangType *yang.YangType
+	leaf     *model.Node
+	yangType *model.Type
 }
 
 // listIndexKey names the index of one key leaf over one list's entries: the
@@ -64,8 +64,8 @@ type listIndexKey struct {
 // referenceTarget is a leafref type resolved once per walk: the leaf it
 // refers to and its parsed path, or why it does not resolve.
 type referenceTarget struct {
-	target *yang.Entry
-	path   leafrefPath
+	target Cursor
+	path   *model.Leafref
 	err    error
 }
 
@@ -78,7 +78,7 @@ type referenceTarget struct {
 type referenceWalk struct {
 	v         *Validator
 	errs      []ValidationError
-	holds     map[*yang.Entry]bool
+	holds     map[*model.Node]bool
 	targets   map[referenceKey]referenceTarget
 	instances map[instancesKey]map[string]string   // canonical value -> value as configured
 	lists     map[listIndexKey]map[string][]string // key value -> map keys of the entries holding it
@@ -90,7 +90,7 @@ type referenceWalk struct {
 func newReferenceWalk(v *Validator) *referenceWalk {
 	return &referenceWalk{
 		v:         v,
-		holds:     make(map[*yang.Entry]bool),
+		holds:     make(map[*model.Node]bool),
 		targets:   make(map[referenceKey]referenceTarget),
 		instances: make(map[instancesKey]map[string]string),
 		lists:     make(map[listIndexKey]map[string][]string),
@@ -125,7 +125,7 @@ func (v *Validator) ValidateReferences(root map[string]any) []ValidationError {
 	w := newReferenceWalk(v)
 	frames := []dataNode{{data: root, id: w.nodeID()}}
 	for section, value := range root {
-		for _, entry := range v.topLevel(nil, section) {
+		for _, entry := range v.topLevel(Cursor{}, section) {
 			w.walk(section, entry, value, frames)
 		}
 	}
@@ -140,39 +140,39 @@ func (v *Validator) ValidateReferences(root map[string]any) []ValidationError {
 // that cannot refuse.
 // The recursion is bounded by the schema depth, which Ze builds from its own
 // modules.
-func (w *referenceWalk) holdsReference(e *yang.Entry) bool {
-	if held, ok := w.holds[e]; ok {
+func (w *referenceWalk) holdsReference(e Cursor) bool {
+	if held, ok := w.holds[e.Node()]; ok {
 		return held
 	}
 	held := false
 	if isLeafNode(e) {
-		held = typeHoldsReference(e.Type) || GetReferenceExtension(e) != ""
+		held = typeHoldsReference(e.Node().Type) || GetReferenceExtension(e.Node()) != ""
 	} else {
-		for _, child := range e.Dir {
+		for child := range e.Children() {
 			if w.holdsReference(child) {
 				held = true
 				break
 			}
 		}
 	}
-	w.holds[e] = held
+	w.holds[e.Node()] = held
 	return held
 }
 
 // typeHoldsReference reports whether a type is, or has a union member that
 // is, a leafref or an instance-identifier. The recursion is bounded by the
 // union nesting the module declares.
-func typeHoldsReference(t *yang.YangType) bool {
+func typeHoldsReference(t *model.Type) bool {
 	if t == nil {
 		return false
 	}
 	// a predicate over the reference kinds and the union that can hold them
 	//exhaustive:ignore
 	switch t.Kind {
-	case yang.Yleafref, yang.YinstanceIdentifier:
+	case model.TypeLeafref, model.TypeInstanceIdentifier:
 		return true
-	case yang.Yunion:
-		return slices.ContainsFunc(t.Type, typeHoldsReference)
+	case model.TypeUnion:
+		return slices.ContainsFunc(t.Union, typeHoldsReference)
 	}
 	return false
 }
@@ -180,7 +180,7 @@ func typeHoldsReference(t *yang.YangType) bool {
 // walk walks one data node. frames holds the data nodes from the root down
 // to the parent of value. The recursion is bounded by the schema depth: a
 // data node exists only where its schema node does.
-func (w *referenceWalk) walk(path string, entry *yang.Entry, value any, frames []dataNode) {
+func (w *referenceWalk) walk(path string, entry Cursor, value any, frames []dataNode) {
 	if !w.holdsReference(entry) {
 		return
 	}
@@ -192,8 +192,8 @@ func (w *referenceWalk) walk(path string, entry *yang.Entry, value any, frames [
 	if !ok {
 		return
 	}
-	if !entry.IsList() {
-		node := dataNode{entries: []*yang.Entry{entry}, data: children, id: w.nodeID()}
+	if !entry.Node().IsList() {
+		node := dataNode{entries: []Cursor{entry}, data: children, id: w.nodeID()}
 		w.walkChildren(path, node, append(slices.Clip(frames), node))
 		return
 	}
@@ -205,7 +205,7 @@ func (w *referenceWalk) walk(path string, entry *yang.Entry, value any, frames [
 			continue
 		}
 		entryPath := tb.Reset().Str(path).Byte('[').Str(key).Byte(']').String()
-		node := dataNode{entries: []*yang.Entry{entry}, data: entryData, key: key, id: w.nodeID()}
+		node := dataNode{entries: []Cursor{entry}, data: entryData, key: key, id: w.nodeID()}
 		inner := append(slices.Clip(frames), node)
 		if len(keys) == 1 {
 			w.checkMapKey(entryPath, entry, keys[0], key, inner)
@@ -215,9 +215,9 @@ func (w *referenceWalk) walk(path string, entry *yang.Entry, value any, frames [
 }
 
 // walkLeaf checks every value a leaf or leaf-list holds.
-func (w *referenceWalk) walkLeaf(path string, entry *yang.Entry, value any, frames []dataNode) {
+func (w *referenceWalk) walkLeaf(path string, entry Cursor, value any, frames []dataNode) {
 	items := []string{}
-	if entry.IsLeafList() {
+	if entry.Node().IsLeafList() {
 		items = leafListItems(value)
 	} else if str, ok := value.(string); ok {
 		items = append(items, str)
@@ -232,23 +232,23 @@ func (w *referenceWalk) walkLeaf(path string, entry *yang.Entry, value any, fram
 // checkValue checks one value of a reference leaf: against the names its
 // ze:reference source lists, when it carries one, and against the instance
 // rule of its type.
-func (w *referenceWalk) checkValue(path string, leaf *yang.Entry, value string, frames []dataNode) error {
-	if source := GetReferenceExtension(leaf); source != "" {
+func (w *referenceWalk) checkValue(path string, leaf Cursor, value string, frames []dataNode) error {
+	if source := GetReferenceExtension(leaf.Node()); source != "" {
 		if err := w.checkSourceInstance(path, leaf, source, value, frames); err != nil {
 			return err
 		}
 	}
-	return w.checkInstance(path, leaf, leaf.Type, value, frames)
+	return w.checkInstance(path, leaf, leaf.Node().Type, value, frames)
 }
 
 // checkMapKey checks the key of a single-key list entry that the tree keeps
 // only as the entry's map key.
-func (w *referenceWalk) checkMapKey(path string, list *yang.Entry, keyName, key string, frames []dataNode) {
+func (w *referenceWalk) checkMapKey(path string, list Cursor, keyName, key string, frames []dataNode) {
 	if _, stored := frames[len(frames)-1].data[keyName]; stored {
 		return
 	}
-	keyLeaf := schemaChild(list, keyName)
-	if keyLeaf == nil {
+	keyLeaf := list.DataChild(keyName)
+	if !keyLeaf.Valid() {
 		return
 	}
 	if err := w.checkValue(path, keyLeaf, key, frames); err != nil {
@@ -262,7 +262,7 @@ func (w *referenceWalk) walkChildren(path string, node dataNode, frames []dataNo
 	var tb textbuf.Buffer
 	for name, child := range node.data {
 		childEntry := childOf(node.entries, name)
-		if childEntry == nil {
+		if !childEntry.Valid() {
 			continue // a node the schema does not describe is the parser's to refuse
 		}
 		w.walk(tb.Reset().Str(path).Byte('/').Str(name).String(), childEntry, child, frames)
@@ -284,16 +284,16 @@ func (w *referenceWalk) appendError(path string, err error) {
 // each member type, in the order they are specified in the "type"
 // statement, until a match is found". The member that matches is the one
 // whose instance rule applies.
-func (w *referenceWalk) checkInstance(path string, leaf *yang.Entry, yangType *yang.YangType, value string, frames []dataNode) error {
+func (w *referenceWalk) checkInstance(path string, leaf Cursor, yangType *model.Type, value string, frames []dataNode) error {
 	// only the kinds with an instance rule, and the union that can hold them
 	//exhaustive:ignore
 	switch yangType.Kind {
-	case yang.Yleafref:
+	case model.TypeLeafref:
 		return w.checkLeafrefInstance(path, leaf, yangType, value, frames)
-	case yang.YinstanceIdentifier:
+	case model.TypeInstanceIdentifier:
 		return w.checkInstanceIdentifierInstance(path, leaf, yangType, value, frames)
-	case yang.Yunion:
-		for _, member := range yangType.Type {
+	case model.TypeUnion:
+		for _, member := range yangType.Union {
 			if w.v.validateLeafValue(path, leaf, member, value) == nil {
 				return w.checkInstance(path, leaf, member, value, frames)
 			}
@@ -304,13 +304,13 @@ func (w *referenceWalk) checkInstance(path string, leaf *yang.Entry, yangType *y
 
 // leafrefTarget answers the target of a leafref type of leaf, resolved once
 // per walk.
-func (w *referenceWalk) leafrefTarget(leaf *yang.Entry, yangType *yang.YangType) referenceTarget {
-	key := referenceKey{leaf: leaf, yangType: yangType}
+func (w *referenceWalk) leafrefTarget(leaf Cursor, yangType *model.Type) referenceTarget {
+	key := referenceKey{leaf: leaf.Node(), yangType: yangType}
 	if resolved, ok := w.targets[key]; ok {
 		return resolved
 	}
-	target, path, err := w.v.leafrefTarget(leaf, yangType)
-	resolved := referenceTarget{target: target, path: path, err: err}
+	target, err := w.v.schema.leafrefTarget(leaf, yangType.Leafref)
+	resolved := referenceTarget{target: target, path: yangType.Leafref, err: err}
 	w.targets[key] = resolved
 	return resolved
 }
@@ -323,8 +323,8 @@ func (w *referenceWalk) leafrefTarget(leaf *yang.Entry, yangType *yang.YangType)
 //
 // checkLeafrefInstance checks that a leafref value equals an instance of the
 // referred leaf, or that leaf's default where the default is in use.
-func (w *referenceWalk) checkLeafrefInstance(path string, leaf *yang.Entry, yangType *yang.YangType, value string, frames []dataNode) error {
-	if yangType.OptionalInstance {
+func (w *referenceWalk) checkLeafrefInstance(path string, leaf Cursor, yangType *model.Type, value string, frames []dataNode) error {
+	if !yangType.RequireInstance {
 		return nil
 	}
 	resolved := w.leafrefTarget(leaf, yangType)
@@ -332,7 +332,7 @@ func (w *referenceWalk) checkLeafrefInstance(path string, leaf *yang.Entry, yang
 		return missingReferenceError(path, yangType, value, resolved.err.Error())
 	}
 	instances := w.instancesAt(leaf, resolved, yangType, frames)
-	if _, ok := instances[canonicalValue(resolved.target.Type, value)]; ok {
+	if _, ok := instances[canonicalValue(resolved.target.Node().Type, value)]; ok {
 		return nil
 	}
 	return missingReferenceError(path, yangType, value, absentLeafrefMessage(resolved.target, yangType, value, instances))
@@ -343,36 +343,31 @@ func (w *referenceWalk) checkLeafrefInstance(path string, leaf *yang.Entry, yang
 // predicate reaches the same instances from the same start node, so its
 // answer is computed once per start node and reused for every value read
 // from there: the reason the walk stays linear in the referred list.
-func (w *referenceWalk) instancesAt(leaf *yang.Entry, resolved referenceTarget, yangType *yang.YangType, frames []dataNode) map[string]string {
-	start := pathStartNodes(resolved.path.up, frames)
+func (w *referenceWalk) instancesAt(leaf Cursor, resolved referenceTarget, yangType *model.Type, frames []dataNode) map[string]string {
+	start := pathStartNodes(resolved.path.Up, frames)
 	if len(start) == 0 {
 		return nil
 	}
-	if resolved.path.hasPredicate() {
-		return instanceSet(resolved.target.Type, w.pathValues(leaf, start, resolved.path.steps, frames))
+	if hasPredicate(resolved.path) {
+		return instanceSet(resolved.target.Node().Type, w.pathValues(start, resolved.path.Steps, frames))
 	}
-	key := instancesKey{start: start[0].id, leaf: leaf, yangType: yangType}
+	key := instancesKey{start: start[0].id, leaf: leaf.Node(), yangType: yangType}
 	if set, ok := w.instances[key]; ok {
 		return set
 	}
-	set := instanceSet(resolved.target.Type, w.pathValues(leaf, start, resolved.path.steps, frames))
+	set := instanceSet(resolved.target.Node().Type, w.pathValues(start, resolved.path.Steps, frames))
 	w.instances[key] = set
 	return set
 }
 
 // hasPredicate reports whether any step of a path carries a key predicate,
 // whose current() makes the instances depend on the referring leaf.
-func (p leafrefPath) hasPredicate() bool {
-	for _, step := range p.steps {
-		if len(step.keys) > 0 {
-			return true
-		}
-	}
-	return false
+func hasPredicate(path *model.Leafref) bool {
+	return slices.ContainsFunc(path.Steps, func(step model.PathStep) bool { return len(step.Keys) != 0 })
 }
 
 // instanceSet indexes values by their canonical form under yangType.
-func instanceSet(yangType *yang.YangType, values []string) map[string]string {
+func instanceSet(yangType *model.Type, values []string) map[string]string {
 	set := make(map[string]string, len(values))
 	for _, value := range values {
 		set[canonicalValue(yangType, value)] = value
@@ -383,16 +378,16 @@ func instanceSet(yangType *yang.YangType, values []string) map[string]string {
 // absentLeafrefMessage says which value is missing where, and what to
 // configure: one of the instances that exist, or, when there is none, the
 // node that would hold value.
-func absentLeafrefMessage(target *yang.Entry, yangType *yang.YangType, value string, instances map[string]string) string {
+func absentLeafrefMessage(target Cursor, yangType *model.Type, value string, instances map[string]string) string {
 	var tb textbuf.Buffer
-	tb.Str("no ").Str(target.Name).Str(" ").Quoted(value).Str(" exists at ").Quoted(yangType.Path)
+	tb.Str("no ").Str(target.Node().Name).Str(" ").Quoted(value).Str(" exists at ").Quoted(yangType.Leafref.Text)
 	if len(instances) == 0 {
 		tb.Str(", and none is configured: ")
 		parent := dataParent(target)
-		if parent != nil && parent.IsList() && slices.Contains(listKeys(parent), target.Name) {
-			tb.Str("add ").Str(parent.Name).Byte(' ').Str(value).Str(" under ").Str(schemaLocation(dataParent(parent)))
+		if parent.Node().IsList() && slices.Contains(listKeys(parent), target.Node().Name) {
+			tb.Str("add ").Str(parent.Node().Name).Byte(' ').Str(value).Str(" under ").Str(schemaLocation(dataParent(parent)))
 		} else {
-			tb.Str("set ").Str(target.Name).Byte(' ').Str(value).Str(" under ").Str(schemaLocation(parent))
+			tb.Str("set ").Str(target.Node().Name).Byte(' ').Str(value).Str(" under ").Str(schemaLocation(parent))
 		}
 		return tb.Str(" first, or correct the value").String()
 	}
@@ -402,10 +397,10 @@ func absentLeafrefMessage(target *yang.Entry, yangType *yang.YangType, value str
 
 // schemaLocation answers the config path of a schema node, its data
 // ancestors joined by "/", or "the top level" for none.
-func schemaLocation(e *yang.Entry) string {
+func schemaLocation(e Cursor) string {
 	var names []string
-	for node := e; node != nil && node.Parent != nil; node = dataParent(node) {
-		names = append(names, node.Name)
+	for node := e; node.Node() != nil; node = dataParent(node) {
+		names = append(names, node.Node().Name)
 	}
 	if len(names) == 0 {
 		return "the top level"
@@ -431,14 +426,13 @@ func pathStartNodes(up int, frames []dataNode) []dataNode {
 // pathValues evaluates steps from start and answers the values of the leaf
 // the last step names. A predicate's current() is the referring leaf, whose
 // parent closes frames.
-func (w *referenceWalk) pathValues(leaf *yang.Entry, start []dataNode, steps []pathStep, frames []dataNode) []string {
+func (w *referenceWalk) pathValues(start []dataNode, steps []model.PathStep, frames []dataNode) []string {
 	nodes := start
-	for i, step := range steps {
-		name := localName(step.node)
-		if i == len(steps)-1 {
-			return leafValues(nodes, name)
+	for index, step := range steps {
+		if index == len(steps)-1 {
+			return leafValues(nodes, step.Name)
 		}
-		nodes = w.stepNodes(leaf, nodes, name, step.keys, frames)
+		nodes = w.stepNodes(nodes, step.Name, step.Keys, frames)
 	}
 	return nil
 }
@@ -448,14 +442,14 @@ func (w *referenceWalk) pathValues(leaf *yang.Entry, start []dataNode, steps []p
 // whose schema nodes are every module contributing to it. An absent
 // non-presence container is answered as an empty node, because the defaults
 // of the leaves below it are in use (RFC 7950 Section 7.6.1).
-func (w *referenceWalk) stepNodes(leaf *yang.Entry, nodes []dataNode, name string, keys []pathKey, frames []dataNode) []dataNode {
+func (w *referenceWalk) stepNodes(nodes []dataNode, name model.PathName, keys []model.PathKey, frames []dataNode) []dataNode {
 	var next []dataNode
 	for _, node := range nodes {
-		entries := w.v.childEntries(leaf, node, name)
+		entries := w.v.childEntries(node, name)
 		if len(entries) == 0 {
 			continue
 		}
-		raw, present := node.data[name]
+		raw, present := node.data[name.Name.Local]
 		if !present {
 			if absentContainerInUse(entries[0], node.data) {
 				next = append(next, dataNode{entries: entries})
@@ -466,7 +460,7 @@ func (w *referenceWalk) stepNodes(leaf *yang.Entry, nodes []dataNode, name strin
 		if !ok {
 			continue
 		}
-		next = append(next, w.childNodes(leaf, entries, data, keys, frames)...)
+		next = append(next, w.childNodes(entries, data, keys, frames)...)
 	}
 	return next
 }
@@ -476,12 +470,13 @@ func (w *referenceWalk) stepNodes(leaf *yang.Entry, nodes []dataNode, name strin
 // (topLevel), with the top level of the referring leaf's namespace, which for
 // a leaf another module augments in is the augmenting module (RFC 7950
 // Section 4.2.8), not the module holding the augment target.
-func (v *Validator) childEntries(leaf *yang.Entry, node dataNode, name string) []*yang.Entry {
-	if node.entries == nil {
-		return v.topLevel(leafNamespaceRoot(leaf), name)
+func (v *Validator) childEntries(node dataNode, name model.PathName) []Cursor {
+	parents := node.entries
+	if parents == nil {
+		parents = []Cursor{v.schema.ModuleRoot(name.Name.Module)}
 	}
-	if child := childOf(node.entries, name); child != nil {
-		return []*yang.Entry{child}
+	if child := childOf(parents, name.Name.Local); child.Valid() && child.Node().Module == name.Name.Module {
+		return []Cursor{child}
 	}
 	return nil
 }
@@ -493,8 +488,8 @@ func (v *Validator) childEntries(leaf *yang.Entry, node dataNode, name string) [
 // one step is then the entries the index names, never the whole list, for a
 // list of one key or of several: the reason a predicated path stays linear
 // in the referred list.
-func (w *referenceWalk) childNodes(leaf *yang.Entry, entries []*yang.Entry, data map[string]any, keys []pathKey, frames []dataNode) []dataNode {
-	if !entries[0].IsList() {
+func (w *referenceWalk) childNodes(entries []Cursor, data map[string]any, keys []model.PathKey, frames []dataNode) []dataNode {
+	if !entries[0].Node().IsList() {
 		return []dataNode{{entries: entries, data: data}}
 	}
 	if len(keys) == 0 {
@@ -502,15 +497,15 @@ func (w *referenceWalk) childNodes(leaf *yang.Entry, entries []*yang.Entry, data
 	}
 	wanted := make([][]string, len(keys))
 	for i, key := range keys {
-		name := localName(key.node)
-		for _, value := range w.keyValues(leaf, key, frames) {
+		name := key.Name.Name.Local
+		for _, value := range w.keyValues(key, frames) {
 			// RFC 7950 Section 9.1
 			wanted[i] = append(wanted[i], canonicalKey(entries, name, value))
 		}
 	}
 	selected, mapKeys := -1, 0
 	for i, key := range keys {
-		index := w.keyIndex(entries, data, localName(key.node))
+		index := w.keyIndex(entries, data, key.Name.Name.Local)
 		named := 0
 		for _, value := range wanted[i] {
 			named += len(index[value])
@@ -519,7 +514,7 @@ func (w *referenceWalk) childNodes(leaf *yang.Entry, entries []*yang.Entry, data
 			selected, mapKeys = i, named
 		}
 	}
-	index := w.keyIndex(entries, data, localName(keys[selected].node))
+	index := w.keyIndex(entries, data, keys[selected].Name.Name.Local)
 	values := slices.Compact(slices.Sorted(slices.Values(wanted[selected])))
 	var out []dataNode
 	for _, value := range values {
@@ -538,7 +533,7 @@ func (w *referenceWalk) childNodes(leaf *yang.Entry, entries []*yang.Entry, data
 }
 
 // listEntryNodes answers every entry of a list, for a step with no predicate.
-func listEntryNodes(entries []*yang.Entry, data map[string]any) []dataNode {
+func listEntryNodes(entries []Cursor, data map[string]any) []dataNode {
 	out := make([]dataNode, 0, len(data))
 	for key, raw := range data {
 		entryData, ok := raw.(map[string]any)
@@ -555,7 +550,7 @@ func listEntryNodes(entries []*yang.Entry, data map[string]any) []dataNode {
 // holding it (listEntryKey). It
 // is built on the first predicate that selects by name in this list and
 // reused for every later one, so the list is read once per key leaf.
-func (w *referenceWalk) keyIndex(entries []*yang.Entry, data map[string]any, name string) map[string][]string {
+func (w *referenceWalk) keyIndex(entries []Cursor, data map[string]any, name string) map[string][]string {
 	key := listIndexKey{list: reflect.ValueOf(data).Pointer(), name: name}
 	if index, ok := w.lists[key]; ok {
 		return index
@@ -579,21 +574,23 @@ func (w *referenceWalk) keyIndex(entries []*yang.Entry, data map[string]any, nam
 }
 
 // keyValues answers the values a predicate's current() path reads.
-func (w *referenceWalk) keyValues(leaf *yang.Entry, key pathKey, frames []dataNode) []string {
-	start := pathStartNodes(key.up, frames)
-	steps := make([]pathStep, 0, len(key.nodes))
-	for _, nodeID := range key.nodes {
-		steps = append(steps, pathStep{node: nodeID})
+func (w *referenceWalk) keyValues(key model.PathKey, frames []dataNode) []string {
+	nodes := pathStartNodes(key.Up, frames)
+	for index, name := range key.Nodes {
+		if index == len(key.Nodes)-1 {
+			return leafValues(nodes, name)
+		}
+		nodes = w.stepNodes(nodes, name, nil, frames)
 	}
-	return w.pathValues(leaf, start, steps, frames)
+	return nil
 }
 
 // keysMatch reports whether a list entry satisfies every key predicate: its
 // key equals one of the values wanted[i], which predicate keys[i]'s current()
 // path reads, each in canonical form (canonicalKey).
-func keysMatch(node dataNode, keys []pathKey, wanted [][]string) bool {
+func keysMatch(node dataNode, keys []model.PathKey, wanted [][]string) bool {
 	for i, key := range keys {
-		name := localName(key.node)
+		name := key.Name.Name.Local
 		actual, ok := listEntryKey(node, name)
 		if !ok {
 			return false
@@ -640,18 +637,20 @@ func listEntryKey(node dataNode, name string) (string, bool) {
 // configured value, the list key it is part of, or its default where the
 // default is in use (defaultInUse), in the canonical form of the module
 // notation.
-func leafValues(nodes []dataNode, name string) []string {
+func leafValues(nodes []dataNode, step model.PathName) []string {
+	name := step.Name.Local
 	var values []string
 	for _, node := range nodes {
 		if node.entries == nil {
 			continue // Ze's data root holds sections, never a leaf
 		}
 		target := childOf(node.entries, name)
-		if target == nil {
+		switch {
+		case !target.Valid(), target.Node().Module != step.Name.Module:
 			continue
 		}
 		if raw, ok := node.data[name]; ok {
-			if target.IsLeafList() {
+			if target.Node().IsLeafList() {
 				values = append(values, leafListItems(raw)...)
 			} else if str, ok := raw.(string); ok {
 				values = append(values, str)
@@ -678,7 +677,7 @@ func leafValues(nodes []dataNode, name string) []string {
 // have one lexical form per value (RFC 7950 Sections 9.5.2 and 9.6.2: "The
 // canonical form is the same as the lexical representation."). A value that
 // does not parse is answered as written, so it equals only itself.
-func canonicalValue(yangType *yang.YangType, value string) string {
+func canonicalValue(yangType *model.Type, value string) string {
 	if yangType == nil {
 		return value
 	}
@@ -686,15 +685,15 @@ func canonicalValue(yangType *yang.YangType, value string) string {
 	// only the integer and decimal64 kinds have a lexical form wider than their value
 	//exhaustive:ignore
 	switch yangType.Kind {
-	case yang.Yint8, yang.Yint16, yang.Yint32, yang.Yint64:
+	case model.TypeInt8, model.TypeInt16, model.TypeInt32, model.TypeInt64:
 		if n, err := strconv.ParseInt(value, 10, 64); err == nil {
 			return tb.Int(n).String()
 		}
-	case yang.Yuint8, yang.Yuint16, yang.Yuint32, yang.Yuint64:
+	case model.TypeUint8, model.TypeUint16, model.TypeUint32, model.TypeUint64:
 		if n, err := strconv.ParseUint(strings.TrimPrefix(value, "+"), 10, 64); err == nil {
 			return tb.Uint(n).String()
 		}
-	case yang.Ydecimal64:
+	case model.TypeDecimal64:
 		if canonical, ok := canonicalDecimal64(value); ok {
 			return canonical
 		}
@@ -708,7 +707,7 @@ func canonicalValue(yangType *yang.YangType, value string) string {
 // sameValue reports whether a and b are one value of yangType, equal in
 // canonical form (canonicalValue). A configured value and a default in use
 // are both compared through it, so each answers the same lexical forms.
-func sameValue(yangType *yang.YangType, a, b string) bool {
+func sameValue(yangType *model.Type, a, b string) bool {
 	return canonicalValue(yangType, a) == canonicalValue(yangType, b)
 }
 
@@ -719,12 +718,12 @@ func sameValue(yangType *yang.YangType, a, b string) bool {
 // canonicalKey answers value, held by or compared with key leaf name of a list
 // whose schema nodes are entries, in canonical form under the key leaf's type:
 // the form a list's key index and a key predicate are compared in.
-func canonicalKey(entries []*yang.Entry, name, value string) string {
+func canonicalKey(entries []Cursor, name, value string) string {
 	key := childOf(entries, name)
-	if key == nil {
+	if !key.Valid() {
 		return value // not a key of this list: equals only itself, as canonicalValue answers an unparsed value
 	}
-	return canonicalValue(key.Type, value)
+	return canonicalValue(key.Node().Type, value)
 }
 
 // RFC 7950 Section 9.3.2: "The canonical form of a positive decimal64 value
@@ -791,8 +790,8 @@ func allDigits(text string) bool {
 //
 // checkInstanceIdentifierInstance checks that the node an
 // instance-identifier value names exists.
-func (w *referenceWalk) checkInstanceIdentifierInstance(path string, leaf *yang.Entry, yangType *yang.YangType, value string, frames []dataNode) error {
-	if yangType.OptionalInstance {
+func (w *referenceWalk) checkInstanceIdentifierInstance(path string, leaf Cursor, yangType *model.Type, value string, frames []dataNode) error {
+	if !yangType.RequireInstance {
 		return nil
 	}
 	steps, ok := parseInstanceIdentifier(value)
@@ -819,11 +818,11 @@ func (w *referenceWalk) checkInstanceIdentifierInstance(path string, leaf *yang.
 // absent leaf or leaf-list answers whether its default is in use (RFC 7950
 // Section 7.6.1). Every value is compared in canonical form (sameValue,
 // canonicalKey).
-func (w *referenceWalk) instanceExists(root map[string]any, schema []*yang.Entry, steps []instanceStep) (bool, error) {
+func (w *referenceWalk) instanceExists(root map[string]any, schema []Cursor, steps []instanceStep) (bool, error) {
 	data := root
 	for i, step := range steps {
 		node := schema[i]
-		raw, present := data[node.Name]
+		raw, present := data[node.Node().Name]
 		last := i == len(steps)-1
 		if !present {
 			if !last {
@@ -836,7 +835,7 @@ func (w *referenceWalk) instanceExists(root map[string]any, schema []*yang.Entry
 			return absentLeafInUse(node, data, step), nil
 		}
 		switch {
-		case node.IsList():
+		case node.Node().IsList():
 			entryData, found, err := w.selectListEntry(node, data, step)
 			if err != nil {
 				return false, err
@@ -845,15 +844,15 @@ func (w *referenceWalk) instanceExists(root map[string]any, schema []*yang.Entry
 				return false, nil
 			}
 			data = entryData
-		case node.IsLeafList():
+		case node.Node().IsLeafList():
 			if !step.hasValue {
 				return last, nil
 			}
 			// RFC 7950 Section 9.1
 			return slices.ContainsFunc(leafListItems(raw), func(item string) bool {
-				return sameValue(node.Type, item, step.value)
+				return sameValue(node.Node().Type, item, step.value)
 			}), nil
-		case node.IsLeaf():
+		case node.Node().IsLeaf():
 			return last, nil
 		default:
 			children, ok := raw.(map[string]any)
@@ -869,7 +868,7 @@ func (w *referenceWalk) instanceExists(root map[string]any, schema []*yang.Entry
 // absentLeafInUse reports whether an absent leaf or leaf-list stands in the
 // data tree through its default: the default is in use, and for a
 // leaf-list-predicate the default holds the value.
-func absentLeafInUse(node *yang.Entry, data map[string]any, step instanceStep) bool {
+func absentLeafInUse(node Cursor, data map[string]any, step instanceStep) bool {
 	if !isLeafNode(node) {
 		return false
 	}
@@ -882,7 +881,7 @@ func absentLeafInUse(node *yang.Entry, data map[string]any, step instanceStep) b
 	}
 	// RFC 7950 Section 9.1
 	return slices.ContainsFunc(defaults, func(def string) bool {
-		return sameValue(node.Type, def, step.value)
+		return sameValue(node.Node().Type, def, step.value)
 	})
 }
 
@@ -893,12 +892,12 @@ func absentLeafInUse(node *yang.Entry, data map[string]any, step instanceStep) b
 // false for no such entry, and an error when the data carries no order to
 // count a position in. Two entries whose keys are one value written two ways
 // are read in map key order, so the answer does not change from run to run.
-func (w *referenceWalk) selectListEntry(list *yang.Entry, container map[string]any, step instanceStep) (map[string]any, bool, error) {
+func (w *referenceWalk) selectListEntry(list Cursor, container map[string]any, step instanceStep) (map[string]any, bool, error) {
 	if step.pos > 0 {
-		entries, err := configorder.Entries(container, list.Name, "")
+		entries, err := configorder.Entries(container, list.Node().Name, "")
 		if err != nil {
 			var tb textbuf.Buffer
-			return nil, false, refError(tb.Str("the entry order of list ").Quoted(list.Name).Str(" is not known, so position ").Int(int64(step.pos)).Str(" selects nothing: ").Str(err.Error()))
+			return nil, false, refError(tb.Str("the entry order of list ").Quoted(list.Node().Name).Str(" is not known, so position ").Int(int64(step.pos)).Str(" selects nothing: ").Str(err.Error()))
 		}
 		if step.pos > len(entries) {
 			return nil, false, nil
@@ -908,11 +907,11 @@ func (w *referenceWalk) selectListEntry(list *yang.Entry, container map[string]a
 	if len(step.keys) == 0 {
 		return nil, false, nil // a keyed list step with no predicate names no one entry
 	}
-	entries, ok := container[list.Name].(map[string]any)
+	entries, ok := container[list.Node().Name].(map[string]any)
 	if !ok {
 		return nil, false, nil
 	}
-	schema := []*yang.Entry{list}
+	schema := []Cursor{list}
 	name := localName(step.keys[0].node)
 	index := w.keyIndex(schema, entries, name)
 	// RFC 7950 Section 9.1
@@ -948,7 +947,7 @@ func instanceKeysMatch(node dataNode, keys []instanceKey) bool {
 
 // missingReferenceError is the ValidationError for a reference whose
 // instance the data tree does not hold.
-func missingReferenceError(path string, yangType *yang.YangType, value, message string) error {
+func missingReferenceError(path string, yangType *model.Type, value, message string) error {
 	return &ValidationError{
 		Path:     path,
 		Type:     ErrTypeReference,

@@ -8,10 +8,11 @@ package yang
 import (
 	"encoding/base64"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 
-	"github.com/openconfig/goyang/pkg/yang"
+	"github.com/ze-software/ze/internal/component/config/yang/model"
 
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
@@ -50,7 +51,7 @@ func (v *Validator) validateEmpty(path string, value any) error {
 
 // validateBinary validates a binary value: its base64 form, then the decoded
 // octet count against the type's length.
-func (v *Validator) validateBinary(path string, yangType *yang.YangType, value any) error {
+func (v *Validator) validateBinary(path string, yangType *model.Type, value any) error {
 	str, ok := value.(string)
 	if !ok {
 		return &ValidationError{
@@ -77,12 +78,12 @@ func (v *Validator) validateBinary(path string, yangType *yang.YangType, value a
 	}
 	// RFC 7950 Section 9.8.1: "The length of a binary value is the number of
 	// octets it contains."
-	if len(yangType.Length) > 0 && !v.checkYangRange(uint64(len(octets)), yangType.Length) {
+	if len(yangType.Lengths) > 0 && !v.checkYangRange(uint64(len(octets)), yangType.Lengths) {
 		return &ValidationError{
 			Path:     path,
 			Type:     ErrTypeLength,
 			Message:  textbuf.StrIntStr("binary length ", int64(len(octets)), " octets is outside allowed range"),
-			Expected: yangType.Length.String(),
+			Expected: rangeText(yangType.Lengths),
 			Got:      strconv.Itoa(len(octets)),
 		}
 	}
@@ -90,7 +91,7 @@ func (v *Validator) validateBinary(path string, yangType *yang.YangType, value a
 }
 
 // binaryLexicalError is the refusal for a value that is not base64.
-func binaryLexicalError(path string, yangType *yang.YangType, str string) error {
+func binaryLexicalError(path string, yangType *model.Type, str string) error {
 	var tb textbuf.Buffer
 	return &ValidationError{
 		Path:     path,
@@ -102,7 +103,7 @@ func binaryLexicalError(path string, yangType *yang.YangType, str string) error 
 }
 
 // validateBits validates a bits value: every name a defined bit, none twice.
-func (v *Validator) validateBits(path string, yangType *yang.YangType, value any) error {
+func (v *Validator) validateBits(path string, yangType *model.Type, value any) error {
 	str, ok := value.(string)
 	if !ok {
 		return &ValidationError{
@@ -150,19 +151,18 @@ func (v *Validator) validateBits(path string, yangType *yang.YangType, value any
 
 // bitDefined reports whether the type defines a bit called name. A bits type
 // with no bit statement defines none, so every name is refused.
-func bitDefined(yangType *yang.YangType, name string) bool {
-	if yangType.Bit == nil {
-		return false
-	}
-	return yangType.Bit.IsDefined(name)
+func bitDefined(yangType *model.Type, name string) bool {
+	return slices.ContainsFunc(yangType.Bits, func(member model.Bit) bool { return member.Name == name })
 }
 
 // bitNames answers the defined bit names, space-separated as a value lists them.
-func bitNames(yangType *yang.YangType) string {
-	if yangType.Bit == nil {
-		return ""
+func bitNames(yangType *model.Type) string {
+	names := make([]string, 0, len(yangType.Bits))
+	for _, bit := range yangType.Bits {
+		names = append(names, bit.Name)
 	}
-	return strings.Join(yangType.Bit.Names(), " ")
+	slices.Sort(names)
+	return strings.Join(names, " ")
 }
 
 // uncheckedKindError is the refusal for a value whose type Ze has no lexical
@@ -170,7 +170,7 @@ func bitNames(yangType *yang.YangType) string {
 // any kind goyang adds. RFC 7950 Section 9.1: "Implementations MUST support
 // all lexical representations specified in this document." Accepting the
 // value unread would claim a check that never ran, so it is refused.
-func uncheckedKindError(path string, yangType *yang.YangType, value any) error {
+func uncheckedKindError(path string, yangType *model.Type, value any) error {
 	got := valueTypeName(value)
 	if str, ok := value.(string); ok {
 		got = str

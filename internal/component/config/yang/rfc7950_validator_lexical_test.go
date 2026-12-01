@@ -4,9 +4,10 @@ import (
 	"errors"
 	"testing"
 
-	gyang "github.com/openconfig/goyang/pkg/yang"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/ze-software/ze/internal/component/config/yang/model"
 )
 
 // lexicalTypesModule declares one leaf of each type whose lexical check
@@ -21,15 +22,15 @@ const lexicalTypesModule = `module lexical {
 }`
 
 // lexicalLeafType resolves lexicalTypesModule and answers the type of leaf.
-func lexicalLeafType(t *testing.T, leaf string) *gyang.YangType {
+func lexicalLeafType(t *testing.T, leaf string) *model.Type {
 	t.Helper()
 	loader := NewLoader()
 	require.NoError(t, loader.AddModuleFromText("lexical.yang", lexicalTypesModule))
 	resolved, err := loader.Resolve()
 	require.NoError(t, err)
-	entry := resolved.GetEntry("lexical")
-	require.NotNil(t, entry)
-	child := entry.Dir[leaf]
+	entry := resolved.ModuleRoot("lexical")
+	require.True(t, entry.Valid())
+	child := entry.Child(leaf).Node()
 	require.NotNil(t, child, "leaf %s", leaf)
 	require.NotNil(t, child.Type, "leaf %s type", leaf)
 	return child.Type
@@ -51,7 +52,7 @@ func requireValidationErrorType(t *testing.T, err error, want ErrorType, value s
 func TestRFC7950BinaryAccepted(t *testing.T) {
 	v := &Validator{}
 	typ := lexicalLeafType(t, "blob")
-	require.Equal(t, gyang.Ybinary, typ.Kind)
+	require.Equal(t, model.TypeBinary, typ.Kind)
 	for _, value := range []string{"", "AQ==", "AQI=", "AQID"} {
 		assert.NoError(t, v.ValidateType("blob", typ, value), "%q must be accepted", value)
 	}
@@ -78,7 +79,7 @@ func TestRFC7950BinaryRefused(t *testing.T) {
 func TestRFC7950BitsAccepted(t *testing.T) {
 	v := &Validator{}
 	typ := lexicalLeafType(t, "flags")
-	require.Equal(t, gyang.Ybits, typ.Kind)
+	require.Equal(t, model.TypeBits, typ.Kind)
 	for _, value := range []string{"", "a", "c a", "a b c"} {
 		assert.NoError(t, v.ValidateType("flags", typ, value), "%q must be accepted", value)
 	}

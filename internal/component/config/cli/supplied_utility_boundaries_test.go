@@ -75,15 +75,15 @@ func TestSuppliedUtilityModeledBounds(t *testing.T) {
 	loader, err := configyang.DefaultLoader()
 	require.NoError(t, err)
 	definitions := configyang.PathToArgDefs(loader)
-	root := loader.GetEntry("ze-config-cli-cmd")
-	require.NotNil(t, root)
+	root := loader.ModuleRoot("ze-config-cli-cmd")
+	require.True(t, root.Valid())
 	for _, path := range []string{"show config supplied completion", "show secret encode", "show secret decode"} {
 		entry := root
 		for keyword := range strings.FieldsSeq(path + " content") {
-			entry = entry.Dir[keyword]
-			require.NotNil(t, entry, keyword)
+			entry = entry.Child(keyword)
+			require.True(t, entry.Valid(), keyword)
 		}
-		require.True(t, configyang.HasSensitiveExtension(entry), path)
+		require.True(t, configyang.HasSensitiveExtension(entry.Node()), path)
 		minimum := uint64(0)
 		if path == "show config supplied completion" {
 			minimum = 4

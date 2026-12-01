@@ -9,6 +9,7 @@ import (
 	"github.com/ze-software/ze/internal/component/config/yang"
 
 	_ "github.com/ze-software/ze/internal/component/authz/yang"
+	"github.com/ze-software/ze/internal/test/yangsource"
 )
 
 // TestSchema_ZeSSHModule verifies ze-ssh-conf.yang content.
@@ -23,7 +24,7 @@ func TestSchema_ZeSSHModule(t *testing.T) {
 	schema, err := loader.Resolve()
 	require.NoError(t, err)
 
-	mod := schema.GetModule("ze-ssh-conf")
+	mod := yangsource.Module(t, schema, "ze-ssh-conf")
 	require.NotNil(t, mod, "ze-ssh-conf module should exist")
 
 	// Check namespace
@@ -60,18 +61,20 @@ func TestSchema_ZeSSHEntry(t *testing.T) {
 	schema, err := loader.Resolve()
 	require.NoError(t, err)
 
-	entry := schema.GetEntry("ze-hub-conf")
-	require.NotNil(t, entry, "ze-hub-conf entry should exist")
+	entry := schema.ModuleRoot("ze-hub-conf")
+	require.True(t, entry.Valid(), "ze-hub-conf entry should exist")
 
-	environment := entry.Dir["environment"]
+	environment := entry.Child("environment").Node()
 	require.NotNil(t, environment, "environment container should exist in entry")
-	ssh := environment.Dir["ssh"]
+	ssh := environment.Child("ssh")
 	require.NotNil(t, ssh, "ssh container should exist inside environment")
-	assert.Equal(t, "urn:ze:ssh:conf", ssh.Namespace().Name)
+	owner, held := schema.Module(ssh.Module)
+	require.True(t, held)
+	assert.Equal(t, "urn:ze:ssh:conf", owner.Namespace)
 
 	expectedChildren := []string{"enabled", "server", "host-key", "host-certificate", "idle-timeout", "max-sessions"}
 	for _, name := range expectedChildren {
-		assert.NotNil(t, ssh.Dir[name], "ssh should have child %q", name)
+		assert.NotNil(t, ssh.Child(name), "ssh should have child %q", name)
 	}
 }
 
@@ -82,7 +85,7 @@ func TestSchema_ZeSSHOwnsPublicKeyAugmentOnly(t *testing.T) {
 	schema, err := loader.Resolve()
 	require.NoError(t, err)
 
-	module := schema.GetModule("ze-ssh-conf")
+	module := yangsource.Module(t, schema, "ze-ssh-conf")
 	require.NotNil(t, module)
 
 	var publicKeyAugmentFound bool

@@ -1,159 +1,376 @@
-// Design: docs/architecture/config/yang-config-design.md — YANG schema handling
-// Related: loader.go — Resolve runs checkReferences once every other check passed
-// Related: reference_path.go — leafrefTarget resolves a path against the schema
-// RFC: rfc/short/rfc7950.md -- Sections 9.9 and 9.9.2, leafref paths
+// Design: docs/architecture/config/yang-config-design.md -- linked leafref checks.
+// RFC: rfc/short/rfc7950.md -- Sections 6.4.1, 9.9 and 9.9.2.
 
 package yang
 
 import (
 	"errors"
 	"fmt"
+	"slices"
+	"strings"
 
-	"github.com/openconfig/goyang/pkg/yang"
+	"github.com/ze-software/ze/internal/component/config/yang/model"
+	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
-// ErrLeafrefPath marks a leafref whose path the schema cannot honor: no path,
-// a path naming no leaf, a config leaf referring to state, or a loop.
+// ErrLeafrefPath marks a leafref whose path the linked schema cannot honor.
 var ErrLeafrefPath = errors.New("YANG leafref path invalid")
 
-// checkReferences checks every leafref in the resolved module set, over the
-// entries goyang built, because a path is resolved against the schema tree.
-func checkReferences(resolved *Resolved) error {
-	v := NewValidator(resolved)
+type leafrefError struct {
+	origin model.Origin
+	err    error
+}
+
+func (e *leafrefError) Error() string { return e.err.Error() }
+func (e *leafrefError) Unwrap() error { return e.err }
+
+type leafrefSyntaxError struct{ err error }
+
+func (e *leafrefSyntaxError) Error() string { return e.err.Error() }
+func (e *leafrefSyntaxError) Unwrap() error { return e.err }
+
+func leafrefLocationError(module string, origin model.Origin, path string, err error) error {
+	return &leafrefError{origin: origin, err: fmt.Errorf("%w: module %s: %s: %s: %w",
+		ErrLeafrefPath, module, sourceLocation(origin.Location), path, err)}
+}
+
+func missingLeafrefPath() error {
+	return errors.New("leafref has no path statement: add path \"<path to the referred leaf>\" to the type")
+}
+
+// CheckReferences checks paths on the linked graph so a deviation can also
+// invalidate references originating outside its import closure.
+func (r *Resolved) CheckReferences() error {
 	var errs []error
-	for _, name := range resolved.ModuleNames() {
-		root := resolved.GetEntry(name)
-		if root == nil {
-			continue
-		}
-		v.checkEntryReferences(name, root, &errs)
+	for _, name := range r.ModuleNames() {
+		r.checkReferencesAt(r.ModuleRoot(name), &errs)
 	}
 	return errors.Join(errs...)
 }
 
-// checkEntryReferences checks the leafrefs at and below e. The recursion is
-// bounded by the depth of the loaded modules. Each error names module, whose
-// entry tree holds the leaf, and the location of the statement that wrote the
-// leaf, which for a leaf another module augments in is in that module's text.
-// Each error is a leafrefError, which keeps the leaf, so a join names the
-// module that wrote it from the leaf and not from this text.
-func (v *Validator) checkEntryReferences(module string, e *yang.Entry, errs *[]error) {
-	if isLeafNode(e) && e.Type != nil {
-		for _, member := range referenceMembers(e.Type) {
-			if err := v.checkLeafrefSchema(e, member); err != nil {
-				*errs = append(*errs, &leafrefError{leaf: e, err: fmt.Errorf("%w: module %s: %s: %s: %w",
-					ErrLeafrefPath, module, yang.Source(e.Node), e.Path(), err)})
+// checkReferencesAt follows the finite, compiled schema tree.
+func (r *Resolved) checkReferencesAt(pos Cursor, errs *[]error) {
+	node := pos.Node()
+	if node.IsLeaf() || node.IsLeafList() {
+		for _, typ := range leafrefMembers(node.Type) {
+			if err := r.checkLeafref(pos, typ); err != nil {
+				*errs = append(*errs, leafrefLocationError(pos.Module().Name, node.Origin, pos.Path(), err))
 			}
 		}
 	}
-	for _, child := range e.Dir {
-		v.checkEntryReferences(module, child, errs)
-	}
-	if e.RPC != nil {
-		if e.RPC.Input != nil {
-			v.checkEntryReferences(module, e.RPC.Input, errs)
-		}
-		if e.RPC.Output != nil {
-			v.checkEntryReferences(module, e.RPC.Output, errs)
-		}
+	for child := range pos.Children() {
+		r.checkReferencesAt(child, errs)
 	}
 }
 
-// leafrefError is one leafref checkEntryReferences refuses, with the leaf it
-// refuses, so a join names the module whose statement wrote the leaf
-// (yang.RootNode of its node) without reading the text. Its text and its
-// chain are those of err.
-type leafrefError struct {
-	leaf *yang.Entry
-	err  error
+func sourceLocation(location model.Location) string {
+	var text textbuf.Buffer
+	if location.File != "" {
+		return text.Str(location.File).Byte(':').Int(int64(location.Line)).Byte(':').Int(int64(location.Column)).String()
+	}
+	if location.Line != 0 {
+		return text.Str("line ").Int(int64(location.Line)).Byte(':').Int(int64(location.Column)).String()
+	}
+	return "unknown"
 }
 
-func (e *leafrefError) Error() string { return e.err.Error() }
-
-// Unwrap answers the error the leafref check gave.
-func (e *leafrefError) Unwrap() error { return e.err }
-
-// referenceMembers answers the leafref types a type is or holds as a union
-// member, at any union depth.
-func referenceMembers(t *yang.YangType) []*yang.YangType {
-	if t == nil {
+func leafrefMembers(typ *model.Type) []*model.Type {
+	if typ == nil {
 		return nil
 	}
-	if t.Kind == yang.Yleafref {
-		return []*yang.YangType{t}
+	if typ.Kind == model.TypeLeafref {
+		return []*model.Type{typ}
 	}
-	if t.Kind != yang.Yunion {
-		return nil
+	var members []*model.Type
+	for _, member := range typ.Union {
+		members = append(members, leafrefMembers(member)...)
 	}
-	var found []*yang.YangType
-	for _, member := range t.Type {
-		found = append(found, referenceMembers(member)...)
-	}
-	return found
+	return members
 }
 
-// RFC 7950 Section 9.9: "If the referring node represents configuration
-// data and the "require-instance" property (Section 9.9.3) is "true", the
-// referred node MUST also represent configuration."
-// RFC 7950 Section 9.9: "There MUST NOT be any circular chains of leafrefs."
-//
-// checkLeafrefSchema checks one leafref of leaf: its path names a leaf, a
-// config leaf requiring an instance refers to config, and following the
-// chain of leafrefs, through union members too, never comes back to leaf.
-func (v *Validator) checkLeafrefSchema(leaf *yang.Entry, typ *yang.YangType) error {
-	target, _, err := v.leafrefTarget(leaf, typ)
+func (r *Resolved) checkLeafref(leaf Cursor, typ *model.Type) error {
+	target, err := r.leafrefTarget(leaf, typ.Leafref)
 	if err != nil {
 		return err
 	}
-	if !typ.OptionalInstance && representsConfig(leaf) && target.ReadOnly() {
+	if typ.RequireInstance && representsConfig(leaf) && target.Node().ReadOnly() {
 		return fmt.Errorf("the leaf is configuration and requires an instance, but %s is state: "+
 			"point the path at a config leaf, or add require-instance false", target.Path())
 	}
-	return v.checkLeafrefLoop(leaf, target)
+	return r.checkLinkedLeafrefLoop(leaf, target)
 }
 
-// representsConfig reports whether leaf is configuration data: a config true
-// node of the data tree. A node under an rpc or action input or output, or
-// under a notification, is no configuration whatever its config property, so
-// Section 9.9 lets its leafref refer to state. goyang answers ReadOnly false
-// for an input node, because no config statement is above it.
-func representsConfig(leaf *yang.Entry) bool {
-	for node := leaf; node != nil; node = node.Parent {
-		// a predicate over the entry kinds that hold no data tree node
-		//exhaustive:ignore
-		switch node.Kind {
-		case yang.InputEntry, yang.OutputEntry, yang.NotificationEntry:
+func representsConfig(leaf Cursor) bool {
+	if leaf.Node().ReadOnly() {
+		return false
+	}
+	for pos := leaf; pos.Node() != nil; pos = pos.Parent() {
+		node := pos.Node()
+		switch {
+		case node.IsOperationSection(), node.Kind == model.NodeNotification:
 			return false
 		}
 	}
-	return !leaf.ReadOnly()
+	return true
 }
 
-// checkLeafrefLoop refuses a chain of leafrefs that leads from target back to
-// leaf. A leaf whose type is a union follows every leafref member, so the
-// chain branches; a loop that does not pass through leaf is refused by the
-// check of a leaf on it. Each node is expanded once, so the walk is bounded by
-// the number of leaves in the schema.
-func (v *Validator) checkLeafrefLoop(leaf, target *yang.Entry) error {
-	visited := map[*yang.Entry]bool{}
-	pending := []*yang.Entry{target}
+func (r *Resolved) checkLinkedLeafrefLoop(leaf, target Cursor) error {
+	visited := make(map[*model.Node]bool)
+	pending := []Cursor{target}
 	for len(pending) > 0 {
-		node := pending[len(pending)-1]
-		pending = pending[:len(pending)-1]
-		if node == leaf {
+		last := len(pending) - 1
+		pos := pending[last]
+		pending = pending[:last]
+		if pos.SameNode(leaf) {
 			return fmt.Errorf("the leafref chain through %s comes back to %s: break the loop", target.Path(), leaf.Path())
 		}
-		if visited[node] {
+		if visited[pos.Node()] {
 			continue
 		}
-		visited[node] = true
-		for _, member := range referenceMembers(node.Type) {
-			next, _, err := v.leafrefTarget(node, member)
-			if err != nil {
-				continue // that leafref's own check reports its path
+		visited[pos.Node()] = true
+		for _, typ := range leafrefMembers(pos.Node().Type) {
+			next, err := r.leafrefTarget(pos, typ.Leafref)
+			if err == nil {
+				pending = append(pending, next)
 			}
-			pending = append(pending, next)
 		}
+	}
+	return nil
+}
+
+type linkedPathContext struct {
+	schema    *Resolved
+	leaf      Cursor
+	operation Cursor
+	params    Cursor
+	ref       *model.Leafref
+}
+
+func newLinkedPathContext(schema *Resolved, leaf Cursor, ref *model.Leafref) linkedPathContext {
+	context := linkedPathContext{schema: schema, leaf: leaf, ref: ref}
+	for pos := leaf.Parent(); pos.Node() != nil; pos = pos.Parent() {
+		if node := pos.Node(); node.IsOperationSection() {
+			context.operation, context.params = pos.Parent(), pos
+			break
+		} else if node.Kind == model.NodeNotification {
+			context.operation, context.params = pos, pos
+			break
+		}
+	}
+	return context
+}
+
+// dataParent follows the accessible tree past choices, cases and operation
+// sections. Operation parameters are children of the operation itself.
+func dataParent(pos Cursor) Cursor {
+	parent := pos.Parent()
+	for parent.Node().IsSchemaGroup() || parent.Node().IsOperationSection() {
+		parent = parent.Parent()
+	}
+	return parent
+}
+
+func (ctx linkedPathContext) child(parent Cursor, name string) Cursor {
+	if parent.SameNode(ctx.operation) {
+		return ctx.params.DataChild(name)
+	}
+	if child := parent.DataChild(name); child.Valid() {
+		return child
+	}
+	if operation := ctx.operation.Node(); operation != nil && operation.Name == name && dataParent(ctx.operation).SameNode(parent) {
+		return ctx.operation
+	}
+	return Cursor{}
+}
+
+// topLevel checks the declared namespace first. An unmatched prefixed step
+// then searches by local name, so the refusal can name the module that owns
+// the matched node and the prefix to write. Unprefixed names have one scope.
+func (ctx linkedPathContext) topLevel(name model.PathName) Cursor {
+	if name.Name.Module != "" {
+		if found := ctx.child(ctx.schema.ModuleRoot(name.Name.Module), name.Name.Local); found.Valid() {
+			return found
+		}
+	}
+	if name.Prefix != "" {
+		for _, module := range ctx.schema.names {
+			if found := ctx.child(ctx.schema.ModuleRoot(module), name.Name.Local); found.Valid() {
+				return found
+			}
+		}
+	}
+	return Cursor{}
+}
+
+func (r *Resolved) leafrefTarget(leaf Cursor, ref *model.Leafref) (Cursor, error) {
+	var tb textbuf.Buffer
+	switch {
+	case ref == nil, len(ref.Steps) == 0:
+		return Cursor{}, missingLeafrefPath()
+	}
+	ctx := newLinkedPathContext(r, leaf, ref)
+	parent := leaf
+	for range ref.Up {
+		parent = dataParent(parent)
+		if !parent.Valid() {
+			return Cursor{}, refError(tb.Str("leafref path climbs ").Int(int64(ref.Up)).Str(" levels, above the module root: remove a \"../\""))
+		}
+	}
+	fromRoot := ref.Absolute || parent.Node() == nil
+	var node Cursor
+	for index, step := range ref.Steps {
+		if index == 0 && fromRoot {
+			node = ctx.topLevel(step.Name)
+		} else {
+			node = ctx.child(parent, step.Name.Name.Local)
+		}
+		if !node.Valid() {
+			return Cursor{}, ctx.missingStep(parent, fromRoot, index)
+		}
+		if err := ctx.checkQualification(step.Name, node); err != nil {
+			return Cursor{}, refError(tb.Str("leafref path ").Quoted(ref.Text).Str(": ").Str(err.Error()))
+		}
+		if err := ctx.checkPathKeys(node, step.Keys); err != nil {
+			return Cursor{}, err
+		}
+		parent = node
+	}
+	if target := node.Node(); !target.IsLeaf() && !target.IsLeafList() {
+		return Cursor{}, refError(tb.Str("leafref path ").Quoted(ref.Text).Str(" ends at ").Quoted(target.Name).Str(", which is not a leaf or leaf-list: extend the path to a leaf"))
+	}
+	return node, nil
+}
+
+func (ctx linkedPathContext) missingStep(parent Cursor, fromRoot bool, index int) error {
+	var tb textbuf.Buffer
+	step := ctx.ref.Steps[index].Name
+	written := writtenName(step)
+	tb.Str("leafref path ").Quoted(ctx.ref.Text).Str(" names no node ").Quoted(written)
+	if fromRoot {
+		if fix := ctx.rootPathFix(index); fix != "" {
+			return refError(tb.Str(fix))
+		}
+	}
+	if index == 0 && fromRoot {
+		parent = ctx.schema.ModuleRoot(step.Name.Module)
+	}
+	if operation := parent.Child(step.Name.Local).Node(); operation.IsOperation() {
+		tb.Str(": ").Quoted(written).Str(" is ").Str(operationName(operation)).
+			Str(", not a data node, and of the rpcs, actions and notifications the accessible tree holds only the operation the referring leaf is defined in (RFC 7950 Section 6.4.1)")
+	} else if index == 0 && fromRoot && step.Prefix == "" {
+		tb.Str(": an unprefixed name names a node of module ").Str(ctx.leaf.Node().Module).
+			Str(" (RFC 7950 Section 6.4.1), whose top level holds none called ").Quoted(written)
+	}
+	return refError(tb.Str(": correct the path to name an existing leaf"))
+}
+
+func operationName(node *model.Node) string {
+	// Only operation nodes reach this formatter.
+	//exhaustive:ignore
+	switch node.Kind {
+	case model.NodeRPC:
+		return "an rpc"
+	case model.NodeAction:
+		return "an action"
+	case model.NodeNotification:
+		return "a notification"
+	default:
+		panic("BUG: operationName requires an operation node")
+	}
+}
+
+func writtenName(name model.PathName) string {
+	if name.Prefix == "" {
+		return name.Name.Local
+	}
+	return name.Prefix + ":" + name.Name.Local
+}
+
+func (ctx linkedPathContext) checkQualification(name model.PathName, pos Cursor) error {
+	node := pos.Node()
+	if node == nil {
+		if name.Prefix == "" {
+			return nil
+		}
+		return refError(new(textbuf.Buffer).Str("names no node ").Quoted(writtenName(name)))
+	}
+	if name.Name.Module == node.Module {
+		return nil
+	}
+	var tb textbuf.Buffer
+	switch {
+	case name.Prefix == "":
+		tb.Quoted(writtenName(name)).Str(" has no prefix, so it names module ").Str(ctx.leaf.Node().Module).
+			Str(" (RFC 7950 Section 6.4.1), but ").Quoted(node.Name).Str(" belongs to module ").Str(node.Module).Str(": ")
+	case name.Name.Module == "":
+		tb.Str("prefix ").Quoted(name.Prefix).Str(" of ").Quoted(writtenName(name)).Str(" is neither the prefix of module ").
+			Str(ctx.ref.Origin.Module).Str(", where the path is written, nor one it imports: ")
+	default:
+		tb.Str("prefix ").Quoted(name.Prefix).Str(" names module ").Str(name.Name.Module).
+			Str(", but ").Quoted(node.Name).Str(" belongs to module ").Str(node.Module).Str(": ")
+	}
+	return refError(ctx.prefixFix(&tb, node.Module, name.Name.Local))
+}
+
+func (ctx linkedPathContext) checkPathKeys(pos Cursor, keys []model.PathKey) error {
+	if len(keys) == 0 {
+		return nil
+	}
+	var tb textbuf.Buffer
+	node := pos.Node()
+	if !node.IsList() {
+		return refError(tb.Str("leafref path ").Quoted(ctx.ref.Text).Str(" puts a predicate on ").Quoted(node.Name).Str(", which is not a list: remove the predicate"))
+	}
+	listKeys := strings.Fields(node.List.Key)
+	seen := make(map[string]bool, len(keys))
+	for _, key := range keys {
+		name := key.Name.Name.Local
+		if !slices.Contains(listKeys, name) {
+			return refError(tb.Str("leafref path ").Quoted(ctx.ref.Text).Str(" tests ").Quoted(name).Str(", which is not a key of list ").Quoted(node.Name).Str(": test only the keys ").Quoted(node.List.Key))
+		}
+		if seen[name] {
+			return refError(tb.Str("leafref path ").Quoted(ctx.ref.Text).Str(" tests key ").Quoted(name).Str(" twice: give one equality test per key"))
+		}
+		seen[name] = true
+		leaf := pos.DataChild(name)
+		if err := ctx.checkQualification(key.Name, leaf); err != nil {
+			return refError(tb.Str("leafref path ").Quoted(ctx.ref.Text).Str(": ").Str(err.Error()))
+		}
+		if !leaf.Valid() {
+			return refError(tb.Str("leafref path ").Quoted(ctx.ref.Text).Str(" tests key ").Quoted(name).
+				Str(", which list ").Quoted(node.Name).Str(" names but does not define: correct the list's key statement"))
+		}
+		if err := ctx.checkKeyExpression(key); err != nil {
+			return refError(tb.Str("leafref path ").Quoted(ctx.ref.Text).Str(": ").Str(err.Error()))
+		}
+	}
+	return nil
+}
+
+func (ctx linkedPathContext) checkKeyExpression(key model.PathKey) error {
+	var tb textbuf.Buffer
+	pos := ctx.leaf
+	for range key.Up {
+		pos = dataParent(pos)
+		if !pos.Valid() {
+			return refError(tb.Str("current() climbs above the module root"))
+		}
+	}
+	for _, step := range key.Nodes {
+		if pos.Node() == nil {
+			pos = ctx.topLevel(step)
+		} else {
+			pos = ctx.child(pos, step.Name.Local)
+		}
+		if !pos.Valid() {
+			return refError(tb.Str("current() expression names no node ").Quoted(writtenName(step)))
+		}
+		if err := ctx.checkQualification(step, pos); err != nil {
+			return err
+		}
+	}
+	if !pos.Node().IsLeaf() {
+		return refError(tb.Str("current() expression ends at ").Quoted(pos.Node().Name).Str(", which is not a leaf"))
 	}
 	return nil
 }

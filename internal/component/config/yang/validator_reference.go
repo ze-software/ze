@@ -10,7 +10,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/openconfig/goyang/pkg/yang"
+	"github.com/ze-software/ze/internal/component/config/yang/model"
 
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
@@ -23,86 +23,16 @@ import (
 // validateLeafref checks a leafref value against the type of the leaf it
 // refers to. Whether the referred instance exists is a property of the whole
 // data tree, which ValidateReferences checks.
-func (v *Validator) validateLeafref(path string, leaf *yang.Entry, yangType *yang.YangType, value any) error {
-	if leaf == nil {
+func (v *Validator) validateLeafref(path string, leaf Cursor, yangType *model.Type, value any) error {
+	switch {
+	case leaf.Node() == nil, v.schema == nil:
 		return referenceValidationError(path, yangType, value, "a leafref value is checked against the leaf it refers to, and no leaf was given: this is a Ze defect, report it")
 	}
-	target, _, err := v.leafrefTarget(leaf, yangType)
+	target, err := v.schema.leafrefTarget(leaf, yangType.Leafref)
 	if err != nil {
 		return referenceValidationError(path, yangType, value, err.Error())
 	}
-	return v.validateLeafValue(path, target, target.Type, value)
-}
-
-// validateIdentityref checks that an identityref value names an identity
-// derived from the type's base.
-//
-// RFC 7950 Section 9.10.2: "Valid values for an identityref are any
-// identities derived from all the identityref's base identities."
-// RFC 7950 Section 9.10.3: "An identityref is lexically represented as the
-// referred identity's qualified name as defined in [XML-NAMES].  If the
-// prefix is not present, the namespace of the identityref is the default
-// namespace in effect on the element that contains the identityref value."
-//
-// Config text carries no XML namespace, so the prefix, when written, is the
-// prefix or the name of the module defining the identity, and an unprefixed
-// name is accepted when exactly one derived identity bears it.
-func (v *Validator) validateIdentityref(path string, yangType *yang.YangType, value any) error {
-	str, ok := value.(string)
-	if !ok {
-		return referenceValidationError(path, yangType, value, "expected an identity name")
-	}
-	base := yangType.IdentityBase
-	if base == nil {
-		return referenceValidationError(path, yangType, value, "the identityref type has no resolved base: this is a Ze defect, report it")
-	}
-	if identifierRefLength(str) != len(str) {
-		return referenceValidationError(path, yangType, value, "an identity is named as name or prefix:name: write one of "+identityChoices(base))
-	}
-	prefix, name := nodePrefix(str), localName(str)
-	var matched []*yang.Identity
-	for _, identity := range base.Values {
-		if identity.Name != name {
-			continue
-		}
-		if prefix != "" && !identityPrefixed(identity, prefix) {
-			continue
-		}
-		matched = append(matched, identity)
-	}
-	if len(matched) == 1 {
-		return nil
-	}
-	if len(matched) > 1 {
-		return referenceValidationError(path, yangType, value, "several modules define an identity "+name+": write it with its module prefix, one of "+identityChoices(base))
-	}
-	return referenceValidationError(path, yangType, value, "no identity derived from "+base.Name+" is called "+str+": write one of "+identityChoices(base))
-}
-
-// identityPrefixed reports whether prefix names the module that defines
-// identity, by its prefix or by its module name.
-func identityPrefixed(identity *yang.Identity, prefix string) bool {
-	mod := yang.RootNode(identity)
-	if mod == nil {
-		return false
-	}
-	if mod.GetPrefix() == prefix {
-		return true
-	}
-	return mod.Name == prefix
-}
-
-// identityChoices lists the qualified names of the identities derived from
-// base, the values an identityref of that base accepts.
-func identityChoices(base *yang.Identity) string {
-	names := make([]string, 0, len(base.Values))
-	for _, identity := range base.Values {
-		names = append(names, identity.PrefixedName())
-	}
-	if len(names) == 0 {
-		return "(none: no identity is derived from " + base.Name + ")"
-	}
-	return strings.Join(names, ", ")
+	return v.validateLeafValue(path, target, target.Node().Type, value)
 }
 
 // instanceStep is one step of an instance-identifier value.
@@ -261,7 +191,7 @@ func skipWSP(text string, at int) int {
 // corresponding predicate."
 // RFC 7950 Section 9.13.2: "All node names in an instance-identifier value
 // MUST be qualified with explicit namespace prefixes".
-func (v *Validator) validateInstanceIdentifier(path string, leaf *yang.Entry, yangType *yang.YangType, value any) error {
+func (v *Validator) validateInstanceIdentifier(path string, leaf Cursor, yangType *model.Type, value any) error {
 	str, ok := value.(string)
 	if !ok {
 		return referenceValidationError(path, yangType, value, "expected an instance-identifier path")
@@ -278,54 +208,47 @@ func (v *Validator) validateInstanceIdentifier(path string, leaf *yang.Entry, ya
 
 // instanceSchema resolves the schema nodes an instance-identifier's steps
 // name, checking each step's prefix and predicates.
-func (v *Validator) instanceSchema(leaf *yang.Entry, steps []instanceStep) ([]*yang.Entry, error) {
+func (v *Validator) instanceSchema(leaf Cursor, steps []instanceStep) ([]Cursor, error) {
 	var tb textbuf.Buffer
-	nodes := make([]*yang.Entry, 0, len(steps))
-	// An instance-identifier value is written in no module, so its prefixes
-	// are not resolved through imports here: the context carries no
-	// statement, the first step is found by its local name, and each step's
-	// prefix is compared with the module of the node it matched.
-	ctx := operationContext(leaf)
-	parents := topLevelParents(ctx, steps[0].node)
-	for _, step := range steps {
+	if v.schema == nil {
+		return nil, refError(tb.Str("an instance-identifier value needs a linked schema: this is a Ze defect, report it"))
+	}
+	nodes := make([]Cursor, 0, len(steps))
+	// Prefixes in configuration values are module prefixes, so unlike
+	// typed leafref paths they take no module's lexical import scope.
+	ctx := newLinkedPathContext(v.schema, leaf, nil)
+	var parent Cursor
+	for index, step := range steps {
 		prefix := nodePrefix(step.node)
 		if prefix == "" {
 			return nil, refError(tb.Str("node ").Quoted(step.node).Str(" has no module prefix: write every node as prefix:name (RFC 7950 Section 9.13.2)"))
 		}
-		node := ctx.childOf(parents, localName(step.node))
-		if node == nil {
+		name := localName(step.node)
+		var pos Cursor
+		if index == 0 {
+			pos = ctx.topLevel(model.PathName{Name: model.QualifiedName{Local: name}, Prefix: prefix})
+		} else {
+			pos = ctx.child(parent, name)
+		}
+		if !pos.Valid() {
 			return nil, refError(tb.Str("names no node ").Quoted(step.node).Str(": correct the path to an existing node"))
 		}
+		node := pos.Node()
 		if !entryPrefixed(node, prefix) {
-			return nil, refError(tb.Str("prefix ").Quoted(prefix).Str(" is not the module of ").Quoted(localName(step.node)).Str(": write ").Str(entryPrefix(node)).Byte(':').Str(localName(step.node)))
+			return nil, refError(tb.Str("prefix ").Quoted(prefix).Str(" is not the module of ").Quoted(name).Str(": write ").Str(node.Prefix).Byte(':').Str(name))
 		}
 		if err := checkInstancePredicates(node, step); err != nil {
 			return nil, err
 		}
-		nodes = append(nodes, node)
-		parents = []*yang.Entry{node}
+		nodes = append(nodes, pos)
+		parent = pos
 	}
 	return nodes, nil
 }
 
-// entryPrefix answers the prefix of the module a schema node belongs to.
-func entryPrefix(e *yang.Entry) string {
-	if e.Prefix != nil {
-		return e.Prefix.Name
-	}
-	return ""
-}
-
-// entryPrefixed reports whether prefix names e's module, by prefix or name.
-func entryPrefixed(e *yang.Entry, prefix string) bool {
-	if entryPrefix(e) == prefix {
-		return true
-	}
-	mod, err := e.InstantiatingModule()
-	if err != nil {
-		return false
-	}
-	return mod == prefix
+// entryPrefixed reports whether prefix names the node's module by name or prefix.
+func entryPrefixed(node *model.Node, prefix string) bool {
+	return prefix == node.Prefix || prefix == node.Module
 }
 
 // RFC 7950 Section 9.13: "Predicates are used only for specifying the
@@ -334,11 +257,11 @@ func entryPrefixed(e *yang.Entry, prefix string) bool {
 //
 // checkInstancePredicates checks the predicates of one step against the node
 // it names.
-func checkInstancePredicates(node *yang.Entry, step instanceStep) error {
+func checkInstancePredicates(node *model.Node, step instanceStep) error {
 	var tb textbuf.Buffer
 	switch {
 	case node.IsList():
-		keys := listKeys(node)
+		keys := strings.Fields(node.List.Key)
 		if len(keys) == 0 {
 			if step.pos == 0 {
 				return refError(tb.Str("list ").Quoted(node.Name).Str(" has no key: select an entry by position, [1] for the first"))
@@ -346,10 +269,10 @@ func checkInstancePredicates(node *yang.Entry, step instanceStep) error {
 			return nil
 		}
 		if step.pos > 0 {
-			return refError(tb.Str("list ").Quoted(node.Name).Str(" has keys: select its entry by ").Quoted(node.Key).Str(", not by position"))
+			return refError(tb.Str("list ").Quoted(node.Name).Str(" has keys: select its entry by ").Quoted(node.List.Key).Str(", not by position"))
 		}
 		if step.hasValue {
-			return refError(tb.Str("list ").Quoted(node.Name).Str(" is not a leaf-list: select its entry by ").Quoted(node.Key))
+			return refError(tb.Str("list ").Quoted(node.Name).Str(" is not a leaf-list: select its entry by ").Quoted(node.List.Key))
 		}
 		return checkInstanceKeys(node, keys, step)
 	case node.IsLeafList():
@@ -375,13 +298,13 @@ func checkInstancePredicates(node *yang.Entry, step instanceStep) error {
 }
 
 // checkInstanceKeys checks that a list step carries one predicate per key.
-func checkInstanceKeys(node *yang.Entry, keys []string, step instanceStep) error {
+func checkInstanceKeys(node *model.Node, keys []string, step instanceStep) error {
 	var tb textbuf.Buffer
 	seen := make(map[string]bool, len(step.keys))
 	for _, key := range step.keys {
 		name := localName(key.node)
 		if !slices.Contains(keys, name) {
-			return refError(tb.Str("list ").Quoted(node.Name).Str(" has no key ").Quoted(name).Str(": its keys are ").Quoted(node.Key))
+			return refError(tb.Str("list ").Quoted(node.Name).Str(" has no key ").Quoted(name).Str(": its keys are ").Quoted(node.List.Key))
 		}
 		if seen[name] {
 			return refError(tb.Str("key ").Quoted(name).Str(" of list ").Quoted(node.Name).Str(" is given twice: give it once"))
@@ -404,23 +327,23 @@ func checkInstanceKeys(node *yang.Entry, keys []string, step instanceStep) error
 //
 // checkInstanceKeyPrefix checks the prefix of a key-predicate's node name:
 // present, and naming the module of the key leaf.
-func checkInstanceKeyPrefix(list *yang.Entry, name, prefix string) error {
+func checkInstanceKeyPrefix(list *model.Node, name, prefix string) error {
 	var tb textbuf.Buffer
-	keyLeaf := schemaChild(list, name)
+	keyLeaf := list.DataChild(name)
 	if keyLeaf == nil {
 		return refError(tb.Str("list ").Quoted(list.Name).Str(" declares key ").Quoted(name).Str(" but holds no such leaf: this is a defect of the module, report it"))
 	}
 	if prefix == "" {
-		return refError(tb.Str("key ").Quoted(name).Str(" has no module prefix: write it as ").Str(entryPrefix(keyLeaf)).Byte(':').Str(name).Str(" (RFC 7950 Section 9.13.2)"))
+		return refError(tb.Str("key ").Quoted(name).Str(" has no module prefix: write it as ").Str(keyLeaf.Prefix).Byte(':').Str(name).Str(" (RFC 7950 Section 9.13.2)"))
 	}
 	if !entryPrefixed(keyLeaf, prefix) {
-		return refError(tb.Str("prefix ").Quoted(prefix).Str(" is not the module of ").Quoted(name).Str(": write ").Str(entryPrefix(keyLeaf)).Byte(':').Str(name))
+		return refError(tb.Str("prefix ").Quoted(prefix).Str(" is not the module of ").Quoted(name).Str(": write ").Str(keyLeaf.Prefix).Byte(':').Str(name))
 	}
 	return nil
 }
 
 // referenceValidationError is the ValidationError for a reference value.
-func referenceValidationError(path string, yangType *yang.YangType, value any, message string) error {
+func referenceValidationError(path string, yangType *model.Type, value any, message string) error {
 	got := valueTypeName(value)
 	if str, ok := value.(string); ok {
 		got = str

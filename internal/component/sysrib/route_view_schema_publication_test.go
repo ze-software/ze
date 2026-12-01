@@ -9,34 +9,34 @@ import (
 	"strings"
 	"testing"
 
-	gyang "github.com/openconfig/goyang/pkg/yang"
-
 	configyang "github.com/ze-software/ze/internal/component/config/yang"
+	"github.com/ze-software/ze/internal/component/config/yang/model"
 	sysribevents "github.com/ze-software/ze/internal/component/sysrib/events"
 	"github.com/ze-software/ze/internal/core/bgp/routeaction"
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/redistevents"
 )
 
-func routeViewPublicationSchema(t *testing.T) (*configyang.Validator, *gyang.Entry) {
+func routeViewPublicationSchema(t *testing.T) (*configyang.Validator, configyang.Cursor) {
 	t.Helper()
 	schema, err := configyang.DefaultLoader()
 	if err != nil {
 		t.Fatal(err)
 	}
-	module := schema.GetEntry("ze-sysrib-api")
-	if module == nil {
+	module := schema.ModuleRoot("ze-sysrib-api")
+	if !module.Valid() {
 		t.Fatal("system RIB API schema is not registered")
 	}
-	method := module.Dir["route-view-publish"]
-	if method == nil || method.RPC == nil || method.RPC.Input == nil {
+	method := module.Child("route-view-publish")
+	input := method.Child("input")
+	if !method.Valid() || method.Node().Kind != model.NodeRPC || !input.Valid() {
 		t.Fatal("publication RPC input is missing")
 	}
-	batch := method.RPC.Input.Dir["batch"]
-	if batch == nil || batch.Dir["changes"] == nil {
+	changes := input.Child("batch").Child("changes")
+	if !changes.Valid() {
 		t.Fatal("publication changes schema is missing")
 	}
-	return configyang.NewValidator(schema), batch.Dir["changes"]
+	return configyang.NewValidator(schema), changes
 }
 
 func routeViewPublicationSchemaChange(t *testing.T, entry sysribevents.BestChangeEntry) map[string]any {
@@ -63,8 +63,8 @@ func routeViewPublicationSchemaChange(t *testing.T, entry sysribevents.BestChang
 // against the actual registered RPC leaf, with an ordinary gateway as control.
 func TestRouteViewPublicationSchemaCanonicalWithdrawal(t *testing.T) {
 	validator, changes := routeViewPublicationSchema(t)
-	leaf := changes.Dir["protocol"]
-	if leaf == nil || leaf.Type == nil {
+	leaf := changes.Child("protocol")
+	if !leaf.Valid() || leaf.Node().Type == nil {
 		t.Fatal("publication protocol schema is missing")
 	}
 	for _, entry := range []sysribevents.BestChangeEntry{
@@ -76,7 +76,7 @@ func TestRouteViewPublicationSchemaCanonicalWithdrawal(t *testing.T) {
 		if !present {
 			t.Fatal("canonical event omitted its protocol field")
 		}
-		if err := validator.ValidateLeafType("route-view-publish/batch/changes/protocol", leaf, leaf.Type, value); err != nil {
+		if err := validator.ValidateValue("route-view-publish/batch/changes/protocol", leaf, leaf.Node().Type, value); err != nil {
 			t.Errorf("canonical %s protocol %q was refused: %v", entry.Action, value, err)
 		}
 	}
@@ -88,8 +88,8 @@ func TestRouteViewPublicationSchemaCanonicalDeviceMembers(t *testing.T) {
 	validator, changes := routeViewPublicationSchema(t)
 	for _, group := range []string{"ecmp-paths", "backup"} {
 		t.Run(group, func(t *testing.T) {
-			member := changes.Dir[group]
-			if member == nil || member.Dir["next-hop"] == nil || member.Dir["interface"] == nil {
+			member := changes.Child(group)
+			if !member.Valid() || !member.Child("next-hop").Valid() || !member.Child("interface").Valid() {
 				t.Fatal("publication member schema is missing")
 			}
 			for _, gateway := range []netip.Addr{netip.MustParseAddr("198.51.100.2"), {}} {
@@ -111,8 +111,8 @@ func TestRouteViewPublicationSchemaCanonicalDeviceMembers(t *testing.T) {
 					if !present {
 						t.Fatalf("canonical %s omitted %s", group, name)
 					}
-					leaf := member.Dir[name]
-					if err := validator.ValidateLeafType(group+"/"+name, leaf, leaf.Type, value); err != nil {
+					leaf := member.Child(name)
+					if err := validator.ValidateValue(group+"/"+name, leaf, leaf.Node().Type, value); err != nil {
 						t.Errorf("canonical %s %s %q was refused: %v", group, name, value, err)
 					}
 				}
@@ -127,21 +127,21 @@ func TestRouteViewPublicationSchemaRetainsTargetBounds(t *testing.T) {
 	validator, changes := routeViewPublicationSchema(t)
 	for _, test := range []struct {
 		name  string
-		leaf  *gyang.Entry
+		leaf  configyang.Cursor
 		value string
 	}{
-		{"protocol-length", changes.Dir["protocol"], strings.Repeat("p", 65)},
-		{"primary-address", changes.Dir["next-hop"], "invalid-gateway"},
-		{"ecmp-address", changes.Dir["ecmp-paths"].Dir["next-hop"], "invalid-gateway"},
-		{"backup-address", changes.Dir["backup"].Dir["next-hop"], "invalid-gateway"},
-		{"ecmp-interface-empty", changes.Dir["ecmp-paths"].Dir["interface"], ""},
-		{"backup-interface-length", changes.Dir["backup"].Dir["interface"], strings.Repeat("p", 256)},
+		{"protocol-length", changes.Child("protocol"), strings.Repeat("p", 65)},
+		{"primary-address", changes.Child("next-hop"), "invalid-gateway"},
+		{"ecmp-address", changes.Child("ecmp-paths").Child("next-hop"), "invalid-gateway"},
+		{"backup-address", changes.Child("backup").Child("next-hop"), "invalid-gateway"},
+		{"ecmp-interface-empty", changes.Child("ecmp-paths").Child("interface"), ""},
+		{"backup-interface-length", changes.Child("backup").Child("interface"), strings.Repeat("p", 256)},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			if test.leaf == nil || test.leaf.Type == nil {
+			if !test.leaf.Valid() || test.leaf.Node().Type == nil {
 				t.Fatal("bounded publication leaf is missing")
 			}
-			if err := validator.ValidateLeafType(test.name, test.leaf, test.leaf.Type, test.value); err == nil {
+			if err := validator.ValidateValue(test.name, test.leaf, test.leaf.Node().Type, test.value); err == nil {
 				t.Fatalf("publication schema accepted invalid value %q", test.value)
 			}
 		})
@@ -150,8 +150,8 @@ func TestRouteViewPublicationSchemaRetainsTargetBounds(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	selected := schema.GetEntry("ze-sysrib-api").Dir["route-view-read"].RPC.Output.Dir["entries"].Dir["path"].Dir["ecmp"].Dir["next-hop"]
-	if err := validator.ValidateLeafType("route-view-read/entries/path/ecmp/next-hop", selected, selected.Type, ""); err == nil {
+	selected := schema.ModuleRoot("ze-sysrib-api").Child("route-view-read").Child("output").Child("entries").Child("path").Child("ecmp").Child("next-hop")
+	if err := validator.ValidateValue("route-view-read/entries/path/ecmp/next-hop", selected, selected.Node().Type, ""); err == nil {
 		t.Fatal("selected-view schema accepted an explicit empty gateway")
 	}
 }

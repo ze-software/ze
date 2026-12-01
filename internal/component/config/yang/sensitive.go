@@ -3,47 +3,34 @@
 
 package yang
 
-import (
-	"strings"
-
-	gyang "github.com/openconfig/goyang/pkg/yang"
-)
+import "github.com/ze-software/ze/internal/component/config/yang/model"
 
 // SecretValuePlaceholder is what every surface prints in place of a secret
-// value: the editor's display, a refusal's value slot. It is declared here,
-// the leaf tier both the schema and the walk import, and the config package
-// names it config.SecretDataPlaceholder.
+// value, including validation refusals and the editor display.
 const SecretValuePlaceholder = "/* SECRET-DATA */" //nolint:gosec // not a credential
 
-// HasSensitiveExtension reports whether entry carries ze:sensitive: its value
-// is a password or a key, masked wherever it is shown.
-func HasSensitiveExtension(entry *gyang.Entry) bool {
-	return hasExtension(entry, "sensitive")
+// HasSensitiveExtension reports whether the node masks its value for display.
+func HasSensitiveExtension(node *model.Node) bool {
+	return hasZeExtension(node, "sensitive")
 }
 
-// HasBcryptExtension reports whether entry carries ze:bcrypt: its value is a
-// one-way hash, or the plaintext the commit hashes.
-func HasBcryptExtension(entry *gyang.Entry) bool {
-	return hasExtension(entry, "bcrypt")
+// HasBcryptExtension reports whether the node holds a one-way hash, or the
+// plaintext the commit hashes.
+func HasBcryptExtension(node *model.Node) bool {
+	return hasZeExtension(node, "bcrypt")
 }
 
-// EntryHoldsSecret reports whether entry's value is a secret a refusal must
-// not echo: ze:sensitive or ze:bcrypt.
-func EntryHoldsSecret(entry *gyang.Entry) bool {
-	if HasSensitiveExtension(entry) {
-		return true
-	}
-	return HasBcryptExtension(entry)
+// EntryHoldsSecret reports whether a refusal must mask the node's value.
+func EntryHoldsSecret(node *model.Node) bool {
+	return HasSensitiveExtension(node) || HasBcryptExtension(node)
 }
 
-// hasExtension reports whether entry carries the ze extension named keyword,
-// spelled with any prefix.
-func hasExtension(entry *gyang.Entry, keyword string) bool {
-	if entry == nil {
+func hasZeExtension(node *model.Node, name string) bool {
+	if node == nil {
 		return false
 	}
-	for _, ext := range entry.Exts {
-		if ext.Keyword == "ze:"+keyword || strings.HasSuffix(ext.Keyword, ":"+keyword) {
+	for _, extension := range node.Extensions {
+		if MatchesExtension(extension, name) {
 			return true
 		}
 	}

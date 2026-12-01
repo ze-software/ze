@@ -22,7 +22,7 @@ func TestMinimalBuildRegistersUpdateSchema(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Resolve() error = %v", err)
 	}
-	if got := schema.GetModule("ze-cli-update-cmd"); got == nil {
+	if _, held := schema.Module("ze-cli-update-cmd"); !held {
 		t.Fatal("ze-cli-update-cmd module not registered")
 	}
 }

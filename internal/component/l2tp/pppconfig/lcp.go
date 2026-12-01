@@ -10,9 +10,8 @@ import (
 	"strings"
 	"time"
 
-	gyang "github.com/openconfig/goyang/pkg/yang"
-
 	configyang "github.com/ze-software/ze/internal/component/config/yang"
+	"github.com/ze-software/ze/internal/component/config/yang/model"
 	"github.com/ze-software/ze/internal/component/l2tp/ppp"
 	_ "github.com/ze-software/ze/internal/component/l2tp/ppp/yang"
 	"github.com/ze-software/ze/internal/core/opererr"
@@ -133,40 +132,41 @@ func loadLCPDefaults() ([4]int, error) {
 	if err != nil {
 		return defaults, fmt.Errorf("the YANG module set does not resolve: %w", err)
 	}
-	module := resolved.GetModule("ze-ppp-lcp")
-	if module == nil {
+	module, found := resolved.Module("ze-ppp-lcp")
+	if !found {
 		return defaults, fmt.Errorf("shared PPP LCP schema is not registered")
 	}
-	for _, grouping := range module.Grouping {
-		if grouping.Name != "lcp" {
-			continue
-		}
-		container := gyang.ToEntry(grouping).Dir["lcp"]
-		if container == nil {
-			break
-		}
-		for i, name := range [...]string{"restart-timer", "max-terminate", "max-configure", "max-failure"} {
-			leaf := container.Dir[name]
-			if leaf == nil {
-				return defaults, fmt.Errorf("shared PPP LCP schema has no %s leaf", name)
-			}
-			if len(leaf.Default) != 1 {
-				return defaults, fmt.Errorf("shared PPP LCP schema has no single %s default", name)
-			}
-			n, err := strconv.Atoi(leaf.Default[0])
-			if err != nil {
-				return defaults, fmt.Errorf("shared PPP LCP %s default: %w", name, err)
-			}
-			minimum, maximum := lcpLeafBounds(i)
-			if n < minimum {
-				return defaults, fmt.Errorf("shared PPP LCP %s default %d is outside %d..%d", name, n, minimum, maximum)
-			}
-			if n > maximum {
-				return defaults, fmt.Errorf("shared PPP LCP %s default %d is outside %d..%d", name, n, minimum, maximum)
-			}
-			defaults[i] = n
-		}
-		return defaults, nil
+	grouping, held := module.Grouping("lcp")
+	if !held {
+		return defaults, fmt.Errorf("shared PPP LCP schema has no lcp grouping")
 	}
-	return defaults, fmt.Errorf("shared PPP LCP schema has no lcp grouping")
+	containerIndex := slices.IndexFunc(grouping.Nodes, func(node *model.Node) bool {
+		return node.Name == "lcp"
+	})
+	if containerIndex < 0 {
+		return defaults, fmt.Errorf("shared PPP LCP schema has no lcp grouping")
+	}
+	container := grouping.Nodes[containerIndex]
+	for i, name := range [...]string{"restart-timer", "max-terminate", "max-configure", "max-failure"} {
+		leaf := container.Child(name)
+		if leaf == nil {
+			return defaults, fmt.Errorf("shared PPP LCP schema has no %s leaf", name)
+		}
+		if len(leaf.Defaults) != 1 {
+			return defaults, fmt.Errorf("shared PPP LCP schema has no single %s default", name)
+		}
+		n, err := strconv.Atoi(leaf.Defaults[0])
+		if err != nil {
+			return defaults, fmt.Errorf("shared PPP LCP %s default: %w", name, err)
+		}
+		minimum, maximum := lcpLeafBounds(i)
+		if n < minimum {
+			return defaults, fmt.Errorf("shared PPP LCP %s default %d is outside %d..%d", name, n, minimum, maximum)
+		}
+		if n > maximum {
+			return defaults, fmt.Errorf("shared PPP LCP %s default %d is outside %d..%d", name, n, minimum, maximum)
+		}
+		defaults[i] = n
+	}
+	return defaults, nil
 }

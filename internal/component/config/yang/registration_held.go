@@ -6,11 +6,7 @@
 package yang
 
 import (
-	"maps"
-	"slices"
-
-	gyang "github.com/openconfig/goyang/pkg/yang"
-
+	"github.com/ze-software/ze/internal/component/config/yang/model"
 	"github.com/ze-software/ze/internal/core/opererr"
 )
 
@@ -30,7 +26,7 @@ const (
 // It is the one judge of a registration name, for an external module's entry
 // (the join's refuseUnheldRegistrations) and for a compiled-in one
 // (RefuseUnheldCompiledRegistrations), so both read one rule.
-func unheldName(entry *gyang.Entry, validators *ValidatorRegistry) (extension, name string) {
+func unheldName(entry *model.Node, validators *ValidatorRegistry) (extension, name string) {
 	for _, validator := range SplitValidatorNames(GetValidateExtension(entry)) {
 		if validators.Get(validator) == nil {
 			return extensionValidate, validator
@@ -62,28 +58,20 @@ func unheldName(entry *gyang.Entry, validators *ValidatorRegistry) (extension, n
 // unheld name is the same on every run. An external module of a published set
 // was already judged by the join, which named its plugin; its names are held.
 func RefuseUnheldCompiledRegistrations(set *Resolved, validators *ValidatorRegistry) error {
-	names := set.ModuleNames()
-	slices.Sort(names)
-	for _, name := range names {
-		// An explicit stack, as the join's walk: the bound is the depth of the
-		// modules the set holds.
-		pending := []*gyang.Entry{set.GetEntry(name)}
+	for _, name := range set.ModuleNames() {
+		pending := []Cursor{set.ModuleRoot(name)}
 		for len(pending) > 0 {
 			entry := pending[len(pending)-1]
 			pending = pending[:len(pending)-1]
-			if entry == nil {
+			pending = append(pending, schemaChildrenByName(entry)...)
+			node := entry.Node()
+			if node == nil {
 				continue
 			}
-			for _, child := range slices.Sorted(maps.Keys(entry.Dir)) {
-				pending = append(pending, entry.Dir[child])
+			extension, unheld := unheldName(node, validators)
+			if unheld != "" {
+				return compiledUnheldRefusal(definingModule(entry), entry, extension, unheld)
 			}
-			extension, unheld := unheldName(entry, validators)
-			if unheld == "" {
-				continue
-			}
-			// definingModule (join_command.go) names the augmenting module
-			// for a leaf another module augments in.
-			return compiledUnheldRefusal(definingModule(entry), entry, extension, unheld)
 		}
 	}
 	return nil
@@ -92,7 +80,7 @@ func RefuseUnheldCompiledRegistrations(set *Resolved, validators *ValidatorRegis
 // compiledUnheldRefusal answers the refusal of a compiled-in module that names
 // a registration the build does not hold. The fix is the developer's: the
 // operator can change nothing in the config that mends a build.
-func compiledUnheldRefusal(module string, entry *gyang.Entry, extension, name string) error {
+func compiledUnheldRefusal(module string, entry Cursor, extension, name string) error {
 	return opererr.New(
 		"Module "+quoted(module)+", compiled into ze, names "+extension+" "+quoted(name)+" at "+entry.Path()+
 			", which no package linked into this ze registers",

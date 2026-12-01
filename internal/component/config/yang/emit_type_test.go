@@ -198,7 +198,7 @@ func TestEmitTypeQualifiesLeafrefsAndIdentityBases(t *testing.T) {
 	}`
 	resolved := emitTypeFixture(t, data, declarations, uses)
 	module := &model.Module{Name: "emit-consumer"}
-	config := resolved.GetEntry(module.Name).Dir["config"]
+	config := resolved.getEntry(module.Name).Dir["config"]
 	require.NotNil(t, config)
 	target, err := emitType(entryTypeStatement(config.Dir["target"]), module.Name, module)
 	require.NoError(t, err)
@@ -243,21 +243,21 @@ func TestEmitTypeQualifiesLeafrefsAndIdentityBases(t *testing.T) {
 	assert.Equal(t, "emit-paths", identity.Identityref.Origin.Module)
 }
 
-func emitTypeFixture(t *testing.T, sources ...string) *Resolved {
+func emitTypeFixture(t *testing.T, sources ...string) *rawResolved {
 	t.Helper()
 	loader := NewLoader()
 	require.NoError(t, loader.LoadEmbedded())
 	for index, source := range sources {
 		require.NoError(t, loader.AddModuleFromText(fmt.Sprintf("emit-fixture-%d.yang", index), source))
 	}
-	resolved, err := loader.Resolve()
+	resolved, err := loader.resolveRaw()
 	require.NoError(t, err)
 	return resolved
 }
 
-func emitTestLeaf(t *testing.T, resolved *Resolved, module *model.Module, leafName string) *model.Type {
+func emitTestLeaf(t *testing.T, resolved *rawResolved, module *model.Module, leafName string) *model.Type {
 	t.Helper()
-	entry := resolved.GetEntry(module.Name)
+	entry := resolved.getEntry(module.Name)
 	require.NotNil(t, entry)
 	compiled, err := emitType(entryTypeStatement(entry.Dir[leafName]), module.Name, module)
 	require.NoError(t, err)

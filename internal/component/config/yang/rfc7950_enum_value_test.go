@@ -89,14 +89,14 @@ func TestEnumNamesFollowTheAssignedValues(t *testing.T) {
 		enumModule(`leaf x { type enumeration { enum p { value -5; } enum q; enum r { value -3; } } }`)))
 	schema, err := loader.Resolve()
 	require.NoError(t, err)
-	leaf := schema.GetEntry("m").Dir["x"]
+	leaf := schema.ModuleRoot("m").Child("x").Node()
 	require.NotNil(t, leaf)
 
 	names, err := EnumNamesDeclared(leaf)
 	require.NoError(t, err)
 	assert.Equal(t, []string{"p", "q", "r"}, names)
 
-	def, ok := compiledPatterns{}.argDefFor(leaf, "x")
+	def, ok := schema.argDefFor(leaf, "x")
 	require.True(t, ok)
 	assert.Equal(t, []string{"p", "q", "r"}, enumValuesOf(def))
 }

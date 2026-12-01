@@ -12,11 +12,11 @@ import (
 	"strings"
 	"testing"
 
-	gyang "github.com/openconfig/goyang/pkg/yang"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/ze-software/ze/internal/component/command"
+	"github.com/ze-software/ze/internal/component/config/yang/model"
 )
 
 // loadCmdModule is a test helper that loads a -cmd.yang file by path into a loader.
@@ -115,25 +115,25 @@ module test-cmd {
 	schema, err := loader.Resolve()
 	require.NoError(t, err)
 
-	entry := schema.GetEntry("test-cmd")
+	entry := schema.ModuleRoot("test-cmd").Module()
 	require.NotNil(t, entry)
 
-	peerEntry := entry.Dir["peer"]
+	peerEntry := entry.Root("peer")
 	require.NotNil(t, peerEntry)
-	assert.Equal(t, gyang.TSFalse, peerEntry.Config, "peer should be config false")
+	assert.Equal(t, model.False, peerEntry.Config, "peer should be config false")
 	assert.Equal(t, "", GetCommandExtension(peerEntry), "peer is a grouping, no handler")
 
-	listEntry := peerEntry.Dir["list"]
+	listEntry := peerEntry.Child("list")
 	require.NotNil(t, listEntry)
 	assert.Equal(t, "ze-bgp:peer-list", GetCommandExtension(listEntry))
 	assert.True(t, hasCommandExtension(listEntry))
 
-	addEntry := peerEntry.Dir["add"]
+	addEntry := peerEntry.Child("add")
 	require.NotNil(t, addEntry)
 	assert.Equal(t, "ze-bgp:peer-create", GetCommandExtension(addEntry))
-	assert.NotNil(t, addEntry.Dir["address"], "add should have address leaf child")
+	assert.NotNil(t, addEntry.Child("address"), "add should have address leaf child")
 
-	statusEntry := peerEntry.Dir["status"]
+	statusEntry := peerEntry.Child("status")
 	require.NotNil(t, statusEntry)
 	assert.False(t, hasCommandExtension(statusEntry), "status has no ze:command")
 }
@@ -182,19 +182,19 @@ module test-shortcut {
 	schema, err := loader.Resolve()
 	require.NoError(t, err)
 
-	entry := schema.GetEntry("test-shortcut")
+	entry := schema.ModuleRoot("test-shortcut").Module()
 	require.NotNil(t, entry)
 
-	commitEntry := entry.Dir["commit"]
+	commitEntry := entry.Root("commit")
 	require.NotNil(t, commitEntry)
 	assert.Equal(t, "ze-bgp:commit", GetCommandExtension(commitEntry))
 	assert.True(t, hasEditShortcutExtension(commitEntry), "commit should have ze:edit-shortcut")
 
-	saveEntry := entry.Dir["save"]
+	saveEntry := entry.Root("save")
 	require.NotNil(t, saveEntry)
 	assert.True(t, hasEditShortcutExtension(saveEntry), "save should have ze:edit-shortcut")
 
-	overviewEntry := entry.Dir["overview"]
+	overviewEntry := entry.Root("overview")
 	require.NotNil(t, overviewEntry)
 	assert.Equal(t, "ze-bgp:overview", GetCommandExtension(overviewEntry))
 	assert.False(t, hasEditShortcutExtension(overviewEntry), "overview should NOT have ze:edit-shortcut")
@@ -228,39 +228,39 @@ func TestPeerCmdModule(t *testing.T) {
 	schema, err := loader.Resolve()
 	require.NoError(t, err)
 
-	entry := schema.GetEntry("ze-peer-cmd")
+	entry := schema.ModuleRoot("ze-peer-cmd").Module()
 	require.NotNil(t, entry)
 
-	show := entry.Dir["show"]
+	show := entry.Root("show")
 	require.NotNil(t, show)
 
-	bgp := show.Dir["bgp"]
+	bgp := show.Child("bgp")
 	require.NotNil(t, bgp)
 
 	assert.Equal(t, "ze-bgp:overview", GetCommandExtension(bgp), "`show bgp` carries the command itself")
-	assert.Nil(t, bgp.Dir["summary"], "the `summary` container is retired")
+	assert.Nil(t, bgp.Child("summary"), "the `summary` container is retired")
 
-	showPeer := bgp.Dir["peer"]
+	showPeer := bgp.Child("peer")
 	require.NotNil(t, showPeer)
-	assert.Equal(t, "ze-bgp:peer-list", GetCommandExtension(showPeer.Dir["list"]))
-	assert.Equal(t, "ze-bgp:peer-detail", GetCommandExtension(showPeer.Dir["detail"]))
-	assert.Equal(t, "ze-bgp:peer-capabilities", GetCommandExtension(showPeer.Dir["capabilities"]))
-	assert.Equal(t, "ze-bgp:peer-statistics", GetCommandExtension(showPeer.Dir["statistics"]))
-	assert.Equal(t, "ze-bgp:peer-history", GetCommandExtension(showPeer.Dir["history"]))
-	assert.Equal(t, "ze-bgp:peer-rib", GetCommandExtension(showPeer.Dir["rib"]))
+	assert.Equal(t, "ze-bgp:peer-list", GetCommandExtension(showPeer.Child("list")))
+	assert.Equal(t, "ze-bgp:peer-detail", GetCommandExtension(showPeer.Child("detail")))
+	assert.Equal(t, "ze-bgp:peer-capabilities", GetCommandExtension(showPeer.Child("capabilities")))
+	assert.Equal(t, "ze-bgp:peer-statistics", GetCommandExtension(showPeer.Child("statistics")))
+	assert.Equal(t, "ze-bgp:peer-history", GetCommandExtension(showPeer.Child("history")))
+	assert.Equal(t, "ze-bgp:peer-rib", GetCommandExtension(showPeer.Child("rib")))
 
-	request := entry.Dir["request"]
+	request := entry.Root("request")
 	require.NotNil(t, request)
-	peer := request.Dir["peer"]
+	peer := request.Child("peer")
 	require.NotNil(t, peer)
 	assert.Equal(t, "", GetCommandExtension(peer), "peer grouping has no handler")
-	assert.Equal(t, gyang.TSFalse, peer.Config)
-	assert.Equal(t, "ze-bgp:peer-teardown", GetCommandExtension(peer.Dir["teardown"]))
-	assert.Equal(t, "ze-bgp:peer-pause", GetCommandExtension(peer.Dir["pause"]))
-	assert.Equal(t, "ze-bgp:peer-resume", GetCommandExtension(peer.Dir["resume"]))
-	assert.Equal(t, "ze-bgp:peer-flush", GetCommandExtension(peer.Dir["flush"]))
+	assert.Equal(t, model.False, peer.Config)
+	assert.Equal(t, "ze-bgp:peer-teardown", GetCommandExtension(peer.Child("teardown")))
+	assert.Equal(t, "ze-bgp:peer-pause", GetCommandExtension(peer.Child("pause")))
+	assert.Equal(t, "ze-bgp:peer-resume", GetCommandExtension(peer.Child("resume")))
+	assert.Equal(t, "ze-bgp:peer-flush", GetCommandExtension(peer.Child("flush")))
 	assert.Equal(t, "ze-bgp:plugin-session-peer-ready",
-		GetCommandExtension(peer.Dir["plugin"].Dir["session"].Dir["ready"]))
+		GetCommandExtension(peer.Child("plugin").Child("session").Child("ready")))
 }
 
 // TestRibCmdModule verifies ze-rib-cmd.yang (RIB operations from cmd/rib plugin).
@@ -275,34 +275,34 @@ func TestRibCmdModule(t *testing.T) {
 	schema, err := loader.Resolve()
 	require.NoError(t, err)
 
-	entry := schema.GetEntry("ze-rib-cmd")
+	entry := schema.ModuleRoot("ze-rib-cmd").Module()
 	require.NotNil(t, entry)
 
-	show := entry.Dir["show"]
+	show := entry.Root("show")
 	require.NotNil(t, show)
-	bgp := show.Dir["bgp"]
+	bgp := show.Child("bgp")
 	require.NotNil(t, bgp)
-	rib := bgp.Dir["rib"]
+	rib := bgp.Child("rib")
 	require.NotNil(t, rib)
-	assert.Equal(t, "ze-bgp:rib-rpf", GetCommandExtension(rib.Dir["rpf"]))
+	assert.Equal(t, "ze-bgp:rib-rpf", GetCommandExtension(rib.Child("rpf")))
 
-	clear := entry.Dir["clear"]
+	clear := entry.Root("clear")
 	require.NotNil(t, clear)
-	clearBGP := clear.Dir["bgp"]
+	clearBGP := clear.Child("bgp")
 	require.NotNil(t, clearBGP)
-	ribClear := clearBGP.Dir["rib"]
+	ribClear := clearBGP.Child("rib")
 	require.NotNil(t, ribClear)
-	assert.Equal(t, "ze-bgp:rib-clear-in", GetCommandExtension(ribClear.Dir["in"]))
-	assert.Equal(t, "ze-bgp:rib-clear-out", GetCommandExtension(ribClear.Dir["out"]))
+	assert.Equal(t, "ze-bgp:rib-clear-in", GetCommandExtension(ribClear.Child("in")))
+	assert.Equal(t, "ze-bgp:rib-clear-out", GetCommandExtension(ribClear.Child("out")))
 
-	request := entry.Dir["request"]
+	request := entry.Root("request")
 	require.NotNil(t, request)
-	requestBGP := request.Dir["bgp"]
+	requestBGP := request.Child("bgp")
 	require.NotNil(t, requestBGP)
-	ribRequest := requestBGP.Dir["rib"]
+	ribRequest := requestBGP.Child("rib")
 	require.NotNil(t, ribRequest)
-	assert.Equal(t, "ze-bgp:rib-inject", GetCommandExtension(ribRequest.Dir["inject"]))
-	assert.Equal(t, "ze-bgp:rib-withdraw", GetCommandExtension(ribRequest.Dir["withdraw"]))
+	assert.Equal(t, "ze-bgp:rib-inject", GetCommandExtension(ribRequest.Child("inject")))
+	assert.Equal(t, "ze-bgp:rib-withdraw", GetCommandExtension(ribRequest.Child("withdraw")))
 }
 
 // TestRefreshCmdModule verifies ze-refresh-cmd.yang (route refresh from route_refresh plugin).
@@ -317,17 +317,17 @@ func TestRefreshCmdModule(t *testing.T) {
 	schema, err := loader.Resolve()
 	require.NoError(t, err)
 
-	entry := schema.GetEntry("ze-refresh-cmd")
+	entry := schema.ModuleRoot("ze-refresh-cmd").Module()
 	require.NotNil(t, entry)
 
-	request := entry.Dir["request"]
+	request := entry.Root("request")
 	require.NotNil(t, request)
-	peer := request.Dir["peer"]
+	peer := request.Child("peer")
 	require.NotNil(t, peer)
-	assert.Equal(t, "ze-bgp:peer-refresh", GetCommandExtension(peer.Dir["refresh"]))
-	assert.Equal(t, "ze-bgp:peer-borr", GetCommandExtension(peer.Dir["borr"]))
-	assert.Equal(t, "ze-bgp:peer-eorr", GetCommandExtension(peer.Dir["eorr"]))
-	assert.Equal(t, "ze-bgp:peer-clear-soft", GetCommandExtension(peer.Dir["clear"].Dir["soft"]))
+	assert.Equal(t, "ze-bgp:peer-refresh", GetCommandExtension(peer.Child("refresh")))
+	assert.Equal(t, "ze-bgp:peer-borr", GetCommandExtension(peer.Child("borr")))
+	assert.Equal(t, "ze-bgp:peer-eorr", GetCommandExtension(peer.Child("eorr")))
+	assert.Equal(t, "ze-bgp:peer-clear-soft", GetCommandExtension(peer.Child("clear").Child("soft")))
 }
 
 // TestMetaCmdModule verifies ze-command-meta-cmd.yang (introspection from command component).
@@ -342,13 +342,13 @@ func TestMetaCmdModule(t *testing.T) {
 	schema, err := loader.Resolve()
 	require.NoError(t, err)
 
-	entry := schema.GetEntry("ze-command-meta-cmd")
+	entry := schema.ModuleRoot("ze-command-meta-cmd").Module()
 	require.NotNil(t, entry)
 
-	assert.Equal(t, "ze-meta:bgp-help", GetCommandExtension(entry.Dir["help"]))
-	assert.Equal(t, "ze-meta:bgp-command-list", GetCommandExtension(entry.Dir["show"].Dir["command"].Dir["list"]))
-	assert.Equal(t, "ze-meta:bgp-event-list", GetCommandExtension(entry.Dir["show"].Dir["event"].Dir["list"]))
-	assert.Equal(t, "ze-meta:bgp-plugin-encoding", GetCommandExtension(entry.Dir["plugin"].Dir["encoding"]))
+	assert.Equal(t, "ze-meta:bgp-help", GetCommandExtension(entry.Root("help")))
+	assert.Equal(t, "ze-meta:bgp-command-list", GetCommandExtension(entry.Root("show").Child("command").Child("list")))
+	assert.Equal(t, "ze-meta:bgp-event-list", GetCommandExtension(entry.Root("show").Child("event").Child("list")))
+	assert.Equal(t, "ze-meta:bgp-plugin-encoding", GetCommandExtension(entry.Root("plugin").Child("encoding")))
 }
 
 // TestSimpleCmdModules verifies cache, commit, subscribe, log, metrics cmd modules.
@@ -376,14 +376,14 @@ func TestSimpleCmdModules(t *testing.T) {
 			schema, err := loader.Resolve()
 			require.NoError(t, err)
 
-			entry := schema.GetEntry(tt.module)
-			require.NotNil(t, entry)
+			entry := schema.ModuleRoot(tt.module)
+			require.True(t, entry.Valid())
 			node := entry
 			for seg := range strings.SplitSeq(tt.container, "/") {
-				require.NotNil(t, node.Dir[seg], "missing segment %q in path %q", seg, tt.container)
-				node = node.Dir[seg]
+				require.True(t, node.Child(seg).Valid(), "missing segment %q in path %q", seg, tt.container)
+				node = node.Child(seg)
 			}
-			assert.Equal(t, tt.wireMethod, GetCommandExtension(node))
+			assert.Equal(t, tt.wireMethod, GetCommandExtension(node.Node()))
 		})
 	}
 }
@@ -401,9 +401,9 @@ func TestCommitNoEditShortcut(t *testing.T) {
 	schema, err := loader.Resolve()
 	require.NoError(t, err)
 
-	entry := schema.GetEntry("ze-cli-commit-cmd")
+	entry := schema.ModuleRoot("ze-cli-commit-cmd").Module()
 	require.NotNil(t, entry)
-	assert.False(t, hasEditShortcutExtension(entry.Dir["commit"]), "ze-bgp:commit is NOT an edit shortcut")
+	assert.False(t, hasEditShortcutExtension(entry.Root("commit")), "ze-bgp:commit is NOT an edit shortcut")
 }
 
 // TestLogCmdModule verifies the log plugin's command module.
@@ -419,21 +419,21 @@ func TestLogCmdModule(t *testing.T) {
 	schema, err := loader.Resolve()
 	require.NoError(t, err)
 
-	entry := schema.GetEntry("ze-log-cmd")
+	entry := schema.ModuleRoot("ze-log-cmd").Module()
 	require.NotNil(t, entry)
 
-	show := entry.Dir["show"]
+	show := entry.Root("show")
 	require.NotNil(t, show)
-	showLog := show.Dir["log"]
+	showLog := show.Child("log")
 	require.NotNil(t, showLog)
-	assert.Equal(t, "ze-log:bgp-log-levels", GetCommandExtension(showLog.Dir["levels"]))
-	assert.Equal(t, "ze-log:bgp-log-recent", GetCommandExtension(showLog.Dir["recent"]))
+	assert.Equal(t, "ze-log:bgp-log-levels", GetCommandExtension(showLog.Child("levels")))
+	assert.Equal(t, "ze-log:bgp-log-recent", GetCommandExtension(showLog.Child("recent")))
 
-	req := entry.Dir["request"]
+	req := entry.Root("request")
 	require.NotNil(t, req)
-	reqLog := req.Dir["log"]
+	reqLog := req.Child("log")
 	require.NotNil(t, reqLog)
-	assert.Equal(t, "ze-log:bgp-log-set", GetCommandExtension(reqLog.Dir["level"]))
+	assert.Equal(t, "ze-log:bgp-log-set", GetCommandExtension(reqLog.Child("level")))
 }
 
 // TestMetricsCmdModule verifies ze-cli-metrics-cmd.yang (metrics operations from cmd/metrics plugin).
@@ -448,15 +448,15 @@ func TestMetricsCmdModule(t *testing.T) {
 	schema, err := loader.Resolve()
 	require.NoError(t, err)
 
-	entry := schema.GetEntry("ze-cli-metrics-cmd")
+	entry := schema.ModuleRoot("ze-cli-metrics-cmd").Module()
 	require.NotNil(t, entry)
 
-	showM := entry.Dir["show"]
+	showM := entry.Root("show")
 	require.NotNil(t, showM)
-	metrics := showM.Dir["metrics"]
+	metrics := showM.Child("metrics")
 	require.NotNil(t, metrics)
-	assert.Equal(t, "ze-cmd:bgp-metrics-values", GetCommandExtension(metrics.Dir["values"]))
-	assert.Equal(t, "ze-cmd:bgp-metrics-list", GetCommandExtension(metrics.Dir["list"]))
+	assert.Equal(t, "ze-cmd:bgp-metrics-values", GetCommandExtension(metrics.Child("values")))
+	assert.Equal(t, "ze-cmd:bgp-metrics-list", GetCommandExtension(metrics.Child("list")))
 }
 
 // TestRawCmdModule verifies ze-raw-cmd.yang (send bgp raw from cmd/raw plugin).
@@ -471,10 +471,10 @@ func TestRawCmdModule(t *testing.T) {
 	schema, err := loader.Resolve()
 	require.NoError(t, err)
 
-	entry := schema.GetEntry("ze-raw-cmd")
+	entry := schema.ModuleRoot("ze-raw-cmd").Module()
 	require.NotNil(t, entry)
-	assert.Equal(t, "ze-bgp:peer-raw", GetCommandExtension(entry.Dir["send"].Dir["bgp"].Dir["raw"]))
-	assert.Nil(t, entry.Dir["peer"], "the path the form moved from must carry no node")
+	assert.Equal(t, "ze-bgp:peer-raw", GetCommandExtension(entry.Root("send").Child("bgp").Child("raw")))
+	assert.Nil(t, entry.Root("peer"), "the path the form moved from must carry no node")
 }
 
 // TestUpdateCmdModule verifies ze-update-cmd.yang (send bgp update from cmd/update plugin).
@@ -489,10 +489,10 @@ func TestUpdateCmdModule(t *testing.T) {
 	schema, err := loader.Resolve()
 	require.NoError(t, err)
 
-	entry := schema.GetEntry("ze-update-cmd")
+	entry := schema.ModuleRoot("ze-update-cmd").Module()
 	require.NotNil(t, entry)
-	assert.Equal(t, "ze-bgp:peer-update", GetCommandExtension(entry.Dir["send"].Dir["bgp"].Dir["update"]))
-	assert.Nil(t, entry.Dir["peer"], "the path the form moved from must carry no node")
+	assert.Equal(t, "ze-bgp:peer-update", GetCommandExtension(entry.Root("send").Child("bgp").Child("update")))
+	assert.Nil(t, entry.Root("peer"), "the path the form moved from must carry no node")
 }
 
 // TestCliUpdateCmdModule verifies ze-cli-update-cmd.yang (update verb from cmd/update).
@@ -507,15 +507,15 @@ func TestCliUpdateCmdModule(t *testing.T) {
 	schema, err := loader.Resolve()
 	require.NoError(t, err)
 
-	entry := schema.GetEntry("ze-cli-update-cmd")
+	entry := schema.ModuleRoot("ze-cli-update-cmd").Module()
 	require.NotNil(t, entry)
 
-	update := entry.Dir["update"]
+	update := entry.Root("update")
 	require.NotNil(t, update, "update container must exist")
 	assert.Equal(t, "", GetCommandExtension(update), "update is a grouping, no handler")
 
-	assert.Nil(t, update.Dir["bgp"], "update > bgp must not exist (update bgp peer prefix removed)")
-	assert.Nil(t, update.Dir["system"], "update anchor is bare after firmware command relocation")
+	assert.Nil(t, update.Child("bgp"), "update > bgp must not exist (update bgp peer prefix removed)")
+	assert.Nil(t, update.Child("system"), "update anchor is bare after firmware command relocation")
 }
 
 // TestCliSetCmdModule verifies ze-cli-set-cmd.yang (set verb from cmd/set).
@@ -530,15 +530,15 @@ func TestCliSetCmdModule(t *testing.T) {
 	schema, err := loader.Resolve()
 	require.NoError(t, err)
 
-	entry := schema.GetEntry("ze-cli-set-cmd")
+	entry := schema.ModuleRoot("ze-cli-set-cmd").Module()
 	require.NotNil(t, entry)
 
-	set := entry.Dir["set"]
+	set := entry.Root("set")
 	require.NotNil(t, set, "set container must exist")
 	assert.Equal(t, "", GetCommandExtension(set), "set is a grouping, no handler")
 
-	assert.Nil(t, set.Dir["bgp"], "set > bgp must not exist (set bgp peer with/save removed)")
-	assert.Nil(t, set.Dir["system"], "set anchor is bare after host command relocation")
+	assert.Nil(t, set.Child("bgp"), "set > bgp must not exist (set bgp peer with/save removed)")
+	assert.Nil(t, set.Child("system"), "set anchor is bare after host command relocation")
 }
 
 // TestPeerCmdModuleOwnsDeleteBgpPeer verifies the BGP peer command owner declares
@@ -551,10 +551,10 @@ func TestPeerCmdModuleOwnsDeleteBgpPeer(t *testing.T) {
 	schema, err := loader.Resolve()
 	require.NoError(t, err)
 
-	entry := schema.GetEntry("ze-peer-cmd")
+	entry := schema.ModuleRoot("ze-peer-cmd").Module()
 	require.NotNil(t, entry)
 
-	peer := entry.Dir["delete"].Dir["bgp"].Dir["peer"]
+	peer := entry.Root("delete").Child("bgp").Child("peer")
 	require.NotNil(t, peer, "delete > bgp > peer must exist in the peer owner module")
 	assert.Equal(t, "ze-bgp:peer-delete", GetCommandExtension(peer))
 }
@@ -569,13 +569,13 @@ func TestCliDeleteCmdModule(t *testing.T) {
 	schema, err := loader.Resolve()
 	require.NoError(t, err)
 
-	entry := schema.GetEntry("ze-cli-delete-cmd")
+	entry := schema.ModuleRoot("ze-cli-delete-cmd").Module()
 	require.NotNil(t, entry)
 
-	deleteRoot := entry.Dir["delete"]
+	deleteRoot := entry.Root("delete")
 	require.NotNil(t, deleteRoot, "delete container must exist")
 	assert.Equal(t, "", GetCommandExtension(deleteRoot), "delete is a bare verb-root anchor, no handler")
-	assert.Nil(t, deleteRoot.Dir["bgp"], "delete > bgp must not exist in the central anchor (owned by the peer module)")
+	assert.Nil(t, deleteRoot.Child("bgp"), "delete > bgp must not exist in the central anchor (owned by the peer module)")
 }
 
 // TestBuildCommandTree verifies BuildCommandTree merges multiple -cmd modules into one command.Node tree.
@@ -721,36 +721,36 @@ func TestSystemCmdModuleLoads(t *testing.T) {
 	schema, err := loader.Resolve()
 	require.NoError(t, err)
 
-	entry := schema.GetEntry("ze-system-cmd")
+	entry := schema.ModuleRoot("ze-system-cmd").Module()
 	require.NotNil(t, entry, "ze-system-cmd module should be loadable")
 
 	// system group
-	sys := entry.Dir["system"]
+	sys := entry.Root("system")
 	require.NotNil(t, sys)
-	assert.Equal(t, "ze-plugin:system-help", GetCommandExtension(sys.Dir["help"]))
-	assert.Equal(t, "ze-plugin:system-dispatch", GetCommandExtension(sys.Dir["dispatch"]))
+	assert.Equal(t, "ze-plugin:system-help", GetCommandExtension(sys.Child("help")))
+	assert.Equal(t, "ze-plugin:system-dispatch", GetCommandExtension(sys.Child("dispatch")))
 
 	// system > version
-	ver := sys.Dir["version"]
+	ver := sys.Child("version")
 	require.NotNil(t, ver)
-	assert.Equal(t, "ze-plugin:system-version-software", GetCommandExtension(ver.Dir["software"]))
-	assert.Equal(t, "ze-plugin:system-version-api", GetCommandExtension(ver.Dir["api"]))
+	assert.Equal(t, "ze-plugin:system-version-software", GetCommandExtension(ver.Child("software")))
+	assert.Equal(t, "ze-plugin:system-version-api", GetCommandExtension(ver.Child("api")))
 
 	// system > command
-	cmd := sys.Dir["command"]
+	cmd := sys.Child("command")
 	require.NotNil(t, cmd)
-	assert.Equal(t, "ze-plugin:system-command-list", GetCommandExtension(cmd.Dir["list"]))
+	assert.Equal(t, "ze-plugin:system-command-list", GetCommandExtension(cmd.Child("list")))
 
 	// process status under show, lifecycle actions under request
-	show := entry.Dir["show"]
+	show := entry.Root("show")
 	require.NotNil(t, show)
-	assert.Equal(t, "ze-plugin:system-daemon-status", GetCommandExtension(show.Dir["status"]))
+	assert.Equal(t, "ze-plugin:system-daemon-status", GetCommandExtension(show.Child("status")))
 
-	request := entry.Dir["request"]
+	request := entry.Root("request")
 	require.NotNil(t, request)
-	assert.Equal(t, "ze-plugin:system-daemon-shutdown", GetCommandExtension(request.Dir["shutdown"]))
-	assert.Equal(t, "ze-plugin:system-daemon-quit", GetCommandExtension(request.Dir["halt"]))
-	assert.Equal(t, "ze-plugin:system-daemon-reload", GetCommandExtension(request.Dir["reload"]))
+	assert.Equal(t, "ze-plugin:system-daemon-shutdown", GetCommandExtension(request.Child("shutdown")))
+	assert.Equal(t, "ze-plugin:system-daemon-quit", GetCommandExtension(request.Child("halt")))
+	assert.Equal(t, "ze-plugin:system-daemon-reload", GetCommandExtension(request.Child("reload")))
 }
 
 // TestPluginCmdModuleLoads verifies ze-plugin-cmd.yang loads and has expected structure.
@@ -766,26 +766,26 @@ func TestPluginCmdModuleLoads(t *testing.T) {
 	schema, err := loader.Resolve()
 	require.NoError(t, err)
 
-	entry := schema.GetEntry("ze-plugin-cmd")
+	entry := schema.ModuleRoot("ze-plugin-cmd").Module()
 	require.NotNil(t, entry, "ze-plugin-cmd module should be loadable")
 
-	plugin := entry.Dir["plugin"]
+	plugin := entry.Root("plugin")
 	require.NotNil(t, plugin)
-	assert.Equal(t, "ze-plugin:help", GetCommandExtension(plugin.Dir["help"]))
+	assert.Equal(t, "ze-plugin:help", GetCommandExtension(plugin.Child("help")))
 
 	// command subgroup
-	cmd := plugin.Dir["command"]
+	cmd := plugin.Child("command")
 	require.NotNil(t, cmd)
-	assert.Equal(t, "ze-plugin:command-list", GetCommandExtension(cmd.Dir["list"]))
-	assert.Equal(t, "ze-plugin:command-help", GetCommandExtension(cmd.Dir["help"]))
-	assert.Equal(t, "ze-plugin:command-complete", GetCommandExtension(cmd.Dir["complete"]))
+	assert.Equal(t, "ze-plugin:command-list", GetCommandExtension(cmd.Child("list")))
+	assert.Equal(t, "ze-plugin:command-help", GetCommandExtension(cmd.Child("help")))
+	assert.Equal(t, "ze-plugin:command-complete", GetCommandExtension(cmd.Child("complete")))
 
 	// session subgroup
-	session := plugin.Dir["session"]
+	session := plugin.Child("session")
 	require.NotNil(t, session)
-	assert.Equal(t, "ze-plugin:session-ready", GetCommandExtension(session.Dir["ready"]))
-	assert.Equal(t, "ze-plugin:session-ping", GetCommandExtension(session.Dir["ping"]))
-	assert.Equal(t, "ze-plugin:session-bye", GetCommandExtension(session.Dir["bye"]))
+	assert.Equal(t, "ze-plugin:session-ready", GetCommandExtension(session.Child("ready")))
+	assert.Equal(t, "ze-plugin:session-ping", GetCommandExtension(session.Child("ping")))
+	assert.Equal(t, "ze-plugin:session-bye", GetCommandExtension(session.Child("bye")))
 }
 
 // TestGetBackendExtension_Absent verifies nil return when no ze:backend is present.
@@ -795,7 +795,7 @@ func TestPluginCmdModuleLoads(t *testing.T) {
 func TestGetBackendExtension_Absent(t *testing.T) {
 	assert.Nil(t, GetBackendExtension(nil))
 
-	entry := &gyang.Entry{Name: "test"}
+	entry := &model.Node{Name: "test"}
 	assert.Nil(t, GetBackendExtension(entry))
 }
 
@@ -827,10 +827,10 @@ module test-backend {
 	schema, err := loader.Resolve()
 	require.NoError(t, err)
 
-	entry := schema.GetEntry("test-backend")
+	entry := schema.ModuleRoot("test-backend").Module()
 	require.NotNil(t, entry)
 
-	tunnel := entry.Dir["tunnel"]
+	tunnel := entry.Root("tunnel")
 	require.NotNil(t, tunnel)
 	assert.Equal(t, []string{"kernel"}, GetBackendExtension(tunnel))
 }
@@ -870,14 +870,14 @@ module test-backend-multi {
 	schema, err := loader.Resolve()
 	require.NoError(t, err)
 
-	entry := schema.GetEntry("test-backend-multi")
+	entry := schema.ModuleRoot("test-backend-multi").Module()
 	require.NotNil(t, entry)
 
-	shared := entry.Dir["shared"]
+	shared := entry.Root("shared")
 	require.NotNil(t, shared)
 	assert.Equal(t, []string{"kernel", "vpp"}, GetBackendExtension(shared))
 
-	duped := entry.Dir["duped"]
+	duped := entry.Root("duped")
 	require.NotNil(t, duped)
 	assert.Equal(t, []string{"kernel", "vpp"}, GetBackendExtension(duped))
 }
@@ -1044,13 +1044,13 @@ module test-union-cmd {
 
 // TestArgDefUnionSkipsUnknownKind preserves the supported member when schema metadata adds an unknown kind.
 func TestArgDefUnionSkipsUnknownKind(t *testing.T) {
-	def, ok := compiledPatterns{}.yangTypeToArgDef("limit", nil, &gyang.YangType{
-		Kind: gyang.Yunion,
-		Type: []*gyang.YangType{
-			{Kind: gyang.TypeKind(999)},
-			{Kind: gyang.Yuint8},
+	def, ok := (&Resolved{}).yangTypeToArgDef("limit", nil, &model.Type{
+		Kind: model.TypeUnion,
+		Union: []*model.Type{
+			{Kind: model.TypeKind(255)},
+			{Kind: model.TypeUint8},
 		},
-	}, nil, command.ArgOptions{})
+	}, command.ArgOptions{})
 	require.True(t, ok)
 	members := slices.Collect(def.UnionDefs())
 	require.Len(t, members, 1)
@@ -1520,17 +1520,17 @@ func TestMergeYANGEntryWarnsOnDescriptionMismatch(t *testing.T) {
 		"show": {Name: "show", ShortHelp: "First description"},
 	}}
 
-	entry := &gyang.Entry{
-		Dir: map[string]*gyang.Entry{
-			"show": {
-				Name:   "show",
-				Config: gyang.TSFalse,
-				Exts:   []*gyang.Statement{{Keyword: "ze:help", Argument: "Different description"}},
+	entry := &model.Node{
+		Children: []*model.Node{
+			{
+				Name:       "show",
+				Config:     model.False,
+				Extensions: []model.Extension{{Name: model.QualifiedName{Module: "ze-extensions", Local: "help"}, Argument: "Different description"}},
 			},
 		},
 	}
 
-	compiledPatterns{}.mergeYANGEntry(root, entry)
+	(&Resolved{}).mergeYANGEntry(root, NodeCursor(entry))
 
 	assert.Contains(t, buf.String(), "YANG command help text mismatch")
 	assert.Contains(t, buf.String(), "field=help")
@@ -1549,17 +1549,17 @@ func TestMergeYANGEntrySilentOnMatchingDescription(t *testing.T) {
 		"show": {Name: "show", ShortHelp: "Same description"},
 	}}
 
-	entry := &gyang.Entry{
-		Dir: map[string]*gyang.Entry{
-			"show": {
-				Name:   "show",
-				Config: gyang.TSFalse,
-				Exts:   []*gyang.Statement{{Keyword: "ze:help", Argument: "Same description"}},
+	entry := &model.Node{
+		Children: []*model.Node{
+			{
+				Name:       "show",
+				Config:     model.False,
+				Extensions: []model.Extension{{Name: model.QualifiedName{Module: "ze-extensions", Local: "help"}, Argument: "Same description"}},
 			},
 		},
 	}
 
-	compiledPatterns{}.mergeYANGEntry(root, entry)
+	(&Resolved{}).mergeYANGEntry(root, NodeCursor(entry))
 
 	assert.Empty(t, buf.String(), "no warning when descriptions match")
 }
@@ -1992,14 +1992,14 @@ func TestMergeYANGEntryReadsNoHelpExtension(t *testing.T) {
 // sends the reader of the log to the wrong statement in the wrong module.
 func TestMergeYANGEntryWarnsPerFieldOnMismatch(t *testing.T) {
 	// The summary is the ze:help extension and the explanation is the YANG
-	// description, so the entry carries the first in Exts and the second in
+	// description, so the entry carries the first in Extensions and the second in
 	// Description.
-	entryWith := func(summary, explanation string) *gyang.Entry {
-		child := &gyang.Entry{Name: "show", Description: explanation, Config: gyang.TSFalse}
+	entryWith := func(summary, explanation string) *model.Node {
+		child := &model.Node{Name: "show", Description: explanation, Config: model.False}
 		if summary != "" {
-			child.Exts = []*gyang.Statement{{Keyword: "ze:help", Argument: summary}}
+			child.Extensions = []model.Extension{{Name: model.QualifiedName{Module: "ze-extensions", Local: "help"}, Argument: summary}}
 		}
-		return &gyang.Entry{Dir: map[string]*gyang.Entry{"show": child}}
+		return &model.Node{Children: []*model.Node{child}}
 	}
 
 	cases := []struct {
@@ -2042,7 +2042,7 @@ func TestMergeYANGEntryWarnsPerFieldOnMismatch(t *testing.T) {
 				"show": {Name: "show", ShortHelp: "First summary.", Description: "First explanation."},
 			}}
 
-			compiledPatterns{}.mergeYANGEntry(root, entryWith(tc.description, tc.help))
+			(&Resolved{}).mergeYANGEntry(root, NodeCursor(entryWith(tc.description, tc.help)))
 
 			for _, field := range tc.warnFields {
 				assert.Contains(t, buf.String(), "YANG command help text mismatch")
@@ -2073,14 +2073,14 @@ func TestMergeYANGEntryFillsEachFieldOnItsOwn(t *testing.T) {
 		"show": {Name: "show", ShortHelp: "First summary."},
 	}}
 
-	compiledPatterns{}.mergeYANGEntry(root, &gyang.Entry{Dir: map[string]*gyang.Entry{
-		"show": {
+	(&Resolved{}).mergeYANGEntry(root, NodeCursor(&model.Node{Children: []*model.Node{
+		{
 			Name:        "show",
 			Description: "The long explanation.",
-			Config:      gyang.TSFalse,
-			Exts:        []*gyang.Statement{{Keyword: "ze:help", Argument: "First summary."}},
+			Config:      model.False,
+			Extensions:  []model.Extension{{Name: model.QualifiedName{Module: "ze-extensions", Local: "help"}, Argument: "First summary."}},
 		},
-	}})
+	}}))
 
 	assert.Equal(t, "First summary.", root.Children["show"].ShortHelp)
 	assert.Equal(t, "The long explanation.", root.Children["show"].Description)
@@ -2106,16 +2106,16 @@ func TestMergeYANGEntryWireMethodOverwriteIsPerField(t *testing.T) {
 		"show": {Name: "show", ShortHelp: "Grouping summary.", Description: "Grouping explanation."},
 	}}
 
-	compiledPatterns{}.mergeYANGEntry(root, &gyang.Entry{Dir: map[string]*gyang.Entry{
-		"show": {
+	(&Resolved{}).mergeYANGEntry(root, NodeCursor(&model.Node{Children: []*model.Node{
+		{
 			Name:   "show",
-			Config: gyang.TSFalse,
-			Exts: []*gyang.Statement{
-				{Keyword: "ze:command", Argument: "ze-test:show"},
-				{Keyword: "ze:help", Argument: "Command summary."},
+			Config: model.False,
+			Extensions: []model.Extension{
+				{Name: model.QualifiedName{Module: "ze-extensions", Local: "command"}, Argument: "ze-test:show"},
+				{Name: model.QualifiedName{Module: "ze-extensions", Local: "help"}, Argument: "Command summary."},
 			},
 		},
-	}})
+	}}))
 
 	node := root.Children["show"]
 	assert.Equal(t, "ze-test:show", node.WireMethod)
@@ -2167,22 +2167,22 @@ module texts-cmd {
 	schema, err := loader.Resolve()
 	require.NoError(t, err)
 
-	open := schema.GetEntry("texts-cmd").Dir["socket"].Dir["open"]
+	open := schema.ModuleRoot("texts-cmd").Child("socket").Child("open").Node()
 	require.NotNil(t, open)
 
-	port, ok := compiledPatterns{}.argDefFor(open.Dir["port"], "port")
+	port, ok := schema.argDefFor(open.Child("port"), "port")
 	require.True(t, ok)
 	assert.Equal(t, "The TCP port to listen on", port.ShortHelp())
 	assert.Contains(t, port.Description(), "The port the socket binds.")
 	assert.Contains(t, port.Description(), "\n", "the explanation keeps the line breaks its author wrote")
 	assert.True(t, port.Mandatory())
 
-	label, ok := compiledPatterns{}.argDefFor(open.Dir["label"], "label")
+	label, ok := schema.argDefFor(open.Child("label"), "label")
 	require.True(t, ok)
 	assert.Equal(t, "A label for the socket", label.ShortHelp())
 	assert.Empty(t, label.Description(), "no description statement means no explanation")
 
-	defs := compiledPatterns{}.extractArgDefs(open)
+	defs := schema.extractArgDefs(open)
 	require.Len(t, defs, 2)
 	assert.Equal(t, "The TCP port to listen on", defs[0].ShortHelp(), "extractArgDefs keeps the texts argDefFor read")
 }

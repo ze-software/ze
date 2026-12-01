@@ -10,25 +10,34 @@ import (
 
 // Module is one compiled module. Generated code initializes the data as Go
 // literals. Callers MUST treat a module and everything it references as
-// immutable once it is passed to the linker.
+// immutable once it is passed to the linker. HasBody records whether the
+// original module declares anything beyond its metadata, imports and
+// revisions. The augment and RPC flags describe its own statements, even
+// when they make no additions to the linked tree.
 type Module struct {
-	Name          string
-	Namespace     string
-	Prefix        string
-	Imports       []Import
-	Sources       []Source
-	Nodes         []*Node
-	RPCs          []*Node
-	Notifications []*Node
-	Groupings     []Grouping
-	Identities    []Identity
-	Grafts        []Graft
-	Deviations    []Deviation
-	Patterns      []Pattern
+	Name            string
+	Namespace       string
+	Prefix          string
+	HasBody         bool
+	DeclaresAugment bool
+	DeclaresRPC     bool
+	Organization    string
+	Revision        string
+	Imports         []Import
+	Sources         []Source
+	Nodes           []*Node
+	RPCs            []*Node
+	Notifications   []*Node
+	Groupings       []Grouping
+	Identities      []Identity
+	Grafts          []Graft
+	Deviations      []Deviation
+	Patterns        []Pattern
 }
 
 // Import identifies the module and revision selected by an import statement.
 type Import struct {
+	Source   string // lexical module or submodule holding the import
 	Module   string
 	Prefix   string
 	Revision string
@@ -36,6 +45,7 @@ type Import struct {
 
 // Source preserves the name and exact text of a module or included submodule.
 type Source struct {
+	Prefix   string // namespace prefix, from belongs-to for a submodule
 	Name     string
 	File     string
 	Revision string

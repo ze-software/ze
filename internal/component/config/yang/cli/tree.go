@@ -11,10 +11,9 @@ import (
 	"sort"
 	"strings"
 
-	gyang "github.com/openconfig/goyang/pkg/yang"
-
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/config/yang"
+	"github.com/ze-software/ze/internal/component/config/yang/model"
 	_ "github.com/ze-software/ze/internal/component/plugin/all" // trigger init() registration for all schemas
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 
@@ -86,34 +85,24 @@ func addConfigNodes(root *AnalysisNode) error {
 	}
 
 	for _, modName := range schema.ConfModuleNames() {
-		entry := schema.GetEntry(modName)
-		if entry == nil || entry.Dir == nil {
-			continue
-		}
-		for name, child := range entry.Dir {
-			walkYANGEntry(root, name, child)
+		for child := range schema.ModuleRoot(modName).Children() {
+			walkYANGEntry(root, child)
 		}
 	}
-
 	return nil
 }
 
-// walkYANGEntry recursively converts a YANG entry into analysis nodes.
-func walkYANGEntry(parent *AnalysisNode, name string, entry *gyang.Entry) {
+// walkYANGEntry recursively converts a linked schema node into analysis nodes.
+func walkYANGEntry(parent *AnalysisNode, cursor yang.Cursor) {
+	entry := cursor.Node()
 	if entry == nil {
 		return
 	}
-
-	// Skip RPC entries in config modules (they're handled via command tree).
-	if entry.RPC != nil {
+	switch entry.Kind {
+	case model.NodeRPC, model.NodeAction, model.NodeNotification:
 		return
 	}
-
-	// Skip notification entries.
-	if entry.Kind == gyang.NotificationEntry {
-		return
-	}
-
+	name := entry.Name
 	existing, exists := parent.Children[name]
 	if exists {
 		// Node exists from command tree -- mark as SourceBoth.
@@ -122,7 +111,7 @@ func walkYANGEntry(parent *AnalysisNode, name string, entry *gyang.Entry) {
 			existing.Type = yangTypeName(entry)
 		}
 		if existing.ShortHelp == "" {
-			existing.ShortHelp = yang.GetHelpExtension(entry.Exts) // the ze:help summary
+			existing.ShortHelp = yang.GetHelpExtension(entry.Extensions) // the ze:help summary
 		}
 		if existing.Description == "" {
 			existing.Description = entry.Description // the long explanation
@@ -138,11 +127,11 @@ func walkYANGEntry(parent *AnalysisNode, name string, entry *gyang.Entry) {
 			Name:        name,
 			Source:      SourceConfig,
 			Type:        yangTypeName(entry),
-			ShortHelp:   yang.GetHelpExtension(entry.Exts), // the ze:help summary
-			Description: entry.Description,                 // the long explanation
+			ShortHelp:   yang.GetHelpExtension(entry.Extensions), // the ze:help summary
+			Description: entry.Description,                       // the long explanation
 			NodeKind:    yangNodeKind(entry),
-			Mandatory:   entry.Mandatory == gyang.TSTrue,
-			Default:     yangDefault(entry),
+			Mandatory:   entry.Mandatory == model.True,
+			Default:     yangDefault(cursor),
 			Range:       yangRange(entry),
 			Values:      yangEnumValues(entry),
 			Children:    make(map[string]*AnalysisNode),
@@ -150,14 +139,12 @@ func walkYANGEntry(parent *AnalysisNode, name string, entry *gyang.Entry) {
 		parent.Children[name] = existing
 	}
 
-	// Recurse into children (skip list key leaves).
-	if entry.Dir != nil {
-		for childName, childEntry := range entry.Dir {
-			if entry.IsList() && entry.Key == childName {
-				continue // skip list key
-			}
-			walkYANGEntry(existing, childName, childEntry)
+	// Recurse into children, excluding a list's key leaf.
+	for child := range cursor.Children() {
+		if entry.Kind == model.NodeList && entry.List != nil && entry.List.Key == child.Node().Name {
+			continue
 		}
+		walkYANGEntry(existing, child)
 	}
 }
 
@@ -268,7 +255,7 @@ func (n *AnalysisNode) sortedChildren() []string {
 }
 
 // yangTypeName extracts the YANG type name from an entry.
-func yangTypeName(entry *gyang.Entry) string {
+func yangTypeName(entry *model.Node) string {
 	if entry.Type == nil {
 		return ""
 	}
@@ -278,7 +265,7 @@ func yangTypeName(entry *gyang.Entry) string {
 // yangEnumValues answers the values an enumeration leaf declares, in name
 // order, each with the ze:help summary it declares, and nil for every other
 // node. A union is read member by member, as value completion offers it.
-func yangEnumValues(entry *gyang.Entry) []EnumValue {
+func yangEnumValues(entry *model.Node) []EnumValue {
 	names := yang.EnumValueNames(entry)
 	if len(names) == 0 {
 		return nil
@@ -299,43 +286,67 @@ func yangEnumValues(entry *gyang.Entry) []EnumValue {
 // shown as written, because the schema build refuses the module for it.
 //
 // RFC 7950 Section 9.1.
-func yangDefault(entry *gyang.Entry) string {
-	defaults := entry.DefaultValues()
+func yangDefault(cursor yang.Cursor) string {
+	entry := cursor.Node()
+	defaults := entry.Defaults
+	if len(defaults) == 0 && hasInheritedDefault(entry) {
+		defaults = []string{entry.Type.Default}
+	}
 	if len(defaults) == 0 {
 		return ""
 	}
-	canonical, err := yang.CanonicalModuleDefault(entry, entry.Type, defaults[0])
+	canonical, err := yang.CanonicalModuleDefault(cursor, entry.Type, defaults[0])
 	if err != nil {
 		return defaults[0]
 	}
 	return canonical
 }
 
-// yangRange returns the range constraint string from a YANG entry's type, or empty string.
-func yangRange(entry *gyang.Entry) string {
-	if entry.Type != nil && len(entry.Type.Range) > 0 {
-		return entry.Type.Range.String()
+func hasInheritedDefault(entry *model.Node) bool {
+	switch {
+	case entry.Type == nil, !entry.Type.HasDefault:
+		return false
 	}
-	return ""
+	if entry.Kind == model.NodeLeaf {
+		return entry.Mandatory != model.True
+	}
+	return entry.Kind == model.NodeLeafList && entry.List != nil && entry.List.MinElements == 0
 }
 
-// yangNodeKind returns a human-readable kind string for a YANG entry.
-func yangNodeKind(entry *gyang.Entry) string {
+// yangRange returns the leaf's intervals written in YANG range notation.
+func yangRange(entry *model.Node) string {
 	switch {
-	case entry.IsList() && entry.ListAttr != nil:
-		if entry.Key != "" {
-			return "list[" + entry.Key + "]"
-		}
-		return "list"
-	case entry.IsLeaf():
-		return "leaf"
-	case entry.IsLeafList():
-		return "leaf-list"
-	case entry.IsContainer():
-		return "container"
-	default:
-		return strings.ToLower(entry.Kind.String())
+	case entry.Type == nil, len(entry.Type.Ranges) == 0:
+		return ""
 	}
+	bounds := make([]string, 0, len(entry.Type.Ranges))
+	for _, interval := range entry.Type.Ranges {
+		bound := interval.Min.String()
+		if interval.Min != interval.Max {
+			bound += ".." + interval.Max.String()
+		}
+		bounds = append(bounds, bound)
+	}
+	return strings.Join(bounds, "|")
+}
+
+var analysisKinds = [...]string{
+	model.NodeContainer: "container", model.NodeList: "list",
+	model.NodeLeaf: "leaf", model.NodeLeafList: "leaf-list",
+	model.NodeChoice: "choice", model.NodeCase: "case",
+	model.NodeInput: "input", model.NodeOutput: "output",
+	model.NodeAnyData: "anydata", model.NodeAnyXML: "anyxml",
+}
+
+// yangNodeKind returns a human-readable kind for a linked schema node.
+func yangNodeKind(entry *model.Node) string {
+	if entry.Kind == model.NodeList && entry.List != nil && entry.List.Key != "" {
+		return "list[" + entry.List.Key + "]"
+	}
+	if int(entry.Kind) >= len(analysisKinds) {
+		return "unknown"
+	}
+	return analysisKinds[entry.Kind]
 }
 
 // AllRPCDocs returns documentation for all registered operational commands.

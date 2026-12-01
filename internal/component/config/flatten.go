@@ -8,8 +8,7 @@ package config
 import (
 	"strings"
 
-	gyang "github.com/openconfig/goyang/pkg/yang"
-
+	"github.com/ze-software/ze/internal/component/config/yang/model"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
@@ -29,9 +28,9 @@ import (
 // commit.
 
 // hasFlattenExtension reports whether a YANG entry carries ze:flatten.
-func hasFlattenExtension(entry *gyang.Entry) bool {
-	for _, ext := range entry.Exts {
-		if ext.Keyword == "ze:flatten" || strings.HasSuffix(ext.Keyword, ":flatten") {
+func hasFlattenExtension(entry *model.Node) bool {
+	for _, ext := range entry.Extensions {
+		if ext.Name.Local == "flatten" {
 			return true
 		}
 	}

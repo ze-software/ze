@@ -45,10 +45,10 @@ func TestSchemaChildrenInDefinitionOrder(t *testing.T) {
 	loader := NewLoader()
 	require.NoError(t, loader.AddModuleFromText("order-base.yang", base))
 	require.NoError(t, loader.AddModuleFromText("order-remote.yang", graft))
-	resolved, err := loader.Resolve()
+	resolved, err := loader.resolveRaw()
 	require.NoError(t, err)
 
-	holder := resolved.GetEntry("order-base").Dir["holder"]
+	holder := resolved.getEntry("order-base").Dir["holder"]
 	children, unplaced := SchemaChildrenInDefinitionOrder(holder)
 	require.Empty(t, unplaced)
 	require.Len(t, children, 3)
@@ -103,10 +103,10 @@ func TestSchemaChildrenOfImplicitInput(t *testing.T) {
 	}`
 	loader := NewLoader()
 	require.NoError(t, loader.AddModuleFromText("order-operation.yang", text))
-	resolved, err := loader.Resolve()
+	resolved, err := loader.resolveRaw()
 	require.NoError(t, err)
 
-	input := resolved.GetEntry("order-operation").Dir["call"].RPC.Input
+	input := resolved.getEntry("order-operation").Dir["call"].RPC.Input
 	require.NotNil(t, input)
 	assert.Nil(t, input.Node)
 	children, unplaced := SchemaChildrenInDefinitionOrder(input)

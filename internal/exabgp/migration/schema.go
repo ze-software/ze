@@ -34,9 +34,8 @@ func exaBGPSchema() *config.Schema {
 
 	schema := config.NewSchema()
 
-	// Load exabgp module
-	entry := resolved.GetEntry("exabgp")
-	if err := config.LoadYANGModule(schema, entry); err != nil {
+	// refuse-by-default: guards ParseExaBGPConfig -- a nil schema is returned as ErrSchemaLoad
+	if err := config.LoadYANGModule(schema, resolved, "exabgp"); err != nil {
 		return nil
 	}
 

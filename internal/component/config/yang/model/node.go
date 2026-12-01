@@ -10,6 +10,7 @@ package model
 type Node struct {
 	Name            string
 	Module          string
+	Prefix          string // Prefix retained by the instance-identifier reader.
 	Kind            NodeKind
 	Origin          Origin
 	Order           OrderKey

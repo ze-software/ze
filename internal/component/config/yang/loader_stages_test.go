@@ -37,17 +37,22 @@ func TestStagesRunEveryStageOfResolve(t *testing.T) {
 	fset := token.NewFileSet()
 	loaderFile, err := parser.ParseFile(fset, "loader.go", nil, parser.SkipObjectResolution)
 	require.NoError(t, err)
+	boundaryFile, err := parser.ParseFile(fset, "loader_boundary.go", nil, parser.SkipObjectResolution)
+	require.NoError(t, err)
 	stagesFile, err := parser.ParseFile(fset, "loader_stages.go", nil, parser.SkipObjectResolution)
 	require.NoError(t, err)
 
 	var stages []string
-	for _, name := range []string{"resolveDefault", "Resolve"} {
+	for _, name := range []string{"resolveDefault", "resolveRaw"} {
 		fn := loaderFunc(loaderFile, name)
 		require.NotNil(t, fn, "loader.go declares no %s", name)
 		stages = append(stages, buildStages(fn)...)
 	}
+	compile := loaderFunc(boundaryFile, "Compile")
+	require.NotNil(t, compile)
+	stages = append(stages, buildStages(compile)...)
 	for _, known := range []string{"NewLoader", "LoadEmbedded", "LoadRegistered", "refuseLoad", "process",
-		"checkExtensions", "checkPatterns", "checkStructure", "checkReferences"} {
+		"checkExtensions", "checkPatterns", "checkStructure", "emitRaw", "linkDeclarations", "CheckReferences"} {
 		require.Contains(t, stages, known, "the stage collector missed a stage loader.go runs today")
 	}
 
@@ -104,27 +109,27 @@ func TestStageProcessRunsOnceAsResolve(t *testing.T) {
 func TestRecheckAnswersResolveVerdict(t *testing.T) {
 	l := NewLoader()
 	require.NoError(t, l.LoadEmbedded())
-	resolved, err := l.Resolve()
+	resolved, err := l.StageResolve()
 	require.NoError(t, err)
 	require.NoError(t, resolved.RecheckExtensions())
 	require.NoError(t, resolved.RecheckPatterns())
 	require.NoError(t, resolved.RecheckStructure())
-	require.NoError(t, resolved.RecheckReferences())
+	require.NoError(t, linkStaged(t, resolved).CheckReferences())
 
 	cases := []struct {
 		name     string
 		body     string
-		recheck  func(*Resolved) error
+		recheck  func(*CompilerStages) error
 		sentinel error
 	}{
 		{"extensions", `container top { ze:no-such-extension; }`,
-			(*Resolved).RecheckExtensions, ErrUndeclaredExtension},
+			(*CompilerStages).RecheckExtensions, ErrUndeclaredExtension},
 		{"patterns", `leaf probe { type string { pattern '[a-z'; } }`,
-			(*Resolved).RecheckPatterns, ErrUncompilablePattern},
+			(*CompilerStages).RecheckPatterns, ErrUncompilablePattern},
 		{"structure", `leaf probe { type string { length "10..20 | 1..5"; } }`,
-			(*Resolved).RecheckStructure, ErrLengthOrder},
+			(*CompilerStages).RecheckStructure, ErrLengthOrder},
 		{"references", `container top { leaf peer { type leafref { path "/rp:top/rp:no-such-node"; } } }`,
-			(*Resolved).RecheckReferences, ErrLeafrefPath},
+			func(s *CompilerStages) error { return linkStaged(t, s).CheckReferences() }, ErrLeafrefPath},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -154,19 +159,19 @@ func TestRecheckRefusesAJoinedSet(t *testing.T) {
 	require.NoError(t, err)
 	reloaded, err := compiled.reloaded()
 	require.NoError(t, err)
-	joined, err := reloaded.Resolve()
+	joined, err := reloaded.StageResolve()
 	require.NoError(t, err)
 
 	require.ErrorIs(t, joined.RecheckExtensions(), ErrRecheckJoinedSet)
 	require.ErrorIs(t, joined.RecheckPatterns(), ErrRecheckJoinedSet)
 	require.ErrorIs(t, joined.RecheckStructure(), ErrRecheckJoinedSet)
-	require.NoError(t, joined.RecheckReferences())
+	require.NoError(t, linkStaged(t, joined).CheckReferences())
 }
 
 // stagedWithProbe answers a Resolved over the embedded modules and one probe
 // module whose top level is body, after goyang's Process alone: no Ze check
 // ran, so the set may hold what Resolve refuses.
-func stagedWithProbe(t *testing.T, body string) *Resolved {
+func stagedWithProbe(t *testing.T, body string) *CompilerStages {
 	t.Helper()
 	staged := NewLoader()
 	require.NoError(t, staged.LoadEmbedded())
@@ -177,7 +182,16 @@ func stagedWithProbe(t *testing.T, body string) *Resolved {
   `+body+`
 }`))
 	require.NoError(t, staged.StageProcess())
-	return &Resolved{modules: staged.modules}
+	return &CompilerStages{raw: &rawResolved{modules: staged.modules}}
+}
+
+func linkStaged(t *testing.T, stages *CompilerStages) *Resolved {
+	t.Helper()
+	modules, err := stages.StageEmit()
+	require.NoError(t, err)
+	linked, err := StageLink(modules)
+	require.NoError(t, err)
+	return linked
 }
 
 // TestForgetCompiledPatternsEmptiesTheCache: after ForgetCompiledPatterns the
@@ -228,7 +242,8 @@ func buildStages(fn *ast.FuncDecl) []string {
 		}
 		switch callee := call.Fun.(type) {
 		case *ast.SelectorExpr:
-			if selectorRoot(callee) == "l" {
+			switch selectorRoot(callee) {
+			case "l", "linked":
 				stages = append(stages, callee.Sel.Name)
 			}
 		case *ast.Ident:

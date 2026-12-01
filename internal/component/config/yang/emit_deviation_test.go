@@ -44,10 +44,10 @@ func TestEmitAndLinkDeviations(t *testing.T) {
 	loader := NewLoader()
 	require.NoError(t, loader.AddModuleFromText("owner.yang", owner))
 	require.NoError(t, loader.AddModuleFromText("change.yang", change))
-	resolved, err := loader.Resolve()
+	resolved, err := loader.resolveRaw()
 	require.NoError(t, err)
 
-	modules, err := Emit(resolved)
+	modules, err := emitRaw(resolved)
 	require.NoError(t, err)
 	require.Len(t, modules, 2)
 	require.Len(t, modules[0].Deviations, 5)
@@ -69,7 +69,7 @@ func TestEmitAndLinkDeviations(t *testing.T) {
 	require.True(t, present)
 	children := linkedOwner.Nodes[0].Children
 	assert.Equal(t, []string{"value", "state", "selected"}, emittedNodeNames(children))
-	oracle := resolved.GetEntry("deviation-owner-conf").Dir["roots"]
+	oracle := resolved.getEntry("deviation-owner-conf").Dir["roots"]
 	assert.Equal(t, oracle.Dir["value"].Default, children[0].Defaults)
 	assert.Equal(t, emitTriState(oracle.Dir["state"].Config), children[1].Config)
 	require.True(t, oracle.Dir["state"].Dir["entry"].ReadOnly())

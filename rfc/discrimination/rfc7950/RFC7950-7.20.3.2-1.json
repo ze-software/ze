@@ -17,8 +17,8 @@
     "unit-sha": "d9d96b0a96cb4355",
     "claim-sha": "d2694e584064ff48",
     "route": "mutant",
-    "producer": "vendor/github.com/openconfig/goyang/pkg/yang/entry.go::ApplyDeviate",
-    "producer-sha": "386a4c2deafd840d",
-    "break": "line 1249: \"for _, d := range e.Deviations {\" -\u003e \"for _, d := range e.Deviations[:0] {\""
+    "producer": "internal/component/config/yang/link_deviation.go::applyDeviations",
+    "producer-sha": "d3e67b12437f1e78",
+    "break": "line 38: \"for _, deviation := range pending {\" -\u003e \"for _, deviation := range pending[:0] {\""
   }
 ]

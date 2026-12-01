@@ -9,8 +9,7 @@ import (
 	"sort"
 	"strings"
 
-	gyang "github.com/openconfig/goyang/pkg/yang"
-
+	"github.com/ze-software/ze/internal/component/config/yang/model"
 	"github.com/ze-software/ze/internal/core/ipc"
 )
 
@@ -47,7 +46,7 @@ var ErrRPCPointer = errors.New("ze:rpc pointer")
 // refuses, so the schema cannot publish it as a wire method.
 var ErrRPCMethod = errors.New("malformed wire method")
 
-// PublishedRPCs answers the wire name of every rpc statement the loader holds.
+// PublishedRPCs answers the wire name of every rpc statement the linked schema holds.
 //
 // The ze:command node is the one declaration of a command's wire method, and
 // its ze:rpc statement names the rpc that documents the command's input and
@@ -73,7 +72,7 @@ func PublishedRPCs(schema *Resolved) (RPCPublication, error) {
 		if !strings.HasSuffix(module, cmdModuleSuffix) {
 			continue
 		}
-		collectRPCPointers(schema.GetEntry(module), module, pointers, &errs)
+		collectRPCPointers(schema.ModuleRoot(module), module, pointers, &errs)
 	}
 
 	loaded := make(map[string]bool)
@@ -127,22 +126,20 @@ func PublishedRPCs(schema *Resolved) (RPCPublication, error) {
 	return pub, errors.Join(errs...)
 }
 
-// collectRPCPointers walks one -cmd module's entry tree and records the
-// ze:rpc target of every node that carries one, keyed by the node's wire
-// method. A method several nodes declare may point at one rpc only.
-func collectRPCPointers(entry *gyang.Entry, module string, pointers map[string]string, errs *[]error) {
-	if entry == nil {
-		return
-	}
-	names := make([]string, 0, len(entry.Dir))
-	for name := range entry.Dir {
-		names = append(names, name)
-	}
-	slices.Sort(names)
-	for _, name := range names {
-		child := entry.Dir[name]
-		if target := GetRPCExtension(child); target != "" {
-			method := GetCommandExtension(child)
+// collectRPCPointers records every ze:rpc pointer in a linked command tree.
+func collectRPCPointers(parent Cursor, module string, pointers map[string]string, errs *[]error) {
+	children := slices.Collect(parent.Children())
+	slices.SortFunc(children, func(left, right Cursor) int {
+		return strings.Compare(left.Node().Name, right.Node().Name)
+	})
+	for _, child := range children {
+		node := child.Node()
+		switch {
+		case node.Kind == model.NodeInput, node.Kind == model.NodeOutput:
+			continue
+		}
+		if target := GetRPCExtension(node); target != "" {
+			method := GetCommandExtension(node)
 			switch {
 			case method == "":
 				*errs = append(*errs, fmt.Errorf("%w: node %s in %s points at %s but declares no ze:command", ErrRPCPointer, child.Path(), module, target))
@@ -172,31 +169,15 @@ func sortByWireMethod(rpcs []RPCMeta) {
 	sort.Slice(rpcs, func(i, j int) bool { return rpcs[i].WireMethod < rpcs[j].WireMethod })
 }
 
-// GetRPCExtension reads the ze:rpc pointer of a command node: the rpc, as
-// module:rpc-name, that documents the node's input and output. It answers
-// empty for a node that points at none.
-func GetRPCExtension(entry *gyang.Entry) string {
-	if entry == nil {
+// GetRPCExtension reads the ze:rpc pointer of a command node.
+func GetRPCExtension(node *model.Node) string {
+	if node == nil {
 		return ""
 	}
-	return extensionArgument(entry.Exts, ":rpc")
+	return extensionArgument(node.Extensions, "rpc")
 }
 
-// GetMethodExtension reads the ze:method statement of an rpc or a
-// notification: the wire method it declares for itself because no command
-// node reaches it. It answers empty when the statement declares none.
-func GetMethodExtension(exts []*gyang.Statement) string {
-	return extensionArgument(exts, ":method")
-}
-
-// extensionArgument answers the argument of the first statement whose
-// keyword ends in suffix, which matches whatever prefix the module imported
-// ze-extensions under.
-func extensionArgument(exts []*gyang.Statement, suffix string) string {
-	for _, ext := range exts {
-		if ext != nil && strings.HasSuffix(ext.Keyword, suffix) {
-			return ext.Argument
-		}
-	}
-	return ""
+// GetMethodExtension reads the wire method declared by an RPC or notification.
+func GetMethodExtension(extensions []model.Extension) string {
+	return extensionArgument(extensions, "method")
 }

@@ -5,25 +5,44 @@ package yang
 import (
 	"regexp"
 	"slices"
+	"strings"
 
 	"github.com/ze-software/ze/internal/component/config/yang/model"
 )
 
-// Linked holds a schema after its modules' grafts have been applied. Its
+// Resolved holds a schema after its modules' grafts have been applied. Its
 // zero value is invalid. Callers MUST treat the nodes as immutable. A
 // successfully linked value is safe for concurrent readers.
-type Linked struct {
-	modules    map[string]*model.Module
-	names      []string
-	patterns   map[string][]*regexp.Regexp
-	identities map[model.QualifiedName][]model.QualifiedName
+type Resolved struct {
+	// loadedSources retains compiler inputs for the C2 text plugin join.
+	loadedSources []model.Source
+	modules       map[string]*model.Module
+	names         []string
+	patterns      map[string][]*regexp.Regexp
+	identities    map[model.QualifiedName][]model.QualifiedName
 }
 
 // Link assembles the schema for modules. It shares untouched declarations
 // with the input and copies the path to each graft target before adding
 // its children. Callers MUST keep modules and their declarations immutable
 // for the lifetime of the linked schema.
-func Link(modules []*model.Module) (*Linked, error) {
+func Link(modules []*model.Module) (*Resolved, error) {
+	linked, err := linkDeclarations(modules)
+	if err != nil {
+		return nil, err
+	}
+	for _, module := range modules {
+		if len(module.Deviations) != 0 {
+			if err := linked.CheckReferences(); err != nil {
+				return nil, err
+			}
+			break
+		}
+	}
+	return linked, nil
+}
+
+func linkDeclarations(modules []*model.Module) (*Resolved, error) {
 	linked, err := indexLinkedModules(modules)
 	if err != nil {
 		return nil, err
@@ -55,21 +74,21 @@ func Link(modules []*model.Module) (*Linked, error) {
 
 // Module returns the linked contents and original metadata of the named
 // module. Its contents MUST NOT be modified.
-func (s *Linked) Module(name string) (*model.Module, bool) {
+func (s *Resolved) Module(name string) (*model.Module, bool) {
 	s.requireLinked()
 	module, found := s.modules[name]
 	return module, found
 }
 
 // ModuleNames returns the names of the linked modules in name order.
-func (s *Linked) ModuleNames() []string {
+func (s *Resolved) ModuleNames() []string {
 	s.requireLinked()
 	return slices.Clone(s.names)
 }
 
 // DerivedIdentities returns all identities derived from base and whether the
 // base exists in the linked set. The returned slice MUST remain immutable.
-func (s *Linked) DerivedIdentities(base model.QualifiedName) ([]model.QualifiedName, bool) {
+func (s *Resolved) DerivedIdentities(base model.QualifiedName) ([]model.QualifiedName, bool) {
 	s.requireLinked()
 	derived, found := s.identities[base]
 	return derived, found
@@ -77,7 +96,7 @@ func (s *Linked) DerivedIdentities(base model.QualifiedName) ([]model.QualifiedN
 
 // Pattern returns the compiled expression at index in module's table. The
 // returned expression MUST NOT be changed with methods such as Longest.
-func (s *Linked) Pattern(module string, index int) (*regexp.Regexp, bool) {
+func (s *Resolved) Pattern(module string, index int) (*regexp.Regexp, bool) {
 	s.requireLinked()
 	if index < 0 {
 		return nil, false
@@ -89,7 +108,7 @@ func (s *Linked) Pattern(module string, index int) (*regexp.Regexp, bool) {
 	return patterns[index], true
 }
 
-func (s *Linked) requireLinked() {
+func (s *Resolved) requireLinked() {
 	if s == nil {
 		panic("BUG: yang: read a nil linked schema")
 	}
@@ -98,8 +117,8 @@ func (s *Linked) requireLinked() {
 	}
 }
 
-func indexLinkedModules(modules []*model.Module) (*Linked, error) {
-	linked := &Linked{
+func indexLinkedModules(modules []*model.Module) (*Resolved, error) {
+	linked := &Resolved{
 		modules:  make(map[string]*model.Module, len(modules)),
 		names:    make([]string, 0, len(modules)),
 		patterns: make(map[string][]*regexp.Regexp),
@@ -126,7 +145,7 @@ type pendingGraft struct {
 	graft  *model.Graft
 }
 
-func (s *Linked) prepareGrafts() ([]pendingGraft, error) {
+func (s *Resolved) prepareGrafts() ([]pendingGraft, error) {
 	var pending []pendingGraft
 	for _, name := range s.names {
 		module := s.modules[name]
@@ -162,7 +181,7 @@ func validGraftTarget(path []model.QualifiedName) bool {
 	return true
 }
 
-func (s *Linked) compileModulePatterns(module *model.Module) error {
+func (s *Resolved) compileModulePatterns(module *model.Module) error {
 	if len(module.Patterns) == 0 {
 		return nil
 	}
@@ -185,7 +204,7 @@ func (s *Linked) compileModulePatterns(module *model.Module) error {
 // later graft may create an earlier one's target. The next scan begins
 // with that earlier graft so later additions to the same target cannot
 // overtake it. Each successful scan consumes one graft.
-func (s *Linked) applyNextGraft(pending []pendingGraft) (int, error) {
+func (s *Resolved) applyNextGraft(pending []pendingGraft) (int, error) {
 	for index, graft := range pending {
 		name := graft.graft.Target[0].Module
 		owner := s.modules[name]
@@ -290,4 +309,24 @@ func (g pendingGraft) appendChildren(children []*model.Node) ([]*model.Node, err
 		updated = append(updated, node)
 	}
 	return updated, nil
+}
+
+// ConfModuleNames returns sorted names of resolved config modules (suffix "-conf").
+func (r *Resolved) ConfModuleNames() []string {
+	return r.moduleNamesBySuffix("-conf")
+}
+
+// APIModuleNames returns sorted names of resolved API modules (suffix "-api").
+func (r *Resolved) APIModuleNames() []string {
+	return r.moduleNamesBySuffix("-api")
+}
+
+func (r *Resolved) moduleNamesBySuffix(suffix string) []string {
+	var names []string
+	for _, name := range r.ModuleNames() {
+		if strings.HasSuffix(name, suffix) {
+			names = append(names, name)
+		}
+	}
+	return names
 }

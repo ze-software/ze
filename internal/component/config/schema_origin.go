@@ -7,8 +7,7 @@ import (
 	"errors"
 	"strings"
 
-	"github.com/openconfig/goyang/pkg/yang"
-
+	"github.com/ze-software/ze/internal/component/config/yang"
 	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
@@ -95,45 +94,31 @@ func SchemaNodeModule(path []string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	var entry *yang.Entry
+	var cursor yang.Cursor
 	for _, name := range resolved.ConfModuleNames() {
-		root := resolved.GetEntry(name)
-		if root == nil {
-			continue
-		}
-		if top, found := root.Dir[path[0]]; found {
-			entry = top
+		cursor = resolved.ModuleRoot(name).Child(path[0])
+		if cursor.Valid() {
 			break
 		}
 	}
 	for i, word := range path {
 		if i > 0 {
-			entry = entry.Dir[word]
+			cursor = cursor.Child(word)
 		}
-		if entry == nil {
+		if !cursor.Valid() {
 			var tb textbuf.Buffer
 			return "", errors.New(tb.Str("the schema holds no node ").Quoted(strings.Join(path[:i+1], " ")).String())
 		}
 	}
-	module := yang.RootNode(entry.Node)
-	if module == nil {
+	source := cursor.Node().Origin.Source
+	if source == "" {
 		return "", errors.New("BUG: config: schema node " + strings.Join(path, " ") + " has no defining module")
 	}
-	return module.Name, nil
+	return source, nil
 }
 
 // YANGModuleName answers the name a module's text declares (its first
 // statement, `module <name>`), or an error when the text declares no module.
 func YANGModuleName(text string) (string, error) {
-	statements, err := yang.Parse(text, "module text")
-	if err != nil {
-		return "", err
-	}
-	if len(statements) == 0 {
-		return "", errors.New("the YANG text declares no module")
-	}
-	if statements[0].Keyword != "module" {
-		return "", errors.New("the YANG text declares no module")
-	}
-	return statements[0].Argument, nil
+	return yang.SourceModuleName(text)
 }

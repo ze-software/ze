@@ -18,7 +18,7 @@ type pendingDeviation struct {
 	record *model.Deviation
 }
 
-func (s *Linked) applyDeviations() error {
+func (s *Resolved) applyDeviations() error {
 	var pending []pendingDeviation
 	for _, name := range s.names {
 		deviations := s.modules[name].Deviations
@@ -50,7 +50,7 @@ func deviationSourceRank(order model.OrderKey) int {
 	return 1
 }
 
-func (s *Linked) applyDeviation(deviation pendingDeviation) error {
+func (s *Resolved) applyDeviation(deviation pendingDeviation) error {
 	target := deviation.record.Target
 	if !validGraftTarget(target) {
 		return deviation.conflict(deviation.record.Origin.Location, errors.New("empty or unqualified target"))

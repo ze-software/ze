@@ -140,15 +140,16 @@ func TestSynthesizedBusParticipantsAugmentsDirectNestedAndAugmentedTargets(t *te
 
 	resolved, err := DefaultLoader()
 	require.NoError(t, err)
-	require.NotNil(t, resolved.GetModule(busParticipantsModuleName))
+	_, held := resolved.Module(busParticipantsModuleName)
+	require.True(t, held)
 	assert.Empty(t, IdleModuleNames(resolved))
 	assert.Empty(t, EmptyModuleNames(resolved))
 	assert.NotContains(t, resolved.ConfModuleNames(), busParticipantsModuleName)
 
-	alphaEntry := resolved.GetEntry("ze-alpha-conf")
-	require.NotNil(t, alphaEntry)
-	alphaRoot := alphaEntry.Dir["alpha"]
-	require.NotNil(t, alphaRoot)
+	alphaEntry := resolved.ModuleRoot("ze-alpha-conf")
+	require.True(t, alphaEntry.Valid())
+	alphaRoot := alphaEntry.Child("alpha")
+	require.True(t, alphaRoot.Valid())
 
 	for _, path := range [][]string{
 		{"item", "bus"},
@@ -158,11 +159,11 @@ func TestSynthesizedBusParticipantsAugmentsDirectNestedAndAugmentedTargets(t *te
 	} {
 		cur := alphaRoot
 		for _, seg := range path {
-			require.Contains(t, cur.Dir, seg, "missing %v in alpha tree", path)
-			cur = cur.Dir[seg]
+			require.True(t, cur.Child(seg).Valid(), "missing %v in alpha tree", path)
+			cur = cur.Child(seg)
 		}
-		assert.Contains(t, cur.Dir, "send", "bus container at %v must carry send", path)
-		assert.Contains(t, cur.Dir, "receive", "bus container at %v must carry receive", path)
+		assert.True(t, cur.Child("send").Valid(), "bus container at %v must carry send", path)
+		assert.True(t, cur.Child("receive").Valid(), "bus container at %v must carry receive", path)
 	}
 }
 
@@ -210,16 +211,16 @@ func TestSynthesizedBusParticipantsCoversExternalJoinedModule(t *testing.T) {
 	}, joinValidators())
 	require.NoError(t, err)
 
-	acmeEntry := joined.GetEntry("acme-worker-conf")
-	require.NotNil(t, acmeEntry)
-	worker := acmeEntry.Dir["acme"].Dir["worker"]
-	require.NotNil(t, worker)
-	require.Contains(t, worker.Dir, "bus")
-	assert.Contains(t, worker.Dir["bus"].Dir, "send")
-	assert.Contains(t, worker.Dir["bus"].Dir, "receive")
+	acmeEntry := joined.ModuleRoot("acme-worker-conf")
+	require.True(t, acmeEntry.Valid())
+	worker := acmeEntry.Child("acme").Child("worker")
+	require.True(t, worker.Valid())
+	require.True(t, worker.Child("bus").Valid())
+	assert.True(t, worker.Child("bus").Child("send").Valid())
+	assert.True(t, worker.Child("bus").Child("receive").Valid())
 
 	// Compiled-in target stays augmented too.
-	alphaItem := joined.GetEntry("ze-alpha-conf").Dir["alpha"].Dir["item"]
-	require.Contains(t, alphaItem.Dir, "bus")
+	alphaItem := joined.ModuleRoot("ze-alpha-conf").Child("alpha").Child("item")
+	require.True(t, alphaItem.Child("bus").Valid())
 	assert.True(t, slices.Equal(joined.FirstPassRoots(), []string{"bus"}))
 }

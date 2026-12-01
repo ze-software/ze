@@ -8,7 +8,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/openconfig/goyang/pkg/yang"
+	"github.com/ze-software/ze/internal/component/config/yang/model"
 
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
@@ -29,11 +29,12 @@ import (
 // (for a choice, each of its cases) is itself the closest ancestor of what
 // lies below it, and none of them exists here. Recursion depth is bounded by
 // the depth of the compiled YANG schema; no configuration data drives it.
-func requireMandatoryUnderAbsent(path string, container *yang.Entry, errs *[]ValidationError) {
+func requireMandatoryUnderAbsent(path string, container *model.Node, errs *[]ValidationError) {
 	var tb textbuf.Buffer
-	for name, child := range container.Dir {
+	for _, child := range container.Children {
+		name := child.Name
 		childPath := tb.Reset().Str(path).Byte('/').Str(name).String()
-		if child.Mandatory == yang.TSTrue {
+		if child.Mandatory == model.True {
 			*errs = append(*errs, missingMandatory(childPath, name, child))
 			continue
 		}
@@ -50,17 +51,18 @@ func requireMandatoryUnderAbsent(path string, container *yang.Entry, errs *[]Val
 // and the mandatory nodes below an absent non-presence child. Recursion depth
 // is bounded by the depth of the compiled YANG schema; no configuration data
 // drives it.
-func requireMandatoryChildren(path string, entry *yang.Entry, data map[string]any, errs *[]ValidationError) {
+func requireMandatoryChildren(path string, entry *model.Node, data map[string]any, errs *[]ValidationError) {
 	var tb textbuf.Buffer
-	for name, child := range entry.Dir {
-		if child.IsChoice() {
-			if child.Mandatory == yang.TSTrue && !mandatoryPresent(name, child, data) {
+	for _, child := range entry.Children {
+		name := child.Name
+		if child.Kind == model.NodeChoice {
+			if child.Mandatory == model.True && !mandatoryPresent(name, child, data) {
 				*errs = append(*errs, missingMandatory(tb.Reset().Str(path).Byte('/').Str(name).String(), name, child))
 			}
 			requireMandatoryInPresentCases(path, child, data, errs)
 			continue
 		}
-		if child.Mandatory == yang.TSTrue {
+		if child.Mandatory == model.True {
 			if _, ok := data[name]; !ok {
 				*errs = append(*errs, missingMandatory(tb.Reset().Str(path).Byte('/').Str(name).String(), name, child))
 			}
@@ -90,7 +92,7 @@ func requireMandatoryChildren(path string, entry *yang.Entry, data map[string]an
 		// Omitting the leaf entirely is also the shape an operator is most
 		// likely to write, so checking only the explicitly-empty `foo [ ]` form
 		// would leave the common case inert.
-		if child.IsLeafList() && child.ListAttr != nil && child.ListAttr.MinElements > 0 {
+		if child.IsLeafList() && child.List != nil && child.List.MinElements > 0 {
 			if _, ok := data[name]; !ok {
 				checkCardinality(tb.Reset().Str(path).Byte('/').Str(name).String(), child, 0, errs)
 			}
@@ -109,9 +111,9 @@ func requireMandatoryChildren(path string, entry *yang.Entry, data map[string]an
 // leaf MUST exist if any node from the case exists in the data tree."
 //
 // Recursion depth is bounded by the depth of the compiled YANG schema.
-func requireMandatoryInPresentCases(path string, choice *yang.Entry, data map[string]any, errs *[]ValidationError) {
-	for _, branch := range choice.Dir {
-		if !holdsData(branch, data) {
+func requireMandatoryInPresentCases(path string, choice *model.Node, data map[string]any, errs *[]ValidationError) {
+	for _, branch := range choice.Children {
+		if !choiceHoldsData(branch, data) {
 			continue
 		}
 		requireMandatoryChildren(path, branch, data, errs)
@@ -121,11 +123,8 @@ func requireMandatoryInPresentCases(path string, choice *yang.Entry, data map[st
 // isNonPresenceContainer reports whether entry is a container with no presence
 // statement (RFC 7950 Section 7.5.1). goyang keeps that statement in
 // Extra["presence"].
-func isNonPresenceContainer(entry *yang.Entry) bool {
-	if !entry.IsContainer() {
-		return false
-	}
-	return len(entry.Extra["presence"]) == 0
+func isNonPresenceContainer(entry *model.Node) bool {
+	return entry.Kind == model.NodeContainer && !entry.Presence
 }
 
 // missingMandatory builds the error for a mandatory node absent from the data:
@@ -136,10 +135,10 @@ func isNonPresenceContainer(entry *yang.Entry) bool {
 // name, so `set <parent> <choice> <value>` is a command the parser refuses;
 // the operator types one of the case nodes instead, and the message lists each
 // one as a command.
-func missingMandatory(path, name string, entry *yang.Entry) ValidationError {
+func missingMandatory(path, name string, entry *model.Node) ValidationError {
 	var tb textbuf.Buffer
 	parent := strings.TrimSuffix(path, "/"+name)
-	if entry.IsChoice() {
+	if entry.Kind == model.NodeChoice {
 		tb.Str("mandatory choice ").Quoted(name).Str(" is missing: the YANG schema requires one of its cases under ").
 			Str(parent).Str(" (RFC 7950 Section 7.9.4); add one with")
 		for i, node := range choiceDataNodes(entry) {
@@ -163,18 +162,9 @@ func missingMandatory(path, name string, entry *yang.Entry) ValidationError {
 // hold, the nodes of a nested choice included: the names an operator can type
 // to satisfy the choice. Recursion depth is bounded by the depth of the
 // compiled YANG schema.
-func choiceDataNodes(choice *yang.Entry) []*yang.Entry {
-	var nodes []*yang.Entry
-	for _, branch := range choice.Dir {
-		for _, node := range branch.Dir {
-			if node.IsChoice() {
-				nodes = append(nodes, choiceDataNodes(node)...)
-				continue
-			}
-			nodes = append(nodes, node)
-		}
-	}
-	slices.SortFunc(nodes, func(a, b *yang.Entry) int { return strings.Compare(a.Name, b.Name) })
+func choiceDataNodes(choice *model.Node) []*model.Node {
+	nodes := slices.Collect(choice.DataChildren())
+	slices.SortFunc(nodes, func(a, b *model.Node) int { return strings.Compare(a.Name, b.Name) })
 	return nodes
 }
 
@@ -182,16 +172,17 @@ func choiceDataNodes(choice *yang.Entry) []*yang.Entry {
 // parent, shaped by what the node takes: an empty leaf and a presence
 // container are complete alone, a non-presence container or a list takes more
 // words, any other leaf takes a value.
-func setCommandFor(parent string, node *yang.Entry) string {
+func setCommandFor(parent string, node *model.Node) string {
 	var tb textbuf.Buffer
 	tb.Str("set ").Str(setCommandWords(parent)).Byte(' ').Str(node.Name)
-	if node.IsLeaf() && node.Type != nil && node.Type.Kind == yang.Yempty {
+	if node.IsLeaf() && node.Type != nil && node.Type.Kind == model.TypeEmpty {
 		return tb.String()
 	}
-	if node.IsContainer() && !isNonPresenceContainer(node) {
+	if node.Kind == model.NodeContainer && !isNonPresenceContainer(node) {
 		return tb.String()
 	}
-	if node.IsDir() {
+	switch {
+	case node.Kind == model.NodeContainer, node.IsList():
 		return tb.Str(" ...").String()
 	}
 	return tb.Str(" <value>").String()
@@ -203,14 +194,10 @@ func setCommandFor(parent string, node *yang.Entry) string {
 // schema, so a section a new module adds is in it without any edit here.
 func (v *Validator) Sections() []string {
 	seen := make(map[string]bool)
-	for _, modName := range v.schema.ConfModuleNames() {
-		entry := v.schema.GetEntry(modName)
-		if entry == nil {
-			continue
-		}
-		for name, child := range entry.Dir {
-			if child.IsContainer() {
-				seen[name] = true
+	for _, module := range v.schema.ConfModuleNames() {
+		for child := range v.schema.ModuleRoot(module).Children() {
+			if node := child.Node(); node.Kind == model.NodeContainer {
+				seen[node.Name] = true
 			}
 		}
 	}
@@ -253,19 +240,12 @@ func setCommandWords(path string) string {
 // its cases is, nested choices included. goyang keeps those nodes under the
 // choice and case entries rather than in the parent's Dir. Recursion depth is
 // bounded by the depth of the compiled YANG schema.
-func mandatoryPresent(name string, entry *yang.Entry, data map[string]any) bool {
+func mandatoryPresent(name string, entry *model.Node, data map[string]any) bool {
 	if _, ok := data[name]; ok {
 		return true
 	}
-	if !entry.IsChoice() {
-		return false
-	}
-	for _, branch := range entry.Dir {
-		for nodeName, node := range branch.Dir {
-			if mandatoryPresent(nodeName, node, data) {
-				return true
-			}
-		}
+	if entry.Kind == model.NodeChoice {
+		return choiceHoldsData(entry, data)
 	}
 	return false
 }

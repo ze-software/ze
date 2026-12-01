@@ -1,13 +1,12 @@
 // Design: docs/architecture/config/yang-config-design.md -- Value refusals
 // Related: refusal.go -- the pattern refusal that shows this text
-// Related: enum.go -- typeStatementOf's sibling readers of a leaf's type statements
 
 package yang
 
 import (
 	"strings"
 
-	gyang "github.com/openconfig/goyang/pkg/yang"
+	"github.com/ze-software/ze/internal/component/config/yang/model"
 )
 
 // ValueFormat is what a pattern refusal tells the operator about the form a
@@ -23,7 +22,7 @@ type ValueFormat struct {
 
 // NewValueFormat builds a format from its words and the name of the typedef
 // that declares the pattern. Either may be empty. It is for a caller that
-// holds no goyang entry (a test schema, a command argument); a config leaf
+// holds no linked node (a test schema, a command argument); a config leaf
 // reads its format with LeafValueFormat.
 func NewValueFormat(text, typeName string) ValueFormat {
 	return ValueFormat{text: text, typeName: typeName}
@@ -45,53 +44,24 @@ func (f ValueFormat) Placeholder() string {
 	return "<" + f.typeName + ">"
 }
 
-// LeafValueFormat answers the format of yt, a type leaf's type statement
-// resolved to (the leaf's own type, or one of its union members): the nearest
-// typedef's ze:help, else the first sentence of that typedef's description,
-// else the leaf's own ze:help. A model that gives none of them answers the
-// typedef's name alone, and an inline pattern on a leaf with no ze:help
-// answers the zero value. The regular expression is never the text: it is
-// what the operator cannot read.
-//
-// Only the nearest typedef is read. A typedef that refines another one names
-// the narrower format, so its words describe the value better than its base's.
-func LeafValueFormat(leaf *gyang.Entry, yt *gyang.YangType) ValueFormat {
-	declared := entryTypeStatement(leaf)
-	statement := typeStatementOf(declared, yt, 0)
-	if statement == nil {
-		statement = declared
-	}
+// LeafValueFormat returns the nearest typedef's ze:help or first description
+// sentence, then the leaf's own summary. With none of them, the type name
+// remains available for the example placeholder.
+func LeafValueFormat(leaf *model.Node, typ *model.Type) ValueFormat {
 	var format ValueFormat
-	if typedef := nearestTypedef(statement); typedef != nil {
-		format.typeName = typedef.Name
-		format.text = GetHelpExtension(typedef.Extensions)
+	if typ != nil && len(typ.TypedefChain) > 0 {
+		definition := typ.TypedefChain[0]
+		format.typeName = definition.Name.Local
+		format.text = definition.Help
 		if format.text == "" {
-			format.text = firstSentence(valueText(typedef.Description))
+			format.text = firstSentence(definition.Description)
 		}
 	}
 	if format.text == "" && leaf != nil {
-		format.text = GetHelpExtension(leaf.Exts)
+		format.text = GetHelpExtension(leaf.Extensions)
 	}
 	format.text = strings.Join(strings.Fields(format.text), " ")
 	return format
-}
-
-// nearestTypedef answers the typedef statement's type names, or nil when
-// statement is a builtin type. goyang leaves the typedef's own type statement
-// at YangType.Base (resolvedBase), and that statement's parent is the typedef.
-func nearestTypedef(statement *gyang.Type) *gyang.Typedef {
-	if statement == nil {
-		return nil
-	}
-	base := resolvedBase(statement)
-	if base == nil {
-		return nil
-	}
-	typedef, isTypedef := base.Parent.(*gyang.Typedef)
-	if !isTypedef {
-		return nil
-	}
-	return typedef
 }
 
 // firstSentence answers text up to its first sentence end (a full stop

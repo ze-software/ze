@@ -51,7 +51,7 @@ func rfc7950CaseDefaultsNode(t *testing.T, name string) Node {
 	resolved, err := loader.Resolve()
 	require.NoError(t, err)
 	schema := NewSchema()
-	require.NoError(t, LoadYANGModule(schema, resolved.GetEntry("m")))
+	require.NoError(t, LoadYANGModule(schema, resolved, "m"))
 	node := schema.Get(name)
 	require.NotNil(t, node, "%s must convert to a schema node", name)
 	return node

@@ -28,8 +28,8 @@ func TestReportIssueYANGLengthsMatchTheBus(t *testing.T) {
 	if err != nil {
 		t.Fatalf("load YANG: %v", err)
 	}
-	mod := loader.GetModule("ze-plugin-engine")
-	if mod == nil {
+	mod := loader.ModuleRoot("ze-plugin-engine")
+	if !mod.Valid() {
 		t.Fatal("module ze-plugin-engine is not loaded")
 	}
 	want := map[string]string{
@@ -38,25 +38,25 @@ func TestReportIssueYANGLengthsMatchTheBus(t *testing.T) {
 		"message": "1.." + strconv.Itoa(rpc.ReportMessageMax),
 		"fix":     "0.." + strconv.Itoa(rpc.ReportFixMax),
 	}
-	for _, r := range mod.RPC {
-		if r.Name != "report-issue" {
-			continue
-		}
-		if r.Input == nil {
-			t.Fatal("report-issue declares no input")
-		}
-		got := map[string]string{}
-		for _, leaf := range r.Input.Leaf {
-			if leaf.Type != nil && leaf.Type.Length != nil {
-				got[leaf.Name] = leaf.Type.Length.Name
-			}
-		}
-		for name, length := range want {
-			if got[name] != length {
-				t.Errorf("report-issue leaf %s declares length %q, the bus enforces %q", name, got[name], length)
-			}
-		}
-		return
+	rpc := mod.Child("report-issue")
+	if !rpc.Valid() {
+		t.Fatal("ze-plugin-engine declares no report-issue rpc")
 	}
-	t.Fatal("ze-plugin-engine declares no report-issue rpc")
+	input := rpc.Child("input")
+	if !input.Valid() {
+		t.Fatal("report-issue declares no input")
+	}
+	got := map[string]string{}
+	for child := range input.Children() {
+		leaf := child.Node()
+		if leaf.Type != nil && len(leaf.Type.Lengths) == 1 {
+			interval := leaf.Type.Lengths[0]
+			got[leaf.Name] = interval.Min.String() + ".." + interval.Max.String()
+		}
+	}
+	for name, length := range want {
+		if got[name] != length {
+			t.Errorf("report-issue leaf %s declares length %q, the bus enforces %q", name, got[name], length)
+		}
+	}
 }

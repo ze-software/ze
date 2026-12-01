@@ -15,8 +15,6 @@ import (
 	"slices"
 	"testing"
 
-	gyang "github.com/openconfig/goyang/pkg/yang"
-
 	configyang "github.com/ze-software/ze/internal/component/config/yang"
 
 	// The blank imports register the two modules with the loader. Both import only
@@ -69,30 +67,21 @@ func TestAuthMethodVocabularyMatchesModel(t *testing.T) {
 func modelEnum(t *testing.T, schema *configyang.Resolved, module string, path []string) []string {
 	t.Helper()
 
-	entry := schema.GetEntry(module)
-	if entry == nil {
+	cursor := schema.ModuleRoot(module)
+	if !cursor.Valid() {
 		t.Fatalf("the loaded model holds no module %s: this binary registered nothing to compare against", module)
 	}
 	walked := module
 	for _, name := range path {
-		child := childEntry(entry, name)
-		if child == nil {
+		cursor = cursor.Child(name)
+		if !cursor.Valid() {
 			t.Fatalf("%s holds no child %q: the model this binary loaded is not the one this test reads", walked, name)
 		}
-		entry = child
 		walked += "/" + name
 	}
-	if entry.Type == nil || entry.Type.Enum == nil {
+	entry := cursor.Node()
+	if entry.Type == nil || len(entry.Type.Enums) == 0 {
 		t.Fatalf("%s is not an enumeration, so it declares no vocabulary to compare", walked)
 	}
-	values := slices.Clone(entry.Type.Enum.Names())
-	slices.Sort(values)
-	return values
-}
-
-func childEntry(entry *gyang.Entry, name string) *gyang.Entry {
-	if entry.Dir == nil {
-		return nil
-	}
-	return entry.Dir[name]
+	return configyang.EnumValueNames(entry)
 }

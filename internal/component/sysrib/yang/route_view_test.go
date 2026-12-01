@@ -5,9 +5,8 @@ package yang
 import (
 	"testing"
 
-	gyang "github.com/openconfig/goyang/pkg/yang"
-
 	configyang "github.com/ze-software/ze/internal/component/config/yang"
+	"github.com/ze-software/ze/internal/component/config/yang/model"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
@@ -45,28 +44,37 @@ func TestRouteViewSchemaRegisteredAndBounded(t *testing.T) {
 			t.Fatalf("native schema did not publish %s", method)
 		}
 	}
-	module := schema.GetEntry("ze-sysrib-api")
-	if module == nil {
+	module := schema.ModuleRoot("ze-sysrib-api")
+	if !module.Valid() {
 		t.Fatal("system RIB API module is not registered")
 	}
-	read := module.Dir["route-view-read"]
-	if read == nil || read.RPC == nil || read.RPC.Input == nil || read.RPC.Output == nil {
+	read := module.Child("route-view-read").Node()
+	input := read.Child("input")
+	output := read.Child("output")
+	if read == nil || read.Kind != model.NodeRPC || input == nil || output == nil {
 		t.Fatal("selected-view input or output schema is missing")
 	}
-	for name, bound := range map[string]string{"limit": "1..4096", "wait-ms": "0..1000"} {
-		leaf := read.RPC.Input.Dir[name]
-		if leaf == nil || leaf.Type == nil || leaf.Type.Range.String() != bound || leaf.Mandatory != gyang.TSTrue {
-			t.Fatalf("input %s does not retain mandatory native bound %s", name, bound)
+	bounds := map[string]model.Interval{
+		"limit":   {Min: model.Number{Magnitude: 1}, Max: model.Number{Magnitude: 4096}},
+		"wait-ms": {Max: model.Number{Magnitude: 1000}},
+	}
+	for name, bound := range bounds {
+		leaf := input.Child(name)
+		if leaf == nil || leaf.Type == nil || leaf.Mandatory != model.True {
+			t.Fatalf("input %s does not retain its mandatory native bound %v", name, bound)
+		}
+		if len(leaf.Type.Ranges) != 1 || leaf.Type.Ranges[0] != bound {
+			t.Fatalf("input %s range = %v, want %v", name, leaf.Type.Ranges, bound)
 		}
 	}
 	for _, name := range []string{"session", "epoch", "cursor", "phase", "complete"} {
-		leaf := read.RPC.Output.Dir[name]
-		if leaf == nil || leaf.Mandatory != gyang.TSTrue {
+		leaf := output.Child(name)
+		if leaf == nil || leaf.Mandatory != model.True {
 			t.Fatalf("output %s is not mandatory", name)
 		}
 	}
-	entries := read.RPC.Output.Dir["entries"]
-	if entries == nil || entries.ListAttr == nil || entries.ListAttr.MaxElements != rpc.RouteViewRecordsMax {
+	entries := output.Child("entries")
+	if entries == nil || entries.List == nil || entries.List.MaxElements != rpc.RouteViewRecordsMax {
 		t.Fatal("selected-view records are not bounded by the wire maximum")
 	}
 }

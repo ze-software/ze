@@ -12,6 +12,7 @@ import (
 	// bgp/schema registers automatically (same package).
 	// hub/schema needed because ze-bgp-conf imports ze-hub-conf.
 	_ "github.com/ze-software/ze/internal/component/hub/yang"
+	"github.com/ze-software/ze/internal/test/yangsource"
 )
 
 // TestSchema_ZeBgpModule verifies ze-bgp-conf.yang content.
@@ -26,7 +27,7 @@ func TestSchema_ZeBgpModule(t *testing.T) {
 	schema, err := loader.Resolve()
 	require.NoError(t, err)
 
-	mod := schema.GetModule("ze-bgp-conf")
+	mod := yangsource.Module(t, schema, "ze-bgp-conf")
 	require.NotNil(t, mod, "ze-bgp-conf module should exist")
 
 	// Check namespace
@@ -76,7 +77,7 @@ func TestSchemaAcceptOwnDefaultsDisabled(t *testing.T) {
 	schema, err := loader.Resolve()
 	require.NoError(t, err)
 
-	mod := schema.GetModule("ze-bgp-conf")
+	mod := yangsource.Module(t, schema, "ze-bgp-conf")
 	require.NotNil(t, mod)
 	var found bool
 	for _, c := range mod.Container {
@@ -112,7 +113,7 @@ func TestSchemaAcceptOriginValidationStateDefaultsFalse(t *testing.T) {
 	schema, err := loader.Resolve()
 	require.NoError(t, err)
 
-	mod := schema.GetModule("ze-bgp-conf")
+	mod := yangsource.Module(t, schema, "ze-bgp-conf")
 	require.NotNil(t, mod)
 	var found bool
 	for _, g := range mod.Grouping {
@@ -162,7 +163,7 @@ func TestSchemaSendOriginValidationStateDefaultsFalse(t *testing.T) {
 	schema, err := loader.Resolve()
 	require.NoError(t, err)
 
-	mod := schema.GetModule("ze-bgp-conf")
+	mod := yangsource.Module(t, schema, "ze-bgp-conf")
 	require.NotNil(t, mod)
 	var found bool
 	for _, g := range mod.Grouping {
@@ -209,7 +210,7 @@ func TestSchemaFlowSpecRedirectNextHopDefaultsFalse(t *testing.T) {
 	schema, err := loader.Resolve()
 	require.NoError(t, err)
 
-	mod := schema.GetModule("ze-bgp-conf")
+	mod := yangsource.Module(t, schema, "ze-bgp-conf")
 	require.NotNil(t, mod)
 	var found bool
 	for _, g := range mod.Grouping {

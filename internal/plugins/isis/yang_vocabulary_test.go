@@ -17,8 +17,6 @@ import (
 	"slices"
 	"testing"
 
-	gyang "github.com/openconfig/goyang/pkg/yang"
-
 	configyang "github.com/ze-software/ze/internal/component/config/yang"
 	"github.com/ze-software/ze/internal/plugins/isis/lsdb"
 	"github.com/ze-software/ze/internal/plugins/isis/packet"
@@ -106,32 +104,23 @@ func TestKeyChainAlgorithmVocabularyMatchesModel(t *testing.T) {
 func modelEnum(t *testing.T, loader *configyang.Resolved, path []string) []string {
 	t.Helper()
 
-	entry := loader.GetEntry(isisModule)
-	if entry == nil {
+	cursor := loader.ModuleRoot(isisModule)
+	if !cursor.Valid() {
 		t.Fatalf("the loaded model holds no module %s: this binary registered nothing to compare against", isisModule)
 	}
 	walked := isisModule
 	for _, name := range path {
-		child := childEntry(entry, name)
-		if child == nil {
+		cursor = cursor.Child(name)
+		if !cursor.Valid() {
 			t.Fatalf("%s holds no child %q: the model this binary loaded is not the one this test reads", walked, name)
 		}
-		entry = child
 		walked += "/" + name
 	}
-	if entry.Type == nil || entry.Type.Enum == nil {
+	entry := cursor.Node()
+	if entry.Type == nil || len(entry.Type.Enums) == 0 {
 		t.Fatalf("%s is not an enumeration, so it declares no vocabulary to compare", walked)
 	}
-	values := slices.Clone(entry.Type.Enum.Names())
-	slices.Sort(values)
-	return values
-}
-
-func childEntry(entry *gyang.Entry, name string) *gyang.Entry {
-	if entry.Dir == nil {
-		return nil
-	}
-	return entry.Dir[name]
+	return configyang.EnumValueNames(entry)
 }
 
 // TestMetricStyleVocabularyMatchesModel checks both directions of the

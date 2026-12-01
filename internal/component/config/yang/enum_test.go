@@ -180,11 +180,10 @@ func TestEnumValueSummariesFollowATypedef(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Resolve: %v", err)
 	}
-	entry := schema.GetEntry("ze-typedef-enum-conf")
-	if entry == nil || entry.Dir["settings"] == nil {
+	settings := schema.ModuleRoot("ze-typedef-enum-conf").Child("settings")
+	if !settings.Valid() {
 		t.Fatal("the fixture module has no settings container")
 	}
-	settings := entry.Dir["settings"]
 
 	cases := []struct {
 		name string
@@ -210,7 +209,7 @@ func TestEnumValueSummariesFollowATypedef(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			leaf := settings.Dir[c.leaf]
+			leaf := settings.Child(c.leaf).Node()
 			if leaf == nil {
 				t.Fatalf("the fixture declares no settings/%s leaf", c.leaf)
 			}

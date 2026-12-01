@@ -44,7 +44,8 @@ func TestPluginFreeCachesFollowTheRegisteredModuleSet(t *testing.T) {
 		assert.Error(t, validator.Validate(leaf, 5), "%s: the validator resolves the probe leaf", stage)
 		resolved, err := yang.DefaultLoader()
 		require.NoError(t, err, stage)
-		assert.Nil(t, resolved.GetModule(module), "%s: DefaultLoader holds the probe module", stage)
+		_, held := resolved.Module(module)
+		assert.False(t, held, "%s: DefaultLoader holds the probe module", stage)
 	}
 
 	requireAbsent("before registering")
@@ -61,7 +62,8 @@ func TestPluginFreeCachesFollowTheRegisteredModuleSet(t *testing.T) {
 		assert.Error(t, validator.Validate(leaf, 11), "the validator ignores the probe leaf's range")
 		resolved, err := yang.DefaultLoader()
 		require.NoError(t, err)
-		assert.NotNil(t, resolved.GetModule(module), "DefaultLoader misses the registered probe module")
+		_, held := resolved.Module(module)
+		assert.True(t, held, "DefaultLoader misses the registered probe module")
 	}()
 
 	requireAbsent("after restoring")

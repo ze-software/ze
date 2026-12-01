@@ -16,8 +16,6 @@ import (
 	"slices"
 	"testing"
 
-	gyang "github.com/openconfig/goyang/pkg/yang"
-
 	configyang "github.com/ze-software/ze/internal/component/config/yang"
 
 	// The blank imports register the modules the augmented tree needs. ze-vrrp-conf
@@ -79,24 +77,25 @@ func augmentedInterfaceLists(t *testing.T) (augmented, plain []string) {
 	if err != nil {
 		t.Fatalf("load the YANG model: %v", err)
 	}
-	iface := loader.GetEntry(ifaceModule)
-	if iface == nil {
+	iface := loader.ModuleRoot(ifaceModule)
+	if !iface.Valid() {
 		t.Fatalf("the loaded model holds no module %s", ifaceModule)
 	}
-	root := childEntry(iface, configRoot)
+	root := iface.Child(configRoot).Node()
 	if root == nil {
 		t.Fatalf("%s holds no %q container", ifaceModule, configRoot)
 	}
-	for name, list := range root.Dir {
-		unit := childEntry(list, "unit")
+	for _, list := range root.Children {
+		name := list.Name
+		unit := list.Child("unit")
 		if unit == nil {
 			continue
 		}
-		family := childEntry(unit, familyIPv4)
+		family := unit.Child(familyIPv4)
 		if family == nil {
 			continue
 		}
-		if childEntry(family, "vrrp") != nil {
+		if family.Child("vrrp") != nil {
 			augmented = append(augmented, name)
 		} else {
 			plain = append(plain, name)
@@ -108,13 +107,6 @@ func augmentedInterfaceLists(t *testing.T) (augmented, plain []string) {
 	slices.Sort(augmented)
 	slices.Sort(plain)
 	return augmented, plain
-}
-
-func childEntry(entry *gyang.Entry, name string) *gyang.Entry {
-	if entry.Dir == nil {
-		return nil
-	}
-	return entry.Dir[name]
 }
 
 // TestGroupWalkOrderIsStable proves two sections listing the same lists in different

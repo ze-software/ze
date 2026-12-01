@@ -10,6 +10,7 @@ import (
 
 	// Blank import triggers init() registration of the web YANG module.
 	_ "github.com/ze-software/ze/internal/component/web/yang"
+	"github.com/ze-software/ze/internal/test/yangsource"
 )
 
 // TestSchema_ZeWebModule verifies ze-web-conf.yang content.
@@ -24,7 +25,7 @@ func TestSchema_ZeWebModule(t *testing.T) {
 	schema, err := loader.Resolve()
 	require.NoError(t, err)
 
-	mod := schema.GetModule("ze-web-conf")
+	mod := yangsource.Module(t, schema, "ze-web-conf")
 	require.NotNil(t, mod, "ze-web-conf module should exist")
 
 	assert.Equal(t, "urn:ze:web:conf", mod.Namespace.Name)

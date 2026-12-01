@@ -6,15 +6,14 @@
 package yang
 
 import (
-	"cmp"
 	"errors"
 	"fmt"
-	"maps"
 	"slices"
 	"strings"
 
 	gyang "github.com/openconfig/goyang/pkg/yang"
 
+	"github.com/ze-software/ze/internal/component/config/yang/model"
 	"github.com/ze-software/ze/internal/core/opererr"
 )
 
@@ -39,7 +38,6 @@ type declaredModule struct {
 	external  ExternalModule
 	name      string
 	namespace string
-	prefix    string
 }
 
 // Join answers the module set that holds every module of compiled and every
@@ -87,7 +85,6 @@ type declaredModule struct {
 // module texts compiled holds. validators MUST be the registry the validator is
 // built with (config.RegisterValidators). Safe for concurrent use.
 func Join(compiled *Resolved, externals []ExternalModule, validators *ValidatorRegistry) (*Resolved, error) {
-	set := compiled.set()
 	if validators == nil {
 		panic("BUG: yang.Join was called with no validator registry; pass the registry the validator is built with")
 	}
@@ -97,7 +94,7 @@ func Join(compiled *Resolved, externals []ExternalModule, validators *ValidatorR
 		}
 		return compiled, nil
 	}
-	declared, err := declaredModules(set, externals)
+	declared, err := declaredModules(compiled, externals)
 	if err != nil {
 		return nil, err
 	}
@@ -164,7 +161,7 @@ func DefinesConfig(external ExternalModule) (bool, error) {
 // declaredModules parses each external module alone and refuses the ones the
 // module set cannot take before any of them is added to it: a declaration that
 // differs from its text, a module name already held, a namespace already held.
-func declaredModules(set *sourcedModules, externals []ExternalModule) ([]declaredModule, error) {
+func declaredModules(set *Resolved, externals []ExternalModule) ([]declaredModule, error) {
 	namespaces := set.namespaceHolders()
 	declared := make([]declaredModule, 0, len(externals))
 	for _, external := range externals {
@@ -176,7 +173,6 @@ func declaredModules(set *sourcedModules, externals []ExternalModule) ([]declare
 			external:  external,
 			name:      module.Name,
 			namespace: module.Namespace.Name,
-			prefix:    modulePrefix(module),
 		}
 		if err := refuseDeclarationMismatch(next); err != nil {
 			return nil, err
@@ -231,57 +227,40 @@ func externalFile(external ExternalModule) string {
 	return external.Plugin + "/" + external.Module + ".yang"
 }
 
-// modulePrefix answers the prefix a module declares for itself, or its name
-// when it declares none, which Resolve then refuses.
-func modulePrefix(module *gyang.Module) string {
-	if module.Prefix == nil {
-		return module.Name
-	}
-	return module.Prefix.Name
-}
-
-// HoldsModuleText reports whether the set holds a module named name that was
-// parsed from exactly text, byte for byte: the module a caller holds the text
-// of is then the one already in the set, embedded or registered. A held name
-// with another text, and a name the set does not hold, both answer false.
+// HoldsModuleText reports whether the set holds the named module parsed
+// from exactly text, byte for byte.
 func (r *Resolved) HoldsModuleText(name, text string) bool {
-	set := r.set()
-	module := set.Modules.Modules[name]
-	if module == nil {
+	module, found := r.Module(name)
+	if !found {
 		return false
 	}
-	source := set.source(module)
-	if !source.parsed {
-		return false
+	for _, source := range module.Sources {
+		if source.Name == name {
+			return source.Text == text
+		}
 	}
-	return source.text == text
+	return false
 }
 
-// holdsName reports whether the set holds a module or a submodule named name,
-// at any revision: goyang keys the most recent revision under the bare name.
-func (m *sourcedModules) holdsName(name string) bool {
-	if m.Modules.Modules[name] != nil {
+// holdsName reports whether the set holds a module or submodule of any revision.
+func (r *Resolved) holdsName(name string) bool {
+	if _, held := r.Module(name); held {
 		return true
 	}
-	return m.Modules.SubModules[name] != nil
+	return slices.ContainsFunc(r.loadedSources, func(source model.Source) bool {
+		return source.Name == name
+	})
 }
 
-// namespaceHolders answers, for each namespace a module of the set declares,
-// the name of the module that holds it. When two modules share a namespace the
-// first by name is the one named.
-func (m *sourcedModules) namespaceHolders() map[string]string {
-	names := m.moduleNames()
-	slices.Sort(names)
+// namespaceHolders records the first module by name to hold each namespace.
+func (r *Resolved) namespaceHolders() map[string]string {
+	names := r.ModuleNames()
 	holders := make(map[string]string, len(names))
 	for _, name := range names {
-		module := m.Modules.Modules[name]
-		if module.Namespace == nil {
-			continue
+		module, _ := r.Module(name)
+		if _, held := holders[module.Namespace]; !held {
+			holders[module.Namespace] = name
 		}
-		if _, held := holders[module.Namespace.Name]; held {
-			continue
-		}
-		holders[module.Namespace.Name] = name
 	}
 	return holders
 }
@@ -309,35 +288,36 @@ func (m *sourcedModules) namespaceHolders() map[string]string {
 // leafref paths, augments and every refusal the join adds, is judged over
 // the whole joined set.
 func (r *Resolved) reloaded() (*Loader, error) {
-	m := r.set()
-	held := m.held()
-	modules := make([]*gyang.Module, 0, len(held))
-	for module := range held {
-		modules = append(modules, module)
-	}
-	slices.SortFunc(modules, func(a, b *gyang.Module) int {
-		return cmp.Compare(a.FullName(), b.FullName())
-	})
 	loader := NewLoader()
-	loaded := make(map[string]bool, len(modules))
-	for _, module := range modules {
-		if module.Name == busParticipantsModuleName {
+	loaded := make(map[string]bool, len(r.loadedSources))
+	sources := r.loadedSources
+	if len(sources) == 0 {
+		for _, name := range r.ModuleNames() {
+			module, _ := r.Module(name)
+			sources = append(sources, module.Sources...)
+		}
+	}
+	for _, source := range sources {
+		if source.Name == busParticipantsModuleName {
 			// Synthesized freshly over compiled and external modules in resolveJoined.
 			continue
 		}
-		source := m.source(module)
-		if !source.parsed {
-			panic("BUG: resolved YANG module " + module.Name + " has no recorded text; every module is loaded through Loader, which records it")
-		}
-		if loaded[source.text] {
+		if loaded[source.Text] {
 			continue
 		}
-		loaded[source.text] = true
-		if err := loader.AddModuleFromText(module.Name+".yang", source.text); err != nil {
-			return nil, fmt.Errorf("reload YANG module %s: %w", module.Name, err)
+		loaded[source.Text] = true
+		if err := loader.AddModuleFromText(source.Name+".yang", source.Text); err != nil {
+			return nil, fmt.Errorf("reload YANG module %s: %w", source.Name, err)
 		}
 	}
-	loader.modules.markJudged(r.patterns)
+	patterns := make(compiledPatterns)
+	for _, name := range r.ModuleNames() {
+		module, _ := r.Module(name)
+		for index, pattern := range module.Patterns {
+			patterns[pattern.Expression], _ = r.Pattern(name, index)
+		}
+	}
+	loader.modules.markJudged(patterns)
 	return loader, nil
 }
 
@@ -397,7 +377,7 @@ func resolveJoined(compiled *Resolved, declared []declaredModule) (*Resolved, er
 //     grouping or identity (cycleError), and skips moduleCheckErrors because
 //     goyang's Process did not run;
 //   - a leafref error belongs to the module whose statement wrote the leaf
-//     (leafrefError, yang.RootNode), which for a leaf augmented into a
+//     (leafrefError, declaration provenance), which for a leaf augmented into a
 //     compiled-in container is the augmenting module;
 //   - an extension, pattern or structure error belongs to the module those
 //     checks refuse when they judge it alone over the processed set
@@ -455,8 +435,14 @@ func resolveErrorOrigins(resolveErr error) (goyangErrs []error, moduleOwners map
 			continue
 		}
 		if leafref, isLeafref := err.(*leafrefError); isLeafref { //nolint:errorlint // one node of the walk, see above
-			if leafref.leaf.Node != nil {
-				moduleOwners[gyang.RootNode(leafref.leaf.Node).Name] = true
+			if leafref.origin.Module != "" {
+				moduleOwners[leafref.origin.Module] = true
+			}
+			continue
+		}
+		if conflict, isConflict := err.(*LinkConflict); isConflict { //nolint:errorlint // one node of the walk, see above
+			if conflict.Module != "" {
+				moduleOwners[conflict.Module] = true
 			}
 			continue
 		}
@@ -563,45 +549,25 @@ func moduleUseOf(schema *Resolved, name string, imported map[string]bool) (use m
 	if imported[name] {
 		return moduleUseAdds, false
 	}
-	module := schema.GetModule(name)
-	if module == nil {
+	module, found := schema.Module(name)
+	if !found {
 		panic("BUG: yang.moduleUseOf was asked about module " + name + ", which the set does not hold; callers pass a name of the set")
 	}
-	if len(module.Augment) > 0 {
+	if module.DeclaresAugment {
 		return moduleUseAdds, false
 	}
-	entry := schema.GetEntry(name)
+	entry := schema.ModuleRoot(name)
 	commands = declaresTreeCommand(entry)
 	if strings.HasSuffix(name, cmdModuleSuffix) && writesTreeNode(entry) {
 		return moduleUseAdds, commands
 	}
-	if len(module.RPC) > 0 {
+	if module.DeclaresRPC {
 		return moduleUseAdds, commands
 	}
-	if declaresNothing(module) {
+	if !module.HasBody {
 		return moduleUseEmpty, commands
 	}
 	return moduleUseIdle, commands
-}
-
-// declaresNothing reports whether module holds no statement any reader could
-// take: no data node, augment, uses, rpc, notification, typedef, grouping,
-// identity, extension, feature, deviation, include or extension statement.
-// What remains is its header, its imports and its revisions.
-func declaresNothing(module *gyang.Module) bool {
-	counts := []int{
-		len(module.Anydata), len(module.Anyxml), len(module.Augment), len(module.Choice),
-		len(module.Container), len(module.Deviation), len(module.Extension), len(module.Extensions),
-		len(module.Feature), len(module.Grouping), len(module.Identity), len(module.Include),
-		len(module.Leaf), len(module.LeafList), len(module.List), len(module.Notification),
-		len(module.RPC), len(module.Typedef), len(module.Uses),
-	}
-	for _, count := range counts {
-		if count > 0 {
-			return false
-		}
-	}
-	return true
 }
 
 // importedModules answers the name of each module that another module of
@@ -609,13 +575,10 @@ func declaresNothing(module *gyang.Module) bool {
 func importedModules(schema *Resolved) map[string]bool {
 	imported := map[string]bool{}
 	for _, name := range schema.ModuleNames() {
-		module := schema.GetModule(name)
-		if module == nil {
-			continue
-		}
-		for _, imp := range module.Import {
-			if imp.Name != name {
-				imported[imp.Name] = true
+		module, _ := schema.Module(name)
+		for _, imp := range module.Imports {
+			if imp.Module != name {
+				imported[imp.Module] = true
 			}
 		}
 	}
@@ -666,28 +629,21 @@ func emptyModuleRefusal(module declaredModule) error {
 // entry of the joined set and keeps the ones an external module wrote, so a
 // leaf augmented into a compiled-in container is judged too.
 func refuseUnheldRegistrations(joined *Resolved, declared []declaredModule, validators *ValidatorRegistry, firstPass []string) error {
-	owners := make(map[*gyang.Module]declaredModule, len(declared))
+	owners := make(map[string]declaredModule, len(declared))
 	for _, module := range declared {
-		owners[joined.GetModule(module.name)] = module
+		owners[module.name] = module
 	}
-	names := joined.ModuleNames()
-	slices.Sort(names)
-	for _, name := range names {
-		// An explicit stack, not recursion: an external module chooses the depth.
-		pending := []*gyang.Entry{joined.GetEntry(name)}
+	for _, name := range joined.ModuleNames() {
+		pending := []Cursor{joined.ModuleRoot(name)}
 		for len(pending) > 0 {
 			entry := pending[len(pending)-1]
 			pending = pending[:len(pending)-1]
-			if entry == nil {
+			pending = append(pending, schemaChildrenByName(entry)...)
+			node := entry.Node()
+			if node == nil {
 				continue
 			}
-			for _, child := range slices.Sorted(maps.Keys(entry.Dir)) {
-				pending = append(pending, entry.Dir[child])
-			}
-			if entry.Node == nil {
-				continue
-			}
-			owner, external := owners[gyang.RootNode(entry.Node)]
+			owner, external := owners[node.Origin.Module]
 			if !external {
 				continue
 			}
@@ -702,31 +658,18 @@ func refuseUnheldRegistrations(joined *Resolved, declared []declaredModule, vali
 	return nil
 }
 
-// hasFirstPassExtension reports whether entry carries the ze:first-pass extension.
-func hasFirstPassExtension(entry *gyang.Entry) bool {
-	for _, ext := range entry.Exts {
-		if ext.Keyword == "ze:first-pass" {
-			return true
-		}
-		if strings.HasSuffix(ext.Keyword, ":first-pass") {
-			return true
-		}
-	}
-	return false
-}
-
 // FirstPassRoots answers the sorted, deduplicated top-level config root names
 // marked with ze:first-pass across all resolved -conf modules.
 func (r *Resolved) FirstPassRoots() []string {
 	seen := make(map[string]struct{})
-	for _, modName := range r.ConfModuleNames() {
-		entry := r.GetEntry(modName)
-		if entry == nil {
-			continue
-		}
-		for name, child := range entry.Dir {
-			if hasFirstPassExtension(child) {
-				seen[name] = struct{}{}
+	for _, name := range r.ConfModuleNames() {
+		for child := range r.ModuleRoot(name).Children() {
+			node := child.Node()
+			for _, ext := range node.Extensions {
+				if MatchesExtension(ext, "first-pass") {
+					seen[node.Name] = struct{}{}
+					break
+				}
 			}
 		}
 	}
@@ -762,29 +705,25 @@ func FirstPassRoots() []string {
 //
 // entry MUST be a node owner's module wrote. A root of that name the module
 // defines itself never reaches here: refuseRedefinedRoots refused it.
-func refuseFirstPassAddition(entry *gyang.Entry, owner declaredModule, firstPass []string) error {
-	// The climb is bounded by the depth of entry, which the walk that found
-	// it already traversed.
+func refuseFirstPassAddition(entry Cursor, owner declaredModule, firstPass []string) error {
 	top := entry
-	for top.Parent != nil {
-		if top.Parent.Parent == nil {
-			break
-		}
-		top = top.Parent
+	for parent := top.Parent(); parent.Node() != nil; parent = top.Parent() {
+		top = parent
 	}
-	if top == entry {
+	if top.SameNode(entry) {
 		return nil
 	}
-	if !slices.Contains(firstPass, top.Name) {
+	topName := top.Node().Name
+	if !slices.Contains(firstPass, topName) {
 		return nil
 	}
 	plugin := quoted(owner.external.Plugin)
 	return opererr.New(
-		"Module "+quoted(owner.name)+" of plugin "+plugin+" adds "+entry.Path()+" under the config root "+quoted(top.Name)+
+		"Module "+quoted(owner.name)+" of plugin "+plugin+" adds "+entry.Path()+" under the config root "+quoted(topName)+
 			", which ze reads before it starts a plugin",
 		"ze reads the "+strings.Join(firstPass, " and ")+" blocks before any external plugin runs, from the schema compiled into ze, "+
 			"so a config that used the added name would be refused before plugin "+plugin+" declared it",
-		"move "+quoted(entry.Name)+" out of "+quoted(top.Name)+" into a config root module "+quoted(owner.name)+
+		"move "+quoted(entry.Node().Name)+" out of "+quoted(topName)+" into a config root module "+quoted(owner.name)+
 			" defines, then restart ze",
 	)
 }
@@ -793,8 +732,8 @@ func refuseFirstPassAddition(entry *gyang.Entry, owner declaredModule, firstPass
 // names that the daemon does not hold, or nil. unheldName judges the name, as
 // it does for a compiled-in module (RefuseUnheldCompiledRegistrations); this
 // refusal names the plugin whose module wrote entry.
-func unheldRegistration(entry *gyang.Entry, owner declaredModule, validators *ValidatorRegistry) error {
-	extension, name := unheldName(entry, validators)
+func unheldRegistration(entry Cursor, owner declaredModule, validators *ValidatorRegistry) error {
+	extension, name := unheldName(entry.Node(), validators)
 	if name == "" {
 		return nil
 	}
@@ -825,7 +764,7 @@ func refuseDeclarationMismatch(module declaredModule) error {
 
 // refuseNameClash refuses a module whose name the compiled-in set holds, at
 // any revision, or that an earlier external module holds.
-func refuseNameClash(set *sourcedModules, declared []declaredModule, next declaredModule) error {
+func refuseNameClash(set *Resolved, declared []declaredModule, next declaredModule) error {
 	plugin := quoted(next.external.Plugin)
 	fix := "rename module " + quoted(next.name) + " in the schema that plugin " + plugin + " declares, then restart ze"
 	if set.holdsName(next.name) {
@@ -928,7 +867,7 @@ func missingNamespaceRefusal(external ExternalModule, module string) error {
 
 // unheldRegistrationRefusal is the refusal of an extension that names a
 // registration the daemon does not hold.
-func unheldRegistrationRefusal(owner declaredModule, entry *gyang.Entry, extension, name string) error {
+func unheldRegistrationRefusal(owner declaredModule, entry Cursor, extension, name string) error {
 	plugin := quoted(owner.external.Plugin)
 	return opererr.New(
 		"Module "+quoted(owner.name)+" of plugin "+plugin+" names "+extension+" "+quoted(name)+" at "+entry.Path()+", which ze does not hold",

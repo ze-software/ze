@@ -7,12 +7,10 @@ package yang
 
 import (
 	"errors"
-	"maps"
 	"slices"
 	"strings"
 
-	gyang "github.com/openconfig/goyang/pkg/yang"
-
+	"github.com/ze-software/ze/internal/component/config/yang/model"
 	"github.com/ze-software/ze/internal/core/opererr"
 )
 
@@ -52,22 +50,22 @@ func (h commandHolder) describe() string {
 // Containers are shared as BuildCommandTree shares them, by every module.
 // The modules of compiled are not judged against each other.
 func refuseCommandConflicts(compiled, joined *Resolved, declared []declaredModule) error {
-	owners := make(map[*gyang.Module]declaredModule, len(declared))
+	owners := make(map[string]declaredModule, len(declared))
 	for _, module := range declared {
-		owners[joined.GetModule(module.name)] = module
+		owners[module.name] = module
 	}
 	paths := map[string]commandHolder{}
 	methods := map[string]commandHolder{}
 	for _, name := range compiled.moduleNamesBySuffix(cmdModuleSuffix) {
-		recordCompiledCommands(compiled.GetEntry(name), paths, methods)
+		recordCompiledCommands(compiled.ModuleRoot(name), paths, methods)
 	}
 	for _, name := range joined.moduleNamesBySuffix(cmdModuleSuffix) {
-		err := walkEntries(joined.GetEntry(name), func(entry *gyang.Entry) error {
-			method := GetCommandExtension(entry)
-			if method == "" || entry.Node == nil {
+		err := walkEntries(joined.ModuleRoot(name), func(entry Cursor) error {
+			method := GetCommandExtension(entry.Node())
+			if method == "" {
 				return nil
 			}
-			owner, external := owners[gyang.RootNode(entry.Node)]
+			owner, external := owners[entry.Node().Origin.Module]
 			if !external {
 				return nil
 			}
@@ -83,9 +81,9 @@ func refuseCommandConflicts(compiled, joined *Resolved, declared []declaredModul
 // recordCompiledCommands records the path and the wire method of each
 // ze:command a compiled-in -cmd module declares, the first holder kept: the
 // compiled-in modules share aliases and are not judged against each other.
-func recordCompiledCommands(module *gyang.Entry, paths, methods map[string]commandHolder) {
-	walkEntries(module, func(entry *gyang.Entry) error { //nolint:errcheck // the visit never fails, so the walk answers nil
-		method := GetCommandExtension(entry)
+func recordCompiledCommands(module Cursor, paths, methods map[string]commandHolder) {
+	walkEntries(module, func(entry Cursor) error { //nolint:errcheck // the visit never fails, so the walk answers nil
+		method := GetCommandExtension(entry.Node())
 		if method == "" {
 			return nil
 		}
@@ -104,7 +102,7 @@ func recordCompiledCommands(module *gyang.Entry, paths, methods map[string]comma
 // claimCommand records the ze:command an external module declares at entry,
 // or refuses it when another module holds its path or its wire method. The
 // module's own aliases may share a wire method, as compiled-in aliases do.
-func claimCommand(owner declaredModule, entry *gyang.Entry, method string, paths, methods map[string]commandHolder) error {
+func claimCommand(owner declaredModule, entry Cursor, method string, paths, methods map[string]commandHolder) error {
 	plugin := quoted(owner.external.Plugin)
 	path := commandWords(entry)
 	if holder, held := paths[path]; held && holder.module != owner.name {
@@ -112,7 +110,7 @@ func claimCommand(owner declaredModule, entry *gyang.Entry, method string, paths
 			"Module "+quoted(owner.name)+" of plugin "+plugin+" declares command "+quoted(path)+
 				", which "+holder.describe()+" already declares",
 			"ze keeps the first module that declares a command, so the command of plugin "+plugin+" would never run",
-			"rename container "+quoted(entry.Name)+" of command "+quoted(path)+" in module "+quoted(owner.name)+
+			"rename container "+quoted(entry.Node().Name)+" of command "+quoted(path)+" in module "+quoted(owner.name)+
 				" to a name no other module uses, in the schemas that plugin "+plugin+" declares, then restart ze",
 		)
 	}
@@ -218,20 +216,20 @@ type ModuleCommand struct {
 func ModuleCommands(schema *Resolved, modules []string) []ModuleCommand {
 	var commands []ModuleCommand
 	for _, name := range schema.moduleNamesBySuffix(cmdModuleSuffix) {
-		root := schema.GetEntry(name)
-		if root == nil {
+		root := schema.ModuleRoot(name)
+		if !root.Valid() {
 			continue
 		}
-		pending := []*gyang.Entry{root}
+		pending := []Cursor{root}
 		for len(pending) > 0 {
 			entry := pending[len(pending)-1]
 			pending = pending[:len(pending)-1]
-			for _, child := range entry.Dir {
-				if child.Config != gyang.TSFalse {
+			for child := range entry.Children() {
+				if child.Node().Config != model.False {
 					continue
 				}
 				pending = append(pending, child)
-				if GetCommandExtension(child) == "" {
+				if GetCommandExtension(child.Node()) == "" {
 					continue
 				}
 				writer := definingModule(child)
@@ -262,19 +260,19 @@ func commandPlugins(declared []declaredModule) string {
 // tree reads: a ze:command on a container reached, as BuildCommandTree reaches
 // it, through `config false` containers alone. The walk is an explicit stack,
 // because an external module chooses the depth.
-func declaresTreeCommand(module *gyang.Entry) bool {
-	if module == nil {
+func declaresTreeCommand(module Cursor) bool {
+	if !module.Valid() {
 		return false
 	}
-	pending := []*gyang.Entry{module}
+	pending := []Cursor{module}
 	for len(pending) > 0 {
 		entry := pending[len(pending)-1]
 		pending = pending[:len(pending)-1]
-		for _, child := range entry.Dir {
-			if child.Config != gyang.TSFalse {
+		for child := range entry.Children() {
+			if child.Node().Config != model.False {
 				continue
 			}
-			if GetCommandExtension(child) != "" {
+			if GetCommandExtension(child.Node()) != "" {
 				return true
 			}
 			pending = append(pending, child)
@@ -290,22 +288,22 @@ func declaresTreeCommand(module *gyang.Entry) bool {
 // compiled-in ze-cli-monitor-cmd gives the help of a branch other modules fill
 // with commands. The walk is an explicit stack, because an external module
 // chooses the depth.
-func writesTreeNode(module *gyang.Entry) bool {
-	if module == nil {
+func writesTreeNode(module Cursor) bool {
+	if !module.Valid() {
 		return false
 	}
-	pending := []*gyang.Entry{module}
+	pending := []Cursor{module}
 	for len(pending) > 0 {
 		entry := pending[len(pending)-1]
 		pending = pending[:len(pending)-1]
-		for _, child := range entry.Dir {
-			if child.Config != gyang.TSFalse {
+		for child := range entry.Children() {
+			if child.Node().Config != model.False {
 				continue
 			}
-			if GetCommandExtension(child) != "" {
+			if GetCommandExtension(child.Node()) != "" {
 				return true
 			}
-			if GetHelpExtension(child.Exts) != "" {
+			if GetHelpExtension(child.Node().Extensions) != "" {
 				return true
 			}
 			pending = append(pending, child)
@@ -316,26 +314,20 @@ func writesTreeNode(module *gyang.Entry) bool {
 
 // definingModule answers the name of the module that wrote entry: the module
 // whose tree holds it, or the module of the augment that added it.
-func definingModule(entry *gyang.Entry) string {
-	if entry.Node != nil {
-		if module := gyang.RootNode(entry.Node); module != nil {
-			return module.Name
-		}
+func definingModule(entry Cursor) string {
+	if node := entry.Node(); node != nil && node.Origin.Source != "" {
+		return node.Origin.Source
 	}
-	top := entry
-	for top.Parent != nil {
-		top = top.Parent
-	}
-	return top.Name
+	return entry.Module().Name
 }
 
 // commandWords answers the command an entry stands for, as an operator types
 // it: the names from the top-level container down to entry. The climb is
 // bounded by the depth of entry, which the walk that found it traversed.
-func commandWords(entry *gyang.Entry) string {
+func commandWords(entry Cursor) string {
 	var words []string
-	for node := entry; node != nil && node.Parent != nil; node = node.Parent {
-		words = append(words, node.Name)
+	for node := entry; node.Node() != nil; node = node.Parent() {
+		words = append(words, node.Node().Name)
 	}
 	slices.Reverse(words)
 	return strings.Join(words, " ")
@@ -343,24 +335,37 @@ func commandWords(entry *gyang.Entry) string {
 
 // walkEntries calls visit for every entry below module, in name order at each
 // level. An explicit stack, because an external module chooses the depth.
-func walkEntries(module *gyang.Entry, visit func(*gyang.Entry) error) error {
-	if module == nil {
+func walkEntries(module Cursor, visit func(Cursor) error) error {
+	if !module.Valid() {
 		return nil
 	}
-	pending := []*gyang.Entry{module}
+	pending := []Cursor{module}
 	for len(pending) > 0 {
 		entry := pending[len(pending)-1]
 		pending = pending[:len(pending)-1]
-		if entry != module {
+		if !entry.SameNode(module) {
 			if err := visit(entry); err != nil {
 				return err
 			}
 		}
-		names := slices.Sorted(maps.Keys(entry.Dir))
-		slices.Reverse(names)
-		for _, name := range names {
-			pending = append(pending, entry.Dir[name])
+		for _, child := range slices.Backward(schemaChildrenByName(entry)) {
+			pending = append(pending, child)
 		}
 	}
 	return nil
+}
+
+// schemaChildrenByName orders the direct entries the old schema directory
+// exposed. RPC parameters are traversed separately by PublishedRPCs.
+func schemaChildrenByName(parent Cursor) []Cursor {
+	var children []Cursor
+	for child := range parent.Children() {
+		if !child.Node().IsOperationSection() {
+			children = append(children, child)
+		}
+	}
+	slices.SortFunc(children, func(a, b Cursor) int {
+		return strings.Compare(a.Node().Name, b.Node().Name)
+	})
+	return children
 }

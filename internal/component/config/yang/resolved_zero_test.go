@@ -23,19 +23,15 @@ func TestResolvedZeroValueIsABug(t *testing.T) {
 		"nil":           nil,
 	}
 	operations := map[string]func(*yang.Resolved){
-		"GetModule":        func(r *yang.Resolved) { r.GetModule("ze-types") },
-		"GetEntry":         func(r *yang.Resolved) { r.GetEntry("ze-types") },
+		"Module":           func(r *yang.Resolved) { r.Module("ze-types") },
+		"ModuleRoot":       func(r *yang.Resolved) { r.ModuleRoot("ze-types") },
 		"ModuleNames":      func(r *yang.Resolved) { r.ModuleNames() },
 		"ConfModuleNames":  func(r *yang.Resolved) { r.ConfModuleNames() },
 		"APIModuleNames":   func(r *yang.Resolved) { r.APIModuleNames() },
 		"BuildCommandTree": func(r *yang.Resolved) { yang.BuildCommandTree(r) },
 		"PathToArgDefs":    func(r *yang.Resolved) { yang.PathToArgDefs(r) },
 		"PublishedRPCs":    func(r *yang.Resolved) { _, _ = yang.PublishedRPCs(r) },
-		// The staged benchmark's rechecks (loader_stages.go).
-		"RecheckExtensions": func(r *yang.Resolved) { _ = r.RecheckExtensions() },
-		"RecheckPatterns":   func(r *yang.Resolved) { _ = r.RecheckPatterns() },
-		"RecheckStructure":  func(r *yang.Resolved) { _ = r.RecheckStructure() },
-		"RecheckReferences": func(r *yang.Resolved) { _ = r.RecheckReferences() },
+		"CheckReferences":  func(r *yang.Resolved) { _ = r.CheckReferences() },
 	}
 	for valueName, value := range values {
 		for operationName, operation := range operations {

@@ -15,15 +15,13 @@ package aihelp
 import (
 	"errors"
 	"fmt"
-	"maps"
 	"slices"
 	"strings"
-
-	gyang "github.com/openconfig/goyang/pkg/yang"
 
 	"github.com/ze-software/ze/internal/component/command"
 	cmdregistry "github.com/ze-software/ze/internal/component/command/registry"
 	"github.com/ze-software/ze/internal/component/config/yang"
+	"github.com/ze-software/ze/internal/component/config/yang/model"
 	_ "github.com/ze-software/ze/internal/component/hub/yang" // registers the owner of environment
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
@@ -260,11 +258,11 @@ func Services() ([]Service, error) {
 		return nil, err
 	}
 
-	hub := schema.GetEntry("ze-hub-conf")
-	if hub == nil {
+	hub := schema.ModuleRoot("ze-hub-conf")
+	if !hub.Valid() {
 		return nil, errors.New("YANG reference: ze-hub-conf is missing")
 	}
-	environment := hub.Dir["environment"]
+	environment := hub.Child("environment").Node()
 	if environment == nil {
 		return nil, errors.New("YANG reference: ze-hub-conf is missing its environment container")
 	}
@@ -275,29 +273,26 @@ func Services() ([]Service, error) {
 	}
 
 	var services []Service
-	for _, svcName := range slices.Sorted(maps.Keys(environment.Dir)) {
-		svcEntry := environment.Dir[svcName]
-		if svcEntry.Kind != gyang.DirectoryEntry {
+	for _, node := range schemaChildrenByName(environment) {
+		if node.Kind != model.NodeContainer && node.Kind != model.NodeList {
 			continue
 		}
-
 		svc := Service{
-			Name:      svcName,
-			ShortHelp: yang.GetHelpExtension(svcEntry.Exts),
-			EnvVars:   serviceEnvVars(svcName, envKeys),
+			Name:      node.Name,
+			ShortHelp: yang.GetHelpExtension(node.Extensions),
+			EnvVars:   serviceEnvVars(node.Name, envKeys),
 		}
 
-		for _, leafName := range slices.Sorted(maps.Keys(svcEntry.Dir)) {
-			child := svcEntry.Dir[leafName]
+		for _, child := range schemaChildrenByName(node) {
 			leaf := ServiceLeaf{
-				Name:      leafName,
-				ShortHelp: yang.GetHelpExtension(child.Exts),
+				Name:      child.Name,
+				ShortHelp: yang.GetHelpExtension(child.Extensions),
 			}
 			if child.Type != nil {
 				leaf.Type = child.Type.Name
 			}
-			if len(child.Default) > 0 {
-				leaf.Default = child.Default[0]
+			if len(child.Defaults) > 0 {
+				leaf.Default = child.Defaults[0]
 			}
 			svc.Leaves = append(svc.Leaves, leaf)
 		}
@@ -306,6 +301,14 @@ func Services() ([]Service, error) {
 	}
 
 	return services, nil
+}
+
+func schemaChildrenByName(node *model.Node) []*model.Node {
+	children := slices.Clone(node.Children)
+	slices.SortFunc(children, func(left, right *model.Node) int {
+		return strings.Compare(left.Name, right.Name)
+	})
+	return children
 }
 
 // serviceEnvVars returns, sorted, the env var keys in one service's own group:

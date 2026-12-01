@@ -21,7 +21,7 @@ type identityEdges struct {
 // identityClosure indexes all selected identities and derives their transitive
 // descendants. A child introduced by a newly selected module can extend a
 // base already used by another module's identityref.
-func (s *Linked) identityClosure() (map[model.QualifiedName][]model.QualifiedName, error) {
+func (s *Resolved) identityClosure() (map[model.QualifiedName][]model.QualifiedName, error) {
 	edges := make(map[model.QualifiedName]*identityEdges)
 	var ordered []model.QualifiedName
 	for _, name := range s.names {

@@ -16,7 +16,7 @@ import (
 )
 
 // TestCompiledInSetHasOneDefinerPerConfigNode reads the resolved entries
-// before schema lowering can merge roots. The CLI test binary links the
+// before schema lowering. The CLI test binary links the
 // generated plugin composition root and runs with the same feature tags as
 // the daemon.
 // VALIDATES: Each registered config root has one declaring module and
@@ -28,9 +28,10 @@ func TestCompiledInSetHasOneDefinerPerConfigNode(t *testing.T) {
 
 	owners := map[string][]string{}
 	for _, module := range resolved.ConfModuleNames() {
-		entry := resolved.GetEntry(module)
-		require.NotNil(t, entry, "resolved config module %s has no entry", module)
-		for name := range entry.Dir {
+		root := resolved.ModuleRoot(module)
+		require.True(t, root.Valid(), "resolved config module %s has no entry", module)
+		for child := range root.Children() {
+			name := child.Node().Name
 			owners[name] = append(owners[name], module)
 		}
 	}

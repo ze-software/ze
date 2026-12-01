@@ -13,9 +13,8 @@ import (
 	"slices"
 	"strings"
 
-	gyang "github.com/openconfig/goyang/pkg/yang"
-
 	"github.com/ze-software/ze/internal/component/config/yang"
+	"github.com/ze-software/ze/internal/component/config/yang/model"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
@@ -392,11 +391,9 @@ func ValidatorSectionCoverage() (ValidatorCoverage, error) {
 	cov := ValidatorCoverage{Declaring: make(map[string]bool)}
 	unaccounted := make(map[string]bool)
 	for _, modName := range loader.ConfModuleNames() {
-		entry := loader.GetEntry(modName)
-		if entry == nil || entry.Dir == nil {
-			continue
-		}
-		for section, sectionEntry := range entry.Dir {
+		for child := range loader.ModuleRoot(modName).Children() {
+			sectionEntry := child.Node()
+			section := sectionEntry.Name
 			if !subtreeDeclaresValidator(sectionEntry, reg) {
 				continue
 			}
@@ -432,11 +429,15 @@ func KnownUnwalkedValidatorSections() map[string]string {
 // ze:validate that refuses something. The recursion is over a resolved YANG
 // tree, which is finite and built from modules this binary compiled in, never
 // from operator input.
-func subtreeDeclaresValidator(entry *gyang.Entry, reg *yang.ValidatorRegistry) bool {
+func subtreeDeclaresValidator(entry *model.Node, reg *yang.ValidatorRegistry) bool {
 	if annotationRefuses(yang.GetValidateExtension(entry), reg) {
 		return true
 	}
-	for _, child := range entry.Dir {
+	switch entry.Kind {
+	case model.NodeRPC, model.NodeAction:
+		return false
+	}
+	for _, child := range entry.Children {
 		if subtreeDeclaresValidator(child, reg) {
 			return true
 		}

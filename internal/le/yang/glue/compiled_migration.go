@@ -24,20 +24,12 @@ func renderCompiledMigration(root, modulePath string, snapshot *sourceSnapshot, 
 		return nil, fmt.Errorf("%s: ExaBGP migration requires a YANG module", declaration.location)
 	}
 	name := declaration.ref.name
-	resolved, err := resolveCompiledFiles(inputs[name])
+	modules, resolved, err := compileFiles(inputs[name])
 	if err != nil {
 		return nil, err
 	}
-	entry := resolved.GetEntry(name)
-	if entry == nil {
-		return nil, fmt.Errorf("%s: ExaBGP migration module %s did not resolve", source.path, name)
-	}
-	if err := config.LoadYANGModule(config.NewSchema(), entry); err != nil {
+	if err := config.LoadYANGModule(config.NewSchema(), resolved, name); err != nil {
 		return nil, fmt.Errorf("%s: %w", source.path, err)
-	}
-	modules, err := compileModuleValues(resolved)
-	if err != nil {
-		return nil, err
 	}
 	for _, module := range modules {
 		if module.Name != name {

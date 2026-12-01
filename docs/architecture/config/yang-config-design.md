@@ -342,8 +342,11 @@ refuses it.
 
 YANG modules are loaded in two phases at startup.
 
-<!-- source: internal/component/config/yang/loader.go -- LoadEmbedded, LoadRegistered, DefaultLoader, Resolve, Resolved, ErrLoaderResolved -->
-<!-- source: internal/component/config/yang/command.go -- BuildCommandTree, compiledPatterns.compiled -->
+<!-- source: internal/component/config/yang/loader.go -- LoadEmbedded, LoadRegistered, DefaultLoader, ErrLoaderResolved -->
+<!-- source: internal/component/config/yang/loader_boundary.go -- Loader.Resolve, Loader.Compile -->
+<!-- source: internal/component/config/yang/link.go -- Resolved, Link, Resolved.Pattern -->
+<!-- source: internal/component/config/yang/cursor.go -- Resolved.ModuleRoot, Cursor.DefinitionChildren -->
+<!-- source: internal/component/config/yang/command.go -- BuildCommandTree -->
 <!-- source: internal/le/doc/yangcontract/usage.go -- usageBaseline -->
 
 ### Phase 1: Embedded (bootstrap)
@@ -374,14 +377,14 @@ snapshot without changing registered names, text, provenance or the schema gener
 error, each naming its module, so one broken module does not hide the modules
 registered after it.
 
-After both phases, `Resolve()` resolves all cross-module imports via goyang and
-runs the checks above. It is the one transition from loading to reading, and it
-answers a distinct type:
+After both phases, `Resolve()` resolves imports and checks the source through
+the compiler, emits the declarations, then links their grafts and checks the
+qualified references. Readers receive the linked schema:
 
 | Type | Holds | Operations |
 |------|-------|------------|
 | `Loader` | Modules added, not yet checked | `LoadEmbedded`, `LoadRegistered`, `AddModuleFromText`, `AddModuleFromFile`, `Resolve`; `StageProcess` for the staged benchmark |
-| `Resolved` | A module set every check passed, and every pattern `checkPatterns` compiled, keyed by its text | `GetModule`, `GetEntry`, `ModuleNames`, `ConfModuleNames`, `APIModuleNames`; `RecheckExtensions`, `RecheckPatterns`, `RecheckStructure`, `RecheckReferences` for the staged benchmark |
+| `Resolved` | The immutable linked declarations, qualified paths, compiled patterns and derived identities | `Module`, `ModuleRoot`, `ModuleNames`, `ConfModuleNames`, `APIModuleNames`, `CheckReferences` |
 
 Only a successful `Resolve` (or `DefaultLoader`) produces a `Resolved`, and
 every reader of a checked module set takes one: `BuildCommandTree`, the
@@ -393,34 +396,19 @@ command lowering reads each argument's patterns from the `Resolved` rather than
 compiling them again; a pattern it does not find there is a lowering that
 reads a pattern the check never saw, a Ze defect, and panics with a `BUG`.
 
-`Resolve` runs once. Go leaves the `Loader` usable after it, and the `Resolved`
-shares its module set, so every load and every further `Resolve` after the
-first, successful or not, returns `ErrLoaderResolved`. The zero value and nil
-of `Resolved` compile in any package; only Ze code can build one, and every
-accessor on one ends in a `BUG` panic rather than answering an empty module
-set.
+`Resolve` consumes the loader. Further loads and resolution attempts return
+`ErrLoaderResolved`, including after a failed resolution. The parser's data
+stays private to the compiler. Readers traverse `ModuleRoot` cursors in
+statement order and treat their modules and nodes as immutable. A nil or
+zero-value `Resolved` panics on access.
 
-The build can also run one stage at a time, so the cost of each is measured
-alone (`loader_stages.go`). `StageLoad` performs the load `resolveDefault`
-performs, `Loader.StageProcess` runs goyang's `Process` and leaves the loader
-resolved as `Resolve` would, and the `Recheck` methods of a `Resolved` run one
-of `Resolve`'s checks again over its module set, which no check writes to.
-`ForgetCompiledPatterns` empties the process-wide pattern cache, so a pattern
-check compiles every pattern as a process's first `Resolve` does. A joined
-`Resolved` (`Join`) holds compiled-in modules the join marked judged, which
-the extension, pattern and structure checks skip, so their rechecks refuse
-such a set with `ErrRecheckJoinedSet` rather than measure the external
-modules under the whole check's name; the leafref recheck judges every module
-and runs on any `Resolved`. Each entry runs the stage function itself, never
-a copy of its body, and `TestStagesRunEveryStageOfResolve` refuses a call
-`Resolve` or `resolveDefault` gains on their `Loader`, or of a package
-function, that the file does not call. A stage added inside one of the
-functions they call is measured on that function's line. The one user is
-`BenchmarkSchemaBuildStages` (`internal/component/plugin/all`, where every
-module is registered), which prints one line per stage (load, process, each
-check, the whole `Resolve`, and the lowering to `config.Schema`) with its
-allocations and the module count it measured.
-<!-- source: internal/component/config/yang/loader_stages.go -- StageLoad, StageProcess, RecheckStructure, ErrRecheckJoinedSet, ForgetCompiledPatterns -->
+`BenchmarkSchemaBuildStages` measures each stage and its allocations for the
+module set selected by the build tags. It times loading, goyang processing,
+the source checks, emission, linking, qualified-reference checks and lowering
+into `config.Schema`. `CompilerStages` runs the same source checks as
+`Resolve`, and refuses to recheck a joined compiler input that already marked
+some modules checked. The linked reference check can traverse a joined set.
+<!-- source: internal/component/config/yang/loader_stages.go -- StageLoad, Loader.StageProcess, CompilerStages.RecheckStructure, ErrRecheckJoinedSet, ForgetCompiledPatterns -->
 <!-- source: internal/component/plugin/all/schema_build_bench_test.go -- BenchmarkSchemaBuildStages -->
 
 `DefaultLoader()` runs both phases and `Resolve()`, and it is strict: nothing is
@@ -459,14 +447,10 @@ and `RegisterModuleForTest` advance and the latter's restore puts back, so a
 test that registers a module for its own duration is answered over that module
 set. Once the process published the modules of its external plugins, the entry
 holds the compiled-in set joined to them ("Publishing the joined set to the
-whole process", below). The shared `Resolved` is read-only. Its `Loader` is unreachable and its
-module set refuses every load (`ErrLoaderResolved`). `Resolve` has already
-converted every module and submodule to its entry tree, so `GetEntry` reads
-goyang's lock-guarded entry cache and concurrent readers are safe. A caller
-MUST NOT write to an entry or a module it reads. A loader built from text
-(`AddModuleFromText`) and the set the join answers for module texts
-(`YANGSchemaWithPlugins`, below) are not shared, because that module set is
-the caller's own. The plugin-free
+whole process", below). The shared `Resolved` supports concurrent reads of
+its immutable linked modules. A caller compiling its own text or passing
+module texts to `YANGSchemaWithPlugins` receives its own linked schema. The
+plugin-free
 `config.YANGSchema()` and `config.YANGValidator()` are built over
 `DefaultLoader`'s `Resolved` and cached against that same `Resolved`
 (`resolvedCache`), so the schema, the value validator and the completer always

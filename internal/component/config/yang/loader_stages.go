@@ -18,6 +18,8 @@ package yang
 import (
 	"errors"
 	"fmt"
+
+	"github.com/ze-software/ze/internal/component/config/yang/model"
 )
 
 // StageLoad loads every embedded and registered module into a new Loader: the
@@ -55,6 +57,37 @@ func (l *Loader) StageProcess() error {
 	return l.process()
 }
 
+// CompilerStages holds a checked compiler intermediate for stage measurement.
+// It exposes checks and lowering stages without retaining the intermediate in Resolved.
+type CompilerStages struct {
+	raw *rawResolved
+}
+
+// StageResolve runs the source compiler checks and returns the stage input.
+func (l *Loader) StageResolve() (*CompilerStages, error) {
+	raw, err := l.resolveRaw()
+	if err != nil {
+		return nil, err
+	}
+	return &CompilerStages{raw: raw}, nil
+}
+
+// StageEmit measures conversion of checked YANG into compiled declarations.
+func (r *CompilerStages) StageEmit() ([]*model.Module, error) {
+	return emitRaw(r.raw)
+}
+
+// StageLink measures composition of compiled declarations. Reference checking
+// is measured separately with CheckReferences on the linked result.
+func StageLink(modules []*model.Module) (*Resolved, error) {
+	return linkDeclarations(modules)
+}
+
+// StageReferences measures the linked schema's leafref checks.
+func StageReferences(resolved *Resolved) error {
+	return resolved.CheckReferences()
+}
+
 // ErrRecheckJoinedSet marks a recheck of the extension, pattern or structure
 // check asked of a Resolved the join built (Join, through reloaded and
 // markJudged). Those three checks skip every module the join marked judged,
@@ -69,7 +102,7 @@ var ErrRecheckJoinedSet = errors.New("YANG recheck asked of a joined module set"
 // goyang's Process; for a Resolved that Resolve built from StageLoad's Loader
 // the verdict is nil. On a joined Resolved it answers ErrRecheckJoinedSet and
 // runs nothing.
-func (r *Resolved) RecheckExtensions() error {
+func (r *CompilerStages) RecheckExtensions() error {
 	l, err := r.recheckLoader()
 	if err != nil {
 		return err
@@ -83,7 +116,7 @@ func (r *Resolved) RecheckExtensions() error {
 // life of the process, so a caller measuring what the first Resolve of a
 // process pays calls ForgetCompiledPatterns before each run. On a joined
 // Resolved it answers ErrRecheckJoinedSet and runs nothing.
-func (r *Resolved) RecheckPatterns() error {
+func (r *CompilerStages) RecheckPatterns() error {
 	l, err := r.recheckLoader()
 	if err != nil {
 		return err
@@ -95,7 +128,7 @@ func (r *Resolved) RecheckPatterns() error {
 // RecheckStructure runs Resolve's structure check (checkStructure) again over
 // r's module set, and answers its verdict. On a joined Resolved it answers
 // ErrRecheckJoinedSet and runs nothing.
-func (r *Resolved) RecheckStructure() error {
+func (r *CompilerStages) RecheckStructure() error {
 	l, err := r.recheckLoader()
 	if err != nil {
 		return err
@@ -103,21 +136,13 @@ func (r *Resolved) RecheckStructure() error {
 	return l.checkStructure()
 }
 
-// RecheckReferences runs Resolve's leafref check (checkReferences) again over
-// r, the Resolved Resolve builds once the other checks passed, and answers its
-// verdict. checkReferences judges every module of the set, a joined one too,
-// so it runs on any Resolved.
-func (r *Resolved) RecheckReferences() error {
-	return checkReferences(r)
-}
-
 // recheckLoader answers a Loader over r's module set, for the checks that are
 // Loader methods, or ErrRecheckJoinedSet when the join marked modules of the
 // set judged: those checks would skip them. The set is resolved, so this
 // Loader refuses every load and every Resolve (ErrLoaderResolved), and it
 // never leaves this file.
-func (r *Resolved) recheckLoader() (*Loader, error) {
-	m := r.set()
+func (r *CompilerStages) recheckLoader() (*Loader, error) {
+	m := r.raw.set()
 	if len(m.judged) > 0 {
 		return nil, fmt.Errorf("%w: the check skips the %d modules the join marked judged; "+
 			"recheck the Resolved that Loader.Resolve answers for StageLoad's Loader", ErrRecheckJoinedSet, len(m.judged))

@@ -6,9 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	gyang "github.com/openconfig/goyang/pkg/yang"
-
 	"github.com/ze-software/ze/internal/component/config/yang"
+	"github.com/ze-software/ze/internal/component/config/yang/model"
 )
 
 // helpEntry answers one declaration of a node: a container carrying its own
@@ -18,17 +17,13 @@ import (
 // can check that one sentence written twice is shown once. The row for
 // declarations that summarize the node differently is in
 // completer_help_summary_merge_test.go.
-func helpEntry(help, child string) *gyang.Entry {
+func helpEntry(help, child string) *model.Node {
 	const name = "interface"
-	return &gyang.Entry{
+	return &model.Node{
 		Name:        name,
 		Description: help,
-		Exts: []*gyang.Statement{{
-			Keyword:     yang.HelpExtensionKeyword,
-			HasArgument: true,
-			Argument:    "An interface.",
-		}},
-		Dir: map[string]*gyang.Entry{child: {Name: child}},
+		Extensions:  []model.Extension{yang.MakeHelpExtension("An interface.")},
+		Children:    []*model.Node{{Name: child}},
 	}
 }
 
@@ -41,7 +36,7 @@ func TestMergeKeepsEveryDeclarationsHelp(t *testing.T) {
 	first := helpEntry("What an interface is.", "backend")
 	second := helpEntry("What the QoS plugin attaches here.", "class-of-service")
 
-	merged := mergeAugmentedEntries([]*gyang.Entry{first, second})
+	merged := mergeAugmentedEntries([]*model.Node{first, second})
 	help := entryDescription(merged)
 
 	if !strings.Contains(help, "What an interface is.") {
@@ -50,16 +45,16 @@ func TestMergeKeepsEveryDeclarationsHelp(t *testing.T) {
 	if !strings.Contains(help, "What the QoS plugin attaches here.") {
 		t.Errorf("merged help lost the second declaration: %q", help)
 	}
-	if _, ok := merged.Dir["backend"]; !ok {
+	if merged.Child("backend") == nil {
 		t.Error("merged entry lost the first declaration's child")
 	}
-	if _, ok := merged.Dir["class-of-service"]; !ok {
+	if merged.Child("class-of-service") == nil {
 		t.Error("merged entry lost the second declaration's child")
 	}
 	if got := entryDescription(first); got != "What an interface is." {
 		t.Errorf("the input entry was mutated: %q", got)
 	}
-	if got := yang.GetHelpExtension(merged.Exts); got != "An interface." {
+	if got := yang.GetHelpExtension(merged.Extensions); got != "An interface." {
 		t.Errorf("merged summary = %q, want the one summary both declarations carry", got)
 	}
 }
@@ -69,7 +64,7 @@ func TestMergeKeepsEveryDeclarationsHelp(t *testing.T) {
 // operator reads it once.
 func TestMergeRepeatsNoHelpTwice(t *testing.T) {
 	same := "One sentence, written twice."
-	merged := mergeAugmentedEntries([]*gyang.Entry{
+	merged := mergeAugmentedEntries([]*model.Node{
 		helpEntry(same, "backend"),
 		helpEntry(same, "class-of-service"),
 	})
@@ -84,7 +79,7 @@ func TestMergeRepeatsNoHelpTwice(t *testing.T) {
 func TestMergeLeavesASingleDeclarationAlone(t *testing.T) {
 	only := helpEntry("The only explanation.", "backend")
 
-	if merged := mergeAugmentedEntries([]*gyang.Entry{only}); merged != only {
+	if merged := mergeAugmentedEntries([]*model.Node{only}); merged != only {
 		t.Error("a single declaration was wrapped rather than returned unchanged")
 	}
 }
@@ -94,10 +89,10 @@ func TestMergeLeavesASingleDeclarationAlone(t *testing.T) {
 // The silent declaration must not erase the written one, whichever order the
 // module names sort in.
 func TestMergeKeepsTheHelpOfTheDeclarationThatCarriesOne(t *testing.T) {
-	silent := &gyang.Entry{Name: "interface", Dir: map[string]*gyang.Entry{"class-of-service": {Name: "class-of-service"}}}
+	silent := &model.Node{Name: "interface", Children: []*model.Node{{Name: "class-of-service"}}}
 	written := helpEntry("The explanation the operator needs.", "backend")
 
-	merged := mergeAugmentedEntries([]*gyang.Entry{silent, written})
+	merged := mergeAugmentedEntries([]*model.Node{silent, written})
 	if got := entryDescription(merged); got != "The explanation the operator needs." {
 		t.Errorf("help = %q, want the written explanation", got)
 	}

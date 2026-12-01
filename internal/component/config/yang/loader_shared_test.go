@@ -5,7 +5,7 @@ import (
 	"sync"
 	"testing"
 
-	gyang "github.com/openconfig/goyang/pkg/yang"
+	"github.com/ze-software/ze/internal/component/config/yang/model"
 )
 
 // sharedProbeModule is a valid module no shipped package registers, so its
@@ -65,11 +65,11 @@ func TestDefaultLoaderResolvesOncePerModuleSet(t *testing.T) {
 		restore()
 		t.Fatal("a registered probe module was answered from the cached Resolved of the set without it")
 	}
-	if probed.GetModule("ze-probe-shared") == nil {
+	if _, found := probed.Module("ze-probe-shared"); !found {
 		restore()
 		t.Fatal("the Resolved answered after registering the probe does not hold it")
 	}
-	if first.GetModule("ze-probe-shared") != nil {
+	if _, found := first.Module("ze-probe-shared"); found {
 		restore()
 		t.Fatal("the shared Resolved gained a module registered after it was resolved")
 	}
@@ -79,36 +79,46 @@ func TestDefaultLoaderResolvesOncePerModuleSet(t *testing.T) {
 	if err != nil {
 		t.Fatalf("DefaultLoader after the restore: %v", err)
 	}
-	if restored.GetModule("ze-probe-shared") != nil {
+	if _, found := restored.Module("ze-probe-shared"); found {
 		t.Fatal("after the restore DefaultLoader still answered the probe's module set")
 	}
 }
 
 // TestDefaultLoaderSharedSchemaIsReadOnly proves the Resolved every caller
-// shares cannot take a new module and is read, not rebuilt, by GetEntry.
+// shares cannot take a new module and is read, not rebuilt, by Module.
 //
-// VALIDATES: a Loader over the shared module set refuses AddModuleFromText and
-// Resolve with ErrLoaderResolved; GetEntry answers the same entry pointer on
+// VALIDATES: a Loader resolved over the same inputs refuses AddModuleFromText and
+// Resolve with ErrLoaderResolved; Module answers the same module pointer on
 // every call for every module, from 16 goroutines at once.
 // PREVENTS: one caller's addition reaching every other holder of the shared
-// schema unchecked, and GetEntry building entries concurrently into the shared
+// schema unchecked, and Module building modules concurrently into the shared
 // set (a data race the -race run of this test catches).
-// Method: the Loader is the only API that adds a module, so the test wraps the
-// shared set in one; the concurrent walk runs under the race detector.
+// Method: the Loader is the only API that adds a module, so the test resolves the same
+// inputs in a Loader; the concurrent walk runs under the race detector.
 func TestDefaultLoaderSharedSchemaIsReadOnly(t *testing.T) {
 	shared, err := DefaultLoader()
 	if err != nil {
 		t.Fatalf("DefaultLoader: %v", err)
 	}
 
-	loader := &Loader{modules: shared.set()}
+	loader, err := StageLoad()
+	if err != nil {
+		t.Fatalf("StageLoad: %v", err)
+	}
+	separate, err := loader.Resolve()
+	if err != nil {
+		t.Fatalf("Resolve: %v", err)
+	}
 	if err := loader.AddModuleFromText("ze-probe-shared.yang", sharedProbeModule); !errors.Is(err, ErrLoaderResolved) {
 		t.Fatalf("adding a module to the shared set answered %v, want ErrLoaderResolved", err)
 	}
 	if _, err := loader.Resolve(); !errors.Is(err, ErrLoaderResolved) {
 		t.Fatalf("resolving the shared set again answered %v, want ErrLoaderResolved", err)
 	}
-	if shared.GetModule("ze-probe-shared") != nil {
+	if _, found := separate.Module("ze-probe-shared"); found {
+		t.Fatal("a refused addition still reached its compiled set")
+	}
+	if _, found := shared.Module("ze-probe-shared"); found {
 		t.Fatal("a refused addition still reached the shared set")
 	}
 
@@ -116,16 +126,16 @@ func TestDefaultLoaderSharedSchemaIsReadOnly(t *testing.T) {
 	if len(names) == 0 {
 		t.Fatal("the shared schema holds no module")
 	}
-	entries := make(map[string]*gyang.Entry, len(names))
+	entries := make(map[string]*model.Module, len(names))
 	for _, name := range names {
-		entries[name] = shared.GetEntry(name)
+		entries[name], _ = shared.Module(name)
 	}
 	var wg sync.WaitGroup
 	for range 16 {
 		wg.Go(func() {
 			for _, name := range names {
-				if shared.GetEntry(name) != entries[name] {
-					t.Errorf("GetEntry(%q) rebuilt the entry tree instead of reading the resolved one", name)
+				if module, _ := shared.Module(name); module != entries[name] {
+					t.Errorf("Module(%q) rebuilt the entry tree instead of reading the resolved one", name)
 				}
 			}
 		})

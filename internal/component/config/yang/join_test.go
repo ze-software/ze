@@ -145,27 +145,27 @@ func TestJoinAcceptsOwnRoot(t *testing.T) {
 	if joined == compiled {
 		t.Fatal("Join answered the compiled-in set, want a set that also holds the external module")
 	}
-	entry := joined.GetEntry("acme-monitor-conf")
-	if entry == nil {
+	entry := joined.ModuleRoot("acme-monitor-conf")
+	if !entry.Valid() {
 		t.Fatal("the joined set lacks acme-monitor-conf")
 	}
-	root := entry.Dir["acme-monitor"]
-	if root == nil {
+	root := entry.Child("acme-monitor")
+	if !root.Valid() {
 		t.Fatal("acme-monitor-conf lacks its top-level node acme-monitor")
 	}
-	interval := root.Dir["interval"]
-	if interval == nil {
+	interval := root.Child("interval")
+	if !interval.Valid() {
 		t.Fatal("acme-monitor lacks leaf interval")
 	}
-	if len(interval.Type.Range) != 1 {
-		t.Fatalf("leaf interval carries %d range parts, want 1", len(interval.Type.Range))
+	if len(interval.Node().Type.Ranges) != 1 {
+		t.Fatalf("leaf interval carries %d range parts, want 1", len(interval.Node().Type.Ranges))
 	}
 	for _, name := range []string{"ze-join-base-conf", "ze-join-shared-conf", "ze-extensions", "ze-types"} {
-		if joined.GetModule(name) == nil {
+		if _, held := joined.Module(name); !held {
 			t.Errorf("the joined set lost compiled-in module %s", name)
 		}
 	}
-	if compiled.GetModule("acme-monitor-conf") != nil {
+	if _, held := compiled.Module("acme-monitor-conf"); held {
 		t.Error("the join added the external module to the compiled-in set it was given")
 	}
 }
@@ -338,23 +338,23 @@ func TestJoinAcceptsAugmentOfSharedContainer(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Join: %v", err)
 	}
-	service := joined.GetEntry("ze-join-base-conf").Dir["service"]
-	if service == nil {
+	service := joined.ModuleRoot("ze-join-base-conf").Child("service")
+	if !service.Valid() {
 		t.Fatal("the joined set lacks container service of ze-join-base-conf")
 	}
-	if service.Dir["chrony"] == nil {
+	if !service.Child("chrony").Valid() {
 		t.Error("container service lacks the augmented child chrony")
 	}
-	original := compiled.GetEntry("ze-join-base-conf").Dir["service"]
+	original := compiled.ModuleRoot("ze-join-base-conf").Child("service")
 	for _, name := range []string{"resolver", "relay"} {
-		if service.Dir[name] == nil {
+		if !service.Child(name).Valid() {
 			t.Errorf("container service lost its compiled-in child %s", name)
 		}
-		if original.Dir[name] == nil {
+		if !original.Child(name).Valid() {
 			t.Errorf("the join removed compiled-in child %s from its input", name)
 		}
 	}
-	if original.Dir["chrony"] != nil {
+	if original.Child("chrony").Valid() {
 		t.Error("the join augmented the compiled-in set it was given")
 	}
 }

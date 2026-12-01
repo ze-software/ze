@@ -3,22 +3,22 @@
     "rid": "RFC7950-9.10.3-1",
     "polarity": "positive",
     "unit": "internal/component/config/yang/rfc7950_reference_test.go::TestRFC7950IdentityrefOtherModule",
-    "unit-sha": "10b9e120831089ef",
+    "unit-sha": "3b663660ab41c5f2",
     "claim-sha": "a770d1917c649dd9",
-    "route": "revert",
-    "producer": "internal/component/config/yang/validator_reference.go::identityPrefixed",
-    "producer-sha": "33831a789f42ed28",
-    "break": "body of identityPrefixed replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/config/yang/compiled_identity_validation.go::validateIdentityref",
+    "producer-sha": "05262863f726b028",
+    "break": "line 37: \"if prefix != source \u0026\u0026 prefix != declaredPrefix {\" -\u003e \"if prefix != source || prefix != declaredPrefix {\""
   },
   {
     "rid": "RFC7950-9.10.3-1",
     "polarity": "negative",
     "unit": "internal/component/config/yang/rfc7950_reference_test.go::TestRFC7950IdentityrefPrefixRefused",
-    "unit-sha": "9103d3ade902f04f",
+    "unit-sha": "90b4b36bff6310ca",
     "claim-sha": "432c4efe03b7a431",
-    "route": "revert",
-    "producer": "internal/component/config/yang/validator_reference.go::identityPrefixed",
-    "producer-sha": "33831a789f42ed28",
-    "break": "body of identityPrefixed replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/config/yang/compiled_identity_validation.go::validateIdentityref",
+    "producer-sha": "05262863f726b028",
+    "break": "line 37: \"if prefix != source \u0026\u0026 prefix != declaredPrefix {\" -\u003e \"if prefix == \\\"\\\" \u0026\u0026 prefix != source \u0026\u0026 prefix != declaredPrefix {\""
   }
 ]

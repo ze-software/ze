@@ -3,10 +3,10 @@ package config
 import (
 	"testing"
 
-	gyang "github.com/openconfig/goyang/pkg/yang"
 	"github.com/stretchr/testify/require"
 
 	"github.com/ze-software/ze/internal/component/config/yang"
+	"github.com/ze-software/ze/internal/component/config/yang/model"
 )
 
 // TestSchemaLeaf verifies leaf node creation and type validation.
@@ -255,7 +255,9 @@ func backendBridgeWithAugment(t *testing.T, policyExtension string) *ListNode {
 	require.NoError(t, loader.AddModuleFromText("ze-backend-owner-conf.yang", owner))
 	resolved, err := loader.Resolve()
 	require.NoError(t, err)
-	require.Empty(t, resolved.GetEntry("ze-backend-augment-conf").Dir,
+	module, found := resolved.Module("ze-backend-augment-conf")
+	require.True(t, found)
+	require.Empty(t, module.Nodes,
 		"the augmenting module defines no config root of its own")
 	schema, err := schemaFromResolved(resolved)
 	require.NoError(t, err)
@@ -360,11 +362,11 @@ func TestValidateASNLeafRange(t *testing.T) {
 // PREVENTS: an ASN leaf falling back to TypeUint32, which refuses "1.10".
 func TestASNTypedefMapsToTypeASN(t *testing.T) {
 	for _, name := range []string{"asn", "zt:asn"} {
-		if got := yangTypeToValueType(&gyang.YangType{Name: name, Kind: gyang.Yuint32}); got != TypeASN {
+		if got := yangTypeToValueType(&model.Type{Name: name, Kind: model.TypeUint32}); got != TypeASN {
 			t.Errorf("yangTypeToValueType(%q) = %v, want TypeASN", name, got)
 		}
 	}
-	if got := yangTypeToValueType(&gyang.YangType{Name: "uint32", Kind: gyang.Yuint32}); got != TypeUint32 {
+	if got := yangTypeToValueType(&model.Type{Name: "uint32", Kind: model.TypeUint32}); got != TypeUint32 {
 		t.Errorf("yangTypeToValueType(\"uint32\") = %v, want TypeUint32", got)
 	}
 }
@@ -374,7 +376,7 @@ func TestASNTypedefMapsToTypeASN(t *testing.T) {
 // both AS 0 and RFC 5396 asdot notations while still refusing malformed tokens.
 func TestASNFilterTypedefMapsToTypeASNAndAcceptsAS0(t *testing.T) {
 	for _, name := range []string{"asn-filter", "zt:asn-filter"} {
-		if got := yangTypeToValueType(&gyang.YangType{Name: name, Kind: gyang.Yuint32}); got != TypeASN {
+		if got := yangTypeToValueType(&model.Type{Name: name, Kind: model.TypeUint32}); got != TypeASN {
 			t.Errorf("yangTypeToValueType(%q) = %v, want TypeASN", name, got)
 		}
 	}
@@ -395,7 +397,7 @@ func TestASNFilterTypedefMapsToTypeASNAndAcceptsAS0(t *testing.T) {
 // values above uint32 max up to 18446744073709551615 pass type and range checks
 // while 18446744073709551616 is refused without wrapping.
 func TestUint64LeafRangeAcceptsMaxUint64(t *testing.T) {
-	if got := yangTypeToValueType(&gyang.YangType{Name: "uint64", Kind: gyang.Yuint64}); got != TypeUint64 {
+	if got := yangTypeToValueType(&model.Type{Name: "uint64", Kind: model.TypeUint64}); got != TypeUint64 {
 		t.Fatalf("yangTypeToValueType(\"uint64\") = %v, want TypeUint64", got)
 	}
 	leaf := &LeafNode{

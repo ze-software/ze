@@ -40,11 +40,11 @@ func leafListPatternSchema(t *testing.T) *Schema {
 	require.NoError(t, loader.AddModuleFromText("m.yang", leafListPatternModule))
 	resolved, err := loader.Resolve()
 	require.NoError(t, err)
-	module := resolved.GetEntry("m")
-	require.NotNil(t, module)
-	entry := module.Dir["top"]
-	require.NotNil(t, entry, "module must define container top")
-	var builder schemaBuilder
+	module := resolved.ModuleRoot("m")
+	require.True(t, module.Valid())
+	entry := module.Child("top")
+	require.True(t, entry.Valid(), "module must define container top")
+	builder := schemaBuilder{resolved: resolved}
 	node := builder.yangToNode(entry, "top")
 	require.NoError(t, builder.err())
 	schema := NewSchema()

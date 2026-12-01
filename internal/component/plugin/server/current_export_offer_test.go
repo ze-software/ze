@@ -221,26 +221,26 @@ func TestIPCReplayAndCurrentExportOfferYANGSchema(t *testing.T) {
 	schema, err := loader.Resolve()
 	require.NoError(t, err)
 
-	engineMod := schema.GetEntry("ze-plugin-engine")
-	require.NotNil(t, engineMod)
-	declRPC := engineMod.Dir["declare-registration"]
-	require.NotNil(t, declRPC)
-	require.NotNil(t, declRPC.RPC.Input.Dir["current-export-offer"])
-	require.NotNil(t, declRPC.RPC.Output.Dir["replay-result-version"])
+	engineMod := schema.ModuleRoot("ze-plugin-engine")
+	require.True(t, engineMod.Valid())
+	declRPC := engineMod.Child("declare-registration")
+	require.True(t, declRPC.Valid())
+	require.True(t, declRPC.Child("input").Child("current-export-offer").Valid())
+	require.True(t, declRPC.Child("output").Child("replay-result-version").Valid())
 
-	updateRPC := engineMod.Dir["update-route"]
-	require.NotNil(t, updateRPC)
-	replayContainer := updateRPC.RPC.Output.Dir["replay-result"]
-	require.NotNil(t, replayContainer)
-	require.NotNil(t, replayContainer.Dir["phase"])
-	require.NotNil(t, replayContainer.Dir["tx-id"])
-	require.NotNil(t, replayContainer.Dir["denial-receipt"])
+	updateRPC := engineMod.Child("update-route")
+	require.True(t, updateRPC.Valid())
+	replayContainer := updateRPC.Child("output").Child("replay-result")
+	require.True(t, replayContainer.Valid())
+	require.True(t, replayContainer.Child("phase").Valid())
+	require.True(t, replayContainer.Child("tx-id").Valid())
+	require.True(t, replayContainer.Child("denial-receipt").Valid())
 
-	cbMod := schema.GetEntry("ze-plugin-callback")
-	require.NotNil(t, cbMod)
-	offerRPC := cbMod.Dir["current-export-offer"]
-	require.NotNil(t, offerRPC)
-	require.NotNil(t, offerRPC.RPC.Input.Dir["tx-id"])
-	require.NotNil(t, offerRPC.RPC.Output.Dir["status"])
-	require.NotNil(t, offerRPC.RPC.Output.Dir["offer"])
+	cbMod := schema.ModuleRoot("ze-plugin-callback")
+	require.True(t, cbMod.Valid())
+	offerRPC := cbMod.Child("current-export-offer")
+	require.True(t, offerRPC.Valid())
+	require.True(t, offerRPC.Child("input").Child("tx-id").Valid())
+	require.True(t, offerRPC.Child("output").Child("status").Valid())
+	require.True(t, offerRPC.Child("output").Child("offer").Valid())
 }

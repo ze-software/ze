@@ -35,15 +35,6 @@ func (m ConstraintMessages) Length() string { return m.lengthText }
 // when that pattern has none.
 func (m ConstraintMessages) Pattern(pattern string) string { return m.patterns[pattern] }
 
-// LeafConstraintMessages answers the error-message strings of yt, a type that
-// leaf's type statement resolved to: the leaf's own type, or one of its union
-// members at any depth. A leaf with no type statement, or a yt that no
-// statement under it resolved to, answers the zero value: a refusal then keeps
-// its generic text, which is what a type with no error-message reads as.
-func LeafConstraintMessages(leaf *gyang.Entry, yt *gyang.YangType) ConstraintMessages {
-	return typeConstraintMessages(typeStatementOf(entryTypeStatement(leaf), yt, 0))
-}
-
 // typeConstraintMessages reads the error-message strings of declared and of
 // the typedef chain it derives from.
 //

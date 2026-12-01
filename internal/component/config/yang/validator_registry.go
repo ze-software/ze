@@ -8,7 +8,7 @@ import (
 	"slices"
 	"strings"
 
-	gyang "github.com/openconfig/goyang/pkg/yang"
+	"github.com/ze-software/ze/internal/component/config/yang/model"
 
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
@@ -145,12 +145,12 @@ func (r *ValidatorRegistry) Names() []string {
 
 // GetValidateExtension reads the ze:validate extension from a YANG entry.
 // Returns empty string if no validate extension is present.
-func GetValidateExtension(entry *gyang.Entry) string {
+func GetValidateExtension(entry *model.Node) string {
 	if entry == nil {
 		return ""
 	}
-	for _, ext := range entry.Exts {
-		if strings.HasSuffix(ext.Keyword, ":validate") {
+	for _, ext := range entry.Extensions {
+		if ext.Name.Local == "validate" {
 			return ext.Argument
 		}
 	}
@@ -179,10 +179,7 @@ func CheckAllValidatorsRegistered(schema *Resolved, reg *ValidatorRegistry) erro
 	seen := make(map[string]bool)
 
 	for _, moduleName := range schema.ModuleNames() {
-		entry := schema.GetEntry(moduleName)
-		if entry == nil {
-			continue
-		}
+		entry := schema.ModuleRoot(moduleName)
 		collectMissingValidators(entry, reg, seen)
 	}
 
@@ -198,14 +195,17 @@ func CheckAllValidatorsRegistered(schema *Resolved, reg *ValidatorRegistry) erro
 }
 
 // collectMissingValidators recursively checks entries for ze:validate extensions.
-func collectMissingValidators(entry *gyang.Entry, reg *ValidatorRegistry, missing map[string]bool) {
-	for _, name := range SplitValidatorNames(GetValidateExtension(entry)) {
+func collectMissingValidators(entry Cursor, reg *ValidatorRegistry, missing map[string]bool) {
+	for _, name := range SplitValidatorNames(GetValidateExtension(entry.Node())) {
 		if reg.Get(name) == nil {
 			missing[name] = true
 		}
 	}
 
-	for _, child := range entry.Dir {
+	for child := range entry.Children() {
+		if child.Node().IsOperationSection() {
+			continue
+		}
 		collectMissingValidators(child, reg, missing)
 	}
 }

@@ -194,9 +194,10 @@ func faultLoader(t *testing.T) *Loader {
 // reads every one of them.
 func registeredLoader(t *testing.T) *Loader {
 	t.Helper()
-	resolved, err := DefaultLoader()
+	loader, err := StageLoad()
 	require.NoError(t, err)
-	loader := &Loader{modules: resolved.set()}
+	_, err = loader.resolveRaw()
+	require.NoError(t, err)
 	require.Empty(t, loader.modules.judged, "DefaultLoader's set judges every module itself")
 	return loader
 }

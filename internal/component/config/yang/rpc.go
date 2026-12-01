@@ -4,8 +4,9 @@ package yang
 
 import (
 	"slices"
+	"strings"
 
-	gyang "github.com/openconfig/goyang/pkg/yang"
+	"github.com/ze-software/ze/internal/component/config/yang/model"
 )
 
 // RPCMeta describes an RPC extracted from a YANG module.
@@ -52,158 +53,95 @@ type NotificationMeta struct {
 	Leaves     []LeafMeta // Notification data leaves
 }
 
-// ExtractRPCs extracts RPC metadata from a loaded YANG module.
-// Returns nil if the module doesn't exist or has no RPCs.
+// ExtractRPCs returns the RPCs of a linked module and their resolved input
+// and output leaves. A missing module or an empty operation table answers nil.
 func ExtractRPCs(schema *Resolved, moduleName string) []RPCMeta {
-	mod := schema.GetModule(moduleName)
-	if mod == nil {
-		return nil
+	module, found := schema.Module(moduleName)
+	var operations []*model.Node
+	if found {
+		operations = module.RPCs
 	}
-
-	entry := schema.GetEntry(moduleName)
 
 	var rpcs []RPCMeta
-	for _, rpc := range mod.RPC {
+	for _, rpc := range operations {
 		meta := RPCMeta{
-			WireMethod:  GetMethodExtension(rpc.Exts()),
+			WireMethod:  GetMethodExtension(rpc.Extensions),
 			Module:      moduleName,
 			Name:        rpc.Name,
-			ShortHelp:   GetHelpExtension(rpc.Exts()), // the ze:help summary
-			Description: valueText(rpc.Description),   // the YANG description explanation
+			ShortHelp:   GetHelpExtension(rpc.Extensions),
+			Description: rpc.Description,
 		}
-
-		// Extract input/output from entry tree (has resolved types)
-		if entry != nil {
-			if rpcEntry, ok := entry.Dir[rpc.Name]; ok && rpcEntry.RPC != nil {
-				meta.Input = extractEntryLeaves(rpcEntry.RPC.Input, inputOrder(rpc.Input))
-				meta.Output = extractEntryLeaves(rpcEntry.RPC.Output, outputOrder(rpc.Output))
+		for _, child := range rpc.Children {
+			switch child.Kind {
+			case model.NodeInput:
+				meta.Input = operationLeaves(child)
+			case model.NodeOutput:
+				meta.Output = operationLeaves(child)
+			default:
+				continue
 			}
 		}
-
 		rpcs = append(rpcs, meta)
 	}
-
 	return rpcs
 }
 
-// ExtractNotifications extracts notification metadata from a loaded YANG module.
-// Returns nil if the module doesn't exist or has no notifications.
+// ExtractNotifications returns the notification metadata of a linked module.
 func ExtractNotifications(schema *Resolved, moduleName string) []NotificationMeta {
-	mod := schema.GetModule(moduleName)
-	if mod == nil {
-		return nil
+	module, found := schema.Module(moduleName)
+	var events []*model.Node
+	if found {
+		events = module.Notifications
 	}
 
-	entry := schema.GetEntry(moduleName)
-
-	var notifs []NotificationMeta
-	for _, notif := range mod.Notification {
-		meta := NotificationMeta{
-			WireMethod: GetMethodExtension(notif.Exts()),
+	var notifications []NotificationMeta
+	for _, node := range events {
+		notifications = append(notifications, NotificationMeta{
+			WireMethod: GetMethodExtension(node.Extensions),
 			Module:     moduleName,
-			Name:       notif.Name,
-			ShortHelp:  GetHelpExtension(notif.Exts()), // the ze:help summary
-		}
-
-		// Extract leaves from entry tree
-		if entry != nil {
-			if notifEntry, ok := entry.Dir[notif.Name]; ok {
-				meta.Leaves = extractEntryLeaves(notifEntry, declaredOrder(notif.Leaf))
-			}
-		}
-
-		notifs = append(notifs, meta)
+			Name:       node.Name,
+			ShortHelp:  GetHelpExtension(node.Extensions),
+			Leaves:     operationLeaves(node),
+		})
 	}
-
-	return notifs
+	return notifications
 }
 
-// inputOrder and outputOrder answer the declaration order of an RPC's two
-// halves. An RPC that declares neither has a nil statement and no order, which
-// leaves the entry tree's own leaves to be sorted by name.
-func inputOrder(in *gyang.Input) []string {
-	if in == nil {
-		return nil
-	}
-
-	return declaredOrder(in.Leaf)
-}
-
-func outputOrder(out *gyang.Output) []string {
-	if out == nil {
-		return nil
-	}
-
-	return declaredOrder(out.Leaf)
-}
-
-// declaredOrder answers the names a YANG statement declares, in the order the
-// module wrote them. A `uses` of a grouping declares none of its leaves here,
-// which is why the caller treats this as an ordering hint rather than as the
-// population.
-func declaredOrder(declared []*gyang.Leaf) []string {
-	names := make([]string, 0, len(declared))
-	for _, leaf := range declared {
-		names = append(names, leaf.Name)
-	}
-
-	return names
-}
-
-// extractEntryLeaves extracts leaf metadata from an Entry's direct children,
-// in the order the module declared them.
-// Used for RPC input/output sections and notification bodies.
-//
-// The ORDER is load-bearing and the entry tree does not hold it: Entry.Dir is a
-// map, so ranging it answers a different order on every process. That order
-// reaches an operator -- it is the parameter list of an MCP tool and of the
-// generated command help -- so the same schema described its own arguments
-// differently on each start, and a test asserting the first parameter passed or
-// failed on the toss of Go's map seed.
-//
-// The declared names come from the AST, which keeps them in source order. They
-// are an ordering HINT and never the population: a leaf reached through a `uses`
-// is in the entry tree and in no AST list, so what the hint does not name is
-// appended by name. Sorting the whole set instead would be deterministic and
-// wrong, because a YANG author writes the mandatory argument first.
-func extractEntryLeaves(parent *gyang.Entry, declared []string) []LeafMeta {
-	if parent == nil || parent.Dir == nil {
-		return nil
-	}
-
-	rest := make([]string, 0, len(parent.Dir))
-	for name, child := range parent.Dir {
-		if child.Kind == gyang.LeafEntry && !slices.Contains(declared, name) {
-			rest = append(rest, name)
-		}
-	}
-	slices.Sort(rest)
-
-	var leaves []LeafMeta
-	for _, name := range slices.Concat(declared, rest) {
-		child, held := parent.Dir[name]
-		if !held || child.Kind != gyang.LeafEntry {
+// operationLeaves retains the RPC metadata contract. Leaves directly
+// declared in this block come first in source order. Leaves brought in by
+// uses or augment follow in name order. Structural children are left to
+// callers that consume the full linked operation schema.
+func operationLeaves(parent *model.Node) []LeafMeta {
+	var leaves, grouped []LeafMeta
+	for _, node := range parent.Children {
+		if node.Kind != model.NodeLeaf && node.Kind != model.NodeLeafList {
 			continue
 		}
 		leaf := LeafMeta{
-			Name:        name,
-			ShortHelp:   GetHelpExtension(child.Exts), // the ze:help summary
-			Description: child.Description,            // the YANG description explanation
-			Mandatory:   child.Mandatory == gyang.TSTrue,
+			Name:        node.Name,
+			ShortHelp:   GetHelpExtension(node.Extensions),
+			Description: node.Description,
+			Mandatory:   node.Mandatory == model.True,
 		}
-		if child.Type != nil {
-			leaf.Type = child.Type.Name
+		if node.Type != nil {
+			leaf.Type = node.Type.Name
 		}
-		leaves = append(leaves, leaf)
+		if operationDeclaresLeaf(parent.Order, node.Order) {
+			leaves = append(leaves, leaf)
+		} else {
+			grouped = append(grouped, leaf)
+		}
 	}
-
-	return leaves
+	slices.SortFunc(grouped, func(left, right LeafMeta) int {
+		return strings.Compare(left.Name, right.Name)
+	})
+	return append(leaves, grouped...)
 }
 
-// valueText extracts text from a YANG Value pointer.
-func valueText(v *gyang.Value) string {
-	if v == nil {
-		return ""
-	}
-	return v.Name
+// operationDeclaresLeaf compares source ancestry, which uses and augments
+// retain even after instantiation.
+func operationDeclaresLeaf(parent, child model.OrderKey) bool {
+	return child.Module == parent.Module && child.Source == parent.Source &&
+		len(child.Position) == len(parent.Position)+1 &&
+		slices.Equal(child.Position[:len(parent.Position)], parent.Position)
 }

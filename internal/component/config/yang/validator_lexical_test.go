@@ -3,9 +3,10 @@ package yang
 import (
 	"testing"
 
-	gyang "github.com/openconfig/goyang/pkg/yang"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/ze-software/ze/internal/component/config/yang/model"
 )
 
 // TestValidateEmptyAcceptsOnlyPresence pins that a type-empty leaf accepts
@@ -15,7 +16,7 @@ import (
 func TestValidateEmptyAcceptsOnlyPresence(t *testing.T) {
 	v := &Validator{}
 	typ := lexicalLeafType(t, "flag")
-	require.Equal(t, gyang.Yempty, typ.Kind)
+	require.Equal(t, model.TypeEmpty, typ.Kind)
 	assert.NoError(t, v.ValidateType("flag", typ, "true"))
 	for _, value := range []any{"false", "", "yes", true} {
 		err := v.ValidateType("flag", typ, value)
@@ -29,11 +30,11 @@ func TestValidateEmptyAcceptsOnlyPresence(t *testing.T) {
 // member still answers by its other members.
 func TestValidateUncheckedKindsRefused(t *testing.T) {
 	v := &Validator{}
-	typ := &gyang.YangType{Kind: gyang.Ynone, Name: "none"}
+	typ := &model.Type{Kind: model.TypeUnspecified, Name: "none"}
 	requireValidationErrorType(t, v.ValidateType("x", typ, "anything"), ErrTypeType, "none")
-	union := &gyang.YangType{Kind: gyang.Yunion, Name: "u", Type: []*gyang.YangType{
-		{Kind: gyang.Ynone, Name: "none"},
-		{Kind: gyang.Yuint8, Name: "uint8"},
+	union := &model.Type{Kind: model.TypeUnion, Name: "u", Union: []*model.Type{
+		{Kind: model.TypeUnspecified, Name: "none"},
+		{Kind: model.TypeUint8, Name: "uint8"},
 	}}
 	assert.NoError(t, v.ValidateType("x", union, "7"), "the uint8 member must still answer")
 	assert.Error(t, v.ValidateType("x", union, "anything"), "an unchecked member must not accept every value")
@@ -43,7 +44,7 @@ func TestValidateUncheckedKindsRefused(t *testing.T) {
 // leaf to start its path from is refused, never accepted unread.
 func TestValidateLeafrefNeedsLeaf(t *testing.T) {
 	v := &Validator{}
-	typ := &gyang.YangType{Kind: gyang.Yleafref, Name: "leafref", Path: "../a"}
+	typ := &model.Type{Kind: model.TypeLeafref, Name: "leafref", Leafref: &model.Leafref{Text: "../a"}}
 	requireValidationErrorType(t, v.ValidateType("x", typ, "anything"), ErrTypeType, "leafref")
 }
 

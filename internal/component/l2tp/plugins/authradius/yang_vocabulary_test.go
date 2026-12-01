@@ -14,17 +14,17 @@ import (
 	"slices"
 	"testing"
 
-	gyang "github.com/openconfig/goyang/pkg/yang"
-
 	configyang "github.com/ze-software/ze/internal/component/config/yang"
+	"github.com/ze-software/ze/internal/component/config/yang/model"
 
-	// The blank import registers ze-l2tp-auth-radius-conf with the loader. It imports
-	// only the modules the loader embeds, so the tree below resolves in a binary that
-	// links nothing else.
+	// The radius schema registers its import of the l2tp root owner.
 	_ "github.com/ze-software/ze/internal/component/l2tp/plugins/authradius/yang"
 )
 
-const radiusModule = "ze-l2tp-auth-radius-conf"
+const (
+	radiusModule = "ze-l2tp-auth-radius-conf"
+	l2tpModule   = "ze-l2tp-conf"
+)
 
 // excludePath is the container holding one child for each attribute an operator can
 // hold back.
@@ -39,14 +39,15 @@ func TestExcludeVocabularyMatchesModel(t *testing.T) {
 	}
 
 	exclude := entryAt(t, loader, excludePath)
-	if len(exclude.Dir) == 0 {
+	if len(exclude.Children) == 0 {
 		t.Fatalf("%s/%v holds no child: the model this binary loaded carries no attribute to compare",
 			radiusModule, excludePath)
 	}
 
-	attributes := make([]string, 0, len(exclude.Dir))
+	attributes := make([]string, 0, len(exclude.Children))
 	kinds := map[string]bool{}
-	for name, attribute := range exclude.Dir {
+	for _, attribute := range exclude.Children {
+		name := attribute.Name
 		attributes = append(attributes, name)
 		for _, word := range packetTypeWords(t, attribute, name) {
 			kinds[word] = true
@@ -71,46 +72,41 @@ func TestExcludeVocabularyMatchesModel(t *testing.T) {
 // declares. An attribute container without one is a failure rather than an empty
 // set: every attribute in this container carries the leaf-list, so an absent one
 // says the walk read a tree this test does not understand (ai/rules/evidence.md).
-func packetTypeWords(t *testing.T, attribute *gyang.Entry, name string) []string {
+func packetTypeWords(t *testing.T, attribute *model.Node, name string) []string {
 	t.Helper()
 
-	leaf := childEntry(attribute, "packet-type")
+	leaf := attribute.Child("packet-type")
 	if leaf == nil {
 		t.Fatalf("%s holds no packet-type leaf-list: the model this binary loaded is not the one this test reads", name)
 	}
-	if leaf.Type == nil || leaf.Type.Enum == nil {
+	if leaf.Type == nil || len(leaf.Type.Enums) == 0 {
 		t.Fatalf("the packet-type of %s is not an enumeration, so it declares no vocabulary to compare", name)
 	}
-	return leaf.Type.Enum.Names()
+	return configyang.EnumValueNames(leaf)
 }
 
 // entryAt walks one path of the loaded model, and FAILS on a name the tree does not
 // carry, so a path that names nothing never answers an empty entry that every
 // comparison would pass over (ai/rules/evidence.md).
-func entryAt(t *testing.T, loader *configyang.Resolved, path []string) *gyang.Entry {
+func entryAt(t *testing.T, loader *configyang.Resolved, path []string) *model.Node {
 	t.Helper()
 
-	entry := loader.GetEntry(radiusModule)
-	if entry == nil {
-		t.Fatalf("the loaded model holds no module %s: this binary registered nothing to compare against", radiusModule)
+	cursor := loader.ModuleRoot(l2tpModule)
+	if !cursor.Valid() {
+		t.Fatalf("the loaded model holds no module %s: this binary registered nothing to compare against", l2tpModule)
 	}
-	walked := radiusModule
+	walked := l2tpModule
 	for _, name := range path {
-		child := childEntry(entry, name)
-		if child == nil {
+		cursor = cursor.Child(name)
+		if !cursor.Valid() {
 			t.Fatalf("%s holds no child %q: the model this binary loaded is not the one this test reads", walked, name)
 		}
-		entry = child
 		walked += "/" + name
+		if name == "radius" && cursor.Node().Module != radiusModule {
+			t.Fatalf("%s is contributed by %s, want %s", walked, cursor.Node().Module, radiusModule)
+		}
 	}
-	return entry
-}
-
-func childEntry(entry *gyang.Entry, name string) *gyang.Entry {
-	if entry.Dir == nil {
-		return nil
-	}
-	return entry.Dir[name]
+	return cursor.Node()
 }
 
 func sortedKeys[V any](table map[string]V) []string {

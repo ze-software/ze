@@ -4,9 +4,10 @@ import (
 	"strings"
 	"testing"
 
-	gyang "github.com/openconfig/goyang/pkg/yang"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/ze-software/ze/internal/component/config/yang/model"
 )
 
 // requireModuleRefused loads the module set in a subtest named after the case
@@ -61,12 +62,12 @@ func TestRFC7950TypedefTypeMustBePresent(t *testing.T) {
 		`module m { namespace "urn:m"; prefix m; typedef t { type uint8; description "d"; } leaf a { type t; } }`))
 	schema, err := loader.Resolve()
 	require.NoError(t, err)
-	entry := schema.GetEntry("m")
-	require.NotNil(t, entry)
-	leaf := entry.Dir["a"]
+	entry := schema.ModuleRoot("m")
+	require.True(t, entry.Valid())
+	leaf := entry.Child("a").Node()
 	require.NotNil(t, leaf)
 	require.NotNil(t, leaf.Type)
-	assert.Equal(t, gyang.Yuint8, leaf.Type.Kind, "the typedef's type statement defines the leaf's base type")
+	assert.Equal(t, model.TypeUint8, leaf.Type.Kind, "the typedef's type statement defines the leaf's base type")
 }
 
 // TestRFC7950CaseIdentifierUniqueWithinAChoice drives a choice with two

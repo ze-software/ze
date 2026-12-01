@@ -161,8 +161,9 @@ var positionalMeaningChangesReviewed = map[string]positionalMeaningChangeReview{
 // (parseListInlineEntry), sends each value of such a line to the same child
 // under the definition order as under the rule it replaced, or is named in
 // positionalMeaningChangesReviewed with exactly the slots it changes. Method:
-// walk the schema of every registered module beside the goyang entries that
-// define it, rebuild each list's previous order from that rule
+// walk the production schema beside goyang entries rebuilt independently
+// from the selected modules' exact YANG, then derive each list's previous order
+// from those entries
 // (previousListOrder, across every module that defines the list), and compare
 // the slots a positional line reaches in each order (positionalSlots), asking
 // the parser which children take a value (slotProbe).
@@ -182,12 +183,7 @@ func TestPositionalListOrderChangesInFullBuild(t *testing.T) {
 	if err != nil {
 		t.Fatalf("DefaultLoader: %v", err)
 	}
-	var roots []*gyang.Entry
-	for _, name := range resolved.ConfModuleNames() {
-		if entry := resolved.GetEntry(name); entry != nil {
-			roots = append(roots, entry)
-		}
-	}
+	roots := positionalReferenceRoots(t, resolved)
 
 	changed := map[string]string{}
 	for _, name := range schema.Children() {
@@ -218,6 +214,53 @@ func TestPositionalListOrderChangesInFullBuild(t *testing.T) {
 			t.Errorf("%s: positionalMeaningChangesReviewed names it, but its positional slots no longer change", path)
 		}
 	}
+}
+
+// positionalReferenceRoots resolves the shipped source texts independently of
+// the compiled reader. The old ordering algorithm reads those raw statements
+// and dirs so it can still catch a compiler change that misplaces a child.
+func positionalReferenceRoots(t *testing.T, resolved *yang.Resolved) []*gyang.Entry {
+	t.Helper()
+	parsed := gyang.NewModules()
+	seen := map[string]bool{}
+	for _, name := range resolved.ModuleNames() {
+		module, found := resolved.Module(name)
+		if !found {
+			t.Fatalf("selected module %s is missing", name)
+		}
+		haveMain := false
+		for _, source := range module.Sources {
+			if source.Name == name {
+				haveMain = true
+			}
+			if source.Text == "" {
+				t.Fatalf("selected module %s source %s has no text", name, source.File)
+			}
+			if seen[source.Text] {
+				continue
+			}
+			if err := parsed.Parse(source.Text, source.File); err != nil {
+				t.Fatalf("parse selected source %s: %v", source.File, err)
+			}
+			seen[source.Text] = true
+		}
+		if !haveMain {
+			t.Fatalf("selected module %s has no main source", name)
+		}
+	}
+	if failures := parsed.Process(); len(failures) != 0 {
+		t.Fatalf("resolve selected sources for positional comparison: %v", failures)
+	}
+
+	var roots []*gyang.Entry
+	for _, name := range resolved.ConfModuleNames() {
+		module := parsed.Modules[name]
+		if module == nil {
+			t.Fatalf("selected conf module %s is missing from the reference", name)
+		}
+		roots = append(roots, gyang.ToEntry(module))
+	}
+	return roots
 }
 
 // slotRefusal is the text refuseInlineSlot (config/parser_list.go) gives a

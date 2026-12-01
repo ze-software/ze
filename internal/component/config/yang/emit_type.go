@@ -22,7 +22,7 @@ import (
 // for instantiation. Only the output module's pattern table can be extended.
 func emitType(declared *gyang.Type, namespace string, module *model.Module) (*model.Type, error) {
 	patterns := module.Patterns
-	compiled, err := emitResolvedType(declared, namespace, module.Name, &patterns, 0)
+	compiled, err := emitResolvedType(declared, namespace, module.Name, &patterns, 0, true)
 	if err != nil {
 		return nil, err
 	}
@@ -32,7 +32,7 @@ func emitType(declared *gyang.Type, namespace string, module *model.Module) (*mo
 
 // emitResolvedType recurses through union members. The same depth limit bounds
 // the text reader that pairs a resolved union member with its source statement.
-func emitResolvedType(declared *gyang.Type, namespace, module string, patterns *[]model.Pattern, depth int) (*model.Type, error) {
+func emitResolvedType(declared *gyang.Type, namespace, module string, patterns *[]model.Pattern, depth int, includeDefaultBase bool) (*model.Type, error) {
 	if declared == nil {
 		return nil, fmt.Errorf("compile YANG type: no type statement")
 	}
@@ -61,6 +61,12 @@ func emitResolvedType(declared *gyang.Type, namespace, module string, patterns *
 		Default:        typ.Default,
 		HasDefault:     typ.HasDefault,
 	}
+	if base := typ.Base; includeDefaultBase && typ.HasDefault && base != nil && base.YangType != nil && base.YangType != typ {
+		compiled.TypedefDefaultBase, err = emitResolvedType(base, namespace, module, patterns, depth, false)
+		if err != nil {
+			return nil, err
+		}
+	}
 	// Populate only kinds with payloads that need source or resolution context.
 	//exhaustive:ignore
 	switch kind {
@@ -84,7 +90,7 @@ func emitResolvedType(declared *gyang.Type, namespace, module string, patterns *
 		if statement == nil {
 			return nil, fmt.Errorf("%s: no statement for resolved member of union %q", gyang.Source(declared), declared.Name)
 		}
-		emitted, emitErr := emitResolvedType(statement, namespace, module, patterns, depth+1)
+		emitted, emitErr := emitResolvedType(statement, namespace, module, patterns, depth+1, includeDefaultBase)
 		if emitErr != nil {
 			return nil, emitErr
 		}
@@ -160,8 +166,10 @@ func emitTypedefChain(declared *gyang.Type) []model.Typedef {
 		if definition, ok := base.ParentNode().(*gyang.Typedef); ok {
 			origin := emitOrigin(definition)
 			chain = append(chain, model.Typedef{
-				Name:   model.QualifiedName{Module: origin.Module, Local: definition.Name},
-				Origin: origin,
+				Name:        model.QualifiedName{Module: origin.Module, Local: definition.Name},
+				Origin:      origin,
+				Help:        textHelpExtension(definition),
+				Description: valueText(definition.Description),
 			})
 		}
 	}
@@ -227,6 +235,7 @@ func emitEnums(declared *gyang.Type) ([]model.Enum, error) {
 				if member.Name != name {
 					continue
 				}
+				enum.IfFeature = enum.IfFeature || len(member.IfFeature) > 0
 				if enum.Origin.Module == "" {
 					enum.Origin = emitOrigin(member)
 				}
@@ -256,6 +265,7 @@ func emitBits(declared *gyang.Type) ([]model.Bit, error) {
 				if member.Name != name {
 					continue
 				}
+				bit.IfFeature = bit.IfFeature || len(member.IfFeature) > 0
 				if bit.Origin.Module == "" {
 					bit.Origin = emitOrigin(member)
 				}
@@ -275,14 +285,20 @@ func emitBits(declared *gyang.Type) ([]model.Bit, error) {
 func emitLeafref(declared *gyang.Type, namespace string) (*model.Leafref, error) {
 	statement := pathDefinition(declared)
 	if statement == nil {
-		return nil, fmt.Errorf("%s: resolved leafref type has no path statement", gyang.Source(declared))
+		return nil, &leafrefSyntaxError{err: missingLeafrefPath()}
 	}
 	text := statement.Path.Name
+	if text == "" {
+		return nil, &leafrefSyntaxError{err: missingLeafrefPath()}
+	}
 	parsed, err := parsePathArg(text)
 	if err != nil {
-		return nil, fmt.Errorf("%s: %w", gyang.Source(statement.Path), err)
+		return nil, &leafrefSyntaxError{err: fmt.Errorf("leafref path %q does not parse: %w", text, err)}
 	}
-	ref := &model.Leafref{Text: text, Origin: emitOrigin(statement.Path), Absolute: parsed.up == 0, Up: parsed.up}
+	ref := &model.Leafref{
+		Text: text, Origin: emitOrigin(statement.Path), Absolute: parsed.up == 0, Up: parsed.up,
+		InGrouping: pathWrittenInGrouping(statement),
+	}
 	for _, step := range parsed.steps {
 		name, nameErr := emitPathName(statement, namespace, step.node)
 		if nameErr != nil {
@@ -309,6 +325,16 @@ func emitLeafref(declared *gyang.Type, namespace string) (*model.Leafref, error)
 	return ref, nil
 }
 
+// pathWrittenInGrouping checks the lexical scope of a path declaration.
+func pathWrittenInGrouping(statement *gyang.Type) bool {
+	for owner := statement.ParentNode(); owner != nil; owner = owner.ParentNode() {
+		if _, grouping := owner.(*gyang.Grouping); grouping {
+			return true
+		}
+	}
+	return false
+}
+
 func emitPathName(statement *gyang.Type, namespace, name string) (model.PathName, error) {
 	prefix := nodePrefix(name)
 	if prefix != "" {
@@ -316,10 +342,10 @@ func emitPathName(statement *gyang.Type, namespace, name string) (model.PathName
 			return model.PathName{}, fmt.Errorf("%s: leafref path %q has no declaration module", gyang.Source(statement.Path), statement.Path.Name)
 		}
 		module := gyang.FindModuleByPrefix(statement, prefix)
-		if module == nil {
-			return model.PathName{}, fmt.Errorf("%s: leafref path %q has undeclared prefix %q", gyang.Source(statement.Path), statement.Path.Name, prefix)
+		namespace = ""
+		if module != nil {
+			namespace = belongingModule(module)
 		}
-		namespace = belongingModule(module)
 	}
 	return model.PathName{Name: model.QualifiedName{Module: namespace, Local: localName(name)}, Prefix: prefix}, nil
 }

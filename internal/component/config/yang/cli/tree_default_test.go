@@ -37,10 +37,10 @@ func TestYangDefaultAgreesWithTheConfigTree(t *testing.T) {
 			`module m { namespace "urn:m"; prefix m; `+tc.leaf+` }`), "%s", tc.leaf)
 		schema, err := loader.Resolve()
 		require.NoError(t, err, "%s", tc.leaf)
-		module := schema.GetEntry("m")
-		require.NotNil(t, module, "%s", tc.leaf)
-		leaf := module.Dir["a"]
-		require.NotNil(t, leaf, "%s: module must define leaf a", tc.leaf)
+		module := schema.ModuleRoot("m")
+		require.True(t, module.Valid(), "%s", tc.leaf)
+		leaf := module.Child("a")
+		require.True(t, leaf.Valid(), "%s: module must define leaf a", tc.leaf)
 		assert.Equal(t, tc.want, yangDefault(leaf), "%s", tc.leaf)
 	}
 }

@@ -6,6 +6,8 @@ import (
 	gyang "github.com/openconfig/goyang/pkg/yang"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/ze-software/ze/internal/component/config/yang/model"
 )
 
 // TestLoader_EmbeddedModules verifies loading of embedded core YANG modules.
@@ -38,10 +40,10 @@ func TestLoader_ZeTypesModule(t *testing.T) {
 
 	err := loader.LoadEmbedded()
 	require.NoError(t, err)
-	schema, err := loader.Resolve()
+	schema, err := loader.resolveRaw()
 	require.NoError(t, err)
 
-	mod := schema.GetModule("ze-types")
+	mod := schema.getModule("ze-types")
 	require.NotNil(t, mod, "ze-types module should exist")
 
 	// Check namespace
@@ -87,9 +89,9 @@ module test-module {
 	schema, err := loader.Resolve()
 	require.NoError(t, err)
 
-	mod := schema.GetModule("test-module")
-	require.NotNil(t, mod)
-	assert.Equal(t, "urn:test:module", mod.Namespace.Name)
+	mod, held := schema.Module("test-module")
+	require.True(t, held)
+	assert.Equal(t, "urn:test:module", mod.Namespace)
 }
 
 // TestLoader_InvalidYang verifies error handling for invalid YANG.
@@ -146,10 +148,10 @@ func TestLoader_TypeBoundaries(t *testing.T) {
 
 	err := loader.LoadEmbedded()
 	require.NoError(t, err)
-	schema, err := loader.Resolve()
+	schema, err := loader.resolveRaw()
 	require.NoError(t, err)
 
-	mod := schema.GetModule("ze-types")
+	mod := schema.getModule("ze-types")
 	require.NotNil(t, mod)
 
 	// Find ASN typedef and check its range
@@ -209,28 +211,28 @@ module test-rpc {
 	schema, err := loader.Resolve()
 	require.NoError(t, err)
 
-	mod := schema.GetModule("test-rpc")
-	require.NotNil(t, mod)
+	mod, held := schema.Module("test-rpc")
+	require.True(t, held)
 
 	// Verify RPCs are parsed at module level
-	require.Len(t, mod.RPC, 2, "module should have 2 RPCs")
+	require.Len(t, mod.RPCs, 2, "module should have 2 RPCs")
 
 	rpcNames := make(map[string]bool)
-	for _, rpc := range mod.RPC {
+	for _, rpc := range mod.RPCs {
 		rpcNames[rpc.Name] = true
 	}
 	assert.True(t, rpcNames["peer-list"], "peer-list RPC should exist")
 	assert.True(t, rpcNames["shutdown"], "shutdown RPC should exist")
 
 	// Verify RPCs appear in entry tree
-	entry := gyang.ToEntry(mod)
-	require.NotNil(t, entry)
+	entry := schema.ModuleRoot(mod.Name)
+	require.True(t, entry.Valid())
 
-	peerListEntry := entry.Dir["peer-list"]
-	require.NotNil(t, peerListEntry, "peer-list should be in entry tree")
+	peerListEntry := entry.Child("peer-list")
+	require.True(t, peerListEntry.Valid(), "peer-list should be in entry tree")
 
-	shutdownEntry := entry.Dir["shutdown"]
-	require.NotNil(t, shutdownEntry, "shutdown should be in entry tree")
+	shutdownEntry := entry.Child("shutdown")
+	require.True(t, shutdownEntry.Valid(), "shutdown should be in entry tree")
 }
 
 // TestYANGNotificationParsing verifies that the YANG loader parses notification nodes.
@@ -275,30 +277,30 @@ module test-notif {
 	schema, err := loader.Resolve()
 	require.NoError(t, err)
 
-	mod := schema.GetModule("test-notif")
-	require.NotNil(t, mod)
+	mod, held := schema.Module("test-notif")
+	require.True(t, held)
 
 	// Verify notifications are parsed at module level
-	require.Len(t, mod.Notification, 2, "module should have 2 notifications")
+	require.Len(t, mod.Notifications, 2, "module should have 2 notifications")
 
 	notifNames := make(map[string]bool)
-	for _, n := range mod.Notification {
+	for _, n := range mod.Notifications {
 		notifNames[n.Name] = true
 	}
 	assert.True(t, notifNames["update-event"], "update-event notification should exist")
 	assert.True(t, notifNames["state-event"], "state-event notification should exist")
 
 	// Verify notifications appear in entry tree
-	entry := gyang.ToEntry(mod)
-	require.NotNil(t, entry)
+	entry := schema.ModuleRoot(mod.Name)
+	require.True(t, entry.Valid())
 
-	updateEntry := entry.Dir["update-event"]
-	require.NotNil(t, updateEntry, "update-event should be in entry tree")
-	assert.Equal(t, gyang.NotificationEntry, updateEntry.Kind, "should be NotificationEntry kind")
+	updateEntry := entry.Child("update-event")
+	require.True(t, updateEntry.Valid(), "update-event should be in entry tree")
+	assert.Equal(t, model.NodeNotification, updateEntry.Node().Kind, "should be NotificationEntry kind")
 
 	// Verify notification children are accessible
-	require.NotNil(t, updateEntry.Dir["peer-address"], "peer-address leaf should exist")
-	require.NotNil(t, updateEntry.Dir["direction"], "direction leaf should exist")
+	require.True(t, updateEntry.Child("peer-address").Valid(), "peer-address leaf should exist")
+	require.True(t, updateEntry.Child("direction").Valid(), "direction leaf should exist")
 }
 
 // TestYANGRPCInputOutput verifies RPC input/output leaves are accessible.
@@ -341,35 +343,35 @@ module test-rpc-io {
 	schema, err := loader.Resolve()
 	require.NoError(t, err)
 
-	mod := schema.GetModule("test-rpc-io")
-	require.NotNil(t, mod)
+	mod, held := schema.Module("test-rpc-io")
+	require.True(t, held)
 
-	entry := gyang.ToEntry(mod)
-	require.NotNil(t, entry)
+	entry := schema.ModuleRoot(mod.Name)
+	require.True(t, entry.Valid())
 
-	rpcEntry := entry.Dir["peer-teardown"]
-	require.NotNil(t, rpcEntry, "peer-teardown RPC should exist in entry tree")
-	require.NotNil(t, rpcEntry.RPC, "entry should have RPC field set")
+	rpcEntry := entry.Child("peer-teardown")
+	require.True(t, rpcEntry.Valid(), "peer-teardown RPC should exist in entry tree")
+	require.Equal(t, model.NodeRPC, rpcEntry.Node().Kind, "entry should have RPC kind")
 
 	// Verify input parameters
-	input := rpcEntry.RPC.Input
-	require.NotNil(t, input, "RPC should have input")
-	assert.Equal(t, gyang.InputEntry, input.Kind, "input should be InputEntry kind")
+	input := rpcEntry.Child("input")
+	require.True(t, input.Valid(), "RPC should have input")
+	assert.Equal(t, model.NodeInput, input.Node().Kind, "input should be InputEntry kind")
 
-	selectorLeaf := input.Dir["selector"]
-	require.NotNil(t, selectorLeaf, "selector input parameter should exist")
-	assert.NotNil(t, selectorLeaf.Type, "selector should have type")
+	selectorLeaf := input.Child("selector")
+	require.True(t, selectorLeaf.Valid(), "selector input parameter should exist")
+	assert.NotNil(t, selectorLeaf.Node().Type, "selector should have type")
 
-	subcodeLeaf := input.Dir["subcode"]
-	require.NotNil(t, subcodeLeaf, "subcode input parameter should exist")
+	subcodeLeaf := input.Child("subcode")
+	require.True(t, subcodeLeaf.Valid(), "subcode input parameter should exist")
 
 	// Verify output parameters
-	output := rpcEntry.RPC.Output
-	require.NotNil(t, output, "RPC should have output")
-	assert.Equal(t, gyang.OutputEntry, output.Kind, "output should be OutputEntry kind")
+	output := rpcEntry.Child("output")
+	require.True(t, output.Valid(), "RPC should have output")
+	assert.Equal(t, model.NodeOutput, output.Node().Kind, "output should be OutputEntry kind")
 
-	peersAffectedLeaf := output.Dir["peers-affected"]
-	require.NotNil(t, peersAffectedLeaf, "peers-affected output parameter should exist")
+	peersAffectedLeaf := output.Child("peers-affected")
+	require.True(t, peersAffectedLeaf.Valid(), "peers-affected output parameter should exist")
 }
 
 // TestYANGModuleWithRPCAndConfig verifies modules with both containers and RPCs.
@@ -434,39 +436,39 @@ module test-mixed {
 	schema, err := loader.Resolve()
 	require.NoError(t, err)
 
-	mod := schema.GetModule("test-mixed")
-	require.NotNil(t, mod)
+	mod, held := schema.Module("test-mixed")
+	require.True(t, held)
 
 	// Verify containers coexist with RPCs and notifications
-	assert.Len(t, mod.Container, 1, "should have 1 container")
-	assert.Equal(t, "bgp", mod.Container[0].Name)
-	assert.Len(t, mod.RPC, 2, "should have 2 RPCs")
-	assert.Len(t, mod.Notification, 1, "should have 1 notification")
+	assert.Len(t, mod.Nodes, 1, "should have 1 container")
+	assert.Equal(t, "bgp", mod.Nodes[0].Name)
+	assert.Len(t, mod.RPCs, 2, "should have 2 RPCs")
+	assert.Len(t, mod.Notifications, 1, "should have 1 notification")
 
 	// Verify entry tree has all three types
-	entry := gyang.ToEntry(mod)
-	require.NotNil(t, entry)
+	entry := schema.ModuleRoot(mod.Name)
+	require.True(t, entry.Valid())
 
 	// Container
-	bgpEntry := entry.Dir["bgp"]
-	require.NotNil(t, bgpEntry, "bgp container should be in entry tree")
-	assert.NotNil(t, bgpEntry.Dir["router-id"], "router-id should exist")
-	assert.NotNil(t, bgpEntry.Dir["local-as"], "local-as should exist")
+	bgpEntry := entry.Child("bgp")
+	require.True(t, bgpEntry.Valid(), "bgp container should be in entry tree")
+	assert.True(t, bgpEntry.Child("router-id").Valid(), "router-id should exist")
+	assert.True(t, bgpEntry.Child("local-as").Valid(), "local-as should exist")
 
 	// RPCs
-	peerListEntry := entry.Dir["peer-list"]
-	require.NotNil(t, peerListEntry, "peer-list RPC should be in entry tree")
-	require.NotNil(t, peerListEntry.RPC, "should have RPC field")
+	peerListEntry := entry.Child("peer-list")
+	require.True(t, peerListEntry.Valid(), "peer-list RPC should be in entry tree")
+	require.Equal(t, model.NodeRPC, peerListEntry.Node().Kind, "should have RPC kind")
 
-	statusEntry := entry.Dir["daemon-status"]
-	require.NotNil(t, statusEntry, "daemon-status RPC should be in entry tree")
+	statusEntry := entry.Child("daemon-status")
+	require.True(t, statusEntry.Valid(), "daemon-status RPC should be in entry tree")
 
 	// Notification
-	stateEntry := entry.Dir["state-change"]
-	require.NotNil(t, stateEntry, "state-change notification should be in entry tree")
-	assert.Equal(t, gyang.NotificationEntry, stateEntry.Kind)
-	assert.NotNil(t, stateEntry.Dir["peer"], "peer leaf should exist in notification")
-	assert.NotNil(t, stateEntry.Dir["new-state"], "new-state leaf should exist in notification")
+	stateEntry := entry.Child("state-change")
+	require.True(t, stateEntry.Valid(), "state-change notification should be in entry tree")
+	assert.Equal(t, model.NodeNotification, stateEntry.Node().Kind)
+	assert.True(t, stateEntry.Child("peer").Valid(), "peer leaf should exist in notification")
+	assert.True(t, stateEntry.Child("new-state").Valid(), "new-state leaf should exist in notification")
 }
 
 // revisionedModule declares a revision, which is what makes goyang key one
@@ -509,7 +511,9 @@ func TestLoaderNamesEachModuleOnce(t *testing.T) {
 
 	// The raw goyang map is the producer this guard is written against: it holds
 	// the revisioned module under two keys, and the loader answers one.
-	require.NotNil(t, schema.GetModule("ze-fixture-revision@2026-08-31"),
+	raw := gyang.NewModules()
+	require.NoError(t, raw.Parse(revisionedModule, "ze-fixture-revision.yang"))
+	require.NotNil(t, raw.Modules["ze-fixture-revision@2026-08-31"],
 		"goyang no longer stores the revision key: this guard is measuring nothing")
 }
 
