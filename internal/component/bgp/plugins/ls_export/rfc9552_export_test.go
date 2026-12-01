@@ -275,7 +275,12 @@ func TestRFC9552NativeLinkIdentitySelection(t *testing.T) {
 // PREVENTS: float64 rounding and accidental cross-domain Instance-ID overrides.
 func TestRFC9552NativeInstanceIDFullWidth(t *testing.T) {
 	// RFC requirement: RFC9552-8.2.3-5 positive -- the maximum 8-octet operator Instance-ID reaches the emitted NLRI unchanged.
-	cfg, err := parseExportConfig([]rpc.ConfigSection{{Root: exporterName, Data: `{"bgp-ls-export":{"domain":{"core":{"source":"isis","protocol-id":"1","native-instance":"1","native-area":"1","instance-id":"18446744073709551615"}}}}`}})
+	cfg, err := parseExportConfig([]rpc.ConfigSection{
+		{Root: exporterConfigRoot, Data: `{"bgp":{"ls-export":{"domain":{"core":{
+			"source":"isis","protocol-id":"1","native-instance":"1","native-area":"1",
+			"instance-id":"18446744073709551615"
+		}}}}}`},
+	})
 	require.NoError(t, err)
 	e, capture := exportFixture(t)
 	e.configure(cfg)

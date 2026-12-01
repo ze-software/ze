@@ -114,7 +114,7 @@ func runEPEProducer(conn net.Conn) int {
 	})
 	ctx, cancel := sdk.SignalContext()
 	defer cancel()
-	if err := p.Run(ctx, &sdk.Registration{WantsConfig: []string{Name},
+	if err := p.Run(ctx, &sdk.Registration{WantsConfig: []string{configRoot},
 		Sends:        epeBusSends(),
 		Receives:     epeBusReceives(),
 		DoctorChecks: []rpc.DoctorCheckDecl{labelEntriesCheckDecl}}); err != nil {

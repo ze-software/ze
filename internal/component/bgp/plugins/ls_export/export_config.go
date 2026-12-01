@@ -22,14 +22,14 @@ type exportConfig struct {
 func parseExportConfig(sections []rpc.ConfigSection) (exportConfig, error) {
 	var cfg exportConfig
 	for _, section := range sections {
-		if section.Root != exporterName {
+		if section.Root != exporterConfigRoot {
 			continue
 		}
 		var wrapper map[string]any
 		if err := json.Unmarshal([]byte(section.Data), &wrapper); err != nil {
 			return cfg, err
 		}
-		tree := configvalue.Section(exporterName, wrapper)
+		tree := configvalue.Section(exporterConfigRoot, wrapper)
 		if tree == nil {
 			return cfg, nil
 		}

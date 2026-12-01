@@ -34,14 +34,14 @@ func TestLSExportPullsOnlyTheIGPADomainNames(t *testing.T) {
 		for name, source := range sources {
 			entries[name] = map[string]any{"source": source}
 		}
-		return map[string]any{"bgp-ls-export": map[string]any{"domain": entries}}
+		return map[string]any{"bgp": map[string]any{"ls-export": map[string]any{"domain": entries}}}
 	}
 	cases := []struct {
 		name       string
 		configTree map[string]any
 		wantISIS   bool
 	}{
-		{name: "no domain", configTree: map[string]any{"bgp-ls-export": map[string]any{}}, wantISIS: false},
+		{name: "no domain", configTree: map[string]any{"bgp": map[string]any{"ls-export": map[string]any{}}}, wantISIS: false},
 		{name: "epe domain only", configTree: domains(map[string]string{"edge": "bgp-epe"}), wantISIS: false},
 		{name: "one domain names isis", configTree: domains(map[string]string{"edge": "bgp-epe", "core": "isis"}), wantISIS: true},
 	}

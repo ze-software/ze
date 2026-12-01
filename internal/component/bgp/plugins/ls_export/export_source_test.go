@@ -30,9 +30,9 @@ func TestDomainNamingAnUnpublishedSourceIsRefused(t *testing.T) {
 
 	for _, source := range []string{"rsvp-te", "isiss"} {
 		t.Run("refused/"+source, func(t *testing.T) {
-			setting := `config: "bgp-ls-export domain core source ` + source +
+			setting := `config: "bgp ls-export domain core source ` + source +
 				`" names a BGP-LS source that no plugin in this build publishes`
-			fix := "\n  fix: set the source of bgp-ls-export domain core to one of them"
+			fix := "\n  fix: set the source of bgp ls-export domain core to one of them"
 			for door, err := range doorErrors(t, domainText("core", source)) {
 				if err == nil {
 					t.Fatalf("%s accepted source %q, which no plugin publishes", door, source)
@@ -47,8 +47,8 @@ func TestDomainNamingAnUnpublishedSourceIsRefused(t *testing.T) {
 	}
 
 	t.Run("every refused entry is named", func(t *testing.T) {
-		text := "bgp-ls-export {\n" + domainEntry("core", "rsvp-te", 7) + domainEntry("edge", "bgp-epe", 8) +
-			domainEntry("west", "typo", 9) + "}\n"
+		text := "bgp { ls-export {\n" + domainEntry("core", "rsvp-te", 7) + domainEntry("edge", "bgp-epe", 8) +
+			domainEntry("west", "typo", 9) + "} }\n"
 		err := validateSections(t, text)
 		if err == nil {
 			t.Fatal("two unpublished sources accepted")
@@ -109,7 +109,7 @@ func validateSections(t *testing.T, text string) error {
 }
 
 func domainText(name, source string) string {
-	return "bgp-ls-export {\n" + domainEntry(name, source, 7) + "}\n"
+	return "bgp { ls-export {\n" + domainEntry(name, source, 7) + "} }\n"
 }
 
 // domainEntry writes one `domain` entry carrying the leaves the exporter

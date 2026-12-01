@@ -17,6 +17,7 @@ import (
 )
 
 const exporterName = "bgp-ls-export"
+const exporterConfigRoot = "bgp/ls-export"
 
 // The IGP plugins that publish a BGP-LS source under their own name
 // (linkstateevents.RegisterSource in internal/plugins/isis and
@@ -35,7 +36,7 @@ const (
 // of its own stays idle (IS-IS with no NET, OSPF with no `ospf` block).
 func sourceNeed(source string) registry.ConfigNeed {
 	return registry.ConfigNeed{
-		Path:      []string{exporterName, "domain", registry.AnyEntry, "source"},
+		Path:      append(config.SplitPath(exporterConfigRoot), "domain", registry.AnyEntry, "source"),
 		Value:     source,
 		Providers: []string{source},
 	}
@@ -66,7 +67,7 @@ func init() {
 	// UPDATE RPCs are statically registered by the BGP feature, not a plugin dependency.
 	reg := registry.Registration{Name: exporterName, Description: "Export native routing databases through BGP-LS",
 		RFCs: []string{"9552", "9085", "9086", "9514"}, Features: "yang", YANG: exportyang.ZeBGPLsExportConf,
-		ConfigRoots: []string{exporterName}, Dependencies: []string{"bgp-nlri-ls"},
+		ConfigRoots: []string{exporterConfigRoot}, Dependencies: []string{"bgp-nlri-ls"},
 		OptionalDependencies: []string{isisSource, ospfSource},
 		ConfigNeeds:          sourceNeeds,
 		Sends:                lsExportBusSends(),

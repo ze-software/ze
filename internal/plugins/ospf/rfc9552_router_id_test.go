@@ -460,7 +460,7 @@ func rfc9552ExportNativeCommands(t *testing.T, bus *fakeBus, count int) []string
 			t.Fatal(ctx.Err())
 		}
 		if stage == 0 {
-			input := &rpc.ConfigureInput{Sections: []rpc.ConfigSection{{Root: "bgp-ls-export", Data: `{"bgp-ls-export":{}}`}}}
+			input := &rpc.ConfigureInput{Sections: []rpc.ConfigSection{{Root: "bgp/ls-export", Data: `{"bgp":{"ls-export":{}}}`}}}
 			if _, err := mux.CallRPC(ctx, "ze-plugin-callback:configure", input); err != nil {
 				t.Fatal(err)
 			}

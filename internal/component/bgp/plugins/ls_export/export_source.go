@@ -31,7 +31,7 @@ import (
 func verifyDomainSources(tree *config.Tree) error {
 	published := linkstateevents.Sources()
 	var refusals []error
-	if export := tree.GetContainer(exporterName); export != nil {
+	if export := tree.GetContainerPath(exporterConfigRoot); export != nil {
 		for _, domain := range export.GetListOrdered("domain") {
 			source, set := domain.Value.Get("source")
 			if !set {
@@ -58,11 +58,12 @@ func unpublishedSourceError(domain, source string, published []string) error {
 	if len(published) > 0 {
 		known = textbuf.Join(published, ", ")
 	}
+	path := textbuf.Join(config.SplitPath(exporterConfigRoot), " ")
 	var tb textbuf.Buffer
-	return errors.New(tb.Str(`config: "`).Str(exporterName).Str(" domain ").Str(domain).
+	return errors.New(tb.Str(`config: "`).Str(path).Str(" domain ").Str(domain).
 		Str(" source ").Str(source).Str(`" names a BGP-LS source that no plugin in this build publishes`).
 		Str("\n  the domain would map no native snapshot and export nothing, so ze refuses the config").
 		Str("\n  sources this build publishes: ").Str(known).
-		Str("\n  fix: set the source of ").Str(exporterName).Str(" domain ").Str(domain).
+		Str("\n  fix: set the source of ").Str(path).Str(" domain ").Str(domain).
 		Str(" to one of them, or remove that domain from the config").String())
 }

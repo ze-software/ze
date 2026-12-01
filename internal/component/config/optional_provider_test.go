@@ -249,15 +249,15 @@ func TestRefuseAbsentProviderLowersOnlyForDeclaredNeeds(t *testing.T) {
 	}
 }
 
-var domainSourcePath = []string{"bgp-ls-export", "domain", registry.AnyEntry, "source"}
+var domainSourcePath = []string{"bgp", "ls-export", "domain", registry.AnyEntry, "source"}
 
-// domainTree builds a `bgp-ls-export` root whose `domain` list holds one entry
+// domainTree builds a `bgp ls-export` section whose `domain` list holds one entry
 // per name, each naming its source, and lowers it the way a plugin receives
 // it, so the list shape under test is the one Tree.ToPluginMap emits, entry
 // order key included once two entries exist.
 func domainTree(sources map[string]string) map[string]any {
 	tree := NewTree()
-	root := tree.GetOrCreateContainer("bgp-ls-export")
+	root := tree.GetOrCreateContainer("bgp").GetOrCreateContainer("ls-export")
 	for name, source := range sources {
 		entry := NewTree()
 		entry.Set("source", source)
@@ -285,7 +285,7 @@ func TestRefuseAbsentProviderAnyListEntry(t *testing.T) {
 		t.Fatalf("one entry names isis: err = %v, want ErrAbsentOptionalProvider", err)
 	}
 	firstLine, _, _ := strings.Cut(err.Error(), "\n")
-	wantProblem := `config: "bgp-ls-export domain core source isis" needs plugin isis, and this build does not include it`
+	wantProblem := `config: "bgp ls-export domain core source isis" needs plugin isis, and this build does not include it`
 	if firstLine != wantProblem {
 		t.Fatalf("problem line = %q, want %q", firstLine, wantProblem)
 	}
@@ -295,7 +295,7 @@ func TestRefuseAbsentProviderAnyListEntry(t *testing.T) {
 		t.Fatalf("two of three entries name isis: err = %v, want ErrAbsentOptionalProvider", err)
 	}
 	for _, entry := range []string{"core", "west"} {
-		if !strings.Contains(err.Error(), `"bgp-ls-export domain `+entry+` source isis"`) {
+		if !strings.Contains(err.Error(), `"bgp ls-export domain `+entry+` source isis"`) {
 			t.Errorf("refusal does not name entry %q:\n%s", entry, err)
 		}
 	}
@@ -303,15 +303,18 @@ func TestRefuseAbsentProviderAnyListEntry(t *testing.T) {
 		t.Errorf("refusal names the entry that does not hold the need:\n%s", err)
 	}
 
+	exportTree := func(export map[string]any) map[string]any {
+		return map[string]any{"bgp": map[string]any{"ls-export": export}}
+	}
 	notHeld := map[string]map[string]any{
 		"no entry names isis":    domainTree(map[string]string{"edge": "bgp-epe", "west": "ospf"}),
 		"no domain list":         domainTree(nil),
 		"no export root":         {},
-		"list is a leaf":         {"bgp-ls-export": map[string]any{"domain": "isis"}},
-		"entry is a leaf":        {"bgp-ls-export": map[string]any{"domain": map[string]any{"core": "isis"}}},
-		"source is a container":  {"bgp-ls-export": map[string]any{"domain": map[string]any{"core": map[string]any{"source": map[string]any{"isis": "isis"}}}}},
-		"source not a string":    {"bgp-ls-export": map[string]any{"domain": map[string]any{"core": map[string]any{"source": 7}}}},
-		"source beside the list": {"bgp-ls-export": map[string]any{"domain": map[string]any{"source": "isis"}}},
+		"list is a leaf":         exportTree(map[string]any{"domain": "isis"}),
+		"entry is a leaf":        exportTree(map[string]any{"domain": map[string]any{"core": "isis"}}),
+		"source is a container":  exportTree(map[string]any{"domain": map[string]any{"core": map[string]any{"source": map[string]any{"isis": "isis"}}}}),
+		"source not a string":    exportTree(map[string]any{"domain": map[string]any{"core": map[string]any{"source": 7}}}),
+		"source beside the list": exportTree(map[string]any{"domain": map[string]any{"source": "isis"}}),
 	}
 	for name, tree := range notHeld {
 		if err := refuseAbsentOptionalProviders(configOf(tree)); err != nil {

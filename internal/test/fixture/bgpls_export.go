@@ -4,20 +4,15 @@ package fixture
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
-	"strings"
 	"syscall"
 	"time"
 
+	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
-
-const bgplsNativeSource = `isis {
-    net 49.0001.0000.0000.0001.00
-    level l1
-    hostname native-isis
-}`
 
 func init() {
 	Register("plugin/bgpls-export-lifecycle", func(ctx context.Context, _ []string) error {
@@ -27,16 +22,31 @@ func init() {
 		if err != nil {
 			return err
 		}
-		text := string(original)
-		if strings.Count(text, bgplsNativeSource) != 1 || strings.Count(text, "bgp-ls-export { }") != 1 {
-			return fmt.Errorf("native exporter fixture lacks its unique source/export roots")
+		schema, err := config.YANGSchema()
+		if err != nil {
+			return err
+		}
+		tree, err := config.NewParser(schema).Parse(string(original))
+		if err != nil {
+			return err
+		}
+		withoutSource := tree.Clone()
+		if withoutSource.RemoveContainer("isis") == nil {
+			return errors.New("native exporter fixture requires an isis block")
+		}
+		bgp := tree.GetContainer("bgp")
+		if bgp == nil {
+			return errors.New("native exporter fixture requires a bgp block")
+		}
+		if bgp.RemoveContainer("ls-export") == nil {
+			return errors.New("native exporter fixture requires a bgp ls-export block")
 		}
 		for _, input := range []struct{ path, config string }{
-			{"bgpls-restore.conf", text},
-			{"bgpls-without-source.conf", strings.Replace(text, bgplsNativeSource, "", 1)},
-			{"bgpls-disabled.conf", strings.Replace(text, "bgp-ls-export { }", "", 1)},
+			{"bgpls-restore.conf", string(original)},
+			{"bgpls-without-source.conf", config.Serialize(withoutSource, schema)},
+			{"bgpls-disabled.conf", config.Serialize(tree, schema)},
 		} {
-			if err := os.WriteFile(input.path, []byte(input.config), 0o600); err != nil {
+			if err := busWriteAtomicFile(input.path, input.config); err != nil {
 				return err
 			}
 		}
@@ -92,7 +102,7 @@ func bgplsReload(ctx context.Context, p *sdk.Plugin, source string) error {
 	if err != nil {
 		return err
 	}
-	if err := os.WriteFile(fileBGPConf, data, 0o600); err != nil {
+	if err := plugin01AtomicWrite(fileBGPConf, data); err != nil {
 		return err
 	}
 	if err := syscall.Kill(pid, syscall.SIGHUP); err != nil {

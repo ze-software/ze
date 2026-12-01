@@ -139,7 +139,7 @@ func runTopologyExporter(conn net.Conn) int {
 		return exporter.shutdown(shutdown)
 	})
 	if err := p.Run(ctx, &sdk.Registration{
-		WantsConfig: []string{exporterName},
+		WantsConfig: []string{exporterConfigRoot},
 		Sends:       lsExportBusSends(),
 		Receives:    lsExportBusReceives(),
 	}); err != nil {

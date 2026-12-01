@@ -208,14 +208,10 @@ const portSnapshotScript = "the snapshot page's live view is an external script,
 // to it.
 const portCLITerminalKnowsShowBgp = "the terminal running `show bgp` reads the peer table, where the mock knew only the longer spelling"
 
-// portRootListsEPEAndExport is why the CLI mode response moved, and like the
-// terminal entry above the templ port did not produce it.
-//
-// The bgp-epe and bgp-ls-export plugins each register a configuration root, so
-// the root listing that post-cli-mode.txt captures gained two containers when
-// the plugins arrived. The listing is derived from the loaded schema, and the
-// pre-port capture predates both plugins.
-const portRootListsEPEAndExport = "the root listing carries the bgp-epe and bgp-ls-export containers, whose plugins postdate the pre-port capture"
+// portCLIModeConfigRoots names the configuration schema changes since the port.
+// The listing follows the loaded root schema. EPE and BGP-LS export are
+// reachable inside the bgp container.
+const portCLIModeConfigRoots = "the root listing uses the current schema, including container and bus, with EPE and BGP-LS export inside bgp"
 
 // webPortHandlers explains each response whose content changed on purpose.
 // Every other difference is a finding.
@@ -303,7 +299,7 @@ var webPortHandlers = map[string]string{
 	"post-login-ok.txt":                 portSecurityHeaders,
 
 	"post-cli-terminal.txt": portCLITerminalKnowsShowBgp,
-	"post-cli-mode.txt":     portRootListsEPEAndExport,
+	"post-cli-mode.txt":     portCLIModeConfigRoots,
 	"get-admin-htmx.txt":    "fragment links encode schema paths as query values, and the mode switch labels Workbench experimental",
 	"post-cli.txt":          "the CLI bar renders shared-editor show output and preserves the operator's context instead of changing it to the displayed path",
 }

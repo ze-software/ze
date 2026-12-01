@@ -14,8 +14,10 @@ import (
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
-// Name is the plugin name, the configuration root and the link-state source name.
+// Name is the plugin and link-state source name.
 const Name = "bgp-epe"
+
+const configRoot = "bgp/epe"
 
 // PeerConfig is the PeerNode SID assignment for one BGP peer.
 type PeerConfig struct {
@@ -23,7 +25,7 @@ type PeerConfig struct {
 	Weight uint8
 }
 
-// Config is the parsed bgp-epe configuration: the local SRGB and the peer assignments.
+// Config is the local SRGB and peer assignments from bgp epe.
 // The zero value means the plugin is not configured.
 type Config struct {
 	Base  uint32
@@ -31,18 +33,18 @@ type Config struct {
 	Peers map[netip.Addr]PeerConfig
 }
 
-// ParseConfig reads the bgp-epe configuration sections the engine delivers.
+// ParseConfig reads the bgp epe configuration sections the engine delivers.
 func ParseConfig(sections []rpc.ConfigSection) (Config, error) {
 	var cfg Config
 	for _, section := range sections {
-		if section.Root != Name {
+		if section.Root != configRoot {
 			continue
 		}
 		var wrapper map[string]any
 		if err := json.Unmarshal([]byte(section.Data), &wrapper); err != nil {
 			return cfg, err
 		}
-		tree := configvalue.Section(Name, wrapper)
+		tree := configvalue.Section(configRoot, wrapper)
 		if tree == nil {
 			return cfg, nil
 		}

@@ -601,7 +601,7 @@ BGP RIB (`plugin-system.md`, "Dependencies").
 
 A need's path may cross a YANG list: the list keyword is followed by
 `registry.AnyEntry` (`*`), and the need holds when any entry carries the value.
-The BGP-LS exporter uses it for `bgp-ls-export domain * source`, so a domain
+The BGP-LS exporter uses it for `bgp ls-export domain * source`, so a domain
 naming `isis` is refused in a build without `ze_isis`, and pulls IS-IS in a
 build with it, only while some domain names it.
 

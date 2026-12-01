@@ -3,22 +3,22 @@
     "rid": "RFC9086-7-1",
     "polarity": "positive",
     "unit": "internal/component/bgp/plugins/ls_export/rfc9086_epe_test.go::TestRFC9086NativeConfigurationEnableDisable",
-    "unit-sha": "0ce16e8c85d826e4",
+    "unit-sha": "161b01c8b64d7897",
     "claim-sha": "fa1ec6345481a87b",
     "route": "revert",
     "producer": "internal/component/bgp/plugins/epe/epe_source.go::publishLocked",
-    "producer-sha": "5b2f95813737f92a",
+    "producer-sha": "8ce9f9233da5eb10",
     "break": "body of publishLocked replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
   },
   {
     "rid": "RFC9086-7-1",
     "polarity": "negative",
     "unit": "internal/component/bgp/plugins/ls_export/rfc9086_epe_test.go::TestRFC9086NativeConfigurationEnableDisable",
-    "unit-sha": "0ce16e8c85d826e4",
+    "unit-sha": "161b01c8b64d7897",
     "claim-sha": "95de167da0797bd5",
     "route": "revert",
     "producer": "internal/component/bgp/plugins/epe/epe_source.go::publishLocked",
-    "producer-sha": "5b2f95813737f92a",
+    "producer-sha": "8ce9f9233da5eb10",
     "break": "body of publishLocked replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
   }
 ]

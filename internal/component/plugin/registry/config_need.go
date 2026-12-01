@@ -18,7 +18,7 @@ var ErrInvalidConfigNeed = errors.New("registry: invalid config need")
 // AnyEntry is the Path element that crosses a YANG list: it stands for every
 // entry of the list named by the element before it, whatever the entry's key.
 // A need through a list holds when any entry carries Value at the rest of the
-// path: {"bgp-ls-export", "domain", AnyEntry, "source"} holds when one
+// path: {"bgp", "ls-export", "domain", AnyEntry, "source"} holds when one
 // `domain` entry names the source. No YANG keyword is "*", so the marker
 // cannot be read as a container name.
 const AnyEntry = "*"

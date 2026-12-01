@@ -211,7 +211,12 @@ func TestRFC9086NativePeerRequiresNodeIdentities(t *testing.T) {
 func TestRFC9086NativeConfigurationEnableDisable(t *testing.T) {
 	// RFC requirement: RFC9086-7-1 positive -- operator configuration produces forwarding state and a real PeerNode advertisement.
 	// RFC requirement: RFC9086-7-1 negative -- removing that configuration withdraws forwarding and collector state despite the session remaining up.
-	config, err := epe.ParseConfig([]rpc.ConfigSection{{Root: epe.Name, Data: `{"bgp-epe":{"srgb":{"lower-bound":"16000","upper-bound":"16099"},"peer":{"198.51.100.2":{"sid-index":"7","weight":"5"}}}}`}})
+	config, err := epe.ParseConfig([]rpc.ConfigSection{
+		{Root: "bgp/epe", Data: `{"bgp":{"epe":{
+			"srgb":{"lower-bound":"16000","upper-bound":"16099"},
+			"peer":{"198.51.100.2":{"sid-index":"7","weight":"5"}}
+		}}}`},
+	})
 	require.NoError(t, err)
 	exporter, capture := exportFixture(t)
 	bus := &epeProofBus{exporter: exporter, labels: make(map[uint32]netip.Addr)}

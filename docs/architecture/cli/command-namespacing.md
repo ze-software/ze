@@ -299,6 +299,12 @@ Feeder 7 of the grammar gate checks all of this.
 [`root-namespace-grammar.md`](root-namespace-grammar.md) records what each of
 its four findings means.
 
+## Design decisions
+
+| Decision | It forbids | Source | Date |
+|---|---|---|---|
+| The BGP Egress Peer Engineering and link-state exporter configuration paths are `bgp epe` and `bgp ls-export`. | Sibling top-level configuration blocks `bgp-epe` and `bgp-ls-export`. | plan/records/ruling-nest-bgp-feature-config.md | 2026-12-01 |
+
 **`--version`, `-V`, `--help` and `-h` are the one exception, and they are
 additive.** Every Unix program answers them. A person meeting `ze` types one
 before any help exists to say otherwise. `ze version` and `ze help` stay the

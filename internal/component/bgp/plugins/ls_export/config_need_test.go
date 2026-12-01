@@ -10,7 +10,7 @@ import (
 )
 
 // TestConfigNeedPathsExistInSchema checks that every config need this plugin
-// declares names a leaf its own YANG holds (`bgp-ls-export domain <entry>
+// declares names a leaf its own YANG holds (`bgp ls-export domain <entry>
 // source`), crossing the `domain` list through registry.AnyEntry. Method: walk
 // each need path against the loaded schema. A renamed leaf, or the list read
 // as a container, would make the need hold for no config, so the IGP would
@@ -51,7 +51,7 @@ func TestDomainNamingACompiledOutSourceIsRefused(t *testing.T) {
 				t.Fatalf("domain naming %s in a build without it: errors = %v, want the absent-provider refusal", tc.source, errs)
 			}
 			message := refusal.Error()
-			setting := `"bgp-ls-export domain core source ` + tc.source + `"`
+			setting := `"bgp ls-export domain core source ` + tc.source + `"`
 			if !strings.Contains(message, setting+" needs plugin "+tc.source) {
 				t.Errorf("refusal does not name the entry %s and plugin %s:\n%s", setting, tc.source, message)
 			}
@@ -66,11 +66,11 @@ func TestDomainNamingACompiledOutSourceIsRefused(t *testing.T) {
 	}
 }
 
-// parseDomains parses one `bgp-ls-export` domain entry named name with source,
+// parseDomains parses one `bgp ls-export` domain entry named name with source,
 // carrying the leaves the exporter's verifier requires.
 func parseDomains(t *testing.T, name, source string) *config.Tree {
 	t.Helper()
-	text := "bgp-ls-export {\n\tdomain " + name + " {\n\t\tsource " + source + ";\n\t\tprotocol-id 2;\n\t\tnative-instance 1;\n\t\tnative-area 0;\n\t\tinstance-id 7;\n\t}\n}\n"
+	text := domainText(name, source)
 	tree, err := config.ParseTreeForValidation(text)
 	if err != nil {
 		t.Fatalf("parse %q: %v", text, err)

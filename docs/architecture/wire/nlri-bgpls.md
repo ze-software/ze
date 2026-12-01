@@ -426,13 +426,13 @@ The exporter is the package `internal/component/bgp/plugins/ls_export`, and
 registers one plugin and owns its YANG module. Both encode through the BGP-LS
 codec in `internal/core/bgp/nlri/bgpls`.
 
-The `bgp-ls-export` and `bgp-epe` schemas are always loaded. A `bgp-ls-export`
-or `bgp-epe` block in the configuration starts its plugin, and removing the
-block stops it.
-<!-- source: internal/component/bgp/plugins/ls_export/yang/ze-bgp-ls-export-conf.yang -- bgp-ls-export -->
-<!-- source: internal/component/bgp/plugins/epe/yang/ze-bgp-epe-conf.yang -- bgp-epe -->
+The `bgp-ls-export` and `bgp-epe` schemas augment the BGP configuration.
+The presence of `bgp ls-export` or `bgp epe` starts the corresponding
+plugin. A plain `bgp` block leaves both optional producers disabled.
+<!-- source: internal/component/bgp/plugins/ls_export/yang/ze-bgp-ls-export-conf.yang -- ls-export -->
+<!-- source: internal/component/bgp/plugins/epe/yang/ze-bgp-epe-conf.yang -- epe -->
 
-`bgp-ls-export { }` enables the internal exporter. Collector peers negotiate the
+`bgp { ls-export { } }` enables the internal exporter. Collector peers negotiate the
 `bgp-ls` family; by its registered participant defaults, `bgp-ls-export`
 receives `bgp:state` and `bgp:refresh` and sends `bgp:update` to collector
 peers unless narrowed by a `bus` block. Each peer-up or BGP-LS refresh receives
@@ -502,12 +502,12 @@ whose `source` names one of the two in a build that left it out is refused at
 validate, commit and boot, naming the entry and the build tag:
 
 ```
-config: "bgp-ls-export domain core source isis" needs plugin isis, and this build does not include it
+config: "bgp ls-export domain core source isis" needs plugin isis, and this build does not include it
   bgp-ls-export cannot act on this setting without it, so ze refuses the config rather than run a setting that does nothing
-  fix: rebuild ze with build tag ze_isis added to its -tags list, or remove "bgp-ls-export domain core source isis" from the config
+  fix: rebuild ze with build tag ze_isis added to its -tags list, or remove "bgp ls-export domain core source isis" from the config
 ```
 
-The refusal is the exporter's config need on `bgp-ls-export domain * source`,
+The refusal is the exporter's config need on `bgp ls-export domain * source`,
 one per IGP, which crosses the `domain` list and holds when any entry names
 that source (`docs/architecture/plugin/plugin-system.md`, `ConfigNeeds`). In a
 build that carries the IGP, the same need pulls its plugin and orders it before
@@ -523,10 +523,10 @@ does publish. RSVP-TE registers no BGP-LS namespace in any build, so
 `source rsvp-te` meets this refusal rather than a build tag:
 
 ```
-config: "bgp-ls-export domain core source rsvp-te" names a BGP-LS source that no plugin in this build publishes
+config: "bgp ls-export domain core source rsvp-te" names a BGP-LS source that no plugin in this build publishes
   the domain would map no native snapshot and export nothing, so ze refuses the config
   sources this build publishes: bgp-epe, isis, ospf
-  fix: set the source of bgp-ls-export domain core to one of them, or remove that domain from the config
+  fix: set the source of bgp ls-export domain core to one of them, or remove that domain from the config
 ```
 
 The validator accepts the value of each exporter config need even when its IGP
@@ -538,9 +538,9 @@ is compiled out, so that case keeps the refusal above, which names the tag.
 <!-- source: internal/component/bgp/plugins/ls_export/export_plugin.go -- runTopologyExporter, verifyExporterConfig -->
 <!-- source: internal/component/bgp/plugins/ls_export/export_config.go -- parseExportConfig -->
 
-`bgp-epe` is a separate native producer for configured PeerNode SIDs. Its `srgb`
-container names a locally assigned SRGB using inclusive lower and upper label
-bounds; each `peer` assigns a persistent `sid-index` and optional weight.
+The `bgp-epe` plugin produces PeerNode SIDs configured under `bgp epe`.
+The `srgb` container gives the inclusive lower and upper label bounds.
+Each `peer` assigns a persistent `sid-index` and optional weight.
 Configured EPE sessions feed `bgp-epe` `bgp:state` events by its registered
 participant defaults unless narrowed by a `bus` block. Live BGP
 state supplies both session endpoints' ASNs and BGP identifiers. The connected

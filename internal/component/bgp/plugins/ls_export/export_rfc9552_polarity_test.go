@@ -284,7 +284,12 @@ func TestRFC9552NativeISISTopologyReservedBits(t *testing.T) {
 // PREVENTS: truncating or wrapping an operator Instance-ID.
 func TestRFC9552NativeInstanceIDOverflowRefused(t *testing.T) {
 	// RFC requirement: RFC9552-8.2.3-5 negative -- an Instance-ID of 2^64 is refused by the configuration parser.
-	_, err := parseExportConfig([]rpc.ConfigSection{{Root: exporterName, Data: `{"bgp-ls-export":{"domain":{"core":{"source":"isis","protocol-id":"1","native-instance":"1","native-area":"1","instance-id":"18446744073709551616"}}}}`}})
+	_, err := parseExportConfig([]rpc.ConfigSection{
+		{Root: exporterConfigRoot, Data: `{"bgp":{"ls-export":{"domain":{"core":{
+			"source":"isis","protocol-id":"1","native-instance":"1","native-area":"1",
+			"instance-id":"18446744073709551616"
+		}}}}}`},
+	})
 	require.Error(t, err)
 }
 
