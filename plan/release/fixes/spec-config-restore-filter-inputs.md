@@ -29,8 +29,9 @@ The owner identified the recovery boundary on 2026-12-01. The portable inputs
 are the configuration and the saved data used to evaluate it. BGP establishes
 fresh sessions and learns routes from its neighbours. A source router's learned
 routes, session state, counters and graceful-restart marker confer no authority
-on the destination. The [BGP doctor spec](../validation/spec-doctor-coverage-6-bgp-engine.md)
-owns the local restart marker, including its handling during full-store recovery.
+on the destination. The [BGP graceful-restart permission](../../../docs/architecture/storage-backends.md#bgp-graceful-restart-permission)
+section documents how the host-local restart marker stays outside the database
+tree replaced by full-store recovery.
 
 ## Current Behavior
 
@@ -263,6 +264,7 @@ fail reads for a replaced process, foreign owner or expired transaction.
 | `docs/architecture/firewall/table-ownership-and-shutdown-flush.md` | Facts | nftables batch publication | Ze's nftables backend submits the desired table changes in one netlink batch. nftables commits that batch as one ruleset change. | agrees | Put all rule and set changes and the receipt in the same batch. Verify the installed merge and compensation in a real Linux kernel. |
 | `docs/architecture/api/commands.md` | Design decisions | Owner decision | The pipe wins | agrees | The existing restore command and selectors carry the new behavior. |
 | `docs/architecture/cli/command-namespacing.md` | Design decisions | Owner decision | An operational command token position after a shared prefix | agrees | The existing restore syntax carries the change. BGP family commands remain with their current command registrations. |
+| `docs/architecture/cli/command-namespacing.md` | Design decisions | Owner decision | The BGP Egress Peer Engineering and link-state exporter configuration paths are | agrees | Restore parses the selected configuration using the published schema, including the existing `bgp epe` and `bgp ls-export` paths. |
 | `docs/architecture/api/commands.md` | Design decisions | Owner decision | A pipe operation works on the answer | agrees | The existing answer and pipe handlers keep their roles. |
 | `docs/architecture/api/commands.md` | Design decisions | Owner decision | When BGP graceful restart is enabled | agrees | The selected restore only installs declared filter input records and withdraws its own rejected candidate. |
 | `docs/architecture/web-interface.md` | Design decisions | Owner decision | unless auth-mode | agrees | Looking Glass listener admission stays with its existing owner. |
@@ -699,11 +701,10 @@ and the table's verdict rationale. `specClosed` in
 `ClosedIn` can verify the deletion in history. Closure's first commit needs
 the live citations repaired before its second commit deletes the spec.
 
-Thomas chose to prepare the Task link to the durable
+Thomas approved digest `6f0d311bc654` after independent review. The Task now
+links to the durable
 [BGP graceful-restart permission](../../../docs/architecture/storage-backends.md#bgp-graceful-restart-permission)
-section. The independent judge approved digest `6f0d311bc654`. The revised
-design awaits Thomas's terminal approval. Once the approved link lands, the
-BGP doctor spec can close first and clear its incoming citations. The two
-storage architecture decision rows also need to cite the recorded approval
-commit instead of this spec before this file is removed. The native
-documentation gate treats those Source cells as protected decision text.
+section. The BGP doctor spec can close first and clear its incoming citations.
+Before this file is removed, the two storage architecture decision rows must
+cite the commit that recorded the restore decisions. Changing those Source
+cells requires terminal authorization through `decision-change`.
