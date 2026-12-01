@@ -237,6 +237,7 @@ func (r *Reactor) addPeerLocked(settings *PeerSettings) error {
 	// Log staleness warning if prefix data is outdated.
 	if isPrefixDataStale(oldestUpdated, r.clock.Now()) {
 		reactorLogger().Warn("prefix data is stale",
+			"code", CodeDoctorBGPPrefixStale, "fix", prefixRefreshFix(settings.Address.String()),
 			"peer", settings.Address,
 			"updated", oldestUpdated,
 		)

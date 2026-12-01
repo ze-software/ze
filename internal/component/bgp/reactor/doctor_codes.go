@@ -177,8 +177,8 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 	},
 	{
 		Code:  codeDoctorBGPOpQueueFull,
-		Title: "BGP peer route operation queue is full: routes are dropped",
-		Description: "A peer's queue of route operations waiting for its session reached its cap (behavior op-queue-size), so further announcements and withdrawals for the peer are dropped, not delayed. " +
+		Title: "BGP peer operation queue is full",
+		Description: "A peer's queue of operations waiting for its session reached its cap (behavior op-queue-size), so Ze dropped the named announcement, withdrawal, teardown or route-refresh marker. " +
 			"A dropped withdrawal leaves the peer forwarding to a prefix this router took back. " +
 			"Remedy: raise the queue with set bgp peer <name> behavior op-queue-size <n>, then commit.",
 		Examples: []string{exampleShowDoctor, exampleShowWarnings, "ze show diagnostic " + codeDoctorBGPOpQueueFull},
@@ -188,7 +188,7 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 		Title: "BGP peer prefix count reached its warning threshold",
 		Description: "The number of prefixes a peer sent for one family reached the warning threshold of its prefix limit. " +
 			"When the count passes the maximum, ze ends the session or drops the excess, as the family's teardown setting says. " +
-			"The warning clears when the count falls below the threshold. " +
+			"The warning clears when the count falls below the threshold. Recent events record the count and maximum when Ze refuses an UPDATE above the maximum. " +
 			"Remedy: when the peer's table is expected to be this large, raise the limit with set bgp peer <name> session family <family> prefix maximum <n>, then commit.",
 		Examples: []string{exampleShowDoctor, exampleShowWarnings, "ze show diagnostic " + CodeDoctorBGPPrefixThreshold},
 	},

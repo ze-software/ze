@@ -14,6 +14,10 @@ import (
 	"github.com/ze-software/ze/internal/core/network"
 )
 
+// CodeDoctorBGPNeighborTable names a failed kernel neighbor-table read.
+// The local doctor probe and the per-peer warning use the same host reader.
+const CodeDoctorBGPNeighborTable = "doctor-bgp-neighbor-table"
+
 // errNeighborTableNotRead is the answer of a snapshot built without a neighbor
 // read, which only a test builds; production snapshots always carry a read.
 var errNeighborTableNotRead = errors.New("the neighbor table was not read for this session")
@@ -191,8 +195,8 @@ func warnNeighborTableUnread(warned *atomic.Bool, peer, global netip.Addr, err e
 		return
 	}
 	reactorLogger().Warn("RFC 2545 next hop sent without the link-local address of the router it names: the neighbor table cannot be read, so every such next hop to this peer goes out as the global address alone until it can",
-		"peer", peer, "next-hop", global, "error", err,
-		"fix", NeighborTableFix(err))
+		"code", CodeDoctorBGPNeighborTable, "peer", peer, "next-hop", global, "error", err,
+		"remedy", NeighborTableFix(err), "fix", "ze show neighbor ipv6")
 }
 
 // warnThirdPartyLinkLocalUnknown says that the neighbor table does not name

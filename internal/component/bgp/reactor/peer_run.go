@@ -152,6 +152,7 @@ func (p *Peer) run() {
 						p.prefixTeardownCount = maxPrefixTeardownCount
 					}
 					peerLogger().Warn("prefix limit teardown, waiting before reconnect",
+						"code", CodeDoctorBGPPrefixThreshold, "fix", prefixMaximumFix(peerListenOwner(p.settings), plan.Family),
 						"peer", p.settings.Address,
 						"family", plan.Family,
 						"delay", plan.Delay,
@@ -952,6 +953,7 @@ func (p *Peer) holdDownAfterPrefixTeardown(fam string) {
 	p.setState(PeerStateIdleHold)
 	raisePrefixHold(p.peerAddrLabel(), peerListenOwner(p.settings), fam)
 	peerLogger().Error("prefix limit teardown, peer held down",
+		"code", codeDoctorBGPPrefixHold, "fix", prefixMaximumFix(peerListenOwner(p.settings), fam),
 		"peer", p.settings.Address,
 		"family", fam,
 		"reconnect", PrefixReconnectNever,

@@ -64,7 +64,10 @@ func (s *Session) validateOpenPeerAS(open *message.Open) ([]capability.Capabilit
 		sessionLogger().Warn("RFC 7607 Section 2: peer AS is zero in OPEN",
 			"peer", s.settings.Address,
 			"my-as", open.MyAS,
-			"effect", "the connection is aborted with NOTIFICATION 2/2 Bad Peer AS")
+			"effect", "the connection is aborted with NOTIFICATION 2/2 Bad Peer AS",
+			"code", codeOpenConnectionRefused, "fix", openConnectionRefusalFix)
+		s.reportOpenConnectionRefusal("the peer advertised AS zero", "configure a nonzero AS on the remote peer",
+			map[string]any{"advertised-as": advertised, "my-as": open.MyAS})
 		return nil, ErrBadPeerAS
 	}
 

@@ -59,6 +59,7 @@ func TestOpenConnectionRefusalDiagnostic(t *testing.T) {
 				identifier uint32
 				want       error
 			}{
+				{"AS zero", 0, 0x01020302, ErrBadPeerAS},
 				{"AS mismatch", 65003, 0x01020302, ErrPeerASMismatch},
 				{"bad identifier", 65002, 0, ErrBadBGPIdentifier},
 				{"valid OPEN", 65002, 0x01020302, nil},

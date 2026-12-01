@@ -443,15 +443,7 @@ func (s *Session) handleNotification(body []byte) error {
 // log says why the session never came up. It names the peer, the FSM state the
 // NOTIFICATION arrived in, and the code and subcode as names and numbers.
 func (s *Session) logNotificationReceived(notif *message.Notification) {
-	attrs := []any{
-		"peer", s.settings.Address,
-		"state", s.fsm.State().String(),
-		"notify-code", notif.ErrorCode.String(),
-		"notify-code-number", uint8(notif.ErrorCode),
-		"code", codeDoctorBGPNotificationReceived,
-		"subcode", notif.SubcodeString(),
-		"subcode-number", notif.ErrorSubcode,
-	}
+	log := sessionLogger()
 	// RFC 9003 Section 2: the Shutdown Communication a Cease / Administrative
 	// Shutdown or Administrative Reset NOTIFICATION carries rides in the same
 	// line, so one NOTIFICATION is one line.
@@ -460,11 +452,15 @@ func (s *Session) logNotificationReceived(notif *message.Notification) {
 		// RFC 9003 Section 4: "If a Shutdown Communication with an invalid
 		// UTF-8 sequence is received, a message indicating this event SHOULD
 		// be logged for the attention of the operator."
-		attrs = append(attrs, "message-error", msgErr.Error())
+		log = log.With("message-error", msgErr.Error())
 	} else if msg != "" {
-		attrs = append(attrs, "message", msg)
+		log = log.With("message", msg)
 	}
-	sessionLogger().Warn("notification received", attrs...)
+	log.Warn("notification received",
+		"peer", s.settings.Address, "state", s.fsm.State().String(),
+		"notify-code", notif.ErrorCode.String(), "notify-code-number", uint8(notif.ErrorCode),
+		"subcode", notif.SubcodeString(), "subcode-number", notif.ErrorSubcode,
+		"code", codeDoctorBGPNotificationReceived)
 }
 
 // notificationEvent names the FSM event a received NOTIFICATION stands for.

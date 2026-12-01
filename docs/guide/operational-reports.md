@@ -97,7 +97,7 @@ in the architecture reference.
 | `doctor-bgp-session-stuck` | peer address | `state` (the FSM state the session waits in) | The peer has not reached Established for 5 minutes | The peer reaches Established, stops, or is held down |
 | `doctor-bgp-session-flap` | peer address | `transitions` | The session left Established 3 times within 5 minutes | A later transition finds the last 3 older than 5 minutes, or the peer stops |
 | `doctor-bgp-eor-timeout` | peer address | `restart_time`, `pending`, `expected` | Not every negotiated family sent End-of-RIB within the Graceful Restart restart-time after Established | The last End-of-RIB arrives, the session leaves Established, or the peer stops |
-| `doctor-bgp-op-queue-full` | peer address | `queue-size`, `queue-max` | The peer's route operation queue reached its cap, so routes for the peer are dropped, not delayed | No clear path exists in the reactor today |
+| `doctor-bgp-op-queue-full` | peer address | `operation`, `queue-size`, `queue-max` | The peer's queue filled and Ze dropped the named announcement, withdrawal, teardown or route-refresh marker. | No clear path exists in the reactor today |
 
 <!-- source: internal/component/bgp/reactor/session_prefix.go -- raisePrefixThreshold, clearPrefixThreshold, raisePrefixStale, clearPrefixStale -->
 <!-- source: internal/component/bgp/reactor/reactor_peers.go -- raisePrefixStale call at AddPeer, clearPrefixStale call at RemovePeer -->
@@ -109,6 +109,7 @@ in the architecture reference.
 
 | Code | Subject | Detail keys | Raised when |
 |------|---------|-------------|-------------|
+| `doctor-bgp-prefix-threshold` | `<peer-addr>/<afi>/<safi>` | — | A received UPDATE took the prefix count above the maximum. The incident gives the count, the maximum and the action Ze took. Repeated refusals for that peer and family produce one incident per minute. |
 | `doctor-bgp-notification-sent` | peer address | `code`, `subcode`, `direction=sent` | Ze sends any BGP NOTIFICATION (RFC 4271 §4.5) to the peer. Includes all causes: operator teardown, hold-timer expiry, protocol error, prefix-max exceeded. |
 | `doctor-bgp-notification-received` | peer address | `code`, `subcode`, `direction=received` | The peer sends a NOTIFICATION to ze. |
 | `doctor-bgp-session-dropped` | peer address | `reason` (string: "tcp-failure" when the transport ended, "local-close" when ze closed the session and no NOTIFICATION reached the peer, "adj-rib-in-invalid" when ze could not publish some UPDATE the peer sent and no NOTIFICATION reached the peer) | An Established session ends WITHOUT a NOTIFICATION exchange (TCP loss, peer FIN, internal teardown without wire notification). Suppressed when a notification-sent or notification-received was already raised in the same session, when the session closed on a write budget expiry, which is raised as `doctor-bgp-peer-not-reading`, and when its close met a held write path, which is raised as `doctor-bgp-write-path-held`. |

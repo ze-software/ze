@@ -984,6 +984,7 @@ func (s *Session) applyPrefixCheck(fk uint32, delta int64) (*message.Notificatio
 			s.setPrefixWarningExceededMetric(famName, 1)
 			raisePrefixThreshold(s.peerLabel(), peerListenOwner(s.settings), famName, uint32(current), warning, maximum) //nolint:gosec // current bounded by maximum (uint32) before this branch
 			sessionLogger().Warn("prefix count reached warning threshold",
+				"code", CodeDoctorBGPPrefixThreshold,
 				"peer", s.settings.Address,
 				"family", famName,
 				"count", current,
@@ -1009,10 +1010,24 @@ func (s *Session) applyPrefixCheck(fk uint32, delta int64) (*message.Notificatio
 func (s *Session) reportPrefixExceeded(fk uint32, famName string, current int64, maximum uint32) (*message.Notification, bool) {
 	teardown := s.settings.prefixTeardownFor(famName)
 	s.incrPrefixExceededMetric(famName)
+	// A single UPDATE can pass the maximum before any warning was raised.
+	// Keep the actual refusal in recent events even if teardown clears the
+	// session's standing warnings. Bound repeats while the peer overshoots.
+	var msg textbuf.Buffer
+	msg.Str(famName).Str(" prefix count ").Int(current).Str(" exceeded the maximum ").Uint32(maximum)
+	if teardown {
+		msg.Str(". Ze is ending the session.")
+	} else {
+		msg.Str(". Ze dropped the UPDATE.")
+	}
+	fix := prefixMaximumFix(peerListenOwner(s.settings), famName)
+	report.RaiseErrorFixOnce(reportSourceBGP, CodeDoctorBGPPrefixThreshold,
+		prefixThresholdSubject(s.peerLabel(), famName), report.FitMessage(msg.String()), fix, time.Minute)
 	// The mode is on the line because the two modes report different numbers for
 	// the same peer, and nothing else on an operator surface says which one
 	// produced this one.
 	sessionLogger().Error("prefix count exceeded maximum",
+		"code", CodeDoctorBGPPrefixThreshold, "fix", fix,
 		"peer", s.settings.Address,
 		"family", famName,
 		"count", current,

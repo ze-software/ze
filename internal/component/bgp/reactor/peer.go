@@ -2431,8 +2431,10 @@ func (p *Peer) teardownOf(target *Session, notice teardownNotice, automatic bool
 			p.mu.Unlock()
 			return nil
 		}
+		size := len(p.opQueue)
 		p.mu.Unlock()
-		routesLogger().Warn("opQueue full, dropping teardown", "peer", p.settings.Address)
+		routesLogger().Warn("opQueue full, dropping teardown", "peer", p.settings.Address, "queueSize", size, "code", codeDoctorBGPOpQueueFull)
+		p.raiseOpQueueFull(size, "teardown")
 		return ErrOpQueueFull
 	}
 
@@ -2454,8 +2456,10 @@ func (p *Peer) teardownOf(target *Session, notice teardownNotice, automatic bool
 		p.mu.Unlock()
 		return nil
 	}
+	size := len(p.opQueue)
 	p.mu.Unlock()
-	routesLogger().Warn("opQueue full, dropping teardown", "peer", p.settings.Address)
+	routesLogger().Warn("opQueue full, dropping teardown", "peer", p.settings.Address, "queueSize", size, "code", codeDoctorBGPOpQueueFull)
+	p.raiseOpQueueFull(size, "teardown")
 	return ErrOpQueueFull
 }
 
@@ -2875,8 +2879,8 @@ func (p *Peer) queueAnnounce(route *rib.Route, nextHopPolicy bgptypes.NextHopPol
 	if len(p.opQueue) >= p.opQueueMax {
 		size := len(p.opQueue)
 		p.mu.Unlock()
-		routesLogger().Warn("opQueue full, dropping announce", "peer", p.settings.Address, "queueSize", size, "nlri", route.NLRI())
-		p.raiseOpQueueFull(size)
+		routesLogger().Warn("opQueue full, dropping announce", "peer", p.settings.Address, "queueSize", size, "nlri", route.NLRI(), "code", codeDoctorBGPOpQueueFull)
+		p.raiseOpQueueFull(size, "announcement")
 		return ErrOpQueueFull
 	}
 	p.opQueue = append(p.opQueue, peerOp{Type: PeerOpAnnounce, Route: route, NextHopPolicy: nextHopPolicy, Replay: replay, Admission: admission})
@@ -2896,15 +2900,15 @@ func (p *Peer) queueAnnounce(route *rib.Route, nextHopPolicy bgptypes.NextHopPol
 //
 // The caller MUST NOT hold p.mu: report.RaiseWarningFix takes its own locks and
 // runs the subscriber chain.
-func (p *Peer) raiseOpQueueFull(size int) {
+func (p *Peer) raiseOpQueueFull(size int, operation string) {
 	var fix textbuf.Buffer
 	report.RaiseWarningFix(
 		reportSourceBGP,
 		codeDoctorBGPOpQueueFull,
 		p.settings.Address.String(),
-		"route operation queue full at "+textbuf.StringInt(int64(size))+" entries: routes for this peer are being DROPPED, not delayed",
+		"peer operation queue full at "+textbuf.StringInt(int64(size))+" entries: Ze dropped the "+operation,
 		fix.Str("set ").Str(peerListenOwner(p.settings)).Str(" behavior op-queue-size <n>").String(),
-		map[string]any{"queue-size": size, "queue-max": p.opQueueMax},
+		map[string]any{"operation": operation, "queue-size": size, "queue-max": p.opQueueMax},
 	)
 }
 
@@ -2930,8 +2934,8 @@ func (p *Peer) QueueWithdraw(n nlri.NLRI, w *queuedWithdrawal) error {
 	if len(p.opQueue) >= p.opQueueMax {
 		size := len(p.opQueue)
 		p.mu.Unlock()
-		routesLogger().Warn("opQueue full, dropping withdraw", "peer", p.settings.Address, "queueSize", size, "nlri", n)
-		p.raiseOpQueueFull(size)
+		routesLogger().Warn("opQueue full, dropping withdraw", "peer", p.settings.Address, "queueSize", size, "nlri", n, "code", codeDoctorBGPOpQueueFull)
+		p.raiseOpQueueFull(size, "withdrawal")
 		return ErrOpQueueFull
 	}
 	if w.batch.OriginAdmissionID != 0 {
