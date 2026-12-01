@@ -2,7 +2,7 @@
 
 | Field | Value |
 |-------|-------|
-| Status | design |
+| Status | ready |
 | Scope | config |
 | Subsystem | config-cli |
 | Priority | P1 |
@@ -78,6 +78,8 @@ checked the stored inputs. The wiring test below checks live enforcement.
 | IRR dataset owner | `internal/plugins/irr/datasets.go`, `pkg/zefs/keys.go` | Follow the selected AS-SET's active pointer to its verified dataset, including the source's ASN-to-AS-SET binding when a filter uses a bare ASN. Consumers include BGP and the firewall. Rebuild destination subscriptions through their normal owners. |
 | Firewall domain groups | `internal/component/firewall/plugins/domain/cache.go` | Preserve the answer for each referenced group, name and family, with the timestamps its owner uses. Ordinary DNS refresh continues under the restored configuration. |
 | Native reload preparation and acceptance | `internal/component/plugin/server/config_prepare.go` `RegisterConfigPreparation`, `internal/component/plugin/server/reload.go` `reloadConfig` | Preparation runs under transaction exclusion before the empty-diff return. Completion follows outer publication. Assess this seam for preparation and cleanup. |
+| Config operation journal and callbacks | `internal/component/config/transaction/orchestrator.go` `TxCoordinator.runOperationPath`, `internal/component/plugin/server/config_tx_bridge.go` `subscribeOperationApply` and `subscribeOperationRollback` | Use the existing transaction identity, operation acknowledgments and rollback journal. Enlist owners for changes to saved inputs even when the config maps match. |
+| Plugin state reads | `pkg/plugin/sdk/sdk_state.go` `StateGet`, `internal/component/plugin/server/dispatch_state.go` `opStateGet` | Keep the existing state-get transport and native key grants. Extend the dispatch with a candidate view restricted to the captured transaction and plugin connection. |
 | Managed fetch | `cmd/ze/hub/managed_server.go` `startManagedServer`, `internal/component/plugin/server/managed.go` `handleConfigFetchWithReason` | The hub reads the named client's config bytes and hashes them. Configuration delivery carries either the complete text or a text diff. |
 | BGP input admission | `internal/component/bgp/reactor` `prepareImportInvalidation`, `Session.PauseAdmission` | Reuse the existing receive frontier, captured session checks and hold-timer reserve. Add restore-specific expiry behavior and cover new session incarnations. |
 | Firewall reconciliation | `internal/component/firewall/registry.go` `ApplyAll`, `internal/plugins/firewall/nft/backend_linux.go` `Apply` | Reuse the merged ruleset and the single nftables batch. Stage all changes to the merge and retain the previous contributions for compensation. |
@@ -302,6 +304,7 @@ fail reads for a replaced process, foreign owner or expired transaction.
 | `docs/architecture/api/architecture.md` | Design decisions | Owner decision | One display shows every registered default | agrees | Restore publication state is version metadata, with no changed default grant. |
 | `docs/architecture/api/architecture.md` | Design decisions | Owner decision | Keep allowing plaintext gNMI on loopback | agrees | Existing gNMI transport behavior follows its listener configuration. |
 | `docs/architecture/config/yang-config-design.md` | Design decisions | Owner decision | use/store the hash of the yang we pre-compiled | agrees | The artifact selection parser uses the available compiled schema and its existing validation. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | Owner decision | A fresh download generates the built-in YANG cache on its first build | agrees | Restore uses the current build's schema. The existing build generates the cache from its tracked sources. |
 | `docs/architecture/plugin/plugin-system.md` | Design decisions | Detached schema validation | With no daemon running, a command that parses a config starts each declared external program in query mode, never its run loop, and validates against its declaration | departs | A detached restore parses for input discovery without executing an artifact-declared program. If the available schema cannot establish the references, restore refuses before staging. |
 | `docs/architecture/testing/interop.md` | Design decisions | Owner decision | checks only the kernel capabilities it actually requires | agrees | The live functional proof requires the kernel firewall. Offline source validation tests run without it. |
 | `docs/architecture/testing/interop.md` | Design decisions | Owner decision | End the historical 4.2 api-flow comparison | agrees | Historical ExaBGP comparison remains outside the restore fixture. |
@@ -550,9 +553,9 @@ before staging while managed delivery carries only configuration text.
 
 ## Review Gate
 
-The design check and independent source review have run. The independent
-review led to the firewall writer admission, known-empty DNS lifecycle, and
-rename recovery changes above. The native judge action refused because it
-could not verify Codex shell reads. Run the independent judgment in a harness
-that records the required reads, then present the judged design for owner
-approval. Implementation and all seven acceptance tests are pending.
+The independent review led to the firewall writer admission, known-empty DNS
+lifecycle and rename recovery changes above. An independent Antigravity
+reviewer recorded `approve` for design digest `54232f1f6a37` after verifying
+the derived decisions, the cited facts and the three departures. Thomas
+approved that digest from his terminal on 2026-12-01. Implementation and
+verification of the seven acceptance criteria are pending.
