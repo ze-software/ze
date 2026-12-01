@@ -921,6 +921,7 @@ fallback. Each commit is built from several work packages on the branch.
 | Built-in startup | `TestStartWithoutExternalPluginsCompilesNothing` booted the daemon and passed on the Mac, with both compiler counters at zero. |
 | Compiled-in BGP plugin | `bgpls-export-lifecycle` passed on the full `zetest` build of `dd14219d61`. The daemon started `--plugin ze.bgp-ls-export`, accepted that plugin's configuration, and completed the UPDATE lifecycle in 6.0 seconds. The 360 Go cache files were regenerated from the same revision. |
 | External joins | The production join preserves late bus participants, rejects duplicate effective config children, and passes the seven cross-module leafref cases. The live external leafref fixture received its config on the Mac. |
+| Editor race suite | PASSED in 133.849 seconds with `b9c8664fc4` and the demo session's existing field-allowlist correction supplied in the test overlay. `TestCompletionShowsOwnerAndAugmentSummaries` uses one root definer and one augment. `TestMergeKeepsEveryDeclarationsHelp` covers distinct, repeated and absent summaries. |
 
 The first matched Mac comparison used `b30a22b88e` before C2 and
 `9f6759f99b` after C3. Both builds used Go 1.27.4 on an Apple M4 Max, with
@@ -941,11 +942,20 @@ plugin registration, including its compiled YANG graph, on every schema
 lookup. `2fd79f1314` reads the participant paths and message declarations
 directly. The corrected build's warm lookup and validator each use 928 bytes
 and 33 allocations per call in the Linux allocation check, down from about
-3.91 MB and 33,580 allocations in the first Mac run. The corrected Mac timings
-and binary size are pending. The cut-down browser lab's 44% share of sampled
-startup CPU comes from a separate workload.
+3.91 MB and 33,580 allocations in the first Mac run. The cut-down browser
+lab's 44% share of sampled startup CPU comes from a separate workload.
 <!-- source: internal/component/config/register_bus.go -- collectBusParticipantTargets -->
 <!-- source: internal/component/plugin/registry/bus_decl.go -- ParticipantSchemaPaths, DeclaredSends -->
+
+A second Linux profile found that `LoadConfigForStart` and `runValidation`
+still copied compiled YANG through plugin lookups that use only registration
+metadata. `576551c809` gives those callers metadata-only snapshots. With the
+same config and build flags, bytes allocated per startup-config call fell
+from 18,267,526 to 1,528,424. Bytes per validation call fell from 23,187,073
+to 2,536,011. The registry race suite and scoped config tests passed. The
+matched Mac timings and binary size for this revision are pending.
+<!-- source: internal/component/plugin/registry/registry.go -- AllWithoutYANG, LookupWithoutYANG -->
+<!-- source: internal/component/config/bus_validate.go -- collectParticipantNodeTemplates, discoverParticipants -->
 
 ### Effort
 
