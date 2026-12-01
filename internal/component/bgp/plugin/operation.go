@@ -11,12 +11,15 @@ import (
 	"fmt"
 	"log/slog"
 	"maps"
+	"net/netip"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
 
+	bgptypes "github.com/ze-software/ze/internal/component/bgp/types"
 	configtx "github.com/ze-software/ze/internal/component/config/transaction"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/core/bgp/configop"
@@ -176,24 +179,33 @@ func decomposeBGPOperations(_ context.Context, req configtx.DecomposeRequest) ([
 	if err != nil {
 		return nil, fmt.Errorf("bgp operation decompose candidate: %w", err)
 	}
-	importChanges, err := bgpImportLayerChanges(activeRoot, candidateRoot)
-	if err != nil {
-		return nil, fmt.Errorf("bgp operation decompose import layers: %w", err)
-	}
-	// A commit that disturbs an address reaches this root with no diff at all,
-	// and the sessions bound to that address still have to stop and start
-	// (docs/architecture/config/apply-ordering.md, phase 2).
-	if !touchesPeer && len(req.DisturbedAddresses) == 0 && len(importChanges) == 0 {
-		return nil, nil
-	}
-	disturbed := req.DisturbedAddresses
-	activePeers, err := collectBGPOperationPeers(activeRoot)
+	activePeers, err := collectBGPImportLayers(activeRoot)
 	if err != nil {
 		return nil, fmt.Errorf("bgp operation decompose active peers: %w", err)
 	}
-	candidatePeers, err := collectBGPOperationPeers(candidateRoot)
+	candidatePeers, err := collectBGPImportLayers(candidateRoot)
 	if err != nil {
 		return nil, fmt.Errorf("bgp operation decompose candidate peers: %w", err)
+	}
+	// A commit that disturbs an address reaches this root with no diff at all.
+	// Stop and start the sessions bound to it even if their settings stay equal.
+	disturbed := req.DisturbedAddresses
+	if !touchesPeer && len(disturbed) == 0 && !bgpImportLayersChanged(activePeers, candidatePeers) {
+		return nil, nil
+	}
+	// Find endpoints that change owners before moving any session.
+	oldOwners := make(map[netip.AddrPort]string, len(activePeers))
+	for name, peer := range activePeers {
+		if peer.remote.IsValid() {
+			oldOwners[peer.remote] = name
+		}
+	}
+	reassigned := make(map[string]bool)
+	for name, peer := range candidatePeers {
+		if owner := oldOwners[peer.remote]; owner != "" && owner != name {
+			reassigned[name] = true
+			reassigned[owner] = true
+		}
 	}
 
 	var ops []configtx.ConfigOperation
@@ -217,7 +229,9 @@ func decomposeBGPOperations(_ context.Context, req configtx.DecomposeRequest) ([
 			)
 			continue
 		}
-		if string(activePeer.raw) == string(candidatePeer.raw) {
+		if string(activePeer.raw) == string(candidatePeer.raw) && activePeer.layers == candidatePeer.layers &&
+			activePeer.remote == candidatePeer.remote && activePeer.localAddress == candidatePeer.localAddress &&
+			activePeer.routerID == candidatePeer.routerID {
 			continue
 		}
 		if activePeer.localAddress != candidatePeer.localAddress {
@@ -229,36 +243,26 @@ func decomposeBGPOperations(_ context.Context, req configtx.DecomposeRequest) ([
 		}
 		sameAddressChanges = append(sameAddressChanges, bgpPeerChange{name: name, active: activePeer, candidate: candidatePeer})
 	}
-	if peerRouterIDRotation(sameAddressChanges) {
-		for _, change := range sameAddressChanges {
+	rotatingIDs := peerRouterIDRotation(sameAddressChanges)
+	var replacements []configtx.ConfigOperation
+	for i := range sameAddressChanges {
+		change := &sameAddressChanges[i]
+		movesEndpoint := reassigned[change.name] && change.active.remote != change.candidate.remote
+		movesRouterID := rotatingIDs && change.active.routerID != change.candidate.routerID
+		if movesEndpoint || movesRouterID {
 			ops = append(ops, bgpPeerOperation(configop.RemovePeer, change.name, change.active.localAddress, change.candidate.raw, change.active.raw, disturbed))
-		}
-		for _, change := range sameAddressChanges {
-			ops = append(ops, bgpPeerOperation(configop.AddPeer, change.name, change.candidate.localAddress, change.candidate.raw, nil, disturbed))
-		}
-	} else {
-		for _, change := range sameAddressChanges {
+			replacements = append(replacements, bgpPeerOperation(configop.AddPeer, change.name, change.candidate.localAddress, change.candidate.raw, nil, disturbed))
+		} else {
 			ops = append(ops, bgpModifyPeerOperation(change.name, change.candidate.localAddress, change.candidate.raw, change.active.raw, disturbed))
 		}
 	}
+	ops = append(ops, replacements...)
 	for _, name := range sortedBGPPeerNames(candidatePeers) {
 		if _, exists := activePeers[name]; exists {
 			continue
 		}
 		candidatePeer := candidatePeers[name]
 		ops = append(ops, bgpPeerOperation(configop.AddPeer, name, candidatePeer.localAddress, candidatePeer.raw, nil, disturbed))
-	}
-	// RFC 8212 Section 3: a change to an import layer the peer inherits (bgp,
-	// group) or to a grouped peer's own policy is a modify-peer, so the swap
-	// runs under this operation's journal and transaction and a removed
-	// accepting policy is invalidated in place. The whole-section apply
-	// carries no transaction and refuses that change.
-	for _, name := range slices.Sorted(maps.Keys(importChanges)) {
-		if slices.ContainsFunc(ops, func(op configtx.ConfigOperation) bool { return op.Params.Peer == name }) {
-			continue
-		}
-		change := importChanges[name]
-		ops = append(ops, bgpModifyPeerOperation(name, change.candidate.localAddress, change.candidate.raw, change.active.raw, disturbed))
 	}
 	residual, err := bgpResidualOperation(activeRoot, candidateRoot, ops, disturbed)
 	if err != nil {
@@ -422,7 +426,7 @@ func collectBGPEffectivePeers(root map[string]any) (map[string]bgpEffectivePeer,
 			if err != nil {
 				return fmt.Errorf("marshal peer %s: %w", name, err)
 			}
-			peers[name] = bgpEffectivePeer{resolved: string(resolved), localAddress: bgpPeerLocalAddress(peer)}
+			peers[name] = bgpEffectivePeer{resolved: string(resolved), localAddress: bgpPeerLocalAddress(root, groupLevel, peer)}
 		}
 		return nil
 	}
@@ -447,46 +451,27 @@ func collectBGPEffectivePeers(root map[string]any) (map[string]bgpEffectivePeer,
 	return peers, nil
 }
 
-// bgpImportLayers is one peer's effective import policy inputs: the bgp, group
-// and peer `filter import` layers config.PeersFromTree concatenates, in order.
-type bgpImportLayers struct {
-	peer   bgpOperationPeer
-	layers string
-}
-
-// bgpImportLayerChanges names every peer, top-level or grouped, present on
-// both sides whose import layers differ, with both sides' peer bodies.
-func bgpImportLayerChanges(activeRoot, candidateRoot map[string]any) (map[string]bgpPeerChange, error) {
-	active, err := collectBGPImportLayers(activeRoot)
-	if err != nil {
-		return nil, err
-	}
-	candidate, err := collectBGPImportLayers(candidateRoot)
-	if err != nil {
-		return nil, err
-	}
-	changes := make(map[string]bgpPeerChange)
+// RFC 8212 Section 3: a change to an inherited import policy needs a peer
+// operation under the commit journal, even when no peer leaf changed.
+func bgpImportLayersChanged(active, candidate map[string]bgpOperationPeer) bool {
 	for name, before := range active {
-		after, exists := candidate[name]
-		if !exists {
-			continue
+		if after, ok := candidate[name]; ok && before.layers != after.layers {
+			return true
 		}
-		if before.layers == after.layers {
-			continue
-		}
-		changes[name] = bgpPeerChange{name: name, active: before.peer, candidate: after.peer}
 	}
-	return changes, nil
+	return false
 }
 
-// collectBGPImportLayers reads every peer's import layers from one bgp root.
-func collectBGPImportLayers(root map[string]any) (map[string]bgpImportLayers, error) {
+// collectBGPImportLayers reads the named peers and their inherited import,
+// transport and identifier settings for the operation graph.
+func collectBGPImportLayers(root map[string]any) (map[string]bgpOperationPeer, error) {
 	bgpLayer, err := bgpImportLayer(root)
 	if err != nil {
 		return nil, err
 	}
-	peers := make(map[string]bgpImportLayers)
-	add := func(layer map[string]any, groupLayer any) error {
+	peers := make(map[string]bgpOperationPeer)
+	portOverride, overridden := bgptypes.PortOverrideFromEnv()
+	add := func(layer, group map[string]any, groupLayer any) error {
 		peerMap, err := bgpSubtree(layer, "peer")
 		if err != nil {
 			return err
@@ -513,14 +498,33 @@ func collectBGPImportLayers(root map[string]any) (map[string]bgpImportLayers, er
 			if err != nil {
 				return fmt.Errorf("marshal peer %s import layers: %w", name, err)
 			}
-			peers[name] = bgpImportLayers{
-				peer:   bgpOperationPeer{localAddress: bgpPeerLocalAddress(merged), raw: data},
-				layers: string(layers),
+			portText := bgpPeerLayerString(root, group, body, "connection", "remote", "port")
+			port := uint16(bgptypes.DefaultBGPPort)
+			if portText != "" {
+				n, err := strconv.ParseUint(portText, 10, 16)
+				if err != nil {
+					return fmt.Errorf("peer %s remote port: %w", name, err)
+				}
+				port = uint16(n) //nolint:gosec // ParseUint limited n to 16 bits.
+			}
+			if overridden {
+				port = portOverride
+			}
+			var remote netip.AddrPort
+			if addr, err := netip.ParseAddr(bgpPeerLayerString(root, group, body, "connection", "remote", "ip")); err == nil {
+				remote = netip.AddrPortFrom(addr.Unmap(), port)
+			}
+			peers[name] = bgpOperationPeer{
+				localAddress: bgpPeerLocalAddress(root, group, body),
+				remote:       remote,
+				raw:          data,
+				layers:       string(layers),
+				routerID:     cmp.Or(bgpPeerLayerString(root, group, body, "session", "router-id"), nestedString(root, "router-id")),
 			}
 		}
 		return nil
 	}
-	if err := add(root, nil); err != nil {
+	if err := add(root, nil, nil); err != nil {
 		return nil, err
 	}
 	groups, err := bgpSubtree(root, "group")
@@ -536,7 +540,7 @@ func collectBGPImportLayers(root map[string]any) (map[string]bgpImportLayers, er
 		if err != nil {
 			return nil, fmt.Errorf("group %s: %w", name, err)
 		}
-		if err := add(group, groupLayer); err != nil {
+		if err := add(group, group, groupLayer); err != nil {
 			return nil, err
 		}
 	}
@@ -592,6 +596,8 @@ func decomposeBGPOperationInput(ctx context.Context, input sdk.ConfigOperationDe
 
 type bgpOperationPeer struct {
 	localAddress string
+	remote       netip.AddrPort
+	layers       string
 	routerID     string
 	raw          json.RawMessage
 }
@@ -602,37 +608,10 @@ type bgpPeerChange struct {
 	candidate bgpOperationPeer
 }
 
-func collectBGPOperationPeers(root map[string]any) (map[string]bgpOperationPeer, error) {
-	peerSection, ok := root["peer"]
-	if !ok || peerSection == nil {
-		return map[string]bgpOperationPeer{}, nil
-	}
-	peerMap, ok := peerSection.(map[string]any)
-	if !ok {
-		return nil, fmt.Errorf("peer section has type %T", peerSection)
-	}
-	peers := make(map[string]bgpOperationPeer, len(peerMap))
-	for name, rawPeer := range peerMap {
-		peer, ok := rawPeer.(map[string]any)
-		if !ok {
-			return nil, fmt.Errorf("peer %s has type %T", name, rawPeer)
-		}
-		merged, err := cloneStringAnyMap(peer)
-		if err != nil {
-			return nil, fmt.Errorf("clone peer %s: %w", name, err)
-		}
-		injectBGPGlobalPeerDefaults(root, merged)
-		data, err := json.Marshal(merged)
-		if err != nil {
-			return nil, fmt.Errorf("marshal peer %s: %w", name, err)
-		}
-		peers[name] = bgpOperationPeer{
-			localAddress: bgpPeerLocalAddress(merged),
-			routerID:     nestedString(merged, "session", "router-id"),
-			raw:          data,
-		}
-	}
-	return peers, nil
+// A scalar affecting the operation graph follows the same peer, group and
+// global precedence as the parser that establishes the session.
+func bgpPeerLayerString(root, group, peer map[string]any, path ...string) string {
+	return cmp.Or(nestedString(peer, path...), nestedString(group, path...), nestedString(root, path...))
 }
 
 func injectBGPGlobalPeerDefaults(root, peer map[string]any) {
@@ -813,12 +792,14 @@ func peerRouterIDRotation(changes []bgpPeerChange) bool {
 		return false
 	}
 	activeOwner := make(map[string]string, len(changes))
-	for _, change := range changes {
+	for i := range changes {
+		change := &changes[i]
 		if change.active.routerID != "" {
 			activeOwner[change.active.routerID] = change.name
 		}
 	}
-	for _, change := range changes {
+	for i := range changes {
+		change := &changes[i]
 		if change.candidate.routerID == "" || change.candidate.routerID == change.active.routerID {
 			continue
 		}
@@ -829,10 +810,13 @@ func peerRouterIDRotation(changes []bgpPeerChange) bool {
 	return false
 }
 
-func bgpPeerLocalAddress(peer map[string]any) string {
-	addr := nestedString(peer, "connection", "local", "ip")
+func bgpPeerLocalAddress(root, group, peer map[string]any) string {
+	addr := bgpPeerLayerString(root, group, peer, "connection", "local", "ip")
 	if addr == "auto" {
 		return ""
+	}
+	if ip, err := netip.ParseAddr(addr); err == nil {
+		return ip.Unmap().String()
 	}
 	return addr
 }

@@ -28,6 +28,7 @@ func defaultOriginateRejectsRawFilter(info filterRawInfo, ref, peerAddr string) 
 	}
 	if info.FilterReadsRaw(pluginName, filterName) {
 		routesLogger().Warn("default-originate: raw condition filters are unsupported -- fail-closed (bind a filter that reads route fields instead)",
+			"code", CodeDoctorBGPDefaultOriginateNotSent,
 			"peer", peerAddr, "filter", ref)
 		return true
 	}

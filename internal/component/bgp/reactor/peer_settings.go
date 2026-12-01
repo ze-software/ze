@@ -23,7 +23,7 @@ import (
 // DefaultBGPPort is the standard BGP port per RFC 4271.
 // Source of truth: ze-bgp-conf.yang (environment > tcp > port, default 179).
 // Used as fallback when YANG schema defaults are not applied (tests, PeerKey).
-const DefaultBGPPort = 179
+const DefaultBGPPort = bgptypes.DefaultBGPPort
 
 // ConnectionMode controls TCP connection establishment for a peer.
 // Two independent booleans: Connect (dial out) and Accept (accept inbound).

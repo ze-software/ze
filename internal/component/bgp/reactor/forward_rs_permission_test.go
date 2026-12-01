@@ -12,6 +12,7 @@ package reactor
 
 import (
 	"bytes"
+	"encoding/json"
 	"log/slog"
 	"net"
 	"net/netip"
@@ -279,17 +280,21 @@ func TestReactorForwardRSRetryRechecksRelaySend(t *testing.T) {
 // nothing in the log above debug, which made the grant rule invisible.
 func TestRSFastPathWarnsOnceForAMissingGrant(t *testing.T) {
 	both := testBusBoth(rsFixtureRelay, []string{"update-received"}, []string{bgpevents.SendUpdate})
+	const sendFix = "delete bgp peer 10.0.0.1 bus send allow none\n" +
+		"set bgp peer 10.0.0.1 bus send allow bgp:update\n" +
+		"set bgp peer 10.0.0.1 bus send message bgp:update to /bus/endpoint/RELAY"
+	const receiveFix = "delete bgp peer 10.0.0.1 bus receive allow none\n" +
+		"set bgp peer 10.0.0.1 bus receive allow bgp:update\n" +
+		"set bgp peer 10.0.0.1 bus receive message bgp:update from /bus/endpoint/RELAY"
 	for _, tc := range []struct {
-		name       string
-		fastPath   bool
-		bus        plugin.BusBlock
-		wantAction string
+		name     string
+		fastPath bool
+		bus      plugin.BusBlock
+		wantFix  string
 	}{
-		// With no grant the fix names the first registered route server,
-		// which in this test binary need not be the fixture.
-		{"no_binding", true, testBusNone(), "send { allow [ bgp:update ]; to [ /bus/endpoint/"},
-		{"receive_only", true, rsRelayReceiveBinding(), "receive { allow [ bgp:update ]; from [ /bus/endpoint/" + rsFixtureRelay + " ]; }"},
-		{"send_only", true, rsRelaySendBinding(), "send { allow [ bgp:update ]; to [ /bus/endpoint/" + rsFixtureRelay + " ]; }"},
+		{"no_binding", true, testBusNone(), sendFix + "\n" + receiveFix},
+		{"receive_only", true, rsRelayReceiveBinding(), receiveFix},
+		{"send_only", true, rsRelaySendBinding(), sendFix},
 		{"both_grants", true, both, ""},
 		{"no_fast_path", false, testBusNone(), ""},
 	} {
@@ -297,7 +302,7 @@ func TestRSFastPathWarnsOnceForAMissingGrant(t *testing.T) {
 			var sink bytes.Buffer
 			prev := fwdLogger
 			fwdLogger = func() *slog.Logger {
-				return slog.New(slog.NewTextHandler(&sink, &slog.HandlerOptions{Level: slog.LevelDebug}))
+				return slog.New(slog.NewJSONHandler(&sink, &slog.HandlerOptions{Level: slog.LevelWarn}))
 			}
 			t.Cleanup(func() { fwdLogger = prev })
 
@@ -308,19 +313,20 @@ func TestRSFastPathWarnsOnceForAMissingGrant(t *testing.T) {
 			peer.refreshForwardFacts()
 			peer.refreshForwardFactsIfLive()
 
-			warnings := strings.Count(sink.String(), "level=WARN")
-			if tc.wantAction == "" {
-				if warnings != 0 {
-					t.Fatalf("want no warning, got %q", sink.String())
-				}
+			if tc.wantFix == "" {
+				require.Empty(t, sink.String())
 				return
 			}
-			if warnings != 1 {
-				t.Fatalf("want one warning across two snapshots, got %d: %q", warnings, sink.String())
+			var warning struct{ Level, Code, Process, Fix string }
+			require.NoError(t, json.Unmarshal(sink.Bytes(), &warning), "exactly one warning across two snapshots")
+			require.Equal(t, "WARN", warning.Level)
+			require.Equal(t, CodeDoctorBGPRouteServerNotAttached, warning.Code)
+			if tc.name == "no_binding" {
+				require.True(t, registry.RelaysOnRSFastPath(warning.Process), "name an eligible relay when no process has a grant")
+			} else {
+				require.Equal(t, rsFixtureRelay, warning.Process)
 			}
-			if !strings.Contains(sink.String(), tc.wantAction) {
-				t.Fatalf("warning %q does not carry the fix %q", sink.String(), tc.wantAction)
-			}
+			require.Equal(t, strings.ReplaceAll(tc.wantFix, "RELAY", warning.Process), warning.Fix)
 		})
 	}
 }

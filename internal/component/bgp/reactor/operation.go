@@ -8,8 +8,12 @@ import (
 	"errors"
 	"fmt"
 	"net/netip"
+	"slices"
 
+	"github.com/ze-software/ze/internal/component/bgp/message"
 	bgpserver "github.com/ze-software/ze/internal/component/bgp/server"
+	"github.com/ze-software/ze/internal/component/config"
+	"github.com/ze-software/ze/internal/component/config/infra"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/core/bgp/configop"
 	bgpevents "github.com/ze-software/ze/internal/core/bgp/events"
@@ -38,6 +42,13 @@ func (a *reactorAPIAdapter) verifyConfigOperation(txID string, op *rpc.ConfigOpe
 	if op == nil {
 		return errors.New("bgp operation verify requires an operation")
 	}
+	leave, err := a.r.operationCandidate.enterOperation(txID)
+	if err != nil {
+		return err
+	}
+	if leave != nil {
+		defer leave()
+	}
 	switch op.Type {
 	case configop.AddPeer:
 		_, _, err := a.resolveOperationCandidate(txID, op)
@@ -61,7 +72,7 @@ func (a *reactorAPIAdapter) verifyConfigOperation(txID string, op *rpc.ConfigOpe
 		if err != nil {
 			return err
 		}
-		loaded, err := a.loadPeersFullOrTree(tree)
+		loaded, err := a.loadOperationPeers(txID, tree)
 		if err != nil {
 			return err
 		}
@@ -89,6 +100,13 @@ func (a *reactorAPIAdapter) applyConfigOperation(op *rpc.ConfigOperation, j conf
 	if tx, ok := j.(sourcePolicyTransaction); ok {
 		txID, _ = tx.SourcePolicyTransaction()
 	}
+	leave, err := a.r.operationCandidate.enterOperation(txID)
+	if err != nil {
+		return nil, err
+	}
+	if leave != nil {
+		defer leave()
+	}
 	// A config operation is a config APPLY, so it discards the operator's live
 	// `subscribe` overrides, as the section apply does at the end of
 	// reconcilePeersJournaled (R-10). It runs BEFORE the peer changes: a session
@@ -103,27 +121,23 @@ func (a *reactorAPIAdapter) applyConfigOperation(op *rpc.ConfigOperation, j conf
 		if err != nil {
 			return nil, err
 		}
-		if err := j.Record(
-			func() error { return a.r.AddPeer(settings) },
-			func() error { return a.r.RemovePeer(settings.Address) },
-		); err != nil {
-			return nil, err
-		}
-		a.emitOperationListenerReady(settings)
-		return bgpOperationApplyOutput(settings), nil
+		return a.addPeerForOperation(settings, j)
 	case configop.RemovePeer:
 		settings, err := a.runningPeerSettings(op)
 		if err != nil {
 			return nil, err
 		}
-		remove := a.removePeerForOperation
+		if settings == nil {
+			return &rpc.ConfigOperationApplyOutput{Status: rpc.StatusOK}, nil
+		}
+		subcode := message.NotifyCeasePeerDeconfigured
 		if len(op.Params.Config) > 0 {
 			// The remove half of a remove and add pair (bgpPeerOperation):
 			// the peer stays configured, under the config it carries.
-			remove = a.restartPeerForOperation
+			subcode = message.NotifyCeaseOtherConfigChange
 		}
 		if err := j.Record(
-			func() error { return remove(settings) },
+			func() error { return a.removePeerForOperation(settings, subcode) },
 			func() error { return a.r.AddPeer(settings) },
 		); err != nil {
 			return nil, err
@@ -138,6 +152,9 @@ func (a *reactorAPIAdapter) applyConfigOperation(op *rpc.ConfigOperation, j conf
 		if err != nil {
 			return nil, err
 		}
+		if oldSettings == nil {
+			return a.addPeerForOperation(newSettings, j)
+		}
 		swapped, err := a.swapPeerForOperation(newSettings, policyResolved, j)
 		if err != nil {
 			return nil, err
@@ -147,19 +164,12 @@ func (a *reactorAPIAdapter) applyConfigOperation(op *rpc.ConfigOperation, j conf
 			return bgpOperationApplyOutput(newSettings), nil
 		}
 		if err := j.Record(
-			func() error { return a.restartPeerForOperation(oldSettings) },
+			func() error { return a.removePeerForOperation(oldSettings, message.NotifyCeaseOtherConfigChange) },
 			func() error { return a.r.AddPeer(oldSettings) },
 		); err != nil {
 			return nil, err
 		}
-		if err := j.Record(
-			func() error { return a.r.AddPeer(newSettings) },
-			func() error { return a.r.RemovePeer(newSettings.Address) },
-		); err != nil {
-			return nil, err
-		}
-		a.emitOperationListenerReady(newSettings)
-		return bgpOperationApplyOutput(newSettings), nil
+		return a.addPeerForOperation(newSettings, j)
 	case configop.ReconcilePeers:
 		// The rest of the diff the peer operations before it did not carry
 		// (bgpResidualOperation): the section apply's reconcile, under this
@@ -168,7 +178,7 @@ func (a *reactorAPIAdapter) applyConfigOperation(op *rpc.ConfigOperation, j conf
 		if err != nil {
 			return nil, err
 		}
-		loaded, err := a.loadPeersFullOrTree(tree)
+		loaded, err := a.loadOperationPeers(txID, tree)
 		if err != nil {
 			return nil, fmt.Errorf("bgp operation %s load peers: %w", op.Type, err)
 		}
@@ -231,9 +241,9 @@ func (a *reactorAPIAdapter) emitOperationListenerReady(settings *PeerSettings) {
 // session that announced nothing, and every field the loader adds was lost the
 // same way (plan/journal/announced-state-never-replayed.md, 2026-09-08).
 //
-// A peer the reactor is not running has no state to destroy or to restore, and
-// RemovePeer refuses an address it does not hold, so the operation is refused
-// here rather than allowed to fail half way through the apply.
+// The installed tree can name a peer boot skipped as incomplete. Its correction
+// creates its first peer and its removal releases nothing, so that case returns
+// nil settings. An otherwise missing running peer is an error.
 func (a *reactorAPIAdapter) runningPeerSettings(op *rpc.ConfigOperation) (*PeerSettings, error) {
 	peerName := firstOperationString(op.Params.Peer, op.Target.Peer, op.Params.Name, op.Target.Name)
 	if peerName == "" {
@@ -259,10 +269,21 @@ func (a *reactorAPIAdapter) runningPeerSettings(op *rpc.ConfigOperation) (*PeerS
 	}
 	a.r.mu.RUnlock()
 
-	if found == nil {
-		return nil, fmt.Errorf("bgp operation %s peer %q is not running", op.Type, peerName)
+	if found != nil {
+		return found.settingsSnapshot(), nil
 	}
-	return found.settingsSnapshot(), nil
+	tree, err := config.TreeFromPluginMap(a.GetConfigTree())
+	if err != nil {
+		return nil, err
+	}
+	summary, err := infra.SummarizeBGPPeers(tree)
+	if err != nil {
+		return nil, err
+	}
+	if slices.ContainsFunc(summary.Incomplete, func(peer infra.BGPIncompletePeer) bool { return peer.Name == peerName }) {
+		return nil, nil //nolint:nilnil // Boot skipped this configured peer. Its first successful repair has no running settings to restore.
+	}
+	return nil, fmt.Errorf("bgp operation %s peer %q is not running", op.Type, peerName)
 }
 
 // candidatePeerSettingsFromOperationConfig resolves op's candidate peer outside
@@ -308,14 +329,22 @@ func (a *reactorAPIAdapter) reloadCandidatePeer(txID string, op *rpc.ConfigOpera
 	reloadFn := a.r.reloadFunc
 	configPath := a.r.config.ConfigPath
 	a.r.mu.RUnlock()
-	if reloadFn == nil || configPath == "" {
-		return nil, errPeerNotInReloadConfig
-	}
 	peerName := firstOperationString(op.Params.Peer, op.Target.Peer, op.Params.Name, op.Target.Name)
 	if peerName == "" {
 		return nil, fmt.Errorf("bgp operation %s requires peer name", op.Type)
 	}
-	loaded, err := a.r.operationCandidate.load(txID, configPath, reloadFn)
+	var loaded loadedConfig
+	var held bool
+	var err error
+	if txID != "" {
+		loaded, held, err = a.r.operationCandidate.fromTree(txID)
+	}
+	if !held {
+		if reloadFn == nil || configPath == "" {
+			return nil, errPeerNotInReloadConfig
+		}
+		loaded, err = a.r.operationCandidate.load(txID, configPath, reloadFn)
+	}
 	if err != nil {
 		return nil, fmt.Errorf("bgp operation %s load candidate peer config: %w", op.Type, err)
 	}
@@ -323,7 +352,13 @@ func (a *reactorAPIAdapter) reloadCandidatePeer(txID string, op *rpc.ConfigOpera
 	if err := a.r.resolveDisseminationSettings(candidate.peers, candidate.groups); err != nil {
 		return nil, fmt.Errorf("bgp operation %s resolve candidate output ownership: %w", op.Type, err)
 	}
-	return operationCandidatePeer(candidate.peers, peerName)
+	peer, err := operationCandidatePeer(candidate.peers, peerName)
+	if held && err != nil {
+		// The coordinator supplied the complete tree. A name it omits
+		// cannot be reconstructed from a partial operation body.
+		return nil, fmt.Errorf("bgp operation %s: transaction %s candidate has no peer %q", op.Type, txID, peerName)
+	}
+	return peer, err
 }
 
 // peerSettingsFromOperationConfig builds a peer from the candidate config the
@@ -443,17 +478,35 @@ func operationPeerRemotePortExplicit(peer map[string]any) bool {
 	return exists
 }
 
-// removePeerForOperation removes a peer the configuration no longer holds.
-func (a *reactorAPIAdapter) removePeerForOperation(settings *PeerSettings) error {
-	return a.r.RemovePeer(settings.Address)
+func (a *reactorAPIAdapter) addPeerForOperation(settings *PeerSettings, j configJournal) (*rpc.ConfigOperationApplyOutput, error) {
+	if err := j.Record(
+		func() error { return a.r.AddPeer(settings) },
+		func() error { return a.removePeerForOperation(settings, message.NotifyCeasePeerDeconfigured) },
+	); err != nil {
+		return nil, err
+	}
+	a.emitOperationListenerReady(settings)
+	return bgpOperationApplyOutput(settings), nil
 }
 
-// restartPeerForOperation removes a peer the configuration still holds, before
-// the operation adds it back under its changed configuration.
-// RFC 4486 Section 4: the Cease says "Other Configuration Change" (subcode 6),
-// not "Peer De-configured" (subcode 3), because the peer was not de-configured.
-func (a *reactorAPIAdapter) restartPeerForOperation(settings *PeerSettings) error {
-	return a.r.restartPeer(settings.Address)
+// removePeerForOperation removes the connection named by the operation, even
+// when another peer uses the same remote address on a different port.
+func (a *reactorAPIAdapter) removePeerForOperation(settings *PeerSettings, subcode uint8) error {
+	key := settings.PeerKey()
+	r := a.r
+	r.mu.Lock()
+	peer := r.peers[key]
+	if peer != nil {
+		current := peer.Settings()
+		if current.Name == settings.Name && !current.IsDynamic {
+			removal := r.removePeerLocked(key, peer, subcode)
+			r.mu.Unlock()
+			r.completeRemovals(removal)
+			return nil
+		}
+	}
+	r.mu.Unlock()
+	return fmt.Errorf("%w: %s at %s", ErrPeerNotFound, settings.Name, key)
 }
 
 // swapPeerForOperation applies a modify-peer to the RUNNING session where the

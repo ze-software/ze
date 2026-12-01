@@ -347,11 +347,9 @@ func requiredFieldGaps(schema *config.Schema, bgpTree map[string]any) []required
 	return gaps
 }
 
-// CheckRequiredFields reports incomplete peers without refusing startup. The
-// editor can therefore start against a work-in-progress configuration. The
-// peer is left unstarted, so each gap is an Error under a doctor code with the
-// set that completes it (docs/architecture/core-design.md, Design decisions,
-// 2026-11-26), the finding the bgp-peer-complete doctor check reports.
+// CheckRequiredFields logs each missing peer setting and the command that
+// supplies it. Ze starts with the complete peers, and the editor remains
+// available to fix the gaps that the bgp-peer-complete doctor check reports.
 func CheckRequiredFields(schema *config.Schema, bgpTree map[string]any) error {
 	for _, gap := range requiredFieldGaps(schema, bgpTree) {
 		configLogger().Error("incomplete peer definition: the peer is not started",

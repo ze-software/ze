@@ -203,6 +203,31 @@ func doctorCheckBGPDefaultOriginate(ctx diagnostic.DoctorCheckContext) []diagnos
 // filter call, which is not a shape this check judges.
 type registeredFilterReads struct{}
 
+// savedBGPDoctorFindings answers the fields by which the runtime phase knows
+// a subject was covered by a post-config check over this same tree.
+func savedBGPDoctorFindings(ctx diagnostic.DoctorCheckContext) []reactor.ConfigFinding {
+	peers, _, ok := doctorPopulations(ctx)
+	// refuse-by-default: guards doctorCheckBGPPeerConfig -- an absent or unbuildable BGP population has no saved peer rows for runtime to suppress.
+	if !ok {
+		return nil
+	}
+	now := time.Now()
+	var findings []reactor.ConfigFinding
+	for _, ps := range peers {
+		findings = append(findings, reactor.PrefixStaleFindings(ps, now)...)
+		findings = append(findings, reactor.DefaultOriginateShapeFindings(ps, registeredFilterReads{})...)
+	}
+	absences, err := policyAbsencesFromTree(doctorTree(ctx).Clone())
+	if err == nil {
+		for _, absent := range absences {
+			findings = append(findings, reactor.ConfigFinding{
+				Code: absent.Code, Subject: "bgp " + absent.Owner, Direction: absent.Direction, Fix: absent.Fix,
+			})
+		}
+	}
+	return findings
+}
+
 // FilterReadsRaw reports whether pluginName's registration declares
 // filterName with the raw read.
 func (registeredFilterReads) FilterReadsRaw(pluginName, filterName string) bool {

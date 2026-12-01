@@ -46,8 +46,8 @@ const (
 	CodeDoctorBGPRouteServerNotAttached = "doctor-bgp-route-server-not-attached"
 
 	// rsRelayProcessUnknown names the route-server process in a fix when no
-	// process linked to the peer, and no registration, declares the relay.
-	rsRelayProcessUnknown = "<route-server process>"
+	// configured process or eligible registration declares the relay.
+	rsRelayProcessUnknown = "<route-server-process>"
 )
 
 // configFindingCodes is the explanation metadata of the codes above.
@@ -89,10 +89,28 @@ var configFindingCodes = []diagnostic.CodeMeta{
 // ConfigFinding is one problem the configuration alone shows for a peer or a
 // dynamic group, worded once for `ze doctor` and the daemon's log line.
 type ConfigFinding struct {
-	Code    string
-	Subject string // the peer or group as its configuration names it (peerListenOwner)
-	Message string // what is wrong and why, without the subject
-	Fix     string // the one command that fixes it
+	Code      string
+	Subject   string // the peer or group as its configuration names it (peerListenOwner)
+	Family    string // when a single peer can have this finding in several families
+	Direction string // import or export, for a policy absence
+	evidence  string // matching filter and failure, or the peer address whose limits need refreshing
+	Message   string // what is wrong and why, without the subject
+	Fix       string // the one command that fixes it
+}
+
+// A config and runtime row can have different wording for the same peer or
+// group. The key identifies the affected setting even when two rows share a fix.
+type doctorFindingKey struct{ code, subject, family, direction, evidence string }
+
+func (f ConfigFinding) key() doctorFindingKey {
+	return doctorFindingKey{code: f.Code, subject: f.Subject, family: f.Family, direction: f.Direction, evidence: f.evidence}
+}
+
+// SetDoctorConfigFindings installs the config phase's readers of the saved
+// tree. The reactor uses their findings only to omit matching live subjects.
+// The caller MUST install the reader before starting the reactor.
+func (r *Reactor) SetDoctorConfigFindings(read func(diagnostic.DoctorCheckContext) []ConfigFinding) {
+	r.doctorConfigFindings = read
 }
 
 // PrefixStaleFindings answers one finding per family of s whose prefix limit
@@ -112,8 +130,10 @@ func PrefixStaleFindings(s *PeerSettings, now time.Time) []ConfigFinding {
 		}
 		var tb textbuf.Buffer
 		findings = append(findings, ConfigFinding{
-			Code:    CodeDoctorBGPPrefixStale,
-			Subject: peerListenOwner(s),
+			Code:     CodeDoctorBGPPrefixStale,
+			Subject:  peerListenOwner(s),
+			Family:   fam,
+			evidence: s.Address.String(),
 			Message: tb.Str("prefix limit data for ").Str(fam).Str(" was updated ").Str(updated).
 				Str(", over 180 days ago, so its prefix maximum may no longer match what the peer announces").String(),
 			Fix: prefixRefreshFix(s.Address.String()),
@@ -142,33 +162,46 @@ func DefaultOriginateShapeFindings(s *PeerSettings, filters filterRawInfo) []Con
 		if why == "" {
 			continue
 		}
-		var msg, fix textbuf.Buffer
+		var msg textbuf.Buffer
 		owner := peerListenOwner(s)
 		findings = append(findings, ConfigFinding{
-			Code:    CodeDoctorBGPDefaultOriginateNotSent,
-			Subject: owner,
+			Code:     CodeDoctorBGPDefaultOriginateNotSent,
+			Subject:  owner,
+			Family:   fam,
+			evidence: ref + " " + why,
 			Message: msg.Str("default-originate for ").Str(fam).Str(" is never sent: its filter ").Str(ref).
 				Str(" ").Str(why).String(),
-			Fix: fix.Str("set ").Str(owner).Str(" session family ").Str(fam).
-				Str(" default-originate-filter <plugin>:<filter>").String(),
+			Fix: defaultOriginateFilterFix(s, fam),
 		})
 	}
 	return findings
 }
+
+func defaultOriginateFilterFix(s *PeerSettings, fam string) string {
+	var b textbuf.Buffer
+	return b.Str("set ").Str(peerListenOwner(s)).Str(" session family ").Str(fam).
+		Str(" default-originate-filter <plugin>:<filter>").String()
+}
+
+const (
+	defaultFilterInvalid      = "is not a <plugin>:<filter> reference"
+	defaultFilterRaw          = "reads the raw UPDATE, and a locally originated default route can only be judged on route fields"
+	defaultFilterCompileError = "does not compile into the export chain: "
+)
 
 // defaultOriginateShapeRefusal answers why ref cannot gate a default route,
 // or "" when its shape can.
 func defaultOriginateShapeRefusal(s *PeerSettings, ref string, filters filterRawInfo) string {
 	pluginName, memberName, ok := strings.Cut(ref, ":")
 	if !ok {
-		return "is not a <plugin>:<filter> reference"
+		return defaultFilterInvalid
 	}
 	if filters.FilterReadsRaw(pluginName, memberName) {
-		return "reads the raw UPDATE, and a locally originated default route can only be judged on route fields"
+		return defaultFilterRaw
 	}
 	if _, err := defaultOriginateChain(s.ExportPolicy, policychain.Member{Name: memberName, Plugin: pluginName}); err != nil {
 		var tb textbuf.Buffer
-		return tb.Str("does not compile into the export chain: ").Err(err).String()
+		return tb.Str(defaultFilterCompileError).Err(err).String()
 	}
 	return ""
 }
@@ -232,8 +265,9 @@ func BFDEBGPNoAuthFinding(s *PeerSettings, profileAuthenticated func(profile str
 			Code:    CodeDoctorBGPBFDEBGPNoAuth,
 			Subject: owner,
 			Message: "BFD advises this EBGP session with no profile, so its packets carry no authentication " +
-				"(RFC 5882 Section 10.2: BFD authentication SHOULD be used)",
-			Fix: "set " + owner + " bfd profile <profile-with-auth>",
+				"(RFC 5882 Section 10.2). Use the type, key ID and shared key agreed with the peer. " +
+				"If a profile already has those settings, use its name in the final command alone.",
+			Fix: bfdProfileAuthFix("<new-profile>") + "\nset " + owner + " connection bfd profile <new-profile>",
 		}, true
 	}
 	if profileAuthenticated(s.BFD.Profile) {
@@ -245,9 +279,19 @@ func BFDEBGPNoAuthFinding(s *PeerSettings, profileAuthenticated func(profile str
 		Subject: owner,
 		Message: msg.Str("BFD advises this EBGP session through profile ").Str(s.BFD.Profile).
 			Str(", which carries no auth, so a spoofed BFD Down can tear the session down ").
-			Str("(RFC 5882 Section 10.2: BFD authentication SHOULD be used)").String(),
-		Fix: "set bfd profile " + s.BFD.Profile + " auth type meticulous-keyed-sha1",
+			Str("(RFC 5882 Section 10.2). Use the type, key ID and shared key agreed with the peer. ").
+			Str("Every session using this profile will use those settings.").String(),
+		Fix: bfdProfileAuthFix(s.BFD.Profile),
 	}, true
+}
+
+// Each line supplies a mandatory leaf in the same candidate. The operator
+// supplies the remote peer's values and the diagnostic never reads a key.
+func bfdProfileAuthFix(profile string) string {
+	path := "set bfd profile " + profile + " auth "
+	return path + "type <peer-auth-type>\n" +
+		path + "key-id <peer-key-id>\n" +
+		path + "secret-hex <shared-key-hex>"
 }
 
 // RSRelaySendProcess answers the first process graph permits to send
@@ -300,20 +344,25 @@ func rsRelayGrantee(regName string, s *PeerSettings, peerAS uint32) bool {
 
 // rsRelayProcessFor answers the process name a fix names: the route-server
 // process already linked to the peer at peerAddr in graph, else the first
-// registration declaring registry.RelaysOnRSFastPath.
-func rsRelayProcessFor(g *pluginserver.DeliveryGraph, peerAddr string, registrationName func(process string) string) string {
+// configured relay eligible for this peer when the filter cut all its edges.
+// With no such endpoint, name the eligible registration to attach.
+func rsRelayProcessFor(g *pluginserver.DeliveryGraph, peerAddr string, s *PeerSettings, peerAS uint32, registrationName func(process string) string) string {
 	if g != nil {
 		for _, name := range g.ProcessListForPeer(peerAddr) {
-			if registry.RelaysOnRSFastPath(registrationName(name)) {
+			if rsRelayGrantee(registrationName(name), s, peerAS) {
 				return name
 			}
-			if registry.RelaysOnRSFastPath(name) {
+		}
+		compiled := g.Compiled()
+		for _, path := range compiled.Participants() {
+			name := compiled.Filter(path).EndpointName
+			if name != "" && rsRelayGrantee(registrationName(name), s, peerAS) {
 				return name
 			}
 		}
 	}
 	for _, reg := range registry.All() {
-		if reg.RelaysOnRSFastPath {
+		if reg.RelaysOnRSFastPath && peerSettingsMatchesClaimScope(s, peerAS, reg.ClaimSessionScope) {
 			return reg.Name
 		}
 	}
@@ -332,9 +381,9 @@ type rsRelayGrantGap struct {
 // bus block must let it send bgp:update to the relay.
 func rsRelayReceiveGap(s *PeerSettings, relay string) rsRelayGrantGap {
 	return rsRelayGrantGap{
-		missing: "send bgp:update (direction received)",
+		missing: "send bgp:update (direction received) to " + relay,
 		effect:  "the routes this peer sends are relayed to no other peer",
-		fix:     rsRelayGrantFix(peerListenOwner(s), "send", "to", s.Bus.Send, relay),
+		fix:     rsRelayGrantFix(s, "send", "to", s.Bus.Send, s.OwnBus.Send, relay),
 	}
 }
 
@@ -342,9 +391,9 @@ func rsRelayReceiveGap(s *PeerSettings, relay string) rsRelayGrantGap {
 // block must let it receive bgp:update from the relay.
 func rsRelaySendGap(s *PeerSettings, relay string) rsRelayGrantGap {
 	return rsRelayGrantGap{
-		missing: "receive bgp:update",
+		missing: "receive bgp:update from " + relay,
 		effect:  "this peer is sent no route the route server relays",
-		fix:     rsRelayGrantFix(peerListenOwner(s), "receive", "from", s.Bus.Receive, relay),
+		fix:     rsRelayGrantFix(s, "receive", "from", s.Bus.Receive, s.OwnBus.Receive, relay),
 	}
 }
 
@@ -353,18 +402,51 @@ func rsRelaySendGap(s *PeerSettings, relay string) rsRelayGrantGap {
 // widened with it, otherwise the relay joins the to or from list, which
 // replaces the destinations a registration gives (docs/architecture/api/architecture.md,
 // Design decisions, 2026-11-23).
-func rsRelayGrantFix(owner, direction, targets string, block plugin.BusDirectionBlock, relay string) string {
-	var tb textbuf.Buffer
-	tb.Str("set ").Str(owner).Str(" bus ").Str(direction)
-	if block.AllowPresent {
-		if block.AllowNone {
-			return tb.Str(" allow bgp:update").String()
+func rsRelayGrantFix(s *PeerSettings, direction, targets string, block, own plugin.BusDirectionBlock, relay string) string {
+	const update = bgpevents.Namespace + ":" + bgpevents.EventUpdate
+	path := peerListenOwner(s) + " bus " + direction
+	if s.GroupName == "" || s.IsDynamic {
+		own = block
+	}
+	rule := block.Messages[update]
+	hasTargets := block.AllowNone || block.TargetsPresent || (rule != nil && rule.TargetsPresent)
+	var fix textbuf.Buffer
+	if block.AllowPresent && !slices.Contains(block.Allow, update) {
+		fix.Str(rsRelayListEdit(path+" allow", update, block.Allow, own.AllowPresent, own.AllowNone))
+		if !hasTargets {
+			return fix.String()
 		}
-		if !slices.Contains(block.Allow, bgpevents.Namespace+":"+bgpevents.EventUpdate) {
-			return tb.Str(" allow bgp:update").String()
+		fix.Byte('\n')
+	}
+	if hasTargets {
+		// Grant only this message. A block-wide 'none' continues to hold for
+		// every other message, and explicit targets retain their grants.
+		path += " message " + update
+	}
+	path += " " + targets
+	existing := block.Targets
+	if rule != nil && rule.TargetsPresent {
+		existing = rule.Targets
+	}
+	ownRule := own.Messages[update]
+	fix.Str(rsRelayListEdit(path, plugin.EndpointPath(relay), existing,
+		ownRule != nil && ownRule.TargetsPresent, ownRule != nil && ownRule.TargetsNone))
+	return fix.String()
+}
+
+// The editor adds one member per set. A new override must carry the inherited
+// grants it replaces. A written exclusive 'none' must leave the same candidate.
+func rsRelayListEdit(path, grant string, existing []string, written, none bool) string {
+	var fix textbuf.Buffer
+	if none {
+		fix.Str("delete ").Str(path).Str(" none\n")
+	}
+	if !written {
+		for _, value := range existing {
+			fix.Str("set ").Str(path).Byte(' ').Str(value).Byte('\n')
 		}
 	}
-	return tb.Byte(' ').Str(targets).Str(" /bus/endpoint/").Str(relay).String()
+	return fix.Str("set ").Str(path).Byte(' ').Str(grant).String()
 }
 
 // RSRelayGrantFindings answers one finding per route-server grant an
@@ -376,12 +458,18 @@ func RSRelayGrantFindings(g *pluginserver.DeliveryGraph, peerAddr string, s *Pee
 		return nil
 	}
 	owner := peerListenOwner(s)
-	var gaps []rsRelayGrantGap
-	if !RSRelayReceiveGranted(g, peerAddr, s, s.PeerAS, registrationName) {
-		gaps = append(gaps, rsRelayReceiveGap(s, rsRelayProcessFor(g, peerAddr, registrationName)))
+	missingReceive := !RSRelayReceiveGranted(g, peerAddr, s, s.PeerAS, registrationName)
+	missingSend := RSRelaySendProcess(g, peerAddr, s, s.PeerAS, registrationName) == ""
+	if !missingReceive && !missingSend {
+		return nil
 	}
-	if RSRelaySendProcess(g, peerAddr, s, s.PeerAS, registrationName) == "" {
-		gaps = append(gaps, rsRelaySendGap(s, rsRelayProcessFor(g, peerAddr, registrationName)))
+	relay := rsRelayProcessFor(g, peerAddr, s, s.PeerAS, registrationName)
+	var gaps []rsRelayGrantGap
+	if missingReceive {
+		gaps = append(gaps, rsRelayReceiveGap(s, relay))
+	}
+	if missingSend {
+		gaps = append(gaps, rsRelaySendGap(s, relay))
 	}
 	findings := make([]ConfigFinding, 0, len(gaps))
 	for _, gap := range gaps {

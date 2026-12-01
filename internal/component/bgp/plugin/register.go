@@ -408,7 +408,6 @@ func runBGPEngine(conn net.Conn) (result int) {
 				log.Error("bgp: start peers failed", "error", peerErr)
 				return nil
 			}
-			log.Info("bgp peers started")
 			return nil
 		})
 

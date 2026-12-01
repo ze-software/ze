@@ -1831,6 +1831,46 @@ func TestReloadTxAppliesCoarseSectionsBeforeBinderStarts(t *testing.T) {
 		"the addressing arrives, then the coarse sections apply, then the binder starts; got order %v", calls)
 }
 
+type transactionTreeReactor struct {
+	*mockReloadReactor
+	candidate map[string]any
+	txID      string
+	released  bool
+}
+
+func (r *transactionTreeReactor) BindConfigTransaction(txID string, tree map[string]any) func() {
+	r.candidate = tree
+	r.txID = txID
+	return func() { r.released = true }
+}
+
+// A reactor without a candidate file consumes the coordinator's full tree.
+// Both an accepted reload and an abort during verify release its loan.
+func TestReloadLendsWholeCandidateToReactor(t *testing.T) {
+	for _, reject := range []bool{false, true} {
+		t.Run(strconv.FormatBool(reject), func(t *testing.T) {
+			old := map[string]any{"first": map[string]any{"value": "old"}, "second": map[string]any{"value": "unchanged"}}
+			candidate := map[string]any{"first": map[string]any{"value": "new"}, "second": old["second"]}
+			r := &transactionTreeReactor{mockReloadReactor: &mockReloadReactor{tree: old}}
+			observer := pluginDef{name: "observer", roots: []string{"first"}}
+			if reject {
+				observer.verifyResp = &rpc.ConfigVerifyOutput{Status: rpc.StatusError, Error: "invalid setting"}
+			}
+			s := newTestReloadServer(t, r.mockReloadReactor, []pluginDef{observer})
+			s.reactor = r
+			err := s.ReloadConfig(context.Background(), candidate)
+			if reject {
+				require.ErrorContains(t, err, "invalid setting")
+			} else {
+				require.NoError(t, err)
+			}
+			require.NotEmpty(t, r.txID)
+			require.Equal(t, candidate, r.candidate)
+			require.True(t, r.released)
+		})
+	}
+}
+
 // TestReloadUsesRegisteredOperationDecomposer verifies that production reload
 // wiring calls component-owned operation decomposers and uses operation RPCs
 // instead of the legacy full-diff apply callback when operations are returned.

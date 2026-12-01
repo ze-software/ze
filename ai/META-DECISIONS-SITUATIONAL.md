@@ -565,6 +565,11 @@ pipe operators.
   configuration without restarting Ze, as every other routing implementation
   allows. A reload that refuses a new peer because of what it configures is a
   defect to fix, never a documented limit and never a question.
+- A successful commit retries a BGP neighbour whose corrected settings let it
+  start. Re-establish each affected session when its effective settings change
+  the IP connection, the negotiated capabilities, the wire encoding, or
+  anything else that requires a new session. Apply live changes in place and
+  keep unaffected neighbours connected.
 - Every route-processing step is a filter in the peer's filter list. A
   procedure a feature's config implies (a role's RFC 9234 checks, the
   transit-leak check a role brings) is auto-inserted into that list by the

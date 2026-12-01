@@ -93,6 +93,9 @@ func peerListenOwner(settings *PeerSettings) string {
 	if settings.IsDynamic {
 		return "bgp group " + settings.GroupName
 	}
+	if settings.GroupName != "" && settings.Name != "" {
+		return "bgp group " + settings.GroupName + " peer " + settings.Name
+	}
 	if settings.Name != "" {
 		return "bgp peer " + settings.Name
 	}

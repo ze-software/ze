@@ -877,7 +877,7 @@ func (a *reactorAPIAdapter) handleReplayOffer(
 
 	// Step 2: verify live source/recipe/origin lifetime outside writeMu.
 	if isRestore {
-		if err := a.verifyReplaySourceLive(peer, session, fam, keyNLRI, pathID, addPath, sourceKind, sourceOwner, sourceConnID, sourceReceipt, sourcePolicyEpoch, originReceipt, directSeq, recipeEpoch, callerOwner); err != nil {
+		if _, err := a.verifyReplaySourceLive(peer, session, fam, keyNLRI, pathID, addPath, sourceKind, sourceOwner, sourceConnID, sourceReceipt, sourcePolicyEpoch, originReceipt, directSeq, recipeEpoch, callerOwner); err != nil {
 			return err
 		}
 	}
@@ -1077,6 +1077,7 @@ func (a *reactorAPIAdapter) handleReplayCommit(
 		return err
 	}
 
+	var recipe configuredRecipe
 	if isRestored {
 		if slot.renewOwner.Done() != nil {
 			if err := slot.renewOwner.Current(); err != nil {
@@ -1084,9 +1085,13 @@ func (a *reactorAPIAdapter) handleReplayCommit(
 				return errReplaySourceRevoked
 			}
 		}
-		if err := a.verifyReplaySourceLive(peer, session, slot.family, keyNLRI, slot.pathID, slot.addPath,
+		recipe, err = a.verifyReplaySourceLive(peer, session, slot.family, keyNLRI, slot.pathID, slot.addPath,
 			slot.sourceKind, slot.sourceOwner, slot.sourceConnID, slot.sourceReceipt, slot.sourcePolicyEpoch,
-			slot.originReceipt, slot.directSeq, slot.recipeEpoch, callerOwner); err != nil {
+			slot.originReceipt, slot.directSeq, slot.recipeEpoch, callerOwner)
+		if err != nil {
+			if recipe.defaultFamily != "" && recipe.update == nil {
+				session.recordDefaultOriginate(recipe.defaultFamily, recipe.refusal)
+			}
 			slot.phase = rpc.ReplayPhaseCancelled
 			return err
 		}
@@ -1164,14 +1169,26 @@ func (a *reactorAPIAdapter) handleReplayCommit(
 		session.sentSourceMessageID = prevSrcMsg
 	}()
 
+	announcedBefore := session.updateSendTotals.announcedRoutes
 	if err := session.writeRawUpdateBody(ctrl.Candidate); err != nil {
+		if recipe.defaultFamily != "" {
+			session.recordDefaultOriginate(recipe.defaultFamily, defaultOriginateRefusal(peer.settings, recipe.defaultFamily, "", err.Error()))
+		}
 		if !session.replaySessionLive(nil) {
 			return rpc.ErrTargetSessionRetired
 		}
 		return err
 	}
 	if err := session.flushWrites(); err != nil {
+		if recipe.defaultFamily != "" {
+			session.recordDefaultOriginate(recipe.defaultFamily, defaultOriginateRefusal(peer.settings, recipe.defaultFamily, "", err.Error()))
+		}
 		return rpc.ErrTargetSessionRetired
+	}
+	// The single-key candidate can still be withheld or become a withdrawal
+	// at the session writer. Only an actual announcement clears a failure.
+	if recipe.defaultFamily != "" && session.updateSendTotals.announcedRoutes > announcedBefore {
+		session.recordDefaultOriginate(recipe.defaultFamily, ConfigFinding{})
 	}
 
 	finalMsgID := session.sentReceipt.MessageID()
@@ -1258,16 +1275,20 @@ func (a *reactorAPIAdapter) handleReplayRenew(
 
 	// Path A: local configured recipe renewal (static / default-originate).
 	if ctrl.ConfiguredKey {
-		update, recipeEpoch, live := peer.configuredRecipeForKey(session, fam, keyNLRI, addPath)
-		if !live {
-			return a.recordReplayCancelled(ctx, session, callerKey, callerOwner, ctrl.TxID, currentCut, output)
+		recipe := peer.configuredRecipeForKey(session, fam, keyNLRI, addPath)
+		if recipe.update == nil {
+			err := a.recordReplayCancelled(ctx, session, callerKey, callerOwner, ctrl.TxID, currentCut, output)
+			if err == nil && recipe.defaultFamily != "" {
+				session.recordDefaultOriginate(recipe.defaultFamily, recipe.refusal)
+			}
+			return err
 		}
-		candidate, denied, evalGen, evalErr := a.evaluateOriginatedUpdatePlan(peer, session, update, ctrl.StaleLevel, 0, nil)
+		candidate, denied, evalGen, evalErr := a.evaluateOriginatedUpdatePlan(peer, session, recipe.update, ctrl.StaleLevel, 0, nil)
 		if evalErr != nil {
 			return evalErr
 		}
 		return a.finishRenewPrepare(ctx, peer, session, callerKey, callerOwner, ctrl, fam, addPath, pathID, keyNLRI, keyHash,
-			currentCut, evalGen, candidate, denied, replaySourceKindConfigured, 0, 0, 0, 0, 0, 0, false, 0, 0, recipeEpoch,
+			currentCut, evalGen, candidate, denied, replaySourceKindConfigured, 0, 0, 0, 0, 0, 0, false, 0, 0, recipe.epoch,
 			false, nil, 0, plugin.SelectedOwner{}, 0, output)
 	}
 
@@ -1540,8 +1561,8 @@ func (a *reactorAPIAdapter) classifyLocalReplaySource(
 	batch *bgptypes.NLRIBatch,
 ) (sourceKind uint8, originReceipt, directSeq, recipeEpoch uint64) {
 	if batch.ReplayControl.ConfiguredKey {
-		if _, epoch, ok := peer.configuredRecipeForKey(session, fam, keyNLRI, addPath); ok {
-			return replaySourceKindConfigured, 0, 0, epoch
+		if recipe := peer.configuredRecipeForKey(session, fam, keyNLRI, addPath); recipe.update != nil {
+			return replaySourceKindConfigured, 0, 0, recipe.epoch
 		}
 		return replaySourceKindConfigured, 0, 0, peer.configuredRecipeEpoch.Load()
 	}
@@ -1553,8 +1574,8 @@ func (a *reactorAPIAdapter) classifyLocalReplaySource(
 	if seq, ok := a.r.directOrigins.isContributionCurrent(peer, fam, keyNLRI, pathID, addPath, 0); ok {
 		return replaySourceKindDirectOrigin, 0, seq, 0
 	}
-	if _, epoch, ok := peer.configuredRecipeForKey(session, fam, keyNLRI, addPath); ok {
-		return replaySourceKindConfigured, 0, 0, epoch
+	if recipe := peer.configuredRecipeForKey(session, fam, keyNLRI, addPath); recipe.update != nil {
+		return replaySourceKindConfigured, 0, 0, recipe.epoch
 	}
 	return replaySourceKindLocalOther, 0, 0, 0
 }
@@ -1570,36 +1591,36 @@ func (a *reactorAPIAdapter) verifyReplaySourceLive(
 	sourceOwner, sourceConnID, sourceReceipt, sourcePolicyEpoch uint64,
 	originReceipt, directSeq, recipeEpoch uint64,
 	callerOwner plugin.SelectedOwner,
-) error {
+) (configuredRecipe, error) {
 	switch sourceKind {
 	case replaySourceKindConfigured:
-		_, curEpoch, ok := peer.configuredRecipeForKey(session, fam, keyNLRI, addPath)
-		if !ok {
-			return errReplaySourceRevoked
+		recipe := peer.configuredRecipeForKey(session, fam, keyNLRI, addPath)
+		if recipe.update == nil {
+			return recipe, errReplaySourceRevoked
 		}
-		if curEpoch != recipeEpoch {
-			return errReplaySourceRevoked
+		if recipe.epoch != recipeEpoch {
+			return recipe, errReplaySourceRevoked
 		}
-		return nil
+		return recipe, nil
 	case replaySourceKindReceived:
 		if err := sourceReceipts.verifyLiveSource(sourceReceipt, sourceOwner, sourceConnID, sourcePolicyEpoch, callerOwner); err != nil {
-			return fmt.Errorf("%w: %w", errReplaySourceRevoked, err)
+			return configuredRecipe{}, fmt.Errorf("%w: %w", errReplaySourceRevoked, err)
 		}
-		return nil
+		return configuredRecipe{}, nil
 	case replaySourceKindOriginReceipt:
 		if err := a.r.originReceipts.isReceiptCurrent(originReceipt, peer.sourceOwner, fam, keyNLRI, pathID, addPath); err != nil {
-			return fmt.Errorf("%w: %w", errReplaySourceRevoked, err)
+			return configuredRecipe{}, fmt.Errorf("%w: %w", errReplaySourceRevoked, err)
 		}
-		return nil
+		return configuredRecipe{}, nil
 	case replaySourceKindDirectOrigin:
 		if _, ok := a.r.directOrigins.isContributionCurrent(peer, fam, keyNLRI, pathID, addPath, directSeq); !ok {
-			return errReplaySourceRevoked
+			return configuredRecipe{}, errReplaySourceRevoked
 		}
-		return nil
+		return configuredRecipe{}, nil
 	case replaySourceKindLocalOther:
-		return nil
+		return configuredRecipe{}, nil
 	default:
-		return errReplaySourceRevoked
+		return configuredRecipe{}, errReplaySourceRevoked
 	}
 }
 

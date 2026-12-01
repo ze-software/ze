@@ -63,7 +63,7 @@ func applyLocalAddress(ps *PeerSettings, name string, connMap map[string]any) er
 	if err != nil {
 		return fmt.Errorf("peer %s: invalid local ip: %w", name, err)
 	}
-	ps.LocalAddress = la
+	ps.LocalAddress = la.Unmap()
 	return nil
 }
 

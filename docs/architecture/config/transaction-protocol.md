@@ -378,7 +378,14 @@ outer scope retain their values.
 The original `DeferReloadAcceptance` scope retains these values until its
 caller decides. Each receives `Complete(ctx, accepted)` exactly once: true after
 publication, including when plugin finalization reports a failure, or false
-when the scope is rejected, including when runtime compensation fails. A native
+when the scope is rejected, including when runtime compensation fails. In that
+case `ConfigRestorationIncomplete(ctx)` tells the native owner the live
+population can still contain rejected changes. Failed inverse operations,
+unrecovered section owners, failed capability restoration and missing rejection
+receipts carry that outcome even before an outer compensation record exists.
+`ConfigRuntimeReconciled(ctx)` distinguishes a retried outer restoration at
+preparation and a successfully applied runtime tree at acceptance. An accepted
+no-change reload supplies neither by itself. A native
 owner MUST select its prepared value on true and be safe for concurrent
 completion of distinct values. Per-server generations increase during serialized
 preparation; an owner comparing generations MUST compare accepted generations,
@@ -386,7 +393,7 @@ so a later failed attempt cannot suppress an earlier accepted value, and a late
 older acceptance cannot replace a newer accepted value. Completing a newer
 scope does not decide an earlier scope's native preparation. Startup attachment
 remains the native owner's responsibility; preparation is a reload boundary.
-<!-- source: internal/component/plugin/server/config_prepare.go -- ConfigPrepare, prepareConfig, completeConfigPreparations -->
+<!-- source: internal/component/plugin/server/config_prepare.go -- ConfigPrepare, prepareConfig, completeConfigPreparations, ConfigRestorationIncomplete, ConfigRuntimeReconciled -->
 <!-- source: internal/component/plugin/server/reload_tx.go -- finishWithLock -->
 
 `OnConfigComplete` declares `config-completion` at Stage 1. For each committed

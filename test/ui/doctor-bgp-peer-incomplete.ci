@@ -1,0 +1,50 @@
+# Test: ze doctor names a peer the engine will not start because its config is incomplete
+# QUESTION: does `ze doctor`, the operator's entry point, run the post-config
+#           bgp-peer-complete check and print a doctor-bgp-peer-incomplete error
+#           naming the peer and the missing path, with the set that completes it?
+# WHY NOT A UNIT TEST: TestDoctorBGPPeerIncomplete calls doctorCheckBGPPeerComplete
+#           directly; only the real binary proves the check is registered into
+#           the runner `ze doctor` drives, that the finding reaches its JSON answer
+#           with the fix on its own field, and that the error makes the report
+#           not ready (AC-20, Wiring Test row 4).
+#
+# The peer states no `session asn remote`, a field ze:required names on the
+# peer list. The daemon still starts on this config (startup tolerance) and
+# leaves the peer down; doctor reports it as an error, so ready is false and
+# the exit is 1.
+
+tmpfs=incomplete-peer.conf:terminator=EOF_CONF
+bgp {
+    router-id 1.2.3.4
+    session {
+        asn {
+            local 65000
+        }
+    }
+    peer peer1 {
+        connection {
+            local {
+                ip 127.0.0.1
+            }
+            remote {
+                ip 192.0.2.1
+            }
+        }
+        session {
+            family {
+                ipv4/unicast {
+                    prefix {
+                        maximum 1000
+                    }
+                }
+            }
+        }
+    }
+}
+EOF_CONF
+
+cmd=foreground:seq=1:exec=ze doctor --json config incomplete-peer.conf:exit=1
+expect=stdout:contains=doctor-bgp-peer-incomplete
+expect=stdout:contains=bgp peer peer1 is not started
+expect=stdout:contains="fix": "set bgp peer peer1 session asn remote
+expect=stdout:contains="ready": false

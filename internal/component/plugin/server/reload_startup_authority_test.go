@@ -14,6 +14,12 @@ import (
 	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
+type startupAuthorityPreparation func(context.Context, bool) error
+
+func (p startupAuthorityPreparation) Complete(ctx context.Context, accepted bool) error {
+	return p(ctx, accepted)
+}
+
 // A newly started in-process runtime can publish its selected configuration in
 // OnConfigure, before ordinary verify/apply. This is the actual authority write
 // a protocol factory's attach performs; cleanup cannot guess the prior accepted
@@ -29,8 +35,7 @@ func TestReloadStartupPublicationOwnsCompensationBeforeActivation(t *testing.T) 
 		{"successful-activation", false, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			snapshot := registry.Snapshot()
-			t.Cleanup(func() { registry.Restore(snapshot) })
+			isolateConfigPreparations(t)
 			guardName := "authority-guard-" + tc.name
 			ownerName := "authority-runtime-" + tc.name
 			guardRoot := "authority-guard-root-" + tc.name
@@ -40,6 +45,23 @@ func TestReloadStartupPublicationOwnsCompensationBeforeActivation(t *testing.T) 
 			coord := plugin.NewCoordinator(before)
 			s, spawner := newLifecycleStartupServer(t)
 			s.reactor = coord
+			receipts := 0
+			err := RegisterConfigPreparation("runtime-authority", func(*Server, context.Context, map[string]any, uint64) (ConfigPreparation, error) {
+				return startupAuthorityPreparation(func(ctx context.Context, accepted bool) error {
+					receipts++
+					want := candidate
+					if !accepted {
+						want = before
+					}
+					if !reflect.DeepEqual(coord.GetConfigTree(), want) || ConfigRestorationIncomplete(ctx) {
+						t.Errorf("native decision %t observed unpublished authority %v; want %v", accepted, coord.GetConfigTree(), want)
+					}
+					return nil
+				}), nil
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
 			var published, verified atomic.Int64
 			var active, refuse atomic.Bool
 			if err := registry.Register(registry.Registration{
@@ -95,7 +117,10 @@ func TestReloadStartupPublicationOwnsCompensationBeforeActivation(t *testing.T) 
 				t.Fatal(err)
 			}
 			refuse.Store(tc.verifyRefusal)
-			err := s.ReloadConfig(t.Context(), candidate)
+			err = s.ReloadConfig(t.Context(), candidate)
+			if receipts != 1 {
+				t.Fatalf("native decisions = %d, want one", receipts)
+			}
 			if got := published.Load(); got != 1 {
 				t.Fatalf("actual auto-loaded configure published %d times, want once", got)
 			}

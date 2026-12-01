@@ -78,6 +78,29 @@ func TestDoctorBGPPrefixStale(t *testing.T) {
 	assert.Empty(t, doctorCheckBGPPrefixData(diagnosticContext(parsedTree(t, fresh))))
 }
 
+// VALIDATES: the config reader installed on the reactor reports exactly the
+// stale family and default-originate condition that the saved checks found.
+func TestSavedBGPDoctorFindingsMatchConfigPhase(t *testing.T) {
+	content := onePeerConfig("asn { remote 65002; }", "default-originate true; default-originate-filter bad;")
+	content = strings.Replace(content, "maximum 10000;", "maximum 10000; updated 2020-01-01;", 1)
+	ctx := diagnosticContext(parsedTree(t, content))
+	saved := savedBGPDoctorFindings(ctx)
+	for _, check := range []diagnostic.DoctorCheckFunc{doctorCheckBGPPrefixData, doctorCheckBGPDefaultOriginate} {
+		rows := check(ctx)
+		require.Len(t, rows, 1)
+		var matches int
+		for _, finding := range saved {
+			if finding.Code == rows[0].Code {
+				matches++
+				assert.Equal(t, rows[0].Fix, finding.Fix)
+				assert.Equal(t, "ipv4/unicast", finding.Family)
+			}
+		}
+		assert.Equal(t, 1, matches)
+	}
+	assert.Empty(t, savedBGPDoctorFindings(diagnostic.DoctorCheckContext{}))
+}
+
 // VALIDATES: a peer with no remote AS is an error under
 // doctor-bgp-peer-incomplete naming the peer and the missing path, with the
 // set of that path; `ip dynamic` on a peer names its delete; a complete peer
@@ -162,6 +185,8 @@ func withBFDProfile(tree *config.Tree, name string, auth bool) *config.Tree {
 	if auth {
 		block := config.NewTree()
 		block.Set("type", "meticulous-keyed-sha1")
+		block.Set("key-id", "7")
+		block.Set("secret-hex", "01020304") // secret-scan: allow -- synthetic BFD test key.
 		profile.SetContainer("auth", block)
 	}
 	engine := config.NewTree()
@@ -187,7 +212,9 @@ func TestDoctorBGPBFDEBGPNoAuth(t *testing.T) {
 	assert.Equal(t, diagnostic.SeverityWarning, findings[0].Severity)
 	assert.Contains(t, findings[0].Message, "bgp peer peer1")
 	assert.Contains(t, findings[0].Message, "edge")
-	assert.Equal(t, "set bfd profile edge auth type meticulous-keyed-sha1", findings[0].Fix)
+	assert.Equal(t, "set bfd profile edge auth type <peer-auth-type>\n"+
+		"set bfd profile edge auth key-id <peer-key-id>\n"+
+		"set bfd profile edge auth secret-hex <shared-key-hex>", findings[0].Fix)
 	requireFixIsCommand(t, findings[0].Fix)
 
 	assert.Empty(t, doctorCheckBGPBFDAuth(diagnosticContext(withBFDProfile(parsedTree(t, bfdPeerConfig("65002")), "edge", true))))
@@ -196,13 +223,13 @@ func TestDoctorBGPBFDEBGPNoAuth(t *testing.T) {
 }
 
 // registerTestPlugin registers reg for the test and restores the registry after.
-func registerTestPlugin(t *testing.T, reg registry.Registration) {
+func registerTestPlugin(t *testing.T, reg *registry.Registration) {
 	t.Helper()
 	snapshot := registry.Snapshot()
 	t.Cleanup(func() { registry.Restore(snapshot) })
 	reg.RunEngine = func(net.Conn) int { return 0 }
 	reg.CLIHandler = func([]string) int { return 0 }
-	require.NoError(t, registry.Register(reg))
+	require.NoError(t, registry.Register(*reg))
 }
 
 // VALIDATES: a default-originate filter that reads the raw UPDATE is an error
@@ -211,7 +238,7 @@ func registerTestPlugin(t *testing.T, reg registry.Registration) {
 // route fields is not reported (AC-24).
 // MUTATION: doctorCheckBGPDefaultOriginate returns nil.
 func TestDoctorBGPDefaultOriginateShape(t *testing.T) {
-	registerTestPlugin(t, registry.Registration{
+	registerTestPlugin(t, &registry.Registration{
 		Name: "gate-owner",
 		Filters: []rpc.FilterDecl{
 			{Name: "raw-gate", Direction: rpc.FilterBoth, Reads: []string{rpc.FilterFieldRaw}},
@@ -239,16 +266,6 @@ func TestDoctorBGPDefaultOriginateShape(t *testing.T) {
 // bus block.
 func routeServerTree(t *testing.T, peerBus string) *config.Tree {
 	t.Helper()
-	require.NoError(t, events.RegisterNamespace("bgp", "update", "state", "refresh"))
-	registerTestPlugin(t, registry.Registration{
-		Name:               "relay-owner",
-		RelaysOnRSFastPath: true,
-		Sends:              []rpc.MessageSendDecl{{Message: "bgp:update"}},
-		Receives: []rpc.MessageReceiveDecl{
-			{Message: "bgp:update", Tags: []rpc.MessageTagDecl{{Name: events.TagDirection, Values: []string{events.DirectionReceived}}}},
-			{Message: "bgp:state"},
-		},
-	})
 	tree, err := config.ParseTreeForValidation(`bus {
   endpoint relay-owner { internal relay-owner; }
  }
@@ -274,7 +291,16 @@ func routeServerTree(t *testing.T, peerBus string) *config.Tree {
 // MUTATION: doctorCheckBGPRouteServerAttach returns nil, or the reactor walk
 // stops reading the graph.
 func TestDoctorBGPRouteServerAttach(t *testing.T) {
-	findings := doctorCheckBGPRouteServerAttach(diagnosticContext(routeServerTree(t, "bus { receive { allow [ bgp:state ]; } }")))
+	registerTestRelay(t)
+	tree := routeServerTree(t, "bus { receive { allow [ bgp:refresh ]; } }")
+	cloned := tree.Clone()
+	peers, groups, resolved, err := buildPeerPopulationsWithResolved(cloned)
+	require.NoError(t, err)
+	require.Len(t, peers, 1)
+	require.True(t, peers[0].RSFastPath)
+	_, err = compileBGPBusContext(cloned, peers, groups, resolved, nil)
+	require.NoError(t, err)
+	findings := doctorCheckBGPRouteServerAttach(diagnosticContext(tree))
 	require.NotEmpty(t, findings)
 	var receiveGap bool
 	for _, finding := range findings {
@@ -289,6 +315,78 @@ func TestDoctorBGPRouteServerAttach(t *testing.T) {
 	assert.True(t, receiveGap, "the receive allow-list that leaves bgp:update out is widened with it: %+v", findings)
 
 	assert.Empty(t, doctorCheckBGPRouteServerAttach(diagnosticContext(routeServerTree(t, ""))))
+}
+
+func registerTestRelay(t *testing.T) {
+	t.Helper()
+	require.NoError(t, events.RegisterNamespace("bgp", "update", "state", "refresh"))
+	registerTestPlugin(t, &registry.Registration{
+		Name:               "relay-owner",
+		RelaysOnRSFastPath: true,
+		Sends:              []rpc.MessageSendDecl{{Message: "bgp:update"}},
+		Receives: []rpc.MessageReceiveDecl{
+			{Message: "bgp:update", Tags: []rpc.MessageTagDecl{{Name: events.TagDirection, Values: []string{events.DirectionReceived}}}},
+			{Message: "bgp:state"},
+		},
+	})
+}
+
+// Applying the reported edits clears the grant failure. An allow-list gains
+// only UPDATE, and a target restriction on other messages stays in force.
+func TestRouteServerDoctorFixPreservesRestrictedBus(t *testing.T) {
+	registerTestRelay(t)
+	schema := testSchema(t)
+	for _, tc := range []struct {
+		block string
+		want  string
+	}{
+		{"receive { allow none; }", "receive { allow bgp:update; message bgp:update { from /bus/endpoint/relay-owner; } }"},
+		{"send { allow none; }", "send { allow bgp:update; message bgp:update { to /bus/endpoint/relay-owner; } }"},
+		{"receive { allow bgp:refresh; }", "receive { allow [ bgp:refresh bgp:update ]; }"},
+		{"receive { from none; }", "receive { from none; message bgp:update { from /bus/endpoint/relay-owner; } }"},
+		{"send { to none; }", "send { to none; message bgp:update { to /bus/endpoint/relay-owner; } }"},
+		{"send { allow none; to none; }", "send { allow bgp:update; to none; message bgp:update { to /bus/endpoint/relay-owner; } }"},
+		{"receive { message bgp:update { from none; } }", "receive { message bgp:update { from /bus/endpoint/relay-owner; } }"},
+		{"send { message bgp:update { to none; } }", "send { message bgp:update { to /bus/endpoint/relay-owner; } }"},
+	} {
+		t.Run(tc.block, func(t *testing.T) {
+			tree := routeServerTree(t, "bus { "+tc.block+" }")
+			findings := doctorCheckBGPRouteServerAttach(diagnosticContext(tree))
+			require.Len(t, findings, 1)
+			changed, err := config.NewSetParser(schema).Parse(config.SerializeSet(tree, schema) + "\n" + findings[0].Fix)
+			require.NoError(t, err)
+			want := routeServerTree(t, "bus { "+tc.want+" }")
+			require.Equal(t, want.ToMap(), changed.ToMap())
+			require.Empty(t, doctorCheckBGPRouteServerAttach(diagnosticContext(changed)))
+			peers, groups, resolved, err := buildPeerPopulationsWithResolved(changed)
+			require.NoError(t, err)
+			_, err = compileBGPBusContext(changed, peers, groups, resolved, nil)
+			require.NoError(t, err)
+		})
+	}
+}
+
+// A peer-specific repair must preserve the inherited grants and leave the
+// group's policy intact for its other clients.
+func TestRouteServerDoctorFixPreservesGroupGrants(t *testing.T) {
+	registerTestRelay(t)
+	tree := routeServerTree(t, "bus { receive { allow bgp:refresh; } }")
+	bgp := tree.GetContainer("bgp")
+	peer := bgp.RemoveListEntry("peer", "client")
+	group := config.NewTree()
+	group.SetContainer("bus", peer.RemoveContainer("bus"))
+	group.AddListEntry("peer", "client", peer)
+	bgp.AddListEntry("group", "ix", group)
+	findings := doctorCheckBGPRouteServerAttach(diagnosticContext(tree))
+	require.Len(t, findings, 1)
+	schema := testSchema(t)
+	changed, err := config.NewSetParser(schema).Parse(config.SerializeSet(tree, schema) + "\n" + findings[0].Fix)
+	require.NoError(t, err)
+	groupAfter := changed.GetContainer("bgp").GetList("group")["ix"]
+	require.Equal(t, group.GetContainer("bus").ToMap(), groupAfter.GetContainer("bus").ToMap())
+	peerAfter := groupAfter.GetList("peer")["client"]
+	require.Equal(t, []string{"bgp:refresh", "bgp:update"}, peerAfter.GetContainer("bus").GetContainer("receive").GetSlice("allow"))
+	require.Empty(t, doctorCheckBGPRouteServerAttach(diagnosticContext(changed)))
 }
 
 // VALIDATES: every check of config_findings_doctor.go reaches the post-config

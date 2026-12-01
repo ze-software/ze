@@ -1,0 +1,53 @@
+# Test: ze doctor names an EBGP peer with no policy under its RFC 8212 code, with the fix
+# QUESTION: does `ze doctor`, the operator's entry point, run the post-config
+#           bgp-policy-absence check and print its doctor-bgp-rfc8212-no-policy
+#           finding with the command that adds the policy?
+# WHY NOT A UNIT TEST: TestPolicyAbsenceDoctorKeepsRoleAndExternalDefaults and
+#           TestDoctorBGPRFC8212 call doctorCheckBGPPolicyAbsences directly; only
+#           the real binary proves the check is registered into the runner the
+#           `ze doctor` command drives, and that the finding reaches its JSON
+#           answer with the fix on its own field (AC-23, Wiring Test row 3).
+#
+# The peer is EBGP (remote AS 65001, local 65000) and states no filter block,
+# so RFC 8212 Section 3 leaves it with no import and no export policy. The
+# finding is a warning, so the report stays ready and the exit is 0.
+
+tmpfs=rfc8212.conf:terminator=EOF_CONF
+bgp {
+    router-id 1.2.3.4
+    session {
+        asn {
+            local 65000
+        }
+    }
+    peer peer1 {
+        connection {
+            local {
+                ip 127.0.0.1
+            }
+            remote {
+                ip 192.0.2.1
+            }
+        }
+        session {
+            asn {
+                remote 65001
+            }
+            family {
+                ipv4/unicast {
+                    prefix {
+                        maximum 1000
+                    }
+                }
+            }
+        }
+    }
+}
+EOF_CONF
+
+cmd=foreground:seq=1:exec=ze doctor --json config rfc8212.conf
+expect=exit:code=0
+expect=stdout:contains=doctor-bgp-rfc8212-no-policy
+expect=stdout:contains=peer peer1
+expect=stdout:contains=RFC 8212
+expect=stdout:contains="fix": "set bgp peer peer1 filter

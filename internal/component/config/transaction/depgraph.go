@@ -5,6 +5,7 @@ package transaction
 
 import (
 	"fmt"
+	"net/netip"
 	"strings"
 
 	"github.com/ze-software/ze/internal/core/textbuf"
@@ -272,6 +273,9 @@ func opIfaceName(op *ConfigOperation) string {
 
 func normalizeAddress(value string) string {
 	before, _, _ := strings.Cut(value, "/")
+	if addr, err := netip.ParseAddr(before); err == nil {
+		return addr.Unmap().String()
+	}
 	return before
 }
 

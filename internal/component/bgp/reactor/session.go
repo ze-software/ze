@@ -327,6 +327,9 @@ type Session struct {
 	negotiationDone    sync.WaitGroup
 	// Updated at connection setup and interface address events; immutable on receive.
 	nextHopScope atomic.Pointer[receiveNextHopScope]
+	// One entry per family whose latest origination or renewal failed.
+	defaultOriginateMu       sync.Mutex
+	defaultOriginateRefusals map[string]ConfigFinding
 	// rfc7606Errors bounds the RFC 7606 error log, one window per attribute
 	// code (session_rfc7606_errlog.go). Nil until this peer first sends a
 	// malformed attribute, so a well-behaved peer pays nothing for it.

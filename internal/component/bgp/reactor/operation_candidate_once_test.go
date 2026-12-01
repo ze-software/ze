@@ -92,3 +92,56 @@ func TestOperationCandidateResolvedOncePerTransaction(t *testing.T) {
 	require.Equal(t, int32(3), loads.Load(), "another transaction reused a foreign candidate")
 	j.Discard()
 }
+
+// A delayed callback for a former fileless transaction may arrive while its
+// successor is running or after the successor's verify aborted. It must
+// neither interpret its own bare leaves nor take the successor's candidate.
+func TestFilelessOperationsRejectExpiredTransaction(t *testing.T) {
+	r := New(&Config{})
+	a := &reactorAPIAdapter{r: r}
+	b := NewPeerSettings(mustParseAddr("192.0.2.2"), 65000, 65002, 1)
+	b.Name = "current"
+	var loads int
+	r.SetTreeReloadFunc(func(tree map[string]any) ([]*PeerSettings, Globals, []*DynamicGroupConfig, error) {
+		require.Equal(t, "B", tree["source"], "stale operation resolved the old tree")
+		loads++
+		return []*PeerSettings{b}, Globals{LocalAS: 65000}, nil, nil
+	})
+	releaseA := a.BindConfigTransaction("A", map[string]any{"source": "A"})
+	releaseB := a.BindConfigTransaction("B", map[string]any{"source": "B"})
+	releaseA()
+	named := &rpc.ConfigOperation{Type: configop.AddPeer, Params: rpc.ConfigOperationParams{Peer: "stale",
+		Config: []byte(`{"connection":{"remote":{"ip":"192.0.2.1"},"local":{"ip":"auto"}},"session":{"asn":{"local":"65000","remote":"65001"},"router-id":"10.0.0.1"}}`)}}
+	residual := &rpc.ConfigOperation{Type: configop.ReconcilePeers, Params: rpc.ConfigOperationParams{Config: []byte(`{}`)}}
+	for _, op := range []*rpc.ConfigOperation{named, residual} {
+		t.Run(string(op.Type), func(t *testing.T) {
+			j := &rfc8212TxJournal{Journal: sdk.NewJournal(), txID: "A"}
+			require.ErrorContains(t, r.VerifyConfigOperation("A", op), "transaction A")
+			_, err := r.ApplyConfigOperation(op, j)
+			require.ErrorContains(t, err, "transaction A")
+			require.Zero(t, j.Len(), "the obsolete apply added an undo")
+			require.Empty(t, r.Peers())
+		})
+	}
+	require.Zero(t, loads, "transaction A resolved transaction B")
+	j := &rfc8212TxJournal{Journal: sdk.NewJournal(), txID: "B"}
+	require.ErrorContains(t, r.VerifyConfigOperation("B", named), "candidate has no peer")
+	require.NoError(t, r.VerifyConfigOperation("B", residual))
+	_, err := r.ApplyConfigOperation(residual, j)
+	require.NoError(t, err)
+	require.Len(t, r.Peers(), 1)
+	require.Equal(t, "current", r.Peers()[0].Settings().Name)
+	require.Equal(t, 1, loads)
+	wantUndo := j.Len()
+	require.Positive(t, wantUndo)
+	releaseB()
+	for _, op := range []*rpc.ConfigOperation{named, residual} {
+		old := &rfc8212TxJournal{Journal: sdk.NewJournal(), txID: "A"}
+		_, err := r.ApplyConfigOperation(op, old)
+		require.ErrorContains(t, err, "transaction A")
+		require.Zero(t, old.Len())
+	}
+	require.Equal(t, wantUndo, j.Len())
+	require.Empty(t, j.Rollback())
+	require.Empty(t, r.Peers())
+}

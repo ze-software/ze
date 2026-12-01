@@ -115,7 +115,9 @@ func parsePeerFromTree(name string, tree map[string]any, localAS, routerID uint3
 		return nil, fmt.Errorf("peer %s: invalid remote ip %q: %w", name, remoteIPStr, err)
 	}
 
-	return parsePeerSettings(name, tree, ip, peerAS, localAS, routerID)
+	// AddPeer indexes the connection by its unmapped address. The candidate
+	// must use that key before deciding whether the live peer needs a restart.
+	return parsePeerSettings(name, tree, ip.Unmap(), peerAS, localAS, routerID)
 }
 
 // ParseDynamicGroupTemplate parses a dynamic peer group's resolved config tree
@@ -791,9 +793,8 @@ func PeersAndSkippedFromTree(bgpTree map[string]any) ([]*PeerSettings, []Skipped
 		ps, err := parsePeerFromTree(peerName, peerTree, localAS, routerID)
 		if err != nil {
 			if errors.Is(err, ErrIncompleteConfig) {
-				// ze starts without the peer, so the line is an Error under a
-				// doctor code with its fix (docs/architecture/core-design.md,
-				// Design decisions, 2026-11-26).
+				// Keep this peer's reason and fix for doctor and config
+				// validation while the parser builds the remaining peers.
 				fix := incompleteFix(err)
 				reactorLogger().Error("skipping incomplete peer: it is not started", "peer", peerName, "error", err,
 					"code", CodeDoctorBGPPeerIncomplete, "fix", fix)

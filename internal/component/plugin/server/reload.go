@@ -407,17 +407,32 @@ func (s *Server) reloadConfig(ctx context.Context, newTree map[string]any, candi
 	acceptance, _ := ctx.Value(reloadAcceptanceKey{}).(*reloadAcceptance)
 	s.txLock.setCancel(cancelTx, acceptance)
 	var prepared []configPrepared
+	var applied, startupPublished bool
 	defer func() {
-		if result == nil {
+		var incomplete *transaction.IncompleteRollbackError
+		uncertain := s.txLock.pendingCompensation != nil || errors.As(result, &incomplete) || errors.Is(result, transaction.ErrShutdown)
+		// A failed startup can already have published its candidate. An
+		// outer abort restores it after the inner attempt returns.
+		awaitRestoration := startupPublished && s.txLock.configOwner == acceptance && !uncertain
+		if result == nil || awaitRestoration {
+			for i := range prepared {
+				prepared[i].reconciled = applied
+				prepared[i].rejected = result != nil
+			}
 			acceptance.mu.Lock()
 			acceptance.prepared = append(acceptance.prepared, prepared...)
 			acceptance.mu.Unlock()
-			s.txLock.configTransactions = reloadTransactionIDs(ctx)
-			s.claimReloadOwnership(acceptance)
 		} else {
 			cleanup, cancel := context.WithTimeout(acceptance.lifetime, reloadCompletionBudget)
+			if uncertain {
+				cleanup = context.WithValue(cleanup, configRestorationIncompleteKey{}, true)
+			}
 			result = errors.Join(result, completeConfigPreparations(cleanup, prepared, false))
 			cancel()
+		}
+		if result == nil {
+			s.txLock.configTransactions = reloadTransactionIDs(ctx)
+			s.claimReloadOwnership(acceptance)
 		}
 		cancelTx(nil)
 		s.txLock.release()
@@ -430,8 +445,12 @@ func (s *Server) reloadConfig(ctx context.Context, newTree map[string]any, candi
 	if s.reactor == nil {
 		return errNoReactorConfigured
 	}
+	retryingRestore := s.txLock.pendingCompensation != nil
 	if err := s.retryReloadCompensation(); err != nil {
 		return err
+	}
+	if retryingRestore {
+		ctx = context.WithValue(ctx, configRuntimeReconciledKey{}, true)
 	}
 	if err := s.retryRemovalRecovery(s.Context()); err != nil {
 		return fmt.Errorf("pending plugin removal recovery: %w", err)
@@ -531,6 +550,7 @@ func (s *Server) reloadConfig(ctx context.Context, newTree map[string]any, candi
 			ctx, running, newTree, addedKeys, removedKeys, candidateSelection, hasSelection, preflightStopped,
 		)
 		if !reflect.DeepEqual(authority, s.reactor.GetConfigTree()) {
+			startupPublished = true
 			recordReloadCompensation(ctx, running, newTree, nil, created)
 		}
 		if autoLoadErr != nil {
@@ -602,6 +622,7 @@ func (s *Server) reloadConfig(ctx context.Context, newTree map[string]any, candi
 			}
 		}
 		s.reactor.SetConfigTree(newTree)
+		applied = true
 		if hasSelection {
 			s.setRunningSelection(candidateSelection, true)
 		}
@@ -679,6 +700,7 @@ func (s *Server) reloadConfig(ctx context.Context, newTree map[string]any, candi
 	// the reactor's config view happens last so the BGP peer reconcile
 	// step sees every other plugin's apply in place.
 	s.reactor.SetConfigTree(newTree)
+	applied = true
 	if hasSelection {
 		s.setRunningSelection(candidateSelection, true)
 	}

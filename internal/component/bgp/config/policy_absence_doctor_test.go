@@ -114,16 +114,19 @@ func TestPolicyAbsenceDoctorKeepsRoleAndExternalDefaults(t *testing.T) {
 // of its export policy as fix; with an export policy it is not (AC-23, AC-61).
 // MUTATION: doctorCheckBGPPolicyAbsences drops the fix, or returns nothing.
 func TestDoctorBGPRFC8212(t *testing.T) {
-	findings := doctorCheckBGPPolicyAbsences(diagnosticContext(policyAbsenceDoctorTree(t, "65001", "", false)))
-	require.Len(t, findings, 1)
-	require.Equal(t, reactor.CodeDoctorBGPRFC8212NoPolicy, findings[0].Code)
-	require.Equal(t, diagnostic.SeverityWarning, findings[0].Severity)
-	require.Contains(t, findings[0].Message, "peer C")
-	require.Contains(t, findings[0].Message, "RFC 8212")
-	requireFixIsCommand(t, findings[0].Fix)
-	require.Contains(t, findings[0].Fix, "set bgp peer C filter export")
-
-	require.Empty(t, doctorCheckBGPPolicyAbsences(diagnosticContext(policyAbsenceDoctorTree(t, "65001", "accept", false))))
+	t.Run("missing export policy", func(t *testing.T) {
+		findings := doctorCheckBGPPolicyAbsences(diagnosticContext(policyAbsenceDoctorTree(t, "65001", "", false)))
+		require.Len(t, findings, 1)
+		require.Equal(t, reactor.CodeDoctorBGPRFC8212NoPolicy, findings[0].Code)
+		require.Equal(t, diagnostic.SeverityWarning, findings[0].Severity)
+		require.Contains(t, findings[0].Message, "peer C")
+		require.Contains(t, findings[0].Message, "RFC 8212")
+		requireFixIsCommand(t, findings[0].Fix)
+		require.Contains(t, findings[0].Fix, "set bgp peer C filter export")
+	})
+	t.Run("explicit export policy", func(t *testing.T) {
+		require.Empty(t, doctorCheckBGPPolicyAbsences(diagnosticContext(policyAbsenceDoctorTree(t, "65001", "accept", false))))
+	})
 }
 
 func TestPolicyAbsenceDoctorRegistrationMatchesItsCodes(t *testing.T) {

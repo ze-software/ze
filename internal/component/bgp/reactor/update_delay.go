@@ -237,6 +237,25 @@ func (h *updateDelayHold) arm(ctx context.Context, clk clock.Clock, settings Upd
 	return true
 }
 
+// replaceExpected carries one configured neighbor across a peer replacement
+// during startup recovery. Only the original expected population counts.
+func (h *updateDelayHold) replaceExpected(old, next *Peer) {
+	if old == nil {
+		return
+	}
+	if old == next {
+		return
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if _, exists := h.expected[old]; exists {
+		delete(h.expected, old)
+		delete(h.held, old)
+		delete(h.tracked, old)
+		h.expected[next] = struct{}{}
+	}
+}
+
 // startDeadlinesLocked arms the two deadlines. The caller MUST hold h.mu.
 //
 // clock.AfterFunc rather than a goroutine selecting on two channels: the hold

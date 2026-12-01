@@ -1,7 +1,9 @@
 package plugin
 
 import (
+	"encoding/json"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -129,4 +131,131 @@ func reloadMixedConfig(root map[string]any) ([]*reactor.PeerSettings, reactor.Gl
 	}
 	peers, err := bgpconfig.PeersFromConfigTree(tree)
 	return peers, globals, nil, err
+}
+
+// Correcting the setting that kept a configured peer out of the running
+// reactor must admit that peer and leave the other neighbor in place.
+func TestBGPOperationRepairsSkippedPeer(t *testing.T) {
+	const activeData = `{"bgp":{"router-id":"10.0.0.1","session":{"asn":{"local":"65000"}},"@peer":["edge","other"],"peer":{"edge":{"connection":{"local":{"ip":"auto"},"remote":{"ip":"192.0.2.1"}}},"other":{"connection":{"local":{"ip":"auto"},"remote":{"ip":"192.0.2.2"}},"session":{"asn":{"remote":"65102"}}}}}}`
+	const candidateData = `{"bgp":{"router-id":"10.0.0.1","session":{"asn":{"local":"65000"}},"@peer":["edge","other"],"peer":{"edge":{"connection":{"local":{"ip":"auto"},"remote":{"ip":"192.0.2.1"}},"session":{"asn":{"remote":"65101"}}},"other":{"connection":{"local":{"ip":"auto"},"remote":{"ip":"192.0.2.2"}},"session":{"asn":{"remote":"65102"}}}}}}`
+	active, err := parseBGPSection(activeData)
+	require.NoError(t, err)
+	candidate, err := parseBGPSection(candidateData)
+	require.NoError(t, err)
+	file := active
+	r := reactor.New(&reactor.Config{ConfigPath: "skipped.conf", ConfigTree: map[string]any{configRootBGP: active}})
+	r.SetReloadFunc(func(string) ([]*reactor.PeerSettings, reactor.Globals, []*reactor.DynamicGroupConfig, error) {
+		return reloadMixedConfig(file)
+	})
+	require.NoError(t, r.ReconcilePeersWithJournal(active, sdk.NewJournal()))
+	require.Len(t, r.Peers(), 1)
+	other := r.Peers()[0]
+	require.Equal(t, "other", other.Settings().Name)
+	ops := decomposeImportLayer(t, activeData, candidateData, `{"bgp/peer/edge/session/asn/remote":{"new":"65101"}}`)
+	require.Len(t, ops, 1)
+	file = candidate
+	j := sdk.NewJournal()
+	require.NoError(t, r.VerifyConfigOperation("tx-skipped", &ops[0]))
+	_, err = r.ApplyConfigOperation(&ops[0], j)
+	require.NoError(t, err)
+	require.Len(t, r.Peers(), 2)
+	for _, peer := range r.Peers() {
+		if peer.Settings().Name == "edge" {
+			require.Equal(t, uint32(65101), peer.Settings().PeerAS)
+		} else {
+			require.Same(t, other, peer)
+		}
+	}
+	require.Empty(t, j.Rollback())
+	require.Len(t, r.Peers(), 1)
+	require.Same(t, other, r.Peers()[0])
+}
+
+// The stdin daemon has no reload file. A named operation must see the same
+// complete candidate as section verify, including inherited TCP settings and
+// the global filter policy the new session will enforce.
+func TestBGPOperationRepairsInheritedPeerFromStdin(t *testing.T) {
+	const before = `bgp {
+		router-id 10.0.0.1;
+		session { asn { local 65000; } }
+		filter { import { final accept; } }
+		group edges {
+			connection { local { ip auto; } remote { ip 192.0.2.1; port 2179; } }
+			peer edge { description incomplete; }
+		}
+		peer other {
+			connection { local { ip 127.0.0.1; } remote { ip 192.0.2.2; } }
+			session { asn { remote 65102; } }
+		}
+	}`
+	after := strings.Replace(before, "description incomplete;", "session { asn { remote 65101; } }", 1)
+	// This mixed commit takes the named-operation route. The other peer's
+	// description can change on its existing session.
+	after = strings.Replace(after, "peer other {", "peer other { description monitored;", 1)
+	// The mapped form of the same TCP endpoints compares equal on reload.
+	after = strings.Replace(after, "ip 127.0.0.1", "ip ::ffff:127.0.0.1", 1)
+	after = strings.Replace(after, "ip 192.0.2.2", "ip ::ffff:192.0.2.2", 1)
+	startup, err := config.ParseTreeWithYANG(before, nil)
+	require.NoError(t, err)
+	// This is the same selected-tree reactor factory the daemon uses. The
+	// unrelated kernel-backend composition is outside this package.
+	r, err := bgpconfig.CreateReactorFromTree(startup, "", "-", nil, nil, true)
+	require.NoError(t, err)
+	require.Len(t, r.Peers(), 1)
+	other := r.Peers()[0]
+	require.Equal(t, "other", other.Settings().Name)
+	delivery := func(source string) (map[string]any, string) {
+		parsed, err := config.ParseTreeWithYANG(source, nil)
+		require.NoError(t, err)
+		tree := parsed.ToRunningMap()
+		data, err := json.Marshal(map[string]any{configRootBGP: tree[configRootBGP]})
+		require.NoError(t, err)
+		return tree, string(data)
+	}
+	_, active := delivery(before)
+	candidate, next := delivery(after)
+	const txID = "tx-stdin"
+	api, ok := r.ReactorLifecycleAdapter().(interface {
+		VerifyConfig(map[string]any) error
+	})
+	require.True(t, ok)
+	require.NoError(t, api.VerifyConfig(candidate))
+	if owner, ok := api.(interface {
+		BindConfigTransaction(string, map[string]any) func()
+	}); ok {
+		release := owner.BindConfigTransaction(txID, candidate)
+		require.NotNil(t, release)
+		defer release()
+	}
+	ops := decomposeImportLayer(t, active, next, `{"bgp/peer/other/description":{},"bgp/group/edges/peer/edge/session/asn/remote":{}}`)
+	require.Len(t, ops, 2)
+	for i := range ops {
+		require.NoError(t, r.VerifyConfigOperation(txID, &ops[i]), "verify %s", ops[i].ID)
+	}
+	var journals []*bgpOperationJournal
+	for i := range ops {
+		j := newBGPOperationJournal(txID, 0)
+		_, err := r.ApplyConfigOperation(&ops[i], j)
+		require.NoError(t, err, "apply %s", ops[i].ID)
+		journals = append(journals, j)
+	}
+	require.Len(t, r.Peers(), 2)
+	for _, peer := range r.Peers() {
+		settings := peer.Settings()
+		if settings.Name == "other" {
+			require.Same(t, other, peer)
+			require.Equal(t, "monitored", peer.Description())
+			continue
+		}
+		require.Equal(t, "edge", settings.Name)
+		require.Equal(t, "192.0.2.1", settings.Address.String())
+		require.Equal(t, uint16(2179), settings.Port)
+		require.Equal(t, uint32(65101), settings.PeerAS)
+		require.True(t, settings.ImportPolicy.AcceptsAtEnd(true))
+	}
+	for _, j := range slices.Backward(journals) {
+		require.Empty(t, j.Rollback())
+	}
+	require.Len(t, r.Peers(), 1)
+	require.Same(t, other, r.Peers()[0])
 }

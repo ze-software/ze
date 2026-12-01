@@ -23,6 +23,8 @@ import (
 // A problem class adds its state here (reactor-wide) or to peerDoctorSnapshot
 // (per peer), and its finding to bgpRuntimeFindings.
 type doctorSnapshot struct {
+	saved         map[doctorFindingKey]bool
+	groups        []diagnostic.Diagnostic
 	peerStart     peerStartSnapshot
 	peers         []peerDoctorSnapshot // sorted by address
 	neighborWatch watchSnapshot
@@ -30,15 +32,17 @@ type doctorSnapshot struct {
 	cache         cacheSnapshot
 }
 
-// peerStartSnapshot is the peer start barrier as StartPeers left it. peer,
-// family, fix and heldPeers are set only when refused is true.
+// peerStartSnapshot holds the currently blocked peers and their remedy. The
+// peer and family identify a configured family that still lacks a decoder.
 type peerStartSnapshot struct {
 	refused   bool
 	peer      string   // the peer whose configured family nothing decodes
 	family    string   // that family
-	fix       string   // the statement that deletes the family from the peer
+	fix       string   // delete the undecoded family, or commit the correction
 	heldPeers []string // every peer the closed barrier holds, by address
 }
+
+const peerStartCommitFix = "commit"
 
 // peerDoctorSnapshot is one peer's state for the doctor check.
 type peerDoctorSnapshot struct {
@@ -46,14 +50,17 @@ type peerDoctorSnapshot struct {
 	owner          string // the peer as its configuration names it (peerListenOwner)
 	state          PeerState
 	openValidation openValidationSnapshot
+	configFindings []ConfigFinding
 }
 
 // openValidationSnapshot is the peer's last OPEN refused because a plugin that
 // holds its OPEN policy could not be asked. plugins is empty while the last
 // validation was answered, and at is set only when plugins is not empty.
 type openValidationSnapshot struct {
-	plugins []string
-	at      time.Time
+	plugins      []string
+	at           time.Time
+	connectionID uint64
+	provisional  bool
 }
 
 // watchSnapshot is the published state of one kernel table watch. cause is set
@@ -100,28 +107,21 @@ func (e *undecodedFamilyRefusal) fix() string {
 	return b.Str("delete ").Str(e.owner).Str(" session family ").Str(e.family).String()
 }
 
-// openValidationUnavailable is one OPEN refused because the named plugins hold
-// the peer's OPEN policy and did not answer.
-type openValidationUnavailable struct {
-	plugins []string
-	at      time.Time
-}
-
 // recordOpenValidation keeps the verdict of the peer's last OPEN validation for
 // the doctor check. An unanswered policy is recorded; an answer, whether it
 // accepts the OPEN (nil) or rejects it, clears the record, because the plugin
 // can be asked again. Any other error says the OPEN could not be put to the
 // plugins at all, which tells nothing about them, so the record stands.
 // Safe for concurrent use.
-func (p *Peer) recordOpenValidation(verdict error) {
+func (p *Peer) recordOpenValidation(verdict error, connectionID uint64, provisional bool) {
 	if verdict == nil {
 		p.openValidation.Store(nil)
 		return
 	}
 	if unavailable, ok := errors.AsType[*bgpserver.OpenValidationUnavailableError](verdict); ok {
-		p.openValidation.Store(&openValidationUnavailable{
+		p.openValidation.Store(&openValidationSnapshot{
 			plugins: slices.Clone(unavailable.Plugins),
-			at:      p.clock.Now(),
+			at:      p.clock.Now(), connectionID: connectionID, provisional: provisional,
 		})
 		return
 	}
@@ -133,19 +133,52 @@ func (p *Peer) recordOpenValidation(verdict error) {
 // doctorSnapshot copies the peer's state for the doctor check. Safe for
 // concurrent use.
 func (p *Peer) doctorSnapshot() peerDoctorSnapshot {
-	settings := p.Settings()
+	settings := p.settingsSnapshot()
 	snapshot := peerDoctorSnapshot{
 		address: settings.Address.String(),
 		owner:   peerListenOwner(settings),
 		state:   p.State(),
 	}
-	if unavailable := p.openValidation.Load(); unavailable != nil {
-		snapshot.openValidation = openValidationSnapshot{
-			plugins: slices.Clone(unavailable.plugins),
-			at:      unavailable.at,
+	snapshot.configFindings = PrefixStaleFindings(settings, p.clock.Now())
+	if snapshot.state == PeerStateEstablished && settings.IsDynamic && settings.PeerAS != 0 {
+		for _, absence := range RFC8212Absences(settings) {
+			snapshot.configFindings = append(snapshot.configFindings, ConfigFinding{
+				Code: CodeDoctorBGPRFC8212NoPolicy, Subject: snapshot.owner,
+				Direction: absence.Direction,
+				Message:   "member " + snapshot.address + ": " + absence.Message, Fix: absence.Fix,
+			})
 		}
 	}
+	if session := p.currentSession(); session != nil {
+		session.defaultOriginateMu.Lock()
+		for fam, finding := range session.defaultOriginateRefusals {
+			if settings.DefaultOriginate[fam] {
+				snapshot.configFindings = append(snapshot.configFindings, finding)
+			}
+		}
+		session.defaultOriginateMu.Unlock()
+	}
+	if unavailable := p.openValidation.Load(); unavailable != nil {
+		snapshot.openValidation = *unavailable
+		snapshot.openValidation.plugins = slices.Clone(unavailable.plugins)
+	}
 	return snapshot
+}
+
+// recordDefaultOriginate updates the result of an actual origination or
+// renewal. A flushed announcement or an intentional condition rejection
+// clears only its own address family.
+func (s *Session) recordDefaultOriginate(fam string, finding ConfigFinding) {
+	s.defaultOriginateMu.Lock()
+	defer s.defaultOriginateMu.Unlock()
+	if finding.Code == "" {
+		delete(s.defaultOriginateRefusals, fam)
+		return
+	}
+	if s.defaultOriginateRefusals == nil {
+		s.defaultOriginateRefusals = make(map[string]ConfigFinding)
+	}
+	s.defaultOriginateRefusals[fam] = finding
 }
 
 // doctorSnapshot copies what the reactor holds for the doctor check. It is
@@ -156,6 +189,18 @@ func (r *Reactor) doctorSnapshot() doctorSnapshot {
 	defer r.mu.RUnlock()
 
 	snapshot := doctorSnapshot{peers: make([]peerDoctorSnapshot, 0, len(r.peers))}
+	for _, group := range r.dynamicGroups {
+		if last := group.Refusals.last.Load(); last != nil {
+			var message textbuf.Buffer
+			snapshot.groups = append(snapshot.groups, diagnostic.Diagnostic{
+				Code: CodeDoctorBGPDynamicPeerRefused, Severity: diagnostic.SeverityError,
+				Message: message.Str("BGP group ").Str(group.GroupName).Str(" refused ").
+					Uint(group.Refusals.Count()).Str(" incoming connections. Last refusal at ").
+					Str(last.at.UTC().Format(time.RFC3339)).Str(": ").Str(last.cause).String(),
+				Fix: last.fix,
+			})
+		}
+	}
 	for _, peer := range r.peers {
 		snapshot.peers = append(snapshot.peers, peer.doctorSnapshot())
 	}
@@ -163,18 +208,29 @@ func (r *Reactor) doctorSnapshot() doctorSnapshot {
 		return strings.Compare(a.address, b.address)
 	})
 
-	// A refused barrier stays closed for the run, so it holds every peer.
-	if refusal := r.peerStartRefusal; refusal != nil {
-		held := make([]string, len(snapshot.peers))
-		for i := range snapshot.peers {
-			held[i] = snapshot.peers[i].address
+	if r.peerStartRefusal != nil {
+		addressCount := make(map[netip.Addr]int, len(r.peers))
+		for key := range r.peers {
+			addressCount[key.Addr()]++
 		}
-		snapshot.peerStart = peerStartSnapshot{
-			refused:   true,
-			peer:      refusal.address.String(),
-			family:    refusal.family,
-			fix:       refusal.fix(),
-			heldPeers: held,
+		held := make(map[netip.AddrPort]*Peer)
+		for key, peer := range r.peers {
+			if !peer.releasedAfterRefusal {
+				held[key] = peer
+				label := peer.addrString
+				if addressCount[key.Addr()] > 1 {
+					label = key.String()
+				}
+				snapshot.peerStart.heldPeers = append(snapshot.peerStart.heldPeers, label)
+			}
+		}
+		slices.Sort(snapshot.peerStart.heldPeers)
+		snapshot.peerStart.refused = len(held) != 0
+		snapshot.peerStart.fix = peerStartCommitFix
+		if current := r.validatePeerFamilies(held); current != nil {
+			snapshot.peerStart.peer = current.address.String()
+			snapshot.peerStart.family = current.family
+			snapshot.peerStart.fix = current.fix()
 		}
 	}
 
@@ -236,7 +292,7 @@ func (s *doctorReactorSet) withdraw(r *Reactor) {
 // diagnostics answers the findings of every reactor in the set. The set's lock
 // is released before a reactor is read: publish runs under the reactor's own
 // lock, so holding both here would order them the other way round.
-func (s *doctorReactorSet) diagnostics() []diagnostic.Diagnostic {
+func (s *doctorReactorSet) diagnostics(ctx diagnostic.DoctorCheckContext) []diagnostic.Diagnostic {
 	s.mu.Lock()
 	running := slices.Clone(s.running)
 	s.mu.Unlock()
@@ -244,7 +300,20 @@ func (s *doctorReactorSet) diagnostics() []diagnostic.Diagnostic {
 	var findings []diagnostic.Diagnostic
 	for _, r := range running {
 		snapshot := r.doctorSnapshot()
+		if ctx.Tree != nil && r.doctorConfigFindings != nil && slices.ContainsFunc(snapshot.peers, hasConfigFinding) {
+			findings := r.doctorConfigFindings(ctx)
+			snapshot.saved = make(map[doctorFindingKey]bool, len(findings))
+			for _, finding := range findings {
+				snapshot.saved[finding.key()] = true
+			}
+		}
 		findings = append(findings, bgpRuntimeFindings(&snapshot)...)
 	}
 	return findings
+}
+
+// A healthy reactor has no row the saved tree can explain. Rebuilding that
+// tree's BGP populations is needed only when there is an overlap to decide.
+func hasConfigFinding(peer peerDoctorSnapshot) bool {
+	return len(peer.configFindings) != 0
 }

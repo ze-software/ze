@@ -13,6 +13,14 @@ import (
 	"time"
 )
 
+// IncompleteRollbackError reports that runtime restoration failed. Its text is
+// the original operator-facing error; callers can identify the outcome even
+// after the transaction joins it to the original apply refusal.
+type IncompleteRollbackError struct{ Cause error }
+
+func (e *IncompleteRollbackError) Error() string { return e.Cause.Error() }
+func (e *IncompleteRollbackError) Unwrap() error { return e.Cause }
+
 // SectionDiffs returns the diff sections one participant receives through the
 // section apply, and reports whether that participant has any. The orchestrator
 // installs it so a coarse node applies what the section apply applies.
@@ -388,7 +396,7 @@ func (e *OperationExecutor) rollbackApplied(ctx context.Context, executed []Conf
 		// A whole rollback attempts every inverse whether or not an earlier one
 		// was sent, so whether this one reached its owner changes nothing here.
 		if _, err := e.rollbackOne(ctx, op, deadline, okCh, failedCh, filter); err != nil {
-			cause = errors.Join(cause, err)
+			cause = errors.Join(cause, &IncompleteRollbackError{Cause: err})
 		}
 	}
 	if canceledByShutdown(ctx) {

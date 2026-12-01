@@ -53,6 +53,7 @@ import (
 	bgpevents "github.com/ze-software/ze/internal/core/bgp/events"
 	"github.com/ze-software/ze/internal/core/capture"
 	"github.com/ze-software/ze/internal/core/clock"
+	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/env"
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/metrics"
@@ -485,13 +486,20 @@ type Reactor struct {
 	// ("plugin not connected").
 	peersStarted bool
 	// peerStartRefusal is why StartPeers refused to lift the barrier, under
-	// r.mu; nil while no refusal happened in this run. The daemon keeps running
-	// after a refusal (bgp/plugin/register.go only logs it), so the barrier
-	// stays closed for good: every peer it holds, and every peer AddPeer or a
-	// dynamic-group accept adds later, is named in an error log rather than
-	// waiting in silence (logPeerHeldByRefusal), and the bgp-runtime doctor
-	// check reports the refusal with its fix (doctor_snapshot.go).
+	// r.mu. While the refused barrier is closed, the daemon keeps running
+	// and names each held peer in the log and bgp-runtime. Publishing a
+	// correction starts repaired peers and eventually opens the barrier.
 	peerStartRefusal *undecodedFamilyRefusal
+	// peerStartMu serializes plugin startup and published-config recovery.
+	// It is always acquired before mu. Admission and doctor read the fields
+	// below under mu; no server transaction lock is acquired from either.
+	peerStartMu           sync.Mutex
+	peerStartPublication  *peerStartPublication
+	peerStartAccepted     uint64
+	releasedDynamicGroups map[string]bool
+	// doctorConfigFindings reads the saved tree judged by the config phase.
+	// Installed by bgp/config before the reactor starts.
+	doctorConfigFindings func(diagnostic.DoctorCheckContext) []ConfigFinding
 	// deliveryPublished is set by the first publishDeliveryGraphLocked and read
 	// under r.mu by every later peer change. Before it, the startup load's
 	// AddPeer calls skip the publish so one build covers the whole configured
@@ -856,7 +864,15 @@ func (r *Reactor) SetEventBusAny(eb any) {
 // Called after all plugin tiers complete when using external server mode.
 // MUST be called after StartWithContext.
 func (r *Reactor) StartPeers() error {
+	r.peerStartMu.Lock()
+	defer r.peerStartMu.Unlock()
 	r.mu.RLock()
+	if r.peerStartRefusal != nil {
+		// The plugin callback can also run during a tentative auto-load.
+		// A previously refused start belongs to the publication decision.
+		r.mu.RUnlock()
+		return nil
+	}
 	configured := make(map[netip.AddrPort]*Peer, len(r.peers))
 	maps.Copy(configured, r.peers)
 	r.mu.RUnlock()
@@ -866,6 +882,22 @@ func (r *Reactor) StartPeers() error {
 		return err
 	}
 
+	r.preparePeerStartup(configured)
+
+	// Lift the barrier and take the start set in one critical section: a peer
+	// AddPeer or a dynamic-group accept adds after this is started by that
+	// path, and one added before it is in this copy (Reactor.peersStarted).
+	peersToStart := r.openPeerStartBarrier()
+	for _, peer := range peersToStart {
+		peer.StartWithContext(r.ctx)
+	}
+	reactorLogger().Info("bgp peers started")
+	return nil
+}
+
+// preparePeerStartup establishes the common preconditions before the first
+// ordinary or repaired peer starts.
+func (r *Reactor) preparePeerStartup(configured map[netip.AddrPort]*Peer) {
 	// Arm the startup convergence hold BEFORE the first peer starts, so no peer
 	// can reach Established through the unheld path while the hold is being set
 	// up. These peers are the expected set BY IDENTITY: a dynamic-group member
@@ -882,15 +914,6 @@ func (r *Reactor) StartPeers() error {
 	// Ask any already-running internal or forked IGP source to replay its SRv6
 	// locator-originator snapshot before peers open (register_locator_origin.go).
 	r.requestLocatorOriginReplay()
-
-	// Lift the barrier and take the start set in one critical section: a peer
-	// AddPeer or a dynamic-group accept adds after this is started by that
-	// path, and one added before it is in this copy (Reactor.peersStarted).
-	peersToStart := r.openPeerStartBarrier()
-	for _, peer := range peersToStart {
-		peer.StartWithContext(r.ctx)
-	}
-	return nil
 }
 
 // peerSlice is the configured peers of a start map, as the expected set the
@@ -924,37 +947,59 @@ func (r *Reactor) openPeerStartBarrier() map[netip.AddrPort]*Peer {
 // holds r.mu for writing, and MUST be called with it held.
 func (r *Reactor) openPeerStartBarrierLocked() map[netip.AddrPort]*Peer {
 	r.peersStarted = true
+	r.peerStartRefusal = nil
 	peers := make(map[netip.AddrPort]*Peer, len(r.peers))
-	maps.Copy(peers, r.peers)
+	for key, peer := range r.peers {
+		if !peer.releasedAfterRefusal {
+			peers[key] = peer
+		}
+		peer.releasedAfterRefusal = false
+	}
+	r.releasedDynamicGroups = nil
 	return peers
 }
 
 // refusePeerStart records that StartPeers refused to lift the peer start
-// barrier, and names in an error log every peer the refusal now holds for the
-// rest of the run. Safe for concurrent use; MUST NOT be called with r.mu held.
+// barrier, and names in an error log every peer it holds. A reload can rerun
+// StartPeers after the barrier opened; its failure holds no peer.
+// Safe for concurrent use; MUST NOT be called with r.mu held.
 func (r *Reactor) refusePeerStart(refusal *undecodedFamilyRefusal) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
+	if r.peersStarted {
+		return
+	}
 	r.peerStartRefusal = refusal
 	for _, peer := range r.peers {
-		r.logPeerHeldByRefusalLocked(peer)
+		if !peer.releasedAfterRefusal {
+			logPeerHeldAfterRefusal(peer, refusal)
+		}
 	}
 }
 
-// logPeerHeldByRefusalLocked logs an error naming peer when the peer start
-// barrier was refused in this run, so a peer that will never start is not
-// silent. It logs nothing while the barrier is merely not yet lifted. Caller
-// MUST hold r.mu.
+// logPeerHeldByRefusalLocked names a peer added behind a refused barrier.
+// Its configuration may have changed since the refusal. Caller MUST hold r.mu.
 func (r *Reactor) logPeerHeldByRefusalLocked(peer *Peer) {
 	if r.peerStartRefusal == nil {
 		return
 	}
+	logPeerHeldAfterRefusal(peer, r.validatePeerFamilies(r.peers))
+}
+
+// logPeerHeldAfterRefusal reports the remedy that applies to the held peer.
+// A nil current refusal means the configured families are now decodable.
+func logPeerHeldAfterRefusal(peer *Peer, current *undecodedFamilyRefusal) {
+	if current == nil {
+		reactorLogger().Error("peer is waiting for its corrected configuration to be committed",
+			"peer", peer.Settings().Address, "code", codeDoctorBGPPeersNotStarted, "fix", peerStartCommitFix)
+		return
+	}
 	reactorLogger().Error("peer will not start: the BGP peer start was refused",
 		"peer", peer.Settings().Address,
-		"reason", r.peerStartRefusal,
+		"reason", current,
 		"code", codeDoctorBGPPeersNotStarted,
-		"fix", r.peerStartRefusal.fix(),
+		"fix", current.fix(),
 	)
 }
 
@@ -1399,7 +1444,10 @@ func (r *Reactor) StartWithContext(ctx context.Context) error {
 	// run's plugin startup, not the previous run's (Reactor.peersStarted).
 	r.peersStarted = false
 	r.peerStartRefusal = nil
+	r.peerStartPublication = nil
+	r.releasedDynamicGroups = nil
 	for _, peer := range r.peers {
+		peer.releasedAfterRefusal = false
 		peer.stopping.Store(false)
 	}
 
@@ -2211,6 +2259,21 @@ var nativeFamilies = map[string]bool{
 //
 // Returns error if any configured family lacks a decoder, preventing startup.
 func (r *Reactor) validatePeerFamilies(peers map[netip.AddrPort]*Peer) *undecodedFamilyRefusal {
+	decoders := r.peerFamilyDecoders()
+	for _, peer := range peers {
+		if refused := decoders.refusal(peer); refused != nil {
+			return refused
+		}
+	}
+	return nil
+}
+
+type peerFamilyDecoders struct {
+	available map[string]bool
+	plugins   []string
+}
+
+func (r *Reactor) peerFamilyDecoders() peerFamilyDecoders {
 	// Get available decode families from plugins (runtime registry)
 	var decodeFamilies []string
 	if r.api != nil {
@@ -2232,40 +2295,32 @@ func (r *Reactor) validatePeerFamilies(peers map[netip.AddrPort]*Peer) *undecode
 		available[fam] = true
 	}
 
-	// Check each peer's configured families
-	for _, peer := range peers {
+	return peerFamilyDecoders{available: available, plugins: decodeFamilies}
+}
+
+func (d peerFamilyDecoders) refusal(peer *Peer) *undecodedFamilyRefusal {
+	if fam := d.missingFamily(peer.configuredCapabilities()); fam != "" {
 		settings := peer.Settings()
-		var configuredFamilies []string
-
-		// Extract Multiprotocol capabilities (these are the configured families).
-		// Through the accessor: a reload swap can replace the slice on the shared
-		// PeerSettings (peer_settings_negotiation.go).
-		for _, cap := range peer.configuredCapabilities() {
-			if mp, ok := cap.(*capability.Multiprotocol); ok {
-				fam := family.Family{AFI: mp.AFI, SAFI: mp.SAFI}
-				configuredFamilies = append(configuredFamilies, fam.String())
-			}
-		}
-
-		// If no families configured, skip validation (sendOpen uses plugin families)
-		if len(configuredFamilies) == 0 {
-			continue
-		}
-
-		// Validate each configured family has a decoder
-		for _, fam := range configuredFamilies {
-			if !available[fam] {
-				return &undecodedFamilyRefusal{
-					address:   settings.Address,
-					owner:     peerListenOwner(settings),
-					family:    fam,
-					available: decodeFamilies,
-				}
-			}
+		return &undecodedFamilyRefusal{
+			address: settings.Address, owner: peerListenOwner(settings),
+			family: fam, available: d.plugins,
 		}
 	}
-
 	return nil
+}
+
+func (d peerFamilyDecoders) missingFamily(caps []capability.Capability) string {
+	for _, cap := range caps {
+		mp, ok := cap.(*capability.Multiprotocol)
+		if !ok {
+			continue
+		}
+		fam := family.Family{AFI: mp.AFI, SAFI: mp.SAFI}.String()
+		if !d.available[fam] {
+			return fam
+		}
+	}
+	return ""
 }
 
 // Wait waits for the reactor to stop.

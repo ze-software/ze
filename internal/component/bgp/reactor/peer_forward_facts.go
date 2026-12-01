@@ -293,7 +293,7 @@ func (p *Peer) reportRSRelayGrants(previous, next *peerForwardFacts) {
 
 	// The relay an operator's fix names; it is looked up only when this warns,
 	// never per UPDATE.
-	relay := rsRelayProcessFor(p.reactor.DeliveryGraph(), p.addrString, p.registrationNameOf)
+	relay := rsRelayProcessFor(p.reactor.DeliveryGraph(), p.addrString, p.settings, next.peerAS, p.registrationNameOf)
 
 	var gaps []rsRelayGrantGap
 	if missingReceive {
@@ -307,7 +307,7 @@ func (p *Peer) reportRSRelayGrants(previous, next *peerForwardFacts) {
 		if i > 0 {
 			missing.Str(" and ")
 			effect.Str("; ")
-			fix.Str("; ")
+			fix.Byte('\n')
 		}
 		missing.Str(gap.missing)
 		effect.Str(gap.effect)

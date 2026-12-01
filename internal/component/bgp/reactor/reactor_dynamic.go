@@ -56,12 +56,13 @@ type DynamicPeerRefusals struct {
 type dynamicPeerRefusal struct {
 	cause string
 	at    time.Time
+	fix   string
 }
 
 // record counts one refused member and keeps cause as the last one.
-func (d *DynamicPeerRefusals) record(cause error, at time.Time) {
+func (d *DynamicPeerRefusals) record(cause error, fix string, at time.Time) {
 	d.count.Add(1)
-	d.last.Store(&dynamicPeerRefusal{cause: cause.Error(), at: at})
+	d.last.Store(&dynamicPeerRefusal{cause: cause.Error(), fix: fix, at: at})
 }
 
 // Count answers how many members the group refused since it was installed.
@@ -173,8 +174,11 @@ func (r *Reactor) createDynamicPeer(dg *DynamicGroupConfig, remoteAddr netip.Add
 	// can reach Established before the filter plugins its import chain names
 	// are connected. Held here, the peer is started by the StartPeers copy, and
 	// its inbound socket waits in the peer's inbound slot (acceptOrReject). A
-	// refused barrier never lifts, so the held member is named in the log.
-	if r.peersStarted {
+	// held member is named in the log if peer startup was refused.
+	if !r.peersStarted && r.peerStartPublication == nil && r.releasedDynamicGroups[ps.GroupName] {
+		peer.releasedAfterRefusal = r.peerFamilyDecoders().refusal(peer) == nil
+	}
+	if r.peersStarted || peer.releasedAfterRefusal {
 		peer.StartWithContext(r.ctx)
 	} else {
 		r.logPeerHeldByRefusalLocked(peer)
@@ -466,8 +470,8 @@ func (r *Reactor) planDynamicGroupsLocked(groups []*DynamicGroupConfig, label st
 			apply, reason = peerSettingsSwapPlan(oldBuilt, nextBuilt, peer.currentSession())
 		}
 		if reason != "" {
-			if !r.peersStarted {
-				// Before StartPeers, no dynamic peer has started a session yet;
+			if !r.peersStarted && !peer.releasedAfterRefusal {
+				// This member is still waiting for its first start;
 				// update its pre-start settings in place so a held inbound
 				// connection survives post-startup declaration resolution.
 				swaps = append(swaps, dynamicSwap{
@@ -631,14 +635,14 @@ func (r *Reactor) tryCreateDynamicPeerEligible(addr netip.Addr, eligible func(*P
 
 	peer, err := r.createDynamicPeer(dg, addr)
 	if err != nil {
-		// The connection is closed, so this member is a session ze leaves
-		// unstarted: an Error under a doctor code with its fix
-		// (docs/architecture/core-design.md, Design decisions, 2026-11-26).
-		dg.Refusals.record(err, r.clock.Now())
+		// The caller closes this member's connection. Keep the cause and
+		// fix on the group so doctor can explain the refusal.
+		fix := dynamicPeerRefusalFix(dg, err)
+		dg.Refusals.record(err, fix, r.clock.Now())
 		reactorLogger().Error("dynamic peer refused: its group could not build the session, the connection is closed",
 			"addr", addr, "group", dg.GroupName, "error", err,
 			"code", CodeDoctorBGPDynamicPeerRefused,
-			"fix", dynamicPeerRefusalFix(dg, err))
+			"fix", fix)
 		return nil
 	}
 

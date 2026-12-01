@@ -243,7 +243,10 @@ type Peer struct {
 	// plugin holding its OPEN policy could not be asked, for the bgp-runtime
 	// doctor check; nil while the last validation was answered. See
 	// recordOpenValidation (doctor_snapshot.go).
-	openValidation atomic.Pointer[openValidationUnavailable]
+	openValidation atomic.Pointer[openValidationSnapshot]
+	// releasedAfterRefusal marks a member that an accepted correction started
+	// while another peer still blocked the global startup barrier. Under r.mu.
+	releasedAfterRefusal bool
 
 	// routeNotSentLog bounds the Warn for skipped static, queued, or plugin
 	// routes to one line per second for this peer. Zero value is ready; see
@@ -1695,7 +1698,7 @@ func (p *Peer) validateOpen(session *Session, peerAddr string, remote *message.O
 	// this peer's own removal is above it.
 	_, provisional := session.negotiationEpoch.(*privateNegotiationEpoch)
 	verdict := r.eventDispatcher.BroadcastValidateOpen(peerAddr, settings.GroupName, forwardGenerationClock.Load(), provisional, p.openPolicyPlugins(), local, remote)
-	p.recordOpenValidation(verdict)
+	p.recordOpenValidation(verdict, session.connectionID, provisional)
 	if verdict != nil {
 		return verdict
 	}

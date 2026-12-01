@@ -889,7 +889,10 @@ func TestRollbackOutcomeNamesEachUnrepairedPlugin(t *testing.T) {
 			"refused":   fmt.Errorf("respawn refused: %w: %w", ErrRestartRefused, errors.New("respawn limit exceeded")),
 		},
 	}
-	got := o.rollbackOutcome()
+	got, restored := o.rollbackOutcome()
+	if restored {
+		t.Fatal("a missing rollback acknowledgement left the runtime unconfirmed")
+	}
 	for _, want := range []string{
 		"restarted could not put its running config back (port 67 in use), so ze restarted it",
 		"dead could not put its running config back (port 69 in use), and ze could not restart it (spawn failed), so it is not running",

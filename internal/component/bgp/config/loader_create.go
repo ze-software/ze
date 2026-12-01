@@ -147,6 +147,7 @@ func CreateReactorFromTree(tree *config.Tree, configDir, configPath string, plug
 	// started from stdin ("-") or by the chaos in-process run has no file to
 	// re-read, but it still builds peers from its running tree.
 	r.SetTreeReloadFunc(createTreeReloadFunc())
+	r.SetDoctorConfigFindings(savedBGPDoctorFindings)
 
 	// Start the Prometheus metrics HTTP exporter from the telemetry config block
 	// via the always-on metrics.StartExporter seam. The gated exporter

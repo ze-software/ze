@@ -62,10 +62,24 @@ func init() {
 		return observeConfigured(ctx, "plugin/errors-config-abort-show", &registration, declareObserverAppliesNothing, fixture06ErrorsConfigAbort)
 	}, StopsDaemon)
 	Register("plugin/enricher-external-show-provider", fixture06EnricherExternalProvider)
+	Register("plugin/doctor-bgp-encode-only", doctorBGPEncodeOnly)
 	Register("plugin/exabgp-bridge-helper", fixture06ExaBGPHelper)
 	Register("plugin/exabgp-bridge-bare-helper", fixture06ExaBGPBareHelper)
 	Register("plugin/exabgp-shutdown-helper", exabgpShutdownHelper)
 	Register("plugin/exec-answer-unconditional-frame-check", fixture06FrameCheck)
+}
+
+// doctorBGPEncodeOnly introduces a private-use family without a decoder. Its
+// registration lets the daemon read the family's name on a later BGP reload.
+func doctorBGPEncodeOnly(ctx context.Context, _ []string) error {
+	p, err := newObserver("plugin/doctor-bgp-encode-only")
+	if err != nil {
+		return err
+	}
+	defer p.Close() //nolint:errcheck // fixture teardown
+	return runObserver(ctx, p, &sdk.Registration{Families: []sdk.FamilyDecl{
+		{Name: "ipv4/doctor-private", Mode: "encode", AFI: 1, SAFI: 245},
+	}})
 }
 
 func fixture06Registration(name string) *sdk.Registration {

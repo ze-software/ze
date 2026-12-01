@@ -13,17 +13,22 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/ze-software/ze/internal/component/config"
+	"github.com/ze-software/ze/internal/component/config/transaction"
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
 type recordedConfigPreparation struct {
-	decisions []bool
-	err       error
+	decisions  []bool
+	unrestored []bool
+	reconciled []bool
+	err        error
 }
 
-func (p *recordedConfigPreparation) Complete(_ context.Context, accepted bool) error {
+func (p *recordedConfigPreparation) Complete(ctx context.Context, accepted bool) error {
+	p.unrestored = append(p.unrestored, ConfigRestorationIncomplete(ctx))
+	p.reconciled = append(p.reconciled, ConfigRuntimeReconciled(ctx))
 	p.decisions = append(p.decisions, accepted)
 	return p.err
 }
@@ -87,6 +92,7 @@ func TestConfigPreparationNoDiffUsesActiveCandidate(t *testing.T) {
 	}))
 	require.NoError(t, s.ReloadConfig(t.Context(), candidate))
 	assert.Equal(t, 1, calls)
+	assert.Equal(t, []bool{false}, prepared.reconciled, "an accepted no-op proves no runtime reconciliation")
 	assert.Equal(t, []bool{true}, prepared.decisions)
 	assert.Equal(t, before, candidate, "preparation preserves retained running intent")
 }
@@ -109,6 +115,77 @@ func TestConfigPreparationWaitsForOuterDecision(t *testing.T) {
 			require.NoError(t, finish(accepted))
 			require.NoError(t, finish(!accepted))
 			assert.Equal(t, []bool{accepted}, prepared.decisions)
+		})
+	}
+}
+
+// An abort receipt reports incomplete restoration when the rejected live tree
+// is still installed. The next reload first retries restoration.
+func TestConfigPreparationFailedRestoration(t *testing.T) {
+	isolateConfigPreparations(t)
+	s, _ := newLifecycleStartupServer(t)
+	initial := map[string]any{"revision": 1}
+	next := map[string]any{"revision": 2}
+	refuse := true
+	live := &refusingCompensationReactor{
+		removalRecoveryReactor: removalRecoveryReactor{mockReloadReactor{tree: initial}},
+		refuse:                 func(tree map[string]any) bool { return refuse && tree["revision"] == 1 },
+	}
+	s.reactor = live
+	prepared := &recordedConfigPreparation{}
+	require.NoError(t, RegisterConfigPreparation("native-owner", func(*Server, context.Context, map[string]any, uint64) (ConfigPreparation, error) {
+		return prepared, nil
+	}))
+	ctx, finish := s.DeferReloadAcceptance(t.Context())
+	require.NoError(t, s.ReloadConfig(ctx, next))
+	require.ErrorContains(t, finish(false), "reactor refused compensation")
+	require.Equal(t, next, live.GetConfigTree())
+	require.Equal(t, []bool{false}, prepared.decisions)
+	require.Equal(t, []bool{true}, prepared.unrestored)
+	refuse = false
+	require.NoError(t, s.ReloadConfig(t.Context(), initial))
+	require.Equal(t, initial, live.GetConfigTree())
+	require.Equal(t, []bool{true, false}, prepared.unrestored)
+}
+
+// An operation's original apply failed. Its actual undo and the rejection
+// receipt independently determine whether native owners can trust live state.
+func TestConfigPreparationInnerRollbackOutcome(t *testing.T) {
+	for _, tc := range []struct {
+		name         string
+		undoFails    bool
+		receiptFails bool
+	}{{"restored", false, false}, {"undo-failed", true, false}, {"receipt-failed", false, true}} {
+		t.Run(tc.name, func(t *testing.T) {
+			isolateConfigPreparations(t)
+			const root, owner = "settings", "control"
+			old := map[string]any{root: map[string]any{"value": "old"}}
+			next := map[string]any{root: map[string]any{"value": "next"}}
+			plugins := []pluginDef{{name: owner, roots: []string{root}, configCompletion: tc.receiptFails,
+				configOps: []rpc.ConfigOperationDecl{{Root: root, Decompose: true, Operations: []rpc.ConfigOperationType{testOpSetProperty}}},
+			}}
+			s := newTestReloadServer(t, &mockReloadReactor{tree: old}, plugins)
+			responder := plugins[0].responder
+			responder.mu.Lock()
+			responder.opDecomposeResp = &rpc.ConfigOperationDecomposeOutput{Status: rpc.StatusOK, Operations: []rpc.ConfigOperation{{
+				ID: "edit", Root: root, Owner: owner, Type: testOpSetProperty, Verb: transaction.VerbModify, Target: transaction.ResourceRef{Kind: testResourceSysctl, Name: "test"},
+			}}}
+			responder.opCommitResp = &rpc.ConfigOperationCommitOutput{Status: rpc.StatusError, Error: "commit refused"}
+			if tc.undoFails {
+				responder.opRollbackResp = &rpc.ConfigOperationRollbackOutput{Status: rpc.StatusError, Error: "undo refused"}
+			}
+			responder.mu.Unlock()
+			prepared := &recordedConfigPreparation{}
+			require.NoError(t, RegisterConfigPreparation("native-owner", func(*Server, context.Context, map[string]any, uint64) (ConfigPreparation, error) {
+				return prepared, nil
+			}))
+			err := s.ReloadConfig(t.Context(), next)
+			require.ErrorContains(t, err, "commit refused")
+			require.Equal(t, 1, responder.getOperationRollbackCalls())
+			require.Equal(t, []bool{false}, prepared.decisions)
+			require.Equal(t, []bool{tc.undoFails || tc.receiptFails}, prepared.unrestored)
+			require.NoError(t, s.ReloadConfig(t.Context(), old))
+			require.Equal(t, []bool{false, false}, prepared.reconciled, "the old recorded tree can still be a no-op after rejected undo")
 		})
 	}
 }

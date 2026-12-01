@@ -413,14 +413,22 @@ the server. Ordinary live plugin failures still follow their failure policy.
 <!-- source: internal/component/plugin/server/startup.go -- signalStartupComplete, finishStartupCompletion, startupCompletionStopped, WaitForStartupComplete -->
 
 `StartPeers` refuses when a configured family has no decoder, and the daemon
-keeps running after it. The barrier then never lifts for that run, so each peer
-it holds, and each peer added or accepted later, is named in an error log
+keeps running after it. While the barrier stays closed, each peer it holds,
+including a peer added or accepted later, is named in an error log
 ("peer will not start") rather than waiting in silence. The line carries the
 doctor code `doctor-bgp-peers-not-started` and its fix, and `show doctor`
 reports the refusal under the same code
 (`docs/architecture/doctor-and-health-checks.md`, "The BGP engine's runtime
-check").
+check"). An accepted correction starts a repaired peer even when another
+peer still lacks a decoder. The remaining peers start when all configured
+families have decoders. A correction to a dynamic group admits its current
+members and later connections, including the first connection to a previously
+empty group. A plugin callback during tentative reconfiguration waits for
+publication. A rejected correction grants no new starts. If restoring the
+previous configuration fails, the peers keep waiting until restoration succeeds.
+A failed callback on an already open barrier leaves running peers in service.
 <!-- source: internal/component/bgp/reactor/reactor.go -- Reactor.peersStarted, openPeerStartBarrier, StartPeers, refusePeerStart -->
+<!-- source: internal/component/bgp/reactor/register_peer_start.go -- prepareRefusedPeerStart, peerStartCandidate.Complete -->
 <!-- source: internal/component/bgp/reactor/reactor_dynamic.go -- createDynamicPeer -->
 <!-- source: internal/component/bgp/reactor/reactor_peers.go -- AddPeer -->
 

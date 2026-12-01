@@ -28,8 +28,80 @@ type operationCandidate struct {
 // Safe for concurrent use: mu also serializes resolution, so concurrent
 // operations of one transaction resolve once.
 type operationCandidateSlot struct {
-	mu      sync.Mutex
-	current *operationCandidate
+	// ownership holds the fileless binding stable from a named callback's
+	// admission through its last side effect. mu separately serializes loads.
+	ownership sync.RWMutex
+	mu        sync.Mutex
+	current   *operationCandidate
+	treeTxID  string
+	treeLoad  ReloadFunc
+}
+
+// BindConfigTransaction lends a fileless reactor the coordinator's complete
+// candidate for section verify and named operations. The ordinary operation
+// callback carries only the peer's own leaves. A scoped source lets the tree
+// pipeline resolve all inherited settings and other roots once for this
+// transaction. The caller releases it even when verify aborts.
+func (a *reactorAPIAdapter) BindConfigTransaction(txID string, tree map[string]any) func() {
+	r := a.r
+	r.mu.RLock()
+	treeLoad := r.treeReloadFunc
+	fileBacked := r.reloadFunc != nil && r.config.ConfigPath != ""
+	r.mu.RUnlock()
+	if fileBacked {
+		return nil
+	}
+	// refuse-by-default: guards loadPeersFromFileOrBlock -- a standalone reactor without a tree loader uses the supplied BGP block and has no binding to release.
+	if treeLoad == nil {
+		return nil
+	}
+	s := &r.operationCandidate
+	s.ownership.Lock()
+	defer s.ownership.Unlock()
+	s.mu.Lock()
+	s.treeTxID = txID
+	s.treeLoad = func(string) ([]*PeerSettings, Globals, []*DynamicGroupConfig, error) {
+		return treeLoad(tree)
+	}
+	s.mu.Unlock()
+	return func() { s.drop(txID) }
+}
+
+// enterOperation admits named callbacks of a fileless coordinator only for
+// the currently bound transaction. Holding the read lock also prevents a new
+// binding (or its release) from overtaking an admitted apply. Direct calls
+// have no transaction ID. File-backed and never-bound reactors keep their own
+// candidate loading behavior.
+func (s *operationCandidateSlot) enterOperation(txID string) (func(), error) {
+	if txID == "" {
+		return nil, nil //nolint:nilnil // A direct call owns no transaction lock to release.
+	}
+	s.ownership.RLock()
+	if s.treeTxID == "" {
+		s.ownership.RUnlock()
+		return nil, nil //nolint:nilnil // This reactor has never bound a fileless candidate. The operation uses its ordinary loader.
+	}
+	if s.treeTxID == txID && s.treeLoad != nil {
+		return s.ownership.RUnlock, nil
+	}
+	s.ownership.RUnlock()
+	return nil, fmt.Errorf("bgp operation: transaction %s has no active fileless candidate", txID)
+}
+
+// fromTree reads the candidate of a fileless transaction. Section callbacks
+// carry no transaction ID and use the source held for their execution by the
+// coordinator. Named callbacks must match the transaction they name.
+func (s *operationCandidateSlot) fromTree(txID string) (loadedConfig, bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if txID != "" && s.treeTxID != "" && (txID != s.treeTxID || s.treeLoad == nil) {
+		return loadedConfig{}, true, fmt.Errorf("bgp operation: transaction %s has no active fileless candidate", txID)
+	}
+	if s.treeLoad == nil {
+		return loadedConfig{}, false, nil
+	}
+	loaded, err := s.loadLocked(s.treeTxID, "", s.treeLoad)
+	return loaded, true, err
 }
 
 // load answers the whole pure candidate population, including dynamic groups.
@@ -42,6 +114,10 @@ func (s *operationCandidateSlot) load(txID, path string, load ReloadFunc) (loade
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	return s.loadLocked(txID, path, load)
+}
+
+func (s *operationCandidateSlot) loadLocked(txID, path string, load ReloadFunc) (loadedConfig, error) {
 	if held := s.current; held != nil && held.txID == txID && held.path == path {
 		return held.loaded, nil
 	}
@@ -56,8 +132,15 @@ func (s *operationCandidateSlot) load(txID, path string, load ReloadFunc) (loade
 
 // drop forgets txID's candidate, and no other transaction's.
 func (s *operationCandidateSlot) drop(txID string) {
+	s.ownership.Lock()
+	defer s.ownership.Unlock()
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.treeTxID == txID {
+		// Keep the identity after releasing the tree: a late named callback
+		// still belongs to a coordinator and cannot fall back to bare leaves.
+		s.treeLoad = nil
+	}
 	if s.current != nil && s.current.txID == txID {
 		s.current = nil
 	}

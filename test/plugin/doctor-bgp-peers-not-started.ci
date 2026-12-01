@@ -1,0 +1,77 @@
+# QUESTION: Does show doctor identify the peers held when BGP first starts on
+# a reload with a family known only to an external encoder? A reactor unit
+# cannot exercise external family registration, reload and daemon dispatch.
+# VALIDATES: spec-doctor-coverage-6-bgp-engine AC-16. A daemon without BGP
+# learns a private family name at external-plugin startup. The reload creates
+# its first reactor and peers, so its startup barrier is still closed when
+# the reactor discovers that no plugin can decode the configured family.
+# After the operator commits the correction over SSH, the remote neighbour
+# must receive End-of-RIB without a daemon restart.
+option=needs-linux
+option=timeout:value=90s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.password:value=testpass
+option=env:var=ze.log.plugin.server:value=info
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT2
+EOF_INIT
+
+stdin=corrected-peer:terminator=EOF_PEER
+option=tcp_connections:value=1
+option=linger:value=true
+option=asn:value=65001
+expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
+EOF_PEER
+
+tmpfs=ze-bgp.conf:terminator=EOF_BOOT
+system {
+	authentication { user admin { password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"; } }
+}
+environment { ssh { enabled true; server main { ip 127.0.0.1; port $PORT2; } } }
+bus { endpoint encoder { external { run "le test fixture plugin/doctor-bgp-encode-only"; } } }
+EOF_BOOT
+
+tmpfs=reload-bgp.conf:terminator=EOF_RELOAD
+system {
+	authentication { user admin { password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"; } }
+}
+environment { ssh { enabled true; server main { ip 127.0.0.1; port $PORT2; } } }
+bus { endpoint encoder { external { run "le test fixture plugin/doctor-bgp-encode-only"; } } }
+bgp {
+	router-id 192.0.2.1;
+	session { asn { local 65000; } }
+	peer edge {
+		connection { local { ip 127.0.0.1; accept false; } remote { ip 127.0.0.2; port $PORT; } }
+		timer { connect-retry 2; }
+		session { asn { remote 65001; } family { ipv4/doctor-private { prefix { maximum 100; } } } }
+	}
+}
+EOF_RELOAD
+
+tmpfs=correct.script:terminator=EOF_CORRECT
+send delete bgp peer edge session family ipv4/doctor-private
+send set bgp peer edge session family ipv4/unicast prefix maximum 100
+send commit now
+wait Session committed:
+EOF_CORRECT
+
+cmd=background:seq=1:exec=le test peer --bind 127.0.0.2 --port $PORT:stdin=corrected-peer
+cmd=foreground:seq=2:exec=ze init:stdin=init-answers:exit=0
+cmd=background:seq=3:exec=ze start ze-bgp.conf:name=daemon:ready=Ze running.
+cmd=foreground:seq=4:exec=le test fixture plugin/bus-sighup-reload reload-bgp.conf ze-bgp.conf reload.applied:exit=0
+expect=stdout:contains=OK: SIGHUP reload reload-bgp.conf applied
+cmd=foreground:seq=5:exec=ze cli -c "show doctor | json":exit=0
+expect=stdout:pattern="code": ?"doctor-bgp-peers-not-started"
+expect=stdout:contains=Peers not started: 127.0.0.2.
+expect=stdout:contains=delete bgp peer edge session family ipv4/doctor-private
+cmd=foreground:seq=6:exec=le test fixture plugin/session-editor $PORT2 ze-bgp.conf correct.script:timeout=40s:exit=0
+cmd=foreground:seq=7:exec=le test fixture daemon/await-answer-all "show bgp peer list" edge established:timeout=40s:exit=0
+cmd=foreground:seq=8:exec=ze cli -c "show doctor | json":exit=0
+expect=stdout:contains="diagnostics"
+reject=stdout:contains=doctor-bgp-peers-not-started
+cmd=stop:seq=9:name=daemon:signal=term

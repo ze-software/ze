@@ -24,9 +24,9 @@ const heldPeersNamedMax = 8
 // The reactor always runs in the daemon's process (bgp/plugin attaches it to
 // the coordinator in process), so a runtime check it registers from its own
 // init() reads the live reactor on `show doctor`, as bgp-source-receipt-issuer
-// does. It declares no bus warning code: recent-events leaves to a runtime
-// check every active warning whose code that check declares, so a declared
-// warning this check does not report would vanish from `show doctor`.
+// does. It owns the active prefix-stale warning because it reports every
+// stale family with the saved config check. Other bus warnings stay with
+// recent-events.
 func init() {
 	if err := diagnostic.RegisterDoctorCheck(diagnostic.DoctorCheck{
 		Name: bgpRuntimeCheckName, Phase: diagnostic.DoctorPhaseRuntime, Order: 736,
@@ -36,6 +36,10 @@ func init() {
 			codeDoctorBGPPeersNotStarted,
 			bgpserver.CodeDoctorBGPOpenValidationUnavailable,
 			codeDoctorBGPFilterFailing,
+			CodeDoctorBGPPrefixStale,
+			CodeDoctorBGPDynamicPeerRefused,
+			CodeDoctorBGPDefaultOriginateNotSent,
+			CodeDoctorBGPRFC8212NoPolicy,
 		},
 		Check: bgpRuntimeDiagnostics,
 	}); err != nil {
@@ -48,19 +52,32 @@ func init() {
 // (doctorReactors); with no reactor published there is no live state to judge
 // and the check answers no finding, which is the guard for a daemon whose
 // reactor never started: the startup check reports that.
-func bgpRuntimeDiagnostics(diagnostic.DoctorCheckContext) []diagnostic.Diagnostic {
-	return doctorReactors.diagnostics()
+func bgpRuntimeDiagnostics(ctx diagnostic.DoctorCheckContext) []diagnostic.Diagnostic {
+	return doctorReactors.diagnostics(ctx)
 }
 
 // bgpRuntimeFindings judges one reactor's snapshot. Each problem class is one
 // block here over the state the snapshot carries for it.
 func bgpRuntimeFindings(snapshot *doctorSnapshot) []diagnostic.Diagnostic {
-	var findings []diagnostic.Diagnostic
+	findings := snapshot.groups
 	if snapshot.peerStart.refused {
 		findings = append(findings, peersNotStartedFinding(&snapshot.peerStart))
 	}
 	for i := range snapshot.peers {
 		peer := &snapshot.peers[i]
+		for _, finding := range peer.configFindings {
+			if snapshot.saved[finding.key()] {
+				continue
+			}
+			severity := diagnostic.SeverityWarning
+			if finding.Code == CodeDoctorBGPDefaultOriginateNotSent {
+				severity = diagnostic.SeverityError
+			}
+			findings = append(findings, diagnostic.Diagnostic{
+				Code: finding.Code, Message: finding.Subject + ": " + finding.Message,
+				Fix: finding.Fix, Severity: severity,
+			})
+		}
 		if len(peer.openValidation.plugins) > 0 {
 			findings = append(findings, openValidationUnavailableFinding(peer))
 		}
@@ -70,17 +87,20 @@ func bgpRuntimeFindings(snapshot *doctorSnapshot) []diagnostic.Diagnostic {
 
 // peersNotStartedFinding reports a refused peer start: the peer and family
 // that caused it, what it costs, and the peers it holds. The fix deletes the
-// family; the message names the restart, because the barrier a refusal closed
-// is opened again only by a new run of the engine.
+// family. Committing a correction retries the affected peers.
 func peersNotStartedFinding(start *peerStartSnapshot) diagnostic.Diagnostic {
 	named := start.heldPeers
 	if len(named) > heldPeersNamedMax {
 		named = named[:heldPeersNamedMax]
 	}
 	var b textbuf.Buffer
-	b.Str("BGP started no peer: peer ").Str(start.peer).Str(" is configured with family ").Str(start.family).
-		Str(", and no loaded plugin decodes that family. No BGP peer connects until the family is deleted or its plugin is loaded, and Ze is restarted with ze request restart. Peers not started: ").
-		Str(strings.Join(named, ", "))
+	if start.family == "" {
+		b.Str("The configured families now have decoders. Committing the correction starts the waiting peers. ")
+	} else {
+		b.Str("BGP peer startup is held: peer ").Str(start.peer).Str(" is configured with family ").Str(start.family).
+			Str(", and no loaded plugin decodes that family. Delete the family or load its decoder, then commit. ")
+	}
+	b.Str("Peers not started: ").Str(strings.Join(named, ", "))
 	if more := len(start.heldPeers) - len(named); more > 0 {
 		b.Str(" and ").Int(int64(more)).Str(" more")
 	}
@@ -97,11 +117,14 @@ func peersNotStartedFinding(start *peerStartSnapshot) diagnostic.Diagnostic {
 // because the plugins that hold its OPEN policy did not answer.
 func openValidationUnavailableFinding(peer *peerDoctorSnapshot) diagnostic.Diagnostic {
 	var b textbuf.Buffer
-	b.Str("BGP peer ").Str(peer.address).Str(" was refused at OPEN: plugin ").
-		Str(strings.Join(peer.openValidation.plugins, ", ")).
-		Str(" validates this peer's OPEN and did not answer at ").
+	b.Str("BGP refused the OPEN for peer ").Str(peer.address).Str(" on ")
+	if peer.openValidation.provisional {
+		b.Str("provisional ")
+	}
+	b.Str("connection ").Uint(peer.openValidation.connectionID).Str(" at ").
 		Str(peer.openValidation.at.UTC().Format(time.RFC3339)).
-		Str(". Ze refuses the session rather than establish it unchecked, so the peer stays down until the plugin answers.")
+		Str(". No validation answer from ").Str(strings.Join(peer.openValidation.plugins, ", ")).
+		Str(". Current peer state: ").Str(peer.state.String()).Byte('.')
 	return diagnostic.Diagnostic{
 		Code:     bgpserver.CodeDoctorBGPOpenValidationUnavailable,
 		Severity: diagnostic.SeverityError,

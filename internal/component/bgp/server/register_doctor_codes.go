@@ -54,7 +54,7 @@ func init() {
 		Title: "BGP OPEN refused because its validation plugin did not answer",
 		Description: "A plugin holds OPEN policy for this peer (for example bgp-role, the RFC 9234 role check) and could not be asked: " +
 			"it has no connection to the engine, or its answer did not arrive. " +
-			"Ze refuses the session rather than establish it with the check absent, so the peer stays down until the plugin answers. " +
+			"Ze refuses the connection whose OPEN it could not validate. A separately established connection can keep serving the peer. " +
 			"Remedy: find the plugin with ze show plugin list and restart it, or delete the peer's configuration that the plugin validates.",
 		Examples: []string{
 			"ze show doctor",

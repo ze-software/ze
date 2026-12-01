@@ -15,22 +15,10 @@ import (
 	"time"
 
 	"github.com/ze-software/ze/internal/component/bgp/message"
+	bgptypes "github.com/ze-software/ze/internal/component/bgp/types"
 	"github.com/ze-software/ze/internal/core/configtext"
-	"github.com/ze-software/ze/internal/core/env"
 	"github.com/ze-software/ze/internal/core/opererr"
 )
-
-// envKeyTestPort names the BGP port every peer of this daemon dials, for the
-// test infrastructure alone. It is not a YANG leaf and no operator sets it.
-const envKeyTestPort = "ze.test.bgp.port"
-
-var _ = env.MustRegister(env.EnvEntry{
-	Key:         envKeyTestPort,
-	Type:        "int",
-	Default:     "",
-	Description: "BGP listen port (test infrastructure)",
-	Private:     true,
-})
 
 // parsePeerAddrToKey converts a peer address string (bare IP or "ip:port") to a
 // netip.AddrPort map key. Bare IPs get DefaultBGPPort. Invalid strings return a
@@ -304,7 +292,7 @@ func (r *Reactor) addPeerLocked(settings *PeerSettings) error {
 		if r.peersStarted {
 			peer.StartWithContext(r.ctx)
 		} else {
-			// A refused barrier never lifts, so the held peer is named.
+			// Name a peer held by a refusal while its barrier is closed.
 			r.logPeerHeldByRefusalLocked(peer)
 		}
 	}
@@ -324,21 +312,7 @@ func (r *Reactor) addPeerLocked(settings *PeerSettings) error {
 // Looks up by address, trying default port first then searching by IP.
 func (r *Reactor) RemovePeer(addr netip.Addr) error {
 	// RFC 4486 Section 4: subcode 3 "Peer De-configured".
-	return r.removePeer(addr, message.NotifyCeasePeerDeconfigured)
-}
-
-// restartPeer removes the peer the way RemovePeer does, for a caller that adds
-// it back under a changed configuration straight after.
-// RFC 4486 Section 4: subcode 6 "Other Configuration Change", because the peer
-// is still configured and only its configuration changed.
-func (r *Reactor) restartPeer(addr netip.Addr) error {
-	return r.removePeer(addr, message.NotifyCeaseOtherConfigChange)
-}
-
-// removePeer removes the peer and ends its session with a Cease of the given
-// subcode, which says why (RemovePeer, restartPeer).
-func (r *Reactor) removePeer(addr netip.Addr, subcode uint8) error {
-	removal, err := r.doRemovePeer(addr, subcode)
+	removal, err := r.doRemovePeer(addr, message.NotifyCeasePeerDeconfigured)
 	if err != nil {
 		return err
 	}
@@ -364,7 +338,12 @@ func (r *Reactor) doRemovePeer(addr netip.Addr, subcode uint8) (peerRemoval, err
 	if !exists {
 		return peerRemoval{}, ErrPeerNotFound
 	}
+	return r.removePeerLocked(key, peer, subcode), nil
+}
 
+// removePeerLocked removes the selected endpoint. The caller MUST hold r.mu
+// and MUST pass the result to completeRemovals after releasing it.
+func (r *Reactor) removePeerLocked(key netip.AddrPort, peer *Peer, subcode uint8) peerRemoval {
 	settings := peer.Settings()
 	localAddr := settings.LocalAddress
 	listenPort := r.peerListenPort(settings)
@@ -386,7 +365,7 @@ func (r *Reactor) doRemovePeer(addr netip.Addr, subcode uint8) (peerRemoval, err
 	// Clear any prefix-stale warning for this peer from the report bus.
 	// Threshold warnings are cleared by Session.ClearReportedWarnings
 	// during the session teardown defer in peer_run.go.
-	clearPrefixStale(addr.String())
+	clearPrefixStale(key.Addr().String())
 
 	if peer.health != nil {
 		peer.health.stop()
@@ -519,7 +498,7 @@ func (r *Reactor) doRemovePeer(addr netip.Addr, subcode uint8) (peerRemoval, err
 	// Capture the terminal recipients and generation in the same critical
 	// section that removes the peer. A concurrent publication after this lock
 	// is released cannot change who receives the removed lifetime's down.
-	return r.removalLocked(peer, stop), nil
+	return r.removalLocked(peer, stop)
 }
 
 // AddDynamicPeer adds a peer to the running reactor from a config tree the
@@ -662,24 +641,9 @@ func createdPeerFromRunning(build TreeReloadFunc, running map[string]any, name s
 	return nil, fmt.Errorf("the configuration pipeline built no peer %s from its entry: %w", name, ErrIncompleteConfig)
 }
 
-// PortOverrideFromEnv answers the BGP port every peer of this daemon dials,
-// when the test infrastructure named one, and false when it did not.
-//
-// It is runtime-only and it is not a YANG leaf: the harness starts its mock
-// speaker on an ephemeral port and tells the daemon which one through
-// `ze.test.bgp.port`. It lives here, beside AddPeer, so the config loader and
-// the runtime create path read ONE declaration of the key
-// (ai/rules/principles.md).
+// PortOverrideFromEnv answers the process-wide override for the port Ze dials.
 func PortOverrideFromEnv() (uint16, bool) {
-	value := env.Get(envKeyTestPort)
-	if value == "" {
-		return 0, false
-	}
-	port, err := strconv.ParseUint(value, 10, 16)
-	if err != nil {
-		return 0, false
-	}
-	return uint16(port), true //nolint:gosec // ParseUint bounded the value to 16 bits above.
+	return bgptypes.PortOverrideFromEnv()
 }
 
 // treeContainer answers the child map at key, creating it when the tree holds

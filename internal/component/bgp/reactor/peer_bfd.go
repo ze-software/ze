@@ -881,6 +881,12 @@ func checkPeerBFDOptIns(peers []*PeerSettings, bfdData string) error {
 // VerifyPeerBFDProfiles is the commit check for BGP's config verify, reached
 // through registry.BGPReactorHandle (verifyPeerBFDProfiles).
 func (r *Reactor) VerifyPeerBFDProfiles(bgpTree map[string]any, bfdData string) error {
+	if loaded, held, err := r.operationCandidate.fromTree(""); held {
+		if err != nil {
+			return err
+		}
+		return checkPeerBFDProfiles(loaded.peers, bfdData)
+	}
 	return verifyPeerBFDProfiles(bgpTree, bfdData)
 }
 
@@ -902,6 +908,10 @@ func verifyPeerBFDProfiles(bgpTree map[string]any, bfdData string) error {
 	if err != nil {
 		return err
 	}
+	return checkPeerBFDProfiles(peers, bfdData)
+}
+
+func checkPeerBFDProfiles(peers []*PeerSettings, bfdData string) error {
 	if err := checkPeerBFDOptIns(peers, bfdData); err != nil {
 		return err
 	}

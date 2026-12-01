@@ -5,19 +5,51 @@ import (
 	"net/netip"
 	"testing"
 
-	"github.com/ze-software/ze/internal/core/bgp/configop"
-
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	bgptypes "github.com/ze-software/ze/internal/component/bgp/types"
 	routepolicy "github.com/ze-software/ze/internal/component/policy"
+	"github.com/ze-software/ze/internal/core/bgp/configop"
 	bgpevents "github.com/ze-software/ze/internal/core/bgp/events"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
 type operationEventBus struct {
 	events []operationEvent
+}
+
+// A named peer can share a remote address with a different connection. Its
+// remote-port move and its rollback must preserve that other session.
+func TestModifyPeerPortPreservesSameAddressNeighbor(t *testing.T) {
+	r := New(&Config{})
+	addr := mustParseAddr("203.0.113.9")
+	first := NewPeerSettings(addr, 65000, 65001, 1)
+	first.Name = "untouched"
+	first.Connection = ConnectionActive
+	require.NoError(t, r.AddPeer(first))
+	incumbent := r.peers[first.PeerKey()]
+	moving := *first
+	moving.Name = "moving"
+	moving.Port = 1800
+	require.NoError(t, r.AddPeer(&moving))
+	next := moving
+	next.Port = 1801
+	r.SetReloadFunc(func(string) ([]*PeerSettings, Globals, []*DynamicGroupConfig, error) {
+		return []*PeerSettings{first, &next}, Globals{}, nil, nil
+	})
+	r.config.ConfigPath = "two-ports.conf"
+	j := &testJournal{}
+	op := rpc.ConfigOperation{Type: configop.ModifyPeer, Params: rpc.ConfigOperationParams{Peer: moving.Name}}
+	_, err := r.ApplyConfigOperation(&op, j)
+	require.NoError(t, err)
+	require.Same(t, incumbent, r.peers[first.PeerKey()])
+	require.NotContains(t, r.peers, moving.PeerKey())
+	require.Equal(t, moving.Name, r.peers[next.PeerKey()].Settings().Name)
+	require.Empty(t, j.Rollback())
+	require.Same(t, incumbent, r.peers[first.PeerKey()])
+	require.NotContains(t, r.peers, next.PeerKey())
+	require.Equal(t, moving.Name, r.peers[moving.PeerKey()].Settings().Name)
 }
 
 type operationEvent struct {

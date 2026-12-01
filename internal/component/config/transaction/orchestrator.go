@@ -1041,9 +1041,14 @@ func (o *TxCoordinator) rollBackWithin(ctx context.Context, err error) *TxResult
 	if canceledByShutdown(ctx) {
 		return o.abortForShutdown("rollback", err)
 	}
+	outcome, restored := o.rollbackOutcome()
+	err = fmt.Errorf("%w\n%s", err, outcome)
+	if !restored {
+		err = &IncompleteRollbackError{Cause: err}
+	}
 	return &TxResult{
 		State:       StateRolledBack,
-		Err:         fmt.Errorf("%w\n%s", err, o.rollbackOutcome()),
+		Err:         err,
 		PluginSteps: o.snapshotPluginSteps(StateRolledBack),
 	}
 }
@@ -1067,14 +1072,16 @@ func (o *TxCoordinator) restoreSectionsAfterOperationUndo(ctx context.Context, c
 // the running config back. Each participant gets one line, and every line
 // starts with "Rollback: ", so the operator finds each one by that word.
 // MUST be called after collectRollbackAcks.
-func (o *TxCoordinator) rollbackOutcome() string {
+func (o *TxCoordinator) rollbackOutcome() (string, bool) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 
 	var lines []string
+	restored := true
 	for _, p := range o.participants {
 		ack, answered := o.rollbackAcks[p.Name]
 		if !answered {
+			restored = false
 			lines = append(lines, p.Name+" did not answer the rollback in time, so what it runs is unknown; "+
 				"its log lines say what it did")
 			continue
@@ -1082,12 +1089,15 @@ func (o *TxCoordinator) rollbackOutcome() string {
 		if ack.Code != CodeBroken {
 			continue
 		}
+		if restartErr, restarted := o.rollbackRestarts[p.Name]; !restarted || restartErr != nil {
+			restored = false
+		}
 		lines = append(lines, brokenRollbackLine(p.Name, ack.Error, o.rollbackRestarts))
 	}
 	if len(lines) == 0 {
-		return rollbackLinePrefix + "every plugin put its running config back"
+		return rollbackLinePrefix + "every plugin put its running config back", true
 	}
-	return rollbackLinePrefix + strings.Join(lines, "\n"+rollbackLinePrefix)
+	return rollbackLinePrefix + strings.Join(lines, "\n"+rollbackLinePrefix), restored
 }
 
 // rollbackLinePrefix opens every line rollbackOutcome writes.

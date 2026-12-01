@@ -2,15 +2,16 @@ package plugin
 
 import (
 	"context"
+	"fmt"
 	"testing"
 	"time"
-
-	"github.com/ze-software/ze/internal/core/bgp/configop"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	tx "github.com/ze-software/ze/internal/component/config/transaction"
+	"github.com/ze-software/ze/internal/core/bgp/configop"
+	"github.com/ze-software/ze/internal/core/env"
 )
 
 // TestBGPOperationDecomposerPeerLocalAddressChange verifies that BGP owns
@@ -114,6 +115,104 @@ func TestBGPOperationDecomposerRouterIDRotationSplitsPeers(t *testing.T) {
 	assert.Equal(t, "peer2", ops[3].Params.Peer)
 }
 
+// A commit can move two sessions' endpoints or identifiers and edit an
+// independent peer's description. Only the first two need new connections.
+func TestBGPOperationRotationPreservesOtherSessions(t *testing.T) {
+	const root = `{"bgp":{"peer":{"a":{"connection":{"remote":{"ip":"%s"}},"session":{"router-id":"%s"}},"b":{"connection":{"remote":{"ip":"%s"}},"session":{"router-id":"%s"}},"monitor":{"description":"%s"}}}}`
+	active := fmt.Sprintf(root, "192.0.2.1", "1.1.1.1", "192.0.2.2", "2.2.2.2", "before")
+	for _, tt := range []struct{ name, candidate string }{
+		{"router-id", fmt.Sprintf(root, "192.0.2.1", "2.2.2.2", "192.0.2.2", "1.1.1.1", "after")},
+		{"remote-ip", fmt.Sprintf(root, "192.0.2.2", "1.1.1.1", "192.0.2.1", "2.2.2.2", "after")},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			ops := decomposeImportLayer(t, active, tt.candidate, `{"bgp/peer":{}}`)
+			graph, err := tx.BuildOperationGraph(ops, tx.ConstraintRules())
+			require.NoError(t, err)
+			ordered, err := tx.TopologicalSort(graph)
+			require.NoError(t, err)
+			var removed, added, modified []string
+			for _, op := range ordered {
+				switch op.Type {
+				case configop.RemovePeer:
+					require.Empty(t, added, "the former owner still holds a destination being reassigned")
+					removed = append(removed, op.Params.Peer)
+				case configop.AddPeer:
+					added = append(added, op.Params.Peer)
+				case configop.ModifyPeer:
+					modified = append(modified, op.Params.Peer)
+				default:
+					t.Fatalf("unexpected operation %s", op.Type)
+				}
+			}
+			require.ElementsMatch(t, []string{"a", "b"}, removed)
+			require.ElementsMatch(t, []string{"a", "b"}, added)
+			require.Equal(t, []string{"monitor"}, modified)
+		})
+	}
+}
+
+// An unstated dial port denotes the daemon's default, including when its
+// value differs from 179. The two peers exchange their existing endpoints.
+func TestBGPOperationRotationWithInheritedPort(t *testing.T) {
+	for _, tc := range []struct{ name, rootPort, beforeA, beforeB, afterA, afterB string }{
+		{"implicit", "", "", `,"port":"1179"`, `,"port":"1179"`, ""},
+		{"new-owner-writes-default", "", "", `,"port":"1179"`, `,"port":"1179"`, `,"port":"179"`},
+		{"partial-transfer-to-default", "", `,"port":"1179"`, `,"port":"179"`, "", `,"port":"2179"`},
+		{"two-explicit", "", `,"port":"2179"`, `,"port":"1179"`, `,"port":"1179"`, `,"port":"2179"`},
+		{"configured-default", `"connection":{"remote":{"port":"2179"}},`, "", `,"port":"1179"`, `,"port":"1179"`, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			const root = `{"bgp":{%s"peer":{"a":{"connection":{"remote":{"ip":"192.0.2.1"%s}}},"b":{"connection":{"remote":{"ip":"192.0.2.1"%s}}}}}}`
+			ops := decomposeImportLayer(t, fmt.Sprintf(root, tc.rootPort, tc.beforeA, tc.beforeB),
+				fmt.Sprintf(root, tc.rootPort, tc.afterA, tc.afterB), `{"bgp/peer":{}}`)
+			graph, err := tx.BuildOperationGraph(ops, tx.ConstraintRules())
+			require.NoError(t, err)
+			ordered, err := tx.TopologicalSort(graph)
+			require.NoError(t, err)
+			require.Len(t, ordered, 4)
+			require.Equal(t, configop.RemovePeer, ordered[0].Type)
+			require.Equal(t, configop.RemovePeer, ordered[1].Type)
+			require.Equal(t, configop.AddPeer, ordered[2].Type)
+			require.Equal(t, configop.AddPeer, ordered[3].Type)
+		})
+	}
+}
+
+// A configured port and an omitted one both dial the harness port when the
+// daemon has a port override. A written edit should still be a modify-peer
+// so the resolved settings can preserve that connection.
+func TestBGPOperationHonorsDaemonPortOverride(t *testing.T) {
+	const key = "ze.test.bgp.port"
+	old := env.Get(key)
+	require.NoError(t, env.Set(key, "4179"))
+	t.Cleanup(func() { require.NoError(t, env.Set(key, old)) })
+	root, err := parseBGPSection(`{"bgp":{"group":{"edges":{"connection":{"remote":{"ip":"192.0.2.1","port":"2179"}},"peer":{"edge":{}}}}}}`)
+	require.NoError(t, err)
+	peers, err := collectBGPImportLayers(root)
+	require.NoError(t, err)
+	require.Equal(t, "192.0.2.1:4179", peers["edge"].remote.String())
+}
+
+// Both halves of a cross-group endpoint transfer must release their old
+// holder before the new owner can bind. One peer inherits the endpoint.
+func TestBGPOperationRotationIncludesInheritedEndpoint(t *testing.T) {
+	const root = `{"bgp":{"peer":{"first":{"connection":{"remote":{"ip":"%s"}}}},"group":{"edges":{"connection":{"remote":{"ip":"%s"}},"peer":{"second":{}}}}}}`
+	ops := decomposeImportLayer(t, fmt.Sprintf(root, "2001:db8::1", "2001:db8::2"),
+		fmt.Sprintf(root, "2001:0db8:0:0::2", "2001:db8::1"), `{"bgp/peer/first/connection/remote/ip":{},"bgp/group/edges/connection/remote/ip":{}}`)
+	graph, err := tx.BuildOperationGraph(ops, tx.ConstraintRules())
+	require.NoError(t, err)
+	ordered, err := tx.TopologicalSort(graph)
+	require.NoError(t, err)
+	require.Len(t, ordered, 5)
+	require.Equal(t, configop.RemovePeer, ordered[0].Type)
+	require.Equal(t, configop.RemovePeer, ordered[1].Type)
+	require.ElementsMatch(t, []string{"first", "second"}, []string{ordered[0].Params.Peer, ordered[1].Params.Peer})
+	require.Equal(t, configop.AddPeer, ordered[2].Type)
+	require.Equal(t, configop.AddPeer, ordered[3].Type)
+	require.ElementsMatch(t, []string{"first", "second"}, []string{ordered[2].Params.Peer, ordered[3].Params.Peer})
+	require.Equal(t, configop.ReconcilePeers, ordered[4].Type)
+}
+
 // TestBGPOperationDecomposerNoPeerChangesFallsBack verifies that non-peer BGP
 // changes do not enter the operation path until they have exact operation support.
 //
@@ -208,6 +307,28 @@ func TestBGPOperationsOrderAgainstAnAddressOnAnyInterface(t *testing.T) {
 	require.NoError(t, err)
 	assert.True(t, graph.HasEdge("addr-add-elsewhere", addPeer.ID),
 		"the peer binds 192.0.2.2 without knowing which device holds it, and the prefix length is no part of its name")
+}
+
+// Peers inherit a source address from their group. The commit taking that
+// address off an interface must order its release even if the BGP root is
+// unchanged and the interface used a different spelling of the same address.
+func TestBGPOperationReleasesInheritedAddressBeforeMove(t *testing.T) {
+	const root = `{"bgp":{"group":{"edges":{"connection":{"local":{"ip":"2001:db8::1"}},"peer":{"edge":{"connection":{"remote":{"ip":"2001:db8::2"}}}}}}}}`
+	old := testAddressOperation("old-address", tx.VerbDestroy, "old", "2001:0db8:0:0::1/64")
+	next := testAddressOperation("new-address", tx.VerbCreate, "new", "2001:0db8:0:0::1/64")
+	ops, err := decomposeBGPOperations(context.Background(), tx.DecomposeRequest{
+		Root: configRootBGP, ActiveRoot: root, CandidateRoot: root,
+		DisturbedAddresses: tx.DisturbedAddresses([]tx.ConfigOperation{old, next}),
+	})
+	require.NoError(t, err)
+	require.Len(t, ops, 2)
+	require.Equal(t, configop.RemovePeer, ops[0].Type)
+	require.Equal(t, configop.AddPeer, ops[1].Type)
+	require.Equal(t, "2001:db8::1", ops[0].Params.Address)
+	graph, err := tx.BuildOperationGraph(append(ops, old, next), tx.ConstraintRules())
+	require.NoError(t, err)
+	require.True(t, graph.HasEdge(ops[0].ID, old.ID))
+	require.True(t, graph.HasEdge(next.ID, ops[1].ID))
 }
 
 // TestBGPSettlementRulesWaitForListenerReady verifies BGP registers the

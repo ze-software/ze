@@ -361,6 +361,13 @@ one resource relates. The executor runs `Verify`, then `Execute`, then `Commit`.
 <!-- source: internal/component/config/transaction/solver.go -- TopologicalSort, kahnSort, operationPhase -->
 <!-- source: internal/component/config/transaction/executor.go -- Verify, Execute, Commit, rollback -->
 
+When an inverse operation fails, the executor preserves the operation’s
+original error and marks the rollback incomplete. The reload coordinator
+carries that result to native owners that decide whether to start work from
+the restored configuration.
+<!-- source: internal/component/config/transaction/executor.go -- IncompleteRollbackError, rollbackApplied -->
+<!-- test: internal/component/plugin/server/config_prepare_test.go TestConfigPreparationInnerRollbackOutcome -->
+
 ## The decisions
 
 **Decomposition and constraint rules live in the owning component, never in a
@@ -529,9 +536,13 @@ the daemon's config came from a file or from stdin. Only a file-configured
 reactor also holds the ReloadFunc, which re-reads the file; verify keeps the
 file. A reactor built without the TreeReloadFunc, which only a reactor package
 test builds, refuses ApplyConfigDiff: it holds no pipeline that can build a
-peer from the tree. Verify on a reactor with no ReloadFunc parses the bgp block
-alone, reads no group at all and answers "not read", which the dynamic step
-treats as "leave every dynamic peer as it is", never as "every group is gone".
+peer from the tree. On a daemon started from stdin, verify runs the tree
+loader on the complete candidate, including its dynamic groups. During the
+transaction the coordinator lends that same tree to BGP. Section checks and
+named operations share one resolved population, with its group defaults,
+filter policies and routes. The loan ends when the transaction finishes,
+including a failure during verify. A late peer operation carries its original
+transaction ID and fails once that transaction no longer owns the candidate.
 <!-- source: internal/component/bgp/config/loader_create.go -- createReloadFunc, createTreeReloadFunc, reloadPeersFromTree -->
 <!-- source: internal/component/bgp/reactor/reload_tree.go -- loadPeersFromConfig -->
 <!-- source: internal/component/bgp/reactor/reactor_peers.go -- createdPeerSettings, createdPeerFromRunning -->
@@ -553,12 +564,23 @@ accepted again under the restored group when it reconnects.
 **A modify-peer swaps the running session's settings in place where the change
 allows it.** The decision is `peerSettingsSwapPlan`, the same one the section
 apply's reconcile takes, so which path a reload travels does not decide whether
-the operator's session bounces.
-<!-- source: internal/component/bgp/reactor/operation.go -- swapPeerForOperation -->
+the operator's session bounces. Peers exchanging remote endpoints release
+their old connections before either replacement starts. A third peer changing
+only its description updates in place. The configuration loader requires a
+unique remote IP for each configured peer. The reactor indexes live sessions
+by remote IP and port. Each named removal and its inverse use that complete
+key, so they preserve other runtime connections sharing the address. A local address inherited from a group carries the same ordering
+dependency as one set on the peer.
+
+A name in the running configuration can belong to a peer skipped at startup
+for a missing required field. A commit completing that definition adds the
+peer. If the commit rolls back, the journal removes precisely the peer it added.
+<!-- source: internal/component/bgp/reactor/operation.go -- runningPeerSettings, swapPeerForOperation, removePeerForOperation -->
+<!-- source: internal/component/bgp/plugin/operation.go -- decomposeBGPOperations -->
 
 **A transaction resolves its candidate peers once.** An add-peer or
-modify-peer takes its peer from the candidate the reload function loads, a full
-read and parse of the config. A bgp-level change on N peers would cost 2N of
+modify-peer takes its peer from the loaded candidate. The loader reads the
+configuration file or, for a daemon started from stdin, the coordinator's tree. A bgp-level change on N peers would cost 2N of
 those, one per operation in verify and again in apply, so the reactor keeps the
 candidate of the current transaction, keyed by its transaction ID (verify
 receives it, apply reads it from the operation's journal), and hands each

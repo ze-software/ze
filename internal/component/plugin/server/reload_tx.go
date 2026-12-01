@@ -141,6 +141,9 @@ func (a *reloadAcceptance) finishWithLock(accepted, acquire bool) (result error)
 	defer func() {
 		// Native selection follows publication even when plugin finalization
 		// fails. Rejection releases preparation even when compensation failed.
+		if !accepted && result != nil {
+			ctx = context.WithValue(ctx, configRestorationIncompleteKey{}, true)
+		}
 		result = errors.Join(result, a.completeConfigPreparations(ctx, accepted))
 		if accepted && result != nil {
 			result = fmt.Errorf("candidate is active but config finalization failed: %w; inspect ze show errors and restart the daemon after repairing the named owner", result)
@@ -452,6 +455,15 @@ func (s *Server) runTxCoordinator(ctx context.Context, affected []affectedPlugin
 	}
 	coordinator.SetOperationPlanner(operationPlannerFromTrees(gateway, runningTree, candidateTree, participants))
 
+	// A fileless reactor needs the whole candidate to resolve a named
+	// operation. The owner borrows it for this execution, including verify.
+	if owner, ok := s.Reactor().(interface {
+		BindConfigTransaction(string, map[string]any) func()
+	}); ok {
+		if release := owner.BindConfigTransaction(coordinator.TransactionID(), candidateTree); release != nil {
+			defer release()
+		}
+	}
 	result := coordinator.Execute(ctx, diffs)
 	if trace := reloadTraceFrom(ctx); trace != nil {
 		steps := make([]ReloadPluginStep, len(result.PluginSteps))
@@ -476,12 +488,16 @@ func (s *Server) runTxCoordinator(ctx context.Context, affected []affectedPlugin
 		// the transaction still owe config-complete(false).
 		if err := bridge.restoreCapabilities(); err != nil {
 			s.capabilityRestore.failed(err)
-			restoreErr = err
+			restoreErr = &transaction.IncompleteRollbackError{Cause: err}
 		}
 	}
 	if result.State == transaction.StateRolledBack {
 		batch := &reloadOperationBatch{txID: coordinator.TransactionID(), participants: bridge.participants}
-		return errors.Join(txResultToError(result), restoreErr, s.completeRolledBack(ctx, batch))
+		receiptErr := s.completeRolledBack(ctx, batch)
+		if receiptErr != nil {
+			receiptErr = &transaction.IncompleteRollbackError{Cause: receiptErr}
+		}
+		return errors.Join(txResultToError(result), restoreErr, receiptErr)
 	}
 	if result.State == transaction.StateAborted {
 		if errors.Is(result.Err, transaction.ErrShutdown) {

@@ -250,8 +250,8 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 		Code:  codeDoctorBGPPeersNotStarted,
 		Title: "BGP peers were not started",
 		Description: "The BGP engine refused to start its peers, for example because a configured family has no plugin that decodes it. " +
-			"No configured peer connects until the cause is fixed. " +
-			"Remedy: load the plugin that decodes the family, or delete the family from the peers, then commit.",
+			"Load the plugin that decodes the family, or delete the family and commit. " +
+			"An accepted correction starts the affected peers. When all families have decoders, the remaining waiting peers start.",
 		Examples: []string{exampleShowDoctor, "ze show diagnostic " + codeDoctorBGPPeersNotStarted},
 	},
 	{

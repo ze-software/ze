@@ -475,8 +475,11 @@ it. `ze doctor` reports the same finding from the configuration before the daemo
 its `bgp-route-server-attach` check runs the reactor's own grant walks over the delivery
 graph config validation compiles. To fix either, remove the restricting `bus` override,
 add `bgp:update` to the peer's `send > allow` or `receive > allow` list when that list
-leaves it out, or include the route server participant (`/bgp/route-server` or
-`/bus/endpoint/<rs-name>`) in the peer's `send > to` and `receive > from` lists.
+leaves it out, or give `message bgp:update` a `to` or `from` list that includes the
+route server (`/bgp/route-server` or `/bus/endpoint/<rs-name>`). A message-specific
+grant keeps a block-wide `to none` or `from none` in effect for other messages.
+Where the list being changed contains `none`, doctor gives both editor commands.
+Delete the `none` member and set the required member in the same candidate before committing.
 <!-- source: internal/component/bgp/reactor/peer_forward_facts.go -- rsRelaySendProcessName, rsRelayReceiveGranted, reportRSRelayGrants -->
 <!-- source: internal/component/bgp/reactor/doctor_config_findings.go -- RSRelaySendProcess, RSRelayReceiveGranted, RSRelayGrantFindings, rsRelayGrantFix -->
 <!-- source: internal/component/bgp/config/config_findings_doctor.go -- doctorCheckBGPRouteServerAttach -->

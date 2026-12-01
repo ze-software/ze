@@ -483,7 +483,13 @@ The expected set is recorded BY IDENTITY when the hold is armed: the peers
 `StartPeers` had in hand. A dynamic-group member reaches this same FSM
 callback through `createDynamicPeer`, so it is HELD like any other peer
 and is never COUNTED, because a count taken over the configured peers
-would otherwise be satisfied by an inbound dynamic session.
+would otherwise be satisfied by an inbound dynamic session. If an undecodable
+family held peer startup, the first accepted repair arms the hold for every
+configured static neighbour, including those still waiting. When a later
+repair replaces one of those peers, the replacement owes its End-of-RIB for
+that neighbour. The original deadlines continue to apply.
+<!-- source: internal/component/bgp/reactor/update_delay.go -- replaceExpected -->
+<!-- test: internal/component/bgp/reactor/doctor_runtime_test.go TestAcceptedCorrectionStartsOnlyRepairedPeers -->
 
 "Finishes its initial routing update" means the peer's End-of-RIB marker
 has arrived, counted per negotiated family where the reactor decodes the
@@ -1092,9 +1098,11 @@ closes the window, then drops the receipts destinations kept for the abort
 restore (`docs/architecture/bgp/structural-forwarding.md`, "Receive validation and cache changes"), and writes
 nothing to the wire. A second
 transaction that touches a peer whose invalidation is still open is refused.
-The BGP decomposer routes every change to an import layer a peer sees (the
-bgp level, its group, a grouped or top-level peer's own `filter import`) as a
-modify-peer operation, so the change runs under a transaction. The rest of
+The BGP decomposer collects the import layers of each named peer from the
+BGP root, its group and its own `filter import`. A change in those layers
+emits a modify-peer for that peer, including when only its group changed.
+If the commit also moves its bound address, the peer takes the new policy
+when its replacement starts. The rest of
 the same commit (another group's hold-time, the `router-id`, a dynamic group) reaches the reactor as one
 `reconcile-peers` operation ordered after those modify-peers, under its own
 journal, so a mixed commit applies whole and rolls back whole
@@ -1148,7 +1156,7 @@ retained, as for a peer that is not Established.
 <!-- source: internal/component/bgp/reactor/reactor_dynamic.go -- planDynamicGroupsLocked -->
 <!-- source: internal/component/bgp/reactor/source_policy_reload.go -- sourceInvalidation.settleDownstream, joinSourceWriters -->
 <!-- source: internal/component/plugin/server/source_policy.go -- DrainEventSubscribers -->
-<!-- source: internal/component/bgp/plugin/operation.go -- bgpImportLayerChanges, collectBGPImportLayers, bgpResidualOperation, completeBGPTransaction -->
+<!-- source: internal/component/bgp/plugin/operation.go -- decomposeBGPOperations, bgpImportLayersChanged, collectBGPImportLayers, bgpResidualOperation, completeBGPTransaction -->
 <!-- source: internal/component/plugin/server/reload_tx.go -- completeRolledBack, sendTransactionReceipt -->
 <!-- source: internal/component/bgp/reactor/peer_settings_apply.go -- swapImportInvalidating -->
 

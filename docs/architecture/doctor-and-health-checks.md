@@ -83,9 +83,9 @@ yields nothing from them: `bgp-peer-config` reports that refusal.
 | `bgp-prefix-data` | a family whose prefix limit data was updated over 180 days ago, by `isPrefixDataStale`, the verdict of the daemon's warning under the same code | warning | `doctor-bgp-prefix-stale` | `update bgp peer <address> prefix` |
 | `bgp-peer-complete` | a peer ze leaves unstarted because its configuration lacks a `ze:required` value (`requiredFieldGaps`), or that the parser skips for another reason (`ip dynamic` on a peer, no local AS anywhere) | error | `doctor-bgp-peer-incomplete` | the `set` of the missing path, or the `delete` of `ip dynamic` |
 | `bgp-dynamic-group` | a dynamic group whose members resolve no router-id, so every connection it accepts is refused | error | `doctor-bgp-dynamic-peer-refused` | `set bgp router-id <address>` |
-| `bgp-bfd-auth` | an EBGP peer BFD advises with no profile, or through a profile with no `auth` (RFC 5882 Section 10.2: "BFD authentication SHOULD be used"); an IBGP peer is not reported | warning | `doctor-bgp-bfd-ebgp-no-auth` | the profile's `auth` set, or the peer's `bfd profile` set |
+| `bgp-bfd-auth` | an EBGP peer BFD advises with no profile, or through a profile with no `auth` (RFC 5882 Section 10.2: "BFD authentication SHOULD be used"); an IBGP peer is not reported | warning | `doctor-bgp-bfd-ebgp-no-auth` | set the profile's auth type, key ID and shared key together. For a peer with no profile, also set `connection bfd profile`. If a profile already agrees with the remote peer, attach it with the last command alone |
 | `bgp-default-originate` | a default-originate filter that is not `<plugin>:<filter>`, that an in-tree registration declares with the raw read, or whose export chain does not compile; the daemon fails each closed | error | `doctor-bgp-default-originate-not-sent` | the family's `default-originate-filter` set |
-| `bgp-route-server-attach` | an `rs-fast-path` peer whose bus block withholds a grant the fast path needs, through the reactor's walks `RSRelayReceiveGranted` and `RSRelaySendProcess` over the delivery graph config validation compiles; an internal endpoint's alias resolves to its registration from the configuration's endpoint block | warning | `doctor-bgp-route-server-not-attached` | `bgp:update` added to the peer's restricting allow-list, else the relay added to its `to` or `from` list |
+| `bgp-route-server-attach` | an `rs-fast-path` peer whose bus block withholds a grant the fast path needs, through the reactor's walks `RSRelayReceiveGranted` and `RSRelaySendProcess` over the delivery graph config validation compiles; an internal endpoint's alias resolves to its registration from the configuration's endpoint block | warning | `doctor-bgp-route-server-not-attached` | add `bgp:update` to a restricting allow-list and grant the relay that message in the missing direction. The suggested commands preserve existing grants and remove an explicit `none` where the new member belongs |
 
 The daemon's own lines carry the same codes and fixes: the incomplete peer lines
 of `CheckRequiredFields` and of the reactor's peer loop are errors, the accept
@@ -2254,15 +2254,27 @@ needs no reactor.
 
 | Code | Severity | Reports | Fix |
 |------|----------|---------|-----|
-| `doctor-bgp-peers-not-started` | error | `StartPeers` refused because a configured peer names a family that neither the engine nor a loaded plugin decodes. The finding names that peer and family and the peers left unstarted (the first eight, then a count). The barrier a refusal closed opens only on a new run of the engine, so the message names `ze request restart` after the configuration change | `delete bgp peer <name> session family <family>` (`delete bgp group <name> ...` for a dynamic member) |
-| `doctor-bgp-open-validation-unavailable` | error | A peer whose last OPEN was refused because a plugin that holds its OPEN policy (`bgp-role`) had no connection or did not answer. The finding names the peer, the plugins and the time. It clears when a later OPEN of that peer is answered, accepted or rejected | `ze show plugin list` |
+| `doctor-bgp-peers-not-started` | error | `StartPeers` refused because a configured peer names a family that neither the engine nor a loaded plugin decodes. The finding names the peers held behind the startup barrier (the first eight, then a count). When neighbours share an address, each held endpoint includes its port. The report names the family that still needs a decoder. An accepted correction starts the repaired peers. Once every family has a decoder, the remaining waiting peers start | `delete bgp peer <name> session family <family>` (`delete bgp group <name> ...` for a dynamic member). Commit the correction |
+| `doctor-bgp-open-validation-unavailable` | error | An OPEN was refused because a plugin that holds its policy (`bgp-role`) had no connection or did not answer. The finding names the connection, peer, plugins, time and current peer state. A provisional connection can be refused while the incumbent stays established. A later answered OPEN clears the finding | `ze show plugin list` |
+| `doctor-bgp-prefix-stale` | warning | Each running peer and family whose prefix maximum uses data over 180 days old | `update bgp peer <address> prefix` |
+| `doctor-bgp-dynamic-peer-refused` | error | Each dynamic group that refused a member, with the count since it was installed, the last refusal and its time | The command recorded for the last refusal |
+| `doctor-bgp-rfc8212-no-policy` | warning | An established dynamic member whose OPEN selected EBGP and whose group supplies no import or export policy | The group policy command for the missing direction |
+| `doctor-bgp-default-originate-not-sent` | error | Each family whose latest default-route origination or configured renewal failed on the current session, with the peer address and reason. A renewed default clears the finding when its announcement is written to the session. A working condition intentionally withholding the default also clears it. A filter can become unavailable at replay commit after preparation succeeded | The family's filter command for a filter error, or the command to inspect the peer for a session or next-hop failure |
 
 The server package spells `doctor-bgp-open-validation-unavailable`, because
 the reactor imports it: `askOpenValidators` logs each plugin it could not ask
 under that code, the session's refusal line carries it, and `bgp-runtime`
-declares it. The check declares `doctor-bgp-filter-failing` too and does not
-report it yet. It declares no report-bus warning code, so those warnings stay
-`recent-events` rows.
+declares it. The config reader supplies the findings already covered by the
+saved tree. The runtime check matches the code, peer or group, family and
+policy direction. For a default-originate condition it also matches the filter
+reference and the reason it failed. A malformed filter in the saved tree and
+a next-hop failure on the running peer each get their own remedy. Stale prefix
+data is matched by address and family, so the matching row names the same
+refresh target. With no saved tree the runtime check reports all live findings.
+A dynamic group's missing router-id and the number of connections it
+has refused are separate facts. The runtime check owns the active prefix-stale
+warning. The error history for a failed default-route send remains in
+`recent-events`.
 <!-- source: internal/component/bgp/reactor/register_doctor_runtime.go -- init, bgpRuntimeDiagnostics, bgpRuntimeFindings, peersNotStartedFinding, openValidationUnavailableFinding -->
 <!-- source: internal/component/bgp/reactor/doctor_snapshot.go -- doctorSnapshot, Reactor.doctorSnapshot, Peer.recordOpenValidation, undecodedFamilyRefusal, doctorReactorSet -->
 <!-- source: internal/component/bgp/reactor/reactor.go -- StartWithContext, abortStartup, cleanup, validatePeerFamilies, logPeerHeldByRefusalLocked -->
@@ -2273,6 +2285,22 @@ report it yet. It declares no report-bus warning code, so those warnings stay
 <!-- test: internal/component/bgp/reactor/doctor_runtime_test.go TestBGPRuntimePeersNotStarted -->
 <!-- test: internal/component/bgp/reactor/doctor_runtime_test.go TestBGPRuntimeOpenValidationUnavailable -->
 <!-- test: internal/component/bgp/reactor/doctor_runtime_test.go TestPeerRecordsOpenValidationVerdict -->
+<!-- test: internal/component/bgp/reactor/doctor_runtime_test.go TestBGPRuntimePeerStartRefusalTracksBarrier -->
+<!-- test: internal/component/bgp/reactor/doctor_runtime_test.go TestAcceptedCorrectionStartsOnlyRepairedPeers -->
+<!-- test: internal/component/bgp/reactor/doctor_runtime_test.go TestAcceptedCorrectionDistinguishesMaterialSettings -->
+<!-- test: internal/component/bgp/reactor/doctor_runtime_test.go TestAcceptedDynamicCorrectionStartsWaitingMembers -->
+<!-- test: internal/component/bgp/reactor/doctor_runtime_test.go TestRefusedPeerStartFirstAttachment -->
+<!-- test: internal/component/bgp/reactor/doctor_runtime_test.go TestRefusedPeerStartFailedCompensation -->
+<!-- test: internal/component/bgp/reactor/doctor_runtime_config_test.go TestBGPRuntimeOmitsSubjectTheConfigHalfReports -->
+<!-- test: internal/component/bgp/reactor/doctor_runtime_config_test.go TestBGPRuntimeDynamicGroupRefusals -->
+<!-- test: internal/component/bgp/reactor/doctor_runtime_config_test.go TestBGPRuntimeDynamicPolicyAbsence -->
+<!-- test: internal/component/bgp/reactor/doctor_runtime_config_test.go TestBGPRuntimeDefaultOriginateRefusal -->
+<!-- test: internal/component/bgp/reactor/doctor_runtime_config_test.go TestBGPRuntimeDefaultOriginateConditionalReject -->
+<!-- test: internal/component/bgp/reactor/doctor_runtime_config_test.go TestBGPRuntimeDefaultOriginateRenewal -->
+<!-- test: internal/component/bgp/reactor/doctor_runtime_config_test.go TestBGPRuntimeKeepsDifferentDefaultOriginateCause -->
+<!-- source: internal/component/bgp/config/config_findings_doctor.go -- savedBGPDoctorFindings -->
+<!-- source: internal/component/bgp/reactor/peer_initial_sync.go -- sendDefaultOriginateRoutes, defaultOriginateFilterDecision -->
+<!-- source: internal/component/bgp/reactor/replay_transition.go -- handleReplayRenew, handleReplayCommit, verifyReplaySourceLive -->
 <!-- source: internal/component/bgp/reactor/source_session_diagnostic.go -- sourceReceiptDiagnostics, reportSourceReceiptAdmissionFailure -->
 
 BGP's `bgp-transport-scopes` check reads the host interface names and indices

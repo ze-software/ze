@@ -1239,6 +1239,9 @@ func defaultRouteForAFI(afi family.AFI, hint netip.Addr) (prefix netip.Prefix, n
 // the session the peer holds by then.
 func (p *Peer) sendDefaultOriginateRoutes(session *Session, nc *NegotiatedCapabilities) {
 	addr := p.settings.Address.String()
+	refused := func(familyKey, cause string) {
+		session.recordDefaultOriginate(familyKey, defaultOriginateRefusal(p.settings, familyKey, "", cause))
+	}
 
 	for familyKey, enabled := range p.settings.DefaultOriginate {
 		if !enabled {
@@ -1247,11 +1250,13 @@ func (p *Peer) sendDefaultOriginateRoutes(session *Session, nc *NegotiatedCapabi
 
 		fam, ok := family.LookupFamily(familyKey)
 		if !ok {
+			refused(familyKey, "the address family is unknown")
 			routesLogger().Debug("default-originate: unknown family", "peer", addr, "family", familyKey)
 			continue
 		}
 
 		if !nc.Has(fam) {
+			refused(familyKey, "the session did not negotiate this family")
 			routesLogger().Debug("default-originate: family not negotiated", "peer", addr, "family", familyKey)
 			continue
 		}
@@ -1259,6 +1264,7 @@ func (p *Peer) sendDefaultOriginateRoutes(session *Session, nc *NegotiatedCapabi
 		// Resolve before acquiring the builder so refusals do not need a Put.
 		defaultPrefix, nextHop, ok := defaultRouteForAFI(fam.AFI, p.settings.LocalAddress)
 		if !ok {
+			refused(familyKey, "the address family has no supported default route")
 			routesLogger().Debug("default-originate: unsupported family AFI", "peer", addr, "family", familyKey)
 			continue
 		}
@@ -1270,6 +1276,7 @@ func (p *Peer) sendDefaultOriginateRoutes(session *Session, nc *NegotiatedCapabi
 		// default routes use the same negotiated permission as static routes.
 		resolvedNextHop, err := p.resolveNextHop(session, nextHopPolicy, fam)
 		if err != nil {
+			refused(familyKey, err.Error())
 			p.warnDefaultOriginateRefused(familyKey, defaultPrefix, nextHop, err)
 			continue
 		}
@@ -1296,6 +1303,7 @@ func (p *Peer) sendDefaultOriginateRoutes(session *Session, nc *NegotiatedCapabi
 			// mandatory attribute", and BuildUnicast refuses a route it cannot
 			// give one. The configured default route then never reaches this
 			// peer, which the operator must see at the default log level.
+			refused(familyKey, err.Error())
 			p.warnDefaultOriginateRefused(familyKey, defaultPrefix, nextHop, err)
 			continue
 		}
@@ -1307,21 +1315,46 @@ func (p *Peer) sendDefaultOriginateRoutes(session *Session, nc *NegotiatedCapabi
 			p.mu.RLock()
 			sendCtxID := p.sendCtxID
 			p.mu.RUnlock()
-			if !p.defaultOriginateFilterAccepts(filterName, defaultRouteWire(update, sendCtxID)) {
+			accepted, reason := p.defaultOriginateFilterDecision(filterName, defaultRouteWire(update, sendCtxID))
+			if !accepted {
 				message.PutUpdateBuilder(ub)
+				if reason == "" {
+					session.recordDefaultOriginate(familyKey, ConfigFinding{})
+				} else {
+					session.recordDefaultOriginate(familyKey, defaultOriginateRefusal(p.settings, familyKey, filterName, reason))
+				}
 				routesLogger().Debug("default-originate: filter rejected",
 					"peer", addr, "family", familyKey, "filter", filterName)
 				continue
 			}
 		}
-		err = session.SendUpdate(update)
+		var sent updateSendCounts
+		err = session.sendUpdateCounted(context.Background(), update, &sent, false, nil, (*Session).writeUpdate)
 		message.PutUpdateBuilder(ub)
 		if err != nil {
+			refused(familyKey, err.Error())
 			p.warnDefaultOriginateSendFailed(familyKey, defaultPrefix, nextHop, err)
 			continue
 		}
-		routesLogger().Debug("sent default route", "peer", addr, "family", familyKey)
+		if sent.announcedRoutes != 0 {
+			session.recordDefaultOriginate(familyKey, ConfigFinding{})
+			routesLogger().Debug("sent default route", "peer", addr, "family", familyKey)
+		}
 	}
+}
+
+// defaultOriginateRefusal names the cause and the corresponding remedy. Two
+// phases report the same filter failure only for the same filter and reason.
+func defaultOriginateRefusal(s *PeerSettings, fam, filter, reason string) ConfigFinding {
+	addr := s.Address.String()
+	finding := ConfigFinding{Code: CodeDoctorBGPDefaultOriginateNotSent, Subject: peerListenOwner(s), Family: fam, Fix: peerShowFix(addr)}
+	if filter != "" {
+		finding.evidence = filter + " " + reason
+		reason = "filter " + finding.evidence
+		finding.Fix = defaultOriginateFilterFix(s, fam)
+	}
+	finding.Message = "default route for " + fam + " was not sent to " + addr + ": " + reason
+	return finding
 }
 
 // warnRouteNotSent reports a queued or plugin route skipped because of a
@@ -1382,6 +1415,7 @@ func (p *Peer) warnDefaultOriginateRefused(familyKey string, prefix netip.Prefix
 		return
 	}
 	routesLogger().Warn("default-originate: route refused, not sent",
+		"code", CodeDoctorBGPDefaultOriginateNotSent, "fix", peerShowFix(p.peerAddrLabel()),
 		"peer", p.settings.Address, "prefix", prefix, "family", familyKey,
 		"next-hop", nextHop, "error", err, "suppressed-since-last", suppressed)
 }
@@ -1399,24 +1433,33 @@ func (p *Peer) warnDefaultOriginateRefused(familyKey string, prefix netip.Prefix
 // wire is the default route's UPDATE as this peer is sent it
 // (defaultRouteWire), the route the filter's declared fields are read from.
 func (p *Peer) defaultOriginateFilterAccepts(filterName string, wire *wireu.WireUpdate) bool {
+	accepted, _ := p.defaultOriginateFilterDecision(filterName, wire)
+	return accepted
+}
+
+// defaultOriginateFilterDecision reports the configured condition's decision.
+// The reason is set only when an error kept the default from being sent.
+func (p *Peer) defaultOriginateFilterDecision(filterName string, wire *wireu.WireUpdate) (accepted bool, reason string) {
 	// Reject malformed filter ref -- expect "<plugin>:<filter>".
 	// Checked first so operators learn about typos before any transport lookup.
 	pluginName, memberName, ok := strings.Cut(filterName, ":")
 	if !ok {
 		routesLogger().Warn("default-originate: invalid filter ref (expected plugin:filter) -- fail-closed",
+			"code", CodeDoctorBGPDefaultOriginateNotSent,
 			"peer", p.settings.Address.String(), "filter", filterName)
-		return false
+		return false, defaultFilterInvalid
 	}
 	if p.reactor == nil || p.reactor.api == nil {
 		routesLogger().Warn("default-originate: no reactor API -- fail-closed",
+			"code", CodeDoctorBGPDefaultOriginateNotSent,
 			"peer", p.settings.Address.String(), "filter", filterName)
-		return false
+		return false, "could not run because the reactor API was unavailable"
 	}
 	// Raw condition filters remain unsupported for a locally originated
 	// default. The encoded body below realizes ordinary sets; it does not
 	// turn the synthetic route into a received UPDATE for a raw condition.
 	if defaultOriginateRejectsRawFilter(p.reactor.api, filterName, p.settings.Address.String()) {
-		return false
+		return false, defaultFilterRaw
 	}
 	// The named condition borrows the destination's final, not a fabricated
 	// internal session. The emitted default still runs the full export policy.
@@ -1434,22 +1477,24 @@ func (p *Peer) defaultOriginateFilterAccepts(filterName string, wire *wireu.Wire
 	destination.ConnectionID = connectionIDOf(p.session)
 	p.mu.RUnlock()
 	if peerAS == 0 {
-		return false
+		return false, "could not run before the peer's AS was known"
 	}
 	if policy.RequiresIngress() {
-		return false
+		return false, "requires an ingress route, which a locally originated default lacks"
 	}
 	if wire == nil {
 		routesLogger().Warn("default-originate: no default route UPDATE to judge -- fail-closed",
+			"code", CodeDoctorBGPDefaultOriginateNotSent,
 			"peer", p.settings.Address.String(), "filter", filterName)
-		return false
+		return false, "had no default route UPDATE to judge"
 	}
 	// The condition borrows the destination's effective export final.
 	chain, err := defaultOriginateChain(policy, policychain.Member{Name: memberName, Plugin: pluginName})
 	if err != nil {
 		routesLogger().Warn("default-originate: filter chain does not compile -- fail-closed",
+			"code", CodeDoctorBGPDefaultOriginateNotSent,
 			"peer", p.settings.Address.String(), "filter", filterName, "error", err)
-		return false
+		return false, defaultFilterCompileError + err.Error()
 	}
 	// The default route is encoded in this peer's send context (defaultRouteWire).
 	sendCtx := bgpctx.Registry.Get(wire.SourceCtxID())
@@ -1459,10 +1504,14 @@ func (p *Peer) defaultOriginateFilterAccepts(filterName string, wire *wireu.Wire
 	session := policyview.ExportSession(destination, filterapi.PeerFilterInfo{}, false, filterapi.ExportExplicit)
 	res := p.reactor.runLibraryChain(chain, wire, wire.Payload(), &session,
 		intent, directionExport, modifySiteExportChain, p.settings.Address.String(), nil)
-	if res.outcome.Action != policychain.OutcomeAccept {
-		return false
+	accepted = res.outcome.Action == policychain.OutcomeAccept && !res.failed
+	if res.failed {
+		return false, "failed while evaluating the default route"
 	}
-	return !res.failed
+	if res.outcome.Failed {
+		return false, "failed while evaluating the default route"
+	}
+	return accepted, ""
 }
 
 // defaultOriginateChain compiles the default route's condition as a chain of
@@ -1535,31 +1584,40 @@ func (p *Peer) resolveQueuedNextHop(session *Session, op peerOp, fam family.Fami
 // configuredDefaultRecipeForKey verifies whether default-originate is still
 // enabled and passing its conditional filter for (fam, keyNLRI, addPath) on a
 // negotiated family, returning a fresh pre-gate UPDATE if so.
-func (p *Peer) configuredDefaultRecipeForKey(session *Session, fam family.Family, keyNLRI []byte, addPath bool) (*message.Update, uint64, bool) {
+func (p *Peer) configuredDefaultRecipeForKey(session *Session, fam family.Family, keyNLRI []byte, addPath bool) configuredRecipe {
 	if p == nil {
-		return nil, 0, false
+		return configuredRecipe{}
 	}
 	if session == nil {
-		return nil, 0, false
+		return configuredRecipe{}
 	}
-	if len(keyNLRI) == 0 {
-		return nil, 0, false
+	// A configured IPv4 or IPv6 default is /0, with path ID zero on an
+	// ADD-PATH session. Looking up any other key cannot refuse this default.
+	if fam != family.IPv4Unicast && fam != family.IPv6Unicast {
+		return configuredRecipe{}
 	}
-	nc := p.negotiated.Load()
-	if nc == nil {
-		return nil, 0, false
+	defaultKey := []byte{0}
+	if addPath {
+		defaultKey = []byte{0, 0, 0, 0, 0}
 	}
-	if !nc.Has(fam) {
-		return nil, 0, false
+	if !slices.Equal(defaultKey, keyNLRI) {
+		return configuredRecipe{}
 	}
 	familyKey := fam.String()
 	settings := p.settingsSnapshot()
 	if !settings.DefaultOriginate[familyKey] {
-		return nil, 0, false
+		return configuredRecipe{}
+	}
+	result := configuredRecipe{defaultFamily: familyKey}
+	nc := p.negotiated.Load()
+	if !nc.Has(fam) {
+		result.refusal = defaultOriginateRefusal(settings, familyKey, "", "the session did not negotiate this family")
+		return result
 	}
 	defaultPrefix, nextHop, ok := defaultRouteForAFI(fam.AFI, settings.LocalAddress)
 	if !ok {
-		return nil, 0, false
+		result.refusal = defaultOriginateRefusal(settings, familyKey, "", "the address family has no supported default route")
+		return result
 	}
 	nextHopPolicy := bgptypes.NewNextHopExplicit(nextHop)
 	if !nextHop.IsValid() {
@@ -1567,7 +1625,8 @@ func (p *Peer) configuredDefaultRecipeForKey(session *Session, fam family.Family
 	}
 	resolvedNextHop, err := p.resolveNextHop(session, nextHopPolicy, fam)
 	if err != nil {
-		return nil, 0, false
+		result.refusal = defaultOriginateRefusal(settings, familyKey, "", err.Error())
+		return result
 	}
 	ub := message.GetUpdateBuilder(settings.LocalAS, p.IsIBGP(), p.asn4(), addPath)
 	params := message.UnicastParams{
@@ -1579,35 +1638,50 @@ func (p *Peer) configuredDefaultRecipeForKey(session *Session, fam family.Family
 	update, err := ub.BuildUnicast(&params)
 	if err != nil {
 		message.PutUpdateBuilder(ub)
-		return nil, 0, false
+		result.refusal = defaultOriginateRefusal(settings, familyKey, "", err.Error())
+		return result
 	}
 	if update == nil {
 		message.PutUpdateBuilder(ub)
-		return nil, 0, false
+		return configuredRecipe{}
 	}
 	if !updateMatchesKeyNLRI(update, fam, keyNLRI) {
 		message.PutUpdateBuilder(ub)
-		return nil, 0, false
+		return configuredRecipe{}
 	}
 	if filterName := settings.DefaultOriginateFilter[familyKey]; filterName != "" {
 		p.mu.RLock()
 		sendCtxID := p.sendCtxID
 		p.mu.RUnlock()
-		if !p.defaultOriginateFilterAccepts(filterName, defaultRouteWire(update, sendCtxID)) {
+		accepted, reason := p.defaultOriginateFilterDecision(filterName, defaultRouteWire(update, sendCtxID))
+		if !accepted {
 			message.PutUpdateBuilder(ub)
-			return nil, 0, false
+			if reason != "" {
+				result.refusal = defaultOriginateRefusal(settings, familyKey, filterName, reason)
+			}
+			return result
 		}
 	}
 	cloned := cloneMessageUpdate(update)
 	message.PutUpdateBuilder(ub)
-	return cloned, p.configuredRecipeEpoch.Load(), true
+	result.update, result.epoch = cloned, p.configuredRecipeEpoch.Load()
+	return result
+}
+
+// configuredRecipe is the pre-export route for this key. A configured default
+// also carries its evaluation so a renewal can report a failed condition.
+type configuredRecipe struct {
+	update        *message.Update
+	epoch         uint64
+	defaultFamily string
+	refusal       ConfigFinding
 }
 
 // configuredRecipeForKey verifies whether a live configured static or
 // default-originate recipe matches (fam, keyNLRI, addPath) on session.
-func (p *Peer) configuredRecipeForKey(session *Session, fam family.Family, keyNLRI []byte, addPath bool) (*message.Update, uint64, bool) {
+func (p *Peer) configuredRecipeForKey(session *Session, fam family.Family, keyNLRI []byte, addPath bool) configuredRecipe {
 	if update, epoch, ok := p.configuredStaticRecipeForKey(session, fam, keyNLRI, addPath); ok {
-		return update, epoch, true
+		return configuredRecipe{update: update, epoch: epoch}
 	}
 	return p.configuredDefaultRecipeForKey(session, fam, keyNLRI, addPath)
 }

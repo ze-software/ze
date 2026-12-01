@@ -27,6 +27,8 @@ kill -HUP $(pidof ze)               # Direct signal
 |--------|--------|
 | New peer added | Session initiated |
 | Peer removed | Session torn down with NOTIFICATION |
+| A commit supplies a required field that was missing at startup | Ze starts the completed peer with its inherited group and BGP settings |
+| A peer's effective local or remote TCP address, port or TCP MD5 configuration changes | Ze re-establishes that connection. If two peers exchange endpoints, both release their old connections before either replacement connects. Peers whose effective settings stay the same keep their sessions |
 | A peer `create bgp peer` built, which the file does not declare | Nothing: the peer keeps its session. `delete bgp peer` removes it, and `update bgp config` writes it into the file |
 | Peer settings changed, other than the in-place changes below | Session restarted with new config |
 | Export policy `final` changed, including policy removal | The session stays up. `final reject` withdraws advertised routes. Acceptance restores eligible routes from retained sources, as described below |

@@ -995,14 +995,22 @@ func (a *reactorAPIAdapter) Reload() error {
 // VerifyConfig validates peer settings without modifying reactor state. The
 // load applies nothing, the dynamic groups included (ReloadFunc).
 // tree is the whole configuration tree, as SetConfigTree takes it. Peer
-// parsing goes through loadPeersFullOrTree.
-// Called by the reload coordinator during the verify phase.
+// parsing uses the configured file loader or, on a fileless daemon, the
+// complete candidate tree. Called by the reload coordinator during verify.
 func (a *reactorAPIAdapter) VerifyConfig(tree map[string]any) error {
 	bgpTree, err := configBGPBlock(tree)
 	if err != nil {
 		return err
 	}
-	loaded, err := a.loadPeersFullOrTree(bgpTree)
+	a.r.mu.RLock()
+	fileless := a.r.treeReloadFunc != nil && (a.r.reloadFunc == nil || a.r.config.ConfigPath == "")
+	a.r.mu.RUnlock()
+	var loaded loadedConfig
+	if fileless {
+		loaded, err = a.loadPeersFromConfig(tree)
+	} else {
+		loaded, err = a.loadPeersFullOrTree(bgpTree)
+	}
 	if err != nil {
 		return err
 	}
@@ -1057,18 +1065,30 @@ func configBGPBlock(tree map[string]any) (map[string]any, error) {
 // alone cannot do, and installs none of them: the reconcile's journaled
 // dynamic step does (reconcileDynamicGroupsJournaled, reactor_dynamic.go).
 //
-// Every other reactor parses the bgp block it was handed, with none of that
-// around it. VerifyConfig takes the whole configuration tree and hands the bgp
-// block over (configBGPBlock). ApplyConfigDiff never comes here: it builds
-// through the TreeReloadFunc and refuses without one (loadPeersFromConfig,
-// reload_tree.go). The BGP plugin's apply hands its bgp
-// section (ReconcilePeersWithJournal, reactor.go). The only stage the two routes share is PeersFromTree (config.go), and
-// sharing it is what stops them disagreeing about how a peer's config is READ.
-// It does not make them equivalent, because they differ in what reaches the
-// parser and in what runs on the result. The tree route reads no dynamic group,
-// so it answers dynamicGroupsNotRead, never an empty set: an empty set would
-// read as "the config dropped every group" and tear down every dynamic peer.
+// A fileless daemon's transaction borrows its complete tree from the
+// coordinator and goes through the same pipeline. A standalone caller with
+// only a BGP block and no transaction can supply only peer leaves. Its parse
+// leaves the dynamic groups alone. ApplyConfigDiff takes a complete tree
+// directly (loadPeersFromConfig, reload_tree.go).
 func (a *reactorAPIAdapter) loadPeersFullOrTree(bgpTree map[string]any) (loadedConfig, error) {
+	if loaded, held, err := a.r.operationCandidate.fromTree(""); held {
+		return copyOperationCandidate(loaded), err
+	}
+	return a.loadPeersFromFileOrBlock(bgpTree)
+}
+
+// loadOperationPeers resolves a residual against its own transaction. A
+// legacy direct operation with no ID consumes its supplied block or file.
+func (a *reactorAPIAdapter) loadOperationPeers(txID string, bgpTree map[string]any) (loadedConfig, error) {
+	if txID != "" {
+		if loaded, held, err := a.r.operationCandidate.fromTree(txID); held {
+			return copyOperationCandidate(loaded), err
+		}
+	}
+	return a.loadPeersFromFileOrBlock(bgpTree)
+}
+
+func (a *reactorAPIAdapter) loadPeersFromFileOrBlock(bgpTree map[string]any) (loadedConfig, error) {
 	r := a.r
 
 	configPath := r.config.ConfigPath

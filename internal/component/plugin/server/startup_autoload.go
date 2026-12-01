@@ -12,6 +12,7 @@ import (
 	"slices"
 
 	"github.com/ze-software/ze/internal/component/config"
+	"github.com/ze-software/ze/internal/component/config/transaction"
 	plugin "github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
@@ -585,7 +586,10 @@ func (s *Server) autoStopStartedPlugins(pluginNames []string, unconfigureProcess
 			stopped[name] = true
 		}
 	}
-	return s.stopCollectedProcessesMode(stopped, false, unconfigureProcessless)
+	if err := s.stopCollectedProcessesMode(stopped, false, unconfigureProcessless); err != nil {
+		return &transaction.IncompleteRollbackError{Cause: err}
+	}
+	return nil
 }
 
 // collectOrphanCandidates returns the set of plugin names that the stopped
