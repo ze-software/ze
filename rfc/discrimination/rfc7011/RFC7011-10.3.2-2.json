@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC7011-10.3.2-2",
+    "polarity": "positive",
+    "unit": "internal/plugins/flowexport/rfc7011_sender_linux_test.go::TestRFC7011UDPChecksumEnabledOnSenderSocket",
+    "unit-sha": "429da5781cdaf5ed",
+    "claim-sha": "3c52b603888429c5",
+    "route": "mutant",
+    "producer": "internal/plugins/flowexport/sender.go::NewSender",
+    "producer-sha": "f7825bf4fc0f30c1",
+    "break": "line 122: \"return \u0026Sender{\" -\u003e \"if addr.Is4() \u0026\u0026 addr.IsLoopback() { if err := disableLoopbackUDPChecksum(conn); err != nil { _ = conn.Close(); return nil, err } }; return \u0026Sender{\""
+  }
+]
