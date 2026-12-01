@@ -4,6 +4,7 @@ import (
 	"errors"
 	gotesting "testing"
 
+	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/config/yang"
 )
 
@@ -30,7 +31,7 @@ func TestHeadlessCommandTreeFollowsThePublishedModuleSet(t *gotesting.T) {
 		t.Fatal("the tree was not built from the set DefaultLoader answers")
 	}
 
-	err = yang.PublishExternalModules([]yang.ExternalModule{{
+	err = config.PublishExternalModules([]yang.ExternalModule{{
 		Plugin: "acme", Module: "acme-monitor-conf", Namespace: "urn:acme:monitor",
 		Text: `module acme-monitor-conf {
     namespace "urn:acme:monitor";
@@ -39,7 +40,7 @@ func TestHeadlessCommandTreeFollowsThePublishedModuleSet(t *gotesting.T) {
         leaf interval { type uint8; }
     }
 }`,
-	}}, yang.NewValidatorRegistry())
+	}})
 	if err != nil {
 		t.Fatalf("publish: %v", err)
 	}

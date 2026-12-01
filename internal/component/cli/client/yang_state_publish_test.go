@@ -3,6 +3,7 @@ package client
 import (
 	"testing"
 
+	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/config/yang"
 )
 
@@ -41,9 +42,9 @@ func TestYANGStateFollowsThePublishedModuleSet(t *testing.T) {
 	}
 	stateBefore := yangStateMemo.state
 
-	err = yang.PublishExternalModules([]yang.ExternalModule{{
+	err = config.PublishExternalModules([]yang.ExternalModule{{
 		Plugin: "acme", Module: "acme-monitor-conf", Namespace: "urn:acme:monitor", Text: publishedMonitorModule,
-	}}, yang.NewValidatorRegistry())
+	}})
 	if err != nil {
 		t.Fatalf("publish: %v", err)
 	}
