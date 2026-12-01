@@ -1231,3 +1231,17 @@ every key of that section. Without the pack, an election over the 900 prefixes
 of one received UPDATE reached the client as 900 UPDATEs.
 <!-- source: internal/component/bgp/reactor/forward_bucket.go -- recoveryBucketMerge -->
 <!-- source: internal/component/bgp/reactor/forward_pool.go -- fwdBatchHandler -->
+
+## Facts
+
+| Fact | Source | Status | Date |
+|------|--------|--------|------|
+| When either the source receive context ID or the destination send context ID is zero, `fwdUpdateForDestination` returns the original UPDATE. It skips both AS_PATH width conversion and ADD-PATH reframing, even when the two peers negotiated different encodings. | internal/component/bgp/reactor/peer.go setEncodingContexts, internal/component/bgp/reactor/forward_body.go fwdUpdateForDestination | verified: traced the registration error and the early return before either conversion | 2026-12-01 |
+
+The context registry holds up to 65,535 distinct encodings for the life of the
+Ze process. Re-establishing a peer reuses the same registry. Restarting Ze
+creates an empty one. Under `ze.service`, run `sudo systemctl restart ze`.
+For a manually started daemon, run `ze signal stop` and repeat the original
+`ze start` command with the same configuration.
+<!-- source: internal/core/bgp/context/registry.go -- ContextRegistry.Register, NewRegistry -->
+<!-- source: internal/core/privilege/membership.go -- RestartRemedy -->

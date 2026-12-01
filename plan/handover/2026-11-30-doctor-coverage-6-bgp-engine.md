@@ -1,5 +1,11 @@
 # Handover: spec-doctor-coverage-6-bgp-engine, after phase 3 (2026-11-30, Linux server)
 
+**Update, 2026-12-01.** Phases 1 to 3 are committed and their evidence is consolidated in `plan/release/validation/spec-doctor-coverage-6-bgp-engine.md` under “Implementation progress”. Phase 1 is `064c99f944`, the initial phase 2/3 work is in `33552c0deb`, the tested fixes are in `cc4e16aa4e`, and the spec update is `f9b21400fa`. Thomas decided that Ze reports a broken peer while the engine stays available. An accepted correction retries every neighbour whose effective transport, negotiation or encoding requires a new session. The SSH test established the corrected neighbour and received End-of-RIB.
+
+To resume, claim the spec and read its current phase, acceptance criteria and “Choices for Thomas”. The remaining implementation work begins at P4 and P5. The 2026-11-30 notes below describe the earlier checkpoint. The commit tool retains this dated handover while the doctor-coverage series is open.
+
+---
+
 Spec: plan/release/validation/spec-doctor-coverage-6-bgp-engine.md (approved by Thomas, Status in-progress, claimed by session 7922087b, which ended when the token plan ran out). Claim it again with ./le spec claim spec-doctor-coverage-6-bgp-engine.md. Detailed phase handoffs (files, owed commands, do-not-assume): tmp/session/2026-11-30-131403/state/session-state-doctor-coverage-6-bgp-engine-7922087b-8d51-48b6-adc6-a12fae324cfd.md, section "RESUME HERE" and the P1, P2, P3 handoffs above it. This handover holds what a new session needs if that file is gone. It moves into the spec, and this file is removed, once a session has done the spec-edit reading (the spec-edit hook wants about 45 source files and every design section read first).
 
 ## Done
