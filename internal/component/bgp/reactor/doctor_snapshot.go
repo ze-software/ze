@@ -23,13 +23,14 @@ import (
 // A problem class adds its state here (reactor-wide) or to peerDoctorSnapshot
 // (per peer), and its finding to bgpRuntimeFindings.
 type doctorSnapshot struct {
-	saved         map[doctorFindingKey]bool
-	groups        []diagnostic.Diagnostic
-	peerStart     peerStartSnapshot
-	peers         []peerDoctorSnapshot // sorted by address
-	neighborWatch watchSnapshot
-	listeners     []listenerSnapshot // sorted by endpoint
-	cache         cacheSnapshot
+	saved           map[doctorFindingKey]bool
+	groups          []diagnostic.Diagnostic
+	runtimeFindings []diagnostic.Diagnostic
+	peerStart       peerStartSnapshot
+	peers           []peerDoctorSnapshot // sorted by address
+	neighborWatch   watchSnapshot
+	listeners       []listenerSnapshot // sorted by endpoint
+	cache           cacheSnapshot
 }
 
 // peerStartSnapshot holds the currently blocked peers and their remedy. The
@@ -46,11 +47,12 @@ const peerStartCommitFix = "commit"
 
 // peerDoctorSnapshot is one peer's state for the doctor check.
 type peerDoctorSnapshot struct {
-	address        string
-	owner          string // the peer as its configuration names it (peerListenOwner)
-	state          PeerState
-	openValidation openValidationSnapshot
-	configFindings []ConfigFinding
+	address         string
+	owner           string // the peer as its configuration names it (peerListenOwner)
+	state           PeerState
+	openValidation  openValidationSnapshot
+	configFindings  []ConfigFinding
+	runtimeFindings []diagnostic.Diagnostic
 }
 
 // openValidationSnapshot is the peer's last OPEN refused because a plugin that
@@ -139,6 +141,7 @@ func (p *Peer) doctorSnapshot() peerDoctorSnapshot {
 		owner:   peerListenOwner(settings),
 		state:   p.State(),
 	}
+	snapshot.runtimeFindings = p.livePeerFindings(settings, snapshot.state)
 	snapshot.configFindings = PrefixStaleFindings(settings, p.clock.Now())
 	if snapshot.state == PeerStateEstablished && settings.IsDynamic && settings.PeerAS != 0 {
 		for _, absence := range RFC8212Absences(settings) {
@@ -252,7 +255,10 @@ func (r *Reactor) doctorSnapshot() doctorSnapshot {
 		return strings.Compare(a.endpoint, b.endpoint)
 	})
 
-	snapshot.cache.entries, snapshot.cache.softLimit = r.recentUpdates.occupancy()
+	if r.recentUpdates != nil {
+		snapshot.cache.entries, snapshot.cache.softLimit = r.recentUpdates.occupancy()
+	}
+	snapshot.runtimeFindings = r.liveReactorFindings()
 	return snapshot
 }
 

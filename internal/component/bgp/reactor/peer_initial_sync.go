@@ -519,6 +519,7 @@ func (p *Peer) sendInitialRoutes(session *Session) {
 					"peer", addr, "family", fam, "phase", "initial-sync", "error", err)
 				break
 			}
+			p.noteMarkerReadiness(session)
 			p.incrEORSent()
 			routesLogger().Debug("sent EOR", "peer", addr, "family", fam)
 		}
@@ -767,6 +768,7 @@ func (p *Peer) runQueuedTeardown(session *Session, addr string, op peerOp) {
 					"peer", addr, "family", fam, "phase", "teardown", "error", err)
 				break
 			}
+			p.noteMarkerReadiness(session)
 			p.incrEORSent()
 			routesLogger().Debug("sent EOR (before teardown)", "peer", addr, "family", fam)
 		}

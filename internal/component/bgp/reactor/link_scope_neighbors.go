@@ -218,9 +218,10 @@ func warnThirdPartyLinkLocalUnknown(now int64, peer, global netip.Addr, outcome 
 	if !emit {
 		return
 	}
-	reactorLogger().Warn("RFC 2545 next hop sent without the link-local address of the router it names",
+	reportMissingLinkLocal(peer.String(), global.String(), outcome.String())
+	reactorLogger().Warn("RFC 2545 next hop sent without the link-local address of the router it names", "code", codeDoctorBGPLinkLocalOmitted,
 		"peer", peer, "next-hop", global, "reason", outcome.String(), "suppressed", suppressed,
-		"fix", "the next-hop router must answer neighbor discovery on the shared link for its global and its link-local address; check with: show neighbor ipv6")
+		"fix", "ze show neighbor ipv6", "remedy", "the next-hop router must answer neighbor discovery on the shared link for its global and its link-local address; check with: show neighbor ipv6")
 }
 
 // warnThirdPartyLinkLocalUnwatched is warnThirdPartyLinkLocalUnknown for a
@@ -232,6 +233,6 @@ func warnThirdPartyLinkLocalUnwatched(now int64, peer, global netip.Addr, outcom
 	}
 	reason := watch.reason()
 	reactorLogger().Warn("RFC 2545 next hop sent without the link-local address of the router it names: the neighbor table is not watched, so the read this answer came from may be out of date",
-		"peer", peer, "next-hop", global, "table-answer", outcome.String(), "watch-error", reason, "suppressed", suppressed,
-		"fix", neighborWatchFix(reason))
+		"code", codeDoctorBGPNeighborWatchStopped, "peer", peer, "next-hop", global, "table-answer", outcome.String(),
+		"watch-error", reason, "suppressed", suppressed, "remedy", neighborWatchFix(reason), "fix", "ze show neighbor ipv6")
 }

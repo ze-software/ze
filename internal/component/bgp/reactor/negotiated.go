@@ -30,6 +30,7 @@ type NegotiatedCapabilities struct {
 
 	// Nonzero PATHS-LIMIT facts, immutable after publication. Sending is
 	// enforced locally; receiving is only our advertised request to the peer.
+	unenforcedLimits  []unenforcedPathsLimit
 	pathsLimitSend    map[string]uint16
 	pathsLimitReceive map[string]uint16
 
@@ -62,6 +63,10 @@ func NewNegotiatedCapabilities(neg *capability.Negotiated) *NegotiatedCapabiliti
 		PeerFQDN:             neg.PeerFQDN,
 	}
 	nc.pathsLimitSend, nc.pathsLimitReceive = negotiatedPathsLimits(neg)
+	if enc := neg.Encoding; enc != nil {
+		nc.rememberUnenforcedLimits(enc.PathsLimitSend, enc.AddPathMode, capability.AddPathSend)
+		nc.rememberUnenforcedLimits(enc.PathsLimitRecv, enc.AddPathMode, capability.AddPathReceive)
+	}
 
 	for _, f := range neg.Families() {
 		// f is capability.Family which is now family.Family (type alias)

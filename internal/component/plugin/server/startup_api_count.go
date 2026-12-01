@@ -5,6 +5,7 @@
 package server
 
 import (
+	"slices"
 	"sync"
 
 	"github.com/ze-software/ze/internal/component/plugin"
@@ -24,8 +25,9 @@ import (
 // Its zero value is empty and ready. Safe for concurrent use: the handshake
 // workers of one tier signal at once.
 type apiShares struct {
-	mu      sync.Mutex
-	settled map[string]bool
+	mu       sync.Mutex
+	settled  map[string]bool
+	expected map[string]bool // selected boot process names, including auto-load
 }
 
 // settle marks name's share settled, and reports false when it already was.
@@ -56,6 +58,17 @@ func (s *Server) signalAPIReady(proc *process.Process) {
 		if !s.apiShares.settle(proc.Name()) {
 			return
 		}
+	} else {
+		// A selected process can finish its handshake after the startup
+		// timeout. Restrict the record to boot names; reloads add no entries.
+		s.apiShares.mu.Lock()
+		if s.apiShares.expected[proc.Name()] {
+			if s.apiShares.settled == nil {
+				s.apiShares.settled = make(map[string]bool)
+			}
+			s.apiShares.settled[proc.Name()] = true
+		}
+		s.apiShares.mu.Unlock()
 	}
 	s.reactor.SignalAPIReady()
 }
@@ -87,5 +100,40 @@ func configNames(plugins []plugin.PluginConfig) []string {
 	for i, p := range plugins {
 		names[i] = p.Name
 	}
+	return names
+}
+
+// expect records the members of this boot phase before the phase starts.
+// A previously settled share stays settled.
+func (a *apiShares) expect(configs []plugin.PluginConfig) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.expected == nil {
+		a.expected = make(map[string]bool, len(configs))
+	}
+	for _, cfg := range configs {
+		a.expected[cfg.Name] = true
+	}
+}
+
+// OutstandingBootPlugins returns selected processes that have neither signaled
+// readiness nor been removed from the start. Explicit names are already known
+// to the reactor before the server's first startup worker is scheduled.
+func (s *Server) OutstandingBootPlugins(explicit []string) []string {
+	a := &s.apiShares
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	var names []string
+	for name := range a.expected {
+		if !a.settled[name] {
+			names = append(names, name)
+		}
+	}
+	for _, name := range explicit {
+		if !a.expected[name] && !a.settled[name] {
+			names = append(names, name)
+		}
+	}
+	slices.Sort(names)
 	return names
 }

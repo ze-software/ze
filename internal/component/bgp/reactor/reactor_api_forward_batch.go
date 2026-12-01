@@ -189,7 +189,8 @@ func (a *reactorAPIAdapter) forwardUpdates(updateIDs []uint64, destinations []ne
 				lastErr = errForwardNoSource
 				if pluginName != "" && bound == nil {
 					if ackErr := a.r.recentUpdates.Ack(id, pluginName); ackErr != nil {
-						cacheLogger().Warn("cache ack after refused forward failed",
+						reportCacheAckFailure(pluginName, id, ackErr)
+						cacheLogger().Warn("cache ack after refused forward failed", "code", codeDoctorBGPCachePressure, "fix", fixCachePressure,
 							"id", id, "plugin", pluginName, "err", ackErr)
 					}
 				}
@@ -220,7 +221,8 @@ func (a *reactorAPIAdapter) forwardUpdates(updateIDs []uint64, destinations []ne
 
 			if pluginName != "" && bound == nil {
 				if ackErr := a.r.recentUpdates.Ack(id, pluginName); ackErr != nil {
-					cacheLogger().Warn("cache ack after forward failed",
+					reportCacheAckFailure(pluginName, id, ackErr)
+					cacheLogger().Warn("cache ack after forward failed", "code", codeDoctorBGPCachePressure, "fix", fixCachePressure,
 						"id", id, "plugin", pluginName, "err", ackErr)
 				}
 			}
@@ -382,7 +384,8 @@ func (a *reactorAPIAdapter) ReleaseUpdates(updateIDs []uint64, pluginName string
 	}
 	for _, id := range dedupIDs(updateIDs) {
 		if ackErr := a.r.recentUpdates.Ack(id, pluginName); ackErr != nil {
-			cacheLogger().Warn("cache ack on release failed",
+			reportCacheAckFailure(pluginName, id, ackErr)
+			cacheLogger().Warn("cache ack on release failed", "code", codeDoctorBGPCachePressure, "fix", fixCachePressure,
 				"id", id, "plugin", pluginName, "err", ackErr)
 		}
 	}

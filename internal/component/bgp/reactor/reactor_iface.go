@@ -120,7 +120,7 @@ func (r *Reactor) noteNeighborWatch(state neighborWatchState) (*neighborWatchSta
 		reactorLogger().Info("watching the kernel neighbor table for RFC 2545 third-party link-local next hops")
 	case neighborWatchStopped:
 		reactorLogger().Warn("the kernel neighbor table is not watched: a change to a router's neighbor entry is not seen until the watch runs again",
-			"error", state.err, "fix", neighborWatchFix(state.err))
+			"code", codeDoctorBGPNeighborWatchStopped, "error", state.err, "remedy", neighborWatchFix(state.err), "fix", "ze show neighbor ipv6")
 	case neighborWatchNotStarted:
 		panic("BUG: the neighbor watch worker published the not-started state")
 	default:
@@ -178,7 +178,10 @@ func (r *Reactor) refreshPeerLinkScopes() {
 
 	addresses, err := readAddressTable()
 	if err != nil {
-		reactorLogger().Error("refresh receive NEXT_HOP addresses", "error", err)
+		r.linkScopeFailure.Store(&watchRefreshFailure{err})
+		reactorLogger().Error("refresh receive NEXT_HOP addresses", "error", err, "code", codeDoctorBGPAddressReadFailed, "fix", "ze show interface brief")
+	} else {
+		r.linkScopeFailure.Store(nil)
 	}
 	connected := make([]netip.Prefix, len(addresses))
 	for i, address := range addresses {
@@ -187,6 +190,11 @@ func (r *Reactor) refreshPeerLinkScopes() {
 	// RFC 2545 Section 3: another router's Link-Local comes from the neighbor
 	// table, read once for the fan-out like the interface table.
 	neighbors := readNeighborView(r.neighborWatchState())
+	if neighbors.err != nil {
+		r.neighborRefreshFailure.Store(&watchRefreshFailure{neighbors.err})
+	} else {
+		r.neighborRefreshFailure.Store(nil)
+	}
 	for _, peer := range peers {
 		peer.mu.RLock()
 		session := peer.session

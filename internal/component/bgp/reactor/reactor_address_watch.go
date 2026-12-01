@@ -66,6 +66,8 @@ func (r *Reactor) startAddressWatch() {
 // (addressSync). superviseTableWatch keeps the watch open and starts it again
 // after a failure; changes and err are the first start's answer.
 func (r *Reactor) addressWatchWorker(ctx context.Context, table *addressSync, changes <-chan struct{}, err error) {
+	var published *neighborWatchState
+	defer func() { r.addressWatch.CompareAndSwap(published, nil) }()
 	status := addressWatchStatusUnknown
 	r.superviseTableWatch(ctx, tableWatch{
 		start: watchAddressTable,
@@ -75,15 +77,19 @@ func (r *Reactor) addressWatchWorker(ctx context.Context, table *addressSync, ch
 			if status != addressWatchStatusRunning {
 				reactorLogger().Info("watching the kernel interface address table for BGP listeners and RFC 2545 connected subnets")
 			}
+			published = &neighborWatchState{status: neighborWatchRunning}
+			r.addressWatch.Store(published)
 			status = addressWatchStatusRunning
 			// The table may have moved while no watch ran.
 			table.apply()
 		},
 		changed: table.apply,
 		stopped: func(err error) {
+			published = &neighborWatchState{status: neighborWatchStopped, err: err}
+			r.addressWatch.Store(published)
 			if status != addressWatchStatusStopped {
 				reactorLogger().Warn("the kernel interface address table is not watched: an address added after start gets no BGP listener, and RFC 2545 next hops are judged against the subnets read at session establishment and reload",
-					"error", err, "fix", addressWatchFix(err))
+					"code", codeDoctorBGPAddressWatchStopped, "error", err, "remedy", addressWatchRemedy(err), "fix", addressWatchFix(err))
 			}
 			status = addressWatchStatusStopped
 		},
@@ -101,9 +107,15 @@ const (
 	addressWatchStatusStopped
 )
 
-// addressWatchFix is the operator's next step for an address table that is
-// not watched because of err.
+// addressWatchFix is the command that inspects the failed backend.
 func addressWatchFix(err error) string {
+	if errors.Is(err, network.ErrAddressWatchNotRegistered) {
+		return "ze show interface brief"
+	}
+	return "dmesg | grep -i netlink"
+}
+
+func addressWatchRemedy(err error) string {
 	if errors.Is(err, network.ErrAddressWatchNotRegistered) {
 		return "run ze on Linux, where the kernel interface backend watches the address table; on another platform restart the BGP sessions after an address change"
 	}
@@ -134,10 +146,11 @@ type addressSync struct {
 func (s *addressSync) apply() {
 	prefixes, err := readAddressTable()
 	if err != nil {
-		reactorLogger().Error("read the interface address table", "error", err,
-			"fix", "none: ze reads it again on the next address change")
+		s.r.addressTableFailure.Store(&watchRefreshFailure{err})
+		reactorLogger().Error("read the interface address table", "error", err, "code", codeDoctorBGPAddressReadFailed, "fix", "ze show interface brief")
 		return
 	}
+	s.r.addressTableFailure.Store(nil)
 	current := addressSet(prefixes)
 	if s.applied == nil {
 		s.prefixes = prefixes

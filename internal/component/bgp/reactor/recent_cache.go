@@ -68,6 +68,8 @@ const warnInterval = 30 * time.Second
 //  6. Background goroutine force-evicts stalled entries (crashed plugin protection)
 //  7. Stop() shuts down background goroutine
 type RecentUpdateCache struct {
+	recipients   cacheRecipientIndex
+	lastEviction cacheEviction
 	mu           sync.RWMutex
 	clock        clock.Clock
 	entries      *seqmap.Map[uint64, *cacheEntry]
@@ -170,11 +172,12 @@ func (c *RecentUpdateCache) assignUnorderedBitLocked(name string) {
 	c.unorderedBit[name] = 0
 	cacheLogger().Error("no ack-tracking bit left for an unordered cache consumer; "+
 		"its entries will wait for the safety valve when it unregisters",
-		"plugin", name, "limit", 32)
+		"code", codeDoctorBGPCacheAckTracking, "fix", fixCachePressure, "plugin", name, "limit", 32)
 }
 
 // cacheEntry wraps an update with consumer tracking.
 type cacheEntry struct {
+	owedNames        uint64 // inline slots for the first 64 registered consumers
 	update           *ReceivedUpdate
 	pending          bool         // True between Add() and Activate(); not evictable
 	aborted          bool         // Lookup is closed; existing retains still own its bytes.
@@ -341,7 +344,8 @@ func (c *RecentUpdateCache) runGapScan() {
 		if !ok {
 			continue
 		}
-		cacheLogger().Warn("safety valve: force-evicting stalled entry",
+		c.lastEviction = cacheEviction{at: now, id: id, names: c.owedCacheNames(id, e)}
+		cacheLogger().Warn("safety valve: force-evicting stalled entry", "code", codeDoctorBGPCachePressure, "fix", fixCachePressure,
 			"id", id, "consumers", e.pendingConsumers,
 			"retained-for", now.Sub(e.retainedAt))
 		c.evictLocked(id, e)
@@ -419,7 +423,7 @@ func (c *RecentUpdateCache) Add(update *ReceivedUpdate) {
 	if c.maxEntries > 0 && c.entries.Len() >= c.maxEntries {
 		if now.Sub(c.lastWarnTime) >= warnInterval {
 			c.lastWarnTime = now
-			cacheLogger().Warn("cache exceeding soft limit",
+			cacheLogger().Warn("cache exceeding soft limit", "code", codeDoctorBGPCachePressure, "fix", fixCachePressure,
 				"current", c.entries.Len(), "limit", c.maxEntries)
 		}
 	}
@@ -562,7 +566,7 @@ func (c *RecentUpdateCache) Ack(id uint64, plugin string) error {
 		// Record the ack before it can evict, so UnregisterConsumer never
 		// decrements this entry a second time on this plugin's behalf.
 		e.ackedUnordered |= bit
-		c.ackEntryLocked(id, e)
+		c.ackEntryLocked(id, e, plugin)
 		if id > c.pluginLastAck[plugin] {
 			c.pluginLastAck[plugin] = id
 		}
@@ -608,11 +612,11 @@ func (c *RecentUpdateCache) Ack(id uint64, plugin string) error {
 		return true
 	})
 	for _, ref := range intermediates {
-		c.ackEntryLocked(ref.id, ref.entry)
+		c.ackEntryLocked(ref.id, ref.entry, plugin)
 	}
 
 	// Ack the target entry
-	c.ackEntryLocked(id, e)
+	c.ackEntryLocked(id, e, plugin)
 
 	// Update last ack for this plugin
 	c.pluginLastAck[plugin] = id
@@ -625,7 +629,8 @@ func (c *RecentUpdateCache) Ack(id uint64, plugin string) error {
 // to be applied when Activate() is called.
 // If all consumers have acked, the entry is evicted immediately.
 // Must be called with c.mu held.
-func (c *RecentUpdateCache) ackEntryLocked(id uint64, e *cacheEntry) {
+func (c *RecentUpdateCache) ackEntryLocked(id uint64, e *cacheEntry, name string) {
+	c.recipients.mark(e, id, name, false)
 	if e.pending {
 		// Fast plugin race: ack arrived before Activate
 		e.earlyAckCount++
@@ -661,6 +666,7 @@ func (c *RecentUpdateCache) evictLocked(id uint64, e *cacheEntry) {
 	fwdReleaseWithdrawnPathIDs(e.update)
 	returnReadBuffer(e.update.poolBuf)
 	e.update.returnFwdHandles()
+	c.recipients.forgetOverflow(id)
 	c.entries.Delete(id)
 	if id > c.highestFullyAcked {
 		c.highestFullyAcked = id
@@ -732,6 +738,7 @@ func (c *RecentUpdateCache) Delete(id uint64) bool {
 		fwdReleaseWithdrawnPathIDs(e.update)
 		returnReadBuffer(e.update.poolBuf)
 		e.update.returnFwdHandles()
+		c.recipients.forgetOverflow(id)
 		c.entries.Delete(id)
 		return true
 	}
@@ -835,6 +842,7 @@ func (c *RecentUpdateCache) RegisterConsumer(name string) {
 	// early return between them from creating one (ai/rules/evidence.md).
 	c.consumerFloor[name] = c.highestAddedID
 	c.pluginLastAck[name] = c.highestAddedID
+	c.recipients.register(name)
 }
 
 // UnregisterConsumer removes a cache-consumer plugin and adjusts pending counts.
@@ -856,6 +864,7 @@ func (c *RecentUpdateCache) UnregisterConsumer(name string) {
 	if !ok {
 		return
 	}
+	owed := c.unregisterCacheRecipient(name)
 	delete(c.pluginLastAck, name)
 	bit, isUnordered := c.unorderedBit[name]
 	floor := c.consumerFloor[name]
@@ -868,8 +877,11 @@ func (c *RecentUpdateCache) UnregisterConsumer(name string) {
 	// Leave them to the gap safety valve instead; that is a delayed buffer
 	// return, not a dropped route.
 	if isUnordered && bit == 0 {
-		cacheLogger().Warn("unordered consumer unregistered without ack tracking; "+
-			"its entries wait for the safety valve", "plugin", name)
+		if owed {
+			reportMissingAckTracking(name)
+			cacheLogger().Warn("unordered consumer unregistered without ack tracking; "+
+				"its entries wait for the safety valve", "code", codeDoctorBGPCacheAckTracking, "fix", fixCachePressure, "plugin", name)
+		}
 		return
 	}
 

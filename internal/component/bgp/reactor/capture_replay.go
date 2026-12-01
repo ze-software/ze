@@ -13,6 +13,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ze-software/ze/internal/component/bgp/capturediag"
+
 	"github.com/ze-software/ze/internal/core/capture"
 	"github.com/ze-software/ze/internal/core/clock"
 	"github.com/ze-software/ze/internal/core/slogutil"
@@ -193,7 +195,8 @@ func (selected captureSelection) open() (*sessionCapture, error) {
 // an error.
 func (sc *sessionCapture) rotateAside() {
 	if err := os.Rename(sc.path, sc.path+rotatedSuffix); err != nil && !os.IsNotExist(err) {
-		slogutil.LazyLogger(captureLogSubsystem)().Warn("capture file could not be moved aside; it will be overwritten",
+		capturediag.Report(sc.header.Peer+" rename", "Could not preserve previous capture "+sc.path+": "+err.Error())
+		slogutil.LazyLogger(captureLogSubsystem)().Warn("capture file could not be moved aside; it will be overwritten", "code", capturediag.CodeIncomplete, "fix", capturediag.Fix,
 			"path", sc.path, "error", err)
 	}
 }
@@ -214,12 +217,14 @@ func (sc *sessionCapture) openFile() error {
 	}
 	log := slogutil.LazyLogger(captureLogSubsystem)
 	if closeErr := f.Close(); closeErr != nil {
-		log().Warn("closing a capture file whose header failed", "path", sc.path, "error", closeErr)
+		capturediag.Report(sc.header.Peer+" cleanup-close", "Could not close incomplete capture "+sc.path+": "+closeErr.Error())
+		log().Warn("closing a capture file whose header failed", "code", capturediag.CodeIncomplete, "fix", capturediag.Fix, "path", sc.path, "error", closeErr)
 	}
 	// Leave no empty file behind: an operator who finds one reads it as a
 	// capture that recorded nothing, not as a capture that never opened.
 	if rmErr := os.Remove(sc.path); rmErr != nil {
-		log().Warn("removing a capture file whose header failed", "path", sc.path, "error", rmErr)
+		capturediag.Report(sc.header.Peer+" cleanup-remove", "Could not remove incomplete capture "+sc.path+": "+rmErr.Error())
+		log().Warn("removing a capture file whose header failed", "code", capturediag.CodeIncomplete, "fix", capturediag.Fix, "path", sc.path, "error", rmErr)
 	}
 	sc.file = nil
 	sc.enc = nil
@@ -250,7 +255,8 @@ func (sc *captureInput) recordMessage(ts time.Time, msgType uint8, wire []byte, 
 func (sc *captureInput) recordConfig(ts time.Time, op, txID string, payload []byte) {
 	safe, err := capture.RedactPayload(payload)
 	if err != nil {
-		slogutil.LazyLogger(captureLogSubsystem)().Warn("config payload could not be parsed for redaction; recording a placeholder",
+		capturediag.Report(sc.header.Peer+" redact", "Recorded a placeholder for "+op+" in "+sc.path+" because its config payload could not be redacted.")
+		slogutil.LazyLogger(captureLogSubsystem)().Warn("config payload could not be parsed for redaction; recording a placeholder", "code", capturediag.CodeIncomplete, "fix", capturediag.Fix,
 			"op", op, "tx-id", txID, "error", err)
 	}
 	it := sc.get()
@@ -352,7 +358,9 @@ func (sc *sessionCapture) writeItem(it *captureItem, rotated bool) {
 	case errors.Is(err, capture.ErrLimitReached):
 		sc.atLimit(it, rotated)
 	case err != nil:
-		sc.logWriteError("event", err)
+		sc.recordStop(err.Error(), "directory <writable-directory>")
+		slogutil.LazyLogger(captureLogSubsystem)().Warn("bgp capture write failed; capture stopped",
+			"code", codeDoctorBGPCaptureStopped, "path", sc.path, "error", err, "fix", peerShowFix(sc.header.Peer))
 		sc.terminate()
 	}
 }
@@ -388,23 +396,29 @@ func (sc *sessionCapture) markDrops(ts time.Time) {
 func (sc *sessionCapture) atLimit(it *captureItem, rotated bool) {
 	log := slogutil.LazyLogger(captureLogSubsystem)
 	if sc.onLimit == CaptureLimitStop {
+		sc.recordStop("configured maximum size reached", "on-limit rotate")
 		sc.terminate()
 		return
 	}
 	if rotated {
-		log().Warn("capture event does not fit an empty capture file; capture stopped",
+		sc.recordStop("event exceeds the maximum size of an empty capture file", "maximum-size <megabytes>")
+		log().Warn("capture event does not fit an empty capture file; capture stopped", "code", codeDoctorBGPCaptureStopped, "fix", peerShowFix(sc.header.Peer),
 			"path", sc.path, "maximum-size-bytes", sc.limit, "event-bytes", len(it.data))
 		sc.terminate()
 		return
 	}
 	sc.closeFile()
 	if err := os.Rename(sc.path, sc.path+rotatedSuffix); err != nil {
-		log().Warn("capture rotation failed; capture stopped", "path", sc.path, "error", err)
+		sc.recordStop(err.Error(), "directory <writable-directory>")
+		log().Warn("capture rotation failed; capture stopped", "code", codeDoctorBGPCaptureStopped,
+			"path", sc.path, "error", err, "fix", peerShowFix(sc.header.Peer))
 		sc.stopped = true
 		return
 	}
 	if err := sc.openFile(); err != nil {
-		log().Warn("capture could not reopen after rotation; capture stopped", "path", sc.path, "error", err)
+		sc.recordStop(err.Error(), "directory <writable-directory>")
+		log().Warn("capture could not reopen after rotation; capture stopped", "code", codeDoctorBGPCaptureStopped,
+			"path", sc.path, "error", err, "fix", peerShowFix(sc.header.Peer))
 		sc.stopped = true
 		return
 	}
@@ -605,6 +619,7 @@ func (r *Reactor) CaptureConfigEvent(op, txID string, payload []byte) {
 }
 
 func (sc *sessionCapture) logWriteError(what string, err error) {
-	slogutil.LazyLogger(captureLogSubsystem)().Warn("bgp capture write failed",
+	capturediag.Report(sc.header.Peer+" "+what, "Capture "+sc.path+" failed at "+what+": "+err.Error())
+	slogutil.LazyLogger(captureLogSubsystem)().Warn("bgp capture write failed", "code", capturediag.CodeIncomplete, "fix", capturediag.Fix,
 		"path", sc.path, "what", what, "error", err)
 }

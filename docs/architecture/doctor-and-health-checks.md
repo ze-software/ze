@@ -1607,8 +1607,8 @@ and the `set` of `behavior op-queue-size` for a full queue. The reactor also
 registers the `bgp` health row over its own constants of the stuck, flap and
 EOR codes, so the row and the raises share one spelling. The reactor's
 `bgp-runtime` check registers at the `runtime` phase beside
-`bgp-source-receipt-issuer`; it declares no bus warning code, so these warnings
-stay `recent-events` rows.
+`bgp-source-receipt-issuer`. A live queue finding names the current session
+whose administrative close or binding restart could not be queued.
 <!-- source: internal/component/bgp/reactor/register_diagnostic.go -- sessionEventCodes, init -->
 <!-- source: internal/component/bgp/reactor/session_prefix.go -- peerShowFix, prefixMaximumFix, prefixRefreshFix, raiseSendHoldExpired -->
 <!-- source: internal/component/bgp/reactor/register_doctor_runtime.go -- bgpRuntimeDiagnostics -->
@@ -2260,6 +2260,48 @@ needs no reactor.
 | `doctor-bgp-dynamic-peer-refused` | error | Each dynamic group that refused a member, with the count since it was installed, the last refusal and its time | The command recorded for the last refusal |
 | `doctor-bgp-rfc8212-no-policy` | warning | An established dynamic member whose OPEN selected EBGP and whose group supplies no import or export policy | The group policy command for the missing direction |
 | `doctor-bgp-default-originate-not-sent` | error | Each family whose latest default-route origination or configured renewal failed on the current session, with the peer address and reason. A renewed default clears the finding when its announcement is written to the session. A working condition intentionally withholding the default also clears it. A filter can become unavailable at replay commit after preparation succeeded | The family's filter command for a filter error, or the command to inspect the peer for a session or next-hop failure |
+
+| `doctor-bgp-listener-down` | error | The configured passive endpoint has no accepting socket. The row carries the last bind failure while the endpoint has a claimant | Inspect the local address or the port holder named by the bind error |
+| `doctor-bgp-address-watch-stopped`, `doctor-bgp-neighbor-watch-stopped` | warning | The kernel stopped delivering address or neighbor changes, or the last attempt to refresh neighbor state failed | The backend-specific remedy from the failed subscription or table read |
+| `doctor-bgp-bfd-unavailable` | error for strict peers, warning otherwise | The BFD service was absent, the engine refused the named peer's session, or it stopped | `ze show bfd sessions` |
+| `doctor-bgp-plugins-not-ready` | error | A selected startup plugin missed its readiness deadline or a barrier plugin missed a peer-up delivery. The peer list includes successful End-of-RIB writes while the corresponding process was missing | `ze show plugin list` |
+| `doctor-bgp-family-not-negotiated` | warning | An established peer did not negotiate an explicitly configured family, including one allowed by mismatch policy | Enable the family remotely or delete its local configuration and commit |
+| `doctor-bgp-read-paused` | warning | A session waits for a read buffer at the stated shared byte budget | Increase `environment reactor forward-pool-max-bytes` |
+| `doctor-bgp-cache-pressure` | warning | The recent UPDATE cache exceeds its soft limit, a recipient still owes an acknowledgement after the safety interval, or the safety valve evicted a recent entry. An API retain alone carries no plugin name | `ze show cache` |
+| `doctor-bgp-paths-limit-unenforced` | warning | The named family negotiated an ADD-PATH ceiling in a direction where no loaded splitter counts paths | Load its decoder or remove the family |
+| `doctor-bgp-context-exhausted` | error | A constructed send or receive encoding context has no registry ID. The affected forwarding path skips ASN width and ADD-PATH conversion | Restart Ze using the service or process command printed by doctor |
+| `doctor-bgp-capture-stopped` | warning | The selected session stopped recording after it opened its capture file. The row names the file and size or I/O failure | Inspect the capture settings, disk and named file, then start a fresh capture |
+| `doctor-bgp-recovery-owner-missing` | error | A source withdrawal needed route election. The RIB recovery command has no owner or its owner cannot receive this source's UPDATEs | Configure the recovery provider or repair the reported source or endpoint grant and commit |
+
+A failed listener address read and a failed peer next-hop address read have
+independent rows under `doctor-bgp-address-read-failed`. Each clears when its
+own reader succeeds. An unordered cache consumer beyond the 32 cleanup slots
+has a `doctor-bgp-cache-ack-tracking` row until it unregisters. If it still
+owed an UPDATE, recent events also record the delayed cleanup.
+
+Recent events record a failed accept, an uncredited plugin readiness signal,
+an outgoing next hop lacking a link-local address, a BFD start timer expiry
+and a reset during route recovery. A PATHS-LIMIT incident says which routes
+were dropped, which withdrawals kept their slots, or why the speaker sent
+paths in arrival order. The runtime family row covers an unsupported splitter.
+A capture incident names the generation, record or configuration detail lost
+while writing the file.
+
+<!-- source: internal/component/bgp/reactor/doctor_runtime_incidents.go -- reportPathsLimitIncident, reportRecoveryReset, reportAcceptFailure -->
+<!-- test: internal/component/bgp/reactor/doctor_runtime_incidents_test.go TestDoctorAddressTableReadRecovery -->
+<!-- test: internal/component/bgp/reactor/doctor_runtime_incidents_test.go TestDoctorUnorderedCacheTracking -->
+
+GTSM publication failures use the GTSM component's existing
+`doctor-gtsm-kernel-state` check. The kernel inspection identifies the affected
+peers and missing protection. A capture that could never open its first file
+uses `doctor-bgp-capture-directory`.
+<!-- source: internal/component/bgp/reactor/doctor_live.go -- Reactor.liveReactorFindings, Peer.livePeerFindings -->
+<!-- source: internal/component/bgp/reactor/doctor_plugin_readiness.go -- Reactor.pluginReadinessFindings, Peer.noteMarkerReadiness -->
+<!-- source: internal/component/bgp/reactor/doctor_cache_pressure.go -- RecentUpdateCache.pressureFinding -->
+<!-- source: internal/component/bgp/reactor/doctor_recovery_owner.go -- Reactor.recoveryOwnerFinding, recoveryGrantFix -->
+<!-- test: internal/component/bgp/reactor/doctor_runtime_convergence_test.go TestBGPRuntimeListenerDown -->
+<!-- test: internal/component/bgp/reactor/doctor_runtime_resources_test.go TestBGPRuntimePluginsNotReady -->
+<!-- test: internal/component/bgp/reactor/doctor_cache_pressure_test.go TestDoctorCacheNamesOnlyOwedRecipients -->
 
 The server package spells `doctor-bgp-open-validation-unavailable`, because
 the reactor imports it: `askOpenValidators` logs each plugin it could not ask

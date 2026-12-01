@@ -370,6 +370,27 @@ ze cli -c "show bgp peer list"  # brief peer list with state
 ze cli -c "show bgp"            # summary table with uptime and prefix counts
 ```
 
+Run `ze show doctor` against the running daemon when a peer is missing routes.
+If a listener failed, its row names the local address, port and bind error.
+A BFD failure names the peer and says whether strict mode holds it down.
+Inspect its profile and liveness with `ze show bfd sessions`. A family absent
+from negotiation needs attention on the remote peer or removal from the local
+peer's configuration.
+
+A plugin-readiness error names the missing process. A peer listed alongside
+it sent End-of-RIB while that process was unavailable. Inspect the process
+with `ze show plugin list`. A recovery-owner error concerns the source of a
+withdrawn route. Commit the editor commands in that row to install the RIB
+provider or grant it the source's UPDATEs.
+
+Read-buffer and cache findings can occur together. `ze show cache` lists the
+retained UPDATEs. Doctor names consumers still owing acknowledgements and the
+last recently evicted UPDATE. Inspect those plugins before raising
+`environment reactor forward-pool-max-bytes`. A stopped capture names its
+file and the recording error. For a size limit, review the peer's `capture
+maximum-size` and `capture on-limit` settings before starting a new capture.
+An exhausted encoding registry requires the daemon restart printed by doctor.
+
 ## Kernel Capability Refusal
 
 Ze refuses to start when the configuration uses a subsystem this kernel cannot

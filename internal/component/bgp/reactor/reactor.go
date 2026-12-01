@@ -416,7 +416,14 @@ type Reactor struct {
 	// neighborWatchWorker runs (reactor_iface.go). Nil until the worker
 	// publishes its first state, which neighborWatchState reports as
 	// not started rather than as running.
-	neighborWatch atomic.Pointer[neighborWatchState]
+	neighborWatch          atomic.Pointer[neighborWatchState]
+	addressWatch           atomic.Pointer[neighborWatchState]
+	addressTableFailure    atomic.Pointer[watchRefreshFailure]
+	linkScopeFailure       atomic.Pointer[watchRefreshFailure]
+	neighborRefreshFailure atomic.Pointer[watchRefreshFailure]
+	// bindFailures retains the last refusal only while the endpoint is configured.
+	// All access holds r.mu.
+	bindFailures map[listenerSpec]listenerFailure
 
 	// orderedIngressSteps is the unified, stage-ordered ingress pipeline: the
 	// engine's loop-detection step plus the reactor-bound per-peer policy
@@ -2219,10 +2226,24 @@ func (r *Reactor) startListenerForAddressPort(addr netip.Addr, port int) error {
 		// an API call, a dynamic group a reload added, an address the kernel
 		// added) reports this one refusal, so the operator reads the same
 		// address, port, owner, cause and fix whichever route met it.
-		return r.listenRefusal(addr, port, err)
+		refusal := r.listenRefusal(addr, port, err)
+		if r.bindFailures == nil {
+			r.bindFailures = make(map[listenerSpec]listenerFailure)
+		}
+		for _, spec := range r.listenerSpecs() {
+			if spec.port == port && sameTransportAddress(spec.addr, addr) {
+				r.bindFailures[spec] = listenerFailure{refusal.Error(), refusal.Fix()}
+			}
+		}
+		return refusal
 	}
 
 	r.listeners[lkey] = listener
+	for spec := range r.bindFailures {
+		if spec.port == port && sameTransportAddress(spec.addr, addr) {
+			delete(r.bindFailures, spec)
+		}
+	}
 	return nil
 }
 
@@ -2232,6 +2253,7 @@ func (r *Reactor) startListenerForAddressPort(addr netip.Addr, port int) error {
 // Must be called with r.mu held.
 func (r *Reactor) stopAllListeners() {
 	r.listenersStarted = false
+	clear(r.bindFailures)
 	for key, listener := range r.listeners {
 		listener.Stop()
 		waitCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)

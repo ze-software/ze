@@ -60,12 +60,12 @@ func TestGTSMKernelStateDoctorCheckRegistered(t *testing.T) {
 	}
 
 	diagnostic.RegisterBuiltinCodes()
-	meta := diagnostic.Lookup(doctorKernelStateCode)
+	meta := diagnostic.Lookup(CodeDoctorKernelState)
 	if meta == nil {
-		t.Fatalf("diagnostic code %q is not registered", doctorKernelStateCode)
+		t.Fatalf("diagnostic code %q is not registered", CodeDoctorKernelState)
 	}
 	if meta.Title == "" || meta.Description == "" {
-		t.Fatalf("diagnostic code %q has no title or description", doctorKernelStateCode)
+		t.Fatalf("diagnostic code %q has no title or description", CodeDoctorKernelState)
 	}
 }
 
@@ -107,7 +107,10 @@ func TestGTSMKernelStateDoctorCheckRefusesToGuessWithoutADerivation(t *testing.T
 	if len(diags) != 1 {
 		t.Fatalf("diagnostics = %d, want 1", len(diags))
 	}
-	if diags[0].Code != doctorKernelStateCode || diags[0].Severity != diagnostic.SeverityWarning {
-		t.Fatalf("diagnostic = %+v, want a %s warning", diags[0], doctorKernelStateCode)
+	if diags[0].Code != CodeDoctorKernelState || diags[0].Severity != diagnostic.SeverityWarning {
+		t.Fatalf("diagnostic = %+v, want a %s warning", diags[0], CodeDoctorKernelState)
+	}
+	if diags[0].Fix != "ze schema show ze-bgp-conf" {
+		t.Errorf("missing BGP engine fix = %q", diags[0].Fix)
 	}
 }

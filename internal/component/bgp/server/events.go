@@ -289,12 +289,18 @@ func onMessageReceived(s *pluginserver.Server, encoder *format.JSONEncoder, peer
 			}
 			output, err := envelopeCache.wrap(deliveryPeer, &msg, proc, output)
 			if err != nil {
-				logger().Warn("BGP UPDATE event envelope refused", "proc", proc.Name(), "message-id", msg.MessageID, "err", err)
 				continue
 			}
 			delivery = process.EventDelivery{Output: output, Result: results}
 		}
+		tracked := msg.CacheDelivery != nil && proc.IsCacheConsumer()
+		if tracked {
+			msg.CacheDelivery.NoteCacheDelivery(msg.MessageID, proc.Name(), true)
+		}
 		if !proc.Deliver(delivery) {
+			if tracked {
+				msg.CacheDelivery.NoteCacheDelivery(msg.MessageID, proc.Name(), false)
+			}
 			continue
 		}
 		sent++
@@ -306,6 +312,9 @@ func onMessageReceived(s *pluginserver.Server, encoder *format.JSONEncoder, peer
 	var cacheCount int
 	for range sent {
 		r := <-results
+		if msg.CacheDelivery != nil && !r.CacheConsumer {
+			msg.CacheDelivery.NoteCacheDelivery(msg.MessageID, r.ProcName, false)
+		}
 		if r.Err != nil && s.Context().Err() == nil {
 			logger().Error("OnMessageReceived write failed", "proc", r.ProcName, "err", r.Err)
 		} else if r.CacheConsumer {
@@ -455,13 +464,21 @@ func onMessageBatchReceived(s *pluginserver.Server, encoder *format.JSONEncoder,
 				output, _ := fmtCache.get(proc.FormatCacheKey())
 				output, err := envelopeCache.wrap(peer, msg, proc, output)
 				if err != nil {
-					logger().Warn("BGP UPDATE event envelope refused", "proc", proc.Name(), "message-id", msg.MessageID, "err", err)
 					continue
 				}
 				delivery = process.EventDelivery{Output: output}
 			}
-			if proc.Deliver(delivery) && proc.IsCacheConsumer() {
-				cacheCount++
+			consumer := proc.IsCacheConsumer()
+			tracked := msg.CacheDelivery != nil && consumer
+			if tracked {
+				msg.CacheDelivery.NoteCacheDelivery(msg.MessageID, proc.Name(), true)
+			}
+			if proc.Deliver(delivery) {
+				if consumer {
+					cacheCount++
+				}
+			} else if tracked {
+				msg.CacheDelivery.NoteCacheDelivery(msg.MessageID, proc.Name(), false)
 			}
 		}
 
@@ -915,7 +932,8 @@ func deliverPeerState(s *pluginserver.Server, peer *plugin.PeerInfo, procs []*pr
 	reactor := s.Reactor()
 	if reactor == nil {
 		if barrier > 0 {
-			logger().Warn("no reactor to hold the peer-up barrier; end-of-rib will not wait for plugin registration",
+			report.RaiseErrorFixOnce("bgp", diagnostic.CodeDoctorInternalDefect, "peer-up registration", report.FitMessage("No BGP reactor is available to track plugin registration for "+peerAddr+"."), "ze show errors", time.Minute)
+			logger().Warn("no reactor to hold the peer-up barrier", "code", diagnostic.CodeDoctorInternalDefect, "fix", "ze show errors",
 				"peer", peerAddr, "plugins", barrier)
 		}
 		barrier = 0
@@ -925,6 +943,13 @@ func deliverPeerState(s *pluginserver.Server, peer *plugin.PeerInfo, procs []*pr
 	// waitPeerUpBarrier returns from immediately, so the common case costs a
 	// count over an already-materialized slice and nothing else.
 	if barrier > 0 {
+		if peer.PeerUpReceipt != nil {
+			for _, proc := range procs {
+				if procRequiresPeerUpBarrier(proc) {
+					peer.PeerUpReceipt.ExpectPeerUp(proc.Name())
+				}
+			}
+		}
 		reactor.SetPeerUpBarrier(peerAddr, barrier)
 	}
 
@@ -976,7 +1001,7 @@ func deliverPeerState(s *pluginserver.Server, peer *plugin.PeerInfo, procs []*pr
 			// Says so: the only other trace of a refused delivery is the peer's
 			// End-of-RIB quietly meaning less than it claims.
 			if barrier > 0 && procRequiresPeerUpBarrier(proc) {
-				logger().Warn("peer-up event refused by a plugin that registers this peer",
+				logger().Warn("peer-up event refused by a plugin that registers this peer", "code", CodeDoctorBGPPluginsNotReady, "fix", PluginEventsUndeliveredFix,
 					"peer", peerAddr, "proc", proc.Name())
 			}
 			continue
@@ -990,6 +1015,9 @@ func deliverPeerState(s *pluginserver.Server, peer *plugin.PeerInfo, procs []*pr
 		// sets Up and captures the peer-up cut. A failed delivery is not an
 		// acknowledgement, so it is not counted (ai/rules/evidence.md).
 		if barrier > 0 && r.Err == nil && procRequiresPeerUpBarrier(proc) {
+			if peer.PeerUpReceipt != nil {
+				peer.PeerUpReceipt.AcknowledgePeerUp(proc.Name())
+			}
 			reactor.SignalPeerUpBarrier(peerAddr)
 			acknowledged++
 		}
@@ -1001,7 +1029,10 @@ func deliverPeerState(s *pluginserver.Server, peer *plugin.PeerInfo, procs []*pr
 	// End-of-RIB goes out now instead of waiting out a timeout that cannot
 	// change the outcome, and say what the marker no longer proves.
 	if barrier > 0 && acknowledged < barrier {
-		logger().Warn("end-of-rib will not imply every plugin registered this peer",
+		if peer.PeerUpReceipt != nil {
+			peer.PeerUpReceipt.PeerUpRefused()
+		}
+		logger().Warn("end-of-rib will not imply every plugin registered this peer", "code", CodeDoctorBGPPluginsNotReady, "fix", PluginEventsUndeliveredFix,
 			"peer", peerAddr, "acknowledged", acknowledged, "expected", barrier)
 		reactor.SetPeerUpBarrier(peerAddr, acknowledged)
 	}
@@ -1210,6 +1241,17 @@ const (
 	// eorEmitFailureMessage explains an EOR EventBus emit failure in operator terms.
 	eorEmitFailureMessage = "BGP End-of-RIB event could not be delivered on the event bus; subscribers missed the End-of-RIB transition"
 )
+
+// reportUpdateEnvelopeFailure identifies the recipient that never received this
+// UPDATE. A formatting failure occurs before queue admission or a cache handoff.
+func reportUpdateEnvelopeFailure(process string, id uint64, err error) {
+	logger().Warn("BGP UPDATE event envelope refused", "proc", process, "message-id", id, "err", err,
+		"code", CodeDoctorBGPPluginEventsUndelivered, "fix", PluginEventsUndeliveredFix)
+	var msg textbuf.Buffer
+	msg.Str("BGP process ").Str(process).Str(" missed UPDATE ").Uint(id).Str(" because its event envelope could not be built: ").Err(err)
+	report.RaiseErrorFixOnce(reportSourceBGP, CodeDoctorBGPPluginEventsUndelivered, fitReportSubject("envelope "+process),
+		report.FitMessage(msg.String()), PluginEventsUndeliveredFix, time.Minute)
+}
 
 // fitReportSubject bounds a report-bus subject to report.SubjectMax on a UTF-8
 // rune boundary so an overlong peer/family label is never silently rejected.

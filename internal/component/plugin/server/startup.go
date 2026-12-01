@@ -130,6 +130,8 @@ func (s *Server) stageTransition(ctx context.Context, coord *plugin.StartupCoord
 func (s *Server) runPluginStartup() {
 	defer s.wg.Done()
 
+	s.apiShares.expect(s.config.Plugins)
+
 	// Phase 1: Auto-load plugins for config paths (e.g., bgp, interface, fib).
 	// Config-path plugins run first because they establish infrastructure
 	// (like the BGP reactor) that explicit and family plugins depend on.
@@ -149,6 +151,7 @@ func (s *Server) runPluginStartup() {
 		s.refuseBootAutoLoad("family", err)
 		return
 	}
+	s.apiShares.expect(autoLoadConfigPaths)
 	autoCount := len(autoLoadConfigPaths)
 	// The endpoints dependency resolution added beside the written ones start
 	// in the explicit phase, which records no reason, so they are recorded
@@ -197,6 +200,7 @@ func (s *Server) runPluginStartup() {
 		return
 	}
 	if len(autoLoadFamilies) > 0 {
+		s.apiShares.expect(autoLoadFamilies)
 		logger().Debug("auto-loading plugins for unclaimed families",
 			"count", len(autoLoadFamilies))
 

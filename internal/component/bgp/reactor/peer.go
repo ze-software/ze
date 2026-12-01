@@ -29,6 +29,7 @@ import (
 	"github.com/ze-software/ze/internal/component/bgp/message"
 	"github.com/ze-software/ze/internal/component/bgp/policychain"
 	"github.com/ze-software/ze/internal/component/bgp/rib"
+	bgpserver "github.com/ze-software/ze/internal/component/bgp/server"
 	bgptypes "github.com/ze-software/ze/internal/component/bgp/types"
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/core/bgp/attribute"
@@ -38,6 +39,7 @@ import (
 	"github.com/ze-software/ze/internal/core/clock"
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/network"
+	"github.com/ze-software/ze/internal/core/privilege"
 	"github.com/ze-software/ze/internal/core/report"
 	"github.com/ze-software/ze/internal/core/slogutil"
 	"github.com/ze-software/ze/internal/core/source"
@@ -227,11 +229,12 @@ const DefaultOpQueueSize = 10000
 // Note: Route persistence across reconnects is delegated to external API programs.
 // See capability contract for route-refresh handling.
 type Peer struct {
-	settings       *PeerSettings
-	resolvedPeerAS atomic.Uint32 // Lock-free mirror of settings.PeerAS for publishDeliveryGraphLocked
-	clock          clock.Clock
-	dialer         network.Dialer
-	session        *Session
+	recoveryProviderMiss atomic.Bool // this source lost a withdrawal election
+	settings             *PeerSettings
+	resolvedPeerAS       atomic.Uint32 // Lock-free mirror of settings.PeerAS for publishDeliveryGraphLocked
+	clock                clock.Clock
+	dialer               network.Dialer
+	session              *Session
 
 	// defaultOriginateRefusalLog bounds the Warn for a default-originate route
 	// the builder refuses to one line per second for this peer. The refusal
@@ -1130,7 +1133,8 @@ func (p *Peer) signalAPIReadyContext(ctx context.Context, sender plugin.Sender, 
 		if sender.IsOperator() {
 			return nil
 		}
-		routesLogger().Warn("plugin session ready names no process, so this peer cannot tell which of its route-pushing processes reported",
+		reportUncreditedReadiness(p.settings.Address.String(), "Readiness signal names no plugin process")
+		routesLogger().Warn("plugin session ready names no process, so this peer cannot tell which of its route-pushing processes reported", "code", codeDoctorBGPReadinessUncredited, "fix", exampleShowBGPPeerList,
 			"peer", p.settings.Address.String())
 		return errors.New("plugin session ready requires a named process; explicit operator readiness is a no-op")
 	}
@@ -1344,7 +1348,8 @@ func (p *Peer) waitPeerUpBarrier(session *Session) peerUpBarrierOutcome {
 	case <-session.Done():
 		return peerUpBarrierSessionEnded
 	case <-p.clock.After(peerUpBarrierTimeout):
-		routesLogger().Warn("peer-up barrier timeout; end-of-rib no longer implies every plugin registered this peer",
+		session.pluginReadiness.PeerUpRefused()
+		routesLogger().Warn("peer-up barrier timeout; end-of-rib no longer implies every plugin registered this peer", "code", bgpserver.CodeDoctorBGPPluginsNotReady, "fix", bgpserver.PluginEventsUndeliveredFix,
 			"peer", p.settings.Address,
 			"acknowledged", p.peerUpCount.Load(),
 			"expected", expected,
@@ -1408,7 +1413,8 @@ func (p *Peer) setEncodingContexts(neg *capability.Negotiated) {
 	if p.recvCtx != nil {
 		id, err := bgpctx.Registry.Register(p.recvCtx)
 		if err != nil {
-			reactorLogger().Error("context ID exhausted for recv context", "peer", p.addrString, "error", err)
+			reactorLogger().Error("context ID exhausted for recv context", "code", codeDoctorBGPContextExhausted,
+				"peer", p.addrString, "error", err, "fix", privilege.RestartRemedy())
 		} else {
 			p.recvCtxID = id
 		}
@@ -1419,7 +1425,8 @@ func (p *Peer) setEncodingContexts(neg *capability.Negotiated) {
 	if sctx != nil {
 		id, err := bgpctx.Registry.Register(sctx)
 		if err != nil {
-			reactorLogger().Error("context ID exhausted for send context", "peer", p.addrString, "error", err)
+			reactorLogger().Error("context ID exhausted for send context", "code", codeDoctorBGPContextExhausted,
+				"peer", p.addrString, "error", err, "fix", privilege.RestartRemedy())
 		} else {
 			p.sendCtxID = id
 		}
@@ -2424,6 +2431,11 @@ func (p *Peer) teardownOf(target *Session, notice teardownNotice, automatic bool
 	// teardown so it can send EOR before executing the teardown. This ensures
 	// proper BGP protocol sequencing: routes + EOR + NOTIFICATION.
 	if session != nil && session.sendingInitialRoutes.Load() != 0 {
+		if notice.subcode == message.NotifyCeaseAdminShutdown {
+			session.adminCloseRefused.Store(len(p.opQueue) >= p.opQueueMax)
+		} else if target != nil && notice.subcode == message.NotifyCeaseOtherConfigChange {
+			session.bindingRestartRefused.Store(len(p.opQueue) >= p.opQueueMax)
+		}
 		if len(p.opQueue) < p.opQueueMax {
 			p.opQueue = append(p.opQueue, peerOp{
 				Type: PeerOpTeardown, Notice: notice, Automatic: automatic, TeardownSession: target,

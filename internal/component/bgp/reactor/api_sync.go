@@ -10,6 +10,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	bgpserver "github.com/ze-software/ze/internal/component/bgp/server"
 	"github.com/ze-software/ze/internal/component/plugin"
 )
 
@@ -29,6 +30,8 @@ const peerUpBarrierTimeout = 2 * time.Second
 
 // aPISyncState tracks API process synchronization state.
 type aPISyncState struct {
+	bootTimeout     atomic.Bool
+	bootPluginNames []string // copied once at arming; immutable until the next start
 	// processCount is the number of API processes that must send ready.
 	// Accessed from multiple goroutines (startup adds, reactor reads).
 	processCount atomic.Int32
@@ -63,6 +66,13 @@ type aPISyncState struct {
 // with any signal method. Only a standalone reactor calls it (startAPIServer);
 // a borrow-mode reactor never waits on the barrier, so it never arms it.
 func (r *Reactor) SetAPIProcessCount(count int) {
+	r.bootTimeout.Store(false)
+	r.bootPluginNames = nil
+	if r.config != nil {
+		for _, cfg := range r.config.Plugins {
+			r.bootPluginNames = append(r.bootPluginNames, cfg.Name)
+		}
+	}
 	r.processCount.Store(int32(count))
 	r.readyCount.Store(0)
 	if r.apiTimeout == 0 {
@@ -136,10 +146,11 @@ func (r *Reactor) WaitForAPIReady() {
 	case <-r.apiReady:
 		return
 	case <-r.clock.After(r.apiTimeout):
-		slog.Warn("api timeout", "ready", r.readyCount.Load(), "expected", r.processCount.Load())
+		r.bootTimeout.Store(true)
+		slog.Warn("api timeout", "code", bgpserver.CodeDoctorBGPPluginsNotReady, "fix", bgpserver.PluginEventsUndeliveredFix, "ready", r.readyCount.Load(), "expected", r.processCount.Load())
 		r.signalAllReady()
 	case <-ctxDone:
-		slog.Warn("api wait canceled", "ready", r.readyCount.Load(), "expected", r.processCount.Load())
+		slog.Debug("api wait canceled", "ready", r.readyCount.Load(), "expected", r.processCount.Load())
 		r.signalAllReady()
 	}
 }
@@ -203,9 +214,10 @@ func (r *Reactor) WaitForPluginStartupComplete() {
 	case <-r.startupComplete:
 		return
 	case <-r.clock.After(startupTimeout):
-		slog.Warn("plugin startup timeout", "timeout", startupTimeout)
+		r.bootTimeout.Store(true)
+		slog.Warn("plugin startup timeout", "code", bgpserver.CodeDoctorBGPPluginsNotReady, "fix", bgpserver.PluginEventsUndeliveredFix, "timeout", startupTimeout)
 	case <-ctxDone:
-		slog.Warn("plugin startup wait canceled")
+		slog.Debug("plugin startup wait canceled")
 	}
 }
 
@@ -252,7 +264,8 @@ func (r *Reactor) SignalPeerAPIReady(ctx context.Context, peerAddr string, sende
 	}
 	peer, ok := r.lookupPeer(peerAddr)
 	if !ok {
-		slog.Warn("api ready signal for unknown peer; no replay barrier was credited",
+		reportUncreditedReadiness(peerAddr, "Replay ready signal arrived for an unknown peer")
+		slog.Warn("Replay ready signal arrived for an unknown peer", "code", codeDoctorBGPReadinessUncredited, "fix", exampleShowBGPPeerList,
 			"peer", peerAddr, "process", sender.String())
 		return ErrPeerNotFound
 	}
@@ -270,7 +283,8 @@ func (r *Reactor) SignalPeerAPIReady(ctx context.Context, peerAddr string, sende
 func (r *Reactor) SetPeerUpBarrier(peerAddr string, expected int) {
 	peer, ok := r.lookupPeer(peerAddr)
 	if !ok {
-		slog.Warn("peer-up barrier set for unknown peer; its end-of-rib will not wait for plugin registration",
+		reportUncreditedReadiness(peerAddr, "Peer-up barrier registration arrived for an unknown peer")
+		slog.Warn("Peer-up barrier registration arrived for an unknown peer", "code", codeDoctorBGPReadinessUncredited, "fix", exampleShowBGPPeerList,
 			"peer", peerAddr, "expected", expected)
 		return
 	}
@@ -282,7 +296,8 @@ func (r *Reactor) SetPeerUpBarrier(peerAddr string, expected int) {
 func (r *Reactor) SignalPeerUpBarrier(peerAddr string) {
 	peer, ok := r.lookupPeer(peerAddr)
 	if !ok {
-		slog.Warn("peer-up barrier signal for unknown peer; its end-of-rib will be delayed until the barrier timeout",
+		reportUncreditedReadiness(peerAddr, "Peer-up acknowledgement arrived for an unknown peer")
+		slog.Warn("Peer-up acknowledgement arrived for an unknown peer", "code", codeDoctorBGPReadinessUncredited, "fix", exampleShowBGPPeerList,
 			"peer", peerAddr)
 		return
 	}

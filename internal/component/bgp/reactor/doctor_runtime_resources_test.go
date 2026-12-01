@@ -1,0 +1,228 @@
+// Design: docs/architecture/doctor-and-health-checks.md -- the operator sees live resource and protocol limits
+package reactor
+
+import (
+	"context"
+	"strconv"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/ze-software/ze/internal/component/bgp/message"
+	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/core/bgp/capability"
+	"github.com/ze-software/ze/internal/core/clock"
+	"github.com/ze-software/ze/internal/core/diagnostic"
+	"github.com/ze-software/ze/internal/core/family"
+)
+
+// VALIDATES: a peer that holds no read buffer shows its actual byte budget
+// during the wait, and leaves the report once it reads again.
+func TestBGPRuntimeReadPaused(t *testing.T) {
+	bufMuxGlobalMu.Lock()
+	defer bufMuxGlobalMu.Unlock()
+	const addr = "192.0.2.114"
+	session, client := bufferWaitSession(t, addr, nil)
+	p := NewPeer(session.settings)
+	p.session = session
+	rows := func() []diagnostic.Diagnostic {
+		return bgpRuntimeFindings(&doctorSnapshot{peers: []peerDoctorSnapshot{p.doctorSnapshot()}})
+	}
+	paused := awaitReadPause(t, addr)
+	release := exhaustStdReadPool(t)
+	budget := bufMuxStd.mux.budget.maxBytes.Load()
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		_ = session.Run(ctx)
+	}()
+	defer func() {
+		cancel()
+		release()
+		_ = client.Close()
+		<-done
+	}()
+	paused()
+	row, ok := findingNaming(rows(), "doctor-bgp-read-paused", addr)
+	require.True(t, ok)
+	assert.Contains(t, row.Message, strconv.FormatInt(budget, 10))
+	release()
+	require.NoError(t, client.SetWriteDeadline(time.Now().Add(5*time.Second)))
+	_, err := client.Write(message.PackTo(message.NewKeepalive(), nil))
+	require.NoError(t, err)
+	require.Eventually(t, func() bool {
+		_, ok := findingNaming(rows(), "doctor-bgp-read-paused", addr)
+		return !ok
+	}, 5*time.Second, time.Millisecond)
+}
+
+// VALIDATES: exceeding the soft limit is visible even while delivery to a
+// consumer is still in progress. Dropping below the limit clears pressure.
+func TestBGPRuntimeCachePressure(t *testing.T) {
+	r := New(&Config{})
+	cache := newRecentUpdateCache(2)
+	t.Cleanup(cache.Stop)
+	r.recentUpdates = cache
+	for id := uint64(1); id <= 3; id++ {
+		cache.Add(newTestUpdate(id))
+		cache.Activate(id, 1)
+	}
+	snapshot := r.doctorSnapshot()
+	row, ok := findingNaming(bgpRuntimeFindings(&snapshot), codeDoctorBGPCachePressure, "")
+	require.True(t, ok)
+	assert.Contains(t, row.Message, "3")
+	assert.Contains(t, row.Message, "2")
+	require.NoError(t, cache.Ack(3, "route-reader"))
+	snapshot = r.doctorSnapshot()
+	_, ok = findingNaming(bgpRuntimeFindings(&snapshot), codeDoctorBGPCachePressure, "")
+	assert.False(t, ok)
+}
+
+// VALIDATES: a real negotiation's effective send ceiling for a private
+// family without a splitter is visible. IPv4 unicast can count paths.
+func TestBGPRuntimePathsLimitUnenforced(t *testing.T) {
+	private := family.Family{AFI: family.AFIIPv4, SAFI: 241}
+	require.False(t, pathsLimitEnforceable(private))
+	p, _ := newInitialSyncPeer(t, true, family.IPv4Unicast, private)
+	enc := &capability.EncodingCaps{
+		PathsLimitSend: map[family.Family]uint16{private: 7, family.IPv4Unicast: 8},
+		AddPathMode:    map[family.Family]capability.AddPathMode{private: capability.AddPathSend, family.IPv4Unicast: capability.AddPathSend},
+	}
+	p.negotiated.Store(NewNegotiatedCapabilities(&capability.Negotiated{Encoding: enc}))
+	p.currentSession().warnPathsLimitUnenforced(enc.PathsLimitSend, enc.AddPathMode, capability.AddPathSend)
+	rows := bgpRuntimeFindings(&doctorSnapshot{peers: []peerDoctorSnapshot{p.doctorSnapshot()}})
+	row, ok := findingNaming(rows, "doctor-bgp-paths-limit-unenforced", private.String())
+	require.True(t, ok)
+	assert.Contains(t, row.Message, p.addrString)
+	assert.Contains(t, row.Message, "7")
+	assert.Contains(t, row.Message, "send")
+	_, ok = findingNaming(rows, "doctor-bgp-paths-limit-unenforced", family.IPv4Unicast.String())
+	assert.False(t, ok)
+}
+
+// VALIDATES: reaching an explicit stop limit after capture opened reports the
+// configured peer and size cause. Merely having an open capture is healthy.
+func TestBGPRuntimeCaptureStopped(t *testing.T) {
+	settings := testCapturePeer(t.TempDir())
+	settings.Capture.OnLimit = CaptureLimitStop
+	p := NewPeer(settings)
+	session := NewSession(settings)
+	p.session = session
+	c, err := newSessionCapture(settings, false, nil)
+	require.NoError(t, err)
+	session.captureWriter = c
+	rows := func() []diagnostic.Diagnostic {
+		return bgpRuntimeFindings(&doctorSnapshot{peers: []peerDoctorSnapshot{p.doctorSnapshot()}})
+	}
+	_, ok := findingNaming(rows(), "doctor-bgp-capture-stopped", p.addrString)
+	require.False(t, ok)
+	// The caller owns the writer until its goroutine starts, so drive one
+	// event synchronously to avoid polling for file activity.
+	c.write(&captureItem{kind: captureKindMessage, ts: time.Now(), msgType: 2, data: make([]byte, 2*oneMiB)})
+	row, ok := findingNaming(rows(), "doctor-bgp-capture-stopped", p.addrString)
+	require.True(t, ok)
+	assert.Contains(t, row.Message, "size")
+	assert.NotEmpty(t, row.Fix)
+}
+
+// VALIDATES: declining election for a source UPDATE when the destination
+// needs the recovery provider reports that source and how to install one.
+func TestBGPRuntimeRecoveryOwnerMissing(t *testing.T) {
+	r, source, dest, _, _ := newSyncOrderRail(t)
+	r.clock = clock.RealClock{}
+	r.api = newBorrowedPluginServer(t, New(&Config{ListenAddr: "127.0.0.1:0"}))
+	dest.reactor = r
+	s := dest.currentSession()
+	s.startRecovery(dest)
+	t.Cleanup(s.joinRecovery)
+	require.False(t, s.recoveryOwedFor(source))
+	snapshot := r.doctorSnapshot()
+	row, ok := findingNaming(bgpRuntimeFindings(&snapshot), "doctor-bgp-recovery-owner-missing", source.addrString)
+	require.True(t, ok)
+	assert.Contains(t, row.Message, "request bgp rib recovery")
+	assert.Contains(t, row.Fix, "set bus endpoint")
+	assert.Contains(t, row.Fix, "bgp-rib")
+}
+
+// VALIDATES: losing an API-ready signal names the stalled endpoint. The
+// affected-peer list comes from an End-of-RIB that reached the wire.
+func TestBGPRuntimePluginsNotReady(t *testing.T) {
+	r := New(&Config{Plugins: []PluginConfig{{Name: "edge-routes", CompiledPlugin: "bgp-rib"}}})
+	r.SetAPIProcessCount(1)
+	r.apiTimeout = time.Nanosecond
+	r.WaitForAPIReady()
+	p, conn := newInitialSyncPeer(t, true, family.IPv4Unicast)
+	p.reactor = r
+	r.peers[p.settings.PeerKey()] = p
+	rows := func() []diagnostic.Diagnostic {
+		snapshot := r.doctorSnapshot()
+		return bgpRuntimeFindings(&snapshot)
+	}
+	before, _ := findingNaming(rows(), "doctor-bgp-plugins-not-ready", "edge-routes")
+	assert.NotContains(t, before.Message, p.addrString)
+	p.runInitialSyncNow()
+	require.Equal(t, eorWire(family.IPv4Unicast), conn.written())
+	row, ok := findingNaming(rows(), "doctor-bgp-plugins-not-ready", "edge-routes")
+	require.True(t, ok)
+	assert.Contains(t, row.Message, p.addrString)
+	assert.Equal(t, diagnostic.SeverityError, row.Severity)
+	assert.Equal(t, "ze show plugin list", row.Fix)
+}
+
+// VALIDATES: an owner already installed but denied its source's UPDATEs is
+// repaired at the participant that denied delivery. A new grant clears the
+// report before another withdrawal is needed.
+func TestBGPRuntimeRecoveryOwnerGrant(t *testing.T) {
+	rail := newOwedRail(t)
+	r, source, dest := rail.r, rail.source, rail.destination
+	s := dest.currentSession()
+	command := r.api.Dispatcher().Registry().Lookup(recoveryCommandName)
+	name := command.Process.Name()
+	endpoint := testBusEndpointAll(name)
+	endpoint.OwnBlock.Receive = plugin.BusDirectionBlock{AllowPresent: true, Allow: []string{"bgp:state"}}
+	publishTestBusGraph(t, r, endpoint)
+	require.False(t, s.recoveryOwedFor(source))
+	snapshot := r.doctorSnapshot()
+	const code = "doctor-bgp-recovery-owner-missing"
+	row, ok := findingNaming(bgpRuntimeFindings(&snapshot), code, source.addrString)
+	require.True(t, ok)
+	assert.Contains(t, row.Message, name)
+	assert.Contains(t, row.Fix, "set bus endpoint "+name)
+	assert.Contains(t, row.Fix, "receive allow bgp:update")
+	endpoint.OwnBlock.Receive.Allow = append(endpoint.OwnBlock.Receive.Allow, "bgp:update")
+	publishTestBusGraph(t, r, endpoint)
+	snapshot = r.doctorSnapshot()
+	_, ok = findingNaming(bgpRuntimeFindings(&snapshot), code, source.addrString)
+	assert.False(t, ok)
+	require.True(t, s.recoveryOwedFor(source))
+}
+
+// VALIDATES: a refused peer-up names only the missing plugin. A marker that
+// failed to reach the socket cannot name the peer as having sent one, and
+// a late acknowledgement clears the standing finding.
+func TestBGPRuntimePeerUpReadinessRecovery(t *testing.T) {
+	r := New(&Config{})
+	p, conn := newInitialSyncPeer(t, false, family.IPv4Unicast)
+	r.peers[p.settings.PeerKey()] = p
+	p.reactor = r
+	receipt := establishedPeerInfo(p).PeerUpReceipt
+	receipt.ExpectPeerUp("ready")
+	receipt.ExpectPeerUp("late")
+	receipt.AcknowledgePeerUp("ready")
+	receipt.PeerUpRefused()
+	p.runInitialSyncNow()
+	require.Empty(t, conn.written())
+	snapshot := r.doctorSnapshot()
+	row, ok := findingNaming(bgpRuntimeFindings(&snapshot), "doctor-bgp-plugins-not-ready", "late")
+	require.True(t, ok)
+	assert.NotContains(t, row.Message, p.addrString)
+	_, ok = findingNaming(bgpRuntimeFindings(&snapshot), "doctor-bgp-plugins-not-ready", "ready")
+	assert.False(t, ok)
+	receipt.AcknowledgePeerUp("late")
+	snapshot = r.doctorSnapshot()
+	_, ok = findingNaming(bgpRuntimeFindings(&snapshot), "doctor-bgp-plugins-not-ready", "")
+	assert.False(t, ok)
+}

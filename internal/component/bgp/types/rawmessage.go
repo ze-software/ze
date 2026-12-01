@@ -23,8 +23,12 @@ const (
 // RawMessage represents a BGP message sent or received.
 // Contains raw wire bytes for on-demand parsing based on format config.
 type RawMessage struct {
-	Type               msgtype.MessageType // UPDATE, OPEN, NOTIFICATION, etc.
-	RawBytes           []byte              // Original wire bytes (without marker/header)
+	// CacheDelivery belongs to this specific received and retained UPDATE.
+	// The dispatcher records candidates before a handler can acknowledge,
+	// then removes any refused delivery before it returns the accepted count.
+	CacheDelivery      interface{ NoteCacheDelivery(uint64, string, bool) } `json:"-"`
+	Type               msgtype.MessageType                                  // UPDATE, OPEN, NOTIFICATION, etc.
+	RawBytes           []byte                                               // Original wire bytes (without marker/header)
 	Timestamp          time.Time
 	MessageID          uint64                    // Unique ID for all message types
 	AttrsWire          *attribute.AttributesWire // Lazy attribute parsing (nil if not UPDATE or parse failed)

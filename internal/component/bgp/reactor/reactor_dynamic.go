@@ -672,6 +672,7 @@ func (r *Reactor) SetDynamicGroups(groups []*DynamicGroupConfig) {
 // removals already moved.
 func (r *Reactor) installDynamicGroupsLocked(groups []*DynamicGroupConfig) {
 	r.dynamicGroups = groups
+	r.pruneBindFailures()
 	for _, g := range groups {
 		g.ActivePeers.Store(0)
 	}

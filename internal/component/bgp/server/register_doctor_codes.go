@@ -5,6 +5,9 @@ package server
 import "github.com/ze-software/ze/internal/core/diagnostic"
 
 const (
+	// CodeDoctorBGPPluginsNotReady names the barrier failure logged here and
+	// reported by the reactor using this session's successful marker writes.
+	CodeDoctorBGPPluginsNotReady = "doctor-bgp-plugins-not-ready"
 	// CodeDoctorBGPPluginEventsUndelivered is the doctor diagnostic code
 	// "doctor-bgp-plugin-events-undelivered" for BGP EventBus notifications
 	// that could not be emitted to subscribed components or plugins.
@@ -27,6 +30,13 @@ const (
 )
 
 func init() {
+	if err := diagnostic.Register(diagnostic.CodeMeta{
+		Code: CodeDoctorBGPPluginsNotReady, Title: "A BGP plugin failed to become ready",
+		Description: "A startup timeout or a peer-up delivery left a plugin unready. The row names the affected sessions that actually sent End-of-RIB while that plugin was missing. Inspect process status and its startup or delivery errors.",
+		Examples:    []string{"ze show doctor", PluginEventsUndeliveredFix},
+	}); err != nil {
+		panic("BUG: bgp server: doctor code registration refused: " + err.Error())
+	}
 	if err := diagnostic.Register(diagnostic.CodeMeta{
 		Code:  CodeDoctorBGPPluginEventsUndelivered,
 		Title: "BGP event could not be delivered on the event bus",

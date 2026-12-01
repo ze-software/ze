@@ -164,6 +164,13 @@ func (c CloseCause) String() string {
 // Use these methods instead of accessing AddressStr/LocalAddressStr directly
 // so test code and edge cases (missing cache) produce correct output.
 type PeerInfo struct {
+	// PeerUpReceipt reports barrier recipients and acknowledgements to the
+	// session that supplied this UP. It never goes to a plugin over the wire.
+	PeerUpReceipt interface {
+		ExpectPeerUp(string)
+		AcknowledgePeerUp(string)
+		PeerUpRefused()
+	} `json:"-"`
 	// SentObservation pins only the original Session's event publication.
 	// It grants no forwarding or retention right and never enters wire JSON.
 	SentObservation SentObservation `json:"-"`

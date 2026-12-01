@@ -110,11 +110,12 @@ func (s *Session) pathsLimitElectionFailed(fam family.Family, cause error) {
 	if _, warned := s.pathsLimitElectionWarned.LoadOrStore(fam, struct{}{}); warned {
 		return
 	}
-	sessionLogger().Warn("PATHS-LIMIT: Ze could not rank the paths it sends under the peer's limit; the first paths to arrive are sent, not the best ones",
+	reportPathsLimitIncident(s.settings.Address.String(), "Could not rank outgoing "+fam.String()+" paths; kept arrival order: "+cause.Error())
+	sessionLogger().Warn("PATHS-LIMIT: Ze could not rank the paths it sends under the peer's limit; the first paths to arrive are sent, not the best ones", "code", codeDoctorBGPPathsLimitIncident, "fix", peerShowFix(s.settings.Address.String()),
 		"peer", s.settings.Address,
 		"family", fam.String(),
 		"cause", cause,
-		"fix", "load the bgp-rib plugin and attach it to every source peer with receive [ update-received ]",
+		"remedy", "load the bgp-rib plugin and attach it to every source peer with receive [ update-received ]",
 		"repeats", "suppressed for this family until the session restarts; ze_bgp_paths_limit_election_failed_total counts each route")
 }
 

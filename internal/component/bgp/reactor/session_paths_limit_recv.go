@@ -127,11 +127,12 @@ const (
 )
 
 func (s *Session) logReceiveCeilingFailure(err error, effect string) {
-	sessionLogger().Error("PATHS-LIMIT: cannot count the paths of a received UPDATE",
+	reportPathsLimitIncident(s.settings.Address.String(), effect+": "+err.Error())
+	sessionLogger().Error("PATHS-LIMIT: cannot count the paths of a received UPDATE", "code", codeDoctorBGPPathsLimitIncident, "fix", peerShowFix(s.settings.Address.String()),
 		"peer", s.settings.Address,
 		"error", err,
 		"effect", effect,
-		"fix", "remove 'limit { receive N; }' from the add-path block of this family, and report the error")
+		"remedy", "remove 'limit { receive N; }' from the add-path block of this family, and report the error")
 }
 
 // admit applies one UPDATE to the admission without copying it: every
@@ -200,6 +201,7 @@ func (s *Session) reportPathsLimitRefusals(changes *pathsLimitChanges) {
 	if changes.refusals == 0 {
 		return
 	}
+	s.recordReceivedDisposition(malformedPathsLimit)
 	for i := range changes.entries[:changes.n] {
 		change := &changes.entries[i]
 		if change.kind != pathsLimitRefusalTracked && change.kind != pathsLimitRefusalCounted {
@@ -211,13 +213,14 @@ func (s *Session) reportPathsLimitRefusals(changes *pathsLimitChanges) {
 		if !change.warn {
 			continue
 		}
-		sessionLogger().Warn("PATHS-LIMIT: peer sent more paths for one route than Ze advertised it would accept; the excess path is dropped",
+		reportPathsLimitIncident(s.settings.Address.String(), "Peer exceeded its advertised receive path limit for "+change.family.family.String()+"; excess path dropped")
+		sessionLogger().Warn("PATHS-LIMIT: peer sent more paths for one route than Ze advertised it would accept; the excess path is dropped", "code", codeDoctorBGPPathsLimitIncident, "fix", peerShowFix(s.settings.Address.String()),
 			"peer", s.settings.Address,
 			"family", change.family.family.String(),
 			"limit", change.family.limit,
 			"route-key", hex.EncodeToString([]byte(change.prefix.key)),
 			"path-id", change.id,
-			"fix", "raise 'add-path limit receive' for this family, or have the peer honor the PATHS-LIMIT capability",
+			"remedy", "raise 'add-path limit receive' for this family, or have the peer honor the PATHS-LIMIT capability",
 			"repeats", "suppressed for this route until the peer withdraws the refused path")
 	}
 }

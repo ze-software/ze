@@ -33,6 +33,19 @@ func init() {
 		Component: reportSourceBGP, Dependencies: []string{"bgp-reactor"},
 		Platforms: []string{diagnostic.DoctorPlatformAny},
 		Codes: []string{
+			bgpserver.CodeDoctorBGPPluginsNotReady,
+			codeDoctorBGPRecoveryOwnerMissing,
+			codeDoctorBGPListenerDown,
+			codeDoctorBGPAddressWatchStopped,
+			codeDoctorBGPAddressReadFailed, codeDoctorBGPCacheAckTracking,
+			codeDoctorBGPNeighborWatchStopped,
+			codeDoctorBGPFamilyNotNegotiated,
+			codeDoctorBGPPathsLimitUnenforced,
+			codeDoctorBGPReadPaused, codeDoctorBGPOpQueueFull,
+			codeDoctorBGPContextExhausted,
+			codeDoctorBGPCaptureStopped,
+			codeDoctorBGPBFDUnavailable,
+			codeDoctorBGPCachePressure,
 			codeDoctorBGPPeersNotStarted,
 			bgpserver.CodeDoctorBGPOpenValidationUnavailable,
 			codeDoctorBGPFilterFailing,
@@ -59,12 +72,13 @@ func bgpRuntimeDiagnostics(ctx diagnostic.DoctorCheckContext) []diagnostic.Diagn
 // bgpRuntimeFindings judges one reactor's snapshot. Each problem class is one
 // block here over the state the snapshot carries for it.
 func bgpRuntimeFindings(snapshot *doctorSnapshot) []diagnostic.Diagnostic {
-	findings := snapshot.groups
+	findings := append(snapshot.groups, snapshot.runtimeFindings...)
 	if snapshot.peerStart.refused {
 		findings = append(findings, peersNotStartedFinding(&snapshot.peerStart))
 	}
 	for i := range snapshot.peers {
 		peer := &snapshot.peers[i]
+		findings = append(findings, peer.runtimeFindings...)
 		for _, finding := range peer.configFindings {
 			if snapshot.saved[finding.key()] {
 				continue

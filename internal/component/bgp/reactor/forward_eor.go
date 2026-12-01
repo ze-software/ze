@@ -98,6 +98,7 @@ func settleEndOfRIB(peer *Peer, session *Session, items []fwdItem, written bool)
 			continue
 		}
 		if written {
+			peer.noteMarkerReadiness(session)
 			peer.incrEORSent()
 			continue
 		}

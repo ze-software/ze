@@ -11,6 +11,9 @@ import (
 	"maps"
 	"net/netip"
 
+	bgpserver "github.com/ze-software/ze/internal/component/bgp/server"
+	"github.com/ze-software/ze/internal/core/textbuf"
+
 	"github.com/ze-software/ze/internal/core/bgp/msgtype"
 
 	"github.com/ze-software/ze/internal/component/bgp/filterapi"
@@ -1001,6 +1004,7 @@ func (r *Reactor) notifyOneMessage(originalPeer *Peer, captured *Session, peerAd
 			sourceUsesCachedForward(peer, wireUpdate)
 		}
 		r.recentUpdates.Add(ru)
+		msg.CacheDelivery = r.recentUpdates
 		kept = true // Cache always accepts
 	}
 
@@ -1084,7 +1088,8 @@ func (r *Reactor) notifyOneMessage(originalPeer *Peer, captured *Session, peerAd
 			// evicted under concurrent load. bgp-rs still delivers via
 			// ForwardCached -> forwardUpdateCore, which applies the same egress
 			// policy, so this is a performance fallback and not a delivery gap.
-			fwdLogger().Warn("rs fast path declined: update evicted from cache before forwarding",
+			reportCacheFallback(peer.addrString, messageID)
+			fwdLogger().Warn("rs fast path declined: update evicted from cache before forwarding", "code", codeDoctorBGPCachePressure, "fix", fixCachePressure,
 				"id", messageID, "peer", peer.addrString)
 		default:
 			skipped, dispatched := reactorForwardRS(r, update, messageID, peerAddr, peer)
@@ -1120,7 +1125,8 @@ func (r *Reactor) notifyOneMessage(originalPeer *Peer, captured *Session, peerAd
 		case deliverChan <- deliveryItem{peerInfo: peerInfo, msg: msg}:
 			publication = nil // The delivery worker owns completion.
 		case <-publication.done:
-			fwdLogger().Error("received UPDATE publication failed", "peer", peerAddr, "message-id", messageID)
+			reportMissedPeerEvent(peer.addrString, "The receive worker ended before plugins received UPDATE "+textbuf.StringUint(messageID)+".")
+			fwdLogger().Error("received UPDATE publication failed", "code", bgpserver.CodeDoctorBGPPluginEventsUndelivered, "fix", bgpserver.PluginEventsUndeliveredFix, "peer", peerAddr, "message-id", messageID)
 			if kept {
 				r.recentUpdates.abortPublication(messageID)
 			}

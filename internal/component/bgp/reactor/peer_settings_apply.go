@@ -708,7 +708,7 @@ func (p *Peer) applyAdminShutdownChange(before, after AdminShutdown) {
 	}
 	if after.Held {
 		if err := p.Disable(after.Message); err != nil {
-			peerLogger().Warn("shutdown container: closing the session failed", "peer", p.settings.Address, "error", err)
+			peerLogger().Warn("shutdown container: closing the session failed", "code", codeDoctorBGPOpQueueFull, "fix", exampleShowDoctor, "peer", p.settings.Address, "error", err)
 		}
 		return
 	}

@@ -153,6 +153,16 @@ matches the secret-key predicate and any bcrypt-shaped string. That predicate is
 a name heuristic, so a new secret-bearing leaf must spell one of the names it
 knows, and it fails closed: a payload it cannot parse is replaced entirely.
 
+A lost metadata record, a redaction placeholder or a failed rotation of a
+previous session's file raises `doctor-bgp-capture-incomplete` in recent
+events. Later messages can still be present. A selected writer that stops
+recording raises a standing `doctor-bgp-capture-stopped` finding that names
+the file. Inspect the peer's capture directory, size and rotation policy
+before starting a new recording.
+
+<!-- source: internal/component/bgp/capturediag/register.go -- CodeIncomplete, Report -->
+<!-- test: internal/component/bgp/reactor/doctor_runtime_incidents_test.go TestDoctorCaptureIncompleteKeepsRecording -->
+
 Treat a capture file the way you treat a routing-table dump when you ship it in
 a bug report. Nothing uploads it.
 

@@ -149,10 +149,11 @@ func (s *Session) recoveryOwedFor(source *Peer) bool {
 		return false
 	}
 	command := worker.owner()
-	if command == nil {
-		return false
+	owed := command != nil && worker.ownerReceives(command, source)
+	if owed == source.recoveryProviderMiss.Load() {
+		source.recoveryProviderMiss.Store(!owed)
 	}
-	return worker.ownerReceives(command, source)
+	return owed
 }
 
 // adjOutRecoveryAnswer is the recovery answer one write took for one owning
@@ -193,9 +194,9 @@ func (w *recoveryWorker) ownerReceives(command *pluginserver.RegisteredCommand, 
 		return true
 	}
 	w.unattachedLog.Do(func() {
-		fwdLogger().Warn("owner withdrawal sent without election: the RIB recovery owner does not receive the source's UPDATEs",
+		fwdLogger().Warn("owner withdrawal sent without election: the RIB recovery owner does not receive the source's UPDATEs", "code", codeDoctorBGPRecoveryOwnerMissing,
 			"peer", w.peer.Settings().Address, "source", source.addrString, "owner", command.Process.Name(),
-			"fix", "attach the RIB process to the source peer with receive [ update-received ]")
+			"fix", exampleShowDoctor)
 	})
 	return false
 }
@@ -226,9 +227,9 @@ func (w *recoveryWorker) owner() *pluginserver.RegisteredCommand {
 
 func (w *recoveryWorker) logOwnerless() {
 	w.ownerLog.Do(func() {
-		fwdLogger().Warn("owner withdrawal sent without election: no RIB recovery owner is registered",
+		fwdLogger().Warn("owner withdrawal sent without election: no RIB recovery owner is registered", "code", codeDoctorBGPRecoveryOwnerMissing,
 			"peer", w.peer.Settings().Address,
-			"fix", "load the bgp-rib plugin beside bgp-rs or bgp-rr")
+			"fix", exampleShowDoctor)
 	})
 }
 
@@ -301,7 +302,8 @@ func (w *recoveryWorker) stallWait(stalls int) bool {
 // retire ends a destination session whose owed keys cannot be decided. A key
 // left owed would leave the client with a route its source withdrew.
 func (w *recoveryWorker) retire(err error) {
-	fwdLogger().Warn("recovery could not decide owed routes; resetting the session",
+	reportRecoveryReset(w.peer.Settings().Address.String(), err)
+	fwdLogger().Warn("recovery could not decide owed routes; resetting the session", "code", codeDoctorBGPRecoveryReset, "fix", peerShowFix(w.peer.Settings().Address.String()),
 		"peer", w.peer.Settings().Address, "err", err)
 	// The session is retired whatever the NOTIFICATION's fate.
 	_ = w.session.teardownAutomatic(message.NotifyCeaseOutOfResources, "")

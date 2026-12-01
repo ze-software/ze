@@ -230,8 +230,14 @@ func (a *reactorAPIAdapter) announceEOR(sel *selector.Selector, fam family.Famil
 			continue
 		}
 		var sendErr error
+		markerSession := target.session
 		if target.destinationOwner == 0 {
-			sendErr = peer.SendUpdate(update)
+			markerSession = peer.currentSession()
+			if markerSession == nil {
+				sendErr = ErrNotConnected
+			} else {
+				sendErr = markerSession.SendUpdate(update)
+			}
 		} else {
 			owner := fwdItem{peer: peer, session: target.session,
 				destinationOwner: target.destinationOwner, destinationSession: target.destinationSession,
@@ -245,6 +251,7 @@ func (a *reactorAPIAdapter) announceEOR(sel *selector.Selector, fam family.Famil
 			}
 			errs = append(errs, err)
 		} else {
+			peer.noteMarkerReadiness(markerSession)
 			peer.incrEORSent()
 			sentCount++
 		}
@@ -560,7 +567,8 @@ func (a *reactorAPIAdapter) ForwardUpdate(sel *selector.Selector, updateID uint6
 	if pluginName != "" {
 		defer func() {
 			if ackErr := a.r.recentUpdates.Ack(updateID, pluginName); ackErr != nil {
-				cacheLogger().Warn("cache ack after forward failed",
+				reportCacheAckFailure(pluginName, updateID, ackErr)
+				cacheLogger().Warn("cache ack after forward failed", "code", codeDoctorBGPCachePressure, "fix", fixCachePressure,
 					"id", updateID, "plugin", pluginName, "err", ackErr)
 			}
 		}()

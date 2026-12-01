@@ -47,6 +47,25 @@ const (
 	codeDoctorBGPPeersNotStarted = "doctor-bgp-peers-not-started"
 	codeDoctorBGPFilterFailing   = "doctor-bgp-filter-failing"
 
+	codeDoctorBGPRecoveryOwnerMissing = "doctor-bgp-recovery-owner-missing"
+	codeDoctorBGPListenerDown         = "doctor-bgp-listener-down"
+	codeDoctorBGPAddressWatchStopped  = "doctor-bgp-address-watch-stopped"
+	codeDoctorBGPNeighborWatchStopped = "doctor-bgp-neighbor-watch-stopped"
+	codeDoctorBGPFamilyNotNegotiated  = "doctor-bgp-family-not-negotiated"
+	codeDoctorBGPPathsLimitUnenforced = "doctor-bgp-paths-limit-unenforced"
+	codeDoctorBGPReadPaused           = "doctor-bgp-read-paused"
+	codeDoctorBGPContextExhausted     = "doctor-bgp-context-exhausted"
+	codeDoctorBGPCaptureStopped       = "doctor-bgp-capture-stopped"
+
+	codeDoctorBGPAddressReadFailed   = "doctor-bgp-address-read-failed"
+	codeDoctorBGPLinkLocalOmitted    = "doctor-bgp-link-local-omitted"
+	codeDoctorBGPAcceptFailed        = "doctor-bgp-accept-failed"
+	codeDoctorBGPReadinessUncredited = "doctor-bgp-readiness-uncredited"
+	codeDoctorBGPRecoveryReset       = "doctor-bgp-recovery-reset"
+	codeDoctorBGPPathsLimitIncident  = "doctor-bgp-paths-limit-incident"
+	codeDoctorBGPBFDStartTimeout     = "doctor-bgp-bfd-start-timeout"
+	codeDoctorBGPCacheAckTracking    = "doctor-bgp-cache-ack-tracking"
+
 	exampleShowDoctor      = "ze show doctor"
 	exampleShowErrors      = "ze show errors"
 	exampleShowBGPPeerList = "ze show bgp peer list"
@@ -63,6 +82,33 @@ const (
 
 // doctorDiagnosticCodes is the explanation metadata for the doctor codes this package owns.
 var doctorDiagnosticCodes = []diagnostic.CodeMeta{
+	{Code: codeDoctorBGPAddressReadFailed, Title: "BGP interface address read failed", Description: "BGP could not read the interface address table for listener updates or for peer next hops. Each finding clears after that operation reads the table successfully.", Examples: []string{exampleShowDoctor}},
+	{Code: codeDoctorBGPLinkLocalOmitted, Title: "Outgoing next hop lacked a link-local address", Description: "The running neighbor watch could not identify the link-local address of a third-party next hop. Check the named next hop in the shared link’s neighbor table.", Examples: []string{exampleShowDoctor}},
+	{Code: codeDoctorBGPAcceptFailed, Title: "BGP listener accept failed", Description: "The socket could not accept a connection. The listener continues accepting connections. Check the named local socket and its kernel error.", Examples: []string{exampleShowDoctor}},
+	{Code: codeDoctorBGPReadinessUncredited, Title: "BGP plugin readiness signal could not be applied", Description: "The named peer no longer existed or the sender had no process identity, so Ze could not credit the signal to a session. Inspect the plugin and current peers.", Examples: []string{exampleShowDoctor}},
+	{Code: codeDoctorBGPRecoveryReset, Title: "BGP reset a session during route recovery", Description: "The recovery worker could not decide the replacement routes owed to this destination. Ze reset the session to resynchronize the advertised table.", Examples: []string{exampleShowDoctor}},
+	{Code: codeDoctorBGPPathsLimitIncident, Title: "BGP path limit changed delivery of an UPDATE", Description: "The event identifies a path count or ranking failure, or a peer exceeding the advertised receive limit. Inspect the named peer and family before changing its limit.", Examples: []string{exampleShowDoctor}},
+	{Code: codeDoctorBGPBFDStartTimeout, Title: "BFD did not come up in time to establish BGP", Description: "The BFD strict-mode start timer expired while BGP waited for BFD Up. Check the peer’s BFD session, authentication and reachability.", Examples: []string{exampleShowDoctor}},
+	{Code: codeDoctorBGPCacheAckTracking, Title: "Cache consumer unregister cleanup is limited", Description: "An unordered consumer has no acknowledgement tracking slot. On unregister, entries it retained must wait for the cache safety valve. Inspect the registered cache consumers.", Examples: []string{exampleShowDoctor}},
+	{Code: codeDoctorBGPRecoveryOwnerMissing, Title: "BGP could not elect a replacement route",
+		Description: "A withdrawal needed RIB recovery, but no plugin owns its command or the owner's bus grants exclude this source. Configure the RIB endpoint or restore the named UPDATE grant and commit.", Examples: []string{exampleShowDoctor}},
+	{Code: codeDoctorBGPListenerDown, Title: "BGP listener is unavailable",
+		Description: "Connections to the named local address and port cannot be accepted. Restore the local address, free the port or correct its service privileges as the bind error directs.", Examples: []string{exampleShowDoctor}},
+	{Code: codeDoctorBGPAddressWatchStopped, Title: "BGP lost its interface address watch",
+		Description: "Local address changes no longer start or stop BGP listeners or refresh connected next hops. The finding gives the kernel backend remedy and clears when the subscription recovers.", Examples: []string{exampleShowDoctor}},
+	{Code: codeDoctorBGPNeighborWatchStopped, Title: "BGP neighbor table updates are unavailable",
+		Description: "A subscription failure prevents further neighbor change notifications. A failed refresh prevents BGP from reading current link-local next hops. The row gives the cause and corresponding backend remedy.", Examples: []string{exampleShowDoctor}},
+	{Code: codeDoctorBGPFamilyNotNegotiated, Title: "Configured BGP family was not negotiated",
+		Description: "An established session cannot exchange routes of this configured family. Enable it on the remote speaker or delete it from this peer and commit.", Examples: []string{exampleShowDoctor}},
+	{Code: codeDoctorBGPPathsLimitUnenforced, Title: "A negotiated PATHS-LIMIT cannot be enforced",
+		Description: "The named family has no NLRI splitter, so Ze cannot count the paths it sends or receives. Load its decoder or remove this family and commit.", Examples: []string{exampleShowDoctor}},
+	{Code: codeDoctorBGPReadPaused, Title: "BGP reads are waiting for a shared buffer",
+		Description: "The named session waits for the shared read pool to release a buffer. Inspect slow consumers or increase the configured pool budget. Reads resume as buffers return.", Examples: []string{exampleShowDoctor}},
+	{Code: codeDoctorBGPContextExhausted, Title: "BGP encoding context registry is exhausted",
+		Description: "An unset receive or send context ID prevents ASN width and ADD-PATH conversion for affected UPDATEs. Restart the daemon using the command shown to recreate its process-wide registry.", Examples: []string{exampleShowDoctor}},
+	{Code: codeDoctorBGPCaptureStopped, Title: "A running BGP capture stopped recording",
+		Description: "The configured file exceeded its size limit or a write or rotation failed. Check the named file, free disk space or adjust the maximum size and rotation policy, then start a fresh capture.", Examples: []string{exampleShowDoctor}},
+
 	{
 		Code:  codeDoctorBGPPeerNotReading,
 		Title: "BGP session closed: the peer accepted no data for the write budget",
@@ -113,7 +159,7 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 	{
 		Code:  codeDoctorBGPBFDUnavailable,
 		Title: "BGP BFD session release or operation failed",
-		Description: "The BGP reactor could not release or synchronize a peer's BFD session handle with the BFD engine. " +
+		Description: "The BGP reactor could not open or release a peer's BFD session with the BFD engine, or the engine stopped. Strict peers require BFD, while a non-strict peer can continue without it. " +
 			"The BGP peer continued tearing down or canceling its start, so a stale BFD hold may remain active until BFD clears it. " +
 			"Remedy: inspect active BFD sessions with ze show bfd sessions and check ze show errors for the peer and cause.",
 		Examples: []string{exampleShowDoctor, exampleShowErrors, fixBFDUnavailable, "ze show diagnostic " + codeDoctorBGPBFDUnavailable},
@@ -136,10 +182,10 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 	},
 	{
 		Code:  codeDoctorBGPCachePressure,
-		Title: "BGP recent-UPDATE cache acknowledgement failed",
+		Title: "BGP recent-UPDATE cache pressure or missing acknowledgement",
 		Description: "A plugin batch acknowledgement against the BGP recent-UPDATE cache failed because one or more cached UPDATE entries had already expired or been evicted. " +
 			"This indicates cache pressure or a delayed consumer behind the cache window. " +
-			"Remedy: inspect retained entries with ze show cache and check ze show errors for the plugin name and update ID.",
+			"The runtime check names the actual consumers still owing acknowledgements, the current entry count, the soft limit and recent forced evictions. Remedy: inspect retained entries with ze show cache and check ze show errors for the plugin name and update ID.",
 		Examples: []string{exampleShowDoctor, exampleShowErrors, fixCachePressure, "ze show diagnostic " + codeDoctorBGPCachePressure},
 	},
 	{
@@ -180,9 +226,9 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 	{
 		Code:  codeDoctorBGPOpQueueFull,
 		Title: "BGP peer operation queue is full",
-		Description: "A peer's queue of operations waiting for its session reached its cap (behavior op-queue-size), so Ze dropped the named announcement, withdrawal, teardown or route-refresh marker. " +
+		Description: "A peer's queue of operations waiting for its session reached its cap, so Ze dropped the named announcement, withdrawal, teardown or route-refresh marker. " +
 			"A dropped withdrawal leaves the peer forwarding to a prefix this router took back. " +
-			"Remedy: raise the queue with set bgp peer <name> behavior op-queue-size <n>, then commit.",
+			"Remedy: inspect the peer with ze show bgp peer <address> and retry the operation after the queue drains.",
 		Examples: []string{exampleShowDoctor, exampleShowWarnings, "ze show diagnostic " + codeDoctorBGPOpQueueFull},
 	},
 	{

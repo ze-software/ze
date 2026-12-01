@@ -23,6 +23,7 @@ func (r *Reactor) putPeerLocked(key netip.AddrPort, peer *Peer) {
 // caller MUST hold r.mu for writing.
 func (r *Reactor) dropPeerLocked(key netip.AddrPort) {
 	delete(r.peers, key)
+	r.pruneBindFailures()
 	r.publishPeersLocked()
 }
 

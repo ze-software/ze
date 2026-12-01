@@ -100,10 +100,6 @@ func (s *Session) applyBFDStrictNegotiation() {
 // handleBFDEvent performs the wire half; the corresponding Connect, Active or
 // OpenSent FSM handler owns the counter and state change (Sections 8.3.3/8.4.3/8.5.3).
 func (s *Session) raiseBFDHoldTimerExpired() {
-	sessionLogger().Warn("bfd strict-mode: BfdHoldTimer expired waiting for the BFD session to come up",
-		"peer", s.settings.Address,
-		"bfd-hold-time", s.timers.BfdHoldTime())
-	// refuse-by-default: guards Session.handleBFDEvent -- BfdHoldTimer expiry already logged at Warn and handleBFDEvent tears down the session if still active
 	if err := s.handleBFDEvent(fsm.EventBfdHoldTimerExpires); err != nil {
 		sessionLogger().Debug("bfd hold-timer teardown failed",
 			"peer", s.settings.Address, "err", err)
@@ -357,6 +353,13 @@ func (s *Session) handleBFDEvent(event fsm.Event) error {
 	pending := s.fsm.BfdSubState()
 
 	if subcode, reason, tear := s.bfdTeardown(event, state); tear {
+		if event == fsm.EventBfdHoldTimerExpires {
+			reportBFDStartTimeout(s.settings.Address.String(), s.timers.BfdHoldTime())
+			sessionLogger().Warn("bfd strict-mode: BfdHoldTimer expired waiting for the BFD session to come up", "code", codeDoctorBGPBFDStartTimeout, "fix", fixBFDUnavailable,
+				"peer", s.settings.Address,
+				"bfd-hold-time", s.timers.BfdHoldTime())
+		}
+
 		sessionLogger().Info("bfd strict-mode: closing BGP session",
 			"peer", s.settings.Address,
 			"state", state.String(),

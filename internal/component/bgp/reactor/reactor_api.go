@@ -62,6 +62,7 @@ func establishedPeerInfo(peer *Peer) plugin.PeerInfo {
 	if session == nil {
 		return info
 	}
+	info.PeerUpReceipt = &session.pluginReadiness
 	if session.initialSyncEOROwed.Load() {
 		info.InitialReplay = session.initialReplay.Load()
 		return info

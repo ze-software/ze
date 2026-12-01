@@ -49,7 +49,9 @@ func (cache *updateEnvelopeCache) wrap(peer *plugin.PeerInfo, message *bgptypes.
 			FilterStep: message.FilterStep,
 		})
 		if err != nil {
-			return "", fmt.Errorf("marshal BGP UPDATE receipt: %w", err)
+			err = fmt.Errorf("marshal BGP UPDATE receipt: %w", err)
+			reportUpdateEnvelopeFailure(subscriber.Name(), message.MessageID, err)
+			return "", err
 		}
 		cache.metadata = metadata
 	}
@@ -57,7 +59,9 @@ func (cache *updateEnvelopeCache) wrap(peer *plugin.PeerInfo, message *bgptypes.
 	if needsQuotedEnvelopePayload(subscriber) {
 		encoded, err := json.Marshal(output)
 		if err != nil {
-			return "", fmt.Errorf("quote BGP UPDATE text payload: %w", err)
+			err = fmt.Errorf("quote BGP UPDATE text payload: %w", err)
+			reportUpdateEnvelopeFailure(subscriber.Name(), message.MessageID, err)
+			return "", err
 		}
 		payload = encoded
 	} else {
@@ -75,7 +79,9 @@ func (cache *updateEnvelopeCache) wrap(peer *plugin.PeerInfo, message *bgptypes.
 		Payload: payload, Metadata: cache.metadata,
 	})
 	if err != nil {
-		return "", fmt.Errorf("marshal BGP UPDATE envelope: %w", err)
+		err = fmt.Errorf("marshal BGP UPDATE envelope: %w", err)
+		reportUpdateEnvelopeFailure(subscriber.Name(), message.MessageID, err)
+		return "", err
 	}
 	result := string(encoded)
 	cache.outputs.set(key, result)

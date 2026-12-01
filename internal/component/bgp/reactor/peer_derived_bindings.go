@@ -14,12 +14,12 @@ import (
 
 	"github.com/ze-software/ze/internal/component/bgp/format"
 	"github.com/ze-software/ze/internal/component/bgp/message"
+	bgpserver "github.com/ze-software/ze/internal/component/bgp/server"
 	"github.com/ze-software/ze/internal/component/bgp/wireu"
 	"github.com/ze-software/ze/internal/component/plugin"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/bgp/capability"
 	bgpevents "github.com/ze-software/ze/internal/core/bgp/events"
-	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/events"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
@@ -942,7 +942,8 @@ func (p *Peer) catchUpBoundProcesses(bus plugin.BusBlock, gained []string, effDi
 	}
 	if refresh {
 		if err := p.requestRouteRefreshAll(session); err != nil {
-			peerLogger().Warn("bound process catch-up: route refresh not sent",
+			reportMissedPeerEvent(p.addrString, "A route-refresh request for newly attached processes "+strings.Join(gained, ", ")+" failed: "+err.Error())
+			peerLogger().Warn("bound process catch-up: route refresh not sent", "code", bgpserver.CodeDoctorBGPPluginEventsUndelivered, "fix", bgpserver.PluginEventsUndeliveredFix,
 				"peer", p.settings.Address, "processes", gained, "error", err)
 		}
 	}
@@ -956,11 +957,11 @@ func (p *Peer) restartForBinding(target *Session, processes []string, why string
 	if target == nil {
 		return
 	}
-	peerLogger().Warn(why, "peer", p.settings.Address, "processes", processes)
+	peerLogger().Info(why, "peer", p.settings.Address, "processes", processes)
 	// RFC 4486 Section 4: subcode 6 "Other Configuration Change".
 	if err := p.teardownOf(target, ceaseNotice(message.NotifyCeaseOtherConfigChange, ""), false); err != nil {
 		peerLogger().Warn("bus feed change: session restart not queued",
-			"peer", p.settings.Address, "error", err, "code", diagnostic.CodeDoctorInternalDefect)
+			"peer", p.settings.Address, "error", err, "code", codeDoctorBGPOpQueueFull, "fix", exampleShowDoctor)
 	}
 }
 

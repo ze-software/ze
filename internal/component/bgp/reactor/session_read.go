@@ -291,10 +291,10 @@ func (s *Session) awaitReadBuffer(ctx context.Context, stop <-chan struct{}) err
 	if s.extendedMessage {
 		pool = bufMuxExt
 	}
-	if !s.readBufferStarved {
-		s.readBufferStarved = true
+	if !s.readBufferStarved.Swap(true) {
 		total, used := combinedBufMuxStats()
 		sessionLogger().Warn("session read paused: the read buffer pool is at its byte budget",
+			"code", codeDoctorBGPReadPaused,
 			"peer", s.settings.Address,
 			"reason", "every buffer is held by a forward or a cached UPDATE not yet written",
 			"pool-bytes", total, "pool-bytes-in-use", used,

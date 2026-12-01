@@ -26,6 +26,7 @@ type protocolCapture interface {
 	recordSession(time.Time, string)
 	Close()
 	Path() string
+	stoppedCapture() *captureStop
 	Drops() uint64
 	peerAddress() string
 	protocolCapture()
@@ -39,6 +40,7 @@ func (*sessionCapture) protocolCapture() {}
 // or discard the closed queue and signal finished. Record methods never block
 // on file I/O. sendMu orders selection and producer close as well as sends.
 type captureInput struct {
+	failure   atomic.Pointer[captureStop] // a stop after opening, published by the writer
 	clock     clock.Clock
 	onDrop    func()
 	ch        chan *captureItem

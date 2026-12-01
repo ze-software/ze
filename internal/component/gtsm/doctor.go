@@ -28,6 +28,7 @@ package gtsm
 
 import (
 	"errors"
+	"net/netip"
 
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/config/infra"
@@ -37,9 +38,9 @@ import (
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
-// doctorKernelStateCode names a GTSM peer whose kernel state is missing, or
+// CodeDoctorKernelState names a GTSM peer whose kernel state is missing, or
 // could not be read, or cannot be installed.
-const doctorKernelStateCode = "doctor-gtsm-kernel-state"
+const CodeDoctorKernelState = "doctor-gtsm-kernel-state"
 
 // ConfigPeersFunc derives the GTSM peer set from a resolved bgp{} tree, the
 // map infra.ResolveBGPTree answers with. The BGP reactor owns that derivation,
@@ -83,7 +84,7 @@ func kernelStateDoctorCheck() diagnostic.DoctorCheck {
 		Component:    "gtsm",
 		Dependencies: []string{"config-tree", "netlink"},
 		Platforms:    []string{diagnostic.DoctorPlatformAny},
-		Codes:        []string{doctorKernelStateCode},
+		Codes:        []string{CodeDoctorKernelState},
 		Check:        checkKernelState,
 	}
 }
@@ -110,10 +111,15 @@ func checkKernelState(ctx diagnostic.DoctorCheckContext) []diagnostic.Diagnostic
 
 	peers, err := peersFromConfigTree(tree)
 	if err != nil {
+		fix := "ze config validate <config-file>"
+		if errors.Is(err, errNoPeerDerivation) {
+			fix = "ze schema show ze-bgp-conf"
+		}
 		return []diagnostic.Diagnostic{{
-			Code:     doctorKernelStateCode,
+			Code:     CodeDoctorKernelState,
 			Severity: diagnostic.SeverityWarning,
 			Message:  "gtsm: the GTSM peer set could not be derived from the configuration: " + err.Error(),
+			Fix:      fix,
 		}}
 	}
 	return resolvableRouteDiagnostics(peers)
@@ -164,9 +170,10 @@ func installedStateDiagnostics(peers []Peer, ranges []Range) []diagnostic.Diagno
 		tables, err := readKernelTables()
 		if err != nil {
 			diags = append(diags, diagnostic.Diagnostic{
-				Code:     doctorKernelStateCode,
+				Code:     CodeDoctorKernelState,
 				Severity: diagnostic.SeverityWarning,
 				Message:  "gtsm: the kernel firewall tables could not be read: " + err.Error(),
+				Fix:      "ze show firewall ruleset gtsm",
 			})
 		} else {
 			termsKnown = true
@@ -177,8 +184,20 @@ func installedStateDiagnostics(peers []Peer, ranges []Range) []diagnostic.Diagno
 	for _, p := range peers {
 		var missing []string
 		if p.HopLimit != 0 {
-			if reason, absent := hopLimitRouteMissing(p); absent {
-				missing = append(missing, reason)
+			installed, err := hopLimitRouteInstalled(p)
+			switch {
+			case err != nil:
+				familyFlag := "-6"
+				if p.Addr.Is4() {
+					familyFlag = "-4"
+				}
+				diags = append(diags, diagnostic.Diagnostic{
+					Code: CodeDoctorKernelState, Severity: diagnostic.SeverityWarning,
+					Path: p.Addr.String(), Message: "gtsm: the host route to " + p.Addr.String() + " could not be read: " + err.Error(),
+					Fix: "ip " + familyFlag + " route show exact " + netip.PrefixFrom(p.Addr, p.Addr.BitLen()).String(),
+				})
+			case !installed:
+				missing = append(missing, "the host route carrying hop limit "+textbuf.StringUint8(p.HopLimit))
 			}
 		}
 		if termsKnown {
@@ -242,20 +261,6 @@ func missingTerms(want []firewall.Term, installed map[string]bool) []string {
 	return missing
 }
 
-// hopLimitRouteMissing answers what to say about a peer whose route is not
-// what SetPeers asked for: the route is absent or carries another hop limit,
-// or the kernel could not be asked. A route that is there answers nothing.
-func hopLimitRouteMissing(p Peer) (string, bool) {
-	installed, err := hopLimitRouteInstalled(p)
-	if err != nil {
-		return "the host route could not be read: " + err.Error(), true
-	}
-	if installed {
-		return "", false
-	}
-	return "the host route carrying hop limit " + textbuf.StringUint8(p.HopLimit), true
-}
-
 // missingStateDiagnostic names the peer or range, each piece of its state the
 // kernel does not hold, and the restart that republishes it. A reload does
 // not: SetPeers leaves an unchanged set alone. A restart starts a process
@@ -264,15 +269,17 @@ func hopLimitRouteMissing(p Peer) (string, bool) {
 // privilege.RestartRemedy words the restart for this process: systemctl only
 // under ze.service, the stop-and-start steps otherwise.
 func missingStateDiagnostic(source string, missing []string) diagnostic.Diagnostic {
+	restart := privilege.RestartRemedy()
 	var tb textbuf.Buffer
 	tb.Str("gtsm: ").Str(source).Str(": the kernel does not hold ").Join(missing, " and ").
 		Str(", so a packet below its TTL floor is not dropped before it reaches BGP;").
-		Str(" restart ze to republish the GTSM kernel state: ").Str(privilege.RestartRemedy())
+		Str(" restart ze to republish the GTSM kernel state: ").Str(restart)
 	return diagnostic.Diagnostic{
-		Code:     doctorKernelStateCode,
+		Code:     CodeDoctorKernelState,
 		Severity: diagnostic.SeverityWarning,
 		Message:  tb.String(),
 		Path:     source,
+		Fix:      restart,
 	}
 }
 
@@ -294,10 +301,11 @@ func resolvableRouteDiagnostics(peers []Peer) []diagnostic.Diagnostic {
 			Str("), so the host route carrying hop limit ").Uint(uint64(p.HopLimit)).
 			Str(" cannot be installed when the daemon applies this configuration")
 		diags = append(diags, diagnostic.Diagnostic{
-			Code:     doctorKernelStateCode,
+			Code:     CodeDoctorKernelState,
 			Severity: diagnostic.SeverityWarning,
 			Message:  tb.String(),
 			Path:     textbuf.StringAddr(p.Addr),
+			Fix:      "ip route get " + textbuf.StringAddr(p.Addr),
 		})
 	}
 	return diags

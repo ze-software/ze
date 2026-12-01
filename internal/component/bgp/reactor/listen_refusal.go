@@ -12,7 +12,6 @@ import (
 	"slices"
 	"strconv"
 
-	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/network"
 	"github.com/ze-software/ze/internal/core/opererr"
 )
@@ -117,9 +116,9 @@ func logListenRefusal(err error) {
 		// but the stop's seal, which its callers handle before this. A plain
 		// error here is that contract broken, logged as it is rather than lost.
 		reactorLogger().Error("bgp listener did not start", "error", err,
-			"code", diagnostic.CodeDoctorBGPListen, "fix", "ze doctor")
+			"code", codeDoctorBGPListenerDown, "fix", "ze doctor")
 		return
 	}
 	reactorLogger().LogAttrs(context.Background(), slog.LevelError, refusal.Problem(),
-		refusal.LogAttrs(slog.String("code", diagnostic.CodeDoctorBGPListen))...)
+		refusal.LogAttrs(slog.String("code", codeDoctorBGPListenerDown))...)
 }

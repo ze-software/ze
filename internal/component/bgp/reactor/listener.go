@@ -188,7 +188,8 @@ func (l *Listener) acceptLoop() {
 			if l.ctx.Err() != nil {
 				return // Shutdown requested — exit cleanly.
 			}
-			sessionLogger().Warn("accept error", "err", err, "addr", l.addr)
+			reportAcceptFailure(l.addr, err)
+			sessionLogger().Warn("accept error", "code", codeDoctorBGPAcceptFailed, "fix", "ss -ltnp", "err", err, "addr", l.addr)
 			continue
 		}
 

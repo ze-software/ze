@@ -34,7 +34,7 @@ func (r *Reactor) publishGTSMKernelState() {
 	// RFC 5082 Section 3: the set names every GTSM-enabled session, so the
 	// gtsm component can tell a Dangerous packet from an Unknown one.
 	if err := setGTSMPeers(r.gtsmPeers(), r.gtsmRanges()); err != nil {
-		reactorLogger().Warn("GTSM kernel state not published", "error", err)
+		reactorLogger().Warn("GTSM kernel state not published", "code", gtsm.CodeDoctorKernelState, "error", err, "fix", exampleShowDoctor)
 	}
 }
 

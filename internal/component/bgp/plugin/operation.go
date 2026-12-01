@@ -19,6 +19,9 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/ze-software/ze/internal/component/bgp/capturediag"
+	"github.com/ze-software/ze/internal/core/report"
+
 	bgptypes "github.com/ze-software/ze/internal/component/bgp/types"
 	configtx "github.com/ze-software/ze/internal/component/config/transaction"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
@@ -937,7 +940,8 @@ func captureBGPConfigEvent(handle registry.BGPReactorHandle, phase, txID string,
 		// IS reached, config event capture is dead and silence would be the
 		// whole defect, so the log line is the only signal an operator gets.
 		captureHandleWarnOnce.Do(func() {
-			slogutil.LazyLogger("bgp.capture")().Warn("the BGP reactor handle records no config events; captures will show no config operations")
+			report.RaiseErrorFixOnce("bgp", diagnostic.CodeDoctorInternalDefect, "capture config events", "The BGP reactor has no config capture interface. Captures will lack config operations.", "ze show errors", time.Minute)
+			slogutil.LazyLogger("bgp.capture")().Warn("the BGP reactor handle records no config events; captures will show no config operations", "code", diagnostic.CodeDoctorInternalDefect, "fix", "ze show errors")
 		})
 		return
 	}
@@ -950,7 +954,8 @@ func captureBGPConfigEvent(handle registry.BGPReactorHandle, phase, txID string,
 		// with no payload also means "this phase carries no detail", so silence
 		// here would leave a lost payload and an empty one spelled the same way
 		// in the capture, and nothing in the file could tell them apart.
-		slogutil.LazyLogger("bgp.capture")().Warn("config detail could not be marshaled; the capture records the operation without it",
+		capturediag.Report("config detail", "Capture recorded "+phase+" for transaction "+txID+" without its configuration detail.")
+		slogutil.LazyLogger("bgp.capture")().Warn("config detail could not be marshaled; the capture records the operation without it", "code", capturediag.CodeIncomplete, "fix", capturediag.Fix,
 			"op", phase, "tx-id", txID, "error", err)
 		payload = nil
 	}

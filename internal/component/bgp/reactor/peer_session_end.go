@@ -7,6 +7,7 @@ package reactor
 import (
 	"github.com/ze-software/ze/internal/component/bgp/fsm"
 	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
@@ -347,7 +348,8 @@ func failReceivePublication(session *Session, publication *receivePublication, s
 	// RFC 4271 Section 4.5: "If no appropriate Error Subcode is defined, then a
 	// zero (Unspecific) value is used for the Error Subcode field."
 	if err := session.teardownAutomatic(subcode, ""); err != nil {
-		peerLogger().Warn("receive publication failed, teardown failed",
+		reportPublicationTeardownFailed(session.settings.Address.String(), err)
+		peerLogger().Warn("receive publication failed, teardown failed", "code", diagnostic.CodeDoctorInternalDefect, "fix", exampleShowErrors,
 			"peer", session.settings.Address, "error", err)
 	}
 }

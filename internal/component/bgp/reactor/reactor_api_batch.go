@@ -2475,9 +2475,14 @@ func (a *reactorAPIAdapter) commitToPeer(peer *Peer, routes []*rib.Route, withdr
 	if sendEOR {
 		for _, f := range families {
 			eor := message.BuildEOR(f)
-			if err := peer.SendUpdate(eor); err != nil {
+			session := peer.currentSession()
+			if session == nil {
 				continue
 			}
+			if session.SendUpdate(eor) != nil {
+				continue
+			}
+			peer.noteMarkerReadiness(session)
 			peer.incrEORSent()
 			row.UpdatesSent++
 			row.EORSent++

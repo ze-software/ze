@@ -59,12 +59,13 @@ import (
 // protected by mu because stopBFDClient may be called concurrently
 // with the subscriber goroutine draining the subscription channel.
 type bfdClient struct {
-	mu     sync.Mutex
-	svc    api.Service
-	handle api.SessionHandle
-	sub    <-chan api.StateChange
-	stop   chan struct{}
-	done   chan struct{}
+	failure string // last failed start or vanished engine, under mu
+	mu      sync.Mutex
+	svc     api.Service
+	handle  api.SessionHandle
+	sub     <-chan api.StateChange
+	stop    chan struct{}
+	done    chan struct{}
 
 	// starting says a call is between EnsureSession and the store below,
 	// so a concurrent caller declines rather than opening a second
@@ -287,22 +288,22 @@ type openedBFD struct {
 func (p *Peer) openBFDSession() (*openedBFD, bool) {
 	cfg, req := p.bfdOptIn()
 	if cfg == nil {
-		p.endBFDStart()
+		p.endBFDStart("")
 		return nil, false
 	}
 	if !cfg.Enabled {
-		p.endBFDStart()
+		p.endBFDStart("")
 		return nil, false
 	}
 	svc := api.GetService()
 	if svc == nil {
-		p.endBFDStart()
+		p.endBFDStart("BFD plugin not loaded")
 		if cfg.Strict {
-			peerLogger().Error("bfd strict-mode configured but BFD plugin not loaded; peer is held down",
+			peerLogger().Error("bfd strict-mode configured but BFD plugin not loaded; peer is held down", "code", codeDoctorBGPBFDUnavailable, "fix", fixBFDUnavailable,
 				"peer", p.settings.Address)
 			return nil, false
 		}
-		peerLogger().Warn("bfd configured on peer but BFD plugin not loaded; peer runs without BFD",
+		peerLogger().Warn("bfd configured on peer but BFD plugin not loaded; peer runs without BFD", "code", codeDoctorBGPBFDUnavailable, "fix", fixBFDUnavailable,
 			"peer", p.settings.Address)
 		return nil, false
 	}
@@ -346,17 +347,19 @@ func (p *Peer) openBFDSession() (*openedBFD, bool) {
 		return nil, again
 	}
 	if err != nil {
+		p.bfd.failure = err.Error()
 		p.bfd.starting = false
 		p.bfd.mu.Unlock()
 		if cfg.Strict {
-			peerLogger().Error("bfd strict-mode EnsureSession failed; peer is held down",
+			peerLogger().Error("bfd strict-mode EnsureSession failed; peer is held down", "code", codeDoctorBGPBFDUnavailable, "fix", fixBFDUnavailable,
 				"peer", p.settings.Address, "err", err)
 			return nil, false
 		}
-		peerLogger().Warn("bfd EnsureSession failed; peer runs without BFD",
+		peerLogger().Warn("bfd EnsureSession failed; peer runs without BFD", "code", codeDoctorBGPBFDUnavailable, "fix", fixBFDUnavailable,
 			"peer", p.settings.Address, "err", err)
 		return nil, false
 	}
+	p.bfd.failure = ""
 	p.bfd.svc = svc
 	p.bfd.handle = handle
 	p.bfd.sub = opened.sub
@@ -369,8 +372,9 @@ func (p *Peer) openBFDSession() (*openedBFD, bool) {
 }
 
 // endBFDStart clears starting for a pass that opened nothing.
-func (p *Peer) endBFDStart() {
+func (p *Peer) endBFDStart(failure string) {
 	p.bfd.mu.Lock()
+	p.bfd.failure = failure
 	p.bfd.starting = false
 	p.bfd.mu.Unlock()
 }
@@ -571,10 +575,14 @@ func (p *Peer) runBFDSubscriber(
 //
 // Called only from runBFDSubscriber, the goroutine that owns handle's channel.
 func (p *Peer) endVanishedBFDSession(handle api.SessionHandle) {
+	stopping := p.daemonStopping()
 	p.bfd.mu.Lock()
 	if p.bfd.handle != handle {
 		p.bfd.mu.Unlock()
 		return
+	}
+	if !stopping {
+		p.bfd.failure = "BFD engine stopped"
 	}
 	p.bfd.svc = nil
 	p.bfd.handle = nil
@@ -586,11 +594,11 @@ func (p *Peer) endVanishedBFDSession(handle api.SessionHandle) {
 	p.bfd.live.Store(false)
 	p.bfd.mu.Unlock()
 
-	if p.daemonStopping() {
+	if stopping {
 		peerLogger().Debug("bfd session ended with the daemon stop",
 			"peer", p.settings.Address)
 	} else {
-		peerLogger().Warn("bfd session ended because the BFD engine stopped; peer runs without BFD",
+		peerLogger().Warn("bfd session ended because the BFD engine stopped; peer runs without BFD", "code", codeDoctorBGPBFDUnavailable, "fix", fixBFDUnavailable,
 			"peer", p.settings.Address)
 	}
 	// draft-ietf-idr-bgp-bfd-strict-mode Section 4, Event 35

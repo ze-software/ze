@@ -363,8 +363,8 @@ func (c *incomingCandidate) readFrame(ctx context.Context, reader *bufio.Reader)
 			}
 			continue
 		}
-		if err == nil && c.session.readBufferStarved {
-			c.session.readBufferStarved = false
+		if err == nil && c.session.readBufferStarved.Load() {
+			c.session.readBufferStarved.Store(false)
 			sessionLogger().Info("session read resumed: a read buffer is available again",
 				"peer", c.session.settings.Address)
 		}

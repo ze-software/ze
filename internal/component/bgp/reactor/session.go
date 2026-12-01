@@ -248,7 +248,10 @@ type MessageCallback func(captured *Session, peerAddr netip.Addr, msgType msgtyp
 //	paused        — fast-path pause check for the read loop
 //	closeReason   — first close reason wins (CompareAndSwap from nil)
 type Session struct {
-	mu sync.RWMutex
+	pluginReadiness       sessionPluginReadiness
+	adminCloseRefused     atomic.Bool // this session could not queue the configured shutdown
+	bindingRestartRefused atomic.Bool // this session could not restart for a new feed
+	mu                    sync.RWMutex
 
 	// openMu serializes initial OPEN processing, DelayOpen expiry, BFD
 	// releases, pre-established KEEPALIVEs, and the OPEN-less collision close.
@@ -948,9 +951,9 @@ type Session struct {
 	panicFrameSuppressed atomic.Bool
 
 	// readBufferStarved is set while the read loop waits for a read buffer
-	// (awaitReadBuffer), so one wait episode logs once. Accessed only from the
-	// read goroutine (no lock).
-	readBufferStarved bool
+	// (awaitReadBuffer), so one wait episode logs once. Doctor reads the flag
+	// concurrently with the read goroutine.
+	readBufferStarved atomic.Bool
 
 	// captureWriter is the immutable input installed before TCP, nil when
 	// capture is disabled. A candidate records into a bounded pending input;
@@ -1679,8 +1682,8 @@ func (s *Session) Run(ctx context.Context) (runErr error) {
 			}
 			continue
 		}
-		if err == nil && s.readBufferStarved {
-			s.readBufferStarved = false
+		if err == nil && s.readBufferStarved.Load() {
+			s.readBufferStarved.Store(false)
 			sessionLogger().Info("session read resumed: a read buffer is available again",
 				"peer", s.settings.Address)
 		}

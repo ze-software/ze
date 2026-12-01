@@ -246,10 +246,8 @@ func pathsLimitApplies(limit uint16, mode, direction capability.AddPathMode) boo
 // reached negotiation by a path the builder did not check.
 func (s *Session) warnPathsLimitUnenforced(limits map[family.Family]uint16, modes map[family.Family]capability.AddPathMode, direction capability.AddPathMode) {
 	label := "receive"
-	fix := "remove the add-path limit for this family"
 	if direction == capability.AddPathSend {
 		label = "send"
-		fix = "load the plugin that decodes the family, or remove the family from add-path send"
 	}
 	for fam, limit := range limits {
 		if !pathsLimitApplies(limit, modes[fam], direction) {
@@ -259,12 +257,13 @@ func (s *Session) warnPathsLimitUnenforced(limits map[family.Family]uint16, mode
 			continue
 		}
 		sessionLogger().Warn("PATHS-LIMIT: Ze cannot count the paths of this family, so its limit is negotiated but not enforced",
+			"code", codeDoctorBGPPathsLimitUnenforced,
 			"peer", s.settings.Address,
 			"family", fam.String(),
 			"direction", label,
 			"limit", limit,
 			"cause", "no NLRI splitter is registered for the family",
-			"fix", fix)
+			"fix", "delete "+peerListenOwner(s.settings)+" session family "+fam.String())
 	}
 }
 
