@@ -21,18 +21,18 @@ import (
 )
 
 // ---------------------------------------------------------------------------
-// TEST-ONLY ORACLE: the structure check as it ran before AC-15 of
-// plan/post-release/engineering/spec-config-yang-compiled-at-build-time.md.
+// TEST-ONLY ORACLE: the structure check before the compiler combined the
+// length and enum checks into a single walk.
 // It walks each module's goyang AST twice, once for the length check and once
 // for the enum check, and reads the struct tags of every field of every node
 // it meets. The production code no longer holds this shape; it is kept here
 // only so the tests below can compare the new walk and the joined refusal
 // text with what the old code produced. The leaf checks it calls
 // (lengthOrderError, assignEnumValues, enumRestrictionErrors) are the
-// production ones: AC-15 changed the walk and the composition, not them.
+// production ones, so the comparison isolates the walk and its composition.
 // ---------------------------------------------------------------------------
 
-// oracleCheckStructure is checkStructure before AC-15.
+// oracleCheckStructure runs the former multi-pass structure check.
 func oracleCheckStructure(l *Loader) error {
 	mods := l.modules.sourceModules()
 	errs := make([]error, 0, len(mods))

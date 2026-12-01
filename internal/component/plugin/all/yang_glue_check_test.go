@@ -7,13 +7,11 @@ import (
 	yangglue "github.com/ze-software/ze/internal/le/yang/glue"
 )
 
-// TestYANGGlueCurrent checks every generated yang/*/register.go and embed.go
-// against the .yang files beside it.
+// TestYANGGlueCurrent checks the generated compiled.go, register.go, and
+// source-hash manifest against the checkout's YANG sources.
 //
-// It calls yangglue.Check, which is the producer `./le yang glue check` answers
-// from (internal/le/yang/glue/actions.go), so the check is the generator that
-// writes the file rather than a reimplementation that can drift. The uncached
-// backstop is `./le repo check generated`, which runs that same action
+// yangglue.Check runs the actual generator in the test process. The uncached
+// backstop is `./le repo check generated`, which runs the checkout's generator
 // (generationChecks, internal/le/repo/generate.go).
 //
 // It mirrors TestGeneratedPluginImportsCurrent in all_test.go deliberately:
@@ -25,8 +23,8 @@ import (
 // invalidates the cached PASS. That was not true while the generator ran as a
 // `go run` subprocess, whose opens the test binary never saw.
 //
-// VALIDATES: every yang/*/register.go is current with respect to its .yang
-// sources, checked by the generator itself (internal/le/yang/glue/yangglue.go).
+// VALIDATES: the generated Go and manifest match their sources, checked by the
+// generator itself (internal/le/yang/glue/yangglue.go).
 // PREVENTS: a YANG module silently never being wired because register.go was
 // not regenerated -- config for that module would parse as unknown, with no
 // build or test failure to point at the cause.
@@ -40,7 +38,7 @@ func TestYANGGlueCurrent(t *testing.T) {
 		t.Fatalf("read the tree: %v", err)
 	}
 	if len(report.Stale) > 0 {
-		t.Fatalf("yang glue generated files are stale: %v\nRun `./le yang glue update` and commit the result.", report.Stale)
+		t.Fatalf("yang glue generated files are stale: %v\nRun `./le yang glue update`.", report.Stale)
 	}
 
 	// Non-vacuity. Check answers an empty report with no error when derive

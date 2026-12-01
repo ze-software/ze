@@ -321,7 +321,7 @@ Space-separated flags: `"nlri yang capa"`.
 | Registration | `registry.Register()` in `init()` | Wired in startup code | Hard-coded in reactor |
 | Coupling | Loose (discovered via registry) | Tight (direct imports) | Tightest (global state) |
 | Removal test | Remove blank import in all.go | Cascade of import errors | Immediate panic |
-| Config | Via SDK `OnConfigure` callback | Embedded in core YANG | Passed as args |
+| Config | Via SDK `OnConfigure` callback | Compiled from built-in YANG | Passed as args |
 
 ## Reference Implementations
 
@@ -345,7 +345,7 @@ Space-separated flags: `"nlri yang capa"`.
      command does not know is read as an argument for the test binary instead)
 [ ] If the plugin owns a filter type: add its row to the TestFilterTypeMappings
     expected map, which is exhaustive in both directions
-[ ] If YANG config or commands: create yang/ subdir with the .yang file, then generate embed.go + register.go
+[ ] If YANG config or commands: add the .yang source in yang/ and generate the local compiled Go with ./le yang glue update
 [ ] If capabilities: set CapabilityCodes, Features: "capa"
 [ ] If NLRI codec: set Families, InProcessNLRIDecoder/Encoder, Features: "nlri"
 [ ] If the plugin produces custom event types: set EventTypes (e.g. ["update-rpki"])

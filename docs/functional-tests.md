@@ -1167,9 +1167,9 @@ rejects repository violations.
 The generator behavior fixture invokes `yang glue update` and
 `plugin imports update` through the native `le` supplied on `PATH`. It then
 runs the generated composition root in an authored module with no external
-dependencies, checking actual plugin initialization and exact embedded YANG
-bytes. Adding a nested plugin and schema repeats that proof without a fixed
-repository population. Module and toolchain downloads are disabled.
+dependencies. It checks plugin initialization and the exact source bytes in the
+generated YANG declarations. Adding a nested plugin and schema repeats the
+proof. Module and toolchain downloads are disabled.
 <!-- source: internal/test/fixture/one_off_proof_test.go -- TestToolFixturesReachTheirProducer, toolGeneratorSources, toolGeneratorRunProgram -->
 
 ### Per-suite wall-clock budget

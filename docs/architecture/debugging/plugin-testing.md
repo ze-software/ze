@@ -43,14 +43,14 @@ Output shows schema structure including augmented fields:
          ...
 ```
 
-The list names each module under the file name its yang package registers,
-once each, in command-line order. The command parses with the modules
-`init()` registered and nothing else. A named plugin whose YANG text no
-registered module carries is not counted. It gets a `!` line that says the
-command refuses its config section, and names the fix, `./le yang glue
-update`. `ze start --plugin <name>` joins such a module from the plugin's
-registration (`config.LoadConfig`). `ze plugin test` does not.
+The command lists the original source name of each selected compiled module,
+once each, in command-line order. It parses configuration with the built-in
+schema registered by the generated packages. If a named plugin's module is
+missing from that schema, the command prints a `!` line with instructions to
+add the YANG source and run `./le yang glue update`. Daemon startup uses the
+same compiled registration for a built-in plugin selected by `--plugin`.
 <!-- source: internal/component/plugin/cli/test_cmd.go -- pluginModuleFiles -->
+<!-- source: internal/component/config/yang/default.go -- DefaultLoader -->
 
 **Show config tree structure:**
 ```bash

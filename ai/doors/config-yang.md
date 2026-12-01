@@ -23,10 +23,13 @@ Read `ai/doors/system.md` first. This door covers:
 - **`config.Provider` implements `ze.ConfigProvider`**, the single authority the
   editor, the web UI, subsystems and plugins use
   (`docs/architecture/plugin/component-boundaries.md`).
-- **The schema is spread across components.** Each component embeds its `.yang`
-  files and registers them from `init()` (`docs/architecture/config/yang-config-design.md`,
-  "Module Loading"). `schemaFromResolved` (`yang_schema.go`) takes top-level nodes
-  from every loaded module whose name ends in `-conf`.
+- **The schema is spread across components.** The build generates immutable
+  declarations from each component's `.yang` files. Each generated Go package
+  registers its declarations from `init()` (`docs/architecture/config/yang-config-design.md`,
+  "Module Loading"). `schemaFromResolved` takes top-level nodes from the linked
+  modules returned by `ConfModuleNames`, whose names end in `-conf`.
+  <!-- source: internal/component/config/yang/register.go -- RegisterCompiledModule -->
+  <!-- source: internal/component/config/yang_schema.go -- schemaFromResolved -->
 - **It cannot be compiled out.** A gated component's module leaves the schema
   when the component leaves the build.
 

@@ -368,12 +368,15 @@ only, and no alias is registered today.
 3. Config file value
 4. YANG default
 
-## Two-Phase YANG Loading
+## Built-in YANG Loading
 
-1. `LoadEmbedded()` -- `ze-extensions.yang`, `ze-types.yang` (hardcoded in binary)
-2. `LoadRegistered()` -- all modules registered via `init()` calls
-
-Core types/extensions must be embedded. Plugin schemas are registered at import time.
+The build compiles the core types, extensions and component modules into Go.
+The generated packages register their declarations from `init()`.
+`yang.DefaultLoader` links those declarations on first use and the config
+component lowers the linked schema for validation.
+<!-- source: internal/component/config/yang/register.go -- RegisterCompiledModule -->
+<!-- source: internal/component/config/yang/default.go -- DefaultLoader -->
+<!-- source: internal/component/config/yang_schema.go -- schemaFromResolved -->
 
 ## Reference Implementations
 

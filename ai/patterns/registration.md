@@ -36,7 +36,7 @@ The primary registry. A plugin registration carries everything the core needs.
 | `CapabilityCodes` | BGP capability codes `[]uint8{64}` |
 | `ConfigRoots` | Config sections plugin needs `[]string{"bgp"}` |
 | `Dependencies` | Other plugins that must load first |
-| `YANG` | YANG schema string |
+| `YANG` | Pointer to the built-in module's compiled YANG declarations |
 | `Features` | Space-separated flags: `"nlri yang capa"` |
 | `EventTypes` | Events this plugin produces `[]string{"update-rpki"}` |
 | `SendTypes` | Send operations this plugin enables |
@@ -61,14 +61,16 @@ The primary registry. A plugin registration carries everything the core needs.
 Every config schema, API definition, and CLI tree registers its YANG module.
 
 **Location:** `internal/component/config/yang/register.go`
-**Registration:** `yang.RegisterModule(name, content)` in `schema/register.go` init()
-**Query:** `yang.Modules()`, `yang.Loader.Resolve()`
-**Triggered by:** blank imports of schema packages
-**Count:** 38+ modules
+**Registration:** `yang.RegisterCompiledModule(module)` in generated `yang/register.go` init()
+**Query:** `yang.DefaultLoader()`, then the linked `yang.Resolved`
+**Triggered by:** blank imports of the generated per-module packages and `coreyang`
 
-Two-phase loading:
-1. `LoadEmbedded()` -- core types (`ze-extensions.yang`, `ze-types.yang`)
-2. `LoadRegistered()` -- everything else from init() registrations
+The build generates Go declarations from the `.yang` sources. First access
+links the registered set. Declared external plugins add their modules through
+the startup join before configuration is read.
+<!-- source: internal/component/config/yang/register.go -- RegisterCompiledModule -->
+<!-- source: internal/component/config/yang/default.go -- DefaultLoader -->
+<!-- source: internal/component/config/yang_schema.go -- prepareExternalModules -->
 
 ### Environment Variable Registry
 
@@ -368,14 +370,14 @@ Plugins define keys by convention (prefix with plugin name).
 2. all.go blank-imports every plugin + schema package
 3. Each package's init() runs:
    - Plugins call registry.Register()
-   - Schemas call yang.RegisterModule()
+   - Generated schema packages call yang.RegisterCompiledModule()
    - Env vars call env.MustRegister()
    - RPC handlers call pluginserver.RegisterRPCs()
    - Login surfaces call loginservice.MustRegister()
    - Attr names call attribute.RegisterName()
    - Attr mod handlers call filterapi.RegisterAttrModHandler()
 4. main() continues:
-   - yang.LoadEmbedded() + yang.LoadRegistered()
+   - yang.DefaultLoader() links the registered schema on first use
    - CheckAllValidatorsRegistered()
    - LoadBuiltins() maps WireMethod -> CLI path
    - registerLocalCommands()
@@ -407,7 +409,9 @@ Touch: env var registry (`env.MustRegister()`), YANG module (leaf under environm
 See `ai/rules/config.md`: every YANG environment leaf = matching env var.
 
 ### New YANG module
-Create `schema/register.go` + `schema/embed.go` with `//go:embed`. Run `./le repo update`.
+Create the `.yang` file in the owning component's `yang/` package. Run
+`./le repo update` to refresh the composition and build cache. Commit the YANG
+source and any changed composition files.
 
 ### New attribute code
 Touch: attribute name registry, optionally attr mod handler registry.

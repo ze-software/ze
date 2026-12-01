@@ -637,9 +637,10 @@ is `testing.md`, "The builds the linter reads"; its rows are `flavorMatrix` in
 <!-- source: internal/le/go/lint/verifylint.go -- Plan, planScope, plan -->
 <!-- source: internal/le/go/lint/actions.go -- runRunner -->
 
-Before querying the matrix the planner snapshots the paths the lint label
-reads: the commit, and the content of every path that differs from it outside
-the excluded trees. After each flavor query, after full-tree coverage
+Before querying the matrix, the runner checks or prepares the local compiled
+YANG cache. The planner snapshots the commit, the content of changed paths
+outside the excluded trees, and the generated YANG Go files and manifest.
+After each flavor query, after full-tree coverage
 enumeration, and after job admission it asks which of those paths changed
 since, and judges only the ones its own run reads. That population is every
 compiler input inside the checkout a flavor query listed so far (the linted
@@ -666,6 +667,7 @@ plan. These are observation checks, not an atomic filesystem snapshot.
 <!-- source: internal/le/go/lint/planinputs.go -- toolInputs, sourceExtensions, newLintPopulation, addPackage, reaches -->
 <!-- source: internal/le/job/inputsnapshot.go -- SnapshotInputs, ChangedInputs -->
 <!-- source: internal/le/job/treehash.go -- lintIgnores -->
+<!-- source: internal/le/job/lint_yang.go -- PrepareLintYANGInputs, inputPathsForLabel -->
 
 The native action prepares that same selected plan **before** job admission
 can attach to another lint's verdict. Its single Go-list query per build uses
@@ -675,7 +677,9 @@ the package directory only when they are relative. The generated `main` test
 binary is matched to its actual selected tested package by import path and
 directory; it is not an authored direct input, and no cache-prefix exemption
 applies to real dependency sources. That compiler population is checked against
-the admission fingerprint's own excluded-tree declaration. Selected source
+the admission fingerprint's own excluded-tree declaration. Git-ignored Go is
+accepted only when it is in the verified YANG cache. Its exact bytes participate
+in the attachment fingerprint and planning checks. Selected source
 symlinks are resolved too: an
 excluded canonical target, a target outside the measured checkout, or a
 resolution failure refuses by path and cause. Invalid Go files remain in the
@@ -1510,7 +1514,7 @@ is a skip that says so, compared through the link as `scratch clean` compares
 it.
 
 An `-a` entry and the `-d` entry it names are judged apart, each by its own
-mtime, as Go's own trim judges them (`cmd/go/internal/cache`, `trimSubdir`).
+mtime, as Go's own trim judges them (`cmd/go/internal/cache`, `trimSubdir`). <!-- doc-links: ignore (Go toolchain source, outside this repository) -->
 Their mtimes differ by design: Go's `Put` leaves an output that already exists
 untouched (`copyFile`), so a new `-a` can name a `-d` written days ago, and a
 trim can remove that `-d` and keep the `-a`. Such an `-a` is a miss, never an
@@ -1944,6 +1948,12 @@ absent entry admits anew; an unreadable entry or invalid label refuses work and
 names the identity that must be repaired. Cancellation-aware callers use
 `AdmitContext`, so cancellation can stop slot admission as well as child execution.
 <!-- source: internal/le/job/job.go -- AdmitContext, admit, insideParent -->
+
+The `lint` job label includes the contents of the generated YANG Go files and
+their manifest in its input fingerprint. The inventory comes from the verified
+cache described in [The lint gate](#the-lint-gate).
+<!-- source: internal/le/job/treehash.go -- InputHash -->
+<!-- source: internal/le/job/lint_yang.go -- inputPathsForLabel -->
 
 ## Stage times, and stopping at the first red
 

@@ -2,7 +2,7 @@
 
 | Field | Value |
 |-------|-------|
-| Status | ready |
+| Status | in-progress |
 | Priority | P3 |
 | Subsystem | config-cli |
 | Release reason | Release-independent config yang compiled at build time work; historical findings do not establish a current product defect. |
@@ -644,14 +644,14 @@ every other contributor uses `augment`.
 ### Assumptions
 | ID | Assumption | Basis | If wrong | Validated by | Status |
 |----|-----------|-------|----------|--------------|--------|
-| A-1 | Emit static declarations and their contributions against their import and include closure. The final meaning can depend on linked deviations, identities, and participant grafts. | `augmentKeyOf`, `validateIdentityref`, `checkLeafrefLoop`, `loadBusParticipants` | The schema differs across feature or external sets | AC-5, AC-22, AC-25 | unvalidated |
-| A-2 | An augmenter's `yang/` package always imports the target's package | `yang-config-design.md` section 3; glue `imports.go` | A graft finds no target at init | AC-5; `TestGraftMissingTargetIsBUG` | unvalidated |
-| A-3 | The compiled data captures all schema facts read by callers. | Validators, grouping readers, command tree, configuration lowering and external join | A reader needs a field or provenance not captured | Re-census C2 call sites, compile and run their existing tests | unvalidated |
-| A-4 | The D-1 order function of the definition-order fix can be applied at generation to one module's declared children, and its augment clause reduces to a key per graft | That spec's Task table: augmented children after the block's own, by module name, then augment order, then statement order | `Link` cannot reproduce D-1 for some child | `TestLinkOrderIsIndependentOfRegistrationOrder`; AC-5 compares child order with the D-1 function | unvalidated |
+| A-1 | Emit static declarations and their contributions against their import and include closure. The final meaning can depend on linked deviations, identities, and participant grafts. | `augmentKeyOf`, `validateIdentityref`, `checkLeafrefLoop`, `loadBusParticipants` | The schema differs across feature or external sets | AC-5, AC-22, AC-25 | confirmed. The six-set equivalence, seven leafref cases, deviation, joined identity and participant tests passed. |
+| A-2 | An augmenter's `yang/` package always imports the target's package | `yang-config-design.md` section 3; glue `imports.go` | A graft finds no target at init | AC-5; `TestGraftMissingTargetIsBUG` | confirmed. The generated registration carrier imports the dependency packages. The subset oracle and missing-target guard check the selected graph. |
+| A-3 | The compiled data captures all schema facts read by callers. | Validators, grouping readers, command tree, configuration lowering and external join | A reader needs a field or provenance not captured | Re-census C2 call sites, compile and run their existing tests | confirmed. The equivalence oracle compares model facts. The scoped readers and the final config corpus (3,948 Ze and 247 migrated configs) passed. |
+| A-4 | The D-1 order function of the definition-order fix can be applied at generation to one module's declared children, and its augment clause reduces to a key per graft | That spec's Task table: augmented children after the block's own, by module name, then augment order, then statement order | `Link` cannot reproduce D-1 for some child | `TestLinkOrderIsIndependentOfRegistrationOrder`; AC-5 compares child order with the D-1 function | confirmed. The shuffled link and independent definition-order oracle reproduce the D-1 order, including augment insertion. |
 | A-5 | A static Go literal of about 2,100 nodes and 2,500 extensions builds fast and stays small | Go compiles large static tables routinely | Build time or binary size regress | Measure paired production builds | broken for binary size. The corrected matched build grew 11,369,312 bytes (8.42%), above R-8's reporting threshold |
-| A-6 | Compiling at most 134 patterns at init costs a few milliseconds | Typical Go regexp compile is tens of microseconds | Every `ze` CLI start pays more | AC-6 | unvalidated |
-| A-7 | Exact source texts and metadata cover source display and later external compile units. | `ze schema show`, current source provenance and external join | A surface loses original source or include resolution | AC-8 and external fixtures with submodules | unvalidated |
-| A-8 | An external module's import closure is small next to the whole set | A `-conf` module imports a handful of modules | The join still costs most of a build | AC-18 profile | unvalidated |
+| A-6 | Compiling at most 134 patterns at init costs a few milliseconds | Typical Go regexp compile is tens of microseconds | Every `ze` CLI start pays more | AC-6 | confirmed. Package registration and linking including pattern compilation took 1.172 ms together, below the 5 ms budget. |
+| A-7 | Exact source texts and metadata cover source display and later external compile units. | `ze schema show`, current source provenance and external join | A surface loses original source or include resolution | AC-8 and external fixtures with submodules | confirmed. Exact source rendering and the selected import/include fixture passed. ModuleSource exposes original text. |
+| A-8 | An external module's import closure is small next to the whole set | A `-conf` module imports a handful of modules | The join still costs most of a build | AC-18 profile | confirmed for the measured fixture. The Mac startup profile located external compilation below joinDeclaredPlugins. The closure test passes with an unreadable unrelated module. |
 
 ### Risks
 | ID | Risk | Early signal | Mitigation |
@@ -729,7 +729,7 @@ a compiled-in file still resolves each declared module alone.
 ### Unit Tests
 | Test | File | Validates | Status |
 |------|------|-----------|--------|
-| `TestGenerateWritesCompiledModuleBesideEachYANG`, `TestGenerateIsByteStable` | `internal/le/yang/glue/yangglue_test.go` | AC-1 | |
+| `TestGenerateWritesCompiledModuleBesideEachYANG`, `TestGenerateIsByteStable` | `internal/le/yang/glue/compiled_test.go` | AC-1 | |
 | `TestGenerateRefusesBrokenModule` (one row per AC-3 fault) | same | AC-2, AC-3 | |
 | `TestGlueCheckNamesStaleCompiledFile` | same | AC-4 | |
 | `TestDaemonBuildRefusesStaleCompiledYANG` | Daemon build entry tests | AC-4 | |
@@ -741,13 +741,13 @@ a compiled-in file still resolves each declared module alone.
 | `TestCrossModuleLeafrefs` (one row per AC-22 case) | `internal/component/config/yang/compiler/leafref_test.go` | AC-22 | |
 | `TestEmitAndLinkDeviations`, `TestCompileExternalDeviationChecksReferencesOutsideClosure`, `TestJoinedIdentityExtendsBuiltinIdentityref`, `TestCompiledParticipantGraftsPreserveTargetsAndDefinitionOrder` | `internal/component/config/yang/compiler/` and `internal/component/config/yang/compiled_participants_test.go` | AC-25 | |
 | `TestGenerateRefusesInvalidLoweredSchema`, `TestJoinedSchemaRefusesInvalidLowering` | Generator and config schema tests | AC-27 | |
-| `TestRuntimeSchemaPackageImportsNoGoyang` | `internal/component/config/yang/imports_test.go` | AC-23 | |
-| `TestLinkedSchemaHoldsEveryLinkedModule`, `TestStartWithoutExternalPluginsCompilesNothing` | `internal/component/plugin/all/schema_test.go` | wiring, AC-7 | |
-| `BenchmarkRegisterAll`, `BenchmarkYANGValidator` | `internal/component/plugin/all/schema_bench_test.go` | AC-6 | |
-| `TestCommandLinePluginRootParses` | `internal/component/bgp/config/loader_test.go` | AC-24 | |
+| `TestRuntimeSchemaPackageImportsNoGoyang` | `internal/component/config/yang/compiler/runtime_boundary_test.go` | AC-23 | |
+| `TestLinkedSchemaHoldsEveryLinkedModule`, `TestStartWithoutExternalPluginsCompilesNothing` | `internal/component/plugin/all/schema_test.go`, `cmd/ze/schema_startup_test.go` | wiring, AC-7 | |
+| `BenchmarkSchemaBuildStages/registered-link`, `BenchmarkSchemaBuildStages/validator` | `internal/component/plugin/all/schema_build_bench_test.go` | AC-6 | |
+| `TestCommandLinePluginRootParses` | `internal/component/bgp/config/yang_cli_plugin_root_test.go` | AC-24 | |
 | Ported: `rfc7950_validator_*_test.go`, `rfc7950_reference*_test.go`, `validator_test.go`, `enum_test.go`, `command_test.go`, `loader_*_test.go`, `join*_test.go` | their packages | R-3 | |
 | `BenchmarkSchemaBuildStages` and `loader_stages_test.go` | `internal/component/plugin/all`, `config/yang` | AC-19 | built `d0d2fd1d88` |
-| `loader_structure_walk_test.go` | `config/yang` | AC-15 | built `fa47934b25` |
+| `loader_structure_walk_test.go` | `internal/component/config/yang/compiler/` | AC-15 | built `fa47934b25` |
 | `TestJoinDoesNotCheckCompiledInModulesAgain`, `TestJoinNamesTheModuleThatAugmentsADuplicateNode` | `config/yang/join_checks_test.go` | AC-16, AC-20 | built `91aa35862c` |
 | `TestLCPDefaultsReadTheProcessModuleSet`, `TestLCPDefaultsAreTheSharedGroupingDefaults` | `internal/component/l2tp/pppconfig/lcp_shared_set_test.go` | AC-17 | built `c1b1ad36c6` |
 
@@ -1058,7 +1058,7 @@ Re-estimated 2026-11-18 from the re-measured reach.
 |-------------|---------------------|
 | No compile of a compiled-in module at start | `TestStartWithoutExternalPluginsCompilesNothing` output |
 | Generated files fresh | `./le yang glue check` |
-| Validator cost | `BenchmarkYANGValidator` output |
+| Validator cost | `BenchmarkSchemaBuildStages/validator` output |
 | Broken module fails the build | `TestGenerateRefusesBrokenModule` output |
 | Cross-module leafrefs work | `TestCrossModuleLeafrefs`, `external-yang-leafref-cross-module.ci` output |
 
@@ -1195,3 +1195,253 @@ Re-estimated 2026-11-18 from the re-measured reach.
 | Checked at | `8fb9a9295e` (`main`'s tip, the base of branch `worktree-yang-compiled`) |
 | Verdict | REWORK |
 | Reworked | 2026-11-18: the owner answered OD-1, OD-2, OD-4 and OD-5; OD-3 takes the working order; OD-6 to OD-9 are decided in "Choices of the redesign" and "Package layout"; every count re-measured |
+
+## Implementation Summary
+
+### What Was Implemented
+
+- C1 added typed immutable declarations, exact source provenance and order-aware linking in `c232618b64`. C2 routed runtime schema readers through that representation in `71c8ff62b3`. C3 enabled cold generation and warm build admission, and retired built-in text registration in `beba549f0f`.
+- The supported build generates each built-in YANG package once per input set. The cache checks SHA-256 digests of YANG, compiler inputs and generated Go. Its source inventory includes imports and submodules. Test fixtures and ExaBGP migration follow their respective selected module sets.
+- External startup and offline declarations still compile their import and include closures, link into the immutable graph and pass checked lowering before publication.
+
+### Bugs Found/Fixed
+
+- Startup initially exceeded both measured budgets. The corrected path avoids copying compiled registry/schema data during config validation. It restores the budgets at the matched Mac comparison in `715b503fec`.
+- The editor help test used two definitions of one root. It now uses one owner and an augment. An independent field-allowlist change from the demo session was supplied through the test overlay for the full race run.
+- `6c6eb61f45` demonstrated that lowering refusal preserves both published pointers and that a derived external identity becomes valid in the new linked built-in leaf only.
+- The closure review identified stale generator provenance and an unchecked built-in participant graft. `da726f503b` runs explicit glue actions through the checkout generator, rejects the old manifest format and shares participant declarations between build and runtime. Its native generator fixture supplies the compiled ABI and still checks exact source paths, bytes and plugin initialization.
+- `145712807c` prepares the generated cache before lint planning and includes its bytes in planning and job attachment. The exact lint scope passed on the host and the Linux integration tag. Fixture tests demonstrated cache edits, deletion and symlink refusal, and kept the refusal for unrelated ignored Go.
+
+### Documentation Updates
+
+- The config/YANG door now describes registration from generated declarations. The YANG architecture page preserves the owner's cache decisions and cites the commits that recorded them. The historical handover uses a bare stem and the learned record points to Module Loading.
+- `docs/plugin-development/schema.md` records the external plugin comparison from `715b503fec`. The C3 docs show the generated registration and build prerequisites in the YANG architecture, command ownership, running commands and Ubuntu build pages.
+- The command index and registration, config-option and plugin patterns now use the compiled registration path. The plugin testing page describes the same compiled built-in schema for both plugin test and daemon selection. The functional-test guide names exact source retention through the generated declarations.
+- The lint guide describes the generated cache in both planning and job attachment. `golint.NewRunner` prepares the cache before `go list`, and `LintYANGInputs.CheckSnapshot` compares the first plan's measured file bytes with the verified manifest. The label's input fingerprint reads the same generated file inventory.
+- The repository documentation check reported shared BGP help and anchor drift, the rule-map diagnostic, and a stale discovery index. Its source checks did not report a C3 closure anchor. The scoped citation search and exact source comparisons are below.
+
+### Deviations from Plan
+
+- The approved revision keeps generated Go and its manifest in an ignored checkout cache. Builds create it on first use and refresh it when source or generated hashes differ.
+- Binary growth exceeded the expected size. The measured 11,369,312-byte change was reported under R-8. Both stage budgets and the median time-to-ready improvement held in the corrected matched run.
+
+## Mistake Log
+
+| Kind | What happened | What was true instead | How discovered | Action |
+|------|---------------|----------------------|----------------|--------|
+| assumption | A-5 expected a smaller executable after compiling the declarations | The production executable grew by 11,369,312 bytes | Same-config M4 Max before/after build | Record the change against R-8 and publish it alongside readiness |
+| approach | The interim link and validation path cloned compiled schema snapshots | Startup allocation and wall time were dominated by unnecessary copies | Stage bench, inittrace and CPU/heap samples | Keep one immutable snapshot and use the validator's current schema and registry for read-only lookups |
+| approach | The door still named embed-based registration after the cache implementation | Generated init registers typed declarations | Read the independently approved departure and current RegisterCompiledModule | Correct Where it sits in the closing commit and persist the actual Module Loading contract |
+
+## Implementation Audit
+
+### Requirements from Task
+
+| Requirement | Status | Location | Notes |
+|-------------|--------|----------|-------|
+| Compile the built-ins during a supported daemon build | Done | `internal/le/yang/glue/compiled.go` deriveCompiled and `internal/le/build/compile/build.go` execute | Validate before publishing cached output and before daemon compilation |
+| Link immutable data in the full daemon without starting the text compiler | Done | `internal/component/config/yang/default.go` DefaultLoader and moduleSetLocked | Source retained for schema display and external imports |
+| Preserve external plugins, order and references | Done | `internal/component/config/yang/compiler/external.go` CompileExternal and `internal/component/config/yang/join.go` Join | Same checked publish path for live and offline queries |
+| Measure the same full daemon and config | Done | `internal/component/plugin/all/schema_build_bench_test.go` BenchmarkSchemaBuildStages and `cmd/ze/hub/main.go` writeReadyFile | Corrected Mac comparison recorded in `715b503fec` |
+| Keep compiled output out of Git and verify freshness | Done | `internal/le/yang/glue/cache.go` EnsureCompiled and `internal/le/yang/glue/compiled_manifest.go` CheckDaemonYANGInputs | Native design approval `e850df41b4`. Explicit actions run the checkout generator and admission refuses caches from the old writer |
+
+### Acceptance Criteria
+
+| AC ID | Status | Demonstrated By | Notes |
+|-------|--------|-----------------|-------|
+| AC-1 | Done | glue.EnsureCompiled and compile.execute | TestGenerateWritesCompiledModuleBesideEachYANG, TestGenerateIsByteStable and TestEnsureCompiledSharesColdGeneration |
+| AC-2 | Done | compiler.Loader.resolveRaw and glue.deriveCompiled | TestGenerateRefusesBrokenModule/undeclared_extension |
+| AC-3 | Done | compiler.Loader.resolveRaw, emitter and glue.deriveCompiled | TestGenerateRefusesBrokenModule, every listed refusal under the real generator |
+| AC-4 | Done | glue.CheckDaemonYANGInputs, glue.runCheckoutGenerator and compile.execute | TestDaemonBuildRefusesStaleCompiledYANG covers cold/warm, import/include and file changes. TestGlueActionsUseCheckoutGenerator and TestEnsureBuildCacheRefusesLegacyProducer cover the explicit writer and old manifest |
+| AC-5 | Done | compiler.Emit, yang.Link, yang.Join | TestLinkedEqualsWholeSetResolve passed on all six subsets including the default plus external graft |
+| AC-6 | Done | BenchmarkSchemaBuildStages and Go inittrace | 1.172 ms registration plus link, 2.018 µs validator lookup, 2.429 ms config schema lowering |
+| AC-7 | Done | cmd/ze dispatchMain and hub.joinDeclaredPlugins | TestStartWithoutExternalPluginsCompilesNothing passed with zero loader creations and compile calls |
+| AC-8 | Done | schema CLI cmdShow and Resolved.ModuleSource | cli-schema-show and TestSchemaShowZeBGPContent |
+| AC-9 | Done | config.schemaFromResolved and yang.Link | yang-compiled-augmented-leaf passed through ze config validate |
+| AC-10 | Done | config.YANGValidator and editor set handler | 133.849 s editor race suite and passing full-tag range-length-pattern-set fixture |
+| AC-11 | Done | migration.ParseExaBGPConfig and migration/yang generated getters | Existing migration tests and 247 migrated configs in the full corpus |
+| AC-12 | Done | yang.DefaultLoader and compiler.Loader.AddModuleFromText | Source census found the live text loader only in compiler and no tracked embed.go in YANG packages |
+| AC-13 | Done | yang.Cursor.DefinitionChildren and config.schemaFromResolved | Schema equivalence, config/editor completion tests and TestLinkImplicitOperationSectionsFollowDefinitionOrder |
+| AC-14 | Done | yang.RegisterCompiledModule and fixture helpers | Registration mutation removed. Fixture source uses compiler.Compile, real modules use DefaultLoader |
+| AC-15 | Done | compiler.Loader.checkStructure | All four compiler structure-walk tests passed after the comment citation correction |
+| AC-16 | Done | compiler.CompileExternal and Loader.checkKnownDependencies | TestJoinDoesNotCheckCompiledInModulesAgain and TestCompileExternalUsesImportAndIncludeClosure |
+| AC-17 | Done | pppconfig.loadLCPDefaults | TestLCPDefaultsReadTheProcessModuleSet and TestLCPDefaultsAreTheSharedGroupingDefaults |
+| AC-18 | Done | hub.joinDeclaredPlugins and compiler.loadExternalClosure | 20 matched Mac starts per configuration. Median paired increase 67.671 ms. Live config reached the external plugin throughout |
+| AC-19 | Done | BenchmarkSchemaBuildStages | Mac comparison records startup stage times and allocations. Raw logs also record compiler sub-stages |
+| AC-20 | Done | yang.linkExternalCandidate, compiler.Loader.resolveRaw, glue.compileDaemonModules | External and source-written duplicate augments refuse. TestGenerateRefusesBuiltinParticipantBusCollision proves the build rejects a conflict in BGP and route-server participant grafts |
+| AC-21 | Done | yang.Link and ordered graft application | TestLinkOrderIsIndependentOfRegistrationOrder |
+| AC-22 | Done | compiler.Emit and linked reference resolution | Seven passing TestCrossModuleLeafrefs controls and live external-yang-leafref-cross-module |
+| AC-23 | Done | runtime model and compiler package boundary | TestRuntimeSchemaPackageImportsNoGoyang exercises go list -deps |
+| AC-24 | Done | BGP config loader and daemon startup selection | TestCommandLinePluginRootParses and full bgpls-export-lifecycle pass with --plugin ze.bgp-ls-export |
+| AC-25 | Done | yang.Link, Join and compiler.CompileExternal | Deviation oracle, outside-closure invalidation, joined identity and participant tests passed. external-yang-participant-bus covers offline declare and live Stage 2 |
+| AC-26 | Done | BenchmarkSchemaBuildStages and hub.writeReadyFile | 20 interleaved full daemon starts per build. Schema load/resolve 68.881 ms to 1.172 ms register/link. Lowering 4.066 to 2.429 ms. Ready 169.253 to 139.562 ms. Executable 135,078,162 to 146,447,474 bytes |
+| AC-27 | Done | config.CheckYANGSchema, prepareExternalModules and yang.swapModuleSet | TestGenerateRefusesInvalidLoweredSchema and TestJoinedSchemaRefusesInvalidLowering both passed |
+
+### Tests from TDD Plan
+
+| Test | Status | Location | Notes |
+|------|--------|----------|-------|
+| Generator, cache, and dependency isolation | Done | `internal/le/yang/glue/`, `internal/le/build/compile/daemon_yang_test.go` | Cold and warm build controls, byte stability, broken input and cache changes |
+| Equivalence, link order, publication, references and contributions | Done | `internal/le/yang/glue/equivalence_test.go`, `internal/component/config/yang/`, `internal/component/config/yang/compiler/` | Covers six subsets, exact oracles, source and linked-side refusals and late participants |
+| Daemon, editor, plug-ins and migration | Done | `cmd/ze/schema_startup_test.go`, `test/editor/`, `test/plugin/`, `test/parse/`, `test/exabgp/` | Real entry points and existing RFC proof bodies |
+| Benchmarks | Done | `internal/component/plugin/all/schema_build_bench_test.go` | Registration and validator checks use registered-link and validator subbenchmarks |
+
+### Files from Plan
+
+| File | Status | Notes |
+|------|--------|-------|
+| Runtime model, schema consumers, and external compiler boundary | Done | The model and compiler are separate. The migrated readers rely on Resolved and the text loader lives under compiler |
+| Generated modules, generator, cache admission, and supported build entry points | Changed | Local generated Go and manifest are ignored by owner-approved design. The old tracked per-package Go is removed |
+| Durable architecture, tests and operator evidence | Done | Actual test names, locations, benchmark results and departure are recorded above |
+
+### Audit Summary
+
+- **Acceptance criteria:** 27 demonstrated.
+- **Partial or skipped requirements:** none.
+- **Approved change:** local first-build generated cache instead of tracked generated output.
+
+## Goal Validation (BLOCKING)
+
+| Goal (from Task) | Evidence Type | Concrete Evidence |
+|------------------|---------------|-------------------|
+| Build compiled-in declarations before daemon startup | Build and daemon | TestDaemonBuildRefusesStaleCompiledYANG checks compiler admission and preserved output. TestStartWithoutExternalPluginsCompilesNothing asserts both counters after readiness |
+| Preserve external startup, exact constraint enforcement, leafrefs and D-1 order | Functional and unit | External live leafref and participant fixtures, compiler closure and deviation tests, shared lowering refusal, six-subset oracle against whole-set resolution and definition order |
+| Verify full-daemon benefit and size | Benchmark | Matched M4 Max full-feature BGP comparison in 715b503fec. Median ready 169.253 to 139.562 ms, binary growth 11,369,312 bytes. The 44% cut-down browser sample was separate |
+
+## Work Not Done
+
+| What was not done | Why | The spec that now owns it |
+|-------------------|-----|---------------------------|
+| No remaining in-scope work | Further RFC behaviors and plugin decorator/backend decisions remain in the explicitly named existing specs under Work Not Done (homed elsewhere) | - |
+
+## Review Gate
+
+| Field | Value |
+|-------|-------|
+| Artifact | `tmp/review/config-yang-compiled-at-build-time-fa2c3a81-8a07-4c39-9832-7480e28ed4a1.md` |
+| `./le spec review check` | CLEAN. Native check matched 819 code files in the working checkout. Exact blob and deletion checks covered the remaining prospective tree |
+| Rounds | 3 |
+| Reviewer lenses used | Product wiring and definition order, external input and immutable publication, cache freshness and build admission, legacy proof coverage, native design departure |
+
+### Findings fixed
+
+| # | Severity | Finding | Location | Fixed by |
+|---|----------|---------|----------|----------|
+| 1 | BLOCKER | The explicit native action could label an older compiler's output with current compiler hashes | `internal/le/yang/glue/actions.go` runWrite, `compiled.go` deriveCompiled, `cache.go` EnsureBuildCache | Run the checkout generator, require its manifest format and guard old launcher fallbacks on cache commands |
+| 2 | BLOCKER | The generator omitted registered participant grafts, so a source collision could pass generation and fail built-in linking | `internal/le/yang/glue/compiled.go` compileDaemonModules and `internal/component/config/yang/default.go` moduleSetLocked | Build and runtime share BGP and route-server declarations and link their targets before lowering |
+| 3 | ISSUE | The native generator fixture sent compound action names as one argument and its authored module provided the retired text registration API | `internal/test/fixture/one_off_proof_test.go` TestToolFixturesReachTheirProducer and toolGeneratorSources | Send the actual argv and consume generated module data. Preserve exact source paths and bytes, plugin initialization and the nested declaration scenario |
+| 4 | BLOCKER | The lint input guard rejected every Git-ignored input and attachment omitted compiled YANG bytes | `internal/le/job/treehash.go` CheckLintInputs and InputHash, `internal/le/job/inputsnapshot.go` SnapshotInputs | Prepare and validate the cache before planning, then fingerprint its files through admission and planning. Preserve refusal for other ignored files and symlinks |
+| 5 | NOTE | Planned test names, archived citations and durable build docs were stale | Closure audit and permanent Module Loading contract | Identify actual carriers and correct documentation on generation and schema selection |
+
+### Run 1
+
+The source review identified two product blockers and one test fixture issue.
+The generator's participant case, the launcher fallback cases, and the
+fixture's argv and registrar failures were exercised before the final rerun.
+
+### Run 2
+
+The 18 named full-featured checks passed across eight packages, including the
+launcher, generator, native fixture, runtime target census, source equivalence,
+cache admission and zero-compiler daemon start. Reduced-feature target parity
+and the structured generator diagnostic controls passed. The native lint
+admission check revealed that ignored generated Go was outside its input
+fingerprint.
+
+### Run 3
+
+`TestLintMeasuresIgnoredCompiledYANG` failed on the original attachment and
+snapshot code. The corrected tests check exact byte changes, deletion and
+symlink refusal, and preserve normal ignored Go refusal and unrelated job
+labels. Scoped planner and generator regressions passed. The actual native
+lint passed with zero issues in the host and Linux integration passes over
+the final build-tooling scope. The earlier wider runtime/config invocation
+reported baseline diagnostics outside that narrowed scope.
+
+Final independent review at `145712807c` found 0 BLOCKER and 0 ISSUE in the
+closure scope. The record covers 1,011 paths across 22 attributed commits and
+the prospective test-only edits. An independent comparison matched 619 Git
+blobs, 390 deletions and both candidate files against the native pins.
+
+## Pre-Commit Verification
+
+### Files Exist (ls)
+
+| File | Exists | Evidence |
+|------|--------|----------|
+| Built-in compiled model, compiler, publisher and generator | Yes | Verified tracked directories `internal/component/config/yang/model/`, `compiler/`, `coreyang/` and `internal/le/yang/glue/gen/` |
+| Wired parse, editor and plugin fixtures | Yes | `test/parse/yang-compiled-augmented-leaf.ci`, `test/editor/validation/range-length-pattern-set.et`, `test/plugin/external-yang-leafref-cross-module.ci`, `test/plugin/external-yang-participant-bus.ci` |
+| Exact native code-bearing Spec-work population | Yes | Native review artifact records 1,011 paths including 390 deletions, both launchers and the two prospective test-only edits |
+
+### AC Verified (grep/test)
+
+| AC ID | Claim | Fresh Evidence |
+|-------|-------|----------------|
+| AC-1 | First build and warm reuse | TestGenerateWritesCompiledModuleBesideEachYANG, TestGenerateIsByteStable and TestEnsureCompiledSharesColdGeneration. Producing path: glue.EnsureCompiled and compile.execute. |
+| AC-2 | Undeclared extension refused | TestGenerateRefusesBrokenModule/undeclared_extension. Producing path: compiler.Loader.resolveRaw and glue.deriveCompiled. |
+| AC-3 | Bad built-in statements refused | TestGenerateRefusesBrokenModule, every listed refusal under the real generator. Producing path: compiler.Loader.resolveRaw, emitter and glue.deriveCompiled. |
+| AC-4 | Freshness across checkout changes | TestDaemonBuildRefusesStaleCompiledYANG, TestGlueActionsUseCheckoutGenerator, TestEnsureBuildCacheRefusesLegacyProducer, and both launch fallback regressions passed with current and legacy controls. |
+| AC-5 | Linked schema equals source resolution | TestLinkedEqualsWholeSetResolve passed on all six subsets including the default plus external graft. Producing path: compiler.Emit, yang.Link, yang.Join. |
+| AC-6 | Mac schema budgets | 1.172 ms registration plus link, 2.018 µs validator lookup, 2.429 ms config schema lowering. Producing path: BenchmarkSchemaBuildStages and Go inittrace. |
+| AC-7 | Zero built-in startup compilation | TestStartWithoutExternalPluginsCompilesNothing passed with zero loader creations and compile calls. Producing path: cmd/ze dispatchMain and hub.joinDeclaredPlugins. |
+| AC-8 | Exact source display | cli-schema-show and TestSchemaShowZeBGPContent. Producing path: schema CLI cmdShow and Resolved.ModuleSource. |
+| AC-9 | Accept an augmented config leaf | yang-compiled-augmented-leaf passed through ze config validate. Producing path: config.schemaFromResolved and yang.Link. |
+| AC-10 | Editor validation and race | 133.849 s editor race suite and passing full-tag range-length-pattern-set fixture. Producing path: config.YANGValidator and editor set handler. |
+| AC-11 | ExaBGP migration | Existing migration tests and 247 migrated configs in the full corpus. Producing path: migration.ParseExaBGPConfig and migration/yang generated getters. |
+| AC-12 | Remove the built-in text consumer | Source census found the live text loader only in compiler and no tracked embed.go in YANG packages. Producing path: yang.DefaultLoader and compiler.Loader.AddModuleFromText. |
+| AC-13 | Definition order across readers | Schema equivalence, config/editor completion tests and TestLinkImplicitOperationSectionsFollowDefinitionOrder. Producing path: yang.Cursor.DefinitionChildren and config.schemaFromResolved. |
+| AC-14 | No mutation of the compiled-in test registry | Registration mutation removed. Fixture source uses compiler.Compile, real modules use DefaultLoader. Producing path: yang.RegisterCompiledModule and fixture helpers. |
+| AC-15 | One structure pass | All four compiler structure-walk tests passed after the comment citation correction. Producing path: compiler.Loader.checkStructure. |
+| AC-16 | Limit checks to external declarations | TestJoinDoesNotCheckCompiledInModulesAgain and TestCompileExternalUsesImportAndIncludeClosure. Producing path: compiler.CompileExternal and Loader.checkKnownDependencies. |
+| AC-17 | Use shared LCP defaults | TestLCPDefaultsReadTheProcessModuleSet and TestLCPDefaultsAreTheSharedGroupingDefaults. Producing path: pppconfig.loadLCPDefaults. |
+| AC-18 | Measure external startup and source closure | 20 matched Mac starts per configuration. Median paired increase 67.671 ms. Live config reached the external plugin throughout. Producing path: hub.joinDeclaredPlugins and compiler.loadExternalClosure. |
+| AC-19 | Measure each schema build stage | Mac comparison records startup stage times and allocations. Raw logs also record compiler sub-stages. Producing path: BenchmarkSchemaBuildStages. |
+| AC-20 | Duplicate augment refusal | TestJoinNamesTheModuleThatAugmentsADuplicateNode and the generator's source-written duplicate case pass. TestGenerateRefusesBuiltinParticipantBusCollision refused BGP and route-server targets and preserved the previous cache. |
+| AC-21 | Registration-independent order | TestLinkOrderIsIndependentOfRegistrationOrder. Producing path: yang.Link and ordered graft application. |
+| AC-22 | Cross-module leafrefs and prefix errors | Seven passing TestCrossModuleLeafrefs controls and live external-yang-leafref-cross-module. Producing path: compiler.Emit and linked reference resolution. |
+| AC-23 | Runtime package excludes goyang | TestRuntimeSchemaPackageImportsNoGoyang exercises go list -deps. Producing path: runtime model and compiler package boundary. |
+| AC-24 | Selected BGP plugin keeps its schema | TestCommandLinePluginRootParses and full bgpls-export-lifecycle pass with --plugin ze.bgp-ls-export. Producing path: BGP config loader and daemon startup selection. |
+| AC-25 | Link set-dependent effects | Deviation oracle, outside-closure invalidation, joined identity and participant tests passed. external-yang-participant-bus covers offline declare and live Stage 2. Producing path: yang.Link, Join and compiler.CompileExternal. |
+| AC-26 | Matched full-daemon result | 20 interleaved full daemon starts per build. Schema load/resolve 68.881 ms to 1.172 ms register/link. Lowering 4.066 to 2.429 ms. Ready 169.253 to 139.562 ms. Executable 135,078,162 to 146,447,474 bytes. Producing path: BenchmarkSchemaBuildStages and hub.writeReadyFile. |
+| AC-27 | Shared checked lowering and atomic publication | TestGenerateRefusesInvalidLoweredSchema and TestJoinedSchemaRefusesInvalidLowering both passed. Producing path: config.CheckYANGSchema, prepareExternalModules and yang.swapModuleSet. |
+
+### Wiring Verified (end-to-end)
+
+| Entry Point | .ci File | Verified |
+|-------------|----------|----------|
+| Built-in package initialization and start | `cmd/ze/schema_startup_test.go` | Child calls dispatchMain with start and waits for readiness before checking the compiler counters |
+| ze config validate | `test/parse/yang-compiled-augmented-leaf.ci` | Supplies configured graceful-restart under the owner root and checks the process succeeds |
+| Editor set and validate | `test/editor/validation/range-length-pattern-set.et` | Checks the exact range error and valid controls through the full-featured harness |
+| External plugin live and declare mode | `test/plugin/external-yang-leafref-cross-module.ci`, `test/plugin/external-yang-participant-bus.ci` | Live plugin receives accepted config and invalid leafref is refused. Participant fixture checks both query-mode and Stage 2 config |
+| Supported build runner | `internal/le/build/compile/daemon_yang_test.go` | Calls execute with an injected runner and requires the cache to match before the callback can run |
+
+### Assumptions Resolved
+
+| ID | Final Status | Evidence |
+|----|--------------|----------|
+| A-1 | confirmed | The six-set equivalence, seven leafref cases, deviation, joined identity and participant tests passed. |
+| A-2 | confirmed | The generated registration carrier imports the dependency packages. The subset oracle and missing-target guard check the selected graph. |
+| A-3 | confirmed | The equivalence oracle compares model facts. The scoped readers and the final config corpus (3,948 Ze and 247 migrated configs) passed. |
+| A-4 | confirmed | The shuffled link and independent definition-order oracle reproduce the D-1 order, including augment insertion. |
+| A-5 | broken for binary size | The matched binary grew by 11,369,312 bytes (8.42%). R-8 calls for reporting growth above 2 MB. |
+| A-6 | confirmed | Package registration and linking including pattern compilation took 1.172 ms together, below the 5 ms budget. |
+| A-7 | confirmed | Exact source rendering and the selected import/include fixture passed. ModuleSource exposes original text. |
+| A-8 | confirmed for the measured fixture | The Mac startup profile located external compilation below joinDeclaredPlugins. The closure test passes with an unreadable unrelated module. |
+
+### Documentation Verified
+
+| Documentation claim or category | Source evidence | Verified |
+|---------------------------------|-----------------|----------|
+| External plugin start cost and reference closure | `compiler.CompileExternal`, `hub.joinDeclaredPlugins`, native Mac record | Updated in 715b503fec |
+| Source-backed architecture and build instructions | `RegisterCompiledModule`, `EnsureCompiled`, `CheckDaemonYANGInputs`, `schemaFromResolved` | Updated in beba549f0f and this close. The two owner-decision source cells cite c232618b64 and e850df41b4 |
+| RFC 7950 and OSPF evidence | `98020c17e5`, corrected scope audit, current native RFC check | No outstanding findings in RFC 7950, RFC 2328 or RFC 5340. Repository-wide check reports existing findings outside those scopes |
+| Test fixture and setup instructions | `docs/contributing/running-commands.md`, `docs/guide/ubuntu-build-install.md` | The build commands perform first-build generation and test tools select their compiled fixture schemas |
+| Lint prepares and fingerprints its generated compiler inputs | `internal/le/go/lint/verifylint.go` NewRunner and plan, `internal/le/job/lint_yang.go` PrepareLintYANGInputs, LintYANGInputs.CheckSnapshot and inputPathsForLabel | The run guide describes warm and cold checkout behavior, actual artifact bytes, and refusal of other ignored Go |
+| No changed CLI, protocol, SDK, config syntax, metrics or runtime dependency surface | C3 readers move to immutable declarations. Existing config, command and Stage 1/2 fixtures verify the same interfaces | Existing guide and inventory contracts remain applicable |
+
+## Core Insight
+
+The component registrations, startup schema and external join can share immutable
+declarations. Exact source bytes remain available for display and the subset an
+external plugin imports. This keeps the generator independently bootstrappable
+and the common startup path free of parsing.

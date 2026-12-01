@@ -29,7 +29,7 @@ commits) has not been run.
 | Eight lists change what a one-line positional entry means; an old-order line is refused by type, with one narrow exception (`plugin hub server`, a secret that is an IPv6 literal) | Spec A-1; no Ze config in the repository writes one |
 | Two positional guards stay, over two module sets (config tests' set, and the full build in `plugin/all`) | The judge refused removing the first: builds may drop CoS or BGP |
 
-## Build-time YANG (`plan/post-release/engineering/spec-config-yang-compiled-at-build-time.md`)
+## Build-time YANG (`spec-config-yang-compiled-at-build-time`)
 
 Not started: no generator, no compiled type, no generated file. Status `design`.
 

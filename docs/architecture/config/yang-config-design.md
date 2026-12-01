@@ -346,18 +346,27 @@ refuses it.
 The generator resolves imports and includes, runs the source checks, emits
 typed declarations, links the full set, and checks the same lowering used by
 the daemon. It prepares every output before writing and publishes
-`compiled-sources.json` last. The manifest stores SHA-256 hashes of the source
-files, including submodules, and of the generated Go.
+`compiled-sources.json` last. The manifest records the generator format and
+SHA-256 hashes of the YANG files, including submodules, the compiler inputs,
+and the generated Go.
 
 The generated Go and manifest are an ignored local cache. The first
 supported build generates them from the checkout. Later builds verify the
 hashes and reuse the files while they match. A build regenerates after a
-source change. Invalid YANG stops the daemon build before it invokes Go and
+source change. Invalid YANG stops the build before Go compiles the daemon and
 leaves the previous files and hashes intact. CI also compares the local cache
 with the generator's output.
 <!-- source: internal/le/yang/glue/cache.go -- EnsureCompiled -->
 <!-- source: internal/le/yang/glue/compiled.go -- WriteCompiled, CheckCompiled -->
 <!-- source: internal/le/yang/glue/compiled_manifest.go -- CheckDaemonYANGInputs -->
+
+The native glue commands run the generator from the checkout they read. The
+launcher defers these actions while its selected build still uses the older
+cache format. The build and runtime share BGP and route-server participant
+declarations so the generator checks their `bus` grafts before publishing.
+<!-- source: internal/le/yang/glue/generator_process.go -- runCheckoutGenerator -->
+<!-- source: internal/le/yang/glue/builtin_participants.go -- builtinBusParticipantTargets -->
+<!-- source: internal/core/bgp/busparticipant/declarations.go -- Peers, RouteServer -->
 
 A built-in module's Go package registers its immutable `model.Module` at
 initialization. Generated blank imports link the packages holding its YANG
@@ -2037,5 +2046,5 @@ merges them, so concatenating two valid config texts produces valid config.
 
 | Decision | It forbids | Source | Date |
 |----------|------------|--------|------|
-| we should use/store the hash of the yang we pre-compiled and check against it to prevent to use changed yang cache | Using a precompiled schema after any of its YANG inputs changed without a successful regeneration | plan/post-release/engineering/spec-config-yang-compiled-at-build-time.md | 2026-12-01 |
-| A fresh download generates the built-in YANG cache on its first build. Git tracks the source and generator. | Checking generated built-in YANG Go files or their cache manifest into Git | plan/post-release/engineering/spec-config-yang-compiled-at-build-time.md | 2026-12-01 |
+| we should use/store the hash of the yang we pre-compiled and check against it to prevent to use changed yang cache | Using a precompiled schema after any of its YANG inputs changed without a successful regeneration | c232618b64 | 2026-12-01 |
+| A fresh download generates the built-in YANG cache on its first build. Git tracks the source and generator. | Checking generated built-in YANG Go files or their cache manifest into Git | e850df41b4 | 2026-12-01 |

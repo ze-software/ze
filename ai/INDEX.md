@@ -434,7 +434,7 @@ disagree, the manifest is right and the row is stale.
 | `./le web vendor` | `internal/le/web/vendor.Answer` | the vendored web assets: check every consumer copy against third_party/web/, update them from it, or ask npm what is newer |
 | `./le weekly` | `internal/le/weekly.Answer` | the weekly update: publish it to Discord (the bare command shows what would be sent), or report a release range's tooling events with `report from <rev> to <rev>` |
 | `./le worktree` | `internal/le/worktree.Answer` | bring a linked git worktree up to date with main, stashing and restoring its uncommitted work |
-| `./le yang glue` | `internal/le/yang/glue.Answer` | the generated YANG glue: check that every embed.go and register.go agrees with the .yang files beside it, or write them |
+| `./le yang glue` | `internal/le/yang/glue.Answer` | check or regenerate the local compiled Go declarations, registration files and hash manifest for the checkout's built-in YANG |
 | `./le yang migration` | `internal/le/yang/migration.Answer` | repository-wide YANG ownership and path migrations |
 
 ## Pattern Cookbooks
