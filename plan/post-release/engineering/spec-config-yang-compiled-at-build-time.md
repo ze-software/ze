@@ -1017,6 +1017,21 @@ linked built-in set, establishing which inputs the compiler reads.
 <!-- source: cmd/ze/schema_startup_test.go -- TestStartWithoutExternalPluginsCompilesNothing, TestProfileExternalSchemaStartup -->
 <!-- source: internal/component/config/yang/compiler/external_test.go -- TestCompileExternalUsesImportAndIncludeClosure -->
 
+#### gNMI schema cache (2026-12-01)
+
+Keep `Server.schemaOnce`. On the M4 Max with Go 1.27.4 and the full
+232-module build at `18be636145`, five runs measured median warm lookups of
+2.463 ns and zero allocations through the server cache, and 1.854 µs,
+928 bytes and 33 allocations directly through `config.YANGSchema()`. The
+benchmark checked that both paths returned the same schema. Get and Set read
+it for each request, and Subscribe reads it when creating the subscription.
+The per-server cache avoids the shared lookup cost on those paths.
+<!-- source: internal/component/gnmi/server.go -- Server.configSchema -->
+<!-- source: internal/component/gnmi/get.go -- Server.Get -->
+<!-- source: internal/component/gnmi/set.go -- Server.Set -->
+<!-- source: internal/component/gnmi/subscribe.go -- Server.Subscribe -->
+<!-- source: internal/component/config/yang_schema.go -- YANGSchema -->
+
 ### Effort
 
 Re-estimated 2026-11-18 from the re-measured reach.
