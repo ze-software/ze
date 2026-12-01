@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/ze-software/ze/internal/core/clock"
+	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/seqmap"
 	"github.com/ze-software/ze/internal/core/slogutil"
 )
@@ -291,7 +292,10 @@ func (c *RecentUpdateCache) safeRunGapScan() {
 		if r := recover(); r != nil {
 			buf := make([]byte, 4096)
 			n := runtime.Stack(buf, false)
+			reportEngineDefect("cache scan",
+				"The BGP update-cache scanner recovered from an internal panic.")
 			reactorLogger().Error("gap scan panic recovered",
+				"code", diagnostic.CodeDoctorInternalDefect,
 				"panic", r,
 				"stack", string(buf[:n]),
 			)
@@ -813,7 +817,10 @@ func (c *RecentUpdateCache) RegisterConsumer(name string) {
 	defer c.mu.Unlock()
 
 	if _, exists := c.pluginLastAck[name]; exists {
+		reportEngineDefect("cache consumer registration",
+			"Ze tried to register a BGP cache consumer twice without first unregistering it.")
 		cacheLogger().Error("BUG: duplicate RegisterConsumer — plugin registered twice without unregister",
+			"code", diagnostic.CodeDoctorInternalDefect,
 			"plugin", name)
 		return
 	}

@@ -1516,6 +1516,7 @@ func (s *Session) takePolicyTeardown() *policyTeardownRequest {
 func (s *Session) logFSMEvent(event fsm.Event) {
 	if err := s.fsm.Event(event); err != nil {
 		sessionLogger().Warn("FSM event failed",
+			"code", codeDoctorBGPSessionDropped,
 			"peer", s.settings.Address,
 			"event", event,
 			"state", s.fsm.State(),

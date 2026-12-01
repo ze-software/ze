@@ -24,6 +24,7 @@ import (
 	bfdapi "github.com/ze-software/ze/internal/component/bfd/api"
 	"github.com/ze-software/ze/internal/component/bgp/transaction"
 	bgpyang "github.com/ze-software/ze/internal/component/bgp/yang"
+	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/component/policy"
 	"github.com/ze-software/ze/internal/core/bgp/configop"
@@ -284,13 +285,13 @@ func runBGPEngine(conn net.Conn) (result int) {
 		if bgpReactor != nil {
 			bgpReactor.Stop()
 			if err := bgpReactor.Wait(context.Background()); err != nil {
-				log.Error("bgp reactor cleanup failed", "error", err)
+				log.Error("bgp reactor cleanup failed", "code", process.CodeDoctorPluginStopCleanupLate, "error", err)
 				result = 1
 			}
 		}
 		if attachment != nil {
 			if err := attachedCoord.DetachReactor(attachment); err != nil {
-				log.Error("bgp reactor detachment failed", "error", err)
+				log.Error("bgp reactor detachment failed", "code", process.CodeDoctorPluginStopCleanupLate, "error", err)
 				result = 1
 			}
 		}

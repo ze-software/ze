@@ -14,6 +14,7 @@ import (
 	"github.com/ze-software/ze/internal/component/bgp/filterapi"
 	"github.com/ze-software/ze/internal/core/bgp/attribute"
 	bgpctx "github.com/ze-software/ze/internal/core/bgp/context"
+	"github.com/ze-software/ze/internal/core/diagnostic"
 )
 
 // An announce is an edit set over a base attribute block.
@@ -406,6 +407,7 @@ func (p *announceAttrs) emit(base, dst []byte) (int, bool) {
 	spans, err := attribute.BuildSpanIndex(base)
 	if err != nil {
 		routesLogger().Warn("announce rejected: base attribute block does not index",
+			"code", codeDoctorBGPRouteNotSent,
 			"base-bytes", len(base), "error", err,
 			"action", "route not sent to this peer")
 		return 0, false
@@ -465,7 +467,10 @@ func (p *announceAttrs) emit(base, dst []byte) (int, bool) {
 		return 0, false
 	}
 	if written != size {
+		reportEngineDefect("announcement encoding",
+			"Ze withheld a route because the attribute writer produced a different length from its own size calculation.")
 		routesLogger().Warn("announce rejected: attribute size query disagreed with the write",
+			"code", diagnostic.CodeDoctorInternalDefect,
 			"sized", size, "written", written, "action", "route not sent to this peer")
 		return 0, false
 	}

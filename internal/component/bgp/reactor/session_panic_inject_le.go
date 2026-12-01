@@ -14,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
@@ -51,6 +52,7 @@ func injectReadPanic(peer netip.Addr) {
 	}
 	if err != nil {
 		sessionLogger().Warn("the read-panic trigger file exists but cannot be removed, so no panic is injected",
+			"code", diagnostic.CodeDoctorInternalDefect,
 			"peer", peer, "file", path, "error", err)
 		return
 	}

@@ -33,8 +33,9 @@ var displayAttrOrder = [...]attribute.AttributeCode{
 // nothing parses it back, so it is never a transport. Building one allocates
 // the rendered pairs, which a dry-run can afford and a live path never pays.
 type routeDisplay struct {
-	attrs [len(displayAttrOrder)][]byte
-	nlri  []byte
+	attrs       [len(displayAttrOrder)][]byte
+	nlri        []byte
+	limitations []string
 }
 
 // displayUpdate answers the display of the UPDATE wireUpdate holds. An error
@@ -47,11 +48,17 @@ func displayUpdate(wireUpdate *wireu.WireUpdate) (routeDisplay, error) {
 	}
 	if attrs != nil {
 		for i, code := range displayAttrOrder {
-			parsed := attrForFilter(attrs, code)
+			parsed, limitation := attrForFilter(attrs, code)
+			if limitation != "" {
+				display.limitations = append(display.limitations, limitation)
+			}
 			if parsed == nil {
 				continue
 			}
-			display.attrs[i], _ = appendSingleAttr(nil, parsed, true)
+			display.attrs[i], _, limitation = appendSingleAttr(nil, parsed, true)
+			if limitation != "" {
+				display.limitations = append(display.limitations, limitation)
+			}
 		}
 	}
 	display.nlri = appendNLRIBlocks(nil, wireUpdate)

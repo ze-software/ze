@@ -126,6 +126,15 @@ in the architecture reference.
 <!-- source: internal/component/bgp/reactor/peer_close.go -- sessionCloseFor, sessionDroppedOwed -->
 <!-- source: internal/component/bgp/reactor/session_write_budget.go -- reportWriteBudgetExpiry -->
 
+If a plugin submits a malformed forwarding request, `doctor-plugin-request-refused`
+identifies the caller. Use `ze show plugin list` to inspect it. An internal
+buffer or encoder error appears under `doctor-internal-defect` in `ze show errors`.
+Repeated incidents from the same failure site or the same plugin are limited
+to one per minute. Output requested with a policy dry run or a status signal
+is logged at Info.
+<!-- source: internal/component/bgp/reactor/engine_problem.go -- reportEngineDefect, reportPluginRequestRefusal -->
+<!-- test: internal/component/bgp/reactor/doctor_engine_events_test.go TestBGPBufferDefectRaisesOnce, TestBGPPluginRequestRefusalRaisesOnce -->
+
 ## Common operator workflows
 
 ### "Is anything wrong right now?"

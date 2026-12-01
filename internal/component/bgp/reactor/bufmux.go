@@ -11,6 +11,7 @@ import (
 	"sync/atomic"
 
 	"github.com/ze-software/ze/internal/component/bgp/message"
+	"github.com/ze-software/ze/internal/core/diagnostic"
 )
 
 // BufHandle is a buffer obtained from a BufMux. The ID and idx fields route
@@ -78,12 +79,18 @@ func (b *bufBlock) get() (int, []byte) {
 // Guards against out-of-bounds index and double-return.
 func (b *bufBlock) put(idx int) {
 	if idx < 0 || idx >= b.total {
+		reportEngineDefect("read buffer index",
+			"Ze received an invalid read buffer index and could not return the buffer to its pool.")
 		fwdLogger().Error("bufmux: invalid buffer index in put",
+			"code", diagnostic.CodeDoctorInternalDefect,
 			"idx", idx, "total", b.total, "blockID", b.id)
 		return
 	}
 	if !b.inUse[idx] {
+		reportEngineDefect("read buffer double return",
+			"Ze tried to return the same read buffer twice. The pool ignored the second return.")
 		fwdLogger().Error("bufmux: double return detected",
+			"code", diagnostic.CodeDoctorInternalDefect,
 			"idx", idx, "blockID", b.id)
 		return
 	}
@@ -325,7 +332,9 @@ func (m *BufMux) Return(h BufHandle) {
 		// Block was already collapsed. This should not happen if
 		// callers follow the contract (return before collapse), but
 		// defensive: log and discard.
-		fwdLogger().Error("bufmux: return to deleted block", "blockID", h.ID)
+		reportEngineDefect("read buffer owner",
+			"Ze could not return a read buffer because its pool had already released the block.")
+		fwdLogger().Error("bufmux: return to deleted block", "code", diagnostic.CodeDoctorInternalDefect, "blockID", h.ID)
 		return
 	}
 	b.put(h.idx)
@@ -649,12 +658,16 @@ func (b *overflowBlock) getSlice() (int, []byte) {
 // putSlice returns a 4K slice. Returns true if all 16 slices are now back.
 func (b *overflowBlock) putSlice(idx int) bool {
 	if idx < 0 || idx >= overflowSliceCount {
-		fwdLogger().Error("overflowblock: invalid slice index", "idx", idx, "blockID", b.id)
+		reportEngineDefect("overflow buffer index",
+			"Ze could not release an overflow buffer because its index is outside the block.")
+		fwdLogger().Error("overflowblock: invalid slice index", "code", diagnostic.CodeDoctorInternalDefect, "idx", idx, "blockID", b.id)
 		return false
 	}
 	bit := uint16(1) << uint(idx)
 	if b.sliceFree&bit != 0 {
-		fwdLogger().Error("overflowblock: double return on slice", "idx", idx, "blockID", b.id)
+		reportEngineDefect("overflow buffer double return",
+			"Ze tried to release the same overflow buffer twice. The pool ignored the second return.")
+		fwdLogger().Error("overflowblock: double return on slice", "code", diagnostic.CodeDoctorInternalDefect, "idx", idx, "blockID", b.id)
 		return false
 	}
 	b.sliceFree |= bit
@@ -760,11 +773,15 @@ func (m *MixedBufMux) Return(h BufHandle) {
 	defer m.mu.Unlock()
 
 	if int(h.ID) >= len(m.blocks) || m.blocks[h.ID] == nil {
-		fwdLogger().Error("mixedbuf: return to unknown block", "blockID", h.ID)
+		reportEngineDefect("missing overflow block",
+			"Ze could not return an overflow buffer because its block is missing.")
+		fwdLogger().Error("mixedbuf: return to unknown block", "code", diagnostic.CodeDoctorInternalDefect, "blockID", h.ID)
 		return
 	}
 	if !m.active[h.ID] {
-		fwdLogger().Error("mixedbuf: return to non-active block", "blockID", h.ID)
+		reportEngineDefect("inactive overflow block",
+			"Ze could not return an overflow buffer because its block is no longer active.")
+		fwdLogger().Error("mixedbuf: return to non-active block", "code", diagnostic.CodeDoctorInternalDefect, "blockID", h.ID)
 		return
 	}
 	b := m.blocks[h.ID]

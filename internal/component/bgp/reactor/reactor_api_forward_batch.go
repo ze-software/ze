@@ -11,6 +11,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/bgp/filterapi"
 	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/env"
 	"github.com/ze-software/ze/internal/core/report"
 	"github.com/ze-software/ze/internal/core/textbuf"
@@ -88,7 +89,9 @@ func (a *reactorAPIAdapter) forwardUpdates(updateIDs []uint64, destinations []ne
 			errSendNoSender, len(destinations), origin.sendType)
 	}
 	if len(destinations) > maxForwardDestinations {
+		reportPluginRequestRefusal(sender, "Ze refused the cached UPDATE batch because it named more destinations than one request allows.")
 		fwdLogger().Error("forward-cached: destination list exceeds cap",
+			"code", diagnostic.CodeDoctorPluginRequestRefused,
 			"count", len(destinations), "cap", maxForwardDestinations, "plugin", pluginName)
 		if bound == nil {
 			a.ackBatch(updateIDs, pluginName)
@@ -113,7 +116,9 @@ func (a *reactorAPIAdapter) forwardUpdates(updateIDs []uint64, destinations []ne
 			a.ackBatch(updateIDs, pluginName)
 		}
 		if errors.Is(resolveErr, errNoDestinations) {
+			reportPluginRequestRefusal(sender, "Ze refused to forward the cached UPDATE batch because the request named no valid destination.")
 			fwdLogger().Warn("forward-cached: empty destination list, refusing to broadcast",
+				"code", diagnostic.CodeDoctorPluginRequestRefused,
 				"ids", len(updateIDs), "plugin", pluginName)
 			return resolveErr
 		}
@@ -122,7 +127,10 @@ func (a *reactorAPIAdapter) forwardUpdates(updateIDs []uint64, destinations []ne
 				"ids", len(updateIDs), "destinations", len(destinations), "plugin", pluginName)
 			return resolveErr
 		}
+		reportEngineDefect("forward target resolution",
+			"Ze refused a forwarded batch because its destination lookup returned an unexpected error.")
 		fwdLogger().Error("BUG: ForwardUpdatesDirect: invalid destinations",
+			"code", diagnostic.CodeDoctorInternalDefect,
 			"count", len(destinations), "err", resolveErr)
 		return resolveErr
 	}
@@ -176,6 +184,7 @@ func (a *reactorAPIAdapter) forwardUpdates(updateIDs []uint64, destinations []ne
 				// does not leak it, and the refusal is logged because a guard that
 				// neither denies nor speaks does not exist. See errForwardNoSource.
 				fwdLogger().Warn("forward-cached refused: source peer is not an established peer",
+					"code", codeDoctorBGPSessionDropped,
 					"id", id, "source", update.SourcePeerIP, "plugin", pluginName)
 				lastErr = errForwardNoSource
 				if pluginName != "" && bound == nil {

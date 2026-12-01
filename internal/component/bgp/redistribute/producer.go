@@ -7,9 +7,12 @@ package redistribute
 import (
 	"log/slog"
 	"sync/atomic"
+	"time"
 
 	"github.com/ze-software/ze/internal/component/config/redistribute"
 	"github.com/ze-software/ze/internal/core/bgp/routeaction"
+	"github.com/ze-software/ze/internal/core/diagnostic"
+	"github.com/ze-software/ze/internal/core/report"
 
 	"github.com/ze-software/ze/internal/core/bgp/ribevents"
 	"github.com/ze-software/ze/internal/core/events"
@@ -80,7 +83,10 @@ func convertBestChange(in *ribevents.BestChangeEntry) (redistevents.RouteChangeE
 		// Log the raw code alongside the stringer: an unmapped enumerant's
 		// String() falls back to "unspecified", so the numeric code is what
 		// actually identifies the offending action.
+		report.RaiseErrorFixOnce("bgp", diagnostic.CodeDoctorInternalDefect, "redistribution action",
+			"Ze skipped redistribution of a selected route because its internal change action was unknown.", "ze show errors", time.Minute)
 		slog.Warn("bgp redistribute bridge: unmapped best-change action, skipping entry",
+			"code", diagnostic.CodeDoctorInternalDefect,
 			"action", in.Action, "action_code", uint8(in.Action), "prefix", in.Prefix)
 		return redistevents.RouteChangeEntry{}, false
 	case routeaction.Add, routeaction.Update:

@@ -11,6 +11,7 @@ import (
 	"sync"
 
 	"github.com/ze-software/ze/internal/core/clock"
+	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/network"
 	"github.com/ze-software/ze/internal/core/syncutil"
 	"github.com/ze-software/ze/internal/core/taskguard"
@@ -157,7 +158,10 @@ func (l *Listener) acceptLoop() {
 			if r := recover(); r != nil {
 				buf := make([]byte, 4096)
 				n := runtime.Stack(buf, false)
+				reportEngineDefect("listener cancellation",
+					"The BGP listener cancellation worker recovered from an internal panic.")
 				sessionLogger().Error("listener cancel goroutine panic recovered",
+					"code", diagnostic.CodeDoctorInternalDefect,
 					"addr", l.addr,
 					"panic", r,
 					"stack", string(buf[:n]),

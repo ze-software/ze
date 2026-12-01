@@ -5,6 +5,8 @@ package reactor
 import "github.com/ze-software/ze/internal/core/diagnostic"
 
 const (
+	// CodeDoctorBGPMD5 identifies a configured TCP MD5 key on a host that cannot use it.
+	CodeDoctorBGPMD5                     = "doctor-bgp-md5"
 	codeDoctorBGPPeerNotReading          = "doctor-bgp-peer-not-reading"
 	codeDoctorBGPWritePathHeld           = "doctor-bgp-write-path-held"
 	codeDoctorBGPASZeroOutbound          = "doctor-bgp-as-zero-outbound"

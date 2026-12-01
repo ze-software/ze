@@ -38,6 +38,7 @@ import (
 	"github.com/ze-software/ze/internal/component/bgp/fsm"
 	"github.com/ze-software/ze/internal/component/bgp/message"
 	"github.com/ze-software/ze/internal/core/clock"
+	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/env"
 	"github.com/ze-software/ze/internal/core/slogutil"
 )
@@ -709,12 +710,16 @@ func (pp *peerPool) Return(idx int) {
 	pp.mu.Lock()
 	if idx < 1 || idx > peerPoolSize {
 		pp.mu.Unlock()
-		fwdLogger().Error("peer pool return: index out of range", "idx", idx)
+		reportEngineDefect("peer buffer index",
+			"Ze could not return an outgoing peer buffer because its index is outside the pool.")
+		fwdLogger().Error("peer pool return: index out of range", "code", diagnostic.CodeDoctorInternalDefect, "idx", idx)
 		return
 	}
 	if !pp.lent[idx-1] {
 		pp.mu.Unlock()
-		fwdLogger().Error("peer pool double return", "idx", idx)
+		reportEngineDefect("peer buffer double return",
+			"Ze tried to release the same outgoing peer buffer twice. The pool ignored the second return.")
+		fwdLogger().Error("peer pool double return", "code", diagnostic.CodeDoctorInternalDefect, "idx", idx)
 		return
 	}
 	pp.lent[idx-1] = false
@@ -1578,7 +1583,10 @@ func (fp *fwdPool) safeBatchHandle(key fwdKey, items []fwdItem) {
 	}()
 	defer func() {
 		if r := recover(); r != nil {
+			reportEngineDefect("forward worker",
+				"A BGP forwarding worker panicked and stopped processing its work.")
 			fwdLogger().Error("forward worker panic",
+				"code", diagnostic.CodeDoctorInternalDefect,
 				"peer", key.peerAddr,
 				"panic", r,
 			)

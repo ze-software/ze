@@ -29,6 +29,7 @@ import (
 	"github.com/ze-software/ze/internal/core/bgp/capability"
 	bgpevents "github.com/ze-software/ze/internal/core/bgp/events"
 	"github.com/ze-software/ze/internal/core/configorder"
+	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/selector"
 	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
@@ -914,7 +915,9 @@ func recordASNotation(tree map[string]any) {
 		return
 	}
 	if err := asn.ConfigureFromBGP(bgp); err != nil {
-		reactorLogger().Warn("as-notation not recorded from the running config", "error", err.Error())
+		reportEngineDefect("AS number display",
+			"Ze could not apply the AS number notation from the running configuration.")
+		reactorLogger().Warn("as-notation not recorded from the running config", "code", diagnostic.CodeDoctorInternalDefect, "error", err.Error())
 	}
 }
 

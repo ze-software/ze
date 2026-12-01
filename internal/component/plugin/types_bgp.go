@@ -518,7 +518,8 @@ type PolicyDryRunResult struct {
 	// RoleDefault says an explicit dissemination role supplies the absent
 	// export policy's default for either simulated route class.
 	RoleDefault bool `json:"role-default,omitempty"`
-	// Reason explains an unresolved remote AS or the explicit role's default.
+	// Reason explains an unresolved remote AS, the explicit role's default,
+	// or a limitation in the displayed UPDATE.
 	Reason string `json:"reason,omitempty"`
 	// Policy is the simulated class's effective policy in the PolicyInfo form
 	// peer detail reports, so the exhaustion verdict stays distinct from Action: a

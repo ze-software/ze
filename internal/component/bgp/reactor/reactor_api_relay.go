@@ -32,6 +32,7 @@ import (
 	"github.com/ze-software/ze/internal/core/bgp/attribute"
 	bgpctx "github.com/ze-software/ze/internal/core/bgp/context"
 	"github.com/ze-software/ze/internal/core/bgp/ribevents"
+	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/source"
 	"github.com/ze-software/ze/internal/core/textbuf"
@@ -278,7 +279,9 @@ func (a *reactorAPIAdapter) relayRoutesToPeers(ctx context.Context, destination 
 		srcAddr, parseErr := netip.ParseAddr(route.SourcePeer)
 		if parseErr != nil {
 			var tb textbuf.Buffer
+			reportPluginRequestRefusal(sender, "Ze refused to relay a stored route because its source peer was not a valid IP address.")
 			fwdLogger().Error("relay-stored-route: unparseable source peer",
+				"code", diagnostic.CodeDoctorPluginRequestRefused,
 				"source", route.SourcePeer, "destination", destination,
 				"family", route.Family, "err", parseErr)
 			lastErr = errors.New(tb.Str("relay-stored-route: invalid source peer ").Quoted(route.SourcePeer).String())
@@ -308,6 +311,7 @@ func (a *reactorAPIAdapter) relayRoutesToPeers(ctx context.Context, destination 
 			// apply the WRONG egress transform, which is worse than not sending:
 			// the route is about to be withdrawn anyway.
 			fwdLogger().Warn("relay-stored-route: source peer not established, route not relayed",
+				"code", codeDoctorBGPSessionDropped,
 				"source", route.SourcePeer, "destination", destination, "family", route.Family)
 			lastErr = errRelayNoSource
 			i += run

@@ -9,7 +9,6 @@ package server
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"log/slog"
 	"slices"
 	"sort"
@@ -18,6 +17,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/ze-software/ze/internal/core/bgp/msgtype"
+	"github.com/ze-software/ze/internal/core/diagnostic"
 
 	"github.com/ze-software/ze/internal/component/bgp/format"
 	"github.com/ze-software/ze/internal/component/bgp/fsm"
@@ -1045,8 +1045,11 @@ func onPeerBound(s *pluginserver.Server, encoder *format.JSONEncoder, peer *plug
 	}
 	decoded, ok := neg.(format.DecodedNegotiated)
 	if !ok {
+		report.RaiseErrorFixOnce("bgp", diagnostic.CodeDoctorInternalDefect, "peer binding event",
+			"Ze could not deliver the negotiation event for a newly bound peer because it received the wrong capability type.", "ze show errors", time.Minute)
 		logger().Warn("OnPeerBound: invalid neg type, negotiated event not delivered",
-			"peer", peerAddr, "type", fmt.Sprintf("%T", neg), "processes", negotiatedNames)
+			"code", diagnostic.CodeDoctorInternalDefect,
+			"peer", peerAddr, "type", events.PayloadTypeName(neg), "processes", negotiatedNames)
 		return
 	}
 	negETID := events.LookupEventTypeID(bgpevents.EventNegotiated)
@@ -1081,7 +1084,9 @@ func onPeerNegotiated(s *pluginserver.Server, encoder *format.JSONEncoder, peer 
 
 	decoded, ok := neg.(format.DecodedNegotiated)
 	if !ok {
-		logger().Warn("OnPeerNegotiated: invalid neg type", "type", fmt.Sprintf("%T", neg))
+		report.RaiseErrorFixOnce("bgp", diagnostic.CodeDoctorInternalDefect, "negotiation event",
+			"Ze could not deliver a peer negotiation event because it received the wrong capability type.", "ze show errors", time.Minute)
+		logger().Warn("OnPeerNegotiated: invalid neg type", "code", diagnostic.CodeDoctorInternalDefect, "type", events.PayloadTypeName(neg))
 		return
 	}
 

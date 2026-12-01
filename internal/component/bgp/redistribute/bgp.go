@@ -5,9 +5,12 @@ package redistribute
 import (
 	"log/slog"
 	"sync"
+	"time"
 
 	"github.com/ze-software/ze/internal/component/config/redistribute"
+	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/redistevents"
+	"github.com/ze-software/ze/internal/core/report"
 )
 
 // The redistribute source names this package registers. A source name is what
@@ -53,6 +56,8 @@ func RegisterBGPSources() {
 
 func mustRegister(src redistribute.RouteSource) {
 	if err := redistribute.RegisterSource(src); err != nil {
-		slog.Error("BUG: failed to register BGP redistribute source", "name", src.Name, "err", err)
+		report.RaiseErrorFixOnce("bgp", diagnostic.CodeDoctorInternalDefect, "redistribution registration",
+			"Ze could not register an internal BGP source for route redistribution.", "ze show errors", time.Minute)
+		slog.Error("BUG: failed to register BGP redistribute source", "code", diagnostic.CodeDoctorInternalDefect, "name", src.Name, "err", err)
 	}
 }

@@ -9,6 +9,8 @@ package reactor
 import (
 	"net/netip"
 	"sync"
+
+	"github.com/ze-software/ze/internal/core/diagnostic"
 )
 
 // weightTracker tracks per-peer buffer demand and recalculates pool budget
@@ -60,7 +62,10 @@ func newWeightTracker(onBudgetChanged func(guaranteed, overflow int, ob overflow
 func parseWeightPeerAddr(peerAddr string) (netip.Addr, bool) {
 	addr, err := netip.ParseAddr(peerAddr)
 	if err != nil {
+		reportEngineDefect("buffer weight",
+			"Ze could not track a peer in the buffer budget because its internal address label was invalid.")
 		fwdLogger().Warn("weight tracker: invalid peer address, dropping entry",
+			"code", diagnostic.CodeDoctorInternalDefect,
 			"peer", peerAddr, "error", err, "hint", "pass the canonical netip.Addr.String() label")
 		return netip.Addr{}, false
 	}

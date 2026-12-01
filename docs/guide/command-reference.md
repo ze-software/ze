@@ -4515,6 +4515,10 @@ learned-route rejection reports `policy.final-source: learned-export-policy`.
 
 Output is structured JSON with fields: `direction`, `peer`, `action` (accept/reject/modify/undetermined), `trace` (per-filter decisions), `text-before`, `text-after`, `changed-attrs`, and `wire-changes` (the wire-level attribute operations the chain applies, such as `AS_PATH set`, which `text-before` and `text-after` cannot show). An export dry-run toward an internal peer lists no `AS_PATH` operation, because the export chain applies no `as-path-prepend` or `remove-private` toward one (RFC 4271 Section 5.1.2).
 
+If the dry-run discards AS4_PATH during reconstruction, `reason` gives the
+cause and the route text shows the encoded AS_PATH. An attribute the display
+had to omit is also named in `reason`. The policy decision appears in `action`.
+
 If the remote AS is unresolved, `action` is `undetermined` and `reason` tells you
 to wait for establishment and repeat `show policy test`. No filter executes,
 including a single-filter override. Trace and text are empty, with no wire

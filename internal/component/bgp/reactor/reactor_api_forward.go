@@ -26,6 +26,7 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/core/bgp/attribute"
 	bgpctx "github.com/ze-software/ze/internal/core/bgp/context"
+	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/env"
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/selector"
@@ -610,6 +611,7 @@ func (a *reactorAPIAdapter) ForwardUpdate(sel *selector.Selector, updateID uint6
 	// See errForwardNoSource.
 	if !srcInfo.resolved {
 		fwdLogger().Warn("forward refused: source peer is not an established peer",
+			"code", codeDoctorBGPSessionDropped,
 			"id", updateID, "source", update.SourcePeerIP, "plugin", pluginName)
 		return errForwardNoSource
 	}
@@ -693,7 +695,10 @@ func (a *reactorAPIAdapter) forwardUpdateSection(update *ReceivedUpdate, updateI
 	// place that acts on it: this function reads srcInfo six times below, and every
 	// one of those reads treats "false"/"0" as a decision rather than as a miss.
 	if !srcInfo.resolved {
+		reportEngineDefect("source session facts",
+			"Ze refused a forwarded route because the validated source session facts were missing.")
 		fwdLogger().Error("BUG: forward refused: unresolved source facts reached forwardUpdateCore",
+			"code", diagnostic.CodeDoctorInternalDefect,
 			"id", updateID, "source", update.SourcePeerIP, "destinations", len(matchingPeers))
 		result.err = errForwardNoSource
 		return result

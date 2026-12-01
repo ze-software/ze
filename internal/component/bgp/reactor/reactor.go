@@ -836,7 +836,10 @@ func (r *Reactor) SetPluginServer(s *pluginserver.Server) {
 func (r *Reactor) SetPluginServerAny(s any) {
 	srv, ok := s.(*pluginserver.Server)
 	if !ok {
+		reportEngineDefect("plugin server wiring",
+			"Ze was given the wrong plugin server type, so the BGP reactor has no plugin API.")
 		slog.Error("SetPluginServerAny: expected *pluginserver.Server, got a different type; api left unset",
+			"code", diagnostic.CodeDoctorInternalDefect,
 			"type", reflect.TypeOf(s))
 		return
 	}
@@ -1832,7 +1835,7 @@ func (r *Reactor) startSignalHandler() {
 	})
 	r.signals.OnStatus(func() {
 		stats := r.Stats()
-		reactorLogger().Warn("status dump",
+		reactorLogger().Info("status dump",
 			"uptime", stats.Uptime,
 			"peers", stats.PeerCount,
 			"router-id", stats.RouterID,
@@ -2103,6 +2106,7 @@ func (r *Reactor) notifyPeersShutdown(peers []*Peer) {
 	defer waitCancel()
 	if err := syncutil.WaitGroupWait(waitCtx, &wg); err != nil {
 		reactorLogger().Warn("shutdown notification did not finish within its budget",
+			"code", codeDoctorBGPSessionDropped,
 			"budget", shutdownNotifyBudget, "error", err)
 	}
 }
@@ -2335,7 +2339,10 @@ func (r *Reactor) monitor() {
 		if rec := recover(); rec != nil {
 			buf := make([]byte, 4096)
 			n := runtime.Stack(buf, false)
+			reportEngineDefect("reactor monitor",
+				"The BGP reactor monitor recovered from an internal panic.")
 			reactorLogger().Error("monitor panic recovered",
+				"code", diagnostic.CodeDoctorInternalDefect,
 				"panic", rec,
 				"stack", string(buf[:n]),
 			)

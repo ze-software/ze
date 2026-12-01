@@ -165,17 +165,19 @@ func TestAppendSingleAttrWarnsOnUnnamedType(t *testing.T) {
 	}
 	t.Cleanup(func() { fwdLogger = prev })
 
-	buf, first := appendSingleAttr([]byte("origin igp"), filterUnnamedAttr{}, false)
+	buf, first, limitation := appendSingleAttr([]byte("origin igp"), filterUnnamedAttr{}, false)
 
 	assert.Equal(t, "origin igp", string(buf), "an unnamed type must not leave a dangling separator")
 	assert.False(t, first, "the first flag reports what was written, and nothing was")
+	assert.Contains(t, limitation, "ORIGIN")
 	assert.Contains(t, sink.String(), filterUnnamedAttrPhrase)
 	assert.Contains(t, sink.String(), "filterUnnamedAttr", "the line must name the type it dropped")
 
 	// The control: a named type says nothing at all, so the line above is a
 	// signal rather than one more token on every UPDATE.
 	sink.Reset()
-	buf, first = appendSingleAttr(nil, attribute.MED(100), true)
+	buf, first, limitation = appendSingleAttr(nil, attribute.MED(100), true)
+	assert.Empty(t, limitation)
 	assert.Equal(t, "med 100", string(buf))
 	assert.False(t, first)
 	assert.Empty(t, sink.String())

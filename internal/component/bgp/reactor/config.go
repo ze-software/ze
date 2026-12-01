@@ -468,6 +468,7 @@ func parsePeerSettings(name string, tree map[string]any, ip netip.Addr, peerAS, 
 			if md5, ok := mapString(md5Map, "password"); ok {
 				if !network.TCPMD5Supported() {
 					reactorLogger().Warn("md5-password configured but TCP MD5 is not supported on this platform; connections will fail",
+						"code", CodeDoctorBGPMD5,
 						"peer", name)
 				}
 				ps.MD5Key = md5

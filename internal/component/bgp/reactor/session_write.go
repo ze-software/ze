@@ -1728,6 +1728,17 @@ func (s *Session) SendRawMessage(msgType uint8, payload []byte) error {
 		if err := s.checkRawBoRRAllowedHeld(payload); err != nil {
 			return err
 		}
+		if opaque && s.wireWriter != nil {
+			// Keep earlier encoder-owned bytes attributable to their writer.
+			// This full-packet diagnostic owns the remaining bytes of the
+			// connection: both a failed write and finishRawWrite retire it.
+			if s.bufWriter.Buffered() != 0 {
+				if err := s.flushWrites(); err != nil {
+					return err
+				}
+			}
+			s.wireWriter.callerFramed = true
+		}
 		written, err := s.bufWriter.Write(payload)
 		if err == nil && written != len(payload) {
 			err = io.ErrShortWrite
@@ -1806,6 +1817,7 @@ func (s *Session) finishRawWrite(opaque bool) error {
 	}
 	if opaque {
 		sessionLogger().Warn("raw diagnostic bytes sent; retiring session with unaccountable outbound ownership",
+			"code", codeDoctorBGPSessionDropped,
 			"peer", s.settings.Address)
 		s.retireWrite(errRawOwnership)
 	}

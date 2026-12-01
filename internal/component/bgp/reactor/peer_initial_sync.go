@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/ze-software/ze/internal/core/bgp/msgtype"
+	"github.com/ze-software/ze/internal/core/diagnostic"
 
 	"github.com/ze-software/ze/internal/component/bgp/filterapi"
 	"github.com/ze-software/ze/internal/component/bgp/message"
@@ -72,7 +73,10 @@ func (p *Peer) sendInitialRoutes(session *Session) {
 		if r := recover(); r != nil {
 			buf := make([]byte, 4096)
 			n := runtime.Stack(buf, false)
+			reportEngineDefect("initial route delivery",
+				"Initial BGP route delivery to a peer stopped because the sender panicked.")
 			peerLogger().Error("sendInitialRoutes panic recovered",
+				"code", diagnostic.CodeDoctorInternalDefect,
 				"peer", p.settings.Address,
 				"panic", r,
 				"stack", string(buf[:n]),
@@ -511,6 +515,7 @@ func (p *Peer) sendInitialRoutes(session *Session) {
 				// producer must still be allowed to deliver the marker.
 				p.releaseInitialSyncEOR(fam)
 				routesLogger().Warn("end-of-rib send failed",
+					"code", codeDoctorBGPSessionDropped,
 					"peer", addr, "family", fam, "phase", "initial-sync", "error", err)
 				break
 			}
@@ -758,6 +763,7 @@ func (p *Peer) runQueuedTeardown(session *Session, addr string, op peerOp) {
 		for _, fam := range nc.Families() {
 			if err := session.SendUpdate(message.BuildEOR(fam)); err != nil {
 				routesLogger().Warn("end-of-rib send failed",
+					"code", codeDoctorBGPSessionDropped,
 					"peer", addr, "family", fam, "phase", "teardown", "error", err)
 				break
 			}

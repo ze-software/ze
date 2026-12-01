@@ -791,6 +791,11 @@ final only, not whether that unevaluated guard would pass on a live session.
 A single-filter override selecting an in-process check is refused with an
 explanation; exercise it with an UPDATE on the peer session instead. Inactive
 references do not execute and have no trace entry.
+
+If a path attribute cannot be displayed, `reason` names it and explains why.
+For example, a malformed AS4_PATH leaves the encoded AS_PATH visible in the
+route text. The `action` field still gives the policy decision.
+
 When the remote AS is unresolved, the overall action is `undetermined` and
 `reason` tells you to wait for establishment and repeat `show policy test`.
 No filter executes, including a single-filter override. Trace and text are empty.

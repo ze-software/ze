@@ -443,7 +443,10 @@ func buildModifiedPayloadWithLimit(
 		// The size query and the write disagreed. That is the invariant this
 		// whole design exists to guarantee, so it suppresses rather than emitting
 		// a section whose declared length does not match its contents.
+		reportEngineDefect("forward attribute encoding",
+			"Ze withheld a forwarded route because its attribute writer disagreed with its size calculation.")
 		fwdLogger().Warn("attribute size query disagreed with the write, suppressing route",
+			"code", diagnostic.CodeDoctorInternalDefect,
 			"sized", attrBytes, "written", written)
 		return nil, 0, modifyFailureOverflow
 	}
@@ -459,7 +462,10 @@ func buildModifiedPayloadWithLimit(
 	}
 
 	if off != needSize {
+		reportEngineDefect("forward message encoding",
+			"Ze withheld a forwarded route because the UPDATE writer disagreed with its size calculation.")
 		fwdLogger().Warn("rebuilt body size disagreed with the size query, suppressing route",
+			"code", diagnostic.CodeDoctorInternalDefect,
 			"sized", needSize, "written", off)
 		return nil, 0, modifyFailureOverflow
 	}

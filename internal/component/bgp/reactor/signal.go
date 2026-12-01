@@ -11,6 +11,7 @@ import (
 	"sync"
 	"syscall"
 
+	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/syncutil"
 )
 
@@ -142,7 +143,10 @@ func (h *SignalHandler) safeHandleSignal(sig os.Signal) {
 		if r := recover(); r != nil {
 			buf := make([]byte, 4096)
 			n := runtime.Stack(buf, false)
+			reportEngineDefect("signal handler",
+				"The BGP signal handler recovered from an internal panic.")
 			reactorLogger().Error("signal handler panic recovered",
+				"code", diagnostic.CodeDoctorInternalDefect,
 				"signal", sig,
 				"panic", r,
 				"stack", string(buf[:n]),

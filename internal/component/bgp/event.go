@@ -14,11 +14,14 @@ import (
 	"net/netip"
 	"strconv"
 	"strings"
+	"time"
 
 	bgptypes "github.com/ze-software/ze/internal/component/bgp/types"
 	"github.com/ze-software/ze/internal/component/bgp/wireu"
 	bgpevents "github.com/ze-software/ze/internal/core/bgp/events"
 	"github.com/ze-software/ze/internal/core/bgp/routeaction"
+	"github.com/ze-software/ze/internal/core/diagnostic"
+	"github.com/ze-software/ze/internal/core/report"
 
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/slogutil"
@@ -750,7 +753,9 @@ func (e *Event) GetPeerRouterID() uint32 {
 
 	addr, err := netip.ParseAddr(info.Remote.RouterID)
 	if err != nil || !addr.Is4() {
-		eventLogger().Warn("peer router-id not an IPv4 address", "router-id", info.Remote.RouterID)
+		report.RaiseErrorFixOnce("bgp", diagnostic.CodeDoctorInternalDefect, "peer router ID",
+			"A BGP event carried an invalid router ID, so Ze could not report the peer identifier.", "ze show errors", time.Minute)
+		eventLogger().Warn("peer router-id not an IPv4 address", "code", diagnostic.CodeDoctorInternalDefect, "router-id", info.Remote.RouterID)
 		return 0
 	}
 	octets := addr.As4()

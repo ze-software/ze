@@ -429,6 +429,7 @@ func (s *Session) handleNotification(body []byte) error {
 	event := notificationEvent(notif)
 	if fsmErr := s.fsmMessageEvent(event, msgtype.TypeNOTIFICATION); fsmErr != nil {
 		sessionLogger().Warn("FSM event failed",
+			"code", codeDoctorBGPSessionDropped,
 			"peer", s.settings.Address, "event", event, "error", fsmErr)
 	}
 	s.timers.StopAll()

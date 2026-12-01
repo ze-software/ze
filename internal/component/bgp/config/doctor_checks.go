@@ -50,7 +50,7 @@ const diagnosticBGPPeerConfig = "doctor-config-bgp-peer"
 
 // diagnosticBGPMD5 names a TCP-MD5 configuration fault an operator sees in
 // `ze doctor` output.
-const diagnosticBGPMD5 = "doctor-bgp-md5"
+const diagnosticBGPMD5 = reactor.CodeDoctorBGPMD5
 
 // captureDirPerm mirrors the mode the reactor uses (reactor/capture_replay.go,
 // captureDirPerm): a capture file holds a peer's routing data, so the directory

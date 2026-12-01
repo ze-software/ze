@@ -11,6 +11,7 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	bgpctx "github.com/ze-software/ze/internal/core/bgp/context"
 	"github.com/ze-software/ze/internal/core/bgp/msgtype"
+	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
@@ -46,6 +47,9 @@ type observedBGPWriter struct {
 	transport *sessionTransport
 	invalid   bool
 	writeOpen bool
+	// callerFramed marks the final, opaque full-packet diagnostic write.
+	// Earlier encoder-owned bytes have already passed through this observer.
+	callerFramed bool
 	// Only completed EOR frames of this connection epoch are recorded here.
 	// Protected by Session.writeMu; replacement writers start with an empty set.
 	sentEOR map[family.Family]bool
@@ -82,8 +86,7 @@ func (w *observedBGPWriter) observe(data []byte) {
 			}
 			length := int(binary.BigEndian.Uint16(w.partial[16:18]))
 			if length < 19 {
-				w.invalid = true
-				sessionLogger().Error("cannot observe outbound BGP: invalid frame length", "length", length)
+				w.invalidFrame(length)
 				return
 			}
 			take := min(length-len(w.partial), len(data))
@@ -98,8 +101,7 @@ func (w *observedBGPWriter) observe(data []byte) {
 		if len(data) >= 19 {
 			length := int(binary.BigEndian.Uint16(data[16:18]))
 			if length < 19 {
-				w.invalid = true
-				sessionLogger().Error("cannot observe outbound BGP: invalid frame length", "length", length)
+				w.invalidFrame(length)
 				return
 			}
 			if length <= len(data) {
@@ -114,6 +116,19 @@ func (w *observedBGPWriter) observe(data []byte) {
 		w.partial = append(w.partial, data...)
 		return
 	}
+}
+
+// invalidFrame ends observation on this connection. An opaque diagnostic
+// packet already retires the connection through finishRawWrite.
+func (w *observedBGPWriter) invalidFrame(length int) {
+	w.invalid = true
+	if w.callerFramed {
+		return
+	}
+	reportEngineDefect("outbound message observer",
+		"The outbound observer could not record a BGP message because the encoded frame length was invalid.")
+	sessionLogger().Error("cannot observe outbound BGP: invalid frame length",
+		"code", diagnostic.CodeDoctorInternalDefect, "length", length, "fix", exampleShowErrors)
 }
 
 // dispatchObservedWire borrows the immutable epoch identity for this synchronous

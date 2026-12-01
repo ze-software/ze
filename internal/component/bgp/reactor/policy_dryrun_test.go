@@ -168,6 +168,39 @@ func TestPolicyDryRunSubjectNamesEveryAttribute(t *testing.T) {
 		"`| json` must carry the same subject the text rendering shows")
 }
 
+// A malformed AS4_PATH leaves the policy verdict and encoded route usable.
+func TestPolicyDryRunExplainsASPathFallback(t *testing.T) {
+	r := New(&Config{})
+	settings := NewPeerSettings(mustParseAddr("192.0.2.1"), 65000, 65000, 1)
+	settings.DisseminationOwner = dryRunRoleOwner(t)
+	peer := NewPeer(settings)
+	r.peers[settings.PeerKey()] = peer
+	for _, tc := range []struct {
+		name string
+		asn4 bool
+		path []byte
+	}{
+		{"ingest collapse", false, as4FilterPath2(65001, attribute.ASTrans)},
+		{"direct display", true, as4FilterPath4(65001, attribute.ASTrans)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			update := as4FilterUpdate(t, tc.asn4, as4FilterNextHop(),
+				as4FilterAttr(attribute.FlagTransitive, attribute.AttrASPath, tc.path),
+				as4FilterAttr(attribute.FlagOptional|attribute.FlagTransitive, attribute.AttrAS4Path, []byte{byte(attribute.ASSequence), 1, 0}))
+
+			result, err := (&reactorAPIAdapter{r: r}).PolicyDryRun(peer.sourceOwner, directionExport, "", update.Payload(), tc.asn4, "")
+			require.NoError(t, err)
+			require.Equal(t, dryRunActionAccept, result.Action)
+			require.Equal(t, "as-path [65001 23456] next-hop 10.0.0.1", result.TextBefore)
+			require.Equal(t, result.TextBefore, result.TextAfter)
+			require.Contains(t, result.Reason, "explicit role")
+			require.Contains(t, result.Reason, "AS4_PATH was discarded")
+			require.Contains(t, result.Reason, attribute.ErrInvalidLength.Error())
+			require.Contains(t, result.Reason, "encoded AS_PATH")
+		})
+	}
+}
+
 // TestPolicyDryRunEmptyFinal exercises both direction snapshots through the
 // operational adapter without a filter server; empty policies still decide.
 func TestPolicyDryRunEmptyFinal(t *testing.T) {

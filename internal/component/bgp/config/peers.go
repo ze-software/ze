@@ -636,6 +636,7 @@ func warnStrictPeersWithoutEngine(peers []*reactor.PeerSettings, tree *config.Tr
 		shown = shown[:strictPeersNamed]
 	}
 	configLogger().Warn("peers ask for BFD strict mode and no BFD engine is configured, so they will never establish",
+		"code", codeBFDStrictWithoutEngine,
 		"peers", len(names),
 		"first", textbuf.Join(shown, ", "),
 		"action", "add a top-level bfd { enabled true; ... } block, or remove strict true from the peer")

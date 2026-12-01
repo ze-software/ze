@@ -10,12 +10,15 @@ import (
 	"log/slog"
 	"net/netip"
 	"sort"
+	"time"
 
 	"github.com/ze-software/ze/internal/component/bgp/message"
 	"github.com/ze-software/ze/internal/core/bgp/attribute"
 	bgpctx "github.com/ze-software/ze/internal/core/bgp/context"
 	"github.com/ze-software/ze/internal/core/bgp/nlri"
+	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/family"
+	"github.com/ze-software/ze/internal/core/report"
 )
 
 // EncodingContext is an alias for bgpctx.EncodingContext.
@@ -368,7 +371,10 @@ func (c *CommitService) packAttributesWithASPath(attrs []attribute.Attribute, as
 
 	// Invariant: the sizers must match the writers, context for context
 	if off != totalLen {
+		report.RaiseErrorFixOnce("bgp", diagnostic.CodeDoctorInternalDefect, "RIB attribute encoding",
+			"The BGP RIB attribute writer produced a different length from its own size calculation.", "ze show errors", time.Minute)
 		slog.Error("attribute size mismatch: the sizers disagree with the writers",
+			"code", diagnostic.CodeDoctorInternalDefect,
 			"predicted", totalLen,
 			"actual", off,
 			"attrCount", len(otherAttrs)+4) // origin, aspath, nh, localpref + others

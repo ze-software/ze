@@ -8,6 +8,7 @@ package reactor
 
 import (
 	"errors"
+	"slices"
 	"strings"
 
 	"github.com/ze-software/ze/internal/component/bgp/filterapi"
@@ -211,6 +212,10 @@ func (a *reactorAPIAdapter) PolicyDryRun(peerOwner uint64, direction, filterOver
 	if _, err := message.UnpackUpdate(updateBody); err != nil {
 		return nil, errInvalidUpdateBody
 	}
+	var reasons []string
+	if roleDefault {
+		reasons = append(reasons, "the destination's explicit role keeps its existing export default for this simulation")
+	}
 	if !asn4 {
 		// A route received over a two-octet session reaches the chains only
 		// after the ingest collapse (Session's CollapseAS4Family call in
@@ -218,9 +223,16 @@ func (a *reactorAPIAdapter) PolicyDryRun(peerOwner uint64, direction, filterOver
 		// four-octet form, so the dry-run explains that route, not the bytes
 		// pasted (RFC 6793 Section 4.2.3).
 		collapsed := make([]byte, wireu.CollapseAS4FamilySize(updateBody))
-		n, _, collapseErr := wireu.CollapseAS4Family(collapsed, updateBody, false)
+		n, discards, collapseErr := wireu.CollapseAS4Family(collapsed, updateBody, false)
 		if collapseErr != nil {
 			return nil, errInvalidUpdateBody
+		}
+		for _, discard := range discards {
+			note := discard.Code.String() + " was discarded (" + discard.Reason.Error() + ")"
+			if discard.Code == attribute.AttrAS4Path {
+				note += " and the display shows the encoded AS_PATH"
+			}
+			reasons = append(reasons, note)
 		}
 		if n > 0 {
 			updateBody = collapsed[:n:n]
@@ -326,16 +338,20 @@ func (a *reactorAPIAdapter) PolicyDryRun(peerOwner uint64, direction, filterOver
 		changedAttrs = before.changed(after)
 	}
 
-	reason := ""
-	if roleDefault {
-		reason = "the destination's explicit role keeps its existing export default for this simulation"
+	reasons = append(reasons, before.limitations...)
+	if after != nil && after != &before {
+		for _, note := range after.limitations {
+			if !slices.Contains(reasons, note) {
+				reasons = append(reasons, note)
+			}
+		}
 	}
 	return &plugin.PolicyDryRunResult{
 		Direction:          direction,
 		Peer:               peerAddr,
 		SimulatedRouteKind: simulatedKind,
 		RoleDefault:        roleDefault,
-		Reason:             reason,
+		Reason:             strings.Join(reasons, ". "),
 		Action:             actionStr,
 		Policy:             effective,
 		Trace:              trace,

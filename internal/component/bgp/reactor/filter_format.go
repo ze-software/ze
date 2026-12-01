@@ -80,17 +80,18 @@ func appendMalformedBlock(buf []byte, keyword, op string, bufEmpty bool) []byte 
 	return append(buf, " invalid"...)
 }
 
-// attrForFilter returns the attribute to RENDER for one attribute code of the
-// code, and nil when the UPDATE does not carry it or its wire bytes do not
-// parse. Every attribute the dry run shows goes through here, so the AS path it
-// shows is the path the route traversed (asPathForFilter).
-func attrForFilter(attrs *attribute.AttributesWire, code attribute.AttributeCode) attribute.Attribute {
+// attrForFilter reads a dry-run display attribute. The explanation accompanies
+// a fallback or omission. An absent attribute has no explanation.
+func attrForFilter(attrs *attribute.AttributesWire, code attribute.AttributeCode) (attribute.Attribute, string) {
 	parsed, err := attrs.Get(code)
-	if err != nil || parsed == nil {
-		return nil
+	if err != nil {
+		return nil, "the display omitted " + code.String() + " (" + err.Error() + ")"
+	}
+	if parsed == nil {
+		return nil, ""
 	}
 	if code != attribute.AttrASPath {
-		return parsed
+		return parsed, ""
 	}
 	return asPathForFilter(attrs, parsed)
 }
@@ -135,25 +136,25 @@ func attrForFilter(attrs *attribute.AttributesWire, code attribute.AttributeCode
 //     nothing else would ever report it.
 //
 // A miss degrades to the encoded path and MUST NOT drop the route: the dry run
-// still answers, and the log line is what tells an operator that the display
-// shows the encoded path. Every line goes through fwdLogger, so
+// still answers and explains the fallback in its result. Each diagnostic
+// also goes through fwdLogger, so
 // ze.log.bgp.reactor.forward damps a peer that repeats a malformed AS4_PATH.
-func asPathForFilter(attrs *attribute.AttributesWire, parsed attribute.Attribute) attribute.Attribute {
+func asPathForFilter(attrs *attribute.AttributesWire, parsed attribute.Attribute) (attribute.Attribute, string) {
 	present, err := attrs.Has(attribute.AttrAS4Path)
 	if err != nil {
-		fwdLogger().Warn("policy dry run: AS path reconstruction skipped, attribute index unreadable",
+		fwdLogger().Info("policy dry run: AS path reconstruction skipped, attribute index unreadable",
 			"error", err)
-		return parsed
+		return parsed, "the display shows the encoded AS_PATH because the attribute index is unreadable (" + err.Error() + ")"
 	}
 	if !present {
-		return parsed
+		return parsed, ""
 	}
 
 	asPath, ok := parsed.(*attribute.ASPath)
 	if !ok {
-		fwdLogger().Warn("policy dry run: AS path reconstruction skipped, AS_PATH parsed to an unexpected type",
+		fwdLogger().Info("policy dry run: AS path reconstruction skipped, AS_PATH parsed to an unexpected type",
 			"type", reflect.TypeOf(parsed))
-		return parsed
+		return parsed, "the display could not reconstruct the path because AS_PATH parsed to an unexpected type"
 	}
 
 	as4Parsed, err := attrs.Get(attribute.AttrAS4Path)
@@ -162,19 +163,19 @@ func asPathForFilter(attrs *attribute.AttributesWire, parsed attribute.Attribute
 		// AS4_PATH attribute in an UPDATE message from an OLD BGP speaker MUST
 		// discard the attribute and continue processing the UPDATE message.
 		// The error SHOULD be logged locally for analysis."
-		fwdLogger().Warn("policy dry run: malformed AS4_PATH discarded, the encoded AS_PATH is shown",
+		fwdLogger().Info("policy dry run: malformed AS4_PATH discarded, the encoded AS_PATH is shown",
 			"error", err)
-		return parsed
+		return parsed, "the display shows the encoded AS_PATH because AS4_PATH was discarded (" + err.Error() + ")"
 	}
 
 	as4Path, ok := as4Parsed.(*attribute.AS4Path)
 	if !ok {
-		fwdLogger().Warn("policy dry run: AS path reconstruction skipped, AS4_PATH parsed to an unexpected type",
+		fwdLogger().Info("policy dry run: AS path reconstruction skipped, AS4_PATH parsed to an unexpected type",
 			"type", reflect.TypeOf(as4Parsed))
-		return parsed
+		return parsed, "the display shows the encoded AS_PATH because AS4_PATH parsed to an unexpected type"
 	}
 
-	return attribute.MergeAS4Path(asPath, as4Path)
+	return attribute.MergeAS4Path(asPath, as4Path), ""
 }
 
 // filterUnnamedAttrPhrase is the one leading phrase the unnamed-type warning
@@ -185,8 +186,9 @@ const filterUnnamedAttrPhrase = "policy dry run: attribute not shown, no rendere
 
 // appendSingleAttr appends one attribute as "<name> <value>" text into buf,
 // with a leading space separator when first is false. Returns the updated
-// buffer and the updated first flag (false if anything was appended).
-func appendSingleAttr(buf []byte, attr attribute.Attribute, first bool) ([]byte, bool) {
+// buffer, the updated first flag (false if anything was appended), and an
+// explanation if the renderer could not handle the attribute.
+func appendSingleAttr(buf []byte, attr attribute.Attribute, first bool) ([]byte, bool, string) {
 	start := len(buf)
 	if !first {
 		buf = append(buf, ' ')
@@ -247,14 +249,15 @@ func appendSingleAttr(buf []byte, attr attribute.Attribute, first bool) ([]byte,
 		//
 		// No compile-time exhaustiveness check can replace this. The switch is
 		// over an interface, and any package can implement attribute.Attribute.
-		fwdLogger().Warn(filterUnnamedAttrPhrase, "type", reflect.TypeOf(attr))
+		fwdLogger().Info(filterUnnamedAttrPhrase, "type", reflect.TypeOf(attr))
+		return buf[:start], first, "the display omitted " + attr.Code().String() + " because its type has no renderer"
 	}
 
 	if len(buf) == sep {
 		// Nothing was appended — restore buf (drop the leading space too).
-		return buf[:start], first
+		return buf[:start], first, ""
 	}
-	return buf, false
+	return buf, false, ""
 }
 
 // appendCIDRPrefixes appends " <prefix>" for every NLRI of a CIDR-family

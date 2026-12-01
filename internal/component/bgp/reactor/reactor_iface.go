@@ -15,6 +15,7 @@ import (
 
 	bgpserver "github.com/ze-software/ze/internal/component/bgp/server"
 	bgpevents "github.com/ze-software/ze/internal/core/bgp/events"
+	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/network"
 	"github.com/ze-software/ze/internal/core/report"
 )
@@ -363,7 +364,10 @@ func (r *Reactor) handleAddressRemoved(addr netip.Addr) {
 		// so each one parses back to the address and port it was bound to.
 		bound, err := netip.ParseAddrPort(lkey)
 		if err != nil {
+			reportEngineDefect("listener address",
+				"Ze could not read the address of a listener it installed. That listener is still running.")
 			reactorLogger().Error("iface: listener key is not an address and port, its listener is left running",
+				"code", diagnostic.CodeDoctorInternalDefect,
 				"key", lkey, "error", err,
 				"fix", "none: this is a ze defect, report it with this log line")
 			continue

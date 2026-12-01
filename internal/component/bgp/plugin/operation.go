@@ -25,6 +25,7 @@ import (
 	"github.com/ze-software/ze/internal/core/bgp/configop"
 	bgpevents "github.com/ze-software/ze/internal/core/bgp/events"
 	"github.com/ze-software/ze/internal/core/capture"
+	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/slogutil"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
@@ -143,7 +144,7 @@ func completeBGPTransaction(ctx context.Context, txID string, accepted bool, jou
 
 func init() {
 	if err := configtx.RegisterOperationDecomposer(configRootBGP, decomposeBGPOperations); err != nil {
-		slog.Error("register bgp operation decomposer", "error", err)
+		slog.Error("register bgp operation decomposer", "code", diagnostic.CodeDoctorInternalDefect, "error", err)
 		panic("BUG: register bgp operation decomposer failed")
 	}
 	// This root registers no constraint rule. Its four rules each said one
@@ -159,7 +160,7 @@ func init() {
 		ResourceFrom: configtx.SettlementResourceAddress,
 		Timeout:      10 * time.Second,
 	}); err != nil {
-		slog.Error("register bgp settlement rule", "error", err)
+		slog.Error("register bgp settlement rule", "code", diagnostic.CodeDoctorInternalDefect, "error", err)
 	}
 }
 
