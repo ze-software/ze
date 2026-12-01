@@ -649,7 +649,7 @@ every other contributor uses `augment`.
 | A-2 | An augmenter's `yang/` package always imports the target's package | `yang-config-design.md` section 3; glue `imports.go` | A graft finds no target at init | AC-5; `TestGraftMissingTargetIsBUG` | unvalidated |
 | A-3 | The compiled data captures all schema facts read by callers. | Validators, grouping readers, command tree, configuration lowering and external join | A reader needs a field or provenance not captured | Re-census C2 call sites, compile and run their existing tests | unvalidated |
 | A-4 | The D-1 order function of the definition-order fix can be applied at generation to one module's declared children, and its augment clause reduces to a key per graft | That spec's Task table: augmented children after the block's own, by module name, then augment order, then statement order | `Link` cannot reproduce D-1 for some child | `TestLinkOrderIsIndependentOfRegistrationOrder`; AC-5 compares child order with the D-1 function | unvalidated |
-| A-5 | A static Go literal of about 2,100 nodes and 2,500 extensions builds fast and stays small | Go compiles large static tables routinely | Build time or binary size regress | C1 measures `go build` time and binary size | unvalidated |
+| A-5 | A static Go literal of about 2,100 nodes and 2,500 extensions builds fast and stays small | Go compiles large static tables routinely | Build time or binary size regress | Measure paired production builds | broken for binary size. The corrected matched build grew 11,369,312 bytes (8.42%), above R-8's reporting threshold |
 | A-6 | Compiling at most 134 patterns at init costs a few milliseconds | Typical Go regexp compile is tens of microseconds | Every `ze` CLI start pays more | AC-6 | unvalidated |
 | A-7 | Exact source texts and metadata cover source display and later external compile units. | `ze schema show`, current source provenance and external join | A surface loses original source or include resolution | AC-8 and external fixtures with submodules | unvalidated |
 | A-8 | An external module's import closure is small next to the whole set | A `-conf` module imports a handful of modules | The join still costs most of a build | AC-18 profile | unvalidated |
@@ -683,7 +683,7 @@ every other contributor uses `augment`.
 | Supported Ze daemon build with an empty, current or stale cache | → | ensure the generated schema before the build runner | daemon build tests |
 | Package init of `plugin/all` | → | registration and link into the linked value | `TestLinkedSchemaHoldsEveryLinkedModule` (`internal/component/plugin/all/schema_test.go`) |
 | `ze config validate` on a config using an augmented leaf | → | `config.Schema` built from the linked value | `test/parse/yang-compiled-augmented-leaf.ci` |
-| Editor `set` of an out-of-range value | → | `YANGValidator()` over the linked value | `test/editor/commands/yang-compiled-range-refused.et` |
+| Editor `set` of an out-of-range value | → | `YANGValidator()` over the linked value | `test/editor/validation/range-length-pattern-set.et` |
 | `ze start` with an external plugin whose module carries a leafref into a compiled-in module | → | `compiler.CompileExternal`, `yang.Join` | `test/plugin/external-yang-leafref-cross-module.ci` |
 | Broken module in a fixture tree | → | generator refuses | `TestGenerateRefusesBrokenModule` |
 
@@ -735,12 +735,12 @@ a compiled-in file still resolves each declared module alone.
 | `TestGlueCheckNamesStaleCompiledFile` | same | AC-4 | |
 | `TestDaemonBuildRefusesStaleCompiledYANG` | Daemon build entry tests | AC-4 | |
 | `TestGeneratorImportsNoGeneratedPackage` | `internal/le/yang/glue/gen_imports_test.go` | R-1 | |
-| `TestLinkedEqualsWholeSetResolve` (six subsets) | `internal/component/config/yang/link_test.go` (moves to `compiler` in C3) | AC-5 | |
+| `TestLinkedEqualsWholeSetResolve` (six subsets) | `internal/le/yang/glue/equivalence_test.go` | AC-5 | |
 | `TestLinkOrderIsIndependentOfRegistrationOrder` | `internal/component/config/yang/link_test.go` | AC-21 | |
 | `TestLinkReportsConflictsAsValues`, `TestLinkNeverWritesItsInput` | same | OD-6, R-7 | |
 | `TestGraftMissingTargetIsBUG`, `TestLinkedSchemaConcurrentReaders` (`-race`) | `internal/component/config/yang/registry_test.go` | A-2, R-7 | |
 | `TestCrossModuleLeafrefs` (one row per AC-22 case) | `internal/component/config/yang/compiler/leafref_test.go` | AC-22 | |
-| `TestLinkAppliesEachCompiledDeviationOnce`, `TestJoinedDeviationRechecksBuiltinLeafrefs`, `TestJoinedIdentityExtendsBuiltinIdentityref`, `TestCompiledParticipantGraftsMatchDeclaredTargets` | Compiler and linked schema tests | AC-25 | |
+| `TestEmitAndLinkDeviations`, `TestCompileExternalDeviationChecksReferencesOutsideClosure`, `TestJoinedIdentityExtendsBuiltinIdentityref`, `TestCompiledParticipantGraftsPreserveTargetsAndDefinitionOrder` | `internal/component/config/yang/compiler/` and `internal/component/config/yang/compiled_participants_test.go` | AC-25 | |
 | `TestGenerateRefusesInvalidLoweredSchema`, `TestJoinedSchemaRefusesInvalidLowering` | Generator and config schema tests | AC-27 | |
 | `TestRuntimeSchemaPackageImportsNoGoyang` | `internal/component/config/yang/imports_test.go` | AC-23 | |
 | `TestLinkedSchemaHoldsEveryLinkedModule`, `TestStartWithoutExternalPluginsCompilesNothing` | `internal/component/plugin/all/schema_test.go` | wiring, AC-7 | |
@@ -763,7 +763,7 @@ a compiled-in file still resolves each declared module alone.
 | Test | Location | End-User Scenario | Status |
 |------|----------|-------------------|--------|
 | `yang-compiled-augmented-leaf` | `test/parse/yang-compiled-augmented-leaf.ci` | Operator configures a leaf another module augments | |
-| `yang-compiled-range-refused` | `test/editor/commands/yang-compiled-range-refused.et` | Operator types an out-of-range value in the editor | |
+| `range-length-pattern-set` | `test/editor/validation/range-length-pattern-set.et` | Operator types an out-of-range value in the editor | |
 | `external-yang-leafref-cross-module` | `test/plugin/external-yang-leafref-cross-module.ci` | An external plugin's leaf refers to a compiled-in list; a valid value loads, an absent one is refused | |
 | `cli-schema-show` (existing) | `test/parse/cli-schema-show.ci` | Operator prints a module's YANG | |
 | existing `test/exabgp` suite | `test/exabgp/` | ExaBGP migration unchanged | |
@@ -791,7 +791,7 @@ N-A: no wire-visible change.
 - `internal/component/config/yang/coreyang/` (C3) - the two core modules and their generated files
 - `internal/component/config/yang/generate.go`, `internal/le/yang/glue/gen/main.go`
 - `internal/exabgp/migration/yang/` - `exabgp.yang` moved here
-- `test/parse/yang-compiled-augmented-leaf.ci`, `test/editor/commands/yang-compiled-range-refused.et`, `test/plugin/external-yang-leafref-cross-module.ci`
+- `test/parse/yang-compiled-augmented-leaf.ci`, `test/editor/validation/range-length-pattern-set.et`, `test/plugin/external-yang-leafref-cross-module.ci`
 
 ### Integration Checklist
 | Integration Point | Applies? | File / reason |
@@ -937,6 +937,7 @@ fallback. Each commit is built from several work packages on the branch.
 | Built-in startup | `TestStartWithoutExternalPluginsCompilesNothing` booted the daemon and passed on the Mac, with both compiler counters at zero. |
 | Compiled-in BGP plugin | `bgpls-export-lifecycle` passed on the full `zetest` build of `dd14219d61`. The daemon started `--plugin ze.bgp-ls-export`, accepted that plugin's configuration, and completed the UPDATE lifecycle in 6.0 seconds. The 360 Go cache files were regenerated from the same revision. |
 | External joins | The production join preserves late bus participants, rejects duplicate effective config children, and passes the seven cross-module leafref cases. The live external leafref fixture received its config on the Mac. |
+| External identity and invalid lowering | `TestJoinedIdentityExtendsBuiltinIdentityref` passes. The built-in leaf accepts the external identity after joining, and the previous schema keeps its original choices. `TestJoinedSchemaRefusesInvalidLowering` and `TestGenerateRefusesInvalidLoweredSchema` both pass with a mandatory leaf that declares a default. The failed join reports the external source and leaves the linked schema and its lowered cache intact. |
 | Editor race suite | PASSED in 133.849 seconds with `b9c8664fc4` and the demo session's existing field-allowlist correction supplied in the test overlay. `TestCompletionShowsOwnerAndAugmentSummaries` uses one root definer and one augment. `TestMergeKeepsEveryDeclarationsHelp` covers distinct, repeated and absent summaries. |
 | Cache admission and publication | The scoped full-featured Linux run passed `TestDaemonBuildRefusesStaleCompiledYANG`, `TestEnsureCompiledSharesColdGeneration`, `TestGenerateRefusesInvalidLoweredSchema`, and the interface-name keeper check through the current publication API. |
 | RFC evidence | `98020c17e5` rejudged 22 YANG and OSPF audit rows, resealed 13 byte-identical test bodies, and replaced eight loader replays with producer mutations that fail the intended assertions. The RFC 7950 section 6.5 verdict records the difference between the typedef tests and the schema-node path requirement. |

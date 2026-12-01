@@ -102,6 +102,43 @@ func TestCompileExternalDeviationChecksReferencesOutsideClosure(t *testing.T) {
 	assert.True(t, linked.ModuleRoot("closure-target-conf").Child("target").Child("name").Valid())
 }
 
+// TestJoinedIdentityExtendsBuiltinIdentityref checks that a built-in leaf can
+// name an identity introduced by an external module after the join.
+func TestJoinedIdentityExtendsBuiltinIdentityref(t *testing.T) {
+	base := compileFixture(t, map[string]string{
+		"identity-host.yang": `module identity-host-conf {
+			yang-version 1.1; namespace "urn:closure:identity-host"; prefix host;
+			identity base-mode;
+			identity steady { base base-mode; }
+			container identity-host { leaf mode { type identityref { base base-mode; } } }
+		}`,
+	})
+	linked, err := configyang.Link(base)
+	require.NoError(t, err)
+	const leaf = "identity-host/mode"
+	before := configyang.NewValidator(linked)
+	require.NoError(t, before.Validate(leaf, "host:steady"))
+	assert.Error(t, before.Validate(leaf, "ext:adapted"))
+
+	declaration, err := ExternalModuleFromText("identity-fixture", `module identity-extension-conf {
+		yang-version 1.1; namespace "urn:closure:identity-extension"; prefix ext;
+		import identity-host-conf { prefix host; }
+		identity adapted { base host:base-mode; }
+		container identity-extension { leaf enabled { type boolean; } }
+	}`)
+	require.NoError(t, err)
+	compiled, err := CompileExternal(linked, []configyang.ExternalModule{declaration})
+	require.NoError(t, err)
+	joined, err := configyang.Join(linked, compiled, configyang.NewValidatorRegistry())
+	require.NoError(t, err)
+
+	after := configyang.NewValidator(joined)
+	assert.NoError(t, after.Validate(leaf, "host:steady"))
+	assert.NoError(t, after.Validate(leaf, "ext:adapted"))
+	assert.Error(t, after.Validate(leaf, "ext:missing"))
+	assert.Error(t, before.Validate(leaf, "ext:adapted"), "the join changed the previous schema")
+}
+
 func compileFixture(t *testing.T, texts map[string]string) []*model.Module {
 	t.Helper()
 	loader := NewLoader()

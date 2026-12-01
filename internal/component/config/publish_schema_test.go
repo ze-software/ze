@@ -153,6 +153,42 @@ func TestPublishRefusedModuleKeepsTheCompiledInSchema(t *testing.T) {
 	assert.False(t, published, "a refused publish is recorded as a publish")
 }
 
+// TestJoinedSchemaRefusesInvalidLowering publishes a valid YANG declaration
+// whose mandatory leaf carries a default that the config schema cannot use.
+// VALIDATES: AC-27, the shared lowering check names the external source and
+// the process keeps the previous linked and lowered schemas on refusal.
+// PREVENTS: publishing an external module the build-time generator refuses.
+func TestJoinedSchemaRefusesInvalidLowering(t *testing.T) {
+	t.Cleanup(yang.ResetPublishedModulesForTest())
+	resolvedBefore, err := yang.DefaultLoader()
+	require.NoError(t, err)
+	schemaBefore, err := YANGSchema()
+	require.NoError(t, err)
+
+	err = PublishExternalModules([]yang.ExternalModule{{
+		Plugin: "acme", Module: "acme-lowering-conf", Namespace: "urn:acme:lowering",
+		Text: `module acme-lowering-conf {
+    namespace "urn:acme:lowering";
+    prefix acme;
+    container acme-lowering {
+        leaf probe { type string; mandatory true; default x; }
+    }
+}`,
+	}})
+	require.ErrorContains(t, err, `default "x" on a mandatory leaf is invalid`)
+	assert.ErrorContains(t, err, "acme/acme-lowering-conf.yang")
+	assert.ErrorContains(t, err, "acme-lowering/probe")
+
+	resolvedAfter, err := yang.DefaultLoader()
+	require.NoError(t, err)
+	assert.Same(t, resolvedBefore, resolvedAfter)
+	schemaAfter, err := YANGSchema()
+	require.NoError(t, err)
+	assert.Same(t, schemaBefore, schemaAfter)
+	_, published := yang.PublishedExternalModules()
+	assert.False(t, published, "invalid schema is recorded as a publish")
+}
+
 // TestPublishTwiceThroughTheConfigEntry: the config entry builds a new
 // validator registry on each call, and that MUST NOT make the same modules
 // read as another set. Method: publish the same module twice, then another.
