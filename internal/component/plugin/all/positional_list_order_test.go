@@ -50,6 +50,14 @@ type positionalMeaningChangeReview struct {
 // hits were set-form paths (`set interface ethernet eth9 unit 0 ...`), which
 // address each value by keyword, and other daemons' configs.
 var positionalMeaningChangesReviewed = map[string]positionalMeaningChangeReview{
+	"environment/looking-glass/server": {
+		slots: "tls ip last:port -> ip port last:tls",
+		reason: "The listener grouping is declared before tls. Its ip and port " +
+			"take the first two slots, and tls only takes a value in the last " +
+			"slot. Refused: an old line such as server main true 127.0.0.1; " +
+			"now gives the TLS flag to ip and the IP address to port. " +
+			"No repository config uses this positional line",
+	},
 	"interface/bridge": {
 		slots: "stp member class-of-service description disable -> " +
 			"stp member description mtu os-name disable last:class-of-service",
