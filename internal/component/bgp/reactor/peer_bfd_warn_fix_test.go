@@ -39,9 +39,11 @@ func TestPeerBFDNoProfileWarnNamesFix(t *testing.T) {
 		"names no profile",
 		"peer=192.0.2.1",
 		"fix=",
-		"define bfd { profile <name> { auth { type keyed-sha1; key-id <0-255>; secret <secret>; } } }",
-		"with the type, key-id and secret the neighbor uses",
-		"then set connection { bfd { profile <name>; } } on this peer",
+		"code=doctor-bgp-bfd-ebgp-no-auth",
+		"set bfd profile <new-profile> auth type <peer-auth-type>",
+		"set bfd profile <new-profile> auth key-id <peer-key-id>",
+		"set bfd profile <new-profile> auth secret-hex <shared-key-hex>",
+		"set bgp peer peer1 connection bfd profile <new-profile>",
 	} {
 		if !strings.Contains(line, want) {
 			t.Errorf("Warn line %q does not carry %q", line, want)

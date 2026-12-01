@@ -932,27 +932,19 @@ func checkPeerBFDProfiles(peers []*PeerSettings, bfdData string) error {
 				return fmt.Errorf("peer %s: connection bfd: %w", s.Address, err)
 			}
 		}
-		if authenticated {
-			continue
-		}
-		// RFC 5882 Section 10.2: "BFD authentication SHOULD be used and is
-		// strongly encouraged." The Section speaks of a BFD session that
-		// advises an EBGP session, so an IBGP peer gets no warning. The
-		// SHOULD permits the commit; the warning names what it leaves open.
-		if !s.IsEBGP() {
+		// Share the doctor's EBGP and authentication decision and its editor
+		// commands. api.CheckProfile has already verified the named profile.
+		finding, missing := BFDEBGPNoAuthFinding(s, func(string) bool { return authenticated })
+		if !missing {
 			continue
 		}
 		if req.Profile == "" {
 			peerLogger().Warn("bfd session of an EBGP peer names no profile, so it has no authentication; RFC 5882 Section 10.2 recommends BFD authentication",
-				"peer", s.Address,
-				"fix", "define bfd { profile <name> { auth { type keyed-sha1; key-id <0-255>; secret <secret>; } } } "+
-					"with the type, key-id and secret the neighbor uses, then set connection { bfd { profile <name>; } } on this peer")
+				"code", CodeDoctorBGPBFDEBGPNoAuth, "peer", s.Address, "fix", finding.Fix)
 			continue
 		}
 		peerLogger().Warn("bfd profile of an EBGP peer has no authentication; RFC 5882 Section 10.2 recommends BFD authentication",
-			"peer", s.Address, "profile", req.Profile,
-			"fix", "add auth { type keyed-sha1; key-id <0-255>; secret <secret>; } under bfd { profile "+req.Profile+" { } } "+
-				"with the type, key-id and secret the neighbor uses, or name an authenticated profile in this peer's connection { bfd { profile <name>; } }")
+			"code", CodeDoctorBGPBFDEBGPNoAuth, "peer", s.Address, "profile", req.Profile, "fix", finding.Fix)
 	}
 	return nil
 }
