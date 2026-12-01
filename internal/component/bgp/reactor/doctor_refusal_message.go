@@ -4,6 +4,7 @@ package reactor
 import (
 	"github.com/ze-software/ze/internal/component/bgp/message"
 	"github.com/ze-software/ze/internal/core/report"
+	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
 // recordValidationAction distinguishes the synthetic empty-UPDATE return
@@ -41,7 +42,8 @@ func (s *Session) recordMalformedAction(action message.RFC7606Action) {
 }
 
 // recordReceivedDisposition counts a message once for this disposition and
-// announces the first occurrence on this physical connection.
+// announces the first occurrence on this physical connection. Recent events
+// group by subject, so the subject identifies both the connection and action.
 func (s *Session) recordReceivedDisposition(reason refusalReason) {
 	p := s.doctorPeer
 	if p == nil {
@@ -50,7 +52,10 @@ func (s *Session) recordReceivedDisposition(reason refusalReason) {
 	p.recordRefusal(reason, 1, refusalDetail{})
 	bit := uint32(1) << (reason - malformedAttributeDiscard)
 	if s.malformedActions.Or(bit)&bit == 0 {
-		report.RaiseErrorFix(reportSourceBGP, codeDoctorBGPMalformedFromPeer, p.addrString,
-			"BGP peer "+p.addrString+" sent a message requiring this action: "+refusalReasons[reason].name+".", peerShowFix(p.addrString))
+		action := refusalReasons[reason].name
+		var subject textbuf.Buffer
+		subject.Str(p.addrString).Str(" connection ").Uint(s.connectionID).Str(" (").Str(action).Byte(')')
+		report.RaiseErrorFix(reportSourceBGP, codeDoctorBGPMalformedFromPeer, subject.String(),
+			"BGP peer "+p.addrString+" sent a message requiring this action: "+action+".", peerShowFix(p.addrString))
 	}
 }

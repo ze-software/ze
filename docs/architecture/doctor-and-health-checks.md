@@ -2301,11 +2301,14 @@ needs no reactor.
 | `doctor-bgp-config-not-in-effect` | error | A reload, rollback, peer filter rebuild or import-policy transaction failed. Each operation keeps its own outcome | Inspect `show config diff`, correct the affected configuration and commit |
 
 A peer keeps its refusal counts for its lifetime in the reactor. A reconnect
-keeps the counts and starts a new set of per-connection malformed-message
-events. Each refusal updates its count, time and reason together. A doctor
-read leaves those values intact.
+keeps the counts. Each malformed-message disposition gets one recent-event
+row per connection. The row's subject names the peer, connection ID and
+disposition. Each refusal updates its count, time and reason together. A
+doctor read leaves those values intact.
 
 <!-- source: internal/component/bgp/reactor/doctor_refusals.go -- Peer.recordRefusal, Peer.refusalFindings -->
+<!-- source: internal/component/bgp/reactor/doctor_refusal_message.go -- Session.recordReceivedDisposition -->
+<!-- test: internal/component/bgp/reactor/doctor_runtime_incidents_test.go TestShowDoctorDistinguishesMalformedDispositionsByConnection -->
 <!-- source: internal/component/bgp/reactor/doctor_policy_compilation.go -- Peer.policyCompilationFindings -->
 <!-- source: internal/component/bgp/reactor/doctor_congestion.go -- fwdPool.forwardCongestionFinding -->
 <!-- test: internal/component/bgp/reactor/doctor_refusals_test.go TestConcurrentPeerRefusalRecord -->

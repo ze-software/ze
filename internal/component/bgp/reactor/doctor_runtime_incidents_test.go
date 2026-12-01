@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/netip"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -13,6 +14,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/ze-software/ze/internal/component/bgp/capturediag"
+	"github.com/ze-software/ze/internal/component/bgp/message"
 	bgptypes "github.com/ze-software/ze/internal/component/bgp/types"
 	"github.com/ze-software/ze/internal/component/command/commandtest"
 	doctorcmd "github.com/ze-software/ze/internal/component/doctor/cmd"
@@ -123,13 +125,13 @@ func TestShowDoctorReportsDroppedRouteOperations(t *testing.T) {
 	settings := NewPeerSettings(netip.MustParseAddr("192.0.2.73"), 65000, 65001, 0x01020301)
 	peer := NewPeer(settings)
 	peer.opQueueMax = 1
-	publishDoctorQueuePeer(t, peer)
+	publishDoctorTestPeer(t, peer)
 	first := testRoute("198.51.100.0/24")
 	second := testRoute("203.0.113.0/24")
 	require.NoError(t, peer.QueueAnnounce(first, bgptypes.NextHopExplicit, false))
 	check := func(operation string) {
 		t.Helper()
-		row, found := findingNaming(showDoctorQueueFindings(t), codeDoctorBGPOpQueueFull, "bgp warning on 192.0.2.73")
+		row, found := findingNaming(showDoctorTestFindings(t), codeDoctorBGPOpQueueFull, "bgp warning on 192.0.2.73")
 		require.True(t, found, "show doctor hid the %s warning", operation)
 		assert.Equal(t, diagnostic.SeverityWarning, row.Severity)
 		assert.Contains(t, row.Message, "1 entries with a limit of 1")
@@ -150,13 +152,13 @@ func TestDoctorRefusedSessionChanges(t *testing.T) {
 	report.ResetForTest()
 	t.Cleanup(report.ResetForTest)
 	peer, _ := newInitialSyncPeer(t, true)
-	publishDoctorQueuePeer(t, peer)
+	publishDoctorTestPeer(t, peer)
 	peer.opQueueMax = 1
 	route := testRoute("198.51.100.0/24")
 	require.NoError(t, peer.QueueAnnounce(route, bgptypes.NextHopExplicit, false))
 	check := func(detail, fixSuffix string) {
 		t.Helper()
-		rows := showDoctorQueueFindings(t)
+		rows := showDoctorTestFindings(t)
 		standing, found := findingNaming(rows, codeDoctorBGPTeardownNotQueued, detail)
 		require.True(t, found, "show doctor hid the standing error for %s", detail)
 		assert.Equal(t, diagnostic.SeverityError, standing.Severity)
@@ -169,7 +171,7 @@ func TestDoctorRefusedSessionChanges(t *testing.T) {
 	}
 	cleared := func(detail string) {
 		t.Helper()
-		rows := showDoctorQueueFindings(t)
+		rows := showDoctorTestFindings(t)
 		_, found := findingNaming(rows, codeDoctorBGPTeardownNotQueued, detail)
 		assert.False(t, found)
 		_, found = findingNaming(rows, codeDoctorBGPOpQueueFull, "Ze dropped the teardown.")
@@ -189,14 +191,69 @@ func TestDoctorRefusedSessionChanges(t *testing.T) {
 	cleared("newly attached")
 }
 
-func publishDoctorQueuePeer(t *testing.T, peer *Peer) {
+// VALIDATES: AC-42 through show doctor. Two actions on one connection and
+// one repeated on its replacement each get a recent-event row. Every
+// occurrence still contributes to the peer's runtime counts.
+// PREVENTS: grouping different actions or connections into one recent event.
+func TestShowDoctorDistinguishesMalformedDispositionsByConnection(t *testing.T) {
+	report.ResetForTest()
+	t.Cleanup(report.ResetForTest)
+	const peerAddress = "192.0.2.75"
+	const wantFix = "ze show bgp peer " + peerAddress + " detail"
+	peer := NewPeer(NewPeerSettings(netip.MustParseAddr(peerAddress), 65000, 65001, 0x01020301))
+	publishDoctorTestPeer(t, peer)
+	first := peer.newSession()
+	peer.session = first
+	for range 2 {
+		first.recordMalformedAction(message.RFC7606ActionAttributeDiscard)
+		first.recordMalformedAction(message.RFC7606ActionTreatAsWithdraw)
+	}
+	next := peer.newSession()
+	peer.session = next
+	for range 2 {
+		next.recordMalformedAction(message.RFC7606ActionTreatAsWithdraw)
+	}
+
+	const eventPrefix = "bgp error event on " + peerAddress + " connection "
+	rows := showDoctorTestFindings(t)
+	var recent []diagnostic.Diagnostic
+	for _, row := range rows {
+		if row.Code != codeDoctorBGPMalformedFromPeer {
+			continue
+		}
+		if strings.HasPrefix(row.Message, "bgp error event on ") {
+			recent = append(recent, row)
+		}
+	}
+	require.Len(t, recent, 3)
+	firstPrefix := eventPrefix + strconv.FormatUint(first.connectionID, 10)
+	nextPrefix := eventPrefix + strconv.FormatUint(next.connectionID, 10)
+	for _, subject := range []string{
+		firstPrefix + " (attribute-discard)",
+		firstPrefix + " (treat-as-withdraw)",
+		nextPrefix + " (treat-as-withdraw)",
+	} {
+		row, found := findingNaming(recent, codeDoctorBGPMalformedFromPeer, subject+": 1 time, last at ")
+		require.True(t, found, "show doctor did not report exactly one event for %s", subject)
+		assert.Equal(t, diagnostic.SeverityWarning, row.Severity)
+		assert.Equal(t, wantFix, row.Fix)
+	}
+	runtime, found := findingNaming(rows, codeDoctorBGPMalformedFromPeer, "recorded 6 refusals")
+	require.True(t, found, "show doctor did not show the peer's cumulative counts")
+	assert.Contains(t, runtime.Message, "BGP peer "+peerAddress)
+	assert.Contains(t, runtime.Message, "attribute-discard: 2.")
+	assert.Contains(t, runtime.Message, "treat-as-withdraw: 4.")
+	assert.Equal(t, wantFix, runtime.Fix)
+}
+
+func publishDoctorTestPeer(t *testing.T, peer *Peer) {
 	t.Helper()
 	reactor := &Reactor{peers: map[netip.AddrPort]*Peer{peer.settings.PeerKey(): peer}}
 	doctorReactors.publish(reactor)
 	t.Cleanup(func() { doctorReactors.withdraw(reactor) })
 }
 
-func showDoctorQueueFindings(t *testing.T) []diagnostic.Diagnostic {
+func showDoctorTestFindings(t *testing.T) []diagnostic.Diagnostic {
 	t.Helper()
 	response, err := doctorcmd.HandleDoctor(nil, commandtest.Args())
 	require.NoError(t, err)
