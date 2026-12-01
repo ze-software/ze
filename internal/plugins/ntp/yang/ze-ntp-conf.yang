@@ -2,6 +2,7 @@ module ze-ntp-conf {
     namespace "urn:ze:ntp:conf";
     prefix ntp;
 
+    import ze-hub-conf { prefix hub; }
     import ze-extensions { prefix ze; }
 
     description "NTP client configuration for Ze";
@@ -10,11 +11,7 @@ module ze-ntp-conf {
         description "Initial revision";
     }
 
-    container environment {
-        description "The environment tree holds the settings of the services Ze runs, beside
-the routing configuration rather than inside it.";
-        ze:help "Environment settings of the NTP client.";
-
+    augment "/hub:environment" {
         container ntp {
             description "The presence of these settings does not start the client. Set the
 enabled leaf to true.";

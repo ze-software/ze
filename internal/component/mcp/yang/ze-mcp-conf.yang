@@ -2,6 +2,7 @@ module ze-mcp-conf {
     namespace "urn:ze:mcp:conf";
     prefix mcp;
 
+    import ze-hub-conf { prefix hub; }
     import ze-types { prefix zt; }
     import ze-extensions { prefix ze; }
 
@@ -16,11 +17,7 @@ module ze-mcp-conf {
         description "Initial revision";
     }
 
-    container environment {
-        description "The environment tree holds the settings of the services Ze runs, beside
-the routing configuration rather than inside it.";
-        ze:help "Environment settings of the MCP server.";
-
+    augment "/hub:environment" {
         container mcp {
             description "MCP is the Model Context Protocol. The Ze MCP server is the interface
 an AI assistant uses to read state from Ze and to control it.";

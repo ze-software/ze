@@ -9,7 +9,7 @@
 | Release reason | Shipped builds read a config node differently from what its YANG declares. With `ze_cos` built, the schema keeps the CoS module's copy of `interface ethernet`, `veth`, `dummy` and `bridge` and drops the interface module's list-level declarations (help, description, `ze:required`, `ze:suggest`, `unique`, related tools). The help of `system`, `environment`, `service`, `l2tp` and `interface` is the help of whichever module sorts first by name. The cause is the merge of a second definition, which has no guard, so the next shared leaf is replaced in silence too. This is a configuration defect in implemented capabilities (`plan/README.md`, `release/fixes/`, P1), not an absent feature. The defect is fixed first, in its own phase and commit (AC-1). The one-rule conversion that removes the cause follows in the same spec, because it is the same mechanism and the same release category, so `plan/README.md`, "Split fixes from features", calls for no split |
 | RFC gaps | - |
 | Depends | Moved here from `spec-plugin-external-yang-at-startup` (its D-6 and AC-44) by the owner's "ok" of 2026-11-17. Related: `spec-config-yang-definition-order` (landed) decides the print order of augmented and merged children (`internal/component/config/yang_schema_order.go`, `definitionOrder` and `augmentsInOrder`) |
-| Phase | 2/5 |
+| Phase | 3/5 |
 | Handoff | - |
 | Design tier | development tier |
 | Implementation tier | development tier |
@@ -461,6 +461,8 @@ none (all four owner decisions O-1..O-4 were decided by Thomas on 2026-11-24 and
 | Config and schema parity baseline | `TestRepositoryConfigOneDefinerParity` captured 4,059 parsed configs over 4,258 source labels and 1,390 paths under the five shared roots, before the CoS conversion. Use its `compare` mode after conversion. |
 | Existing config sweep | `TestRepositoryConfigsValidate` reported 24 findings before the conversion. These include login-service registration gaps, BGP policy diagnostics, and dataplane fixture refusals. The parity comparison measures whether the conversion changes this baseline. |
 | CoS conversion | `TestCosAddsToTheInterfaceListsItDoesNotRedefine` and `TestCoSWebInterfaceViewKeepsOwnerMetadata` passed after registering the eight augments. `TestYANGGlueCurrent` passed. An independent judge approved the four changed CoS slot expectations. The full-build guard also reports a missing review row for `environment/looking-glass/server`. |
+| CoS daemon parsing | All five `cos-profile` cases passed through `./le --name yang-one-definer test bgp parse --pattern cos-profile`. The conversion landed in `2b9a61f5ca`. |
+| Environment conversion | The hub owns `environment`; 12 modules extend it with augments. The earlier full-featured executable listed 20 services, including three `api-server` entries. The focused AI help test checks 18 services and the unified API entry. The web, SSH, gNMI, L2TP, and positional unit checks passed. An independent judge approved all seven adjusted fixture tests. |
 
 ### Critical Review Checklist
 | Check | What to verify for this spec |

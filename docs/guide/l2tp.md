@@ -57,7 +57,9 @@ environment {
 Presence of `l2tp {}` with any content implies the subsystem is
 enabled. Set `enabled false` to disable explicitly. Listener endpoints
 use the standard `zt:listener` grouping (`ip`, `port`) with port
-conflict detection via `ze:listener`.
+conflict detection via `ze:listener`. If the subsystem is enabled and
+no listener is configured, Ze logs a warning and skips starting it.
+<!-- source: internal/component/l2tp/subsystem.go -- Subsystem.Start -->
 
 L2TP programs Linux kernel L2TP/PPP devices only. When an active listener
 (`environment l2tp server`) is configured and `l2tp enabled` is not `false`,

@@ -13,6 +13,7 @@
 package aihelp
 
 import (
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -23,6 +24,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command"
 	cmdregistry "github.com/ze-software/ze/internal/component/command/registry"
 	"github.com/ze-software/ze/internal/component/config/yang"
+	_ "github.com/ze-software/ze/internal/component/hub/yang" // registers the owner of environment
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/env"
@@ -250,12 +252,21 @@ func loadSchema() (*yang.Resolved, error) {
 	return schema, nil
 }
 
-// Services walks registered YANG conf modules for environment containers.
-// A loader error is returned rather than answered with no service.
+// Services lists the environment containers in the resolved hub schema,
+// including services and API transports added by other modules.
 func Services() ([]Service, error) {
-	loader, err := loadSchema()
+	schema, err := loadSchema()
 	if err != nil {
 		return nil, err
+	}
+
+	hub := schema.GetEntry("ze-hub-conf")
+	if hub == nil {
+		return nil, errors.New("YANG reference: ze-hub-conf is missing")
+	}
+	environment := hub.Dir["environment"]
+	if environment == nil {
+		return nil, errors.New("YANG reference: ze-hub-conf is missing its environment container")
 	}
 
 	envKeys := make([]string, 0, len(env.Entries()))
@@ -264,65 +275,35 @@ func Services() ([]Service, error) {
 	}
 
 	var services []Service
-
-	// Modules and containers are walked in name order, so services that share
-	// a name (api-server merges across modules) keep one order on every run.
-	modules := yang.Modules()
-	slices.SortFunc(modules, func(a, b yang.Module) int { return strings.Compare(a.Name, b.Name) })
-	for _, mod := range modules {
-		if !strings.HasSuffix(mod.Name, "-conf.yang") {
-			continue
-		}
-		modName := strings.TrimSuffix(mod.Name, ".yang")
-		entry := loader.GetEntry(modName)
-		if entry == nil || entry.Dir == nil {
+	for _, svcName := range slices.Sorted(maps.Keys(environment.Dir)) {
+		svcEntry := environment.Dir[svcName]
+		if svcEntry.Kind != gyang.DirectoryEntry {
 			continue
 		}
 
-		envEntry, ok := entry.Dir["environment"]
-		if !ok || envEntry.Dir == nil {
-			continue
+		svc := Service{
+			Name:      svcName,
+			ShortHelp: yang.GetHelpExtension(svcEntry.Exts),
+			EnvVars:   serviceEnvVars(svcName, envKeys),
 		}
 
-		for _, svcName := range slices.Sorted(maps.Keys(envEntry.Dir)) {
-			svcEntry := envEntry.Dir[svcName]
-			if svcEntry.Kind != gyang.DirectoryEntry {
-				continue
+		for _, leafName := range slices.Sorted(maps.Keys(svcEntry.Dir)) {
+			child := svcEntry.Dir[leafName]
+			leaf := ServiceLeaf{
+				Name:      leafName,
+				ShortHelp: yang.GetHelpExtension(child.Exts),
 			}
-
-			svc := Service{
-				Name:      svcName,
-				ShortHelp: yang.GetHelpExtension(svcEntry.Exts), // the ze:help summary
+			if child.Type != nil {
+				leaf.Type = child.Type.Name
 			}
-
-			leafNames := make([]string, 0, len(svcEntry.Dir))
-			for name := range svcEntry.Dir {
-				leafNames = append(leafNames, name)
+			if len(child.Default) > 0 {
+				leaf.Default = child.Default[0]
 			}
-			slices.Sort(leafNames)
-
-			for _, leafName := range leafNames {
-				child := svcEntry.Dir[leafName]
-				leaf := ServiceLeaf{
-					Name:      leafName,
-					ShortHelp: yang.GetHelpExtension(child.Exts), // the ze:help summary
-				}
-				if child.Type != nil {
-					leaf.Type = child.Type.Name
-				}
-				if len(child.Default) > 0 {
-					leaf.Default = child.Default[0]
-				}
-				svc.Leaves = append(svc.Leaves, leaf)
-			}
-
-			svc.EnvVars = serviceEnvVars(svcName, envKeys)
-
-			services = append(services, svc)
+			svc.Leaves = append(svc.Leaves, leaf)
 		}
+
+		services = append(services, svc)
 	}
-
-	slices.SortStableFunc(services, func(a, b Service) int { return strings.Compare(a.Name, b.Name) })
 
 	return services, nil
 }

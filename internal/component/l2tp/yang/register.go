@@ -4,6 +4,7 @@ package yang
 
 import (
 	// The packages registering the modules these modules import.
+	_ "github.com/ze-software/ze/internal/component/hub/yang"
 	_ "github.com/ze-software/ze/internal/component/l2tp/ppp/yang"
 
 	configyang "github.com/ze-software/ze/internal/component/config/yang"

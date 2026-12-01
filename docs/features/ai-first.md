@@ -44,6 +44,11 @@ YANG schemas and command registrations. Generation removes a separately
 maintained list of those definitions. Descriptions can still be wrong, and the
 hand-written recipes need updating when command behavior changes.
 
+The reference lists services from the resolved `environment` container in
+service name order. One `api-server` entry lists the shared token and the
+transports included in the build.
+<!-- source: internal/component/aihelp/aihelp.go -- Services -->
+
 `ze help command` is the human-facing catalog. The native
 `./le cli catalog update file <destination>` action renders the corresponding
 Markdown from the live registries.

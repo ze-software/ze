@@ -10,7 +10,7 @@ module ze-hub-conf {
         description "Initial revision";
     }
 
-    // Environment block - ZeBGP-specific settings
+    // Runtime, logging, CLI and management settings
     container environment {
         ze:first-pass;
         description "Ze copies the ordinary environment settings in this block into environment variables at config load. The OS
@@ -18,7 +18,7 @@ module ze-hub-conf {
             also refuses to overwrite a variable it set itself. A changed leaf therefore reaches the
             runtime at the next daemon start, and not at a reload. The backup directory is an exception:
             it is prepared and selected through successful configuration commits, without being copied into the OS environment.";
-        ze:help "ZeBGP environment settings";
+        ze:help "Daemon runtime, logging, CLI, and management service environment settings.";
 
         container daemon {
             description "The container holds the path of the PID file and the user Ze changes to. Ze reads

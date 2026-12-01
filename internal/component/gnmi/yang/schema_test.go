@@ -25,16 +25,16 @@ func TestGNMISchemaRegistered(t *testing.T) {
 
 	assert.Equal(t, "urn:ze:gnmi:conf", mod.Namespace.Name)
 
-	var envContainer bool
-	for _, c := range mod.Container {
-		if c.Name != "environment" {
+	var envAugment bool
+	for _, augment := range mod.Augment {
+		if augment.Name != "/hub:environment" {
 			continue
 		}
 
-		envContainer = true
+		envAugment = true
 
 		var gnmiChild bool
-		for _, child := range c.Container {
+		for _, child := range augment.Container {
 			if child.Name != "gnmi" {
 				continue
 			}
@@ -71,7 +71,7 @@ func TestGNMISchemaRegistered(t *testing.T) {
 		assert.True(t, gnmiChild, "environment.gnmi container should exist")
 		break
 	}
-	assert.True(t, envContainer, "environment container should exist")
+	assert.True(t, envAugment, "ze-gnmi-conf should augment /hub:environment")
 }
 
 func TestGNMISchemaListenerPattern(t *testing.T) {
@@ -82,7 +82,7 @@ func TestGNMISchemaListenerPattern(t *testing.T) {
 	schema, err := loader.Resolve()
 	require.NoError(t, err)
 
-	entry := schema.GetEntry("ze-gnmi-conf")
+	entry := schema.GetEntry("ze-hub-conf")
 	require.NotNil(t, entry)
 
 	env := entry.Dir["environment"]
@@ -90,6 +90,7 @@ func TestGNMISchemaListenerPattern(t *testing.T) {
 
 	gnmi := env.Dir["gnmi"]
 	require.NotNil(t, gnmi, "gnmi entry should exist")
+	assert.Equal(t, "urn:ze:gnmi:conf", gnmi.Namespace().Name)
 
 	server := gnmi.Dir["server"]
 	require.NotNil(t, server, "server list entry should exist")
@@ -106,7 +107,7 @@ func TestGNMISchemaTokenSensitive(t *testing.T) {
 	schema, err := loader.Resolve()
 	require.NoError(t, err)
 
-	entry := schema.GetEntry("ze-gnmi-conf")
+	entry := schema.GetEntry("ze-hub-conf")
 	require.NotNil(t, entry)
 
 	env := entry.Dir["environment"]
@@ -114,6 +115,7 @@ func TestGNMISchemaTokenSensitive(t *testing.T) {
 
 	gnmi := env.Dir["gnmi"]
 	require.NotNil(t, gnmi)
+	assert.Equal(t, "urn:ze:gnmi:conf", gnmi.Namespace().Name)
 
 	token := gnmi.Dir["token"]
 	require.NotNil(t, token, "token leaf should exist")

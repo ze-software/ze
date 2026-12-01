@@ -2,15 +2,15 @@ module ze-api-conf {
     namespace "urn:ze:api:conf";
     prefix api;
 
+    import ze-hub-conf { prefix hub; }
     import ze-extensions { prefix ze; }
 
     description "API engine base configuration for Ze (shared api-server parent).
                  The REST and gRPC transports are compile-out-able: their config
                  containers live in ze-rest-conf (ze_rest) and ze-grpc-conf
-                 (ze_grpc), which contribute rest{}/grpc{} into this api-server
-                 via Ze's same-named-container merge. With a transport compiled
-                 out its container is unregistered, so its config block is
-                 rejected as unknown.";
+                 (ze_grpc), which augment api-server with rest{} and grpc{}.
+                 With a transport compiled out its config block is rejected
+                 as unknown.";
 
     revision 2026-06-26 {
         description "Split rest/grpc transports out for per-encoding compile-out
@@ -20,13 +20,7 @@ module ze-api-conf {
         description "Initial revision";
     }
 
-    container environment {
-        description "The api-server container under it is the shared parent of the REST and gRPC
-                     transports. ze-rest-conf and ze-grpc-conf merge their rest and grpc
-                     containers into it, so a transport compiled out leaves no container to
-                     configure.";
-        ze:help "Environment settings for API transports";
-
+    augment "/hub:environment" {
         container api-server {
             description "The token leaf here is shared by both transports. Each transport starts
                          only when its own enabled leaf is true, or when

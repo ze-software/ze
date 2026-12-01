@@ -29,18 +29,23 @@ func TestSchema_ZeSSHModule(t *testing.T) {
 	// Check namespace
 	assert.Equal(t, "urn:ze:ssh:conf", mod.Namespace.Name)
 
-	// The gated module owns transport configuration, not the shared system user.
-	var hasSystem, hasEnvironment bool
-	for _, c := range mod.Container {
-		switch c.Name {
-		case "system":
-			hasSystem = true
-		case "environment":
-			hasEnvironment = true
+	// The gated module owns transport configuration through the hub augment.
+	for _, container := range mod.Container {
+		assert.NotEqual(t, "system", container.Name, "SSH module must not own the shared system container")
+		assert.NotEqual(t, "environment", container.Name, "SSH must extend the shared environment container")
+	}
+
+	for _, augment := range mod.Augment {
+		if augment.Name != "/hub:environment" {
+			continue
+		}
+		for _, container := range augment.Container {
+			if container.Name == "ssh" {
+				return
+			}
 		}
 	}
-	assert.False(t, hasSystem, "SSH module must not own the shared system container")
-	assert.True(t, hasEnvironment, "SSH module must own environment.ssh")
+	t.Fatal("ze-ssh-conf must define the ssh container under /hub:environment")
 }
 
 // TestSchema_ZeSSHEntry verifies the SSH transport entry remains intact.
@@ -55,13 +60,14 @@ func TestSchema_ZeSSHEntry(t *testing.T) {
 	schema, err := loader.Resolve()
 	require.NoError(t, err)
 
-	entry := schema.GetEntry("ze-ssh-conf")
-	require.NotNil(t, entry, "ze-ssh-conf entry should exist")
+	entry := schema.GetEntry("ze-hub-conf")
+	require.NotNil(t, entry, "ze-hub-conf entry should exist")
 
 	environment := entry.Dir["environment"]
 	require.NotNil(t, environment, "environment container should exist in entry")
 	ssh := environment.Dir["ssh"]
 	require.NotNil(t, ssh, "ssh container should exist inside environment")
+	assert.Equal(t, "urn:ze:ssh:conf", ssh.Namespace().Name)
 
 	expectedChildren := []string{"enabled", "server", "host-key", "host-certificate", "idle-timeout", "max-sessions"}
 	for _, name := range expectedChildren {

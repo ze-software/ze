@@ -14,7 +14,7 @@ import (
 
 // TestSchema_ZeWebModule verifies ze-web-conf.yang content.
 //
-// VALIDATES: ze-web-conf module defines expected namespace and containers.
+// VALIDATES: ze-web-conf module defines the expected namespace and web augment.
 // PREVENTS: Missing web configuration elements.
 func TestSchema_ZeWebModule(t *testing.T) {
 	loader := yang.NewLoader()
@@ -29,26 +29,16 @@ func TestSchema_ZeWebModule(t *testing.T) {
 
 	assert.Equal(t, "urn:ze:web:conf", mod.Namespace.Name)
 
-	// Web config lives under environment.web (moved from system.web).
-	var envContainer bool
-	for _, c := range mod.Container {
-		if c.Name != "environment" {
+	for _, augment := range mod.Augment {
+		if augment.Name != "/hub:environment" {
 			continue
 		}
-
-		envContainer = true
-
-		var webChild bool
-		for _, child := range c.Container {
+		for _, child := range augment.Container {
 			if child.Name == "web" {
-				webChild = true
-				break
+				return
 			}
 		}
-
-		assert.True(t, webChild, "environment.web container should exist")
-
-		break
 	}
-	assert.True(t, envContainer, "environment container should exist")
+
+	t.Fatal("ze-web-conf must define the web container under /hub:environment")
 }

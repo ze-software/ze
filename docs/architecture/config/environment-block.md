@@ -3,7 +3,15 @@
 ## TL;DR
 
 YANG container `environment { }` sets process options from the config file.
-Ordinary settings populate env vars; `backup/directory` uses live commits:
+`ze-hub-conf` defines the container. Service modules add their settings with
+YANG augments. `ze-api-conf` supplies `api-server` and its shared token.
+The independently built gRPC and REST modules add their containers under it.
+
+Ordinary settings populate env vars. `backup/directory` takes effect on commit.
+
+<!-- source: internal/component/api/yang/ze-api-conf.yang -- api-server augment -->
+<!-- source: internal/component/api/grpc/yang/ze-grpc-conf.yang -- grpc augment -->
+<!-- source: internal/component/api/rest/yang/ze-rest-conf.yang -- rest augment -->
 
 ```
 environment {

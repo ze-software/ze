@@ -2,6 +2,7 @@ module ze-ssh-conf {
     namespace "urn:ze:ssh:conf";
     prefix ssh;
 
+    import ze-hub-conf { prefix hub; }
     import ze-authz-conf { prefix authz; }
     import ze-types { prefix zt; }
     import ze-extensions { prefix ze; }
@@ -53,12 +54,7 @@ module ze-ssh-conf {
         }
     }
 
-    container environment {
-        description "The ssh container under it carries every SSH server setting: the
-                     enable switch, the listen endpoints, the host key and the session
-                     limits.";
-        ze:help "Environment settings for the SSH server.";
-
+    augment "/hub:environment" {
         container ssh {
             description "The container holds the enable switch, the listen endpoints, the
                          host key, the host certificate, the idle timeout and the session

@@ -56,11 +56,14 @@ func TestSchema_ZeL2TPEntry(t *testing.T) {
 	}
 
 	// environment{l2tp{}} has listener endpoints only.
-	environment := entry.Dir["environment"]
+	hub := schema.GetEntry("ze-hub-conf")
+	require.NotNil(t, hub, "ze-hub-conf entry should exist")
+	environment := hub.Dir["environment"]
 	require.NotNil(t, environment, "environment container should exist")
 
 	l2tpEnv := environment.Dir["l2tp"]
 	require.NotNil(t, l2tpEnv, "l2tp container should exist under environment")
+	assert.Equal(t, "urn:ze:l2tp:conf", l2tpEnv.Namespace().Name)
 
 	server := l2tpEnv.Dir["server"]
 	require.NotNil(t, server, "l2tp.server list should exist under environment")
