@@ -12,6 +12,8 @@ The proposal was to reserve the blocks the marker writer will actually use while
 
 A rejected restart or reboot leaves the daemon serving. A rejected full-store restore also discards its unaccepted staged snapshot and leaves the active configuration in place.
 
+For the recovery test, Thomas later asked, “can you no instead mock the write function to fail and make sure the recovery work ?” The dispatcher test injects a partial staging write followed by `EIO` for restart, reboot and full-store restore. It checks that Ze keeps serving, accepts a retry and uses the resulting restart permission once. Publication with zero free blocks and power-loss durability have no recorded demonstration.
+
 ## Where the marker lives
 
 Thomas Mangin, 2026-12-01.
