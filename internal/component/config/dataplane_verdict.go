@@ -408,7 +408,7 @@ func evaluateDataPlaneEntries(tree *Tree, schema *Schema, selection []plugin.Plu
 	if tree == nil {
 		return nil
 	}
-	regs := registry.All()
+	regs := registry.AllWithoutYANG()
 	primary, secondaries := collectRegisteredSelectors(regs)
 	// refuse-by-default: guards refuseDataPlaneMismatches -- no primary DataPlaneSelector is registered in this build
 	if primary == nil {
@@ -1399,7 +1399,7 @@ func coveredByUnmetConfigNeed(regs []*registry.Registration, leafPath, value str
 // registered in the plugin registry.
 func anyProviderRegistered(providers []string) bool {
 	for _, name := range providers {
-		if registry.Lookup(name) != nil {
+		if registry.Has(name) {
 			return true
 		}
 	}

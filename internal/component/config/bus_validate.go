@@ -336,7 +336,7 @@ func parseSingleEndpointConfig(name string, ep *Tree) (plugin.PluginConfig, stri
 
 func collectParticipantNodeTemplates() []participantNodeTemplate {
 	var templates []participantNodeTemplate
-	for _, reg := range registry.All() {
+	for _, reg := range registry.AllWithoutYANG() {
 		for _, node := range reg.ParticipantNodes {
 			segs := stripSchemaPrefixes(node.SchemaPath)
 			if len(segs) == 0 {
@@ -456,7 +456,7 @@ func discoverParticipants(
 		}
 		if ep.IsCompiled() {
 			explicitCompiledKinds[ep.CompiledIdentity()] = true
-			if reg := registry.Lookup(ep.CompiledIdentity()); reg != nil {
+			if reg := registry.LookupWithoutYANG(ep.CompiledIdentity()); reg != nil {
 				p.HasDeclaration = true
 				p.Sends = reg.Sends
 				p.Receives = reg.Receives
@@ -498,7 +498,7 @@ func discoverParticipants(
 	for name := range explicitCompiledKinds {
 		addActiveCompiled(name)
 	}
-	for _, reg := range registry.All() {
+	for _, reg := range registry.AllWithoutYANG() {
 		if explicitCompiledKinds[reg.Name] {
 			continue
 		}
@@ -522,7 +522,7 @@ func discoverParticipants(
 		if explicitCompiledKinds[name] {
 			continue
 		}
-		reg := registry.Lookup(name)
+		reg := registry.LookupWithoutYANG(name)
 		if reg == nil {
 			continue
 		}

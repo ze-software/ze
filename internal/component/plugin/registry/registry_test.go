@@ -478,6 +478,74 @@ func TestYANGSchemas(t *testing.T) {
 	}
 }
 
+// TestRegistrationReadsWithoutYANG checks ordered lookup and isolation of
+// nested metadata for readers that need no compiled declaration.
+func TestRegistrationReadsWithoutYANG(t *testing.T) {
+	snapshot := Snapshot()
+	t.Cleanup(func() { Restore(snapshot) })
+	Reset()
+
+	zeta := validReg("zeta")
+	zeta.ConfigRoots = []string{"service"}
+	zeta.Commands = []rpc.CommandDecl{{Name: "show service", Args: []string{"name"}}}
+	zeta.YANG = &model.Module{Name: "ze-service-conf"}
+	for _, registration := range []Registration{zeta, validReg("alpha")} {
+		if err := Register(registration); err != nil {
+			t.Fatal(err)
+		}
+	}
+	zeta.ConfigRoots[0] = "changed input root"
+	zeta.Commands[0].Args[0] = "changed input argument"
+
+	check := func(registration *Registration) {
+		t.Helper()
+		if registration == nil {
+			t.Fatal("missing registered plugin zeta")
+		}
+		if registration.YANG != nil {
+			t.Error("metadata copy contains YANG")
+		}
+		if !slices.Equal(registration.ConfigRoots, []string{"service"}) {
+			t.Fatalf("metadata roots = %v, want service", registration.ConfigRoots)
+		}
+		wantCommands := []rpc.CommandDecl{{Name: "show service", Args: []string{"name"}}}
+		if !reflect.DeepEqual(registration.Commands, wantCommands) {
+			t.Fatalf("metadata commands = %v, want %v", registration.Commands, wantCommands)
+		}
+	}
+	all := AllWithoutYANG()
+	full := All()
+	if len(all) != 2 || len(full) != 2 {
+		t.Fatalf("registry counts = %d without YANG, %d full, want 2 each", len(all), len(full))
+	}
+	for i, name := range []string{"alpha", "zeta"} {
+		if all[i].Name != name || full[i].Name != name {
+			t.Errorf("entry %d = %q without YANG, %q full, want %q", i, all[i].Name, full[i].Name, name)
+		}
+	}
+	if full[1].YANG == nil || full[1].YANG.Name != "ze-service-conf" {
+		t.Fatal("full registration lost its YANG declaration")
+	}
+	if LookupWithoutYANG("missing") != nil {
+		t.Fatal("metadata lookup returned an unknown plugin")
+	}
+	check(all[1])
+	one := LookupWithoutYANG("zeta")
+	check(one)
+	all[1].ConfigRoots[0] = "changed listed root"
+	all[1].Commands[0].Args[0] = "changed listed argument"
+	check(one)
+	one.ConfigRoots[0] = "changed lookup root"
+	one.Commands[0].Args[0] = "changed lookup argument"
+	check(LookupWithoutYANG("zeta"))
+	after := Lookup("zeta")
+	if after.YANG == nil || after.YANG.Name != "ze-service-conf" {
+		t.Fatal("full lookup lost its YANG declaration")
+	}
+	after.YANG = nil
+	check(after)
+}
+
 // TestConfigRootsMap verifies that only plugins with config roots are included.
 //
 // VALIDATES: ConfigRootsMap filters to plugins that declared config roots.

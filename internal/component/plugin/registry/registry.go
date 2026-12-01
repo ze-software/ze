@@ -915,18 +915,38 @@ func GetNTPSyncInfo(query CommandQuery) (map[string]any, *opererr.Error) {
 // through an accessor that answers a value (StartOrderEdges,
 // RegisteredSessionReady) rather than paying for the clone.
 func Lookup(name string) *Registration {
+	return lookupRegistration(name, cloneRegistration)
+}
+
+// LookupWithoutYANG returns a detached copy of a named registration with its
+// compiled YANG declaration omitted. It returns nil for an unknown name.
+func LookupWithoutYANG(name string) *Registration {
+	return lookupRegistration(name, cloneRegistrationWithoutYANG)
+}
+
+func lookupRegistration(name string, clone func(*Registration) *Registration) *Registration {
 	mu.RLock()
 	defer mu.RUnlock()
 	reg, found := plugins[name]
 	if !found {
 		return nil
 	}
-	return cloneRegistration(reg)
+	return clone(reg)
 }
 
 // All returns a clone of every registration, sorted by name. Like Lookup, it
 // shares nothing with the registry.
 func All() []*Registration {
+	return listRegistrations(cloneRegistration)
+}
+
+// AllWithoutYANG returns detached copies of the registrations sorted by
+// name, with their compiled YANG declarations omitted.
+func AllWithoutYANG() []*Registration {
+	return listRegistrations(cloneRegistrationWithoutYANG)
+}
+
+func listRegistrations(clone func(*Registration) *Registration) []*Registration {
 	mu.RLock()
 	defer mu.RUnlock()
 
@@ -938,7 +958,7 @@ func All() []*Registration {
 
 	result := make([]*Registration, len(names))
 	for i, name := range names {
-		result[i] = cloneRegistration(plugins[name])
+		result[i] = clone(plugins[name])
 	}
 	return result
 }

@@ -29,6 +29,12 @@ func cloneRegistration(reg *Registration) *Registration {
 	return clone
 }
 
+func cloneRegistrationWithoutYANG(reg *Registration) *Registration {
+	metadata := *reg
+	metadata.YANG = nil
+	return cloneRegistration(&metadata)
+}
+
 // cloneDoctorCheck answers a copy of check that shares no slice with it, for
 // an accessor that hands one doctor check out without the whole registration.
 // Safe for concurrent use under the same condition as cloneRegistration.

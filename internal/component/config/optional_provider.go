@@ -43,7 +43,7 @@ var ErrConfigNeedUnevaluated = errors.New("config: config need cannot be evaluat
 func refuseAbsentOptionalProviders(lowerConfig func() map[string]any) error {
 	var configTree map[string]any
 	var refusals []error
-	for _, reg := range registry.All() {
+	for _, reg := range registry.AllWithoutYANG() {
 		for _, need := range reg.ConfigNeeds {
 			if configTree == nil {
 				configTree = lowerConfig()
@@ -171,7 +171,7 @@ func (e *unmetConfigNeedError) Unwrap() error { return ErrAbsentOptionalProvider
 func refusalOfUnmetNeed(owner string, setting []string, need registry.ConfigNeed) error {
 	absent := make([]absentProvider, 0, len(need.Providers))
 	for _, name := range need.Providers {
-		if registry.Lookup(name) != nil {
+		if registry.Has(name) {
 			return nil
 		}
 		tags, gated := registry.GatedPluginTags(name)

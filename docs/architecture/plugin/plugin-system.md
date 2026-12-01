@@ -64,6 +64,11 @@ that answers a value (`registry.StartOrderEdges`,
 that seal take a `registry.Snapshot` first: it records the seal state,
 `Restore` puts it back, and `Reset` clears it.
 
+`registry.LookupWithoutYANG` and `registry.AllWithoutYANG` make detached
+copies of the same registration metadata with the compiled schema omitted.
+Config validation uses these copies for bus, data-plane, optional provider,
+and plugin verifier declarations.
+
 A transport fixture uses `registry.WrapRunnerForTest` to wrap the connection
 passed to a real engine, for example to hide `DirectBridge` and exercise JSON
 RPC. The wrapper replaces a cloned registration without resetting declarations,
@@ -74,6 +79,7 @@ refuses to overwrite a later declaration change. This helper is for tests only.
 <!-- source: internal/component/plugin/registry/registration_clone.go -- cloneRegistration, cloneDoctorCheck -->
 <!-- source: internal/component/plugin/registry/dataplane_decl.go -- RegisterDataPlaneFeature, StandaloneDataPlaneFeatures, DataPlaneSelector, DataPlaneFeature -->
 <!-- source: internal/component/plugin/registry/registry.go -- Lookup, All, ClaimsFor, ConfigRootsMap, StartOrderEdges, RegisteredSessionReady, Snapshot, Restore -->
+<!-- source: internal/component/plugin/registry/registry.go -- LookupWithoutYANG, AllWithoutYANG -->
 <!-- source: internal/component/plugin/registry/runner.go -- WrapRunnerForTest -->
 <!-- source: internal/component/plugin/registry/doctor.go -- PluginDoctorChecks -->
 <!-- source: internal/component/plugin/registry/seal_test.go -- TestEveryRegistryWriterIsGuardedOrASeam -->

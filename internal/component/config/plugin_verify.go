@@ -190,7 +190,7 @@ func VerifyPluginConfigMapTransition(previousTree, configTree map[string]any) []
 	if err := refuseRedistributeRulesMap(configTree); err != nil {
 		errs = append(errs, err)
 	}
-	for _, reg := range registry.All() {
+	for _, reg := range registry.AllWithoutYANG() {
 		if reg.InProcessConfigVerifier == nil || len(reg.ConfigRoots) == 0 {
 			continue
 		}
