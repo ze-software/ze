@@ -163,6 +163,9 @@ func StageMachineCandidateOver(store Storage, configPath string, data []byte, st
 // operator entry once the freeze admitted it and for the machine entries. The
 // caller MUST hold guard, the config lock of configPath.
 func stageCandidateLocked(store Storage, guard WriteGuard, configPath string, data []byte, stamp time.Time) (stampStr string, err error) {
+	if err := refuseConfigIntentLocked(guard, zefs.KeyConfigRestoreIntent.Key(), "filter restore"); err != nil {
+		return "", restoreRecoveryError(configPath, err)
+	}
 	if _, ok, err := readPointerLocked(store, guard, configPath, pointerCandidate); err != nil || ok {
 		if err != nil {
 			return "", err
@@ -347,6 +350,9 @@ func ClearCandidate(store Storage, configPath string) (err error) {
 	}
 	defer func() { err = releaseGuard(guard, err) }()
 
+	if err := refuseConfigIntentLocked(guard, zefs.KeyConfigRestoreIntent.Key(), "filter restore"); err != nil {
+		return restoreRecoveryError(configPath, err)
+	}
 	stamp, ok, err := readPointerLocked(store, guard, configPath, pointerCandidate)
 	if err != nil || !ok {
 		return err
@@ -365,6 +371,9 @@ func PromoteCandidate(store Storage, configPath string) (err error) {
 		return err
 	}
 	defer func() { err = releaseGuard(guard, err) }()
+	if err := refuseConfigIntentLocked(guard, zefs.KeyConfigRestoreIntent.Key(), "filter restore"); err != nil {
+		return restoreRecoveryError(configPath, err)
+	}
 	return promoteCandidateLocked(store, guard, configPath)
 }
 
@@ -392,7 +401,19 @@ func promoteVersionLocked(store Storage, guard WriteGuard, configPath, candidate
 	if err != nil {
 		return err
 	}
+	if err := selectActiveVersionLocked(store, guard, configPath, candidate, ""); err != nil {
+		return err
+	}
+	if err := guard.WriteFile(configPath, candidateData, 0o600); err != nil {
+		slogutil.Logger("storage").Warn("mirror active config failed", "path", configPath, "error", err)
+	}
+	return nil
+}
 
+// selectActiveVersionLocked commits the active stamp without mirroring it.
+// The caller MUST verify candidate content first and MUST settle the mirror.
+// A retained restore may have already staged the adopted previous mirror.
+func selectActiveVersionLocked(store Storage, guard WriteGuard, configPath, candidate, adopted string) error {
 	active, hasActive, err := readPointerLocked(store, guard, configPath, pointerActive)
 	if err != nil {
 		return err
@@ -401,9 +422,6 @@ func promoteVersionLocked(store Storage, guard WriteGuard, configPath, candidate
 	// preserve the previous rollback rather than replace it with candidate.
 	if hasActive {
 		if active == candidate {
-			if err := guard.WriteFile(configPath, candidateData, 0o600); err != nil {
-				slogutil.Logger("storage").Warn("mirror active config failed", "path", configPath, "error", err)
-			}
 			return nil
 		}
 	}
@@ -419,6 +437,12 @@ func promoteVersionLocked(store Storage, guard WriteGuard, configPath, candidate
 			}
 			preserveRollback = true
 		}
+	}
+	if !hasActive && adopted != "" {
+		if _, err := readVersionLocked(store, guard, configPath, adopted); err != nil {
+			return fmt.Errorf("promote candidate: read adopted rollback version: %w", err)
+		}
+		active, hasActive = adopted, true
 	}
 	if !hasActive {
 		legacyData, readErr := guard.ReadFile(configPath)
@@ -455,13 +479,7 @@ func promoteVersionLocked(store Storage, guard WriteGuard, configPath, candidate
 			return err
 		}
 	}
-	if err := writePointerLocked(store, guard, configPath, pointerActive, candidate); err != nil {
-		return err
-	}
-	if err := guard.WriteFile(configPath, candidateData, 0o600); err != nil {
-		slogutil.Logger("storage").Warn("mirror active config failed", "path", configPath, "error", err)
-	}
-	return nil
+	return writePointerLocked(store, guard, configPath, pointerActive, candidate)
 }
 
 func readPointerLocked(store Storage, guard WriteGuard, configPath string, pointer pointerName) (string, bool, error) {

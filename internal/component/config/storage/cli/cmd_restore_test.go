@@ -45,6 +45,7 @@ func TestParseRestoreArgs(t *testing.T) {
 // PREVENTS: a restore reported committed that the next daemon start reverts.
 func TestRestoreConfigRefusedWhileStoppedWindowRecorded(t *testing.T) {
 	const deviceName = "ze.conf"
+	const restored = "firewall {}\n"
 	dir := t.TempDir()
 	target, err := storage.Create(dir)
 	require.NoError(t, err)
@@ -54,7 +55,7 @@ func TestRestoreConfigRefusedWhileStoppedWindowRecorded(t *testing.T) {
 	recorder := confirm.NewStoreRecorder(target, deviceName)
 	pending := confirm.Pending{User: "alice", Deadline: time.Now().Add(time.Minute), Rollback: []byte("older config")}
 	require.NoError(t, recorder.Save(pending))
-	parsed := restoreArgs{file: dataArtifact(t, deviceName, "restored config"), mode: restoreModeConfig}
+	parsed := restoreArgs{file: dataArtifact(t, deviceName, restored), mode: restoreModeConfig}
 
 	_, _, err = restoreConfig(target, parsed, deviceName)
 	require.Error(t, err)
@@ -70,7 +71,7 @@ func TestRestoreConfigRefusedWhileStoppedWindowRecorded(t *testing.T) {
 	assert.Equal(t, deviceName, source)
 	active, err = storage.ReadActiveConfig(target, deviceName)
 	require.NoError(t, err)
-	assert.Equal(t, "restored config", string(active))
+	assert.Equal(t, restored, string(active))
 }
 
 // TestParseRestoreFull proves `full` parses and that the canonical seed is

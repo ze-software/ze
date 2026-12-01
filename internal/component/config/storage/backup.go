@@ -54,6 +54,9 @@ func backup(ctx context.Context, source Storage, path string, replace bool, limi
 	}
 	defer func() { err = releaseGuard(guard, err) }()
 
+	if err := refuseConfigIntentLocked(guard, zefs.KeyConfigRestoreIntent.Key(), "filter restore"); err != nil {
+		return BackupResult{}, restoreRecoveryError("the configuration", err)
+	}
 	keys, err := guard.ListKeys("")
 	if err != nil {
 		return BackupResult{}, fmt.Errorf("backup: list source keys: %w", err)

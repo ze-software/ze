@@ -2,6 +2,7 @@ package filter_irr
 
 import (
 	firryang "github.com/ze-software/ze/internal/component/bgp/plugins/filter_irr/yang"
+	"github.com/ze-software/ze/internal/component/config/storage"
 	"github.com/ze-software/ze/internal/component/plugin/cli"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/component/resolve/irr/store"
@@ -35,6 +36,9 @@ func init() {
 	statestore.RegisterPluginKeyInstance(pluginName, zefs.KeyIRRInterest, pluginName)
 	statestore.RegisterPluginReadKeys(pluginName,
 		zefs.KeyIRRDataset, zefs.KeyIRRSet, zefs.KeyIRRASN, zefs.KeyIRRGeneration)
+	if err := storage.RegisterRestoreInputSelector(pluginName, []string{configRootBGP, store.OwnerConfigRoot}, selectIRRRestoreInputs); err != nil {
+		panic("BUG: bgp-filter-irr: restore input registration failed: " + err.Error())
+	}
 	for _, meta := range irrDiagnosticCodes {
 		if err := diagnostic.Register(meta); err != nil {
 			panic("BUG: bgp-filter-irr: diagnostic code " + meta.Code + " registration failed: " + err.Error())

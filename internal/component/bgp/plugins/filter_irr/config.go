@@ -67,14 +67,13 @@ func parseIRRConfig(bgpCfg map[string]any) *irrConfig {
 
 	globalChained := chainReferencesIRR(bgpCfg)
 
-	// A dynamic group's template visit is discarded here, and the origin is not
-	// read for that reason. IRR resolution is keyed by the peer's remote ASN,
-	// which parsePeerIRR reads from session.asn.remote. A listen-range group
-	// states no remote ASN: its members declare theirs in the OPEN, after the
-	// config is parsed. So the template carries nothing this plugin could key,
-	// and the RemoteASN == 0 test below already drops it.
-	configjson.ForEachPeer(bgpCfg, func(peerAddr string, peerMap, groupMap map[string]any, _ configjson.PeerOrigin) {
-		p := parsePeerIRR(peerAddr, peerMap)
+	// A listen-range template has no remote ASN until one of its members sends
+	// OPEN, so the configured references come from static peers only.
+	configjson.ForEachPeer(bgpCfg, func(peerAddr string, peerMap, groupMap map[string]any, origin configjson.PeerOrigin) {
+		if origin.Template {
+			return
+		}
+		p := parsePeerIRR(peerAddr, [2]map[string]any{peerMap, groupMap})
 		if p.RemoteASN == 0 {
 			return
 		}
@@ -291,37 +290,38 @@ func chainReferencesIRR(m map[string]any) bool {
 	return false
 }
 
-func parsePeerIRR(peerAddr string, peerMap map[string]any) peerIRRConfig {
+func parsePeerIRR(peerAddr string, levels [2]map[string]any) peerIRRConfig {
 	p := peerIRRConfig{PeerAddr: peerAddr}
-	if peerMap == nil {
-		return p
+	if v, ok := readUint(effectiveSessionLeaf(levels, "asn", "remote")); ok {
+		p.RemoteASN = uint32(v) //nolint:gosec // clamped by readUint uint64
 	}
 
-	session, ok := peerMap["session"].(map[string]any)
-	if !ok {
-		return p
-	}
-
-	if asnBlock, ok := session["asn"].(map[string]any); ok {
-		if v, ok := readUint(asnBlock["remote"]); ok {
-			p.RemoteASN = uint32(v) //nolint:gosec // clamped by readUint uint64
+	if asSet, ok := effectiveSessionLeaf(levels, "irr", "as-set").(string); ok && asSet != "" {
+		if irr.ValidateASSetName(asSet) == nil {
+			p.ASSet = asSet
+		} else {
+			logger().Warn("irr: ignoring invalid as-set in config", "peer", peerAddr, "as-set", asSet)
 		}
 	}
-
-	if irrBlock, ok := session["irr"].(map[string]any); ok {
-		if asSet, ok := irrBlock["as-set"].(string); ok && asSet != "" {
-			if irr.ValidateASSetName(asSet) == nil {
-				p.ASSet = asSet
-			} else {
-				logger().Warn("irr: ignoring invalid as-set in config", "peer", peerAddr, "as-set", asSet)
-			}
-		}
-		if enable, ok := irrBlock["enable"].(string); ok && enable == "disable" {
-			p.Disabled = true
-		}
+	if enable, ok := effectiveSessionLeaf(levels, "irr", "enable").(string); ok && enable == "disable" {
+		p.Disabled = true
 	}
 
 	return p
+}
+
+// effectiveSessionLeaf follows the reactor's session leaf precedence. The
+// levels MUST be ordered from the specific peer to the group. The global
+// schema has no remote ASN or session IRR settings.
+func effectiveSessionLeaf(levels [2]map[string]any, block, leaf string) any {
+	for _, level := range levels {
+		session, _ := level["session"].(map[string]any)
+		values, _ := session[block].(map[string]any)
+		if value, supplied := values[leaf]; supplied {
+			return value
+		}
+	}
+	return nil
 }
 
 func readUint(v any) (uint64, bool) {

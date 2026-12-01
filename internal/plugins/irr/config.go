@@ -22,7 +22,7 @@ import (
 // The YANG defaults (ze-irr-conf.yang, ze-system-conf.yang). A delivery that
 // omits a leaf means the default, so the parser applies the same values.
 const (
-	defaultServer          = "whois.radb.net"
+	defaultServer          = store.DefaultServer
 	defaultPeeringDBURL    = "https://www.peeringdb.com"
 	defaultRefreshInterval = 3600 * time.Second
 	// refreshIntervalMax and refreshIntervalMin bound the leaf's non-zero range

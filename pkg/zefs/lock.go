@@ -5,6 +5,8 @@
 package zefs
 
 import (
+	"errors"
+	"fmt"
 	"io/fs"
 	"sync/atomic"
 )
@@ -71,6 +73,34 @@ func (wl *WriteLock) Release() error {
 	return nil
 }
 
+// ReleaseAtomic publishes all pending writes by a full rename, including a
+// batch that fits the previous inode. It MUST be called once instead of
+// Release or Discard, after every write in the batch succeeds.
+func (wl *WriteLock) ReleaseAtomic() error {
+	if !wl.released.CompareAndSwap(false, true) {
+		return nil
+	}
+	defer wl.s.mu.Unlock()
+	if !wl.dirty {
+		return nil
+	}
+	if len(wl.s.keys) > maxEntryCount {
+		err := fmt.Errorf("zefs: atomic publication exceeds %d entries", maxEntryCount)
+		return errors.Join(err, wl.s.discardWrites())
+	}
+	return wl.s.flushFull()
+}
+
+// Discard abandons all writes made through this lock and releases it without
+// publishing. A caller MUST call it instead of Release if its batch failed.
+func (wl *WriteLock) Discard() error {
+	if !wl.released.CompareAndSwap(false, true) {
+		return nil
+	}
+	defer wl.s.mu.Unlock()
+	return wl.s.discardWrites()
+}
+
 // ReadFile returns the contents of the named file, including pending writes.
 func (wl *WriteLock) ReadFile(name string) ([]byte, error) {
 	return wl.s.readFile(name)
@@ -120,5 +150,10 @@ func (s *BlobStore) RLock() *ReadLock {
 // Release must be called to release the lock.
 func (s *BlobStore) Lock() (*WriteLock, error) {
 	s.mu.Lock()
+	if s.publicationErr != nil {
+		err := s.publicationErr
+		s.mu.Unlock()
+		return nil, err
+	}
 	return &WriteLock{s: s}, nil
 }

@@ -274,10 +274,20 @@ running store at verify replaced its entries with the candidate's and dropped
 the unsaved records of every group the candidate removed, clearing their
 warnings; a commit that another plugin's verify then aborted left the running
 groups with no addresses for the next apply to program.
-<!-- source: internal/component/firewall/plugins/domain/domain.go -- verify -->
 
-An empty set was rejected as an alternative because it inverts meaning: an empty
-deny matches nothing, and an empty permit blocks everything.
+An empty set was rejected as an alternative in the original cold-cache
+design. A group with no recorded answers still follows that rule.
+When both families lack addresses, verify requires a valid recorded answer for
+every name and family. A complete group whose saved answers are empty still
+supplies two empty sets and keeps its rules. A missing answer leaves the group
+unresolved. A stored outage retains the preceding answer and expiry, even when
+that answer was empty.
+
+A scheduled refresh also reconciles the firewall when it records the last
+missing family of an empty group. A subsequent failure retains both sets and
+rules while the authority is unavailable.
+<!-- source: internal/component/firewall/plugins/domain/cache.go -- decodeSavedAnswer, enforceable, tables -->
+<!-- source: internal/component/firewall/plugins/domain/domain.go -- verify, refreshOne -->
 
 A daemon START reads its config through `OnConfigure` alone, so no verify runs.
 `warnUncachedGroups` logs the same sentence for every affected group instead.

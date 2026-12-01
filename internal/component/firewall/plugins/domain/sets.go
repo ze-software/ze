@@ -22,8 +22,8 @@ func setNames(groupName string) (v4, v6 string) {
 	return firewall.DomainGroupSetNames(groupName)
 }
 
-// buildGroupSets returns BOTH families' sets for a group, or nothing when the
-// group holds no address at all.
+// buildGroupSets returns BOTH families' sets for a group when at least one
+// family supplies addresses or the group is known empty.
 //
 // Both or neither is the rule, and it is not tidiness. The config parser emits
 // an IPv6 twin term for every domain-group term
@@ -36,11 +36,11 @@ func setNames(groupName string) (v4, v6 string) {
 // The family that answered nothing is declared with no elements, and that is
 // what its term must read: no address of that family belongs to this group.
 //
-// A group holding nothing at all still yields no set, so a cold cache keeps the
-// table held back until addresses arrive. Verify refuses that config at commit
-// time (AC-6), so an operator meets it at the terminal rather than here.
+// A nil address slice means the family has no available addresses. A non-nil
+// empty slice when neither family has addresses means every name and family
+// is recorded empty. Two nil slices leave a cold table held back.
 func buildGroupSets(groupName string, v4Addresses, v6Addresses []string) []firewall.Set {
-	if len(v4Addresses) == 0 && len(v6Addresses) == 0 {
+	if v4Addresses == nil && v6Addresses == nil {
 		return nil
 	}
 	v4Name, v6Name := setNames(groupName)

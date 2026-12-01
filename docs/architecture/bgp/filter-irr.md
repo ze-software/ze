@@ -84,7 +84,10 @@ fetched is the `irr` plugin's `system irr { server; source-address;
 refresh-interval }` and `system peeringdb url`. `ze-filter-irr.yang` no longer
 augments the policy root, and `parseIRRConfig` reads the bgp root alone: a peer
 names only its `irr { as-set; enable }` and its `bgp-filter-irr:<asn>` import
-filter.
+filter. A static member inherits the group's remote ASN and IRR settings for
+leaves the peer omits. A listen-range template has no peer ASN before OPEN and
+contributes no stored reference.
+<!-- source: internal/component/bgp/plugins/filter_irr/config.go -- parseIRRConfig, parsePeerIRR -->
 
 **A commit reaches the filter through the reload pair, not through
 `OnConfigure`.** `OnConfigure` fires once, at boot. A live commit is delivered
@@ -95,12 +98,8 @@ verified candidate is an error. With `OnConfigure` alone the SDK answered every
 apply OK and called nothing, so a changed as-set was accepted and ignored.
 `test/reload/bgp-filter-irr-added-live.ci` proves the edit is enforced. The
 transaction is the SDK's `ConfigTx`, which keeps the verified candidate and
-the replaced config; the filter parses both the `bgp` and `policy` roots and
-uses `handleConfigure` as the install. Its Stage 1 `WantsConfig` requests both:
-`bgp` supplies peers and AS-SETs, while `policy` still carries the unread IRR
-leaves until the config conversion removes them. An external program has no compiled-in registry row, so it
-cannot rely on that row's `ConfigReads` to receive `policy`. The same settings
-therefore reach the internal and forked evaluator.
+the replaced configuration. Stage 1 `WantsConfig` requests the `bgp` root, so
+the same settings reach the internal and forked evaluator.
 <!-- source: internal/component/bgp/plugins/filter_irr/filter_irr.go -- runFilterIRR -->
 <!-- source: internal/component/bgp/plugins/filter_irr/config_tx.go -- newIRRConfigTx -->
 <!-- source: pkg/plugin/sdk/config_tx.go -- ConfigTx -->

@@ -3,6 +3,7 @@
 package irr
 
 import (
+	"github.com/ze-software/ze/internal/component/config/storage"
 	"github.com/ze-software/ze/internal/component/plugin/cli"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/component/resolve/irr/store"
@@ -32,6 +33,9 @@ func init() {
 	// every consumer's interest key and writes none.
 	statestore.RegisterPluginKeys(pluginName,
 		zefs.KeyIRRDataset, zefs.KeyIRRSet, zefs.KeyIRRASN, zefs.KeyIRRGeneration)
+	if err := storage.RegisterRestoreInputPublisher(pluginName, prepareRestoreIRRInputs); err != nil {
+		panic("BUG: irr: restore publisher registration failed: " + err.Error())
+	}
 	statestore.RegisterPluginReadKeys(pluginName, zefs.KeyIRRInterest)
 	// The owner converts each list firewall-irr stored before it existed, and
 	// removes the old key once converted (legacy.go).

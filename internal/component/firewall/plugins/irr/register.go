@@ -1,6 +1,7 @@
 package irr
 
 import (
+	"github.com/ze-software/ze/internal/component/config/storage"
 	"github.com/ze-software/ze/internal/component/firewall"
 	irryang "github.com/ze-software/ze/internal/component/firewall/plugins/irr/yang"
 	"github.com/ze-software/ze/internal/component/plugin/cli"
@@ -41,6 +42,9 @@ func init() {
 	statestore.RegisterPluginKeyInstance(pluginName, zefs.KeyIRRInterest, pluginName)
 	statestore.RegisterPluginReadKeys(pluginName,
 		zefs.KeyIRRDataset, zefs.KeyIRRSet, zefs.KeyIRRASN, zefs.KeyIRRGeneration)
+	if err := storage.RegisterRestoreInputSelector(pluginName, []string{configRoot, store.OwnerConfigRoot}, selectIRRRestoreInputs); err != nil {
+		panic("BUG: firewall-irr: restore input registration failed: " + err.Error())
+	}
 	registerIRRDoctor()
 	if err := firewall.RegisterConfigTableBuilder(pluginName, buildIfaceBindingShapeTables); err != nil {
 		panic("BUG: firewall-irr: config table builder registration failed: " + err.Error())

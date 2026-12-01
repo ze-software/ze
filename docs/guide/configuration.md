@@ -1935,6 +1935,8 @@ prefix-list is preserved and `show irr` reports the set as `failing`; with
 nothing stored yet, `show bgp irr` reports the ASN `pending` and its
 announcements are rejected.
 Set `irr { enable disable; }` to opt a peer out of IRR filtering entirely.
+Static peers inherit their group's remote ASN and IRR settings for leaves
+they omit.
 
 For a complete configuration, verification workflow, troubleshooting table,
 and local recording, see [Filter BGP Imports with IRR](irr-filtering.md).

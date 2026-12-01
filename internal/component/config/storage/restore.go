@@ -5,12 +5,14 @@
 package storage
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"slices"
 	"strings"
 	"time"
 
+	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/pkg/zefs"
 )
 
@@ -24,6 +26,23 @@ type RestoreSource struct {
 	Data []byte // the bytes of its active version, or of its file/active mirror
 }
 
+// RestoreSelection binds parsed configuration bytes to their validated saved
+// inputs. ReadRestoreSourceWithInputs is the only constructor.
+type RestoreSelection struct {
+	name   string
+	data   []byte
+	inputs []restoreInputRecord
+}
+
+// Name returns the selected name inside the artifact.
+func (s RestoreSelection) Name() string { return s.name }
+
+// Data returns a caller-owned copy of the selected configuration.
+func (s RestoreSelection) Data() []byte { return slices.Clone(s.data) }
+
+// HasFilterInputs reports whether selection retained any saved filter inputs.
+func (s RestoreSelection) HasFilterInputs() bool { return len(s.inputs) != 0 }
+
 // ReadRestoreSource checks the artifact at path and returns the config a
 // config-mode restore commits. Selection follows the spec's R-4 order: the
 // sourceName the operator named, else the artifact's only config, else the
@@ -32,28 +51,58 @@ type RestoreSource struct {
 // config's active version, or its file/active mirror when the artifact has no
 // pointer for it (a seed or a hand-built blob).
 func ReadRestoreSource(path, sourceName, deviceName string) (RestoreSource, error) {
+	var selected RestoreSource
+	err := viewRestoreSource(path, sourceName, deviceName, func(_ Storage, name string, data []byte) error {
+		selected = RestoreSource{Name: name, Data: data}
+		return nil
+	})
+	return selected, err
+}
+
+// ReadRestoreSourceWithInputs verifies the selected configuration's saved
+// filter data and owns it before releasing the archive. parse MUST use the
+// available schema without executing programs named by the configuration.
+func ReadRestoreSourceWithInputs(ctx context.Context, path, sourceName, deviceName string, parse RestoreSectionParser) (RestoreSelection, error) {
+	if parse == nil {
+		return RestoreSelection{}, errors.New("restore selection needs an available configuration schema")
+	}
+	var selected RestoreSelection
+	err := viewRestoreSource(path, sourceName, deviceName, func(source Storage, name string, data []byte) error {
+		inputs, err := selectRestoreInputs(ctx, source, data, parse)
+		if err != nil {
+			return opererr.Wrap(err, "cannot select saved filter inputs for configuration "+name+" in "+path,
+				"restoring without those inputs could change the policy enforced by the destination",
+				"ze data backup <new-backup-file>")
+		}
+		selected = RestoreSelection{name: name, data: data, inputs: inputs}
+		return nil
+	})
+	return selected, err
+}
+
+func viewRestoreSource(path, sourceName, deviceName string, use func(Storage, string, []byte) error) error {
 	if err := CheckArtifact(path); err != nil {
-		return RestoreSource{}, err
+		return err
 	}
 	source, err := OpenBlob(path, false)
 	if err != nil {
-		return RestoreSource{}, fmt.Errorf("restore %s: %w", path, err)
+		return fmt.Errorf("restore %s: %w", path, err)
 	}
 	defer source.Close() //nolint:errcheck // read-only artifact handle.
 
 	census, err := artifactConfigNames(source)
 	if err != nil {
-		return RestoreSource{}, fmt.Errorf("restore %s: %w", path, err)
+		return fmt.Errorf("restore %s: %w", path, err)
 	}
 	selected, err := selectRestoreName(census.names, sourceName, deviceName)
 	if err != nil {
-		return RestoreSource{}, fmt.Errorf("restore %s: %w", path, err)
+		return fmt.Errorf("restore %s: %w", path, err)
 	}
 	data, err := ReadActiveConfig(source, selected)
 	if err != nil {
-		return RestoreSource{}, fmt.Errorf("restore %s: read config %s: %w", path, selected, err)
+		return fmt.Errorf("restore %s: read config %s: %w", path, selected, err)
 	}
-	return RestoreSource{Name: selected, Data: data}, nil
+	return use(source, selected, data)
 }
 
 // selectRestoreName applies R-4. A name is never guessed: every refusal lists

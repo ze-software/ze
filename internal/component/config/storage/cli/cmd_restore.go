@@ -5,12 +5,14 @@
 package cli
 
 import (
+	"context"
 	"encoding/hex"
 	"errors"
 	"fmt"
 	"path/filepath"
 
 	"github.com/ze-software/ze/internal/component/command"
+	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/config/confirm"
 	"github.com/ze-software/ze/internal/component/config/storage"
 	"github.com/ze-software/ze/internal/component/config/storage/daemonroute"
@@ -259,19 +261,31 @@ func cmdRestoreConfig(storePath string, parsed restoreArgs) int {
 // (confirm.WriteOutsideRecorded), as `ze data import` and `ze config import`
 // are.
 func restoreConfig(target storage.Storage, parsed restoreArgs, deviceName string) (stamp, source string, err error) {
-	selected, err := storage.ReadRestoreSource(parsed.file, parsed.sourceName, deviceName)
+	selected, err := ReadSelectedRestoreSource(context.Background(), parsed.file, parsed.sourceName, deviceName)
 	if err != nil {
 		return "", "", err
 	}
 	err = confirm.WriteOutsideRecorded(target, deviceName, func() error {
 		var restoreErr error
-		stamp, restoreErr = storage.RestoreConfig(target, deviceName, selected.Data)
+		stamp, restoreErr = storage.RestoreSelectedConfig(target, deviceName, selected)
 		return restoreErr
 	})
 	if err != nil {
 		return "", "", err
 	}
-	return stamp, selected.Name, nil
+	return stamp, selected.Name(), nil
+}
+
+// ReadSelectedRestoreSource selects saved filtering inputs through the
+// already-published schema. It never queries an external program in the backup.
+func ReadSelectedRestoreSource(ctx context.Context, path, sourceName, deviceName string) (storage.RestoreSelection, error) {
+	return storage.ReadRestoreSourceWithInputs(ctx, path, sourceName, deviceName, func(data []byte, roots []string) ([]rpc.ConfigSection, error) {
+		tree, err := config.ParseTreeForValidation(string(data))
+		if err != nil {
+			return nil, err
+		}
+		return config.BuildPluginConfigSections(tree.ToPluginMap(), roots)
+	})
 }
 
 // parseRestoreArgs reads `<file> config [name <source-name>]`.

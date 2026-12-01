@@ -13,7 +13,6 @@ package irr
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"strings"
 
@@ -53,18 +52,7 @@ func (o *owner) convertLegacyKey(ctx context.Context, key string) error {
 	if !found {
 		return errNotFound(found)
 	}
-	var entry store.CachedEntry
-	if err := json.Unmarshal(value, &entry); err != nil {
-		return err
-	}
-	if entry.Name != name {
-		return errors.New("the stored entry names " + entry.Name + ", not the key's " + name)
-	}
-	queried := entry.ASSet
-	if queried == "" {
-		queried = name
-	}
-	asSet, err := store.ASSetName(queried)
+	asSet, entry, err := store.DecodeLegacyEntry(name, value)
 	if err != nil {
 		return err
 	}

@@ -772,13 +772,37 @@ func (g *guard) WriteVersion(name string, data []byte, stamp time.Time) error {
 // Release MUST follow AcquireLock. Runtime observers see successful changes in
 // commit order. The general observer runs after unlock and can re-enter storage.
 func (g *guard) Release() error {
+	return g.release(blobReleaseRegular)
+}
+
+type blobRelease uint8
+
+const (
+	blobReleaseUnspecified blobRelease = iota
+	blobReleaseRegular
+	blobReleaseAtomic
+	blobReleaseDiscard
+)
+
+func (g *guard) release(mode blobRelease) error {
 	if g.released {
 		return nil
 	}
 	g.released = true
 	var err error
 	if g.blobLock != nil {
-		err = g.blobLock.Release()
+		switch mode {
+		case blobReleaseRegular:
+			err = g.blobLock.Release()
+		case blobReleaseAtomic:
+			err = g.blobLock.ReleaseAtomic()
+		case blobReleaseDiscard:
+			err = g.blobLock.Discard()
+			g.unlock()
+			return err
+		case blobReleaseUnspecified:
+			panic("BUG: storage guard released without a blob publication mode")
+		}
 	}
 	g.parent.mu.Lock()
 	if err == nil {

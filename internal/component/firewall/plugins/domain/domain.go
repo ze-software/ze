@@ -286,7 +286,7 @@ func (plug *domainPlugin) verify(cfg *domainConfig) error {
 			tb.Str("firewall domain-group: group ").Str(name).Str(" holds no domain-names, so it filters nothing")
 			return errors.New(tb.String())
 		}
-		if candidate.hasAddresses(g) {
+		if candidate.enforceable(g) {
 			continue
 		}
 		return errors.New(uncachedGroupMessage(name))
@@ -358,13 +358,13 @@ func (plug *domainPlugin) configure(cfg *domainConfig) error {
 }
 
 // warnUncachedGroups logs the refusal message verify would have produced for
-// every referenced group with no addresses. It reports all of them, where
+// every referenced group without usable answers. It reports all of them, where
 // verify stops at the first: a commit needs one reason to refuse, and an
 // operator reading a startup log needs the whole list.
 func (plug *domainPlugin) warnUncachedGroups(cfg *domainConfig) {
 	for _, name := range cfg.referencedGroups() {
 		g, ok := cfg.groupByName(name)
-		if ok && plug.cache.hasAddresses(g) {
+		if ok && plug.cache.enforceable(g) {
 			continue
 		}
 		logger().Warn(uncachedGroupMessage(name),
@@ -389,9 +389,7 @@ func (plug *domainPlugin) applyTables() error {
 		return nil
 	}
 
-	tables := buildTables(cfg, func(g group, fam family) []string {
-		return plug.cache.groupAddresses(g.Name, g.Names, fam)
-	})
+	tables := plug.cache.tables(cfg)
 	if err := firewall.RegisterTables(tableOwner, tables); err != nil {
 		return fmt.Errorf("firewall-domain: register: %w", err)
 	}
@@ -517,8 +515,8 @@ func stopTimer(t *time.Timer) {
 	}
 }
 
-// refreshOne resolves a single name and family, records what changed, and
-// reprograms only when it did.
+// refreshOne resolves a single name and family and reprograms when addresses
+// change or the complete group first becomes enforceable with empty sets.
 func (plug *domainPlugin) refreshOne(key nameKey) {
 	defer func() {
 		if r := recover(); r != nil {
@@ -533,18 +531,32 @@ func (plug *domainPlugin) refreshOne(key nameKey) {
 		}
 	}()
 
+	_, recorded := plug.cache.get(key)
+	wasEnforceable := recorded || plug.groupEnforceable(key.group)
 	changed, err := plug.resolveAndRecord(key)
 	if err != nil {
 		logger().Warn("firewall-domain: refresh failed, keeping the cached addresses",
 			"group", key.group, "name", key.name, "family", key.family.label, "error", err)
 	}
 	if !changed {
-		return
+		if wasEnforceable {
+			return
+		}
+		if !plug.groupEnforceable(key.group) {
+			return
+		}
 	}
 	if applyErr := plug.applyTables(); applyErr != nil {
 		logger().Warn("firewall-domain: apply after refresh failed",
 			"group", key.group, "name", key.name, "error", applyErr)
 	}
+}
+
+func (plug *domainPlugin) groupEnforceable(name string) bool {
+	plug.mu.RLock()
+	g, exists := plug.config.groupByName(name)
+	plug.mu.RUnlock()
+	return exists && plug.cache.enforceable(g)
 }
 
 // resolveAndRecord asks for one name and family and decides what the answer

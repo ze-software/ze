@@ -28,6 +28,12 @@ ownership and import protocol.
 <!-- source: internal/component/doctor/checks_storage_recovery.go -- doctorCheckRecoveryPending -->
 <!-- source: internal/component/config/storage/daemon_recovery_manual.go -- PendingRecoveryCommand -->
 
+The `storage-filter-restore` check reports a pending configuration and filter
+restore as `doctor-filter-restore-pending`. The running daemon checks for the
+same retained intent. Starting Ze again lets it reconcile the installed active
+version and complete the saved filter policy before starting filter owners.
+<!-- source: cmd/ze/hub/register_restore_doctor.go -- checkFilterRestoreOnDisk, checkFilterRestoreRuntime -->
+
 | Tier | Command | When the fact is produced |
 |------|---------|---------------------------|
 | Readiness | `ze doctor`, and its daemon form `show doctor` | At read time, by re-probing config and the environment. `show doctor` runs the producer (`doctor.Answer`) inside the daemon, and adds the `runtime`-phase checks and the checks the running plugins declared; `ze doctor` asks the running daemon for that answer and draws it, and runs the config-phase checks in the operator's own process only when no daemon answers |

@@ -3,6 +3,7 @@
 package domain
 
 import (
+	"github.com/ze-software/ze/internal/component/config/storage"
 	domainyang "github.com/ze-software/ze/internal/component/firewall/plugins/domain/yang"
 	"github.com/ze-software/ze/internal/component/plugin/cli"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
@@ -28,7 +29,10 @@ const (
 )
 
 func init() {
-	statestore.RegisterPluginKeys("firewall-domain", zefs.KeyFirewallDomainGroup)
+	statestore.RegisterPluginKeys(tableOwner, zefs.KeyFirewallDomainGroup)
+	if err := storage.RegisterRestoreInputSelector(tableOwner, []string{configRoot}, selectRestoreAnswers); err != nil {
+		panic("BUG: firewall-domain: restore input registration failed: " + err.Error())
+	}
 	registerDomainDoctor()
 
 	reg := registry.Registration{

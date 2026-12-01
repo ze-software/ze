@@ -1005,7 +1005,9 @@ firewall {
 Resolve the group first. The commit is refused while its names have never
 resolved, and the refusal names the group and the command that resolves it. A
 term reaches the kernel as two rules, one for the IPv4 addresses and one for the
-IPv6 addresses, so the table family must be `inet`.
+IPv6 addresses, so the table family must be `inet`. After every name and family
+has a saved empty answer, both rules and their empty sets stay installed, even
+when the DNS server later fails to answer.
 
 The sets belong to the `firewall-domain` plugin, not to the table that names
 them, so the same hold-back behavior the IRR section describes applies here.
@@ -1029,10 +1031,9 @@ other. `ttl-floor` is the shortest Ze will wait whatever the answer says. A TTL
 of 0 means "do not cache" rather than "expired now", so it waits the floor too
 and does not spin.
 
-The set is reprogrammed only when the addresses actually CHANGED. A name that
-keeps answering the same addresses costs one query and one write of its stored
-expiry (Restart and Recovery, below), so a 60-second TTL does not rewrite the
-kernel's sets 1440 times a day.
+Ze programs the sets when addresses change or the last missing answer completes
+an empty group. A name that keeps answering the same addresses costs one query
+and one write of its stored expiry (Restart and Recovery, below).
 
 ### What a Failed Lookup Does
 

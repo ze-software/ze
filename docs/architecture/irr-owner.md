@@ -260,6 +260,19 @@ plugin-stopped check.
 
 ## Stored keys and notices
 
+Configuration restore follows each selected native AS-SET pointer to its verified
+dataset and includes the binding for a bare ASN. Legacy per-name entries can
+supply the same information when their names and saved prefixes establish a
+single list. A malformed current pointer or a missing object it names refuses
+the restore. Legacy conversion preserves the recorded refresh and stale times.
+It leaves binding discovery time unknown.
+
+The destination assigns its own generation to each restored pointer and writes
+the saved datasets before the pointers and bindings. The backup's interest
+records and generation counter stay with the source.
+<!-- source: internal/component/resolve/irr/store/restore.go -- RestoreReader, DecodeLegacyEntry -->
+<!-- source: internal/plugins/irr/restore_inputs.go -- prepareRestoreIRRInputs -->
+
 | Key or event | Writer | Reader | Holds |
 |--------------|--------|--------|-------|
 | `meta/irr-data/{server}/{as-set}/{digest}` | owner | consumers, owner, doctor | One AS-SET's prefixes from one server, compact binary ending in a SHA-256 digest; `{digest}` is that digest in lower-case hex, the one the pointer carries |

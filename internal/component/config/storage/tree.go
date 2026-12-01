@@ -409,6 +409,10 @@ func folderFix(folder *os.File) string {
 // installBytes publishes data as leaf in parent through a frame staged in
 // stage under stageName(lock).
 func installBytes(stage, parent *os.File, lock, leaf string, data []byte, syncFile func(*os.File) error) (retErr error) {
+	return installBytesChecked(stage, parent, lock, leaf, data, syncFile, nil)
+}
+
+func installBytesChecked(stage, parent *os.File, lock, leaf string, data []byte, syncFile func(*os.File) error, beforeRename func() error) (retErr error) {
 	name := stageName(lock)
 	fd, err := unix.Openat(int(stage.Fd()), name, unix.O_WRONLY|unix.O_CREAT|unix.O_EXCL|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0o600)
 	if err != nil {
@@ -431,6 +435,11 @@ func installBytes(stage, parent *os.File, lock, leaf string, data []byte, syncFi
 	}
 	if err := file.Close(); err != nil {
 		return err
+	}
+	if beforeRename != nil {
+		if err := beforeRename(); err != nil {
+			return err
+		}
 	}
 	if err := unix.Renameat(int(stage.Fd()), name, int(parent.Fd()), leaf); err != nil {
 		return err

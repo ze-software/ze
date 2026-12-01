@@ -20,6 +20,10 @@ number its terms and interface bindings name), and reads through the shared
 reader: for an ASN reference the binding, then the set's pointer, then the
 dataset the pointer names ("What a consumer reads").
 
+The restore selector follows the same references from the selected configuration
+and checks each saved copy against the firewall's prefix limits.
+<!-- source: internal/component/firewall/plugins/irr/restore_inputs.go -- selectIRRRestoreInputs -->
+
 The reads run on one worker, `storeReader`. The startup handshake delivers the
 config before any state RPC works, so `handshakeConfigure` records it and does
 nothing else: no table is registered and no reference is reported unstored

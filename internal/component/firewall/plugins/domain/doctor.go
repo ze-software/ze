@@ -145,7 +145,8 @@ func domainGroupDiagnostics(cfg *domainConfig, cache *store, now time.Time) []di
 	for _, name := range cfg.referencedGroups() {
 		diags = append(diags, unreadableDiagnostics(cache, name)...)
 		g, ok := cfg.groupByName(name)
-		if !ok || !cache.hasAddresses(g) {
+		enforceable := ok && cache.enforceable(g)
+		if !enforceable {
 			var tb textbuf.Buffer
 			tb.Str("firewall domain-group: ").Str(name).Str(" has no resolved addresses and filters nothing")
 			diags = append(diags, diagnostic.Diagnostic{

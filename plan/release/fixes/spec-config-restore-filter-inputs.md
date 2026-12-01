@@ -2,14 +2,14 @@
 
 | Field | Value |
 |-------|-------|
-| Status | ready |
+| Status | in-progress |
 | Scope | config |
 | Subsystem | config-cli |
 | Priority | P1 |
 | Release reason | A successful configuration restore can change which routes a router accepts and which addresses its firewall matches. |
 | RFC gaps | - |
 | Depends | - |
-| Phase | - |
+| Phase | 2/4 |
 | Handoff | - |
 | Updated | 2026-12-01 |
 
@@ -38,7 +38,7 @@ owns the local restart marker, including its handling during full-store recovery
 |-----------------|-------------------|
 | `request data backup` | `Backup` walks the persistent store under its guard. The artifact can already contain the IRR datasets and stored firewall DNS answers alongside configuration, credentials and other keys. |
 | Restore one configuration | `ReadRestoreSource` checks the artifact, selects the named or unambiguous configuration, reads its active version or file mirror, and returns only its name and bytes. The caller has lost access to the saved filter inputs by the time it stages the configuration. |
-| Full-store restore | Replaces the whole store, including saved filter inputs and any stored restart marker. This has a different effect on the destination's identity, credentials and other configurations. |
+| Full-store restore | Replaces the configuration database, including saved filter inputs, identity, credentials and other configurations. BGP restart permission is host-local beside `database.lock`, outside the backup. |
 | Restart on the same store | IRR consumers can read the owner's stored dataset. The firewall can reload the last DNS answer for each name and address family. These paths establish what already works when the underlying data survives. |
 
 The selection defect is visible in `internal/component/config/storage/restore.go`.
@@ -63,6 +63,8 @@ checked the stored inputs. The wiring test below checks live enforcement.
   → Constraint: Owners discover references and validate their inputs through registration. Restore must work when a filter runs out of process.
 - `docs/architecture/storage-backends.md`, “Restoring a config from an artifact”, describes selection, source validation, candidate promotion and recovery.
   → Constraint: Selection must finish while the source is open. Use the candidate and its active pointer as the existing publication boundary.
+- [BGP graceful-restart permission](../../../docs/architecture/storage-backends.md#bgp-graceful-restart-permission) describes the host-local restart record.
+  → Constraint: A backup may contain an old marker key. The key grants no restart permission.
 - `docs/architecture/irr-owner.md` identifies who publishes and consumes enforced lists. `docs/architecture/firewall/firewall-domain-group.md`, “What earns a write”, explains why an authoritative empty answer and the original expiry matter.
   → Constraint: Use the active IRR pointer and validate the referenced object and any ASN binding. Retain DNS records per group, name and family, with their original timestamps.
 - `docs/architecture/config/transaction-protocol.md`, “Completion”, describes deferred reload acceptance. `docs/architecture/fleet-config.md`, “Protocol”, describes `config-fetch`.
@@ -346,7 +348,7 @@ affected configuration and reference.
 
 | ID | Assumption | Basis | If wrong | Validation | Status |
 |----|------------|-------|----------|------------|--------|
-| A-1 | A complete existing backup can supply valid active IRR and DNS records using their current codecs. | `Backup`, IRR `ReadSet`, DNS `store.open` | Restore may need to qualify what an older artifact can recover. | Restore a guarded backup with both owners' production records and independent source and target stores. | unvalidated |
+| A-1 | A complete existing backup can supply valid active IRR and DNS records using their current codecs. | `Backup`, IRR `ReadSet`, DNS `store.open` | Restore may need to qualify what an older artifact can recover. | Restore a guarded backup with both owners' production records and independent source and target stores. | confirmed by the offline restore QEMU case |
 | A-2 | The existing managed transfer cannot carry inputs alongside the selected client configuration. | `startManagedServer`, `handleConfigFetchWithReason` | The design can reuse a scoped transfer if one exists. | Trace the read callback and `config-fetch` response. An equal config hash returns current. | confirmed |
 | A-3 | A destination writer guard is insufficient to publish all restored values together. | `ReadKey` serializes access to individual values. | A storage mode with transactional read visibility could simplify the publication design. | Follow the reader and the guarded writer through the tree backend. | confirmed |
 | A-4 | The active saved records define a recoverable snapshot for complete earlier backups. | Thomas chose the active saved records as the recovery authority. | A backup would need explicit evidence from the live evaluators. | Demonstrate the chosen behavior with a backup taken before a consumer processes a notice. | confirmed by owner decision |
@@ -403,7 +405,7 @@ Review each actual writer under `ai/META-DECISIONS.md`, “Code and dependencies
 - Restore a group with complete empty records in both families. Check the rule and both empty sets after intent retirement, after a restart with DNS offline, and after a failed refresh. Prove a group with a missing record refuses before publication.
 - Race a separately registered firewall contribution with a lost restore receipt. Verify the unrelated contribution can reconcile after the restore without replacing its generation receipt during settlement.
 - In the Linux kernel fixture, verify one merge contains the new rules, both owners' sets and the receipt. Refuse one operation in a batch and confirm the previous full ruleset and receipt remain. Lose the acknowledgment after submission and verify the cutover resolves against the ordered kernel receipt.
-- Exercise the private-token and managed-client adapters, and a conflicting source restart marker. For a full-store restore, coordinate the on-wire marker control with the BGP doctor spec.
+- Exercise the private-token and managed-client adapters, and verify that a legacy `meta/bgp/gr-marker` in the source cannot authorize a destination restart. Use the [full-store restart contract](../../../docs/architecture/storage-backends.md#bgp-graceful-restart-permission) for the on-wire control.
 
 ## Subsystems changed
 

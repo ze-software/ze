@@ -248,30 +248,7 @@ func runFilterIRR(conn net.Conn) int {
 // on its own worker, once the plugin has started.
 func (plug *irrPlugin) handleConfigure(delivery irrDelivery) {
 	cfg := parseIRRConfig(delivery.bgp)
-
-	newByASN := make(map[uint32]*asnState)
-	for _, peer := range cfg.Peers {
-		if peer.Disabled {
-			continue
-		}
-		// Enroll ONLY peers that asked for IRR filtering: a peer with no
-		// "import { filters [ bgp-filter-irr:<asn> ]; final accept; }"
-		// reference has no `show bgp irr` entry (docs/guide/irr-filtering.md),
-		// and its AS number is no interest the irr plugin fetches for. An
-		// unenrolled peer's filter chain never reaches handleFilterUpdate.
-		if !peer.UsesIRR {
-			continue
-		}
-		st, exists := newByASN[peer.RemoteASN]
-		if !exists {
-			st = newASNState(peer.RemoteASN, peer.ASSet)
-			newByASN[peer.RemoteASN] = st
-		}
-		st.peerAddrs = append(st.peerAddrs, peer.PeerAddr)
-		if peer.ASSet != "" && st.configured == "" {
-			st.configure(peer.ASSet)
-		}
-	}
+	newByASN := configuredASNStates(cfg)
 
 	// All mutable plugin fields are published under plug.mu so a concurrent
 	// `show bgp irr` or reader pass never reads a half-updated configure.
@@ -341,6 +318,27 @@ func (plug *irrPlugin) handleConfigure(delivery irrDelivery) {
 		enrolledPeers += len(st.peerAddrs)
 	}
 	logger().Debug("configured", "peers", enrolledPeers, "asns", len(newByASN))
+}
+
+// configuredASNStates shares the filter's per-ASN reference selection with
+// restore. The explicit set takes precedence over a bare ASN.
+func configuredASNStates(cfg *irrConfig) map[uint32]*asnState {
+	states := make(map[uint32]*asnState)
+	for _, peer := range cfg.Peers {
+		if !peer.enrolled() {
+			continue
+		}
+		state, exists := states[peer.RemoteASN]
+		if !exists {
+			state = newASNState(peer.RemoteASN, peer.ASSet)
+			states[peer.RemoteASN] = state
+		}
+		state.peerAddrs = append(state.peerAddrs, peer.PeerAddr)
+		if peer.ASSet != "" && state.configured == "" {
+			state.configure(peer.ASSet)
+		}
+	}
+	return states
 }
 
 // readTargets captures, under mu, what the reader needs of every enrolled ASN

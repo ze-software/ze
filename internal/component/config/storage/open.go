@@ -2,8 +2,10 @@
 package storage
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -527,6 +529,23 @@ func writeConfigFile(s Storage, path string, data []byte, syncFile func(*os.File
 	// unguarded read back too (store).
 	owned.writer.RLock()
 	defer owned.writer.RUnlock()
+	return writeConfigFileUnderLock(owned, path, nil, data, syncFile)
+}
+
+// publishRestoredConfigFile MUST run with the configuration writer held.
+// It checks the loose file again by the retained parent just before writing.
+func publishRestoredConfigFile(s Storage, path string, expected, data []byte) error {
+	owned, ok := ownedStore(s)
+	if !ok {
+		return notLiveTree(path)
+	}
+	if owned.tree == nil {
+		return notLiveTree(path)
+	}
+	return writeConfigFileUnderLock(owned, path, &expected, data, func(file *os.File) error { return file.Sync() })
+}
+
+func writeConfigFileUnderLock(owned *store, path string, expected *[]byte, data []byte, syncFile func(*os.File) error) error {
 	if owned.closed {
 		return fmt.Errorf("publish config %s: its store is already closed: %w; publish before the daemon closes it", path, fs.ErrClosed)
 	}
@@ -534,28 +553,97 @@ func writeConfigFile(s Storage, path string, data []byte, syncFile func(*os.File
 	if err != nil {
 		return err
 	}
-	dir, name, err := splitStorePath(path)
+	parent, name, err := openConfigParent(owned, path)
 	if err != nil {
 		return err
 	}
+	defer parent.Close() //nolint:errcheck // The directory barrier reports publication errors.
+	if expected != nil {
+		current, err := readConfigLeaf(parent, name)
+		if err != nil {
+			return err
+		}
+		if !bytes.Equal(current, *expected) {
+			return fmt.Errorf("explicit config changed externally: %s", path)
+		}
+		if bytes.Equal(current, data) {
+			// The previous rename may have lost its directory barrier.
+			return syncFile(parent)
+		}
+		return installBytesChecked(parent, parent, lock, name, data, syncFile, func() error {
+			current, err := readConfigLeaf(parent, name)
+			if err != nil {
+				return err
+			}
+			if !bytes.Equal(current, *expected) {
+				return fmt.Errorf("explicit config changed externally: %s", path)
+			}
+			return nil
+		})
+	}
+	return installBytes(parent, parent, lock, name, data, syncFile)
+}
+
+// readRestoredConfigFile MUST run with the configuration writer held. It
+// refuses any target whose owner could not later publish the retained file.
+func readRestoredConfigFile(s Storage, path string) ([]byte, error) {
+	owned, ok := ownedStore(s)
+	if !ok {
+		return nil, notLiveTree(path)
+	}
+	if owned.tree == nil {
+		return nil, notLiveTree(path)
+	}
+	if _, err := configStageLock(owned, path); err != nil {
+		return nil, err
+	}
+	parent, name, err := openConfigParent(owned, path)
+	if err != nil {
+		return nil, err
+	}
+	data, err := readConfigLeaf(parent, name)
+	return data, errors.Join(err, parent.Close())
+}
+
+func openConfigParent(owned *store, path string) (*os.File, string, error) {
+	dir, name, err := splitStorePath(path)
+	if err != nil {
+		return nil, "", err
+	}
 	if isRestartFile(name) {
-		return fmt.Errorf("publish config %s: the store reserves this name for local restart state: %w", path, errors.ErrUnsupported)
+		return nil, "", fmt.Errorf("publish config %s: the store reserves this name for local restart state: %w", path, errors.ErrUnsupported)
 	}
 	parent, err := openFolder(dir)
 	if err != nil {
-		return err
+		return nil, "", err
 	}
-	defer parent.Close() //nolint:errcheck // sync reports publication errors.
 	if owned.tree != nil {
 		same, err := sameNode(parent, owned.tree.folder)
 		if err != nil {
-			return fmt.Errorf("publish config %s: %w", path, err)
+			return nil, "", errors.Join(fmt.Errorf("publish config %s: %w", path, err), parent.Close())
 		}
 		if !same {
-			return fmt.Errorf("publish config %s: it is not in the store folder %s, so the store's owner lock does not cover its staged write; start ze with the config file in %s", path, owned.tree.folder.Name(), owned.tree.folder.Name())
+			return nil, "", errors.Join(fmt.Errorf("publish config %s: it is not in the store folder %s, so the store's owner lock does not cover its staged write; start ze with the config file in %s", path, owned.tree.folder.Name(), owned.tree.folder.Name()), parent.Close())
 		}
 	}
-	return installBytes(parent, parent, lock, name, data, syncFile)
+	return parent, name, nil
+}
+
+func readConfigLeaf(parent *os.File, name string) ([]byte, error) {
+	fd, err := unix.Openat(int(parent.Fd()), name, unix.O_RDONLY|unix.O_NOFOLLOW|unix.O_NONBLOCK|unix.O_CLOEXEC, 0)
+	if err != nil {
+		return nil, err
+	}
+	file := os.NewFile(uintptr(fd), filepath.Join(parent.Name(), name))
+	info, err := file.Stat()
+	if err != nil {
+		return nil, errors.Join(err, file.Close())
+	}
+	if !info.Mode().IsRegular() {
+		return nil, errors.Join(errors.New("explicit config is not a regular file"), file.Close())
+	}
+	data, err := io.ReadAll(file)
+	return data, errors.Join(err, file.Close())
 }
 
 // configStageLock answers the lock name a loose config's frame is staged

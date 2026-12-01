@@ -74,6 +74,12 @@ var (
 	KeyCAKey  = MustRegister(KeyEntry{Pattern: "meta/ca/key", Description: "Local CA root private key (PEM)", Private: true})
 )
 
+var (
+	KeyConfigRestoreIntent   = MustRegister(KeyEntry{Pattern: "meta/config/filter-restore/intent", Description: "Unsettled selected configuration and filter publication", Private: true})
+	KeyConfigRestoreManifest = MustRegister(KeyEntry{Pattern: "meta/config/filter-restore/{stamp}/manifest", Description: "Version-bound manifest of saved and native filter records", Private: true})
+	KeyConfigRestoreObject   = MustRegister(KeyEntry{Pattern: "meta/config/filter-restore/{stamp}/object/{digest}", Description: "Immutable filter input captured by a selected restore", Private: true})
+)
+
 // The IRR data the irr plugin (internal/plugins/irr) fetches, schedules and
 // stores, so a restart enforces the lists it enforced before. The plugin is
 // the only writer of the dataset, pointer, binding and generation keys;

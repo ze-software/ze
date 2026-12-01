@@ -599,10 +599,31 @@ object with the hash verified, or the mirror when there is no pointer. A source
 whose active entry names an object the artifact lacks is refused before any
 write, naming the hash. `Backup` and import write every `object/*` key before
 any other key, so an interrupted walk leaves an unreferenced object, never an
-entry naming a missing one. Offline, `RestoreConfig` writes the candidate and
-promotes it under ONE guard, so a crash leaves either nothing or a normal
-candidate; a failure before the active pointer moves withdraws the candidate
-and its version. The daemon's `request data restore` stages the same bytes as
+entry naming a missing one. Offline, the restore parses the selected text
+with the available schema and asks each filter owner to validate the saved
+inputs the configuration requires. Source selection owns those bytes before
+closing the archive. Missing or invalid required records refuse before a
+destination write.
+
+A private manifest binds the captured records and the planned native writes
+to the candidate version. A durable intent records the candidate and the
+previous active and rollback selections. Startup handles that intent before
+other configuration recovery or filter startup. The installed active stamp
+selects the outcome. Recovery withdraws a candidate that did not become active.
+After selection, it finishes the explicit file, store mirror and native
+records. While the intent remains, backup refuses before it walks the keys.
+<!-- source: internal/component/config/storage/restore_publication.go -- RestoreSelectedConfig, RecoverConfigFilterRestore -->
+<!-- source: internal/component/config/storage/restore_manifest.go -- buildRestoreObjects, materialize -->
+<!-- source: internal/component/config/storage/backup.go -- backup -->
+
+A writable ZeFS destination publishes the version, active pointer and complete
+native records in one full file rename. An error after rename requires
+checking the installed inode and synchronizing the containing directory before
+reporting success. Ze retires the intent after that publication is durable.
+<!-- source: pkg/zefs/lock.go -- ReleaseAtomic, Discard -->
+<!-- source: pkg/zefs/store.go -- flushFull, recoverRenamed -->
+
+The daemon's `request data restore` stages configuration as
 the candidate and runs its SIGHUP reload, which promotes last; it is refused
 while a confirmed-commit window is open (`confirm.WriteOutside`), because the
 window's revert would wipe it. `request data

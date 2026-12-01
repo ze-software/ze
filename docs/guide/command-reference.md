@@ -2325,10 +2325,10 @@ second says the name holds no address of that family. An entry whose name has
 stopped answering also carries `failing-since`.
 
 **`update firewall domain-group <name>`** resolves every name in the group at
-once rather than waiting for a TTL. It is the only path back from a cold cache,
-because a commit naming a group Ze has never resolved is refused. A name that
-fails keeps the addresses Ze already had for it, and the command reports what
-did resolve beside what did not.
+once rather than waiting for a TTL. Resolve a new group before committing a
+rule that names it. When every name and family has returned an empty answer,
+Ze installs both empty sets with the rules. A name that fails keeps its
+previous answer, and the command reports which names resolved.
 
 **`clear firewall domain-group <name>`** is how addresses are removed. It drops
 them from memory and from ZeFS and re-applies the tables. Use it when a name is
@@ -3899,8 +3899,10 @@ that the record cannot be read) and the live route,
 commits one config from it as a new version of this device's config (the name
 in `meta/instance/name`, or `ze.conf`). The active pointer moves to the new
 version, the previous active becomes the rollback, and `file/active/<name>`
-holds the new bytes. Credentials, identity, runtime state and every other
-version are unchanged. The artifact's config is its active version, or its
+holds the new bytes. Ze also installs the saved IRR lists and firewall DNS
+answers the configuration references. Credentials, identity, unrelated
+configuration and unrelated filter data stay on the destination. The artifact's
+config is its active version, or its
 `file/active/<name>` mirror when it has no pointer (a seed). `name
 <source-name>` selects one config from an artifact that holds several. Without
 it the artifact's only config is taken, else the one named like this device;
@@ -3911,6 +3913,11 @@ path <file> config`. A confirmed commit a stopped daemon left open on this
 device's config refuses it with that window's refusal, naming
 `ze start <config>`, because that daemon's next start reverts the commit and
 would undo the restore.
+
+A backup with complete saved filter inputs works while the IRR and DNS
+servers are unavailable. If a required record is absent or invalid, Ze names
+the selected configuration and the affected reference before writing the
+destination. Refresh that input on the source and take a new backup.
 <!-- source: internal/component/config/storage/cli/cmd_restore.go -- restoreConfig -->
 
 `ze data restore <file> full` replaces the whole live tree with every key of the

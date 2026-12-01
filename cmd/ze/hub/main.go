@@ -233,6 +233,15 @@ func run(store storage.Storage, configPath string, plugins []string, chaosSeed i
 	// "config complete but pipe stays open for liveness monitoring."
 	var data []byte
 	var stdinOpen bool
+	if recoverErr := storage.RecoverConfigFilterRestore(store, configPath); recoverErr != nil {
+		refusal, typed := errors.AsType[*opererr.Error](recoverErr)
+		if !typed {
+			refusal = opererr.Wrap(recoverErr, "cannot open configuration storage for filter restore recovery",
+				"Ze must check for an interrupted filter restore before loading "+configPath, "ze data check")
+		}
+		fmt.Fprintln(os.Stderr, "error:", refusal.Error())
+		return 1
+	}
 	if recoverErr := recoverFileCommit(store, configPath); recoverErr != nil {
 		fmt.Fprintf(os.Stderr, "error: recover explicit config commit: %v\n", recoverErr)
 		return 1

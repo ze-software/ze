@@ -22,6 +22,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/ze-software/ze/internal/component/firewall"
+	"github.com/ze-software/ze/internal/component/resolve/dns"
 	"github.com/ze-software/ze/pkg/zefs"
 )
 
@@ -61,6 +63,52 @@ type resolvedName struct {
 // A caller MUST use this rather than testing FailingSince against the zero
 // time, so the meaning of the field stays in one place.
 func (r resolvedName) failing() bool { return !r.FailingSince.IsZero() }
+
+// savedOutageWithoutReply is the persisted status for a lookup that got no answer.
+const savedOutageWithoutReply = "unspecified"
+
+// decodeSavedAnswer proves a stored record represents an answer, including a
+// last-good answer whose later outage replaced the status. Zero expiry is
+// valid for a record written before expiry was persisted.
+func decodeSavedAnswer(data []byte, fam family) (resolvedName, error) {
+	var value resolvedName
+	if err := json.Unmarshal(data, &value); err != nil {
+		return resolvedName{}, err
+	}
+	if value.ResolvedAt.IsZero() {
+		return resolvedName{}, errors.New("stored DNS answer lacks its resolution time")
+	}
+	status := dns.ParseStatus(value.Status)
+	if value.failing() {
+		if status.Authoritative() {
+			return resolvedName{}, errors.New("stored DNS outage carries an authoritative status")
+		}
+		if status == dns.StatusUnspecified && value.Status != savedOutageWithoutReply {
+			return resolvedName{}, fmt.Errorf("stored DNS outage has unknown status %q", value.Status)
+		}
+	} else if !status.Authoritative() {
+		return resolvedName{}, errors.New("stored DNS record has neither an authoritative answer nor an outage marker")
+	}
+	if status == dns.StatusNameError && len(value.Addresses) != 0 {
+		return resolvedName{}, errors.New("stored NXDOMAIN answer includes addresses")
+	}
+	if len(value.Addresses) > maxAddressesPerName {
+		return resolvedName{}, fmt.Errorf("stored DNS answer exceeds %d addresses", maxAddressesPerName)
+	}
+	for _, text := range value.Addresses {
+		address, err := netip.ParseAddr(text)
+		if err != nil {
+			return resolvedName{}, fmt.Errorf("invalid stored DNS address %q: %w", text, err)
+		}
+		if address.Is4() != fam.isV4 {
+			return resolvedName{}, fmt.Errorf("stored DNS address %q does not belong to %s", text, fam.label)
+		}
+		if address.Zone() != "" {
+			return resolvedName{}, fmt.Errorf("stored DNS address %q has an interface zone", text)
+		}
+	}
+	return value, nil
+}
 
 // cacheKeys is fulfilled by owned storage and by the plugin state RPC adapter.
 type cacheKeys interface {
@@ -156,11 +204,8 @@ func (s *store) open(groups []group) error {
 					}
 					continue
 				}
-				if len(data) == 0 {
-					continue
-				}
-				var value resolvedName
-				if decodeErr := json.Unmarshal(data, &value); decodeErr != nil {
+				value, decodeErr := decodeSavedAnswer(data, fam)
+				if decodeErr != nil {
 					unreadable = append(unreadable, unit)
 					logger().Warn("firewall-domain: cached addresses could not be decoded, the name reads as unresolved and is asked for at once",
 						"group", g.Name, "name", name, "family", fam.label, "error", decodeErr,
@@ -291,20 +336,46 @@ func (s *store) write(key nameKey, value resolvedName) error {
 	return nil
 }
 
-// hasAddresses reports whether the group holds at least one address for at
-// least one of its names. It is the question verify asks: a group with nothing
-// cached cannot filter, so a commit naming it is refused (AC-6).
-func (s *store) hasAddresses(g group) bool {
+// enforceable reports whether the group has addresses to enforce or complete
+// evidence that it holds nothing. A missing answer cannot authorize a wholly
+// empty policy.
+func (s *store) enforceable(g group) bool {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
+	return s.enforceableLocked(g)
+}
+
+// enforceableLocked MUST run with the cache held for read or write.
+func (s *store) enforceableLocked(g group) bool {
+	complete := len(g.Names) != 0
 	for _, name := range g.Names {
 		for _, fam := range families {
-			if len(s.entries[nameKey{group: g.Name, name: name, family: fam}].Addresses) > 0 {
+			answer, recorded := s.entries[nameKey{group: g.Name, name: name, family: fam}]
+			if len(answer.Addresses) > 0 {
 				return true
 			}
+			complete = complete && recorded
 		}
 	}
-	return false
+	return complete
+}
+
+// tables builds from one cache view, so an empty family and its completeness
+// cannot describe two different refresh results.
+func (s *store) tables(cfg *domainConfig) []firewall.Table {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return buildTables(cfg, func(g group, fam family) []string {
+		addresses := s.groupAddressesLocked(g.Name, g.Names, fam)
+		if addresses != nil {
+			return addresses
+		}
+		if !s.enforceableLocked(g) {
+			return nil
+		}
+		// Supply an empty family when the group can be enforced.
+		return []string{}
+	})
 }
 
 // groupAddresses returns every cached address of the group in one family,
@@ -314,7 +385,11 @@ func (s *store) hasAddresses(g group) bool {
 func (s *store) groupAddresses(groupName string, names []string, fam family) []string {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
+	return s.groupAddressesLocked(groupName, names, fam)
+}
 
+// groupAddressesLocked MUST run with the cache held for read or write.
+func (s *store) groupAddressesLocked(groupName string, names []string, fam family) []string {
 	seen := make(map[string]bool)
 	var out []string
 	for _, name := range names {
@@ -427,6 +502,9 @@ func addressesFromRecords(records []string, fam family, limit int) (addresses []
 			continue
 		}
 		if addr.Is4() != fam.isV4 {
+			continue
+		}
+		if addr.Zone() != "" {
 			continue
 		}
 		addresses = append(addresses, addr.String())

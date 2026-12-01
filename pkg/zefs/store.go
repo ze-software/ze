@@ -52,6 +52,10 @@ type BlobStore struct {
 	slots    map[string]slotInfo // per-key slot capacities
 	backing  []byte              // mmap'd region or heap buffer; tree nodes reference this
 	fd       *os.File            // non-nil when backing is mmap'd (must stay open)
+	// A fresh open must reconcile an observed publication uncertainty before
+	// the handle can write again.
+	publicationErr error
+	publishDirSync func(*os.File) error
 
 	dirty         map[string]bool // entries modified since last flush
 	added         []string        // new entries since last flush (ordered)
@@ -225,6 +229,9 @@ func (s *BlobStore) ReadFile(name string) ([]byte, error) {
 }
 
 func (s *BlobStore) readFile(name string) ([]byte, error) {
+	if s.publicationErr != nil {
+		return nil, s.publicationErr
+	}
 	data, ok := s.root.get(name)
 	if !ok {
 		return nil, &fs.PathError{Op: "read", Path: name, Err: fs.ErrNotExist}
@@ -237,6 +244,9 @@ func (s *BlobStore) Open(name string) (fs.File, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
+	if s.publicationErr != nil {
+		return nil, s.publicationErr
+	}
 	if name == "." {
 		return &storeDir{node: s.root, name: "."}, nil
 	}
@@ -267,6 +277,9 @@ func (s *BlobStore) ReadDir(name string) ([]fs.DirEntry, error) {
 }
 
 func (s *BlobStore) readDir(name string) ([]fs.DirEntry, error) {
+	if s.publicationErr != nil {
+		return nil, s.publicationErr
+	}
 	nd := s.root.walk(name)
 	if nd == nil || nd.children == nil {
 		return nil, &fs.PathError{Op: "readdir", Path: name, Err: fs.ErrNotExist}
@@ -299,6 +312,9 @@ func (s *BlobStore) WriteFile(name string, data []byte, perm fs.FileMode) error 
 }
 
 func (s *BlobStore) writeFileNoFlush(name string, data []byte, _ fs.FileMode) error {
+	if s.publicationErr != nil {
+		return s.publicationErr
+	}
 	if !fs.ValidPath(name) || name == "." {
 		return &fs.PathError{Op: "write", Path: name, Err: fs.ErrInvalid}
 	}
@@ -337,6 +353,9 @@ func (s *BlobStore) Remove(name string) error {
 }
 
 func (s *BlobStore) removeNoFlush(name string) error {
+	if s.publicationErr != nil {
+		return s.publicationErr
+	}
 	if !s.root.remove(name) {
 		return &fs.PathError{Op: "remove", Path: name, Err: fs.ErrNotExist}
 	}
@@ -385,13 +404,16 @@ func (s *BlobStore) Export(w io.Writer) error {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
+	if s.publicationErr != nil {
+		return s.publicationErr
+	}
 	data := s.encode()
 	_, err := w.Write(data)
 	return err
 }
 
-// maxImportSize is the maximum allowed import size (256 MB).
-// Prevents memory exhaustion from untrusted or corrupted input.
+// maxImportSize bounds the complete image accepted by open, import and full
+// publication. The reader never has to open a larger image.
 const maxImportSize = 256 * 1024 * 1024
 
 // maxEntryCount is the maximum number of entries allowed in a store.
@@ -407,6 +429,9 @@ func (s *BlobStore) Import(r io.Reader) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
+	if s.publicationErr != nil {
+		return s.publicationErr
+	}
 	data, err := io.ReadAll(io.LimitReader(r, maxImportSize+1))
 	if err != nil {
 		return fmt.Errorf("zefs: import: %w", err)
@@ -420,6 +445,10 @@ func (s *BlobStore) Import(r io.Reader) error {
 	if err != nil {
 		return fmt.Errorf("zefs: import: %w", err)
 	}
+	entriesSize := encodedEntriesSize(tmpRoot, tmpKeys, tmpSlots)
+	if err := checkEncodedImageSize(entriesSize); err != nil {
+		return err
+	}
 
 	if err := s.unload(); err != nil {
 		return fmt.Errorf("zefs: import unload: %w", err)
@@ -430,7 +459,7 @@ func (s *BlobStore) Import(r io.Reader) error {
 	s.slots = tmpSlots
 	s.resetDirty()
 
-	return s.flush()
+	return s.flushFullEntries(entriesSize)
 }
 
 // slot returns the slotInfo for a key (used by tests).
@@ -509,25 +538,40 @@ func (s *BlobStore) unload() error {
 // encode serializes the store to a new byte buffer using single-allocation WriteTo.
 // Safe to call while backed by mmap: data is copied out during writing.
 func (s *BlobStore) encode() []byte {
-	// Phase 1: compute entries total size
-	entriesSize := 0
-	for _, key := range s.keys {
-		if !s.root.has(key) {
+	return s.encodeEntries(encodedEntriesSize(s.root, s.keys, s.slots))
+}
+
+// encodedEntriesSize counts the padded entry slots and the container's last
+// newline. The publisher and encoder share this layout before allocating.
+func encodedEntriesSize(root *node, keys []string, slots map[string]slotInfo) int {
+	entriesSize := 1
+	for _, key := range keys {
+		if !root.has(key) {
 			continue
 		}
-		sl := s.slots[key]
+		sl := slots[key]
 		entriesSize += sl.name.totalLen()
 		entriesSize += sl.data.totalLen()
 	}
-	entriesSize++ // trailing '\n'
+	return entriesSize
+}
 
-	// Phase 2: compute magic + container total size
+func encodedImageSize(entriesSize int) int {
+	return netcapstringTotalLen(len(magic)) + netcapstringTotalLen(entriesSize)
+}
+
+func checkEncodedImageSize(entriesSize int) error {
+	imageBytes := encodedImageSize(entriesSize)
+	if imageBytes <= maxImportSize {
+		return nil
+	}
+	return fmt.Errorf("zefs: publication would be %d bytes, over the %d-byte artifact limit", imageBytes, maxImportSize)
+}
+
+func (s *BlobStore) encodeEntries(entriesSize int) []byte {
 	containerCap := entriesSize
-	magicLen := netcapstringTotalLen(len(magic))
-	totalSize := magicLen + netcapstringTotalLen(containerCap)
 
-	// Phase 3: single allocation, write everything in place
-	result := make([]byte, totalSize)
+	result := make([]byte, encodedImageSize(containerCap))
 	off := writeNetcapstring(result, 0, []byte(magic), len(magic))
 
 	// Container header (placeholder CRC, patched after entries are written)
@@ -679,6 +723,15 @@ func (s *BlobStore) flush() error {
 }
 
 func (s *BlobStore) flushFull() error {
+	entriesSize := encodedEntriesSize(s.root, s.keys, s.slots)
+	if err := checkEncodedImageSize(entriesSize); err != nil {
+		return errors.Join(err, s.discardWrites())
+	}
+	return s.flushFullEntries(entriesSize)
+}
+
+// flushFullEntries MUST receive a validated layout before it changes backing.
+func (s *BlobStore) flushFullEntries(entriesSize int) error {
 	var oldEncoded []byte
 	// An initial Create has no loaded state to recover after a failed write.
 	if s.backing != nil {
@@ -689,7 +742,7 @@ func (s *BlobStore) flushFull() error {
 		}
 	}
 
-	encoded := s.encode()
+	encoded := s.encodeEntries(entriesSize)
 
 	if err := s.unload(); err != nil {
 		return fmt.Errorf("zefs: flush unload: %w", err)
@@ -697,6 +750,9 @@ func (s *BlobStore) flushFull() error {
 
 	written, err := s.atomicWrite(encoded)
 	if err != nil {
+		if receipt, renamed := errors.AsType[*renameSyncError](err); renamed {
+			return s.recoverRenamed(receipt)
+		}
 		if len(oldEncoded) > 0 {
 			s.recoverFromEncoded(oldEncoded)
 		} else {
@@ -706,11 +762,62 @@ func (s *BlobStore) flushFull() error {
 	}
 
 	if err := s.loadWritten(written); err != nil {
-		s.recoverFromEncoded(encoded)
-		return fmt.Errorf("zefs: flush reload: %w", err)
+		return s.fencePublication(fmt.Errorf("reload renamed image: %w", err))
 	}
 	s.resetDirty()
 	return nil
+}
+
+// discardWrites restores the vertices that refer to the previous inode. The
+// backing map was never changed by operations on a WriteLock.
+func (s *BlobStore) discardWrites() error {
+	err := s.decode(s.backing)
+	s.resetDirty()
+	return err
+}
+
+// ErrAtomicPublicationUncertain marks a renamed image whose directory
+// durability or installed identity could not be confirmed.
+var ErrAtomicPublicationUncertain = errors.New("zefs: full publication requires recovery")
+
+type renameSyncError struct {
+	cause error
+	inode os.FileInfo
+}
+
+func (e *renameSyncError) Error() string { return e.cause.Error() }
+func (e *renameSyncError) Unwrap() error { return e.cause }
+
+func (s *BlobStore) recoverRenamed(receipt *renameSyncError) error {
+	installed, err := s.openBacking()
+	if err != nil {
+		return s.fencePublication(errors.Join(receipt, err))
+	}
+	info, err := installed.Stat()
+	if err != nil {
+		return s.fencePublication(errors.Join(receipt, err, installed.Close()))
+	}
+	if !os.SameFile(info, receipt.inode) {
+		return s.fencePublication(errors.Join(receipt, errors.New("another inode occupies the published name"), installed.Close()))
+	}
+	syncErr := errors.Join(s.closeAlias(), s.syncPublishDir())
+	if err := s.loadWritten(installed); err != nil {
+		return s.fencePublication(errors.Join(receipt, syncErr, err))
+	}
+	s.resetDirty()
+	if syncErr != nil {
+		return s.fencePublication(errors.Join(receipt, syncErr))
+	}
+	return nil
+}
+
+func (s *BlobStore) fencePublication(err error) error {
+	s.publicationErr = errors.Join(ErrAtomicPublicationUncertain, err)
+	s.root = newDirNode()
+	s.keys = nil
+	s.slots = nil
+	s.resetDirty()
+	return s.publicationErr
 }
 
 func (s *BlobStore) flushInPlace() error {
@@ -829,6 +936,10 @@ func (s *BlobStore) atomicWrite(data []byte) (handle *os.File, retErr error) {
 	if _, err := tmp.Seek(0, io.SeekStart); err != nil {
 		return nil, errors.Join(err, tmp.Close())
 	}
+	inode, err := tmp.Stat()
+	if err != nil {
+		return nil, errors.Join(err, tmp.Close())
+	}
 	handle = tmp
 	defer func() {
 		if retErr != nil {
@@ -839,17 +950,22 @@ func (s *BlobStore) atomicWrite(data []byte) (handle *os.File, retErr error) {
 		return nil, fmt.Errorf("zefs: flush rename: %w", err)
 	}
 	committed = true
-	if err := s.closeAlias(); err != nil {
-		return nil, err
-	}
-	dirFd, err := s.folder.Open(".")
-	if err != nil {
-		return nil, err
-	}
-	if err := errors.Join(dirFd.Sync(), dirFd.Close()); err != nil {
-		return nil, err
+	if err := errors.Join(s.closeAlias(), s.syncPublishDir()); err != nil {
+		return nil, &renameSyncError{cause: err, inode: inode}
 	}
 	return handle, nil
+}
+
+func (s *BlobStore) syncPublishDir() error {
+	dirFd, err := s.folder.Open(".")
+	if err != nil {
+		return err
+	}
+	syncDir := s.publishDirSync
+	if syncDir == nil {
+		syncDir = func(directory *os.File) error { return directory.Sync() }
+	}
+	return errors.Join(syncDir(dirFd), dirFd.Close())
 }
 
 // recoverFromEncoded rebuilds the tree from an encoded copy after a failed

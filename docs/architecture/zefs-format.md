@@ -473,7 +473,25 @@ When a value changes but fits within its existing slot capacity, `flush()` uses 
 | Non-unix platform | Full rewrite (no pwrite) |
 
 After pwrite, the backing mmap is released and re-acquired so the read path sees the changes. On non-unix platforms, the in-place path falls back to full rewrite.
+
+A selected configuration restore releases its batch through `ReleaseAtomic`.
+ZeFS writes a complete private image, syncs the file, renames it onto the
+canonical name and syncs the parent. If that last barrier fails, the writer
+checks the inode currently at that name and retries the directory sync.
+Further failure makes the handle refuse reads and writes until it is reopened.
+Before encoding, ZeFS checks the full image size, including padding and frames,
+against the reader's 256 MiB ceiling. An oversized batch leaves the existing
+artifact in place.
+If a staging write fails before publication, `Discard` restores the prior
+view without touching the canonical file.
+
+The private `meta/config/filter-restore/` keys hold the restore intent, one
+manifest per pending stamp and immutable objects named by content digest. A
+read of native filter state never consults them.
 <!-- source: pkg/zefs/store.go -- flushInPlace, flushFull -->
+<!-- source: pkg/zefs/store.go -- recoverRenamed -->
+<!-- source: pkg/zefs/lock.go -- ReleaseAtomic, Discard -->
+<!-- source: pkg/zefs/keys.go -- KeyConfigRestoreIntent, KeyConfigRestoreManifest, KeyConfigRestoreObject -->
 <!-- source: pkg/zefs/pwrite_unix.go -- pwriteRegions -->
 
 ## Integrity checking
