@@ -153,6 +153,7 @@ which. Code that only works internal is broken.
 | Need | Use | Page |
 |------|-----|------|
 | Persist runtime state | In the daemon, `statestore` under a key in `pkg/zefs/keys.go`, never `os.WriteFile`. In a plugin, the SDK's `StateGet`/`StatePut`/`StateIncrement`: an external process has no store, and `statestore.Put` there answers `false, nil` and saves nothing | `ai/rules/architecture.md`, `docs/architecture/zefs-format.md`, `process-protocol.md` "Persistent runtime state" |
+| Authorize a planned BGP restart on this router | Use the live database owner's restart-marker operations. Its private record stays beside `database.lock` when configuration or backups are copied | `docs/architecture/storage-backends.md`, "BGP graceful-restart permission" |
 | An address family | `family.MustRegister` in `internal/core/family` | `plugin-system.md`, "Address family registration" |
 | An env var or a log key | `env.MustRegister`, `slogutil.Logger` | `ai/rules/config.md`, `ai/rules/go-standards.md` |
 | Encode bytes | `WriteTo(buf, off) int` into a pooled buffer, no `make` where a pool exists | `ai/rules/performance.md`, `docs/architecture/buffer-architecture.md` |

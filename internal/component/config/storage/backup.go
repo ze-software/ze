@@ -149,6 +149,8 @@ func storeOwnedName(name string) string {
 		return "the live tree"
 	case name == blobName:
 		return "the canonical blob name every live open refuses"
+	case isRestartFile(name):
+		return "the host-local restart reservation"
 	case strings.HasSuffix(name, ".lock"):
 		return "a lock sidecar"
 	case name == importIntentName:

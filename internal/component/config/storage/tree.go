@@ -30,6 +30,8 @@ type treeEncoding struct {
 	lock string
 	// sync is instance-local so crash barriers can be exercised without global hooks.
 	sync func(*os.File) error
+	// restartWriteAt lets tests fail a restart staging write for this tree.
+	restartWriteAt func(*os.File, []byte, int64) (int, error)
 	// layout orders directory creation against pruning. A configuration
 	// guard and a runtime-state guard write at once (store), and their keys
 	// share the meta directory: without it, one could prune an ancestor the

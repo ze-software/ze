@@ -462,7 +462,7 @@ func replayImport(held *importSource, folder, owner *os.File, intent importInten
 		defer source.Close() //nolint:errcheck // readonly source.
 	}
 	if !progress.published {
-		if err := publishStage(folder, intent, progress, source); err != nil {
+		if err := publishStage(folder, intent, progress, source, held.recovery); err != nil {
 			return nil, intent.refusal(folder, err)
 		}
 	}
@@ -486,7 +486,7 @@ func replayImport(held *importSource, folder, owner *os.File, intent importInten
 // publishStage verifies the stage against the source, moves the recorded
 // previous tree then the recorded seed, and renames the stage to database.
 // Each effect is synced before the next starts.
-func publishStage(folder *os.File, intent importIntent, progress importProgress, source *zefs.BlobStore) error {
+func publishStage(folder *os.File, intent importIntent, progress importProgress, source *zefs.BlobStore, recovery *recoveryProof) error {
 	stageFolder, err := duplicateFolder(folder)
 	if err != nil {
 		return err
@@ -501,6 +501,11 @@ func publishStage(folder *os.File, intent importIntent, progress importProgress,
 	}
 	if err != nil {
 		return fmt.Errorf("the stage differs from its source: %w", err)
+	}
+	// The owner still holds the lifetime lock. Rebinding before the rename
+	// permits only the matching verified tree to consume an admitted restart.
+	if err := replaceRestartTree(folder, intent, recovery); err != nil {
+		return err
 	}
 	if !progress.treeRetired {
 		if err := moveRecorded(folder, treeName, intent.Tree.Retired, intent.Tree.identity(), true); err != nil {

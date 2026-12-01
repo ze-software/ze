@@ -269,6 +269,30 @@ because its one `WriteLock` serializes it anyway.
 
 ## Durable publication
 
+### BGP graceful-restart permission
+
+When the running BGP configuration enables graceful restart, the live database
+owner reserves two 4 KiB files beside `database.lock`. `database.gr-state`
+holds the published record. `database.gr-stage` is the private inode for the
+next update. Only the owner of the current `database` directory may use them.
+A backup copies keys inside the database. Neither file travels with it.
+
+Before accepting a planned restart, the owner writes the complete record to
+the staging file, syncs it, exchanges the two names atomically, then syncs
+their directory. A partial staging write leaves the published record intact.
+At startup BGP can use an unexpired permission once, after the owner durably
+publishes a cold record. If the reservation is damaged, provisioning a fresh
+cold pair gives the next planned restart a clean starting point.
+
+For a full-store restore, the live owner first verifies its private copy of
+the backup. Only that accepted copy may carry the local permission across
+replacement of the database directory. Restoring the same backup separately
+starts cold. An old `meta/bgp/gr-marker` key in an artifact grants nothing.
+The storage tests inject write and sync failures. Capacity under physical
+disk exhaustion has yet to be demonstrated.
+
+### Database keys
+
 Tree writes stage a 0600 file in the containing config directory, outside the
 logical key tree. The writer syncs the frame, renames it into the destination and
 syncs the destination directory: two barriers per write. The staging directory is

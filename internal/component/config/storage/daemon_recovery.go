@@ -4,6 +4,7 @@ package storage
 
 import (
 	"context"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -118,6 +119,9 @@ func NewDaemonRecovery(source Storage) (*DaemonRecovery, error) {
 	if owned.tree == nil {
 		return result, nil
 	}
+	if err := owned.requireLiveTreeOwner(); err != nil {
+		return nil, recoveryFailure(err)
+	}
 	folder, err := duplicateFolder(owned.tree.folder)
 	if err != nil {
 		return nil, recoveryFailure(err)
@@ -180,7 +184,7 @@ func PendingRecoveryStage(source Storage) (string, error) {
 
 // StagePath retains a verified private copy; the caller's source remains unchanged.
 // A successful receipt is accepted and MUST survive caller cancellation afterward.
-func (admission *RecoveryAdmission) StagePath(ctx context.Context, path string) (RecoveryReceipt, error) {
+func (admission *RecoveryAdmission) StagePath(ctx context.Context, path string, prepare ...func(string) error) (RecoveryReceipt, error) {
 	if admission == nil {
 		return RecoveryReceipt{}, recoveryFailure(errRecoveryNotInstalled)
 	}
@@ -208,12 +212,12 @@ func (admission *RecoveryAdmission) StagePath(ctx context.Context, path string) 
 		}
 		_, copyErr := io.Copy(target, file)
 		return errors.Join(copyErr, file.Close(), owner.Close(), source.close())
-	})
+	}, prepare...)
 }
 
 // StageWriter accepts bytes from another artifact owner into recovery-owned
 // staging. write MUST return only after all its bytes have been written.
-func (admission *RecoveryAdmission) StageWriter(ctx context.Context, write func(io.Writer) error) (RecoveryReceipt, error) {
+func (admission *RecoveryAdmission) StageWriter(ctx context.Context, write func(io.Writer) error, prepare ...func(string) error) (RecoveryReceipt, error) {
 	if admission == nil {
 		return RecoveryReceipt{}, recoveryFailure(errRecoveryNotInstalled)
 	}
@@ -222,6 +226,9 @@ func (admission *RecoveryAdmission) StageWriter(ctx context.Context, write func(
 	}
 	if write == nil {
 		return RecoveryReceipt{}, recoveryFailure(errors.New("the source writer is missing"))
+	}
+	if len(prepare) > 1 {
+		return RecoveryReceipt{}, recoveryFailure(errors.New("full-store recovery has more than one restart owner"))
 	}
 	admission.mu.Lock()
 	defer admission.mu.Unlock()
@@ -251,6 +258,23 @@ func (admission *RecoveryAdmission) StageWriter(ctx context.Context, write func(
 	}
 	snapshot, err := buildRecoverySnapshot(ctx, folder, write)
 	if err != nil {
+		return RecoveryReceipt{}, recoveryFailure(err)
+	}
+	// Recheck cancellation after the final staging sync. A successful
+	// preparation is the point of acceptance and owns the subsequent stop.
+	err = ctx.Err()
+	if err == nil {
+		if len(prepare) == 1 {
+			if prepare[0] != nil {
+				id := snapshot.ownership.restartID()
+				err = prepare[0](hex.EncodeToString(id[:]))
+			}
+		}
+	}
+	if err != nil {
+		if cleanupErr := removeRecoverySnapshot(folder, snapshot); cleanupErr != nil {
+			return RecoveryReceipt{}, recoveryFailure(errors.Join(err, fmt.Errorf("inspect the unaccepted recovery stage at %s: %w", snapshot.source.path, cleanupErr)))
+		}
 		return RecoveryReceipt{}, recoveryFailure(err)
 	}
 	admission.state = recoveryAccepted{folder: folder, snapshot: snapshot}

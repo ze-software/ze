@@ -12,6 +12,8 @@ import (
 	"strings"
 
 	"golang.org/x/sys/unix"
+
+	"github.com/ze-software/ze/pkg/zefs"
 )
 
 func pendingRecoveryStage(parent *os.File) (_ string, retErr error) {
@@ -58,15 +60,11 @@ func buildRecoverySnapshot(ctx context.Context, parent *os.File, write func(io.W
 			retErr = errors.Join(retErr, removeRecoverySnapshot(parent, snapshot))
 		}
 	}()
-	fd, err := unix.Openat(int(folder.Fd()), recoveryArtifactName,
-		unix.O_WRONLY|unix.O_CREAT|unix.O_EXCL|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0o600)
-	if err != nil {
-		return nil, err
-	}
-	file := os.NewFile(uintptr(fd), snapshot.source.path)
-	writer := &recoveryWriter{ctx: ctx, file: file}
-	writeErr := write(writer)
-	err = errors.Join(writeErr, file.Sync(), file.Close())
+	writer := &recoveryWriter{ctx: ctx}
+	err = publishRecoveryFile(folder, recoveryArtifactName, func(file *os.File) error {
+		writer.file = file
+		return write(writer)
+	})
 	if err != nil {
 		return nil, err
 	}
@@ -92,6 +90,34 @@ func buildRecoverySnapshot(ctx context.Context, parent *os.File, write func(io.W
 		return nil, err
 	}
 	return snapshot, nil
+}
+
+// publishRecoveryFile installs an immutable new entry. Even while staging is
+// underway, the snapshot and ownership names can reveal only complete bytes.
+func publishRecoveryFile(folder *os.File, name string, write func(*os.File) error) (retErr error) {
+	stage := stageName(treeName)
+	fd, err := unix.Openat(int(folder.Fd()), stage, unix.O_WRONLY|unix.O_CREAT|unix.O_EXCL|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0o600)
+	if err != nil {
+		return err
+	}
+	file := os.NewFile(uintptr(fd), filepath.Join(folder.Name(), stage))
+	defer func() {
+		if err := unix.Unlinkat(int(folder.Fd()), stage, 0); err != nil {
+			if !errors.Is(err, unix.ENOENT) {
+				retErr = errors.Join(retErr, err)
+			}
+		}
+	}()
+	if err := write(file); err != nil {
+		return errors.Join(err, file.Close())
+	}
+	if err := errors.Join(file.Sync(), file.Close()); err != nil {
+		return err
+	}
+	if err := zefs.RenameNoReplace(folder, stage, name); err != nil {
+		return err
+	}
+	return folder.Sync()
 }
 
 // recoveryWriter enforces the existing import decoder's byte bound and checks

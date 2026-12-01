@@ -99,6 +99,9 @@ func CreateBlobPopulated(path string, populate func(Storage) error, replace bool
 
 func createBlobPopulatedIn(root *os.Root, folder *os.File, name string, populate func(Storage) error, replace bool, opts []zefs.Option) (Storage, error) {
 	path := filepath.Join(folder.Name(), name)
+	if isRestartFile(name) {
+		return nil, fmt.Errorf("create artifact %s: the store reserves this name for local restart state: %w", path, errors.ErrUnsupported)
+	}
 	if filepath.Base(path) == blobName {
 		liveOwner, err := lockOwner(folder, lockName)
 		if err != nil {

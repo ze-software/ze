@@ -85,6 +85,7 @@ type store struct {
 	owner            *os.File
 	readonly         bool
 	closed           bool
+	marker           restartMarkerState // Guarded by runtime, including Close.
 	metas            map[string]FileMeta
 	observer         *writeObserver
 	runtimeObservers []*runtimeSubscription // Guarded by runtime.

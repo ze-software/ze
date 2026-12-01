@@ -242,11 +242,43 @@ func openLive(at storeFolder, readonly bool) (Storage, error) {
 	if err := pendingImport(at); err != nil {
 		return nil, errors.Join(err, owner.Close(), result.Close())
 	}
+	// Another owner could have replaced database after the pre-lock validation.
+	// Only return the writer if that validated directory still has the live name.
+	if err := result.tree.matchLiveTree(); err != nil {
+		return nil, errors.Join(err, owner.Close(), result.Close())
+	}
 	// Only the owner sweeps, and only once it holds the lock: a reader open
 	// beside a live owner would otherwise remove that owner's in-flight frames.
 	sweepStages(folder, liveLeftover, slogutil.Logger("storage"))
 	result.owner = owner
 	return result, nil
+}
+
+func (t *treeEncoding) matchLiveTree() error {
+	named, err := openNode(t.folder, treeName, true)
+	if err != nil {
+		return err
+	}
+	same, statErr := sameNode(named, t.root)
+	if err := errors.Join(statErr, named.Close()); err != nil {
+		return err
+	}
+	if !same {
+		return fmt.Errorf("%w: the live database changed while opening %s; reopen the store", ErrBusy, t.folder.Name())
+	}
+	return nil
+}
+
+// requireLiveTreeOwner excludes both offline siblings, which hold another
+// tree's lock, and unpublished initialization stages, which hold no lock.
+func (s *store) requireLiveTreeOwner() error {
+	if s.owner == nil {
+		return fmt.Errorf("the operation requires the live database lock: %w", errors.ErrUnsupported)
+	}
+	if s.tree.lock != treeName {
+		return fmt.Errorf("the offline tree %s does not own the live database lock: %w", s.tree.root.Name(), errors.ErrUnsupported)
+	}
+	return s.tree.matchLiveTree()
 }
 
 // openTree opens tree name in folder. lock is the tree whose owner lock covers
@@ -427,6 +459,9 @@ func populateOwned(folder, owner *os.File, populate func(Storage) error, replace
 	if err := result.tree.barrier(result.tree.root); err != nil {
 		return nil, errors.Join(err, result.Close())
 	}
+	if err := discardRestartFiles(folder); err != nil {
+		return nil, errors.Join(err, result.Close())
+	}
 	if replace {
 		for _, name := range []string{treeName, blobName} {
 			if err := nodeStat(folder, name); err == nil {
@@ -502,6 +537,9 @@ func writeConfigFile(s Storage, path string, data []byte, syncFile func(*os.File
 	dir, name, err := splitStorePath(path)
 	if err != nil {
 		return err
+	}
+	if isRestartFile(name) {
+		return fmt.Errorf("publish config %s: the store reserves this name for local restart state: %w", path, errors.ErrUnsupported)
 	}
 	parent, err := openFolder(dir)
 	if err != nil {

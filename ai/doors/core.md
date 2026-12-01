@@ -54,7 +54,11 @@ these contracts. It is not a refactor.
   (`ai/rules/architecture.md`). A plugin uses the SDK state RPCs, and its owning
   package grants its key patterns with `statestore.RegisterPluginKeys`
   (`process-protocol.md`, "Persistent runtime state"). `./le arch fs-persistence check`
-  refuses a raw file write under the config or state directory.
+  refuses a raw file write under the config or state directory. BGP requests
+  graceful-restart permission through the live storage owner. That owner keeps
+  the record beside `database.lock` so copying a database cannot authorize a
+  different router's restart (`docs/architecture/storage-backends.md`,
+  "BGP graceful-restart permission").
 - **A registry holds value types and is the only list.** Cross-boundary values
   carry no pointer into producer data (`plugin-system.md`, "Cross-boundary value
   types"). Code that copies what a registry holds into a literal or a switch is

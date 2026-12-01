@@ -307,7 +307,7 @@ func ownershipPrepare(uid uint32, lock *unix.Stat_t, lockUID uint32, plan *[]own
 // Known storage names remain private even beside publicly readable loose configs.
 // Descendants inherit this classification, including replaced and staged trees.
 func ownershipPrivate(name string) bool {
-	return name == treeName || name == importIntentName ||
+	return name == treeName || name == importIntentName || isRestartFile(name) ||
 		strings.HasPrefix(name, treeName+replacedInfix) ||
 		strings.HasPrefix(name, initStagePrefix) ||
 		strings.HasPrefix(name, importStagePrefix) ||

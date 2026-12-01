@@ -92,19 +92,13 @@ func writeRecoveryOwnership(parent *os.File, snapshot *recoverySnapshot) error {
 	if len(content) > recoveryOwnershipLimit {
 		return errors.New("the recovery ownership record exceeds its size limit")
 	}
-	fd, err := unix.Openat(int(source.folder.Fd()), recoveryOwnershipName,
-		unix.O_WRONLY|unix.O_CREAT|unix.O_EXCL|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0o600)
-	if err != nil {
+	if err := publishRecoveryFile(source.folder, recoveryOwnershipName, func(file *os.File) error {
+		_, writeErr := file.Write(content)
+		return writeErr
+	}); err != nil {
 		return err
 	}
-	file := os.NewFile(uintptr(fd), filepath.Join(source.folder.Name(), recoveryOwnershipName))
-	n, writeErr := file.Write(content)
-	if writeErr == nil {
-		if n != len(content) {
-			writeErr = io.ErrShortWrite
-		}
-	}
-	if err := errors.Join(writeErr, file.Sync(), file.Close(), source.folder.Sync(), parent.Sync()); err != nil {
+	if err := parent.Sync(); err != nil {
 		return err
 	}
 	snapshot.ownership = record
