@@ -51,14 +51,23 @@ func SetBusParticipantTargetsProvider(fn func() []string) {
 // registered and dynamically provided participant schema paths. Safe for
 // concurrent use.
 func BusParticipantTargets() []string {
+	return busParticipantTargetsIncluding(nil)
+}
+
+// busParticipantTargetsIncluding retains the normalized paths from an already
+// linked base while capturing the registrations available for a new join.
+func busParticipantTargetsIncluding(held []string) []string {
 	busTargetsMu.RLock()
-	seen := make(map[string]struct{}, len(busStaticTargets))
+	seen := make(map[string]struct{}, len(busStaticTargets)+len(held))
 	for target := range busStaticTargets {
 		seen[target] = struct{}{}
 	}
 	provider := busTargetsProvider
 	busTargetsMu.RUnlock()
 
+	for _, target := range held {
+		seen[target] = struct{}{}
+	}
 	if provider != nil {
 		for _, raw := range provider() {
 			normalized := normalizeBusTargetPath(raw)

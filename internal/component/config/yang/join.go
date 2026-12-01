@@ -82,9 +82,10 @@ type declaredModule struct {
 // A caller MAY rely on that identity: a start that declares no external plugin
 // keeps the Resolved, and every cache keyed on it, that DefaultLoader answered.
 //
-// compiled is not changed: the joined set is resolved by a new Loader over the
-// module texts compiled holds. validators MUST be the registry the validator is
-// built with (config.RegisterValidators). Safe for concurrent use.
+// The joined set links the base and external declarations with one participant
+// target snapshot and shares immutable declarations with compiled. Pass the
+// registry the validator is built with (config.RegisterValidators). Safe for
+// concurrent use.
 func Join(compiled *Resolved, externals []CompiledExternalModule, validators *ValidatorRegistry) (*Resolved, error) {
 	if validators == nil {
 		panic("BUG: yang.Join was called with no validator registry; pass the registry the validator is built with")
@@ -99,9 +100,10 @@ func Join(compiled *Resolved, externals []CompiledExternalModule, validators *Va
 	if err != nil {
 		return nil, err
 	}
-	joined, err := linkExternalCandidate(compiled, externals)
+	targets := busParticipantTargetsIncluding(compiled.participantTargets)
+	joined, err := linkExternalCandidate(compiled, externals, targets)
 	if err != nil {
-		return nil, externalLinkRefusal(compiled, externals, err)
+		return nil, externalLinkRefusal(compiled, externals, targets, err)
 	}
 	if err := refuseIdleModules(joined, declared); err != nil {
 		return nil, err
@@ -125,14 +127,14 @@ func CheckExternalDeclarations(base *Resolved, candidates []CompiledExternalModu
 	return err
 }
 
-func linkExternalCandidate(compiled *Resolved, externals []CompiledExternalModule) (*Resolved, error) {
+func linkExternalCandidate(compiled *Resolved, externals []CompiledExternalModule, targets []string) (*Resolved, error) {
 	modules := slices.Clone(compiled.declarations)
 	owners := make(map[string]bool, len(externals))
 	for _, external := range externals {
 		modules = append(modules, external.Module)
 		owners[external.Module.Name] = true
 	}
-	joined, err := linkWithParticipants(modules, compiled.participantTargets)
+	joined, err := linkWithParticipants(modules, targets)
 	if err != nil {
 		return nil, err
 	}
@@ -142,7 +144,7 @@ func linkExternalCandidate(compiled *Resolved, externals []CompiledExternalModul
 	return joined, nil
 }
 
-func externalLinkRefusal(base *Resolved, externals []CompiledExternalModule, cause error) error {
+func externalLinkRefusal(base *Resolved, externals []CompiledExternalModule, targets []string, cause error) error {
 	if len(externals) == 1 {
 		return RefuseExternalModule(externals[0].Declaration, cause)
 	}
@@ -155,7 +157,7 @@ func externalLinkRefusal(base *Resolved, externals []CompiledExternalModule, cau
 	// A built-in leaf can refer to a target removed by an external deviation.
 	// Isolate the contributor without compiling any source again.
 	for index, external := range externals {
-		if _, err := linkExternalCandidate(base, externals[index:index+1]); err != nil {
+		if _, err := linkExternalCandidate(base, externals[index:index+1], targets); err != nil {
 			return RefuseExternalModule(external.Declaration, err)
 		}
 	}

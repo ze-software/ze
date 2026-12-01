@@ -433,6 +433,11 @@ module. The refusal names the node, both modules and the declaration that
 would extend the owner. To extend a container or list, import its owning
 module and use `augment`.
 
+Choice and case nodes share their enclosing container or list's configuration
+namespace. If an augment adds a name that already exists there, the linker
+reports both modules and the effective parent path.
+<!-- source: internal/component/config/yang/link_config_children.go -- pendingGraft.checkEffectiveConfigChildren -->
+
 | Shared config path | Owner | Prefix |
 |--------------------|-------|--------|
 | `system` | `ze-system-conf` | `sys` |

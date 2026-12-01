@@ -257,12 +257,18 @@ func (s *Resolved) applyNextGraft(pending []pendingGraft) (int, error) {
 
 func (g pendingGraft) applyToModule(module *model.Module) (*model.Module, bool, error) {
 	candidate := *module
-	for _, roots := range [...]*[]*model.Node{&candidate.Nodes, &candidate.RPCs, &candidate.Notifications} {
+	for index, roots := range [...]*[]*model.Node{&candidate.Nodes, &candidate.RPCs, &candidate.Notifications} {
 		updated, found, err := g.applyToNodes(*roots, g.graft.Target)
 		if err != nil {
 			return nil, false, err
 		}
 		if found {
+			configData := index == 0 && strings.HasSuffix(module.Name, "-conf")
+			if configData {
+				if err := g.checkEffectiveConfigChildren(*roots); err != nil {
+					return nil, false, err
+				}
+			}
 			*roots = updated
 			return &candidate, true, nil
 		}

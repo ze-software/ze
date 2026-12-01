@@ -14,13 +14,15 @@ import (
 // assemble. The caller decides whether to report it as an invalid external
 // plugin or a defect in the generated built-in schema.
 type LinkConflict struct {
-	Kind     LinkConflictKind
-	Module   string
-	Location model.Location
-	Target   []model.QualifiedName
-	Child    string
-	Pattern  string
-	Cause    error
+	Kind           LinkConflictKind
+	Module         string
+	Location       model.Location
+	Target         []model.QualifiedName
+	Child          string
+	Pattern        string
+	Cause          error
+	ConfigParent   []model.QualifiedName
+	PreviousModule string
 }
 
 // LinkConflictKind classifies failures to assemble a compiled schema.
@@ -38,6 +40,7 @@ const (
 	LinkInvalidPattern
 	LinkInvalidDeviation
 	LinkInvalidIdentity
+	LinkDuplicateEffectiveChild
 )
 
 // Error describes the declaration and conflict for a diagnostic.
@@ -64,6 +67,9 @@ func (e *LinkConflict) Error() string {
 		return message.Str(" adds an unnamed or unqualified node ").Quoted(e.Child).Str(" to ").Quoted(path).String()
 	case LinkDuplicateChild:
 		return message.Str(" adds duplicate node ").Quoted(e.Child).Str(" to ").Quoted(path).String()
+	case LinkDuplicateEffectiveChild:
+		return message.Str(" adds duplicate effective child ").Quoted(e.Child).Str(" under ").Quoted(linkConflictPath(e.ConfigParent)).
+			Str(", where a child of that name from module ").Quoted(e.PreviousModule).Str(" already exists. Give the augmenting child a unique name or remove it.").String()
 	case LinkInvalidPattern:
 		message.Str(" pattern ").Quoted(e.Pattern).Str(" cannot compile: ")
 	case LinkInvalidDeviation:
