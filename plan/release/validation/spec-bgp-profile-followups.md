@@ -45,6 +45,7 @@ uncommitted candidate that replaces a full rebuild with incremental insertion.
 | Family-filter transport proof | `test/plugin/filter-wire-intree-forked.ci` | A peer checks exact forwarded IPv4 frames and counts each filter transport. | Keep those assertions and give the two refused routes distinct IPv6 prefixes. |
 | Parsed event observer | `internal/test/fixture/plugin_fixture_filter_wire_transports.go` `filterWireTransports` | Forwards every non-EOR source UPDATE and counts its cached forward. | Keep the cached forward and count the two identified withdrawals separately. |
 | Built-in command index | `internal/component/plugin/server/command.go` `updateSortedKeys` | Committed version rebuilds the index on every registration. The candidate adds each new key to the existing index. | Compare both versions across matched daemon starts. |
+| Daemon readiness file | `cmd/ze/hub/main.go` `writeReadyFile` | The hub writes the file named by `ZE_READY_FILE` after plugin startup completes. | Use a fresh file in each run to detect readiness for both measurements. |
 
 ## Design documents
 
@@ -66,8 +67,8 @@ uncommitted candidate that replaces a full rebuild with incremental insertion.
 | `docs/architecture/core-design.md` | Design decisions | Fixture and startup profile | Every automatic filter-chain member Ze inserts | agrees | The fixture declares its import filter explicitly. |
 | `docs/architecture/core-design.md` | Design decisions | Fixture and startup profile | Ze always starts | agrees | The probe waits for readiness with a valid idle configuration. |
 | `docs/architecture/core-design.md` | Design decisions | Fixture and startup profile | is superseded for the start | agrees | The probe and fixture use valid configurations. |
-| `docs/architecture/core-design.md` | Design decisions | Fixture and startup profile | The two rows of 2026-11-26 above hold for the additional services only | agrees | Both runs require successful boot and BGP negotiation. |
-| `docs/architecture/core-design.md` | Design decisions | Fixture and startup profile | fails at boot, ze keeps only the management plane running | agrees | Both runs require successful boot and BGP negotiation. |
+| `docs/architecture/core-design.md` | Design decisions | Fixture and startup profile | The two rows of 2026-11-26 above hold for the additional services only | agrees | The fixture requires established BGP sessions. The profile requires a successful boot with no BGP configuration. |
+| `docs/architecture/core-design.md` | Design decisions | Fixture and startup profile | fails at boot, ze keeps only the management plane running | agrees | The fixture establishes both BGP sessions. A startup failure invalidates the profile, including a boot limited to the management plane. |
 | `docs/architecture/core-design.md` | Design decisions | Fixture and startup profile | reaches the peers without the reactor lock | agrees | The fixture uses the normal peer sessions and event delivery. |
 | `docs/architecture/core-design.md` | Design decisions | Fixture and startup profile | An incomplete BGP peer definition | agrees | The fixture supplies complete source and destination definitions. |
 | `docs/architecture/core-design.md` | Design decisions | Fixture and startup profile | An accepted configuration commit retries every BGP neighbour | agrees | The fixture opens both peers during ordinary startup. |
@@ -77,7 +78,7 @@ uncommitted candidate that replaces a full rebuild with incremental insertion.
 | Entry | Producer and consumer | Observable outcome |
 |-------|-----------------------|--------------------|
 | Three source UPDATEs and an EOR across each filter transport | Import policy, cache, parsed event observer, destination peer | Two exact IPv4 announcement frames and one IPv6 withdrawal event per denied prefix. |
-| Identical idle configuration in a fresh daemon process | Dispatcher registration, readiness signal and allocation profile | Numbers for both index versions with comparable feature tags, config, and readiness boundary. |
+| Fresh daemon process with no BGP configuration | Dispatcher registration, readiness file and heap profile | Each index variant reaches the same readiness boundary with the same build tags and config. |
 
 ## Risks & Assumptions
 
@@ -92,14 +93,14 @@ uncommitted candidate that replaces a full rebuild with incremental insertion.
 | Entry Point | Producer | Test |
 |-------------|----------|------|
 | BGP UPDATE from a running peer | Family import filter and parsed event dispatch | `filter-wire-intree-forked` |
-| Daemon startup | Built-in dispatcher registration | Matched idle starts with an allocation profile at readiness |
+| Daemon startup | Built-in dispatcher registration | Matched idle starts with an allocation profile at the first observation of `ZE_READY_FILE` |
 
 ## Acceptance Criteria
 
 | AC ID | Input / condition | Expected behavior |
 |-------|-------------------|-------------------|
 | AC-1 | An ordinary IPv4 input, a denied IPv6 input, and a mixed input, with the family filter internal and forked | Each run forwards the two permitted IPv4 announcements byte for byte, because both IPv4 routes pass policy. The observer sees exactly one delete for `2001:db8::/32` and `2001:db9::/32`, because the corresponding IPv6 routes fail policy. Keep the per-transport invocation counts. |
-| AC-2 | Matched idle starts with rebuild and incremental command indexes | Record the before and after allocation amounts for the registration stack and the whole process. Report matched startup time from the Mac or record the specific condition that prevented that measurement. |
+| AC-2 | Matched idle starts with rebuild and incremental command indexes, using a config with only `environment hide-version` set to `true` and fresh state directories | Both variants complete startup and create the ready file. On Linux, record cumulative allocated bytes at first observation of the file for the registration stack and the whole process. On the Mac, time process launch to the same boundary in separate runs with profiling off, or record the condition that prevented the timing run. |
 
 ## Files to Modify
 
@@ -131,7 +132,7 @@ None.
 ## Implementation Steps
 
 1. Run the corrected fixture as a draft, then stress it before promotion. Run `./le test bgp plugin filter-wire-intree-forked` on the promoted test.
-2. Record the startup config, code difference, build tags, allocation profiles, and timing distribution for the two variants.
+2. Build both index variants from the same source snapshot, toolchain, and feature tags. Alternate which variant runs first in each pair. Give each process its own state directory and ready file. Collect heap profiles with allocation sampling enabled for every allocation, and record the configuration, source delta, build tags, sample counts, and spread. Record startup timings from separate runs with profiling off.
 
 ## Evidence so far
 
@@ -155,6 +156,12 @@ The fixture build stopped before the test could start. The shared YANG work
 currently declares `DefaultLoader` in both `loader.go` and `default.go`,
 and has other duplicate declarations. AC-1 still owes the draft run, stress
 run, and promotion.
+
+The independent review found that the idle profile's boot rows also required BGP
+negotiation. The design now specifies a peer-free config and the daemon's ready
+file. The Codex reviewer could not record a verdict because the judge command
+requires Claude Code read records or an Antigravity transcript. Have a reviewer
+record a verdict on this revision before owner approval and implementation.
 
 ## Review Gate
 
