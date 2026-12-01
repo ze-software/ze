@@ -315,8 +315,12 @@ func TestUpdateRouteRetiredCauseRefusesReplayResult(t *testing.T) {
 	t.Run("cause0_valid_replay_results", func(t *testing.T) {
 		continuedDenial := replayResultCommittedDenialFixture()
 		continuedDenial.FinalMessageID = 0
+		preparedStatus := replayResultPreparedFixture()
+		preparedStatus.Candidate = nil
+		preparedStatus.StatusOnly = true
 		validFixtures := map[string]*ReplayResult{
 			"prepared":         replayResultPreparedFixture(),
+			"preparedStatus":   preparedStatus,
 			"committedRestore": replayResultCommittedRestoreFixture(),
 			"committedDenial":  replayResultCommittedDenialFixture(),
 			"continuedDenial":  continuedDenial,
@@ -382,6 +386,7 @@ func TestUpdateRouteRetiredCauseRefusesReplayResult(t *testing.T) {
 			{"odd-length digest", func(r *ReplayResult) { r.Digest = "abc" }, replayResultPreparedFixture},
 			{"denied and restored", func(r *ReplayResult) { r.Denied = true; r.Restored = true }, replayResultCommittedDenialFixture},
 			{"prepared missing candidate", func(r *ReplayResult) { r.Candidate = nil }, replayResultPreparedFixture},
+			{"prepared status-only with candidate", func(r *ReplayResult) { r.StatusOnly = true }, replayResultPreparedFixture},
 			{"prepared with final-message-id", func(r *ReplayResult) { r.FinalMessageID = 1 }, replayResultPreparedFixture},
 			{"prepared with denial-receipt", func(r *ReplayResult) { r.DenialReceipt = "w" }, replayResultPreparedFixture},
 			{"committed with candidate", func(r *ReplayResult) { r.Candidate = []byte{1} }, replayResultCommittedRestoreFixture},

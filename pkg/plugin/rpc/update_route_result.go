@@ -81,6 +81,10 @@ type ReplayResult struct {
 	DenialReceipt      string      `json:"denial-receipt,omitempty"`
 	Denied             bool        `json:"denied,omitempty"`
 	Restored           bool        `json:"restored,omitempty"`
+	// StatusOnly marks a settlement-register probe answer (status, cancel, or ack)
+	// where the writer holds no candidate wire bytes; prepared status probes MUST
+	// omit Candidate while offer-prepared answers MUST carry it.
+	StatusOnly bool `json:"status-only,omitempty"`
 }
 
 // String returns the wire spelling of phase for diagnostics. Code MUST compare
@@ -178,8 +182,14 @@ func (result *ReplayResult) validatePhase() error {
 	// Open wire enum: unknown engine/plugin values fail closed.
 	switch result.Phase {
 	case ReplayPhasePrepared:
-		if len(result.Candidate) == 0 {
-			return errors.New("update-route prepared replay-result candidate is missing")
+		if result.StatusOnly {
+			if len(result.Candidate) != 0 {
+				return errors.New("update-route status-only prepared replay-result carries candidate bytes")
+			}
+		} else {
+			if len(result.Candidate) == 0 {
+				return errors.New("update-route prepared replay-result candidate is missing")
+			}
 		}
 		if result.FinalMessageID != 0 {
 			return errors.New("update-route prepared replay-result carries a final-message-id")

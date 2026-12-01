@@ -449,6 +449,20 @@ the sent bytes again ([RIB storage](../plugin/rib-storage-design.md),
 <!-- test: internal/component/bgp/reactor/session_write_prepolicy_test.go TestOriginatedInputNamesTwoOctetDestinationWidth -->
 <!-- source: internal/component/bgp/wireu/sent_input.go -- NewPrePolicyInput -->
 
+A `sent` UPDATE produced by a refresh policy transition also carries two writer-owned members in `raw`, separate from caller `route-meta` (keys of the same names inside `route-meta` are ignored on both encode and decode):
+
+| Member | Present | Value |
+|--------|---------|-------|
+| `replay-transition` | only when the writer emitted a refresh policy transition | `"policy-withdrawn"` (a held advertisement denied by current export policy was withdrawn) or `"policy-restored"` (a previously policy-withdrawn route was re-advertised after policy permitted it again) |
+| `replay-prior-receipt` | with `replay-transition`, when the prior sent receipt S is nonzero | numeric `uint64` message ID of the replaced/withdrawn receipt S, decoded losslessly in `bgp.ParseEvent` via `json.RawMessage` + `strconv.ParseUint` (exact for values above 2^53 such as `9007199254740993`) |
+
+The structured transport carries the same writer-owned fields as `RawMessage.ReplayTransition` and `RawMessage.ReplayPriorReceipt` (`internal/component/bgp/types/rawmessage.go`), and `bgp.ParseEvent` also decodes `bgp.route-meta.source-message-id` losslessly into `Event.SourceMessageID` (`uint64`) without rounding through `float64`.
+<!-- source: internal/component/bgp/format/text_update.go -- appendReplayTransitionJSON -->
+<!-- source: internal/component/bgp/event.go -- parseRawFields, parseRouteMetaUint64 -->
+<!-- source: internal/component/bgp/server/events.go -- onMessageSent -->
+<!-- source: internal/component/bgp/reactor/replay_transition.go -- writeHeldReplayDenialWithdrawal, handleReplayCommit -->
+<!-- test: internal/component/bgp/event_test.go TestParseEvent_LosslessUint64ReplayTransition -->
+
 Under `format=base64`, BGP UPDATEs (including End-of-RIB markers) skip JSON
 formatting and attribute/NLRI parsing altogether and are emitted as one
 quote-free positional space-delimited ASCII line:

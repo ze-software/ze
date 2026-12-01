@@ -243,6 +243,10 @@ type Peer struct {
 	// routes to one line per second for this peer. Zero value is ready; see
 	// peer_static_wire.go and peer_initial_sync.go.
 	routeNotSentLog wellKnownScanLog
+	// configuredRecipeEpoch advances whenever configured static/default/plugin
+	// route recipes change on this peer so transactional refresh restores fail
+	// closed if a configured recipe was removed or replaced.
+	configuredRecipeEpoch atomic.Uint64
 
 	// remoteRouterID is the peer's BGP Identifier from their OPEN message.
 	// Set in validateOpen when OPEN is received, cleared on teardown.

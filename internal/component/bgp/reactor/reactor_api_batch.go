@@ -508,6 +508,9 @@ func (a *reactorAPIAdapter) announceNLRIBatch(ctx context.Context, sel *selector
 	if err := ctx.Err(); err != nil {
 		return err
 	}
+	if batch.ReplayControl.Action != bgptypes.ReplayActionNone {
+		return a.handleReplayControl(ctx, sel, &batch, sender, output)
+	}
 	if batch.InitialReplay != 0 && batch.SentOwnerMessage == 0 {
 		return errAdjOutProvenance
 	}

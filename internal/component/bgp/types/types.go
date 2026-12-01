@@ -369,6 +369,55 @@ func (s ReplaySource) Named() bool {
 // (docs/architecture/plugin/rib-storage-design.md). The value is ignored.
 const RecoveryWriteMeta = "recovery-write"
 
+// Replay transaction control metadata keys carried on session-bound
+// update-route requests. IDs and cuts use lossless decimal strings; candidate
+// and native key bytes use canonical lowercase hex.
+const (
+	ReplayActionMeta        = "replay-action"
+	ReplayTxMeta            = "replay-tx"
+	ReplayCutMeta           = "replay-cut"
+	ReplayDenialReceiptMeta = "replay-denial-receipt"
+	ReplayDigestMeta        = "replay-digest"
+	ReplayCandidateMeta     = "replay-candidate"
+	ReplayFamilyMeta        = "replay-family"
+	ReplayKeyNLRIMeta       = "replay-key-nlri"
+	ReplayStaleLevelMeta    = "replay-stale-level"
+	ReplayExcludedOwnerMeta = "replay-excluded-owner"
+	ReplayConfiguredKeyMeta = "replay-configured-key"
+)
+
+// ReplayAction names one session-bound replay transaction control verb.
+// Zero means an ordinary route command, not a replay transaction control.
+type ReplayAction uint8
+
+const (
+	ReplayActionNone ReplayAction = iota
+	ReplayActionRenew
+	ReplayActionOffer
+	ReplayActionCommit
+	ReplayActionStatus
+	ReplayActionCancel
+	ReplayActionAck
+)
+
+// ReplayControl carries validated session-bound replay transaction control
+// parameters decoded from CommandContext.Meta.
+type ReplayControl struct {
+	Action        ReplayAction
+	TxID          uint64
+	Cut           uint64
+	HasCut        bool
+	DenialReceipt string
+	Digest        string
+	Candidate     []byte
+	Family        family.Family
+	HasFamily     bool
+	KeyNLRI       []byte
+	StaleLevel    uint8
+	ExcludedOwner string
+	ConfiguredKey bool
+}
+
 // NLRIBatch represents a batch of NLRIs with shared attributes.
 // Used for efficient UPDATE message generation - reactor builds wire format
 // and splits into multiple messages if exceeding peer's max size.
@@ -469,6 +518,10 @@ type NLRIBatch struct {
 	// peers, and converted to withdrawals for non-LLGR eBGP peers. Zero (the
 	// common case) takes the unchanged grouped announce path.
 	Stale uint8
+	// ReplayControl carries validated session-bound replay transaction control
+	// parameters (renew, offer, commit, status, cancel, ack). Zero Action
+	// leaves ordinary announce/refresh behavior unchanged.
+	ReplayControl ReplayControl
 	// Replay marks a batch that RE-ADVERTISES what a peer was already sent, so
 	// the destination peer's Adj-RIB-Out must not suppress it. It is set by the
 	// RIB plugin's resend rail, which is what `clear bgp rib out` and the

@@ -442,3 +442,54 @@ func (store *sourceReceiptStore) dropUnused(record *sourceReceiptRecord) {
 	}
 	delete(store.entries, record.id)
 }
+
+// verifyLiveSource confirms that source receipt id still belongs to original
+// (owner, connectionID), its source peer is live and not stopping, policyEpoch
+// is still the peer's live import policy epoch, and either the original source
+// session is still live or caller holds an active non-revoked lease.
+func (store *sourceReceiptStore) verifyLiveSource(id, owner, connectionID, policyEpoch uint64, caller plugin.SelectedOwner) error {
+	if id == 0 {
+		return errors.New("source receipt: source identity is missing")
+	}
+	if owner == 0 {
+		return errors.New("source receipt: source identity is missing")
+	}
+	if connectionID == 0 {
+		return errors.New("source receipt: source identity is missing")
+	}
+	store.mu.Lock()
+	defer store.mu.Unlock()
+	record := store.entries[id]
+	if record == nil {
+		return errors.New("source receipt: source session is unknown or released")
+	}
+	if record.facts.peerOwner != owner {
+		return errors.New("source receipt: source identity mismatch")
+	}
+	if record.facts.connectionID != connectionID {
+		return errors.New("source receipt: source identity mismatch")
+	}
+	peer := record.facts.source.info.peer
+	if peer == nil {
+		return errors.New("source receipt: original peer has been removed or stopped")
+	}
+	if peer.stopping.Load() {
+		return errors.New("source receipt: original peer has been removed or stopped")
+	}
+	if !sourcePolicyCurrent(peer, policyEpoch) {
+		return errAdjOutPolicy
+	}
+	if record.deliveryOpen && forwardSourceCurrent(peer, record.facts.source.generation) {
+		return nil
+	}
+	if caller.Done() != nil {
+		if err := caller.Current(); err == nil {
+			if lease := record.leases[caller]; lease != nil {
+				if err := lease.current(); err == nil {
+					return nil
+				}
+			}
+		}
+	}
+	return errors.New("source receipt: source session has ended and caller holds no live lease")
+}

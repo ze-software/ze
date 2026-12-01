@@ -1,0 +1,2024 @@
+// Design: docs/architecture/api/process-protocol.md -- transactional refresh denial withdrawal, output cut fence, and restoration.
+// RFC: rfc/short/rfc2918.md -- Section 4, re-advertisement "based on its outbound route filtering policy"
+// Related: session_write.go -- ordinary refresh denial withdrawal on the originate rail
+// Related: reactor_api_forward.go -- forward-rail policy denial and replay planning
+// Related: adj_rib_out.go -- per-Session monotonic outputCut fence
+package reactor
+
+import (
+	"bytes"
+	"context"
+	"crypto/hmac"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/binary"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/ze-software/ze/internal/component/bgp/filterapi"
+	"github.com/ze-software/ze/internal/component/bgp/message"
+	"github.com/ze-software/ze/internal/component/bgp/policychain"
+	"github.com/ze-software/ze/internal/component/bgp/route"
+	bgptypes "github.com/ze-software/ze/internal/component/bgp/types"
+	"github.com/ze-software/ze/internal/component/bgp/wireu"
+	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/core/bgp/attribute"
+	"github.com/ze-software/ze/internal/core/bgp/capability"
+	"github.com/ze-software/ze/internal/core/bgp/nlri"
+	"github.com/ze-software/ze/internal/core/bgp/wire"
+	"github.com/ze-software/ze/internal/core/family"
+	"github.com/ze-software/ze/internal/core/selector"
+	"github.com/ze-software/ze/pkg/plugin/rpc"
+)
+
+const (
+	replayDenialCertVersion    = "v1"
+	replayDenialCertDomain     = "ze-bgp-replay-denial-v1\x00"
+	replayDigestDomain         = "ze-bgp-replay-digest-v1\x00"
+	sessionReplayRegisterSlots = 8
+)
+
+const (
+	replaySourceKindUnspecified uint8 = iota
+	replaySourceKindConfigured
+	replaySourceKindReceived
+	replaySourceKindOriginReceipt
+	replaySourceKindDirectOrigin
+	replaySourceKindLocalOther
+)
+
+var (
+	errReplayRequiresBoundSession = errors.New("replay-action requires a bound destination session")
+	errReplayDenialCertInvalid    = errors.New("replay denial certificate is invalid or tampered")
+	errReplayCutMismatch          = errors.New("replay output cut changed before admission; prepare again from current state")
+	errReplayPolicyChanged        = errors.New("export policy generation changed before commit; prepare again")
+	errReplayDigestMismatch       = errors.New("replay commit digest or candidate body does not match prepared transaction")
+	errReplayTxStale              = errors.New("replay transaction id is already consumed or superseded")
+	errReplayTxConflict           = errors.New("replay settlement register holds an unresolved transaction for this caller; settle or ack it first")
+	errReplayTxUnknown            = errors.New("replay transaction is unknown or no longer prepared")
+	errReplaySourceRevoked        = errors.New("replay source, recipe, or origin authority is no longer current")
+	errReplayPreconditionChanged  = errors.New("replay destination slot precondition changed before commit")
+	errReplayRegisterFull         = errors.New("replay settlement register is full; acknowledge settled transactions")
+	errReplayRenewUnresolved      = errors.New("replay renew could not obtain current export authority")
+)
+
+// sessionReplayRegister is the fixed-size per-Session settlement register.
+// It stores only scalar transaction outcomes and fixed-size hashes -- never
+// candidate wire bytes, route keys, attributes, or source leases. Guarded by
+// Session.writeMu and cleared on session retirement.
+type sessionReplayRegister struct {
+	slots         [sessionReplayRegisterSlots]replaySlotState
+	consumedFloor map[string]uint64
+}
+
+type replaySlotOutcome uint8
+
+const (
+	replaySlotOutcomeHeld replaySlotOutcome = iota
+	replaySlotOutcomeDenied
+	replaySlotOutcomeRestored
+)
+
+type replaySlotState struct {
+	owner             plugin.SelectedOwner
+	ownerKey          string
+	txID              uint64
+	phase             rpc.ReplayPhase
+	cut               uint64
+	exportGeneration  uint64
+	digest            string
+	candidateHash     [sha256.Size]byte
+	finalMessageID    uint64
+	denialReceipt     string
+	outcome           replaySlotOutcome
+	configuredKey     bool
+	family            family.Family
+	addPath           bool
+	pathID            uint32
+	keyNLRIHash       [sha256.Size]byte
+	priorReceipt      uint64
+	sourceKind        uint8
+	sourceOwner       uint64
+	sourceConnID      uint64
+	sourceReceipt     uint64
+	sourceMessageID   uint64
+	sourcePolicyEpoch uint64
+	sourcePathID      uint32
+	sourceAddPath     bool
+	originReceipt     uint64
+	directSeq         uint64
+	recipeEpoch       uint64
+	forwardRail       bool
+	receivedPeer      *Peer
+	receivedGen       uint64
+	renewOwner        plugin.SelectedOwner
+	renewRevision     uint64
+}
+
+// replayDenialProof is the authenticated payload covered by a session's local
+// HMAC-SHA256 W certificate.
+type replayDenialProof struct {
+	SessionID         uint64 `json:"s"`
+	DestinationOwner  uint64 `json:"d"`
+	FamilyAFI         uint16 `json:"a"`
+	FamilySAFI        uint8  `json:"f"`
+	KeyNLRIHex        string `json:"k"`
+	AddPath           bool   `json:"p,omitempty"`
+	PriorReceipt      uint64 `json:"r"`
+	DenialCut         uint64 `json:"c"`
+	SourceKind        uint8  `json:"sk"`
+	SourceOwner       uint64 `json:"so,omitempty"`
+	SourceConnID      uint64 `json:"sc,omitempty"`
+	SourceReceipt     uint64 `json:"sr,omitempty"`
+	SourceMessageID   uint64 `json:"sm,omitempty"`
+	SourcePolicyEpoch uint64 `json:"se,omitempty"`
+	SourcePathID      uint32 `json:"sp,omitempty"`
+	SourceAddPath     bool   `json:"sa,omitempty"`
+	OriginReceipt     uint64 `json:"or,omitempty"`
+	DirectSeq         uint64 `json:"ds,omitempty"`
+	RecipeEpoch       uint64 `json:"re,omitempty"`
+}
+
+// replayForwardPlan collects the effective post-policy wire body produced by
+// forwardUpdateSection during a transactional offer/renew without performing
+// any TCP write, Adj-RIB-Out mutation, or SENT event emission.
+type replayForwardPlan struct {
+	bodies             [][]byte
+	denied             bool
+	exportGeneration   uint64
+	receivedPeer       *Peer
+	receivedGeneration uint64
+	sourcePolicyEpoch  uint64
+	sourceReceipt      uint64
+	sourceMessageID    uint64
+}
+
+func (p *replayForwardPlan) capture(item *fwdItem) {
+	if p == nil {
+		return
+	}
+	if item == nil {
+		return
+	}
+	if item.replayTransition == bgptypes.ReplayTransitionPolicyWithdrawn {
+		p.denied = true
+	}
+	p.exportGeneration = item.exportGeneration
+	p.receivedPeer = item.receivedPeer
+	p.receivedGeneration = item.receivedGeneration
+	p.sourcePolicyEpoch = item.sourcePolicyEpoch
+	p.sourceReceipt = item.sourceReceipt
+	p.sourceMessageID = item.sourceMessageID
+	for _, body := range item.rawBodies {
+		if len(body) > 0 {
+			p.bodies = append(p.bodies, bytes.Clone(body))
+		}
+	}
+	if len(item.updates) > 0 {
+		handle := getBuildBuf()
+		defer putBuildBuf(handle)
+		for _, upd := range item.updates {
+			if body, ok := updateBody(handle.Buf, upd); ok && len(body) > 0 {
+				p.bodies = append(p.bodies, bytes.Clone(body))
+			}
+		}
+	}
+}
+
+func (s *Session) activeReplayTransition() string {
+	if s.sentReplayTransition != "" {
+		return s.sentReplayTransition
+	}
+	if s.sentForward != nil {
+		return s.sentForward.replayTransition
+	}
+	return ""
+}
+
+func (s *Session) activeReplayPriorReceipt() uint64 {
+	if s.sentReplayTransition != "" {
+		return s.sentReplayPriorReceipt
+	}
+	if s.sentForward != nil && s.sentForward.replayTransition != "" {
+		return s.sentForward.replayPriorReceipt
+	}
+	return 0
+}
+
+func (s *Session) isPolicyDenialWithdrawal() bool {
+	return s.activeReplayTransition() == bgptypes.ReplayTransitionPolicyWithdrawn
+}
+
+func (s *Session) isHeldReplay() bool {
+	return s.sentForward != nil &&
+		s.sentForward.authority == adjOutExpected &&
+		s.sentForward.expectedMessage != 0
+}
+
+// writeHeldReplayDenialWithdrawal synthesizes and emits one bare withdrawal
+// for a held route whose ordinary refresh was denied by current export policy.
+// Caller MUST hold writeMu with s.sentForward carrying adjOutExpected and S.
+// Unheld, foreign-owned, replaced, or already-withdrawn keys write nothing.
+func (s *Session) writeHeldReplayDenialWithdrawal(update *message.Update) error {
+	if update == nil {
+		return nil
+	}
+	if !s.isHeldReplay() {
+		return nil
+	}
+	handle := getBuildBuf()
+	defer putBuildBuf(handle)
+
+	body, ok := updateBody(handle.Buf, update)
+	if !ok {
+		return message.ErrAttributesTooLarge
+	}
+	if len(body) == 0 {
+		return nil
+	}
+	withdrawals := message.SynthesizeWithdrawFamilies(body, nil, s.mpAddPathSendWire)
+	if len(withdrawals) == 0 {
+		return nil
+	}
+	prevTransition, prevPrior := s.sentReplayTransition, s.sentReplayPriorReceipt
+	s.sentReplayTransition = bgptypes.ReplayTransitionPolicyWithdrawn
+	s.sentReplayPriorReceipt = s.sentForward.expectedMessage
+	defer func() {
+		s.sentReplayTransition = prevTransition
+		s.sentReplayPriorReceipt = prevPrior
+	}()
+	for _, withdrawal := range withdrawals {
+		if err := s.writeRawUpdateBody(withdrawal); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// ensureReplayMACKeyLocked lazily initializes this Session's random 32-byte
+// HMAC-SHA256 key. Caller MUST hold writeMu.
+func (s *Session) ensureReplayMACKeyLocked() error {
+	if s.replayMACKeyValid {
+		return nil
+	}
+	if _, err := rand.Read(s.replayMACKey[:]); err != nil {
+		return fmt.Errorf("replay mac key: %w", err)
+	}
+	s.replayMACKeyValid = true
+	return nil
+}
+
+// clearReplayStateLocked wipes the Session's HMAC secret and fixed settlement
+// register upon session retirement. Caller MUST hold writeMu.
+func (s *Session) clearReplayStateLocked() {
+	clear(s.replayMACKey[:])
+	s.replayMACKeyValid = false
+	s.replayRegister.clear()
+	s.sentReplayTransition = ""
+	s.sentReplayPriorReceipt = 0
+}
+
+func (s *Session) mintDenialReceiptLocked(proof replayDenialProof) (string, error) {
+	if err := s.ensureReplayMACKeyLocked(); err != nil {
+		return "", err
+	}
+	payload, err := json.Marshal(proof)
+	if err != nil {
+		return "", err
+	}
+	encoded := base64.RawURLEncoding.EncodeToString(payload)
+	mac := hmac.New(sha256.New, s.replayMACKey[:])
+	_, _ = mac.Write([]byte(replayDenialCertDomain))
+	_, _ = mac.Write([]byte(encoded))
+	tag := hex.EncodeToString(mac.Sum(nil))
+	return replayDenialCertVersion + ":" + encoded + ":" + tag, nil
+}
+
+func (s *Session) verifyDenialReceiptLocked(token string, destOwner, currentCut uint64) (replayDenialProof, error) {
+	if !s.replayMACKeyValid {
+		return replayDenialProof{}, errReplayDenialCertInvalid
+	}
+	parts := strings.Split(token, ":")
+	if len(parts) != 3 {
+		return replayDenialProof{}, errReplayDenialCertInvalid
+	}
+	if parts[0] != replayDenialCertVersion {
+		return replayDenialProof{}, errReplayDenialCertInvalid
+	}
+	if parts[1] == "" {
+		return replayDenialProof{}, errReplayDenialCertInvalid
+	}
+	if len(parts[2]) != sha256.Size*2 {
+		return replayDenialProof{}, errReplayDenialCertInvalid
+	}
+	providedMAC, err := hex.DecodeString(parts[2])
+	if err != nil {
+		return replayDenialProof{}, errReplayDenialCertInvalid
+	}
+	if len(providedMAC) != sha256.Size {
+		return replayDenialProof{}, errReplayDenialCertInvalid
+	}
+	mac := hmac.New(sha256.New, s.replayMACKey[:])
+	_, _ = mac.Write([]byte(replayDenialCertDomain))
+	_, _ = mac.Write([]byte(parts[1]))
+	if !hmac.Equal(mac.Sum(nil), providedMAC) {
+		return replayDenialProof{}, errReplayDenialCertInvalid
+	}
+	raw, err := base64.RawURLEncoding.DecodeString(parts[1])
+	if err != nil {
+		return replayDenialProof{}, errReplayDenialCertInvalid
+	}
+	var proof replayDenialProof
+	if err := json.Unmarshal(raw, &proof); err != nil {
+		return replayDenialProof{}, errReplayDenialCertInvalid
+	}
+	if proof.SessionID != s.connectionID {
+		return replayDenialProof{}, errReplayDenialCertInvalid
+	}
+	if proof.DestinationOwner != destOwner {
+		return replayDenialProof{}, errReplayDenialCertInvalid
+	}
+	if proof.DenialCut != currentCut {
+		return replayDenialProof{}, errReplayCutMismatch
+	}
+	return proof, nil
+}
+
+func (s *Session) replaySessionLive(peer *Peer) bool {
+	if s == nil {
+		return false
+	}
+	if s.writeFailed != nil {
+		return false
+	}
+	if s.tearingDown.Load() {
+		return false
+	}
+	if peer != nil && peer.currentSession() != s {
+		return false
+	}
+	return true
+}
+
+func (r *sessionReplayRegister) clear() {
+	clear(r.slots[:])
+	r.consumedFloor = nil
+}
+
+func (r *sessionReplayRegister) consumed(callerKey string) uint64 {
+	if r.consumedFloor == nil {
+		return 0
+	}
+	return r.consumedFloor[callerKey]
+}
+
+func (r *sessionReplayRegister) findSlot(callerKey string, owner plugin.SelectedOwner, txID uint64) *replaySlotState {
+	for i := range r.slots {
+		slot := &r.slots[i]
+		if slot.phase == rpc.ReplayPhaseUnspecified {
+			continue
+		}
+		if slot.txID != txID {
+			continue
+		}
+		if replaySlotMatchesCaller(slot, callerKey, owner) {
+			return slot
+		}
+	}
+	return nil
+}
+
+func (r *sessionReplayRegister) hasUnresolvedOther(callerKey string, owner plugin.SelectedOwner, txID uint64) bool {
+	for i := range r.slots {
+		slot := &r.slots[i]
+		if slot.phase == rpc.ReplayPhaseUnspecified {
+			continue
+		}
+		if slot.txID == txID {
+			continue
+		}
+		if slot.phase == rpc.ReplayPhaseCancelled {
+			continue
+		}
+		if replaySlotMatchesCaller(slot, callerKey, owner) {
+			return true
+		}
+	}
+	return false
+}
+
+func (r *sessionReplayRegister) allocSlot(callerKey string, owner plugin.SelectedOwner, txID uint64) (*replaySlotState, error) {
+	if existing := r.findSlot(callerKey, owner, txID); existing != nil {
+		return existing, nil
+	}
+	for i := range r.slots {
+		if r.slots[i].phase == rpc.ReplayPhaseUnspecified {
+			r.slots[i] = replaySlotState{owner: owner, ownerKey: callerKey, txID: txID, phase: rpc.ReplayPhaseCancelled}
+			return &r.slots[i], nil
+		}
+	}
+	// Reclaim a cancelled slot if the fixed table is otherwise full.
+	for i := range r.slots {
+		if r.slots[i].phase == rpc.ReplayPhaseCancelled {
+			r.slots[i] = replaySlotState{owner: owner, ownerKey: callerKey, txID: txID, phase: rpc.ReplayPhaseCancelled}
+			return &r.slots[i], nil
+		}
+	}
+	return nil, errReplayRegisterFull
+}
+
+func (r *sessionReplayRegister) ackSlot(callerKey string, owner plugin.SelectedOwner, txID uint64) {
+	if slot := r.findSlot(callerKey, owner, txID); slot != nil {
+		*slot = replaySlotState{}
+	}
+	if r.consumedFloor == nil {
+		r.consumedFloor = make(map[string]uint64)
+	}
+	if txID > r.consumedFloor[callerKey] {
+		r.consumedFloor[callerKey] = txID
+	}
+}
+
+func replaySlotMatchesCaller(slot *replaySlotState, callerKey string, owner plugin.SelectedOwner) bool {
+	if slot.owner.Done() != nil {
+		return owner.Done() != nil && slot.owner.SameIncarnation(owner)
+	}
+	if owner.Done() != nil {
+		return false
+	}
+	return slot.ownerKey == callerKey
+}
+
+func (slot *replaySlotState) toReplayResult(statusOnly bool, candidate []byte) *rpc.ReplayResult {
+	res := &rpc.ReplayResult{
+		TxID:           slot.txID,
+		Phase:          slot.phase,
+		Cut:            slot.cut,
+		Digest:         slot.digest,
+		FinalMessageID: slot.finalMessageID,
+		DenialReceipt:  slot.denialReceipt,
+		Denied:         slot.outcome == replaySlotOutcomeDenied,
+		Restored:       slot.outcome == replaySlotOutcomeRestored,
+	}
+	if slot.phase == rpc.ReplayPhasePrepared {
+		if statusOnly {
+			res.StatusOnly = true
+		} else {
+			res.Candidate = candidate
+		}
+	}
+	return res
+}
+
+func replayCallerIdentity(ctx context.Context, sender plugin.Sender) (string, plugin.SelectedOwner) {
+	owner, err := plugin.OriginProducerFromContext(ctx)
+	if err == nil && owner.Done() != nil {
+		if name, ok := owner.Sender().Process(); ok && name != "" {
+			return "proc:" + name, owner
+		}
+		return "owner", owner
+	}
+	if name, ok := sender.Process(); ok && name != "" {
+		return "sender:" + name, plugin.SelectedOwner{}
+	}
+	return "local", plugin.SelectedOwner{}
+}
+
+func computeReplayDigest(
+	sessionID, destOwner, txID, cut, exportGen uint64,
+	denied, restored bool,
+	priorReceipt uint64,
+	fam family.Family,
+	addPath bool,
+	keyNLRIHash [sha256.Size]byte,
+	candidateHash [sha256.Size]byte,
+	sourceKind uint8,
+	sourceOwner, sourceConnID, sourceReceipt, sourceMsgID, originReceipt, directSeq, recipeEpoch, renewRev uint64,
+) string {
+	h := sha256.New()
+	_, _ = h.Write([]byte(replayDigestDomain))
+	var buf [8]byte
+	writeU64 := func(v uint64) {
+		binary.BigEndian.PutUint64(buf[:], v)
+		_, _ = h.Write(buf[:])
+	}
+	writeU64(sessionID)
+	writeU64(destOwner)
+	writeU64(txID)
+	writeU64(cut)
+	writeU64(exportGen)
+	var flags byte
+	if denied {
+		flags |= 1
+	}
+	if restored {
+		flags |= 2
+	}
+	if addPath {
+		flags |= 4
+	}
+	_, _ = h.Write([]byte{flags, sourceKind, byte(fam.AFI >> 8), byte(fam.AFI), byte(fam.SAFI)})
+	writeU64(priorReceipt)
+	_, _ = h.Write(keyNLRIHash[:])
+	_, _ = h.Write(candidateHash[:])
+	writeU64(sourceOwner)
+	writeU64(sourceConnID)
+	writeU64(sourceReceipt)
+	writeU64(sourceMsgID)
+	writeU64(originReceipt)
+	writeU64(directSeq)
+	writeU64(recipeEpoch)
+	writeU64(renewRev)
+	return hex.EncodeToString(h.Sum(nil))
+}
+
+// handleReplayControl dispatches session-bound replay-action commands
+// (renew, offer, commit, status, cancel, ack) before ordinary announce paths.
+func (a *reactorAPIAdapter) handleReplayControl(ctx context.Context, sel *selector.Selector, batch *bgptypes.NLRIBatch, sender plugin.Sender, output *rpc.UpdateRouteOutput) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	destOwner, destSession := sender.Destination()
+	if destOwner == 0 {
+		destOwner = batch.DestinationOwner
+	}
+	if destSession == 0 {
+		return errReplayRequiresBoundSession
+	}
+	peer, session, err := a.resolveReplayTarget(sel, destOwner, destSession, sender)
+	if err != nil {
+		return err
+	}
+	callerKey, callerOwner := replayCallerIdentity(ctx, sender)
+	switch batch.ReplayControl.Action {
+	case bgptypes.ReplayActionStatus:
+		return a.handleReplayStatus(ctx, peer, session, batch.ReplayControl.TxID, callerKey, callerOwner, output)
+	case bgptypes.ReplayActionCancel:
+		return a.handleReplayCancel(ctx, peer, session, batch.ReplayControl.TxID, callerKey, callerOwner, output)
+	case bgptypes.ReplayActionAck:
+		return a.handleReplayAck(ctx, session, batch.ReplayControl.TxID, callerKey, callerOwner, output)
+	case bgptypes.ReplayActionOffer:
+		return a.handleReplayOffer(ctx, sel, peer, session, batch, sender, callerKey, callerOwner, output)
+	case bgptypes.ReplayActionCommit:
+		return a.handleReplayCommit(ctx, peer, session, batch, callerKey, callerOwner, output)
+	case bgptypes.ReplayActionRenew:
+		return a.handleReplayRenew(ctx, sel, peer, session, batch, sender, callerKey, callerOwner, output)
+	case bgptypes.ReplayActionNone:
+		return nil
+	default:
+		return errors.New("unknown replay-action")
+	}
+}
+
+func (a *reactorAPIAdapter) resolveReplayTarget(sel *selector.Selector, destOwner, destSession uint64, sender plugin.Sender) (*Peer, *Session, error) {
+	a.r.mu.RLock()
+	peers, permErr := a.getMatchingPeersSel(sel, announceOrigin(sender))
+	if destOwner != 0 {
+		peers = slices.DeleteFunc(peers, func(peer *Peer) bool { return peer.sourceOwner != destOwner })
+	}
+	a.r.mu.RUnlock()
+	if permErr != nil {
+		return nil, nil, permErr
+	}
+	if len(peers) == 0 {
+		if destOwner != 0 {
+			return nil, nil, rpc.ErrTargetSessionRetired
+		}
+		if destSession != 0 {
+			return nil, nil, rpc.ErrTargetSessionRetired
+		}
+		return nil, nil, route.ErrNoPeersMatch
+	}
+	if len(peers) != 1 {
+		return nil, nil, errors.New("replay-action must match exactly one bound destination peer")
+	}
+	peer := peers[0]
+	if peer.stopping.Load() {
+		return nil, nil, rpc.ErrTargetSessionRetired
+	}
+	if peer.State() != PeerStateEstablished {
+		return nil, nil, rpc.ErrTargetSessionRetired
+	}
+	session := peer.currentSession()
+	if session == nil {
+		return nil, nil, rpc.ErrTargetSessionRetired
+	}
+	if session.connectionID != destSession {
+		return nil, nil, rpc.ErrTargetSessionRetired
+	}
+	if session.tearingDown.Load() {
+		return nil, nil, rpc.ErrTargetSessionRetired
+	}
+	return peer, session, nil
+}
+
+func (a *reactorAPIAdapter) handleReplayStatus(ctx context.Context, peer *Peer, session *Session, txID uint64, callerKey string, callerOwner plugin.SelectedOwner, output *rpc.UpdateRouteOutput) error {
+	if err := session.acquireWriteContext(ctx, fwdWriteDeadline()); err != nil {
+		return err
+	}
+	defer session.releaseWrites()
+	if !session.replaySessionLive(peer) {
+		return rpc.ErrTargetSessionRetired
+	}
+	slot := session.replayRegister.findSlot(callerKey, callerOwner, txID)
+	if slot == nil {
+		output.ReplayResult = &rpc.ReplayResult{TxID: txID, Phase: rpc.ReplayPhaseCancelled}
+		return nil
+	}
+	output.ReplayResult = slot.toReplayResult(true, nil)
+	return nil
+}
+
+func (a *reactorAPIAdapter) handleReplayCancel(ctx context.Context, peer *Peer, session *Session, txID uint64, callerKey string, callerOwner plugin.SelectedOwner, output *rpc.UpdateRouteOutput) error {
+	if err := session.acquireWriteContext(ctx, fwdWriteDeadline()); err != nil {
+		return err
+	}
+	defer session.releaseWrites()
+	if !session.replaySessionLive(peer) {
+		return rpc.ErrTargetSessionRetired
+	}
+	slot := session.replayRegister.findSlot(callerKey, callerOwner, txID)
+	if slot == nil {
+		output.ReplayResult = &rpc.ReplayResult{TxID: txID, Phase: rpc.ReplayPhaseCancelled}
+		return nil
+	}
+	if slot.phase == rpc.ReplayPhaseCommitted {
+		// Linearize cancel with commit: return the already-committed receipt.
+		output.ReplayResult = slot.toReplayResult(false, nil)
+		return nil
+	}
+	slot.phase = rpc.ReplayPhaseCancelled
+	slot.renewOwner = plugin.SelectedOwner{}
+	slot.renewRevision = 0
+	output.ReplayResult = &rpc.ReplayResult{TxID: txID, Phase: rpc.ReplayPhaseCancelled}
+	return nil
+}
+
+func (a *reactorAPIAdapter) handleReplayAck(ctx context.Context, session *Session, txID uint64, callerKey string, callerOwner plugin.SelectedOwner, output *rpc.UpdateRouteOutput) error {
+	if err := session.acquireWriteContext(ctx, fwdWriteDeadline()); err != nil {
+		return err
+	}
+	defer session.releaseWrites()
+	if !session.replaySessionLive(nil) {
+		return rpc.ErrTargetSessionRetired
+	}
+	session.replayRegister.ackSlot(callerKey, callerOwner, txID)
+	output.ReplayResult = &rpc.ReplayResult{TxID: txID, Phase: rpc.ReplayPhaseCancelled}
+	return nil
+}
+
+func replayKeyNLRIBytes(item nlri.NLRI, addPath bool) ([]byte, uint32) {
+	if item == nil {
+		return nil, 0
+	}
+	var pathID uint32
+	if addPath {
+		pathID = item.PathID()
+	}
+	n := item.Len()
+	if addPath {
+		buf := make([]byte, 4+n)
+		binary.BigEndian.PutUint32(buf[:4], pathID)
+		written := item.WriteTo(buf[4:], 0)
+		return buf[:4+written], pathID
+	}
+	buf := make([]byte, n)
+	written := item.WriteTo(buf, 0)
+	return buf[:written], 0
+}
+
+func (s *Session) adjOutKeyFor(fam family.Family, rawNLRI []byte, addPath bool) (adjOutKey, error) {
+	var path fwdPathKey
+	if addPath {
+		if len(rawNLRI) < 4 {
+			return adjOutKey{}, wire.ErrUpdateTruncated
+		}
+		path.received = binary.BigEndian.Uint32(rawNLRI[:4])
+		rawNLRI = rawNLRI[4:]
+	}
+	path.family = fam
+	if len(rawNLRI) <= len(path.nlri) {
+		copy(path.nlri[:], rawNLRI)
+		path.length = uint16(len(rawNLRI))
+	} else {
+		path.overflow = string(rawNLRI)
+	}
+	return adjOutKey{path: path, addPath: addPath}, nil
+}
+
+func (a *reactorAPIAdapter) handleReplayOffer(
+	ctx context.Context,
+	sel *selector.Selector,
+	peer *Peer,
+	session *Session,
+	batch *bgptypes.NLRIBatch,
+	sender plugin.Sender,
+	callerKey string,
+	callerOwner plugin.SelectedOwner,
+	output *rpc.UpdateRouteOutput,
+) error {
+	ctrl := &batch.ReplayControl
+	if len(batch.NLRIs) != 1 {
+		return errors.New("replay-action offer requires exactly one NLRI")
+	}
+	if batch.NLRIs[0] == nil {
+		return errors.New("replay-action offer requires exactly one NLRI")
+	}
+	fam := batch.Family
+	addPath := peer.addPathFor(fam)
+	keyNLRI, pathID := replayKeyNLRIBytes(batch.NLRIs[0], addPath)
+	if len(ctrl.KeyNLRI) > 0 {
+		keyNLRI = ctrl.KeyNLRI
+		if addPath && len(keyNLRI) >= 4 {
+			pathID = binary.BigEndian.Uint32(keyNLRI[:4])
+		}
+	}
+	adjKey, err := session.adjOutKeyFor(fam, keyNLRI, addPath)
+	if err != nil {
+		return err
+	}
+	keyHash := sha256.Sum256(keyNLRI)
+
+	var (
+		currentCut        uint64
+		exportGen         uint64
+		priorReceipt      uint64
+		isRestore         bool
+		sourceKind        uint8
+		sourceOwner       uint64
+		sourceConnID      uint64
+		sourceReceipt     uint64
+		sourceMessageID   uint64
+		sourcePolicyEpoch uint64
+		sourcePathID      uint32
+		sourceAddPath     bool
+		originReceipt     uint64
+		directSeq         uint64
+		recipeEpoch       uint64
+		receivedPeer      *Peer
+		receivedGen       uint64
+	)
+
+	// Step 1: validate cut, register slot, and held S / authenticated W under writeMu.
+	if err := session.acquireWriteContext(ctx, fwdWriteDeadline()); err != nil {
+		return err
+	}
+	if !session.replaySessionLive(peer) {
+		session.releaseWrites()
+		return rpc.ErrTargetSessionRetired
+	}
+	if existing := session.replayRegister.findSlot(callerKey, callerOwner, ctrl.TxID); existing != nil && existing.phase != rpc.ReplayPhasePrepared {
+		res := existing.toReplayResult(false, nil)
+		session.releaseWrites()
+		output.ReplayResult = res
+		return nil
+	}
+	if ctrl.TxID <= session.replayRegister.consumed(callerKey) {
+		session.releaseWrites()
+		return errReplayTxStale
+	}
+	if session.replayRegister.hasUnresolvedOther(callerKey, callerOwner, ctrl.TxID) {
+		session.releaseWrites()
+		return errReplayTxConflict
+	}
+	cut, ok := peer.adjOut.currentOutputCut(session)
+	if !ok {
+		session.releaseWrites()
+		return rpc.ErrTargetSessionRetired
+	}
+	currentCut = cut
+	exportGen = peer.exportGeneration.Load()
+
+	if batch.SentOwnerMessage != 0 {
+		priorReceipt = batch.SentOwnerMessage
+		peer.adjOut.mu.Lock()
+		entry := peer.adjOut.routes[adjKey]
+		matched := entry != nil && entry.revision == batch.SentOwnerMessage
+		if matched && entry.owner.source != nil {
+			sourceKind = replaySourceKindReceived
+			receivedPeer = entry.owner.source
+			receivedGen = entry.owner.generation
+			sourceOwner = entry.owner.source.sourceOwner
+			sourceConnID = entry.owner.connectionID
+			sourceReceipt = entry.owner.sourceReceipt
+			sourceMessageID = entry.owner.message
+			sourcePolicyEpoch = entry.owner.policyEpoch
+			sourcePathID = entry.owner.received
+			sourceAddPath = entry.owner.addPath
+		}
+		peer.adjOut.mu.Unlock()
+		if !matched {
+			slot, allocErr := session.replayRegister.allocSlot(callerKey, callerOwner, ctrl.TxID)
+			if allocErr == nil {
+				slot.phase = rpc.ReplayPhaseCancelled
+				slot.cut = currentCut
+			}
+			session.releaseWrites()
+			output.ReplayResult = &rpc.ReplayResult{TxID: ctrl.TxID, Phase: rpc.ReplayPhaseCancelled}
+			return nil
+		}
+		if sourceKind == replaySourceKindUnspecified {
+			sourceKind, originReceipt, directSeq, recipeEpoch = a.classifyLocalReplaySource(peer, session, fam, keyNLRI, pathID, addPath, batch)
+		}
+	} else {
+		isRestore = true
+		if ctrl.Cut != currentCut {
+			session.releaseWrites()
+			return errReplayCutMismatch
+		}
+		proof, verifyErr := session.verifyDenialReceiptLocked(ctrl.DenialReceipt, peer.sourceOwner, currentCut)
+		if verifyErr != nil {
+			session.releaseWrites()
+			return verifyErr
+		}
+		if proof.FamilyAFI != uint16(fam.AFI) {
+			session.releaseWrites()
+			return errReplayDenialCertInvalid
+		}
+		if proof.FamilySAFI != uint8(fam.SAFI) {
+			session.releaseWrites()
+			return errReplayDenialCertInvalid
+		}
+		if proof.AddPath != addPath {
+			session.releaseWrites()
+			return errReplayDenialCertInvalid
+		}
+		if proof.KeyNLRIHex != hex.EncodeToString(keyNLRI) {
+			session.releaseWrites()
+			return errReplayDenialCertInvalid
+		}
+		peer.adjOut.mu.Lock()
+		occupied := peer.adjOut.routes[adjKey] != nil
+		peer.adjOut.mu.Unlock()
+		if occupied {
+			session.releaseWrites()
+			return errReplayPreconditionChanged
+		}
+		priorReceipt = proof.PriorReceipt
+		sourceKind = proof.SourceKind
+		sourceOwner = proof.SourceOwner
+		sourceConnID = proof.SourceConnID
+		sourceReceipt = proof.SourceReceipt
+		sourceMessageID = proof.SourceMessageID
+		sourcePolicyEpoch = proof.SourcePolicyEpoch
+		sourcePathID = proof.SourcePathID
+		sourceAddPath = proof.SourceAddPath
+		originReceipt = proof.OriginReceipt
+		directSeq = proof.DirectSeq
+		recipeEpoch = proof.RecipeEpoch
+	}
+	session.releaseWrites()
+
+	// Step 2: verify live source/recipe/origin lifetime outside writeMu.
+	if isRestore {
+		if err := a.verifyReplaySourceLive(peer, session, fam, keyNLRI, pathID, addPath, sourceKind, sourceOwner, sourceConnID, sourceReceipt, sourcePolicyEpoch, originReceipt, directSeq, recipeEpoch, callerOwner); err != nil {
+			return err
+		}
+	}
+
+	// Step 3: run current export policy ONCE outside writeMu to build effective wire candidate.
+	forwardRail := batch.PrePolicy.Rail == wireu.PrePolicyRailForward && batch.Stale == 0 && ctrl.StaleLevel == 0
+	var (
+		candidate []byte
+		denied    bool
+	)
+	if forwardRail {
+		plan, planErr := a.planForwardReplay(ctx, sel, peer, session, batch, sender, sourceReceipt, sourceOwner, sourceConnID, sourcePolicyEpoch, sourceMessageID, sourcePathID, sourceAddPath)
+		if planErr != nil {
+			return planErr
+		}
+		denied = plan.denied
+		if plan.receivedPeer != nil {
+			receivedPeer = plan.receivedPeer
+			receivedGen = plan.receivedGeneration
+			sourceReceipt = plan.sourceReceipt
+			sourcePolicyEpoch = plan.sourcePolicyEpoch
+			sourceMessageID = plan.sourceMessageID
+		}
+		if len(plan.bodies) == 1 {
+			candidate = plan.bodies[0]
+		} else if len(plan.bodies) > 1 {
+			return errors.New("replay-action offer must produce one bounded UPDATE")
+		}
+		if denied && !isRestore && len(candidate) == 0 {
+			candidate = synthesizeSingleKeyWithdrawal(fam, keyNLRI)
+		}
+		if addPath && len(candidate) > 0 {
+			patchSingleKeyPathID(candidate, fam, denied, pathID)
+		}
+	} else {
+		var planErr error
+		candidate, denied, exportGen, planErr = a.planOriginatedReplay(peer, session, batch, ctrl.StaleLevel, addPath)
+		if planErr != nil {
+			return planErr
+		}
+		if denied && !isRestore && len(candidate) == 0 {
+			candidate = synthesizeSingleKeyWithdrawal(fam, keyNLRI)
+		}
+		if addPath && len(candidate) > 0 {
+			patchSingleKeyPathID(candidate, fam, denied, pathID)
+		}
+	}
+
+	// Step 4: re-acquire writeMu, verify cut & policy generation, and settle/prepare in fixed register.
+	if err := session.acquireWriteContext(ctx, fwdWriteDeadline()); err != nil {
+		return err
+	}
+	defer session.releaseWrites()
+	if !session.replaySessionLive(peer) {
+		return rpc.ErrTargetSessionRetired
+	}
+	nowCut, ok := peer.adjOut.currentOutputCut(session)
+	if !ok {
+		return rpc.ErrTargetSessionRetired
+	}
+	if nowCut != currentCut {
+		return errReplayCutMismatch
+	}
+	if peer.exportGeneration.Load() != exportGen {
+		return errReplayPolicyChanged
+	}
+
+	slot, err := session.replayRegister.allocSlot(callerKey, callerOwner, ctrl.TxID)
+	if err != nil {
+		return err
+	}
+
+	// Continued denial on an already-absent key writes nothing on the wire and
+	// immediately commits with an authenticated W at the unchanged outputCut.
+	if denied && isRestore {
+		proof := replayDenialProof{
+			SessionID: session.connectionID, DestinationOwner: peer.sourceOwner,
+			FamilyAFI: uint16(fam.AFI), FamilySAFI: uint8(fam.SAFI),
+			KeyNLRIHex: hex.EncodeToString(keyNLRI), AddPath: addPath,
+			PriorReceipt: priorReceipt, DenialCut: nowCut,
+			SourceKind: sourceKind, SourceOwner: sourceOwner, SourceConnID: sourceConnID,
+			SourceReceipt: sourceReceipt, SourceMessageID: sourceMessageID,
+			SourcePolicyEpoch: sourcePolicyEpoch, SourcePathID: sourcePathID,
+			SourceAddPath: sourceAddPath, OriginReceipt: originReceipt,
+			DirectSeq: directSeq, RecipeEpoch: recipeEpoch,
+		}
+		cert, mintErr := session.mintDenialReceiptLocked(proof)
+		if mintErr != nil {
+			return mintErr
+		}
+		*slot = replaySlotState{
+			owner: callerOwner, ownerKey: callerKey, txID: ctrl.TxID,
+			phase: rpc.ReplayPhaseCommitted, cut: nowCut, exportGeneration: exportGen,
+			denialReceipt: cert, outcome: replaySlotOutcomeDenied, configuredKey: ctrl.ConfiguredKey,
+		}
+		output.ReplayResult = slot.toReplayResult(false, nil)
+		return nil
+	}
+
+	if len(candidate) == 0 {
+		return errors.New("replay-action offer produced an empty wire candidate")
+	}
+	if len(candidate)+message.HeaderLen > len(session.writeBuf.Buffer()) {
+		return message.ErrAttributesTooLarge
+	}
+
+	candHash := sha256.Sum256(candidate)
+	digest := computeReplayDigest(
+		session.connectionID, peer.sourceOwner, ctrl.TxID, nowCut, exportGen,
+		denied, isRestore, priorReceipt, fam, addPath, keyHash, candHash,
+		sourceKind, sourceOwner, sourceConnID, sourceReceipt, sourceMessageID,
+		originReceipt, directSeq, recipeEpoch, 0,
+	)
+	outcome := replaySlotOutcomeHeld
+	if denied {
+		outcome = replaySlotOutcomeDenied
+	} else if isRestore {
+		outcome = replaySlotOutcomeRestored
+	}
+	*slot = replaySlotState{
+		owner: callerOwner, ownerKey: callerKey, txID: ctrl.TxID,
+		phase: rpc.ReplayPhasePrepared, cut: nowCut, exportGeneration: exportGen,
+		digest: digest, candidateHash: candHash, outcome: outcome,
+		configuredKey: ctrl.ConfiguredKey, family: fam, addPath: addPath, pathID: pathID,
+		keyNLRIHash: keyHash, priorReceipt: priorReceipt, sourceKind: sourceKind,
+		sourceOwner: sourceOwner, sourceConnID: sourceConnID, sourceReceipt: sourceReceipt,
+		sourceMessageID: sourceMessageID, sourcePolicyEpoch: sourcePolicyEpoch,
+		sourcePathID: sourcePathID, sourceAddPath: sourceAddPath, originReceipt: originReceipt,
+		directSeq: directSeq, recipeEpoch: recipeEpoch, forwardRail: forwardRail,
+		receivedPeer: receivedPeer, receivedGen: receivedGen,
+	}
+	output.ReplayResult = slot.toReplayResult(false, candidate)
+	return nil
+}
+
+func (a *reactorAPIAdapter) handleReplayCommit(
+	ctx context.Context,
+	peer *Peer,
+	session *Session,
+	batch *bgptypes.NLRIBatch,
+	callerKey string,
+	callerOwner plugin.SelectedOwner,
+	output *rpc.UpdateRouteOutput,
+) error {
+	ctrl := &batch.ReplayControl
+	if err := session.acquireWriteContext(ctx, fwdWriteDeadline()); err != nil {
+		return err
+	}
+	defer session.releaseWrites()
+	if !session.replaySessionLive(peer) {
+		return rpc.ErrTargetSessionRetired
+	}
+	slot := session.replayRegister.findSlot(callerKey, callerOwner, ctrl.TxID)
+	if slot == nil {
+		return errReplayTxUnknown
+	}
+	if slot.phase == rpc.ReplayPhaseCommitted {
+		output.ReplayResult = slot.toReplayResult(false, nil)
+		return nil
+	}
+	if slot.phase != rpc.ReplayPhasePrepared {
+		return errReplayTxUnknown
+	}
+	if ctrl.Cut != slot.cut {
+		return errReplayCutMismatch
+	}
+	if ctrl.Digest != slot.digest {
+		return errReplayDigestMismatch
+	}
+	if sha256.Sum256(ctrl.Candidate) != slot.candidateHash {
+		return errReplayDigestMismatch
+	}
+	currentCut, ok := peer.adjOut.currentOutputCut(session)
+	if !ok {
+		return rpc.ErrTargetSessionRetired
+	}
+	if currentCut != slot.cut {
+		return errReplayCutMismatch
+	}
+	if peer.exportGeneration.Load() != slot.exportGeneration {
+		return errReplayPolicyChanged
+	}
+
+	// Extract native key from the verified candidate body to recheck adjOut and
+	// live source/recipe/origin authorization (never stored on the register).
+	isDenied := slot.outcome == replaySlotOutcomeDenied
+	isRestored := slot.outcome == replaySlotOutcomeRestored
+	keyNLRI, err := extractSingleKeyNLRI(ctrl.Candidate, slot.family, slot.addPath, isDenied)
+	if err != nil {
+		return err
+	}
+	if sha256.Sum256(keyNLRI) != slot.keyNLRIHash {
+		return errReplayDigestMismatch
+	}
+	adjKey, err := session.adjOutKeyFor(slot.family, keyNLRI, slot.addPath)
+	if err != nil {
+		return err
+	}
+
+	if isRestored {
+		if slot.renewOwner.Done() != nil {
+			if err := slot.renewOwner.Current(); err != nil {
+				slot.phase = rpc.ReplayPhaseCancelled
+				return errReplaySourceRevoked
+			}
+		}
+		if err := a.verifyReplaySourceLive(peer, session, slot.family, keyNLRI, slot.pathID, slot.addPath,
+			slot.sourceKind, slot.sourceOwner, slot.sourceConnID, slot.sourceReceipt, slot.sourcePolicyEpoch,
+			slot.originReceipt, slot.directSeq, slot.recipeEpoch, callerOwner); err != nil {
+			slot.phase = rpc.ReplayPhaseCancelled
+			return err
+		}
+	}
+
+	// Verify Adj-RIB-Out slot precondition right before final write.
+	peer.adjOut.mu.Lock()
+	entry := peer.adjOut.routes[adjKey]
+	peer.adjOut.mu.Unlock()
+	if isRestored {
+		if entry != nil {
+			return errReplayPreconditionChanged
+		}
+	} else {
+		if entry == nil {
+			return errReplayPreconditionChanged
+		}
+		if entry.revision != slot.priorReceipt {
+			return errReplayPreconditionChanged
+		}
+	}
+
+	// Build final writer ownership item and write verified candidate ONCE.
+	owner := fwdItem{
+		peer:               peer,
+		session:            session,
+		destinationOwner:   peer.sourceOwner,
+		destinationSession: session.connectionID,
+		exportGeneration:   slot.exportGeneration,
+		sourceMessageID:    slot.sourceMessageID,
+		receivedPeer:       slot.receivedPeer,
+		receivedGeneration: slot.receivedGen,
+		sourcePolicyEpoch:  slot.sourcePolicyEpoch,
+		sourceReceipt:      slot.sourceReceipt,
+	}
+	if isDenied {
+		owner.authority = adjOutExpected
+		owner.expectedMessage = slot.priorReceipt
+		owner.replayTransition = bgptypes.ReplayTransitionPolicyWithdrawn
+		owner.replayPriorReceipt = slot.priorReceipt
+	} else if isRestored {
+		owner.replayTransition = bgptypes.ReplayTransitionPolicyRestored
+		owner.replayPriorReceipt = slot.priorReceipt
+		if slot.sourceKind == replaySourceKindReceived && slot.receivedPeer != nil {
+			owner.authority = adjOutForwarded
+			owner.replayRestore = true
+			owner.sourcePeerStr = slot.receivedPeer.addrString
+		} else {
+			owner.originated = true
+		}
+	} else {
+		owner.authority = adjOutExpected
+		owner.expectedMessage = slot.priorReceipt
+		if !slot.forwardRail {
+			owner.originated = true
+		}
+	}
+
+	prevFwd := session.sentForward
+	prevMeta := session.sentMeta
+	prevTrans, prevPrior := session.sentReplayTransition, session.sentReplayPriorReceipt
+	prevSrcPeer, prevSrcMsg := session.sentSourcePeerStr, session.sentSourceMessageID
+	session.sentForward = &owner
+	session.sentMeta = map[string]any{metaKeyReplay: true}
+	session.sentReplayTransition = owner.replayTransition
+	session.sentReplayPriorReceipt = owner.replayPriorReceipt
+	session.sentSourcePeerStr = owner.sourcePeerStr
+	session.sentSourceMessageID = owner.sourceMessageID
+	defer func() {
+		session.sentForward = prevFwd
+		session.sentMeta = prevMeta
+		session.sentReplayTransition = prevTrans
+		session.sentReplayPriorReceipt = prevPrior
+		session.sentSourcePeerStr = prevSrcPeer
+		session.sentSourceMessageID = prevSrcMsg
+	}()
+
+	if err := session.writeRawUpdateBody(ctrl.Candidate); err != nil {
+		if !session.replaySessionLive(nil) {
+			return rpc.ErrTargetSessionRetired
+		}
+		return err
+	}
+	if err := session.flushWrites(); err != nil {
+		return rpc.ErrTargetSessionRetired
+	}
+
+	finalMsgID := session.sentReceipt.MessageID()
+	postCut, _ := peer.adjOut.currentOutputCut(session)
+
+	var denialCert string
+	if isDenied {
+		proof := replayDenialProof{
+			SessionID: session.connectionID, DestinationOwner: peer.sourceOwner,
+			FamilyAFI: uint16(slot.family.AFI), FamilySAFI: uint8(slot.family.SAFI),
+			KeyNLRIHex: hex.EncodeToString(keyNLRI), AddPath: slot.addPath,
+			PriorReceipt: slot.priorReceipt, DenialCut: postCut,
+			SourceKind: slot.sourceKind, SourceOwner: slot.sourceOwner, SourceConnID: slot.sourceConnID,
+			SourceReceipt: slot.sourceReceipt, SourceMessageID: slot.sourceMessageID,
+			SourcePolicyEpoch: slot.sourcePolicyEpoch, SourcePathID: slot.sourcePathID,
+			SourceAddPath: slot.sourceAddPath, OriginReceipt: slot.originReceipt,
+			DirectSeq: slot.directSeq, RecipeEpoch: slot.recipeEpoch,
+		}
+		denialCert, err = session.mintDenialReceiptLocked(proof)
+		if err != nil {
+			return err
+		}
+	}
+
+	slot.phase = rpc.ReplayPhaseCommitted
+	slot.cut = postCut
+	slot.finalMessageID = finalMsgID
+	slot.denialReceipt = denialCert
+
+	output.ReplayResult = slot.toReplayResult(false, nil)
+	if slot.configuredKey {
+		if isDenied {
+			output.Withdrawn = 1
+		} else {
+			output.Announced = 1
+		}
+	}
+	return nil
+}
+
+func (a *reactorAPIAdapter) handleReplayRenew(
+	ctx context.Context,
+	sel *selector.Selector,
+	peer *Peer,
+	session *Session,
+	batch *bgptypes.NLRIBatch,
+	sender plugin.Sender,
+	callerKey string,
+	callerOwner plugin.SelectedOwner,
+	output *rpc.UpdateRouteOutput,
+) error {
+	ctrl := &batch.ReplayControl
+	fam := ctrl.Family
+	addPath := peer.addPathFor(fam)
+	keyNLRI := ctrl.KeyNLRI
+	keyHash := sha256.Sum256(keyNLRI)
+	var pathID uint32
+	if addPath && len(keyNLRI) >= 4 {
+		pathID = binary.BigEndian.Uint32(keyNLRI[:4])
+	}
+
+	if err := session.acquireWriteContext(ctx, fwdWriteDeadline()); err != nil {
+		return err
+	}
+	if !session.replaySessionLive(peer) {
+		session.releaseWrites()
+		return rpc.ErrTargetSessionRetired
+	}
+	if ctrl.TxID <= session.replayRegister.consumed(callerKey) {
+		session.releaseWrites()
+		return errReplayTxStale
+	}
+	if session.replayRegister.hasUnresolvedOther(callerKey, callerOwner, ctrl.TxID) {
+		session.releaseWrites()
+		return errReplayTxConflict
+	}
+	currentCut, ok := peer.adjOut.currentOutputCut(session)
+	if !ok {
+		session.releaseWrites()
+		return rpc.ErrTargetSessionRetired
+	}
+	exportGen := peer.exportGeneration.Load()
+	session.releaseWrites()
+
+	// Path A: local configured recipe renewal (static / default-originate).
+	if ctrl.ConfiguredKey {
+		update, recipeEpoch, live := peer.configuredRecipeForKey(session, fam, keyNLRI, addPath)
+		if !live {
+			return a.recordReplayCancelled(ctx, session, callerKey, callerOwner, ctrl.TxID, currentCut, output)
+		}
+		candidate, denied, evalGen, evalErr := a.evaluateOriginatedUpdatePlan(peer, session, update, ctrl.StaleLevel, 0, nil)
+		if evalErr != nil {
+			return evalErr
+		}
+		return a.finishRenewPrepare(ctx, peer, session, callerKey, callerOwner, ctrl, fam, addPath, pathID, keyNLRI, keyHash,
+			currentCut, evalGen, candidate, denied, replaySourceKindConfigured, 0, 0, 0, 0, 0, 0, false, 0, 0, recipeEpoch,
+			false, nil, 0, plugin.SelectedOwner{}, 0, output)
+	}
+
+	// Path B: separate exporting role process via CurrentExportOffer outside all locks.
+	exportOwner, ownerErr := a.resolveExportOfferOwner(peer, ctrl.ExcludedOwner)
+	if ownerErr != nil {
+		return ownerErr
+	}
+	offerInput := rpc.CurrentExportOfferInput{
+		Destination:        peer.addrString,
+		DestinationOwner:   peer.sourceOwner,
+		DestinationSession: session.connectionID,
+		TxID:               ctrl.TxID,
+		Cut:                currentCut,
+		Family:             fam.String(),
+		KeyNLRI:            bytes.Clone(keyNLRI),
+		StaleLevel:         ctrl.StaleLevel,
+		ExcludedOwner:      ctrl.ExcludedOwner,
+		DeadlineMS:         time.Now().Add(rpc.CancellableRequestTimeout).UnixMilli(),
+	}
+	if deadline, hasDeadline := ctx.Deadline(); hasDeadline {
+		offerInput.DeadlineMS = deadline.UnixMilli()
+	}
+	var (
+		offerOut *rpc.CurrentExportOfferOutput
+		callErr  error
+	)
+	if exportOwner.HasCurrentExportOffer() {
+		offerOut, callErr = exportOwner.CurrentExportOffer(ctx, offerInput)
+	} else if a.r.api != nil {
+		offerOut, callErr = a.r.api.CurrentExportOffer(ctx, exportOwner, offerInput)
+	} else {
+		return errors.New("current-export-offer: exporting owner has no callback connection")
+	}
+	if callErr != nil {
+		return callErr
+	}
+	if err := exportOwner.Current(); err != nil {
+		return err
+	}
+
+	switch offerOut.Status {
+	case rpc.CurrentExportOfferAbsent:
+		return a.recordReplayCancelled(ctx, session, callerKey, callerOwner, ctrl.TxID, currentCut, output)
+	case rpc.CurrentExportOfferUnresolved:
+		return errReplayRenewUnresolved
+	case rpc.CurrentExportOfferOffered:
+	case rpc.CurrentExportOfferUnspecified:
+		return errReplayRenewUnresolved
+	default:
+		return errReplayRenewUnresolved
+	}
+
+	payload := offerOut.Offer
+	if payload.SourceReceipt != 0 {
+		srcRoute := payload.Route
+		srcRoute.SourceReceipt = payload.SourceReceipt
+		if err := sourceReceipts.verifyLiveSource(payload.SourceReceipt, srcRoute.SourceOwner, srcRoute.SourceConnectionID, srcRoute.SourcePolicyEpoch, exportOwner); err != nil {
+			return err
+		}
+		var plan replayForwardPlan
+		relay := relayReplay{metadata: map[string]any{filterapi.MetaKeyRebuilt: true, metaKeyReplay: true}, plan: &plan}
+		if err := a.relayRoutesToPeers(ctx, sel, []*Peer{peer}, []rpc.StoredRoute{srcRoute}, sender, nil, relay); err != nil {
+			if !errors.Is(err, errAllDestinationsSuppressed) {
+				return err
+			}
+			plan.denied = true
+		}
+		var candidate []byte
+		if len(plan.bodies) == 1 {
+			candidate = plan.bodies[0]
+		} else if len(plan.bodies) > 1 {
+			return errors.New("replay renew produced more than one UPDATE")
+		}
+		if plan.exportGeneration != 0 {
+			exportGen = plan.exportGeneration
+		}
+		return a.finishRenewPrepare(ctx, peer, session, callerKey, callerOwner, ctrl, fam, addPath, pathID, keyNLRI, keyHash,
+			currentCut, exportGen, candidate, plan.denied, replaySourceKindReceived,
+			srcRoute.SourceOwner, srcRoute.SourceConnectionID, payload.SourceReceipt, srcRoute.MsgID, srcRoute.SourcePolicyEpoch,
+			srcRoute.PathID, payload.SourceAddPath, 0, 0, 0, true, plan.receivedPeer, plan.receivedGeneration,
+			exportOwner, offerOut.Revision, output)
+	}
+
+	// Origin-receipt offer from separate process.
+	if err := a.r.originReceipts.isReceiptCurrent(payload.OriginReceipt, peer.sourceOwner, fam, keyNLRI, pathID, addPath); err != nil {
+		return err
+	}
+	upd, buildErr := a.buildUpdateFromStoredOffer(peer, session, &payload.Route, fam, addPath)
+	if buildErr != nil {
+		return buildErr
+	}
+	candidate, denied, evalGen, evalErr := a.evaluateOriginatedUpdatePlan(peer, session, upd, ctrl.StaleLevel, 0, nil)
+	if evalErr != nil {
+		return evalErr
+	}
+	return a.finishRenewPrepare(ctx, peer, session, callerKey, callerOwner, ctrl, fam, addPath, pathID, keyNLRI, keyHash,
+		currentCut, evalGen, candidate, denied, replaySourceKindOriginReceipt,
+		0, 0, 0, 0, 0, 0, false, payload.OriginReceipt, 0, 0, false, nil, 0,
+		exportOwner, offerOut.Revision, output)
+}
+
+func (a *reactorAPIAdapter) finishRenewPrepare(
+	ctx context.Context,
+	peer *Peer,
+	session *Session,
+	callerKey string,
+	callerOwner plugin.SelectedOwner,
+	ctrl *bgptypes.ReplayControl,
+	fam family.Family,
+	addPath bool,
+	pathID uint32,
+	keyNLRI []byte,
+	keyHash [sha256.Size]byte,
+	currentCut, exportGen uint64,
+	candidate []byte,
+	denied bool,
+	sourceKind uint8,
+	sourceOwner, sourceConnID, sourceReceipt, sourceMessageID, sourcePolicyEpoch uint64,
+	sourcePathID uint32,
+	sourceAddPath bool,
+	originReceipt, directSeq, recipeEpoch uint64,
+	forwardRail bool,
+	receivedPeer *Peer,
+	receivedGen uint64,
+	renewOwner plugin.SelectedOwner,
+	renewRevision uint64,
+	output *rpc.UpdateRouteOutput,
+) error {
+	if err := session.acquireWriteContext(ctx, fwdWriteDeadline()); err != nil {
+		return err
+	}
+	defer session.releaseWrites()
+	if !session.replaySessionLive(peer) {
+		return rpc.ErrTargetSessionRetired
+	}
+	nowCut, ok := peer.adjOut.currentOutputCut(session)
+	if !ok {
+		return rpc.ErrTargetSessionRetired
+	}
+	if nowCut != currentCut {
+		return errReplayCutMismatch
+	}
+	if peer.exportGeneration.Load() != exportGen {
+		return errReplayPolicyChanged
+	}
+	if renewOwner.Done() != nil {
+		if err := renewOwner.Current(); err != nil {
+			return errReplaySourceRevoked
+		}
+	}
+	slot, err := session.replayRegister.allocSlot(callerKey, callerOwner, ctrl.TxID)
+	if err != nil {
+		return err
+	}
+	if denied {
+		proof := replayDenialProof{
+			SessionID: session.connectionID, DestinationOwner: peer.sourceOwner,
+			FamilyAFI: uint16(fam.AFI), FamilySAFI: uint8(fam.SAFI),
+			KeyNLRIHex: hex.EncodeToString(keyNLRI), AddPath: addPath,
+			DenialCut: nowCut, SourceKind: sourceKind, SourceOwner: sourceOwner,
+			SourceConnID: sourceConnID, SourceReceipt: sourceReceipt,
+			SourceMessageID: sourceMessageID, SourcePolicyEpoch: sourcePolicyEpoch,
+			SourcePathID: sourcePathID, SourceAddPath: sourceAddPath,
+			OriginReceipt: originReceipt, DirectSeq: directSeq, RecipeEpoch: recipeEpoch,
+		}
+		cert, mintErr := session.mintDenialReceiptLocked(proof)
+		if mintErr != nil {
+			return mintErr
+		}
+		*slot = replaySlotState{
+			owner: callerOwner, ownerKey: callerKey, txID: ctrl.TxID,
+			phase: rpc.ReplayPhaseCommitted, cut: nowCut, exportGeneration: exportGen,
+			denialReceipt: cert, outcome: replaySlotOutcomeDenied, configuredKey: ctrl.ConfiguredKey,
+		}
+		output.ReplayResult = slot.toReplayResult(false, nil)
+		return nil
+	}
+	if len(candidate) == 0 {
+		return errors.New("replay renew produced an empty wire candidate")
+	}
+	if len(candidate)+message.HeaderLen > len(session.writeBuf.Buffer()) {
+		return message.ErrAttributesTooLarge
+	}
+	candHash := sha256.Sum256(candidate)
+	digest := computeReplayDigest(
+		session.connectionID, peer.sourceOwner, ctrl.TxID, nowCut, exportGen,
+		false, true, 0, fam, addPath, keyHash, candHash,
+		sourceKind, sourceOwner, sourceConnID, sourceReceipt, sourceMessageID,
+		originReceipt, directSeq, recipeEpoch, renewRevision,
+	)
+	*slot = replaySlotState{
+		owner: callerOwner, ownerKey: callerKey, txID: ctrl.TxID,
+		phase: rpc.ReplayPhasePrepared, cut: nowCut, exportGeneration: exportGen,
+		digest: digest, candidateHash: candHash, outcome: replaySlotOutcomeRestored,
+		configuredKey: ctrl.ConfiguredKey, family: fam, addPath: addPath, pathID: pathID,
+		keyNLRIHash: keyHash, sourceKind: sourceKind, sourceOwner: sourceOwner,
+		sourceConnID: sourceConnID, sourceReceipt: sourceReceipt,
+		sourceMessageID: sourceMessageID, sourcePolicyEpoch: sourcePolicyEpoch,
+		sourcePathID: sourcePathID, sourceAddPath: sourceAddPath, originReceipt: originReceipt,
+		directSeq: directSeq, recipeEpoch: recipeEpoch, forwardRail: forwardRail,
+		receivedPeer: receivedPeer, receivedGen: receivedGen,
+		renewOwner: renewOwner, renewRevision: renewRevision,
+	}
+	output.ReplayResult = slot.toReplayResult(false, candidate)
+	return nil
+}
+
+func (a *reactorAPIAdapter) recordReplayCancelled(
+	ctx context.Context,
+	session *Session,
+	callerKey string,
+	callerOwner plugin.SelectedOwner,
+	txID, currentCut uint64,
+	output *rpc.UpdateRouteOutput,
+) error {
+	if err := session.acquireWriteContext(ctx, fwdWriteDeadline()); err != nil {
+		return err
+	}
+	defer session.releaseWrites()
+	if !session.replaySessionLive(nil) {
+		return rpc.ErrTargetSessionRetired
+	}
+	if slot, err := session.replayRegister.allocSlot(callerKey, callerOwner, txID); err == nil {
+		slot.phase = rpc.ReplayPhaseCancelled
+		slot.cut = currentCut
+	}
+	output.ReplayResult = &rpc.ReplayResult{TxID: txID, Phase: rpc.ReplayPhaseCancelled}
+	return nil
+}
+
+func (a *reactorAPIAdapter) resolveExportOfferOwner(peer *Peer, excludedOwner string) (plugin.SelectedOwner, error) {
+	if a.r.exportOfferOwnerSeam != nil {
+		return a.r.exportOfferOwnerSeam(peer, excludedOwner)
+	}
+	snapshot := peer.selectedOwnerSnapshot()
+	if snapshot == nil {
+		return plugin.SelectedOwner{}, errors.New("current-export-offer: destination has no configured exporting owner")
+	}
+	if snapshot.err != nil {
+		return plugin.SelectedOwner{}, errors.New("current-export-offer: destination has no configured exporting owner")
+	}
+	if !snapshot.owner.IsSet() {
+		return plugin.SelectedOwner{}, errors.New("current-export-offer: destination has no configured exporting owner")
+	}
+	ownerName := snapshot.owner.Name()
+	if excludedOwner != "" && ownerName == excludedOwner {
+		return plugin.SelectedOwner{}, errors.New("current-export-offer: configured exporting owner is excluded")
+	}
+	if a.r.api == nil {
+		return plugin.SelectedOwner{}, errors.New("current-export-offer: plugin server is unavailable")
+	}
+	owner, declared, err := a.r.api.CurrentExportOfferOwner(ownerName)
+	if err != nil {
+		return plugin.SelectedOwner{}, err
+	}
+	if !declared {
+		return plugin.SelectedOwner{}, fmt.Errorf("current-export-offer: exporting process %q did not declare current-export-offer", ownerName)
+	}
+	return owner, nil
+}
+
+func (a *reactorAPIAdapter) classifyLocalReplaySource(
+	peer *Peer,
+	session *Session,
+	fam family.Family,
+	keyNLRI []byte,
+	pathID uint32,
+	addPath bool,
+	batch *bgptypes.NLRIBatch,
+) (sourceKind uint8, originReceipt, directSeq, recipeEpoch uint64) {
+	if batch.ReplayControl.ConfiguredKey {
+		if _, epoch, ok := peer.configuredRecipeForKey(session, fam, keyNLRI, addPath); ok {
+			return replaySourceKindConfigured, 0, 0, epoch
+		}
+		return replaySourceKindConfigured, 0, 0, peer.configuredRecipeEpoch.Load()
+	}
+	if batch.OriginAdmissionID != 0 && a.r.originReceipts != nil {
+		if err := a.r.originReceipts.isReceiptCurrent(batch.OriginAdmissionID, peer.sourceOwner, fam, keyNLRI, pathID, addPath); err == nil {
+			return replaySourceKindOriginReceipt, batch.OriginAdmissionID, 0, 0
+		}
+	}
+	if seq, ok := a.r.directOrigins.isContributionCurrent(peer, fam, keyNLRI, pathID, addPath, 0); ok {
+		return replaySourceKindDirectOrigin, 0, seq, 0
+	}
+	if _, epoch, ok := peer.configuredRecipeForKey(session, fam, keyNLRI, addPath); ok {
+		return replaySourceKindConfigured, 0, 0, epoch
+	}
+	return replaySourceKindLocalOther, 0, 0, 0
+}
+
+func (a *reactorAPIAdapter) verifyReplaySourceLive(
+	peer *Peer,
+	session *Session,
+	fam family.Family,
+	keyNLRI []byte,
+	pathID uint32,
+	addPath bool,
+	sourceKind uint8,
+	sourceOwner, sourceConnID, sourceReceipt, sourcePolicyEpoch uint64,
+	originReceipt, directSeq, recipeEpoch uint64,
+	callerOwner plugin.SelectedOwner,
+) error {
+	switch sourceKind {
+	case replaySourceKindConfigured:
+		_, curEpoch, ok := peer.configuredRecipeForKey(session, fam, keyNLRI, addPath)
+		if !ok {
+			return errReplaySourceRevoked
+		}
+		if curEpoch != recipeEpoch {
+			return errReplaySourceRevoked
+		}
+		return nil
+	case replaySourceKindReceived:
+		if err := sourceReceipts.verifyLiveSource(sourceReceipt, sourceOwner, sourceConnID, sourcePolicyEpoch, callerOwner); err != nil {
+			return fmt.Errorf("%w: %w", errReplaySourceRevoked, err)
+		}
+		return nil
+	case replaySourceKindOriginReceipt:
+		if err := a.r.originReceipts.isReceiptCurrent(originReceipt, peer.sourceOwner, fam, keyNLRI, pathID, addPath); err != nil {
+			return fmt.Errorf("%w: %w", errReplaySourceRevoked, err)
+		}
+		return nil
+	case replaySourceKindDirectOrigin:
+		if _, ok := a.r.directOrigins.isContributionCurrent(peer, fam, keyNLRI, pathID, addPath, directSeq); !ok {
+			return errReplaySourceRevoked
+		}
+		return nil
+	case replaySourceKindLocalOther:
+		return nil
+	default:
+		return errReplaySourceRevoked
+	}
+}
+
+func (a *reactorAPIAdapter) planForwardReplay(
+	ctx context.Context,
+	sel *selector.Selector,
+	peer *Peer,
+	_ *Session,
+	batch *bgptypes.NLRIBatch,
+	sender plugin.Sender,
+	sourceReceipt, sourceOwner, sourceConnID, sourcePolicyEpoch, sourceMessageID uint64,
+	sourcePathID uint32,
+	sourceAddPath bool,
+) (replayForwardPlan, error) {
+	working := *batch
+	if !working.ReplaySource.Named() && sourceOwner != 0 && sourceConnID != 0 {
+		working.ReplaySource.Owner = sourceOwner
+		working.ReplaySource.ConnectionID = sourceConnID
+		working.ReplaySource.Message = sourceMessageID
+		working.ReplaySource.Path = sourcePathID
+		working.ReplaySource.AddPath = sourceAddPath
+	}
+	if working.SourcePolicyEpoch == 0 {
+		working.SourcePolicyEpoch = sourcePolicyEpoch
+	}
+	receipt := sourceReceipt
+	if receipt == 0 {
+		if !working.ReplaySource.Named() {
+			return replayForwardPlan{}, errRelayOriginalSource
+		}
+		var err error
+		receipt, err = sourceReceipts.originalReceipt(working.ReplaySource.Owner, working.ReplaySource.ConnectionID)
+		if err != nil {
+			return replayForwardPlan{}, err
+		}
+	}
+	if working.ReplaySource.Peer == "" && receipt != 0 && working.ReplaySource.Owner != 0 {
+		if src := sourceReceipts.recoverySource(receipt, working.ReplaySource.Owner); src.ok {
+			working.ReplaySource.Peer = src.strAdr
+		}
+	}
+	metadata, err := replayPolicyMetadata(working.PrePolicyMeta)
+	if err != nil {
+		return replayForwardPlan{}, err
+	}
+	routes, err := replayStoredRoutes(&working, receipt)
+	if err != nil {
+		return replayForwardPlan{}, err
+	}
+	var plan replayForwardPlan
+	relay := relayReplay{heldReceipt: working.SentOwnerMessage, metadata: metadata, plan: &plan}
+	if err := a.relayRoutesToPeers(ctx, sel, []*Peer{peer}, routes, sender, nil, relay); err != nil {
+		if errors.Is(err, errAllDestinationsSuppressed) {
+			plan.denied = true
+			return plan, nil
+		}
+		return replayForwardPlan{}, err
+	}
+	return plan, nil
+}
+
+func (a *reactorAPIAdapter) planOriginatedReplay(
+	peer *Peer,
+	session *Session,
+	batch *bgptypes.NLRIBatch,
+	staleLevel uint8,
+	addPath bool,
+) ([]byte, bool, uint64, error) {
+	if staleLevel == 0 {
+		staleLevel = batch.Stale
+	}
+	// Decide whether to evaluate over pre-policy input or sent view:
+	// - Fresh (staleLevel == 0): always pre-policy input.
+	// - Stale (staleLevel > 0): opted-only rail with unchanged policy uses sent
+	//   view; no-opted-rail or whole-chain (judgeAll) uses pre-policy input!
+	usePrePolicy := true
+	if staleLevel > 0 {
+		chain := staleChainFor(peer, batch.SentOwnerMessage)
+		opted := a.r.readvertises(chain)
+		if opted && !chain.judgeAll {
+			usePrePolicy = false
+		}
+	}
+
+	working := *batch
+	if usePrePolicy {
+		if _, _, err := replayInputMPNextHop(&working); err != nil {
+			return nil, false, 0, err
+		}
+		working.NextHop = replayInputNextHop(&working)
+		working.Wire = replayInputWire(&working)
+	}
+
+	nc := peer.negotiated.Load()
+	if nc == nil {
+		return nil, false, 0, rpc.ErrTargetSessionRetired
+	}
+	isIBGP := peer.IsIBGP()
+	nh, nhErr := peer.resolveNextHop(session, working.NextHop, working.Family)
+	if nhErr != nil && working.Family.NeedsNextHop() {
+		return nil, false, 0, nhErr
+	}
+	facts := announceFactsFor(peer, working.Family, nh, isIBGP, nc)
+	facts.addPath = addPath
+
+	attrHandle := getBuildBuf()
+	nlriHandle := getBuildBuf()
+	defer putBuildBuf(attrHandle)
+	defer putBuildBuf(nlriHandle)
+
+	upd, buildErr := a.buildBatchAnnounceUpdate(attrHandle.Buf, nlriHandle.Buf, working, facts)
+	if buildErr != nil {
+		return nil, false, 0, buildErr
+	}
+	if upd == nil {
+		return nil, false, 0, errors.New("replay offer: failed to build UPDATE")
+	}
+	return a.evaluateOriginatedUpdatePlan(peer, session, upd, staleLevel, batch.SentOwnerMessage, working.PrePolicyMeta)
+}
+
+func (a *reactorAPIAdapter) evaluateOriginatedUpdatePlan(
+	peer *Peer,
+	session *Session,
+	update *message.Update,
+	staleLevel uint8,
+	sentReceipt uint64,
+	_ map[string]any,
+) ([]byte, bool, uint64, error) {
+	handle := getBuildBuf()
+	defer putBuildBuf(handle)
+
+	body, ok := updateBody(handle.Buf, update)
+	if !ok {
+		return nil, false, 0, errors.New("replay offer: UPDATE body could not be encoded")
+	}
+	if len(body) == 0 {
+		return nil, false, 0, errors.New("replay offer: UPDATE body could not be encoded")
+	}
+	body = bytes.Clone(body)
+
+	// Stale rail evaluation when staleLevel > 0 and an opted-in chain exists.
+	if staleLevel > 0 {
+		chain := staleChainFor(peer, sentReceipt)
+		if a.r.readvertises(chain) {
+			facts, _ := peer.exportGateFacts()
+			res, ran := a.r.runStaleChain(chain, facts.filterInfo, body, staleLevel)
+			if ran {
+				if res.failed {
+					return nil, false, 0, errors.New("stale export policy evaluation failed")
+				}
+				if res.outcome.Action != policychain.OutcomeAccept {
+					return nil, true, chain.generation, nil
+				}
+				if res.modifiedPayload != nil {
+					body = bytes.Clone(res.modifiedPayload)
+				}
+				shaped, err := shapeOriginatedReplayBody(session, body, res.modifiedPayload != nil)
+				return shaped, false, chain.generation, err
+			}
+		}
+	}
+
+	facts, pending := peer.exportGateFacts()
+	exportGen := facts.exportGeneration
+	suppress, override, _ := a.r.exportFilterFromFacts(peer, facts, pending, body)
+	if suppress {
+		return nil, true, exportGen, nil
+	}
+	overridden := false
+	if override != nil {
+		body = bytes.Clone(override)
+		overridden = true
+		if !bodyIsReachable(body) {
+			return body, true, exportGen, nil
+		}
+	}
+	shaped, err := shapeOriginatedReplayBody(session, body, overridden)
+	if err != nil {
+		return nil, false, 0, err
+	}
+	if shaped == nil {
+		return nil, true, exportGen, nil
+	}
+	return shaped, false, exportGen, nil
+}
+
+func shapeOriginatedReplayBody(s *Session, body []byte, overridden bool) ([]byte, error) {
+	nextHop := payloadNextHop(body)
+	profile := attribute.MPNextHopProfile(attribute.AFI(nextHop.mpFamily.AFI), attribute.SAFI(nextHop.mpFamily.SAFI))
+	err := message.ValidateMPNextHop(profile, int(nextHop.mpWireLen), nextHop.mp, nextHop.mpLL)
+	extended := false
+	if s.negotiated != nil {
+		extended = s.negotiated.ExtendedNextHopAFI(capability.Family{
+			AFI: nextHop.mpFamily.AFI, SAFI: nextHop.mpFamily.SAFI,
+		}) == capability.AFIIPv6
+	}
+	if profile.ExtendedIPv6 && nextHop.mpIPv6 && !extended {
+		err = message.ErrUnicastNextHopUnusable
+	}
+	if nextHop.linkLocalOnly() && (profile.IPv6Roles || profile.ExtendedIPv6) {
+		if !attribute.LinkLocalOnlyNextHopPermitted(profile.ExtendedIPv6,
+			s.negotiated != nil && s.negotiated.LinkLocalNextHop, extended) {
+			err = message.ErrUnicastNextHopUnusable
+		}
+	}
+	if err != nil {
+		return nil, err
+	}
+	if nextHop.has(s.settings.Address) {
+		return nil, nil
+	}
+	stripAIGP := aigpPresent(body) && (!s.settings.AIGPEnabled() || !s.aigpOriginAllowed(body))
+	sections, parseErr := wire.ParseUpdateSections(body)
+	if parseErr != nil {
+		return nil, parseErr
+	}
+	attrs := sections.Attrs(body)
+	if !stripAIGP && (!overridden || !message.MPAttributesTrail(attrs)) {
+		return body, nil
+	}
+	upd := message.Update{
+		WithdrawnRoutes: sections.Withdrawn(body),
+		PathAttributes:  attrs,
+		NLRI:            sections.NLRI(body),
+	}
+	if overridden && message.MPAttributesTrail(upd.PathAttributes) {
+		ordered := make([]byte, len(upd.PathAttributes))
+		message.WriteMPAttributesFirst(ordered, upd.PathAttributes)
+		upd.PathAttributes = ordered
+	}
+	if stripAIGP {
+		stripped := make([]byte, len(upd.PathAttributes))
+		upd.PathAttributes = stripAIGPAttributes(stripped, upd.PathAttributes)
+	}
+	handle := getBuildBuf()
+	defer putBuildBuf(handle)
+	out, ok := updateBody(handle.Buf, &upd)
+	if !ok {
+		return nil, message.ErrAttributesTooLarge
+	}
+	return bytes.Clone(out), nil
+}
+
+func (a *reactorAPIAdapter) buildUpdateFromStoredOffer(peer *Peer, _ *Session, stored *rpc.StoredRoute, fam family.Family, addPath bool) (*message.Update, error) {
+	rawNLRI, err := hex.DecodeString(stored.NLRIHex)
+	if err != nil {
+		return nil, errRelayHex
+	}
+	rawAttrs, err := hex.DecodeString(stored.AttrHex)
+	if err != nil {
+		return nil, errRelayHex
+	}
+	if addPath && stored.NLRIFraming == rpc.NLRIFramingPrefixOnly {
+		prefixed := make([]byte, 4+len(rawNLRI))
+		binary.BigEndian.PutUint32(prefixed[:4], stored.PathID)
+		copy(prefixed[4:], rawNLRI)
+		rawNLRI = prefixed
+	}
+	if fam == family.IPv4Unicast && stored.NextHopHex == "" {
+		return &message.Update{PathAttributes: rawAttrs, NLRI: rawNLRI}, nil
+	}
+	rawNH, err := hex.DecodeString(stored.NextHopHex)
+	if err != nil {
+		return nil, errRelayHex
+	}
+	if fam == family.IPv4Unicast && len(rawNH) == 4 {
+		return &message.Update{PathAttributes: rawAttrs, NLRI: rawNLRI}, nil
+	}
+	// Construct MP_REACH_NLRI attribute wrapping (fam, rawNH, rawNLRI) ahead of non-MP attrs.
+	mpVal := make([]byte, 0, 5+len(rawNH)+len(rawNLRI))
+	mpVal = append(mpVal, byte(fam.AFI>>8), byte(fam.AFI), byte(fam.SAFI), byte(len(rawNH)))
+	mpVal = append(mpVal, rawNH...)
+	mpVal = append(mpVal, 0)
+	mpVal = append(mpVal, rawNLRI...)
+	flags := attribute.FlagOptional
+	var mpAttr []byte
+	if len(mpVal) > 255 {
+		flags |= attribute.FlagExtLength
+		mpAttr = make([]byte, 4+len(mpVal))
+		mpAttr[0], mpAttr[1] = byte(flags), byte(attribute.AttrMPReachNLRI)
+		binary.BigEndian.PutUint16(mpAttr[2:4], uint16(len(mpVal))) //nolint:gosec // bounded UPDATE size
+		copy(mpAttr[4:], mpVal)
+	} else {
+		mpAttr = make([]byte, 3+len(mpVal))
+		mpAttr[0], mpAttr[1], mpAttr[2] = byte(flags), byte(attribute.AttrMPReachNLRI), byte(len(mpVal))
+		copy(mpAttr[3:], mpVal)
+	}
+	combined := make([]byte, 0, len(mpAttr)+len(rawAttrs))
+	combined = append(combined, mpAttr...)
+	combined = append(combined, rawAttrs...)
+	_ = peer
+	return &message.Update{PathAttributes: combined}, nil
+}
+
+func synthesizeSingleKeyWithdrawal(fam family.Family, keyNLRI []byte) []byte {
+	if fam == family.IPv4Unicast {
+		out := make([]byte, 4+len(keyNLRI))
+		binary.BigEndian.PutUint16(out[0:2], uint16(len(keyNLRI))) //nolint:gosec // bounded key NLRI
+		copy(out[2:2+len(keyNLRI)], keyNLRI)
+		return out
+	}
+	mpLen := 3 + len(keyNLRI)
+	var attr []byte
+	if mpLen > 255 {
+		attr = make([]byte, 4+mpLen)
+		attr[0] = byte(attribute.FlagOptional | attribute.FlagExtLength)
+		attr[1] = byte(attribute.AttrMPUnreachNLRI)
+		binary.BigEndian.PutUint16(attr[2:4], uint16(mpLen)) //nolint:gosec // bounded key NLRI
+		attr[4], attr[5], attr[6] = byte(fam.AFI>>8), byte(fam.AFI), byte(fam.SAFI)
+		copy(attr[7:], keyNLRI)
+	} else {
+		attr = make([]byte, 3+mpLen)
+		attr[0] = byte(attribute.FlagOptional)
+		attr[1] = byte(attribute.AttrMPUnreachNLRI)
+		attr[2] = byte(mpLen)
+		attr[3], attr[4], attr[5] = byte(fam.AFI>>8), byte(fam.AFI), byte(fam.SAFI)
+		copy(attr[6:], keyNLRI)
+	}
+	out := make([]byte, 4+len(attr))
+	binary.BigEndian.PutUint16(out[2:4], uint16(len(attr))) //nolint:gosec // bounded attr
+	copy(out[4:], attr)
+	return out
+}
+
+func extractSingleKeyNLRI(body []byte, fam family.Family, _ bool, withdraw bool) ([]byte, error) {
+	sec, err := wire.ParseUpdateSections(body)
+	if err != nil {
+		return nil, err
+	}
+	if withdraw {
+		if w := sec.Withdrawn(body); len(w) > 0 && fam == family.IPv4Unicast {
+			return w, nil
+		}
+		_, _, val, found := attribute.AttrFind(sec.Attrs(body), attribute.AttrMPUnreachNLRI)
+		if !found {
+			return nil, wire.ErrUpdateTruncated
+		}
+		if len(val) < 3 {
+			return nil, wire.ErrUpdateTruncated
+		}
+		mpFam, off, err := pathsLimitMP(val, false)
+		if err != nil {
+			return nil, errAdjOutProvenance
+		}
+		if mpFam != fam {
+			return nil, errAdjOutProvenance
+		}
+		return val[off:], nil
+	}
+	if n := sec.NLRI(body); len(n) > 0 && fam == family.IPv4Unicast {
+		return n, nil
+	}
+	_, _, val, found := attribute.AttrFind(sec.Attrs(body), attribute.AttrMPReachNLRI)
+	if !found {
+		return nil, wire.ErrUpdateTruncated
+	}
+	if len(val) < 5 {
+		return nil, wire.ErrUpdateTruncated
+	}
+	mpFam, off, err := pathsLimitMP(val, true)
+	if err != nil {
+		return nil, errAdjOutProvenance
+	}
+	if mpFam != fam {
+		return nil, errAdjOutProvenance
+	}
+	return val[off:], nil
+}
+
+func patchSingleKeyPathID(body []byte, fam family.Family, withdraw bool, pathID uint32) {
+	sec, err := wire.ParseUpdateSections(body)
+	if err != nil {
+		return
+	}
+	if withdraw {
+		if w := sec.Withdrawn(body); len(w) >= 4 && fam == family.IPv4Unicast {
+			binary.BigEndian.PutUint32(w[:4], pathID)
+			return
+		}
+		_, _, val, found := attribute.AttrFind(sec.Attrs(body), attribute.AttrMPUnreachNLRI)
+		if !found {
+			return
+		}
+		if len(val) < 7 {
+			return
+		}
+		mpFam, off, err := pathsLimitMP(val, false)
+		if err != nil {
+			return
+		}
+		if mpFam != fam {
+			return
+		}
+		if len(val[off:]) < 4 {
+			return
+		}
+		binary.BigEndian.PutUint32(val[off:off+4], pathID)
+		return
+	}
+	if n := sec.NLRI(body); len(n) >= 4 && fam == family.IPv4Unicast {
+		binary.BigEndian.PutUint32(n[:4], pathID)
+		return
+	}
+	_, _, val, found := attribute.AttrFind(sec.Attrs(body), attribute.AttrMPReachNLRI)
+	if !found {
+		return
+	}
+	if len(val) < 9 {
+		return
+	}
+	mpFam, off, err := pathsLimitMP(val, true)
+	if err != nil {
+		return
+	}
+	if mpFam != fam {
+		return
+	}
+	if len(val[off:]) < 4 {
+		return
+	}
+	binary.BigEndian.PutUint32(val[off:off+4], pathID)
+}

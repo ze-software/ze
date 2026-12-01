@@ -64,7 +64,12 @@ type adjRIBOut struct {
 	// one record for each source whose receipt of the key an invalidation still
 	// open removed in this session: the records live only for that window.
 	released map[adjOutKey][]adjOutReleased
-	pending  bool
+	// outputCut is a monotonic per-Session ownership/arbitration fence, advanced
+	// under mu on every native Adj-RIB-Out mutation (install, replace, delete,
+	// owed/contested/tombstone/released/PATHS-LIMIT changes). Never wraps or
+	// resets on a live session; invalidates when the session retires.
+	outputCut uint64
+	pending   bool
 	// suppressed counts the routes this peer was NOT sent because it already
 	// held them. A suppression and a drop are different outcomes and an operator
 	// must be able to tell them apart (ai/rules/principles.md), so the count is
@@ -202,6 +207,7 @@ func (a *adjRIBOut) owe(key adjOutKey, session *Session, fam family.Family, raw 
 	record := &adjOutOwed{session: session, family: fam, nlri: append([]byte(nil), raw...),
 		done: make(chan struct{})}
 	a.owed[key] = record
+	a.outputCut++
 	return record
 }
 
@@ -343,6 +349,7 @@ func (a *adjRIBOut) removeOwed(key adjOutKey, record *adjOutOwed) {
 		return
 	}
 	delete(a.owed, key)
+	a.outputCut++
 	close(record.done)
 }
 
@@ -350,6 +357,9 @@ func (a *adjRIBOut) removeOwed(key adjOutKey, record *adjOutOwed) {
 // every waiter: the session that owed the keys is gone, and so is every route
 // the keys could have replaced. MUST be called with mu held.
 func (a *adjRIBOut) dropOwed() {
+	if len(a.owed) != 0 {
+		a.outputCut++
+	}
 	for _, record := range a.owed {
 		close(record.done)
 	}
@@ -393,6 +403,7 @@ func (a *adjRIBOut) setOwner(key *adjOutKey, entry *adjRIBOutRoute, owner adjOut
 		}
 	}
 	entry.owner = owner
+	a.outputCut++
 }
 
 // releasePath drops a recorded slot's identifier reservation and derived
@@ -405,6 +416,7 @@ func (a *adjRIBOut) releasePath(key *adjOutKey, entry *adjRIBOutRoute) {
 		delete(a.sourcePaths, adjOutSourceKeyFor(key, entry.owner))
 	}
 	fwdPathIDs.release(key.path.received)
+	a.outputCut++
 }
 
 // adjRIBOutRoute retains no forwarded attributes. Local advertisements share
@@ -433,6 +445,7 @@ func (a *adjRIBOut) tombstone(key adjOutKey) {
 		a.tombstones = make(map[adjOutKey]struct{})
 	}
 	a.tombstones[key] = struct{}{}
+	a.outputCut++
 }
 
 // tombstoned reports whether key is tombstoned. The emptiness test keeps the
@@ -475,7 +488,22 @@ func (a *adjRIBOut) clearRoutes() {
 	a.tombstones = nil
 	a.released = nil
 	a.dropOwed()
+	a.outputCut++
 	a.pending = false
+}
+
+// currentOutputCut returns the monotonic output cut bound to session, or false
+// if the table is no longer bound to session.
+func (a *adjRIBOut) currentOutputCut(session *Session) (uint64, bool) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.session == nil && session != nil {
+		a.session = session
+	}
+	if a.session != session {
+		return 0, false
+	}
+	return a.outputCut, true
 }
 
 // adjRIBOutSignature borrows the normalized attributes of one outgoing path.

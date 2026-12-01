@@ -340,6 +340,9 @@ type Reactor struct {
 	// TO. Nil in production. See filterTransport (filter_chain.go) for which
 	// branches need it.
 	filterTransportSeam filterTransport
+	// exportOfferOwnerSeam replaces plugin-server lookup for CurrentExportOffer
+	// renewal in unit tests. Nil in production.
+	exportOfferOwnerSeam func(peer *Peer, excludedOwner string) (plugin.SelectedOwner, error)
 
 	// Recent UPDATE cache for efficient forwarding via update-id
 	recentUpdates *RecentUpdateCache

@@ -5,12 +5,14 @@
 package reactor
 
 import (
+	"bytes"
 	"context"
 	"encoding/binary"
 	"net/netip"
 	"reflect"
 
 	"github.com/ze-software/ze/internal/component/bgp/message"
+	"github.com/ze-software/ze/internal/core/bgp/attribute"
 	"github.com/ze-software/ze/internal/core/bgp/msgtype"
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/report"
@@ -238,6 +240,7 @@ func (p *Peer) deliverStaticRouteDelta(wanted []StaticRoute) {
 	if len(announce) == 0 && len(withdraw) == 0 {
 		return
 	}
+	p.configuredRecipeEpoch.Add(1)
 
 	// A peer with no negotiated capabilities has no established session to
 	// deliver on. Answering rather than assuming a default keeps this path from
@@ -486,4 +489,96 @@ func (p *Peer) warnStaticNextHopUnresolved(addr string, prefix netip.Prefix, nhE
 	report.RaiseErrorFixOnce(reportSourceBGP, codeDoctorBGPRouteNotSent, subject,
 		report.FitMessage("BGP static route "+prefixStr+" was not sent to peer "+subject+": next-hop resolution failed: "+nhErr.Error()),
 		fixRouteNotSent, wellKnownScanLogInterval)
+}
+
+// configuredStaticRecipeForKey checks whether this peer still has a live
+// configured static route matching (fam, keyNLRI, addPath) on a negotiated
+// family, and if so builds a fresh pre-gate UPDATE for transactional renewal or
+// restoration.
+func (p *Peer) configuredStaticRecipeForKey(session *Session, fam family.Family, keyNLRI []byte, addPath bool) (*message.Update, uint64, bool) {
+	if p == nil {
+		return nil, 0, false
+	}
+	if session == nil {
+		return nil, 0, false
+	}
+	if len(keyNLRI) == 0 {
+		return nil, 0, false
+	}
+	nc := p.negotiated.Load()
+	if nc == nil {
+		return nil, 0, false
+	}
+	if !nc.Has(fam) {
+		return nil, 0, false
+	}
+	epoch := p.configuredRecipeEpoch.Load()
+	routes := p.staticRoutes()
+	prefixSIDAllowed := p.prefixSIDAllowed()
+	for i := range routes {
+		route := &routes[i]
+		if route.Family() != fam {
+			continue
+		}
+		nextHop, nhErr := p.resolveNextHop(session, route.NextHop, fam)
+		if nhErr != nil {
+			continue
+		}
+		ub := message.GetUpdateBuilder(p.settings.LocalAS, p.IsIBGP(), p.asn4(), addPath)
+		update, buildErr := buildStaticRouteUpdateNew(ub, route, nextHop, p.linkLocalNextHopFor(session, nextHop, fam), p.sendCtx.Load(), prefixSIDAllowed)
+		if buildErr != nil {
+			message.PutUpdateBuilder(ub)
+			continue
+		}
+		if update == nil {
+			message.PutUpdateBuilder(ub)
+			continue
+		}
+		if updateMatchesKeyNLRI(update, fam, keyNLRI) {
+			cloned := cloneMessageUpdate(update)
+			message.PutUpdateBuilder(ub)
+			return cloned, epoch, true
+		}
+		message.PutUpdateBuilder(ub)
+	}
+	return nil, 0, false
+}
+
+func updateMatchesKeyNLRI(update *message.Update, fam family.Family, keyNLRI []byte) bool {
+	if update == nil {
+		return false
+	}
+	if len(keyNLRI) == 0 {
+		return false
+	}
+	if fam == family.IPv4Unicast && len(update.NLRI) > 0 {
+		return bytes.Equal(update.NLRI, keyNLRI)
+	}
+	_, _, val, found := attribute.AttrFind(update.PathAttributes, attribute.AttrMPReachNLRI)
+	if !found {
+		return false
+	}
+	if len(val) < 5 {
+		return false
+	}
+	mpFam, off, err := pathsLimitMP(val, true)
+	// refuse-by-default: guards configuredStaticRecipeForKey -- malformed MP_REACH cannot match a configured recipe key, so returning false fails closed
+	if err != nil {
+		return false
+	}
+	if mpFam != fam {
+		return false
+	}
+	return bytes.Equal(val[off:], keyNLRI)
+}
+
+func cloneMessageUpdate(u *message.Update) *message.Update {
+	if u == nil {
+		return nil
+	}
+	return &message.Update{
+		WithdrawnRoutes: bytes.Clone(u.WithdrawnRoutes),
+		PathAttributes:  bytes.Clone(u.PathAttributes),
+		NLRI:            bytes.Clone(u.NLRI),
+	}
 }

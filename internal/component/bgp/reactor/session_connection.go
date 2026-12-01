@@ -1074,6 +1074,7 @@ func (s *Session) clearClosedConn(conn net.Conn) bool {
 	s.conn = nil
 	s.transport.Store(nil)
 	s.socketClosed.Store(nil)
+	s.clearReplayStateLocked()
 	s.writeMu.Unlock()
 	return true
 }

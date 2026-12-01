@@ -27,7 +27,7 @@ import (
 // both readers refuse the same malformed set. The input chooses the bytes
 // export policy reads and grants nothing: the receipt and the destination
 // binding stay the write authority.
-func prePolicyFromMeta(meta map[string]any, replay bool, sentOwnerMessage uint64) (wireu.PrePolicyInput, map[string]any, error) {
+func prePolicyFromMeta(meta map[string]any, replay bool, sentOwnerMessage uint64, replayAction bgptypes.ReplayAction) (wireu.PrePolicyInput, map[string]any, error) {
 	rail, err := prePolicyText(meta, bgptypes.PrePolicyRailMeta)
 	if err != nil {
 		return wireu.PrePolicyInput{}, nil, err
@@ -51,10 +51,10 @@ func prePolicyFromMeta(meta map[string]any, replay bool, sentOwnerMessage uint64
 	if rail == nil && asn4 == nil && attributes == nil && mpNextHop == nil && policyMeta == nil {
 		return wireu.PrePolicyInput{}, nil, nil
 	}
-	if !replay {
+	if !replay && replayAction != bgptypes.ReplayActionOffer {
 		return wireu.PrePolicyInput{}, nil, errors.New("an export input (pre-policy-*) is accepted only on a replay")
 	}
-	if sentOwnerMessage == 0 {
+	if sentOwnerMessage == 0 && replayAction != bgptypes.ReplayActionOffer {
 		return wireu.PrePolicyInput{}, nil, errors.New("an export input (pre-policy-*) needs the sent receipt of the advertisement it restates")
 	}
 	if attributes == nil {

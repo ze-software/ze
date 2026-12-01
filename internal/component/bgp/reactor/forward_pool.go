@@ -139,6 +139,14 @@ type fwdItem struct {
 	// Peer.fwdChannelPending. safeBatchHandle takes the count back once the
 	// item is written, and only for an item carrying this mark.
 	channelCounted bool
+	// replayTransition and replayPriorReceipt are writer-owned sent-event
+	// transition markers ("policy-withdrawn" or "policy-restored") and the prior
+	// receipt S they settle; never populated from caller RouteMeta.
+	replayTransition   string
+	replayPriorReceipt uint64
+	// replayRestore authorizes a transactional policy-restored write of a
+	// source-owned path whose cut and authority were verified under writeMu.
+	replayRestore bool
 }
 
 // countOnChannel counts the item in its destination's Peer.fwdChannelPending

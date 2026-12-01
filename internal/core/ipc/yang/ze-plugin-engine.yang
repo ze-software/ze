@@ -1163,6 +1163,12 @@ module ze-plugin-engine {
                 ze:help "Whether export policy restored a previously denied route";
                 description "True when the prepared or committed transition represents W-to-S2 restoration.";
             }
+            leaf status-only {
+                type boolean;
+                default false;
+                ze:help "Whether this answer came from a settlement-register probe";
+                description "True when status, cancel, or ack answered from the fixed per-session settlement register without candidate wire bytes.";
+            }
         }
         list admissions {
             key "family key-nlri destination peer-owner";

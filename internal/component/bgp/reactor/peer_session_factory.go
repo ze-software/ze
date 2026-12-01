@@ -64,6 +64,7 @@ func (p *Peer) newSessionWithEpoch(epoch negotiationEpoch) *Session {
 	session.prefixMetricsRetired = &p.stopping
 	session.onPrefixMetricFamily = p.recordPrefixMetricFamily
 	if p.reactor != nil {
+		session.egressGatePeer = p
 		session.egressRouteFilter = p.egressGate(session)
 		session.prefixMetrics = p.reactor.rmetrics
 	}

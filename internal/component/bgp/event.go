@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"net/netip"
+	"strconv"
 	"strings"
 
 	bgptypes "github.com/ze-software/ze/internal/component/bgp/types"
@@ -148,6 +149,9 @@ func ParseEvent(data []byte) (*Event, error) {
 			if rawData, ok := rawPayload["raw"]; ok {
 				parseRawFields(&event, rawData)
 			}
+			if metaData, ok := rawPayload["route-meta"]; ok {
+				parseRouteMetaUint64(&event, metaData)
+			}
 			if nestedData, ok := rawPayload[jsonKey]; ok && len(nestedData) > 0 {
 				// Only use nested data if it's an object (starts with '{'), not a string.
 				if len(nestedData) > 0 && nestedData[0] == '{' {
@@ -223,6 +227,9 @@ func ParseEvent(data []byte) (*Event, error) {
 	if rawData, ok := raw["raw"]; ok {
 		parseRawFields(&event, rawData)
 	}
+	if metaData, ok := raw["route-meta"]; ok {
+		parseRouteMetaUint64(&event, metaData)
+	}
 
 	// Legacy format: Look for family keys at root level (format: "afi/safi").
 	parseFamilyOps(&event, payloadData)
@@ -284,10 +291,12 @@ func parseRawFields(event *Event, rawData json.RawMessage) {
 		AddPath    map[string]bool   `json:"add-path,omitempty"` // RFC 7911: per-family ADD-PATH flags
 		// Pointers keep presence: an absent member and a false or empty one
 		// mean different things (appendPrePolicyJSON).
-		PrePolicyRail       *string `json:"pre-policy-rail"`
-		PrePolicyASN4       *bool   `json:"pre-policy-asn4"`
-		PrePolicyAttributes *string `json:"pre-policy-attributes"`
-		PrePolicyMPNextHop  *string `json:"pre-policy-mp-next-hop"`
+		PrePolicyRail       *string         `json:"pre-policy-rail"`
+		PrePolicyASN4       *bool           `json:"pre-policy-asn4"`
+		PrePolicyAttributes *string         `json:"pre-policy-attributes"`
+		PrePolicyMPNextHop  *string         `json:"pre-policy-mp-next-hop"`
+		ReplayTransition    string          `json:"replay-transition,omitempty"`
+		ReplayPriorReceipt  json.RawMessage `json:"replay-prior-receipt,omitempty"`
 	}
 	if err := json.Unmarshal(rawData, &rawFields); err == nil {
 		// A sent event whose input does not decode still stores its route: the
@@ -295,6 +304,13 @@ func parseRawFields(event *Event, rawData json.RawMessage) {
 		// stores it reports why (Event.PrePolicyErr).
 		event.PrePolicy, event.PrePolicyErr = DecodePrePolicyFields(rawFields.PrePolicyRail, rawFields.PrePolicyASN4,
 			rawFields.PrePolicyAttributes, rawFields.PrePolicyMPNextHop)
+		if rawFields.ReplayTransition == bgptypes.ReplayTransitionPolicyWithdrawn ||
+			rawFields.ReplayTransition == bgptypes.ReplayTransitionPolicyRestored {
+			event.ReplayTransition = rawFields.ReplayTransition
+			if prior, ok := parseLosslessJSONUint64(rawFields.ReplayPriorReceipt); ok {
+				event.ReplayPriorReceipt = prior
+			}
+		}
 		if rawFields.Attributes != "" {
 			event.RawAttributes = rawFields.Attributes
 			if b, err := hex.DecodeString(rawFields.Attributes); err == nil {
@@ -365,6 +381,39 @@ func DecodePrePolicyFields(rail *string, asn4 *bool, attributes, mpNextHop *stri
 		input.MPNextHop = decoded
 	}
 	return input, nil
+}
+
+// parseRouteMetaUint64 decodes engine-written uint64 members of route-meta
+// losslessly without passing through float64 (which rounds 9007199254740993
+// to 9007199254740992).
+func parseRouteMetaUint64(event *Event, metaData json.RawMessage) {
+	var fields struct {
+		SourceMessageID json.RawMessage `json:"source-message-id"`
+	}
+	if err := json.Unmarshal(metaData, &fields); err != nil {
+		return
+	}
+	if id, ok := parseLosslessJSONUint64(fields.SourceMessageID); ok {
+		event.SourceMessageID = id
+	}
+}
+
+// parseLosslessJSONUint64 parses a raw JSON unsigned integer token into uint64
+// with full 64-bit precision. Quoted strings, negative numbers, floats, and
+// overflowing values return 0, false.
+func parseLosslessJSONUint64(raw json.RawMessage) (uint64, bool) {
+	trimmed := strings.TrimSpace(string(raw))
+	if trimmed == "" {
+		return 0, false
+	}
+	if trimmed == "null" {
+		return 0, false
+	}
+	val, err := strconv.ParseUint(trimmed, 10, 64)
+	if err != nil {
+		return 0, false
+	}
+	return val, true
 }
 
 // decodeHexFamilyMap decodes all hex strings in a family map to bytes.
@@ -558,6 +607,16 @@ type Event struct {
 	// input, and the RIB that stores the event's routes logs this error: a
 	// refresh of those routes is refused.
 	PrePolicyErr error `json:"-"`
+
+	// ReplayTransition and ReplayPriorReceipt are writer-owned settlement
+	// feedback decoded from raw.replay-transition and raw.replay-prior-receipt
+	// on format=full sent events. Separate from caller RouteMeta.
+	ReplayTransition   string `json:"-"`
+	ReplayPriorReceipt uint64 `json:"-"`
+
+	// SourceMessageID is the received revision decoded losslessly as uint64
+	// from route-meta.source-message-id, avoiding float64 rounding above 2^53.
+	SourceMessageID uint64 `json:"-"`
 
 	// RouteMeta carries route-level metadata through events (e.g., "src-role" for OTC filtering).
 	// Set from ReceivedUpdate.Meta on sent events; stored on Route.Meta in ribOut.

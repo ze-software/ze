@@ -645,6 +645,9 @@ func (s *Session) writeUpdateGated(update *message.Update, gate bool) error {
 			}
 		}
 		if suppress {
+			if s.isHeldReplay() {
+				return s.writeHeldReplayDenialWithdrawal(update)
+			}
 			// Only actual preceding withdrawals earn a SendHold restart.
 			return nil
 		}
@@ -991,6 +994,9 @@ func (s *Session) writeUpdateBody(body []byte, raw bool) (opaque bool, result er
 			// A refusal or retained slot needs no wire bytes. The limit's
 			// admissions and any contested-path elections still stand.
 			committed = true
+			if changes.n > 0 {
+				ownership.table.outputCut++
+			}
 			// draft-abraitis-idr-addpath-paths-limit Section 1
 			ownership.owePathsLimitElections(changes)
 			ownership.applyStaged()
@@ -1052,6 +1058,9 @@ func (s *Session) writeUpdateBody(body []byte, raw bool) (opaque bool, result er
 	}
 	committed = true
 	if pathsLimitCommitted != nil {
+		if pathsLimitCommitted.n > 0 {
+			ownership.table.outputCut++
+		}
 		// draft-abraitis-idr-addpath-paths-limit Section 1
 		ownership.owePathsLimitElections(pathsLimitCommitted)
 	}
@@ -1079,7 +1088,12 @@ func (s *Session) writeUpdateBody(body []byte, raw bool) (opaque bool, result er
 				sourcePeer = ownership.source.addrString
 			}
 		}
-		s.sentOrigin = wireu.SentOrigin{Local: ownership.sourceSet && ownership.source == nil, Paths: ownership.pathSources}
+		s.sentOrigin = wireu.SentOrigin{
+			Local:              ownership.sourceSet && ownership.source == nil,
+			Paths:              ownership.pathSources,
+			ReplayTransition:   s.activeReplayTransition(),
+			ReplayPriorReceipt: s.activeReplayPriorReceipt(),
+		}
 		s.sentOrigin.SourcePolicyEpoch = ownership.policyEpoch
 		s.sentOrigin.SourceReceipt = ownership.sourceReceipt
 		if !raw {
@@ -1169,6 +1183,7 @@ func (s *Session) retireWrite(err error) {
 		s.adjOut.mu.Unlock()
 	}
 	s.pathsLimit = nil
+	s.clearReplayStateLocked()
 	if s.conn != nil {
 		closeConnQuietly(s.conn)
 	}

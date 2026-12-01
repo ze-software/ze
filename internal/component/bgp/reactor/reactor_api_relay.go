@@ -235,6 +235,7 @@ func (a *reactorAPIAdapter) relayStoredRoutes(ctx context.Context, destination n
 type relayReplay struct {
 	heldReceipt uint64
 	metadata    map[string]any
+	plan        *replayForwardPlan
 }
 
 // relayRoutesToPeers relays routes to matchingPeers, which the caller resolved
@@ -312,11 +313,12 @@ func (a *reactorAPIAdapter) relayRoutesToPeers(ctx context.Context, destination 
 			i += run
 			continue
 		}
-		if replay.heldReceipt != 0 {
+		if replay.heldReceipt != 0 || replay.plan != nil {
 			// A refresh restates one held advertisement: its writes are fenced
 			// on that receipt, and its export chain reads the metadata the
 			// first send read.
 			src.info.heldReceipt = replay.heldReceipt
+			src.info.replayPlan = replay.plan
 			src.metadata = replay.metadata
 		}
 

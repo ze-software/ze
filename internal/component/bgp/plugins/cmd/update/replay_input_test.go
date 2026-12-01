@@ -52,7 +52,7 @@ func TestReplayInputMetadataDecodesOnBothTransports(t *testing.T) {
 		"json":       jsonRoundTrip(t, replayInputMeta()),
 	} {
 		t.Run(name, func(t *testing.T) {
-			input, policyMeta, err := prePolicyFromMeta(meta, true, 7)
+			input, policyMeta, err := prePolicyFromMeta(meta, true, 7, bgptypes.ReplayActionNone)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -73,7 +73,7 @@ func TestReplayInputMetadataDecodesOnBothTransports(t *testing.T) {
 			meta[bgptypes.PrePolicyAttributesMeta] = ""
 			delete(meta, bgptypes.PrePolicyMPNextHopMeta)
 			delete(meta, bgptypes.PrePolicyMetaMeta)
-			input, policyMeta, err = prePolicyFromMeta(meta, true, 7)
+			input, policyMeta, err = prePolicyFromMeta(meta, true, 7, bgptypes.ReplayActionNone)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -95,7 +95,7 @@ func TestReplayInputMetadataDecodesOnBothTransports(t *testing.T) {
 // PREVENTS: the input becoming a condition of every update-route request.
 func TestReplayInputMetadataAbsentIsNoInput(t *testing.T) {
 	for _, meta := range []map[string]any{nil, {}, {"replay": true, bgptypes.SentOwnerMessageMeta: "7"}} {
-		input, policyMeta, err := prePolicyFromMeta(meta, replayFromMeta(meta), 7)
+		input, policyMeta, err := prePolicyFromMeta(meta, replayFromMeta(meta), 7, bgptypes.ReplayActionNone)
 		if err != nil || input.Recorded() || policyMeta != nil {
 			t.Fatalf("meta %v decoded as %+v, %v, %v", meta, input, policyMeta, err)
 		}
@@ -155,7 +155,7 @@ func TestReplayInputMetadataRefusesPartialOrMalformed(t *testing.T) {
 				if transport == "json" {
 					meta = jsonRoundTrip(t, meta)
 				}
-				input, policyMeta, err := prePolicyFromMeta(meta, tc.replay, tc.sent)
+				input, policyMeta, err := prePolicyFromMeta(meta, tc.replay, tc.sent, bgptypes.ReplayActionNone)
 				if err == nil {
 					t.Fatalf("accepted as %+v, %v", input, policyMeta)
 				}

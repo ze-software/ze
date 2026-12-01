@@ -224,6 +224,11 @@ func onMessageReceived(s *pluginserver.Server, encoder *format.JSONEncoder, peer
 		return 0
 	}
 
+	if msg.Direction != rpc.DirectionSent {
+		msg.ReplayTransition = ""
+		msg.ReplayPriorReceipt = 0
+	}
+
 	peerAddr := peer.AddrStr()
 	eventTypeStr := eventType.String()
 	dirStr := msg.Direction.String()
@@ -418,6 +423,10 @@ func onMessageBatchReceived(s *pluginserver.Server, encoder *format.JSONEncoder,
 
 	for i := range msgs {
 		msg := &msgs[i]
+		if msg.Direction != rpc.DirectionSent {
+			msg.ReplayTransition = ""
+			msg.ReplayPriorReceipt = 0
+		}
 
 		// Snapshot WireUpdate for structured handlers: fire-and-forget
 		// delivery means the pool buffer backing the WireUpdate may be
@@ -1248,6 +1257,14 @@ func onMessageSent(s *pluginserver.Server, encoder *format.JSONEncoder, peer *pl
 	eventType := eventKindForMessage(&msg)
 	if eventType == rpc.EventKindUnspecified {
 		return
+	}
+
+	// Preserve only writer-owned replay transition fields; caller metadata can
+	// never supply or overwrite them on either DirectBridge or full JSON delivery.
+	if msg.ReplayTransition != bgptypes.ReplayTransitionPolicyWithdrawn &&
+		msg.ReplayTransition != bgptypes.ReplayTransitionPolicyRestored {
+		msg.ReplayTransition = ""
+		msg.ReplayPriorReceipt = 0
 	}
 
 	peerAddr := peer.AddrStr()

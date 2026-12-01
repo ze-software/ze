@@ -13,6 +13,13 @@ import (
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
+// Writer-owned replay transition values emitted on accepted sent UPDATE events.
+// Caller-supplied route metadata can never supply or overwrite them.
+const (
+	ReplayTransitionPolicyWithdrawn = "policy-withdrawn"
+	ReplayTransitionPolicyRestored  = "policy-restored"
+)
+
 // RawMessage represents a BGP message sent or received.
 // Contains raw wire bytes for on-demand parsing based on format config.
 type RawMessage struct {
@@ -39,6 +46,13 @@ type RawMessage struct {
 	// rather than the bytes this write emitted. Zero on received events and on
 	// sent events that announce nothing or recorded no input.
 	PrePolicy wireu.PrePolicyInput
+
+	// ReplayTransition and ReplayPriorReceipt are writer-owned settlement
+	// feedback for an accepted policy withdrawal ("policy-withdrawn") or
+	// policy restoration ("policy-restored") on a sent UPDATE, paired with the
+	// prior sent receipt S when applicable. Separate from caller RouteMeta.
+	ReplayTransition   string
+	ReplayPriorReceipt uint64
 
 	// ReactorForwarded is true when reactorForwardRS already forwarded this
 	// UPDATE to eligible RS peers. bgp-rs checks this to skip ForwardCached.

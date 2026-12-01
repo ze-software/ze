@@ -664,3 +664,42 @@ func (a *reactorAPIAdapter) withdrawDirectWithOwnership(ctx context.Context, pee
 	output.Withdrawn = uint32(len(batch.NLRIs)) //nolint:gosec // bounded parsed native batch
 	return nil
 }
+
+// isContributionCurrent reports whether a live direct-origin contribution
+// exists for (peer, fam, keyNLRI, pathID) and, when expectedSeq is nonzero,
+// whether the current winning contribution still carries expectedSeq.
+func (t *directOriginTable) isContributionCurrent(peer *Peer, fam family.Family, keyNLRI []byte, pathID uint32, hasPathID bool, expectedSeq uint64) (uint64, bool) {
+	if t == nil {
+		return 0, false
+	}
+	if peer == nil {
+		return 0, false
+	}
+	if peer.sourceOwner == 0 {
+		return 0, false
+	}
+	if len(keyNLRI) == 0 {
+		return 0, false
+	}
+	identity, err := newOriginIdentity(fam, keyNLRI, pathID, hasPathID)
+	if err != nil {
+		return 0, false
+	}
+	key := directKeyFor(peer, identity)
+
+	t.mu.Lock()
+	defer t.mu.Unlock()
+
+	list := t.entries[key]
+	if len(list) == 0 {
+		return 0, false
+	}
+	best := pickDirectSurvivor(list)
+	if best == nil {
+		return 0, false
+	}
+	if expectedSeq != 0 && best.seq != expectedSeq {
+		return 0, false
+	}
+	return best.seq, true
+}

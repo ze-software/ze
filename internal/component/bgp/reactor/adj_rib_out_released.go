@@ -72,10 +72,12 @@ func (w *adjOutWrite) keepReleased(key adjOutKey, entry *adjRIBOutRoute) bool {
 		if adjOutSameOwner(records[i].owner, entry.owner) {
 			// One record per owner: the newer receipt replaces it.
 			records[i] = record
+			w.table.outputCut++
 			return true
 		}
 	}
 	w.table.released[key] = append(records, record)
+	w.table.outputCut++
 	return true
 }
 
@@ -238,6 +240,7 @@ func (a *adjRIBOut) dropReleasedAt(key adjOutKey, i int) {
 func (a *adjRIBOut) removeReleased(key adjOutKey, i int) {
 	records := a.released[key]
 	records = append(records[:i], records[i+1:]...)
+	a.outputCut++
 	if len(records) == 0 {
 		delete(a.released, key)
 		return

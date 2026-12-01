@@ -560,6 +560,19 @@ type Session struct {
 	// Negotiated sender limits and final write totals, owned by writeMu.
 	pathsLimit       pathsLimitAdmission
 	updateSendTotals updateSendCounts
+	// Replay transition state, owned by writeMu (zeroed on session retirement).
+	// replayMACKey is a random 32-byte per-Session HMAC-SHA256 secret used to
+	// authenticate opaque W denial certificates; replayRegister is the fixed
+	// per-Session settlement register holding only scalar transaction outcomes
+	// (zero candidate wire bytes).
+	replayMACKey           [32]byte
+	replayMACKeyValid      bool
+	replayRegister         sessionReplayRegister
+	sentReplayTransition   string
+	sentReplayPriorReceipt uint64
+	// egressGatePeer is the owning Peer whose export gate evaluates originated
+	// routes on this session; nil for standalone test sessions without a Peer.
+	egressGatePeer *Peer
 	// pathsLimitElectionWarned holds each family whose send election could
 	// not rank, so the warning is logged once per session and family.
 	// Safe for concurrent use: the writer and the recovery worker both write.

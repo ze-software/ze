@@ -361,6 +361,12 @@ type SentOrigin struct {
 	PrePolicyRail       PrePolicyRail
 	PrePolicyASN4       bool
 	PrePolicyAttributes []byte
+	// ReplayTransition and ReplayPriorReceipt are writer-owned settlement
+	// feedback set only after buffered acceptance of a policy withdrawal
+	// ("policy-withdrawn") or restoration ("policy-restored"). Separate from
+	// caller-supplied route metadata.
+	ReplayTransition   string
+	ReplayPriorReceipt uint64
 }
 
 // SentOrigin borrows the writer's receipt for this synchronous callback only.

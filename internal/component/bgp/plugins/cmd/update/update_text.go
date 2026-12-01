@@ -1306,8 +1306,9 @@ func handleUpdateText(ctx *pluginserver.CommandContext, args []string) (*plugin.
 		eorSent++
 	}
 
-	// If only EOR (no NLRI groups), return early
-	if len(result.Groups) == 0 {
+	// If only EOR (no NLRI groups), return early unless this request carries a
+	// pure session-bound replay transaction control (status, cancel, ack, commit, renew).
+	if len(result.Groups) == 0 && !hasReplayActionMeta(ctx.Meta) {
 		if eorSent > 0 {
 			return &plugin.Response{
 				Status: plugin.StatusDone,
@@ -1389,11 +1390,15 @@ func DispatchNLRIGroups(ctx *pluginserver.CommandContext, groups []bgptypes.NLRI
 			}
 		}
 	}
+	replayControl, replayCtrlErr := replayControlFromMeta(ctx.Meta, sentOwnerMessage, groups)
+	if replayCtrlErr != nil {
+		return updateRouteAdmissionFailure(announced, withdrawn, warnings, admissions, replayCtrlErr)
+	}
 	// RFC 2918 Section 4: "the BGP speaker shall re-advertise to that peer the
 	// Adj-RIB-Out of the <AFI, SAFI> carried in the message, based on its
 	// outbound route filtering policy." A replay hands back the input that
 	// policy first read beside the sent block, and the reactor picks the view.
-	prePolicy, prePolicyMeta, prePolicyErr := prePolicyFromMeta(ctx.Meta, replay, sentOwnerMessage)
+	prePolicy, prePolicyMeta, prePolicyErr := prePolicyFromMeta(ctx.Meta, replay, sentOwnerMessage, replayControl.Action)
 	if prePolicyErr != nil {
 		return updateRouteAdmissionFailure(announced, withdrawn, warnings, admissions, prePolicyErr)
 	}
@@ -1411,6 +1416,44 @@ func DispatchNLRIGroups(ctx *pluginserver.CommandContext, groups []bgptypes.NLRI
 	replaySource, replaySourceErr := replaySourceFromMeta(ctx.Meta, prePolicy)
 	if replaySourceErr != nil {
 		return updateRouteAdmissionFailure(announced, withdrawn, warnings, admissions, replaySourceErr)
+	}
+
+	// Pure replay controls (status, cancel, ack, commit, renew) carry no route
+	// NLRI groups and dispatch directly through BatchResultReactor.
+	if replayControl.Action != bgptypes.ReplayActionNone && len(groups) == 0 {
+		batch := bgptypes.NLRIBatch{
+			Family:            replayControl.Family,
+			Stale:             staleLevel,
+			Replay:            replay,
+			ReplayControl:     replayControl,
+			DestinationOwner:  destinationOwner,
+			SourcePolicyEpoch: ctx.SourcePolicyEpoch,
+			OriginAdmissionID: plugin.OriginAdmissionID(originCtx),
+		}
+		output, ctrlErr := announceBatchResult(originCtx, bgpReactor, sel, batch, ctx.Sender)
+		var replayResult *rpc.ReplayResult
+		if output != nil {
+			announced += int(output.Announced)
+			withdrawn += int(output.Withdrawn)
+			warnings = append(warnings, output.Warnings...)
+			admissions = append(admissions, output.Admissions...)
+			if err := mergeReplayResult(&replayResult, output.ReplayResult); err != nil {
+				return updateRouteReplayFailure(announced, withdrawn, warnings, admissions, nil, err)
+			}
+		}
+		if ctrlErr != nil {
+			return updateRouteReplayFailure(announced, withdrawn, warnings, admissions, replayResult, ctrlErr)
+		}
+		return &plugin.Response{
+			Status: plugin.StatusDone,
+			Data: &plugin.RouteResult{
+				Announced:    uint32(announced), //nolint:gosec // bounded control count
+				Withdrawn:    uint32(withdrawn), //nolint:gosec // bounded control count
+				Warnings:     warnings,
+				Admissions:   admissions,
+				ReplayResult: replayResult,
+			},
+		}, nil
 	}
 
 	// A route for a family no selected peer is configured for can reach no
@@ -1439,6 +1482,7 @@ func DispatchNLRIGroups(ctx *pluginserver.CommandContext, groups []bgptypes.NLRI
 				OriginAS:             group.OriginAS,
 				Stale:                staleLevel,
 				Replay:               replay,
+				ReplayControl:        replayControl,
 				SentOwnerMessage:     sentOwnerMessage,
 				DestinationOwner:     destinationOwner,
 				SourcePolicyEpoch:    ctx.SourcePolicyEpoch,

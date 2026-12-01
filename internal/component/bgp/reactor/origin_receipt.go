@@ -3,12 +3,14 @@
 package reactor
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"math"
 	"sync"
 
 	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/core/family"
 )
 
 // originContributionKey identifies one source contribution in one configured
@@ -296,4 +298,58 @@ func (store *originReceiptStore) invalidate(record *originReceiptRecord) {
 		return
 	}
 	delete(store.receipts, record.id)
+}
+
+// isReceiptCurrent verifies that origin receipt id is still the active,
+// unrevoked, unreplaced contribution for (peerOwner, fam, keyNLRI, pathID).
+func (store *originReceiptStore) isReceiptCurrent(id, peerOwner uint64, fam family.Family, keyNLRI []byte, pathID uint32, hasPathID bool) error {
+	if store == nil {
+		return errors.New("origin receipt: missing issuer or identity")
+	}
+	if id == 0 {
+		return errors.New("origin receipt: missing issuer or identity")
+	}
+	if peerOwner == 0 {
+		return errors.New("origin receipt: missing issuer or identity")
+	}
+	store.mu.Lock()
+	defer store.mu.Unlock()
+	if err := store.live(); err != nil {
+		return err
+	}
+	record := store.receipts[id]
+	if record == nil {
+		return errors.New("origin receipt: contribution was withdrawn or revoked")
+	}
+	if record.revoked {
+		return errors.New("origin receipt: contribution was withdrawn or revoked")
+	}
+	if store.current[record.key] != record {
+		return errors.New("origin receipt: contribution was replaced")
+	}
+	if record.key.peerOwner != peerOwner {
+		return errors.New("origin receipt: peer scope mismatch")
+	}
+	if record.peer == nil {
+		return errors.New("origin receipt: target peer is stopped")
+	}
+	if record.peer.stopping.Load() {
+		return errors.New("origin receipt: target peer is stopped")
+	}
+	if record.build == nil {
+		return errors.New("origin receipt: family mismatch")
+	}
+	if record.build.family != fam {
+		return errors.New("origin receipt: family mismatch")
+	}
+	if len(keyNLRI) > 0 && !bytes.Equal(record.build.native, keyNLRI) {
+		return errors.New("origin receipt: NLRI mismatch")
+	}
+	if record.key.hasPathID != hasPathID {
+		return errors.New("origin receipt: path-id mismatch")
+	}
+	if hasPathID && record.key.pathID != pathID {
+		return errors.New("origin receipt: path-id mismatch")
+	}
+	return nil
 }

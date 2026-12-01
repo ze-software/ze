@@ -10,6 +10,8 @@ import (
 	"github.com/ze-software/ze/internal/core/bgp/routeaction"
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
+
+	bgptypes "github.com/ze-software/ze/internal/component/bgp/types"
 )
 
 // TestParseEvent_ZeBGPUpdateFormat verifies parsing of ze-bgp JSON update events.
@@ -567,4 +569,66 @@ func TestGetPeerASNUnreadablePeerIsAnError(t *testing.T) {
 	event := &Event{Peer: json.RawMessage(`{"remote":{"as":"not-a-number"}}`)}
 	_, err := event.GetPeerASN()
 	require.Error(t, err, "an unreadable peer member must be an error")
+}
+
+// TestParseEvent_LosslessUint64ReplayTransition verifies that full-JSON sent
+// events decode raw.replay-transition, raw.replay-prior-receipt, and
+// route-meta.source-message-id losslessly above 2^53 (9007199254740993), while
+// ignoring unknown transition tokens or caller route-meta smuggling.
+//
+// VALIDATES: AC-7 lossless uint64 decoding for source-message-id and
+// replay-prior-receipt, and separation of writer-owned raw.replay-transition
+// from route-meta.
+// PREVENTS: float64 rounding of 9007199254740993 to 9007199254740992 or
+// spoofed replay-transition tokens from route-meta.
+func TestParseEvent_LosslessUint64ReplayTransition(t *testing.T) {
+	t.Parallel()
+	const highID uint64 = 9007199254740993
+
+	t.Run("policy-withdrawn lossless uint64", func(t *testing.T) {
+		t.Parallel()
+		input := `{"type":"bgp","bgp":{
+			"message":{"type":"sent","id":9007199254740995,"direction":"sent"},
+			"peer":{"local":{"address":"10.0.0.2","as":65002},"remote":{"address":"10.0.0.1","as":65001}},
+			"update":{"attr":{},"nlri":{"ipv4/unicast":[{"action":"del","nlri":["10.0.0.0/24"]}]}},
+			"raw":{"withdrawn":{"ipv4/unicast":"180a0000"},"update":"0004180a00000000","replay-transition":"policy-withdrawn","replay-prior-receipt":9007199254740993},
+			"route-meta":{"source-peer":"10.0.0.9","source-message-id":9007199254740993}
+		}}`
+		event, err := ParseEvent([]byte(input))
+		require.NoError(t, err)
+		assert.Equal(t, bgptypes.ReplayTransitionPolicyWithdrawn, event.ReplayTransition)
+		assert.Equal(t, highID, event.ReplayPriorReceipt)
+		assert.Equal(t, highID, event.SourceMessageID)
+	})
+
+	t.Run("policy-restored lossless uint64", func(t *testing.T) {
+		t.Parallel()
+		input := `{"type":"bgp","bgp":{
+			"message":{"type":"sent","id":9007199254740999,"direction":"sent"},
+			"peer":{"local":{"address":"10.0.0.2","as":65002},"remote":{"address":"10.0.0.1","as":65001}},
+			"update":{"attr":{},"nlri":{"ipv4/unicast":[{"action":"add","nlri":["10.0.0.0/24"]}]}},
+			"raw":{"attributes":"40010100","nlri":{"ipv4/unicast":"180a0000"},"update":"0000000440010100180a0000","replay-transition":"policy-restored","replay-prior-receipt":9007199254740993},
+			"route-meta":{"source-message-id":9007199254740993}
+		}}`
+		event, err := ParseEvent([]byte(input))
+		require.NoError(t, err)
+		assert.Equal(t, bgptypes.ReplayTransitionPolicyRestored, event.ReplayTransition)
+		assert.Equal(t, highID, event.ReplayPriorReceipt)
+		assert.Equal(t, highID, event.SourceMessageID)
+	})
+
+	t.Run("unknown transition ignored and route-meta cannot supply transition", func(t *testing.T) {
+		t.Parallel()
+		input := `{"type":"bgp","bgp":{
+			"message":{"type":"sent","id":10,"direction":"sent"},
+			"peer":{"local":{"address":"10.0.0.2","as":65002},"remote":{"address":"10.0.0.1","as":65001}},
+			"update":{"attr":{},"nlri":{}},
+			"raw":{"update":"00000000","replay-transition":"bogus","replay-prior-receipt":42},
+			"route-meta":{"replay-transition":"policy-withdrawn","replay-prior-receipt":99}
+		}}`
+		event, err := ParseEvent([]byte(input))
+		require.NoError(t, err)
+		assert.Empty(t, event.ReplayTransition)
+		assert.Zero(t, event.ReplayPriorReceipt)
+	})
 }

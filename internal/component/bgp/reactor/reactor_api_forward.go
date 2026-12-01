@@ -663,6 +663,9 @@ type forwardSourceInfo struct {
 	// forward is fenced on it (fenceHeld), so the write replaces or removes
 	// only the advertisement the destination still holds under that receipt.
 	heldReceipt uint64
+	// replayPlan, when non-nil, captures the post-policy effective bytes for a
+	// transactional replay-action offer/renew without touching TCP, adjOut, or SENT.
+	replayPlan *replayForwardPlan
 }
 
 // fenceHeld binds item to the held advertisement a refresh restates. The
@@ -950,7 +953,7 @@ func (a *reactorAPIAdapter) forwardUpdateSection(update *ReceivedUpdate, updateI
 		// export chain set (egressStepResult.treatments).
 		var treatments uint8
 		// RFC 8671 Section 5.2: emit pre-policy Adj-RIB-Out candidate before export policy runs.
-		if !mods.IsWithdraw() {
+		if !mods.IsWithdraw() && srcInfo.replayPlan == nil {
 			a.r.emitPrePolicyAdjRIBOut(peer, facts, sourceWire.Payload(), sourceWire.SourceCtxID(), prePolicyNextHopUnknownForFacts(facts))
 		}
 		if len(a.r.orderedEgressSteps) > 0 && !mods.IsWithdraw() {
@@ -1401,6 +1404,10 @@ func (a *reactorAPIAdapter) forwardUpdateSection(update *ReceivedUpdate, updateI
 			item := fwdItem{peer: peer, meta: update.Meta, sourcePeerStr: update.SourcePeerStr, sourceMessageID: sourceMessageID, peerBufIdx: modBufIdx, peerPoolRef: modPoolRef}
 			item.session, item.authority = session, adjOutForwarded
 			srcInfo.fenceHeld(&item)
+			if (srcInfo.heldReceipt != 0 || srcInfo.replayPlan != nil) && mods.IsWithdraw() {
+				item.replayTransition = bgptypes.ReplayTransitionPolicyWithdrawn
+				item.replayPriorReceipt = srcInfo.heldReceipt
+			}
 			item.receivedPeer, item.receivedGeneration = update.receivedPeer, update.receivedGeneration
 			item.sourcePolicyEpoch = update.SourcePolicyEpoch
 			item.sourceReceipt = update.SourceReceipt
@@ -1515,7 +1522,7 @@ func (a *reactorAPIAdapter) forwardUpdateSection(update *ReceivedUpdate, updateI
 				dedup.commit(candidate, materialization)
 			}
 
-			if !mods.IsWithdraw() {
+			if !mods.IsWithdraw() && srcInfo.replayPlan == nil {
 				a.r.recordRSCommunityEdits(rsEdits)
 			}
 			staged := pendingFwd{
@@ -1536,6 +1543,19 @@ func (a *reactorAPIAdapter) forwardUpdateSection(update *ReceivedUpdate, updateI
 	}
 
 	if len(pending) > 0 {
+		if srcInfo.replayPlan != nil {
+			for i := range pending {
+				if !pending[i].cleanup {
+					srcInfo.replayPlan.capture(&pending[i].item)
+					dispatchedCount++
+					result.sentTo(pending[i].item.session)
+				}
+				if a.r.fwdPool != nil {
+					a.r.fwdPool.releaseItem(&pending[i].item)
+				}
+			}
+			return result
+		}
 		a.r.recentUpdates.retainN(updateID, len(pending))
 		for i := range pending {
 			pending[i].item.done = func() { a.r.recentUpdates.Release(updateID) }

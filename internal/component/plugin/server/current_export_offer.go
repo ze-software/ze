@@ -12,6 +12,42 @@ import (
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
+// CurrentExportOfferOwner resolves the exact live authenticated SelectedOwner
+// for the named exporting process and reports whether it declared
+// current-export-offer at Stage 1. Call only outside reactor, peer, and socket
+// locks.
+func (s *Server) CurrentExportOfferOwner(name string) (plugin.SelectedOwner, bool, error) {
+	manager := s.procManager.Load()
+	if manager == nil {
+		return plugin.SelectedOwner{}, false, errors.New("current-export-offer: process manager is unavailable")
+	}
+	proc := manager.GetProcess(name)
+	if proc == nil {
+		return plugin.SelectedOwner{}, false, errors.New("current-export-offer: exporting process is absent or restarting")
+	}
+	reg := proc.Registration()
+	if reg == nil {
+		return plugin.SelectedOwner{}, false, errors.New("current-export-offer: exporting process has not completed Stage 1 registration")
+	}
+	if !reg.Done {
+		return plugin.SelectedOwner{}, false, errors.New("current-export-offer: exporting process has not completed Stage 1 registration")
+	}
+	if proc.Stage() != plugin.StageRunning {
+		return plugin.SelectedOwner{}, false, errors.New("current-export-offer: exporting process has not finished startup")
+	}
+	owner, err := proc.SelectedOwner()
+	if err != nil {
+		return plugin.SelectedOwner{}, reg.CurrentExportOffer, err
+	}
+	if !reg.CurrentExportOffer {
+		return owner, false, nil
+	}
+	if _, err := s.exportOfferConnection(owner); err != nil {
+		return plugin.SelectedOwner{}, true, err
+	}
+	return owner, true, nil
+}
+
 // CurrentExportOffer invokes ze-plugin-callback:current-export-offer on the
 // exact authenticated owner's current connection, on either DirectBridge or
 // framed PluginConn. It refuses processes that did not declare

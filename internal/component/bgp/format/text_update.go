@@ -866,6 +866,9 @@ func appendFullFromResult(buf []byte, peer *plugin.PeerInfo, msg bgptypes.RawMes
 	buf = hex.AppendEncode(buf, msg.RawBytes)
 	buf = append(buf, '"')
 	buf = appendPrePolicyJSON(buf, msg.PrePolicy)
+	if direction == rpc.DirectionSent {
+		buf = appendReplayTransitionJSON(buf, msg.ReplayTransition, msg.ReplayPriorReceipt)
+	}
 	buf = append(buf, '}') // close "raw"
 
 	// Inject route metadata if present (sideband, not in wire bytes). A sent
@@ -945,8 +948,10 @@ func appendFullFromResult(buf []byte, peer *plugin.PeerInfo, msg bgptypes.RawMes
 			first = false
 		}
 		for k, v := range msg.Meta {
-			if k == "source-peer" || k == "source-message-id" || k == "source-id" ||
-				k == bgptypes.SourceConnectionMeta || k == bgptypes.SourceOwnerMeta || k == bgptypes.SourceLocalMeta || k == bgptypes.SentPathSourcesMeta {
+			switch k {
+			case "source-peer", "source-message-id", "source-id",
+				bgptypes.SourceConnectionMeta, bgptypes.SourceOwnerMeta, bgptypes.SourceLocalMeta, bgptypes.SentPathSourcesMeta,
+				"replay-transition", "replay-prior-receipt":
 				continue // Transport provenance cannot be replaced by route policy.
 			}
 			mark := len(buf)
@@ -1020,6 +1025,23 @@ func appendPrePolicyJSON(buf []byte, input wireu.PrePolicyInput) []byte {
 		buf = append(buf, `,"pre-policy-mp-next-hop":"`...)
 		buf = hex.AppendEncode(buf, input.MPNextHop)
 		buf = append(buf, '"')
+	}
+	return buf
+}
+
+// appendReplayTransitionJSON emits writer-owned replay transition fields into
+// the open "raw" object on sent events only. Caller RouteMeta can never supply
+// or overwrite these fields.
+func appendReplayTransitionJSON(buf []byte, transition string, priorReceipt uint64) []byte {
+	if transition != bgptypes.ReplayTransitionPolicyWithdrawn && transition != bgptypes.ReplayTransitionPolicyRestored {
+		return buf
+	}
+	buf = append(buf, `,"replay-transition":"`...)
+	buf = append(buf, transition...)
+	buf = append(buf, '"')
+	if priorReceipt != 0 {
+		buf = append(buf, `,"replay-prior-receipt":`...)
+		buf = strconv.AppendUint(buf, priorReceipt, 10)
 	}
 	return buf
 }

@@ -724,6 +724,8 @@ func (r *Reactor) notifyOneMessage(originalPeer *Peer, captured *Session, peerAd
 				msg.SourceConnectionID = origin.SourceConnectionID
 				msg.SourceLocal = origin.Local
 				msg.SentPathSources = origin.Paths
+				msg.ReplayTransition = origin.ReplayTransition
+				msg.ReplayPriorReceipt = origin.ReplayPriorReceipt
 			}
 		}
 

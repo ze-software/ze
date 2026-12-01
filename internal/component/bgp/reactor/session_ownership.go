@@ -341,7 +341,7 @@ func (w *adjOutWrite) allow(fam family.Family, raw []byte, withdraw, multiprotoc
 		}
 		if key.addPath {
 			if owner.source != nil {
-				if !withdraw || item.authority == adjOutForwarded {
+				if !withdraw || item.authority == adjOutForwarded || (item.authority == adjOutExpected && w.session.isPolicyDenialWithdrawal()) {
 					// RFC 7911 Section 2: the recipient's path identity
 					// survives a source-cache mapping's eviction.
 					if w.bindSourcePath(&key, entry, owner, withdraw) {
@@ -360,6 +360,9 @@ func (w *adjOutWrite) allow(fam family.Family, raw []byte, withdraw, multiprotoc
 			}
 			owner.message = item.sourceMessageID
 			if !withdraw {
+				if item.replayRestore {
+					break
+				}
 				if !w.raw && !item.initialUpdate && w.holdsInitialRelay(key, entry, owner, raw) {
 					w.suppressed++
 					return false, nil
@@ -768,6 +771,9 @@ func (w *adjOutWrite) owesWithdrawal(key adjOutKey, entry *adjRIBOutRoute) bool 
 	if !w.sourceBound() {
 		return false
 	}
+	if w.session.isPolicyDenialWithdrawal() {
+		return false
+	}
 	switch w.session.sentForward.authority {
 	case adjOutForwarded, adjOutExpected:
 	case adjOutUnspecified, adjOutRecovery, adjOutInitial, adjOutSelected:
@@ -880,9 +886,11 @@ func (w *adjOutWrite) clearStaged() {
 // address prefix." Every owe wakes the worker. The refusals are counted once
 // per write, on the destination Peer, whose counter outlives the table.
 func (w *adjOutWrite) applyStaged() {
+	mutated := false
 	for key, owner := range w.movers {
 		if record := w.table.owed[key]; record != nil {
 			record.noteMover(owner)
+			mutated = true
 		}
 	}
 	if len(w.refused) != 0 {
@@ -892,7 +900,10 @@ func (w *adjOutWrite) applyStaged() {
 	}
 	for key := range w.contested {
 		if entry := w.table.routes[key]; entry != nil {
-			entry.contested = true
+			if !entry.contested {
+				entry.contested = true
+				mutated = true
+			}
 		}
 	}
 	merged := false
@@ -902,9 +913,13 @@ func (w *adjOutWrite) applyStaged() {
 			record.noteAnnouncer(owner, true)
 			delete(w.announces, key)
 			merged = true
+			mutated = true
 		}
 	}
 	if len(w.owes) == 0 {
+		if mutated {
+			w.table.outputCut++
+		}
 		if merged {
 			w.session.wakeRecovery()
 		}
@@ -922,7 +937,11 @@ func (w *adjOutWrite) applyStaged() {
 		if owner, announced := w.announces[key]; announced {
 			// The announcement that created the record is no mover of it.
 			record.noteAnnouncer(owner, !fresh)
+			mutated = true
 		}
+	}
+	if mutated {
+		w.table.outputCut++
 	}
 	w.session.wakeRecovery()
 }
@@ -1221,6 +1240,7 @@ func (w *adjOutWrite) recordDeletion(key adjOutKey) {
 	}
 	delete(w.table.routes, key)
 	if entry != nil {
+		w.table.outputCut++
 		if entry.selection.owner.Done() != nil {
 			w.table.dropSelected(key, entry.selection.key)
 		}

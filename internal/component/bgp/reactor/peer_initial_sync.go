@@ -162,6 +162,7 @@ func (p *Peer) sendInitialRoutes(session *Session) {
 
 		sent := p.sendStaticRoutes(session, routes, p.settings.GroupUpdates, maxMsgSize, prefixSIDAllowed)
 		p.staticWire = staticWireSet{session: session, routes: sent}
+		p.configuredRecipeEpoch.Add(1)
 	}()
 
 	// Send default routes for families with default-originate enabled.
@@ -1355,7 +1356,7 @@ func (p *Peer) warnDefaultOriginateSendFailed(familyKey string, prefix netip.Pre
 	prefixStr := prefix.String()
 	if emit, suppressed := p.defaultOriginateRefusalLog.allow(p.nowUnixNano()); emit {
 		routesLogger().Warn("default-originate: route send failed",
-			"code", codeDoctorBGPDefaultOriginateNotSent,
+			"code", CodeDoctorBGPDefaultOriginateNotSent,
 			"peer", peerAddr,
 			"prefix", prefixStr,
 			"family", familyKey,
@@ -1365,7 +1366,7 @@ func (p *Peer) warnDefaultOriginateSendFailed(familyKey string, prefix netip.Pre
 			"suppressed-since-last", suppressed,
 			"error", err)
 	}
-	report.RaiseErrorFixOnce(reportSourceBGP, codeDoctorBGPDefaultOriginateNotSent, peerAddr,
+	report.RaiseErrorFixOnce(reportSourceBGP, CodeDoctorBGPDefaultOriginateNotSent, peerAddr,
 		report.FitMessage("BGP default-originate route "+prefixStr+" ("+familyKey+") was not sent to peer "+peerAddr+": "+err.Error()),
 		fixDefaultOriginateNotSent, wellKnownScanLogInterval)
 }
@@ -1529,4 +1530,84 @@ func (p *Peer) resolveQueuedNextHop(session *Session, op peerOp, fam family.Fami
 	// RFC 4271 Section 5.1.3 and RFC 8950 Section 4: resolve the selected
 	// address using this session's next-hop capabilities.
 	return p.resolveNextHop(session, policy, fam)
+}
+
+// configuredDefaultRecipeForKey verifies whether default-originate is still
+// enabled and passing its conditional filter for (fam, keyNLRI, addPath) on a
+// negotiated family, returning a fresh pre-gate UPDATE if so.
+func (p *Peer) configuredDefaultRecipeForKey(session *Session, fam family.Family, keyNLRI []byte, addPath bool) (*message.Update, uint64, bool) {
+	if p == nil {
+		return nil, 0, false
+	}
+	if session == nil {
+		return nil, 0, false
+	}
+	if len(keyNLRI) == 0 {
+		return nil, 0, false
+	}
+	nc := p.negotiated.Load()
+	if nc == nil {
+		return nil, 0, false
+	}
+	if !nc.Has(fam) {
+		return nil, 0, false
+	}
+	familyKey := fam.String()
+	settings := p.settingsSnapshot()
+	if !settings.DefaultOriginate[familyKey] {
+		return nil, 0, false
+	}
+	defaultPrefix, nextHop, ok := defaultRouteForAFI(fam.AFI, settings.LocalAddress)
+	if !ok {
+		return nil, 0, false
+	}
+	nextHopPolicy := bgptypes.NewNextHopExplicit(nextHop)
+	if !nextHop.IsValid() {
+		nextHopPolicy = bgptypes.NewNextHopSelf()
+	}
+	resolvedNextHop, err := p.resolveNextHop(session, nextHopPolicy, fam)
+	if err != nil {
+		return nil, 0, false
+	}
+	ub := message.GetUpdateBuilder(settings.LocalAS, p.IsIBGP(), p.asn4(), addPath)
+	params := message.UnicastParams{
+		Prefix:           defaultPrefix,
+		NextHop:          resolvedNextHop,
+		Origin:           attribute.OriginIGP,
+		LinkLocalNextHop: p.linkLocalNextHopFor(session, resolvedNextHop, fam),
+	}
+	update, err := ub.BuildUnicast(&params)
+	if err != nil {
+		message.PutUpdateBuilder(ub)
+		return nil, 0, false
+	}
+	if update == nil {
+		message.PutUpdateBuilder(ub)
+		return nil, 0, false
+	}
+	if !updateMatchesKeyNLRI(update, fam, keyNLRI) {
+		message.PutUpdateBuilder(ub)
+		return nil, 0, false
+	}
+	if filterName := settings.DefaultOriginateFilter[familyKey]; filterName != "" {
+		p.mu.RLock()
+		sendCtxID := p.sendCtxID
+		p.mu.RUnlock()
+		if !p.defaultOriginateFilterAccepts(filterName, defaultRouteWire(update, sendCtxID)) {
+			message.PutUpdateBuilder(ub)
+			return nil, 0, false
+		}
+	}
+	cloned := cloneMessageUpdate(update)
+	message.PutUpdateBuilder(ub)
+	return cloned, p.configuredRecipeEpoch.Load(), true
+}
+
+// configuredRecipeForKey verifies whether a live configured static or
+// default-originate recipe matches (fam, keyNLRI, addPath) on session.
+func (p *Peer) configuredRecipeForKey(session *Session, fam family.Family, keyNLRI []byte, addPath bool) (*message.Update, uint64, bool) {
+	if update, epoch, ok := p.configuredStaticRecipeForKey(session, fam, keyNLRI, addPath); ok {
+		return update, epoch, true
+	}
+	return p.configuredDefaultRecipeForKey(session, fam, keyNLRI, addPath)
 }
