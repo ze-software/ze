@@ -595,6 +595,10 @@ func (m Model) View() tea.View {
 		cur.Blink = c.Blink
 		cur.Shape = c.Shape
 		cur.Color = c.Color
+		if m.textInput.Placeholder != "" && m.textInput.Value() == "" {
+			// A blinking block can recolor the placeholder glyph under it in xterm.js.
+			cur.Shape = tea.CursorBar
+		}
 		cursor = cur
 	}
 

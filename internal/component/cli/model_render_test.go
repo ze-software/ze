@@ -11,10 +11,33 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/colorprofile"
+	xansi "github.com/charmbracelet/x/ansi"
 	"github.com/muesli/reflow/ansi"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
+
+// PREVENTS: A blinking block cursor recolors the first character of the prompt hint.
+func TestPromptHintUsesBlinkingBar(t *testing.T) {
+	m := NewCommandModel(FilesystemAuthorityOperatorLocal)
+	t.Cleanup(func() { assert.NoError(t, m.Close()) })
+
+	view := m.View()
+	require.NotNil(t, view.Cursor)
+	require.Equal(t, tea.CursorBar, view.Cursor.Shape)
+	require.True(t, view.Cursor.Blink)
+	require.Equal(t, len("ze> "), view.Cursor.X)
+	require.Contains(t, xansi.Strip(view.Content), "ze> "+m.textInput.Placeholder)
+
+	m.textInput.SetValue("show")
+	m.textInput.CursorStart()
+	view = m.View()
+	require.NotNil(t, view.Cursor)
+	require.Equal(t, tea.CursorBlock, view.Cursor.Shape)
+	assert.Equal(t, len("ze> "), view.Cursor.X)
+	assert.Contains(t, xansi.Strip(view.Content), "ze> show")
+	assert.NotContains(t, xansi.Strip(view.Content), m.textInput.Placeholder)
+}
 
 // TestHighlightValidationIssues verifies error lines get highlighted.
 //
