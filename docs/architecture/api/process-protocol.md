@@ -1042,8 +1042,10 @@ resulting text in both directions.
 An unresolved remote AS instead produces `action: "undetermined"` and a `reason`
 to wait for establishment and repeat `show policy test`. It executes no filters,
 even with an override, and returns no trace, input text or resulting route.
-Known-session results omit `reason` unless an explicit role's absent-policy
-default applies. Every dry-run result also carries `policy`,
+For a known session, `reason` reports an explicit role's absent-policy default,
+a discarded attribute, or a limitation of the displayed UPDATE. A discarded
+`AS4_PATH` includes an explanation that the display shows the encoded `AS_PATH`.
+Every dry-run result also carries `policy`,
 the direction's status object above, so the per-UPDATE action and the
 direction's final stay distinct.
 <!-- source: internal/component/bgp/reactor/policy_dryrun.go -- PolicyDryRun -->

@@ -67,7 +67,7 @@ command=send bgp * update text origin igp next-hop 10.0.0.1 nlri add 10.0.0.0/24
 command=send bgp * update text origin igp nlri add 10.0.0.0/24
 expect=command-error:contains=the announce of ipv4/unicast routes names no next hop
 command=send bgp * update text origin igp nlri add 10.0.0.0/24
-expect=command-error:contains=fix: update text next-hop <address> or update text next-hop self, before the first nlri or mp section
+expect=command-error:contains=fix: send bgp <selector> update text next-hop <address|self> nlri add prefix <prefix>
 
 expect=exit:code=0
 expect=stderr:contains=engine-steps: all steps passed

@@ -958,8 +958,11 @@ chain the live session runs.
 An unresolved remote AS returns `action: "undetermined"` with a `reason` telling
 the operator to wait for establishment and repeat `show policy test`. No filter
 executes, including a single-filter override. Trace, input and resulting text
-are empty, and no changed attributes or wire changes are returned. Known-session
-results omit `reason` unless an explicit role's absent-policy default applies.
+are empty, and no changed attributes or wire changes are returned. Once the
+remote AS is known, `reason` appears when an explicit role's absent-policy
+default applies or the displayed UPDATE has a decoding or rendering limitation.
+For example, if a malformed `AS4_PATH` is discarded, `reason` identifies the
+discard and says that the display shows the encoded `AS_PATH`.
 An absent EBGP direction uses the RFC 8212 rejecting final.
 Every result carries `policy`, the simulated class's effective policy in the shape
 `show policy chain` uses for one direction (canonical filter strings, `final`,
