@@ -3,8 +3,14 @@
 package site
 
 import (
+	"encoding/hex"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"html"
+	"io/fs"
+	"os"
+	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
@@ -92,6 +98,26 @@ type audienceLink struct {
 // producer runs. One derivation, so the homepage and every page carrying a
 // {{ze:...}} token state one number.
 func renderHome(paths Paths) ([]string, error) {
+	if paths.producerReview {
+		if err := renderCSS(paths.Source, paths.Output); err != nil {
+			return nil, err
+		}
+		for _, script := range []string{"router-lab.js", "router-lab-ports.js"} {
+			if err := renderScript(filepath.Join(paths.Source, "assets", "js", script), filepath.Join(paths.Output, "assets", script)); err != nil {
+				return nil, err
+			}
+		}
+		if err := stageSources(paths.Source, paths.Output, []string{
+			"assets/ze-lab-ports.py",
+			"assets/vendor/xterm/xterm.mjs",
+			"assets/vendor/xterm/addon-fit.mjs",
+			"assets/vendor/xterm/xterm.css",
+			"assets/vendor/xterm/LICENSE",
+			"assets/vendor/xterm/LICENSE-addon-fit",
+		}); err != nil {
+			return nil, err
+		}
+	}
 	var audience audienceData
 	if err := readSourceJSON(paths.Source, audienceDataFile, &audience); err != nil {
 		return nil, err
@@ -119,6 +145,16 @@ func renderHome(paths Paths) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
+	download, err := homeRouterLabDownload(paths.Output)
+	imageReady := err == nil
+	if errors.Is(err, fs.ErrNotExist) {
+		download.summary = "The router lab is unavailable in this build."
+	} else if err != nil {
+		return nil, fmt.Errorf("measure router lab download: %w", err)
+	}
+	hero = append(hero, "{router_lab_download}", download.summary, "{router_lab_ready}", strconv.FormatBool(imageReady),
+		"{router_lab_sizes}", download.breakdown, "{router_lab_sha256}", download.sha256,
+		"{router_lab_cpus}", strconv.Itoa(routerLabCPUs), "{router_lab_memory_mib}", strconv.Itoa(routerLabMemoryMiB))
 	releaseProgress, err := homeReleaseProgress(paths)
 	if err != nil {
 		return nil, err
@@ -175,6 +211,129 @@ func renderHome(paths Paths) ([]string, error) {
 		return nil, err
 	}
 	return []string{homeRoute}, nil
+}
+
+const (
+	routerLabCPUs      = 1
+	routerLabMemoryMiB = 256
+)
+
+type routerLabDownload struct {
+	summary   string
+	breakdown string
+	sha256    string
+}
+
+// homeRouterLabDownload measures the staged files used by an uncached launch.
+// Browser caching and compression affect the transfer, so round the total up.
+func homeRouterLabDownload(output string) (routerLabDownload, error) {
+	const megabyte = 1_000_000
+	assets := filepath.Join(output, "assets")
+	runtime := filepath.Join(assets, "router-lab")
+	image, err := os.Stat(filepath.Join(runtime, "unkernel.wasm"))
+	if err != nil {
+		return routerLabDownload{}, err
+	}
+	if !image.Mode().IsRegular() {
+		return routerLabDownload{}, fmt.Errorf("expected a regular router lab Linux image at %s", image.Name())
+	}
+	if image.Size() == 0 {
+		return routerLabDownload{}, fmt.Errorf("empty router lab Linux image at %s", image.Name())
+	}
+	total := image.Size()
+	for _, asset := range []string{"router-lab/web.mjs", "vendor/xterm/xterm.mjs", "vendor/xterm/addon-fit.mjs", "vendor/xterm/xterm.css"} {
+		info, err := os.Stat(filepath.Join(assets, asset))
+		if err != nil {
+			return routerLabDownload{}, err
+		}
+		total += info.Size()
+	}
+	// The SDK imports modules from nested directories, including its worker.
+	// The entry module above is counted once and the source notices stay out.
+	entryModule := filepath.Join(runtime, "web.mjs")
+	err = filepath.WalkDir(runtime, func(path string, entry fs.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
+		}
+		if path == entryModule {
+			return nil
+		}
+		if entry.IsDir() {
+			return nil
+		}
+		if filepath.Ext(path) != ".mjs" {
+			return nil
+		}
+		info, err := entry.Info()
+		if err != nil {
+			return err
+		}
+		total += info.Size()
+		return nil
+	})
+	if err != nil {
+		return routerLabDownload{}, err
+	}
+	var label textbuf.Buffer
+	download := routerLabDownload{summary: label.Str("About ").Int((total + megabyte - 1) / megabyte).
+		Str(" MB on first launch").String()}
+	path := filepath.Join(runtime, "image-sizes.json")
+	data, err := os.ReadFile(path) //nolint:gosec // staged router lab artifact
+	if errors.Is(err, fs.ErrNotExist) {
+		return download, nil // Images built before the component manifest still run.
+	}
+	if err != nil {
+		return routerLabDownload{}, err
+	}
+	var sizes struct {
+		ImageBytes       int64  `json:"imageBytes"`
+		KernelBytes      int64  `json:"kernelBytes"`
+		FilesystemBytes  int64  `json:"filesystemBytes"`
+		ZeBytes          int64  `json:"zeBytes"`
+		BaseArchiveBytes int64  `json:"baseArchiveBytes"`
+		ConfigBytes      int64  `json:"configBytes"`
+		SHA256           string `json:"sha256"`
+	}
+	if err := json.Unmarshal(data, &sizes); err != nil {
+		return routerLabDownload{}, fmt.Errorf("read %s: %w", path, err)
+	}
+	switch {
+	case sizes.ImageBytes != image.Size(),
+		sizes.KernelBytes != sizes.ImageBytes-sizes.FilesystemBytes,
+		sizes.KernelBytes <= 0,
+		sizes.FilesystemBytes <= 0,
+		sizes.ZeBytes <= 0,
+		sizes.BaseArchiveBytes <= 0,
+		sizes.ConfigBytes <= 0:
+		return routerLabDownload{}, fmt.Errorf("%s: sizes do not match the staged image; stage the manifest with its image", path)
+	}
+	digest, err := hex.DecodeString(sizes.SHA256)
+	if err != nil {
+		return routerLabDownload{}, fmt.Errorf("%s: expected a 64-digit SHA-256 for the staged image: %w", path, err)
+	}
+	if len(digest) != 32 {
+		return routerLabDownload{}, fmt.Errorf("%s: expected a 64-digit SHA-256 for the staged image", path)
+	}
+	download.sha256 = sizes.SHA256
+	download.breakdown = strings.NewReplacer(
+		"{image}", routerLabSize(sizes.ImageBytes),
+		"{kernel}", routerLabSize(sizes.KernelBytes), "{filesystem}", routerLabSize(sizes.FilesystemBytes),
+		"{browser}", routerLabSize(total-image.Size()), "{ze}", routerLabSize(sizes.ZeBytes),
+		"{base}", routerLabSize(sizes.BaseArchiveBytes), "{configs}", routerLabSize(sizes.ConfigBytes),
+	).Replace(routerLabSizeTemplate)
+	return download, nil
+}
+
+func routerLabSize(bytes int64) string {
+	if bytes < 1000 {
+		var label textbuf.Buffer
+		return label.Int(bytes).Str(" B").String()
+	}
+	unit, divisor := " kB", 1000.0
+	if bytes >= 1_000_000 {
+		unit, divisor = " MB", 1_000_000
+	}
+	return strings.TrimSuffix(strconv.FormatFloat(float64(bytes)/divisor, 'f', 1, 64), ".0") + unit
 }
 
 // homeMirror answers the homepage's index.md.

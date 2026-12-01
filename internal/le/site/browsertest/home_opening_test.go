@@ -53,12 +53,22 @@ func TestHomeOpeningShowsOverviewAndRecording(t *testing.T) {
 				if _, err := chromedp.Run(ctx, chromedp.Navigate(server.URL)); err != nil {
 					t.Fatal(err)
 				}
+				if _, err := chromedp.Run(ctx, chromedp.Poll[bool](`document.fonts.status === 'loaded' && document.querySelector('header.site-header') !== null`)); err != nil {
+					t.Fatal(err)
+				}
+				issues, err := chromedp.Run(ctx, chromedp.Evaluate[[]string](readHomeOpening))
+				if err != nil || len(issues) != 0 {
+					t.Fatalf("initial %dx%d viewport: %s (%v)", viewport.width, viewport.height, strings.Join(issues, "; "), err)
+				}
+				if _, err := chromedp.Run(ctx, chromedp.Evaluate[bool](`document.querySelector('#product-terminal [data-terminal-demo-player]').scrollIntoView({block:'center', behavior:'instant'}); true`)); err != nil {
+					t.Fatal(err)
+				}
 				if _, err := chromedp.Run(ctx, chromedp.Poll[bool](homeOpeningReady,
 					chromedp.WithPollingTimeout(45*time.Second))); err != nil {
 					details, diagnosticErr := chromedp.Run(ctx, chromedp.Evaluate[string](readHomeOpeningReadiness))
 					t.Fatalf("the real homepage player did not become ready: %v\ndiagnostics: %s\ndiagnostic error: %v", err, details, diagnosticErr)
 				}
-				issues, err := chromedp.Run(ctx, chromedp.Evaluate[[]string](readHomeOpening))
+				issues, err = chromedp.Run(ctx, chromedp.Evaluate[[]string](readHomeRecording))
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -116,7 +126,7 @@ const readHomeOpeningReadiness = `(() => {
 
 // The selectors identify reader-visible purposes. Geometry comes from the
 // browser after the real stylesheet and player have established their sizes.
-const readHomeOpening = `(() => {
+const homeGeometry = `
     const issues = [];
     function visible(node, label) {
         if (!node) { issues.push(label + ' is missing'); return null; }
@@ -133,11 +143,21 @@ const readHomeOpening = `(() => {
             issues.push(label + ' falls outside the initial viewport (top=' + Math.round(box.top) + ', bottom=' + Math.round(box.bottom) + ')');
         }
     }
+`
+
+const readHomeOpening = `(() => {` + homeGeometry + `
     inViewport(document.querySelector('#hero-title'), 'product heading');
     inViewport(document.querySelector('.hero-intro'), 'product explanation');
     inViewport(document.querySelector('.hero-actions a.primary'), 'quickstart action');
     const watch = Array.from(document.querySelectorAll('.hero-actions a')).find(link => /watch/i.test(link.textContent));
     inViewport(watch, 'watch action');
+    visible(document.querySelector('#router-lab-start'), 'live lab action');
+    if (document.documentElement.scrollWidth > innerWidth + 1) issues.push('page overflows horizontally');
+    if (window.scrollY !== 0) issues.push('page scrolled before opening inspection');
+    return issues;
+})()`
+
+const readHomeRecording = `(() => {` + homeGeometry + `
     const player = document.querySelector('#product-terminal [data-terminal-demo-player]');
     const box = visible(player, 'real recording');
     if (player && !/\.cast(?:\?|$)/.test(player.getAttribute('data-cast-src') || '')) {
@@ -154,7 +174,6 @@ const readHomeOpening = `(() => {
         inViewport(play, 'phone playback action');
     }
     if (document.documentElement.scrollWidth > innerWidth + 1) issues.push('page overflows horizontally');
-    if (window.scrollY !== 0) issues.push('page scrolled before opening inspection');
     return issues;
 })()`
 

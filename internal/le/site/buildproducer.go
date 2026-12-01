@@ -66,7 +66,8 @@ type producerBuildReport struct {
 //   - the native surfaces (refreshNativeSurfaces), which compile a daemon. The
 //     producers read the command catalog, the configuration tree and the site
 //     facts the last full build published. A change to the code those describe,
-//     to a stylesheet, a script or a staged asset, needs the full build
+//     or to a staged asset needs the full build. A producer can refresh the
+//     stylesheet and the authored scripts its page needs for review.
 //
 // The producer record is merged rather than replaced: the claims of the
 // producers that ran are replaced by what they wrote now, and every other
@@ -82,6 +83,7 @@ func buildProducers(options producerBuildOptions) (producerBuildReport, error) {
 	if err != nil {
 		return producerBuildReport{}, err
 	}
+	paths.producerReview = true
 	recorded, err := fullArtifactClaims(paths, options.Output)
 	if err != nil {
 		return producerBuildReport{}, err

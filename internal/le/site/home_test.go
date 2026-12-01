@@ -252,6 +252,77 @@ func renderHomeFixture(t *testing.T) (page, mirror string) {
 	return readArtifact(t, paths.Output, homeDest), readArtifact(t, paths.Output, pageMirrorFile)
 }
 
+// VALIDATES: the pre-launch label counts the current Linux image, nested SDK
+// modules and renderer files, and a checkout without the image disables Start.
+// PREVENTS: advertising an old size after replacing the staged image.
+func TestHomeRouterLabDownloadSize(t *testing.T) {
+	paths := homeFixture(t)
+	render := func() string {
+		t.Helper()
+		if _, err := renderHome(paths); err != nil {
+			t.Fatal(err)
+		}
+		return readArtifact(t, paths.Output, homeDest)
+	}
+	missing := render()
+	if !strings.Contains(missing, `data-image-ready="false"`) || !strings.Contains(missing, "The router lab is unavailable in this build.") {
+		t.Fatal("homepage offered a lab without a staged Linux image")
+	}
+	const image = "assets/router-lab/unkernel.wasm"
+	for name, size := range map[string]int64{
+		image:                                   1_500_000,
+		"assets/router-lab/web.mjs":             100_000,
+		"assets/router-lab/core/worker/tty.mjs": 300_000,
+		"assets/vendor/xterm/xterm.mjs":         100_000,
+		"assets/vendor/xterm/addon-fit.mjs":     5_000,
+		"assets/vendor/xterm/xterm.css":         2_000,
+		"assets/router-lab/SOURCE.md":           8_000_000,
+	} {
+		writeArtifactFile(t, paths.Output, name, "")
+		if err := os.Truncate(filepath.Join(paths.Output, name), size); err != nil {
+			t.Fatal(err)
+		}
+	}
+	first := render()
+	if !strings.Contains(first, `data-image-ready="true"`) || !strings.Contains(first, "About 3 MB on first launch") {
+		t.Fatal("homepage lost the size of the staged first-launch files")
+	}
+	if strings.Contains(first, `class="router-lab-sizes"`) || !strings.Contains(first, `data-image-sha256=""`) {
+		t.Fatal("homepage displayed build metadata for a legacy image without a manifest")
+	}
+	if err := os.Truncate(filepath.Join(paths.Output, image), 3_600_000); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(render(), "About 5 MB on first launch") {
+		t.Fatal("homepage kept the old size after the staged Linux image changed")
+	}
+	const manifest = "assets/router-lab/image-sizes.json"
+	const digest = "88007bcdefa0123488007bcdefa0123488007bcdefa0123488007bcdefa01234"
+	writeArtifactFile(t, paths.Output, manifest, `{
+		"imageBytes":3600000,"kernelBytes":1100000,"filesystemBytes":2500000,
+		"zeBytes":138400000,"baseArchiveBytes":2100000,"configBytes":2490,
+		"sha256":"`+digest+`"}`)
+	page := render()
+	for _, want := range []string{
+		`data-image-sha256="` + digest + `"`, "About 5 MB on first launch",
+		`data-cpus="1" data-memory-mib="256"`, "1 vCPU · 256 MiB guest RAM",
+		"VM image</dt><dd>3.6 MB",
+		"<h3>Download</h3>", "Kernel + Wasm wrapper</dt><dd>1.1 MB", "Guest filesystem (gzip)</dt><dd>2.5 MB",
+		"Browser SDK + terminal</dt><dd>507 kB", "<h3>Inside the guest, unpacked</h3>",
+		"Ze binary</dt><dd>138.4 MB", "Base tools (BusyBox, strace)</dt><dd>2.1 MB", "Ze configurations</dt><dd>2.5 kB",
+	} {
+		if !strings.Contains(page, want) {
+			t.Errorf("homepage image breakdown missing %q", want)
+		}
+	}
+	if err := os.Truncate(filepath.Join(paths.Output, image), 3_700_000); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := homeRouterLabDownload(paths.Output); err == nil || !strings.Contains(err.Error(), "stage the manifest with its image") {
+		t.Errorf("mismatched image and size manifest: got %v", err)
+	}
+}
+
 // VALIDATES: the homepage wires its generated week links into HTML and
 // Markdown. Articles remain available through the blog's actual renderer;
 // removing the homepage's news band does not remove their links or escaping.

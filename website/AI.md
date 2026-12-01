@@ -171,8 +171,10 @@ producer of a published route is named in its claim in the build record,
 The run needs a full artifact this checkout built, and refuses with the
 command that makes one otherwise. It skips seeding, staging and the native
 surfaces: it publishes the command catalog, configuration tree and site facts
-the last full build wrote, so a change to a stylesheet, a script, a copied
-asset or the code those data files describe needs the full build. It stamps
+the last full build wrote. The homepage review renders the current stylesheet
+and browser lab launcher into `assets/site.css` and `assets/router-lab.js`.
+It reuses the staged image and SDK in `assets/router-lab/`. A change to
+other copied assets or to the code those data files describe needs the full build. It stamps
 only the pages it wrote, and carries the previous stamp onto one whose bytes did
 not otherwise change. It merges its claims into the build record rather than
 replacing it, so `./le site check` still reads every other producer's pages as
@@ -531,8 +533,8 @@ build's own template, so a hand-written mirror would state that copy twice.
 The homepage demonstration replays the recording `terminaldemo.HeroDemo` names,
 and its browser showcase link opens the one `homeTourDemo` names
 (`internal/le/site/home.go`). The filename in the recording's frame, its
-caption, its player label and both links come from those ids' entries in
-`demos/terminal/manifest.json`: the caption is the entry's `title`, and each
+player label and both links come from those ids' entries in
+`demos/terminal/manifest.json`: the label is the entry's `title`, and each
 link is the entry's `page` at its `anchor`. The template names no recording.
 When selecting another replay, also select a useful preview time in that
 recording for `homeTemplate`'s `data-cast-poster`.
@@ -569,8 +571,7 @@ Thomas requested this correction on 11 November 2026:
 
 The opening paragraph describes the configuration and plugin engine, its
 pre-installed network functions, management surfaces and deployment options,
-with links on the technical terms. The primary introduction sits beside the
-demonstration on desktop and above the player on smaller screens.
+with links on the technical terms. It follows the headline and key capabilities.
 The metric band has three line-count figures and no inventory note; their
 definitions remain on the activity page and in this build reference.
 <!-- source: internal/le/site/homebody.go -- homeTemplate -->
@@ -767,6 +768,7 @@ website edit.
 
 | Ruling | Scope | Rule that applies it | Test that pins it |
 |--------|-------|----------------------|-------------------|
+| Before a visitor chooses Start lab, show the estimated total download for the first launch. Give the component sizes in the separate size breakdown. Include the published browser SDK and terminal assets in the estimate. Start lab starts Ze1 and Ze2 in one Linux VM and opens Ze1’s interactive CLI in the 16:10 homepage hero. The terminal toolbar uses a red cross for Stop lab and a four-corner icon to expand the same session across the full hero card. The corners turn inward to restore its compact size. Page instructions and startup status belong in a labeled status bar below the guest terminal, separated by a border and the toolbar background. Introduce the live demo above its frame. Below it, explain how to inspect the peer and received route and reach the Linux shell. Each recording also keeps its preface above the player and its explanation underneath. | Homepage hero and management recordings | Homepage producer, `homeTemplate`, `website/assets/js/router-lab.js` and homepage showcase styles | `TestHomeRouterLabDownloadSize`, `TestHomepageRouterLabStartsOnClick`, `TestHomeHeroDerivesFromTheManifest`, `TestHomeManagementWalkthrough` |
 | "Choose how to try Ze." immediately follows "Getting started with Ze.". Its four choices are Linux, Docker, Appliance and Containerlab, in that order. Linux can run a router, and Linux and Docker also offer an ExaBGP migration path; those uses are not exclusive. Appliance offers a dedicated router system and Containerlab offers a test network | Homepage deployment choices | `homeTemplate` in `internal/le/site/homebody.go` and Run entries in `website/data/audience.json` | `TestHomepageTrialChoicesFollowGettingStarted`, `TestHomepageDeploymentChoicesUseApprovedPaths` |
 | Connected RFC boxes use a left-to-right gradient matching the recorded mandatory test results bar's colors and proportions | RFC dependency map graph | Shared `proofSegments` in `website/assets/js/rfc-map.js` and proof color variables in `website/assets/rfc-map.css` | `TestRFCMapNodeGradientsMatchRecordedProof` |
 | The approved Lust-inspired design applies across the site: navy foundations, blue primary actions, restrained green accents, neutral rounded panels, floating pill navigation, larger homepage type and ambient blue/green light. Preserve all content and functionality. Open in dark mode unless the reader saved a light preference; keep the theme toggle | All regular website pages; frozen talk decks retain their own design | Shared tokens, base, component and responsive CSS in `website/assets/css/`; `themeBootstrap` in `internal/le/site/shell.go`; theme controls in `website/assets/js/site.js` | `TestApprovedStyleIsTheSharedStylesheet`, `TestApprovedStyleStartsDarkAndKeepsTheSavedChoice` |
@@ -934,11 +936,29 @@ the network OS and immutable-services identity, followed by a short explanation
 of the configuration and plugin engine, its pre-installed network functions and
 shared configuration through SSH, CLI, web, MCP and APIs.
 "Try the BGP quickstart" is the first, primary action and links directly to
-`guides/quickstart/`; the demo gallery is secondary. The copy, actions and
-pre-release notice sit beside the genuine terminal recording on desktop.
-Keep these actions and the recording controls easy to find. On narrow screens,
-stack the introduction and genuine product preview without clipping the
-recording, its controls or the interface selector.
+`guides/quickstart/`; the demo gallery is secondary. The introduction, actions and
+pre-release notice sit below the headline. The hero holds the live router lab
+in a 16:10 frame beside the copy on desktop and below it on narrow screens.
+The start card measures the first-launch download from the staged image and
+browser assets. When the image includes its build manifest, the card breaks
+out the kernel, compressed filesystem and browser assets and shows unpacked
+sizes for Ze, the base tools and the two router configs. The same manifest’s
+SHA-256 versions the image URL so a rebuild reaches a returning visitor.
+Start lab loads the local browser SDK, boots Linux in a worker, starts the
+two Ze processes in the guest and opens Ze1’s CLI when Ze1 is ready.
+The console selector keeps the startup log available throughout the session.
+Linux shell becomes available when Linux boots. Each router’s CLI becomes
+available when its daemon reports ready. Choosing any view keeps it selected
+through later readiness changes. Switching views preserves each terminal’s
+session and scrollback. A visitor who exits a session can select its view to
+reconnect while the other sessions keep running.
+The heading and a sentence explaining what Start lab opens sit above the
+terminal. The tabs below it cover the two instances’ addresses and ports, their BGP session,
+received and advertised routes, switching instances, and host access. During boot the guest script
+prints the commands it runs and reports readiness for each router.
+The local ports control pairs the running lab with a loopback Python helper
+for native SSH to Ze1 (2200) and Ze2 (2222) and Ze1’s HTTPS web UI (8443).
+The existing recordings and product screenshots share the management panel.
 The project metrics, release callout and product map follow the opening row.
 The primary introduction links the management surfaces and custom-plugin guide.
 The former secondary configuration paragraph is removed.
@@ -966,26 +986,30 @@ of those for what Ze builds, each saying what it counts, and links the RFC
 dependency map ("Owner rulings" above).
 The management panel’s left column explains how to manage Ze directly through its own SSH service. It has no
 self-contained management badge. The four reason cards appear directly below the hero. Product screenshots
-are individually linked to their full-size files and captioned with their
-capture provenance; every panel remains available without JavaScript. The
-selector reserves one shared media frame and the tallest caption, so switching
-interfaces never moves the hero. Inactive panels are invisible and inert, while
+link to their full-size files and show their capture source in the toolbar.
+The six tabs share one row directly below the media frame under “From connection
+to configuration”. The selected tab has a blue underline. Inactive panels are invisible and inert, while
 all panels remain visible without JavaScript. The Web configuration tab shows
 the verified WebP screenshot of the committed hostname, with its
 manifest-derived full-size and transcript links. The CLI editor and CLI
 dashboard remain genuine static captures with no player controls burned in.
-The full manifest-derived terminal replay precedes these previews in the opening
-hero, with its transcript link and `recording-title` anchor. `HeroDemo` in
+Ze demo opens the full terminal recording at `#product-terminal`. Its title
+and transcript link sit above the player. The explanation of the migration
+and routing tasks and the enlarged preview sit below. SSH opens the
+configuration chapter with its edit, review and commit steps above the player
+and its playback start and full-screen guidance below.
+Routes, Web, CLI editor and Peers show the
+four screenshots. The
+management guides, transcripts and other demos are linked from the left column. `HeroDemo` in
 `internal/le/site/terminaldemo/types.go` selects the homepage recording. The
 README uses a short dashboard SVG generated from the website's verified
 `cli-dashboard.cast` whenever the website is regenerated. The selector never replaces
 that replay or transcript. Screenshots use WebP; terminal playback uses the
 captured `.cast` events. The README's SVG animates directly inside GitHub;
 encoded video is not used.
-The opening replay shows a genuine BGP dashboard frame at 43 seconds before
+The full replay shows a genuine BGP dashboard frame at 43 seconds before
 Play, using `data-cast-poster` and the player's recorded-time poster.
 The initial preview enlarges the peer table within the existing media frame.
-The caption identifies this crop and points readers to full-screen playback.
 Playing, seeking or stepping through frames removes the enlargement.
 Full screen also shows the whole terminal. The preview does not set the
 playback start and never autoplays.
@@ -995,8 +1019,6 @@ Recheck the preview time when the selected recording changes. Keep the
 recording's original provenance; selecting a frame is not a new recording.
 <!-- source: website/assets/js/site.js -- initTerminalDemoPlayers -->
 <!-- source: internal/le/site/homebody.go -- homeTemplate -->
-The replay heading uses solid hero text rather than the page-title gradient,
-which is too dark against the blue hero in light mode.
 The category overview derives every feature link from `features.json`, alongside
 the existing category counts. The capability section opens with the maturity
 record, then compact configuration, command and plugin reference cards. The

@@ -16,6 +16,9 @@ type Paths struct {
 	Source     string
 	Output     string
 
+	// producerReview is set for a named-producer run, which skips RenderAssets.
+	producerReview bool
+
 	// testHealth answers the test-health render of Repository. Build sets it
 	// to one run-once read shared by every page that states a test count: a
 	// render walks every test file in the tree, and the build asked for it

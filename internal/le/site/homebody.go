@@ -2,6 +2,23 @@
 // Related: home.go renders it; the data files supply the cards and the numbers.
 package site
 
+const routerLabSizeTemplate = `<details class="router-lab-sizes" open>
+    <summary>Size breakdown</summary>
+    <div class="router-lab-size-groups">
+        <div><h3>Download</h3><dl>
+            <dt>VM image</dt><dd>{image}</dd>
+            <dt>Kernel + Wasm wrapper</dt><dd>{kernel}</dd>
+            <dt>Guest filesystem (gzip)</dt><dd>{filesystem}</dd>
+            <dt>Browser SDK + terminal</dt><dd>{browser}</dd>
+        </dl></div>
+        <div><h3>Inside the guest, unpacked</h3><dl>
+            <dt>Ze binary</dt><dd>{ze}</dd>
+            <dt>Base tools (BusyBox, strace)</dt><dd>{base}</dd>
+            <dt>Ze configurations</dt><dd>{configs}</dd>
+        </dl></div>
+    </div>
+</details>`
+
 // homeTemplate is the homepage under <main>, as its author wrote it.
 //
 // The hero, the proof block, the why-Ze cards and the quickstart terminal are
@@ -13,6 +30,9 @@ package site
 //	{hero_demo}                    the recorded terminal the homepage replays
 //	{hero_demo_file} {hero_demo_title}
 //	{hero_demo_transcript}         its file name, manifest title and transcript link
+//	{router_lab_ready} {router_lab_download}  availability and size of the staged lab
+//	{router_lab_sizes} {router_lab_sha256}    component sizes and cache key from its build
+//	{router_lab_cpus} {router_lab_memory_mib} settings announced here and used by the launcher
 //	{tour_demo_href}               the browser showcase's demonstration link
 //	{web_demo_poster} {web_demo_transcript}
 //	                              verified browser screenshot and transcript
@@ -46,6 +66,8 @@ const homeTemplate = `        <div class="site-home">
                                     <span>Appliance option</span>
                                     <span>ExaBGP compatible</span>
                                 </p>
+                                <p><strong>A next-generation NOS. Fully scriptable and extensible.</strong></p>
+                                <p>Your business support system (BSS) can use Ze’s APIs to configure network services and check their operational state. An AI assistant can use the Model Context Protocol (MCP) to inspect the same configuration and check whether a peer is up. You can add features with plugins written in any language and manage them through Ze’s configuration and CLI.</p>
                                 <p class="hero-intro">Ze is built on a <a href="architecture/">configuration and plugin engine</a>, with <a href="reference/plugins/">pre-installed plugins</a> for <a href="guides/bgp-peering/">BGP</a>, <a href="guides/ospf/">OSPF</a>, <a href="guides/isis/">IS-IS</a>, <a href="guides/ipsec/">VPNs</a>, <a href="features/interfaces/">interfaces</a>, <a href="features/dns-resolver/">DNS</a>, <a href="reference/plugins/dhcpserver/">DHCP</a> and <a href="features/">other network functions</a>. Its single <a href="reference/configuration/">YANG-defined configuration</a> can be managed through Ze’s own <a href="features/cli-commands/">SSH server, CLI</a>, <a href="features/web-interface/">web interface</a>, <a href="features/mcp-integration/">MCP</a> and <a href="features/api-commands/">APIs</a>. You can <a href="developers/plugins/">develop your own plugins in any programming language</a> and run Ze as a <a href="guides/ubuntu-build-install/">Linux daemon</a> or an <a href="guides/appliance/">immutable OS</a>.</p>
                                 <p class="hero-project-intro"><a href="project/why-ze/">Why Ze exists →</a> · Ask questions and follow development on <a href="https://discord.gg/T8s7CjPDne" target="_blank" rel="noopener">Discord</a>.</p>
                                 <div class="hero-actions">
@@ -54,65 +76,104 @@ const homeTemplate = `        <div class="site-home">
                                 </div>
                                 <p class="hero-status">Linux service or immutable appliance. <span>No stable release yet.</span></p>
                             </div>
-                            <div class="showcase" data-product-showcase>
-                                <div class="screen-tabs" role="group" aria-label="Choose a product interface" hidden>
-                                    <button type="button" data-product-target="product-terminal" aria-controls="product-terminal" aria-pressed="true">Watch Ze at work</button>
-                                    <button type="button" data-product-target="product-routes" aria-controls="product-routes" aria-pressed="false">Inspect routes</button>
-                                    <button type="button" data-product-target="product-web" aria-controls="product-web" aria-pressed="false">Web configuration</button>
-                                    <button type="button" data-product-target="product-editor" aria-controls="product-editor" aria-pressed="false">CLI editor</button>
-                                    <button type="button" data-product-target="product-dashboard" aria-controls="product-dashboard" aria-pressed="false">Monitor peers</button>
+                            <div class="hero-lab-preface">
+                                <h2 id="hero-lab-title">Run Ze in your browser</h2>
+                                <p id="hero-lab-preface">Start lab runs Ze1 and Ze2 as separate processes in one VM and opens Ze1’s CLI. Choose Linux shell to use the guest during startup, or follow the commands in Startup log.</p>
+                            </div>
+                            <div class="hero-demo" aria-labelledby="hero-lab-title" aria-describedby="hero-lab-preface" role="region">
+                                <div class="router-lab-intro">
+                                    <button class="button primary" id="router-lab-start" type="button" data-image-ready="{router_lab_ready}" data-image-sha256="{router_lab_sha256}" data-cpus="{router_lab_cpus}" data-memory-mib="{router_lab_memory_mib}" aria-describedby="router-lab-download router-lab-vm" disabled>Start lab</button>
+                                    <div>
+                                        <p id="router-lab-download">{router_lab_download}</p>
+                                        <p id="router-lab-vm">{router_lab_cpus} vCPU · {router_lab_memory_mib} MiB guest RAM</p>
+                                    </div>
+                                    {router_lab_sizes}
+                                    <noscript>Enable JavaScript to start the lab.</noscript>
                                 </div>
-                                <div class="product-panels">
-                                <figure class="screen product-screen" id="product-terminal" data-product-panel>
-                                    <div class="screen-toolbar"><strong>Ze / <span>{hero_demo_file}</span></strong><a href="{hero_demo_transcript}">Read transcript</a></div>
-                                    <div class="screen-media" data-cast-poster="43">{hero_demo}</div>
-                                    <figcaption class="screen-description">
-                                        <strong id="hero-demo-title">{hero_demo_title}</strong>
-                                        <p>Watch ExaBGP migration, inspect BGP peers, then configure, diagnose and repair services without restarting Ze. The transcript includes the commands and their output.</p>
-                                        <a href="demos/terminal/">Watch the other demos →</a>
-                                        <p class="capture-caption">Enlarged preview from the recording. Play shows the full terminal. Use full screen for a closer look.</p>
-                                    </figcaption>
-                                </figure>
-                                <figure class="screen product-screen" id="product-routes" data-product-panel>
-                                    <div class="screen-toolbar"><strong>Ze / Looking glass</strong><a href="assets/product-routes.webp" target="_blank" rel="noopener">Open full size ↗</a></div>
-                                    <a href="assets/product-routes.webp" target="_blank" rel="noopener"><img src="assets/product-routes.webp" alt="Ze looking glass with prefix, AS path and community filters, a route graph and route table" width="2820" height="1848" loading="lazy" /></a>
-                                    <figcaption class="screen-description">
-                                        <strong>Follow a route through the network.</strong>
-                                        <p>Inspect prefixes, AS paths and peers through a read-only BGP interface.</p>
-                                        <a href="labs/looking-glass-graph/">Try the live browser replay →</a> · <a href="features/looking-glass/">Explore the looking glass →</a>
-                                        <p class="capture-caption">Captured for the June 2026 LINX talk.</p>
-                                    </figcaption>
-                                </figure>
-                                <figure class="screen product-screen" id="product-web" data-product-panel>
-                                    <div class="screen-toolbar"><strong>Ze / Web configuration</strong><a href="{web_demo_poster}" target="_blank" rel="noopener">Open full size ↗</a></div>
-                                    <a href="{web_demo_poster}" target="_blank" rel="noopener"><img src="{web_demo_poster}" alt="Ze web configuration showing the system identity form with the committed hostname edge-demo" width="1680" height="1008" loading="lazy" /></a>
-                                    <figcaption class="screen-description">
-                                        <strong>Configure Ze in your browser.</strong>
-                                        <p>Edit a setting, review the changes, apply them and check the active value.</p>
-                                        <a href="{tour_demo_href}">Explore the web interface →</a>
-                                        <p class="capture-caption">Captured after the hostname commit in an isolated local Ze lab. <a href="{web_demo_transcript}">Read the transcript.</a></p>
-                                    </figcaption>
-                                </figure>
-                                <figure class="screen product-screen" id="product-editor" data-product-panel>
-                                    <div class="screen-toolbar"><strong>Ze / CLI configuration editor</strong><a href="assets/product-editor.webp" target="_blank" rel="noopener">Open full size ↗</a></div>
-                                    <a href="assets/product-editor.webp" target="_blank" rel="noopener"><img src="assets/product-editor.webp" alt="Ze configuration editor showing a transit peer, a pending remote ASN edit and contextual connection completions" width="1440" height="852" loading="lazy" /></a>
-                                    <figcaption class="screen-description">
-                                        <strong>Edit the configuration with context.</strong>
-                                        <p>Review the pending change and explore the settings available at the current configuration path.</p>
-                                        <a href="features/bgp-configuration/">Read about configuration →</a>
-                                        <p class="capture-caption">Captured from a local build on 23 October 2026 with an isolated lab configuration. The illustrated edit was not committed.</p>
-                                    </figcaption>
-                                </figure>
-                                <figure class="screen product-screen" id="product-dashboard" data-product-panel>
-                                    <div class="screen-toolbar"><strong>Ze / CLI dashboard</strong><a href="assets/product-dashboard.webp" target="_blank" rel="noopener">Open full size ↗</a></div>
-                                    <a href="assets/product-dashboard.webp" target="_blank" rel="noopener"><img src="assets/product-dashboard.webp" alt="Ze terminal dashboard showing three established BGP peers, uptime and message counters" width="1384" height="811" loading="lazy" /></a>
-                                    <figcaption class="screen-description">
-                                        <strong>Keep the peers in view.</strong>
-                                        <p>Inspect BGP sessions from Ze’s own CLI.</p>
-                                        <a href="features/cli-commands/">Explore CLI interaction →</a>
-                                        <p class="capture-caption">A frame from the published terminal recording. Explore the recordings in the demo gallery.</p>
-                                    </figcaption>
-                                </figure>
+                                <div class="router-lab-console" hidden>
+                                    <div class="router-lab-toolbar">
+                                        <strong>Ze router lab</strong>
+                                        <span id="router-lab-elapsed" hidden></span>
+                                        <button id="router-lab-expand" type="button" title="Expand terminal" aria-controls="router-lab-terminal" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="expand-icon" d="M9 4H4v5m11-5h5v5M4 15v5h5m11-5v5h-5"/><path class="restore-icon" d="M4 9h5V4m6 0v5h5M9 20v-5H4m16 0h-5v5"/></svg><span class="sr-only">Expand terminal</span></button>
+                                        <button id="router-lab-stop" type="button" title="Stop lab"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="stop-icon" d="m6 6 12 12M18 6 6 18"/><path class="restart-icon" d="M4 5v5h5M4.5 10a8 8 0 1 1 .5 6"/></svg><span class="sr-only">Stop lab</span></button>
+                                    </div>
+                                    <div class="router-lab-views" role="group" aria-label="Console view">
+                                        <button type="button" data-console="log" aria-pressed="true" aria-controls="router-lab-terminal">Startup log</button>
+                                        <button type="button" data-console="shell" aria-pressed="false" aria-controls="router-lab-terminal" disabled>Linux shell</button>
+                                        <button type="button" data-console="ze1" aria-pressed="false" aria-controls="router-lab-terminal" disabled>Ze1 CLI</button>
+                                        <button type="button" data-console="ze2" aria-pressed="false" aria-controls="router-lab-terminal" disabled>Ze2 CLI</button>
+                                    </div>
+                                    <div id="router-lab-terminal"></div>
+                                    <div class="router-lab-statusbar">
+                                        <strong>Lab status</strong>
+                                        <p id="router-lab-status" role="status"></p>
+                                    </div>
+                                </div>
+                                <script type="module" src="assets/router-lab.js?v=19"></script>
+                            </div>
+                            <div class="hero-lab-explanation">
+                                <div id="hero-lab-explanation">
+                                    <div class="lab-guide-tabs" role="tablist" aria-label="What to explore in the router lab">
+                                        <button type="button" role="tab" id="lab-tab-network" aria-controls="lab-guide-network" aria-selected="true">IPs &amp; ports</button>
+                                        <button type="button" role="tab" id="lab-tab-peers" aria-controls="lab-guide-peers" aria-selected="false" tabindex="-1">BGP session</button>
+                                        <button type="button" role="tab" id="lab-tab-routes" aria-controls="lab-guide-routes" aria-selected="false" tabindex="-1">Routes</button>
+                                        <button type="button" role="tab" id="lab-tab-access" aria-controls="lab-guide-access" aria-selected="false" tabindex="-1">Switch instance</button>
+                                        <button type="button" role="tab" id="lab-tab-host" aria-controls="lab-guide-host" aria-selected="false" tabindex="-1">Host ports</button>
+                                    </div>
+                                    <div id="lab-guide-network" role="tabpanel" tabindex="0" aria-labelledby="lab-tab-network">
+                                        <p>Ze1 and Ze2 are independent Ze processes with their own configurations and routing tables. They share one Linux kernel and its loopback interface. Ze1 listens for BGP at <code>127.0.0.1:1179</code>. When Ze2 starts, it connects from <code>127.0.0.2</code>. Both are in AS 65001.</p>
+                                        <table aria-label="Ze instance addresses inside the guest"><thead><tr><th scope="col">Inside the guest</th><th scope="col">Ze1</th><th scope="col">Ze2</th></tr></thead>
+                                        <tbody><tr><th scope="row">BGP IP</th><td>127.0.0.1</td><td>127.0.0.2</td></tr>
+                                        <tr><th scope="row">Router ID</th><td>192.0.2.1</td><td>192.0.2.2</td></tr>
+                                        <tr><th scope="row">SSH</th><td>127.0.0.1:2200</td><td>127.0.0.1:2222</td></tr>
+                                        <tr><th scope="row">HTTPS</th><td>127.0.0.1:8443</td><td>Off</td></tr></tbody></table>
+                                    </div>
+                                    <div id="lab-guide-peers" role="tabpanel" tabindex="0" aria-labelledby="lab-tab-peers" hidden>
+                                        <ol><li>At Ze1’s <code>ze&gt;</code> prompt, enter <code>show bgp peer list</code>.</li>
+                                        <li>Find <code>Ze2</code>. The <code>state</code> field reads <code>established</code> once the two peers have negotiated the session. The uptime shows how long it has been up.</li>
+                                        <li>Run <code>show bgp peer 127.0.0.2 detail</code> to inspect the session timers and BGP messages exchanged with Ze2.</li></ol>
+                                    </div>
+                                    <div id="lab-guide-routes" role="tabpanel" tabindex="0" aria-labelledby="lab-tab-routes" hidden>
+                                        <ol><li>On Ze1, run <code>show bgp rib | received</code>. Find <code>198.51.100.0/24</code> from peer <code>127.0.0.2</code>.</li>
+                                        <li>Run <code>show bgp rib | advertised</code> to look in the other direction. Ze1 announces <code>192.0.2.0/24</code> to Ze2.</li>
+                                        <li>To verify delivery, select Ze2 CLI. Run <code>show bgp rib | received</code> there and find <code>192.0.2.0/24</code>.</li></ol>
+                                    </div>
+                                    <div id="lab-guide-access" role="tabpanel" tabindex="0" aria-labelledby="lab-tab-access" hidden>
+                                        <ol><li>Choose Ze1 CLI or Ze2 CLI above the terminal to switch routers. Each keeps its session and scrollback. Choose Linux shell for guest commands.</li>
+                                        <li>You can also open Ze2 from the Linux shell with this command.
+                                            <pre><code>ZE_SSH_PASSWORD=lab ze cli --remote 127.0.0.1:2222 --user lab</code></pre>
+                                        </li>
+                                        <li>From that SSH session, type <code>exit</code> to return to the Linux shell. Exiting a CLI opened from the selector closes that session. Select it again to reconnect.</li></ol>
+                                    </div>
+                                    <div id="lab-guide-host" role="tabpanel" tabindex="0" aria-labelledby="lab-tab-host" hidden>
+                                        <p>The host is the computer running your browser. Its <code>127.0.0.1</code> and the VM’s <code>127.0.0.1</code> belong to separate TCP stacks. The in-page terminal runs inside the VM and works without a helper.</p>
+                                        <ol><li>After startup, pair the Python helper below. Choose the two SSH ports it will open on your computer’s loopback interface. The defaults are <code>2200</code> for Ze1 and <code>2222</code> for Ze2.</li>
+                                        <li>With the defaults, run <code>ssh -p 2200 lab@127.0.0.1</code> on your computer. Your SSH client connects to Python on the host. Python tells the paired browser tab which port you opened.</li>
+                                        <li>The homepage calls <code>vm.connect(2200)</code>. Unkernel opens a second TCP connection inside Linux, to Ze1 on guest port <code>2200</code>. The helper and browser pass bytes both ways. Ze1 handles the SSH login.</li></ol>
+                                        <p>The second SSH port reaches Ze2 the same way. Port <code>8443</code> carries HTTPS to Ze1. The pairing window uses port <code>8921</code>. All four host listeners stay on your computer; the website server only supplies the demo files.</p>
+                                        <details id="router-lab-ports" hidden>
+                                            <summary>Pair the local ports</summary>
+                                            <p>On the computer running this browser, <a href="assets/ze-lab-ports.py" download>download the Python 3 helper</a> and run this command in its download directory.</p>
+                                            <code data-helper-command>python3 ze-lab-ports.py</code>
+                                            <div class="lab-host-port-fields">
+                                                <label>Host SSH port for Ze1 <input data-ze1-port type="number" min="1" max="65535" value="2200" required /></label>
+                                                <label>Host SSH port for Ze2 <input data-ze2-port type="number" min="1" max="65535" value="2222" required /></label>
+                                            </div>
+                                            <p>Enter the token the helper prints. Keep the lab and the helper tab open while using the ports.</p>
+                                            <label>Pairing token <input data-token type="password" autocomplete="off" spellcheck="false" /></label>
+                                            <button type="button" data-pair>Connect local ports</button>
+                                            <p data-port-status role="status"></p>
+                                            <div data-port-links hidden>
+                                                <p>From a terminal on this computer, connect with either command.</p>
+                                                <dl class="lab-ssh-commands">
+                                                    <dt>Ze1</dt><dd><code data-ze1-ssh></code></dd>
+                                                    <dt>Ze2</dt><dd><code data-ze2-ssh></code></dd>
+                                                </dl>
+                                                <p><a href="https://127.0.0.1:8443/" target="_blank" rel="noopener noreferrer">Open Ze1’s web UI</a>. The lab username and password are both <code>lab</code>.</p>
+                                                <p>Each fresh lab generates its own HTTPS certificate and SSH host key. Your browser and SSH client may ask you to confirm them.</p>
+                                            </div>
+                                        </details>
+                                    </div>
                                 </div>
                             </div>
                         </div>
@@ -332,28 +393,74 @@ Keep the logs if a check fails.</code></pre>
                             <strong>YANG-modeled configuration</strong>
                             <small>Routing · Interfaces · Network services</small>
                         </div>
-                        <nav class="why-lead-links" aria-label="Management documentation">
+                        <nav class="why-lead-links" aria-label="Management guides and demos">
                             <a href="features/web-interface/">See the browser workflow →</a>
                             <a href="features/cli-commands/">Explore CLI interaction →</a>
+                            <a href="labs/looking-glass-graph/">Try the looking glass replay →</a>
+                            <a href="features/looking-glass/">Explore the looking glass →</a>
+                            <a href="{tour_demo_href}">Watch the web configuration demo →</a>
+                            <a href="{web_demo_transcript}">Web configuration transcript →</a>
+                            <a href="features/bgp-configuration/">Explore BGP configuration →</a>
+                            <a href="{hero_demo_transcript}">Ze at work transcript →</a>
+                            <a href="{management_demo_transcript}">SSH walkthrough transcript →</a>
+                            <a href="{management_demo_guide}">SSH recording and quickstart →</a>
+                            <a href="demos/terminal/">Watch the other demos →</a>
                         </nav>
                     </div>
-                    <figure class="why-demo">
-                        <figcaption>
-                            <h3>From connection to configuration</h3>
-                            <p>Change a setting through Ze’s SSH editor, review the diff, commit it and check the result.</p>
-                        </figcaption>
-                        <ol class="why-demo-steps" aria-label="SSH walkthrough steps">
-                            <li>Connect</li><li>Edit</li><li>Review</li><li>Commit</li>
-                        </ol>
-                        <div class="why-demo-player" data-cast-start="{management_demo_start}">
-                            {management_demo}
+                    <div class="why-demo">
+                        <h3 id="connection-to-configuration">From connection to configuration</h3>
+                        <div class="showcase" data-product-showcase>
+                            <div class="product-panels">
+                                <figure class="screen product-screen" id="product-terminal" data-product-panel>
+                                    <div class="screen-toolbar">
+                                        <strong>Ze / <span>{hero_demo_file}</span></strong><a href="{hero_demo_transcript}">Read transcript</a>
+                                        <strong id="hero-demo-title">{hero_demo_title}</strong>
+                                    </div>
+                                    <div class="screen-media" data-cast-poster="43">{hero_demo}</div>
+                                    <figcaption class="screen-description">
+                                        <p>Watch ExaBGP migration, inspect BGP peers, then configure, diagnose and repair services without restarting Ze. The transcript includes the commands and their output.</p>
+                                        <p class="capture-caption">Enlarged preview from the recording. Play shows the full terminal. Use full screen for a closer look.</p>
+                                    </figcaption>
+                                </figure>
+                                <figure class="screen product-screen" id="ssh-walkthrough" data-product-panel>
+                                    <div class="screen-toolbar">
+                                        <strong>Ze / SSH editor</strong>
+                                        <p class="screen-preface">Change a setting through Ze’s SSH editor, review the diff, commit it and check the result.</p>
+                                        <ol class="why-demo-steps" aria-label="SSH walkthrough steps"><li>Connect</li><li>Edit</li><li>Review</li><li>Commit</li></ol>
+                                    </div>
+                                    <div class="screen-media" data-cast-start="{management_demo_start}">{management_demo}</div>
+                                    <figcaption class="screen-description">
+                                        <p>Playback starts at the SSH introduction ({management_demo_start}) in the full recorded session. Use full screen for a closer look.</p>
+                                        <a href="{management_demo_guide}">Full recording and quickstart →</a>
+                                    </figcaption>
+                                </figure>
+                                <figure class="screen product-screen" id="product-routes" data-product-panel>
+                                    <div class="screen-toolbar"><strong>Ze / Looking glass<br /><small>LINX talk, June 2026</small></strong><a href="assets/product-routes.webp" target="_blank" rel="noopener">Open full size ↗</a></div>
+                                    <a href="assets/product-routes.webp" target="_blank" rel="noopener"><img src="assets/product-routes.webp" alt="Ze looking glass with prefix, AS path and community filters, a route graph and route table" width="2820" height="1848" loading="lazy" /></a>
+                                </figure>
+                                <figure class="screen product-screen" id="product-web" data-product-panel>
+                                    <div class="screen-toolbar"><strong>Ze / Web configuration<br /><small>Local Ze lab, after the hostname commit</small></strong><a href="{web_demo_poster}" target="_blank" rel="noopener">Open full size ↗</a></div>
+                                    <a href="{web_demo_poster}" target="_blank" rel="noopener"><img src="{web_demo_poster}" alt="Ze web configuration showing the system identity form with the committed hostname edge-demo" width="1680" height="1008" loading="lazy" /></a>
+                                </figure>
+                                <figure class="screen product-screen" id="product-editor" data-product-panel>
+                                    <div class="screen-toolbar"><strong>Ze / CLI configuration editor<br /><small>Local Ze lab, 23 October 2026 · Pending edit</small></strong><a href="assets/product-editor.webp" target="_blank" rel="noopener">Open full size ↗</a></div>
+                                    <a href="assets/product-editor.webp" target="_blank" rel="noopener"><img src="assets/product-editor.webp" alt="Ze configuration editor showing a transit peer, a pending remote ASN edit and contextual connection completions" width="1440" height="852" loading="lazy" /></a>
+                                </figure>
+                                <figure class="screen product-screen" id="product-dashboard" data-product-panel>
+                                    <div class="screen-toolbar"><strong>Ze / CLI dashboard<br /><small>Frame from the Ze terminal recording</small></strong><a href="assets/product-dashboard.webp" target="_blank" rel="noopener">Open full size ↗</a></div>
+                                    <a href="assets/product-dashboard.webp" target="_blank" rel="noopener"><img src="assets/product-dashboard.webp" alt="Ze terminal dashboard showing three established BGP peers, uptime and message counters" width="1384" height="811" loading="lazy" /></a>
+                                </figure>
+                            </div>
+                            <div class="screen-tabs" role="group" aria-labelledby="connection-to-configuration" hidden>
+                                <button type="button" data-product-target="product-terminal" aria-controls="product-terminal" aria-pressed="true" title="Watch Ze at work">Ze demo</button>
+                                <button type="button" data-product-target="ssh-walkthrough" aria-controls="ssh-walkthrough" aria-pressed="false" title="SSH walkthrough">SSH</button>
+                                <button type="button" data-product-target="product-routes" aria-controls="product-routes" aria-pressed="false" title="Inspect routes">Routes</button>
+                                <button type="button" data-product-target="product-web" aria-controls="product-web" aria-pressed="false" title="Web configuration">Web</button>
+                                <button type="button" data-product-target="product-editor" aria-controls="product-editor" aria-pressed="false">CLI editor</button>
+                                <button type="button" data-product-target="product-dashboard" aria-controls="product-dashboard" aria-pressed="false" title="Monitor peers">Peers</button>
+                            </div>
                         </div>
-                        <p class="why-demo-note">Playback starts at the SSH introduction ({management_demo_start}) in the full recorded session. Use full screen for a closer look.</p>
-                        <nav class="why-lead-links" aria-label="SSH walkthrough resources">
-                            <a href="{management_demo_guide}">Full recording and quickstart →</a>
-                            <a href="{management_demo_transcript}">Read transcript →</a>
-                        </nav>
-                    </figure>
+                    </div>
                 </article>
             </section>
 

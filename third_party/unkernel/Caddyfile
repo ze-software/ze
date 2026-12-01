@@ -1,0 +1,15 @@
+{
+	admin off
+}
+
+http://:8000 {
+	bind {$ZE_PREVIEW_BIND:127.0.0.1}
+	root * ../gh-pages
+	header {
+		Cross-Origin-Opener-Policy same-origin
+		Cross-Origin-Embedder-Policy require-corp
+	}
+	file_server {
+		hide .git
+	}
+}

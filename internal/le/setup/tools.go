@@ -235,6 +235,7 @@ func requiredTools() []Tool {
 		{Name: toolGit, Probe: []string{toolGit}, Brew: toolGit, Apt: toolGit, Required: true},
 		{Name: "protobuf", Probe: []string{"protoc"}, Brew: "protobuf", Apt: "protobuf-compiler", Required: true},
 		{Name: "jq", Probe: []string{"jq"}, Brew: "jq", Apt: "jq", Required: true},
+		{Name: "caddy", Probe: []string{"caddy"}, Brew: "caddy", Apt: "caddy", Required: true},
 		{Name: toolGolangCI, Probe: []string{toolGolangCI}, GoInstall: golangciTarget, Required: true, Shim: true},
 		{Name: toolStaticcheck, Probe: []string{toolStaticcheck}, GoInstall: staticcheckTarget, Required: true, Shim: true},
 		{Name: toolGoimports, Probe: []string{toolGoimports}, GoInstall: goimportsTarget, Required: true},

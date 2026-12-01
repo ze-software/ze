@@ -38,6 +38,36 @@ Ze2. Once the session reaches Established, `show bgp rib | received` shows
 
 ## Diagnose a slow start
 
+The start card shows the lab's vCPU and RAM allocation from the same
+settings that launch the VM. Open **Startup log** to see the actual
+allocation and use `free -m` in the Linux shell to check how much
+memory the guest has available.
+
+Run the local preview from the repository root using Caddy, a required
+tool in `./le setup`.
+
+```sh
+caddy run --config third_party/unkernel/Caddyfile --adapter caddyfile
+```
+
+Open [the isolated preview](http://localhost:8000/). When the host is remote,
+forward port 8000 over SSH and open it on the browser's own localhost. Caddy
+sets the cross-origin isolation headers for the page and the worker scripts.
+An HTTPS deployment also needs these headers on its responses.
+
+Set `ZE_PREVIEW_BIND` to a space-separated list of listener addresses to
+compare plain HTTP on the network with localhost. Each address receives
+the same headers.
+Use localhost or trusted HTTPS to test Safari with native Wasm compilation.
+
+For HTTPS on the LAN, set `ZE_PREVIEW_BIND` to one IP address. Set
+`ZE_PREVIEW_TLS_CERT` and `ZE_PREVIEW_TLS_KEY` to the certificate and
+private key paths. The certificate needs that IP in its Subject
+Alternative Name. From the repository root, run
+`caddy run --config third_party/unkernel/Caddyfile.https --adapter caddyfile`
+and open the IP on port 8443. The browser decides whether to trust the
+certificate.
+
 For a Safari preview, serve the site over HTTPS or open it through
 `http://localhost`. When the web server is on another machine, forward its
 HTTP port over SSH, then open the forwarded port on localhost. On a plain

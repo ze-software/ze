@@ -8,6 +8,12 @@ and to no third-party host.
 artifact. Every other file in this directory is staged verbatim because
 `assets/vendor` is a public asset directory.
 
+## xterm.js
+
+The homepage lab uses xterm.js to display the guest terminal and addon-fit
+to match its rows and columns to the frame. The pinned TypeScript sources
+and offline rebuild instructions are in [third_party/xterm](../../../third_party/xterm/README.md).
+
 ## asciinema-player
 
 | Field | Value |
