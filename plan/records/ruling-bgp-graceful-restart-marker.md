@@ -11,3 +11,15 @@ The proposal was to reserve the blocks the marker writer will actually use while
 > yes, in that case I agree.
 
 A rejected restart or reboot leaves the daemon serving. A rejected full-store restore also discards its unaccepted staged snapshot and leaves the active configuration in place.
+
+## Where the marker lives
+
+Thomas Mangin, 2026-12-01.
+
+Today the marker is the store key `meta/bgp/gr-marker`, so `request data backup` copies it and a full-store restore reinstalls it. The BGP doctor coverage spec proposed a private host-local record that the storage owner keeps beside `database.lock`, outside the tree that full-store recovery replaces. Thomas chose the layout:
+
+> Keep it beside the database (Recommended)
+
+The marker therefore lives in that host-local record beside the database, and never under a key of the restorable store.
+
+A backup never arms another router. Taking, copying, inspecting or restoring a backup never causes a router to act on a marker that it did not record itself, and in particular never makes it set the Restart State bit. A backup taken from one router and restored on another carries no restart authorization to it.

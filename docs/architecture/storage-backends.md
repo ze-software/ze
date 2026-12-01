@@ -33,6 +33,12 @@ passes includes it.
 <!-- source: internal/component/config/storage/store.go -- keyEncoding -->
 <!-- source: internal/component/config/storage/backup.go -- refuseStoreName -->
 
+## Design decisions
+
+| Decision | It forbids | Source | Date |
+|----------|------------|--------|------|
+| Keep the BGP graceful-restart marker beside the database: a private host-local record the storage owner keeps next to `database.lock`, outside the tree that full-store recovery replaces, never under a key of the restorable store. A backup never arms another router: taking, copying, inspecting or restoring a backup never causes a router to act on a marker it did not record itself. | Keeping the marker under a store key that a backup copies or a full-store restore reinstalls; reading a marker value from the restorable key space as restart authorization; a backup that makes a router other than the one that recorded the restart set the Restart State bit | plan/records/ruling-bgp-graceful-restart-marker.md | 2026-12-01 |
+
 ## Facts
 
 | Fact | Source | Status | Date |
