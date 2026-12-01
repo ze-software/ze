@@ -2,7 +2,7 @@
 
 | Field | Value |
 |-------|-------|
-| Status | blocked |
+| Status | ready |
 | Priority | P3 |
 | Subsystem | config-cli |
 | Release reason | Release-independent config yang compiled at build time work; historical findings do not establish a current product defect. |
@@ -14,12 +14,11 @@
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
-## Blocker
+## Cache design approval
 
-The per-checkout cache design has an independent approval for `c3d8647cacf1`.
-The owner chose first-build generation and ignored outputs in the session.
-Formal closure needs the terminal approval for that digest. The earlier
-terminal approval covers `fcb8a36a7b26`.
+The owner recorded approval for the independently reviewed design
+`c3d8647cacf1` on 2026-12-01. A fresh checkout generates the built-in YANG
+cache on its first build and Git ignores the generated outputs.
 <!-- source: internal/le/spec/design/approval.go -- DesignDigest -->
 
 ## Resume audit (2026-12-01)
