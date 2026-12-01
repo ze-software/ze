@@ -79,13 +79,21 @@ for router, peer, source_peer, source_port, guest_port in (
         }}
     }}
 """
-    for before, after in (
+    # Ze1 is ready first in the browser. Have Ze2 dial its waiting peer
+    # on startup so the first route exchange needs no reconnect backoff.
+    no_accept, no_connect = "                accept false\n", "                connect false\n"
+    changes = (
         (listener, listener.replace(f"port {source_port}", f"port {guest_port}")),
         ("\nsystem {\n    dns {", f"\nsystem {{\n    host {router}\n    dns {{"),
         ("            plaintext-password lab\n",
          '            password "$2a$10$d3UTIlix5z62bXW6nMuDvOpMVCpSQI1oXx1KcHgHTOzh8CcBwFMsS"\n'),
         (f"\n    peer {source_peer} {{\n", f"\n    peer {peer} {{\n"),
-    ):
+    )
+    if router == "Ze1":
+        changes += ((no_accept, ""), ("                port 2179\n", "                port 2179\n" + no_connect))
+    else:
+        changes += ((no_connect, ""), ("                port 2179\n", "                port 2179\n" + no_accept))
+    for before, after in changes:
         if config.count(before) != 1:
             sys.exit(f"{router}: expected one matching quickstart config block for {before.strip()!r}")
         config = config.replace(before, after)
@@ -106,7 +114,33 @@ if ((bytes > 100 * 1024 * 1024)); then
 fi
 chmod 644 "$image"
 check_runtime_inputs
+python3 - "$image" "$work/initrd.cpio.gz" "$base" "$payload" > "$work/image-sizes.json" <<'PY'
+import hashlib
+import json
+import sys
+from pathlib import Path
+
+image, filesystem, base, payload = map(Path, sys.argv[1:])
+with image.open("rb") as stream:
+    digest = hashlib.sha256()
+    for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+        digest.update(chunk)
+image_bytes = image.stat().st_size
+filesystem_bytes = filesystem.stat().st_size
+sizes = {
+    "sha256": digest.hexdigest(),
+    "imageBytes": image_bytes,
+    "kernelBytes": image_bytes - filesystem_bytes,
+    "filesystemBytes": filesystem_bytes,
+    "baseArchiveBytes": base.stat().st_size,
+    "zeBytes": (payload / "usr/bin/ze").stat().st_size,
+    "configBytes": sum((payload / "etc/ze-lab" / instance / "ze.conf").stat().st_size
+                       for instance in ("Ze1", "Ze2")),
+}
+print(json.dumps(sizes, indent=2))
+PY
 install -m 644 "$source_dir/README.md" "$dist/SOURCE.md"
 mv -fT -- "$image" "$dist/unkernel.wasm"
 image=
+mv -fT -- "$work/image-sizes.json" "$dist/image-sizes.json"
 printf 'Built %s/dist/unkernel.wasm (%s bytes). At the guest shell, type ze-lab.\n' "$build" "$bytes"

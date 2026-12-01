@@ -1,0 +1,582 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Pooya Parsa <pooya@pi0.io>
+Date: Sun, 29 Nov 2026 14:29:39 +0000
+Subject: [PATCH] wasm: kwbt, a Bluetooth HCI transport to the JavaScript host
+
+Gives the guest the host's Bluetooth controller as hci0: an emulated LE
+controller over the browser's Web Bluetooth, or a real controller's HCI
+that the host passes through. The driver is a plain HCI transport and
+knows nothing of what is behind it: H4 packets (the type byte, then the
+command, ACL, SCO, ISO or event packet) cross through host imports,
+which copy them during the call.
+
+Eight imports, none of which suspends: wasm_driver_bt_init() (> 0: the
+host has the device; <= 0: none, and then nothing is registered or
+allocated), _status() (the attached controller's id in bits 16-31, 0
+for none, and event bits the read clears: packets received, room to
+send again, a controller attached or detached), _info(id) (the bus),
+_open(id) and _close(id) (hdev open and close), _send(id, pkt, len)
+(0, or -EAGAIN while the host's queue is full, then the room event),
+_rx_len(id) and _recv(id, buf, max) (the next received packet). The
+host raises WASM_IRQ_BT (13) when it sets an event. Every call names
+the controller's id, and the host refuses an id that is no longer
+attached, so no packet reaches the wrong controller.
+
+Controllers come and go like a USB dongle: an hci_dev is registered
+while one is attached and unregistered when it is detached or
+replaced, from a work item, since both sleep. The interrupt handler
+drains received packets into hci_recv_frame() (64 per interrupt, the
+rest from a work item, and again 10 ms after a failed allocation) and
+sends what waits; hdev->send queues the packet and sends the queue in
+order. A restored snapshot runs on a new host, which knows nothing of
+the old controller: the park restore notifier makes the hci_dev stale
+at once and the work item unregisters it and registers what the new
+host has attached, so the guest sees a detach and an attach.
+
+On SMP the host's imports answer on CPU 0 alone, and its interrupt
+arrives there. The work items run on CPU 0, open and close go through
+kw_host_call(), and a send on another CPU queues the packet and raises
+WASM_IRQ_BT on CPU 0, whose handler sends it.
+---
+ drivers/bluetooth/Kconfig  |  11 +
+ drivers/bluetooth/Makefile |   1 +
+ drivers/bluetooth/kwbt.c   | 501 +++++++++++++++++++++++++++++++++++++
+ 3 files changed, 513 insertions(+)
+ create mode 100644 drivers/bluetooth/kwbt.c
+
+diff --git a/drivers/bluetooth/Kconfig b/drivers/bluetooth/Kconfig
+--- a/drivers/bluetooth/Kconfig
++++ b/drivers/bluetooth/Kconfig
+@@ -472,4 +472,15 @@ config BT_INTEL_PCIE
+ 
+ 	  Say Y here to compiler support for Intel Bluetooth PCIe device into
+ 	  the kernel or say M to compile it as module (btintel_pcie)
++config BT_KWBT
++	bool "unkernel host Bluetooth controller"
++	depends on WASM
++	depends on BT=y
++	help
++	  An HCI transport to the JavaScript host of a unkernel instance:
++	  the host's Bluetooth controller (in a browser, an emulated LE
++	  controller over the Web Bluetooth API) becomes hci0 while one is
++	  attached. Packets cross through host imports and the host raises
++	  one interrupt. Without the host device nothing is registered.
++
+ endmenu
+diff --git a/drivers/bluetooth/Makefile b/drivers/bluetooth/Makefile
+--- a/drivers/bluetooth/Makefile
++++ b/drivers/bluetooth/Makefile
+@@ -26,6 +26,7 @@ obj-$(CONFIG_BT_RTL)		+= btrtl.o
+ obj-$(CONFIG_BT_QCA)		+= btqca.o
+ obj-$(CONFIG_BT_MTK)		+= btmtk.o
+ 
++obj-$(CONFIG_BT_KWBT)		+= kwbt.o
+ obj-$(CONFIG_BT_VIRTIO)		+= virtio_bt.o
+ obj-$(CONFIG_BT_NXPUART)	+= btnxpuart.o
+ 
+diff --git a/drivers/bluetooth/kwbt.c b/drivers/bluetooth/kwbt.c
+new file mode 100644
+--- /dev/null
++++ b/drivers/bluetooth/kwbt.c
+@@ -0,0 +1,501 @@
++// SPDX-License-Identifier: GPL-2.0-only
++/*
++ * kwbt: a Bluetooth HCI transport to the JavaScript host (unkernel).
++ *
++ * Copyright (C) 2026 Pooya Parsa <pooya@pi0.io>
++ *
++ * The host may have one Bluetooth controller attached at a time (in
++ * unkernel, js/core/bluetooth.ts: an emulated LE controller over the
++ * browser's Web Bluetooth, or a real controller's HCI). This driver is a
++ * plain HCI transport for it: H4 packets (the packet type byte, then the
++ * command, ACL, SCO, ISO or event packet) cross through host imports, and
++ * it knows nothing of what is behind them.
++ *
++ * Controllers come and go like a USB dongle: the host numbers each attach
++ * (an id, never 0), and the driver registers an hci_dev while a controller
++ * is attached and unregisters it when it is detached or replaced, so the
++ * guest sees hci0 appear and disappear. Every call names the id it is for,
++ * and the host refuses calls for an id that is no longer attached
++ * (-ENODEV), so packets never reach the wrong controller.
++ *
++ * The status word holds the attached id (bits 16-31, 0 for none) and event
++ * bits, which the read clears: packets received, room to send again, and
++ * an attach or detach. The host raises WASM_IRQ_BT whenever it sets one.
++ * The handler drains received packets into hci_recv_frame() (a budget per
++ * interrupt, the rest from a work item), sends what waits, and leaves
++ * registering and unregistering to a work item, which may sleep.
++ *
++ * Sends: hdev->send queues the skb, and the queue goes to the host in
++ * order; the host takes a packet or answers -EAGAIN while its queue is
++ * full, and then sets the room event. HCI's own flow control (command
++ * credits, Number of Completed Packets) bounds what is in flight, so the
++ * driver's queue stays short.
++ *
++ * Snapshots: a restored kernel runs on a new host, which has none of the
++ * old controller's state. The park restore notifier makes the hci_dev
++ * stale at once (nothing more is sent or received for it) and the work item
++ * unregisters it and registers whatever the new host has attached, so the
++ * guest sees a detach and an attach.
++ *
++ * Present only when the host has the device: wasm_driver_bt_init() <= 0
++ * means none, and then nothing is registered or allocated. No import here
++ * suspends.
++ *
++ * SMP: the host's imports answer on CPU 0 alone, and its interrupt arrives
++ * there. The work items run on CPU 0, open and close go through
++ * kw_host_call(), and a send on another CPU queues the packet and raises
++ * WASM_IRQ_BT on CPU 0, whose handler sends it.
++ */
++
++#include <linux/init.h>
++#include <linux/interrupt.h>
++#include <linux/kw_park.h>
++#include <linux/mutex.h>
++#include <linux/notifier.h>
++#include <linux/platform_device.h>
++#include <linux/skbuff.h>
++#include <linux/spinlock.h>
++#include <linux/workqueue.h>
++#include <net/bluetooth/bluetooth.h>
++#include <net/bluetooth/hci_core.h>
++#include <asm/irq.h>
++#include <asm/wasm.h>
++
++/* wasm_driver_bt_status(): the attached controller's id, and event bits the read clears. */
++#define KWBT_ID_SHIFT		16
++#define KWBT_EV_RX		BIT(0)	/* packets received */
++#define KWBT_EV_TX		BIT(1)	/* room to send again after -EAGAIN */
++#define KWBT_EV_CHANGE		BIT(2)	/* a controller attached or detached */
++
++/* wasm_driver_bt_info(): the bus (HCI_VIRTUAL, HCI_USB, HCI_UART, ...) in bits 0-7. */
++#define KWBT_INFO_BUS		0xff
++
++/* Packets taken from the host per interrupt; a work item takes the rest. */
++#define KWBT_RX_BUDGET		64
++/* The largest packet taken: an ACL packet of 64 KiB with its header and type. */
++#define KWBT_RX_MAX		(1 + 4 + 65535)
++
++/* Host imports, module "unkernel" (js/core/bluetooth.ts). None of them suspends. */
++/* > 0: the host has the device; <= 0: none. */
++int wasm_driver_bt_init(void)
++	__unkernel_import(wasm_driver_bt_init);
++/* The attached controller's id (bits 16-31) and events (cleared by the read). */
++u32 wasm_driver_bt_status(void)
++	__unkernel_import(wasm_driver_bt_status);
++/* Controller @id's bus (KWBT_INFO_BUS), or -ENODEV when it is not attached. */
++int wasm_driver_bt_info(u32 id)
++	__unkernel_import(wasm_driver_bt_info);
++/* hdev->open: 0, or -ENODEV. */
++int wasm_driver_bt_open(u32 id)
++	__unkernel_import(wasm_driver_bt_open);
++/* hdev->close: the host drops what it holds for the controller. */
++void wasm_driver_bt_close(u32 id)
++	__unkernel_import(wasm_driver_bt_close);
++/* Hand over an H4 packet: 0, -EAGAIN (full: KWBT_EV_TX later) or -ENODEV. */
++int wasm_driver_bt_send(u32 id, const void *pkt, u32 len)
++	__unkernel_import(wasm_driver_bt_send);
++/* The length of the next received packet (its type byte included), 0 if none. */
++int wasm_driver_bt_rx_len(u32 id)
++	__unkernel_import(wasm_driver_bt_rx_len);
++/* Copy the next packet (at most @max bytes) to @buf and drop it; returns its length. */
++int wasm_driver_bt_recv(u32 id, void *buf, u32 max)
++	__unkernel_import(wasm_driver_bt_recv);
++
++static struct platform_device *kwbt_pdev;
++
++/* Under kwbt_lock: */
++static DEFINE_SPINLOCK(kwbt_lock);
++static struct hci_dev *kwbt_hdev;	/* registered and current, or NULL */
++static u32 kwbt_hdev_id;		/* the controller it is for (0: none or stale) */
++static u32 kwbt_host_id;		/* what the host has attached, as last read */
++static bool kwbt_tx_full;		/* the host refused a packet: wait for KWBT_EV_TX */
++static struct sk_buff_head kwbt_txq;
++
++/* Registers and unregisters (may sleep), on CPU 0. */
++static DEFINE_MUTEX(kwbt_mutex);
++static struct hci_dev *kwbt_registered;	/* under kwbt_mutex: what is registered */
++static struct work_struct kwbt_attach_work;
++/* Takes received packets after a used-up budget or a failed allocation, on CPU 0. */
++static struct delayed_work kwbt_rx_work;
++
++#ifdef CONFIG_SMP
++#define KWBT_CPU	0
++#else
++#define KWBT_CPU	WORK_CPU_UNBOUND
++#endif
++
++static bool kwbt_on_host_cpu(void)
++{
++	return !IS_ENABLED(CONFIG_SMP) || raw_smp_processor_id() == 0;
++}
++
++/* Leave the sending to WASM_IRQ_BT's handler on CPU 0 (another CPU, SMP). */
++static void kwbt_kick(void)
++{
++#ifdef CONFIG_SMP
++	kw_irq_raise(0, BIT(WASM_IRQ_BT));
++#endif
++}
++
++/* Under kwbt_lock, on the host's CPU: send what is queued, in order. */
++static void kwbt_tx(void)
++{
++	struct sk_buff *skb;
++	int err;
++
++	while (!kwbt_tx_full && (skb = skb_peek(&kwbt_txq))) {
++		if (!kwbt_hdev_id) {
++			/* Detached or stale: nowhere to go. */
++			skb_queue_purge(&kwbt_txq);
++			return;
++		}
++		err = wasm_driver_bt_send(kwbt_hdev_id, skb->data, skb->len);
++		if (err == -EAGAIN) {
++			kwbt_tx_full = true;
++			return;
++		}
++		__skb_unlink(skb, &kwbt_txq);
++		if (err)
++			kwbt_hdev->stat.err_tx++;
++		else
++			kwbt_hdev->stat.byte_tx += skb->len - 1;
++		kfree_skb(skb);
++	}
++}
++
++/* Under kwbt_lock, on the host's CPU: take received packets; false if some are left. */
++static bool kwbt_rx(void)
++{
++	struct hci_dev *hdev = kwbt_hdev;
++	struct sk_buff *skb;
++	int i, len, n;
++	u8 type;
++
++	if (!hdev || !kwbt_hdev_id)
++		return true;
++	for (i = 0; i < KWBT_RX_BUDGET; i++) {
++		len = wasm_driver_bt_rx_len(kwbt_hdev_id);
++		if (len <= 0)
++			return true;
++		if (len < 2 || len > KWBT_RX_MAX) {
++			/* Not a packet: drop it (the host gives the next one after it). */
++			wasm_driver_bt_recv(kwbt_hdev_id, NULL, 0);
++			hdev->stat.err_rx++;
++			continue;
++		}
++		skb = bt_skb_alloc(len, GFP_ATOMIC);
++		if (!skb) {
++			/* The host keeps it; try again a little later. */
++			mod_delayed_work_on(KWBT_CPU, system_percpu_wq, &kwbt_rx_work,
++					    msecs_to_jiffies(10));
++			return false;
++		}
++		n = wasm_driver_bt_recv(kwbt_hdev_id, skb_put(skb, len), len);
++		if (n != len) {
++			kfree_skb(skb);
++			hdev->stat.err_rx++;
++			continue;
++		}
++		type = skb->data[0];
++		skb_pull(skb, 1);
++		switch (type) {
++		case HCI_EVENT_PKT:
++		case HCI_ACLDATA_PKT:
++		case HCI_SCODATA_PKT:
++		case HCI_ISODATA_PKT:
++			hci_skb_pkt_type(skb) = type;
++			hci_recv_frame(hdev, skb);
++			break;
++		default:
++			kfree_skb(skb);
++			hdev->stat.err_rx++;
++			break;
++		}
++	}
++	/* More may be waiting: let others run first. */
++	mod_delayed_work_on(KWBT_CPU, system_percpu_wq, &kwbt_rx_work, 0);
++	return false;
++}
++
++/*
++ * On the host's CPU: read the status and act on it. A change (or, from the
++ * interrupt, a controller other than the registered one) is left to the
++ * attach work; @irq is false from the work items, so that an attach that
++ * failed is not retried in a loop, only at the host's next interrupt.
++ */
++static void kwbt_service(bool irq)
++{
++	unsigned long flags;
++	bool change;
++	u32 st;
++
++	spin_lock_irqsave(&kwbt_lock, flags);
++	st = wasm_driver_bt_status();
++	kwbt_host_id = st >> KWBT_ID_SHIFT;
++	change = (st & KWBT_EV_CHANGE) || (irq && kwbt_host_id != kwbt_hdev_id);
++	if (st & KWBT_EV_TX)
++		kwbt_tx_full = false;
++	if (kwbt_hdev_id && kwbt_hdev_id == kwbt_host_id)
++		kwbt_rx();
++	kwbt_tx();
++	spin_unlock_irqrestore(&kwbt_lock, flags);
++	if (change)
++		queue_work_on(KWBT_CPU, system_percpu_wq, &kwbt_attach_work);
++}
++
++static irqreturn_t kwbt_irq(int irq, void *dev_id)
++{
++	kwbt_service(true);
++	return IRQ_HANDLED;
++}
++
++static void kwbt_rx_work_fn(struct work_struct *work)
++{
++	kwbt_service(false);
++}
++
++/* hdev->open and ->close run in process context: through kw_host_call() on SMP. */
++struct kwbt_call {
++	u32 id;
++	bool open;
++};
++
++static long kwbt_host(void *arg)
++{
++	struct kwbt_call *c = arg;
++
++	if (c->open)
++		return wasm_driver_bt_open(c->id);
++	wasm_driver_bt_close(c->id);
++	return 0;
++}
++
++static long kwbt_call(struct kwbt_call *c)
++{
++#ifdef CONFIG_SMP
++	return kw_host_call(kwbt_host, c);
++#else
++	return kwbt_host(c);
++#endif
++}
++
++static u32 kwbt_id_of(struct hci_dev *hdev)
++{
++	return (u32)(uintptr_t)hci_get_drvdata(hdev);
++}
++
++static int kwbt_open(struct hci_dev *hdev)
++{
++	struct kwbt_call c = { .id = kwbt_id_of(hdev), .open = true };
++
++	return kwbt_call(&c);
++}
++
++/* Drop what waits to be sent for @hdev (all of the queue is its). */
++static void kwbt_purge(struct hci_dev *hdev)
++{
++	unsigned long flags;
++
++	spin_lock_irqsave(&kwbt_lock, flags);
++	if (kwbt_hdev == hdev)
++		skb_queue_purge(&kwbt_txq);
++	spin_unlock_irqrestore(&kwbt_lock, flags);
++}
++
++static int kwbt_close(struct hci_dev *hdev)
++{
++	struct kwbt_call c = { .id = kwbt_id_of(hdev), .open = false };
++
++	kwbt_purge(hdev);
++	kwbt_call(&c);
++	return 0;
++}
++
++static int kwbt_flush(struct hci_dev *hdev)
++{
++	kwbt_purge(hdev);
++	return 0;
++}
++
++/* Process context (the hci workqueue), on any CPU. */
++static int kwbt_send(struct hci_dev *hdev, struct sk_buff *skb)
++{
++	unsigned long flags;
++
++	switch (hci_skb_pkt_type(skb)) {
++	case HCI_COMMAND_PKT:
++		hdev->stat.cmd_tx++;
++		break;
++	case HCI_ACLDATA_PKT:
++		hdev->stat.acl_tx++;
++		break;
++	case HCI_SCODATA_PKT:
++		hdev->stat.sco_tx++;
++		break;
++	case HCI_ISODATA_PKT:
++		break;
++	default:
++		kfree_skb(skb);
++		return -EILSEQ;
++	}
++	memcpy(skb_push(skb, 1), &hci_skb_pkt_type(skb), 1);
++
++	spin_lock_irqsave(&kwbt_lock, flags);
++	if (kwbt_hdev != hdev || !kwbt_hdev_id) {
++		/* Detached or stale: the device is on its way out. */
++		spin_unlock_irqrestore(&kwbt_lock, flags);
++		kfree_skb(skb);
++		return -ENODEV;
++	}
++	__skb_queue_tail(&kwbt_txq, skb);
++	if (kwbt_on_host_cpu())
++		kwbt_tx();
++	else
++		kwbt_kick();
++	spin_unlock_irqrestore(&kwbt_lock, flags);
++	return 0;
++}
++
++/* Under kwbt_mutex, on CPU 0: unregister what is registered. */
++static void kwbt_detach(void)
++{
++	struct hci_dev *hdev = kwbt_registered;
++	unsigned long flags;
++
++	if (!hdev)
++		return;
++	spin_lock_irqsave(&kwbt_lock, flags);
++	kwbt_hdev = NULL;
++	kwbt_hdev_id = 0;
++	kwbt_tx_full = false;
++	skb_queue_purge(&kwbt_txq);
++	spin_unlock_irqrestore(&kwbt_lock, flags);
++	kwbt_registered = NULL;
++	hci_unregister_dev(hdev);
++	hci_free_dev(hdev);
++	pr_info("kwbt: controller detached\n");
++}
++
++/* Under kwbt_mutex, on CPU 0: register an hci_dev for controller @id. */
++static void kwbt_attach(u32 id)
++{
++	struct hci_dev *hdev;
++	unsigned long flags;
++	int info, err;
++
++	info = wasm_driver_bt_info(id);
++	if (info < 0)
++		return;
++	hdev = hci_alloc_dev();
++	if (!hdev)
++		return;
++	hdev->bus = info & KWBT_INFO_BUS;
++	if (hdev->bus > HCI_IPC)
++		hdev->bus = HCI_VIRTUAL;
++	hci_set_drvdata(hdev, (void *)(uintptr_t)id);
++	SET_HCIDEV_DEV(hdev, &kwbt_pdev->dev);
++	hdev->open = kwbt_open;
++	hdev->close = kwbt_close;
++	hdev->flush = kwbt_flush;
++	hdev->send = kwbt_send;
++
++	/* Current before registering: the power-on work may send at once. */
++	spin_lock_irqsave(&kwbt_lock, flags);
++	kwbt_hdev = hdev;
++	kwbt_hdev_id = id;
++	kwbt_tx_full = false;
++	spin_unlock_irqrestore(&kwbt_lock, flags);
++	err = hci_register_dev(hdev);
++	if (err < 0) {
++		spin_lock_irqsave(&kwbt_lock, flags);
++		kwbt_hdev = NULL;
++		kwbt_hdev_id = 0;
++		skb_queue_purge(&kwbt_txq);
++		spin_unlock_irqrestore(&kwbt_lock, flags);
++		hci_free_dev(hdev);
++		pr_warn("kwbt: controller not registered (%d)\n", err);
++		return;
++	}
++	kwbt_registered = hdev;
++	pr_info("kwbt: controller attached as %s\n", hdev->name);
++}
++
++/* Follow the host: detach a controller that is gone or stale, attach a new one. */
++static void kwbt_attach_work_fn(struct work_struct *work)
++{
++	unsigned long flags;
++	bool stale;
++	u32 st, want;
++
++	mutex_lock(&kwbt_mutex);
++	spin_lock_irqsave(&kwbt_lock, flags);
++	st = wasm_driver_bt_status();
++	if (st & KWBT_EV_TX)
++		kwbt_tx_full = false;
++	kwbt_host_id = st >> KWBT_ID_SHIFT;
++	want = kwbt_host_id;
++	/* Stale (a restored snapshot: id 0) or another controller now. */
++	stale = kwbt_registered && (!kwbt_hdev_id || kwbt_hdev_id != want);
++	spin_unlock_irqrestore(&kwbt_lock, flags);
++	if (stale)
++		kwbt_detach();
++	if (!kwbt_registered && want)
++		kwbt_attach(want);
++	mutex_unlock(&kwbt_mutex);
++	/* Packets that came meanwhile, and events the read above cleared. */
++	kwbt_service(false);
++}
++
++/*
++ * A snapshot was restored: the new host has none of the controller's
++ * state. Make the device stale now and leave its removal (and the attach
++ * of what the new host has) to the work item. Runs while every other task
++ * is parked, so it only queues work.
++ */
++static int kwbt_restored(struct notifier_block *nb, unsigned long action, void *data)
++{
++	unsigned long flags;
++
++	spin_lock_irqsave(&kwbt_lock, flags);
++	kwbt_hdev_id = 0;
++	kwbt_tx_full = false;
++	skb_queue_purge(&kwbt_txq);
++	spin_unlock_irqrestore(&kwbt_lock, flags);
++	queue_work_on(KWBT_CPU, system_percpu_wq, &kwbt_attach_work);
++	return NOTIFY_OK;
++}
++
++static struct notifier_block kwbt_restore_nb = {
++	.notifier_call = kwbt_restored,
++};
++
++static int __init kwbt_init(void)
++{
++	int err;
++
++	if (wasm_driver_bt_init() <= 0)
++		return 0;
++
++	skb_queue_head_init(&kwbt_txq);
++	INIT_WORK(&kwbt_attach_work, kwbt_attach_work_fn);
++	INIT_DELAYED_WORK(&kwbt_rx_work, kwbt_rx_work_fn);
++	kwbt_pdev = platform_device_register_simple("kwbt", -1, NULL, 0);
++	if (IS_ERR(kwbt_pdev)) {
++		err = PTR_ERR(kwbt_pdev);
++		kwbt_pdev = NULL;
++		return err;
++	}
++	err = request_irq(WASM_IRQ_BT, kwbt_irq, 0, "kwbt", &kwbt_pdev);
++	if (err) {
++		platform_device_unregister(kwbt_pdev);
++		kwbt_pdev = NULL;
++		return err;
++	}
++	kw_park_register_restore_notifier(&kwbt_restore_nb);
++	pr_info("kwbt: host Bluetooth\n");
++	/* A controller attached at boot. */
++	queue_work_on(KWBT_CPU, system_percpu_wq, &kwbt_attach_work);
++	return 0;
++}
++/* After the Bluetooth core (subsys_initcall) and its sockets. */
++device_initcall(kwbt_init);

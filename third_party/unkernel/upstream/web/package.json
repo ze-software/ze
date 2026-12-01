@@ -1,0 +1,30 @@
+{
+  "name": "unkernel-web",
+  "private": true,
+  "description": "The unkernel browser page: React, Tailwind, Vite + Nitro on the SDK (js/) from source",
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "start": "node .output/server/index.mjs",
+    "typecheck": "tsc -p ."
+  },
+  "devDependencies": {
+    "@fontsource-variable/geist": "5.3.0",
+    "@fontsource-variable/geist-mono": "5.3.0",
+    "@tailwindcss/vite": "4.3.5",
+    "@types/node": "^24.19.2",
+    "@types/react": "19.3.0",
+    "@types/react-dom": "19.3.0",
+    "@vitejs/plugin-react": "6.3.0",
+    "@wterm/dom": "0.5.10",
+    "nitro": "npm:nitro-nightly@3.0.1-20261111-232659-0f2a7f49",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "tailwindcss": "4.3.5",
+    "typescript": "^7.0.2",
+    "vite": "^8.3.8",
+    "wland": "0.1.0-261125-0023837"
+  }
+}

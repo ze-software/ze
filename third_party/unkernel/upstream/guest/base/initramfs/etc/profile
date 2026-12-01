@@ -1,0 +1,9 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+# Copyright (C) 2026 Pooya Parsa <pooya@pi0.io>
+# /etc/profile of the base shell.
+
+export PATH=/run/kw/bin:/usr/sbin:/usr/bin:/sbin:/bin
+export HOME=/root
+case $TERM in linux | vt102 | "") export TERM=xterm-256color ;; esac
+[ "$PWD" = / ] && cd /root
+PS1='\[\033[33m\]base\[\033[0m\] \w # '

@@ -1,0 +1,28 @@
+unkernel (https://github.com/pithings/unkernel) adds these files to this
+system: the kw layer of its base initramfs (/usr/bin/kwbox,
+/usr/sbin/kw-overlay, /usr/lib/kw/, /usr/lib/kw-base,
+/etc/profile.d/kw-path.sh, kw-term.sh and kw-gl.sh, /etc/X11/xorg.conf.d/*-kw-*.conf,
+this file) and, in the distro image, the files named kw-* or under
+/usr/lib/kw/ and the ones its build changes.
+
+Copyright (C) 2026 Pooya Parsa <pooya@pi0.io>
+
+They are free software: you can redistribute them and/or modify them under
+the terms of the GNU General Public License as published by the Free
+Software Foundation, either version 2 of the License, or (at your option)
+any later version. They are distributed in the hope that they will be
+useful, but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU General
+Public License for more details: https://www.gnu.org/licenses/gpl-2.0.html
+
+The source, including how the images are built, is at
+https://github.com/pithings/unkernel (guest/).
+
+/usr/lib/kw/wlandr (in the Debian image) is not unkernel's: it is the relay of wland
+(https://github.com/pithings/wland), a release binary, under the Mozilla
+Public License 2.0 and the MIT License; its source is in that repository.
+
+/usr/lib/kw/xwayland-satellite (in the Debian image) is not unkernel's: it is
+xwayland-satellite (https://github.com/Supreeeme/xwayland-satellite), Fedora's
+aarch64 build of it, under the Mozilla Public License 2.0; its source is in
+that repository, and Fedora's source package is xwayland-satellite.

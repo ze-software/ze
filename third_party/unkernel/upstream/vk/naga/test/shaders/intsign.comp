@@ -1,0 +1,20 @@
+#version 450
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Pooya Parsa <pooya@pi0.io>
+// GLSL.std.450 integer ops take their signedness from the opcode. run.ts
+// also translates this module with the unsigned ops on the signed values
+// directly and SMin as UMin, as naga's SPIR-V writer emits its bounds
+// checks (FilmCraft, #57).
+layout(local_size_x = 1) in;
+layout(std430, binding = 0) buffer B { int s[8]; uint u[8]; ivec2 sv; uvec2 uv; };
+void main() {
+	int a = s[0];
+	uint b = u[0];
+	u[1] = min(uint(a), b);
+	u[2] = max(uint(a), b);
+	u[3] = clamp(uint(a), b, 7u);
+	uv = min(uvec2(sv), uv);
+	s[1] = min(a, s[2]);
+	s[3] = findMSB(uint(a));
+	s[4] = abs(a);
+}

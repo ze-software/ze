@@ -1,0 +1,313 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Pooya Parsa <pooya@pi0.io>
+Date: Sun, 15 Nov 2026 10:16:09 +0000
+Subject: [PATCH] wasm: kwnet, an Ethernet device backed by the JavaScript host
+
+Frames are copied to and from the host through four imports
+(wasm_driver_net_init/send/rx_len/recv). The host queues received
+frames and raises WASM_IRQ_NET (2) in wasm_host_irqs; like the timer
+and console input, it is polled when user mode returns to the kernel
+and in the idle loop, and schedules NAPI, which drains the queue into
+GRO.
+
+The host terminates the link itself (a user-mode TCP/IP stack), so the
+device claims checksum offload, SG and TSO and marks received frames
+CHECKSUM_UNNECESSARY: the guest computes no checksums and hands 64 KiB
+TCP segments to the host. Without a host network
+(wasm_driver_net_init() < 0) no device is registered.
+
+On SMP, where the host's imports answer on CPU 0 alone and its interrupt
+arrives there, NAPI runs on CPU 0, another CPU's frames wait in a queue
+that a work item on CPU 0 sends, and ndo_open raises the interrupt on
+CPU 0 instead of looking.
+
+Signed-off-by: Pooya Parsa <pooya@pi0.io>
+---
+ drivers/net/Kconfig  |   8 ++
+ drivers/net/Makefile |   1 +
+ drivers/net/kwnet.c  | 248 +++++++++++++++++++++++++++++++++++++++++++
+ 3 files changed, 257 insertions(+)
+ create mode 100644 drivers/net/kwnet.c
+
+diff --git a/drivers/net/Kconfig b/drivers/net/Kconfig
+--- a/drivers/net/Kconfig
++++ b/drivers/net/Kconfig
+@@ -56,6 +56,14 @@ config BONDING
+ 	  To compile this driver as a module, choose M here: the module
+ 	  will be called bonding.
+ 
++config KWNET
++	bool "unkernel host network device"
++	depends on WASM
++	default y
++	help
++	  Ethernet device whose frames are exchanged with the JavaScript
++	  host of a unkernel instance (js/core/net.ts).
++
+ config DUMMY
+ 	tristate "Dummy net driver support"
+ 	help
+diff --git a/drivers/net/Makefile b/drivers/net/Makefile
+--- a/drivers/net/Makefile
++++ b/drivers/net/Makefile
+@@ -10,6 +10,7 @@ obj-$(CONFIG_BONDING) += bonding/
+ obj-$(CONFIG_IPVLAN) += ipvlan/
+ obj-$(CONFIG_IPVTAP) += ipvlan/
+ obj-$(CONFIG_DUMMY) += dummy.o
++obj-$(CONFIG_KWNET) += kwnet.o
+ obj-$(CONFIG_WIREGUARD) += wireguard/
+ obj-$(CONFIG_OVPN) += ovpn/
+ obj-$(CONFIG_EQUALIZER) += eql.o
+diff --git a/drivers/net/kwnet.c b/drivers/net/kwnet.c
+new file mode 100644
+--- /dev/null
++++ b/drivers/net/kwnet.c
+@@ -0,0 +1,248 @@
++// SPDX-License-Identifier: GPL-2.0-only
++/*
++ * kwnet: Ethernet device backed by the JavaScript host (unkernel).
++ *
++ * Frames are copied to and from the host through imports. The host queues
++ * received frames and raises WASM_IRQ_NET in wasm_host_irqs; the interrupt
++ * is polled like the timer and console input (when user mode traps back into
++ * the kernel, and in the idle loop), and schedules NAPI, which drains the
++ * host queue.
++ *
++ * SMP: the host's imports answer on CPU 0 alone. The interrupt, and so
++ * NAPI, runs there; another CPU's frames wait in a queue that a work item
++ * on CPU 0 sends.
++ *
++ * The host terminates the link itself (a user-mode TCP/IP stack), so it does
++ * not need checksums: the device claims checksum offload and TSO, and marks
++ * received frames CHECKSUM_UNNECESSARY.
++ */
++
++#include <linux/etherdevice.h>
++#include <linux/init.h>
++#include <linux/interrupt.h>
++#include <linux/module.h>
++#include <linux/netdevice.h>
++#include <linux/skbuff.h>
++#include <linux/workqueue.h>
++#include <asm/irq.h>
++#include <asm/wasm.h>
++
++/* Host imports, module "unkernel" (js/core/kernel.ts). */
++/* Returns < 0 when the host has no network; fills the MAC address. */
++long wasm_driver_net_init(u8 *mac)
++	__unkernel_import(wasm_driver_net_init);
++/* Hand one frame to the host (copied before returning). */
++long wasm_driver_net_send(const void *buf, size_t len)
++	__unkernel_import(wasm_driver_net_send);
++/* Length of the next queued frame, 0 if none. */
++long wasm_driver_net_rx_len(void)
++	__unkernel_import(wasm_driver_net_rx_len);
++/* Copy the next frame into @buf (at most @max bytes) and dequeue it. */
++long wasm_driver_net_recv(void *buf, size_t max)
++	__unkernel_import(wasm_driver_net_recv);
++
++#define KWNET_MAX_FRAME	(ETH_HLEN + 65535)
++
++static unsigned int mtu = ETH_DATA_LEN;
++module_param(mtu, uint, 0444);
++MODULE_PARM_DESC(mtu, "initial MTU (default 1500)");
++
++struct kwnet {
++	struct net_device *dev;
++	struct napi_struct napi;
++	u8 *bounce;			/* TX linearisation buffer (CPU 0) */
++#ifdef CONFIG_SMP
++	struct sk_buff_head txq;	/* frames sent from other CPUs */
++	struct work_struct tx_work;	/* sends them, on CPU 0 */
++#endif
++};
++
++static int kwnet_poll(struct napi_struct *napi, int budget)
++{
++	struct kwnet *priv = container_of(napi, struct kwnet, napi);
++	struct net_device *dev = priv->dev;
++	int done = 0;
++
++	while (done < budget) {
++		long len = wasm_driver_net_rx_len();
++		struct sk_buff *skb;
++
++		if (len <= 0)
++			break;
++		skb = napi_alloc_skb(napi, len);
++		if (!skb) {
++			wasm_driver_net_recv(NULL, 0);	/* drop it */
++			dev->stats.rx_dropped++;
++			continue;
++		}
++		wasm_driver_net_recv(skb_put(skb, len), len);
++		skb->protocol = eth_type_trans(skb, dev);
++		skb->ip_summed = CHECKSUM_UNNECESSARY;
++		dev->stats.rx_packets++;
++		dev->stats.rx_bytes += len;
++		napi_gro_receive(napi, skb);
++		done++;
++	}
++
++	if (done < budget && napi_complete_done(napi, done) &&
++	    wasm_driver_net_rx_len() > 0)
++		napi_schedule(napi);
++	return done;
++}
++
++static irqreturn_t kwnet_irq(int irq, void *dev_id)
++{
++	struct kwnet *priv = netdev_priv(dev_id);
++
++	napi_schedule(&priv->napi);
++	return IRQ_HANDLED;
++}
++
++/* Hand @skb to the host and consume it (on CPU 0, bottom halves off). */
++static void kwnet_send(struct kwnet *priv, struct sk_buff *skb)
++{
++	struct net_device *dev = priv->dev;
++	const void *data = skb->data;
++
++	if (skb->len > KWNET_MAX_FRAME) {
++		dev->stats.tx_dropped++;
++		goto out;
++	}
++	if (skb_is_nonlinear(skb)) {
++		skb_copy_bits(skb, 0, priv->bounce, skb->len);
++		data = priv->bounce;
++	}
++	wasm_driver_net_send(data, skb->len);
++	dev->stats.tx_packets++;
++	dev->stats.tx_bytes += skb->len;
++out:
++	dev_consume_skb_any(skb);
++}
++
++#ifdef CONFIG_SMP
++static void kwnet_tx_work(struct work_struct *work)
++{
++	struct kwnet *priv = container_of(work, struct kwnet, tx_work);
++	struct sk_buff *skb;
++
++	local_bh_disable();	/* as in xmit: the bounce buffer is shared */
++	while ((skb = skb_dequeue(&priv->txq)))
++		kwnet_send(priv, skb);
++	local_bh_enable();
++}
++#endif
++
++static netdev_tx_t kwnet_xmit(struct sk_buff *skb, struct net_device *dev)
++{
++	struct kwnet *priv = netdev_priv(dev);
++
++#ifdef CONFIG_SMP
++	/* In order behind frames that wait for CPU 0. */
++	if (smp_processor_id() || !skb_queue_empty_lockless(&priv->txq)) {
++		skb_queue_tail(&priv->txq, skb);
++		queue_work_on(0, system_highpri_wq, &priv->tx_work);
++		return NETDEV_TX_OK;
++	}
++#endif
++	kwnet_send(priv, skb);
++	return NETDEV_TX_OK;
++}
++
++static int kwnet_open(struct net_device *dev)
++{
++	struct kwnet *priv = netdev_priv(dev);
++
++	napi_enable(&priv->napi);
++	netif_carrier_on(dev);
++	netif_start_queue(dev);
++	/* Frames may have been queued while the device was down. */
++#ifdef CONFIG_SMP
++	kw_irq_raise(0, BIT(WASM_IRQ_NET));	/* CPU 0 looks */
++#else
++	if (wasm_driver_net_rx_len() > 0)
++		napi_schedule(&priv->napi);
++#endif
++	return 0;
++}
++
++static int kwnet_stop(struct net_device *dev)
++{
++	struct kwnet *priv = netdev_priv(dev);
++
++	netif_stop_queue(dev);
++	netif_carrier_off(dev);
++	napi_disable(&priv->napi);
++#ifdef CONFIG_SMP
++	cancel_work_sync(&priv->tx_work);
++	skb_queue_purge(&priv->txq);
++#endif
++	return 0;
++}
++
++static const struct net_device_ops kwnet_ops = {
++	.ndo_open		= kwnet_open,
++	.ndo_stop		= kwnet_stop,
++	.ndo_start_xmit		= kwnet_xmit,
++	.ndo_set_mac_address	= eth_mac_addr,
++	.ndo_validate_addr	= eth_validate_addr,
++};
++
++static int __init kwnet_init(void)
++{
++	struct net_device *dev;
++	struct kwnet *priv;
++	u8 mac[ETH_ALEN];
++	int err;
++
++	if (wasm_driver_net_init(mac) < 0) {
++		pr_info("kwnet: no host network\n");
++		return 0;
++	}
++
++	dev = alloc_etherdev(sizeof(*priv));
++	if (!dev)
++		return -ENOMEM;
++	priv = netdev_priv(dev);
++	priv->dev = dev;
++	priv->bounce = kvmalloc(KWNET_MAX_FRAME, GFP_KERNEL);
++	if (!priv->bounce) {
++		err = -ENOMEM;
++		goto err_free;
++	}
++
++	dev->netdev_ops = &kwnet_ops;
++	dev->hw_features = NETIF_F_SG | NETIF_F_HW_CSUM | NETIF_F_TSO;
++	dev->features = dev->hw_features | NETIF_F_RXCSUM;
++	dev->max_mtu = 65535 - ETH_HLEN - 4;
++	dev->mtu = clamp_t(unsigned int, mtu, ETH_MIN_MTU, dev->max_mtu);
++	if (is_valid_ether_addr(mac))
++		eth_hw_addr_set(dev, mac);
++	else
++		eth_hw_addr_random(dev);
++	netif_napi_add(dev, &priv->napi, kwnet_poll);
++#ifdef CONFIG_SMP
++	skb_queue_head_init(&priv->txq);
++	INIT_WORK(&priv->tx_work, kwnet_tx_work);
++#endif
++	netif_carrier_off(dev);
++
++	err = request_irq(WASM_IRQ_NET, kwnet_irq, 0, "kwnet", dev);
++	if (err)
++		goto err_napi;
++	err = register_netdev(dev);
++	if (err)
++		goto err_irq;
++	netdev_info(dev, "kwnet host network, MAC %pM, MTU %u\n",
++		    dev->dev_addr, dev->mtu);
++	return 0;
++
++err_irq:
++	free_irq(WASM_IRQ_NET, dev);
++err_napi:
++	netif_napi_del(&priv->napi);
++	kvfree(priv->bounce);
++err_free:
++	free_netdev(dev);
++	return err;
++}
++device_initcall(kwnet_init);

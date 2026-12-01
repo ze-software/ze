@@ -1,0 +1,43 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Greg Bell <code@gregbell.ca>
+Date: Sat, 28 Nov 2026 22:16:18 +0100
+Subject: [PATCH] bpf: leave arena maps out with a flat vmalloc
+
+A BPF arena reserves a range of kernel address space with get_vm_area()
+and maps pages into it as the program or user space touches them. With
+VMALLOC_FLAT, vmalloc() returns direct-mapped memory and nothing can be
+remapped, so there is no get_vm_area() and an arena cannot work.
+
+Build arena.o and range_tree.o, and declare the arena kfuncs, only when
+the kernel can remap its memory. BPF_MAP_TYPE_ARENA then takes the empty
+arena_map_ops that kernel/bpf/core.c defines for kernels without an MMU,
+and creating an arena map fails with EINVAL as it does there.
+---
+ include/linux/bpf.h | 2 +-
+ kernel/bpf/Makefile | 2 +-
+ 2 files changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/include/linux/bpf.h b/include/linux/bpf.h
+--- a/include/linux/bpf.h
++++ b/include/linux/bpf.h
+@@ -710,7 +710,7 @@ void bpf_map_free_internal_structs(struct bpf_map *map, void *obj);
+ int bpf_dynptr_from_file_sleepable(struct file *file, u32 flags,
+ 				   struct bpf_dynptr *ptr__uninit);
+ 
+-#if defined(CONFIG_MMU) && defined(CONFIG_64BIT)
++#if defined(CONFIG_MMU) && defined(CONFIG_64BIT) && !defined(CONFIG_VMALLOC_FLAT)
+ void *bpf_arena_alloc_pages_non_sleepable(void *p__map, void *addr__ign, u32 page_cnt, int node_id,
+ 					  u64 flags);
+ void bpf_arena_free_pages_non_sleepable(void *p__map, void *ptr__ign, u32 page_cnt);
+diff --git a/kernel/bpf/Makefile b/kernel/bpf/Makefile
+--- a/kernel/bpf/Makefile
++++ b/kernel/bpf/Makefile
+@@ -16,7 +16,7 @@ obj-${CONFIG_BPF_LSM}	  += bpf_inode_storage.o
+ obj-$(CONFIG_BPF_SYSCALL) += disasm.o mprog.o
+ obj-$(CONFIG_BPF_JIT) += trampoline.o
+ obj-$(CONFIG_BPF_SYSCALL) += btf.o memalloc.o rqspinlock.o stream.o
+-ifeq ($(CONFIG_MMU)$(CONFIG_64BIT),yy)
++ifeq ($(CONFIG_MMU)$(CONFIG_64BIT)$(CONFIG_VMALLOC_FLAT),yy)
+ obj-$(CONFIG_BPF_SYSCALL) += arena.o range_tree.o
+ endif
+ obj-$(CONFIG_BPF_JIT) += dispatcher.o

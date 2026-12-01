@@ -1,0 +1,17 @@
+#version 450
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Pooya Parsa <pooya@pi0.io>
+// Logical ops on bool vectors. run.ts also translates this module with
+// equal(bvec2, bvec2) as OpLogicalAnd and notEqual as OpLogicalOr, which
+// GLSL cannot write but naga's SPIR-V writer emits (its guard of an integer
+// vector division: egui-wgpu 0.37's fragment shaders, FilmCraft).
+layout(local_size_x = 1) in;
+layout(std430, binding = 0) buffer B { ivec2 a; ivec2 b; ivec2 r; };
+void main() {
+	bvec2 x = equal(a, b);
+	bvec2 y = lessThan(a, b);
+	bvec2 e = equal(x, y);
+	bvec2 o = notEqual(x, y);
+	bool s = x.x && y.y;
+	r = ivec2(e) + 2 * ivec2(o) + ivec2(s);
+}

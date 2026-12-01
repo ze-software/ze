@@ -1,0 +1,8 @@
+.{
+    .name = .unkernel,
+    .version = "0.0.0",
+    .fingerprint = 0xb60b4c2d5267df45,
+    .minimum_zig_version = "0.16.0",
+    .dependencies = .{},
+    .paths = .{ "build.zig", "build.zig.zon", "src", "include", "test" },
+}

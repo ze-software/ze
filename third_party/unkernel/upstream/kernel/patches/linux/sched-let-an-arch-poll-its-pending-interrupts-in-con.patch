@@ -1,0 +1,51 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Pooya Parsa <pooya@pi0.io>
+Date: Tue, 24 Nov 2026 17:43:08 +0000
+Subject: [PATCH] sched: let an arch poll its pending interrupts in
+ cond_resched()
+
+On an architecture without asynchronous interrupt delivery (arch/wasm:
+the timer tick is polled when user mode traps into the kernel and in
+the idle loop), a loop that stays in the kernel never sees the tick,
+need_resched is never set, and its cond_resched() lets nobody else run.
+
+Direct reclaim is such a loop. When a task that is not the OOM victim
+invokes the OOM killer, out_of_memory() then finds a victim that has not
+exited yet and reports progress, so the allocator retries for as long as
+the victim does not run. The OOM reaper does not help, as a timer starts
+it. A pipeline whose writer ran out of memory so spun at 100% CPU for
+ever after "Out of memory: Killed process".
+
+Let an arch take its pending interrupts in __cond_resched()
+(arch_cond_resched_poll(), empty by default). arch/wasm does that every
+128 calls, since a poll reads the host's clock; copying pages in tmpfs,
+which calls cond_resched() for every one, is at most about 2% slower.
+
+Based on a patch by John Henry.
+
+Link: https://github.com/pithings/unkernel/issues/6
+---
+ kernel/sched/core.c | 9 +++++++++
+ 1 file changed, 9 insertions(+)
+
+diff --git a/kernel/sched/core.c b/kernel/sched/core.c
+--- a/kernel/sched/core.c
++++ b/kernel/sched/core.c
+@@ -8023,8 +8023,17 @@ void rt_mutex_setprio(struct task_struct *p, struct task_struct *pi_task)
+ #endif /* CONFIG_RT_MUTEXES */
+ 
+ #if !defined(CONFIG_PREEMPTION) || defined(CONFIG_PREEMPT_DYNAMIC)
++/*
++ * For architectures without asynchronous interrupts, which set need_resched:
++ * take the pending ones.
++ */
++#ifndef arch_cond_resched_poll
++static inline void arch_cond_resched_poll(void) { }
++#endif
++
+ int __sched __cond_resched(void)
+ {
++	arch_cond_resched_poll();
+ 	if (should_resched(0) && !irqs_disabled()) {
+ 		preempt_schedule_common();
+ 		return 1;

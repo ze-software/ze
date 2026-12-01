@@ -1,0 +1,58 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Pooya Parsa <pooya@pi0.io>
+Date: Sat, 28 Nov 2026 18:57:55 +0000
+Subject: [PATCH] netfilter: conntrack: let the default hash size be configured
+
+Without nf_conntrack.hashsize, connection tracking sizes its hash table
+from the amount of RAM, and the NAT bysource table takes the same size.
+When conntrack is built in, both are allocated at boot whether or not
+any rule needs them: 512 KiB each on a machine with 2 GiB. A small
+machine that runs few connections, or none, pays that up front.
+
+Add NF_CONNTRACK_HASHSIZE, the initial value of nf_conntrack_htable_size.
+0, the default, keeps sizing from RAM. Any other value acts like the
+module parameter, which still overrides it: nf_conntrack_max is then
+eight times the size.
+---
+ net/netfilter/Kconfig             | 16 ++++++++++++++++
+ net/netfilter/nf_conntrack_core.c |  2 +-
+ 2 files changed, 17 insertions(+), 1 deletion(-)
+
+diff --git a/net/netfilter/Kconfig b/net/netfilter/Kconfig
+--- a/net/netfilter/Kconfig
++++ b/net/netfilter/Kconfig
+@@ -108,6 +108,22 @@ config NF_LOG_SYSLOG
+ 	  by means of per-address-family sysctl tunables.
+ 
+ if NF_CONNTRACK
++config NF_CONNTRACK_HASHSIZE
++	int "Default size of the connection tracking hash table"
++	default 0
++	help
++	  The number of buckets in the connection tracking hash table, and
++	  so in the NAT table, which takes the same size, when the
++	  nf_conntrack.hashsize parameter does not give one. As with that
++	  parameter, nf_conntrack_max is then eight times the size.
++
++	  0 sizes the table to 1/16384 of RAM (at least 1024 buckets, 65536
++	  above 1 GiB and 262144 above 4 GiB on 64-bit), with one entry per
++	  bucket. Both tables are allocated when connection tracking is
++	  initialised, at boot when it is built in, also if no rule uses it.
++
++	  If unsure, say 0.
++
+ config NETFILTER_CONNCOUNT
+ 	tristate
+ 
+diff --git a/net/netfilter/nf_conntrack_core.c b/net/netfilter/nf_conntrack_core.c
+--- a/net/netfilter/nf_conntrack_core.c
++++ b/net/netfilter/nf_conntrack_core.c
+@@ -199,7 +199,7 @@ static void nf_conntrack_all_unlock(void)
+ 	spin_unlock(&nf_conntrack_locks_all_lock);
+ }
+ 
+-unsigned int nf_conntrack_htable_size __read_mostly;
++unsigned int nf_conntrack_htable_size __read_mostly = CONFIG_NF_CONNTRACK_HASHSIZE;
+ EXPORT_SYMBOL_GPL(nf_conntrack_htable_size);
+ 
+ unsigned int nf_conntrack_max __read_mostly;

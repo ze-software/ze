@@ -1,0 +1,55 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Pooya Parsa <pooya@pi0.io>
+Date: Sun, 29 Nov 2026 12:10:27 +0000
+Subject: [PATCH] net: dummy: let the number of default devices be configured
+
+When the dummy driver is loaded, at boot when it is built in, it creates
+dummy0 unless the dummy.numdummies parameter says otherwise. A system
+whose tools add the dummy links they need with "ip link add NAME type
+dummy" then carries an unused, down dummy0 that shows in every listing
+of its interfaces.
+
+Add DUMMY_NUMDUMMIES, the initial value of numdummies. 1, the default,
+keeps the current behaviour, and the module parameter still overrides
+it.
+---
+ drivers/net/Kconfig | 14 ++++++++++++++
+ drivers/net/dummy.c |  2 +-
+ 2 files changed, 15 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/net/Kconfig b/drivers/net/Kconfig
+--- a/drivers/net/Kconfig
++++ b/drivers/net/Kconfig
+@@ -71,6 +71,20 @@ config DUMMY
+ 	  To compile this driver as a module, choose M here: the module
+ 	  will be called dummy.
+ 
++config DUMMY_NUMDUMMIES
++	int "Number of dummy devices created at load"
++	depends on DUMMY
++	default 1
++	help
++	  The number of dummyN devices the driver creates when it is
++	  loaded, at boot when it is built in, if the dummy.numdummies
++	  parameter does not give one. More can always be added with
++	  "ip link add NAME type dummy".
++
++	  0 creates none, for a system whose tools add their own.
++
++	  If unsure, say 1.
++
+ config WIREGUARD
+ 	tristate "WireGuard secure network tunnel"
+ 	depends on NET && INET
+diff --git a/drivers/net/dummy.c b/drivers/net/dummy.c
+--- a/drivers/net/dummy.c
++++ b/drivers/net/dummy.c
+@@ -44,7 +44,7 @@
+ 
+ #define DRV_NAME	"dummy"
+ 
+-static int numdummies = 1;
++static int numdummies = CONFIG_DUMMY_NUMDUMMIES;
+ 
+ /* fake multicast ability */
+ static int set_multicast_list(struct net_device *dev,

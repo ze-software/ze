@@ -1,0 +1,12 @@
+vendor/
+.zig-cache/
+zig-out/
+node_modules/
+__pycache__/
+dist/
+web/.output/
+web/.wland-local/
+web/.vercel/
+web/kernel/
+web/public/distros/
+tmp/

@@ -1,0 +1,847 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Pooya Parsa <pooya@pi0.io>
+Date: Mon, 30 Nov 2026 11:42:45 +0000
+Subject: [PATCH] bpf: add BPF_CGDEV_ONLY, a bpf(2) for cgroup device filters
+ only
+
+Container runtimes (runc, crun, systemd) express the device controller
+of cgroup v2 as a BPF_PROG_TYPE_CGROUP_DEVICE program, and BPF_SYSCALL
+with CGROUP_BPF is the only way to get one: on arch/wasm that is about
+900 KB of code (the verifier, BTF, the map types), for programs that
+read their context and compare.
+
+BPF_CGDEV_ONLY, for kernels without BPF_SYSCALL and without an eBPF JIT,
+is a bpf(2) of BPF_PROG_LOAD, BPF_PROG_ATTACH, BPF_PROG_DETACH,
+BPF_PROG_QUERY, BPF_PROG_GET_FD_BY_ID and BPF_OBJ_GET_INFO_BY_FD for
+those programs only, with a verifier of its own (no maps, no helpers, no
+stack, forward jumps only, context reads within struct
+bpf_cgroup_dev_ctx), run on the interpreter of kernel/bpf/core.c from
+devcgroup_check_permission(). Attaching follows the cgroup BPF rules
+(BPF_F_ALLOW_OVERRIDE, BPF_F_ALLOW_MULTI, BPF_F_REPLACE), and the
+programs that run are those of upstream's effective array. Programs of
+another type are EINVAL, except a CGROUP_SKB program that does not touch
+its context, which loads and never attaches: cilium/ebpf, in runc up to
+1.3, loads one to probe BPF_PROG_ATTACH. Every other command is EINVAL.
+---
+ include/linux/bpf-cgroup-defs.h |   5 +
+ include/linux/bpf-cgroup.h      |   6 +
+ include/linux/device_cgroup.h   |   2 +-
+ kernel/bpf/Kconfig              |  15 +
+ kernel/bpf/Makefile             |   1 +
+ kernel/bpf/cgdev.c              | 715 ++++++++++++++++++++++++++++++++
+ security/device_cgroup.c        |   2 +-
+ 7 files changed, 744 insertions(+), 2 deletions(-)
+ create mode 100644 kernel/bpf/cgdev.c
+
+diff --git a/include/linux/bpf-cgroup-defs.h b/include/linux/bpf-cgroup-defs.h
+--- a/include/linux/bpf-cgroup-defs.h
++++ b/include/linux/bpf-cgroup-defs.h
+@@ -78,6 +78,11 @@ struct cgroup_bpf {
+ 	struct work_struct release_work;
+ };
+ 
++#elif defined(CONFIG_BPF_CGDEV_ONLY)
++struct cgdev_list;
++struct cgroup_bpf {
++	struct cgdev_list __rcu *cgdev;
++};
+ #else /* CONFIG_CGROUP_BPF */
+ struct cgroup_bpf {};
+ #endif /* CONFIG_CGROUP_BPF */
+diff --git a/include/linux/bpf-cgroup.h b/include/linux/bpf-cgroup.h
+--- a/include/linux/bpf-cgroup.h
++++ b/include/linux/bpf-cgroup.h
+@@ -502,7 +502,13 @@ static inline int bpf_percpu_cgroup_storage_update(struct bpf_map *map,
+ #define BPF_CGROUP_RUN_PROG_UDP6_RECVMSG_LOCK(sk, uaddr, uaddrlen) ({ 0; })
+ #define BPF_CGROUP_RUN_PROG_UNIX_RECVMSG_LOCK(sk, uaddr, uaddrlen) ({ 0; })
+ #define BPF_CGROUP_RUN_PROG_SOCK_OPS(sock_ops) ({ 0; })
++#ifdef CONFIG_BPF_CGDEV_ONLY
++int cgdev_check_permission(short type, u32 major, u32 minor, short access);
++#define BPF_CGROUP_RUN_PROG_DEVICE_CGROUP(atype, major, minor, access) \
++	cgdev_check_permission(atype, major, minor, access)
++#else
+ #define BPF_CGROUP_RUN_PROG_DEVICE_CGROUP(atype, major, minor, access) ({ 0; })
++#endif
+ #define BPF_CGROUP_RUN_PROG_SYSCTL(head,table,write,buf,count,pos) ({ 0; })
+ #define BPF_CGROUP_RUN_PROG_GETSOCKOPT(sock, level, optname, optval, \
+ 				       optlen, max_optlen, retval) ({ retval; })
+diff --git a/include/linux/device_cgroup.h b/include/linux/device_cgroup.h
+--- a/include/linux/device_cgroup.h
++++ b/include/linux/device_cgroup.h
+@@ -11,7 +11,7 @@
+ #define DEVCG_DEV_ALL   4  /* this represents all devices */
+ 
+ 
+-#if defined(CONFIG_CGROUP_DEVICE) || defined(CONFIG_CGROUP_BPF)
++#if defined(CONFIG_CGROUP_DEVICE) || defined(CONFIG_CGROUP_BPF) || defined(CONFIG_BPF_CGDEV_ONLY)
+ int devcgroup_check_permission(short type, u32 major, u32 minor,
+ 			       short access);
+ static inline int devcgroup_inode_permission(struct inode *inode, int mask)
+diff --git a/kernel/bpf/Kconfig b/kernel/bpf/Kconfig
+--- a/kernel/bpf/Kconfig
++++ b/kernel/bpf/Kconfig
+@@ -39,6 +39,21 @@ config BPF_SYSCALL
+ 	  Enable the bpf() system call that allows to manipulate BPF programs
+ 	  and maps via file descriptors.
+ 
++config BPF_CGDEV_ONLY
++	bool "bpf() for cgroup device filters only"
++	depends on CGROUPS && !BPF_SYSCALL && !HAVE_EBPF_JIT
++	select BPF
++	help
++	  A bpf() system call that loads, attaches and runs only
++	  BPF_PROG_TYPE_CGROUP_DEVICE programs of the kind container
++	  runtimes (runc, crun, systemd) generate for the cgroup v2 device
++	  controller: no maps, no helpers, no stack, no backward jumps. It
++	  runs them on the interpreter, without the verifier and the rest of
++	  BPF_SYSCALL, for a kernel that has to be small. Any other use of
++	  bpf() fails with EINVAL.
++
++	  If unsure, say N.
++
+ config BPF_JIT
+ 	bool "Enable BPF Just In Time compiler"
+ 	depends on BPF
+diff --git a/kernel/bpf/Makefile b/kernel/bpf/Makefile
+--- a/kernel/bpf/Makefile
++++ b/kernel/bpf/Makefile
+@@ -5,6 +5,7 @@ ifneq ($(CONFIG_BPF_JIT_ALWAYS_ON),y)
+ cflags-nogcse-$(CONFIG_X86)$(CONFIG_CC_IS_GCC) := -fno-gcse
+ endif
+ CFLAGS_core.o += -Wno-override-init $(cflags-nogcse-yy)
++obj-$(CONFIG_BPF_CGDEV_ONLY) += cgdev.o
+ 
+ obj-$(CONFIG_BPF_SYSCALL) += syscall.o verifier.o inode.o helpers.o tnum.o cnum.o log.o token.o liveness.o const_fold.o diagnostics.o
+ obj-$(CONFIG_BPF_SYSCALL) += bpf_iter.o map_iter.o task_iter.o prog_iter.o link_iter.o
+diff --git a/kernel/bpf/cgdev.c b/kernel/bpf/cgdev.c
+new file mode 100644
+--- /dev/null
++++ b/kernel/bpf/cgdev.c
+@@ -0,0 +1,715 @@
++// SPDX-License-Identifier: GPL-2.0-only
++/*
++ * Copyright (C) 2026 Pooya Parsa <pooya@pi0.io>
++ *
++ * bpf(2) for cgroup v2 device filters only (BPF_CGDEV_ONLY), for kernels
++ * without BPF_SYSCALL. Container runtimes (runc, crun, systemd) express
++ * the device controller of cgroup v2 as a BPF_PROG_TYPE_CGROUP_DEVICE
++ * program that reads its context and compares; this accepts exactly that
++ * kind of program and runs it on the interpreter of kernel/bpf/core.c.
++ *
++ * Programs: no maps, no helpers, no stack, no backward jumps, context
++ * reads within struct bpf_cgroup_dev_ctx. Commands: BPF_PROG_LOAD,
++ * BPF_PROG_ATTACH, BPF_PROG_DETACH, BPF_PROG_QUERY, BPF_PROG_GET_FD_BY_ID,
++ * BPF_OBJ_GET_INFO_BY_FD; everything else is EINVAL. Attaching follows
++ * the cgroup BPF rules (BPF_F_ALLOW_OVERRIDE, BPF_F_ALLOW_MULTI,
++ * BPF_F_REPLACE), and the programs that run for a cgroup are those
++ * upstream's effective array would hold.
++ *
++ * cilium/ebpf (runc up to 1.3) probes for BPF_PROG_ATTACH with a two
++ * instruction BPF_PROG_TYPE_CGROUP_SKB program and a bad target fd, and
++ * wants EBADF: such programs load if they do not touch their context, and
++ * never attach.
++ */
++#include <linux/anon_inodes.h>
++#include <linux/bpf.h>
++#include <linux/bpf-cgroup.h>
++#include <linux/capability.h>
++#include <linux/cgroup.h>
++#include <linux/file.h>
++#include <linux/filter.h>
++#include <linux/idr.h>
++#include <linux/mutex.h>
++#include <linux/slab.h>
++#include <linux/syscalls.h>
++#include <linux/uaccess.h>
++
++#define CGDEV_MAX_PROGS	64	/* per cgroup, as BPF_CGROUP_MAX_PROGS */
++
++struct cgdev_prog {
++	struct bpf_prog *prog;
++	refcount_t ref;
++	u32 id;
++	struct rcu_head rcu;
++};
++
++struct cgdev_list {
++	struct rcu_head rcu;
++	u32 flags;
++	u32 cnt;
++	struct cgdev_prog *progs[] __counted_by(cnt);
++};
++
++static DEFINE_MUTEX(cgdev_mutex);
++static DEFINE_IDR(cgdev_idr);
++static atomic_t cgdev_attached;
++
++static void cgdev_prog_free_rcu(struct rcu_head *rcu)
++{
++	struct cgdev_prog *p = container_of(rcu, struct cgdev_prog, rcu);
++
++	bpf_prog_free(p->prog);
++	kfree(p);
++}
++
++/* Called with cgdev_mutex held or not; takes it for the id. */
++static void cgdev_prog_put(struct cgdev_prog *p, bool locked)
++{
++	if (!refcount_dec_and_test(&p->ref))
++		return;
++	if (!locked)
++		mutex_lock(&cgdev_mutex);
++	idr_remove(&cgdev_idr, p->id);
++	if (!locked)
++		mutex_unlock(&cgdev_mutex);
++	call_rcu(&p->rcu, cgdev_prog_free_rcu);
++}
++
++static int cgdev_release(struct inode *inode, struct file *file)
++{
++	cgdev_prog_put(file->private_data, false);
++	return 0;
++}
++
++static const struct file_operations cgdev_fops = {
++	.release = cgdev_release,
++};
++
++static struct cgdev_prog *cgdev_prog_get(int fd)
++{
++	CLASS(fd, f)(fd);
++	struct cgdev_prog *p;
++
++	if (fd_empty(f))
++		return ERR_PTR(-EBADF);
++	if (fd_file(f)->f_op != &cgdev_fops)
++		return ERR_PTR(-EINVAL);
++	p = fd_file(f)->private_data;
++	refcount_inc(&p->ref);
++	return p;
++}
++
++static int cgdev_new_fd(struct cgdev_prog *p)
++{
++	int fd = anon_inode_getfd("bpf-prog", &cgdev_fops, p, O_RDWR | O_CLOEXEC);
++
++	if (fd < 0)
++		cgdev_prog_put(p, false);
++	return fd;
++}
++
++/*
++ * The verifier. Jumps only go forward, so one pass in order sees every
++ * instruction after all of its predecessors: reg[i] is what is known on
++ * every path into instruction i (the intersection over the predecessors).
++ */
++enum { R_UNINIT, R_SCALAR, R_CTX, R_UNREACHED = 0xff };
++struct cgdev_state { u8 r[MAX_BPF_REG]; };
++
++static void cgdev_merge(struct cgdev_state *to, const struct cgdev_state *from)
++{
++	int i;
++
++	if (to->r[0] == R_UNREACHED) {
++		*to = *from;
++		return;
++	}
++	for (i = 0; i < MAX_BPF_REG; i++)
++		if (to->r[i] != from->r[i])
++			to->r[i] = R_UNINIT;
++}
++
++static int cgdev_verify(const struct bpf_insn *insn, u32 cnt, u32 ctx_size,
++			const char **why, u32 *where)
++{
++	struct cgdev_state *st, cur;
++	u32 i;
++	int err = -EACCES;
++
++#define BAD(msg) do { *why = msg; *where = i; goto out; } while (0)
++	st = kvmalloc_array(cnt + 1, sizeof(*st), GFP_KERNEL);
++	if (!st)
++		return -ENOMEM;
++	memset(st, R_UNREACHED, (cnt + 1) * sizeof(*st));
++	memset(&st[0], R_UNINIT, sizeof(st[0]));
++	st[0].r[BPF_REG_1] = R_CTX;
++
++	for (i = 0; i < cnt; i++) {
++		u8 code = insn[i].code, class = BPF_CLASS(code), op = BPF_OP(code);
++		u8 dst = insn[i].dst_reg, src = insn[i].src_reg;
++		s32 imm = insn[i].imm;
++		s16 off = insn[i].off;
++		bool fall = true;
++
++		cur = st[i];
++		if (cur.r[0] == R_UNREACHED)
++			continue;	/* dead code: never run */
++		if (dst >= BPF_REG_10 || src >= BPF_REG_10)
++			BAD("no stack and no such register");
++
++		switch (class) {
++		case BPF_ALU:
++		case BPF_ALU64: {
++			u8 bits = class == BPF_ALU64 ? 64 : 32;
++
++			if (off)
++				BAD("unsupported ALU variant");
++			if (op == BPF_NEG) {
++				if (BPF_SRC(code) != BPF_K || src || imm)
++					BAD("reserved fields");
++			} else if (op == BPF_END || op > BPF_ARSH) {
++				BAD("unsupported ALU operation");
++			} else if (BPF_SRC(code) == BPF_X) {
++				if (imm)
++					BAD("reserved fields");
++				if (op == BPF_DIV || op == BPF_MOD)
++					BAD("division by a register");
++				if (op == BPF_MOV && cur.r[src] == R_CTX && class == BPF_ALU64) {
++					cur.r[dst] = R_CTX;
++					break;
++				}
++				if (cur.r[src] != R_SCALAR)
++					BAD("source register is not a number");
++			} else {
++				if (src)
++					BAD("reserved fields");
++				if ((op == BPF_DIV || op == BPF_MOD) && !imm)
++					BAD("division by zero");
++				if ((op == BPF_LSH || op == BPF_RSH || op == BPF_ARSH) &&
++				    (imm < 0 || imm >= bits))
++					BAD("shift out of range");
++			}
++			if (op != BPF_MOV && cur.r[dst] != R_SCALAR)
++				BAD("destination register is not a number");
++			cur.r[dst] = R_SCALAR;
++			break;
++		}
++		case BPF_LDX: {
++			int size = BPF_SIZE(code) == BPF_W ? 4 : BPF_SIZE(code) == BPF_H ? 2 :
++				   BPF_SIZE(code) == BPF_B ? 1 : 0;
++
++			if (BPF_MODE(code) != BPF_MEM || !size || imm)
++				BAD("unsupported load");
++			if (cur.r[src] != R_CTX)
++				BAD("load from something else than the context");
++			if (off < 0 || off % size ||
++			    off + size > ctx_size)
++				BAD("load outside the context");
++			cur.r[dst] = R_SCALAR;
++			break;
++		}
++		case BPF_LD:
++			if (code != (BPF_LD | BPF_IMM | BPF_DW) || src || off ||
++			    i + 1 >= cnt || insn[i + 1].code || insn[i + 1].dst_reg ||
++			    insn[i + 1].src_reg || insn[i + 1].off)
++				BAD("unsupported load");
++			cur.r[dst] = R_SCALAR;
++			cgdev_merge(&st[i + 2], &cur);
++			i++;	/* st[i] of the second half stays unreached: no jump into it */
++			continue;
++		case BPF_JMP:
++		case BPF_JMP32:
++			if (class == BPF_JMP && op == BPF_EXIT) {
++				if (code != (BPF_JMP | BPF_EXIT) || dst || src || off || imm)
++					BAD("reserved fields");
++				if (cur.r[BPF_REG_0] != R_SCALAR)
++					BAD("R0 is not a number at exit");
++				continue;
++			}
++			if (op == BPF_CALL || op == BPF_EXIT || op > BPF_JSLE)
++				BAD("calls are not supported");
++			if (off < 0 || i + 1 + off >= cnt)
++				BAD("jump backward or out of the program");
++			if (op == BPF_JA) {
++				if (class != BPF_JMP || BPF_SRC(code) != BPF_K || dst || src || imm)
++					BAD("reserved fields");
++				fall = false;
++			} else {
++				if (cur.r[dst] != R_SCALAR)
++					BAD("comparison of something else than a number");
++				if (BPF_SRC(code) == BPF_X) {
++					if (imm)
++						BAD("reserved fields");
++					if (cur.r[src] != R_SCALAR)
++						BAD("comparison with something else than a number");
++				} else if (src) {
++					BAD("reserved fields");
++				}
++			}
++			cgdev_merge(&st[i + 1 + off], &cur);
++			break;
++		default:
++			BAD("stores are not supported");
++		}
++		if (fall)
++			cgdev_merge(&st[i + 1], &cur);
++	}
++	i = cnt;
++	if (st[cnt].r[0] != R_UNREACHED)
++		BAD("the program can run past its end");
++	/* A jump into the second half of a 64-bit load. */
++	for (i = 0; i + 1 < cnt; i++)
++		if (insn[i].code == (BPF_LD | BPF_IMM | BPF_DW) &&
++		    st[i].r[0] != R_UNREACHED && st[i + 1].r[0] != R_UNREACHED)
++			BAD("jump into the middle of an instruction");
++	err = 0;
++out:
++#undef BAD
++	kvfree(st);
++	return err;
++}
++
++static int cgdev_prog_load(const union bpf_attr *attr)
++{
++	struct cgdev_prog *p;
++	struct bpf_prog *prog;
++	const char *why = "";
++	u32 where = 0;
++	int err, id;
++
++	if ((attr->prog_type != BPF_PROG_TYPE_CGROUP_DEVICE &&
++	     attr->prog_type != BPF_PROG_TYPE_CGROUP_SKB) || attr->prog_flags ||
++	    attr->func_info_cnt || attr->line_info_cnt || attr->fd_array_cnt)
++		return -EINVAL;
++	if (!attr->insn_cnt || attr->insn_cnt > BPF_MAXINSNS)
++		return -E2BIG;
++
++	prog = bpf_prog_alloc(bpf_prog_size(attr->insn_cnt), GFP_USER);
++	if (!prog)
++		return -ENOMEM;
++	prog->len = attr->insn_cnt;
++	prog->type = attr->prog_type;
++	err = -EFAULT;
++	if (copy_from_user(prog->insns, u64_to_user_ptr(attr->insns),
++			   bpf_prog_insn_size(prog)))
++		goto free_prog;
++	err = cgdev_verify(prog->insnsi, prog->len,
++			   prog->type == BPF_PROG_TYPE_CGROUP_DEVICE ?
++			   sizeof(struct bpf_cgroup_dev_ctx) : 0, &why, &where);
++	if (err) {
++		if (err == -EACCES && attr->log_buf && attr->log_level && attr->log_size > 1) {
++			char msg[96];
++			int n = scnprintf(msg, sizeof(msg), "cgdev: insn %u: %s\n", where, why);
++
++			n = min_t(u32, n, attr->log_size - 1);
++			msg[n] = 0;
++			if (copy_to_user(u64_to_user_ptr(attr->log_buf), msg, n + 1))
++				err = -EFAULT;
++		}
++		goto free_prog;
++	}
++	prog = bpf_prog_select_runtime(prog, &err);
++	if (err)
++		goto free_prog;
++
++	err = -ENOMEM;
++	p = kzalloc(sizeof(*p), GFP_KERNEL);
++	if (!p)
++		goto free_prog;
++	p->prog = prog;
++	refcount_set(&p->ref, 1);
++	mutex_lock(&cgdev_mutex);
++	id = idr_alloc_cyclic(&cgdev_idr, p, 1, INT_MAX, GFP_KERNEL);
++	mutex_unlock(&cgdev_mutex);
++	if (id < 0) {
++		kfree(p);
++		err = id;
++		goto free_prog;
++	}
++	p->id = id;
++	return cgdev_new_fd(p);
++
++free_prog:
++	bpf_prog_free(prog);
++	return err;
++}
++
++static struct cgdev_list *cgdev_of(struct cgroup *cgrp)
++{
++	return rcu_dereference_protected(cgrp->bpf.cgdev, lockdep_is_held(&cgdev_mutex));
++}
++
++/* Replace the cgroup's list with one of @cnt programs (taken from @progs). */
++static int cgdev_set(struct cgroup *cgrp, struct cgdev_prog **progs, u32 cnt, u32 flags)
++{
++	struct cgdev_list *old = cgdev_of(cgrp), *new = NULL;
++
++	if (cnt) {
++		new = kzalloc(struct_size(new, progs, cnt), GFP_KERNEL);
++		if (!new)
++			return -ENOMEM;
++		new->cnt = cnt;
++		new->flags = flags;
++		memcpy(new->progs, progs, cnt * sizeof(*progs));
++	}
++	rcu_assign_pointer(cgrp->bpf.cgdev, new);
++	if (new && !old)
++		atomic_inc(&cgdev_attached);
++	else if (old && !new)
++		atomic_dec(&cgdev_attached);
++	if (old)
++		kfree_rcu(old, rcu);
++	return 0;
++}
++
++/*
++ * As upstream's hierarchy_allows_attach(): the closest ancestor with a
++ * program decides, and it must allow an override or more than one.
++ */
++static bool cgdev_hierarchy_allows(struct cgroup *cgrp)
++{
++	struct cgroup *p;
++
++	for (p = cgroup_parent(cgrp); p; p = cgroup_parent(p)) {
++		struct cgdev_list *l = cgdev_of(p);
++
++		if (l && l->cnt)
++			return l->flags & (BPF_F_ALLOW_OVERRIDE | BPF_F_ALLOW_MULTI);
++	}
++	return true;
++}
++
++static int cgdev_attach(const union bpf_attr *attr)
++{
++	u32 flags = attr->attach_flags, keep = flags & (BPF_F_ALLOW_OVERRIDE | BPF_F_ALLOW_MULTI);
++	struct cgdev_prog *p, *replace = NULL, **progs = NULL;
++	struct cgdev_list *old;
++	struct cgroup *cgrp;
++	u32 i, cnt;
++	int err;
++
++	if ((attr->attach_type != BPF_CGROUP_DEVICE &&
++	     attr->attach_type != BPF_CGROUP_INET_INGRESS &&
++	     attr->attach_type != BPF_CGROUP_INET_EGRESS) ||
++	    (flags & ~(BPF_F_ALLOW_OVERRIDE | BPF_F_ALLOW_MULTI | BPF_F_REPLACE)) ||
++	    ((flags & BPF_F_REPLACE) && !(flags & BPF_F_ALLOW_MULTI)))
++		return -EINVAL;
++	p = cgdev_prog_get(attr->attach_bpf_fd);
++	if (IS_ERR(p))
++		return PTR_ERR(p);
++	if (flags & BPF_F_REPLACE) {
++		replace = cgdev_prog_get(attr->replace_bpf_fd);
++		if (IS_ERR(replace)) {
++			err = PTR_ERR(replace);
++			replace = NULL;
++			goto put;
++		}
++	}
++	err = -EINVAL;
++	if ((p->prog->type == BPF_PROG_TYPE_CGROUP_DEVICE) !=
++	    (attr->attach_type == BPF_CGROUP_DEVICE))
++		goto put;
++	cgrp = cgroup_get_from_fd(attr->target_fd);
++	if (IS_ERR(cgrp)) {
++		err = PTR_ERR(cgrp);
++		goto put;
++	}
++
++	mutex_lock(&cgdev_mutex);
++	old = cgdev_of(cgrp);
++	cnt = old ? old->cnt : 0;
++	err = -EINVAL;
++	if (p->prog->type != BPF_PROG_TYPE_CGROUP_DEVICE ||
++	    (replace && replace->prog->type != BPF_PROG_TYPE_CGROUP_DEVICE))
++		goto unlock;	/* loaded for a probe only */
++	err = -ENOENT;
++	if (!(cgrp->self.flags & CSS_ONLINE))
++		goto unlock;
++	err = -EPERM;
++	if (!cgdev_hierarchy_allows(cgrp))
++		goto unlock;
++	if (old && old->flags != keep)
++		goto unlock;	/* the attach flags of a cgroup do not change */
++	err = -E2BIG;
++	if (cnt >= CGDEV_MAX_PROGS)
++		goto unlock;
++	err = -ENOMEM;
++	progs = kcalloc(cnt + 1, sizeof(*progs), GFP_KERNEL);
++	if (!progs)
++		goto unlock;
++	for (i = 0; i < cnt; i++)
++		progs[i] = old->progs[i];
++	if (replace) {
++		err = -ENOENT;
++		for (i = 0; i < cnt && progs[i] != replace; i++)
++			;
++		if (i == cnt)
++			goto unlock;
++		progs[i] = p;
++		err = cgdev_set(cgrp, progs, cnt, keep);
++		if (!err) {
++			cgdev_prog_put(replace, true);	/* the list's reference */
++			p = NULL;
++		}
++	} else if (flags & BPF_F_ALLOW_MULTI) {
++		err = -EINVAL;
++		for (i = 0; i < cnt; i++)
++			if (progs[i] == p)
++				goto unlock;
++		progs[cnt] = p;
++		err = cgdev_set(cgrp, progs, cnt + 1, keep);
++		if (!err)
++			p = NULL;
++	} else {
++		/* a single program: the new one takes the old one's place */
++		struct cgdev_prog *prev = cnt ? old->progs[0] : NULL;
++
++		progs[0] = p;
++		err = cgdev_set(cgrp, progs, 1, keep);
++		if (!err) {
++			if (prev)
++				cgdev_prog_put(prev, true);
++			p = NULL;
++		}
++	}
++unlock:
++	mutex_unlock(&cgdev_mutex);
++	kfree(progs);
++	cgroup_put(cgrp);
++put:
++	if (replace)
++		cgdev_prog_put(replace, false);
++	if (p)
++		cgdev_prog_put(p, false);
++	return err;
++}
++
++static int cgdev_detach(const union bpf_attr *attr)
++{
++	struct cgdev_prog *p = NULL, **progs, *gone;
++	struct cgdev_list *old;
++	struct cgroup *cgrp;
++	u32 i, j, cnt;
++	int err;
++
++	if (attr->attach_type != BPF_CGROUP_DEVICE)
++		return -EINVAL;
++	cgrp = cgroup_get_from_fd(attr->target_fd);
++	if (IS_ERR(cgrp))
++		return PTR_ERR(cgrp);
++	if (attr->attach_bpf_fd) {
++		p = cgdev_prog_get(attr->attach_bpf_fd);
++		if (IS_ERR(p))
++			p = NULL;	/* as upstream: detach the only program */
++	}
++
++	mutex_lock(&cgdev_mutex);
++	old = cgdev_of(cgrp);
++	cnt = old ? old->cnt : 0;
++	err = -ENOENT;
++	if (!cnt)
++		goto unlock;
++	if (!p && (old->flags & BPF_F_ALLOW_MULTI)) {
++		err = -EINVAL;	/* which one? */
++		goto unlock;
++	}
++	for (i = 0; p && i < cnt && old->progs[i] != p; i++)
++		;
++	if (!p)
++		i = 0;
++	if (i == cnt)
++		goto unlock;
++	gone = old->progs[i];
++	err = -ENOMEM;
++	progs = kcalloc(cnt, sizeof(*progs), GFP_KERNEL);
++	if (!progs)
++		goto unlock;
++	for (i = 0, j = 0; i < cnt; i++)
++		if (old->progs[i] != gone)
++			progs[j++] = old->progs[i];
++	err = cgdev_set(cgrp, progs, j, old->flags);
++	kfree(progs);
++	if (!err)
++		cgdev_prog_put(gone, true);
++unlock:
++	mutex_unlock(&cgdev_mutex);
++	if (p)
++		cgdev_prog_put(p, false);
++	cgroup_put(cgrp);
++	return err;
++}
++
++static int cgdev_query(const union bpf_attr *attr, union bpf_attr __user *uattr)
++{
++	u32 __user *ids = u64_to_user_ptr(attr->query.prog_ids);
++	struct cgdev_list *l;
++	struct cgroup *cgrp;
++	u32 i, cnt, flags;
++	int err = 0;
++
++	if (attr->query.attach_type != BPF_CGROUP_DEVICE || attr->query.query_flags)
++		return -EINVAL;
++	cgrp = cgroup_get_from_fd(attr->query.target_fd);
++	if (IS_ERR(cgrp))
++		return PTR_ERR(cgrp);
++	mutex_lock(&cgdev_mutex);
++	l = cgdev_of(cgrp);
++	cnt = l ? l->cnt : 0;
++	flags = l ? l->flags : 0;
++	if (put_user(flags, &uattr->query.attach_flags) ||
++	    put_user(cnt, &uattr->query.prog_cnt)) {
++		err = -EFAULT;
++	} else if (attr->query.prog_cnt && ids && cnt) {
++		if (attr->query.prog_cnt < cnt) {
++			cnt = attr->query.prog_cnt;
++			err = -ENOSPC;
++		}
++		for (i = 0; i < cnt; i++)
++			if (put_user(l->progs[i]->id, ids + i))
++				err = -EFAULT;
++	}
++	mutex_unlock(&cgdev_mutex);
++	cgroup_put(cgrp);
++	return err;
++}
++
++static int cgdev_get_fd_by_id(const union bpf_attr *attr)
++{
++	struct cgdev_prog *p;
++
++	if (!capable(CAP_SYS_ADMIN))
++		return -EPERM;
++	mutex_lock(&cgdev_mutex);
++	p = idr_find(&cgdev_idr, attr->prog_id);
++	if (p && !refcount_inc_not_zero(&p->ref))
++		p = NULL;
++	mutex_unlock(&cgdev_mutex);
++	if (!p)
++		return -ENOENT;
++	return cgdev_new_fd(p);
++}
++
++static int cgdev_info(const union bpf_attr *attr, union bpf_attr __user *uattr)
++{
++	struct bpf_prog_info info = {};
++	u32 len = min_t(u32, attr->info.info_len, sizeof(info));
++	struct cgdev_prog *p = cgdev_prog_get(attr->info.bpf_fd);
++	int err = 0;
++
++	if (IS_ERR(p))
++		return PTR_ERR(p);
++	info.type = p->prog->type;
++	info.id = p->id;
++	info.xlated_prog_len = bpf_prog_insn_size(p->prog);
++	info.gpl_compatible = 1;
++	if (copy_to_user(u64_to_user_ptr(attr->info.info), &info, len) ||
++	    put_user(len, &uattr->info.info_len))
++		err = -EFAULT;
++	cgdev_prog_put(p, false);
++	return err;
++}
++
++SYSCALL_DEFINE3(bpf, int, cmd, union bpf_attr __user *, uattr, unsigned int, size)
++{
++	union bpf_attr attr;
++	int err;
++
++	if (!capable(CAP_SYS_ADMIN) && !(capable(CAP_BPF) && capable(CAP_NET_ADMIN)))
++		return -EPERM;
++	if (size > PAGE_SIZE)
++		return -E2BIG;
++	if (size > sizeof(attr)) {
++		err = check_zeroed_user((void __user *)uattr + sizeof(attr), size - sizeof(attr));
++		if (err <= 0)
++			return err ?: -E2BIG;
++		size = sizeof(attr);
++	}
++	memset(&attr, 0, sizeof(attr));
++	if (copy_from_user(&attr, uattr, size))
++		return -EFAULT;
++
++	switch (cmd) {
++	case BPF_PROG_LOAD:
++		return cgdev_prog_load(&attr);
++	case BPF_PROG_ATTACH:
++		return cgdev_attach(&attr);
++	case BPF_PROG_DETACH:
++		return cgdev_detach(&attr);
++	case BPF_PROG_QUERY:
++		return cgdev_query(&attr, uattr);
++	case BPF_PROG_GET_FD_BY_ID:
++		return cgdev_get_fd_by_id(&attr);
++	case BPF_OBJ_GET_INFO_BY_FD:
++		return cgdev_info(&attr, uattr);
++	default:
++		return -EINVAL;
++	}
++}
++
++/*
++ * The programs of the task's cgroup and of its ancestors, as upstream's
++ * effective array: an ancestor's count only if it allows more than one or
++ * nothing below it has any. A program whose result has bit 0 clear
++ * denies, as upstream.
++ */
++int cgdev_check_permission(short type, u32 major, u32 minor, short access)
++{
++	struct bpf_cgroup_dev_ctx ctx = {
++		.access_type = (access << 16) | type,
++		.major = major,
++		.minor = minor,
++	};
++	struct cgroup *cgrp;
++	bool any = false;
++	int ret = 0;
++	u32 i;
++
++	if (!atomic_read(&cgdev_attached))
++		return 0;
++	rcu_read_lock();
++	migrate_disable();
++	for (cgrp = task_dfl_cgroup(current); cgrp; cgrp = cgroup_parent(cgrp)) {
++		struct cgdev_list *l = rcu_dereference(cgrp->bpf.cgdev);
++
++		if (!l || (any && !(l->flags & BPF_F_ALLOW_MULTI)))
++			continue;
++		any = true;
++		for (i = 0; i < l->cnt; i++)
++			if (!(bpf_prog_run(l->progs[i]->prog, &ctx) & 1))
++				ret = -EPERM;
++	}
++	migrate_enable();
++	rcu_read_unlock();
++	return ret;
++}
++
++static int cgdev_lifetime_notify(struct notifier_block *nb, unsigned long action, void *data)
++{
++	struct cgroup *cgrp = data;
++	struct cgdev_list *l;
++	u32 i;
++
++	if (action != CGROUP_LIFETIME_OFFLINE || cgrp->root != &cgrp_dfl_root)
++		return NOTIFY_OK;
++	mutex_lock(&cgdev_mutex);
++	l = cgdev_of(cgrp);
++	if (l) {
++		rcu_assign_pointer(cgrp->bpf.cgdev, NULL);
++		atomic_dec(&cgdev_attached);
++		for (i = 0; i < l->cnt; i++)
++			cgdev_prog_put(l->progs[i], true);
++		kfree_rcu(l, rcu);
++	}
++	mutex_unlock(&cgdev_mutex);
++	return NOTIFY_OK;
++}
++
++static struct notifier_block cgdev_lifetime_nb = {
++	.notifier_call = cgdev_lifetime_notify,
++};
++
++static int __init cgdev_init(void)
++{
++	return blocking_notifier_chain_register(&cgroup_lifetime_notifier, &cgdev_lifetime_nb);
++}
++core_initcall(cgdev_init);
+diff --git a/security/device_cgroup.c b/security/device_cgroup.c
+--- a/security/device_cgroup.c
++++ b/security/device_cgroup.c
+@@ -849,7 +849,7 @@ static int devcgroup_legacy_check_permission(short type, u32 major, u32 minor,
+ 
+ #endif /* CONFIG_CGROUP_DEVICE */
+ 
+-#if defined(CONFIG_CGROUP_DEVICE) || defined(CONFIG_CGROUP_BPF)
++#if defined(CONFIG_CGROUP_DEVICE) || defined(CONFIG_CGROUP_BPF) || defined(CONFIG_BPF_CGDEV_ONLY)
+ 
+ int devcgroup_check_permission(short type, u32 major, u32 minor, short access)
+ {

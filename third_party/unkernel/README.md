@@ -1,25 +1,92 @@
 # Build and refresh the homepage router lab
 
-The homepage runs two Ze routers in a browser Linux guest. The source
-archives and build recipes live in this directory. The generated `dist/`
+The homepage runs two independent Ze processes, Ze1 and Ze2, in one browser Linux guest.
+The Unkernel source lives in `third_party/unkernel/upstream/` in the Ze checkout.
+The dependency archives and Ze build recipes sit beside it. The generated `dist/`
 contains the browser entry `web.mjs`, its modules and workers, notices,
 and `unkernel.wasm`. The Wasm file carries the single-CPU kernel, a static
-arm64 BusyBox, the current checkout's arm64 Ze daemon and both quickstart
-configurations. The homepage runs `ze-lab start` in the guest. It starts
-the passive router r2, waits for its daemon to become ready, then starts
-r1 and waits for it. Both continue running when the command returns.
-Running `ze-lab start` again reuses the running routers. The startup logs
-are `/run/ze-lab-r1.log` and `/run/ze-lab-r2.log`.
+arm64 BusyBox with `free` and `top`, `strace`, the current checkout’s arm64 Ze daemon
+and both quickstart configurations. The demo builds Ze with `ze_core`,
+`ze_bgp`, `ze_ssh` and `ze_web` for BGP, both SSH consoles and the HTTPS
+editor. On the homepage, **Start lab** boots Linux and runs
+`ze-lab start` in the guest. The launcher starts Ze1 first and opens its CLI as soon as
+Ze1 is ready. Ze2 then starts in the same guest and opens the BGP
+connection to Ze1 on `127.0.0.1:1179`. Select **Startup log** to
+see commands and daemon output with UTC timestamps. During quiet startup
+stages, the log shows each daemon’s PID and the CPU ticks it used since the
+previous report. It also shows how many ARM code blocks the browser emulator
+compiled, how many it failed or refused, and its cumulative compilation time.
 
-At a guest shell, `ze-lab` opens r1's interactive CLI and starts the
-routers if needed. Once the peers establish, `show bgp rib | received`
-on r1 shows `198.51.100.0/24` from r2. [Two-peer quickstart](../../docs/guide/quickstart.md#local-two-peer-lab)
+Before boot, the homepage shows the download sizes of the kernel, the
+compressed guest filesystem and the browser code. It also lists the size of
+the Ze executable, the base userland archive and both configs before compression.
+The image build records those byte counts and the SHA-256 of the finished
+Wasm in `dist/image-sizes.json`. Site generation reads the staged files,
+so changing homepage copy can reuse the same image.
+
+Select **Linux shell**, **Ze1 CLI** or **Ze2 CLI** to switch sessions. Each
+keeps its input and scrollback. In the Linux shell, inspect the two configs
+under `/etc/ze-lab/` and the logs `/run/ze-lab-Ze1.log` and
+`/run/ze-lab-Ze2.log`. Enter `ze-lab` to connect to Ze1 from the shell.
+Exiting that connection returns to the shell. Exiting a CLI opened from
+the selector closes that session and selecting it again reconnects.
+**Stop lab** shuts down the guest.
+
+At Ze1’s prompt, enter `show bgp peer list` to follow the connection to
+Ze2. Once the session reaches Established, `show bgp rib | received` shows
+`198.51.100.0/24` from Ze2. [Two-peer quickstart](../../docs/guide/quickstart.md#local-two-peer-lab)
+
+## Diagnose a slow start
+
+For a Safari preview, serve the site over HTTPS or open it through
+`http://localhost`. When the web server is on another machine, forward its
+HTTP port over SSH, then open the forwarded port on localhost. On a plain
+HTTP LAN origin Safari 27 can interpret JavaScript and WebAssembly, including
+the entire guest kernel. The ARM-to-Wasm counters in **Startup log** describe
+Unkernel’s translator. Safari decides how to execute the Wasm it receives.
+[Unkernel’s Mac and iPhone tests](https://github.com/pithings/unkernel/blob/3ef745b6d1bbe3c0af1f96cb0ed5591bf7ea2d56/.agents/web.md#engines)
+
+From **Linux shell**, run `free -m` to see total, used and available guest
+memory in MiB. Run `top -b -n 2 -d 1` for two process samples.
+The second sample shows which process used the guest CPU during the interval.
+Each daemon writes its PID before it begins loading its configuration. To see
+which system calls Ze2 makes while starting, run:
+
+```sh
+read -r pid < /run/ze-lab-Ze2.pid
+strace -f -c -p "$pid"
+```
+
+Press Ctrl-C to detach and print the syscall counts and timings. Tracing
+slows the process while attached. If CPU usage stays high and few calls
+appear, sample Go code from a ready Ze CLI using
+`show system profile type cpu duration 2s | summary`.
+
+## Connect to the running guest from your computer
+
+Once both instances are ready, choose **Host ports**, then expand **Pair the
+local ports**. Download the Python 3 helper on the computer running your
+browser, run the displayed command, and enter its one-time token. The page
+lets you select each instance’s host SSH port before pairing. The
+helper uses Python’s standard library. For a local site preview the command
+includes the exact homepage origin.
+
+Keep the homepage, the helper window and the Python process open. With
+the default host ports, visit
+`https://127.0.0.1:8443/` for Ze’s web interface or run
+`ssh -p 2200 lab@127.0.0.1` for Ze1 or
+`ssh -p 2222 lab@127.0.0.1` for Ze2 in a native terminal. Use `lab` for both the
+username and password. Both processes share the same BGP session you can inspect in the
+homepage console. Each fresh guest generates its own TLS certificate and
+SSH host key. The helper binds all four listeners to IPv4 loopback. Port
+8921 pairs the browser tab. The chosen host SSH ports forward to guest
+ports 2200 and 2222, and 8443 carries TLS to Ze1. Disconnect local ports to keep working in the browser alone.
 
 ## Build machine
 
 Install the host toolchain before disconnecting the Linux build machine.
 With these tools installed, a checkout with empty build caches has all the
-sources it needs. The build uses the local archives and Ze's vendored Go
+sources it needs. The build uses the local Unkernel tree, dependency archives and Ze's vendored Go
 dependencies.
 
 - LLVM 22.1.8 with Clang, LLD, the WebAssembly target, development libraries,
@@ -47,7 +114,8 @@ bash third_party/unkernel/build-image.sh tmp/browser-router-lab
 ```
 
 For a new directory, `build-image.sh` calls `build.sh`. That script
-checks the source archives against `SHA256SUMS`, builds the patched linker,
+copies `upstream/` into the build directory before applying patches. It
+checks the dependency archives against `SHA256SUMS`, builds the patched linker,
 kernel, guest userland and browser SDK, and records their inputs. The image
 step then compiles Ze from the checkout, adds the two configurations in
 separate writable directories, compresses the initramfs, and replaces
@@ -92,12 +160,13 @@ rsync -a --delete tmp/browser-router-lab/dist/ ../gh-pages/assets/router-lab/
 
 | Input | Source carried in this directory |
 |-------|---------------------------------|
-| [unkernel at 3ef745b6d1bbe3c0af1f96cb0ed5591bf7ea2d56](https://github.com/pithings/unkernel/tree/3ef745b6d1bbe3c0af1f96cb0ed5591bf7ea2d56) | Complete upstream source archive, including the ordered Linux and LLD patches, CPU emulator, guest tools, browser SDK, licences and third-party notices. |
+| [unkernel at 3ef745b6d1bbe3c0af1f96cb0ed5591bf7ea2d56](https://github.com/pithings/unkernel/tree/3ef745b6d1bbe3c0af1f96cb0ed5591bf7ea2d56) | `upstream/` contains the ordered Linux and LLD patches, CPU emulator, guest tools, browser SDK, licences and third-party notices. |
 | [Linux 7.3.4](https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-7.3.4.tar.xz) | Original release archive split at 80 MiB for Git hosting. Its concatenated SHA-256 is `b11b6df8295e8e991ff040b71aaa4994a8b55caa23b6b092907f195b5840fd1f`. |
 | [LLVM 22.1.8](https://github.com/llvm/llvm-project/releases/tag/llvmorg-22.1.8) | The upstream release's `lld/`, `cmake/`, `libunwind/include/` and licence files. Build the patched linker against the installed LLVM SDK. The original `llvm-project-22.1.8.src.tar.xz` has SHA-256 `922f1817a0df7b1489272d18134ee0087a8b068828f87ac63b9861b1a9965888`. |
 | [BusyBox 1.37.0](https://busybox.net/downloads/busybox-1.37.0.tar.bz2) | Original release source archive, compiled for the guest during the build. |
+| [strace 7.3](https://github.com/strace/strace/releases/tag/v7.3) | Original release source archive, statically linked for arm64. The guest and distribution carry its LGPL-2.1-or-later licence and copyright notice. |
 
-The licences and notices from the unkernel archive are also available
+The licences and notices from the Unkernel source tree are also available
 as `LICENSE`, `LICENSE-MIT` and `THIRD-PARTY.md`. The Linux, LLVM and
 BusyBox archives include their respective licence files.
 The BusyBox package mentioned in upstream's third-party notices describes

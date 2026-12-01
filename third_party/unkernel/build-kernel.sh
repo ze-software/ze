@@ -49,7 +49,7 @@ cp "$unkernel/include/kw_emu.h" "$linux/arch/wasm/include/asm/kw_emu.h"
 # The browser matches snapshots to the kernel banner. Derive its build ID
 # from the verified inputs, this recipe and the selected compiler versions.
 build_id=$({
-    cat "$source_dir/SHA256SUMS" "$source_dir/build.sh" "$source_dir/build-kernel.sh"
+    bash "$source_dir/build.sh" --runtime-inputs
     printf '%s\n' "$llvm_version" "$zig_version" "$binaryen_version"
 } | sha256sum)
 export KBUILD_BUILD_VERSION=${build_id:0:12}

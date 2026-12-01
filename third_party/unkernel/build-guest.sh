@@ -37,8 +37,9 @@ options=(
     MOUNT FEATURE_MOUNT_FLAGS UMOUNT MOUNTPOINT PIVOT_ROOT CHROOT
     IP FEATURE_IP_ADDRESS FEATURE_IP_LINK FEATURE_IP_ROUTE UDHCPC FLOCK BB_SYSCTL HOSTNAME
     TEST TEST1 TEST2 AWK BASENAME CAT CHGRP CHMOD CHOWN CP CUT DATE FEATURE_DATE_ISOFMT
-    DD DU FEATURE_HUMAN_READABLE ECHO ENV GREP HEAD KILL
+    DD DU FEATURE_HUMAN_READABLE ECHO ENV FREE GREP HEAD KILL
     LN LS MKDIR MV PRINTF PS PWD RM SED SLEEP FEATURE_FANCY_SLEEP SYNC TAIL
+    TOP FEATURE_TOP_CPU_USAGE_PERCENTAGE FEATURE_TOP_CPU_GLOBAL_PERCENTS
     STAT FEATURE_STAT_FORMAT STTY TOUCH TR TRUE TTY UNAME
 )
 config=$build/guest-busybox.config
@@ -62,3 +63,22 @@ awk -v options="${options[*]}" '
 export KW_BUSYBOX="$busybox/busybox" KW_RELEASE=1 KW_SMP=0 KW_VA=0 KW_VK=0
 unset KW_BUILD KW_BASE_OUT KW_DISTRO_OUT KOUT KOUT_SMP
 "$unkernel/kernel/build.sh" base
+
+# Append the native arm64 tracer to the base archive so Ze-only refreshes
+# can reuse both diagnostic tools without a cross-C toolchain.
+tracer=$build/strace-7.3
+(
+    cd "$tracer"
+    CC="$ZIG cc -target aarch64-linux-musl -mcpu=generic" \
+        CPPFLAGS="-I$tracer/bundled/linux/arch/arm64/include/uapi -I$tracer/bundled/linux/include/uapi -idirafter $headers/usr/include" LDFLAGS=-static \
+        ./configure --host=aarch64-linux-musl --build="$(sh build-aux/config.guess)" \
+        --enable-bundled=no --enable-mpers=no --without-libdw --without-libunwind --without-libselinux
+    make "-j$jobs" SUBDIRS="bundled src"
+)
+tools_root=$build/guest-tracing
+install -Dm755 "$tracer/src/strace" "$tools_root/usr/bin/strace"
+"$llvm_bin/llvm-strip" "$tools_root/usr/bin/strace"
+install -Dm644 "$tracer/COPYING" "$tools_root/usr/share/licenses/strace/COPYING"
+install -m644 "$tracer/LGPL-2.1-or-later" "$tools_root/usr/share/licenses/strace/"
+python3 "$unkernel/guest/tools/mkcpio.py" "$tools_root" "$build/strace.cpio"
+cat "$build/strace.cpio" >> "$unkernel/vendor/build/initramfs/base.cpio"
