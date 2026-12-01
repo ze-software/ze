@@ -201,6 +201,7 @@ func acceptanceCompleter(t *testing.T) *Completer {
 		t.Fatalf("load registered YANG: %v", err)
 	}
 	for _, path := range []string{
+		"../l2tp/ppp/yang/ze-ppp-lcp.yang",
 		"../l2tp/yang/ze-l2tp-conf.yang",
 		"../l2tp/plugins/shaper/yang/ze-l2tp-shaper-conf.yang",
 	} {

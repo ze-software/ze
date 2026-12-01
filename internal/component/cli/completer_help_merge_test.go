@@ -14,9 +14,7 @@ import (
 // description (the long explanation) and one child, which is the shape a
 // plugin module writes when it attaches leaves to a node another module also
 // declares. The ze:help summary is the same on every declaration, so the test
-// can check that one sentence written twice is shown once. The row for
-// declarations that summarize the node differently is in
-// completer_help_summary_merge_test.go.
+// can check that one sentence written twice is shown once.
 func helpEntry(help, child string) *model.Node {
 	const name = "interface"
 	return &model.Node{
@@ -95,5 +93,37 @@ func TestMergeKeepsTheHelpOfTheDeclarationThatCarriesOne(t *testing.T) {
 	merged := mergeAugmentedEntries([]*model.Node{silent, written})
 	if got := entryDescription(merged); got != "The explanation the operator needs." {
 		t.Errorf("help = %q, want the written explanation", got)
+	}
+}
+
+// VALIDATES: Merging schema branches keeps each distinct summary in order.
+// PREVENTS: A silent branch erasing help or duplicate text repeating it.
+func TestMergeAugmentedEntriesPreservesSummaries(t *testing.T) {
+	const first = "What the plugin attaches here."
+	const second = "What the node itself is."
+	const joined = first + " " + second
+	for _, tc := range []struct {
+		name      string
+		summaries []string
+		want      string
+	}{
+		{"distinct summaries", []string{first, second}, joined},
+		{"first declaration is silent", []string{"", second}, second},
+		{"repeated later summary", []string{first, second, second}, joined},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var entries []*model.Node
+			for _, text := range tc.summaries {
+				entry := &model.Node{Name: "interface"}
+				if text != "" {
+					entry.Extensions = []model.Extension{yang.MakeHelpExtension(text)}
+				}
+				entries = append(entries, entry)
+			}
+			merged := mergeAugmentedEntries(entries)
+			if got := (&Completer{}).entryShortHelp(merged); got != tc.want {
+				t.Errorf("merged summary = %q, want %q", got, tc.want)
+			}
+		})
 	}
 }
