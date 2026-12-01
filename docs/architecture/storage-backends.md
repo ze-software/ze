@@ -33,6 +33,13 @@ passes includes it.
 <!-- source: internal/component/config/storage/store.go -- keyEncoding -->
 <!-- source: internal/component/config/storage/backup.go -- refuseStoreName -->
 
+## Facts
+
+| Fact | Source | Status | Date |
+|------|--------|--------|------|
+| On Linux, increasing a regular file’s length can leave holes. Preallocating an actual byte range reserves data space on a supporting filesystem. Shared copy-on-write extents can require unsharing before an overwrite needs no new blocks. | https://git.kernel.org/pub/scm/docs/man-pages/man-pages.git man-pages-6.19 man/man2/fallocate.2, https://git.kernel.org/pub/scm/docs/man-pages/man-pages.git man-pages-6.19 man/man2/lseek.2 | verified: range allocation, shared extents and holes in the Linux system call documentation | 2026-12-01 |
+| A file write can become visible before it is durable. A failed sync leaves durability uncertain, and a rename needs a successful sync of the containing directory for the new name to survive a crash. | https://git.kernel.org/pub/scm/docs/man-pages/man-pages.git man-pages-6.19 man/man2/fsync.2, internal/component/config/storage/tree.go installBytes | verified: file and directory durability barriers in installBytes and fsync(2) | 2026-12-01 |
+
 ## Opening and ownership
 
 `Open(configDir)` opens the live tree and holds `configDir/database.lock` until
